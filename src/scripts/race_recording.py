@@ -441,14 +441,14 @@ class Recorder:
                              {"released_at": now, "ended_by": "relay restart" if restored else "release"})
             self._red_id = None
             return
-        silent = red.get("silent_wall")
+        silent, carried = red.get("silent_wall"), None
         if self._red_id is not None and silent is not None:
             # One stoppage keeps its race-clock silence; only a new crash changes it.
             if restored or self._events[self._red_id].get("silent_race") != red.get("silent_at"):
                 # A new crash before the release: an event of its own, dated by its own silence.
                 self._update(self._events[self._red_id],
                              {"released_at": now, "ended_by": "relay restart" if restored else "new crash"})
-                self._red_id = None
+                carried, self._red_id = self._red_id, None
         if self._red_id is None:
             if not self._running:
                 return                             # like a DC, a red flag is recorded only while recording
@@ -460,6 +460,10 @@ class Recorder:
             self._red_id = ev["id"]
             snapshot = dict(ev)
             self._writer.put(lambda s: s.add_event(snapshot))
+            for eid in self._silent.values():
+                # A car of the first crash still quiet belongs to the one still out.
+                if carried is not None and self._events[eid].get("red_flag_event") == carried:
+                    self._update(self._events[eid], {"red_flag_event": self._red_id})
         if silent is None:
             return
         gone = {r.get("entry"): r.get("gone") for r in rows}

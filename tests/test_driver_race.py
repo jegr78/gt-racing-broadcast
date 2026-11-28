@@ -1142,6 +1142,18 @@ def t_under_the_red_flag_a_slot_without_a_sender_shows_no_gaps_either():
     assert row["status"] == "no_sender" and row["gap_s"] is None and row["interval_s"] is None, row
 
 
+def t_confirming_a_dc_under_the_flag_tells_the_restart():
+    svc, wall, _d = _recording_service()
+    svc.recording_start("pit")
+    rec = svc._recorder()
+    rec._events[1] = {"id": 1, "entry": "A", "state": "suspected", "last_packet": 990.0}
+    rec._silent["A"] = 1
+    wall[0] += 10
+    svc.red_flag("rc:Anna")
+    svc.recording_decide("rc:Anna", 1, "confirm")
+    assert svc._current()._entries["A"].gone, "Release together then starts A behind its lap"
+
+
 def t_tick_hands_the_recording_a_red_flag_dated_by_the_silence():
     svc, wall, _d = _recording_service()
     svc.recording_start("pit")

@@ -1116,6 +1116,9 @@ class Service:
         if rec is None:
             raise KeyError(event_id)
         ev = rec.decide(who, event_id, decision)
+        if decision == "confirm" and ev.get("entry"):
+            with self._lock:
+                self._current().confirm_dc(ev["entry"])   # its own DC for a restart still to come
         self._audit(who, "dc_" + decision, event=event_id, entry=ev.get("entry"))
         return ev
 

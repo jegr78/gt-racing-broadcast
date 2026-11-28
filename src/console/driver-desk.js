@@ -417,11 +417,20 @@
     return {race: race || seen.race, rec: rec || seen.rec, reqs: reqs || seen.reqs};
   }
   // What the page's navigation marks: requests waiting, open disconnects, a stale relay.
+  // The red flag events still out: a suspicion of their crash is no open disconnect yet.
+  function flagsOut(events) {
+    var out = Object.create(null);
+    events.forEach(function (ev) { if (ev.kind === "red_flag" && !ev.released_at) out[ev.id] = true; });
+    return out;
+  }
+
   function deskState(race, rec, reqs, stale) {
     var r = race || {};
+    var events = (rec && rec.events) || [], out = Object.create(null);
+    events.forEach(function (ev) { if (ev.kind === "red_flag" && !ev.released_at) out[ev.id] = true; });
     return {waiting: requestRows(reqs && reqs.requests).filter(function (q) { return q.status === "pending"; }).length,
-            events: ((rec && rec.events) || []).filter(function (ev) {
-              return ev.state === "suspected" || ev.state === "dropout"; }).length,
+            events: events.filter(function (ev) {
+              return (ev.state === "suspected" || ev.state === "dropout") && !out[ev.red_flag_event]; }).length,
             mode: r.mode || "race", red: !!r.red_flag, dashboard: !!(r.settings && r.settings.visible),
             gaps: !!(rec && ((rec.dropped || 0) + (rec.failed || 0))), stale: !!stale};
   }
@@ -826,9 +835,7 @@
       recWarn.textContent = lost ? "The recording has gaps: " + (rec.dropped || 0) + " samples dropped, " +
         (rec.failed || 0) + " writes failed." : "";
       var events = rec.events || [];
-      // A suspicion of the crash adds no noise while its red flag is out.
-      var flagOut = Object.create(null);
-      events.forEach(function (ev) { if (ev.kind === "red_flag" && !ev.released_at) flagOut[ev.id] = true; });
+      var flagOut = flagsOut(events);   // a suspicion of the crash adds no noise while its flag is out
       var open = 0, fresh = false;
       var ids = events.map(function (ev) {
         var r = evRows[ev.id] || evRow(ev);

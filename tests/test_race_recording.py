@@ -533,6 +533,20 @@ def t_an_estimated_car_is_judged_by_the_window():
             h.close()
 
 
+def t_a_second_crash_takes_over_the_first_crashs_quiet_cars():
+    with tempfile.TemporaryDirectory() as d:
+        h = _Rec(d)
+        try:
+            h.rec.observe(_st(rows=[_srow("7", quiet_s=6.0)]), {}, 1000.0)
+            h.rec.observe(_st(rows=[_srow("7", quiet_s=16.0)], red_flag={"mode": "keep", "silent_wall": 1005.0, "silent_at": 5.0}), {}, 1010.0)
+            h.rec.observe(_st(rows=[_srow("7", quiet_s=506.0)], red_flag={"mode": "keep", "silent_wall": 1490.0, "silent_at": 490.0}), {}, 1500.0)
+            flags = sorted(e["id"] for e in _events(h) if e.get("kind") == "red_flag")
+            ev = [e for e in _events(h) if e.get("entry") == "7"][0]
+            assert ev["red_flag_event"] == flags[-1], f"7 belongs to the flag still out: {ev}"
+        finally:
+            h.close()
+
+
 def t_a_red_flag_outside_a_recording_leaves_no_event():
     with tempfile.TemporaryDirectory() as d:
         h = _Rec(d)
