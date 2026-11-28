@@ -1655,6 +1655,23 @@ def t_a_crash_in_stages_releases_every_stage_together():
     assert not est._entries["E"].gone, "Race Control placed the estimate: it keeps its place"
 
 
+def t_a_confirmed_dc_counts_as_its_own_and_a_raise_after_the_exit_keeps_the_crash():
+    race = rd.Race(TRACE, formation=False)
+    a, b, c = Car(race, "A", "a", L - 15), Car(race, "B", "b", L - 115), Car(race, "C", "c", L - 65)
+    t = _drive(race, [a, b, c], [50, 50, 50], 0.0, 66)
+    t = _drive(race, [a, b], [50, 50], t, 8)
+    race.red_flag(t, "neutralise", dc={"C"})
+    assert race._entries["C"].gone, "Race Control confirmed C's DC before the crash"
+    silent = race.standings(t)["red_flag"]["silent_at"]
+    for car in (a, b, c):
+        _new_lobby(car, L - 15)
+    t = _drive(race, [a, b, c], [None] * 3, t, 3.1)
+    a.box = False
+    t = _drive(race, [a, b, c], [40, None, None], t, 2)
+    race.red_flag(t, "neutralise")                                     # pressed again, the same crash
+    assert race.standings(t)["red_flag"]["silent_at"] == silent
+
+
 def t_under_the_red_flag_the_desk_keeps_each_cars_frozen_gap():
     race = rd.Race(TRACE, formation=False)
     a, b, c = Car(race, "A", "a", L - 15), Car(race, "B", "b", L - 115), Car(race, "C", "c", L - 400)

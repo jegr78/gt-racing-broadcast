@@ -471,12 +471,25 @@ def t_a_folded_car_still_quiet_after_the_release_opens_no_new_suspicion():
             h.rec.observe(_st(rows=[_srow("7", quiet_s=6.0)]), {}, 1000.0)
             h.rec.observe(_st(rows=[_srow("7", quiet_s=26.0)],
                               red_flag={"mode": "keep", "silent_wall": 1010.0, "silent_at": 10.0}), {}, 1020.0)
+            assert [e["state"] for e in _events(h) if e.get("entry") == "7"] == ["red_flag"]
             h.rec.observe(_st(rows=[_srow("7", quiet_s=46.0)]), {}, 1040.0)        # released, 7 still quiet
-            assert [e["state"] for e in _events(h) if e.get("entry") == "7"] == ["red_flag"], \
-                "the crash's DC noise stays folded into the red flag"
-            h.rec.observe(_st(rows=[_srow("7", quiet_s=0.5)]), {}, 1060.0)
-            ev = [e for e in _events(h) if e.get("entry") == "7"][0]
-            assert ev["returned"] == 1060.0 and ev["state"] == "red_flag", ev
+            assert [e["state"] for e in _events(h) if e.get("entry") == "7"] == ["suspected"], \
+                "a car of the crash still quiet at the release is one suspected DC again, never a second one"
+            h.rec.decide("rc:A", [e for e in _events(h) if e.get("entry") == "7"][0]["id"], "confirm")
+        finally:
+            h.close()
+
+
+def t_the_fold_follows_the_races_own_dc_verdict():
+    with tempfile.TemporaryDirectory() as d:
+        h = _Rec(d)
+        try:
+            h.rec.observe(_st(rows=[_srow("7", quiet_s=6.0), _srow("8", quiet_s=6.0)]), {}, 1000.0)
+            rows = [dict(_srow("7", quiet_s=26.0), gone=True), dict(_srow("8", quiet_s=26.0), gone=False)]
+            h.rec.observe(_st(rows=rows, red_flag={"mode": "keep", "silent_wall": 1010.0, "silent_at": 10.0}), {}, 1020.0)
+            states = {e.get("entry"): e["state"] for e in _events(h)}
+            assert (states["7"], states["8"]) == ("suspected", "red_flag"), \
+                f"a car the race calls its own DC stays a DC, the rest join the crash: {states}"
         finally:
             h.close()
 
@@ -490,6 +503,18 @@ def t_a_red_flag_open_at_a_relay_restart_ends_by_the_restart():
             rec.observe(_st(rows=[]), {}, 1100.0)
             flag = [e for e in rec.status()["events"] if e.get("kind") == "red_flag"][0]
             assert flag["ended_by"] == "relay restart", flag
+        finally:
+            h.close()
+
+
+def t_a_race_reset_ends_an_open_red_flag_as_a_reset():
+    with tempfile.TemporaryDirectory() as d:
+        h = _Rec(d)
+        try:
+            h.rec.observe(_st(rows=[], red_flag={"mode": "keep", "silent_wall": 990.0, "silent_at": 90.0}), {}, 1000.0)
+            h.rec.new_race(1050.0)
+            flag = [e for e in _events(h) if e.get("kind") == "red_flag"][0]
+            assert flag["ended_by"] == "race reset", flag
         finally:
             h.close()
 

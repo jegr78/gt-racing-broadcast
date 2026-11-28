@@ -218,7 +218,7 @@ class _Entry:
         self.since = None          # when the active car began counting
         self.frozen = None         # red flag: the distance when it was shown
         self.waiting = False       # red flag: not yet resumed in the restart lobby
-        self.gone = False          # red flag: quiet before the lobby went silent (a DC)
+        self.gone = False          # red flag: its own DC before the crash, see red_flag
         self.rejoin = False
         self.adjust = 0.0          # corrections in metres
         self.pit_adjust = 0
@@ -415,7 +415,7 @@ class Race:
                     self._early_exit(ent, now)
                 ent.halted = None
 
-    def red_flag(self, now, mode, planned_laps=None, planned_row=None):
+    def red_flag(self, now, mode, planned_laps=None, planned_row=None, dc=()):
         """Freeze every entry; each continues from its anchor in the restart lobby. The
         first flag keeps the restart plan: the lobby leader's lap and average lap time
         and `planned_laps`, the lobby's count then, of schedule row `planned_row`."""
@@ -433,17 +433,19 @@ class Race:
         self._restart_mode = mode
         if self._stopped is None:                  # a second red flag keeps the first stoppage
             self._stopped = max((c.t for c in self._cars.values() if c.t is not None), default=now)
-            self._silent_at = self._stopped
+            if self._silent_at is None:            # a flag raised again before the release keeps its crash
+                self._silent_at = self._stopped
         self._red["silent_at"] = self._silent_at    # when the lobby went silent
         for ent in self._entries.values():
             if ent.waiting or self._out(ent):
                 continue                           # a second red flag keeps the first anchor
             ent.frozen, ent.change_stop = None, None    # the restart decides the laps down
-            # A DC before the crash, judged like the recording folds: by its car's last
-            # packet, over the same window; an estimate is placed by Race Control, never gone.
+            # Its own DC before the crash: quiet RED_FLAG_FOLD_S before the silence, or one Race
+            # Control confirmed (`dc`); an estimate is placed by Race Control, never gone.
             car = self._cars.get(ent.active)
             seen = car.t if car is not None and car.t is not None else (self._last(ent) or (None,))[0]
-            ent.gone = not self._estimated(ent) and seen is not None and seen < self._stopped - RED_FLAG_FOLD_S
+            ent.gone = not self._estimated(ent) and (
+                ent.entry in dc or (seen is not None and seen < self._stopped - RED_FLAG_FOLD_S))
             est = self._est.get(ent.entry)
             if est is not None and est["on"] and ent.finished_at is None:
                 ent.frozen, ent.waiting = est["held"] - ent.adjust, True
@@ -474,6 +476,7 @@ class Race:
         """End the red flag mode. An entry whose car is still in the session it raced in
         (a mis-press, or a suspension the lobby drove through) counts on from where it
         is; one waiting in a restart lobby resumes when it leaves the box."""
+        self._silent_at = None
         self._red = None
         for ent in self._entries.values():
             ent.lobby_ms = []                      # the restart lobby's pace starts over
@@ -1714,6 +1717,7 @@ class Race:
                           "red_flag" if e.waiting else "racing",
                 "finished": e.finished_at is not None and not retired,
                 "waiting": e.waiting,
+                "gone": e.waiting and e.gone,
                 "pit_stops": max(0, e.pit_stops + e.pit_adjust),
                 "correction_m": round(e.adjust, 1),
                 "last_lap_ms": e.last_lap_ms, "stint_laps": e.stint_laps,

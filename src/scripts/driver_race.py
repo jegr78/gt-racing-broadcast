@@ -868,12 +868,12 @@ class Service:
         self._mark_dc(rows)
         if st["red_flag"] is not None:
             for row in rows:
-                if row["status"] in ("retired", "no_sender"):
+                if row["status"] == "retired":
                     continue
                 # Under the red flag viewers get the order only; the desks keep the frozen gaps.
                 row.update({k: None for k in _RED_FLAG_HIDDEN if k in row})
                 row["lapped"] = 0
-                if row["status"] != "dc":           # a confirmed DC keeps its label
+                if row["status"] not in ("dc", "no_sender"):   # a confirmed DC and a silent slot keep their label
                     row["status"] = "red_flag"
         fl = race.fastest
         out.update({
@@ -945,6 +945,13 @@ class Service:
         return None if fl is None else dict(
             fl, team=(roster.get(fl["entry"]) or {}).get("cupTeam") or "",
             driver=race.display_name(fl["entry"], fl["driver"]))
+
+    def _confirmed_dc(self):
+        """The entries whose quiet Race Control confirmed as a disconnect; none on a recorder failure."""
+        try:
+            return self._rec.confirmed_silent() if self._rec is not None else set()
+        except Exception:
+            return set()
 
     def _mark_dc(self, rows):
         """A quiet car whose disconnect Race Control confirmed reads "dc" instead of
@@ -1363,7 +1370,7 @@ class Service:
             race = self._current()
             mode = mode or (race.restart_mode if race.red_flagged else league)
             row, laps = (None, None) if race.red_flagged else self._planned()
-            race.red_flag(self._clock(), mode, planned_laps=laps, planned_row=row)
+            race.red_flag(self._clock(), mode, planned_laps=laps, planned_row=row, dc=self._confirmed_dc())
             self._log(who, "red_flag", mode=mode)
         return self.standings()
 
