@@ -442,12 +442,14 @@ class Recorder:
                              {"released_at": now, "ended_by": "relay restart" if restored else "release"})
             self._red_id = None
             row_of = {r.get("entry"): r for r in rows}
-            for entry, eid in self._silent.items():
-                row = row_of.get(entry)
-                # After the release a car of the crash still quiet, and no longer waiting in a
-                # restart box, is a DC for Race Control to decide; checked every tick.
-                if self._events[eid]["state"] == "red_flag" and row is not None and not row.get("waiting") \
-                        and (row.get("quiet_s") or 0) > NO_DATA_S:
+            for entry, eid in list(self._silent.items()):
+                row = row_of.get(entry) or {}
+                if self._events[eid]["state"] != "red_flag" or row.get("waiting"):
+                    continue                       # waiting in a restart box: the crash still holds it
+                if row.get("status") == "retired" or row.get("finished"):
+                    del self._silent[entry]        # Race Control decided it otherwise
+                elif row.get("quiet_s") is None or row["quiet_s"] > NO_DATA_S:
+                    # After the release a car of the crash still quiet is a DC for Race Control.
                     self._update(self._events[eid], {"state": "suspected"})
             return
         silent = red.get("silent_wall")

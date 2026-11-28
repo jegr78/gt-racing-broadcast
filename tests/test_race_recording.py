@@ -539,6 +539,22 @@ def t_an_estimated_or_waiting_car_is_judged_by_the_window_and_kept_in_the_box():
             h.close()
 
 
+def t_after_the_release_a_crash_car_without_a_row_is_suspected_and_a_retired_one_is_closed():
+    with tempfile.TemporaryDirectory() as d:
+        h = _Rec(d)
+        try:
+            h.rec.observe(_st(rows=[_srow("T", quiet_s=6.0), _srow("R", quiet_s=6.0)]), {}, 700.0)
+            red = {"mode": "keep", "silent_wall": 710.0, "silent_at": 10.0}
+            h.rec.observe(_st(rows=[_srow("T", quiet_s=26.0), _srow("R", quiet_s=26.0)], red_flag=red), {}, 720.0)
+            h.rec.observe(_st(rows=[dict(_srow("R", quiet_s=46.0), status="retired")]), {}, 740.0)
+            states = {e.get("entry"): e["state"] for e in _events(h)}
+            assert states["T"] == "suspected", f"no row after a relay restart: still a DC to decide: {states}"
+            assert states["R"] == "red_flag" and "R" not in h.rec._silent, \
+                f"a car Race Control retired opens no DC: {states}"
+        finally:
+            h.close()
+
+
 def t_a_red_flag_outside_a_recording_leaves_no_event():
     with tempfile.TemporaryDirectory() as d:
         h = _Rec(d)

@@ -440,10 +440,10 @@ class Race:
                 continue                           # a second red flag keeps the first anchor
             ent.frozen, ent.change_stop = None, None    # the restart decides the laps down
             # Its own DC before the crash: quiet RED_FLAG_FOLD_S before the silence, or one Race
-            # Control confirmed (`dc`); an estimate is placed by Race Control, never gone.
+            # Control confirmed (`dc`); an estimate gets no verdict (None), Race Control placed it.
             car = self._cars.get(ent.active)
             seen = car.t if car is not None and car.t is not None else (self._last(ent) or (None,))[0]
-            ent.gone = None if self._estimated(ent) else (     # None: no verdict for an estimate
+            ent.gone = None if self._estimated(ent) else (
                 ent.entry in dc or (seen is not None and seen < self._stopped - RED_FLAG_FOLD_S))
             est = self._est.get(ent.entry)
             if est is not None and est["on"] and ent.finished_at is None:
