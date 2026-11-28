@@ -433,8 +433,7 @@ class Race:
         self._restart_mode = mode
         if self._stopped is None:                  # a second red flag keeps the first stoppage
             self._stopped = max((c.t for c in self._cars.values() if c.t is not None), default=now)
-            if self._silent_at is None:            # a flag raised again before the release keeps its crash
-                self._silent_at = self._stopped
+            self._silent_at = self._stopped
         self._red["silent_at"] = self._silent_at    # when the lobby went silent
         for ent in self._entries.values():
             if ent.waiting or self._out(ent):
@@ -476,7 +475,6 @@ class Race:
         """End the red flag mode. An entry whose car is still in the session it raced in
         (a mis-press, or a suspension the lobby drove through) counts on from where it
         is; one waiting in a restart lobby resumes when it leaves the box."""
-        self._silent_at = None
         self._red = None
         for ent in self._entries.values():
             ent.lobby_ms = []                      # the restart lobby's pace starts over
@@ -1717,7 +1715,7 @@ class Race:
                           "red_flag" if e.waiting else "racing",
                 "finished": e.finished_at is not None and not retired,
                 "waiting": e.waiting,
-                "gone": e.waiting and e.gone,
+                "gone": e.gone if e.waiting and not self._estimated(e) else None,
                 "pit_stops": max(0, e.pit_stops + e.pit_adjust),
                 "correction_m": round(e.adjust, 1),
                 "last_lap_ms": e.last_lap_ms, "stint_laps": e.stint_laps,

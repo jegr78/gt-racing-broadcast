@@ -1668,8 +1668,22 @@ def t_a_confirmed_dc_counts_as_its_own_and_a_raise_after_the_exit_keeps_the_cras
     t = _drive(race, [a, b, c], [None] * 3, t, 3.1)
     a.box = False
     t = _drive(race, [a, b, c], [40, None, None], t, 2)
-    race.red_flag(t, "neutralise")                                     # pressed again, the same crash
-    assert race.standings(t)["red_flag"]["silent_at"] == silent
+    race.red_flag(t, "neutralise")                                     # a car raced: a new stoppage
+    assert race.standings(t)["red_flag"]["silent_at"] > silent, "a flag after the first exit is its own crash"
+
+
+def t_a_flag_raised_again_with_the_cars_in_the_box_keeps_its_silence():
+    race = rd.Race(TRACE, formation=False)
+    a, b = Car(race, "A", "a", L - 15), Car(race, "B", "b", L - 115)
+    t = _drive(race, [a, b], [50, 50], 0.0, 40)
+    race.red_flag(t + 5, "keep")
+    silent = race.standings(t + 5)["red_flag"]["silent_at"]
+    for car in (a, b):
+        _new_lobby(car, L - 15)
+    t = _drive(race, [a, b], [None, None], t + 20, 3)
+    race.release(t)
+    race.red_flag(t + 2, "keep")                                       # raised again before anyone left
+    assert race.standings(t + 2)["red_flag"]["silent_at"] == silent and silent is not None
 
 
 def t_under_the_red_flag_the_desk_keeps_each_cars_frozen_gap():

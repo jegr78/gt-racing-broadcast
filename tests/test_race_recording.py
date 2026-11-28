@@ -519,6 +519,23 @@ def t_a_race_reset_ends_an_open_red_flag_as_a_reset():
             h.close()
 
 
+def t_an_estimated_or_waiting_car_is_judged_by_the_window_and_kept_in_the_box():
+    with tempfile.TemporaryDirectory() as d:
+        h = _Rec(d)
+        try:
+            h.rec.observe(_st(rows=[_srow("E", quiet_s=6.0), _srow("T", quiet_s=6.0)]), {}, 700.0)
+            rows = [dict(_srow("E", quiet_s=306.0), status="est", waiting=True, gone=None),
+                    dict(_srow("T", quiet_s=26.0), waiting=True, gone=False)]
+            h.rec.observe(_st(rows=rows, red_flag={"mode": "keep", "silent_wall": 1000.0, "silent_at": 100.0}), {}, 1000.0)
+            states = {e.get("entry"): e["state"] for e in _events(h)}
+            assert states["E"] == "suspected", f"an estimate quiet long before the crash stays its own DC: {states}"
+            h.rec.observe(_st(rows=[dict(_srow("T", quiet_s=46.0), waiting=True)]), {}, 1020.0)   # released, T in the box
+            states = {e.get("entry"): e["state"] for e in _events(h)}
+            assert states["T"] == "red_flag", f"a car waiting in the restart box is no new DC: {states}"
+        finally:
+            h.close()
+
+
 def t_a_red_flag_outside_a_recording_leaves_no_event():
     with tempfile.TemporaryDirectory() as d:
         h = _Rec(d)

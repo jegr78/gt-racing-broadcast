@@ -957,10 +957,7 @@ class Service:
         """A quiet car whose disconnect Race Control confirmed reads "dc" instead of
         "no_data" and leaves the track map until it sends again. A recorder failure only
         costs the label, never the tick."""
-        try:
-            dc = self._rec.confirmed_silent() if self._rec is not None else set()
-        except Exception:
-            return
+        dc = self._confirmed_dc()
         for row in rows:
             if row.get("status") == "no_data" and row.get("entry") in dc:
                 row["status"] = "dc"

@@ -386,8 +386,9 @@ class Recorder:
                 self._end()
                 self._auto_done = False          # the next race starts recording again
                 self._meta("auto_started", "0")
-            self._red_flag(standings.get("red_flag"), now_wall, standings.get("entries") or [])
+            # Returns close first, so the fold and the release judge only cars still quiet.
             self._detect(standings, now_wall)
+            self._red_flag(standings.get("red_flag"), now_wall, standings.get("entries") or [])
 
     def _add_sample(self, standings, compounds, classes, now_wall):
         doc = _sample(standings, (compounds() if callable(compounds) else compounds) or {}, classes)
@@ -438,8 +439,10 @@ class Recorder:
             if self._red_id is not None:
                 self._update(self._events[self._red_id],
                              {"released_at": now, "ended_by": "relay restart" if restored else "release"})
-                for eid in self._silent.values():
-                    if self._events[eid]["state"] == "red_flag":
+                held = {r.get("entry") for r in rows if r.get("waiting")}
+                for entry, eid in self._silent.items():
+                    # Still quiet and not waiting in a restart box: a DC for Race Control to decide.
+                    if self._events[eid]["state"] == "red_flag" and entry not in held:
                         self._update(self._events[eid], {"state": "suspected"})
             self._red_id = None
             return
