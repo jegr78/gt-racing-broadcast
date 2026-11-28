@@ -1136,6 +1136,19 @@ def t_tick_hands_the_recording_a_red_flag_dated_by_the_silence():
         and flags[0]["last_packet"] is not None, f"the event the desk shows is dated by the silence: {flags}"
 
 
+def t_under_the_red_flag_a_confirmed_dc_keeps_its_label():
+    svc, wall, _d = _recording_service()
+    svc.recording_start("pit")
+    rec = svc._recorder()
+    rec._events[1] = {"id": 1, "entry": "A", "state": "confirmed"}
+    rec._silent["A"] = 1
+    wall[0] += 10
+    svc.red_flag("rc:Anna")
+    svc.tick()
+    row = svc.dashboard()["entries"][0]
+    assert row["status"] == "dc" and row["gap_s"] is None, f"DC stays DC, the gaps still go: {row}"
+
+
 def t_a_confirmed_disconnect_reads_dc_on_the_dashboard_until_data_returns():
     svc, wall, _d = _recording_service()
     svc.recording_start("pit")

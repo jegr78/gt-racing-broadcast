@@ -1623,7 +1623,7 @@ def t_released_together_a_car_gone_before_the_flag_starts_behind_its_lap():
     race = rd.Race(TRACE, formation=False)
     a, b, c = Car(race, "A", "a", L - 15), Car(race, "B", "b", L - 115), Car(race, "C", "c", L - 65)
     t = _drive(race, [a, b, c], [50, 50, 50], 0.0, 66)
-    t = _drive(race, [a, b], [50, 50], t, 8)                           # C dropped 8 s before, same lap
+    t = _drive(race, [a, b], [5, 5], t, 65)                            # C dropped 65 s before, same lap
     assert {_row(race, e, t)["laps"] for e in "ABC"} == {1}
     race.red_flag(t, "neutralise")
     for car in (a, b, c):
@@ -1636,6 +1636,23 @@ def t_released_together_a_car_gone_before_the_flag_starts_behind_its_lap():
     ra, rb, rc = (_row(race, e, t) for e in "ABC")
     assert abs(ra["distance_m"] - rb["distance_m"]) < 1 and rc["distance_m"] < rb["distance_m"] - 0.5, (ra, rb, rc)
     assert order[-1] == "C" and rc["lapped"] == 0, f"C starts right behind the field on its lap: {order} {rc}"
+
+
+def t_a_crash_in_stages_releases_every_stage_together():
+    race = rd.Race(TRACE, formation=False)
+    a, b, c = Car(race, "A", "a", L - 15), Car(race, "B", "b", L - 115), Car(race, "C", "c", L - 65)
+    t = _drive(race, [a, b, c], [50, 50, 50], 0.0, 66)
+    t = _drive(race, [a, b], [50, 50], t, 8)                           # C dropped in the crash's first stage
+    race.red_flag(t, "neutralise")
+    assert not race._entries["C"].gone, "a car quiet 8 s before the silence is part of the crash"
+    est = rd.Race(TRACE, formation=False)
+    a, e = Car(est, "A", "a", L - 15), Car(est, "E", "e", L - 65)
+    t = _drive(est, [a, e], [50, 50], 0.0, 20)
+    t = _drive(est, [a], [50], t, 8)
+    est.estimate("E", "A", 1.0, t)
+    t = _drive(est, [a], [50], t, 70)
+    est.red_flag(t, "neutralise")
+    assert not est._entries["E"].gone, "Race Control placed the estimate: it keeps its place"
 
 
 def t_under_the_red_flag_the_desk_keeps_each_cars_frozen_gap():

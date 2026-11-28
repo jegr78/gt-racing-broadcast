@@ -700,14 +700,15 @@ then say "quota nearly used: viewers stay on Funnel". Only the next UTC day lift
 - **A red flag is usually a lobby crash.** Every driver drops at once, or in stages.
   Race Control may raise it whenever several drivers drop. Under the red flag:
   - The tower, the cockpit and the public timing page show the order only, with no
-    gaps, lap times, fuel or tyres, and every track map hides. The desks keep each car's
-    frozen gap, its release delay.
+    gaps, lap times, fuel or tyres, and every track map hides. While the red flag is
+    out, the desks keep each car's frozen gap; Restart released ends it, as before.
   - The red flag is an event in the desk's list, dated by when the lobby went silent.
     It takes over the open DC suspicions of the crash, back to a minute before the
     silence; a car gone longer before that stays a DC of its own. **Show standings**
     opens the frozen standings around that moment.
-  - Under **Release together** a car that dropped before the red flag starts right
-    behind the cars of its lap.
+  - Under **Release together** a car that dropped more than a minute before the lobby
+    went silent (a DC of its own, not part of the crash) starts right behind the cars
+    of its lap. An estimated car keeps its place.
 - **Restart plan** (endurance): while the red flag is out, the desk's live column shows
   how far the race falls behind the stint's plan, as time held since the first RED FLAG
   and as laps of the lobby leader's average lap time (its counted laps in this lobby,
@@ -735,7 +736,7 @@ then say "quota nearly used: viewers stay on Funnel". Only the next UTC day lift
   leaves the box. In a single lobby a lap count is counted in race distance, so a
   restart from the box does not shift it, and each car finishes where its race laps
   end, not on the restart lobby's line. In an endurance final lobby the count stays on
-  GT7's counter: after a restart that keeps the gaps a car can lead on the road but
+  GT7's counter: after a staggered release a car can lead on the road but
   not in race distance (a correction, or a box further up the pit lane), and the
   flag still falls on the road. The classification follows the road there too: a car
   that left the restart lobby's box ranks by the moment it crossed the line, and its

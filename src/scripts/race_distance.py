@@ -114,6 +114,7 @@ from array import array
 from gt7_tracks import _Line
 
 NO_DATA_S = 5.0
+RED_FLAG_FOLD_S = 60.0     # a car quiet this long before the lobby went silent had its own DC
 FINISH_REMIND_S = 30.0      # after the flag, this long without data from a car short of it: press Finish
 BOX_SPEED_MPS = 1.0
 BOX_LATERAL_M = 12.0
@@ -438,8 +439,11 @@ class Race:
             if ent.waiting or self._out(ent):
                 continue                           # a second red flag keeps the first anchor
             ent.frozen, ent.change_stop = None, None    # the restart decides the laps down
-            last = self._last(ent)
-            ent.gone = last is not None and last[0] < self._stopped - NO_DATA_S
+            # A DC before the crash, judged like the recording folds: by its car's last
+            # packet, over the same window; an estimate is placed by Race Control, never gone.
+            car = self._cars.get(ent.active)
+            seen = car.t if car is not None and car.t is not None else (self._last(ent) or (None,))[0]
+            ent.gone = not self._estimated(ent) and seen is not None and seen < self._stopped - RED_FLAG_FOLD_S
             est = self._est.get(ent.entry)
             if est is not None and est["on"] and ent.finished_at is None:
                 ent.frozen, ent.waiting = est["held"] - ent.adjust, True

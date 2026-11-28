@@ -14,7 +14,7 @@ import sqlite3
 import threading
 
 import atomic_replace
-from race_distance import NO_DATA_S
+from race_distance import NO_DATA_S, RED_FLAG_FOLD_S
 
 POINTER = "race-recording.json"
 _SAMPLE_COLUMNS = ["state", "red_flag"]
@@ -24,8 +24,6 @@ _ROW_COLUMNS = ["pos", "entry", "driver", "laps", "gap_time_s", "interval_time_s
 _CLASS_COLUMNS = ["class", "class_pos"]
 CSV_HEADER = ["time_utc"] + _SAMPLE_COLUMNS + _ROW_COLUMNS
 SAMPLE_EVERY_S = 1.0
-RED_FLAG_FOLD_S = 60.0     # a suspicion this long before the lobby went silent belongs to the crash
-RED_FLAG_SAME_S = 2.0      # the wall time of one silence wobbles by the clock offset's rounding
 COUNTING_STATES = ("racing", "final_lap", "finishing")
 SAMPLE_FIELDS = ("entry", "driver", "laps", "gap_time_s", "interval_time_s", "lapped",
                  "status", "finished", "pit_stops", "correction_m", "rejoin",
@@ -315,10 +313,12 @@ class Recorder:
         # The event of each entry whose silence has not ended yet.
         self._silent = {e.get("entry"): e["id"] for e in self._events.values()
                         if e.get("returned") is None and e.get("reset_at") is None
-                        and e.get("kind") != "red_flag" and e.get("state") != "red_flag"}
-        # The red flag still out, if any: it keeps its event across a relay restart.
+                        and e.get("kind") != "red_flag"}
+        # A red flag still open: a relay restart rebuilds the race without it, so the first
+        # observe ends it as ended by the restart, not as released.
         self._red_id = next((i for i, e in self._events.items()
                              if e.get("kind") == "red_flag" and e.get("released_at") is None), None)
+        self._red_restored = self._red_id is not None
         self._wall = wall
         self.generation = 0   # bumped by new_race; standings carry the one they were read under
 
@@ -429,23 +429,25 @@ class Recorder:
     def _red_flag(self, red, now):
         """One event per stoppage, dated by when the lobby went silent; it takes over the
         open suspicions of that crash from RED_FLAG_FOLD_S before the silence."""
+        restored, self._red_restored = self._red_restored, False
         if not red:
             if self._red_id is not None:
-                self._update(self._events[self._red_id], {"released_at": now})
+                self._update(self._events[self._red_id],
+                             {"released_at": now, "ended_by": "relay restart" if restored else "release"})
             self._red_id = None
             return
         silent = red.get("silent_wall")
         if self._red_id is not None and silent is not None:
-            had = self._events[self._red_id].get("last_packet")
-            if had is None or abs(silent - had) > RED_FLAG_SAME_S:
+            # One stoppage keeps its race-clock silence; only a new crash changes it.
+            if self._events[self._red_id].get("silent_race") != red.get("silent_at"):
                 # A new crash before the release: an event of its own, dated by its own silence.
-                self._update(self._events[self._red_id], {"released_at": now})
+                self._update(self._events[self._red_id], {"released_at": now, "ended_by": "new crash"})
                 self._red_id = None
         if self._red_id is None:
             if not self._running:
                 return                             # like a DC, a red flag is recorded only while recording
             ev = {"id": self._next_id, "kind": "red_flag", "entry": None, "driver": None,
-                  "state": "red_flag", "last_packet": silent, "opened": now,
+                  "state": "red_flag", "last_packet": silent, "silent_race": red.get("silent_at"), "opened": now,
                   "returned": None, "dropout_s": None, "decided_by": None, "decided_at": None}
             self._next_id += 1
             self._events[ev["id"]] = ev
@@ -457,7 +459,7 @@ class Recorder:
         for entry, eid in list(self._silent.items()):
             ev = self._events[eid]
             if ev["state"] == "suspected" and ev["last_packet"] >= silent - RED_FLAG_FOLD_S:
-                del self._silent[entry]
+                # Still tracked as quiet, so its return closes it and no new suspicion opens.
                 self._update(ev, {"state": "red_flag", "red_flag_event": self._red_id})
 
     def _suspect(self, row, quiet, now):

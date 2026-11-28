@@ -864,13 +864,17 @@ class Service:
                 row["class_color"] = colors.get(r["class"], "")
             row["pos"] = i + 1
             row["compound"] = (compounds.get(r["entry"]) or {}).get("code")
-            if st["red_flag"] is not None and r["status"] != "retired":
+            rows.append(row)
+        self._mark_dc(rows)
+        if st["red_flag"] is not None:
+            for row in rows:
+                if row["status"] in ("retired", "no_sender"):
+                    continue
                 # Under the red flag viewers get the order only; the desks keep the frozen gaps.
                 row.update({k: None for k in _RED_FLAG_HIDDEN if k in row})
                 row["lapped"] = 0
-                row["status"] = "red_flag"
-            rows.append(row)
-        self._mark_dc(rows)
+                if row["status"] != "dc":           # a confirmed DC keeps its label
+                    row["status"] = "red_flag"
         fl = race.fastest
         out.update({
             "state": st["state"], "red_flag": st["red_flag"] is not None, "lap": st["lap"],

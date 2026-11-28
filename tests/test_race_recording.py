@@ -334,14 +334,14 @@ def t_a_red_flag_is_one_event_and_takes_over_the_crashs_suspicions():
             h.rec.observe(_st(rows=[_srow("7", quiet_s=6.0), _srow("8", quiet_s=6.0), _srow("9", quiet_s=0.5)]), {}, 1000.0)
             h.rec.observe(_st(rows=[_srow("6", quiet_s=6.0)]), {}, 1100.0)        # 6 goes quiet later
             assert sorted(e["entry"] for e in _events(h)) == ["6", "7", "8"]
-            red = {"mode": "keep", "silent_wall": 1094.0}
+            red = {"mode": "keep", "silent_wall": 1094.0, "silent_at": 94.0}
             h.rec.observe(_st(rows=[], red_flag=red), {}, 1120.0)
             evs = {e.get("entry"): e for e in _events(h)}
             flag = evs[None]
             assert (flag["kind"], flag["state"], flag["last_packet"]) == ("red_flag", "red_flag", 1094.0), flag
             assert evs["6"]["state"] == "red_flag" and evs["6"]["red_flag_event"] == flag["id"], evs["6"]
             assert evs["7"]["state"] == "suspected", "gone 100 s before the crash: a DC of its own"
-            h.rec.observe(_st(rows=[], red_flag=dict(red, silent_wall=1094.1, n=2)), {}, 1125.0)
+            h.rec.observe(_st(rows=[], red_flag=dict(red, silent_wall=1097.0)), {}, 1125.0)   # the wall clock stepped
             assert len([e for e in _events(h) if e.get("kind") == "red_flag"]) == 1, \
                 "a second RED FLAG press in the same stoppage is the same event"
             try:
@@ -455,11 +455,41 @@ def t_a_second_crash_before_the_release_is_an_event_of_its_own():
     with tempfile.TemporaryDirectory() as d:
         h = _Rec(d)
         try:
-            h.rec.observe(_st(rows=[], red_flag={"mode": "keep", "silent_wall": 990.0}), {}, 1000.0)
-            h.rec.observe(_st(rows=[], red_flag={"mode": "keep", "silent_wall": 1490.0}), {}, 1500.0)
+            h.rec.observe(_st(rows=[], red_flag={"mode": "keep", "silent_wall": 990.0, "silent_at": 90.0}), {}, 1000.0)
+            h.rec.observe(_st(rows=[], red_flag={"mode": "keep", "silent_wall": 1490.0, "silent_at": 590.0}), {}, 1500.0)
             flags = sorted((e for e in _events(h) if e.get("kind") == "red_flag"), key=lambda e: e["id"])
             assert [f["last_packet"] for f in flags] == [990.0, 1490.0], f"each crash dated by its silence: {flags}"
             assert flags[0]["released_at"] == 1500.0 and flags[1].get("released_at") is None, flags
+        finally:
+            h.close()
+
+
+def t_a_folded_car_still_quiet_after_the_release_opens_no_new_suspicion():
+    with tempfile.TemporaryDirectory() as d:
+        h = _Rec(d)
+        try:
+            h.rec.observe(_st(rows=[_srow("7", quiet_s=6.0)]), {}, 1000.0)
+            h.rec.observe(_st(rows=[_srow("7", quiet_s=26.0)],
+                              red_flag={"mode": "keep", "silent_wall": 1010.0, "silent_at": 10.0}), {}, 1020.0)
+            h.rec.observe(_st(rows=[_srow("7", quiet_s=46.0)]), {}, 1040.0)        # released, 7 still quiet
+            assert [e["state"] for e in _events(h) if e.get("entry") == "7"] == ["red_flag"], \
+                "the crash's DC noise stays folded into the red flag"
+            h.rec.observe(_st(rows=[_srow("7", quiet_s=0.5)]), {}, 1060.0)
+            ev = [e for e in _events(h) if e.get("entry") == "7"][0]
+            assert ev["returned"] == 1060.0 and ev["state"] == "red_flag", ev
+        finally:
+            h.close()
+
+
+def t_a_red_flag_open_at_a_relay_restart_ends_by_the_restart():
+    with tempfile.TemporaryDirectory() as d:
+        h = _Rec(d)
+        try:
+            h.rec.observe(_st(rows=[], red_flag={"mode": "keep", "silent_wall": 990.0, "silent_at": 90.0}), {}, 1000.0)
+            rec = h.reopen()
+            rec.observe(_st(rows=[]), {}, 1100.0)
+            flag = [e for e in rec.status()["events"] if e.get("kind") == "red_flag"][0]
+            assert flag["ended_by"] == "relay restart", flag
         finally:
             h.close()
 
