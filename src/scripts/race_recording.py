@@ -433,23 +433,29 @@ class Recorder:
     def _red_flag(self, red, now, rows=()):
         """One event per stoppage, dated by when the lobby went silent. It takes over the
         open suspicions of the cars in the crash: the row's `gone` verdict, else the
-        RED_FLAG_FOLD_S window. After the release a car of the crash still quiet and no
-        longer waiting in a restart box is a suspected DC again, for Race Control."""
+        RED_FLAG_FOLD_S window. After the release, checked every tick, a car of the crash
+        still quiet is a suspected DC again for Race Control; one waiting in a restart box,
+        retired or classified stays in the red flag until that changes."""
         restored, self._red_restored = self._red_restored, False
         if not red:
             if self._red_id is not None:
                 self._update(self._events[self._red_id],
                              {"released_at": now, "ended_by": "relay restart" if restored else "release"})
             self._red_id = None
+            if not rows:
+                return                             # a rebuilt race has no rows to judge yet
             row_of = {r.get("entry"): r for r in rows}
-            for entry, eid in list(self._silent.items()):
-                row = row_of.get(entry) or {}
-                if self._events[eid]["state"] != "red_flag" or row.get("waiting"):
-                    continue                       # waiting in a restart box: the crash still holds it
-                if row.get("status") == "retired" or row.get("finished"):
-                    del self._silent[entry]        # Race Control decided it otherwise
-                elif row.get("quiet_s") is None or row["quiet_s"] > NO_DATA_S:
-                    # After the release a car of the crash still quiet is a DC for Race Control.
+            for entry, eid in self._silent.items():
+                if self._events[eid]["state"] != "red_flag":
+                    continue
+                row = row_of.get(entry)
+                if row is None:
+                    quiet = True                   # its car left the race's rows: still silent
+                elif row.get("waiting") or row.get("status") == "retired" or row.get("finished"):
+                    quiet = False                  # held in a restart box, retired or classified
+                else:
+                    quiet = row.get("quiet_s") is not None and row["quiet_s"] > NO_DATA_S
+                if quiet:
                     self._update(self._events[eid], {"state": "suspected"})
             return
         silent = red.get("silent_wall")

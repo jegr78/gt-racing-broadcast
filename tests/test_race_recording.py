@@ -543,14 +543,19 @@ def t_after_the_release_a_crash_car_without_a_row_is_suspected_and_a_retired_one
     with tempfile.TemporaryDirectory() as d:
         h = _Rec(d)
         try:
-            h.rec.observe(_st(rows=[_srow("T", quiet_s=6.0), _srow("R", quiet_s=6.0)]), {}, 700.0)
+            h.rec.observe(_st(rows=[_srow(e, quiet_s=6.0) for e in "TRC"]), {}, 700.0)
             red = {"mode": "keep", "silent_wall": 710.0, "silent_at": 10.0}
-            h.rec.observe(_st(rows=[_srow("T", quiet_s=26.0), _srow("R", quiet_s=26.0)], red_flag=red), {}, 720.0)
-            h.rec.observe(_st(rows=[dict(_srow("R", quiet_s=46.0), status="retired")]), {}, 740.0)
+            h.rec.observe(_st(rows=[_srow(e, quiet_s=26.0) for e in "TRC"], red_flag=red), {}, 720.0)
+            h.rec.observe(_st(rows=[dict(_srow("R", quiet_s=46.0), status="retired"), _srow("C", quiet_s=None)]), {}, 740.0)
             states = {e.get("entry"): e["state"] for e in _events(h)}
             assert states["T"] == "suspected", f"no row after a relay restart: still a DC to decide: {states}"
-            assert states["R"] == "red_flag" and "R" not in h.rec._silent, \
-                f"a car Race Control retired opens no DC: {states}"
+            assert states["R"] == "red_flag", f"a car Race Control retired opens no DC: {states}"
+            assert states["C"] == "red_flag", f"a row whose new sender has not sent yet is no DC: {states}"
+            h.rec.observe(_st(rows=[_srow("R", quiet_s=66.0), _srow("C", quiet_s=None)]), {}, 760.0)   # the DNF undone
+            evs = [e for e in _events(h) if e.get("entry") == "R"]
+            assert [e["state"] for e in evs] == ["suspected"], f"one silence, one event: {evs}"
+            h.rec.observe(_st(rows=[]), {}, 780.0)
+            assert {e.get("entry"): e["state"] for e in _events(h)}["C"] == "red_flag", "a rebuilt race judges nobody"
         finally:
             h.close()
 
