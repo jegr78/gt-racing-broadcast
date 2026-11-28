@@ -456,7 +456,7 @@ class Recorder:
             self._writer.put(lambda s: s.add_event(snapshot))
         if silent is None:
             return
-        for entry, eid in list(self._silent.items()):
+        for eid in list(self._silent.values()):
             ev = self._events[eid]
             if ev["state"] == "suspected" and ev["last_packet"] >= silent - RED_FLAG_FOLD_S:
                 # Still tracked as quiet, so its return closes it and no new suspicion opens.
