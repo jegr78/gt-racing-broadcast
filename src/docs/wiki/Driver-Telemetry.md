@@ -703,13 +703,14 @@ then say "quota nearly used: viewers stay on Funnel". Only the next UTC day lift
     gaps, lap times, fuel or tyres, and every track map hides. While the red flag is
     out, the desks keep each car's frozen gap. Restart released ends it.
   - The red flag is an event in the desk's list, dated by when the lobby went silent.
-    It takes over the open DC suspicions of the crash, back to a minute before the
-    silence; a car gone longer before that stays a DC of its own. **Show standings**
-    opens the frozen standings around that moment.
+    The open DC suspicions of the crash, back to a minute before the silence, read
+    "Part of the red flag": they make no sound and do not count as open until Restart
+    released, and Race Control can still confirm or dismiss each. A car gone longer
+    before that stays a DC of its own. **Show standings** opens the frozen standings
+    around that moment.
   - Under **Release together** a car with its own DC starts right behind the cars of its
     lap. Its own DC means it dropped more than a minute before the lobby went silent, or
-    Race Control confirmed it. An estimated car keeps its place. At Restart released a
-    car of the crash that is still quiet is a suspected DC again.
+    Race Control confirmed it. An estimated car keeps its place.
 - **Restart plan** (endurance): while the red flag is out, the desk's live column shows
   how far the race falls behind the stint's plan, as time held since the first RED FLAG
   and as laps of the lobby leader's average lap time (its counted laps in this lobby,

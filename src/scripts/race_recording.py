@@ -431,32 +431,15 @@ class Recorder:
                 self._suspect(row, quiet, now)
 
     def _red_flag(self, red, now, rows=()):
-        """One event per stoppage, dated by when the lobby went silent. It takes over the
-        open suspicions of the cars in the crash: the row's `gone` verdict, else the
-        RED_FLAG_FOLD_S window. After the release, checked every tick, a car of the crash
-        still quiet is a suspected DC again for Race Control; one waiting in a restart box,
-        retired or classified stays in the red flag until that changes."""
+        """One event per stoppage, dated by when the lobby went silent. The open suspicions
+        of the cars in the crash (the row's `gone` verdict, else the RED_FLAG_FOLD_S window)
+        point to it with `red_flag_event`; they stay suspicions Race Control may decide."""
         restored, self._red_restored = self._red_restored, False
         if not red:
             if self._red_id is not None:
                 self._update(self._events[self._red_id],
                              {"released_at": now, "ended_by": "relay restart" if restored else "release"})
             self._red_id = None
-            if not rows:
-                return                             # a rebuilt race has no rows to judge yet
-            row_of = {r.get("entry"): r for r in rows}
-            for entry, eid in self._silent.items():
-                if self._events[eid]["state"] != "red_flag":
-                    continue
-                row = row_of.get(entry)
-                if row is None:
-                    quiet = True                   # its car left the race's rows: still silent
-                elif row.get("waiting") or row.get("status") == "retired" or row.get("finished"):
-                    quiet = False                  # held in a restart box, retired or classified
-                else:
-                    quiet = row.get("quiet_s") is not None and row["quiet_s"] > NO_DATA_S
-                if quiet:
-                    self._update(self._events[eid], {"state": "suspected"})
             return
         silent = red.get("silent_wall")
         if self._red_id is not None and silent is not None:
@@ -484,9 +467,8 @@ class Recorder:
             ev = self._events[eid]
             # The race's own verdict when it has one, else the same window it uses.
             own_dc = gone[entry] if gone.get(entry) is not None else ev["last_packet"] < silent - RED_FLAG_FOLD_S
-            if ev["state"] == "suspected" and not own_dc:
-                # Still tracked as quiet, so its return closes it and no new suspicion opens.
-                self._update(ev, {"state": "red_flag", "red_flag_event": self._red_id})
+            if ev["state"] == "suspected" and not own_dc and ev.get("red_flag_event") is None:
+                self._update(ev, {"red_flag_event": self._red_id})
 
     def _suspect(self, row, quiet, now):
         ev = {"id": self._next_id, "entry": row.get("entry"), "driver": row.get("driver"),
@@ -518,7 +500,7 @@ class Recorder:
             ev = self._events.get(event_id)
             if ev is None:
                 raise KeyError(event_id)
-            if ev.get("kind") == "red_flag" or ev["state"] == "red_flag":
+            if ev.get("kind") == "red_flag":
                 raise ValueError("a red flag takes no decision")
             self._update(ev, {"state": DECISIONS[decision], "decided_by": who,
                               "decided_at": self._wall()})

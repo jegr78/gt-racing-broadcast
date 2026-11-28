@@ -826,12 +826,15 @@
       recWarn.textContent = lost ? "The recording has gaps: " + (rec.dropped || 0) + " samples dropped, " +
         (rec.failed || 0) + " writes failed." : "";
       var events = rec.events || [];
+      // A suspicion of the crash adds no noise while its red flag is out.
+      var flagOut = Object.create(null);
+      events.forEach(function (ev) { if (ev.kind === "red_flag" && !ev.released_at) flagOut[ev.id] = true; });
       var open = 0, fresh = false;
       var ids = events.map(function (ev) {
         var r = evRows[ev.id] || evRow(ev);
         r.ev = ev;
         var undecided = ev.state === "suspected" || ev.state === "dropout";
-        if (undecided) open++;
+        if (undecided && !flagOut[ev.red_flag_event]) open++;
         if (ev.state === "suspected" && !ev.reset_at) {
           suspected[ev.entry] = true;
           if (evSeen && !evSeen[ev.id]) fresh = true;
@@ -845,7 +848,7 @@
         r.what.replaceChildren.apply(r.what, [el("span", {cls: "pill " + st[1], text: label}),
           el("div", {cls: "muted", text: (flag ? "Silent since " : "Last packet ") +
             (typeof ev.last_packet === "number" ? new Date(ev.last_packet * 1000).toLocaleTimeString() : "-")}),
-          !flag && ev.state === "red_flag" ? el("div", {cls: "muted", text: "Part of the red flag"}) : null,
+          !flag && ev.red_flag_event != null ? el("div", {cls: "muted", text: "Part of the red flag"}) : null,
           ev.decided_by ? el("div", {cls: "muted", text: "by " + ev.decided_by}) : null,
           ev.reset_at ? el("div", {cls: "muted", text: "Before the race reset"}) : null].filter(Boolean));
         r.confirm.hidden = r.dismiss.hidden = !undecided || flag;

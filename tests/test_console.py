@@ -602,6 +602,8 @@ def t_the_desks_show_the_red_flag_event_and_hide_the_map():
         "the red flag is an event of its own"
     assert "r.confirm.hidden = r.dismiss.hidden = !undecided || flag;" in desk, "a red flag takes no decision"
     assert 'style.display = r.red_flag ? "none" : ""' in desk, "the desk's map hides under the red flag"
+    assert "if (undecided && !flagOut[ev.red_flag_event]) open++;" in desk, \
+        "a suspicion of the crash counts as open only once its red flag is released"
     assert 'opt("keep", "Restart: staggered release"), opt("neutralise", "Restart: release together")' in desk
 
 

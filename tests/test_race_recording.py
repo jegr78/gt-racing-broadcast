@@ -339,8 +339,9 @@ def t_a_red_flag_is_one_event_and_takes_over_the_crashs_suspicions():
             evs = {e.get("entry"): e for e in _events(h)}
             flag = evs[None]
             assert (flag["kind"], flag["state"], flag["last_packet"]) == ("red_flag", "red_flag", 1094.0), flag
-            assert evs["6"]["state"] == "red_flag" and evs["6"]["red_flag_event"] == flag["id"], evs["6"]
-            assert evs["7"]["state"] == "suspected", "gone 100 s before the crash: a DC of its own"
+            assert evs["6"]["red_flag_event"] == flag["id"] and evs["6"]["state"] == "suspected", \
+                f"a suspicion of the crash points to the red flag and stays decidable: {evs['6']}"
+            assert evs["7"].get("red_flag_event") is None, "gone 100 s before the crash: a DC of its own"
             h.rec.observe(_st(rows=[], red_flag=dict(red, silent_wall=1097.0)), {}, 1125.0)   # the wall clock stepped
             assert len([e for e in _events(h) if e.get("kind") == "red_flag"]) == 1, \
                 "a second RED FLAG press in the same stoppage is the same event"
@@ -350,9 +351,10 @@ def t_a_red_flag_is_one_event_and_takes_over_the_crashs_suspicions():
                 pass  # refused, as it should be
             else:
                 raise AssertionError("a red flag takes no decision")
+            assert h.rec.decide("rc:A", evs["6"]["id"], "confirm")["state"] == "confirmed"
             h.rec.observe(_st(rows=[]), {}, 1200.0)
             assert [e for e in _events(h) if e.get("kind") == "red_flag"][0]["released_at"] == 1200.0
-            h.rec.observe(_st(rows=[], red_flag=red), {}, 1300.0)
+            h.rec.observe(_st(rows=[], red_flag=dict(red, silent_at=300.0, silent_wall=1300.0)), {}, 1300.0)
             assert len([e for e in _events(h) if e.get("kind") == "red_flag"]) == 2, "a new red flag is a new event"
         finally:
             h.close()
@@ -464,18 +466,17 @@ def t_a_second_crash_before_the_release_is_an_event_of_its_own():
             h.close()
 
 
-def t_a_folded_car_still_quiet_after_the_release_opens_no_new_suspicion():
+def t_a_folded_car_still_quiet_after_the_release_is_the_same_suspicion():
     with tempfile.TemporaryDirectory() as d:
         h = _Rec(d)
         try:
             h.rec.observe(_st(rows=[_srow("7", quiet_s=6.0)]), {}, 1000.0)
             h.rec.observe(_st(rows=[_srow("7", quiet_s=26.0)],
                               red_flag={"mode": "keep", "silent_wall": 1010.0, "silent_at": 10.0}), {}, 1020.0)
-            assert [e["state"] for e in _events(h) if e.get("entry") == "7"] == ["red_flag"]
             h.rec.observe(_st(rows=[_srow("7", quiet_s=46.0)]), {}, 1040.0)        # released, 7 still quiet
-            assert [e["state"] for e in _events(h) if e.get("entry") == "7"] == ["suspected"], \
-                "a car of the crash still quiet at the release is one suspected DC again, never a second one"
-            h.rec.decide("rc:A", [e for e in _events(h) if e.get("entry") == "7"][0]["id"], "confirm")
+            evs = [e for e in _events(h) if e.get("entry") == "7"]
+            assert len(evs) == 1 and evs[0]["state"] == "suspected" and evs[0]["red_flag_event"] is not None, \
+                f"one silence, one decidable event: {evs}"
         finally:
             h.close()
 
@@ -487,9 +488,8 @@ def t_the_fold_follows_the_races_own_dc_verdict():
             h.rec.observe(_st(rows=[_srow("7", quiet_s=6.0), _srow("8", quiet_s=6.0)]), {}, 1000.0)
             rows = [dict(_srow("7", quiet_s=26.0), gone=True), dict(_srow("8", quiet_s=26.0), gone=False)]
             h.rec.observe(_st(rows=rows, red_flag={"mode": "keep", "silent_wall": 1010.0, "silent_at": 10.0}), {}, 1020.0)
-            states = {e.get("entry"): e["state"] for e in _events(h)}
-            assert (states["7"], states["8"]) == ("suspected", "red_flag"), \
-                f"a car the race calls its own DC stays a DC, the rest join the crash: {states}"
+            linked = {e.get("entry"): e.get("red_flag_event") is not None for e in _events(h) if e.get("entry")}
+            assert linked == {"7": False, "8": True}, f"the race's own DC stays apart, the rest join the crash: {linked}"
         finally:
             h.close()
 
@@ -519,7 +519,7 @@ def t_a_race_reset_ends_an_open_red_flag_as_a_reset():
             h.close()
 
 
-def t_an_estimated_or_waiting_car_is_judged_by_the_window_and_kept_in_the_box():
+def t_an_estimated_car_is_judged_by_the_window():
     with tempfile.TemporaryDirectory() as d:
         h = _Rec(d)
         try:
@@ -527,35 +527,8 @@ def t_an_estimated_or_waiting_car_is_judged_by_the_window_and_kept_in_the_box():
             rows = [dict(_srow("E", quiet_s=306.0), status="est", waiting=True, gone=None),
                     dict(_srow("T", quiet_s=26.0), waiting=True, gone=False)]
             h.rec.observe(_st(rows=rows, red_flag={"mode": "keep", "silent_wall": 1000.0, "silent_at": 100.0}), {}, 1000.0)
-            states = {e.get("entry"): e["state"] for e in _events(h)}
-            assert states["E"] == "suspected", f"an estimate quiet long before the crash stays its own DC: {states}"
-            h.rec.observe(_st(rows=[dict(_srow("T", quiet_s=46.0), waiting=True)]), {}, 1020.0)   # released, T in the box
-            states = {e.get("entry"): e["state"] for e in _events(h)}
-            assert states["T"] == "red_flag", f"a car waiting in the restart box is no new DC: {states}"
-            h.rec.observe(_st(rows=[dict(_srow("T", quiet_s=66.0), waiting=False)]), {}, 1040.0)   # it never restarted
-            states = {e.get("entry"): e["state"] for e in _events(h)}
-            assert states["T"] == "suspected", f"once it no longer waits, Race Control decides it: {states}"
-        finally:
-            h.close()
-
-
-def t_after_the_release_a_crash_car_without_a_row_is_suspected_and_a_retired_one_is_closed():
-    with tempfile.TemporaryDirectory() as d:
-        h = _Rec(d)
-        try:
-            h.rec.observe(_st(rows=[_srow(e, quiet_s=6.0) for e in "TRC"]), {}, 700.0)
-            red = {"mode": "keep", "silent_wall": 710.0, "silent_at": 10.0}
-            h.rec.observe(_st(rows=[_srow(e, quiet_s=26.0) for e in "TRC"], red_flag=red), {}, 720.0)
-            h.rec.observe(_st(rows=[dict(_srow("R", quiet_s=46.0), status="retired"), _srow("C", quiet_s=None)]), {}, 740.0)
-            states = {e.get("entry"): e["state"] for e in _events(h)}
-            assert states["T"] == "suspected", f"no row after a relay restart: still a DC to decide: {states}"
-            assert states["R"] == "red_flag", f"a car Race Control retired opens no DC: {states}"
-            assert states["C"] == "red_flag", f"a row whose new sender has not sent yet is no DC: {states}"
-            h.rec.observe(_st(rows=[_srow("R", quiet_s=66.0), _srow("C", quiet_s=None)]), {}, 760.0)   # the DNF undone
-            evs = [e for e in _events(h) if e.get("entry") == "R"]
-            assert [e["state"] for e in evs] == ["suspected"], f"one silence, one event: {evs}"
-            h.rec.observe(_st(rows=[]), {}, 780.0)
-            assert {e.get("entry"): e["state"] for e in _events(h)}["C"] == "red_flag", "a rebuilt race judges nobody"
+            linked = {e.get("entry"): e.get("red_flag_event") is not None for e in _events(h) if e.get("entry")}
+            assert linked == {"E": False, "T": True}, f"an estimate quiet long before the crash stays its own DC: {linked}"
         finally:
             h.close()
 
@@ -955,7 +928,6 @@ def t_a_single_class_recording_stays_as_before():
             assert len(rows[1]) == len(rr.CSV_HEADER), rows[1]
         finally:
             h.close()
-
 
 
 def t_a_recording_with_one_class_sample_carries_the_class_columns():
