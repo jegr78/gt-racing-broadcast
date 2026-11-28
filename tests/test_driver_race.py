@@ -1142,7 +1142,7 @@ def t_under_the_red_flag_a_slot_without_a_sender_shows_no_gaps_either():
     assert row["status"] == "no_sender" and row["gap_s"] is None and row["interval_s"] is None, row
 
 
-def t_confirming_a_dc_under_the_flag_tells_the_restart():
+def t_confirming_a_dc_under_the_flag_leaves_the_restart_alone():
     from test_race_distance import Car, L, _drive
     svc, wall, _d = _recording_service()
     svc.recording_start("pit")
@@ -1153,9 +1153,9 @@ def t_confirming_a_dc_under_the_flag_tells_the_restart():
     rec._events[1] = {"id": 1, "entry": "B", "state": "suspected", "last_packet": wall[0] - 6}
     rec._silent["B"] = 1
     svc.red_flag("rc:Anna")
-    assert race._entries["B"].waiting and not race._entries["B"].gone
     svc.recording_decide("rc:Anna", 1, "confirm")
-    assert race._entries["B"].gone, "Release together then starts B behind its lap"
+    assert race._entries["B"].waiting and not race._entries["B"].gone, \
+        "only a DC confirmed before RED FLAG counts as its own; a crash victim keeps its place"
 
 
 def t_tick_hands_the_recording_a_red_flag_dated_by_the_silence():

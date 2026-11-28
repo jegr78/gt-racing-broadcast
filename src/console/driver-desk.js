@@ -416,7 +416,6 @@
   function remember(seen, race, rec, reqs) {
     return {race: race || seen.race, rec: rec || seen.rec, reqs: reqs || seen.reqs};
   }
-  // What the page's navigation marks: requests waiting, open disconnects, a stale relay.
   // The red flag events still out: a suspicion of their crash is no open disconnect yet.
   function flagsOut(events) {
     var out = Object.create(null);
@@ -424,10 +423,10 @@
     return out;
   }
 
+  // What the page's navigation marks: requests waiting, open disconnects, a stale relay.
   function deskState(race, rec, reqs, stale) {
     var r = race || {};
-    var events = (rec && rec.events) || [], out = Object.create(null);
-    events.forEach(function (ev) { if (ev.kind === "red_flag" && !ev.released_at) out[ev.id] = true; });
+    var events = (rec && rec.events) || [], out = flagsOut(events);
     return {waiting: requestRows(reqs && reqs.requests).filter(function (q) { return q.status === "pending"; }).length,
             events: events.filter(function (ev) {
               return (ev.state === "suspected" || ev.state === "dropout") && !out[ev.red_flag_event]; }).length,

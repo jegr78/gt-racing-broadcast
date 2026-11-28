@@ -445,10 +445,13 @@ class Recorder:
         if self._red_id is not None and silent is not None:
             # One stoppage keeps its race-clock silence; only a new crash changes it.
             if restored or self._events[self._red_id].get("silent_race") != red.get("silent_at"):
+                if not restored and not self._running:
+                    return                         # nothing new is recorded; the open flag keeps its cars
                 # A new crash before the release: an event of its own, dated by its own silence.
                 self._update(self._events[self._red_id],
                              {"released_at": now, "ended_by": "relay restart" if restored else "new crash"})
-                carried, self._red_id = self._red_id, None
+                carried = None if restored else self._red_id
+                self._red_id = None
         if self._red_id is None:
             if not self._running:
                 return                             # like a DC, a red flag is recorded only while recording

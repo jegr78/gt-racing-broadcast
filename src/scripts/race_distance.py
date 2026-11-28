@@ -350,9 +350,11 @@ class Race:
                     and ent.finished_at is None \
                     and (ent.resumed is None or ent.resumed[0] != self._red_flags):   # not restarted yet
                 ent.frozen, ent.waiting = ent.distance, True
-                car = self._cars.get(ent.active)
-                seen = car.t if car is not None and car.t is not None else (self._last(ent) or (None,))[0]
-                ent.gone = seen is not None and self._stopped is not None and seen < self._stopped - RED_FLAG_FOLD_S
+                if not ent.gone:                       # a verdict the flag gave it stands
+                    car = self._cars.get(ent.active)
+                    seen = car.t if car is not None and car.t is not None else (self._last(ent) or (None,))[0]
+                    ent.gone = seen is not None and self._silent_at is not None \
+                        and seen < self._silent_at - RED_FLAG_FOLD_S
                 out = next((c for c in self._cars.values() if c.entry == entry
                             and c.restart_ready and c.retired_exit is not None), None)
                 car = self._cars.get(ent.active)
@@ -459,12 +461,6 @@ class Race:
         for car in self._cars.values():
             car.restart_ready, car.retired_exit = False, None
             car.lap_ok, car.pending = False, None
-
-    def confirm_dc(self, entry):
-        """Race Control confirmed `entry`'s disconnect: waiting for a restart, it is its own DC."""
-        ent = self._entries.get(entry)
-        if ent is not None and ent.waiting and not self._estimated(ent):
-            ent.gone = True
 
     @property
     def red_flagged(self):
@@ -641,8 +637,10 @@ class Race:
                 behind = sorted((e for e in self._entries.values() if e.frozen is not None and e.gone
                                  and math.floor((e.frozen + e.adjust) / self.length) == lap),
                                 key=lambda e: -(e.frozen + e.adjust))
-                # Never behind its own lap's start, or it would lose a lap.
-                return max(level - 1.0 - behind.index(ent), lap * self.length) - ent.adjust
+                # 1 m apart behind the field, closer when the field is just past the line, so
+                # each keeps its order and its lap.
+                step = min(1.0, (level - lap * self.length) / (len(behind) + 1))
+                return level - step * (behind.index(ent) + 1) - ent.adjust
             return level - ent.adjust
         lead = max(e.frozen + e.adjust for e in self._entries.values() if e.frozen is not None)
         return lead - math.floor((lead - own) / self.length) * self.length - ent.adjust

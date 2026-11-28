@@ -611,7 +611,7 @@ def t_the_nav_dot_counts_no_crash_suspicion_while_its_flag_is_out():
     rec = {"events": [{"id": 3, "kind": "red_flag", "state": "red_flag"},
                       {"id": 2, "state": "suspected", "red_flag_event": 3},
                       {"id": 1, "state": "suspected"}]}
-    got = _desk_fn("requestRows,deskState", "[deskState({}, " + json.dumps(rec) + ", null, false).events, deskState({}, " +
+    got = _desk_fn("requestRows,flagsOut,deskState", "[deskState({}, " + json.dumps(rec) + ", null, false).events, deskState({}, " +
                    json.dumps({"events": [dict(rec["events"][0], released_at=9)] + rec["events"][1:]}) + ", null, false).events]")
     if got is not None:
         assert got == [1, 2], f"the crash's suspicion counts once its flag is released: {got}"
@@ -973,7 +973,7 @@ def t_the_desk_state_names_what_needs_attention():
                          {"conn": "c", "status": "pending", "ts": 3}, {"conn": "d", "status": "rejected", "ts": 4}]}
     rec = {"events": [{"state": "suspected"}, {"state": "dropout"}, {"state": "dismissed"}], "dropped": 2}
     race = {"mode": "qualifying", "red_flag": {"mode": "keep"}, "settings": {"visible": True}}
-    got = _desk_fn("requestRows,deskState", "[deskState(" + ",".join(json.dumps(x) for x in (race, rec, reqs)) +
+    got = _desk_fn("requestRows,flagsOut,deskState", "[deskState(" + ",".join(json.dumps(x) for x in (race, rec, reqs)) +
                    ", false), deskState(null, null, null, true)]")
     if got is None:
         return
@@ -1287,7 +1287,7 @@ var QUIET = """ + json.dumps(quiet) + ";\n" + tower._function(os.path.join(ROOT,
 
 
 def t_a_failed_poll_keeps_the_last_known_mode():
-    got = _desk_fn("requestRows,remember,deskState", """(function () {
+    got = _desk_fn("requestRows,flagsOut,remember,deskState", """(function () {
       var seen = {race: null, rec: null, reqs: null}, modes = [];
       [{mode: "qualifying"}, null, {mode: "qualifying"}].forEach(function (race) {
         seen = remember(seen, race, null, race ? {requests: [{conn: "a", status: "pending", ts: 1}]} : null);
@@ -1304,7 +1304,7 @@ def t_a_failed_poll_keeps_the_last_known_mode():
 
 
 def t_the_page_hears_of_the_desk_only_after_a_good_answer():
-    got = _desk_fn("requestRows,remember,deskState,deskReport", """(function () {
+    got = _desk_fn("requestRows,flagsOut,remember,deskState,deskReport", """(function () {
       var seen = {race: null, rec: null, reqs: null}, out = [];
       [null, {mode: "qualifying"}].forEach(function (race) {
         seen = remember(seen, race, null, null);

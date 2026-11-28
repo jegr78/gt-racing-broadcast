@@ -1689,15 +1689,13 @@ def t_a_flag_raised_again_with_the_cars_in_the_box_keeps_its_silence():
     assert race.standings(t + 2)["red_flag"]["silent_at"] == silent and silent is not None
 
 
-def t_a_dc_confirmed_under_the_flag_or_an_undone_dnf_is_judged_and_never_loses_a_lap():
+def t_an_undone_dnf_is_judged_and_cars_behind_the_field_keep_order_and_lap():
     race = rd.Race(TRACE, formation=False)
     a, b, c = Car(race, "A", "a", L - 15), Car(race, "B", "b", L - 115), Car(race, "C", "c", L - 65)
     t = _drive(race, [a, b, c], [50, 50, 50], 0.0, 66)
     t = _drive(race, [a, b], [50, 50], t, 8)
-    race.red_flag(t, "neutralise")
-    assert not race._entries["C"].gone
-    race.confirm_dc("C")
-    assert race._entries["C"].gone, "a DC Race Control confirms under the flag is its own"
+    race.red_flag(t, "neutralise", dc={"C"})
+    assert race._entries["C"].gone, "a DC Race Control confirmed before RED FLAG is its own"
     race2 = rd.Race(TRACE, formation=False)
     a, b, c = Car(race2, "A", "a", L - 15), Car(race2, "B", "b", L - 115), Car(race2, "C", "c", L - 65)
     t = _drive(race2, [a, b, c], [50, 50, 50], 0.0, 66)
@@ -1709,10 +1707,11 @@ def t_a_dc_confirmed_under_the_flag_or_an_undone_dnf_is_judged_and_never_loses_a
     ent = race2._entries["C"]
     length = race2.length
     lap = math.floor((ent.frozen + ent.adjust) / length)
-    for e in race2._entries.values():
-        if e is not ent:
-            e.frozen = lap * length + 0.4 - e.adjust                   # the field just past the line
-    assert race2._anchor_of(ent) + ent.adjust >= lap * length, "a car behind the field never drops a lap"
+    race2._entries["B"].gone = True                                    # two cars behind the field
+    race2._entries["B"].frozen = ent.frozen - 25.0
+    race2._entries["A"].frozen = lap * length + 0.4 - race2._entries["A"].adjust   # the field just past the line
+    got = [race2._anchor_of(race2._entries[e]) + race2._entries[e].adjust for e in "CB"]
+    assert got[0] > got[1] >= lap * length, f"behind the field each keeps its order and its lap: {got}"
 
 
 def t_under_the_red_flag_the_desk_keeps_each_cars_frozen_gap():

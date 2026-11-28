@@ -710,7 +710,8 @@ then say "quota nearly used: viewers stay on Funnel". Only the next UTC day lift
     around that moment.
   - Under **Release together** a car with its own DC starts right behind the cars of its
     lap. Its own DC means it dropped more than a minute before the lobby went silent, or
-    Race Control confirmed it. An estimated car keeps its place.
+    Race Control confirmed the DC before RED FLAG; a confirm under the flag does not move
+    a car. An estimated car keeps its place.
 - **Restart plan** (endurance): while the red flag is out, the desk's live column shows
   how far the race falls behind the stint's plan, as time held since the first RED FLAG
   and as laps of the lobby leader's average lap time (its counted laps in this lobby,
