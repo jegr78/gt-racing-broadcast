@@ -1714,6 +1714,20 @@ def t_an_undone_dnf_is_judged_and_cars_behind_the_field_keep_order_and_lap():
     assert got[0] > got[1] >= lap * length, f"behind the field each keeps its order and its lap: {got}"
 
 
+def t_an_undone_dnf_is_judged_afresh_with_the_dcs_confirmed_before_the_flag():
+    race = rd.Race(TRACE, formation=False)
+    a, b, c = Car(race, "A", "a", L - 15), Car(race, "B", "b", L - 115), Car(race, "C", "c", L - 65)
+    t = _drive(race, [a, b, c], [50, 50, 50], 0.0, 66)
+    race._entries["C"].gone = True                                     # left over from an earlier stoppage
+    race.retire("C", True, t)
+    race.red_flag(t + 1, "neutralise")
+    race.retire("C", False, t + 2)
+    assert not race._entries["C"].gone, "C drove until the crash: no stale verdict"
+    race.retire("C", True, t + 3)
+    race.retire("C", False, t + 4, dc={"C"})
+    assert race._entries["C"].gone, "a DC Race Control confirmed before the flag counts at the undo too"
+
+
 def t_under_the_red_flag_the_desk_keeps_each_cars_frozen_gap():
     race = rd.Race(TRACE, formation=False)
     a, b, c = Car(race, "A", "a", L - 15), Car(race, "B", "b", L - 115), Car(race, "C", "c", L - 400)

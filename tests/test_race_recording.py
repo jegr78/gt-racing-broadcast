@@ -571,7 +571,22 @@ def t_a_flag_after_a_relay_restart_takes_no_cars_of_the_old_one():
             rec = h.reopen()
             rec.observe(_st(rows=[], red_flag={"mode": "keep", "silent_wall": 1100.0, "silent_at": 3.0}), {}, 1100.0)
             ev = [e for e in rec.status()["events"] if e.get("entry") == "7"][0]
-            assert ev["red_flag_event"] == old, f"a restarted relay's flag is another stoppage: {ev}"
+            assert ev["red_flag_event"] == old, f"a restarted relay's flag long after is another stoppage: {ev}"
+        finally:
+            h.close()
+
+
+def t_a_flag_raised_again_after_a_relay_restart_keeps_the_crashs_cars():
+    with tempfile.TemporaryDirectory() as d:
+        h = _Rec(d)
+        try:
+            h.rec.observe(_st(rows=[_srow("7", quiet_s=6.0)]), {}, 1000.0)
+            h.rec.observe(_st(rows=[_srow("7", quiet_s=16.0)], red_flag={"mode": "keep", "silent_wall": 1005.0, "silent_at": 5.0}), {}, 1010.0)
+            old = [e for e in _events(h) if e.get("entry") == "7"][0]["red_flag_event"]
+            rec = h.reopen()
+            rec.observe(_st(rows=[], red_flag={"mode": "keep", "silent_wall": 1030.0, "silent_at": 3.0}), {}, 1040.0)
+            ev = [e for e in rec.status()["events"] if e.get("entry") == "7"][0]
+            assert ev["red_flag_event"] != old, f"the same stoppage after a relay restart keeps its quiet cars: {ev}"
         finally:
             h.close()
 

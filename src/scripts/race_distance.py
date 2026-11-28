@@ -325,7 +325,7 @@ class Race:
     def display_name(self, entry, driver):
         return self._names.get((entry, driver), driver)
 
-    def retire(self, entry, on, now):
+    def retire(self, entry, on, now, dc=()):
         """Mark a car retired (DNF), or undo it: the car then counts on from its last
         distance, under a red flag from the restart like every other car. Returns the entries whose estimate followed the retired car and ended."""
         self._advance(now)
@@ -350,11 +350,7 @@ class Race:
                     and ent.finished_at is None \
                     and (ent.resumed is None or ent.resumed[0] != self._red_flags):   # not restarted yet
                 ent.frozen, ent.waiting = ent.distance, True
-                if not ent.gone:                       # a verdict the flag gave it stands
-                    car = self._cars.get(ent.active)
-                    seen = car.t if car is not None and car.t is not None else (self._last(ent) or (None,))[0]
-                    ent.gone = seen is not None and self._silent_at is not None \
-                        and seen < self._silent_at - RED_FLAG_FOLD_S
+                ent.gone = self._own_dc(ent, dc)
                 out = next((c for c in self._cars.values() if c.entry == entry
                             and c.restart_ready and c.retired_exit is not None), None)
                 car = self._cars.get(ent.active)
@@ -444,12 +440,7 @@ class Race:
             if ent.waiting or self._out(ent):
                 continue                           # a second red flag keeps the first anchor
             ent.frozen, ent.change_stop = None, None    # the restart decides the laps down
-            # Its own DC before the crash: quiet RED_FLAG_FOLD_S before the silence, or one Race
-            # Control confirmed (`dc`); an estimate gets no verdict (None), Race Control placed it.
-            car = self._cars.get(ent.active)
-            seen = car.t if car is not None and car.t is not None else (self._last(ent) or (None,))[0]
-            ent.gone = None if self._estimated(ent) else (
-                ent.entry in dc or (seen is not None and seen < self._stopped - RED_FLAG_FOLD_S))
+            ent.gone = self._own_dc(ent, dc)
             est = self._est.get(ent.entry)
             if est is not None and est["on"] and ent.finished_at is None:
                 ent.frozen, ent.waiting = est["held"] - ent.adjust, True
@@ -461,6 +452,18 @@ class Race:
         for car in self._cars.values():
             car.restart_ready, car.retired_exit = False, None
             car.lap_ok, car.pending = False, None
+
+    def _own_dc(self, ent, dc):
+        """Whether `ent` had its own DC before the crash: its car quiet RED_FLAG_FOLD_S
+        before the lobby went silent, or a DC Race Control confirmed before RED FLAG
+        (`dc`). None for an estimate: Race Control placed it."""
+        if self._estimated(ent):
+            return None
+        if ent.entry in dc:
+            return True
+        car = self._cars.get(ent.active)
+        seen = car.t if car is not None and car.t is not None else (self._last(ent) or (None,))[0]
+        return seen is not None and self._silent_at is not None and seen < self._silent_at - RED_FLAG_FOLD_S
 
     @property
     def red_flagged(self):
@@ -638,7 +641,7 @@ class Race:
                                  and math.floor((e.frozen + e.adjust) / self.length) == lap),
                                 key=lambda e: -(e.frozen + e.adjust))
                 # 1 m apart behind the field, closer when the field is just past the line, so
-                # each keeps its order and its lap.
+                # each keeps its lap (and its order, unless the field stands exactly on the line).
                 step = min(1.0, (level - lap * self.length) / (len(behind) + 1))
                 return level - step * (behind.index(ent) + 1) - ent.adjust
             return level - ent.adjust
