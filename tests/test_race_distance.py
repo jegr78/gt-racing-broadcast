@@ -1725,6 +1725,7 @@ def t_an_undone_dnf_is_judged_once_per_stoppage_with_the_dcs_confirmed_before_th
     race.retire("C", False, t + 2)
     assert race._entries["C"].gone, "C was quiet long before the crash: judged now, no stale verdict"
     assert race._entries["B"].gone, "B was quiet long before the crash"
+    race.red_flag(t + 2, "neutralise")                                 # pressed again, the same stoppage
     race.retire("B", True, t + 3)
     t = _drive(race, [a, b, c], [None, 50, None], t + 3, 2)            # B sends again under the flag
     race.retire("B", False, t)
@@ -1736,6 +1737,24 @@ def t_an_undone_dnf_is_judged_once_per_stoppage_with_the_dcs_confirmed_before_th
     race2.red_flag(t + 1, "neutralise", dc={"D"})
     race2.retire("D", False, t + 2)
     assert race2._entries["D"].gone, "retired at RED FLAG, judged at the undo with the DCs of the flag"
+
+
+def t_an_undone_dnf_of_an_estimate_or_a_rejoined_car_is_judged_by_its_silence():
+    race = rd.Race(TRACE, formation=False)
+    a, e, c = Car(race, "A", "a", L - 15), Car(race, "E", "e", L - 65), Car(race, "C", "c", L - 95)
+    t = _drive(race, [a, e, c], [50, 50, 50], 0.0, 66)
+    t = _drive(race, [a], [5], t, 8)
+    race.estimate("E", "A", 1.0, t)
+    t = _drive(race, [a], [5], t, 70)
+    race.retire("C", True, t)
+    race.red_flag(t + 1, "neutralise")
+    assert race._entries["E"].gone is None
+    race.retire("E", True, t + 2)
+    race.retire("E", False, t + 3)
+    assert race._entries["E"].gone is True, "no longer an estimate: its own car was quiet long before the crash"
+    t = _drive(race, [a, e, c], [None, None, 50], t + 3, 3)            # C's driver rejoins before the undo
+    race.retire("C", False, t)
+    assert race._entries["C"].gone is True, "its packets after the silence do not undo its own DC"
 
 
 def t_under_the_red_flag_the_desk_keeps_each_cars_frozen_gap():

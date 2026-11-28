@@ -16,6 +16,8 @@ import threading
 import atomic_replace
 from race_distance import NO_DATA_S, RED_FLAG_FOLD_S
 
+RESTORED_SAME_S = 600.0    # a flag raised this soon after the old one opened, across a relay restart, is its stoppage
+
 POINTER = "race-recording.json"
 _SAMPLE_COLUMNS = ["state", "red_flag"]
 _ROW_COLUMNS = ["pos", "entry", "driver", "laps", "gap_time_s", "interval_time_s", "lapped",
@@ -463,9 +465,11 @@ class Recorder:
             snapshot = dict(ev)
             self._writer.put(lambda s: s.add_event(snapshot))
             for eid in self._silent.values():
-                # A car of the old flag still quiet belongs to the one now out.
+                # A car of the old flag still quiet belongs to the one now out; after a relay
+                # restart only a flag raised soon after continues that stoppage.
                 old = self._events[eid]
-                if carried is not None and old.get("red_flag_event") == carried:
+                if carried is not None and old.get("red_flag_event") == carried and (
+                        not restored or now - self._events[carried]["opened"] <= RESTORED_SAME_S):
                     self._update(old, {"red_flag_event": self._red_id})
         if silent is None:
             return

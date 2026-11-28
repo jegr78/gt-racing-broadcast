@@ -219,7 +219,7 @@ class _Entry:
         self.frozen = None         # red flag: the distance when it was shown
         self.waiting = False       # red flag: not yet resumed in the restart lobby
         self.gone = False          # red flag: its own DC before the crash, see _own_dc
-        self.gone_flag = None      # the red flag number that judged `gone`
+        self.gone_flag = None      # the stoppage that judged `gone`
         self.rejoin = False
         self.adjust = 0.0          # corrections in metres
         self.pit_adjust = 0
@@ -295,6 +295,7 @@ class Race:
         self._red_flags = 0
         self._silent_at = None      # when the lobby of the open stoppage went silent
         self._flag_dc = frozenset()  # the DCs Race Control confirmed before that stoppage's RED FLAG
+        self._stoppages = 0         # counts the stoppages; an own-DC verdict holds for one
         self._lobby_at = None       # when the lobby on air began: its stint switch or restart
 
     # -- commands ------------------------------------------------------------------
@@ -352,8 +353,8 @@ class Race:
                     and ent.finished_at is None \
                     and (ent.resumed is None or ent.resumed[0] != self._red_flags):   # not restarted yet
                 ent.frozen, ent.waiting = ent.distance, True
-                if ent.gone_flag != self._red_flags:   # retired at RED FLAG: judged now, as then
-                    ent.gone, ent.gone_flag = self._own_dc(ent, self._flag_dc), self._red_flags
+                if ent.gone_flag != self._stoppages or ent.gone is None:   # retired or estimated at RED FLAG
+                    ent.gone, ent.gone_flag = self._own_dc(ent, self._flag_dc), self._stoppages
                 out = next((c for c in self._cars.values() if c.entry == entry
                             and c.restart_ready and c.retired_exit is not None), None)
                 car = self._cars.get(ent.active)
@@ -439,12 +440,13 @@ class Race:
             self._stopped = max((c.t for c in self._cars.values() if c.t is not None), default=now)
             self._silent_at = self._stopped
             self._flag_dc = frozenset(dc)          # the DCs confirmed before this stoppage's flag
+            self._stoppages += 1
         self._red["silent_at"] = self._silent_at    # when the lobby went silent
         for ent in self._entries.values():
             if ent.waiting or self._out(ent):
                 continue                           # a second red flag keeps the first anchor
             ent.frozen, ent.change_stop = None, None    # the restart decides the laps down
-            ent.gone, ent.gone_flag = self._own_dc(ent, dc), self._red_flags
+            ent.gone, ent.gone_flag = self._own_dc(ent, dc), self._stoppages
             est = self._est.get(ent.entry)
             if est is not None and est["on"] and ent.finished_at is None:
                 ent.frozen, ent.waiting = est["held"] - ent.adjust, True
@@ -465,9 +467,15 @@ class Race:
             return None
         if ent.entry in dc:
             return True
+        if self._silent_at is None:
+            return False
+        # Its last packet before the lobby went silent; one sent since (a rejoin) does not count.
         car = self._cars.get(ent.active)
-        seen = car.t if car is not None and car.t is not None else (self._last(ent) or (None,))[0]
-        return seen is not None and self._silent_at is not None and seen < self._silent_at - RED_FLAG_FOLD_S
+        seen = [t for t in (car.t if car is not None else None,
+                            ent.ts[bisect.bisect_right(ent.ts, self._silent_at) - 1] if ent.ts and ent.ts[0] <= self._silent_at else None,
+                            ent.cts[bisect.bisect_right(ent.cts, self._silent_at) - 1] if len(ent.cts) and ent.cts[0] <= self._silent_at else None)
+                if t is not None and t <= self._silent_at]
+        return bool(seen) and max(seen) < self._silent_at - RED_FLAG_FOLD_S
 
     @property
     def red_flagged(self):
