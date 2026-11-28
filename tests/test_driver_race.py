@@ -1158,6 +1158,22 @@ def t_confirming_a_dc_under_the_flag_leaves_the_restart_alone():
         "only a DC confirmed before RED FLAG counts as its own; a crash victim keeps its place"
 
 
+def t_an_undone_dnf_knows_the_dc_confirmed_before_the_flag():
+    from test_race_distance import Car, L, _drive
+    svc, wall, _d = _recording_service()
+    svc.recording_start("pit")
+    race = svc._current()
+    b = Car(race, "B", "b", L - 115)
+    wall[0] = _drive(race, [b], [50], wall[0], 90)                    # past the formation lap
+    rec = svc._recorder()
+    rec._events[1] = {"id": 1, "entry": "B", "state": "confirmed", "last_packet": wall[0] - 6}
+    rec._silent["B"] = 1
+    svc.retire("rc:Anna", "B", True)
+    svc.red_flag("rc:Anna")
+    svc.retire("rc:Anna", "B", False)
+    assert race._entries["B"].waiting and race._entries["B"].gone, "Release together starts B behind its lap"
+
+
 def t_tick_hands_the_recording_a_red_flag_dated_by_the_silence():
     svc, wall, _d = _recording_service()
     svc.recording_start("pit")
