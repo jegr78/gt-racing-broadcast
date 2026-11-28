@@ -1143,15 +1143,19 @@ def t_under_the_red_flag_a_slot_without_a_sender_shows_no_gaps_either():
 
 
 def t_confirming_a_dc_under_the_flag_tells_the_restart():
+    from test_race_distance import Car, L, _drive
     svc, wall, _d = _recording_service()
     svc.recording_start("pit")
+    race = svc._current()
+    b = Car(race, "B", "b", L - 115)
+    wall[0] = _drive(race, [b], [50], wall[0], 90)                    # past the formation lap
     rec = svc._recorder()
-    rec._events[1] = {"id": 1, "entry": "A", "state": "suspected", "last_packet": 990.0}
-    rec._silent["A"] = 1
-    wall[0] += 10
+    rec._events[1] = {"id": 1, "entry": "B", "state": "suspected", "last_packet": wall[0] - 6}
+    rec._silent["B"] = 1
     svc.red_flag("rc:Anna")
+    assert race._entries["B"].waiting and not race._entries["B"].gone
     svc.recording_decide("rc:Anna", 1, "confirm")
-    assert svc._current()._entries["A"].gone, "Release together then starts A behind its lap"
+    assert race._entries["B"].gone, "Release together then starts B behind its lap"
 
 
 def t_tick_hands_the_recording_a_red_flag_dated_by_the_silence():
