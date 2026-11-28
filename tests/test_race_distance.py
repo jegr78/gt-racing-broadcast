@@ -1619,6 +1619,39 @@ def t_red_flag_anchors_and_each_car_continues_from_its_anchor():
     assert race.standings(t)["red_flag"] is None
 
 
+def t_released_together_a_car_gone_before_the_flag_starts_behind_its_lap():
+    race = rd.Race(TRACE, formation=False)
+    a, b, c = Car(race, "A", "a", L - 15), Car(race, "B", "b", L - 115), Car(race, "C", "c", L - 65)
+    t = _drive(race, [a, b, c], [50, 50, 50], 0.0, 66)
+    t = _drive(race, [a, b], [50, 50], t, 8)                           # C dropped 8 s before, same lap
+    assert {_row(race, e, t)["laps"] for e in "ABC"} == {1}
+    race.red_flag(t, "neutralise")
+    for car in (a, b, c):
+        _new_lobby(car, L - 15)
+    t = _drive(race, [a, b, c], [None, None, None], t, 3.1)
+    for car in (a, b, c):
+        car.box = False
+    t = _drive(race, [a, b, c], [40, 40, 40], t, 1)
+    order = [r["entry"] for r in race.standings(t)["entries"]]
+    ra, rb, rc = (_row(race, e, t) for e in "ABC")
+    assert abs(ra["distance_m"] - rb["distance_m"]) < 1 and rc["distance_m"] < rb["distance_m"] - 0.5, (ra, rb, rc)
+    assert order[-1] == "C" and rc["lapped"] == 0, f"C starts right behind the field on its lap: {order} {rc}"
+
+
+def t_under_the_red_flag_the_desk_keeps_each_cars_frozen_gap():
+    race = rd.Race(TRACE, formation=False)
+    a, b, c = Car(race, "A", "a", L - 15), Car(race, "B", "b", L - 115), Car(race, "C", "c", L - 400)
+    t = _drive(race, [a, b, c], [50, 50, 50], 0.0, 40)
+    t = _drive(race, [a, b], [50, 50], t, 8)                       # C dropped before the crash
+    race.red_flag(t + 10, "keep")
+    rows = {r["entry"]: r for r in race.standings(t + 60)["entries"]}
+    def near(v, want, tol):
+        return isinstance(v, float) and abs(v - want) < tol
+    assert near(rows["B"]["gap_time_s"], 2.0, 0.2), f"B's release delay is its frozen gap: {rows['B']}"
+    assert near(rows["C"]["gap_time_s"], 7.7, 0.3), f"a DC car's computed rejoin time: {rows['C']}"
+    assert near(rows["C"]["interval_time_s"], 5.7, 0.3), rows["C"]
+
+
 def t_a_box_stop_in_the_old_lobby_is_no_restart():
     race = rd.Race(TRACE, formation=False)
     a = Car(race, "A", "a", L - 15)

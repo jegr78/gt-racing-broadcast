@@ -693,9 +693,21 @@ then say "quota nearly used: viewers stay on Funnel". Only the next UTC day lift
 - **Red flag** freezes every entry's distance. In the restart lobby each car
   continues from its anchor when it leaves the box; lap 1 there does not count. The
   league's rule (Control Center Home, **Red flag**, or `racecast event race
-  --restart`) says whether a restart keeps the gaps or neutralises them. A second red
-  flag before **Restart released** freezes the field again and keeps the restart mode Race
-  Control picked.
+  --restart`) says how Race Control releases the cars: **Staggered release** (`keep`)
+  or **Release together** (`neutralise`). The rule only tells the timing how the cars
+  count on; Race Control gives each driver the GO. A second red flag before **Restart
+  released** freezes the field again and keeps the restart mode Race Control picked.
+- **A red flag is usually a lobby crash.** Every driver drops at once, or in stages.
+  Race Control may raise it whenever several drivers drop. Under the red flag:
+  - The tower, the cockpit and the public timing page show the order only, with no
+    gaps, lap times, fuel or tyres, and every track map hides. The desks keep each car's
+    frozen gap, its release delay.
+  - The red flag is an event in the desk's list, dated by when the lobby went silent.
+    It takes over the open DC suspicions of the crash, back to a minute before the
+    silence; a car gone longer before that stays a DC of its own. **Show standings**
+    opens the frozen standings around that moment.
+  - Under **Release together** a car that dropped before the red flag starts right
+    behind the cars of its lap.
 - **Restart plan** (endurance): while the red flag is out, the desk's live column shows
   how far the race falls behind the stint's plan, as time held since the first RED FLAG
   and as laps of the lobby leader's average lap time (its counted laps in this lobby,
@@ -704,14 +716,15 @@ then say "quota nearly used: viewers stay on Funnel". Only the next UTC day lift
   buffer: the minutes typed into the buffer field count as time behind plan too. Set
   the GT7 restart lobby first, then **Take** puts the number into the stint's lap
   count, or type your own under **Stint laps**.
-  - **Keep** is a release staggered by the gaps: Race Control releases each car from
+  - **Staggered release** (`keep`): Race Control releases each car from
     the restart lobby's box its frozen gap after the leader. Every car starts from
     the leader's frozen distance (an estimated leader's too), a car laps down that many whole laps behind it, so
     its lap count stays right. The gap after the restart is the release delay. A
     lapped car's exact time is its release delay plus the leader's last lap before
     the red flag, and its own way out of the box is compared with the leader's way out,
     never with a flying lap.
-  - **Neutralise**: order and laps stay, cars on the same lap start level.
+  - **Release together** (`neutralise`): order and laps stay, cars on the same lap start
+    level, and a car that dropped before the flag behind them.
 
   Gaps count racing time only: the stoppage from the red flag until the first car
   leaves the restart lobby's box never counts, also not in a lapped car's exact time

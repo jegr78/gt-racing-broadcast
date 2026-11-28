@@ -24,6 +24,8 @@ _ROW_COLUMNS = ["pos", "entry", "driver", "laps", "gap_time_s", "interval_time_s
 _CLASS_COLUMNS = ["class", "class_pos"]
 CSV_HEADER = ["time_utc"] + _SAMPLE_COLUMNS + _ROW_COLUMNS
 SAMPLE_EVERY_S = 1.0
+RED_FLAG_FOLD_S = 60.0     # a suspicion this long before the lobby went silent belongs to the crash
+RED_FLAG_SAME_S = 2.0      # the wall time of one silence wobbles by the clock offset's rounding
 COUNTING_STATES = ("racing", "final_lap", "finishing")
 SAMPLE_FIELDS = ("entry", "driver", "laps", "gap_time_s", "interval_time_s", "lapped",
                  "status", "finished", "pit_stops", "correction_m", "rejoin",
@@ -312,7 +314,11 @@ class Recorder:
         self._next_id = max(self._events, default=0) + 1
         # The event of each entry whose silence has not ended yet.
         self._silent = {e.get("entry"): e["id"] for e in self._events.values()
-                        if e.get("returned") is None and e.get("reset_at") is None}
+                        if e.get("returned") is None and e.get("reset_at") is None
+                        and e.get("kind") != "red_flag" and e.get("state") != "red_flag"}
+        # The red flag still out, if any: it keeps its event across a relay restart.
+        self._red_id = next((i for i, e in self._events.items()
+                             if e.get("kind") == "red_flag" and e.get("released_at") is None), None)
         self._wall = wall
         self.generation = 0   # bumped by new_race; standings carry the one they were read under
 
@@ -377,6 +383,7 @@ class Recorder:
                 self._end()
                 self._auto_done = False          # the next race starts recording again
                 self._meta("auto_started", "0")
+            self._red_flag(standings.get("red_flag"), now_wall)
             self._detect(standings, now_wall)
 
     def _add_sample(self, standings, compounds, classes, now_wall):
@@ -419,6 +426,40 @@ class Recorder:
                     and not (row.get("in_box") and window)):
                 self._suspect(row, quiet, now)
 
+    def _red_flag(self, red, now):
+        """One event per stoppage, dated by when the lobby went silent; it takes over the
+        open suspicions of that crash from RED_FLAG_FOLD_S before the silence."""
+        if not red:
+            if self._red_id is not None:
+                self._update(self._events[self._red_id], {"released_at": now})
+            self._red_id = None
+            return
+        silent = red.get("silent_wall")
+        if self._red_id is not None and silent is not None:
+            had = self._events[self._red_id].get("last_packet")
+            if had is None or abs(silent - had) > RED_FLAG_SAME_S:
+                # A new crash before the release: an event of its own, dated by its own silence.
+                self._update(self._events[self._red_id], {"released_at": now})
+                self._red_id = None
+        if self._red_id is None:
+            if not self._running:
+                return                             # like a DC, a red flag is recorded only while recording
+            ev = {"id": self._next_id, "kind": "red_flag", "entry": None, "driver": None,
+                  "state": "red_flag", "last_packet": silent, "opened": now,
+                  "returned": None, "dropout_s": None, "decided_by": None, "decided_at": None}
+            self._next_id += 1
+            self._events[ev["id"]] = ev
+            self._red_id = ev["id"]
+            snapshot = dict(ev)
+            self._writer.put(lambda s: s.add_event(snapshot))
+        if silent is None:
+            return
+        for entry, eid in list(self._silent.items()):
+            ev = self._events[eid]
+            if ev["state"] == "suspected" and ev["last_packet"] >= silent - RED_FLAG_FOLD_S:
+                del self._silent[entry]
+                self._update(ev, {"state": "red_flag", "red_flag_event": self._red_id})
+
     def _suspect(self, row, quiet, now):
         ev = {"id": self._next_id, "entry": row.get("entry"), "driver": row.get("driver"),
               "state": "suspected", "last_packet": round(now - quiet, 3), "opened": now,
@@ -449,6 +490,8 @@ class Recorder:
             ev = self._events.get(event_id)
             if ev is None:
                 raise KeyError(event_id)
+            if ev.get("kind") == "red_flag" or ev["state"] == "red_flag":
+                raise ValueError("a red flag takes no decision")
             self._update(ev, {"state": DECISIONS[decision], "decided_by": who,
                               "decided_at": self._wall()})
             return dict(ev)

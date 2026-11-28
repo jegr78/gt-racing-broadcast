@@ -329,6 +329,8 @@ _PUBLIC_ROW = ("pos", "entry", "number", "driver", "team", "color", "text_color"
                "last_lap_ms", "finished", "best_ms", "gap_ms", "interval_ms", "class_gap_ms",
                "class_interval_ms", "compound", "fuel_l", "brand", "brand_name", "class_color") + _CLASS_ROW
 _PUBLIC_LAP = ("entry", "driver", "team", "ms")
+_RED_FLAG_HIDDEN = ("gap_s", "interval_s", "last_lap_ms", "fuel_l", "compound", "x", "z",
+                    "class_gap_s", "class_interval_s", "class_lapped")
 
 
 # The pages' own colour rule: a hex colour, rgb/rgba numbers or a colour name.
@@ -862,6 +864,11 @@ class Service:
                 row["class_color"] = colors.get(r["class"], "")
             row["pos"] = i + 1
             row["compound"] = (compounds.get(r["entry"]) or {}).get("code")
+            if st["red_flag"] is not None and r["status"] != "retired":
+                # Under the red flag viewers get the order only; the desks keep the frozen gaps.
+                row.update({k: None for k in _RED_FLAG_HIDDEN if k in row})
+                row["lapped"] = 0
+                row["status"] = "red_flag"
             rows.append(row)
         self._mark_dc(rows)
         fl = race.fastest
@@ -990,6 +997,7 @@ class Service:
             epoch = self._event_epoch
         if recording:
             self._mark_dc(standings["entries"])
+            self._wall_red(standings)
             self._observe(standings, snap.get("classes"), generation=generation, epoch=epoch)
         self.save_fastest()
 
@@ -998,6 +1006,13 @@ class Service:
         self._rec_allowed = True
         if self._recording_dir and self._enabled():
             self._guarded(self._recorder)
+
+    def _wall_red(self, standings):
+        """Add `silent_wall`, when the lobby went silent in wall time, to the red flag of
+        `standings`: the desks and the recording speak wall time, the race its own clock."""
+        red = standings.get("red_flag")
+        if red and red.get("silent_at") is not None:
+            red["silent_wall"] = round(red["silent_at"] + self._wall() - self._clock(), 1)
 
     def _observe(self, standings, classes=None, generation=None, epoch=None):
         """Feed the recorder; a recording failure never stops the tick. Standings read
@@ -1198,6 +1213,7 @@ class Service:
                     ctx, race, ctx.get("roster") or {}, _saved_compounds(_actions_path_for(self._path)))
             pick_id = self._race_pick
         self._mark_dc(out["entries"])
+        self._wall_red(out)
         out.update(settings=read_settings(self._path), track=pick_id,
                    compounds=_saved_compounds(_actions_path_for(self._path)),
                    driver_overrides=_override_list(_saved_overrides(_actions_path_for(self._path))),

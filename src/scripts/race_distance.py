@@ -217,6 +217,7 @@ class _Entry:
         self.since = None          # when the active car began counting
         self.frozen = None         # red flag: the distance when it was shown
         self.waiting = False       # red flag: not yet resumed in the restart lobby
+        self.gone = False          # red flag: quiet before the lobby went silent (a DC)
         self.rejoin = False
         self.adjust = 0.0          # corrections in metres
         self.pit_adjust = 0
@@ -290,6 +291,7 @@ class Race:
         self._ended_est = []        # entries whose estimate their returning data ended
         self._shared_line = None    # the line station a quorum of counting cars agreed on
         self._red_flags = 0
+        self._silent_at = None      # when the lobby of the open stoppage went silent
         self._lobby_at = None       # when the lobby on air began: its stint switch or restart
 
     # -- commands ------------------------------------------------------------------
@@ -430,10 +432,14 @@ class Race:
         self._restart_mode = mode
         if self._stopped is None:                  # a second red flag keeps the first stoppage
             self._stopped = max((c.t for c in self._cars.values() if c.t is not None), default=now)
+            self._silent_at = self._stopped
+        self._red["silent_at"] = self._silent_at    # when the lobby went silent
         for ent in self._entries.values():
             if ent.waiting or self._out(ent):
                 continue                           # a second red flag keeps the first anchor
             ent.frozen, ent.change_stop = None, None    # the restart decides the laps down
+            last = self._last(ent)
+            ent.gone = last is not None and last[0] < self._stopped - NO_DATA_S
             est = self._est.get(ent.entry)
             if est is not None and est["on"] and ent.finished_at is None:
                 ent.frozen, ent.waiting = est["held"] - ent.adjust, True
@@ -610,13 +616,20 @@ class Race:
         starts every car from the leader's frozen distance less its whole laps behind,
         since Race Control releases the cars by their gaps. Neutralise levels the cars
         the tower shows on one lap."""
-        frozen = [e.frozen + e.adjust for e in self._entries.values() if e.frozen is not None]
         own = ent.frozen + ent.adjust
         if self._restart_mode == "neutralise":
             lap = math.floor(own / self.length)
-            level = max(f for f in frozen if math.floor(f / self.length) == lap)
+            on_lap = [(e.frozen + e.adjust, e.gone) for e in self._entries.values()
+                      if e.frozen is not None and math.floor((e.frozen + e.adjust) / self.length) == lap]
+            level = max([f for f, gone in on_lap if not gone] or [f for f, _g in on_lap])
+            if ent.gone:
+                # A car that dropped before the flag starts right behind the field of its lap.
+                behind = sorted((e for e in self._entries.values() if e.frozen is not None and e.gone
+                                 and math.floor((e.frozen + e.adjust) / self.length) == lap),
+                                key=lambda e: -(e.frozen + e.adjust))
+                return level - 1.0 - behind.index(ent) - ent.adjust
             return level - ent.adjust
-        lead = max(frozen)
+        lead = max(e.frozen + e.adjust for e in self._entries.values() if e.frozen is not None)
         return lead - math.floor((lead - own) / self.length) * self.length - ent.adjust
 
     def final_lobby(self, lap_count, now):
@@ -1445,8 +1458,14 @@ class Race:
                     return max(0.0, self._racing(mine) - theirs)
             reached = self._passed(ahead, ent, ent.distance + ent.adjust)
             return None if reached is None else max(0.0, self._racing(ent.finished_at) - reached)
+        if self._red is not None and ent.waiting and ahead.waiting \
+                and ent.frozen is not None and ahead.frozen is not None:
+            # Held by the red flag: the gap where each was frozen, Race Control's release delay.
+            at = ent.frozen + ent.adjust
+            mine, theirs = self._time_at(ent, ent.frozen), self._passed(ahead, ent, at)
+            return None if mine is None or theirs is None else max(0.0, self._racing(mine) - theirs)
         if ent.waiting or ahead.waiting:
-            return None                            # no running time while a red flag holds them
+            return None                            # no running time while only one of them is held
         if now is not None and self._quiet(ahead, now) \
                 and ahead.finished_at is None and not self._short_of_flag(ahead):
             return None
@@ -1806,7 +1825,8 @@ class Race:
         """Whether a row's gaps are measured: a running car with data, or a finished one
         (a finish is final)."""
         return e.distance is not None and not self._out(e) \
-            and (not self._quiet(e, now) or e.finished_at is not None or self._short_of_flag(e))
+            and (not self._quiet(e, now) or e.finished_at is not None or self._short_of_flag(e)
+                 or (e.waiting and self._red is not None))
 
     def _class_pass(self, ents, rows, ranked, now):
         """Fill each row's class fields like the overall ones, within its class, and

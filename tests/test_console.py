@@ -595,6 +595,16 @@ def t_both_desks_remind_to_press_finish_after_the_countdown():
     assert "Press Finish" in desk[desk.index("var finishDue"):][:300], "it names the button"
 
 
+def t_the_desks_show_the_red_flag_event_and_hide_the_map():
+    with open(os.path.join(ROOT, "src", "console", "driver-desk.js"), encoding="utf-8") as fh:
+        desk = fh.read()
+    assert 'red_flag: ["Red flag", "bad"]' in desk and 'text: flag ? "RED FLAG" : ev.entry' in desk, \
+        "the red flag is an event of its own"
+    assert "r.confirm.hidden = r.dismiss.hidden = !undecided || flag;" in desk, "a red flag takes no decision"
+    assert 'style.display = r.red_flag ? "none" : ""' in desk, "the desk's map hides under the red flag"
+    assert 'opt("keep", "Restart: staggered release"), opt("neutralise", "Restart: release together")' in desk
+
+
 def t_the_desk_arms_one_button_at_a_time():
     with open(os.path.join(ROOT, "src", "console", "driver-desk.js"), encoding="utf-8") as fh:
         desk = fh.read()

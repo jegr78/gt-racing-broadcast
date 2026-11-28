@@ -200,18 +200,20 @@ def t_the_cockpit_map_lies_over_the_crew_chat_on_request():
       const els = {timingMap: {children: []}, mapOver: {hidden: true},
                    mapToggle: {hidden: true, textContent: "", attrs: {}, setAttribute(k, v) { this.attrs[k] = v; }}};
       const $ = id => els[id];
-      let mapWanted = false;
+      let mapWanted = false, mapRed = false;
       """ + js + r"""
       const out = [];
       function state() { return [els.mapToggle.hidden, els.mapOver.hidden, els.mapToggle.attrs["aria-expanded"]]; }
       applyMap(); out.push(state());
       els.timingMap.children = [{}]; applyMap(); out.push(state());
       mapWanted = true; applyMap(); out.push(state());
-      els.timingMap.children = []; applyMap(); out.push(state());
+      mapRed = true; applyMap(); out.push(state());
+      mapRed = false; els.timingMap.children = []; applyMap(); out.push(state());
       console.log(JSON.stringify(out));""")
     if got is not None:
-        assert got == [[True, True, "false"], [False, True, "false"], [False, False, "true"], [True, True, "false"]], \
-            f"no line: no toggle; a line: the toggle, the map only when asked for: {got}"
+        assert got == [[True, True, "false"], [False, True, "false"], [False, False, "true"],
+                       [True, True, "false"], [True, True, "false"]], \
+            f"no line: no toggle; a line: the toggle, the map only when asked for, never under the red flag: {got}"
     assert "localStorage.getItem(MAP_KEY) === '1'" in page and "let mapWanted = false;" in page, \
         "collapsed unless this browser asked for it"
 

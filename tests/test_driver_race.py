@@ -1105,6 +1105,37 @@ def t_tick_records_in_race_mode_only():
 
 
 
+def t_under_the_red_flag_viewers_get_positions_only_and_the_desks_the_gaps():
+    from test_race_distance import Car, L, _drive
+    svc, clock, _path, _league = _ctl()
+    race = svc._current()
+    a, b = Car(race, "A", "a", L - 15), Car(race, "B", "b", L - 115)
+    clock[0] = _drive(race, [a, b], [50, 50], 0.0, 40) + 10
+    svc.red_flag("rc:Anna")
+    view = svc._viewer({"roster": {}})
+    rows = {r["entry"]: r for r in view["entries"]}
+    assert view["red_flag"] and [r["entry"] for r in view["entries"]] == ["A", "B"], view
+    for r in rows.values():
+        assert all(r[k] is None for k in ("gap_s", "interval_s", "last_lap_ms", "fuel_l", "compound", "x", "z")) \
+            and r["status"] == "red_flag" and r["lapped"] == 0, f"positions only on air: {r}"
+    desk = {e["entry"]: e for e in svc.standings()["entries"]}
+    assert desk["B"]["gap_time_s"] is not None, f"the desks keep the frozen gap: {desk['B']}"
+    pub = dr.public_view(view)
+    assert all(r.get("gap_s") is None and r.get("fuel_l") is None for r in pub["entries"]), pub["entries"]
+
+
+def t_tick_hands_the_recording_a_red_flag_dated_by_the_silence():
+    svc, wall, _d = _recording_service()
+    svc.recording_start("pit")
+    wall[0] += 2
+    svc.red_flag("rc:Anna")
+    wall[0] += 1
+    svc.tick()
+    flags = [e for e in svc.recording_status()["events"] if e.get("kind") == "red_flag"]
+    assert len(flags) == 1 and flags[0]["last_packet"] == svc.standings()["red_flag"]["silent_wall"] \
+        and flags[0]["last_packet"] is not None, f"the event the desk shows is dated by the silence: {flags}"
+
+
 def t_a_confirmed_disconnect_reads_dc_on_the_dashboard_until_data_returns():
     svc, wall, _d = _recording_service()
     svc.recording_start("pit")
