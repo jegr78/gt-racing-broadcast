@@ -1124,6 +1124,24 @@ def t_under_the_red_flag_viewers_get_positions_only_and_the_desks_the_gaps():
     assert all(r.get("gap_s") is None and r.get("fuel_l") is None for r in pub["entries"]), pub["entries"]
 
 
+def t_under_the_red_flag_a_slot_without_a_sender_shows_no_gaps_either():
+    from test_race_distance import Car, L, _drive
+    svc, clock, _path, _league = _ctl()
+    race = svc._current()
+    a, b = Car(race, "A", "a", L - 15), Car(race, "B", "b", L - 115)
+    clock[0] = _drive(race, [a, b], [50, 50], 0.0, 40) + 10
+    svc.red_flag("rc:Anna")
+    real = race.standings
+
+    def standings(now):
+        st = real(now)
+        st["entries"][1] = dict(st["entries"][1], status="no_sender", gap_s=2.0, interval_s=2.0)
+        return st
+    race.standings = standings
+    row = svc._viewer({"roster": {}})["entries"][1]
+    assert row["status"] == "no_sender" and row["gap_s"] is None and row["interval_s"] is None, row
+
+
 def t_tick_hands_the_recording_a_red_flag_dated_by_the_silence():
     svc, wall, _d = _recording_service()
     svc.recording_start("pit")
