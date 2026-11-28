@@ -1547,7 +1547,7 @@ class Service:
         with self._lock:
             self._log(who, "retire", entry=entry, on=on)
             self._save_actions(update)
-            ended = self._current().retire(entry, on, self._clock(), dc=self._confirmed_dc())
+            ended = self._current().retire(entry, on, self._clock())
             for other in ended:
                 self._log(who, "estimate_end", entry=other, reason="reference_retired")
         return self.standings()

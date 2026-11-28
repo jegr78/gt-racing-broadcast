@@ -218,7 +218,8 @@ class _Entry:
         self.since = None          # when the active car began counting
         self.frozen = None         # red flag: the distance when it was shown
         self.waiting = False       # red flag: not yet resumed in the restart lobby
-        self.gone = False          # red flag: its own DC before the crash, see red_flag
+        self.gone = False          # red flag: its own DC before the crash, see _own_dc
+        self.gone_flag = None      # the red flag number that judged `gone`
         self.rejoin = False
         self.adjust = 0.0          # corrections in metres
         self.pit_adjust = 0
@@ -293,6 +294,7 @@ class Race:
         self._shared_line = None    # the line station a quorum of counting cars agreed on
         self._red_flags = 0
         self._silent_at = None      # when the lobby of the open stoppage went silent
+        self._flag_dc = frozenset()  # the DCs Race Control confirmed before that stoppage's RED FLAG
         self._lobby_at = None       # when the lobby on air began: its stint switch or restart
 
     # -- commands ------------------------------------------------------------------
@@ -325,7 +327,7 @@ class Race:
     def display_name(self, entry, driver):
         return self._names.get((entry, driver), driver)
 
-    def retire(self, entry, on, now, dc=()):
+    def retire(self, entry, on, now):
         """Mark a car retired (DNF), or undo it: the car then counts on from its last
         distance, under a red flag from the restart like every other car. Returns the entries whose estimate followed the retired car and ended."""
         self._advance(now)
@@ -350,7 +352,8 @@ class Race:
                     and ent.finished_at is None \
                     and (ent.resumed is None or ent.resumed[0] != self._red_flags):   # not restarted yet
                 ent.frozen, ent.waiting = ent.distance, True
-                ent.gone = self._own_dc(ent, dc)
+                if ent.gone_flag != self._red_flags:   # retired at RED FLAG: judged now, as then
+                    ent.gone, ent.gone_flag = self._own_dc(ent, self._flag_dc), self._red_flags
                 out = next((c for c in self._cars.values() if c.entry == entry
                             and c.restart_ready and c.retired_exit is not None), None)
                 car = self._cars.get(ent.active)
@@ -435,12 +438,13 @@ class Race:
         if self._stopped is None:                  # a second red flag keeps the first stoppage
             self._stopped = max((c.t for c in self._cars.values() if c.t is not None), default=now)
             self._silent_at = self._stopped
+            self._flag_dc = frozenset(dc)          # the DCs confirmed before this stoppage's flag
         self._red["silent_at"] = self._silent_at    # when the lobby went silent
         for ent in self._entries.values():
             if ent.waiting or self._out(ent):
                 continue                           # a second red flag keeps the first anchor
             ent.frozen, ent.change_stop = None, None    # the restart decides the laps down
-            ent.gone = self._own_dc(ent, dc)
+            ent.gone, ent.gone_flag = self._own_dc(ent, dc), self._red_flags
             est = self._est.get(ent.entry)
             if est is not None and est["on"] and ent.finished_at is None:
                 ent.frozen, ent.waiting = est["held"] - ent.adjust, True
@@ -641,7 +645,7 @@ class Race:
                                  and math.floor((e.frozen + e.adjust) / self.length) == lap),
                                 key=lambda e: -(e.frozen + e.adjust))
                 # 1 m apart behind the field, closer when the field is just past the line, so
-                # each keeps its lap (and its order, unless the field stands exactly on the line).
+                # each keeps its lap; with the field exactly on the line they stand level with it.
                 step = min(1.0, (level - lap * self.length) / (len(behind) + 1))
                 return level - step * (behind.index(ent) + 1) - ent.adjust
             return level - ent.adjust

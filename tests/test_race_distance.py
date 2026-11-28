@@ -1714,18 +1714,27 @@ def t_an_undone_dnf_is_judged_and_cars_behind_the_field_keep_order_and_lap():
     assert got[0] > got[1] >= lap * length, f"behind the field each keeps its order and its lap: {got}"
 
 
-def t_an_undone_dnf_is_judged_afresh_with_the_dcs_confirmed_before_the_flag():
+def t_an_undone_dnf_is_judged_once_per_stoppage_with_the_dcs_confirmed_before_the_flag():
     race = rd.Race(TRACE, formation=False)
     a, b, c = Car(race, "A", "a", L - 15), Car(race, "B", "b", L - 115), Car(race, "C", "c", L - 65)
     t = _drive(race, [a, b, c], [50, 50, 50], 0.0, 66)
     race._entries["C"].gone = True                                     # left over from an earlier stoppage
     race.retire("C", True, t)
-    race.red_flag(t + 1, "neutralise")
+    race.red_flag(t + 1, "neutralise", dc={"B"})
     race.retire("C", False, t + 2)
     assert not race._entries["C"].gone, "C drove until the crash: no stale verdict"
-    race.retire("C", True, t + 3)
-    race.retire("C", False, t + 4, dc={"C"})
-    assert race._entries["C"].gone, "a DC Race Control confirmed before the flag counts at the undo too"
+    assert race._entries["B"].gone, "B's DC was confirmed before RED FLAG"
+    race.retire("B", True, t + 3)
+    t = _drive(race, [a, b, c], [None, 50, None], t + 3, 2)            # B sends again under the flag
+    race.retire("B", False, t)
+    assert race._entries["B"].gone, "the verdict RED FLAG gave stands for the whole stoppage"
+    race2 = rd.Race(TRACE, formation=False)
+    a, d = Car(race2, "A", "a", L - 15), Car(race2, "D", "d", L - 65)
+    t = _drive(race2, [a, d], [50, 50], 0.0, 66)
+    race2.retire("D", True, t)
+    race2.red_flag(t + 1, "neutralise", dc={"D"})
+    race2.retire("D", False, t + 2)
+    assert race2._entries["D"].gone, "retired at RED FLAG, judged at the undo with the DCs of the flag"
 
 
 def t_under_the_red_flag_the_desk_keeps_each_cars_frozen_gap():

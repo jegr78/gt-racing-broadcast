@@ -463,11 +463,9 @@ class Recorder:
             snapshot = dict(ev)
             self._writer.put(lambda s: s.add_event(snapshot))
             for eid in self._silent.values():
-                # A car of the old flag still quiet belongs to the new one; after a relay restart
-                # only inside the new crash's window, since that may be another stoppage.
+                # A car of the old flag still quiet belongs to the one now out.
                 old = self._events[eid]
-                if carried is not None and old.get("red_flag_event") == carried and (
-                        not restored or (silent is not None and old["last_packet"] >= silent - RED_FLAG_FOLD_S)):
+                if carried is not None and old.get("red_flag_event") == carried:
                     self._update(old, {"red_flag_event": self._red_id})
         if silent is None:
             return
