@@ -1718,12 +1718,13 @@ def t_an_undone_dnf_is_judged_once_per_stoppage_with_the_dcs_confirmed_before_th
     race = rd.Race(TRACE, formation=False)
     a, b, c = Car(race, "A", "a", L - 15), Car(race, "B", "b", L - 115), Car(race, "C", "c", L - 65)
     t = _drive(race, [a, b, c], [50, 50, 50], 0.0, 66)
-    race._entries["C"].gone = True                                     # left over from an earlier stoppage
+    race._entries["C"].gone, race._entries["C"].gone_flag = False, 0  # judged by an earlier stoppage
     race.retire("C", True, t)
-    race.red_flag(t + 1, "neutralise", dc={"B"})
+    t = _drive(race, [a], [5], t, 70)                                  # B and C quiet 70 s before the crash
+    race.red_flag(t + 1, "neutralise")
     race.retire("C", False, t + 2)
-    assert not race._entries["C"].gone, "C drove until the crash: no stale verdict"
-    assert race._entries["B"].gone, "B's DC was confirmed before RED FLAG"
+    assert race._entries["C"].gone, "C was quiet long before the crash: judged now, no stale verdict"
+    assert race._entries["B"].gone, "B was quiet long before the crash"
     race.retire("B", True, t + 3)
     t = _drive(race, [a, b, c], [None, 50, None], t + 3, 2)            # B sends again under the flag
     race.retire("B", False, t)
