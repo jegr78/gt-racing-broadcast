@@ -1653,6 +1653,7 @@ def t_a_crash_in_stages_releases_every_stage_together():
     t = _drive(est, [a], [50], t, 70)
     est.red_flag(t, "neutralise")
     assert not est._entries["E"].gone, "Race Control placed the estimate: it keeps its place"
+    assert _row(est, "E", t)["gone"] is None, "no verdict for an estimate: the recording judges it by its window"
 
 
 def t_a_confirmed_dc_counts_as_its_own_and_a_raise_after_the_exit_keeps_the_crash():
