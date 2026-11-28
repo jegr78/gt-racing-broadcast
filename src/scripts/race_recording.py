@@ -432,19 +432,23 @@ class Recorder:
 
     def _red_flag(self, red, now, rows=()):
         """One event per stoppage, dated by when the lobby went silent. It takes over the
-        open suspicions of the cars the race counts in the crash (not `gone`); at the
-        release a car still quiet is a suspected DC again, for Race Control to decide."""
+        open suspicions of the cars in the crash: the row's `gone` verdict, else the
+        RED_FLAG_FOLD_S window. After the release a car of the crash still quiet and no
+        longer waiting in a restart box is a suspected DC again, for Race Control."""
         restored, self._red_restored = self._red_restored, False
         if not red:
             if self._red_id is not None:
                 self._update(self._events[self._red_id],
                              {"released_at": now, "ended_by": "relay restart" if restored else "release"})
-                held = {r.get("entry") for r in rows if r.get("waiting")}
-                for entry, eid in self._silent.items():
-                    # Still quiet and not waiting in a restart box: a DC for Race Control to decide.
-                    if self._events[eid]["state"] == "red_flag" and entry not in held:
-                        self._update(self._events[eid], {"state": "suspected"})
             self._red_id = None
+            row_of = {r.get("entry"): r for r in rows}
+            for entry, eid in self._silent.items():
+                row = row_of.get(entry)
+                # After the release a car of the crash still quiet, and no longer waiting in a
+                # restart box, is a DC for Race Control to decide; checked every tick.
+                if self._events[eid]["state"] == "red_flag" and row is not None and not row.get("waiting") \
+                        and (row.get("quiet_s") or 0) > NO_DATA_S:
+                    self._update(self._events[eid], {"state": "suspected"})
             return
         silent = red.get("silent_wall")
         if self._red_id is not None and silent is not None:

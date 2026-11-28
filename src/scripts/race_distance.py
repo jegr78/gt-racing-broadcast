@@ -443,7 +443,7 @@ class Race:
             # Control confirmed (`dc`); an estimate is placed by Race Control, never gone.
             car = self._cars.get(ent.active)
             seen = car.t if car is not None and car.t is not None else (self._last(ent) or (None,))[0]
-            ent.gone = not self._estimated(ent) and (
+            ent.gone = None if self._estimated(ent) else (     # None: no verdict for an estimate
                 ent.entry in dc or (seen is not None and seen < self._stopped - RED_FLAG_FOLD_S))
             est = self._est.get(ent.entry)
             if est is not None and est["on"] and ent.finished_at is None:

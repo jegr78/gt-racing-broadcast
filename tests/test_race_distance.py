@@ -1654,9 +1654,11 @@ def t_a_crash_in_stages_releases_every_stage_together():
     est.red_flag(t, "neutralise")
     assert not est._entries["E"].gone, "Race Control placed the estimate: it keeps its place"
     assert _row(est, "E", t)["gone"] is None, "no verdict for an estimate: the recording judges it by its window"
+    est.clear_estimate("E")
+    assert _row(est, "E", t)["gone"] is None, "a verdict skipped for an estimate stays skipped once it ends"
 
 
-def t_a_confirmed_dc_counts_as_its_own_and_a_raise_after_the_exit_keeps_the_crash():
+def t_a_confirmed_dc_counts_as_its_own_and_a_raise_after_the_exit_is_a_new_crash():
     race = rd.Race(TRACE, formation=False)
     a, b, c = Car(race, "A", "a", L - 15), Car(race, "B", "b", L - 115), Car(race, "C", "c", L - 65)
     t = _drive(race, [a, b, c], [50, 50, 50], 0.0, 66)

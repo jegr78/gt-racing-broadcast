@@ -532,6 +532,9 @@ def t_an_estimated_or_waiting_car_is_judged_by_the_window_and_kept_in_the_box():
             h.rec.observe(_st(rows=[dict(_srow("T", quiet_s=46.0), waiting=True)]), {}, 1020.0)   # released, T in the box
             states = {e.get("entry"): e["state"] for e in _events(h)}
             assert states["T"] == "red_flag", f"a car waiting in the restart box is no new DC: {states}"
+            h.rec.observe(_st(rows=[dict(_srow("T", quiet_s=66.0), waiting=False)]), {}, 1040.0)   # it never restarted
+            states = {e.get("entry"): e["state"] for e in _events(h)}
+            assert states["T"] == "suspected", f"once it no longer waits, Race Control decides it: {states}"
         finally:
             h.close()
 
