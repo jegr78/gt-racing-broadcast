@@ -27,7 +27,8 @@ and only then does the relay use your telemetry. Start the sender right away any
 Until the approval it says `Waiting for Race Control to approve you` and asks again every
 ten seconds. Once approved, it says `Approved by Race Control` and starts sending. Race Control may correct your
 name, entry or stint when it approves. A rejected registration stops working: the
-sender says to register again and stops. If you register twice, Race Control sees both
+sender says to register again and sends no more. Its dashboard stays open with the reason
+until you press Ctrl+C. If you register twice, Race Control sees both
 requests marked as duplicates and approves the one it trusts, so keep using the newest
 code and tell Race Control.
 
@@ -196,6 +197,7 @@ is well. An amber or red chip says what to check.
 | Race Control: Rejected | red | Check your entry and stint on the invite page and register again. |
 | Race Control: Disconnected | red | Race Control disconnected this code. Register again. |
 | Race Control: Dropped | red | This registration is no longer valid. Register again. |
+| Register again on the invite page | red | Shows beside Rejected (with "Check your entry and stint"), Disconnected and Dropped, in place of the other chips: the sender sends no more. Press Ctrl+C, register again and run the new command. |
 | Race Control: checking | grey | The sender has not read the answer yet. It works on regardless. |
 | PlayStation 60/s | green | Telemetry arrives, with the packets per second. |
 | PlayStation: searching | amber | No console found yet. Start a session in GT7, on track or in the pits. Still searching? Enter the PlayStation's IP on the invite page and use the new command. |
@@ -271,7 +273,7 @@ in GT7 fills the page.
 The dashboard reads the packets on your device only. Nothing of it goes to the relay,
 and it does not slow the upload: the sender decrypts about every third packet for the
 page and decrypts fewer packets while uploads wait. The page serves at most 8 connections, 2 for each
-address other than the device itself, and ends a request that takes longer than 3
+address other than the device itself and 6 for all of them together, so the device's own browser always gets in, and ends a request that takes longer than 3
 seconds.
 
 ### Advanced
@@ -353,7 +355,8 @@ in the GT7 lobby.
 Each device that registers keeps at most three waiting requests per entry and stint
 and eight in all. A further registration from it drops its own oldest waiting request,
 never someone else's, so a flood from one device cannot push out a real driver. A
-sender whose request was dropped says so once and stops; register again. A
+sender whose request was dropped says so once and sends no more. Its dashboard stays open
+with the reason until Ctrl+C. Register again. A
 device can register at most 30 times a minute; beyond that the invite page asks it to
 try again in a minute. The relay holds at most 200 waiting requests. A new registration
 beyond that drops the oldest waiting request of the device that holds the most, so a
