@@ -341,6 +341,17 @@ def t_keys_reach_the_sender_and_an_unasked_exit_is_a_hard_finding():
     assert [s for s, _t in left] == ["hard"] and "Lost" in left[0][1], left
 
 
+
+def t_a_replay_can_start_inside_the_session():
+    packets = [(0.0, b"a"), (5.0, b"b"), (12.5, b"c")]
+    assert sender.replay_from(packets, 5) == [(0.0, b"b"), (7.5, b"c")], "the replay starts at from_s"
+    assert sender.replay_from(packets, 0) is packets, "no offset keeps the replay"
+    try:
+        sender.replay_from(packets, 20)
+        raise AssertionError("an offset past the end is a step error")
+    except sender.StepError as exc:
+        assert "ends before" in str(exc), exc
+
 if __name__ == "__main__":
     for name, fn in sorted(globals().items()):
         if name.startswith("t_") and callable(fn):

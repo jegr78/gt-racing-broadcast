@@ -90,6 +90,21 @@ def _answers(port, path="/data"):
         conn.close()
 
 
+
+def replay_from(packets, start_s):
+    """The packets from `start_s` on, their times counted from there: a film joins a
+    recorded session after its first laps, so GT7's last and best lap show at once."""
+    try:
+        start = float(start_s)
+    except (TypeError, ValueError):
+        raise StepError(f"args.from_s is a number of seconds, not {start_s!r}") from None
+    if start <= 0:
+        return packets
+    rest = [(t - start, p) for t, p in packets if t >= start]
+    if not rest:
+        raise StepError(f"the replay ends before {start:g} s")
+    return rest
+
 class _Playstation:
     """The simulated console on loopback: one replay, each packet encrypted once and sent to
     every receive port `add` registered, since all senders heartbeat from 127.0.0.1."""
@@ -290,6 +305,7 @@ class SenderRole(Role):
             if not packets:
                 raise StepError(f"the replay {os.path.basename(path)} holds no packets")
             self.source = "recording"
+            packets = replay_from(packets, args.get("from_s", 0))
         self.ps5 = _Playstation(packets, loop=args.get("loop", True) is not False)
         return {"source": self.source, "packets": len(packets), "seconds": round(packets[-1][0], 1),
                 "port": self.ps5.port}

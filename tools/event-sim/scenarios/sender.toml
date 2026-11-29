@@ -67,6 +67,7 @@ id = "ps5"
 at = "after:producer_away"
 role = "sender"
 do = "ps5"
+args = { from_s = 600 }   # a recorded session from its tenth minute, so GT7's lap times show at once
 expect = ["result('ps5').packets > 0"]
 
 [[step]]
