@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
 """The driver telemetry sender and the simulated PS5 (#1110), end to end on loopback.
 Run: python3 tests/test_telemetry_sender.py"""
-import importlib.util, io, json, os, socket, sys, tempfile, threading, time
+import ast, importlib.util, io, json, os, socket, struct, sys, tempfile, threading, time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.join(ROOT, "src", "scripts"))
 import telemetry_probe as tp  # noqa: E402
+import gt7_crypto as repo_crypto  # noqa: E402  (before the sender registers its own copy)
 
 
 def _load(name, *rel):
@@ -24,6 +25,8 @@ for _k in [k for k in os.environ if k.lower() in ("http_proxy", "https_proxy", "
 import urllib.request  # noqa: E402
 urllib.request.getproxies = urllib.request.getproxies_environment
 sim = _load("gt7_sim_ps5", "tools", "gt7-sim-ps5.py")
+sys.path.insert(0, os.path.join(ROOT, "tools"))
+sync = _load("sync_sender_copies", "tools", "sync-sender-copies.py")
 
 
 class _Reply:
@@ -1456,6 +1459,43 @@ def t_post_latency_stats_stay_within_a_minute():
     probe.ingest("L", tp.encode_batch([]), {"post_ms_p50": 10 ** 12, "post_ms_p95": -4, "received": 3})
     kept = probe.snapshot()["senders"]["L"]["sender_stats"]
     assert kept["post_ms_p50"] == 60000 and kept["post_ms_p95"] == 0 and kept["received"] == 3, kept
+
+
+def _source(rel):
+    with open(os.path.join(ROOT, rel), encoding="utf-8") as fh:
+        return fh.read()
+
+
+def t_every_copy_in_the_sender_equals_its_source():
+    for rel, const in sync.COPIES:
+        assert getattr(snd, const) == _source(rel), f"{const} differs from {rel}: run python3 tools/sync-sender-copies.py"
+
+
+def t_a_copy_has_no_triple_quote():
+    for rel, _const in sync.COPIES:
+        assert "'''" not in _source(rel), f"{rel} contains a triple quote and cannot sit in a string literal"
+
+
+def t_the_sender_decrypts_with_its_own_crypto_copy():
+    plain = bytearray(0x128)
+    struct.pack_into("<I", plain, 0, repo_crypto.MAGIC)
+    plain[0x4C:0x50] = b"\x01\x02\x03\x04"
+    plain = bytes(plain)
+    wire = repo_crypto.encrypt(plain, "A")
+    got = snd.gt7_crypto.decrypt_packet(wire)
+    assert got is not None and got[:0x40] == plain[:0x40] and got[0x44:0x128] == plain[0x44:0x128], \
+        "the sender's crypto copy must decrypt format A (0x40 holds the clear IV)"
+    assert got == repo_crypto.decrypt_packet(wire), "the copy and its source decrypt alike"
+    assert snd.gt7_crypto is not repo_crypto, "the sender runs its own copy"
+    assert callable(snd.gt7_dash_engine.parse) and hasattr(snd.gt7_dash_engine, "DashEngine")
+
+
+def t_the_sender_and_its_copies_run_on_python_38():
+    ast.parse(_source("src/relay/racecast-sender.py"), feature_version=(3, 8))
+    for rel, _const in sync.COPIES:
+        if rel.endswith(".py"):
+            ast.parse(_source(rel), feature_version=(3, 8))
+
 
 if __name__ == "__main__":
     for name, fn in sorted(globals().items()):
