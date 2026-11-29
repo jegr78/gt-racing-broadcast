@@ -107,13 +107,13 @@ program can receive it. Pick the line that matches what you already run:
   costs nothing else: the relay and the other apps keep getting everything, and the
   settings mark that address with "cannot send".
 
-The sender finds the PlayStation by itself. Where the network refuses its search
-broadcast, as on an iPhone ("No route to host"), it sends the request to every other
-address of the device's network instead (the 254 addresses that share its first three
-numbers) and takes the PlayStation that answers. Wherever
-the sender reports "no console found", add
-`--console <PlayStation IP>` to the command you have. The PlayStation's network
-settings show the address.
+On every device, the iPhone included, the sender finds the PlayStation on the network by
+itself. Where the network refuses its search broadcast, as on an iPhone ("No route to
+host"), it sends the request to every other address of the device's network instead (the
+254 addresses that share its first three numbers) and takes the PlayStation that answers.
+Entering the PlayStation's IP is a fallback for any device: only if the sender reports "no
+console found", type the IP into the invite page, and the command ends with
+`--console <PlayStation IP>`. The PlayStation's network settings show the address.
 
 ## Your platform
 
@@ -245,10 +245,9 @@ to the producer.
 ### Only an iPhone
 
 iOS pauses a-Shell as soon as Safari comes to the front, and the upload stops with it.
-Add `--tui` to the end of the command. The sender then shows gear, speed, delta, fuel,
+So the iPhone command from the invite page ends in `--tui`. The sender then shows gear, speed, delta, fuel,
 tyres, lap times and position full screen in a-Shell itself and keeps uploading. Keep
-a-Shell in front and the phone charging, as the invite page says. If the sender does not
-find the PlayStation, enter its IP address on the invite page and the command includes it.
+a-Shell in front and the phone charging, as the invite page says.
 `--tui` works in every terminal that takes VT sequences. Elsewhere the sender prints its
 plain lines.
 

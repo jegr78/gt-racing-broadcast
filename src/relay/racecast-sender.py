@@ -16,7 +16,7 @@ Modes:
   --forward   also pass every packet unchanged to HOST:PORT (SimHub, GT Race Engineer,
               a dashboard on another device); repeat it for several apps
   --listen    no heartbeat: read the packets another app forwards to this port (SimHub)
-  --console   the PlayStation's IP address, needed on an iPhone
+  --console   the PlayStation's IP address, when the sender does not find it
   --check     test heartbeat, receive and upload for 12 s, send no telemetry, then
               print OK or FAIL (exit code 0 or 1); run it before the session
   --tui       show the dashboard full screen in this terminal in place of the status
@@ -4165,8 +4165,8 @@ def main(argv=None):
     parser.add_argument("--key", help="maintainer probe only: the probe key")
     parser.add_argument("--name", help="maintainer probe only: up to 32 ASCII letters, "
                                        "digits, spaces, _ . -")
-    parser.add_argument("--console", help="PlayStation IP: needed on an iPhone, elsewhere "
-                                          "when discovery does not find it")
+    parser.add_argument("--console", help="PlayStation IP, only when the sender does not find "
+                                          "it by itself")
     parser.add_argument("--forward", type=_hostport, metavar="HOST:PORT", action="append",
                         help="also pass every packet to this app (SimHub, GT Race Engineer, "
                              "a dashboard on another device); repeat for several apps")
