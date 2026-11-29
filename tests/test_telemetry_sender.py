@@ -2716,7 +2716,10 @@ def t_the_tui_keeps_drawing_through_the_shutdown_flush():
     def flush(up, poster, wait=10.0):
         sink = snd._say_sink
         seen["message"] = sink is not None and list(sink._messages)[-1:]
-        seen["drawing"] = any(t.name == "tui" and t.is_alive() for t in threading.enumerate())
+        drawer = [t for t in threading.enumerate() if t.name == "tui"]
+        for t in drawer:
+            t.join(1.0)
+        seen["drawing"] = any(t.is_alive() for t in drawer)
         return True
 
     def run(self, stop, duration=None, status=True):
