@@ -136,6 +136,17 @@ def sector_times(dists, times):
     return out, total_t - prev
 
 
+def _optimal(laps):
+    """Best full sectors up to the fastest lap's count plus its remainder, capped at it."""
+    if not laps:
+        return None
+    fastest = min(laps, key=lambda c: c[0])
+    total = fastest[3]
+    for i in range(len(fastest[2])):
+        total += min(c[2][i] for c in laps if len(c[2]) > i)
+    return min(total, fastest[0])
+
+
 class _Lap(object):
     __slots__ = ("elapsed", "distance", "dists", "times", "last_t", "dirty", "pit",
                  "out", "at_line", "stopped_s", "fuel_start", "fuel_min", "fuel_end")
@@ -203,7 +214,6 @@ class DashEngine(object):
         self._pending = None
         self._best = None
         self._clean = []
-        self._sector_best = []
         self._ref = None
         self._delta_hist = collections.deque()
 
@@ -265,10 +275,10 @@ class DashEngine(object):
         self._pending = None
         if not lap_s > 0 or not (lap.at_line or from_gt7):
             return
-        self._best = lap_s if self._best is None else min(self._best, lap_s)
+        if from_gt7 or not lap.dirty:
+            self._best = lap_s if self._best is None else min(self._best, lap_s)
         if lap.dirty or lap.pit or lap.out:
             return
-        self._clean.append((lap_s, lap.fuel_start - lap.fuel_end))
         scale = lap_s / lap.elapsed if lap.elapsed > 0 else 1.0
         dists = list(lap.dists)
         times = [t * scale for t in lap.times]
@@ -277,18 +287,14 @@ class DashEngine(object):
             times.append(lap_s)
         times[-1] = lap_s
         sectors, remainder = sector_times(dists, times)
-        for i, s in enumerate(sectors):
-            if i < len(self._sector_best):
-                self._sector_best[i] = min(self._sector_best[i], s)
-            else:
-                self._sector_best.append(s)
+        self._clean.append((lap_s, lap.fuel_start - lap.fuel_end, sectors, remainder))
         if self._ref is None or lap_s < self._ref[0]:
-            self._ref = (lap_s, dists, times, remainder)
+            self._ref = (lap_s, dists, times)
 
     def _delta(self):
         if self._ref is None or self._lap is None:
             return None
-        _, dists, times, _ = self._ref
+        _, dists, times = self._ref
         return self._lap.elapsed - _interp(dists, times, self._lap.distance)
 
     def _trend(self):
@@ -326,9 +332,7 @@ class DashEngine(object):
             per_lap = None
         delta = self._delta()
         predicted = self._ref[0] + delta if delta is not None else None
-        optimal = None
-        if self._ref is not None:
-            optimal = min(sum(self._sector_best) + self._ref[3], self._ref[0])
+        optimal = _optimal(laps)
         now = self._now if self._now is not None else 0.0
         return {
             "speed_mps": pkt.speed_mps,

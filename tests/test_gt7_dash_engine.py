@@ -142,7 +142,7 @@ def t_slow_lap_rule_uses_the_session_best():
 
 def t_optimal_lap_takes_the_best_sectors_capped_at_the_fastest():
     sim = _Sim()
-    sim.lap_of(30.0, speed=33.0)
+    sim.lap_of(40.0, speed=27.5)
     fast, slow = 50.0, 25.0
     for first, second in ((fast, slow), (slow, fast)):
         sim.run(600.0 / first, speed=first)
@@ -156,11 +156,12 @@ def t_optimal_lap_takes_the_best_sectors_capped_at_the_fastest():
 
     sim = _Sim()
     sim.lap_of(30.0, speed=33.0)
-    sim.lap_of(19.8, speed=50.0)
-    sim.lap_of(1100.0 / 51.0, speed=51.0)
+    sim.lap_of(20.0, speed=50.0)
+    sim.lap_of(21.0, speed=50.0)
     sim.run(4.0)
     got = sim.snap()["optimal_s"]
-    assert got == 19.8, "a longer lap's extra sector cannot beat the fastest lap: %r" % got
+    assert abs(got - 20.0) < 1e-9, "a slower lap at the same pace gains nothing: %r" % got
+    assert got <= 20.0, "the optimal lap never exceeds the fastest lap: %r" % got
 
 
 def t_optimal_lap_compares_full_sectors_only():
@@ -179,6 +180,54 @@ def t_optimal_lap_compares_full_sectors_only():
     got = sim.snap()["optimal_s"]
     assert abs(got - want) < 0.05, \
         "1201 m and 1199 m laps: only the 1.5 s of the first sector is a real gain: %r vs %r" % (got, want)
+
+
+def t_optimal_lap_counts_the_fastest_laps_sectors_only():
+    sim = _Sim()
+    sim.lap_of(61.0, speed=20.0)
+    sim.run(2.5, speed=80.0)
+    sim.run(20.0, speed=40.0)
+    sim.run(40.2, speed=5.0)
+    sim.line(62.7)
+    sim.run(4.0, speed=50.0)
+    sim.run(16.0, speed=50.0)
+    sim.run(39.8, speed=5.0)
+    sim.line(59.8)
+    sim.run(4.0)
+    want = 59.8 - 1.5
+    got = sim.snap()["optimal_s"]
+    assert abs(got - want) < 0.05, \
+        "fastest 1199 m lap plus the 1201 m lap's 1.5 s faster first sector: %r vs %r" % (got, want)
+
+
+def t_optimal_lap_uses_the_laps_inside_110_percent():
+    sim = _Sim()
+    sim.lap_of(101.0, speed=12.0)
+    sim.run(2.0, speed=100.0)
+    sim.run(100.0, speed=10.0)
+    sim.line(102.0)
+    sim.lap_of(80.0, speed=15.0)
+    sim.run(4.0)
+    s = sim.snap()
+    assert s["clean_laps"] == 1, "the 102 s lap is over 110 %% of 80 s: %r" % s["clean_laps"]
+    assert abs(s["optimal_s"] - 80.0) < 1e-6, \
+        "a lap outside 110 %% gives no sector to the optimal lap: %r" % s["optimal_s"]
+
+
+def t_a_dirty_accumulated_lap_never_sets_the_best():
+    sim = _Sim()
+    sim.lap_of(95.0)
+    sim.run(30.0, fuel_per_s=3.0 / 90)
+    sim.run(60.0, flags=1 | 2)
+    sim.run(30.0, fuel_per_s=3.0 / 90)
+    sim.line(95.0)
+    for _ in range(3):
+        sim.lap_of(90.0)
+    sim.run(4.0)
+    s = sim.snap()
+    assert s["avg_s"] is not None and abs(s["avg_s"] - 90.0) < 1e-6, \
+        "a paused lap's short accumulated time does not set the best: %r" % s["avg_s"]
+    assert s["clean_laps"] == 3, "the three laps after it count: %r" % s["clean_laps"]
 
 
 def t_a_mid_lap_join_never_sets_the_best():
