@@ -128,8 +128,47 @@ def t_dirty_laps_stay_out():
     sim.lap_of(100.0, litres=3.0, speed=45.0)
     sim.run(4.0)
     s = sim.snap()
-    assert s["clean_laps"] == 3, "standstill, refuel, paused, slow and out laps stay out: %r" % s["clean_laps"]
+    assert s["clean_laps"] == 5, \
+        "standstill, refuel, paused and slow laps stay out, the laps after a first-half stop count: %r" % s["clean_laps"]
     assert abs(s["avg_s"] - 90.0) < 1e-6, "the average stays at the clean 90 s: %r" % s["avg_s"]
+
+
+def _stop_at(sim, at_s, refuel=False):
+    sim.run(at_s, fuel_per_s=3.0 / 90)
+    if refuel:
+        sim.run(2.0, fuel_per_s=-5.0)
+        sim.run(88.0 - at_s, fuel_per_s=3.0 / 90)
+    else:
+        sim.run(2.5, speed=0.0)
+        sim.run(87.5 - at_s, fuel_per_s=3.0 / 90)
+    sim.line(90.0)
+
+
+def t_a_stop_in_the_second_half_makes_the_next_lap_the_out_lap():
+    for refuel in (False, True):
+        sim = _Sim()
+        _three_clean(sim)
+        _stop_at(sim, 60.0, refuel)
+        sim.lap_of(90.0)
+        sim.run(4.0)
+        assert sim.snap()["clean_laps"] == 3, "refuel %s: the in lap and the out lap stay out: %r" % (
+            refuel, sim.snap()["clean_laps"])
+        sim.lap_of(90.0)
+        sim.run(4.0)
+        assert sim.snap()["clean_laps"] == 4, "refuel %s: the lap after the out lap counts" % refuel
+
+
+def t_a_stop_in_the_first_half_is_the_pit_lap_and_the_next_lap_counts():
+    for refuel in (False, True):
+        sim = _Sim()
+        _three_clean(sim)
+        _stop_at(sim, 20.0, refuel)
+        sim.run(4.0)
+        assert sim.snap()["clean_laps"] == 3, "refuel %s: the lap with the stop stays out" % refuel
+        sim.lap_of(86.0)
+        sim.run(4.0)
+        assert sim.snap()["clean_laps"] == 4, "refuel %s: the lap after a first-half stop is no out lap: %r" % (
+            refuel, sim.snap()["clean_laps"])
 
 
 def t_slow_lap_rule_uses_the_session_best():
@@ -266,10 +305,11 @@ def t_delta_and_prediction_follow_the_reference():
     assert abs(s["delta_s"] - 1.0) < 0.1, "1 s behind at half distance: %r" % s["delta_s"]
     assert abs(s["predicted_s"] - 91.0) < 0.1, "prediction = reference + delta: %r" % s["predicted_s"]
     assert s["delta_trend"] == "up", "losing time reads as up: %r" % s["delta_trend"]
+    assert s["ref_s"] == 90.0, "the delta's reference is the fastest clean lap: %r" % s["ref_s"]
 
 
 def _assert_reset(s, what):
-    for key in ("avg_s", "optimal_s", "delta_s"):
+    for key in ("avg_s", "optimal_s", "delta_s", "ref_s"):
         assert s[key] is None, "%s clears %s: %r" % (what, key, s[key])
     assert s["fuel"]["per_lap"] is None, "%s clears fuel per lap" % what
 
@@ -295,6 +335,18 @@ def t_a_new_session_resets_the_laps():
     sim.x += 600.0
     sim.run(1.0)
     _assert_reset(sim.snap(), "a 600 m position jump")
+
+
+def t_a_position_jump_after_a_gap_keeps_the_session():
+    sim = _Sim()
+    _three_clean(sim)
+    sim.run(4.0)
+    sim.tick += 5 * HZ
+    sim.x += 600.0
+    sim.run(1.0)
+    s = sim.snap()
+    assert s["avg_s"] is not None and s["clean_laps"] == 3, \
+        "a car that moved 600 m during a 5 s gap is no new session: %r" % s["clean_laps"]
 
 
 def t_tyres_average_over_30_s():

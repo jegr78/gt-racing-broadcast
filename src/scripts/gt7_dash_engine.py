@@ -148,7 +148,7 @@ def _optimal(laps):
 
 
 class _Lap(object):
-    __slots__ = ("elapsed", "distance", "dists", "times", "last_t", "dirty", "pit",
+    __slots__ = ("elapsed", "distance", "dists", "times", "last_t", "dirty", "pit", "pit_d",
                  "out", "at_line", "stopped_s", "fuel_start", "fuel_min", "fuel_end")
 
     def __init__(self, last_t, out, fuel_start, at_line):
@@ -160,6 +160,7 @@ class _Lap(object):
         self.last_t = last_t
         self.dirty = False
         self.pit = False
+        self.pit_d = None
         self.out = out
         self.stopped_s = 0.0
         self.fuel_start = fuel_start
@@ -175,7 +176,7 @@ class _Lap(object):
         self.fuel_min = min(self.fuel_min, level)
         self.fuel_end = level
         if level > self.fuel_min + FUEL_RISE_L:
-            self.pit = True
+            self.pit, self.pit_d, self.fuel_min = True, self.distance, level
         if dt <= 0:
             return
         if dt > MAX_GAP_S or pkt.paused or pkt.loading or not pkt.on_track:
@@ -184,9 +185,9 @@ class _Lap(object):
         self.elapsed += dt
         self.distance += max(0.0, pkt.speed_mps) * dt
         if pkt.speed_mps < STOPPED_MPS:
+            if self.stopped_s < PIT_STOP_S <= self.stopped_s + dt:
+                self.pit, self.pit_d = True, self.distance
             self.stopped_s += dt
-            if self.stopped_s >= PIT_STOP_S:
-                self.pit = True
         else:
             self.stopped_s = 0.0
         if self.distance >= self.dists[-1] + SAMPLE_M:
@@ -221,7 +222,7 @@ class DashEngine(object):
         last = self._last
         if self._lap_num is None:
             self._open(pkt, now, out=True, fuel_start=None, at_line=False)
-        elif pkt.lap < self._lap_num or self._jumped(pkt):
+        elif pkt.lap < self._lap_num or self._jumped(pkt, now):
             self._reset_session()
             self._open(pkt, now, out=True, fuel_start=None, at_line=False)
         elif pkt.lap > self._lap_num:
@@ -232,7 +233,8 @@ class DashEngine(object):
             if gap:
                 closing.dirty = True
             self._pending = (closing, last.last_ms, now)
-            self._open(pkt, now if gap else closing.last_t, out=closing.pit,
+            out = closing.pit_d is not None and 2 * closing.pit_d >= closing.distance
+            self._open(pkt, now if gap else closing.last_t, out=out,
                        fuel_start=last.fuel_level, at_line=True)
         self._lap.add(pkt, now)
         if self._pending is not None:
@@ -243,7 +245,7 @@ class DashEngine(object):
             else:
                 self._settle(closing.elapsed, False)
         if pkt.on_track:
-            self._track_pos = (pkt.pos_x, pkt.pos_z)
+            self._track_pos = (pkt.pos_x, pkt.pos_z, now)
         self._last = pkt
         self._now = now
         self._tyres.append((now, pkt.tyre_temp))
@@ -258,8 +260,8 @@ class DashEngine(object):
             while self._delta_hist and self._delta_hist[0][0] < now - TREND_S:
                 self._delta_hist.popleft()
 
-    def _jumped(self, pkt):
-        if not pkt.on_track or self._track_pos is None:
+    def _jumped(self, pkt, now):
+        if not pkt.on_track or self._track_pos is None or now - self._track_pos[2] > MAX_GAP_S:
             return False
         dx = pkt.pos_x - self._track_pos[0]
         dz = pkt.pos_z - self._track_pos[1]
@@ -356,6 +358,7 @@ class DashEngine(object):
             "lap_clock_s": self._lap.elapsed if self._lap is not None else 0.0,
             "predicted_s": predicted,
             "delta_s": delta,
+            "ref_s": self._ref[0] if self._ref is not None else None,
             "delta_trend": self._trend(),
             "last_s": pkt.last_ms / 1000.0 if pkt.last_ms > 0 else None,
             "best_s": pkt.best_ms / 1000.0 if pkt.best_ms > 0 else None,
