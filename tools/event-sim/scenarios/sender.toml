@@ -692,7 +692,7 @@ focus = ["dashboard:Practice"]
 
 [[step]]
 id = "practice_dash_away"
-at = "after:practice_dash_shown"
+at = "after:practice_dash_shown+3s"   # the dashboard stays open through its caption's hold
 role = "dashboard:Practice"
 do = "close"
 
@@ -719,7 +719,7 @@ do = "close"
 # 12. On the broadcast
 [[step]]
 id = "tower_on"
-at = "after:practice_away"
+at = "after:practice_away+3s"   # the tower opens for chapter 12, never under a practice caption
 role = "api"
 do = "post"
 args = { path = "/drivers/race/settings", json = { visible = true } }
