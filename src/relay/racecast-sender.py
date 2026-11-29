@@ -85,6 +85,7 @@ CONSOLE_HINT = ("start the sender with --console <PlayStation IP>; Settings, Net
 DASH_PORT = 33780
 DASH_STRIDE = 3           # about 20 Hz of GT7's 60
 DASH_STRIDE_BUSY = 12     # while the upload queue holds more than one batch
+DASH_CONNECTIONS = 8      # handler threads at once; more connections are closed at once
 ROUTE_PROBE = "192.0.2.1"   # TEST-NET-1: picks the default-route interface, never contacted
 NAME = re.compile(r"[A-Za-z0-9 _.\-]{1,32}\Z")   # the relay accepts these names only
 
@@ -1062,15 +1063,32 @@ class _DashboardHandler(http.server.BaseHTTPRequestHandler):
 
 class DashboardServer(http.server.ThreadingHTTPServer):
     """The driver's dashboard page and its data: on this device only, or on the LAN with
-    a token in the URL. Binds at construction (OSError when the port is taken)."""
+    a token in the URL. Binds at construction (OSError when it cannot serve on the port)."""
 
     daemon_threads = True
-    allow_reuse_address = sys.platform != "win32"   # Windows would let a second program share the port
+    allow_reuse_address = False   # BSD and Windows would let it share a port another program serves
 
     def __init__(self, feed, host="127.0.0.1", port=DASH_PORT, token=None, address=None):
         self.feed, self.token, self.address = feed, token, address
+        self._slots = threading.BoundedSemaphore(DASH_CONNECTIONS)
         super().__init__((host, port), _DashboardHandler)
         self._thread = None
+
+    def process_request(self, request, client_address):
+        if not self._slots.acquire(blocking=False):
+            self.shutdown_request(request)
+            return
+        try:
+            super().process_request(request, client_address)
+        except BaseException:
+            self._slots.release()
+            raise
+
+    def process_request_thread(self, request, client_address):
+        try:
+            super().process_request_thread(request, client_address)
+        finally:
+            self._slots.release()
 
     def server_bind(self):
         if sys.platform == "win32" and hasattr(socket, "SO_EXCLUSIVEADDRUSE"):
@@ -1395,7 +1413,7 @@ def _hostport(value):
 
 
 def _start_dashboard(args, up, sender):
-    """The dashboard's feed and server, or (None, None) when it is off or its port is taken."""
+    """The dashboard's feed and server, or (None, None) when it is off or cannot serve."""
     if args.no_dashboard:
         return None, None
     feed = DashboardFeed(up)
@@ -1406,7 +1424,7 @@ def _start_dashboard(args, up, sender):
         else:
             server = DashboardServer(feed, port=args.dashboard_port)
     except OSError as exc:
-        _say("dashboard off: port %d is taken (%s)" % (args.dashboard_port, exc))
+        _say("dashboard off: cannot serve on port %d (%s)" % (args.dashboard_port, exc))
         return None, None
     feed.start()
     sender.dash = feed

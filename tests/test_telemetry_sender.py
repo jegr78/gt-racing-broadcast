@@ -1753,7 +1753,7 @@ def t_a_taken_port_keeps_the_upload_running():
         taken.close()
         relay.shutdown()
         relay.server_close()
-    lines = [line for line in out.splitlines() if "dashboard off: port %d" % port in line]
+    lines = [line for line in out.splitlines() if "dashboard off: cannot serve on port %d" % port in line]
     assert code == 0 and len(lines) == 1, f"a taken port is named once and the sender goes on: {out}"
     stopped = [line for line in out.splitlines() if "stopped:" in line]
     assert stopped and " posted 0 batches" not in stopped[0], f"the upload still runs: {out}"
@@ -1850,6 +1850,50 @@ def t_the_lan_dashboard_binds_all_interfaces_with_a_random_token():
     assert len(seen["token"]) >= 20, "secrets.token_urlsafe(16) guards the LAN dashboard"
     assert "dashboard: http://<this device's IP>:" in out and "?t=" + seen["token"] in out, \
         f"a loopback bind gives no LAN address, so the URL names the placeholder: {out}"
+
+
+def t_the_dashboard_never_shares_its_port():
+    server, _url = _serving()
+    try:
+        assert snd.DashboardServer.allow_reuse_address is False, "the dashboard must never share its port"
+        if sys.platform != "win32":
+            assert server.socket.getsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR) == 0, \
+                "SO_REUSEADDR lets a BSD bind 127.0.0.1 beside another program's wildcard listener"
+    finally:
+        server.close()
+
+
+def t_idle_connections_beyond_the_cap_are_closed_at_once():
+    server, url = _serving()
+    addr = ("127.0.0.1", server.server_address[1])
+    idle = []
+    try:
+        for _ in range(snd.DASH_CONNECTIONS):
+            idle.append(socket.create_connection(addr, timeout=5))
+        extra = socket.create_connection(addr, timeout=2)
+        try:
+            try:
+                got = extra.recv(1)
+            except ConnectionResetError:
+                got = b""
+            except socket.timeout:
+                got = "still open after 2 s"
+            assert got == b"", f"connection {snd.DASH_CONNECTIONS + 1} must be closed at once, got {got!r}"
+        finally:
+            extra.close()
+        idle.pop().close()
+        status = None
+        for _ in range(50):
+            try:
+                status = _get(url + "data")[0]
+                break
+            except (ConnectionError, OSError):
+                time.sleep(0.05)   # the freed slot comes back when its thread ends
+        assert status == 200, "a closed connection frees its slot for the next request"
+    finally:
+        for sock in idle:
+            sock.close()
+        server.close()
 
 
 if __name__ == "__main__":
