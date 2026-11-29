@@ -2585,8 +2585,16 @@ def t_typed_keys_neither_echo_nor_buffer_while_the_tui_runs():
         lflag = termios.tcgetattr(slave)[3]
         assert not lflag & termios.ECHO and not lflag & termios.ICANON, "typed keys must not draw"
         assert lflag & termios.ISIG, "Ctrl+C still interrupts"
+        os.write(master, b"ls\n")
+        time.sleep(0.1)
         tui.stop()
         assert termios.tcgetattr(slave) == before, "stop restores the terminal's key settings"
+        os.set_blocking(slave, False)
+        try:
+            left = os.read(slave, 100)
+        except BlockingIOError:
+            left = b""
+        assert left == b"", f"keys typed into the TUI never reach the shell afterwards: {left!r}"
     finally:
         os.close(master); os.close(slave)
 

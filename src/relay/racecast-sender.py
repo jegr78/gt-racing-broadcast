@@ -2104,9 +2104,10 @@ def _quiet_keys(fd):
 
 
 def _restore_keys(fd, saved):
+    """Put the saved settings back and drop the keys typed meanwhile, so the shell never runs them."""
     try:
         import termios
-        termios.tcsetattr(fd, termios.TCSANOW, saved)
+        termios.tcsetattr(fd, termios.TCSAFLUSH, saved)
     except (ImportError, OSError, ValueError):
         pass  # the terminal is already gone
 
