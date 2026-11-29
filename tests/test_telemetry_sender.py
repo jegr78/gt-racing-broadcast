@@ -2794,7 +2794,10 @@ def t_invisible_and_wide_characters_never_break_the_row():
 def t_a_none_handler_is_left_alone():
     import signal
     before = signal.getsignal(signal.SIGTERM)
-    snd._restore_signals({signal.SIGTERM: None})
+    try:
+        snd._restore_signals({signal.SIGTERM: None})
+    except TypeError as exc:
+        raise AssertionError(f"a None handler must be skipped: {exc}") from exc
     assert signal.getsignal(signal.SIGTERM) == before, "a handler Python did not install stays as it is"
 
 
@@ -2862,6 +2865,7 @@ def t_marks_and_emoji_never_break_the_row():
     for utf8 in (True, False):
         last = _visible(_tui(utf8).render(_tui_snapshot(), 40, 20, [odd])[-1])
         assert _cells_shown(last) == 40, f"utf8={utf8}: {last!r} shows {_cells_shown(last)} cells"
+        assert "\u2764" not in last and "\u263a" not in last, f"an emoji shown in two cells becomes ?: {last!r}"
 
 
 def t_a_failing_busy_check_keeps_the_frames_coming():
