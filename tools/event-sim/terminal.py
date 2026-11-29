@@ -451,7 +451,7 @@ def main(argv=None):
         page.proc.wait()
         input("command ended, Enter closes the page ")
     except (KeyboardInterrupt, EOFError):
-        pass
+        pass   # Ctrl+C, SIGTERM or no stdin: close the page
     finally:
         page.close()
 

@@ -162,12 +162,12 @@ def t_close_ends_a_command_that_ignores_sigterm():
     if os.name == "nt":
         print("skip: no pty on Windows")
         return
-    page = terminal.TerminalPage([sys.executable, "-c",
-                                  "import signal, time, os, sys\n"
-                                  "signal.signal(signal.SIGTERM, signal.SIG_IGN)\n"
-                                  "print(os.environ['TERM'], os.get_terminal_size(0).columns,"
-                                  " os.get_terminal_size(0).lines, flush=True)\n"
-                                  "time.sleep(60)"], "Termux", 33, 7)
+    stubborn = ("import signal, time, os, sys\n"
+                "signal.signal(signal.SIGTERM, signal.SIG_IGN)\n"
+                "size = os.get_terminal_size(0)\n"
+                "print(os.environ['TERM'], size.columns, size.lines, flush=True)\n"
+                "time.sleep(60)")
+    page = terminal.TerminalPage([sys.executable, "-c", stubborn], "Termux", 33, 7)
     page.start()
     try:
         deadline = time.monotonic() + 5
