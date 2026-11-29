@@ -20,6 +20,7 @@ import engine  # noqa: E402
 import gt7_recording  # noqa: E402
 import roles  # noqa: E402
 
+os.environ.pop("RACECAST_SIM_GT7_REPLAY", None)   # the tests replay the synthetic lap
 REG = roles.default_registry()
 sender = roles.sender
 BASE = "http://127.0.0.1:9"
@@ -111,7 +112,8 @@ def t_a_recording_replays_from_its_first_packet_and_a_missing_one_names_only_its
             assert role.page()["ps5"]["port"] == role.ps5.port > 0
             fails(lambda: role.do("ps5", {}), "runs already")
         finally:
-            assert role.close() == []
+            left = role.close()
+            assert left == [], left
         _ctx, role = role_with()
         try:
             msg = fails(lambda: role.do("ps5", {"replay": os.path.join(d, "gone.gt7rec")}), "gone.gt7rec")
@@ -171,7 +173,8 @@ def t_start_refuses_what_it_cannot_run_before_spawning():
         fails(lambda: role.do("stop", {"name": "PC"}), "no terminal 'PC'")
         assert role.terms == {}, "nothing was started"
     finally:
-        assert role.close() == []
+        left = role.close()
+        assert left == [], left
     _ctx, role = role_with()
     try:
         role.do("ps5", {})
@@ -207,6 +210,7 @@ def t_two_practice_senders_show_their_screens_and_dashboards_and_close_leaves_no
         assert get(lan.replace(token.group(1), "x" + token.group(1)[1:]), host=away)[0] == 403
         facts = role.page()
         assert facts["sender"]["PC"]["started"] and facts["sender"]["Tablet"]["lan"], facts
+        assert facts["sender"]["Tablet"]["dash"] == lan and "?t=" not in facts["sender"]["PC"]["dash"], facts
         assert "<this device's IP>" in screen(role, "Tablet"), "no real address on the screen"
     finally:
         left = role.close()
@@ -228,7 +232,26 @@ def t_a_tui_sender_on_the_network_still_publishes_its_token():
         until(lambda: "dashboard on the network" not in screen(role, "iPhone")
               and screen(role, "iPhone").strip(), "the TUI over the printed URL")
     finally:
-        assert role.close() == []
+        left = role.close()
+        assert left == [], left
+
+
+def t_a_check_against_a_relay_that_is_down_fails_only_its_upload():
+    if not POSIX:
+        print("skip: no pty on Windows")
+        return
+    _ctx, role = role_with(codes={("A #1", ""): "D1:a.b"})
+    try:
+        role.do("ps5", {})
+        t0 = time.monotonic()
+        out = role.do("check", {"name": "Check", "cols": 40, "rows": 30})
+        assert time.monotonic() - t0 < sender.CHECK_TIMEOUT_S - 20, "the check ends on its own"
+        assert out == {"ok": False, "result": "RESULT: FAIL (relay)"}, "the PS5 fed the check, only the relay is down: " \
+            + out["result"]
+        assert role.page()["check"]["Check"] == out
+    finally:
+        left = role.close()
+        assert left == [], left
 
 
 def t_a_sink_counts_what_a_sender_forwards():
@@ -244,7 +267,8 @@ def t_a_sink_counts_what_a_sender_forwards():
         assert "packets per second" in screen(role, "SimHub"), screen(role, "SimHub")
         assert "term:SimHub" in ctx.urls
     finally:
-        assert role.close() == []
+        left = role.close()
+        assert left == [], left
 
 
 def t_keys_reach_the_sender_and_an_unasked_exit_is_a_hard_finding():
@@ -266,7 +290,8 @@ def t_keys_reach_the_sender_and_an_unasked_exit_is_a_hard_finding():
         lost.wait(5)
         out = role.do("stop", {"name": "PC"})
         assert out["exit"] == 0, out
-        assert "term:PC" not in ctx.urls and "dash:PC" not in ctx.urls
+        assert "dash:PC" not in ctx.urls, "the sender's dashboard ended with it"
+        assert get(ctx.url("term:PC") + "/screen")[0] == 200, "the terminal page shows the last screen until close"
     finally:
         left = role.close()
     assert [s for s, _t in left] == ["hard"] and "Lost" in left[0][1], left

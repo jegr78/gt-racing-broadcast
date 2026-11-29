@@ -26,14 +26,14 @@ def main(argv=None):
                 sock.recv(4096)
                 total += 1
             except TimeoutError:
-                pass
+                pass  # no packet in this slice, the count still prints
             now = time.monotonic()
             if now - mark >= 1.0:
                 rate = round((total - last) / (now - mark))
                 print(f"received {total} packets, {rate} packets per second", flush=True)
                 last, mark = total, now
     except KeyboardInterrupt:
-        pass
+        pass  # Ctrl+C ends the count
     finally:
         sock.close()
 

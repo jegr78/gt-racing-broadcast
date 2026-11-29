@@ -14,7 +14,9 @@ and bind address, so no screen shows a real address."""
 import http.client
 import os
 import re
+import signal
 import socket
+import subprocess
 import sys
 import threading
 import time
@@ -32,9 +34,10 @@ CHECK_TIMEOUT_S = 60.0
 HEAD_BYTES = 16384
 SIZE = {"cols": (20, 300, 100), "rows": (5, 120, 34)}
 SINK_SIZE = (60, 16)
-_TOKEN = re.compile(r"dashboard on the network: [^\r\n]*?\?t=([A-Za-z0-9_-]+)")
+_TOKEN = re.compile(r"dashboard on the network: [^\r\n]*?\?t=([A-Za-z0-9_-]+)\r?\n")
 _RECEIVED = re.compile(r"received (\d+) packets")
-_RESULT = re.compile(r"RESULT: .*")
+_RESULT = re.compile(r"RESULT: [^\r\n]*(?=\r?\n)")
+STOP_S = 3.0
 
 
 def replay_source(args, event, env):
@@ -164,6 +167,10 @@ class _Term:
         self.page, self.kind, self.rx, self.port, self.lan = page, kind, rx, port, lan
         self.asked = kind == "check"     # keys, stop or a check's own end: an exit is expected
         self.result = None
+        self.dash = None
+
+    def head(self):
+        return bytes(self.page.screen.head).decode("utf-8", "replace")
 
     def text(self):
         return "\n".join(self.page.screen.text())
@@ -307,11 +314,10 @@ class SenderRole(Role):
         term = self._spawn(name, "sender", argv, args, size, rx=rx, port=dash, lan=lan)
         dash_url = f"http://127.0.0.1:{dash}/"
         if lan:
-            token = self._until(term, lambda: _TOKEN.search(bytes(term.page.screen.head).decode("utf-8", "replace")),
-                                "the dashboard's network URL").group(1)
+            token = self._until(term, lambda: _TOKEN.search(term.head()), "the dashboard's network URL").group(1)
             dash_url += "?t=" + token
         self._until(term, lambda: _answers(dash), "the dashboard")
-        self.ctx.urls["dash:" + name] = dash_url
+        self.ctx.urls["dash:" + name] = term.dash = dash_url
         return {"started": True, "term": self.ctx.urls["term:" + name], "dash": dash_url}
 
     def act_sink(self, args):
@@ -335,9 +341,8 @@ class SenderRole(Role):
         self.ps5.remove(rx)
         if rc is None:
             raise StepError(f"the check {name!r} did not end within {CHECK_TIMEOUT_S:.0f} s")
-        time.sleep(0.2)   # the last lines still on their way through the pty
-        found = _RESULT.findall(term.text())
-        term.result = {"ok": rc == 0, "result": found[-1].strip() if found else ""}
+        found = self._until_line(term, _RESULT)
+        term.result = {"ok": rc == 0, "result": found.group(0).strip() if found else ""}
         return dict(term.result)
 
     def act_keys(self, args):
@@ -352,12 +357,40 @@ class SenderRole(Role):
             raise StepError(f"the terminal {name!r} takes no keys: {exc.strerror or exc}") from None
         return {"sent": len(text)}
 
+    @staticmethod
+    def _until_line(term, pattern, timeout=2.0):
+        """The pattern in the raw output, read on while the pty still drains after an exit."""
+        deadline = time.monotonic() + timeout
+        while True:
+            found = pattern.search(term.head())
+            if found or time.monotonic() >= deadline:
+                return found
+            time.sleep(0.05)
+
     def act_stop(self, args):
+        """End the command; its terminal page keeps showing the last screen until the role
+        closes, so an open page never polls a dead server."""
         name, term = self._term(args)
-        del self.terms[name]
         term.asked = True
-        self._end(name, term)
-        return {"exit": term.page.proc.returncode if term.page.proc is not None else None}
+        proc = term.page.proc
+        if term.rx is not None and self.ps5 is not None:
+            self.ps5.remove(term.rx)
+        self.ctx.urls.pop("dash:" + name, None)
+        if proc is not None and proc.poll() is None:
+            self._killpg(proc, signal.SIGTERM)
+            try:
+                proc.wait(STOP_S)
+            except subprocess.TimeoutExpired:
+                self._killpg(proc, signal.SIGKILL)
+                proc.wait()
+        return {"exit": proc.returncode if proc is not None else None}
+
+    @staticmethod
+    def _killpg(proc, sig):
+        try:
+            os.killpg(proc.pid, sig)
+        except (ProcessLookupError, PermissionError):
+            pass   # the session has already ended
 
     def _end(self, name, term):
         if term.rx is not None and self.ps5 is not None:
@@ -371,8 +404,8 @@ class SenderRole(Role):
                if self.ps5 is not None else {}, "sender": {}, "sink": {}, "check": {}}
         for name, term in self.terms.items():
             if term.kind == "sender":
-                out["sender"][name] = {"started": "dash:" + name in self.ctx.urls, "running": term.running(),
-                                       "lan": term.lan}
+                out["sender"][name] = {"started": term.dash is not None, "running": term.running(),
+                                       "lan": term.lan, "dash": term.dash}
             elif term.kind == "sink":
                 counts = _RECEIVED.findall(term.text())
                 out["sink"][name] = {"received": int(counts[-1]) if counts else 0, "running": term.running()}
