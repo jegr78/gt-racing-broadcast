@@ -566,8 +566,8 @@ class Plan:
         the cockpit on air before it (at the first switch: the one named first) hands over and
         leaves with the next caption; one named
         again later comes back with that chapter. A cockpit no caption names stays, and so
-        does the one on air at the end. A tab a page opened is placed only by the captions
-        that name it."""
+        does the one on air at the end. A tab a page opened, and an overlay page standing in
+        for the program, is placed only by the captions that name it."""
         caps = [s for s in self.steps if s.get("caption")]
         chapter_start, start, pending = [], 0, False
         for s in self.steps:
@@ -602,7 +602,7 @@ class Plan:
                 spans.setdefault(v, []).append((chapter_start[group[0]], len(caps) if stays else group[-1]))
 
         def on(v, n):
-            if _tab_of(v):
+            if _tab_of(v) or v.startswith("page:"):
                 return v in (caps[n].get("focus") or []) + [caps[n]["role"]]
             if v not in spans:
                 return True

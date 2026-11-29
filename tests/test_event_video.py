@@ -605,6 +605,14 @@ def t_a_view_that_closes_during_its_caption_keeps_the_stage_until_the_caption_en
     assert after["caption"] is None and not _present(after, "dashboard:Practice"), "after its caption it is gone"
 
 
+def t_the_overlay_page_comes_on_only_with_a_caption_that_names_it():
+    p = fp.Plan(_late_view_timeline("page:tower"))
+    card = p._marks["shown"]["card"]
+    early = [f["t"] for f in frames(p) if f["i"] / p.fps < card and _present(f, "page:tower")]
+    assert not early, f"the tower is on the stage before its chapter's card, at source {early[:3]}"
+    assert _present(_at(p, 30.3), "page:tower"), "its own caption brings it on"
+
+
 def t_a_core_view_that_opens_mid_film_takes_its_rail_place_at_once():
     p = fp.Plan(_late_view_timeline("viewer"))
     f = _at(p, 8.04)
