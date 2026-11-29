@@ -1084,7 +1084,7 @@ class DashboardServer(http.server.ThreadingHTTPServer):
     a token in the URL. Binds at construction (OSError when it cannot serve on the port)."""
 
     daemon_threads = True
-    allow_reuse_address = sys.platform != "win32"   # a live listener still refuses the bind on Linux and Windows
+    allow_reuse_address = sys.platform != "win32"   # Linux still refuses a live listener; Windows binds exclusively
 
     def __init__(self, feed, host="127.0.0.1", port=DASH_PORT, token=None, address=None):
         self.feed, self.token, self.address = feed, token, address

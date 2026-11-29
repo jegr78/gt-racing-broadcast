@@ -1853,8 +1853,6 @@ def t_the_lan_dashboard_binds_all_interfaces_with_a_random_token():
 
 
 def t_the_dashboard_serves_again_on_its_port_right_after_a_restart():
-    if sys.platform == "win32":
-        return  # SO_EXCLUSIVEADDRUSE keeps the port until its TIME_WAIT connections end
     server, url = _serving()
     port = server.server_address[1]
     try:
