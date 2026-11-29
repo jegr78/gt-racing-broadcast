@@ -2402,18 +2402,19 @@ def main(argv=None):
             parser.error("pass --url and --code from the invite page: without them the sender only "
                          "serves the dashboard, and --no-dashboard turns that off")
         up = NullUploader()
-    elif not args.url:
-        parser.error("pass --url from the invite page with --code, --key, --name or --check")
-    elif args.code:
-        if args.key or args.name:
-            parser.error("--code already names you: leave out --key and --name")
-        up = Uploader(args.url, code=args.code)
     else:
-        if not args.key or not args.name:
-            parser.error("pass --code from the invite page (or --key and --name for a probe)")
-        if not NAME.match(args.name):
-            parser.error("--name takes up to 32 ASCII letters, digits, spaces, _ . -")
-        up = Uploader(args.url, args.key, args.name)
+        if not args.url:
+            parser.error("pass --url from the invite page with --code, --key, --name or --check")
+        if args.code:
+            if args.key or args.name:
+                parser.error("--code already names you: leave out --key and --name")
+            up = Uploader(args.url, code=args.code)
+        else:
+            if not args.key or not args.name:
+                parser.error("pass --code from the invite page (or --key and --name for a probe)")
+            if not NAME.match(args.name):
+                parser.error("--name takes up to 32 ASCII letters, digits, spaces, _ . -")
+            up = Uploader(args.url, args.key, args.name)
     try:
         sender = Sender(up, console=args.console, listen=args.listen, forward=args.forward,
                         bind=args.bind, console_port=args.console_port,
