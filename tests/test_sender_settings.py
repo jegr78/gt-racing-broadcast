@@ -505,7 +505,7 @@ def t_settings_survive_a_restart_and_the_command_line_wins():
                                 headers={"X-Sender-Token": token})
             assert st == 200 and (body["speed_unit"], body["temp_unit"]) == ("mph", "c"), \
                 f"mph with degrees C, as in the UK: {body}"
-            assert st == 200 and body["forward"] == [target], (st, body)
+            assert body["forward"] == [target], body
             assert run.status()["forward"] == [{"target": target, "ok": True}], run.status()
         finally:
             run.finish()
