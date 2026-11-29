@@ -1,33 +1,44 @@
-"""The Telemetry Sender walkthrough (#1404): the real `racecast-sender.py` against a
+"""The Telemetry Sender walkthrough (#1404, #1409): the real `racecast-sender.py` against a
 simulated PS5 on loopback, each command in a terminal page the film can show.
 
-`ps5` (replay, loop, from_s) starts the PS5. It replays `replay`, else `[event] replay`, else
-RACECAST_SIM_GT7_REPLAY, else the probe's synthetic lap, to every sender's receive port. A
-relative `replay` names a file beside the scenario. `from_s` starts a recording that many
-seconds into the session; the synthetic lap ignores it.
-`start` (name, mode "event" or "practice", entry, stint, tui, lan, forward, units, cols,
-rows, title) runs a sender; in event mode it uploads with the code a driver page
-registered for `entry` and `stint`, or the only one. `sink` (name) is the SimHub stand-in
-a `forward` sender feeds, `check` (name, entry, stint) runs the sender's `--check` to its
-end, `keys` (name, text) types into a terminal, `stop` (name) ends one. Each terminal
-serves `term:<name>` and each sender's dashboard `dash:<name>` in `ctx.urls`, which the
-`terminal` and `dashboard` page roles open. Every sender gets 127.0.0.1 as its console
-and bind address, so no screen shows a real address. `lan: true` passes the sender's own
-`--dashboard-lan`, so for that step the dashboard listens on 0.0.0.0 and refuses a network
-request without its token."""
+`ps5` (replay, loop, from_s, session) starts the PS5. It replays `replay`, else
+`[event] replay`, else RACECAST_SIM_GT7_REPLAY, else a synthetic race, to every sender's
+receive port. A relative `replay` names a file beside the scenario. `from_s` starts a
+recording that many seconds into the session; the synthetic race ignores it. The synthetic
+race and a recording drive the relay's own line (`ctx.track_trace`), so their laps count; a
+recording off that line is refused. `session: false` keeps the console in its menus: it
+sends nothing until `session` starts the replay, as GT7 does at the race start.
+`start` (name, mode "event" or "practice", entry, stint, tui, cols, rows, title, chrome)
+runs a sender; in event mode it uploads with the code a driver page registered for `entry`
+and `stint`, or the only one. `sink` (name) is the SimHub stand-in a dashboard's Send to
+another app feeds, `check` (name, entry, stint) runs the sender's `--check` to its end,
+`keys` (name, text) types into a terminal, `stop` (name) ends one. Each terminal serves
+`term:<name>`, each sender's dashboard `dash:<name>` and each sink `udp:<name>` in
+`ctx.urls`, which the `terminal` and `dashboard` page roles use. Every sender gets
+127.0.0.1 as its console and bind address, so no screen shows a real address. Its saved
+settings live in a file of the run (RACECAST_SENDER_SETTINGS), which `page()` reads."""
 import http.client
+import ipaddress
+import json
 import math
 import os
+import pathlib
 import re
+import shutil
 import signal
 import socket
 import subprocess
 import sys
+import tempfile
 import threading
 import time
+import urllib.parse
 
 import terminal
 from roles import Role, StepError, builtin, party, probe, register, selectors
+
+import gt7_telemetry  # noqa: E402  src/scripts, on the path once `probe` imported `drive`
+import race_distance  # noqa: E402
 
 ROOT = probe.ROOT
 SENDER = probe.SENDER
@@ -39,10 +50,30 @@ CHECK_TIMEOUT_S = 60.0
 HEAD_BYTES = 16384
 SIZE = {"cols": (20, 300, 100), "rows": (5, 120, 34)}
 SINK_SIZE = (60, 16)
-_TOKEN = re.compile(r"dashboard on the network: [^\r\n]*?\?t=([A-Za-z0-9_-]+)\r?\n")
 _RECEIVED = re.compile(r"received (\d+) packets")
 _RESULT = re.compile(r"RESULT: [^\r\n]*(?=\r?\n)")
 STOP_S = 3.0
+SESSION_S = 1800.0       # the synthetic race outlasts a film, so its counter never drops in a loop
+SESSION_MPS = 50.0
+LINE_SHARE = 0.98        # of a recording's sampled positions inside the relay's line area
+LINE_EVERY = 60          # one position per second of a recording is checked
+SHOWN_NETWORKS = ("192.0.2.0/24", "198.51.100.0/24", "203.0.113.0/24")   # documentation addresses
+UNKNOWN_ADDRESS = "<this device's IP>"   # the sender's own name for an address it does not know
+# In the page: every /status answer names `address` where the sender names an unknown one.
+SHOW_ADDRESS = r"""([unknown, address]) => {
+  const real = window.fetch;
+  window.fetch = function (input, init) {
+    return real.call(this, input, init).then((r) => {
+      if (!/^\/status(\?|$)/.test(String(input))) return r;
+      return r.clone().json().then((doc) => {
+        const lan = doc && doc.lan;
+        if (!lan || typeof lan.url !== "string" || lan.url.indexOf(unknown) < 0) return r;
+        lan.url = lan.url.replace(unknown, address);
+        return new Response(JSON.stringify(doc), {status: r.status, headers: r.headers});
+      }, () => r);
+    });
+  };
+}"""
 
 
 def replay_source(args, event, env):
@@ -53,10 +84,9 @@ def replay_source(args, event, env):
     return None
 
 
-def sender_argv(ps5_port, rx_port, dash_port, url=None, code=None, tui=False, lan=False,
-                forward=None, units=None, check=False):
+def sender_argv(ps5_port, rx_port, dash_port, url=None, code=None, tui=False, check=False):
     argv = [sys.executable, SENDER, "--console", "127.0.0.1", "--bind", "127.0.0.1",
-            "--receive-port", str(rx_port), "--console-port", str(ps5_port)]
+            "--receive-port", str(rx_port), "--console-port", str(ps5_port), "--no-browser"]
     if dash_port is not None:
         argv += ["--dashboard-port", str(dash_port)]
     if url:
@@ -65,12 +95,6 @@ def sender_argv(ps5_port, rx_port, dash_port, url=None, code=None, tui=False, la
         argv.append("--check")
     if tui:
         argv.append("--tui")
-    if lan:
-        argv.append("--dashboard-lan")
-    if forward is not None:
-        argv += ["--forward", f"127.0.0.1:{forward}"]
-    if units:
-        argv += ["--units", units]
     return argv
 
 
@@ -84,16 +108,86 @@ def _free_tcp_port():
             return port
 
 
-def _answers(port, path="/data"):
+def _get(port, path):
+    """(status, body) of a GET to a dashboard on this device, (None, b"") when it does not answer."""
     conn = http.client.HTTPConnection("127.0.0.1", port, timeout=2)
     try:
         conn.request("GET", path)
-        return conn.getresponse().status == 200
+        resp = conn.getresponse()
+        return resp.status, resp.read()
     except (OSError, http.client.HTTPException):
-        return False
+        return None, b""
     finally:
         conn.close()
 
+
+def _answers(port, path="/data"):
+    return _get(port, path)[0] == 200
+
+
+def network_url(dash_url):
+    """The dashboard's network address on this device, `dash_url` with the view token a phone
+    or tablet scans; a StepError while Phone or tablet is off."""
+    parts = urllib.parse.urlsplit(dash_url)
+    status, body = _get(parts.port, "/status")
+    try:
+        lan = json.loads(body).get("lan") or {} if status == 200 else None
+    except ValueError:
+        lan = None
+    if lan is None:
+        raise StepError(f"the dashboard's status did not answer (HTTP {status})")
+    token = urllib.parse.parse_qs(urllib.parse.urlsplit(str(lan.get("url") or "")).query).get("t")
+    if not lan.get("on") or not token:
+        raise StepError("the dashboard is not on the network: turn on Phone or tablet in its Settings first")
+    return f"http://127.0.0.1:{parts.port}/?t={token[0]}"
+
+
+def shown_address(value):
+    """`args.address` as a documentation address (RFC 5737), the only kind a film may show."""
+    try:
+        ip = ipaddress.ip_address(value) if isinstance(value, str) else None
+    except ValueError:
+        ip = None
+    if ip is None or not any(ip in ipaddress.ip_network(n) for n in SHOWN_NETWORKS):
+        raise StepError(f"args.address is a documentation address ({', '.join(SHOWN_NETWORKS)}), not {value!r}")
+    return str(ip)
+
+
+def session_packets(trace, seconds=SESSION_S, mps=SESSION_MPS):
+    """A synthetic race on `trace` for the PS5, [(seconds, plain packet)]: GT7's counter reads
+    1 from the line on and steps at each crossing, with the last and best lap from lap 2."""
+    line = probe.drive.Line(trace)
+    lap_ms = round(line.length / mps * 1000)
+    out = []
+    for i in range(1, int(seconds * probe.HZ) + 1):
+        odo = mps * i / probe.HZ
+        lap = int(odo // line.length) + 1
+        x, z = line.at(odo)
+        ms = lap_ms if lap > 1 else -1
+        out.append((i / probe.HZ, probe.drive.plain_packet(i, lap, mps, x, z, ms, ms, 50.0)))
+    return out
+
+
+def on_line(packets, trace):
+    """The share of the recording's positions, one a second, that the relay's line area holds:
+    the relay drops every sample outside it."""
+    race = race_distance.Race(trace)
+    seen = inside = 0
+    for _t, plain in packets[::LINE_EVERY]:
+        pkt = gt7_telemetry.parse_packet(plain)
+        seen += 1
+        inside += bool(race.in_area(pkt.pos_x, pkt.pos_z))
+    return inside / seen if seen else 0.0
+
+
+
+def _json_file(path):
+    """The JSON object in `path`, {} when there is none."""
+    try:
+        doc = json.loads(pathlib.Path(path).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return doc if isinstance(doc, dict) else {}
 
 
 def start_offset(value):
@@ -118,7 +212,7 @@ class _Playstation:
     """The simulated console on loopback: one replay, each packet encrypted once and sent to
     every receive port `add` registered, since all senders heartbeat from 127.0.0.1."""
 
-    def __init__(self, packets, loop=True):
+    def __init__(self, packets, loop=True, session=True):
         sim = probe._sim_module()
         self.packets = packets
         self.ports, self._lock = set(), threading.Lock()
@@ -128,11 +222,21 @@ class _Playstation:
         self.tx = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         self.console = sim.Console(packets, self._send)
         self.stop = threading.Event()
-        self.threads = [threading.Thread(target=self._answer, daemon=True),
-                        threading.Thread(target=self.console.run, args=(self.stop,), kwargs={"loop": loop},
-                                         daemon=True)]
-        for t in self.threads:
-            t.start()
+        self.loop = loop
+        self.threads = [threading.Thread(target=self._answer, daemon=True)]
+        self.threads[0].start()
+        if session:
+            self.start_session()
+
+    @property
+    def in_session(self):
+        return len(self.threads) > 1
+
+    def start_session(self):
+        """The replay starts, to every sender that heartbeats."""
+        t = threading.Thread(target=self.console.run, args=(self.stop,), kwargs={"loop": self.loop}, daemon=True)
+        self.threads.append(t)
+        t.start()
 
     @property
     def port(self):
@@ -172,8 +276,8 @@ class _Playstation:
 
 
 class _Transcript(terminal.Screen):
-    """A screen that also keeps the start of the raw output, where a sender prints its
-    dashboard's network URL before a TUI covers it."""
+    """A screen that also keeps the start of the raw output, where a check's RESULT line
+    stays readable after a narrow screen wrapped it."""
 
     def __init__(self, cols, rows):
         super().__init__(cols, rows)
@@ -187,8 +291,8 @@ class _Transcript(terminal.Screen):
 
 
 class _Term:
-    def __init__(self, page, kind, rx=None, port=None, lan=False):
-        self.page, self.kind, self.rx, self.port, self.lan = page, kind, rx, port, lan
+    def __init__(self, page, kind, rx=None, port=None):
+        self.page, self.kind, self.rx, self.port = page, kind, rx, port
         self.asked = kind == "check"     # keys, stop or a check's own end: an exit is expected
         self.result = None
         self.dash = None
@@ -205,10 +309,10 @@ class _Term:
 
 @register
 class SenderRole(Role):
-    """`ps5` (replay, loop, from_s), `start` (name, mode, entry, stint, tui, lan, forward, units,
-    cols, rows, title), `sink` (name), `check` (name, entry, stint), `keys` (name, text),
-    `stop` (name). `from_s` skips that many seconds of a recording and is ignored by the
-    synthetic lap."""
+    """`ps5` (replay, loop, from_s, session), `session`, `start` (name, mode, entry, stint, tui,
+    cols, rows, title, chrome), `sink` (name), `check` (name, entry, stint), `keys` (name,
+    text), `stop` (name). `from_s` skips that many seconds of a recording and is ignored by
+    the synthetic race."""
     kind = "sender"
     path_args = {"ps5": ("replay",)}   # the loader resolves these against the scenario's folder
 
@@ -217,6 +321,7 @@ class SenderRole(Role):
         self.source = None
         self.terms = {}
         self.early = []     # hard findings of terminals replaced after an unasked exit
+        self.settings = tempfile.mkdtemp(prefix="sender-settings-")   # never this machine's saved settings
 
     # -- checks before anything runs ------------------------------------------------
     def _name(self, args):
@@ -255,15 +360,12 @@ class SenderRole(Role):
             raise StepError(f"no driver code for entry {key[0]!r}" + (f" stint {key[1]!r}" if key[1] else ""))
         return codes[key]
 
-    def _sink_port(self, forward):
-        sinks = {n: t for n, t in self.terms.items() if t.kind == "sink" and t.running()}
-        if forward is True:
-            if len(sinks) != 1:
-                raise StepError("forward: true needs exactly one running sink, or name it")
-            return next(iter(sinks.values())).port
-        if forward not in sinks:
-            raise StepError(f"forward names no running sink: {forward!r}")
-        return sinks[forward].port
+    @staticmethod
+    def _chrome(args):
+        chrome = args.get("chrome", "mac")
+        if chrome not in terminal.CHROMES:
+            raise StepError(f"args.chrome is one of {', '.join(map(repr, terminal.CHROMES))}, not {chrome!r}")
+        return chrome
 
     def _term(self, args):
         name = args.get("name")
@@ -272,12 +374,16 @@ class SenderRole(Role):
         return name, self.terms[name]
 
     # -- running --------------------------------------------------------------------
-    def _spawn(self, name, kind, argv, args, size, **extra):
+    def _settings_file(self, name):
+        return os.path.join(self.settings, name + ".json")
+
+    def _spawn(self, name, kind, argv, args, size, chrome="mac", **extra):
         old = self.terms.pop(name, None)
         if old is not None:
             self.early += self._ended_early(name, old)
             self._end(name, old)
-        page = terminal.TerminalPage(argv, str(args.get("title") or name), *size)
+        page = terminal.TerminalPage(argv, str(args.get("title") or name), *size, chrome=chrome,
+                                     env={"RACECAST_SENDER_SETTINGS": self._settings_file(name)})
         page.screen = _Transcript(*size)
         term = self.terms[name] = _Term(page, kind, **extra)
         if term.rx is not None:
@@ -305,10 +411,13 @@ class SenderRole(Role):
         if self.ps5 is not None:
             raise StepError("the PS5 runs already")
         path = replay_source(args, self.ctx.event, os.environ)
-        from_s = start_offset(args.get("from_s", 0))   # the synthetic lap ignores it
+        from_s = start_offset(args.get("from_s", 0))   # the synthetic race ignores it
+        session = args.get("session", True)
+        if type(session) is not bool:
+            raise StepError(f"args.session is true or false, not {session!r}")
+        trace = self._line()
         if path is None:
-            length = float(self.ctx.event.get("track_length_m", probe.drive.DEFAULT_TRACK_M))
-            packets, self.source = probe.synthetic_packets(length), "synthetic"
+            packets, self.source = session_packets(trace), "synthetic"
         else:
             sim = probe._sim_module()
             try:
@@ -320,9 +429,29 @@ class SenderRole(Role):
                 raise StepError(f"the replay {os.path.basename(path)} holds no packets")
             self.source = "recording"
             packets = replay_from(packets, from_s)
-        self.ps5 = _Playstation(packets, loop=args.get("loop", True) is not False)
+            share = on_line(packets, trace)
+            if share < LINE_SHARE:
+                raise StepError(f"the replay {os.path.basename(path)} drives off the relay's line "
+                                f"({share:.0%} inside it), so no lap of it counts: give the run the "
+                                "layout's data (`racecast gt7-data update`) or replay a recording of it")
+        self.ps5 = _Playstation(packets, loop=args.get("loop", True) is not False, session=session)
         return {"source": self.source, "packets": len(packets), "seconds": round(packets[-1][0], 1),
-                "port": self.ps5.port}
+                "port": self.ps5.port, "session": session}
+
+    def _line(self):
+        """The line the relay counts laps on: the run's, else the drivers' synthetic lap."""
+        if self.ctx.track_trace:
+            return self.ctx.track_trace
+        length = float(self.ctx.event.get("track_length_m", probe.drive.DEFAULT_TRACK_M))
+        return probe.drive.trace(probe.drive.synthetic_path(length))
+
+    def act_session(self, args):
+        """The race starts on the console: a PS5 started with `session: false` begins its replay."""
+        self._needs_ps5()
+        if self.ps5.in_session:
+            raise StepError("the PS5's session runs already")
+        self.ps5.start_session()
+        return {"session": True}
 
     def act_start(self, args):
         name = self._name(args)
@@ -331,21 +460,13 @@ class SenderRole(Role):
             raise StepError(f"args.mode is 'event' or 'practice', not {mode!r}")
         self._needs_ps5()
         code = self._code(args) if mode == "event" else None
-        forward = self._sink_port(args["forward"]) if args.get("forward") else None
-        units = args.get("units")
-        if units not in (None, "metric", "imperial"):
-            raise StepError(f"args.units is 'metric' or 'imperial', not {units!r}")
         size = self._size(args)
-        lan = bool(args.get("lan"))
+        chrome = self._chrome(args)
         rx, dash = probe._free_udp_port(), _free_tcp_port()
         url = self.ctx.url("relay") + "/console/drive/ingest" if code else None
-        argv = sender_argv(self.ps5.port, rx, dash, url=url, code=code, tui=bool(args.get("tui")),
-                           lan=lan, forward=forward, units=units)
-        term = self._spawn(name, "sender", argv, args, size, rx=rx, port=dash, lan=lan)
+        argv = sender_argv(self.ps5.port, rx, dash, url=url, code=code, tui=bool(args.get("tui")))
+        term = self._spawn(name, "sender", argv, args, size, chrome, rx=rx, port=dash)
         dash_url = f"http://127.0.0.1:{dash}/"
-        if lan:
-            token = self._until(term, lambda: _TOKEN.search(term.head()), "the dashboard's network URL").group(1)
-            dash_url += "?t=" + token
         self._until(term, lambda: _answers(dash), "the dashboard")
         self.ctx.urls["dash:" + name] = term.dash = dash_url
         return {"started": True, "term": self.ctx.urls["term:" + name], "dash": dash_url}
@@ -354,8 +475,10 @@ class SenderRole(Role):
         name = self._name(args)
         size = self._size(args, SINK_SIZE)
         port = probe._free_udp_port()
-        term = self._spawn(name, "sink", [sys.executable, UDP_COUNT, "--port", str(port)], args, size, port=port)
+        term = self._spawn(name, "sink", [sys.executable, UDP_COUNT, "--port", str(port)], args, size,
+                           self._chrome(args), port=port)
         self._until(term, lambda: "listening on UDP" in term.text(), "the sink")
+        self.ctx.urls["udp:" + name] = f"udp://127.0.0.1:{port}"
         return {"port": port}
 
     def act_check(self, args):
@@ -432,8 +555,8 @@ class SenderRole(Role):
     def _end(self, name, term):
         if term.rx is not None and self.ps5 is not None:
             self.ps5.remove(term.rx)
-        self.ctx.urls.pop("term:" + name, None)
-        self.ctx.urls.pop("dash:" + name, None)
+        for prefix in ("term:", "dash:", "udp:"):
+            self.ctx.urls.pop(prefix + name, None)
         term.page.close()
 
     def page(self):
@@ -442,13 +565,17 @@ class SenderRole(Role):
         for name, term in self.terms.items():
             if term.kind == "sender":
                 out["sender"][name] = {"started": term.dash is not None, "running": term.running(),
-                                       "lan": term.lan, "dash": term.dash}
+                                       "dash": term.dash, "settings": self._saved(name)}
             elif term.kind == "sink":
                 counts = _RECEIVED.findall(term.text())
                 out["sink"][name] = {"received": int(counts[-1]) if counts else 0, "running": term.running()}
             elif term.result is not None:
                 out["check"][name] = dict(term.result)
         return out
+
+    def _saved(self, name):
+        """The sender's saved settings, {} before it saved any."""
+        return _json_file(self._settings_file(name))
 
     def close(self):
         out, self.early = self.early, []
@@ -462,6 +589,7 @@ class SenderRole(Role):
         if self.ps5 is not None:
             self.ps5.close()
             self.ps5 = None
+        shutil.rmtree(self.settings, ignore_errors=True)
         return out
 
 
@@ -496,59 +624,149 @@ class TerminalRole(_ServicePage):
 
 @register
 class DashboardRole(_ServicePage):
-    """A sender's dashboard page: `open` shows `dash:<instance>`, `view` (full or simple)
-    clicks its tab, `settings` (speed, temp, tyre, hide: widget ids) sets them in its
-    Settings sheet, `hold` keeps it in view."""
+    """A sender's dashboard page, as its browser shows it. `open` shows `dash:<instance>` (or
+    `service`): `network: true` opens its network address with the view token, as a phone
+    that scanned the QR code; `address` (a documentation address) stands in for the
+    `<this device's IP>` the sender names on a loopback-only run, so the QR code draws;
+    `mobile: true` opens it as a phone. `view` (full, simple, log) clicks a tab; `settings`
+    (speed, temp, tyre, hide: widget ids, lan: the Phone or tablet switch, forward: the name
+    of a running sink for Send to another app, back: default true) sets them in its Settings
+    tab and waits until the sender took each change it sends; `hold` keeps it in view."""
     kind = "dashboard"
     prefix = "dash:"
     ready = selectors.READY["DASHBOARD"]
     sources = selectors.SOURCES["DASHBOARD"]
     selectors = selectors.DASHBOARD
-    VIEWS = ("full", "simple")
+    VIEWS = ("full", "simple", "log")
+    TABS = VIEWS + ("settings",)
     PREFS = {"speed": ("kmh", "mph"), "temp": ("c", "f"), "tyre": ("both", "avg", "now")}
+    SENT = ("speed", "temp")     # the units the sender saves; the rest stays with this screen
     WIDGETS = ("rpm", "speed", "position", "gear", "pedals", "tyres", "fuel", "laps", "delta", "trace")
+    CHIPS = ("rc", "hint", "ps", "up")
+
+    def act_open(self, args):
+        spec = dict(args)
+        address = shown_address(spec.pop("address")) if "address" in spec else None
+        network = spec.pop("network", False)
+        if type(network) is not bool:
+            raise StepError(f"open: args.network is true or false, not {network!r}")
+        if network:
+            base = self.ctx.url(spec.get("service", self.own_service()))
+            spec["service"] = "net:" + self.instance
+            self.ctx.urls[spec["service"]] = network_url(base)
+        out = super().act_open(spec)
+        if address is not None:
+            self.pg.evaluate(SHOW_ADDRESS, [UNKNOWN_ADDRESS, address])
+        return out
 
     def act_view(self, args):
         view = args.get("view")
         if view not in self.VIEWS:
-            raise StepError(f"view: args.view is 'full' or 'simple', not {view!r}")
+            raise StepError(f"view: args.view is one of {', '.join(map(repr, self.VIEWS))}, not {view!r}")
         self._page()
+        self._tab(view)
+        return {"view": view}
+
+    def _tab(self, view):
         tab = self.sel("tab", view=view)
         self.click(tab, f"the {view.capitalize()} tab")
         self.until(lambda: self.attr(tab, "aria-selected") == "true", f"the {view.capitalize()} view")
-        return {"view": view}
 
-    def act_settings(self, args):
+    def _checked(self, args):
         prefs = {k: args[k] for k in self.PREFS if k in args}
-        hide = args.get("hide", [])
         for key, value in prefs.items():
             if value not in self.PREFS[key]:
                 raise StepError(f"settings: args.{key} is one of {', '.join(map(repr, self.PREFS[key]))}, "
                                 f"not {value!r}")
+        hide = args.get("hide", [])
         if not isinstance(hide, list) or any(w not in self.WIDGETS for w in hide):
             raise StepError(f"settings: hide lists widgets of {', '.join(self.WIDGETS)}, not {hide!r}")
-        if not prefs and not hide:
-            raise StepError("settings needs speed, temp, tyre or hide")
+        for key in ("lan", "back"):
+            if key in args and type(args[key]) is not bool:
+                raise StepError(f"settings: args.{key} is true or false, not {args[key]!r}")
+        target = None
+        if "forward" in args:
+            sink = args["forward"]
+            url = self.ctx.urls.get(f"udp:{sink}") if isinstance(sink, str) else None
+            if url is None:
+                raise StepError(f"settings: args.forward names a running sink, not {sink!r}")
+            target = url.split("//", 1)[1]
+        if not prefs and not hide and "lan" not in args and target is None:
+            raise StepError("settings needs speed, temp, tyre, hide, lan or forward")
+        return prefs, hide, target
+
+    def _refused(self, note, what):
+        """Fail when the page tells the driver that the change did not reach the sender."""
+        if self.attr(self.sel(note), "data-tone") == "bad":
+            raise StepError(f"{what}: the page says {self.text(self.sel(note))!r}")
+
+    def _sent(self, act, what):
+        """Run `act`, a click that posts to the sender, and fail unless the sender took it. The
+        page posts once more after a 403 with a fresh run token, so the last answer counts."""
+        got = []
+
+        def seen(resp):
+            if resp.request.method == "POST" and urllib.parse.urlsplit(resp.url).path == "/settings":
+                got.append(resp.status)
+        self.pg.on("response", seen)
+        try:
+            act()
+            self.until(lambda: any(code != 403 for code in got), f"{what}: the sender's answer")
+        finally:
+            self.pg.remove_listener("response", seen)
+        code = next(code for code in got if code != 403)
+        if code != 200:
+            raise StepError(f"{what}: the sender answered HTTP {code}")
+
+    def act_settings(self, args):
+        prefs, hide, target = self._checked(args)
         self._page()
-        self.click(self.sel("open"), "Settings")
-        self.until(lambda: self.pg.locator(self.sel("sheet")).is_visible(), "the Settings sheet")
+        self._tab("settings")
+        self.until(lambda: self.pg.locator(self.sel("sheet")).is_visible(), "the Settings tab")
         for key, value in prefs.items():
             button = self.sel("pref", pref=key, value=value)
-            self.click(button, f"{key} {value}")
+            if key in self.SENT:
+                self._sent(lambda b=button, k=key, v=value: self.click(b, f"{k} {v}"), f"{key} {value}")
+                self._refused("units_note", f"{key} {value}")
+            else:
+                self.click(button, f"{key} {value}")
             self.until(lambda b=button: self.attr(b, "aria-pressed") == "true", f"{key} set to {value}")
         for widget in hide:
             button = self.sel("widget", id=widget)
             if self.attr(button, "aria-pressed") != "false":
                 self.click(button, f"widget {widget}")
             self.until(lambda b=button: self.attr(b, "aria-pressed") == "false", f"{widget} hidden")
-        self.click(self.sel("done"), "Done")
-        self.until(lambda: not self.pg.locator(self.sel("sheet")).is_visible(), "the Settings sheet closed")
-        return dict(prefs, hide=hide)
+        if "lan" in args:
+            self._lan(args["lan"])
+        if target is not None:
+            self.fill(self.sel("fwd_input"), target, "the app's address")
+            self._sent(lambda: self.click(self.sel("fwd_add"), "Add"), f"send to {target}")
+            self.until(lambda: target in self.texts(self.sel("fwd_targets")), f"{target} in the list")
+            self._refused("fwd_note", f"send to {target}")
+        if args.get("back", True):
+            self.click(self.sel("done"), "Back to the dashboard")
+            self.until(lambda: not self.pg.locator(self.sel("sheet")).is_visible(), "the dashboard")
+        return dict(prefs, hide=hide, **({"lan": args["lan"]} if "lan" in args else {}),
+                    **({"forward": target} if target else {}))
+
+    def _lan(self, on):
+        switch = self.sel("lan")
+        want = "true" if on else "false"
+        if self.attr(switch, "aria-checked") != want:
+            self._sent(lambda: self.click(switch, "Phone or tablet"), "Phone or tablet")
+        self.until(lambda: self.attr(switch, "aria-checked") == want
+                   and self.pg.locator(self.sel("lan_box")).is_visible() == on, f"Phone or tablet {want}",
+                   timeout=15)
+        self._refused("lan_note", "Phone or tablet")
 
     def _page(self):
         if self.pg is None:
             raise StepError(f"{self.name}: open the dashboard first")
 
     def facts(self):
-        view = next((v for v in self.VIEWS if self.attr(self.sel("tab", view=v), "aria-selected") == "true"), "")
-        return {"view": view, "status": self.text(self.sel("status"))}
+        view = next((v for v in self.TABS if self.attr(self.sel("tab", view=v), "aria-selected") == "true"), "")
+        chips = {k: self.text(self.sel("chip", chip=k)) for k in self.CHIPS}
+        return {"view": view, "status": self.text(self.sel("status")), "chips": chips,
+                "qr": self.pg.locator(self.sel("qr")).is_visible(),
+                "address": self.text(self.sel("lan_url")), "log": self.count(self.sel("log_lines")),
+                "forward": self.texts(self.sel("fwd_targets"))}

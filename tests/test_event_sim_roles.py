@@ -364,7 +364,7 @@ def t_the_registry_has_every_party_and_its_actions():
             "drivers": {"register", "register_stint", "start", "pit", "box", "lobby", "release", "drop", "rejoin", "stop",
                         "chequer", "next_lobby", "change"},
             "probe": {"watch", "mark", "kit", "race_reset", "spectator", "stop_spectator", "check", "report"},
-            "sender": {"ps5", "start", "sink", "check", "keys", "stop"},
+            "sender": {"ps5", "session", "start", "sink", "check", "keys", "stop"},
             "terminal": {"open", "close", "hold"}, "dashboard": {"open", "close", "hold", "view", "settings"}}
     for kind, actions in want.items():
         assert kind in REG, f"role {kind} is not registered"
@@ -1864,6 +1864,18 @@ def t_drivers_register_each_stint_as_its_own_device_and_keep_the_codes():
     assert role.page()["registered"] == 6 and role.page()["sending"] == 3
     fails(lambda: role.do("register", {}), "registered already")
     assert "code" not in json.dumps(role.page())
+
+
+def t_drivers_take_a_standing_or_a_flying_start():
+    role = drivers_role()
+    role.do("register", {"start": "flying"})
+    role.do("start", {})
+    assert all(c.v == c.pace for c in role.field.cars), "a flying start leaves the grid at racing speed"
+    standing = drivers_role()
+    standing.do("register", {})
+    standing.do("start", {})
+    assert all(c.v == 0.0 for c in standing.field.cars), "the default is GT7's standing start"
+    fails(lambda: drivers_role().do("register", {"start": "rolling"}), "standing or flying")
 
 
 def t_the_later_stints_register_when_their_lobby_comes():

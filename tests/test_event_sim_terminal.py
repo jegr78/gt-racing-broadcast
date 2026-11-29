@@ -205,6 +205,19 @@ def t_close_ends_a_command_that_ignores_sigterm():
     assert page.proc.returncode is not None and time.monotonic() - t0 < 6, "SIGKILL after 3 s"
 
 
+def t_the_phone_chrome_draws_a_title_bar_without_window_buttons():
+    mac = terminal.page_html("a-Shell", "mac")
+    phone = terminal.page_html("a-Shell", "phone")
+    assert "#ff5f57" in mac and 'id="dots"' in mac, "the desktop window keeps its three buttons"
+    assert "#ff5f57" not in phone and 'id="dots"' not in phone, "a phone app has no window buttons"
+    assert ">a-Shell</div>" in phone, "the phone bar still names the app"
+    try:
+        terminal.TerminalPage(["true"], "T", 20, 5, chrome="tablet")
+        raise AssertionError("an unknown chrome is refused")
+    except ValueError:
+        pass
+
+
 def t_the_page_floors_the_row_height_so_the_last_row_fits():
     fit = terminal.PAGE[terminal.PAGE.index("function fit()"):terminal.PAGE.index("function box(")]
     assert "ch = Math.floor(px * LINE)" in fit and "Math.round(px * LINE)" not in fit, \

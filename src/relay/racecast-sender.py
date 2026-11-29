@@ -16,18 +16,25 @@ Modes:
   --forward   also pass every packet unchanged to HOST:PORT (SimHub, GT Race Engineer,
               a dashboard on another device); repeat it for several apps
   --listen    no heartbeat: read the packets another app forwards to this port (SimHub)
-  --console   the PlayStation's IP address, needed on an iPhone
+  --console   the PlayStation's IP address, when the sender does not find it
   --check     test heartbeat, receive and upload for 12 s, send no telemetry, then
               print OK or FAIL (exit code 0 or 1); run it before the session
   --tui       show the dashboard full screen in this terminal in place of the status
-              lines, the one dashboard on a single iPhone; --units imperial for mph and F
+              lines, the one dashboard on a single iPhone; --units imperial for mph and F,
+              --speed-unit and --temp-unit for one of them
 
 The sender also shows your own telemetry as a dashboard at http://127.0.0.1:33780/,
 read from the packets on this device only; nothing of it goes to the relay.
   --dashboard-lan   serve it to a phone or tablet on the network; the URL carries a token
   --dashboard-port  another port for the page
   --no-dashboard    serve no page
+  --no-browser      do not open the page in the browser at start
 Without --url and --code the sender runs the dashboard alone, for practice.
+
+The page's settings (network dashboard, speed unit, apps to send to) are saved in
+racecast-sender-settings.json in this user's config directory; a switch on the command line
+wins for its run. The terminal prints a few plain lines, --verbose every message; the page's
+Log shows them all.
 
 A firewall that filters inbound UDP must allow 33740, or the --listen port when
 another device forwards to it with --bind 0.0.0.0. The console sends from a port of
@@ -55,6 +62,7 @@ import socket
 import socketserver
 import ssl
 import struct
+import subprocess
 import sys
 import threading
 import time
@@ -63,6 +71,7 @@ import unicodedata
 import urllib.error
 import urllib.parse
 import urllib.request
+import webbrowser
 
 VERSION = "1"
 MAGIC = b"RCT1"
@@ -94,7 +103,23 @@ DASH_STRIDE = 3           # about 20 Hz of GT7's 60
 DASH_STRIDE_BUSY = 12     # while the upload queue holds more than one batch
 DASH_CONNECTIONS = 8      # handler threads at once; more connections are closed at once
 DASH_PER_CLIENT = 2       # so one device on the LAN cannot lock out the driver's browser
+DASH_LOCAL_SLOTS = 2      # of DASH_CONNECTIONS, kept for this device's own browser
 DASH_REQUEST_S = 3.0      # whole-request deadline, so a slow drip cannot hold a slot
+RC_POLL_S = 10.0          # how often the dashboard asks the relay for Race Control's answer
+LOST_S = 10.0             # no packet for this long reads "PlayStation lost" in the terminal
+LOG_LINES = 200
+SETTINGS_FILE = "racecast-sender-settings.json"
+SETTINGS_ENV = "RACECAST_SENDER_SETTINGS"   # a settings file of its own, for test and film runs
+SETTINGS_BODY = 4096
+SETTINGS_DRAIN = 65536    # a larger body is read away up to this, so its 400 is not lost to a reset
+MAX_FORWARD = 8
+UNITS = ("metric", "imperial")
+SPEED_UNITS = ("kmh", "mph")
+TEMP_UNITS = ("c", "f")
+UNIT_SETS = {"metric": ("kmh", "c"), "imperial": ("mph", "f")}   # --units sets speed and temperature
+SETTING_KEYS = ("speed_unit", "temp_unit", "lan", "forward")
+RC_STATES = ("pending", "approved", "receiving", "quiet", "rejected", "disconnected", "dropped")
+SWAP_TRIES = 20           # Windows frees an exclusive port once the last connection on it closes
 ROUTE_PROBE = "192.0.2.1"   # TEST-NET-1: picks the default-route interface, never contacted
 NAME = re.compile(r"[A-Za-z0-9 _.\-]{1,32}\Z")   # the relay accepts these names only
 
@@ -860,7 +885,7 @@ TELEMETRY_WIDGETS_JS = r'''(function () {
       if (w.clean) {
         set(w.avg, lapTime(s.avg_s));
         fit(w.avg);
-        set(w.clean, num(s.clean_laps) ? s.clean_laps + " clean laps" : "");
+        set(w.clean, num(s.clean_laps) ? s.clean_laps + (s.clean_laps === 1 ? " clean lap" : " clean laps") : "");
         return;
       }
       set(w.lap, num(s.lap) ? "Lap " + s.lap + (num(s.total_laps) && s.total_laps > 0 ? "/" + s.total_laps : "") : DASH);
@@ -971,15 +996,22 @@ DASHBOARD_HTML = r'''<!doctype html>
   button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
   button:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
 
-  header{display:flex;align-items:center;gap:12px;padding:6px var(--gap) 0;flex:0 0 auto}
-  .tabs{display:flex;background:var(--panel);border:1px solid var(--edge);border-radius:8px;padding:2px}
-  .tabs button{padding:6px 16px;border-radius:6px;color:var(--dim);font-weight:600}
+  header{display:flex;align-items:center;flex-wrap:wrap;gap:6px 14px;padding:6px var(--gap) 0;flex:0 0 auto;
+    position:sticky;top:0;z-index:4;background:var(--bg)}
+  .tabs{display:flex;background:var(--panel);border:1px solid var(--edge);border-radius:8px;padding:2px;flex:0 0 auto}
+  .tabs button{min-height:40px;padding:0 15px;border-radius:6px;color:var(--dim);font-weight:600}
   .tabs button[aria-selected="true"]{background:#262c36;color:var(--ink)}
-  #status{flex:1;color:var(--dim);font-size:13px;display:flex;align-items:center;gap:6px}
-  #status::before{content:"";width:8px;height:8px;border-radius:50%;background:var(--faint)}
-  #status[data-state="live"]::before{background:var(--green)}
-  #status[data-state="waiting"]::before{background:var(--amber)}
-  #open-settings{padding:6px 12px;border:1px solid var(--edge);border-radius:8px;background:var(--panel);color:var(--dim);font-weight:600}
+  #status{flex:1 1 auto;min-width:0;display:flex;flex-wrap:wrap;justify-content:flex-end;align-items:center;gap:4px 16px}
+  .chip{display:inline-flex;align-items:center;gap:7px;font-size:15px;font-weight:700;white-space:nowrap;color:var(--dim)}
+  .chip::before{content:"";flex:0 0 auto;width:11px;height:11px;border-radius:50%;background:var(--faint)}
+  .chip[data-tone="ok"]{color:var(--ink)}
+  .chip[data-tone="ok"]::before{background:var(--green)}
+  .chip[data-tone="wait"]{color:var(--amber)}
+  .chip[data-tone="wait"]::before{background:var(--amber)}
+  .chip[data-tone="bad"]{color:var(--red)}
+  .chip[data-tone="bad"]::before{background:var(--red)}
+  .chip[data-tone="info"]{color:var(--blue)}
+  .chip[data-tone="info"]::before{background:var(--blue)}
 
   main{flex:1 1 auto;min-height:0;position:relative;padding:var(--gap)}
   .view{height:100%;display:flex;flex-direction:column;gap:var(--gap)}
@@ -1093,20 +1125,52 @@ DASHBOARD_HTML = r'''<!doctype html>
   .tw-trace{padding:6px}
   .tw-canvas{width:100%;height:100%;display:block}
 
-  #sheet{position:fixed;inset:0;background:rgba(0,0,0,.6);display:flex;align-items:center;justify-content:center;padding:16px;z-index:5}
-  .sheet{background:var(--panel);border:1px solid var(--edge);border-radius:14px;padding:18px 20px;width:min(560px,100%);max-height:100%;overflow:auto}
-  .sheet h2{margin:0 0 12px;font-size:18px}
-  .sheet h3{margin:16px 0 8px;font-size:13px;color:var(--dim);text-transform:uppercase;letter-spacing:.08em;font-weight:600}
+  #log,#sheet{overflow:auto}
+  #log-lines{margin:0;padding:12px 14px;font:13px/1.45 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+    white-space:pre-wrap;word-break:break-word;-webkit-user-select:text;user-select:text}
+  #log-lines .t{color:var(--faint);margin-right:10px}
+  #log-empty{color:var(--dim);padding:14px}
+  .sheet{width:min(640px,100%);margin:0 auto;padding:6px 4px 16px}
+  .sheet h2{margin:4px 0 4px;font-size:20px}
+  .sheet h3{margin:22px 0 8px;font-size:13px;color:var(--dim);text-transform:uppercase;letter-spacing:.08em;font-weight:600}
+  .sheet p{margin:6px 0;color:var(--dim);line-height:1.4}
+  .card{background:var(--panel);border:1px solid var(--edge);border-radius:12px;padding:14px 16px;margin-top:10px}
+  .card>h3:first-child{margin-top:0}
+  #readonly{border-color:#3a3220;color:var(--amber)}
   .seg{display:inline-flex;background:#1b1f26;border:1px solid var(--edge);border-radius:8px;padding:2px}
-  .seg button{padding:8px 18px;border-radius:6px;color:var(--dim);font-weight:600}
+  .seg button{min-height:44px;padding:0 20px;border-radius:6px;color:var(--dim);font-weight:600}
   .seg button[aria-pressed="true"]{background:#2b323d;color:var(--ink)}
   .units{display:flex;gap:16px;flex-wrap:wrap}
+  .units h3{margin-top:8px}
+  .switch{display:flex;align-items:center;gap:14px;width:100%;min-height:48px;text-align:left;font-weight:600}
+  .switch .knob{flex:0 0 auto;width:52px;height:30px;border-radius:15px;background:#2a303a;position:relative;transition:background .15s}
+  .switch .knob::after{content:"";position:absolute;top:3px;left:3px;width:24px;height:24px;border-radius:50%;background:#cfd5de;transition:left .15s}
+  .switch[aria-checked="true"] .knob{background:var(--green)}
+  .switch[aria-checked="true"] .knob::after{left:25px}
+  #lan-box{display:flex;gap:18px;align-items:center;flex-wrap:wrap;margin-top:12px}
+  #lan-qr{width:216px;height:216px;flex:0 0 auto;background:#fff;border-radius:6px;image-rendering:pixelated}
+  #lan-url,.fwd-target{font:14px/1.4 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;word-break:break-all;-webkit-user-select:text;user-select:text;color:var(--ink)}
+  #lan-text{flex:1 1 220px;min-width:0}
+  .note:empty{display:none}
+  .note[data-tone="bad"]{color:var(--red)}
+  .note[data-tone="wait"]{color:var(--amber)}
+  #fwd-list{display:grid;gap:6px;margin:8px 0;padding:0;list-style:none}
+  #fwd-list li{display:flex;align-items:center;gap:10px;padding:6px 6px 6px 12px;background:#1b1f26;border:1px solid var(--edge);border-radius:8px}
+  #fwd-list .fwd-target{flex:1;min-width:0}
+  #fwd-list .fwd-bad{color:var(--red);font-size:13px}
+  #fwd-list li.fwd-none{background:none;border:0;padding:0;color:var(--dim)}
+  .fwd-add{display:flex;gap:8px}
+  #fwd-input{flex:1;min-width:0;min-height:44px;padding:0 12px;font:15px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+    color:var(--ink);background:#1b1f26;border:1px solid var(--edge);border-radius:8px;-webkit-user-select:text;user-select:text}
+  .btn{min-height:44px;padding:0 18px;border-radius:8px;background:#2b323d;font-weight:700}
+  .btn.small{min-height:36px;padding:0 12px;font-weight:600;color:var(--dim)}
+  button:disabled,input:disabled{opacity:.45;cursor:default}
   #widget-list{display:grid;grid-template-columns:1fr 1fr;gap:6px}
-  #widget-list button{display:flex;justify-content:space-between;padding:9px 12px;border-radius:8px;background:#1b1f26;border:1px solid var(--edge);color:var(--ink);text-align:left}
+  #widget-list button{display:flex;justify-content:space-between;min-height:44px;padding:0 12px;align-items:center;border-radius:8px;background:#1b1f26;border:1px solid var(--edge);color:var(--ink);text-align:left}
   #widget-list button::after{content:"shown";color:var(--green);font-size:13px}
   #widget-list button[aria-pressed="false"]{color:var(--faint)}
   #widget-list button[aria-pressed="false"]::after{content:"hidden";color:var(--faint)}
-  .sheet .done{margin-top:18px;width:100%;padding:10px;border-radius:8px;background:#2b323d;font-weight:700}
+  .sheet .done{margin-top:18px;width:100%;min-height:48px;border-radius:8px;background:#2b323d;font-weight:700}
 
   @media (orientation: portrait){
     html,body{height:auto}
@@ -1141,6 +1205,10 @@ DASHBOARD_HTML = r'''<!doctype html>
     #simple .tw-ta{font-size:clamp(14px,5vw,24px)}
     .tw-pedal{width:clamp(32px,10vw,56px)}
     #waiting{position:fixed;inset:auto 16px 40% 16px;padding:24px}
+    header{padding-bottom:4px}
+    .tabs{flex:1 1 100%}
+    .tabs button{flex:1 1 0;padding:0 6px}
+    #status{justify-content:flex-start}
   }
   @media (orientation: landscape) and (max-height: 500px){
     html,body{height:auto}
@@ -1151,7 +1219,11 @@ DASHBOARD_HTML = r'''<!doctype html>
     #full>.main{flex:0 0 210px}
     #full>.lower{flex:0 0 auto}
     #full>.trace{flex:0 0 56px}
-    #simple{min-height:300px}
+    #simple{height:calc(100vh - var(--head,48px) - 2 * var(--gap));height:calc(100dvh - var(--head,48px) - 2 * var(--gap));min-height:220px}
+    header{flex-wrap:nowrap}
+    .tabs button{padding:0 12px}
+    #status{gap:2px 14px}
+    .chip{font-size:14px}
     .tw{padding:6px 10px}
     .tw-label{font-size:11px}
     .tw-big{font-size:30px}
@@ -1190,9 +1262,10 @@ DASHBOARD_HTML = r'''<!doctype html>
   <nav class="tabs" role="tablist">
     <button type="button" role="tab" data-view="full">Full</button>
     <button type="button" role="tab" data-view="simple">Simple</button>
+    <button type="button" role="tab" data-view="log">Log</button>
+    <button type="button" role="tab" data-view="settings" id="open-settings">Settings</button>
   </nav>
-  <span id="status" data-state="off">connecting</span>
-  <button type="button" id="open-settings">Settings</button>
+  <div id="status" role="status"><span class="chip" data-tone="off">Connecting</span></div>
 </header>
 <main>
   <section id="full" class="view" data-name="full">
@@ -1224,37 +1297,430 @@ DASHBOARD_HTML = r'''<!doctype html>
       <div data-widget="gear"></div>
     </div>
   </section>
-  <div id="waiting" hidden>waiting for GT7</div>
-</main>
-<div id="sheet" hidden>
-  <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="sheet-title">
-    <h2 id="sheet-title">Settings</h2>
-    <div class="units">
-      <div>
-        <h3>Speed</h3>
-        <div class="seg" data-pref="speed"><button type="button" data-value="kmh">km/h</button><button type="button" data-value="mph">mph</button></div>
+  <section id="log" class="view" data-name="log" hidden>
+    <div class="cell"><div id="log-empty">No messages yet.</div><div id="log-lines"></div></div>
+  </section>
+  <section id="sheet" class="view" data-name="settings" hidden>
+    <div class="sheet">
+      <h2>Settings</h2>
+      <div class="card" id="readonly" hidden>This screen only shows the settings. Change them on the device that runs the sender.</div>
+      <div class="card">
+        <div class="units">
+          <div>
+            <h3>Speed</h3>
+            <div class="seg" data-pref="speed"><button type="button" data-value="kmh">km/h</button><button type="button" data-value="mph">mph</button></div>
+          </div>
+          <div>
+            <h3>Temperature</h3>
+            <div class="seg" data-pref="temp"><button type="button" data-value="c">&deg;C</button><button type="button" data-value="f">&deg;F</button></div>
+          </div>
+        </div>
+        <p class="note" id="units-note"></p>
       </div>
-      <div>
-        <h3>Temperature</h3>
-        <div class="seg" data-pref="temp"><button type="button" data-value="c">&deg;C</button><button type="button" data-value="f">&deg;F</button></div>
+      <div class="card">
+        <h3>Phone or tablet</h3>
+        <button type="button" class="switch" id="lan-switch" role="switch" aria-checked="false"><span class="knob"></span><span>Show this dashboard on a phone or tablet in the same Wi&#8209;Fi</span></button>
+        <p class="note" id="lan-note"></p>
+        <div id="lan-box" hidden>
+          <canvas id="lan-qr" width="216" height="216" aria-label="QR code of the dashboard address"></canvas>
+          <div id="lan-text">
+            <p id="lan-scan"></p>
+            <div id="lan-url"></div>
+          </div>
+        </div>
       </div>
-      <div>
+      <div class="card">
+        <h3>Send to another app</h3>
+        <p>For SimHub, GT Race Engineer or a similar app: the sender passes every packet on to the address that app receives on. Enter the same port in that app.</p>
+        <ul id="fwd-list"></ul>
+        <div class="fwd-add" id="fwd-add">
+          <input id="fwd-input" type="text" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="127.0.0.1:PORT" aria-label="Address of the app">
+          <button type="button" class="btn" id="fwd-button">Add</button>
+        </div>
+        <p class="note" id="fwd-note"></p>
+      </div>
+      <div class="card">
+        <h3>This screen</h3>
         <h3>Tyres show</h3>
         <div class="seg" data-pref="tyre"><button type="button" data-value="both">both</button><button type="button" data-value="avg">avg</button><button type="button" data-value="now">now</button></div>
+        <h3>Widgets</h3>
+        <div id="widget-list"></div>
       </div>
+      <button type="button" class="done" id="close-settings">Back to the dashboard</button>
     </div>
-    <h3>Widgets</h3>
-    <div id="widget-list"></div>
-    <button type="button" class="done" id="close-settings">Done</button>
-  </div>
-</div>
+  </section>
+  <div id="waiting" hidden>waiting for GT7</div>
+</main>
+<script id="sender-logic">
+(function (root) {
+  "use strict";
+
+  var RC = {
+    pending: ["wait", "Waiting"], approved: ["info", "Approved"], receiving: ["ok", "Live"],
+    quiet: ["wait", "No data"], rejected: ["bad", "Rejected"], disconnected: ["bad", "Disconnected"],
+    dropped: ["bad", "Dropped"]
+  };
+  // The invite page's advice for a registration the broadcast no longer takes.
+  var ENDED = {
+    rejected: "Check your entry and stint and register again on the invite page",
+    disconnected: "Register again on the invite page", dropped: "Register again on the invite page"
+  };
+  var UPLOAD_AMBER_S = 10;
+  var UPLOAD_RED_S = 30;
+  var STATUS_STALE_S = 5;
+
+  function num(v) {
+    return typeof v === "number" && isFinite(v);
+  }
+
+  function ago(s) {
+    var n = Math.floor(s);
+    return n < 120 ? n + " s ago" : Math.floor(n / 60) + " min ago";
+  }
+
+  function heartbeat(upload, age) {
+    var up = upload || {};
+    age = num(age) ? age : 0;
+    if (num(up.last_ok_s)) {
+      var s = up.last_ok_s + age;
+      return {tone: s >= UPLOAD_RED_S ? "bad" : s >= UPLOAD_AMBER_S ? "wait" : "ok", text: "Last upload " + ago(s)};
+    }
+    if (num(up.failing_s)) {
+      var f = up.failing_s + age;
+      return {tone: f >= UPLOAD_RED_S ? "bad" : "wait", text: "Upload problem"};
+    }
+    return {tone: "off", text: "No upload yet"};
+  }
+
+  function playstation(ps) {
+    ps = ps || {};
+    if (ps.state === "receiving") {
+      var hz = num(ps.rate_hz) ? Math.round(ps.rate_hz) : 0;
+      return {tone: "ok", text: hz > 0 ? "PlayStation " + hz + "/s" : "PlayStation found"};
+    }
+    if (ps.state === "quiet") return {tone: "bad", text: "PlayStation: no data"};
+    return {tone: "wait", text: "PlayStation: searching"};
+  }
+
+  function bar(st, age, switching) {
+    if (!st || typeof st !== "object" || (num(age) && age > STATUS_STALE_S)) {
+      return switching ? [{key: "none", tone: "info", text: "Switching phone and tablet access"}]
+        : [{key: "none", tone: "bad", text: "Status not available"}];
+    }
+    var items = [];
+    if (st.mode === "practice") {
+      items.push({key: "rc", tone: "info", text: "Practice: nothing is uploaded"});
+      items.push(dict("ps", playstation(st.playstation)));
+      return items;
+    }
+    var state = (st.race_control || {}).state;
+    var gt7 = (st.playstation || {}).state === "receiving";
+    // The relay counts the sender's keepalives as receiving; Live also needs data from GT7.
+    if (state === "receiving" && !gt7) state = "approved";
+    var rc = RC[state];
+    items.push({key: "rc", tone: rc ? rc[0] : "off", text: "Race Control: " + (rc ? rc[1] : "checking")});
+    if (ENDED[state]) {
+      items.push({key: "hint", tone: "bad", text: ENDED[state]});
+      return items;
+    }
+    if (state === "approved" && !gt7) items.push({key: "hint", tone: "wait", text: "Start a session in GT7"});
+    items.push(dict("ps", playstation(st.playstation)));
+    items.push(dict("up", heartbeat(st.upload, age)));
+    return items;
+  }
+
+  function dict(key, v) {
+    return {key: key, tone: v.tone, text: v.text};
+  }
+
+  // True when the network address is a real one; the sender names an unknown one in angle brackets.
+  function scannable(url) {
+    return /^https?:\/\/[A-Za-z0-9.\-]+(:\d+)?\//.test(String(url || ""));
+  }
+
+  // Whether the network switch asked at `asked` came out as wanted: null until a status answer
+  // after the ask shows it, or the deadline passed with an answer still showing the old state.
+  // A busy machine may take this long to switch phone and tablet access.
+  var SWITCH_WAIT_MS = 10000;
+
+  function switchDeadline(asked) {
+    return asked + SWITCH_WAIT_MS;
+  }
+
+  function switched(wanted, asked, deadline, st, at) {
+    if (!st || typeof st !== "object" || !(at > asked)) return null;
+    var on = !!(st.lan && st.lan.on);
+    if (on === wanted) return true;
+    return at >= deadline ? false : null;
+  }
+
+  // The speed and temperature units the sender is set to, which win over this screen's last
+  // choice; a missing or unknown one is null.
+  function units(st) {
+    var sp = st && st.speed_unit, t = st && st.temp_unit;
+    return {speed: sp === "kmh" || sp === "mph" ? sp : null, temp: t === "c" || t === "f" ? t : null};
+  }
+
+  function utf8(text) {
+    var s = unescape(encodeURIComponent(text)), out = [];
+    for (var i = 0; i < s.length; i++) out.push(s.charCodeAt(i));
+    return out;
+  }
+
+  // ECC level M per version 1 to 10: EC codewords per block, then [blocks, data codewords] groups.
+  var QR_M = [null, [10, [1, 16]], [16, [1, 28]], [26, [1, 44]], [18, [2, 32]], [24, [2, 43]],
+    [16, [4, 27]], [18, [4, 31]], [22, [2, 38], [2, 39]], [22, [3, 36], [2, 37]], [26, [4, 43], [1, 44]]];
+  var QR_ALIGN = [null, [], [6, 18], [6, 22], [6, 26], [6, 30], [6, 34], [6, 22, 38], [6, 24, 42],
+    [6, 26, 46], [6, 28, 50]];
+
+  function qrDataWords(v) {
+    var n = 0;
+    for (var g = 1; g < QR_M[v].length; g++) n += QR_M[v][g][0] * QR_M[v][g][1];
+    return n;
+  }
+
+  function gfMul(x, y) {
+    var z = 0;
+    for (var i = 7; i >= 0; i--) {
+      z = (z << 1) ^ ((z >>> 7) * 0x11d);
+      z ^= ((y >>> i) & 1) * x;
+    }
+    return z;
+  }
+
+  function rsDivisor(degree) {
+    var out = [], r = 1, i, j;
+    for (i = 0; i < degree - 1; i++) out.push(0);
+    out.push(1);
+    for (i = 0; i < degree; i++) {
+      for (j = 0; j < degree; j++) {
+        out[j] = gfMul(out[j], r);
+        if (j + 1 < degree) out[j] ^= out[j + 1];
+      }
+      r = gfMul(r, 2);
+    }
+    return out;
+  }
+
+  function rsRemainder(data, div) {
+    var out = div.map(function () { return 0; });
+    data.forEach(function (b) {
+      var f = b ^ out.shift();
+      out.push(0);
+      for (var i = 0; i < div.length; i++) out[i] ^= gfMul(div[i], f);
+    });
+    return out;
+  }
+
+  function qrCodewords(bytes, v) {
+    var bits = [], cap = qrDataWords(v) * 8, i;
+    function put(val, len) {
+      for (var k = len - 1; k >= 0; k--) bits.push((val >>> k) & 1);
+    }
+    put(4, 4);
+    put(bytes.length, v < 10 ? 8 : 16);
+    bytes.forEach(function (b) { put(b, 8); });
+    put(0, Math.min(4, cap - bits.length));
+    put(0, (8 - bits.length % 8) % 8);
+    for (i = 0; bits.length < cap; i++) put(i % 2 ? 0x11 : 0xec, 8);
+    var words = [];
+    for (i = 0; i < bits.length; i += 8) {
+      var w = 0;
+      for (var k = 0; k < 8; k++) w = (w << 1) | bits[i + k];
+      words.push(w);
+    }
+    var spec = QR_M[v], div = rsDivisor(spec[0]), blocks = [], at = 0;
+    for (var g = 1; g < spec.length; g++) {
+      for (var b = 0; b < spec[g][0]; b++) {
+        var d = words.slice(at, at + spec[g][1]);
+        at += spec[g][1];
+        blocks.push({d: d, e: rsRemainder(d, div)});
+      }
+    }
+    var out = [], most = spec[spec.length - 1][1];
+    for (i = 0; i < most; i++) blocks.forEach(function (bl) { if (i < bl.d.length) out.push(bl.d[i]); });
+    for (i = 0; i < spec[0]; i++) blocks.forEach(function (bl) { out.push(bl.e[i]); });
+    return out;
+  }
+
+  var MASKS = [
+    function (x, y) { return (x + y) % 2 === 0; },
+    function (x, y) { return y % 2 === 0; },
+    function (x) { return x % 3 === 0; },
+    function (x, y) { return (x + y) % 3 === 0; },
+    function (x, y) { return (Math.floor(x / 3) + Math.floor(y / 2)) % 2 === 0; },
+    function (x, y) { return x * y % 2 + x * y % 3 === 0; },
+    function (x, y) { return (x * y % 2 + x * y % 3) % 2 === 0; },
+    function (x, y) { return ((x + y) % 2 + x * y % 3) % 2 === 0; }
+  ];
+
+  function qrBase(v, words) {
+    var n = 17 + 4 * v, m = [], fn = [], x, y, i;
+    for (y = 0; y < n; y++) {
+      m.push([]);
+      fn.push([]);
+      for (x = 0; x < n; x++) {
+        m[y].push(false);
+        fn[y].push(false);
+      }
+    }
+    function set(px, py, dark) {
+      m[py][px] = dark;
+      fn[py][px] = true;
+    }
+    for (i = 0; i < n; i++) {
+      set(6, i, i % 2 === 0);
+      set(i, 6, i % 2 === 0);
+    }
+    [[3, 3], [n - 4, 3], [3, n - 4]].forEach(function (c) {
+      for (var dy = -4; dy <= 4; dy++) {
+        for (var dx = -4; dx <= 4; dx++) {
+          var d = Math.max(Math.abs(dx), Math.abs(dy)), px = c[0] + dx, py = c[1] + dy;
+          if (px >= 0 && px < n && py >= 0 && py < n) set(px, py, d !== 2 && d !== 4);
+        }
+      }
+    });
+    var al = QR_ALIGN[v], last = al.length - 1;
+    al.forEach(function (ax, a) {
+      al.forEach(function (ay, b) {
+        if ((a === 0 && b === 0) || (a === 0 && b === last) || (a === last && b === 0)) return;
+        for (var dy = -2; dy <= 2; dy++) {
+          for (var dx = -2; dx <= 2; dx++) set(ax + dx, ay + dy, Math.max(Math.abs(dx), Math.abs(dy)) !== 1);
+        }
+      });
+    });
+    qrFormat(set, n, 0);
+    if (v >= 7) {
+      var rem = v;
+      for (i = 0; i < 12; i++) rem = (rem << 1) ^ ((rem >>> 11) * 0x1f25);
+      var vb = v << 12 | rem;
+      for (i = 0; i < 18; i++) {
+        var bit = ((vb >>> i) & 1) === 1, a2 = n - 11 + i % 3, b2 = Math.floor(i / 3);
+        set(a2, b2, bit);
+        set(b2, a2, bit);
+      }
+    }
+    var k = 0;
+    for (var right = n - 1; right >= 1; right -= 2) {
+      if (right === 6) right = 5;
+      for (var vert = 0; vert < n; vert++) {
+        for (var j = 0; j < 2; j++) {
+          x = right - j;
+          y = ((right + 1) & 2) === 0 ? n - 1 - vert : vert;
+          if (!fn[y][x] && k < words.length * 8) {
+            m[y][x] = ((words[k >>> 3] >>> (7 - (k & 7))) & 1) === 1;
+            k++;
+          }
+        }
+      }
+    }
+    return {n: n, m: m, fn: fn, set: set};
+  }
+
+  function qrFormat(set, n, mask) {
+    var data = mask, rem = data, i;
+    for (i = 0; i < 10; i++) rem = (rem << 1) ^ ((rem >>> 9) * 0x537);
+    var bits = (data << 10 | rem) ^ 0x5412;
+    function bit(k) { return ((bits >>> k) & 1) === 1; }
+    for (i = 0; i <= 5; i++) set(8, i, bit(i));
+    set(8, 7, bit(6));
+    set(8, 8, bit(7));
+    set(7, 8, bit(8));
+    for (i = 9; i < 15; i++) set(14 - i, 8, bit(i));
+    for (i = 0; i < 8; i++) set(n - 1 - i, 8, bit(i));
+    for (i = 8; i < 15; i++) set(8, n - 15 + i, bit(i));
+    set(8, n - 8, true);
+  }
+
+  function qrMasked(base, mask) {
+    var n = base.n, out = [], fn = base.fn, x, y;
+    for (y = 0; y < n; y++) {
+      out.push([]);
+      for (x = 0; x < n; x++) out[y].push(base.m[y][x] !== (!fn[y][x] && MASKS[mask](x, y)));
+    }
+    qrFormat(function (px, py, dark) { out[py][px] = dark; }, n, mask);
+    return out;
+  }
+
+  function qrPenalty(m) {
+    var n = m.length, score = 0, dark = 0, x, y;
+    function addRun(len, h) {
+      if (h[0] === 0) len += n;
+      h.pop();
+      h.unshift(len);
+    }
+    function count(h) {
+      var c = h[1], core = c > 0 && h[2] === c && h[3] === c * 3 && h[4] === c && h[5] === c;
+      return (core && h[0] >= c * 4 && h[6] >= c ? 1 : 0) + (core && h[6] >= c * 4 && h[0] >= c ? 1 : 0);
+    }
+    function line(get) {
+      var color = false, run = 0, h = [0, 0, 0, 0, 0, 0, 0];
+      for (var i = 0; i < n; i++) {
+        if (get(i) === color) {
+          run++;
+          if (run === 5) score += 3;
+          else if (run > 5) score++;
+        } else {
+          addRun(run, h);
+          if (!color) score += count(h) * 40;
+          color = get(i);
+          run = 1;
+        }
+      }
+      if (color) {
+        addRun(run, h);
+        run = 0;
+      }
+      addRun(run + n, h);
+      score += count(h) * 40;
+    }
+    for (y = 0; y < n; y++) line(function (i) { return m[y][i]; });
+    for (x = 0; x < n; x++) line(function (i) { return m[i][x]; });
+    for (y = 0; y < n - 1; y++) {
+      for (x = 0; x < n - 1; x++) {
+        var c = m[y][x];
+        if (c === m[y][x + 1] && c === m[y + 1][x] && c === m[y + 1][x + 1]) score += 3;
+      }
+    }
+    for (y = 0; y < n; y++) for (x = 0; x < n; x++) if (m[y][x]) dark++;
+    score += (Math.ceil(Math.abs(dark * 20 - n * n * 10) / (n * n)) - 1) * 10;
+    return score;
+  }
+
+  // The QR code of `text` (byte mode, ECC M, version 1 to 10) as rows of booleans, or null when
+  // it does not fit; `mask` forces a mask pattern, otherwise the lowest penalty wins.
+  function qr(text, mask) {
+    var bytes = utf8(String(text));
+    for (var v = 1; v <= 10; v++) {
+      if (4 + (v < 10 ? 8 : 16) + bytes.length * 8 > qrDataWords(v) * 8) continue;
+      var base = qrBase(v, qrCodewords(bytes, v));
+      if (mask >= 0 && mask < 8) return qrMasked(base, mask);
+      var best = null, low = Infinity;
+      for (var k = 0; k < 8; k++) {
+        var cand = qrMasked(base, k), p = qrPenalty(cand);
+        if (p < low) {
+          low = p;
+          best = cand;
+        }
+      }
+      return best;
+    }
+    return null;
+  }
+
+  root.SenderPage = {bar: bar, heartbeat: heartbeat, units: units, scannable: scannable, switched: switched, switchDeadline: switchDeadline, qr: qr, UPLOAD_AMBER_S: UPLOAD_AMBER_S,
+    UPLOAD_RED_S: UPLOAD_RED_S};
+})(window);
+</script>
 <!--WIDGETS-->
 <script>
 (function () {
   "use strict";
   var W = window.TelemetryWidgets;
+  var P = window.SenderPage;
   var KEY = "racecast.dashboard.";
   var CHOICES = {speed: ["kmh", "mph"], temp: ["c", "f"], tyre: ["both", "avg", "now"], view: ["full", "simple"]};
+  var TABS = ["full", "simple", "log", "settings"];
 
   function load(name) {
     try {
@@ -1286,17 +1752,25 @@ DASHBOARD_HTML = r'''<!doctype html>
     }
   }
 
+  function $(id) {
+    return document.getElementById(id);
+  }
+
   var prefs = {speed: pick("speed"), temp: pick("temp"), tyre: pick("tyre"), hidden: hiddenList()};
+  var SENT = {speed: "speed_unit", temp: "temp_unit"};
   var view = pick("view");
-  var views = {full: document.getElementById("full"), simple: document.getElementById("simple")};
-  var statusEl = document.getElementById("status");
-  var waiting = document.getElementById("waiting");
-  var sheet = document.getElementById("sheet");
+  var tab = view;
+  var views = {full: $("full"), simple: $("simple"), log: $("log"), settings: $("sheet")};
+  var statusEl = $("status");
+  var header = document.querySelector("header");
+  var waiting = $("waiting");
   var token = new URLSearchParams(location.search).get("t");
-  var url = "/data" + (token ? "?t=" + encodeURIComponent(token) : "");
-  var snap = null;
+  var query = token ? "?t=" + encodeURIComponent(token) : "";
+  var url = "/data" + query;
+  var snap = null, feed = "off";
 
   function draw() {
+    if (tab !== "full" && tab !== "simple") return;
     W.render(views[view], snap, prefs);
     views[view].querySelectorAll(".group").forEach(function (g) {
       g.hidden = !g.querySelector("[data-widget]:not([hidden])");
@@ -1304,6 +1778,7 @@ DASHBOARD_HTML = r'''<!doctype html>
   }
 
   var DATA_TIMEOUT_MS = 2000;
+  var SETTINGS_TIMEOUT_MS = 10000;   // a network switch on a busy machine answers late
   var WAKE_GRACE_MS = 10000;
   var lock = null, locking = false, denied = false, sleepTimer = null;
 
@@ -1336,10 +1811,9 @@ DASHBOARD_HTML = r'''<!doctype html>
     }
   }
 
-  function setState(state, text) {
-    statusEl.setAttribute("data-state", state);
-    statusEl.textContent = text;
-    waiting.hidden = state !== "waiting";
+  function setState(state) {
+    feed = state;
+    waiting.hidden = state !== "waiting" || (tab !== "full" && tab !== "simple");
     if (state === "live") {
       clearTimeout(sleepTimer);
       sleepTimer = null;
@@ -1352,13 +1826,27 @@ DASHBOARD_HTML = r'''<!doctype html>
     }
   }
 
-  function setView(name) {
-    view = name;
-    save("view", name);
+  function fit() {
+    document.documentElement.style.setProperty("--head", header.offsetHeight + "px");
+  }
+
+  function setTab(name) {
+    tab = name;
+    if (name === "full" || name === "simple") {
+      view = name;
+      save("view", name);
+    }
     Object.keys(views).forEach(function (k) { views[k].hidden = k !== name; });
     document.querySelectorAll(".tabs button").forEach(function (b) {
       b.setAttribute("aria-selected", String(b.getAttribute("data-view") === name));
     });
+    waiting.hidden = feed !== "waiting" || (name !== "full" && name !== "simple");
+    window.scrollTo(0, 0);
+    logShown = "";
+    logJump = name === "log";
+    if (name === "log") logTried = 0;
+    if (name === "settings") readSettings();
+    fit();
     draw();
   }
 
@@ -1381,7 +1869,243 @@ DASHBOARD_HTML = r'''<!doctype html>
     });
   }
 
-  var list = document.getElementById("widget-list");
+  function clear(node) {
+    while (node.firstChild) node.removeChild(node.firstChild);
+  }
+
+  function el(tag, cls, text) {
+    var node = document.createElement(tag);
+    if (cls) node.className = cls;
+    if (text !== undefined) node.textContent = text;
+    return node;
+  }
+
+  function note(id, text, tone) {
+    var n = $(id);
+    n.textContent = text || "";
+    if (tone) n.setAttribute("data-tone", tone);
+    else n.removeAttribute("data-tone");
+  }
+
+  function timed(path, opts, ms) {
+    var ctl = typeof AbortController === "function" ? new AbortController() : null;
+    var timer = ctl ? setTimeout(function () { ctl.abort(); }, ms || DATA_TIMEOUT_MS) : null;
+    var o = opts || {};
+    o.cache = "no-store";
+    if (ctl) o.signal = ctl.signal;
+    return fetch(path, o).then(function (r) {
+      clearTimeout(timer);
+      return r;
+    }, function (err) {
+      clearTimeout(timer);
+      throw err;
+    });
+  }
+
+  function json(r) {
+    if (!r.ok) throw new Error("HTTP " + r.status);
+    return r.json();
+  }
+
+  // Status bar
+  var status = null, statusAt = 0, shown = "", switching = 0;
+
+  function drawBar() {
+    var age = status ? (Date.now() - statusAt) / 1000 : 0;
+    var items = P.bar(status, age, Date.now() < switching);
+    var key = JSON.stringify(items);
+    if (key === shown) return;
+    shown = key;
+    clear(statusEl);
+    items.forEach(function (it) {
+      var c = el("span", "chip", it.text);
+      c.setAttribute("data-tone", it.tone);
+      c.setAttribute("data-key", it.key);
+      statusEl.appendChild(c);
+    });
+    fit();
+  }
+
+  function pollStatus() {
+    return timed("/status" + query).then(json).then(function (st) {
+      status = st;
+      statusAt = Date.now();
+      drawBar();
+      var u = P.units(st);
+      if (!posting) {
+        if (u.speed && u.speed !== prefs.speed) setPref("speed", u.speed);
+        if (u.temp && u.temp !== prefs.temp) setPref("temp", u.temp);
+      }
+      if (tab === "settings") drawSettings();
+    }, function () {
+      status = null;
+      drawBar();
+    });
+  }
+
+  // Log
+  var logShown = "", logJump = false;
+
+  function stamp(t) {
+    var d = new Date(t * 1000);
+    function two(n) { return n < 10 ? "0" + n : String(n); }
+    return two(d.getHours()) + ":" + two(d.getMinutes()) + ":" + two(d.getSeconds());
+  }
+
+  function drawLog(lines) {
+    var key = lines.length ? lines.length + ":" + lines[lines.length - 1].t + lines[lines.length - 1].text : "";
+    if (key === logShown) return;
+    logShown = key;
+    var box = views.log, list = $("log-lines");
+    if (box.scrollHeight <= box.clientHeight + 1) box = document.scrollingElement || document.documentElement;
+    var atEnd = box.scrollTop + box.clientHeight >= box.scrollHeight - 40;
+    clear(list);
+    lines.forEach(function (line) {
+      var row = el("div");
+      row.appendChild(el("span", "t", stamp(line.t)));
+      row.appendChild(document.createTextNode(String(line.text)));
+      list.appendChild(row);
+    });
+    $("log-empty").hidden = lines.length > 0;
+    if (box.scrollHeight <= box.clientHeight + 1) box = document.scrollingElement || document.documentElement;
+    if (atEnd || logJump) box.scrollTop = box.scrollHeight;
+    logJump = false;
+  }
+
+  function pollLog() {
+    return timed("/log" + query).then(json).then(function (doc) {
+      drawLog(doc && Array.isArray(doc.lines) ? doc.lines : []);
+    });
+  }
+
+  // Settings
+  var settings = null, runToken = null, posting = false, lanWanted = null, lanAsked = 0, remote = false;
+
+  function readSettings() {
+    return timed("/settings").then(function (r) {
+      remote = r.status === 403;
+      if (remote) {
+        settings = null;
+        runToken = null;
+      }
+      return json(r);
+    }).then(function (doc) {
+      settings = doc;
+      runToken = doc.token;
+    }, function () {
+      if (!remote && tab === "settings") setTimeout(function () { if (!settings) readSettings(); }, 2000);
+    }).then(drawSettings);
+  }
+
+  function lanState() {
+    var lan = status && status.lan;
+    return {on: !!(lan && lan.on), url: lan && lan.url ? String(lan.url) : null};
+  }
+
+  function drawQr(text) {
+    var canvas = $("lan-qr"), ctx = canvas.getContext && canvas.getContext("2d");
+    var m = text ? P.qr(text) : null;
+    canvas.hidden = !m || !ctx;
+    if (!m || !ctx) return;
+    var quiet = 4, n = m.length + 2 * quiet;
+    var scale = Math.max(1, Math.floor(canvas.width / n)), off = Math.floor((canvas.width - n * scale) / 2);
+    ctx.fillStyle = "#fff";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.fillStyle = "#000";
+    m.forEach(function (row, y) {
+      row.forEach(function (dark, x) {
+        if (dark) ctx.fillRect(off + (x + quiet) * scale, off + (y + quiet) * scale, scale, scale);
+      });
+    });
+  }
+
+  var qrFor = null;
+
+  function drawSettings() {
+    var local = !!settings && !remote;
+    $("readonly").hidden = !remote;
+    document.querySelectorAll('.seg[data-pref="speed"] button, .seg[data-pref="temp"] button').forEach(function (b) { b.disabled = !local; });
+    var lan = lanState();
+    var result = lanWanted === null ? null : P.switched(lanWanted, lanAsked, switching, status, statusAt);
+    if (result !== null) {
+      if (!result) {
+        note("lan-note", lanWanted ? "Phones and tablets cannot connect: another app uses the port. The Log tab says more."
+          : "The dashboard stays open for phones and tablets. The Log tab says more.", "bad");
+      } else {
+        note("lan-note", "");
+      }
+      switching = 0;
+      lanWanted = null;
+    }
+    var sw = $("lan-switch");
+    sw.disabled = !local || !status || Date.now() < switching;
+    sw.setAttribute("aria-checked", String(lanWanted !== null && Date.now() < switching ? lanWanted : lan.on));
+    $("lan-box").hidden = !lan.url;
+    if (lan.url && lan.url !== qrFor) {
+      qrFor = lan.url;
+      $("lan-url").textContent = lan.url;
+      var known = P.scannable(lan.url);
+      $("lan-scan").textContent = known ? "Scan the code with the camera of the phone or tablet, or type this address in its browser:"
+        : "Type this address in the browser of the phone or tablet, with this computer's network address in place of the part in angle brackets:";
+      drawQr(known ? lan.url : "");
+    }
+    if (!lan.url) qrFor = null;
+    var targets = local ? settings.forward.map(function (t) { return {target: t, ok: true}; })
+      : (status && Array.isArray(status.forward) ? status.forward : []);
+    var bad = {};
+    (status && Array.isArray(status.forward) ? status.forward : []).forEach(function (f) { bad[f.target] = f.ok === false; });
+    var list = $("fwd-list");
+    clear(list);
+    targets.forEach(function (f) {
+      var li = el("li");
+      li.appendChild(el("span", "fwd-target", String(f.target)));
+      if (bad[f.target]) li.appendChild(el("span", "fwd-bad", "cannot send"));
+      if (local) {
+        var rm = el("button", "btn small", "Remove");
+        rm.type = "button";
+        rm.addEventListener("click", function () {
+          send({forward: settings.forward.filter(function (t) { return t !== f.target; })}, "fwd-note");
+        });
+        li.appendChild(rm);
+      }
+      list.appendChild(li);
+    });
+    if (!targets.length) list.appendChild(el("li", "fwd-none", local ? "No app yet." : "None."));
+    $("fwd-add").hidden = !local;
+    if (!local) note("units-note", "");
+  }
+
+  function send(doc, noteId, retried) {
+    if (!runToken) return Promise.resolve(false);
+    posting = true;
+    return timed("/settings", {method: "POST", body: JSON.stringify(doc),
+      headers: {"Content-Type": "application/json", "X-Sender-Token": runToken}}, SETTINGS_TIMEOUT_MS).then(function (r) {
+      if (r.status === 403 && !retried) {
+        return readSettings().then(function () { return send(doc, noteId, true); });
+      }
+      if (!r.ok) {
+        return r.text().then(function (text) {
+          note(noteId, r.status === 400 ? text : "The sender did not take the change.", "bad");
+          return false;
+        });
+      }
+      return r.json().then(function (body) {
+        settings = body;
+        runToken = body.token;
+        note(noteId, "");
+        drawSettings();
+        return true;
+      });
+    }, function () {
+      note(noteId, "The sender does not answer. Is it still running?", "bad");
+      return false;
+    }).then(function (ok) {
+      posting = false;
+      return ok;
+    });
+  }
+
+  var list = $("widget-list");
   W.WIDGETS.forEach(function (id) {
     var b = document.createElement("button");
     b.type = "button";
@@ -1399,11 +2123,22 @@ DASHBOARD_HTML = r'''<!doctype html>
   });
   document.querySelectorAll(".seg button").forEach(function (b) {
     b.addEventListener("click", function () {
-      setPref(b.parentNode.getAttribute("data-pref"), b.getAttribute("data-value"));
+      var name = b.parentNode.getAttribute("data-pref"), value = b.getAttribute("data-value");
+      if (!SENT[name]) {
+        setPref(name, value);
+        return;
+      }
+      var before = prefs[name], doc = {};
+      doc[SENT[name]] = value;
+      setPref(name, value);
+      send(doc, "units-note").then(function (ok) {
+        if (ok) note("units-note", "Saved for the next start too.");
+        else setPref(name, before);
+      });
     });
   });
   document.querySelectorAll(".tabs button").forEach(function (b) {
-    b.addEventListener("click", function () { setView(b.getAttribute("data-view")); });
+    b.addEventListener("click", function () { setTab(b.getAttribute("data-view")); });
   });
   document.querySelectorAll("[data-widget=\"tyres\"]").forEach(function (slot) {
     slot.addEventListener("click", function () {
@@ -1411,12 +2146,36 @@ DASHBOARD_HTML = r'''<!doctype html>
       setPref("tyre", modes[(modes.indexOf(prefs.tyre) + 1) % modes.length]);
     });
   });
-  document.getElementById("open-settings").addEventListener("click", function () {
-    syncSheet();
-    sheet.hidden = false;
+  $("close-settings").addEventListener("click", function () { setTab(view); });
+  $("lan-switch").addEventListener("click", function () {
+    var want = !lanState().on;
+    var text = want ? "Switching on for phones and tablets..." : "Switching off for phones and tablets...";
+    lanWanted = want;
+    lanAsked = Date.now();
+    switching = P.switchDeadline(lanAsked);
+    note("lan-note", text, "wait");
+    drawSettings();
+    send({lan: want}, "lan-note").then(function (ok) {
+      if (!ok) {
+        lanWanted = null;
+        switching = 0;
+      } else if (lanWanted !== null) {
+        note("lan-note", text, "wait");
+      }
+      drawSettings();
+    });
   });
-  document.getElementById("close-settings").addEventListener("click", function () { sheet.hidden = true; });
-  sheet.addEventListener("click", function (e) { if (e.target === sheet) sheet.hidden = true; });
+  function addTarget() {
+    var input = $("fwd-input"), value = input.value.trim();
+    if (!value || !settings) return;
+    send({forward: settings.forward.concat([value])}, "fwd-note").then(function (ok) {
+      if (ok) input.value = "";
+    });
+  }
+  $("fwd-button").addEventListener("click", addTarget);
+  $("fwd-input").addEventListener("keydown", function (e) {
+    if (e.key === "Enter") addTarget();
+  });
 
   var touch = null;
   document.addEventListener("touchstart", function (e) {
@@ -1425,14 +2184,17 @@ DASHBOARD_HTML = r'''<!doctype html>
   document.addEventListener("touchend", function (e) {
     var start = touch;
     touch = null;
-    if (!start || !sheet.hidden || !e.changedTouches.length) return;
+    if (!start || (tab !== "full" && tab !== "simple") || !e.changedTouches.length) return;
     var dx = e.changedTouches[0].clientX - start.x, dy = e.changedTouches[0].clientY - start.y;
-    if (Math.abs(dx) >= 50 && Math.abs(dx) > Math.abs(dy)) setView(dx < 0 ? "simple" : "full");
+    if (Math.abs(dx) >= 50 && Math.abs(dx) > Math.abs(dy)) setTab(dx < 0 ? "simple" : "full");
   }, {passive: true});
-  window.addEventListener("resize", draw);
+  window.addEventListener("resize", function () {
+    fit();
+    draw();
+  });
   document.addEventListener("visibilitychange", function () {
     denied = false;
-    if (statusEl.getAttribute("data-state") === "live") wake();
+    if (feed === "live") wake();
   });
 
   function fetchData() {
@@ -1460,13 +2222,13 @@ DASHBOARD_HTML = r'''<!doctype html>
 
   function show(data) {
     snap = data && data.ok ? data : null;
-    setState(snap ? "live" : "waiting", snap ? "live" : "waiting for GT7");
+    setState(snap ? "live" : "waiting");
     safeDraw();
   }
 
   function lost() {
     snap = null;
-    setState("off", "no data");
+    setState("off");
     safeDraw();
   }
 
@@ -1474,13 +2236,32 @@ DASHBOARD_HTML = r'''<!doctype html>
     setTimeout(poll, 100);
   }
 
+  var statusTried = 0, logTried = 0;
+
+  // One request at a time, so a phone stays within the sender's two connections per device.
   function poll() {
-    fetchData().then(show, lost).then(next, next);
+    var now = Date.now();
+    if (now - statusTried >= 1000) {
+      statusTried = now;
+      pollStatus().then(next, next);
+    } else if (tab === "log" && now - logTried >= 2000) {
+      logTried = now;
+      pollLog().then(next, next);
+    } else {
+      fetchData().then(show, lost).then(next, next);
+    }
   }
 
-  setView(view);
+  function tick() {
+    drawBar();
+    setTimeout(tick, 1000);
+  }
+
+  setTab(TABS.indexOf(view) >= 0 ? view : "full");
   syncSheet();
+  readSettings();
   poll();
+  tick();
 })();
 </script>
 </body>
@@ -1540,7 +2321,7 @@ def _reason(exc):
 
 
 class Connection:
-    """One kept-open connection to the relay, called like urllib's urlopen for a POST.
+    """One kept-open connection to the relay, called like urllib's urlopen.
     Never follows a redirect: a reply of 300 or more raises HTTPError. After an error
     the next call connects again. A post on a reused connection that the relay closed
     in the meantime goes out once more on a new one; a timeout is never repeated."""
@@ -1601,7 +2382,7 @@ class Connection:
                 if self._conn is None:
                     self._conn = self._new(url.scheme, url.hostname, url.port, timeout)
                 try:
-                    self._conn.request("POST", path, body=req.data, headers=dict(req.header_items()))
+                    self._conn.request(req.get_method(), path, body=req.data, headers=dict(req.header_items()))
                     resp = self._conn.getresponse()
                     body = resp.read()
                 except self._CLOSED:
@@ -1636,17 +2417,60 @@ def flush(up, poster, wait=10.0):
 _say_sink = None          # the running Tui, which shows the status lines on its message row
 
 
+class Output:
+    """The sender's messages. Each one goes to the Log; the terminal prints the plain lines and,
+    when verbose, the details too."""
+
+    def __init__(self, verbose=True, stream=None):
+        self.verbose, self._stream = verbose, stream
+        self._lines = collections.deque(maxlen=LOG_LINES)
+        self._lock = threading.Lock()
+
+    def _keep(self, line):
+        with self._lock:
+            self._lines.append({"t": time.time(), "text": line})
+
+    def _print(self, line):
+        line = time.strftime("%H:%M:%S ") + line
+        if _say_sink is None or not _say_sink.message(line):
+            print(line, file=self._stream or sys.stdout, flush=True)
+
+    def say(self, line):
+        self._keep(line)
+        if self.verbose:
+            self._print(line)
+
+    def tell(self, line):
+        self._keep(line)
+        self._print(line)
+
+    def lines(self):
+        with self._lock:
+            return list(self._lines)
+
+
+_out = Output()
+
+
 def _say(line):
-    line = time.strftime("%H:%M:%S ") + line
-    if _say_sink is None or not _say_sink.message(line):
-        print(line, flush=True)
+    """A detail: in the Log, and in the terminal with --verbose."""
+    _out.say(line)
+
+
+def _tell(line):
+    """A plain line for the driver: in the Log and always in the terminal."""
+    _out.tell(line)
+
+
+def _quiet(_line):
+    pass
 
 
 class Uploader:
     """Posts queued packets to the relay at the rate it asks for. Thread-safe."""
 
     def __init__(self, url, key=None, name=None, rate_hz=20.0, opener=None, say=_say,
-                 clock=time.monotonic, code=None):
+                 clock=time.monotonic, code=None, tell=_quiet):
         if code:
             self.url, self._auth = url, {"X-Driver-Code": code}
         else:
@@ -1654,7 +2478,7 @@ class Uploader:
             self._auth = {"X-Probe-Key": key}
         self.rate_hz = rate_hz
         self._open = opener or Connection()
-        self._say = say
+        self._say, self._tell = say, tell
         self._clock = clock
         self._lock = threading.Lock()
         self._queue = collections.deque()        # (sequence, packet)
@@ -1668,6 +2492,11 @@ class Uploader:
         self._failures = 0                       # consecutive, for the backoff
         self._last_post = clock()
         self.latencies = collections.deque(maxlen=2000)
+        self.last_ok = None                      # clock of the last accepted post
+        self.problem = None                      # the current upload problem in plain words
+        self.ended = None                        # why the relay dropped this code for good
+        self.refused = False                     # the ingest's last answer refused the code (403 or 410)
+        self._sending = False
 
     def put(self, packet):
         with self._lock:
@@ -1712,39 +2541,54 @@ class Uploader:
                 self._settle(delivered=True)     # counted as rejected below, not as dropped
                 self._remove_through(last)
                 self.stats["rejected"] += len(batch)
-                return self._failed("the relay refused a batch (400)", wait=1.0 / self.rate_hz)
+                return self._failed("the relay refused a batch (400)", wait=1.0 / self.rate_hz,
+                                    plain="the broadcast refused some data")
+            if exc.code in (403, 410):
+                self.refused = True
             if exc.code == 410:              # this code never works again
-                self._failed(f"the relay answered 410 ({_reason(exc)}). Start the sender again "
+                self.ended = _reason(exc)
+                self._failed(f"the relay answered 410 ({self.ended}). Start the sender again "
                              "with the new code", repeat=True)
+                self._tell("Stopped by the broadcast: " + self.ended)
                 return None
             if exc.code == 423:              # the relay takes nothing before the approval
+                self.refused = False
                 self._settle(delivered=True)
                 if last is not None:
                     self._remove_through(last)
                 if not self._waiting:
                     self._waiting = True
                     self._say("%s. Trying again every %.0f s" % (_reason(exc), PENDING_WAIT_S))
+                    self._tell("Waiting for Race Control to approve you")
                 return PENDING_WAIT_S
             if exc.code in REFUSED:
                 return self._failed(f"the relay answered {exc.code} ({_reason(exc)}). "
-                                    + REFUSED[exc.code], wait=REFUSED_WAIT_S, repeat=True)
-            return self._failed(f"the relay answered {exc.code}")
+                                    + REFUSED[exc.code], wait=REFUSED_WAIT_S, repeat=True,
+                                    plain="the broadcast refused it. " + REFUSED[exc.code])
+            return self._failed(f"the relay answered {exc.code}", plain="the broadcast answered with an error")
         except (OSError, ValueError, http.client.HTTPException) as exc:
-            return self._failed(f"cannot reach the relay ({exc})")
+            return self._failed(f"cannot reach the relay ({exc})",
+                                plain="cannot reach the broadcast. Check this device's internet connection")
         self.latencies.append(time.perf_counter() - started)
-        self._last_post = self._clock()
+        self._last_post = self.last_ok = self._clock()
         self._settle(delivered=True)
         if last is not None:
             self._remove_through(last)
         self._failures = 0
+        self.refused = False
         with self._lock:
             self.stats["posted"] += 1
         if self._waiting:
             self._waiting = False
             self._say("approved: sending telemetry")
+            self._tell("Approved by Race Control")
         if self._failing_since is not None:
             self._say("upload works again after %.0f s" % (self._clock() - self._failing_since))
-            self._failing_since = None
+            self._failing_since, self.problem = None, None
+            self._tell("Upload works again")
+        if batch and not self._sending:
+            self._sending = True
+            self._tell("Sending your telemetry to the broadcast")
         rate = reply.get("rate_hz") if isinstance(reply, dict) else None
         if isinstance(rate, (int, float)) and 1 <= rate <= 60:
             self.rate_hz = float(rate)
@@ -1794,14 +2638,24 @@ class Uploader:
                 self.stats["dropped"] += self._evicted_inflight
             self._inflight, self._evicted_inflight = None, 0
 
-    def _failed(self, why, wait=None, repeat=False):
+    def _failed(self, why, wait=None, repeat=False, plain=None):
         self._settle(delivered=False)
         self.stats["post_failed"] += 1
         self._failures += 1
         if self._failing_since is None or repeat:
             self._failing_since = self._failing_since or self._clock()
             self._say("upload interrupted: " + why + ("" if repeat else ". Retrying"))
+            if plain is not None and plain != self.problem:
+                self.problem = plain
+                self._tell("Upload problem: " + plain)
         return wait if wait is not None else min(5.0, 0.5 * 2 ** min(self._failures, 4))
+
+    def view(self):
+        """The upload heartbeat for the dashboard's status bar."""
+        now = self._clock()
+        return {"last_ok_s": None if self.last_ok is None else round(now - self.last_ok, 1),
+                "failing_s": None if self._failing_since is None else round(now - self._failing_since, 1),
+                "queued": self.queued()}
 
     def run(self, stop):
         while not stop.is_set():
@@ -1826,6 +2680,64 @@ class NullUploader:
 
     def queued(self):
         return 0
+
+    def view(self):
+        return {"last_ok_s": None, "failing_s": None, "queued": 0}
+
+
+def status_url(ingest_url):
+    """The relay's status route next to a driver ingest URL, or None for any other URL."""
+    parts = urllib.parse.urlsplit(ingest_url)
+    if not parts.path.endswith("/console/drive/ingest"):
+        return None
+    return urllib.parse.urlunsplit(parts._replace(path=parts.path[:-len("ingest")] + "status", query=""))
+
+
+class RaceControlPoll:
+    """Where the driver's registration stands at Race Control, read from the relay as the invite
+    page reads it: one of RC_STATES, or unknown while no answer says."""
+
+    def __init__(self, url, code, uploader, opener=None, clock=time.monotonic):
+        self.url, self._code, self._up = url, code, uploader
+        self._open = opener or Connection()
+        self._clock = clock
+        self._lock = threading.Lock()
+        self._state, self._entry, self._since = "unknown", "", clock()
+
+    def record(self, status, body):
+        """Take one answer: the HTTP status and the JSON body, or None without one."""
+        state = "unknown"
+        if status == 200 and isinstance(body, dict) and body.get("state") in RC_STATES:
+            state = body["state"]
+        elif status == 403 and getattr(self._up, "refused", False):
+            state = "dropped"        # else a 403 is an older relay asking for the invite link
+        entry = body.get("entry") if isinstance(body, dict) and isinstance(body.get("entry"), str) else None
+        with self._lock:
+            if state != self._state:
+                self._state, self._since = state, self._clock()
+            if entry is not None:
+                self._entry = entry
+
+    def poll_once(self):
+        req = urllib.request.Request(self.url, headers={"User-Agent": USER_AGENT, "X-Driver-Code": self._code})
+        try:
+            with self._open(req, timeout=5) as resp:
+                body = json.loads(resp.read().decode("utf-8"))
+        except urllib.error.HTTPError as exc:
+            self.record(exc.code, None)
+        except (OSError, ValueError, http.client.HTTPException):
+            self.record(0, None)
+        else:
+            self.record(200, body)
+
+    def run(self, stop):
+        while not stop.is_set():
+            self.poll_once()
+            stop.wait(RC_POLL_S)
+
+    def view(self):
+        with self._lock:
+            return {"state": self._state, "entry": self._entry, "since_s": int(self._clock() - self._since)}
 
 
 class DashboardFeed:
@@ -1917,6 +2829,90 @@ def _lan_url(address, port, token):
     return "http://%s:%d/?t=%s" % (address, port, token)
 
 
+def settings_path(platform=None, env=None, home=None):
+    """The settings file in this user's config directory, or the one SETTINGS_ENV names."""
+    platform = sys.platform if platform is None else platform
+    env = os.environ if env is None else env
+    home = os.path.expanduser("~") if home is None else home
+    if env.get(SETTINGS_ENV):
+        return env[SETTINGS_ENV]
+    if platform == "win32":
+        return (env.get("APPDATA") or home + "\\AppData\\Roaming") + "\\racecast\\" + SETTINGS_FILE
+    if platform == "darwin":
+        return home + "/Library/Application Support/racecast/" + SETTINGS_FILE
+    return (env.get("XDG_CONFIG_HOME") or home + "/.config") + "/racecast/" + SETTINGS_FILE
+
+
+def load_settings(path):
+    """The saved settings that are valid, {} without a file; a broken file is named and ignored."""
+    try:
+        with open(path, encoding="utf-8") as fh:
+            doc = json.load(fh)
+        if not isinstance(doc, dict):
+            raise ValueError("not a JSON object")
+    except FileNotFoundError:
+        return {}
+    except (OSError, ValueError) as exc:
+        _say("settings file %s not read: %s" % (path, exc))
+        _tell("Saved settings could not be read, so the sender starts with its defaults")
+        return {}
+    saved = {}
+    if doc.get("speed_unit") in SPEED_UNITS:
+        saved["speed_unit"] = doc["speed_unit"]
+    if doc.get("temp_unit") in TEMP_UNITS:
+        saved["temp_unit"] = doc["temp_unit"]
+    if isinstance(doc.get("lan"), bool):
+        saved["lan"] = doc["lan"]
+    if isinstance(doc.get("forward"), list):
+        saved["forward"] = [v for v in doc["forward"] if isinstance(v, str)][:MAX_FORWARD]
+    return saved
+
+
+def save_settings(path, settings):
+    if os.path.dirname(path):
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+    part = path + ".part"
+    with open(part, "w", encoding="utf-8") as fh:
+        json.dump({k: settings[k] for k in SETTING_KEYS if k in settings}, fh)
+    os.replace(part, path)
+
+
+def browser_launch(url, platform=None, env=None, which=shutil.which, machine=None):
+    """How this device opens url: ("termux", argv), ("webbrowser", None), or None where it has no
+    browser, a text browser would take the terminal, or the browser would send the sender to the
+    background (iPhone)."""
+    platform = sys.platform if platform is None else platform
+    env = os.environ if env is None else env
+    if machine is None:
+        machine = os.uname().machine if hasattr(os, "uname") else ""
+    if platform == "ios" or machine.startswith(("iPhone", "iPad")):
+        return None
+    if "com.termux" in env.get("PREFIX", ""):
+        tool = which("termux-open-url")
+        return ("termux", [tool, url]) if tool else None
+    if platform in ("win32", "darwin") or env.get("DISPLAY") or env.get("WAYLAND_DISPLAY"):
+        return ("webbrowser", None)
+    return None
+
+
+def _open_url(url):
+    """Open the dashboard in this device's browser, off the main thread; a failure is a Log line."""
+    how = browser_launch(url)
+    if how is None:
+        return
+
+    def go():
+        try:
+            if how[0] == "termux":
+                subprocess.Popen(how[1], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                 stderr=subprocess.DEVNULL)
+            elif not webbrowser.open(url):
+                _say("no browser opened the dashboard")
+        except Exception as exc:  # noqa: BLE001  # the sender runs on without a browser
+            _say("the browser did not open: %s" % exc)
+    threading.Thread(target=go, name="browser", daemon=True).start()
+
+
 class _DashboardHandler(http.server.BaseHTTPRequestHandler):
     timeout = DASH_REQUEST_S
 
@@ -1949,21 +2945,41 @@ class _DashboardHandler(http.server.BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    def _local(self):
+        """A request from this device's own browser, under a loopback name (no DNS rebinding)."""
+        port = self.server.server_address[1]
+        client = self.client_address[0]
+        return (self.headers.get("Host") in ("127.0.0.1:%d" % port, "localhost:%d" % port)
+                and (client.startswith("127.") or client == "::1"))
+
     def _allowed(self, query):
         server = self.server
-        port = server.server_address[1]
-        client = self.client_address[0]
-        local = (self.headers.get("Host") in ("127.0.0.1:%d" % port, "localhost:%d" % port)
-                 and (client.startswith("127.") or client == "::1"))
+        local = self._local()
         if server.token is None or local:
             return local
         given = (urllib.parse.parse_qs(query).get("t") or [""])[0]
         return hmac.compare_digest(given.encode("utf-8"), server.token.encode("utf-8"))
 
+    def _json(self, value):
+        self._send(200, "application/json", json.dumps(value).encode("utf-8"))
+
+    def _plain(self, status, text):
+        self._send(status, "text/plain; charset=utf-8", text.encode("utf-8"))
+
     def do_GET(self):
         path, _, query = self.path.partition("?")
+        app = self.server.app
         if not self._allowed(query):
             self._send(403, "text/plain; charset=utf-8", b"forbidden")
+        elif app is not None and path == "/status":
+            self._json(app.status())
+        elif app is not None and path == "/log":
+            self._json({"lines": app.log()})
+        elif app is not None and path == "/settings":
+            if self._local():
+                self._json(app.settings_view())
+            else:
+                self._plain(403, "settings change only on the device that runs the sender")
         elif path == "/":
             widgets = "<script>" + TELEMETRY_WIDGETS_JS.replace("</script", "<\\/script") + "</script>"
             page = DASHBOARD_HTML.replace("<!--WIDGETS-->", widgets)
@@ -1974,6 +2990,57 @@ class _DashboardHandler(http.server.BaseHTTPRequestHandler):
         else:
             self._send(404, "text/plain; charset=utf-8", b"not found")
 
+    def _body_length(self):
+        try:
+            return int(self.headers.get("Content-Length") or 0)
+        except ValueError:
+            return -1
+
+    def _drain(self, length):
+        left = min(length, SETTINGS_DRAIN)
+        while left > 0:
+            chunk = self.rfile.read(min(left, 8192))
+            if not chunk:
+                break
+            left -= len(chunk)
+        if length > SETTINGS_DRAIN:
+            self.close_connection = True
+
+    def do_POST(self):
+        path = self.path.partition("?")[0]
+        app, port = self.server.app, self.server.server_address[1]
+        length = self._body_length()
+        body = self.rfile.read(length) if 0 < length <= SETTINGS_BODY else None   # read, so no reset cuts the answer
+        if length > SETTINGS_BODY:
+            self._drain(length)
+        given = (self.headers.get("X-Sender-Token") or "").encode("utf-8", "replace")
+        origin = self.headers.get("Origin")
+        if (app is None or not self._local()
+                or origin not in (None, "http://127.0.0.1:%d" % port, "http://localhost:%d" % port)
+                or not hmac.compare_digest(given, app.run_token.encode("utf-8"))):
+            self._plain(403, "forbidden")
+        elif path != "/settings":
+            self._plain(404, "not found")
+        elif body is None:
+            self._plain(400, "send the settings as a JSON body of up to %d bytes" % SETTINGS_BODY)
+        else:
+            self._settings(body)
+
+    def _settings(self, body):
+        try:
+            doc = json.loads(body.decode("utf-8"))
+        except ValueError:
+            doc = None
+        status, answer, then = self.server.app.apply(doc)
+        try:
+            if status == 200:
+                self._json(answer)
+            else:
+                self._plain(status, answer)
+        finally:
+            if then is not None:
+                then()
+
 
 class DashboardServer(http.server.ThreadingHTTPServer):
     """The driver's dashboard page and its data: on this device only, or on the LAN with
@@ -1981,11 +3048,12 @@ class DashboardServer(http.server.ThreadingHTTPServer):
 
     daemon_threads = True
     allow_reuse_address = sys.platform != "win32"   # Linux still refuses a live listener; Windows binds exclusively
+    app = None                # the Dashboard behind /status, /log and /settings
 
     def __init__(self, feed, host="127.0.0.1", port=DASH_PORT, token=None, address=None):
         self.feed, self.token, self.address = feed, token, address
         self._slots = threading.BoundedSemaphore(DASH_CONNECTIONS)
-        self._clients, self._clients_lock = {}, threading.Lock()
+        self._clients, self._clients_lock, self._remote = {}, threading.Lock(), 0
         super().__init__((host, port), _DashboardHandler)
         self._thread = None
 
@@ -1994,9 +3062,13 @@ class DashboardServer(http.server.ThreadingHTTPServer):
         host = client_address[0]
         capped = host != "::1" and not host.startswith("127.")    # loopback: the driver's own browser
         with self._clients_lock:
-            if (capped and self._clients.get(host, 0) >= DASH_PER_CLIENT) or not self._slots.acquire(blocking=False):
+            if capped and (self._clients.get(host, 0) >= DASH_PER_CLIENT
+                           or self._remote >= DASH_CONNECTIONS - DASH_LOCAL_SLOTS):
+                return False
+            if not self._slots.acquire(blocking=False):
                 return False
             self._clients[host] = self._clients.get(host, 0) + 1
+            self._remote += capped
             return True
 
     def _leave(self, client_address):
@@ -2005,6 +3077,7 @@ class DashboardServer(http.server.ThreadingHTTPServer):
             self._clients[host] -= 1
             if not self._clients[host]:
                 del self._clients[host]
+            self._remote -= host != "::1" and not host.startswith("127.")
             self._slots.release()
 
     def process_request(self, request, client_address):
@@ -2045,6 +3118,203 @@ class DashboardServer(http.server.ThreadingHTTPServer):
         if self._thread is not None:
             self.shutdown()
         self.server_close()
+
+
+
+class Dashboard:
+    """The dashboard's server with its status, log and settings. It serves on this device, or on
+    every interface with a token in the URL; a switch keeps the port, both tokens and the settings."""
+
+    def __init__(self, feed, port=DASH_PORT, address=None, sender=None, up=None, poll=None, out=None,
+                 settings=None, path=None, tui=None, clock=time.monotonic, saved=None):
+        """`settings` are this run's, `saved` what the settings file held: a change on the page
+        saves only its own keys over `saved`, so a command-line switch stays with its run."""
+        self.feed, self.port, self.address = feed, port, address
+        self.sender, self.up, self.poll, self.out, self.tui = sender, up, poll, out, tui
+        self.settings = dict({"speed_unit": "kmh", "temp_unit": "c", "lan": False, "forward": []},
+                             **(settings or {}))
+        self.saved = dict(saved or {})
+        self.path = path
+        self.view_token = secrets.token_urlsafe(16)
+        self.run_token = secrets.token_urlsafe(16)    # only the page served to loopback holds it
+        self.server = None
+        self._lock = threading.Lock()
+        self._switching = threading.Lock()    # one network switch at a time
+        self._wanted = False                  # the network state last asked for
+        self._closed = False
+        self._clock = clock
+        self._started = clock()
+
+    def serve(self, lan):
+        """Serve on the network or on this device only; OSError when the port cannot be had."""
+        if lan:
+            server = DashboardServer(self.feed, "0.0.0.0", self.port, token=self.view_token, address=self.address)
+        else:
+            server = DashboardServer(self.feed, port=self.port)
+        server.app = self
+        self.port = server.server_address[1]
+        server.start()
+        self.server = server
+
+    def start(self, lan):
+        """Serve the page at the start of a run, on this device when the network one cannot be had;
+        False, with a plain line, when no page can be served."""
+        try:
+            self.serve(lan)
+        except OSError as exc:
+            if lan:
+                _say("dashboard on the network off: cannot serve on port %d (%s)" % (self.port, exc))
+                _tell("The dashboard cannot open for phones and tablets: another app uses port %d" % self.port)
+                return self.start(False)
+            _say("dashboard off: cannot serve on port %d (%s)" % (self.port, exc))
+            _tell("The dashboard cannot start: another app uses port %d" % self.port)
+            return False
+        self.settings["lan"] = self._wanted = lan
+        _tell("dashboard: http://127.0.0.1:%d/" % self.port)
+        if lan:
+            _tell("dashboard on the network: " + self.lan_url())
+        return True
+
+    def lan_url(self):
+        server = self.server
+        if server is None or server.token is None:
+            return None
+        return _lan_url(server.address, server.server_address[1], server.token)
+
+    def switch_lan(self, on):
+        """Serve on the network or on this device only from now on; True when it serves as asked.
+        A port that stays taken leaves it serving as before."""
+        old = self.server
+        if old is not None and (old.token is not None) == on:
+            return True
+        if old is not None:
+            old.close()
+        error = None
+        for _ in range(SWAP_TRIES):
+            try:
+                self.serve(on)
+                return True
+            except OSError as exc:
+                error = exc
+                time.sleep(0.1)
+        _say("dashboard: cannot serve %s on port %d (%s)" % ("on the network" if on else "on this device",
+                                                             self.port, error))
+        try:
+            self.serve(not on)
+        except OSError as exc:
+            self.server = None
+            _say("dashboard off: cannot serve on port %d (%s)" % (self.port, exc))
+            _tell("The dashboard stopped: another app took port %d" % self.port)
+        return False
+
+    def _switch(self):
+        with self._switching:
+            if self._closed:
+                return
+            with self._lock:
+                on = self._wanted
+            ok = self.switch_lan(on)
+            url = self.lan_url()
+            with self._lock:
+                self.settings["lan"] = url is not None
+                if not ok:
+                    self._wanted = url is not None
+                self._save({"lan": url is not None})
+        if not ok:
+            _tell("The dashboard cannot open for phones and tablets: another app uses port %d" % self.port
+                  if on else "The dashboard stays on the network: port %d does not come free" % self.port)
+        elif on:
+            _tell("dashboard on the network: " + url)
+        else:
+            _tell("dashboard on the network: off")
+
+    def close(self):
+        with self._switching:
+            self._closed = True
+            if self.server is not None:
+                self.server.close()
+
+    def log(self):
+        return (self.out or _out).lines()
+
+    def status(self):
+        rc = self.poll.view() if self.poll is not None else {
+            "state": "unknown", "entry": "", "since_s": int(self._clock() - self._started)}
+        url = self.lan_url()
+        return {"mode": "event" if getattr(self.up, "uploads", True) else "practice", "race_control": rc,
+                "playstation": self.sender.link_view(), "upload": self.up.view(),
+                "forward": self.sender.forward_view(), "lan": {"on": url is not None, "url": url},
+                "speed_unit": self.settings["speed_unit"], "temp_unit": self.settings["temp_unit"],
+                "version": VERSION}
+
+    def settings_view(self):
+        with self._lock:
+            return {"speed_unit": self.settings["speed_unit"], "temp_unit": self.settings["temp_unit"],
+                    "lan": self.settings["lan"],
+                    "forward": list(self.settings["forward"]), "token": self.run_token}
+
+    def _save(self, changes):
+        self.saved.update(changes)
+        try:
+            save_settings(self.path, self.saved)
+        except (OSError, TypeError) as exc:
+            _say("settings not saved to %s: %s" % (self.path, exc))
+            _tell("The settings apply to this run but could not be saved")
+
+    def apply(self, doc):
+        """Check and apply a settings change from the page: (status, answer, then), where `then`
+        runs once the answer is sent. A 400 answer is a plain message and changes nothing."""
+        if not isinstance(doc, dict):
+            return 400, "send the settings as a JSON object", None
+        if "speed_unit" in doc and doc["speed_unit"] not in SPEED_UNITS:
+            return 400, "the speed unit is kmh or mph", None
+        if "temp_unit" in doc and doc["temp_unit"] not in TEMP_UNITS:
+            return 400, "the temperature unit is c or f", None
+        if "lan" in doc and not isinstance(doc["lan"], bool):
+            return 400, "lan is true or false", None
+        prepared = None
+        if "forward" in doc:
+            forward = doc["forward"]
+            if (not isinstance(forward, list) or len(forward) > MAX_FORWARD
+                    or not all(isinstance(v, str) for v in forward)):
+                return 400, "send to up to %d apps, each as HOST:PORT" % MAX_FORWARD, None
+            targets = []
+            for value in forward:
+                try:
+                    targets.append(_hostport(value))
+                except argparse.ArgumentTypeError:
+                    return 400, "%s is not an app address: use HOST:PORT, for example 127.0.0.1:20777" % value, None
+            with self._lock:
+                same = [_target(t) for t in targets] == self.settings["forward"]
+            if not same:
+                if targets and self.sender.listen is not None:
+                    return 400, ("the sender reads another app's packets (--listen), so it sends to no "
+                                 "other app"), None
+                try:
+                    prepared = self.sender.prepare_forward(targets)   # name lookups, outside the lock
+                except ValueError as exc:
+                    return 400, str(exc), None
+        with self._lock:
+            changes = {}
+            if prepared is not None:
+                self.sender.install_forward(prepared)
+                self.settings["forward"] = [_target(t) for t in self.sender.forward]
+                _say("forward: " + (", ".join(self.settings["forward"]) or "none"))
+            if "forward" in doc:
+                changes["forward"] = list(self.settings["forward"])
+            for key in ("speed_unit", "temp_unit"):
+                if key in doc:
+                    self.settings[key] = changes[key] = doc[key]
+            if self.tui is not None:
+                self.tui.speed_unit, self.tui.temp_unit = self.settings["speed_unit"], self.settings["temp_unit"]
+            then = None
+            if "lan" in doc:
+                lan = doc["lan"]
+                if lan != (self.lan_url() is not None) or lan != self._wanted:
+                    then = threading.Thread(target=self._switch, name="dashboard-switch", daemon=True).start
+                self.settings["lan"] = self._wanted = changes["lan"] = lan
+            self._save(changes)
+        return 200, self.settings_view(), then
 
 
 TUI_FRAME_S = 0.5
@@ -2207,14 +3477,14 @@ def _terminal_size():
 class Tui:
     """The full-screen terminal dashboard: fixed cells rewritten in place on the alternate screen."""
 
-    def __init__(self, out, size_fn=None, units="metric", utf8=True, keys_fd=None,
+    def __init__(self, out, size_fn=None, speed_unit="kmh", temp_unit="c", utf8=True, keys_fd=None,
                  restore_console=None, clock=time.monotonic):
         self.out = out
         self.keys_fd = keys_fd
         self.restore_console = restore_console
         self.clock = clock
         self.size_fn = size_fn or _terminal_size
-        self.imperial = units == "imperial"
+        self.speed_unit, self.temp_unit = speed_unit, temp_unit
         self.utf8 = utf8
         self.box = _TUI_BOX[bool(utf8)]
         self._messages = collections.deque(maxlen=20)
@@ -2269,8 +3539,8 @@ class Tui:
         c = _num(c)
         if c is None:
             return "--"
-        return "%d%s" % (round(c * 9 / 5 + 32 if self.imperial else c),
-                         ("\u00b0" if self.utf8 else "") + ("F" if self.imperial else "C"))
+        f = self.temp_unit == "f"
+        return "%d%s" % (round(c * 9 / 5 + 32 if f else c), ("\u00b0" if self.utf8 else "") + ("F" if f else "C"))
 
     def _big(self, text):
         """The text in TUI_FONT as five rows, or None when a character has no glyph."""
@@ -2284,7 +3554,7 @@ class Tui:
         speed, 2 also the large delta."""
         L = TUI_LABEL
         speed = _num(s.get("speed_mps"))
-        speed = "--" if speed is None else "%d" % round(max(0.0, speed) * (2.2369363 if self.imperial else 3.6))
+        speed = "--" if speed is None else "%d" % round(max(0.0, speed) * (2.2369363 if self.speed_unit == "mph" else 3.6))
         gear = _num(s.get("gear"))
         gear = "--" if gear is None else ("N" if gear == 0 else "%d" % gear)
         delta = _num(s.get("delta_s"))
@@ -2307,7 +3577,7 @@ class Tui:
         lap = "--" if lap is None or lap < 0 else "%d" % lap + ("/%d" % total if total else "")
         blocks = {
             "gear": self._spread([("GEAR ", L), (gear, None)],
-                                 [(speed, None), (" mph" if self.imperial else " km/h", L)], width),
+                                 [(speed, None), (" mph" if self.speed_unit == "mph" else " km/h", L)], width),
             "delta": self._spread([("DELTA ", L), (dtext, dcol)],
                                   [("REF ", L), (_lap_text(s.get("ref_s")), None)], width),
             "tyres": self._spread(tyre(0, "FL"), tyre(1, "FR"), width) + self._spread(tyre(2, "RL"), tyre(3, "RR"), width),
@@ -2530,15 +3800,16 @@ class Sender:
 
     def __init__(self, uploader, console=None, listen=None, forward=None, bind=None,
                  console_port=CONSOLE_PORT, receive_port=RECEIVE_PORT, say=_say,
-                 clock=time.monotonic):
+                 clock=time.monotonic, tell=_quiet):
         self.up = uploader
         self.dash = None
         self.console = console
         self._pinned = console is not None        # --console: never searched again
         self.listen = listen
         self.forward, self._fwd, self.forward_stats, self._fwd_warned = [], {}, {}, set()
+        self._fwd_ok, self._fwd_lock = {}, threading.Lock()
         self.console_port = console_port
-        self.say = say
+        self.say, self.tell = say, tell
         self.clock = clock
         port = listen if listen is not None else receive_port
         self.sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
@@ -2564,6 +3835,8 @@ class Sender:
         uploader.extra_stats = lambda: dict(self.stats)
         self._last_rx = None
         self._quiet = False
+        self._lost = False
+        self.rate_hz = 0.0
         self.heartbeat_failed = 0
         self.first_rx = None            # (clock, received) at the first packet
         self._search_hinted = False
@@ -2638,41 +3911,50 @@ class Sender:
         if self._quiet:
             self.say("packets again after %.1f s" % (now - self._last_rx))
             self._quiet = False
+        if self._last_rx is None or self._lost:
+            self._lost = False
+            self.tell("PlayStation found, telemetry arrives" if self.listen is None
+                      else "Telemetry arrives from the other app")
         self._last_rx = now
         self.stats["received"] += 1
         self.up.put(data)
         if self.dash is not None:
             self.dash.offer(data)
-        for target, sock in self._fwd.items():
-            try:
-                sock.send(data)
+        with self._fwd_lock:
+            for target, sock in self._fwd.items():
                 try:
-                    sock.recv(2048)    # Windows reports a closed port's ICMP error on a receive
-                except (BlockingIOError, InterruptedError):
-                    pass  # nothing pending: the normal case
-            except OSError as exc:
-                self.forward_stats[target]["failed"] += 1
-                if target not in self._fwd_warned:
-                    self._fwd_warned.add(target)
-                    self.say("forward to %s failed: %s (the relay and the other apps still get "
-                             "everything)" % (_target(target), exc))
-                continue
-            self.forward_stats[target]["sent"] += 1
-            self.stats["forwarded"] += 1
+                    sock.send(data)
+                    try:
+                        sock.recv(2048)    # Windows reports a closed port's ICMP error on a receive
+                    except (BlockingIOError, InterruptedError):
+                        pass  # nothing pending: the normal case
+                except OSError as exc:
+                    self.forward_stats[target]["failed"] += 1
+                    self._fwd_ok[target] = False
+                    if target not in self._fwd_warned:
+                        self._fwd_warned.add(target)
+                        self.say("forward to %s failed: %s (the relay and the other apps still get "
+                                 "everything)" % (_target(target), exc))
+                    continue
+                self.forward_stats[target]["sent"] += 1
+                self._fwd_ok[target] = True
+                self.stats["forwarded"] += 1
         return True
 
-    def _open_forward(self, targets):
+    @staticmethod
+    def _prepare_forward(targets):
         """One socket per app, resolved once and connected, so a closed app's port shows as
-        failed sends and its ICMP error never reaches another app."""
-        seen = {}
+        failed sends and its ICMP error never reaches another app. Also returns the targets
+        left out, with the detail and, for an error, a plain reason."""
+        seen, fwd, skipped = {}, {}, []
         for target in targets:
             try:
                 addr = _resolve(*target)
             except OSError as exc:
-                self.say("forward to %s skipped: %s" % (_target(target), exc))
+                skipped.append((target, str(exc), "no device answers to that name"))
                 continue
             if addr in seen:
-                self.say("forward to %s skipped: the same app as %s" % (_target(target), _target(seen[addr])))
+                skipped.append((target, "the same app as %s" % _target(seen[addr]), None))
                 continue
             sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
             sock.setblocking(False)
@@ -2680,12 +3962,58 @@ class Sender:
                 sock.connect(addr)
             except OSError as exc:
                 sock.close()
-                self.say("forward to %s skipped: %s" % (_target(target), exc))
+                skipped.append((target, str(exc), "this device cannot reach it"))
                 continue
             seen[addr] = target
-            self.forward.append(target)
-            self._fwd[target] = sock
-            self.forward_stats[target] = {"sent": 0, "failed": 0}
+            fwd[target] = sock
+        return fwd, skipped
+
+    def _install_forward(self, fwd):
+        with self._fwd_lock:
+            old = self._fwd
+            self.forward, self._fwd = list(fwd), fwd
+            self.forward_stats = {t: {"sent": 0, "failed": 0} for t in fwd}
+            self._fwd_ok, self._fwd_warned = {}, set()
+            for sock in old.values():
+                sock.close()
+
+    def _open_forward(self, targets):
+        fwd, skipped = self._prepare_forward(targets)
+        for target, why, plain in skipped:
+            self.say("forward to %s skipped: %s" % (_target(target), why))
+            if plain:
+                self.tell("Sending to the app at %s is skipped: %s" % (_target(target), plain))
+        self._install_forward(fwd)
+
+    def prepare_forward(self, targets):
+        """The sockets for these apps, for install_forward; ValueError in plain words when one of
+        them cannot be reached. Looks the names up, so it may take a while."""
+        fwd, skipped = self._prepare_forward(targets)
+        failed = [(t, plain) for t, _why, plain in skipped if plain]
+        if failed:
+            for sock in fwd.values():
+                sock.close()
+            raise ValueError("Cannot send to the app at %s: %s" % (_target(failed[0][0]), failed[0][1]))
+        return fwd
+
+    def install_forward(self, fwd):
+        """Pass the packets to the apps prepare_forward opened from now on."""
+        self._install_forward(fwd)
+
+    def set_forward(self, targets):
+        """Pass the packets to these apps from now on; ValueError in plain words, and no change,
+        when one of them cannot be reached."""
+        self._install_forward(self.prepare_forward(targets))
+
+    def forward_view(self):
+        with self._fwd_lock:
+            return [{"target": _target(t), "ok": self._fwd_ok.get(t, True)} for t in self.forward]
+
+    def link_view(self):
+        """The PlayStation link for the dashboard's status bar."""
+        last = self._last_rx
+        state = "searching" if last is None else "receiving" if self.clock() - last < QUIET_S else "quiet"
+        return {"state": state, "rate_hz": round(self.rate_hz, 1), "address_known": self.console is not None}
 
     def forward_summary(self):
         """One "HOST:PORT sent N, failed M" part per forward target."""
@@ -2693,8 +4021,9 @@ class Sender:
                          for t, c in self.forward_stats.items())
 
     def close(self):
-        for sock in [self.sock, *self._fwd.values()]:
-            sock.close()
+        with self._fwd_lock:
+            for sock in [self.sock, *self._fwd.values()]:
+                sock.close()
 
     def check_relatch(self):
         """Search the console again when a discovered one stays silent (new IP)."""
@@ -2710,12 +4039,16 @@ class Sender:
             self._quiet = True
             self.stats["interruptions"] += 1
             self.say("no packets from the console for %.0f s (menu, replay or network?)" % QUIET_S)
+        if self._last_rx is not None and not self._lost and self.clock() - self._last_rx >= LOST_S:
+            self._lost = True
+            self.tell("PlayStation lost: no telemetry for %.0f s (menu, replay or network?)" % LOST_S
+                      if self.listen is None else "No telemetry from the other app for %.0f s" % LOST_S)
 
     def run(self, stop, duration=None, status=True):
         started = self.clock()
         next_beat, next_status = started, started + STATUS_EVERY_S
         hinted = False
-        rx_mark = (started, 0)
+        rx_mark = rate_mark = (started, 0)
         while not stop.is_set():
             now = self.clock()
             if duration is not None and now - started >= duration:
@@ -2728,8 +4061,12 @@ class Sender:
                 hinted = True
                 self.say("no console found: pass --console <PlayStation IP> and allow "
                          "inbound UDP %d in the firewall" % self.sock.getsockname()[1])
+                self.tell("PlayStation not found yet: start a session in GT7 (on track or in the pits)")
             if self.receive_once() and self.first_rx is None:
                 self.first_rx = (self.clock(), self.stats["received"])
+            if now - rate_mark[0] >= 1.0:
+                self.rate_hz = (self.stats["received"] - rate_mark[1]) / (now - rate_mark[0])
+                rate_mark = (now, self.stats["received"])
             self.check_quiet()
             self.check_relatch()
             if status and now >= next_status:
@@ -2824,51 +4161,63 @@ def _hostport(value):
     return (host or "127.0.0.1", port)
 
 
-def _start_dashboard(args, up, sender, tui=False):
-    """The dashboard's feed and server, or (None, None) when it is off or cannot serve;
+def _start_dashboard(args, up, sender, settings, path, poll=None, tui=None, saved=None):
+    """The dashboard's feed and its Dashboard, or (None, None) when it is off or cannot serve;
     the TUI keeps the feed running without the page."""
-    if args.no_dashboard and not tui:
+    if args.no_dashboard and tui is None:
         return None, None
-    feed, server = DashboardFeed(up), None
+    feed, dash = DashboardFeed(up), None
     if not args.no_dashboard:
-        try:
-            if args.dashboard_lan:
-                server = DashboardServer(feed, "0.0.0.0", args.dashboard_port, token=secrets.token_urlsafe(16),
-                                         address=args.bind or default_bind(args.console))
-            else:
-                server = DashboardServer(feed, port=args.dashboard_port)
-        except OSError as exc:
-            _say("dashboard off: cannot serve on port %d (%s)" % (args.dashboard_port, exc))
-            if not tui:
+        dash = Dashboard(feed, args.dashboard_port, address=args.bind or default_bind(args.console),
+                         sender=sender, up=up, poll=poll, out=_out, settings=settings, path=path, tui=tui,
+                         saved=saved)
+        if not dash.start(settings["lan"]):
+            dash = None
+            if tui is None:
                 return None, None
     feed.start()
     sender.dash = feed
-    if server is not None:
-        url = server.start()
-        _say("dashboard: http://127.0.0.1:%d/" % server.server_address[1])
-        if args.dashboard_lan:
-            _say("dashboard on the network: " + url)
-    return feed, server
+    return feed, dash
 
 
-def _open_tui(units):
+def _hold_after_end(poll, until):
+    """The broadcast ended this code: keep the dashboard and the Race Control state until Ctrl+C
+    (or `until`, the end of --duration), so the page shows why."""
+    _tell("Nothing goes to the broadcast any more. Register again on the invite page and run its new "
+          "command. The dashboard stays open until you press Ctrl+C")
+    if poll is not None:
+        poll.poll_once()
+    while until is None or time.monotonic() < until:
+        time.sleep(0.2)
+
+
+def _wants_browser(args, tui):
+    if tui is not None or args.no_browser:
+        return False
+    try:
+        return sys.stdout.isatty()
+    except (AttributeError, ValueError):
+        return False
+
+
+def _open_tui(speed_unit="kmh", temp_unit="c"):
     """The terminal dashboard on stdout, or None with a hint when stdout cannot show it."""
     try:
         tty = sys.stdout.isatty()
     except (AttributeError, ValueError):
         tty = False
     if not tty:
-        _say("--tui needs a terminal: stdout is not one, so the sender prints status lines")
+        _tell("--tui needs a terminal: stdout is not one, so the sender prints status lines")
         return None
     restore = _enable_vt()
     if restore is None:
-        _say("--tui off: this console does not take VT sequences, so the sender prints status lines")
+        _tell("--tui off: this console does not take VT sequences, so the sender prints status lines")
         return None
     try:
         keys = sys.stdin.fileno() if sys.stdin.isatty() else None
     except (AttributeError, OSError, ValueError):
         keys = None
-    tui = Tui(sys.stdout, units=units, utf8=_draws_utf8(sys.stdout), keys_fd=keys, restore_console=restore)
+    tui = Tui(sys.stdout, speed_unit=speed_unit, temp_unit=temp_unit, utf8=_draws_utf8(sys.stdout), keys_fd=keys, restore_console=restore)
     atexit.register(tui.stop)
     return tui
 
@@ -2907,8 +4256,8 @@ def main(argv=None):
     parser.add_argument("--key", help="maintainer probe only: the probe key")
     parser.add_argument("--name", help="maintainer probe only: up to 32 ASCII letters, "
                                        "digits, spaces, _ . -")
-    parser.add_argument("--console", help="PlayStation IP: needed on an iPhone, elsewhere "
-                                          "when discovery does not find it")
+    parser.add_argument("--console", help="PlayStation IP, only when the sender does not find "
+                                          "it by itself")
     parser.add_argument("--forward", type=_hostport, metavar="HOST:PORT", action="append",
                         help="also pass every packet to this app (SimHub, GT Race Engineer, "
                              "a dashboard on another device); repeat for several apps")
@@ -2930,9 +4279,28 @@ def main(argv=None):
     parser.add_argument("--tui", action="store_true",
                         help="show the dashboard full screen in this terminal (a-Shell, Termux, "
                              "Windows Terminal)")
-    parser.add_argument("--units", choices=("metric", "imperial"), default="metric",
-                        help="units of the terminal dashboard: km/h and C, or mph and F (default metric)")
+    parser.add_argument("--units", choices=UNITS,
+                        help="units of the dashboards: km/h and C, or mph and F (default metric, "
+                             "or the saved setting)")
+    parser.add_argument("--speed-unit", choices=SPEED_UNITS,
+                        help="speed in km/h or mph, over --units and the saved setting")
+    parser.add_argument("--temp-unit", choices=TEMP_UNITS,
+                        help="temperature in C or F, over --units and the saved setting")
+    parser.add_argument("--no-browser", action="store_true",
+                        help="do not open the dashboard in the browser at start")
+    parser.add_argument("--verbose", action="store_true",
+                        help="print every message, with addresses, counts and errors, not only the plain lines")
     args = parser.parse_args(argv)
+    global _out
+    prev, _out = _out, Output(verbose=args.verbose or args.check)
+    try:
+        return _main(parser, args)
+    finally:
+        _out = prev
+
+
+def _main(parser, args):
+    global _say_sink
     if args.tui and args.check:
         parser.error("--tui and --check do not combine: the check prints its own result")
     if args.listen is not None and args.forward is not None:
@@ -2941,6 +4309,25 @@ def main(argv=None):
         parser.error("--no-dashboard and --dashboard-lan do not combine")
     if not 0 <= args.dashboard_port <= 65535:
         parser.error("--dashboard-port takes a port 0-65535")
+    path = settings_path()
+    saved = load_settings(path)
+    unit_set = UNIT_SETS.get(args.units, (None, None))
+    speed_unit = args.speed_unit or unit_set[0] or saved.get("speed_unit") or "kmh"
+    temp_unit = args.temp_unit or unit_set[1] or saved.get("temp_unit") or "c"
+    forward = args.forward
+    if forward is None and saved.get("forward"):
+        if args.listen is not None:
+            _say("saved forward targets are off: --listen reads another app's packets")
+        else:
+            forward = []
+            for value in saved["forward"]:
+                try:
+                    forward.append(_hostport(value))
+                except argparse.ArgumentTypeError:
+                    _say("saved forward target %r skipped: not HOST:PORT" % value)
+                    _tell("The saved app address %s is not valid, so it is skipped" % value)
+    lan = args.dashboard_lan or (saved.get("lan", False) and not args.no_dashboard)
+    tell = _quiet if args.check else _tell
     practice = not any((args.url, args.code, args.key, args.name, args.check))
     if practice:
         if args.no_dashboard and not args.tui:
@@ -2953,21 +4340,23 @@ def main(argv=None):
         if args.code:
             if args.key or args.name:
                 parser.error("--code already names you: leave out --key and --name")
-            up = Uploader(args.url, code=args.code)
+            up = Uploader(args.url, code=args.code, tell=tell)
         else:
             if not args.key or not args.name:
                 parser.error("pass --code from the invite page (or --key and --name for a probe)")
             if not NAME.match(args.name):
                 parser.error("--name takes up to 32 ASCII letters, digits, spaces, _ . -")
-            up = Uploader(args.url, args.key, args.name)
+            up = Uploader(args.url, args.key, args.name, tell=tell)
     try:
-        sender = Sender(up, console=args.console, listen=args.listen, forward=args.forward,
+        sender = Sender(up, console=args.console, listen=args.listen, forward=forward,
                         bind=args.bind, console_port=args.console_port,
-                        receive_port=args.receive_port)
+                        receive_port=args.receive_port, tell=tell)
     except OSError as exc:
         port = args.listen if args.listen is not None else args.receive_port
         _say(f"cannot receive on UDP {port}: {exc}. Another app on this device may own "
              "the port: use --listen with its forwarding, or run the sender on another device")
+        tell("The sender cannot start: this device is on no network" if "no network interface" in str(exc)
+             else "The sender cannot start: another app on this device uses UDP port %d" % port)
         if args.check:
             _say("RESULT: FAIL (receive)")
             return 1
@@ -2979,32 +4368,44 @@ def main(argv=None):
             return 1
         finally:
             sender.close()
-    global _say_sink
-    tui = _say_sink = _open_tui(args.units) if args.tui else None
-    feed, server = _start_dashboard(args, up, sender, tui=tui is not None)
-    stop = threading.Event()
+    tui = _say_sink = _open_tui(speed_unit, temp_unit) if args.tui else None
+    ingest_status = status_url(args.url) if args.code else None
+    poll = RaceControlPoll(ingest_status, args.code, up) if ingest_status else None
+    settings = {"speed_unit": speed_unit, "temp_unit": temp_unit, "lan": lan, "forward": [_target(t) for t in sender.forward]}
+    feed, dash = _start_dashboard(args, up, sender, settings, path, poll=poll, tui=tui, saved=saved)
+    stop, closing = threading.Event(), threading.Event()   # closing ends the Race Control poll
     poster = None
     if practice:
-        _say("practice: no upload%s" % (" (listening, no heartbeat)" if args.listen is not None else ""))
+        _tell("practice: no upload, nothing goes to the broadcast. Press Ctrl+C to stop")
+        if args.listen is not None:
+            _say("listening on UDP %d, no heartbeat" % args.listen)
     else:
         poster = threading.Thread(target=up.run, args=(stop,), daemon=True)
         poster.start()
         _say("sending %sto %s%s" % ("as %r " % args.name if args.name else "", args.url,
                                          " (listening, no heartbeat)" if args.listen is not None else ""))
+        _tell("started: press Ctrl+C to stop")
+    if poll is not None:
+        threading.Thread(target=poll.run, args=(closing,), name="race-control", daemon=True).start()
+    if dash is not None and _wants_browser(args, tui):
+        _open_url("http://127.0.0.1:%d/" % dash.port)
     tui_stop, signals = threading.Event(), {}
     try:
         if tui is not None:
             signals = _exit_on_signals()
             tui.start()
             tui.follow(feed.snapshot, tui_stop, busy=lambda: up.queued() > MAX_BATCH)
+        started = time.monotonic()
         try:
             sender.run(stop, duration=args.duration, status=tui is None)
+            if getattr(up, "ended", None) and dash is not None:
+                _hold_after_end(poll, None if args.duration is None else started + args.duration)
         except KeyboardInterrupt:
             stop.set()
         try:
             if poster is not None:
                 if tui is not None:
-                    _say("stopping: sending the last packets")
+                    _tell("stopping: sending the last packets")
                 if not flush(up, poster):
                     _say("the last upload still runs: packets still queued are not sent")
         except KeyboardInterrupt:
@@ -3013,16 +4414,18 @@ def main(argv=None):
         for signum in signals:
             signal.signal(signum, signal.SIG_IGN)
         stop.set()
+        closing.set()
         tui_stop.set()
         if tui is not None:
             tui.stop()
             _say_sink = None
-        if server is not None:
-            server.close()
+        if dash is not None:
+            dash.close()
         if feed is not None:
             feed.stop()
         sender.close()
         _restore_signals(signals)
+    _tell("stopped")
     if practice:
         _say("stopped: received %d" % sender.stats["received"])
     else:

@@ -200,7 +200,7 @@ def t_the_lap_counter_reads_0_on_the_grid_and_steps_at_the_line():
     assert wire.last("c0s0")["last_ms"] == -1, "no lap time before a complete lap"
     assert run(f, wire, 60.0, lambda: wire.last("c0s0")["lap"] == 2), "the second crossing starts lap 2"
     first_ms = wire.last("c0s0")["last_ms"]
-    assert first_ms > 0 and wire.last("c0s0")["best_ms"] == -1, "GT7 marks lap 1 red: no best lap"
+    assert first_ms > 0 and wire.last("c0s0")["best_ms"] == -1, "GT7 marks lap 1 of a standing start red: no best lap"
     assert run(f, wire, 60.0, lambda: wire.last("c0s0")["lap"] == 3), "the third crossing starts lap 3"
     lap_ms = wire.last("c0s0")["last_ms"]
     pace = f.car(TEAMS[0]).base
@@ -210,6 +210,25 @@ def t_the_lap_counter_reads_0_on_the_grid_and_steps_at_the_line():
     assert wire.last("c0s0")["best_ms"] == min(lap_ms, wire.last("c0s0")["last_ms"]), "the best lap is the quicker one"
     pids = [s["pid"] for s in wire.samples["c0s0"]]
     assert pids == sorted(set(pids)), "packet ids rise, one per packet"
+
+
+def t_after_a_flying_start_lap_1_is_a_valid_best_lap():
+    wire = Wire()
+    f = drive.Field(drive.trace(drive.synthetic_path(LENGTH)), wire, seed=7, start="flying")
+    f.add(TEAMS[0], ["D0S0"])
+    f.set_code(TEAMS[0], 0, "c0s0")
+    f.start()
+    car = f.car(TEAMS[0])
+    assert car.v == car.pace, "a flying start leaves the grid at racing speed"
+    assert run(f, wire, 60.0, lambda: wire.last("c0s0")["lap"] == 2), "the second crossing starts lap 2"
+    lap_1 = wire.last("c0s0")["last_ms"]
+    assert lap_1 > 0 and wire.last("c0s0")["best_ms"] == lap_1, "GT7 takes lap 1 of a flying start as best lap"
+    fails = None
+    try:
+        drive.Field(drive.trace(drive.synthetic_path(LENGTH)), wire, start="rolling")
+    except ValueError as exc:
+        fails = exc
+    assert fails is not None and "standing or flying" in str(fails), fails
 
 
 def t_gt7_positions_are_opt_in_and_follow_the_running_order():

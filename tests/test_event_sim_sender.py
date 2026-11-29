@@ -16,9 +16,12 @@ ROOT = os.path.dirname(HERE)
 SIM = os.path.join(ROOT, "tools", "event-sim")
 for _p in (SIM, os.path.join(SIM, "fakes"), os.path.join(ROOT, "src", "scripts")):
     sys.path.insert(0, _p)
+import drive  # noqa: E402
 import engine  # noqa: E402
 import gt7_recording  # noqa: E402
+import race_distance  # noqa: E402
 import roles  # noqa: E402
+import telemetry_probe  # noqa: E402
 
 os.environ.pop("RACECAST_SIM_GT7_REPLAY", None)   # the tests replay the synthetic lap
 REG = roles.default_registry()
@@ -68,8 +71,9 @@ def screen(role, name):
     return "\n".join(role.terms[name].page.screen.text())
 
 
-def role_with(event=None, codes=None):
-    ctx = engine.RunContext(urls={"relay": BASE}, event=dict({"track_length_m": 1200}, **(event or {})))
+def role_with(event=None, codes=None, trace=None):
+    ctx = engine.RunContext(urls={"relay": BASE}, event=dict({"track_length_m": 1200}, **(event or {})),
+                            track_trace=trace)
     ctx.driver_codes.update(codes or {})
     role = sender.SenderRole(ctx, "sender")
     role.open()
@@ -82,7 +86,7 @@ def children(role):
 
 def t_the_role_kinds_are_registered():
     assert {"sender", "terminal", "dashboard"} <= set(REG), sorted(REG)
-    assert set(REG["sender"].action_names()) == {"ps5", "start", "sink", "check", "keys", "stop"}
+    assert set(REG["sender"].action_names()) == {"ps5", "session", "start", "sink", "check", "keys", "stop"}
     assert REG["terminal"].recorded and REG["dashboard"].recorded, "the film records both page kinds"
 
 
@@ -130,13 +134,11 @@ def t_the_sender_always_names_loopback_and_takes_the_code_in_event_mode():
     assert practice[practice.index("--receive-port") + 1] == "40002"
     assert practice[practice.index("--dashboard-port") + 1] == "40003"
     assert "--url" not in practice and "--code" not in practice, "practice uploads nothing"
-    full = sender.sender_argv(40001, 40002, 40003, url=BASE + "/console/drive/ingest", code="D1:a.b",
-                              tui=True, lan=True, forward=40004, units="imperial")
+    full = sender.sender_argv(40001, 40002, 40003, url=BASE + "/console/drive/ingest", code="D1:a.b", tui=True)
     assert full[full.index("--url") + 1] == BASE + "/console/drive/ingest"
     assert full[full.index("--code") + 1] == "D1:a.b"
-    assert full[full.index("--forward") + 1] == "127.0.0.1:40004"
-    assert full[full.index("--units") + 1] == "imperial"
-    assert "--tui" in full and "--dashboard-lan" in full
+    assert "--tui" in full and "--no-browser" in full
+    assert not {"--dashboard-lan", "--forward", "--units"} & set(full), "settings come from the dashboard"
     check = sender.sender_argv(40001, 40002, None, url=BASE, code="D1:a.b", check=True)
     assert "--check" in check and "--dashboard-port" not in check
 
@@ -166,12 +168,22 @@ def t_the_dashboard_actions_refuse_what_the_page_does_not_offer_before_touching_
     fails(lambda: dash.act_settings({"speed": "knots"}), "kmh", "mph")
     fails(lambda: dash.act_settings({"temp": "k"}), "'c'", "'f'")
     fails(lambda: dash.act_settings({"hide": ["map"]}), "map", "trace")
+    fails(lambda: dash.act_settings({"lan": "yes"}), "args.lan", "true or false")
+    fails(lambda: dash.act_settings({"forward": "SimHub"}), "running sink", "SimHub")
+    fails(lambda: dash.act_settings({"speed": "mph", "back": 1}), "args.back")
+    fails(lambda: dash.act_view({"view": "settings"}), "'full'", "'log'")
+    fails(lambda: dash.act_open({"address": "10.0.0.5"}), "documentation address", "10.0.0.5")
+    fails(lambda: dash.act_open({"network": "yes"}), "args.network")
     assert dash.pg is None, "no page was opened"
+    assert sender.shown_address("192.0.2.10") == "192.0.2.10"
+    fails(lambda: sender.shown_address("192.168.1.20"), "documentation address")
 
 
-SCENARIO_CHAPTERS = ["Sign up", "Start and check", "Dashboard on the PC", "Tablet at the rig",
-                     "Only an iPhone", "Android", "Keep other apps", "Practice without an event",
-                     "On the broadcast"]
+SCENARIO_CHAPTERS = ["Get your command", "Run it", "The dashboard opens", "Full and Simple",
+                     "Speed and temperature", "Phone or tablet", "Send to another app", "The Log",
+                     "Only an iPhone", "Android", "Practice", "On the broadcast"]
+DECK = os.path.join(ROOT, "src", "docs", "slides", "telemetry-sender.html")
+CAPTION_WORDS = 12
 
 
 def _sender_scenario():
@@ -179,7 +191,11 @@ def _sender_scenario():
     return scenario.load(scenario.find("sender", os.path.join(SIM, "scenarios")), REG)
 
 
-def t_the_sender_scenario_tells_the_nine_chapters_of_the_story_in_order():
+def _step(scn, step_id):
+    return next(s for s in scn.steps if s.id == step_id)
+
+
+def t_the_sender_scenario_tells_the_decks_story_in_order():
     scn = _sender_scenario()
     opened = [s for s in scn.steps if s.chapter]
     assert [s.chapter for s in opened] == SCENARIO_CHAPTERS, [s.chapter for s in opened]
@@ -191,15 +207,70 @@ def t_the_sender_scenario_tells_the_nine_chapters_of_the_story_in_order():
     assert scn.event["track"] == "c2fd94", "the Grand Valley layout of the replay"
 
 
-def t_every_sender_caption_names_the_views_it_is_about():
+def t_every_sender_caption_is_short_and_names_the_views_it_is_about():
     scn = _sender_scenario()
     for s in scn.steps:
         if s.caption:
             assert s.focus, f"{s.id}: a terminal or dashboard view is on the stage only while a caption names it"
+            assert len(s.caption.split()) <= CAPTION_WORDS, f"{s.id}: a caption reads in one glance: {s.caption!r}"
     named = {v for s in scn.steps for v in s.focus or ()}
-    for view in ("terminal:PC", "dashboard:PC", "dashboard:Tablet", "terminal:iPhone", "dashboard:Android",
-                 "terminal:Termux", "terminal:SimHub", "viewer", "page:tower"):
+    for view in ("terminal:PC", "dashboard:PC", "dashboard:Phone", "dashboard:Portrait", "terminal:SimHub",
+                 "terminal:iPhone", "dashboard:Android", "terminal:Termux", "dashboard:Practice", "viewer",
+                 "page:tower"):
         assert view in named, f"no caption shows {view}"
+
+
+def t_every_sender_shot_is_an_image_of_the_deck():
+    with open(DECK, encoding="utf-8") as fh:
+        deck = set(re.findall(r'src="assets/img/(?:sender/)?([\w-]+)\.png"', fh.read()))
+    shots = {s.shot.name for s in _sender_scenario().steps if s.shot}
+    assert shots and shots <= deck, f"shots the deck does not use: {sorted(shots - deck)}"
+
+
+def t_the_sender_status_bar_goes_from_waiting_through_approved_to_live():
+    scn = _sender_scenario()
+    order = [s.id for s in scn.steps]
+    assert _step(scn, "ps5").args.get("session") is False, "the PS5 sends nothing before the race starts"
+    assert order.index("pc_start") < order.index("approve") < order.index("green") < order.index("session"), \
+        "the sender runs before Race Control approves, and GT7 sends only from the race start"
+    at = _step(scn, "session").at
+    assert (at.kind, at.ref, at.seconds) == ("after", "green", 0.0), f"the PS5's race starts with the field's: {at}"
+    rc = {sid: [e for e in _step(scn, sid).expect if "chips.rc" in e] for sid in ("dash_open", "approved", "live")}
+    for sid, word in (("dash_open", "Waiting"), ("approved", "Approved"), ("live", "Live")):
+        assert any(f"'Race Control: {word}'" in e for e in rc[sid]), f"{sid} checks the {word} chip: {rc[sid]}"
+    assert "page('dashboard:PC').chips.hint == 'Start a session in GT7'" in _step(scn, "approved").expect, \
+        "before the race GT7 sends nothing, and the bar says what to do"
+    assert "'PlayStation: ' not in page('dashboard:PC').chips.ps" in _step(scn, "live").expect
+
+
+def t_phones_show_in_landscape_with_one_upright_shot_and_their_own_terminals():
+    scn = _sender_scenario()
+    opens = {s.role: s.args for s in scn.steps if s.do == "open" and s.role.startswith(("dashboard:", "terminal:"))}
+    assert opens["dashboard:Phone"]["viewport"] == [844, 390] and opens["dashboard:Phone"]["mobile"] is True
+    assert opens["dashboard:Android"]["viewport"] == [915, 412] and opens["dashboard:Android"]["mobile"] is True
+    assert opens["dashboard:Portrait"]["viewport"] == [390, 844], "the one upright shot"
+    assert [r for r, a in opens.items() if a.get("viewport", [1, 0])[0] < a.get("viewport", [0, 1])[1]] \
+        == ["dashboard:Portrait"], "every other phone view is sideways"
+    starts = {s.args["name"]: s.args for s in scn.steps if s.role == "sender" and s.do == "start"}
+    assert starts["iPhone"]["tui"] is True and starts["iPhone"]["chrome"] == "phone"
+    assert starts["Termux"]["chrome"] == "phone" and not starts["Termux"].get("tui")
+    terminals = {s.role for s in scn.steps if s.role.startswith("terminal:") and s.do == "open"}
+    assert terminals == {"terminal:PC", "terminal:iPhone", "terminal:Termux", "terminal:Practice",
+                         "terminal:SimHub"}, f"a terminal shows only where the driver types: {sorted(terminals)}"
+    for args in starts.values():
+        assert not {"lan", "forward", "units"} & set(args), f"settings come from the dashboard: {args}"
+
+
+def t_the_field_takes_a_flying_start_like_the_recording():
+    scn = _sender_scenario()
+    assert _step(scn, "field").args.get("start") == "flying", \
+        "the recorded race had a flying start, so the field's lap 1 counts beside the driver's"
+    assert "field_laps" not in [s.id for s in scn.steps], "the tower needs no wait for the field's second lap"
+
+
+def t_the_sender_scenario_counts_the_drivers_laps_on_the_broadcast():
+    tower = _step(_sender_scenario(), "tower_shown")
+    assert "row(race.entries, 'entry', 'Falcon Engineering #66').laps > 0" in tower.expect, tower.expect
 
 
 def t_start_refuses_what_it_cannot_run_before_spawning():
@@ -211,7 +282,8 @@ def t_start_refuses_what_it_cannot_run_before_spawning():
         fails(lambda: role.do("start", {"mode": "practice"}), "name")
         fails(lambda: role.do("start", {"name": "PC", "mode": "event"}), "entry")
         fails(lambda: role.do("start", {"name": "PC", "mode": "event", "entry": "C #3"}), "C #3")
-        fails(lambda: role.do("start", {"name": "PC", "mode": "practice", "forward": True}), "sink")
+        fails(lambda: role.do("start", {"name": "PC", "mode": "practice", "chrome": "android"}), "'mac'", "'phone'")
+        fails(lambda: role.do("sink", {"name": "SimHub", "chrome": "android"}), "'phone'")
         fails(lambda: role.do("check", {"name": "PC", "entry": "C #3"}), "C #3")
         fails(lambda: role.do("keys", {"name": "PC", "text": "x"}), "no terminal 'PC'")
         fails(lambda: role.do("stop", {"name": "PC"}), "no terminal 'PC'")
@@ -237,25 +309,16 @@ def t_two_practice_senders_show_their_screens_and_dashboards_and_close_leaves_no
         ps5 = role.ps5
         out = role.do("start", {"name": "PC", "mode": "practice", "cols": 80, "rows": 24})
         assert out["started"] is True
-        role.do("start", {"name": "Tablet", "mode": "practice", "lan": True, "cols": 96, "rows": 36})
+        role.do("start", {"name": "Tablet", "mode": "practice", "cols": 96, "rows": 36, "chrome": "phone"})
         procs = children(role)
         until(lambda: "practice: no upload" in screen(role, "PC"), "practice line on the screen")
         status, body = get(ctx.url("term:PC") + "/screen")
         assert status == 200 and json.loads(body)["cols"] == 80
         until(lambda: data_ok(ctx.url("dash:PC")), "dashboard data from the first sender")
         until(lambda: data_ok(ctx.url("dash:Tablet")), "dashboard data from the second sender: one PS5 feeds both")
-        lan = ctx.url("dash:Tablet")
-        token = re.search(r"\?t=([A-Za-z0-9_-]+)$", lan)
-        assert lan.startswith("http://127.0.0.1:") and token, lan
-        port = lan.split(":")[2].split("/")[0]
-        away = f"192.0.2.10:{port}"
-        assert get(lan.replace("/?", "/data?"), host=away)[0] == 200, "the token the screen showed opens it"
-        wrong = ("y" if token.group(1)[0] == "x" else "x") + token.group(1)[1:]
-        assert get(lan.replace(token.group(1), wrong), host=away)[0] == 403, "a wrong token is refused"
+        assert role.terms["Tablet"].page.chrome == "phone" and role.terms["PC"].page.chrome == "mac"
         facts = role.page()
-        assert facts["sender"]["PC"]["started"] and facts["sender"]["Tablet"]["lan"], facts
-        assert facts["sender"]["Tablet"]["dash"] == lan and "?t=" not in facts["sender"]["PC"]["dash"], facts
-        assert "<this device's IP>" in screen(role, "Tablet"), "no real address on the screen"
+        assert facts["sender"]["PC"]["started"] and facts["sender"]["PC"]["settings"] == {}, facts
     finally:
         left = role.close()
     assert left == [], left
@@ -264,20 +327,162 @@ def t_two_practice_senders_show_their_screens_and_dashboards_and_close_leaves_no
     assert not any(k.startswith(("term:", "dash:")) for k in ctx.urls), ctx.urls
 
 
-def t_a_tui_sender_on_the_network_still_publishes_its_token():
+def _post_settings(dash_url, doc):
+    port = int(dash_url.split(":")[2].split("/")[0])
+    status, body = get(f"http://127.0.0.1:{port}/settings")
+    assert status == 200, status
+    req = urllib.request.Request(f"http://127.0.0.1:{port}/settings", data=json.dumps(doc).encode(),
+                                 headers={"Content-Type": "application/json",
+                                          "X-Sender-Token": json.loads(body)["token"]})
+    with urllib.request.urlopen(req, timeout=3) as resp:
+        return resp.status
+
+
+def t_dashboard_settings_reach_the_senders_saved_file_and_a_sink():
     if not POSIX:
         print("skip: no pty on Windows")
         return
     ctx, role = role_with()
     try:
         role.do("ps5", {})
-        role.do("start", {"name": "iPhone", "mode": "practice", "tui": True, "lan": True, "cols": 40, "rows": 46})
-        assert re.search(r"/\?t=[A-Za-z0-9_-]{16,}$", ctx.url("dash:iPhone")), ctx.url("dash:iPhone")
-        until(lambda: "dashboard on the network" not in screen(role, "iPhone")
-              and screen(role, "iPhone").strip(), "the TUI over the printed URL")
+        out = role.do("sink", {"name": "SimHub", "cols": 60, "rows": 12})
+        assert ctx.url("udp:SimHub") == f"udp://127.0.0.1:{out['port']}", "the dashboard role finds the sink here"
+        role.do("start", {"name": "PC", "mode": "practice"})
+        until(lambda: data_ok(ctx.url("dash:PC")), "the dashboard")
+        target = f"127.0.0.1:{out['port']}"
+        assert _post_settings(ctx.url("dash:PC"), {"speed_unit": "mph", "forward": [target]}) == 200
+        until(lambda: role.page()["sink"]["SimHub"]["received"] > 0, "forwarded packets at the sink")
+        saved = role.page()["sender"]["PC"]["settings"]
+        assert saved.get("speed_unit") == "mph" and saved.get("forward") == [target], \
+            f"the page reads the sender's own saved file: {saved}"
+        assert "packets per second" in screen(role, "SimHub"), screen(role, "SimHub")
     finally:
         left = role.close()
         assert left == [], left
+    assert "udp:SimHub" not in ctx.urls, ctx.urls
+
+
+def _network(url):
+    try:
+        return sender.network_url(url)
+    except roles.StepError:
+        return None
+
+
+def t_the_network_address_carries_the_view_token_only_while_phone_or_tablet_is_on():
+    if not POSIX:
+        print("skip: no pty on Windows")
+        return
+    ctx, role = role_with()
+    try:
+        role.do("ps5", {})
+        role.do("start", {"name": "PC", "mode": "practice"})
+        until(lambda: data_ok(ctx.url("dash:PC")), "the dashboard")
+        fails(lambda: sender.network_url(ctx.url("dash:PC")), "Phone or tablet")
+        assert _post_settings(ctx.url("dash:PC"), {"lan": True}) == 200
+        lan = until(lambda: _network(ctx.url("dash:PC")), "the dashboard on the network")
+        token = re.search(r"^http://127\.0\.0\.1:\d+/\?t=([A-Za-z0-9_-]{16,})$", lan)
+        assert token, lan
+        port = lan.split(":")[2].split("/")[0]
+        away = f"192.0.2.10:{port}"
+        assert get(lan.replace("/?", "/data?"), host=away)[0] == 200, "the scanned token opens it from the network"
+        wrong = ("y" if token.group(1)[0] == "x" else "x") + token.group(1)[1:]
+        assert get(lan.replace(token.group(1), wrong), host=away)[0] == 403, "a wrong token is refused"
+        assert role.page()["sender"]["PC"]["settings"].get("lan") is True
+    finally:
+        left = role.close()
+        assert left == [], left
+
+
+def _counted(trace, feeds, seconds, hz=10):
+    """The race rows after feeding each (entry, packets) into one race on `trace`, as the
+    relay's hub does with what a sender uploads."""
+    race = race_distance.Race(trace, formation=False)
+    step = max(1, round(sender.probe.HZ / hz))
+    streams = [(entry, [p for p in packets if p[0] <= seconds][::step]) for entry, packets in feeds]
+    for n in range(max(len(p) for _e, p in streams)):
+        for entry, packets in streams:
+            if n < len(packets):
+                t, plain = packets[n]
+                race.update(entry, entry.lower(), entry, telemetry_probe._sample("A", n, plain, t))
+    return {r["entry"]: r for r in race.standings(seconds)["entries"]}
+
+
+def t_the_ps5s_synthetic_race_counts_laps_beside_a_field_that_starts_with_it():
+    trace = drive.trace(drive.synthetic_path(5099))
+    _ctx, role = role_with(event={"track_length_m": 5099}, trace=trace)
+    try:
+        role.do("ps5", {"session": False})
+        field = sender.session_packets(trace, seconds=400, mps=45.0)
+        rows = _counted(trace, [("PS5", role.ps5.packets), ("Field", field)], 330)
+    finally:
+        role.close()
+    assert rows["Field"]["laps"] >= 2, rows["Field"]
+    assert rows["PS5"]["status"] == "racing" and rows["PS5"]["laps"] >= 3, \
+        f"the PS5's car counts its laps on the relay's line from the first one: {rows['PS5']}"
+
+
+def t_the_synthetic_race_drives_the_runs_line_with_gt7s_counter_from_lap_one():
+    trace = [{"d": 0.0, "x": 1000.0, "z": 0.0}, {"d": 500.0, "x": 1500.0, "z": 0.0},
+             {"d": 1000.0, "x": 1500.0, "z": 500.0}, {"d": 1500.0, "x": 1000.0, "z": 0.0}]
+    _ctx, role = role_with(trace=trace)
+    try:
+        role.do("ps5", {})
+        laps = [sender.gt7_telemetry.parse_packet(p) for _t, p in role.ps5.packets[:3 * 60 * 30]]
+    finally:
+        role.close()
+    assert laps[0].lap == 1 and laps[0].last_ms == -1, "GT7 reads lap 1 from the start, with no lap time yet"
+    assert all(900 <= p.pos_x <= 1600 for p in laps), "the car drives the run's line, not the synthetic one"
+    second = next(p for p in laps if p.lap == 2)
+    assert second.last_ms == second.best_ms == 30000, f"a lap of 1500 m at 50 m/s: {second.last_ms}"
+    assert role.ps5 is None
+
+
+def _heartbeat(port):
+    import socket
+    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    s.sendto(b"A", ("127.0.0.1", port))
+    s.close()
+
+
+def t_a_ps5_in_its_menus_sends_nothing_until_the_session_starts():
+    _ctx, role = role_with()
+    try:
+        fails(lambda: role.do("session", {}), "ps5 first")
+        fails(lambda: role.do("ps5", {"session": "no"}), "args.session")
+        assert role.ps5 is None
+        out = role.do("ps5", {"session": False})
+        assert out["session"] is False
+        role.ps5.add(9)
+        _heartbeat(role.ps5.port)
+        time.sleep(0.5)
+        assert role.ps5.console.sent == 0, "in its menus the console sends no packet"
+        assert role.do("session", {}) == {"session": True}
+        until(lambda: role.ps5.console.sent > 0, "packets once the session runs", timeout=5)
+        fails(lambda: role.do("session", {}), "runs already")
+    finally:
+        role.close()
+    _ctx, role = role_with()
+    try:
+        role.do("ps5", {})
+        fails(lambda: role.do("session", {}), "runs already")
+    finally:
+        role.close()
+
+
+def t_a_replay_off_the_relays_line_is_refused_with_what_to_do():
+    plain = drive.plain_packet(1, 1, 50.0, 20000.0, 20000.0, -1, -1, 50.0)
+    with tempfile.TemporaryDirectory() as d:
+        w = gt7_recording.RecordingWriter(d, "Far", "dev", flush_s=0.05)
+        for ts in range(120):
+            w.put(1000.0 + ts / 60, "A", plain)
+        w.close()
+        _ctx, role = role_with()
+        try:
+            fails(lambda: role.do("ps5", {"replay": w.path}), "off the relay's line", "gt7-data update")
+            assert role.ps5 is None, "no PS5 replays a recording no lap of which counts"
+        finally:
+            role.close()
 
 
 def t_a_check_against_a_relay_that_is_down_fails_only_its_upload():
@@ -298,23 +503,6 @@ def t_a_check_against_a_relay_that_is_down_fails_only_its_upload():
         assert left == [], left
 
 
-def t_a_sink_counts_what_a_sender_forwards():
-    if not POSIX:
-        print("skip: no pty on Windows")
-        return
-    ctx, role = role_with()
-    try:
-        role.do("ps5", {})
-        role.do("sink", {"name": "SimHub", "cols": 60, "rows": 12})
-        role.do("start", {"name": "PC", "mode": "practice", "forward": True})
-        until(lambda: role.page()["sink"]["SimHub"]["received"] > 0, "forwarded packets at the sink")
-        assert "packets per second" in screen(role, "SimHub"), screen(role, "SimHub")
-        assert "term:SimHub" in ctx.urls
-    finally:
-        left = role.close()
-        assert left == [], left
-
-
 def t_keys_reach_the_sender_and_an_unasked_exit_is_a_hard_finding():
     if not POSIX:
         print("skip: no pty on Windows")
@@ -327,7 +515,7 @@ def t_keys_reach_the_sender_and_an_unasked_exit_is_a_hard_finding():
         until(lambda: "practice: no upload" in screen(role, "PC"), "the first sender")
         role.do("keys", {"name": "PC", "text": "\u0003"})
         until(lambda: role.terms["PC"].page.proc.poll() is not None, "the sender's exit on Ctrl+C")
-        assert "stopped: received" in screen(role, "PC"), screen(role, "PC")
+        assert " stopped" in screen(role, "PC"), f"the plain stop line: {screen(role, 'PC')}"
         lost = role.terms["Lost"].page.proc
         fails(lambda: role.do("start", {"name": "Lost", "mode": "practice"}), "runs already")
         lost.kill()
@@ -369,7 +557,7 @@ def t_a_replay_can_start_inside_the_session():
     except sender.StepError as exc:
         assert "ends before" in str(exc), exc
 
-def t_from_s_is_checked_also_for_the_synthetic_lap_which_ignores_it():
+def t_from_s_is_checked_also_for_the_synthetic_race_which_ignores_it():
     for bad in (True, "5", float("nan"), float("inf"), -1, None):
         _ctx, role = role_with()
         try:
@@ -380,9 +568,9 @@ def t_from_s_is_checked_also_for_the_synthetic_lap_which_ignores_it():
     _ctx, role = role_with()
     try:
         out = role.do("ps5", {"from_s": 600})
-        first = sender.probe.synthetic_packets(1200.0)[0][0]
+        first = sender.session_packets(role._line(), seconds=1)[0][0]
         assert out["source"] == "synthetic" and role.ps5.packets[0][0] == first, \
-            f"the synthetic lap starts at its first packet whatever from_s says: {out}"
+            f"the synthetic race starts at its first packet whatever from_s says: {out}"
     finally:
         role.close()
 

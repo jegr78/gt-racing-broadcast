@@ -117,6 +117,14 @@ button.link{background:none;border:0;padding:0;color:#8ac6ff;text-decoration:und
     if (first === 0 || first === 127 || first >= 224) return 'This is not a PlayStation address on your home network. The PlayStation\'s network settings show the right one.';
     return '';
   }
+  // The full command per platform; a-Shell must stay in front, so the iPhone draws its dashboard in the terminal.
+  function senderCommand(platform, args) {
+    const run = {win: '.\\racecast-sender-windows.exe ',
+      mac: 'chmod +x racecast-sender-macos; ./racecast-sender-macos ',
+      linux: 'python3 racecast-sender.py ', android: 'python3 racecast-sender.py ',
+      ios: 'python3 racecast-sender.py '}[platform];
+    return run + args + (platform === 'ios' ? ' --tui' : '');
+  }
   function senderArgs(origin, code, ip) {
     const args = '--url ' + origin + '/console/drive/ingest --code ' + code;
     ip = ip.trim();
@@ -157,10 +165,7 @@ button.link{background:none;border:0;padding:0;color:#8ac6ff;text-decoration:und
     $('consoleErr').textContent = args === false ? consoleProblem($('console').value.trim()) : '';
     $('consoleErr').hidden = args !== false;
     if (args === false) args = senderArgs(location.origin, registered, '');
-    $('cmd').textContent = {win: '.\\racecast-sender-windows.exe ',
-      mac: 'chmod +x racecast-sender-macos; ./racecast-sender-macos ',
-      linux: 'python3 racecast-sender.py ', android: 'python3 racecast-sender.py ',
-      ios: 'python3 racecast-sender.py '}[p] + args;
+    $('cmd').textContent = senderCommand(p, args);
   }
   function remember(saved) { try { localStorage.setItem(KEY, JSON.stringify(saved)); } catch (e) { /* private mode */ } }
   function recalled() { try { return JSON.parse(localStorage.getItem(KEY) || 'null'); } catch (e) { return null; } }

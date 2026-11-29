@@ -18,7 +18,8 @@ UNGAPPED_STEP_S = 1.0    # cars without a gap (lapped) leave after the last, thi
 @register
 class DriversRole(Role):
     """`register` (cars, stints or segment: one invite label such as Qualifying, positions:
-    GT7's 0x84 position from the road order, skip: [{entry, stint}] seats the `driver`
+    GT7's 0x84 position from the road order, start: standing (default, lap 1 is no valid lap) or
+    flying (lap 1 counts), skip: [{entry, stint}] seats the `driver`
     page registers, now: the stints that register at once), `register_stint` (stint),
     `start`, `pit` (entry, seconds), `box` (order: "race",
     "grid" or a list of entries; leader_first), `lobby` (stint), `release` (gaps), `drop` (entry),
@@ -90,10 +91,14 @@ class DriversRole(Role):
             now = args.get("now", list(range(1, stints + 1)))
             if not isinstance(now, list) or not all(type(n) is int and 1 <= n <= stints for n in now):
                 raise StepError(f"register: now lists stints 1-{stints}, not {now!r}")
+            start = args.get("start", "standing")
+            if start not in drive.STARTS:
+                raise StepError(f"register: the start is standing or flying, not {start!r}")
             length = float(event.get("track_length_m", drive.DEFAULT_TRACK_M))
             line = self.ctx.track_trace or drive.trace(drive.synthetic_path(length))
             field = drive.Field(line, self.client.ingest,
-                                seed=int(event.get("seed", 7)), positions=bool(args.get("positions")))
+                                seed=int(event.get("seed", 7)), positions=bool(args.get("positions")),
+                                start=start)
             for k, entry in enumerate(entries):
                 field.add(entry, [drive.driver_name(entry, s) for s in range(stints)])
                 for s in range(stints):

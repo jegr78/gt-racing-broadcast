@@ -19,6 +19,9 @@ def _load(name, *rel):
 
 
 snd = _load("racecast_sender", "src", "relay", "racecast-sender.py")
+snd.real_settings_path = snd.settings_path   # test_sender_settings checks the real one
+_SETTINGS_DIR = tempfile.mkdtemp()
+snd.settings_path = lambda: os.path.join(_SETTINGS_DIR, "racecast-sender-settings.json")   # never this machine's
 # The tests never follow this machine's proxy: none from the environment, none from the system.
 for _k in [k for k in os.environ if k.lower() in ("http_proxy", "https_proxy", "all_proxy", "no_proxy")]:
     del os.environ[_k]
@@ -1805,7 +1808,7 @@ def t_a_taken_port_keeps_the_upload_running():
     try:
         code, out = _run_main(["--url", "http://127.0.0.1:%d/i" % relay.server_address[1], "--key", "k",
                                "--name", "n", "--dashboard-port", str(port), "--duration", "0.6",
-                               "--listen", str(listen)], packets_to=listen)
+                               "--listen", str(listen), "--verbose"], packets_to=listen)
     finally:
         taken.close()
         relay.shutdown()
@@ -1818,7 +1821,7 @@ def t_a_taken_port_keeps_the_upload_running():
 
 def t_practice_runs_without_url_or_code():
     listen = _free_udp_port()
-    code, out = _run_main(["--listen", str(listen), "--dashboard-port", "0", "--duration", "0.2"])
+    code, out = _run_main(["--listen", str(listen), "--dashboard-port", "0", "--duration", "0.2", "--verbose"])
     assert code == 0 and "practice: no upload" in out and "dashboard: http://127.0.0.1:" in out, out
     assert "stopped:" in out and "posted" not in out, f"practice uploads nothing, so it counts no posts: {out}"
     err, old = io.StringIO(), sys.stderr
@@ -1975,10 +1978,11 @@ def _answers(url):
 def t_idle_connections_beyond_the_cap_are_closed_at_once():
     server, url = _serving()
     addr = ("127.0.0.1", server.server_address[1])
-    others = [("192.0.2.%d" % i, 0) for i in range(1, snd.DASH_CONNECTIONS)]
+    others = [("192.0.2.%d" % i, 0) for i in range(1, snd.DASH_CONNECTIONS - snd.DASH_LOCAL_SLOTS + 1)]
+    others += [("127.0.0.1", 0)] * (snd.DASH_LOCAL_SLOTS - 1)
     idle = None
     try:
-        assert all(server._admit(a) for a in others), "other devices take their slots"
+        assert all(server._admit(a) for a in others), "other devices and this one take their slots"
         idle = socket.create_connection(addr, timeout=5)
         assert _refused_at_once(addr), f"connection {snd.DASH_CONNECTIONS + 1} must be closed at once"
         idle.close()
@@ -2217,6 +2221,20 @@ def t_the_delta_names_its_reference_lap():
     assert [n for n in got if n[0] == "tw-ref"][0][1] == "", "no reference lap yet, no reference text"
 
 
+def t_the_average_lap_counts_one_clean_lap_in_the_singular():
+    def clean(n):
+        js = (FAKE_DOM + _text(WIDGETS_JS) +
+              "\nvar slot = new Node('div'); slot.setAttribute('data-widget', 'laps'); slot.setAttribute('data-variant', 'avg');"
+              "\nwindow.TelemetryWidgets.render({querySelectorAll: function () { return [slot]; }}, %s, {});"
+              "\nconsole.log(JSON.stringify(made.filter(function (n) { return n.className === 'tw-unit'; })"
+              ".map(function (n) { return n.textContent; })));" % json.dumps({"avg_s": 90.0, "clean_laps": n}))
+        return _node(js)
+    one, two = clean(1), clean(2)
+    if one is None:
+        return
+    assert one == ["1 clean lap"] and two == ["2 clean laps"], (one, two)
+
+
 def t_the_demo_feeder_sends_packets_the_sender_reads():
     import subprocess
     sender = snd.Sender(snd.NullUploader(), listen=0, bind="127.0.0.1", say=lambda line: None)
@@ -2253,7 +2271,8 @@ def _tui_snapshot():
 
 
 def _tui(utf8=True, units="metric"):
-    return snd.Tui(io.StringIO(), size_fn=lambda: (80, 24), units=units, utf8=utf8)
+    speed, temp = snd.UNIT_SETS.get(units, units)
+    return snd.Tui(io.StringIO(), size_fn=lambda: (80, 24), speed_unit=speed, temp_unit=temp, utf8=utf8)
 
 
 def _screen(lines):
@@ -2289,6 +2308,8 @@ def t_the_tui_follows_the_units():
     text = _screen(_tui(units="imperial").render(_tui_snapshot(), 80, 24, []))
     assert "116 mph" in text and "183" in text and "km/h" not in text, text
     assert "F" in text and "42.3 L" in text, f"fuel stays in litres: {text}"
+    text = _screen(_tui(units=("mph", "c")).render(_tui_snapshot(), 80, 24, []))
+    assert "116 mph" in text and "84\u00b0C" in text and "183" not in text, f"mph with degrees C: {text}"
 
 
 def t_a_tall_window_adds_a_large_gear_speed_and_delta():
@@ -2431,7 +2452,7 @@ def t_main_with_tui_restores_the_screen_after_ctrl_c():
         snd._say("a warning while the TUI runs")
         raise KeyboardInterrupt
     out = _FakeTty()
-    code = _main_on(out, ["--tui", "--no-dashboard", "--listen", str(_free_udp_port())], run)
+    code = _main_on(out, ["--tui", "--no-dashboard", "--listen", str(_free_udp_port()), "--verbose"], run)
     text = out.getvalue()
     assert code == 0 and seen == {"status": False}, f"the TUI replaces the status line: {seen}"
     assert "\x1b[?1049h" in text and "\x1b[?1049l" in text.split("\x1b[?1049h", 1)[-1], \
@@ -2479,15 +2500,17 @@ def t_the_units_switch_reaches_the_tui():
     old, old_vt = sys.stdout, snd._enable_vt
     sys.stdout, snd._enable_vt = _FakeTty(), lambda: (lambda: None)
     try:
-        tui = snd._open_tui("imperial")
+        tui = snd._open_tui("mph", "c")
     finally:
         sys.stdout, snd._enable_vt = old, old_vt
-    assert tui is not None and tui.imperial and tui.utf8, "--units imperial on a UTF-8 terminal"
-    assert snd.Tui(io.StringIO(), units="metric").imperial is False
+    assert tui is not None and (tui.speed_unit, tui.temp_unit) == ("mph", "c") and tui.utf8, \
+        "the speed and temperature units reach the TUI on a UTF-8 terminal"
+    assert (snd.Tui(io.StringIO()).speed_unit, snd.Tui(io.StringIO()).temp_unit) == ("kmh", "c")
 
 
 def t_tui_on_a_pipe_prints_the_hint_and_runs():
-    code, out = _check(["--tui", "--no-dashboard", "--listen", str(_free_udp_port()), "--duration", "0.2"])
+    code, out = _check(["--tui", "--no-dashboard", "--listen", str(_free_udp_port()), "--duration", "0.2",
+                        "--verbose"])
     assert code == 0 and "--tui needs a terminal" in out and "stopped:" in out, out
     assert "\x1b[" not in out, repr(out)
 
