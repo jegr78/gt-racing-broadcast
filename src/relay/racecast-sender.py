@@ -20,6 +20,13 @@ Modes:
   --check     test heartbeat, receive and upload for 12 s, send no telemetry, then
               print OK or FAIL (exit code 0 or 1); run it before the session
 
+The sender also shows your own telemetry as a dashboard at http://127.0.0.1:33780/,
+read from the packets on this device only; nothing of it goes to the relay.
+  --dashboard-lan   serve it to a phone or tablet on the network; the URL carries a token
+  --dashboard-port  another port for the page
+  --no-dashboard    serve no page
+Without --url and --code the sender runs the dashboard alone, for practice.
+
 A firewall that filters inbound UDP must allow 33740, or the --listen port when
 another device forwards to it with --bind 0.0.0.0. The console sends from a port of
 its own, so the packets do not count as a reply to the heartbeat.
@@ -29,16 +36,22 @@ Standard library only, Python 3.8 or newer.
 import argparse
 import base64
 import collections
+import hmac
 import http.client
+import http.server
 import io
 import json
+import math
 import re
+import secrets
 import socket
+import socketserver
 import ssl
 import struct
 import sys
 import threading
 import time
+import types
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -68,8 +81,1414 @@ MAX_POST_MS = 60000
 USER_AGENT = "racecast-sender/" + VERSION
 CONSOLE_HINT = ("start the sender with --console <PlayStation IP>; Settings, Network, Connection status "
                 "on the PlayStation shows it")
+DASH_PORT = 33780
+DASH_STRIDE = 3           # about 20 Hz of GT7's 60
+DASH_STRIDE_BUSY = 12     # while the upload queue holds more than one batch
+DASH_CONNECTIONS = 8      # handler threads at once; more connections are closed at once
+DASH_PER_CLIENT = 2       # so one device on the LAN cannot lock out the driver's browser
+DASH_REQUEST_S = 3.0      # whole-request deadline, so a slow drip cannot hold a slot
 ROUTE_PROBE = "192.0.2.1"   # TEST-NET-1: picks the default-route interface, never contacted
 NAME = re.compile(r"[A-Za-z0-9 _.\-]{1,32}\Z")   # the relay accepts these names only
+
+
+# copy of src/scripts/gt7_crypto.py: tools/sync-sender-copies.py keeps it equal
+_SRC_GT7_CRYPTO = r'''#!/usr/bin/env python3
+"""Pure-Python Salsa20 decryption for the GT7 "Simulator Interface" UDP telemetry.
+
+Vendored (no pip dependency): the toolkit ships as a single frozen binary and the
+model is stdlib + external binaries only. Salsa20 is a stream cipher, so the same
+XOR routine encrypts and decrypts. Reference: Nenkai/PDTools (MIT), the GT7
+community field docs. See docs/superpowers/specs/2026-07-08-gt7-telemetry-pov-hud-design.md
+"""
+import struct
+
+KEY = b"Simulator Interface Packet GT7 ver 0.0"[:32]
+# Per-packet-type IV XOR constant. The heartbeat byte picks the type the console
+# streams: 'A' = 296-byte base packet, 'B' = 316 bytes (+ steering, motion),
+# '~' = 344 bytes (+ driver pedal input). Each type is a superset of the previous one.
+IV_XOR_A = 0xDEADBEAF
+IV_XOR = {"A": IV_XOR_A, "B": 0xDEADBEEF, "~": 0x55FABB4F}
+# Each type's packet length: only a hint for which key to try first, never proof.
+PACKET_LEN = {"A": 0x128, "B": 0x13C, "~": 0x158}
+# Decrypted magic (little-endian uint32 at offset 0), the "0S7G" bytes.
+MAGIC = 0x47375330
+
+_SIGMA = struct.unpack("<4I", b"expand 32-byte k")
+_MASK = 0xFFFFFFFF
+
+
+def _rotl(v, n):
+    v &= _MASK
+    return ((v << n) | (v >> (32 - n))) & _MASK
+
+
+def _quarter(x, a, b, c, d):
+    x[b] ^= _rotl(x[a] + x[d], 7)
+    x[c] ^= _rotl(x[b] + x[a], 9)
+    x[d] ^= _rotl(x[c] + x[b], 13)
+    x[a] ^= _rotl(x[d] + x[c], 18)
+
+
+def _block(key, nonce8, counter8):
+    k = struct.unpack("<8I", key)
+    n = struct.unpack("<2I", nonce8)
+    b = struct.unpack("<2I", counter8)
+    state = [
+        _SIGMA[0], k[0], k[1], k[2],
+        k[3], _SIGMA[1], n[0], n[1],
+        b[0], b[1], _SIGMA[2], k[4],
+        k[5], k[6], k[7], _SIGMA[3],
+    ]
+    x = list(state)
+    for _ in range(10):                      # 20 rounds = 10 double-rounds
+        _quarter(x, 0, 4, 8, 12)             # columns
+        _quarter(x, 5, 9, 13, 1)
+        _quarter(x, 10, 14, 2, 6)
+        _quarter(x, 15, 3, 7, 11)
+        _quarter(x, 0, 1, 2, 3)              # rows
+        _quarter(x, 5, 6, 7, 4)
+        _quarter(x, 10, 11, 8, 9)
+        _quarter(x, 15, 12, 13, 14)
+    out = [(x[i] + state[i]) & _MASK for i in range(16)]
+    return struct.pack("<16I", *out)
+
+
+def salsa20_xor(key, nonce8, data):
+    """XOR `data` with the Salsa20/20 keystream (256-bit key, 64-bit nonce, counter 0)."""
+    out = bytearray(len(data))
+    for off in range(0, len(data), 64):
+        ks = _block(key, nonce8, struct.pack("<Q", off // 64))
+        chunk = data[off:off + 64]
+        for j, byte in enumerate(chunk):
+            out[off + j] = byte ^ ks[j]
+    return bytes(out)
+
+
+# Minimum accepted packet length. The nonce is derived from offset 0x40, but the
+# parser (gt7_telemetry.parse_packet) reads fixed fields up to offset 0x92 (brake).
+# Requiring the full field span drops a short datagram carrying a valid magic, which
+# any LAN host can forge because the key is the fixed public string, instead of
+# over-reading and raising struct.error/IndexError deep in the parser.
+MIN_PACKET_LEN = 0x94
+
+
+def decrypt_typed(data):
+    """Decrypt a received GT7 packet of any type. Returns (type, plaintext), with type
+    one of IV_XOR's keys, or (None, None) if the packet is too short or no type's key
+    yields the magic (foreign/corrupt datagram). The type whose length matches is
+    tried first and each candidate is tested on the first keystream block only, so a
+    well-formed packet costs one magic check (the pure-Python cipher runs at 60 Hz)."""
+    kind, nonce = _detect(data)
+    return (kind, salsa20_xor(KEY, nonce, data)) if kind else (None, None)
+
+
+def decrypt_head(data, size=0x80):
+    """Like decrypt_typed, but decrypts only the first `size` bytes: enough for the
+    magic and the packet id at 0x70 at less than half the cost of a whole packet."""
+    if len(data) < MIN_PACKET_LEN:
+        return None, None
+    iv1 = struct.unpack_from("<I", data, 0x40)[0]
+    for kind in sorted(IV_XOR, key=lambda k: PACKET_LEN[k] != len(data)):
+        head = salsa20_xor(KEY, struct.pack("<II", iv1 ^ IV_XOR[kind], iv1), data[:size])
+        if struct.unpack_from("<I", head, 0)[0] == MAGIC:
+            return kind, head
+    return None, None
+
+
+def _detect(data):
+    if len(data) < MIN_PACKET_LEN:
+        return None, None
+    iv1 = struct.unpack_from("<I", data, 0x40)[0]
+    order = sorted(IV_XOR, key=lambda kind: PACKET_LEN[kind] != len(data))   # stable
+    for kind in order:
+        nonce = struct.pack("<II", iv1 ^ IV_XOR[kind], iv1)
+        if struct.unpack_from("<I", salsa20_xor(KEY, nonce, data[:4]), 0)[0] == MAGIC:
+            return kind, nonce
+    return None, None
+
+
+def encrypt(plain, kind="A", iv=0):
+    """Encrypt a decrypted packet the way the console sends type `kind`: cut to or
+    zero-padded to the type's length, keyed by `iv` (uint32), which travels in clear
+    at 0x40. Replay tools and the relay's `/A` forward targets (gt7_forward) use it."""
+    size = PACKET_LEN[kind]
+    data = bytes(plain[:size]).ljust(size, b"\0")
+    nonce = struct.pack("<II", (iv ^ IV_XOR[kind]) & _MASK, iv & _MASK)
+    out = bytearray(salsa20_xor(KEY, nonce, data))
+    struct.pack_into("<I", out, 0x40, iv & _MASK)
+    return bytes(out)
+
+
+def decrypt_packet(data):
+    """Decrypt a received GT7 packet of any type. Returns the plaintext, or None if
+    the packet is too short or the magic does not match (foreign/corrupt datagram)."""
+    return decrypt_typed(data)[1]
+'''
+
+
+# copy of src/scripts/gt7_dash_engine.py: tools/sync-sender-copies.py keeps it equal
+_SRC_GT7_DASH_ENGINE = r'''"""Dashboard engine for the driver's own GT7 telemetry.
+
+Stdlib only and Python 3.8 syntax, because the sender carries this file verbatim.
+`parse` reads a decrypted packet, `DashEngine.update` folds packets in and
+`DashEngine.snapshot` returns a JSON-safe dict for the dashboard page.
+"""
+import bisect
+import collections
+import math
+import struct
+
+OFF_POS = 0x04
+OFF_RPM = 0x3C
+OFF_FUEL_LEVEL = 0x44
+OFF_FUEL_CAP = 0x48
+OFF_SPEED = 0x4C
+OFF_TYRE_FL = 0x60
+OFF_LAP = 0x74
+OFF_TOTAL_LAPS = 0x76
+OFF_BEST_MS = 0x78
+OFF_LAST_MS = 0x7C
+OFF_RACE_POSITION = 0x84
+OFF_RPM_ALERT = 0x88
+OFF_FLAGS = 0x8E
+OFF_GEAR = 0x90
+OFF_THROTTLE = 0x91
+OFF_BRAKE = 0x92
+MIN_LEN = 0x128
+
+FLAG_ON_TRACK = 1 << 0
+FLAG_PAUSED = 1 << 1
+FLAG_LOADING = 1 << 2
+
+TYRE_AVG_S = 30.0
+TRACE_S = 5.0
+SECTOR_M = 200.0
+SLOW_LAP = 1.10
+TYRE_BANDS = (70.0, 85.0, 95.0)
+
+SAMPLE_M = 4.0
+MAX_SAMPLES = 10000
+GT7_TIME_WINDOW_S = 3.0
+MAX_GAP_S = 2.0
+STOPPED_MPS = 0.5
+PIT_STOP_S = 2.0
+FUEL_RISE_L = 0.05
+SESSION_JUMP_M = 500.0
+TREND_S = 1.5
+TREND_DEADBAND = 0.02
+
+Packet = collections.namedtuple("Packet", (
+    "speed_mps", "rpm", "rpm_alert_min", "rpm_alert_max", "gear", "suggested_gear",
+    "throttle", "brake", "fuel_level", "fuel_capacity", "tyre_temp", "lap", "total_laps",
+    "best_ms", "last_ms", "position", "car_count", "on_track", "paused", "loading",
+    "pos_x", "pos_z"))
+
+
+def _f(plain, off):
+    v = struct.unpack_from("<f", plain, off)[0]
+    return v if math.isfinite(v) else 0.0
+
+
+def parse(plain):
+    """Decode a decrypted GT7 packet; None when the buffer is too short."""
+    if plain is None or len(plain) < MIN_LEN:
+        return None
+    flags = struct.unpack_from("<H", plain, OFF_FLAGS)[0]
+    position, cars = struct.unpack_from("<hh", plain, OFF_RACE_POSITION)
+    cars = cars if cars > 0 else None
+    position = position if cars is not None and 1 <= position <= cars else None
+    alert_min, alert_max = struct.unpack_from("<HH", plain, OFF_RPM_ALERT)
+    gear_byte = plain[OFF_GEAR]
+    suggested = gear_byte >> 4
+    return Packet(
+        speed_mps=_f(plain, OFF_SPEED),
+        rpm=_f(plain, OFF_RPM),
+        rpm_alert_min=alert_min,
+        rpm_alert_max=alert_max,
+        gear=gear_byte & 0x0F,
+        suggested_gear=None if suggested == 15 else suggested,
+        throttle=plain[OFF_THROTTLE],
+        brake=plain[OFF_BRAKE],
+        fuel_level=_f(plain, OFF_FUEL_LEVEL),
+        fuel_capacity=_f(plain, OFF_FUEL_CAP),
+        tyre_temp=tuple(_f(plain, OFF_TYRE_FL + 4 * i) for i in range(4)),
+        lap=struct.unpack_from("<h", plain, OFF_LAP)[0],
+        total_laps=struct.unpack_from("<h", plain, OFF_TOTAL_LAPS)[0],
+        best_ms=struct.unpack_from("<i", plain, OFF_BEST_MS)[0],
+        last_ms=struct.unpack_from("<i", plain, OFF_LAST_MS)[0],
+        position=position,
+        car_count=cars,
+        on_track=bool(flags & FLAG_ON_TRACK),
+        paused=bool(flags & FLAG_PAUSED),
+        loading=bool(flags & FLAG_LOADING),
+        pos_x=_f(plain, OFF_POS),
+        pos_z=_f(plain, OFF_POS + 8),
+    )
+
+
+def band(temp_c, thresholds=TYRE_BANDS):
+    """The HUD's tyre band name for a temperature."""
+    cold, opt_hi, crit = thresholds
+    if temp_c < cold:
+        return "cold"
+    if temp_c <= opt_hi:
+        return "optimal"
+    if temp_c <= crit:
+        return "hot"
+    return "critical"
+
+
+def _interp(dists, times, d):
+    i = bisect.bisect_left(dists, d)
+    if i <= 0:
+        return times[0]
+    if i >= len(dists):
+        return times[-1]
+    d0, d1 = dists[i - 1], dists[i]
+    t0, t1 = times[i - 1], times[i]
+    if d1 <= d0:
+        return t1
+    return t0 + (t1 - t0) * (d - d0) / (d1 - d0)
+
+
+def sector_times(dists, times):
+    """Times of the full SECTOR_M mini-sectors and of the remainder after the last one."""
+    total_d, total_t = dists[-1], times[-1]
+    out = []
+    prev = 0.0
+    k = 1
+    while k * SECTOR_M <= total_d:
+        t = _interp(dists, times, k * SECTOR_M)
+        out.append(t - prev)
+        prev = t
+        k += 1
+    return out, total_t - prev
+
+
+def _optimal(laps):
+    """Best full sectors up to the fastest lap's count plus its remainder, capped at it."""
+    if not laps:
+        return None
+    fastest = min(laps, key=lambda c: c[0])
+    total = fastest[3]
+    for i in range(len(fastest[2])):
+        total += min(c[2][i] for c in laps if len(c[2]) > i)
+    return min(total, fastest[0])
+
+
+class _Lap(object):
+    __slots__ = ("elapsed", "distance", "dists", "times", "last_t", "dirty", "pit", "pit_d",
+                 "out", "at_line", "stopped_s", "fuel_start", "fuel_min", "fuel_end")
+
+    def __init__(self, last_t, out, fuel_start, at_line):
+        self.at_line = at_line
+        self.elapsed = 0.0
+        self.distance = 0.0
+        self.dists = [0.0]
+        self.times = [0.0]
+        self.last_t = last_t
+        self.dirty = False
+        self.pit = False
+        self.pit_d = None
+        self.out = out
+        self.stopped_s = 0.0
+        self.fuel_start = fuel_start
+        self.fuel_min = fuel_start
+        self.fuel_end = fuel_start
+
+    def add(self, pkt, now):
+        dt = now - self.last_t
+        self.last_t = now
+        level = pkt.fuel_level
+        if self.fuel_start is None:
+            self.fuel_start = self.fuel_min = level
+        self.fuel_min = min(self.fuel_min, level)
+        self.fuel_end = level
+        if level > self.fuel_min + FUEL_RISE_L:
+            self.pit, self.pit_d, self.fuel_min = True, self.distance, level
+        if dt <= 0:
+            return
+        if dt > MAX_GAP_S or pkt.paused or pkt.loading or not pkt.on_track:
+            self.dirty = True
+            return
+        self.elapsed += dt
+        self.distance += max(0.0, pkt.speed_mps) * dt
+        if pkt.speed_mps < STOPPED_MPS:
+            if self.stopped_s < PIT_STOP_S <= self.stopped_s + dt:
+                self.pit, self.pit_d = True, self.distance
+            self.stopped_s += dt
+        else:
+            self.stopped_s = 0.0
+        if self.distance >= self.dists[-1] + SAMPLE_M:
+            if len(self.dists) >= MAX_SAMPLES:
+                self.dirty = True
+                return
+            self.dists.append(self.distance)
+            self.times.append(self.elapsed)
+
+
+class DashEngine(object):
+    """Folds GT7 packets into the driver dashboard's numbers."""
+
+    def __init__(self):
+        self._last = None
+        self._now = None
+        self._lap_num = None
+        self._lap = None
+        self._track_pos = None
+        self._broken = False
+        self._tyres = collections.deque()
+        self._trace = collections.deque()
+        self._reset_session()
+
+    def _reset_session(self):
+        self._pending = None
+        self._best = None
+        self._clean = []
+        self._ref = None
+        self._delta_hist = collections.deque()
+
+    def update(self, pkt, now):
+        last = self._last
+        if self._lap_num is None:
+            self._open(pkt, now, out=True, fuel_start=None, at_line=False)
+        elif pkt.lap < self._lap_num or self._jumped(pkt, now):
+            self._reset_session()
+            self._open(pkt, now, out=True, fuel_start=None, at_line=False)
+        elif pkt.lap > self._lap_num:
+            closing = self._lap
+            if self._pending is not None:
+                self._settle(self._pending[0].elapsed, False)
+            gap = now - closing.last_t > MAX_GAP_S
+            if gap:
+                closing.dirty = True
+            self._pending = (closing, last.last_ms, now)
+            half = (self._ref[1][-1] if self._ref is not None else closing.distance) / 2
+            out = closing.pit_d is not None and (not closing.at_line or closing.pit_d >= half)
+            self._open(pkt, now if gap else closing.last_t, out=out,
+                       fuel_start=last.fuel_level, at_line=True)
+        self._lap.add(pkt, now)
+        if self._pending is not None:
+            closing, before, line_t = self._pending
+            if now - line_t <= GT7_TIME_WINDOW_S:
+                if pkt.last_ms > 0 and pkt.last_ms != before:
+                    self._settle(pkt.last_ms / 1000.0, True)
+            else:
+                self._settle(closing.elapsed, False)
+        if pkt.on_track and not pkt.paused and not pkt.loading:
+            self._track_pos = (pkt.pos_x, pkt.pos_z, now)
+            self._broken = False
+        else:
+            self._broken = True
+        self._last = pkt
+        self._now = now
+        self._tyres.append((now, pkt.tyre_temp))
+        while self._tyres and self._tyres[0][0] < now - TYRE_AVG_S:
+            self._tyres.popleft()
+        self._trace.append((now, pkt.throttle / 255.0, pkt.brake / 255.0))
+        while self._trace and self._trace[0][0] < now - TRACE_S:
+            self._trace.popleft()
+        d = self._delta()
+        if d is not None:
+            self._delta_hist.append((now, d))
+            while self._delta_hist and self._delta_hist[0][0] < now - TREND_S:
+                self._delta_hist.popleft()
+
+    def _jumped(self, pkt, now):
+        if not pkt.on_track or self._track_pos is None:
+            return False
+        if now - self._track_pos[2] > MAX_GAP_S and not self._broken:
+            return False
+        dx = pkt.pos_x - self._track_pos[0]
+        dz = pkt.pos_z - self._track_pos[1]
+        return math.hypot(dx, dz) > SESSION_JUMP_M
+
+    def _open(self, pkt, last_t, out, fuel_start, at_line):
+        self._lap_num = pkt.lap
+        self._lap = _Lap(last_t, out, fuel_start, at_line)
+        self._delta_hist.clear()
+
+    def _settle(self, lap_s, from_gt7):
+        lap = self._pending[0]
+        self._pending = None
+        if not lap_s > 0 or not (lap.at_line or from_gt7):
+            return
+        if from_gt7 or not lap.dirty:
+            self._best = lap_s if self._best is None else min(self._best, lap_s)
+        if lap.dirty or lap.pit or lap.out:
+            return
+        scale = lap_s / lap.elapsed if lap.elapsed > 0 else 1.0
+        dists = list(lap.dists)
+        times = [t * scale for t in lap.times]
+        if lap.distance > dists[-1]:
+            dists.append(lap.distance)
+            times.append(lap_s)
+        times[-1] = lap_s
+        sectors, remainder = sector_times(dists, times)
+        self._clean.append((lap_s, lap.fuel_start - lap.fuel_end, sectors, remainder))
+        if self._ref is None or lap_s < self._ref[0]:
+            self._ref = (lap_s, dists, times)
+
+    def _delta(self):
+        if self._ref is None or self._lap is None:
+            return None
+        _, dists, times = self._ref
+        return self._lap.elapsed - _interp(dists, times, self._lap.distance)
+
+    def _trend(self):
+        if self._ref is None or len(self._delta_hist) < 2:
+            return None
+        diff = self._delta_hist[-1][1] - self._delta_hist[0][1]
+        if diff > TREND_DEADBAND:
+            return "up"
+        if diff < -TREND_DEADBAND:
+            return "down"
+        return "flat"
+
+    def _tyre_avg(self):
+        if not self._tyres:
+            return (0.0, 0.0, 0.0, 0.0)
+        n = len(self._tyres)
+        return tuple(sum(t[1][i] for t in self._tyres) / n for i in range(4))
+
+    def snapshot(self):
+        """The dashboard's current numbers, JSON-safe."""
+        pkt = self._last
+        if pkt is None:
+            pkt = Packet(0.0, 0.0, 0, 0, 0, None, 0, 0, 0.0, 0.0, (0.0, 0.0, 0.0, 0.0),
+                         0, 0, -1, -1, None, None, False, False, False, 0.0, 0.0)
+        tyre_avg = self._tyre_avg()
+        laps = [c for c in self._clean if c[0] <= SLOW_LAP * self._best]
+        avg_s = sum(c[0] for c in laps) / len(laps) if laps else None
+        per_lap = sum(c[1] for c in laps) / len(laps) if laps else None
+        laps_left = time_left = None
+        if per_lap is not None and per_lap > 0:
+            laps_left = pkt.fuel_level / per_lap
+            if avg_s is not None:
+                time_left = laps_left * avg_s
+        else:
+            per_lap = None
+        delta = self._delta()
+        predicted = self._ref[0] + delta if delta is not None else None
+        optimal = _optimal(laps)
+        now = self._now if self._now is not None else 0.0
+        return {
+            "speed_mps": pkt.speed_mps,
+            "gear": pkt.gear,
+            "suggested_gear": pkt.suggested_gear,
+            "rpm": pkt.rpm,
+            "rpm_max": pkt.rpm_alert_max,
+            "shift": pkt.rpm_alert_min > 0 and pkt.rpm >= pkt.rpm_alert_min,
+            "throttle": pkt.throttle / 255.0,
+            "brake": pkt.brake / 255.0,
+            "tyre_now": list(pkt.tyre_temp),
+            "tyre_avg": list(tyre_avg),
+            "tyre_band_now": [band(t) for t in pkt.tyre_temp],
+            "tyre_band_avg": [band(t) for t in tyre_avg],
+            "fuel": {"level": pkt.fuel_level, "capacity": pkt.fuel_capacity,
+                     "per_lap": per_lap, "laps_left": laps_left, "time_left_s": time_left},
+            "lap": pkt.lap,
+            "total_laps": pkt.total_laps if pkt.total_laps > 0 else None,
+            "position": pkt.position,
+            "car_count": pkt.car_count,
+            "lap_clock_s": self._lap.elapsed if self._lap is not None else 0.0,
+            "predicted_s": predicted,
+            "delta_s": delta,
+            "ref_s": self._ref[0] if self._ref is not None else None,
+            "delta_trend": self._trend(),
+            "last_s": pkt.last_ms / 1000.0 if pkt.last_ms > 0 else None,
+            "best_s": pkt.best_ms / 1000.0 if pkt.best_ms > 0 else None,
+            "avg_s": avg_s,
+            "clean_laps": len(laps),
+            "optimal_s": optimal,
+            "trace": [[t - now, thr, brk] for t, thr, brk in self._trace],
+        }
+'''
+
+
+# copy of src/ui/telemetry-widgets.js: tools/sync-sender-copies.py keeps it equal
+TELEMETRY_WIDGETS_JS = r'''(function () {
+  "use strict";
+
+  var WIDGETS = ["rpm", "speed", "position", "gear", "pedals", "tyres", "fuel", "laps", "delta", "trace"];
+  var LABELS = {rpm: "Rev lights", speed: "Speed", position: "Position", gear: "Gear and rpm",
+    pedals: "Pedals", tyres: "Tyres", fuel: "Fuel", laps: "Lap times", delta: "Delta", trace: "Pedal trace"};
+  var DASH = "-";
+  var DEG = "\u00b0";
+  var LEDS = 15;
+  var TRACE_S = 5;
+  var WHEELS = ["FL", "FR", "RL", "RR"];
+  var TYRE_MODES = {both: "avg 30 s / now", avg: "avg 30 s", now: "now"};
+
+  function num(v) {
+    return typeof v === "number" && isFinite(v);
+  }
+
+  function speed(mps, unit) {
+    if (!num(mps)) return DASH;
+    return String(Math.round(Math.max(0, mps) * (unit === "mph" ? 2.2369363 : 3.6)));
+  }
+
+  function temp(c, unit) {
+    if (!num(c)) return DASH;
+    return String(Math.round(unit === "f" ? c * 9 / 5 + 32 : c));
+  }
+
+  function pad(n, width) {
+    var s = String(n);
+    while (s.length < width) s = "0" + s;
+    return s;
+  }
+
+  function lapTime(s) {
+    if (!num(s) || s <= 0) return "-:--.---";
+    var ms = Math.round(s * 1000);
+    var h = Math.floor(ms / 3600000);
+    var m = Math.floor(ms / 60000) % 60;
+    return (h ? h + ":" + pad(m, 2) : String(m)) + ":" + pad(Math.floor(ms / 1000) % 60, 2) + "." + pad(ms % 1000, 3);
+  }
+
+  function clock(s) {
+    if (!num(s) || s < 0) return DASH;
+    var t = Math.round(s);
+    var h = Math.floor(t / 3600);
+    var m = Math.floor(t / 60) % 60;
+    return (h ? h + ":" + pad(m, 2) : String(m)) + ":" + pad(t % 60, 2);
+  }
+
+  function delta(s) {
+    if (!num(s)) return DASH;
+    if (Math.abs(s) < 0.005) return "0.00";
+    return (s > 0 ? "+" : "-") + Math.abs(s).toFixed(2);
+  }
+
+  function fixed(v, digits) {
+    return num(v) ? v.toFixed(digits) : DASH;
+  }
+
+  function el(tag, cls, text) {
+    var node = document.createElement(tag);
+    if (cls) node.className = cls;
+    if (text !== undefined) node.textContent = text;
+    return node;
+  }
+
+  function add(parent, tag, cls, text) {
+    return parent.appendChild(el(tag, cls, text));
+  }
+
+  function set(node, text) {
+    if (node.textContent !== text) node.textContent = text;
+  }
+
+  function attr(node, name, value) {
+    if (value === null || value === undefined) {
+      if (node.hasAttribute(name)) node.removeAttribute(name);
+    } else if (node.getAttribute(name) !== value) {
+      node.setAttribute(name, value);
+    }
+  }
+
+  function fit(node) {
+    var key = node.textContent.length + "|" + node.clientWidth;
+    if (node.twFit === key) return;
+    node.twFit = key;
+    node.style.fontSize = "";
+    if (node.clientWidth > 0 && node.scrollWidth > node.clientWidth) {
+      var size = parseFloat(window.getComputedStyle(node).fontSize);
+      node.style.fontSize = Math.floor(size * node.clientWidth / node.scrollWidth) + "px";
+    }
+  }
+
+  function clamp01(v) {
+    return num(v) ? Math.min(1, Math.max(0, v)) : 0;
+  }
+
+  function stat(parent, label, cls) {
+    var row = add(parent, "div", "tw-stat" + (cls ? " " + cls : ""));
+    add(row, "span", "tw-k", label);
+    return add(row, "span", "tw-v", DASH);
+  }
+
+  var BUILD = {
+    rpm: function (slot) {
+      var bar = add(slot, "div", "tw-leds");
+      var leds = [];
+      for (var i = 0; i < LEDS; i++) {
+        leds.push(add(bar, "span", "tw-led " + (i < 9 ? "g" : i < 12 ? "a" : "r")));
+      }
+      return {bar: bar, leds: leds};
+    },
+    speed: function (slot) {
+      return {v: add(slot, "div", "tw-big", DASH), u: add(slot, "div", "tw-unit")};
+    },
+    position: function (slot) {
+      add(slot, "div", "tw-label", "Position");
+      var line = add(slot, "div", "tw-pos");
+      return {p: add(line, "span", "tw-big", DASH), n: add(line, "span", "tw-of")};
+    },
+    gear: function (slot) {
+      var top = add(slot, "div", "tw-gearline");
+      return {g: add(top, "div", "tw-g", DASH), s: add(top, "div", "tw-suggest"),
+        r: add(slot, "div", "tw-rev", DASH)};
+    },
+    pedals: function (slot) {
+      var parts = slot.getAttribute("data-part") ? [slot.getAttribute("data-part")] : ["brake", "throttle"];
+      var bars = {};
+      parts.forEach(function (part) {
+        var bar = add(slot, "div", "tw-pedal " + part);
+        bars[part] = {fill: add(bar, "div", "tw-fill"), v: add(bar, "div", "tw-pct", DASH)};
+      });
+      return bars;
+    },
+    tyres: function (slot) {
+      var grid = add(slot, "div", "tw-grid");
+      var cells = WHEELS.map(function (w) {
+        var cell = add(grid, "div", "tw-tyre");
+        add(cell, "span", "tw-wheel", w);
+        return {cell: cell, v: add(cell, "span", "tw-tv", DASH), a: add(cell, "span", "tw-ta")};
+      });
+      return {cells: cells, mode: add(slot, "div", "tw-mode")};
+    },
+    fuel: function (slot) {
+      add(slot, "div", "tw-label", "Fuel");
+      var line = add(slot, "div", "tw-fuelline");
+      var out = {lvl: add(line, "span", "tw-big", DASH)};
+      add(line, "span", "tw-of", "L");
+      var gauge = add(slot, "div", "tw-gauge");
+      out.fill = add(gauge, "div", "tw-fill");
+      var rows = add(slot, "div", "tw-stats");
+      out.laps = stat(rows, "Laps left", "hi");
+      out.time = stat(rows, "Time left");
+      out.per = stat(rows, "Per lap");
+      return out;
+    },
+    laps: function (slot) {
+      if (slot.getAttribute("data-variant") === "avg") {
+        add(slot, "div", "tw-label", "Average lap");
+        return {avg: add(slot, "div", "tw-big tw-time", DASH), clean: add(slot, "div", "tw-unit")};
+      }
+      var head = add(slot, "div", "tw-lapline");
+      var out = {lap: add(head, "span", "tw-lapno", DASH), now: add(head, "span", "tw-clock", DASH)};
+      var rows = add(slot, "div", "tw-stats tw-times");
+      out.pred = stat(rows, "Predicted", "hi");
+      out.last = stat(rows, "Last");
+      out.best = stat(rows, "Best");
+      out.avg = stat(rows, "Average");
+      out.opt = stat(rows, "Optimal");
+      return out;
+    },
+    delta: function (slot) {
+      add(slot, "div", "tw-label", "Delta");
+      var line = add(slot, "div", "tw-deltaline");
+      var out = {v: add(line, "span", "tw-big", DASH), t: add(line, "span", "tw-trend"),
+        ref: add(line, "span", "tw-ref")};
+      var bar = add(slot, "div", "tw-deltabar");
+      add(bar, "div", "tw-mid");
+      out.fill = add(bar, "div", "tw-fill");
+      return out;
+    },
+    trace: function (slot) {
+      return {c: add(slot, "canvas", "tw-canvas")};
+    }
+  };
+
+  function gearText(g) {
+    if (!num(g)) return DASH;
+    return g === 0 ? "N" : String(g);
+  }
+
+  var UPDATE = {
+    rpm: function (w, s) {
+      var lit = num(s.rpm) && num(s.rpm_max) && s.rpm_max > 0 ? Math.round(clamp01(s.rpm / s.rpm_max) * LEDS) : 0;
+      for (var i = 0; i < LEDS; i++) w.leds[i].classList.toggle("on", i < lit);
+      w.bar.classList.toggle("shift", s.shift === true);
+    },
+    speed: function (w, s, p) {
+      set(w.v, speed(s.speed_mps, p.speed));
+      set(w.u, p.speed === "mph" ? "mph" : "km/h");
+    },
+    position: function (w, s) {
+      set(w.p, num(s.position) ? "P" + s.position : DASH);
+      set(w.n, num(s.car_count) ? "/" + s.car_count : "");
+    },
+    gear: function (w, s) {
+      set(w.g, gearText(s.gear));
+      var hint = num(s.suggested_gear) && num(s.gear) && s.suggested_gear !== s.gear && s.suggested_gear > 0;
+      set(w.s, hint ? (s.suggested_gear > s.gear ? "\u25b2" : "\u25bc") + s.suggested_gear : "");
+      w.g.classList.toggle("shift", s.shift === true);
+      set(w.r, num(s.rpm) ? Math.round(s.rpm) + " rpm" : DASH);
+    },
+    pedals: function (w, s) {
+      Object.keys(w).forEach(function (part) {
+        var v = clamp01(s[part]);
+        w[part].fill.style.height = (v * 100).toFixed(1) + "%";
+        set(w[part].v, num(s[part]) ? String(Math.round(v * 100)) : DASH);
+      });
+    },
+    tyres: function (w, s, p) {
+      var mode = TYRE_MODES[p.tyre] ? p.tyre : "both";
+      var now = s.tyre_now || [], avg = s.tyre_avg || [];
+      var bandNow = s.tyre_band_now || [], bandAvg = s.tyre_band_avg || [];
+      var unit = DEG + (p.temp === "f" ? "F" : "C");
+      w.cells.forEach(function (c, i) {
+        var main = mode === "now" ? now[i] : avg[i];
+        attr(c.cell, "data-band", (mode === "now" ? bandNow[i] : bandAvg[i]) || null);
+        set(c.v, num(main) ? temp(main, p.temp) + DEG : DASH);
+        set(c.a, mode === "both" ? "now " + (num(now[i]) ? temp(now[i], p.temp) + DEG : DASH) : "");
+      });
+      set(w.mode, TYRE_MODES[mode] + " " + unit);
+    },
+    fuel: function (w, s) {
+      var f = s.fuel || {};
+      set(w.lvl, fixed(f.level, 1));
+      w.fill.style.width = (num(f.level) && num(f.capacity) && f.capacity > 0
+        ? clamp01(f.level / f.capacity) * 100 : 0).toFixed(1) + "%";
+      set(w.laps, fixed(f.laps_left, 1));
+      set(w.time, clock(f.time_left_s));
+      set(w.per, num(f.per_lap) ? f.per_lap.toFixed(2) + " L" : DASH);
+    },
+    laps: function (w, s) {
+      if (w.clean) {
+        set(w.avg, lapTime(s.avg_s));
+        fit(w.avg);
+        set(w.clean, num(s.clean_laps) ? s.clean_laps + " clean laps" : "");
+        return;
+      }
+      set(w.lap, num(s.lap) ? "Lap " + s.lap + (num(s.total_laps) && s.total_laps > 0 ? "/" + s.total_laps : "") : DASH);
+      set(w.now, lapTime(s.lap_clock_s));
+      set(w.pred, lapTime(s.predicted_s));
+      set(w.last, lapTime(s.last_s));
+      set(w.best, lapTime(s.best_s));
+      set(w.avg, lapTime(s.avg_s));
+      set(w.opt, lapTime(s.optimal_s));
+    },
+    delta: function (w, s) {
+      var d = s.delta_s;
+      set(w.v, delta(d));
+      set(w.t, s.delta_trend === "up" ? "\u25b2" : s.delta_trend === "down" ? "\u25bc" : "");
+      set(w.ref, num(s.ref_s) && s.ref_s > 0 ? "vs " + lapTime(s.ref_s) : "");
+      attr(w.v.parentNode, "data-sign", num(d) ? (d > 0.005 ? "slower" : d < -0.005 ? "faster" : "even") : null);
+      var part = num(d) ? Math.min(1, Math.abs(d) / 2) * 50 : 0;
+      w.fill.style.left = (num(d) && d < 0 ? 50 - part : 50).toFixed(1) + "%";
+      w.fill.style.width = part.toFixed(1) + "%";
+      attr(w.fill, "data-sign", num(d) && d < 0 ? "faster" : "slower");
+    },
+    trace: function (w, s) {
+      var c = w.c;
+      var ratio = window.devicePixelRatio || 1;
+      var width = Math.round(c.clientWidth * ratio), height = Math.round(c.clientHeight * ratio);
+      if (!width || !height) return;
+      if (c.width !== width || c.height !== height) {
+        c.width = width;
+        c.height = height;
+      }
+      var ctx = c.getContext("2d");
+      ctx.clearRect(0, 0, width, height);
+      ctx.strokeStyle = "rgba(255,255,255,0.08)";
+      ctx.lineWidth = 1;
+      for (var g = 1; g < TRACE_S; g++) {
+        var gx = Math.round(width * g / TRACE_S) + 0.5;
+        ctx.beginPath();
+        ctx.moveTo(gx, 0);
+        ctx.lineTo(gx, height);
+        ctx.stroke();
+      }
+      var pts = Array.isArray(s.trace) ? s.trace : [];
+      var inset = 3 * ratio;
+      [[1, "#37d67a"], [2, "#ff4d4f"]].forEach(function (line) {
+        ctx.strokeStyle = line[1];
+        ctx.lineWidth = 2.5 * ratio;
+        ctx.lineJoin = "round";
+        ctx.beginPath();
+        var started = false;
+        pts.forEach(function (pt) {
+          if (!Array.isArray(pt) || !num(pt[0]) || !num(pt[line[0]])) return;
+          var x = (pt[0] + TRACE_S) / TRACE_S * width;
+          var y = height - inset - clamp01(pt[line[0]]) * (height - 2 * inset);
+          if (started) ctx.lineTo(x, y);
+          else ctx.moveTo(x, y);
+          started = true;
+        });
+        ctx.stroke();
+      });
+    }
+  };
+
+  function render(root, snap, prefs) {
+    var s = snap || {};
+    var p = prefs || {};
+    var hidden = Array.isArray(p.hidden) ? p.hidden : [];
+    var slots = root.querySelectorAll("[data-widget]");
+    for (var i = 0; i < slots.length; i++) {
+      var slot = slots[i];
+      var id = slot.getAttribute("data-widget");
+      if (!BUILD[id]) continue;
+      slot.hidden = hidden.indexOf(id) >= 0;
+      if (slot.hidden) continue;
+      if (!slot.twParts) {
+        slot.classList.add("tw", "tw-" + id);
+        slot.twParts = BUILD[id](slot);
+      }
+      UPDATE[id](slot.twParts, s, p);
+    }
+  }
+
+  window.TelemetryWidgets = {WIDGETS: WIDGETS, LABELS: LABELS, render: render, speed: speed, temp: temp,
+    lapTime: lapTime, delta: delta};
+})();
+'''
+
+
+# copy of src/relay/sender-dashboard.html: tools/sync-sender-copies.py keeps it equal
+DASHBOARD_HTML = r'''<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#08090b">
+<title>GT7 dashboard</title>
+<link rel="icon" href="data:,">
+<style>
+  :root{--bg:#08090b;--panel:#13161b;--edge:#232831;--ink:#eef1f5;--dim:#8a93a2;--faint:#555d6a;
+    --green:#37d67a;--red:#ff4d4f;--amber:#f2b33d;--blue:#4ea3ff;--gap:8px;
+    --num:"DIN Alternate","Bahnschrift","Roboto Condensed","Arial Narrow",system-ui,sans-serif}
+  *{box-sizing:border-box}
+  [hidden]{display:none!important}
+  html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);
+    font:15px/1.2 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+    -webkit-user-select:none;user-select:none;touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+  body{display:flex;flex-direction:column;overflow:hidden;
+    padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
+  button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
+  button:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+
+  header{display:flex;align-items:center;gap:12px;padding:6px var(--gap) 0;flex:0 0 auto}
+  .tabs{display:flex;background:var(--panel);border:1px solid var(--edge);border-radius:8px;padding:2px}
+  .tabs button{padding:6px 16px;border-radius:6px;color:var(--dim);font-weight:600}
+  .tabs button[aria-selected="true"]{background:#262c36;color:var(--ink)}
+  #status{flex:1;color:var(--dim);font-size:13px;display:flex;align-items:center;gap:6px}
+  #status::before{content:"";width:8px;height:8px;border-radius:50%;background:var(--faint)}
+  #status[data-state="live"]::before{background:var(--green)}
+  #status[data-state="waiting"]::before{background:var(--amber)}
+  #open-settings{padding:6px 12px;border:1px solid var(--edge);border-radius:8px;background:var(--panel);color:var(--dim);font-weight:600}
+
+  main{flex:1 1 auto;min-height:0;position:relative;padding:var(--gap)}
+  .view{height:100%;display:flex;flex-direction:column;gap:var(--gap)}
+  .row,.group{display:flex;gap:var(--gap);min-width:0;min-height:0}
+  .cell{background:var(--panel);border:1px solid var(--edge);border-radius:10px;min-width:0;min-height:0;overflow:hidden}
+  #waiting{position:absolute;inset:var(--gap);display:flex;align-items:center;justify-content:center;
+    background:rgba(8,9,11,.72);border-radius:10px;font-size:clamp(22px,5vh,40px);color:var(--dim);letter-spacing:.04em;pointer-events:none}
+
+  #full>.rpm{flex:0 0 clamp(26px,6vh,48px);background:none;border:0}
+  #full>.main{flex:1.55 1 0}
+  #full>.lower{flex:1 1 0}
+  #full>.trace{flex:0 0 clamp(70px,14vh,140px)}
+  #full .left{flex:1 1 0;flex-direction:column}
+  #full .left>.tw-speed{flex:1.4 1 0}
+  #full .left>.tw-position{flex:1 1 0}
+  #full .centre{flex:1.25 1 0;padding:var(--gap)}
+  #full .centre>.tw-gear{flex:1 1 0;min-width:0}
+  #full .right{flex:1 1 0}
+  #full .lower>.cell{flex:1 1 0}
+  #full .lower>.laps{flex:1.25 1 0}
+
+  #simple{flex-direction:row}
+  #simple>.tyres{flex:1.35 1 0}
+  #simple>.fuel{flex:1 1 0}
+  #simple>.side{flex:1 1 0;flex-direction:column}
+  #simple .side>.tw-laps{flex:1 1 0}
+  #simple .side>.tw-gear{flex:1.3 1 0}
+
+  .tw{display:flex;flex-direction:column;justify-content:center;padding:10px 14px;font-variant-numeric:tabular-nums}
+  .left>.tw,.side>.tw{background:var(--panel);border:1px solid var(--edge);border-radius:10px;min-width:0;min-height:0;overflow:hidden}
+  .tw-label{color:var(--dim);font-size:clamp(11px,1.8vh,15px);text-transform:uppercase;letter-spacing:.08em}
+  .tw-big{font-family:var(--num);font-weight:700;font-size:clamp(30px,8.5vh,84px);line-height:1}
+  .tw-unit,.tw-of{color:var(--dim);font-size:clamp(13px,2.4vh,20px)}
+  .tw-of{margin-left:4px}
+
+  .tw.tw-rpm{padding:0}
+  .tw-leds{display:flex;gap:4px;height:100%}
+  .tw-led{flex:1;border-radius:4px;background:#1b1f26;border:1px solid #242a33}
+  .tw-led.g.on{background:var(--green);border-color:var(--green)}
+  .tw-led.a.on{background:var(--amber);border-color:var(--amber)}
+  .tw-led.r.on{background:var(--red);border-color:var(--red)}
+  .tw-leds.shift .tw-led{background:var(--blue);border-color:var(--blue);animation:flash .16s steps(1) infinite}
+  @keyframes flash{50%{background:#1b1f26;border-color:#242a33}}
+
+  .tw-speed{align-items:flex-start}
+  .tw-speed .tw-big{font-size:clamp(44px,14vh,140px)}
+  .tw-pos{display:flex;align-items:baseline}
+
+  .tw.tw-gear{align-items:center;padding:0}
+  .tw-gearline{display:flex;align-items:flex-start;justify-content:center}
+  .tw-g{font-family:var(--num);font-weight:700;font-size:clamp(90px,30vh,280px);line-height:.9}
+  .tw-g.shift{color:var(--blue)}
+  .tw-suggest{color:var(--amber);font-family:var(--num);font-weight:700;font-size:clamp(18px,4vh,36px);min-width:1.6em;margin-top:.4em}
+  .tw-gearline::before{content:"";min-width:1.6em;font-size:clamp(18px,4vh,36px)}
+  .tw-rev{color:var(--dim);font-family:var(--num);font-size:clamp(16px,3.6vh,32px);text-align:center}
+
+  .tw-pedals{padding:0;flex-direction:row;gap:var(--gap)}
+  .tw-pedal{position:relative;width:clamp(28px,4.2vw,56px);height:100%;background:#1b1f26;border-radius:8px;overflow:hidden}
+  .tw-pedal .tw-fill{position:absolute;left:0;right:0;bottom:0;height:0}
+  .tw-pedal.throttle .tw-fill{background:linear-gradient(0deg,#1f9a54,var(--green))}
+  .tw-pedal.brake .tw-fill{background:linear-gradient(0deg,#b8282a,var(--red))}
+  .tw-pct{position:absolute;left:0;right:0;bottom:6px;text-align:center;font-family:var(--num);font-weight:700;font-size:clamp(12px,2.2vh,18px);color:#fff;text-shadow:0 1px 2px #000}
+
+  .tw.tw-tyres{justify-content:stretch;cursor:pointer}
+  .tw-grid{flex:1;display:grid;grid-template-columns:1fr 1fr;grid-template-rows:1fr 1fr;gap:var(--gap);min-height:0}
+  .tw-tyre{border-radius:10px;background:#252a32;color:var(--ink);display:flex;flex-direction:column;align-items:center;justify-content:center;position:relative;min-height:0}
+  .tw-tyre[data-band="cold"]{background:linear-gradient(180deg,#7ab8ff,#4f8ad6);color:#08172b}
+  .tw-tyre[data-band="optimal"]{background:linear-gradient(180deg,#69e097,#37b96a);color:#06281a}
+  .tw-tyre[data-band="hot"]{background:linear-gradient(180deg,#e6c352,#c99a2e);color:#2a2205}
+  .tw-tyre[data-band="critical"]{background:linear-gradient(180deg,#ff7a7c,#e23d40);color:#2b0708}
+  .tw-wheel{position:absolute;top:6px;left:8px;font-size:clamp(10px,1.6vh,14px);font-weight:700;opacity:.7}
+  .tw-tv{font-family:var(--num);font-weight:700;font-size:clamp(22px,6vh,56px);line-height:1}
+  .tw-ta{font-family:var(--num);font-size:clamp(12px,2.4vh,22px);opacity:.8}
+  .tw-mode{color:var(--dim);font-size:clamp(11px,1.8vh,14px);text-align:center;margin-top:6px}
+  #simple .tw-tv{font-size:clamp(36px,13vh,120px)}
+  #simple .tw-ta{font-size:clamp(14px,4vh,36px)}
+
+  .tw-fuelline{display:flex;align-items:baseline}
+  .tw-gauge{flex:0 0 8px;border-radius:4px;background:#1b1f26;margin:6px 0 8px;overflow:hidden}
+  .tw-gauge .tw-fill{height:100%;width:0;background:var(--amber)}
+  .tw-stats{display:grid;gap:2px}
+  .tw-stat{display:flex;justify-content:space-between;align-items:baseline;gap:8px}
+  .tw-k{color:var(--dim);font-size:clamp(11px,1.9vh,16px)}
+  .tw-v{font-family:var(--num);font-weight:700;font-size:clamp(15px,3vh,28px)}
+  .tw-stat.hi .tw-v{font-size:clamp(18px,4vh,38px)}
+  #full .tw-fuel .tw-big{font-size:clamp(30px,7.5vh,76px)}
+  #simple .tw-fuel .tw-big{font-size:clamp(48px,16vh,150px)}
+  #simple .tw-fuel .tw-stat.hi .tw-v{font-size:clamp(28px,8vh,72px)}
+  #simple .tw-fuel .tw-v{font-size:clamp(18px,4.5vh,40px)}
+  #simple .tw-fuel .tw-k{font-size:clamp(13px,2.6vh,22px)}
+
+  .tw-laps .tw-times{grid-template-columns:1fr 1fr;column-gap:20px}
+  .tw-laps .tw-stat.hi{grid-column:1/-1}
+  .tw-lapline{display:flex;justify-content:space-between;align-items:baseline;margin-bottom:4px}
+  .tw-lapno{color:var(--dim);font-weight:600;font-size:clamp(13px,2.4vh,20px)}
+  .tw-clock{font-family:var(--num);font-weight:700;font-size:clamp(18px,4vh,38px)}
+  .tw-time{font-size:clamp(34px,10vh,96px);white-space:nowrap;overflow:hidden}
+  #simple .tw-g{font-size:clamp(80px,26vh,240px)}
+
+  .tw-deltaline{display:flex;align-items:baseline;gap:8px}
+  .tw-deltaline[data-sign="faster"] .tw-big{color:var(--green)}
+  .tw-deltaline[data-sign="slower"] .tw-big{color:var(--red)}
+  .tw-trend{color:var(--dim);font-size:clamp(14px,3vh,26px)}
+  .tw-ref{margin-left:auto;color:var(--dim);font-family:var(--num);font-size:clamp(13px,2.4vh,20px);white-space:nowrap}
+  .tw-deltabar{position:relative;height:clamp(12px,2.6vh,22px);margin-top:10px;background:#1b1f26;border-radius:6px;overflow:hidden}
+  .tw-deltabar .tw-mid{position:absolute;left:50%;top:0;bottom:0;width:2px;margin-left:-1px;background:var(--faint)}
+  .tw-deltabar .tw-fill{position:absolute;top:0;bottom:0;width:0}
+  .tw-deltabar .tw-fill[data-sign="faster"]{background:var(--green)}
+  .tw-deltabar .tw-fill[data-sign="slower"]{background:var(--red)}
+
+  .tw-trace{padding:6px}
+  .tw-canvas{width:100%;height:100%;display:block}
+
+  #sheet{position:fixed;inset:0;background:rgba(0,0,0,.6);display:flex;align-items:center;justify-content:center;padding:16px;z-index:5}
+  .sheet{background:var(--panel);border:1px solid var(--edge);border-radius:14px;padding:18px 20px;width:min(560px,100%);max-height:100%;overflow:auto}
+  .sheet h2{margin:0 0 12px;font-size:18px}
+  .sheet h3{margin:16px 0 8px;font-size:13px;color:var(--dim);text-transform:uppercase;letter-spacing:.08em;font-weight:600}
+  .seg{display:inline-flex;background:#1b1f26;border:1px solid var(--edge);border-radius:8px;padding:2px}
+  .seg button{padding:8px 18px;border-radius:6px;color:var(--dim);font-weight:600}
+  .seg button[aria-pressed="true"]{background:#2b323d;color:var(--ink)}
+  .units{display:flex;gap:16px;flex-wrap:wrap}
+  #widget-list{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+  #widget-list button{display:flex;justify-content:space-between;padding:9px 12px;border-radius:8px;background:#1b1f26;border:1px solid var(--edge);color:var(--ink);text-align:left}
+  #widget-list button::after{content:"shown";color:var(--green);font-size:13px}
+  #widget-list button[aria-pressed="false"]{color:var(--faint)}
+  #widget-list button[aria-pressed="false"]::after{content:"hidden";color:var(--faint)}
+  .sheet .done{margin-top:18px;width:100%;padding:10px;border-radius:8px;background:#2b323d;font-weight:700}
+
+  @media (orientation: portrait){
+    html,body{height:auto}
+    body{overflow:visible;min-height:100%}
+    main{flex:0 0 auto}
+    .view{height:auto}
+    #simple{flex-direction:column}
+    .view>*,.row>*,.view .group>*{flex:0 0 auto!important}
+    #full .row{flex-direction:column}
+    #full .lower>.delta{order:-1}
+    #full .left{flex-direction:row}
+    #full .left>.tw{flex:1.3 1 0!important}
+    #full .left>.tw-position{flex:1 1 0!important}
+    #full .centre>.tw-gear{flex:1 1 0!important}
+    #full>.rpm{height:36px}
+    #full .centre{height:clamp(200px,34vh,320px)}
+    #full .right,#simple>.tyres{height:clamp(220px,36vh,360px)}
+    #full>.trace{height:110px}
+    #simple .side{flex-direction:row;min-height:180px}
+    #simple .side>.tw{flex:1 1 0!important}
+    .tw-laps .tw-times{column-gap:12px}
+    .tw-laps .tw-v{font-size:clamp(14px,4.4vw,24px)}
+    .tw-laps .tw-stat.hi .tw-v,.tw-clock{font-size:clamp(18px,6.4vw,34px)}
+    .tw-big{font-size:clamp(30px,11vw,64px)}
+    .tw-speed .tw-big{font-size:clamp(44px,17vw,96px)}
+    .tw-g{font-size:clamp(90px,36vw,200px)}
+    .tw-tv{font-size:clamp(26px,10vw,52px)}
+    #simple .tw-tv{font-size:clamp(34px,13vw,72px)}
+    #simple .tw-fuel .tw-big{font-size:clamp(48px,20vw,110px)}
+    #simple .tw-g{font-size:clamp(60px,20vw,120px)}
+    .tw-time{font-size:clamp(24px,8vw,48px)}
+    #simple .tw-ta{font-size:clamp(14px,5vw,24px)}
+    .tw-pedal{width:clamp(32px,10vw,56px)}
+    #waiting{position:fixed;inset:auto 16px 40% 16px;padding:24px}
+  }
+  @media (orientation: landscape) and (max-height: 500px){
+    html,body{height:auto}
+    body{overflow:visible;min-height:100%}
+    main{flex:0 0 auto}
+    .view{height:auto}
+    #full>.rpm{flex:0 0 24px}
+    #full>.main{flex:0 0 210px}
+    #full>.lower{flex:0 0 auto}
+    #full>.trace{flex:0 0 56px}
+    #simple{min-height:300px}
+    .tw{padding:6px 10px}
+    .tw-label{font-size:11px}
+    .tw-big{font-size:30px}
+    .tw-unit,.tw-of{font-size:13px}
+    .tw-speed .tw-big{font-size:52px}
+    .tw-g{font-size:104px}
+    .tw-rev{font-size:15px}
+    .tw-suggest,.tw-gearline::before{font-size:18px;min-width:1.1em}
+    .tw-laps .tw-times{column-gap:10px}
+    .tw-laps .tw-v{font-size:14px}
+    .tw-pedal{width:30px}
+    .tw-tv{font-size:24px}
+    .tw-ta{font-size:13px}
+    .tw-mode{font-size:11px;margin-top:4px}
+    .tw-k{font-size:11px}
+    .tw-v{font-size:16px}
+    .tw-stat.hi .tw-v,.tw-clock{font-size:20px}
+    .tw-lapno{font-size:13px}
+    .tw-gauge{margin:4px 0 6px}
+    .tw-deltabar{height:12px;margin-top:6px}
+    .tw-ref{font-size:13px}
+    .tw-time{font-size:32px}
+    #simple .tw-tv{font-size:44px}
+    #simple .tw-ta{font-size:18px}
+    #simple .tw-fuel .tw-big{font-size:56px}
+    #simple .tw-fuel .tw-stat.hi .tw-v{font-size:32px}
+    #simple .tw-fuel .tw-v{font-size:20px}
+    #simple .tw-fuel .tw-k{font-size:14px}
+    #simple .tw-g{font-size:88px}
+    #waiting{position:fixed;inset:auto 16px 40% 16px;padding:24px}
+  }
+</style>
+</head>
+<body>
+<header>
+  <nav class="tabs" role="tablist">
+    <button type="button" role="tab" data-view="full">Full</button>
+    <button type="button" role="tab" data-view="simple">Simple</button>
+  </nav>
+  <span id="status" data-state="off">connecting</span>
+  <button type="button" id="open-settings">Settings</button>
+</header>
+<main>
+  <section id="full" class="view" data-name="full">
+    <div class="cell rpm" data-widget="rpm"></div>
+    <div class="row main group">
+      <div class="group left">
+        <div data-widget="speed"></div>
+        <div data-widget="position"></div>
+      </div>
+      <div class="cell centre group">
+        <div data-widget="pedals" data-part="brake"></div>
+        <div data-widget="gear"></div>
+        <div data-widget="pedals" data-part="throttle"></div>
+      </div>
+      <div class="cell right" data-widget="tyres"></div>
+    </div>
+    <div class="row lower group">
+      <div class="cell fuel" data-widget="fuel"></div>
+      <div class="cell laps" data-widget="laps"></div>
+      <div class="cell delta" data-widget="delta"></div>
+    </div>
+    <div class="cell trace" data-widget="trace"></div>
+  </section>
+  <section id="simple" class="view" data-name="simple">
+    <div class="cell tyres" data-widget="tyres"></div>
+    <div class="cell fuel" data-widget="fuel"></div>
+    <div class="group side">
+      <div data-widget="laps" data-variant="avg"></div>
+      <div data-widget="gear"></div>
+    </div>
+  </section>
+  <div id="waiting" hidden>waiting for GT7</div>
+</main>
+<div id="sheet" hidden>
+  <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="sheet-title">
+    <h2 id="sheet-title">Settings</h2>
+    <div class="units">
+      <div>
+        <h3>Speed</h3>
+        <div class="seg" data-pref="speed"><button type="button" data-value="kmh">km/h</button><button type="button" data-value="mph">mph</button></div>
+      </div>
+      <div>
+        <h3>Temperature</h3>
+        <div class="seg" data-pref="temp"><button type="button" data-value="c">&deg;C</button><button type="button" data-value="f">&deg;F</button></div>
+      </div>
+      <div>
+        <h3>Tyres show</h3>
+        <div class="seg" data-pref="tyre"><button type="button" data-value="both">both</button><button type="button" data-value="avg">avg</button><button type="button" data-value="now">now</button></div>
+      </div>
+    </div>
+    <h3>Widgets</h3>
+    <div id="widget-list"></div>
+    <button type="button" class="done" id="close-settings">Done</button>
+  </div>
+</div>
+<!--WIDGETS-->
+<script>
+(function () {
+  "use strict";
+  var W = window.TelemetryWidgets;
+  var KEY = "racecast.dashboard.";
+  var CHOICES = {speed: ["kmh", "mph"], temp: ["c", "f"], tyre: ["both", "avg", "now"], view: ["full", "simple"]};
+
+  function load(name) {
+    try {
+      return window.localStorage.getItem(KEY + name);
+    } catch (e) {
+      return null;
+    }
+  }
+
+  function save(name, value) {
+    try {
+      window.localStorage.setItem(KEY + name, value);
+    } catch (e) {
+      return;
+    }
+  }
+
+  function pick(name) {
+    var v = load(name);
+    return CHOICES[name].indexOf(v) >= 0 ? v : CHOICES[name][0];
+  }
+
+  function hiddenList() {
+    try {
+      var v = JSON.parse(load("hidden") || "[]");
+      return Array.isArray(v) ? v.filter(function (id) { return W.WIDGETS.indexOf(id) >= 0; }) : [];
+    } catch (e) {
+      return [];
+    }
+  }
+
+  var prefs = {speed: pick("speed"), temp: pick("temp"), tyre: pick("tyre"), hidden: hiddenList()};
+  var view = pick("view");
+  var views = {full: document.getElementById("full"), simple: document.getElementById("simple")};
+  var statusEl = document.getElementById("status");
+  var waiting = document.getElementById("waiting");
+  var sheet = document.getElementById("sheet");
+  var token = new URLSearchParams(location.search).get("t");
+  var url = "/data" + (token ? "?t=" + encodeURIComponent(token) : "");
+  var snap = null;
+
+  function draw() {
+    W.render(views[view], snap, prefs);
+    views[view].querySelectorAll(".group").forEach(function (g) {
+      g.hidden = !g.querySelector("[data-widget]:not([hidden])");
+    });
+  }
+
+  var DATA_TIMEOUT_MS = 2000;
+  var WAKE_GRACE_MS = 10000;
+  var lock = null, locking = false, denied = false, sleepTimer = null;
+
+  function wake() {
+    if (lock || locking || denied || document.visibilityState !== "visible") return;
+    try {
+      if (!navigator.wakeLock || !navigator.wakeLock.request) return;
+      locking = true;
+      navigator.wakeLock.request("screen").then(function (l) {
+        locking = false;
+        lock = l;
+        l.addEventListener("release", function () { lock = null; });
+      }, function () {
+        locking = false;
+        denied = true;
+      });
+    } catch (e) {
+      locking = false;
+      denied = true;
+    }
+  }
+
+  function sleep() {
+    var l = lock;
+    lock = null;
+    try {
+      if (l) l.release().catch(function () { return; });
+    } catch (e) {
+      return;
+    }
+  }
+
+  function setState(state, text) {
+    statusEl.setAttribute("data-state", state);
+    statusEl.textContent = text;
+    waiting.hidden = state !== "waiting";
+    if (state === "live") {
+      clearTimeout(sleepTimer);
+      sleepTimer = null;
+      wake();
+    } else if (sleepTimer === null) {
+      sleepTimer = setTimeout(function () {
+        sleepTimer = null;
+        sleep();
+      }, WAKE_GRACE_MS);
+    }
+  }
+
+  function setView(name) {
+    view = name;
+    save("view", name);
+    Object.keys(views).forEach(function (k) { views[k].hidden = k !== name; });
+    document.querySelectorAll(".tabs button").forEach(function (b) {
+      b.setAttribute("aria-selected", String(b.getAttribute("data-view") === name));
+    });
+    draw();
+  }
+
+  function setPref(name, value) {
+    prefs[name] = value;
+    save(name, value);
+    syncSheet();
+    draw();
+  }
+
+  function syncSheet() {
+    document.querySelectorAll(".seg").forEach(function (seg) {
+      var name = seg.getAttribute("data-pref");
+      seg.querySelectorAll("button").forEach(function (b) {
+        b.setAttribute("aria-pressed", String(b.getAttribute("data-value") === prefs[name]));
+      });
+    });
+    document.querySelectorAll("#widget-list button").forEach(function (b) {
+      b.setAttribute("aria-pressed", String(prefs.hidden.indexOf(b.getAttribute("data-id")) < 0));
+    });
+  }
+
+  var list = document.getElementById("widget-list");
+  W.WIDGETS.forEach(function (id) {
+    var b = document.createElement("button");
+    b.type = "button";
+    b.setAttribute("data-id", id);
+    b.textContent = W.LABELS[id];
+    b.addEventListener("click", function () {
+      var at = prefs.hidden.indexOf(id);
+      if (at >= 0) prefs.hidden.splice(at, 1);
+      else prefs.hidden.push(id);
+      save("hidden", JSON.stringify(prefs.hidden));
+      syncSheet();
+      draw();
+    });
+    list.appendChild(b);
+  });
+  document.querySelectorAll(".seg button").forEach(function (b) {
+    b.addEventListener("click", function () {
+      setPref(b.parentNode.getAttribute("data-pref"), b.getAttribute("data-value"));
+    });
+  });
+  document.querySelectorAll(".tabs button").forEach(function (b) {
+    b.addEventListener("click", function () { setView(b.getAttribute("data-view")); });
+  });
+  document.querySelectorAll("[data-widget=\"tyres\"]").forEach(function (slot) {
+    slot.addEventListener("click", function () {
+      var modes = CHOICES.tyre;
+      setPref("tyre", modes[(modes.indexOf(prefs.tyre) + 1) % modes.length]);
+    });
+  });
+  document.getElementById("open-settings").addEventListener("click", function () {
+    syncSheet();
+    sheet.hidden = false;
+  });
+  document.getElementById("close-settings").addEventListener("click", function () { sheet.hidden = true; });
+  sheet.addEventListener("click", function (e) { if (e.target === sheet) sheet.hidden = true; });
+
+  var touch = null;
+  document.addEventListener("touchstart", function (e) {
+    touch = e.touches.length === 1 ? {x: e.touches[0].clientX, y: e.touches[0].clientY} : null;
+  }, {passive: true});
+  document.addEventListener("touchend", function (e) {
+    var start = touch;
+    touch = null;
+    if (!start || !sheet.hidden || !e.changedTouches.length) return;
+    var dx = e.changedTouches[0].clientX - start.x, dy = e.changedTouches[0].clientY - start.y;
+    if (Math.abs(dx) >= 50 && Math.abs(dx) > Math.abs(dy)) setView(dx < 0 ? "simple" : "full");
+  }, {passive: true});
+  window.addEventListener("resize", draw);
+  document.addEventListener("visibilitychange", function () {
+    denied = false;
+    if (statusEl.getAttribute("data-state") === "live") wake();
+  });
+
+  function fetchData() {
+    var ctl = typeof AbortController === "function" ? new AbortController() : null;
+    var timer = ctl ? setTimeout(function () { ctl.abort(); }, DATA_TIMEOUT_MS) : null;
+    return fetch(url, ctl ? {cache: "no-store", signal: ctl.signal} : {cache: "no-store"}).then(function (r) {
+      if (!r.ok) throw new Error("HTTP " + r.status);
+      return r.json();
+    }).then(function (data) {
+      clearTimeout(timer);
+      return data;
+    }, function (err) {
+      clearTimeout(timer);
+      throw err;
+    });
+  }
+
+  function safeDraw() {
+    try {
+      draw();
+    } catch (e) {
+      console.error(e);
+    }
+  }
+
+  function show(data) {
+    snap = data && data.ok ? data : null;
+    setState(snap ? "live" : "waiting", snap ? "live" : "waiting for GT7");
+    safeDraw();
+  }
+
+  function lost() {
+    snap = null;
+    setState("off", "no data");
+    safeDraw();
+  }
+
+  function next() {
+    setTimeout(poll, 100);
+  }
+
+  function poll() {
+    fetchData().then(show, lost).then(next, next);
+  }
+
+  setView(view);
+  syncSheet();
+  poll();
+})();
+</script>
+</body>
+</html>
+'''
+
+
+def _load_copy(name, src):
+    """Run a pinned source copy as a module of its own; works in a frozen binary too."""
+    mod = types.ModuleType(name)
+    exec(compile(src, "<racecast-sender:" + name + ">", "exec"), mod.__dict__)
+    return mod
+
+
+gt7_crypto = _load_copy("gt7_crypto", _SRC_GT7_CRYPTO)
+gt7_dash_engine = _load_copy("gt7_dash_engine", _SRC_GT7_DASH_ENGINE)
 
 
 def encode_batch(packets):
@@ -258,6 +1677,9 @@ class Uploader:
         with self._lock:
             return len(self._queue)
 
+    def queued(self):
+        return self.pending()
+
     def post_once(self):
         """Post up to MAX_BATCH queued packets; returns the seconds until the next try."""
         with self._lock:
@@ -377,6 +1799,241 @@ class Uploader:
             stop.wait(wait)
 
 
+class NullUploader:
+    """Takes the packets of a practice run: nothing is uploaded."""
+
+    uploads = False
+
+    def __init__(self):
+        self.stats = dict.fromkeys(("posted", "dropped", "post_failed", "rejected"), 0)
+        self.extra_stats = lambda: {}
+
+    def put(self, packet):
+        pass
+
+    def queued(self):
+        return 0
+
+
+class DashboardFeed:
+    """Decrypts a share of the received packets into the dashboard engine on a worker
+    thread; fewer while the upload queue waits, so the upload always wins."""
+
+    def __init__(self, uploader, clock=time.monotonic):
+        self._up = uploader
+        self._clock = clock
+        self._inbox = collections.deque(maxlen=2)
+        self._wake = threading.Event()
+        self._stop = threading.Event()
+        self._lock = threading.Lock()
+        self._engine = gt7_dash_engine.DashEngine()
+        self._fed_at = None
+        self._count = 0
+        self._thread = None
+        self.stride = DASH_STRIDE
+        self.decrypted = 0
+
+    def offer(self, data):
+        self.stride = DASH_STRIDE_BUSY if self._up.queued() > MAX_BATCH else DASH_STRIDE
+        self._count += 1
+        if self._count >= self.stride:
+            self._count = 0
+            self._inbox.append((self._clock(), data))
+            self._wake.set()
+
+    def drain(self):
+        while True:
+            try:
+                now, data = self._inbox.popleft()
+            except IndexError:
+                return
+            self.decrypted += 1
+            try:
+                plain = gt7_crypto.decrypt_packet(data)
+                pkt = gt7_dash_engine.parse(plain) if plain else None
+                if pkt is not None:
+                    with self._lock:
+                        self._engine.update(pkt, now)
+                        self._fed_at = now
+            except Exception:  # noqa: BLE001  # one odd packet never ends the dashboard
+                pass
+
+    def snapshot(self):
+        """The engine's numbers, or None before the first packet and once none came for QUIET_S."""
+        with self._lock:
+            if self._fed_at is None or self._clock() - self._fed_at >= QUIET_S:
+                return None
+            return self._engine.snapshot()
+
+    def _run(self):
+        while not self._stop.is_set():
+            self._wake.wait(0.5)
+            self._wake.clear()
+            self.drain()
+
+    def start(self):
+        self._thread = threading.Thread(target=self._run, name="dashboard", daemon=True)
+        self._thread.start()
+
+    def stop(self):
+        self._stop.set()
+        self._wake.set()
+        if self._thread is not None:
+            self._thread.join(1.0)
+
+
+def _finite(value):
+    if isinstance(value, float):
+        return value if math.isfinite(value) else None
+    if isinstance(value, dict):
+        return {k: _finite(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_finite(v) for v in value]
+    return value
+
+
+def _snapshot_json(snapshot):
+    if snapshot is None:
+        return json.dumps({"ok": False})
+    return json.dumps(dict(_finite(snapshot), ok=True), allow_nan=False)
+
+
+def _lan_url(address, port, token):
+    if not address or address == "0.0.0.0" or address.startswith("127."):
+        address = "<this device's IP>"
+    return "http://%s:%d/?t=%s" % (address, port, token)
+
+
+class _DashboardHandler(http.server.BaseHTTPRequestHandler):
+    timeout = DASH_REQUEST_S
+
+    def setup(self):
+        super().setup()
+        self._deadline = threading.Timer(DASH_REQUEST_S, self._expire)
+        self._deadline.daemon = True
+        self._deadline.start()
+
+    def _expire(self):
+        try:
+            self.connection.shutdown(socket.SHUT_RDWR)
+        except OSError:
+            pass  # already closed
+
+    def finish(self):
+        self._deadline.cancel()
+        super().finish()
+
+    def log_message(self, *args):
+        pass
+
+    def _send(self, status, ctype, body):
+        self.send_response(status)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Referrer-Policy", "no-referrer")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _allowed(self, query):
+        server = self.server
+        port = server.server_address[1]
+        client = self.client_address[0]
+        local = (self.headers.get("Host") in ("127.0.0.1:%d" % port, "localhost:%d" % port)
+                 and (client.startswith("127.") or client == "::1"))
+        if server.token is None or local:
+            return local
+        given = (urllib.parse.parse_qs(query).get("t") or [""])[0]
+        return hmac.compare_digest(given.encode("utf-8"), server.token.encode("utf-8"))
+
+    def do_GET(self):
+        path, _, query = self.path.partition("?")
+        if not self._allowed(query):
+            self._send(403, "text/plain; charset=utf-8", b"forbidden")
+        elif path == "/":
+            widgets = "<script>" + TELEMETRY_WIDGETS_JS.replace("</script", "<\\/script") + "</script>"
+            page = DASHBOARD_HTML.replace("<!--WIDGETS-->", widgets)
+            self._send(200, "text/html; charset=utf-8", page.encode("utf-8"))
+        elif path == "/data":
+            body = _snapshot_json(self.server.feed.snapshot())
+            self._send(200, "application/json", body.encode("utf-8"))
+        else:
+            self._send(404, "text/plain; charset=utf-8", b"not found")
+
+
+class DashboardServer(http.server.ThreadingHTTPServer):
+    """The driver's dashboard page and its data: on this device only, or on the LAN with
+    a token in the URL. Binds at construction (OSError when it cannot serve on the port)."""
+
+    daemon_threads = True
+    allow_reuse_address = sys.platform != "win32"   # Linux still refuses a live listener; Windows binds exclusively
+
+    def __init__(self, feed, host="127.0.0.1", port=DASH_PORT, token=None, address=None):
+        self.feed, self.token, self.address = feed, token, address
+        self._slots = threading.BoundedSemaphore(DASH_CONNECTIONS)
+        self._clients, self._clients_lock = {}, threading.Lock()
+        super().__init__((host, port), _DashboardHandler)
+        self._thread = None
+
+    def _admit(self, client_address):
+        """Take a slot for this client, or False when it or the server is at its cap."""
+        host = client_address[0]
+        capped = host != "::1" and not host.startswith("127.")    # loopback: the driver's own browser
+        with self._clients_lock:
+            if (capped and self._clients.get(host, 0) >= DASH_PER_CLIENT) or not self._slots.acquire(blocking=False):
+                return False
+            self._clients[host] = self._clients.get(host, 0) + 1
+            return True
+
+    def _leave(self, client_address):
+        host = client_address[0]
+        with self._clients_lock:
+            self._clients[host] -= 1
+            if not self._clients[host]:
+                del self._clients[host]
+            self._slots.release()
+
+    def process_request(self, request, client_address):
+        if not self._admit(client_address):
+            self.shutdown_request(request)
+            return
+        try:
+            super().process_request(request, client_address)
+        except BaseException:
+            self._leave(client_address)
+            raise
+
+    def process_request_thread(self, request, client_address):
+        try:
+            super().process_request_thread(request, client_address)
+        finally:
+            self._leave(client_address)
+
+    def server_bind(self):
+        if sys.platform == "win32" and hasattr(socket, "SO_EXCLUSIVEADDRUSE"):
+            self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+        socketserver.TCPServer.server_bind(self)    # HTTPServer's would wait on a reverse DNS lookup
+        self.server_name, self.server_port = self.server_address[:2]
+
+    def handle_error(self, request, client_address):
+        if not isinstance(sys.exc_info()[1], OSError):
+            super().handle_error(request, client_address)   # a dropped phone connection is no error
+
+    def start(self):
+        self._thread = threading.Thread(target=self.serve_forever, name="dashboard-http", daemon=True)
+        self._thread.start()
+        port = self.server_address[1]
+        if self.token is not None:
+            return _lan_url(self.address, port, self.token)
+        return "http://127.0.0.1:%d/" % port
+
+    def close(self):
+        if self._thread is not None:
+            self.shutdown()
+        self.server_close()
+
+
 class Sender:
     """Receives the console's packets and hands them to the uploader."""
 
@@ -384,6 +2041,7 @@ class Sender:
                  console_port=CONSOLE_PORT, receive_port=RECEIVE_PORT, say=_say,
                  clock=time.monotonic):
         self.up = uploader
+        self.dash = None
         self.console = console
         self._pinned = console is not None        # --console: never searched again
         self.listen = listen
@@ -492,6 +2150,8 @@ class Sender:
         self._last_rx = now
         self.stats["received"] += 1
         self.up.put(data)
+        if self.dash is not None:
+            self.dash.offer(data)
         for target, sock in self._fwd.items():
             try:
                 sock.send(data)
@@ -583,10 +2243,11 @@ class Sender:
             self.check_relatch()
             if status and now >= next_status:
                 rate = (self.stats["received"] - rx_mark[1]) / (now - rx_mark[0])
-                self.say("received %.1f/s, posted %d, dropped %d, upload failures %d%s" % (
-                    rate, self.up.stats["posted"], self.up.stats["dropped"],
-                    self.up.stats["post_failed"],
-                    "; forward " + self.forward_summary() if self.forward else ""))
+                upload = (", posted %d, dropped %d, upload failures %d" % (
+                    self.up.stats["posted"], self.up.stats["dropped"], self.up.stats["post_failed"])
+                    if getattr(self.up, "uploads", True) else "")
+                self.say("received %.1f/s%s%s" % (
+                    rate, upload, "; forward " + self.forward_summary() if self.forward else ""))
                 rx_mark = (now, self.stats["received"])
                 next_status = now + STATUS_EVERY_S
         stop.set()
@@ -672,6 +2333,29 @@ def _hostport(value):
     return (host or "127.0.0.1", port)
 
 
+def _start_dashboard(args, up, sender):
+    """The dashboard's feed and server, or (None, None) when it is off or cannot serve."""
+    if args.no_dashboard:
+        return None, None
+    feed = DashboardFeed(up)
+    try:
+        if args.dashboard_lan:
+            server = DashboardServer(feed, "0.0.0.0", args.dashboard_port, token=secrets.token_urlsafe(16),
+                                     address=args.bind or default_bind(args.console))
+        else:
+            server = DashboardServer(feed, port=args.dashboard_port)
+    except OSError as exc:
+        _say("dashboard off: cannot serve on port %d (%s)" % (args.dashboard_port, exc))
+        return None, None
+    feed.start()
+    sender.dash = feed
+    url = server.start()
+    _say("dashboard: http://127.0.0.1:%d/" % server.server_address[1])
+    if args.dashboard_lan:
+        _say("dashboard on the network: " + url)
+    return feed, server
+
+
 def main(argv=None):
     for stream in (sys.stdout, sys.stderr):
         try:
@@ -679,7 +2363,8 @@ def main(argv=None):
         except (AttributeError, ValueError):
             pass  # an older or replaced stream keeps its settings
     parser = argparse.ArgumentParser(description="Send GT7 telemetry to a racecast relay.")
-    parser.add_argument("--url", required=True, help="ingest URL from the invite page")
+    parser.add_argument("--url", help="ingest URL from the invite page; without --url and --code "
+                                      "the sender only serves the dashboard (practice)")
     parser.add_argument("--code", help="your code from the invite page")
     parser.add_argument("--key", help="maintainer probe only: the probe key")
     parser.add_argument("--name", help="maintainer probe only: up to 32 ASCII letters, "
@@ -699,10 +2384,27 @@ def main(argv=None):
     parser.add_argument("--check", action="store_true",
                         help="test heartbeat, receive and upload for %.0f s (or --duration), "
                              "send no telemetry, print OK or FAIL" % CHECK_S)
+    parser.add_argument("--no-dashboard", action="store_true", help="serve no dashboard page")
+    parser.add_argument("--dashboard-lan", action="store_true",
+                        help="serve the dashboard to other devices on the network, with a token in the URL")
+    parser.add_argument("--dashboard-port", type=int, default=DASH_PORT, metavar="PORT",
+                        help="port of the dashboard page (default %d)" % DASH_PORT)
     args = parser.parse_args(argv)
     if args.listen is not None and args.forward is not None:
         parser.error("--listen and --forward do not combine: the other app already receives")
-    if args.code:
+    if args.no_dashboard and args.dashboard_lan:
+        parser.error("--no-dashboard and --dashboard-lan do not combine")
+    if not 0 <= args.dashboard_port <= 65535:
+        parser.error("--dashboard-port takes a port 0-65535")
+    practice = not any((args.url, args.code, args.key, args.name, args.check))
+    if practice:
+        if args.no_dashboard:
+            parser.error("pass --url and --code from the invite page: without them the sender only "
+                         "serves the dashboard, and --no-dashboard turns that off")
+        up = NullUploader()
+    elif not args.url:
+        parser.error("pass --url from the invite page with --code, --key, --name or --check")
+    elif args.code:
         if args.key or args.name:
             parser.error("--code already names you: leave out --key and --name")
         up = Uploader(args.url, code=args.code)
@@ -731,23 +2433,37 @@ def main(argv=None):
             return 1
         finally:
             sender.close()
+    feed, server = _start_dashboard(args, up, sender)
     stop = threading.Event()
-    poster = threading.Thread(target=up.run, args=(stop,), daemon=True)
-    poster.start()
-    _say("sending %sto %s%s" % ("as %r " % args.name if args.name else "", args.url,
-                                     " (listening, no heartbeat)" if args.listen is not None else ""))
+    poster = None
+    if practice:
+        _say("practice: no upload%s" % (" (listening, no heartbeat)" if args.listen is not None else ""))
+    else:
+        poster = threading.Thread(target=up.run, args=(stop,), daemon=True)
+        poster.start()
+        _say("sending %sto %s%s" % ("as %r " % args.name if args.name else "", args.url,
+                                         " (listening, no heartbeat)" if args.listen is not None else ""))
     try:
-        sender.run(stop, duration=args.duration)
-    except KeyboardInterrupt:
-        stop.set()
-    try:
-        if not flush(up, poster):
-            _say("the last upload still runs: packets still queued are not sent")
-    except KeyboardInterrupt:
-        pass  # a second Ctrl+C skips the flush
-    sender.close()
-    _say("stopped: received %d, posted %d batches, dropped %d" % (
-        sender.stats["received"], up.stats["posted"], up.stats["dropped"]))
+        try:
+            sender.run(stop, duration=args.duration)
+        except KeyboardInterrupt:
+            stop.set()
+        try:
+            if poster is not None and not flush(up, poster):
+                _say("the last upload still runs: packets still queued are not sent")
+        except KeyboardInterrupt:
+            pass  # a second Ctrl+C skips the flush
+    finally:
+        if server is not None:
+            server.close()
+        if feed is not None:
+            feed.stop()
+        sender.close()
+    if practice:
+        _say("stopped: received %d" % sender.stats["received"])
+    else:
+        _say("stopped: received %d, posted %d batches, dropped %d" % (
+            sender.stats["received"], up.stats["posted"], up.stats["dropped"]))
     return 0
 
 

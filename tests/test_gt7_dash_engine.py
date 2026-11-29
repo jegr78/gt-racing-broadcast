@@ -1,0 +1,432 @@
+#!/usr/bin/env python3
+"""Driver dashboard engine (#1392). Run: python3 tests/test_gt7_dash_engine.py"""
+import ast, importlib.util, os, struct
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(HERE)
+SRC = os.path.join(ROOT, "src", "scripts", "gt7_dash_engine.py")
+
+_spec = importlib.util.spec_from_file_location("gt7_dash_engine", SRC)
+de = importlib.util.module_from_spec(_spec); _spec.loader.exec_module(de)
+
+HZ = 20
+
+
+def _plain(speed=0.0, rpm=0.0, alert=(0, 0), gear=0x00, throttle=0, brake=0, fuel=50.0,
+           cap=100.0, tyres=(80.0, 80.0, 80.0, 80.0), lap=0, total_laps=0, best_ms=-1,
+           last_ms=-1, position=-1, cars=-1, flags=1, x=0.0, z=0.0):
+    b = bytearray(0x128)
+    struct.pack_into("<fff", b, 0x04, x, 0.0, z)
+    struct.pack_into("<f", b, 0x3C, rpm)
+    struct.pack_into("<ff", b, 0x44, fuel, cap)
+    struct.pack_into("<f", b, 0x4C, speed)
+    struct.pack_into("<4f", b, 0x60, *tyres)
+    struct.pack_into("<hh", b, 0x74, lap, total_laps)
+    struct.pack_into("<ii", b, 0x78, best_ms, last_ms)
+    struct.pack_into("<hh", b, 0x84, position, cars)
+    struct.pack_into("<HH", b, 0x88, *alert)
+    struct.pack_into("<H", b, 0x8E, flags)
+    b[0x90], b[0x91], b[0x92] = gear, throttle, brake
+    return bytes(b)
+
+
+class _Sim(object):
+    """Drives a DashEngine with packets at 20 Hz on integer ticks."""
+
+    def __init__(self, fuel=60.0, lap=1):
+        self.eng = de.DashEngine()
+        self.tick = 0
+        self.lap = lap
+        self.fuel = fuel
+        self.x = 0.0
+        self.last_ms = -1
+        self.next_last_ms = None
+        self.tyres = (80.0, 80.0, 80.0, 80.0)
+
+    def run(self, seconds, speed=50.0, fuel_per_s=0.0, flags=1, **extra):
+        for _ in range(int(round(seconds * HZ))):
+            self.packet(speed=speed, flags=flags, **extra)
+            self.fuel -= fuel_per_s / HZ
+            self.x += speed / HZ
+
+    def packet(self, **fields):
+        fields.setdefault("tyres", self.tyres)
+        pkt = de.parse(_plain(lap=self.lap, fuel=self.fuel, last_ms=self.last_ms,
+                              x=self.x, **fields))
+        self.eng.update(pkt, self.tick / float(HZ))
+        self.tick += 1
+        if self.next_last_ms is not None:
+            self.last_ms, self.next_last_ms = self.next_last_ms, None
+
+    def line(self, lap_s):
+        """Cross the line; GT7's last_ms follows one packet later."""
+        self.lap += 1
+        self.next_last_ms = int(round(lap_s * 1000))
+
+    def lap_of(self, seconds, litres=3.0, speed=50.0):
+        self.run(seconds, speed=speed, fuel_per_s=litres / seconds)
+        self.line(seconds)
+
+    def snap(self):
+        return self.eng.snapshot()
+
+
+def _three_clean(sim):
+    sim.lap_of(95.0)
+    for _ in range(3):
+        sim.lap_of(90.0)
+
+
+def t_parse_reads_gear_shift_point_and_laps():
+    p = de.parse(_plain(gear=0x43, alert=(7000, 7800), total_laps=12))
+    assert p.gear == 3 and p.suggested_gear == 4, "low nibble is the gear, high nibble the suggestion"
+    assert p.rpm_alert_min == 7000 and p.rpm_alert_max == 7800, "GT7's shift light range"
+    assert p.total_laps == 12, "total laps at 0x76"
+    assert de.parse(_plain(gear=0xF2)).suggested_gear is None, "suggested gear 15 means none"
+    assert de.parse(b"\0" * 0x100) is None, "a short buffer parses to None"
+
+
+def t_shift_flashes_at_gt7s_point():
+    eng = de.DashEngine()
+    eng.update(de.parse(_plain(rpm=6999.0, alert=(7000, 7800))), 0.0)
+    assert eng.snapshot()["shift"] is False, "below GT7's shift point no flash"
+    eng.update(de.parse(_plain(rpm=7000.0, alert=(7000, 7800))), 0.05)
+    assert eng.snapshot()["shift"] is True, "at GT7's shift point the light flashes"
+    assert eng.snapshot()["rpm_max"] == 7800, "rpm_max is GT7's upper alert rpm"
+
+
+def t_clean_laps_drive_the_average_and_fuel():
+    sim = _Sim()
+    _three_clean(sim)
+    sim.run(4.0)
+    s = sim.snap()
+    fuel = s["fuel"]
+    assert s["clean_laps"] == 3, "the out lap stays out, three clean laps count: %r" % s["clean_laps"]
+    assert abs(s["avg_s"] - 90.0) < 1e-6, "average of three 90 s laps: %r" % s["avg_s"]
+    assert abs(fuel["per_lap"] - 3.0) < 1e-3, "3 L per clean lap: %r" % fuel["per_lap"]
+    assert fuel["laps_left"] == fuel["level"] / fuel["per_lap"], "laps left = level / per lap"
+    assert fuel["time_left_s"] == fuel["laps_left"] * s["avg_s"], "time left = laps left x avg"
+
+
+def t_dirty_laps_stay_out():
+    sim = _Sim()
+    _three_clean(sim)
+    sim.run(40.0, fuel_per_s=3.0 / 90)
+    sim.run(2.5, speed=0.0)
+    sim.run(47.5, fuel_per_s=3.0 / 90)
+    sim.line(90.0)
+    sim.lap_of(90.0)
+    sim.run(30.0, fuel_per_s=3.0 / 90)
+    sim.run(2.0, fuel_per_s=-5.0)
+    sim.run(58.0, fuel_per_s=3.0 / 90)
+    sim.line(90.0)
+    sim.lap_of(90.0)
+    sim.run(45.0, fuel_per_s=3.0 / 90)
+    sim.run(0.05, flags=1 | 2)
+    sim.run(45.0, fuel_per_s=3.0 / 90)
+    sim.line(90.0)
+    sim.lap_of(100.0, litres=3.0, speed=45.0)
+    sim.run(4.0)
+    s = sim.snap()
+    assert s["clean_laps"] == 5, \
+        "standstill, refuel, paused and slow laps stay out, the laps after a first-half stop count: %r" % s["clean_laps"]
+    assert abs(s["avg_s"] - 90.0) < 1e-6, "the average stays at the clean 90 s: %r" % s["avg_s"]
+
+
+def _stop_at(sim, at_s, refuel=False):
+    sim.run(at_s, fuel_per_s=3.0 / 90)
+    if refuel:
+        sim.run(2.0, fuel_per_s=-5.0)
+        sim.run(88.0 - at_s, fuel_per_s=3.0 / 90)
+    else:
+        sim.run(2.5, speed=0.0)
+        sim.run(87.5 - at_s, fuel_per_s=3.0 / 90)
+    sim.line(90.0)
+
+
+def t_a_stop_in_the_second_half_makes_the_next_lap_the_out_lap():
+    for refuel in (False, True):
+        sim = _Sim()
+        _three_clean(sim)
+        _stop_at(sim, 60.0, refuel)
+        sim.lap_of(90.0)
+        sim.run(4.0)
+        assert sim.snap()["clean_laps"] == 3, "refuel %s: the in lap and the out lap stay out: %r" % (
+            refuel, sim.snap()["clean_laps"])
+        sim.lap_of(90.0)
+        sim.run(4.0)
+        assert sim.snap()["clean_laps"] == 4, "refuel %s: the lap after the out lap counts" % refuel
+
+
+def t_a_stop_in_the_first_half_is_the_pit_lap_and_the_next_lap_counts():
+    for refuel in (False, True):
+        sim = _Sim()
+        _three_clean(sim)
+        _stop_at(sim, 20.0, refuel)
+        sim.run(4.0)
+        assert sim.snap()["clean_laps"] == 3, "refuel %s: the lap with the stop stays out" % refuel
+        sim.lap_of(86.0)
+        sim.run(4.0)
+        assert sim.snap()["clean_laps"] == 4, "refuel %s: the lap after a first-half stop is no out lap: %r" % (
+            refuel, sim.snap()["clean_laps"])
+
+
+def t_slow_lap_rule_uses_the_session_best():
+    sim = _Sim()
+    _three_clean(sim)
+    sim.lap_of(98.0, speed=46.0)
+    sim.run(4.0)
+    assert sim.snap()["clean_laps"] == 4, "a lap at 109 % of the best still counts"
+
+
+def t_optimal_lap_takes_the_best_sectors_capped_at_the_fastest():
+    sim = _Sim()
+    sim.lap_of(40.0, speed=27.5)
+    fast, slow = 50.0, 25.0
+    for first, second in ((fast, slow), (slow, fast)):
+        sim.run(600.0 / first, speed=first)
+        sim.run(500.0 / second, speed=second)
+        sim.line(600.0 / first + 500.0 / second)
+    sim.run(4.0)
+    want = 1000.0 / fast + 100.0 / slow
+    got = sim.snap()["optimal_s"]
+    assert abs(got - want) < 0.05, "best full sectors plus the fastest lap's remainder: %r vs %r" % (got, want)
+    assert got < 32.0 - 1.0, "the optimal lap beats both laps: %r" % got
+
+    sim = _Sim()
+    sim.lap_of(30.0, speed=33.0)
+    sim.lap_of(20.0, speed=50.0)
+    sim.lap_of(21.0, speed=50.0)
+    sim.run(4.0)
+    got = sim.snap()["optimal_s"]
+    assert abs(got - 20.0) < 1e-9, "a slower lap at the same pace gains nothing: %r" % got
+    assert got <= 20.0, "the optimal lap never exceeds the fastest lap: %r" % got
+
+
+def t_optimal_lap_compares_full_sectors_only():
+    sim = _Sim()
+    sim.lap_of(61.0, speed=20.0)
+    sim.run(4.0, speed=50.0)
+    sim.run(16.0, speed=50.0)
+    sim.run(40.2, speed=5.0)
+    sim.line(60.2)
+    sim.run(2.5, speed=80.0)
+    sim.run(20.0, speed=40.0)
+    sim.run(39.8, speed=5.0)
+    sim.line(62.3)
+    sim.run(4.0)
+    want = 60.2 - 1.5
+    got = sim.snap()["optimal_s"]
+    assert abs(got - want) < 0.05, \
+        "1201 m and 1199 m laps: only the 1.5 s of the first sector is a real gain: %r vs %r" % (got, want)
+
+
+def t_optimal_lap_counts_the_fastest_laps_sectors_only():
+    sim = _Sim()
+    sim.lap_of(61.0, speed=20.0)
+    sim.run(2.5, speed=80.0)
+    sim.run(20.0, speed=40.0)
+    sim.run(40.2, speed=5.0)
+    sim.line(62.7)
+    sim.run(4.0, speed=50.0)
+    sim.run(16.0, speed=50.0)
+    sim.run(39.8, speed=5.0)
+    sim.line(59.8)
+    sim.run(4.0)
+    want = 59.8 - 1.5
+    got = sim.snap()["optimal_s"]
+    assert abs(got - want) < 0.05, \
+        "fastest 1199 m lap plus the 1201 m lap's 1.5 s faster first sector: %r vs %r" % (got, want)
+
+
+def t_optimal_lap_uses_the_laps_inside_110_percent():
+    sim = _Sim()
+    sim.lap_of(101.0, speed=12.0)
+    sim.run(2.0, speed=100.0)
+    sim.run(100.0, speed=10.0)
+    sim.line(102.0)
+    sim.lap_of(80.0, speed=15.0)
+    sim.run(4.0)
+    s = sim.snap()
+    assert s["clean_laps"] == 1, "the 102 s lap is over 110 %% of 80 s: %r" % s["clean_laps"]
+    assert abs(s["optimal_s"] - 80.0) < 1e-6, \
+        "a lap outside 110 %% gives no sector to the optimal lap: %r" % s["optimal_s"]
+
+
+def t_a_dirty_accumulated_lap_never_sets_the_best():
+    sim = _Sim()
+    sim.lap_of(95.0)
+    sim.run(30.0, fuel_per_s=3.0 / 90)
+    sim.run(60.0, flags=1 | 2)
+    sim.run(30.0, fuel_per_s=3.0 / 90)
+    sim.line(95.0)
+    for _ in range(3):
+        sim.lap_of(90.0)
+    sim.run(4.0)
+    s = sim.snap()
+    assert s["avg_s"] is not None and abs(s["avg_s"] - 90.0) < 1e-6, \
+        "a paused lap's short accumulated time does not set the best: %r" % s["avg_s"]
+    assert s["clean_laps"] == 3, "the three laps after it count: %r" % s["clean_laps"]
+
+
+def t_a_mid_lap_join_never_sets_the_best():
+    sim = _Sim()
+    sim.run(30.0, fuel_per_s=3.0 / 90)
+    sim.line(-0.001)
+    for _ in range(3):
+        sim.lap_of(90.0)
+    sim.run(4.0)
+    s = sim.snap()
+    assert s["avg_s"] is not None and abs(s["avg_s"] - 90.0) < 1e-6, \
+        "a short accumulated first lap does not push the next laps over 110 %%: %r" % s["avg_s"]
+    assert s["clean_laps"] == 3, "the three full laps count: %r" % s["clean_laps"]
+
+
+def t_slow_laps_leave_the_average_when_a_faster_lap_comes():
+    sim = _Sim()
+    sim.lap_of(100.0, speed=45.0)
+    sim.lap_of(99.0, litres=4.0, speed=45.0)
+    sim.run(4.0)
+    assert abs(sim.snap()["avg_s"] - 99.0) < 1e-6, "the 99 s lap counts at first"
+    sim.lap_of(89.0, litres=3.0)
+    sim.run(4.0)
+    s = sim.snap()
+    assert abs(s["avg_s"] - 89.0) < 1e-6, "99 s is over 110 %% of 89 s and leaves the average: %r" % s["avg_s"]
+    assert abs(s["fuel"]["per_lap"] - 3.0) < 1e-3, "and its fuel leaves the per-lap use: %r" % s["fuel"]["per_lap"]
+    assert s["clean_laps"] == 1, "one lap within 110 %%: %r" % s["clean_laps"]
+
+
+def t_delta_and_prediction_follow_the_reference():
+    sim = _Sim()
+    sim.lap_of(95.0)
+    sim.lap_of(90.0, speed=50.0)
+    sim.run(46.0, speed=50.0 * 45.0 / 46.0)
+    s = sim.snap()
+    assert abs(s["delta_s"] - 1.0) < 0.1, "1 s behind at half distance: %r" % s["delta_s"]
+    assert abs(s["predicted_s"] - 91.0) < 0.1, "prediction = reference + delta: %r" % s["predicted_s"]
+    assert s["delta_trend"] == "up", "losing time reads as up: %r" % s["delta_trend"]
+    assert s["ref_s"] == 90.0, "the delta's reference is the fastest clean lap: %r" % s["ref_s"]
+
+
+def _assert_reset(s, what):
+    for key in ("avg_s", "optimal_s", "delta_s", "ref_s"):
+        assert s[key] is None, "%s clears %s: %r" % (what, key, s[key])
+    assert s["fuel"]["per_lap"] is None, "%s clears fuel per lap" % what
+
+
+def t_a_new_session_resets_the_laps():
+    sim = _Sim()
+    _three_clean(sim)
+    sim.run(4.0)
+    assert sim.snap()["avg_s"] is not None, "clean laps before the restart"
+    sim.lap = 1
+    sim.run(1.0)
+    _assert_reset(sim.snap(), "a lap counter going down")
+    sim.lap_of(99.0, speed=45.0)
+    sim.lap_of(105.0, speed=43.0)
+    sim.run(4.0)
+    s = sim.snap()
+    assert s["clean_laps"] == 1 and abs(s["avg_s"] - 105.0) < 1e-6, \
+        "the old session's best does not judge the new session: %r" % s["clean_laps"]
+
+    sim = _Sim()
+    _three_clean(sim)
+    sim.run(4.0)
+    sim.x += 600.0
+    sim.run(1.0)
+    _assert_reset(sim.snap(), "a 600 m position jump")
+
+
+def t_a_stop_in_a_partial_lap_makes_the_next_lap_the_out_lap():
+    sim = _Sim(lap=0)
+    sim.run(10.0, speed=0.0)
+    sim.run(4.0, speed=16.0)
+    sim.lap += 1
+    sim.run(20.0, speed=16.0, fuel_per_s=0.03)
+    sim.run(76.0, fuel_per_s=0.03)
+    sim.line(96.0)
+    sim.lap_of(90.0)
+    sim.run(4.0)
+    clean = [round(c[0], 1) for c in sim.eng._clean]
+    assert clean == [90.0], "a session opened in the pit box makes the first full lap the out lap: %r" % clean
+
+
+def t_a_stop_is_measured_against_half_the_reference_lap():
+    sim = _Sim()
+    _three_clean(sim)
+    sim.run(50.0, fuel_per_s=3.0 / 90)
+    sim.run(2.5, speed=0.0)
+    sim.run(60.0, fuel_per_s=3.0 / 90)
+    sim.line(112.5)
+    sim.lap_of(90.0)
+    sim.run(4.0)
+    assert sim.snap()["clean_laps"] == 3, \
+        "a stop past half the reference lap is a late stop even in a longer closing lap: %r" % sim.snap()["clean_laps"]
+
+
+def t_a_position_jump_across_a_loading_screen_resets_the_session():
+    for flags, what in ((4, "loading"), (0, "off track")):
+        sim = _Sim()
+        _three_clean(sim)
+        sim.run(4.0)
+        sim.run(5.0, flags=flags)
+        sim.x += 600.0
+        sim.run(1.0)
+        _assert_reset(sim.snap(), "a 600 m jump across %s packets" % what)
+
+
+def t_a_position_jump_after_a_gap_keeps_the_session():
+    sim = _Sim()
+    _three_clean(sim)
+    sim.run(4.0)
+    sim.tick += 5 * HZ
+    sim.x += 600.0
+    sim.run(1.0)
+    s = sim.snap()
+    assert s["avg_s"] is not None and s["clean_laps"] == 3, \
+        "a car that moved 600 m during a 5 s gap is no new session: %r" % s["clean_laps"]
+
+
+def t_tyres_average_over_30_s():
+    sim = _Sim()
+    sim.run(40.0)
+    sim.tyres = (100.0, 80.0, 80.0, 80.0)
+    sim.run(7.0)
+    s = sim.snap()
+    assert abs(s["tyre_avg"][0] - 85.0) < 0.5, "30 s mean of the front left: %r" % s["tyre_avg"][0]
+    assert s["tyre_band_now"][0] == "critical", "100 C now is critical"
+    assert s["tyre_band_avg"][0] == "optimal", "the 30 s mean is optimal"
+
+
+def t_trace_keeps_five_seconds():
+    sim = _Sim()
+    sim.run(8.0, throttle=255, brake=0)
+    trace = sim.snap()["trace"]
+    assert trace and all(e[0] >= -5.0 for e in trace), "trace holds the last 5 s only"
+    assert trace[-1] == [0.0, 1.0, 0.0], "newest entry is now, throttle full: %r" % trace[-1]
+
+
+def t_snapshot_before_any_packet():
+    s = de.DashEngine().snapshot()
+    assert s["avg_s"] is None and s["trace"] == [], "an empty engine still answers"
+
+
+def t_runs_on_python_38():
+    with open(SRC, encoding="utf-8") as f:
+        src = f.read()
+    tree = ast.parse(src, feature_version=(3, 8))
+    names = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            names.update(a.name for a in node.names)
+        elif isinstance(node, ast.ImportFrom):
+            names.add(node.module)
+    assert names <= {"struct", "math", "collections", "bisect"}, "stdlib imports only: %r" % names
+    assert "'''" not in src, "the sender embeds this file in a ''' string"
+
+
+if __name__ == "__main__":
+    for name, fn in sorted(globals().items()):
+        if name.startswith("t_") and callable(fn):
+            fn(); print("ok", name)
+    print("ALL PASS")

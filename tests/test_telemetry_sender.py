@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
 """The driver telemetry sender and the simulated PS5 (#1110), end to end on loopback.
 Run: python3 tests/test_telemetry_sender.py"""
-import importlib.util, io, json, os, socket, sys, tempfile, threading, time
+import ast, importlib.util, io, json, os, socket, struct, sys, tempfile, threading, time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.join(ROOT, "src", "scripts"))
 import telemetry_probe as tp  # noqa: E402
+import gt7_crypto as repo_crypto  # noqa: E402
 
 
 def _load(name, *rel):
@@ -24,6 +25,8 @@ for _k in [k for k in os.environ if k.lower() in ("http_proxy", "https_proxy", "
 import urllib.request  # noqa: E402
 urllib.request.getproxies = urllib.request.getproxies_environment
 sim = _load("gt7_sim_ps5", "tools", "gt7-sim-ps5.py")
+sys.path.insert(0, os.path.join(ROOT, "tools"))
+sync = _load("sync_sender_copies", "tools", "sync-sender-copies.py")
 
 
 class _Reply:
@@ -247,6 +250,26 @@ def t_status_line_reports_the_rate_of_the_last_interval():
     assert 59.0 <= rate <= 61.0, f"the status reports the interval's packet rate: {status[0]}"
 
 
+def t_the_practice_status_line_names_the_received_rate_only():
+    said, clock = [], [0.0]
+    sender = snd.Sender(snd.NullUploader(), listen=0, bind="127.0.0.1", say=said.append, clock=lambda: clock[0])
+    stop = threading.Event()
+
+    def receive_once():
+        sender.stats["received"] += 6
+        clock[0] = round(clock[0] + 0.1, 6)
+        if clock[0] > 10.05:
+            stop.set()
+        return True
+    sender.receive_once = receive_once
+    sender.run(stop)
+    sender.sock.close()
+    status = [line for line in said if line.startswith("received")]
+    import re
+    assert len(status) == 1 and re.fullmatch(r"received \d+\.\d/s", status[0]), \
+        f"nothing uploads in practice, so no upload counters: {said}"
+
+
 def _drain(sock):
     """Every datagram waiting on sock, until a 0.3 s gap."""
     sock.settimeout(0.3)
@@ -365,7 +388,6 @@ def t_cli_refuses_listen_with_forward_and_bad_names():
     finally:
         sys.stderr = old
     assert "do not combine" in out.getvalue(), out.getvalue()
-
 
 
 def t_the_default_bind_is_one_interface_never_all():
@@ -721,7 +743,6 @@ def t_simulated_console_keeps_a_receiver_through_a_late_heartbeat_and_lapses_aft
     assert len(sent) == 3 and not console.receivers, "a lapsed receiver gets nothing and is forgotten"
 
 
-
 class _Relay:
     """A loopback HTTP/1.1 server that counts connections and keeps the batches it
     answered. `script` maps a 1-based request number to what goes wrong with it."""
@@ -873,7 +894,6 @@ def t_https_checks_the_certificate_and_the_host_name():
     assert isinstance(snd.Connection()._new("http", "127.0.0.1", 8, 5), http.client.HTTPConnection)
 
 
-
 class _ConnectProxy:
     """A loopback CONNECT proxy that counts tunnels and keeps what each one asked for."""
 
@@ -980,7 +1000,6 @@ def t_a_tunnel_still_checks_the_relays_certificate():
     assert conn._tunnel_host == "relay.example" and conn._tunnel_port == 443, \
         "TLS runs inside the tunnel and checks the relay's name, not the proxy's"
     assert conn._context.verify_mode == ssl.CERT_REQUIRED and conn._context.check_hostname
-
 
 
 def _request(relay, **headers):
@@ -1386,7 +1405,6 @@ def t_a_check_that_receives_too_few_packets_fails():
         f"10 packets/s is not what GT7 sends: {text}"
 
 
-
 def t_the_check_rate_counts_from_the_first_packet():
     said, clock = [], [0.0]
     up = snd.Uploader("http://x/ingest", "K", "L", say=lambda line: None,
@@ -1456,6 +1474,766 @@ def t_post_latency_stats_stay_within_a_minute():
     probe.ingest("L", tp.encode_batch([]), {"post_ms_p50": 10 ** 12, "post_ms_p95": -4, "received": 3})
     kept = probe.snapshot()["senders"]["L"]["sender_stats"]
     assert kept["post_ms_p50"] == 60000 and kept["post_ms_p95"] == 0 and kept["received"] == 3, kept
+
+
+def _source(rel):
+    with open(os.path.join(ROOT, rel), encoding="utf-8") as fh:
+        return fh.read()
+
+
+def t_every_copy_in_the_sender_equals_its_source():
+    for rel, const in sync.COPIES:
+        assert getattr(snd, const) == _source(rel), f"{const} differs from {rel}: run python3 tools/sync-sender-copies.py"
+
+
+def t_a_copy_has_no_triple_quote():
+    for rel, _const in sync.COPIES:
+        assert "'''" not in _source(rel), f"{rel} contains a triple quote and cannot sit in a string literal"
+
+
+def t_the_sender_decrypts_with_its_own_crypto_copy():
+    plain = bytearray(0x128)
+    struct.pack_into("<I", plain, 0, repo_crypto.MAGIC)
+    plain[0x4C:0x50] = b"\x01\x02\x03\x04"
+    plain = bytes(plain)
+    wire = repo_crypto.encrypt(plain, "A")
+    got = snd.gt7_crypto.decrypt_packet(wire)
+    assert got is not None and got[:0x40] == plain[:0x40] and got[0x44:0x128] == plain[0x44:0x128], \
+        "the sender's crypto copy must decrypt format A (0x40 holds the clear IV)"
+    assert got == repo_crypto.decrypt_packet(wire), "the copy and its source decrypt alike"
+    assert snd.gt7_crypto is not repo_crypto, "the sender runs its own copy"
+    assert callable(snd.gt7_dash_engine.parse) and hasattr(snd.gt7_dash_engine, "DashEngine")
+
+
+def t_the_sender_and_its_copies_run_on_python_38():
+    ast.parse(_source("src/relay/racecast-sender.py"), feature_version=(3, 8))
+    for rel, _const in sync.COPIES:
+        if rel.endswith(".py"):
+            ast.parse(_source(rel), feature_version=(3, 8))
+
+
+def t_loading_the_sender_leaves_the_repo_modules_registered():
+    import gt7_crypto as again
+    assert sys.modules["gt7_crypto"] is repo_crypto is again, "the sender's copies must not replace sys.modules entries"
+
+
+def _imports(source):
+    found = set()
+    for node in ast.walk(ast.parse(source)):
+        if isinstance(node, ast.Import):
+            found.update(a.name.split(".")[0] for a in node.names)
+        elif isinstance(node, ast.ImportFrom) and node.level == 0:
+            found.add(node.module.split(".")[0])
+    return found
+
+
+def t_every_import_of_a_copy_is_imported_by_the_sender_or_bundled():
+    top = set()
+    for node in ast.parse(_source("src/relay/racecast-sender.py")).body:
+        if isinstance(node, ast.Import):
+            top.update(a.name.split(".")[0] for a in node.names)
+    for node in ast.parse(_source("tools/build-binary.py")).body:
+        if isinstance(node, ast.Assign) and getattr(node.targets[0], "id", "") == "SENDER_HIDDEN_IMPORTS":
+            top.update(ast.literal_eval(node.value))
+    for rel, _const in sync.COPIES:
+        if rel.endswith(".py"):
+            missing = _imports(_source(rel)) - top
+            assert not missing, f"{rel} imports {sorted(missing)} that neither the sender nor SENDER_HIDDEN_IMPORTS in tools/build-binary.py names (a frozen build would miss them)"
+
+
+_TREES = []
+
+
+def _tree(sender, sources=None):
+    tmp = tempfile.TemporaryDirectory()
+    _TREES.append(tmp)                     # removed when the test run ends
+    root = tmp.name
+    for rel, _c in sync.COPIES:
+        os.makedirs(os.path.dirname(os.path.join(root, rel)), exist_ok=True)
+        with open(os.path.join(root, rel), "w", encoding="utf-8", newline="") as fh:
+            fh.write((sources or {}).get(rel, "x = 1\n"))
+    os.makedirs(os.path.join(root, "src", "relay"), exist_ok=True)
+    with open(os.path.join(root, sync.SENDER), "w", encoding="utf-8", newline="") as fh:
+        fh.write(sender)
+    return root
+
+
+def t_sync_is_idempotent_and_appends_a_missing_block_once():
+    srcs = {rel: "v = %d\n" % i for i, (rel, _c) in enumerate(sync.COPIES)}
+    base = "import sys\n\n\ndef _load_copy(a):\n    pass\n"
+    once = sync.sync(base, srcs)
+    assert once != base and sync.sync(once, srcs) == once, "a second run must change nothing"
+    for rel, const in sync.COPIES:
+        assert once.count("# copy of %s:" % rel) == 1 and once.count(const + " = r'''") == 1, rel
+    srcs[sync.COPIES[0][0]] = "v = 99\n"
+    assert "v = 99" in sync.sync(once, srcs) and sync.sync(once, srcs).count("# copy of") == len(sync.COPIES)
+
+
+def t_sync_refuses_sources_a_raw_literal_cannot_hold():
+    for bad in ("a = \"'''\"\n", "a = 1\n'", "a = 1\n\\"):
+        srcs = {rel: "a = 1\n" for rel, _c in sync.COPIES}
+        srcs[sync.COPIES[0][0]] = bad
+        try:
+            sync.sync("def _load_copy(a):\n    pass\n", srcs)
+        except ValueError:
+            continue
+        raise AssertionError("sync must refuse %r" % bad)
+
+
+def t_check_exits_1_on_a_difference_and_0_when_equal():
+    srcs = {rel: "x = 1\n" for rel, _c in sync.COPIES}
+    current = sync.sync("def _load_copy(a):\n    pass\n", srcs)
+    old_root, old_out = sync.ROOT, sys.stdout
+    try:
+        sys.stdout = io.StringIO()
+        sync.ROOT = _tree(current)
+        assert sync.main(["--check"]) == 0, "equal copies must pass --check"
+        sync.ROOT = _tree("def _load_copy(a):\n    pass\n")
+        assert sync.main(["--check"]) == 1, "a difference must fail --check"
+        with open(os.path.join(sync.ROOT, sync.SENDER), encoding="utf-8") as fh:
+            assert "# copy of" not in fh.read(), "--check must not write"
+    finally:
+        sync.ROOT, sys.stdout = old_root, old_out
+
+
+def _wire_packet():
+    plain = bytearray(0x128)
+    struct.pack_into("<I", plain, 0, repo_crypto.MAGIC)
+    struct.pack_into("<f", plain, 0x4C, 30.0)
+    return repo_crypto.encrypt(bytes(plain), "A")
+
+
+class _Queue:
+    def __init__(self, n):
+        self.n, self.stats = n, {"posted": 0, "dropped": 0, "post_failed": 0}
+
+    def queued(self):
+        return self.n
+
+
+def _fed(waiting, offers):
+    feed = snd.DashboardFeed(_Queue(waiting))
+    wire = _wire_packet()
+    for _ in range(offers):
+        feed.offer(wire)
+        feed.drain()
+    return feed
+
+
+def t_the_dashboard_decrypts_every_third_packet():
+    feed = _fed(0, 30)
+    assert feed.decrypted == 10, f"about 20 Hz of 60: every third packet, got {feed.decrypted} of 30"
+    assert feed.snapshot() is not None and abs(feed.snapshot()["speed_mps"] - 30.0) < 1e-6, feed.snapshot()
+
+
+def t_stale_data_reads_as_waiting_for_gt7():
+    clock = [100.0]
+    feed = snd.DashboardFeed(_Queue(0), clock=lambda: clock[0])
+    wire = _wire_packet()
+    for _ in range(3):
+        feed.offer(wire)
+        feed.drain()
+    clock[0] += snd.QUIET_S - 0.1
+    assert feed.snapshot() is not None, "data younger than QUIET_S is live"
+    clock[0] += 0.2
+    assert feed.snapshot() is None, "no packet for QUIET_S: /data answers ok false, the page waits for GT7"
+    assert json.loads(snd._snapshot_json(feed.snapshot())) == {"ok": False}
+
+
+def t_the_dashboard_backs_off_while_the_upload_queue_waits():
+    up = snd.Uploader("http://127.0.0.1:9/i", "K", "L", say=lambda line: None)
+    for i in range(snd.MAX_BATCH + 1):
+        up.put(bytes([i % 256]))
+    assert up.queued() == snd.MAX_BATCH + 1
+    feed = snd.DashboardFeed(up)
+    wire = _wire_packet()
+    for _ in range(12):
+        feed.offer(wire)
+        feed.drain()
+    assert feed.decrypted == 1 and feed.stride == snd.DASH_STRIDE_BUSY, \
+        f"a waiting upload queue slows the dashboard to every twelfth packet, got {feed.decrypted} of 12"
+    assert up.stats["dropped"] == 0, "the dashboard never costs the upload a packet"
+
+
+def _get(url, host=None):
+    import http.client
+    import urllib.parse
+    u = urllib.parse.urlsplit(url)
+    conn = http.client.HTTPConnection(u.hostname, u.port, timeout=5)
+    try:
+        conn.putrequest("GET", (u.path or "/") + ("?" + u.query if u.query else ""), skip_host=True)
+        conn.putheader("Host", host or u.netloc)
+        conn.endheaders()
+        resp = conn.getresponse()
+        return resp.status, resp.getheader("Content-Type") or "", resp.getheader("Cache-Control"), resp.read()
+    finally:
+        conn.close()
+
+
+def _serving(feed=None, **kw):
+    server = snd.DashboardServer(feed or snd.DashboardFeed(_Queue(0)), port=0, **kw)
+    return server, server.start()
+
+
+def t_the_dashboard_serves_localhost_only_by_default():
+    server, url = _serving()
+    try:
+        assert url.startswith("http://127.0.0.1:") and url.endswith(":%d/" % server.server_address[1]), url
+        assert server.server_address[0] == "127.0.0.1", "the dashboard stays on this device by default"
+        status, ctype, cache, body = _get(url + "data")
+        assert status == 200 and ctype.startswith("application/json") and cache == "no-store", (status, ctype, cache)
+        assert json.loads(body) == {"ok": False}, "no packet yet: the page waits for GT7"
+        assert _get(url + "data", host="localhost:%d" % server.server_address[1])[0] == 200, \
+            "localhost names the same server"
+        assert _get(url + "nothing")[0] == 404
+    finally:
+        server.close()
+
+
+def t_a_foreign_host_header_is_refused():
+    server, url = _serving()
+    try:
+        assert _get(url + "data", host="evil.example")[0] == 403, "a rebound DNS name must not read the dashboard"
+        assert _get(url, host="evil.example:%d" % server.server_address[1])[0] == 403
+    finally:
+        server.close()
+
+
+def t_the_lan_dashboard_needs_its_token():
+    feed = _fed(0, 3)
+    server, url = _serving(feed, token="abc")
+    try:
+        base = "http://127.0.0.1:%d/" % server.server_address[1]
+        status, ctype, _c, body = _get(base + "data?t=abc", host="lan.example")
+        assert status == 200 and json.loads(body)["ok"] is True, (status, body)
+        lan = "192.0.2.7:%d" % server.server_address[1]
+        assert _get(base + "data", host=lan)[0] == 403, "no token, no data"
+        assert _get(base + "data?t=abd", host=lan)[0] == 403, "a wrong token, no data"
+        assert _get(base + "data?t=%C3%A4", host=lan)[0] == 403, "a non-ASCII token is refused, not an error"
+        assert _get(base, host=lan)[0] == 403, "no token, no page"
+        status, ctype, _c, _b = _get(base + "?t=abc")
+        assert status == 200 and ctype.startswith("text/html"), (status, ctype)
+        assert url.endswith(":%d/?t=abc" % server.server_address[1]), url
+    finally:
+        server.close()
+
+
+def t_the_drivers_own_browser_needs_no_token_on_the_lan_dashboard():
+    server, _url = _serving(token="abc")
+    port = server.server_address[1]
+    try:
+        for host in ("127.0.0.1:%d" % port, "localhost:%d" % port):
+            assert _get("http://127.0.0.1:%d/data" % port, host=host)[0] == 200, \
+                "this device's browser reaches the LAN dashboard without the token via " + host
+        assert _get("http://127.0.0.1:%d/data" % port, host="evil.example:%d" % port)[0] == 403, \
+            "a rebound DNS name on this device still needs the token"
+        handler = snd._DashboardHandler.__new__(snd._DashboardHandler)
+        handler.server, handler.headers = server, {"Host": "127.0.0.1:%d" % port}
+        handler.client_address = ("192.0.2.7", 50000)
+        assert handler._allowed("") is False, "a LAN client naming localhost in Host still needs the token"
+        handler.client_address = ("127.0.0.1", 50000)
+        assert handler._allowed("") is True
+    finally:
+        server.close()
+
+
+def t_the_page_carries_the_widgets_at_their_marker():
+    old = snd.DASHBOARD_HTML, snd.TELEMETRY_WIDGETS_JS
+    snd.DASHBOARD_HTML, snd.TELEMETRY_WIDGETS_JS = "<p>a</p><!--WIDGETS--><p>b</p>", "var w = 1;"
+    try:
+        server, url = _serving()
+        try:
+            body = _get(url)[3].decode()
+        finally:
+            server.close()
+    finally:
+        snd.DASHBOARD_HTML, snd.TELEMETRY_WIDGETS_JS = old
+    assert body == "<p>a</p><script>var w = 1;</script><p>b</p>", body
+
+
+def t_non_finite_numbers_reach_the_page_as_null():
+    assert json.loads(snd._snapshot_json({"a": float("nan"), "b": {"c": [1.0, float("inf")]}})) == \
+        {"a": None, "b": {"c": [1.0, None]}, "ok": True}
+
+
+def _stub_relay():
+    import http.server
+
+    class H(http.server.BaseHTTPRequestHandler):
+        def do_POST(self):
+            self.rfile.read(int(self.headers.get("Content-Length") or 0))
+            body = b'{"ok": true}'
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *a):
+            pass
+    srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), H)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    return srv
+
+
+def _run_main(argv, packets_to=None, seconds=0.0):
+    stop = threading.Event()
+    if packets_to is not None:
+        def feed():
+            tx = _udp()
+            wire = _wire_packet()
+            while not stop.is_set():
+                try:
+                    tx.sendto(wire, ("127.0.0.1", packets_to))
+                except OSError:
+                    pass  # the sender has not bound its port yet
+                time.sleep(1 / 60)
+            tx.close()
+        threading.Thread(target=feed, daemon=True).start()
+    try:
+        return _check(argv)
+    finally:
+        stop.set()
+
+
+def t_a_taken_port_keeps_the_upload_running():
+    relay = _stub_relay()
+    taken = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    taken.bind(("127.0.0.1", 0))
+    taken.listen(1)
+    port = taken.getsockname()[1]
+    listen = _free_udp_port()
+    try:
+        code, out = _run_main(["--url", "http://127.0.0.1:%d/i" % relay.server_address[1], "--key", "k",
+                               "--name", "n", "--dashboard-port", str(port), "--duration", "0.6",
+                               "--listen", str(listen)], packets_to=listen)
+    finally:
+        taken.close()
+        relay.shutdown()
+        relay.server_close()
+    lines = [line for line in out.splitlines() if "dashboard off: cannot serve on port %d" % port in line]
+    assert code == 0 and len(lines) == 1, f"a taken port is named once and the sender goes on: {out}"
+    stopped = [line for line in out.splitlines() if "stopped:" in line]
+    assert stopped and " posted 0 batches" not in stopped[0], f"the upload still runs: {out}"
+
+
+def t_practice_runs_without_url_or_code():
+    listen = _free_udp_port()
+    code, out = _run_main(["--listen", str(listen), "--dashboard-port", "0", "--duration", "0.2"])
+    assert code == 0 and "practice: no upload" in out and "dashboard: http://127.0.0.1:" in out, out
+    assert "stopped:" in out and "posted" not in out, f"practice uploads nothing, so it counts no posts: {out}"
+    err, old = io.StringIO(), sys.stderr
+    sys.stderr = err
+    try:
+        snd.main(["--no-dashboard", "--listen", str(listen), "--duration", "0.2"])
+    except SystemExit as exc:
+        assert exc.code == 2
+    else:
+        raise AssertionError("practice without the dashboard does nothing and must be refused")
+    finally:
+        sys.stderr = old
+    assert "--url" in err.getvalue(), err.getvalue()
+
+
+def t_a_code_or_check_without_url_is_refused():
+    for argv in (["--code", "D1:a.b"], ["--check"], ["--key", "k", "--name", "n"]):
+        err, old = io.StringIO(), sys.stderr
+        sys.stderr = err
+        try:
+            snd.main(argv + ["--listen", "0", "--duration", "0"])
+        except SystemExit as exc:
+            assert exc.code == 2, argv
+        else:
+            raise AssertionError(f"{argv} without --url must be refused")
+        finally:
+            sys.stderr = old
+        assert "--url" in err.getvalue(), (argv, err.getvalue())
+
+
+def t_no_dashboard_switch_serves_nothing():
+    listen = _free_udp_port()
+    code, out = _run_main(["--url", "http://127.0.0.1:9/i", "--key", "k", "--name", "n", "--no-dashboard",
+                           "--duration", "0.2", "--listen", str(listen)])
+    assert code == 0 and not [line for line in out.splitlines() if "dashboard:" in line], out
+
+
+def t_the_lan_url_names_this_device_or_a_placeholder():
+    assert snd._lan_url("192.0.2.7", 33780, "tok") == "http://192.0.2.7:33780/?t=tok"
+    for unknown in (None, "0.0.0.0", "127.0.0.1"):
+        assert snd._lan_url(unknown, 33780, "tok") == "http://<this device's IP>:33780/?t=tok", unknown
+
+
+def t_the_dashboard_feed_stops_within_a_second():
+    feed = snd.DashboardFeed(_Queue(0))
+    feed.start()
+    feed.offer(b"not a packet at all" * 20)
+    feed.offer(_wire_packet())
+    started = time.monotonic()
+    feed.stop()
+    assert time.monotonic() - started < 1.0 and not feed._thread.is_alive(), "stop() ends the worker"
+
+
+def t_every_received_packet_is_offered_to_the_dashboard():
+    sink, offered = _Sink(), []
+    sender = snd.Sender(sink, listen=0, bind="127.0.0.1", say=lambda line: None)
+    assert sender.dash is None, "no dashboard unless main sets one"
+    tx = _udp()
+    try:
+        tx.sendto(_wire_packet(), sender.sock.getsockname())
+        assert sender.receive_once() and len(sink.got) == 1, "no dashboard: the packet goes to the uploader only"
+        sink.got.clear()
+        sender.dash = type("D", (), {"offer": lambda self, data: offered.append(data)})()
+        tx.sendto(_wire_packet(), sender.sock.getsockname())
+        assert sender.receive_once()
+    finally:
+        tx.close()
+        sender.close()
+    assert len(offered) == 1 and offered == sink.got, "the dashboard sees what the uploader gets"
+
+
+def _lan_main(argv, lan_address=None):
+    seen = []
+
+    class Record(snd.DashboardServer):
+        def __init__(self, feed, host="127.0.0.1", port=snd.DASH_PORT, token=None, address=None):
+            super().__init__(feed, "127.0.0.1", 0, token=token, address=address)
+            seen.append(dict(host=host, port=port, token=token, bound=self.server_address[1]))
+    real, real_bind = snd.DashboardServer, snd.default_bind
+    snd.DashboardServer = Record
+    if lan_address is not None:
+        snd.default_bind = lambda console=None, listen=None: "127.0.0.1" if listen is not None else lan_address
+    try:
+        code, out = _run_main(argv + ["--listen", str(_free_udp_port()), "--duration", "0.2"])
+    finally:
+        snd.DashboardServer, snd.default_bind = real, real_bind
+    return code, out, seen
+
+
+def t_the_lan_dashboard_binds_all_interfaces_with_a_random_token():
+    code, out, seen = _lan_main(["--dashboard-lan", "--bind", "127.0.0.1"])
+    assert code == 0 and len(seen) == 1 and seen[0]["host"] == "0.0.0.0", \
+        f"no LAN address known: one listener on every interface: {seen}"
+    token = seen[0]["token"]
+    assert len(token) >= 20, "secrets.token_urlsafe(16) guards the LAN dashboard"
+    assert "dashboard: http://127.0.0.1:" in out and "?t=" not in out.split("dashboard: ")[1].splitlines()[0], \
+        f"the driver's own browser gets the URL without a token: {out}"
+    assert "dashboard on the network: http://<this device's IP>:" in out and "?t=" + token in out, \
+        f"a loopback bind gives no LAN address, so the URL names the placeholder: {out}"
+
+
+def t_the_lan_dashboard_listens_on_every_interface_and_names_the_lan_address():
+    code, out, seen = _lan_main(["--dashboard-lan"], lan_address="192.0.2.7")
+    assert code == 0 and [s["host"] for s in seen] == ["0.0.0.0"], \
+        f"one listener on every interface, so a second network card or another interface reaches it: {seen}"
+    port, token = seen[0]["bound"], seen[0]["token"]
+    assert "dashboard: http://127.0.0.1:%d/\n" % port in out, out
+    assert "dashboard on the network: http://192.0.2.7:%d/?t=%s" % (port, token) in out, out
+
+
+def t_the_dashboard_serves_again_on_its_port_right_after_a_restart():
+    server, url = _serving()
+    port = server.server_address[1]
+    try:
+        with socket.create_connection(("127.0.0.1", port), timeout=5) as sock:
+            sock.sendall(b"GET /data HTTP/1.0\r\nHost: 127.0.0.1:%d\r\n\r\n" % port)
+            reply = b""
+            while True:
+                chunk = sock.recv(4096)
+                if not chunk:
+                    break                      # the server closed first: its side waits in TIME_WAIT
+                reply += chunk
+        assert reply.startswith(b"HTTP/1.0 200"), reply[:40]
+    finally:
+        server.close()
+    try:
+        again = snd.DashboardServer(snd.DashboardFeed(_Queue(0)), port=port)
+    except OSError as exc:
+        raise AssertionError(f"a restarted sender must serve on its port again at once: {exc}") from None
+    again.close()
+
+
+def _refused_at_once(addr):
+    extra = socket.create_connection(addr, timeout=1)
+    try:
+        return extra.recv(1) == b""
+    except ConnectionResetError:
+        return True
+    except socket.timeout:
+        return False
+    finally:
+        extra.close()
+
+
+def _answers(url):
+    for _ in range(40):
+        try:
+            return _get(url + "data")[0] == 200
+        except OSError:
+            time.sleep(0.05)   # a freed slot comes back when its thread ends
+    return False
+
+
+def t_idle_connections_beyond_the_cap_are_closed_at_once():
+    server, url = _serving()
+    addr = ("127.0.0.1", server.server_address[1])
+    others = [("192.0.2.%d" % i, 0) for i in range(1, snd.DASH_CONNECTIONS)]
+    idle = None
+    try:
+        assert all(server._admit(a) for a in others), "other devices take their slots"
+        idle = socket.create_connection(addr, timeout=5)
+        assert _refused_at_once(addr), f"connection {snd.DASH_CONNECTIONS + 1} must be closed at once"
+        idle.close()
+        assert _answers(url), "a closed connection frees its slot for the next request"
+    finally:
+        if idle is not None:
+            idle.close()
+        for a in others:
+            server._leave(a)
+        server.close()
+
+
+def t_one_device_cannot_take_every_slot():
+    server, _url = _serving()
+    taken = []
+
+    def admit(addr):
+        if server._admit(addr):
+            taken.append(addr)
+            return True
+        return False
+    try:
+        for _ in range(snd.DASH_PER_CLIENT):
+            assert admit(("192.0.2.5", 0))
+        assert not admit(("192.0.2.5", 0)), "a device over its share is refused"
+        assert admit(("192.0.2.9", 0)), "another device still gets a slot"
+        server._leave(taken.pop(0))
+        assert admit(("192.0.2.5", 0)), "the device gets its slot back once a connection closes"
+    finally:
+        for addr in taken:
+            server._leave(addr)
+        server.close()
+
+
+def t_this_device_is_bound_by_the_server_cap_only():
+    server, _url = _serving()
+    taken = []
+    try:
+        for host in ("127.0.0.1", "127.0.0.1", "127.0.0.1", "::1", "::1", "::1"):
+            assert server._admit((host, 0)), f"the driver's own browser on {host} is not held to {snd.DASH_PER_CLIENT}"
+            taken.append((host, 0))
+        while len(taken) < snd.DASH_CONNECTIONS:
+            assert server._admit(("127.0.0.2", 0))
+            taken.append(("127.0.0.2", 0))
+        assert not server._admit(("127.0.0.1", 0)), f"loopback still counts against the cap of {snd.DASH_CONNECTIONS}"
+    finally:
+        for addr in taken:
+            server._leave(addr)
+        server.close()
+
+
+def _closed_after(server, drip=None):
+    sock = socket.create_connection(("127.0.0.1", server.server_address[1]), timeout=1.0 if drip else 0.5)
+    started = time.monotonic()
+    try:
+        while time.monotonic() - started < 10:
+            try:
+                if sock.recv(64) == b"":
+                    break
+            except socket.timeout:
+                if drip:
+                    try:
+                        sock.send(drip)
+                    except OSError:
+                        break
+            except OSError:
+                break
+        return time.monotonic() - started
+    finally:
+        sock.close()
+
+
+def t_a_slow_client_is_closed_after_the_request_deadline():
+    server, _url = _serving()
+    try:
+        idle = _closed_after(server)
+        assert 2.5 <= idle <= 4.5, f"an idle connection is closed after about {snd.DASH_REQUEST_S} s, took {idle:.1f} s"
+        drip = _closed_after(server, drip=b"X")
+        assert drip <= 4.5, f"a client dripping header bytes is closed by the whole-request deadline, took {drip:.1f} s"
+    finally:
+        server.close()
+
+
+WIDGETS_JS = os.path.join(ROOT, "src", "ui", "telemetry-widgets.js")
+DASH_PAGE = os.path.join(ROOT, "src", "relay", "sender-dashboard.html")
+
+
+def _text(path):
+    with open(path, encoding="utf-8") as fh:
+        return fh.read()
+
+
+def _node(js):
+    import shutil, subprocess
+    node = shutil.which("node")
+    if not node:
+        print("  (node not installed, JS check skipped)")
+        return None
+    out = subprocess.run([node, "-"], input=js, capture_output=True, text=True,
+                         encoding="utf-8", errors="replace", timeout=30)
+    assert out.returncode == 0, out.stderr
+    return json.loads(out.stdout)
+
+
+def _outside_try(src):
+    """The source with every `try { ... }` block cut out, by brace matching."""
+    import re
+    out, at = [], 0
+    for m in re.finditer(r"\btry\s*\{", src):
+        if m.start() < at:
+            continue
+        out.append(src[at:m.start()])
+        depth, i = 0, m.end() - 1
+        while True:
+            depth += {"{": 1, "}": -1}.get(src[i], 0)
+            i += 1
+            if depth == 0:
+                break
+        at = i
+    out.append(src[at:])
+    return "".join(out)
+
+
+def t_the_widgets_build_no_markup_from_data():
+    src = _text(WIDGETS_JS)
+    assert "TelemetryWidgets" in src and "createElement" in src, "the widgets build their own elements"
+    assert "innerHTML" not in src and "insertAdjacentHTML" not in src, "the widgets never parse markup"
+
+
+def t_the_page_has_no_steering_angle():
+    for path in (WIDGETS_JS, DASH_PAGE):
+        assert "steer" not in _text(path).lower(), path + " shows no steering angle"
+
+
+def t_the_page_keeps_working_without_storage():
+    src = _text(DASH_PAGE)
+    assert "localStorage" in src, "the page keeps its settings in localStorage"
+    assert "localStorage" not in _outside_try(src), "every localStorage access sits in a try block"
+
+
+def t_the_page_keeps_the_screen_awake_while_live():
+    src = _text(DASH_PAGE)
+    assert 'wakeLock.request("screen")' in src, "the page asks for a screen wake lock"
+    assert "wakeLock" not in _outside_try(src), "every wake lock call sits in a try block"
+    assert "visibilitychange" in src, "the lock is asked for again when the page shows again"
+    assert "WAKE_GRACE_MS = 10000;" in src, "a short loss of data keeps the lock for 10 s"
+
+
+def t_a_hung_fetch_ends_in_no_data():
+    src = _text(DASH_PAGE)
+    assert "DATA_TIMEOUT_MS = 2000;" in src and "ctl.abort()" in src, "a /data fetch is aborted after 2 s"
+    assert 'typeof AbortController === "function"' in src, "the page still polls where AbortController is missing"
+    assert ".then(show, lost).then(next, next)" in src, "the next poll is scheduled whatever happened"
+    assert "console.error" in src, "a render error is logged, not shown as no data"
+
+
+def t_the_page_polls_ten_times_a_second():
+    import re
+    src = _text(DASH_PAGE)
+    assert src.count("<!--WIDGETS-->") == 1, "the page carries the widget marker once"
+    assert '"/data"' in src, "the page polls /data"
+    assert re.search(r"setTimeout\(\s*poll\s*,\s*100\s*\)", src), "the next poll follows the last one by 100 ms"
+    assert "setInterval" not in src, "polls never overlap"
+
+
+def t_units_convert():
+    got = _node("var window = {};\n" + _text(WIDGETS_JS) + "\nvar W = window.TelemetryWidgets;"
+                "\nconsole.log(JSON.stringify([W.speed(27.78, \"kmh\"), W.speed(27.78, \"mph\"),"
+                " W.temp(100, \"f\"), W.temp(100, \"c\"), W.speed(null, \"kmh\"), W.WIDGETS,"
+                " W.lapTime(61.2345), W.lapTime(null), W.lapTime(3723.456), W.delta(-0.004), W.delta(0.07),"
+                " W.delta(-1.234)]));")
+    if got is None:
+        return
+    assert got[:4] == ["100", "62", "212", "100"], got
+    assert got[4] == "-", "a missing value shows a dash: %r" % got[4]
+    assert got[5] == ["rpm", "speed", "position", "gear", "pedals", "tyres", "fuel", "laps", "delta", "trace"], got
+    assert got[6:9] == ["1:01.235", "-:--.---", "1:02:03.456"], "lap times as the page shows them: %r" % got[6:9]
+    assert got[9:] == ["0.00", "+0.07", "-1.23"], "deltas as the page shows them: %r" % got[9:]
+
+
+FAKE_DOM = """
+var made = [];
+function Node(tag) {
+  this.tag = tag; this.className = ""; this.textContent = ""; this.children = []; this.attrs = {};
+  this.style = {}; this.clientWidth = 0; this.scrollWidth = 0; this.parentNode = null;
+  var self = this;
+  this.classList = {add: function () {}, toggle: function (c, on) { self["cls_" + c] = on; }};
+  made.push(this);
+}
+Node.prototype.appendChild = function (c) { c.parentNode = this; this.children.push(c); return c; };
+Node.prototype.setAttribute = function (k, v) { this.attrs[k] = String(v); };
+Node.prototype.getAttribute = function (k) { return k in this.attrs ? this.attrs[k] : null; };
+Node.prototype.hasAttribute = function (k) { return k in this.attrs; };
+Node.prototype.removeAttribute = function (k) { delete this.attrs[k]; };
+var document = {createElement: function (t) { return new Node(t); }};
+var window = {getComputedStyle: function () { return {fontSize: "10px"}; }};
+"""
+
+
+def _render(widget, snap, prefs):
+    """The text and data-band of every element the widget builds, by class name."""
+    js = (FAKE_DOM + _text(WIDGETS_JS) +
+          "\nvar slot = new Node('div'); slot.setAttribute('data-widget', %s);"
+          "\nvar root = {querySelectorAll: function () { return [slot]; }};"
+          "\nwindow.TelemetryWidgets.render(root, %s, %s);"
+          "\nconsole.log(JSON.stringify(made.filter(function (n) { return n !== slot; }).map(function (n) {"
+          " return [n.className, n.textContent, n.attrs['data-band'] || null]; })));"
+          % (json.dumps(widget), json.dumps(snap), json.dumps(prefs)))
+    return _node(js)
+
+
+def t_tyres_in_both_modes_show_the_average_big_and_the_current_value_below():
+    snap = {"tyre_now": [100.0, 80, 80, 80], "tyre_avg": [84.0, 80, 80, 80],
+            "tyre_band_now": ["critical", "optimal", "optimal", "optimal"],
+            "tyre_band_avg": ["optimal", "optimal", "optimal", "optimal"]}
+    expect = {"both": ("84\u00b0", "now 100\u00b0", "optimal"), "avg": ("84\u00b0", "", "optimal"),
+              "now": ("100\u00b0", "", "critical")}
+    for mode, (big, small, band) in expect.items():
+        got = _render("tyres", snap, {"tyre": mode, "temp": "c"})
+        if got is None:
+            return
+        cell = [n for n in got if n[0] == "tw-tyre"][0]
+        tv = [n for n in got if n[0] == "tw-tv"][0]
+        ta = [n for n in got if n[0] == "tw-ta"][0]
+        assert (tv[1], ta[1], cell[2]) == (big, small, band), \
+            "%s mode: big %r, small %r, band %r" % (mode, tv[1], ta[1], cell[2])
+
+
+def t_the_delta_names_its_reference_lap():
+    got = _render("delta", {"delta_s": 0.4, "ref_s": 119.5}, {})
+    if got is None:
+        return
+    ref = [n for n in got if n[0] == "tw-ref"]
+    assert ref and ref[0][1] == "vs 1:59.500", "the delta names the lap it compares to: %r" % got
+    got = _render("delta", {"delta_s": None, "ref_s": None}, {})
+    assert [n for n in got if n[0] == "tw-ref"][0][1] == "", "no reference lap yet, no reference text"
+
+
+def t_the_demo_feeder_sends_packets_the_sender_reads():
+    import subprocess
+    sender = snd.Sender(snd.NullUploader(), listen=0, bind="127.0.0.1", say=lambda line: None)
+    sender.sock.settimeout(0.2)
+    port = sender.sock.getsockname()[1]
+    try:
+        proc = subprocess.Popen([sys.executable, os.path.join(ROOT, "tools", "sender-dashboard-demo.py"),
+                                 "--port", str(port), "--seconds", "0.5"])
+        end = time.monotonic() + 10
+        while proc.poll() is None and time.monotonic() < end:
+            sender.receive_once()
+        proc.wait(timeout=10)
+    finally:
+        sender.sock.close()
+    assert proc.returncode == 0 and sender.stats["received"] > 0, \
+        f"the demo feeder sent nothing the sender reads: exit {proc.returncode}, {sender.stats}"
+
 
 if __name__ == "__main__":
     for name, fn in sorted(globals().items()):

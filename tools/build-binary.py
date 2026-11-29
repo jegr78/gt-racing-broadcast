@@ -284,11 +284,15 @@ def smoke_ui(binary):
     print("Smoke test OK (racecast-ui: ping, sibling-racecast job, quit).")
 
 
+SENDER_HIDDEN_IMPORTS = ("bisect",)   # imported only inside the sender's copied engine
+
+
 def build_sender(launcher, workdir):
     """The driver telemetry sender as a one-file console program (#1111): stdlib only,
     no bundled data, for drivers without Python. Returns the executable path."""
     name = "racecast-sender"
-    cmd = launcher + ["--onefile", "--name", name, "--clean", "--noconfirm",
+    hidden = [arg for mod in SENDER_HIDDEN_IMPORTS for arg in ("--hidden-import", mod)]
+    cmd = launcher + ["--onefile", "--name", name, "--clean", "--noconfirm", *hidden,
                       "--distpath", os.path.join(ROOT, "dist", "bin"),
                       "--workpath", os.path.join(workdir, "build", name),
                       "--specpath", workdir, os.path.join(SRC, "relay", "racecast-sender.py")]

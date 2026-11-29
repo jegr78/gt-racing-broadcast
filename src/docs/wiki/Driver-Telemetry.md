@@ -156,6 +156,46 @@ relay's certificate.
   while the sender runs, so Auto-Lock needs no change. The probe ran 15 minutes this way
   at 59.9 packets per second without a loss.
 
+## Your own dashboard
+
+The sender also shows your own telemetry as a dashboard. It starts by itself: open the
+address it prints at start (`dashboard: http://127.0.0.1:33780/`) in a browser on the
+device the sender runs on.
+
+![The sender dashboard, Full view](images/sender-dashboard.png)
+
+- **What it shows.** Speed, gear, rpm, throttle and brake, your position, tyre
+  temperature, fuel with the laps left, the lap times (last, best, average and optimal),
+  the delta to your best clean lap with that lap's time, the predicted lap and a trace
+  of throttle and brake.
+- **Two views.** **Full** shows everything. **Simple** shows the few numbers you need
+  while driving. Switch with the tabs or by swiping. On a phone, Simple reads best.
+- **Units.** Speed in km/h or mph and temperature in °C or °F, each set on its own in
+  **Settings**.
+- **Widgets.** Hide the ones you do not want in **Settings**. A tap on the tyres cycles between
+  both, the average and the current temperature. Both shows the 30 second average big and
+  the current value below it.
+- **No data.** When no packet arrived for 2 seconds, the page shows "waiting for GT7".
+- **Screen.** The page asks the browser to keep the screen awake, where the browser
+  allows it: on `localhost` and over HTTPS.
+
+To read it on a phone or tablet on the same network, start the sender with
+`--dashboard-lan`. The sender then listens on every network of the device and prints
+two addresses. The network address ends in `?t=` and a token that changes at every start,
+and the page answers only to that token. The `127.0.0.1` address keeps working without
+the token in a browser on the device itself. `--dashboard-port PORT` moves the page to
+another port. `--no-dashboard` serves no page.
+
+To try it without a race, start the sender without `--url` and `--code`. It then runs
+the dashboard alone, in practice mode, and uploads nothing. The numbers come from your
+PlayStation as usual, so a practice session in GT7 fills the page.
+
+The dashboard reads the packets on your device only. Nothing of it goes to the relay,
+and it does not slow the upload: the sender decrypts about every third packet for the
+page and decrypts fewer packets while uploads wait. The page serves at most 8 connections, 2 for each
+address other than the device itself, and ends a request that takes longer than 3
+seconds.
+
 ## While it runs
 
 The sender prints a status line every ten seconds: packets per second received from the
