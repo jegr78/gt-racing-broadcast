@@ -2053,6 +2053,7 @@ TUI_FULL_S = 5.0          # every row is drawn again this often, over anything e
 TUI_WIDE = 60             # from this many columns the blocks sit in two columns
 TUI_MIN = (30, 12)
 TUI_TITLE = " racecast "
+TUI_WRITE_TRIES = 3       # failed writes in a row before the TUI stops drawing
 TUI_KEEP = 5              # messages printed again once the TUI closes
 TUI_BAND = {"cold": 39, "optimal": 40, "hot": 220, "critical": 196}
 TUI_GREEN, TUI_RED, TUI_LABEL, TUI_LINE = 40, 196, 245, 240
@@ -2116,7 +2117,8 @@ def _set_keys(fd, when, attrs):
 
 
 def _quiet_keys(fd):
-    """Stop echo and line buffering on the terminal `fd` (Ctrl+C still works); the saved settings or None."""
+    """Stop echo, line buffering, Ctrl+Z, Ctrl+\\ and Ctrl+S on the terminal `fd` (Ctrl+C still works);
+    the saved settings or None."""
     if not _foreground(fd):
         return None
     try:
@@ -2124,6 +2126,12 @@ def _quiet_keys(fd):
         saved = termios.tcgetattr(fd)
         quiet = termios.tcgetattr(fd)
         quiet[3] &= ~(termios.ECHO | termios.ICANON)
+        quiet[0] &= ~(termios.IXON | termios.IXOFF)
+        try:
+            off = bytes([os.fpathconf(fd, "PC_VDISABLE") % 256])
+        except (AttributeError, OSError, ValueError):
+            off = b"\x00"
+        quiet[6][termios.VSUSP] = quiet[6][termios.VQUIT] = off
         _set_keys(fd, "TCSANOW", quiet)
         return saved
     except (ImportError, OSError, ValueError):
@@ -2216,6 +2224,7 @@ class Tui:
         self._entered = False                  # on the alternate screen: stop must leave it
         self._active = False                   # frames are drawn
         self._saved_keys = None
+        self._failed_writes = 0
         self._errors = set()                   # exception types already named on the message row
         self._size = None
         self._lines = []
@@ -2395,19 +2404,27 @@ class Tui:
         caller prints it."""
         with self._lock:
             self._messages.append(line)
-            if self._entered:
+            kept = self._entered and self._active
+            if kept:
                 self._hidden.append(line)
-            return self._entered
+            return kept
 
     def _write(self, text):
-        """Write under the screen lock; False once the terminal failed, which stops the frames."""
+        """Write under the screen lock; a failed write redraws every row next time, and
+        TUI_WRITE_TRIES of them in a row, or a closed stream, stop the frames."""
         try:
             self.out.write(text)
             self.out.flush()
+            self._failed_writes = 0
             return True
-        except (OSError, ValueError):
+        except OSError:
+            self._failed_writes += 1
+            self._size = None
+            if self._failed_writes >= TUI_WRITE_TRIES:
+                self._active = False
+        except ValueError:
             self._active = False
-            return False
+        return False
 
     def start(self):
         with self._out_lock:
@@ -2471,20 +2488,36 @@ class Tui:
         return thread
 
     def stop(self):
-        """Give the terminal back and print the last messages; safe to call twice."""
+        """Give the terminal back and print the last messages; safe to call twice. Ctrl+C waits
+        until the screen is back."""
+        try:
+            old_int = signal.signal(signal.SIGINT, signal.SIG_IGN)
+        except (AttributeError, ValueError):
+            old_int = None   # not the main thread
+        try:
+            self._stop()
+        finally:
+            if old_int is not None:
+                signal.signal(signal.SIGINT, old_int)
+
+    def _stop(self):
         with self._out_lock:
             if not self._entered:
                 return
-            self._active = False
-            with self._lock:
-                hidden = list(self._hidden)
-                self._hidden.clear()
-                self._entered = False
             if self._saved_keys is not None:
                 _restore_keys(self.keys_fd, self._saved_keys)
                 self._saved_keys = None
             try:
-                self.out.write("\x1b[0m\x1b[?7h\x1b[?25h\x1b[?1049l" + "".join(m + "\n" for m in hidden))
+                self.out.write("\x1b[0m\x1b[?7h\x1b[?25h\x1b[?1049l")
+                self.out.flush()
+            except (OSError, ValueError):
+                pass  # the terminal is already gone
+            with self._lock:
+                hidden = list(self._hidden)
+                self._hidden.clear()
+                self._entered = self._active = False
+            try:
+                self.out.write("".join(m + "\n" for m in hidden))
                 self.out.flush()
             except (OSError, ValueError):
                 pass  # the terminal is already gone
@@ -2847,7 +2880,7 @@ def _exit_on_signals():
     old = {}
     for name in ("SIGTERM", "SIGHUP"):
         signum = getattr(signal, name, None)
-        if signum is not None:
+        if signum is not None and signal.getsignal(signum) is not signal.SIG_IGN:   # nohup stays nohup
             try:
                 old[signum] = signal.signal(signum, leave)
             except (OSError, ValueError):

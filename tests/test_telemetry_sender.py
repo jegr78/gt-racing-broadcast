@@ -2554,11 +2554,11 @@ def t_the_tui_reads_the_window_size_from_the_terminal_not_a_stale_columns():
 class _Flaky(io.StringIO):
     def __init__(self):
         super().__init__()
-        self.fail = False
+        self.fail = 0
 
     def write(self, text):
         if self.fail:
-            self.fail = False
+            self.fail -= 1
             raise OSError("terminal gone")
         return super().write(text)
 
@@ -2567,11 +2567,20 @@ def t_a_failed_write_still_restores_the_screen():
     out = _Flaky()
     tui = snd.Tui(out, size_fn=lambda: (40, 20), utf8=True)
     tui.start()
-    out.fail = True
     tui.frame(_tui_snapshot())
+    out.fail = 1
+    tui.frame(dict(_tui_snapshot(), gear=5))
+    out.seek(0); out.truncate()
+    tui.frame(dict(_tui_snapshot(), gear=5))
+    assert out.getvalue().count(";1H") >= 20, "after a failed write the next frame draws every row"
+    assert tui.message("still drawing"), "one failed write keeps the TUI"
+    out.fail = 3
+    for gear in (1, 2, 3):
+        tui.frame(dict(_tui_snapshot(), gear=gear))
     out.seek(0); out.truncate()
     tui.frame(_tui_snapshot())
-    assert out.getvalue() == "", "a terminal that failed once is not drawn on again"
+    assert out.getvalue() == "", "after three failed writes in a row the TUI stops drawing"
+    assert not tui.message("printed by the caller"), "and the status lines print again"
     tui.stop()
     assert "\x1b[?1049l" in out.getvalue() and "\x1b[?25h" in out.getvalue(), \
         f"once on the alternate screen, stop always leaves it: {out.getvalue()!r}"
@@ -2592,6 +2601,11 @@ def t_typed_keys_neither_echo_nor_buffer_while_the_tui_runs():
         lflag = termios.tcgetattr(slave)[3]
         assert not lflag & termios.ECHO and not lflag & termios.ICANON, "typed keys must not draw"
         assert lflag & termios.ISIG, "Ctrl+C still interrupts"
+        attrs = termios.tcgetattr(slave)
+        off = bytes([os.fpathconf(slave, "PC_VDISABLE") % 256])
+        assert attrs[6][termios.VSUSP] == off and attrs[6][termios.VQUIT] == off, \
+            "Ctrl+Z and Ctrl+\\ do nothing while the TUI runs"
+        assert not attrs[0] & (termios.IXON | termios.IXOFF), "Ctrl+S never freezes the screen"
         os.write(master, b"ls\n")
         time.sleep(0.1)
         tui.stop()
@@ -2844,7 +2858,7 @@ def t_lines_after_a_failed_write_are_printed_after_the_restore():
     out = _Flaky()
     tui = snd.Tui(out, size_fn=lambda: (40, 20), utf8=True)
     tui.start()
-    out.fail = True
+    out.fail = 1
     tui.frame(_tui_snapshot())
     assert tui.message("upload interrupted"), "the TUI still owns the screen, so it keeps the line"
     tui.stop()
@@ -2889,6 +2903,44 @@ def t_the_first_error_of_each_kind_shows_once_on_the_message_line():
     shown = [m for m in tui._messages if "Error" in m]
     tui.stop()
     assert len(shown) == 2 and "ValueError: odd snapshot" in shown[0] and "KeyError" in shown[1], shown
+
+
+class _LeaveWatch(io.StringIO):
+    def __init__(self):
+        super().__init__()
+        self.tui, self.seen = None, {}
+
+    def write(self, text):
+        if "\x1b[?1049l" in text:
+            import signal
+            self.seen = {"sigint": signal.getsignal(signal.SIGINT), "entered": self.tui._entered}
+        return super().write(text)
+
+
+def t_stop_ignores_ctrl_c_until_the_screen_is_back():
+    import signal
+    out = _LeaveWatch()
+    tui = snd.Tui(out, size_fn=lambda: (40, 20), utf8=True)
+    out.tui = tui
+    before = signal.getsignal(signal.SIGINT)
+    tui.start()
+    tui.stop()
+    assert out.seen == {"sigint": signal.SIG_IGN, "entered": True}, \
+        f"Ctrl+C cannot cut the restore, which runs as the owner of the screen: {out.seen}"
+    assert signal.getsignal(signal.SIGINT) == before, "Ctrl+C works again after stop"
+
+
+def t_an_ignored_signal_stays_ignored():
+    import signal
+    names = [n for n in ("SIGTERM", "SIGHUP") if hasattr(signal, n)]
+    old = {n: signal.signal(getattr(signal, n), signal.SIG_IGN) for n in names}
+    try:
+        taken = snd._exit_on_signals()
+        assert taken == {} and all(signal.getsignal(getattr(signal, n)) == signal.SIG_IGN for n in names), \
+            f"nohup's ignored SIGHUP is not turned into an exit: {taken}"
+    finally:
+        for n, h in old.items():
+            signal.signal(getattr(signal, n), h)
 
 if __name__ == "__main__":
     for name, fn in sorted(globals().items()):

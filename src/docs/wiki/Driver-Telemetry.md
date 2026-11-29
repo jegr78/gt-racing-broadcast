@@ -189,7 +189,8 @@ another port. `--no-dashboard` serves no page.
 **Only an iPhone?** iOS pauses a-Shell as soon as Safari comes to the front, and the
 upload stops with it. Add `--tui` to the command. The sender then shows gear, speed,
 delta, fuel, tyres, lap times and position full screen in a-Shell itself and keeps
-uploading. `--units imperial` switches it to mph and °F. `--tui` works in any terminal.
+uploading. `--units imperial` switches it to mph and °F. `--tui` works in every terminal
+that takes VT sequences. Elsewhere the sender prints its status lines.
 
 To try it without a race, start the sender without `--url` and `--code`. It then runs
 the dashboard alone, in practice mode, and uploads nothing. The numbers come from your
