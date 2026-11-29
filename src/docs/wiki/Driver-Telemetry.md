@@ -700,7 +700,9 @@ then say "quota nearly used: viewers stay on Funnel". Only the next UTC day lift
 - **A red flag is usually a lobby crash.** Every driver drops at once, or in stages.
   Race Control may raise it whenever several drivers drop. Under the red flag:
   - The tower, the cockpit and the public timing page show the order only, with no
-    gaps, lap times (the fastest lap too), fuel or tyres, and every track map hides. While the red flag is
+    gaps, lap times (the fastest lap too), fuel or tyres, and every track map hides. A
+    classified car keeps its result, and the league service's live state gets the order
+    only too. While the red flag is
     out, the desks keep each car's frozen gap. Restart released ends it.
   - The red flag is an event in the desk's list, dated by when the lobby went silent.
     The open DC suspicions of the crash, back to a minute before the silence, read

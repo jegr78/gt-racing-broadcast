@@ -618,6 +618,8 @@ def t_the_nav_dot_counts_no_crash_suspicion_while_its_flag_is_out():
     with open(os.path.join(ROOT, "src", "obs", "drivers.html"), encoding="utf-8") as fh:
         assert "if (!d.red_flag) noteLaps(d.entries || []);" in fh.read(), \
             "no old lap time flashes as new after the red flag"
+    with open(os.path.join(ROOT, "src", "console", "timing.html"), encoding="utf-8") as fh:
+        assert "fl: d.red_flag && seen ? seen.fl :" in fh.read(), "the public feed calls no old fastest lap new"
 
 
 def t_the_desk_arms_one_button_at_a_time():

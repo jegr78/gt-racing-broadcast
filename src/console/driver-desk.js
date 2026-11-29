@@ -1466,7 +1466,7 @@
       // Under the red flag the map hides: the lobby is down and its dots would only stand.
       if (r && mapSvg) (mapSvg.closest(".mapcard") || mapSvg).style.display = r.red_flag ? "none" : "";
       var rec = await recCall;
-      if (renderRecording(rec, r || state.race) && r) renderRace(r);
+      if (renderRecording(rec, r || (seen && seen.race)) && r) renderRace(r);
       var rd = await call("/drivers/readiness", undefined, true);
       if (rd) renderSenders(rd);
       var rq = await reqCall;

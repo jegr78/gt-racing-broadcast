@@ -195,7 +195,7 @@ expect = ["result('red_flag').status == 'RED FLAG: banner, cover and race held'"
           "'comms2' not in obs.program_channels"]
 timeout = "20s"
 
-# The race as it froze, no gaps while held: cars more than 0.2 s apart before the flag
+# The race as it froze, the desk keeping each frozen gap: cars more than 0.2 s apart before the flag
 # keep their order, level ones may swap before the freeze, so the exact order is soft.
 [[step]]
 id = "frozen"

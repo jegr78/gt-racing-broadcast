@@ -868,7 +868,10 @@ class Service:
         self._mark_dc(rows)
         if st["red_flag"] is not None:
             for row in rows:
+                if row.get("finished"):
+                    continue                       # a classified car keeps its result
                 if row["status"] == "retired":
+                    row["last_lap_ms"] = row["compound"] = None
                     continue
                 # Under the red flag viewers get the order only; the desks keep the frozen gaps.
                 row.update({k: None for k in _RED_FLAG_HIDDEN if k in row})
@@ -1251,7 +1254,9 @@ class Service:
                 return snap
             best = self._current().best_laps()
             fastest = self._race.fastest
-        return dict(snap, entries=[dict(r, best_ms=_best_lap(best, fastest, r["entry"]))
+        held = bool(snap.get("red_flag"))          # the order only under the red flag, here too
+        return dict(snap, entries=[dict(r, best_ms=None if held and not r.get("finished")
+                                        else _best_lap(best, fastest, r["entry"]))
                                    for r in snap.get("entries") or ()])
 
     def race_state(self):

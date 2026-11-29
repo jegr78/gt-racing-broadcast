@@ -1142,6 +1142,29 @@ def t_under_the_red_flag_a_slot_without_a_sender_shows_no_gaps_either():
     assert row["status"] == "no_sender" and row["gap_s"] is None and row["interval_s"] is None, row
 
 
+def t_under_the_red_flag_a_classified_car_keeps_its_result_and_a_dnf_its_tyre_goes():
+    from test_race_distance import Car, L, _drive
+    svc, clock, _path, _league = _ctl()
+    race = svc._current()
+    a, b = Car(race, "A", "a", L - 15), Car(race, "B", "b", L - 115)
+    clock[0] = _drive(race, [a, b], [50, 50], 0.0, 40) + 10
+    real = race.standings
+
+    def standings(now):
+        st = real(now)
+        st["entries"][0] = dict(st["entries"][0], finished=True, gap_s=0.0)
+        st["entries"][1] = dict(st["entries"][1], status="retired", last_lap_ms=101234)
+        return st
+    svc.red_flag("rc:Anna")
+    race.standings = standings
+    rows = svc._viewer({"roster": {}})["entries"]
+    assert rows[0]["finished"] and rows[0]["gap_s"] == 0.0 and rows[0]["status"] != "red_flag", rows[0]
+    assert rows[1]["status"] == "retired" and rows[1]["last_lap_ms"] is None and rows[1]["compound"] is None, rows[1]
+    svc.tick()
+    live = svc.live()["entries"]
+    assert live[1]["best_ms"] is None, f"the league's live state gets the order only too: {live[1]}"
+
+
 def t_tick_hands_the_recording_a_red_flag_dated_by_the_silence():
     svc, wall, _d = _recording_service()
     svc.recording_start("pit")
