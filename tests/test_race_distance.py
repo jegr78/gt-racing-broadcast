@@ -1619,169 +1619,6 @@ def t_red_flag_anchors_and_each_car_continues_from_its_anchor():
     assert race.standings(t)["red_flag"] is None
 
 
-def t_released_together_a_car_gone_before_the_flag_starts_behind_its_lap():
-    race = rd.Race(TRACE, formation=False)
-    a, b, c = Car(race, "A", "a", L - 15), Car(race, "B", "b", L - 115), Car(race, "C", "c", L - 65)
-    t = _drive(race, [a, b, c], [50, 50, 50], 0.0, 66)
-    t = _drive(race, [a, b], [5, 5], t, 65)                            # C dropped 65 s before, same lap
-    assert {_row(race, e, t)["laps"] for e in "ABC"} == {1}
-    race.red_flag(t, "neutralise")
-    for car in (a, b, c):
-        _new_lobby(car, L - 15)
-    t = _drive(race, [a, b, c], [None, None, None], t, 3.1)
-    for car in (a, b, c):
-        car.box = False
-    t = _drive(race, [a, b, c], [40, 40, 40], t, 1)
-    order = [r["entry"] for r in race.standings(t)["entries"]]
-    ra, rb, rc = (_row(race, e, t) for e in "ABC")
-    assert abs(ra["distance_m"] - rb["distance_m"]) < 1 and rc["distance_m"] < rb["distance_m"] - 0.5, (ra, rb, rc)
-    assert order[-1] == "C" and rc["lapped"] == 0, f"C starts right behind the field on its lap: {order} {rc}"
-
-
-def t_a_crash_in_stages_releases_every_stage_together():
-    race = rd.Race(TRACE, formation=False)
-    a, b, c = Car(race, "A", "a", L - 15), Car(race, "B", "b", L - 115), Car(race, "C", "c", L - 65)
-    t = _drive(race, [a, b, c], [50, 50, 50], 0.0, 66)
-    t = _drive(race, [a, b], [50, 50], t, 8)                           # C dropped in the crash's first stage
-    race.red_flag(t, "neutralise")
-    assert not race._entries["C"].gone, "a car quiet 8 s before the silence is part of the crash"
-    est = rd.Race(TRACE, formation=False)
-    a, e = Car(est, "A", "a", L - 15), Car(est, "E", "e", L - 65)
-    t = _drive(est, [a, e], [50, 50], 0.0, 20)
-    t = _drive(est, [a], [50], t, 8)
-    est.estimate("E", "A", 1.0, t)
-    t = _drive(est, [a], [50], t, 70)
-    est.red_flag(t, "neutralise")
-    assert not est._entries["E"].gone, "Race Control placed the estimate: it keeps its place"
-    assert _row(est, "E", t)["gone"] is None, "no verdict for an estimate: the recording judges it by its window"
-    est.clear_estimate("E")
-    assert _row(est, "E", t)["gone"] is None, "a verdict skipped for an estimate stays skipped once it ends"
-
-
-def t_a_confirmed_dc_counts_as_its_own_and_a_raise_after_the_exit_is_a_new_crash():
-    race = rd.Race(TRACE, formation=False)
-    a, b, c = Car(race, "A", "a", L - 15), Car(race, "B", "b", L - 115), Car(race, "C", "c", L - 65)
-    t = _drive(race, [a, b, c], [50, 50, 50], 0.0, 66)
-    t = _drive(race, [a, b], [50, 50], t, 8)
-    race.red_flag(t, "neutralise", dc={"C"})
-    assert race._entries["C"].gone, "Race Control confirmed C's DC before the crash"
-    silent = race.standings(t)["red_flag"]["silent_at"]
-    for car in (a, b, c):
-        _new_lobby(car, L - 15)
-    t = _drive(race, [a, b, c], [None] * 3, t, 3.1)
-    a.box = False
-    t = _drive(race, [a, b, c], [40, None, None], t, 2)
-    race.red_flag(t, "neutralise")                                     # a car raced: a new stoppage
-    assert race.standings(t)["red_flag"]["silent_at"] > silent, "a flag after the first exit is its own crash"
-
-
-def t_a_flag_raised_again_with_the_cars_in_the_box_keeps_its_silence():
-    race = rd.Race(TRACE, formation=False)
-    a, b = Car(race, "A", "a", L - 15), Car(race, "B", "b", L - 115)
-    t = _drive(race, [a, b], [50, 50], 0.0, 40)
-    race.red_flag(t + 5, "keep")
-    silent = race.standings(t + 5)["red_flag"]["silent_at"]
-    for car in (a, b):
-        _new_lobby(car, L - 15)
-    t = _drive(race, [a, b], [None, None], t + 20, 3)
-    race.release(t)
-    race.red_flag(t + 2, "keep")                                       # raised again before anyone left
-    assert race.standings(t + 2)["red_flag"]["silent_at"] == silent and silent is not None
-
-
-def t_an_undone_dnf_is_judged_and_cars_behind_the_field_keep_order_and_lap():
-    race = rd.Race(TRACE, formation=False)
-    a, b, c = Car(race, "A", "a", L - 15), Car(race, "B", "b", L - 115), Car(race, "C", "c", L - 65)
-    t = _drive(race, [a, b, c], [50, 50, 50], 0.0, 66)
-    t = _drive(race, [a, b], [50, 50], t, 8)
-    race.red_flag(t, "neutralise", dc={"C"})
-    assert race._entries["C"].gone, "a DC Race Control confirmed before RED FLAG is its own"
-    race2 = rd.Race(TRACE, formation=False)
-    a, b, c = Car(race2, "A", "a", L - 15), Car(race2, "B", "b", L - 115), Car(race2, "C", "c", L - 65)
-    t = _drive(race2, [a, b, c], [50, 50, 50], 0.0, 66)
-    t = _drive(race2, [a, b], [5, 5], t, 70)
-    race2.retire("C", True, t)
-    race2.red_flag(t, "neutralise")
-    race2.retire("C", False, t + 1)
-    assert race2._entries["C"].gone, "an undone DNF quiet long before the crash is its own DC"
-    ent = race2._entries["C"]
-    length = race2.length
-    lap = math.floor((ent.frozen + ent.adjust) / length)
-    race2._entries["B"].gone = True                                    # two cars behind the field
-    race2._entries["B"].frozen = ent.frozen - 25.0
-    race2._entries["A"].frozen = lap * length + 0.4 - race2._entries["A"].adjust   # the field just past the line
-    got = [race2._anchor_of(race2._entries[e]) + race2._entries[e].adjust for e in "CB"]
-    assert got[0] > got[1] >= lap * length, f"behind the field each keeps its order and its lap: {got}"
-
-
-def t_an_undone_dnf_is_judged_once_per_stoppage_with_the_dcs_confirmed_before_the_flag():
-    race = rd.Race(TRACE, formation=False)
-    a, b, c = Car(race, "A", "a", L - 15), Car(race, "B", "b", L - 115), Car(race, "C", "c", L - 65)
-    t = _drive(race, [a, b, c], [50, 50, 50], 0.0, 66)
-    race._entries["C"].gone, race._entries["C"].gone_flag = False, 0  # judged by an earlier stoppage
-    race.retire("C", True, t)
-    t = _drive(race, [a], [5], t, 70)                                  # B and C quiet 70 s before the crash
-    race.red_flag(t + 1, "neutralise")
-    race.retire("C", False, t + 2)
-    assert race._entries["C"].gone, "C was quiet long before the crash: judged now, no stale verdict"
-    assert race._entries["B"].gone, "B was quiet long before the crash"
-    race.red_flag(t + 2, "neutralise")                                 # pressed again, the same stoppage
-    race.retire("B", True, t + 3)
-    t = _drive(race, [a, b, c], [None, 50, None], t + 3, 2)            # B sends again under the flag
-    race.retire("B", False, t)
-    assert race._entries["B"].gone, "the verdict RED FLAG gave stands for the whole stoppage"
-    race2 = rd.Race(TRACE, formation=False)
-    a, d = Car(race2, "A", "a", L - 15), Car(race2, "D", "d", L - 65)
-    t = _drive(race2, [a, d], [50, 50], 0.0, 66)
-    race2.retire("D", True, t)
-    race2.red_flag(t + 1, "neutralise", dc={"D"})
-    race2.retire("D", False, t + 2)
-    assert race2._entries["D"].gone, "retired at RED FLAG, judged at the undo with the DCs of the flag"
-
-
-def t_an_undone_dnf_of_an_estimate_or_a_rejoined_car_is_judged_by_its_silence():
-    race = rd.Race(TRACE, formation=False)
-    a, e, c = Car(race, "A", "a", L - 15), Car(race, "E", "e", L - 65), Car(race, "C", "c", L - 95)
-    t = _drive(race, [a, e, c], [50, 50, 50], 0.0, 66)
-    t = _drive(race, [a], [5], t, 8)
-    race.estimate("E", "A", 1.0, t)
-    t = _drive(race, [a], [5], t, 70)
-    race.retire("C", True, t)
-    race.red_flag(t + 1, "neutralise")
-    assert race._entries["E"].gone is None
-    race.retire("E", True, t + 2)
-    race.retire("E", False, t + 3)
-    assert race._entries["E"].gone is True, "no longer an estimate: its own car was quiet long before the crash"
-    t = _drive(race, [a, e, c], [None, None, 50], t + 3, 3)            # C's driver rejoins before the undo
-    race.retire("C", False, t)
-    assert race._entries["C"].gone is True, "its packets after the silence do not undo its own DC"
-
-
-def t_a_car_retired_by_mistake_that_raced_to_the_crash_is_no_own_dc_after_a_rejoin():
-    race = rd.Race(TRACE, formation=False)
-    a, c = Car(race, "A", "a", L - 15), Car(race, "C", "c", L - 65)
-    t = _drive(race, [a, c], [50, 50], 0.0, 66)
-    race.retire("C", True, t)
-    t = _drive(race, [a, c], [50, 50], t, 90)                           # C keeps racing while retired
-    race.red_flag(t + 1, "neutralise")
-    t = _drive(race, [a, c], [None, 50], t + 6, 5)                      # C sends again before the undo
-    race.retire("C", False, t)
-    assert race._entries["C"].gone is False, "C drove until the crash"
-
-
-def t_a_parked_entry_takes_its_last_packet_at_the_flag_too():
-    race = rd.Race(TRACE, formation=False)
-    a, x = Car(race, "A", "a", L - 15), Car(race, "X", "x", L - 65)
-    t = _drive(race, [a, x], [50, 50], 0.0, 30)
-    race._parked["X"] = race._entries.pop("X")                         # moved away when the crash comes
-    race._parked["X"].seen_at_flag = -1000.0                           # left over from an earlier stoppage
-    race._parked["X"].parked_seen = t + 3.0                            # its car's last packet as X, uncounted
-    race._cars["x"].entry, race._cars["x"].t = "Y", t + 120.0          # its car drove on for Y
-    race.red_flag(t + 121, "neutralise")
-    seen = race._parked["X"].seen_at_flag
-    assert seen == t + 3.0, f"a parked entry keeps its own last packet, not its moved car's: {seen}"
-
-
 def t_under_the_red_flag_the_desk_keeps_each_cars_frozen_gap():
     race = rd.Race(TRACE, formation=False)
     a, b, c = Car(race, "A", "a", L - 15), Car(race, "B", "b", L - 115), Car(race, "C", "c", L - 400)
@@ -2945,7 +2782,6 @@ def t_a_quiet_car_ahead_gives_no_exact_gap():
     assert row["gap_s"] is not None, f"gap_s keeps its meaning: {row}"
 
 
-
 def _quiet_c(seconds=1.0, **kw):
     """A, B, C and D at 40 m/s, C one second behind B; C's sender stops and Race
     Control puts it `seconds` behind B."""
@@ -2955,7 +2791,6 @@ def _quiet_c(seconds=1.0, **kw):
     t = _drive(race, [a, b, d], [40, 40, 40], t, rd.NO_DATA_S + 1)
     race.estimate("C", "B", seconds, t)
     return race, (a, b, c, d), t
-
 
 
 def t_an_estimated_car_moves_on_the_map_with_its_reference():
@@ -3037,7 +2872,6 @@ def t_an_estimate_holds_under_a_red_flag_and_after_the_flag():
         raise AssertionError("no estimate is set after the flag")
     except ValueError:
         pass  # expected
-
 
 
 def t_an_estimate_behind_follows_racing_time_across_a_keep_restart():

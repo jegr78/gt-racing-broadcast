@@ -875,16 +875,17 @@ class Service:
                 row["lapped"] = 0
                 if row["status"] not in ("dc", "no_sender"):   # a confirmed DC and a silent slot keep their label
                     row["status"] = "red_flag"
+        red = st["red_flag"] is not None               # no lap time on air under the red flag
         fl = race.fastest
         out.update({
             "state": st["state"], "red_flag": st["red_flag"] is not None, "lap": st["lap"],
             "lobby_lap": st["lobby_lap"], "multi_lobby": bool(race.multi_lobby),
-            "fastest": self._shown_lap(race, fl, roster),
+            "fastest": None if red else self._shown_lap(race, fl, roster),
             "classes": [{"name": name, "color": colors.get(name, ""),
                          "lap": st["class_lap"][name],
                          "laps": st["class_count"][name],
                          "lobby_lap": st["class_lobby_lap"][name],
-                         "fastest": self._shown_lap(race, race.fastest_by_class.get(name), roster)}
+                         "fastest": None if red else self._shown_lap(race, race.fastest_by_class.get(name), roster)}
                         for name in st["classes"]],
             "entries": rows})
         return out
@@ -1367,7 +1368,7 @@ class Service:
             race = self._current()
             mode = mode or (race.restart_mode if race.red_flagged else league)
             row, laps = (None, None) if race.red_flagged else self._planned()
-            race.red_flag(self._clock(), mode, planned_laps=laps, planned_row=row, dc=self._confirmed_dc())
+            race.red_flag(self._clock(), mode, planned_laps=laps, planned_row=row)
             self._log(who, "red_flag", mode=mode)
         return self.standings()
 

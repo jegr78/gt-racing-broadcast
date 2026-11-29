@@ -481,19 +481,6 @@ def t_a_folded_car_still_quiet_after_the_release_is_the_same_suspicion():
             h.close()
 
 
-def t_the_fold_follows_the_races_own_dc_verdict():
-    with tempfile.TemporaryDirectory() as d:
-        h = _Rec(d)
-        try:
-            h.rec.observe(_st(rows=[_srow("7", quiet_s=6.0), _srow("8", quiet_s=6.0)]), {}, 1000.0)
-            rows = [dict(_srow("7", quiet_s=26.0), gone=True), dict(_srow("8", quiet_s=26.0), gone=False)]
-            h.rec.observe(_st(rows=rows, red_flag={"mode": "keep", "silent_wall": 1010.0, "silent_at": 10.0}), {}, 1020.0)
-            linked = {e.get("entry"): e.get("red_flag_event") is not None for e in _events(h) if e.get("entry")}
-            assert linked == {"7": False, "8": True}, f"the race's own DC stays apart, the rest join the crash: {linked}"
-        finally:
-            h.close()
-
-
 def t_a_red_flag_open_at_a_relay_restart_ends_by_the_restart():
     with tempfile.TemporaryDirectory() as d:
         h = _Rec(d)
@@ -519,30 +506,15 @@ def t_a_race_reset_ends_an_open_red_flag_as_a_reset():
             h.close()
 
 
-def t_an_estimated_car_is_judged_by_the_window():
+def t_the_fold_takes_only_cars_quiet_within_the_window():
     with tempfile.TemporaryDirectory() as d:
         h = _Rec(d)
         try:
-            h.rec.observe(_st(rows=[_srow("E", quiet_s=6.0), _srow("T", quiet_s=6.0)]), {}, 700.0)
-            rows = [dict(_srow("E", quiet_s=306.0), status="est", waiting=True, gone=None),
-                    dict(_srow("T", quiet_s=26.0), waiting=True, gone=False)]
-            h.rec.observe(_st(rows=rows, red_flag={"mode": "keep", "silent_wall": 1000.0, "silent_at": 100.0}), {}, 1000.0)
+            h.rec.observe(_st(rows=[_srow("E", quiet_s=6.0)]), {}, 700.0)
+            h.rec.observe(_st(rows=[_srow("T", quiet_s=6.0)]), {}, 990.0)
+            h.rec.observe(_st(rows=[], red_flag={"mode": "keep", "silent_wall": 1000.0, "silent_at": 100.0}), {}, 1000.0)
             linked = {e.get("entry"): e.get("red_flag_event") is not None for e in _events(h) if e.get("entry")}
-            assert linked == {"E": False, "T": True}, f"an estimate quiet long before the crash stays its own DC: {linked}"
-        finally:
-            h.close()
-
-
-def t_a_second_crash_takes_over_the_first_crashs_quiet_cars():
-    with tempfile.TemporaryDirectory() as d:
-        h = _Rec(d)
-        try:
-            h.rec.observe(_st(rows=[_srow("7", quiet_s=6.0)]), {}, 1000.0)
-            h.rec.observe(_st(rows=[_srow("7", quiet_s=16.0)], red_flag={"mode": "keep", "silent_wall": 1005.0, "silent_at": 5.0}), {}, 1010.0)
-            h.rec.observe(_st(rows=[_srow("7", quiet_s=506.0)], red_flag={"mode": "keep", "silent_wall": 1490.0, "silent_at": 490.0}), {}, 1500.0)
-            flags = sorted(e["id"] for e in _events(h) if e.get("kind") == "red_flag")
-            ev = [e for e in _events(h) if e.get("entry") == "7"][0]
-            assert ev["red_flag_event"] == flags[-1], f"7 belongs to the flag still out: {ev}"
+            assert linked == {"E": False, "T": True}, f"a car quiet long before the crash stays its own DC: {linked}"
         finally:
             h.close()
 
@@ -557,24 +529,6 @@ def t_a_new_crash_with_the_recording_stopped_keeps_the_open_flag_and_its_cars():
             h.rec.observe(_st(rows=[_srow("7", quiet_s=506.0)], red_flag={"mode": "keep", "silent_wall": 1490.0, "silent_at": 490.0}), {}, 1500.0)
             flag = [e for e in _events(h) if e.get("kind") == "red_flag"]
             assert len(flag) == 1 and flag[0].get("released_at") is None, f"the open flag still holds 7: {flag}"
-        finally:
-            h.close()
-
-
-def t_a_flag_raised_again_soon_after_a_relay_restart_keeps_the_crashs_cars():
-    with tempfile.TemporaryDirectory() as d:
-        h = _Rec(d)
-        try:
-            h.rec.observe(_st(rows=[_srow("7", quiet_s=6.0)]), {}, 1000.0)
-            h.rec.observe(_st(rows=[_srow("7", quiet_s=16.0)], red_flag={"mode": "keep", "silent_wall": 1005.0, "silent_at": 5.0}), {}, 1010.0)
-            old = [e for e in _events(h) if e.get("entry") == "7"][0]["red_flag_event"]
-            rec = h.reopen()
-            rec.observe(_st(rows=[]), {}, 1035.0)                              # the rebuilt race has no flag yet
-            rec.observe(_st(rows=[], red_flag={"mode": "keep", "silent_wall": 1036.0, "silent_at": 2.0}), {}, 1040.0)
-            evs = rec.status()["events"]
-            new = max(e["id"] for e in evs if e.get("kind") == "red_flag")
-            ev = [e for e in evs if e.get("entry") == "7"][0]
-            assert new != old and ev["red_flag_event"] == new, f"the same crash after a relay restart keeps its quiet cars: {ev}"
         finally:
             h.close()
 

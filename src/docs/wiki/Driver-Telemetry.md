@@ -700,18 +700,14 @@ then say "quota nearly used: viewers stay on Funnel". Only the next UTC day lift
 - **A red flag is usually a lobby crash.** Every driver drops at once, or in stages.
   Race Control may raise it whenever several drivers drop. Under the red flag:
   - The tower, the cockpit and the public timing page show the order only, with no
-    gaps, lap times, fuel or tyres, and every track map hides. While the red flag is
+    gaps, lap times (the fastest lap too), fuel or tyres, and every track map hides. While the red flag is
     out, the desks keep each car's frozen gap. Restart released ends it.
   - The red flag is an event in the desk's list, dated by when the lobby went silent.
     The open DC suspicions of the crash, back to a minute before the silence, read
-    "Part of the red flag": they make no sound and do not count as open until Restart
-    released, and Race Control can still confirm or dismiss each. A car gone longer
-    before that stays a DC of its own. **Show standings** opens the frozen standings
-    around that moment.
-  - Under **Release together** a car with its own DC starts right behind the cars of its
-    lap. Its own DC means it dropped more than a minute before the lobby went silent, or
-    Race Control confirmed the DC before RED FLAG; a confirm under the flag does not move
-    a car. An estimated car keeps its place.
+    "Part of the red flag": they make no sound and do not count as open while a red flag
+    is out, and Race Control can still confirm or dismiss each. A car gone longer before
+    that stays a DC of its own. **Show standings** opens the frozen standings around
+    that moment.
 - **Restart plan** (endurance): while the red flag is out, the desk's live column shows
   how far the race falls behind the stint's plan, as time held since the first RED FLAG
   and as laps of the lobby leader's average lap time (its counted laps in this lobby,
@@ -728,7 +724,7 @@ then say "quota nearly used: viewers stay on Funnel". Only the next UTC day lift
     the red flag, and its own way out of the box is compared with the leader's way out,
     never with a flying lap.
   - **Release together** (`neutralise`): order and laps stay, cars on the same lap start
-    level, and a car that dropped before the flag behind them.
+    level.
 
   Gaps count racing time only: the stoppage from the red flag until the first car
   leaves the restart lobby's box never counts, also not in a lapped car's exact time

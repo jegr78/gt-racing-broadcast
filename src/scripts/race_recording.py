@@ -14,7 +14,9 @@ import sqlite3
 import threading
 
 import atomic_replace
-from race_distance import NO_DATA_S, RED_FLAG_FOLD_S
+from race_distance import NO_DATA_S
+
+RED_FLAG_FOLD_S = 60.0     # a suspicion this long before the lobby went silent belongs to the crash
 
 POINTER = "race-recording.json"
 _SAMPLE_COLUMNS = ["state", "red_flag"]
@@ -320,8 +322,6 @@ class Recorder:
                              if e.get("kind") == "red_flag" and e.get("released_at") is None), None)
         self._red_restored = self._red_id is not None
         self._wall = wall
-        # The flag a relay restart closed, for a flag Race Control raises again for that crash.
-        self._carry_from = self._red_id
         self.generation = 0   # bumped by new_race; standings carry the one they were read under
 
     def _meta(self, key, value):
@@ -390,7 +390,7 @@ class Recorder:
                 self._meta("auto_started", "0")
             # Returns close first, so the fold and the release judge only cars still quiet.
             self._detect(standings, now_wall)
-            self._red_flag(standings.get("red_flag"), now_wall, standings.get("entries") or [])
+            self._red_flag(standings.get("red_flag"), now_wall)
 
     def _add_sample(self, standings, compounds, classes, now_wall):
         doc = _sample(standings, (compounds() if callable(compounds) else compounds) or {}, classes)
@@ -432,10 +432,11 @@ class Recorder:
                     and not (row.get("in_box") and window)):
                 self._suspect(row, quiet, now)
 
-    def _red_flag(self, red, now, rows=()):
-        """One event per stoppage, dated by when the lobby went silent. The open suspicions
-        of the cars in the crash (the row's `gone` verdict, else the RED_FLAG_FOLD_S window)
-        point to it with `red_flag_event`; they stay suspicions Race Control may decide."""
+    def _red_flag(self, red, now):
+        """One event per stoppage, dated by when the lobby went silent. An open suspicion
+        whose car went quiet up to RED_FLAG_FOLD_S before the silence points to it with
+        `red_flag_event`; it stays a suspicion Race Control may decide, and the desks count
+        it as open only while no red flag is out."""
         restored, self._red_restored = self._red_restored, False
         if not red:
             if self._red_id is not None:
@@ -443,23 +444,17 @@ class Recorder:
                              {"released_at": now, "ended_by": "relay restart" if restored else "release"})
             self._red_id = None
             return
-        silent, carried = red.get("silent_wall"), None
-        if self._red_id is not None and silent is not None:
-            # One stoppage keeps its race-clock silence; only a new crash changes it.
-            if restored or self._events[self._red_id].get("silent_race") != red.get("silent_at"):
-                if not restored and not self._running:
-                    return                         # nothing new is recorded; the open flag keeps its cars
-                # A new crash before the release: an event of its own, dated by its own silence.
-                self._update(self._events[self._red_id],
-                             {"released_at": now, "ended_by": "relay restart" if restored else "new crash"})
-                carried = None if restored else self._red_id   # a restart carries only within RESTART_SAME_S
-                self._red_id = None
+        silent = red.get("silent_wall")
+        if self._red_id is not None and (restored or self._events[self._red_id].get("silent_race") != red.get("silent_at")):
+            if not restored and not self._running:
+                return                             # nothing new is recorded; the open flag stays
+            # A new crash before the release, or a rebuilt race: an event of its own.
+            self._update(self._events[self._red_id],
+                         {"released_at": now, "ended_by": "relay restart" if restored else "new crash"})
+            self._red_id = None
         if self._red_id is None:
             if not self._running:
                 return                             # like a DC, a red flag is recorded only while recording
-            if carried is None:
-                carried = self._carry_from         # the first flag after a relay restart: its crash's cars
-            self._carry_from = None
             ev = {"id": self._next_id, "kind": "red_flag", "entry": None, "driver": None,
                   "state": "red_flag", "last_packet": silent, "silent_race": red.get("silent_at"), "opened": now,
                   "returned": None, "dropout_s": None, "decided_by": None, "decided_at": None}
@@ -468,19 +463,12 @@ class Recorder:
             self._red_id = ev["id"]
             snapshot = dict(ev)
             self._writer.put(lambda s: s.add_event(snapshot))
-            for eid in self._silent.values():
-                # A car of the crash before still quiet belongs to the flag now out.
-                old = self._events[eid]
-                if carried is not None and old.get("red_flag_event") == carried:
-                    self._update(old, {"red_flag_event": self._red_id})
         if silent is None:
             return
-        gone = {r.get("entry"): r.get("gone") for r in rows}
-        for entry, eid in list(self._silent.items()):
+        for eid in self._silent.values():
             ev = self._events[eid]
-            # The race's own verdict when it has one, else the same window it uses.
-            own_dc = gone[entry] if gone.get(entry) is not None else ev["last_packet"] < silent - RED_FLAG_FOLD_S
-            if ev["state"] == "suspected" and not own_dc and ev.get("red_flag_event") is None:
+            if ev["state"] == "suspected" and ev.get("red_flag_event") is None \
+                    and ev["last_packet"] >= silent - RED_FLAG_FOLD_S:
                 self._update(ev, {"red_flag_event": self._red_id})
 
     def _suspect(self, row, quiet, now):

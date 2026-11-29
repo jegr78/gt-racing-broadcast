@@ -416,20 +416,18 @@
   function remember(seen, race, rec, reqs) {
     return {race: race || seen.race, rec: rec || seen.rec, reqs: reqs || seen.reqs};
   }
-  // The red flag events still out: a suspicion of their crash is no open disconnect yet.
-  function flagsOut(events) {
-    var out = Object.create(null);
-    events.forEach(function (ev) { if (ev.kind === "red_flag" && !ev.released_at) out[ev.id] = true; });
-    return out;
+  // A suspicion of a crash is no open disconnect while a red flag is out.
+  function crashHeld(ev, race) {
+    return !!(race && race.red_flag) && ev.red_flag_event != null;
   }
 
   // What the page's navigation marks: requests waiting, open disconnects, a stale relay.
   function deskState(race, rec, reqs, stale) {
     var r = race || {};
-    var events = (rec && rec.events) || [], out = flagsOut(events);
+    var events = (rec && rec.events) || [];
     return {waiting: requestRows(reqs && reqs.requests).filter(function (q) { return q.status === "pending"; }).length,
             events: events.filter(function (ev) {
-              return (ev.state === "suspected" || ev.state === "dropout") && !out[ev.red_flag_event]; }).length,
+              return (ev.state === "suspected" || ev.state === "dropout") && !crashHeld(ev, race); }).length,
             mode: r.mode || "race", red: !!r.red_flag, dashboard: !!(r.settings && r.settings.visible),
             gaps: !!(rec && ((rec.dropped || 0) + (rec.failed || 0))), stale: !!stale};
   }
@@ -815,7 +813,7 @@
       return evRows[id] = {tr: tr, who: who, what: what, confirm: confirm, dismiss: dismiss, ev: ev};
     }
     // Returns true when the set of suspected entries changed, so the race table re-marks them.
-    function renderRecording(rec) {
+    function renderRecording(rec, race) {
       var before = Object.keys(suspected).sort().join("\n");
       suspected = Object.create(null);
       var running = !!(rec && rec.running);
@@ -834,13 +832,12 @@
       recWarn.textContent = lost ? "The recording has gaps: " + (rec.dropped || 0) + " samples dropped, " +
         (rec.failed || 0) + " writes failed." : "";
       var events = rec.events || [];
-      var flagOut = flagsOut(events);   // a suspicion of the crash adds no noise while its flag is out
       var open = 0, fresh = false;
       var ids = events.map(function (ev) {
         var r = evRows[ev.id] || evRow(ev);
         r.ev = ev;
         var undecided = ev.state === "suspected" || ev.state === "dropout";
-        if (undecided && !flagOut[ev.red_flag_event]) open++;
+        if (undecided && !crashHeld(ev, race)) open++;
         if (ev.state === "suspected" && !ev.reset_at) {
           suspected[ev.entry] = true;
           if (evSeen && !evSeen[ev.id]) fresh = true;
@@ -1469,7 +1466,7 @@
       // Under the red flag the map hides: the lobby is down and its dots would only stand.
       if (r && mapSvg) (mapSvg.closest(".mapcard") || mapSvg).style.display = r.red_flag ? "none" : "";
       var rec = await recCall;
-      if (renderRecording(rec) && r) renderRace(r);
+      if (renderRecording(rec, r || state.race) && r) renderRace(r);
       var rd = await call("/drivers/readiness", undefined, true);
       if (rd) renderSenders(rd);
       var rq = await reqCall;
