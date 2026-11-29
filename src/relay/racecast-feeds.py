@@ -15533,6 +15533,8 @@ def make_handler(relay, panel_path=None, hud_source=None, hud_path=None, assets_
                     self._send({"error": str(exc)}, exc.status)
                 return None
             presented = (parse_qs(urlparse(self.path).query).get("i") or [""])[0]
+            if rest == ["status"] and method == "GET" and not presented:
+                return self._drive_status(invite, hub)   # the sender has the code, not the link
             if not invite or not hmac.compare_digest(presented.encode("utf-8", "replace"),
                                                      invite["id"].encode("utf-8")):
                 return self._drive_refuse(403, "this invite link is not valid (any more)")

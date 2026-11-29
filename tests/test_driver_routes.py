@@ -402,6 +402,22 @@ def t_a_driver_follows_the_registration_from_waiting_to_live():
         srv.shutdown()
 
 
+def t_the_sender_reads_its_own_status_with_the_code_alone():
+    srv, port, path, _hub = _serve()
+    try:
+        invite = driver_invite.create(path)["id"]
+        issued = json.loads(_register(port, invite, entry="Team A #1", name="Max")[1])["code"]
+        st, text, _h = _req(port, "/console/drive/status", headers={"X-Driver-Code": issued})
+        assert st == 200 and json.loads(text)["state"] == "pending", \
+            f"the sender knows the ingest URL and the code, not the invite link: {st} {text}"
+        assert _req(port, "/console/drive/status", headers={"X-Driver-Code": "D1:forged.sig"})[0] == 403, \
+            "without the link a code the invite did not sign still sees nothing"
+        assert _req(port, "/console/drive/status")[0] == 403, "no code, no status"
+        assert _req(port, "/console/drive/data")[0] == 403, "the other invite routes still need the link"
+    finally:
+        srv.shutdown()
+
+
 def t_endurance_asks_for_the_stint_and_allows_two_per_team():
     srv, port, path, _hub = _serve(solo=False, segments=["Stint 1", "Stint 2", "Q1"])
     try:
