@@ -298,6 +298,18 @@ def t_bundled_scenarios_load():
         assert scn.steps, name
 
 
+def t_a_relative_replay_path_names_the_file_from_where_the_run_was_started():
+    env = {"RACECAST_SIM_GT7_REPLAY": os.path.join("runtime", "replays", "x.gt7rec")}
+    event_sim.absolute_replay(env)
+    assert env["RACECAST_SIM_GT7_REPLAY"] == os.path.abspath(os.path.join("runtime", "replays", "x.gt7rec")), \
+        "the contained run starts in tools/, so a relative path must be made absolute before"
+    empty = {"RACECAST_SIM_GT7_REPLAY": ""}
+    event_sim.absolute_replay(empty)
+    assert empty == {"RACECAST_SIM_GT7_REPLAY": ""}, "an empty value stays empty: no replay"
+    none = {}
+    event_sim.absolute_replay(none)
+    assert none == {}
+
 def t_cli_check_validates_without_starting_anything():
     out = subprocess.run([sys.executable, os.path.join(SIM, "event_sim.py"), "--scenario", "smoke", "--check"],
                          capture_output=True, text=True, errors="replace", timeout=60)

@@ -619,6 +619,27 @@ def t_every_focus_of_the_full_scenario_lands_on_the_stage():
     assert any(len(s.get("focus") or ()) == 4 for s in steps), "full has the four-view switch"
 
 
+
+def t_the_sender_views_read_as_their_kind_and_device():
+    assert fp.label("terminal:iPhone") == "Terminal: iPhone"
+    assert fp.label("dashboard:Tablet") == "Dashboard: Tablet"
+    assert fp.label("page:tower") == "Broadcast tower", "the tower stands in for the program a sender film lacks"
+    assert fp.label("page:overlay") is None
+
+
+def t_every_view_of_the_sender_scenario_has_a_label_and_lands_on_the_stage():
+    import tomllib
+    with open(os.path.join(ROOT, "tools", "event-sim", "scenarios", "sender.toml"), "rb") as fh:
+        steps = tomllib.load(fh)["step"]
+    pages = {"terminal", "dashboard", "page", "viewer", "driver", "race_control", "producer"}
+    views = {v for s in steps for v in s.get("focus") or ()} | \
+        {s["role"] for s in steps if s["role"].split(":")[0] in pages}
+    unlabelled = sorted(v for v in views if fp.label(v) is None)
+    assert not unlabelled, f"views without a label: {unlabelled}"
+    recs = [{"view": v, "file": "x.webm"} for v in views]
+    assert set(fp.stage_views(recs)) == views, f"views off the stage: {views - set(fp.stage_views(recs))}"
+
+
 # title cards
 
 INTRO = {"title": "GT Racing Broadcast", "subtitle": "An endurance event"}

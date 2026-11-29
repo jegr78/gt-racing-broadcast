@@ -823,6 +823,9 @@ at a time.
 | `driver` | `/console/drive` on the event's invite link, 390x844, no console token | `open`, `register` (entry, name, stint when the event registers per stint: its number picks the invite's segment label, the key the `drivers` role uses too; the code the page shows goes to the `drivers` role through `ctx.driver_codes`, never into a result) |
 | `probe` | `tools/probe-stage2.py` as the runbook runs it, and the real `racecast-sender.py` (#1116) | `watch`, `mark` (text), `kit` (sheets into the role's temporary folder), `race_reset`, `spectator` (name, position, cars: the sender with the probe key against a simulated PS5; needs `[event] probe = true`), `stop_spectator`, `check` (entry, segment, name: registers and runs `--check`), `report` (`collect` and `report`; its result is `probe_stage2.facts`) |
 | `drivers` | API: invite registration and `/console/drive/ingest` | `register` (cars, stints or segment: one invite label such as `Qualifying`, each driver registering once for it, now: the 1-based stints that register at once, the others with `register_stint` before their lobby, which `lobby` refuses to open without, positions: 0x84 from the road order, skip: `[{entry, stint}]` seats the `driver` page registers; such a seat sends with the code that page showed, and `start` or `lobby` fails while it has none), `register_stint` (stint: the drivers `register` left for later), `start`, `pit` (entry, seconds), `box` (order, leader_first: a car reaching the pit entry before the first of the order drives on another lap, laps: the lobby's lap count, so no car boxes before the end of its lap `laps - 1`, a car that rejoined the lobby at its next pit entry), `lobby` (stint), `release` (gaps: the rows of a race reading, for a keep restart), `drop` (entry), `rejoin` (entry, seconds), `stop` (entries), `next_lobby` (stint: the next lobby opens while the current one races; each next driver starts with `NEXT_START_FUEL`, drives lap 1 and waits in the box; once its team's old car stands in the old lobby's box, its go signal, it changes tyres in `TYRE_CHANGE_S`, refuels to its own fill in `NEXT_FILL_L` at `REFUEL_LPS`, leaves and takes over, and the old sender stops, without waiting for the broadcast's switch), `change` (the broadcast switched stints: a driver staying on starts the new session in its box and leaves `CHANGE_STOP_S` later; the stint moves on once every team changed, and `next_lobby` refuses while one still waits; `stop` and `chequer` end the waiting next cars, and 0x84 ranks each lobby on its own), `chequer` (the cars `/drivers/race` counts finished stop sending at once, every other car once the crossing of the line after the flag went out; finished cars keep their place in the 0x84 order; returns `finished`) |
+| `sender` | the real `racecast-sender.py` against a simulated PS5 on loopback, each command in a terminal page (`tools/event-sim/terminal.py`, #1404) | `ps5` (replay, loop), `start` (name, mode `event` or `practice`, entry, stint, tui, lan, forward, units, cols, rows, title), `sink` (name: the SimHub stand-in), `check` (name, entry, stint), `keys` (name, text), `stop` (name); each terminal is `term:<name>`, each sender's dashboard `dash:<name>` |
+| `terminal:<name>` | the terminal page `term:<name>` (or `service`) | `open` (viewport) |
+| `dashboard:<name>` | the sender's dashboard `dash:<name>` (or `service`) | `open` (viewport), `view` (full, simple), `settings` (speed, temp, tyre, hide: widget ids) |
 
 `hold` keeps any page role's page in view for `seconds` (at most 300) inside the action, so
 the film plays that stretch in real time under the step's caption.
@@ -995,6 +998,10 @@ times on a maintainer machine, start and teardown included:
   webhook, and at the change Comms 2 is on program and Comms 1 is not.
 - `dc-rejoin` (4.5 min): a sender stops in stint 1; asserts `no_data`, `dc` after Confirm
   DC, the rejoin mark, and in stint 2 the team's new driver racing again behind the field.
+- `sender` (3.5 min): the Telemetry Sender film's story (#1404) with one driver on
+  Grand Valley Highway 1 among five synthetic cars; asserts the check, a live dashboard on
+  every screen, the forwarded packets and the driver in the race and the public timing. One
+  event sender uploads at a time; the practice sender runs beside it.
 - `relay-crash` (5 min): the relay is killed in stint 2 while Part 1 streams; a plain
   Start event brings stint 2 back with the program untouched, and the same driver codes
   count again with no new approval; stint 3 runs to the finish.
@@ -1139,6 +1146,13 @@ python3 tools/build-event-video.py DIR [--music TRACK]... [--workers N] [--from 
 - Outputs under `runtime/event-video/<name of DIR>/` (or `--out`): `event-walkthrough.mp4`,
   `chapters.txt` and `captions.vtt`, plus `work/` with the transcodes and segments.
 - Films, clips and recordings are never committed; the user uploads the film.
+- The Telemetry Sender film records `sender` without `--obs real`, so its stage shows the
+  drivers overlay as `page:tower`. A GT7 recording replays as the PlayStation:
+  `RACECAST_SIM_GT7_REPLAY=PATH.gt7rec python3 tools/event-sim/event_sim.py --scenario
+  sender --record DIR --out OUT`, then `build-event-video.py DIR`. The recording is never
+  committed and should be a Grand Valley Highway 1 session, the scenario's layout; without
+  it the PS5 replays a synthetic lap. The drivers follow the layout's line only when
+  `runtime/gt7` holds the downloaded data (`racecast gt7-data update`).
 - Pipeline check: every dispatch of the manual Event simulation workflow also runs the
   `event-video` job. It records `smoke` with `--obs sim` and renders its first five
   seconds, then uploads the part, `chapters.txt`, `captions.vtt`, the timeline and the

@@ -49,9 +49,12 @@ CAPTION_RECT = (MARGIN, CANVAS[1] - MARGIN - CAPTION_H, CANVAS[0] - 2 * MARGIN, 
 
 PROGRAM = "program"
 COMMENTATOR = "commentator:"
-STAGE_ORDER = ("program", "director", "race_control", COMMENTATOR, "viewer", "driver", "producer")
+# `page:tower` is the drivers overlay a film without a program recording shows on the stage.
+STAGE_ORDER = ("program", "director", "race_control", COMMENTATOR, "viewer", "driver", "producer",
+               "terminal", "dashboard", "page:tower")
 LABELS = {"program": "Program", "director": "Director Panel", "race_control": "Race Control",
-          "viewer": "Public timing", "driver": "Driver", "producer": "Control Center", "drivers": "Drivers"}
+          "viewer": "Public timing", "driver": "Driver", "producer": "Control Center", "drivers": "Drivers",
+          "terminal": "Terminal", "dashboard": "Dashboard", "page:tower": "Broadcast tower"}
 
 
 def label(role):

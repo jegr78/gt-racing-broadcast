@@ -22,7 +22,7 @@ import threading
 import time
 
 import terminal
-from roles import Role, StepError, builtin, probe, register
+from roles import Role, StepError, builtin, party, probe, register, selectors
 
 ROOT = probe.ROOT
 SENDER = probe.SENDER
@@ -430,8 +430,9 @@ class SenderRole(Role):
         return out
 
 
-class _ServicePage(builtin.PageRole):
-    """A page on one terminal or dashboard of the sender role, named by the instance."""
+class _ServicePage(party.Surface):
+    """A page on one terminal or dashboard of the sender role, named by the instance. It
+    takes no console identity; `open` passes its args on, viewport included."""
     prefix = ""
 
     def open(self):
@@ -439,23 +440,80 @@ class _ServicePage(builtin.PageRole):
         if not self.instance:
             raise StepError(f"a {self.kind} page is `{self.kind}:<name>`, the name of the sender's terminal")
 
-    def service(self):
+    def own_service(self):
         return self.prefix + self.instance
 
     def act_open(self, args):
-        args.setdefault("service", self.service())
-        return super().act_open(args)
+        spec = dict(args)
+        spec.setdefault("service", self.own_service())
+        spec.setdefault("wait_for", self.ready)
+        return builtin.PageRole.act_open(self, spec)
 
 
 @register
 class TerminalRole(_ServicePage):
-    """A terminal page of the sender role: `open` shows `term:<instance>`."""
+    """A terminal page of the sender role: `open` shows `term:<instance>`, `hold` keeps it in view."""
     kind = "terminal"
     prefix = "term:"
+    ready = selectors.READY["TERMINAL"]
+    sources = selectors.SOURCES["TERMINAL"]
 
 
 @register
 class DashboardRole(_ServicePage):
-    """A sender's dashboard page: `open` shows `dash:<instance>`."""
+    """A sender's dashboard page: `open` shows `dash:<instance>`, `view` (full or simple)
+    clicks its tab, `settings` (speed, temp, tyre, hide: widget ids) sets them in its
+    Settings sheet, `hold` keeps it in view."""
     kind = "dashboard"
     prefix = "dash:"
+    ready = selectors.READY["DASHBOARD"]
+    sources = selectors.SOURCES["DASHBOARD"]
+    selectors = selectors.DASHBOARD
+    VIEWS = ("full", "simple")
+    PREFS = {"speed": ("kmh", "mph"), "temp": ("c", "f"), "tyre": ("both", "avg", "now")}
+    WIDGETS = ("rpm", "speed", "position", "gear", "pedals", "tyres", "fuel", "laps", "delta", "trace")
+
+    def act_view(self, args):
+        view = args.get("view")
+        if view not in self.VIEWS:
+            raise StepError(f"view: args.view is 'full' or 'simple', not {view!r}")
+        self._page()
+        tab = self.sel("tab", view=view)
+        self.click(tab, f"the {view.capitalize()} tab")
+        self.until(lambda: self.attr(tab, "aria-selected") == "true", f"the {view.capitalize()} view")
+        return {"view": view}
+
+    def act_settings(self, args):
+        prefs = {k: args[k] for k in self.PREFS if k in args}
+        hide = args.get("hide", [])
+        for key, value in prefs.items():
+            if value not in self.PREFS[key]:
+                raise StepError(f"settings: args.{key} is one of {', '.join(map(repr, self.PREFS[key]))}, "
+                                f"not {value!r}")
+        if not isinstance(hide, list) or any(w not in self.WIDGETS for w in hide):
+            raise StepError(f"settings: hide lists widgets of {', '.join(self.WIDGETS)}, not {hide!r}")
+        if not prefs and not hide:
+            raise StepError("settings needs speed, temp, tyre or hide")
+        self._page()
+        self.click(self.sel("open"), "Settings")
+        self.until(lambda: self.pg.locator(self.sel("sheet")).is_visible(), "the Settings sheet")
+        for key, value in prefs.items():
+            button = self.sel("pref", pref=key, value=value)
+            self.click(button, f"{key} {value}")
+            self.until(lambda b=button: self.attr(b, "aria-pressed") == "true", f"{key} set to {value}")
+        for widget in hide:
+            button = self.sel("widget", id=widget)
+            if self.attr(button, "aria-pressed") != "false":
+                self.click(button, f"widget {widget}")
+            self.until(lambda b=button: self.attr(b, "aria-pressed") == "false", f"{widget} hidden")
+        self.click(self.sel("done"), "Done")
+        self.until(lambda: not self.pg.locator(self.sel("sheet")).is_visible(), "the Settings sheet closed")
+        return dict(prefs, hide=hide)
+
+    def _page(self):
+        if self.pg is None:
+            raise StepError(f"{self.name}: open the dashboard first")
+
+    def facts(self):
+        view = next((v for v in self.VIEWS if self.attr(self.sel("tab", view=v), "aria-selected") == "true"), "")
+        return {"view": view, "status": self.text(self.sel("status"))}

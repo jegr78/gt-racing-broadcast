@@ -154,8 +154,52 @@ def t_the_page_kinds_open_their_own_service_by_instance():
     ctx = engine.RunContext(urls={"relay": BASE})
     term = REG["terminal"](ctx, "terminal:iPhone")
     dash = REG["dashboard"](ctx, "dashboard:Tablet")
-    assert term.service() == "term:iPhone" and dash.service() == "dash:Tablet"
+    assert term.own_service() == "term:iPhone" and dash.own_service() == "dash:Tablet"
     fails(lambda: REG["terminal"](ctx, "terminal").open(), "terminal:<name>")
+
+
+def t_the_dashboard_actions_refuse_what_the_page_does_not_offer_before_touching_it():
+    dash = REG["dashboard"](engine.RunContext(urls={"relay": BASE}), "dashboard:PC")
+    dash.open()
+    fails(lambda: dash.act_view({"view": "wide"}), "full", "simple")
+    fails(lambda: dash.act_settings({}), "speed")
+    fails(lambda: dash.act_settings({"speed": "knots"}), "kmh", "mph")
+    fails(lambda: dash.act_settings({"temp": "k"}), "'c'", "'f'")
+    fails(lambda: dash.act_settings({"hide": ["map"]}), "map", "trace")
+    assert dash.pg is None, "no page was opened"
+
+
+SCENARIO_CHAPTERS = ["Sign up", "Start and check", "Dashboard on the PC", "Tablet at the rig",
+                     "Only an iPhone", "Android", "Keep other apps", "Practice without an event",
+                     "On the broadcast"]
+
+
+def _sender_scenario():
+    import scenario
+    return scenario.load(scenario.find("sender", os.path.join(SIM, "scenarios")), REG)
+
+
+def t_the_sender_scenario_tells_the_nine_chapters_of_the_story_in_order():
+    scn = _sender_scenario()
+    opened = [s for s in scn.steps if s.chapter]
+    assert [s.chapter for s in opened] == SCENARIO_CHAPTERS, [s.chapter for s in opened]
+    for s in opened:
+        assert s.card and s.card["title"] and s.card["subtitle"] and s.caption, f"{s.chapter} opens with a card"
+    assert scn.intro == {"title": "Telemetry Sender", "subtitle": "Your own GT7 data, on every screen"}, scn.intro
+    assert "Telemetry Sender" in scn.outro["subtitle"], scn.outro
+    assert "replay" not in scn.event, "the maintainer passes the recording, the scenario names none"
+    assert scn.event["track"] == "c2fd94", "the Grand Valley layout of the replay"
+
+
+def t_every_sender_caption_names_the_views_it_is_about():
+    scn = _sender_scenario()
+    for s in scn.steps:
+        if s.caption:
+            assert s.focus, f"{s.id}: a terminal or dashboard view is on the stage only while a caption names it"
+    named = {v for s in scn.steps for v in s.focus or ()}
+    for view in ("terminal:PC", "dashboard:PC", "dashboard:Tablet", "terminal:iPhone", "dashboard:Android",
+                 "terminal:Termux", "terminal:SimHub", "viewer", "page:tower"):
+        assert view in named, f"no caption shows {view}"
 
 
 def t_start_refuses_what_it_cannot_run_before_spawning():
