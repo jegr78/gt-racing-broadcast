@@ -1360,6 +1360,11 @@ DASHBOARD_HTML = r'''<!doctype html>
     quiet: ["wait", "No data"], rejected: ["bad", "Rejected"], disconnected: ["bad", "Disconnected"],
     dropped: ["bad", "Dropped"]
   };
+  // The invite page's advice for a registration the broadcast no longer takes.
+  var ENDED = {
+    rejected: "Check your entry and stint and register again on the invite page",
+    disconnected: "Register again on the invite page", dropped: "Register again on the invite page"
+  };
   var UPLOAD_AMBER_S = 10;
   var UPLOAD_RED_S = 30;
   var STATUS_STALE_S = 5;
@@ -1414,6 +1419,10 @@ DASHBOARD_HTML = r'''<!doctype html>
     if (state === "receiving" && !gt7) state = "approved";
     var rc = RC[state];
     items.push({key: "rc", tone: rc ? rc[0] : "off", text: "Race Control: " + (rc ? rc[1] : "checking")});
+    if (ENDED[state]) {
+      items.push({key: "hint", tone: "bad", text: ENDED[state]});
+      return items;
+    }
     if (state === "approved" && !gt7) items.push({key: "hint", tone: "wait", text: "Start a session in GT7"});
     items.push(dict("ps", playstation(st.playstation)));
     items.push(dict("up", heartbeat(st.upload, age)));
@@ -4170,6 +4179,17 @@ def _start_dashboard(args, up, sender, settings, path, poll=None, tui=None, save
     return feed, dash
 
 
+def _hold_after_end(poll, until):
+    """The broadcast ended this code: keep the dashboard and the Race Control state until Ctrl+C
+    (or `until`, the end of --duration), so the page shows why."""
+    _tell("Nothing goes to the broadcast any more. Register again on the invite page and run its new "
+          "command. The dashboard stays open until you press Ctrl+C")
+    if poll is not None:
+        poll.poll_once()
+    while until is None or time.monotonic() < until:
+        time.sleep(0.2)
+
+
 def _wants_browser(args, tui):
     if tui is not None or args.no_browser:
         return False
@@ -4352,7 +4372,7 @@ def _main(parser, args):
     poll = RaceControlPoll(ingest_status, args.code, up) if ingest_status else None
     settings = {"speed_unit": speed_unit, "temp_unit": temp_unit, "lan": lan, "forward": [_target(t) for t in sender.forward]}
     feed, dash = _start_dashboard(args, up, sender, settings, path, poll=poll, tui=tui, saved=saved)
-    stop = threading.Event()
+    stop, closing = threading.Event(), threading.Event()   # closing ends the Race Control poll
     poster = None
     if practice:
         _tell("practice: no upload, nothing goes to the broadcast. Press Ctrl+C to stop")
@@ -4365,7 +4385,7 @@ def _main(parser, args):
                                          " (listening, no heartbeat)" if args.listen is not None else ""))
         _tell("started: press Ctrl+C to stop")
     if poll is not None:
-        threading.Thread(target=poll.run, args=(stop,), name="race-control", daemon=True).start()
+        threading.Thread(target=poll.run, args=(closing,), name="race-control", daemon=True).start()
     if dash is not None and _wants_browser(args, tui):
         _open_url("http://127.0.0.1:%d/" % dash.port)
     tui_stop, signals = threading.Event(), {}
@@ -4374,8 +4394,11 @@ def _main(parser, args):
             signals = _exit_on_signals()
             tui.start()
             tui.follow(feed.snapshot, tui_stop, busy=lambda: up.queued() > MAX_BATCH)
+        started = time.monotonic()
         try:
             sender.run(stop, duration=args.duration, status=tui is None)
+            if getattr(up, "ended", None) and dash is not None:
+                _hold_after_end(poll, None if args.duration is None else started + args.duration)
         except KeyboardInterrupt:
             stop.set()
         try:
@@ -4390,6 +4413,7 @@ def _main(parser, args):
         for signum in signals:
             signal.signal(signum, signal.SIG_IGN)
         stop.set()
+        closing.set()
         tui_stop.set()
         if tui is not None:
             tui.stop()

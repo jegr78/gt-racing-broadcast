@@ -129,6 +129,20 @@ def t_live_needs_the_playstation_too_else_the_bar_says_approved_and_what_to_do()
     assert [i["text"] for i in got[3]][0] == "Race Control: Live" and "hint" not in [i["key"] for i in got[3]], got[3]
 
 
+def t_a_final_state_says_what_the_invite_page_advises_and_nothing_else():
+    advice = {k: text.rsplit(". ", 1)[-1].rstrip(".") for k, _t, _w, text in
+              re.findall(r"(\w+): \['(\w+)', '([^']+)', '([^']+)'\]", _text(INVITE))}
+    states = ["rejected", "disconnected", "dropped"]
+    got = _run("[%s]" % ",".join("P.bar(%s, 0)" % json.dumps(_event(rc=s)) for s in states))
+    if got is None:
+        return
+    for state, items in zip(states, got, strict=True):
+        assert [i["key"] for i in items] == ["rc", "hint"] and items[1]["tone"] == "bad", \
+            "the sender sends no more, so only Race Control and what to do: %r" % items
+        assert items[1]["text"] == advice[state] + " on the invite page", \
+            "%s gives the invite page's advice %r: %r" % (state, advice[state], items[1])
+
+
 def t_speed_and_temperature_follow_the_sender_each_on_its_own():
     got = _run('[P.units({speed_unit: "mph", temp_unit: "c"}), P.units({speed_unit: "kmh", temp_unit: "f"}),'
                ' P.units({}), P.units(null)]')

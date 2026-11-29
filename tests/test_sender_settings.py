@@ -214,6 +214,23 @@ def t_status_in_event_mode_tells_race_control_playstation_and_upload():
         relay.close()
 
 
+@_slow_poll
+def t_a_code_the_broadcast_ended_keeps_the_dashboard_to_say_why():
+    relay, listen = _FakeRelay(state="rejected", ingest=410), base._free_udp_port()
+    run = _Run(_event_argv(relay, listen), seconds=4.0, packets_to=listen)
+    try:
+        run.until(lambda: "Stopped by the broadcast" in run.out.getvalue(), "the 410")
+        body = run.until(lambda: (lambda b: b if b and b["race_control"]["state"] == "rejected" else None)(
+            run.status()), "the dashboard after the 410")
+        assert body["race_control"]["entry"] == "Team A #1", body
+        assert run._thread.is_alive(), "the sender waits for Ctrl+C, so the page can say what happened"
+    finally:
+        code, out = run.finish()
+        relay.close()
+    assert code == 0 and "Register again on the invite page" in out and "Ctrl+C" in out, \
+        "the terminal says what to do and how to close: %s" % out
+
+
 def t_status_in_practice_mode_uploads_nothing():
     listen = base._free_udp_port()
     run = _Run(["--listen", str(listen), "--units", "imperial"], seconds=1.5, packets_to=listen)
