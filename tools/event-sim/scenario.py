@@ -197,6 +197,30 @@ def _event(event):
         raise ScenarioError(str(exc)) from None
 
 
+def _scenario_path(value, path, where):
+    """`value` as an absolute path: a relative one names a file beside the scenario."""
+    if os.path.isabs(value):
+        return value
+    if not path:
+        raise ScenarioError(f"{where} is a relative path, but this scenario has no file to resolve it from: "
+                            "give an absolute path")
+    return os.path.join(os.path.dirname(path), value)
+
+
+def _resolve_paths(event, steps, registry, path):
+    """Make the replay paths of the event and of the steps' path args absolute."""
+    if "replay" in event:
+        event["replay"] = _scenario_path(event["replay"], path, "event.replay")
+    for step in steps:
+        for key in getattr(registry[role_kind(step.role)], "path_args", {}).get(step.do, ()):
+            if key not in step.args:
+                continue
+            value = step.args[key]
+            if not (isinstance(value, str) and value.strip()):
+                raise ScenarioError(f"{step.label}: args.{key} is a file path, not {value!r}")
+            step.args[key] = _scenario_path(value, path, f"{step.label}: args.{key}")
+
+
 def _commentators(event):
     out, seen = [], set()
     for i, raw in enumerate(event.get("commentators") or []):
@@ -430,6 +454,7 @@ def from_dict(data, registry, name="scenario", path="", roots=expect.ROOTS):
     if not isinstance(event, dict):
         raise ScenarioError("event must be a table")
     _event(event)
+    event = dict(event)
     max_minutes = data.get("max_minutes", DEFAULT_MAX_MINUTES)
     if type(max_minutes) is not int or not 1 <= max_minutes <= MAX_MAX_MINUTES:
         raise ScenarioError(f"max_minutes must be a whole number 1-{MAX_MAX_MINUTES}, not {max_minutes!r}")
@@ -459,6 +484,7 @@ def from_dict(data, registry, name="scenario", path="", roots=expect.ROOTS):
         ids[step.id] = i
         steps.append(step)
     _check_focus(steps, registry)
+    _resolve_paths(event, steps, registry, path)
     _check_stint_labels(steps, registry, event, comms, tabs)
     tolerances = data.get("tolerances") or {}
     if not isinstance(tolerances, dict):

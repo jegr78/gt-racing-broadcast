@@ -193,8 +193,30 @@ def t_scenario_checks_the_event_keys_and_values_at_load():
         _refused(go, f"event.{key}", event={key: bad})
     scn = _scn(go, event={"stints": 3, "track": "6e378b", "track_length_m": 1200, "cars": 6,
                           "classes": ["GT3", "GT4"], "parts": 2, "qualifying_part": True, "seed": 7,
-                          "probe": True, "replay": "grand-valley.gt7rec"})
+                          "probe": True, "replay": os.path.abspath("grand-valley.gt7rec")})
     assert scn.event["parts"] == 2
+
+
+def t_a_relative_replay_names_a_file_beside_the_scenario():
+    _refused([{"role": "rec", "do": "go"}], "relative path", event={"replay": "grand-valley.gt7rec"})
+    reg = roles.default_registry()
+    ps5 = {"role": "sender", "do": "ps5", "args": {"replay": "step.gt7rec"}}
+    try:
+        scenario.from_dict({"step": [ps5]}, reg, name="t")
+        raise AssertionError("a relative step replay without a scenario file must be refused")
+    except scenario.ScenarioError as exc:
+        assert "args.replay is a relative path" in str(exc), exc
+    with tempfile.TemporaryDirectory() as d:
+        path = os.path.join(d, "film.toml")
+        with open(path, "w", encoding="utf-8") as fh:
+            fh.write('[event]\nreplay = "event.gt7rec"\n\n[[step]]\nrole = "sender"\ndo = "ps5"\n'
+                     'args = { replay = "step.gt7rec" }\n')
+        scn = scenario.load(path, reg)
+        here = os.path.dirname(os.path.abspath(path))
+        assert scn.event["replay"] == os.path.join(here, "event.gt7rec"), \
+            f"event.replay names a file beside the scenario: {scn.event['replay']}"
+        assert scn.steps[0].args["replay"] == os.path.join(here, "step.gt7rec"), \
+            f"a ps5 step's replay names a file beside the scenario: {scn.steps[0].args}"
 
 
 def t_a_commentator_step_names_a_commentator_of_the_scenario():

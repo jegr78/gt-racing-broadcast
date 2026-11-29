@@ -200,6 +200,7 @@ class SenderRole(Role):
     cols, rows, title), `sink` (name), `check` (name, entry, stint), `keys` (name, text),
     `stop` (name)."""
     kind = "sender"
+    path_args = {"ps5": ("replay",)}   # the loader resolves these against the scenario's folder
 
     def open(self):
         self.ps5 = None
