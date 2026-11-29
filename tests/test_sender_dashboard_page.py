@@ -216,6 +216,16 @@ def t_a_busy_machine_gets_ten_seconds_to_switch_phone_and_tablet_access():
         "the page says it is switching before it posts, so a slow answer never reads as no answer"
 
 
+def t_the_switch_is_usable_again_as_soon_as_its_result_shows():
+    src = _text(PAGE)
+    draw = src[src.index("function drawSettings()"):]
+    judged = draw[draw.index("if (result !== null) {"):]
+    judged = judged[:judged.index("lanWanted = null;")]
+    assert "switching = 0;" in judged, "a judged switch frees the toggle at once, not at the 10 s deadline"
+    assert draw.index("if (result !== null) {") < draw.index("sw.disabled ="), \
+        "the toggle's state is drawn after the result is judged"
+
+
 def t_the_page_sends_one_request_at_a_time():
     src = _text(PAGE)
     assert "pollStatus().then(next, next)" in src and "pollLog().then(next, next)" in src, \

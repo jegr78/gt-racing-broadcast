@@ -1050,6 +1050,17 @@
     $("readonly").hidden = !remote;
     document.querySelectorAll('.seg[data-pref="speed"] button, .seg[data-pref="temp"] button').forEach(function (b) { b.disabled = !local; });
     var lan = lanState();
+    var result = lanWanted === null ? null : P.switched(lanWanted, lanAsked, switching, status, statusAt);
+    if (result !== null) {
+      if (!result) {
+        note("lan-note", lanWanted ? "Phones and tablets cannot connect: another app uses the port. The Log tab says more."
+          : "The dashboard stays open for phones and tablets. The Log tab says more.", "bad");
+      } else {
+        note("lan-note", "");
+      }
+      switching = 0;
+      lanWanted = null;
+    }
     var sw = $("lan-switch");
     sw.disabled = !local || !status || Date.now() < switching;
     sw.setAttribute("aria-checked", String(lanWanted !== null && Date.now() < switching ? lanWanted : lan.on));
@@ -1063,16 +1074,6 @@
       drawQr(known ? lan.url : "");
     }
     if (!lan.url) qrFor = null;
-    var result = lanWanted === null ? null : P.switched(lanWanted, lanAsked, switching, status, statusAt);
-    if (result !== null) {
-      if (!result) {
-        note("lan-note", lanWanted ? "Phones and tablets cannot connect: another app uses the port. The Log tab says more."
-          : "The dashboard stays open for phones and tablets. The Log tab says more.", "bad");
-      } else {
-        note("lan-note", "");
-      }
-      lanWanted = null;
-    }
     var targets = local ? settings.forward.map(function (t) { return {target: t, ok: true}; })
       : (status && Array.isArray(status.forward) ? status.forward : []);
     var bad = {};
