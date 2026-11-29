@@ -158,6 +158,8 @@ relay's certificate.
 
 ## Your own dashboard
 
+> Step by step with screenshots: the [Telemetry Sender deck ↗](https://jegr78.github.io/gt-racing-broadcast/telemetry-sender.html).
+
 The sender also shows your own telemetry as a dashboard. It starts by itself: open the
 address it prints at start (`dashboard: http://127.0.0.1:33780/`) in a browser on the
 device the sender runs on.

@@ -8,6 +8,8 @@
 # broadcast tower and the public timing show the driver in the field. One event sender
 # uploads at a time. The PS5 replays RACECAST_SIM_GT7_REPLAY (the maintainer's recording,
 # never committed), else a synthetic lap.
+# Its 16 screenshots are the Telemetry Sender deck's images, cropped into
+# src/docs/slides/assets/img/sender/.
 description = "Telemetry Sender film: sign up, check, the dashboard on PC, tablet, iPhone and Android, SimHub, practice, the broadcast."
 max_minutes = 25
 intro = { title = "Telemetry Sender", subtitle = "Your own GT7 data, on every screen" }
@@ -84,6 +86,7 @@ do = "open"
 
 [[step]]
 id = "signup"
+shot = "sender-signup"
 at = "after:driver_open"
 role = "driver"
 do = "register"
@@ -103,6 +106,7 @@ do = "open"
 
 [[step]]
 id = "approve"
+shot = "sender-approve"
 at = "after:desk_open"
 role = "race_control"
 do = "approve_driver"
@@ -160,6 +164,7 @@ args = { service = "term:Check", viewport = [1280, 800] }
 
 [[step]]
 id = "check_shown"
+shot = "sender-check"
 at = "after:check_open"
 role = "terminal:PC"
 do = "hold"
@@ -195,6 +200,7 @@ focus = ["terminal:PC"]
 
 [[step]]
 id = "pc_session"
+shot = "sender-running"
 at = "after:pc_running"
 role = "terminal:PC"
 do = "hold"
@@ -214,6 +220,7 @@ timeout = "20s"
 
 [[step]]
 id = "dash_full"
+shot = "sender-dash-full"
 at = "after:dash_open"
 role = "dashboard:PC"
 do = "hold"
@@ -225,6 +232,7 @@ focus = ["dashboard:PC", "terminal:PC"]
 
 [[step]]
 id = "dash_simple"
+shot = "sender-dash-simple"
 at = "after:dash_full"
 role = "dashboard:PC"
 do = "view"
@@ -309,6 +317,7 @@ args = { service = "term:Rig" }
 
 [[step]]
 id = "rig_shown"
+shot = "sender-lan"
 at = "after:rig_open"
 role = "terminal:PC"
 do = "hold"
@@ -329,6 +338,7 @@ timeout = "20s"
 
 [[step]]
 id = "tablet_shown"
+shot = "sender-tablet"
 at = "after:tablet_open"
 role = "dashboard:Tablet"
 do = "hold"
@@ -411,6 +421,7 @@ focus = ["terminal:iPhone"]
 
 [[step]]
 id = "iphone_live"
+shot = "sender-iphone"
 at = "after:iphone_shown"
 role = "terminal:iPhone"
 do = "hold"
@@ -466,6 +477,7 @@ args = { viewport = [412, 915] }
 
 [[step]]
 id = "termux_shown"
+shot = "sender-termux"
 at = "after:termux_open"
 role = "terminal:Termux"
 do = "hold"
@@ -504,6 +516,7 @@ focus = ["dashboard:Android", "terminal:Termux"]
 
 [[step]]
 id = "android_simple"
+shot = "sender-android"
 at = "after:android_awake"
 role = "dashboard:Android"
 do = "view"
@@ -584,6 +597,7 @@ focus = ["terminal:PC", "terminal:SimHub"]
 
 [[step]]
 id = "simhub_shown"
+shot = "sender-simhub"
 at = "after:fwd_shown"
 role = "terminal:SimHub"
 do = "hold"
@@ -631,6 +645,7 @@ args = { viewport = [1280, 800] }
 
 [[step]]
 id = "practice_shown"
+shot = "sender-practice"
 at = "after:practice_open"
 role = "terminal:Practice"
 do = "hold"
@@ -651,6 +666,7 @@ timeout = "20s"
 
 [[step]]
 id = "practice_dash_shown"
+shot = "sender-practice-dash"
 at = "after:practice_dash"
 role = "dashboard:Practice"
 do = "hold"
@@ -712,6 +728,7 @@ args = { service = "relay", path = "/drivers", wait_for = "#drivers-tower", view
 
 [[step]]
 id = "tower_shown"
+shot = { name = "sender-tower", role = "page:tower" }
 at = "after:tower_open"
 role = "api"
 do = "get"
@@ -731,6 +748,7 @@ do = "open"
 
 [[step]]
 id = "timing_shown"
+shot = "sender-timing"
 at = "after:timing_open"
 role = "viewer"
 do = "read"

@@ -1,0 +1,215 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<title>Telemetry Sender · Onboarding · GT Racing Broadcast</title>
+<link rel="stylesheet" href="vendor/reveal/dist/reveal.css">
+<link rel="stylesheet" href="vendor/reveal/plugin/highlight/monokai.css">
+<link rel="stylesheet" href="assets/deck.css">
+<style>
+  .ts{display:flex;gap:30px;align-items:flex-start;font-size:22px}
+  .ts .txt{flex:1;min-width:0}
+  .ts .col{display:flex;flex-direction:column;gap:14px;flex:none}
+  .ts .row{display:flex;gap:18px;align-items:flex-start}
+  .ts img{display:block;border-radius:6px;border:1px solid var(--line);margin:0;max-height:none;max-width:none;height:auto}
+  .ts .cap{font-size:14px;color:var(--soft);margin:4px 0 0}
+  .ts ul,.ts ol{margin:0 0 0 1em}
+  .ts p{margin:.3em 0}
+</style>
+</head>
+<body data-role="driver">
+<div class="reveal"><div class="slides">
+
+<section data-markdown><script type="text/template">
+<span class="role-tag">Driver · Telemetry Sender</span>
+# Telemetry Sender
+Your own GT7 data, on every screen.
+
+- Sign up, then check and start the sender.
+- Read your dashboard on the PC, a tablet, an iPhone or an Android phone.
+- Keep SimHub and other apps, practise without an event.
+- See what the broadcast and the public timing show of you.
+
+Note: This deck walks through the telemetry sender, step by step. You sign up for the event, check the sender and start it. Then you read your own dashboard on the PC, on a tablet at the rig, on an iPhone or on an Android phone. The sender keeps your other apps working and runs for practice without an event. At the end you see what the broadcast and the public timing show of your car. The pictures come from the real sender and relay, fed by a replayed GT7 recording of Grand Valley.
+</script></section>
+
+<section data-markdown><script type="text/template">
+## 1 · Sign up
+<div class="ts">
+<div class="col"><img src="assets/img/sender/sender-signup.png" alt="The invite page after Get my sender command" style="width:300px"></div>
+<div class="txt">
+
+1. Open the event's **invite link**.
+2. Pick your **entry** and, in an endurance race, your **stint**.
+3. Type your name and press **Get my sender command**.
+4. Pick your device and copy the command with your **personal code**.
+
+Race Control **approves** the request on its desk. Until then the sender prints *waiting for approval by Race Control*.
+
+<img src="assets/img/sender/sender-approve.png" alt="The approved driver on the Race Control desk" style="width:460px">
+<p class="cap">The Race Control desk after the approval</p>
+
+</div></div>
+
+Note: To sign up, open the invite link the producer shares for the event. Pick your entry and, in an endurance race, your stint. Type your name and press Get my sender command. Pick the device the sender runs on, and the page shows one command with your personal code. Your registration is a request. Race Control compares it with your car in the lobby and approves it on its desk. Start the sender right away anyway. Until the approval it prints waiting for approval by Race Control, and once approved it starts sending.
+</script></section>
+
+<section data-markdown><script type="text/template">
+## 2 · Start and check
+<div class="ts"><div class="col">
+<div><img src="assets/img/sender/sender-check.png" alt="The sender with --check in a terminal" style="width:740px"><p class="cap">With --check</p></div>
+<div><img src="assets/img/sender/sender-running.png" alt="The sender running in a terminal" style="width:584px"><p class="cap">Without --check, running</p></div>
+</div></div>
+<div class="ts"><div class="txt">
+
+- First run the command with `--check`. For 12 seconds it tests the heartbeat, the packets from the PlayStation and the upload. It sends no telemetry and prints **OK** or **FAIL**.
+- Then run the same command without `--check`. Every ten seconds a status line reports the packets received and the batches sent. **Ctrl+C** stops it.
+
+</div></div>
+
+Note: Before the race, run the command once with the check option. For twelve seconds the sender tests the heartbeat to the PlayStation, the packets that come back and the upload to the relay. It sends no telemetry and prints OK or FAIL. Then run the same command without the check option. The window stays open for the whole session. It names the dashboard address and the relay it sends to. Every ten seconds the sender prints a status line with the packets it received and the batches it sent. Control C stops it.
+</script></section>
+
+<section data-markdown><script type="text/template">
+## 3 · Dashboard on the PC
+<div class="ts"><div class="row">
+<div><img src="assets/img/sender/sender-dash-full.png" alt="The dashboard, Full view" style="width:470px"><p class="cap">Full</p></div>
+<div><img src="assets/img/sender/sender-dash-simple.png" alt="The dashboard, Simple view" style="width:470px"><p class="cap">Simple</p></div>
+</div></div>
+<div class="ts" style="font-size:20px"><div class="txt">
+
+- Open the address the sender prints at start in a browser on the same PC.
+- **Full** shows everything, **Simple** the few numbers you need while driving. Switch with the tabs or by swiping.
+- **Settings:** km/h or mph, °C or °F, each on its own, and hide the widgets you do not need. A tap on the tyres cycles between both, average and now.
+
+</div></div>
+
+Note: The sender serves your own dashboard. Open the address it prints at start in a browser on the same PC. Full shows speed, gear, rpm, the pedals, your position, the tyres, the fuel with the laps left, the lap times, the delta to your best clean lap and a trace of throttle and brake. Simple shows the few numbers you need while driving. Switch with the tabs or by swiping. In the settings you set speed in kilometres or miles per hour and temperature in Celsius or Fahrenheit, each on its own, and you hide the widgets you do not need. A tap on the tyres cycles between both, the average and the current temperature. When no packet arrived for two seconds, the page shows waiting for GT7.
+</script></section>
+
+<section data-markdown><script type="text/template">
+## 4 · Tablet at the rig
+<div class="ts"><div class="col">
+<img src="assets/img/sender/sender-lan.png" alt="The sender prints the network address with its token" style="width:960px">
+<div class="row">
+<img src="assets/img/sender/sender-tablet.png" alt="The dashboard on a tablet" style="width:440px">
+<div class="txt" style="width:600px">
+
+- Add `--dashboard-lan`.
+- The sender prints a second address, on the network, ending in `?t=` and a **token**.
+- Open that address on the tablet. Without the token the page does not answer.
+- The token changes at every start. The `127.0.0.1` address still works on the PC itself.
+
+</div></div></div></div>
+
+Note: To read the dashboard on a tablet beside the wheel, add the dashboard LAN option to the command. The sender then listens on every network of the device and prints a second address. It ends in a token, and the page answers only to that token. Open that address on the tablet. The token changes at every start, so copy the address again after a restart. On the PC itself the first address keeps working without the token. Each screen keeps its own view, so the tablet can show Simple while the PC shows Full.
+</script></section>
+
+<section data-markdown><script type="text/template">
+## 5 · Only an iPhone
+<div class="ts">
+<div class="col"><img src="assets/img/sender/sender-iphone.png" alt="The terminal dashboard with --tui on an iPhone" style="width:230px"></div>
+<div class="txt">
+
+- iOS pauses a-Shell as soon as Safari comes to the front, and the upload stops with it.
+- Add `--tui`. The sender shows gear, speed, delta, fuel, tyres, lap times and position full screen in a-Shell and keeps uploading.
+- `--units imperial` switches it to mph and °F.
+- On an iPhone the command needs `--console <PlayStation IP>`. Keep a-Shell in front and the phone charging.
+
+</div></div>
+
+Note: With only an iPhone, the sender runs in a-Shell. iOS pauses a-Shell as soon as Safari comes to the front, and the upload stops with it. So add the T U I option. The sender then draws the dashboard full screen in a-Shell itself: gear, speed, delta, fuel, tyres, lap times and position, and it keeps uploading. The units imperial option switches it to miles per hour and Fahrenheit. On an iPhone the command needs the console option with the PlayStation's IP address. Keep a-Shell in front and the phone charging. Control C ends the sender.
+</script></section>
+
+<section data-markdown><script type="text/template">
+## 6 · Android
+<div class="ts">
+<div class="col"><div><img src="assets/img/sender/sender-android.png" alt="The dashboard in the phone's browser" style="width:205px"><p class="cap">The browser, in front</p></div></div>
+<div class="txt">
+<img src="assets/img/sender/sender-termux.png" alt="The sender in Termux" style="width:340px">
+<p class="cap">Termux, in the background</p>
+
+- Install Termux, run `pkg install python` and download the script.
+- Run `termux-wake-lock` first, so Android does not pause Termux in the background.
+- Start the sender, then open its dashboard address in the phone's browser.
+- Simple reads best on a phone. After the race `termux-wake-unlock` releases the lock.
+
+</div></div>
+
+Note: On Android the sender runs in Termux. Install Termux, run pkg install python and download the script. Run termux-wake-lock first, so Android does not pause Termux while it runs in the background. Then start the sender and open its dashboard address in the phone's browser in front. On localhost the page asks the browser to keep the screen awake. On a phone screen, Simple is the view to read while driving. After the race, termux-wake-unlock in Termux releases the lock.
+</script></section>
+
+<section data-markdown><script type="text/template">
+## 7 · Keep other apps
+<div class="ts">
+<div class="col"><div><img src="assets/img/sender/sender-simhub.png" alt="A stand-in for SimHub counting packets" style="width:440px"><p class="cap">A stand-in for SimHub counts the packets the sender passes on</p></div></div>
+<div class="txt">
+
+- On one device only one program receives GT7 telemetry.
+- `--forward HOST:PORT` passes every packet on to another app, such as SimHub, GT Race Engineer or a dashboard on another device.
+- Repeat `--forward` once per app and port.
+- SimHub on the same PC: move its game telemetry port to the forward port and restart SimHub. Or read what SimHub forwards with `--listen PORT`.
+
+</div></div>
+
+Note: On one device only one program can receive GT7 telemetry. The forward option passes every packet the sender receives on to another app, such as SimHub, GT Race Engineer or a dashboard on another device. Repeat the forward option once for each app and its port, and every app gets every packet. For SimHub on the same PC, move SimHub's game telemetry port to the forward port and restart SimHub. The other way round also works: the listen option reads what SimHub forwards. In the picture a stand-in for SimHub counts the packets it gets while the upload goes on.
+</script></section>
+
+<section data-markdown><script type="text/template">
+## 8 · Practice without an event
+<div class="ts"><div class="col">
+<img src="assets/img/sender/sender-practice.png" alt="The sender in practice mode" style="width:520px">
+<div class="row">
+<img src="assets/img/sender/sender-practice-dash.png" alt="The dashboard in practice" style="width:460px">
+<div class="txt" style="width:640px">
+
+- Start the sender without `--url` and `--code`.
+- It runs the dashboard alone, in practice mode, and uploads nothing.
+- A practice session in GT7 fills the page, like a race.
+
+</div></div></div></div>
+
+Note: To try the dashboard without a race, start the sender without the URL and code options. It then runs the dashboard alone, in practice mode, and says so: no upload. The numbers come from your PlayStation as usual, so a practice session in GT7 fills the page just as a race does. Control C ends practice too.
+</script></section>
+
+<section data-markdown><script type="text/template">
+## 9 · On the broadcast
+<div class="ts"><div class="row">
+<div><img src="assets/img/sender/sender-tower.png" alt="The timing tower on the broadcast" style="width:390px"><p class="cap">The timing tower on air</p></div>
+<div><img src="assets/img/sender/sender-timing.png" alt="The public live timing page" style="width:620px"><p class="cap">The public live timing</p></div>
+</div></div>
+<div class="ts" style="font-size:20px"><div class="txt">
+
+- The relay builds the race order, the gaps and the track map from the uploads. The tower is on air only when the **director** shows it.
+- The **public timing link** is separate from your invite and shows the field a little delayed.
+- The sender stops? After five seconds your entry shows **No data**. Run the command again.
+
+</div></div>
+
+Note: The relay builds the race order, the gaps and the track map from the uploaded data. On the broadcast the timing tower shows your car among the field. It is on air only when the director shows it. The league's public timing page lists you too, with the same delay as the broadcast dashboard. Its link is separate from your invite link. If the sender stops, your entry shows No data after five seconds and stays at its last distance, and your race in GT7 goes on. Run the command again to continue.
+</script></section>
+
+<section data-markdown><script type="text/template">
+## Recap
+- Invite link, **Get my sender command**, Race Control approves.
+- `--check` once, then the same command without it.
+- Dashboard at the printed address: **Full** or **Simple**, units and widgets in **Settings**.
+- Tablet: `--dashboard-lan` and its token. iPhone: `--tui`. Android: `termux-wake-lock`, then the browser.
+- Other apps: `--forward`. Practice: no `--url`, no `--code`.
+
+[Driver telemetry](https://github.com/jegr78/gt-racing-broadcast/wiki/Driver-Telemetry#your-own-dashboard)
+
+Note: To recap. Open the invite link, press Get my sender command, and Race Control approves your request. Run the command once with the check option, then without it. Your dashboard is at the address the sender prints, in Full or Simple, with units and widgets in the settings. For a tablet add the dashboard LAN option and open the address with its token. On an iPhone add the T U I option. On Android run termux-wake-lock, start the sender and open the dashboard in the browser. To keep other apps, add the forward option. To practise, leave out the URL and the code. The wiki page Driver telemetry has every detail.
+</script></section>
+
+</div></div>
+<script src="vendor/reveal/dist/reveal.js"></script>
+<script src="vendor/reveal/plugin/markdown/markdown.js"></script>
+<script src="vendor/reveal/plugin/highlight/highlight.js"></script>
+<script src="vendor/reveal/plugin/notes/notes.js"></script>
+<script src="assets/deck.js"></script>
+</body>
+</html>
