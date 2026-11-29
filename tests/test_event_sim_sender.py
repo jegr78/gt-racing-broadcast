@@ -359,6 +359,7 @@ def t_a_terminal_that_ended_unasked_is_a_hard_finding_also_when_a_new_one_replac
         f"the replaced terminal's unasked exit is still reported: {left}"
 
 
+def t_a_replay_can_start_inside_the_session():
     packets = [(0.0, b"a"), (5.0, b"b"), (12.5, b"c")]
     assert sender.replay_from(packets, 5) == [(0.0, b"b"), (7.5, b"c")], "the replay starts at from_s"
     assert sender.replay_from(packets, 0) is packets, "no offset keeps the replay"
@@ -367,6 +368,48 @@ def t_a_terminal_that_ended_unasked_is_a_hard_finding_also_when_a_new_one_replac
         raise AssertionError("an offset past the end is a step error")
     except sender.StepError as exc:
         assert "ends before" in str(exc), exc
+
+def t_from_s_is_checked_also_for_the_synthetic_lap_which_ignores_it():
+    for bad in (True, "5", float("nan"), float("inf"), -1, None):
+        _ctx, role = role_with()
+        try:
+            fails(lambda r=role, b=bad: r.do("ps5", {"from_s": b}), "args.from_s")
+            assert role.ps5 is None, f"a bad from_s {bad!r} starts no PS5"
+        finally:
+            role.close()
+    _ctx, role = role_with()
+    try:
+        out = role.do("ps5", {"from_s": 600})
+        first = sender.probe.synthetic_packets(1200.0)[0][0]
+        assert out["source"] == "synthetic" and role.ps5.packets[0][0] == first, \
+            f"the synthetic lap starts at its first packet whatever from_s says: {out}"
+    finally:
+        role.close()
+
+
+def t_the_port_picker_skips_the_relays_ports():
+    handed = iter([53001, 8088, 53002, 8089, 53003, 8090, 41234])
+
+    class Fake:
+        def __init__(self, *_a):
+            self.port = next(handed)
+
+        def bind(self, _addr):
+            pass
+
+        def getsockname(self):
+            return ("127.0.0.1", self.port)
+
+        def close(self):
+            pass
+
+    real = sender.socket.socket
+    sender.socket.socket = Fake
+    try:
+        assert sender._free_tcp_port() == 41234, "the feed and control ports of the relay stay free"
+    finally:
+        sender.socket.socket = real
+
 
 if __name__ == "__main__":
     for name, fn in sorted(globals().items()):

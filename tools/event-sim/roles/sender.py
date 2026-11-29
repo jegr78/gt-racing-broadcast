@@ -1,8 +1,10 @@
 """The Telemetry Sender walkthrough (#1404): the real `racecast-sender.py` against a
 simulated PS5 on loopback, each command in a terminal page the film can show.
 
-`ps5` (replay, loop) starts the PS5. It replays `replay`, else `[event] replay`, else
-RACECAST_SIM_GT7_REPLAY, else the probe's synthetic lap, to every sender's receive port.
+`ps5` (replay, loop, from_s) starts the PS5. It replays `replay`, else `[event] replay`, else
+RACECAST_SIM_GT7_REPLAY, else the probe's synthetic lap, to every sender's receive port. A
+relative `replay` names a file beside the scenario. `from_s` starts a recording that many
+seconds into the session; the synthetic lap ignores it.
 `start` (name, mode "event" or "practice", entry, stint, tui, lan, forward, units, cols,
 rows, title) runs a sender; in event mode it uploads with the code a driver page
 registered for `entry` and `stint`, or the only one. `sink` (name) is the SimHub stand-in
@@ -10,8 +12,11 @@ a `forward` sender feeds, `check` (name, entry, stint) runs the sender's `--chec
 end, `keys` (name, text) types into a terminal, `stop` (name) ends one. Each terminal
 serves `term:<name>` and each sender's dashboard `dash:<name>` in `ctx.urls`, which the
 `terminal` and `dashboard` page roles open. Every sender gets 127.0.0.1 as its console
-and bind address, so no screen shows a real address."""
+and bind address, so no screen shows a real address. `lan: true` passes the sender's own
+`--dashboard-lan`, so for that step the dashboard listens on 0.0.0.0 and refuses a network
+request without its token."""
 import http.client
+import math
 import os
 import re
 import signal
@@ -28,7 +33,7 @@ ROOT = probe.ROOT
 SENDER = probe.SENDER
 UDP_COUNT = os.path.join(ROOT, "tools", "event-sim", "fakes", "udp_count.py")
 REPLAY_ENV = "RACECAST_SIM_GT7_REPLAY"
-RESERVED_PORTS = {8088, 8089, 8090}
+RESERVED_PORTS = {8088, 8089, 8090, 53001, 53002, 53003}   # the relay's control and feed ports
 START_S = 15.0
 CHECK_TIMEOUT_S = 60.0
 HEAD_BYTES = 16384
@@ -91,13 +96,17 @@ def _answers(port, path="/data"):
 
 
 
+def start_offset(value):
+    """`args.from_s` as seconds: a finite number, 0 or more."""
+    if type(value) not in (int, float) or not math.isfinite(value) or value < 0:
+        raise StepError(f"args.from_s is a number of seconds, 0 or more, not {value!r}")
+    return float(value)
+
+
 def replay_from(packets, start_s):
     """The packets from `start_s` on, their times counted from there: a film joins a
     recorded session after its first laps, so GT7's last and best lap show at once."""
-    try:
-        start = float(start_s)
-    except (TypeError, ValueError):
-        raise StepError(f"args.from_s is a number of seconds, not {start_s!r}") from None
+    start = start_offset(start_s)
     if start <= 0:
         return packets
     rest = [(t - start, p) for t, p in packets if t >= start]
@@ -196,9 +205,10 @@ class _Term:
 
 @register
 class SenderRole(Role):
-    """`ps5` (replay, loop), `start` (name, mode, entry, stint, tui, lan, forward, units,
+    """`ps5` (replay, loop, from_s), `start` (name, mode, entry, stint, tui, lan, forward, units,
     cols, rows, title), `sink` (name), `check` (name, entry, stint), `keys` (name, text),
-    `stop` (name)."""
+    `stop` (name). `from_s` skips that many seconds of a recording and is ignored by the
+    synthetic lap."""
     kind = "sender"
     path_args = {"ps5": ("replay",)}   # the loader resolves these against the scenario's folder
 
@@ -295,6 +305,7 @@ class SenderRole(Role):
         if self.ps5 is not None:
             raise StepError("the PS5 runs already")
         path = replay_source(args, self.ctx.event, os.environ)
+        from_s = start_offset(args.get("from_s", 0))   # the synthetic lap ignores it
         if path is None:
             length = float(self.ctx.event.get("track_length_m", probe.drive.DEFAULT_TRACK_M))
             packets, self.source = probe.synthetic_packets(length), "synthetic"
@@ -308,7 +319,7 @@ class SenderRole(Role):
             if not packets:
                 raise StepError(f"the replay {os.path.basename(path)} holds no packets")
             self.source = "recording"
-            packets = replay_from(packets, args.get("from_s", 0))
+            packets = replay_from(packets, from_s)
         self.ps5 = _Playstation(packets, loop=args.get("loop", True) is not False)
         return {"source": self.source, "packets": len(packets), "seconds": round(packets[-1][0], 1),
                 "port": self.ps5.port}
