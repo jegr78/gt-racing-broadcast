@@ -1406,8 +1406,13 @@ DASHBOARD_HTML = r'''<!doctype html>
       items.push(dict("ps", playstation(st.playstation)));
       return items;
     }
-    var rc = RC[(st.race_control || {}).state];
+    var state = (st.race_control || {}).state;
+    var gt7 = (st.playstation || {}).state === "receiving";
+    // The relay counts the sender's keepalives as receiving; Live also needs data from GT7.
+    if (state === "receiving" && !gt7) state = "approved";
+    var rc = RC[state];
     items.push({key: "rc", tone: rc ? rc[0] : "off", text: "Race Control: " + (rc ? rc[1] : "checking")});
+    if (state === "approved" && !gt7) items.push({key: "hint", tone: "wait", text: "Start a session in GT7"});
     items.push(dict("ps", playstation(st.playstation)));
     items.push(dict("up", heartbeat(st.upload, age)));
     return items;
@@ -1424,6 +1429,13 @@ DASHBOARD_HTML = r'''<!doctype html>
 
   // Whether the network switch asked at `asked` came out as wanted: null until a status answer
   // after the ask shows it, or the deadline passed with an answer still showing the old state.
+  // A busy machine may take this long to switch phone and tablet access.
+  var SWITCH_WAIT_MS = 10000;
+
+  function switchDeadline(asked) {
+    return asked + SWITCH_WAIT_MS;
+  }
+
   function switched(wanted, asked, deadline, st, at) {
     if (!st || typeof st !== "object" || !(at > asked)) return null;
     var on = !!(st.lan && st.lan.on);
@@ -1685,7 +1697,7 @@ DASHBOARD_HTML = r'''<!doctype html>
     return null;
   }
 
-  root.SenderPage = {bar: bar, heartbeat: heartbeat, units: units, scannable: scannable, switched: switched, qr: qr, UPLOAD_AMBER_S: UPLOAD_AMBER_S,
+  root.SenderPage = {bar: bar, heartbeat: heartbeat, units: units, scannable: scannable, switched: switched, switchDeadline: switchDeadline, qr: qr, UPLOAD_AMBER_S: UPLOAD_AMBER_S,
     UPLOAD_RED_S: UPLOAD_RED_S};
 })(window);
 </script>
@@ -1755,6 +1767,7 @@ DASHBOARD_HTML = r'''<!doctype html>
   }
 
   var DATA_TIMEOUT_MS = 2000;
+  var SETTINGS_TIMEOUT_MS = 10000;   // a network switch on a busy machine answers late
   var WAKE_GRACE_MS = 10000;
   var lock = null, locking = false, denied = false, sleepTimer = null;
 
@@ -1863,9 +1876,9 @@ DASHBOARD_HTML = r'''<!doctype html>
     else n.removeAttribute("data-tone");
   }
 
-  function timed(path, opts) {
+  function timed(path, opts, ms) {
     var ctl = typeof AbortController === "function" ? new AbortController() : null;
-    var timer = ctl ? setTimeout(function () { ctl.abort(); }, DATA_TIMEOUT_MS) : null;
+    var timer = ctl ? setTimeout(function () { ctl.abort(); }, ms || DATA_TIMEOUT_MS) : null;
     var o = opts || {};
     o.cache = "no-store";
     if (ctl) o.signal = ctl.signal;
@@ -2054,7 +2067,7 @@ DASHBOARD_HTML = r'''<!doctype html>
     if (!runToken) return Promise.resolve(false);
     posting = true;
     return timed("/settings", {method: "POST", body: JSON.stringify(doc),
-      headers: {"Content-Type": "application/json", "X-Sender-Token": runToken}}).then(function (r) {
+      headers: {"Content-Type": "application/json", "X-Sender-Token": runToken}}, SETTINGS_TIMEOUT_MS).then(function (r) {
       if (r.status === 403 && !retried) {
         return readSettings().then(function () { return send(doc, noteId, true); });
       }
@@ -2124,12 +2137,19 @@ DASHBOARD_HTML = r'''<!doctype html>
   $("close-settings").addEventListener("click", function () { setTab(view); });
   $("lan-switch").addEventListener("click", function () {
     var want = !lanState().on;
+    var text = want ? "Switching on for phones and tablets..." : "Switching off for phones and tablets...";
+    lanWanted = want;
+    lanAsked = Date.now();
+    switching = P.switchDeadline(lanAsked);
+    note("lan-note", text, "wait");
+    drawSettings();
     send({lan: want}, "lan-note").then(function (ok) {
-      if (!ok) return;
-      lanWanted = want;
-      lanAsked = Date.now();
-      switching = lanAsked + 4000;
-      note("lan-note", want ? "Opening for phones and tablets..." : "Closing for phones and tablets...", "wait");
+      if (!ok) {
+        lanWanted = null;
+        switching = 0;
+      } else if (lanWanted !== null) {
+        note("lan-note", text, "wait");
+      }
       drawSettings();
     });
   });

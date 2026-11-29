@@ -109,9 +109,24 @@ def t_the_bar_shows_race_control_playstation_and_upload_in_an_event():
     assert [i["key"] for i in got[0]] == ["rc", "ps", "up"], got[0]
     assert [(i["tone"], i["text"]) for i in got[0]] == [
         ("ok", "Race Control: Live"), ("ok", "PlayStation 60/s"), ("ok", "Last upload 0 s ago")], got[0]
-    assert (got[1][1]["tone"], got[1][1]["text"]) == ("wait", "PlayStation: searching"), got[1]
-    assert (got[2][1]["tone"], got[2][1]["text"]) == ("bad", "PlayStation: no data"), got[2]
-    assert got[3][1]["text"] == "PlayStation found", "the rate reads 0 in the first second: %r" % got[3]
+    ps = [next(i for i in items if i["key"] == "ps") for items in got]
+    assert (ps[1]["tone"], ps[1]["text"]) == ("wait", "PlayStation: searching"), got[1]
+    assert (ps[2]["tone"], ps[2]["text"]) == ("bad", "PlayStation: no data"), got[2]
+    assert ps[3]["text"] == "PlayStation found", "the rate reads 0 in the first second: %r" % got[3]
+
+
+def t_live_needs_the_playstation_too_else_the_bar_says_approved_and_what_to_do():
+    quiet = [{"state": "searching", "rate_hz": 0.0, "address_known": False},
+             {"state": "quiet", "rate_hz": 0.0, "address_known": True}]
+    cases = [_event(rc="receiving", ps=ps) for ps in quiet] + [_event(rc="approved", ps=quiet[0]), _event()]
+    got = _run("[%s]" % ",".join("P.bar(%s, 0)" % json.dumps(c) for c in cases))
+    if got is None:
+        return
+    for items in got[:3]:
+        assert [(i["key"], i["tone"], i["text"]) for i in items if i["key"] in ("rc", "hint")] == [
+            ("rc", "info", "Race Control: Approved"), ("hint", "wait", "Start a session in GT7")], \
+            "the relay takes keepalives, but without GT7 data the broadcast receives nothing: %r" % items
+    assert [i["text"] for i in got[3]][0] == "Race Control: Live" and "hint" not in [i["key"] for i in got[3]], got[3]
 
 
 def t_speed_and_temperature_follow_the_sender_each_on_its_own():
@@ -168,6 +183,23 @@ def t_the_network_switch_is_judged_only_from_a_later_status_answer():
         return
     assert got == [None, None, True, None, False, False], \
         "no answer or an older one decides nothing; the old state fails only after the deadline: %r" % got
+
+
+def t_a_busy_machine_gets_ten_seconds_to_switch_phone_and_tablet_access():
+    off = {"lan": {"on": False, "url": None}}
+    got = _run("[P.switchDeadline(100), P.switched(true, 100, P.switchDeadline(100), %s, 9100),"
+               " P.switched(true, 100, P.switchDeadline(100), %s, 10100)]" % (json.dumps(off), json.dumps(off)))
+    if got is None:
+        return
+    assert got == [10100, None, False], "a switch still off after 9 s is in progress, after 10 s it failed: %r" % got
+    src = _text(PAGE)
+    assert re.search(r'timed\("/settings", \{method: "POST"[^;]*SETTINGS_TIMEOUT_MS\)', src), \
+        "a settings post waits as long as a switch may take, not the 2 s of a data poll"
+    assert re.search(r"var SETTINGS_TIMEOUT_MS = 10000;", src)
+    click = src[src.index('$("lan-switch").addEventListener'):]
+    click = click[:click.index("});\n  function addTarget")]
+    assert click.index("Switching ") < click.index("send({lan: want}"), \
+        "the page says it is switching before it posts, so a slow answer never reads as no answer"
 
 
 def t_the_page_sends_one_request_at_a_time():

@@ -189,8 +189,8 @@ is well. An amber or red chip says what to check.
 | Chip | Colour | What it means and what to do |
 |---|---|---|
 | Race Control: Waiting | amber | Race Control has your registration. Leave the sender running, it waits by itself. |
-| Race Control: Approved | blue | Approved, the broadcast has no data from you yet. Start a session in GT7. |
-| Race Control: Live | green | The broadcast receives your telemetry. |
+| Race Control: Approved | blue | Approved, the broadcast has no data from you yet. Start a session in GT7, as the amber chip beside it says. |
+| Race Control: Live | green | The broadcast receives your telemetry from GT7. |
 | Race Control: No data | amber | No data from your sender for a while. Look at the PlayStation chip and the Log. |
 | Race Control: Rejected | red | Check your entry and stint on the invite page and register again. |
 | Race Control: Disconnected | red | Race Control disconnected this code. Register again. |
