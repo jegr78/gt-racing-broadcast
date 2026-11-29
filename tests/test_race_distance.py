@@ -1769,6 +1769,16 @@ def t_a_car_retired_by_mistake_that_raced_to_the_crash_is_no_own_dc_after_a_rejo
     assert race._entries["C"].gone is False, "C drove until the crash"
 
 
+def t_a_parked_entry_takes_its_last_packet_at_the_flag_too():
+    race = rd.Race(TRACE, formation=False)
+    a, x = Car(race, "A", "a", L - 15), Car(race, "X", "x", L - 65)
+    t = _drive(race, [a, x], [50, 50], 0.0, 30)
+    race._parked["X"] = race._entries.pop("X")                         # moved away when the crash comes
+    race._parked["X"].seen_at_flag = -1000.0                           # left over from an earlier stoppage
+    race.red_flag(t + 1, "neutralise")
+    assert race._parked["X"].seen_at_flag != -1000.0, "a parked entry's snapshot belongs to this stoppage"
+
+
 def t_under_the_red_flag_the_desk_keeps_each_cars_frozen_gap():
     race = rd.Race(TRACE, formation=False)
     a, b, c = Car(race, "A", "a", L - 15), Car(race, "B", "b", L - 115), Car(race, "C", "c", L - 400)
