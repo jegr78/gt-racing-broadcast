@@ -110,6 +110,7 @@ LOG_LINES = 200
 SETTINGS_FILE = "racecast-sender-settings.json"
 SETTINGS_ENV = "RACECAST_SENDER_SETTINGS"   # a settings file of its own, for test and film runs
 SETTINGS_BODY = 4096
+SETTINGS_DRAIN = 65536    # a larger body is read away up to this, so its 400 is not lost to a reset
 MAX_FORWARD = 8
 UNITS = ("metric", "imperial")
 SPEED_UNITS = ("kmh", "mph")
@@ -2980,11 +2981,23 @@ class _DashboardHandler(http.server.BaseHTTPRequestHandler):
         except ValueError:
             return -1
 
+    def _drain(self, length):
+        left = min(length, SETTINGS_DRAIN)
+        while left > 0:
+            chunk = self.rfile.read(min(left, 8192))
+            if not chunk:
+                break
+            left -= len(chunk)
+        if length > SETTINGS_DRAIN:
+            self.close_connection = True
+
     def do_POST(self):
         path = self.path.partition("?")[0]
         app, port = self.server.app, self.server.server_address[1]
         length = self._body_length()
         body = self.rfile.read(length) if 0 < length <= SETTINGS_BODY else None   # read, so no reset cuts the answer
+        if length > SETTINGS_BODY:
+            self._drain(length)
         given = (self.headers.get("X-Sender-Token") or "").encode("utf-8", "replace")
         origin = self.headers.get("Origin")
         if (app is None or not self._local()

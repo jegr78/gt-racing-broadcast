@@ -372,6 +372,32 @@ def t_a_phone_with_the_view_token_cannot_change_settings():
         server.close()
 
 
+def _post_handler(length, sent):
+    """A dashboard handler that took a POST /settings of `length` bytes from this device, `sent` of them sent."""
+    class App:
+        run_token = "tok"
+    server = type("Server", (), {"app": App(), "server_address": ("127.0.0.1", 33780)})()
+    h = snd._DashboardHandler.__new__(snd._DashboardHandler)
+    h.server, h.client_address, h.path, h.command = server, ("127.0.0.1", 50000), "/settings", "POST"
+    h.request_version, h.requestline, h.close_connection = "HTTP/1.1", "POST /settings HTTP/1.1", False
+    h.headers = http.client.HTTPMessage()
+    for k, v in (("Host", "127.0.0.1:33780"), ("X-Sender-Token", "tok"), ("Content-Length", str(length))):
+        h.headers[k] = v
+    h.rfile, h.wfile = io.BytesIO(b"x" * sent), io.BytesIO()
+    h.do_POST()
+    return h
+
+
+def t_an_oversized_settings_body_is_read_away_so_the_page_gets_its_400():
+    h = _post_handler(6000, 6000)
+    assert h.wfile.getvalue().startswith(b"HTTP/1.0 400") and b"up to 4096 bytes" in h.wfile.getvalue()
+    assert h.rfile.tell() == 6000, "the body is read away, so closing never resets the connection over the answer"
+    h = _post_handler(10 ** 9, 200000)
+    assert h.wfile.getvalue().startswith(b"HTTP/1.0 400") and h.close_connection, \
+        "a body too large to read away gets its 400 and the connection closes"
+    assert h.rfile.tell() <= snd.SETTINGS_DRAIN, "a huge body is read only up to the bound"
+
+
 def t_a_bad_settings_body_is_refused_in_plain_words():
     run = _Run(["--listen", str(base._free_udp_port())], seconds=3.0)
     try:
