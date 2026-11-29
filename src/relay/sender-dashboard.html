@@ -243,7 +243,7 @@
     #full>.main{flex:0 0 210px}
     #full>.lower{flex:0 0 auto}
     #full>.trace{flex:0 0 56px}
-    #simple{height:calc(100vh - var(--head,48px) - 2 * var(--gap));min-height:220px}
+    #simple{height:calc(100vh - var(--head,48px) - 2 * var(--gap));height:calc(100dvh - var(--head,48px) - 2 * var(--gap));min-height:220px}
     header{flex-wrap:nowrap}
     .tabs button{padding:0 12px}
     #status{gap:2px 14px}
@@ -340,7 +340,7 @@
         <div id="lan-box" hidden>
           <canvas id="lan-qr" width="216" height="216" aria-label="QR code of the dashboard address"></canvas>
           <div id="lan-text">
-            <p>Scan the code with the camera of the phone or tablet, or type this address in its browser:</p>
+            <p id="lan-scan"></p>
             <div id="lan-url"></div>
           </div>
         </div>
@@ -441,6 +441,20 @@
 
   function dict(key, v) {
     return {key: key, tone: v.tone, text: v.text};
+  }
+
+  // True when the network address is a real one; the sender names an unknown one in angle brackets.
+  function scannable(url) {
+    return /^https?:\/\/[A-Za-z0-9.\-]+(:\d+)?\//.test(String(url || ""));
+  }
+
+  // Whether the network switch asked at `asked` came out as wanted: null until a status answer
+  // after the ask shows it, or the deadline passed with an answer still showing the old state.
+  function switched(wanted, asked, deadline, st, at) {
+    if (!st || typeof st !== "object" || !(at > asked)) return null;
+    var on = !!(st.lan && st.lan.on);
+    if (on === wanted) return true;
+    return at >= deadline ? false : null;
   }
 
   // The speed unit the sender is set to, which wins over this screen's last choice.
@@ -696,7 +710,7 @@
     return null;
   }
 
-  root.SenderPage = {bar: bar, heartbeat: heartbeat, speedUnit: speedUnit, qr: qr, UPLOAD_AMBER_S: UPLOAD_AMBER_S,
+  root.SenderPage = {bar: bar, heartbeat: heartbeat, speedUnit: speedUnit, scannable: scannable, switched: switched, qr: qr, UPLOAD_AMBER_S: UPLOAD_AMBER_S,
     UPLOAD_RED_S: UPLOAD_RED_S};
 })(window);
 </script>
@@ -830,7 +844,7 @@
     window.scrollTo(0, 0);
     logShown = "";
     logJump = name === "log";
-    if (name === "log") pollLog();
+    if (name === "log") logTried = 0;
     if (name === "settings") readSettings();
     fit();
     draw();
@@ -913,17 +927,16 @@
   }
 
   function pollStatus() {
-    timed("/status" + query).then(json).then(function (st) {
+    return timed("/status" + query).then(json).then(function (st) {
       status = st;
       statusAt = Date.now();
+      drawBar();
       var speed = P.speedUnit(st);
       if (speed && speed !== prefs.speed && !posting) setPref("speed", speed);
       if (tab === "settings") drawSettings();
     }, function () {
       status = null;
-    }).then(function () {
       drawBar();
-      setTimeout(pollStatus, 1000);
     });
   }
 
@@ -957,30 +970,27 @@
   }
 
   function pollLog() {
-    if (tab !== "log" || logTimer) return;
-    timed("/log" + query).then(json).then(function (doc) {
+    return timed("/log" + query).then(json).then(function (doc) {
       drawLog(doc && Array.isArray(doc.lines) ? doc.lines : []);
-    }, function () {
-      return;
-    }).then(function () {
-      logTimer = setTimeout(function () {
-        logTimer = null;
-        pollLog();
-      }, 2000);
     });
   }
-  var logTimer = null;
 
   // Settings
-  var settings = null, runToken = null, posting = false, lanWanted = null;
+  var settings = null, runToken = null, posting = false, lanWanted = null, lanAsked = 0, remote = false;
 
   function readSettings() {
-    return timed("/settings").then(json).then(function (doc) {
+    return timed("/settings").then(function (r) {
+      remote = r.status === 403;
+      if (remote) {
+        settings = null;
+        runToken = null;
+      }
+      return json(r);
+    }).then(function (doc) {
       settings = doc;
       runToken = doc.token;
     }, function () {
-      settings = null;
-      runToken = null;
+      if (!remote && tab === "settings") setTimeout(function () { if (!settings) readSettings(); }, 2000);
     }).then(drawSettings);
   }
 
@@ -991,7 +1001,7 @@
 
   function drawQr(text) {
     var canvas = $("lan-qr"), ctx = canvas.getContext && canvas.getContext("2d");
-    var m = P.qr(text);
+    var m = text ? P.qr(text) : null;
     canvas.hidden = !m || !ctx;
     if (!m || !ctx) return;
     var quiet = 4, n = m.length + 2 * quiet;
@@ -1009,22 +1019,26 @@
   var qrFor = null;
 
   function drawSettings() {
-    var local = !!settings;
-    $("readonly").hidden = local || !status;
+    var local = !!settings && !remote;
+    $("readonly").hidden = !remote;
     document.querySelectorAll('.seg[data-pref="speed"] button').forEach(function (b) { b.disabled = !local; });
     var lan = lanState();
     var sw = $("lan-switch");
-    sw.disabled = !local || Date.now() < switching;
+    sw.disabled = !local || !status || Date.now() < switching;
     sw.setAttribute("aria-checked", String(lanWanted !== null && Date.now() < switching ? lanWanted : lan.on));
     $("lan-box").hidden = !lan.url;
     if (lan.url && lan.url !== qrFor) {
       qrFor = lan.url;
       $("lan-url").textContent = lan.url;
-      drawQr(lan.url);
+      var known = P.scannable(lan.url);
+      $("lan-scan").textContent = known ? "Scan the code with the camera of the phone or tablet, or type this address in its browser:"
+        : "Type this address in the browser of the phone or tablet, with this computer's network address in place of the part in angle brackets:";
+      drawQr(known ? lan.url : "");
     }
     if (!lan.url) qrFor = null;
-    if (lanWanted !== null && Date.now() >= switching) {
-      if (lan.on !== lanWanted) {
+    var result = lanWanted === null ? null : P.switched(lanWanted, lanAsked, switching, status, statusAt);
+    if (result !== null) {
+      if (!result) {
         note("lan-note", lanWanted ? "Phones and tablets cannot connect: another app uses the port. The Log tab says more."
           : "The dashboard stays open for phones and tablets. The Log tab says more.", "bad");
       } else {
@@ -1135,10 +1149,10 @@
     send({lan: want}, "lan-note").then(function (ok) {
       if (!ok) return;
       lanWanted = want;
-      switching = Date.now() + 4000;
+      lanAsked = Date.now();
+      switching = lanAsked + 4000;
       note("lan-note", want ? "Opening for phones and tablets..." : "Closing for phones and tablets...", "wait");
       drawSettings();
-      setTimeout(drawSettings, 4100);
     });
   });
   function addTarget() {
@@ -1212,8 +1226,20 @@
     setTimeout(poll, 100);
   }
 
+  var statusTried = 0, logTried = 0;
+
+  // One request at a time, so a phone stays within the sender's two connections per device.
   function poll() {
-    fetchData().then(show, lost).then(next, next);
+    var now = Date.now();
+    if (now - statusTried >= 1000) {
+      statusTried = now;
+      pollStatus().then(next, next);
+    } else if (tab === "log" && now - logTried >= 2000) {
+      logTried = now;
+      pollLog().then(next, next);
+    } else {
+      fetchData().then(show, lost).then(next, next);
+    }
   }
 
   function tick() {
@@ -1225,7 +1251,6 @@
   syncSheet();
   readSettings();
   poll();
-  pollStatus();
   tick();
 })();
 </script>

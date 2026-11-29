@@ -143,6 +143,41 @@ def t_an_address_too_long_for_version_10_gets_no_code():
     assert got == [None, 57], "213 bytes fit version 10, 214 get no code: %r" % got
 
 
+def t_an_unknown_network_address_gets_no_qr_code():
+    got = _run('[P.scannable("http://192.0.2.10:33780/?t=abc"), P.scannable("http://phone-box.local:33780/?t=a"),'
+               ' P.scannable("http://<this device\'s IP>:33780/?t=abc"), P.scannable(null)]')
+    if got is None:
+        return
+    assert got == [True, True, False, False], "a placeholder address is typed, never scanned: %r" % got
+
+
+def t_the_network_switch_is_judged_only_from_a_later_status_answer():
+    on, off = {"lan": {"on": True, "url": "u"}}, {"lan": {"on": False, "url": None}}
+    got = _run("[P.switched(true, 100, 104, null, 105), P.switched(true, 100, 104, %s, 99),"
+               " P.switched(true, 100, 104, %s, 101), P.switched(true, 100, 104, %s, 102),"
+               " P.switched(true, 100, 104, %s, 104), P.switched(false, 100, 104, %s, 104)]"
+               % (json.dumps(on), json.dumps(on), json.dumps(off), json.dumps(off), json.dumps(on)))
+    if got is None:
+        return
+    assert got == [None, None, True, None, False, False], \
+        "no answer or an older one decides nothing; the old state fails only after the deadline: %r" % got
+
+
+def t_the_page_sends_one_request_at_a_time():
+    src = _text(PAGE)
+    assert "pollStatus().then(next, next)" in src and "pollLog().then(next, next)" in src, \
+        "status and log take turns with /data in the one poll chain"
+    assert src.count("setTimeout(poll, 100)") == 1 and "setTimeout(pollStatus" not in src \
+        and "setTimeout(pollLog" not in src, "no second poll chain, so a phone stays within two connections"
+
+
+def t_only_a_refusal_makes_the_settings_read_only():
+    src = _text(PAGE)
+    assert "remote = r.status === 403;" in src, "a 403 from /settings means another device"
+    assert "var local = !!settings && !remote;" in src and '$("readonly").hidden = !remote;' in src, \
+        "a timeout or a refused connection keeps the driver's own settings editable"
+
+
 def t_the_page_builds_no_markup_from_data():
     src = _text(PAGE)
     for call in ("innerHTML", "outerHTML", "insertAdjacentHTML", "document.write"):
