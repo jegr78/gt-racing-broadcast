@@ -250,6 +250,26 @@ def t_status_line_reports_the_rate_of_the_last_interval():
     assert 59.0 <= rate <= 61.0, f"the status reports the interval's packet rate: {status[0]}"
 
 
+def t_the_practice_status_line_names_the_received_rate_only():
+    said, clock = [], [0.0]
+    sender = snd.Sender(snd.NullUploader(), listen=0, bind="127.0.0.1", say=said.append, clock=lambda: clock[0])
+    stop = threading.Event()
+
+    def receive_once():
+        sender.stats["received"] += 6
+        clock[0] = round(clock[0] + 0.1, 6)
+        if clock[0] > 10.05:
+            stop.set()
+        return True
+    sender.receive_once = receive_once
+    sender.run(stop)
+    sender.sock.close()
+    status = [line for line in said if line.startswith("received")]
+    import re
+    assert len(status) == 1 and re.fullmatch(r"received \d+\.\d/s", status[0]), \
+        f"nothing uploads in practice, so no upload counters: {said}"
+
+
 def _drain(sock):
     """Every datagram waiting on sock, until a 0.3 s gap."""
     sock.settimeout(0.3)
@@ -1603,6 +1623,20 @@ def t_the_dashboard_decrypts_every_third_packet():
     assert feed.snapshot() is not None and abs(feed.snapshot()["speed_mps"] - 30.0) < 1e-6, feed.snapshot()
 
 
+def t_stale_data_reads_as_waiting_for_gt7():
+    clock = [100.0]
+    feed = snd.DashboardFeed(_Queue(0), clock=lambda: clock[0])
+    wire = _wire_packet()
+    for _ in range(3):
+        feed.offer(wire)
+        feed.drain()
+    clock[0] += snd.QUIET_S - 0.1
+    assert feed.snapshot() is not None, "data younger than QUIET_S is live"
+    clock[0] += 0.2
+    assert feed.snapshot() is None, "no packet for QUIET_S: /data answers ok false, the page waits for GT7"
+    assert json.loads(snd._snapshot_json(feed.snapshot())) == {"ok": False}
+
+
 def t_the_dashboard_backs_off_while_the_upload_queue_waits():
     up = snd.Uploader("http://127.0.0.1:9/i", "K", "L", say=lambda line: None)
     for i in range(snd.MAX_BATCH + 1):
@@ -1669,13 +1703,33 @@ def t_the_lan_dashboard_needs_its_token():
         base = "http://127.0.0.1:%d/" % server.server_address[1]
         status, ctype, _c, body = _get(base + "data?t=abc", host="lan.example")
         assert status == 200 and json.loads(body)["ok"] is True, (status, body)
-        assert _get(base + "data")[0] == 403, "no token, no data"
-        assert _get(base + "data?t=abd")[0] == 403, "a wrong token, no data"
-        assert _get(base + "data?t=%C3%A4")[0] == 403, "a non-ASCII token is refused, not an error"
-        assert _get(base)[0] == 403, "no token, no page"
+        lan = "192.0.2.7:%d" % server.server_address[1]
+        assert _get(base + "data", host=lan)[0] == 403, "no token, no data"
+        assert _get(base + "data?t=abd", host=lan)[0] == 403, "a wrong token, no data"
+        assert _get(base + "data?t=%C3%A4", host=lan)[0] == 403, "a non-ASCII token is refused, not an error"
+        assert _get(base, host=lan)[0] == 403, "no token, no page"
         status, ctype, _c, _b = _get(base + "?t=abc")
         assert status == 200 and ctype.startswith("text/html"), (status, ctype)
         assert url.endswith(":%d/?t=abc" % server.server_address[1]), url
+    finally:
+        server.close()
+
+
+def t_the_drivers_own_browser_needs_no_token_on_the_lan_dashboard():
+    server, _url = _serving(token="abc")
+    port = server.server_address[1]
+    try:
+        for host in ("127.0.0.1:%d" % port, "localhost:%d" % port):
+            assert _get("http://127.0.0.1:%d/data" % port, host=host)[0] == 200, \
+                "this device's browser reaches the LAN dashboard without the token via " + host
+        assert _get("http://127.0.0.1:%d/data" % port, host="evil.example:%d" % port)[0] == 403, \
+            "a rebound DNS name on this device still needs the token"
+        handler = snd._DashboardHandler.__new__(snd._DashboardHandler)
+        handler.server, handler.headers = server, {"Host": "127.0.0.1:%d" % port}
+        handler.client_address = ("192.0.2.7", 50000)
+        assert handler._allowed("") is False, "a LAN client naming localhost in Host still needs the token"
+        handler.client_address = ("127.0.0.1", 50000)
+        assert handler._allowed("") is True
     finally:
         server.close()
 
@@ -1833,23 +1887,44 @@ def t_every_received_packet_is_offered_to_the_dashboard():
     assert len(offered) == 1 and offered == sink.got, "the dashboard sees what the uploader gets"
 
 
-def t_the_lan_dashboard_binds_all_interfaces_with_a_random_token():
-    seen = {}
+def _lan_main(argv, lan_address=None):
+    seen = []
 
     class Record(snd.DashboardServer):
         def __init__(self, feed, host="127.0.0.1", port=snd.DASH_PORT, token=None, address=None):
-            seen.update(host=host, token=token, address=address)
             super().__init__(feed, "127.0.0.1", 0, token=token, address=address)
-    real, snd.DashboardServer = snd.DashboardServer, Record
+            seen.append(dict(host=host, port=port, token=token, bound=self.server_address[1]))
+    real, real_bind = snd.DashboardServer, snd.default_bind
+    snd.DashboardServer = Record
+    if lan_address is not None:
+        snd.default_bind = lambda console=None, listen=None: "127.0.0.1" if listen is not None else lan_address
     try:
-        code, out = _run_main(["--dashboard-lan", "--bind", "127.0.0.1", "--listen", str(_free_udp_port()),
-                               "--duration", "0.2"])
+        code, out = _run_main(argv + ["--listen", str(_free_udp_port()), "--duration", "0.2"])
     finally:
-        snd.DashboardServer = real
-    assert code == 0 and seen["host"] == "0.0.0.0", f"the LAN dashboard listens on every interface: {seen}"
-    assert len(seen["token"]) >= 20, "secrets.token_urlsafe(16) guards the LAN dashboard"
-    assert "dashboard: http://<this device's IP>:" in out and "?t=" + seen["token"] in out, \
+        snd.DashboardServer, snd.default_bind = real, real_bind
+    return code, out, seen
+
+
+def t_the_lan_dashboard_binds_all_interfaces_with_a_random_token():
+    code, out, seen = _lan_main(["--dashboard-lan", "--bind", "127.0.0.1"])
+    assert code == 0 and len(seen) == 1 and seen[0]["host"] == "0.0.0.0", \
+        f"no LAN address known: one listener on every interface: {seen}"
+    token = seen[0]["token"]
+    assert len(token) >= 20, "secrets.token_urlsafe(16) guards the LAN dashboard"
+    assert "dashboard: http://127.0.0.1:" in out and "?t=" not in out.split("dashboard: ")[1].splitlines()[0], \
+        f"the driver's own browser gets the URL without a token: {out}"
+    assert "dashboard on the network: http://<this device's IP>:" in out and "?t=" + token in out, \
         f"a loopback bind gives no LAN address, so the URL names the placeholder: {out}"
+
+
+def t_the_lan_dashboard_binds_the_lan_interface_and_this_device():
+    code, out, seen = _lan_main(["--dashboard-lan"], lan_address="192.0.2.7")
+    assert code == 0 and [s["host"] for s in seen] == ["192.0.2.7", "127.0.0.1"], \
+        f"the LAN dashboard binds the interface that reaches the console, plus loopback: {seen}"
+    assert seen[0]["token"] and seen[1]["token"] is None, "the token guards the LAN listener only"
+    assert seen[1]["port"] == seen[0]["bound"], "both listeners share one port: %r" % seen
+    assert "dashboard: http://127.0.0.1:%d/\n" % seen[1]["bound"] in out, out
+    assert "dashboard on the network: http://192.0.2.7:%d/?t=%s" % (seen[0]["bound"], seen[0]["token"]) in out, out
 
 
 def t_the_dashboard_serves_again_on_its_port_right_after_a_restart():

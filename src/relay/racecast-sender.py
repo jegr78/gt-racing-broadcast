@@ -1792,6 +1792,8 @@ class Uploader:
 class NullUploader:
     """Takes the packets of a practice run: nothing is uploaded."""
 
+    uploads = False
+
     def __init__(self):
         self.stats = dict.fromkeys(("posted", "dropped", "post_failed", "rejected"), 0)
         self.extra_stats = lambda: {}
@@ -1815,7 +1817,7 @@ class DashboardFeed:
         self._stop = threading.Event()
         self._lock = threading.Lock()
         self._engine = gt7_dash_engine.DashEngine()
-        self._fed = False
+        self._fed_at = None
         self._count = 0
         self._thread = None
         self.stride = DASH_STRIDE
@@ -1842,13 +1844,16 @@ class DashboardFeed:
                 if pkt is not None:
                     with self._lock:
                         self._engine.update(pkt, now)
-                        self._fed = True
+                        self._fed_at = now
             except Exception:  # noqa: BLE001  # one odd packet never ends the dashboard
                 pass
 
     def snapshot(self):
+        """The engine's numbers, or None before the first packet and once none came for QUIET_S."""
         with self._lock:
-            return self._engine.snapshot() if self._fed else None
+            if self._fed_at is None or self._clock() - self._fed_at >= QUIET_S:
+                return None
+            return self._engine.snapshot()
 
     def _run(self):
         while not self._stop.is_set():
@@ -1923,11 +1928,14 @@ class _DashboardHandler(http.server.BaseHTTPRequestHandler):
 
     def _allowed(self, query):
         server = self.server
-        if server.token is not None:
-            given = (urllib.parse.parse_qs(query).get("t") or [""])[0]
-            return hmac.compare_digest(given.encode("utf-8"), server.token.encode("utf-8"))
         port = server.server_address[1]
-        return self.headers.get("Host") in ("127.0.0.1:%d" % port, "localhost:%d" % port)
+        client = self.client_address[0]
+        local = (self.headers.get("Host") in ("127.0.0.1:%d" % port, "localhost:%d" % port)
+                 and (client.startswith("127.") or client == "::1"))
+        if server.token is None or local:
+            return local
+        given = (urllib.parse.parse_qs(query).get("t") or [""])[0]
+        return hmac.compare_digest(given.encode("utf-8"), server.token.encode("utf-8"))
 
     def do_GET(self):
         path, _, query = self.path.partition("?")
@@ -2225,10 +2233,11 @@ class Sender:
             self.check_relatch()
             if status and now >= next_status:
                 rate = (self.stats["received"] - rx_mark[1]) / (now - rx_mark[0])
-                self.say("received %.1f/s, posted %d, dropped %d, upload failures %d%s" % (
-                    rate, self.up.stats["posted"], self.up.stats["dropped"],
-                    self.up.stats["post_failed"],
-                    "; forward " + self.forward_summary() if self.forward else ""))
+                upload = (", posted %d, dropped %d, upload failures %d" % (
+                    self.up.stats["posted"], self.up.stats["dropped"], self.up.stats["post_failed"])
+                    if getattr(self.up, "uploads", True) else "")
+                self.say("received %.1f/s%s%s" % (
+                    rate, upload, "; forward " + self.forward_summary() if self.forward else ""))
                 rx_mark = (now, self.stats["received"])
                 next_status = now + STATUS_EVERY_S
         stop.set()
@@ -2315,23 +2324,35 @@ def _hostport(value):
 
 
 def _start_dashboard(args, up, sender):
-    """The dashboard's feed and server, or (None, None) when it is off or cannot serve."""
+    """The dashboard's feed and its servers, or (None, []) when it is off or cannot serve.
+    On the LAN it binds the interface that reaches the console plus loopback, or every
+    interface while that interface is unknown."""
     if args.no_dashboard:
-        return None, None
+        return None, []
     feed = DashboardFeed(up)
+    servers = []
     try:
         if args.dashboard_lan:
-            server = DashboardServer(feed, "0.0.0.0", args.dashboard_port, token=secrets.token_urlsafe(16),
-                                     address=args.bind or default_bind(args.console))
+            lan = args.bind or default_bind(args.console)
+            known = lan and lan != "0.0.0.0" and not lan.startswith("127.")
+            servers.append(DashboardServer(feed, lan if known else "0.0.0.0", args.dashboard_port,
+                                           token=secrets.token_urlsafe(16), address=lan))
+            if known:
+                servers.append(DashboardServer(feed, port=servers[0].server_address[1]))
         else:
-            server = DashboardServer(feed, port=args.dashboard_port)
+            servers.append(DashboardServer(feed, port=args.dashboard_port))
     except OSError as exc:
+        for server in servers:
+            server.close()
         _say("dashboard off: cannot serve on port %d (%s)" % (args.dashboard_port, exc))
-        return None, None
+        return None, []
     feed.start()
     sender.dash = feed
-    _say("dashboard: " + server.start())
-    return feed, server
+    urls = [server.start() for server in servers]
+    _say("dashboard: http://127.0.0.1:%d/" % servers[-1].server_address[1])
+    if args.dashboard_lan:
+        _say("dashboard on the network: " + urls[0])
+    return feed, servers
 
 
 def main(argv=None):
@@ -2411,7 +2432,7 @@ def main(argv=None):
             return 1
         finally:
             sender.close()
-    feed, server = _start_dashboard(args, up, sender)
+    feed, servers = _start_dashboard(args, up, sender)
     stop = threading.Event()
     poster = None
     if practice:
@@ -2432,7 +2453,7 @@ def main(argv=None):
         except KeyboardInterrupt:
             pass  # a second Ctrl+C skips the flush
     finally:
-        if server is not None:
+        for server in servers:
             server.close()
         if feed is not None:
             feed.stop()
