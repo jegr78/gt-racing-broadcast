@@ -327,6 +327,39 @@ def t_after_the_leaders_flag_a_quiet_car_raises_nothing():
             h.close()
 
 
+def t_a_red_flag_is_one_event_and_takes_over_the_crashs_suspicions():
+    with tempfile.TemporaryDirectory() as d:
+        h = _Rec(d)
+        try:
+            h.rec.observe(_st(rows=[_srow("7", quiet_s=6.0), _srow("8", quiet_s=6.0), _srow("9", quiet_s=0.5)]), {}, 1000.0)
+            h.rec.observe(_st(rows=[_srow("6", quiet_s=6.0)]), {}, 1100.0)        # 6 goes quiet later
+            assert sorted(e["entry"] for e in _events(h)) == ["6", "7", "8"]
+            red = {"mode": "keep", "silent_wall": 1094.0, "silent_at": 94.0}
+            h.rec.observe(_st(rows=[], red_flag=red), {}, 1120.0)
+            evs = {e.get("entry"): e for e in _events(h)}
+            flag = evs[None]
+            assert (flag["kind"], flag["state"], flag["last_packet"]) == ("red_flag", "red_flag", 1094.0), flag
+            assert evs["6"]["red_flag_event"] == flag["id"] and evs["6"]["state"] == "suspected", \
+                f"a suspicion of the crash points to the red flag and stays decidable: {evs['6']}"
+            assert evs["7"].get("red_flag_event") is None, "gone 100 s before the crash: a DC of its own"
+            h.rec.observe(_st(rows=[], red_flag=dict(red, silent_wall=1097.0)), {}, 1125.0)   # the wall clock stepped
+            assert len([e for e in _events(h) if e.get("kind") == "red_flag"]) == 1, \
+                "a second RED FLAG press in the same stoppage is the same event"
+            try:
+                h.rec.decide("rc:A", flag["id"], "confirm")
+            except ValueError:
+                pass  # refused, as it should be
+            else:
+                raise AssertionError("a red flag takes no decision")
+            assert h.rec.decide("rc:A", evs["6"]["id"], "confirm")["state"] == "confirmed"
+            h.rec.observe(_st(rows=[]), {}, 1200.0)
+            assert [e for e in _events(h) if e.get("kind") == "red_flag"][0]["released_at"] == 1200.0
+            h.rec.observe(_st(rows=[], red_flag=dict(red, silent_at=300.0, silent_wall=1300.0)), {}, 1300.0)
+            assert len([e for e in _events(h) if e.get("kind") == "red_flag"]) == 2, "a new red flag is a new event"
+        finally:
+            h.close()
+
+
 def t_short_silence_raises_nothing():
     with tempfile.TemporaryDirectory() as d:
         h = _Rec(d)
@@ -420,12 +453,104 @@ def t_retired_and_senderless_cars_raise_nothing():
             h.close()
 
 
+def t_a_second_crash_before_the_release_is_an_event_of_its_own():
+    with tempfile.TemporaryDirectory() as d:
+        h = _Rec(d)
+        try:
+            h.rec.observe(_st(rows=[], red_flag={"mode": "keep", "silent_wall": 990.0, "silent_at": 90.0}), {}, 1000.0)
+            h.rec.observe(_st(rows=[], red_flag={"mode": "keep", "silent_wall": 1490.0, "silent_at": 590.0}), {}, 1500.0)
+            flags = sorted((e for e in _events(h) if e.get("kind") == "red_flag"), key=lambda e: e["id"])
+            assert [f["last_packet"] for f in flags] == [990.0, 1490.0], f"each crash dated by its silence: {flags}"
+            assert flags[0]["released_at"] == 1500.0 and flags[1].get("released_at") is None, flags
+        finally:
+            h.close()
+
+
+def t_a_folded_car_still_quiet_after_the_release_is_the_same_suspicion():
+    with tempfile.TemporaryDirectory() as d:
+        h = _Rec(d)
+        try:
+            h.rec.observe(_st(rows=[_srow("7", quiet_s=6.0)]), {}, 1000.0)
+            h.rec.observe(_st(rows=[_srow("7", quiet_s=26.0)],
+                              red_flag={"mode": "keep", "silent_wall": 1010.0, "silent_at": 10.0}), {}, 1020.0)
+            h.rec.observe(_st(rows=[_srow("7", quiet_s=46.0)]), {}, 1040.0)        # released, 7 still quiet
+            evs = [e for e in _events(h) if e.get("entry") == "7"]
+            assert len(evs) == 1 and evs[0]["state"] == "suspected" and evs[0]["red_flag_event"] is not None, \
+                f"one silence, one decidable event: {evs}"
+        finally:
+            h.close()
+
+
+def t_a_red_flag_open_at_a_relay_restart_ends_by_the_restart():
+    with tempfile.TemporaryDirectory() as d:
+        h = _Rec(d)
+        try:
+            h.rec.observe(_st(rows=[], red_flag={"mode": "keep", "silent_wall": 990.0, "silent_at": 90.0}), {}, 1000.0)
+            rec = h.reopen()
+            rec.observe(_st(rows=[]), {}, 1100.0)
+            flag = [e for e in rec.status()["events"] if e.get("kind") == "red_flag"][0]
+            assert flag["ended_by"] == "relay restart", flag
+        finally:
+            h.close()
+
+
+def t_a_race_reset_ends_an_open_red_flag_as_a_reset():
+    with tempfile.TemporaryDirectory() as d:
+        h = _Rec(d)
+        try:
+            h.rec.observe(_st(rows=[], red_flag={"mode": "keep", "silent_wall": 990.0, "silent_at": 90.0}), {}, 1000.0)
+            h.rec.new_race(1050.0)
+            flag = [e for e in _events(h) if e.get("kind") == "red_flag"][0]
+            assert flag["ended_by"] == "race reset", flag
+        finally:
+            h.close()
+
+
+def t_the_fold_takes_only_cars_quiet_within_the_window():
+    with tempfile.TemporaryDirectory() as d:
+        h = _Rec(d)
+        try:
+            h.rec.observe(_st(rows=[_srow("E", quiet_s=6.0)]), {}, 700.0)
+            h.rec.observe(_st(rows=[_srow("T", quiet_s=6.0)]), {}, 990.0)
+            h.rec.observe(_st(rows=[], red_flag={"mode": "keep", "silent_wall": 1000.0, "silent_at": 100.0}), {}, 1000.0)
+            linked = {e.get("entry"): e.get("red_flag_event") is not None for e in _events(h) if e.get("entry")}
+            assert linked == {"E": False, "T": True}, f"a car quiet long before the crash stays its own DC: {linked}"
+        finally:
+            h.close()
+
+
+def t_a_new_crash_with_the_recording_stopped_keeps_the_open_flag_and_its_cars():
+    with tempfile.TemporaryDirectory() as d:
+        h = _Rec(d)
+        try:
+            h.rec.observe(_st(rows=[_srow("7", quiet_s=6.0)]), {}, 1000.0)
+            h.rec.observe(_st(rows=[_srow("7", quiet_s=16.0)], red_flag={"mode": "keep", "silent_wall": 1005.0, "silent_at": 5.0}), {}, 1010.0)
+            h.rec.stop("rc:A")
+            h.rec.observe(_st(rows=[_srow("7", quiet_s=506.0)], red_flag={"mode": "keep", "silent_wall": 1490.0, "silent_at": 490.0}), {}, 1500.0)
+            flag = [e for e in _events(h) if e.get("kind") == "red_flag"]
+            assert len(flag) == 1 and flag[0].get("released_at") is None, f"the open flag still holds 7: {flag}"
+        finally:
+            h.close()
+
+
+def t_a_red_flag_outside_a_recording_leaves_no_event():
+    with tempfile.TemporaryDirectory() as d:
+        h = _Rec(d)
+        try:
+            h.rec.observe(_st(rows=[]), {}, 890.0)
+            h.rec.stop("rc:A")
+            h.rec.observe(_st(rows=[], red_flag={"mode": "keep", "silent_wall": 990.0}), {}, 1000.0)
+            assert _events(h) == [], "nothing is recorded while the recording is stopped"
+        finally:
+            h.close()
+
+
 def t_red_flag_raises_nothing():
     with tempfile.TemporaryDirectory() as d:
         h = _Rec(d)
         try:
             h.rec.observe(_st(rows=[_srow("7", quiet_s=9.0)], red_flag={"at": 1}), {}, 1000.0)
-            assert _events(h) == []
+            assert [e.get("kind") for e in _events(h)] == ["red_flag"], "only the red flag's own event"
         finally:
             h.close()
 
@@ -803,7 +928,6 @@ def t_a_single_class_recording_stays_as_before():
             assert len(rows[1]) == len(rr.CSV_HEADER), rows[1]
         finally:
             h.close()
-
 
 
 def t_a_recording_with_one_class_sample_carries_the_class_columns():

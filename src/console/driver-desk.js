@@ -124,7 +124,8 @@
                  driver_approve: "driver approved", driver_correct: "driver corrected",
                  driver_reject: "driver rejected", driver_reject_pending: "all waiting drivers rejected"};
   var EVENT_STATES = {suspected: ["Suspected DC", "bad"], dropout: ["Dropout", "amb"],
-                      confirmed: ["Confirmed DC", "bad"], dismissed: ["Dismissed", ""]};
+                      confirmed: ["Confirmed DC", "bad"], dismissed: ["Dismissed", ""],
+                      red_flag: ["Red flag", "bad"]};
   var OFFSETS = [5, 10, 15, 20, 30];
   var SOUND_KEY = "racecast.desk.dcSound";
   function loadSound() { try { return localStorage.getItem(SOUND_KEY) === "1"; } catch (e) { return false; } }
@@ -415,12 +416,18 @@
   function remember(seen, race, rec, reqs) {
     return {race: race || seen.race, rec: rec || seen.rec, reqs: reqs || seen.reqs};
   }
+  // A suspicion of a crash is no open disconnect while a red flag is out.
+  function crashHeld(ev, race) {
+    return !!(race && race.red_flag) && ev.red_flag_event != null;
+  }
+
   // What the page's navigation marks: requests waiting, open disconnects, a stale relay.
   function deskState(race, rec, reqs, stale) {
     var r = race || {};
+    var events = (rec && rec.events) || [];
     return {waiting: requestRows(reqs && reqs.requests).filter(function (q) { return q.status === "pending"; }).length,
-            events: ((rec && rec.events) || []).filter(function (ev) {
-              return ev.state === "suspected" || ev.state === "dropout"; }).length,
+            events: events.filter(function (ev) {
+              return (ev.state === "suspected" || ev.state === "dropout") && !crashHeld(ev, race); }).length,
             mode: r.mode || "race", red: !!r.red_flag, dashboard: !!(r.settings && r.settings.visible),
             gaps: !!(rec && ((rec.dropped || 0) + (rec.failed || 0))), stale: !!stale};
   }
@@ -591,7 +598,7 @@
           miss.length > 0, "live");
     });
     var restart = el("select", {"aria-label": "Restart after the red flag"},
-                     [opt("keep", "Restart: keep gaps"), opt("neutralise", "Restart: neutralise")]);
+                     [opt("keep", "Restart: staggered release"), opt("neutralise", "Restart: release together")]);
     restart.addEventListener("change", function () {
       act("/drivers/race/restart-mode", {mode: restart.value}, "Restart mode set");
     });
@@ -781,7 +788,7 @@
         o.start(t0); o.stop(t0 + 0.25);
       } catch (e) { /* no audio device */ }
     }
-    var evEmpty = el("tr", {}, [el("td", {colspan: "3", cls: "muted", text: "No disconnects."})]);
+    var evEmpty = el("tr", {}, [el("td", {colspan: "3", cls: "muted", text: "No disconnects or red flags."})]);
     var evRows = Object.create(null);   // keyed by event id: an open offset choice survives the poll
     var evSeen = null;                  // ids seen so far; null until the first poll seeds it
     var suspected = Object.create(null);
@@ -806,7 +813,7 @@
       return evRows[id] = {tr: tr, who: who, what: what, confirm: confirm, dismiss: dismiss, ev: ev};
     }
     // Returns true when the set of suspected entries changed, so the race table re-marks them.
-    function renderRecording(rec) {
+    function renderRecording(rec, race) {
       var before = Object.keys(suspected).sort().join("\n");
       suspected = Object.create(null);
       var running = !!(rec && rec.running);
@@ -830,7 +837,7 @@
         var r = evRows[ev.id] || evRow(ev);
         r.ev = ev;
         var undecided = ev.state === "suspected" || ev.state === "dropout";
-        if (undecided) open++;
+        if (undecided && !crashHeld(ev, race)) open++;
         if (ev.state === "suspected" && !ev.reset_at) {
           suspected[ev.entry] = true;
           if (evSeen && !evSeen[ev.id]) fresh = true;
@@ -838,12 +845,16 @@
         var st = EVENT_STATES[ev.state] || [String(ev.state), ""];
         var label = ev.state === "dropout" && typeof ev.dropout_s === "number"
           ? "Dropout, " + Math.round(ev.dropout_s) + " s" : st[0];
-        r.who.replaceChildren(el("div", {text: ev.entry}), el("div", {cls: "muted", text: fitName(ev.driver, NAME_LIST_MAX)}));
+        var flag = ev.kind === "red_flag";
+        r.who.replaceChildren(el("div", {text: flag ? "RED FLAG" : ev.entry}),
+          el("div", {cls: "muted", text: flag ? "Lobby silent" : fitName(ev.driver, NAME_LIST_MAX)}));
         r.what.replaceChildren.apply(r.what, [el("span", {cls: "pill " + st[1], text: label}),
-          el("div", {cls: "muted", text: "Last packet " + new Date(ev.last_packet * 1000).toLocaleTimeString()}),
+          el("div", {cls: "muted", text: (flag ? "Silent since " : "Last packet ") +
+            (typeof ev.last_packet === "number" ? new Date(ev.last_packet * 1000).toLocaleTimeString() : "-")}),
+          !flag && ev.red_flag_event != null ? el("div", {cls: "muted", text: "Part of the red flag"}) : null,
           ev.decided_by ? el("div", {cls: "muted", text: "by " + ev.decided_by}) : null,
           ev.reset_at ? el("div", {cls: "muted", text: "Before the race reset"}) : null].filter(Boolean));
-        r.confirm.hidden = r.dismiss.hidden = !undecided;
+        r.confirm.hidden = r.dismiss.hidden = !undecided || flag;
         return ev.id;
       });
       evSeen = Object.create(null);
@@ -1249,7 +1260,7 @@
       release.hidden = !red;
       redBanner.hidden = !red;
       redBanner.textContent = red ? "Red flag: each car continues from its anchor when it leaves the box of the restart lobby (" +
-        (red.mode === "neutralise" ? "neutralised" : "gaps kept") + ")." : "";
+        (red.mode === "neutralise" ? "release together" : "staggered release") + ")." : "";
       var la = r.last_action;
       lastChange.textContent = la ? "Last change: " + (ACTIONS[la.action] || la.action) +
         (la.who === "race" ? "" : " by " + la.who) + " at " + new Date(la.ts * 1000).toLocaleTimeString() : "";
@@ -1452,8 +1463,10 @@
       markStale(!!r);
       if (r) renderRace(r);
       if (r && map) map.sync(r.track || null).then(function () { map.draw(mapCars(r), {byPlace: r.mode === "qualifying"}); });
+      // Under the red flag the map hides: the lobby is down and its dots would only stand.
+      if (r && mapSvg) (mapSvg.closest(".mapcard") || mapSvg).style.display = r.red_flag ? "none" : "";
       var rec = await recCall;
-      if (renderRecording(rec) && r) renderRace(r);
+      if (renderRecording(rec, r || (seen && seen.race)) && r) renderRace(r);
       var rd = await call("/drivers/readiness", undefined, true);
       if (rd) renderSenders(rd);
       var rq = await reqCall;

@@ -6412,7 +6412,7 @@ def _race_line(s):
               else "by lap count (no count set yet)" if s["finish_mode"] == "laps"
               else "by time: Final lap ends it")
     return (f"Driver race: formation lap {'on' if s['formation'] else 'off'}, finish {finish}, "
-            f"red flag restart {'keeps the gaps' if s.get('restart', 'keep') == 'keep' else 'neutralises'}, "
+            f"red flag restart {'staggered release' if s.get('restart', 'keep') == 'keep' else 'release together'}, "
             f"a new lap shows {s.get('last_lap_s', 5)} s on the tower")
 
 
@@ -6431,8 +6431,9 @@ def event_race_cmd(rest):
     mode.add_argument("--time", action="store_true",
                       help="timed race: Race Control or the director triggers Final lap")
     parser.add_argument("--restart", choices=("keep", "neutralise"),
-                        help="league default after a red flag: keep the gaps or neutralise "
-                             "them (saved in the profile)")
+                        help="league default after a red flag: keep = staggered release (each car "
+                             "its gap after the leader), neutralise = release together (saved in "
+                             "the profile)")
     parser.add_argument("--last-lap-seconds", type=int, metavar="N",
                         help="how long the OBS tower shows a car's new lap time, 1 to 30 "
                              "(saved in the profile)")

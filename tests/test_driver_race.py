@@ -449,7 +449,6 @@ def t_the_dashboard_payload_is_an_allowlist_with_roster_details():
         assert leak not in flat, f"{leak} must not reach viewers"
 
 
-
 def t_the_dashboard_says_whether_the_clock_runs_and_how_much_it_is_delayed():
     ctx = {"roster": ROSTER, "stint": "Stint 1", "remaining": 600, "remaining_running": True, "mode": "race"}
     svc, clock, _path = _dash_service(ctx)
@@ -1104,6 +1103,93 @@ def t_tick_records_in_race_mode_only():
     assert svc.recording_csv()[0][0] == "time_utc"
 
 
+def t_under_the_red_flag_viewers_get_positions_only_and_the_desks_the_gaps():
+    from test_race_distance import Car, L, _drive
+    svc, clock, _path, _league = _ctl()
+    race = svc._current()
+    a, b = Car(race, "A", "a", L - 15), Car(race, "B", "b", L - 115)
+    clock[0] = _drive(race, [a, b], [50, 50], 0.0, 40) + 10
+    svc.red_flag("rc:Anna")
+    svc._shown_lap = lambda *_a: {"entry": "A", "ms": 102300}       # a fastest lap is set
+    view = svc._viewer({"roster": {}})
+    rows = {r["entry"]: r for r in view["entries"]}
+    assert view["red_flag"] and [r["entry"] for r in view["entries"]] == ["A", "B"], view
+    for r in rows.values():
+        assert all(r[k] is None for k in ("gap_s", "interval_s", "last_lap_ms", "fuel_l", "compound", "x", "z")) \
+            and r["status"] == "red_flag" and r["lapped"] == 0, f"positions only on air: {r}"
+    assert view["fastest"] is None, "no lap time on air under the red flag"
+    desk = {e["entry"]: e for e in svc.standings()["entries"]}
+    assert desk["B"]["gap_time_s"] is not None, f"the desks keep the frozen gap: {desk['B']}"
+    pub = dr.public_view(view)
+    assert all(r.get("gap_s") is None and r.get("fuel_l") is None for r in pub["entries"]), pub["entries"]
+
+
+def t_under_the_red_flag_a_slot_without_a_sender_shows_no_gaps_either():
+    from test_race_distance import Car, L, _drive
+    svc, clock, _path, _league = _ctl()
+    race = svc._current()
+    a, b = Car(race, "A", "a", L - 15), Car(race, "B", "b", L - 115)
+    clock[0] = _drive(race, [a, b], [50, 50], 0.0, 40) + 10
+    svc.red_flag("rc:Anna")
+    real = race.standings
+
+    def standings(now):
+        st = real(now)
+        st["entries"][1] = dict(st["entries"][1], status="no_sender", gap_s=2.0, interval_s=2.0)
+        return st
+    race.standings = standings
+    row = svc._viewer({"roster": {}})["entries"][1]
+    assert row["status"] == "no_sender" and row["gap_s"] is None and row["interval_s"] is None, row
+
+
+def t_under_the_red_flag_a_classified_car_keeps_its_result_and_a_dnf_its_tyre_goes():
+    from test_race_distance import Car, L, _drive
+    svc, clock, _path, _league = _ctl()
+    race = svc._current()
+    a, b = Car(race, "A", "a", L - 15), Car(race, "B", "b", L - 115)
+    clock[0] = _drive(race, [a, b], [50, 50], 0.0, 40) + 10
+    real = race.standings
+
+    def standings(now):
+        st = real(now)
+        st["entries"][0] = dict(st["entries"][0], finished=True, gap_s=0.0)
+        st["entries"][1] = dict(st["entries"][1], status="retired", last_lap_ms=101234)
+        return st
+    svc.red_flag("rc:Anna")
+    race.standings = standings
+    rows = svc._viewer({"roster": {}})["entries"]
+    assert rows[0]["finished"] and rows[0]["gap_s"] == 0.0 and rows[0]["status"] != "red_flag", rows[0]
+    assert rows[1]["status"] == "retired" and rows[1]["last_lap_ms"] is None and rows[1]["compound"] is None, rows[1]
+    race.best_laps = lambda: {"A": 62700, "B": 62800}                  # both drove a best lap
+    svc.tick()
+    live = svc.live()["entries"]
+    assert live[1]["best_ms"] is None, f"the league's live state gets the order only too: {live[1]}"
+
+
+def t_tick_hands_the_recording_a_red_flag_dated_by_the_silence():
+    svc, wall, _d = _recording_service()
+    svc.recording_start("pit")
+    wall[0] += 2
+    svc.red_flag("rc:Anna")
+    wall[0] += 1
+    svc.tick()
+    flags = [e for e in svc.recording_status()["events"] if e.get("kind") == "red_flag"]
+    assert len(flags) == 1 and flags[0]["last_packet"] == svc.standings()["red_flag"]["silent_wall"] \
+        and flags[0]["last_packet"] is not None, f"the event the desk shows is dated by the silence: {flags}"
+
+
+def t_under_the_red_flag_a_confirmed_dc_keeps_its_label():
+    svc, wall, _d = _recording_service()
+    svc.recording_start("pit")
+    rec = svc._recorder()
+    rec._events[1] = {"id": 1, "entry": "A", "state": "confirmed"}
+    rec._silent["A"] = 1
+    wall[0] += 10
+    svc.red_flag("rc:Anna")
+    svc.tick()
+    row = svc.dashboard()["entries"][0]
+    assert row["status"] == "dc" and row["gap_s"] is None, f"DC stays DC, the gaps still go: {row}"
+
 
 def t_a_confirmed_disconnect_reads_dc_on_the_dashboard_until_data_returns():
     svc, wall, _d = _recording_service()
@@ -1666,7 +1752,6 @@ def t_a_bad_name_in_the_actions_file_is_dropped():
                                       {"entry": "X", "driver": "", "name": "Kim Berg"}], \
         f"names saved under the old 32 character rule stay: {st['driver_overrides']}"
     json.dumps(st, ensure_ascii=False).encode("utf-8")
-
 
 
 def t_an_entry_with_a_lone_surrogate_is_refused_by_every_action():

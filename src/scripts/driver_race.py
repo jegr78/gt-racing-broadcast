@@ -329,6 +329,8 @@ _PUBLIC_ROW = ("pos", "entry", "number", "driver", "team", "color", "text_color"
                "last_lap_ms", "finished", "best_ms", "gap_ms", "interval_ms", "class_gap_ms",
                "class_interval_ms", "compound", "fuel_l", "brand", "brand_name", "class_color") + _CLASS_ROW
 _PUBLIC_LAP = ("entry", "driver", "team", "ms")
+_RED_FLAG_HIDDEN = ("gap_s", "interval_s", "last_lap_ms", "fuel_l", "compound", "x", "z",
+                    "class_gap_s", "class_interval_s", "class_lapped")
 
 
 # The pages' own colour rule: a hex colour, rgb/rgba numbers or a colour name.
@@ -864,16 +866,29 @@ class Service:
             row["compound"] = (compounds.get(r["entry"]) or {}).get("code")
             rows.append(row)
         self._mark_dc(rows)
+        if st["red_flag"] is not None:
+            for row in rows:
+                if row.get("finished"):
+                    continue                       # a classified car keeps its result
+                if row["status"] == "retired":
+                    row["last_lap_ms"] = row["compound"] = None
+                    continue
+                # Under the red flag viewers get the order only; the desks keep the frozen gaps.
+                row.update({k: None for k in _RED_FLAG_HIDDEN if k in row})
+                row["lapped"] = 0
+                if row["status"] not in ("dc", "no_sender"):   # a confirmed DC and a silent slot keep their label
+                    row["status"] = "red_flag"
+        red = st["red_flag"] is not None               # no lap time on air under the red flag
         fl = race.fastest
         out.update({
             "state": st["state"], "red_flag": st["red_flag"] is not None, "lap": st["lap"],
             "lobby_lap": st["lobby_lap"], "multi_lobby": bool(race.multi_lobby),
-            "fastest": self._shown_lap(race, fl, roster),
+            "fastest": None if red else self._shown_lap(race, fl, roster),
             "classes": [{"name": name, "color": colors.get(name, ""),
                          "lap": st["class_lap"][name],
                          "laps": st["class_count"][name],
                          "lobby_lap": st["class_lobby_lap"][name],
-                         "fastest": self._shown_lap(race, race.fastest_by_class.get(name), roster)}
+                         "fastest": None if red else self._shown_lap(race, race.fastest_by_class.get(name), roster)}
                         for name in st["classes"]],
             "entries": rows})
         return out
@@ -935,14 +950,18 @@ class Service:
             fl, team=(roster.get(fl["entry"]) or {}).get("cupTeam") or "",
             driver=race.display_name(fl["entry"], fl["driver"]))
 
+    def _confirmed_dc(self):
+        """The entries whose quiet Race Control confirmed as a disconnect; none on a recorder failure."""
+        try:
+            return self._rec.confirmed_silent() if self._rec is not None else set()
+        except Exception:
+            return set()
+
     def _mark_dc(self, rows):
         """A quiet car whose disconnect Race Control confirmed reads "dc" instead of
         "no_data" and leaves the track map until it sends again. A recorder failure only
         costs the label, never the tick."""
-        try:
-            dc = self._rec.confirmed_silent() if self._rec is not None else set()
-        except Exception:
-            return
+        dc = self._confirmed_dc()
         for row in rows:
             if row.get("status") == "no_data" and row.get("entry") in dc:
                 row["status"] = "dc"
@@ -990,6 +1009,7 @@ class Service:
             epoch = self._event_epoch
         if recording:
             self._mark_dc(standings["entries"])
+            self._wall_red(standings)
             self._observe(standings, snap.get("classes"), generation=generation, epoch=epoch)
         self.save_fastest()
 
@@ -998,6 +1018,13 @@ class Service:
         self._rec_allowed = True
         if self._recording_dir and self._enabled():
             self._guarded(self._recorder)
+
+    def _wall_red(self, standings):
+        """Add `silent_wall`, when the lobby went silent in wall time, to the red flag of
+        `standings`: the desks and the recording speak wall time, the race its own clock."""
+        red = standings.get("red_flag")
+        if red and red.get("silent_at") is not None:
+            red["silent_wall"] = round(red["silent_at"] + self._wall() - self._clock(), 1)
 
     def _observe(self, standings, classes=None, generation=None, epoch=None):
         """Feed the recorder; a recording failure never stops the tick. Standings read
@@ -1198,6 +1225,7 @@ class Service:
                     ctx, race, ctx.get("roster") or {}, _saved_compounds(_actions_path_for(self._path)))
             pick_id = self._race_pick
         self._mark_dc(out["entries"])
+        self._wall_red(out)
         out.update(settings=read_settings(self._path), track=pick_id,
                    compounds=_saved_compounds(_actions_path_for(self._path)),
                    driver_overrides=_override_list(_saved_overrides(_actions_path_for(self._path))),
@@ -1226,7 +1254,9 @@ class Service:
                 return snap
             best = self._current().best_laps()
             fastest = self._race.fastest
-        return dict(snap, entries=[dict(r, best_ms=_best_lap(best, fastest, r["entry"]))
+        held = bool(snap.get("red_flag"))          # the order only under the red flag, here too
+        return dict(snap, entries=[dict(r, best_ms=None if held and not r.get("finished")
+                                        else _best_lap(best, fastest, r["entry"]))
                                    for r in snap.get("entries") or ()])
 
     def race_state(self):

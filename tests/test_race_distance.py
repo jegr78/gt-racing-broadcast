@@ -1619,6 +1619,20 @@ def t_red_flag_anchors_and_each_car_continues_from_its_anchor():
     assert race.standings(t)["red_flag"] is None
 
 
+def t_under_the_red_flag_the_desk_keeps_each_cars_frozen_gap():
+    race = rd.Race(TRACE, formation=False)
+    a, b, c = Car(race, "A", "a", L - 15), Car(race, "B", "b", L - 115), Car(race, "C", "c", L - 400)
+    t = _drive(race, [a, b, c], [50, 50, 50], 0.0, 40)
+    t = _drive(race, [a, b], [50, 50], t, 8)                       # C dropped before the crash
+    race.red_flag(t + 10, "keep")
+    rows = {r["entry"]: r for r in race.standings(t + 60)["entries"]}
+    def near(v, want, tol):
+        return isinstance(v, float) and abs(v - want) < tol
+    assert near(rows["B"]["gap_time_s"], 2.0, 0.2), f"B's release delay is its frozen gap: {rows['B']}"
+    assert near(rows["C"]["gap_time_s"], 7.7, 0.3), f"a DC car's computed rejoin time: {rows['C']}"
+    assert near(rows["C"]["interval_time_s"], 5.7, 0.3), rows["C"]
+
+
 def t_a_box_stop_in_the_old_lobby_is_no_restart():
     race = rd.Race(TRACE, formation=False)
     a = Car(race, "A", "a", L - 15)
@@ -2768,7 +2782,6 @@ def t_a_quiet_car_ahead_gives_no_exact_gap():
     assert row["gap_s"] is not None, f"gap_s keeps its meaning: {row}"
 
 
-
 def _quiet_c(seconds=1.0, **kw):
     """A, B, C and D at 40 m/s, C one second behind B; C's sender stops and Race
     Control puts it `seconds` behind B."""
@@ -2778,7 +2791,6 @@ def _quiet_c(seconds=1.0, **kw):
     t = _drive(race, [a, b, d], [40, 40, 40], t, rd.NO_DATA_S + 1)
     race.estimate("C", "B", seconds, t)
     return race, (a, b, c, d), t
-
 
 
 def t_an_estimated_car_moves_on_the_map_with_its_reference():
@@ -2860,7 +2872,6 @@ def t_an_estimate_holds_under_a_red_flag_and_after_the_flag():
         raise AssertionError("no estimate is set after the flag")
     except ValueError:
         pass  # expected
-
 
 
 def t_an_estimate_behind_follows_racing_time_across_a_keep_restart():

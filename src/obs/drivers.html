@@ -376,7 +376,7 @@
       : lap.leader ? "LAP " + lap.leader + count : "";
     const fl = d.fastest;
     const list = d.classes || [];
-    noteLaps(d.entries || []);
+    if (!d.red_flag) noteLaps(d.entries || []);   // the flag hides lap times: none reads as new after it
     const book = pages(d.entries || [], list, towerRows());
     const page = book[book.length > 1 ? Math.floor(Date.now() / (CYCLE_MS * PHASES.length)) % book.length : 0];
     let inGroup = 0;

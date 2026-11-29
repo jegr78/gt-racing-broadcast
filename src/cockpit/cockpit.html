@@ -1019,9 +1019,10 @@ function timingTyre(e) {
   return {node: s};
 }
 // The track map from the same delayed answer as the table, in qualifying the rows by best lap.
-let timingMapView = null;
+let timingMapView = null, mapRed = false;
 function drawTimingMap(d) {
   if (!window.TrackMap) return;
+  mapRed = !!d.red_flag;          // under the red flag the map hides, as on air
   timingMapView = timingMapView || TrackMap.create($('timingMap'));
   const cars = (d.mode === 'qualifying' ? d.qualifying : d.entries) || [];
   timingMapView.sync(d.track || null).then(function () {
@@ -1033,7 +1034,7 @@ const MAP_KEY = 'cockpit_track_map';
 let mapWanted = false;
 try { mapWanted = localStorage.getItem(MAP_KEY) === '1'; } catch (e) { /* private mode */ }
 function applyMap() {
-  const line = $('timingMap').children.length > 0;
+  const line = $('timingMap').children.length > 0 && !mapRed;
   const on = line && mapWanted;
   $('mapToggle').hidden = !line;
   $('mapToggle').textContent = on ? 'Hide map' : 'Map';

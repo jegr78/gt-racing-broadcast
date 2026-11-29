@@ -549,7 +549,8 @@
     $("feed").hidden = false;
   }
   function activity(d) {
-    const now = {fl: d.fastest ? d.fastest.entry + "|" + d.fastest.ms : "", red: !!d.red_flag,
+    // The red flag hides the fastest lap; it is no news when it shows again after the flag.
+    const now = {fl: d.red_flag && seen ? seen.fl : d.fastest ? d.fastest.entry + "|" + d.fastest.ms : "", red: !!d.red_flag,
                  done: (d.entries || []).filter(function (e) { return e.finished; }).length};
     if (seen) {
       if (now.fl && now.fl !== seen.fl) note("Fastest lap " + lapTime(d.fastest.ms) + ": " + d.fastest.driver);
