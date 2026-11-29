@@ -1110,6 +1110,7 @@ def t_under_the_red_flag_viewers_get_positions_only_and_the_desks_the_gaps():
     a, b = Car(race, "A", "a", L - 15), Car(race, "B", "b", L - 115)
     clock[0] = _drive(race, [a, b], [50, 50], 0.0, 40) + 10
     svc.red_flag("rc:Anna")
+    svc._shown_lap = lambda *_a: {"entry": "A", "ms": 102300}       # a fastest lap is set
     view = svc._viewer({"roster": {}})
     rows = {r["entry"]: r for r in view["entries"]}
     assert view["red_flag"] and [r["entry"] for r in view["entries"]] == ["A", "B"], view
