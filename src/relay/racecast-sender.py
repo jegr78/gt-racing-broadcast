@@ -20,6 +20,13 @@ Modes:
   --check     test heartbeat, receive and upload for 12 s, send no telemetry, then
               print OK or FAIL (exit code 0 or 1); run it before the session
 
+The sender also shows your own telemetry as a dashboard at http://127.0.0.1:33780/,
+read from the packets on this device only; nothing of it goes to the relay.
+  --dashboard-lan   serve it to a phone or tablet on the network; the URL carries a token
+  --dashboard-port  another port for the page
+  --no-dashboard    serve no page
+Without --url and --code the sender runs the dashboard alone, for practice.
+
 A firewall that filters inbound UDP must allow 33740, or the --listen port when
 another device forwards to it with --bind 0.0.0.0. The console sends from a port of
 its own, so the packets do not count as a reply to the heartbeat.
@@ -30,11 +37,14 @@ import argparse
 import base64
 import bisect  # noqa: F401  # the engine copy needs bisect and math in a frozen build
 import collections
+import hmac
 import http.client
+import http.server
 import io
 import json
 import math  # noqa: F401
 import re
+import secrets
 import socket
 import ssl
 import struct
@@ -71,6 +81,9 @@ MAX_POST_MS = 60000
 USER_AGENT = "racecast-sender/" + VERSION
 CONSOLE_HINT = ("start the sender with --console <PlayStation IP>; Settings, Network, Connection status "
                 "on the PlayStation shows it")
+DASH_PORT = 33780
+DASH_STRIDE = 3           # about 20 Hz of GT7's 60
+DASH_STRIDE_BUSY = 12     # while the upload queue holds more than one batch
 ROUTE_PROBE = "192.0.2.1"   # TEST-NET-1: picks the default-route interface, never contacted
 NAME = re.compile(r"[A-Za-z0-9 _.\-]{1,32}\Z")   # the relay accepts these names only
 
@@ -785,6 +798,9 @@ class Uploader:
         with self._lock:
             return len(self._queue)
 
+    def queued(self):
+        return self.pending()
+
     def post_once(self):
         """Post up to MAX_BATCH queued packets; returns the seconds until the next try."""
         with self._lock:
@@ -904,6 +920,180 @@ class Uploader:
             stop.wait(wait)
 
 
+class NullUploader:
+    """Takes the packets of a practice run: nothing is uploaded."""
+
+    def __init__(self):
+        self.stats = dict.fromkeys(("posted", "dropped", "post_failed", "rejected"), 0)
+        self.extra_stats = lambda: {}
+
+    def put(self, packet):
+        pass
+
+    def queued(self):
+        return 0
+
+
+class DashboardFeed:
+    """Decrypts a share of the received packets into the dashboard engine on a worker
+    thread; fewer while the upload queue waits, so the upload always wins."""
+
+    def __init__(self, uploader, clock=time.monotonic):
+        self._up = uploader
+        self._clock = clock
+        self._inbox = collections.deque(maxlen=2)
+        self._wake = threading.Event()
+        self._stop = threading.Event()
+        self._lock = threading.Lock()
+        self._engine = gt7_dash_engine.DashEngine()
+        self._fed = False
+        self._count = 0
+        self._thread = None
+        self.stride = DASH_STRIDE
+        self.decrypted = 0
+
+    def offer(self, data):
+        self.stride = DASH_STRIDE_BUSY if self._up.queued() > MAX_BATCH else DASH_STRIDE
+        self._count += 1
+        if self._count >= self.stride:
+            self._count = 0
+            self._inbox.append((self._clock(), data))
+            self._wake.set()
+
+    def drain(self):
+        while True:
+            try:
+                now, data = self._inbox.popleft()
+            except IndexError:
+                return
+            self.decrypted += 1
+            try:
+                plain = gt7_crypto.decrypt_packet(data)
+                pkt = gt7_dash_engine.parse(plain) if plain else None
+                if pkt is not None:
+                    with self._lock:
+                        self._engine.update(pkt, now)
+                        self._fed = True
+            except Exception:  # noqa: BLE001  # one odd packet never ends the dashboard
+                pass
+
+    def snapshot(self):
+        with self._lock:
+            return self._engine.snapshot() if self._fed else None
+
+    def _run(self):
+        while not self._stop.is_set():
+            self._wake.wait(0.5)
+            self._wake.clear()
+            self.drain()
+
+    def start(self):
+        self._thread = threading.Thread(target=self._run, name="dashboard", daemon=True)
+        self._thread.start()
+
+    def stop(self):
+        self._stop.set()
+        self._wake.set()
+        if self._thread is not None:
+            self._thread.join(1.0)
+
+
+def _finite(value):
+    if isinstance(value, float):
+        return value if math.isfinite(value) else None
+    if isinstance(value, dict):
+        return {k: _finite(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_finite(v) for v in value]
+    return value
+
+
+def _snapshot_json(snapshot):
+    if snapshot is None:
+        return json.dumps({"ok": False})
+    return json.dumps(dict(_finite(snapshot), ok=True), allow_nan=False)
+
+
+def _lan_url(address, port, token):
+    if not address or address == "0.0.0.0" or address.startswith("127."):
+        address = "<this device's IP>"
+    return "http://%s:%d/?t=%s" % (address, port, token)
+
+
+class _DashboardHandler(http.server.BaseHTTPRequestHandler):
+    timeout = 10
+
+    def log_message(self, *args):
+        pass
+
+    def _send(self, status, ctype, body):
+        self.send_response(status)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Referrer-Policy", "no-referrer")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _allowed(self, query):
+        server = self.server
+        if server.token is not None:
+            given = (urllib.parse.parse_qs(query).get("t") or [""])[0]
+            return hmac.compare_digest(given.encode("utf-8"), server.token.encode("utf-8"))
+        port = server.server_address[1]
+        return self.headers.get("Host") in ("127.0.0.1:%d" % port, "localhost:%d" % port)
+
+    def do_GET(self):
+        path, _, query = self.path.partition("?")
+        if not self._allowed(query):
+            self._send(403, "text/plain; charset=utf-8", b"forbidden")
+        elif path == "/":
+            widgets = "<script>" + TELEMETRY_WIDGETS_JS.replace("</script", "<\\/script") + "</script>"
+            page = DASHBOARD_HTML.replace("<!--WIDGETS-->", widgets)
+            self._send(200, "text/html; charset=utf-8", page.encode("utf-8"))
+        elif path == "/data":
+            body = _snapshot_json(self.server.feed.snapshot())
+            self._send(200, "application/json", body.encode("utf-8"))
+        else:
+            self._send(404, "text/plain; charset=utf-8", b"not found")
+
+
+class DashboardServer(http.server.ThreadingHTTPServer):
+    """The driver's dashboard page and its data: on this device only, or on the LAN with
+    a token in the URL. Binds at construction (OSError when the port is taken)."""
+
+    daemon_threads = True
+    allow_reuse_address = sys.platform != "win32"   # Windows would let a second program share the port
+
+    def __init__(self, feed, host="127.0.0.1", port=DASH_PORT, token=None, address=None):
+        self.feed, self.token, self.address = feed, token, address
+        super().__init__((host, port), _DashboardHandler)
+        self._thread = None
+
+    def server_bind(self):
+        if sys.platform == "win32" and hasattr(socket, "SO_EXCLUSIVEADDRUSE"):
+            self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+        super().server_bind()
+
+    def handle_error(self, request, client_address):
+        if not isinstance(sys.exc_info()[1], OSError):
+            super().handle_error(request, client_address)   # a dropped phone connection is no error
+
+    def start(self):
+        self._thread = threading.Thread(target=self.serve_forever, name="dashboard-http", daemon=True)
+        self._thread.start()
+        port = self.server_address[1]
+        if self.token is not None:
+            return _lan_url(self.address, port, self.token)
+        return "http://127.0.0.1:%d/" % port
+
+    def close(self):
+        if self._thread is not None:
+            self.shutdown()
+        self.server_close()
+
+
 class Sender:
     """Receives the console's packets and hands them to the uploader."""
 
@@ -911,6 +1101,7 @@ class Sender:
                  console_port=CONSOLE_PORT, receive_port=RECEIVE_PORT, say=_say,
                  clock=time.monotonic):
         self.up = uploader
+        self.dash = None
         self.console = console
         self._pinned = console is not None        # --console: never searched again
         self.listen = listen
@@ -1019,6 +1210,8 @@ class Sender:
         self._last_rx = now
         self.stats["received"] += 1
         self.up.put(data)
+        if self.dash is not None:
+            self.dash.offer(data)
         for target, sock in self._fwd.items():
             try:
                 sock.send(data)
@@ -1199,6 +1392,26 @@ def _hostport(value):
     return (host or "127.0.0.1", port)
 
 
+def _start_dashboard(args, up, sender):
+    """The dashboard's feed and server, or (None, None) when it is off or its port is taken."""
+    if args.no_dashboard:
+        return None, None
+    feed = DashboardFeed(up)
+    try:
+        if args.dashboard_lan:
+            server = DashboardServer(feed, "0.0.0.0", args.dashboard_port, token=secrets.token_urlsafe(16),
+                                     address=args.bind or default_bind(args.console))
+        else:
+            server = DashboardServer(feed, port=args.dashboard_port)
+    except OSError as exc:
+        _say("dashboard off: port %d is taken (%s)" % (args.dashboard_port, exc))
+        return None, None
+    feed.start()
+    sender.dash = feed
+    _say("dashboard: " + server.start())
+    return feed, server
+
+
 def main(argv=None):
     for stream in (sys.stdout, sys.stderr):
         try:
@@ -1206,7 +1419,8 @@ def main(argv=None):
         except (AttributeError, ValueError):
             pass  # an older or replaced stream keeps its settings
     parser = argparse.ArgumentParser(description="Send GT7 telemetry to a racecast relay.")
-    parser.add_argument("--url", required=True, help="ingest URL from the invite page")
+    parser.add_argument("--url", help="ingest URL from the invite page; without --url and --code "
+                                      "the sender only serves the dashboard (practice)")
     parser.add_argument("--code", help="your code from the invite page")
     parser.add_argument("--key", help="maintainer probe only: the probe key")
     parser.add_argument("--name", help="maintainer probe only: up to 32 ASCII letters, "
@@ -1226,10 +1440,27 @@ def main(argv=None):
     parser.add_argument("--check", action="store_true",
                         help="test heartbeat, receive and upload for %.0f s (or --duration), "
                              "send no telemetry, print OK or FAIL" % CHECK_S)
+    parser.add_argument("--no-dashboard", action="store_true", help="serve no dashboard page")
+    parser.add_argument("--dashboard-lan", action="store_true",
+                        help="serve the dashboard to other devices on the network, with a token in the URL")
+    parser.add_argument("--dashboard-port", type=int, default=DASH_PORT, metavar="PORT",
+                        help="port of the dashboard page (default %d)" % DASH_PORT)
     args = parser.parse_args(argv)
     if args.listen is not None and args.forward is not None:
         parser.error("--listen and --forward do not combine: the other app already receives")
-    if args.code:
+    if args.no_dashboard and args.dashboard_lan:
+        parser.error("--no-dashboard and --dashboard-lan do not combine")
+    if not 0 <= args.dashboard_port <= 65535:
+        parser.error("--dashboard-port takes a port 0-65535")
+    practice = not (args.url or args.code or args.key or args.name or args.check)
+    if practice:
+        if args.no_dashboard:
+            parser.error("pass --url and --code from the invite page: without them the sender only "
+                         "serves the dashboard, and --no-dashboard turns that off")
+        up = NullUploader()
+    elif not args.url:
+        parser.error("pass --url from the invite page with --code, --key, --name or --check")
+    elif args.code:
         if args.key or args.name:
             parser.error("--code already names you: leave out --key and --name")
         up = Uploader(args.url, code=args.code)
@@ -1258,21 +1489,32 @@ def main(argv=None):
             return 1
         finally:
             sender.close()
+    feed, server = _start_dashboard(args, up, sender)
     stop = threading.Event()
-    poster = threading.Thread(target=up.run, args=(stop,), daemon=True)
-    poster.start()
-    _say("sending %sto %s%s" % ("as %r " % args.name if args.name else "", args.url,
-                                     " (listening, no heartbeat)" if args.listen is not None else ""))
+    poster = None
+    if practice:
+        _say("practice: no upload%s" % (" (listening, no heartbeat)" if args.listen is not None else ""))
+    else:
+        poster = threading.Thread(target=up.run, args=(stop,), daemon=True)
+        poster.start()
+        _say("sending %sto %s%s" % ("as %r " % args.name if args.name else "", args.url,
+                                         " (listening, no heartbeat)" if args.listen is not None else ""))
     try:
-        sender.run(stop, duration=args.duration)
-    except KeyboardInterrupt:
-        stop.set()
-    try:
-        if not flush(up, poster):
-            _say("the last upload still runs: packets still queued are not sent")
-    except KeyboardInterrupt:
-        pass  # a second Ctrl+C skips the flush
-    sender.close()
+        try:
+            sender.run(stop, duration=args.duration)
+        except KeyboardInterrupt:
+            stop.set()
+        try:
+            if poster is not None and not flush(up, poster):
+                _say("the last upload still runs: packets still queued are not sent")
+        except KeyboardInterrupt:
+            pass  # a second Ctrl+C skips the flush
+    finally:
+        if server is not None:
+            server.close()
+        if feed is not None:
+            feed.stop()
+        sender.close()
     _say("stopped: received %d, posted %d batches, dropped %d" % (
         sender.stats["received"], up.stats["posted"], up.stats["dropped"]))
     return 0

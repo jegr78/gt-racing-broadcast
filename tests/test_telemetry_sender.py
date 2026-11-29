@@ -1573,6 +1573,263 @@ def t_check_exits_1_on_a_difference_and_0_when_equal():
         sync.ROOT, sys.stdout = old_root, old_out
 
 
+def _wire_packet():
+    plain = bytearray(0x128)
+    struct.pack_into("<I", plain, 0, repo_crypto.MAGIC)
+    struct.pack_into("<f", plain, 0x4C, 30.0)
+    return repo_crypto.encrypt(bytes(plain), "A")
+
+
+class _Queue:
+    def __init__(self, n):
+        self.n, self.stats = n, {"posted": 0, "dropped": 0, "post_failed": 0}
+
+    def queued(self):
+        return self.n
+
+
+def _fed(waiting, offers):
+    feed = snd.DashboardFeed(_Queue(waiting))
+    wire = _wire_packet()
+    for _ in range(offers):
+        feed.offer(wire)
+        feed.drain()
+    return feed
+
+
+def t_the_dashboard_decrypts_every_third_packet():
+    feed = _fed(0, 30)
+    assert feed.decrypted == 10, f"about 20 Hz of 60: every third packet, got {feed.decrypted} of 30"
+    assert feed.snapshot() is not None and abs(feed.snapshot()["speed_mps"] - 30.0) < 1e-6, feed.snapshot()
+
+
+def t_the_dashboard_backs_off_while_the_upload_queue_waits():
+    up = snd.Uploader("http://127.0.0.1:9/i", "K", "L", say=lambda line: None)
+    for i in range(snd.MAX_BATCH + 1):
+        up.put(bytes([i % 256]))
+    assert up.queued() == snd.MAX_BATCH + 1
+    feed = snd.DashboardFeed(up)
+    wire = _wire_packet()
+    for _ in range(12):
+        feed.offer(wire)
+        feed.drain()
+    assert feed.decrypted == 1 and feed.stride == snd.DASH_STRIDE_BUSY, \
+        f"a waiting upload queue slows the dashboard to every twelfth packet, got {feed.decrypted} of 12"
+    assert up.stats["dropped"] == 0, "the dashboard never costs the upload a packet"
+
+
+def _get(url, host=None):
+    import http.client
+    import urllib.parse
+    u = urllib.parse.urlsplit(url)
+    conn = http.client.HTTPConnection(u.hostname, u.port, timeout=5)
+    try:
+        conn.putrequest("GET", (u.path or "/") + ("?" + u.query if u.query else ""), skip_host=True)
+        conn.putheader("Host", host or u.netloc)
+        conn.endheaders()
+        resp = conn.getresponse()
+        return resp.status, resp.getheader("Content-Type") or "", resp.getheader("Cache-Control"), resp.read()
+    finally:
+        conn.close()
+
+
+def _serving(feed=None, **kw):
+    server = snd.DashboardServer(feed or snd.DashboardFeed(_Queue(0)), port=0, **kw)
+    return server, server.start()
+
+
+def t_the_dashboard_serves_localhost_only_by_default():
+    server, url = _serving()
+    try:
+        assert url.startswith("http://127.0.0.1:") and url.endswith(":%d/" % server.server_address[1]), url
+        assert server.server_address[0] == "127.0.0.1", "the dashboard stays on this device by default"
+        status, ctype, cache, body = _get(url + "data")
+        assert status == 200 and ctype.startswith("application/json") and cache == "no-store", (status, ctype, cache)
+        assert json.loads(body) == {"ok": False}, "no packet yet: the page waits for GT7"
+        status, ctype, _c, _b = _get(url.replace("127.0.0.1", "localhost") + "data", )
+        assert status == 200, "localhost names the same server"
+        assert _get(url + "nothing")[0] == 404
+    finally:
+        server.close()
+
+
+def t_a_foreign_host_header_is_refused():
+    server, url = _serving()
+    try:
+        assert _get(url + "data", host="evil.example")[0] == 403, "a rebound DNS name must not read the dashboard"
+        assert _get(url, host="evil.example:%d" % server.server_address[1])[0] == 403
+    finally:
+        server.close()
+
+
+def t_the_lan_dashboard_needs_its_token():
+    feed = _fed(0, 3)
+    server, url = _serving(feed, token="abc")
+    try:
+        base = "http://127.0.0.1:%d/" % server.server_address[1]
+        status, ctype, _c, body = _get(base + "data?t=abc", host="lan.example")
+        assert status == 200 and json.loads(body)["ok"] is True, (status, body)
+        assert _get(base + "data")[0] == 403, "no token, no data"
+        assert _get(base + "data?t=abd")[0] == 403, "a wrong token, no data"
+        assert _get(base + "data?t=%C3%A4")[0] == 403, "a non-ASCII token is refused, not an error"
+        assert _get(base)[0] == 403, "no token, no page"
+        status, ctype, _c, _b = _get(base + "?t=abc")
+        assert status == 200 and ctype.startswith("text/html"), (status, ctype)
+        assert url.endswith(":%d/?t=abc" % server.server_address[1]), url
+    finally:
+        server.close()
+
+
+def t_the_page_carries_the_widgets_at_their_marker():
+    old = snd.DASHBOARD_HTML, snd.TELEMETRY_WIDGETS_JS
+    snd.DASHBOARD_HTML, snd.TELEMETRY_WIDGETS_JS = "<p>a</p><!--WIDGETS--><p>b</p>", "var w = 1;"
+    try:
+        server, url = _serving()
+        try:
+            body = _get(url)[3].decode()
+        finally:
+            server.close()
+    finally:
+        snd.DASHBOARD_HTML, snd.TELEMETRY_WIDGETS_JS = old
+    assert body == "<p>a</p><script>var w = 1;</script><p>b</p>", body
+
+
+def t_non_finite_numbers_reach_the_page_as_null():
+    assert json.loads(snd._snapshot_json({"a": float("nan"), "b": {"c": [1.0, float("inf")]}})) == \
+        {"a": None, "b": {"c": [1.0, None]}, "ok": True}
+
+
+def _stub_relay():
+    import http.server
+
+    class H(http.server.BaseHTTPRequestHandler):
+        def do_POST(self):
+            self.rfile.read(int(self.headers.get("Content-Length") or 0))
+            body = b'{"ok": true}'
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *a):
+            pass
+    srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), H)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    return srv
+
+
+def _run_main(argv, packets_to=None, seconds=0.0):
+    stop = threading.Event()
+    if packets_to is not None:
+        def feed():
+            tx = _udp()
+            wire = _wire_packet()
+            while not stop.is_set():
+                tx.sendto(wire, ("127.0.0.1", packets_to))
+                time.sleep(1 / 60)
+            tx.close()
+        threading.Thread(target=feed, daemon=True).start()
+    try:
+        return _check(argv)
+    finally:
+        stop.set()
+
+
+def t_a_taken_port_keeps_the_upload_running():
+    relay = _stub_relay()
+    taken = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    taken.bind(("127.0.0.1", 0))
+    taken.listen(1)
+    port = taken.getsockname()[1]
+    listen = _free_udp_port()
+    try:
+        code, out = _run_main(["--url", "http://127.0.0.1:%d/i" % relay.server_address[1], "--key", "k",
+                               "--name", "n", "--dashboard-port", str(port), "--duration", "0.6",
+                               "--listen", str(listen)], packets_to=listen)
+    finally:
+        taken.close()
+        relay.shutdown()
+        relay.server_close()
+    lines = [line for line in out.splitlines() if "dashboard off: port %d" % port in line]
+    assert code == 0 and len(lines) == 1, f"a taken port is named once and the sender goes on: {out}"
+    stopped = [line for line in out.splitlines() if "stopped:" in line]
+    assert stopped and " posted 0 batches" not in stopped[0], f"the upload still runs: {out}"
+
+
+def t_practice_runs_without_url_or_code():
+    listen = _free_udp_port()
+    code, out = _run_main(["--listen", str(listen), "--dashboard-port", "0", "--duration", "0.2"])
+    assert code == 0 and "practice: no upload" in out and "dashboard: http://127.0.0.1:" in out, out
+    assert "stopped:" in out, out
+    err, old = io.StringIO(), sys.stderr
+    sys.stderr = err
+    try:
+        snd.main(["--no-dashboard", "--listen", str(listen), "--duration", "0.2"])
+    except SystemExit as exc:
+        assert exc.code == 2
+    else:
+        raise AssertionError("practice without the dashboard does nothing and must be refused")
+    finally:
+        sys.stderr = old
+    assert "--url" in err.getvalue(), err.getvalue()
+
+
+def t_a_code_or_check_without_url_is_refused():
+    for argv in (["--code", "D1:a.b"], ["--check"], ["--key", "k", "--name", "n"]):
+        err, old = io.StringIO(), sys.stderr
+        sys.stderr = err
+        try:
+            snd.main(argv + ["--listen", "0", "--duration", "0"])
+        except SystemExit as exc:
+            assert exc.code == 2, argv
+        else:
+            raise AssertionError(f"{argv} without --url must be refused")
+        finally:
+            sys.stderr = old
+        assert "--url" in err.getvalue(), (argv, err.getvalue())
+
+
+def t_no_dashboard_switch_serves_nothing():
+    listen = _free_udp_port()
+    code, out = _run_main(["--url", "http://127.0.0.1:9/i", "--key", "k", "--name", "n", "--no-dashboard",
+                           "--duration", "0.2", "--listen", str(listen)])
+    assert code == 0 and not [line for line in out.splitlines() if "dashboard:" in line], out
+
+
+def t_the_lan_url_names_this_device_or_a_placeholder():
+    assert snd._lan_url("192.0.2.7", 33780, "tok") == "http://192.0.2.7:33780/?t=tok"
+    for unknown in (None, "0.0.0.0", "127.0.0.1"):
+        assert snd._lan_url(unknown, 33780, "tok") == "http://<this device's IP>:33780/?t=tok", unknown
+
+
+def t_the_dashboard_feed_stops_within_a_second():
+    feed = snd.DashboardFeed(_Queue(0))
+    feed.start()
+    feed.offer(b"not a packet at all" * 20)
+    feed.offer(_wire_packet())
+    started = time.monotonic()
+    feed.stop()
+    assert time.monotonic() - started < 1.0 and not feed._thread.is_alive(), "stop() ends the worker"
+
+
+def t_every_received_packet_is_offered_to_the_dashboard():
+    sink, offered = _Sink(), []
+    sender = snd.Sender(sink, listen=0, bind="127.0.0.1", say=lambda line: None)
+    assert sender.dash is None, "no dashboard unless main sets one"
+    tx = _udp()
+    try:
+        tx.sendto(_wire_packet(), sender.sock.getsockname())
+        assert sender.receive_once() and len(sink.got) == 1, "no dashboard: the packet goes to the uploader only"
+        sink.got.clear()
+        sender.dash = type("D", (), {"offer": lambda self, data: offered.append(data)})()
+        tx.sendto(_wire_packet(), sender.sock.getsockname())
+        assert sender.receive_once()
+    finally:
+        tx.close()
+        sender.close()
+    assert len(offered) == 1 and offered == sink.got, "the dashboard sees what the uploader gets"
+
+
 if __name__ == "__main__":
     for name, fn in sorted(globals().items()):
         if name.startswith("t_") and callable(fn):
