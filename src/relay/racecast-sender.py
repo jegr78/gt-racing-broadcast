@@ -19,6 +19,8 @@ Modes:
   --console   the PlayStation's IP address, needed on an iPhone
   --check     test heartbeat, receive and upload for 12 s, send no telemetry, then
               print OK or FAIL (exit code 0 or 1); run it before the session
+  --tui       show the dashboard full screen in this terminal in place of the status
+              lines, the one dashboard on a single iPhone; --units imperial for mph and F
 
 The sender also shows your own telemetry as a dashboard at http://127.0.0.1:33780/,
 read from the packets on this device only; nothing of it goes to the relay.
@@ -34,16 +36,21 @@ its own, so the packets do not count as a reply to the heartbeat.
 Standard library only, Python 3.8 or newer.
 """
 import argparse
+import atexit
 import base64
+import codecs
 import collections
 import hmac
 import http.client
 import http.server
 import io
 import json
+import os
 import math
 import re
 import secrets
+import shutil
+import signal
 import socket
 import socketserver
 import ssl
@@ -52,6 +59,7 @@ import sys
 import threading
 import time
 import types
+import unicodedata
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -1625,8 +1633,13 @@ def flush(up, poster, wait=10.0):
     return True
 
 
+_say_sink = None          # the running Tui, which shows the status lines on its message row
+
+
 def _say(line):
-    print(time.strftime("%H:%M:%S ") + line, flush=True)
+    line = time.strftime("%H:%M:%S ") + line
+    if _say_sink is None or not _say_sink.message(line):
+        print(line, flush=True)
 
 
 class Uploader:
@@ -2034,6 +2047,484 @@ class DashboardServer(http.server.ThreadingHTTPServer):
         self.server_close()
 
 
+TUI_FRAME_S = 0.5
+TUI_BUSY_FRAME_S = 2.0    # while the upload queue holds more than one batch
+TUI_FULL_S = 5.0          # every row is drawn again this often, over anything else on the screen
+TUI_WIDE = 60             # from this many columns the blocks sit in two columns
+TUI_MIN = (30, 12)
+TUI_TITLE = " racecast "
+TUI_WRITE_TRIES = 3       # failed writes in a row before the TUI stops drawing
+TUI_KEEP = 5              # messages printed again once the TUI closes
+TUI_BAND = {"cold": 39, "optimal": 40, "hot": 220, "critical": 196}
+TUI_GREEN, TUI_RED, TUI_LABEL, TUI_LINE = 40, 196, 245, 240
+TUI_FONT = {   # five rows per character for the large gear, speed and delta
+    "0": ("###", "# #", "# #", "# #", "###"), "1": (" # ", "## ", " # ", " # ", "###"),
+    "2": ("###", "  #", "###", "#  ", "###"), "3": ("###", "  #", "###", "  #", "###"),
+    "4": ("# #", "# #", "###", "  #", "  #"), "5": ("###", "#  ", "###", "  #", "###"),
+    "6": ("###", "#  ", "###", "# #", "###"), "7": ("###", "  #", "  #", "  #", "  #"),
+    "8": ("###", "# #", "###", "# #", "###"), "9": ("###", "# #", "###", "  #", "###"),
+    "N": ("#  #", "## #", "# ##", "#  #", "#  #"), "-": ("   ", "   ", "###", "   ", "   "),
+    "+": ("   ", " # ", "###", " # ", "   "), ".": (" ", " ", " ", " ", "#"),
+}
+# corners, horizontal, vertical, tees and cross
+_TUI_BOX = {True: "\u250c\u2510\u2514\u2518\u2500\u2502\u251c\u2524\u252c\u2534\u253c",
+            False: "++++-|+++++"}
+
+
+def _enable_vt(platform=None, kernel32=None):
+    """A function that puts the console mode back, or None when stdout takes no VT sequences;
+    on Windows this switches the console's VT processing on."""
+    if (platform or sys.platform) != "win32":
+        return lambda: None
+    try:
+        import ctypes
+        k = kernel32 or ctypes.windll.kernel32
+        handle = k.GetStdHandle(-11)
+        mode = ctypes.c_uint32()
+        if not k.GetConsoleMode(handle, ctypes.byref(mode)):
+            return None
+        previous = mode.value
+        if not previous & 0x0004 and not k.SetConsoleMode(handle, previous | 0x0004):
+            return None
+
+        def restore():
+            k.SetConsoleMode(handle, previous)
+            k.FlushConsoleInputBuffer(k.GetStdHandle(-10))   # keys typed meanwhile
+        return restore
+    except (AttributeError, ImportError, OSError):
+        return None
+
+
+def _foreground(fd):
+    """True when this process owns the terminal `fd`; a background job that sets it gets SIGTTOU."""
+    try:
+        return os.tcgetpgrp(fd) == os.getpgrp()
+    except (AttributeError, OSError):
+        return False
+
+
+def _set_keys(fd, when, attrs):
+    import termios
+    try:
+        old = signal.signal(signal.SIGTTOU, signal.SIG_IGN)
+    except (AttributeError, ValueError):
+        old = None   # no SIGTTOU here, or not the main thread
+    try:
+        termios.tcsetattr(fd, getattr(termios, when), attrs)
+    finally:
+        if old is not None:
+            signal.signal(signal.SIGTTOU, old)
+
+
+def _quiet_keys(fd):
+    """Stop echo, line buffering, Ctrl+Z, Ctrl+\\ and Ctrl+S on the terminal `fd` (Ctrl+C still works);
+    the saved settings or None."""
+    if not _foreground(fd):
+        return None
+    try:
+        import termios
+        saved = termios.tcgetattr(fd)
+        quiet = termios.tcgetattr(fd)
+        quiet[3] &= ~(termios.ECHO | termios.ICANON)
+        quiet[0] &= ~(termios.IXON | termios.IXOFF)
+        try:
+            off = bytes([os.fpathconf(fd, "PC_VDISABLE") % 256])
+        except (AttributeError, OSError, ValueError):
+            off = b"\x00"
+        quiet[6][termios.VSUSP] = quiet[6][termios.VQUIT] = off
+        _set_keys(fd, "TCSANOW", quiet)
+        return saved
+    except (ImportError, OSError, ValueError):
+        return None   # termios.error is an OSError
+
+
+def _restore_keys(fd, saved):
+    """Put the saved settings back and drop the keys typed meanwhile, so the shell never runs them."""
+    if not _foreground(fd):
+        return
+    try:
+        _set_keys(fd, "TCSAFLUSH", saved)
+    except (ImportError, OSError, ValueError):
+        pass  # the terminal is already gone
+
+
+def _is_utf8(stream):
+    try:
+        return codecs.lookup(getattr(stream, "encoding", None) or "ascii").name == "utf-8"
+    except LookupError:
+        return False
+
+
+def _draws_utf8(stream, env=None):
+    """UTF-8 box lines only on a UTF-8 stdout outside the C or POSIX locale, also when Python
+    coerced that locale to C.UTF-8 (PEP 538)."""
+    env = os.environ if env is None else env
+    plain = ("C", "POSIX")
+    if env.get("LC_ALL"):
+        return env["LC_ALL"] not in plain and _is_utf8(stream)
+    ctype, lang = env.get("LC_CTYPE", ""), env.get("LANG", "")
+    if ctype in plain or (ctype in ("C.UTF-8", "C.utf8") and lang in ("",) + plain):
+        return False
+    return (ctype or lang) not in plain and _is_utf8(stream)
+
+
+def _num(value):
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    return value if math.isfinite(value) else None
+
+
+def _lap_text(s):
+    s = _num(s)
+    if s is None or s <= 0:
+        return "--"
+    ms = int(round(s * 1000))
+    h, m = ms // 3600000, ms // 60000 % 60
+    return ("%d:%02d" % (h, m) if h else "%d" % m) + ":%02d.%03d" % (ms // 1000 % 60, ms % 1000)
+
+
+def _clock_text(s):
+    s = _num(s)
+    if s is None or s < 0:
+        return "--"
+    t = int(round(s))
+    h, m = t // 3600, t // 60 % 60
+    return ("%d:%02d" % (h, m) if h else "%d" % m) + ":%02d" % (t % 60)
+
+
+def _at(values, i):
+    return values[i] if isinstance(values, (list, tuple)) and i < len(values) else None
+
+
+
+def _terminal_size():
+    """The window's size from the terminal itself; an exported COLUMNS goes stale on a resize."""
+    try:
+        return os.get_terminal_size(sys.stdout.fileno())
+    except (AttributeError, OSError, ValueError):
+        return shutil.get_terminal_size()
+
+class Tui:
+    """The full-screen terminal dashboard: fixed cells rewritten in place on the alternate screen."""
+
+    def __init__(self, out, size_fn=None, units="metric", utf8=True, keys_fd=None,
+                 restore_console=None, clock=time.monotonic):
+        self.out = out
+        self.keys_fd = keys_fd
+        self.restore_console = restore_console
+        self.clock = clock
+        self.size_fn = size_fn or _terminal_size
+        self.imperial = units == "imperial"
+        self.utf8 = utf8
+        self.box = _TUI_BOX[bool(utf8)]
+        self._messages = collections.deque(maxlen=20)
+        self._hidden = collections.deque(maxlen=TUI_KEEP)   # shown only on the alternate screen
+        self._lock = threading.Lock()          # messages only, so a status line never waits
+        self._out_lock = threading.Lock()      # the screen state and every write
+        self._entered = False                  # on the alternate screen: stop must leave it
+        self._active = False                   # frames are drawn
+        self._saved_keys = None
+        self._failed_writes = 0
+        self._errors = set()                   # exception types already named on the message row
+        self._size = None
+        self._lines = []
+        self._full_at = 0.0
+
+    def _clean(self, text):
+        out = []
+        for i, c in enumerate(text):
+            if ord(c) < 32 or 127 <= ord(c) < 160:
+                out.append(" ")
+            elif unicodedata.category(c) in ("Cf", "Cs", "Co", "Cn", "Zl", "Zp", "Mn", "Me"):
+                continue
+            elif text[i + 1:i + 2] == "\ufe0f":   # emoji presentation: two cells
+                out.append("?")
+            elif ord(c) > 127 and (not self.utf8 or unicodedata.east_asian_width(c) in "WF"):
+                out.append("?")
+            elif not unicodedata.combining(c):
+                out.append(c)
+        return "".join(out)
+
+    @staticmethod
+    def _cells(segments, width):
+        """The (text, colour) segments as exactly `width` cells."""
+        out, used = [], 0
+        for text, colour in segments:
+            text = text[:max(0, width - used)]
+            if not text:
+                continue
+            used += len(text)
+            out.append(text if colour is None else "\x1b[38;5;%dm%s\x1b[0m" % (colour, text))
+        return "".join(out) + " " * (width - used)
+
+    @staticmethod
+    def _spread(left, right, width):
+        """Left and right segments on one row, or on two when they do not fit."""
+        lw, rw = sum(len(t) for t, _ in left), sum(len(t) for t, _ in right)
+        if lw + rw + 1 > width:
+            return [left, [(" " * max(0, width - rw), None)] + right]
+        return [left + [(" " * (width - lw - rw), None)] + right]
+
+    def _temp(self, c):
+        c = _num(c)
+        if c is None:
+            return "--"
+        return "%d%s" % (round(c * 9 / 5 + 32 if self.imperial else c),
+                         ("\u00b0" if self.utf8 else "") + ("F" if self.imperial else "C"))
+
+    def _big(self, text):
+        """The text in TUI_FONT as five rows, or None when a character has no glyph."""
+        if any(c not in TUI_FONT for c in text):
+            return None
+        ink = "\u2588" if self.utf8 else "#"
+        return [" ".join(TUI_FONT[c][r] for c in text).replace("#", ink) for r in range(5)]
+
+    def _blocks(self, s, width, big=0):
+        """The value blocks as rows of (text, colour) segments; `big` 1 adds the large gear and
+        speed, 2 also the large delta."""
+        L = TUI_LABEL
+        speed = _num(s.get("speed_mps"))
+        speed = "--" if speed is None else "%d" % round(max(0.0, speed) * (2.2369363 if self.imperial else 3.6))
+        gear = _num(s.get("gear"))
+        gear = "--" if gear is None else ("N" if gear == 0 else "%d" % gear)
+        delta = _num(s.get("delta_s"))
+        if delta is None:
+            dtext, dcol = "--", None
+        elif abs(delta) < 0.005:
+            dtext, dcol = "0.00", None
+        else:
+            dtext, dcol = ("+" if delta > 0 else "-") + "%.2f" % abs(delta), TUI_RED if delta > 0 else TUI_GREEN
+        tyres, bands = s.get("tyre_now"), s.get("tyre_band_now")
+
+        def tyre(i, name):
+            return [(name + " ", L), (self._temp(_at(tyres, i)), TUI_BAND.get(_at(bands, i)))]
+        fuel = s.get("fuel") if isinstance(s.get("fuel"), dict) else {}
+        level, laps_left = _num(fuel.get("level")), _num(fuel.get("laps_left"))
+        fcol = TUI_RED if laps_left is not None and laps_left < 2 else None
+        pos, cars = _num(s.get("position")), _num(s.get("car_count"))
+        pos = "--" if pos is None else "P%d" % pos + ("/%d" % cars if cars is not None else "")
+        lap, total = _num(s.get("lap")), _num(s.get("total_laps"))
+        lap = "--" if lap is None or lap < 0 else "%d" % lap + ("/%d" % total if total else "")
+        blocks = {
+            "gear": self._spread([("GEAR ", L), (gear, None)],
+                                 [(speed, None), (" mph" if self.imperial else " km/h", L)], width),
+            "delta": self._spread([("DELTA ", L), (dtext, dcol)],
+                                  [("REF ", L), (_lap_text(s.get("ref_s")), None)], width),
+            "tyres": self._spread(tyre(0, "FL"), tyre(1, "FR"), width) + self._spread(tyre(2, "RL"), tyre(3, "RR"), width),
+            "fuel": [[("FUEL ", L), (("--" if level is None else "%.1f" % level) + " L", fcol)]]
+            + self._spread([(("--" if laps_left is None else "%.1f" % laps_left) + " laps", fcol)],
+                           [(_clock_text(fuel.get("time_left_s")), fcol), (" left", L)], width),
+            "laps": self._spread([("LAST ", L), (_lap_text(s.get("last_s")), None)],
+                                 [("BEST ", L), (_lap_text(s.get("best_s")), None)], width)
+            + [[("AVG  ", L), (_lap_text(s.get("avg_s")), None)]],
+            "position": self._spread([("POS ", L), (pos, None)], [("LAP ", L), (lap, None)], width),
+        }
+        if big:
+            g, v, d = self._big(gear), self._big(speed), self._big(dtext) if big > 1 else None
+            if g and v and len(g[0]) + len(v[0]) + 2 <= width:
+                blocks["gear"] += [[(g[r], None), (" " * (width - len(g[r]) - len(v[r])), None), (v[r], None)]
+                                   for r in range(5)]
+            if d and len(d[0]) <= width:
+                blocks["delta"] += [[(r, dcol)] for r in d]
+        return blocks
+
+    @staticmethod
+    def _widths(width, n):
+        inner = width - 1 - 3 * n
+        return [inner // n + (1 if i < inner % n else 0) for i in range(n)]
+
+    def _boxed(self, rows_of_blocks, ws, height, tight=True):
+        """The blocks in a box filling `height` rows, or None when they do not fit; `tight`
+        drops the separators and then the border to make them fit."""
+        tl, tr, bl, br, h, v, lt, rt, tt, bt, x = self.box
+        bands = [max(len(block) for block in row) for row in rows_of_blocks]
+        for seps, border in ((True, True), (False, True), (False, False))[:3 if tight else 1]:
+            need = sum(bands) + (len(bands) - 1 if seps else 0) + (2 if border else 0)
+            if need <= height:
+                break
+        else:
+            return None
+        pad = (height - need) // len(bands)
+
+        def line(text):
+            return "\x1b[38;5;%dm%s\x1b[0m" % (TUI_LINE, text)
+
+        def rule(left, mid, right):
+            return left + mid.join(h * (w + 2) for w in ws) + right
+        edge = line(v if border else " ")
+        between = " " + edge + " "
+
+        def row(cells):
+            return edge + " " + between.join(cells) + " " + edge
+        rows = []
+        if border:
+            top = rule(tl, tt, tr)
+            rows.append(line(top[:2] + TUI_TITLE + top[2 + len(TUI_TITLE):] if len(TUI_TITLE) + 2 <= ws[0] else top))
+        for i, blocks in enumerate(rows_of_blocks):
+            if i and seps:
+                rows.append(line(rule(lt, x, rt)))
+            for r in range(-(pad // 2), bands[i] + pad - pad // 2):
+                rows.append(row([self._cells((_at(block, r) if r >= 0 else None) or [], ws[j])
+                                 for j, block in enumerate(blocks)]))
+        while len(rows) < height - (1 if border else 0):
+            rows.append(row([" " * w for w in ws]))
+        if border:
+            rows.append(line(rule(bl, bt, br)))
+        return rows
+
+    def render(self, snapshot, width, height, messages=()):
+        """The screen as `height` lines of exactly `width` cells each, colour sequences aside."""
+        width, height = max(0, width), max(0, height)
+        if width < TUI_MIN[0] or height < TUI_MIN[1]:
+            rows = [" " * width] * height
+            if height:
+                rows[height // 2] = self._cells([("window too small".center(width), None)], width)
+            return rows
+        message = self._cells([(self._clean(messages[-1]), None)], width) if messages else " " * width
+        if isinstance(snapshot, dict) and snapshot.get("ok") is not False:
+            wide = width >= TUI_WIDE
+            ws = self._widths(width, 2 if wide else 1)
+            for big in (2, 1, 0):
+                if wide:
+                    left, right = self._blocks(snapshot, ws[0], big), self._blocks(snapshot, ws[1], big)
+                    grid = [[left["gear"], right["delta"]], [left["tyres"], right["fuel"]],
+                            [left["position"], right["laps"]]]
+                else:
+                    b = self._blocks(snapshot, ws[0], big)
+                    grid = [[b[k]] for k in ("gear", "delta", "tyres", "fuel", "laps", "position")]
+                rows = self._boxed(grid, ws, height - 1, tight=not big)
+                if rows is not None:
+                    return rows + [message]
+        ws = self._widths(width, 1)
+        waiting = [[("waiting for GT7 telemetry".center(ws[0]), None)]]
+        return self._boxed([[waiting]], ws, height - 1) + [message]
+
+    def message(self, line):
+        """Keep a status line for the message row; False when the TUI is not running, so the
+        caller prints it."""
+        with self._lock:
+            self._messages.append(line)
+            kept = self._entered and self._active
+            if kept:
+                self._hidden.append(line)
+            return kept
+
+    def _write(self, text):
+        """Write under the screen lock; a failed write redraws every row next time, and
+        TUI_WRITE_TRIES of them in a row, or a closed stream, stop the frames."""
+        try:
+            self.out.write(text)
+            self.out.flush()
+            self._failed_writes = 0
+            return True
+        except OSError:
+            self._failed_writes += 1
+            self._size = None
+            if self._failed_writes >= TUI_WRITE_TRIES:
+                self._active = False
+        except ValueError:
+            self._active = False
+        return False
+
+    def start(self):
+        with self._out_lock:
+            if self._entered:
+                return
+            self._entered = self._active = True
+            self._size, self._lines = None, []
+            if self.keys_fd is not None:
+                self._saved_keys = _quiet_keys(self.keys_fd)
+            self._write("\x1b[?1049h\x1b[?25l\x1b[?7l")
+
+    def frame(self, snapshot):
+        """Draw the snapshot, rewriting only the lines that changed; a resize redraws all of them,
+        and so does every TUI_FULL_S."""
+        with self._lock:
+            messages = list(self._messages)
+        with self._out_lock:
+            if not self._active:
+                return
+            size = self.size_fn()
+            width, height = int(size[0]), int(size[1])
+            lines = self.render(snapshot, width, height, messages)
+            now = self.clock()
+            resized = (width, height) != self._size
+            full = resized or now >= self._full_at
+            parts = ["\x1b[0m\x1b[2J"] if resized else []
+            parts += ["\x1b[%d;1H%s" % (i + 1, line) for i, line in enumerate(lines)
+                      if full or i >= len(self._lines) or self._lines[i] != line]
+            self._size, self._lines = (width, height), lines
+            if full:
+                self._full_at = now + TUI_FULL_S
+            if parts:
+                self._write("".join(parts) + "\x1b[1;1H")
+
+    def redraw(self):
+        """Draw every row on the next frame."""
+        with self._out_lock:
+            self._size = None
+
+    @staticmethod
+    def interval(busy):
+        return TUI_BUSY_FRAME_S if busy else TUI_FRAME_S
+
+    def follow(self, snapshot_fn, stop, busy=lambda: False):
+        """Redraw on a thread until `stop` is set, less often while `busy()`; a frame that fails is
+        skipped and the next one draws every row."""
+        def run():
+            while not stop.is_set():
+                wait = TUI_FRAME_S
+                try:
+                    self.frame(snapshot_fn())
+                    wait = self.interval(busy())
+                except Exception as exc:  # noqa: BLE001  # one odd frame never ends the dashboard
+                    self.redraw()
+                    if type(exc) not in self._errors:
+                        self._errors.add(type(exc))
+                        self.message("dashboard frame skipped: %s: %s" % (type(exc).__name__, exc))
+                stop.wait(wait)
+        thread = threading.Thread(target=run, name="tui", daemon=True)
+        thread.start()
+        return thread
+
+    def stop(self):
+        """Give the terminal back and print the last messages; safe to call twice. Ctrl+C waits
+        until the screen is back."""
+        try:
+            old_int = signal.signal(signal.SIGINT, signal.SIG_IGN)
+        except (AttributeError, ValueError):
+            old_int = None   # not the main thread
+        try:
+            self._stop()
+        finally:
+            if old_int is not None:
+                signal.signal(signal.SIGINT, old_int)
+
+    def _stop(self):
+        with self._out_lock:
+            if not self._entered:
+                return
+            if self._saved_keys is not None:
+                _restore_keys(self.keys_fd, self._saved_keys)
+                self._saved_keys = None
+            try:
+                self.out.write("\x1b[0m\x1b[?7h\x1b[?25h\x1b[?1049l")
+                self.out.flush()
+            except (OSError, ValueError):
+                pass  # the terminal is already gone
+            with self._lock:
+                hidden = list(self._hidden)
+                self._hidden.clear()
+                self._entered = self._active = False
+            try:
+                self.out.write("".join(m + "\n" for m in hidden))
+                self.out.flush()
+            except (OSError, ValueError):
+                pass  # the terminal is already gone
+            if self.restore_console is not None:
+                self.restore_console()
+
+
 class Sender:
     """Receives the console's packets and hands them to the uploader."""
 
@@ -2333,27 +2824,74 @@ def _hostport(value):
     return (host or "127.0.0.1", port)
 
 
-def _start_dashboard(args, up, sender):
-    """The dashboard's feed and server, or (None, None) when it is off or cannot serve."""
-    if args.no_dashboard:
+def _start_dashboard(args, up, sender, tui=False):
+    """The dashboard's feed and server, or (None, None) when it is off or cannot serve;
+    the TUI keeps the feed running without the page."""
+    if args.no_dashboard and not tui:
         return None, None
-    feed = DashboardFeed(up)
-    try:
-        if args.dashboard_lan:
-            server = DashboardServer(feed, "0.0.0.0", args.dashboard_port, token=secrets.token_urlsafe(16),
-                                     address=args.bind or default_bind(args.console))
-        else:
-            server = DashboardServer(feed, port=args.dashboard_port)
-    except OSError as exc:
-        _say("dashboard off: cannot serve on port %d (%s)" % (args.dashboard_port, exc))
-        return None, None
+    feed, server = DashboardFeed(up), None
+    if not args.no_dashboard:
+        try:
+            if args.dashboard_lan:
+                server = DashboardServer(feed, "0.0.0.0", args.dashboard_port, token=secrets.token_urlsafe(16),
+                                         address=args.bind or default_bind(args.console))
+            else:
+                server = DashboardServer(feed, port=args.dashboard_port)
+        except OSError as exc:
+            _say("dashboard off: cannot serve on port %d (%s)" % (args.dashboard_port, exc))
+            if not tui:
+                return None, None
     feed.start()
     sender.dash = feed
-    url = server.start()
-    _say("dashboard: http://127.0.0.1:%d/" % server.server_address[1])
-    if args.dashboard_lan:
-        _say("dashboard on the network: " + url)
+    if server is not None:
+        url = server.start()
+        _say("dashboard: http://127.0.0.1:%d/" % server.server_address[1])
+        if args.dashboard_lan:
+            _say("dashboard on the network: " + url)
     return feed, server
+
+
+def _open_tui(units):
+    """The terminal dashboard on stdout, or None with a hint when stdout cannot show it."""
+    try:
+        tty = sys.stdout.isatty()
+    except (AttributeError, ValueError):
+        tty = False
+    if not tty:
+        _say("--tui needs a terminal: stdout is not one, so the sender prints status lines")
+        return None
+    restore = _enable_vt()
+    if restore is None:
+        _say("--tui off: this console does not take VT sequences, so the sender prints status lines")
+        return None
+    try:
+        keys = sys.stdin.fileno() if sys.stdin.isatty() else None
+    except (AttributeError, OSError, ValueError):
+        keys = None
+    tui = Tui(sys.stdout, units=units, utf8=_draws_utf8(sys.stdout), keys_fd=keys, restore_console=restore)
+    atexit.register(tui.stop)
+    return tui
+
+
+def _exit_on_signals():
+    """SIGTERM and SIGHUP end the sender through its finally, so the screen is restored; the old handlers."""
+    def leave(signum, _frame):
+        raise SystemExit(128 + signum)
+    old = {}
+    for name in ("SIGTERM", "SIGHUP"):
+        signum = getattr(signal, name, None)
+        if signum is not None and signal.getsignal(signum) is not signal.SIG_IGN:   # nohup stays nohup
+            try:
+                old[signum] = signal.signal(signum, leave)
+            except (OSError, ValueError):
+                pass   # not the main thread
+    return old
+
+
+def _restore_signals(old):
+    for signum, handler in old.items():
+        if handler is not None:   # None: a handler Python did not install, which it cannot put back
+            signal.signal(signum, handler)
 
 
 def main(argv=None):
@@ -2389,7 +2927,14 @@ def main(argv=None):
                         help="serve the dashboard to other devices on the network, with a token in the URL")
     parser.add_argument("--dashboard-port", type=int, default=DASH_PORT, metavar="PORT",
                         help="port of the dashboard page (default %d)" % DASH_PORT)
+    parser.add_argument("--tui", action="store_true",
+                        help="show the dashboard full screen in this terminal (a-Shell, Termux, "
+                             "Windows Terminal)")
+    parser.add_argument("--units", choices=("metric", "imperial"), default="metric",
+                        help="units of the terminal dashboard: km/h and C, or mph and F (default metric)")
     args = parser.parse_args(argv)
+    if args.tui and args.check:
+        parser.error("--tui and --check do not combine: the check prints its own result")
     if args.listen is not None and args.forward is not None:
         parser.error("--listen and --forward do not combine: the other app already receives")
     if args.no_dashboard and args.dashboard_lan:
@@ -2398,7 +2943,7 @@ def main(argv=None):
         parser.error("--dashboard-port takes a port 0-65535")
     practice = not any((args.url, args.code, args.key, args.name, args.check))
     if practice:
-        if args.no_dashboard:
+        if args.no_dashboard and not args.tui:
             parser.error("pass --url and --code from the invite page: without them the sender only "
                          "serves the dashboard, and --no-dashboard turns that off")
         up = NullUploader()
@@ -2434,7 +2979,9 @@ def main(argv=None):
             return 1
         finally:
             sender.close()
-    feed, server = _start_dashboard(args, up, sender)
+    global _say_sink
+    tui = _say_sink = _open_tui(args.units) if args.tui else None
+    feed, server = _start_dashboard(args, up, sender, tui=tui is not None)
     stop = threading.Event()
     poster = None
     if practice:
@@ -2444,22 +2991,38 @@ def main(argv=None):
         poster.start()
         _say("sending %sto %s%s" % ("as %r " % args.name if args.name else "", args.url,
                                          " (listening, no heartbeat)" if args.listen is not None else ""))
+    tui_stop, signals = threading.Event(), {}
     try:
+        if tui is not None:
+            signals = _exit_on_signals()
+            tui.start()
+            tui.follow(feed.snapshot, tui_stop, busy=lambda: up.queued() > MAX_BATCH)
         try:
-            sender.run(stop, duration=args.duration)
+            sender.run(stop, duration=args.duration, status=tui is None)
         except KeyboardInterrupt:
             stop.set()
         try:
-            if poster is not None and not flush(up, poster):
-                _say("the last upload still runs: packets still queued are not sent")
+            if poster is not None:
+                if tui is not None:
+                    _say("stopping: sending the last packets")
+                if not flush(up, poster):
+                    _say("the last upload still runs: packets still queued are not sent")
         except KeyboardInterrupt:
             pass  # a second Ctrl+C skips the flush
     finally:
+        for signum in signals:
+            signal.signal(signum, signal.SIG_IGN)
+        stop.set()
+        tui_stop.set()
+        if tui is not None:
+            tui.stop()
+            _say_sink = None
         if server is not None:
             server.close()
         if feed is not None:
             feed.stop()
         sender.close()
+        _restore_signals(signals)
     if practice:
         _say("stopped: received %d" % sender.stats["received"])
     else:

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The driver telemetry sender and the simulated PS5 (#1110), end to end on loopback.
 Run: python3 tests/test_telemetry_sender.py"""
-import ast, importlib.util, io, json, os, socket, struct, sys, tempfile, threading, time
+import ast, importlib.util, io, json, os, socket, struct, sys, tempfile, threading, time, unicodedata
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -2234,6 +2234,713 @@ def t_the_demo_feeder_sends_packets_the_sender_reads():
     assert proc.returncode == 0 and sender.stats["received"] > 0, \
         f"the demo feeder sent nothing the sender reads: exit {proc.returncode}, {sender.stats}"
 
+
+
+_ANSI = __import__("re").compile(r"\x1b\[[0-9;?]*[A-Za-z]")
+
+
+def _visible(line):
+    return _ANSI.sub("", line)
+
+
+def _tui_snapshot():
+    return {"speed_mps": 52.0, "gear": 4, "tyre_now": [84.0, 92.0, 66.0, 97.0],
+            "tyre_band_now": ["optimal", "hot", "cold", "critical"],
+            "fuel": {"level": 42.3, "capacity": 100.0, "per_lap": 3.1, "laps_left": 13.6,
+                     "time_left_s": 1265.0},
+            "delta_s": -0.42, "ref_s": 92.415, "last_s": 93.102, "best_s": 92.415, "avg_s": 93.01,
+            "position": 3, "car_count": 16, "lap": 5, "total_laps": 12}
+
+
+def _tui(utf8=True, units="metric"):
+    return snd.Tui(io.StringIO(), size_fn=lambda: (80, 24), units=units, utf8=utf8)
+
+
+def _screen(lines):
+    return "\n".join(_visible(line) for line in lines)
+
+
+def t_the_tui_shows_every_value_in_exactly_the_window_width():
+    for width, height in ((40, 20), (80, 24)):
+        for utf8 in (True, False):
+            lines = _tui(utf8).render(_tui_snapshot(), width, height, [])
+            assert len(lines) == height, (width, height, len(lines))
+            for line in lines:
+                assert len(_visible(line)) == width, f"{width}x{height} utf8={utf8}: {line!r}"
+            text = _screen(lines)
+            for want in ("GEAR", " 4 ", "187 km/h", "-0.42", "1:32.415", "42.3 L", "13.6 laps", "21:05",
+                         "FL", "84", "FR", "92", "RL", "66", "RR", "97", "1:33.102", "1:33.010",
+                         "P3/16", "5/12"):
+                assert want in text, f"{want!r} missing at {width}x{height} utf8={utf8}:\n{text}"
+
+
+def t_the_tui_colours_tyres_delta_and_low_fuel():
+    snap = _tui_snapshot()
+    text = "\n".join(_tui().render(snap, 80, 24, []))
+    for colour, value in (("39", "66"), ("40", "84"), ("220", "92"), ("196", "97"), ("40", "-0.42")):
+        assert "\x1b[38;5;%sm%s" % (colour, value) in text, f"{value} in colour {colour}: {text!r}"
+    snap["delta_s"], snap["fuel"]["laps_left"] = 0.31, 1.5
+    text = "\n".join(_tui().render(snap, 80, 24, []))
+    assert "\x1b[38;5;196m+0.31" in text, "a slower delta is red"
+    assert "\x1b[38;5;196m1.5 laps" in text, "fuel for less than two laps is red"
+
+
+def t_the_tui_follows_the_units():
+    text = _screen(_tui(units="imperial").render(_tui_snapshot(), 80, 24, []))
+    assert "116 mph" in text and "183" in text and "km/h" not in text, text
+    assert "F" in text and "42.3 L" in text, f"fuel stays in litres: {text}"
+
+
+def t_a_tall_window_adds_a_large_gear_speed_and_delta():
+    for width, height in ((40, 30), (100, 30)):
+        lines = _tui().render(_tui_snapshot(), width, height, [])
+        large = [_visible(line) for line in lines if "\u2588" in line]
+        assert len(large) == 10 if width < 60 else len(large) == 5, f"{width}x{height}: {large}"
+        assert "GEAR 4" in _screen(lines) and "187 km/h" in _screen(lines), "the plain values stay"
+    gear_only = [_visible(line) for line in _tui().render(_tui_snapshot(), 40, 22, []) if "\u2588" in line]
+    assert len(gear_only) == 5, f"40x22 has room for the large gear and speed only: {gear_only}"
+    assert "\u2588" not in "".join(_tui().render(_tui_snapshot(), 40, 20, [])), \
+        "at 40x20 the separators win over the large digits"
+
+
+def t_the_wide_layout_starts_at_sixty_columns():
+    def row_with(lines, word):
+        return next(_visible(line) for line in lines if word in _visible(line))
+    wide = row_with(_tui().render(_tui_snapshot(), 60, 24, []), "GEAR")
+    compact = row_with(_tui().render(_tui_snapshot(), 59, 24, []), "GEAR")
+    assert "DELTA" in wide and "DELTA" not in compact, (wide, compact)
+
+
+def t_the_ascii_tui_writes_nothing_above_127():
+    long_line = "upload interrupted: Verbindung wurde abgelehnt, f\u00fcr \u00b0 \x07 \x1b[2J"
+    for snap in (_tui_snapshot(), None, {"ok": False}):
+        for width, height in ((40, 20), (80, 24), (20, 8), (40, 30), (100, 30)):
+            for units in ("metric", "imperial"):
+                for line in _tui(False, units).render(snap, width, height, [long_line]):
+                    bad = [c for c in _visible(line) if ord(c) > 127 or (ord(c) < 32)]
+                    assert not bad, f"{width}x{height} {units}: {line!r}"
+                    assert "\x07" not in line and "\x1b[2J" not in line, f"a message never controls the terminal: {line!r}"
+
+
+def t_a_missing_value_shows_two_dashes():
+    empty = {k: None for k in _tui_snapshot()}
+    for snap in (empty, dict(empty, fuel={"level": None, "laps_left": None, "time_left_s": None},
+                             tyre_now=[None] * 4, tyre_band_now=[None] * 4), {"speed_mps": float("nan")}):
+        for width, height in ((40, 20), (80, 24)):
+            text = _screen(_tui().render(snap, width, height, []))
+            assert "GEAR --" in text and "-- km/h" in text and "FL --" in text and "LAST --" in text, text
+    for quiet in (None, {"ok": False}):
+        text = _screen(_tui().render(quiet, 40, 20, []))
+        assert "waiting for GT7" in text and "GEAR" not in text, text
+    assert "GEAR" in _screen(_tui().render(dict(_tui_snapshot(), ok=True), 40, 20, [])), "ok: true is live"
+
+
+def t_the_message_line_shows_the_newest_message_clipped():
+    tui = _tui()
+    plain = tui.render(_tui_snapshot(), 40, 20, [])
+    long_line = "12:00:00 upload interrupted: cannot reach the relay (timed out). Retrying " * 3
+    lines = tui.render(_tui_snapshot(), 40, 20, ["12:00:00 older", long_line])
+    assert lines[:-1] == plain[:-1], "a message never moves the layout"
+    assert _visible(lines[-1]) == long_line[:40], lines[-1]
+    assert "older" not in _screen(lines), "only the newest message shows"
+
+
+def t_the_tui_fits_every_window_size():
+    for snap in (_tui_snapshot(), {k: None for k in _tui_snapshot()}, None):
+        for utf8 in (True, False):
+            tui = _tui(utf8)
+            for width in range(1, 121):
+                for height in range(1, 41):
+                    lines = tui.render(snap, width, height, ["a message"])
+                    assert len(lines) == height and all(len(_visible(x)) == width for x in lines), \
+                        (width, height, utf8, lines)
+
+
+def t_a_small_window_says_so():
+    for width, height in ((29, 20), (40, 11), (18, 3)):
+        text = _screen(_tui().render(_tui_snapshot(), width, height, []))
+        assert "too small" in text and "GEAR" not in text, (width, height, text)
+    assert "GEAR" in _screen(_tui().render(_tui_snapshot(), 30, 12, [])), "30x12 still shows the values"
+
+
+def t_a_frame_rewrites_only_changed_lines_and_never_scrolls():
+    out, size = io.StringIO(), [(40, 20)]
+    tui = snd.Tui(out, size_fn=lambda: size[0], utf8=True)
+    tui.start()
+    tui.frame(_tui_snapshot())
+    first = out.getvalue()
+    assert "\x1b[?1049h" in first and "\x1b[?25l" in first and "\x1b[?7l" in first, repr(first)
+    out.seek(0); out.truncate()
+    tui.frame(_tui_snapshot())
+    assert out.getvalue() == "", "an unchanged frame writes nothing"
+    tui.frame(dict(_tui_snapshot(), gear=5))
+    changed = out.getvalue()
+    assert changed.count("\x1b[") >= 1 and changed.count(";1H") == 2 and "\n" not in changed, repr(changed)
+    out.seek(0); out.truncate()
+    size[0] = (50, 22)
+    tui.frame(_tui_snapshot())
+    assert out.getvalue().count(";1H") == 23 and "\x1b[2J" in out.getvalue(), "a resize redraws everything"
+    tui.stop()
+
+
+def t_stop_restores_the_terminal_once_and_prints_the_last_messages():
+    out = io.StringIO()
+    tui = snd.Tui(out, size_fn=lambda: (40, 20), utf8=True)
+    tui.stop()
+    assert out.getvalue() == "", "stop before start writes nothing"
+    tui.start()
+    for i in range(8):
+        assert tui.message("message %d" % i)
+    out.seek(0); out.truncate()
+    tui.stop()
+    done = out.getvalue()
+    assert "\x1b[?25h" in done and "\x1b[?1049l" in done and "\x1b[?7h" in done, repr(done)
+    tail = done[done.index("\x1b[?1049l"):]
+    assert "message 7" in tail and "message 3" in tail and "message 2" not in tail, \
+        f"the last five messages show after the screen is restored: {done!r}"
+    out.seek(0); out.truncate()
+    tui.stop()
+    tui.frame(_tui_snapshot())
+    assert out.getvalue() == "" and not tui.message("late"), "a second stop and a late frame write nothing"
+
+
+class _FakeTty(io.StringIO):
+    encoding = "utf-8"
+
+    def isatty(self):
+        return True
+
+
+def _main_on(stdout, argv, run=None):
+    old_out, old_run, old_vt = sys.stdout, snd.Sender.run, snd._enable_vt
+    sys.stdout = stdout
+    snd._enable_vt = lambda: (lambda: None)
+    if run is not None:
+        snd.Sender.run = run
+    try:
+        return snd.main(argv)
+    finally:
+        sys.stdout, snd.Sender.run, snd._enable_vt = old_out, old_run, old_vt
+
+
+def t_main_with_tui_restores_the_screen_after_ctrl_c():
+    seen = {}
+
+    def run(self, stop, duration=None, status=True):
+        seen["status"] = status
+        snd._say("a warning while the TUI runs")
+        raise KeyboardInterrupt
+    out = _FakeTty()
+    code = _main_on(out, ["--tui", "--no-dashboard", "--listen", str(_free_udp_port())], run)
+    text = out.getvalue()
+    assert code == 0 and seen == {"status": False}, f"the TUI replaces the status line: {seen}"
+    assert "\x1b[?1049h" in text and "\x1b[?1049l" in text.split("\x1b[?1049h", 1)[-1], \
+        f"the alternate screen opens and closes again: {text!r}"
+    after = text[text.rindex("\x1b[?1049l"):]
+    assert "\x1b[?25h" in text and "a warning while the TUI runs" in after and "stopped:" in after, repr(text)
+    out2 = io.StringIO()
+    old = sys.stdout
+    sys.stdout = out2
+    try:
+        snd._say("after the run")
+    finally:
+        sys.stdout = old
+    assert "after the run" in out2.getvalue(), "the message sink is cleared after the run"
+
+
+def t_a_line_before_start_shows_on_the_first_frame_and_prints_once():
+    out = io.StringIO()
+    tui = snd.Tui(out, size_fn=lambda: (40, 20), utf8=True)
+    assert not tui.message("08:00:00 practice: no upload"), "before start the caller prints the line"
+    tui.start()
+    tui.frame(None)
+    assert "practice: no upload" in out.getvalue(), "the startup line fills the message row"
+    out.seek(0); out.truncate()
+    tui.stop()
+    assert "practice" not in out.getvalue(), f"a line printed before start is not printed again: {out.getvalue()!r}"
+
+
+def t_tui_without_the_page_still_feeds_the_dashboard():
+    seen = {}
+
+    def run(self, stop, duration=None, status=True):
+        seen["feed"] = self.dash
+        raise KeyboardInterrupt
+    out = _FakeTty()
+    try:
+        _main_on(out, ["--tui", "--no-dashboard", "--listen", str(_free_udp_port())], run)
+    except Exception as exc:  # noqa: BLE001
+        raise AssertionError(f"--tui with --no-dashboard must still run the feed: {exc!r}") from exc
+    assert isinstance(seen.get("feed"), snd.DashboardFeed), "the TUI reads the feed without the page"
+    assert "dashboard:" not in out.getvalue(), "--no-dashboard serves no page"
+
+
+def t_the_units_switch_reaches_the_tui():
+    old, old_vt = sys.stdout, snd._enable_vt
+    sys.stdout, snd._enable_vt = _FakeTty(), lambda: (lambda: None)
+    try:
+        tui = snd._open_tui("imperial")
+    finally:
+        sys.stdout, snd._enable_vt = old, old_vt
+    assert tui is not None and tui.imperial and tui.utf8, "--units imperial on a UTF-8 terminal"
+    assert snd.Tui(io.StringIO(), units="metric").imperial is False
+
+
+def t_tui_on_a_pipe_prints_the_hint_and_runs():
+    code, out = _check(["--tui", "--no-dashboard", "--listen", str(_free_udp_port()), "--duration", "0.2"])
+    assert code == 0 and "--tui needs a terminal" in out and "stopped:" in out, out
+    assert "\x1b[" not in out, repr(out)
+
+
+def t_tui_with_check_is_refused():
+    err, old = io.StringIO(), sys.stderr
+    sys.stderr = err
+    try:
+        snd.main(["--tui", "--check", "--url", "http://127.0.0.1:9/i", "--code", "D1:a.b"])
+    except SystemExit as exc:
+        assert exc.code == 2
+    else:
+        raise AssertionError("--tui with --check must be refused")
+    finally:
+        sys.stderr = old
+    assert "--tui" in err.getvalue() and "--check" in err.getvalue(), err.getvalue()
+
+
+def t_windows_console_gets_vt_processing():
+    class Kernel32:
+        def __init__(self, mode, ok=True):
+            self.mode, self.ok, self.set = mode, ok, None
+
+        def GetStdHandle(self, n):
+            assert n in (-11, -10), "the stdout and stdin handles"
+            return 7
+
+        def GetConsoleMode(self, handle, ref):
+            ref._obj.value = self.mode
+            return self.ok
+
+        def SetConsoleMode(self, handle, mode):
+            self.set = mode
+            return 1
+
+        def FlushConsoleInputBuffer(self, handle):
+            self.flushed = handle
+            return 1
+    k = Kernel32(0x3)
+    restore = snd._enable_vt(platform="win32", kernel32=k)
+    assert callable(restore) and k.set == 0x7, k.set
+    restore()
+    assert k.set == 0x3, f"stop puts the console mode back: {k.set}"
+    assert getattr(k, "flushed", None) == 7, "keys typed meanwhile are dropped from the console input"
+    assert snd._enable_vt(platform="win32", kernel32=Kernel32(0x3, ok=False)) is None, "no console, no TUI"
+    assert callable(snd._enable_vt(platform="linux", kernel32=None))
+
+
+
+def t_the_tui_reads_the_window_size_from_the_terminal_not_a_stale_columns():
+    os.environ["COLUMNS"], old = "200", os.environ.get("COLUMNS")
+    real = snd.os.get_terminal_size
+    snd.os.get_terminal_size = lambda fd: os.terminal_size((40, 22))
+    try:
+        assert tuple(snd._terminal_size()) == (40, 22), "a resize must win over an exported COLUMNS"
+    finally:
+        snd.os.get_terminal_size = real
+        if old is None:
+            del os.environ["COLUMNS"]
+        else:
+            os.environ["COLUMNS"] = old
+
+
+class _Flaky(io.StringIO):
+    def __init__(self):
+        super().__init__()
+        self.fail = 0
+
+    def write(self, text):
+        if self.fail:
+            self.fail -= 1
+            raise OSError("terminal gone")
+        return super().write(text)
+
+
+def t_a_failed_write_still_restores_the_screen():
+    out = _Flaky()
+    tui = snd.Tui(out, size_fn=lambda: (40, 20), utf8=True)
+    tui.start()
+    tui.frame(_tui_snapshot())
+    out.fail = 1
+    tui.frame(dict(_tui_snapshot(), gear=5))
+    out.seek(0); out.truncate()
+    tui.frame(dict(_tui_snapshot(), gear=5))
+    assert out.getvalue().count(";1H") >= 20, "after a failed write the next frame draws every row"
+    assert tui.message("still drawing"), "one failed write keeps the TUI"
+    out.fail = 3
+    for gear in (1, 2, 3):
+        tui.frame(dict(_tui_snapshot(), gear=gear))
+    out.seek(0); out.truncate()
+    tui.frame(_tui_snapshot())
+    assert out.getvalue() == "", "after three failed writes in a row the TUI stops drawing"
+    assert not tui.message("printed by the caller"), "and the status lines print again"
+    tui.stop()
+    assert "\x1b[?1049l" in out.getvalue() and "\x1b[?25h" in out.getvalue(), \
+        f"once on the alternate screen, stop always leaves it: {out.getvalue()!r}"
+
+
+def t_typed_keys_neither_echo_nor_buffer_while_the_tui_runs():
+    try:
+        import termios
+    except ImportError:
+        return  # no termios on Windows: its console does not echo into the alternate screen
+    master, slave = os.openpty()
+    old_fg = snd._foreground
+    snd._foreground = lambda fd: True
+    try:
+        before = termios.tcgetattr(slave)
+        tui = snd.Tui(io.StringIO(), size_fn=lambda: (40, 20), utf8=True, keys_fd=slave)
+        tui.start()
+        lflag = termios.tcgetattr(slave)[3]
+        assert not lflag & termios.ECHO and not lflag & termios.ICANON, "typed keys must not draw"
+        assert lflag & termios.ISIG, "Ctrl+C still interrupts"
+        attrs = termios.tcgetattr(slave)
+        off = bytes([os.fpathconf(slave, "PC_VDISABLE") % 256])
+        assert attrs[6][termios.VSUSP] == off and attrs[6][termios.VQUIT] == off, \
+            "Ctrl+Z and Ctrl+\\ do nothing while the TUI runs"
+        assert not attrs[0] & (termios.IXON | termios.IXOFF), "Ctrl+S never freezes the screen"
+        os.write(master, b"ls\n")
+        time.sleep(0.1)
+        tui.stop()
+        assert termios.tcgetattr(slave) == before, "stop restores the terminal's key settings"
+        os.set_blocking(slave, False)
+        try:
+            left = os.read(slave, 100)
+        except BlockingIOError:
+            left = b""
+        assert left == b"", f"keys typed into the TUI never reach the shell afterwards: {left!r}"
+    finally:
+        snd._foreground = old_fg
+        os.close(master); os.close(slave)
+
+
+def t_a_background_job_never_touches_the_terminal_settings():
+    try:
+        import termios
+    except ImportError:
+        return  # no termios on Windows
+    master, slave = os.openpty()
+    old_fg = snd._foreground
+    snd._foreground = lambda fd: False
+    try:
+        before = termios.tcgetattr(slave)
+        tui = snd.Tui(io.StringIO(), size_fn=lambda: (40, 20), utf8=True, keys_fd=slave)
+        tui.start()
+        assert termios.tcgetattr(slave) == before, "a background job must not change the settings (SIGTTOU)"
+        tui.stop()
+        snd._restore_keys(slave, [0, 0, 0, 0, 0, 0, before[6]])
+        assert termios.tcgetattr(slave) == before, "nor restore them from the background"
+    finally:
+        snd._foreground = old_fg
+        os.close(master); os.close(slave)
+    assert snd._foreground(-1) is False, "a bad descriptor is never the foreground"
+
+
+def t_the_cursor_parks_on_the_first_row_and_a_full_redraw_comes_every_five_seconds():
+    out, now = io.StringIO(), [0.0]
+    tui = snd.Tui(out, size_fn=lambda: (40, 20), utf8=True, clock=lambda: now[0])
+    tui.start()
+    tui.frame(_tui_snapshot())
+    assert out.getvalue().endswith("\x1b[1;1H"), "after a frame the cursor waits where it cannot scroll"
+    out.seek(0); out.truncate()
+    now[0] = 4.9
+    tui.frame(_tui_snapshot())
+    assert out.getvalue() == "", "an unchanged frame writes nothing"
+    now[0] = 5.0
+    tui.frame(_tui_snapshot())
+    assert out.getvalue().count(";1H") == 21, f"every 5 s all rows are drawn again: {out.getvalue().count(';1H')}"
+    tui.stop()
+
+
+class _Stop:
+    def __init__(self, turns):
+        self.turns, self.waits = turns, []
+
+    def is_set(self):
+        return len(self.waits) >= self.turns
+
+    def wait(self, seconds):
+        self.waits.append(seconds)
+
+
+def t_a_failing_frame_is_skipped_and_the_next_one_redraws():
+    out = io.StringIO()
+    tui = snd.Tui(out, size_fn=lambda: (40, 20), utf8=True)
+    tui.start()
+    tui.frame(_tui_snapshot())
+    calls = []
+
+    def snapshot():
+        calls.append(1)
+        if len(calls) == 1:
+            raise ValueError("odd snapshot")
+        return _tui_snapshot()
+    out.seek(0); out.truncate()
+    tui.follow(snapshot, _Stop(2)).join(5)
+    assert len(calls) == 2, f"the thread survives a failing frame: {calls}"
+    assert out.getvalue().count(";1H") >= 20 and "Traceback" not in out.getvalue(), \
+        "the frame after a failure draws every row"
+    tui.stop()
+
+
+def t_the_frame_interval_stretches_while_the_upload_queue_waits():
+    tui = snd.Tui(io.StringIO(), size_fn=lambda: (40, 20), utf8=True)
+    busy = [False]
+    stop = _Stop(3)
+
+    def snapshot():
+        busy[0] = len(stop.waits) >= 1
+        return None
+    tui.follow(snapshot, stop, busy=lambda: busy[0]).join(5)
+    assert stop.waits == [0.5, 2.0, 2.0], f"2 s between frames while uploads wait: {stop.waits}"
+
+
+class _Stalled(io.StringIO):
+    def __init__(self):
+        super().__init__()
+        self.release, self.entered = threading.Event(), threading.Event()
+
+    def write(self, text):
+        if "racecast" in text:
+            self.entered.set()
+            self.release.wait(5)
+        return super().write(text)
+
+
+def t_a_stalled_terminal_never_blocks_a_status_line():
+    out = _Stalled()
+    tui = snd.Tui(out, size_fn=lambda: (40, 20), utf8=True)
+    tui.start()
+    drawer = threading.Thread(target=tui.frame, args=(_tui_snapshot(),), daemon=True)
+    drawer.start()
+    assert out.entered.wait(5)
+    t0 = time.monotonic()
+    tui.message("upload interrupted")
+    took = time.monotonic() - t0
+    out.release.set()
+    drawer.join(5)
+    tui.stop()
+    assert took < 0.5, f"a status line waited {took:.1f} s for the terminal"
+
+
+def t_a_c_locale_draws_ascii():
+    tty = _FakeTty()
+    for env, utf8 in (({"LANG": "C"}, False), ({"LC_ALL": "POSIX", "LANG": "en_US.UTF-8"}, False),
+                      ({"LC_CTYPE": "C", "LANG": "de_DE.UTF-8"}, False),
+                      ({"LC_ALL": "en_US.UTF-8", "LANG": "C"}, True), ({"LANG": "C.UTF-8"}, True), ({}, True)):
+        assert snd._draws_utf8(tty, env) is utf8, env
+    assert snd._draws_utf8(io.StringIO(), {"LANG": "en_US.UTF-8"}) is False, "a non-UTF-8 stdout stays ASCII"
+
+
+def t_sigterm_restores_the_screen():
+    import signal
+    seen = {}
+
+    def run(self, stop, duration=None, status=True):
+        handler = signal.getsignal(signal.SIGTERM)
+        seen["installed"] = callable(handler) and handler not in (signal.SIG_DFL, signal.SIG_IGN)
+        if seen["installed"]:
+            handler(signal.SIGTERM, None)
+    old_stop = snd.Tui.stop
+
+    def stop(self):
+        seen["during_stop"] = signal.getsignal(signal.SIGTERM)
+        old_stop(self)
+    before = signal.getsignal(signal.SIGTERM)
+    out = _FakeTty()
+    snd.Tui.stop = stop
+    try:
+        _main_on(out, ["--tui", "--no-dashboard", "--listen", str(_free_udp_port())], run)
+    except SystemExit:
+        pass  # what SIGTERM is meant to raise
+    else:
+        raise AssertionError("SIGTERM must end the sender")
+    finally:
+        snd.Tui.stop = old_stop
+    assert seen.get("during_stop") == signal.SIG_IGN, f"a second SIGTERM cannot cut the restore: {seen}"
+    assert seen.get("installed"), "the TUI installs a SIGTERM handler"
+    assert "\x1b[?1049l" in out.getvalue().split("\x1b[?1049h", 1)[-1], f"the screen is restored: {out.getvalue()!r}"
+    assert signal.getsignal(signal.SIGTERM) == before, "the old handler is back"
+
+
+def t_the_tui_keeps_drawing_through_the_shutdown_flush():
+    seen = {}
+    old_flush = snd.flush
+
+    def flush(up, poster, wait=10.0):
+        sink = snd._say_sink
+        seen["message"] = sink is not None and list(sink._messages)[-1:]
+        drawer = [t for t in threading.enumerate() if t.name == "tui"]
+        for t in drawer:
+            t.join(1.0)
+        seen["drawing"] = any(t.is_alive() for t in drawer)
+        return True
+
+    def run(self, stop, duration=None, status=True):
+        stop.set()
+    snd.flush = flush
+    try:
+        _main_on(_FakeTty(), ["--tui", "--no-dashboard", "--url", "http://127.0.0.1:9/i", "--key", "k",
+                              "--name", "n", "--listen", str(_free_udp_port())], run)
+    finally:
+        snd.flush = old_flush
+    assert seen.get("drawing"), f"the TUI still draws while the last packets go out: {seen}"
+    assert seen["message"] and "stopping: sending the last packets" in seen["message"][0], seen
+
+
+def t_invisible_and_wide_characters_never_break_the_row():
+    odd = "a\u200bb\ufeffc\u2028d\u2029e\ue000f\U000f0000g\u65e5\u672ch\ud800i" * 4
+    for utf8 in (True, False):
+        lines = _tui(utf8).render(_tui_snapshot(), 40, 20, [odd])
+        last = _visible(lines[-1])
+        assert len(last) == 40 and all(unicodedata.category(c) not in ("Cf", "Cs", "Co", "Zl", "Zp") for c in last), \
+            (utf8, repr(last))
+        assert all(unicodedata.east_asian_width(c) not in "WF" for c in last), (utf8, repr(last))
+
+
+def t_a_none_handler_is_left_alone():
+    import signal
+    before = signal.getsignal(signal.SIGTERM)
+    try:
+        snd._restore_signals({signal.SIGTERM: None})
+    except TypeError as exc:
+        raise AssertionError(f"a None handler must be skipped: {exc}") from exc
+    assert signal.getsignal(signal.SIGTERM) == before, "a handler Python did not install stays as it is"
+
+
+def t_lang_c_draws_ascii_also_after_pythons_locale_coercion():
+    import subprocess
+    env = {k: os.environ[k] for k in ("PATH", "SYSTEMROOT") if k in os.environ}
+    env["LANG"] = "C"
+    code = ("import importlib.util, io, sys\n"
+            "spec = importlib.util.spec_from_file_location('s', sys.argv[1])\n"
+            "m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)\n"
+            "t = io.TextIOWrapper(io.BytesIO(), encoding='utf-8')\n"
+            "print(m._draws_utf8(t))\n")
+    out = subprocess.run([sys.executable, "-c", code, os.path.join(ROOT, "src", "relay", "racecast-sender.py")],
+                         env=env, capture_output=True, text=True, timeout=60, errors="replace")
+    assert out.stdout.strip() == "False", f"LANG=C draws ASCII: {out.stdout!r} {out.stderr[-300:]!r}"
+    for env, utf8 in (({"LC_CTYPE": "C.UTF-8"}, False), ({"LC_CTYPE": "C.UTF-8", "LANG": "POSIX"}, False),
+                      ({"LC_CTYPE": "C.UTF-8", "LANG": "en_US.UTF-8"}, True),
+                      ({"LC_ALL": "C", "LC_CTYPE": "en_US.UTF-8"}, False)):
+        assert snd._draws_utf8(_FakeTty(), env) is utf8, env
+
+
+def t_a_message_while_stop_runs_is_never_lost():
+    out = io.StringIO()
+    tui = snd.Tui(out, size_fn=lambda: (40, 20), utf8=True)
+    tui.start()
+    real = tui._out_lock
+    said = []
+
+    class Gate:
+        def __enter__(self):
+            real.acquire()
+            if not said:
+                said.append(tui.message("late warning"))
+
+        def __exit__(self, *exc):
+            real.release()
+    tui._out_lock = Gate()
+    tui.stop()
+    assert said == [True] and "late warning" in out.getvalue().split("\x1b[?1049l", 1)[-1], \
+        f"a line said while stop runs is printed after the restore: {said} {out.getvalue()!r}"
+
+
+def t_lines_after_a_failed_write_are_printed_after_the_restore():
+    out = _Flaky()
+    tui = snd.Tui(out, size_fn=lambda: (40, 20), utf8=True)
+    tui.start()
+    out.fail = 1
+    tui.frame(_tui_snapshot())
+    assert tui.message("upload interrupted"), "the TUI still owns the screen, so it keeps the line"
+    tui.stop()
+    assert "upload interrupted" in out.getvalue().split("\x1b[?1049l", 1)[-1], out.getvalue()
+
+
+def _cells_shown(text):
+    cells = 0
+    for i, c in enumerate(text):
+        if unicodedata.category(c) in ("Mn", "Me", "Cf", "Cn"):
+            continue
+        cells += 2 if unicodedata.east_asian_width(c) in "WF" or text[i + 1:i + 2] == "\ufe0f" else 1
+    return cells
+
+
+def t_marks_and_emoji_never_break_the_row():
+    odd = "e\u0301 \u2764\ufe0f ok \u20dd x\u0378y \u263a\ufe0f" * 4
+    for utf8 in (True, False):
+        last = _visible(_tui(utf8).render(_tui_snapshot(), 40, 20, [odd])[-1])
+        assert _cells_shown(last) == 40, f"utf8={utf8}: {last!r} shows {_cells_shown(last)} cells"
+        assert "\u2764" not in last and "\u263a" not in last, f"an emoji shown in two cells becomes ?: {last!r}"
+
+
+def t_a_failing_busy_check_keeps_the_frames_coming():
+    tui = snd.Tui(io.StringIO(), size_fn=lambda: (40, 20), utf8=True)
+    stop, frames = _Stop(3), []
+
+    def busy():
+        raise RuntimeError("queue gone")
+    tui.follow(lambda: frames.append(1), stop, busy=busy).join(5)
+    assert len(frames) == 3 and stop.waits == [0.5, 0.5, 0.5], (frames, stop.waits)
+
+
+def t_the_first_error_of_each_kind_shows_once_on_the_message_line():
+    tui = snd.Tui(io.StringIO(), size_fn=lambda: (40, 20), utf8=True)
+    tui.start()
+    errors = [ValueError("odd snapshot"), ValueError("odd again"), KeyError("fuel")]
+
+    def snapshot():
+        raise errors.pop(0)
+    tui.follow(snapshot, _Stop(3)).join(5)
+    shown = [m for m in tui._messages if "Error" in m]
+    tui.stop()
+    assert len(shown) == 2 and "ValueError: odd snapshot" in shown[0] and "KeyError" in shown[1], shown
+
+
+class _LeaveWatch(io.StringIO):
+    def __init__(self):
+        super().__init__()
+        self.tui, self.seen = None, {}
+
+    def write(self, text):
+        if "\x1b[?1049l" in text:
+            import signal
+            self.seen = {"sigint": signal.getsignal(signal.SIGINT), "entered": self.tui._entered}
+        return super().write(text)
+
+
+def t_stop_ignores_ctrl_c_until_the_screen_is_back():
+    import signal
+    out = _LeaveWatch()
+    tui = snd.Tui(out, size_fn=lambda: (40, 20), utf8=True)
+    out.tui = tui
+    before = signal.getsignal(signal.SIGINT)
+    tui.start()
+    tui.stop()
+    assert out.seen == {"sigint": signal.SIG_IGN, "entered": True}, \
+        f"Ctrl+C cannot cut the restore, which runs as the owner of the screen: {out.seen}"
+    assert signal.getsignal(signal.SIGINT) == before, "Ctrl+C works again after stop"
+
+
+def t_an_ignored_signal_stays_ignored():
+    import signal
+    names = [n for n in ("SIGTERM", "SIGHUP") if hasattr(signal, n)]
+    old = {n: signal.signal(getattr(signal, n), signal.SIG_IGN) for n in names}
+    try:
+        taken = snd._exit_on_signals()
+        assert taken == {} and all(signal.getsignal(getattr(signal, n)) == signal.SIG_IGN for n in names), \
+            f"nohup's ignored SIGHUP is not turned into an exit: {taken}"
+    finally:
+        for n, h in old.items():
+            signal.signal(getattr(signal, n), h)
 
 if __name__ == "__main__":
     for name, fn in sorted(globals().items()):
