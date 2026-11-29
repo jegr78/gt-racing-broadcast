@@ -207,6 +207,7 @@ class DashEngine(object):
         self._lap_num = None
         self._lap = None
         self._track_pos = None
+        self._broken = False
         self._tyres = collections.deque()
         self._trace = collections.deque()
         self._reset_session()
@@ -233,7 +234,8 @@ class DashEngine(object):
             if gap:
                 closing.dirty = True
             self._pending = (closing, last.last_ms, now)
-            out = closing.pit_d is not None and 2 * closing.pit_d >= closing.distance
+            half = (self._ref[1][-1] if self._ref is not None else closing.distance) / 2
+            out = closing.pit_d is not None and (not closing.at_line or closing.pit_d >= half)
             self._open(pkt, now if gap else closing.last_t, out=out,
                        fuel_start=last.fuel_level, at_line=True)
         self._lap.add(pkt, now)
@@ -244,8 +246,11 @@ class DashEngine(object):
                     self._settle(pkt.last_ms / 1000.0, True)
             else:
                 self._settle(closing.elapsed, False)
-        if pkt.on_track:
+        if pkt.on_track and not pkt.paused and not pkt.loading:
             self._track_pos = (pkt.pos_x, pkt.pos_z, now)
+            self._broken = False
+        else:
+            self._broken = True
         self._last = pkt
         self._now = now
         self._tyres.append((now, pkt.tyre_temp))
@@ -261,7 +266,9 @@ class DashEngine(object):
                 self._delta_hist.popleft()
 
     def _jumped(self, pkt, now):
-        if not pkt.on_track or self._track_pos is None or now - self._track_pos[2] > MAX_GAP_S:
+        if not pkt.on_track or self._track_pos is None:
+            return False
+        if now - self._track_pos[2] > MAX_GAP_S and not self._broken:
             return False
         dx = pkt.pos_x - self._track_pos[0]
         dz = pkt.pos_z - self._track_pos[1]

@@ -1917,14 +1917,13 @@ def t_the_lan_dashboard_binds_all_interfaces_with_a_random_token():
         f"a loopback bind gives no LAN address, so the URL names the placeholder: {out}"
 
 
-def t_the_lan_dashboard_binds_the_lan_interface_and_this_device():
+def t_the_lan_dashboard_listens_on_every_interface_and_names_the_lan_address():
     code, out, seen = _lan_main(["--dashboard-lan"], lan_address="192.0.2.7")
-    assert code == 0 and [s["host"] for s in seen] == ["192.0.2.7", "127.0.0.1"], \
-        f"the LAN dashboard binds the interface that reaches the console, plus loopback: {seen}"
-    assert seen[0]["token"] and seen[1]["token"] is None, "the token guards the LAN listener only"
-    assert seen[1]["port"] == seen[0]["bound"], "both listeners share one port: %r" % seen
-    assert "dashboard: http://127.0.0.1:%d/\n" % seen[1]["bound"] in out, out
-    assert "dashboard on the network: http://192.0.2.7:%d/?t=%s" % (seen[0]["bound"], seen[0]["token"]) in out, out
+    assert code == 0 and [s["host"] for s in seen] == ["0.0.0.0"], \
+        f"one listener on every interface, so a second network card or another interface reaches it: {seen}"
+    port, token = seen[0]["bound"], seen[0]["token"]
+    assert "dashboard: http://127.0.0.1:%d/\n" % port in out, out
+    assert "dashboard on the network: http://192.0.2.7:%d/?t=%s" % (port, token) in out, out
 
 
 def t_the_dashboard_serves_again_on_its_port_right_after_a_restart():

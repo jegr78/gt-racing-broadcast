@@ -337,6 +337,44 @@ def t_a_new_session_resets_the_laps():
     _assert_reset(sim.snap(), "a 600 m position jump")
 
 
+def t_a_stop_in_a_partial_lap_makes_the_next_lap_the_out_lap():
+    sim = _Sim(lap=0)
+    sim.run(10.0, speed=0.0)
+    sim.run(4.0, speed=16.0)
+    sim.lap += 1
+    sim.run(20.0, speed=16.0, fuel_per_s=0.03)
+    sim.run(76.0, fuel_per_s=0.03)
+    sim.line(96.0)
+    sim.lap_of(90.0)
+    sim.run(4.0)
+    clean = [round(c[0], 1) for c in sim.eng._clean]
+    assert clean == [90.0], "a session opened in the pit box makes the first full lap the out lap: %r" % clean
+
+
+def t_a_stop_is_measured_against_half_the_reference_lap():
+    sim = _Sim()
+    _three_clean(sim)
+    sim.run(50.0, fuel_per_s=3.0 / 90)
+    sim.run(2.5, speed=0.0)
+    sim.run(60.0, fuel_per_s=3.0 / 90)
+    sim.line(112.5)
+    sim.lap_of(90.0)
+    sim.run(4.0)
+    assert sim.snap()["clean_laps"] == 3, \
+        "a stop past half the reference lap is a late stop even in a longer closing lap: %r" % sim.snap()["clean_laps"]
+
+
+def t_a_position_jump_across_a_loading_screen_resets_the_session():
+    for flags, what in ((4, "loading"), (0, "off track")):
+        sim = _Sim()
+        _three_clean(sim)
+        sim.run(4.0)
+        sim.run(5.0, flags=flags)
+        sim.x += 600.0
+        sim.run(1.0)
+        _assert_reset(sim.snap(), "a 600 m jump across %s packets" % what)
+
+
 def t_a_position_jump_after_a_gap_keeps_the_session():
     sim = _Sim()
     _three_clean(sim)

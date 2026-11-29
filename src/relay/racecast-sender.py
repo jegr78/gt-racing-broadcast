@@ -437,6 +437,7 @@ class DashEngine(object):
         self._lap_num = None
         self._lap = None
         self._track_pos = None
+        self._broken = False
         self._tyres = collections.deque()
         self._trace = collections.deque()
         self._reset_session()
@@ -463,7 +464,8 @@ class DashEngine(object):
             if gap:
                 closing.dirty = True
             self._pending = (closing, last.last_ms, now)
-            out = closing.pit_d is not None and 2 * closing.pit_d >= closing.distance
+            half = (self._ref[1][-1] if self._ref is not None else closing.distance) / 2
+            out = closing.pit_d is not None and (not closing.at_line or closing.pit_d >= half)
             self._open(pkt, now if gap else closing.last_t, out=out,
                        fuel_start=last.fuel_level, at_line=True)
         self._lap.add(pkt, now)
@@ -474,8 +476,11 @@ class DashEngine(object):
                     self._settle(pkt.last_ms / 1000.0, True)
             else:
                 self._settle(closing.elapsed, False)
-        if pkt.on_track:
+        if pkt.on_track and not pkt.paused and not pkt.loading:
             self._track_pos = (pkt.pos_x, pkt.pos_z, now)
+            self._broken = False
+        else:
+            self._broken = True
         self._last = pkt
         self._now = now
         self._tyres.append((now, pkt.tyre_temp))
@@ -491,7 +496,9 @@ class DashEngine(object):
                 self._delta_hist.popleft()
 
     def _jumped(self, pkt, now):
-        if not pkt.on_track or self._track_pos is None or now - self._track_pos[2] > MAX_GAP_S:
+        if not pkt.on_track or self._track_pos is None:
+            return False
+        if now - self._track_pos[2] > MAX_GAP_S and not self._broken:
             return False
         dx = pkt.pos_x - self._track_pos[0]
         dz = pkt.pos_z - self._track_pos[1]
@@ -2328,35 +2335,26 @@ def _hostport(value):
 
 
 def _start_dashboard(args, up, sender):
-    """The dashboard's feed and its servers, or (None, []) when it is off or cannot serve.
-    On the LAN it binds the interface that reaches the console plus loopback, or every
-    interface while that interface is unknown."""
+    """The dashboard's feed and server, or (None, None) when it is off or cannot serve."""
     if args.no_dashboard:
-        return None, []
+        return None, None
     feed = DashboardFeed(up)
-    servers = []
     try:
         if args.dashboard_lan:
-            lan = args.bind or default_bind(args.console)
-            known = lan and lan != "0.0.0.0" and not lan.startswith("127.")
-            servers.append(DashboardServer(feed, lan if known else "0.0.0.0", args.dashboard_port,
-                                           token=secrets.token_urlsafe(16), address=lan))
-            if known:
-                servers.append(DashboardServer(feed, port=servers[0].server_address[1]))
+            server = DashboardServer(feed, "0.0.0.0", args.dashboard_port, token=secrets.token_urlsafe(16),
+                                     address=args.bind or default_bind(args.console))
         else:
-            servers.append(DashboardServer(feed, port=args.dashboard_port))
+            server = DashboardServer(feed, port=args.dashboard_port)
     except OSError as exc:
-        for server in servers:
-            server.close()
         _say("dashboard off: cannot serve on port %d (%s)" % (args.dashboard_port, exc))
-        return None, []
+        return None, None
     feed.start()
     sender.dash = feed
-    urls = [server.start() for server in servers]
-    _say("dashboard: http://127.0.0.1:%d/" % servers[-1].server_address[1])
+    url = server.start()
+    _say("dashboard: http://127.0.0.1:%d/" % server.server_address[1])
     if args.dashboard_lan:
-        _say("dashboard on the network: " + urls[0])
-    return feed, servers
+        _say("dashboard on the network: " + url)
+    return feed, server
 
 
 def main(argv=None):
@@ -2436,7 +2434,7 @@ def main(argv=None):
             return 1
         finally:
             sender.close()
-    feed, servers = _start_dashboard(args, up, sender)
+    feed, server = _start_dashboard(args, up, sender)
     stop = threading.Event()
     poster = None
     if practice:
@@ -2457,7 +2455,7 @@ def main(argv=None):
         except KeyboardInterrupt:
             pass  # a second Ctrl+C skips the flush
     finally:
-        for server in servers:
+        if server is not None:
             server.close()
         if feed is not None:
             feed.stop()
