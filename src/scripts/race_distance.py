@@ -221,6 +221,7 @@ class _Entry:
         self.gone = False          # red flag: its own DC before the crash, see _own_dc
         self.gone_flag = None      # the stoppage that judged `gone`
         self.seen_at_flag = None   # its last packet when that stoppage began
+        self.parked_seen = None    # its car's last packet as this entry when it was moved away
         self.rejoin = False
         self.adjust = 0.0          # corrections in metres
         self.pit_adjust = 0
@@ -445,7 +446,8 @@ class Race:
             for ent in list(self._entries.values()) + list(self._parked.values()):   # each last packet
                 car = self._cars.get(ent.active)
                 own = car is not None and car.entry == ent.entry and car.t is not None   # a moved car drives for another
-                ent.seen_at_flag = car.t if own else (self._last(ent) or (None,))[0]
+                ent.seen_at_flag = car.t if own else ent.parked_seen if ent.parked_seen is not None \
+                    else (self._last(ent) or (None,))[0]
         self._red["silent_at"] = self._silent_at    # when the lobby went silent
         for ent in self._entries.values():
             if ent.waiting or self._out(ent):
@@ -750,6 +752,7 @@ class Race:
                 old.active = others[0]
             else:
                 old.parked = (car.conn, state)
+                old.parked_seen = car.t            # its last packet as this entry, for a red flag
                 self._parked[old.entry] = self._entries.pop(old.entry)
 
     def _frac(self, car, s):
