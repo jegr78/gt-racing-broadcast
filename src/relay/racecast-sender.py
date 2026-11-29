@@ -45,6 +45,7 @@ import http.client
 import http.server
 import io
 import json
+import os
 import math
 import re
 import secrets
@@ -2117,12 +2118,20 @@ def _at(values, i):
     return values[i] if isinstance(values, (list, tuple)) and i < len(values) else None
 
 
+
+def _terminal_size():
+    """The window's size from the terminal itself; an exported COLUMNS goes stale on a resize."""
+    try:
+        return os.get_terminal_size(sys.stdout.fileno())
+    except (AttributeError, OSError, ValueError):
+        return shutil.get_terminal_size()
+
 class Tui:
     """The full-screen terminal dashboard: fixed cells rewritten in place on the alternate screen."""
 
-    def __init__(self, out, size_fn=shutil.get_terminal_size, units="metric", utf8=True):
+    def __init__(self, out, size_fn=None, units="metric", utf8=True):
         self.out = out
-        self.size_fn = size_fn
+        self.size_fn = size_fn or _terminal_size
         self.imperial = units == "imperial"
         self.utf8 = utf8
         self.box = _TUI_BOX[bool(utf8)]

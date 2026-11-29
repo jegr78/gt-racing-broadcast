@@ -2528,6 +2528,20 @@ def t_windows_console_gets_vt_processing():
     assert snd._enable_vt(platform="linux", kernel32=None)
 
 
+
+def t_the_tui_reads_the_window_size_from_the_terminal_not_a_stale_columns():
+    os.environ["COLUMNS"], old = "200", os.environ.get("COLUMNS")
+    real = snd.os.get_terminal_size
+    snd.os.get_terminal_size = lambda fd: os.terminal_size((40, 22))
+    try:
+        assert tuple(snd._terminal_size()) == (40, 22), "a resize must win over an exported COLUMNS"
+    finally:
+        snd.os.get_terminal_size = real
+        if old is None:
+            del os.environ["COLUMNS"]
+        else:
+            os.environ["COLUMNS"] = old
+
 if __name__ == "__main__":
     for name, fn in sorted(globals().items()):
         if name.startswith("t_") and callable(fn):
