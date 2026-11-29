@@ -1160,6 +1160,7 @@ def t_under_the_red_flag_a_classified_car_keeps_its_result_and_a_dnf_its_tyre_go
     rows = svc._viewer({"roster": {}})["entries"]
     assert rows[0]["finished"] and rows[0]["gap_s"] == 0.0 and rows[0]["status"] != "red_flag", rows[0]
     assert rows[1]["status"] == "retired" and rows[1]["last_lap_ms"] is None and rows[1]["compound"] is None, rows[1]
+    race.best_laps = lambda: {"A": 62700, "B": 62800}                  # both drove a best lap
     svc.tick()
     live = svc.live()["entries"]
     assert live[1]["best_ms"] is None, f"the league's live state gets the order only too: {live[1]}"
