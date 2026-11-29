@@ -2177,6 +2177,13 @@ def t_obs_probe_names_the_commentator_on_program():
     assert expect.truth("obs.program_feeds[0].stint == 1", names)[0]
 
 
+
+def t_a_window_under_a_second_is_never_starved():
+    h = {"seconds": 0.05, "unit_io_stall_s": 0.04, "host_io_stall_s": 0.04}
+    assert engine.classify(h) == ("", ""), "a stalled page-in in a 50 ms window is no starved host"
+    h = dict(h, seconds=2.0, unit_io_stall_s=1.0, host_io_stall_s=1.0)
+    assert engine.classify(h)[0] == engine.STARVED, "a half-stalled 2 s window still counts"
+
 if __name__ == "__main__":
     for name, fn in sorted(globals().items()):
         if name.startswith("t_") and callable(fn):
