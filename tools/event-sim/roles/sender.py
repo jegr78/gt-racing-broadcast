@@ -19,10 +19,12 @@ import http.client
 import math
 import os
 import re
+import shutil
 import signal
 import socket
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 
@@ -217,6 +219,7 @@ class SenderRole(Role):
         self.source = None
         self.terms = {}
         self.early = []     # hard findings of terminals replaced after an unasked exit
+        self.settings = tempfile.mkdtemp(prefix="sender-settings-")   # never this machine's saved settings
 
     # -- checks before anything runs ------------------------------------------------
     def _name(self, args):
@@ -277,7 +280,8 @@ class SenderRole(Role):
         if old is not None:
             self.early += self._ended_early(name, old)
             self._end(name, old)
-        page = terminal.TerminalPage(argv, str(args.get("title") or name), *size)
+        page = terminal.TerminalPage(argv, str(args.get("title") or name), *size, env={
+            "RACECAST_SENDER_SETTINGS": os.path.join(self.settings, name + ".json")})
         page.screen = _Transcript(*size)
         term = self.terms[name] = _Term(page, kind, **extra)
         if term.rx is not None:
@@ -462,6 +466,7 @@ class SenderRole(Role):
         if self.ps5 is not None:
             self.ps5.close()
             self.ps5 = None
+        shutil.rmtree(self.settings, ignore_errors=True)
         return out
 
 

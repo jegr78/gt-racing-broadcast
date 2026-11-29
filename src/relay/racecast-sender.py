@@ -107,6 +107,7 @@ RC_POLL_S = 10.0          # how often the dashboard asks the relay for Race Cont
 LOST_S = 10.0             # no packet for this long reads "PlayStation lost" in the terminal
 LOG_LINES = 200
 SETTINGS_FILE = "racecast-sender-settings.json"
+SETTINGS_ENV = "RACECAST_SENDER_SETTINGS"   # a settings file of its own, for test and film runs
 SETTINGS_BODY = 4096
 MAX_FORWARD = 8
 UNITS = ("metric", "imperial")
@@ -1940,8 +1941,9 @@ class RaceControlPoll:
         state = "unknown"
         if status == 200 and isinstance(body, dict) and body.get("state") in RC_STATES:
             state = body["state"]
-        elif status == 403 and (self._up.last_ok is None or self._up._failing_since is not None):
-            state = "dropped"        # while uploads work, a 403 is an older relay asking for the link
+        elif status == 403 and not self._up._waiting and (self._up.last_ok is None
+                                                          or self._up._failing_since is not None):
+            state = "dropped"        # while the relay takes the code, a 403 is an older relay asking for the link
         entry = body.get("entry") if isinstance(body, dict) and isinstance(body.get("entry"), str) else None
         with self._lock:
             if state != self._state:
@@ -2061,10 +2063,12 @@ def _lan_url(address, port, token):
 
 
 def settings_path(platform=None, env=None, home=None):
-    """The settings file in this user's config directory."""
+    """The settings file in this user's config directory, or the one SETTINGS_ENV names."""
     platform = sys.platform if platform is None else platform
     env = os.environ if env is None else env
     home = os.path.expanduser("~") if home is None else home
+    if env.get(SETTINGS_ENV):
+        return env[SETTINGS_ENV]
     if platform == "win32":
         return (env.get("APPDATA") or home + "\\AppData\\Roaming") + "\\racecast\\" + SETTINGS_FILE
     if platform == "darwin":
@@ -2342,6 +2346,9 @@ class Dashboard:
         self.run_token = secrets.token_urlsafe(16)    # only the page served to loopback holds it
         self.server = None
         self._lock = threading.Lock()
+        self._switching = threading.Lock()    # one network switch at a time
+        self._wanted = False                  # the network state last asked for
+        self._closed = False
         self._clock = clock
         self._started = clock()
 
@@ -2355,7 +2362,6 @@ class Dashboard:
         self.port = server.server_address[1]
         server.start()
         self.server = server
-        self.settings["lan"] = lan
 
     def start(self, lan):
         """Serve the page at the start of a run, on this device when the network one cannot be had;
@@ -2370,6 +2376,7 @@ class Dashboard:
             _say("dashboard off: cannot serve on port %d (%s)" % (self.port, exc))
             _tell("The dashboard cannot start: another app uses port %d" % self.port)
             return False
+        self.settings["lan"] = self._wanted = lan
         _tell("dashboard: http://127.0.0.1:%d/" % self.port)
         if lan:
             _tell("dashboard on the network: " + self.lan_url())
@@ -2407,9 +2414,19 @@ class Dashboard:
             _tell("The dashboard stopped: another app took port %d" % self.port)
         return False
 
-    def _switch(self, on):
-        ok = self.switch_lan(on)
-        url = self.lan_url()
+    def _switch(self):
+        with self._switching:
+            if self._closed:
+                return
+            with self._lock:
+                on = self._wanted
+            ok = self.switch_lan(on)
+            url = self.lan_url()
+            with self._lock:
+                self.settings["lan"] = url is not None
+                if not ok:
+                    self._wanted = url is not None
+                self._save()
         if not ok:
             _tell("The dashboard cannot open for phones and tablets: another app uses port %d" % self.port
                   if on else "The dashboard stays on the network: port %d does not come free" % self.port)
@@ -2417,14 +2434,12 @@ class Dashboard:
             _tell("dashboard on the network: " + url)
         else:
             _tell("dashboard on the network: off")
-        with self._lock:
-            if self.settings["lan"] != (url is not None):
-                self.settings["lan"] = url is not None
-                self._save()
 
     def close(self):
-        if self.server is not None:
-            self.server.close()
+        with self._switching:
+            self._closed = True
+            if self.server is not None:
+                self.server.close()
 
     def log(self):
         return (self.out or _out).lines()
@@ -2457,7 +2472,7 @@ class Dashboard:
             return 400, "send the settings as a JSON object", None
         with self._lock:
             units = doc.get("units", self.settings["units"])
-            lan = doc.get("lan", self.settings["lan"])
+            lan = doc.get("lan", self._wanted)
             forward = doc.get("forward", self.settings["forward"])
             if units not in UNITS:
                 return 400, "the speed unit is metric or imperial", None
@@ -2486,9 +2501,9 @@ class Dashboard:
             if self.tui is not None:
                 self.tui.imperial = units == "imperial"
             then = None
-            if lan != (self.lan_url() is not None):
-                self.settings["lan"] = lan
-                then = threading.Thread(target=self._switch, args=(lan,), name="dashboard-switch", daemon=True).start
+            if lan != self._wanted:
+                self.settings["lan"] = self._wanted = lan
+                then = threading.Thread(target=self._switch, name="dashboard-switch", daemon=True).start
             self._save()
         return 200, self.settings_view(), then
 

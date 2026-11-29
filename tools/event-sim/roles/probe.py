@@ -131,6 +131,10 @@ class ProbeRole(Role):
         self.tmp = tempfile.mkdtemp(prefix="probe-stage2-")
         self.out = os.path.join(self.ctx.out_dir or self.tmp, RESULTS)
 
+    def _sender_env(self):
+        """The sender reads a settings file of this run, never this machine's saved one."""
+        return dict(os.environ, RACECAST_SENDER_SETTINGS=os.path.join(self.tmp, "sender-settings.json"))
+
     def _fetch(self, path):
         try:
             status, data = probes.http_json(self.ctx.url("relay"), path)
@@ -190,7 +194,7 @@ class ProbeRole(Role):
         log = io.open(os.path.join(self.out, "spectator-sender.log"), "w", encoding="utf-8")  # noqa: SIM115  kept open for the process
         proc = subprocess.Popen([sys.executable, SENDER, "--url", self.ctx.url("relay") + "/console/probe/ingest",
                                  "--key", probe["key"], "--name", name] + _sender_args(ps5, rx),
-                                stdout=log, stderr=subprocess.STDOUT)
+                                stdout=log, stderr=subprocess.STDOUT, env=self._sender_env())
         self.spectator = (ps5, proc, log)
         return {"name": name}
 
@@ -220,7 +224,8 @@ class ProbeRole(Role):
         try:
             done = subprocess.run([sys.executable, SENDER, "--url", self.ctx.url("relay") + "/console/drive/ingest",
                                    "--code", code, "--check"] + _sender_args(ps5, rx),
-                                  capture_output=True, text=True, errors="replace", timeout=CHECK_TIMEOUT_S)
+                                  capture_output=True, text=True, errors="replace", timeout=CHECK_TIMEOUT_S,
+                                  env=self._sender_env())
         except subprocess.TimeoutExpired:
             raise StepError("the sender's check did not end") from None
         finally:

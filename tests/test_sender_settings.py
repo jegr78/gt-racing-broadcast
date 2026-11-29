@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The sender's status, log and settings for its dashboard, and its plain terminal lines (#1409).
 Run: python3 tests/test_sender_settings.py"""
-import http.client, http.server, io, json, os, socket, sys, tempfile, threading, time
+import http.client, http.server, io, itertools, json, os, socket, sys, tempfile, threading, time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -12,13 +12,14 @@ _SETTINGS = tempfile.mkdtemp()
 _settings_path = base._real_settings_path
 
 
-def _settings_file(name="settings.json"):
-    path = os.path.join(_SETTINGS, name)
+_RUNS = itertools.count()
+
+
+def _settings_file(name=None):
+    """A settings file of its own for the next run, so no test sees another's saved settings."""
+    path = os.path.join(_SETTINGS, name or "run-%d.json" % next(_RUNS))
     snd.settings_path = lambda: path
     return path
-
-
-_settings_file()
 
 
 def _free_tcp():
@@ -102,7 +103,9 @@ def _get(port, path, **kw):
 class _Run:
     """main() on a thread for `seconds`, with packets on loopback to `packets_to`."""
 
-    def __init__(self, argv, seconds=3.0, packets_to=None, stdout=None):
+    def __init__(self, argv, seconds=3.0, packets_to=None, stdout=None, settings=None):
+        self.settings = _settings_file() if settings is None else settings
+        snd.settings_path = lambda: self.settings
         self.port = _free_tcp()
         self.argv = argv + ["--dashboard-port", str(self.port), "--duration", str(seconds)]
         self.out = stdout or io.StringIO()
@@ -229,7 +232,7 @@ def t_the_status_url_sits_next_to_the_ingest():
 
 def t_a_403_while_uploads_work_is_unknown_not_dropped():
     class Up:
-        last_ok, _failing_since = None, None
+        last_ok, _failing_since, _waiting = None, None, False
     up, clock = Up(), [100.0]
     poll = snd.RaceControlPoll("http://x/console/drive/status", "D1:a.b", up, clock=lambda: clock[0])
     poll.record(403, None)
@@ -237,6 +240,9 @@ def t_a_403_while_uploads_work_is_unknown_not_dropped():
     up.last_ok = 99.0
     poll.record(403, None)
     assert poll.view()["state"] == "unknown", "uploads work, so a 403 is an older relay asking for the link"
+    up.last_ok, up._waiting = None, True
+    poll.record(403, None)
+    assert poll.view()["state"] == "unknown", "the relay holds the code as pending, so a 403 is an older relay"
 
 
 # --- /log ----------------------------------------------------------------------------------
@@ -318,7 +324,6 @@ def t_an_upload_problem_and_its_recovery_read_in_plain_words():
 # --- settings: who may change them ----------------------------------------------------------
 
 def t_a_cross_site_post_without_the_run_token_changes_nothing():
-    _settings_file("cross-site.json")
     run = _Run(["--listen", str(base._free_udp_port())], seconds=3.0)
     try:
         token = run.token()
@@ -341,7 +346,6 @@ def t_a_cross_site_post_without_the_run_token_changes_nothing():
 
 
 def t_a_phone_with_the_view_token_cannot_change_settings():
-    _settings_file("phone.json")
     run = _Run(["--listen", str(base._free_udp_port()), "--dashboard-lan", "--bind", "127.0.0.1"], seconds=3.0)
     try:
         token = run.token()
@@ -366,7 +370,6 @@ def t_a_phone_with_the_view_token_cannot_change_settings():
 
 
 def t_a_bad_settings_body_is_refused_in_plain_words():
-    _settings_file("bad-body.json")
     run = _Run(["--listen", str(base._free_udp_port())], seconds=3.0)
     try:
         token = run.token()
@@ -378,7 +381,7 @@ def t_a_bad_settings_body_is_refused_in_plain_words():
         assert st == 400 and "--listen" in text, f"--listen reads another app, so it forwards nothing: {text}"
     finally:
         run.finish()
-    assert not os.path.exists(snd.settings_path()), "a refused change saves nothing"
+    assert not os.path.exists(run.settings), "a refused change saves nothing"
 
 
 # --- settings: apply, save, precedence ------------------------------------------------------
@@ -409,7 +412,7 @@ def t_settings_survive_a_restart_and_the_command_line_wins():
     target = "127.0.0.1:%d" % app.getsockname()[1]
     try:
         run = _Run(["--bind", "127.0.0.1", "--console", "127.0.0.1", "--receive-port", str(base._free_udp_port())],
-                   seconds=3.0)
+                   seconds=3.0, settings=path)
         try:
             token = run.token()
             st, body = _request("POST", run.port, "/settings", body={"units": "imperial", "forward": [target]},
@@ -421,14 +424,14 @@ def t_settings_survive_a_restart_and_the_command_line_wins():
         with open(path, encoding="utf-8") as fh:
             assert json.load(fh) == {"units": "imperial", "lan": False, "forward": [target]}
         run = _Run(["--bind", "127.0.0.1", "--console", "127.0.0.1", "--receive-port", str(base._free_udp_port())],
-                   seconds=2.0)
+                   seconds=2.0, settings=path)
         try:
             body = run.until(lambda: _get(run.port, "/settings")[1], "the settings")
             assert body["units"] == "imperial" and body["forward"] == [target], f"saved settings come back: {body}"
         finally:
             run.finish()
         run = _Run(["--bind", "127.0.0.1", "--console", "127.0.0.1", "--receive-port", str(base._free_udp_port()),
-                    "--units", "metric", "--forward", "127.0.0.1:9"], seconds=2.0)
+                    "--units", "metric", "--forward", "127.0.0.1:9"], seconds=2.0, settings=path)
         try:
             body = run.until(lambda: _get(run.port, "/settings")[1], "the settings")
             assert body["units"] == "metric" and body["forward"] == ["127.0.0.1:9"], \
@@ -441,12 +444,34 @@ def t_settings_survive_a_restart_and_the_command_line_wins():
         app.close()
 
 
+class _Refusing:
+    """snd.DashboardServer for one test: it refuses the hosts given, as a taken port does."""
+
+    def __init__(self, *hosts):
+        self.hosts, self.real = hosts, snd.DashboardServer
+        refused = hosts
+
+        class Server(snd.DashboardServer):
+            def __init__(self, feed, host="127.0.0.1", port=snd.DASH_PORT, token=None, address=None):
+                if host in refused:
+                    raise OSError(98, "Address already in use")
+                super().__init__(feed, host, port, token=token, address=address)
+        self.server = Server
+
+    def __enter__(self):
+        snd.DashboardServer = self.server
+        return self
+
+    def __exit__(self, *a):
+        snd.DashboardServer = self.real
+
+
 def t_saved_settings_that_cannot_apply_never_stop_the_sender():
     path = _settings_file("broken.json")
     with open(path, "w", encoding="utf-8") as fh:
         fh.write("{not json")
     listen = base._free_udp_port()
-    run = _Run(["--listen", str(listen)], seconds=1.0)
+    run = _Run(["--listen", str(listen)], seconds=1.0, settings=path)
     try:
         log = run.until(lambda: _get(run.port, "/log")[1], "the log")["lines"]
     finally:
@@ -457,18 +482,61 @@ def t_saved_settings_that_cannot_apply_never_stop_the_sender():
         json.dump({"forward": ["bad target"], "units": "imperial"}, fh)
     code, out = base._check(["--bind", "127.0.0.1", "--console", "127.0.0.1", "--receive-port",
                              str(base._free_udp_port()), "--dashboard-port", "0", "--duration", "0.3"])
-    assert code == 0 and "bad target" in out and "skipped" in out, f"a bad saved app address is skipped: {out}"
+    assert code == 0 and "The saved app address bad target is not valid, so it is skipped" in out, \
+        f"a bad saved app address is skipped in plain words: {out}"
     with open(path, "w", encoding="utf-8") as fh:
         json.dump({"lan": True}, fh)
-    taken = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-    taken.bind(("0.0.0.0", 0))
-    taken.listen(1)
+    with _Refusing("0.0.0.0"):
+        run = _Run(["--listen", str(listen)], seconds=1.0, settings=path)
+        try:
+            body = run.until(run.status, "the page on this device")
+        finally:
+            code, out = run.finish()
+    assert code == 0 and "The dashboard cannot open for phones and tablets" in out \
+        and "dashboard: http://127.0.0.1:%d/" % run.port in out and body["lan"]["on"] is False, \
+        f"a network port that cannot be had leaves the page on this device: {out}"
+    with _Refusing("0.0.0.0", "127.0.0.1"):
+        code, out = base._check(["--listen", str(listen), "--dashboard-port", "0", "--duration", "0.3"])
+    assert code == 0 and "The dashboard cannot start" in out, f"no page at all and the run goes on: {out}"
+
+
+def t_the_page_switches_the_network_dashboard_on_and_off():
+    run = _Run(["--listen", str(base._free_udp_port())], seconds=4.0)
     try:
-        code, out = base._check(["--listen", str(listen), "--dashboard-port", str(taken.getsockname()[1]),
-                                 "--duration", "0.3"])
+        token = run.token()
+        st, body = _request("POST", run.port, "/settings", body={"lan": True}, headers={"X-Sender-Token": token})
+        assert st == 200 and body["lan"] is True, (st, body)
+        url = run.until(lambda: (run.status() or {}).get("lan", {}).get("url"), "the network URL")
+        assert ":%d/?t=" % run.port in url, url
+        with open(run.settings, encoding="utf-8") as fh:
+            assert json.load(fh)["lan"] is True, "the switch is saved"
+        st, body = _request("POST", run.port, "/settings", body={"lan": False}, headers={"X-Sender-Token": token})
+        assert st == 200 and body["lan"] is False, (st, body)
+        run.until(lambda: (lambda b: b and b["lan"] == {"on": False, "url": None})(run.status()),
+                  "the page back on this device only")
     finally:
-        taken.close()
-    assert code == 0 and "The dashboard cannot start" in out, f"a taken port is named and the run goes on: {out}"
+        _code, out = run.finish()
+    with open(run.settings, encoding="utf-8") as fh:
+        assert json.load(fh)["lan"] is False, "switching off is saved"
+    assert "dashboard on the network: http" in out and "dashboard on the network: off" in out, out
+
+
+def t_a_network_switch_that_cannot_bind_saves_what_serves():
+    with _Refusing("0.0.0.0"):
+        run = _Run(["--listen", str(base._free_udp_port())], seconds=6.0)
+        try:
+            token = run.token()
+            st, _body = _request("POST", run.port, "/settings", body={"lan": True},
+                                 headers={"X-Sender-Token": token})
+            assert st == 200, st
+            run.until(lambda: "cannot open for phones and tablets" in run.out.getvalue(), "the plain line", 8.0)
+            body = run.until(run.status, "the page on this device again")
+            assert body["lan"]["on"] is False, body
+            assert _get(run.port, "/settings")[1]["lan"] is False, "the settings say what serves"
+        finally:
+            run.finish()
+    with open(run.settings, encoding="utf-8") as fh:
+        assert json.load(fh)["lan"] is False, "a failed switch saves the state that serves, not the one asked for"
 
 
 def t_the_config_dir_follows_each_platform():
@@ -478,6 +546,8 @@ def t_the_config_dir_follows_each_platform():
     assert _settings_path("darwin", {}, "/Users/d") == "/Users/d/Library/Application Support/racecast/" + name
     assert _settings_path("linux", {"XDG_CONFIG_HOME": "/x/cfg"}, "/home/d") == "/x/cfg/racecast/" + name
     assert _settings_path("linux", {}, "/home/d") == "/home/d/.config/racecast/" + name
+    assert _settings_path("darwin", {snd.SETTINGS_ENV: "/tmp/own.json"}, "/Users/d") == "/tmp/own.json", \
+        "a test or film run names a file of its own"
 
 
 # --- the browser ----------------------------------------------------------------------------
