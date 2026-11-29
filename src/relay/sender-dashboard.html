@@ -20,15 +20,22 @@
   button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
   button:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
 
-  header{display:flex;align-items:center;gap:12px;padding:6px var(--gap) 0;flex:0 0 auto}
-  .tabs{display:flex;background:var(--panel);border:1px solid var(--edge);border-radius:8px;padding:2px}
-  .tabs button{padding:6px 16px;border-radius:6px;color:var(--dim);font-weight:600}
+  header{display:flex;align-items:center;flex-wrap:wrap;gap:6px 14px;padding:6px var(--gap) 0;flex:0 0 auto;
+    position:sticky;top:0;z-index:4;background:var(--bg)}
+  .tabs{display:flex;background:var(--panel);border:1px solid var(--edge);border-radius:8px;padding:2px;flex:0 0 auto}
+  .tabs button{min-height:40px;padding:0 15px;border-radius:6px;color:var(--dim);font-weight:600}
   .tabs button[aria-selected="true"]{background:#262c36;color:var(--ink)}
-  #status{flex:1;color:var(--dim);font-size:13px;display:flex;align-items:center;gap:6px}
-  #status::before{content:"";width:8px;height:8px;border-radius:50%;background:var(--faint)}
-  #status[data-state="live"]::before{background:var(--green)}
-  #status[data-state="waiting"]::before{background:var(--amber)}
-  #open-settings{padding:6px 12px;border:1px solid var(--edge);border-radius:8px;background:var(--panel);color:var(--dim);font-weight:600}
+  #status{flex:1 1 auto;min-width:0;display:flex;flex-wrap:wrap;justify-content:flex-end;align-items:center;gap:4px 16px}
+  .chip{display:inline-flex;align-items:center;gap:7px;font-size:15px;font-weight:700;white-space:nowrap;color:var(--dim)}
+  .chip::before{content:"";flex:0 0 auto;width:11px;height:11px;border-radius:50%;background:var(--faint)}
+  .chip[data-tone="ok"]{color:var(--ink)}
+  .chip[data-tone="ok"]::before{background:var(--green)}
+  .chip[data-tone="wait"]{color:var(--amber)}
+  .chip[data-tone="wait"]::before{background:var(--amber)}
+  .chip[data-tone="bad"]{color:var(--red)}
+  .chip[data-tone="bad"]::before{background:var(--red)}
+  .chip[data-tone="info"]{color:var(--blue)}
+  .chip[data-tone="info"]::before{background:var(--blue)}
 
   main{flex:1 1 auto;min-height:0;position:relative;padding:var(--gap)}
   .view{height:100%;display:flex;flex-direction:column;gap:var(--gap)}
@@ -142,20 +149,52 @@
   .tw-trace{padding:6px}
   .tw-canvas{width:100%;height:100%;display:block}
 
-  #sheet{position:fixed;inset:0;background:rgba(0,0,0,.6);display:flex;align-items:center;justify-content:center;padding:16px;z-index:5}
-  .sheet{background:var(--panel);border:1px solid var(--edge);border-radius:14px;padding:18px 20px;width:min(560px,100%);max-height:100%;overflow:auto}
-  .sheet h2{margin:0 0 12px;font-size:18px}
-  .sheet h3{margin:16px 0 8px;font-size:13px;color:var(--dim);text-transform:uppercase;letter-spacing:.08em;font-weight:600}
+  #log,#sheet{overflow:auto}
+  #log-lines{margin:0;padding:12px 14px;font:13px/1.45 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+    white-space:pre-wrap;word-break:break-word;-webkit-user-select:text;user-select:text}
+  #log-lines .t{color:var(--faint);margin-right:10px}
+  #log-empty{color:var(--dim);padding:14px}
+  .sheet{width:min(640px,100%);margin:0 auto;padding:6px 4px 16px}
+  .sheet h2{margin:4px 0 4px;font-size:20px}
+  .sheet h3{margin:22px 0 8px;font-size:13px;color:var(--dim);text-transform:uppercase;letter-spacing:.08em;font-weight:600}
+  .sheet p{margin:6px 0;color:var(--dim);line-height:1.4}
+  .card{background:var(--panel);border:1px solid var(--edge);border-radius:12px;padding:14px 16px;margin-top:10px}
+  .card>h3:first-child{margin-top:0}
+  #readonly{border-color:#3a3220;color:var(--amber)}
   .seg{display:inline-flex;background:#1b1f26;border:1px solid var(--edge);border-radius:8px;padding:2px}
-  .seg button{padding:8px 18px;border-radius:6px;color:var(--dim);font-weight:600}
+  .seg button{min-height:44px;padding:0 20px;border-radius:6px;color:var(--dim);font-weight:600}
   .seg button[aria-pressed="true"]{background:#2b323d;color:var(--ink)}
   .units{display:flex;gap:16px;flex-wrap:wrap}
+  .units h3{margin-top:8px}
+  .switch{display:flex;align-items:center;gap:14px;width:100%;min-height:48px;text-align:left;font-weight:600}
+  .switch .knob{flex:0 0 auto;width:52px;height:30px;border-radius:15px;background:#2a303a;position:relative;transition:background .15s}
+  .switch .knob::after{content:"";position:absolute;top:3px;left:3px;width:24px;height:24px;border-radius:50%;background:#cfd5de;transition:left .15s}
+  .switch[aria-checked="true"] .knob{background:var(--green)}
+  .switch[aria-checked="true"] .knob::after{left:25px}
+  #lan-box{display:flex;gap:18px;align-items:center;flex-wrap:wrap;margin-top:12px}
+  #lan-qr{width:216px;height:216px;flex:0 0 auto;background:#fff;border-radius:6px;image-rendering:pixelated}
+  #lan-url,.fwd-target{font:14px/1.4 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;word-break:break-all;-webkit-user-select:text;user-select:text;color:var(--ink)}
+  #lan-text{flex:1 1 220px;min-width:0}
+  .note:empty{display:none}
+  .note[data-tone="bad"]{color:var(--red)}
+  .note[data-tone="wait"]{color:var(--amber)}
+  #fwd-list{display:grid;gap:6px;margin:8px 0;padding:0;list-style:none}
+  #fwd-list li{display:flex;align-items:center;gap:10px;padding:6px 6px 6px 12px;background:#1b1f26;border:1px solid var(--edge);border-radius:8px}
+  #fwd-list .fwd-target{flex:1;min-width:0}
+  #fwd-list .fwd-bad{color:var(--red);font-size:13px}
+  #fwd-list li.fwd-none{background:none;border:0;padding:0;color:var(--dim)}
+  .fwd-add{display:flex;gap:8px}
+  #fwd-input{flex:1;min-width:0;min-height:44px;padding:0 12px;font:15px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+    color:var(--ink);background:#1b1f26;border:1px solid var(--edge);border-radius:8px;-webkit-user-select:text;user-select:text}
+  .btn{min-height:44px;padding:0 18px;border-radius:8px;background:#2b323d;font-weight:700}
+  .btn.small{min-height:36px;padding:0 12px;font-weight:600;color:var(--dim)}
+  button:disabled,input:disabled{opacity:.45;cursor:default}
   #widget-list{display:grid;grid-template-columns:1fr 1fr;gap:6px}
-  #widget-list button{display:flex;justify-content:space-between;padding:9px 12px;border-radius:8px;background:#1b1f26;border:1px solid var(--edge);color:var(--ink);text-align:left}
+  #widget-list button{display:flex;justify-content:space-between;min-height:44px;padding:0 12px;align-items:center;border-radius:8px;background:#1b1f26;border:1px solid var(--edge);color:var(--ink);text-align:left}
   #widget-list button::after{content:"shown";color:var(--green);font-size:13px}
   #widget-list button[aria-pressed="false"]{color:var(--faint)}
   #widget-list button[aria-pressed="false"]::after{content:"hidden";color:var(--faint)}
-  .sheet .done{margin-top:18px;width:100%;padding:10px;border-radius:8px;background:#2b323d;font-weight:700}
+  .sheet .done{margin-top:18px;width:100%;min-height:48px;border-radius:8px;background:#2b323d;font-weight:700}
 
   @media (orientation: portrait){
     html,body{height:auto}
@@ -190,6 +229,10 @@
     #simple .tw-ta{font-size:clamp(14px,5vw,24px)}
     .tw-pedal{width:clamp(32px,10vw,56px)}
     #waiting{position:fixed;inset:auto 16px 40% 16px;padding:24px}
+    header{padding-bottom:4px}
+    .tabs{flex:1 1 100%}
+    .tabs button{flex:1 1 0;padding:0 6px}
+    #status{justify-content:flex-start}
   }
   @media (orientation: landscape) and (max-height: 500px){
     html,body{height:auto}
@@ -200,7 +243,11 @@
     #full>.main{flex:0 0 210px}
     #full>.lower{flex:0 0 auto}
     #full>.trace{flex:0 0 56px}
-    #simple{min-height:300px}
+    #simple{height:calc(100vh - var(--head,48px) - 2 * var(--gap));min-height:220px}
+    header{flex-wrap:nowrap}
+    .tabs button{padding:0 12px}
+    #status{gap:2px 14px}
+    .chip{font-size:14px}
     .tw{padding:6px 10px}
     .tw-label{font-size:11px}
     .tw-big{font-size:30px}
@@ -239,9 +286,10 @@
   <nav class="tabs" role="tablist">
     <button type="button" role="tab" data-view="full">Full</button>
     <button type="button" role="tab" data-view="simple">Simple</button>
+    <button type="button" role="tab" data-view="log">Log</button>
+    <button type="button" role="tab" data-view="settings" id="open-settings">Settings</button>
   </nav>
-  <span id="status" data-state="off">connecting</span>
-  <button type="button" id="open-settings">Settings</button>
+  <div id="status" role="status"><span class="chip" data-tone="off">Connecting</span></div>
 </header>
 <main>
   <section id="full" class="view" data-name="full">
@@ -273,37 +321,394 @@
       <div data-widget="gear"></div>
     </div>
   </section>
+  <section id="log" class="view" data-name="log" hidden>
+    <div class="cell"><div id="log-empty">No messages yet.</div><div id="log-lines"></div></div>
+  </section>
+  <section id="sheet" class="view" data-name="settings" hidden>
+    <div class="sheet">
+      <h2>Settings</h2>
+      <div class="card" id="readonly" hidden>This screen only shows the settings. Change them on the device that runs the sender.</div>
+      <div class="card">
+        <h3>Speed unit</h3>
+        <div class="seg" data-pref="speed"><button type="button" data-value="kmh">km/h</button><button type="button" data-value="mph">mph</button></div>
+        <p class="note" id="units-note"></p>
+      </div>
+      <div class="card">
+        <h3>Phone or tablet</h3>
+        <button type="button" class="switch" id="lan-switch" role="switch" aria-checked="false"><span class="knob"></span><span>Show this dashboard on a phone or tablet in the same Wi&#8209;Fi</span></button>
+        <p class="note" id="lan-note"></p>
+        <div id="lan-box" hidden>
+          <canvas id="lan-qr" width="216" height="216" aria-label="QR code of the dashboard address"></canvas>
+          <div id="lan-text">
+            <p>Scan the code with the camera of the phone or tablet, or type this address in its browser:</p>
+            <div id="lan-url"></div>
+          </div>
+        </div>
+      </div>
+      <div class="card">
+        <h3>Send to another app</h3>
+        <p>For SimHub, GT Race Engineer or a similar app: the sender passes every packet on to the address that app receives on. Enter the same port in that app.</p>
+        <ul id="fwd-list"></ul>
+        <div class="fwd-add" id="fwd-add">
+          <input id="fwd-input" type="text" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="127.0.0.1:PORT" aria-label="Address of the app">
+          <button type="button" class="btn" id="fwd-button">Add</button>
+        </div>
+        <p class="note" id="fwd-note"></p>
+      </div>
+      <div class="card">
+        <h3>This screen</h3>
+        <div class="units">
+          <div>
+            <h3>Temperature</h3>
+            <div class="seg" data-pref="temp"><button type="button" data-value="c">&deg;C</button><button type="button" data-value="f">&deg;F</button></div>
+          </div>
+          <div>
+            <h3>Tyres show</h3>
+            <div class="seg" data-pref="tyre"><button type="button" data-value="both">both</button><button type="button" data-value="avg">avg</button><button type="button" data-value="now">now</button></div>
+          </div>
+        </div>
+        <h3>Widgets</h3>
+        <div id="widget-list"></div>
+      </div>
+      <button type="button" class="done" id="close-settings">Back to the dashboard</button>
+    </div>
+  </section>
   <div id="waiting" hidden>waiting for GT7</div>
 </main>
-<div id="sheet" hidden>
-  <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="sheet-title">
-    <h2 id="sheet-title">Settings</h2>
-    <div class="units">
-      <div>
-        <h3>Speed</h3>
-        <div class="seg" data-pref="speed"><button type="button" data-value="kmh">km/h</button><button type="button" data-value="mph">mph</button></div>
-      </div>
-      <div>
-        <h3>Temperature</h3>
-        <div class="seg" data-pref="temp"><button type="button" data-value="c">&deg;C</button><button type="button" data-value="f">&deg;F</button></div>
-      </div>
-      <div>
-        <h3>Tyres show</h3>
-        <div class="seg" data-pref="tyre"><button type="button" data-value="both">both</button><button type="button" data-value="avg">avg</button><button type="button" data-value="now">now</button></div>
-      </div>
-    </div>
-    <h3>Widgets</h3>
-    <div id="widget-list"></div>
-    <button type="button" class="done" id="close-settings">Done</button>
-  </div>
-</div>
+<script id="sender-logic">
+(function (root) {
+  "use strict";
+
+  var RC = {
+    pending: ["wait", "Waiting"], approved: ["info", "Approved"], receiving: ["ok", "Live"],
+    quiet: ["wait", "No data"], rejected: ["bad", "Rejected"], disconnected: ["bad", "Disconnected"],
+    dropped: ["bad", "Dropped"]
+  };
+  var UPLOAD_AMBER_S = 10;
+  var UPLOAD_RED_S = 30;
+  var STATUS_STALE_S = 5;
+
+  function num(v) {
+    return typeof v === "number" && isFinite(v);
+  }
+
+  function ago(s) {
+    var n = Math.floor(s);
+    return n < 120 ? n + " s ago" : Math.floor(n / 60) + " min ago";
+  }
+
+  function heartbeat(upload, age) {
+    var up = upload || {};
+    age = num(age) ? age : 0;
+    if (num(up.last_ok_s)) {
+      var s = up.last_ok_s + age;
+      return {tone: s >= UPLOAD_RED_S ? "bad" : s >= UPLOAD_AMBER_S ? "wait" : "ok", text: "Last upload " + ago(s)};
+    }
+    if (num(up.failing_s)) {
+      var f = up.failing_s + age;
+      return {tone: f >= UPLOAD_RED_S ? "bad" : "wait", text: "Upload problem"};
+    }
+    return {tone: "off", text: "No upload yet"};
+  }
+
+  function playstation(ps) {
+    ps = ps || {};
+    if (ps.state === "receiving") {
+      var hz = num(ps.rate_hz) ? Math.round(ps.rate_hz) : 0;
+      return {tone: "ok", text: hz > 0 ? "PlayStation " + hz + "/s" : "PlayStation found"};
+    }
+    if (ps.state === "quiet") return {tone: "bad", text: "PlayStation: no data"};
+    return {tone: "wait", text: "PlayStation: searching"};
+  }
+
+  function bar(st, age, switching) {
+    if (!st || typeof st !== "object" || (num(age) && age > STATUS_STALE_S)) {
+      return switching ? [{key: "none", tone: "info", text: "Switching phone and tablet access"}]
+        : [{key: "none", tone: "bad", text: "Status not available"}];
+    }
+    var items = [];
+    if (st.mode === "practice") {
+      items.push({key: "rc", tone: "info", text: "Practice: nothing is uploaded"});
+      items.push(dict("ps", playstation(st.playstation)));
+      return items;
+    }
+    var rc = RC[(st.race_control || {}).state];
+    items.push({key: "rc", tone: rc ? rc[0] : "off", text: "Race Control: " + (rc ? rc[1] : "checking")});
+    items.push(dict("ps", playstation(st.playstation)));
+    items.push(dict("up", heartbeat(st.upload, age)));
+    return items;
+  }
+
+  function dict(key, v) {
+    return {key: key, tone: v.tone, text: v.text};
+  }
+
+  // The speed unit the sender is set to, which wins over this screen's last choice.
+  function speedUnit(st) {
+    var u = st && st.units;
+    return u === "imperial" ? "mph" : u === "metric" ? "kmh" : null;
+  }
+
+  function utf8(text) {
+    var s = unescape(encodeURIComponent(text)), out = [];
+    for (var i = 0; i < s.length; i++) out.push(s.charCodeAt(i));
+    return out;
+  }
+
+  // ECC level M per version 1 to 10: EC codewords per block, then [blocks, data codewords] groups.
+  var QR_M = [null, [10, [1, 16]], [16, [1, 28]], [26, [1, 44]], [18, [2, 32]], [24, [2, 43]],
+    [16, [4, 27]], [18, [4, 31]], [22, [2, 38], [2, 39]], [22, [3, 36], [2, 37]], [26, [4, 43], [1, 44]]];
+  var QR_ALIGN = [null, [], [6, 18], [6, 22], [6, 26], [6, 30], [6, 34], [6, 22, 38], [6, 24, 42],
+    [6, 26, 46], [6, 28, 50]];
+
+  function qrDataWords(v) {
+    var n = 0;
+    for (var g = 1; g < QR_M[v].length; g++) n += QR_M[v][g][0] * QR_M[v][g][1];
+    return n;
+  }
+
+  function gfMul(x, y) {
+    var z = 0;
+    for (var i = 7; i >= 0; i--) {
+      z = (z << 1) ^ ((z >>> 7) * 0x11d);
+      z ^= ((y >>> i) & 1) * x;
+    }
+    return z;
+  }
+
+  function rsDivisor(degree) {
+    var out = [], r = 1, i, j;
+    for (i = 0; i < degree - 1; i++) out.push(0);
+    out.push(1);
+    for (i = 0; i < degree; i++) {
+      for (j = 0; j < degree; j++) {
+        out[j] = gfMul(out[j], r);
+        if (j + 1 < degree) out[j] ^= out[j + 1];
+      }
+      r = gfMul(r, 2);
+    }
+    return out;
+  }
+
+  function rsRemainder(data, div) {
+    var out = div.map(function () { return 0; });
+    data.forEach(function (b) {
+      var f = b ^ out.shift();
+      out.push(0);
+      for (var i = 0; i < div.length; i++) out[i] ^= gfMul(div[i], f);
+    });
+    return out;
+  }
+
+  function qrCodewords(bytes, v) {
+    var bits = [], cap = qrDataWords(v) * 8, i;
+    function put(val, len) {
+      for (var k = len - 1; k >= 0; k--) bits.push((val >>> k) & 1);
+    }
+    put(4, 4);
+    put(bytes.length, v < 10 ? 8 : 16);
+    bytes.forEach(function (b) { put(b, 8); });
+    put(0, Math.min(4, cap - bits.length));
+    put(0, (8 - bits.length % 8) % 8);
+    for (i = 0; bits.length < cap; i++) put(i % 2 ? 0x11 : 0xec, 8);
+    var words = [];
+    for (i = 0; i < bits.length; i += 8) {
+      var w = 0;
+      for (var k = 0; k < 8; k++) w = (w << 1) | bits[i + k];
+      words.push(w);
+    }
+    var spec = QR_M[v], div = rsDivisor(spec[0]), blocks = [], at = 0;
+    for (var g = 1; g < spec.length; g++) {
+      for (var b = 0; b < spec[g][0]; b++) {
+        var d = words.slice(at, at + spec[g][1]);
+        at += spec[g][1];
+        blocks.push({d: d, e: rsRemainder(d, div)});
+      }
+    }
+    var out = [], most = spec[spec.length - 1][1];
+    for (i = 0; i < most; i++) blocks.forEach(function (bl) { if (i < bl.d.length) out.push(bl.d[i]); });
+    for (i = 0; i < spec[0]; i++) blocks.forEach(function (bl) { out.push(bl.e[i]); });
+    return out;
+  }
+
+  var MASKS = [
+    function (x, y) { return (x + y) % 2 === 0; },
+    function (x, y) { return y % 2 === 0; },
+    function (x) { return x % 3 === 0; },
+    function (x, y) { return (x + y) % 3 === 0; },
+    function (x, y) { return (Math.floor(x / 3) + Math.floor(y / 2)) % 2 === 0; },
+    function (x, y) { return x * y % 2 + x * y % 3 === 0; },
+    function (x, y) { return (x * y % 2 + x * y % 3) % 2 === 0; },
+    function (x, y) { return ((x + y) % 2 + x * y % 3) % 2 === 0; }
+  ];
+
+  function qrBase(v, words) {
+    var n = 17 + 4 * v, m = [], fn = [], x, y, i;
+    for (y = 0; y < n; y++) {
+      m.push([]);
+      fn.push([]);
+      for (x = 0; x < n; x++) {
+        m[y].push(false);
+        fn[y].push(false);
+      }
+    }
+    function set(px, py, dark) {
+      m[py][px] = dark;
+      fn[py][px] = true;
+    }
+    for (i = 0; i < n; i++) {
+      set(6, i, i % 2 === 0);
+      set(i, 6, i % 2 === 0);
+    }
+    [[3, 3], [n - 4, 3], [3, n - 4]].forEach(function (c) {
+      for (var dy = -4; dy <= 4; dy++) {
+        for (var dx = -4; dx <= 4; dx++) {
+          var d = Math.max(Math.abs(dx), Math.abs(dy)), px = c[0] + dx, py = c[1] + dy;
+          if (px >= 0 && px < n && py >= 0 && py < n) set(px, py, d !== 2 && d !== 4);
+        }
+      }
+    });
+    var al = QR_ALIGN[v], last = al.length - 1;
+    al.forEach(function (ax, a) {
+      al.forEach(function (ay, b) {
+        if ((a === 0 && b === 0) || (a === 0 && b === last) || (a === last && b === 0)) return;
+        for (var dy = -2; dy <= 2; dy++) {
+          for (var dx = -2; dx <= 2; dx++) set(ax + dx, ay + dy, Math.max(Math.abs(dx), Math.abs(dy)) !== 1);
+        }
+      });
+    });
+    qrFormat(set, n, 0);
+    if (v >= 7) {
+      var rem = v;
+      for (i = 0; i < 12; i++) rem = (rem << 1) ^ ((rem >>> 11) * 0x1f25);
+      var vb = v << 12 | rem;
+      for (i = 0; i < 18; i++) {
+        var bit = ((vb >>> i) & 1) === 1, a2 = n - 11 + i % 3, b2 = Math.floor(i / 3);
+        set(a2, b2, bit);
+        set(b2, a2, bit);
+      }
+    }
+    var k = 0;
+    for (var right = n - 1; right >= 1; right -= 2) {
+      if (right === 6) right = 5;
+      for (var vert = 0; vert < n; vert++) {
+        for (var j = 0; j < 2; j++) {
+          x = right - j;
+          y = ((right + 1) & 2) === 0 ? n - 1 - vert : vert;
+          if (!fn[y][x] && k < words.length * 8) {
+            m[y][x] = ((words[k >>> 3] >>> (7 - (k & 7))) & 1) === 1;
+            k++;
+          }
+        }
+      }
+    }
+    return {n: n, m: m, fn: fn, set: set};
+  }
+
+  function qrFormat(set, n, mask) {
+    var data = mask, rem = data, i;
+    for (i = 0; i < 10; i++) rem = (rem << 1) ^ ((rem >>> 9) * 0x537);
+    var bits = (data << 10 | rem) ^ 0x5412;
+    function bit(k) { return ((bits >>> k) & 1) === 1; }
+    for (i = 0; i <= 5; i++) set(8, i, bit(i));
+    set(8, 7, bit(6));
+    set(8, 8, bit(7));
+    set(7, 8, bit(8));
+    for (i = 9; i < 15; i++) set(14 - i, 8, bit(i));
+    for (i = 0; i < 8; i++) set(n - 1 - i, 8, bit(i));
+    for (i = 8; i < 15; i++) set(8, n - 15 + i, bit(i));
+    set(8, n - 8, true);
+  }
+
+  function qrMasked(base, mask) {
+    var n = base.n, out = [], fn = base.fn, x, y;
+    for (y = 0; y < n; y++) {
+      out.push([]);
+      for (x = 0; x < n; x++) out[y].push(base.m[y][x] !== (!fn[y][x] && MASKS[mask](x, y)));
+    }
+    qrFormat(function (px, py, dark) { out[py][px] = dark; }, n, mask);
+    return out;
+  }
+
+  function qrPenalty(m) {
+    var n = m.length, score = 0, dark = 0, x, y;
+    function addRun(len, h) {
+      if (h[0] === 0) len += n;
+      h.pop();
+      h.unshift(len);
+    }
+    function count(h) {
+      var c = h[1], core = c > 0 && h[2] === c && h[3] === c * 3 && h[4] === c && h[5] === c;
+      return (core && h[0] >= c * 4 && h[6] >= c ? 1 : 0) + (core && h[6] >= c * 4 && h[0] >= c ? 1 : 0);
+    }
+    function line(get) {
+      var color = false, run = 0, h = [0, 0, 0, 0, 0, 0, 0];
+      for (var i = 0; i < n; i++) {
+        if (get(i) === color) {
+          run++;
+          if (run === 5) score += 3;
+          else if (run > 5) score++;
+        } else {
+          addRun(run, h);
+          if (!color) score += count(h) * 40;
+          color = get(i);
+          run = 1;
+        }
+      }
+      if (color) {
+        addRun(run, h);
+        run = 0;
+      }
+      addRun(run + n, h);
+      score += count(h) * 40;
+    }
+    for (y = 0; y < n; y++) line(function (i) { return m[y][i]; });
+    for (x = 0; x < n; x++) line(function (i) { return m[i][x]; });
+    for (y = 0; y < n - 1; y++) {
+      for (x = 0; x < n - 1; x++) {
+        var c = m[y][x];
+        if (c === m[y][x + 1] && c === m[y + 1][x] && c === m[y + 1][x + 1]) score += 3;
+      }
+    }
+    for (y = 0; y < n; y++) for (x = 0; x < n; x++) if (m[y][x]) dark++;
+    score += (Math.ceil(Math.abs(dark * 20 - n * n * 10) / (n * n)) - 1) * 10;
+    return score;
+  }
+
+  // The QR code of `text` (byte mode, ECC M, version 1 to 10) as rows of booleans, or null when
+  // it does not fit; `mask` forces a mask pattern, otherwise the lowest penalty wins.
+  function qr(text, mask) {
+    var bytes = utf8(String(text));
+    for (var v = 1; v <= 10; v++) {
+      if (4 + (v < 10 ? 8 : 16) + bytes.length * 8 > qrDataWords(v) * 8) continue;
+      var base = qrBase(v, qrCodewords(bytes, v));
+      if (mask >= 0 && mask < 8) return qrMasked(base, mask);
+      var best = null, low = Infinity;
+      for (var k = 0; k < 8; k++) {
+        var cand = qrMasked(base, k), p = qrPenalty(cand);
+        if (p < low) {
+          low = p;
+          best = cand;
+        }
+      }
+      return best;
+    }
+    return null;
+  }
+
+  root.SenderPage = {bar: bar, heartbeat: heartbeat, speedUnit: speedUnit, qr: qr, UPLOAD_AMBER_S: UPLOAD_AMBER_S,
+    UPLOAD_RED_S: UPLOAD_RED_S};
+})(window);
+</script>
 <!--WIDGETS-->
 <script>
 (function () {
   "use strict";
   var W = window.TelemetryWidgets;
+  var P = window.SenderPage;
   var KEY = "racecast.dashboard.";
   var CHOICES = {speed: ["kmh", "mph"], temp: ["c", "f"], tyre: ["both", "avg", "now"], view: ["full", "simple"]};
+  var TABS = ["full", "simple", "log", "settings"];
 
   function load(name) {
     try {
@@ -335,17 +740,24 @@
     }
   }
 
+  function $(id) {
+    return document.getElementById(id);
+  }
+
   var prefs = {speed: pick("speed"), temp: pick("temp"), tyre: pick("tyre"), hidden: hiddenList()};
   var view = pick("view");
-  var views = {full: document.getElementById("full"), simple: document.getElementById("simple")};
-  var statusEl = document.getElementById("status");
-  var waiting = document.getElementById("waiting");
-  var sheet = document.getElementById("sheet");
+  var tab = view;
+  var views = {full: $("full"), simple: $("simple"), log: $("log"), settings: $("sheet")};
+  var statusEl = $("status");
+  var header = document.querySelector("header");
+  var waiting = $("waiting");
   var token = new URLSearchParams(location.search).get("t");
-  var url = "/data" + (token ? "?t=" + encodeURIComponent(token) : "");
-  var snap = null;
+  var query = token ? "?t=" + encodeURIComponent(token) : "";
+  var url = "/data" + query;
+  var snap = null, feed = "off";
 
   function draw() {
+    if (tab !== "full" && tab !== "simple") return;
     W.render(views[view], snap, prefs);
     views[view].querySelectorAll(".group").forEach(function (g) {
       g.hidden = !g.querySelector("[data-widget]:not([hidden])");
@@ -385,10 +797,9 @@
     }
   }
 
-  function setState(state, text) {
-    statusEl.setAttribute("data-state", state);
-    statusEl.textContent = text;
-    waiting.hidden = state !== "waiting";
+  function setState(state) {
+    feed = state;
+    waiting.hidden = state !== "waiting" || (tab !== "full" && tab !== "simple");
     if (state === "live") {
       clearTimeout(sleepTimer);
       sleepTimer = null;
@@ -401,13 +812,27 @@
     }
   }
 
-  function setView(name) {
-    view = name;
-    save("view", name);
+  function fit() {
+    document.documentElement.style.setProperty("--head", header.offsetHeight + "px");
+  }
+
+  function setTab(name) {
+    tab = name;
+    if (name === "full" || name === "simple") {
+      view = name;
+      save("view", name);
+    }
     Object.keys(views).forEach(function (k) { views[k].hidden = k !== name; });
     document.querySelectorAll(".tabs button").forEach(function (b) {
       b.setAttribute("aria-selected", String(b.getAttribute("data-view") === name));
     });
+    waiting.hidden = feed !== "waiting" || (name !== "full" && name !== "simple");
+    window.scrollTo(0, 0);
+    logShown = "";
+    logJump = name === "log";
+    if (name === "log") pollLog();
+    if (name === "settings") readSettings();
+    fit();
     draw();
   }
 
@@ -430,7 +855,239 @@
     });
   }
 
-  var list = document.getElementById("widget-list");
+  function clear(node) {
+    while (node.firstChild) node.removeChild(node.firstChild);
+  }
+
+  function el(tag, cls, text) {
+    var node = document.createElement(tag);
+    if (cls) node.className = cls;
+    if (text !== undefined) node.textContent = text;
+    return node;
+  }
+
+  function note(id, text, tone) {
+    var n = $(id);
+    n.textContent = text || "";
+    if (tone) n.setAttribute("data-tone", tone);
+    else n.removeAttribute("data-tone");
+  }
+
+  function timed(path, opts) {
+    var ctl = typeof AbortController === "function" ? new AbortController() : null;
+    var timer = ctl ? setTimeout(function () { ctl.abort(); }, DATA_TIMEOUT_MS) : null;
+    var o = opts || {};
+    o.cache = "no-store";
+    if (ctl) o.signal = ctl.signal;
+    return fetch(path, o).then(function (r) {
+      clearTimeout(timer);
+      return r;
+    }, function (err) {
+      clearTimeout(timer);
+      throw err;
+    });
+  }
+
+  function json(r) {
+    if (!r.ok) throw new Error("HTTP " + r.status);
+    return r.json();
+  }
+
+  // Status bar
+  var status = null, statusAt = 0, shown = "", switching = 0;
+
+  function drawBar() {
+    var age = status ? (Date.now() - statusAt) / 1000 : 0;
+    var items = P.bar(status, age, Date.now() < switching);
+    var key = JSON.stringify(items);
+    if (key === shown) return;
+    shown = key;
+    clear(statusEl);
+    items.forEach(function (it) {
+      var c = el("span", "chip", it.text);
+      c.setAttribute("data-tone", it.tone);
+      c.setAttribute("data-key", it.key);
+      statusEl.appendChild(c);
+    });
+    fit();
+  }
+
+  function pollStatus() {
+    timed("/status" + query).then(json).then(function (st) {
+      status = st;
+      statusAt = Date.now();
+      var speed = P.speedUnit(st);
+      if (speed && speed !== prefs.speed && !posting) setPref("speed", speed);
+      if (tab === "settings") drawSettings();
+    }, function () {
+      status = null;
+    }).then(function () {
+      drawBar();
+      setTimeout(pollStatus, 1000);
+    });
+  }
+
+  // Log
+  var logShown = "", logJump = false;
+
+  function stamp(t) {
+    var d = new Date(t * 1000);
+    function two(n) { return n < 10 ? "0" + n : String(n); }
+    return two(d.getHours()) + ":" + two(d.getMinutes()) + ":" + two(d.getSeconds());
+  }
+
+  function drawLog(lines) {
+    var key = lines.length ? lines.length + ":" + lines[lines.length - 1].t + lines[lines.length - 1].text : "";
+    if (key === logShown) return;
+    logShown = key;
+    var box = views.log, list = $("log-lines");
+    if (box.scrollHeight <= box.clientHeight + 1) box = document.scrollingElement || document.documentElement;
+    var atEnd = box.scrollTop + box.clientHeight >= box.scrollHeight - 40;
+    clear(list);
+    lines.forEach(function (line) {
+      var row = el("div");
+      row.appendChild(el("span", "t", stamp(line.t)));
+      row.appendChild(document.createTextNode(String(line.text)));
+      list.appendChild(row);
+    });
+    $("log-empty").hidden = lines.length > 0;
+    if (box.scrollHeight <= box.clientHeight + 1) box = document.scrollingElement || document.documentElement;
+    if (atEnd || logJump) box.scrollTop = box.scrollHeight;
+    logJump = false;
+  }
+
+  function pollLog() {
+    if (tab !== "log" || logTimer) return;
+    timed("/log" + query).then(json).then(function (doc) {
+      drawLog(doc && Array.isArray(doc.lines) ? doc.lines : []);
+    }, function () {
+      return;
+    }).then(function () {
+      logTimer = setTimeout(function () {
+        logTimer = null;
+        pollLog();
+      }, 2000);
+    });
+  }
+  var logTimer = null;
+
+  // Settings
+  var settings = null, runToken = null, posting = false, lanWanted = null;
+
+  function readSettings() {
+    return timed("/settings").then(json).then(function (doc) {
+      settings = doc;
+      runToken = doc.token;
+    }, function () {
+      settings = null;
+      runToken = null;
+    }).then(drawSettings);
+  }
+
+  function lanState() {
+    var lan = status && status.lan;
+    return {on: !!(lan && lan.on), url: lan && lan.url ? String(lan.url) : null};
+  }
+
+  function drawQr(text) {
+    var canvas = $("lan-qr"), ctx = canvas.getContext && canvas.getContext("2d");
+    var m = P.qr(text);
+    canvas.hidden = !m || !ctx;
+    if (!m || !ctx) return;
+    var quiet = 4, n = m.length + 2 * quiet;
+    var scale = Math.max(1, Math.floor(canvas.width / n)), off = Math.floor((canvas.width - n * scale) / 2);
+    ctx.fillStyle = "#fff";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.fillStyle = "#000";
+    m.forEach(function (row, y) {
+      row.forEach(function (dark, x) {
+        if (dark) ctx.fillRect(off + (x + quiet) * scale, off + (y + quiet) * scale, scale, scale);
+      });
+    });
+  }
+
+  var qrFor = null;
+
+  function drawSettings() {
+    var local = !!settings;
+    $("readonly").hidden = local || !status;
+    document.querySelectorAll('.seg[data-pref="speed"] button').forEach(function (b) { b.disabled = !local; });
+    var lan = lanState();
+    var sw = $("lan-switch");
+    sw.disabled = !local || Date.now() < switching;
+    sw.setAttribute("aria-checked", String(lanWanted !== null && Date.now() < switching ? lanWanted : lan.on));
+    $("lan-box").hidden = !lan.url;
+    if (lan.url && lan.url !== qrFor) {
+      qrFor = lan.url;
+      $("lan-url").textContent = lan.url;
+      drawQr(lan.url);
+    }
+    if (!lan.url) qrFor = null;
+    if (lanWanted !== null && Date.now() >= switching) {
+      if (lan.on !== lanWanted) {
+        note("lan-note", lanWanted ? "Phones and tablets cannot connect: another app uses the port. The Log tab says more."
+          : "The dashboard stays open for phones and tablets. The Log tab says more.", "bad");
+      } else {
+        note("lan-note", "");
+      }
+      lanWanted = null;
+    }
+    var targets = local ? settings.forward.map(function (t) { return {target: t, ok: true}; })
+      : (status && Array.isArray(status.forward) ? status.forward : []);
+    var bad = {};
+    (status && Array.isArray(status.forward) ? status.forward : []).forEach(function (f) { bad[f.target] = f.ok === false; });
+    var list = $("fwd-list");
+    clear(list);
+    targets.forEach(function (f) {
+      var li = el("li");
+      li.appendChild(el("span", "fwd-target", String(f.target)));
+      if (bad[f.target]) li.appendChild(el("span", "fwd-bad", "cannot send"));
+      if (local) {
+        var rm = el("button", "btn small", "Remove");
+        rm.type = "button";
+        rm.addEventListener("click", function () {
+          send({forward: settings.forward.filter(function (t) { return t !== f.target; })}, "fwd-note");
+        });
+        li.appendChild(rm);
+      }
+      list.appendChild(li);
+    });
+    if (!targets.length) list.appendChild(el("li", "fwd-none", local ? "No app yet." : "None."));
+    $("fwd-add").hidden = !local;
+    if (!local) note("units-note", "");
+  }
+
+  function send(doc, noteId, retried) {
+    if (!runToken) return Promise.resolve(false);
+    posting = true;
+    return timed("/settings", {method: "POST", body: JSON.stringify(doc),
+      headers: {"Content-Type": "application/json", "X-Sender-Token": runToken}}).then(function (r) {
+      if (r.status === 403 && !retried) {
+        return readSettings().then(function () { return send(doc, noteId, true); });
+      }
+      if (!r.ok) {
+        return r.text().then(function (text) {
+          note(noteId, r.status === 400 ? text : "The sender did not take the change.", "bad");
+          return false;
+        });
+      }
+      return r.json().then(function (body) {
+        settings = body;
+        runToken = body.token;
+        note(noteId, "");
+        drawSettings();
+        return true;
+      });
+    }, function () {
+      note(noteId, "The sender does not answer. Is it still running?", "bad");
+      return false;
+    }).then(function (ok) {
+      posting = false;
+      return ok;
+    });
+  }
+
+  var list = $("widget-list");
   W.WIDGETS.forEach(function (id) {
     var b = document.createElement("button");
     b.type = "button";
@@ -448,11 +1105,23 @@
   });
   document.querySelectorAll(".seg button").forEach(function (b) {
     b.addEventListener("click", function () {
-      setPref(b.parentNode.getAttribute("data-pref"), b.getAttribute("data-value"));
+      var name = b.parentNode.getAttribute("data-pref"), value = b.getAttribute("data-value");
+      if (name !== "speed") {
+        setPref(name, value);
+        return;
+      }
+      var before = prefs.speed;
+      prefs.speed = value;
+      syncSheet();
+      draw();
+      send({units: value === "mph" ? "imperial" : "metric"}, "units-note").then(function (ok) {
+        if (ok) note("units-note", "Saved for the next start too.");
+        else setPref("speed", before);
+      });
     });
   });
   document.querySelectorAll(".tabs button").forEach(function (b) {
-    b.addEventListener("click", function () { setView(b.getAttribute("data-view")); });
+    b.addEventListener("click", function () { setTab(b.getAttribute("data-view")); });
   });
   document.querySelectorAll("[data-widget=\"tyres\"]").forEach(function (slot) {
     slot.addEventListener("click", function () {
@@ -460,12 +1129,29 @@
       setPref("tyre", modes[(modes.indexOf(prefs.tyre) + 1) % modes.length]);
     });
   });
-  document.getElementById("open-settings").addEventListener("click", function () {
-    syncSheet();
-    sheet.hidden = false;
+  $("close-settings").addEventListener("click", function () { setTab(view); });
+  $("lan-switch").addEventListener("click", function () {
+    var want = !lanState().on;
+    send({lan: want}, "lan-note").then(function (ok) {
+      if (!ok) return;
+      lanWanted = want;
+      switching = Date.now() + 4000;
+      note("lan-note", want ? "Opening for phones and tablets..." : "Closing for phones and tablets...", "wait");
+      drawSettings();
+      setTimeout(drawSettings, 4100);
+    });
   });
-  document.getElementById("close-settings").addEventListener("click", function () { sheet.hidden = true; });
-  sheet.addEventListener("click", function (e) { if (e.target === sheet) sheet.hidden = true; });
+  function addTarget() {
+    var input = $("fwd-input"), value = input.value.trim();
+    if (!value || !settings) return;
+    send({forward: settings.forward.concat([value])}, "fwd-note").then(function (ok) {
+      if (ok) input.value = "";
+    });
+  }
+  $("fwd-button").addEventListener("click", addTarget);
+  $("fwd-input").addEventListener("keydown", function (e) {
+    if (e.key === "Enter") addTarget();
+  });
 
   var touch = null;
   document.addEventListener("touchstart", function (e) {
@@ -474,14 +1160,17 @@
   document.addEventListener("touchend", function (e) {
     var start = touch;
     touch = null;
-    if (!start || !sheet.hidden || !e.changedTouches.length) return;
+    if (!start || (tab !== "full" && tab !== "simple") || !e.changedTouches.length) return;
     var dx = e.changedTouches[0].clientX - start.x, dy = e.changedTouches[0].clientY - start.y;
-    if (Math.abs(dx) >= 50 && Math.abs(dx) > Math.abs(dy)) setView(dx < 0 ? "simple" : "full");
+    if (Math.abs(dx) >= 50 && Math.abs(dx) > Math.abs(dy)) setTab(dx < 0 ? "simple" : "full");
   }, {passive: true});
-  window.addEventListener("resize", draw);
+  window.addEventListener("resize", function () {
+    fit();
+    draw();
+  });
   document.addEventListener("visibilitychange", function () {
     denied = false;
-    if (statusEl.getAttribute("data-state") === "live") wake();
+    if (feed === "live") wake();
   });
 
   function fetchData() {
@@ -509,13 +1198,13 @@
 
   function show(data) {
     snap = data && data.ok ? data : null;
-    setState(snap ? "live" : "waiting", snap ? "live" : "waiting for GT7");
+    setState(snap ? "live" : "waiting");
     safeDraw();
   }
 
   function lost() {
     snap = null;
-    setState("off", "no data");
+    setState("off");
     safeDraw();
   }
 
@@ -527,9 +1216,17 @@
     fetchData().then(show, lost).then(next, next);
   }
 
-  setView(view);
+  function tick() {
+    drawBar();
+    setTimeout(tick, 1000);
+  }
+
+  setTab(TABS.indexOf(view) >= 0 ? view : "full");
   syncSheet();
+  readSettings();
   poll();
+  pollStatus();
+  tick();
 })();
 </script>
 </body>

@@ -186,7 +186,8 @@ def t_status_in_event_mode_tells_race_control_playstation_and_upload():
                                   and b["playstation"]["state"] == "receiving"
                                   and b["playstation"]["rate_hz"] > 0 else None)(run.status()),
                          "a pending registration and the PlayStation link")
-        assert set(body) == {"mode", "race_control", "playstation", "upload", "forward", "lan", "version"}, body
+        assert set(body) == {"mode", "race_control", "playstation", "upload", "forward", "lan", "units",
+                             "version"}, body
         assert body["mode"] == "event" and body["version"] == snd.VERSION, body
         rc = body["race_control"]
         assert rc["entry"] == "Team A #1" and isinstance(rc["since_s"], int), rc
@@ -215,10 +216,11 @@ def t_status_in_event_mode_tells_race_control_playstation_and_upload():
 
 def t_status_in_practice_mode_uploads_nothing():
     listen = base._free_udp_port()
-    run = _Run(["--listen", str(listen)], seconds=1.5, packets_to=listen)
+    run = _Run(["--listen", str(listen), "--units", "imperial"], seconds=1.5, packets_to=listen)
     try:
         body = run.until(run.status, "the status answer")
         assert body["mode"] == "practice" and body["race_control"]["state"] == "unknown", body
+        assert body["units"] == "imperial", "a phone reads the speed unit from the status: %r" % body
         assert body["upload"] == {"last_ok_s": None, "failing_s": None, "queued": 0}, body
     finally:
         run.finish()

@@ -1,0 +1,165 @@
+#!/usr/bin/env python3
+"""The sender dashboard page's own logic: the status bar, the upload heartbeat, the speed unit
+and the QR code of the network address (#1409).
+Run: python3 tests/test_sender_dashboard_page.py"""
+import json, os, re, shutil, subprocess
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+PAGE = os.path.join(ROOT, "src", "relay", "sender-dashboard.html")
+INVITE = os.path.join(ROOT, "src", "console", "drive.html")
+QR_VECTORS = os.path.join(ROOT, "tests", "fixtures", "qr-byte-m.json")
+
+
+def _text(path):
+    with open(path, encoding="utf-8") as fh:
+        return fh.read()
+
+
+def _logic():
+    m = re.search(r'<script id="sender-logic">(.*?)</script>', _text(PAGE), re.S)
+    assert m, "the page keeps its pure logic in <script id=\"sender-logic\">"
+    return m.group(1)
+
+
+def _run(expr):
+    """The JSON value of `expr` with window.SenderPage as P, or None without node."""
+    node = shutil.which("node")
+    if not node:
+        print("  (node not installed, JS check skipped)")
+        return None
+    js = "var window = {};\n" + _logic() + "\nvar P = window.SenderPage;\nconsole.log(JSON.stringify(" + expr + "));"
+    out = subprocess.run([node, "-"], input=js, capture_output=True, text=True, encoding="utf-8",
+                         errors="replace", timeout=60)
+    assert out.returncode == 0, out.stderr
+    return json.loads(out.stdout)
+
+
+def _event(rc="receiving", ps=None, upload=None):
+    return {"mode": "event", "race_control": {"state": rc, "entry": "Team A #1", "since_s": 3},
+            "playstation": ps or {"state": "receiving", "rate_hz": 59.8, "address_known": True},
+            "upload": upload or {"last_ok_s": 0.4, "failing_s": None, "queued": 0},
+            "forward": [], "lan": {"on": False, "url": None}, "units": "metric", "version": "1"}
+
+
+def t_without_a_status_answer_the_bar_says_so_and_never_live():
+    got = _run("[P.bar(null, 0), P.bar(undefined, 0), P.bar(%s, 6)]" % json.dumps(_event()))
+    if got is None:
+        return
+    for items in got:
+        assert items == [{"key": "none", "tone": "bad", "text": "Status not available"}], \
+            "a failed or stale /status shows only that: %r" % items
+
+
+def t_a_network_switch_reads_as_switching_not_as_a_failure():
+    got = _run("P.bar(null, 0, true)")
+    if got is None:
+        return
+    assert [i["text"] for i in got] == ["Switching phone and tablet access"] and got[0]["tone"] == "info", got
+
+
+def t_practice_says_nothing_is_uploaded():
+    st = dict(_event(), mode="practice", upload={"last_ok_s": None, "failing_s": None, "queued": 0})
+    got = _run("P.bar(%s, 0)" % json.dumps(st))
+    if got is None:
+        return
+    assert [i["text"] for i in got] == ["Practice: nothing is uploaded", "PlayStation 60/s"], \
+        "practice shows no Race Control state and no heartbeat: %r" % got
+
+
+def t_race_control_reads_as_on_the_invite_page():
+    found = re.findall(r"(\w+): \['(\w+)', '([^']+)'", _text(INVITE))
+    tones, words = {k: t for k, t, _w in found}, {k: w for k, _t, w in found}
+    assert set(words) == {"pending", "approved", "receiving", "quiet", "rejected", "disconnected", "dropped"}, found
+    states = sorted(words) + ["unknown"]
+    got = _run("[%s]" % ",".join("P.bar(%s, 0)[0]" % json.dumps(_event(rc=s)) for s in states))
+    if got is None:
+        return
+    for state, item in zip(states, got, strict=True):
+        if state == "unknown":
+            assert item == {"key": "rc", "tone": "off", "text": "Race Control: checking"}, \
+                "an unknown state is neither Live nor Dropped: %r" % item
+        else:
+            assert item["text"] == "Race Control: " + words[state] and item["tone"] == tones[state], \
+                "%s reads %r with the colour %r like the invite page: %r" % (state, words[state], tones[state], item)
+
+
+def t_the_upload_heartbeat_turns_amber_at_10_s_and_red_at_30_s():
+    cases = [({"last_ok_s": 2.4}, 0), ({"last_ok_s": 9.9}, 0), ({"last_ok_s": 10.0}, 0), ({"last_ok_s": 29.9}, 0),
+             ({"last_ok_s": 30.0}, 0), ({"last_ok_s": 8.0}, 3), ({"last_ok_s": 150.0}, 0),
+             ({"last_ok_s": None, "failing_s": None}, 0), ({"last_ok_s": None, "failing_s": 12.0}, 0),
+             ({"last_ok_s": None, "failing_s": 30.0}, 0)]
+    got = _run("[%s]" % ",".join("P.heartbeat(%s, %s)" % (json.dumps(u), a) for u, a in cases))
+    if got is None:
+        return
+    assert [g["tone"] for g in got] == ["ok", "ok", "wait", "wait", "bad", "wait", "bad", "off", "wait", "bad"], got
+    assert got[0]["text"] == "Last upload 2 s ago", got[0]
+    assert got[5]["text"] == "Last upload 11 s ago", "the time since the status answer ages the heartbeat: %r" % got[5]
+    assert got[6]["text"] == "Last upload 2 min ago", got[6]
+    assert got[7]["text"] == "No upload yet" and got[8]["text"] == "Upload problem", got[7:]
+
+
+def t_the_bar_shows_race_control_playstation_and_upload_in_an_event():
+    got = _run("[P.bar(%s, 0), P.bar(%s, 0), P.bar(%s, 0), P.bar(%s, 0)]" % (
+        json.dumps(_event()),
+        json.dumps(_event(ps={"state": "searching", "rate_hz": 0.0, "address_known": False})),
+        json.dumps(_event(ps={"state": "quiet", "rate_hz": 0.0, "address_known": True})),
+        json.dumps(_event(ps={"state": "receiving", "rate_hz": 0.0, "address_known": True}))))
+    if got is None:
+        return
+    assert [i["key"] for i in got[0]] == ["rc", "ps", "up"], got[0]
+    assert [(i["tone"], i["text"]) for i in got[0]] == [
+        ("ok", "Race Control: Live"), ("ok", "PlayStation 60/s"), ("ok", "Last upload 0 s ago")], got[0]
+    assert (got[1][1]["tone"], got[1][1]["text"]) == ("wait", "PlayStation: searching"), got[1]
+    assert (got[2][1]["tone"], got[2][1]["text"]) == ("bad", "PlayStation: no data"), got[2]
+    assert got[3][1]["text"] == "PlayStation found", "the rate reads 0 in the first second: %r" % got[3]
+
+
+def t_the_speed_unit_follows_the_sender():
+    got = _run('[P.speedUnit({units: "imperial"}), P.speedUnit({units: "metric"}), P.speedUnit({}), P.speedUnit(null)]')
+    if got is None:
+        return
+    assert got == ["mph", "kmh", None, None], "the sender's unit wins; none keeps this screen's choice: %r" % got
+
+
+def t_the_qr_code_matches_the_reference_encoders():
+    cases = json.loads(_text(QR_VECTORS))["cases"]
+    expr = "[%s]" % ",".join("P.qr(%s, %s)" % (json.dumps(c["text"]), -1 if c["mask"] is None else c["mask"])
+                             for c in cases)
+    got = _run(expr + ".map(function (m) { return m.map(function (r) {"
+               " return r.map(function (b) { return b ? '1' : '0'; }).join(''); }); })")
+    if got is None:
+        return
+    assert {c["version"] for c in cases} == set(range(1, 11)), "the vectors cover versions 1 to 10"
+    for case, rows in zip(cases, got, strict=True):
+        assert len(rows) == 17 + 4 * case["version"], "%d bytes take version %d" % (len(case["text"]), case["version"])
+        bad = [y for y, (a, b) in enumerate(zip(rows, case["rows"], strict=True)) if a != b]
+        assert not bad, "version %d, mask %s: rows %s differ from the reference" % (case["version"], case["mask"], bad[:5])
+
+
+def t_an_address_too_long_for_version_10_gets_no_code():
+    got = _run('[P.qr(new Array(215).join("a")), P.qr(new Array(214).join("a")).length]')
+    if got is None:
+        return
+    assert got == [None, 57], "213 bytes fit version 10, 214 get no code: %r" % got
+
+
+def t_the_page_builds_no_markup_from_data():
+    src = _text(PAGE)
+    for call in ("innerHTML", "outerHTML", "insertAdjacentHTML", "document.write"):
+        assert call not in src, "the page builds elements and sets textContent, never %s" % call
+
+
+def t_settings_go_only_with_the_run_token_and_status_keeps_the_view_token():
+    src = _text(PAGE)
+    assert '"X-Sender-Token": runToken' in src, "a settings change carries the run token in its header"
+    assert 'timed("/settings")' in src, "the page reads /settings without the view token in the URL"
+    assert 'timed("/status" + query)' in src and 'timed("/log" + query)' in src, \
+        "a phone with the view token reads the status and the log"
+    assert "setInterval" not in src, "every poll waits for the last one"
+
+
+if __name__ == "__main__":
+    for name, fn in sorted(globals().items()):
+        if name.startswith("t_") and callable(fn):
+            fn(); print("ok", name)
+    print("ALL PASS")
