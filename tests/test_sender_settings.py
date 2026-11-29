@@ -233,19 +233,42 @@ def t_the_status_url_sits_next_to_the_ingest():
     assert snd.status_url("https://h.example/other") is None
 
 
-def t_a_403_while_uploads_work_is_unknown_not_dropped():
+def t_a_403_reads_dropped_only_after_the_broadcast_refused_the_upload_too():
     class Up:
-        last_ok, _failing_since, _waiting = None, None, False
+        last_ok, _failing_since, _waiting, refused = None, None, False, False
     up, clock = Up(), [100.0]
     poll = snd.RaceControlPoll("http://x/console/drive/status", "D1:a.b", up, clock=lambda: clock[0])
     poll.record(403, None)
-    assert poll.view()["state"] == "dropped", "no upload went through: the code is gone, as on the invite page"
-    up.last_ok = 99.0
+    assert poll.view()["state"] == "unknown", "no upload answered yet: a 403 may be an older relay asking for the link"
+    up._failing_since = 90.0
     poll.record(403, None)
-    assert poll.view()["state"] == "unknown", "uploads work, so a 403 is an older relay asking for the link"
-    up.last_ok, up._waiting = None, True
+    assert poll.view()["state"] == "unknown", "a failing upload that no refusal ended is no drop"
+    up.refused = True
     poll.record(403, None)
-    assert poll.view()["state"] == "unknown", "the relay holds the code as pending, so a 403 is an older relay"
+    assert poll.view()["state"] == "dropped", "the broadcast refused the code itself, as on the invite page"
+
+
+def t_the_uploader_knows_when_the_broadcast_refused_its_code():
+    import io as _io
+    import urllib.error
+    answers = [403, 200, 410]
+
+    def opener(req, timeout):
+        code = answers.pop(0)
+        if code == 200:
+            return base._Reply(b"{}")
+        raise urllib.error.HTTPError(req.full_url, code, "No", {}, _io.BytesIO(b'{"error": "register again"}'))
+    up = snd.Uploader("https://h/console/drive/ingest", code="D1:abc.def", opener=opener, say=lambda line: None)
+    up.put(b"p")
+    up.post_once()
+    assert up.refused, "a 403 from the ingest is a refusal"
+    up.put(b"p")
+    up.post_once()
+    assert not up.refused, "an accepted post ends it"
+    up.put(b"p")
+    up.post_once()
+    assert up.refused, "a 410 is one too"
+    assert getattr(snd.NullUploader(), "refused", False) is False
 
 
 # --- /log ----------------------------------------------------------------------------------

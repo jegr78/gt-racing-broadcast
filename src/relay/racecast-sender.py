@@ -2485,6 +2485,7 @@ class Uploader:
         self.last_ok = None                      # clock of the last accepted post
         self.problem = None                      # the current upload problem in plain words
         self.ended = None                        # why the relay dropped this code for good
+        self.refused = False                     # the ingest's last answer refused the code (403 or 410)
         self._sending = False
 
     def put(self, packet):
@@ -2532,6 +2533,8 @@ class Uploader:
                 self.stats["rejected"] += len(batch)
                 return self._failed("the relay refused a batch (400)", wait=1.0 / self.rate_hz,
                                     plain="the broadcast refused some data")
+            if exc.code in (403, 410):
+                self.refused = True
             if exc.code == 410:              # this code never works again
                 self.ended = _reason(exc)
                 self._failed(f"the relay answered 410 ({self.ended}). Start the sender again "
@@ -2539,6 +2542,7 @@ class Uploader:
                 self._tell("Stopped by the broadcast: " + self.ended)
                 return None
             if exc.code == 423:              # the relay takes nothing before the approval
+                self.refused = False
                 self._settle(delivered=True)
                 if last is not None:
                     self._remove_through(last)
@@ -2561,6 +2565,7 @@ class Uploader:
         if last is not None:
             self._remove_through(last)
         self._failures = 0
+        self.refused = False
         with self._lock:
             self.stats["posted"] += 1
         if self._waiting:
@@ -2694,9 +2699,8 @@ class RaceControlPoll:
         state = "unknown"
         if status == 200 and isinstance(body, dict) and body.get("state") in RC_STATES:
             state = body["state"]
-        elif status == 403 and not self._up._waiting and (self._up.last_ok is None
-                                                          or self._up._failing_since is not None):
-            state = "dropped"        # while the relay takes the code, a 403 is an older relay asking for the link
+        elif status == 403 and getattr(self._up, "refused", False):
+            state = "dropped"        # else a 403 is an older relay asking for the invite link
         entry = body.get("entry") if isinstance(body, dict) and isinstance(body.get("entry"), str) else None
         with self._lock:
             if state != self._state:
