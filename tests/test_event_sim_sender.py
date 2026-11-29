@@ -220,6 +220,38 @@ def t_every_sender_caption_is_short_and_names_the_views_it_is_about():
         assert view in named, f"no caption shows {view}"
 
 
+def t_a_sender_caption_starts_only_once_the_state_it_names_is_on_screen():
+    sys.path.insert(0, os.path.join(ROOT, "tools", "event-video"))
+    import film_plan
+    scn = _sender_scenario()
+    for s in scn.steps:
+        if not s.caption:
+            continue
+        before = _step(scn, s.at.ref) if s.at.kind == "after" else None
+        if before is not None and before.expect:
+            assert s.at.seconds >= film_plan.LEAD_IN_S, \
+                f"{s.id}: its caption leads in {film_plan.LEAD_IN_S}s early, so it waits that long after {before.id}"
+        if s.do in ("hold", "get", "read") and s.expect:
+            missing = set(s.expect) - set(before.expect if before else ())
+            assert not missing, f"{s.id} only looks, so the step before it must already wait for {sorted(missing)}"
+
+
+def t_the_tower_opens_only_once_the_practice_chapter_has_ended():
+    sys.path.insert(0, os.path.join(ROOT, "tools", "event-video"))
+    import film_plan
+    scn = _sender_scenario()
+    order = [s.id for s in scn.steps]
+    away = _step(scn, "practice_dash_away").at
+    assert (away.ref, away.seconds >= film_plan.HOLD_S) == ("practice_dash_shown", True), \
+        f"the practice dashboard stays open through its caption's hold: {away}"
+    on = _step(scn, "tower_on").at
+    assert (on.ref, on.seconds >= film_plan.HOLD_S) == ("practice_away", True), \
+        f"the tower opens after the last practice step, clear of its caption: {on}"
+    last = max(n for n, s in enumerate(scn.steps) if "Practice" in s.role)
+    for sid in ("tower_open", "timing_open"):
+        assert order.index(sid) > last, f"{sid} opens before the practice chapter ended"
+
+
 def t_every_sender_shot_is_an_image_of_the_deck():
     with open(DECK, encoding="utf-8") as fh:
         deck = set(re.findall(r'src="assets/img/(?:sender/)?([\w-]+)\.png"', fh.read()))
