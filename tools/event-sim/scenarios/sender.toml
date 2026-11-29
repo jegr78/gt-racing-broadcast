@@ -8,7 +8,7 @@
 # broadcast tower and the public timing show the driver in the field. One event sender
 # uploads at a time. The PS5 replays RACECAST_SIM_GT7_REPLAY (the maintainer's recording,
 # never committed), else a synthetic lap.
-# Its 16 screenshots are the Telemetry Sender deck's images, cropped into
+# Its 17 screenshots are the Telemetry Sender deck's images, cropped into
 # src/docs/slides/assets/img/sender/.
 description = "Telemetry Sender film: sign up, check, the dashboard on PC, tablet, iPhone and Android, SimHub, practice, the broadcast."
 max_minutes = 25
@@ -608,6 +608,7 @@ focus = ["terminal:SimHub", "terminal:PC"]
 
 [[step]]
 id = "simhub_more"
+shot = "sender-forward"
 at = "after:simhub_shown"
 role = "terminal:PC"
 do = "hold"

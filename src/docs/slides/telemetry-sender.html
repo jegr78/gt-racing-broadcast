@@ -144,18 +144,19 @@ Note: On Android the sender runs in Termux. Install Termux, run pkg install pyth
 
 <section data-markdown><script type="text/template">
 ## 7 · Keep other apps
-<div class="ts">
-<div class="col"><div><img src="assets/img/sender/sender-simhub.png" alt="A stand-in for SimHub counting packets" style="width:440px"><p class="cap">A stand-in for SimHub counts the packets the sender passes on</p></div></div>
-<div class="txt">
+<div class="ts"><div class="col">
+<div><img src="assets/img/sender/sender-forward.png" alt="The sender's status line with the forward count" style="width:1000px"><p class="cap">The sender: every ten seconds the status line counts what it forwarded</p></div>
+<div class="row">
+<div><img src="assets/img/sender/sender-simhub.png" alt="A stand-in for SimHub counting packets" style="width:380px"><p class="cap">Beside it, a stand-in for SimHub counts what arrives</p></div>
+<div class="txt" style="width:600px;font-size:20px">
 
 - On one device only one program receives GT7 telemetry.
-- `--forward HOST:PORT` passes every packet on to another app, such as SimHub, GT Race Engineer or a dashboard on another device.
-- Repeat `--forward` once per app and port.
+- `--forward HOST:PORT` passes every packet on to another app, such as SimHub, GT Race Engineer or a dashboard on another device. Repeat it once per app and port.
 - SimHub on the same PC: move its game telemetry port to the forward port and restart SimHub. Or read what SimHub forwards with `--listen PORT`.
 
-</div></div>
+</div></div></div></div>
 
-Note: On one device only one program can receive GT7 telemetry. The forward option passes every packet the sender receives on to another app, such as SimHub, GT Race Engineer or a dashboard on another device. Repeat the forward option once for each app and its port, and every app gets every packet. For SimHub on the same PC, move SimHub's game telemetry port to the forward port and restart SimHub. The other way round also works: the listen option reads what SimHub forwards. In the picture a stand-in for SimHub counts the packets it gets while the upload goes on.
+Note: On one device only one program can receive GT7 telemetry. The forward option passes every packet the sender receives on to another app, such as SimHub, GT Race Engineer or a dashboard on another device. Repeat the forward option once for each app and its port, and every app gets every packet. For SimHub on the same PC, move SimHub's game telemetry port to the forward port and restart SimHub. The other way round also works: the listen option reads what SimHub forwards. Every ten seconds the sender's status line counts the packets it forwarded to each app. Beside it a stand-in for SimHub counts the packets it gets while the upload goes on.
 </script></section>
 
 <section data-markdown><script type="text/template">
