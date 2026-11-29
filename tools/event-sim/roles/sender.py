@@ -642,7 +642,7 @@ class DashboardRole(_ServicePage):
     PREFS = {"speed": ("kmh", "mph"), "temp": ("c", "f"), "tyre": ("both", "avg", "now")}
     SENT = ("speed", "temp")     # the units the sender saves; the rest stays with this screen
     WIDGETS = ("rpm", "speed", "position", "gear", "pedals", "tyres", "fuel", "laps", "delta", "trace")
-    CHIPS = ("rc", "ps", "up")
+    CHIPS = ("rc", "hint", "ps", "up")
 
     def act_open(self, args):
         spec = dict(args)

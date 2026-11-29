@@ -198,10 +198,10 @@ at = "after:approve"
 role = "dashboard:PC"
 do = "hold"
 args = { seconds = 7 }
-expect = ["page('dashboard:PC').chips.rc == 'Race Control: Live'",
-          "page('dashboard:PC').chips.ps == 'PlayStation: searching'"]
+expect = ["page('dashboard:PC').chips.rc == 'Race Control: Approved'",
+          "page('dashboard:PC').chips.hint == 'Start a session in GT7'"]
 timeout = "20s"
-caption = "Approved, the relay takes the upload. GT7 is not on yet"
+caption = "Approved. The broadcast waits for the first data from GT7"
 focus = ["dashboard:PC", "terminal:PC"]
 
 [[step]]
@@ -245,7 +245,7 @@ expect = ["page('dashboard:PC').chips.rc == 'Race Control: Live'",
           "'PlayStation: ' not in page('dashboard:PC').chips.ps",
           "'Last upload' in page('dashboard:PC').chips.up"]
 timeout = "30s"
-caption = "The race starts, and GT7's packets turn the PlayStation chip green"
+caption = "The race starts, GT7 sends, and Race Control reads Live"
 focus = ["dashboard:PC", "terminal:PC"]
 
 [[step]]
@@ -706,8 +706,17 @@ do = "close"
 
 # 12. On the broadcast
 [[step]]
-id = "tower_on"
+id = "field_laps"   # the field's lap 1 sets no GT7 best lap, so its fastest lap comes with lap 2
 at = "after:practice_away"
+role = "api"
+do = "get"
+args = { path = "/drivers/race" }
+expect = ["sorted(pluck(race.entries, 'laps'))[-1] >= 2"]
+timeout = "180s"
+
+[[step]]
+id = "tower_on"
+at = "after:field_laps"
 role = "api"
 do = "post"
 args = { path = "/drivers/race/settings", json = { visible = true } }

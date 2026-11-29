@@ -227,7 +227,7 @@ def t_every_sender_shot_is_an_image_of_the_deck():
     assert shots and shots <= deck, f"shots the deck does not use: {sorted(shots - deck)}"
 
 
-def t_the_sender_status_bar_goes_from_waiting_to_live_and_the_playstation_follows_the_race_start():
+def t_the_sender_status_bar_goes_from_waiting_through_approved_to_live():
     scn = _sender_scenario()
     order = [s.id for s in scn.steps]
     assert _step(scn, "ps5").args.get("session") is False, "the PS5 sends nothing before the race starts"
@@ -236,10 +236,10 @@ def t_the_sender_status_bar_goes_from_waiting_to_live_and_the_playstation_follow
     at = _step(scn, "session").at
     assert (at.kind, at.ref, at.seconds) == ("after", "green", 0.0), f"the PS5's race starts with the field's: {at}"
     rc = {sid: [e for e in _step(scn, sid).expect if "chips.rc" in e] for sid in ("dash_open", "approved", "live")}
-    for sid, word in (("dash_open", "Waiting"), ("approved", "Live"), ("live", "Live")):
+    for sid, word in (("dash_open", "Waiting"), ("approved", "Approved"), ("live", "Live")):
         assert any(f"'Race Control: {word}'" in e for e in rc[sid]), f"{sid} checks the {word} chip: {rc[sid]}"
-    assert "page('dashboard:PC').chips.ps == 'PlayStation: searching'" in _step(scn, "approved").expect, \
-        "before the race GT7 sends nothing"
+    assert "page('dashboard:PC').chips.hint == 'Start a session in GT7'" in _step(scn, "approved").expect, \
+        "before the race GT7 sends nothing, and the bar says what to do"
     assert "'PlayStation: ' not in page('dashboard:PC').chips.ps" in _step(scn, "live").expect
 
 
@@ -259,6 +259,15 @@ def t_phones_show_in_landscape_with_one_upright_shot_and_their_own_terminals():
                          "terminal:SimHub"}, f"a terminal shows only where the driver types: {sorted(terminals)}"
     for args in starts.values():
         assert not {"lan", "forward", "units"} & set(args), f"settings come from the dashboard: {args}"
+
+
+def t_the_broadcast_waits_for_a_valid_lap_of_the_field():
+    scn = _sender_scenario()
+    order = [s.id for s in scn.steps]
+    wait = _step(scn, "field_laps")
+    assert "sorted(pluck(race.entries, 'laps'))[-1] >= 2" in wait.expect, wait.expect
+    assert order.index("field_laps") < order.index("tower_on"), \
+        "the field's lap 1 sets no GT7 best lap, so the tower waits for its second before it shows the fastest lap"
 
 
 def t_the_sender_scenario_counts_the_drivers_laps_on_the_broadcast():
