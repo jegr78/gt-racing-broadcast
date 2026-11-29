@@ -244,7 +244,7 @@ def t_a_check_against_a_relay_that_is_down_fails_only_its_upload():
     try:
         role.do("ps5", {})
         t0 = time.monotonic()
-        out = role.do("check", {"name": "Check", "cols": 40, "rows": 30})
+        out = role.do("check", {"name": "Check", "cols": 20, "rows": 40})   # the RESULT line wraps here
         assert time.monotonic() - t0 < sender.CHECK_TIMEOUT_S - 20, "the check ends on its own"
         assert out == {"ok": False, "result": "RESULT: FAIL (relay)"}, "the PS5 fed the check, only the relay is down: " \
             + out["result"]
