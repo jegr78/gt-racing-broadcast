@@ -217,6 +217,37 @@ def t_close_ends_a_child_left_in_the_session_before_it_closes_the_pty():
             os.kill(child, 9)
 
 
+def t_close_returns_while_a_process_outside_the_session_holds_the_pty():
+    if os.name == "nt":
+        print("skip: no pty on Windows")
+        return
+    import threading
+    away = "import os, sys, time; os.setsid(); print(flush=True); time.sleep(60)"
+    spawn = ("import subprocess, sys\n"
+             f"p = subprocess.Popen([sys.executable, '-c', {away!r}], stdout=subprocess.PIPE)\n"
+             "p.stdout.readline()\n"
+             "print('child', p.pid, flush=True)")
+    page = terminal.TerminalPage([sys.executable, "-c", spawn], "Terminal", 30, 4)
+    page.start()
+    child = None
+    try:
+        assert page.wait(10) == 0
+        deadline = time.monotonic() + 5
+        while child is None and time.monotonic() < deadline:
+            found = re.search(r"child (\d+)", page.screen.text()[0])
+            child = int(found.group(1)) if found else None
+            time.sleep(0.05)
+        assert child and _alive(child), page.screen.text()
+        closer = threading.Thread(target=page.close, daemon=True)
+        closer.start()
+        closer.join(10)
+        assert not closer.is_alive(), "close() returns although another session still holds the pty"
+        assert not page._reader.is_alive(), "the reader stopped before the pty closed"
+    finally:
+        if child and _alive(child):
+            os.kill(child, 9)
+
+
 def _alive(pid):
     try:
         os.kill(pid, 0)
