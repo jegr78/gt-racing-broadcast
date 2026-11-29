@@ -40,7 +40,8 @@ html,body{background:#05080c;overflow:hidden}
   background:rgba(5,8,12,.86);border:1px solid rgba(53,167,204,.35)}
 #who{font-size:34px;font-weight:700;color:#05080c;background:var(--teal2);border-radius:8px;padding:2px 16px;white-space:nowrap}
 #who:empty{display:none}
-#text{font-size:50px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#text{flex:1;min-width:0;font-size:50px;font-weight:600;line-height:1.1;white-space:nowrap;overflow:hidden}
+#text.two{white-space:normal}
 /* A title card covers the whole stage on its own backdrop; only its text fades. */
 #card{position:absolute;inset:0;z-index:4;display:none;flex-direction:column;align-items:center;justify-content:center;gap:40px;padding:0 120px;text-align:center;
   background:radial-gradient(120% 90% at 78% 12%,rgba(53,167,204,.14),transparent 55%),
@@ -73,6 +74,22 @@ function ready(v) {
     v.addEventListener('loadedmetadata', () => { clearTimeout(t); res(true); }, {once: true});
     v.addEventListener('error', () => { clearTimeout(t); res(false); }, {once: true});
   });
+}
+
+/* Shrinks a caption to one line, else two, so it is never cut; false when even two lines at 30 px overflow. */
+function fitCaption(el) {
+  const room = el.parentElement.clientHeight - 8;
+  el.classList.remove('two');
+  for (let px = 50; px >= 40; px -= 2) {
+    el.style.fontSize = px + 'px';
+    if (el.scrollWidth <= el.clientWidth) return true;
+  }
+  el.classList.add('two');
+  for (let px = 42; px >= 30; px -= 2) {
+    el.style.fontSize = px + 'px';
+    if (el.scrollHeight <= room && el.scrollWidth <= el.clientWidth) return true;
+  }
+  return false;
 }
 
 async function setup(cfg) {
@@ -164,7 +181,9 @@ async function setFrame(s) {
   document.getElementById('clock').textContent = s.clock;
   document.getElementById('ff').textContent = s.ff ? '\u25B6\u25B6 ' + s.ff : '';
   document.getElementById('who').textContent = s.caption && s.who ? s.who : '';
-  document.getElementById('text').textContent = s.caption || '';
+  const text = document.getElementById('text');
+  text.textContent = s.caption || '';
+  fitCaption(text);
   await Promise.all(seeks);
   await new Promise(res => requestAnimationFrame(() => requestAnimationFrame(res)));
   return {ok: problems.length === 0, problems};

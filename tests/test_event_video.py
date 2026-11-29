@@ -1060,6 +1060,30 @@ def t_the_stage_page_lays_out_a_frame_without_overlap():
             browser.close()
 
 
+def t_a_long_caption_shrinks_or_wraps_and_is_never_cut():
+    sync_playwright = _playwright()
+    if sync_playwright is None:
+        return
+    p = fp.Plan(timeline(), available=set())
+    state = dict(_at(p, 61.0), who="Race Control")
+    url = "file://" + os.path.join(VIDEO, "stage.html").replace(os.sep, "/")
+    with sync_playwright() as pw:
+        browser, page, errors = _stage(pw, url)
+        try:
+            page.evaluate("cfg => setup(cfg)", p.stage_config({}))
+            for words in (12, 22, 34):
+                state["caption"] = " ".join(["Race Control approves the request"] * (words // 5 + 1))
+                page.evaluate("s => setFrame(s)", state)
+                fit = page.evaluate("""() => { const t = document.querySelector('#text'),
+                    c = document.querySelector('#caption').getBoundingClientRect(), r = t.getBoundingClientRect();
+                    return {wide: t.scrollWidth > t.clientWidth, tall: t.scrollHeight > t.clientHeight + 1,
+                            inside: r.top >= c.top && r.bottom <= c.bottom, size: parseFloat(getComputedStyle(t).fontSize)}; }""")
+                assert not fit["wide"] and not fit["tall"] and fit["inside"], f"a {words}-word caption is cut: {fit}"
+                assert fit["size"] >= 30, f"a {words}-word caption shrinks below 30 px: {fit}"
+            assert not errors, errors
+        finally:
+            browser.close()
+
 def t_the_stage_page_lays_a_card_out_inside_the_canvas_over_everything():
     sync_playwright = _playwright()
     if sync_playwright is None:
