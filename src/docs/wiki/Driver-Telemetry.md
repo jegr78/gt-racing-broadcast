@@ -186,6 +186,11 @@ and the page answers only to that token. The `127.0.0.1` address keeps working w
 the token in a browser on the device itself. `--dashboard-port PORT` moves the page to
 another port. `--no-dashboard` serves no page.
 
+**Only an iPhone?** iOS pauses a-Shell as soon as Safari comes to the front, and the
+upload stops with it. Add `--tui` to the command: the sender then shows gear, speed,
+delta, fuel, tyres, lap times and position full screen in a-Shell itself and keeps
+uploading. `--units imperial` switches it to mph and °F. `--tui` works in any terminal.
+
 To try it without a race, start the sender without `--url` and `--code`. It then runs
 the dashboard alone, in practice mode, and uploads nothing. The numbers come from your
 PlayStation as usual, so a practice session in GT7 fills the page.
