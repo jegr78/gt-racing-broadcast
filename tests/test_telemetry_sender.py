@@ -2157,6 +2157,64 @@ def t_units_convert():
     assert got[9:] == ["0.00", "+0.07", "-1.23"], "deltas as the page shows them: %r" % got[9:]
 
 
+FAKE_DOM = """
+var made = [];
+function Node(tag) {
+  this.tag = tag; this.className = ""; this.textContent = ""; this.children = []; this.attrs = {};
+  this.style = {}; this.clientWidth = 0; this.scrollWidth = 0; this.parentNode = null;
+  var self = this;
+  this.classList = {add: function () {}, toggle: function (c, on) { self["cls_" + c] = on; }};
+  made.push(this);
+}
+Node.prototype.appendChild = function (c) { c.parentNode = this; this.children.push(c); return c; };
+Node.prototype.setAttribute = function (k, v) { this.attrs[k] = String(v); };
+Node.prototype.getAttribute = function (k) { return k in this.attrs ? this.attrs[k] : null; };
+Node.prototype.hasAttribute = function (k) { return k in this.attrs; };
+Node.prototype.removeAttribute = function (k) { delete this.attrs[k]; };
+var document = {createElement: function (t) { return new Node(t); }};
+var window = {getComputedStyle: function () { return {fontSize: "10px"}; }};
+"""
+
+
+def _render(widget, snap, prefs):
+    """The text and data-band of every element the widget builds, by class name."""
+    js = (FAKE_DOM + _text(WIDGETS_JS) +
+          "\nvar slot = new Node('div'); slot.setAttribute('data-widget', %s);"
+          "\nvar root = {querySelectorAll: function () { return [slot]; }};"
+          "\nwindow.TelemetryWidgets.render(root, %s, %s);"
+          "\nconsole.log(JSON.stringify(made.filter(function (n) { return n !== slot; }).map(function (n) {"
+          " return [n.className, n.textContent, n.attrs['data-band'] || null]; })));"
+          % (json.dumps(widget), json.dumps(snap), json.dumps(prefs)))
+    return _node(js)
+
+
+def t_tyres_in_both_modes_show_the_average_big_and_the_current_value_below():
+    snap = {"tyre_now": [100.0, 80, 80, 80], "tyre_avg": [84.0, 80, 80, 80],
+            "tyre_band_now": ["critical", "optimal", "optimal", "optimal"],
+            "tyre_band_avg": ["optimal", "optimal", "optimal", "optimal"]}
+    expect = {"both": ("84\u00b0", "now 100\u00b0", "optimal"), "avg": ("84\u00b0", "", "optimal"),
+              "now": ("100\u00b0", "", "critical")}
+    for mode, (big, small, band) in expect.items():
+        got = _render("tyres", snap, {"tyre": mode, "temp": "c"})
+        if got is None:
+            return
+        cell = [n for n in got if n[0] == "tw-tyre"][0]
+        tv = [n for n in got if n[0] == "tw-tv"][0]
+        ta = [n for n in got if n[0] == "tw-ta"][0]
+        assert (tv[1], ta[1], cell[2]) == (big, small, band), \
+            "%s mode: big %r, small %r, band %r" % (mode, tv[1], ta[1], cell[2])
+
+
+def t_the_delta_names_its_reference_lap():
+    got = _render("delta", {"delta_s": 0.4, "ref_s": 119.5}, {})
+    if got is None:
+        return
+    ref = [n for n in got if n[0] == "tw-ref"]
+    assert ref and ref[0][1] == "vs 1:59.500", "the delta names the lap it compares to: %r" % got
+    got = _render("delta", {"delta_s": None, "ref_s": None}, {})
+    assert [n for n in got if n[0] == "tw-ref"][0][1] == "", "no reference lap yet, no reference text"
+
+
 def t_the_demo_feeder_sends_packets_the_sender_reads():
     import subprocess
     sender = snd.Sender(snd.NullUploader(), listen=0, bind="127.0.0.1", say=lambda line: None)

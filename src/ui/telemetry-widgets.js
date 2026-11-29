@@ -9,7 +9,7 @@
   var LEDS = 15;
   var TRACE_S = 5;
   var WHEELS = ["FL", "FR", "RL", "RR"];
-  var TYRE_MODES = {both: "now / avg 30 s", avg: "avg 30 s", now: "now"};
+  var TYRE_MODES = {both: "avg 30 s / now", avg: "avg 30 s", now: "now"};
 
   function num(v) {
     return typeof v === "number" && isFinite(v);
@@ -172,7 +172,8 @@
     delta: function (slot) {
       add(slot, "div", "tw-label", "Delta");
       var line = add(slot, "div", "tw-deltaline");
-      var out = {v: add(line, "span", "tw-big", DASH), t: add(line, "span", "tw-trend")};
+      var out = {v: add(line, "span", "tw-big", DASH), t: add(line, "span", "tw-trend"),
+        ref: add(line, "span", "tw-ref")};
       var bar = add(slot, "div", "tw-deltabar");
       add(bar, "div", "tw-mid");
       out.fill = add(bar, "div", "tw-fill");
@@ -222,10 +223,10 @@
       var bandNow = s.tyre_band_now || [], bandAvg = s.tyre_band_avg || [];
       var unit = DEG + (p.temp === "f" ? "F" : "C");
       w.cells.forEach(function (c, i) {
-        var main = mode === "avg" ? avg[i] : now[i];
-        attr(c.cell, "data-band", (mode === "avg" ? bandAvg[i] : bandNow[i]) || null);
+        var main = mode === "now" ? now[i] : avg[i];
+        attr(c.cell, "data-band", (mode === "now" ? bandNow[i] : bandAvg[i]) || null);
         set(c.v, num(main) ? temp(main, p.temp) + DEG : DASH);
-        set(c.a, mode === "both" ? "avg " + (num(avg[i]) ? temp(avg[i], p.temp) + DEG : DASH) : "");
+        set(c.a, mode === "both" ? "now " + (num(now[i]) ? temp(now[i], p.temp) + DEG : DASH) : "");
       });
       set(w.mode, TYRE_MODES[mode] + " " + unit);
     },
@@ -257,6 +258,7 @@
       var d = s.delta_s;
       set(w.v, delta(d));
       set(w.t, s.delta_trend === "up" ? "\u25b2" : s.delta_trend === "down" ? "\u25bc" : "");
+      set(w.ref, num(s.ref_s) && s.ref_s > 0 ? "vs " + lapTime(s.ref_s) : "");
       attr(w.v.parentNode, "data-sign", num(d) ? (d > 0.005 ? "slower" : d < -0.005 ? "faster" : "even") : null);
       var part = num(d) ? Math.min(1, Math.abs(d) / 2) * 50 : 0;
       w.fill.style.left = (num(d) && d < 0 ? 50 - part : 50).toFixed(1) + "%";
