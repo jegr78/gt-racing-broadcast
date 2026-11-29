@@ -9,7 +9,7 @@ import test_telemetry_sender as base  # noqa: E402
 
 snd = base.snd
 _SETTINGS = tempfile.mkdtemp()
-_settings_path = base._real_settings_path
+_settings_path = base.snd.real_settings_path
 
 
 _RUNS = itertools.count()

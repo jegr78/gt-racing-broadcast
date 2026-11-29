@@ -19,6 +19,7 @@ def _load(name, *rel):
 
 
 snd = _load("racecast_sender", "src", "relay", "racecast-sender.py")
+snd.real_settings_path = snd.settings_path   # test_sender_settings checks the real one
 _SETTINGS_DIR = tempfile.mkdtemp()
 snd.settings_path = lambda: os.path.join(_SETTINGS_DIR, "racecast-sender-settings.json")   # never this machine's
 # The tests never follow this machine's proxy: none from the environment, none from the system.
