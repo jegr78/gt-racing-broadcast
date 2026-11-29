@@ -571,36 +571,46 @@ def t_a_tab_is_on_the_stage_only_around_its_step():
 
 
 def _late_view_timeline(late):
-    """A practice chapter whose dashboard closes after its caption's action; `late` opens
-    during that caption's hold, and the next chapter's card and caption name it."""
+    """A practice chapter whose dashboard closes during its caption's hold; `late` opens just
+    before, and the next chapter's card and caption name it."""
     return {"scenario": "late", "steps": [
         _step("term", "terminal:Practice", 0.0, 1.0, 1.0, chapter="Practice", caption="The sender runs for practice",
               focus=["terminal:Practice"]),
         _step("dash", "dashboard:Practice", 1.0, 8.0, 8.0, caption="In practice nothing is uploaded",
               focus=["dashboard:Practice"]),
-        _step("dash_away", "dashboard:Practice", 8.0, 8.1, 8.1),
-        _step("late_open", late, 8.1, 9.0, 9.0),
-        _step("wait", "api", 9.0, 9.1, 30.0),
+        _step("late_open", late, 8.0, 8.05, 8.05),
+        _step("dash_away", "dashboard:Practice", 8.05, 8.1, 8.1),
+        _step("wait", "api", 8.1, 8.2, 30.0),
         _step("shown", "api", 30.0, 30.2, 30.5, chapter="On the broadcast", caption="The tower counts the laps",
               focus=[late], card={"title": "On the broadcast", "subtitle": "The tower"}),
         _step("end", "api", 30.5, 30.6, 40.0),
     ], "recordings": [
         {**_rec("terminal:Practice", 0.0), "end": 8.0}, {**_rec("dashboard:Practice", 0.5), "end": 8.1},
-        _rec(late, 8.2, {"width": 1920, "height": 1080}),
+        _rec(late, 8.02, {"width": 1920, "height": 1080}),
     ]}
 
 
-def t_a_view_that_opens_before_its_caption_stays_off_the_stage_until_that_caption():
-    for late in ("page:tower", "viewer"):
-        p = fp.Plan(_late_view_timeline(late))
-        card = p._marks["shown"]["card"]
-        early = [f for f in frames(p) if f["i"] / p.fps < card]
-        assert any(f["caption"] == "In practice nothing is uploaded" and f["t"] > 8.2 for f in early), \
-            f"{late} opens while the practice caption still runs"
-        bad = [f["t"] for f in early if _present(f, late) or late in f["large"] or f["front"] == late]
-        assert not bad, f"{late} is on the stage before its own chapter, at source {bad[:3]}"
-        f = _at(p, 30.3)
-        assert f["large"] == [late] and _present(f, late), f"its own caption brings {late} on: {f['large']}"
+def t_a_view_that_closes_during_its_caption_keeps_the_stage_until_the_caption_ends():
+    p = fp.Plan(_late_view_timeline("page:tower"))
+    during = [f for f in frames(p) if f["caption"] == "In practice nothing is uploaded" and f["t"] > 8.1]
+    assert during, "the dashboard closes while its caption still runs"
+    for f in during:
+        assert f["front"] != "page:tower" and f["large"] == ["dashboard:Practice"], \
+            f"the tower takes the stage of the practice caption at {f['t']}: {f['large']}"
+        assert _present(f, "dashboard:Practice") and f["sources"]["dashboard:Practice"] is not None, \
+            f"the closed dashboard shows its last frame until its caption ends, at {f['t']}"
+    rec, t = during[-1]["sources"]["dashboard:Practice"]
+    assert abs(t - (8.1 - 0.5 - 1 / p.fps)) < ROUNDED, f"its last frame: {t}"
+    after = _at(p, 20.0)
+    assert after["caption"] is None and not _present(after, "dashboard:Practice"), "after its caption it is gone"
+
+
+def t_a_core_view_that_opens_mid_film_takes_its_rail_place_at_once():
+    p = fp.Plan(_late_view_timeline("viewer"))
+    f = _at(p, 8.04)
+    assert f["caption"] == "In practice nothing is uploaded" and _present(f, "viewer"), \
+        "the public timing stands in the rail from its opening on"
+    assert f["large"] == ["dashboard:Practice"] and "viewer" not in f["large"], f["large"]
 
 
 def t_a_recording_that_starts_mid_run_counts_its_time_from_its_start():

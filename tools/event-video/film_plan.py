@@ -475,9 +475,10 @@ class Plan:
         self.sizes = self._sizes()
         self._by_view = self._recordings_by_view()
         self._present = self._presence()
+        self._cues, windows = self._make_cues()
+        self._held = self._held_ends(windows)
         self._switches = self._layout_switches()
         self._rings = self._ring_windows()
-        self._cues = self._make_cues()
         self._chapters = self._make_chapters()
 
     def _first_view_opens(self):
@@ -507,11 +508,27 @@ class Plan:
                 by[r["view"]].append((r["start"], n))
         return {v: sorted(lst) for v, lst in by.items()}
 
-    def _open_at(self, view, s):
-        """True while a shown recording of `view` runs at source time s (a closed page has an `end`)."""
+    def _open_at(self, view, s, t):
+        """True while a shown recording of `view` runs at source time s, output time t (a closed
+        page has an `end`, and a page held to its caption's end stays until then)."""
         return any(self.recordings[n]["start"] <= s and (self.recordings[n].get("end") is None
-                                                         or s < self.recordings[n]["end"])
+                                                         or s < self.recordings[n]["end"] or t < self._held.get(n, -1))
                    for _start, n in self._by_view.get(view, ()))
+
+    def _held_ends(self, windows):
+        """{recording index: output time}: a page that closes while a caption naming it runs
+        keeps its last frame on the stage until that caption ends."""
+        held = {}
+        for view, recs in self._by_view.items():
+            for _start, n in recs:
+                end = self.recordings[n].get("end")
+                if end is None:
+                    continue
+                at = self.out_time(end)
+                for a, b, steps in windows:
+                    if a <= at < b and any(view in (st.get("focus") or []) + [st["role"]] for st in steps):
+                        held[n] = b
+        return held
 
     # time
 
@@ -550,8 +567,7 @@ class Plan:
         leaves with the next caption; one named
         again later comes back with that chapter. A cockpit no caption names stays, and so
         does the one on air at the end. A tab a page opened is placed only by the captions
-        that name it. Any other view that opens after the film started comes on with the first
-        caption that names it, so it never takes the stage of an earlier caption."""
+        that name it."""
         caps = [s for s in self.steps if s.get("caption")]
         chapter_start, start, pending = [], 0, False
         for s in self.steps:
@@ -585,20 +601,12 @@ class Plan:
                 stays = not after or any(n in incoming.get(v, ()) for n in group)
                 spans.setdefault(v, []).append((chapter_start[group[0]], len(caps) if stays else group[-1]))
 
-        first_named = {}
-        for n, s in enumerate(caps):
-            for v in (s.get("focus") or []) + [s["role"]]:
-                first_named.setdefault(v, n)
-        opened = {v: min(r["start"] for r in self.recordings if r["view"] == v and r.get("file")) for v in self.views}
-
         def on(v, n):
             if _tab_of(v):
                 return v in (caps[n].get("focus") or []) + [caps[n]["role"]]
-            if v in names:
-                return v in spans and any(a <= n <= b for a, b in spans[v])
-            if opened[v] > self.t0 and first_named.get(v, n) > n:
-                return False
-            return True
+            if v not in spans:
+                return True
+            return any(a <= n <= b for a, b in spans[v])
         return [[v for v in self.views if on(v, n)] for n in range(len(caps))]
 
     def _layout_switches(self):
@@ -609,13 +617,13 @@ class Plan:
         shown = [self._marks[s["id"]]["shown"] for s in caps]
         edges = [e for v in self.views for _start, n in self._by_view.get(v, ())
                  for e in (self.recordings[n]["start"], self.recordings[n].get("end")) if e is not None and e > self.t0]
-        times = sorted({0.0, *shown, *(self.out_time(min(e, self.t1)) for e in edges)})
+        times = sorted({0.0, *shown, *(self.out_time(min(e, self.t1)) for e in edges), *self._held.values()})
         switches, layout, present = [], Layout(()), None
         for t in times:
             n = max(0, bisect.bisect_right(shown, t) - 1)
             s = self.src_time(t)
             placed = self._present[n] if caps else list(self.views)
-            now = [v for v in placed if self._open_at(v, s)]
+            now = [v for v in placed if self._open_at(v, s, t)]
             new = focus_layout(caps[n], layout, now) if caps else Layout(())
             if not new.large and now:
                 new = Layout((now[0],))
@@ -671,24 +679,27 @@ class Plan:
     # texts
 
     def _make_cues(self):
+        """(cues, windows): [(a, b, who, text)] in output time, and [(a, b, captioned steps)] of each."""
         rows, params = [], beats(self.steps, self.lead_in, self.hold)
         for s in self.steps:
             if not s.get("caption"):
                 continue
             tail = params[s["id"]][4]
             if tail and tail != s["id"]:
-                rows[-1] = (rows[-1][0], self._marks[s["id"]]["end"], rows[-1][2], rows[-1][3])
+                rows[-1] = (rows[-1][0], self._marks[s["id"]]["end"], rows[-1][2], rows[-1][3], rows[-1][4] + [s])
             else:
-                rows.append((self._marks[s["id"]]["shown"], self._marks[s["id"]]["end"], label(s["role"]), s["caption"]))
+                rows.append((self._marks[s["id"]]["shown"], self._marks[s["id"]]["end"], label(s["role"]), s["caption"],
+                             [s]))
         cards = [seg.out for seg in self.segments if seg.card]
-        cues = []
-        for n, (a, b, who, text) in enumerate(rows):
+        cues, windows = [], []
+        for n, (a, b, who, text, steps) in enumerate(rows):
             if n + 1 < len(rows):
                 b = min(b, rows[n + 1][0])
             b = min([b, *(c for c in cards if c >= a)])
             if b > a:
                 cues.append((a, b, who, text))
-        return cues
+                windows.append((a, b, steps))
+        return cues, windows
 
     def _make_chapters(self):
         """[(mark, shown, title)]: a chapter with a card is marked at the card's start and
@@ -717,7 +728,7 @@ class Plan:
 
     # frames
 
-    def _source(self, view, s):
+    def _source(self, view, s, t=None):
         recs = self._by_view[view]
         for a, b in self._shots.get(view, ()):
             if a <= s < b:
@@ -730,7 +741,9 @@ class Plan:
         start, n = recs[k]
         end = self.recordings[n].get("end")
         if end is not None and s >= end:
-            return None
+            if t is None or t >= self._held.get(n, -1):
+                return None
+            s = max(start, end - 1.0 / self.fps)
         t = s - start
         dur = self.durations.get(self.recordings[n]["file"])
         if dur is not None:
@@ -754,7 +767,7 @@ class Plan:
             "i": i, "t": s, "speed": speed, "ff": f"{speed:g}x" if speed > 1 else "",
             "large": list(layout.large), "quarters": layout.quarters, "moving": moving, "front": front,
             "rects": {v: [round(x, 2) for x in r] for v, r in rects.items()},
-            "rings": rings, "sources": {v: self._source(v, s) for v in self.views},
+            "rings": rings, "sources": {v: self._source(v, s, t) for v in self.views},
             "caption": cue[3] if cue else None, "who": cue[2] if cue else None,
             "chapter": chapter[2] if chapter else None,
             "chapter_no": chapter[0] + 1 if chapter else 0,
