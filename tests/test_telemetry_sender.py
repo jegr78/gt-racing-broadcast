@@ -1863,36 +1863,93 @@ def t_the_dashboard_never_shares_its_port():
         server.close()
 
 
+def _refused_at_once(addr):
+    extra = socket.create_connection(addr, timeout=1)
+    try:
+        return extra.recv(1) == b""
+    except ConnectionResetError:
+        return True
+    except socket.timeout:
+        return False
+    finally:
+        extra.close()
+
+
+def _answers(url):
+    for _ in range(40):
+        try:
+            return _get(url + "data")[0] == 200
+        except OSError:
+            time.sleep(0.05)   # a freed slot comes back when its thread ends
+    return False
+
+
 def t_idle_connections_beyond_the_cap_are_closed_at_once():
+    server, url = _serving()
+    addr = ("127.0.0.1", server.server_address[1])
+    others = [("192.0.2.%d" % i, 0) for i in range(1, snd.DASH_CONNECTIONS)]
+    idle = None
+    try:
+        assert all(server._admit(a) for a in others), "other devices take their slots"
+        idle = socket.create_connection(addr, timeout=5)
+        assert _refused_at_once(addr), f"connection {snd.DASH_CONNECTIONS + 1} must be closed at once"
+        idle.close()
+        assert _answers(url), "a closed connection frees its slot for the next request"
+    finally:
+        if idle is not None:
+            idle.close()
+        for a in others:
+            server._leave(a)
+        server.close()
+
+
+def t_one_device_cannot_take_every_slot():
     server, url = _serving()
     addr = ("127.0.0.1", server.server_address[1])
     idle = []
     try:
-        for _ in range(snd.DASH_CONNECTIONS):
+        for _ in range(snd.DASH_PER_CLIENT):
             idle.append(socket.create_connection(addr, timeout=5))
-        extra = socket.create_connection(addr, timeout=2)
-        try:
-            try:
-                got = extra.recv(1)
-            except ConnectionResetError:
-                got = b""
-            except socket.timeout:
-                got = "still open after 2 s"
-            assert got == b"", f"connection {snd.DASH_CONNECTIONS + 1} must be closed at once, got {got!r}"
-        finally:
-            extra.close()
+        assert _refused_at_once(addr), "a device over its share is closed at once"
+        assert server._admit(("192.0.2.9", 0)), "another device still gets a slot"
+        server._leave(("192.0.2.9", 0))
         idle.pop().close()
-        status = None
-        for _ in range(50):
-            try:
-                status = _get(url + "data")[0]
-                break
-            except (ConnectionError, OSError):
-                time.sleep(0.05)   # the freed slot comes back when its thread ends
-        assert status == 200, "a closed connection frees its slot for the next request"
+        assert _answers(url), "the device gets its slot back once a connection closes"
     finally:
         for sock in idle:
             sock.close()
+        server.close()
+
+
+def _closed_after(server, drip=None):
+    sock = socket.create_connection(("127.0.0.1", server.server_address[1]), timeout=1.0 if drip else 0.5)
+    started = time.monotonic()
+    try:
+        while time.monotonic() - started < 10:
+            try:
+                if sock.recv(64) == b"":
+                    break
+            except socket.timeout:
+                if drip:
+                    try:
+                        sock.send(drip)
+                    except OSError:
+                        break
+            except OSError:
+                break
+        return time.monotonic() - started
+    finally:
+        sock.close()
+
+
+def t_a_slow_client_is_closed_after_the_request_deadline():
+    server, _url = _serving()
+    try:
+        idle = _closed_after(server)
+        assert 2.5 <= idle <= 4.5, f"an idle connection is closed after about {snd.DASH_REQUEST_S} s, took {idle:.1f} s"
+        drip = _closed_after(server, drip=b"X")
+        assert drip <= 4.5, f"a client dripping header bytes is closed by the whole-request deadline, took {drip:.1f} s"
+    finally:
         server.close()
 
 

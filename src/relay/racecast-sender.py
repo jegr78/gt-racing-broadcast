@@ -86,6 +86,8 @@ DASH_PORT = 33780
 DASH_STRIDE = 3           # about 20 Hz of GT7's 60
 DASH_STRIDE_BUSY = 12     # while the upload queue holds more than one batch
 DASH_CONNECTIONS = 8      # handler threads at once; more connections are closed at once
+DASH_PER_CLIENT = 2       # so one device on the LAN cannot lock out the driver's browser
+DASH_REQUEST_S = 3.0      # whole-request deadline, so a slow drip cannot hold a slot
 ROUTE_PROBE = "192.0.2.1"   # TEST-NET-1: picks the default-route interface, never contacted
 NAME = re.compile(r"[A-Za-z0-9 _.\-]{1,32}\Z")   # the relay accepts these names only
 
@@ -1023,7 +1025,23 @@ def _lan_url(address, port, token):
 
 
 class _DashboardHandler(http.server.BaseHTTPRequestHandler):
-    timeout = 10
+    timeout = DASH_REQUEST_S
+
+    def setup(self):
+        super().setup()
+        self._deadline = threading.Timer(DASH_REQUEST_S, self._expire)
+        self._deadline.daemon = True
+        self._deadline.start()
+
+    def _expire(self):
+        try:
+            self.connection.shutdown(socket.SHUT_RDWR)
+        except OSError:
+            pass  # already closed
+
+    def finish(self):
+        self._deadline.cancel()
+        super().finish()
 
     def log_message(self, *args):
         pass
@@ -1071,24 +1089,42 @@ class DashboardServer(http.server.ThreadingHTTPServer):
     def __init__(self, feed, host="127.0.0.1", port=DASH_PORT, token=None, address=None):
         self.feed, self.token, self.address = feed, token, address
         self._slots = threading.BoundedSemaphore(DASH_CONNECTIONS)
+        self._clients, self._clients_lock = {}, threading.Lock()
         super().__init__((host, port), _DashboardHandler)
         self._thread = None
 
+    def _admit(self, client_address):
+        """Take a slot for this client, or False when it or the server is at its cap."""
+        host = client_address[0]
+        with self._clients_lock:
+            if self._clients.get(host, 0) >= DASH_PER_CLIENT or not self._slots.acquire(blocking=False):
+                return False
+            self._clients[host] = self._clients.get(host, 0) + 1
+            return True
+
+    def _leave(self, client_address):
+        host = client_address[0]
+        with self._clients_lock:
+            self._clients[host] -= 1
+            if not self._clients[host]:
+                del self._clients[host]
+            self._slots.release()
+
     def process_request(self, request, client_address):
-        if not self._slots.acquire(blocking=False):
+        if not self._admit(client_address):
             self.shutdown_request(request)
             return
         try:
             super().process_request(request, client_address)
         except BaseException:
-            self._slots.release()
+            self._leave(client_address)
             raise
 
     def process_request_thread(self, request, client_address):
         try:
             super().process_request_thread(request, client_address)
         finally:
-            self._slots.release()
+            self._leave(client_address)
 
     def server_bind(self):
         if sys.platform == "win32" and hasattr(socket, "SO_EXCLUSIVEADDRUSE"):
