@@ -247,8 +247,8 @@ to the producer.
 iOS pauses a-Shell as soon as Safari comes to the front, and the upload stops with it.
 Add `--tui` to the end of the command. The sender then shows gear, speed, delta, fuel,
 tyres, lap times and position full screen in a-Shell itself and keeps uploading. Keep
-a-Shell in front and the phone charging, as the invite page says. The iPhone needs the
-PlayStation's IP address: enter it on the invite page and the command includes it.
+a-Shell in front and the phone charging, as the invite page says. If the sender does not
+find the PlayStation, enter its IP address on the invite page and the command includes it.
 `--tui` works in every terminal that takes VT sequences. Elsewhere the sender prints its
 plain lines.
 
@@ -281,7 +281,7 @@ counts for that run only and never changes the saved settings.
 | Switch | What it does |
 |---|---|
 | `--check` | tests the heartbeat, the packets and the upload for 12 s or `--duration`, sends no telemetry and prints OK or FAIL. It lists every app target with its sent and failed packets. |
-| `--console IP` | the PlayStation's address, needed on an iPhone and wherever the sender reports "no console found" |
+| `--console IP` | the PlayStation's address, wherever the sender does not find it |
 | `--tui` | the dashboard full screen in this terminal |
 | `--forward HOST:PORT` | passes every packet to another app, like **Send to another app**. Repeat it once per app. |
 | `--listen PORT` | sends no heartbeat and reads what another app forwards to PORT. Apps from **Send to another app** are skipped while it runs. |
@@ -306,8 +306,8 @@ The terminal shows a few plain lines: the dashboard address, `PlayStation found,
 telemetry arrives`, `Waiting for Race Control to approve you`, `Approved by Race
 Control`, `Sending your telemetry to the broadcast`, and problems in plain words such as
 `PlayStation lost: no telemetry for 10 s (menu, replay or network?)` or `Upload problem:`
-with the reason. It catches up after a short outage. Leave the window open: closing it
-stops the sender. Stop it with Ctrl+C. In a-Shell tap **ctrl** in the bar above the
+with the reason. It catches up after a short outage. Leave the window open, because
+closing it stops the sender. Stop it with Ctrl+C. In a-Shell tap **ctrl** in the bar above the
 keyboard, then `c`, or close the app.
 
 The relay accepts one sender per entry in a single-lobby race and two per team in an
