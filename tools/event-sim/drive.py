@@ -51,6 +51,7 @@ NEXT_FILL_L = (70.0, 100.0)  # each fills to its own amount in this range
 TYRE_CHANGE_S = 4.5         # the change stop's tyres, from the old car's stop (the go signal)
 REFUEL_LPS = 3.0            # then refuelling until the next car leaves
 DEFAULT_TRACK_M = 1200.0
+STARTS = ("standing", "flying")
 
 TEAMS = ("Apex Works #11", "Blue Harbor Racing #22", "Cedar Motorsport #33", "Delta Sim Team #44",
          "Echo Racing #55", "Falcon Engineering #66", "Granite GP #77", "Harbor Lights #88",
@@ -244,10 +245,12 @@ class Sender:
         self.last_ms = self.best_ms = -1
         self.line_t = None
         self.timed = 0             # laps timed in this session
+        self.lap_1_valid = False   # the session began with a flying start
 
     def new_session(self):
         self.line_t = None
         self.timed = 0
+        self.lap_1_valid = False
         self.last_ms = self.best_ms = -1          # GT7 clears both in a new session
 
 
@@ -290,8 +293,14 @@ class Field:
     moves the cars and posts one batch per sending driver. Not thread-safe: `Runner`
     serialises a field with its lock."""
 
-    def __init__(self, line_trace, send, seed=7, pace_mps=RACE_MPS, gap_m=GRID_GAP_M, positions=False):
-        """`positions` fills GT7's race position (0x84) with each car's place on the road."""
+    def __init__(self, line_trace, send, seed=7, pace_mps=RACE_MPS, gap_m=GRID_GAP_M, positions=False,
+                 start="standing"):
+        """`positions` fills GT7's race position (0x84) with each car's place on the road. `start`
+        is GT7's race start: standing, where lap 1 is no valid lap, or flying, where the cars
+        leave the grid at racing speed and lap 1 counts."""
+        if start not in STARTS:
+            raise ValueError(f"the start is standing or flying, not {start!r}")
+        self.flying = start == "flying"
         self.line = Line(line_trace)
         self.positions = positions
         self._places = {}
@@ -349,6 +358,9 @@ class Field:
         for c in self.cars:
             if c.mode == "grid":
                 c.mode = "drive"
+                if self.flying:
+                    c.v = c.pace
+                    c.sender.lap_1_valid = True
 
     def pit(self, entry, seconds=10.0):
         """The car stops at its box the next time it reaches the pit entry."""
@@ -536,7 +548,7 @@ class Field:
         if s.line_t is not None:
             s.last_ms = round((now - s.line_t) * 1000)
             s.timed += 1
-            if s.timed > 1:                       # GT7 marks a session's lap 1 red
+            if s.timed > 1 or s.lap_1_valid:      # GT7 marks lap 1 of a standing start red
                 s.best_ms = s.last_ms if s.best_ms < 0 else min(s.best_ms, s.last_ms)
         s.line_t = now
         car.lap += 1

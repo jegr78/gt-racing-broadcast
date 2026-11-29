@@ -3,7 +3,8 @@
 # deck. The driver registers on the invite page and runs the one command before Race Control
 # approves, so the dashboard's status bar goes from Waiting through Approved to Live; the
 # PS5 sits in its menus until the race starts with the field's green. Five synthetic cars
-# race around the driver on Grand Valley Highway 1. The dashboard on the PC shows Full and
+# race around the driver on Grand Valley Highway 1 after a flying start, as in the recording,
+# so lap 1 counts for the fastest lap. The dashboard on the PC shows Full and
 # Simple, its Settings set mph with degrees C, switch on Phone or tablet with the QR code and
 # send to a SimHub stand-in; a phone opens the network address in landscape and once
 # upright; the Log tab shows the messages. Then the sender runs on an iPhone with --tui, and
@@ -78,7 +79,7 @@ id = "field"
 at = "after:ps5"
 role = "drivers"
 do = "register"
-args = { cars = 5 }
+args = { cars = 5, start = "flying" }
 expect = ["result('field').registered == 5"]
 
 # 1. Get your command
@@ -706,17 +707,8 @@ do = "close"
 
 # 12. On the broadcast
 [[step]]
-id = "field_laps"   # the field's lap 1 sets no GT7 best lap, so its fastest lap comes with lap 2
-at = "after:practice_away"
-role = "api"
-do = "get"
-args = { path = "/drivers/race" }
-expect = ["sorted(pluck(race.entries, 'laps'))[-1] >= 2"]
-timeout = "180s"
-
-[[step]]
 id = "tower_on"
-at = "after:field_laps"
+at = "after:practice_away"
 role = "api"
 do = "post"
 args = { path = "/drivers/race/settings", json = { visible = true } }

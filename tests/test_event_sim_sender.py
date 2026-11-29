@@ -261,13 +261,11 @@ def t_phones_show_in_landscape_with_one_upright_shot_and_their_own_terminals():
         assert not {"lan", "forward", "units"} & set(args), f"settings come from the dashboard: {args}"
 
 
-def t_the_broadcast_waits_for_a_valid_lap_of_the_field():
+def t_the_field_takes_a_flying_start_like_the_recording():
     scn = _sender_scenario()
-    order = [s.id for s in scn.steps]
-    wait = _step(scn, "field_laps")
-    assert "sorted(pluck(race.entries, 'laps'))[-1] >= 2" in wait.expect, wait.expect
-    assert order.index("field_laps") < order.index("tower_on"), \
-        "the field's lap 1 sets no GT7 best lap, so the tower waits for its second before it shows the fastest lap"
+    assert _step(scn, "field").args.get("start") == "flying", \
+        "the recorded race had a flying start, so the field's lap 1 counts beside the driver's"
+    assert "field_laps" not in [s.id for s in scn.steps], "the tower needs no wait for the field's second lap"
 
 
 def t_the_sender_scenario_counts_the_drivers_laps_on_the_broadcast():

@@ -1866,6 +1866,18 @@ def t_drivers_register_each_stint_as_its_own_device_and_keep_the_codes():
     assert "code" not in json.dumps(role.page())
 
 
+def t_drivers_take_a_standing_or_a_flying_start():
+    role = drivers_role()
+    role.do("register", {"start": "flying"})
+    role.do("start", {})
+    assert all(c.v == c.pace for c in role.field.cars), "a flying start leaves the grid at racing speed"
+    standing = drivers_role()
+    standing.do("register", {})
+    standing.do("start", {})
+    assert all(c.v == 0.0 for c in standing.field.cars), "the default is GT7's standing start"
+    fails(lambda: drivers_role().do("register", {"start": "rolling"}), "standing or flying")
+
+
 def t_the_later_stints_register_when_their_lobby_comes():
     role = drivers_role()
     teams = drive.roster(3)
