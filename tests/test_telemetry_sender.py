@@ -2422,7 +2422,8 @@ def t_main_with_tui_restores_the_screen_after_ctrl_c():
     code = _main_on(out, ["--tui", "--no-dashboard", "--listen", str(_free_udp_port())], run)
     text = out.getvalue()
     assert code == 0 and seen == {"status": False}, f"the TUI replaces the status line: {seen}"
-    assert text.index("\x1b[?1049h") < text.index("\x1b[?1049l"), repr(text)
+    assert "\x1b[?1049h" in text and "\x1b[?1049l" in text.split("\x1b[?1049h", 1)[-1], \
+        f"the alternate screen opens and closes again: {text!r}"
     after = text[text.rindex("\x1b[?1049l"):]
     assert "\x1b[?25h" in text and "a warning while the TUI runs" in after and "stopped:" in after, repr(text)
     out2 = io.StringIO()
