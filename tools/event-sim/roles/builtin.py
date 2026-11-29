@@ -230,6 +230,16 @@ def budget_for(kind):
     return BUDGETS.get(kind, ACTION_BUDGET_S)
 
 
+def service_url(base, path):
+    """`path` on the service at `base`; a query `base` carries (a token in a dashboard's URL)
+    follows the path's own."""
+    parts = urlsplit(base)
+    url = parts.scheme + "://" + parts.netloc + parts.path.rstrip("/") + path
+    if parts.query:
+        url += ("&" if "?" in path else "?") + parts.query
+    return url
+
+
 @register
 class PageRole(Role):
     """A page in its own browser context: `open` (service, path, optional `as` for a
@@ -345,7 +355,7 @@ class PageRole(Role):
             raise StepError(f"pages open on loopback only, not {base}")
         with self.timed("open", redact(path.split("?")[0])):
             try:
-                resp = self.pg.goto(base + path, timeout=PAGE_TIMEOUT_MS)
+                resp = self.pg.goto(service_url(base, path), timeout=PAGE_TIMEOUT_MS)
             except Exception as exc:  # Playwright's text names the whole URL, token included
                 why = redact(str(exc).splitlines()[0] if str(exc) else type(exc).__name__, self.ctx.secrets)
                 raise StepError(f"open {redact(path, self.ctx.secrets)}: {why}") from None

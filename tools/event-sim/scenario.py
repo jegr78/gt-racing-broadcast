@@ -39,7 +39,7 @@ FOCUS_SIZES = (1, 2, 4)            # four views are the quarters of a driver swa
 CARD_KEYS = {"title", "subtitle"}
 TOP_KEYS = {"name", "description", "max_minutes", "wait", "event", "sheet", "tolerances", "step", "intro", "outro"}
 EVENT_KEYS = {"stints", "stint_laps", "track", "track_length_m", "cars", "classes", "parts", "qualifying_part",
-              "seed", "commentators", "probe"}
+              "seed", "commentators", "probe", "replay"}
 COMMENTATOR_KEYS = {"name", "channel", "stint", "scheduled"}
 
 
@@ -185,6 +185,8 @@ def _event(event):
         raise ScenarioError(f"event.seed is a whole number, not {event['seed']!r}")
     if not isinstance(event.get("probe", False), bool):
         raise ScenarioError(f"event.probe is true or false, not {event['probe']!r}")
+    if "replay" in event and not (isinstance(event["replay"], str) and event["replay"].strip()):
+        raise ScenarioError(f"event.replay is the path of a .gt7rec recording, not {event['replay']!r}")
     if not isinstance(event.get("qualifying_part", False), bool):
         raise ScenarioError(f"event.qualifying_part is true or false, not {event['qualifying_part']!r}")
     try:

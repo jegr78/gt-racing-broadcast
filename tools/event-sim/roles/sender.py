@@ -1,0 +1,428 @@
+"""The Telemetry Sender walkthrough (#1404): the real `racecast-sender.py` against a
+simulated PS5 on loopback, each command in a terminal page the film can show.
+
+`ps5` (replay, loop) starts the PS5. It replays `replay`, else `[event] replay`, else
+RACECAST_SIM_GT7_REPLAY, else the probe's synthetic lap, to every sender's receive port.
+`start` (name, mode "event" or "practice", entry, stint, tui, lan, forward, units, cols,
+rows, title) runs a sender; in event mode it uploads with the code a driver page
+registered for `entry` and `stint`, or the only one. `sink` (name) is the SimHub stand-in
+a `forward` sender feeds, `check` (name, entry, stint) runs the sender's `--check` to its
+end, `keys` (name, text) types into a terminal, `stop` (name) ends one. Each terminal
+serves `term:<name>` and each sender's dashboard `dash:<name>` in `ctx.urls`, which the
+`terminal` and `dashboard` page roles open. Every sender gets 127.0.0.1 as its console
+and bind address, so no screen shows a real address."""
+import http.client
+import os
+import re
+import socket
+import sys
+import threading
+import time
+
+import terminal
+from roles import Role, StepError, builtin, probe, register
+
+ROOT = probe.ROOT
+SENDER = probe.SENDER
+UDP_COUNT = os.path.join(ROOT, "tools", "event-sim", "fakes", "udp_count.py")
+REPLAY_ENV = "RACECAST_SIM_GT7_REPLAY"
+RESERVED_PORTS = {8088, 8089, 8090}
+START_S = 15.0
+CHECK_TIMEOUT_S = 60.0
+HEAD_BYTES = 16384
+SIZE = {"cols": (20, 300, 100), "rows": (5, 120, 34)}
+SINK_SIZE = (60, 16)
+_TOKEN = re.compile(r"dashboard on the network: [^\r\n]*?\?t=([A-Za-z0-9_-]+)")
+_RECEIVED = re.compile(r"received (\d+) packets")
+_RESULT = re.compile(r"RESULT: .*")
+
+
+def replay_source(args, event, env):
+    """The recording the PS5 replays, or None for the synthetic lap."""
+    for value in (args.get("replay"), event.get("replay"), env.get(REPLAY_ENV)):
+        if isinstance(value, str) and value.strip():
+            return value
+    return None
+
+
+def sender_argv(ps5_port, rx_port, dash_port, url=None, code=None, tui=False, lan=False,
+                forward=None, units=None, check=False):
+    argv = [sys.executable, SENDER, "--console", "127.0.0.1", "--bind", "127.0.0.1",
+            "--receive-port", str(rx_port), "--console-port", str(ps5_port)]
+    if dash_port is not None:
+        argv += ["--dashboard-port", str(dash_port)]
+    if url:
+        argv += ["--url", url, "--code", code]
+    if check:
+        argv.append("--check")
+    if tui:
+        argv.append("--tui")
+    if lan:
+        argv.append("--dashboard-lan")
+    if forward is not None:
+        argv += ["--forward", f"127.0.0.1:{forward}"]
+    if units:
+        argv += ["--units", units]
+    return argv
+
+
+def _free_tcp_port():
+    while True:
+        s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+        s.close()
+        if port not in RESERVED_PORTS:
+            return port
+
+
+def _answers(port, path="/data"):
+    conn = http.client.HTTPConnection("127.0.0.1", port, timeout=2)
+    try:
+        conn.request("GET", path)
+        return conn.getresponse().status == 200
+    except (OSError, http.client.HTTPException):
+        return False
+    finally:
+        conn.close()
+
+
+class _Playstation:
+    """The simulated console on loopback: one replay, each packet encrypted once and sent to
+    every receive port `add` registered, since all senders heartbeat from 127.0.0.1."""
+
+    def __init__(self, packets, loop=True):
+        sim = probe._sim_module()
+        self.packets = packets
+        self.ports, self._lock = set(), threading.Lock()
+        self.hb = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        self.hb.bind(("127.0.0.1", 0))
+        self.hb.settimeout(0.2)
+        self.tx = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        self.console = sim.Console(packets, self._send)
+        self.stop = threading.Event()
+        self.threads = [threading.Thread(target=self._answer, daemon=True),
+                        threading.Thread(target=self.console.run, args=(self.stop,), kwargs={"loop": loop},
+                                         daemon=True)]
+        for t in self.threads:
+            t.start()
+
+    @property
+    def port(self):
+        return self.hb.getsockname()[1]
+
+    def add(self, port):
+        with self._lock:
+            self.ports.add(port)
+
+    def remove(self, port):
+        with self._lock:
+            self.ports.discard(port)
+
+    def _send(self, data, addr):
+        with self._lock:
+            ports = list(self.ports)
+        for port in ports:
+            try:
+                self.tx.sendto(data, (addr[0], port))
+            except OSError:
+                pass  # a sender that went away
+
+    def _answer(self):
+        while not self.stop.is_set():
+            try:
+                data, addr = self.hb.recvfrom(64)
+            except OSError:
+                continue
+            self.console.heartbeat(data, addr)
+
+    def close(self):
+        self.stop.set()
+        for t in self.threads:
+            t.join(2)
+        self.hb.close()
+        self.tx.close()
+
+
+class _Transcript(terminal.Screen):
+    """A screen that also keeps the start of the raw output, where a sender prints its
+    dashboard's network URL before a TUI covers it."""
+
+    def __init__(self, cols, rows):
+        super().__init__(cols, rows)
+        self.head = bytearray()
+
+    def feed(self, data):
+        room = HEAD_BYTES - len(self.head)
+        if room > 0:
+            self.head += data[:room]
+        super().feed(data)
+
+
+class _Term:
+    def __init__(self, page, kind, rx=None, port=None, lan=False):
+        self.page, self.kind, self.rx, self.port, self.lan = page, kind, rx, port, lan
+        self.asked = kind == "check"     # keys, stop or a check's own end: an exit is expected
+        self.result = None
+
+    def text(self):
+        return "\n".join(self.page.screen.text())
+
+    def running(self):
+        return self.page.proc is not None and self.page.proc.poll() is None
+
+
+@register
+class SenderRole(Role):
+    """`ps5` (replay, loop), `start` (name, mode, entry, stint, tui, lan, forward, units,
+    cols, rows, title), `sink` (name), `check` (name, entry, stint), `keys` (name, text),
+    `stop` (name)."""
+    kind = "sender"
+
+    def open(self):
+        self.ps5 = None
+        self.source = None
+        self.terms = {}
+
+    # -- checks before anything runs ------------------------------------------------
+    def _name(self, args):
+        name = args.get("name")
+        if not isinstance(name, str) or not re.fullmatch(r"[A-Za-z0-9 _.-]{1,32}", name):
+            raise StepError(f"args.name is up to 32 letters, digits, spaces, _ . -, not {name!r}")
+        term = self.terms.get(name)
+        if term is not None and term.running():
+            raise StepError(f"the terminal {name!r} runs already")
+        return name
+
+    def _size(self, args, default=None):
+        out = []
+        for key, (low, high, fallback) in SIZE.items():
+            value = args.get(key, default[len(out)] if default else fallback)
+            if type(value) is not int or not low <= value <= high:
+                raise StepError(f"args.{key} is a whole number {low}-{high}, not {value!r}")
+            out.append(value)
+        return out
+
+    def _needs_ps5(self):
+        if self.ps5 is None:
+            raise StepError("no PS5 runs: start it with ps5 first")
+
+    def _code(self, args):
+        codes = self.ctx.driver_codes
+        entry = args.get("entry")
+        if entry is None:
+            if not codes:
+                raise StepError("no driver code: a `driver` step registers first")
+            if len(codes) > 1:
+                raise StepError("several drivers registered: name the sender's entry (and stint)")
+            return next(iter(codes.values()))
+        key = (str(entry), str(args.get("stint") or ""))
+        if key not in codes:
+            raise StepError(f"no driver code for entry {key[0]!r}" + (f" stint {key[1]!r}" if key[1] else ""))
+        return codes[key]
+
+    def _sink_port(self, forward):
+        sinks = {n: t for n, t in self.terms.items() if t.kind == "sink" and t.running()}
+        if forward is True:
+            if len(sinks) != 1:
+                raise StepError("forward: true needs exactly one running sink, or name it")
+            return next(iter(sinks.values())).port
+        if forward not in sinks:
+            raise StepError(f"forward names no running sink: {forward!r}")
+        return sinks[forward].port
+
+    def _term(self, args):
+        name = args.get("name")
+        if name not in self.terms:
+            raise StepError(f"no terminal {name!r}")
+        return name, self.terms[name]
+
+    # -- running --------------------------------------------------------------------
+    def _spawn(self, name, kind, argv, args, size, **extra):
+        old = self.terms.pop(name, None)
+        if old is not None:
+            self._end(name, old)
+        page = terminal.TerminalPage(argv, str(args.get("title") or name), *size)
+        page.screen = _Transcript(*size)
+        term = self.terms[name] = _Term(page, kind, **extra)
+        if term.rx is not None:
+            self.ps5.add(term.rx)
+        try:
+            url = page.start()
+        except OSError as exc:
+            raise StepError(f"the {kind} {name!r} did not start: {exc.strerror or exc}") from None
+        self.ctx.urls["term:" + name] = url.rstrip("/")
+        return term
+
+    def _until(self, term, fn, what, timeout=START_S):
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            got = fn()
+            if got:
+                return got
+            if not term.running():
+                last = [line for line in term.page.screen.text() if line.strip()][-3:]
+                raise StepError(f"{what}: the command ended with {term.page.proc.returncode}: " + " | ".join(last))
+            time.sleep(0.1)
+        raise StepError(f"{what} within {timeout:.0f} s")
+
+    def act_ps5(self, args):
+        if self.ps5 is not None:
+            raise StepError("the PS5 runs already")
+        path = replay_source(args, self.ctx.event, os.environ)
+        if path is None:
+            length = float(self.ctx.event.get("track_length_m", probe.drive.DEFAULT_TRACK_M))
+            packets, self.source = probe.synthetic_packets(length), "synthetic"
+        else:
+            sim = probe._sim_module()
+            try:
+                packets = sim.load(path)
+            except (OSError, ValueError, sim.gt7_recording.RecordingError) as exc:
+                why = getattr(exc, "strerror", None) or type(exc).__name__
+                raise StepError(f"the replay {os.path.basename(path)} cannot be read: {why}") from None
+            if not packets:
+                raise StepError(f"the replay {os.path.basename(path)} holds no packets")
+            self.source = "recording"
+        self.ps5 = _Playstation(packets, loop=args.get("loop", True) is not False)
+        return {"source": self.source, "packets": len(packets), "seconds": round(packets[-1][0], 1),
+                "port": self.ps5.port}
+
+    def act_start(self, args):
+        name = self._name(args)
+        mode = args.get("mode", "event")
+        if mode not in ("event", "practice"):
+            raise StepError(f"args.mode is 'event' or 'practice', not {mode!r}")
+        self._needs_ps5()
+        code = self._code(args) if mode == "event" else None
+        forward = self._sink_port(args["forward"]) if args.get("forward") else None
+        units = args.get("units")
+        if units not in (None, "metric", "imperial"):
+            raise StepError(f"args.units is 'metric' or 'imperial', not {units!r}")
+        size = self._size(args)
+        lan = bool(args.get("lan"))
+        rx, dash = probe._free_udp_port(), _free_tcp_port()
+        url = self.ctx.url("relay") + "/console/drive/ingest" if code else None
+        argv = sender_argv(self.ps5.port, rx, dash, url=url, code=code, tui=bool(args.get("tui")),
+                           lan=lan, forward=forward, units=units)
+        term = self._spawn(name, "sender", argv, args, size, rx=rx, port=dash, lan=lan)
+        dash_url = f"http://127.0.0.1:{dash}/"
+        if lan:
+            token = self._until(term, lambda: _TOKEN.search(bytes(term.page.screen.head).decode("utf-8", "replace")),
+                                "the dashboard's network URL").group(1)
+            dash_url += "?t=" + token
+        self._until(term, lambda: _answers(dash), "the dashboard")
+        self.ctx.urls["dash:" + name] = dash_url
+        return {"started": True, "term": self.ctx.urls["term:" + name], "dash": dash_url}
+
+    def act_sink(self, args):
+        name = self._name(args)
+        size = self._size(args, SINK_SIZE)
+        port = probe._free_udp_port()
+        term = self._spawn(name, "sink", [sys.executable, UDP_COUNT, "--port", str(port)], args, size, port=port)
+        self._until(term, lambda: "listening on UDP" in term.text(), "the sink")
+        return {"port": port}
+
+    def act_check(self, args):
+        name = self._name(args)
+        self._needs_ps5()
+        code = self._code(args)
+        size = self._size(args)
+        rx = probe._free_udp_port()
+        argv = sender_argv(self.ps5.port, rx, None, url=self.ctx.url("relay") + "/console/drive/ingest",
+                           code=code, check=True)
+        term = self._spawn(name, "check", argv, args, size, rx=rx)
+        rc = term.page.wait(CHECK_TIMEOUT_S)
+        self.ps5.remove(rx)
+        if rc is None:
+            raise StepError(f"the check {name!r} did not end within {CHECK_TIMEOUT_S:.0f} s")
+        time.sleep(0.2)   # the last lines still on their way through the pty
+        found = _RESULT.findall(term.text())
+        term.result = {"ok": rc == 0, "result": found[-1].strip() if found else ""}
+        return dict(term.result)
+
+    def act_keys(self, args):
+        name, term = self._term(args)
+        text = args.get("text")
+        if not isinstance(text, str) or not text:
+            raise StepError("keys needs args.text")
+        term.asked = True
+        try:
+            term.page.send(text.encode("utf-8"))
+        except OSError as exc:
+            raise StepError(f"the terminal {name!r} takes no keys: {exc.strerror or exc}") from None
+        return {"sent": len(text)}
+
+    def act_stop(self, args):
+        name, term = self._term(args)
+        del self.terms[name]
+        term.asked = True
+        self._end(name, term)
+        return {"exit": term.page.proc.returncode if term.page.proc is not None else None}
+
+    def _end(self, name, term):
+        if term.rx is not None and self.ps5 is not None:
+            self.ps5.remove(term.rx)
+        self.ctx.urls.pop("term:" + name, None)
+        self.ctx.urls.pop("dash:" + name, None)
+        term.page.close()
+
+    def page(self):
+        out = {"ps5": {"port": self.ps5.port, "source": self.source, "packets": len(self.ps5.packets)}
+               if self.ps5 is not None else {}, "sender": {}, "sink": {}, "check": {}}
+        for name, term in self.terms.items():
+            if term.kind == "sender":
+                out["sender"][name] = {"started": "dash:" + name in self.ctx.urls, "running": term.running(),
+                                       "lan": term.lan}
+            elif term.kind == "sink":
+                counts = _RECEIVED.findall(term.text())
+                out["sink"][name] = {"received": int(counts[-1]) if counts else 0, "running": term.running()}
+            elif term.result is not None:
+                out["check"][name] = dict(term.result)
+        return out
+
+    def close(self):
+        out = []
+        for name, term in list(self.terms.items()):
+            proc = term.page.proc
+            if not term.asked and proc is not None and proc.poll() is not None:
+                out.append(("hard", f"the {term.kind} {name!r} ended early with exit code {proc.returncode}"))
+            try:
+                self._end(name, term)
+            except Exception as exc:  # noqa: BLE001  the other terminals still close
+                out.append(("hard", f"the terminal {name!r} did not close: {exc}"))
+        self.terms.clear()
+        if self.ps5 is not None:
+            self.ps5.close()
+            self.ps5 = None
+        return out
+
+
+class _ServicePage(builtin.PageRole):
+    """A page on one terminal or dashboard of the sender role, named by the instance."""
+    prefix = ""
+
+    def open(self):
+        super().open()
+        if not self.instance:
+            raise StepError(f"a {self.kind} page is `{self.kind}:<name>`, the name of the sender's terminal")
+
+    def service(self):
+        return self.prefix + self.instance
+
+    def act_open(self, args):
+        args.setdefault("service", self.service())
+        return super().act_open(args)
+
+
+@register
+class TerminalRole(_ServicePage):
+    """A terminal page of the sender role: `open` shows `term:<instance>`."""
+    kind = "terminal"
+    prefix = "term:"
+
+
+@register
+class DashboardRole(_ServicePage):
+    """A sender's dashboard page: `open` shows `dash:<instance>`."""
+    kind = "dashboard"
+    prefix = "dash:"
