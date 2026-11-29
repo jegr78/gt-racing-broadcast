@@ -444,7 +444,8 @@ class Race:
             self._stoppages += 1
             for ent in list(self._entries.values()) + list(self._parked.values()):   # each last packet
                 car = self._cars.get(ent.active)
-                ent.seen_at_flag = car.t if car is not None and car.t is not None else (self._last(ent) or (None,))[0]
+                own = car is not None and car.entry == ent.entry and car.t is not None   # a moved car drives for another
+                ent.seen_at_flag = car.t if own else (self._last(ent) or (None,))[0]
         self._red["silent_at"] = self._silent_at    # when the lobby went silent
         for ent in self._entries.values():
             if ent.waiting or self._out(ent):

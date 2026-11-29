@@ -1775,8 +1775,10 @@ def t_a_parked_entry_takes_its_last_packet_at_the_flag_too():
     t = _drive(race, [a, x], [50, 50], 0.0, 30)
     race._parked["X"] = race._entries.pop("X")                         # moved away when the crash comes
     race._parked["X"].seen_at_flag = -1000.0                           # left over from an earlier stoppage
-    race.red_flag(t + 1, "neutralise")
-    assert race._parked["X"].seen_at_flag != -1000.0, "a parked entry's snapshot belongs to this stoppage"
+    race._cars["x"].entry, race._cars["x"].t = "Y", t + 120.0          # its car drove on for Y
+    race.red_flag(t + 121, "neutralise")
+    seen = race._parked["X"].seen_at_flag
+    assert seen is not None and -1000.0 < seen <= t, f"a parked entry keeps its own last packet, not its moved car's: {seen}"
 
 
 def t_under_the_red_flag_the_desk_keeps_each_cars_frozen_gap():

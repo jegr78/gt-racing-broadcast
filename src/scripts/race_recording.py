@@ -16,7 +16,7 @@ import threading
 import atomic_replace
 from race_distance import NO_DATA_S, RED_FLAG_FOLD_S
 
-RESTART_SAME_S = 600.0     # a flag raised this soon after a relay restart continues the open stoppage
+RESTART_SAME_S = 600.0     # a flag this soon after the restored flag's silence, no car back yet, continues it
 
 POINTER = "race-recording.json"
 _SAMPLE_COLUMNS = ["state", "red_flag"]
@@ -322,9 +322,8 @@ class Recorder:
                              if e.get("kind") == "red_flag" and e.get("released_at") is None), None)
         self._red_restored = self._red_id is not None
         self._wall = wall
-        # The flag a relay restart closed, for a flag Race Control raises again soon after.
+        # The flag a relay restart closed, for a flag Race Control raises again for that crash.
         self._carry_from = self._red_id
-        self._opened_at = wall()
         self.generation = 0   # bumped by new_race; standings carry the one they were read under
 
     def _meta(self, key, value):
@@ -364,6 +363,7 @@ class Recorder:
             for eid in self._silent.values():
                 self._update(self._events[eid], {"reset_at": now})
             self._silent.clear()
+            self._carry_from = None
             if self._red_id is not None:
                 self._update(self._events[self._red_id], {"released_at": now, "ended_by": "race reset"})
                 self._red_id = None
@@ -391,6 +391,9 @@ class Recorder:
                 self._end()
                 self._auto_done = False          # the next race starts recording again
                 self._meta("auto_started", "0")
+            if self._carry_from is not None and any(
+                    r.get("quiet_s") is not None and r["quiet_s"] <= NO_DATA_S for r in standings.get("entries") or ()):
+                self._carry_from = None            # a car sends again: the restored crash is over
             # Returns close first, so the fold and the release judge only cars still quiet.
             self._detect(standings, now_wall)
             self._red_flag(standings.get("red_flag"), now_wall, standings.get("entries") or [])
@@ -460,8 +463,10 @@ class Recorder:
         if self._red_id is None:
             if not self._running:
                 return                             # like a DC, a red flag is recorded only while recording
-            if carried is None and self._carry_from is not None and now - self._opened_at <= RESTART_SAME_S:
-                carried = self._carry_from         # raised again right after a relay restart: the same crash
+            old = self._events.get(self._carry_from) if self._carry_from is not None else None
+            if carried is None and old is not None and silent is not None and old.get("last_packet") is not None \
+                    and silent - old["last_packet"] <= RESTART_SAME_S:
+                carried = self._carry_from         # raised again after a relay restart: the same crash
             self._carry_from = None
             ev = {"id": self._next_id, "kind": "red_flag", "entry": None, "driver": None,
                   "state": "red_flag", "last_packet": silent, "silent_race": red.get("silent_at"), "opened": now,
