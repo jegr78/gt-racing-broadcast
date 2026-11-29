@@ -2235,6 +2235,248 @@ def t_the_demo_feeder_sends_packets_the_sender_reads():
         f"the demo feeder sent nothing the sender reads: exit {proc.returncode}, {sender.stats}"
 
 
+
+_ANSI = __import__("re").compile(r"\x1b\[[0-9;?]*[A-Za-z]")
+
+
+def _visible(line):
+    return _ANSI.sub("", line)
+
+
+def _tui_snapshot():
+    return {"speed_mps": 52.0, "gear": 4, "tyre_now": [84.0, 92.0, 66.0, 97.0],
+            "tyre_band_now": ["optimal", "hot", "cold", "critical"],
+            "fuel": {"level": 42.3, "capacity": 100.0, "per_lap": 3.1, "laps_left": 13.6,
+                     "time_left_s": 1265.0},
+            "delta_s": -0.42, "ref_s": 92.415, "last_s": 93.102, "best_s": 92.415, "avg_s": 93.01,
+            "position": 3, "car_count": 16, "lap": 5, "total_laps": 12}
+
+
+def _tui(utf8=True, units="metric"):
+    return snd.Tui(io.StringIO(), size_fn=lambda: (80, 24), units=units, utf8=utf8)
+
+
+def _screen(lines):
+    return "\n".join(_visible(line) for line in lines)
+
+
+def t_the_tui_shows_every_value_in_exactly_the_window_width():
+    for width, height in ((40, 20), (80, 24)):
+        for utf8 in (True, False):
+            lines = _tui(utf8).render(_tui_snapshot(), width, height, [])
+            assert len(lines) == height, (width, height, len(lines))
+            for line in lines:
+                assert len(_visible(line)) == width, f"{width}x{height} utf8={utf8}: {line!r}"
+            text = _screen(lines)
+            for want in ("GEAR", " 4 ", "187 km/h", "-0.42", "1:32.415", "42.3 L", "13.6 laps", "21:05",
+                         "FL", "84", "FR", "92", "RL", "66", "RR", "97", "1:33.102", "1:33.010",
+                         "P3/16", "5/12"):
+                assert want in text, f"{want!r} missing at {width}x{height} utf8={utf8}:\n{text}"
+
+
+def t_the_tui_colours_tyres_delta_and_low_fuel():
+    snap = _tui_snapshot()
+    text = "\n".join(_tui().render(snap, 80, 24, []))
+    for colour, value in (("39", "66"), ("40", "84"), ("220", "92"), ("196", "97"), ("40", "-0.42")):
+        assert "\x1b[38;5;%sm%s" % (colour, value) in text, f"{value} in colour {colour}: {text!r}"
+    snap["delta_s"], snap["fuel"]["laps_left"] = 0.31, 1.5
+    text = "\n".join(_tui().render(snap, 80, 24, []))
+    assert "\x1b[38;5;196m+0.31" in text, "a slower delta is red"
+    assert "\x1b[38;5;196m1.5 laps" in text, "fuel for less than two laps is red"
+
+
+def t_the_tui_follows_the_units():
+    text = _screen(_tui(units="imperial").render(_tui_snapshot(), 80, 24, []))
+    assert "116 mph" in text and "183" in text and "km/h" not in text, text
+    assert "F" in text and "42.3 L" in text, f"fuel stays in litres: {text}"
+
+
+def t_the_wide_layout_starts_at_sixty_columns():
+    def row_with(lines, word):
+        return next(_visible(line) for line in lines if word in _visible(line))
+    wide = row_with(_tui().render(_tui_snapshot(), 60, 24, []), "GEAR")
+    compact = row_with(_tui().render(_tui_snapshot(), 59, 24, []), "GEAR")
+    assert "DELTA" in wide and "DELTA" not in compact, (wide, compact)
+
+
+def t_the_ascii_tui_writes_nothing_above_127():
+    long_line = "upload interrupted: Verbindung wurde abgelehnt, für ° \x07 \x1b[2J"
+    for snap in (_tui_snapshot(), None, {"ok": False}):
+        for width, height in ((40, 20), (80, 24), (20, 8)):
+            for units in ("metric", "imperial"):
+                for line in _tui(False, units).render(snap, width, height, [long_line]):
+                    bad = [c for c in _visible(line) if ord(c) > 127 or (ord(c) < 32)]
+                    assert not bad, f"{width}x{height} {units}: {line!r}"
+                    assert "\x07" not in line and "\x1b[2J" not in line, f"a message never controls the terminal: {line!r}"
+
+
+def t_a_missing_value_shows_two_dashes():
+    empty = {k: None for k in _tui_snapshot()}
+    for snap in (empty, dict(empty, fuel={"level": None, "laps_left": None, "time_left_s": None},
+                             tyre_now=[None] * 4, tyre_band_now=[None] * 4), {"speed_mps": float("nan")}):
+        for width, height in ((40, 20), (80, 24)):
+            text = _screen(_tui().render(snap, width, height, []))
+            assert "GEAR --" in text and "-- km/h" in text and "FL --" in text and "LAST --" in text, text
+    for quiet in (None, {"ok": False}):
+        text = _screen(_tui().render(quiet, 40, 20, []))
+        assert "waiting for GT7" in text and "GEAR" not in text, text
+    assert "GEAR" in _screen(_tui().render(dict(_tui_snapshot(), ok=True), 40, 20, [])), "ok: true is live"
+
+
+def t_the_message_line_shows_the_newest_message_clipped():
+    tui = _tui()
+    plain = tui.render(_tui_snapshot(), 40, 20, [])
+    long_line = "12:00:00 upload interrupted: cannot reach the relay (timed out). Retrying " * 3
+    lines = tui.render(_tui_snapshot(), 40, 20, ["12:00:00 older", long_line])
+    assert lines[:-1] == plain[:-1], "a message never moves the layout"
+    assert _visible(lines[-1]) == long_line[:40], lines[-1]
+    assert "older" not in _screen(lines), "only the newest message shows"
+
+
+def t_the_tui_fits_every_window_size():
+    for snap in (_tui_snapshot(), {k: None for k in _tui_snapshot()}, None):
+        for utf8 in (True, False):
+            tui = _tui(utf8)
+            for width in range(1, 121):
+                for height in range(1, 41):
+                    lines = tui.render(snap, width, height, ["a message"])
+                    assert len(lines) == height and all(len(_visible(x)) == width for x in lines), \
+                        (width, height, utf8, lines)
+
+
+def t_a_small_window_says_so():
+    for width, height in ((29, 20), (40, 11), (18, 3)):
+        text = _screen(_tui().render(_tui_snapshot(), width, height, []))
+        assert "too small" in text and "GEAR" not in text, (width, height, text)
+    assert "GEAR" in _screen(_tui().render(_tui_snapshot(), 30, 12, [])), "30x12 still shows the values"
+
+
+def t_a_frame_rewrites_only_changed_lines_and_never_scrolls():
+    out, size = io.StringIO(), [(40, 20)]
+    tui = snd.Tui(out, size_fn=lambda: size[0], utf8=True)
+    tui.start()
+    tui.frame(_tui_snapshot())
+    first = out.getvalue()
+    assert "\x1b[?1049h" in first and "\x1b[?25l" in first and "\x1b[?7l" in first, repr(first)
+    out.seek(0); out.truncate()
+    tui.frame(_tui_snapshot())
+    assert out.getvalue() == "", "an unchanged frame writes nothing"
+    tui.frame(dict(_tui_snapshot(), gear=5))
+    changed = out.getvalue()
+    assert changed.count("\x1b[") >= 1 and changed.count(";1H") == 1 and "\n" not in changed, repr(changed)
+    out.seek(0); out.truncate()
+    size[0] = (50, 22)
+    tui.frame(_tui_snapshot())
+    assert out.getvalue().count(";1H") == 22 and "\x1b[2J" in out.getvalue(), "a resize redraws everything"
+    tui.stop()
+
+
+def t_stop_restores_the_terminal_once_and_prints_the_last_messages():
+    out = io.StringIO()
+    tui = snd.Tui(out, size_fn=lambda: (40, 20), utf8=True)
+    tui.stop()
+    assert out.getvalue() == "", "stop before start writes nothing"
+    tui.start()
+    for i in range(8):
+        assert tui.message("message %d" % i)
+    out.seek(0); out.truncate()
+    tui.stop()
+    done = out.getvalue()
+    assert "\x1b[?25h" in done and "\x1b[?1049l" in done and "\x1b[?7h" in done, repr(done)
+    tail = done[done.index("\x1b[?1049l"):]
+    assert "message 7" in tail and "message 3" in tail and "message 2" not in tail, \
+        f"the last five messages show after the screen is restored: {done!r}"
+    out.seek(0); out.truncate()
+    tui.stop()
+    tui.frame(_tui_snapshot())
+    assert out.getvalue() == "" and not tui.message("late"), "a second stop and a late frame write nothing"
+
+
+class _FakeTty(io.StringIO):
+    encoding = "utf-8"
+
+    def isatty(self):
+        return True
+
+
+def _main_on(stdout, argv, run=None):
+    old_out, old_run, old_vt = sys.stdout, snd.Sender.run, snd._enable_vt
+    sys.stdout = stdout
+    snd._enable_vt = lambda: True
+    if run is not None:
+        snd.Sender.run = run
+    try:
+        return snd.main(argv)
+    finally:
+        sys.stdout, snd.Sender.run, snd._enable_vt = old_out, old_run, old_vt
+
+
+def t_main_with_tui_restores_the_screen_after_ctrl_c():
+    seen = {}
+
+    def run(self, stop, duration=None, status=True):
+        seen["status"] = status
+        snd._say("a warning while the TUI runs")
+        raise KeyboardInterrupt
+    out = _FakeTty()
+    code = _main_on(out, ["--tui", "--no-dashboard", "--listen", str(_free_udp_port())], run)
+    text = out.getvalue()
+    assert code == 0 and seen == {"status": False}, f"the TUI replaces the status line: {seen}"
+    assert text.index("\x1b[?1049h") < text.index("\x1b[?1049l"), repr(text)
+    after = text[text.rindex("\x1b[?1049l"):]
+    assert "\x1b[?25h" in text and "a warning while the TUI runs" in after and "stopped:" in after, repr(text)
+    out2 = io.StringIO()
+    old = sys.stdout
+    sys.stdout = out2
+    try:
+        snd._say("after the run")
+    finally:
+        sys.stdout = old
+    assert "after the run" in out2.getvalue(), "the message sink is cleared after the run"
+
+
+def t_tui_on_a_pipe_prints_the_hint_and_runs():
+    code, out = _check(["--tui", "--no-dashboard", "--listen", str(_free_udp_port()), "--duration", "0.2"])
+    assert code == 0 and "--tui needs a terminal" in out and "stopped:" in out, out
+    assert "\x1b[" not in out, repr(out)
+
+
+def t_tui_with_check_is_refused():
+    err, old = io.StringIO(), sys.stderr
+    sys.stderr = err
+    try:
+        snd.main(["--tui", "--check", "--url", "http://127.0.0.1:9/i", "--code", "D1:a.b"])
+    except SystemExit as exc:
+        assert exc.code == 2
+    else:
+        raise AssertionError("--tui with --check must be refused")
+    finally:
+        sys.stderr = old
+    assert "--tui" in err.getvalue() and "--check" in err.getvalue(), err.getvalue()
+
+
+def t_windows_console_gets_vt_processing():
+    class Kernel32:
+        def __init__(self, mode, ok=True):
+            self.mode, self.ok, self.set = mode, ok, None
+
+        def GetStdHandle(self, n):
+            assert n == -11, "the stdout handle"
+            return 7
+
+        def GetConsoleMode(self, handle, ref):
+            ref._obj.value = self.mode
+            return self.ok
+
+        def SetConsoleMode(self, handle, mode):
+            self.set = mode
+            return 1
+    k = Kernel32(0x3)
+    assert snd._enable_vt(platform="win32", kernel32=k) and k.set == 0x7, k.set
+    assert not snd._enable_vt(platform="win32", kernel32=Kernel32(0x3, ok=False)), "no console, no TUI"
+    assert snd._enable_vt(platform="linux", kernel32=None)
+
+
 if __name__ == "__main__":
     for name, fn in sorted(globals().items()):
         if name.startswith("t_") and callable(fn):
