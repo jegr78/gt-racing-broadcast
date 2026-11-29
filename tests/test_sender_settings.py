@@ -554,6 +554,17 @@ def t_a_network_switch_that_cannot_bind_saves_what_serves():
         assert json.load(fh)["lan"] is False, "a failed switch saves the state that serves, not the one asked for"
 
 
+def t_a_settings_file_named_without_a_directory_saves_in_the_working_directory():
+    here = os.getcwd()
+    os.chdir(tempfile.mkdtemp())
+    try:
+        snd.save_settings("plain.json", {"speed_unit": "mph", "temp_unit": "c", "lan": False, "forward": []})
+        with open("plain.json", encoding="utf-8") as fh:
+            assert json.load(fh)["speed_unit"] == "mph", "a bare file name is a file in the working directory"
+    finally:
+        os.chdir(here)
+
+
 def t_the_config_dir_follows_each_platform():
     name = "racecast-sender-settings.json"
     assert _settings_path("win32", {"APPDATA": "C:\\Users\\D\\AppData\\Roaming"}, "C:\\Users\\D") == \

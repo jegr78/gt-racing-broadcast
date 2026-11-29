@@ -2853,7 +2853,8 @@ def load_settings(path):
 
 
 def save_settings(path, settings):
-    os.makedirs(os.path.dirname(path), exist_ok=True)
+    if os.path.dirname(path):
+        os.makedirs(os.path.dirname(path), exist_ok=True)
     part = path + ".part"
     with open(part, "w", encoding="utf-8") as fh:
         json.dump({k: settings[k] for k in SETTING_KEYS}, fh)
