@@ -28,10 +28,12 @@ Standard library only, Python 3.8 or newer.
 """
 import argparse
 import base64
+import bisect  # noqa: F401  (bisect and math: the dashboard engine copy needs them in a frozen build)
 import collections
 import http.client
 import io
 import json
+import math  # noqa: F401
 import re
 import socket
 import ssl
@@ -590,7 +592,6 @@ def _load_copy(name, src):
     """Run a pinned source copy as a module of its own; works in a frozen binary too."""
     mod = types.ModuleType(name)
     exec(compile(src, "<racecast-sender:" + name + ">", "exec"), mod.__dict__)
-    sys.modules[name] = mod
     return mod
 
 

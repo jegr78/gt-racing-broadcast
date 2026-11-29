@@ -8,7 +8,7 @@ ROOT = os.path.dirname(HERE)
 sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.join(ROOT, "src", "scripts"))
 import telemetry_probe as tp  # noqa: E402
-import gt7_crypto as repo_crypto  # noqa: E402  (before the sender registers its own copy)
+import gt7_crypto as repo_crypto  # noqa: E402
 
 
 def _load(name, *rel):
@@ -1495,6 +1495,83 @@ def t_the_sender_and_its_copies_run_on_python_38():
     for rel, _const in sync.COPIES:
         if rel.endswith(".py"):
             ast.parse(_source(rel), feature_version=(3, 8))
+
+
+
+def t_loading_the_sender_leaves_the_repo_modules_registered():
+    import gt7_crypto as again
+    assert sys.modules["gt7_crypto"] is repo_crypto is again, "the sender's copies must not replace sys.modules entries"
+
+
+def _imports(source):
+    found = set()
+    for node in ast.walk(ast.parse(source)):
+        if isinstance(node, ast.Import):
+            found.update(a.name.split(".")[0] for a in node.names)
+        elif isinstance(node, ast.ImportFrom) and node.level == 0:
+            found.add(node.module.split(".")[0])
+    return found
+
+
+def t_every_import_of_a_copy_is_imported_by_the_sender_itself():
+    top = set()
+    for node in ast.parse(_source("src/relay/racecast-sender.py")).body:
+        if isinstance(node, ast.Import):
+            top.update(a.name.split(".")[0] for a in node.names)
+    for rel, _const in sync.COPIES:
+        if rel.endswith(".py"):
+            missing = _imports(_source(rel)) - top
+            assert not missing, f"{rel} imports {sorted(missing)} that the sender does not import (a frozen build would miss them)"
+
+
+def _tree(sender, sources=None):
+    root = tempfile.mkdtemp()
+    for rel, _c in sync.COPIES:
+        os.makedirs(os.path.dirname(os.path.join(root, rel)), exist_ok=True)
+        with open(os.path.join(root, rel), "w", encoding="utf-8", newline="") as fh:
+            fh.write((sources or {}).get(rel, "x = 1\n"))
+    os.makedirs(os.path.join(root, "src", "relay"), exist_ok=True)
+    with open(os.path.join(root, sync.SENDER), "w", encoding="utf-8", newline="") as fh:
+        fh.write(sender)
+    return root
+
+
+def t_sync_is_idempotent_and_appends_a_missing_block_once():
+    srcs = {rel: "v = %d\n" % i for i, (rel, _c) in enumerate(sync.COPIES)}
+    base = "import sys\n\n\ndef _load_copy(a):\n    pass\n"
+    once = sync.sync(base, srcs)
+    assert once != base and sync.sync(once, srcs) == once, "a second run must change nothing"
+    for rel, const in sync.COPIES:
+        assert once.count("# copy of %s:" % rel) == 1 and once.count(const + " = r'''") == 1, rel
+    srcs[sync.COPIES[0][0]] = "v = 99\n"
+    assert "v = 99" in sync.sync(once, srcs) and sync.sync(once, srcs).count("# copy of") == len(sync.COPIES)
+
+
+def t_sync_refuses_sources_a_raw_literal_cannot_hold():
+    for bad in ("a = \"'''\"\n", "a = 1\n'", "a = 1\n\\"):
+        srcs = {rel: "a = 1\n" for rel, _c in sync.COPIES}
+        srcs[sync.COPIES[0][0]] = bad
+        try:
+            sync.sync("def _load_copy(a):\n    pass\n", srcs)
+        except ValueError:
+            continue
+        raise AssertionError("sync must refuse %r" % bad)
+
+
+def t_check_exits_1_on_a_difference_and_0_when_equal():
+    srcs = {rel: "x = 1\n" for rel, _c in sync.COPIES}
+    current = sync.sync("def _load_copy(a):\n    pass\n", srcs)
+    old_root, old_out = sync.ROOT, sys.stdout
+    try:
+        sys.stdout = io.StringIO()
+        sync.ROOT = _tree(current)
+        assert sync.main(["--check"]) == 0, "equal copies must pass --check"
+        sync.ROOT = _tree("def _load_copy(a):\n    pass\n")
+        assert sync.main(["--check"]) == 1, "a difference must fail --check"
+        with open(os.path.join(sync.ROOT, sync.SENDER), encoding="utf-8") as fh:
+            assert "# copy of" not in fh.read(), "--check must not write"
+    finally:
+        sync.ROOT, sys.stdout = old_root, old_out
 
 
 if __name__ == "__main__":

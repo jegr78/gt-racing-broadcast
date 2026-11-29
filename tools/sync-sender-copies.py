@@ -26,7 +26,7 @@ def _read(rel):
 
 
 def _block(rel, const, text):
-    if "'''" in text or text.endswith("\\"):
+    if "'''" in text or text.endswith(("\\", "'")):
         raise ValueError(rel + " cannot sit in a raw string literal")
     return ("# copy of %s: tools/sync-sender-copies.py keeps it equal\n" % rel
             + "%s = r'''%s'''\n" % (const, text))
@@ -36,7 +36,7 @@ def sync(sender_text, sources):
     """The sender text with every copy block equal to its source."""
     for rel, const in COPIES:
         block = _block(rel, const, sources[rel])
-        pattern = re.compile(r"# copy of %s: [^\n]*\n%s = r'''.*?'''\n" % (re.escape(rel), const), re.S)
+        pattern = re.compile(r"# copy of %s: [^\n]*\n%s = r'''.*?'''\r?\n" % (re.escape(rel), const), re.S)
         if pattern.search(sender_text):
             sender_text = pattern.sub(lambda _m, b=block: b, sender_text, count=1)
         else:
