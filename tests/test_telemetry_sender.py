@@ -370,7 +370,6 @@ def t_cli_refuses_listen_with_forward_and_bad_names():
     assert "do not combine" in out.getvalue(), out.getvalue()
 
 
-
 def t_the_default_bind_is_one_interface_never_all():
     assert snd.default_bind(listen=5000) == "127.0.0.1", "listen mode receives from this device only"
     assert snd.default_bind(console="127.0.0.1") == "127.0.0.1", "the interface that reaches the console"
@@ -724,7 +723,6 @@ def t_simulated_console_keeps_a_receiver_through_a_late_heartbeat_and_lapses_aft
     assert len(sent) == 3 and not console.receivers, "a lapsed receiver gets nothing and is forgotten"
 
 
-
 class _Relay:
     """A loopback HTTP/1.1 server that counts connections and keeps the batches it
     answered. `script` maps a 1-based request number to what goes wrong with it."""
@@ -876,7 +874,6 @@ def t_https_checks_the_certificate_and_the_host_name():
     assert isinstance(snd.Connection()._new("http", "127.0.0.1", 8, 5), http.client.HTTPConnection)
 
 
-
 class _ConnectProxy:
     """A loopback CONNECT proxy that counts tunnels and keeps what each one asked for."""
 
@@ -983,7 +980,6 @@ def t_a_tunnel_still_checks_the_relays_certificate():
     assert conn._tunnel_host == "relay.example" and conn._tunnel_port == 443, \
         "TLS runs inside the tunnel and checks the relay's name, not the proxy's"
     assert conn._context.verify_mode == ssl.CERT_REQUIRED and conn._context.check_hostname
-
 
 
 def _request(relay, **headers):
@@ -1389,7 +1385,6 @@ def t_a_check_that_receives_too_few_packets_fails():
         f"10 packets/s is not what GT7 sends: {text}"
 
 
-
 def t_the_check_rate_counts_from_the_first_packet():
     said, clock = [], [0.0]
     up = snd.Uploader("http://x/ingest", "K", "L", say=lambda line: None,
@@ -1497,7 +1492,6 @@ def t_the_sender_and_its_copies_run_on_python_38():
             ast.parse(_source(rel), feature_version=(3, 8))
 
 
-
 def t_loading_the_sender_leaves_the_repo_modules_registered():
     import gt7_crypto as again
     assert sys.modules["gt7_crypto"] is repo_crypto is again, "the sender's copies must not replace sys.modules entries"
@@ -1524,8 +1518,13 @@ def t_every_import_of_a_copy_is_imported_by_the_sender_itself():
             assert not missing, f"{rel} imports {sorted(missing)} that the sender does not import (a frozen build would miss them)"
 
 
+_TREES = []
+
+
 def _tree(sender, sources=None):
-    root = tempfile.mkdtemp()
+    tmp = tempfile.TemporaryDirectory()
+    _TREES.append(tmp)                     # removed when the test run ends
+    root = tmp.name
     for rel, _c in sync.COPIES:
         os.makedirs(os.path.dirname(os.path.join(root, rel)), exist_ok=True)
         with open(os.path.join(root, rel), "w", encoding="utf-8", newline="") as fh:

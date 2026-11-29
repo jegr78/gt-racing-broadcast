@@ -28,7 +28,7 @@ Standard library only, Python 3.8 or newer.
 """
 import argparse
 import base64
-import bisect  # noqa: F401  (bisect and math: the dashboard engine copy needs them in a frozen build)
+import bisect  # noqa: F401  # the engine copy needs bisect and math in a frozen build
 import collections
 import http.client
 import io
