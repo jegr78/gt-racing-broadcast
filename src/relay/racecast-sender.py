@@ -2050,6 +2050,15 @@ TUI_TITLE = " racecast "
 TUI_KEEP = 5              # messages printed again once the TUI closes
 TUI_BAND = {"cold": 39, "optimal": 40, "hot": 220, "critical": 196}
 TUI_GREEN, TUI_RED, TUI_LABEL, TUI_LINE = 40, 196, 245, 240
+TUI_FONT = {   # five rows per character for the large gear, speed and delta
+    "0": ("###", "# #", "# #", "# #", "###"), "1": (" # ", "## ", " # ", " # ", "###"),
+    "2": ("###", "  #", "###", "#  ", "###"), "3": ("###", "  #", "###", "  #", "###"),
+    "4": ("# #", "# #", "###", "  #", "  #"), "5": ("###", "#  ", "###", "  #", "###"),
+    "6": ("###", "#  ", "###", "# #", "###"), "7": ("###", "  #", "  #", "  #", "  #"),
+    "8": ("###", "# #", "###", "# #", "###"), "9": ("###", "# #", "###", "  #", "###"),
+    "N": ("#  #", "## #", "# ##", "#  #", "#  #"), "-": ("   ", "   ", "###", "   ", "   "),
+    "+": ("   ", " # ", "###", " # ", "   "), ".": (" ", " ", " ", " ", "#"),
+}
 # corners, horizontal, vertical, tees and cross
 _TUI_BOX = {True: "\u250c\u2510\u2514\u2518\u2500\u2502\u251c\u2524\u252c\u2534\u253c",
             False: "++++-|+++++"}
@@ -2116,6 +2125,7 @@ class Tui:
         self.utf8 = utf8
         self.box = _TUI_BOX[bool(utf8)]
         self._messages = collections.deque(maxlen=20)
+        self._hidden = collections.deque(maxlen=TUI_KEEP)   # shown only on the alternate screen
         self._lock = threading.Lock()
         self._active = False
         self._size = None
@@ -2159,7 +2169,14 @@ class Tui:
         return "%d%s" % (round(c * 9 / 5 + 32 if self.imperial else c),
                          ("\u00b0" if self.utf8 else "") + ("F" if self.imperial else "C"))
 
-    def _blocks(self, s, width):
+    def _big(self, text):
+        """The text in TUI_FONT as five rows, or None when a character has no glyph."""
+        if any(c not in TUI_FONT for c in text):
+            return None
+        ink = "\u2588" if self.utf8 else "#"
+        return [" ".join(TUI_FONT[c][r] for c in text).replace("#", ink) for r in range(5)]
+
+    def _blocks(self, s, width, big=False):
         L = TUI_LABEL
         speed = _num(s.get("speed_mps"))
         speed = "--" if speed is None else "%d" % round(max(0.0, speed) * (2.2369363 if self.imperial else 3.6))
@@ -2183,7 +2200,7 @@ class Tui:
         pos = "--" if pos is None else "P%d" % pos + ("/%d" % cars if cars is not None else "")
         lap, total = _num(s.get("lap")), _num(s.get("total_laps"))
         lap = "--" if lap is None or lap < 0 else "%d" % lap + ("/%d" % total if total else "")
-        return {
+        blocks = {
             "gear": self._spread([("GEAR ", L), (gear, None)],
                                  [(speed, None), (" mph" if self.imperial else " km/h", L)], width),
             "delta": self._spread([("DELTA ", L), (dtext, dcol)],
@@ -2197,17 +2214,26 @@ class Tui:
             + [[("AVG  ", L), (_lap_text(s.get("avg_s")), None)]],
             "position": self._spread([("POS ", L), (pos, None)], [("LAP ", L), (lap, None)], width),
         }
+        if big:
+            g, v, d = self._big(gear), self._big(speed), self._big(dtext)
+            if g and v and len(g[0]) + len(v[0]) + 2 <= width:
+                blocks["gear"] += [[(g[r], None), (" " * (width - len(g[r]) - len(v[r])), None), (v[r], None)]
+                                   for r in range(5)]
+            if d and len(d[0]) <= width:
+                blocks["delta"] += [[(r, dcol)] for r in d]
+        return blocks
 
     @staticmethod
     def _widths(width, n):
         inner = width - 1 - 3 * n
         return [inner // n + (1 if i < inner % n else 0) for i in range(n)]
 
-    def _boxed(self, rows_of_blocks, ws, height):
-        """The blocks in a box filling `height` rows, or None when they do not fit."""
+    def _boxed(self, rows_of_blocks, ws, height, tight=True):
+        """The blocks in a box filling `height` rows, or None when they do not fit; `tight`
+        drops the separators and then the border to make them fit."""
         tl, tr, bl, br, h, v, lt, rt, tt, bt, x = self.box
         bands = [max(len(block) for block in row) for row in rows_of_blocks]
-        for seps, border in ((True, True), (False, True), (False, False)):
+        for seps, border in ((True, True), (False, True), (False, False))[:3 if tight else 1]:
             need = sum(bands) + (len(bands) - 1 if seps else 0) + (2 if border else 0)
             if need <= height:
                 break
@@ -2253,25 +2279,28 @@ class Tui:
         if isinstance(snapshot, dict) and snapshot.get("ok") is not False:
             wide = width >= TUI_WIDE
             ws = self._widths(width, 2 if wide else 1)
-            if wide:
-                left, right = self._blocks(snapshot, ws[0]), self._blocks(snapshot, ws[1])
-                grid = [[left["gear"], right["delta"]], [left["tyres"], right["fuel"]],
-                        [left["position"], right["laps"]]]
-            else:
-                b = self._blocks(snapshot, ws[0])
-                grid = [[b[k]] for k in ("gear", "delta", "tyres", "fuel", "laps", "position")]
-            rows = self._boxed(grid, ws, height - 1)
-            if rows is not None:
-                return rows + [message]
+            for big in (True, False):
+                if wide:
+                    left, right = self._blocks(snapshot, ws[0], big), self._blocks(snapshot, ws[1], big)
+                    grid = [[left["gear"], right["delta"]], [left["tyres"], right["fuel"]],
+                            [left["position"], right["laps"]]]
+                else:
+                    b = self._blocks(snapshot, ws[0], big)
+                    grid = [[b[k]] for k in ("gear", "delta", "tyres", "fuel", "laps", "position")]
+                rows = self._boxed(grid, ws, height - 1, tight=not big)
+                if rows is not None:
+                    return rows + [message]
         ws = self._widths(width, 1)
-        waiting = [[]] * ((height - 4) // 2) + [[("waiting for GT7 telemetry".center(ws[0]), None)]]
+        waiting = [[("waiting for GT7 telemetry".center(ws[0]), None)]]
         return self._boxed([[waiting]], ws, height - 1) + [message]
 
     def message(self, line):
-        """Show a status line on the message row; False when the TUI is not running."""
+        """Keep a status line for the message row; False when the TUI is not running, so the
+        caller prints it."""
         with self._lock:
+            self._messages.append(line)
             if self._active:
-                self._messages.append(line)
+                self._hidden.append(line)
             return self._active
 
     def _write(self, text):
@@ -2319,8 +2348,8 @@ class Tui:
             if not self._active:
                 return
             self._active = False
-            tail = list(self._messages)[-TUI_KEEP:]
-            self._write("\x1b[0m\x1b[?7h\x1b[?25h\x1b[?1049l" + "".join(m + "\n" for m in tail))
+            self._write("\x1b[0m\x1b[?7h\x1b[?25h\x1b[?1049l" + "".join(m + "\n" for m in self._hidden))
+            self._hidden.clear()
 
 
 class Sender:
@@ -2751,7 +2780,8 @@ def main(argv=None):
             return 1
         finally:
             sender.close()
-    tui = _open_tui(args.units) if args.tui else None
+    global _say_sink
+    tui = _say_sink = _open_tui(args.units) if args.tui else None
     feed, server = _start_dashboard(args, up, sender, tui=tui is not None)
     stop = threading.Event()
     poster = None
@@ -2762,11 +2792,9 @@ def main(argv=None):
         poster.start()
         _say("sending %sto %s%s" % ("as %r " % args.name if args.name else "", args.url,
                                          " (listening, no heartbeat)" if args.listen is not None else ""))
-    global _say_sink
     try:
         if tui is not None:
             tui.start()
-            _say_sink = tui
             tui.follow(feed.snapshot, stop)
         try:
             sender.run(stop, duration=args.duration, status=tui is None)

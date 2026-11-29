@@ -2291,6 +2291,16 @@ def t_the_tui_follows_the_units():
     assert "F" in text and "42.3 L" in text, f"fuel stays in litres: {text}"
 
 
+def t_a_tall_window_adds_a_large_gear_speed_and_delta():
+    for width, height in ((40, 30), (100, 30)):
+        lines = _tui().render(_tui_snapshot(), width, height, [])
+        large = [_visible(line) for line in lines if "\u2588" in line]
+        assert len(large) == 10 if width < 60 else len(large) == 5, f"{width}x{height}: {large}"
+        assert "GEAR 4" in _screen(lines) and "187 km/h" in _screen(lines), "the plain values stay"
+    assert "\u2588" not in "".join(_tui().render(_tui_snapshot(), 40, 20, [])), \
+        "at 40x20 the separators win over the large digits"
+
+
 def t_the_wide_layout_starts_at_sixty_columns():
     def row_with(lines, word):
         return next(_visible(line) for line in lines if word in _visible(line))
@@ -2302,7 +2312,7 @@ def t_the_wide_layout_starts_at_sixty_columns():
 def t_the_ascii_tui_writes_nothing_above_127():
     long_line = "upload interrupted: Verbindung wurde abgelehnt, für ° \x07 \x1b[2J"
     for snap in (_tui_snapshot(), None, {"ok": False}):
-        for width, height in ((40, 20), (80, 24), (20, 8)):
+        for width, height in ((40, 20), (80, 24), (20, 8), (40, 30), (100, 30)):
             for units in ("metric", "imperial"):
                 for line in _tui(False, units).render(snap, width, height, [long_line]):
                     bad = [c for c in _visible(line) if ord(c) > 127 or (ord(c) < 32)]
