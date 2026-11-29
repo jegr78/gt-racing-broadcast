@@ -1757,6 +1757,18 @@ def t_an_undone_dnf_of_an_estimate_or_a_rejoined_car_is_judged_by_its_silence():
     assert race._entries["C"].gone is True, "its packets after the silence do not undo its own DC"
 
 
+def t_a_car_retired_by_mistake_that_raced_to_the_crash_is_no_own_dc_after_a_rejoin():
+    race = rd.Race(TRACE, formation=False)
+    a, c = Car(race, "A", "a", L - 15), Car(race, "C", "c", L - 65)
+    t = _drive(race, [a, c], [50, 50], 0.0, 66)
+    race.retire("C", True, t)
+    t = _drive(race, [a, c], [50, 50], t, 90)                           # C keeps racing while retired
+    race.red_flag(t + 1, "neutralise")
+    t = _drive(race, [a, c], [None, 50], t + 6, 5)                      # C sends again before the undo
+    race.retire("C", False, t)
+    assert race._entries["C"].gone is False, "C drove until the crash"
+
+
 def t_under_the_red_flag_the_desk_keeps_each_cars_frozen_gap():
     race = rd.Race(TRACE, formation=False)
     a, b, c = Car(race, "A", "a", L - 15), Car(race, "B", "b", L - 115), Car(race, "C", "c", L - 400)
