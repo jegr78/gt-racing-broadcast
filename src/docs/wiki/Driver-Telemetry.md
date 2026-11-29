@@ -24,8 +24,8 @@ from the sender yet), **Live**, **No data** (the sender went quiet), **Rejected*
 after a reload; **Register again** forgets it. Your registration is a request.
 Race Control or the director compares it with the car in the GT7 lobby and approves it,
 and only then does the relay use your telemetry. Start the sender right away anyway.
-Until the approval it prints `waiting for approval by Race Control` and asks again every
-ten seconds. Once approved, it says so and starts sending. Race Control may correct your
+Until the approval it says `Waiting for Race Control to approve you` and asks again every
+ten seconds. Once approved, it says `Approved by Race Control` and starts sending. Race Control may correct your
 name, entry or stint when it approves. A rejected registration stops working: the
 sender says to register again and stops. If you register twice, Race Control sees both
 requests marked as duplicates and approves the one it trusts, so keep using the newest
@@ -84,29 +84,28 @@ program can receive it. Pick the line that matches what you already run:
   no way to pass GT7 packets on or take them in, so they need this setup.
 - **SimHub on the same PC:** SimHub's GT7 game configuration has a **Game telemetry UDP
   port** and **Forward UDP packets to**, and no heartbeat switch. Two setups work:
+  - The sender forwards to SimHub: in the dashboard's **Settings, Send to another app**,
+    add `127.0.0.1:PORT`, set SimHub's game telemetry port to the same port, then restart
+    SimHub so it takes the new port. The sender keeps 33740 and passes every packet on.
   - The sender reads what SimHub forwards: add `--listen PORT` with the port SimHub
-    forwards to on this PC at `127.0.0.1`. The sender sends no heartbeat, and a SimHub
-    that already forwards stays as it is.
-  - The sender forwards to SimHub: add `--forward 127.0.0.1:PORT` and set SimHub's game
-    telemetry port to the same port, then restart SimHub so it takes the new port. The
-    sender keeps 33740 and passes every packet on.
+    forwards to on this PC at `127.0.0.1`, a switch from [Advanced](#advanced). The sender sends
+    no heartbeat, and a SimHub that already forwards stays as it is.
 - **GT Race Engineer on the same device:** its forwarding setting, labelled "Telemetrie
   Forwarding" in the German app, makes it receive forwarded telemetry. Its console entry
-  then reads "FORWARDED". It does not forward. Add `--forward 127.0.0.1:PORT` to the
-  sender and enter the same address and port in GT Race Engineer.
+  then reads "FORWARDED". It does not forward. Add `127.0.0.1:PORT` under **Send to
+  another app** and enter the same address and port in GT Race Engineer.
 - **Coach Dave Delta on the same PC:** turn on "Enable Custom Port" in Delta and enter a
-  port, then add `--forward 127.0.0.1:PORT` with that port to the sender.
+  port, then add `127.0.0.1:PORT` with that port under **Send to another app**.
 - **Sim-to-Motec on the same PC:** start it on a port other than 33740, which makes it
-  wait for forwarded packets, and add `--forward 127.0.0.1:PORT` to the sender.
+  wait for forwarded packets, and add `127.0.0.1:PORT` under **Send to another app**.
 - **EzioDash on the same iPhone or iPad:** the app documents an experimental listening
   port for forwarded packets. This was not tested with the sender, so prefer a second
   device.
-- **Several of these apps on the same device:** repeat `--forward`, once per app, for
-  example `--forward 127.0.0.1:20777 --forward 127.0.0.1:33741`. Every app gets every
-  packet unchanged. A name is looked up once at start, and a repeated app counts once. An
-  app that is closed is named once and costs nothing else: the relay and the other apps
-  keep getting everything. `--check` lists every target with its sent and failed
-  packets, and fails when an app refused packets or got none.
+- **Several of these apps on the same device:** add one address per app, for example
+  `127.0.0.1:20777` and `127.0.0.1:33741`. Every app gets every packet unchanged. A name
+  is looked up when you add it, and a repeated app counts once. An app that is closed
+  costs nothing else: the relay and the other apps keep getting everything, and the
+  settings mark that address with "cannot send".
 
 The sender finds the PlayStation by itself. Where the network refuses its search
 broadcast, as on an iPhone ("No route to host"), it sends the request to every other
@@ -160,9 +159,12 @@ relay's certificate.
 
 > Step by step with screenshots: the [Telemetry Sender deck ↗](https://jegr78.github.io/gt-racing-broadcast/telemetry-sender.html).
 
-The sender also shows your own telemetry as a dashboard. It starts by itself: open the
-address it prints at start (`dashboard: http://127.0.0.1:33780/`) in a browser on the
-device the sender runs on.
+The sender also shows your own telemetry as a dashboard. At start it opens the page in
+the browser by itself. No browser came up? Type the address from its first line,
+`http://127.0.0.1:33780/`, into a browser on the device the sender runs on.
+On an iPhone or iPad the sender opens no browser, because Safari in front would pause
+a-Shell: see [Only an iPhone](#only-an-iphone). On Linux without a desktop it opens none
+either.
 
 ![The sender dashboard, Full view](images/sender-dashboard.png)
 
@@ -170,33 +172,100 @@ device the sender runs on.
   temperature, fuel with the laps left, the lap times (last, best, average and optimal),
   the delta to your best clean lap with that lap's time, the predicted lap and a trace
   of throttle and brake.
-- **Two views.** **Full** shows everything. **Simple** shows the few numbers you need
-  while driving. Switch with the tabs or by swiping. On a phone, Simple reads best.
-- **Units.** Speed in km/h or mph and temperature in °C or °F, each set on its own in
-  **Settings**.
-- **Widgets.** Hide the ones you do not want in **Settings**. A tap on the tyres cycles between
-  both, the average and the current temperature. Both shows the 30 second average big and
-  the current value below it.
+- **Four tabs.** **Full** shows everything. **Simple** shows the few numbers you need
+  while driving. Switch between them with the tabs or by swiping. On a phone, Simple reads
+  best. **Log** and **Settings** follow below.
+- **Tyres.** A tap on the tyres cycles between both, the average and the current
+  temperature. Both shows the 30 second average big and the current value below it.
 - **No data.** When no packet arrived for 2 seconds, the page shows "waiting for GT7".
 - **Screen.** The page asks the browser to keep the screen awake, where the browser
   allows it: on `localhost` and over HTTPS.
 
-To read it on a phone or tablet on the same network, start the sender with
-`--dashboard-lan`. The sender then listens on every network of the device and prints
-two addresses. The network address ends in `?t=` and a token that changes at every start.
-Without that token the page refuses and shows "forbidden". The `127.0.0.1` address keeps working without
-the token in a browser on the device itself. `--dashboard-port PORT` moves the page to
-another port. `--no-dashboard` serves no page.
+### Status bar
 
-**Only an iPhone?** iOS pauses a-Shell as soon as Safari comes to the front, and the
-upload stops with it. Add `--tui` to the command. The sender then shows gear, speed,
-delta, fuel, tyres, lap times and position full screen in a-Shell itself and keeps
-uploading. `--units imperial` switches it to mph and °F. `--tui` works in every terminal
-that takes VT sequences. Elsewhere the sender prints its status lines.
+The status bar at the top right of every tab shows how the sender runs. Green means all
+is well. An amber or red chip says what to check.
 
-To try it without a race, start the sender without `--url` and `--code`. It then runs
-the dashboard alone, in practice mode, and uploads nothing. The numbers come from your
-PlayStation as usual, so a practice session in GT7 fills the page.
+| Chip | Colour | What it means and what to do |
+|---|---|---|
+| Race Control: Waiting | amber | Race Control has your registration. Leave the sender running, it waits by itself. |
+| Race Control: Approved | blue | Approved, the broadcast has no data from you yet. Start a session in GT7. |
+| Race Control: Live | green | The broadcast receives your telemetry. |
+| Race Control: No data | amber | No data from your sender for a while. Look at the PlayStation chip and the Log. |
+| Race Control: Rejected | red | Check your entry and stint on the invite page and register again. |
+| Race Control: Disconnected | red | Race Control disconnected this code. Register again. |
+| Race Control: Dropped | red | This registration is no longer valid. Register again. |
+| Race Control: checking | grey | The sender has not read the answer yet. It works on regardless. |
+| PlayStation 60/s | green | Telemetry arrives, with the packets per second. |
+| PlayStation: searching | amber | No console found yet. Start a session in GT7, on track or in the pits. Still searching? Enter the PlayStation's IP on the invite page and use the new command. |
+| PlayStation: no data | red | No packet for a while. Menus and replays send nothing, it comes back on track. |
+| Last upload N s ago | green, amber from 10 s, red from 30 s | When the last upload went through. |
+| Upload problem | amber, red from 30 s | No upload went through and uploads fail. Check the internet connection. The Log says why. |
+| No upload yet | grey | Nothing sent yet, for example while you wait for the approval. |
+| Status not available | red | The page lost the sender. Is its window still open? Run the command again. |
+
+The Race Control chip uses the invite page's words. In practice mode the bar shows
+**Practice: nothing is uploaded** and the PlayStation chip, and no upload chip.
+
+### Settings
+
+**Settings** changes the sender itself, and the sender saves it for the next start. Only
+the browser on the device that runs the sender can change it. A phone or tablet shows the
+settings but cannot change them.
+
+- **Speed.** km/h or mph.
+- **Temperature.** °C or °F. Speed and temperature are two choices, so mph with °C works
+  too. Every screen and the full-screen terminal dashboard follow them.
+- **Phone or tablet.** Turn on the switch to show the dashboard on a phone or tablet in
+  the same Wi-Fi. A QR code appears with the address beside it. Scan the code with the
+  camera of the phone or tablet, or type the address into its browser. The address ends
+  in `?t=` and a key that changes at every start, so scan again after a restart. Without
+  that key the page refuses and shows "forbidden". Turning the switch off closes the page
+  for the network at once. If another app uses the port, the settings say so and the Log
+  names it.
+- **Send to another app.** For SimHub, GT Race Engineer or a similar app: type the
+  address that app receives on, like `127.0.0.1:20777`, press **Add** and enter the same
+  port in that app. **Remove** stops one. See [Which setup](#which-setup) for each app.
+- **This screen.** What the tyres show and which widgets this screen hides. Each screen
+  keeps its own choice, so the tablet can show Simple while the PC shows Full.
+
+![Settings: the phone or tablet switch with its QR code](images/sender-settings-qr.png)
+
+![Settings: Send to another app with one app address](images/sender-settings-forward.png)
+
+### Log
+
+The **Log** tab lists the sender's last 200 messages with their time, newest at the
+bottom. It holds more than the terminal: addresses, retries and the reason of an error.
+When a chip turns amber or red, look here first. You can select the lines and send them
+to the producer.
+
+![The Log tab](images/sender-log.png)
+
+### Only an iPhone
+
+iOS pauses a-Shell as soon as Safari comes to the front, and the upload stops with it.
+Add `--tui` to the end of the command. The sender then shows gear, speed, delta, fuel,
+tyres, lap times and position full screen in a-Shell itself and keeps uploading. Keep
+a-Shell in front and the phone charging, as the invite page says. The iPhone needs the
+PlayStation's IP address: enter it on the invite page and the command includes it.
+`--tui` works in every terminal that takes VT sequences. Elsewhere the sender prints its
+plain lines.
+
+![The full-screen terminal dashboard](images/sender-tui.png)
+
+### Android
+
+Run `termux-wake-lock` in Termux, then the command. The dashboard opens in the phone's
+browser by itself. Keep the browser in front and Termux in the background, and turn the
+phone sideways for Simple. After the race `termux-wake-unlock` releases the lock.
+
+### Practice
+
+To try it without a race, start the sender without `--url` and `--code`, for example
+`python3 racecast-sender.py`. It then runs the dashboard alone, in practice mode, and
+uploads nothing. The numbers come from your PlayStation as usual, so a practice session
+in GT7 fills the page.
 
 The dashboard reads the packets on your device only. Nothing of it goes to the relay,
 and it does not slow the upload: the sender decrypts about every third packet for the
@@ -204,13 +273,42 @@ page and decrypts fewer packets while uploads wait. The page serves at most 8 co
 address other than the device itself, and ends a request that takes longer than 3
 seconds.
 
+### Advanced
+
+A race needs none of these switches. Add them to the end of the command. A switch
+counts for that run only and never changes the saved settings.
+
+| Switch | What it does |
+|---|---|
+| `--check` | tests the heartbeat, the packets and the upload for 12 s or `--duration`, sends no telemetry and prints OK or FAIL. It lists every app target with its sent and failed packets. |
+| `--console IP` | the PlayStation's address, needed on an iPhone and wherever the sender reports "no console found" |
+| `--tui` | the dashboard full screen in this terminal |
+| `--forward HOST:PORT` | passes every packet to another app, like **Send to another app**. Repeat it once per app. |
+| `--listen PORT` | sends no heartbeat and reads what another app forwards to PORT. Apps from **Send to another app** are skipped while it runs. |
+| `--bind ADDRESS` | the local address to receive on |
+| `--dashboard-lan` | the dashboard for phones and tablets, like the switch |
+| `--dashboard-port PORT` | the dashboard's port, 33780 by default |
+| `--no-dashboard` | serves no dashboard page |
+| `--no-browser` | does not open the browser at start |
+| `--units metric` or `imperial` | km/h and °C, or mph and °F |
+| `--speed-unit kmh` or `mph`, `--temp-unit c` or `f` | one of the two, over `--units` |
+| `--duration SECONDS` | stops after that many seconds |
+| `--verbose` | prints every Log line in the terminal too, with addresses, counts and errors |
+
+The sender keeps its settings in `racecast-sender-settings.json`: under `%APPDATA%\racecast`
+on Windows, `~/Library/Application Support/racecast` on macOS and `~/.config/racecast`
+elsewhere. A file it cannot read is skipped with a line in the terminal, and the sender
+starts with its defaults.
+
 ## While it runs
 
-The sender prints a status line every ten seconds: packets per second received from the
-console and batches sent to the relay. It says when the console goes quiet (menus,
-replays, network) and when the upload is interrupted, and it catches up after a short
-outage. Stop it with Ctrl+C. In a-Shell tap **ctrl** in the bar above the keyboard,
-then `c`, or close the app.
+The terminal shows a few plain lines: the dashboard address, `PlayStation found,
+telemetry arrives`, `Waiting for Race Control to approve you`, `Approved by Race
+Control`, `Sending your telemetry to the broadcast`, and problems in plain words such as
+`PlayStation lost: no telemetry for 10 s (menu, replay or network?)` or `Upload problem:`
+with the reason. It catches up after a short outage. Leave the window open: closing it
+stops the sender. Stop it with Ctrl+C. In a-Shell tap **ctrl** in the bar above the
+keyboard, then `c`, or close the app.
 
 The relay accepts one sender per entry in a single-lobby race and two per team in an
 endurance race (the driver on track and the one waiting for the next stint). If the
