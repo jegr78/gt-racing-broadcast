@@ -395,6 +395,22 @@ def t_status_route_wraps_provider():
         httpd.shutdown()
 
 
+def t_a_json_answer_to_a_client_that_hung_up_raises_nothing():
+    class Gone:
+        def write(self, data):
+            raise BrokenPipeError(32, "Broken pipe")
+
+        def flush(self):
+            pass
+
+    handler = us.make_handler(_ctx())
+    h = handler.__new__(handler)
+    h.request_version, h.requestline, h.command = "HTTP/1.1", "GET /api/status HTTP/1.1", "GET"
+    h.client_address, h.close_connection, h.wfile = ("127.0.0.1", 1), False, Gone()
+    h._json({"ok": True})
+    assert h.close_connection, "the connection of a client that hung up is closed, not answered again"
+
+
 def t_relay_live_route_wraps_provider():
     httpd, port = _serve(_ctx())
     try:
