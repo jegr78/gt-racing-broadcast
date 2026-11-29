@@ -2857,7 +2857,7 @@ def save_settings(path, settings):
         os.makedirs(os.path.dirname(path), exist_ok=True)
     part = path + ".part"
     with open(part, "w", encoding="utf-8") as fh:
-        json.dump({k: settings[k] for k in SETTING_KEYS}, fh)
+        json.dump({k: settings[k] for k in SETTING_KEYS if k in settings}, fh)
     os.replace(part, path)
 
 
@@ -3004,12 +3004,14 @@ class _DashboardHandler(http.server.BaseHTTPRequestHandler):
         except ValueError:
             doc = None
         status, answer, then = self.server.app.apply(doc)
-        if status == 200:
-            self._json(answer)
-        else:
-            self._plain(status, answer)
-        if then is not None:
-            then()
+        try:
+            if status == 200:
+                self._json(answer)
+            else:
+                self._plain(status, answer)
+        finally:
+            if then is not None:
+                then()
 
 
 class DashboardServer(http.server.ThreadingHTTPServer):
@@ -3091,11 +3093,14 @@ class Dashboard:
     every interface with a token in the URL; a switch keeps the port, both tokens and the settings."""
 
     def __init__(self, feed, port=DASH_PORT, address=None, sender=None, up=None, poll=None, out=None,
-                 settings=None, path=None, tui=None, clock=time.monotonic):
+                 settings=None, path=None, tui=None, clock=time.monotonic, saved=None):
+        """`settings` are this run's, `saved` what the settings file held: a change on the page
+        saves only its own keys over `saved`, so a command-line switch stays with its run."""
         self.feed, self.port, self.address = feed, port, address
         self.sender, self.up, self.poll, self.out, self.tui = sender, up, poll, out, tui
         self.settings = dict({"speed_unit": "kmh", "temp_unit": "c", "lan": False, "forward": []},
                              **(settings or {}))
+        self.saved = dict(saved or {})
         self.path = path
         self.view_token = secrets.token_urlsafe(16)
         self.run_token = secrets.token_urlsafe(16)    # only the page served to loopback holds it
@@ -3181,7 +3186,7 @@ class Dashboard:
                 self.settings["lan"] = url is not None
                 if not ok:
                     self._wanted = url is not None
-                self._save()
+                self._save({"lan": url is not None})
         if not ok:
             _tell("The dashboard cannot open for phones and tablets: another app uses port %d" % self.port
                   if on else "The dashboard stays on the network: port %d does not come free" % self.port)
@@ -3215,9 +3220,10 @@ class Dashboard:
                     "lan": self.settings["lan"],
                     "forward": list(self.settings["forward"]), "token": self.run_token}
 
-    def _save(self):
+    def _save(self, changes):
+        self.saved.update(changes)
         try:
-            save_settings(self.path, self.settings)
+            save_settings(self.path, self.saved)
         except (OSError, TypeError) as exc:
             _say("settings not saved to %s: %s" % (self.path, exc))
             _tell("The settings apply to this run but could not be saved")
@@ -3227,17 +3233,15 @@ class Dashboard:
         runs once the answer is sent. A 400 answer is a plain message and changes nothing."""
         if not isinstance(doc, dict):
             return 400, "send the settings as a JSON object", None
-        with self._lock:
-            speed = doc.get("speed_unit", self.settings["speed_unit"])
-            temp = doc.get("temp_unit", self.settings["temp_unit"])
-            lan = doc.get("lan", self._wanted)
-            forward = doc.get("forward", self.settings["forward"])
-            if speed not in SPEED_UNITS:
-                return 400, "the speed unit is kmh or mph", None
-            if temp not in TEMP_UNITS:
-                return 400, "the temperature unit is c or f", None
-            if not isinstance(lan, bool):
-                return 400, "lan is true or false", None
+        if "speed_unit" in doc and doc["speed_unit"] not in SPEED_UNITS:
+            return 400, "the speed unit is kmh or mph", None
+        if "temp_unit" in doc and doc["temp_unit"] not in TEMP_UNITS:
+            return 400, "the temperature unit is c or f", None
+        if "lan" in doc and not isinstance(doc["lan"], bool):
+            return 400, "lan is true or false", None
+        prepared = None
+        if "forward" in doc:
+            forward = doc["forward"]
             if (not isinstance(forward, list) or len(forward) > MAX_FORWARD
                     or not all(isinstance(v, str) for v in forward)):
                 return 400, "send to up to %d apps, each as HOST:PORT" % MAX_FORWARD, None
@@ -3247,24 +3251,36 @@ class Dashboard:
                     targets.append(_hostport(value))
                 except argparse.ArgumentTypeError:
                     return 400, "%s is not an app address: use HOST:PORT, for example 127.0.0.1:20777" % value, None
-            names = [_target(t) for t in targets]
-            if names != self.settings["forward"]:
-                if names and self.sender.listen is not None:
+            with self._lock:
+                same = [_target(t) for t in targets] == self.settings["forward"]
+            if not same:
+                if targets and self.sender.listen is not None:
                     return 400, ("the sender reads another app's packets (--listen), so it sends to no "
                                  "other app"), None
                 try:
-                    self.sender.set_forward(targets)
+                    prepared = self.sender.prepare_forward(targets)   # name lookups, outside the lock
                 except ValueError as exc:
                     return 400, str(exc), None
-                _say("forward: " + (", ".join(names) or "none"))
-            self.settings.update(speed_unit=speed, temp_unit=temp, forward=names)
+        with self._lock:
+            changes = {}
+            if prepared is not None:
+                self.sender.install_forward(prepared)
+                self.settings["forward"] = [_target(t) for t in self.sender.forward]
+                _say("forward: " + (", ".join(self.settings["forward"]) or "none"))
+            if "forward" in doc:
+                changes["forward"] = list(self.settings["forward"])
+            for key in ("speed_unit", "temp_unit"):
+                if key in doc:
+                    self.settings[key] = changes[key] = doc[key]
             if self.tui is not None:
-                self.tui.speed_unit, self.tui.temp_unit = speed, temp
+                self.tui.speed_unit, self.tui.temp_unit = self.settings["speed_unit"], self.settings["temp_unit"]
             then = None
-            if lan != self._wanted:
-                self.settings["lan"] = self._wanted = lan
-                then = threading.Thread(target=self._switch, name="dashboard-switch", daemon=True).start
-            self._save()
+            if "lan" in doc:
+                lan = doc["lan"]
+                if lan != (self.lan_url() is not None) or lan != self._wanted:
+                    then = threading.Thread(target=self._switch, name="dashboard-switch", daemon=True).start
+                self.settings["lan"] = self._wanted = changes["lan"] = lan
+            self._save(changes)
         return 200, self.settings_view(), then
 
 
@@ -3936,16 +3952,25 @@ class Sender:
                 self.tell("Sending to the app at %s is skipped: %s" % (_target(target), plain))
         self._install_forward(fwd)
 
-    def set_forward(self, targets):
-        """Pass the packets to these apps from now on; ValueError in plain words, and no change,
-        when one of them cannot be reached."""
+    def prepare_forward(self, targets):
+        """The sockets for these apps, for install_forward; ValueError in plain words when one of
+        them cannot be reached. Looks the names up, so it may take a while."""
         fwd, skipped = self._prepare_forward(targets)
         failed = [(t, plain) for t, _why, plain in skipped if plain]
         if failed:
             for sock in fwd.values():
                 sock.close()
             raise ValueError("Cannot send to the app at %s: %s" % (_target(failed[0][0]), failed[0][1]))
+        return fwd
+
+    def install_forward(self, fwd):
+        """Pass the packets to the apps prepare_forward opened from now on."""
         self._install_forward(fwd)
+
+    def set_forward(self, targets):
+        """Pass the packets to these apps from now on; ValueError in plain words, and no change,
+        when one of them cannot be reached."""
+        self._install_forward(self.prepare_forward(targets))
 
     def forward_view(self):
         with self._fwd_lock:
@@ -4103,7 +4128,7 @@ def _hostport(value):
     return (host or "127.0.0.1", port)
 
 
-def _start_dashboard(args, up, sender, settings, path, poll=None, tui=None):
+def _start_dashboard(args, up, sender, settings, path, poll=None, tui=None, saved=None):
     """The dashboard's feed and its Dashboard, or (None, None) when it is off or cannot serve;
     the TUI keeps the feed running without the page."""
     if args.no_dashboard and tui is None:
@@ -4111,7 +4136,8 @@ def _start_dashboard(args, up, sender, settings, path, poll=None, tui=None):
     feed, dash = DashboardFeed(up), None
     if not args.no_dashboard:
         dash = Dashboard(feed, args.dashboard_port, address=args.bind or default_bind(args.console),
-                         sender=sender, up=up, poll=poll, out=_out, settings=settings, path=path, tui=tui)
+                         sender=sender, up=up, poll=poll, out=_out, settings=settings, path=path, tui=tui,
+                         saved=saved)
         if not dash.start(settings["lan"]):
             dash = None
             if tui is None:
@@ -4302,7 +4328,7 @@ def _main(parser, args):
     ingest_status = status_url(args.url) if args.code else None
     poll = RaceControlPoll(ingest_status, args.code, up) if ingest_status else None
     settings = {"speed_unit": speed_unit, "temp_unit": temp_unit, "lan": lan, "forward": [_target(t) for t in sender.forward]}
-    feed, dash = _start_dashboard(args, up, sender, settings, path, poll=poll, tui=tui)
+    feed, dash = _start_dashboard(args, up, sender, settings, path, poll=poll, tui=tui, saved=saved)
     stop = threading.Event()
     poster = None
     if practice:

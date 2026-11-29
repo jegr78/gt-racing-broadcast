@@ -427,7 +427,7 @@ def t_settings_survive_a_restart_and_the_command_line_wins():
         finally:
             run.finish()
         with open(path, encoding="utf-8") as fh:
-            assert json.load(fh) == {"speed_unit": "mph", "temp_unit": "c", "lan": False, "forward": [target]}
+            assert json.load(fh) == {"speed_unit": "mph", "forward": [target]}, "the file holds what the page changed"
         run = _Run(["--bind", "127.0.0.1", "--console", "127.0.0.1", "--receive-port", str(base._free_udp_port())],
                    seconds=2.0, settings=path)
         try:
@@ -457,6 +457,114 @@ def t_settings_survive_a_restart_and_the_command_line_wins():
             assert json.load(fh)["speed_unit"] == "mph", "a switch never overwrites the saved settings"
     finally:
         app.close()
+
+
+def t_a_change_on_the_page_saves_only_that_change_over_the_saved_file():
+    path = _settings_file("partial.json")
+    app = base._udp()
+    target = "127.0.0.1:%d" % app.getsockname()[1]
+    with open(path, "w", encoding="utf-8") as fh:
+        json.dump({"speed_unit": "kmh", "forward": [target]}, fh)
+    try:
+        run = _Run(["--bind", "127.0.0.1", "--console", "127.0.0.1", "--receive-port", str(base._free_udp_port()),
+                    "--units", "imperial", "--forward", "127.0.0.1:9"], seconds=2.0, settings=path)
+        try:
+            st, body = _request("POST", run.port, "/settings", body={"temp_unit": "c"},
+                                headers={"X-Sender-Token": run.token()})
+            assert st == 200 and (body["speed_unit"], body["temp_unit"]) == ("mph", "c"), (st, body)
+        finally:
+            run.finish()
+        with open(path, encoding="utf-8") as fh:
+            assert json.load(fh) == {"speed_unit": "kmh", "forward": [target], "temp_unit": "c"}, \
+                "the file keeps what it held and takes only the page's change, never the run's switches"
+    finally:
+        app.close()
+
+
+def t_the_apps_to_send_to_are_saved_as_the_sender_applies_them():
+    path = _settings_file("dedupe.json")
+    app = base._udp()
+    target = "127.0.0.1:%d" % app.getsockname()[1]
+    try:
+        run = _Run(["--bind", "127.0.0.1", "--console", "127.0.0.1", "--receive-port", str(base._free_udp_port())],
+                   seconds=2.0, settings=path)
+        try:
+            st, body = _request("POST", run.port, "/settings", body={"forward": [target, target]},
+                                headers={"X-Sender-Token": run.token()})
+            assert st == 200 and body["forward"] == [target], f"one app once, as the sender sends to it: {body}"
+        finally:
+            run.finish()
+        with open(path, encoding="utf-8") as fh:
+            assert json.load(fh)["forward"] == [target], "the file holds the apps the sender sends to"
+    finally:
+        app.close()
+
+
+def t_a_slow_name_lookup_never_holds_the_dashboard():
+    up = base._Queue(0)
+    sender = snd.Sender(up, console="127.0.0.1", bind="127.0.0.1", receive_port=0, say=lambda line: None)
+    dash = snd.Dashboard(snd.DashboardFeed(up), port=0, sender=sender, path=_settings_file())
+    release, real = threading.Event(), snd._resolve
+
+    def slow(host, port):
+        release.wait(5)
+        return real("127.0.0.1", port)
+    snd._resolve = slow
+    answer = []
+    try:
+        worker = threading.Thread(target=lambda: answer.append(dash.apply({"forward": ["slow.example:20777"]})))
+        worker.start()
+        time.sleep(0.2)
+        started = time.monotonic()
+        dash.settings_view()
+        took = time.monotonic() - started
+        release.set()
+        worker.join(5)
+        assert took < 0.5, "the settings answer while a name is looked up, not after %.1f s" % took
+        assert answer and answer[0][0] == 200 and answer[0][1]["forward"] == ["slow.example:20777"], answer
+    finally:
+        release.set()
+        snd._resolve = real
+        sender.close()
+
+
+def t_a_network_switch_runs_even_when_its_answer_cannot_be_written():
+    run = _Run(["--listen", str(base._free_udp_port())], seconds=4.0)
+    real = snd._DashboardHandler._json
+
+    def broken(self, value):
+        if self.command == "POST":
+            raise ConnectionResetError("the page went away")
+        real(self, value)
+    try:
+        token = run.token()
+        snd._DashboardHandler._json = broken
+        try:
+            _request("POST", run.port, "/settings", body={"lan": True}, headers={"X-Sender-Token": token})
+        except (OSError, http.client.HTTPException):
+            pass  # the answer is what broke
+        snd._DashboardHandler._json = real
+        run.until(lambda: (run.status() or {}).get("lan", {}).get("on"), "the network page after a lost answer")
+    finally:
+        snd._DashboardHandler._json = real
+        run.finish()
+
+
+def t_a_switch_goes_by_what_serves_not_by_what_was_asked_last():
+    dash = snd.Dashboard(snd.DashboardFeed(base._Queue(0)), port=0, path=_settings_file())
+    try:
+        dash.serve(lan=False)
+        dash._wanted = True       # an earlier ask whose switch never ran
+        status, _answer, then = dash.apply({"lan": True})
+        assert status == 200 and then is not None, "the page still serves on this device only, so it switches"
+        then()
+        deadline = time.monotonic() + 5
+        while dash.lan_url() is None and time.monotonic() < deadline:
+            time.sleep(0.05)
+        assert dash.lan_url() is not None, "the switch serves on the network"
+        assert dash.apply({"speed_unit": "mph"})[2] is None, "a units change never switches the network"
+    finally:
+        dash.close()
 
 
 class _Refusing:
