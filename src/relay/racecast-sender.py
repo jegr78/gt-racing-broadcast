@@ -2085,19 +2085,46 @@ def _enable_vt(platform=None, kernel32=None):
         previous = mode.value
         if not previous & 0x0004 and not k.SetConsoleMode(handle, previous | 0x0004):
             return None
-        return lambda: k.SetConsoleMode(handle, previous)
+
+        def restore():
+            k.SetConsoleMode(handle, previous)
+            k.FlushConsoleInputBuffer(k.GetStdHandle(-10))   # keys typed meanwhile
+        return restore
     except (AttributeError, ImportError, OSError):
         return None
 
 
+def _foreground(fd):
+    """True when this process owns the terminal `fd`; a background job that sets it gets SIGTTOU."""
+    try:
+        return os.tcgetpgrp(fd) == os.getpgrp()
+    except (AttributeError, OSError):
+        return False
+
+
+def _set_keys(fd, when, attrs):
+    import termios
+    try:
+        old = signal.signal(signal.SIGTTOU, signal.SIG_IGN)
+    except (AttributeError, ValueError):
+        old = None   # no SIGTTOU here, or not the main thread
+    try:
+        termios.tcsetattr(fd, getattr(termios, when), attrs)
+    finally:
+        if old is not None:
+            signal.signal(signal.SIGTTOU, old)
+
+
 def _quiet_keys(fd):
     """Stop echo and line buffering on the terminal `fd` (Ctrl+C still works); the saved settings or None."""
+    if not _foreground(fd):
+        return None
     try:
         import termios
         saved = termios.tcgetattr(fd)
         quiet = termios.tcgetattr(fd)
         quiet[3] &= ~(termios.ECHO | termios.ICANON)
-        termios.tcsetattr(fd, termios.TCSANOW, quiet)
+        _set_keys(fd, "TCSANOW", quiet)
         return saved
     except (ImportError, OSError, ValueError):
         return None   # termios.error is an OSError
@@ -2105,9 +2132,10 @@ def _quiet_keys(fd):
 
 def _restore_keys(fd, saved):
     """Put the saved settings back and drop the keys typed meanwhile, so the shell never runs them."""
+    if not _foreground(fd):
+        return
     try:
-        import termios
-        termios.tcsetattr(fd, termios.TCSAFLUSH, saved)
+        _set_keys(fd, "TCSAFLUSH", saved)
     except (ImportError, OSError, ValueError):
         pass  # the terminal is already gone
 
@@ -2120,10 +2148,16 @@ def _is_utf8(stream):
 
 
 def _draws_utf8(stream, env=None):
-    """UTF-8 box lines only on a UTF-8 stdout outside the C or POSIX locale."""
+    """UTF-8 box lines only on a UTF-8 stdout outside the C or POSIX locale, also when Python
+    coerced that locale to C.UTF-8 (PEP 538)."""
     env = os.environ if env is None else env
-    locale = next((env[k] for k in ("LC_ALL", "LC_CTYPE", "LANG") if env.get(k)), "")
-    return _is_utf8(stream) and locale not in ("C", "POSIX")
+    plain = ("C", "POSIX")
+    if env.get("LC_ALL"):
+        return env["LC_ALL"] not in plain and _is_utf8(stream)
+    ctype, lang = env.get("LC_CTYPE", ""), env.get("LANG", "")
+    if ctype in plain or (ctype in ("C.UTF-8", "C.utf8") and lang in ("",) + plain):
+        return False
+    return (ctype or lang) not in plain and _is_utf8(stream)
 
 
 def _num(value):
@@ -2182,17 +2216,20 @@ class Tui:
         self._entered = False                  # on the alternate screen: stop must leave it
         self._active = False                   # frames are drawn
         self._saved_keys = None
+        self._errors = set()                   # exception types already named on the message row
         self._size = None
         self._lines = []
         self._full_at = 0.0
 
     def _clean(self, text):
         out = []
-        for c in text:
+        for i, c in enumerate(text):
             if ord(c) < 32 or 127 <= ord(c) < 160:
                 out.append(" ")
-            elif unicodedata.category(c) in ("Cf", "Cs", "Co", "Zl", "Zp"):
+            elif unicodedata.category(c) in ("Cf", "Cs", "Co", "Cn", "Zl", "Zp", "Mn", "Me"):
                 continue
+            elif text[i + 1:i + 2] == "\ufe0f":   # emoji presentation: two cells
+                out.append("?")
             elif ord(c) > 127 and (not self.utf8 or unicodedata.east_asian_width(c) in "WF"):
                 out.append("?")
             elif not unicodedata.combining(c):
@@ -2358,9 +2395,9 @@ class Tui:
         caller prints it."""
         with self._lock:
             self._messages.append(line)
-            if self._active:
+            if self._entered:
                 self._hidden.append(line)
-            return self._active
+            return self._entered
 
     def _write(self, text):
         """Write under the screen lock; False once the terminal failed, which stops the frames."""
@@ -2419,24 +2456,30 @@ class Tui:
         skipped and the next one draws every row."""
         def run():
             while not stop.is_set():
+                wait = TUI_FRAME_S
                 try:
                     self.frame(snapshot_fn())
-                except Exception:  # noqa: BLE001  # one odd frame never ends the dashboard
+                    wait = self.interval(busy())
+                except Exception as exc:  # noqa: BLE001  # one odd frame never ends the dashboard
                     self.redraw()
-                stop.wait(self.interval(busy()))
+                    if type(exc) not in self._errors:
+                        self._errors.add(type(exc))
+                        self.message("dashboard frame skipped: %s: %s" % (type(exc).__name__, exc))
+                stop.wait(wait)
         thread = threading.Thread(target=run, name="tui", daemon=True)
         thread.start()
         return thread
 
     def stop(self):
         """Give the terminal back and print the last messages; safe to call twice."""
-        with self._lock:
-            hidden = list(self._hidden)
-            self._hidden.clear()
         with self._out_lock:
             if not self._entered:
                 return
-            self._entered = self._active = False
+            self._active = False
+            with self._lock:
+                hidden = list(self._hidden)
+                self._hidden.clear()
+                self._entered = False
             if self._saved_keys is not None:
                 _restore_keys(self.keys_fd, self._saved_keys)
                 self._saved_keys = None
@@ -2812,6 +2855,12 @@ def _exit_on_signals():
     return old
 
 
+def _restore_signals(old):
+    for signum, handler in old.items():
+        if handler is not None:   # None: a handler Python did not install, which it cannot put back
+            signal.signal(signum, handler)
+
+
 def main(argv=None):
     for stream in (sys.stdout, sys.stderr):
         try:
@@ -2928,18 +2977,19 @@ def main(argv=None):
         except KeyboardInterrupt:
             pass  # a second Ctrl+C skips the flush
     finally:
+        for signum in signals:
+            signal.signal(signum, signal.SIG_IGN)
         stop.set()
         tui_stop.set()
         if tui is not None:
             tui.stop()
             _say_sink = None
-        for signum, handler in signals.items():
-            signal.signal(signum, handler)
         if server is not None:
             server.close()
         if feed is not None:
             feed.stop()
         sender.close()
+        _restore_signals(signals)
     if practice:
         _say("stopped: received %d" % sender.stats["received"])
     else:
