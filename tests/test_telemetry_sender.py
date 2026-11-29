@@ -2047,6 +2047,16 @@ def t_the_page_keeps_the_screen_awake_while_live():
     assert 'wakeLock.request("screen")' in src, "the page asks for a screen wake lock"
     assert "wakeLock" not in _outside_try(src), "every wake lock call sits in a try block"
     assert "visibilitychange" in src, "the lock is asked for again when the page shows again"
+    assert "WAKE_GRACE_MS = 10000;" in src, "a short loss of data keeps the lock for 10 s"
+
+
+def t_a_hung_fetch_ends_in_no_data():
+    src = _text(DASH_PAGE)
+    assert "DATA_TIMEOUT_MS = 2000;" in src and "ctl.abort()" in src, "a /data fetch is aborted after 2 s"
+    assert 'typeof AbortController === "function"' in src, "the page still polls where AbortController is missing"
+    assert ".then(show, lost).then(next, next)" in src, "the next poll is scheduled whatever happened"
+    assert "console.error" in src, "a render error is logged, not shown as no data"
+
 
 def t_the_page_polls_ten_times_a_second():
     import re
@@ -2060,12 +2070,16 @@ def t_the_page_polls_ten_times_a_second():
 def t_units_convert():
     got = _node("var window = {};\n" + _text(WIDGETS_JS) + "\nvar W = window.TelemetryWidgets;"
                 "\nconsole.log(JSON.stringify([W.speed(27.78, \"kmh\"), W.speed(27.78, \"mph\"),"
-                " W.temp(100, \"f\"), W.temp(100, \"c\"), W.speed(null, \"kmh\"), W.WIDGETS]));")
+                " W.temp(100, \"f\"), W.temp(100, \"c\"), W.speed(null, \"kmh\"), W.WIDGETS,"
+                " W.lapTime(61.2345), W.lapTime(null), W.lapTime(3723.456), W.delta(-0.004), W.delta(0.07),"
+                " W.delta(-1.234)]));")
     if got is None:
         return
     assert got[:4] == ["100", "62", "212", "100"], got
     assert got[4] == "-", "a missing value shows a dash: %r" % got[4]
     assert got[5] == ["rpm", "speed", "position", "gear", "pedals", "tyres", "fuel", "laps", "delta", "trace"], got
+    assert got[6:9] == ["1:01.235", "-:--.---", "1:02:03.456"], "lap times as the page shows them: %r" % got[6:9]
+    assert got[9:] == ["0.00", "+0.07", "-1.23"], "deltas as the page shows them: %r" % got[9:]
 
 
 if __name__ == "__main__":

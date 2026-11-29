@@ -34,7 +34,9 @@
   function lapTime(s) {
     if (!num(s) || s <= 0) return "-:--.---";
     var ms = Math.round(s * 1000);
-    return Math.floor(ms / 60000) + ":" + pad(Math.floor(ms / 1000) % 60, 2) + "." + pad(ms % 1000, 3);
+    var h = Math.floor(ms / 3600000);
+    var m = Math.floor(ms / 60000) % 60;
+    return (h ? h + ":" + pad(m, 2) : String(m)) + ":" + pad(Math.floor(ms / 1000) % 60, 2) + "." + pad(ms % 1000, 3);
   }
 
   function clock(s) {
@@ -75,6 +77,17 @@
       if (node.hasAttribute(name)) node.removeAttribute(name);
     } else if (node.getAttribute(name) !== value) {
       node.setAttribute(name, value);
+    }
+  }
+
+  function fit(node) {
+    var key = node.textContent.length + "|" + node.clientWidth;
+    if (node.twFit === key) return;
+    node.twFit = key;
+    node.style.fontSize = "";
+    if (node.clientWidth > 0 && node.scrollWidth > node.clientWidth) {
+      var size = parseFloat(window.getComputedStyle(node).fontSize);
+      node.style.fontSize = Math.floor(size * node.clientWidth / node.scrollWidth) + "px";
     }
   }
 
@@ -228,6 +241,7 @@
     laps: function (w, s) {
       if (w.clean) {
         set(w.avg, lapTime(s.avg_s));
+        fit(w.avg);
         set(w.clean, num(s.clean_laps) ? s.clean_laps + " clean laps" : "");
         return;
       }

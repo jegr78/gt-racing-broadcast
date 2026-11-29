@@ -125,7 +125,7 @@
   .tw-lapline{display:flex;justify-content:space-between;align-items:baseline;margin-bottom:4px}
   .tw-lapno{color:var(--dim);font-weight:600;font-size:clamp(13px,2.4vh,20px)}
   .tw-clock{font-family:var(--num);font-weight:700;font-size:clamp(18px,4vh,38px)}
-  .tw-time{font-size:clamp(34px,10vh,96px)}
+  .tw-time{font-size:clamp(34px,10vh,96px);white-space:nowrap;overflow:hidden}
   #simple .tw-g{font-size:clamp(80px,26vh,240px)}
 
   .tw-deltaline{display:flex;align-items:baseline;gap:8px}
@@ -350,7 +350,9 @@
     });
   }
 
-  var lock = null, locking = false, denied = false;
+  var DATA_TIMEOUT_MS = 2000;
+  var WAKE_GRACE_MS = 10000;
+  var lock = null, locking = false, denied = false, sleepTimer = null;
 
   function wake() {
     if (lock || locking || denied || document.visibilityState !== "visible") return;
@@ -385,8 +387,16 @@
     statusEl.setAttribute("data-state", state);
     statusEl.textContent = text;
     waiting.hidden = state !== "waiting";
-    if (state === "live") wake();
-    else sleep();
+    if (state === "live") {
+      clearTimeout(sleepTimer);
+      sleepTimer = null;
+      wake();
+    } else if (sleepTimer === null) {
+      sleepTimer = setTimeout(function () {
+        sleepTimer = null;
+        sleep();
+      }, WAKE_GRACE_MS);
+    }
   }
 
   function setView(name) {
@@ -472,21 +482,47 @@
     if (statusEl.getAttribute("data-state") === "live") wake();
   });
 
-  function poll() {
-    fetch(url, {cache: "no-store"}).then(function (r) {
+  function fetchData() {
+    var ctl = typeof AbortController === "function" ? new AbortController() : null;
+    var timer = ctl ? setTimeout(function () { ctl.abort(); }, DATA_TIMEOUT_MS) : null;
+    return fetch(url, ctl ? {cache: "no-store", signal: ctl.signal} : {cache: "no-store"}).then(function (r) {
       if (!r.ok) throw new Error("HTTP " + r.status);
       return r.json();
     }).then(function (data) {
-      snap = data && data.ok ? data : null;
-      setState(snap ? "live" : "waiting", snap ? "live" : "waiting for GT7");
-      draw();
-    }).catch(function () {
-      snap = null;
-      setState("off", "no data");
-      draw();
-    }).then(function () {
-      setTimeout(poll, 100);
+      clearTimeout(timer);
+      return data;
+    }, function (err) {
+      clearTimeout(timer);
+      throw err;
     });
+  }
+
+  function safeDraw() {
+    try {
+      draw();
+    } catch (e) {
+      console.error(e);
+    }
+  }
+
+  function show(data) {
+    snap = data && data.ok ? data : null;
+    setState(snap ? "live" : "waiting", snap ? "live" : "waiting for GT7");
+    safeDraw();
+  }
+
+  function lost() {
+    snap = null;
+    setState("off", "no data");
+    safeDraw();
+  }
+
+  function next() {
+    setTimeout(poll, 100);
+  }
+
+  function poll() {
+    fetchData().then(show, lost).then(next, next);
   }
 
   setView(view);
