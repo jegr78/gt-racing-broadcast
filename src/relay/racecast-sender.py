@@ -35,14 +35,14 @@ Standard library only, Python 3.8 or newer.
 """
 import argparse
 import base64
-import bisect  # noqa: F401  # the engine copy needs bisect and math in a frozen build
+import bisect
 import collections
 import hmac
 import http.client
 import http.server
 import io
 import json
-import math  # noqa: F401
+import math
 import re
 import secrets
 import socket
@@ -56,6 +56,8 @@ import types
 import urllib.error
 import urllib.parse
 import urllib.request
+
+_ENGINE_STDLIB = (bisect, math)   # the engine copy imports them; a frozen build must bundle them
 
 VERSION = "1"
 MAGIC = b"RCT1"
@@ -1980,7 +1982,7 @@ class DashboardServer(http.server.ThreadingHTTPServer):
     def _admit(self, client_address):
         """Take a slot for this client, or False when it or the server is at its cap."""
         host = client_address[0]
-        capped = not (host.startswith("127.") or host == "::1")    # the driver's own browser
+        capped = host != "::1" and not host.startswith("127.")    # loopback: the driver's own browser
         with self._clients_lock:
             if (capped and self._clients.get(host, 0) >= DASH_PER_CLIENT) or not self._slots.acquire(blocking=False):
                 return False
@@ -2397,7 +2399,7 @@ def main(argv=None):
         parser.error("--no-dashboard and --dashboard-lan do not combine")
     if not 0 <= args.dashboard_port <= 65535:
         parser.error("--dashboard-port takes a port 0-65535")
-    practice = not (args.url or args.code or args.key or args.name or args.check)
+    practice = not any((args.url, args.code, args.key, args.name, args.check))
     if practice:
         if args.no_dashboard:
             parser.error("pass --url and --code from the invite page: without them the sender only "
