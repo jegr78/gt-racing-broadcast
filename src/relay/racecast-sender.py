@@ -50,6 +50,7 @@ import math
 import re
 import secrets
 import shutil
+import signal
 import socket
 import socketserver
 import ssl
@@ -2047,6 +2048,8 @@ class DashboardServer(http.server.ThreadingHTTPServer):
 
 
 TUI_FRAME_S = 0.5
+TUI_BUSY_FRAME_S = 2.0    # while the upload queue holds more than one batch
+TUI_FULL_S = 5.0          # every row is drawn again this often, over anything else on the screen
 TUI_WIDE = 60             # from this many columns the blocks sit in two columns
 TUI_MIN = (30, 12)
 TUI_TITLE = " racecast "
@@ -2068,19 +2071,44 @@ _TUI_BOX = {True: "\u250c\u2510\u2514\u2518\u2500\u2502\u251c\u2524\u252c\u2534\
 
 
 def _enable_vt(platform=None, kernel32=None):
-    """True when stdout takes VT sequences; on Windows this switches the console's VT processing on."""
+    """A function that puts the console mode back, or None when stdout takes no VT sequences;
+    on Windows this switches the console's VT processing on."""
     if (platform or sys.platform) != "win32":
-        return True
+        return lambda: None
     try:
         import ctypes
         k = kernel32 or ctypes.windll.kernel32
         handle = k.GetStdHandle(-11)
         mode = ctypes.c_uint32()
         if not k.GetConsoleMode(handle, ctypes.byref(mode)):
-            return False
-        return bool(mode.value & 0x0004) or bool(k.SetConsoleMode(handle, mode.value | 0x0004))
+            return None
+        previous = mode.value
+        if not previous & 0x0004 and not k.SetConsoleMode(handle, previous | 0x0004):
+            return None
+        return lambda: k.SetConsoleMode(handle, previous)
     except (AttributeError, ImportError, OSError):
-        return False
+        return None
+
+
+def _quiet_keys(fd):
+    """Stop echo and line buffering on the terminal `fd` (Ctrl+C still works); the saved settings or None."""
+    try:
+        import termios
+        saved = termios.tcgetattr(fd)
+        quiet = termios.tcgetattr(fd)
+        quiet[3] &= ~(termios.ECHO | termios.ICANON)
+        termios.tcsetattr(fd, termios.TCSANOW, quiet)
+        return saved
+    except (ImportError, OSError, ValueError):
+        return None   # termios.error is an OSError
+
+
+def _restore_keys(fd, saved):
+    try:
+        import termios
+        termios.tcsetattr(fd, termios.TCSANOW, saved)
+    except (ImportError, OSError, ValueError):
+        pass  # the terminal is already gone
 
 
 def _is_utf8(stream):
@@ -2088,6 +2116,13 @@ def _is_utf8(stream):
         return codecs.lookup(getattr(stream, "encoding", None) or "ascii").name == "utf-8"
     except LookupError:
         return False
+
+
+def _draws_utf8(stream, env=None):
+    """UTF-8 box lines only on a UTF-8 stdout outside the C or POSIX locale."""
+    env = os.environ if env is None else env
+    locale = next((env[k] for k in ("LC_ALL", "LC_CTYPE", "LANG") if env.get(k)), "")
+    return _is_utf8(stream) and locale not in ("C", "POSIX")
 
 
 def _num(value):
@@ -2129,24 +2164,34 @@ def _terminal_size():
 class Tui:
     """The full-screen terminal dashboard: fixed cells rewritten in place on the alternate screen."""
 
-    def __init__(self, out, size_fn=None, units="metric", utf8=True):
+    def __init__(self, out, size_fn=None, units="metric", utf8=True, keys_fd=None,
+                 restore_console=None, clock=time.monotonic):
         self.out = out
+        self.keys_fd = keys_fd
+        self.restore_console = restore_console
+        self.clock = clock
         self.size_fn = size_fn or _terminal_size
         self.imperial = units == "imperial"
         self.utf8 = utf8
         self.box = _TUI_BOX[bool(utf8)]
         self._messages = collections.deque(maxlen=20)
         self._hidden = collections.deque(maxlen=TUI_KEEP)   # shown only on the alternate screen
-        self._lock = threading.Lock()
-        self._active = False
+        self._lock = threading.Lock()          # messages only, so a status line never waits
+        self._out_lock = threading.Lock()      # the screen state and every write
+        self._entered = False                  # on the alternate screen: stop must leave it
+        self._active = False                   # frames are drawn
+        self._saved_keys = None
         self._size = None
         self._lines = []
+        self._full_at = 0.0
 
     def _clean(self, text):
         out = []
         for c in text:
             if ord(c) < 32 or 127 <= ord(c) < 160:
                 out.append(" ")
+            elif unicodedata.category(c) in ("Cf", "Cs", "Co", "Zl", "Zp"):
+                continue
             elif ord(c) > 127 and (not self.utf8 or unicodedata.east_asian_width(c) in "WF"):
                 out.append("?")
             elif not unicodedata.combining(c):
@@ -2317,40 +2362,67 @@ class Tui:
             return self._active
 
     def _write(self, text):
+        """Write under the screen lock; False once the terminal failed, which stops the frames."""
         try:
             self.out.write(text)
             self.out.flush()
+            return True
         except (OSError, ValueError):
             self._active = False
+            return False
 
     def start(self):
-        with self._lock:
-            if not self._active:
-                self._active, self._size, self._lines = True, None, []
-                self._write("\x1b[?1049h\x1b[?25l\x1b[?7l")
+        with self._out_lock:
+            if self._entered:
+                return
+            self._entered = self._active = True
+            self._size, self._lines = None, []
+            if self.keys_fd is not None:
+                self._saved_keys = _quiet_keys(self.keys_fd)
+            self._write("\x1b[?1049h\x1b[?25l\x1b[?7l")
 
     def frame(self, snapshot):
-        """Draw the snapshot, rewriting only the lines that changed; a resize redraws all of them."""
+        """Draw the snapshot, rewriting only the lines that changed; a resize redraws all of them,
+        and so does every TUI_FULL_S."""
         with self._lock:
+            messages = list(self._messages)
+        with self._out_lock:
             if not self._active:
                 return
             size = self.size_fn()
             width, height = int(size[0]), int(size[1])
-            lines = self.render(snapshot, width, height, list(self._messages))
-            full = (width, height) != self._size
-            parts = ["\x1b[0m\x1b[2J"] if full else []
+            lines = self.render(snapshot, width, height, messages)
+            now = self.clock()
+            resized = (width, height) != self._size
+            full = resized or now >= self._full_at
+            parts = ["\x1b[0m\x1b[2J"] if resized else []
             parts += ["\x1b[%d;1H%s" % (i + 1, line) for i, line in enumerate(lines)
                       if full or i >= len(self._lines) or self._lines[i] != line]
             self._size, self._lines = (width, height), lines
+            if full:
+                self._full_at = now + TUI_FULL_S
             if parts:
-                self._write("".join(parts))
+                self._write("".join(parts) + "\x1b[1;1H")
 
-    def follow(self, snapshot_fn, stop):
-        """Redraw about twice a second on a thread until `stop` is set."""
+    def redraw(self):
+        """Draw every row on the next frame."""
+        with self._out_lock:
+            self._size = None
+
+    @staticmethod
+    def interval(busy):
+        return TUI_BUSY_FRAME_S if busy else TUI_FRAME_S
+
+    def follow(self, snapshot_fn, stop, busy=lambda: False):
+        """Redraw on a thread until `stop` is set, less often while `busy()`; a frame that fails is
+        skipped and the next one draws every row."""
         def run():
             while not stop.is_set():
-                self.frame(snapshot_fn())
-                stop.wait(TUI_FRAME_S)
+                try:
+                    self.frame(snapshot_fn())
+                except Exception:  # noqa: BLE001  # one odd frame never ends the dashboard
+                    self.redraw()
+                stop.wait(self.interval(busy()))
         thread = threading.Thread(target=run, name="tui", daemon=True)
         thread.start()
         return thread
@@ -2358,11 +2430,22 @@ class Tui:
     def stop(self):
         """Give the terminal back and print the last messages; safe to call twice."""
         with self._lock:
-            if not self._active:
-                return
-            self._active = False
-            self._write("\x1b[0m\x1b[?7h\x1b[?25h\x1b[?1049l" + "".join(m + "\n" for m in self._hidden))
+            hidden = list(self._hidden)
             self._hidden.clear()
+        with self._out_lock:
+            if not self._entered:
+                return
+            self._entered = self._active = False
+            if self._saved_keys is not None:
+                _restore_keys(self.keys_fd, self._saved_keys)
+                self._saved_keys = None
+            try:
+                self.out.write("\x1b[0m\x1b[?7h\x1b[?25h\x1b[?1049l" + "".join(m + "\n" for m in hidden))
+                self.out.flush()
+            except (OSError, ValueError):
+                pass  # the terminal is already gone
+            if self.restore_console is not None:
+                self.restore_console()
 
 
 class Sender:
@@ -2700,12 +2783,32 @@ def _open_tui(units):
     if not tty:
         _say("--tui needs a terminal: stdout is not one, so the sender prints status lines")
         return None
-    if not _enable_vt():
+    restore = _enable_vt()
+    if restore is None:
         _say("--tui off: this console does not take VT sequences, so the sender prints status lines")
         return None
-    tui = Tui(sys.stdout, units=units, utf8=_is_utf8(sys.stdout))
+    try:
+        keys = sys.stdin.fileno() if sys.stdin.isatty() else None
+    except (AttributeError, OSError, ValueError):
+        keys = None
+    tui = Tui(sys.stdout, units=units, utf8=_draws_utf8(sys.stdout), keys_fd=keys, restore_console=restore)
     atexit.register(tui.stop)
     return tui
+
+
+def _exit_on_signals():
+    """SIGTERM and SIGHUP end the sender through its finally, so the screen is restored; the old handlers."""
+    def leave(signum, _frame):
+        raise SystemExit(128 + signum)
+    old = {}
+    for name in ("SIGTERM", "SIGHUP"):
+        signum = getattr(signal, name, None)
+        if signum is not None:
+            try:
+                old[signum] = signal.signal(signum, leave)
+            except (OSError, ValueError):
+                pass   # not the main thread
+    return old
 
 
 def main(argv=None):
@@ -2805,24 +2908,32 @@ def main(argv=None):
         poster.start()
         _say("sending %sto %s%s" % ("as %r " % args.name if args.name else "", args.url,
                                          " (listening, no heartbeat)" if args.listen is not None else ""))
+    tui_stop, signals = threading.Event(), {}
     try:
         if tui is not None:
+            signals = _exit_on_signals()
             tui.start()
-            tui.follow(feed.snapshot, stop)
+            tui.follow(feed.snapshot, tui_stop, busy=lambda: up.queued() > MAX_BATCH)
         try:
             sender.run(stop, duration=args.duration, status=tui is None)
         except KeyboardInterrupt:
             stop.set()
         try:
-            if poster is not None and not flush(up, poster):
-                _say("the last upload still runs: packets still queued are not sent")
+            if poster is not None:
+                if tui is not None:
+                    _say("stopping: sending the last packets")
+                if not flush(up, poster):
+                    _say("the last upload still runs: packets still queued are not sent")
         except KeyboardInterrupt:
             pass  # a second Ctrl+C skips the flush
     finally:
         stop.set()
+        tui_stop.set()
         if tui is not None:
             tui.stop()
             _say_sink = None
+        for signum, handler in signals.items():
+            signal.signal(signum, handler)
         if server is not None:
             server.close()
         if feed is not None:
