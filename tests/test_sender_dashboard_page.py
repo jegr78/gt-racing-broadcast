@@ -198,7 +198,7 @@ def t_a_busy_machine_gets_ten_seconds_to_switch_phone_and_tablet_access():
     assert re.search(r"var SETTINGS_TIMEOUT_MS = 10000;", src)
     click = src[src.index('$("lan-switch").addEventListener'):]
     click = click[:click.index("});\n  function addTarget")]
-    assert click.index("Switching ") < click.index("send({lan: want}"), \
+    assert "Switching on" in click and 0 <= click.find('note("lan-note", text, "wait")') < click.index("send({lan: want}"), \
         "the page says it is switching before it posts, so a slow answer never reads as no answer"
 
 
