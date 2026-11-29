@@ -1,16 +1,19 @@
-# The Telemetry Sender walkthrough film (#1404): one driver with the real racecast-sender.py
-# against a simulated PlayStation, in the nine chapters of the Telemetry Sender guide. The
-# driver registers on the invite page and Race Control approves; five synthetic cars race
-# around the driver on Grand Valley Highway 1. On the PC the sender passes --check, then
-# runs and its dashboard switches views and units; the sender restarts with
-# --dashboard-lan for a tablet, with --tui on an iPhone, in Termux on Android and with
-# --forward to a SimHub stand-in. A second sender runs for practice beside it, and the
-# broadcast tower and the public timing show the driver in the field. One event sender
-# uploads at a time. The PS5 replays RACECAST_SIM_GT7_REPLAY (the maintainer's recording,
-# never committed), else a synthetic lap.
-# Its 17 screenshots are the Telemetry Sender deck's images, cropped into
-# src/docs/slides/assets/img/sender/.
-description = "Telemetry Sender film: sign up, check, the dashboard on PC, tablet, iPhone and Android, SimHub, practice, the broadcast."
+# The Telemetry Sender walkthrough film (#1404, #1409): one driver with the real
+# racecast-sender.py against a simulated PlayStation, in the chapters of the Telemetry Sender
+# deck. The driver registers on the invite page and runs the one command before Race Control
+# approves, so the dashboard's status bar goes from Waiting through Approved to Live; the
+# PS5 sits in its menus until the race starts with the field's green. Five synthetic cars
+# race around the driver on Grand Valley Highway 1. The dashboard on the PC shows Full and
+# Simple, its Settings set mph with degrees C, switch on Phone or tablet with the QR code and
+# send to a SimHub stand-in; a phone opens the network address in landscape and once
+# upright; the Log tab shows the messages. Then the sender runs on an iPhone with --tui, and
+# in Termux on Android with the dashboard in front; the Termux sender stays on for the rest.
+# A practice sender runs beside it, and the broadcast tower and the public timing count the
+# driver's laps. One event sender uploads at a time. The PS5 replays
+# RACECAST_SIM_GT7_REPLAY (the maintainer's recording of a race from its start, never
+# committed), else a synthetic race on the relay's line.
+# Every shot is named after the deck image it can replace in src/docs/slides/assets/img/.
+description = "Telemetry Sender film: one command, the dashboard and its status bar, Settings, phone, iPhone, Android, practice, the broadcast."
 max_minutes = 25
 intro = { title = "Telemetry Sender", subtitle = "Your own GT7 data, on every screen" }
 outro = { title = "Telemetry Sender", subtitle = "Setup and every option: the Telemetry Sender guide on the Pages" }
@@ -67,7 +70,7 @@ id = "ps5"
 at = "after:producer_away"
 role = "sender"
 do = "ps5"
-args = { from_s = 600 }   # a recorded session from its tenth minute, so GT7's lap times show at once
+args = { session = false }   # in its menus until the race starts, so its counter starts with the field's
 expect = ["result('ps5').packets > 0"]
 
 [[step]]
@@ -78,7 +81,7 @@ do = "register"
 args = { cars = 5 }
 expect = ["result('field').registered == 5"]
 
-# 1. Sign up
+# 1. Get your command
 [[step]]
 id = "driver_open"
 at = "after:field"
@@ -94,14 +97,69 @@ do = "register"
 args = { entry = "Falcon Engineering #66", name = "Driver 66-1", stint = 1 }
 expect = ["page('driver').registered"]
 timeout = "20s"
-chapter = "Sign up"
-card = { title = "Sign up", subtitle = "The invite link, your team, your command" }
-caption = "The driver opens the league's invite link, picks the team and gets the sender command"
+chapter = "Get your command"
+card = { title = "Get your command", subtitle = "The invite link, your team, one command" }
+caption = "The invite page gives the driver a command for the team"
 focus = ["driver"]
 
 [[step]]
-id = "desk_open"
+id = "driver_away"
 at = "after:signup"
+role = "driver"
+do = "close"
+
+# 2. Run it
+[[step]]
+id = "pc_start"
+at = "after:driver_away"
+role = "sender"
+do = "start"
+args = { name = "PC", title = "Terminal", cols = 90, rows = 16 }
+expect = ["page('sender').sender.PC.running"]
+timeout = "20s"
+
+[[step]]
+id = "pc_open"
+at = "after:pc_start"
+role = "terminal:PC"
+do = "open"
+args = { viewport = [1280, 800] }
+
+[[step]]
+id = "pc_shown"
+at = "after:pc_open"
+role = "terminal:PC"
+do = "hold"
+args = { seconds = 6 }
+chapter = "Run it"
+card = { title = "Run it", subtitle = "Paste, press Enter, leave the window open" }
+caption = "The driver pastes the command into a terminal and presses Enter"
+focus = ["terminal:PC"]
+
+# 3. The dashboard opens
+[[step]]
+id = "dash_open"
+at = "after:pc_shown"
+role = "dashboard:PC"
+do = "open"
+args = { viewport = [1280, 800], address = "192.0.2.10" }
+expect = ["page('dashboard:PC').chips.rc == 'Race Control: Waiting'"]
+timeout = "20s"
+
+[[step]]
+id = "dash_waiting"
+at = "after:dash_open"
+role = "dashboard:PC"
+do = "hold"
+args = { seconds = 6 }
+chapter = "The dashboard opens"
+card = { title = "The dashboard opens", subtitle = "Its status bar shows what runs" }
+caption = "The dashboard opens by itself. Race Control has not approved yet"
+focus = ["dashboard:PC", "terminal:PC"]
+
+[[step]]
+id = "desk_open"
+at = "after:dash_waiting"
 role = "race_control"
 do = "open"
 
@@ -113,17 +171,29 @@ role = "race_control"
 do = "approve_driver"
 args = { name = "Driver 66-1" }
 timeout = "20s"
-caption = "Race Control approves the request on its desk, and the command works from now on"
-focus = ["race_control", "driver"]
+caption = "Race Control approves the request on its desk"
+focus = ["race_control", "dashboard:PC"]
+
+[[step]]
+id = "approved"
+at = "after:approve"
+role = "dashboard:PC"
+do = "hold"
+args = { seconds = 6 }
+expect = ["page('dashboard:PC').chips.rc == 'Race Control: Live'",
+          "page('dashboard:PC').chips.ps == 'PlayStation: searching'"]
+timeout = "20s"
+caption = "Approved, the relay takes the upload. GT7 is not on yet"
+focus = ["dashboard:PC", "terminal:PC"]
 
 [[step]]
 id = "approve_field"
-at = "after:approve"
+at = "after:approved"
 role = "race_control"
 do = "approve_all"
 expect = ["result('approve_field').approved == 5"]
 timeout = "20s"
-caption = "The other drivers of the event sign up the same way, and Race Control approves them all at once"
+caption = "The other drivers sign up the same way, all approved at once"
 focus = ["race_control"]
 
 [[step]]
@@ -133,159 +203,245 @@ role = "race_control"
 do = "close"
 
 [[step]]
-id = "driver_away"
-at = "after:desk_away"
-role = "driver"
-do = "close"
-
-[[step]]
 id = "green"
-at = "after:driver_away"
+at = "after:desk_away"
 role = "drivers"
 do = "start"
 expect = ["race.state == 'racing'"]
 timeout = "60s"
 
-# 2. Start and check
 [[step]]
-id = "check"
+id = "session"
 at = "after:green"
 role = "sender"
-do = "check"
-args = { name = "Check", title = "Terminal" }
-expect = ["result('check').ok", "page('sender').check.Check.ok"]
-timeout = "60s"
+do = "session"
 
 [[step]]
-id = "check_open"
-at = "after:check"
-role = "terminal:PC"
-do = "open"
-args = { service = "term:Check", viewport = [1280, 800] }
-
-[[step]]
-id = "check_shown"
-shot = "sender-check"
-at = "after:check_open"
-role = "terminal:PC"
-do = "hold"
-args = { seconds = 6 }
-chapter = "Start and check"
-card = { title = "Start and check", subtitle = "--check first, then the sender runs" }
-caption = "First the command runs with --check: the PlayStation answers, packets arrive, the relay takes the upload"
-focus = ["terminal:PC"]
-
-[[step]]
-id = "pc_start"
-at = "after:check_shown"
-role = "sender"
-do = "start"
-args = { name = "PC", title = "Terminal" }
-expect = ["page('sender').sender.PC.running"]
-timeout = "20s"
-
-[[step]]
-id = "pc_open"
-at = "after:pc_start"
-role = "terminal:PC"
-do = "open"
-
-[[step]]
-id = "pc_running"
-at = "after:pc_open"
-role = "terminal:PC"
-do = "hold"
-args = { seconds = 6 }
-caption = "Then the driver runs the same command without --check, and the sender reads GT7 and uploads every lap"
-focus = ["terminal:PC"]
-
-[[step]]
-id = "pc_session"
-shot = "sender-running"
-at = "after:pc_running"
-role = "terminal:PC"
-do = "hold"
-args = { seconds = 6 }
-caption = "The window stays open for the whole session, and its lines report what the sender received and sent"
-focus = ["terminal:PC"]
-
-# 3. Dashboard on the PC
-[[step]]
-id = "dash_open"
-at = "after:pc_session"
-role = "dashboard:PC"
-do = "open"
-args = { viewport = [1280, 800] }
-expect = ["page('dashboard:PC').status == 'live'"]
-timeout = "20s"
-
-[[step]]
-id = "dash_full"
-shot = "sender-dash-full"
-at = "after:dash_open"
+id = "live"
+shot = { name = "sender-running", role = "terminal:PC" }
+at = "after:session"
 role = "dashboard:PC"
 do = "hold"
 args = { seconds = 8 }
-chapter = "Dashboard on the PC"
-card = { title = "Dashboard on the PC", subtitle = "Full and Simple, units and widgets" }
-caption = "The sender serves a dashboard in the browser: speed, gear, pedals, tyres, fuel and lap times"
+expect = ["page('dashboard:PC').chips.rc == 'Race Control: Live'",
+          "'PlayStation: ' not in page('dashboard:PC').chips.ps",
+          "'Last upload' in page('dashboard:PC').chips.up"]
+timeout = "30s"
+caption = "The race starts, and GT7's packets turn the PlayStation chip green"
 focus = ["dashboard:PC", "terminal:PC"]
 
 [[step]]
-id = "dash_simple"
-shot = "sender-dash-simple"
-at = "after:dash_full"
+id = "heartbeat"
+at = "after:live"
+role = "dashboard:PC"
+do = "hold"
+args = { seconds = 6 }
+caption = "Last upload says how many seconds ago the relay took the data"
+focus = ["dashboard:PC"]
+
+[[step]]
+id = "pc_away"
+at = "after:heartbeat"
+role = "terminal:PC"
+do = "close"
+
+# 4. Full and Simple
+[[step]]
+id = "simple"
+at = "after:pc_away"
 role = "dashboard:PC"
 do = "view"
 args = { view = "simple" }
 expect = ["page('dashboard:PC').view == 'simple'"]
-caption = "Simple keeps tyres, fuel, lap times and gear, big enough to read at a glance"
+chapter = "Full and Simple"
+card = { title = "Full and Simple", subtitle = "Everything, or the few numbers for driving" }
+caption = "Simple shows tyres, fuel, lap times and gear, big enough to read"
 focus = ["dashboard:PC"]
 
 [[step]]
-id = "dash_settings"
-at = "after:dash_simple"
-role = "dashboard:PC"
-do = "settings"
-args = { speed = "mph", temp = "f", hide = ["trace"] }
-caption = "Settings switch to mph and Fahrenheit and hide the widgets the driver does not need"
-focus = ["dashboard:PC"]
-
-[[step]]
-id = "dash_back"
-at = "after:dash_settings"
+id = "full"
+at = "after:simple+3s"
 role = "dashboard:PC"
 do = "view"
 args = { view = "full" }
 expect = ["page('dashboard:PC').view == 'full'"]
-caption = "Back in Full the speed reads in mph and the pedal trace is gone"
+caption = "Full shows everything the sender reads from GT7"
 focus = ["dashboard:PC"]
 
+# 5. Speed and temperature
 [[step]]
-id = "dash_tyres"
-at = "after:dash_back"
+id = "units"
+shot = "sender-settings-units"
+at = "after:full+3s"
 role = "dashboard:PC"
 do = "settings"
-args = { tyre = "avg" }
-caption = "The tyres show the temperature now, its lap average or both"
+args = { speed = "mph", temp = "c", back = false }
+expect = ["page('sender').sender.PC.settings.speed_unit == 'mph'",
+          "page('sender').sender.PC.settings.temp_unit == 'c'"]
+chapter = "Speed and temperature"
+card = { title = "Speed and temperature", subtitle = "Two settings, saved for the next start" }
+caption = "In Settings the driver picks mph and keeps °C, two separate choices"
 focus = ["dashboard:PC"]
 
 [[step]]
-id = "dash_laps"
-at = "after:dash_tyres"
+id = "units_saved"
+at = "after:units"
 role = "dashboard:PC"
 do = "hold"
-args = { seconds = 8 }
-caption = "Lap times and the delta to the best lap follow every lap the driver completes"
-focus = ["dashboard:PC", "terminal:PC"]
+args = { seconds = 5 }
+caption = "The sender saves both, and every screen follows them"
+focus = ["dashboard:PC"]
+
+# 6. Phone or tablet
+[[step]]
+id = "lan_on"
+at = "after:units_saved"
+role = "dashboard:PC"
+do = "settings"
+args = { lan = true, back = false }
+expect = ["page('sender').sender.PC.settings.lan", "page('dashboard:PC').qr",
+          "'http://192.0.2.10:' in page('dashboard:PC').address"]
+timeout = "15s"
+chapter = "Phone or tablet"
+card = { title = "Phone or tablet", subtitle = "One switch and a QR code" }
+caption = "Phone or tablet opens the dashboard to the Wi-Fi with one switch"
+focus = ["dashboard:PC"]
+
+[[step]]
+id = "qr"
+shot = "sender-settings-qr"
+at = "after:lan_on"
+role = "dashboard:PC"
+do = "hold"
+args = { seconds = 6 }
+caption = "The phone scans the QR code, or types the address beside it"
+focus = ["dashboard:PC"]
+
+[[step]]
+id = "phone_open"
+at = "after:qr"
+role = "dashboard:Phone"
+do = "open"
+args = { service = "dash:PC", network = true, viewport = [844, 390], mobile = true }
+expect = ["page('dashboard:Phone').chips.rc == 'Race Control: Live'"]
+timeout = "20s"
+
+[[step]]
+id = "phone_simple"
+shot = "sender-phone"
+at = "after:phone_open"
+role = "dashboard:Phone"
+do = "view"
+args = { view = "simple" }
+expect = ["page('dashboard:Phone').view == 'simple'"]
+caption = "Sideways on the phone, Simple fits the screen"
+focus = ["dashboard:Phone", "dashboard:PC"]
+
+[[step]]
+id = "phone_hold"
+at = "after:phone_simple"
+role = "dashboard:Phone"
+do = "hold"
+args = { seconds = 5 }
+caption = "The phone only shows. Settings change on the sender's own device"
+focus = ["dashboard:Phone", "dashboard:PC"]
+
+[[step]]
+id = "phone_away"
+at = "after:phone_hold"
+role = "dashboard:Phone"
+do = "close"
+
+[[step]]
+id = "portrait_open"
+at = "after:phone_away"
+role = "dashboard:Portrait"
+do = "open"
+args = { service = "dash:PC", network = true, viewport = [390, 844], mobile = true }
+timeout = "20s"
+
+[[step]]
+id = "portrait"
+shot = "sender-portrait"
+at = "after:portrait_open"
+role = "dashboard:Portrait"
+do = "hold"
+args = { seconds = 4 }
+caption = "Upright, Full scrolls and the status bar sits under the tabs"
+focus = ["dashboard:Portrait"]
+
+[[step]]
+id = "portrait_away"
+at = "after:portrait"
+role = "dashboard:Portrait"
+do = "close"
+
+# 7. Send to another app
+[[step]]
+id = "sink"
+at = "after:portrait_away"
+role = "sender"
+do = "sink"
+args = { name = "SimHub", cols = 60, rows = 16, title = "SimHub" }
+
+[[step]]
+id = "simhub_open"
+at = "after:sink"
+role = "terminal:SimHub"
+do = "open"
+args = { viewport = [960, 540] }
+
+[[step]]
+id = "forward"
+shot = "sender-settings-forward"
+at = "after:simhub_open"
+role = "dashboard:PC"
+do = "settings"
+args = { forward = "SimHub", back = false }
+expect = ["len(page('sender').sender.PC.settings.forward) == 1"]
+chapter = "Send to another app"
+card = { title = "Send to another app", subtitle = "SimHub and the sender side by side" }
+caption = "Send to another app takes the address SimHub listens on"
+focus = ["dashboard:PC", "terminal:SimHub"]
+
+[[step]]
+id = "simhub_count"
+at = "after:forward"
+role = "terminal:SimHub"
+do = "hold"
+args = { seconds = 6 }
+expect = ["page('sender').sink.SimHub.received > 0"]
+timeout = "20s"
+caption = "A stand-in for SimHub counts the packets the sender passes on"
+focus = ["terminal:SimHub", "dashboard:PC"]
+
+[[step]]
+id = "simhub_away"
+at = "after:simhub_count"
+role = "terminal:SimHub"
+do = "close"
+
+# 8. The Log
+[[step]]
+id = "log"
+shot = "sender-log"
+at = "after:simhub_away"
+role = "dashboard:PC"
+do = "view"
+args = { view = "log" }
+expect = ["page('dashboard:PC').view == 'log'", "page('dashboard:PC').log > 0"]
+timeout = "10s"
+chapter = "The Log"
+card = { title = "Something wrong? The Log", subtitle = "More detail than the terminal" }
+caption = "The Log tab lists the sender's recent messages, with more detail"
+focus = ["dashboard:PC"]
 
 [[step]]
 id = "dash_away"
-at = "after:dash_laps"
+at = "after:log+4s"
 role = "dashboard:PC"
 do = "close"
 
-# 4. Tablet at the rig
 [[step]]
 id = "pc_quit"
 at = "after:dash_away"
@@ -300,105 +456,13 @@ role = "sender"
 do = "stop"
 args = { name = "PC" }
 
+# 9. Only an iPhone
 [[step]]
-id = "rig_start"
+id = "iphone_start"
 at = "after:pc_stop"
 role = "sender"
 do = "start"
-args = { name = "Rig", lan = true, title = "Terminal" }
-expect = ["page('sender').sender.Rig.lan"]
-timeout = "20s"
-
-[[step]]
-id = "rig_open"
-at = "after:rig_start"
-role = "terminal:PC"
-do = "open"
-args = { service = "term:Rig" }
-
-[[step]]
-id = "rig_shown"
-shot = "sender-lan"
-at = "after:rig_open"
-role = "terminal:PC"
-do = "hold"
-args = { seconds = 6 }
-chapter = "Tablet at the rig"
-card = { title = "Tablet at the rig", subtitle = "--dashboard-lan and its token" }
-caption = "With --dashboard-lan the sender also serves the dashboard on the network, at an address with a token"
-focus = ["terminal:PC"]
-
-[[step]]
-id = "tablet_open"
-at = "after:rig_shown"
-role = "dashboard:Tablet"
-do = "open"
-args = { service = "dash:Rig", viewport = [1180, 820] }
-expect = ["page('dashboard:Tablet').status == 'live'"]
-timeout = "20s"
-
-[[step]]
-id = "tablet_shown"
-shot = "sender-tablet"
-at = "after:tablet_open"
-role = "dashboard:Tablet"
-do = "hold"
-args = { seconds = 8 }
-caption = "The tablet beside the wheel opens that address and shows the dashboard live"
-focus = ["dashboard:Tablet", "terminal:PC"]
-
-[[step]]
-id = "tablet_token"
-at = "after:tablet_shown"
-role = "dashboard:Tablet"
-do = "hold"
-args = { seconds = 6 }
-caption = "Without the token in the address, another device on the network gets no dashboard"
-focus = ["dashboard:Tablet", "terminal:PC"]
-
-[[step]]
-id = "tablet_simple"
-at = "after:tablet_token"
-role = "dashboard:Tablet"
-do = "view"
-args = { view = "simple" }
-expect = ["page('dashboard:Tablet').view == 'simple'"]
-caption = "Each screen keeps its own choice: the tablet shows Simple"
-focus = ["dashboard:Tablet"]
-
-[[step]]
-id = "tablet_away"
-at = "after:tablet_simple+3s"
-role = "dashboard:Tablet"
-do = "close"
-
-[[step]]
-id = "rig_quit"
-at = "after:tablet_away"
-role = "sender"
-do = "keys"
-args = { name = "Rig", text = "\u0003" }
-
-[[step]]
-id = "rig_stop"
-at = "after:rig_quit+1s"
-role = "sender"
-do = "stop"
-args = { name = "Rig" }
-
-[[step]]
-id = "pc_away"
-at = "after:rig_stop"
-role = "terminal:PC"
-do = "close"
-
-# 5. Only an iPhone
-[[step]]
-id = "iphone_start"
-at = "after:pc_away"
-role = "sender"
-do = "start"
-args = { name = "iPhone", tui = true, cols = 40, rows = 46, title = "a-Shell" }
+args = { name = "iPhone", tui = true, cols = 84, rows = 22, title = "a-Shell", chrome = "phone" }
 expect = ["page('sender').sender.iPhone.running"]
 timeout = "20s"
 
@@ -407,32 +471,32 @@ id = "iphone_open"
 at = "after:iphone_start"
 role = "terminal:iPhone"
 do = "open"
-args = { viewport = [390, 844] }
+args = { viewport = [844, 390] }
 
 [[step]]
 id = "iphone_shown"
+shot = "sender-iphone"
 at = "after:iphone_open"
 role = "terminal:iPhone"
 do = "hold"
 args = { seconds = 8 }
 chapter = "Only an iPhone"
-card = { title = "Only an iPhone", subtitle = "--tui in the terminal" }
-caption = "With only an iPhone the sender runs in a-Shell, and --tui draws the dashboard in the terminal"
+card = { title = "Only an iPhone", subtitle = "The dashboard inside a-Shell" }
+caption = "On an iPhone the command ends in --tui and runs in a-Shell"
 focus = ["terminal:iPhone"]
 
 [[step]]
-id = "iphone_live"
-shot = "sender-iphone"
+id = "iphone_front"
 at = "after:iphone_shown"
 role = "terminal:iPhone"
 do = "hold"
 args = { seconds = 6 }
-caption = "Gear, speed, fuel and lap times change with every packet while the upload runs"
+caption = "Keep a-Shell in front, because iOS pauses it behind Safari"
 focus = ["terminal:iPhone"]
 
 [[step]]
 id = "iphone_quit"
-at = "after:iphone_live"
+at = "after:iphone_front"
 role = "sender"
 do = "keys"
 args = { name = "iPhone", text = "\u0003" }
@@ -445,27 +509,18 @@ do = "stop"
 args = { name = "iPhone" }
 
 [[step]]
-id = "iphone_end"
-at = "after:iphone_stop"
-role = "terminal:iPhone"
-do = "hold"
-args = { seconds = 5 }
-caption = "Ctrl+C ends the sender, which leaves a last line with what it received and sent"
-focus = ["terminal:iPhone"]
-
-[[step]]
 id = "iphone_away"
-at = "after:iphone_end"
+at = "after:iphone_stop"
 role = "terminal:iPhone"
 do = "close"
 
-# 6. Android
+# 10. Android
 [[step]]
 id = "termux_start"
 at = "after:iphone_away"
 role = "sender"
 do = "start"
-args = { name = "Termux", cols = 42, rows = 50, title = "Termux" }
+args = { name = "Termux", cols = 60, rows = 14, title = "Termux", chrome = "phone" }
 expect = ["page('sender').sender.Termux.running"]
 timeout = "20s"
 
@@ -474,7 +529,7 @@ id = "termux_open"
 at = "after:termux_start"
 role = "terminal:Termux"
 do = "open"
-args = { viewport = [412, 915] }
+args = { viewport = [915, 412] }
 
 [[step]]
 id = "termux_shown"
@@ -484,8 +539,8 @@ role = "terminal:Termux"
 do = "hold"
 args = { seconds = 6 }
 chapter = "Android"
-card = { title = "Android", subtitle = "Termux in the background, the dashboard in front" }
-caption = "On Android the sender runs in Termux, and termux-wake-lock keeps it running in the background"
+card = { title = "Android", subtitle = "Termux behind, the dashboard in front" }
+caption = "On Android the sender runs in Termux, kept awake by termux-wake-lock"
 focus = ["terminal:Termux"]
 
 [[step]]
@@ -493,148 +548,49 @@ id = "android_open"
 at = "after:termux_shown"
 role = "dashboard:Android"
 do = "open"
-args = { service = "dash:Termux", viewport = [412, 915] }
-expect = ["page('dashboard:Android').status == 'live'"]
-timeout = "20s"
-
-[[step]]
-id = "android_shown"
-at = "after:android_open"
-role = "dashboard:Android"
-do = "hold"
-args = { seconds = 8 }
-caption = "In front the phone's browser shows the dashboard of the sender behind it"
-focus = ["dashboard:Android", "terminal:Termux"]
-
-[[step]]
-id = "android_awake"
-at = "after:android_shown"
-role = "dashboard:Android"
-do = "hold"
-args = { seconds = 6 }
-caption = "While data comes in, the dashboard keeps the phone's screen on"
-focus = ["dashboard:Android", "terminal:Termux"]
+args = { service = "dash:Termux", viewport = [915, 412], mobile = true }
+expect = ["page('dashboard:Android').chips.rc == 'Race Control: Live'"]
+timeout = "30s"
 
 [[step]]
 id = "android_simple"
 shot = "sender-android"
-at = "after:android_awake"
+at = "after:android_open"
 role = "dashboard:Android"
 do = "view"
 args = { view = "simple" }
 expect = ["page('dashboard:Android').view == 'simple'"]
-caption = "On a phone screen Simple is the view to read while driving"
+caption = "The phone's browser shows the dashboard in front of Termux"
 focus = ["dashboard:Android", "terminal:Termux"]
 
 [[step]]
+id = "android_awake"
+at = "after:android_simple"
+role = "dashboard:Android"
+do = "hold"
+args = { seconds = 5 }
+caption = "While data comes in, the dashboard keeps the screen on"
+focus = ["dashboard:Android"]
+
+[[step]]
 id = "android_away"
-at = "after:android_simple+3s"
+at = "after:android_awake"
 role = "dashboard:Android"
 do = "close"
 
 [[step]]
-id = "termux_quit"
-at = "after:android_away"
-role = "sender"
-do = "keys"
-args = { name = "Termux", text = "\u0003" }
-
-[[step]]
-id = "termux_stop"
-at = "after:termux_quit+1s"
-role = "sender"
-do = "stop"
-args = { name = "Termux" }
-
-[[step]]
 id = "termux_away"
-at = "after:termux_stop"
+at = "after:android_away"
 role = "terminal:Termux"
 do = "close"
 
-# 7. Keep other apps
-[[step]]
-id = "sink"
-at = "after:termux_away"
-role = "sender"
-do = "sink"
-args = { name = "SimHub", cols = 60, rows = 18, title = "SimHub" }
-
-[[step]]
-id = "fwd_start"
-at = "after:sink"
-role = "sender"
-do = "start"
-args = { name = "PC", forward = true, title = "Terminal" }
-expect = ["page('sender').sender.PC.running"]
-timeout = "20s"
-
-[[step]]
-id = "fwd_open"
-at = "after:fwd_start"
-role = "terminal:PC"
-do = "open"
-args = { viewport = [1280, 800] }
-
-[[step]]
-id = "simhub_open"
-at = "after:fwd_open"
-role = "terminal:SimHub"
-do = "open"
-args = { viewport = [960, 540] }
-
-[[step]]
-id = "fwd_shown"
-at = "after:simhub_open"
-role = "terminal:PC"
-do = "hold"
-args = { seconds = 6 }
-expect = ["page('sender').sink.SimHub.received > 0"]
-timeout = "20s"
-chapter = "Keep other apps"
-card = { title = "Keep other apps", subtitle = "--forward to SimHub" }
-caption = "With --forward the sender passes every packet on to another app, such as SimHub on the same PC"
-focus = ["terminal:PC", "terminal:SimHub"]
-
-[[step]]
-id = "simhub_shown"
-shot = "sender-simhub"
-at = "after:fwd_shown"
-role = "terminal:SimHub"
-do = "hold"
-args = { seconds = 6 }
-caption = "Here a stand-in for SimHub counts the packets it gets while the upload goes on"
-focus = ["terminal:SimHub", "terminal:PC"]
-
-[[step]]
-id = "simhub_more"
-shot = "sender-forward"
-at = "after:simhub_shown"
-role = "terminal:PC"
-do = "hold"
-args = { seconds = 6 }
-caption = "Any app that reads GT7 packets can sit at the other end, on this PC or another one"
-focus = ["terminal:PC", "terminal:SimHub"]
-
-[[step]]
-id = "fwd_away"
-at = "after:simhub_more"
-role = "terminal:SimHub"
-do = "close"
-
-[[step]]
-id = "pc_hidden"
-at = "after:fwd_away"
-role = "terminal:PC"
-do = "close"
-
-# 8. Practice without an event
+# 11. Practice without an event (the Termux sender keeps uploading in the background)
 [[step]]
 id = "practice_start"
-at = "after:pc_hidden"
+at = "after:termux_away"
 role = "sender"
 do = "start"
-args = { name = "Practice", mode = "practice", title = "Terminal" }
+args = { name = "Practice", mode = "practice", title = "Terminal", cols = 90, rows = 10 }
 expect = ["page('sender').sender.Practice.running"]
 timeout = "20s"
 
@@ -651,10 +607,10 @@ shot = "sender-practice"
 at = "after:practice_open"
 role = "terminal:Practice"
 do = "hold"
-args = { seconds = 6 }
-chapter = "Practice without an event"
-card = { title = "Practice without an event", subtitle = "The dashboard alone, no upload" }
-caption = "Without --url and --code the sender runs for practice and says so: no upload"
+args = { seconds = 5 }
+chapter = "Practice"
+card = { title = "Practice without an event", subtitle = "The dashboard alone, nothing uploaded" }
+caption = "Without --url and --code the sender runs for practice"
 focus = ["terminal:Practice"]
 
 [[step]]
@@ -663,7 +619,7 @@ at = "after:practice_shown"
 role = "dashboard:Practice"
 do = "open"
 args = { viewport = [1280, 800] }
-expect = ["page('dashboard:Practice').status == 'live'"]
+expect = ["page('dashboard:Practice').chips.rc == 'Practice: nothing is uploaded'"]
 timeout = "20s"
 
 [[step]]
@@ -672,9 +628,9 @@ shot = "sender-practice-dash"
 at = "after:practice_dash"
 role = "dashboard:Practice"
 do = "hold"
-args = { seconds = 8 }
-caption = "The dashboard works the same for a practice session or a lap alone"
-focus = ["dashboard:Practice", "terminal:Practice"]
+args = { seconds = 6 }
+caption = "In practice the status bar says that nothing is uploaded"
+focus = ["dashboard:Practice"]
 
 [[step]]
 id = "practice_dash_away"
@@ -697,21 +653,12 @@ do = "stop"
 args = { name = "Practice" }
 
 [[step]]
-id = "practice_end"
-at = "after:practice_stop"
-role = "terminal:Practice"
-do = "hold"
-args = { seconds = 5 }
-caption = "Practice ends with Ctrl+C too; nothing of it reached the relay"
-focus = ["terminal:Practice"]
-
-[[step]]
 id = "practice_away"
-at = "after:practice_end"
+at = "after:practice_stop"
 role = "terminal:Practice"
 do = "close"
 
-# 9. On the broadcast
+# 12. On the broadcast
 [[step]]
 id = "tower_on"
 at = "after:practice_away"
@@ -735,11 +682,12 @@ at = "after:tower_open"
 role = "api"
 do = "get"
 args = { path = "/drivers/race" }
-expect = ["row(race.entries, 'entry', 'Falcon Engineering #66').driver == 'Driver 66-1'"]
+expect = ["row(race.entries, 'entry', 'Falcon Engineering #66').driver == 'Driver 66-1'",
+          "row(race.entries, 'entry', 'Falcon Engineering #66').laps > 0"]
 timeout = "30s"
 chapter = "On the broadcast"
 card = { title = "On the broadcast", subtitle = "The tower and the public timing" }
-caption = "On the broadcast the timing tower shows the driver's car among the field, from the uploaded laps"
+caption = "The broadcast tower counts the driver's laps among the field"
 focus = ["page:tower"]
 
 [[step]]
@@ -757,7 +705,7 @@ do = "read"
 args = { cars = 6 }
 expect = ["len(having(page('viewer').rows, 'Falcon Engineering')) == 1"]
 timeout = "90s"
-caption = "The league's public timing page lists the driver too, a little delayed"
+caption = "The league's public timing lists the driver too, a little delayed"
 focus = ["viewer", "page:tower"]
 
 [[step]]
@@ -766,7 +714,7 @@ at = "after:timing_shown"
 role = "viewer"
 do = "hold"
 args = { seconds = 6 }
-caption = "One sender on the driver's side feeds the dashboard, the broadcast and the timing"
+caption = "One sender feeds the dashboard, the broadcast and the timing"
 focus = ["viewer", "page:tower"]
 
 [[step]]

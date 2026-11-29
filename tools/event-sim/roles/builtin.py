@@ -243,7 +243,8 @@ def service_url(base, path):
 @register
 class PageRole(Role):
     """A page in its own browser context: `open` (service, path, optional `as` for a
-    console token, `wait_for` a selector, `viewport` [width, height] on the first open),
+    console token, `wait_for` a selector, `viewport` [width, height] and `mobile` (a phone's
+    touch browser, without a desktop scrollbar) on the first open),
     `close` (ends the page and its recording until the next `open`). A script error on the page is a hard finding
     when the role closes, a failed resource load a soft one. Without Playwright, `open`
     is skipped. A screenshot blacks out the invite and timing links of any page."""
@@ -330,8 +331,13 @@ class PageRole(Role):
                 if not (isinstance(size, list) and len(size) == 2 and all(type(v) is int and v > 0 for v in size)):
                     raise StepError(f"open: viewport is [width, height], not {size!r}")
                 self.viewport = {"width": size[0], "height": size[1]}
+            mobile = args.get("mobile", False)
+            if type(mobile) is not bool:
+                raise StepError(f"open: mobile is true or false, not {mobile!r}")
             rec = getattr(self.ctx, "recorder", None)
-            options = rec.context_options(self.name, self.viewport) if rec else {}
+            options = dict(rec.context_options(self.name, self.viewport)) if rec else {}
+            if mobile:
+                options.update(is_mobile=True, has_touch=True)
             self.context = browser.new_context(viewport=dict(self.viewport), **options)
             self.context.add_init_script(LONG_TASK_OBSERVER)
             for script in rec.init_scripts() if rec else ():
