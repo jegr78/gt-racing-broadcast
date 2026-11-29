@@ -103,6 +103,7 @@ DASH_STRIDE = 3           # about 20 Hz of GT7's 60
 DASH_STRIDE_BUSY = 12     # while the upload queue holds more than one batch
 DASH_CONNECTIONS = 8      # handler threads at once; more connections are closed at once
 DASH_PER_CLIENT = 2       # so one device on the LAN cannot lock out the driver's browser
+DASH_LOCAL_SLOTS = 2      # of DASH_CONNECTIONS, kept for this device's own browser
 DASH_REQUEST_S = 3.0      # whole-request deadline, so a slow drip cannot hold a slot
 RC_POLL_S = 10.0          # how often the dashboard asks the relay for Race Control's answer
 LOST_S = 10.0             # no packet for this long reads "PlayStation lost" in the terminal
@@ -3038,7 +3039,7 @@ class DashboardServer(http.server.ThreadingHTTPServer):
     def __init__(self, feed, host="127.0.0.1", port=DASH_PORT, token=None, address=None):
         self.feed, self.token, self.address = feed, token, address
         self._slots = threading.BoundedSemaphore(DASH_CONNECTIONS)
-        self._clients, self._clients_lock = {}, threading.Lock()
+        self._clients, self._clients_lock, self._remote = {}, threading.Lock(), 0
         super().__init__((host, port), _DashboardHandler)
         self._thread = None
 
@@ -3047,9 +3048,13 @@ class DashboardServer(http.server.ThreadingHTTPServer):
         host = client_address[0]
         capped = host != "::1" and not host.startswith("127.")    # loopback: the driver's own browser
         with self._clients_lock:
-            if (capped and self._clients.get(host, 0) >= DASH_PER_CLIENT) or not self._slots.acquire(blocking=False):
+            if capped and (self._clients.get(host, 0) >= DASH_PER_CLIENT
+                           or self._remote >= DASH_CONNECTIONS - DASH_LOCAL_SLOTS):
+                return False
+            if not self._slots.acquire(blocking=False):
                 return False
             self._clients[host] = self._clients.get(host, 0) + 1
+            self._remote += capped
             return True
 
     def _leave(self, client_address):
@@ -3058,6 +3063,7 @@ class DashboardServer(http.server.ThreadingHTTPServer):
             self._clients[host] -= 1
             if not self._clients[host]:
                 del self._clients[host]
+            self._remote -= host != "::1" and not host.startswith("127.")
             self._slots.release()
 
     def process_request(self, request, client_address):

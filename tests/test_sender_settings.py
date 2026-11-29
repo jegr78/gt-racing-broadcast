@@ -415,6 +415,23 @@ def t_a_bad_settings_body_is_refused_in_plain_words():
 
 # --- settings: apply, save, precedence ------------------------------------------------------
 
+def t_devices_on_the_network_never_take_the_drivers_own_browser_slots():
+    server = snd.DashboardServer(snd.DashboardFeed(base._Queue(0)), port=0)
+    try:
+        taken = 0
+        for n in range(10, 30):
+            for _ in range(snd.DASH_PER_CLIENT):
+                taken += server._admit(("192.0.2.%d" % n, 40000))
+        assert taken == snd.DASH_CONNECTIONS - snd.DASH_LOCAL_SLOTS, \
+            "devices on the network share what the driver's browser leaves them: %d" % taken
+        assert all(server._admit(("127.0.0.1", 40000)) for _ in range(snd.DASH_LOCAL_SLOTS)), \
+            "the driver's own browser still gets its slots"
+        server._leave(("192.0.2.10", 40000))
+        assert server._admit(("192.0.2.99", 40000)), "a slot a device gives back serves the next one"
+    finally:
+        server.server_close()
+
+
 def t_the_network_dashboard_opens_and_closes_its_socket_at_runtime():
     dash = snd.Dashboard(snd.DashboardFeed(base._Queue(0)), port=0)
     try:

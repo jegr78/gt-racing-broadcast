@@ -1978,10 +1978,11 @@ def _answers(url):
 def t_idle_connections_beyond_the_cap_are_closed_at_once():
     server, url = _serving()
     addr = ("127.0.0.1", server.server_address[1])
-    others = [("192.0.2.%d" % i, 0) for i in range(1, snd.DASH_CONNECTIONS)]
+    others = [("192.0.2.%d" % i, 0) for i in range(1, snd.DASH_CONNECTIONS - snd.DASH_LOCAL_SLOTS + 1)]
+    others += [("127.0.0.1", 0)] * (snd.DASH_LOCAL_SLOTS - 1)
     idle = None
     try:
-        assert all(server._admit(a) for a in others), "other devices take their slots"
+        assert all(server._admit(a) for a in others), "other devices and this one take their slots"
         idle = socket.create_connection(addr, timeout=5)
         assert _refused_at_once(addr), f"connection {snd.DASH_CONNECTIONS + 1} must be closed at once"
         idle.close()
