@@ -341,8 +341,24 @@ def t_keys_reach_the_sender_and_an_unasked_exit_is_a_hard_finding():
     assert [s for s, _t in left] == ["hard"] and "Lost" in left[0][1], left
 
 
+def t_a_terminal_that_ended_unasked_is_a_hard_finding_also_when_a_new_one_replaces_it():
+    if not POSIX:
+        print("skip: no pty on Windows")
+        return
+    _ctx, role = role_with()
+    try:
+        role.do("ps5", {})
+        role.do("start", {"name": "Lost", "mode": "practice"})
+        lost = role.terms["Lost"].page.proc
+        lost.kill()
+        lost.wait(5)
+        role.do("start", {"name": "Lost", "mode": "practice"})
+    finally:
+        left = role.close()
+    assert [s for s, _t in left] == ["hard"] and "'Lost' ended early" in left[0][1], \
+        f"the replaced terminal's unasked exit is still reported: {left}"
 
-def t_a_replay_can_start_inside_the_session():
+
     packets = [(0.0, b"a"), (5.0, b"b"), (12.5, b"c")]
     assert sender.replay_from(packets, 5) == [(0.0, b"b"), (7.5, b"c")], "the replay starts at from_s"
     assert sender.replay_from(packets, 0) is packets, "no offset keeps the replay"

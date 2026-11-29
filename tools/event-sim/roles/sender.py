@@ -206,6 +206,7 @@ class SenderRole(Role):
         self.ps5 = None
         self.source = None
         self.terms = {}
+        self.early = []     # hard findings of terminals replaced after an unasked exit
 
     # -- checks before anything runs ------------------------------------------------
     def _name(self, args):
@@ -264,6 +265,7 @@ class SenderRole(Role):
     def _spawn(self, name, kind, argv, args, size, **extra):
         old = self.terms.pop(name, None)
         if old is not None:
+            self.early += self._ended_early(name, old)
             self._end(name, old)
         page = terminal.TerminalPage(argv, str(args.get("title") or name), *size)
         page.screen = _Transcript(*size)
@@ -409,6 +411,13 @@ class SenderRole(Role):
         except (ProcessLookupError, PermissionError):
             pass   # the session has already ended
 
+    @staticmethod
+    def _ended_early(name, term):
+        proc = term.page.proc
+        if term.asked or proc is None or proc.poll() is None:
+            return []
+        return [("hard", f"the {term.kind} {name!r} ended early with exit code {proc.returncode}")]
+
     def _end(self, name, term):
         if term.rx is not None and self.ps5 is not None:
             self.ps5.remove(term.rx)
@@ -431,11 +440,9 @@ class SenderRole(Role):
         return out
 
     def close(self):
-        out = []
+        out, self.early = self.early, []
         for name, term in list(self.terms.items()):
-            proc = term.page.proc
-            if not term.asked and proc is not None and proc.poll() is not None:
-                out.append(("hard", f"the {term.kind} {name!r} ended early with exit code {proc.returncode}"))
+            out += self._ended_early(name, term)
             try:
                 self._end(name, term)
             except Exception as exc:  # noqa: BLE001  the other terminals still close
