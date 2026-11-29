@@ -182,6 +182,18 @@ def t_preview_comment_lists_the_sender_assets():
         assert asset in step, f"the PR comment must link {asset}"
 
 
+def t_ci_runs_the_film_stage_page_with_playwright_and_ffmpeg_required():
+    steps = _workflow_steps("ci.yml")
+    names = [re.match(r"\s*- (?:name|uses):\s*(.*)", b).group(1) for b in steps]
+    stage = next((i for i, b in enumerate(steps) if "run: python tests/test_event_video.py" in b), None)
+    assert stage is not None, "a CI step runs tests/test_event_video.py after the Playwright install"
+    assert 'EVENT_VIDEO_REQUIRE_STAGE: "1"' in steps[stage], "a missing Playwright or ffmpeg fails that step"
+    playwright = next(i for i, n in enumerate(names) if n.startswith("Install Playwright"))
+    ffmpeg = [i for i, b in enumerate(steps) if re.search(r"^\s+packages:\s*ffmpeg\s*$", b, re.M)]
+    assert playwright < stage and any(playwright < i < stage for i in ffmpeg), \
+        f"Playwright and ffmpeg install in the same job before the stage step: {names[playwright:stage + 1]}"
+
+
 if __name__ == "__main__":
     for name, fn in sorted(globals().items()):
         if name.startswith("t_") and callable(fn):

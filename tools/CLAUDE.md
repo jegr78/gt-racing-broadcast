@@ -1157,6 +1157,9 @@ python3 tools/build-event-video.py DIR [--music TRACK]... [--workers N] [--from 
   `event-video` job. It records `smoke` with `--obs sim` and renders its first five
   seconds, then uploads the part, `chapters.txt`, `captions.vtt`, the timeline and the
   report. `tests/test_event_sim_workflow.py` pins that job.
+- Stage page tests: the ones in `tests/test_event_video.py` need Playwright and ffmpeg and
+  skip without them. CI's `visual` job runs the file with `EVENT_VIDEO_REQUIRE_STAGE=1`,
+  which turns a skip into a failure.
 
 ## Driver replay (`tools/driver-replay.py`, #1115)
 

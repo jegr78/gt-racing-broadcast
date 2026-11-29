@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """The event walkthrough film's renderer (#1312): pace and focus rules, the frame plan,
-the stage layout, chapters.txt and captions.vtt, and the render commands. No video, no
-ffmpeg run; the stage page renders only where Playwright is installed.
+the stage layout, chapters.txt and captions.vtt, and the render commands. The stage page
+renders only where Playwright and ffmpeg are installed; EVENT_VIDEO_REQUIRE_STAGE=1 makes
+their absence a failure.
 Run: python3 tests/test_event_video.py"""
 import contextlib
 import importlib.util
@@ -999,13 +1000,43 @@ def t_a_single_view_comes_forward_over_the_dimmed_stage():
     assert fs[i]["moving"] and fs[i]["front"] == "producer", "the view in front stays on top while it eases out"
 
 
+def _missing(what):
+    assert not os.environ.get("EVENT_VIDEO_REQUIRE_STAGE"), f"this CI job installs {what}"
+    print(f"  ({what} unavailable; the stage page renders on the maintainer machine)")
+
+
 def _playwright():
     try:
         from playwright.sync_api import sync_playwright
     except ImportError:
-        print("  (Playwright unavailable; the stage page renders on the maintainer machine)")
+        _missing("Playwright")
         return None
     return sync_playwright
+
+
+def _has_ffmpeg():
+    if shutil.which("ffmpeg") is None:
+        _missing("ffmpeg")
+        return False
+    return True
+
+
+@contextlib.contextmanager
+def _served_video():
+    """A loopback server for the stage page with one tiny all-keyframe VP8 video at /media/0.webm."""
+    with tempfile.TemporaryDirectory() as tmp:
+        subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=size=320x200:rate=30:duration=2",
+                        "-c:v", "libvpx", "-g", "1", "-b:v", "1M", os.path.join(tmp, "0.webm")], check=True,
+                       errors="replace", text=True)
+        httpd, url = fr.serve(tmp)
+        try:
+            yield url
+        finally:
+            fr.stop(httpd)
+
+
+def _every_recording(p, url):
+    return {n: url + "/media/0.webm" for n in range(len(p.recordings))}
 
 
 def _stage(pw, url):
@@ -1019,15 +1050,14 @@ def _stage(pw, url):
 
 def t_the_stage_page_lays_out_a_frame_without_overlap():
     sync_playwright = _playwright()
-    if sync_playwright is None:
+    if sync_playwright is None or not _has_ffmpeg():
         return
-    p = fp.Plan(timeline(), available=set())
+    p = fp.Plan(timeline())
     states = [p.frame(0), _at(p, 2.0), _at(p, 61.0), _at(p, 101.0), _at(p, 66.0)]
-    url = "file://" + os.path.join(VIDEO, "stage.html").replace(os.sep, "/")
-    with sync_playwright() as pw:
-        browser, page, errors = _stage(pw, url)
+    with _served_video() as url, sync_playwright() as pw:
+        browser, page, errors = _stage(pw, url + "/stage/stage.html")
         try:
-            page.evaluate("cfg => setup(cfg)", p.stage_config({}))
+            page.evaluate("cfg => setup(cfg)", p.stage_config(_every_recording(p, url)))
             for state in states:
                 done = page.evaluate("s => setFrame(s)", state)
                 assert done["ok"], done
@@ -1051,9 +1081,14 @@ def t_the_stage_page_lays_out_a_frame_without_overlap():
                         f"the tab of {v} covers a picture: {t}"
                 if state["front"]:
                     x, y, w, h = state["rects"][state["front"]][:4]
-                    top = page.evaluate("([x, y]) => document.elementFromPoint(x, y).closest('.view').dataset.view",
-                                        [x + w / 2, y + h / 2])
-                    assert top == state["front"], f"{state['front']} lies over the stage, not {top}"
+                    under = [(max(x, a), max(y, b), min(x + w, a + c), min(y + h, b + d))
+                             for v, (a, b, c, d, o, _tab) in state["rects"].items() if v != state["front"] and o > 0]
+                    points = [[x + w / 2, y + h / 2]] + [[(a + c) / 2, (b + d) / 2] for a, b, c, d in under
+                                                         if a < c and b < d]
+                    assert len(points) > 1, f"{state['front']} stands over another view at {state['t']}"
+                    tops = page.evaluate("pts => pts.map(([x, y]) =>"
+                                         " document.elementFromPoint(x, y).closest('.view').dataset.view)", points)
+                    assert set(tops) == {state["front"]}, f"{state['front']} lies over the stage, not {tops}"
                 assert (state["caption"] or "") in text
             assert not errors, errors
         finally:
@@ -1086,18 +1121,21 @@ def t_a_long_caption_shrinks_or_wraps_and_is_never_cut():
 
 def t_the_stage_page_lays_a_card_out_inside_the_canvas_over_everything():
     sync_playwright = _playwright()
-    if sync_playwright is None:
+    if sync_playwright is None or not _has_ffmpeg():
         return
     tl = cards_timeline()
     tl.update(intro={"title": "GT Racing Broadcast", "subtitle": "An endurance event from qualifying to the flag"},
               outro={"title": "GT Racing Broadcast", "subtitle": "Setup and handbooks: the project wiki on GitHub"})
-    p = fp.Plan(tl, available=set())
+    p = fp.Plan(tl)
     a, n, _ = _card_spans(p)[-1]
-    url = "file://" + os.path.join(VIDEO, "stage.html").replace(os.sep, "/")
-    with sync_playwright() as pw:
-        browser, page, errors = _stage(pw, url)
+    before = p.frame(a - 1)
+    shown = [(x + w / 2, y + h / 2) for x, y, w, h, o, _tab in before["rects"].values() if o > 0]
+    with _served_video() as url, sync_playwright() as pw:
+        browser, page, errors = _stage(pw, url + "/stage/stage.html")
         try:
-            page.evaluate("cfg => setup(cfg)", p.stage_config({}))
+            page.evaluate("cfg => setup(cfg)", p.stage_config(_every_recording(p, url)))
+            done = page.evaluate("s => setFrame(s)", before)
+            assert done["ok"] and shown, f"the stage shows views before the card: {done}"
             for i in (a, a + n // 2):
                 state = p.frame(i)
                 done = page.evaluate("s => setFrame(s)", state)
@@ -1109,8 +1147,8 @@ def t_the_stage_page_lays_a_card_out_inside_the_canvas_over_everything():
                     assert _inside(rect) and rect[3] < 300, f"{text!r} lies inside the canvas on one line: {rect}"
                     assert abs(opacity - state["card"]["opacity"]) < 1e-3, f"{text!r} fades with the card: {opacity}"
                 assert [t[0] for t in texts] == [state["card"]["title"], state["card"]["subtitle"]], texts
-                hit = page.evaluate("() => [[40, 40], [1280, 1380], [2520, 720]].map(([x, y]) =>"
-                                    " document.elementFromPoint(x, y).closest('#card') !== null)")
+                hit = page.evaluate("pts => pts.map(([x, y]) => document.elementFromPoint(x, y).closest('#card') !== null)",
+                                    [[40, 40], [1280, 1380], [2520, 720], *shown])
                 assert all(hit), f"the card covers the whole stage, no picture behind it: {hit}"
             page.evaluate("s => setFrame(s)", p.frame(a - 1))
             assert page.evaluate("() => getComputedStyle(document.querySelector('#card')).display") == "none", \
@@ -1127,37 +1165,26 @@ def _one_view_timeline():
 
 def t_the_stage_page_seeks_a_real_video_and_reports_a_broken_one():
     sync_playwright = _playwright()
-    if sync_playwright is None:
+    if sync_playwright is None or not _has_ffmpeg():
         return
-    if shutil.which("ffmpeg") is None:
-        print("  (no ffmpeg; the real-video stage check runs on the maintainer machine)")
-        return
-    with tempfile.TemporaryDirectory() as tmp:
-        subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=size=320x200:rate=30:duration=2",
-                        "-c:v", "libvpx", "-g", "1", "-b:v", "1M", os.path.join(tmp, "0.webm")], check=True,
-                       errors="replace", text=True)
-        p = fp.Plan(_one_view_timeline(), available={0})
-        state = _at(p, 1.0)
-        httpd, url = fr.serve(tmp)
+    p = fp.Plan(_one_view_timeline(), available={0})
+    state = _at(p, 1.0)
+    with _served_video() as url, sync_playwright() as pw:
+        browser, page, errors = _stage(pw, url + "/stage/stage.html")
         try:
-            with sync_playwright() as pw:
-                browser, page, errors = _stage(pw, url + "/stage/stage.html")
-                try:
-                    page.evaluate("cfg => setup(cfg)", p.stage_config({0: url + "/media/0.webm"}))
-                    done = page.evaluate("s => setFrame(s)", state)
-                    assert done["ok"], done
-                    at = page.evaluate("() => document.querySelector('.view video').currentTime")
-                    assert abs(at - state["sources"]["director"][1]) < 0.05, f"the video stands at {at}"
-                    page2 = browser.new_page(viewport={"width": fp.CANVAS[0], "height": fp.CANVAS[1]})
-                    page2.goto(url + "/stage/stage.html")
-                    page2.evaluate("cfg => setup(cfg)", p.stage_config({0: url + "/media/missing.webm"}))
-                    bad = page2.evaluate("s => setFrame(s)", state)
-                    assert not bad["ok"] and any("director" in x for x in bad["problems"]), bad
-                    assert not errors, errors
-                finally:
-                    browser.close()
+            page.evaluate("cfg => setup(cfg)", p.stage_config({0: url + "/media/0.webm"}))
+            done = page.evaluate("s => setFrame(s)", state)
+            assert done["ok"], done
+            at = page.evaluate("() => document.querySelector('.view video').currentTime")
+            assert abs(at - state["sources"]["director"][1]) < 0.05, f"the video stands at {at}"
+            page2 = browser.new_page(viewport={"width": fp.CANVAS[0], "height": fp.CANVAS[1]})
+            page2.goto(url + "/stage/stage.html")
+            page2.evaluate("cfg => setup(cfg)", p.stage_config({0: url + "/media/missing.webm"}))
+            bad = page2.evaluate("s => setFrame(s)", state)
+            assert not bad["ok"] and any("director" in x for x in bad["problems"]), bad
+            assert not errors, errors
         finally:
-            fr.stop(httpd)
+            browser.close()
 
 
 # render
