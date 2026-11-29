@@ -56,7 +56,7 @@ def replay_source(args, event, env):
 def sender_argv(ps5_port, rx_port, dash_port, url=None, code=None, tui=False, lan=False,
                 forward=None, units=None, check=False):
     argv = [sys.executable, SENDER, "--console", "127.0.0.1", "--bind", "127.0.0.1",
-            "--receive-port", str(rx_port), "--console-port", str(ps5_port)]
+            "--receive-port", str(rx_port), "--console-port", str(ps5_port), "--no-browser"]
     if dash_port is not None:
         argv += ["--dashboard-port", str(dash_port)]
     if url:

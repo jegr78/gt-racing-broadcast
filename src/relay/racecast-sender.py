@@ -27,7 +27,13 @@ read from the packets on this device only; nothing of it goes to the relay.
   --dashboard-lan   serve it to a phone or tablet on the network; the URL carries a token
   --dashboard-port  another port for the page
   --no-dashboard    serve no page
+  --no-browser      do not open the page in the browser at start
 Without --url and --code the sender runs the dashboard alone, for practice.
+
+The page's settings (network dashboard, speed unit, apps to send to) are saved in
+racecast-sender-settings.json in this user's config directory; a switch on the command line
+wins for its run. The terminal prints a few plain lines, --verbose every message; the page's
+Log shows them all.
 
 A firewall that filters inbound UDP must allow 33740, or the --listen port when
 another device forwards to it with --bind 0.0.0.0. The console sends from a port of
@@ -55,6 +61,7 @@ import socket
 import socketserver
 import ssl
 import struct
+import subprocess
 import sys
 import threading
 import time
@@ -63,6 +70,7 @@ import unicodedata
 import urllib.error
 import urllib.parse
 import urllib.request
+import webbrowser
 
 VERSION = "1"
 MAGIC = b"RCT1"
@@ -95,6 +103,15 @@ DASH_STRIDE_BUSY = 12     # while the upload queue holds more than one batch
 DASH_CONNECTIONS = 8      # handler threads at once; more connections are closed at once
 DASH_PER_CLIENT = 2       # so one device on the LAN cannot lock out the driver's browser
 DASH_REQUEST_S = 3.0      # whole-request deadline, so a slow drip cannot hold a slot
+RC_POLL_S = 10.0          # how often the dashboard asks the relay for Race Control's answer
+LOST_S = 10.0             # no packet for this long reads "PlayStation lost" in the terminal
+LOG_LINES = 200
+SETTINGS_FILE = "racecast-sender-settings.json"
+SETTINGS_BODY = 4096
+MAX_FORWARD = 8
+UNITS = ("metric", "imperial")
+RC_STATES = ("pending", "approved", "receiving", "quiet", "rejected", "disconnected", "dropped")
+SWAP_TRIES = 20           # Windows frees an exclusive port once the last connection on it closes
 ROUTE_PROBE = "192.0.2.1"   # TEST-NET-1: picks the default-route interface, never contacted
 NAME = re.compile(r"[A-Za-z0-9 _.\-]{1,32}\Z")   # the relay accepts these names only
 
@@ -1540,7 +1557,7 @@ def _reason(exc):
 
 
 class Connection:
-    """One kept-open connection to the relay, called like urllib's urlopen for a POST.
+    """One kept-open connection to the relay, called like urllib's urlopen.
     Never follows a redirect: a reply of 300 or more raises HTTPError. After an error
     the next call connects again. A post on a reused connection that the relay closed
     in the meantime goes out once more on a new one; a timeout is never repeated."""
@@ -1601,7 +1618,7 @@ class Connection:
                 if self._conn is None:
                     self._conn = self._new(url.scheme, url.hostname, url.port, timeout)
                 try:
-                    self._conn.request("POST", path, body=req.data, headers=dict(req.header_items()))
+                    self._conn.request(req.get_method(), path, body=req.data, headers=dict(req.header_items()))
                     resp = self._conn.getresponse()
                     body = resp.read()
                 except self._CLOSED:
@@ -1636,17 +1653,60 @@ def flush(up, poster, wait=10.0):
 _say_sink = None          # the running Tui, which shows the status lines on its message row
 
 
+class Output:
+    """The sender's messages. Each one goes to the Log; the terminal prints the plain lines and,
+    when verbose, the details too."""
+
+    def __init__(self, verbose=True, stream=None):
+        self.verbose, self._stream = verbose, stream
+        self._lines = collections.deque(maxlen=LOG_LINES)
+        self._lock = threading.Lock()
+
+    def _keep(self, line):
+        with self._lock:
+            self._lines.append({"t": time.time(), "text": line})
+
+    def _print(self, line):
+        line = time.strftime("%H:%M:%S ") + line
+        if _say_sink is None or not _say_sink.message(line):
+            print(line, file=self._stream or sys.stdout, flush=True)
+
+    def say(self, line):
+        self._keep(line)
+        if self.verbose:
+            self._print(line)
+
+    def tell(self, line):
+        self._keep(line)
+        self._print(line)
+
+    def lines(self):
+        with self._lock:
+            return list(self._lines)
+
+
+_out = Output()
+
+
 def _say(line):
-    line = time.strftime("%H:%M:%S ") + line
-    if _say_sink is None or not _say_sink.message(line):
-        print(line, flush=True)
+    """A detail: in the Log, and in the terminal with --verbose."""
+    _out.say(line)
+
+
+def _tell(line):
+    """A plain line for the driver: in the Log and always in the terminal."""
+    _out.tell(line)
+
+
+def _quiet(_line):
+    pass
 
 
 class Uploader:
     """Posts queued packets to the relay at the rate it asks for. Thread-safe."""
 
     def __init__(self, url, key=None, name=None, rate_hz=20.0, opener=None, say=_say,
-                 clock=time.monotonic, code=None):
+                 clock=time.monotonic, code=None, tell=_quiet):
         if code:
             self.url, self._auth = url, {"X-Driver-Code": code}
         else:
@@ -1654,7 +1714,7 @@ class Uploader:
             self._auth = {"X-Probe-Key": key}
         self.rate_hz = rate_hz
         self._open = opener or Connection()
-        self._say = say
+        self._say, self._tell = say, tell
         self._clock = clock
         self._lock = threading.Lock()
         self._queue = collections.deque()        # (sequence, packet)
@@ -1668,6 +1728,10 @@ class Uploader:
         self._failures = 0                       # consecutive, for the backoff
         self._last_post = clock()
         self.latencies = collections.deque(maxlen=2000)
+        self.last_ok = None                      # clock of the last accepted post
+        self.problem = None                      # the current upload problem in plain words
+        self.ended = None                        # why the relay dropped this code for good
+        self._sending = False
 
     def put(self, packet):
         with self._lock:
@@ -1712,10 +1776,13 @@ class Uploader:
                 self._settle(delivered=True)     # counted as rejected below, not as dropped
                 self._remove_through(last)
                 self.stats["rejected"] += len(batch)
-                return self._failed("the relay refused a batch (400)", wait=1.0 / self.rate_hz)
+                return self._failed("the relay refused a batch (400)", wait=1.0 / self.rate_hz,
+                                    plain="the broadcast refused some data")
             if exc.code == 410:              # this code never works again
-                self._failed(f"the relay answered 410 ({_reason(exc)}). Start the sender again "
+                self.ended = _reason(exc)
+                self._failed(f"the relay answered 410 ({self.ended}). Start the sender again "
                              "with the new code", repeat=True)
+                self._tell("Stopped by the broadcast: " + self.ended)
                 return None
             if exc.code == 423:              # the relay takes nothing before the approval
                 self._settle(delivered=True)
@@ -1724,15 +1791,18 @@ class Uploader:
                 if not self._waiting:
                     self._waiting = True
                     self._say("%s. Trying again every %.0f s" % (_reason(exc), PENDING_WAIT_S))
+                    self._tell("Waiting for Race Control to approve you")
                 return PENDING_WAIT_S
             if exc.code in REFUSED:
                 return self._failed(f"the relay answered {exc.code} ({_reason(exc)}). "
-                                    + REFUSED[exc.code], wait=REFUSED_WAIT_S, repeat=True)
-            return self._failed(f"the relay answered {exc.code}")
+                                    + REFUSED[exc.code], wait=REFUSED_WAIT_S, repeat=True,
+                                    plain="the broadcast refused it. " + REFUSED[exc.code])
+            return self._failed(f"the relay answered {exc.code}", plain="the broadcast answered with an error")
         except (OSError, ValueError, http.client.HTTPException) as exc:
-            return self._failed(f"cannot reach the relay ({exc})")
+            return self._failed(f"cannot reach the relay ({exc})",
+                                plain="cannot reach the broadcast. Check this device's internet connection")
         self.latencies.append(time.perf_counter() - started)
-        self._last_post = self._clock()
+        self._last_post = self.last_ok = self._clock()
         self._settle(delivered=True)
         if last is not None:
             self._remove_through(last)
@@ -1742,9 +1812,14 @@ class Uploader:
         if self._waiting:
             self._waiting = False
             self._say("approved: sending telemetry")
+            self._tell("Approved by Race Control")
         if self._failing_since is not None:
             self._say("upload works again after %.0f s" % (self._clock() - self._failing_since))
-            self._failing_since = None
+            self._failing_since, self.problem = None, None
+            self._tell("Upload works again")
+        if batch and not self._sending:
+            self._sending = True
+            self._tell("Sending your telemetry to the broadcast")
         rate = reply.get("rate_hz") if isinstance(reply, dict) else None
         if isinstance(rate, (int, float)) and 1 <= rate <= 60:
             self.rate_hz = float(rate)
@@ -1794,14 +1869,24 @@ class Uploader:
                 self.stats["dropped"] += self._evicted_inflight
             self._inflight, self._evicted_inflight = None, 0
 
-    def _failed(self, why, wait=None, repeat=False):
+    def _failed(self, why, wait=None, repeat=False, plain=None):
         self._settle(delivered=False)
         self.stats["post_failed"] += 1
         self._failures += 1
         if self._failing_since is None or repeat:
             self._failing_since = self._failing_since or self._clock()
             self._say("upload interrupted: " + why + ("" if repeat else ". Retrying"))
+            if plain is not None and plain != self.problem:
+                self.problem = plain
+                self._tell("Upload problem: " + plain)
         return wait if wait is not None else min(5.0, 0.5 * 2 ** min(self._failures, 4))
+
+    def view(self):
+        """The upload heartbeat for the dashboard's status bar."""
+        now = self._clock()
+        return {"last_ok_s": None if self.last_ok is None else round(now - self.last_ok, 1),
+                "failing_s": None if self._failing_since is None else round(now - self._failing_since, 1),
+                "queued": self.queued()}
 
     def run(self, stop):
         while not stop.is_set():
@@ -1826,6 +1911,64 @@ class NullUploader:
 
     def queued(self):
         return 0
+
+    def view(self):
+        return {"last_ok_s": None, "failing_s": None, "queued": 0}
+
+
+def status_url(ingest_url):
+    """The relay's status route next to a driver ingest URL, or None for any other URL."""
+    parts = urllib.parse.urlsplit(ingest_url)
+    if not parts.path.endswith("/console/drive/ingest"):
+        return None
+    return urllib.parse.urlunsplit(parts._replace(path=parts.path[:-len("ingest")] + "status", query=""))
+
+
+class RaceControlPoll:
+    """Where the driver's registration stands at Race Control, read from the relay as the invite
+    page reads it: one of RC_STATES, or unknown while no answer says."""
+
+    def __init__(self, url, code, uploader, opener=None, clock=time.monotonic):
+        self.url, self._code, self._up = url, code, uploader
+        self._open = opener or Connection()
+        self._clock = clock
+        self._lock = threading.Lock()
+        self._state, self._entry, self._since = "unknown", "", clock()
+
+    def record(self, status, body):
+        """Take one answer: the HTTP status and the JSON body, or None without one."""
+        state = "unknown"
+        if status == 200 and isinstance(body, dict) and body.get("state") in RC_STATES:
+            state = body["state"]
+        elif status == 403 and (self._up.last_ok is None or self._up._failing_since is not None):
+            state = "dropped"        # while uploads work, a 403 is an older relay asking for the link
+        entry = body.get("entry") if isinstance(body, dict) and isinstance(body.get("entry"), str) else None
+        with self._lock:
+            if state != self._state:
+                self._state, self._since = state, self._clock()
+            if entry is not None:
+                self._entry = entry
+
+    def poll_once(self):
+        req = urllib.request.Request(self.url, headers={"User-Agent": USER_AGENT, "X-Driver-Code": self._code})
+        try:
+            with self._open(req, timeout=5) as resp:
+                body = json.loads(resp.read().decode("utf-8"))
+        except urllib.error.HTTPError as exc:
+            self.record(exc.code, None)
+        except (OSError, ValueError, http.client.HTTPException):
+            self.record(0, None)
+        else:
+            self.record(200, body)
+
+    def run(self, stop):
+        while not stop.is_set():
+            self.poll_once()
+            stop.wait(RC_POLL_S)
+
+    def view(self):
+        with self._lock:
+            return {"state": self._state, "entry": self._entry, "since_s": int(self._clock() - self._since)}
 
 
 class DashboardFeed:
@@ -1917,6 +2060,85 @@ def _lan_url(address, port, token):
     return "http://%s:%d/?t=%s" % (address, port, token)
 
 
+def settings_path(platform=None, env=None, home=None):
+    """The settings file in this user's config directory."""
+    platform = sys.platform if platform is None else platform
+    env = os.environ if env is None else env
+    home = os.path.expanduser("~") if home is None else home
+    if platform == "win32":
+        return (env.get("APPDATA") or home + "\\AppData\\Roaming") + "\\racecast\\" + SETTINGS_FILE
+    if platform == "darwin":
+        return home + "/Library/Application Support/racecast/" + SETTINGS_FILE
+    return (env.get("XDG_CONFIG_HOME") or home + "/.config") + "/racecast/" + SETTINGS_FILE
+
+
+def load_settings(path):
+    """The saved settings that are valid, {} without a file; a broken file is named and ignored."""
+    try:
+        with open(path, encoding="utf-8") as fh:
+            doc = json.load(fh)
+        if not isinstance(doc, dict):
+            raise ValueError("not a JSON object")
+    except FileNotFoundError:
+        return {}
+    except (OSError, ValueError) as exc:
+        _say("settings file %s not read: %s" % (path, exc))
+        _tell("Saved settings could not be read, so the sender starts with its defaults")
+        return {}
+    saved = {}
+    if doc.get("units") in UNITS:
+        saved["units"] = doc["units"]
+    if isinstance(doc.get("lan"), bool):
+        saved["lan"] = doc["lan"]
+    if isinstance(doc.get("forward"), list):
+        saved["forward"] = [v for v in doc["forward"] if isinstance(v, str)][:MAX_FORWARD]
+    return saved
+
+
+def save_settings(path, settings):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    part = path + ".part"
+    with open(part, "w", encoding="utf-8") as fh:
+        json.dump({k: settings[k] for k in ("units", "lan", "forward")}, fh)
+    os.replace(part, path)
+
+
+def browser_launch(url, platform=None, env=None, which=shutil.which, machine=None):
+    """How this device opens url: ("termux", argv), ("webbrowser", None), or None where it has no
+    browser, a text browser would take the terminal, or the browser would send the sender to the
+    background (iPhone)."""
+    platform = sys.platform if platform is None else platform
+    env = os.environ if env is None else env
+    if machine is None:
+        machine = os.uname().machine if hasattr(os, "uname") else ""
+    if platform == "ios" or machine.startswith(("iPhone", "iPad")):
+        return None
+    if "com.termux" in env.get("PREFIX", ""):
+        tool = which("termux-open-url")
+        return ("termux", [tool, url]) if tool else None
+    if platform in ("win32", "darwin") or env.get("DISPLAY") or env.get("WAYLAND_DISPLAY"):
+        return ("webbrowser", None)
+    return None
+
+
+def _open_url(url):
+    """Open the dashboard in this device's browser, off the main thread; a failure is a Log line."""
+    how = browser_launch(url)
+    if how is None:
+        return
+
+    def go():
+        try:
+            if how[0] == "termux":
+                subprocess.Popen(how[1], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                 stderr=subprocess.DEVNULL)
+            elif not webbrowser.open(url):
+                _say("no browser opened the dashboard")
+        except Exception as exc:  # noqa: BLE001  # the sender runs on without a browser
+            _say("the browser did not open: %s" % exc)
+    threading.Thread(target=go, name="browser", daemon=True).start()
+
+
 class _DashboardHandler(http.server.BaseHTTPRequestHandler):
     timeout = DASH_REQUEST_S
 
@@ -1949,21 +2171,41 @@ class _DashboardHandler(http.server.BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    def _local(self):
+        """A request from this device's own browser, under a loopback name (no DNS rebinding)."""
+        port = self.server.server_address[1]
+        client = self.client_address[0]
+        return (self.headers.get("Host") in ("127.0.0.1:%d" % port, "localhost:%d" % port)
+                and (client.startswith("127.") or client == "::1"))
+
     def _allowed(self, query):
         server = self.server
-        port = server.server_address[1]
-        client = self.client_address[0]
-        local = (self.headers.get("Host") in ("127.0.0.1:%d" % port, "localhost:%d" % port)
-                 and (client.startswith("127.") or client == "::1"))
+        local = self._local()
         if server.token is None or local:
             return local
         given = (urllib.parse.parse_qs(query).get("t") or [""])[0]
         return hmac.compare_digest(given.encode("utf-8"), server.token.encode("utf-8"))
 
+    def _json(self, value):
+        self._send(200, "application/json", json.dumps(value).encode("utf-8"))
+
+    def _plain(self, status, text):
+        self._send(status, "text/plain; charset=utf-8", text.encode("utf-8"))
+
     def do_GET(self):
         path, _, query = self.path.partition("?")
+        app = self.server.app
         if not self._allowed(query):
             self._send(403, "text/plain; charset=utf-8", b"forbidden")
+        elif app is not None and path == "/status":
+            self._json(app.status())
+        elif app is not None and path == "/log":
+            self._json({"lines": app.log()})
+        elif app is not None and path == "/settings":
+            if self._local():
+                self._json(app.settings_view())
+            else:
+                self._plain(403, "settings change only on the device that runs the sender")
         elif path == "/":
             widgets = "<script>" + TELEMETRY_WIDGETS_JS.replace("</script", "<\\/script") + "</script>"
             page = DASHBOARD_HTML.replace("<!--WIDGETS-->", widgets)
@@ -1974,6 +2216,43 @@ class _DashboardHandler(http.server.BaseHTTPRequestHandler):
         else:
             self._send(404, "text/plain; charset=utf-8", b"not found")
 
+    def _body_length(self):
+        try:
+            return int(self.headers.get("Content-Length") or 0)
+        except ValueError:
+            return -1
+
+    def do_POST(self):
+        path = self.path.partition("?")[0]
+        app, port = self.server.app, self.server.server_address[1]
+        length = self._body_length()
+        body = self.rfile.read(length) if 0 < length <= SETTINGS_BODY else None   # read, so no reset cuts the answer
+        given = (self.headers.get("X-Sender-Token") or "").encode("utf-8", "replace")
+        origin = self.headers.get("Origin")
+        if (app is None or not self._local()
+                or origin not in (None, "http://127.0.0.1:%d" % port, "http://localhost:%d" % port)
+                or not hmac.compare_digest(given, app.run_token.encode("utf-8"))):
+            self._plain(403, "forbidden")
+        elif path != "/settings":
+            self._plain(404, "not found")
+        elif body is None:
+            self._plain(400, "send the settings as a JSON body of up to %d bytes" % SETTINGS_BODY)
+        else:
+            self._settings(body)
+
+    def _settings(self, body):
+        try:
+            doc = json.loads(body.decode("utf-8"))
+        except ValueError:
+            doc = None
+        status, answer, then = self.server.app.apply(doc)
+        if status == 200:
+            self._json(answer)
+        else:
+            self._plain(status, answer)
+        if then is not None:
+            then()
+
 
 class DashboardServer(http.server.ThreadingHTTPServer):
     """The driver's dashboard page and its data: on this device only, or on the LAN with
@@ -1981,6 +2260,7 @@ class DashboardServer(http.server.ThreadingHTTPServer):
 
     daemon_threads = True
     allow_reuse_address = sys.platform != "win32"   # Linux still refuses a live listener; Windows binds exclusively
+    app = None                # the Dashboard behind /status, /log and /settings
 
     def __init__(self, feed, host="127.0.0.1", port=DASH_PORT, token=None, address=None):
         self.feed, self.token, self.address = feed, token, address
@@ -2045,6 +2325,172 @@ class DashboardServer(http.server.ThreadingHTTPServer):
         if self._thread is not None:
             self.shutdown()
         self.server_close()
+
+
+
+class Dashboard:
+    """The dashboard's server with its status, log and settings. It serves on this device, or on
+    every interface with a token in the URL; a switch keeps the port, both tokens and the settings."""
+
+    def __init__(self, feed, port=DASH_PORT, address=None, sender=None, up=None, poll=None, out=None,
+                 settings=None, path=None, tui=None, clock=time.monotonic):
+        self.feed, self.port, self.address = feed, port, address
+        self.sender, self.up, self.poll, self.out, self.tui = sender, up, poll, out, tui
+        self.settings = dict({"units": "metric", "lan": False, "forward": []}, **(settings or {}))
+        self.path = path
+        self.view_token = secrets.token_urlsafe(16)
+        self.run_token = secrets.token_urlsafe(16)    # only the page served to loopback holds it
+        self.server = None
+        self._lock = threading.Lock()
+        self._clock = clock
+        self._started = clock()
+
+    def serve(self, lan):
+        """Serve on the network or on this device only; OSError when the port cannot be had."""
+        if lan:
+            server = DashboardServer(self.feed, "0.0.0.0", self.port, token=self.view_token, address=self.address)
+        else:
+            server = DashboardServer(self.feed, port=self.port)
+        server.app = self
+        self.port = server.server_address[1]
+        server.start()
+        self.server = server
+        self.settings["lan"] = lan
+
+    def start(self, lan):
+        """Serve the page at the start of a run, on this device when the network one cannot be had;
+        False, with a plain line, when no page can be served."""
+        try:
+            self.serve(lan)
+        except OSError as exc:
+            if lan:
+                _say("dashboard on the network off: cannot serve on port %d (%s)" % (self.port, exc))
+                _tell("The dashboard cannot open for phones and tablets: another app uses port %d" % self.port)
+                return self.start(False)
+            _say("dashboard off: cannot serve on port %d (%s)" % (self.port, exc))
+            _tell("The dashboard cannot start: another app uses port %d" % self.port)
+            return False
+        _tell("dashboard: http://127.0.0.1:%d/" % self.port)
+        if lan:
+            _tell("dashboard on the network: " + self.lan_url())
+        return True
+
+    def lan_url(self):
+        server = self.server
+        if server is None or server.token is None:
+            return None
+        return _lan_url(server.address, server.server_address[1], server.token)
+
+    def switch_lan(self, on):
+        """Serve on the network or on this device only from now on; True when it serves as asked.
+        A port that stays taken leaves it serving as before."""
+        old = self.server
+        if old is not None and (old.token is not None) == on:
+            return True
+        if old is not None:
+            old.close()
+        error = None
+        for _ in range(SWAP_TRIES):
+            try:
+                self.serve(on)
+                return True
+            except OSError as exc:
+                error = exc
+                time.sleep(0.1)
+        _say("dashboard: cannot serve %s on port %d (%s)" % ("on the network" if on else "on this device",
+                                                             self.port, error))
+        try:
+            self.serve(not on)
+        except OSError as exc:
+            self.server = None
+            _say("dashboard off: cannot serve on port %d (%s)" % (self.port, exc))
+            _tell("The dashboard stopped: another app took port %d" % self.port)
+        return False
+
+    def _switch(self, on):
+        ok = self.switch_lan(on)
+        url = self.lan_url()
+        if not ok:
+            _tell("The dashboard cannot open for phones and tablets: another app uses port %d" % self.port
+                  if on else "The dashboard stays on the network: port %d does not come free" % self.port)
+        elif on:
+            _tell("dashboard on the network: " + url)
+        else:
+            _tell("dashboard on the network: off")
+        with self._lock:
+            if self.settings["lan"] != (url is not None):
+                self.settings["lan"] = url is not None
+                self._save()
+
+    def close(self):
+        if self.server is not None:
+            self.server.close()
+
+    def log(self):
+        return (self.out or _out).lines()
+
+    def status(self):
+        rc = self.poll.view() if self.poll is not None else {
+            "state": "unknown", "entry": "", "since_s": int(self._clock() - self._started)}
+        url = self.lan_url()
+        return {"mode": "event" if getattr(self.up, "uploads", True) else "practice", "race_control": rc,
+                "playstation": self.sender.link_view(), "upload": self.up.view(),
+                "forward": self.sender.forward_view(), "lan": {"on": url is not None, "url": url},
+                "version": VERSION}
+
+    def settings_view(self):
+        with self._lock:
+            return {"units": self.settings["units"], "lan": self.settings["lan"],
+                    "forward": list(self.settings["forward"]), "token": self.run_token}
+
+    def _save(self):
+        try:
+            save_settings(self.path, self.settings)
+        except (OSError, TypeError) as exc:
+            _say("settings not saved to %s: %s" % (self.path, exc))
+            _tell("The settings apply to this run but could not be saved")
+
+    def apply(self, doc):
+        """Check and apply a settings change from the page: (status, answer, then), where `then`
+        runs once the answer is sent. A 400 answer is a plain message and changes nothing."""
+        if not isinstance(doc, dict):
+            return 400, "send the settings as a JSON object", None
+        with self._lock:
+            units = doc.get("units", self.settings["units"])
+            lan = doc.get("lan", self.settings["lan"])
+            forward = doc.get("forward", self.settings["forward"])
+            if units not in UNITS:
+                return 400, "the speed unit is metric or imperial", None
+            if not isinstance(lan, bool):
+                return 400, "lan is true or false", None
+            if (not isinstance(forward, list) or len(forward) > MAX_FORWARD
+                    or not all(isinstance(v, str) for v in forward)):
+                return 400, "send to up to %d apps, each as HOST:PORT" % MAX_FORWARD, None
+            targets = []
+            for value in forward:
+                try:
+                    targets.append(_hostport(value))
+                except argparse.ArgumentTypeError:
+                    return 400, "%s is not an app address: use HOST:PORT, for example 127.0.0.1:20777" % value, None
+            names = [_target(t) for t in targets]
+            if names != self.settings["forward"]:
+                if names and self.sender.listen is not None:
+                    return 400, ("the sender reads another app's packets (--listen), so it sends to no "
+                                 "other app"), None
+                try:
+                    self.sender.set_forward(targets)
+                except ValueError as exc:
+                    return 400, str(exc), None
+                _say("forward: " + (", ".join(names) or "none"))
+            self.settings.update(units=units, forward=names)
+            if self.tui is not None:
+                self.tui.imperial = units == "imperial"
+            then = None
+            if lan != (self.lan_url() is not None):
+                self.settings["lan"] = lan
+                then = threading.Thread(target=self._switch, args=(lan,), name="dashboard-switch", daemon=True).start
+            self._save()
+        return 200, self.settings_view(), then
 
 
 TUI_FRAME_S = 0.5
@@ -2530,15 +2976,16 @@ class Sender:
 
     def __init__(self, uploader, console=None, listen=None, forward=None, bind=None,
                  console_port=CONSOLE_PORT, receive_port=RECEIVE_PORT, say=_say,
-                 clock=time.monotonic):
+                 clock=time.monotonic, tell=_quiet):
         self.up = uploader
         self.dash = None
         self.console = console
         self._pinned = console is not None        # --console: never searched again
         self.listen = listen
         self.forward, self._fwd, self.forward_stats, self._fwd_warned = [], {}, {}, set()
+        self._fwd_ok, self._fwd_lock = {}, threading.Lock()
         self.console_port = console_port
-        self.say = say
+        self.say, self.tell = say, tell
         self.clock = clock
         port = listen if listen is not None else receive_port
         self.sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
@@ -2564,6 +3011,8 @@ class Sender:
         uploader.extra_stats = lambda: dict(self.stats)
         self._last_rx = None
         self._quiet = False
+        self._lost = False
+        self.rate_hz = 0.0
         self.heartbeat_failed = 0
         self.first_rx = None            # (clock, received) at the first packet
         self._search_hinted = False
@@ -2638,41 +3087,50 @@ class Sender:
         if self._quiet:
             self.say("packets again after %.1f s" % (now - self._last_rx))
             self._quiet = False
+        if self._last_rx is None or self._lost:
+            self._lost = False
+            self.tell("PlayStation found, telemetry arrives" if self.listen is None
+                      else "Telemetry arrives from the other app")
         self._last_rx = now
         self.stats["received"] += 1
         self.up.put(data)
         if self.dash is not None:
             self.dash.offer(data)
-        for target, sock in self._fwd.items():
-            try:
-                sock.send(data)
+        with self._fwd_lock:
+            for target, sock in self._fwd.items():
                 try:
-                    sock.recv(2048)    # Windows reports a closed port's ICMP error on a receive
-                except (BlockingIOError, InterruptedError):
-                    pass  # nothing pending: the normal case
-            except OSError as exc:
-                self.forward_stats[target]["failed"] += 1
-                if target not in self._fwd_warned:
-                    self._fwd_warned.add(target)
-                    self.say("forward to %s failed: %s (the relay and the other apps still get "
-                             "everything)" % (_target(target), exc))
-                continue
-            self.forward_stats[target]["sent"] += 1
-            self.stats["forwarded"] += 1
+                    sock.send(data)
+                    try:
+                        sock.recv(2048)    # Windows reports a closed port's ICMP error on a receive
+                    except (BlockingIOError, InterruptedError):
+                        pass  # nothing pending: the normal case
+                except OSError as exc:
+                    self.forward_stats[target]["failed"] += 1
+                    self._fwd_ok[target] = False
+                    if target not in self._fwd_warned:
+                        self._fwd_warned.add(target)
+                        self.say("forward to %s failed: %s (the relay and the other apps still get "
+                                 "everything)" % (_target(target), exc))
+                    continue
+                self.forward_stats[target]["sent"] += 1
+                self._fwd_ok[target] = True
+                self.stats["forwarded"] += 1
         return True
 
-    def _open_forward(self, targets):
+    @staticmethod
+    def _prepare_forward(targets):
         """One socket per app, resolved once and connected, so a closed app's port shows as
-        failed sends and its ICMP error never reaches another app."""
-        seen = {}
+        failed sends and its ICMP error never reaches another app. Also returns the targets
+        left out, with the detail and, for an error, a plain reason."""
+        seen, fwd, skipped = {}, {}, []
         for target in targets:
             try:
                 addr = _resolve(*target)
             except OSError as exc:
-                self.say("forward to %s skipped: %s" % (_target(target), exc))
+                skipped.append((target, str(exc), "no device answers to that name"))
                 continue
             if addr in seen:
-                self.say("forward to %s skipped: the same app as %s" % (_target(target), _target(seen[addr])))
+                skipped.append((target, "the same app as %s" % _target(seen[addr]), None))
                 continue
             sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
             sock.setblocking(False)
@@ -2680,12 +3138,49 @@ class Sender:
                 sock.connect(addr)
             except OSError as exc:
                 sock.close()
-                self.say("forward to %s skipped: %s" % (_target(target), exc))
+                skipped.append((target, str(exc), "this device cannot reach it"))
                 continue
             seen[addr] = target
-            self.forward.append(target)
-            self._fwd[target] = sock
-            self.forward_stats[target] = {"sent": 0, "failed": 0}
+            fwd[target] = sock
+        return fwd, skipped
+
+    def _install_forward(self, fwd):
+        with self._fwd_lock:
+            old = self._fwd
+            self.forward, self._fwd = list(fwd), fwd
+            self.forward_stats = {t: {"sent": 0, "failed": 0} for t in fwd}
+            self._fwd_ok, self._fwd_warned = {}, set()
+            for sock in old.values():
+                sock.close()
+
+    def _open_forward(self, targets):
+        fwd, skipped = self._prepare_forward(targets)
+        for target, why, plain in skipped:
+            self.say("forward to %s skipped: %s" % (_target(target), why))
+            if plain:
+                self.tell("Sending to the app at %s is skipped: %s" % (_target(target), plain))
+        self._install_forward(fwd)
+
+    def set_forward(self, targets):
+        """Pass the packets to these apps from now on; ValueError in plain words, and no change,
+        when one of them cannot be reached."""
+        fwd, skipped = self._prepare_forward(targets)
+        failed = [(t, plain) for t, _why, plain in skipped if plain]
+        if failed:
+            for sock in fwd.values():
+                sock.close()
+            raise ValueError("Cannot send to the app at %s: %s" % (_target(failed[0][0]), failed[0][1]))
+        self._install_forward(fwd)
+
+    def forward_view(self):
+        with self._fwd_lock:
+            return [{"target": _target(t), "ok": self._fwd_ok.get(t, True)} for t in self.forward]
+
+    def link_view(self):
+        """The PlayStation link for the dashboard's status bar."""
+        last = self._last_rx
+        state = "searching" if last is None else "receiving" if self.clock() - last < QUIET_S else "quiet"
+        return {"state": state, "rate_hz": round(self.rate_hz, 1), "address_known": self.console is not None}
 
     def forward_summary(self):
         """One "HOST:PORT sent N, failed M" part per forward target."""
@@ -2693,8 +3188,9 @@ class Sender:
                          for t, c in self.forward_stats.items())
 
     def close(self):
-        for sock in [self.sock, *self._fwd.values()]:
-            sock.close()
+        with self._fwd_lock:
+            for sock in [self.sock, *self._fwd.values()]:
+                sock.close()
 
     def check_relatch(self):
         """Search the console again when a discovered one stays silent (new IP)."""
@@ -2710,12 +3206,16 @@ class Sender:
             self._quiet = True
             self.stats["interruptions"] += 1
             self.say("no packets from the console for %.0f s (menu, replay or network?)" % QUIET_S)
+        if self._last_rx is not None and not self._lost and self.clock() - self._last_rx >= LOST_S:
+            self._lost = True
+            self.tell("PlayStation lost: no telemetry for %.0f s (menu, replay or network?)" % LOST_S
+                      if self.listen is None else "No telemetry from the other app for %.0f s" % LOST_S)
 
     def run(self, stop, duration=None, status=True):
         started = self.clock()
         next_beat, next_status = started, started + STATUS_EVERY_S
         hinted = False
-        rx_mark = (started, 0)
+        rx_mark = rate_mark = (started, 0)
         while not stop.is_set():
             now = self.clock()
             if duration is not None and now - started >= duration:
@@ -2728,8 +3228,12 @@ class Sender:
                 hinted = True
                 self.say("no console found: pass --console <PlayStation IP> and allow "
                          "inbound UDP %d in the firewall" % self.sock.getsockname()[1])
+                self.tell("PlayStation not found yet: start a session in GT7 (on track or in the pits)")
             if self.receive_once() and self.first_rx is None:
                 self.first_rx = (self.clock(), self.stats["received"])
+            if now - rate_mark[0] >= 1.0:
+                self.rate_hz = (self.stats["received"] - rate_mark[1]) / (now - rate_mark[0])
+                rate_mark = (now, self.stats["received"])
             self.check_quiet()
             self.check_relatch()
             if status and now >= next_status:
@@ -2824,31 +3328,31 @@ def _hostport(value):
     return (host or "127.0.0.1", port)
 
 
-def _start_dashboard(args, up, sender, tui=False):
-    """The dashboard's feed and server, or (None, None) when it is off or cannot serve;
+def _start_dashboard(args, up, sender, settings, path, poll=None, tui=None):
+    """The dashboard's feed and its Dashboard, or (None, None) when it is off or cannot serve;
     the TUI keeps the feed running without the page."""
-    if args.no_dashboard and not tui:
+    if args.no_dashboard and tui is None:
         return None, None
-    feed, server = DashboardFeed(up), None
+    feed, dash = DashboardFeed(up), None
     if not args.no_dashboard:
-        try:
-            if args.dashboard_lan:
-                server = DashboardServer(feed, "0.0.0.0", args.dashboard_port, token=secrets.token_urlsafe(16),
-                                         address=args.bind or default_bind(args.console))
-            else:
-                server = DashboardServer(feed, port=args.dashboard_port)
-        except OSError as exc:
-            _say("dashboard off: cannot serve on port %d (%s)" % (args.dashboard_port, exc))
-            if not tui:
+        dash = Dashboard(feed, args.dashboard_port, address=args.bind or default_bind(args.console),
+                         sender=sender, up=up, poll=poll, out=_out, settings=settings, path=path, tui=tui)
+        if not dash.start(settings["lan"]):
+            dash = None
+            if tui is None:
                 return None, None
     feed.start()
     sender.dash = feed
-    if server is not None:
-        url = server.start()
-        _say("dashboard: http://127.0.0.1:%d/" % server.server_address[1])
-        if args.dashboard_lan:
-            _say("dashboard on the network: " + url)
-    return feed, server
+    return feed, dash
+
+
+def _wants_browser(args, tui):
+    if tui is not None or args.no_browser:
+        return False
+    try:
+        return sys.stdout.isatty()
+    except (AttributeError, ValueError):
+        return False
 
 
 def _open_tui(units):
@@ -2858,11 +3362,11 @@ def _open_tui(units):
     except (AttributeError, ValueError):
         tty = False
     if not tty:
-        _say("--tui needs a terminal: stdout is not one, so the sender prints status lines")
+        _tell("--tui needs a terminal: stdout is not one, so the sender prints status lines")
         return None
     restore = _enable_vt()
     if restore is None:
-        _say("--tui off: this console does not take VT sequences, so the sender prints status lines")
+        _tell("--tui off: this console does not take VT sequences, so the sender prints status lines")
         return None
     try:
         keys = sys.stdin.fileno() if sys.stdin.isatty() else None
@@ -2930,9 +3434,24 @@ def main(argv=None):
     parser.add_argument("--tui", action="store_true",
                         help="show the dashboard full screen in this terminal (a-Shell, Termux, "
                              "Windows Terminal)")
-    parser.add_argument("--units", choices=("metric", "imperial"), default="metric",
-                        help="units of the terminal dashboard: km/h and C, or mph and F (default metric)")
+    parser.add_argument("--units", choices=UNITS,
+                        help="units of the dashboards: km/h and C, or mph and F (default metric, "
+                             "or the saved setting)")
+    parser.add_argument("--no-browser", action="store_true",
+                        help="do not open the dashboard in the browser at start")
+    parser.add_argument("--verbose", action="store_true",
+                        help="print every message, with addresses, counts and errors, not only the plain lines")
     args = parser.parse_args(argv)
+    global _out
+    prev, _out = _out, Output(verbose=args.verbose or args.check)
+    try:
+        return _main(parser, args)
+    finally:
+        _out = prev
+
+
+def _main(parser, args):
+    global _say_sink
     if args.tui and args.check:
         parser.error("--tui and --check do not combine: the check prints its own result")
     if args.listen is not None and args.forward is not None:
@@ -2941,6 +3460,23 @@ def main(argv=None):
         parser.error("--no-dashboard and --dashboard-lan do not combine")
     if not 0 <= args.dashboard_port <= 65535:
         parser.error("--dashboard-port takes a port 0-65535")
+    path = settings_path()
+    saved = load_settings(path)
+    units = args.units or saved.get("units") or "metric"
+    forward = args.forward
+    if forward is None and saved.get("forward"):
+        if args.listen is not None:
+            _say("saved forward targets are off: --listen reads another app's packets")
+        else:
+            forward = []
+            for value in saved["forward"]:
+                try:
+                    forward.append(_hostport(value))
+                except argparse.ArgumentTypeError:
+                    _say("saved forward target %r skipped: not HOST:PORT" % value)
+                    _tell("The saved app address %s is not valid, so it is skipped" % value)
+    lan = args.dashboard_lan or (saved.get("lan", False) and not args.no_dashboard)
+    tell = _quiet if args.check else _tell
     practice = not any((args.url, args.code, args.key, args.name, args.check))
     if practice:
         if args.no_dashboard and not args.tui:
@@ -2953,21 +3489,23 @@ def main(argv=None):
         if args.code:
             if args.key or args.name:
                 parser.error("--code already names you: leave out --key and --name")
-            up = Uploader(args.url, code=args.code)
+            up = Uploader(args.url, code=args.code, tell=tell)
         else:
             if not args.key or not args.name:
                 parser.error("pass --code from the invite page (or --key and --name for a probe)")
             if not NAME.match(args.name):
                 parser.error("--name takes up to 32 ASCII letters, digits, spaces, _ . -")
-            up = Uploader(args.url, args.key, args.name)
+            up = Uploader(args.url, args.key, args.name, tell=tell)
     try:
-        sender = Sender(up, console=args.console, listen=args.listen, forward=args.forward,
+        sender = Sender(up, console=args.console, listen=args.listen, forward=forward,
                         bind=args.bind, console_port=args.console_port,
-                        receive_port=args.receive_port)
+                        receive_port=args.receive_port, tell=tell)
     except OSError as exc:
         port = args.listen if args.listen is not None else args.receive_port
         _say(f"cannot receive on UDP {port}: {exc}. Another app on this device may own "
              "the port: use --listen with its forwarding, or run the sender on another device")
+        tell("The sender cannot start: this device is on no network" if "no network interface" in str(exc)
+             else "The sender cannot start: another app on this device uses UDP port %d" % port)
         if args.check:
             _say("RESULT: FAIL (receive)")
             return 1
@@ -2979,18 +3517,27 @@ def main(argv=None):
             return 1
         finally:
             sender.close()
-    global _say_sink
-    tui = _say_sink = _open_tui(args.units) if args.tui else None
-    feed, server = _start_dashboard(args, up, sender, tui=tui is not None)
+    tui = _say_sink = _open_tui(units) if args.tui else None
+    ingest_status = status_url(args.url) if args.code else None
+    poll = RaceControlPoll(ingest_status, args.code, up) if ingest_status else None
+    settings = {"units": units, "lan": lan, "forward": [_target(t) for t in sender.forward]}
+    feed, dash = _start_dashboard(args, up, sender, settings, path, poll=poll, tui=tui)
     stop = threading.Event()
     poster = None
     if practice:
-        _say("practice: no upload%s" % (" (listening, no heartbeat)" if args.listen is not None else ""))
+        _tell("practice: no upload, nothing goes to the broadcast. Press Ctrl+C to stop")
+        if args.listen is not None:
+            _say("listening on UDP %d, no heartbeat" % args.listen)
     else:
         poster = threading.Thread(target=up.run, args=(stop,), daemon=True)
         poster.start()
         _say("sending %sto %s%s" % ("as %r " % args.name if args.name else "", args.url,
                                          " (listening, no heartbeat)" if args.listen is not None else ""))
+        _tell("started: press Ctrl+C to stop")
+    if poll is not None:
+        threading.Thread(target=poll.run, args=(stop,), name="race-control", daemon=True).start()
+    if dash is not None and _wants_browser(args, tui):
+        _open_url("http://127.0.0.1:%d/" % dash.port)
     tui_stop, signals = threading.Event(), {}
     try:
         if tui is not None:
@@ -3004,7 +3551,7 @@ def main(argv=None):
         try:
             if poster is not None:
                 if tui is not None:
-                    _say("stopping: sending the last packets")
+                    _tell("stopping: sending the last packets")
                 if not flush(up, poster):
                     _say("the last upload still runs: packets still queued are not sent")
         except KeyboardInterrupt:
@@ -3017,12 +3564,13 @@ def main(argv=None):
         if tui is not None:
             tui.stop()
             _say_sink = None
-        if server is not None:
-            server.close()
+        if dash is not None:
+            dash.close()
         if feed is not None:
             feed.stop()
         sender.close()
         _restore_signals(signals)
+    _tell("stopped")
     if practice:
         _say("stopped: received %d" % sender.stats["received"])
     else:

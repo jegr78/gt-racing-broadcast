@@ -327,7 +327,7 @@ def t_keys_reach_the_sender_and_an_unasked_exit_is_a_hard_finding():
         until(lambda: "practice: no upload" in screen(role, "PC"), "the first sender")
         role.do("keys", {"name": "PC", "text": "\u0003"})
         until(lambda: role.terms["PC"].page.proc.poll() is not None, "the sender's exit on Ctrl+C")
-        assert "stopped: received" in screen(role, "PC"), screen(role, "PC")
+        assert " stopped" in screen(role, "PC"), f"the plain stop line: {screen(role, 'PC')}"
         lost = role.terms["Lost"].page.proc
         fails(lambda: role.do("start", {"name": "Lost", "mode": "practice"}), "runs already")
         lost.kill()

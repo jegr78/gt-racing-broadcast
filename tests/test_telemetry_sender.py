@@ -19,6 +19,9 @@ def _load(name, *rel):
 
 
 snd = _load("racecast_sender", "src", "relay", "racecast-sender.py")
+_real_settings_path = snd.settings_path
+_SETTINGS_DIR = tempfile.mkdtemp()
+snd.settings_path = lambda: os.path.join(_SETTINGS_DIR, "racecast-sender-settings.json")   # never this machine's
 # The tests never follow this machine's proxy: none from the environment, none from the system.
 for _k in [k for k in os.environ if k.lower() in ("http_proxy", "https_proxy", "all_proxy", "no_proxy")]:
     del os.environ[_k]
@@ -1805,7 +1808,7 @@ def t_a_taken_port_keeps_the_upload_running():
     try:
         code, out = _run_main(["--url", "http://127.0.0.1:%d/i" % relay.server_address[1], "--key", "k",
                                "--name", "n", "--dashboard-port", str(port), "--duration", "0.6",
-                               "--listen", str(listen)], packets_to=listen)
+                               "--listen", str(listen), "--verbose"], packets_to=listen)
     finally:
         taken.close()
         relay.shutdown()
@@ -1818,7 +1821,7 @@ def t_a_taken_port_keeps_the_upload_running():
 
 def t_practice_runs_without_url_or_code():
     listen = _free_udp_port()
-    code, out = _run_main(["--listen", str(listen), "--dashboard-port", "0", "--duration", "0.2"])
+    code, out = _run_main(["--listen", str(listen), "--dashboard-port", "0", "--duration", "0.2", "--verbose"])
     assert code == 0 and "practice: no upload" in out and "dashboard: http://127.0.0.1:" in out, out
     assert "stopped:" in out and "posted" not in out, f"practice uploads nothing, so it counts no posts: {out}"
     err, old = io.StringIO(), sys.stderr
@@ -2431,7 +2434,7 @@ def t_main_with_tui_restores_the_screen_after_ctrl_c():
         snd._say("a warning while the TUI runs")
         raise KeyboardInterrupt
     out = _FakeTty()
-    code = _main_on(out, ["--tui", "--no-dashboard", "--listen", str(_free_udp_port())], run)
+    code = _main_on(out, ["--tui", "--no-dashboard", "--listen", str(_free_udp_port()), "--verbose"], run)
     text = out.getvalue()
     assert code == 0 and seen == {"status": False}, f"the TUI replaces the status line: {seen}"
     assert "\x1b[?1049h" in text and "\x1b[?1049l" in text.split("\x1b[?1049h", 1)[-1], \
@@ -2487,7 +2490,8 @@ def t_the_units_switch_reaches_the_tui():
 
 
 def t_tui_on_a_pipe_prints_the_hint_and_runs():
-    code, out = _check(["--tui", "--no-dashboard", "--listen", str(_free_udp_port()), "--duration", "0.2"])
+    code, out = _check(["--tui", "--no-dashboard", "--listen", str(_free_udp_port()), "--duration", "0.2",
+                        "--verbose"])
     assert code == 0 and "--tui needs a terminal" in out and "stopped:" in out, out
     assert "\x1b[" not in out, repr(out)
 
