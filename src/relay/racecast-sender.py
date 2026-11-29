@@ -878,7 +878,7 @@ TELEMETRY_WIDGETS_JS = r'''(function () {
       if (w.clean) {
         set(w.avg, lapTime(s.avg_s));
         fit(w.avg);
-        set(w.clean, num(s.clean_laps) ? s.clean_laps + " clean laps" : "");
+        set(w.clean, num(s.clean_laps) ? s.clean_laps + (s.clean_laps === 1 ? " clean lap" : " clean laps") : "");
         return;
       }
       set(w.lap, num(s.lap) ? "Lap " + s.lap + (num(s.total_laps) && s.total_laps > 0 ? "/" + s.total_laps : "") : DASH);
@@ -1133,6 +1133,8 @@ DASHBOARD_HTML = r'''<!doctype html>
   .seg{display:inline-flex;background:#1b1f26;border:1px solid var(--edge);border-radius:8px;padding:2px}
   .seg button{min-height:44px;padding:0 20px;border-radius:6px;color:var(--dim);font-weight:600}
   .seg button[aria-pressed="true"]{background:#2b323d;color:var(--ink)}
+  .seg small{display:block;font-size:12px;font-weight:500;color:var(--dim);margin-top:2px}
+  .seg button:has(small){padding:6px 20px}
   .units{display:flex;gap:16px;flex-wrap:wrap}
   .units h3{margin-top:8px}
   .switch{display:flex;align-items:center;gap:14px;width:100%;min-height:48px;text-align:left;font-weight:600}
@@ -1298,8 +1300,8 @@ DASHBOARD_HTML = r'''<!doctype html>
       <h2>Settings</h2>
       <div class="card" id="readonly" hidden>This screen only shows the settings. Change them on the device that runs the sender.</div>
       <div class="card">
-        <h3>Speed unit</h3>
-        <div class="seg" data-pref="speed"><button type="button" data-value="kmh">km/h</button><button type="button" data-value="mph">mph</button></div>
+        <h3>Units</h3>
+        <div class="seg" data-pref="units"><button type="button" data-value="metric">Metric<small>km/h, &deg;C</small></button><button type="button" data-value="imperial">Imperial<small>mph, &deg;F</small></button></div>
         <p class="note" id="units-note"></p>
       </div>
       <div class="card">
@@ -1326,16 +1328,8 @@ DASHBOARD_HTML = r'''<!doctype html>
       </div>
       <div class="card">
         <h3>This screen</h3>
-        <div class="units">
-          <div>
-            <h3>Temperature</h3>
-            <div class="seg" data-pref="temp"><button type="button" data-value="c">&deg;C</button><button type="button" data-value="f">&deg;F</button></div>
-          </div>
-          <div>
-            <h3>Tyres show</h3>
-            <div class="seg" data-pref="tyre"><button type="button" data-value="both">both</button><button type="button" data-value="avg">avg</button><button type="button" data-value="now">now</button></div>
-          </div>
-        </div>
+        <h3>Tyres show</h3>
+        <div class="seg" data-pref="tyre"><button type="button" data-value="both">both</button><button type="button" data-value="avg">avg</button><button type="button" data-value="now">now</button></div>
         <h3>Widgets</h3>
         <div id="widget-list"></div>
       </div>
@@ -1426,10 +1420,15 @@ DASHBOARD_HTML = r'''<!doctype html>
     return at >= deadline ? false : null;
   }
 
-  // The speed unit the sender is set to, which wins over this screen's last choice.
-  function speedUnit(st) {
+  // The units the sender is set to, which win over this screen's last choice; null without an answer.
+  function units(st) {
     var u = st && st.units;
-    return u === "imperial" ? "mph" : u === "metric" ? "kmh" : null;
+    return u === "imperial" || u === "metric" ? u : null;
+  }
+
+  // What the widgets show for a units setting: speed and temperature together, fuel stays in litres.
+  function widgetUnits(u) {
+    return u === "imperial" ? {speed: "mph", temp: "f"} : {speed: "kmh", temp: "c"};
   }
 
   function utf8(text) {
@@ -1679,7 +1678,7 @@ DASHBOARD_HTML = r'''<!doctype html>
     return null;
   }
 
-  root.SenderPage = {bar: bar, heartbeat: heartbeat, speedUnit: speedUnit, scannable: scannable, switched: switched, qr: qr, UPLOAD_AMBER_S: UPLOAD_AMBER_S,
+  root.SenderPage = {bar: bar, heartbeat: heartbeat, units: units, widgetUnits: widgetUnits, scannable: scannable, switched: switched, qr: qr, UPLOAD_AMBER_S: UPLOAD_AMBER_S,
     UPLOAD_RED_S: UPLOAD_RED_S};
 })(window);
 </script>
@@ -1690,7 +1689,7 @@ DASHBOARD_HTML = r'''<!doctype html>
   var W = window.TelemetryWidgets;
   var P = window.SenderPage;
   var KEY = "racecast.dashboard.";
-  var CHOICES = {speed: ["kmh", "mph"], temp: ["c", "f"], tyre: ["both", "avg", "now"], view: ["full", "simple"]};
+  var CHOICES = {units: ["metric", "imperial"], tyre: ["both", "avg", "now"], view: ["full", "simple"]};
   var TABS = ["full", "simple", "log", "settings"];
 
   function load(name) {
@@ -1727,7 +1726,14 @@ DASHBOARD_HTML = r'''<!doctype html>
     return document.getElementById(id);
   }
 
-  var prefs = {speed: pick("speed"), temp: pick("temp"), tyre: pick("tyre"), hidden: hiddenList()};
+  var prefs = {units: pick("units"), tyre: pick("tyre"), hidden: hiddenList()};
+  applyUnits();
+
+  function applyUnits() {
+    var w = P.widgetUnits(prefs.units);
+    prefs.speed = w.speed;
+    prefs.temp = w.temp;
+  }
   var view = pick("view");
   var tab = view;
   var views = {full: $("full"), simple: $("simple"), log: $("log"), settings: $("sheet")};
@@ -1822,6 +1828,7 @@ DASHBOARD_HTML = r'''<!doctype html>
   function setPref(name, value) {
     prefs[name] = value;
     save(name, value);
+    applyUnits();
     syncSheet();
     draw();
   }
@@ -1900,8 +1907,8 @@ DASHBOARD_HTML = r'''<!doctype html>
       status = st;
       statusAt = Date.now();
       drawBar();
-      var speed = P.speedUnit(st);
-      if (speed && speed !== prefs.speed && !posting) setPref("speed", speed);
+      var u = P.units(st);
+      if (u && u !== prefs.units && !posting) setPref("units", u);
       if (tab === "settings") drawSettings();
     }, function () {
       status = null;
@@ -1990,7 +1997,7 @@ DASHBOARD_HTML = r'''<!doctype html>
   function drawSettings() {
     var local = !!settings && !remote;
     $("readonly").hidden = !remote;
-    document.querySelectorAll('.seg[data-pref="speed"] button').forEach(function (b) { b.disabled = !local; });
+    document.querySelectorAll('.seg[data-pref="units"] button').forEach(function (b) { b.disabled = !local; });
     var lan = lanState();
     var sw = $("lan-switch");
     sw.disabled = !local || !status || Date.now() < switching;
@@ -2089,17 +2096,15 @@ DASHBOARD_HTML = r'''<!doctype html>
   document.querySelectorAll(".seg button").forEach(function (b) {
     b.addEventListener("click", function () {
       var name = b.parentNode.getAttribute("data-pref"), value = b.getAttribute("data-value");
-      if (name !== "speed") {
+      if (name !== "units") {
         setPref(name, value);
         return;
       }
-      var before = prefs.speed;
-      prefs.speed = value;
-      syncSheet();
-      draw();
-      send({units: value === "mph" ? "imperial" : "metric"}, "units-note").then(function (ok) {
+      var before = prefs.units;
+      setPref("units", value);
+      send({units: value}, "units-note").then(function (ok) {
         if (ok) note("units-note", "Saved for the next start too.");
-        else setPref("speed", before);
+        else setPref("units", before);
       });
     });
   });

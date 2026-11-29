@@ -2220,6 +2220,20 @@ def t_the_delta_names_its_reference_lap():
     assert [n for n in got if n[0] == "tw-ref"][0][1] == "", "no reference lap yet, no reference text"
 
 
+def t_the_average_lap_counts_one_clean_lap_in_the_singular():
+    def clean(n):
+        js = (FAKE_DOM + _text(WIDGETS_JS) +
+              "\nvar slot = new Node('div'); slot.setAttribute('data-widget', 'laps'); slot.setAttribute('data-variant', 'avg');"
+              "\nwindow.TelemetryWidgets.render({querySelectorAll: function () { return [slot]; }}, %s, {});"
+              "\nconsole.log(JSON.stringify(made.filter(function (n) { return n.className === 'tw-unit'; })"
+              ".map(function (n) { return n.textContent; })));" % json.dumps({"avg_s": 90.0, "clean_laps": n}))
+        return _node(js)
+    one, two = clean(1), clean(2)
+    if one is None:
+        return
+    assert one == ["1 clean lap"] and two == ["2 clean laps"], (one, two)
+
+
 def t_the_demo_feeder_sends_packets_the_sender_reads():
     import subprocess
     sender = snd.Sender(snd.NullUploader(), listen=0, bind="127.0.0.1", say=lambda line: None)

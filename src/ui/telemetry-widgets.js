@@ -243,7 +243,7 @@
       if (w.clean) {
         set(w.avg, lapTime(s.avg_s));
         fit(w.avg);
-        set(w.clean, num(s.clean_laps) ? s.clean_laps + " clean laps" : "");
+        set(w.clean, num(s.clean_laps) ? s.clean_laps + (s.clean_laps === 1 ? " clean lap" : " clean laps") : "");
         return;
       }
       set(w.lap, num(s.lap) ? "Lap " + s.lap + (num(s.total_laps) && s.total_laps > 0 ? "/" + s.total_laps : "") : DASH);
