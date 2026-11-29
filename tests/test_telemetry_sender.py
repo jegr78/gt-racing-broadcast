@@ -2448,6 +2448,44 @@ def t_main_with_tui_restores_the_screen_after_ctrl_c():
     assert "after the run" in out2.getvalue(), "the message sink is cleared after the run"
 
 
+def t_a_line_before_start_shows_on_the_first_frame_and_prints_once():
+    out = io.StringIO()
+    tui = snd.Tui(out, size_fn=lambda: (40, 20), utf8=True)
+    assert not tui.message("08:00:00 practice: no upload"), "before start the caller prints the line"
+    tui.start()
+    tui.frame(None)
+    assert "practice: no upload" in out.getvalue(), "the startup line fills the message row"
+    out.seek(0); out.truncate()
+    tui.stop()
+    assert "practice" not in out.getvalue(), f"a line printed before start is not printed again: {out.getvalue()!r}"
+
+
+def t_tui_without_the_page_still_feeds_the_dashboard():
+    seen = {}
+
+    def run(self, stop, duration=None, status=True):
+        seen["feed"] = self.dash
+        raise KeyboardInterrupt
+    out = _FakeTty()
+    try:
+        _main_on(out, ["--tui", "--no-dashboard", "--listen", str(_free_udp_port())], run)
+    except Exception as exc:  # noqa: BLE001
+        raise AssertionError(f"--tui with --no-dashboard must still run the feed: {exc!r}") from exc
+    assert isinstance(seen.get("feed"), snd.DashboardFeed), "the TUI reads the feed without the page"
+    assert "dashboard:" not in out.getvalue(), "--no-dashboard serves no page"
+
+
+def t_the_units_switch_reaches_the_tui():
+    old, old_vt = sys.stdout, snd._enable_vt
+    sys.stdout, snd._enable_vt = _FakeTty(), lambda: True
+    try:
+        tui = snd._open_tui("imperial")
+    finally:
+        sys.stdout, snd._enable_vt = old, old_vt
+    assert tui is not None and tui.imperial and tui.utf8, "--units imperial on a UTF-8 terminal"
+    assert snd.Tui(io.StringIO(), units="metric").imperial is False
+
+
 def t_tui_on_a_pipe_prints_the_hint_and_runs():
     code, out = _check(["--tui", "--no-dashboard", "--listen", str(_free_udp_port()), "--duration", "0.2"])
     assert code == 0 and "--tui needs a terminal" in out and "stopped:" in out, out
