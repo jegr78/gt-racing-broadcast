@@ -272,6 +272,12 @@ def t_feed_port_selection_rejects_production_and_duplicate_ports():
         assert harness._free_feed_ports() == [41001, 41002, 41003]
 
 
+def t_feed_ports_avoid_the_ports_already_handed_out():
+    with mock.patch.object(harness.E, 'free_port', side_effect=[47211, 41001, 47212, 41002, 41003]):
+        got = harness._free_feed_ports(avoid=(47211, 47212))
+    assert got == [41001, 41002, 41003], f'a feed port took the relay or UI port: {got}'
+
+
 def t_synthetic_relay_arguments_isolate_every_socket():
     args = harness._synthetic_relay_args()
     options = dict(zip(args[::2], args[1::2], strict=True))
