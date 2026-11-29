@@ -442,7 +442,7 @@ class Race:
             self._silent_at = self._stopped
             self._flag_dc = frozenset(dc)          # the DCs confirmed before this stoppage's flag
             self._stoppages += 1
-            for ent in self._entries.values():     # each car's last packet before the silence
+            for ent in list(self._entries.values()) + list(self._parked.values()):   # each last packet
                 car = self._cars.get(ent.active)
                 ent.seen_at_flag = car.t if car is not None and car.t is not None else (self._last(ent) or (None,))[0]
         self._red["silent_at"] = self._silent_at    # when the lobby went silent

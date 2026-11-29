@@ -16,6 +16,8 @@ import threading
 import atomic_replace
 from race_distance import NO_DATA_S, RED_FLAG_FOLD_S
 
+RESTART_SAME_S = 600.0     # a flag raised this soon after a relay restart continues the open stoppage
+
 POINTER = "race-recording.json"
 _SAMPLE_COLUMNS = ["state", "red_flag"]
 _ROW_COLUMNS = ["pos", "entry", "driver", "laps", "gap_time_s", "interval_time_s", "lapped",
@@ -320,6 +322,9 @@ class Recorder:
                              if e.get("kind") == "red_flag" and e.get("released_at") is None), None)
         self._red_restored = self._red_id is not None
         self._wall = wall
+        # The flag a relay restart closed, for a flag Race Control raises again soon after.
+        self._carry_from = self._red_id
+        self._opened_at = wall()
         self.generation = 0   # bumped by new_race; standings carry the one they were read under
 
     def _meta(self, key, value):
@@ -450,11 +455,14 @@ class Recorder:
                 # A new crash before the release: an event of its own, dated by its own silence.
                 self._update(self._events[self._red_id],
                              {"released_at": now, "ended_by": "relay restart" if restored else "new crash"})
-                carried = None if restored else self._red_id
+                carried = None if restored else self._red_id   # a restart carries only within RESTART_SAME_S
                 self._red_id = None
         if self._red_id is None:
             if not self._running:
                 return                             # like a DC, a red flag is recorded only while recording
+            if carried is None and self._carry_from is not None and now - self._opened_at <= RESTART_SAME_S:
+                carried = self._carry_from         # raised again right after a relay restart: the same crash
+            self._carry_from = None
             ev = {"id": self._next_id, "kind": "red_flag", "entry": None, "driver": None,
                   "state": "red_flag", "last_packet": silent, "silent_race": red.get("silent_at"), "opened": now,
                   "returned": None, "dropout_s": None, "decided_by": None, "decided_at": None}
@@ -464,8 +472,7 @@ class Recorder:
             snapshot = dict(ev)
             self._writer.put(lambda s: s.add_event(snapshot))
             for eid in self._silent.values():
-                # A car of a crash before the release still quiet belongs to the one now out;
-                # a relay restart closes the old flag, so Race Control decides its cars.
+                # A car of the crash before still quiet belongs to the flag now out.
                 old = self._events[eid]
                 if carried is not None and old.get("red_flag_event") == carried:
                     self._update(old, {"red_flag_event": self._red_id})
