@@ -9,7 +9,7 @@ autowrap. Anything else is ignored.
     GET /         the terminal window, polling /screen every 100 ms
     GET /screen   {cols, rows, lines: [[[text, fg, bg, bold], ...], ...]}
 
-    python3 tools/event-sim/terminal.py --title Terminal --cols 40 --rows 22 -- CMD [ARG ...]
+    python3 tools/event-sim/terminal.py --title Terminal --cols 40 --rows 22 [--chrome phone] -- CMD [ARG ...]
 
 POSIX only. Maintainer tool, not shipped."""
 import argparse
@@ -256,7 +256,7 @@ html, body { margin: 0; height: 100%; background: var(--bg); overflow: hidden; }
 canvas { display: block; }
 </style></head>
 <body><div id="win">
-<div id="bar"><span id="dots"><i style="background:#ff5f57"></i><i style="background:#febc2e"></i><i style="background:#28c840"></i></span>__TITLE__</div>
+<div id="bar">__DOTS____TITLE__</div>
 <div id="term"><canvas id="screen"></canvas></div>
 </div>
 <script>
@@ -349,11 +349,25 @@ poll();
 """
 
 
+CHROMES = ("mac", "phone")
+_DOTS = ('<span id="dots"><i style="background:#ff5f57"></i><i style="background:#febc2e"></i>'
+         '<i style="background:#28c840"></i></span>')
+
+
+def page_html(title, chrome="mac"):
+    """The terminal page: `mac` draws a desktop window with its three buttons, `phone` a plain
+    app title bar."""
+    return PAGE.replace("__DOTS__", _DOTS if chrome == "mac" else "").replace("__TITLE__", html.escape(title))
+
+
 class TerminalPage(loopback_http.LoopbackServer):
     """`argv` in a cols x rows pty, served as a terminal window titled `title`."""
 
-    def __init__(self, argv, title, cols, rows, env=None):
+    def __init__(self, argv, title, cols, rows, env=None, chrome="mac"):
+        if chrome not in CHROMES:
+            raise ValueError(f"chrome is one of {', '.join(CHROMES)}, not {chrome!r}")
         super().__init__()
+        self.chrome = chrome
         self.argv, self.title, self.cols, self.rows = list(argv), title, cols, rows
         self.extra_env = dict(env or {})
         self.screen = Screen(cols, rows)
@@ -439,8 +453,7 @@ class TerminalPage(loopback_http.LoopbackServer):
 
     def route(self, method, path, query, headers, body):
         if method == "GET" and path == "/":
-            page = PAGE.replace("__TITLE__", html.escape(self.title))
-            return 200, "text/html; charset=utf-8", page.encode(), {"Cache-Control": "no-store"}
+            return 200, "text/html; charset=utf-8", page_html(self.title, self.chrome).encode(), {"Cache-Control": "no-store"}
         if method == "GET" and path == "/screen":
             body = {"cols": self.cols, "rows": self.rows,
                     "lines": [runs(row) for row in self.screen.grid()]}
@@ -453,13 +466,15 @@ def main(argv=None):
     ap.add_argument("--title", default="Terminal", help="the window title")
     ap.add_argument("--cols", type=int, default=80, help="terminal columns")
     ap.add_argument("--rows", type=int, default=24, help="terminal rows")
+    ap.add_argument("--chrome", choices=CHROMES, default="mac",
+                    help="mac: a desktop window with its buttons, phone: a plain app title bar")
     ap.add_argument("command", nargs=argparse.REMAINDER, help="-- CMD [ARG ...]")
     args = ap.parse_args(argv)
     command = args.command[1:] if args.command[:1] == ["--"] else args.command
     if not command:
         ap.error("no command given")
     signal.signal(signal.SIGTERM, signal.default_int_handler)
-    with TerminalPage(command, args.title, args.cols, args.rows) as page:
+    with TerminalPage(command, args.title, args.cols, args.rows, chrome=args.chrome) as page:
         print(page.start(), flush=True)
         try:
             page.proc.wait()
