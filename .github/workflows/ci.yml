@@ -302,6 +302,16 @@ jobs:
         run: python tools/e2e-operator-actions.py
       - name: Shared Event Notes and document links in crew desks
         run: python tools/e2e-event-info.py
+      # After the e2e steps, which assume no ffmpeg: the film's stage page plays real videos.
+      - name: Install ffmpeg
+        timeout-minutes: 10
+        uses: ./.github/actions/apt-install
+        with:
+          packages: ffmpeg
+      - name: Event walkthrough film stage page in Chromium
+        env:
+          EVENT_VIDEO_REQUIRE_STAGE: "1"
+        run: python tests/test_event_video.py
       - name: Upload the report
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
