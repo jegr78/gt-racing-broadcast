@@ -144,16 +144,15 @@ def t_optimal_lap_takes_the_best_sectors_capped_at_the_fastest():
     sim = _Sim()
     sim.lap_of(30.0, speed=33.0)
     fast, slow = 50.0, 25.0
-    half = 500.0 / fast + 500.0 / slow
     for first, second in ((fast, slow), (slow, fast)):
-        sim.run(500.0 / first, speed=first)
+        sim.run(600.0 / first, speed=first)
         sim.run(500.0 / second, speed=second)
-        sim.line(half)
+        sim.line(600.0 / first + 500.0 / second)
     sim.run(4.0)
-    want = 900.0 / fast + 100.0 / slow
+    want = 1000.0 / fast + 100.0 / slow
     got = sim.snap()["optimal_s"]
-    assert abs(got - want) < 0.1, "optimal = sum of the faster sectors: %r vs %r" % (got, want)
-    assert got < half - 1.0, "the optimal lap beats both laps: %r vs %r" % (got, half)
+    assert abs(got - want) < 0.05, "best full sectors plus the fastest lap's remainder: %r vs %r" % (got, want)
+    assert got < 32.0 - 1.0, "the optimal lap beats both laps: %r" % got
 
     sim = _Sim()
     sim.lap_of(30.0, speed=33.0)
@@ -162,6 +161,51 @@ def t_optimal_lap_takes_the_best_sectors_capped_at_the_fastest():
     sim.run(4.0)
     got = sim.snap()["optimal_s"]
     assert got == 19.8, "a longer lap's extra sector cannot beat the fastest lap: %r" % got
+
+
+def t_optimal_lap_compares_full_sectors_only():
+    sim = _Sim()
+    sim.lap_of(61.0, speed=20.0)
+    sim.run(4.0, speed=50.0)
+    sim.run(16.0, speed=50.0)
+    sim.run(40.2, speed=5.0)
+    sim.line(60.2)
+    sim.run(2.5, speed=80.0)
+    sim.run(20.0, speed=40.0)
+    sim.run(39.8, speed=5.0)
+    sim.line(62.3)
+    sim.run(4.0)
+    want = 60.2 - 1.5
+    got = sim.snap()["optimal_s"]
+    assert abs(got - want) < 0.05, \
+        "1201 m and 1199 m laps: only the 1.5 s of the first sector is a real gain: %r vs %r" % (got, want)
+
+
+def t_a_mid_lap_join_never_sets_the_best():
+    sim = _Sim()
+    sim.run(30.0, fuel_per_s=3.0 / 90)
+    sim.line(-0.001)
+    for _ in range(3):
+        sim.lap_of(90.0)
+    sim.run(4.0)
+    s = sim.snap()
+    assert s["avg_s"] is not None and abs(s["avg_s"] - 90.0) < 1e-6, \
+        "a short accumulated first lap does not push the next laps over 110 %%: %r" % s["avg_s"]
+    assert s["clean_laps"] == 3, "the three full laps count: %r" % s["clean_laps"]
+
+
+def t_slow_laps_leave_the_average_when_a_faster_lap_comes():
+    sim = _Sim()
+    sim.lap_of(100.0, speed=45.0)
+    sim.lap_of(99.0, litres=4.0, speed=45.0)
+    sim.run(4.0)
+    assert abs(sim.snap()["avg_s"] - 99.0) < 1e-6, "the 99 s lap counts at first"
+    sim.lap_of(89.0, litres=3.0)
+    sim.run(4.0)
+    s = sim.snap()
+    assert abs(s["avg_s"] - 89.0) < 1e-6, "99 s is over 110 %% of 89 s and leaves the average: %r" % s["avg_s"]
+    assert abs(s["fuel"]["per_lap"] - 3.0) < 1e-3, "and its fuel leaves the per-lap use: %r" % s["fuel"]["per_lap"]
+    assert s["clean_laps"] == 1, "one lap within 110 %%: %r" % s["clean_laps"]
 
 
 def t_delta_and_prediction_follow_the_reference():
