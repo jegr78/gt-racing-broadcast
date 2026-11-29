@@ -232,7 +232,6 @@ def t_two_practice_senders_show_their_screens_and_dashboards_and_close_leaves_no
         print("skip: no pty on Windows")
         return
     ctx, role = role_with()
-    procs, ps5 = [], None
     try:
         role.do("ps5", {})
         ps5 = role.ps5

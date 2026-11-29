@@ -407,6 +407,12 @@ class TerminalPage(loopback_http.LoopbackServer):
         except subprocess.TimeoutExpired:
             return None
 
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        self.close()
+
     def close(self):
         if self.proc is not None:
             if self.proc.poll() is None:
@@ -450,16 +456,14 @@ def main(argv=None):
     command = args.command[1:] if args.command[:1] == ["--"] else args.command
     if not command:
         ap.error("no command given")
-    page = TerminalPage(command, args.title, args.cols, args.rows)
     signal.signal(signal.SIGTERM, signal.default_int_handler)
-    print(page.start(), flush=True)
-    try:
-        page.proc.wait()
-        input("command ended, Enter closes the page ")
-    except (KeyboardInterrupt, EOFError):
-        pass   # Ctrl+C, SIGTERM or no stdin: close the page
-    finally:
-        page.close()
+    with TerminalPage(command, args.title, args.cols, args.rows) as page:
+        print(page.start(), flush=True)
+        try:
+            page.proc.wait()
+            input("command ended, Enter closes the page ")
+        except (KeyboardInterrupt, EOFError):
+            pass   # Ctrl+C, SIGTERM or no stdin: close the page
 
 
 if __name__ == "__main__":
