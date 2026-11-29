@@ -100,12 +100,12 @@ Note: The sender serves your own dashboard. Open the address it prints at start 
 
 - Add `--dashboard-lan`.
 - The sender prints a second address, on the network, ending in `?t=` and a **token**.
-- Open that address on the tablet. Without the token the page does not answer.
+- Open that address on the tablet. Without the token the page refuses and shows `forbidden`.
 - The token changes at every start. The `127.0.0.1` address still works on the PC itself.
 
 </div></div></div></div>
 
-Note: To read the dashboard on a tablet beside the wheel, add the dashboard LAN option to the command. The sender then listens on every network of the device and prints a second address. It ends in a token, and the page answers only to that token. Open that address on the tablet. The token changes at every start, so copy the address again after a restart. On the PC itself the first address keeps working without the token. Each screen keeps its own view, so the tablet can show Simple while the PC shows Full.
+Note: To read the dashboard on a tablet beside the wheel, add the dashboard LAN option to the command. The sender then listens on every network of the device and prints a second address. It ends in a token. Without that token the page refuses and shows forbidden. Open that address on the tablet. The token changes at every start, so copy the address again after a restart. On the PC itself the first address keeps working without the token. Each screen keeps its own view, so the tablet can show Simple while the PC shows Full.
 </script></section>
 
 <section data-markdown><script type="text/template">

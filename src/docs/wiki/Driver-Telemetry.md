@@ -183,8 +183,8 @@ device the sender runs on.
 
 To read it on a phone or tablet on the same network, start the sender with
 `--dashboard-lan`. The sender then listens on every network of the device and prints
-two addresses. The network address ends in `?t=` and a token that changes at every start,
-and the page answers only to that token. The `127.0.0.1` address keeps working without
+two addresses. The network address ends in `?t=` and a token that changes at every start.
+Without that token the page refuses and shows "forbidden". The `127.0.0.1` address keeps working without
 the token in a browser on the device itself. `--dashboard-port PORT` moves the page to
 another port. `--no-dashboard` serves no page.
 
