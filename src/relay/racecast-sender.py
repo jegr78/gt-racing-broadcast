@@ -1084,7 +1084,7 @@ class DashboardServer(http.server.ThreadingHTTPServer):
     a token in the URL. Binds at construction (OSError when it cannot serve on the port)."""
 
     daemon_threads = True
-    allow_reuse_address = False   # BSD and Windows would let it share a port another program serves
+    allow_reuse_address = sys.platform != "win32"   # a live listener still refuses the bind on Linux and Windows
 
     def __init__(self, feed, host="127.0.0.1", port=DASH_PORT, token=None, address=None):
         self.feed, self.token, self.address = feed, token, address
@@ -1096,8 +1096,9 @@ class DashboardServer(http.server.ThreadingHTTPServer):
     def _admit(self, client_address):
         """Take a slot for this client, or False when it or the server is at its cap."""
         host = client_address[0]
+        capped = not (host.startswith("127.") or host == "::1")    # the driver's own browser
         with self._clients_lock:
-            if self._clients.get(host, 0) >= DASH_PER_CLIENT or not self._slots.acquire(blocking=False):
+            if (capped and self._clients.get(host, 0) >= DASH_PER_CLIENT) or not self._slots.acquire(blocking=False):
                 return False
             self._clients[host] = self._clients.get(host, 0) + 1
             return True

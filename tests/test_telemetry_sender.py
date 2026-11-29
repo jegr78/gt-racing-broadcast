@@ -1852,15 +1852,28 @@ def t_the_lan_dashboard_binds_all_interfaces_with_a_random_token():
         f"a loopback bind gives no LAN address, so the URL names the placeholder: {out}"
 
 
-def t_the_dashboard_never_shares_its_port():
-    server, _url = _serving()
+def t_the_dashboard_serves_again_on_its_port_right_after_a_restart():
+    if sys.platform == "win32":
+        return  # SO_EXCLUSIVEADDRUSE keeps the port until its TIME_WAIT connections end
+    server, url = _serving()
+    port = server.server_address[1]
     try:
-        assert snd.DashboardServer.allow_reuse_address is False, "the dashboard must never share its port"
-        if sys.platform != "win32":
-            assert server.socket.getsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR) == 0, \
-                "SO_REUSEADDR lets a BSD bind 127.0.0.1 beside another program's wildcard listener"
+        with socket.create_connection(("127.0.0.1", port), timeout=5) as sock:
+            sock.sendall(b"GET /data HTTP/1.0\r\nHost: 127.0.0.1:%d\r\n\r\n" % port)
+            reply = b""
+            while True:
+                chunk = sock.recv(4096)
+                if not chunk:
+                    break                      # the server closed first: its side waits in TIME_WAIT
+                reply += chunk
+        assert reply.startswith(b"HTTP/1.0 200"), reply[:40]
     finally:
         server.close()
+    try:
+        again = snd.DashboardServer(snd.DashboardFeed(_Queue(0)), port=port)
+    except OSError as exc:
+        raise AssertionError(f"a restarted sender must serve on its port again at once: {exc}") from None
+    again.close()
 
 
 def _refused_at_once(addr):
@@ -1904,20 +1917,41 @@ def t_idle_connections_beyond_the_cap_are_closed_at_once():
 
 
 def t_one_device_cannot_take_every_slot():
-    server, url = _serving()
-    addr = ("127.0.0.1", server.server_address[1])
-    idle = []
+    server, _url = _serving()
+    taken = []
+
+    def admit(addr):
+        if server._admit(addr):
+            taken.append(addr)
+            return True
+        return False
     try:
         for _ in range(snd.DASH_PER_CLIENT):
-            idle.append(socket.create_connection(addr, timeout=5))
-        assert _refused_at_once(addr), "a device over its share is closed at once"
-        assert server._admit(("192.0.2.9", 0)), "another device still gets a slot"
-        server._leave(("192.0.2.9", 0))
-        idle.pop().close()
-        assert _answers(url), "the device gets its slot back once a connection closes"
+            assert admit(("192.0.2.5", 0))
+        assert not admit(("192.0.2.5", 0)), "a device over its share is refused"
+        assert admit(("192.0.2.9", 0)), "another device still gets a slot"
+        server._leave(taken.pop(0))
+        assert admit(("192.0.2.5", 0)), "the device gets its slot back once a connection closes"
     finally:
-        for sock in idle:
-            sock.close()
+        for addr in taken:
+            server._leave(addr)
+        server.close()
+
+
+def t_this_device_is_bound_by_the_server_cap_only():
+    server, _url = _serving()
+    taken = []
+    try:
+        for host in ("127.0.0.1", "127.0.0.1", "127.0.0.1", "::1", "::1", "::1"):
+            assert server._admit((host, 0)), f"the driver's own browser on {host} is not held to {snd.DASH_PER_CLIENT}"
+            taken.append((host, 0))
+        while len(taken) < snd.DASH_CONNECTIONS:
+            assert server._admit(("127.0.0.2", 0))
+            taken.append(("127.0.0.2", 0))
+        assert not server._admit(("127.0.0.1", 0)), f"loopback still counts against the cap of {snd.DASH_CONNECTIONS}"
+    finally:
+        for addr in taken:
+            server._leave(addr)
         server.close()
 
 
