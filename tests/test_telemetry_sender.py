@@ -2297,6 +2297,8 @@ def t_a_tall_window_adds_a_large_gear_speed_and_delta():
         large = [_visible(line) for line in lines if "\u2588" in line]
         assert len(large) == 10 if width < 60 else len(large) == 5, f"{width}x{height}: {large}"
         assert "GEAR 4" in _screen(lines) and "187 km/h" in _screen(lines), "the plain values stay"
+    gear_only = [_visible(line) for line in _tui().render(_tui_snapshot(), 40, 22, []) if "\u2588" in line]
+    assert len(gear_only) == 5, f"40x22 has room for the large gear and speed only: {gear_only}"
     assert "\u2588" not in "".join(_tui().render(_tui_snapshot(), 40, 20, [])), \
         "at 40x20 the separators win over the large digits"
 

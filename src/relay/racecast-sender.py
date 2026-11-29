@@ -19,6 +19,8 @@ Modes:
   --console   the PlayStation's IP address, needed on an iPhone
   --check     test heartbeat, receive and upload for 12 s, send no telemetry, then
               print OK or FAIL (exit code 0 or 1); run it before the session
+  --tui       show the dashboard full screen in this terminal in place of the status
+              lines, the one dashboard on a single iPhone; --units imperial for mph and F
 
 The sender also shows your own telemetry as a dashboard at http://127.0.0.1:33780/,
 read from the packets on this device only; nothing of it goes to the relay.
@@ -2176,7 +2178,9 @@ class Tui:
         ink = "\u2588" if self.utf8 else "#"
         return [" ".join(TUI_FONT[c][r] for c in text).replace("#", ink) for r in range(5)]
 
-    def _blocks(self, s, width, big=False):
+    def _blocks(self, s, width, big=0):
+        """The value blocks as rows of (text, colour) segments; `big` 1 adds the large gear and
+        speed, 2 also the large delta."""
         L = TUI_LABEL
         speed = _num(s.get("speed_mps"))
         speed = "--" if speed is None else "%d" % round(max(0.0, speed) * (2.2369363 if self.imperial else 3.6))
@@ -2215,7 +2219,7 @@ class Tui:
             "position": self._spread([("POS ", L), (pos, None)], [("LAP ", L), (lap, None)], width),
         }
         if big:
-            g, v, d = self._big(gear), self._big(speed), self._big(dtext)
+            g, v, d = self._big(gear), self._big(speed), self._big(dtext) if big > 1 else None
             if g and v and len(g[0]) + len(v[0]) + 2 <= width:
                 blocks["gear"] += [[(g[r], None), (" " * (width - len(g[r]) - len(v[r])), None), (v[r], None)]
                                    for r in range(5)]
@@ -2279,7 +2283,7 @@ class Tui:
         if isinstance(snapshot, dict) and snapshot.get("ok") is not False:
             wide = width >= TUI_WIDE
             ws = self._widths(width, 2 if wide else 1)
-            for big in (True, False):
+            for big in (2, 1, 0):
                 if wide:
                     left, right = self._blocks(snapshot, ws[0], big), self._blocks(snapshot, ws[1], big)
                     grid = [[left["gear"], right["delta"]], [left["tyres"], right["fuel"]],
