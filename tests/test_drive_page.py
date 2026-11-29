@@ -49,6 +49,14 @@ def t_only_a_plain_ipv4_address_reaches_the_shell():
         assert got is False, f"{bad!r} must never be pasted into a shell command: {got}"
 
 
+def t_the_iphone_command_carries_the_terminal_dashboard():
+    got = _call("['ios', 'android', 'linux'].map(p => senderCommand(p, 'ARGS'))")
+    if got is None:
+        return
+    assert got[0] == "python3 racecast-sender.py ARGS --tui", f"a-Shell must stay in front, so the iPhone gets --tui: {got[0]}"
+    assert not any("--tui" in c for c in got[1:]), f"only the iPhone draws in the terminal: {got[1:]}"
+
+
 def t_a_non_lan_address_says_why_it_is_refused():
     got = _call("[consoleProblem('127.0.0.1'), consoleProblem('224.0.0.1'), "
                 "consoleProblem('192.168.1'), consoleProblem('192.168.1.20')]")
