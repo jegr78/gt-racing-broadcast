@@ -310,6 +310,24 @@ def t_a_relative_replay_path_names_the_file_from_where_the_run_was_started():
     event_sim.absolute_replay(none)
     assert none == {}
 
+
+def t_repeat_runs_get_the_absolute_replay_path_too():
+    from types import SimpleNamespace
+    key, seen = "RACECAST_SIM_GT7_REPLAY", []
+    saved, real = os.environ.get(key), event_sim.repeat
+    os.environ[key] = os.path.join("runtime", "replays", "x.gt7rec")
+    event_sim.repeat = lambda scn, out, args: seen.append(os.environ[key]) or 0
+    try:
+        assert event_sim._start(None, "out", SimpleNamespace(repeat=2, record=None)) == 0
+    finally:
+        event_sim.repeat = real
+        if saved is None:
+            os.environ.pop(key, None)
+        else:
+            os.environ[key] = saved
+    assert seen == [os.path.abspath(os.path.join("runtime", "replays", "x.gt7rec"))], \
+        f"each repeat run starts in tools/ and needs the absolute replay path: {seen}"
+
 def t_cli_check_validates_without_starting_anything():
     out = subprocess.run([sys.executable, os.path.join(SIM, "event_sim.py"), "--scenario", "smoke", "--check"],
                          capture_output=True, text=True, errors="replace", timeout=60)
