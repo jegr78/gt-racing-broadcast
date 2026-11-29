@@ -2082,6 +2082,24 @@ def t_units_convert():
     assert got[9:] == ["0.00", "+0.07", "-1.23"], "deltas as the page shows them: %r" % got[9:]
 
 
+def t_the_demo_feeder_sends_packets_the_sender_reads():
+    import subprocess
+    sender = snd.Sender(snd.NullUploader(), listen=0, bind="127.0.0.1", say=lambda line: None)
+    sender.sock.settimeout(0.2)
+    port = sender.sock.getsockname()[1]
+    try:
+        proc = subprocess.Popen([sys.executable, os.path.join(ROOT, "tools", "sender-dashboard-demo.py"),
+                                 "--port", str(port), "--seconds", "0.5"])
+        end = time.monotonic() + 10
+        while proc.poll() is None and time.monotonic() < end:
+            sender.receive_once()
+        proc.wait(timeout=10)
+    finally:
+        sender.sock.close()
+    assert proc.returncode == 0 and sender.stats["received"] > 0, \
+        f"the demo feeder sent nothing the sender reads: exit {proc.returncode}, {sender.stats}"
+
+
 if __name__ == "__main__":
     for name, fn in sorted(globals().items()):
         if name.startswith("t_") and callable(fn):
