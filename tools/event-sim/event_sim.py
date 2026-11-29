@@ -455,7 +455,16 @@ def main(argv=None):
         return 128 + getattr(exc, "signum", signal.SIGINT)
 
 
+def absolute_replay(env):
+    """Make a relative RACECAST_SIM_GT7_REPLAY absolute, from the directory the run started in."""
+    path = env.get("RACECAST_SIM_GT7_REPLAY")
+    if path and path.strip():
+        env["RACECAST_SIM_GT7_REPLAY"] = os.path.abspath(path)
+
+
 def _start(scn, out, args):
+    # The contained runs start in tools/, so they get absolute paths.
+    absolute_replay(os.environ)
     if args.repeat:
         return repeat(scn, out, args)
     if args.record:
@@ -463,7 +472,6 @@ def _start(scn, out, args):
         if problem:
             print(f"event-sim: not started: {problem}", file=sys.stderr)
             return 2
-    # The contained run starts in tools/, so it gets absolute paths.
     try:
         contained = e2e_safety.enter(__file__, _run_argv(scn, out, args), seconds=stack.lifetime(scn), long=True,
                                      stop_pipe=True, **({"limits": record.LIMITS} if args.record else {}))

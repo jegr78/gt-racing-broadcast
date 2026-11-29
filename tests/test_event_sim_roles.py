@@ -363,7 +363,9 @@ def t_the_registry_has_every_party_and_its_actions():
             "driver": {"open", "close", "hold", "register"},
             "drivers": {"register", "register_stint", "start", "pit", "box", "lobby", "release", "drop", "rejoin", "stop",
                         "chequer", "next_lobby", "change"},
-            "probe": {"watch", "mark", "kit", "race_reset", "spectator", "stop_spectator", "check", "report"}}
+            "probe": {"watch", "mark", "kit", "race_reset", "spectator", "stop_spectator", "check", "report"},
+            "sender": {"ps5", "start", "sink", "check", "keys", "stop"},
+            "terminal": {"open", "close", "hold"}, "dashboard": {"open", "close", "hold", "view", "settings"}}
     for kind, actions in want.items():
         assert kind in REG, f"role {kind} is not registered"
         assert set(REG[kind].action_names()) == actions, f"{kind}: {sorted(REG[kind].action_names())}"

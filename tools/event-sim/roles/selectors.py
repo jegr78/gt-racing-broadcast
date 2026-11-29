@@ -81,6 +81,12 @@ DRIVER = {"entry": "#entry", "entry_option": '#entry option[value="{entry}"]', "
           "name": "#name", "register": "#register", "error": "#err", "command": "#cmd",
           "commands": "#runSec code"}
 
+# The Telemetry Sender's dashboard page (src/relay/sender-dashboard.html).
+DASHBOARD = {"tab": '.tabs button[data-view="{view}"]', "status": "#status", "open": "#open-settings",
+             "sheet": "#sheet", "done": "#close-settings",
+             "pref": '.seg[data-pref="{pref}"] button[data-value="{value}"]',
+             "widget": '#widget-list button[data-id="{id}"]'}
+
 # The OBS media source each Intro, Trailer and Outro key plays (the panel's MEDIA_SCENE_ASSETS).
 MEDIA = {"intro": "Intro Video", "trailer": "Trailer Video", "outro": "Outro Video"}
 
@@ -132,7 +138,8 @@ LINKS = ("#evt-invite-text", "#evt-timing-text", ".dd .mono.grow", "#runSec code
 
 # Visible once the page works.
 READY = {"PRODUCER": "#evt-track", "DIRECTOR": "#nextBtn", "RACE_CONTROL": "#liveCol",
-         "COMMENTATOR": "#tally", "VIEWER": "#timing", "DRIVER": "#register"}
+         "COMMENTATOR": "#tally", "VIEWER": "#timing", "DRIVER": "#register",
+         "DASHBOARD": "#status", "TERMINAL": "#screen"}
 
 SOURCES = {
     "PRODUCER": ("src/ui/control-center.html",),
@@ -142,4 +149,6 @@ SOURCES = {
     "COMMENTATOR": ("src/cockpit/cockpit.html",),
     "VIEWER": ("src/console/timing.html",),
     "DRIVER": ("src/console/drive.html",),
+    "DASHBOARD": ("src/relay/sender-dashboard.html",),
+    "TERMINAL": ("tools/event-sim/terminal.py",),
 }

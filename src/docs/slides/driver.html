@@ -90,7 +90,9 @@ Note: The console sends from a port of its own, so its packets do not count as a
 <section data-markdown><script type="text/template">
 ## Your own dashboard
 
-![The sender dashboard, Full view](assets/img/sender-dashboard.png)
+<div style="display:flex;gap:32px;align-items:flex-start;font-size:24px">
+<img src="assets/img/sender-dashboard.png" alt="The sender dashboard, Full view" style="flex:none;width:480px;margin:0;border-radius:8px">
+<div>
 
 - The sender serves it at the address it prints at start.
 - **Full** and **Simple** view: tabs or swipe. On a phone, Simple reads best.
@@ -98,9 +100,11 @@ Note: The console sends from a port of its own, so its packets do not count as a
 - The delta compares to your best clean lap.
 - **Phone or tablet:** start with `--dashboard-lan`. No race? Start without `--url` and `--code`.
 
-[Your own dashboard](https://github.com/jegr78/gt-racing-broadcast/wiki/Driver-Telemetry#your-own-dashboard)
+</div></div>
 
-Note: The sender also shows your own telemetry as a dashboard. Open the address it prints at start in a browser on the same device. Full shows everything, Simple only the numbers you need while driving, and on a phone Simple reads best. Switch with the tabs or by swiping. Speed and temperature units are set separately, you can hide widgets, and a tap on the tyres cycles between both, average and now. The delta is the delta to your best clean lap, and the page names that lap's time. When no packet arrived for 2 seconds, the page shows waiting for GT7. To read it on a phone or tablet, start the sender with the dashboard LAN option. The sender then listens on every network of the device and prints a second address with a token for the tablet. The address on your own device keeps working without the token. Without a URL and a code the sender runs the dashboard alone, so you can practise. Nothing of the dashboard goes to the relay, and the sender decrypts fewer packets while uploads wait.
+[Your own dashboard](https://github.com/jegr78/gt-racing-broadcast/wiki/Driver-Telemetry#your-own-dashboard) · every option step by step: [Telemetry Sender deck](telemetry-sender.html)
+
+Note: The sender also shows your own telemetry as a dashboard. Open the address it prints at start in a browser on the same device. Full shows everything, Simple only the numbers you need while driving, and on a phone Simple reads best. Switch with the tabs or by swiping. Speed and temperature units are set separately, you can hide widgets, and a tap on the tyres cycles between both, average and now. The delta is the delta to your best clean lap, and the page names that lap's time. When no packet arrived for 2 seconds, the page shows waiting for GT7. To read it on a phone or tablet, start the sender with the dashboard LAN option. The sender then listens on every network of the device and prints a second address with a token for the tablet. The address on your own device keeps working without the token. Without a URL and a code the sender runs the dashboard alone, so you can practise. Nothing of the dashboard goes to the relay, and the sender decrypts fewer packets while uploads wait. The Telemetry Sender deck shows every option step by step.
 </script></section>
 
 <section data-markdown><script type="text/template">

@@ -100,6 +100,7 @@ _DECK_ROLES = {
     "league-admin-setup.html": "league-admin",
     "overlay-designer.html": "overlay-designer",
     "driver.html": "driver",
+    "telemetry-sender.html": "driver",
     "race-engineer.html": "race-engineer",
     "driver-radio.html": "driver-radio",
     "race-day.html": "race-day",

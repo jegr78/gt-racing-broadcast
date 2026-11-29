@@ -90,6 +90,8 @@ THUMBS = {
     "race-control.html": ("race-control", "Race Control",
                           "Red flag and race data"),
     "driver.html": ("driver", "Driver", "Send your telemetry"),
+    "telemetry-sender.html": ("driver", "Telemetry Sender",
+                              "Your data on every screen"),
     "race-engineer.html": ("race-engineer", "Race Engineer",
                            "Live telemetry desk"),
     "driver-radio.html": ("driver-radio", "Driver Radio",
