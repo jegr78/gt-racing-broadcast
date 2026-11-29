@@ -1985,6 +1985,83 @@ def t_a_slow_client_is_closed_after_the_request_deadline():
         server.close()
 
 
+WIDGETS_JS = os.path.join(ROOT, "src", "ui", "telemetry-widgets.js")
+DASH_PAGE = os.path.join(ROOT, "src", "relay", "sender-dashboard.html")
+
+
+def _text(path):
+    with open(path, encoding="utf-8") as fh:
+        return fh.read()
+
+
+def _node(js):
+    import shutil, subprocess
+    node = shutil.which("node")
+    if not node:
+        print("  (node not installed, JS check skipped)")
+        return None
+    out = subprocess.run([node, "-"], input=js, capture_output=True, text=True,
+                         encoding="utf-8", errors="replace", timeout=30)
+    assert out.returncode == 0, out.stderr
+    return json.loads(out.stdout)
+
+
+def _outside_try(src):
+    """The source with every `try { ... }` block cut out, by brace matching."""
+    import re
+    out, at = [], 0
+    for m in re.finditer(r"\btry\s*\{", src):
+        if m.start() < at:
+            continue
+        out.append(src[at:m.start()])
+        depth, i = 0, m.end() - 1
+        while True:
+            depth += {"{": 1, "}": -1}.get(src[i], 0)
+            i += 1
+            if depth == 0:
+                break
+        at = i
+    out.append(src[at:])
+    return "".join(out)
+
+
+def t_the_widgets_build_no_markup_from_data():
+    src = _text(WIDGETS_JS)
+    assert "TelemetryWidgets" in src and "createElement" in src, "the widgets build their own elements"
+    assert "innerHTML" not in src and "insertAdjacentHTML" not in src, "the widgets never parse markup"
+
+
+def t_the_page_has_no_steering_angle():
+    for path in (WIDGETS_JS, DASH_PAGE):
+        assert "steer" not in _text(path).lower(), path + " shows no steering angle"
+
+
+def t_the_page_keeps_working_without_storage():
+    src = _text(DASH_PAGE)
+    assert "localStorage" in src, "the page keeps its settings in localStorage"
+    assert "localStorage" not in _outside_try(src), "every localStorage access sits in a try block"
+
+
+def t_the_page_polls_ten_times_a_second():
+    import re
+    src = _text(DASH_PAGE)
+    assert src.count("<!--WIDGETS-->") == 1, "the page carries the widget marker once"
+    assert '"/data"' in src, "the page polls /data"
+    assert re.search(r"setTimeout\(\s*poll\s*,\s*100\s*\)", src), "the next poll follows the last one by 100 ms"
+    assert "setInterval" not in src, "polls never overlap"
+
+
+def t_units_convert():
+    got = _node("var window = {};\n" + _text(WIDGETS_JS) + "\nvar W = window.TelemetryWidgets;"
+                "\nconsole.log(JSON.stringify([W.speed(27.78, \"kmh\"), W.speed(27.78, \"mph\"),"
+                " W.temp(100, \"f\"), W.temp(100, \"c\"), W.speed(null, \"kmh\"), W.WIDGETS]));")
+    if got is None:
+        return
+    assert got[:4] == ["100", "62", "212", "100"], got
+    assert got[4] == "-", "a missing value shows a dash: %r" % got[4]
+    assert got[5] == ["rpm", "speed", "position", "gear", "pedals", "tyres", "fuel", "laps", "delta", "trace"], got
+
+
 if __name__ == "__main__":
     for name, fn in sorted(globals().items()):
         if name.startswith("t_") and callable(fn):
