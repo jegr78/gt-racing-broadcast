@@ -390,12 +390,12 @@ def t_the_network_dashboard_opens_and_closes_its_socket_at_runtime():
         first = dash.server
         assert first.server_address[0] == "127.0.0.1" and dash.lan_url() is None
         port = first.server_address[1]
-        assert dash.switch_lan(True) is True
+        assert dash.switch_lan(True) is True, "the network dashboard takes the port the page had"
         assert dash.server.server_address == ("0.0.0.0", port) and first.socket.fileno() == -1, \
             "LAN on: one listener on every interface, the loopback one closed"
         assert dash.lan_url().endswith(":%d/?t=%s" % (port, dash.server.token)), dash.lan_url()
         lan = dash.server
-        assert dash.switch_lan(False) is True
+        assert dash.switch_lan(False) is True, "the page takes its port back on this device"
         assert dash.server.server_address == ("127.0.0.1", port) and lan.socket.fileno() == -1, \
             "LAN off closes the network socket"
         assert _get(port, "/data")[0] == 200, "the driver's own page answers again on the same port"
