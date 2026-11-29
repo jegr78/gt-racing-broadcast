@@ -250,7 +250,8 @@ def t_two_practice_senders_show_their_screens_and_dashboards_and_close_leaves_no
         port = lan.split(":")[2].split("/")[0]
         away = f"192.0.2.10:{port}"
         assert get(lan.replace("/?", "/data?"), host=away)[0] == 200, "the token the screen showed opens it"
-        assert get(lan.replace(token.group(1), "x" + token.group(1)[1:]), host=away)[0] == 403
+        wrong = ("y" if token.group(1)[0] == "x" else "x") + token.group(1)[1:]
+        assert get(lan.replace(token.group(1), wrong), host=away)[0] == 403, "a wrong token is refused"
         facts = role.page()
         assert facts["sender"]["PC"]["started"] and facts["sender"]["Tablet"]["lan"], facts
         assert facts["sender"]["Tablet"]["dash"] == lan and "?t=" not in facts["sender"]["PC"]["dash"], facts
