@@ -164,8 +164,6 @@
   .seg{display:inline-flex;background:#1b1f26;border:1px solid var(--edge);border-radius:8px;padding:2px}
   .seg button{min-height:44px;padding:0 20px;border-radius:6px;color:var(--dim);font-weight:600}
   .seg button[aria-pressed="true"]{background:#2b323d;color:var(--ink)}
-  .seg small{display:block;font-size:12px;font-weight:500;color:var(--dim);margin-top:2px}
-  .seg button:has(small){padding:6px 20px}
   .units{display:flex;gap:16px;flex-wrap:wrap}
   .units h3{margin-top:8px}
   .switch{display:flex;align-items:center;gap:14px;width:100%;min-height:48px;text-align:left;font-weight:600}
@@ -331,8 +329,16 @@
       <h2>Settings</h2>
       <div class="card" id="readonly" hidden>This screen only shows the settings. Change them on the device that runs the sender.</div>
       <div class="card">
-        <h3>Units</h3>
-        <div class="seg" data-pref="units"><button type="button" data-value="metric">Metric<small>km/h, &deg;C</small></button><button type="button" data-value="imperial">Imperial<small>mph, &deg;F</small></button></div>
+        <div class="units">
+          <div>
+            <h3>Speed</h3>
+            <div class="seg" data-pref="speed"><button type="button" data-value="kmh">km/h</button><button type="button" data-value="mph">mph</button></div>
+          </div>
+          <div>
+            <h3>Temperature</h3>
+            <div class="seg" data-pref="temp"><button type="button" data-value="c">&deg;C</button><button type="button" data-value="f">&deg;F</button></div>
+          </div>
+        </div>
         <p class="note" id="units-note"></p>
       </div>
       <div class="card">
@@ -451,15 +457,11 @@
     return at >= deadline ? false : null;
   }
 
-  // The units the sender is set to, which win over this screen's last choice; null without an answer.
+  // The speed and temperature units the sender is set to, which win over this screen's last
+  // choice; a missing or unknown one is null.
   function units(st) {
-    var u = st && st.units;
-    return u === "imperial" || u === "metric" ? u : null;
-  }
-
-  // What the widgets show for a units setting: speed and temperature together, fuel stays in litres.
-  function widgetUnits(u) {
-    return u === "imperial" ? {speed: "mph", temp: "f"} : {speed: "kmh", temp: "c"};
+    var sp = st && st.speed_unit, t = st && st.temp_unit;
+    return {speed: sp === "kmh" || sp === "mph" ? sp : null, temp: t === "c" || t === "f" ? t : null};
   }
 
   function utf8(text) {
@@ -709,7 +711,7 @@
     return null;
   }
 
-  root.SenderPage = {bar: bar, heartbeat: heartbeat, units: units, widgetUnits: widgetUnits, scannable: scannable, switched: switched, qr: qr, UPLOAD_AMBER_S: UPLOAD_AMBER_S,
+  root.SenderPage = {bar: bar, heartbeat: heartbeat, units: units, scannable: scannable, switched: switched, qr: qr, UPLOAD_AMBER_S: UPLOAD_AMBER_S,
     UPLOAD_RED_S: UPLOAD_RED_S};
 })(window);
 </script>
@@ -720,7 +722,7 @@
   var W = window.TelemetryWidgets;
   var P = window.SenderPage;
   var KEY = "racecast.dashboard.";
-  var CHOICES = {units: ["metric", "imperial"], tyre: ["both", "avg", "now"], view: ["full", "simple"]};
+  var CHOICES = {speed: ["kmh", "mph"], temp: ["c", "f"], tyre: ["both", "avg", "now"], view: ["full", "simple"]};
   var TABS = ["full", "simple", "log", "settings"];
 
   function load(name) {
@@ -757,14 +759,8 @@
     return document.getElementById(id);
   }
 
-  var prefs = {units: pick("units"), tyre: pick("tyre"), hidden: hiddenList()};
-  applyUnits();
-
-  function applyUnits() {
-    var w = P.widgetUnits(prefs.units);
-    prefs.speed = w.speed;
-    prefs.temp = w.temp;
-  }
+  var prefs = {speed: pick("speed"), temp: pick("temp"), tyre: pick("tyre"), hidden: hiddenList()};
+  var SENT = {speed: "speed_unit", temp: "temp_unit"};
   var view = pick("view");
   var tab = view;
   var views = {full: $("full"), simple: $("simple"), log: $("log"), settings: $("sheet")};
@@ -859,7 +855,6 @@
   function setPref(name, value) {
     prefs[name] = value;
     save(name, value);
-    applyUnits();
     syncSheet();
     draw();
   }
@@ -939,7 +934,10 @@
       statusAt = Date.now();
       drawBar();
       var u = P.units(st);
-      if (u && u !== prefs.units && !posting) setPref("units", u);
+      if (!posting) {
+        if (u.speed && u.speed !== prefs.speed) setPref("speed", u.speed);
+        if (u.temp && u.temp !== prefs.temp) setPref("temp", u.temp);
+      }
       if (tab === "settings") drawSettings();
     }, function () {
       status = null;
@@ -1028,7 +1026,7 @@
   function drawSettings() {
     var local = !!settings && !remote;
     $("readonly").hidden = !remote;
-    document.querySelectorAll('.seg[data-pref="units"] button').forEach(function (b) { b.disabled = !local; });
+    document.querySelectorAll('.seg[data-pref="speed"] button, .seg[data-pref="temp"] button').forEach(function (b) { b.disabled = !local; });
     var lan = lanState();
     var sw = $("lan-switch");
     sw.disabled = !local || !status || Date.now() < switching;
@@ -1127,15 +1125,16 @@
   document.querySelectorAll(".seg button").forEach(function (b) {
     b.addEventListener("click", function () {
       var name = b.parentNode.getAttribute("data-pref"), value = b.getAttribute("data-value");
-      if (name !== "units") {
+      if (!SENT[name]) {
         setPref(name, value);
         return;
       }
-      var before = prefs.units;
-      setPref("units", value);
-      send({units: value}, "units-note").then(function (ok) {
+      var before = prefs[name], doc = {};
+      doc[SENT[name]] = value;
+      setPref(name, value);
+      send(doc, "units-note").then(function (ok) {
         if (ok) note("units-note", "Saved for the next start too.");
-        else setPref("units", before);
+        else setPref(name, before);
       });
     });
   });

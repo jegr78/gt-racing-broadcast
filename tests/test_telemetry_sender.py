@@ -2270,7 +2270,8 @@ def _tui_snapshot():
 
 
 def _tui(utf8=True, units="metric"):
-    return snd.Tui(io.StringIO(), size_fn=lambda: (80, 24), units=units, utf8=utf8)
+    speed, temp = snd.UNIT_SETS.get(units, units)
+    return snd.Tui(io.StringIO(), size_fn=lambda: (80, 24), speed_unit=speed, temp_unit=temp, utf8=utf8)
 
 
 def _screen(lines):
@@ -2306,6 +2307,8 @@ def t_the_tui_follows_the_units():
     text = _screen(_tui(units="imperial").render(_tui_snapshot(), 80, 24, []))
     assert "116 mph" in text and "183" in text and "km/h" not in text, text
     assert "F" in text and "42.3 L" in text, f"fuel stays in litres: {text}"
+    text = _screen(_tui(units=("mph", "c")).render(_tui_snapshot(), 80, 24, []))
+    assert "116 mph" in text and "84\u00b0C" in text and "183" not in text, f"mph with degrees C: {text}"
 
 
 def t_a_tall_window_adds_a_large_gear_speed_and_delta():
@@ -2496,11 +2499,12 @@ def t_the_units_switch_reaches_the_tui():
     old, old_vt = sys.stdout, snd._enable_vt
     sys.stdout, snd._enable_vt = _FakeTty(), lambda: (lambda: None)
     try:
-        tui = snd._open_tui("imperial")
+        tui = snd._open_tui("mph", "c")
     finally:
         sys.stdout, snd._enable_vt = old, old_vt
-    assert tui is not None and tui.imperial and tui.utf8, "--units imperial on a UTF-8 terminal"
-    assert snd.Tui(io.StringIO(), units="metric").imperial is False
+    assert tui is not None and (tui.speed_unit, tui.temp_unit) == ("mph", "c") and tui.utf8, \
+        "the speed and temperature units reach the TUI on a UTF-8 terminal"
+    assert (snd.Tui(io.StringIO()).speed_unit, snd.Tui(io.StringIO()).temp_unit) == ("kmh", "c")
 
 
 def t_tui_on_a_pipe_prints_the_hint_and_runs():

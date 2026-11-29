@@ -20,7 +20,8 @@ Modes:
   --check     test heartbeat, receive and upload for 12 s, send no telemetry, then
               print OK or FAIL (exit code 0 or 1); run it before the session
   --tui       show the dashboard full screen in this terminal in place of the status
-              lines, the one dashboard on a single iPhone; --units imperial for mph and F
+              lines, the one dashboard on a single iPhone; --units imperial for mph and F,
+              --speed-unit and --temp-unit for one of them
 
 The sender also shows your own telemetry as a dashboard at http://127.0.0.1:33780/,
 read from the packets on this device only; nothing of it goes to the relay.
@@ -111,6 +112,10 @@ SETTINGS_ENV = "RACECAST_SENDER_SETTINGS"   # a settings file of its own, for te
 SETTINGS_BODY = 4096
 MAX_FORWARD = 8
 UNITS = ("metric", "imperial")
+SPEED_UNITS = ("kmh", "mph")
+TEMP_UNITS = ("c", "f")
+UNIT_SETS = {"metric": ("kmh", "c"), "imperial": ("mph", "f")}   # --units sets speed and temperature
+SETTING_KEYS = ("speed_unit", "temp_unit", "lan", "forward")
 RC_STATES = ("pending", "approved", "receiving", "quiet", "rejected", "disconnected", "dropped")
 SWAP_TRIES = 20           # Windows frees an exclusive port once the last connection on it closes
 ROUTE_PROBE = "192.0.2.1"   # TEST-NET-1: picks the default-route interface, never contacted
@@ -1133,8 +1138,6 @@ DASHBOARD_HTML = r'''<!doctype html>
   .seg{display:inline-flex;background:#1b1f26;border:1px solid var(--edge);border-radius:8px;padding:2px}
   .seg button{min-height:44px;padding:0 20px;border-radius:6px;color:var(--dim);font-weight:600}
   .seg button[aria-pressed="true"]{background:#2b323d;color:var(--ink)}
-  .seg small{display:block;font-size:12px;font-weight:500;color:var(--dim);margin-top:2px}
-  .seg button:has(small){padding:6px 20px}
   .units{display:flex;gap:16px;flex-wrap:wrap}
   .units h3{margin-top:8px}
   .switch{display:flex;align-items:center;gap:14px;width:100%;min-height:48px;text-align:left;font-weight:600}
@@ -1300,8 +1303,16 @@ DASHBOARD_HTML = r'''<!doctype html>
       <h2>Settings</h2>
       <div class="card" id="readonly" hidden>This screen only shows the settings. Change them on the device that runs the sender.</div>
       <div class="card">
-        <h3>Units</h3>
-        <div class="seg" data-pref="units"><button type="button" data-value="metric">Metric<small>km/h, &deg;C</small></button><button type="button" data-value="imperial">Imperial<small>mph, &deg;F</small></button></div>
+        <div class="units">
+          <div>
+            <h3>Speed</h3>
+            <div class="seg" data-pref="speed"><button type="button" data-value="kmh">km/h</button><button type="button" data-value="mph">mph</button></div>
+          </div>
+          <div>
+            <h3>Temperature</h3>
+            <div class="seg" data-pref="temp"><button type="button" data-value="c">&deg;C</button><button type="button" data-value="f">&deg;F</button></div>
+          </div>
+        </div>
         <p class="note" id="units-note"></p>
       </div>
       <div class="card">
@@ -1420,15 +1431,11 @@ DASHBOARD_HTML = r'''<!doctype html>
     return at >= deadline ? false : null;
   }
 
-  // The units the sender is set to, which win over this screen's last choice; null without an answer.
+  // The speed and temperature units the sender is set to, which win over this screen's last
+  // choice; a missing or unknown one is null.
   function units(st) {
-    var u = st && st.units;
-    return u === "imperial" || u === "metric" ? u : null;
-  }
-
-  // What the widgets show for a units setting: speed and temperature together, fuel stays in litres.
-  function widgetUnits(u) {
-    return u === "imperial" ? {speed: "mph", temp: "f"} : {speed: "kmh", temp: "c"};
+    var sp = st && st.speed_unit, t = st && st.temp_unit;
+    return {speed: sp === "kmh" || sp === "mph" ? sp : null, temp: t === "c" || t === "f" ? t : null};
   }
 
   function utf8(text) {
@@ -1678,7 +1685,7 @@ DASHBOARD_HTML = r'''<!doctype html>
     return null;
   }
 
-  root.SenderPage = {bar: bar, heartbeat: heartbeat, units: units, widgetUnits: widgetUnits, scannable: scannable, switched: switched, qr: qr, UPLOAD_AMBER_S: UPLOAD_AMBER_S,
+  root.SenderPage = {bar: bar, heartbeat: heartbeat, units: units, scannable: scannable, switched: switched, qr: qr, UPLOAD_AMBER_S: UPLOAD_AMBER_S,
     UPLOAD_RED_S: UPLOAD_RED_S};
 })(window);
 </script>
@@ -1689,7 +1696,7 @@ DASHBOARD_HTML = r'''<!doctype html>
   var W = window.TelemetryWidgets;
   var P = window.SenderPage;
   var KEY = "racecast.dashboard.";
-  var CHOICES = {units: ["metric", "imperial"], tyre: ["both", "avg", "now"], view: ["full", "simple"]};
+  var CHOICES = {speed: ["kmh", "mph"], temp: ["c", "f"], tyre: ["both", "avg", "now"], view: ["full", "simple"]};
   var TABS = ["full", "simple", "log", "settings"];
 
   function load(name) {
@@ -1726,14 +1733,8 @@ DASHBOARD_HTML = r'''<!doctype html>
     return document.getElementById(id);
   }
 
-  var prefs = {units: pick("units"), tyre: pick("tyre"), hidden: hiddenList()};
-  applyUnits();
-
-  function applyUnits() {
-    var w = P.widgetUnits(prefs.units);
-    prefs.speed = w.speed;
-    prefs.temp = w.temp;
-  }
+  var prefs = {speed: pick("speed"), temp: pick("temp"), tyre: pick("tyre"), hidden: hiddenList()};
+  var SENT = {speed: "speed_unit", temp: "temp_unit"};
   var view = pick("view");
   var tab = view;
   var views = {full: $("full"), simple: $("simple"), log: $("log"), settings: $("sheet")};
@@ -1828,7 +1829,6 @@ DASHBOARD_HTML = r'''<!doctype html>
   function setPref(name, value) {
     prefs[name] = value;
     save(name, value);
-    applyUnits();
     syncSheet();
     draw();
   }
@@ -1908,7 +1908,10 @@ DASHBOARD_HTML = r'''<!doctype html>
       statusAt = Date.now();
       drawBar();
       var u = P.units(st);
-      if (u && u !== prefs.units && !posting) setPref("units", u);
+      if (!posting) {
+        if (u.speed && u.speed !== prefs.speed) setPref("speed", u.speed);
+        if (u.temp && u.temp !== prefs.temp) setPref("temp", u.temp);
+      }
       if (tab === "settings") drawSettings();
     }, function () {
       status = null;
@@ -1997,7 +2000,7 @@ DASHBOARD_HTML = r'''<!doctype html>
   function drawSettings() {
     var local = !!settings && !remote;
     $("readonly").hidden = !remote;
-    document.querySelectorAll('.seg[data-pref="units"] button').forEach(function (b) { b.disabled = !local; });
+    document.querySelectorAll('.seg[data-pref="speed"] button, .seg[data-pref="temp"] button').forEach(function (b) { b.disabled = !local; });
     var lan = lanState();
     var sw = $("lan-switch");
     sw.disabled = !local || !status || Date.now() < switching;
@@ -2096,15 +2099,16 @@ DASHBOARD_HTML = r'''<!doctype html>
   document.querySelectorAll(".seg button").forEach(function (b) {
     b.addEventListener("click", function () {
       var name = b.parentNode.getAttribute("data-pref"), value = b.getAttribute("data-value");
-      if (name !== "units") {
+      if (!SENT[name]) {
         setPref(name, value);
         return;
       }
-      var before = prefs.units;
-      setPref("units", value);
-      send({units: value}, "units-note").then(function (ok) {
+      var before = prefs[name], doc = {};
+      doc[SENT[name]] = value;
+      setPref(name, value);
+      send(doc, "units-note").then(function (ok) {
         if (ok) note("units-note", "Saved for the next start too.");
-        else setPref("units", before);
+        else setPref(name, before);
       });
     });
   });
@@ -2817,8 +2821,10 @@ def load_settings(path):
         _tell("Saved settings could not be read, so the sender starts with its defaults")
         return {}
     saved = {}
-    if doc.get("units") in UNITS:
-        saved["units"] = doc["units"]
+    if doc.get("speed_unit") in SPEED_UNITS:
+        saved["speed_unit"] = doc["speed_unit"]
+    if doc.get("temp_unit") in TEMP_UNITS:
+        saved["temp_unit"] = doc["temp_unit"]
     if isinstance(doc.get("lan"), bool):
         saved["lan"] = doc["lan"]
     if isinstance(doc.get("forward"), list):
@@ -2830,7 +2836,7 @@ def save_settings(path, settings):
     os.makedirs(os.path.dirname(path), exist_ok=True)
     part = path + ".part"
     with open(part, "w", encoding="utf-8") as fh:
-        json.dump({k: settings[k] for k in ("units", "lan", "forward")}, fh)
+        json.dump({k: settings[k] for k in SETTING_KEYS}, fh)
     os.replace(part, path)
 
 
@@ -3067,7 +3073,8 @@ class Dashboard:
                  settings=None, path=None, tui=None, clock=time.monotonic):
         self.feed, self.port, self.address = feed, port, address
         self.sender, self.up, self.poll, self.out, self.tui = sender, up, poll, out, tui
-        self.settings = dict({"units": "metric", "lan": False, "forward": []}, **(settings or {}))
+        self.settings = dict({"speed_unit": "kmh", "temp_unit": "c", "lan": False, "forward": []},
+                             **(settings or {}))
         self.path = path
         self.view_token = secrets.token_urlsafe(16)
         self.run_token = secrets.token_urlsafe(16)    # only the page served to loopback holds it
@@ -3178,11 +3185,13 @@ class Dashboard:
         return {"mode": "event" if getattr(self.up, "uploads", True) else "practice", "race_control": rc,
                 "playstation": self.sender.link_view(), "upload": self.up.view(),
                 "forward": self.sender.forward_view(), "lan": {"on": url is not None, "url": url},
-                "units": self.settings["units"], "version": VERSION}
+                "speed_unit": self.settings["speed_unit"], "temp_unit": self.settings["temp_unit"],
+                "version": VERSION}
 
     def settings_view(self):
         with self._lock:
-            return {"units": self.settings["units"], "lan": self.settings["lan"],
+            return {"speed_unit": self.settings["speed_unit"], "temp_unit": self.settings["temp_unit"],
+                    "lan": self.settings["lan"],
                     "forward": list(self.settings["forward"]), "token": self.run_token}
 
     def _save(self):
@@ -3198,11 +3207,14 @@ class Dashboard:
         if not isinstance(doc, dict):
             return 400, "send the settings as a JSON object", None
         with self._lock:
-            units = doc.get("units", self.settings["units"])
+            speed = doc.get("speed_unit", self.settings["speed_unit"])
+            temp = doc.get("temp_unit", self.settings["temp_unit"])
             lan = doc.get("lan", self._wanted)
             forward = doc.get("forward", self.settings["forward"])
-            if units not in UNITS:
-                return 400, "the speed unit is metric or imperial", None
+            if speed not in SPEED_UNITS:
+                return 400, "the speed unit is kmh or mph", None
+            if temp not in TEMP_UNITS:
+                return 400, "the temperature unit is c or f", None
             if not isinstance(lan, bool):
                 return 400, "lan is true or false", None
             if (not isinstance(forward, list) or len(forward) > MAX_FORWARD
@@ -3224,9 +3236,9 @@ class Dashboard:
                 except ValueError as exc:
                     return 400, str(exc), None
                 _say("forward: " + (", ".join(names) or "none"))
-            self.settings.update(units=units, forward=names)
+            self.settings.update(speed_unit=speed, temp_unit=temp, forward=names)
             if self.tui is not None:
-                self.tui.imperial = units == "imperial"
+                self.tui.speed_unit, self.tui.temp_unit = speed, temp
             then = None
             if lan != self._wanted:
                 self.settings["lan"] = self._wanted = lan
@@ -3395,14 +3407,14 @@ def _terminal_size():
 class Tui:
     """The full-screen terminal dashboard: fixed cells rewritten in place on the alternate screen."""
 
-    def __init__(self, out, size_fn=None, units="metric", utf8=True, keys_fd=None,
+    def __init__(self, out, size_fn=None, speed_unit="kmh", temp_unit="c", utf8=True, keys_fd=None,
                  restore_console=None, clock=time.monotonic):
         self.out = out
         self.keys_fd = keys_fd
         self.restore_console = restore_console
         self.clock = clock
         self.size_fn = size_fn or _terminal_size
-        self.imperial = units == "imperial"
+        self.speed_unit, self.temp_unit = speed_unit, temp_unit
         self.utf8 = utf8
         self.box = _TUI_BOX[bool(utf8)]
         self._messages = collections.deque(maxlen=20)
@@ -3457,8 +3469,8 @@ class Tui:
         c = _num(c)
         if c is None:
             return "--"
-        return "%d%s" % (round(c * 9 / 5 + 32 if self.imperial else c),
-                         ("\u00b0" if self.utf8 else "") + ("F" if self.imperial else "C"))
+        f = self.temp_unit == "f"
+        return "%d%s" % (round(c * 9 / 5 + 32 if f else c), ("\u00b0" if self.utf8 else "") + ("F" if f else "C"))
 
     def _big(self, text):
         """The text in TUI_FONT as five rows, or None when a character has no glyph."""
@@ -3472,7 +3484,7 @@ class Tui:
         speed, 2 also the large delta."""
         L = TUI_LABEL
         speed = _num(s.get("speed_mps"))
-        speed = "--" if speed is None else "%d" % round(max(0.0, speed) * (2.2369363 if self.imperial else 3.6))
+        speed = "--" if speed is None else "%d" % round(max(0.0, speed) * (2.2369363 if self.speed_unit == "mph" else 3.6))
         gear = _num(s.get("gear"))
         gear = "--" if gear is None else ("N" if gear == 0 else "%d" % gear)
         delta = _num(s.get("delta_s"))
@@ -3495,7 +3507,7 @@ class Tui:
         lap = "--" if lap is None or lap < 0 else "%d" % lap + ("/%d" % total if total else "")
         blocks = {
             "gear": self._spread([("GEAR ", L), (gear, None)],
-                                 [(speed, None), (" mph" if self.imperial else " km/h", L)], width),
+                                 [(speed, None), (" mph" if self.speed_unit == "mph" else " km/h", L)], width),
             "delta": self._spread([("DELTA ", L), (dtext, dcol)],
                                   [("REF ", L), (_lap_text(s.get("ref_s")), None)], width),
             "tyres": self._spread(tyre(0, "FL"), tyre(1, "FR"), width) + self._spread(tyre(2, "RL"), tyre(3, "RR"), width),
@@ -4097,7 +4109,7 @@ def _wants_browser(args, tui):
         return False
 
 
-def _open_tui(units):
+def _open_tui(speed_unit="kmh", temp_unit="c"):
     """The terminal dashboard on stdout, or None with a hint when stdout cannot show it."""
     try:
         tty = sys.stdout.isatty()
@@ -4114,7 +4126,7 @@ def _open_tui(units):
         keys = sys.stdin.fileno() if sys.stdin.isatty() else None
     except (AttributeError, OSError, ValueError):
         keys = None
-    tui = Tui(sys.stdout, units=units, utf8=_draws_utf8(sys.stdout), keys_fd=keys, restore_console=restore)
+    tui = Tui(sys.stdout, speed_unit=speed_unit, temp_unit=temp_unit, utf8=_draws_utf8(sys.stdout), keys_fd=keys, restore_console=restore)
     atexit.register(tui.stop)
     return tui
 
@@ -4179,6 +4191,10 @@ def main(argv=None):
     parser.add_argument("--units", choices=UNITS,
                         help="units of the dashboards: km/h and C, or mph and F (default metric, "
                              "or the saved setting)")
+    parser.add_argument("--speed-unit", choices=SPEED_UNITS,
+                        help="speed in km/h or mph, over --units and the saved setting")
+    parser.add_argument("--temp-unit", choices=TEMP_UNITS,
+                        help="temperature in C or F, over --units and the saved setting")
     parser.add_argument("--no-browser", action="store_true",
                         help="do not open the dashboard in the browser at start")
     parser.add_argument("--verbose", action="store_true",
@@ -4204,7 +4220,9 @@ def _main(parser, args):
         parser.error("--dashboard-port takes a port 0-65535")
     path = settings_path()
     saved = load_settings(path)
-    units = args.units or saved.get("units") or "metric"
+    unit_set = UNIT_SETS.get(args.units, (None, None))
+    speed_unit = args.speed_unit or unit_set[0] or saved.get("speed_unit") or "kmh"
+    temp_unit = args.temp_unit or unit_set[1] or saved.get("temp_unit") or "c"
     forward = args.forward
     if forward is None and saved.get("forward"):
         if args.listen is not None:
@@ -4259,10 +4277,10 @@ def _main(parser, args):
             return 1
         finally:
             sender.close()
-    tui = _say_sink = _open_tui(units) if args.tui else None
+    tui = _say_sink = _open_tui(speed_unit, temp_unit) if args.tui else None
     ingest_status = status_url(args.url) if args.code else None
     poll = RaceControlPoll(ingest_status, args.code, up) if ingest_status else None
-    settings = {"units": units, "lan": lan, "forward": [_target(t) for t in sender.forward]}
+    settings = {"speed_unit": speed_unit, "temp_unit": temp_unit, "lan": lan, "forward": [_target(t) for t in sender.forward]}
     feed, dash = _start_dashboard(args, up, sender, settings, path, poll=poll, tui=tui)
     stop = threading.Event()
     poster = None

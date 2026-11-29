@@ -114,17 +114,18 @@ def t_the_bar_shows_race_control_playstation_and_upload_in_an_event():
     assert got[3][1]["text"] == "PlayStation found", "the rate reads 0 in the first second: %r" % got[3]
 
 
-def t_one_units_setting_drives_speed_and_temperature():
-    got = _run('[P.units({units: "imperial"}), P.units({units: "metric"}), P.units({}), P.units(null),'
-               ' P.widgetUnits("imperial"), P.widgetUnits("metric")]')
+def t_speed_and_temperature_follow_the_sender_each_on_its_own():
+    got = _run('[P.units({speed_unit: "mph", temp_unit: "c"}), P.units({speed_unit: "kmh", temp_unit: "f"}),'
+               ' P.units({}), P.units(null)]')
     if got is None:
         return
-    assert got[:4] == ["imperial", "metric", None, None], "the sender's units win; none keeps this screen's: %r" % got
-    assert got[4] == {"speed": "mph", "temp": "f"} and got[5] == {"speed": "kmh", "temp": "c"}, \
-        "imperial is mph and F, metric km/h and C, as in the TUI: %r" % got[4:]
+    assert got[0] == {"speed": "mph", "temp": "c"}, "mph with degrees C, as in the UK: %r" % got[0]
+    assert got[1] == {"speed": "kmh", "temp": "f"}, got[1]
+    assert got[2] == got[3] == {"speed": None, "temp": None}, "no answer keeps this screen's last units: %r" % got
     src = _text(PAGE)
-    assert 'data-pref="temp"' not in src and 'data-pref="speed"' not in src, "no separate speed or temperature choice"
-    assert 'data-pref="units"' in src, "the page offers one Units setting"
+    assert 'data-pref="speed"' in src and 'data-pref="temp"' in src and 'data-pref="units"' not in src, \
+        "Settings offers Speed and Temperature as two choices"
+    assert 'var SENT = {speed: "speed_unit", temp: "temp_unit"};' in src, "both choices are sender settings"
 
 
 def t_the_qr_code_matches_the_reference_encoders():

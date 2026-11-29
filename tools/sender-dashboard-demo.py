@@ -112,7 +112,7 @@ class Demo:
         self.started = time.time()
         self.conf = {"state": args.state, "ps": "receiving", "last_ok": 0.4, "failing": None,
                      "lan": args.lan, "remote": args.remote, "lanfail": False}
-        self.settings = {"units": "metric", "lan": args.lan, "forward": []}
+        self.settings = {"speed_unit": "kmh", "temp_unit": "c", "lan": args.lan, "forward": []}
         self.log = [{"t": self.started - 60 + i * 5, "text": text} for i, text in enumerate(DEMO_LOG)]
 
     def drive(self):
@@ -140,22 +140,26 @@ class Demo:
                 "upload": {"last_ok_s": None if practice else c["last_ok"],
                            "failing_s": None if practice else c["failing"], "queued": 0},
                 "forward": forward, "lan": {"on": c["lan"], "url": DEMO_LAN_URL if c["lan"] else None},
-                "units": self.settings["units"], "version": "1"}
+                "speed_unit": self.settings["speed_unit"], "temp_unit": self.settings["temp_unit"],
+                "version": "1"}
 
     def apply(self, doc):
         if not isinstance(doc, dict):
             return 400, "send the settings as a JSON object"
-        units = doc.get("units", self.settings["units"])
+        speed = doc.get("speed_unit", self.settings["speed_unit"])
+        temp = doc.get("temp_unit", self.settings["temp_unit"])
         forward = doc.get("forward", self.settings["forward"])
-        if units not in ("metric", "imperial"):
-            return 400, "the speed unit is metric or imperial"
+        if speed not in ("kmh", "mph"):
+            return 400, "the speed unit is kmh or mph"
+        if temp not in ("c", "f"):
+            return 400, "the temperature unit is c or f"
         for value in forward:
             host, _, port = str(value).rpartition(":")
             if not host or not port.isdigit() or not 0 < int(port) < 65536:
                 return 400, "%s is not an app address: use HOST:PORT, for example 127.0.0.1:20777" % value
         if list(forward) != self.settings["forward"]:
             self.say("forward: " + (", ".join(forward) or "none"))
-        self.settings.update(units=units, forward=list(forward))
+        self.settings.update(speed_unit=speed, temp_unit=temp, forward=list(forward))
         if "lan" in doc and doc["lan"] != self.conf["lan"]:
             want = bool(doc["lan"])
             self.settings["lan"] = want

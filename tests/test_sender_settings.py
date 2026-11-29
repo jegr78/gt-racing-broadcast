@@ -186,8 +186,8 @@ def t_status_in_event_mode_tells_race_control_playstation_and_upload():
                                   and b["playstation"]["state"] == "receiving"
                                   and b["playstation"]["rate_hz"] > 0 else None)(run.status()),
                          "a pending registration and the PlayStation link")
-        assert set(body) == {"mode", "race_control", "playstation", "upload", "forward", "lan", "units",
-                             "version"}, body
+        assert set(body) == {"mode", "race_control", "playstation", "upload", "forward", "lan", "speed_unit",
+                             "temp_unit", "version"}, body
         assert body["mode"] == "event" and body["version"] == snd.VERSION, body
         rc = body["race_control"]
         assert rc["entry"] == "Team A #1" and isinstance(rc["since_s"], int), rc
@@ -220,7 +220,8 @@ def t_status_in_practice_mode_uploads_nothing():
     try:
         body = run.until(run.status, "the status answer")
         assert body["mode"] == "practice" and body["race_control"]["state"] == "unknown", body
-        assert body["units"] == "imperial", "a phone reads the speed unit from the status: %r" % body
+        assert (body["speed_unit"], body["temp_unit"]) == ("mph", "f"), \
+            "--units imperial sets both, and a phone reads them from the status: %r" % body
         assert body["upload"] == {"last_ok_s": None, "failing_s": None, "queued": 0}, body
     finally:
         run.finish()
@@ -340,9 +341,9 @@ def t_a_cross_site_post_without_the_run_token_changes_nothing():
         assert _get(run.port, "/settings", host="evil.example:%d" % run.port)[0] == 403, \
             "a rebound DNS name never reads the token"
         assert run.status()["lan"]["on"] is False, "nothing above switched the network dashboard on"
-        st, body = _request("POST", run.port, "/settings", body={"units": "imperial"},
+        st, body = _request("POST", run.port, "/settings", body={"speed_unit": "mph"},
                             headers={"X-Sender-Token": token, "Origin": "http://" + host})
-        assert st == 200 and body["units"] == "imperial" and body["token"] == token, (st, body)
+        assert st == 200 and body["speed_unit"] == "mph" and body["token"] == token, (st, body)
     finally:
         run.finish()
 
@@ -375,7 +376,7 @@ def t_a_bad_settings_body_is_refused_in_plain_words():
     run = _Run(["--listen", str(base._free_udp_port())], seconds=3.0)
     try:
         token = run.token()
-        for body in ({"units": "furlongs"}, {"lan": "yes"}, {"forward": ["no-port"]}, {"forward": "x:1"}):
+        for body in ({"speed_unit": "furlongs"}, {"temp_unit": "k"}, {"lan": "yes"}, {"forward": ["no-port"]}, {"forward": "x:1"}):
             st, text = _request("POST", run.port, "/settings", body=body, headers={"X-Sender-Token": token})
             assert st == 400 and isinstance(text, str) and text, (body, st, text)
         st, text = _request("POST", run.port, "/settings", body={"forward": ["127.0.0.1:20777"]},
@@ -417,31 +418,43 @@ def t_settings_survive_a_restart_and_the_command_line_wins():
                    seconds=3.0, settings=path)
         try:
             token = run.token()
-            st, body = _request("POST", run.port, "/settings", body={"units": "imperial", "forward": [target]},
+            st, body = _request("POST", run.port, "/settings", body={"speed_unit": "mph", "forward": [target]},
                                 headers={"X-Sender-Token": token})
+            assert st == 200 and (body["speed_unit"], body["temp_unit"]) == ("mph", "c"), \
+                f"mph with degrees C, as in the UK: {body}"
             assert st == 200 and body["forward"] == [target], (st, body)
             assert run.status()["forward"] == [{"target": target, "ok": True}], run.status()
         finally:
             run.finish()
         with open(path, encoding="utf-8") as fh:
-            assert json.load(fh) == {"units": "imperial", "lan": False, "forward": [target]}
+            assert json.load(fh) == {"speed_unit": "mph", "temp_unit": "c", "lan": False, "forward": [target]}
         run = _Run(["--bind", "127.0.0.1", "--console", "127.0.0.1", "--receive-port", str(base._free_udp_port())],
                    seconds=2.0, settings=path)
         try:
             body = run.until(lambda: _get(run.port, "/settings")[1], "the settings")
-            assert body["units"] == "imperial" and body["forward"] == [target], f"saved settings come back: {body}"
+            assert (body["speed_unit"], body["temp_unit"]) == ("mph", "c") and body["forward"] == [target], \
+                f"saved settings come back, mph with degrees C: {body}"
+            assert (run.status()["speed_unit"], run.status()["temp_unit"]) == ("mph", "c"), run.status()
         finally:
             run.finish()
         run = _Run(["--bind", "127.0.0.1", "--console", "127.0.0.1", "--receive-port", str(base._free_udp_port()),
                     "--units", "metric", "--forward", "127.0.0.1:9"], seconds=2.0, settings=path)
         try:
             body = run.until(lambda: _get(run.port, "/settings")[1], "the settings")
-            assert body["units"] == "metric" and body["forward"] == ["127.0.0.1:9"], \
+            assert (body["speed_unit"], body["temp_unit"]) == ("kmh", "c") and body["forward"] == ["127.0.0.1:9"], \
                 f"switches on the command line win for this run: {body}"
         finally:
             run.finish()
+        run = _Run(["--bind", "127.0.0.1", "--console", "127.0.0.1", "--receive-port", str(base._free_udp_port()),
+                    "--units", "metric", "--temp-unit", "f"], seconds=2.0, settings=path)
+        try:
+            body = run.until(lambda: _get(run.port, "/settings")[1], "the settings")
+            assert (body["speed_unit"], body["temp_unit"]) == ("kmh", "f"), \
+                f"--temp-unit wins over --units for its own unit: {body}"
+        finally:
+            run.finish()
         with open(path, encoding="utf-8") as fh:
-            assert json.load(fh)["units"] == "imperial", "a switch never overwrites the saved settings"
+            assert json.load(fh)["speed_unit"] == "mph", "a switch never overwrites the saved settings"
     finally:
         app.close()
 
@@ -481,7 +494,7 @@ def t_saved_settings_that_cannot_apply_never_stop_the_sender():
     assert code == 0 and "Saved settings could not be read" in out, out
     assert any(path in line["text"] for line in log), f"the Log names the file and the error: {log}"
     with open(path, "w", encoding="utf-8") as fh:
-        json.dump({"forward": ["bad target"], "units": "imperial"}, fh)
+        json.dump({"forward": ["bad target"], "speed_unit": "mph"}, fh)
     code, out = base._check(["--bind", "127.0.0.1", "--console", "127.0.0.1", "--receive-port",
                              str(base._free_udp_port()), "--dashboard-port", "0", "--duration", "0.3"])
     assert code == 0 and "The saved app address bad target is not valid, so it is skipped" in out, \
