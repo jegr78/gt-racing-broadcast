@@ -235,34 +235,32 @@ def runs(row):
     return out
 
 
-PAGE = """<!doctype html>
+PAGE = r"""<!doctype html>
 <html><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:,">
 <title>__TITLE__</title>
 <style>
-:root { --bar: #2b2b2e; --bar-text: #c8c8cc; --bg: #161618; --fg: #d4d4d4; }
+:root { --bar: #2b2b2e; --bar-text: #c8c8cc; --bg: #161618; }
 html, body { margin: 0; height: 100%; background: var(--bg); overflow: hidden; }
 #win { position: fixed; inset: 0; display: flex; flex-direction: column; background: var(--bg); }
 #bar { flex: none; height: 30px; display: flex; align-items: center; justify-content: center;
        position: relative; background: var(--bar); border-bottom: 1px solid #0c0c0d;
        font: 600 13px -apple-system, "Segoe UI", system-ui, sans-serif; color: var(--bar-text); }
 #dots { position: absolute; left: 12px; top: 0; bottom: 0; display: flex; align-items: center; gap: 8px; }
+@media (max-width: 600px) { #dots { display: none; } }
 #dots i { width: 12px; height: 12px; border-radius: 50%; display: block; }
-#term { flex: 1; display: flex; align-items: flex-start; justify-content: center; padding: 10px;
-        min-height: 0; }
-#screen { margin: 0; color: var(--fg); white-space: pre; font-family: Menlo, "SF Mono",
-          "DejaVu Sans Mono", "Liberation Mono", Consolas, monospace;
-          font-variant-ligatures: none; -webkit-font-smoothing: antialiased; }
-#screen div { height: var(--lh); overflow: hidden; }
-#probe { position: absolute; visibility: hidden; white-space: pre; font-size: 100px; }
+#term { flex: 1; min-height: 0; padding: 10px; display: flex; justify-content: center;
+        align-items: flex-start; }
+canvas { display: block; }
 </style></head>
 <body><div id="win">
 <div id="bar"><span id="dots"><i style="background:#ff5f57"></i><i style="background:#febc2e"></i><i style="background:#28c840"></i></span>__TITLE__</div>
-<div id="term"><pre id="screen"></pre></div>
+<div id="term"><canvas id="screen"></canvas></div>
 </div>
-<span id="probe"></span>
 <script>
-const LINE = 1.17;
+const FONT = 'Menlo, "SF Mono", "DejaVu Sans Mono", "Liberation Mono", Consolas, monospace';
+const LINE = 1.2, FG = "#d4d4d4", BG = "#161618";
 const base = ["#000000", "#cd0000", "#00cd00", "#cdcd00", "#0000ee", "#cd00cd", "#00cdcd", "#e5e5e5",
               "#7f7f7f", "#ff0000", "#00ff00", "#ffff00", "#5c5cff", "#ff00ff", "#00ffff", "#ffffff"];
 const palette = base.slice();
@@ -272,37 +270,62 @@ for (let i = 0; i < 216; i++) {
   palette.push("#" + hex(cube[Math.floor(i / 36)]) + hex(cube[Math.floor(i / 6) % 6]) + hex(cube[i % 6]));
 }
 for (let i = 0; i < 24; i++) { const g = hex(8 + 10 * i); palette.push("#" + g + g + g); }
-const screen = document.getElementById("screen"), term = document.getElementById("term");
-const probe = document.getElementById("probe");
-let size = null, last = "", busy = false;
+// Box-drawing cells as the arms they draw from the centre: up, right, down, left.
+const BOX = {"─": "0101", "│": "1010", "┌": "0110", "┐": "0011", "└": "1100",
+             "┘": "1001", "├": "1110", "┤": "1011", "┬": "0111", "┴": "1101",
+             "┼": "1111"};
+const canvas = document.getElementById("screen"), term = document.getElementById("term");
+const ctx = canvas.getContext("2d");
+let data = null, last = "", busy = false, cell = null;
 
 function fit() {
-  if (!size) return;
-  probe.style.fontFamily = getComputedStyle(screen).fontFamily;
-  probe.textContent = "M".repeat(100);
-  const ratio = probe.getBoundingClientRect().width / 10000;
-  const pad = 20, w = term.clientWidth - pad, h = term.clientHeight - pad;
-  const px = Math.max(4, Math.floor(Math.min(w / (size[0] * ratio), h / (size[1] * LINE)) * 2) / 2);
-  screen.style.fontSize = px + "px";
-  screen.style.lineHeight = (px * LINE) + "px";
-  screen.style.setProperty("--lh", (px * LINE) + "px");
+  if (!data) return;
+  ctx.font = "100px " + FONT;
+  const ratio = ctx.measureText("M".repeat(100)).width / 10000;
+  const w = term.clientWidth - 20, h = term.clientHeight - 20;
+  const cw = Math.max(3, Math.floor(Math.min(w / data.cols, h / data.rows * ratio / LINE)));
+  const px = cw / ratio, ch = Math.round(px * LINE);
+  const dpr = window.devicePixelRatio || 1;
+  canvas.style.width = cw * data.cols + "px";
+  canvas.style.height = ch * data.rows + "px";
+  canvas.width = Math.round(cw * data.cols * dpr);
+  canvas.height = Math.round(ch * data.rows * dpr);
+  cell = {cw, ch, px, dpr, key: data.cols + "x" + data.rows};
 }
 
-function draw(data) {
-  if (!size || size[0] !== data.cols || size[1] !== data.rows) { size = [data.cols, data.rows]; fit(); }
-  const rows = data.lines.map(line => {
-    const div = document.createElement("div");
+function box(arms, x, y, c) {
+  const t = Math.max(1, Math.round(c.px / 12));
+  const cx = Math.round(x + c.cw / 2 - t / 2), cy = Math.round(y + c.ch / 2 - t / 2);
+  if (arms[0] === "1") ctx.fillRect(cx, y, t, cy - y + t);
+  if (arms[2] === "1") ctx.fillRect(cx, cy, t, y + c.ch - cy);
+  if (arms[3] === "1") ctx.fillRect(x, cy, cx - x + t, t);
+  if (arms[1] === "1") ctx.fillRect(cx, cy, x + c.cw - cx, t);
+}
+
+function draw() {
+  if (!cell || cell.key !== data.cols + "x" + data.rows) fit();
+  const c = cell;
+  ctx.setTransform(c.dpr, 0, 0, c.dpr, 0, 0);
+  ctx.fillStyle = BG;
+  ctx.fillRect(0, 0, c.cw * data.cols, c.ch * data.rows);
+  ctx.textBaseline = "middle";
+  data.lines.forEach((line, r) => {
+    let col = 0;
+    const y = r * c.ch;
     for (const [text, fg, bg, bold] of line) {
-      const span = document.createElement("span");
-      span.textContent = text;
-      if (fg !== null) span.style.color = palette[fg];
-      if (bg !== null) span.style.background = palette[bg];
-      if (bold) span.style.fontWeight = "700";
-      div.appendChild(span);
+      const ink = fg === null ? FG : palette[fg];
+      ctx.font = (bold ? "bold " : "") + c.px + "px " + FONT;
+      for (const chr of text) {
+        const x = col * c.cw;
+        if (bg !== null) { ctx.fillStyle = palette[bg]; ctx.fillRect(x, y, c.cw, c.ch); }
+        ctx.fillStyle = ink;
+        if (chr === "█") ctx.fillRect(x, y, c.cw, c.ch);
+        else if (BOX[chr]) box(BOX[chr], x, y, c);
+        else if (chr !== " ") ctx.fillText(chr, x, y + c.ch / 2 + 1);
+        col++;
+      }
     }
-    return div;
   });
-  screen.replaceChildren(...rows);
 }
 
 async function poll() {
@@ -311,14 +334,14 @@ async function poll() {
   try {
     const r = await fetch("/screen", {cache: "no-store"});
     const text = await r.text();
-    if (text !== last) { last = text; draw(JSON.parse(text)); }
+    if (text !== last) { last = text; data = JSON.parse(text); draw(); }
   } catch (e) {
     /* the command ended and the page server is gone */
   } finally {
     busy = false;
   }
 }
-addEventListener("resize", fit);
+addEventListener("resize", () => { cell = null; if (data) draw(); });
 setInterval(poll, 100);
 poll();
 </script></body></html>
@@ -422,6 +445,7 @@ def main(argv=None):
     if not command:
         ap.error("no command given")
     page = TerminalPage(command, args.title, args.cols, args.rows)
+    signal.signal(signal.SIGTERM, signal.default_int_handler)
     print(page.start(), flush=True)
     try:
         page.proc.wait()
