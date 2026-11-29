@@ -1,0 +1,802 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<title>One Timing Source for the League · GT Racing Broadcast</title>
+<link rel="stylesheet" href="vendor/reveal/dist/reveal.css">
+<link rel="stylesheet" href="vendor/reveal/plugin/highlight/monokai.css">
+<link rel="stylesheet" href="assets/deck.css">
+</head>
+<body data-role="race-day">
+<div class="reveal"><div class="slides">
+
+<!-- Section: Why the league benefits, how the data flows, what drivers need and which screens make up the system -->
+<section id="cover" data-markdown><script type="text/template">
+<div class="rd">
+<div class="bar"></div>
+<p class="eyebrow">GT RACING BROADCAST · A RACE DAY, MADE TANGIBLE</p>
+<h1>One timing source for Race Control, broadcast and viewers</h1>
+<p class="cover-sub">What a league race looks like when every car’s telemetry feeds the control desk, the stream overlay and a public timing page at once.</p>
+<p class="cover-meta">Shown on a simulated endurance race: 14 fictional teams at Suzuka, every image from the real system. Qualifying timing and two categories in one lobby follow at the end as options.</p>
+</div>
+
+Note: This deck is meant to make the idea tangible for the league management. Nothing here is a mock-up: the cars are simulated, the software and every screen are real.
+</script></section>
+
+<section id="why" class="alt" data-background-color="#ebe6dc" data-markdown><script type="text/template">
+<div class="rd">
+<p class="eyebrow">WHY</p>
+<h2>What changes for the league</h2>
+<div class="grid3" style="grid-template-columns:1fr 1fr">
+<div class="card"><p class="num">Rejoins decided on data</p><p class="txt">After a disconnect, Race Control opens the standings from seconds before it happened, instead of reconstructing them from feedback or replays.</p></div>
+<div class="card"><p class="num">A broadcast with real timing</p><p class="txt">The stream shows gap and interval, each new lap time, tyres, fuel, brand logos and every car on a track map, straight from the cars.</p></div>
+<div class="card"><p class="num">Timing for teams and viewers</p><p class="txt">A public live timing page by link, slightly delayed, with the same order as the broadcast.</p></div>
+<div class="card"><p class="num">Every decision has a name</p><p class="txt">Each confirmed or dismissed disconnect, red flag and correction records who made it and when.</p></div>
+</div>
+</div>
+
+Note: The system records and shows. The league’s sporting rules, for example how a disconnected car rejoins, stay with Race Control; nothing is decided automatically.
+</script></section>
+
+<section id="how" class="alt" data-background-color="#ebe6dc" data-markdown><script type="text/template">
+<div class="rd">
+<p class="eyebrow">HOW IT WORKS</p>
+<h2>Every car feeds the race through one small program</h2>
+<div class="flow">
+<div class="card"><p class="num">1 · PlayStation</p><p class="txt">GT7 sends its live telemetry into the driver’s home network.</p></div>
+<div class="arrow"></div>
+<div class="card"><p class="num">2 · Sender</p><p class="txt">A small program on a PC, laptop, tablet or phone at home passes it on.</p></div>
+<div class="arrow"></div>
+<div class="card"><p class="num">3 · Relay</p><p class="txt">The producer’s machine collects every car over the internet and works out the order.</p></div>
+<div class="arrow"></div>
+<div class="card"><p class="num">4 · Screens</p><p class="txt">Control desk, stream overlay and public timing, all from the same data.</p></div>
+</div>
+<ul class="list" style="margin-top:36px">
+<li>Drivers register once per event through an invite link and get a personal code. Race Control approves each one before its data counts.</li>
+<li>The sender passes on the game’s telemetry and nothing else. It changes nothing in the game or on the console.</li>
+<li>If a sender fails, that car shows “No data”. The race itself is never affected.</li>
+</ul>
+</div>
+
+Note: The sender is the only thing a driver installs. It finds the PlayStation by itself; the invite page shows the exact command for each platform.
+</script></section>
+
+<section id="drivers-need" data-markdown><script type="text/template">
+<div class="rd">
+<p class="eyebrow">TO AGREE WITH TEAMS AND DRIVERS</p>
+<h2>What each driver needs, and one limit</h2>
+<div class="cols">
+<div class="col">
+<h3>Each driver who races</h3>
+<ul class="list">
+<li>A device on the same network as the PlayStation, running during the session</li>
+<li>Windows, macOS or Linux, or a phone or tablet</li>
+<li>On a PC or Mac: allow the program once when the system asks at its first start</li>
+<li>Registration once per event, with name and entry</li>
+</ul>
+</div>
+<div class="col">
+<h3>Dashboard apps already in use</h3>
+<p class="list" style="margin-top:12px">GT7 sends telemetry to every device that asks, but on one device only one program can receive it.</p>
+<ul class="list">
+<li><b>Phone dashboard app:</b> the sender needs a second device</li>
+<li><b>SimHub on the same PC:</b> works, the sender hands the data on</li>
+<li><b>GT Race Engineer:</b> works, it forwards the data to the sender</li>
+</ul>
+</div>
+</div>
+</div>
+
+Note: This is the part the league has to settle with teams before a race: who runs a sender, on which device, and whether a phone dashboard needs a second device. Everything else stays as drivers know it.
+</script></section>
+
+<section id="approval" class="alt" data-background-color="#ebe6dc" data-markdown><script type="text/template">
+<div class="rd">
+<p class="eyebrow">BEFORE THE RACE · DRIVER APPROVAL</p>
+<h2>Every driver approved before the data counts</h2>
+<div class="shots">
+<div class="shot" style="width:230px"><div class="frame"><img src="assets/img/race-day/approval-driver-requests.png" alt="Race Control desk, Driver requests with 7 waiting: Lena Hart, Eva Novak twice marked duplicate, Pia Keller and Yara Haddad both on Monarch Racing number 91, Sofia Marsh, Nina Sorensen, each with Approve and Reject" style="width:211px;height:398px"></div><p class="cap"><b>Driver requests.</b> Seven waiting, Eva Novak twice.</p></div>
+<div style="display:flex;flex-direction:column;gap:24px">
+<div class="shot" style="width:458px"><div class="frame"><img src="assets/img/race-day/approval-corrected-on-approval.png" alt="Pia Keller&#x27;s request, registered for Monarch Racing number 91, set to Lakeside Performance number 88 before Approve" style="width:439px;height:106px"></div><p class="cap"><b>Corrected on approval.</b> Pia Keller registered for Monarch Racing #91; Race Control sets Lakeside Performance #88.</p></div>
+<div class="shot" style="width:440px"><div class="frame"><img src="assets/img/race-day/approval-approved.png" alt="Approved row: Pia Keller, Lakeside Performance number 88, approved by race_control:rc-2, registered as Pia Keller, Monarch Racing number 91" style="width:420px;height:86px"></div><p class="cap"><b>Approved.</b> The row keeps who approved and what was registered.</p></div>
+</div>
+<div style="display:flex;flex-direction:column;gap:18px">
+<div class="shot" style="width:470px"><div class="frame"><img src="assets/img/race-day/approval-the-drivers-sender.png" alt="Sender console: waiting for approval by Race Control, trying again every 10 s, then approved: sending telemetry" style="width:451px;height:99px"></div><p class="cap"><b>The driver’s sender.</b> It waits for the approval, then sends.</p></div>
+<div class="shot" style="width:470px"><p class="lead" style="margin:0">Drivers apply through the invite link.</p><ul class="list"><li>Race Control / Director approve each request, like a streamer link submission</li><li>Typos and wrong teams are fixed on approval</li><li>The request is matched to the car in the lobby by eye</li><li>Nothing a driver sends counts before the approval</li></ul></div>
+</div>
+</div>
+</div>
+
+Note: Race Control rejected the older of Eva Novak’s two requests and approved the newer one. Reject all waiting clears the list in one go; if requests keep coming, a renewed invite link stops them. The Director Panel shows the same list with the same buttons.
+</script></section>
+
+<section id="surfaces" data-markdown><script type="text/template">
+<div class="rd">
+<p class="eyebrow">THE PIECES</p>
+<h2>Seven screens, one race state</h2>
+<table class="surfaces">
+<tr><th style="width:26%">Screen</th><th style="width:22%">Who uses it</th><th>What it gives them</th></tr>
+<tr><td>Race Control desk</td><td>Race Control / Hosts</td><td>Gap and interval for every car, disconnect alerts, estimates, retirements, name corrections, the race recording</td></tr>
+<tr><td>Director Panel</td><td>Broadcast director</td><td>The same race table, start and stop of the recording, export for later review</td></tr>
+<tr><td>Live timing page</td><td>Teams and viewers</td><td>The race order by link, slightly delayed</td></tr>
+<tr><td>Timing tower</td><td>Stream overlay</td><td>Gap and interval, each new lap time, tyres, fuel and logos</td></tr>
+<tr><td>Commentator Cockpit</td><td>Commentators</td><td>The same timing on their own page, every column at once</td></tr>
+<tr><td>Track map</td><td>Stream overlay</td><td>Every car number on the circuit</td></tr>
+<tr><td>Frozen standings</td><td>Race Control, director</td><td>The race order at any second of the race</td></tr>
+</table>
+</div>
+
+Note: All seven read the same live race state, so the stream, Race Control and the public never disagree about the order.
+</script></section>
+
+<!-- Section: A simulated race phase by phase, with disconnects, name corrections and a retirement -->
+<section id="phases" data-markdown><script type="text/template">
+<div class="rd">
+<p class="eyebrow">THE SIMULATED RACE</p>
+<h2>14 entries, Suzuka, every race phase</h2>
+<div class="grid3" style="grid-template-columns:1fr 1fr 1fr 1fr">
+<div class="card"><p class="num">1 · Formation lap</p><p class="txt">All cars on starting tyres, no gaps yet.</p></div>
+<div class="card"><p class="num">2 · Start</p><p class="txt">The recording starts by itself. A driver’s online name is corrected.</p></div>
+<div class="card"><p class="num">3 · Pit stops</p><p class="txt">Four stops with tyre changes, set by Race Control.</p></div>
+<div class="card"><p class="num">4 · Disconnects</p><p class="txt">One confirmed, one dismissed, one short dropout, an estimate behind and one ahead.</p></div>
+<div class="card"><p class="num">5 · Retirement</p><p class="txt">One car out with DNF, one mis-press undone.</p></div>
+<div class="card"><p class="num">6 · Driver swaps</p><p class="txt">Drivers change at both stint switches.</p></div>
+<div class="card"><p class="num">7 · Red flag</p><p class="txt">Race held, restart lobby, release.</p></div>
+<div class="card"><p class="num">8 · Final lap</p><p class="txt">Called by Race Control.</p></div>
+<div class="card"><p class="num">9 · Chequered flag</p><p class="txt">Each car finishes at its own crossing.</p></div>
+<div class="card"><p class="num">10 · Classification</p><p class="txt">The recording stops by itself.</p></div>
+<div class="card"><p class="num">14 entries</p><p class="txt">13 cars send from the start, one sender joins after three laps.</p></div>
+<div class="card"><p class="num">Multiclass Demo</p><p class="txt">A second short race shows Hypercar and GT3 at the end.</p></div>
+</div>
+</div>
+
+Note: Each team has a driver per stint; Ironbark Motorsport #63 keeps Rui Costa for stints 1 and 2. Each stint has its own commentator, Comms 1, 2 and 3. The cars send telemetry the way a driver’s PC would, and every intervention was made the way Race Control would make it, from the control desk.
+</script></section>
+
+<section id="formation" data-markdown><script type="text/template">
+<div class="rd">
+<p class="eyebrow">PHASE 1 · FORMATION LAP</p>
+<h2>The field lines up, no gaps yet</h2>
+<div class="shots">
+<div class="shot" style="width:606px"><div class="frame"><img src="assets/img/race-day/formation-obs-tower-and-track-map.png" alt="OBS overlay on the formation lap: no lap counter yet, the field bunched on the Suzuka map, Polaris Endurance number 222 reading No data in row 14" style="width:586px;height:330px"></div><p class="cap"><b>OBS tower and track map.</b> No lap counter yet, the field bunched on the map. #222 has no sender: “No data”.</p></div>
+<div class="shot" style="width:592px"><div class="frame"><img src="assets/img/race-day/formation-public-live-timing.png" alt="Public live timing before the start: lap 0 for every car with tyre and fuel, gap and interval empty, number 222 No data" style="width:573px;height:330px"></div><p class="cap"><b>Public live timing.</b> Lap 0 with tyre and fuel, gaps empty until the start.</p></div>
+</div>
+</div>
+
+Note: With a formation lap the race counts from GT7 lap 2. Until then no car has a gap and the recording waits.
+</script></section>
+
+<section id="no-sender" class="alt" data-background-color="#ebe6dc" data-markdown><script type="text/template">
+<div class="rd">
+<p class="eyebrow">ENTRIES WITHOUT A SENDER</p>
+<h2>Every entry of the roster stands in the order</h2>
+<div class="shots">
+<div class="shot" style="width:232px"><div class="frame"><img src="assets/img/race-day/no-sender-no-sender.png" alt="Race Control race table on race lap 1 with Polaris Endurance number 222 in P14 marked No sender" style="width:213px;height:345px"></div><p class="cap"><b>1 · No sender.</b> #222 last, “No sender” on the desk.</p></div>
+<div class="shot" style="width:232px"><div class="frame"><img src="assets/img/race-day/no-sender-sender-connects.png" alt="Race Control race table seconds after the sender of number 222 connected: Polaris Endurance in P10 with N. Sorens…, 3 laps, gap 12.8" style="width:213px;height:345px"></div><p class="cap"><b>2 · Sender connects.</b> #222 ranked by distance at once: P10, +12.8.</p></div>
+<div class="shot" style="width:237px"><div class="frame"><img src="assets/img/race-day/no-sender-takes-over.png" alt="Timing tower at the same moment with number 222 SOREN… in P10, 0.8 behind the car ahead" style="width:218px;height:345px"></div><p class="cap"><b>3 · Takes over.</b> On air with its driver, P10.</p></div>
+<div class="shot" style="width:435px"><ul class="list" style="margin-top:0"><li>14 entries in the roster, 13 with a sender at the start</li><li>The entry without one stands at the end with no gap; the tower and the public page show “No data”</li><li>Its sender connected after three laps and took the entry over</li><li>Race Control can place such a car with an estimate and give it a driver name</li></ul></div>
+</div>
+</div>
+
+Note: No team disappears from the broadcast because a driver could not run the sender. The order stays complete, and the desks show why a car has no data.
+</script></section>
+
+<section id="start" data-markdown><script type="text/template">
+<div class="rd">
+<p class="eyebrow">PHASE 2 · START</p>
+<h2>Gap to the leader from the first lap</h2>
+<div class="shots">
+<div class="shot" style="width:242px"><div class="frame"><img src="assets/img/race-day/start-race-control.png" alt="Race Control race table seconds after the start: the field spread over 4.2 seconds, Redline Collective number 11 still under the online name xX_TurboK…, Polaris Endurance number 222 No sender" style="width:222px;height:360px"></div><p class="cap"><b>Race Control.</b> Gap and interval per car, the field spread over 4.2 s.</p></div>
+<div class="shot" style="width:659px"><div class="frame"><img src="assets/img/race-day/start-obs-tower.png" alt="OBS overlay on lap 1: gaps from +0.0 to +4.8, the pack together on the map, number 222 No data" style="width:640px;height:360px"></div><p class="cap"><b>OBS tower.</b> Gaps +0.0 to +4.8 next to tyre and fuel. The pack is still together.</p></div>
+</div>
+</div>
+
+Note: The recording started by itself, the moment the first car reached the start lap. The desk shows “Recording since … by auto”. The tower counts race laps without the formation lap, here LAP 1; the desk adds GT7’s lobby lap, here Lobby lap 2, which only the crew sees.
+</script></section>
+
+<section id="names" class="alt" data-background-color="#ebe6dc" data-markdown><script type="text/template">
+<div class="rd">
+<p class="eyebrow">PHASE 2 · A NAME FIXED ON THE DESK</p>
+<h2>One correction renames the driver on every screen</h2>
+<div class="shots">
+<div class="shot" style="width:242px"><div class="frame"><img src="assets/img/race-day/start-race-control.png" alt="Race Control race table: Redline Collective number 11 shows the online name xX_TurboK…" style="width:222px;height:360px"></div><p class="cap"><b>Desk, before.</b> #11 under its online name.</p></div>
+<div class="shot" style="width:242px"><div class="frame"><img src="assets/img/race-day/names-desk-after.png" alt="Race Control race table after the change: Redline Collective number 11 shows Sam Okafor" style="width:222px;height:360px"></div><p class="cap"><b>Desk, after.</b> “Sam Okafor”.</p></div>
+<div class="shot" style="width:227px"><div class="frame"><img src="assets/img/race-day/names-tower-before.png" alt="Timing tower with number 11 as XX_TUR…" style="width:208px;height:330px"></div><p class="cap"><b>Tower, before.</b></p></div>
+<div class="shot" style="width:227px"><div class="frame"><img src="assets/img/race-day/names-tower-after.png" alt="Timing tower with number 11 as OKAFOR" style="width:208px;height:330px"></div><p class="cap"><b>Tower, after.</b> OKAFOR.</p></div>
+</div>
+</div>
+
+Note: Race Control or the director type the name once and press Set name. It belongs to that driver of that entry, so the team mate keeps their own name, and it survives a race reset. The desk lists every active change.
+</script></section>
+
+<section id="long-names" data-markdown><script type="text/template">
+<div class="rd">
+<p class="eyebrow">LONG NAMES</p>
+<h2>Long names shorten the same way everywhere</h2>
+<div class="shots">
+<div class="shot" style="width:509px"><div class="frame"><img src="assets/img/race-day/long-names-public-live-timing.png" alt="Public live timing with Alexandra Montgomery-Fox of Falcon Ridge GT number 77 shortened to A. Montgomery-F…" style="width:490px;height:330px"></div><p class="cap"><b>Public live timing.</b> The first name becomes an initial, the rest is cut with “…”.</p></div>
+<div class="shot" style="width:606px"><div class="frame"><img src="assets/img/race-day/long-names-standings-page.png" alt="Frozen standings page with the same driver as A. Montgomery-Fox" style="width:586px;height:330px"></div><p class="cap"><b>Standings page.</b> Room for “A. Montgomery-Fox”.</p></div>
+</div>
+</div>
+
+Note: A name takes up to 24 characters. A screen shows it whole when it fits, else with the first name as an initial, else cut. The tower shows the surname only, here MONTG…. Nothing has to be shortened by hand.
+</script></section>
+
+<section id="pits" class="alt" data-background-color="#ebe6dc" data-markdown><script type="text/template">
+<div class="rd">
+<p class="eyebrow">PHASE 3 · PIT STOPS</p>
+<h2>A car in the box, the stop counted</h2>
+<div class="shots">
+<div class="shot" style="width:206px"><div class="frame"><img src="assets/img/race-day/pits-race-control.png" alt="Race Control race table with Nordlicht Racing number 23 and Ironbark Motorsport number 63 marked Box" style="width:186px;height:330px"></div><p class="cap"><b>Race Control.</b> #23 and #63 show “Box”.</p></div>
+<div class="shot" style="width:526px"><div class="frame"><img src="assets/img/race-day/pits-obs-tower.png" alt="OBS overlay on lap 4 with number 23 BECKER on Box" style="width:507px;height:285px"></div><p class="cap"><b>OBS tower.</b> #23 BECKER in the box, the rest of the field on track.</p></div>
+<div class="shot" style="width:164px"><div class="frame"><img src="assets/img/race-day/pits-after-swap-1.png" alt="Race Control race table after the first driver swap on race lap 10: Pits 1 for most teams, 2 for numbers 23, 63, 88 and 99, 0 for number 108 DNF" style="width:145px;height:330px"></div><p class="cap"><b>After swap 1.</b> One stop more for every running team.</p></div>
+<div class="shot" style="width:223px"><div class="frame"><img src="assets/img/race-day/pits-after-swap-2.png" alt="Race Control race table in stint 3 on race lap 15, after the second driver swap, every running row on Red flag: Pits 2 for most teams, 3 for numbers 23, 63, 88 and 99, 0 for number 108 DNF" style="width:203px;height:330px"></div><p class="cap"><b>After swap 2.</b> One more again.</p></div>
+</div>
+</div>
+
+Note: The simulated pit lane is the relay’s own box rule: a car standing more than 12 m off the racing line. Real GT7 pit data is still unconfirmed (#1110). A driver change at each stint switch counts as a stop too, also for a driver who stays in the car, here Rui Costa on #63 at the first swap, and for a team that rejoins after a DC, here #71; the restart lobby adds none.
+</script></section>
+
+<section id="tyres" data-markdown><script type="text/template">
+<div class="rd">
+<p class="eyebrow">PHASE 3 · AFTER THE STOPS</p>
+<h2>Tyres, fuel and stops for everyone</h2>
+<div class="shots">
+<div class="shot" style="width:555px"><div class="frame"><img src="assets/img/race-day/tyres-public-live-timing.png" alt="Public live timing with numbers 23, 63, 88 and 99 on one stop each and their new compounds" style="width:536px;height:352px"></div><p class="cap"><b>Public live timing.</b> #23, #63, #88 and #99 on one stop each, with their new compounds.</p></div>
+<div class="shot" style="width:252px"><div class="frame"><img src="assets/img/race-day/tyres-race-control-tyres.png" alt="Race Control tyres table with the compound of every entry and who set it" style="width:232px;height:352px"></div><p class="cap"><b>Race Control tyres.</b> Each change with time and the person who set it.</p></div>
+</div>
+</div>
+
+Note: GT7 sends no compound, so the desk sets it per entry. Every change was set by race_control:rc-2 and stays through driver changes.
+</script></section>
+
+<section id="dc-suspected" class="alt" data-background-color="#ebe6dc" data-markdown><script type="text/template">
+<div class="rd">
+<p class="eyebrow">PHASE 4 · DISCONNECT</p>
+<h2>Five seconds of silence become a suspicion</h2>
+<div class="shots">
+<div class="shot" style="width:196px"><div class="frame"><img src="assets/img/race-day/dc-suspected-race-table.png" alt="Race Control race table with Blue Comet Racing number 71 marked Suspected DC and No data in P8" style="width:176px;height:360px"></div><p class="cap"><b>Race table.</b> #71 is marked in its row.</p></div>
+<div class="shot" style="width:578px"><div class="frame"><img src="assets/img/race-day/dc-suspected-events.png" alt="Events row for Blue Comet Racing number 71: Suspected DC, last packet 8:08:36 PM, with Confirm DC, Dismiss and Show standings" style="width:558px;height:162px"></div><p class="cap"><b>Events.</b> The suspicion carries the time of the last packet, not the moment the 5 s ran out.</p><p class="list">Race Control or the Director decides:</p><ul class="list"><li>Confirm DC</li><li>Dismiss</li><li>Show standings 5 to 30 s before</li></ul></div>
+</div>
+</div>
+
+Note: No suspicion arises for a car in the box inside the change window, under a red flag, after the flag or after a retirement. An optional sound per desk is off by default.
+</script></section>
+
+<section id="dc-onair" data-markdown><script type="text/template">
+<div class="rd">
+<p class="eyebrow">DISCONNECT · WHAT EVERYONE ELSE SEES</p>
+<h2>“No data” while it is open, “DC” once Race Control confirms</h2>
+<div class="shots">
+<div class="shot" style="width:235px"><div class="frame"><img src="assets/img/race-day/dc-onair-open.png" alt="Timing tower while Blue Comet Racing number 71 is quiet and undecided: P10, dimmed, No data" style="width:215px;height:342px"></div><p class="cap"><b>Open.</b> Quiet, not yet decided: “No data”.</p></div>
+<div class="shot" style="width:235px"><div class="frame"><img src="assets/img/race-day/dc-onair-confirmed.png" alt="Timing tower after Race Control confirmed the disconnect: number 71 dimmed in P14, DC" style="width:215px;height:342px"></div><p class="cap"><b>Confirmed.</b> The same row now reads “DC”.</p></div>
+<div class="shot" style="width:527px"><div class="frame"><img src="assets/img/race-day/dc-onair-public-live-timing.png" alt="Public live timing after the confirmation: Zoe Martin number 71 greyed out with DC in the gap column" style="width:508px;height:342px"></div><p class="cap"><b>Public live timing.</b> The confirmed car reads “DC” there too.</p></div>
+</div>
+</div>
+
+Note: A short glitch never shows as a disconnect on air: until Race Control decides, viewers only see that the car sends no data. A confirmed DC stays on every screen until the stint ends, because in GT7 the car cannot rejoin the lobby it raced in. The fuel bar of a quiet car disappears, and the track map keeps its dot where it stopped.
+</script></section>
+
+<section id="dc-tower" class="alt" data-background-color="#ebe6dc" data-markdown><script type="text/template">
+<div class="rd">
+<p class="eyebrow">DISCONNECT · THE TIMING TOWER THROUGH IT</p>
+<h2>Quiet, confirmed, a dropout</h2>
+<div class="shots">
+<div class="shot" style="width:246px"><div class="frame"><img src="assets/img/race-day/dc-onair-open.png" alt="Timing tower while number 71 is quiet: P10, dimmed, No data" style="width:226px;height:360px"></div><p class="cap"><b>1 · Quiet.</b> “No data” while the desk decides.</p></div>
+<div class="shot" style="width:246px"><div class="frame"><img src="assets/img/race-day/dc-onair-confirmed.png" alt="Timing tower after the confirmation: number 71 in P14, DC" style="width:226px;height:360px"></div><p class="cap"><b>2 · Confirmed.</b> “DC” until the stint ends.</p></div>
+<div class="shot" style="width:246px"><div class="frame"><img src="assets/img/race-day/dc-tower-short-dropouts.png" alt="Timing tower right after the short dropouts of Vortex Endurance number 44 and Monarch Racing number 91: both rows normal, number 71 still No data in P14" style="width:226px;height:360px"></div><p class="cap"><b>Short dropouts.</b> #44 and #91 back after 9 and 11 s, no trace on air. #71 still quiet.</p></div>
+<div class="shot" style="width:375px"><p class="lead" style="margin:0">A disconnected car cannot rejoin the lobby it raced in.</p><ul class="list"><li>Data that comes back in the same lobby means only the sender dropped</li><li>The confirmed car rejoins in the next stint, in the new lobby</li></ul></div>
+</div>
+</div>
+
+Note: A new silence of the same car starts as “No data” again until someone decides.
+</script></section>
+
+<section id="dc-states" data-markdown><script type="text/template">
+<div class="rd">
+<p class="eyebrow">DISCONNECT · WHAT RACE CONTROL SEES</p>
+<h2>The desk keeps the whole story</h2>
+<div class="shots">
+<div class="shot" style="width:380px"><div class="frame"><img src="assets/img/race-day/dc-states-open.png" alt="Events list: Vortex Endurance number 44 Dropout 9 s and Monarch Racing number 91 Dropout 11 s above Blue Comet Racing number 71 Suspected DC, each with Confirm DC and Dismiss" style="width:360px;height:274px"></div><p class="cap"><b>Open.</b> #71 suspected, #44 and #91 dropouts that came back. All wait for a decision.</p></div>
+<div class="shot" style="width:377px"><div class="frame"><img src="assets/img/race-day/dc-states-decided.png" alt="Events list after the decisions: number 91 Dismissed and number 71 Confirmed DC, both by race_control:rc-2, number 44 still open" style="width:358px;height:232px"></div><p class="cap"><b>Decided.</b> “Dismissed” and “Confirmed DC”, each with who decided.</p></div>
+<div class="shot" style="width:341px"><div class="frame"><img src="assets/img/race-day/dc-states-in-stint-2.png" alt="Events list in stint 2: number 71 Confirmed DC by race_control:rc-2 still listed below the dropouts of numbers 7, 52 and 44 and the dismissed number 91" style="width:322px;height:360px"></div><p class="cap"><b>In stint 2.</b> #71’s Confirmed DC stays on record, for the post-race review.</p></div>
+</div>
+</div>
+
+Note: The Director Panel shows the same list with the same buttons, so whoever is on duty can decide. Each decision also goes to the audit log.
+</script></section>
+
+<section id="dc-decided" class="alt" data-background-color="#ebe6dc" data-markdown><script type="text/template">
+<div class="rd">
+<p class="eyebrow">PHASE 4 · DISCONNECT DECIDED</p>
+<h2>The standings from just before the last packet</h2>
+<div class="shots">
+<div class="shot" style="width:547px"><div class="frame"><img src="assets/img/race-day/dc-decided-show-standings.png" alt="Frozen standings at 8:08:26 PM: Blue Comet Racing number 71 in P6 with 4 laps, gap 6.8 to the leader" style="width:527px;height:345px"></div><p class="cap"><b>Show standings.</b> 8:08:26 PM, 10 s before #71’s last packet: P6, gap 6.8 to the leader.</p></div>
+<div class="shot" style="width:313px"><div class="frame"><img src="assets/img/race-day/dc-decided-rejoin-mark.png" alt="Race Control desk: number 71 with DC and Rejoin pills, and the row Blue Comet Racing number 71 with Mark rejoin and Clear rejoin" style="width:293px;height:345px"></div><p class="cap"><b>Rejoin mark.</b> Set on the desk before the stint switch.</p></div>
+<div class="shot" style="width:315px"><p class="lead" style="margin:0">For the rejoin, Race Control:</p><ul class="list"><li>reads the car’s last gap here</li><li>works out the rejoin time under the league’s own rule</li><li>marks the team for Rejoin</li></ul><p class="list">In the next stint the team leaves the box that long after the leader.</p></div>
+</div>
+</div>
+
+Note: The relay calculates no rejoin time; that rule belongs to the league. With the mark set, the relay counts the team from where the leader’s car stopped at the end of the stint, so its later departure from the box becomes its deficit. Every decision also lands in the audit log.
+</script></section>
+
+<section id="dc-rejoin" data-markdown><script type="text/template">
+<div class="rd">
+<p class="eyebrow">DISCONNECT · REJOIN</p>
+<h2>Back in the next stint, about a lap down</h2>
+<div class="shots">
+<div class="shot" style="width:525px"><p class="lead" style="margin:0">An example rule of one league, not of the system: the average lap multiplied by a factor that depends on when in the stint the DC fell.</p><table class="cap" style="border-collapse:collapse;margin-top:12px;align-self:flex-start"><tr><th style="text-align:left;padding:2px 24px 2px 0;color:var(--ink);font-weight:600">Step</th><th style="text-align:right;padding:2px 24px 2px 0;color:var(--ink);font-weight:600">#71</th></tr><tr><td style="padding:2px 24px 2px 0;text-align:left">DC at</td><td style="padding:2px 24px 2px 0;text-align:right">52 % of stint 1</td></tr><tr><td style="padding:2px 24px 2px 0;text-align:left">Average lap before the DC</td><td style="padding:2px 24px 2px 0;text-align:right">1:44.5</td></tr><tr><td style="padding:2px 24px 2px 0;text-align:left">Factor, DC at 34 to 75 %</td><td style="padding:2px 24px 2px 0;text-align:right">120 %</td></tr><tr><td style="padding:2px 24px 2px 0;text-align:left">Rejoin time</td><td style="padding:2px 24px 2px 0;text-align:right">2:05</td></tr></table><p class="list">Race Control marked #71 for Rejoin. In stint 2 the team left the box that long after the leader, and that late start became its deficit.</p></div>
+<div class="shot" style="width:394px"><div class="frame"><img src="assets/img/race-day/dc-rejoin-race-control.png" alt="Race Control desk in stint 2, rows P10 to P14: Blue Comet Racing number 71 with driver F. Aalton… in P13, 8 laps, gap +1 L · 2:05.7, interval 1:00.4, no DC pill, number 108 DNF" style="width:375px;height:302px"></div><p class="cap"><b>Race Control.</b> #71 back with real data: “+1 L · 2:05.7”.</p></div>
+<div class="shot" style="width:266px"><div class="frame"><img src="assets/img/race-day/dc-rejoin-obs-tower.png" alt="Timing tower in stint 2 with the GAP TO LEADER badge: number 71 AALTON… in P13 at +1 L, number 108 DNF" style="width:246px;height:390px"></div><p class="cap"><b>OBS tower.</b> #71 in P13, “+1 L”.</p></div>
+</div>
+</div>
+
+Note: The league decides the rule and the time; the relay only measures. The desk shows the lapped gap with its time, the tower and the public timing show “+1 L”. The Confirmed DC from stint 1 stays in the events list.
+</script></section>
+
+<section id="est-onair" data-markdown><script type="text/template">
+<div class="rd">
+<p class="eyebrow">SENDER FAILS, CAR KEEPS RACING</p>
+<h2>An estimate keeps the car in the race</h2>
+<div class="shots">
+<div class="shot" style="width:194px"><div class="frame"><img src="assets/img/race-day/est-onair-sender-stops.png" alt="Timing tower: Tidewater Racing number 52 dimmed in P6, No data after its sender stopped" style="width:175px;height:278px"></div><p class="cap"><b>Sender stops.</b> #52 dimmed, “No data”.</p></div>
+<div class="shot" style="width:194px"><div class="frame"><img src="assets/img/race-day/est-onair-estimated.png" alt="Timing tower after the estimate: number 52 in P4 with +7.1 and an EST tag" style="width:175px;height:278px"></div><p class="cap"><b>Estimated.</b> P4, “+7.1 EST”.</p></div>
+<div class="shot" style="width:431px"><div class="frame"><img src="assets/img/race-day/est-onair-public-live-timing.png" alt="Public live timing with Eva Novak number 52 and its gap marked EST" style="width:412px;height:278px"></div><p class="cap"><b>Public live timing.</b> Same place, gap marked EST.</p></div>
+<div class="shot" style="width:297px"><div class="frame"><img src="assets/img/race-day/est-onair-track-map.png" alt="Track map with number 52 in a dashed amber ring right behind number 31" style="width:278px;height:278px"></div><p class="cap"><b>Track map.</b> #52 in a dashed amber ring behind #31.</p></div>
+</div>
+</div>
+
+Note: The estimate moves the car along with the car it was attached to, so it holds its place lap after lap. When the sender comes back, the estimate ends by itself and the real data takes over.
+</script></section>
+
+<section id="est-desk" class="alt" data-background-color="#ebe6dc" data-markdown><script type="text/template">
+<div class="rd">
+<p class="eyebrow">SENDER FAILS · ON THE CONTROL DESK</p>
+<h2>“4.4 seconds behind #31”</h2>
+<div class="shots">
+<div class="shot" style="width:208px"><div class="frame"><img src="assets/img/race-day/est-desk-race-control.png" alt="Race Control desk: Tidewater Racing number 52 in P4 with Suspected DC and EST pills, and below the table the Estimate row with a behind or ahead of choice, Set estimate and Clear estimate, and the line Estimated: Tidewater Racing #52 4.4 s behind Crestwood GT #31" style="width:188px;height:459px"></div></div>
+<div class="shot" style="width:675px"><p class="lead" style="margin:0">Race Control sees the car still racing in the lobby and attaches it to the car it runs behind: pick the car, pick the one ahead, type the seconds, Set.</p><ul class="list"><li>Position and gap follow that car until the sender is back</li><li>Every screen labels it <b>EST</b>, so nobody takes it for a measured time</li><li>For a quiet leader, “ahead of” places it in front of P2 (next slide)</li><li>Change the seconds at any time, or Clear</li><li>The recording marks the estimated stretch, for the post-race review</li><li>Each step is logged with the name of who set it</li></ul></div>
+</div>
+</div>
+
+Note: The disconnect alert is unaffected: the Events list still holds the suspicion, so Race Control can decide on it separately. A retired car can never be the reference of an estimate.
+</script></section>
+
+<section id="est-ahead" data-markdown><script type="text/template">
+<div class="rd">
+<p class="eyebrow">SENDER FAILS · A QUIET LEADER</p>
+<h2>“1.8 seconds ahead of #11”</h2>
+<div class="shots">
+<div class="shot" style="width:184px"><div class="frame"><img src="assets/img/race-day/est-ahead-quiet.png" alt="Race Control desk before the estimate: the quiet leader Apex Motorsport number 7 sank to P6 with Suspected DC and No data, the form set to number 7 ahead of Redline Collective number 11, 1.8" style="width:165px;height:396px"></div><p class="cap"><b>1 · Quiet.</b> #7 sinks from P1 to P6.</p></div>
+<div class="shot" style="width:182px"><div class="frame"><img src="assets/img/race-day/est-ahead-ahead-of-11.png" alt="Race Control desk after Set estimate: number 7 back in P1 with Suspected DC and EST, number 11 P2 at 1.8, and the line Estimated: Apex Motorsport #7 1.8 s ahead of Redline Collective #11" style="width:163px;height:396px"></div><p class="cap"><b>2 · Ahead of #11.</b> #7 back in P1.</p></div>
+<div class="shot" style="width:269px"><div class="frame"><img src="assets/img/race-day/est-ahead-obs-tower.png" alt="Timing tower with the GAP TO LEADER badge: number 7 HART in P1 with EST, number 11 at +1.8" style="width:250px;height:396px"></div><p class="cap"><b>OBS tower.</b> #7 leads with “EST”, #11 +1.8.</p></div>
+<div class="shot" style="width:263px"><div class="frame"><img src="assets/img/race-day/est-ahead-sender-back.png" alt="Race Control desk after number 7 sent again: no EST, number 7 P1, number 11 at 2.0" style="width:244px;height:396px"></div><p class="cap"><b>3 · Sender back.</b> The estimate ends by itself.</p></div>
+</div>
+</div>
+
+Note: A quiet car keeps its last distance, so a quiet leader drops down the order within seconds: #7 fell from P1 to P6 in the 16 s between its last packet and the estimate. “Ahead of” places it the set seconds in front of P2 until its sender is back. The public timing page shows “EST” in its gap column.
+</script></section>
+
+<section id="lapped" data-markdown><script type="text/template">
+<div class="rd">
+<p class="eyebrow">A LAPPED CAR</p>
+<h2>Exact time for Race Control, laps for the public</h2>
+<div class="shots">
+<div class="shot" style="width:426px"><div class="frame"><img src="assets/img/race-day/lapped-race-control.png" alt="Race Control race table, last three rows: Granite Peak Motorsport number 99 in P12 shown as +1 L · 1:45.0, Blue Comet Racing number 71 in P13 as +1 L · 2:07.6, number 108 DNF" style="width:406px;height:182px"></div><p class="cap"><b>Race Control.</b> #99 reads “+1 L · 1:45.0”.</p></div>
+<div class="shot" style="width:554px"><div class="frame"><img src="assets/img/race-day/lapped-public-live-timing.png" alt="Public live timing on the same lap with number 99 one lap down without a time" style="width:534px;height:360px"></div><p class="cap"><b>Public live timing.</b> The same car reads only “+1 L”. The exact time stays on the desks.</p></div>
+</div>
+</div>
+
+Note: Granite Peak Motorsport #99 runs slower and is lapped by the leader in stint 2. The exact gap for a lapped car comes from the car ahead’s distance history; the public view keeps its allowlist and its delay.
+</script></section>
+
+<section id="dnf" class="alt" data-background-color="#ebe6dc" data-markdown><script type="text/template">
+<div class="rd">
+<p class="eyebrow">RETIREMENT</p>
+<h2>Two clicks retire a car on every screen</h2>
+<div class="shots">
+<div class="shot" style="width:403px"><div class="frame"><img src="assets/img/race-day/dnf-desk.png" alt="Retire row armed after the first click: Confirm Retire (DNF) for Copperhead Racing number 108, Undo DNF below" style="width:383px;height:72px"></div><p class="cap"><b>Desk.</b> The first click arms “Confirm Retire (DNF)”, the second retires.</p><ul class="list"><li>Stops counting, below every running car</li><li>Its dot leaves the track map</li><li>No disconnect alert, no estimate</li></ul></div>
+<div class="shot" style="width:227px"><div class="frame"><img src="assets/img/race-day/dnf-obs-tower.png" alt="Timing tower on lap 7 with all 14 rows, Blue Comet Racing number 71 DC and Copperhead Racing number 108 MARSH greyed out on DNF in the last row" style="width:208px;height:330px"></div><p class="cap"><b>OBS tower.</b> #108 last, “DNF”.</p></div>
+<div class="shot" style="width:509px"><div class="frame"><img src="assets/img/race-day/dnf-public-live-timing.png" alt="Public live timing after the retirement with Sofia Marsh number 108 on DNF" style="width:490px;height:330px"></div><p class="cap"><b>Public live timing.</b> The same “DNF”.</p></div>
+</div>
+</div>
+
+Note: Several retired cars rank by the distance they covered. The recording and its CSV carry the DNF too, for the classification. With 14 entries the tower shows every row, the retired car included.
+</script></section>
+
+<section id="dnf-undo" data-markdown><script type="text/template">
+<div class="rd">
+<p class="eyebrow">RETIREMENT · A MIS-PRESS</p>
+<h2>Undo DNF puts the car back where it was</h2>
+<div class="shots">
+<div class="shot" style="width:242px"><div class="frame"><img src="assets/img/race-day/dnf-undo-wrong-car.png" alt="Race Control race table with Crestwood GT number 31 retired by mistake, DNF in the last row" style="width:222px;height:360px"></div><p class="cap"><b>1 · Wrong car.</b> #31 retired by mistake.</p></div>
+<div class="shot" style="width:242px"><div class="frame"><img src="assets/img/race-day/dnf-undo-undo-dnf.png" alt="Race Control race table after Undo DNF with number 31 racing again in P4" style="width:222px;height:360px"></div><p class="cap"><b>2 · Undo DNF.</b> #31 racing again from its last distance.</p></div>
+<div class="shot" style="width:525px"><p class="lead" style="margin:0">A retirement is a decision with a name on it, so it can be taken back the same way.</p><ul class="list"><li>The car counts on from its last distance</li><li>Both steps land in the audit log</li><li>Retirements survive a relay restart; a race reset drops them</li></ul></div>
+</div>
+</div>
+
+Note: The undo is for a wrong click, not a sporting rule. Whether a retired car may come back stays a decision of Race Control.
+</script></section>
+
+<section id="swaps" class="alt" data-background-color="#ebe6dc" data-markdown><script type="text/template">
+<div class="rd">
+<p class="eyebrow">PHASE 5 · DRIVER SWAPS</p>
+<h2>Every car changes driver in the same lap</h2>
+<div class="shots">
+<div class="shot" style="width:184px"><div class="frame"><img src="assets/img/race-day/swaps-race-control.png" alt="Race Control race table on race lap 8 with every running car on Box, number 71 DC and Rejoin, number 108 DNF" style="width:164px;height:330px"></div><p class="cap"><b>Race Control.</b> Every running car in the box.</p></div>
+<div class="shot" style="width:304px"><div class="frame"><img src="assets/img/race-day/swaps-track-map.png" alt="Track map after the release of the stint 2 lobby: the field strung out on the road in race order, number 71 still in the box" style="width:285px;height:285px"></div><p class="cap"><b>Track map.</b> After the release, the field in race order; #71 still waits.</p></div>
+<div class="shot" style="width:188px"><div class="frame"><img src="assets/img/race-day/swaps-after-the-release.png" alt="Race Control race table after the release on race lap 9: number 11 at 0.1, number 52 at 9.6, number 99 at 1:04.0, number 71 DC and Rejoin still waiting" style="width:168px;height:330px"></div><p class="cap"><b>After the release.</b> The gaps back on the desk.</p></div>
+<div class="shot" style="width:450px"><p class="cap" style="margin:0">Every car boxes at the end of the same lap. The next drivers leave the new lobby’s box in race order, held back by their gaps. Gap to the leader in seconds:</p><table class="cap" style="border-collapse:collapse;margin-top:12px;align-self:flex-start"><tr><th style="text-align:left;padding:2px 24px 2px 0;color:var(--ink);font-weight:600">Car</th><th style="text-align:right;padding:2px 24px 2px 0;color:var(--ink);font-weight:600">Before box</th><th style="text-align:right;color:var(--ink);font-weight:600">After release</th></tr><tr><td style="padding:2px 24px 2px 0;text-align:left">#11</td><td style="padding:2px 24px 2px 0;text-align:right">0.8</td><td style="padding:2px 24px 2px 0;text-align:right">0.1</td></tr><tr><td style="padding:2px 24px 2px 0;text-align:left">#52</td><td style="padding:2px 24px 2px 0;text-align:right">9.6</td><td style="padding:2px 24px 2px 0;text-align:right">9.6</td></tr><tr><td style="padding:2px 24px 2px 0;text-align:left">#31</td><td style="padding:2px 24px 2px 0;text-align:right">12.4</td><td style="padding:2px 24px 2px 0;text-align:right">11.9</td></tr><tr><td style="padding:2px 24px 2px 0;text-align:left">#77</td><td style="padding:2px 24px 2px 0;text-align:right">13.8</td><td style="padding:2px 24px 2px 0;text-align:right">14.3</td></tr><tr><td style="padding:2px 24px 2px 0;text-align:left">#44</td><td style="padding:2px 24px 2px 0;text-align:right">16.9</td><td style="padding:2px 24px 2px 0;text-align:right">16.9</td></tr><tr><td style="padding:2px 24px 2px 0;text-align:left">#23</td><td style="padding:2px 24px 2px 0;text-align:right">23.5</td><td style="padding:2px 24px 2px 0;text-align:right">22.3</td></tr><tr><td style="padding:2px 24px 2px 0;text-align:left">#63</td><td style="padding:2px 24px 2px 0;text-align:right">25.9</td><td style="padding:2px 24px 2px 0;text-align:right">24.8</td></tr><tr><td style="padding:2px 24px 2px 0;text-align:left">#222</td><td style="padding:2px 24px 2px 0;text-align:right">27.3</td><td style="padding:2px 24px 2px 0;text-align:right">27.4</td></tr><tr><td style="padding:2px 24px 2px 0;text-align:left">#91</td><td style="padding:2px 24px 2px 0;text-align:right">28.0</td><td style="padding:2px 24px 2px 0;text-align:right">27.5</td></tr><tr><td style="padding:2px 24px 2px 0;text-align:left">#88</td><td style="padding:2px 24px 2px 0;text-align:right">35.0</td><td style="padding:2px 24px 2px 0;text-align:right">34.4</td></tr><tr><td style="padding:2px 24px 2px 0;text-align:left">#99</td><td style="padding:2px 24px 2px 0;text-align:right">1:00.3</td><td style="padding:2px 24px 2px 0;text-align:right">1:04.0</td></tr></table></div>
+</div>
+</div>
+
+Note: While a car stands in the box, its gap counts the time since the leader passed that point, so the desk does not show the race order there. Inside the change window standing in the box raises no DC suspicion; a car that goes quiet on track always does. Every gap moved by less than 1.4 s except #99’s, which lost 3.7 s to a slower stint 2 driver. #31 stood in the box as P12 on the desk; after the release it was P4 again. #71, marked for Rejoin, was still in the box.
+</script></section>
+
+<section id="swaps-2" data-markdown><script type="text/template">
+<div class="rd">
+<p class="eyebrow">PHASE 5 · SECOND DRIVER SWAP</p>
+<h2>The same again into the final lobby</h2>
+<div class="shots">
+<div class="shot" style="width:201px"><div class="frame"><img src="assets/img/race-day/swaps-2-race-control.png" alt="Race Control race table on race lap 12 in the change window, rows P1 to P11: every car on the lead lap on Box with its stint 2 driver, Pits 1, or 2 for numbers 23, 63 and 88" style="width:182px;height:330px"></div><p class="cap"><b>Race Control.</b> In the box, stint 2 drivers.</p></div>
+<div class="shot" style="width:304px"><div class="frame"><img src="assets/img/race-day/swaps-2-track-map.png" alt="Track map after the release into the stint 3 lobby: the field strung out with numbers 7 and 11 in front" style="width:285px;height:285px"></div><p class="cap"><b>Track map.</b> Out of the box, #7 and #11 in front.</p></div>
+<div class="shot" style="width:201px"><div class="frame"><img src="assets/img/race-day/swaps-2-after-the-release.png" alt="Race Control race table on race lap 13, lobby lap 1, rows P1 to P11: the stint 3 drivers from C. Dubois and Ravi Menon on, number 11 at 1.6, number 31 at 14.3, number 88 at 39.3, Pits 2, or 3 for numbers 23, 63 and 88" style="width:182px;height:330px"></div><p class="cap"><b>After the release.</b> Stint 3 drivers, gaps carried over.</p></div>
+<div class="shot" style="width:450px"><p class="cap" style="margin:0">The switch to stint 3 works the same way. Gap to the leader of the cars on the lead lap:</p><table class="cap" style="border-collapse:collapse;margin-top:12px;align-self:flex-start"><tr><th style="text-align:left;padding:2px 24px 2px 0;color:var(--ink);font-weight:600">Car</th><th style="text-align:right;padding:2px 24px 2px 0;color:var(--ink);font-weight:600">Before box</th><th style="text-align:right;color:var(--ink);font-weight:600">After release</th></tr><tr><td style="padding:2px 24px 2px 0;text-align:left">#11</td><td style="padding:2px 24px 2px 0;text-align:right">1.4</td><td style="padding:2px 24px 2px 0;text-align:right">1.6</td></tr><tr><td style="padding:2px 24px 2px 0;text-align:left">#31</td><td style="padding:2px 24px 2px 0;text-align:right">14.1</td><td style="padding:2px 24px 2px 0;text-align:right">14.3</td></tr><tr><td style="padding:2px 24px 2px 0;text-align:left">#52</td><td style="padding:2px 24px 2px 0;text-align:right">14.8</td><td style="padding:2px 24px 2px 0;text-align:right">15.4</td></tr><tr><td style="padding:2px 24px 2px 0;text-align:left">#44</td><td style="padding:2px 24px 2px 0;text-align:right">20.7</td><td style="padding:2px 24px 2px 0;text-align:right">20.7</td></tr><tr><td style="padding:2px 24px 2px 0;text-align:left">#77</td><td style="padding:2px 24px 2px 0;text-align:right">21.5</td><td style="padding:2px 24px 2px 0;text-align:right">21.9</td></tr><tr><td style="padding:2px 24px 2px 0;text-align:left">#23</td><td style="padding:2px 24px 2px 0;text-align:right">23.1</td><td style="padding:2px 24px 2px 0;text-align:right">22.3</td></tr><tr><td style="padding:2px 24px 2px 0;text-align:left">#63</td><td style="padding:2px 24px 2px 0;text-align:right">27.7</td><td style="padding:2px 24px 2px 0;text-align:right">27.1</td></tr><tr><td style="padding:2px 24px 2px 0;text-align:left">#91</td><td style="padding:2px 24px 2px 0;text-align:right">34.7</td><td style="padding:2px 24px 2px 0;text-align:right">34.8</td></tr><tr><td style="padding:2px 24px 2px 0;text-align:left">#222</td><td style="padding:2px 24px 2px 0;text-align:right">35.7</td><td style="padding:2px 24px 2px 0;text-align:right">36.1</td></tr><tr><td style="padding:2px 24px 2px 0;text-align:left">#88</td><td style="padding:2px 24px 2px 0;text-align:right">40.1</td><td style="padding:2px 24px 2px 0;text-align:right">39.3</td></tr></table></div>
+</div>
+</div>
+
+Note: Every running team changed driver again, #71 included; Ironbark Motorsport #63 handed over from Rui Costa, who had stayed on at the first swap, to Ines Moreau. The order of the cars on the lead lap held and no gap moved by more than 0.9 s. The schedule’s on-air row moved to Stint 3 with Comms 3 at the switch, and the third commentator’s cockpit read “YOU ARE ON AIR”. The race finished in this lobby.
+</script></section>
+
+<section id="director" data-markdown><script type="text/template">
+<div class="rd">
+<p class="eyebrow">PHASE 5 · DIRECTOR PANEL</p>
+<h2>The Director sees and controls the same recording</h2>
+<div class="shots">
+<div class="shot" style="width:740px"><div class="frame"><img src="assets/img/race-day/director-director-panel.png" alt="Director Panel with stint 2 on air with Comms 2 and the driver telemetry section: recording since 8:01:23 PM by auto, the stint 2 drivers in the table" style="width:720px;height:405px"></div><p class="cap"><b>Director Panel.</b> Recording running, stint 2 on air with Comms 2, its drivers in the table.</p></div>
+</div>
+</div>
+
+Note: Both roles, Race Control and Director, may start and stop the recording, decide DC events, set estimates, correct names and retire cars. The CSV holds every sample of the event. Not part of this simulation: after a crash or a reboot of the producer’s machine, a plain Start event continues an event that was never stopped. It keeps the driver codes and the public timing link and resumes the stint and the Part.
+</script></section>
+
+<section id="redflag" class="alt" data-background-color="#ebe6dc" data-markdown><script type="text/template">
+<div class="rd">
+<p class="eyebrow">PHASE 6 · RED FLAG</p>
+<h2>One button holds the whole race</h2>
+<div class="shots">
+<div class="shot" style="width:606px"><div class="frame"><img src="assets/img/race-day/redflag-obs-tower.png" alt="OBS overlay with header Lap 15, Suzuka Circuit, Stint 3, Red flag, every running row reading Red flag and number 108 on DNF" style="width:586px;height:330px"></div><p class="cap"><b>OBS tower.</b> “Red flag” in the header and on every running row.</p></div>
+<div class="shot" style="width:498px"><div class="frame"><img src="assets/img/race-day/redflag-public-live-timing.png" alt="Public live timing with RED FLAG in the header and Red flag in every running row" style="width:478px;height:330px"></div><p class="cap"><b>Public live timing.</b> “RED FLAG” in the header and the activity feed.</p></div>
+</div>
+</div>
+
+Note: One RED FLAG button on the Race Control desk holds the race on every screen. The recording keeps running, and no car raises a disconnect alert while the flag holds.
+</script></section>
+
+<section id="restart" data-markdown><script type="text/template">
+<div class="rd">
+<p class="eyebrow">PHASE 6 · RESTART</p>
+<h2>Frozen, lined up, released</h2>
+<div class="shots">
+<div class="shot" style="width:263px"><div class="frame"><img src="assets/img/race-day/pits-after-swap-2.png" alt="Race Control race table with every running entry on Red flag, numbers 99 and 71 one lap down and number 108 on DNF" style="width:244px;height:396px"></div><p class="cap"><b>1 · Red flag.</b> Every entry held, gaps frozen.</p></div>
+<div class="shot" style="width:276px"><div class="frame"><img src="assets/img/race-day/restart-restart-lobby.png" alt="Race Control race table with every running entry in the box in the restart lobby" style="width:256px;height:396px"></div><p class="cap"><b>2 · Restart lobby.</b> All cars in the box, order frozen.</p></div>
+<div class="shot" style="width:194px"><div class="frame"><img src="assets/img/race-day/restart-released.png" alt="Race Control race table 64 seconds after the release, the order of the red flag kept, numbers 99 and 71 one lap down" style="width:174px;height:396px"></div><p class="cap"><b>3 · Released.</b> The order of the red flag holds.</p></div>
+<div class="shot" style="width:375px"><p class="lead" style="margin:0">Each car leaves the box its frozen gap after the leader.</p><ul class="list"><li>It comes out at about its frozen gap: the cars on the lead lap within 1 s</li><li>The stoppage does not count</li></ul></div>
+</div>
+</div>
+
+Note: Restart mode “keep”: in the restart lobby every car starts from the pit box. The relay resumes every car from the leader’s frozen distance, so each car’s gap is its release delay after the leader. Later changes come from pace: two minutes after the release #52, #77 and #222 had lost another 2.0 to 2.6 s to the leader, #23 nothing.
+</script></section>
+
+<section id="finallap" class="alt" data-background-color="#ebe6dc" data-markdown><script type="text/template">
+<div class="rd">
+<p class="eyebrow">PHASE 7 · FINAL LAP</p>
+<h2>Race Control calls the last lap</h2>
+<div class="shots">
+<div class="shot" style="width:171px"><div class="frame"><img src="assets/img/race-day/finallap-race-control.png" alt="Race Control race table after the final lap call: Apex Motorsport number 7 leads, numbers 71 and 99 one lap down, number 108 DNF" style="width:152px;height:345px"></div><p class="cap"><b>Race Control.</b> #7 leads, #71 and #99 one lap down, #108 DNF.</p></div>
+<div class="shot" style="width:633px"><div class="frame"><img src="assets/img/race-day/finallap-obs-tower.png" alt="OBS overlay on the final lap with tower and track map" style="width:614px;height:345px"></div><p class="cap"><b>OBS tower.</b> LAP 17, the last lap, in stint 3, with the track map.</p></div>
+</div>
+</div>
+
+Note: The finish came from Race Control’s final-lap call: the leader’s next crossing switched the race to finishing, then each car finished at its own crossing.
+</script></section>
+
+<section id="chequered" data-markdown><script type="text/template">
+<div class="rd">
+<p class="eyebrow">PHASE 8 · CHEQUERED FLAG</p>
+<h2>Each car finishes at its own crossing</h2>
+<div class="shots">
+<div class="shot" style="width:606px"><div class="frame"><img src="assets/img/race-day/chequered-obs-tower.png" alt="OBS overlay with P1 number 7 DUBOIS showing the chequered flag, the rest still running" style="width:586px;height:330px"></div><p class="cap"><b>OBS tower.</b> #7 Dubois flagged, the rest still running.</p></div>
+<div class="shot" style="width:477px"><div class="frame"><img src="assets/img/race-day/chequered-public-live-timing.png" alt="Public live timing later: the chequered flag before the gaps of numbers 7 to 77, the rest still running, Chequered flag in the activity feed" style="width:458px;height:330px"></div><p class="cap"><b>Public live timing.</b> The flag sits before the final gap.</p></div>
+</div>
+</div>
+
+Note: A finished car raises no DC suspicion, so a car leaving the server after the flag creates no event. #99, a lap down, crossed the line between the final-lap call and the leader’s flag and took no flag there.
+</script></section>
+
+<section id="finished" class="alt" data-background-color="#ebe6dc" data-markdown><script type="text/template">
+<div class="rd">
+<p class="eyebrow">PHASE 9 · CLASSIFICATION</p>
+<h2>Every car flagged, the final gaps fixed</h2>
+<div class="shots">
+<div class="shot" style="width:606px"><div class="frame"><img src="assets/img/race-day/finished-obs-tower.png" alt="OBS overlay after the finish: every running row with the chequered flag, winner Apex Motorsport number 7 Dubois, numbers 71 and 99 at +1 L, number 108 DNF" style="width:586px;height:330px"></div><p class="cap"><b>OBS tower.</b> Winner Apex Motorsport #7, #71 and #99 one lap down.</p></div>
+<div class="shot" style="width:477px"><div class="frame"><img src="assets/img/race-day/finished-public-live-timing.png" alt="Public live timing after the finish with flags, winner Chloe Dubois number 7, and number 108 DNF" style="width:458px;height:330px"></div><p class="cap"><b>Public live timing.</b> The classification with #108 DNF.</p></div>
+</div>
+</div>
+
+Note: The recording stopped by itself at the finish. After an automatic stop it starts again at the next race of the same event; a manual stop keeps it off.
+</script></section>
+
+<!-- Section: After the race, the tower's gap and interval phases, the lap time flash, the broadcast options and the commentators' view -->
+<section id="browse" data-markdown><script type="text/template">
+<div class="rd">
+<p class="eyebrow">AFTER THE RACE</p>
+<h2>Every second of the race, one slider away</h2>
+<div class="shots">
+<div class="shot" style="width:606px"><div class="frame"><img src="assets/img/race-day/browse-slider-moved-into-the-race.png" alt="Browse recording page with the slider at 8:19:42 PM in stint 2: the stint 2 drivers, number 71 back at +1 L · 2:06.1, number 108 DNF" style="width:586px;height:330px"></div><p class="cap"><b>Slider moved into the race.</b> 8:19:42 PM, stint 2: #71 back after its rejoin, one lap down.</p></div>
+<div class="shot" style="width:606px"><div class="frame"><img src="assets/img/race-day/browse-slider-at-the-end.png" alt="Browse recording page with the slider at the end, 8:34:39 PM, Finished: winner Chloe Dubois number 7, every running car Finished, numbers 71 and 99 one lap down, number 108 DNF" style="width:586px;height:330px"></div><p class="cap"><b>Slider at the end.</b> 8:34:39 PM: the final classification, every running car Finished, #108 DNF.</p></div>
+</div>
+</div>
+
+Note: The recording is kept per event on the producer’s machine, survives a restart and can be downloaded as a spreadsheet from both desks for the post-race review.
+</script></section>
+
+<section id="tower-full" class="alt" data-background-color="#ebe6dc" data-markdown><script type="text/template">
+<div class="rd">
+<p class="eyebrow">TIMING TOWER · TYRES ON, FUEL ON</p>
+<h2>Gap and interval, fuel in its own column</h2>
+<div class="shots">
+<div class="shot" style="width:375px"><p class="lead" style="margin:0">The value column switches every 15 seconds:</p><ul class="list"><li><b>GAP</b> to the leader</li><li><b>INT</b> to the car ahead</li></ul><p class="lead">A badge in the header names the current one: “GAP TO LEADER” or “INTERVAL”. Fuel has its own column: a bar and the percent of the tank, amber at 10 % or less.</p></div>
+<div class="shot" style="width:262px"><div class="frame"><img src="assets/img/race-day/tower-full-gap-to-leader.png" alt="Timing tower with the GAP TO LEADER badge, tyre rings, brand logos and fuel, Crestwood GT number 31 at an amber 7 %" style="width:243px;height:386px"></div><p class="cap"><b>1 · GAP TO LEADER</b></p></div>
+<div class="shot" style="width:262px"><div class="frame"><img src="assets/img/race-day/tower-full-interval.png" alt="Timing tower with the INTERVAL badge at the same switch state" style="width:243px;height:386px"></div><p class="cap"><b>2 · INTERVAL</b></p></div>
+</div>
+</div>
+
+Note: Race Control or the director switch tyres and fuel on or off from their desk at any time; the next slides show every combination. A finished car shows a chequered flag in place of tyre and fuel.
+</script></section>
+
+<section id="lap-flash" data-markdown><script type="text/template">
+<div class="rd">
+<p class="eyebrow">TIMING TOWER · A NEW LAP</p>
+<h2>A finished lap flashes in its row</h2>
+<div class="shots">
+<div class="shot" style="width:246px"><div class="frame"><img src="assets/img/race-day/lap-flash-the-leader-crosses.png" alt="Timing tower on lap 5 in its interval phase: number 7 HART shows 1:42.547 in purple in the value column in place of Leader" style="width:226px;height:360px"></div><p class="cap"><b>The leader crosses.</b> #7 shows 1:42.547 in purple.</p></div>
+<div class="shot" style="width:246px"><div class="frame"><img src="assets/img/race-day/lap-flash-two-cars-cross-close-together.png" alt="Timing tower on lap 5 in its gap phase with number 77 MONTG… showing 1:44.911 and number 91 HADDAD 1:46.088" style="width:226px;height:360px"></div><p class="cap"><b>Two cars cross close together.</b> #77 1:44.911, #91 1:46.088.</p></div>
+<div class="shot" style="width:450px"><p class="lead" style="margin:0">When a car completes a lap, its row shows the new time for five seconds, then returns to the gap.</p><ul class="list"><li>Purple for the fastest lap of the race</li><li>A lap that does not count shows nothing</li><li>The seconds are a league setting, 1 to 30</li></ul></div>
+</div>
+</div>
+
+Note: This replaces the old last lap phase of the tower: the viewer sees each lap time at the moment it happens, next to the gaps.
+</script></section>
+
+<section id="tower-notyre" class="alt" data-background-color="#ebe6dc" data-markdown><script type="text/template">
+<div class="rd">
+<p class="eyebrow">TIMING TOWER · TYRES OFF, FUEL ON</p>
+<h2>Without tyres, the names get the room</h2>
+<div class="shots">
+<div class="shot" style="width:375px"><p class="lead" style="margin:0">The ring column disappears and the names get the room it leaves.</p><p class="lead">Useful when a series runs one compound only, or when the tyre call is not reliable yet. Fuel stays as bar and percent.</p></div>
+<div class="shot" style="width:262px"><div class="frame"><img src="assets/img/race-day/tower-notyre-gap.png" alt="Timing tower without tyre rings in its GAP phase, fuel bar and percent per car" style="width:243px;height:386px"></div><p class="cap"><b>1 · GAP</b></p></div>
+<div class="shot" style="width:262px"><div class="frame"><img src="assets/img/race-day/tower-notyre-int.png" alt="Timing tower without tyre rings in its INT phase" style="width:243px;height:386px"></div><p class="cap"><b>2 · INT</b></p></div>
+</div>
+</div>
+
+Note: The brand logos stay in every combination; the overlay builder has its own switch for them.
+</script></section>
+
+<section id="tower-nofuel" data-markdown><script type="text/template">
+<div class="rd">
+<p class="eyebrow">TIMING TOWER · FUEL OFF</p>
+<h2>Fuel off, with and without tyres</h2>
+<div class="shots">
+<div class="shot" style="width:246px"><div class="frame"><img src="assets/img/race-day/tower-nofuel-tyres-on-gap.png" alt="Timing tower with tyre rings, fuel off, GAP phase" style="width:226px;height:360px"></div><p class="cap"><b>Tyres on · GAP</b></p></div>
+<div class="shot" style="width:246px"><div class="frame"><img src="assets/img/race-day/tower-nofuel-tyres-on-int.png" alt="Timing tower with tyre rings, fuel off, INT phase" style="width:226px;height:360px"></div><p class="cap"><b>Tyres on · INT</b></p></div>
+<div class="shot" style="width:246px"><div class="frame"><img src="assets/img/race-day/tower-nofuel-tyres-off-gap.png" alt="Timing tower without tyre rings and without fuel, GAP phase" style="width:226px;height:360px"></div><p class="cap"><b>Tyres off · GAP</b></p></div>
+<div class="shot" style="width:246px"><div class="frame"><img src="assets/img/race-day/tower-nofuel-tyres-off-int.png" alt="Timing tower without tyre rings and without fuel, INT phase" style="width:226px;height:360px"></div><p class="cap"><b>Tyres off · INT</b></p></div>
+</div>
+</div>
+
+Note: With fuel off the bar and percent disappear, and the value column keeps switching between gap and interval. With both off, the tower shows position, logo, number, name, value and stops.
+</script></section>
+
+<section id="public-columns" class="alt" data-background-color="#ebe6dc" data-markdown><script type="text/template">
+<div class="rd">
+<p class="eyebrow">TYRE AND FUEL SWITCHES · STREAM ONLY</p>
+<h2>The stream can stay lean, the timing page shows everything</h2>
+<div class="shots">
+<div class="shot" style="width:235px"><div class="frame"><img src="assets/img/race-day/tower-nofuel-tyres-off-gap.png" alt="Timing tower with tyres and fuel switched off" style="width:215px;height:342px"></div><p class="cap"><b>Stream.</b> Tyres and fuel switched off.</p></div>
+<div class="shot" style="width:527px"><div class="frame"><img src="assets/img/race-day/public-columns-public-live-timing-same-moment.png" alt="Public live timing at the same moment, still with its Tyre and Fuel columns" style="width:508px;height:342px"></div><p class="cap"><b>Public live timing, same moment.</b> Tyre and Fuel columns stay; viewers fold columns away themselves if they like.</p></div>
+</div>
+</div>
+
+Note: The switches on the desk decide only what the broadcast shows. Teams and viewers following the timing page always get the full picture.
+</script></section>
+
+<section id="cockpit" data-markdown><script type="text/template">
+<div class="rd">
+<p class="eyebrow">FOR THE COMMENTATORS</p>
+<h2>The same timing in the Commentator Cockpit</h2>
+<div class="shots">
+<div class="shot" style="width:386px"><div class="frame"><img src="assets/img/race-day/cockpit-during-the-race.png" alt="Commentator Cockpit timing card on lap 1 of stint 1 with brand logos and Sam Okafor on number 11 in P1" style="width:367px;height:352px"></div><p class="cap"><b>During the race.</b> Every column at once, with logos.</p></div>
+<div class="shot" style="width:374px"><div class="frame"><img src="assets/img/race-day/cockpit-after-the-finish.png" alt="Commentator Cockpit timing card after the finish, header Lap 16, Stint 3: Chloe Dubois of Apex Motorsport number 7 in P1, chequered flags before the final gaps +3.7, +16.9 and +22.6" style="width:354px;height:352px"></div><p class="cap"><b>After the finish.</b> Chequered flags and the final gaps.</p></div>
+<div class="shot" style="width:420px"><p class="lead" style="margin:0">The commentators read the race from the same source as the stream and Race Control.</p><ul class="list"><li>Delayed like the dashboard, so they never call what viewers have not seen</li><li>Corrected names and DNF show there too</li><li>Next to the race lap, GT7’s lobby lap, which viewers never see</li></ul></div>
+</div>
+</div>
+
+Note: The card shows only when drivers send telemetry. It needs no extra setup from the commentators. In the simulated race each stint had its own commentator from the schedule, Comms 1, 2 and 3; each one’s cockpit read “YOU ARE ON AIR” from the switch to their stint. The finish card is Comms 3’s.
+</script></section>
+
+<section id="style-where" class="alt" data-background-color="#ebe6dc" data-markdown><script type="text/template">
+<div class="rd">
+<p class="eyebrow">STYLING · WHERE THE LOOK LIVES</p>
+<h2>Each league brings its own look</h2>
+<table class="surfaces">
+<tr><th style="width:24%">Piece</th><th style="width:30%">Where it is kept</th><th>Who changes it, and how</th></tr>
+<tr><td>Base look</td><td>Built into the system</td><td>Nobody per league: the shared default every league starts from</td></tr>
+<tr><td>League look</td><td>The league’s profile</td><td>The producer, in the Control Center overlay builder: position, size, colours, fonts per element</td></tr>
+<tr><td>Fonts</td><td>Font library, copied into the league</td><td>Picked in the builder; only fonts the layout uses travel with the league</td></tr>
+<tr><td>Team colours</td><td>The league’s Sheet</td><td>The league admin: background and text colour per team, used for numbers and map dots</td></tr>
+</table>
+<p class="lead" style="margin-top:30px">A league can move to another producer’s machine with its look: the profile export carries layout, CSS and fonts.</p>
+</div>
+
+Note: Four editable elements: lap and session header, timing tower, fastest lap bar and track map. Advanced users can add their own CSS on top.
+</script></section>
+
+<section id="style-builder" class="alt" data-background-color="#ebe6dc" data-markdown><script type="text/template">
+<div class="rd">
+<p class="eyebrow">STYLING · THE OVERLAY BUILDER</p>
+<h2>Drag, resize, recolour: no code</h2>
+<div class="shots">
+<div class="shot" style="width:458px"><div class="frame"><img src="assets/img/race-day/style-builder-timing-tower-selected.png" alt="Control Center overlay builder with the Driver dashboard page and the Timing tower selected: left 48, top 136, width 500, height 128, font size 20, Brand logos ticked" style="width:439px;height:398px"></div><p class="cap"><b>Timing tower selected.</b> Position, size, font, spacing and the Brand logos switch.</p></div>
+<div class="shot" style="width:470px"><div class="frame"><img src="assets/img/race-day/style-builder-track-map-selected.png" alt="Overlay builder with the Track map selected: left 1452, top 64, 420 by 420" style="width:450px;height:398px"></div><p class="cap"><b>Track map selected.</b> Box, background, border and corner radius.</p></div>
+</div>
+</div>
+
+Note: Save stores the layout in the league’s profile; Apply in OBS reloads the overlay in the running broadcast.
+</script></section>
+
+<section id="style-result" data-markdown><script type="text/template">
+<div class="rd">
+<p class="eyebrow">STYLING · SAME RACE, TWO LEAGUES</p>
+<h2>Default look and a league restyle</h2>
+<div class="shots">
+<div class="shot" style="width:606px"><div class="frame"><img src="assets/img/race-day/style-result-default.png" alt="Driver overlay with the default look on lap 8 of stint 1: red accent, tower top left, track map top right, number 108 on DNF" style="width:586px;height:330px"></div><p class="cap"><b>Default.</b> Red accent, tower top left, map top right.</p></div>
+<div class="shot" style="width:606px"><div class="frame"><img src="assets/img/race-day/style-result-league-restyle.png" alt="The same race moment restyled: cyan accent, navy panels, Barlow font, a wider tower on the right, larger map bottom left, fastest lap in amber" style="width:586px;height:330px"></div><p class="cap"><b>League restyle.</b> Cyan accent, navy panels, Barlow, wider tower on the right, map bottom left.</p></div>
+</div>
+</div>
+
+Note: Both shots show the same second of the same race; only the league’s layout differs. The team colours are the same because they come from the Sheet.
+</script></section>
+
+<!-- Section: Option: qualifying timing, ranked by best lap -->
+<section id="quali-tower" class="alt" data-background-color="#ebe6dc" data-markdown><script type="text/template">
+<div class="rd">
+<p class="eyebrow">OPTION · QUALIFYING TIMING</p>
+<h2>Ranked by best lap, with gap to pole and interval</h2>
+<div class="shots">
+<div class="shot" style="width:246px"><div class="frame"><img src="assets/img/race-day/quali-tower-gap-to-p1.png" alt="Qualifying tower with the GAP TO P1 badge: number 7 HART on Pole with 1:41.466 in purple, number 23 +0.434 down to number 108 +2.032, every best lap in its own column" style="width:226px;height:360px"></div><p class="cap"><b>GAP TO P1.</b> #7 Hart on Pole, 1:41.466.</p></div>
+<div class="shot" style="width:246px"><div class="frame"><img src="assets/img/race-day/quali-tower-interval.png" alt="Qualifying tower with the INTERVAL badge, same order: number 31 +0.209, number 44 +0.011 to the car ahead" style="width:226px;height:360px"></div><p class="cap"><b>INTERVAL.</b> #44 0.011 behind #31.</p></div>
+<div class="shot" style="width:246px"><div class="frame"><img src="assets/img/race-day/quali-tower-new-pole-lap.png" alt="Qualifying tower earlier in the session: number 44 BIANCHI on top with 1:43.208 flashing purple, nine cars timed" style="width:226px;height:360px"></div><p class="cap"><b>New pole lap.</b> #44’s 1:43.208 flashes purple.</p></div>
+<div class="shot" style="width:246px"><div class="frame"><img src="assets/img/race-day/quali-tower-personal-best.png" alt="Qualifying tower: number 108 MARSH in P9 flashing 1:43.873 in green, number 7 HART on Pole with 1:42.580" style="width:226px;height:360px"></div><p class="cap"><b>Personal best.</b> #108’s 1:43.873 flashes green.</p></div>
+</div>
+</div>
+
+Note: Every GT7 lap time counts. P1 reads Pole; with categories, each category has its own pole and its own order. Qualifying shows no fastest-lap box. Each new lap flashes for the league’s lap-time seconds: purple for a new pole lap, green for a personal best, white otherwise.
+</script></section>
+
+<section id="quali-screens" data-markdown><script type="text/template">
+<div class="rd">
+<p class="eyebrow">OPTION · QUALIFYING ON EVERY SCREEN</p>
+<h2>Best lap, gap and last lap for viewers and the desk</h2>
+<div class="shots">
+<div class="shot" style="width:584px"><div class="frame"><img src="assets/img/race-day/quali-screens-public-live-timing.png" alt="Public live timing in qualifying: columns Best, Gap, Int. and Last, Lena Hart number 7 on Pole with 1:41.466 in purple, personal bests in green" style="width:565px;height:330px"></div><p class="cap"><b>Public live timing.</b> Best, gap, interval and last lap; Pole for P1.</p></div>
+<div class="shot" style="width:218px"><div class="frame"><img src="assets/img/race-day/quali-screens-race-control.png" alt="Race Control desk in qualifying, lap line Qualifying: 14 rows with Best, Gap, Int. and Last" style="width:199px;height:330px"></div><p class="cap"><b>Race Control.</b> The same columns on the desk.</p></div>
+<div class="shot" style="width:363px"><div class="frame"><img src="assets/img/race-day/quali-screens-cockpit.png" alt="Commentator Cockpit timing card in qualifying: header Qualifying, Suzuka Circuit; Lena Hart number 7 on Pole with 1:41.466 in purple, Tom Becker number 23 +0.434, columns Best, Gap, Int. and Last" style="width:344px;height:330px"></div><p class="cap"><b>Cockpit.</b> The commentators’ card: Pole for P1, every column at once.</p></div>
+</div>
+</div>
+
+Note: The same timing source as the race: positions by each driver’s best lap, gap to pole and interval to the car ahead, the last lap in purple or green. A driver whose sender drops keeps the laps already set until the relay restarts. Race Control can correct a qualifying time from the desk. A team without a sender still gets a time: Race Control adds its laps by hand (next slide).
+</script></section>
+
+<section id="quali-addlap" class="alt" data-background-color="#ebe6dc" data-markdown><script type="text/template">
+<div class="rd">
+<p class="eyebrow">OPTION · QUALIFYING WITHOUT A SENDER</p>
+<h2>Race Control adds the lap of a car without a sender</h2>
+<div class="shots">
+<div style="display:flex;flex-direction:column;gap:24px">
+<div class="shot" style="width:394px"><div class="frame"><img src="assets/img/race-day/quali-addlap-add-lap.png" alt="Race Control desk, Qualifying row: Polaris Endurance number 222, 1:42.208, Add lap, and the line Added laps: Polaris Endurance #222 last 1:42.208, best 1:42.208" style="width:375px;height:80px"></div><p class="cap"><b>Add lap.</b> Entry, time, one click.</p></div>
+<div class="shot" style="width:394px"><div class="frame"><img src="assets/img/race-day/quali-addlap-race-control.png" alt="Race Control qualifying table after the second added lap, rows P1 to P5: Polaris Endurance number 222 with N. Sorens… in P3 at 1:42.208, +0.381" style="width:375px;height:244px"></div><p class="cap"><b>Race Control.</b> #222 in P3 with its driver.</p></div>
+</div>
+<div class="shot" style="width:246px"><div class="frame"><img src="assets/img/race-day/quali-addlap-first-lap.png" alt="Qualifying tower after the first added lap: number 222 SOREN… in P14 with 1:45.312 flashing green" style="width:226px;height:360px"></div><p class="cap"><b>First lap.</b> 1:45.312, P14.</p></div>
+<div class="shot" style="width:246px"><div class="frame"><img src="assets/img/race-day/quali-addlap-faster-lap.png" alt="Qualifying tower after the second added lap: number 222 SOREN… in P3 with 1:42.208 flashing green, number 7 HART on Pole with 1:41.827" style="width:226px;height:360px"></div><p class="cap"><b>Faster lap.</b> 1:42.208, up to P3.</p></div>
+<div class="shot" style="width:255px"><p class="lead" style="margin:0">Polaris Endurance #222 sent no telemetry in qualifying.</p><ul class="list"><li>Race Control types the time and adds it</li><li>The lap ranks and flashes like a sent one</li><li>The row shows the entry’s driver name</li></ul></div>
+</div>
+</div>
+
+Note: Race Control added 1:45.312 for Polaris Endurance #222, then a faster 1:42.208. The tower showed each about a second after the click, first P14, then P3. #222 ended qualifying P6, +0.742, as the other cars kept improving. The desk lists the added laps of the entry.
+</script></section>
+
+<!-- Section: Option: two categories in one lobby, Hypercar and GT3 -->
+<section id="classes" class="alt" data-background-color="#ebe6dc" data-markdown><script type="text/template">
+<div class="rd">
+<p class="eyebrow">OPTION · MULTIPLE CATEGORIES IN ONE LOBBY</p>
+<h2>Hypercar and GT3, each ranked within its category</h2>
+<div class="shots">
+<div class="shot" style="width:246px"><div class="frame"><img src="assets/img/race-day/classes-one-tower-two-categories.png" alt="Timing tower with both categories on one page: LAP 4 / 6, a red Hypercar header LAP 4 / 6 with six cars, an orange GT3 header LAP 3 / 5 with eight cars, Hypercar fastest lap 1:33.745 by Hart" style="width:226px;height:360px"></div><p class="cap"><b>One tower, two categories.</b> Each with its own positions, gaps and lap count.</p></div>
+<div class="shot" style="width:246px"><div class="frame"><img src="assets/img/race-day/classes-a-tower-with-a-set-height.png" alt="GT3 tower page of a tower with a set height: class header in orange, LAP 4 / 5, eight GT3 cars, the GT3 fastest lap 1:43.969 by Costa" style="width:226px;height:360px"></div><p class="cap"><b>A tower with a set height.</b> One category per page, here GT3 with its own fastest lap.</p></div>
+<div class="shot" style="width:480px"><ul class="list" style="margin-top:0"><li>Off by default: one category stays exactly as shown so far</li><li>The league names each entry’s category in its Sheet, with a colour</li><li>Position, gap and interval count within the category</li><li>A car lapped by a faster category is not lapped in its own</li><li>A tower too short for every row shows one category per page, 30 seconds each</li></ul></div>
+</div>
+</div>
+
+Note: The relay still keeps one overall order and decides the finish from it; categories are a view on top of that order. A second short race with 6 Hypercars and 8 GT3 entries produced these shots. With 14 entries the default tower fits both categories; the paged view comes from a layout with the tower height set to 608 px.
+</script></section>
+
+<section id="classes-everywhere" data-markdown><script type="text/template">
+<div class="rd">
+<p class="eyebrow">OPTION · CATEGORIES ON EVERY SCREEN</p>
+<h2>Desk, public page and cockpit group the same way</h2>
+<div class="shots">
+<div class="shot" style="width:237px"><div class="frame"><img src="assets/img/race-day/classes-everywhere-race-control.png" alt="Race Control race table with Hypercar Lap 5 / 6 in red and GT3 Lap 4 / 5 in orange, positions restarting per category" style="width:218px;height:360px"></div><p class="cap"><b>Race Control.</b> A header per category with its lap count.</p></div>
+<div class="shot" style="width:501px"><div class="frame"><img src="assets/img/race-day/classes-everywhere-public-live-timing.png" alt="Public live timing with all classes: Hypercar Lap 5 / 6, GT3 Lap 4 / 5, brand logos and the fastest lap of each category" style="width:482px;height:360px"></div><p class="cap"><b>Public live timing.</b> Both categories and each one’s fastest lap.</p></div>
+<div class="shot" style="width:310px"><div class="frame"><img src="assets/img/race-day/classes-everywhere-cockpit.png" alt="Commentator Cockpit timing card with Hypercar and GT3 headers and the fastest lap per category, 1:33.745 and 1:43.969" style="width:291px;height:300px"></div><p class="cap"><b>Cockpit.</b> The commentators’ card.</p></div>
+</div>
+</div>
+
+Note: The desks set a lap count per category in a Class laps row, or take it from the Schedule. The count shows in the category header; the flag still comes from the overall race.
+</script></section>
+
+<section id="classes-map" class="alt" data-background-color="#ebe6dc" data-markdown><script type="text/template">
+<div class="rd">
+<p class="eyebrow">OPTION · CATEGORIES ON AIR</p>
+<h2>Category colours on the map, a filter on the timing page</h2>
+<div class="shots">
+<div class="shot" style="width:606px"><div class="frame"><img src="assets/img/race-day/classes-map-obs-overlay.png" alt="OBS overlay with both categories on one tower, LAP 4 / 6, and the track map with Hypercar dots ringed red and GT3 dots ringed orange" style="width:586px;height:330px"></div><p class="cap"><b>OBS overlay.</b> Each dot keeps its team colour inside a ring in its category colour.</p></div>
+<div class="shot" style="width:606px"><div class="frame"><img src="assets/img/race-day/classes-map-public-live-timing.png" alt="Public live timing with the class filter set to GT3" style="width:586px;height:330px"></div><p class="cap"><b>Public live timing.</b> Viewers filter to one category; the page remembers it.</p></div>
+</div>
+</div>
+
+Note: A league that runs one category never sees any of this. Two named categories in the Sheet switch every screen to the grouped view.
+</script></section>
+
+<!-- Section: What the league decides and what the system delivers -->
+<section id="closing" class="statement" data-background-color="#e8483f" data-markdown><script type="text/template">
+<div class="rd">
+<p class="eyebrow" style="color:var(--ink)">FOR THE LEAGUE MANAGEMENT</p>
+<h2 style="color:var(--ink)">What the league decides, and what the system delivers</h2>
+<div class="cols">
+<div class="col">
+<h3 style="color:var(--ink)">The league decides</h3>
+<ul class="list" style="color:var(--ink)">
+<li>The rejoin rule after a disconnect</li>
+<li>Who sits on the Race Control desk</li>
+<li>Whether to run multiple categories, such as Hypercar and GT3</li>
+<li>What goes on air: tyres, fuel, logos, track map</li>
+<li>The look of the tower and map per league</li>
+</ul>
+</div>
+<div class="col">
+<h3 style="color:var(--ink)">The system delivers</h3>
+<ul class="list" style="color:var(--ink)">
+<li>The standings at any second of the race</li>
+<li>Disconnect alerts with the last packet’s time</li>
+<li>One order on desk, stream, cockpit and public page, every entry included</li>
+<li>A record of every decision and who made it</li>
+</ul>
+</div>
+</div>
+</div>
+
+Note: The software leaves every sporting decision to people. It makes those decisions faster and easier to justify, because the data behind them is recorded.
+</script></section>
+
+</div></div>
+<script src="vendor/reveal/dist/reveal.js"></script>
+<script src="vendor/reveal/plugin/markdown/markdown.js"></script>
+<script src="vendor/reveal/plugin/highlight/highlight.js"></script>
+<script src="vendor/reveal/plugin/notes/notes.js"></script>
+<script src="assets/deck.js"></script>
+</body>
+</html>
