@@ -1817,7 +1817,7 @@ def t_practice_runs_without_url_or_code():
     listen = _free_udp_port()
     code, out = _run_main(["--listen", str(listen), "--dashboard-port", "0", "--duration", "0.2"])
     assert code == 0 and "practice: no upload" in out and "dashboard: http://127.0.0.1:" in out, out
-    assert "stopped:" in out, out
+    assert "stopped:" in out and "posted" not in out, f"practice uploads nothing, so it counts no posts: {out}"
     err, old = io.StringIO(), sys.stderr
     sys.stderr = err
     try:

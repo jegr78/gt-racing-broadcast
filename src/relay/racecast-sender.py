@@ -2462,8 +2462,11 @@ def main(argv=None):
         if feed is not None:
             feed.stop()
         sender.close()
-    _say("stopped: received %d, posted %d batches, dropped %d" % (
-        sender.stats["received"], up.stats["posted"], up.stats["dropped"]))
+    if practice:
+        _say("stopped: received %d" % sender.stats["received"])
+    else:
+        _say("stopped: received %d, posted %d batches, dropped %d" % (
+            sender.stats["received"], up.stats["posted"], up.stats["dropped"]))
     return 0
 
 

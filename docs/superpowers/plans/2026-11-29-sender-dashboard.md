@@ -13,7 +13,7 @@
 ## Global Constraints
 
 - Sender and every copy it carries: Python 3.8 or newer, standard library only. No `zip(strict=)`, no `X | Y` types, no `match`, no `dict |`.
-- Dashboard on by default, bound to `127.0.0.1` only. `--dashboard-lan` binds `0.0.0.0` and requires a random token (`secrets.token_urlsafe(16)`) in the URL. `--no-dashboard` turns it off.
+- Dashboard on by default, bound to `127.0.0.1` only. `--dashboard-lan` binds the LAN interface (`0.0.0.0` only when it is unknown) next to a loopback listener without token and requires a random token (`secrets.token_urlsafe(16)`) in the URL. `--no-dashboard` turns it off.
 - Nothing of the dashboard goes through the relay or the Funnel.
 - Without `--url` and `--code` (and without `--key`/`--name`) the sender runs the dashboard alone for practice.
 - Packet format `A` stays. No steering angle anywhere on the page.
