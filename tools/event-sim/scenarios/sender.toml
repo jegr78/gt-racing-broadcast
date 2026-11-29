@@ -105,7 +105,7 @@ focus = ["driver"]
 
 [[step]]
 id = "command"
-at = "after:signup"
+at = "after:signup+3s"
 role = "driver"
 do = "hold"
 args = { seconds = 7 }
@@ -167,7 +167,7 @@ timeout = "20s"
 
 [[step]]
 id = "dash_waiting"
-at = "after:dash_open"
+at = "after:dash_open+3s"
 role = "dashboard:PC"
 do = "hold"
 args = { seconds = 7 }
@@ -189,25 +189,26 @@ at = "after:desk_open"
 role = "race_control"
 do = "approve_driver"
 args = { name = "Driver 66-1" }
-timeout = "20s"
+expect = ["page('dashboard:PC').chips.rc == 'Race Control: Approved'",
+          "page('dashboard:PC').chips.hint == 'Start a session in GT7'"]
+timeout = "45s"
 caption = "Race Control approves the request on its desk"
 focus = ["race_control", "dashboard:PC"]
 
 [[step]]
 id = "approved"
-at = "after:approve"
+at = "after:approve+3s"
 role = "dashboard:PC"
 do = "hold"
 args = { seconds = 7 }
 expect = ["page('dashboard:PC').chips.rc == 'Race Control: Approved'",
           "page('dashboard:PC').chips.hint == 'Start a session in GT7'"]
-timeout = "20s"
 caption = "Approved. The broadcast waits for the first data from GT7"
 focus = ["dashboard:PC", "terminal:PC"]
 
 [[step]]
 id = "approve_field"
-at = "after:approved"
+at = "after:approved+3s"
 role = "race_control"
 do = "approve_all"
 expect = ["result('approve_field').approved == 5"]
@@ -236,22 +237,32 @@ role = "sender"
 do = "session"
 
 [[step]]
+id = "live_seen"
+at = "after:session"
+role = "api"
+do = "get"
+args = { path = "/status" }
+expect = ["page('dashboard:PC').chips.rc == 'Race Control: Live'",
+          "'PlayStation: ' not in page('dashboard:PC').chips.ps",
+          "'Last upload' in page('dashboard:PC').chips.up"]
+timeout = "30s"
+
+[[step]]
 id = "live"
 shot = { name = "sender-running", role = "terminal:PC" }
-at = "after:session"
+at = "after:live_seen+3s"
 role = "dashboard:PC"
 do = "hold"
 args = { seconds = 8 }
 expect = ["page('dashboard:PC').chips.rc == 'Race Control: Live'",
           "'PlayStation: ' not in page('dashboard:PC').chips.ps",
           "'Last upload' in page('dashboard:PC').chips.up"]
-timeout = "30s"
 caption = "The race starts, GT7 sends, and Race Control reads Live"
 focus = ["dashboard:PC", "terminal:PC"]
 
 [[step]]
 id = "heartbeat"
-at = "after:live"
+at = "after:live+3s"
 role = "dashboard:PC"
 do = "hold"
 args = { seconds = 7 }
@@ -304,7 +315,7 @@ focus = ["dashboard:PC"]
 
 [[step]]
 id = "units_saved"
-at = "after:units"
+at = "after:units+3s"
 role = "dashboard:PC"
 do = "hold"
 args = { seconds = 7 }
@@ -339,7 +350,7 @@ focus = ["dashboard:PC"]
 [[step]]
 id = "qr"
 shot = "sender-settings-qr"
-at = "after:lan_on"
+at = "after:lan_on+3s"
 role = "dashboard:PC"
 do = "hold"
 args = { seconds = 7 }
@@ -358,7 +369,7 @@ timeout = "20s"
 [[step]]
 id = "phone_simple"
 shot = "sender-phone"
-at = "after:phone_open"
+at = "after:phone_open+3s"
 role = "dashboard:Phone"
 do = "view"
 args = { view = "simple" }
@@ -368,7 +379,7 @@ focus = ["dashboard:Phone", "dashboard:PC"]
 
 [[step]]
 id = "phone_hold"
-at = "after:phone_simple"
+at = "after:phone_simple+3s"
 role = "dashboard:Phone"
 do = "hold"
 args = { seconds = 7 }
@@ -427,7 +438,8 @@ at = "after:simhub_open"
 role = "dashboard:PC"
 do = "settings"
 args = { forward = "SimHub", back = false }
-expect = ["len(page('sender').sender.PC.settings.forward) == 1"]
+expect = ["len(page('sender').sender.PC.settings.forward) == 1", "page('sender').sink.SimHub.received > 0"]
+timeout = "20s"
 chapter = "Send to another app"
 card = { title = "Send to another app", subtitle = "SimHub and the sender side by side" }
 caption = "Send to another app takes the address SimHub listens on"
@@ -435,12 +447,11 @@ focus = ["dashboard:PC", "terminal:SimHub"]
 
 [[step]]
 id = "simhub_count"
-at = "after:forward"
+at = "after:forward+3s"
 role = "terminal:SimHub"
 do = "hold"
 args = { seconds = 7 }
 expect = ["page('sender').sink.SimHub.received > 0"]
-timeout = "20s"
 caption = "A stand-in for SimHub counts the packets the sender passes on"
 focus = ["terminal:SimHub", "dashboard:PC"]
 
@@ -467,7 +478,7 @@ focus = ["dashboard:PC"]
 
 [[step]]
 id = "log_help"
-at = "after:log"
+at = "after:log+3s"
 role = "dashboard:PC"
 do = "hold"
 args = { seconds = 7 }
@@ -602,7 +613,7 @@ timeout = "30s"
 [[step]]
 id = "android_simple"
 shot = "sender-android"
-at = "after:android_open"
+at = "after:android_open+3s"
 role = "dashboard:Android"
 do = "view"
 args = { view = "simple" }
@@ -612,7 +623,7 @@ focus = ["dashboard:Android", "terminal:Termux"]
 
 [[step]]
 id = "android_awake"
-at = "after:android_simple"
+at = "after:android_simple+3s"
 role = "dashboard:Android"
 do = "hold"
 args = { seconds = 7 }
@@ -672,7 +683,7 @@ timeout = "20s"
 [[step]]
 id = "practice_dash_shown"
 shot = "sender-practice-dash"
-at = "after:practice_dash"
+at = "after:practice_dash+3s"
 role = "dashboard:Practice"
 do = "hold"
 args = { seconds = 7 }
@@ -723,8 +734,7 @@ do = "open"
 args = { service = "relay", path = "/drivers", wait_for = "#drivers-tower", viewport = [1920, 1080] }
 
 [[step]]
-id = "tower_shown"
-shot = { name = "sender-tower", role = "page:tower" }
+id = "tower_laps"
 at = "after:tower_open"
 role = "api"
 do = "get"
@@ -732,6 +742,16 @@ args = { path = "/drivers/race" }
 expect = ["row(race.entries, 'entry', 'Falcon Engineering #66').driver == 'Driver 66-1'",
           "row(race.entries, 'entry', 'Falcon Engineering #66').laps > 0"]
 timeout = "30s"
+
+[[step]]
+id = "tower_shown"
+shot = { name = "sender-tower", role = "page:tower" }
+at = "after:tower_laps+3s"
+role = "api"
+do = "get"
+args = { path = "/drivers/race" }
+expect = ["row(race.entries, 'entry', 'Falcon Engineering #66').driver == 'Driver 66-1'",
+          "row(race.entries, 'entry', 'Falcon Engineering #66').laps > 0"]
 chapter = "On the broadcast"
 card = { title = "On the broadcast", subtitle = "The tower and the public timing" }
 caption = "The broadcast tower counts the driver's laps among the field"
@@ -744,20 +764,28 @@ role = "viewer"
 do = "open"
 
 [[step]]
-id = "timing_shown"
-shot = "sender-timing"
+id = "timing_rows"
 at = "after:timing_open"
 role = "viewer"
 do = "read"
 args = { cars = 6 }
 expect = ["len(having(page('viewer').rows, 'Falcon Engineering')) == 1"]
 timeout = "90s"
+
+[[step]]
+id = "timing_shown"
+shot = "sender-timing"
+at = "after:timing_rows+3s"
+role = "viewer"
+do = "read"
+args = { cars = 6 }
+expect = ["len(having(page('viewer').rows, 'Falcon Engineering')) == 1"]
 caption = "The league's public timing lists the driver too, a little delayed"
 focus = ["viewer", "page:tower"]
 
 [[step]]
 id = "timing_hold"
-at = "after:timing_shown"
+at = "after:timing_shown+3s"
 role = "viewer"
 do = "hold"
 args = { seconds = 7 }

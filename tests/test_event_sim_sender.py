@@ -220,6 +220,22 @@ def t_every_sender_caption_is_short_and_names_the_views_it_is_about():
         assert view in named, f"no caption shows {view}"
 
 
+def t_a_sender_caption_starts_only_once_the_state_it_names_is_on_screen():
+    sys.path.insert(0, os.path.join(ROOT, "tools", "event-video"))
+    import film_plan
+    scn = _sender_scenario()
+    for s in scn.steps:
+        if not s.caption:
+            continue
+        before = _step(scn, s.at.ref) if s.at.kind == "after" else None
+        if before is not None and before.expect:
+            assert s.at.seconds >= film_plan.LEAD_IN_S, \
+                f"{s.id}: its caption leads in {film_plan.LEAD_IN_S}s early, so it waits that long after {before.id}"
+        if s.do in ("hold", "get", "read") and s.expect:
+            missing = set(s.expect) - set(before.expect if before else ())
+            assert not missing, f"{s.id} only looks, so the step before it must already wait for {sorted(missing)}"
+
+
 def t_every_sender_shot_is_an_image_of_the_deck():
     with open(DECK, encoding="utf-8") as fh:
         deck = set(re.findall(r'src="assets/img/(?:sender/)?([\w-]+)\.png"', fh.read()))
