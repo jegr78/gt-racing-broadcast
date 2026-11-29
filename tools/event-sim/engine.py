@@ -25,6 +25,7 @@ POLL_S = 0.25
 # stall over the same share; memory.max or memory.high events of the unit make it the
 # run's own memory instead.
 STARVED_SHARE = 0.2
+STARVED_MIN_S = 1.0       # a shorter window turns one stalled page-in into a large share
 STARVED = "host starved"
 AT_CAP = "unit at its memory cap"
 
@@ -41,7 +42,7 @@ class Finding:
 def classify(h):
     """(class, text) of a failure window's hoststate.delta: STARVED, AT_CAP or ("", "")."""
     seconds = (h or {}).get("seconds")
-    if not seconds:
+    if not seconds or seconds < STARVED_MIN_S:
         return "", ""
     io, mem = h.get("unit_io_stall_s") or 0.0, h.get("unit_memory_stall_s") or 0.0
     share = max(io, mem) / seconds
