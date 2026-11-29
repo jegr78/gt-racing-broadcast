@@ -17,6 +17,7 @@ import codecs
 import html
 import json
 import os
+import select
 import signal
 import subprocess
 import sys
@@ -28,7 +29,7 @@ import loopback_http  # noqa: E402
 
 TAB = 8
 KILL_AFTER_S = 3.0
-READ_JOIN_S = 2.0
+READ_POLL_S = 0.1
 # Makes the pty the command's controlling terminal, so a sent Ctrl+C reaches it.
 _CTTY = ("import fcntl, os, sys, termios\n"
          "if hasattr(termios, 'TIOCSCTTY'):\n"
@@ -359,6 +360,7 @@ class TerminalPage(loopback_http.LoopbackServer):
         self.proc = None
         self._master = None
         self._reader = None
+        self._closing = threading.Event()
 
     def start(self):
         import fcntl
@@ -385,8 +387,10 @@ class TerminalPage(loopback_http.LoopbackServer):
         return self.http_url + "/"
 
     def _read(self):
-        while True:
+        while not self._closing.is_set():
             try:
+                if not select.select([self._master], [], [], READ_POLL_S)[0]:
+                    continue
                 data = os.read(self._master, 65536)
             except OSError:
                 return   # EIO once the command and its children closed the pty
@@ -404,15 +408,17 @@ class TerminalPage(loopback_http.LoopbackServer):
             return None
 
     def close(self):
-        if self.proc is not None and self.proc.poll() is None:
-            self._signal(signal.SIGTERM)
-            if self.wait(KILL_AFTER_S) is None:
-                self._signal(signal.SIGKILL)
-                self.proc.wait()
+        if self.proc is not None:
+            if self.proc.poll() is None:
+                self._signal(signal.SIGTERM)
+                if self.wait(KILL_AFTER_S) is None:
+                    self._signal(signal.SIGKILL)
+                    self.proc.wait()
             self._signal(signal.SIGKILL)   # a child left behind in the session
         self.stop()
+        self._closing.set()
         if self._reader is not None:
-            self._reader.join(READ_JOIN_S)
+            self._reader.join()        # it polls the flag, so the fd is free before it closes
         if self._master is not None:
             os.close(self._master)
             self._master = None

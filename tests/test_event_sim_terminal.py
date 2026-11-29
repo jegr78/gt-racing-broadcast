@@ -180,6 +180,45 @@ def t_close_ends_a_command_that_ignores_sigterm():
     assert page.proc.returncode is not None and time.monotonic() - t0 < 6, "SIGKILL after 3 s"
 
 
+def t_close_ends_a_child_left_in_the_session_before_it_closes_the_pty():
+    if os.name == "nt":
+        print("skip: no pty on Windows")
+        return
+    stays = "import signal, time; signal.signal(signal.SIGHUP, signal.SIG_IGN); print(flush=True); time.sleep(60)"
+    spawn = ("import subprocess, sys\n"
+             f"p = subprocess.Popen([sys.executable, '-c', {stays!r}], stdout=subprocess.PIPE)\n"
+             "p.stdout.readline()\n"
+             "print('child', p.pid, flush=True)")
+    page = terminal.TerminalPage([sys.executable, "-c", spawn], "Terminal", 30, 4)
+    page.start()
+    child = None
+    try:
+        assert page.wait(10) == 0, "the command exits and leaves its child"
+        deadline = time.monotonic() + 5
+        while child is None and time.monotonic() < deadline:
+            found = re.search(r"child (\d+)", page.screen.text()[0])
+            child = int(found.group(1)) if found else None
+            time.sleep(0.05)
+        assert child, page.screen.text()
+        page.close()
+        assert not page._reader.is_alive(), "the reader ended before the pty closed"
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline and _alive(child):
+            time.sleep(0.05)
+        assert not _alive(child), "close() kills what the command left in its session"
+    finally:
+        if child and _alive(child):
+            os.kill(child, 9)
+
+
+def _alive(pid):
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    return True
+
+
 if __name__ == "__main__":
     for name, fn in sorted(globals().items()):
         if name.startswith("t_") and callable(fn):
