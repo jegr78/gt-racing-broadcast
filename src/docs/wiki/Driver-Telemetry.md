@@ -189,7 +189,8 @@ is well. An amber or red chip says what to check.
 | Chip | Colour | What it means and what to do |
 |---|---|---|
 | Race Control: Waiting | amber | Race Control has your registration. Leave the sender running, it waits by itself. |
-| Race Control: Approved | blue | Approved, the broadcast has no data from you yet. Start a session in GT7, as the amber chip beside it says. |
+| Race Control: Approved | blue | Approved, the broadcast has no data from GT7 yet. |
+| Start a session in GT7 | amber | Shows beside Approved while GT7 sends nothing. Drive out, on track or in the pits. |
 | Race Control: Live | green | The broadcast receives your telemetry from GT7. |
 | Race Control: No data | amber | No data from your sender for a while. Look at the PlayStation chip and the Log. |
 | Race Control: Rejected | red | Check your entry and stint on the invite page and register again. |
@@ -217,7 +218,8 @@ settings but cannot change them.
 - **Temperature.** °C or °F. Speed and temperature are two choices, so mph with °C works
   too. Every screen and the full-screen terminal dashboard follow them.
 - **Phone or tablet.** Turn on the switch to show the dashboard on a phone or tablet in
-  the same Wi-Fi. A QR code appears with the address beside it. Scan the code with the
+  the same Wi-Fi. The settings say "Switching on for phones and tablets..." for up to
+  10 seconds, then a QR code appears with the address beside it. Scan the code with the
   camera of the phone or tablet, or type the address into its browser. The address ends
   in `?t=` and a key that changes at every start, so scan again after a restart. Without
   that key the page refuses and shows "forbidden". Turning the switch off closes the page
