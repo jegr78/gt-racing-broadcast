@@ -11,6 +11,7 @@
   --producer:#d62828; --director:#e08a00; --commentator:#1f7a8c;
   --race-control:#5b7186; --league-admin:#7a4fb5; --overlay-designer:#b5359c;
   --driver:#2f7d32; --race-engineer:#8a5a2b; --driver-radio:#3949ab;
+  --race-day:#e8483f;
   --mono:'IBM Plex Mono',ui-monospace,monospace;
   --head:'Saira Condensed',system-ui,sans-serif;
   --accent:var(--director); /* overridden per role below */
@@ -24,6 +25,7 @@ body[data-role="overlay-designer"]{--accent:var(--overlay-designer)}
 body[data-role="driver"]{--accent:var(--driver)}
 body[data-role="race-engineer"]{--accent:var(--race-engineer)}
 body[data-role="driver-radio"]{--accent:var(--driver-radio)}
+body[data-role="race-day"]{--accent:var(--race-day)}
 
 .reveal{font-family:var(--mono);color:var(--ink);font-size:30px}
 .reveal .slides{text-align:left}
@@ -44,3 +46,39 @@ body[data-role="driver-radio"]{--accent:var(--driver-radio)}
 .reveal img,.reveal svg{max-width:100%;max-height:400px;height:auto}
 .reveal .progress{color:var(--accent)}
 .backgroundColor{background:var(--paper)}
+/* Race-day deck: screenshot rows, cards and tables at the 1280x720 scale. */
+[data-role="race-day"] .rd{font-size:20px;line-height:1.4}
+[data-role="race-day"] .rd .eyebrow{font-family:var(--head);font-size:17px;letter-spacing:.18em;
+  color:var(--accent);margin:0 0 9px}
+[data-role="race-day"] .rd h1{font-size:72px;line-height:1.05;margin:0}
+[data-role="race-day"] .rd h2{font-size:42px;line-height:1.1;margin:0}
+[data-role="race-day"] .rd h3{font-size:24px;margin:0}
+[data-role="race-day"] .rd .lead{font-size:21px;color:var(--soft);margin:17px 0 0}
+[data-role="race-day"] .rd .shots{display:flex;gap:26px;margin-top:26px;align-items:flex-start}
+[data-role="race-day"] .rd .shot{display:flex;flex-direction:column;gap:10px;flex:none}
+[data-role="race-day"] .rd .frame{background:#080a0d;border:1px solid var(--line);border-radius:8px;
+  padding:8px;display:flex;justify-content:center;align-items:center}
+[data-role="race-day"] .rd .frame img{object-fit:contain;max-width:none;max-height:none;margin:0}
+[data-role="race-day"] .rd .cap{font-size:15px;line-height:1.35;color:var(--soft);margin:0}
+[data-role="race-day"] .rd .cap b{color:var(--ink)}
+[data-role="race-day"] .rd .grid3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:16px;margin-top:32px}
+[data-role="race-day"] .rd .card{background:#fbfaf6;border:1px solid var(--line);border-radius:8px;
+  padding:18px 22px;display:flex;flex-direction:column;gap:6px}
+[data-role="race-day"] .rd .card .num{font-family:var(--head);font-weight:700;font-size:24px;letter-spacing:.04em;
+  color:var(--accent);margin:0}
+[data-role="race-day"] .rd .card .txt{font-size:16px;color:var(--soft);margin:0}
+[data-role="race-day"] .rd .surfaces{font-size:17px;margin-top:26px;width:100%}
+[data-role="race-day"] .rd .surfaces th,[data-role="race-day"] .rd .surfaces td{padding:5px 12px 5px 0}
+[data-role="race-day"] .rd .list{font-size:18px;color:var(--soft);margin:10px 0 0}
+[data-role="race-day"] .rd ul.list{margin-left:1em}
+[data-role="race-day"] .rd .list b{color:var(--ink)}
+[data-role="race-day"] .rd .cols{display:flex;gap:46px;margin-top:29px}
+[data-role="race-day"] .rd .col{flex:1;display:flex;flex-direction:column}
+[data-role="race-day"] .rd .cover-sub{font-size:25px;color:var(--soft);margin:29px 0 0}
+[data-role="race-day"] .rd .cover-meta{font-size:17px;color:var(--soft);margin:40px 0 0}
+[data-role="race-day"] .rd .flow{display:flex;align-items:center;gap:16px;margin-top:32px}
+[data-role="race-day"] .rd .flow .card{flex:1;align-self:stretch}
+[data-role="race-day"] .rd .arrow{width:40px;height:22px;background:var(--accent);flex-shrink:0;
+  clip-path:polygon(0 30%,60% 30%,60% 0,100% 50%,60% 100%,60% 70%,0 70%)}
+[data-role="race-day"] .rd .bar{display:none} /* the shared accent bar already marks every slide */
+[data-role="race-day"] .statement .rd .eyebrow,[data-role="race-day"] .statement .rd .list{color:var(--ink)}

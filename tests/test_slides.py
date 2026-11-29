@@ -102,6 +102,7 @@ _DECK_ROLES = {
     "driver.html": "driver",
     "race-engineer.html": "race-engineer",
     "driver-radio.html": "driver-radio",
+    "race-day.html": "race-day",
 }
 
 
