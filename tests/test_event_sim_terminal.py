@@ -158,6 +158,31 @@ def t_the_page_serves_the_commands_screen_and_leaves_no_child():
         pass
 
 
+
+def t_the_command_runs_in_a_utf8_locale_whatever_the_host_session_has():
+    if os.name == "nt":
+        print("skip: no pty on Windows")
+        return
+    old = {k: os.environ.get(k) for k in ("LANG", "LC_ALL", "LC_CTYPE")}
+    os.environ.update({"LANG": "C", "LC_ALL": "C", "LC_CTYPE": "C"})
+    try:
+        page = terminal.TerminalPage(["sh", "-c", 'printf "%s|%s\\n" "$LANG" "${LC_ALL}${LC_CTYPE}"'], "T", 40, 3)
+        url = page.start()
+    finally:
+        for k, v in old.items():
+            os.environ.pop(k, None) if v is None else os.environ.__setitem__(k, v)
+    try:
+        page.wait(5)
+        deadline = time.monotonic() + 5
+        while True:
+            line0 = "".join(run[0] for run in json.loads(_fetch(url + "screen"))["lines"][0]).rstrip()
+            if line0 or time.monotonic() > deadline:
+                break
+            time.sleep(0.05)
+        assert line0 == "en_US.UTF-8|", f"the sender must draw its UTF-8 box lines: {line0!r}"
+    finally:
+        page.close()
+
 def t_close_ends_a_command_that_ignores_sigterm():
     if os.name == "nt":
         print("skip: no pty on Windows")

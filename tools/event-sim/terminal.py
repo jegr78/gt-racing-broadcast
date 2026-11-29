@@ -369,8 +369,10 @@ class TerminalPage(loopback_http.LoopbackServer):
         master, slave = os.openpty()
         fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", self.rows, self.cols, 0, 0))
         env = {k: v for k, v in os.environ.items() if k not in ("COLUMNS", "LINES")}
+        env = {k: v for k, v in env.items() if k not in ("LANG", "LC_ALL", "LC_CTYPE")}
         env.update(self.extra_env)
         env["TERM"] = "xterm-256color"
+        env.setdefault("LANG", "en_US.UTF-8")    # a phone terminal is UTF-8; a bare ssh session is not
         try:
             self.proc = subprocess.Popen([sys.executable, "-c", _CTTY] + self.argv,
                                          stdin=slave, stdout=slave, stderr=slave, env=env,
