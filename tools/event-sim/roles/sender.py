@@ -695,6 +695,11 @@ class DashboardRole(_ServicePage):
             raise StepError("settings needs speed, temp, tyre, hide, lan or forward")
         return prefs, hide, target
 
+    def _refused(self, note, what):
+        """Fail when the page tells the driver that the change did not reach the sender."""
+        if self.attr(self.sel(note), "data-tone") == "bad":
+            raise StepError(f"{what}: the page says {self.text(self.sel(note))!r}")
+
     def _sent(self, act, what):
         """Run `act`, a click that posts to the sender, and fail unless the sender took it. The
         page posts once more after a 403 with a fresh run token, so the last answer counts."""
@@ -722,6 +727,7 @@ class DashboardRole(_ServicePage):
             button = self.sel("pref", pref=key, value=value)
             if key in self.SENT:
                 self._sent(lambda b=button, k=key, v=value: self.click(b, f"{k} {v}"), f"{key} {value}")
+                self._refused("units_note", f"{key} {value}")
             else:
                 self.click(button, f"{key} {value}")
             self.until(lambda b=button: self.attr(b, "aria-pressed") == "true", f"{key} set to {value}")
@@ -736,6 +742,7 @@ class DashboardRole(_ServicePage):
             self.fill(self.sel("fwd_input"), target, "the app's address")
             self._sent(lambda: self.click(self.sel("fwd_add"), "Add"), f"send to {target}")
             self.until(lambda: target in self.texts(self.sel("fwd_targets")), f"{target} in the list")
+            self._refused("fwd_note", f"send to {target}")
         if args.get("back", True):
             self.click(self.sel("done"), "Back to the dashboard")
             self.until(lambda: not self.pg.locator(self.sel("sheet")).is_visible(), "the dashboard")
@@ -750,6 +757,7 @@ class DashboardRole(_ServicePage):
         self.until(lambda: self.attr(switch, "aria-checked") == want
                    and self.pg.locator(self.sel("lan_box")).is_visible() == on, f"Phone or tablet {want}",
                    timeout=15)
+        self._refused("lan_note", "Phone or tablet")
 
     def _page(self):
         if self.pg is None:

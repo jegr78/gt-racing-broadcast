@@ -88,7 +88,8 @@ DASHBOARD = {"tab": '.tabs button[data-view="{view}"]', "status": "#status",
              "widget": '#widget-list button[data-id="{id}"]',
              "lan": "#lan-switch", "lan_box": "#lan-box", "qr": "#lan-qr", "lan_url": "#lan-url",
              "fwd_input": "#fwd-input", "fwd_add": "#fwd-button", "fwd_targets": "#fwd-list .fwd-target",
-             "log_lines": "#log-lines > div"}
+             "log_lines": "#log-lines > div",
+             "units_note": "#units-note", "lan_note": "#lan-note", "fwd_note": "#fwd-note"}
 
 # The OBS media source each Intro, Trailer and Outro key plays (the panel's MEDIA_SCENE_ASSETS).
 MEDIA = {"intro": "Intro Video", "trailer": "Trailer Video", "outro": "Outro Video"}
