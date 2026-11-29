@@ -2042,6 +2042,12 @@ def t_the_page_keeps_working_without_storage():
     assert "localStorage" not in _outside_try(src), "every localStorage access sits in a try block"
 
 
+def t_the_page_keeps_the_screen_awake_while_live():
+    src = _text(DASH_PAGE)
+    assert 'wakeLock.request("screen")' in src, "the page asks for a screen wake lock"
+    assert "wakeLock" not in _outside_try(src), "every wake lock call sits in a try block"
+    assert "visibilitychange" in src, "the lock is asked for again when the page shows again"
+
 def t_the_page_polls_ten_times_a_second():
     import re
     src = _text(DASH_PAGE)

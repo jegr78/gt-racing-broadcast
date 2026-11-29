@@ -949,34 +949,34 @@ DASHBOARD_HTML = r'''<!doctype html>
   #open-settings{padding:6px 12px;border:1px solid var(--edge);border-radius:8px;background:var(--panel);color:var(--dim);font-weight:600}
 
   main{flex:1 1 auto;min-height:0;position:relative;padding:var(--gap)}
-  .view{height:100%;display:grid;gap:var(--gap)}
+  .view{height:100%;display:flex;flex-direction:column;gap:var(--gap)}
+  .row,.group{display:flex;gap:var(--gap);min-width:0;min-height:0}
   .cell{background:var(--panel);border:1px solid var(--edge);border-radius:10px;min-width:0;min-height:0;overflow:hidden}
   #waiting{position:absolute;inset:var(--gap);display:flex;align-items:center;justify-content:center;
     background:rgba(8,9,11,.72);border-radius:10px;font-size:clamp(22px,5vh,40px);color:var(--dim);letter-spacing:.04em;pointer-events:none}
 
-  #full{grid-template-columns:1fr 1.25fr 1fr;
-    grid-template-rows:auto minmax(0,1.55fr) minmax(0,1fr) auto;
-    grid-template-areas:"rpm rpm rpm" "left centre right" "fuel laps delta" "trace trace trace"}
-  #full .rpm{grid-area:rpm;background:none;border:0;height:clamp(26px,6vh,48px)}
-  #full .left{grid-area:left;display:flex;flex-direction:column;gap:var(--gap);background:none;border:0}
-  #full .left>.tw-speed{flex:1.4 1 0;min-height:0}
-  #full .left>.tw-position{flex:1 1 0;min-height:0}
-  #full .centre{grid-area:centre;display:grid;grid-template-columns:auto 1fr auto;gap:var(--gap);padding:var(--gap)}
-  #full .right{grid-area:right}
-  #full .fuel{grid-area:fuel}
-  #full .laps{grid-area:laps}
-  #full .delta{grid-area:delta}
-  #full .trace{grid-area:trace;height:clamp(70px,14vh,140px)}
+  #full>.rpm{flex:0 0 clamp(26px,6vh,48px);background:none;border:0}
+  #full>.main{flex:1.55 1 0}
+  #full>.lower{flex:1 1 0}
+  #full>.trace{flex:0 0 clamp(70px,14vh,140px)}
+  #full .left{flex:1 1 0;flex-direction:column}
+  #full .left>.tw-speed{flex:1.4 1 0}
+  #full .left>.tw-position{flex:1 1 0}
+  #full .centre{flex:1.25 1 0;padding:var(--gap)}
+  #full .centre>.tw-gear{flex:1 1 0;min-width:0}
+  #full .right{flex:1 1 0}
+  #full .lower>.cell{flex:1 1 0}
+  #full .lower>.laps{flex:1.25 1 0}
 
-  #simple{grid-template-columns:1.35fr 1fr 1fr;grid-template-rows:minmax(0,1fr);grid-template-areas:"tyres fuel side"}
-  #simple .tyres{grid-area:tyres}
-  #simple .fuel{grid-area:fuel}
-  #simple .side{grid-area:side;display:flex;flex-direction:column;gap:var(--gap);background:none;border:0}
-  #simple .side>.tw-laps{flex:1 1 0;min-height:0}
-  #simple .side>.tw-gear{flex:1.3 1 0;min-height:0}
+  #simple{flex-direction:row}
+  #simple>.tyres{flex:1.35 1 0}
+  #simple>.fuel{flex:1 1 0}
+  #simple>.side{flex:1 1 0;flex-direction:column}
+  #simple .side>.tw-laps{flex:1 1 0}
+  #simple .side>.tw-gear{flex:1.3 1 0}
 
   .tw{display:flex;flex-direction:column;justify-content:center;padding:10px 14px;font-variant-numeric:tabular-nums}
-  .left>.tw,.side>.tw{background:var(--panel);border:1px solid var(--edge);border-radius:10px}
+  .left>.tw,.side>.tw{background:var(--panel);border:1px solid var(--edge);border-radius:10px;min-width:0;min-height:0;overflow:hidden}
   .tw-label{color:var(--dim);font-size:clamp(11px,1.8vh,15px);text-transform:uppercase;letter-spacing:.08em}
   .tw-big{font-family:var(--num);font-weight:700;font-size:clamp(30px,8.5vh,84px);line-height:1}
   .tw-unit,.tw-of{color:var(--dim);font-size:clamp(13px,2.4vh,20px)}
@@ -1032,6 +1032,7 @@ DASHBOARD_HTML = r'''<!doctype html>
   .tw-k{color:var(--dim);font-size:clamp(11px,1.9vh,16px)}
   .tw-v{font-family:var(--num);font-weight:700;font-size:clamp(15px,3vh,28px)}
   .tw-stat.hi .tw-v{font-size:clamp(18px,4vh,38px)}
+  #full .tw-fuel .tw-big{font-size:clamp(30px,7.5vh,76px)}
   #simple .tw-fuel .tw-big{font-size:clamp(48px,16vh,150px)}
   #simple .tw-fuel .tw-stat.hi .tw-v{font-size:clamp(28px,8vh,72px)}
   #simple .tw-fuel .tw-v{font-size:clamp(18px,4.5vh,40px)}
@@ -1077,18 +1078,21 @@ DASHBOARD_HTML = r'''<!doctype html>
     html,body{height:auto}
     body{overflow:visible;min-height:100%}
     main{flex:0 0 auto}
-    .view{height:auto;grid-template-columns:1fr!important;grid-template-rows:none!important;grid-auto-rows:auto}
-    #full{grid-template-areas:"rpm" "left" "centre" "right" "delta" "fuel" "laps" "trace"}
-    #full .rpm{height:36px}
+    .view{height:auto}
+    #simple{flex-direction:column}
+    .view>*,.row>*,.view .group>*{flex:0 0 auto!important}
+    #full .row{flex-direction:column}
+    #full .lower>.delta{order:-1}
     #full .left{flex-direction:row}
-    #full .left>.tw{flex:1.3 1 0;min-width:0}
-    #full .left>.tw-position{flex:1 1 0}
+    #full .left>.tw{flex:1.3 1 0!important}
+    #full .left>.tw-position{flex:1 1 0!important}
+    #full .centre>.tw-gear{flex:1 1 0!important}
+    #full>.rpm{height:36px}
     #full .centre{height:clamp(200px,34vh,320px)}
-    #full .right,#simple .tyres{height:clamp(220px,36vh,360px)}
-    #full .trace{height:110px}
-    #simple{grid-template-areas:"tyres" "fuel" "side"}
+    #full .right,#simple>.tyres{height:clamp(220px,36vh,360px)}
+    #full>.trace{height:110px}
     #simple .side{flex-direction:row;min-height:180px}
-    #simple .side>.tw{min-width:0}
+    #simple .side>.tw{flex:1 1 0!important}
     .tw-laps .tw-times{column-gap:12px}
     .tw-laps .tw-v{font-size:clamp(14px,4.4vw,24px)}
     .tw-laps .tw-stat.hi .tw-v,.tw-clock{font-size:clamp(18px,6.4vw,34px)}
@@ -1102,6 +1106,46 @@ DASHBOARD_HTML = r'''<!doctype html>
     .tw-time{font-size:clamp(24px,8vw,48px)}
     #simple .tw-ta{font-size:clamp(14px,5vw,24px)}
     .tw-pedal{width:clamp(32px,10vw,56px)}
+    #waiting{position:fixed;inset:auto 16px 40% 16px;padding:24px}
+  }
+  @media (orientation: landscape) and (max-height: 500px){
+    html,body{height:auto}
+    body{overflow:visible;min-height:100%}
+    main{flex:0 0 auto}
+    .view{height:auto}
+    #full>.rpm{flex:0 0 24px}
+    #full>.main{flex:0 0 210px}
+    #full>.lower{flex:0 0 auto}
+    #full>.trace{flex:0 0 56px}
+    #simple{min-height:300px}
+    .tw{padding:6px 10px}
+    .tw-label{font-size:11px}
+    .tw-big{font-size:30px}
+    .tw-unit,.tw-of{font-size:13px}
+    .tw-speed .tw-big{font-size:52px}
+    .tw-g{font-size:104px}
+    .tw-rev{font-size:15px}
+    .tw-suggest,.tw-gearline::before{font-size:18px;min-width:1.1em}
+    .tw-laps .tw-times{column-gap:10px}
+    .tw-laps .tw-v{font-size:14px}
+    .tw-pedal{width:30px}
+    .tw-tv{font-size:24px}
+    .tw-ta{font-size:13px}
+    .tw-mode{font-size:11px;margin-top:4px}
+    .tw-k{font-size:11px}
+    .tw-v{font-size:16px}
+    .tw-stat.hi .tw-v,.tw-clock{font-size:20px}
+    .tw-lapno{font-size:13px}
+    .tw-gauge{margin:4px 0 6px}
+    .tw-deltabar{height:12px;margin-top:6px}
+    .tw-time{font-size:32px}
+    #simple .tw-tv{font-size:44px}
+    #simple .tw-ta{font-size:18px}
+    #simple .tw-fuel .tw-big{font-size:56px}
+    #simple .tw-fuel .tw-stat.hi .tw-v{font-size:32px}
+    #simple .tw-fuel .tw-v{font-size:20px}
+    #simple .tw-fuel .tw-k{font-size:14px}
+    #simple .tw-g{font-size:88px}
     #waiting{position:fixed;inset:auto 16px 40% 16px;padding:24px}
   }
 </style>
@@ -1118,25 +1162,29 @@ DASHBOARD_HTML = r'''<!doctype html>
 <main>
   <section id="full" class="view" data-name="full">
     <div class="cell rpm" data-widget="rpm"></div>
-    <div class="cell left">
-      <div data-widget="speed"></div>
-      <div data-widget="position"></div>
+    <div class="row main group">
+      <div class="group left">
+        <div data-widget="speed"></div>
+        <div data-widget="position"></div>
+      </div>
+      <div class="cell centre group">
+        <div data-widget="pedals" data-part="brake"></div>
+        <div data-widget="gear"></div>
+        <div data-widget="pedals" data-part="throttle"></div>
+      </div>
+      <div class="cell right" data-widget="tyres"></div>
     </div>
-    <div class="cell centre">
-      <div data-widget="pedals" data-part="brake"></div>
-      <div data-widget="gear"></div>
-      <div data-widget="pedals" data-part="throttle"></div>
+    <div class="row lower group">
+      <div class="cell fuel" data-widget="fuel"></div>
+      <div class="cell laps" data-widget="laps"></div>
+      <div class="cell delta" data-widget="delta"></div>
     </div>
-    <div class="cell right" data-widget="tyres"></div>
-    <div class="cell fuel" data-widget="fuel"></div>
-    <div class="cell laps" data-widget="laps"></div>
-    <div class="cell delta" data-widget="delta"></div>
     <div class="cell trace" data-widget="trace"></div>
   </section>
   <section id="simple" class="view" data-name="simple">
     <div class="cell tyres" data-widget="tyres"></div>
     <div class="cell fuel" data-widget="fuel"></div>
-    <div class="cell side">
+    <div class="group side">
       <div data-widget="laps" data-variant="avg"></div>
       <div data-widget="gear"></div>
     </div>
@@ -1215,12 +1263,48 @@ DASHBOARD_HTML = r'''<!doctype html>
 
   function draw() {
     W.render(views[view], snap, prefs);
+    views[view].querySelectorAll(".group").forEach(function (g) {
+      g.hidden = !g.querySelector("[data-widget]:not([hidden])");
+    });
+  }
+
+  var lock = null, locking = false, denied = false;
+
+  function wake() {
+    if (lock || locking || denied || document.visibilityState !== "visible") return;
+    try {
+      if (!navigator.wakeLock || !navigator.wakeLock.request) return;
+      locking = true;
+      navigator.wakeLock.request("screen").then(function (l) {
+        locking = false;
+        lock = l;
+        l.addEventListener("release", function () { lock = null; });
+      }, function () {
+        locking = false;
+        denied = true;
+      });
+    } catch (e) {
+      locking = false;
+      denied = true;
+    }
+  }
+
+  function sleep() {
+    var l = lock;
+    lock = null;
+    try {
+      if (l) l.release().catch(function () { return; });
+    } catch (e) {
+      return;
+    }
   }
 
   function setState(state, text) {
     statusEl.setAttribute("data-state", state);
     statusEl.textContent = text;
     waiting.hidden = state !== "waiting";
+    if (state === "live") wake();
+    else sleep();
   }
 
   function setView(name) {
@@ -1301,6 +1385,10 @@ DASHBOARD_HTML = r'''<!doctype html>
     if (Math.abs(dx) >= 50 && Math.abs(dx) > Math.abs(dy)) setView(dx < 0 ? "simple" : "full");
   }, {passive: true});
   window.addEventListener("resize", draw);
+  document.addEventListener("visibilitychange", function () {
+    denied = false;
+    if (statusEl.getAttribute("data-state") === "live") wake();
+  });
 
   function poll() {
     fetch(url, {cache: "no-store"}).then(function (r) {
