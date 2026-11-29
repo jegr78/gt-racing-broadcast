@@ -1646,8 +1646,8 @@ def t_the_dashboard_serves_localhost_only_by_default():
         status, ctype, cache, body = _get(url + "data")
         assert status == 200 and ctype.startswith("application/json") and cache == "no-store", (status, ctype, cache)
         assert json.loads(body) == {"ok": False}, "no packet yet: the page waits for GT7"
-        status, ctype, _c, _b = _get(url.replace("127.0.0.1", "localhost") + "data", )
-        assert status == 200, "localhost names the same server"
+        assert _get(url + "data", host="localhost:%d" % server.server_address[1])[0] == 200, \
+            "localhost names the same server"
         assert _get(url + "nothing")[0] == 404
     finally:
         server.close()
@@ -1725,7 +1725,10 @@ def _run_main(argv, packets_to=None, seconds=0.0):
             tx = _udp()
             wire = _wire_packet()
             while not stop.is_set():
-                tx.sendto(wire, ("127.0.0.1", packets_to))
+                try:
+                    tx.sendto(wire, ("127.0.0.1", packets_to))
+                except OSError:
+                    pass  # the sender has not bound its port yet
                 time.sleep(1 / 60)
             tx.close()
         threading.Thread(target=feed, daemon=True).start()
@@ -1828,6 +1831,25 @@ def t_every_received_packet_is_offered_to_the_dashboard():
         tx.close()
         sender.close()
     assert len(offered) == 1 and offered == sink.got, "the dashboard sees what the uploader gets"
+
+
+def t_the_lan_dashboard_binds_all_interfaces_with_a_random_token():
+    seen = {}
+
+    class Record(snd.DashboardServer):
+        def __init__(self, feed, host="127.0.0.1", port=snd.DASH_PORT, token=None, address=None):
+            seen.update(host=host, token=token, address=address)
+            super().__init__(feed, "127.0.0.1", 0, token=token, address=address)
+    real, snd.DashboardServer = snd.DashboardServer, Record
+    try:
+        code, out = _run_main(["--dashboard-lan", "--bind", "127.0.0.1", "--listen", str(_free_udp_port()),
+                               "--duration", "0.2"])
+    finally:
+        snd.DashboardServer = real
+    assert code == 0 and seen["host"] == "0.0.0.0", f"the LAN dashboard listens on every interface: {seen}"
+    assert len(seen["token"]) >= 20, "secrets.token_urlsafe(16) guards the LAN dashboard"
+    assert "dashboard: http://<this device's IP>:" in out and "?t=" + seen["token"] in out, \
+        f"a loopback bind gives no LAN address, so the URL names the placeholder: {out}"
 
 
 if __name__ == "__main__":

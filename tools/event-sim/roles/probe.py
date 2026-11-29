@@ -106,7 +106,7 @@ def _free_udp_port():
 
 def _sender_args(ps5, rx_port):
     return ["--console", "127.0.0.1", "--bind", "127.0.0.1", "--receive-port", str(rx_port),
-            "--console-port", str(ps5.port)]
+            "--console-port", str(ps5.port), "--no-dashboard"]
 
 
 def _stop(proc, log):

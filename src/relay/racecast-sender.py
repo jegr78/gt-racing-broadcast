@@ -46,6 +46,7 @@ import math  # noqa: F401
 import re
 import secrets
 import socket
+import socketserver
 import ssl
 import struct
 import sys
@@ -1074,7 +1075,8 @@ class DashboardServer(http.server.ThreadingHTTPServer):
     def server_bind(self):
         if sys.platform == "win32" and hasattr(socket, "SO_EXCLUSIVEADDRUSE"):
             self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
-        super().server_bind()
+        socketserver.TCPServer.server_bind(self)    # HTTPServer's would wait on a reverse DNS lookup
+        self.server_name, self.server_port = self.server_address[:2]
 
     def handle_error(self, request, client_address):
         if not isinstance(sys.exc_info()[1], OSError):
