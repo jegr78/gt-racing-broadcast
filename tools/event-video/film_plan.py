@@ -550,7 +550,8 @@ class Plan:
         leaves with the next caption; one named
         again later comes back with that chapter. A cockpit no caption names stays, and so
         does the one on air at the end. A tab a page opened is placed only by the captions
-        that name it."""
+        that name it. Any other view that opens after the film started comes on with the first
+        caption that names it, so it never takes the stage of an earlier caption."""
         caps = [s for s in self.steps if s.get("caption")]
         chapter_start, start, pending = [], 0, False
         for s in self.steps:
@@ -584,12 +585,20 @@ class Plan:
                 stays = not after or any(n in incoming.get(v, ()) for n in group)
                 spans.setdefault(v, []).append((chapter_start[group[0]], len(caps) if stays else group[-1]))
 
+        first_named = {}
+        for n, s in enumerate(caps):
+            for v in (s.get("focus") or []) + [s["role"]]:
+                first_named.setdefault(v, n)
+        opened = {v: min(r["start"] for r in self.recordings if r["view"] == v and r.get("file")) for v in self.views}
+
         def on(v, n):
             if _tab_of(v):
                 return v in (caps[n].get("focus") or []) + [caps[n]["role"]]
-            if v not in spans:
-                return True
-            return any(a <= n <= b for a, b in spans[v])
+            if v in names:
+                return v in spans and any(a <= n <= b for a, b in spans[v])
+            if opened[v] > self.t0 and first_named.get(v, n) > n:
+                return False
+            return True
         return [[v for v in self.views if on(v, n)] for n in range(len(caps))]
 
     def _layout_switches(self):

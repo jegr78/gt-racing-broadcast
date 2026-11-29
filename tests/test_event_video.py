@@ -570,6 +570,39 @@ def t_a_tab_is_on_the_stage_only_around_its_step():
         f"once open, the tab stands large beside the program, covering nothing: {f['large']}"
 
 
+def _late_view_timeline(late):
+    """A practice chapter whose dashboard closes after its caption's action; `late` opens
+    during that caption's hold, and the next chapter's card and caption name it."""
+    return {"scenario": "late", "steps": [
+        _step("term", "terminal:Practice", 0.0, 1.0, 1.0, chapter="Practice", caption="The sender runs for practice",
+              focus=["terminal:Practice"]),
+        _step("dash", "dashboard:Practice", 1.0, 8.0, 8.0, caption="In practice nothing is uploaded",
+              focus=["dashboard:Practice"]),
+        _step("dash_away", "dashboard:Practice", 8.0, 8.1, 8.1),
+        _step("late_open", late, 8.1, 9.0, 9.0),
+        _step("wait", "api", 9.0, 9.1, 30.0),
+        _step("shown", "api", 30.0, 30.2, 30.5, chapter="On the broadcast", caption="The tower counts the laps",
+              focus=[late], card={"title": "On the broadcast", "subtitle": "The tower"}),
+        _step("end", "api", 30.5, 30.6, 40.0),
+    ], "recordings": [
+        {**_rec("terminal:Practice", 0.0), "end": 8.0}, {**_rec("dashboard:Practice", 0.5), "end": 8.1},
+        _rec(late, 8.2, {"width": 1920, "height": 1080}),
+    ]}
+
+
+def t_a_view_that_opens_before_its_caption_stays_off_the_stage_until_that_caption():
+    for late in ("page:tower", "viewer"):
+        p = fp.Plan(_late_view_timeline(late))
+        card = p._marks["shown"]["card"]
+        early = [f for f in frames(p) if f["i"] / p.fps < card]
+        assert any(f["caption"] == "In practice nothing is uploaded" and f["t"] > 8.2 for f in early), \
+            f"{late} opens while the practice caption still runs"
+        bad = [f["t"] for f in early if _present(f, late) or late in f["large"] or f["front"] == late]
+        assert not bad, f"{late} is on the stage before its own chapter, at source {bad[:3]}"
+        f = _at(p, 30.3)
+        assert f["large"] == [late] and _present(f, late), f"its own caption brings {late} on: {f['large']}"
+
+
 def t_a_recording_that_starts_mid_run_counts_its_time_from_its_start():
     p = fp.Plan(tab_timeline())
     f = _at(p, 66.0)
