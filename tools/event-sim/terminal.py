@@ -285,7 +285,7 @@ function fit() {
   const ratio = ctx.measureText("M".repeat(100)).width / 10000;
   const w = term.clientWidth - 20, h = term.clientHeight - 20;
   const cw = Math.max(3, Math.floor(Math.min(w / data.cols, h / data.rows * ratio / LINE)));
-  const px = cw / ratio, ch = Math.round(px * LINE);
+  const px = cw / ratio, ch = Math.floor(px * LINE);
   const dpr = window.devicePixelRatio || 1;
   canvas.style.width = cw * data.cols + "px";
   canvas.style.height = ch * data.rows + "px";

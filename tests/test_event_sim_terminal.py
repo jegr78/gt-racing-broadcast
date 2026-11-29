@@ -180,6 +180,12 @@ def t_close_ends_a_command_that_ignores_sigterm():
     assert page.proc.returncode is not None and time.monotonic() - t0 < 6, "SIGKILL after 3 s"
 
 
+def t_the_page_floors_the_row_height_so_the_last_row_fits():
+    fit = terminal.PAGE[terminal.PAGE.index("function fit()"):terminal.PAGE.index("function box(")]
+    assert "ch = Math.floor(px * LINE)" in fit and "Math.round(px * LINE)" not in fit, \
+        "a rounded-up row height makes the canvas taller than #term and cuts the last row"
+
+
 def t_close_ends_a_child_left_in_the_session_before_it_closes_the_pty():
     if os.name == "nt":
         print("skip: no pty on Windows")
