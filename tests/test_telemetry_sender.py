@@ -1527,15 +1527,18 @@ def _imports(source):
     return found
 
 
-def t_every_import_of_a_copy_is_imported_by_the_sender_itself():
+def t_every_import_of_a_copy_is_imported_by_the_sender_or_bundled():
     top = set()
     for node in ast.parse(_source("src/relay/racecast-sender.py")).body:
         if isinstance(node, ast.Import):
             top.update(a.name.split(".")[0] for a in node.names)
+    for node in ast.parse(_source("tools/build-binary.py")).body:
+        if isinstance(node, ast.Assign) and getattr(node.targets[0], "id", "") == "SENDER_HIDDEN_IMPORTS":
+            top.update(ast.literal_eval(node.value))
     for rel, _const in sync.COPIES:
         if rel.endswith(".py"):
             missing = _imports(_source(rel)) - top
-            assert not missing, f"{rel} imports {sorted(missing)} that the sender does not import (a frozen build would miss them)"
+            assert not missing, f"{rel} imports {sorted(missing)} that neither the sender nor SENDER_HIDDEN_IMPORTS in tools/build-binary.py names (a frozen build would miss them)"
 
 
 _TREES = []

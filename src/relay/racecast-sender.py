@@ -35,7 +35,6 @@ Standard library only, Python 3.8 or newer.
 """
 import argparse
 import base64
-import bisect
 import collections
 import hmac
 import http.client
@@ -56,8 +55,6 @@ import types
 import urllib.error
 import urllib.parse
 import urllib.request
-
-_ENGINE_STDLIB = (bisect, math)   # the engine copy imports them; a frozen build must bundle them
 
 VERSION = "1"
 MAGIC = b"RCT1"
