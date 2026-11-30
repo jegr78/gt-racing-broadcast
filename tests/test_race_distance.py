@@ -5936,6 +5936,17 @@ def t_the_red_flag_counts_each_same_restart_again():
     assert race.standings(t)["red_flag"]["repeats"] == 0, "a new crash counts from 0"
 
 
+def t_an_estimated_car_never_lifts_the_keep_anchors():
+    race, _cars, t0, _t = _held()
+    at = {e: race._distance_at(race._entries[e], t0) for e in "BC"}
+    race.restart_point(t0, {e: (d, None) for e, d in at.items()}, "rc:Anna")   # A keeps its later row
+    rows = race._grid["rows"]
+    assert rows["A"]["d"] > rows["B"]["d"] and race._grid["unpicked"] == ["A"], rows
+    anchors = {e: race._anchor_of(race._entries[e]) for e in "ABC"}
+    assert anchors == {"A": rows["B"]["d"], "B": rows["B"]["d"], "C": rows["B"]["d"]}, \
+        f"keep anchors at the grid leader's distance, never an estimated row's: {anchors} {rows}"
+
+
 if __name__ == "__main__":
     for name, fn in sorted(globals().items()):
         if name.startswith("t_") and callable(fn):

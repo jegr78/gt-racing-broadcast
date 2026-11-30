@@ -1157,8 +1157,9 @@ class Race:
             lap = math.floor(own / self.length)
             level = max(f for f in frozen if math.floor(f / self.length) == lap)
             return level - ent.adjust
-        lead = max(frozen)
-        return lead - math.floor((lead - own) / self.length) * self.length - ent.adjust
+        leader = self._grid_lead({n: r["d"] for n, r in rows.items()})   # never an estimated row
+        lead = rows[leader.entry]["d"] + leader.adjust if leader is not None else max(frozen)
+        return lead - max(0, math.floor((lead - own) / self.length)) * self.length - ent.adjust
 
     def final_lobby(self, lap_count, now):
         """Endurance: the final stint lobby is on air and runs `lap_count` laps."""
