@@ -45,6 +45,11 @@
     ".dd .pill.bad{border-color:#ff4d5e;color:#ff4d5e}",
     ".dd .pill.amb{border-color:#ffb454;color:#ffb454}",
     ".dd .banner{border:1px solid #ff4d5e;color:#ff4d5e;border-radius:6px;padding:6px 9px}",
+    ".dd .ask{display:flex;flex-direction:column;gap:8px;border:2px solid #ff4d5e;border-radius:8px;padding:10px 12px;",
+    "background:rgba(255,77,94,.12)}.dd .ask strong{color:#ff4d5e;font-size:15px}",
+    ".dd .big{min-height:44px;font-size:14px}.dd .ask button.big{flex:1 1 12em}",
+    ".dd .restart{display:flex;flex-direction:column;gap:6px;border:1px solid #ff4d5e;border-radius:8px;padding:8px 10px}",
+    ".dd .restart th.num{text-align:right}.dd .swap select.big{flex:1 1 9em}.dd .swap button.big{flex:0 0 auto;min-width:7em}",
     ".dd .msg{min-height:1.2em;font-size:12px}.dd .msg.err{color:#ff4d5e}",
     ".dd>.msg.part{position:sticky;top:0;z-index:1;min-height:0;padding:4px 0;background:var(--panel,#14171c)}",
     ".dd>.msg.part:empty{display:none}",
@@ -114,6 +119,8 @@
                  race_start_arm: "Race start armed", race_start: "Race started (first race lap)",
                  race_start_unlock: "Race start unlocked",
                  red_flag: "RED FLAG", restart_mode: "restart mode", release: "restart released",
+                 red_flag_question: "RED FLAG (new crash or same restart?)", restart_point: "restart point",
+                 restart_order: "restart order",
                  rejoin: "rejoin", change: "change override", settings: "settings",
                  reassign: "reassign", disconnect: "disconnect", red_flag_cover_down: "cover down",
                  fastest: "fastest lap", quali: "qualifying time", quali_lap: "qualifying lap", compound: "tyre compound",
@@ -223,6 +230,59 @@
     if (plan) return "Behind plan " + secs(plan.behind_s) + " \u00b7 " + plan.behind_laps.toFixed(1) + " laps \u00b7 Restart laps " + plan.laps;
     return "Behind plan " + secs((red && red.held_s) || 0) + " \u00b7 " +
       (red && typeof red.planned_laps !== "number" ? "set the stint's lap count" : "no lap time of the leader yet");
+  }
+  // The restart panel's rows in Race Control's order; a delay only under staggered release.
+  function restartRows(restart, mode) {
+    var places = restart && Array.isArray(restart.places) ? restart.places : [];
+    return places.map(function (p, i) {
+      return {place: i + 1, entry: String(p.entry), laps: typeof p.laps === "number" ? String(p.laps) : "",
+              distance: typeof p.distance_m === "number" ? (p.distance_m / 1000).toFixed(3) + " km" : "",
+              delay: mode !== "neutralise" && typeof p.delay_s === "number" ? "+" + secs(p.delay_s) : "",
+              dc: p.dc === true, estimated: p.estimated === true};
+    });
+  }
+  // The whole order with `a` and `b` exchanged; unchanged for an unknown car or the same car twice.
+  function swapOrder(order, a, b) {
+    var out = (order || []).slice(), i = out.indexOf(a), j = out.indexOf(b);
+    if (i < 0 || j < 0) return out;
+    out[i] = b;
+    out[j] = a;
+    return out;
+  }
+  // The restart-order body for a swap, or null when nothing would change or the order is fixed.
+  function swapBody(restart, a, b) {
+    if (!restart || !restart.open || !Array.isArray(restart.places)) return null;
+    var order = restart.places.map(function (p) { return p.entry; });
+    var next = swapOrder(order, a, b);
+    if (next.join("\n") === order.join("\n")) return null;
+    return {order: next, rev: restart.rev, crash: restart.crash};
+  }
+  // The restart panel shows under the flag and through the hold after it; swaps only while the order is open.
+  function restartShown(r) {
+    var g = r && r.restart;
+    return {panel: !!(g && (r.red_flag || g.hold)), swap: !!(g && r.red_flag && g.open)};
+  }
+  // Which moment the restart grid holds; `time` is the picked moment as the desk's clock reads it.
+  function pointText(restart, time) {
+    return restart && restart.point_wall != null ? "Restart point: " + time + " by " + restart.point_by
+      : "Restart point: state at RED FLAG";
+  }
+  // What a RED FLAG press says, `full` on the Race Control desk: held, the crash question it opened, or why the race was not held.
+  function redFlagNote(d, full) {
+    var ask = "Answer below: new crash or same restart again";
+    var asks = !!(d && d.race && d.race.crash_question);
+    if (!full) return {text: asks ? ask : "Race held for a red flag", error: false};
+    var miss = [];
+    if (!d.cover) miss.push("cover: " + (d.note || "not raised"));
+    if (d.banner !== "ok") miss.push("banner: " + d.banner);
+    if (d.race_error) miss.push("race not held: " + d.race_error);
+    if (!miss.length) return {text: "RED FLAG: " + (asks ? "banner and cover up. " + ask : "banner, cover and race held"), error: false};
+    return {text: "RED FLAG: " + miss.join("; ") + (asks ? ". " + ask : d.race_error ? "" : "; race held"), error: true};
+  }
+  // The snapshot page `offset` seconds before an event; a red flag's link names its crash for Use for restart.
+  function snapshotLink(ev, offset) {
+    return "/drivers/snapshot?time=" + encodeURIComponent((ev.last_packet - offset).toFixed(1)) +
+      (ev.kind === "red_flag" && Number.isInteger(ev.crash) ? "&restart=" + ev.crash : "");
   }
   // The race rows under their class: [{name, color, lap, laps, rows}] in class order; one group named null outside class mode.
   function classGroups(r) {
@@ -429,7 +489,7 @@
             events: events.filter(function (ev) {
               return (ev.state === "suspected" || ev.state === "dropout") && !crashHeld(ev, race); }).length,
             mode: r.mode || "race", red: !!r.red_flag, dashboard: !!(r.settings && r.settings.visible),
-            gaps: !!(rec && ((rec.dropped || 0) + (rec.failed || 0))), stale: !!stale};
+            gaps: !!(rec && ((rec.dropped || 0) + (rec.failed || 0))), stale: !!stale, question: !!r.crash_question};
   }
 
   // What onState gets: nothing until the race answered once, so a failed first poll never
@@ -468,12 +528,17 @@
       to.className = "msg cur" + (to === msgs.live ? "" : " part") + (err ? " err" : "");
     }
 
-    async function call(path, body, quiet, where) {
+    async function call(path, body, quiet, where, conflict) {
       try {
         var r = await fetch(base + path, {method: body === undefined ? "GET" : "POST",
           headers: body === undefined ? {} : {"Content-Type": "application/json"},
           body: body === undefined ? undefined : JSON.stringify(body), cache: "no-store"});
         var d = await r.json().catch(function () { return {}; });
+        if (r.status === 409 && conflict) {
+          say(conflict, true, where);
+          refresh();
+          return null;
+        }
         if (!r.ok || d.ok === false) {
           if (!quiet) say(d.error || ("request failed (" + r.status + ")"), true, where);
           return null;
@@ -481,9 +546,9 @@
         return d;
       } catch (e) { if (!quiet) say("relay not reachable", true, where); return null; }
     }
-    async function act(path, body, done) {
+    async function act(path, body, done, conflict) {
       var where = part;
-      var d = await call(path, body || {}, false, where);
+      var d = await call(path, body || {}, false, where, conflict);
       if (d && typeof done === "function") done = done(d);
       if (d) { say(done || "", false, where); refresh(); }
       return d;
@@ -588,15 +653,36 @@
       text: "The cars short of the flag stopped sending, so GT7's finish countdown is over. Press Finish to freeze their gaps."});
     // The panel has its own RED FLAG for cover and banner; here it only holds the race.
     var redFlag = button(fullRedFlag ? "RED FLAG" : "Hold race (red flag)", "alarm", "red", async function () {
-      if (!fullRedFlag) return act("/drivers/race/red-flag", {}, "Race held for a red flag");
+      if (!fullRedFlag) {
+        return act("/drivers/race/red-flag", {}, function (d) { return redFlagNote(d, false).text; });
+      }
       var d = await act("/red-flag", {on: true});
       if (!d) return;
-      var miss = [];
-      if (!d.cover) miss.push("cover: " + (d.note || "not raised"));
-      if (d.banner !== "ok") miss.push("banner: " + d.banner);
-      say(miss.length ? "RED FLAG held the race; " + miss.join("; ") : "RED FLAG: banner, cover and race held",
-          miss.length > 0, "live");
+      var note = redFlagNote(d, true);
+      say(note.text, note.error, "live");
     });
+    // A RED FLAG after the restart began asks Race Control before the race changes.
+    var askMeta = el("div", {cls: "muted"});
+    var askBox = el("div", {cls: "ask", role: "alert", hidden: ""}, [
+      el("strong", {text: "RED FLAG after the restart began: is it a new crash or the same restart again?"}),
+      askMeta,
+      el("div", {cls: "row"}, [
+        button("New crash", "alarm big", "crash_new", function () { answerCrash("new", "New crash: the race is held"); }),
+        button("Same restart again", "warn big", "crash_repeat", function () {
+          answerCrash("repeat", "Same restart again: every car back on its restart place"); })]),
+      el("div", {cls: "muted", text: "New crash: a new red flag event, new frozen standings and a new restart point. " +
+        "Same restart again: every car goes back to its restart place, the restart point and order stay."})]);
+    var question = null;
+    function answerCrash(choice, done) {
+      var q = question;
+      if (q) act("/drivers/race/red-flag-answer", {choice: choice, crash: q.crash}, done, "Already answered");
+    }
+    function renderQuestion(r) {
+      question = r.crash_question || null;
+      askBox.hidden = !question;
+      askMeta.textContent = question ? "Pressed by " + question.by + " at " +
+        new Date(question.at * 1000).toLocaleTimeString() + ". The race stays as it is until one answer is given." : "";
+    }
     var restart = el("select", {"aria-label": "Restart after the red flag"},
                      [opt("keep", "Restart: staggered release"), opt("neutralise", "Restart: release together")]);
     restart.addEventListener("change", function () {
@@ -703,6 +789,60 @@
       "Pos", "", "Entry", "Best", "Gap", "Int.", "Last"].map(function (h) { return el("th", {text: h}); }))]),
       qualiBody])]);
     var raceNote = el("div", {cls: "muted"});
+    // Race Control's restart order under the red flag: each held car's data, sorted by hand only.
+    var restartHead = el("tr");
+    var restartBody = el("tbody");
+    var restartPoint = el("div", {cls: "lapline"});
+    var swapA = el("select", {cls: "big", "aria-label": "First car to swap"});
+    var swapB = el("select", {cls: "big", "aria-label": "Second car to swap"});
+    var restartNow = null;
+    var swapBtn = button("Swap", "big", "swap", function () {
+      var a = swapA.value, b = swapB.value, body = swapBody(restartNow, a, b);
+      if (!body) return;
+      act("/drivers/race/restart-order", body, a + " and " + b + " swapped", "Order changed by someone else");
+      swapA.value = swapB.value = "";
+      swapBtn.disabled = true;
+    });
+    function swapReady() { swapBtn.disabled = !swapBody(restartNow, swapA.value, swapB.value); }
+    swapA.addEventListener("change", swapReady);
+    swapB.addEventListener("change", swapReady);
+    var swapRow = el("div", {cls: "row swap"}, [swapA, el("span", {cls: "muted", text: "with"}), swapB, swapBtn]);
+    var swapFixed = el("div", {cls: "muted"});
+    var dcNote = el("div", {cls: "muted", text: "DC: Race Control confirmed its disconnect before the RED FLAG. " +
+      "Where it rejoins is the league's call: swap it by hand."});
+    var restartBox = el("div", {cls: "restart", hidden: ""}, [el("h3", {text: "Restart order"}), restartPoint,
+      el("div", {cls: "tbl"}, [el("table", {cls: "race"}, [el("thead", {}, [restartHead]), restartBody])]),
+      dcNote, swapRow, swapFixed]);
+    function renderRestart(r) {
+      var g = r.restart;
+      var show = restartShown(r);
+      restartBox.hidden = !show.panel;
+      if (restartBox.hidden) { restartNow = null; return; }
+      restartNow = g;
+      var at = g.point_wall != null ? new Date(g.point_wall * 1000).toLocaleTimeString([], {hourCycle: "h23"}) : "";
+      restartPoint.textContent = pointText(g, at);
+      var together = r.restart_mode === "neutralise";
+      restartHead.replaceChildren.apply(restartHead, ["Place", "Entry", "Laps", "Distance", together ? "" : "Delay", ""]
+        .map(function (h, i) { return el("th", {text: h, cls: i > 1 && i < 5 ? "num" : ""}); }));
+      var rows = restartRows(g, r.restart_mode);
+      restartBody.replaceChildren.apply(restartBody, rows.map(function (x) {
+        return el("tr", {}, [el("td", {text: String(x.place)}), el("td", {text: x.entry}),
+          el("td", {cls: "num", text: x.laps}), el("td", {cls: "num", text: x.distance}),
+          el("td", {cls: "num", text: x.delay}),
+          el("td", {}, [el("span", {cls: "pills"}, [
+            x.dc ? el("span", {cls: "pill bad", text: "DC", title: "Disconnect confirmed before the RED FLAG"}) : null,
+            x.estimated ? el("span", {cls: "pill amb", text: "EST",
+              title: "Not in the picked sample: its place at the RED FLAG"}) : null])])]);
+      }));
+      dcNote.hidden = !rows.some(function (x) { return x.dc; });
+      var open = show.swap;
+      swapRow.hidden = !open;
+      swapFixed.textContent = open ? "" : "The restart has begun: the order is fixed.";
+      var items = [["", "Pick a car"]].concat(rows.map(function (x) { return [x.entry, x.place + ". " + x.entry]; }));
+      keepSelect(swapA, items);
+      keepSelect(swapB, items);
+      swapReady();
+    }
     // Pressed with the cars on the grid: clears the lobby laps and arms the race timer's start.
     var startNote = el("span", {cls: "muted grow", style: "min-width: 0"});
     // Race start and its unlock answer in the Race part's status line, each replacing the last.
@@ -804,9 +944,7 @@
       var offset = el("select", {"aria-label": "Seconds before the last packet"},
                       OFFSETS.map(function (n) { return opt(String(n), n + " s before", n === 10); }));
       var showBtn = button("Show standings", "", null, function () {
-        var r = evRows[id];
-        var at = r.ev.last_packet - parseInt(offset.value, 10);
-        window.open(href("/drivers/snapshot?time=" + encodeURIComponent(at.toFixed(1))), "_blank", "noopener");
+        window.open(href(snapshotLink(evRows[id].ev, parseInt(offset.value, 10))), "_blank", "noopener");
       });
       var tr = el("tr", {}, [who, what, el("td", {cls: "act"}, [el("div", {cls: "row"}, [confirm, dismiss]),
         el("div", {cls: "row", style: "margin-top:4px"}, [offset, showBtn])])]);
@@ -1169,9 +1307,10 @@
         finishDue,
         classLapRow,
         el("div", {cls: "row red"}, [redFlag, restart, release]),
+        askBox,
         hudRow,
         redBanner, planRow, msgs.live, lastChange],
-      race: [el("div", {cls: "row", style: "flex-wrap: nowrap"}, [raceStart, startNote]), unlockRow, raceNote, raceTable, stintBox, evTitle,
+      race: [restartBox, el("div", {cls: "row", style: "flex-wrap: nowrap"}, [raceStart, startNote]), unlockRow, raceNote, raceTable, stintBox, evTitle,
         el("div", {cls: "row"}, [el("label", {cls: "check"}, [soundBox, el("span", {cls: "muted", text: "Sound on suspicion"})])]),
         evTable],
       drivers: [reqTitle, reqBar, reqList, okBox, el("h3", {text: "Readiness"}), readyTable,
@@ -1254,6 +1393,8 @@
       finishDue.hidden = r.finish_due !== true;
       renderStints(r);
       renderPlan(r);
+      renderQuestion(r);
+      renderRestart(r);
       var red = r.red_flag;
       if (document.activeElement !== restart) restart.value = r.restart_mode || "keep";
       restart.hidden = !red && !(r.entries || []).some(function (e) { return e.status === "red_flag"; });

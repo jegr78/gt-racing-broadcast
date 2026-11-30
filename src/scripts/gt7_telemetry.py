@@ -148,6 +148,25 @@ GT7Packet = namedtuple("GT7Packet", [
 ], defaults=(None,) * 20)   # None when the packet is too short to carry the field
 
 
+def session_boundary(lap_num, lap, last_best_ms, best_ms, last_car_id=None, car_id=None,
+                     left_at=None, on_track=False, pos=None):
+    """How a new GT7 session starts between the previous packet and this one, or None.
+    GT7 sends no session-change event, so it is derived: "line" when the lap counter
+    goes below `lap_num` or the best lap clears to -1; "mid-lap" on a car change, or
+    when, without a best lap, the car reappears on track at `pos` more than
+    SESSION_JUMP_M from `left_at`, where it left the track (a track change)."""
+    if last_car_id is not None and car_id is not None and last_car_id != car_id:
+        return "mid-lap"
+    if lap < lap_num:
+        return "line"
+    if last_best_ms is not None and last_best_ms > 0 and best_ms == -1:
+        return "line"
+    if on_track and best_ms <= 0 and left_at is not None and pos is not None \
+            and math.dist(left_at, pos) > SESSION_JUMP_M:
+        return "mid-lap"
+    return None
+
+
 def _opt_float(plain, off):
     return struct.unpack_from("<f", plain, off)[0] if len(plain) >= off + 4 else None
 
@@ -513,25 +532,15 @@ class TelemetryEngine:
                     and pick["id"] not in found.get("alternatives", ()))
 
     def _session_boundary(self, pkt):
-        """How a new session starts, or None. GT7 sends no session-change event, so it
-        is derived: "line" when the lap counter goes backwards or the best lap clears
-        to -1; "mid-lap" when, without a best lap, the car reappears more than
-        SESSION_JUMP_M from where it left the track (a track change)."""
+        """How a new session starts, or None (`session_boundary`)."""
         if self._lap_num is None:
             return None
-        if (self._last is not None and self._last.car_id is not None
-                and pkt.car_id is not None and self._last.car_id != pkt.car_id):
-            return "mid-lap"
-        if pkt.lap < self._lap_num:
-            return "line"
-        if self._last is not None and self._last.best_ms > 0 and pkt.best_ms == -1:
-            return "line"
-        if (pkt.on_track and pkt.best_ms <= 0 and self._left_track
-                and self._track_pos is not None
-                and pkt.pos_x is not None
-                and math.dist(self._track_pos, (pkt.pos_x, pkt.pos_z)) > SESSION_JUMP_M):
-            return "mid-lap"
-        return None
+        last = self._last
+        return session_boundary(
+            self._lap_num, pkt.lap, None if last is None else last.best_ms, pkt.best_ms,
+            last_car_id=None if last is None else last.car_id, car_id=pkt.car_id,
+            left_at=self._track_pos if self._left_track else None, on_track=pkt.on_track,
+            pos=None if pkt.pos_x is None else (pkt.pos_x, pkt.pos_z))
 
     def _reset_session(self, now, pkt, at_line=True):
         """Drop everything derived from the previous session (possibly a different

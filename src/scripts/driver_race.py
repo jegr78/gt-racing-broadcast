@@ -15,8 +15,12 @@ retirements, driver names for entries without a sender and class lap counts.
 Corrections, rejoin marks, retirements, driver names and class lap counts persist in
 `driver-race-actions.json` next to the settings and come back after a relay
 restart; every action appends a line with identity and time to
-`driver-race-audit.jsonl`. The red flag restart default is a league rule and lives
-in the profile (`profiles/<name>/driver-race.json`, `restart`: `keep` or
+`driver-race-audit.jsonl`. A red flag's crash (#1398) persists there too, with its
+track: the restart grid, the restart point Race Control picks from the recording and
+its hand order. A grid row's DC flag counts only a disconnect Race Control confirmed
+before the press. A press after the restart began opens a question in memory, answered
+once with a new crash or the same restart again. The red flag restart default is a
+league rule and lives in the profile (`profiles/<name>/driver-race.json`, `restart`: `keep` or
 `neutralise`; `last_lap_s`: how long the OBS tower shows a new lap), so it travels
 with a profile export. Stdlib only.
 """
@@ -61,6 +65,8 @@ MAX_CLASSES = 64            # classes with a stored lap count or fastest lap
 LINE_POINTS = 600
 MAX_LAPS = 999
 LINE_RETRY_S = 10.0       # a pick without a downloaded line is looked up again this often
+PICK_SLACK_S = 1.5        # a restart point takes the recorded sample at most this far away
+MAX_ORDER = 200
 
 
 def path_in(runtime_dir):
@@ -641,6 +647,13 @@ class RaceStartLocked(Exception):
     """Race start refused; the message says why."""
 
 
+class CrashAnswered(ValueError):
+    """No crash question about that crash is open: answered already or never asked."""
+
+
+RestartOrderStale = race_distance.RestartOrderStale
+
+
 class NotRaceMode(Exception):
     """A manual recording start while the relay is not in race mode."""
 
@@ -698,6 +711,9 @@ class Service:
         unlock = saved.get("start_unlock")
         self._unlock = unlock if unlock in UNLOCK_TIMER else None   # the director's, until a race counts
         self._start_timer = self._unlock != "keep"   # the armed race starts the race timer
+        self._crash_question = None   # a press after the restart began, until Race Control answers
+        self._crash_dirty = False     # a crash change not yet written
+        self._crash_failing = False
 
     def use_requests(self, requests):
         """`requests()` lists the driver requests (`driver_requests.Store.all`); in
@@ -751,6 +767,8 @@ class Service:
             race.retire(entry, True, self._clock())
         for entry, driver, name in _saved_overrides(_actions_path_for(self._path)):
             race.set_driver_name(entry, driver, name)
+        self._crash_question = None
+        self._restore_crash(race, pick_id)
         race.set_classes(self._class_map)
         saved = _read_json(self._fastest_path())
         race.fastest = _saved_fastest(saved, pick_id)
@@ -758,6 +776,85 @@ class Service:
         self._saved_fastest = race.fastest
         self._saved_by_class = {c: dict(f) for c, f in race.fastest_by_class.items()}
         return race
+
+    def _restore_crash(self, race, pick_id):
+        """Take back the crash saved before a relay restart. One of another track or a
+        malformed one is dropped; one waiting for the pick or its line stays."""
+        saved = _read_json(_actions_path_for(self._path)).get("crash")
+        if saved is None or pick_id is None:
+            return                                 # restored once a layout is picked
+        if isinstance(saved, dict) and saved.get("track") == pick_id and race.length is None:
+            return                                 # restored once its line is downloaded
+        try:
+            if not isinstance(saved, dict) or saved.get("track") != pick_id:
+                raise ValueError("it belongs to another track")
+            race.restore_crash(saved, self._wall() - self._clock())
+        except ValueError as exc:
+            LOG.warning("saved red flag crash dropped: %s", exc)
+
+            def drop(doc):
+                doc.pop("crash", None)
+            try:
+                self._save_actions(drop)
+            except OSError:
+                pass  # dropped again at the next build
+
+    def cover_claim(self):
+        """Race Control's saved claim on the Standby Cover and the HUD banner its RED FLAG
+        raised, {cover, banner, prev}; None without a valid one."""
+        claim = _read_json(_actions_path_for(self._path)).get("rc_claim")
+        if not isinstance(claim, dict) or not isinstance(claim.get("cover"), bool) \
+                or not isinstance(claim.get("banner"), bool) or not isinstance(claim.get("prev"), str):
+            return None
+        return {k: claim[k] for k in ("cover", "banner", "prev")}
+
+    def keep_cover_claim(self, claim):
+        """Save the claim so Restart released lowers and clears after a relay restart;
+        a failed write is logged and the claim stays in memory."""
+        doc = {"cover": bool(claim["cover"]), "banner": bool(claim["banner"]), "prev": str(claim["prev"])[:200]}
+
+        def update(saved):
+            saved["rc_claim"] = doc
+        try:
+            with self._lock:
+                self._save_actions(update)
+        except OSError as exc:
+            LOG.warning("red flag claim not saved: %s", exc)
+
+    def _saved_crash_waits(self):
+        """Whether a crash saved before a relay restart waits for this track's line."""
+        saved = _read_json(_actions_path_for(self._path)).get("crash")
+        return isinstance(saved, dict) and self._race_pick is not None and saved.get("track") == self._race_pick
+
+    def _keep_crash(self, race):
+        """Write the crash state after it changed (under the lock); a failed write is
+        taken again at the next check."""
+        if race.take_crash_changed():
+            self._crash_dirty = True
+        if not self._crash_dirty:
+            return
+        state = race.crash_state(self._wall() - self._clock())
+        if state is not None:
+            def update(doc):
+                doc["crash"] = dict(state, track=self._race_pick)
+            try:
+                self._save_actions(update)
+            except OSError as exc:
+                if not self._crash_failing:
+                    LOG.warning("red flag crash not saved: %s", exc)
+                self._crash_failing = True
+                return
+        self._crash_dirty = self._crash_failing = False
+
+    def _recorded_crash(self):
+        """The highest crash id of a red flag in the open recording; 0 without one."""
+        rec = self._rec
+        try:
+            events = rec.status()["events"] if rec is not None else ()
+        except Exception:  # noqa: BLE001
+            return 0
+        return max((e["crash"] for e in events if e.get("kind") == "red_flag" and type(e.get("crash")) is int),
+                   default=0)
 
     def _set_roster(self, race, roster):
         """Give the race the Configuration entries and their classes."""
@@ -1020,11 +1117,15 @@ class Service:
             self._guarded(self._recorder)
 
     def _wall_red(self, standings):
-        """Add `silent_wall`, when the lobby went silent in wall time, to the red flag of
-        `standings`: the desks and the recording speak wall time, the race its own clock."""
-        red = standings.get("red_flag")
+        """Add `silent_wall`, when the lobby went silent, to the red flag of `standings`
+        and `point_wall`, the restart point, to its restart grid, both in wall time: the
+        desks and the recording speak wall time, the race its own clock."""
+        offset = self._wall() - self._clock()
+        red, grid = standings.get("red_flag"), standings.get("restart")
         if red and red.get("silent_at") is not None:
-            red["silent_wall"] = round(red["silent_at"] + self._wall() - self._clock(), 1)
+            red["silent_wall"] = round(red["silent_at"] + offset, 1)
+        if grid:
+            grid["point_wall"] = None if grid.get("point") is None else round(grid["point"] + offset, 1)
 
     def _observe(self, standings, classes=None, generation=None, epoch=None):
         """Feed the recorder; a recording failure never stops the tick. Standings read
@@ -1201,6 +1302,7 @@ class Service:
                     self._log("race", "rejoin_used", entry=entry)
             for entry in race.take_ended_estimates():
                 self._log("race", "estimate_end", entry=entry)
+            self._keep_crash(race)
 
     def standings(self):
         ctx = self._context()
@@ -1224,8 +1326,16 @@ class Service:
                 out["qualifying"], out["quali_classes"] = self._quali(
                     ctx, race, ctx.get("roster") or {}, _saved_compounds(_actions_path_for(self._path)))
             pick_id = self._race_pick
+            question = self._crash_question
         self._mark_dc(out["entries"])
+        if (out.get("restart") or {}).get("hold"):
+            for row in out["entries"]:             # the desks' Gap column keeps the frozen gap; viewers read the dashboard
+                if row["waiting"]:
+                    for gap, frozen in (("gap_s", "gap_time_s"), ("class_gap_s", "class_gap_time_s")):
+                        if row[gap] is None and row[frozen] is not None:
+                            row[gap] = row[frozen]
         self._wall_red(out)
+        out["crash_question"] = None if question is None else {k: question[k] for k in ("crash", "by", "at", "mode")}
         out.update(settings=read_settings(self._path), track=pick_id,
                    compounds=_saved_compounds(_actions_path_for(self._path)),
                    driver_overrides=_override_list(_saved_overrides(_actions_path_for(self._path))),
@@ -1366,15 +1476,101 @@ class Service:
 
     def red_flag(self, who, mode=None):
         """Hold the race. Without `mode` a race already held keeps its restart mode;
-        otherwise the league default applies."""
+        otherwise the league default applies. Once the restart began the press only asks
+        (`crash_question`): a new crash or the same restart again, see answer_crash."""
         mode = _mode(mode) if mode is not None else None
         league = read_league(self._league)["restart"]
+        dc = sorted(self._confirmed_dc())      # before the lock: a DC confirmed after the press does not count
+        top = self._recorded_crash()
         with self._lock:
             race = self._current()
+            if race.crash_state(0.0) is None and self._saved_crash_waits():
+                raise ValueError("the red flag of the relay restart waits for the track's line; "
+                                 "press RED FLAG again once it is back")
             mode = mode or (race.restart_mode if race.red_flagged else league)
-            row, laps = (None, None) if race.red_flagged else self._planned()
-            race.red_flag(self._clock(), mode, planned_laps=laps, planned_row=row)
-            self._log(who, "red_flag", mode=mode)
+            if race.restart_begun():
+                self._crash_question = {"crash": race.crash, "by": str(who)[:80], "at": self._wall(),
+                                        "mode": mode, "dc": dc}
+                self._log(who, "red_flag_question", mode=mode, crash=race.crash)
+            else:
+                row, laps = (None, None) if race.red_flagged else self._planned()
+                if race.crash_state(0.0) is None:
+                    race.crash = max(race.crash, top)   # a lost crash state never reuses a recorded crash id
+                self._log(who, "red_flag", mode=mode)
+                race.red_flag(self._clock(), mode, planned_laps=laps, planned_row=row, dc=frozenset(dc))
+                self._crash_question = None
+                self._keep_crash(race)
+        return self.standings()
+
+    def answer_crash(self, who, choice, crash):
+        """Race Control's answer to the open crash question, "new" or "repeat", with
+        the press's mode and the DCs confirmed before the press. CrashAnswered when no
+        question about `crash` is open."""
+        if choice not in ("new", "repeat"):
+            raise ValueError("choice is new or repeat")
+        if type(crash) is not int:
+            raise ValueError("crash is a whole number")
+        with self._lock:
+            question = self._crash_question
+            if question is None or question["crash"] != crash:
+                raise CrashAnswered("the crash question is already answered")
+            race = self._current()
+            row, laps = self._planned() if choice == "new" else (None, None)
+            self._log(who, "red_flag", mode=question["mode"], crash=choice)
+            race.red_flag(self._clock(), question["mode"], planned_laps=laps, planned_row=row,
+                          dc=frozenset(question["dc"]), crash=choice)
+            self._crash_question = None
+            self._keep_crash(race)
+        return self.standings()
+
+    def restart_point(self, who, t_wall, crash):
+        """Race Control's restart point: every held car of crash `crash` goes back to the
+        recorded standings nearest the wall time `t_wall`. ValueError, with nothing
+        changed, without a usable sample there or for another crash."""
+        if isinstance(t_wall, bool) or not isinstance(t_wall, (int, float)) or not math.isfinite(t_wall):
+            raise ValueError("time is a number")
+        if type(crash) is not int:
+            raise ValueError("crash is a whole number")
+        sample = self.recording_at(t_wall)
+        if sample is None or abs(sample["t"] - t_wall) > PICK_SLACK_S:
+            raise ValueError("the recording has no standings at that moment")
+
+        def num(v):
+            return not isinstance(v, bool) and isinstance(v, (int, float)) and math.isfinite(v)
+        rows = {}
+        for r in sample.get("rows") or ():
+            if isinstance(r, dict) and isinstance(r.get("entry"), str) and num(r.get("distance_m")):
+                fix = r.get("correction_m") if num(r.get("correction_m")) else 0.0
+                rows[r["entry"]] = (r["distance_m"] - fix, r["gap_time_s"] if num(r.get("gap_time_s")) else None)
+        if not rows:
+            raise ValueError("that sample carries no race distance")
+        with self._lock:
+            race = self._current()
+            if race.crash != crash:
+                raise ValueError("that crash is not the red flag on now")
+            race.restart_point(sample["t"] - (self._wall() - self._clock()), rows, who)
+            self._log(who, "restart_point", time=sample["t"], crash=crash)
+            self._keep_crash(race)
+        return self.standings()
+
+    def restart_order(self, who, order, rev, crash):
+        """Race Control's restart order of the held cars of crash `crash` against the
+        grid revision `rev` the desk saw; RestartOrderStale for another crash or an older
+        revision, ValueError when it does not apply."""
+        if not isinstance(order, list) or len(order) > MAX_ORDER:
+            raise ValueError(f"order is a list of at most {MAX_ORDER} entries")
+        names = [_entry_name(e) for e in order]
+        if type(rev) is not int:
+            raise ValueError("rev is a whole number")
+        if type(crash) is not int:
+            raise ValueError("crash is a whole number")
+        with self._lock:
+            race = self._current()
+            if race.crash != crash:
+                raise RestartOrderStale("that crash is not the red flag on now")
+            race.set_restart_order(names, rev)
+            self._log(who, "restart_order", order=names)
+            self._keep_crash(race)
         return self.standings()
 
     def _planned(self):
@@ -1388,14 +1584,18 @@ class Service:
     def set_restart_mode(self, who, mode):
         mode = _mode(mode)
         with self._lock:
-            self._current().set_restart_mode(mode)
+            race = self._current()
+            race.set_restart_mode(mode)
             self._log(who, "restart_mode", mode=mode)
+            self._keep_crash(race)
         return self.standings()
 
     def release(self, who):
         with self._lock:
-            self._current().release(self._clock())
+            race = self._current()
+            race.release(self._clock())
             self._log(who, "release")
+            self._keep_crash(race)
         return self.standings()
 
     def set_compound(self, who, entry, code):
@@ -1508,9 +1708,11 @@ class Service:
             done[entry] = [prev[0] + metres, prev[1] + pit_stops]
         with self._lock:
             self._save_actions(update)
-            self._current().correct(entry, metres, pit_stops)
+            race = self._current()
+            race.correct(entry, metres, pit_stops)
             self._log(who, "correct", entry=entry, metres=metres, pit_stops=pit_stops,
                       reason=reason.strip())
+            self._keep_crash(race)
         return self.standings()
 
     def estimate(self, who, entry, ref=None, seconds=None, clear=False, ahead=False):
@@ -1553,9 +1755,11 @@ class Service:
         with self._lock:
             self._log(who, "retire", entry=entry, on=on)
             self._save_actions(update)
-            ended = self._current().retire(entry, on, self._clock())
+            race = self._current()
+            ended = race.retire(entry, on, self._clock())
             for other in ended:
                 self._log(who, "estimate_end", entry=other, reason="reference_retired")
+            self._keep_crash(race)
         return self.standings()
 
     def set_driver_name(self, who, entry, name, driver=""):
@@ -1711,7 +1915,7 @@ class Service:
 
     def _restart(self, who, action, arm=False, locked=None):
         def drop_race(doc):
-            for key in ("corrections", "rejoin", "retired"):
+            for key in ("corrections", "rejoin", "retired", "crash", "rc_claim"):
                 doc.pop(key, None)
         if self._recording_dir and self._rec is None and self._rec_allowed and self._enabled():
             self._guarded(self._recorder)

@@ -380,6 +380,22 @@ class Field:
                 if leader_first and self.box_lead is None:
                     self.box_lead = c.entry
 
+    def end_session(self, entries=None):
+        """The host ends the race without the cars boxing (a red flag without a lobby crash):
+        each running car stands in its box of a new session of the same room, on lap 0 with
+        its driver, and waits for `release`; `entries` sets the box order as in `box`."""
+        self.released_at, self._release, self.box_lead = None, False, None
+        for i, c in enumerate(self._pick(entries)):
+            if c.mode not in ("grid", "drive", "pit_in", "stand", "pit_out"):
+                continue
+            c.requests, c.rejoined, c.extra = [], False, None
+            c.lap, c.session = 0, c.session + 1
+            c.sender.new_session()
+            stop = PIT_IN_M - i * STALL_M
+            c.odo = math.floor(c.odo / self.line.length) * self.line.length + self.box_station - i * STALL_M
+            c.lat, c.v, c.mode = BOX_LAT_M, 0.0, "stand"
+            c.pit = {"hold": True, "stall": i, "stop": stop, "start_odo": c.odo - stop, "stood": None}
+
     def open_next(self, stint):
         """The lobby of 0-based `stint` opens while the current one still races: each running
         car's next driver starts there on the grid with NEXT_START_FUEL, drives lap 1 and

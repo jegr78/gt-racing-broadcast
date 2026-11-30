@@ -336,7 +336,12 @@ connection line sits under **Troubleshoot**. In short:
   the [restart plan](Driver-Telemetry#red-flag-rejoin-and-corrections)
 - **Hold race (red flag)**, the restart mode and **Restart released**. The panel's own
   `RED FLAG` button holds the race as well when it raises the cover. Over a race already
-  held it keeps the restart mode Race Control chose.
+  held it keeps the restart mode Race Control chose. Pressed after the first box exit of
+  a restart, any of them asks **New crash** or **Same restart again** below the red
+  flag row, and a banner with **Open Race** stays up until someone answers.
+- from RED FLAG until the live gaps return, the restart panel: the restart point, the restart order with
+  each car's data and **Swap**
+  ([Driver telemetry](Driver-Telemetry#red-flag-rejoin-and-corrections))
 - the race order with gaps, status, pit stops and corrections; a correction needs a
   reason
 - in endurance, rejoin marks and a change override per team

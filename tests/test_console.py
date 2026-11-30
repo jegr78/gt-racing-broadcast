@@ -387,6 +387,28 @@ def t_driver_telemetry_controls_for_directors_and_race_control():
     assert cp.decide({"director"}, ["race-control", "red-flag"], "POST") == cp.FORBIDDEN
 
 
+def t_race_control_reaches_the_restart_routes_and_nothing_else_new():
+    for x in ("red-flag-answer", "restart-point", "restart-order"):
+        path = ["drivers", "race", x]
+        assert cp.decide({"race_control"}, ["race-control"] + path, "POST") == cp.ALLOW, x
+        assert cp.decide({"director"}, path, "POST") == cp.ALLOW, x
+        assert cp.decide({"race_control"}, path, "POST") == cp.FORBIDDEN, x
+        assert cp.decide({"commentator"}, ["race-control"] + path, "POST") == cp.FORBIDDEN, x
+        assert cp.decide({"race_control"}, ["race-control"] + path, "GET") == cp.NOT_FOUND, x
+    assert cp._DRIVER_DESK_POST == _DESK_POST_BEFORE | {
+        ("race", x) for x in ("red-flag-answer", "restart-point", "restart-order")}, "no other new desk route"
+    for path in (["drivers", "race", "reset"], ["drivers", "race", "new-event"], ["drivers", "data"]):
+        assert cp.decide({"producer", "race_control"}, ["race-control"] + path, "POST") == cp.NOT_FOUND, path
+
+
+_DESK_POST_BEFORE = {("reassign",), ("disconnect",), ("race", "recording"), ("requests", "approve"),
+                     ("requests", "correct"), ("requests", "reject"), ("requests", "reject-pending"),
+                     ("requests", "approve-pending"), ("race", "recording", "event")} | {
+    ("race", a) for a in ("settings", "start", "unlock-start", "final-lap", "finish", "red-flag", "restart-mode",
+                          "release", "rejoin", "correct", "change", "fastest", "quali", "quali-lap", "compound",
+                          "estimate", "retire", "driver-name", "stint-laps", "formation-lap", "hud-message")}
+
+
 def t_class_lap_counts_go_through_the_stint_laps_route():
     assert cp.decide({"director"}, ["drivers", "race", "class-laps"], "POST") != cp.ALLOW, "the old route is gone"
     path = ["drivers", "race", "stint-laps"]
@@ -844,6 +866,124 @@ def t_the_restart_plan_takes_the_laps_lost_under_the_red_flag_off_the_stint():
                     "Behind plan 1:15.0 \u00b7 set the stint's lap count"], f"without a plan the line says what is missing: {held}"
 
 
+RESTART = {"crash": 1, "rev": 4, "open": True, "hold": False, "point_wall": None, "point_by": None,
+           "places": [{"entry": "B", "distance_m": 12385.04, "laps": 4, "delay_s": 2.0, "dc": False, "estimated": False},
+                      {"entry": "A", "distance_m": 12485.0, "laps": 4, "delay_s": 0.0, "dc": False, "estimated": False},
+                      {"entry": "C", "distance_m": 9100.0, "laps": 3, "delay_s": None, "dc": True, "estimated": True}]}
+
+
+def t_the_desk_lists_the_restart_order_with_each_cars_data():
+    got = _desk_fn("secs,restartRows", "[restartRows(@R, 'keep'), restartRows(@R, 'neutralise'), restartRows(null, 'keep')]"
+                   .replace("@R", json.dumps(RESTART)))
+    if got is None:
+        return
+    keep, together, none = got
+    assert [(r["place"], r["entry"], r["laps"], r["distance"]) for r in keep] == [
+        (1, "B", "4", "12.385 km"), (2, "A", "4", "12.485 km"), (3, "C", "3", "9.100 km")], \
+        f"the places follow Race Control's order with laps and distance: {keep}"
+    assert [r["delay"] for r in keep] == ["+2.0", "+0.0", ""], f"staggered release shows each car's own delay: {keep}"
+    assert [r["delay"] for r in together] == ["", "", ""], f"release together has no delays: {together}"
+    assert [(r["dc"], r["estimated"]) for r in keep] == [(False, False), (False, False), (True, True)], \
+        f"a DC before the flag and a car the pick did not carry are marked: {keep}"
+    assert none == [], "no grid, no rows"
+
+
+def t_a_swap_exchanges_only_the_two_cars():
+    got = _desk_fn("swapOrder", '[swapOrder(["A","B","C","D"], "A", "D"), swapOrder(["A","B","C","D"], "A", "X"),'
+                   ' swapOrder(["A","B","C","D"], "B", "B"), swapOrder(["A","B"], "", "B")]')
+    if got is None:
+        return
+    assert got[0] == ["D", "B", "C", "A"], f"the two cars change places, the others stay: {got[0]}"
+    assert got[1] == got[2] == ["A", "B", "C", "D"] and got[3] == ["A", "B"], \
+        f"an unknown car or the same car twice leaves the order alone: {got}"
+
+
+def t_the_desk_posts_an_order_only_after_a_real_swap():
+    got = _desk_fn("swapOrder,swapBody", "[swapBody(@R, 'B', 'C'), swapBody(@R, 'A', 'A'), swapBody(@R, 'A', 'X'),"
+                   " swapBody(Object.assign({}, @R, {open: false}), 'B', 'C'), swapBody(null, 'A', 'B')]"
+                   .replace("@R", json.dumps(RESTART)))
+    if got is None:
+        return
+    assert got[0] == {"order": ["C", "A", "B"], "rev": 4, "crash": 1}, \
+        f"a swap sends the whole order with the grid's rev and its crash: {got[0]}"
+    assert got[1:] == [None] * 4, f"no post for the same car, an unknown car, a fixed order or no grid: {got[1:]}"
+
+
+def t_the_restart_panel_shows_under_the_flag_and_through_the_hold():
+    cases = [{"red_flag": {}, "restart": {"open": True, "hold": False}},
+             {"red_flag": {}, "restart": {"open": False, "hold": False}},
+             {"red_flag": None, "restart": {"open": True, "hold": True}},
+             {"red_flag": None, "restart": {"open": False, "hold": False}},
+             {"red_flag": {}, "restart": None}]
+    got = _desk_fn("restartShown", "[" + ",".join("restartShown(" + json.dumps(c) + ")" for c in cases) + "]")
+    if got is None:
+        return
+    assert [(x["panel"], x["swap"]) for x in got] == [(True, True), (True, False), (True, False), (False, False),
+                                                     (False, False)], \
+        f"swaps only under the flag with an open order, the panel also through the hold: {got}"
+    with open(os.path.join(ROOT, "src", "console", "driver-desk.js"), encoding="utf-8") as fh:
+        src = fh.read().split("function renderRestart(r) {", 1)[1].split("\n    }\n", 1)[0]
+    assert "restartBox.hidden = !show.panel;" in src and "var open = show.swap;" in src \
+        and "swapRow.hidden = !open;" in src, "the panel and its swap controls follow restartShown"
+
+
+def t_the_restart_point_says_which_moment_holds():
+    got = _desk_fn("pointText", "[pointText({point_wall: null}, ''),"
+                   " pointText({point_wall: 1234.5, point_by: 'race_control:dave'}, '20:15:04')]")
+    if got is None:
+        return
+    assert got == ["Restart point: state at RED FLAG", "Restart point: 20:15:04 by race_control:dave"], got
+
+
+def t_use_for_restart_shows_only_for_the_open_crash():
+    page = os.path.join(ROOT, "src", "console", "race-snapshot.html")
+    cases = [{"restart": {"open": True, "crash": 2}}, {"restart": {"open": False, "crash": 2}},
+             {"restart": {"open": True, "crash": 1}}, {"restart": None}, {}, None]
+    got = _js_fn(page, "useAllowed", json.dumps(cases) + ".map(function (r) { return useAllowed(r, 2); })")
+    if got is None:
+        return
+    assert got == [True, False, False, False, False, False], \
+        "only the link's own crash with its grid still open may take the restart point: %r" % got
+
+
+def t_only_a_red_flag_rows_standings_link_names_its_crash():
+    got = _desk_fn("snapshotLink", "[snapshotLink({kind: 'red_flag', crash: 3, last_packet: 1000}, 10),"
+                   " snapshotLink({kind: 'dc', crash: 3, last_packet: 1000}, 5),"
+                   " snapshotLink({kind: 'red_flag', last_packet: 1000.25}, 0)]")
+    if got is None:
+        return
+    assert got == ["/drivers/snapshot?time=990.0&restart=3", "/drivers/snapshot?time=995.0",
+                   "/drivers/snapshot?time=1000.3"], got
+    with open(os.path.join(ROOT, "src", "console", "driver-desk.js"), encoding="utf-8") as fh:
+        src = fh.read()
+    assert 'href(snapshotLink(evRows[id].ev, parseInt(offset.value, 10)))' in src, \
+        "Show standings opens the helper's link for the row's current event"
+
+
+def t_the_crash_question_shows_on_both_desks():
+    with open(os.path.join(ROOT, "src", "console", "driver-desk.js"), encoding="utf-8") as fh:
+        src = fh.read()
+    assert "RED FLAG after the restart began: is it a new crash or the same restart again?" in src, \
+        "the question names both answers"
+    assert 'button("New crash"' in src and 'button("Same restart again"' in src, "one big button per answer"
+    assert re.search(r'"/drivers/race/red-flag-answer", \{choice: choice, crash: q\.crash\}', src), \
+        "an answer names the crash the desk asked about"
+    assert '"Already answered"' in src and '"Order changed by someone else"' in src, "a 409 says why and re-polls"
+    assert re.search(r"if \(r\.status === 409 && conflict\) \{\s*say\(conflict, true, where\);\s*refresh\(\);", src), \
+        "a conflict answer names itself and polls the other desk's state"
+    live = src.split("live: [", 1)[1].split("],\n", 1)[0]
+    assert "askBox" in live, "the question sits in the live part, under RED FLAG, which both desks show"
+    for action in ("red_flag_question", "restart_point", "restart_order"):
+        assert re.search(action + r': "', src), f"the last change names {action}"
+    got = _desk_fn("requestRows,crashHeld,deskState", "[deskState({crash_question: {crash: 2}}, null, null, false).question,"
+                   " deskState({}, null, null, false).question]")
+    if got is not None:
+        assert got == [True, False], f"the page's navigation marks an open question: {got}"
+    with open(os.path.join(ROOT, "src", "director", "director-panel.html"), encoding="utf-8") as fh:
+        panel = fh.read()
+    assert "Answer new crash or same restart in the Race area" in panel, "the panel's RED FLAG key points to the desk"
+
+
 def t_the_desk_tables_keep_their_own_text_colour_in_the_panel():
     with open(os.path.join(ROOT, "src", "console", "driver-desk.js"), encoding="utf-8") as fh:
         block = fh.read().split("var CSS = [", 1)[1].split("].join", 1)[0]
@@ -980,9 +1120,9 @@ def t_the_desk_state_names_what_needs_attention():
     if got is None:
         return
     assert got[0] == {"waiting": 2, "events": 2, "mode": "qualifying", "red": True, "dashboard": True,
-                      "gaps": True, "stale": False}, got[0]
+                      "gaps": True, "stale": False, "question": False}, got[0]
     assert got[1] == {"waiting": 0, "events": 0, "mode": "race", "red": False, "dashboard": False,
-                      "gaps": False, "stale": True}, f"a dead relay marks only itself: {got[1]}"
+                      "gaps": False, "stale": True, "question": False}, f"a dead relay marks only itself: {got[1]}"
 
 
 def t_the_race_control_areas_match_the_nav_and_the_tab_bar():
@@ -1389,6 +1529,59 @@ def t_an_armed_go_button_reads_like_every_armed_button():
     go, armed = js.index(".dd button.go{"), js.index(".dd button.go.armed{")
     assert armed > go and "color:#fff" in js[armed:js.index("}", armed)], \
         "an armed green button turns white on red like the other armed buttons"
+
+
+def t_both_desks_red_flag_presses_say_held_asked_or_refused():
+    ask = {"crash_question": {"crash": 2}}
+    cases = [({"race": {}}, False), ({"race": ask}, False),
+             ({"cover": True, "banner": "ok", "race": {}}, True),
+             ({"cover": True, "banner": "ok", "race": ask}, True),
+             ({"cover": False, "note": "cover not changed", "banner": "ok", "race": ask}, True),
+             ({"cover": False, "note": "cover not changed", "banner": "ok", "race": {}}, True),
+             ({"cover": True, "banner": "ok", "race": None, "race_error": "it waits for the line"}, True)]
+    got = _desk_fn("redFlagNote", "[" + ",".join(f"redFlagNote({json.dumps(d)}, {json.dumps(f)})" for d, f in cases) + "]")
+    if got is None:
+        return
+    ask_note = "Answer below: new crash or same restart again"
+    assert got[0] == {"text": "Race held for a red flag", "error": False}, got[0]
+    assert got[1] == {"text": ask_note, "error": False}, f"the panel desk's Hold race points to the question: {got[1]}"
+    assert got[2] == {"text": "RED FLAG: banner, cover and race held", "error": False}, got[2]
+    assert got[3] == {"text": "RED FLAG: banner and cover up. " + ask_note, "error": False}, \
+        f"Race Control's press after the restart began holds nothing yet: {got[3]}"
+    assert got[4] == {"text": "RED FLAG: cover: cover not changed. " + ask_note, "error": True}, got[4]
+    assert got[5] == {"text": "RED FLAG: cover: cover not changed; race held", "error": True}, got[5]
+    assert got[6] == {"text": "RED FLAG: race not held: it waits for the line", "error": True}, \
+        f"a refused hold says why and never claims the race held: {got[6]}"
+    with open(os.path.join(ROOT, "src", "console", "driver-desk.js"), encoding="utf-8") as fh:
+        src = fh.read()
+    assert src.count("redFlagNote(d, false)") == 1 and src.count("redFlagNote(d, true)") == 1, \
+        "both press sites say what the helper says"
+
+
+def t_the_phone_tab_bar_marks_an_open_crash_question_on_live():
+    path = os.path.join(ROOT, "src", "racecontrol", "race-control.html")
+    assert '<button class="navbtn" data-area="live"' not in _src("racecontrol", "race-control.html"), \
+        "Live is a phone tab only, without a navigation button"
+    got = _js_fn(path, "deskDots", """(function () {
+      var out = [];
+      [true, false].forEach(function (q) {
+        deskDots({waiting: 0, events: 0, mode: "race", dashboard: false, stale: false, gaps: false, question: q});
+        out.push(Object.keys(tabs.live.cls).filter(function (c) { return tabs.live.cls[c]; }));
+      });
+      return out;
+    })()""", prelude="""var tabs = {};
+function stub() { var cls = {}; return {cls: cls, textContent: "", firstChild: {textContent: "X"}, className: "",
+  setAttribute: function () {}, querySelector: function () { return this; }, hasAttribute: function () { return false; },
+  classList: {toggle: function (c, v) { cls[c] = !!v; }}}; }
+var document = {querySelector: function (sel) {
+  var m = /data-(area|id)="([a-z]+)"/.exec(sel);
+  if (m[1] === "area") return m[2] === "live" ? null : stub();
+  return tabs[m[2]] || (tabs[m[2]] = stub());
+}};
+""" + tower._function(os.path.join(ROOT, "src", "console", "crew-frame.html"), "setDot") + "\n")
+    if got is None:
+        return
+    assert got == [["dot-alarm"], []], f"the Live tab, where the question sits, carries an alarm dot until the answer: {got}"
 
 
 if __name__ == "__main__":

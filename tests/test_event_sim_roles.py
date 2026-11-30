@@ -362,7 +362,7 @@ def t_the_registry_has_every_party_and_its_actions():
             "viewer": {"open", "close", "hold", "read"},
             "driver": {"open", "close", "hold", "register"},
             "drivers": {"register", "register_stint", "start", "pit", "box", "lobby", "release", "drop", "rejoin", "stop",
-                        "chequer", "next_lobby", "change"},
+                        "chequer", "next_lobby", "change", "end_session"},
             "probe": {"watch", "mark", "kit", "race_reset", "spectator", "stop_spectator", "check", "report"},
             "sender": {"ps5", "session", "start", "sink", "check", "keys", "stop"},
             "terminal": {"open", "close", "hold"}, "dashboard": {"open", "close", "hold", "view", "settings"}}
@@ -3033,6 +3033,21 @@ def t_the_probe_rehearsal_changes_drivers_twice_and_asserts_the_report():
             and not str(s.get("at", "")).startswith("after:")]
     assert free == [], f"without a browser these steps would not be skipped with their chain: {free}"
     assert loaded.steps[-1].do == "stop_event", "Stop event ends the relay, so it is the last step"
+
+
+def t_the_host_ends_the_session_without_the_cars_boxing():
+    role = drivers_role()
+    role.do("register", {"stints": 2})
+    role.do("start", {})
+    role.runner.run(30.0)
+    assert role.do("end_session", {"order": "grid"}) == {"order": drive.roster(3)}
+    role.runner.run(1.0)
+    page = role.page()
+    assert page["standing"] == 3 and all(c["lap"] == 0 for c in page["cars"]), \
+        f"every car waits in the box of a new session at once: {page}"
+    assert {c["driver"] for c in page["cars"]} == {"Driver 11-1", "Driver 22-1", "Driver 33-1"}, \
+        f"the same room keeps its drivers: {page}"
+    fails(lambda: role.do("end_session", {"order": 5}), "'race', 'grid' or a list")
 
 
 if __name__ == "__main__":

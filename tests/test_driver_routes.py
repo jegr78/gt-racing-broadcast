@@ -3495,6 +3495,185 @@ def t_a_failed_hud_message_change_runs_again_on_the_next_tick():
     assert hud.msg == "Final Lap" and race.logged[-1][2] == "", "without a webhook nothing changes or is logged"
 
 
+
+def _crash_desk(box_exit=False):
+    """A relay over a recorded crash (A, B, C held under crash 1); with `box_exit`
+    Restart released went out and A left the restart lobby's box."""
+    import test_driver_race as tdr
+    from test_race_distance import _new_lobby
+    svc, wall, _d, cars = tdr._crash()
+    if box_exit:
+        for car in cars:
+            _new_lobby(car, tdr.L - 15)
+        tdr._ticking(svc, wall, cars, [None] * 3, 3)
+        svc.release("rc:Anna")
+        cars[0].box = False
+        tdr._ticking(svc, wall, cars, [40, None, None], 5)
+    tdr._flush(svc)
+    setup = _Setup()
+    srv = g._serve(driver_race_svc=svc, setup_ctl=setup, hud_source=None)
+    srv.race_svc = svc
+    port = srv.server_address[1]
+
+    def post(path, tok, **body):
+        st, text, _h = _req(port, f"{path}?t={g._tok(tok)}", json.dumps(body).encode(),
+                            {"Content-Type": "application/json"})
+        return st, json.loads(text)
+    return srv, post, setup
+
+
+def t_both_desks_answer_the_crash_question_once():
+    orig_obs, orig_min, g.m._obs_ws, g.m.RED_FLAG_MIN_S = g.m._obs_ws, g.m.RED_FLAG_MIN_S, None, 0.0
+    srv, post, setup = _crash_desk(box_exit=True)
+    rc, desk = "/console/race-control", "/drivers/race/red-flag-answer"
+    try:
+        st, body = post(rc + "/red-flag", "dave")
+        assert st == 200 and body["banner"] == "ok" and setup.banner == g.m.RED_FLAG_BANNER, body
+        race = body["race"]
+        assert race["crash_question"] == {"crash": 1, "by": "race_control:dave", "at": race["crash_question"]["at"],
+                                          "mode": "keep"} and race["red_flag"] is None, \
+            f"the RC press after a box exit raises the banner and asks: {race['crash_question']}"
+        assert post(rc + desk, "dave", choice="later", crash=1)[0] == 400, "the choice is new or repeat"
+        assert post(rc + desk, "dave", choice="repeat", crash="1")[0] == 400, "the crash is a whole number"
+        st, body = post("/console" + desk, "bob", choice="repeat", crash=1)
+        assert st == 200 and body["race"]["red_flag"] and body["race"]["crash_question"] is None, body
+        audit = _audit_of(srv)
+        assert (audit[-1]["action"], audit[-1]["who"], audit[-1]["crash"]) == ("red_flag", "director:bob", "repeat"), \
+            audit[-1]
+        st, body = post(rc + desk, "dave", choice="new", crash=1)
+        assert st == 409 and body["error"] == "the crash question is already answered", (st, body)
+        assert _audit_of(srv) == audit and srv.race_svc.standings()["restart"]["crash"] == 1, \
+            "a second answer changes nothing"
+    finally:
+        g.m._obs_ws, g.m.RED_FLAG_MIN_S = orig_obs, orig_min
+        srv.shutdown()
+
+
+def t_both_desks_pick_the_restart_point_and_a_missing_recording_is_503():
+    srv, post, _setup = _crash_desk()
+    route = "/drivers/race/restart-point"
+    try:
+        st, body = post("/console/race-control" + route, "dave", time=1030.0, crash=1)
+        assert st == 200 and body["race"]["restart"]["point"] is not None, body
+        audit = _audit_of(srv)
+        assert (audit[-1]["action"], audit[-1]["who"]) == ("restart_point", "race_control:dave"), audit[-1]
+        for bad in ({"time": "soon", "crash": 1}, {"time": 1030.0, "crash": "1"}, {"time": 1030.0, "crash": 2}):
+            assert post("/console" + route, "bob", **bad)[0] == 400, bad
+        assert _audit_of(srv) == audit, "a refused pick is not audited"
+
+        def broken(_t):
+            raise RuntimeError("recording unavailable")
+        srv.race_svc.recording_at = broken
+        st, body = post("/console" + route, "bob", time=1030.0, crash=1)
+        assert (st, body["error"]) == (503, "recording unavailable"), (st, body)
+    finally:
+        srv.shutdown()
+
+
+def t_a_restart_order_on_an_old_revision_is_409_and_keeps_the_other_desks_order():
+    srv, post, _setup = _crash_desk()
+    route = "/drivers/race/restart-order"
+    try:
+        restart = srv.race_svc.standings()["restart"]
+        order = [p["entry"] for p in restart["places"]]
+        swapped = [order[1], order[0]] + order[2:]
+        assert post("/console" + route, "bob", order=swapped, rev=restart["rev"])[0] == 400, "the order names its crash"
+        st, body = post("/console" + route, "bob", order=swapped, rev=restart["rev"], crash=restart["crash"] + 1)
+        assert (st, body["error"]) == (409, "that crash is not the red flag on now"), (st, body)
+        st, body = post("/console" + route, "bob", order=swapped, rev=restart["rev"], crash=restart["crash"])
+        assert st == 200 and [p["entry"] for p in body["race"]["restart"]["places"]] == swapped, body
+        audit = _audit_of(srv)
+        assert (audit[-1]["action"], audit[-1]["who"]) == ("restart_order", "director:bob"), audit[-1]
+        st, body = post("/console/race-control" + route, "dave", order=order, rev=restart["rev"], crash=restart["crash"])
+        assert st == 409 and body["error"] == "the restart order changed meanwhile", (st, body)
+        assert [p["entry"] for p in srv.race_svc.standings()["restart"]["places"]] == swapped \
+            and _audit_of(srv) == audit, "the order stays as the other desk set it"
+        rev = srv.race_svc.standings()["restart"]["rev"]
+        for bad in ({"order": "A,B,C", "rev": rev}, {"order": order[:1], "rev": rev}, {"order": order, "rev": "1"}):
+            bad["crash"] = restart["crash"]
+            assert post("/console/race-control" + route, "dave", **bad)[0] == 400, bad
+        st, body = post("/console/race-control" + route, "dave", order=order, rev=rev, crash=restart["crash"])
+        assert st == 200 and _audit_of(srv)[-1]["who"] == "race_control:dave", (st, body)
+    finally:
+        srv.shutdown()
+
+
+def t_a_recorder_failure_outside_the_pick_is_no_503():
+    srv, post, _setup = _crash_desk()
+
+    def broken(_who):
+        raise RuntimeError("recording unavailable")
+    srv.race_svc.release = broken
+    try:
+        try:
+            st = post("/console/drivers/race/release", "bob")[0]
+        except Exception:  # noqa: BLE001
+            st = None    # the handler dropped the request
+        assert st != 503, "only the pick reports a missing recording as 503"
+    finally:
+        srv.shutdown()
+
+def t_a_refused_race_hold_still_raises_the_cover_and_says_why():
+    obs, hdr = _CoverObs(up=False), {"Content-Type": "application/json"}
+    orig_obs, orig_min, g.m._obs_ws, g.m.RED_FLAG_MIN_S = g.m._obs_ws, g.m.RED_FLAG_MIN_S, obs, 0.0
+    srv, port, _path, _hub = _serve()
+
+    def waits(_who, mode=None):
+        raise ValueError("the red flag of the relay restart waits for the track's line")
+    srv.race_svc.red_flag = waits
+    try:
+        st, text, _h = _req(port, f"/console/race-control/red-flag?t={g._tok('dave')}",
+                            json.dumps({"on": True}).encode(), hdr)
+        body = json.loads(text)
+        assert st == 200 and obs.up and body["race"] is None, (st, body)
+        assert body["race_error"] == "the red flag of the relay restart waits for the track's line", body
+        st, text, _h = _req(port, "/drivers/race/red-flag", b"{}", hdr)
+        assert st == 400 and "waits for the track's line" in json.loads(text)["error"], (st, text)
+    finally:
+        g.m._obs_ws, g.m.RED_FLAG_MIN_S = orig_obs, orig_min
+        srv.shutdown()
+
+
+def t_restart_released_after_a_relay_restart_lowers_what_race_control_raised():
+    obs, hdr, setup = _CoverObs(up=False), {"Content-Type": "application/json"}, _Setup()
+    setup.banner = setup.polled = "Driver Swaps"
+    orig_obs, orig_min, g.m._obs_ws, g.m.RED_FLAG_MIN_S = g.m._obs_ws, g.m.RED_FLAG_MIN_S, obs, 0.0
+    srv, port, path, _hub = _serve(setup_ctl=setup)
+    race_path = srv.race_svc._path
+    servers = [srv]
+
+    def relay_restart():
+        from test_race_distance import TRACE
+        race = driver_race.Service(race_path, pick=lambda: {"id": "t"}, trace_for=lambda _i: TRACE,
+                                   multi_lobby=lambda: False)
+        again = g._serve(driver_race_svc=race, setup_ctl=setup, hud_source=_Hud(), driver_invite_path=path)
+        servers.append(again)
+        return again, again.server_address[1]
+    flag = lambda port, on: json.loads(_req(port, f"/console/race-control/red-flag?t={g._tok('dave')}",
+                                            json.dumps({"on": on}).encode(), hdr)[1])
+    try:
+        flag(port, True)
+        assert obs.up and setup.banner == g.m.RED_FLAG_BANNER
+        again, port2 = relay_restart()
+        assert again.relay.rc_red_flag_raised and again.relay.rc_red_flag_banner, "the desk's claim came back"
+        body = flag(port2, False)
+        assert not obs.up and setup.banner == "Driver Swaps" and body["banner"] == "ok", \
+            f"Restart released lowers the cover and brings back the banner after a relay restart: {body}"
+        flag(port2, True)
+        assert _req(port2, "/obs/source", json.dumps({"scene": "Stint", "source": "Standby Cover",
+                                                      "on": True}).encode(), hdr)[0] == 200
+        assert _req(port2, "/setup/set/racecontrol/Driver%20Swaps")[0] == 200
+        third, port3 = relay_restart()
+        assert not third.relay.rc_red_flag_raised and not third.relay.rc_red_flag_banner, \
+            "a director's switch ended the claim, and that is saved too"
+        flag(port3, False)
+        assert obs.up and setup.banner == "Driver Swaps", "so the director's cover and banner stay"
+    finally:
+        g.m._obs_ws, g.m.RED_FLAG_MIN_S = orig_obs, orig_min
+        for s in servers:
+            s.shutdown()
+
+
 if __name__ == "__main__":
     for name, fn in sorted(globals().items()):
         if name.startswith("t_") and callable(fn):

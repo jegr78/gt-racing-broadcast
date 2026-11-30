@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Race distance, gaps, driver changes and finish from driver telemetry (#1112).
 Run: python3 tests/test_race_distance.py"""
-import math, os, sys
+import copy, json, math, os, sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(os.path.dirname(HERE), "src", "scripts"))
@@ -55,7 +55,8 @@ class Car:
                 due[1] -= 1                            # GT7's best lap may follow its lap time a few samples later
         sample = {
             "t": t, "lap": lap, "x": x, "z": z, "speed_kmh": self.speed * 3.6,
-            "race_position": position, "on_track": True, "paused": False, "loading": False,
+            "race_position": position, "on_track": getattr(self, "on_track", True), "paused": False,
+            "loading": getattr(self, "loading", False),
             "last_ms": getattr(self, "last_ms", -1), "best_ms": getattr(self, "best_ms", -1),
             "fuel_l": getattr(self, "fuel", 50.0)}
         if getattr(self, "no_best", False):
@@ -1347,6 +1348,62 @@ def t_practice_before_the_race_restarts_the_entry():
     assert 0 < _row(race, "A", t)["distance_m"] < 200 and _row(race, "A", t)["laps"] == 0
 
 
+def t_a_cleared_best_lap_is_a_new_session_like_gt7_telemetrys():
+    race = rd.Race(TRACE, formation=False)
+    a = Car(race, "A", "a", L - 15)
+    t = _drive(race, [a], [50], 0.0, L / 50 * 1.5)
+    a.best_ms = 70000
+    t = _drive(race, [a], [50], t, 1)
+    a.best_ms = a.last_ms = -1                                  # a new session whose counter reads the same lap
+    t = _drive(race, [a], [50], t, 1)
+    assert _row(race, "A", t)["distance_m"] is None, f"the entry restarts: {_row(race, 'A', t)}"
+
+
+def _held_in_its_session():
+    """A and B 100 m apart at 50 m/s on lap 2 with a best lap; RED FLAG."""
+    race = rd.Race(TRACE, formation=False)
+    cars = a, b = Car(race, "A", "a", L - 15), Car(race, "B", "b", L - 115)
+    t = _drive(race, list(cars), [50, 50], 0.0, L / 50 * 1.5)
+    a.best_ms = b.best_ms = 70000
+    t = _drive(race, list(cars), [50, 50], t, 1)
+    race.red_flag(t, "keep")
+    return race, cars, t
+
+
+def t_a_held_car_whose_best_lap_clears_is_in_its_restart_session():
+    race, (a, b), t = _held_in_its_session()
+    anchor = race._anchor_of(race._entries["A"])
+    assert a.lap() == 2
+    a.best_ms = a.last_ms = -1
+    a.box = True
+    t = _drive(race, [a, b], [None, 50], t, 3)
+    t = _out(race, [a, b], t, 5, a)
+    assert abs(_row(race, "A", t)["distance_m"] - (anchor + 200)) < 25, \
+        f"GT7 cleared A's best lap: a new session, its box exit restarts it: {_row(race, 'A', t)} {anchor}"
+
+
+def t_a_held_car_that_reappears_far_away_is_in_its_restart_session():
+    race = rd.Race(TRACE, formation=False)
+    a, b = Car(race, "A", "a", L - 15), Car(race, "B", "b", L - 115)
+    t = _drive(race, [a, b], [50, 50], 0.0, 20)                 # lap 1, no best lap yet
+    race.red_flag(t, "keep")
+    anchor = race._anchor_of(race._entries["A"])
+    assert a.lap() == 1 and getattr(a, "best_ms", -1) <= 0
+    a.on_track = False                                          # off the track, then back 800 m on
+    t = _drive(race, [a, b], [None, 50], t, 1)
+    a.on_track, a.along, a.box = True, a.along + 800, True
+    t = _drive(race, [a, b], [None, 50], t, 3)
+    t = _out(race, [a, b], t, 5, a)
+    assert abs(_row(race, "A", t)["distance_m"] - (anchor + 200)) < 25, \
+        f"a reappearance more than SESSION_JUMP_M away is a new session: {_row(race, 'A', t)} {anchor}"
+
+
+def t_a_car_held_at_lap_zero_shows_no_session_boundary():
+    import gt7_telemetry
+    assert gt7_telemetry.session_boundary(0, 0, -1, -1, left_at=None, on_track=True, pos=(0.0, 0.0)) is None, \
+        "a car boxed at lap 0 without a best lap gives GT7's rule nothing to see"
+
+
 def t_an_implausible_step_keeps_the_entry_live():
     race = rd.Race(TRACE, formation=False)
     a = Car(race, "A", "a", L - 15)
@@ -1589,8 +1646,20 @@ def t_no_line_means_no_distance():
 
 
 def _new_lobby(car, grid):
-    """The car's console moves to the restart lobby: it stands in the box, counter 0."""
+    """The car's console moves to the restart lobby, a new GT7 session: it stands in the
+    box, counter 0, and GT7 cleared its lap times."""
     car.along, car.box = grid - L, True
+    car.last_ms = car.best_ms = -1
+    for key in ("_line_t", "_lap", "_best_due"):
+        car.__dict__.pop(key, None)
+
+
+def _new_session(race, cars, t):
+    """The host ends the race and starts a new one in the same room: every car stands
+    in its box with the counter at 0."""
+    for car in cars:
+        _new_lobby(car, L - 15)
+    return _drive(race, list(cars), [None] * len(cars), t, 3)
 
 
 def t_red_flag_anchors_and_each_car_continues_from_its_anchor():
@@ -1633,6 +1702,1017 @@ def t_under_the_red_flag_the_desk_keeps_each_cars_frozen_gap():
     assert near(rows["C"]["interval_time_s"], 5.7, 0.3), rows["C"]
 
 
+def _dc_crash(mode="keep", dc=frozenset({"C"})):
+    """A, B and C as in the frozen gap test: C dropped 8 s before the crash."""
+    race = rd.Race(TRACE, formation=False)
+    a, b, c = Car(race, "A", "a", L - 15), Car(race, "B", "b", L - 115), Car(race, "C", "c", L - 400)
+    t = _drive(race, [a, b, c], [50, 50, 50], 0.0, 40)
+    t = _drive(race, [a, b], [50, 50], t, 8)
+    race.red_flag(t + 10, mode, dc=dc)
+    return race, t + 60
+
+
+def t_the_grid_holds_each_cars_frozen_distance_and_gap():
+    race, now = _dc_crash()
+    snap = race.standings(now)
+    rows = {r["entry"]: r for r in snap["entries"]}
+    restart = snap["restart"]
+    assert restart is not None and {k: restart[k] for k in ("crash", "point", "point_by", "rev", "open", "hold")} \
+        == {"crash": 1, "point": None, "point_by": None, "rev": 1, "open": True, "hold": False}, restart
+    places = restart["places"]
+    assert [p["entry"] for p in places] == ["A", "B", "C"], places
+    assert [p["dc"] for p in places] == [False, False, True], f"only C dropped before the press: {places}"
+    for p in places:
+        row = rows[p["entry"]]
+        assert (p["distance_m"], p["laps"]) == (row["distance_m"], row["laps"]), f"the grid row is the desk row: {p} {row}"
+        assert p["delay_s"] == row["gap_time_s"], f"the desk's gap is the car's own delay: {p} {row}"
+    delays = [p["delay_s"] for p in places]
+    assert delays[0] == 0.0 and abs(delays[1] - 2.0) < 0.2 and abs(delays[2] - 7.7) < 0.3, delays
+    assert abs(rows["C"]["interval_time_s"] - (delays[2] - delays[1])) < 0.011, \
+        f"the interval is the difference of the delays: {rows['C']} {delays}"
+    assert snap["red_flag"]["crash"] == 1, snap["red_flag"]
+
+
+def t_a_dc_car_stays_in_its_frozen_running_order():
+    for mode in ("keep", "neutralise"):
+        race = rd.Race(TRACE, formation=False)
+        a, b, c = Car(race, "A", "a", L - 15), Car(race, "B", "b", L - 115), Car(race, "C", "c", L - 400)
+        t = _drive(race, [a, b, c], [50, 50, 50], 0.0, 40)
+        t = _drive(race, [a, c], [50, 50], t, 1)                     # B dropped, still ahead of C
+        race.red_flag(t, mode, dc={"B"})
+        places = (race.standings(t + 30)["restart"] or {}).get("places") or []
+        assert [(p["entry"], p["dc"]) for p in places] == [("A", False), ("B", True), ("C", False)], \
+            f"{mode}: a DC car stays where its frozen distance puts it: {places}"
+
+
+def t_no_rule_moves_a_dc_car():
+    for mode in ("keep", "neutralise"):
+        anchors = []
+        for dc in (frozenset(), frozenset({"C"})):
+            race, _now = _dc_crash(mode, dc)
+            anchors.append({e: race._anchor_of(race._entries[e]) for e in "ABC"})
+        assert anchors[0] == anchors[1], f"{mode}: the DC flag never moves an anchor: {anchors}"
+
+
+def t_an_undone_retirement_takes_its_grid_place():
+    race = rd.Race(TRACE, formation=False)
+    a, b = Car(race, "A", "a", L - 15), Car(race, "B", "b", L - 115)
+    t = _drive(race, [a, b], [50, 50], 0.0, 40)
+    db = _row(race, "B", t)["distance_m"]
+    race.retire("B", True, t)
+    t = _drive(race, [a, b], [50, 50], t, 2)
+    race.red_flag(t, "keep")
+    assert [p["entry"] for p in (race.standings(t)["restart"] or {}).get("places", [])] == ["A"], \
+        "a retired car is no place"
+    race._grid["rows"]["B"]["d"] -= 100.0                     # the grid row, not B's own distance
+    race.retire("B", False, t + 5)
+    row = _row(race, "B", t + 5)
+    places = race.standings(t + 5)["restart"]["places"]
+    assert [p["entry"] for p in places] == ["A", "B"] and places[1]["distance_m"] == db - 100, places
+    assert row["status"] == "red_flag" and row["waiting"] and row["distance_m"] == db - 100, \
+        f"B waits on its grid row: {row}"
+
+
+def t_each_crash_carries_its_own_id():
+    race = rd.Race(TRACE, formation=False)
+    a, b = Car(race, "A", "a", L - 15), Car(race, "B", "b", L - 115)
+    t = _drive(race, [a, b], [50, 50], 0.0, 40)
+    assert race.crash == 0 and race.standings(t)["restart"] is None
+    race.red_flag(t, "keep")
+    race.red_flag(t + 5, "keep")
+    assert race.crash == 1 and race.standings(t + 5)["red_flag"]["crash"] == 1, "a second press before any box exit"
+    for car in (a, b):
+        _new_lobby(car, L - 15)
+    t = _drive(race, [a, b], [None, None], t + 5, 3)
+    a.box = False
+    t = _drive(race, [a, b], [40, None], t, 5)
+    assert set(race._grid["sent"]) == {"A"}, f"the grid knows who left the box: {race._grid['sent']}"
+    race.red_flag(t, "keep", crash="new")
+    snap = race.standings(t)
+    assert race.crash == 2 and snap["red_flag"]["crash"] == 2 and snap["restart"]["crash"] == 2, \
+        f"a crash after a box exit, before Restart released, is its own: {snap['red_flag']}"
+    assert snap["restart"]["rev"] > 1 and [p["entry"] for p in snap["restart"]["places"]] == ["A", "B"], snap["restart"]
+
+
+def t_a_release_with_every_car_held_keeps_the_crash():
+    race = rd.Race(TRACE, formation=False)
+    a, b = Car(race, "A", "a", L - 15), Car(race, "B", "b", L - 115)
+    t = _drive(race, [a, b], [50, 50], 0.0, 40)
+    race.red_flag(t, "keep")
+    for car in (a, b):
+        _new_lobby(car, L - 15)
+    t = _drive(race, [a, b], [None, None], t, 3)
+    race.release(t)
+    race.red_flag(t + 1, "keep")
+    assert race.crash == 1 and race.standings(t + 1)["red_flag"]["crash"] == 1, \
+        "nobody left the box: the same crash"
+
+
+def t_a_red_flag_after_a_mis_press_is_a_new_crash():
+    race = rd.Race(TRACE, formation=False)
+    a, b = Car(race, "A", "a", L - 15), Car(race, "B", "b", L - 115)
+    t = _drive(race, [a, b], [50, 50], 0.0, 40)
+    race.red_flag(t, "keep")                                   # pressed by mistake
+    race.release(t + 1)
+    t = _drive(race, [a, b], [50, 50], t, 10)                  # the field raced on
+    da = _row(race, "A", t)["distance_m"]
+    race.red_flag(t, "keep")
+    places = (race.standings(t)["restart"] or {}).get("places") or [{}]
+    assert race.crash == 2 and places[0]["distance_m"] == da, \
+        f"the real crash freezes the field where it is now: {places} {da}"
+
+
+def t_a_red_flag_before_the_start_then_the_real_crash_is_a_new_crash():
+    race = rd.Race(TRACE, formation=True)
+    a, b = Car(race, "A", "a", L - 15), Car(race, "B", "b", L - 115)
+    t = _drive(race, [a, b], [50, 50], 0.0, 5)
+    race.red_flag(t, "keep")                                   # on the formation lap, nobody counts yet
+    race.release(t + 1)
+    t = _drive(race, [a, b], [50, 50], t, 2 * L / 50 + 5)
+    race.red_flag(t, "keep", dc={"B"})
+    restart = race.standings(t)["restart"]
+    assert race.crash == 2 and \
+        [(p["entry"], p["dc"]) for p in restart["places"]] == [("A", False), ("B", True)], \
+        f"a grid nobody waits on is no crash to keep: {race.crash} {restart}"
+
+
+def t_a_car_that_starts_while_the_field_waits_joins_the_grid():
+    race = rd.Race(TRACE, formation=False)
+    a, b = Car(race, "A", "a", L - 15), Car(race, "B", "b", L - 115)
+    t = _drive(race, [a, b], [50, 50], 0.0, 40)
+    race.red_flag(t, "keep")
+    for car in (a, b):
+        _new_lobby(car, L - 15)
+    t = _drive(race, [a, b], [None, None], t, 3)
+    race.release(t)
+    c = Car(race, "C", "c", L - 30)                            # a late sender counts from its line
+    t = _drive(race, [a, b, c], [None, None, 50], t, 3)
+    race.red_flag(t, "keep")
+    restart = race.standings(t)["restart"]
+    assert race.crash == 1 and restart["rev"] == 2 and [p["entry"] for p in restart["places"]] == ["A", "B", "C"], \
+        f"A and B still wait: the same crash, C joins at its distance: {race.crash} {restart}"
+
+
+def _near(v, want, tol):
+    return isinstance(v, float) and abs(v - want) < tol
+
+
+def _point_crash(late=(50, 50)):
+    """A 100 m ahead of B at 50 m/s until `t0`, then 10 s at `late` speeds until the
+    lobby goes silent; RED FLAG 5 s later. Returns their raw distances at `t0`."""
+    race = rd.Race(TRACE, formation=False)
+    a, b = Car(race, "A", "a", L - 15), Car(race, "B", "b", L - 115)
+    t0 = _drive(race, [a, b], [50, 50], 0.0, 30)
+    t = _drive(race, [a, b], list(late), t0, 10)
+    race.red_flag(t + 5, "keep")
+    at = {e: race._distance_at(race._entries[e], t0) for e in "AB"}
+    return race, (a, b), t0, t + 5, at
+
+
+def _places(race, now):
+    return {p["entry"]: p for p in race.standings(now)["restart"]["places"]}
+
+
+def _refused(race, *args):
+    try:
+        race.restart_point(*args)
+    except ValueError as exc:
+        return str(exc)
+    return None
+
+
+def t_a_correction_under_the_flag_moves_the_grid_gap():
+    race, now = _dc_crash()
+    race.correct("B", 50)
+    rows = {r["entry"]: r for r in race.standings(now)["entries"]}
+    assert _near(rows["B"]["gap_time_s"], 1.0, 0.2), f"B 50 m closer at 50 m/s: {rows['B']}"
+    assert _near(rows["C"]["gap_time_s"], 7.7, 0.3) and _near(rows["C"]["interval_time_s"], 6.7, 0.3), \
+        f"C's interval follows B's gap: {rows['C']}"
+    assert _places(race, now)["B"]["delay_s"] == rows["B"]["gap_time_s"], "the grid row moved, not only the desk"
+    race.correct("A", 50)
+    rows = {r["entry"]: r for r in race.standings(now)["entries"]}
+    assert _near(rows["B"]["gap_time_s"], 2.0, 0.2) and _near(rows["C"]["gap_time_s"], 8.7, 0.3), \
+        f"the leader's correction moves every delay: {rows['B']} {rows['C']}"
+
+
+def t_a_correction_after_a_pick_moves_the_picked_gap():
+    race, _cars, t0, now, at = _point_crash(late=(50, 40))
+    race.restart_point(t0, {"A": (at["A"], 0.0), "B": (at["B"], 2.0)}, "rc:Anna")
+    race.correct("B", 50)
+    assert _near(_places(race, now)["B"]["delay_s"], 1.0, 0.2), \
+        f"the gap at the picked distance, not at the flag's (3.0): {_places(race, now)['B']}"
+
+
+def t_a_restart_point_moves_every_held_car_back():
+    race, _cars, t0, now, at = _point_crash()
+    race.correct("B", 20)
+    rev = race.standings(now)["restart"]["rev"]
+    race.restart_point(t0, {"A": (at["A"], 0.0), "B": (at["B"], 3.1)}, "rc:Anna")
+    snap = race.standings(now)
+    rows = {r["entry"]: r for r in snap["entries"]}
+    places = {p["entry"]: p for p in snap["restart"]["places"]}
+    for e, adj in (("A", 0.0), ("B", 20.0)):
+        assert abs(rows[e]["distance_m"] - (at[e] + adj)) < 0.06 and abs(places[e]["distance_m"] - (at[e] + adj)) < 0.06, \
+            f"{e} goes back to the point, its correction kept: {rows[e]} {places[e]} {at[e]}"
+    assert places["B"]["delay_s"] == 3.1 and rows["B"]["gap_time_s"] == 3.1, f"B's delay is the pick's: {places['B']}"
+    restart = snap["restart"]
+    assert (restart["point"], restart["point_by"], restart["rev"]) == (t0, "rc:Anna", rev + 1), restart
+
+
+def t_a_pick_without_a_gap_takes_it_from_the_history_never_the_flags():
+    race, _cars, t0, now, at = _point_crash(late=(50, 40))
+    assert _near(_places(race, now)["B"]["delay_s"], 4.0, 0.2), "200 m at the flag"
+    race.restart_point(t0, {"A": (at["A"], None), "B": (at["B"], None)}, "rc:Anna")
+    places = _places(race, now)
+    assert places["A"]["delay_s"] == 0.0 and _near(places["B"]["delay_s"], 2.0, 0.2), \
+        f"the gap at the point from the history: {places}"
+    race, _cars, t0, now, at = _point_crash(late=(50, 40))
+    for ent in race._entries.values():                           # a relay restart left no history
+        ent.ts, ent.ds, ent.cts, ent.cds = [], [], rd.array("d"), rd.array("d")
+    race.restart_point(t0, {"A": (at["A"], 0.0), "B": (at["B"], None)}, "rc:Anna")
+    assert _places(race, now)["B"]["delay_s"] is None, \
+        f"no delay rather than the flag's next to a moved distance: {_places(race, now)['B']}"
+
+
+def t_a_new_pick_replaces_the_old_one():
+    race, _cars, t0, now, at = _point_crash()
+    race.restart_point(t0, {"A": (at["A"], 0.0), "B": (at["B"], 3.1)}, "rc:Anna")
+    t1 = t0 + 5.0
+    at1 = {e: race._distance_at(race._entries[e], t1) for e in "AB"}
+    race.restart_point(t1, {"A": (at1["A"], 0.0), "B": (at1["B"], 2.5)}, "rc:Ben")
+    restart = race.standings(now)["restart"]
+    places = {p["entry"]: p for p in restart["places"]}
+    assert all(abs(places[e]["distance_m"] - at1[e]) < 0.06 for e in "AB") and places["B"]["delay_s"] == 2.5, \
+        f"the second pick wins: {places} {at1}"
+    assert (restart["point"], restart["point_by"]) == (t1, "rc:Ben"), restart
+
+
+def t_a_car_the_pick_does_not_carry_keeps_its_grid_row_as_estimated():
+    race, cars, t0, t = _held()
+    rows = race._grid["rows"]
+    kept = dict(rows["C"])
+    at = {e: race._distance_at(race._entries[e], t0) for e in "AB"}
+    race.restart_point(t0, {e: (d, None) for e, d in at.items()}, "rc:Anna")
+    places = _places(race, t)
+    assert rows["C"] == kept and places["C"].get("estimated"), f"C keeps its grid row, shown as estimated: {places['C']}"
+    assert not places["A"]["estimated"] and not places["B"]["estimated"], places
+    new, _moved, shift = _relay_restart(race, cars)
+    assert _places(new, t + shift)["C"]["estimated"], "the mark comes back after a relay restart"
+    at["C"] = race._distance_at(race._entries["C"], t0)
+    race.restart_point(t0, {e: (d, None) for e, d in at.items()}, "rc:Ben")
+    assert not any(p["estimated"] for p in _places(race, t).values()), "a pick that carries C ends the mark"
+
+
+def t_a_car_quiet_before_the_point_keeps_its_last_state():
+    race = rd.Race(TRACE, formation=False)
+    a, b = Car(race, "A", "a", L - 15), Car(race, "B", "b", L - 115)
+    t = _drive(race, [a, b], [50, 50], 0.0, 30)
+    last_b = race._entries["B"].distance
+    t0 = _drive(race, [a], [50], t, 5)                           # B dropped before the point
+    t = _drive(race, [a], [50], t0, 10)
+    race.red_flag(t + 5, "keep")
+    da = race._distance_at(race._entries["A"], t0)
+    race.restart_point(t0, {"A": (da, None), "B": (last_b, None)}, "rc:Anna")
+    b_place = _places(race, t + 5)["B"]
+    assert abs(b_place["distance_m"] - last_b) < 0.06 and _near(b_place["delay_s"], 2.0, 0.2), \
+        f"B keeps its last state before the point: {b_place} {last_b}"
+
+
+def t_a_pick_after_the_first_box_exit_is_refused():
+    race, (a, b), t0, now, at = _point_crash()
+    for car in (a, b):
+        _new_lobby(car, L - 15)
+    t = _drive(race, [a, b], [None, None], now, 3)
+    a.box = False
+    t = _drive(race, [a, b], [40, None], t, 5)
+    assert race.standings(t)["restart"]["open"] is False, "the first box exit closes the grid"
+    before = copy.deepcopy(race._grid)
+    msg = _refused(race, t0, {"A": (at["A"], 0.0), "B": (at["B"], 2.0)}, "rc:Anna")
+    assert msg and "begun" in msg and race._grid == before, f"a car already out is never moved: {msg}"
+
+
+def t_a_pick_after_restart_released_is_refused():
+    race, (a, b), t0, now, at = _point_crash()
+    for car in (a, b):
+        _new_lobby(car, L - 15)
+    t = _drive(race, [a, b], [None, None], now, 3)
+    race.release(t)
+    msg = _refused(race, t0, {"A": (at["A"], 0.0)}, "rc:Anna")
+    assert msg and "red flag" in msg, f"no pick without the red flag: {msg}"
+    race.red_flag(t + 1, "keep")                                # the same crash: nobody left the box
+    msg = _refused(race, t0, {"A": (at["A"], 0.0)}, "rc:Anna")
+    assert race.crash == 1 and msg is None, f"a press with every car still boxed opens the picks again: {msg}"
+
+
+def t_a_pick_after_the_silence_or_before_the_lobby_is_refused():
+    race = rd.Race(TRACE, formation=False)
+    assert "red flag" in (_refused(race, 1.0, {}, "rc:Anna") or ""), "no pick before any red flag"
+    race, (a, b), t0, now, at = _point_crash()
+    silent = race.standings(now)["red_flag"]["silent_at"]
+    before = copy.deepcopy(race._grid)
+    msg = _refused(race, silent + 0.5, {"A": (at["A"], 0.0)}, "rc:Anna")
+    assert msg and race._grid == before, f"no point after the lobby went silent: {msg}"
+    for car in (a, b):
+        _new_lobby(car, L - 15)
+    t = _drive(race, [a, b], [None, None], now, 3)
+    a.box = b.box = False
+    t = _drive(race, [a, b], [40, 40], t, 20)
+    lobby = race._grid["sent"]["A"]
+    race.red_flag(t + 5, "keep", crash="new")
+    assert race.crash == 2
+    before = copy.deepcopy(race._grid)
+    msg = _refused(race, lobby - 1.0, {"A": (at["A"], 0.0)}, "rc:Anna")
+    assert msg and race._grid == before, f"no point before the lobby on air began: {msg}"
+    assert _refused(race, lobby + 10.0, {"A": (race._distance_at(race._entries["A"], lobby + 10.0), 0.0)},
+                    "rc:Anna") is None, "a point in this lobby"
+
+
+def t_corrections_and_retirements_survive_a_pick():
+    race = rd.Race(TRACE, formation=False)
+    cars = [Car(race, "A", "a", L - 15), Car(race, "B", "b", L - 115), Car(race, "C", "c", L - 215)]
+    t0 = _drive(race, cars, [50, 50, 50], 0.0, 30)
+    t = _drive(race, cars, [50, 50, 50], t0, 5)
+    race.retire("C", True, t)
+    dc_own = race._entries["C"].distance
+    t = _drive(race, cars, [50, 50, 50], t, 5)
+    race.red_flag(t + 5, "keep")
+    race.correct("A", 30)
+    at = {e: race._distance_at(race._entries[e], t0) for e in "ABC"}
+    race.restart_point(t0, {e: (d, None) for e, d in at.items()}, "rc:Anna")
+    ents = race._entries
+    assert "C" in race._retired and ents["C"].distance == dc_own and race._grid["rows"]["C"]["d"] == at["C"], \
+        "a retired car stays retired: the pick moves only its grid row"
+    assert abs(_places(race, t + 5)["A"]["distance_m"] - (at["A"] + 30)) < 0.06
+    assert abs(race._anchor_of(ents["A"]) - at["A"]) < 1e-6 and abs(race._anchor_of(ents["B"]) - (at["A"] + 30)) < 1e-6, \
+        "the correction still adds to the anchor"
+
+
+def t_a_car_undone_after_the_first_box_exit_takes_its_picked_place():
+    race = rd.Race(TRACE, formation=False)
+    a, b = Car(race, "A", "a", L - 15), Car(race, "B", "b", L - 115)
+    t0 = _drive(race, [a, b], [50, 50], 0.0, 30)
+    t = _drive(race, [a, b], [50, 50], t0, 5)
+    race.retire("B", True, t)
+    t = _drive(race, [a, b], [50, 50], t, 5)
+    race.red_flag(t + 5, "keep")
+    at = {e: race._distance_at(race._entries[e], t0) for e in "AB"}
+    race.restart_point(t0, {"A": (at["A"], 0.0), "B": (at["B"], None)}, "rc:Anna")
+    for car in (a, b):
+        _new_lobby(car, L - 15)
+    t = _drive(race, [a, b], [None, None], t + 5, 3)
+    a.box = False
+    t = _drive(race, [a, b], [40, None], t, 5)
+    race.retire("B", False, t)
+    row = _row(race, "B", t)
+    assert row["waiting"] and abs(row["distance_m"] - at["B"]) < 0.06, f"B waits at its picked row: {row} {at['B']}"
+    b.box = False
+    t = _drive(race, [a, b], [40, 40], t, 5)
+    assert abs(_row(race, "B", t)["distance_m"] - (at["A"] + 200)) < 25, \
+        f"B starts from its anchor: {_row(race, 'B', t)} {at['A']}"
+
+
+def _grid_order(race, now):
+    return [p["entry"] for p in race.standings(now)["restart"]["places"]]
+
+
+def _ordered(race, *args):
+    try:
+        race.set_restart_order(*args)
+    except ValueError as exc:
+        stale = isinstance(exc, rd.RestartOrderStale)
+        assert stale == (str(exc) == "the restart order changed meanwhile"), \
+            f"only a stale revision is RestartOrderStale: {exc!r}"
+        return str(exc)
+    return None
+
+
+def t_race_control_swaps_any_two_held_cars():
+    race, now = _dc_crash(dc=frozenset())
+    rev = race.standings(now)["restart"]["rev"]
+    race.set_restart_order(["C", "B", "A"], rev)
+    restart = race.standings(now)["restart"]
+    assert [p["entry"] for p in restart["places"]] == ["C", "B", "A"], f"A and C swapped: {restart['places']}"
+    assert restart["rev"] == rev + 1 and not any(p["dc"] for p in restart["places"]), restart
+
+
+def t_the_go_delays_move_with_the_cars():
+    race, now = _dc_crash()
+    ents = race._entries
+    before = _places(race, now)
+    anchors = {e: race._anchor_of(ents[e]) for e in "ABC"}
+    race.set_restart_order(["C", "B", "A"], race.standings(now)["restart"]["rev"])
+    after = _places(race, now)
+    assert all(after[e]["delay_s"] == before[e]["delay_s"] for e in "ABC"), \
+        f"each car keeps its own delay: {before} {after}"
+    assert {e: race._anchor_of(ents[e]) for e in "ABC"} == anchors, "the hand order moves no anchor"
+
+
+def t_under_the_red_flag_the_table_follows_the_hand_order():
+    race, now = _dc_crash()
+    race.set_classes({"A": "X", "B": "Y", "C": "X"})
+    snap = race.standings(now)
+    delays = {p["entry"]: p["delay_s"] for p in snap["restart"]["places"]}
+    race.set_restart_order(["C", "B", "A"], snap["restart"]["rev"])
+    after = race.standings(now)
+    rows = after["entries"]
+    assert [r["entry"] for r in rows] == ["C", "B", "A"], f"the table follows Race Control's order: {rows}"
+    assert all(r["gap_time_s"] == delays[r["entry"]] for r in rows), \
+        f"each row keeps its own delay as its gap: {rows} {delays}"
+    assert [r["interval_time_s"] for r in rows] == \
+        [None, round(delays["C"] - delays["B"], 2), round(delays["B"] - delays["A"], 2)], \
+        f"the interval to a car with the longer delay ahead is the difference: {rows}"
+    assert {r["entry"]: r["class_pos"] for r in rows} == {"C": 1, "B": 1, "A": 2}, \
+        f"the class places follow the hand order: {rows}"
+    assert [r["class_interval_time_s"] for r in rows] == [None, None, round(delays["C"] - delays["A"], 2)], \
+        f"the class intervals follow too: {rows}"
+    assert after["lap"] == snap["lap"], "the lap counter stays the distance leader's"
+
+
+def t_a_hand_order_on_an_old_revision_is_refused():
+    race, now = _dc_crash()
+    rev = race.standings(now)["restart"]["rev"]
+    race.set_restart_order(["C", "B", "A"], rev)
+    err = _ordered(race, ["B", "A", "C"], rev)
+    assert err == "the restart order changed meanwhile", err
+    assert _grid_order(race, now) == ["C", "B", "A"], "the first order stands"
+    race.set_restart_order(["C", "B", "A"], rev + 1)
+    assert _grid_order(race, now) == ["C", "B", "A"], "the same order again changes nothing"
+
+
+def t_a_hand_order_needs_exactly_the_held_cars():
+    race, now = _dc_crash()
+    rev = race.standings(now)["restart"]["rev"]
+    for bad in (["A", "B"], ["A", "B", "C", "X"], ["A", "B", "C", "C"], ["A", "B", "B"]):
+        assert _ordered(race, bad, rev) is not None, f"{bad} must be refused"
+    assert _grid_order(race, now) == ["A", "B", "C"] and race.standings(now)["restart"]["rev"] == rev, \
+        "a refused order changes nothing"
+    race.retire("B", True, now)
+    assert _ordered(race, ["C", "A"], rev) == "the restart order changed meanwhile", \
+        "a retirement makes the desk's order stale"
+    rev = race.standings(now)["restart"]["rev"]
+    assert _ordered(race, ["C", "B", "A"], rev) is not None, "a retired car is no place"
+    race.set_restart_order(["C", "A"], rev)
+    assert _grid_order(race, now) == ["C", "A"]
+    assert sorted(race._grid["order"]) == sorted(race._grid["rows"]), "the retired row stays on the grid"
+    race.release(now)
+    assert _ordered(race, ["A", "C"], race._grid["rev"]) is not None, "the order is fixed after Restart released"
+    assert _ordered(rd.Race(TRACE, formation=False), ["A"], 1) is not None, "no red flag, no order"
+
+
+def t_a_hand_order_after_the_first_box_exit_is_refused():
+    race, (a, b), _t0, now, _at = _point_crash()
+    for car in (a, b):
+        _new_lobby(car, L - 15)
+    t = _drive(race, [a, b], [None, None], now, 3)
+    a.box = False
+    t = _drive(race, [a, b], [40, None], t, 5)
+    rev = race.standings(t)["restart"]["rev"]
+    err = _ordered(race, ["B", "A"], rev)
+    assert err and "begun" in err and _grid_order(race, t) == ["A", "B"], f"a car already out keeps its place: {err}"
+
+
+def t_a_car_already_out_keeps_its_table_slot_under_the_hand_order():
+    race = rd.Race(TRACE, formation=False)
+    a, b, c = Car(race, "A", "a", L - 15), Car(race, "B", "b", L - 115), Car(race, "C", "c", L - 215)
+    t = _drive(race, [a, b, c], [50, 50, 50], 0.0, 40)
+    race.red_flag(t + 5, "keep")
+    for car in (a, b, c):
+        _new_lobby(car, L - 15)
+    t = _drive(race, [a, b, c], [None, None, None], t + 5, 3)
+    race.set_restart_order(["C", "B", "A"], race.standings(t)["restart"]["rev"])
+    a.box = False
+    t = _drive(race, [a, b, c], [40, None, None], t, 5)
+    assert [r["entry"] for r in race.standings(t)["entries"]] == ["A", "C", "B"], \
+        f"A counts again from its anchor, the held cars follow in the hand order: {race.standings(t)['entries']}"
+
+
+def t_an_undone_retirement_joins_the_hand_order_at_its_distance():
+    race, now = _dc_crash()
+    race.retire("B", True, now)
+    race.set_restart_order(["C", "A"], race.standings(now)["restart"]["rev"])
+    rev = race.standings(now)["restart"]["rev"]
+    race.retire("B", False, now + 1)
+    restart = race.standings(now + 1)["restart"]
+    assert [p["entry"] for p in restart["places"]] == ["B", "C", "A"], \
+        f"B goes ahead of the first car its distance beats, C and A keep their order: {restart['places']}"
+    assert restart["rev"] > rev, "a stale desk order is refused after the undo"
+
+
+def t_a_new_pick_keeps_the_hand_order():
+    race, _cars, t0, now, at = _point_crash()
+    race.restart_point(t0, {"A": (at["B"] - 50, 0.0), "B": (at["B"], 1.0)}, "rc:Anna")
+    assert _grid_order(race, now) == ["B", "A"], "without a hand order the pick sets the positions"
+    race, _cars, t0, now, at = _point_crash()
+    race.set_restart_order(["B", "A"], race.standings(now)["restart"]["rev"])
+    race.restart_point(t0, {"A": (at["A"], 0.0), "B": (at["B"], 2.0)}, "rc:Anna")
+    assert _grid_order(race, now) == ["B", "A"], "a pick keeps Race Control's order"
+    assert [r["entry"] for r in race.standings(now)["entries"]] == ["B", "A"]
+
+
+def t_a_correction_reranks_the_grid_only_without_a_hand_order():
+    race, now = _dc_crash()
+    race.correct("C", 900)
+    assert _grid_order(race, now) == ["C", "A", "B"] and \
+        [r["entry"] for r in race.standings(now)["entries"]] == ["C", "A", "B"], \
+        "without a hand order the corrected distance ranks"
+    race, now = _dc_crash()
+    race.set_restart_order(["A", "B", "C"], race.standings(now)["restart"]["rev"])
+    race.correct("C", 900)
+    assert _grid_order(race, now) == ["A", "B", "C"] and \
+        [r["entry"] for r in race.standings(now)["entries"]] == ["A", "B", "C"], \
+        "Race Control's order stands over a correction"
+
+
+def t_an_estimated_car_goes_back_with_the_pick():
+    race = rd.Race(TRACE, formation=False)
+    a, b = Car(race, "A", "a", L - 15), Car(race, "B", "b", L - 115)
+    t = _drive(race, [a, b], [50, 50], 0.0, 30)
+    t = _drive(race, [a], [50], t, rd.NO_DATA_S + 1)
+    race.estimate("B", "A", 2.0, t)
+    t0 = _drive(race, [a], [50], t, 5)
+    t = _drive(race, [a], [50], t0, 10)
+    race.red_flag(t + 5, "keep")
+    race.correct("B", 10)
+    da = race._distance_at(race._entries["A"], t0)
+    db = da - 150.0
+    race.restart_point(t0, {"A": (da, 0.0), "B": (db, None)}, "rc:Anna")
+    row = _row(race, "B", t + 5)
+    assert abs(row["distance_m"] - (db + 10)) < 0.06 and abs(_places(race, t + 5)["B"]["distance_m"] - (db + 10)) < 0.06, \
+        f"the estimate goes back with the pick: {row} {db}"
+    t = _drive(race, [a, b], [None, None], t + 5, 1)            # B's data returns
+    assert race.take_ended_estimates() == ["B"] and _row(race, "B", t)["waiting"], "its data ends the estimate"
+    assert abs(_places(race, t)["B"]["distance_m"] - (db + 10)) < 0.06, "its grid row stays the pick's"
+
+
+def t_a_pit_stop_after_the_point_stays_counted():
+    race = rd.Race(TRACE, formation=False)
+    a, b = Car(race, "A", "a", L - 15), Car(race, "B", "b", L - 115)
+    t0 = _drive(race, [a, b], [50, 50], 0.0, 30)
+    a.box = True
+    t = _drive(race, [a, b], [None, 50], t0, 5)
+    a.box = False
+    t = _drive(race, [a, b], [50, 50], t, 3)
+    assert _row(race, "A", t)["pit_stops"] == 1
+    race.red_flag(t + 5, "keep")
+    at = {e: race._distance_at(race._entries[e], t0) for e in "AB"}
+    race.restart_point(t0, {"A": (at["A"], None), "B": (at["B"], None)}, "rc:Anna")
+    for car in (a, b):
+        _new_lobby(car, L - 15)
+    t = _drive(race, [a, b], [None, None], t + 5, 3)
+    a.box = b.box = False
+    t = _drive(race, [a, b], [40, 40], t, 5)
+    assert _row(race, "A", t)["pit_stops"] == 1 and _row(race, "B", t)["pit_stops"] == 0, \
+        "a pit stop between the point and the crash stays counted"
+
+
+def t_the_first_box_exit_drops_what_each_car_drove_after_the_point():
+    keep = rd.HISTORY_S
+    rd.HISTORY_S = 5.0                                          # part of it in the coarse history
+    try:
+        race, (a, b), t0, now, at = _point_crash()
+        race.restart_point(t0, {"A": (at["A"], 0.0), "B": (at["B"], None)}, "rc:Anna")
+        ents = race._entries
+        assert any(x > t0 for x in ents["B"].cts) and any(x > t0 for x in ents["B"].ts), "both lists reach past t0"
+        for car in (a, b):
+            _new_lobby(car, L - 15)
+        t = _drive(race, [a, b], [None, None], now, 3)
+        a.box = False
+        _drive(race, [a, b], [40, None], t, 5)
+    finally:
+        rd.HISTORY_S = keep
+    out = race._grid["sent"]["A"]
+    for e in "AB":
+        kept = list(ents[e].ts) + list(ents[e].cts)
+        assert not [x for x in kept if t0 < x < out], f"{e}'s history ends at the point"
+    assert max(list(ents["B"].ts) + list(ents["B"].cts)) <= t0
+    assert race._pauses[-1] == (t0, out), f"the stoppage starts at the point: {race._pauses}"
+
+
+def _held(mode="keep", planned_laps=None, planned_row=None):
+    """A, B and C 100 m apart at 50 m/s; RED FLAG 10 s after `t0`, every car then
+    stands in the restart lobby's box."""
+    race = rd.Race(TRACE, formation=False)
+    cars = Car(race, "A", "a", L - 15), Car(race, "B", "b", L - 115), Car(race, "C", "c", L - 215)
+    t0 = _drive(race, list(cars), [50, 50, 50], 0.0, 40)
+    t = _drive(race, list(cars), [50, 50, 50], t0, 10)
+    race.red_flag(t, mode, planned_laps=planned_laps, planned_row=planned_row)
+    for car in cars:
+        _new_lobby(car, L - 15)
+    t = _drive(race, list(cars), [None] * 3, t, 3)
+    return race, cars, t0, t
+
+
+def _out(race, cars, t, seconds, *sent):
+    """The cars in `sent` leave the box; every car out drives on at 40 m/s."""
+    for car in sent:
+        car.box = False
+    return _drive(race, list(cars), [None if c.box else 40 for c in cars], t, seconds)
+
+
+def _asks(race, *args, **kw):
+    try:
+        race.red_flag(*args, **kw)
+    except rd.CrashChoiceNeeded:
+        return True
+    return False
+
+
+def _state(race, now):
+    return (copy.deepcopy(race._grid), copy.deepcopy(race._red), race._red_flags, race.crash,
+            race._stopped, list(race._pauses), race.standings(now))
+
+
+def t_a_red_flag_after_the_first_box_exit_needs_a_choice():
+    assert issubclass(rd.CrashChoiceNeeded, ValueError)
+    race, cars, _t0, t = _held()
+    t = _out(race, cars, t, 5, cars[0])
+    assert race.restart_begun(), "a car left the restart box"
+    before = _state(race, t)
+    for choice in (None, "maybe"):
+        assert _asks(race, t, "keep", crash=choice), f"{choice!r}: Race Control must choose"
+        assert _state(race, t) == before, "an unanswered press changes nothing"
+    race.release(t)
+    t = _out(race, cars, t, 1)
+    assert _asks(race, t, "keep"), "after Restart released too"
+
+
+def t_a_second_press_before_any_box_exit_asks_nothing():
+    race, _cars, _t0, t = _held()
+    assert not race.restart_begun()
+    assert not _asks(race, t, "keep") and not _asks(race, t + 1, "keep", crash="new"), \
+        "no car left the box: a plain second press"
+    assert race.crash == 1 and race.standings(t + 1)["restart"]["crash"] == 1
+
+
+def t_same_restart_repeated_puts_every_car_back_on_its_grid_place():
+    race, cars, t0, t = _held()
+    a, b, _c = cars
+    at = {e: race._distance_at(race._entries[e], t0) for e in "ABC"}
+    race.restart_point(t0, {e: (d, None) for e, d in at.items()}, "rc:Anna")
+    race.set_restart_order(["A", "C", "B"], race._grid["rev"])
+    grid = copy.deepcopy(race._grid)
+    anchors = {e: race._anchor_of(race._entries[e]) for e in "ABC"}
+    t = _out(race, cars, t, 300 / 40, a)                        # A drives 300 m of the aborted restart
+    assert race._entries["A"].distance > at["A"] + 250
+    race.red_flag(t, "keep", crash="repeat")
+    restart = race.standings(t)["restart"]
+    place_a = next(p for p in restart["places"] if p["entry"] == "A")
+    row_a = _row(race, "A", t)
+    assert race.crash == 1 and restart["crash"] == 1, "the same crash"
+    assert row_a["waiting"] and abs(row_a["distance_m"] - at["A"]) < 0.06 and place_a["distance_m"] == row_a["distance_m"], \
+        f"A waits at its grid place again: {row_a} {at['A']}"
+    assert (restart["point"], restart["point_by"]) == (t0, "rc:Anna"), restart
+    assert [p["entry"] for p in restart["places"]] == ["A", "C", "B"] and race._grid["hand"], "the hand order stands"
+    assert {p["entry"]: p["delay_s"] for p in restart["places"]} == \
+        {e: round(grid["rows"][e]["gap"], 2) for e in "ABC"}, "every car keeps its delay"
+    assert restart["open"] and restart["rev"] == grid["rev"] + 1 and race._grid["sent"] == {} \
+        and not race.restart_begun(), restart
+    ent_a = race._entries["A"]
+    assert max(list(ent_a.ts) + list(ent_a.cts)) <= t0, "A's run in the aborted restart is gone"
+    _new_lobby(a, L - 15)                                       # A's counter drops; B and C stay boxed at lap 0
+    t = _drive(race, list(cars), [None] * 3, t, 3)
+    t = _out(race, cars, t, 5, a)
+    assert abs(_row(race, "A", t)["distance_m"] - (anchors["A"] + 200)) < 25, \
+        f"A starts again from its grid anchor: {_row(race, 'A', t)} {anchors['A']}"
+    t = _out(race, cars, t, 5, b)
+    assert abs(_row(race, "B", t)["distance_m"] - (anchors["B"] + 200)) < 25, \
+        f"B, never out, starts from its grid anchor: {_row(race, 'B', t)} {anchors['B']}"
+
+
+def t_a_repeat_restarts_from_a_new_session_in_the_same_room():
+    race, cars, _t0, t = _held()
+    a, b, _c = cars
+    anchors = {e: race._anchor_of(race._entries[e]) for e in "AB"}
+    t = _out(race, cars, t, 2.2 * L / 40, a)                    # A drives two laps of the aborted restart
+    assert a.lap() == 3 and race.fastest is not None and race.fastest["entry"] == "A", race.fastest
+    fastest = dict(race.fastest)
+    race.red_flag(t, "keep", crash="repeat")
+    assert race.fastest == fastest, "a fastest lap from the aborted restart stays"
+    a.box = True
+    t = _drive(race, list(cars), [None] * 3, t, 4)
+    t = _out(race, cars, t, 5, a)
+    assert _row(race, "A", t)["waiting"], "a box exit in the session the aborted restart ran in is no restart"
+    t = _new_session(race, cars, t)
+    t = _out(race, cars, t, 5, a)
+    assert abs(_row(race, "A", t)["distance_m"] - (anchors["A"] + 200)) < 25, \
+        f"A counts on from its grid anchor at the new session's box exit: {_row(race, 'A', t)} {anchors['A']}"
+    t = _out(race, cars, t, 5, b)
+    assert abs(_row(race, "B", t)["distance_m"] - (anchors["B"] + 200)) < 25, \
+        f"B starts from its grid anchor: {_row(race, 'B', t)} {anchors['B']}"
+    assert race.fastest == fastest and _row(race, "A", t)["pit_stops"] == 0, "no box stop here is a pit stop"
+
+
+def t_a_repeat_keeps_the_pit_stops_of_the_aborted_restart():
+    race, cars, _t0, t = _held()
+    a = cars[0]
+    t = _out(race, cars, t, 5, a)
+    a.box = True
+    t = _drive(race, list(cars), [None] * 3, t, 4)
+    t = _out(race, cars, t, 3, a)
+    assert _row(race, "A", t)["pit_stops"] == 1, "A pitted in the aborted restart"
+    race.red_flag(t, "keep", crash="repeat")
+    assert _row(race, "A", t)["pit_stops"] == 1, "the repeat keeps the pit stop; Race Control corrects it by hand"
+
+
+def t_a_pit_stop_in_the_repeated_restart_counts_again():
+    race, cars, _t0, t = _held()
+    a = cars[0]
+    t = _out(race, cars, t, 5, a)
+    a.box = True
+    t = _drive(race, list(cars), [None] * 3, t, 4)
+    t = _out(race, cars, t, 3, a)
+    race.red_flag(t, "keep", crash="repeat")
+    a.box = True
+    t = _drive(race, list(cars), [None] * 3, t, 4)
+    t = _out(race, cars, t, 3, a)
+    assert _row(race, "A", t)["pit_stops"] == 1, "a box stop while held is no pit stop"
+    _new_lobby(a, L - 15)
+    t = _drive(race, list(cars), [None] * 3, t, 3)
+    t = _out(race, cars, t, 5, a)
+    a.box = True
+    t = _drive(race, list(cars), [None] * 3, t, 4)
+    t = _out(race, cars, t, 3, a)
+    assert _row(race, "A", t)["pit_stops"] == 2, "a stop in the repeated restart is a new pit lane visit"
+
+
+def t_a_repeat_keeps_the_crash_whatever_the_field_did():
+    race = rd.Race(TRACE, formation=False)
+    cars = a, b, c = Car(race, "A", "a", L - 15), Car(race, "B", "b", L - 115), Car(race, "C", "c", L - 215)
+    t = _drive(race, list(cars), [50, 50, 50], 0.0, 40)
+    race.red_flag(t, "keep")
+    for car in (a, c):                                          # B stays in its old session
+        _new_lobby(car, L - 15)
+    t = _drive(race, list(cars), [None, 50, None], t, 3)
+    race.release(t)
+    t = _out(race, cars, t, 5, a)
+    assert not race._entries["B"].waiting, "B counts on in its old session"
+    race.red_flag(t, "keep", crash="repeat")
+    assert race.crash == 1 and race.standings(t)["restart"]["crash"] == 1, "Race Control named the same restart"
+
+
+def t_a_pick_after_a_repeat_stays_inside_the_crashs_lobby():
+    race, cars, _t0, t = _held()
+    t = _out(race, cars, t, 1, *cars)
+    race.release(t)
+    lobby = race._lobby_at
+    t = _out(race, cars, t, 30)
+    race.red_flag(t, "keep", crash="new")
+    for car in cars:
+        _new_lobby(car, L - 15)
+    t = _drive(race, list(cars), [None] * 3, t, 3)
+    t = _out(race, cars, t, 5, cars[0])
+    race.red_flag(t, "keep", crash="repeat")
+    assert "lobby" in (_refused(race, lobby - 1.0, {}, "rc:Anna") or ""), "no point before the crash's lobby began"
+    assert _refused(race, lobby + 10.0, {}, "rc:Anna") is None, "a point in the crash's lobby, before the aborted restart"
+
+
+def t_a_repeat_after_restart_released_brings_back_the_crashs_plan():
+    race, cars, _t0, t = _held(planned_laps=12, planned_row=3)
+    red = dict(race.standings(t)["red_flag"])
+    race.release(t)
+    t = _out(race, cars, t, 5, cars[0])
+    assert race.standings(t)["restart"]["hold"]
+    race.red_flag(t, "keep", planned_laps=20, planned_row=7, crash="repeat")
+    assert not race.standings(t)["restart"]["hold"], "the red flag holds the field again, no hold after a release"
+    now = race.standings(t)["red_flag"]
+    keys = ("crash", "silent_at", "planned_row", "planned_laps")
+    assert now is not None and {k: now[k] for k in keys} == {k: red[k] for k in keys}, \
+        f"the crash's plan and silence hold again: {now} {red}"
+
+
+def t_a_red_flag_after_restart_released_with_no_car_out_asks_nothing():
+    race, cars, t0, t = _held(planned_laps=12, planned_row=3)
+    rows = copy.deepcopy(race._grid["rows"])
+    red = race.standings(t)["red_flag"]
+    race.release(t)
+    assert not _asks(race, t + 1, "keep", planned_laps=20, planned_row=7), "no car left the box: nothing to ask"
+    snap = race.standings(t + 1)
+    restart = snap["restart"]
+    assert race.crash == 1 and race._grid["rows"] == rows and restart["open"], \
+        f"the same grid holds again, open for a pick: {restart}"
+    keys = ("silent_at", "planned_row", "planned_laps")
+    assert {k: snap["red_flag"][k] for k in keys} == {k: red[k] for k in keys}, \
+        f"the same crash keeps its plan: {snap['red_flag']}"
+    at = {e: race._distance_at(race._entries[e], t0) for e in "ABC"}
+    race.restart_point(t0, {e: (d, None) for e, d in at.items()}, "rc:Anna")
+    anchor = race._anchor_of(race._entries["A"])
+    race.release(t + 2)
+    t = _out(race, cars, t + 2, 5, cars[0])
+    assert abs(_row(race, "A", t)["distance_m"] - (anchor + 200)) < 25 and abs(anchor - at["A"]) < 1e-6, \
+        f"A starts from its picked grid anchor: {_row(race, 'A', t)} {anchor}"
+
+
+def t_a_new_crash_freezes_the_field_where_it_is_now():
+    race, cars, _t0, t = _held(planned_laps=12, planned_row=3)
+    silent = race.standings(t)["red_flag"]["silent_at"]
+    held_b = _row(race, "B", t)["distance_m"]
+    t = _out(race, cars, t, 300 / 40, cars[0])
+    da = _row(race, "A", t)["distance_m"]
+    race.red_flag(t, "keep", planned_laps=20, planned_row=7, crash="new")
+    snap = race.standings(t)
+    assert (snap["red_flag"]["planned_laps"], snap["red_flag"]["planned_row"]) == (20, 7), \
+        f"a new crash takes the plan of this press: {snap['red_flag']}"
+    places = {p["entry"]: p for p in snap["restart"]["places"]}
+    assert race.crash == 2 and snap["restart"]["crash"] == 2 and snap["red_flag"]["crash"] == 2
+    assert places["A"]["distance_m"] == da and snap["restart"]["point"] is None, \
+        f"A is frozen where it is now: {places['A']} {da}"
+    assert places["B"]["distance_m"] == held_b, "B, still held, keeps its old distance"
+    assert snap["red_flag"]["silent_at"] > silent and race._grid["sent"] == {}, \
+        "a new silence, a new grid"
+
+
+def t_a_new_crash_is_new_whoever_still_waits():
+    race, cars, _t0, t = _held()
+    t = _out(race, cars, t, 5, cars[0])
+    race.retire("A", True, t)
+    race.red_flag(t, "keep", crash="new")
+    assert race.crash == 2 and race.standings(t)["restart"]["crash"] == 2, "Race Control named a new crash"
+
+
+def t_a_red_flag_while_every_car_keeps_sending_holds_the_field_until_the_session_ends():
+    race = rd.Race(TRACE, formation=False)
+    cars = a, b, c = Car(race, "A", "a", L - 15), Car(race, "B", "b", L - 115), Car(race, "C", "c", L - 215)
+    t0 = _drive(race, list(cars), [50, 50, 50], 0.0, 30)
+    t = _drive(race, list(cars), [50, 50, 50], t0, 10)
+    frozen = {e: _row(race, e, t)["distance_m"] for e in "ABC"}
+    race.red_flag(t, "keep")                                    # Race Control's call: the lobby runs on
+    press = t
+    t = _drive(race, list(cars), [30, 30, 30], t, 10)           # the field drives on to the pits
+    for car in cars:
+        car.box = True
+    t = _drive(race, list(cars), [None] * 3, t, 4)
+    for car in cars:
+        car.box = False
+    t = _drive(race, list(cars), [20, 20, 20], t, 3)
+    snap = race.standings(t)
+    rows = {r["entry"]: r for r in snap["entries"]}
+    assert all(rows[e]["distance_m"] == frozen[e] and rows[e]["waiting"] and rows[e]["pit_stops"] == 0 for e in "ABC"), \
+        f"cars sending under the flag never count on: {rows}"
+    assert snap["red_flag"]["silent_at"] == t > press, f"the field still sends: no silence yet: {snap['red_flag']}"
+    delays = {p["entry"]: p["delay_s"] for p in snap["restart"]["places"]}
+    assert delays["A"] == 0.0 and _near(delays["B"], 2.0, 0.2) and _near(delays["C"], 4.0, 0.2), delays
+    assert _refused(race, press + 1.0, {"A": (frozen["A"], 0.0)}, "rc:Anna"), "no point after the press"
+    at = {e: race._distance_at(race._entries[e], t0) for e in "ABC"}
+    assert _refused(race, t0, {e: (d, None) for e, d in at.items()}, "rc:Anna") is None, "a point before the press"
+    anchors = {e: race._anchor_of(race._entries[e]) for e in "ABC"}
+    end = t
+    t = _new_session(race, cars, t)                             # the host ends the race and starts a new one
+    assert race.standings(t)["red_flag"]["silent_at"] == end, "the session end stands in for the silence"
+    race.release(t)
+    t = _out(race, cars, t, 5, a)
+    assert race.standings(t)["restart"]["hold"] and _row(race, "B", t)["gap_time_s"] == round(race._grid["rows"]["B"]["gap"], 2)
+    assert abs(_row(race, "A", t)["distance_m"] - (anchors["A"] + 200)) < 25, _row(race, "A", t)
+    assert _asks(race, t, "keep"), "the restart began: Race Control must choose"
+    race.red_flag(t, "keep", crash="repeat")
+    t = _new_session(race, cars, t)
+    t = _out(race, cars, t, 5, a)
+    assert abs(_row(race, "A", t)["distance_m"] - (anchors["A"] + 200)) < 25, \
+        f"the repeat restarts A from its grid anchor in a new session: {_row(race, 'A', t)}"
+
+
+def _hold(hand=None):
+    """`_held`, B 2 s behind A, C 2 s behind B; Restart released, then A out."""
+    race, cars, _t0, t = _held()
+    if hand:
+        race.set_restart_order(hand, race._grid["rev"])
+    delays = {p["entry"]: p["delay_s"] for p in race.standings(t)["restart"]["places"]}
+    race.release(t)
+    assert race.standings(t)["restart"]["hold"], "the hold starts at Restart released"
+    t = _out(race, cars, t, 5, cars[0])
+    return race, cars, t, delays
+
+
+def t_the_desks_keep_the_grid_gaps_after_restart_released():
+    race, _cars, t, delays = _hold()
+    snap = race.standings(t)
+    rows = {r["entry"]: r for r in snap["entries"]}
+    assert snap["red_flag"] is None and snap["restart"]["hold"], snap["restart"]
+    assert _near(delays["B"], 2.0, 0.2) and _near(delays["C"], 4.0, 0.2), delays
+    assert rows["B"]["gap_time_s"] == delays["B"] and rows["C"]["gap_time_s"] == delays["C"], \
+        f"each held car keeps its delay though A is out: {rows['B']} {rows['C']}"
+    assert rows["B"]["interval_time_s"] is None and rows["C"]["interval_time_s"] == round(delays["C"] - delays["B"], 2), \
+        f"the interval is the difference to the held car ahead: {rows['B']} {rows['C']}"
+    assert rows["B"]["gap_s"] is None and rows["C"]["gap_s"] is None, "the viewers' gaps stay empty"
+
+
+def t_in_the_hold_each_class_keeps_its_grid_gaps():
+    race, cars, _t0, t = _held()
+    race.set_classes({"A": "X", "B": "Y", "C": "Y"})
+    delays = {p["entry"]: p["delay_s"] for p in race.standings(t)["restart"]["places"]}
+    race.release(t)
+    t = _out(race, cars, t, 5, cars[0])
+    rows = {r["entry"]: r for r in race.standings(t)["entries"]}
+    assert rows["B"]["class_gap_time_s"] == 0.0 and rows["B"]["class_interval_time_s"] is None, rows["B"]
+    assert rows["C"]["class_gap_time_s"] == round(delays["C"] - delays["B"], 2) == rows["C"]["class_interval_time_s"], \
+        f"C's class gap is its delay behind its class leader's: {rows['C']}"
+
+
+def t_the_hand_order_holds_until_the_live_gaps_return():
+    race, cars, t, delays = _hold(hand=["A", "C", "B"])
+    rows = race.standings(t)["entries"]
+    assert [r["entry"] for r in rows] == ["A", "C", "B"], f"the hold keeps Race Control's order: {rows}"
+    assert [r["gap_time_s"] for r in rows[1:]] == [delays["C"], delays["B"]], rows
+    t = _out(race, cars, t, 5, cars[1], cars[2])
+    assert not race.standings(t)["restart"]["hold"]
+    assert [r["entry"] for r in race.standings(t)["entries"]] == ["A", "B", "C"], "live gaps rank again"
+
+
+def t_a_correction_in_the_hold_moves_the_grid_gap():
+    race, _cars, t, delays = _hold()
+    race.correct("B", 50)
+    assert _near(_row(race, "B", t)["gap_time_s"], delays["B"] - 1.0, 0.2), \
+        f"B 50 m closer at 50 m/s: {_row(race, 'B', t)}"
+
+
+def t_the_hold_ends_when_the_first_car_completes_its_first_lap():
+    race, cars, t, delays = _hold()                             # A drove 200 m since its box exit
+    t = _out(race, cars, t, (L - 240) / 40, cars[1])
+    assert race.standings(t)["restart"]["hold"] and _row(race, "C", t)["gap_time_s"] == delays["C"], \
+        "A has not yet driven a lap since its box exit"
+    t = _out(race, cars, t, 2)
+    assert not race.standings(t)["restart"]["hold"], "A, the first car sent, drove its first lap after its box exit"
+    assert _row(race, "C", t)["gap_time_s"] is None, "no held gap once the live gaps return"
+
+
+def t_the_hold_ends_when_the_last_car_is_sent():
+    race, cars, t, _delays = _hold()
+    t = _out(race, cars, t, 2, cars[1])
+    assert race.standings(t)["restart"]["hold"], "C still waits"
+    t = _out(race, cars, t, 2, cars[2])
+    assert not race.standings(t)["restart"]["hold"], "every held car is out"
+
+
+def t_a_car_whose_sender_joins_after_restart_released_starts_from_its_grid_place():
+    race = rd.Race(TRACE, formation=False)
+    cars = a, b, c = Car(race, "A", "a", L - 15), Car(race, "B", "b", L - 115), Car(race, "C", "c", L - 215)
+    t = _drive(race, list(cars), [50, 50, 50], 0.0, 40)
+    race.red_flag(t, "keep")
+    for car in (a, c):
+        _new_lobby(car, L - 15)
+    t = _drive(race, [a, c], [None, None], t, rd.NO_DATA_S + 1)   # B's sender is silent
+    anchor = race._anchor_of(race._entries["B"])
+    race.release(t)
+    t = _out(race, [a, c], t, 5, a)
+    assert race._entries["B"].waiting, "B still waits for its restart"
+    _new_lobby(b, L - 15)
+    t = _drive(race, list(cars), [40, None, None], t, 3)
+    t = _out(race, cars, t, 5, b)
+    assert abs(_row(race, "B", t)["distance_m"] - (anchor + 200)) < 25, \
+        f"B starts from its grid anchor: {_row(race, 'B', t)} {anchor}"
+
+
+def t_a_car_sent_after_the_hold_still_starts_from_its_grid_place():
+    race, cars, t, _delays = _hold()
+    anchor = race._anchor_of(race._entries["B"])
+    t = _out(race, cars, t, 1.1 * L / 40)
+    assert not race.standings(t)["restart"]["hold"]
+    t = _out(race, cars, t, 5, cars[1])
+    assert abs(_row(race, "B", t)["distance_m"] - (anchor + 200)) < 25, \
+        f"B starts from its grid anchor: {_row(race, 'B', t)} {anchor}"
+
+
+def t_a_repeat_counts_the_gaps_on_one_clock():
+    for pick in ("none", "before", "after"):
+        race = rd.Race(TRACE, formation=False)
+        cars = a, b, c = Car(race, "A", "a", L - 15), Car(race, "B", "b", L - 115), Car(race, "C", "c", L - 215)
+        t0 = _drive(race, list(cars), [50, 50, 20], 0.0, 140)
+        t = _drive(race, list(cars), [50, 50, 20], t0, 10)
+        race.red_flag(t, "keep")
+        press = t
+        if pick == "before":
+            at = {e: race._distance_at(race._entries[e], t0) for e in "ABC"}
+            race.restart_point(t0, {e: (d, None) for e, d in at.items()}, "rc:Anna")
+        for car in cars:
+            _new_lobby(car, L - 15)
+        t = _drive(race, list(cars), [None] * 3, t, 30)
+        assert race.standings(t)["red_flag"]["silent_at"] == press, "a new lobby's samples are no old session's"
+        a.box = False
+        t = _drive(race, list(cars), [50, None, None], t, 20)      # the aborted restart
+        race.red_flag(t, "keep", crash="repeat")
+        if pick == "after":
+            at = {e: race._distance_at(race._entries[e], t0) for e in "ABC"}
+            race.restart_point(t0, {e: (d, None) for e, d in at.items()}, "rc:Anna")
+        t = _new_session(race, cars, t)
+        t = _drive(race, list(cars), [None] * 3, t, 30)
+        a.box = False
+        t = _drive(race, list(cars), [50, None, None], t, 2)
+        b.box = False
+        t = _drive(race, list(cars), [50, 50, None], t, 1)
+        c.box = False
+        t = _drive(race, list(cars), [50, 50, 50], t, 0.5)
+        race.release(t)
+        held_from = t0 if pick != "none" else race._held_from(race._grid["red"])
+        paused = sum(b - a for a, b in race._pauses)
+        assert abs(paused - (race._grid["sent"]["A"] - held_from)) < 1e-6, \
+            f"pick {pick}: one stoppage from the point to the restart: {race._pauses}"
+        for _ in range(20):
+            rb, rc = _row(race, "B", t), _row(race, "C", t)
+            assert _near(rb["gap_time_s"], 2.0, 0.3), f"pick {pick}: B's gap is its stagger: {rb}"
+            assert rc["lapped"] == 1 and _near(rc["gap_time_s"], L / 50 + 3.0, 0.5), \
+                f"pick {pick}: C reads A's lap plus its 3 s, without either stoppage: {rc}"
+            t = _drive(race, list(cars), [50, 50, 50], t, 0.5)
+
+
 def t_a_box_stop_in_the_old_lobby_is_no_restart():
     race = rd.Race(TRACE, formation=False)
     a = Car(race, "A", "a", L - 15)
@@ -1646,6 +2726,24 @@ def t_a_box_stop_in_the_old_lobby_is_no_restart():
     row = _row(race, "A", t)
     assert row["distance_m"] == da and row["status"] == "red_flag", \
         f"only the restart lobby's box exit resumes: {row}"
+
+
+def t_a_loading_blink_at_a_box_stop_is_no_new_session():
+    race = rd.Race(TRACE, formation=False)
+    a = Car(race, "A", "a", L - 15)
+    t = _drive(race, [a], [50], 0.0, 20)
+    da = _row(race, "A", t)["distance_m"]
+    race.red_flag(t, "keep")
+    a.box = True
+    t = _drive(race, [a], [None], t, 2)
+    a.loading = True                                            # GT7 blinks it at a pit stop in the running session
+    t = _drive(race, [a], [None], t, 0.1)
+    a.loading = False
+    t = _drive(race, [a], [None], t, 2)
+    a.box = False
+    t = _drive(race, [a], [40], t, 5)
+    row = _row(race, "A", t)
+    assert row["distance_m"] == da and row["status"] == "red_flag", f"a pit stop in the running session is no restart: {row}"
 
 
 def t_a_neutralised_restart_levels_cars_on_the_same_lap():
@@ -2690,7 +3788,7 @@ def t_a_second_red_flag_resets_the_restart_reference():
     def sample(race, cars, step, t):
         a, b, c = cars
         if step == 60:
-            race.red_flag(t, "keep")
+            race.red_flag(t, "keep", crash="new")
             _new_lobby(c, L - 15)
         if step == 70:
             race.release(t)
@@ -4342,6 +5440,511 @@ def t_a_gap_that_starts_on_the_line_carries_no_lap():
         car.tick(t, 50)
     d = _row(race, "A", t)["distance_m"]
     assert abs(d - car.along) < 10, f"a lap offset read on the line survives no gap: {d} vs {car.along:.0f}"
+
+
+
+def _relay_restart(race, cars=(), out=1000.0, back=2000.0, presets=None):
+    """The relay restarts: the crash state leaves at clock offset `out` through JSON and
+    comes back into a new race at `back`; each car's sender reconnects there. Returns the
+    race, the reconnected cars and the clock shift."""
+    doc = json.loads(json.dumps(race.crash_state(out)))
+    new = rd.Race(TRACE, formation=False)
+    for entry, metres in (presets or {}).items():
+        new.correct(entry, metres)
+    new.restore_crash(doc, back)
+    moved = []
+    for car in cars:
+        c = Car(new, car.entry, car.conn + "2", 0.0)
+        c.along, c.box = car.along, car.box
+        moved.append(c)
+    return new, moved, out - back
+
+
+def _table(snap):
+    return [(r["entry"], r["distance_m"], r["gap_time_s"], r["interval_time_s"], r["waiting"])
+            for r in snap["entries"]]
+
+
+def t_crash_state_round_trips():
+    race, cars, t0, t = _held(planned_laps=12, planned_row=3)
+    race.correct("B", 20)
+    at = {e: race._distance_at(race._entries[e], t0) for e in "ABC"}
+    race.restart_point(t0, {e: (d, None) for e, d in at.items()}, "rc:Anna")
+    race.set_restart_order(["B", "A", "C"], race._grid["rev"])
+    snap = race.standings(t)
+    new, moved, shift = _relay_restart(race, cars, presets={"B": 20})
+    now = t + shift
+    back = new.standings(now)
+    assert abs(back["restart"]["point"] - (t0 + shift)) < 1e-6, f"the point moves to the new clock: {back['restart']}"
+    assert dict(back["restart"], point=None) == dict(snap["restart"], point=None), \
+        f"the same grid, order, delays and revision: {back['restart']} {snap['restart']}"
+    red, old = back["red_flag"], snap["red_flag"]
+    for k in ("at", "silent_at"):
+        assert abs(red[k] - (old[k] + shift)) < 1e-6, f"{k} moves to the new clock: {red} {old}"
+    assert {k: v for k, v in red.items() if k not in ("at", "silent_at")} == \
+        {k: v for k, v in old.items() if k not in ("at", "silent_at")}, f"the same mode, plan and crash: {red} {old}"
+    assert (new.crash, new._red_flags, new.restart_mode) == (race.crash, race._red_flags, race.restart_mode)
+    assert _table(back) == _table(snap), \
+        f"each held car keeps its table slot, distance and delay before its sender returns: {_table(back)} {_table(snap)}"
+    assert not new.take_crash_changed(), "a restored crash state is already saved"
+    assert new.crash_state(2000.0) == json.loads(json.dumps(race.crash_state(1000.0))), \
+        "the restored state goes out again unchanged"
+    for c in moved:
+        c.send(now + 0.1)
+    rows = new.standings(now + 0.1)["entries"]
+    assert [r["status"] for r in rows] == ["red_flag"] * 3, f"every car is held again: {rows}"
+
+
+def t_a_restored_car_restarts_from_its_grid_anchor():
+    race = rd.Race(TRACE, formation=False)
+    cars = a, b = Car(race, "A", "a", L - 15), Car(race, "B", "b", L - 115)
+    t = _drive(race, list(cars), [50, 50], 0.0, 40)
+    race.red_flag(t + 5, "keep")                                # the lobby went silent at t
+    _new_lobby(a, L - 15)                                       # A reached the restart lobby before the relay restart
+    t = _drive(race, [a], [None], t + 5, 3)
+    anchors = {e: race._anchor_of(race._entries[e]) for e in "AB"}
+    new, moved, shift = _relay_restart(race, cars)
+    _new_lobby(moved[1], L - 15)                                # B's console comes back in the restart lobby
+    t = _drive(new, moved, [None, None], t + shift, 3)
+    t = _out(new, moved, t, 5, *moved)
+    for e in "AB":
+        assert abs(_row(new, e, t)["distance_m"] - (anchors[e] + 200)) < 25, \
+            f"{e} starts from its grid anchor: {_row(new, e, t)} {anchors[e]}"
+
+
+def t_a_car_still_in_its_session_at_a_relay_restart_waits_for_a_new_one():
+    race = rd.Race(TRACE, formation=False)
+    cars = Car(race, "A", "a", L - 15), Car(race, "B", "b", L - 115)
+    t = _drive(race, list(cars), [50, 50], 0.0, 30)
+    race.red_flag(t, "keep")                                    # the lobby runs on
+    t = _drive(race, list(cars), [30, 30], t, 5)
+    anchors = {e: race._anchor_of(race._entries[e]) for e in "AB"}
+    new, moved, shift = _relay_restart(race, cars)
+    t = _drive(new, moved, [30, 30], t + shift, 2)
+    for car in moved:
+        car.box = True
+    t = _drive(new, moved, [None, None], t, 3)
+    t = _out(new, moved, t, 3, *moved)
+    assert all(m.lap() <= rd.MAX_CHANGE_LAP for m in moved)
+    assert all(_row(new, e, t)["waiting"] for e in "AB"), \
+        f"a new connection in the running session is no restart: {new.standings(t)['entries']}"
+    t = _new_session(new, moved, t)
+    t = _out(new, moved, t, 5, *moved)
+    for e in "AB":
+        assert abs(_row(new, e, t)["distance_m"] - (anchors[e] + 200)) < 25, \
+            f"{e} starts from its grid anchor in the new session: {_row(new, e, t)} {anchors[e]}"
+
+
+def t_a_restart_during_the_hold_still_knows_who_was_sent():
+    for reconnect in (False, True):
+        race, cars, t, delays = _hold()
+        grid_a = race._grid["rows"]["A"]["d"]
+        new, moved, shift = _relay_restart(race, cars)
+        t += shift
+        snap = new.standings(t)
+        rows = {r["entry"]: r for r in snap["entries"]}
+        assert new.restart_begun() and not snap["restart"]["hold"], \
+            f"A came back without its box exit, so its first lap cannot end the hold: {snap['restart']}"
+        assert new.crash_state(2000.0) == dict(json.loads(json.dumps(race.crash_state(1000.0))),
+                                               grid=dict(race.crash_state(1000.0)["grid"], hold=False)), \
+            "the box exits come back on the new clock"
+        assert [p["delay_s"] for p in snap["restart"]["places"][1:]] == [delays["B"], delays["C"]] \
+            and rows["B"]["waiting"] and rows["C"]["waiting"], f"the grid keeps the held cars' delays: {rows}"
+        if reconnect:
+            t = _drive(new, moved, [None if c.box else 40 for c in moved], t, 3)
+        assert _asks(new, t, "keep"), "a press after the first box exit still asks"
+        new.red_flag(t, "keep", crash="repeat")
+        row = _row(new, "A", t)
+        place = _places(new, t)["A"]
+        assert row["waiting"] and abs(row["distance_m"] - grid_a) < 0.06 and place["distance_m"] == row["distance_m"], \
+            f"A is back on its grid row (sender back: {reconnect}): {row} {place} {grid_a}"
+
+
+def t_a_new_crash_after_a_relay_restart_takes_the_next_id():
+    race, cars, t, _delays = _hold()
+    new, _moved, shift = _relay_restart(race, cars)
+    new.red_flag(t + shift, "keep", crash="new")
+    snap = new.standings(t + shift)
+    assert new.crash == 2 and snap["red_flag"]["crash"] == 2 and snap["restart"]["crash"] == 2, \
+        f"crash ids stay unique across a relay restart: {snap['red_flag']}"
+
+
+def t_a_pick_after_a_relay_restart_stays_inside_the_crashs_lobby():
+    race, cars, t, _delays = _hold()
+    race.red_flag(t, "keep", crash="new")                      # the lobby on air began at A's box exit
+    lobby = race._grid["lobby"]
+    new, _moved, shift = _relay_restart(race, cars)
+    rows = {"A": (race._grid["rows"]["A"]["d"], None)}
+    assert _refused(new, lobby + shift - 1.0, rows, "rc:Anna") == _refused(race, lobby - 1.0, rows, "rc:Anna") \
+        == "the restart point lies before the lobby on air began"
+
+
+def t_a_retirement_undone_after_a_relay_restart_takes_its_grid_row():
+    race, cars, _t0, t = _held()
+    race.retire("C", True, t)
+    grid_c = race._grid["rows"]["C"]["d"]
+    doc = json.loads(json.dumps(race.crash_state(0.0)))
+    new = rd.Race(TRACE, formation=False)
+    new.retire("C", True, t)                                    # the service restores retirements first
+    new.restore_crash(doc, 0.0)
+    new.retire("C", False, t)
+    row = _row(new, "C", t)
+    assert row["waiting"] and row["distance_m"] == round(grid_c, 1), f"C waits at its grid row: {row} {grid_c}"
+
+
+def _still_sending():
+    """A and B on lap 1; RED FLAG while the lobby runs on, then a relay restart while
+    both cars are still in that session. Returns the old race, the new one with the
+    reconnected cars, the clock there and the anchors."""
+    race = rd.Race(TRACE, formation=False)
+    cars = Car(race, "A", "a", L - 15), Car(race, "B", "b", L - 115)
+    t = _drive(race, list(cars), [50, 50], 0.0, 30)
+    race.red_flag(t, "keep")
+    t = _drive(race, list(cars), [30, 30], t, 5)
+    anchors = {e: race._anchor_of(race._entries[e]) for e in "AB"}
+    new, moved, shift = _relay_restart(race, cars)
+    return race, new, moved, t + shift, anchors
+
+
+def t_restart_released_after_a_relay_restart_counts_a_car_on_from_its_grid_row():
+    race, new, moved, t, _anchors = _still_sending()
+    grid = {e: race._grid["rows"][e]["d"] for e in "AB"}
+    t = _drive(new, moved, [30, 30], t, 2)
+    new.release(t)
+    t = _drive(new, moved, [30, 30], t, 5)
+    for e in "AB":
+        row = _row(new, e, t)
+        assert not row["waiting"] and abs(row["distance_m"] - (grid[e] + 150)) < 25, \
+            f"{e} counts on from its grid row, the only distance the relay kept: {row} {grid[e]}"
+
+
+def t_a_second_sender_of_a_held_team_still_needs_a_new_session():
+    _race, new, moved, t, _anchors = _still_sending()
+    a = moved[0]
+    t = _drive(new, [a], [30], t, 1)
+    other = Car(new, "A", "a3", 0.0)                            # the team's other console, in the same session
+    other.along = a.along
+    t = _drive(new, [a, other], [30, 30], t, 1)
+    other.box = True
+    t = _drive(new, [a, other], [30, None], t, 3)
+    t = _out(new, [a, other], t, 3, other)
+    assert _row(new, "A", t)["waiting"], "a connection made after the team's first sample is no new session either"
+
+
+def t_a_second_relay_restart_keeps_the_saved_counter():
+    race, new, moved, t, anchors = _still_sending()
+    a, b = moved
+    a.loading = True                                            # A sends only loading samples
+    a.send(t + 0.1)
+    doc = json.loads(json.dumps(new.crash_state(2000.0)))
+    assert doc["held_laps"] == json.loads(json.dumps(race.crash_state(1000.0)))["held_laps"] == {"A": 1, "B": 1}, doc
+    third = rd.Race(TRACE, formation=False)
+    third.restore_crash(doc, 2000.0)
+    cars = []
+    for car in (a, b):
+        c = Car(third, car.entry, car.conn + "3", 0.0)
+        c.along = car.along
+        cars.append(c)
+    t = _drive(third, cars, [30, 30], t + 1, 2)
+    for car in cars:
+        car.box = True
+    t = _drive(third, cars, [None, None], t, 3)
+    t = _out(third, cars, t, 3, *cars)
+    assert all(_row(third, e, t)["waiting"] for e in "AB"), "still the running session after a second relay restart"
+
+
+def t_a_car_out_under_the_flag_does_not_move_the_silence_after_a_relay_restart():
+    race, cars, _t0, t = _held()
+    t = _out(race, cars, t, 5, cars[0])                          # A out before Restart released
+    new, moved, shift = _relay_restart(race, cars)
+    silent = new.standings(t + shift)["red_flag"]["silent_at"]
+    t = _drive(new, moved, [40, None, None], t + shift, 3)
+    assert new.standings(t)["red_flag"]["silent_at"] == silent, "a car already sent is in its restart session"
+
+
+def t_a_crash_state_waits_for_the_line():
+    race, _cars, _t0, _t = _held()
+    new = rd.Race(None, formation=False)
+    try:
+        new.restore_crash(race.crash_state(0.0), 0.0)
+        raised = False
+    except ValueError:
+        raised = True
+    assert raised and new._grid is None and not new.red_flagged, "without the line no grid can be shown"
+
+
+def t_a_broken_crash_state_is_ignored():
+    race, cars, _t0, _t = _held()
+    good = json.loads(json.dumps(race.crash_state(0.0)))
+
+    def broken(**change):
+        doc = copy.deepcopy(good)
+        for path, value in change.items():
+            *keys, last = path.split("__")
+            node = doc
+            for k in keys:
+                node = node[k]
+            node[last] = value
+        return doc
+    docs = [{"grid": 3}, [], broken(crash=True), broken(mode="fast"), broken(red_flags=1.5),
+            broken(red__at=float("nan")), broken(red__mode="go"), broken(grid__rows__A__d="x"), broken(grid__rows__A__d=True),
+            broken(grid__rows__A__gap=float("inf")), broken(grid__rows__A__dc=1), broken(grid__order=["A", "B"]),
+            broken(grid__order=["A", "B", "B"]), broken(grid__sent_wall={"D": 1.0}), broken(waiting=["D"]),
+            broken(waiting=[7]), broken(grid__rev="2"), broken(grid__point_by=5), broken(stopped_wall="x"),
+            broken(held_laps={"A": 1.5}), broken(grid__order=[["A"], "B", "C"]), broken(waiting=[{}]),
+            broken(grid__rows__A__d=10 ** 400), broken(grid__red=None)]
+    for doc in docs:
+        new = rd.Race(TRACE, formation=False)
+        new.correct("B", 20)
+        try:
+            new.restore_crash(doc, 0.0)
+            raised = False
+        except ValueError:
+            raised = True
+        assert raised, f"a malformed crash state raises: {doc}"
+        assert not new.red_flagged and new._grid is None and new.crash == 0 and new._entries == {} \
+            and new._preset == {"B": [20.0, 0, False]}, f"nothing changed: {doc}"
+
+
+def t_an_older_crash_state_without_the_later_keys_restores():
+    race, cars, _t0, t = _held()
+    doc = json.loads(json.dumps(race.crash_state(0.0)))
+    for key in ("hand", "hold", "lobby_wall"):
+        del doc["grid"][key]
+    del doc["held_laps"]
+    new = rd.Race(TRACE, formation=False)
+    new.restore_crash(doc, 0.0)
+    restart = new.standings(t)["restart"]
+    assert [p["entry"] for p in restart["places"]] == ["A", "B", "C"] and not restart["hold"], restart
+
+
+def t_after_a_relay_restart_a_correction_keeps_the_picked_delay():
+    race, _cars, t0, now, at = _point_crash(late=(50, 40))
+    race.restart_point(t0, {"A": (at["A"], 0.0), "B": (at["B"], 3.1)}, "rc:Anna")
+    new, _moved, shift = _relay_restart(race)
+    new.correct("B", 50)
+    assert _places(new, now + shift)["B"]["delay_s"] == 3.1, \
+        f"no history to move it: the picked delay stays: {_places(new, now + shift)}"
+    new.correct("A", 50)
+    assert _places(new, now + shift)["B"]["delay_s"] == 3.1, "nor does the leader's correction drop it"
+
+
+def t_the_crash_state_reports_each_change_once():
+    race = rd.Race(TRACE, formation=False)
+    cars = a, b, c = Car(race, "A", "a", L - 15), Car(race, "B", "b", L - 115), Car(race, "C", "c", L - 215)
+    t0 = _drive(race, list(cars), [50, 50, 50], 0.0, 40)
+    t = _drive(race, list(cars), [50, 50, 50], t0, 10)
+    assert not race.take_crash_changed(), "no crash yet"
+
+    def once(what):
+        assert race.take_crash_changed(), f"{what} changes the crash state"
+        assert not race.take_crash_changed(), f"{what} is reported once"
+    race.red_flag(t, "keep")
+    once("RED FLAG")
+    for car in cars:
+        _new_lobby(car, L - 15)
+    t = _drive(race, list(cars), [None] * 3, t, 3)
+    once("the cars reaching the restart lobby")
+    t = _drive(race, list(cars), [None] * 3, t, 3)
+    assert not race.take_crash_changed(), "cars standing in the box change nothing"
+    at = {e: race._distance_at(race._entries[e], t0) for e in "ABC"}
+    race.restart_point(t0, {e: (d, None) for e, d in at.items()}, "rc:Anna")
+    once("a pick")
+    race.set_restart_order(["B", "A", "C"], race._grid["rev"])
+    once("a hand order")
+    race.set_restart_mode("neutralise")
+    once("the restart mode")
+    race.set_restart_mode("keep")
+    once("the restart mode back")
+    race.correct("C", 30)
+    once("a correction")
+    race.retire("C", True, t)
+    once("a retirement")
+    race.retire("C", False, t)
+    once("an undone retirement")
+    race.release(t)
+    once("Restart released")
+    t = _out(race, cars, t, 1, a)
+    once("a box exit")
+    t = _out(race, cars, t, 5)
+    assert not race.take_crash_changed(), "a car out drives without changing the crash state"
+    t = _out(race, cars, t, (L - 240) / 40 + 2)
+    assert not race.standings(t)["restart"]["hold"]
+    once("the hold's end")
+
+
+def t_a_car_still_sending_under_the_flag_moves_the_silence_without_a_save():
+    race = rd.Race(TRACE, formation=False)
+    cars = Car(race, "A", "a", L - 15), Car(race, "B", "b", L - 115)
+    t = _drive(race, list(cars), [50, 50], 0.0, 30)
+    race.red_flag(t, "keep")
+    race.take_crash_changed()
+    silent = race._red["silent_at"]
+    _drive(race, list(cars), [30, 30], t, 1)
+    assert race._red["silent_at"] > silent and not race.take_crash_changed(), \
+        "the silence follows every sample of the running session; saving it each time would write at sample rate"
+
+
+def t_a_running_car_that_reappears_far_away_keeps_counting():
+    race = rd.Race(TRACE, formation=False)
+    a = Car(race, "A", "a", L - 15)
+    t = _drive(race, [a], [50], 0.0, 20)                        # no best lap yet
+    before = _row(race, "A", t)["distance_m"]
+    a.on_track = False
+    t = _drive(race, [a], [50], t, 0.5)
+    a.on_track, a.along = True, a.along + 1000               # a menu or replay blip: GT7's mid-lap jump rule
+    t = _drive(race, [a], [50], t, 0.5)
+    row = _row(race, "A", t)
+    assert row["distance_m"] is not None and before <= row["distance_m"] < before + 100, \
+        f"outside a red flag only the lap counter or a cleared best lap restarts a car: {row} {before}"
+
+
+def t_a_correction_that_moves_a_grid_row_makes_a_desks_order_stale():
+    race, now = _dc_crash()
+    rev = race.standings(now)["restart"]["rev"]
+    order = [p["entry"] for p in _places(race, now).values()]
+    race.correct("C", 1000)
+    assert [p["entry"] for p in race.standings(now)["restart"]["places"]][0] == "C", "C's metres move it to the front"
+    assert race.standings(now)["restart"]["rev"] > rev, "the desk's order against the old revision is stale"
+    try:
+        race.set_restart_order(order, rev)
+    except rd.RestartOrderStale:
+        pass  # refused, as it should be
+    else:
+        raise AssertionError("an order built before the correction is refused")
+    rev = race.standings(now)["restart"]["rev"]
+    race.correct("C", 0, pit_stops=1)
+    assert race.standings(now)["restart"]["rev"] == rev, "a pit stop correction moves no grid row"
+
+
+def t_a_new_crash_never_reuses_a_grid_revision():
+    race, cars, _t0, t = _held()
+    old = race._grid["rev"]
+    t = _out(race, cars, t, 5, cars[0])
+    race.red_flag(t, "keep", crash="new")
+    assert race.crash == 2 and race._grid["rev"] > old, \
+        f"a desk's order for crash 1 can never match crash 2's revision: {old} {race._grid['rev']}"
+
+
+def t_restart_released_before_any_box_exit_drops_what_each_car_drove_after_the_point():
+    race, (a, b), t0, now, at = _point_crash()
+    race.restart_point(t0, {"A": (at["A"], 0.0), "B": (at["B"], None)}, "rc:Anna")
+    for car in (a, b):
+        _new_lobby(car, L - 15)
+    t = _drive(race, [a, b], [None, None], now, 3)
+    race.release(t)
+    a.box = False
+    _drive(race, [a, b], [40, None], t, 5)
+    out = race._grid["sent"]["A"]
+    for e in "AB":
+        ent = race._entries[e]
+        assert not [x for x in list(ent.ts) + list(ent.cts) if t0 < x < out], \
+            f"{e}'s history ends at the point, whichever closed the grid first"
+
+
+def t_a_pick_after_the_same_restart_again_counts_the_stoppage_once():
+    for back in (0.0, 5.0, -5.0):
+        race, cars, t0, t = _held()
+        point = t0 - back
+        recorded = {e: race._distance_at(race._entries[e], point) for e in "ABC"}   # the recording keeps it
+        at = {e: race._distance_at(race._entries[e], t0) for e in "ABC"}
+        race.restart_point(t0, {e: (d, None) for e, d in at.items()}, "rc:Anna")
+        t = _out(race, cars, t, 5, cars[0])
+        race.red_flag(t, "keep", crash="repeat")
+        race.restart_point(point, {"A": (recorded["A"], 0.0), "B": (recorded["B"], 2.0),
+                                   "C": (recorded["C"], 4.0)}, "rc:Anna")
+        t = _new_session(race, cars, t)
+        _out(race, cars, t, 2, cars[0])
+        paused = sum(b - a for a, b in race._pauses)
+        assert abs(paused - (race._grid["sent"]["A"] - point)) < 1e-6, \
+            f"{back} s back: one stoppage from the point to the restart: {race._pauses}"
+
+
+def t_retiring_the_grid_leader_measures_every_delay_from_the_new_one():
+    race, _cars, _t0, t = _held()
+    before = {e: p["delay_s"] for e, p in _places(race, t).items()}
+    assert _near(before["B"], 2.0, 0.2) and _near(before["C"], 4.0, 0.2), before
+    race.retire("A", True, t)
+    places = _places(race, t)
+    assert places["B"]["delay_s"] == 0.0 and _near(places["C"]["delay_s"], 2.0, 0.2), \
+        f"B leads the grid now: {places}"
+    race.retire("A", False, t)
+    places = _places(race, t)
+    assert places["A"]["delay_s"] == 0.0 and _near(places["B"]["delay_s"], 2.0, 0.2) \
+        and _near(places["C"]["delay_s"], 4.0, 0.2), f"A leads again: {places}"
+
+
+def t_the_hold_measures_the_first_lap_from_the_anchor_at_the_box_exit():
+    race, cars, t, _delays = _hold()                            # A drove 200 m since its box exit
+    race.correct("B", 500)                                      # B now leads the grid: a live anchor would move A's
+    t = _out(race, cars, t, (L - 200) / 40 + 2)
+    assert not race.standings(t)["restart"]["hold"], "A drove a lap from where it left the box"
+
+
+def t_a_sent_car_restored_without_its_box_exit_ends_the_hold():
+    race, cars, t, _delays = _hold()
+    new, _moved, shift = _relay_restart(race, cars)
+    t += shift
+    new.standings(t)
+    assert not new.standings(t)["restart"]["hold"], \
+        "A's lap since its box exit cannot be measured after a relay restart: the live gaps return"
+
+
+def t_after_a_hand_swap_the_interval_is_the_difference_to_the_car_shown_ahead():
+    race, _cars, _t0, t = _held()
+    race.set_restart_order(["A", "C", "B"], race._grid["rev"])
+    rows = {r["entry"]: r for r in race.standings(t)["entries"]}
+    delays = {e: p["delay_s"] for e, p in _places(race, t).items()}
+    assert rows["B"]["interval_time_s"] == round(abs(delays["B"] - delays["C"]), 2) > 1.5, \
+        f"B, behind C with the shorter delay, reads the difference: {rows['B']}"
+    race, _cars, t, delays = _hold(hand=["A", "C", "B"])
+    rows = {r["entry"]: r for r in race.standings(t)["entries"]}
+    assert rows["B"]["interval_time_s"] == round(abs(delays["B"] - delays["C"]), 2) > 1.5, \
+        f"in the hold too, never 0.0: {rows['B']}"
+
+
+def t_picked_delays_count_from_the_grid_leader_not_the_samples_leader():
+    race, _cars, t0, t = _held()
+    race.retire("A", True, t)                                   # B leads the grid; the sample's gaps count from A
+    at = {e: race._distance_at(race._entries[e], t0) for e in "ABC"}
+    race.restart_point(t0, {"A": (at["A"], 0.0), "B": (at["B"], 2.0), "C": (at["C"], 4.5)}, "rc:Anna")
+    places = _places(race, t)
+    assert places["B"]["delay_s"] == 0.0 and places["C"]["delay_s"] == 2.5, \
+        f"each delay less the grid leader's own gap in that sample: {places}"
+    race.restart_point(t0, {"A": (at["A"], 0.0), "B": (at["B"], None), "C": (at["C"], 4.5)}, "rc:Anna")
+    places = _places(race, t)
+    assert places["B"]["delay_s"] == 0.0 and _near(places["C"]["delay_s"], 2.0, 0.2), \
+        f"without the grid leader's gap in the sample the delays come from the history: {places}"
+    race.retire("A", False, t)
+    race.restart_point(t0, {"A": (at["A"], 0.0), "B": (at["B"], 2.0)}, "rc:Anna")
+    places = _places(race, t)
+    assert (places["A"]["delay_s"], places["B"]["delay_s"]) == (0.0, 2.0) and places["C"]["estimated"], \
+        f"a car the pick left at another moment never leads the grid: {places}"
+
+
+def t_the_red_flag_counts_each_same_restart_again():
+    race, cars, _t0, t = _held()
+    assert race.standings(t)["red_flag"]["repeats"] == 0
+    t = _out(race, cars, t, 5, cars[0])
+    race.red_flag(t, "keep", crash="repeat")
+    assert race.standings(t)["red_flag"]["repeats"] == 1, "a repeat while the flag is still out counts"
+    new, _moved, shift = _relay_restart(race, cars)
+    assert new.standings(t + shift)["red_flag"]["repeats"] == 1, "the count survives a relay restart"
+    t = _new_session(race, cars, t)
+    t = _out(race, cars, t, 5, cars[0])
+    race.red_flag(t, "keep", crash="new")
+    assert race.standings(t)["red_flag"]["repeats"] == 0, "a new crash counts from 0"
+
+
+def t_an_estimated_car_never_lifts_the_keep_anchors():
+    race, _cars, t0, _t = _held()
+    at = {e: race._distance_at(race._entries[e], t0) for e in "BC"}
+    race.restart_point(t0, {e: (d, None) for e, d in at.items()}, "rc:Anna")   # A keeps its later row
+    rows = race._grid["rows"]
+    assert rows["A"]["d"] > rows["B"]["d"] and race._grid["unpicked"] == ["A"], rows
+    anchors = {e: race._anchor_of(race._entries[e]) for e in "ABC"}
+    assert anchors == {"A": rows["B"]["d"], "B": rows["B"]["d"], "C": rows["B"]["d"]}, \
+        f"keep anchors at the grid leader's distance, never an estimated row's: {anchors} {rows}"
 
 
 if __name__ == "__main__":

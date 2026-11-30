@@ -1329,6 +1329,13 @@ function renderBanners(){
   for (const [id, b] of Object.entries(banners)) _bannerActions[id] = b.action ? b.action.fn : null;
 }
 function _runBannerAction(id){ const fn = _bannerActions[id]; if (fn) fn(); }
+// What the RED FLAG key says about the race hold, [text, log kind], or null when it held:
+// after the restart began the race only asks and the desk takes the answer.
+function raceHoldNote(d){
+  if (d && d.race && d.race.crash_question) return ["Answer new crash or same restart in the Race area", "warn"];
+  if (d && d.ok === false && d.error) return ["RED FLAG: race not held: " + d.error, "err"];
+  return null;
+}
 function toast(msg){
   const t = document.createElement("div");
   t.className = "toast"; t.textContent = "✕ " + msg;
@@ -1386,7 +1393,10 @@ async function redFlagPress(){
     setupSet("racecontrol", on ? "Red Flag - Race Suspended" : "");
     // The driver telemetry race holds every entry too (#1114); a release stays a separate step.
     if (on) fetch("/drivers/race/red-flag", {method: "POST", headers: {"Content-Type": "application/json"},
-                                             body: "{}"}).catch(() => {});
+                                             body: "{}"}).then(r => r.json()).then(d => {
+      const note = raceHoldNote(d);
+      if (note){ log(note[0], note[1]); toast(note[0]); }
+    }).catch(() => {});
     obsStatePoll();
   });
 }
@@ -4293,8 +4303,12 @@ function deskState(st){
   deskDot("race", st.events ? "live" : "");
   deskDot("qualifying", st.mode === "qualifying" ? "ok" : "");
   deskDot("dashboard", st.dashboard ? "ok" : "");
-  setNav("race", st.stale || st.red ? "live" : st.waiting || st.gaps ? "warn" : "",
-         st.stale ? "relay not answering" : st.red ? "red flag" : st.waiting ? `${st.waiting} waiting`
+  if (st.question) setBanner("crashq", "red", "RED FLAG after the restart began: answer new crash or same restart in the Race area",
+                            {label: "Open Race", fn: () => showArea("race")});
+  else clearBanner("crashq");
+  setNav("race", st.stale || st.red || st.question ? "live" : st.waiting || st.gaps ? "warn" : "",
+         st.stale ? "relay not answering" : st.question ? "new crash or same restart?" : st.red ? "red flag"
+         : st.waiting ? `${st.waiting} waiting`
          : st.gaps ? "recording gaps" : st.events ? `${st.events} disconnects open` : "");
   if (st.mode !== deskMode){
     const first = deskMode === null;

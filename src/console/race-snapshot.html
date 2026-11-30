@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Race snapshot</title>
-<!-- The frozen standings from the race recording, opened from a desk's DC event. Every
+<!-- The frozen standings from the race recording, opened from a desk's DC or red flag event. Every
      fetch is relative, so the page works under /console/drivers, /console/race-control/drivers
      and the tailnet /drivers. Every server string goes in through textContent. -->
 <style>
@@ -49,6 +49,13 @@
   tr.cls th { background: var(--panel-2); color: var(--ink); font-size: 13px; font-weight: 600;
               border-left: 4px solid var(--edge); }
   tr.cls .lap { color: var(--muted); font-family: var(--mono); font-weight: 400; margin-left: 10px; }
+  button { font: inherit; color: var(--ink); background: var(--panel-2); border: 1px solid var(--edge);
+           border-radius: 6px; padding: 5px 12px; min-height: 32px; cursor: pointer; }
+  button.amb { border-color: var(--amb); color: var(--amb); }
+  button.bad { border-color: var(--bad); color: var(--bad); }
+  .pick { border: 1px solid var(--amb); border-radius: 6px; padding: 8px 10px; display: flex;
+          flex-direction: column; gap: 6px; }
+  .pick .row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
   [hidden] { display: none !important; }
 </style>
 </head>
@@ -56,6 +63,7 @@
 <header>
   <h1>Race snapshot</h1>
   <span class="stamp" id="stamp">-</span>
+  <button type="button" class="amb" id="use" hidden>Use for restart</button>
   <span class="muted" id="state"></span>
 </header>
 <main>
@@ -65,6 +73,14 @@
     <span class="edge" id="to"></span>
   </div>
   <div class="note muted" id="note" role="status"></div>
+  <div class="pick" id="pick" hidden>
+    <div class="row" id="ask" hidden>
+      <span id="askText"></span>
+      <button type="button" class="bad" id="yes">Confirm</button>
+      <button type="button" id="no">Cancel</button>
+    </div>
+    <div class="muted" id="point"></div>
+  </div>
   <div class="banner" id="red" hidden>Red flag</div>
   <div class="tbl">
     <table>
@@ -107,11 +123,30 @@
     return typeof v !== "number" ? "" :
       (v < 60 ? v.toFixed(1) : Math.floor(v / 60) + ":" + (v % 60).toFixed(1).padStart(4, "0"));
   }
-  function clock(t) { return new Date(t * 1000).toLocaleTimeString(); }
+  // hh:mm:ss on every clock of the page, so the stamp reads like the restart point it may become.
+  function clock(t) {
+    return new Date(t * 1000).toLocaleTimeString([], {hour: "2-digit", minute: "2-digit", second: "2-digit",
+                                                      hourCycle: "h23"});
+  }
+  // A link from a red flag row may set that crash's restart point while its grid is still open.
+  function useAllowed(race, crash) {
+    var r = race && race.restart;
+    return !!(r && r.open && r.crash === crash);
+  }
   function say(text, err) { note.textContent = text || ""; note.className = "note " + (err ? "err" : "muted"); }
   function failure(status) {
     return {404: "No recording yet.", 503: "Recording unavailable.", 403: "Not allowed for this login.",
             400: "No valid time in the link."}[status] || "Request failed (" + status + ").";
+  }
+
+  async function post(path, body) {
+    try {
+      var r = await fetch(path, {method: "POST", headers: {"Content-Type": "application/json"},
+                                 body: JSON.stringify(body), cache: "no-store"});
+      var d = await r.json().catch(function () { return null; });
+      return {ok: r.ok && !!d && d.ok !== false, data: d,
+              error: (d && d.error) || "Request failed (" + r.status + ")."};
+    } catch (e) { return {ok: false, data: null, error: "Relay not reachable."}; }
   }
 
   async function get(path) {
@@ -198,17 +233,61 @@
 
   async function show(t) {
     // A fresh query on purpose: the console token never lands in this page's links.
-    history.replaceState(null, "", location.pathname + "?time=" + encodeURIComponent(t.toFixed(1)));
+    history.replaceState(null, "", location.pathname + "?time=" + encodeURIComponent(t.toFixed(1)) +
+                         (crash === null ? "" : "&restart=" + crash));
     var r = await get("./race/recording/at?time=" + encodeURIComponent(t));
+    sample = r.data;
+    $("use").disabled = !sample;
     if (!r.data) { $("rows").replaceChildren(); return say(failure(r.status), r.status !== 404); }
     say(Math.abs(r.data.t - t) > 2 ? "Nearest sample to " + clock(t) + "." : "");
     render(r.data);
     shown = true;
   }
 
+  // -- Use for restart: the sample on screen becomes the crash's restart point ----------
+  var param = new URLSearchParams(location.search).get("restart");
+  var crash = /^\d+$/.test(param || "") ? Number(param) : null;
+  var sample = null;                  // the sample on screen; its t is the moment a pick posts
+  var pickAt = null;                  // the time an open confirm would post
+
+  function disarm() { pickAt = null; $("ask").hidden = true; }
+  function showRace(race) {
+    var ok = useAllowed(race, crash);
+    $("use").hidden = $("pick").hidden = !ok;
+    if (!ok) return disarm();
+    var r = race.restart;
+    $("point").textContent = "Restart point now: " + (typeof r.point_wall === "number"
+      ? clock(r.point_wall) + (r.point_by ? " by " + r.point_by : "") : "state at RED FLAG");
+  }
+  async function loadRace() {
+    if (crash === null) return null;
+    var r = await get("./race");
+    if (r.data) showRace(r.data);
+    return r.data;
+  }
+  $("use").addEventListener("click", function () {
+    if (!sample) return;
+    pickAt = sample.t;
+    $("askText").textContent = "Restart from " + clock(pickAt) + ": every held car goes back to this moment";
+    $("ask").hidden = false;
+  });
+  $("no").addEventListener("click", disarm);
+  $("yes").addEventListener("click", async function () {
+    var t = pickAt;
+    if (t === null) return;
+    disarm();
+    var race = await loadRace();
+    if (!race) return say("Relay not reachable.", true);
+    if (!useAllowed(race, crash)) return say("The restart point is fixed: the restart has begun or another crash is on.", true);
+    var r = await post("./race/restart-point", {time: t, crash: crash});
+    if (r.data && r.data.race) showRace(r.data.race);
+    say(r.ok ? "Restart point set: " + clock(t) + "." : r.error, !r.ok);
+  });
+
   var timer = null;
   slider.addEventListener("input", function () {
     clearTimeout(timer);
+    disarm();
     var v = parseFloat(slider.value);
     $("stamp").textContent = clock(v);
     timer = setTimeout(function () { show(v); }, 150);
@@ -239,7 +318,9 @@
 
   (async function start() {
     var st = await loadSpan();
+    await loadRace();
     setInterval(loadSpan, 10000);
+    setInterval(loadRace, 10000);
     if (!st.span) say(st.status && st.status !== 200 ? failure(st.status) : "No recording yet.",
                       st.status !== 200 && st.status !== 404);
   })();

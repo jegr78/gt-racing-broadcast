@@ -664,7 +664,8 @@ It never carries connection ids, corrections or who made them.
   the dot ahead. Without a racing line for the layout the map stays empty, and the
   overlay asks again every 10 seconds, so a line downloaded later appears without a
   reload. While the red flag is out, from **RED FLAG** until **Restart released**, the
-  map hides and the tower stays. The value column switches every 15 seconds between
+  map hides and the tower stays. Once Race Control sorts the restart order by hand, the
+  tower lists the held cars in that order. The value column switches every 15 seconds between
   the gap to the leader and the interval to the car ahead, and a white badge on the header's lap line,
   right above the value column, names the current one: `GAP TO LEADER` or `INTERVAL`. On class pages
   the gap is to the class leader. The badge is `#dd-phase` with `data-phase="gap"` or
@@ -840,26 +841,85 @@ then say "quota nearly used: viewers stay on Funnel". Only the next UTC day lift
 
 ### Red flag, rejoin and corrections
 
-- **Red flag** freezes every entry's distance. In the restart lobby each car
-  continues from its anchor when it leaves the box; lap 1 there does not count. The
+- **Red flag** freezes every entry's distance. Every restart runs in a new GT7 session,
+  a new lobby or the same room after the host ended the race. There each car continues
+  from its anchor when it leaves the box; lap 1 there does not count. A box exit inside
+  the session that was running at the flag is no restart. The
   league's rule (Control Center Home, **Red flag**, or `racecast event race
   --restart`) says how Race Control releases the cars: **Staggered release** (`keep`)
   or **Release together** (`neutralise`). The rule only tells the timing how the cars
   count on; Race Control gives each driver the GO. A second red flag before **Restart
   released** freezes the field again and keeps the restart mode Race Control picked.
-- **A red flag is usually a lobby crash.** Every driver drops at once, or in stages.
-  Race Control may raise it whenever several drivers drop. Under the red flag:
+- **A red flag is a lobby crash or Race Control's call.** In a lobby crash every driver
+  drops at once, or in stages. Race Control may also raise it while every car keeps
+  sending, for example after a mass crash. Then the race data holds from the press. Under
+  the red flag:
   - The tower, the cockpit and the public timing page show the order only, with no
     gaps, lap times (the fastest lap too), fuel or tyres, and every track map hides. A
     classified car keeps its result, and the league service's live state gets the order
     only too. While the red flag is
     out, the desks keep each car's frozen gap. Restart released ends it.
-  - The red flag is an event in the desk's list, dated by when the lobby went silent.
-    The open DC suspicions of the crash, back to a minute before the silence, read
-    "Part of the red flag": they make no sound and do not count as open while a red flag
-    is out, and Race Control can still confirm or dismiss each. A car gone longer before
-    that stays a DC of its own. **Show standings** opens the frozen standings around
+  - The red flag is an event in the desk's list, dated by when the lobby went silent, or
+    by the press while the cars keep sending. Every DC suspicion still open at the press
+    reads "Part of the red flag": it makes no sound and does not count as open while a
+    red flag is out, and Race Control can still confirm or dismiss it. A confirm after
+    the press changes only its label. Only a DC that Race Control confirmed before the
+    press stays a DC of its own. **Show standings** opens the frozen standings around
     that moment.
+- **Restart grid.** From RED FLAG the desk's restart panel lists every held car in the
+  restart order: place, entry, laps, race distance and, under Staggered release, its
+  delay after the leader. A car whose DC Race Control confirmed before the press carries
+  a **DC** pill. It stands where its frozen race distance puts it, the running order the
+  desk showed before the flag. The relay places no car by a rule: where a car with its
+  own DC rejoins is the league's own rejoin calculation, and Race Control sorts the order
+  by hand.
+  - **Restart point.** The red flag event's **Show standings** has **Use for restart**
+    until Restart released or the first box exit. Its confirm moves every held car back to the
+    race distance and laps it had at the shown moment. A car already quiet then keeps its
+    last state before it, and a car missing from that sample keeps its place at the RED
+    FLAG with an **EST** pill. Without a pick the state at RED FLAG holds. Race Control
+    may pick again until Restart released or the first box exit, and the panel says
+    which point holds and who set it. A pick after that is refused. A moment before the lobby went on air, after the
+    silence or the press, or with no recorded sample nearby is refused with the reason.
+    Retirements, corrections and the fastest lap stay, and the recording keeps the real
+    data. The delays count from the grid's leader at that moment, whichever car led the
+    race in the sample.
+  - **Swap.** Two car selects and **Swap** exchange any two held cars in the restart
+    order, until Restart released or the first box exit. Under Staggered release each
+    car keeps its own delay. Until the first swap the order follows the race distances,
+    so a pick or a correction moves it; after it only Race Control moves it. A swap sent
+    against an order another desk changed meanwhile is refused, and the desk shows the
+    current order. Under the red flag the tower and the desks' race table list the held
+    cars in that order. A car's interval is then the difference to the delay of the car
+    listed ahead of it, also when that car has the longer delay.
+  - Every pick and every swap lands in the audit log with the person.
+- **The crash question.** RED FLAG pressed after the first car of a restart left its box
+  does not hold the race by itself. The Race Control desk and the Director Panel ask
+  **New crash** or **Same restart again**, wherever the key was pressed, and the panel
+  shows a banner until it is answered. On a phone the Race Control desk's **Live** tab
+  carries a red dot until then. The Race Control desk's RED FLAG still raises the
+  cover and the banner.
+  - **New crash** freezes the field where it is now: a new red flag event, new frozen
+    standings and no restart point yet.
+  - **Same restart again** puts every car of the crash back on its grid place, the cars
+    already out too, and the crash's red flag event counts the repeat, whether the flag
+    was still out or Restart released had ended it.
+    Race Control may pick and swap again until the next box exit. The restart again
+    runs in a new GT7 session. Pit stops and the fastest lap of the
+    aborted restart stay; Race Control corrects them by hand with the corrections.
+  - The first answer applies, a later one is refused. A press before any box exit asks
+    nothing.
+- **After Restart released** the desks keep the grid's delays and Race Control's order
+  until the last held car left its box or the first car sent completed its first lap
+  after its box exit. Then the live gaps return.
+- **Relay restart under the red flag.** The relay saves the crash: its grid, the restart
+  point, the hand order, the delays, the cars already sent and the open red flag event.
+  A relay restart loads it, and the quiet cars of the crash stay part of it without a DC
+  suspicion. An open crash question is not saved: press RED FLAG again. The desk's claim
+  on the cover and the banner is saved too, so after a relay restart **Restart released**
+  still lowers the cover and clears the banner this desk raised. While the saved crash
+  waits for the track's line, RED FLAG raises cover and banner but does not hold the race
+  and says so; press it again once the line is back.
 - **Restart plan** (endurance): while the red flag is out, the desk's live column shows
   how far the race falls behind the stint's plan, as time held since the first RED FLAG
   and as laps of the lobby leader's average lap time (its counted laps in this lobby,
@@ -931,7 +991,7 @@ then say "quota nearly used: viewers stay on Funnel". Only the next UTC day lift
   count takes the flag, and the estimated car keeps its place in the classification.
   Estimates are not saved: a relay restart drops them.
 
-Corrections, rejoin marks and retirements survive a relay restart; a race reset and
+Corrections, rejoin marks, retirements and a red flag's crash survive a relay restart; a race reset and
 the next [new event](#new-event-or-continued-event) drop them. Driver name changes
 survive a race reset too and go with the next new event. The race reset itself (`POST /drivers/race/reset`) is a
 call on the tailnet only: neither desk offers it, and the console refuses it for every
@@ -979,5 +1039,5 @@ The relay records the live race for Race Control to review after the fact.
   for the director and Race Control.
 
 The box detection and the lap counter in the pit lane are not yet confirmed against a
-recording of real pit stops. The race lives in the relay's memory: a relay restart
-starts it over.
+recording of real pit stops. Apart from the saved parts above, the race lives in the
+relay's memory: a relay restart starts it over.

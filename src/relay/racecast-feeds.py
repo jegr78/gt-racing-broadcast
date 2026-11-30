@@ -9901,7 +9901,33 @@ class AvSyncWatcher:
                 except OSError: pass    # shutting down; nothing left to salvage
 
 
+def _rc_claim_field(key):
+    """A Relay attribute in Race Control's RED FLAG claim; a change goes to `rc_claim_sink`."""
+    def get(self):
+        return self._rc_claim[key]
+
+    def put(self, value):
+        if self._rc_claim[key] == value:
+            return
+        self._rc_claim[key] = value
+        if self.rc_claim_sink is not None:
+            self.rc_claim_sink(dict(self._rc_claim))
+    return property(get, put)
+
+
 class Relay:
+    # What the Race Control desk's RED FLAG raised: the cover, the banner and the banner it replaced.
+    rc_red_flag_raised = _rc_claim_field("cover")
+    rc_red_flag_banner = _rc_claim_field("banner")
+    rc_red_flag_prev_banner = _rc_claim_field("prev")
+
+    def attach_rc_claim(self, load, save):
+        """Take back the claim `load()` saved before a relay restart; `save` keeps every change."""
+        claim = load()
+        if claim:
+            self._rc_claim = dict(claim)
+        self.rc_claim_sink = save
+
     def __init__(self, source, ports, logdir, cookies=None, pov_source=None,
                  pov_port=None, start_stint=1, cookie_dir=None,
                  qual_source=None, mode="race", discord_webhook_url=None,
@@ -9982,6 +10008,8 @@ class Relay:
         self.pov = None
         self.pov_shown = False          # relay-driven PiP visibility (drives the HUD box)
         self.cover_last = None          # last Standby Cover state seen, see note_cover
+        self._rc_claim = {"cover": False, "banner": False, "prev": ""}
+        self.rc_claim_sink = None       # saves Race Control's claim on every change, see attach_rc_claim
         if pov_source is not None and pov_port is not None:
             self.pov = Feed("POV", pov_port, 0, pov_source.get, logdir, cookies,
                             cookie_dir=cookie_dir)
@@ -12785,6 +12813,8 @@ def make_handler(relay, panel_path=None, hud_source=None, hud_path=None, assets_
     # No DNS lookup in a request: only configured names and literal IP addresses
     # may be browser origins. Otherwise DNS rebinding could make a foreign Host
     # look same-origin to the origin comparison below.
+    if driver_race_svc is not None and hasattr(relay, "attach_rc_claim"):
+        relay.attach_rc_claim(driver_race_svc.cover_claim, driver_race_svc.keep_cover_claim)
     browser_names = {"localhost", socket.gethostname().lower().rstrip(".")}
     browser_names.update(name.lower().rstrip(".") for name in browser_hosts if name)
     browser_names.update(name.split(".", 1)[0] for name in tuple(browser_names))
@@ -15975,6 +16005,9 @@ def make_handler(relay, panel_path=None, hud_source=None, hud_path=None, assets_
                     svc, b = driver_race_svc, body
                     actions = {
                         "red-flag": lambda: svc.red_flag(who, b.get("mode")),
+                        "red-flag-answer": lambda: svc.answer_crash(who, b.get("choice"), b.get("crash")),
+                        "restart-point": lambda: svc.restart_point(who, b.get("time"), b.get("crash")),
+                        "restart-order": lambda: svc.restart_order(who, b.get("order"), b.get("rev"), b.get("crash")),
                         "restart-mode": lambda: svc.set_restart_mode(who, b.get("mode")),
                         "release": lambda: svc.release(who),
                         "start": lambda: svc.race_start(who, timer_store.start_lock if timer_store else None),
@@ -16038,8 +16071,13 @@ def make_handler(relay, panel_path=None, hud_source=None, hud_path=None, assets_
                     if action in actions:
                         try:
                             return self._send({"ok": True, "race": actions[action]()})
-                        except driver_race.RaceStartLocked as exc:
+                        except (driver_race.RaceStartLocked, driver_race.CrashAnswered,
+                                driver_race.RestartOrderStale) as exc:
                             return self._send({"ok": False, "error": str(exc)}, 409)
+                        except RuntimeError:
+                            if action != "restart-point":
+                                raise
+                            return self._send({"ok": False, "error": "recording unavailable"}, 503)
                         except ValueError as exc:
                             return self._send({"ok": False, "error": str(exc)}, 400)
                     return self._send({"error": "not found"}, 404)
@@ -16144,10 +16182,13 @@ def make_handler(relay, panel_path=None, hud_source=None, hud_path=None, assets_
                                 banner = setup_ctl.set_field("racecontrol", "")
                         if on or banner_owned:
                             relay.rc_red_flag_banner = on if not banner.get("error") else banner_owned
-                    race = None
+                    race, race_error = None, None
                     if driver_race_svc is not None:
-                        race = (driver_race_svc.red_flag(who) if on
-                                else driver_race_svc.log(who, "red_flag_cover_down"))
+                        try:
+                            race = (driver_race_svc.red_flag(who) if on
+                                    else driver_race_svc.log(who, "red_flag_cover_down"))
+                        except ValueError as exc:      # cover and banner went up: a red flag either way
+                            race_error = str(exc)
                     LOG.warning("RED FLAG %s by %s (cover %s)", "raised" if on else "lowered",
                                 str(who).replace("\r", "").replace("\n", "")[:60],
                                 "ok" if cover else note)
@@ -16155,7 +16196,8 @@ def make_handler(relay, panel_path=None, hud_source=None, hud_path=None, assets_
                     return self._send({"ok": True, "on": on, "cover": cover,
                                        "note": None if cover else ("cover not changed" if on or owned
                                                                    else "not raised from this desk"),
-                                       "banner": banner.get("error") or "ok", "race": race})
+                                       "banner": banner.get("error") or "ok", "race": race,
+                                       "race_error": race_error})
                 if p == ["telemetry", "probe", "reset"]:
                     if telemetry_probe_obj is None:
                         return self._send({"enabled": False}, 404)

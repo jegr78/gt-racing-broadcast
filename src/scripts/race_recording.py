@@ -16,8 +16,6 @@ import threading
 import atomic_replace
 from race_distance import NO_DATA_S
 
-RED_FLAG_FOLD_S = 60.0     # a suspicion this long before the lobby went silent belongs to the crash
-
 POINTER = "race-recording.json"
 _SAMPLE_COLUMNS = ["state", "red_flag"]
 _ROW_COLUMNS = ["pos", "entry", "driver", "laps", "gap_time_s", "interval_time_s", "lapped",
@@ -29,7 +27,7 @@ SAMPLE_EVERY_S = 1.0
 COUNTING_STATES = ("racing", "final_lap", "finishing")
 SAMPLE_FIELDS = ("entry", "driver", "laps", "gap_time_s", "interval_time_s", "lapped",
                  "status", "finished", "pit_stops", "correction_m", "rejoin",
-                 "gt7_position", "position_mismatch")
+                 "gt7_position", "position_mismatch", "distance_m")
 DECISIONS = {"confirm": "confirmed", "dismiss": "dismissed"}
 _FORMULA_LEAD = ("=", "+", "-", "@", "\t", "\r")
 _log = logging.getLogger("racecast.relay")   # the relay attaches its log file to this logger
@@ -316,8 +314,8 @@ class Recorder:
         self._silent = {e.get("entry"): e["id"] for e in self._events.values()
                         if e.get("returned") is None and e.get("reset_at") is None
                         and e.get("kind") != "red_flag"}
-        # A red flag still open: a relay restart rebuilds the race without it, so the first
-        # observe ends it as ended by the restart, not as released.
+        # A red flag still open: the first observe keeps it for the same crash, and ends it
+        # as ended by the restart when the race came back without a red flag.
         self._red_id = next((i for i, e in self._events.items()
                              if e.get("kind") == "red_flag" and e.get("released_at") is None), None)
         self._red_restored = self._red_id is not None
@@ -355,7 +353,8 @@ class Recorder:
 
     def new_race(self, now):
         """A race reset: each silence still open ends with the old race and its event,
-        decided or not, stays listed with `reset_at`."""
+        decided or not, stays listed with `reset_at`, like its red flags, which the new
+        race's crash numbers never reopen."""
         with self._lock:
             self.generation += 1
             for eid in self._silent.values():
@@ -364,6 +363,9 @@ class Recorder:
             if self._red_id is not None:
                 self._update(self._events[self._red_id], {"released_at": now, "ended_by": "race reset"})
                 self._red_id = None
+            for ev in list(self._events.values()):
+                if ev.get("kind") == "red_flag" and ev.get("reset_at") is None:
+                    self._update(ev, {"reset_at": now})
 
     def observe(self, standings, compounds, now_wall, classes=None, generation=None):
         """`compounds` is {entry: code} or a callable giving it, read only when a sample is due.
@@ -433,10 +435,11 @@ class Recorder:
                 self._suspect(row, quiet, now)
 
     def _red_flag(self, red, now):
-        """One event per stoppage, dated by when the lobby went silent. An open suspicion
-        whose car went quiet up to RED_FLAG_FOLD_S before the silence points to it with
-        `red_flag_event`; it stays a suspicion Race Control may decide, and the desks count
-        it as open only while no red flag is out."""
+        """One event per crash, dated by when the lobby went silent; the same crash after
+        its release reopens its event and counts `repeats`, like each step of the race's
+        own count (`red_flag.repeats`, kept as `race_repeats`). Every open suspicion at the
+        press points to it with `red_flag_event`; it stays a suspicion Race Control may
+        decide, and the desks count it as open only while no red flag is out."""
         restored, self._red_restored = self._red_restored, False
         if not red:
             if self._red_id is not None:
@@ -444,32 +447,51 @@ class Recorder:
                              {"released_at": now, "ended_by": "relay restart" if restored else "release"})
             self._red_id = None
             return
-        silent = red.get("silent_wall")
-        if self._red_id is not None and (restored or self._events[self._red_id].get("silent_race") != red.get("silent_at")):
-            if not restored and not self._running:
+        crash = red.get("crash")
+        if self._red_id is not None and self._events[self._red_id].get("crash") != crash:
+            if not self._running:
                 return                             # nothing new is recorded; the open flag stays
-            # A new crash before the release, or a rebuilt race: an event of its own.
             self._update(self._events[self._red_id],
                          {"released_at": now, "ended_by": "relay restart" if restored else "new crash"})
             self._red_id = None
+        count = red.get("repeats") if type(red.get("repeats")) is int else None
         if self._red_id is None:
             if not self._running:
                 return                             # like a DC, a red flag is recorded only while recording
-            ev = {"id": self._next_id, "kind": "red_flag", "entry": None, "driver": None,
-                  "state": "red_flag", "last_packet": silent, "silent_race": red.get("silent_at"), "opened": now,
-                  "returned": None, "dropout_s": None, "decided_by": None, "decided_at": None}
-            self._next_id += 1
-            self._events[ev["id"]] = ev
-            self._red_id = ev["id"]
-            snapshot = dict(ev)
-            self._writer.put(lambda s: s.add_event(snapshot))
-        if silent is None:
-            return
+            last = max((e for e in self._events.values() if e.get("kind") == "red_flag"),
+                       key=lambda e: e["id"], default=None)
+            if (crash is not None and last is not None and last.get("crash") == crash
+                    and last.get("ended_by") in ("release", "relay restart") and last.get("reset_at") is None):
+                # The race's own count tells a repeat after the release; without one the press is one.
+                # A crash a relay restart brought back later is no repeat.
+                seen = last.get("race_repeats", 0)
+                more = count - seen if count is not None and count > seen else int(last["ended_by"] == "release")
+                self._update(last, {"released_at": None, "ended_by": None,
+                                    "repeats": last.get("repeats", 0) + more,
+                                    **({} if count is None else {"race_repeats": count})})
+                self._red_id = last["id"]
+            else:
+                self._open_red_flag(red, crash, now)
+        ev = self._events[self._red_id]
+        if count is not None and count > ev.get("race_repeats", 0):
+            self._update(ev, {"repeats": ev.get("repeats", 0) + count - ev.get("race_repeats", 0),
+                              "race_repeats": count})   # the same restart again while the flag stayed out
         for eid in self._silent.values():
             ev = self._events[eid]
-            if ev["state"] == "suspected" and ev.get("red_flag_event") is None \
-                    and ev["last_packet"] >= silent - RED_FLAG_FOLD_S:
+            if ev["state"] == "suspected" and ev.get("red_flag_event") is None:
                 self._update(ev, {"red_flag_event": self._red_id})
+
+    def _open_red_flag(self, red, crash, now):
+        ev = {"id": self._next_id, "kind": "red_flag", "entry": None, "driver": None,
+              "state": "red_flag", "last_packet": red.get("silent_wall"), "crash": crash, "repeats": 0,
+              "race_repeats": red.get("repeats") if type(red.get("repeats")) is int else 0,
+              "opened": now, "returned": None, "dropout_s": None, "decided_by": None, "decided_at": None,
+              "released_at": None, "ended_by": None}
+        self._next_id += 1
+        self._events[ev["id"]] = ev
+        self._red_id = ev["id"]
+        snapshot = dict(ev)
+        self._writer.put(lambda s: s.add_event(snapshot))
 
     def _suspect(self, row, quiet, now):
         ev = {"id": self._next_id, "entry": row.get("entry"), "driver": row.get("driver"),

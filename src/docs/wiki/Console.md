@@ -92,7 +92,8 @@ so the race controls never scroll away:
   `Chequered Flag` once the leader has the flag), and while the red flag is out
   the restart mode, **Restart released** and in endurance the
   [restart plan](Driver-Telemetry#red-flag-rejoin-and-corrections) with its buffer and
-  **Take**. The lap line shows the lobby on air against its stint's lap count. The
+  **Take**. A RED FLAG after the first box exit of a restart asks **New crash** or
+  **Same restart again** right below it. The lap line shows the lobby on air against its stint's lap count. The
   desk's status line and its last change sit below them.
 - **Stint laps** in the Race area, in endurance: each stint's lap count from the
   Schedule's `Laps` cell and, with [classes](Driver-Telemetry#classes), one column per
@@ -131,7 +132,13 @@ on air stays with the director. Its `RED FLAG` is the full one: it raises the
 Standby Cover, sets the HUD banner *Red Flag - Race Suspended* and holds the race, and
 it says when the cover or the banner could not be set. **Restart released** lowers the
 cover when this desk raised it and puts back the banner its RED FLAG replaced (empty if
-there was none); a cover or banner the director raised stays until the director lowers it. Every action is logged with the person's name.
+there was none); a cover or banner the director raised stays until the director lowers it.
+The relay saves which cover and banner this desk raised, so Restart released still lowers
+and clears them after a relay restart. From RED FLAG until the
+live gaps return after Restart released, the Race area shows the restart panel first:
+the restart point, the restart order with each car's data and **Swap**
+([Driver telemetry](Driver-Telemetry#red-flag-rejoin-and-corrections)). Every action is
+logged with the person's name.
 
 The **Drivers** area's **Driver requests** lists the drivers who registered on the invite
 link and wait for approval. Compare each with the car in the GT7 lobby, correct the

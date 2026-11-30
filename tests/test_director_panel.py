@@ -1017,6 +1017,9 @@ function store(k, v){ writes.push(v); kept[k] = v; }
 function recall(k){ return k in kept ? kept[k] : null; }
 function setNav(a, level, why){ if (a === "race") nav.push([level, why]); }
 function deskDot(){}
+const banners = {};
+function setBanner(id, level, msg){ banners[id] = [level, msg]; }
+function clearBanner(id){ delete banners[id]; }
 function deskEditing(){ return typing; }
 const tabs = DESK_SUBS.map(s => ({dataset: {sub: s}, attrs: {}, tabIndex: 0, setAttribute(k, v){ this.attrs[k] = v; }}));
 const panes = DESK_SUBS.map(s => ({dataset: {sub: s}, hidden: false}));
@@ -1068,6 +1071,20 @@ console.log(JSON.stringify({nav}));""")
     assert got["nav"] == [["warn", "2 waiting"], ["live", "red flag"], ["live", "relay not answering"],
                           ["warn", "recording gaps"], ["warn", "1 waiting"], ["", "2 disconnects open"], ["", ""]], \
         f"the Race label shows a stale relay and recording gaps like the desk's trouble dot: {got['nav']}"
+
+
+def t_the_panel_keeps_the_crash_question_in_view_until_it_is_answered():
+    out = _desk_tabs_js(_html(), """
+const seen = [];
+deskState(st("race", {question: true})); seen.push(JSON.stringify(banners));
+deskState(st("race")); seen.push(JSON.stringify(banners));
+console.log(JSON.stringify({nav, seen}));""")
+    if out is None:
+        return
+    got = json.loads(out)
+    assert got["nav"][0] == ["live", "new crash or same restart?"], f"the Race label asks while the question is open: {got}"
+    assert "answer new crash or same restart in the Race area" in got["seen"][0] and got["seen"][1] == "{}", \
+        f"a red banner holds until the answer, then clears: {got['seen']}"
 
 
 def t_the_panel_desk_tabs_follow_the_arrow_keys():
@@ -1416,6 +1433,21 @@ console.log(JSON.stringify([el.hidden, el.b.textContent, el.title]));""")
 def _const_line(html, name):
     i = html.index(f"const {name} =")
     return html[i:html.index(";", i) + 1]
+
+
+def t_the_panels_red_flag_key_points_to_the_question_or_says_why_the_race_was_not_held():
+    path = os.path.join(ROOT, "src", "director", "director-panel.html")
+    import test_driver_tower as tower
+    cases = [{"ok": True, "race": {"crash_question": {"crash": 2}}}, {"ok": True, "race": {"crash_question": None}},
+             {"ok": False, "error": "it waits for the line"}, None]
+    got = tower._run(tower._function(path, "raceHoldNote") + "\n;console.log(JSON.stringify("
+                     + json.dumps(cases) + ".map(raceHoldNote)));")
+    if got is None:
+        return
+    assert got == [["Answer new crash or same restart in the Race area", "warn"], None,
+                   ["RED FLAG: race not held: it waits for the line", "err"], None], got
+    with open(path, encoding="utf-8") as fh:
+        assert "raceHoldNote(d)" in fh.read(), "the RED FLAG key says what the helper says"
 
 
 if __name__ == "__main__":
