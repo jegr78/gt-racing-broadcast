@@ -5809,7 +5809,7 @@ def t_a_correction_that_moves_a_grid_row_makes_a_desks_order_stale():
     try:
         race.set_restart_order(order, rev)
     except rd.RestartOrderStale:
-        pass
+        pass  # refused, as it should be
     else:
         raise AssertionError("an order built before the correction is refused")
     rev = race.standings(now)["restart"]["rev"]
