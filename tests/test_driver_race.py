@@ -267,7 +267,7 @@ def t_a_second_red_flag_before_the_release_freezes_cars_that_left_the_box():
     t = _drive(race, [a, b], [40, 40], t, 10)            # restarted, no Restart released yet
     assert _row(race, "A", t)["status"] == "racing", _row(race, "A", t)
     clock[0] = t
-    svc.red_flag("rc:Anna")
+    race.red_flag(t, "keep", crash="new")                 # Race Control's answer: a new crash
     held = _row(race, "A", t)["distance_m"]
     t = _drive(race, [a, b], [40, 40], t, 10)
     row = _row(race, "A", t)
@@ -1209,7 +1209,7 @@ def t_a_crash_after_a_box_exit_before_the_release_is_its_own_red_flag_event():
     wall[0] = _drive(race, [b, c], [None, None], wall[0], 3)
     b.box = False
     wall[0] = _drive(race, [b, c], [40, None], wall[0], 5)
-    svc.red_flag("rc:Anna")
+    race.red_flag(svc._clock(), "keep", crash="new")             # Race Control's answer: a new crash
     svc.tick()
     flags = sorted((e for e in svc.recording_status()["events"] if e.get("kind") == "red_flag"),
                    key=lambda e: e["id"])
