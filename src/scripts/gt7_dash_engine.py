@@ -245,7 +245,7 @@ class DashEngine(object):
             gap = now - closing.last_t > MAX_GAP_S
             if gap:
                 closing.dirty = True
-            self._pending = (closing, last.last_ms, now, pkt.lap,
+            self._pending = (closing, last.last_ms, now,
                              _repeated(last.last_ms, closing.last_t - closing.start,
                                        max(closing.max_dt, now - closing.last_t)))
             half = (self._ref[1][-1] if self._ref is not None else closing.distance) / 2
@@ -254,12 +254,12 @@ class DashEngine(object):
                        fuel_start=last.fuel_level, at_line=True)
         self._lap.add(pkt, now)
         if self._pending is not None:
-            closing, before, line_t, lap, repeated = self._pending
+            closing, before, line_t, repeated = self._pending
             if now - line_t <= GT7_TIME_WINDOW_S:
                 if pkt.last_ms > 0 and pkt.last_ms != before:
                     self._settle(pkt.last_ms / 1000.0, True)
             elif (repeated and pkt.last_ms == before and now - line_t <= GT7_TIME_WINDOW_S + MAX_GAP_S
-                  and pkt.lap == lap and pkt.on_track and not pkt.paused and not pkt.loading):
+                  and pkt.on_track and not pkt.paused and not pkt.loading):
                 self._settle(before / 1000.0, True)
             else:
                 self._settle(closing.elapsed, False)

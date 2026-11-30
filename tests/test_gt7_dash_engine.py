@@ -368,6 +368,19 @@ def t_an_equal_gt7_time_is_the_next_laps_time_too():
         "an unchanged value that does not fit the lap is not its time: %r" % sim.snap()["ref_s"]
 
 
+def t_an_equal_gt7_time_waits_for_the_car_on_track():
+    sim = _Sim()
+    sim.lap_of(95.0)
+    sim.run(90.0)
+    sim.line(90.004)
+    sim.run(90.0)
+    sim.line(90.004)
+    sim.run(3.0)
+    sim.run(1.0, flags=1 | 2)
+    assert abs(sim.snap()["ref_s"] - 90.0) < 1e-6, \
+        "a paused game at the end of the window leaves the measured lap: %r" % sim.snap()["ref_s"]
+
+
 def _assert_reset(s, what):
     for key in ("avg_s", "optimal_s", "delta_s", "ref_s"):
         assert s[key] is None, "%s clears %s: %r" % (what, key, s[key])
