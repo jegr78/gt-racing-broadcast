@@ -3593,6 +3593,22 @@ def t_a_restart_order_on_an_old_revision_is_409_and_keeps_the_other_desks_order(
     finally:
         srv.shutdown()
 
+
+def t_a_recorder_failure_outside_the_pick_is_no_503():
+    srv, post, _setup = _crash_desk()
+
+    def broken(_who):
+        raise RuntimeError("recording unavailable")
+    srv.race_svc.release = broken
+    try:
+        try:
+            st = post("/console/drivers/race/release", "bob")[0]
+        except Exception:  # noqa: BLE001
+            st = None    # the handler dropped the request
+        assert st != 503, "only the pick reports a missing recording as 503"
+    finally:
+        srv.shutdown()
+
 if __name__ == "__main__":
     for name, fn in sorted(globals().items()):
         if name.startswith("t_") and callable(fn):
