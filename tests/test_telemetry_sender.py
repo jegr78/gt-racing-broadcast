@@ -2153,14 +2153,15 @@ def t_units_convert():
                 "\nconsole.log(JSON.stringify([W.speed(27.78, \"kmh\"), W.speed(27.78, \"mph\"),"
                 " W.temp(100, \"f\"), W.temp(100, \"c\"), W.speed(null, \"kmh\"), W.WIDGETS,"
                 " W.lapTime(61.2345), W.lapTime(null), W.lapTime(3723.456), W.delta(-0.004), W.delta(0.07),"
-                " W.delta(-1.234)]));")
+                " W.delta(-1.234), W.clock(2101.6), W.clock(3902)]));")
     if got is None:
         return
     assert got[:4] == ["100", "62", "212", "100"], got
     assert got[4] == "-", "a missing value shows a dash: %r" % got[4]
     assert got[5] == ["rpm", "speed", "position", "gear", "pedals", "tyres", "fuel", "laps", "delta", "trace"], got
     assert got[6:9] == ["1:01.235", "-:--.---", "1:02:03.456"], "lap times as the page shows them: %r" % got[6:9]
-    assert got[9:] == ["0.00", "+0.07", "-1.23"], "deltas as the page shows them: %r" % got[9:]
+    assert got[9:12] == ["0.00", "+0.07", "-1.23"], "deltas as the page shows them: %r" % got[9:12]
+    assert got[12:] == ["35:02", "1:05:02"], "time left as the pages show it: %r" % got[12:]
 
 
 FAKE_DOM = """

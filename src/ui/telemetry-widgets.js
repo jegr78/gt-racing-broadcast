@@ -334,6 +334,6 @@
     }
   }
 
-  window.TelemetryWidgets = {WIDGETS: WIDGETS, LABELS: LABELS, render: render, speed: speed, temp: temp, band: band,
+  window.TelemetryWidgets = {WIDGETS: WIDGETS, LABELS: LABELS, render: render, speed: speed, temp: temp, band: band, clock: clock,
     lapTime: lapTime, delta: delta};
 })();

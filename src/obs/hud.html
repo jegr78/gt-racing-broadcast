@@ -134,7 +134,9 @@
   #tele-fuel-lbl{left:1522px;top:792px}
   #tele-pred{left:1522px;top:737px;font-size:30px;font-weight:700}
   #tele-top{left:1712px;top:737px;font-size:30px;font-weight:700}
-  #tele-fuel{left:1522px;top:809px;font-size:18px}
+  /* Level on top, use and what is left below in smaller rows, inside the column. */
+  #tele-fuel{left:1522px;top:809px;font-size:18px;width:120px;display:block}
+  #tele-fuel .tf-row{display:block;font-size:.65em;line-height:1.15;opacity:.85}
   #tele-avg-lbl{left:1650px;top:792px}
   #tele-avg{left:1650px;top:809px;font-size:18px}
   #tele-dist-lbl{left:1770px;top:792px}
@@ -513,11 +515,16 @@
         } else {
           delta.style.display = "none"; pred.style.display = "none";
         }
-        document.getElementById("tele-fuel").textContent =
-          (num(f.level) ? vol(f.level) : "--") + d.units.fuel +
-          (num(f.per_lap) ? " · " + vol(f.per_lap) + "/lap" : "") +
-          (num(f.laps_left) ? " · " + f.laps_left.toFixed(1) + " laps" : "") +
-          (num(f.time_left_s) ? " · " + TW.lapTime(f.time_left_s) : "");
+        const fuel = document.getElementById("tele-fuel");
+        if (!fuel.tf) {
+          fuel.textContent = "";
+          fuel.tf = [0, 1, 2].map(() => fuel.appendChild(document.createElement("span")));
+          fuel.tf[1].className = fuel.tf[2].className = "tf-row";
+        }
+        fuel.tf[0].textContent = (num(f.level) ? vol(f.level) : "--") + d.units.fuel;
+        fuel.tf[1].textContent = num(f.laps_left) ? f.laps_left.toFixed(1) + " laps" : "";
+        fuel.tf[2].textContent = [num(f.per_lap) ? vol(f.per_lap) + "/lap" : "",
+          num(f.time_left_s) ? TW.clock(f.time_left_s) : ""].filter(Boolean).join(" · ");
         const avg = document.getElementById("tele-avg");
         if (num(s.avg_s)) {
           avg.style.display = ""; avg.textContent = TW.lapTime(s.avg_s);

@@ -326,6 +326,19 @@ def t_the_hud_renders_the_shared_values_with_the_shared_formatters():
         assert legacy not in poll, "no value from the relay's own lap engine: " + legacy
 
 
+def t_the_fuel_line_stays_in_its_column():
+    import re
+    html = _hud()
+    rule = lambda sel: re.search(r"#" + sel + r"\{([^}]*)\}", html).group(1)
+    px = lambda body, key: float(re.search(key + r":(\d+)px", body).group(1))
+    fuel = rule("tele-fuel")
+    assert px(fuel, "left") + px(fuel, "width") <= px(rule("tele-avg"), "left"), \
+        "the fuel value ends before the AVG LAP column"
+    poll = html[html.index("async function pollData"):html.index("async function pollTrace")]
+    assert 'className = "tf-row"' in poll and "TW.clock(f.time_left_s)" in poll, \
+        "the fuel use and what is left go on their own smaller lines"
+
+
 def t_the_hud_keeps_its_overlay_hooks():
     html = _hud()
     for hook in ('class="tw" data-w="fl"', 'class="ta" data-a="rr"', 'id="tele-delta-val"',
