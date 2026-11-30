@@ -799,6 +799,11 @@ class Service:
             except OSError:
                 pass  # dropped again at the next build
 
+    def _saved_crash_waits(self):
+        """Whether a crash saved before a relay restart waits for this track's line."""
+        saved = _read_json(_actions_path_for(self._path)).get("crash")
+        return isinstance(saved, dict) and self._race_pick is not None and saved.get("track") == self._race_pick
+
     def _keep_crash(self, race):
         """Write the crash state after it changed (under the lock); a failed write is
         taken again at the next check."""
@@ -1451,6 +1456,9 @@ class Service:
         top = self._recorded_crash()
         with self._lock:
             race = self._current()
+            if race.crash_state(0.0) is None and self._saved_crash_waits():
+                raise ValueError("the red flag of the relay restart waits for the track's line; "
+                                 "press RED FLAG again once it is back")
             mode = mode or (race.restart_mode if race.red_flagged else league)
             if race.restart_begun():
                 self._crash_question = {"crash": race.crash, "by": str(who)[:80], "at": self._wall(),

@@ -3613,6 +3613,27 @@ def t_a_recorder_failure_outside_the_pick_is_no_503():
     finally:
         srv.shutdown()
 
+def t_a_refused_race_hold_still_raises_the_cover_and_says_why():
+    obs, hdr = _CoverObs(up=False), {"Content-Type": "application/json"}
+    orig_obs, orig_min, g.m._obs_ws, g.m.RED_FLAG_MIN_S = g.m._obs_ws, g.m.RED_FLAG_MIN_S, obs, 0.0
+    srv, port, _path, _hub = _serve()
+
+    def waits(_who, mode=None):
+        raise ValueError("the red flag of the relay restart waits for the track's line")
+    srv.race_svc.red_flag = waits
+    try:
+        st, text, _h = _req(port, f"/console/race-control/red-flag?t={g._tok('dave')}",
+                            json.dumps({"on": True}).encode(), hdr)
+        body = json.loads(text)
+        assert st == 200 and obs.up and body["race"] is None, (st, body)
+        assert body["race_error"] == "the red flag of the relay restart waits for the track's line", body
+        st, text, _h = _req(port, "/drivers/race/red-flag", b"{}", hdr)
+        assert st == 400 and "waits for the track's line" in json.loads(text)["error"], (st, text)
+    finally:
+        g.m._obs_ws, g.m.RED_FLAG_MIN_S = orig_obs, orig_min
+        srv.shutdown()
+
+
 if __name__ == "__main__":
     for name, fn in sorted(globals().items()):
         if name.startswith("t_") and callable(fn):

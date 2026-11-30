@@ -3164,6 +3164,32 @@ def t_the_crash_state_is_written_only_when_it_changes():
         dr._write_json = real
 
 
+def t_a_red_flag_waits_while_a_saved_crash_waits_for_the_line():
+    svc, wall, d, _cars = _crash()
+    svc.tick()
+    _flush(svc)
+    actions = os.path.join(d, dr.ACTIONS)
+    saved = dr._read_json(actions)["crash"]
+    line = [None]
+    later, _w, _d = _crash_service(d=d, offset=2000.0, wall=wall, trace=lambda _i: line[0])
+    later.update({"entry": "A", "conn": "a2", "name": "Max"}, _sample(wall[0] - 2000.0, 10.0, 0))
+    wall[0] += 1.0
+    later.tick()
+    _flush(later)
+    assert _refusal(lambda: later.red_flag("rc:Anna")) == \
+        "the red flag of the relay restart waits for the track's line; press RED FLAG again once it is back", \
+        "a press would overwrite the saved crash"
+    assert dr._read_json(actions)["crash"] == saved and later.standings()["red_flag"] is None
+    line[0] = TRACE
+    wall[0] += dr.LINE_RETRY_S
+    assert later.standings()["red_flag"]["crash"] == 1
+    later.tick()
+    _flush(later)
+    flags = _events(later, "red_flag")
+    assert len(flags) == 1 and flags[0]["released_at"] is None and flags[0]["ended_by"] is None, \
+        f"the crash that came back reopens its event: {flags}"
+
+
 if __name__ == "__main__":
     for name, fn in sorted(globals().items()):
         if name.startswith("t_") and callable(fn):

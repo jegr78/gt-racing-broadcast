@@ -461,10 +461,11 @@ class Recorder:
             last = max((e for e in self._events.values() if e.get("kind") == "red_flag"),
                        key=lambda e: e["id"], default=None)
             if (crash is not None and last is not None and last.get("crash") == crash
-                    and last.get("ended_by") == "release" and last.get("reset_at") is None):
+                    and last.get("ended_by") in ("release", "relay restart") and last.get("reset_at") is None):
                 # The race's own count tells a repeat after the release; without one the press is one.
+                # A crash a relay restart brought back later is no repeat.
                 seen = last.get("race_repeats", 0)
-                more = count - seen if count is not None and count > seen else 1
+                more = count - seen if count is not None and count > seen else int(last["ended_by"] == "release")
                 self._update(last, {"released_at": None, "ended_by": None,
                                     "repeats": last.get("repeats", 0) + more,
                                     **({} if count is None else {"race_repeats": count})})

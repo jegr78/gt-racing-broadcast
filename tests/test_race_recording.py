@@ -1149,6 +1149,23 @@ def t_a_repeat_answered_while_the_flag_is_out_counts():
             h.close()
 
 
+def t_a_crash_a_relay_restart_brings_back_later_reopens_its_event():
+    with tempfile.TemporaryDirectory() as d:
+        h = _Rec(d)
+        try:
+            red = {"mode": "keep", "silent_wall": 990.0, "crash": 1, "repeats": 0}
+            h.rec.observe(_st(rows=[], red_flag=red), {}, 1000.0)
+            rec = h.reopen()
+            rec.observe(_st(rows=[]), {}, 1100.0)                 # the saved crash waits for the line
+            rec.observe(_st(rows=[], red_flag=red), {}, 1110.0)
+            flags = [e for e in rec.status()["events"] if e.get("kind") == "red_flag"]
+            assert len(flags) == 1 and flags[0]["released_at"] is None and flags[0]["ended_by"] is None, \
+                f"the same crash keeps its one event: {flags}"
+            assert flags[0]["repeats"] == 0, f"a relay restart is no repeat: {flags}"
+        finally:
+            h.close()
+
+
 if __name__ == "__main__":
     for name, fn in sorted(globals().items()):
         if name.startswith("t_") and callable(fn):

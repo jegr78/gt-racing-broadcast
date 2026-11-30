@@ -16152,10 +16152,13 @@ def make_handler(relay, panel_path=None, hud_source=None, hud_path=None, assets_
                                 banner = setup_ctl.set_field("racecontrol", "")
                         if on or banner_owned:
                             relay.rc_red_flag_banner = on if not banner.get("error") else banner_owned
-                    race = None
+                    race, race_error = None, None
                     if driver_race_svc is not None:
-                        race = (driver_race_svc.red_flag(who) if on
-                                else driver_race_svc.log(who, "red_flag_cover_down"))
+                        try:
+                            race = (driver_race_svc.red_flag(who) if on
+                                    else driver_race_svc.log(who, "red_flag_cover_down"))
+                        except ValueError as exc:      # cover and banner went up: a red flag either way
+                            race_error = str(exc)
                     LOG.warning("RED FLAG %s by %s (cover %s)", "raised" if on else "lowered",
                                 str(who).replace("\r", "").replace("\n", "")[:60],
                                 "ok" if cover else note)
@@ -16163,7 +16166,8 @@ def make_handler(relay, panel_path=None, hud_source=None, hud_path=None, assets_
                     return self._send({"ok": True, "on": on, "cover": cover,
                                        "note": None if cover else ("cover not changed" if on or owned
                                                                    else "not raised from this desk"),
-                                       "banner": banner.get("error") or "ok", "race": race})
+                                       "banner": banner.get("error") or "ok", "race": race,
+                                       "race_error": race_error})
                 if p == ["telemetry", "probe", "reset"]:
                     if telemetry_probe_obj is None:
                         return self._send({"enabled": False}, 404)
