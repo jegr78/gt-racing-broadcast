@@ -175,7 +175,6 @@ class _Car:
         self.line_s = None         # the finish line's station, from this car's own crossing
         self.entry = None
         self.restart_ready = False # red flag: this car is in the restart lobby
-        self.box_lap = 0           # red flag: its counter when its restart lobby began, for a repeat in the same lobby
         self.retired_exit = None   # red flag: (t, lap, s) of a restart box exit while retired
         self.fuel = self.x = self.z = None
         self.line_t = None         # relay time of the last counter step while counting
@@ -465,9 +464,11 @@ class Race:
             raise CrashChoiceNeeded("the restart has begun: a new crash or the same restart again")
         choice = crash if begun else None
         self._advance(now)
-        boxed = {e.active for e in self._entries.values() if e.waiting}   # already in a restart lobby
+        # A press that keeps the crash leaves the cars in their restart session; any other
+        # restart needs a new GT7 session for every car.
+        boxed = {e.active for e in self._entries.values() if e.waiting} if choice is None else set()
         if choice == "repeat":
-            boxed |= self._repeat()
+            self._repeat()
         elif choice == "new":
             self._red = None
         if self._red is None:
@@ -541,26 +542,25 @@ class Race:
     def _repeat(self):
         """The same restart again: every car sent goes back to its grid row, its run since
         its box exit dropped, and the crash's stoppage and lobby hold again. Its pit stops
-        stay counted. Returns the connections of the cars sent that are still in the
-        restart lobby: one may restart from its box there again."""
+        stay counted."""
         grid = self._grid
-        stay = set()
         for n, out in grid["sent"].items():
             ent = self._entries.get(n)
             if ent is None:
                 continue
-            car = self._cars.get(ent.active)
-            if car is not None:
-                car.box_lap = car.lap or 0
-                stay.add(car.conn)
             self._cut_history(ent, out, keep_t=False)
             ent.distance = grid["rows"][n]["d"]     # the freeze that follows holds it there
             ent.road = ent.pit_at = None            # a stop in the next restart is a new pit lane visit
         grid["sent"] = {}
         grid["rev"] += 1
-        self._reopen_stoppage(grid["red"]["silent_at"])   # a point keeps its pause up to the silence
+        self._reopen_stoppage(grid["red"]["silent_at"])   # the pause before the silence stays
         self._lobby_at = grid["lobby"]
-        return stay
+
+    @staticmethod
+    def _held_from(red):
+        """When the crash stopped the race data: the silence, or the press while the field
+        still sent."""
+        return min(red["silent_at"], red["at"])
 
     def _add_row(self, ent, d):
         """Put `ent` on the grid at raw distance `d`, in the order where its distance puts it."""
@@ -617,8 +617,8 @@ class Race:
             raise ValueError("no red flag is on")
         if not grid["open"]:
             raise ValueError("the restart has begun, the restart point is fixed")
-        if t > red["silent_at"]:
-            raise ValueError("the restart point lies after the lobby went silent")
+        if t > self._held_from(red):
+            raise ValueError("the restart point lies after the lobby went silent or the red flag")
         if self._lobby_at is not None and t < self._lobby_at:
             raise ValueError("the restart point lies before the lobby on air began")
         self._stopped = t                          # the gaps after the restart leave out what followed
@@ -1153,6 +1153,8 @@ class Race:
             car.counting = True                            # moved back: its own laps go on
             _, car.anchor, car.lap0, car.f0, car.line, car.provisional, car.from_line, \
                 car.lap_off = resumed[1]
+        if sample.get("loading"):
+            car.restart_ready = True              # a new GT7 session loads: a restart lobby under the flag
         if sample.get("loading") or sample.get("paused") or self._line is None \
                 or x is None or lap is None:
             car.t = t
@@ -1161,7 +1163,7 @@ class Race:
         active = conn == ent.active
         prev_lap = car.lap
         if prev_lap is not None and lap < prev_lap and self._restarting(ent):
-            car.restart_ready, car.box_lap = True, 0   # the restart lobby after a red flag
+            car.restart_ready = True              # the restart lobby after a red flag
         elif active and prev_lap is not None and lap < prev_lap and ent.finished_at is None \
                 and not self._out(ent):
             car.counting = False                  # a new GT7 session on this console
@@ -1171,6 +1173,10 @@ class Race:
                 ent.held = ent.distance is not None
             else:
                 ent.restart()
+        red = self._red
+        if red is not None and not car.restart_ready and t > self._silent_at:
+            # Still in its session under the flag: the field stops when the host ends it.
+            self._silent_at = red["silent_at"] = self._grid["red"]["silent_at"] = t
         stepped = prev_lap is not None and lap == prev_lap + 1
         # Only a step on track marks the line: GT7 also steps it in the pit lane, in the box
         # or when a session loads.
@@ -1213,7 +1219,7 @@ class Race:
                 car.retired_exit = (t, lap, s)
             return
         if ent.waiting:
-            if car.restart_ready and car.left_box and lap - car.box_lap <= MAX_CHANGE_LAP:
+            if car.restart_ready and car.left_box and lap <= MAX_CHANGE_LAP:
                 self._restart(ent, car, t, lap, s)
             return
         if self.multi_lobby:
