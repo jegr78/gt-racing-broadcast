@@ -2118,11 +2118,13 @@ def t_under_the_red_flag_the_table_follows_the_hand_order():
     assert [r["entry"] for r in rows] == ["C", "B", "A"], f"the table follows Race Control's order: {rows}"
     assert all(r["gap_time_s"] == delays[r["entry"]] for r in rows), \
         f"each row keeps its own delay as its gap: {rows} {delays}"
-    assert [r["interval_time_s"] for r in rows] == [None, None, None], \
-        f"no interval to a car with the longer delay ahead: {rows}"
+    assert [r["interval_time_s"] for r in rows] == \
+        [None, round(delays["C"] - delays["B"], 2), round(delays["B"] - delays["A"], 2)], \
+        f"the interval to a car with the longer delay ahead is the difference: {rows}"
     assert {r["entry"]: r["class_pos"] for r in rows} == {"C": 1, "B": 1, "A": 2}, \
         f"the class places follow the hand order: {rows}"
-    assert all(r["class_interval_time_s"] is None for r in rows), f"the class intervals follow too: {rows}"
+    assert [r["class_interval_time_s"] for r in rows] == [None, None, round(delays["C"] - delays["A"], 2)], \
+        f"the class intervals follow too: {rows}"
     assert after["lap"] == snap["lap"], "the lap counter stays the distance leader's"
 
 
@@ -5885,6 +5887,19 @@ def t_a_sent_car_restored_without_its_box_exit_ends_the_hold():
     new.standings(t)
     assert not new.standings(t)["restart"]["hold"], \
         "A's lap since its box exit cannot be measured after a relay restart: the live gaps return"
+
+
+def t_after_a_hand_swap_the_interval_is_the_difference_to_the_car_shown_ahead():
+    race, _cars, _t0, t = _held()
+    race.set_restart_order(["A", "C", "B"], race._grid["rev"])
+    rows = {r["entry"]: r for r in race.standings(t)["entries"]}
+    delays = {e: p["delay_s"] for e, p in _places(race, t).items()}
+    assert rows["B"]["interval_time_s"] == round(abs(delays["B"] - delays["C"]), 2) > 1.5, \
+        f"B, behind C with the shorter delay, reads the difference: {rows['B']}"
+    race, _cars, t, delays = _hold(hand=["A", "C", "B"])
+    rows = {r["entry"]: r for r in race.standings(t)["entries"]}
+    assert rows["B"]["interval_time_s"] == round(abs(delays["B"] - delays["C"]), 2) > 1.5, \
+        f"in the hold too, never 0.0: {rows['B']}"
 
 
 if __name__ == "__main__":

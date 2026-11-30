@@ -801,7 +801,7 @@ class Race:
     def _hand_order(self, rows, ranked):
         """Under the red flag the held cars take the table slots they hold in Race
         Control's order; an interval to a new neighbour is the difference of the gaps,
-        None when the car ahead has the longer one."""
+        also when the car ahead has the longer one."""
         grid = self._grid
         if (self._red is None and not self._holding()) or grid is None or not grid["hand"] \
                 or self._finishing_at is not None:
@@ -831,7 +831,7 @@ class Race:
                 continue
             for key, by in pairs:
                 a, b = rows[i][by], rows[i - 1][by] if i else None
-                rows[i][key] = None if a is None or b is None or a < b else round(a - b, 2)
+                rows[i][key] = None if a is None or b is None else round(abs(a - b), 2)
 
     @staticmethod
     def _cut_history(ent, t, keep_t=True):
@@ -2310,9 +2310,11 @@ class Race:
         def held(row):
             return row["waiting"] and row["entry"] in delay
 
-        def diff(row, ahead):
+        def diff(row, ahead, interval=False):
             a, b = delay[row["entry"]], delay.get(ahead["entry"])
-            return None if a is None or b is None else round(max(0.0, a - b), 2)
+            if a is None or b is None:
+                return None
+            return round(abs(a - b) if interval else max(0.0, a - b), 2)   # a hand order may put a longer delay ahead
         lead = {}
         for i in range(ranked):
             row = rows[i]
@@ -2321,11 +2323,11 @@ class Race:
                 continue
             mine = delay[row["entry"]]
             row["gap_time_s"] = None if mine is None else round(mine, 2)
-            row["interval_time_s"] = diff(row, rows[i - 1]) if i and held(rows[i - 1]) else None
+            row["interval_time_s"] = diff(row, rows[i - 1], True) if i and held(rows[i - 1]) else None
             if row["class"] is not None:
                 prev = next((r for r in reversed(rows[:i]) if r["class"] == row["class"]), None)
                 row["class_gap_time_s"] = diff(row, lead[row["class"]])
-                row["class_interval_time_s"] = diff(row, prev) if prev is not None and held(prev) else None
+                row["class_interval_time_s"] = diff(row, prev, True) if prev is not None and held(prev) else None
 
     def _restart_view(self):
         grid = self._grid
