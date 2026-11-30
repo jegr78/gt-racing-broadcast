@@ -920,6 +920,10 @@ def t_the_restart_panel_shows_under_the_flag_and_through_the_hold():
     assert [(x["panel"], x["swap"]) for x in got] == [(True, True), (True, False), (True, False), (False, False),
                                                      (False, False)], \
         f"swaps only under the flag with an open order, the panel also through the hold: {got}"
+    with open(os.path.join(ROOT, "src", "console", "driver-desk.js"), encoding="utf-8") as fh:
+        src = fh.read().split("function renderRestart(r) {", 1)[1].split("\n    }\n", 1)[0]
+    assert "restartBox.hidden = !show.panel;" in src and "var open = show.swap;" in src \
+        and "swapRow.hidden = !open;" in src, "the panel and its swap controls follow restartShown"
 
 
 def t_the_restart_point_says_which_moment_holds():
