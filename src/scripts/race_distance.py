@@ -66,7 +66,12 @@ prediction may move a sample a lap.
   the leader had at the flag, and a finished car's gap is measured at that lap count.
 - Red flag (#1113): `red_flag` freezes every entry's distance. In the restart lobby
   (a new connection, or a counter that dropped) each car continues from its anchor
-  when it leaves the box. `keep` is a release staggered by the gaps: every car
+  when it leaves the box. Each lobby crash (`crash`) has one restart grid: every frozen
+  car's raw distance, its release delay behind the grid's leader and whether Race
+  Control confirmed its DC before the press, in the running order at the flag
+  (`restart_places`). A press before any held car counts again keeps the grid; one
+  after is a new crash. The DC flag is data only and moves no car. Anchors and the
+  held cars' gaps read the grid. `keep` is a release staggered by the gaps: every car
   anchors at the leader's frozen distance less its whole laps behind, and its later
   box exit is its gap. `neutralise` anchors every car of a lap at that lap's best
   distance. Gaps leave out the stoppage, from the red flag to the first box exit. A car
@@ -290,6 +295,8 @@ class Race:
         self._ended_est = []        # entries whose estimate their returning data ended
         self._shared_line = None    # the line station a quorum of counting cars agreed on
         self._red_flags = 0
+        self.crash = 0              # the lobby crash the red flag holds; 0 before the first
+        self._grid = None           # the restart grid of the latest crash
         self._silent_at = None      # when the lobby of the open stoppage went silent
         self._lobby_at = None       # when the lobby on air began: its stint switch or restart
 
@@ -347,7 +354,9 @@ class Race:
             elif ent is not None and ent.distance is not None and self._red is not None \
                     and ent.finished_at is None \
                     and (ent.resumed is None or ent.resumed[0] != self._red_flags):   # not restarted yet
-                ent.frozen, ent.waiting = ent.distance, True
+                row = self._grid["rows"].get(entry) or self._add_row(ent, ent.distance)
+                ent.frozen = ent.distance = row["d"]
+                ent.waiting = True
                 out = next((c for c in self._cars.values() if c.entry == entry
                             and c.restart_ready and c.retired_exit is not None), None)
                 car = self._cars.get(ent.active)
@@ -379,6 +388,8 @@ class Race:
         ent.distance = self._raw(car, lap, s)      # at the exit, though the car may have crossed since
         ent.active, ent.waiting, ent.held = car.conn, False, False
         ent.resumed = (self._red_flags, t, ent.distance)
+        if self._grid is not None and ent.entry in self._grid["rows"]:
+            self._grid["sent"][ent.entry] = t
         ent.road = ent.adjust if self._restart_mode == "keep" else None
         if self._stopped is not None:              # the first car out ends the stoppage
             self._close_stoppage(t)
@@ -413,10 +424,12 @@ class Race:
                     self._early_exit(ent, now)
                 ent.halted = None
 
-    def red_flag(self, now, mode, planned_laps=None, planned_row=None):
+    def red_flag(self, now, mode, planned_laps=None, planned_row=None, dc=frozenset(), crash=None):
         """Freeze every entry; each continues from its anchor in the restart lobby. The
         first flag keeps the restart plan: the lobby leader's lap and average lap time
-        and `planned_laps`, the lobby's count then, of schedule row `planned_row`."""
+        and `planned_laps`, the lobby's count then, of schedule row `planned_row`. `dc`
+        are the entries Race Control confirmed as disconnected before this press; a new
+        crash records them on its grid."""
         self._advance(now)
         if self._red is None:
             lead = self._lobby_leader(now)
@@ -433,6 +446,7 @@ class Race:
             self._stopped = max((c.t for c in self._cars.values() if c.t is not None), default=now)
             self._silent_at = self._stopped
         self._red["silent_at"] = self._silent_at    # when the lobby went silent
+        fresh = []
         for ent in self._entries.values():
             if ent.waiting or self._out(ent):
                 continue                           # a second red flag keeps the first anchor
@@ -442,12 +456,88 @@ class Race:
                 ent.frozen, ent.waiting = est["held"] - ent.adjust, True
             elif ent.distance is not None and ent.finished_at is None:
                 ent.frozen, ent.waiting = ent.distance, True
+            if ent.frozen is not None:
+                fresh.append(ent)
             car = self._cars.get(ent.active)
             if car is not None:
                 car.counting = False
         for car in self._cars.values():
             car.restart_ready, car.retired_exit = False, None
             car.lap_ok, car.pending = False, None
+        self._place_grid(fresh, dc)
+        self._red["crash"] = self.crash
+        self._grid["red"] = dict(self._red)
+
+    def _place_grid(self, fresh, dc):
+        """A press while a grid car still waits and none counts again keeps the grid, and
+        the cars frozen now join it; any other press is a new crash, built from every
+        frozen entry."""
+        grid = self._grid
+        rows = grid["rows"] if grid is not None else {}
+        held = any(n in self._entries and n not in self._retired and self._entries[n].waiting
+                   and self._entries[n] not in fresh for n in rows)
+        if not held or any(e.entry in rows and e.entry not in self._retired for e in fresh):
+            self.crash += 1
+            rows = {e.entry: e.frozen for e in self._entries.values() if e.frozen is not None}
+            rows.update({e.entry: e.distance for e in self._entries.values()
+                         if self._out(e) and e.distance is not None})
+            lead = self._grid_lead(rows)
+            self._grid = {"crash": self.crash, "red": None, "point": None, "point_by": None,
+                          "rows": {n: {"d": d, "gap": self._frozen_gap(self._entries[n], lead, d),
+                                       "dc": n in dc} for n, d in rows.items()},
+                          "order": sorted(rows, key=lambda n: (-(rows[n] + self._entries[n].adjust), n)),
+                          "sent": {}, "rev": 1, "open": True, "hold": False}
+            return
+        for ent in fresh:
+            if ent.entry not in grid["rows"]:
+                self._add_row(ent, ent.frozen)
+
+    def _add_row(self, ent, d):
+        """Put `ent` on the grid at raw distance `d`, in the order where its distance puts it."""
+        grid = self._grid
+        lead = self._grid_lead({n: r["d"] for n, r in grid["rows"].items()})
+        grid["rows"][ent.entry] = {"d": d, "gap": self._frozen_gap(ent, lead, d), "dc": False}
+        shown = d + ent.adjust
+        at = next((i for i, n in enumerate(grid["order"])
+                   if n in self._entries and grid["rows"][n]["d"] + self._entries[n].adjust < shown),
+                  len(grid["order"]))
+        grid["order"].insert(at, ent.entry)
+        grid["rev"] += 1
+        return grid["rows"][ent.entry]
+
+    def _grid_lead(self, rows):
+        """The grid's leader for the delays: the furthest car racing with data."""
+        held = [n for n in rows if n in self._entries and n not in self._retired
+                and not self._estimated(self._entries[n])]
+        if not held:
+            return None
+        return self._entries[max(held, key=lambda n: (rows[n] + self._entries[n].adjust, n))]
+
+    def _frozen_gap(self, ent, lead, d):
+        """Seconds `ent` at raw distance `d` was behind where `lead` passed that distance,
+        Race Control's release delay; None outside their histories."""
+        if lead is None:
+            return None
+        if ent is lead:
+            return 0.0
+        mine, theirs = self._time_at(ent, d), self._passed(lead, ent, d + ent.adjust)
+        return None if mine is None or theirs is None else max(0.0, self._racing(mine) - theirs)
+
+    def restart_places(self):
+        """The grid's cars in the restart order, retired cars left out: each with its
+        shown distance, its laps and its own release delay."""
+        if self._grid is None:
+            return []
+        out = []
+        for n in self._grid["order"]:
+            ent, row = self._entries.get(n), self._grid["rows"][n]
+            if ent is None or n in self._retired:
+                continue
+            shown = row["d"] + ent.adjust
+            out.append({"entry": n, "distance_m": round(shown, 1),
+                        "laps": max(0, math.floor(shown / self.length)),
+                        "delay_s": None if row["gap"] is None else round(row["gap"], 2), "dc": row["dc"]})
+        return out
 
     @property
     def red_flagged(self):
@@ -462,6 +552,7 @@ class Race:
         self._restart_mode = mode
         if self._red is not None:
             self._red["mode"] = mode
+            self._grid["red"] = dict(self._red)
 
     def release(self, now):
         """End the red flag mode. An entry whose car is still in the session it raced in
@@ -613,8 +704,10 @@ class Race:
         starts every car from the leader's frozen distance less its whole laps behind,
         since Race Control releases the cars by their gaps. Neutralise levels the cars
         the tower shows on one lap."""
-        frozen = [e.frozen + e.adjust for e in self._entries.values() if e.frozen is not None]
-        own = ent.frozen + ent.adjust
+        rows = self._grid["rows"]
+        frozen = [r["d"] + self._entries[n].adjust for n, r in rows.items()
+                  if n in self._entries and n not in self._retired]
+        own = rows[ent.entry]["d"] + ent.adjust
         if self._restart_mode == "neutralise":
             lap = math.floor(own / self.length)
             level = max(f for f in frozen if math.floor(f / self.length) == lap)
@@ -1448,12 +1541,10 @@ class Race:
                     return max(0.0, self._racing(mine) - theirs)
             reached = self._passed(ahead, ent, ent.distance + ent.adjust)
             return None if reached is None else max(0.0, self._racing(ent.finished_at) - reached)
-        if self._red is not None and ent.waiting and ahead.waiting \
-                and ent.frozen is not None and ahead.frozen is not None:
-            # Held by the red flag: the gap where each was frozen, Race Control's release delay.
-            at = ent.frozen + ent.adjust
-            mine, theirs = self._time_at(ent, ent.frozen), self._passed(ahead, ent, at)
-            return None if mine is None or theirs is None else max(0.0, self._racing(mine) - theirs)
+        if self._red is not None and ent.waiting and ahead.waiting:
+            # Held by the red flag: the difference of their release delays on the grid.
+            mine, theirs = self._delay(ent), self._delay(ahead)
+            return None if mine is None or theirs is None else max(0.0, mine - theirs)
         if ent.waiting or ahead.waiting:
             return None                            # no running time while only one of them is held
         if now is not None and self._quiet(ahead, now) \
@@ -1477,6 +1568,10 @@ class Race:
         if reached is None:
             return self._gap_by_speed(ahead, ent)
         return max(0.0, self._racing(mine_t) - reached)
+
+    def _delay(self, ent):
+        row = self._grid["rows"].get(ent.entry) if self._grid is not None else None
+        return None if row is None else row["gap"]
 
     def _synced(self, ents, now):
         """Each running car's shown distance at one moment: the oldest last sample of
@@ -1742,12 +1837,19 @@ class Race:
                                      default=None) for name in classes}
         red = None if self._red is None else dict(self._red, held_s=round(now - self._red["at"], 1))
         return {"state": self._state(), "line_length_m": self.length, "red_flag": red,
-                "restart_mode": self._restart_mode,
+                "restart_mode": self._restart_mode, "restart": self._restart_view(),
                 "change_window": self._window_until is not None and now <= self._window_until,
                 "fastest": self.fastest,
                 "lap": lap, "lobby_lap": self._lobby_lap(now), "classes": classes, "class_lap": class_lap,
                 "class_counts": class_counts, "class_count": class_count, "class_lobby_lap": class_lobby_lap,
                 "finish_due": self.finish_due(now), "entries": rows}
+
+    def _restart_view(self):
+        grid = self._grid
+        if grid is None:
+            return None
+        return dict({k: grid[k] for k in ("crash", "point", "point_by", "rev", "open", "hold")},
+                    places=self.restart_places())
 
     def _road_order(self, ents, keys):
         """After the flag, cars still running on one ranked lap follow the road: each car

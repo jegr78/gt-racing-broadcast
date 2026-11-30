@@ -1178,6 +1178,28 @@ def t_tick_hands_the_recording_a_red_flag_dated_by_the_silence():
         and flags[0]["last_packet"] is not None, f"the event the desk shows is dated by the silence: {flags}"
 
 
+def t_a_crash_after_a_box_exit_before_the_release_is_its_own_red_flag_event():
+    from test_race_distance import Car, _drive, _new_lobby
+    svc, wall, _d = _recording_service()
+    svc.recording_start("pit")
+    race = svc._current()
+    b, c = Car(race, "B", "b", L - 115), Car(race, "C", "c", L - 215)
+    wall[0] = _drive(race, [b, c], [50, 50], wall[0], 90)          # the formation lap, then racing
+    svc.red_flag("rc:Anna")
+    svc.tick()
+    for car in (b, c):
+        _new_lobby(car, L - 15)
+    wall[0] = _drive(race, [b, c], [None, None], wall[0], 3)
+    b.box = False
+    wall[0] = _drive(race, [b, c], [40, None], wall[0], 5)
+    svc.red_flag("rc:Anna")
+    svc.tick()
+    flags = sorted((e for e in svc.recording_status()["events"] if e.get("kind") == "red_flag"),
+                   key=lambda e: e["id"])
+    assert [e.get("crash") for e in flags] == [1, 2] and flags[0].get("ended_by") == "new crash", \
+        f"the second crash opens its own event: {flags}"
+
+
 def t_under_the_red_flag_a_confirmed_dc_keeps_its_label():
     svc, wall, _d = _recording_service()
     svc.recording_start("pit")
