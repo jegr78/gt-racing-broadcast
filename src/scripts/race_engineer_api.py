@@ -177,9 +177,11 @@ def selector(value):
 
 
 class Service:
-    def __init__(self, live, packets=None):
+    def __init__(self, live, packets=None, telemetry=None):
         self.live = live
         self._packets = packets  # the relay's live GT7 packet counters, None for a replayed recording
+        # gt7_telemetry.TelemetryStore: the shared dashboard engine the HUD also shows.
+        self._telemetry = telemetry
         self._lock = threading.Lock()
         self._queue = queue.Queue(maxsize=16)
         self._cache = collections.OrderedDict()
@@ -198,7 +200,14 @@ class Service:
         packets = self._packets() if self._packets else None
         if packets is not None:
             result["packets"] = packets
+        result["dash"] = self._telemetry.dash() if self._telemetry is not None else None
         return result
+
+    def trace(self, since):
+        """The shared engine's throttle/brake samples newer than `since`, newest last."""
+        samples = self._telemetry.trace() if self._telemetry is not None else []
+        return dict(version=1, generation=self.live.generation,
+                    samples=[s for s in samples if since is None or s["t"] > since])
 
     def history(self, since):
         result = self.live.history(since)
@@ -393,7 +402,7 @@ class Service:
             since = query.get("since", [None])[0]
             if since is not None and not re.fullmatch(r"[0-9]{1,12}(?:\.[0-9]{1,6})?", since):
                 raise AccessError("invalid_query", "Invalid trace time")
-            return self.live.inputs(float(since) if since is not None else None)
+            return self.trace(float(since) if since is not None else None)
         if route == "history":
             since = query.get("since", [None])[0]
             if since is not None and not re.fullmatch(r"[0-9]{1,16}", since):

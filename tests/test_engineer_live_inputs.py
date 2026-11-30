@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
-"""The Race Engineer desk's throttle/brake trace: a short, decimated input history
-kept by the live store and served read-only through the gated `trace` route.
+"""The Race Engineer desk's throttle/brake trace: the shared dashboard engine's samples,
+the HUD's trace, served read-only through the gated `trace` route.
 Run: python3 tests/test_engineer_live_inputs.py"""
 import sys
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'src/scripts'))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import console_policy
+import gt7_dash_engine
 import gt7_telemetry as tm
 import race_engineer_api as api
 import race_engineer_live as live
@@ -14,43 +15,53 @@ from race_engineer_access import AccessError
 from test_gt7_laps import _pkt
 
 
-def _drive(store, clock, seconds, start=100.0):
+def _drive(telemetry, seconds):
     base = tm.parse_packet(_pkt(1, 30, 0))
     for i in range(int(seconds * 60)):              # GT7 sends 60 packets per second
-        clock[0] = start + i / 60
-        store.put(base._replace(throttle=255 if i % 2 else 0, brake=51), 1000 + i / 60)
-    assert store.flush(10), 'worker did not drain accepted input'
+        telemetry.update(base._replace(throttle=255 if i % 2 else 0, brake=51), 1000 + i / 60)
+    assert telemetry.engineer.flush(10), 'worker did not drain accepted input'
 
 
-def t_input_trace_is_decimated_windowed_and_scaled():
-    clock = [0.0]
-    with live.Store(lambda: True, clock=lambda: clock[0], queue_max=4096) as store:
-        _drive(store, clock, 10)
-        samples = store.inputs()['samples']
-        span = samples[-1]['t'] - samples[0]['t']
-        assert live.INPUT_TRACE_S - .2 <= span <= live.INPUT_TRACE_S, span
-        assert 28 <= len(samples) / span <= 31, 'about 30 samples per second like the HUD'
-        assert all(0 <= s['throttle'] <= 1 and s['brake'] == .2 for s in samples)
-        assert set(samples[0]) == {'t', 'throttle', 'brake'}
+def _stores():
+    store = live.Store(lambda: True, queue_max=4096)
+    return store, tm.TelemetryStore(engineer=store, dash=gt7_dash_engine)
 
 
-def t_input_trace_since_returns_only_newer_samples():
-    clock = [0.0]
-    with live.Store(lambda: True, clock=lambda: clock[0], queue_max=4096) as store:
-        _drive(store, clock, 2)
-        samples = store.inputs()['samples']
-        assert store.inputs(since=samples[-5]['t'])['samples'] == samples[-4:]
-        assert store.inputs(since=samples[-1]['t'])['samples'] == []
+def t_the_trace_is_the_huds():
+    store, telemetry = _stores()
+    with store:
+        _drive(telemetry, 10)
+        service = api.Service(store, telemetry=telemetry)
+        try:
+            samples = service.request('trace', {}, None)['samples']
+            assert samples == telemetry.trace(), 'the desk draws the samples the HUD draws'
+            assert samples[-1]['t'] - samples[0]['t'] > 4.9 and set(samples[0]) == {'t', 'throttle', 'brake'}
+            assert all(0 <= s['throttle'] <= 1 and s['brake'] == .2 for s in samples)
+        finally:
+            service.close()
 
 
-def t_input_trace_clears_with_the_generation():
-    clock, enabled = [0.0], [True]
-    with live.Store(lambda: enabled[0], clock=lambda: clock[0], queue_max=4096) as store:
-        _drive(store, clock, 1)
-        assert store.inputs()['samples']
-        enabled[0] = False
-        store.refresh_enabled()
-        assert store.inputs()['samples'] == [], 'a disabled or restarted source keeps no inputs'
+def t_without_the_shared_engine_the_trace_is_empty():
+    with live.Store(lambda: True) as store:
+        service = api.Service(store)
+        try:
+            assert service.request('trace', {}, None)['samples'] == [], 'no engine, no samples'
+            assert service.snapshot()['dash'] is None, 'no engine, no live values'
+        finally:
+            service.close()
+
+
+def t_a_replay_start_clears_the_trace():
+    store, telemetry = _stores()
+    with store:
+        _drive(telemetry, 1)
+        service = api.Service(store, telemetry=telemetry)
+        try:
+            assert service.request('trace', {}, None)['samples']
+            telemetry.reset_analysis({'active': True})
+            assert service.request('trace', {}, None)['samples'] == [], 'a replay starts without inputs'
+        finally:
+            service.close()
 
 
 def t_trace_route_is_engineer_gated_and_validates_since():
@@ -58,10 +69,10 @@ def t_trace_route_is_engineer_gated_and_validates_since():
     assert allowed == console_policy.ALLOW
     assert console_policy.decide(set(), ['race-engineer', 'trace']) != console_policy.ALLOW
     assert 'trace' in api.ROUTES
-    clock = [0.0]
-    with live.Store(lambda: True, clock=lambda: clock[0], queue_max=4096) as store:
-        _drive(store, clock, 1)
-        service = api.Service(store)
+    store, telemetry = _stores()
+    with store:
+        _drive(telemetry, 1)
+        service = api.Service(store, telemetry=telemetry)
         try:
             full = service.request('trace', {}, None)
             assert full['samples'] and full['generation'] == store.generation and full['version'] == 1

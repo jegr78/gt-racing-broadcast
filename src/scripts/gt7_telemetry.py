@@ -69,7 +69,7 @@ FLAG_ON_TRACK = 1 << 0
 FLAG_PAUSED = 1 << 1
 FLAG_LOADING = 1 << 2   # loading / processing (menu / replay transitions)
 
-TRACE_MIN_DT = 1.0 / 30      # input trace decimation (60 Hz -> ~30 Hz), race_engineer_live
+TRACE_MIN_DT = 1.0 / 30      # trace route decimation (60 Hz -> ~30 Hz) for the HUD and the Engineer desk
 
 # A lap only becomes a completed/reference lap if it was opened AT a lap-change
 # edge (not the first accumulator, which starts mid-lap when the relay connects
@@ -903,13 +903,7 @@ class TelemetryStore:
             dash = self._dash.snapshot() if self._dash is not None else None
             source = self._source
         out = format_snapshot(snap, self._units)
-        if dash is not None:
-            del dash["trace"]
-            dash["tyre_bands"] = list(self._thresholds)
-            for key in ("now", "avg"):
-                dash["tyre_band_" + key] = [self._dash_mod.band(t, self._thresholds)
-                                            for t in dash["tyre_" + key]]
-        out["dash"] = dash
+        out["dash"] = self._shape_dash(dash)
         out["replay"] = self.replay.status() if self.replay else {"active": False}
         out["replay_marker"] = self._replay_marker
         out["source"] = source
@@ -918,6 +912,29 @@ class TelemetryStore:
         out["track"] = self.track()
         out["packets"] = self.packet_stats()
         return out
+
+    def dash(self):
+        """The shared dashboard engine's values as /telemetry/data carries them, or None."""
+        if self.replay is not None:
+            with self.replay._lock:
+                return self._dash_now()
+        return self._dash_now()
+
+    def _dash_now(self):
+        with self._lock:
+            dash = self._dash.snapshot() if self._dash is not None else None
+        return self._shape_dash(dash)
+
+    def _shape_dash(self, dash):
+        """Without the trace, which has its own route, and with the league's tyre bands."""
+        if dash is None:
+            return None
+        del dash["trace"]
+        dash["tyre_bands"] = list(self._thresholds)
+        for key in ("now", "avg"):
+            dash["tyre_band_" + key] = [self._dash_mod.band(t, self._thresholds)
+                                        for t in dash["tyre_" + key]]
+        return dash
 
     def _lookup_car(self, car_id):
         return self._cars.lookup(car_id) if self._cars is not None else None

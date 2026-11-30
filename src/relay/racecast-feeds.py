@@ -14516,6 +14516,9 @@ def make_handler(relay, panel_path=None, hud_source=None, hud_path=None, assets_
             if urlparse(self.path).path in ("/track-map.js", "/console/track-map.js"):
                 # Public static code of the overlay and both desks; the line route stays gated.
                 return self._send_file(track_map_script, "application/javascript; charset=utf-8")
+            if urlparse(self.path).path == "/console/telemetry-widgets.js":
+                # Public static code of the HUD, the Engineer desk and the sender dashboard.
+                return self._send_file(telemetry_widgets_script, "application/javascript; charset=utf-8")
             if urlparse(self.path).path in ("/driver-radio-ui.js", "/console/driver-radio-ui.js"):
                 # Public static code only; every data/control route remains authenticated.
                 return self._send_file(os.path.join(radio_page_dir, "driver-radio.js"), "application/javascript; charset=utf-8")
@@ -16642,7 +16645,7 @@ def engineer_live_for(access, telemetry, rec_dir, runtime_base, bundled):
         recording_source=recording_path,
         context_source=lambda: gt7_context.Store.prepared(rec_dir).read(),
     )
-    store.api = race_engineer_api.Service(store, packets=telemetry.packet_stats)
+    store.api = race_engineer_api.Service(store, packets=telemetry.packet_stats, telemetry=telemetry)
     store.radio_link = driver_radio_recording.Link(rec_dir, recording_path)
     telemetry.engineer = store
     telemetry.data_listeners.append(store.reload_data)

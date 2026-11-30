@@ -131,7 +131,7 @@ async def main():
                         assert re.search(r'\d+ diagnostic mini-sectors',card['text']), f'section card lacked its mini-sector count: {card}'
                         if card['expected']:
                             assert card['expected'] in card['text'] and 'Not yet driven' not in card['text'], f'section progress was not distinguished: {card}'
-                    assert re.fullmatch(r'Against (best|pinned|your pick) · Lap \d+ · through \d+ m', measured['deltaReference']), f'live delta lacked its reference distance: {json.dumps(measured)}'
+                    assert re.fullmatch(r'Against the fastest clean lap · \d+:\d\d\.\d{3}', measured['deltaReference']), f'live delta lacked its reference lap: {json.dumps(measured)}'
                     assert re.fullmatch(r'Lap \d+ · this session',await page.locator('#best + small').inner_text()), 'best lap lacked its lap number'
                     assert await page.locator('#larger-sectors [data-section]').count() == 3, 'reviewed sections were not grouped'
                     detail=page.locator('#larger-sectors [data-section]').first.locator('details')
@@ -200,19 +200,20 @@ async def main():
                 await page.evaluate('() => {state.pair={...state.savedLayoutPair,compatible:false,delta:[]};render();}')
                 assert 'outside the comparable pool' in await page.locator('#selection-summary').inner_text(), 'incompatible selection claimed a usable comparison'
                 await page.evaluate('() => {state.pair=state.savedLayoutPair;state.detail=state.savedLayoutDetail;render();}')
-                await page.evaluate('() => showDelta(-.25)')
+                show=lambda d: page.evaluate('(d) => instruments({...state.snapshot,dash:{...state.snapshot.dash,delta_s:d}})', d)
+                await show(-.25)
                 assert 'gain' in (await page.locator('#delta').get_attribute('class') or '') and 'loss' not in (await page.locator('#delta').get_attribute('class') or ''), 'negative delta lost gain emphasis'
-                await page.evaluate('() => showDelta(.25)')
-                assert await page.locator('#delta').inner_text() == '+0.250', 'positive delta relied on color alone'
+                await show(.25)
+                assert await page.locator('#delta').inner_text() == '+0.25', 'positive delta relied on color alone'
                 signed=await page.evaluate('() => {const td=document.createElement("td");cellValue(td,.5,false,"N/A",true);return td.textContent;}')
                 assert signed == '+0.500', 'positive sector difference relied on color alone'
                 assert 'loss' in (await page.locator('#delta').get_attribute('class') or '') and 'gain' not in (await page.locator('#delta').get_attribute('class') or ''), 'positive delta retained the previous gain'
-                await page.evaluate('() => showDelta(0)')
-                assert await page.locator('#delta').inner_text() == '0.000' and not (await page.locator('#delta').get_attribute('class') or ''), 'zero delta retained a gain or loss'
+                await show(0)
+                assert await page.locator('#delta').inner_text() == '0.00' and not (await page.locator('#delta').get_attribute('class') or ''), 'zero delta retained a gain or loss'
                 for invalid in ('Infinity','-Infinity'):
-                    await page.evaluate('() => showDelta('+invalid+')')
+                    await page.evaluate('() => instruments({...state.snapshot,dash:{...state.snapshot.dash,delta_s:'+invalid+'}})')
                     assert await page.locator('#delta').inner_text() == 'N/A' and not (await page.locator('#delta').get_attribute('class') or ''), 'nonfinite delta claimed a gain or loss'
-                await page.evaluate('() => showDelta(null)')
+                await show(None)
                 assert await page.locator('#delta').inner_text() == 'N/A' and not (await page.locator('#delta').get_attribute('class') or ''), 'missing delta retained gain/loss emphasis'
                 observed=await page.evaluate('() => state.detail.trace.at(-1).d')
                 ahead=await page.evaluate('(d) => (state.detail.corner_metrics||[]).filter(c=>c.apex_m>d).map(c=>"T"+c.number)',observed)
@@ -236,7 +237,7 @@ async def main():
                 assert all(await page.locator('[data-unit-for]').evaluate_all('(nodes)=>nodes.map(n=>n.hidden)')), 'units stayed beside unavailable values'
                 assert [await page.locator(t).inner_text() for t in ('#tyres-front','#tyres-rear')] == ['N/A','N/A'], 'unavailable tyre pairs repeated the placeholder'
                 assert (await page.locator('#source-state').inner_text()).startswith('N/A · track recognition data not loaded'), 'missing recognition data was not named'
-                await page.evaluate('() => instruments({instruments:{speed_kmh:120,rpm:5000,throttle:40,brake:0,tyres_c:[80,null,null,null]},current:{lap:3,track:null,car:"Car"},track_recognition:true})')
+                await page.evaluate('() => instruments({instruments:{},dash:{speed_mps:120/3.6,rpm:5000,throttle:.4,brake:0,tyre_now:[80,null,null,null],tyre_bands:[70,85,95]},current:{lap:3,track:null,car:"Car"},track_recognition:true})')
                 assert not any(await page.locator('[data-unit-for]').evaluate_all('(nodes)=>nodes.map(n=>n.hidden)')), 'units were hidden beside measured values'
                 assert await page.locator('#tyres-front').inner_text() == '80 / N/A', 'a partly measured tyre pair lost its value'
                 assert (await page.locator('#source-state').inner_text()).startswith('N/A · Car'), 'recognisable data still blamed the track data'

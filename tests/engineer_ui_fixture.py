@@ -64,6 +64,19 @@ class Fixture(Base):
         ctx.update(crew_read=crew_read,crew_write=crew_write)
         return ctx
 
+    def _feed_live(self):
+        """The recording through the relay's telemetry store, with GT7's best lap time."""
+        import gt7_recording
+        self.live.refresh_enabled()
+        best = -1
+        for wall, _kind, plain in gt7_recording.Recording(self.live_path).packets():
+            pkt = gate.m.gt7_telemetry.parse_packet(plain)
+            if pkt.last_ms > 0:
+                best = pkt.last_ms if best < 0 else min(best, pkt.last_ms)
+            self.telemetry.update(pkt._replace(best_ms=best), wall)
+        self.live_best = best   # a later packet without it would start a new GT7 session
+        assert self.live.flush(10), 'worker did not drain accepted input'
+
     def console(self, with_live=False, solo=False, event_notes_source=None, event_documents_source=None):
         m=gate.m
         relay=m.Relay(gate._FakeSource([],[]),[53001,53002],str(self.root),solo=solo)
@@ -75,16 +88,16 @@ class Fixture(Base):
         if with_live:
             import race_engineer_live as live
             import race_engineer_api as api
-            from test_race_engineer_live import FakeTracks, FakeCars, feed, write_circle_recording
+            from test_race_engineer_live import FakeTracks, FakeCars, write_circle_recording
             path = write_circle_recording(str(self.root/self.profile/'telemetry-recordings'))
             self.live_clock = 10.0
             self.live = live.Store(lambda: self.access().read()['enabled'], tracks=FakeTracks(), cars=FakeCars(),
                 runtime_base=str(self.root), queue_max=4096, clock=lambda: self.live_clock,
                 context_source=lambda: gate.m.gt7_context.Store.prepared(str(self.root/self.profile/'telemetry-recordings')).read())
-            self.live.api = api.Service(self.live)
-            self.live_path = path
-            self.feed_live = lambda: (self.live.refresh_enabled(), feed(self.live, self.live_path))
             telemetry = gate.m.gt7_telemetry.TelemetryStore(engineer=self.live, dash=gate.m.gt7_dash_engine)
+            self.live.api = api.Service(self.live, telemetry=telemetry)
+            self.live_path = path
+            self.feed_live = self._feed_live
         self.telemetry = telemetry
         self.console_access = self.access()
         handler=m.make_handler(relay, panel_path=str(Path(gate.ROOT)/"src/director/director-panel.html"),

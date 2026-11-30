@@ -100,71 +100,74 @@ def _fixed(v, digits):
     return ("-" if v < 0 and q != 0 else "") + str(q)
 
 
+def _round(v):
+    """JavaScript's Math.round."""
+    return int(math.floor(v + 0.5))
+
+
+def _finite(v):
+    return isinstance(v, (int, float)) and math.isfinite(v)
+
+
 def _lap_time(s):
-    if s is None or not math.isfinite(s) or s < 0:
+    """TelemetryWidgets.lapTime, N/A for a missing value."""
+    if not _finite(s) or s <= 0:
         return "N/A"
-    ms = int(math.floor(s * 1000 + 0.5))
+    ms = _round(s * 1000)
     return "%d:%02d.%03d" % (ms // 60000, ms // 1000 % 60, ms % 1000)
 
 
-def _duration(s):
-    t = int(math.floor(s + 0.5))
+def _clock(s):
+    t = _round(s)
     h, m, x = t // 3600, t // 60 % 60, t % 60
     return "%d:%02d:%02d" % (h, m, x) if h else "%d:%02d" % (m, x)
 
 
-def _num(v, digits=1):
-    return _fixed(v, digits) if isinstance(v, (int, float)) and math.isfinite(v) else "N/A"
+def _delta(s):
+    if not _finite(s):
+        return "N/A"
+    if abs(s) < 0.005:
+        return "0.00"
+    return ("+" if s > 0 else "-") + _fixed(abs(s), 2)
 
 
-def _signed(v, digits=3):
-    return ("+" if v is not None and math.isfinite(v) and v > 0 else "") + _num(v, digits)
+def _band(c, limits):
+    shown = _round(c)
+    return "cold" if shown < limits[0] else "optimal" if shown <= limits[1] else "hot" if shown <= limits[2] else "critical"
 
 
-def _live_delta(service, snap):
-    """The compare delta race-engineer.html shows for the live lap against its best lap A."""
-    best, current = snap["best_id"], snap["current"]
-    if not best or not current:
-        return None, None
-    service.compare(best, current["id"], lambda _id: None)
-    service._queue.join()
-    result = service.compare(best, current["id"], lambda _id: None)
-    assert result["state"] == "ready", result["state"]
-    last = result["delta"][-1] if result["compatible"] and result["delta"] else None
-    return (last["delta"] if last else None), (result.get("a") or {}).get("time_s")
+def _num(v, fn):
+    return fn(v) if _finite(v) else "N/A"
 
 
 def shown(telemetry):
-    """What the desk's live widgets show, as text (race-engineer.html's instruments and showDelta)."""
+    """What the desk's live widgets show, as text (race-engineer.html's instruments)."""
     engineer = telemetry.engineer
     assert engineer.flush(10), "the analysis worker did not drain"
     engineer._publish()
-    service = engineer.api
-    snap = service.snapshot()
+    snap = engineer.api.snapshot()
     json.dumps(snap, allow_nan=False)
-    v = snap["instruments"]
-    delta, ref_s = _live_delta(service, snap)
-    avg, fuel = snap["fuel_avg_l"], v.get("fuel_l")
-    left = fuel / avg if avg and fuel is not None else None
-    tyres = v.get("tyres_c") or []
-    current = snap["current"] or {}
+    d = snap["dash"]
+    f = d["fuel"]
+    tyres = [_num(t, lambda c: "%d %s" % (_round(c), _band(c, d["tyre_bands"]))) for t in d["tyre_now"]]
     return {
-        "lap": _lap_time(current.get("elapsed_s")),
-        "predicted": _lap_time(ref_s + delta) if delta is not None and ref_s is not None else "N/A",
-        "delta": _signed(delta),
-        "best": _lap_time(snap["best_s"]),
-        "fuel_avg": _num(avg, 2),
-        "laps_left": "N/A" if left is None else "~ %s laps left" % _num(left, 1),
-        "time_left": "N/A" if left is None or snap["lap_avg_s"] is None
-        else "~ %s time left" % _duration(left * snap["lap_avg_s"]),
-        "fuel": _num(fuel, 1),
-        "tyres": ["%s / %s" % (_num(tyres[0], 0), _num(tyres[1], 0)),
-                  "%s / %s" % (_num(tyres[2], 0), _num(tyres[3], 0))],
-        "speed": _num(v.get("speed_kmh"), 0),
-        "gear": _num(v.get("gear"), 0),
-        "rpm": _num(v.get("rpm"), 0),
-        "throttle": _num(v.get("throttle"), 0),
-        "brake": _num(v.get("brake"), 0),
+        "lap": _lap_time(d["lap_clock_s"]),
+        "predicted": _lap_time(d["predicted_s"]),
+        "delta": _delta(d["delta_s"]),
+        "trend": d["delta_trend"] if _finite(d["delta_s"]) else None,
+        "reference": _lap_time(d["ref_s"]),
+        "best": _lap_time(d["best_s"]),
+        "fuel_avg": _num(f["per_lap"], lambda v: _fixed(v, 2)),
+        "laps_left": _num(f["laps_left"], lambda v: "~ %s laps left" % _fixed(v, 1)) if _finite(f["per_lap"])
+        else "No clean lap with fuel use",
+        "time_left": _num(f["time_left_s"], lambda v: "~ %s time left" % _clock(v)),
+        "fuel": _num(f["level"], lambda v: _fixed(v, 1)),
+        "tyres": ["%s / %s" % (tyres[0], tyres[1]), "%s / %s" % (tyres[2], tyres[3])],
+        "speed": _num(d["speed_mps"], lambda v: str(_round(max(0.0, v) * 3.6))),
+        "gear": _num(d["gear"], lambda g: "N" if g == 0 else str(g)),
+        "rpm": _num(d["rpm"], lambda v: str(_round(v))),
+        "throttle": _num(d["throttle"], lambda v: str(_round(min(1.0, max(0.0, v)) * 100))),
+        "brake": _num(d["brake"], lambda v: str(_round(min(1.0, max(0.0, v)) * 100))),
     }
 
 
@@ -184,7 +187,7 @@ def _session(runtime):
     engineer = live.Store(lambda: True, tracks=FakeTracks(), cars=FakeCars(), runtime_base=runtime,
                           queue_max=8192, clock=lambda: car.now() - 1_699_999_000.0)
     st = tm.TelemetryStore(units="metric", thresholds=(70, 85, 95), engineer=engineer, dash=de)
-    engineer.api = api.Service(engineer)
+    engineer.api = api.Service(engineer, telemetry=st)
     car.store = st
     marks = {}
     try:
@@ -224,11 +227,11 @@ def _all_marks():
 
 
 EXPECTED = {
-    "mid lap after two clean laps": {"lap": "0:07.950", "predicted": "0:19.402", "delta": "-0.118", "best": "0:19.520", "fuel_avg": "0.88", "laps_left": "~ 64.5 laps left", "time_left": "~ 21:15 time left", "fuel": "57.0", "tyres": ["80 / 81", "82 / 83"], "speed": "187", "gear": "4", "rpm": "7120", "throttle": "100", "brake": "0"},
-    "after a lap over 110 %": {"lap": "0:03.950", "predicted": "0:19.376", "delta": "+0.126", "best": "0:19.250", "fuel_avg": "0.96", "laps_left": "~ 57.3 laps left", "time_left": "~ 19:32 time left", "fuel": "55.0", "tyres": ["80 / 81", "82 / 83"], "speed": "180", "gear": "4", "rpm": "7000", "throttle": "100", "brake": "0"},
-    "after the pit, the out lap and an equal lap": {"lap": "0:04.950", "predicted": "0:19.413", "delta": "+0.163", "best": "0:19.250", "fuel_avg": "0.97", "laps_left": "~ 74.1 laps left", "time_left": "~ 25:00 time left", "fuel": "71.9", "tyres": ["80 / 81", "82 / 83"], "speed": "180", "gear": "4", "rpm": "7000", "throttle": "100", "brake": "0"},
-    "end, losing time": {"lap": "0:09.950", "predicted": "0:19.882", "delta": "+0.632", "best": "0:19.250", "fuel_avg": "0.97", "laps_left": "~ 73.8 laps left", "time_left": "~ 24:54 time left", "fuel": "71.7", "tyres": ["70 / 95", "85 / 60"], "speed": "169", "gear": "4", "rpm": "6820", "throttle": "100", "brake": "0"},
-    "trace": [121, 6.0, 1.0, 0.0],
+    "mid lap after two clean laps": {"lap": "0:08.000", "predicted": "0:19.400", "delta": "-0.12", "trend": "down", "reference": "0:19.520", "best": "0:19.520", "fuel_avg": "0.95", "laps_left": "~ 59.9 laps left", "time_left": "~ 19:45 time left", "fuel": "57.0", "tyres": ["80 optimal / 81 optimal", "82 optimal / 83 optimal"], "speed": "187", "gear": "4", "rpm": "7120", "throttle": "100", "brake": "0"},
+    "after a lap over 110 %": {"lap": "0:04.000", "predicted": "0:19.404", "delta": "+0.15", "trend": "up", "reference": "0:19.250", "best": "0:19.250", "fuel_avg": "0.95", "laps_left": "~ 57.6 laps left", "time_left": "~ 18:49 time left", "fuel": "55.0", "tyres": ["80 optimal / 81 optimal", "82 optimal / 83 optimal"], "speed": "180", "gear": "4", "rpm": "7000", "throttle": "100", "brake": "0"},
+    "after the pit, the out lap and an equal lap": {"lap": "0:05.000", "predicted": "0:19.442", "delta": "+0.19", "trend": "up", "reference": "0:19.250", "best": "0:19.250", "fuel_avg": "0.97", "laps_left": "~ 74.5 laps left", "time_left": "~ 24:24 time left", "fuel": "71.9", "tyres": ["80 optimal / 81 optimal", "82 optimal / 83 optimal"], "speed": "180", "gear": "4", "rpm": "7000", "throttle": "100", "brake": "0"},
+    "end, losing time": {"lap": "0:10.000", "predicted": "0:19.923", "delta": "+0.67", "trend": "up", "reference": "0:19.250", "best": "0:19.250", "fuel_avg": "0.97", "laps_left": "~ 74.2 laps left", "time_left": "~ 24:19 time left", "fuel": "71.7", "tyres": ["70 optimal / 95 hot", "85 optimal / 60 cold"], "speed": "169", "gear": "4", "rpm": "6820", "throttle": "100", "brake": "0"},
+    "trace": [101, 5.0, 1.0, 0.0],
 }
 
 
@@ -237,6 +240,60 @@ def t_desk_values_over_a_session():
     assert set(marks) == set(EXPECTED), sorted(marks)
     for name, want in EXPECTED.items():
         assert marks[name] == want, "%s: %r != %r" % (name, marks[name], want)
+
+
+def t_the_desk_snapshot_carries_the_huds_values():
+    with tempfile.TemporaryDirectory() as runtime:
+        engineer = live.Store(lambda: True, tracks=FakeTracks(), cars=FakeCars(), runtime_base=runtime)
+        st = tm.TelemetryStore(engineer=engineer, dash=de)
+        engineer.api = api.Service(engineer, telemetry=st)
+        try:
+            car = Drive(st)
+            car.run(10.0, 50.0, 0.05)
+            car.line(20.2)
+            car.lap_of(20.0)
+            car.run(3.0, 50.0, 0.05)
+            assert engineer.flush(10)
+            hud = st.data()["dash"]
+            assert hud["delta_s"] is not None and engineer.api.snapshot()["dash"] == hud, \
+                "the desk shows the HUD's numbers from the same engine"
+        finally:
+            engineer.api.close()
+            engineer.close()
+
+
+def _page():
+    with open(os.path.join(ROOT, "src", "console", "race-engineer.html"), encoding="utf-8") as fh:
+        return fh.read()
+
+
+def t_the_relay_serves_the_shared_widgets_under_console():
+    import test_console_gate as gate
+    srv = gate._serve()
+    try:
+        code, body = gate._get(srv.server_address[1], "/console/telemetry-widgets.js")
+    finally:
+        srv.shutdown()
+    assert code == 200 and "TelemetryWidgets" in body, "public static code, like track-map.js: %r" % ((code, body[:200]),)
+    assert '<script src="__RC_API_BASE__/telemetry-widgets.js"></script>' in _page(), "the desk loads the shared widgets"
+
+
+def t_the_desk_formats_with_the_shared_widgets():
+    page = _page()
+    body = page[page.index("\nfunction instruments(snap)"):page.index("\nfunction age()")]
+    for call in ("snap.dash", "TW.speed(", "TW?.lapTime", "TW?.delta", "TW.clock(", "TW.temp(", "TW.band("):
+        assert call in body, "the desk formats the shared engine's values: " + call
+    for legacy in ("v.speed_kmh", "v.rpm", "v.gear", "v.fuel_l", "v.tyres_c", "snap.fuel_avg_l", "snap.lap_avg_s",
+                   "snap.best_s", "current?.elapsed_s"):
+        assert legacy not in body, "no live value from the analysis store: " + legacy
+
+
+def t_the_desk_keeps_its_hooks():
+    page = _page()
+    for hook in ('id="lap-time"', 'id="predicted"', 'id="delta"', 'id="delta-trend"', 'id="best"', 'id="fuel-avg"',
+                 'id="fuel"', 'id="tyres-front"', 'id="tyres-rear"', 'id="speed"', 'id="gear"', 'id="rpm"',
+                 'id="throttle"', 'id="brake"', 'id="input-trace"', ".trend.up", ".trend.down", ".gain{", ".loss{"):
+        assert hook in page, "the desk's layout and colours target " + hook
 
 
 if __name__ == "__main__":

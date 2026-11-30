@@ -271,7 +271,7 @@ def t_http_current_access_reference_revoke_and_query_boundaries():
                 except urllib.error.HTTPError as response:
                     return response.code, json.load(response)
             try:
-                status, snap = request('snapshot'); assert status == 200 and snap['instruments']['rpm'] == 7000
+                status, snap = request('snapshot'); assert status == 200 and snap['instruments']['throttle'] == 100
                 for route, query in [('snapshot',''), ('history',''), ('lap','id='+snap['current']['id']),
                                      ('reference','id='+source), ('compare','a='+snap['current']['id']+'&b='+snap['current']['id'])]:
                     status, data = request(route,query,subject='director')

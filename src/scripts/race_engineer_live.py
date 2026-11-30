@@ -29,9 +29,6 @@ DETAIL_BYTES_MAX = 16 * 1024 * 1024
 ENTRY_BYTES_MAX = 1024 * 1024
 RECOVERY_MAX = 8
 STALE_S = 5.0
-# Throttle/brake history for the desk's input trace, decimated like the HUD's.
-INPUT_TRACE_S = 6.0
-INPUT_TRACE_DT = gt7_telemetry.TRACE_MIN_DT
 SUMMARY_FIELDS = frozenset((
     "measurement_hash",
     "_context_source",
@@ -146,15 +143,6 @@ def _finite(value):
     return value if isinstance(value, (int, float)) and math.isfinite(value) else None
 
 
-def _session_measurements(laps, session_id, field):
-    """Positive finite *field* values of the live session's completed eligible laps.
-    A missing, zero or negative value is no measurement, never a zero."""
-    return [r[field] for r in laps
-            if session_id is not None and r.get("session_id") == session_id
-            and r.get("state") == "confirmed" and r.get("comparison_eligible")
-            and _finite(r.get(field)) is not None and r[field] > 0]
-
-
 def fuel_average(laps, session_id):
     """(mean litres per lap, lap count) over the live session's completed laps, from the
     first lap on and including pit laps (producer decision). A lap's use is its burned
@@ -170,12 +158,6 @@ def fuel_average(laps, session_id):
         if _finite(value) is not None and value > 0:
             used.append(value)
     return (round(sum(used) / len(used), 3), len(used)) if used else (None, 0)
-
-
-def lap_time_average(laps, session_id):
-    """Mean lap time (s) over the live session's completed eligible laps, else None."""
-    times = _session_measurements(laps, session_id, "time_s")
-    return round(sum(times) / len(times), 3) if times else None
 
 
 def theoretical(laps):
@@ -245,12 +227,9 @@ def instruments(pkt):
         "race_position": pkt.race_position if pkt.on_track and not pkt.loading else None,
         "car_count": pkt.car_count if pkt.on_track and not pkt.loading else None,
         "speed_kmh": _finite(pkt.speed_mps * 3.6),
-        "gear": _finite(pkt.gear),
-        "rpm": _finite(pkt.rpm),
         "throttle": _finite(pkt.throttle / 255 * 100),
         "brake": _finite(pkt.brake / 255 * 100),
         "fuel_l": _finite(pkt.fuel_level),
-        "fuel_capacity_l": _finite(pkt.fuel_capacity),
         "tyres_c": [_finite(v) for v in pkt.tyre_temp],
         "steer_rad": _finite(pkt.steer_rad),
     }
@@ -538,7 +517,6 @@ class Store:
         self._receipt = None
         self._last_packet = None
         self._values = {}
-        self._inputs = collections.deque()
         self._shifts = self._new_shifts()
         self._last_publish = None
         self._recording = None
@@ -605,7 +583,6 @@ class Store:
             "shifts": None,
             "fuel_avg_l": None,
             "fuel_avg_laps": 0,
-            "lap_avg_s": None,
             "theoretical_s": None,
             "theoretical_confirmed": False,
             "theoretical_sectors": None,
@@ -656,8 +633,6 @@ class Store:
         self._last_packet = None
         self._values = {}
         self._shifts = self._new_shifts()
-        with self._lock:
-            self._inputs.clear()
         self._revision += 1
         with self._lock:
             if self._pin is not None:  # a new generation never inherits the pin
@@ -784,7 +759,6 @@ class Store:
             else "live",
         )
         self._values = instruments(pkt)
-        self._record_inputs(pkt, mono)
         self._shifts.feed(pkt, wall, session=replay.eng.session)
         if self._dropped != self._seen_drops:
             if replay.eng._acc is not None:
@@ -1084,7 +1058,6 @@ class Store:
             shifts=self._shifts.snapshot(),
             fuel_avg_l=fuel_avg,
             fuel_avg_laps=fuel_laps,
-            lap_avg_s=lap_time_average(self._summaries.values(), sid),
             theoretical_s=theory["time_s"] if theory else None,
             theoretical_confirmed=bool(theory and theory["confirmed"]),
             theoretical_sectors=theory["sectors"] if theory else None,
@@ -1144,27 +1117,6 @@ class Store:
             self._published = dict(
                 self._published, pin=None, pin_revision=self._pin_revision
             )
-
-    def _record_inputs(self, pkt, mono):
-        with self._lock:
-            if self._inputs and mono - self._inputs[-1][0] < INPUT_TRACE_DT * .9:  # packet jitter
-                return
-            self._inputs.append((mono, pkt.throttle / 255, pkt.brake / 255))
-            while self._inputs[0][0] < mono - INPUT_TRACE_S:
-                self._inputs.popleft()
-
-    def inputs(self, since=None):
-        """Recent throttle/brake samples (0..1) on the receipt clock, newest last."""
-        with self._lock:
-            rows = [r for r in self._inputs if since is None or round(r[0], 3) > since]
-        return {
-            "version": 1,
-            "generation": self.generation,
-            "samples": [
-                {"t": round(t, 3), "throttle": round(thr, 3), "brake": round(brk, 3)}
-                for t, thr, brk in rows
-            ],
-        }
 
     def snapshot(self, compact=False):
         with self._lock:
