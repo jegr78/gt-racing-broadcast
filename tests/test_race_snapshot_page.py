@@ -35,7 +35,8 @@ async function fetch(path, opts) {
   const body = path.indexOf("/at") >= 0 ? SAMPLE : path === "./race" ? RACES[Math.min(raceN++, RACES.length - 1)] : {span: [100, 100]};
   return {ok: true, status: 200, json: async () => body};
 }
-function setInterval() {}
+const intervals = [];
+function setInterval(f) { intervals.push(f); }
 function flat(n) { return [n].concat(...(n.children || []).map(flat)); }
 """
 _TAIL = r"""
@@ -212,6 +213,44 @@ def t_use_for_restart_refuses_once_the_restart_began_meanwhile():
     assert not [c for c in got["calls"] if c["method"] == "POST"], "the re-check stops the pick"
     assert got["err"] and got["note"], "the page says why: %r" % got["note"]
     assert not got["useAfter"], "and hides the button"
+
+
+
+def t_moving_the_slider_drops_an_open_confirm():
+    tail = r"""
+;setTimeout(async () => {
+  const $e = id => document.getElementById(id);
+  $e("use").on.click();
+  const asked = !$e("ask").hidden;
+  $e("slider").value = "100";
+  $e("slider").on.input();
+  await $e("yes").on.click();
+  await new Promise(r => setTimeout(r, 20));
+  console.log(JSON.stringify({asked: asked, ask: !$e("ask").hidden, posts: calls.filter(c => c.method === "POST")}));
+}, 20);
+"""
+    got = _run(_SAMPLE, tail, "?time=100&restart=2", [_OPEN], {"status": 200, "body": {"ok": True}})
+    if got is None:
+        return
+    assert got["asked"] and not got["ask"] and not got["posts"], \
+        "a confirm armed for one sample never posts after the slider moved: %r" % got
+
+
+def t_a_page_left_open_hides_use_for_restart_once_the_restart_began():
+    began = {"restart": {"open": False, "crash": 2, "point_wall": None, "point_by": None}}
+    tail = r"""
+;setTimeout(async () => {
+  const $e = id => document.getElementById(id);
+  const before = !$e("use").hidden;
+  for (const f of intervals) await f();
+  await new Promise(r => setTimeout(r, 20));
+  console.log(JSON.stringify({before: before, after: !$e("use").hidden}));
+}, 20);
+"""
+    got = _run(_SAMPLE, tail, "?time=100&restart=2", [_OPEN, began])
+    if got is None:
+        return
+    assert got == {"before": True, "after": False}, "the page polls the race and hides the button: %r" % got
 
 
 if __name__ == "__main__":
