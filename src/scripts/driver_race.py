@@ -1328,6 +1328,12 @@ class Service:
             pick_id = self._race_pick
             question = self._crash_question
         self._mark_dc(out["entries"])
+        if (out.get("restart") or {}).get("hold"):
+            for row in out["entries"]:             # the desks' Gap column keeps the frozen gap; viewers read the dashboard
+                if row["waiting"]:
+                    for gap, frozen in (("gap_s", "gap_time_s"), ("class_gap_s", "class_gap_time_s")):
+                        if row[gap] is None and row[frozen] is not None:
+                            row[gap] = row[frozen]
         self._wall_red(out)
         out["crash_question"] = None if question is None else {k: question[k] for k in ("crash", "by", "at", "mode")}
         out.update(settings=read_settings(self._path), track=pick_id,

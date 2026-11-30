@@ -3223,6 +3223,28 @@ def t_a_red_flag_while_every_car_sends_dates_its_event_by_the_press():
         f"no lobby silence: the press dates the event, so Show standings has a time: {flags}"
 
 
+def t_in_the_hold_the_desks_gap_column_keeps_each_held_cars_frozen_gap():
+    from test_race_distance import _new_lobby
+    svc, wall, _d, cars = _crash()
+    for car in cars:
+        _new_lobby(car, L - 15)
+    _ticking(svc, wall, cars, [None] * 3, 3)
+    delays = {p["entry"]: p["delay_s"] for p in svc.standings()["restart"]["places"]}
+    svc.release("rc:Anna")
+    cars[0].box = False
+    _ticking(svc, wall, cars, [40, None, None], 5)
+    st = svc.standings()
+    rows = {r["entry"]: r for r in st["entries"]}
+    assert st["restart"]["hold"] and st["red_flag"] is None, st["restart"]
+    assert (rows["B"]["gap_s"], rows["C"]["gap_s"]) == (delays["B"], delays["C"]) and delays["C"] > delays["B"] > 0, \
+        f"the desk's GAP column shows each held car's frozen gap until the first lap counts: {rows['B']} {rows['C']}"
+    assert rows["C"]["interval_time_s"] == round(delays["C"] - delays["B"], 2), "INT stays as it is"
+    svc.tick()
+    view = {r["entry"]: r for r in svc.dashboard()["entries"]}
+    assert view["B"].get("gap_s") is None and view["C"].get("gap_s") is None, \
+        f"the viewers keep their own rule: {view['B']} {view['C']}"
+
+
 if __name__ == "__main__":
     for name, fn in sorted(globals().items()):
         if name.startswith("t_") and callable(fn):
