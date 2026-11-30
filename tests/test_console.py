@@ -908,6 +908,20 @@ def t_the_desk_posts_an_order_only_after_a_real_swap():
     assert got[1:] == [None] * 4, f"no post for the same car, an unknown car, a fixed order or no grid: {got[1:]}"
 
 
+def t_the_restart_panel_shows_under_the_flag_and_through_the_hold():
+    cases = [{"red_flag": {}, "restart": {"open": True, "hold": False}},
+             {"red_flag": {}, "restart": {"open": False, "hold": False}},
+             {"red_flag": None, "restart": {"open": True, "hold": True}},
+             {"red_flag": None, "restart": {"open": False, "hold": False}},
+             {"red_flag": {}, "restart": None}]
+    got = _desk_fn("restartShown", "[" + ",".join("restartShown(" + json.dumps(c) + ")" for c in cases) + "]")
+    if got is None:
+        return
+    assert [(x["panel"], x["swap"]) for x in got] == [(True, True), (True, False), (True, False), (False, False),
+                                                     (False, False)], \
+        f"swaps only under the flag with an open order, the panel also through the hold: {got}"
+
+
 def t_the_restart_point_says_which_moment_holds():
     got = _desk_fn("pointText", "[pointText({point_wall: null}, ''),"
                    " pointText({point_wall: 1234.5, point_by: 'race_control:dave'}, '20:15:04')]")

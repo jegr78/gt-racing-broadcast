@@ -257,6 +257,11 @@
     if (next.join("\n") === order.join("\n")) return null;
     return {order: next, rev: restart.rev};
   }
+  // The restart panel shows under the flag and through the hold after it; swaps only while the order is open.
+  function restartShown(r) {
+    var g = r && r.restart;
+    return {panel: !!(g && (r.red_flag || g.hold)), swap: !!(g && r.red_flag && g.open)};
+  }
   // Which moment the restart grid holds; `time` is the picked moment as the desk's clock reads it.
   function pointText(restart, time) {
     return restart && restart.point_wall != null ? "Restart point: " + time + " by " + restart.point_by
@@ -800,10 +805,11 @@
       dcNote, swapRow, swapFixed]);
     function renderRestart(r) {
       var g = r.restart;
-      restartBox.hidden = !(g && (r.red_flag || g.hold));
+      var show = restartShown(r);
+      restartBox.hidden = !show.panel;
       if (restartBox.hidden) { restartNow = null; return; }
       restartNow = g;
-      var at = g.point_wall != null ? new Date(g.point_wall * 1000).toLocaleTimeString([], {hour12: false}) : "";
+      var at = g.point_wall != null ? new Date(g.point_wall * 1000).toLocaleTimeString([], {hourCycle: "h23"}) : "";
       restartPoint.textContent = pointText(g, at);
       var together = r.restart_mode === "neutralise";
       restartHead.replaceChildren.apply(restartHead, ["Place", "Entry", "Laps", "Distance", together ? "" : "Delay", ""]
@@ -819,7 +825,7 @@
               title: "Not in the picked sample: its place at the RED FLAG"}) : null])])]);
       }));
       dcNote.hidden = !rows.some(function (x) { return x.dc; });
-      var open = !!(r.red_flag && g.open);
+      var open = show.swap;
       swapRow.hidden = !open;
       swapFixed.textContent = open ? "" : "The restart has begun: the order is fixed.";
       var items = [["", "Pick a car"]].concat(rows.map(function (x) { return [x.entry, x.place + ". " + x.entry]; }));
