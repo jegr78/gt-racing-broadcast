@@ -369,6 +369,7 @@ function renderOnAir(o) {
 function deskDots(st) {
   setDot('drivers', st.waiting ? 'warn' : '', st.waiting ? st.waiting + ' waiting' : '');
   setDot('race', st.events ? 'alarm' : '', st.events ? st.events + ' disconnect' + (st.events > 1 ? 's' : '') + ' open' : '');
+  setDot('live', st.question ? 'alarm' : '', st.question ? 'new crash or same restart?' : '');
   setDot('qualifying', st.mode === 'qualifying' ? 'ok' : '', st.mode === 'qualifying' ? 'session running' : '');
   setDot('dashboard', st.dashboard ? 'ok' : '', st.dashboard ? 'on air' : '');
   setDot('trouble', st.stale ? 'alarm' : st.gaps ? 'warn' : 'ok',

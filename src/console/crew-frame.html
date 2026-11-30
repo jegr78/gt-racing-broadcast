@@ -155,19 +155,22 @@ function showArea(name, auto) {
 }
 // A dot marks an area that needs attention; the tab bar mirrors it. A button with data-ok-quiet
 // shows its ok dot in the nav only.
+// A phone tab without a navigation button, such as Live, carries the dot alone.
 function setDot(area, level, why) {
   var b = document.querySelector('.navbtn[data-area="' + area + '"]');
-  if (!b) return;
-  b.querySelector('.ndot').className = 'ndot' + (level ? ' ' + level : '');
-  b.querySelector('.nwhy').textContent = why || '';
-  var name = b.querySelector('.nlbl').firstChild.textContent.trim();
-  b.title = why ? name + ' · ' + why : name;
-  b.setAttribute('aria-label', b.title);
+  if (b) {
+    b.querySelector('.ndot').className = 'ndot' + (level ? ' ' + level : '');
+    b.querySelector('.nwhy').textContent = why || '';
+    var name = b.querySelector('.nlbl').firstChild.textContent.trim();
+    b.title = why ? name + ' · ' + why : name;
+    b.setAttribute('aria-label', b.title);
+  }
   var tab = document.querySelector('#crewTabs button[data-id="' + area + '"]');
   if (tab) {
     tab.classList.toggle('dot-warn', level === 'warn');
     tab.classList.toggle('dot-alarm', level === 'alarm');
-    tab.classList.toggle('dot-ok', level === 'ok' && !b.hasAttribute('data-ok-quiet'));
+    tab.classList.toggle('dot-ok', level === 'ok' && !(b && b.hasAttribute('data-ok-quiet')));
+    if (!b) tab.title = why || '';
   }
 }
 // A chat log follows its newest message unless the reader scrolled up in it, also while it is

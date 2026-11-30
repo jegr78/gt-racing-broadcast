@@ -1558,6 +1558,32 @@ def t_both_desks_red_flag_presses_say_held_asked_or_refused():
         "both press sites say what the helper says"
 
 
+def t_the_phone_tab_bar_marks_an_open_crash_question_on_live():
+    path = os.path.join(ROOT, "src", "racecontrol", "race-control.html")
+    assert '<button class="navbtn" data-area="live"' not in _src("racecontrol", "race-control.html"), \
+        "Live is a phone tab only, without a navigation button"
+    got = _js_fn(path, "deskDots", """(function () {
+      var out = [];
+      [true, false].forEach(function (q) {
+        deskDots({waiting: 0, events: 0, mode: "race", dashboard: false, stale: false, gaps: false, question: q});
+        out.push(Object.keys(tabs.live.cls).filter(function (c) { return tabs.live.cls[c]; }));
+      });
+      return out;
+    })()""", prelude="""var tabs = {};
+function stub() { var cls = {}; return {cls: cls, textContent: "", firstChild: {textContent: "X"}, className: "",
+  setAttribute: function () {}, querySelector: function () { return this; }, hasAttribute: function () { return false; },
+  classList: {toggle: function (c, v) { cls[c] = !!v; }}}; }
+var document = {querySelector: function (sel) {
+  var m = /data-(area|id)="([a-z]+)"/.exec(sel);
+  if (m[1] === "area") return m[2] === "live" ? null : stub();
+  return tabs[m[2]] || (tabs[m[2]] = stub());
+}};
+""" + tower._function(os.path.join(ROOT, "src", "console", "crew-frame.html"), "setDot") + "\n")
+    if got is None:
+        return
+    assert got == [["dot-alarm"], []], f"the Live tab, where the question sits, carries an alarm dot until the answer: {got}"
+
+
 if __name__ == "__main__":
     for name, fn in sorted(globals().items()):
         if name.startswith("t_") and callable(fn):
