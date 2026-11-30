@@ -282,6 +282,20 @@ def t_a_mid_lap_join_never_sets_the_best():
     assert s["clean_laps"] == 3, "the three full laps count: %r" % s["clean_laps"]
 
 
+def t_a_lap_counter_blip_never_sets_the_best():
+    sim = _Sim()
+    for _ in range(3):
+        sim.lap_of(90.0)
+    sim.run(2.0, fuel_per_s=3.0 / 90)
+    sim.lap += 1
+    sim.run(30.0, fuel_per_s=3.0 / 90)
+    s = sim.snap()
+    assert s["avg_s"] is not None and abs(s["avg_s"] - 90.0) < 1e-6, \
+        "a 2 s lap without a GT7 time is no lap: %r" % s["avg_s"]
+    assert abs(s["ref_s"] - 90.0) < 1e-6, "the reference stays the 90 s lap: %r" % s["ref_s"]
+    assert s["clean_laps"] == 2, "the out lap and the blip stay out: %r" % s["clean_laps"]
+
+
 def t_slow_laps_leave_the_average_when_a_faster_lap_comes():
     sim = _Sim()
     sim.lap_of(100.0, speed=45.0)
@@ -404,6 +418,14 @@ def t_trace_keeps_five_seconds():
     trace = sim.snap()["trace"]
     assert trace and all(e[0] >= -5.0 for e in trace), "trace holds the last 5 s only"
     assert trace[-1] == [0.0, 1.0, 0.0], "newest entry is now, throttle full: %r" % trace[-1]
+
+
+def t_band_critical_strictly_above_threshold():
+    assert de.band(95.0) == "hot", "exactly at the threshold is still hot"
+    assert de.band(95.01) == "critical"
+    assert de.band(85.0) == "optimal"
+    assert de.band(69.6) == "cold", "the band follows the reading, not the rounded number"
+    assert de.band(59.0, (60, 80, 90)) == "cold" and de.band(91.0, (60, 80, 90)) == "critical"
 
 
 def t_snapshot_before_any_packet():

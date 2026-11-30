@@ -35,6 +35,8 @@ TYRE_AVG_S = 30.0
 TRACE_S = 5.0
 SECTOR_M = 200.0
 SLOW_LAP = 1.10
+MIN_LAP_S = 5.0
+MIN_LAP_M = 100.0
 TYRE_BANDS = (70.0, 85.0, 95.0)
 
 SAMPLE_M = 4.0
@@ -283,6 +285,8 @@ class DashEngine(object):
         lap = self._pending[0]
         self._pending = None
         if not lap_s > 0 or not (lap.at_line or from_gt7):
+            return
+        if not from_gt7 and (lap_s < MIN_LAP_S or lap.distance < MIN_LAP_M):
             return
         if from_gt7 or not lap.dirty:
             self._best = lap_s if self._best is None else min(self._best, lap_s)
