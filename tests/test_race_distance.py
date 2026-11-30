@@ -5541,11 +5541,13 @@ def t_a_restart_during_the_hold_still_knows_who_was_sent():
         t += shift
         snap = new.standings(t)
         rows = {r["entry"]: r for r in snap["entries"]}
-        assert new.restart_begun() and snap["restart"]["hold"], snap["restart"]
-        assert new.crash_state(2000.0) == json.loads(json.dumps(race.crash_state(1000.0))), \
+        assert new.restart_begun() and not snap["restart"]["hold"], \
+            f"A came back without its box exit, so its first lap cannot end the hold: {snap['restart']}"
+        assert new.crash_state(2000.0) == dict(json.loads(json.dumps(race.crash_state(1000.0))),
+                                               grid=dict(race.crash_state(1000.0)["grid"], hold=False)), \
             "the box exits come back on the new clock"
-        assert rows["B"]["gap_time_s"] == delays["B"] and rows["C"]["gap_time_s"] == delays["C"], \
-            f"the desks keep the held cars' delays: {rows}"
+        assert [p["delay_s"] for p in snap["restart"]["places"][1:]] == [delays["B"], delays["C"]] \
+            and rows["B"]["waiting"] and rows["C"]["waiting"], f"the grid keeps the held cars' delays: {rows}"
         if reconnect:
             t = _drive(new, moved, [None if c.box else 40 for c in moved], t, 3)
         assert _asks(new, t, "keep"), "a press after the first box exit still asks"
@@ -5867,6 +5869,22 @@ def t_retiring_the_grid_leader_measures_every_delay_from_the_new_one():
     places = _places(race, t)
     assert places["A"]["delay_s"] == 0.0 and _near(places["B"]["delay_s"], 2.0, 0.2) \
         and _near(places["C"]["delay_s"], 4.0, 0.2), f"A leads again: {places}"
+
+
+def t_the_hold_measures_the_first_lap_from_the_anchor_at_the_box_exit():
+    race, cars, t, _delays = _hold()                            # A drove 200 m since its box exit
+    race.correct("B", 500)                                      # B now leads the grid: a live anchor would move A's
+    t = _out(race, cars, t, (L - 200) / 40 + 2)
+    assert not race.standings(t)["restart"]["hold"], "A drove a lap from where it left the box"
+
+
+def t_a_sent_car_restored_without_its_box_exit_ends_the_hold():
+    race, cars, t, _delays = _hold()
+    new, _moved, shift = _relay_restart(race, cars)
+    t += shift
+    new.standings(t)
+    assert not new.standings(t)["restart"]["hold"], \
+        "A's lap since its box exit cannot be measured after a relay restart: the live gaps return"
 
 
 if __name__ == "__main__":

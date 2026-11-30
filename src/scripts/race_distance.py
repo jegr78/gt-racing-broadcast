@@ -910,6 +910,7 @@ class Race:
             elif n in self._retired and ent.distance is None:
                 ent.distance = row["d"]            # an undone retirement takes its grid row
         self._held_laps = dict(c["held_laps"])
+        self._settle_hold()
         self._crash_seen = self._crash_key()
 
     def take_crash_changed(self):
@@ -971,14 +972,16 @@ class Race:
 
     def _settle_hold(self):
         """The hold after Restart released ends once no grid car waits or the first car
-        sent has driven a lap since its box exit."""
+        sent has driven a lap since its box exit; a sent car a relay restart brought back
+        without that exit ends it too."""
         if not self._holding():
             return
         cars = self._grid_cars()
-        sent = [e for e in cars if e.entry in self._grid["sent"] and not e.waiting and e.distance is not None]
-        first = min(sent, key=lambda e: self._grid["sent"][e.entry], default=None)
-        if not any(e.waiting for e in cars) or (
-                first is not None and first.distance - self._anchor_of(first) >= self.length):
+        sent = [e for e in cars if e.entry in self._grid["sent"] and not e.waiting]
+        first = min((e for e in sent if e.distance is not None), key=lambda e: self._grid["sent"][e.entry],
+                    default=None)
+        if not any(e.waiting for e in cars) or any(e.resumed is None for e in sent) or (
+                first is not None and first.distance - first.resumed[2] >= self.length):
             self._grid["hold"] = False
 
     def _reopen_stoppage(self, t):
