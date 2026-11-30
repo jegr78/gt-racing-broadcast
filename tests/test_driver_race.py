@@ -3077,7 +3077,6 @@ def t_a_race_reset_and_a_new_pick_drop_the_crash():
 def t_every_crash_change_is_saved_at_once():
     svc, wall, d, _cars = _crash()
     actions = os.path.join(d, dr.ACTIONS)
-    rows = dr._read_json(actions)["crash"]["grid"]["rows"]
     _flush(svc)
     svc.restart_point("rc:Anna", 1030.0, 1)
     assert dr._read_json(actions)["crash"]["grid"]["point_wall"] == 1030.0, "a pick is saved at once"

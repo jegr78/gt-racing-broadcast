@@ -5854,7 +5854,7 @@ def t_a_pick_after_the_same_restart_again_counts_the_stoppage_once():
         race.restart_point(point, {"A": (recorded["A"], 0.0), "B": (recorded["B"], 2.0),
                                    "C": (recorded["C"], 4.0)}, "rc:Anna")
         t = _new_session(race, cars, t)
-        t = _out(race, cars, t, 2, cars[0])
+        _out(race, cars, t, 2, cars[0])
         paused = sum(b - a for a, b in race._pauses)
         assert abs(paused - (race._grid["sent"]["A"] - point)) < 1e-6, \
             f"{back} s back: one stoppage from the point to the restart: {race._pauses}"
