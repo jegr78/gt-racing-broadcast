@@ -368,6 +368,46 @@ def t_an_equal_gt7_time_is_the_next_laps_time_too():
         "an unchanged value that does not fit the lap is not its time: %r" % sim.snap()["ref_s"]
 
 
+def t_an_equal_gt7_time_never_times_a_mid_lap_join():
+    sim = _Sim()
+    sim.last_ms = 30000
+    sim.run(30.0)
+    sim.lap += 1
+    for _ in range(3):
+        sim.run(90.0)
+        sim.line(90.0)
+    sim.run(6.0)
+    s = sim.snap()
+    assert abs(s["avg_s"] - 90.0) < 1e-6 and s["clean_laps"] == 3, \
+        "the joined partial lap fits GT7's old 30 s but is no lap: %r" % [s["avg_s"], s["clean_laps"]]
+
+
+def t_without_its_jump_reset_the_engine_keeps_the_session():
+    sim = _Sim()
+    sim.eng = de.DashEngine(jump_reset=False)
+    _three_clean(sim)
+    sim.run(4.0)
+    sim.run(3.0, flags=0)
+    sim.x += 2000.0
+    sim.run(3.0)
+    assert sim.snap()["clean_laps"] == 3, "the relay decides sessions itself"
+    sim2 = _Sim()
+    _three_clean(sim2)
+    sim2.run(4.0)
+    sim2.run(3.0, flags=0)
+    sim2.x += 2000.0
+    sim2.run(3.0)
+    assert sim2.snap()["clean_laps"] == 0, "the sender keeps its own jump reset"
+
+
+def t_the_trace_reads_on_the_engine_clock():
+    sim = _Sim()
+    sim.run(8.0, throttle=255)
+    trace = sim.eng.trace()
+    assert trace[-1][0] == (sim.tick - 1) / float(HZ) and trace[-1][1] == 1.0, trace[-1]
+    assert trace[-1][0] - trace[0][0] <= 5.0
+
+
 def t_an_equal_gt7_time_waits_for_the_car_on_track():
     sim = _Sim()
     sim.lap_of(95.0)

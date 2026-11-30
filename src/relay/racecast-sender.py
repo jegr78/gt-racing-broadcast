@@ -475,7 +475,8 @@ class _Lap(object):
 class DashEngine(object):
     """Folds GT7 packets into the driver dashboard's numbers."""
 
-    def __init__(self):
+    def __init__(self, jump_reset=True):
+        self._jump_reset = jump_reset   # False when the caller decides sessions (the relay)
         self._last = None
         self._now = None
         self._lap_num = None
@@ -497,7 +498,7 @@ class DashEngine(object):
         last = self._last
         if self._lap_num is None:
             self._open(pkt, now, out=True, fuel_start=None, at_line=False)
-        elif pkt.lap < self._lap_num or self._jumped(pkt, now):
+        elif pkt.lap < self._lap_num or (self._jump_reset and self._jumped(pkt, now)):
             self._reset_session()
             self._open(pkt, now, out=True, fuel_start=None, at_line=False)
         elif pkt.lap > self._lap_num:
@@ -508,8 +509,9 @@ class DashEngine(object):
             if gap:
                 closing.dirty = True
             self._pending = (closing, last.last_ms, now,
-                             _repeated(last.last_ms, closing.last_t - closing.start,
-                                       max(closing.max_dt, now - closing.last_t)))
+                             closing.at_line and not closing.dirty
+                             and _repeated(last.last_ms, closing.last_t - closing.start,
+                                           max(closing.max_dt, now - closing.last_t)))
             half = (self._ref[1][-1] if self._ref is not None else closing.distance) / 2
             out = closing.pit_d is not None and (not closing.at_line or closing.pit_d >= half)
             self._open(pkt, now if gap else closing.last_t, out=out,
@@ -543,6 +545,10 @@ class DashEngine(object):
             self._delta_hist.append((now, d))
             while self._delta_hist and self._delta_hist[0][0] < now - TREND_S:
                 self._delta_hist.popleft()
+
+    def trace(self):
+        """The throttle/brake trace of the last TRACE_S seconds as (time, throttle, brake)."""
+        return list(self._trace)
 
     def _jumped(self, pkt, now):
         if not pkt.on_track or self._track_pos is None:

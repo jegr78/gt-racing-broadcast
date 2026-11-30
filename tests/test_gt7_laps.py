@@ -683,6 +683,13 @@ def t_resume_state_covers_every_engine_attribute():
         assert norm(getattr(back, name)) == norm(getattr(eng, name)), f"{name} survives the resume"
 
 
+def t_a_resume_point_still_carries_six_totals_for_older_builds():
+    eng = tm.TelemetryEngine()
+    eng.update(tm.parse_packet(_pkt(1, 50.0, 0.0)), 1000.0)
+    totals = eng.resume_state()["totals"]
+    assert totals[:4] == [0, 0, 0, 0] and len(totals) == 6, totals
+
+
 def t_a_resume_point_from_before_1393_still_restores():
     eng = tm.TelemetryEngine()
     for k in range(300):

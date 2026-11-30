@@ -578,7 +578,7 @@ class TelemetryEngine:
                 k: list(getattr(acc, k)) if isinstance(getattr(acc, k), list) else getattr(acc, k)
                 for k in _LapAccumulator.__slots__},
             "ref": self._ref, "track_pos": self._track_pos, "left_track": self._left_track,
-            "totals": [self._session_dist_m, self._top_speed]}
+            "totals": [0, 0, 0, 0, self._session_dist_m, self._top_speed]}   # older builds read six
 
     def restore(self, state):
         """Continue from resume_state(), also after a JSON round trip."""
@@ -595,7 +595,7 @@ class TelemetryEngine:
         ref = state["ref"]
         self._ref = None if ref is None else {
             "time": ref["time"], "samples": [tuple(p) for p in ref["samples"]]}
-        self._session_dist_m, self._top_speed = state["totals"][-2:]   # older points led with lap sums
+        self._session_dist_m, self._top_speed = state["totals"][-2:]
         self.session, self._lap_num, self._acc = state["session"], state["lap_num"], acc
         pos = state["track_pos"]
         self._track_pos = None if pos is None else tuple(pos)
@@ -792,19 +792,17 @@ def dash_packet(dash, pkt):
 
 
 class TelemetryStore:
-    """Thread-safe wrapper around TelemetryEngine. Persists the reference lap to
-    `path` (survives an OBS Browser Source reload; resets on relay restart) and the
-    producer's show/hide choice for the HUD block to `view_path`, which a relay
-    restart keeps: hidden for the lobby or a replay stays hidden.
+    """Thread-safe wrapper around TelemetryEngine and, with `dash`, the shared dashboard
+    engine behind the HUD. Persists the producer's show/hide choice for the HUD block to
+    `view_path`, which a relay restart keeps: hidden for the lobby or a replay stays hidden.
     """
 
-    def __init__(self, path=None, units="metric", thresholds=(70, 85, 95), reset=False,
-                 view_path=None, cars=None, recorder=None, tracks=None, engineer=None,
+    def __init__(self, units="metric", thresholds=(70, 85, 95), view_path=None,
+                 cars=None, recorder=None, tracks=None, engineer=None,
                  clock=time.monotonic, packets=None, dash=None):
         self._eng = TelemetryEngine()
         self._dash_mod = dash          # gt7_dash_engine: the HUD's shared values, or None
-        self._dash = dash.DashEngine() if dash is not None else None
-        self._dash_now = None
+        self._dash = dash.DashEngine(jump_reset=False) if dash is not None else None
         self._track_pick = None        # the event's picked layout, kept across analysis resets
         self._replaying = False
         self._clock = clock
@@ -818,25 +816,12 @@ class TelemetryStore:
         self._replay_marker = self._load_marker()
         self._lock = threading.Lock()
         self._source = None            # latched console IP (discovery/UX), or None
-        self._path = path
         self._units = units
         self._thresholds = thresholds
-        self._dirty_ref = None
         self.recorder = recorder       # gt7_recording.RecordControl, or None
         self.engineer = engineer       # Optional nonblocking shared analysis consumer.
         self.data_listeners = []       # callables(cars, tracks) for each GT7 data reload
         self._engineer_failed = False
-        if reset:
-            # Fresh session: the relay resets the reference on every start (spec §D)
-            # so a stale lap from another track/car/session is never loaded. Drop
-            # any persisted file so it can't resurface; _save recreates it live.
-            if path:
-                try:
-                    os.remove(path)
-                except OSError:
-                    pass  # no stale file to clear
-        else:
-            self._load()
 
     def reset_analysis(self, metadata):
         with self._lock:
@@ -846,31 +831,21 @@ class TelemetryStore:
             self._reset_dash()
             self._replaying = bool((metadata or {}).get("active"))
             self._eng.set_track_pick(None if self._replaying else self._track_pick)
-            self._dirty_ref = None
-            self._remove_file()
         if self.engineer is not None:
             self.engineer.reset(metadata)
 
     def _reset_dash(self):
         if self._dash_mod is not None:
-            self._dash = self._dash_mod.DashEngine()
-            self._dash_now = None
+            self._dash = self._dash_mod.DashEngine(jump_reset=False)
 
     def update(self, pkt, now):
         with self._lock:
-            had = self._eng._ref
             session = self._eng.session
             self._eng.update(pkt, now)
             if self._dash is not None:
                 if self._eng.session != session:   # also a car change, which the dash engine misses
                     self._reset_dash()
                 self._dash.update(dash_packet(self._dash_mod, self._eng._last), now)
-                self._dash_now = now
-            if self._eng._ref is not had:
-                if self._eng._ref is None:     # session reset dropped the reference
-                    self._remove_file()
-                else:                          # a new reference lap was set
-                    self._save()
         if self.engineer is not None:
             try:
                 self.engineer.put(pkt, now)
@@ -1041,42 +1016,16 @@ class TelemetryStore:
         except OSError:
             pass                               # best-effort, never crash the relay
 
-    def trace(self, limit=300):
-        """The shared engine's throttle/brake samples on the relay clock, newest last."""
+    def trace(self, limit=150):
+        """The shared engine's throttle/brake samples on the relay clock at about 30 Hz,
+        newest last."""
         with self._lock:
-            if self._dash is None or self._dash_now is None:
-                return []
-            now, items = self._dash_now, self._dash.snapshot()["trace"][-limit:]
-        return [{"t": round(now + rel, 3), "throttle": thr, "brake": brk} for rel, thr, brk in items]
-
-    def _save(self):
-        if not self._path or self._eng._ref is None:
-            return
-        try:
-            tmp = self._path + ".tmp"
-            with open(tmp, "w", encoding="utf-8") as fh:
-                json.dump(self._eng._ref, fh)
-            os.replace(tmp, self._path)
-        except OSError:
-            pass                               # best-effort, never crash the relay
-
-    def _remove_file(self):
-        if not self._path:
-            return
-        try:
-            os.remove(self._path)
-        except OSError:
-            pass                               # best-effort, never crash the relay
-
-    def _load(self):
-        if not self._path:
-            return
-        try:
-            with open(self._path, encoding="utf-8") as fh:
-                ref = json.load(fh)
-            if (isinstance(ref, dict) and isinstance(ref.get("time"), (int, float))
-                    and isinstance(ref.get("samples"), list) and len(ref["samples"]) >= 2):
-                ref["samples"] = [(float(d), float(t)) for d, t in ref["samples"]]
-                self._eng._ref = ref
-        except (OSError, ValueError, TypeError):
-            pass  # no valid reference file yet; start without one
+            items = self._dash.trace() if self._dash is not None else []
+        out, last = [], None
+        for t, thr, brk in reversed(items):
+            if last is None or last - t >= TRACE_MIN_DT - 1e-6:
+                out.append({"t": round(t, 3), "throttle": round(thr, 3), "brake": round(brk, 3)})
+                last = t
+                if len(out) >= limit:
+                    break
+        return out[::-1]

@@ -17677,8 +17677,7 @@ def main():
             relay_version=VERSION_LABEL,
             on_open=_on_recording_open)
         telemetry_store = gt7_telemetry.TelemetryStore(
-            os.path.join(runtime, "telemetry.json"), units=_tunits, thresholds=_tthr,
-            reset=True,          # fresh reference each relay start (spec §D), no stale cross-track lap
+            units=_tunits, thresholds=_tthr,
             view_path=os.path.join(runtime, "telemetry-view.json"),   # show/hide survives restarts
             cars=gt7_cars.CarDB(gt7_data.cars_dir(runtime_base, gt7_bundled)),
             tracks=gt7_tracks.TrackDB.load(runtime_base, gt7_bundled),

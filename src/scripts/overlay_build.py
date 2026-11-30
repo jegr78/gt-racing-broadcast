@@ -118,7 +118,7 @@ SAMPLE = {
         "tele-pred-lbl": "PRED. LAP",
         "tele-pred": "1:35.812",
         "tele-fuel-lbl": "FUEL",
-        "tele-fuel": "42% · 12 laps",
+        "tele-fuel": "42.0L\n12.0 laps\n2.8/lap · 33:36",
         "tele-top-lbl": "TOP SPEED",
         "tele-top": "291 km/h",
         "tele-clock": "18:10:38",

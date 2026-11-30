@@ -213,7 +213,7 @@ def t_udp_discovery_ignores_invalid_packets_and_then_pins_the_valid_console():
             if self.received == 4:
                 stop.set()
             return data, (ip, 33739)
-    store = m.gt7_telemetry.TelemetryStore(None)
+    store = m.gt7_telemetry.TelemetryStore()
     recorded = []
     with patch.object(m.socket, 'socket', return_value=Socket()), \
             patch.object(store, 'record', side_effect=lambda *args: recorded.append(args)):

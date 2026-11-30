@@ -526,8 +526,10 @@ The block computes its values by the same rules as the driver's
 [sender dashboard](Driver-Telemetry): only clean laps count (no pit, out, paused or
 interrupted lap, none shorter than 5 seconds), and the average lap and the fuel per lap
 leave out every lap more than 10 % slower than the session's best. Each lap takes GT7's
-own lap time when it arrives within 3 seconds of the line, else the time the relay
-measured. The delta compares against the fastest clean lap on that same clock. A tyre's
+own lap time when it arrives within 3 seconds of the line. When GT7 still shows the
+previous lap's time after those 3 seconds and that time fits the lap just driven, the lap
+takes it too, since two laps can be equally long. Otherwise the lap takes the time the
+relay measured. The delta compares against the fastest clean lap on that same clock. A tyre's
 colour follows the number it shows against the thresholds in `.env`
 (`RACECAST_TELEMETRY_TYRE_*`), so 69.6 °C shows as `70°C` in the 70 °C colour.
 

@@ -97,7 +97,7 @@ class _Cars:
 
 
 def t_store_data_names_the_car():
-    store = tm.TelemetryStore(None, cars=_Cars())
+    store = tm.TelemetryStore(cars=_Cars())
     assert store.data()["car"] is None and store.car() is None       # no packet yet
     store.update(tm.parse_packet(_packet(car_id=365)), 1.0)
     assert store.data()["car"] == {"id": 365, "maker": "M", "name": "N", "group": None}
@@ -105,14 +105,14 @@ def t_store_data_names_the_car():
 
 
 def t_store_follows_a_car_change():
-    store = tm.TelemetryStore(None, cars=_Cars())
+    store = tm.TelemetryStore(cars=_Cars())
     store.update(tm.parse_packet(_packet(car_id=3424)), 1.0)
     store.update(tm.parse_packet(_packet(car_id=365, lap=0)), 2.0)
     assert store.car()["id"] == 365
 
 
 def t_store_without_car_table_has_no_car():
-    store = tm.TelemetryStore(None)
+    store = tm.TelemetryStore()
     store.update(tm.parse_packet(_packet(car_id=365)), 1.0)
     assert store.data()["car"] is None
 
@@ -346,41 +346,6 @@ def t_format_includes_top_speed():
     assert imp["top_speed"] == 201             # 90 m/s -> 201 mph
 
 
-def _feed_lap_store(st, t0, lap, *, duration, speed, dt=0.1):
-    t = t0
-    for _ in range(int(duration / dt)):
-        st.update(tm.parse_packet(_packet(speed_mps=speed, lap=lap)), t)
-        t += dt
-    st.update(tm.parse_packet(_packet(speed_mps=speed, lap=lap + 1)), t)
-
-
-def t_store_roundtrips_reference(tmp_path=None):
-    import tempfile
-    d = tempfile.mkdtemp()
-    path = os.path.join(d, "telemetry.json")
-    st = tm.TelemetryStore(path, units="metric")
-    st.update(tm.parse_packet(_packet(lap=0)), 99.0)      # mid-connect partial (discarded)
-    _feed_lap_store(st, 100.0, 1, duration=10.0, speed=50.0)   # boundary lap -> reference
-    assert (st._eng._ref is not None) is True
-    # A new store on the same path recovers the reference lap (default reset=False):
-    st2 = tm.TelemetryStore(path, units="metric")
-    assert (st2._eng._ref is not None) is True
-
-
-def t_store_reset_drops_persisted_reference():
-    """The relay constructs the store with reset=True: a fresh session must NOT
-    load a stale reference from a previous (possibly different track) run, and
-    the stale file is removed. (#324)"""
-    import tempfile, json as _json
-    d = tempfile.mkdtemp()
-    path = os.path.join(d, "telemetry.json")
-    with open(path, "w", encoding="utf-8") as fh:
-        _json.dump({"time": 42.0, "samples": [[0.0, 0.0], [100.0, 42.0]]}, fh)
-    st = tm.TelemetryStore(path, units="metric", reset=True)
-    assert (st._eng._ref is not None) is False   # stale reference not loaded
-    assert not os.path.exists(path)                    # and the stale file was cleared
-
-
 def t_engine_samples_capped_under_flood():
     """A same-lap packet flood (lap held constant, distance forced up) must not
     grow _LapAccumulator.samples without bound. The cap marks the lap unclean so
@@ -572,21 +537,6 @@ def t_engine_brief_slowdown_not_pit():
         eng.update(tm.parse_packet(_packet(speed_mps=0.0, lap=1)), t); t += 0.1
     eng.update(tm.parse_packet(_packet(speed_mps=50.0, lap=2)), t)
     assert (eng._ref is not None) is True        # brief stop still a valid lap
-
-
-def t_store_removes_file_on_session_reset():
-    import tempfile
-    d = tempfile.mkdtemp()
-    path = os.path.join(d, "telemetry.json")
-    st = tm.TelemetryStore(path, units="metric", reset=True)
-    st.update(tm.parse_packet(_packet(lap=0)), 99.0)
-    t = 100.0
-    for _ in range(100):
-        st.update(tm.parse_packet(_packet(speed_mps=50.0, lap=1)), t); t += 0.1
-    st.update(tm.parse_packet(_packet(speed_mps=50.0, lap=2)), t)   # lap edge -> ref saved
-    assert os.path.exists(path)
-    st.update(tm.parse_packet(_packet(lap=0, speed_mps=0.0)), t + 1)  # session boundary
-    assert not os.path.exists(path)
 
 
 def t_parse_day_ms():

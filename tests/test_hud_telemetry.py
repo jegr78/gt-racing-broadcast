@@ -261,6 +261,24 @@ def t_without_the_shared_engine_the_hud_values_are_absent():
     assert st.data()["dash"] is None and st.trace() == [], "no shared engine, no HUD values"
 
 
+def t_a_return_to_the_garage_keeps_the_hud_laps():
+    st = tm.TelemetryStore(dash=de)
+    car = Drive(st)
+    car.run(10.0, 50.0, 0.03)
+    car.line(91.0)
+    car.lap_of(90.0)
+    car.lap_of(90.5)
+    car.run(4.0, 50.0, 0.03)
+    before = st.data()["dash"]
+    car.run(5.0, 0.0, flags=0)
+    car.x += 2000.0
+    car.run(5.0, 50.0, 0.03)
+    after = st.data()["dash"]
+    assert before["ref_s"] is not None and after["ref_s"] == before["ref_s"], \
+        "a garage visit with a best lap set is no new session: %r -> %r" % (before["ref_s"], after["ref_s"])
+    assert after["avg_s"] == before["avg_s"] and after["fuel"]["per_lap"] == before["fuel"]["per_lap"]
+
+
 def t_a_replay_start_clears_the_hud_values():
     st = tm.TelemetryStore(dash=de)
     car = Drive(st)
@@ -312,8 +330,10 @@ def t_the_trace_route_sends_the_whole_window():
     finally:
         srv.shutdown()
     samples = json.loads(body)["samples"]
-    assert status == 200 and samples == st.trace(), "the route sends every sample of the window"
+    assert status == 200 and samples == st.trace(), "the route sends the store's trace"
     assert samples[-1]["t"] - samples[0]["t"] > 4.9, "five seconds of 60 Hz packets, the HUD's window"
+    assert len(samples) <= 152, "about 30 samples a second, as before: %d" % len(samples)
+    assert all(s["throttle"] == round(s["throttle"], 3) for s in samples), "pedals rounded to 3 places"
 
 
 def t_the_hud_renders_the_shared_values_with_the_shared_formatters():
@@ -329,14 +349,31 @@ def t_the_hud_renders_the_shared_values_with_the_shared_formatters():
 def t_the_fuel_line_stays_in_its_column():
     import re
     html = _hud()
-    rule = lambda sel: re.search(r"#" + sel + r"\{([^}]*)\}", html).group(1)
+    rule = lambda sel: re.search(sel + r"\{([^}]*)\}", html).group(1)
     px = lambda body, key: float(re.search(key + r":(\d+)px", body).group(1))
-    fuel = rule("tele-fuel")
-    assert px(fuel, "left") + px(fuel, "width") <= px(rule("tele-avg"), "left"), \
-        "the fuel value ends before the AVG LAP column"
+    fuel, rows = rule("#tele-fuel"), rule("#tele-fuel .tf")
+    assert "display:block" not in fuel and "width" not in fuel, \
+        "the slot stays a flex box without a fixed width, so the builder's alignment works"
+    assert px(fuel, "left") + px(rows, "max-width") <= px(rule("#tele-avg"), "left"), \
+        "the fuel rows end before the AVG LAP column"
+    assert "text-overflow:ellipsis" in rule("#tele-fuel .tf-row"), "a long row ellipsizes, never clips mid-character"
     poll = html[html.index("async function pollData"):html.index("async function pollTrace")]
-    assert 'className = "tf-row"' in poll and "TW.clock(f.time_left_s)" in poll, \
-        "the fuel use and what is left go on their own smaller lines"
+    assert 'className = "tf"' in poll and 'className = "tf-row"' in poll and "TW.clock(f.time_left_s)" in poll, \
+        "one inner block holds the level and two smaller rows"
+
+
+def t_the_hud_values_without_the_shared_widgets_keep_updating():
+    html = _hud()
+    poll = html[html.index("async function pollData"):html.index("async function pollTrace")]
+    first_tw = poll.index("TW.")
+    for own in ('"tele-dist"', '"tele-top"', '"tele-car"', '"tele-steer"', '"tele-clock"'):
+        assert poll.index(own) < first_tw, "set before any shared widget call: " + own
+    assert "if (TW" in poll, "the shared values wait for the widget script"
+
+
+def t_a_shown_negative_delta_is_green():
+    poll = _hud()
+    assert 'dVal.textContent.charAt(0) === "-"' in poll, "the colour follows the shown sign"
 
 
 def t_the_hud_keeps_its_overlay_hooks():
