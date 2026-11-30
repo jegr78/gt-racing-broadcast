@@ -5855,6 +5855,20 @@ def t_a_pick_after_the_same_restart_again_counts_the_stoppage_once():
             f"{back} s back: one stoppage from the point to the restart: {race._pauses}"
 
 
+def t_retiring_the_grid_leader_measures_every_delay_from_the_new_one():
+    race, _cars, _t0, t = _held()
+    before = {e: p["delay_s"] for e, p in _places(race, t).items()}
+    assert _near(before["B"], 2.0, 0.2) and _near(before["C"], 4.0, 0.2), before
+    race.retire("A", True, t)
+    places = _places(race, t)
+    assert places["B"]["delay_s"] == 0.0 and _near(places["C"]["delay_s"], 2.0, 0.2), \
+        f"B leads the grid now: {places}"
+    race.retire("A", False, t)
+    places = _places(race, t)
+    assert places["A"]["delay_s"] == 0.0 and _near(places["B"]["delay_s"], 2.0, 0.2) \
+        and _near(places["C"]["delay_s"], 4.0, 0.2), f"A leads again: {places}"
+
+
 if __name__ == "__main__":
     for name, fn in sorted(globals().items()):
         if name.startswith("t_") and callable(fn):

@@ -460,8 +460,11 @@ class Race:
         self._advance(now)
         ent = self._entries.get(entry)
         ended = []
-        if self._grid is not None and entry in self._grid["rows"] and on != (entry in self._retired):
-            self._grid["rev"] += 1                 # the held cars changed: a desk's order is stale
+        grid = self._grid
+        moved = grid is not None and entry in grid["rows"] and on != (entry in self._retired)
+        if moved:
+            grid["rev"] += 1                       # the held cars changed: a desk's order is stale
+            lead = self._grid_lead({n: r["d"] for n, r in grid["rows"].items()})
         if on:
             self._retired.add(entry)
             self._est.pop(entry, None)
@@ -502,6 +505,9 @@ class Race:
                     car.counting = False           # a release counts on from here
             elif ent is not None and ent.distance is not None:
                 ent.resume = True
+        if moved and (self._red is not None or self._holding()) \
+                and lead is not self._grid_lead({n: r["d"] for n, r in grid["rows"].items()}):
+            self._regap([n for n in grid["rows"] if n in self._entries], keep=True)   # delays from the new leader
         self._settle_stoppage()
         return ended
 
