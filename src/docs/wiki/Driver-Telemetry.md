@@ -882,24 +882,28 @@ then say "quota nearly used: viewers stay on Funnel". Only the next UTC day lift
     which point holds and who set it. A pick after that is refused. A moment before the lobby went on air, after the
     silence or the press, or with no recorded sample nearby is refused with the reason.
     Retirements, corrections and the fastest lap stay, and the recording keeps the real
-    data.
+    data. The delays count from the grid's leader at that moment, whichever car led the
+    race in the sample.
   - **Swap.** Two car selects and **Swap** exchange any two held cars in the restart
     order, until Restart released or the first box exit. Under Staggered release each
     car keeps its own delay. Until the first swap the order follows the race distances,
     so a pick or a correction moves it; after it only Race Control moves it. A swap sent
     against an order another desk changed meanwhile is refused, and the desk shows the
     current order. Under the red flag the tower and the desks' race table list the held
-    cars in that order.
+    cars in that order. A car's interval is then the difference to the delay of the car
+    listed ahead of it, also when that car has the longer delay.
   - Every pick and every swap lands in the audit log with the person.
 - **The crash question.** RED FLAG pressed after the first car of a restart left its box
   does not hold the race by itself. The Race Control desk and the Director Panel ask
   **New crash** or **Same restart again**, wherever the key was pressed, and the panel
-  shows a banner until it is answered. The Race Control desk's RED FLAG still raises the
+  shows a banner until it is answered. On a phone the Race Control desk's **Live** tab
+  carries a red dot until then. The Race Control desk's RED FLAG still raises the
   cover and the banner.
   - **New crash** freezes the field where it is now: a new red flag event, new frozen
     standings and no restart point yet.
   - **Same restart again** puts every car of the crash back on its grid place, the cars
-    already out too, and reopens the crash's red flag event, which counts the repeat.
+    already out too, and the crash's red flag event counts the repeat, whether the flag
+    was still out or Restart released had ended it.
     Race Control may pick and swap again until the next box exit. The restart again
     runs in a new GT7 session. Pit stops and the fastest lap of the
     aborted restart stay; Race Control corrects them by hand with the corrections.
