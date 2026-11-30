@@ -1988,6 +1988,153 @@ def t_a_car_undone_after_the_first_box_exit_takes_its_picked_place():
         f"B starts from its anchor: {_row(race, 'B', t)} {at['A']}"
 
 
+def _grid_order(race, now):
+    return [p["entry"] for p in race.standings(now)["restart"]["places"]]
+
+
+def _ordered(race, *args):
+    try:
+        race.set_restart_order(*args)
+    except ValueError as exc:
+        return str(exc)
+    return None
+
+
+def t_race_control_swaps_any_two_held_cars():
+    race, now = _dc_crash(dc=frozenset())
+    rev = race.standings(now)["restart"]["rev"]
+    race.set_restart_order(["C", "B", "A"], rev)
+    restart = race.standings(now)["restart"]
+    assert [p["entry"] for p in restart["places"]] == ["C", "B", "A"], f"A and C swapped: {restart['places']}"
+    assert restart["rev"] == rev + 1 and not any(p["dc"] for p in restart["places"]), restart
+
+
+def t_the_go_delays_move_with_the_cars():
+    race, now = _dc_crash()
+    ents = race._entries
+    before = _places(race, now)
+    anchors = {e: race._anchor_of(ents[e]) for e in "ABC"}
+    race.set_restart_order(["C", "B", "A"], race.standings(now)["restart"]["rev"])
+    after = _places(race, now)
+    assert all(after[e]["delay_s"] == before[e]["delay_s"] for e in "ABC"), \
+        f"each car keeps its own delay: {before} {after}"
+    assert {e: race._anchor_of(ents[e]) for e in "ABC"} == anchors, "the hand order moves no anchor"
+
+
+def t_under_the_red_flag_the_table_follows_the_hand_order():
+    race, now = _dc_crash()
+    race.set_classes({"A": "X", "B": "Y", "C": "X"})
+    snap = race.standings(now)
+    delays = {p["entry"]: p["delay_s"] for p in snap["restart"]["places"]}
+    race.set_restart_order(["C", "B", "A"], snap["restart"]["rev"])
+    after = race.standings(now)
+    rows = after["entries"]
+    assert [r["entry"] for r in rows] == ["C", "B", "A"], f"the table follows Race Control's order: {rows}"
+    assert all(r["gap_time_s"] == delays[r["entry"]] for r in rows), \
+        f"each row keeps its own delay as its gap: {rows} {delays}"
+    assert [r["interval_time_s"] for r in rows] == [None, None, None], \
+        f"no interval to a car with the longer delay ahead: {rows}"
+    assert {r["entry"]: r["class_pos"] for r in rows} == {"C": 1, "B": 1, "A": 2}, \
+        f"the class places follow the hand order: {rows}"
+    assert all(r["class_interval_time_s"] is None for r in rows), f"the class intervals follow too: {rows}"
+    assert after["lap"] == snap["lap"], "the lap counter stays the distance leader's"
+
+
+def t_a_hand_order_on_an_old_revision_is_refused():
+    race, now = _dc_crash()
+    rev = race.standings(now)["restart"]["rev"]
+    race.set_restart_order(["C", "B", "A"], rev)
+    err = _ordered(race, ["B", "A", "C"], rev)
+    assert err == "the restart order changed meanwhile", err
+    assert _grid_order(race, now) == ["C", "B", "A"], "the first order stands"
+    race.set_restart_order(["C", "B", "A"], rev + 1)
+    assert _grid_order(race, now) == ["C", "B", "A"], "the same order again changes nothing"
+
+
+def t_a_hand_order_needs_exactly_the_held_cars():
+    race, now = _dc_crash()
+    rev = race.standings(now)["restart"]["rev"]
+    for bad in (["A", "B"], ["A", "B", "C", "X"], ["A", "B", "C", "C"], ["A", "B", "B"]):
+        assert _ordered(race, bad, rev) is not None, f"{bad} must be refused"
+    assert _grid_order(race, now) == ["A", "B", "C"] and race.standings(now)["restart"]["rev"] == rev, \
+        "a refused order changes nothing"
+    race.retire("B", True, now)
+    assert _ordered(race, ["C", "A"], rev) == "the restart order changed meanwhile", \
+        "a retirement makes the desk's order stale"
+    rev = race.standings(now)["restart"]["rev"]
+    assert _ordered(race, ["C", "B", "A"], rev) is not None, "a retired car is no place"
+    race.set_restart_order(["C", "A"], rev)
+    assert _grid_order(race, now) == ["C", "A"]
+    assert sorted(race._grid["order"]) == sorted(race._grid["rows"]), "the retired row stays on the grid"
+    race.release(now)
+    assert _ordered(race, ["A", "C"], race._grid["rev"]) is not None, "the order is fixed after Restart released"
+    assert _ordered(rd.Race(TRACE, formation=False), ["A"], 1) is not None, "no red flag, no order"
+
+
+def t_a_hand_order_after_the_first_box_exit_is_refused():
+    race, (a, b), _t0, now, _at = _point_crash()
+    for car in (a, b):
+        _new_lobby(car, L - 15)
+    t = _drive(race, [a, b], [None, None], now, 3)
+    a.box = False
+    t = _drive(race, [a, b], [40, None], t, 5)
+    rev = race.standings(t)["restart"]["rev"]
+    err = _ordered(race, ["B", "A"], rev)
+    assert err and "begun" in err and _grid_order(race, t) == ["A", "B"], f"a car already out keeps its place: {err}"
+
+
+def t_a_car_already_out_keeps_its_table_slot_under_the_hand_order():
+    race = rd.Race(TRACE, formation=False)
+    a, b, c = Car(race, "A", "a", L - 15), Car(race, "B", "b", L - 115), Car(race, "C", "c", L - 215)
+    t = _drive(race, [a, b, c], [50, 50, 50], 0.0, 40)
+    race.red_flag(t + 5, "keep")
+    for car in (a, b, c):
+        _new_lobby(car, L - 15)
+    t = _drive(race, [a, b, c], [None, None, None], t + 5, 3)
+    race.set_restart_order(["C", "B", "A"], race.standings(t)["restart"]["rev"])
+    a.box = False
+    t = _drive(race, [a, b, c], [40, None, None], t, 5)
+    assert [r["entry"] for r in race.standings(t)["entries"]] == ["A", "C", "B"], \
+        f"A counts again from its anchor, the held cars follow in the hand order: {race.standings(t)['entries']}"
+
+
+def t_an_undone_retirement_joins_the_hand_order_at_its_distance():
+    race, now = _dc_crash()
+    race.retire("B", True, now)
+    race.set_restart_order(["C", "A"], race.standings(now)["restart"]["rev"])
+    rev = race.standings(now)["restart"]["rev"]
+    race.retire("B", False, now + 1)
+    restart = race.standings(now + 1)["restart"]
+    assert [p["entry"] for p in restart["places"]] == ["B", "C", "A"], \
+        f"B goes ahead of the first car its distance beats, C and A keep their order: {restart['places']}"
+    assert restart["rev"] > rev, "a stale desk order is refused after the undo"
+
+
+def t_a_new_pick_keeps_the_hand_order():
+    race, _cars, t0, now, at = _point_crash()
+    race.restart_point(t0, {"A": (at["B"] - 50, 0.0), "B": (at["B"], 1.0)}, "rc:Anna")
+    assert _grid_order(race, now) == ["B", "A"], "without a hand order the pick sets the positions"
+    race, _cars, t0, now, at = _point_crash()
+    race.set_restart_order(["B", "A"], race.standings(now)["restart"]["rev"])
+    race.restart_point(t0, {"A": (at["A"], 0.0), "B": (at["B"], 2.0)}, "rc:Anna")
+    assert _grid_order(race, now) == ["B", "A"], "a pick keeps Race Control's order"
+    assert [r["entry"] for r in race.standings(now)["entries"]] == ["B", "A"]
+
+
+def t_a_correction_reranks_the_grid_only_without_a_hand_order():
+    race, now = _dc_crash()
+    race.correct("C", 900)
+    assert _grid_order(race, now) == ["C", "A", "B"] and \
+        [r["entry"] for r in race.standings(now)["entries"]] == ["C", "A", "B"], \
+        "without a hand order the corrected distance ranks"
+    race, now = _dc_crash()
+    race.set_restart_order(["A", "B", "C"], race.standings(now)["restart"]["rev"])
+    race.correct("C", 900)
+    assert _grid_order(race, now) == ["A", "B", "C"] and \
+        [r["entry"] for r in race.standings(now)["entries"]] == ["A", "B", "C"], \
+        "Race Control's order stands over a correction"
+
+
 def t_an_estimated_car_goes_back_with_the_pick():
     race = rd.Race(TRACE, formation=False)
     a, b = Car(race, "A", "a", L - 15), Car(race, "B", "b", L - 115)
