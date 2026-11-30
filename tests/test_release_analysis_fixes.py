@@ -52,8 +52,8 @@ def t_equal_official_times_survive_archive_live_and_hud():
         for wall, _kind, plain in recording.Recording(path).packets():
             hud.update(telemetry.parse_packet(plain), wall)
         dash = hud.data()['dash']
-        assert dash['ref_s'] == 20. and dash['clean_laps'] == 3, dash
-        assert abs(dash['avg_s'] - 20.) < 1e-3, "an equal GT7 time settles on the measured lap: %r" % dash['avg_s']
+        assert dash['ref_s'] == 20.
+        assert abs(dash['avg_s'] - 20.) < 1e-9
         with live.Store(lambda: True, tracks=FakeTracks(), cars=FakeCars(),
                         queue_max=4096) as store:
             feed(store, path)

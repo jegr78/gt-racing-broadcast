@@ -361,6 +361,12 @@ def parse(plain):
     )
 
 
+def _repeated(last_ms, duration, packet_gap):
+    """GT7 kept the previous lap's time, and it fits this lap within two packets (#1164)."""
+    return (last_ms > 0 and math.isfinite(duration) and 0 < packet_gap <= MAX_GAP_S
+            and abs(last_ms / 1000.0 - duration) <= 2 * packet_gap + .001)
+
+
 def band(temp_c, thresholds=TYRE_BANDS):
     """The tyre band of a temperature as the pages show it, rounded to a whole degree."""
     cold, opt_hi, crit = thresholds
@@ -414,7 +420,7 @@ def _optimal(laps):
 
 class _Lap(object):
     __slots__ = ("elapsed", "distance", "dists", "times", "last_t", "dirty", "pit", "pit_d",
-                 "out", "at_line", "stopped_s", "fuel_start", "fuel_min", "fuel_end")
+                 "out", "at_line", "stopped_s", "fuel_start", "fuel_min", "fuel_end", "start", "max_dt")
 
     def __init__(self, last_t, out, fuel_start, at_line):
         self.at_line = at_line
@@ -423,6 +429,8 @@ class _Lap(object):
         self.dists = [0.0]
         self.times = [0.0]
         self.last_t = last_t
+        self.start = last_t
+        self.max_dt = 0.0
         self.dirty = False
         self.pit = False
         self.pit_d = None
@@ -444,6 +452,7 @@ class _Lap(object):
             self.pit, self.pit_d, self.fuel_min = True, self.distance, level
         if dt <= 0:
             return
+        self.max_dt = max(self.max_dt, dt)
         if dt > MAX_GAP_S or pkt.paused or pkt.loading or not pkt.on_track:
             self.dirty = True
             return
@@ -498,17 +507,22 @@ class DashEngine(object):
             gap = now - closing.last_t > MAX_GAP_S
             if gap:
                 closing.dirty = True
-            self._pending = (closing, last.last_ms, now)
+            self._pending = (closing, last.last_ms, now, pkt.lap,
+                             _repeated(last.last_ms, closing.last_t - closing.start,
+                                       max(closing.max_dt, now - closing.last_t)))
             half = (self._ref[1][-1] if self._ref is not None else closing.distance) / 2
             out = closing.pit_d is not None and (not closing.at_line or closing.pit_d >= half)
             self._open(pkt, now if gap else closing.last_t, out=out,
                        fuel_start=last.fuel_level, at_line=True)
         self._lap.add(pkt, now)
         if self._pending is not None:
-            closing, before, line_t = self._pending
+            closing, before, line_t, lap, repeated = self._pending
             if now - line_t <= GT7_TIME_WINDOW_S:
                 if pkt.last_ms > 0 and pkt.last_ms != before:
                     self._settle(pkt.last_ms / 1000.0, True)
+            elif (repeated and pkt.last_ms == before and now - line_t <= GT7_TIME_WINDOW_S + MAX_GAP_S
+                  and pkt.lap == lap and pkt.on_track and not pkt.paused and not pkt.loading):
+                self._settle(before / 1000.0, True)
             else:
                 self._settle(closing.elapsed, False)
         if pkt.on_track and not pkt.paused and not pkt.loading:

@@ -351,6 +351,23 @@ def t_gt7_time_only_within_its_window_and_only_a_new_value():
     assert abs(sim.snap()["ref_s"] - 88.0) < 0.1, "a GT7 value after 3 s is not this lap's: %r" % sim.snap()["ref_s"]
 
 
+def t_an_equal_gt7_time_is_the_next_laps_time_too():
+    sim = _Sim()
+    sim.lap_of(95.0)
+    for _ in range(2):
+        sim.run(90.0)
+        sim.line(90.004)
+    sim.run(6.0)
+    s = sim.snap()
+    assert s["avg_s"] == 90.004 and s["ref_s"] == 90.004, \
+        "GT7 repeats 90.004 s for a lap of that length: both laps take it: %r" % [s["avg_s"], s["ref_s"]]
+    sim.run(79.0)
+    sim.line(90.004)
+    sim.run(6.0)
+    assert abs(sim.snap()["ref_s"] - 85.0) < 1e-6, \
+        "an unchanged value that does not fit the lap is not its time: %r" % sim.snap()["ref_s"]
+
+
 def _assert_reset(s, what):
     for key in ("avg_s", "optimal_s", "delta_s", "ref_s"):
         assert s[key] is None, "%s clears %s: %r" % (what, key, s[key])
