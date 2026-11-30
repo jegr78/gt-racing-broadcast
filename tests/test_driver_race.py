@@ -2957,6 +2957,18 @@ def t_viewers_never_see_the_restart_grid_or_the_question():
         assert all("delay_s" not in r and "dc" not in r for r in view["entries"]), view["entries"]
 
 
+def t_race_control_sorts_the_restart_order_and_it_is_audited():
+    svc, _wall, d, _cars = _crash()
+    rev = svc.standings()["restart"]["rev"]
+    st = svc.restart_order("rc:Anna", ["B", "A", "C"], rev)
+    assert [p["entry"] for p in st["restart"]["places"]] == ["B", "A", "C"], st["restart"]
+    last = _audit(os.path.join(d, "driver-race.json"))[-1]
+    assert (last["who"], last["action"], last["order"]) == ("rc:Anna", "restart_order", ["B", "A", "C"]), last
+    for order, at in ((["A", "B", "C"], rev), ("ABC", rev + 1), (["A", "B", ""], rev + 1), (["A", "B", "C"], True)):
+        assert _refusal(lambda order=order, at=at: svc.restart_order("rc:Cleo", order, at)), (order, at)
+    assert [p["entry"] for p in svc.standings()["restart"]["places"]] == ["B", "A", "C"], "a refused order changes nothing"
+
+
 def t_a_pick_without_a_usable_sample_changes_nothing():
     off, _wall, _d, _cars = _crash(recording=False)
     before = off.standings()["restart"]
@@ -3051,6 +3063,8 @@ def t_every_crash_change_is_saved_at_once():
         "a correction under the flag is saved while the lobby stays silent"
     svc.retire("rc:Anna", "C", True)
     assert dr._read_json(actions)["crash"]["waiting"] == ["A", "B"], "a retirement too"
+    svc.set_restart_mode("rc:Anna", "neutralise")
+    assert dr._read_json(actions)["crash"]["mode"] == "neutralise", "a restart mode too"
     svc.release("rc:Anna")
     assert dr._read_json(actions)["crash"]["red"] is None, "and Restart released"
 
@@ -3059,8 +3073,11 @@ def t_a_saved_crash_waits_for_the_line():
     svc, wall, d, _cars = _crash()
     actions = os.path.join(d, dr.ACTIONS)
     saved = dr._read_json(actions)["crash"]
-    line = [None]
-    later, _w, _d = _crash_service(d=d, offset=2000.0, wall=wall, trace=lambda _i: line[0])
+    line, pick = [None], [None]
+    later, _w, _d = _crash_service(d=d, offset=2000.0, wall=wall, trace=lambda _i: line[0], pick=pick)
+    assert later.standings()["restart"] is None and dr._read_json(actions)["crash"] == saved, \
+        "the crash waits in the file until a layout is picked"
+    pick[0] = {"id": "good"}
     later.update({"entry": "A", "conn": "a2", "name": "Max"}, _sample(wall[0] - 2000.0, 10.0, 0))
     assert later.standings()["restart"] is None
     assert dr._read_json(actions)["crash"] == saved, "the crash waits in the file until the line is there"
