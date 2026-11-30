@@ -320,7 +320,7 @@ def t_the_hud_renders_the_shared_values_with_the_shared_formatters():
     html = _hud()
     poll = html[html.index("async function pollData"):html.index("async function pollTrace")]
     assert "d.dash" in poll, "the HUD reads the shared engine's values"
-    for call in ("TW.temp(", "TW.delta(", "TW.lapTime(s.predicted_s)", "TW.lapTime(s.avg_s)"):
+    for call in ("TW.temp(", "TW.band(now, unit, s.tyre_bands)", "TW.delta(", "TW.lapTime(s.predicted_s)", "TW.lapTime(s.avg_s)"):
         assert call in poll, "the HUD formats with the shared widgets: " + call
     for legacy in ("d.tyres", "d.delta", "d.predicted", "d.avg_lap", "d.has_reference", "d.fuel"):
         assert legacy not in poll, "no value from the relay's own lap engine: " + legacy
