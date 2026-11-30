@@ -5838,6 +5838,23 @@ def t_restart_released_before_any_box_exit_drops_what_each_car_drove_after_the_p
             f"{e}'s history ends at the point, whichever closed the grid first"
 
 
+def t_a_pick_after_the_same_restart_again_counts_the_stoppage_once():
+    for back in (0.0, 5.0):
+        race, cars, t0, t = _held()
+        at = {e: race._distance_at(race._entries[e], t0) for e in "ABC"}
+        race.restart_point(t0, {e: (d, None) for e, d in at.items()}, "rc:Anna")
+        t = _out(race, cars, t, 5, cars[0])
+        race.red_flag(t, "keep", crash="repeat")
+        point = t0 - back
+        at = {e: race._distance_at(race._entries[e], point) for e in "ABC"}
+        race.restart_point(point, {e: (d, None) for e, d in at.items()}, "rc:Anna")
+        t = _new_session(race, cars, t)
+        t = _out(race, cars, t, 2, cars[0])
+        paused = sum(b - a for a, b in race._pauses)
+        assert abs(paused - (race._grid["sent"]["A"] - point)) < 1e-6, \
+            f"{back} s back: one stoppage from the point to the restart: {race._pauses}"
+
+
 if __name__ == "__main__":
     for name, fn in sorted(globals().items()):
         if name.startswith("t_") and callable(fn):

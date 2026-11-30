@@ -745,7 +745,7 @@ class Race:
             raise ValueError("the restart point lies after the lobby went silent or the red flag")
         if self._lobby_at is not None and t < self._lobby_at:
             raise ValueError("the restart point lies before the lobby on air began")
-        self._stopped = t                          # the gaps after the restart leave out what followed
+        self._reopen_stoppage(t)                   # the gaps after the restart leave out what followed, once
         picked = [n for n in rows if n in grid["rows"] and n in self._entries]
         for n in picked:
             grid["rows"][n]["d"] = float(rows[n][0])
