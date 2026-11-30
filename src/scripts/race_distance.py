@@ -652,7 +652,7 @@ class Race:
             rows = {e.entry: e.frozen for e in self._entries.values() if e.frozen is not None}
             rows.update({e.entry: e.distance for e in self._entries.values()
                          if self._out(e) and e.distance is not None})
-            lead = self._grid_lead(rows)
+            lead = self._grid_lead(rows, skip=())
             self._grid = {"crash": self.crash, "red": None, "point": None, "point_by": None,
                           "rows": {n: {"d": d, "gap": self._frozen_gap(self._entries[n], lead, d),
                                        "dc": n in dc} for n, d in rows.items()},
@@ -709,9 +709,11 @@ class Race:
         grid["order"] = order
         grid["rev"] += 1
 
-    def _grid_lead(self, rows):
-        """The grid's leader for the delays: the furthest car racing with data."""
-        held = [n for n in rows if n in self._entries and n not in self._retired
+    def _grid_lead(self, rows, skip=None):
+        """The grid's leader for the delays: the furthest car racing with data, not one
+        the restart point left at another moment (`skip`, the grid's unpicked cars)."""
+        skip = set(self._grid.get("unpicked", ()) if self._grid else ()) if skip is None else skip
+        held = [n for n in rows if n in self._entries and n not in self._retired and n not in skip
                 and not self._estimated(self._entries[n])]
         if not held:
             return None
@@ -740,8 +742,10 @@ class Race:
 
     def restart_point(self, t, rows, who):
         """Race Control's restart point at race clock `t`: each grid car in `rows`
-        {entry: (raw distance, gap or None)} goes back to that distance and delay; a gap
-        None comes from the history there. ValueError when no pick applies."""
+        {entry: (raw distance, gap or None)} goes back to that distance and delay. The
+        gaps may count from any car: the grid leader's own gap is taken off. A gap None,
+        or every gap when the grid leader has none, comes from the history there.
+        ValueError when no pick applies."""
         grid, red = self._grid, self._red
         if red is None or grid is None:
             raise ValueError("no red flag is on")
@@ -755,12 +759,14 @@ class Race:
         picked = [n for n in rows if n in grid["rows"] and n in self._entries]
         for n in picked:
             grid["rows"][n]["d"] = float(rows[n][0])
-        self._regap([n for n in picked if rows[n][1] is None])
-        for n in picked:
-            if rows[n][1] is not None:
-                grid["rows"][n]["gap"] = float(rows[n][1])
-        grid["point"], grid["point_by"] = t, who
         grid["unpicked"] = sorted(set(grid["rows"]) - set(picked))   # they keep their row, shown as estimated
+        lead = self._grid_lead({n: r["d"] for n, r in grid["rows"].items()})
+        base = rows[lead.entry][1] if lead is not None and lead.entry in picked else None
+        self._regap([n for n in picked if base is None or rows[n][1] is None])
+        for n in picked:
+            if base is not None and rows[n][1] is not None:
+                grid["rows"][n]["gap"] = max(0.0, float(rows[n][1]) - float(base))
+        grid["point"], grid["point_by"] = t, who
         grid["rev"] += 1
         for n in picked:
             ent, d = self._entries[n], grid["rows"][n]["d"]

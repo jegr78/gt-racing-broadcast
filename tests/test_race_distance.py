@@ -5902,6 +5902,25 @@ def t_after_a_hand_swap_the_interval_is_the_difference_to_the_car_shown_ahead():
         f"in the hold too, never 0.0: {rows['B']}"
 
 
+def t_picked_delays_count_from_the_grid_leader_not_the_samples_leader():
+    race, _cars, t0, t = _held()
+    race.retire("A", True, t)                                   # B leads the grid; the sample's gaps count from A
+    at = {e: race._distance_at(race._entries[e], t0) for e in "ABC"}
+    race.restart_point(t0, {"A": (at["A"], 0.0), "B": (at["B"], 2.0), "C": (at["C"], 4.5)}, "rc:Anna")
+    places = _places(race, t)
+    assert places["B"]["delay_s"] == 0.0 and places["C"]["delay_s"] == 2.5, \
+        f"each delay less the grid leader's own gap in that sample: {places}"
+    race.restart_point(t0, {"A": (at["A"], 0.0), "B": (at["B"], None), "C": (at["C"], 4.5)}, "rc:Anna")
+    places = _places(race, t)
+    assert places["B"]["delay_s"] == 0.0 and _near(places["C"]["delay_s"], 2.0, 0.2), \
+        f"without the grid leader's gap in the sample the delays come from the history: {places}"
+    race.retire("A", False, t)
+    race.restart_point(t0, {"A": (at["A"], 0.0), "B": (at["B"], 2.0)}, "rc:Anna")
+    places = _places(race, t)
+    assert (places["A"]["delay_s"], places["B"]["delay_s"]) == (0.0, 2.0) and places["C"]["estimated"], \
+        f"a car the pick left at another moment never leads the grid: {places}"
+
+
 if __name__ == "__main__":
     for name, fn in sorted(globals().items()):
         if name.startswith("t_") and callable(fn):
