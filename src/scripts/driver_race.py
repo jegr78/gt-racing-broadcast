@@ -1517,16 +1517,21 @@ class Service:
             self._keep_crash(race)
         return self.standings()
 
-    def restart_order(self, who, order, rev):
-        """Race Control's restart order of the held cars against the grid revision `rev`
-        the desk saw; ValueError when it does not apply."""
+    def restart_order(self, who, order, rev, crash):
+        """Race Control's restart order of the held cars of crash `crash` against the
+        grid revision `rev` the desk saw; RestartOrderStale for another crash or an older
+        revision, ValueError when it does not apply."""
         if not isinstance(order, list) or len(order) > MAX_ORDER:
             raise ValueError(f"order is a list of at most {MAX_ORDER} entries")
         names = [_entry_name(e) for e in order]
         if type(rev) is not int:
             raise ValueError("rev is a whole number")
+        if type(crash) is not int:
+            raise ValueError("crash is a whole number")
         with self._lock:
             race = self._current()
+            if race.crash != crash:
+                raise RestartOrderStale("that crash is not the red flag on now")
             race.set_restart_order(names, rev)
             self._log(who, "restart_order", order=names)
             self._keep_crash(race)

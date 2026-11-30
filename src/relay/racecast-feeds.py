@@ -15977,7 +15977,7 @@ def make_handler(relay, panel_path=None, hud_source=None, hud_path=None, assets_
                         "red-flag": lambda: svc.red_flag(who, b.get("mode")),
                         "red-flag-answer": lambda: svc.answer_crash(who, b.get("choice"), b.get("crash")),
                         "restart-point": lambda: svc.restart_point(who, b.get("time"), b.get("crash")),
-                        "restart-order": lambda: svc.restart_order(who, b.get("order"), b.get("rev")),
+                        "restart-order": lambda: svc.restart_order(who, b.get("order"), b.get("rev"), b.get("crash")),
                         "restart-mode": lambda: svc.set_restart_mode(who, b.get("mode")),
                         "release": lambda: svc.release(who),
                         "start": lambda: svc.race_start(who, timer_store.start_lock if timer_store else None),

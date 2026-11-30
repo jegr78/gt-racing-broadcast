@@ -255,7 +255,7 @@
     var order = restart.places.map(function (p) { return p.entry; });
     var next = swapOrder(order, a, b);
     if (next.join("\n") === order.join("\n")) return null;
-    return {order: next, rev: restart.rev};
+    return {order: next, rev: restart.rev, crash: restart.crash};
   }
   // The restart panel shows under the flag and through the hold after it; swaps only while the order is open.
   function restartShown(r) {

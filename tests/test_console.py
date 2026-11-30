@@ -904,7 +904,8 @@ def t_the_desk_posts_an_order_only_after_a_real_swap():
                    .replace("@R", json.dumps(RESTART)))
     if got is None:
         return
-    assert got[0] == {"order": ["C", "A", "B"], "rev": 4}, f"a swap sends the whole order with the grid's rev: {got[0]}"
+    assert got[0] == {"order": ["C", "A", "B"], "rev": 4, "crash": 1}, \
+        f"a swap sends the whole order with the grid's rev and its crash: {got[0]}"
     assert got[1:] == [None] * 4, f"no post for the same car, an unknown car, a fixed order or no grid: {got[1:]}"
 
 

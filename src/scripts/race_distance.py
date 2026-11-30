@@ -646,7 +646,8 @@ class Race:
                           "rows": {n: {"d": d, "gap": self._frozen_gap(self._entries[n], lead, d),
                                        "dc": n in dc} for n, d in rows.items()},
                           "order": sorted(rows, key=lambda n: (-(rows[n] + self._entries[n].adjust), n)),
-                          "sent": {}, "rev": 1, "open": True, "hold": False, "hand": False,
+                          "sent": {}, "rev": (grid["rev"] if grid is not None else 0) + 1,   # never a desk's old one
+                          "open": True, "hold": False, "hand": False,
                           "lobby": self._lobby_at}
             return True
         for ent in fresh:

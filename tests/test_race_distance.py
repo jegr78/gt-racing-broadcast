@@ -1791,7 +1791,7 @@ def t_each_crash_carries_its_own_id():
     snap = race.standings(t)
     assert race.crash == 2 and snap["red_flag"]["crash"] == 2 and snap["restart"]["crash"] == 2, \
         f"a crash after a box exit, before Restart released, is its own: {snap['red_flag']}"
-    assert snap["restart"]["rev"] == 1 and [p["entry"] for p in snap["restart"]["places"]] == ["A", "B"], snap["restart"]
+    assert snap["restart"]["rev"] > 1 and [p["entry"] for p in snap["restart"]["places"]] == ["A", "B"], snap["restart"]
 
 
 def t_a_release_with_every_car_held_keeps_the_crash():
@@ -1831,7 +1831,7 @@ def t_a_red_flag_before_the_start_then_the_real_crash_is_a_new_crash():
     t = _drive(race, [a, b], [50, 50], t, 2 * L / 50 + 5)
     race.red_flag(t, "keep", dc={"B"})
     restart = race.standings(t)["restart"]
-    assert race.crash == 2 and restart["rev"] == 1 and \
+    assert race.crash == 2 and \
         [(p["entry"], p["dc"]) for p in restart["places"]] == [("A", False), ("B", True)], \
         f"a grid nobody waits on is no crash to keep: {race.crash} {restart}"
 
@@ -2515,7 +2515,7 @@ def t_a_new_crash_freezes_the_field_where_it_is_now():
     assert places["A"]["distance_m"] == da and snap["restart"]["point"] is None, \
         f"A is frozen where it is now: {places['A']} {da}"
     assert places["B"]["distance_m"] == held_b, "B, still held, keeps its old distance"
-    assert snap["red_flag"]["silent_at"] > silent and race._grid["sent"] == {} and snap["restart"]["rev"] == 1, \
+    assert snap["red_flag"]["silent_at"] > silent and race._grid["sent"] == {}, \
         "a new silence, a new grid"
 
 
@@ -2524,7 +2524,7 @@ def t_a_new_crash_is_new_whoever_still_waits():
     t = _out(race, cars, t, 5, cars[0])
     race.retire("A", True, t)
     race.red_flag(t, "keep", crash="new")
-    assert race.crash == 2 and race.standings(t)["restart"]["rev"] == 1, "Race Control named a new crash"
+    assert race.crash == 2 and race.standings(t)["restart"]["crash"] == 2, "Race Control named a new crash"
 
 
 def t_a_red_flag_while_every_car_keeps_sending_holds_the_field_until_the_session_ends():
@@ -5811,6 +5811,15 @@ def t_a_correction_that_moves_a_grid_row_makes_a_desks_order_stale():
     rev = race.standings(now)["restart"]["rev"]
     race.correct("C", 0, pit_stops=1)
     assert race.standings(now)["restart"]["rev"] == rev, "a pit stop correction moves no grid row"
+
+
+def t_a_new_crash_never_reuses_a_grid_revision():
+    race, cars, _t0, t = _held()
+    old = race._grid["rev"]
+    t = _out(race, cars, t, 5, cars[0])
+    race.red_flag(t, "keep", crash="new")
+    assert race.crash == 2 and race._grid["rev"] > old, \
+        f"a desk's order for crash 1 can never match crash 2's revision: {old} {race._grid['rev']}"
 
 
 if __name__ == "__main__":

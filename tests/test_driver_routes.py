@@ -3577,18 +3577,22 @@ def t_a_restart_order_on_an_old_revision_is_409_and_keeps_the_other_desks_order(
         restart = srv.race_svc.standings()["restart"]
         order = [p["entry"] for p in restart["places"]]
         swapped = [order[1], order[0]] + order[2:]
-        st, body = post("/console" + route, "bob", order=swapped, rev=restart["rev"])
+        assert post("/console" + route, "bob", order=swapped, rev=restart["rev"])[0] == 400, "the order names its crash"
+        st, body = post("/console" + route, "bob", order=swapped, rev=restart["rev"], crash=restart["crash"] + 1)
+        assert (st, body["error"]) == (409, "that crash is not the red flag on now"), (st, body)
+        st, body = post("/console" + route, "bob", order=swapped, rev=restart["rev"], crash=restart["crash"])
         assert st == 200 and [p["entry"] for p in body["race"]["restart"]["places"]] == swapped, body
         audit = _audit_of(srv)
         assert (audit[-1]["action"], audit[-1]["who"]) == ("restart_order", "director:bob"), audit[-1]
-        st, body = post("/console/race-control" + route, "dave", order=order, rev=restart["rev"])
+        st, body = post("/console/race-control" + route, "dave", order=order, rev=restart["rev"], crash=restart["crash"])
         assert st == 409 and body["error"] == "the restart order changed meanwhile", (st, body)
         assert [p["entry"] for p in srv.race_svc.standings()["restart"]["places"]] == swapped \
             and _audit_of(srv) == audit, "the order stays as the other desk set it"
         rev = srv.race_svc.standings()["restart"]["rev"]
         for bad in ({"order": "A,B,C", "rev": rev}, {"order": order[:1], "rev": rev}, {"order": order, "rev": "1"}):
+            bad["crash"] = restart["crash"]
             assert post("/console/race-control" + route, "dave", **bad)[0] == 400, bad
-        st, body = post("/console/race-control" + route, "dave", order=order, rev=rev)
+        st, body = post("/console/race-control" + route, "dave", order=order, rev=rev, crash=restart["crash"])
         assert st == 200 and _audit_of(srv)[-1]["who"] == "race_control:dave", (st, body)
     finally:
         srv.shutdown()

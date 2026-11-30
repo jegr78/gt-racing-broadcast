@@ -2958,7 +2958,7 @@ def t_viewers_never_see_the_restart_grid_or_the_question():
     svc, wall, _d, cars = _crash()
     _flush(svc)
     st = svc.restart_point("rc:Anna", 1030.0, 1)
-    svc.restart_order("rc:Anna", ["B", "A", "C"], st["restart"]["rev"])
+    svc.restart_order("rc:Anna", ["B", "A", "C"], st["restart"]["rev"], 1)
     _restart_lobby(svc, wall, cars)
     assert svc.red_flag("rc:Anna")["crash_question"]
     svc.tick()
@@ -2970,13 +2970,22 @@ def t_viewers_never_see_the_restart_grid_or_the_question():
 def t_race_control_sorts_the_restart_order_and_it_is_audited():
     svc, _wall, d, _cars = _crash()
     rev = svc.standings()["restart"]["rev"]
-    assert rev == 1 and _refusal(lambda: svc.restart_order("rc:Anna", ["B", "A", "C"], True)), "a revision is a whole number"
-    st = svc.restart_order("rc:Anna", ["B", "A", "C"], rev)
+    assert rev == 1 and _refusal(lambda: svc.restart_order("rc:Anna", ["B", "A", "C"], True, 1)), "a revision is a whole number"
+    for crash in (None, True, "1"):
+        assert _refusal(lambda crash=crash: svc.restart_order("rc:Anna", ["B", "A", "C"], rev, crash)) == \
+            "crash is a whole number", crash
+    try:
+        svc.restart_order("rc:Anna", ["B", "A", "C"], rev, 2)
+    except dr.RestartOrderStale as exc:
+        assert str(exc) == "that crash is not the red flag on now", exc
+    else:
+        raise AssertionError("an order for another crash is stale")
+    st = svc.restart_order("rc:Anna", ["B", "A", "C"], rev, 1)
     assert [p["entry"] for p in st["restart"]["places"]] == ["B", "A", "C"], st["restart"]
     last = _audit(os.path.join(d, "driver-race.json"))[-1]
     assert (last["who"], last["action"], last["order"]) == ("rc:Anna", "restart_order", ["B", "A", "C"]), last
     for order, at in ((["A", "B", "C"], rev), ("ABC", rev + 1), (["A", "B", ""], rev + 1), (["A", "B", "C"], True)):
-        assert _refusal(lambda order=order, at=at: svc.restart_order("rc:Cleo", order, at)), (order, at)
+        assert _refusal(lambda order=order, at=at: svc.restart_order("rc:Cleo", order, at, 1)), (order, at)
     assert [p["entry"] for p in svc.standings()["restart"]["places"]] == ["B", "A", "C"], "a refused order changes nothing"
 
 
@@ -3016,7 +3025,7 @@ def t_a_relay_restart_under_the_red_flag_keeps_the_grid_and_the_event():
     svc.tick()
     _flush(svc)
     st = svc.restart_point("rc:Anna", 1030.0, 1)
-    st = svc.restart_order("rc:Anna", ["B", "A", "C"], st["restart"]["rev"])
+    st = svc.restart_order("rc:Anna", ["B", "A", "C"], st["restart"]["rev"], 1)
     _flush(svc)
     wall[0] += 20.0
     again, _w, _d = _crash_service(d=d, offset=2000.0, wall=wall)

@@ -287,7 +287,7 @@ id = "swap"
 at = "after:pick"
 role = "api"
 do = "post"
-args = { path = "/console/race-control/drivers/race/restart-order", as = "Sim Race Control", json = { order = ["${pick.race.restart.places.0.entry}", "${pick.race.restart.places.1.entry}", "${pick.race.restart.places.3.entry}", "${pick.race.restart.places.2.entry}"], rev = "${pick.race.restart.rev}" } }
+args = { path = "/console/race-control/drivers/race/restart-order", as = "Sim Race Control", json = { order = ["${pick.race.restart.places.0.entry}", "${pick.race.restart.places.1.entry}", "${pick.race.restart.places.3.entry}", "${pick.race.restart.places.2.entry}"], rev = "${pick.race.restart.rev}", crash = "${pick.race.restart.crash}" } }
 expect = ["result('swap').race.restart.places[2].entry == result('pick').race.restart.places[3].entry",
           "result('swap').race.restart.places[2].dc",
           "pluck(race.entries, 'entry')[2] == result('pick').race.restart.places[3].entry"]
