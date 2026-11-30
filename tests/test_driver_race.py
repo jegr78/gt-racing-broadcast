@@ -3207,6 +3207,22 @@ def t_race_controls_claim_on_cover_and_banner_survives_a_relay_restart_until_a_r
     assert make().cover_claim() is None, "a race reset drops the claim with the crash"
 
 
+def t_a_red_flag_while_every_car_sends_dates_its_event_by_the_press():
+    svc, wall, _d = _crash_service()
+    svc.recording_start("pit")
+    cars = _three(svc)
+    _ticking(svc, wall, cars, [50] * 3, 20)
+    pressed = wall[0]
+    svc.red_flag("rc:Anna")
+    _ticking(svc, wall, cars, [50] * 3, 5)
+    svc.tick()
+    _flush(svc)
+    flags = _events(svc, "red_flag")
+    assert len(flags) == 1 and isinstance(flags[0]["last_packet"], float) \
+        and abs(flags[0]["last_packet"] - pressed) <= 1.5, \
+        f"no lobby silence: the press dates the event, so Show standings has a time: {flags}"
+
+
 if __name__ == "__main__":
     for name, fn in sorted(globals().items()):
         if name.startswith("t_") and callable(fn):
