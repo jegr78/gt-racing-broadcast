@@ -385,6 +385,13 @@ class Race:
             old.counting = False
         if not self._start(ent, car, t, self._anchor_of(ent), lap, s, from_line=False):
             return False
+        grid = self._grid
+        if grid is not None and grid["open"]:      # the first box exit fixes the restart point
+            grid["open"] = False
+            if grid["point"] is not None:
+                for n in grid["rows"]:
+                    if n in self._entries:
+                        self._cut_history(self._entries[n], grid["point"])
         ent.distance = self._raw(car, lap, s)      # at the exit, though the car may have crossed since
         ent.active, ent.waiting, ent.held = car.conn, False, False
         ent.resumed = (self._red_flags, t, ent.distance)
@@ -523,6 +530,53 @@ class Race:
         mine, theirs = self._time_at(ent, d), self._passed(lead, ent, d + ent.adjust)
         return None if mine is None or theirs is None else max(0.0, self._racing(mine) - theirs)
 
+    def _regap(self, names):
+        """Each grid row in `names` takes its delay from the history at its distance, with
+        the corrections as they are now."""
+        rows = self._grid["rows"]
+        lead = self._grid_lead({n: r["d"] for n, r in rows.items()})
+        for n in names:
+            rows[n]["gap"] = self._frozen_gap(self._entries[n], lead, rows[n]["d"])
+
+    def restart_point(self, t, rows, who):
+        """Race Control's restart point at race clock `t`: each grid car in `rows`
+        {entry: (raw distance, gap or None)} goes back to that distance and delay; a gap
+        None comes from the history there. ValueError when no pick applies."""
+        grid, red = self._grid, self._red
+        if red is None or grid is None:
+            raise ValueError("no red flag is on")
+        if not grid["open"]:
+            raise ValueError("the restart has begun, the restart point is fixed")
+        if t > red["silent_at"]:
+            raise ValueError("the restart point lies after the lobby went silent")
+        if self._lobby_at is not None and t < self._lobby_at:
+            raise ValueError("the restart point lies before the lobby on air began")
+        self._stopped = t                          # the gaps after the restart leave out what followed
+        picked = [n for n in rows if n in grid["rows"] and n in self._entries]
+        for n in picked:
+            grid["rows"][n]["d"] = float(rows[n][0])
+        self._regap([n for n in picked if rows[n][1] is None])
+        for n in picked:
+            if rows[n][1] is not None:
+                grid["rows"][n]["gap"] = float(rows[n][1])
+        grid["point"], grid["point_by"] = t, who
+        grid["rev"] += 1
+        for n in picked:
+            ent, d = self._entries[n], grid["rows"][n]["d"]
+            if not ent.waiting:
+                continue                           # a retired car keeps its own distance
+            ent.frozen = d
+            if self._estimated(ent):
+                self._est[n]["held"] = d + ent.adjust
+            else:
+                ent.distance = d
+
+    @staticmethod
+    def _cut_history(ent, t):
+        """Drop `ent`'s history after time `t`."""
+        i, j = bisect.bisect_right(ent.ts, t), bisect.bisect_right(ent.cts, t)
+        del ent.ts[i:], ent.ds[i:], ent.cts[j:], ent.cds[j:]
+
     def restart_places(self):
         """The grid's cars in the restart order, retired cars left out: each with its
         shown distance, its laps and its own release delay."""
@@ -559,6 +613,8 @@ class Race:
         (a mis-press, or a suspension the lobby drove through) counts on from where it
         is; one waiting in a restart lobby resumes when it leaves the box."""
         self._red = None
+        if self._grid is not None:
+            self._grid["open"] = False
         for ent in self._entries.values():
             ent.lobby_ms = []                      # the restart lobby's pace starts over
             car = self._cars.get(ent.active)
@@ -598,15 +654,24 @@ class Race:
             ent.rejoin = bool(on)
 
     def correct(self, entry, metres=0.0, pit_stops=0):
-        """Add metres and pit stops; an entry without data yet gets them on arrival."""
+        """Add metres and pit stops; an entry without data yet gets them on arrival. Under
+        the red flag the grid delays follow the metres."""
         ent = self._entries.get(entry) or self._parked.get(entry)
         if ent is None:
             preset = self._preset.setdefault(entry, [0.0, 0, False])
             preset[0] += metres
             preset[1] += pit_stops
         else:
+            grid = self._grid
+            moves = metres and self._red is not None and grid is not None and entry in grid["rows"]
+            if moves:
+                dists = {n: r["d"] for n, r in grid["rows"].items()}
+                before = self._grid_lead(dists)
             ent.adjust += metres
             ent.pit_adjust += pit_stops
+            if moves:
+                lead = ent in (before, self._grid_lead(dists))
+                self._regap([n for n in (grid["rows"] if lead else [entry]) if n in self._entries])
 
     def estimate(self, entry, ref, seconds, now, ahead=False):
         """Show the quiet `entry` `seconds` behind `ref`, or ahead of it, until its data
