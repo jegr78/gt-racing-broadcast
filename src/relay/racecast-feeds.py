@@ -9901,7 +9901,33 @@ class AvSyncWatcher:
                 except OSError: pass    # shutting down; nothing left to salvage
 
 
+def _rc_claim_field(key):
+    """A Relay attribute in Race Control's RED FLAG claim; a change goes to `rc_claim_sink`."""
+    def get(self):
+        return self._rc_claim[key]
+
+    def put(self, value):
+        if self._rc_claim[key] == value:
+            return
+        self._rc_claim[key] = value
+        if self.rc_claim_sink is not None:
+            self.rc_claim_sink(dict(self._rc_claim))
+    return property(get, put)
+
+
 class Relay:
+    # What the Race Control desk's RED FLAG raised: the cover, the banner and the banner it replaced.
+    rc_red_flag_raised = _rc_claim_field("cover")
+    rc_red_flag_banner = _rc_claim_field("banner")
+    rc_red_flag_prev_banner = _rc_claim_field("prev")
+
+    def attach_rc_claim(self, load, save):
+        """Take back the claim `load()` saved before a relay restart; `save` keeps every change."""
+        claim = load()
+        if claim:
+            self._rc_claim = dict(claim)
+        self.rc_claim_sink = save
+
     def __init__(self, source, ports, logdir, cookies=None, pov_source=None,
                  pov_port=None, start_stint=1, cookie_dir=None,
                  qual_source=None, mode="race", discord_webhook_url=None,
@@ -9982,6 +10008,8 @@ class Relay:
         self.pov = None
         self.pov_shown = False          # relay-driven PiP visibility (drives the HUD box)
         self.cover_last = None          # last Standby Cover state seen, see note_cover
+        self._rc_claim = {"cover": False, "banner": False, "prev": ""}
+        self.rc_claim_sink = None       # saves Race Control's claim on every change, see attach_rc_claim
         if pov_source is not None and pov_port is not None:
             self.pov = Feed("POV", pov_port, 0, pov_source.get, logdir, cookies,
                             cookie_dir=cookie_dir)
@@ -12785,6 +12813,8 @@ def make_handler(relay, panel_path=None, hud_source=None, hud_path=None, assets_
     # No DNS lookup in a request: only configured names and literal IP addresses
     # may be browser origins. Otherwise DNS rebinding could make a foreign Host
     # look same-origin to the origin comparison below.
+    if driver_race_svc is not None and hasattr(relay, "attach_rc_claim"):
+        relay.attach_rc_claim(driver_race_svc.cover_claim, driver_race_svc.keep_cover_claim)
     browser_names = {"localhost", socket.gethostname().lower().rstrip(".")}
     browser_names.update(name.lower().rstrip(".") for name in browser_hosts if name)
     browser_names.update(name.split(".", 1)[0] for name in tuple(browser_names))

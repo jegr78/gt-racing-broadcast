@@ -367,23 +367,15 @@ id = "restart_released"
 at = "after:rejoin_4+3s"
 role = "race_control"
 do = "release"
-expect = ["not race.red_flag", "race.state == 'racing'"]
-timeout = "15s"
-
-# The relay restart lost the desk's claim on cover and banner, so the director takes them down.
-[[step]]
-id = "cover_down"
-at = "after:restart_released"
-role = "director"
-do = "red_flag"
-args = { on = false }
-expect = ["relay.get('/setup/data').fields.racecontrol != 'Red Flag - Race Suspended'"]
+# The desk's claim on cover and banner came back with the relay restart: Restart released clears them.
+expect = ["not race.red_flag", "race.state == 'racing'",
+          "relay.get('/setup/data').fields.racecontrol != 'Red Flag - Race Suspended'"]
 timeout = "15s"
 
 # Every car left its box, the DC car no longer reads DC once it sends.
 [[step]]
 id = "restarted"
-at = "after:cover_down"
+at = "after:restart_released"
 role = "api"
 do = "get"
 args = { path = "/drivers/race" }

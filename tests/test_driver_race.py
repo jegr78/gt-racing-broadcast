@@ -3190,6 +3190,23 @@ def t_a_red_flag_waits_while_a_saved_crash_waits_for_the_line():
         f"the crash that came back reopens its event: {flags}"
 
 
+def t_race_controls_claim_on_cover_and_banner_survives_a_relay_restart_until_a_race_reset():
+    d = tempfile.mkdtemp()
+    path = os.path.join(d, "driver-race.json")
+    make = lambda: dr.Service(path, pick=lambda: {"id": "good"}, trace_for=lambda _i: TRACE,
+                              multi_lobby=lambda: False)
+    svc = make()
+    assert svc.cover_claim() is None
+    svc.keep_cover_claim({"cover": True, "banner": True, "prev": "Driver Swaps"})
+    assert make().cover_claim() == {"cover": True, "banner": True, "prev": "Driver Swaps"}
+    for bad in ({"cover": "yes", "banner": True, "prev": ""}, {"cover": True}, [1]):
+        dr._write_json(dr._actions_path_for(path), {"rc_claim": bad})
+        assert make().cover_claim() is None, bad
+    svc.keep_cover_claim({"cover": True, "banner": False, "prev": ""})
+    svc.reset("rc:Anna")
+    assert make().cover_claim() is None, "a race reset drops the claim with the crash"
+
+
 if __name__ == "__main__":
     for name, fn in sorted(globals().items()):
         if name.startswith("t_") and callable(fn):

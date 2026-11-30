@@ -912,8 +912,10 @@ then say "quota nearly used: viewers stay on Funnel". Only the next UTC day lift
   point, the hand order, the delays, the cars already sent and the open red flag event.
   A relay restart loads it, and the quiet cars of the crash stay part of it without a DC
   suspicion. An open crash question is not saved: press RED FLAG again. The desk's claim
-  on the cover and the banner is not saved either, so after a relay restart **Restart
-  released** leaves both as they are.
+  on the cover and the banner is saved too, so after a relay restart **Restart released**
+  still lowers the cover and clears the banner this desk raised. While the saved crash
+  waits for the track's line, RED FLAG raises cover and banner but does not hold the race
+  and says so; press it again once the line is back.
 - **Restart plan** (endurance): while the red flag is out, the desk's live column shows
   how far the race falls behind the stint's plan, as time held since the first RED FLAG
   and as laps of the lobby leader's average lap time (its counted laps in this lobby,

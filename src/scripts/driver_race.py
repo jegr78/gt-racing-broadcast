@@ -799,6 +799,28 @@ class Service:
             except OSError:
                 pass  # dropped again at the next build
 
+    def cover_claim(self):
+        """Race Control's saved claim on the Standby Cover and the HUD banner its RED FLAG
+        raised, {cover, banner, prev}; None without a valid one."""
+        claim = _read_json(_actions_path_for(self._path)).get("rc_claim")
+        if not isinstance(claim, dict) or not isinstance(claim.get("cover"), bool) \
+                or not isinstance(claim.get("banner"), bool) or not isinstance(claim.get("prev"), str):
+            return None
+        return {k: claim[k] for k in ("cover", "banner", "prev")}
+
+    def keep_cover_claim(self, claim):
+        """Save the claim so Restart released lowers and clears after a relay restart;
+        a failed write is logged and the claim stays in memory."""
+        doc = {"cover": bool(claim["cover"]), "banner": bool(claim["banner"]), "prev": str(claim["prev"])[:200]}
+
+        def update(saved):
+            saved["rc_claim"] = doc
+        try:
+            with self._lock:
+                self._save_actions(update)
+        except OSError as exc:
+            LOG.warning("red flag claim not saved: %s", exc)
+
     def _saved_crash_waits(self):
         """Whether a crash saved before a relay restart waits for this track's line."""
         saved = _read_json(_actions_path_for(self._path)).get("crash")
@@ -1887,7 +1909,7 @@ class Service:
 
     def _restart(self, who, action, arm=False, locked=None):
         def drop_race(doc):
-            for key in ("corrections", "rejoin", "retired", "crash"):
+            for key in ("corrections", "rejoin", "retired", "crash", "rc_claim"):
                 doc.pop(key, None)
         if self._recording_dir and self._rec is None and self._rec_allowed and self._enabled():
             self._guarded(self._recorder)

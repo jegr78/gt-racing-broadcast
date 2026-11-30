@@ -3634,6 +3634,46 @@ def t_a_refused_race_hold_still_raises_the_cover_and_says_why():
         srv.shutdown()
 
 
+def t_restart_released_after_a_relay_restart_lowers_what_race_control_raised():
+    obs, hdr, setup = _CoverObs(up=False), {"Content-Type": "application/json"}, _Setup()
+    setup.banner = setup.polled = "Driver Swaps"
+    orig_obs, orig_min, g.m._obs_ws, g.m.RED_FLAG_MIN_S = g.m._obs_ws, g.m.RED_FLAG_MIN_S, obs, 0.0
+    srv, port, path, _hub = _serve(setup_ctl=setup)
+    race_path = srv.race_svc._path
+    servers = [srv]
+
+    def relay_restart():
+        from test_race_distance import TRACE
+        race = driver_race.Service(race_path, pick=lambda: {"id": "t"}, trace_for=lambda _i: TRACE,
+                                   multi_lobby=lambda: False)
+        again = g._serve(driver_race_svc=race, setup_ctl=setup, hud_source=_Hud(), driver_invite_path=path)
+        servers.append(again)
+        return again, again.server_address[1]
+    flag = lambda port, on: json.loads(_req(port, f"/console/race-control/red-flag?t={g._tok('dave')}",
+                                            json.dumps({"on": on}).encode(), hdr)[1])
+    try:
+        flag(port, True)
+        assert obs.up and setup.banner == g.m.RED_FLAG_BANNER
+        again, port2 = relay_restart()
+        assert again.relay.rc_red_flag_raised and again.relay.rc_red_flag_banner, "the desk's claim came back"
+        body = flag(port2, False)
+        assert not obs.up and setup.banner == "Driver Swaps" and body["banner"] == "ok", \
+            f"Restart released lowers the cover and brings back the banner after a relay restart: {body}"
+        flag(port2, True)
+        assert _req(port2, "/obs/source", json.dumps({"scene": "Stint", "source": "Standby Cover",
+                                                      "on": True}).encode(), hdr)[0] == 200
+        assert _req(port2, "/setup/set/racecontrol/Driver%20Swaps")[0] == 200
+        third, port3 = relay_restart()
+        assert not third.relay.rc_red_flag_raised and not third.relay.rc_red_flag_banner, \
+            "a director's switch ended the claim, and that is saved too"
+        flag(port3, False)
+        assert obs.up and setup.banner == "Driver Swaps", "so the director's cover and banner stay"
+    finally:
+        g.m._obs_ws, g.m.RED_FLAG_MIN_S = orig_obs, orig_min
+        for s in servers:
+            s.shutdown()
+
+
 if __name__ == "__main__":
     for name, fn in sorted(globals().items()):
         if name.startswith("t_") and callable(fn):
