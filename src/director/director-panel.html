@@ -1386,7 +1386,13 @@ async function redFlagPress(){
     setupSet("racecontrol", on ? "Red Flag - Race Suspended" : "");
     // The driver telemetry race holds every entry too (#1114); a release stays a separate step.
     if (on) fetch("/drivers/race/red-flag", {method: "POST", headers: {"Content-Type": "application/json"},
-                                             body: "{}"}).catch(() => {});
+                                             body: "{}"}).then(r => r.json()).then(d => {
+      // After the restart began the race only asks: the desk takes the answer.
+      if (d && d.race && d.race.crash_question){
+        const ask = "Answer new crash or same restart in the Race area";
+        log("RED FLAG: " + ask, "warn"); toast(ask);
+      }
+    }).catch(() => {});
     obsStatePoll();
   });
 }
@@ -4293,8 +4299,12 @@ function deskState(st){
   deskDot("race", st.events ? "live" : "");
   deskDot("qualifying", st.mode === "qualifying" ? "ok" : "");
   deskDot("dashboard", st.dashboard ? "ok" : "");
-  setNav("race", st.stale || st.red ? "live" : st.waiting || st.gaps ? "warn" : "",
-         st.stale ? "relay not answering" : st.red ? "red flag" : st.waiting ? `${st.waiting} waiting`
+  if (st.question) setBanner("crashq", "red", "RED FLAG after the restart began: answer new crash or same restart in the Race area",
+                            {label: "Open Race", fn: () => showArea("race")});
+  else clearBanner("crashq");
+  setNav("race", st.stale || st.red || st.question ? "live" : st.waiting || st.gaps ? "warn" : "",
+         st.stale ? "relay not answering" : st.question ? "new crash or same restart?" : st.red ? "red flag"
+         : st.waiting ? `${st.waiting} waiting`
          : st.gaps ? "recording gaps" : st.events ? `${st.events} disconnects open` : "");
   if (st.mode !== deskMode){
     const first = deskMode === null;

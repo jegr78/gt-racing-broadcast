@@ -1017,6 +1017,9 @@ function store(k, v){ writes.push(v); kept[k] = v; }
 function recall(k){ return k in kept ? kept[k] : null; }
 function setNav(a, level, why){ if (a === "race") nav.push([level, why]); }
 function deskDot(){}
+const banners = {};
+function setBanner(id, level, msg){ banners[id] = [level, msg]; }
+function clearBanner(id){ delete banners[id]; }
 function deskEditing(){ return typing; }
 const tabs = DESK_SUBS.map(s => ({dataset: {sub: s}, attrs: {}, tabIndex: 0, setAttribute(k, v){ this.attrs[k] = v; }}));
 const panes = DESK_SUBS.map(s => ({dataset: {sub: s}, hidden: false}));
@@ -1068,6 +1071,20 @@ console.log(JSON.stringify({nav}));""")
     assert got["nav"] == [["warn", "2 waiting"], ["live", "red flag"], ["live", "relay not answering"],
                           ["warn", "recording gaps"], ["warn", "1 waiting"], ["", "2 disconnects open"], ["", ""]], \
         f"the Race label shows a stale relay and recording gaps like the desk's trouble dot: {got['nav']}"
+
+
+def t_the_panel_keeps_the_crash_question_in_view_until_it_is_answered():
+    out = _desk_tabs_js(_html(), """
+const seen = [];
+deskState(st("race", {question: true})); seen.push(JSON.stringify(banners));
+deskState(st("race")); seen.push(JSON.stringify(banners));
+console.log(JSON.stringify({nav, seen}));""")
+    if out is None:
+        return
+    got = json.loads(out)
+    assert got["nav"][0] == ["live", "new crash or same restart?"], f"the Race label asks while the question is open: {got}"
+    assert "answer new crash or same restart in the Race area" in got["seen"][0] and got["seen"][1] == "{}", \
+        f"a red banner holds until the answer, then clears: {got['seen']}"
 
 
 def t_the_panel_desk_tabs_follow_the_arrow_keys():
