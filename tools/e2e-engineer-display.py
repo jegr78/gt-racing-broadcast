@@ -35,7 +35,7 @@ async def main():
                     '0:00.000','0:00.004','60:00.000','N/A','N/A','N/A','N/A']
                 await page.evaluate('() => instruments(state.snapshot)')
                 await page.evaluate('() => {state.savedLaps=state.laps;state.laps=[{session_id:"previous",comparison_eligible:true}];instruments({...state.snapshot,current:{...state.snapshot.current,session_id:"new"},dash:{...state.snapshot.dash,best_s:null},theoretical_s:null});}')
-                assert await page.locator('#best').inner_text() == 'No eligible lap', 'previous session hid the empty best state'
+                assert await page.locator('#best').inner_text() == 'N/A', 'without a GT7 best lap the tile reads N/A'
                 assert await page.locator('#theory').inner_text() == 'No eligible lap', 'previous session hid the empty theoretical state'
                 await page.evaluate('() => {state.laps=state.savedLaps;instruments(state.snapshot);}')
 

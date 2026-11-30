@@ -302,6 +302,16 @@ console.log(seen.join('|'));""")
                                "N/A/N/A/No clean lap with fuel use/N/A"), out
 
 
+def t_a_missing_gt7_best_reads_na_and_only_theory_names_the_empty_pool():
+    h = _html()
+    out = _run_js(_HARNESS + _instruments_src(h) + """
+state.laps = [];
+instruments({current: {lap: 2, session_id: 'S'}, dash: {best_s: null}, theoretical_s: null});
+console.log($('best').textContent + '|' + $('theory').textContent);""")
+    if out is not None:
+        assert out.strip() == "N/A|No eligible lap", "GT7's best has no eligibility: " + out
+
+
 def t_instruments_and_tyres_use_the_shared_formats():
     h = _html()
     out = _run_js(_HARNESS + _instruments_src(h) + """

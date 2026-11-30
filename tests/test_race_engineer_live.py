@@ -47,7 +47,7 @@ def t_confirmed_matches_offline_and_provisional_stays_observed():
             shifts = snap['shifts']
             assert shifts['lap'] == snap['current']['lap'] and shifts['reference']['kind'] == 'unavailable', \
                 'without a cached vehicle source the desk names no shift target'
-            assert snap['fuel_avg_laps'] == 0 and snap['fuel_avg_l'] is None, 'zero-use laps are no fuel measurement'
+            assert snap['fuel_avg_l'] is None, 'zero-use laps are no fuel measurement'
 
 
 def t_average_fuel_counts_first_and_pit_laps_by_their_burn():
@@ -62,8 +62,8 @@ def t_average_fuel_counts_first_and_pit_laps_by_their_burn():
             lap(2, 3.2, -6.8),                                # pit lap with a refuel
             lap(3, None, 2.8, eligible=True),                 # legacy row without burn
             lap(4, 9.0, 9.0, sid='B'), lap(5, 0.0, 0.0)]
-    assert live.fuel_average(rows, 'A') == (3.0, 3)
-    assert live.fuel_average(rows, None) == (None, 0)
+    assert live.fuel_average(rows, 'A') == 3.0
+    assert live.fuel_average(rows, None) is None
 
 
 def _shift_packets():

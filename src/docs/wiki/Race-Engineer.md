@@ -23,7 +23,7 @@ workflow. Without recording, those laps are lost. The desk states this limitatio
 
 Lap and sector times use **m:ss.SSS** throughout the desk and Telemetry workspace
 (for example, **2:05.678**). Time differences stay in seconds with a sign
-(for example, **+0.125 s**).
+(for example, **+0.125 s**); the live delta tile shows two decimals, as on the HUD.
 
 Current lap, live delta, best completed time, race position and average fuel use lead
 the desk. The live values come from the engine behind the broadcast HUD and the
@@ -71,7 +71,7 @@ fetched while the tile is open and the tab is visible, and it stops with the acc
 The desk reads the existing single GT7 source of a solo POV profile. Speed, gear,
 RPM, throttle/brake, steering angle (degrees with **L**/**R**), race position, observed lap time, fuel and tyre temperatures refresh roughly
 twice per second. Below them, an input trace draws throttle (green) and brake (red)
-over the last five seconds, like the HUD trace. Every missing value reads **N/A**, without its unit; explanatory status sentences stay prose. The observed lap clock
+over the last five seconds, like the HUD trace. Every missing value reads **N/A**, without its unit (a single unreadable packet keeps the last reading, as on the HUD); explanatory status sentences stay prose. The observed lap clock
 and live delta describe received data; neither advances without new packets.
 Race position reads **P15/15**, for example, from GT7's own-car position and field
 size. Missing or inconsistent readings read **N/A**. Completed lap options

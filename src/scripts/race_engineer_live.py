@@ -144,8 +144,8 @@ def _finite(value):
 
 
 def fuel_average(laps, session_id):
-    """(mean litres per lap, lap count) over the live session's completed laps, from the
-    first lap on and including pit laps (producer decision). A lap's use is its burned
+    """Mean litres per lap over the live session's completed laps for the driver radio,
+    from the first lap on and including pit laps (producer decision). A lap's use is its burned
     fuel, which a refuel does not cancel; rows without it fall back to fuel_used_l. A
     missing or zero use is no measurement, never a zero average."""
     used = []
@@ -157,7 +157,7 @@ def fuel_average(laps, session_id):
             value = r.get("fuel_used_l")
         if _finite(value) is not None and value > 0:
             used.append(value)
-    return (round(sum(used) / len(used), 3), len(used)) if used else (None, 0)
+    return round(sum(used) / len(used), 3) if used else None
 
 
 def theoretical(laps):
@@ -582,7 +582,6 @@ class Store:
             "pin_revision": self._pin_revision,
             "shifts": None,
             "fuel_avg_l": None,
-            "fuel_avg_laps": 0,
             "theoretical_s": None,
             "theoretical_confirmed": False,
             "theoretical_sectors": None,
@@ -1042,7 +1041,6 @@ class Store:
             and r["state"] == "confirmed"
             and gt7_context.compatible(current or {}, r)
         ]
-        fuel_avg, fuel_laps = fuel_average(self._summaries.values(), sid)
         best = min(eligible, key=lambda r: r["time_s"], default=None)
         theory = theoretical(eligible)
         doc.update(
@@ -1056,8 +1054,7 @@ class Store:
             best_s=best["time_s"] if best else None,
             best_id=best["id"] if best else None,
             shifts=self._shifts.snapshot(),
-            fuel_avg_l=fuel_avg,
-            fuel_avg_laps=fuel_laps,
+            fuel_avg_l=fuel_average(self._summaries.values(), sid),
             theoretical_s=theory["time_s"] if theory else None,
             theoretical_confirmed=bool(theory and theory["confirmed"]),
             theoretical_sectors=theory["sectors"] if theory else None,
