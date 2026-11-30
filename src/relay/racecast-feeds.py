@@ -168,6 +168,7 @@ import placeholders  # transparent-graphic placeholder path -> hide pure-placeho
 import gt7_crypto      # GT7 UDP telemetry: Salsa20 decrypt (solo/POV only, #324)
 import gt7_forward     # pass GT7 packets on to other telemetry apps (#1130)
 import gt7_telemetry   # GT7 UDP telemetry: packet parser + TelemetryStore (solo/POV only, #324)
+import gt7_dash_engine  # the HUD's telemetry values, shared with the driver dashboard (#1393)
 import gt7_packet_stats
 from contextlib import nullcontext
 import telemetry_replay
@@ -12850,6 +12851,7 @@ def make_handler(relay, panel_path=None, hud_source=None, hud_path=None, assets_
     league_widgets_script = os.path.join(_SRC_BASE, "ui", "league-widgets.js")
     # Shared text auto-fit of the overlay pages and the builder canvas (#957).
     fit_script = os.path.join(_SRC_BASE, "ui", "overlay-fit.js")
+    telemetry_widgets_script = os.path.join(_SRC_BASE, "ui", "telemetry-widgets.js")
     track_map_script = os.path.join(_SRC_BASE, "ui", "track-map.js")
 
     # Shared across all H instances (one limiter per relay). The CHAT limiter is
@@ -14584,6 +14586,8 @@ def make_handler(relay, panel_path=None, hud_source=None, hud_path=None, assets_
                     return self._send_file(league_widgets_script, "application/javascript; charset=utf-8")
                 if p == ["overlay-fit.js"]:
                     return self._send_file(fit_script, "application/javascript; charset=utf-8")
+                if p == ["telemetry-widgets.js"]:
+                    return self._send_file(telemetry_widgets_script, "application/javascript; charset=utf-8")
                 if p == ["hud"]:
                     if not (hud_source and hud_path):
                         return self._send({"error": "hud disabled"}, 404)
@@ -14727,7 +14731,7 @@ def make_handler(relay, panel_path=None, hud_source=None, hud_path=None, assets_
                 if p == ["telemetry", "trace"]:
                     if telemetry_store is None:
                         return self._send({"error": "telemetry disabled"}, 404)
-                    return self._send({"samples": telemetry_store.trace(150)})
+                    return self._send({"samples": telemetry_store.trace()})
                 if len(p) == 3 and p[:2] == ["telemetry", "replay"]:
                     control = telemetry_store.replay if telemetry_store is not None else None
                     if control is None:
@@ -17673,12 +17677,11 @@ def main():
             relay_version=VERSION_LABEL,
             on_open=_on_recording_open)
         telemetry_store = gt7_telemetry.TelemetryStore(
-            os.path.join(runtime, "telemetry.json"), units=_tunits, thresholds=_tthr,
-            reset=True,          # fresh reference each relay start (spec §D), no stale cross-track lap
+            units=_tunits, thresholds=_tthr,
             view_path=os.path.join(runtime, "telemetry-view.json"),   # show/hide survives restarts
             cars=gt7_cars.CarDB(gt7_data.cars_dir(runtime_base, gt7_bundled)),
             tracks=gt7_tracks.TrackDB.load(runtime_base, gt7_bundled),
-            recorder=recorder, packets=gt7_packet_stats.PacketStats())
+            recorder=recorder, packets=gt7_packet_stats.PacketStats(), dash=gt7_dash_engine)
         recorder.packet_stats = telemetry_store.packet_stats
         relay.telemetry_store = telemetry_store   # the health check reads its packet counters
 

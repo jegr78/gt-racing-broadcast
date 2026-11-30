@@ -22,14 +22,14 @@ _obs_guard.install(m)
 
 
 def t_telemetry_data_shape():
-    store = m.gt7_telemetry.TelemetryStore(None, units="metric")
+    store = m.gt7_telemetry.TelemetryStore(units="metric", dash=m.gt7_dash_engine)
     payload = store.data()
-    assert set(payload) >= {"speed", "tyres", "fuel", "units", "has_reference"}
-    assert len(payload["tyres"]) == 4
+    assert set(payload) >= {"speed", "units", "dash"}
+    assert len(payload["dash"]["tyre_now"]) == 4 and "fuel" in payload["dash"]
 
 
 def t_telemetry_trace_shape():
-    store = m.gt7_telemetry.TelemetryStore(None)
+    store = m.gt7_telemetry.TelemetryStore()
     assert store.trace(10) == []          # empty before any packet
 
 
@@ -73,15 +73,15 @@ def t_route_data_404_without_store():
 
 
 def t_route_data_and_trace_200_with_store():
-    store = m.gt7_telemetry.TelemetryStore(None, units="metric")
+    store = m.gt7_telemetry.TelemetryStore(units="metric", dash=m.gt7_dash_engine)
     srv, get = _serve(store)
     try:
         import json
         s1, _, b1 = get("/telemetry/data")
         assert s1 == 200, s1
         d = json.loads(b1)
-        assert {"speed", "tyres", "fuel", "units", "has_reference"} <= set(d)
-        assert len(d["tyres"]) == 4
+        assert {"speed", "units", "dash"} <= set(d)
+        assert len(d["dash"]["tyre_now"]) == 4
         s2, _, b2 = get("/telemetry/trace")
         assert s2 == 200, s2
         assert "samples" in json.loads(b2)
@@ -95,13 +95,13 @@ def t_telemetry_visibility_defaults_on_and_persists():
     import tempfile
     with tempfile.TemporaryDirectory() as d:
         view = os.path.join(d, "telemetry-view.json")
-        store = m.gt7_telemetry.TelemetryStore(None, view_path=view)
+        store = m.gt7_telemetry.TelemetryStore(view_path=view)
         assert store.visible() is True and store.data()["visible"] is True
         assert store.set_visible(False) == {"visible": False}
-        again = m.gt7_telemetry.TelemetryStore(None, view_path=view, reset=True)
+        again = m.gt7_telemetry.TelemetryStore(view_path=view)
         assert again.visible() is False, "hidden must survive a relay restart"
         assert again.toggle() == {"visible": True}
-        assert m.gt7_telemetry.TelemetryStore(None, view_path=view).visible() is True
+        assert m.gt7_telemetry.TelemetryStore(view_path=view).visible() is True
 
 
 def t_telemetry_visibility_bad_file_means_visible():
@@ -110,7 +110,7 @@ def t_telemetry_visibility_bad_file_means_visible():
         view = os.path.join(d, "telemetry-view.json")
         with open(view, "w", encoding="utf-8") as fh:
             fh.write("not json")
-        assert m.gt7_telemetry.TelemetryStore(None, view_path=view).visible() is True
+        assert m.gt7_telemetry.TelemetryStore(view_path=view).visible() is True
 
 
 def t_route_visibility_show_hide_toggle():
@@ -146,7 +146,7 @@ def t_status_reports_telemetry_visibility():
         def status(self):
             return {}
 
-    store = m.gt7_telemetry.TelemetryStore(None)
+    store = m.gt7_telemetry.TelemetryStore()
     srv, get = _serve(store, relay=_StatusRelay())
     try:
         assert json.loads(get("/status")[2])["telemetry"] == {"visible": True, "car": None, "replay_marker": True}
@@ -163,7 +163,7 @@ def t_telemetry_toggle_is_atomic_under_concurrency():
     # The panel key and the Companion button can fire at once: an even number of
     # toggles from many threads must land back on the starting state.
     import threading
-    store = m.gt7_telemetry.TelemetryStore(None)
+    store = m.gt7_telemetry.TelemetryStore()
     def worker():
         for _ in range(250):
             store.toggle()
@@ -185,7 +185,7 @@ def t_status_and_data_name_the_car():
         def status(self):
             return {}
 
-    store = m.gt7_telemetry.TelemetryStore(None, cars=m.gt7_cars.CarDB())
+    store = m.gt7_telemetry.TelemetryStore(cars=m.gt7_cars.CarDB())
     plain = m.gt7_crypto.decrypt_packet(bytes.fromhex(EXT_TCS_HEX))
     store.update(m.gt7_telemetry.parse_packet(plain), 1.0)
     srv, get = _serve(store, relay=_StatusRelay())
@@ -202,7 +202,7 @@ def t_telemetry_loop_uses_an_isolated_receive_endpoint():
     from unittest import mock
     from test_gt7_fixture import PKT_THROTTLE_HEX
     stop = threading.Event()
-    store = m.gt7_telemetry.TelemetryStore(None)
+    store = m.gt7_telemetry.TelemetryStore()
     bound = []
     class FakeSock:
         def setsockopt(self, *args): pass
@@ -260,7 +260,7 @@ def t_telemetry_loop_requests_extended_format_and_switches_once():
             clock[0] += 1.0                   # a recv timeout: the stream is quiet
             raise _socket.timeout()
 
-    store = m.gt7_telemetry.TelemetryStore(None)
+    store = m.gt7_telemetry.TelemetryStore(dash=m.gt7_dash_engine)
     real = m.socket.socket
     m.socket.socket = FakeSock
     try:
@@ -283,7 +283,7 @@ def _recorder(d, default=False):
 def t_route_record_start_stop_toggle():
     import json, tempfile
     with tempfile.TemporaryDirectory() as d:
-        store = m.gt7_telemetry.TelemetryStore(None, recorder=_recorder(d))
+        store = m.gt7_telemetry.TelemetryStore(recorder=_recorder(d))
         srv, get = _serve(store)
         try:
             assert json.loads(get("/telemetry/record/start")[2])["active"] is True
@@ -301,7 +301,7 @@ def t_route_record_404_without_store_or_recorder():
         assert get("/telemetry/record/start")[0] == 404
     finally:
         srv.shutdown()
-    srv, get = _serve(m.gt7_telemetry.TelemetryStore(None))
+    srv, get = _serve(m.gt7_telemetry.TelemetryStore())
     try:
         assert get("/telemetry/record/start")[0] == 404
     finally:
@@ -316,7 +316,7 @@ def t_status_reports_record_block():
             return {}
 
     with tempfile.TemporaryDirectory() as d:
-        store = m.gt7_telemetry.TelemetryStore(None, recorder=_recorder(d, default=True))
+        store = m.gt7_telemetry.TelemetryStore(recorder=_recorder(d, default=True))
         srv, get = _serve(store, relay=_StatusRelay())
         try:
             rec = json.loads(get("/status")[2])["telemetry"]["record"]
@@ -353,7 +353,7 @@ def t_telemetry_loop_feeds_the_recorder(replay=False):
             stop.set()
             raise _socket.timeout()
 
-    store = m.gt7_telemetry.TelemetryStore(None, recorder=FakeRecorder())
+    store = m.gt7_telemetry.TelemetryStore(recorder=FakeRecorder())
     if replay:
         store.replay = m.telemetry_replay.Controller(store, "unused")
         store.replay._state["active"] = True
@@ -398,7 +398,7 @@ def t_telemetry_loop_forwards_console_packets_only():
         def send(self, data, kind, plain):
             forwarded.append((data, kind, len(plain)))
 
-    store = m.gt7_telemetry.TelemetryStore(None)
+    store = m.gt7_telemetry.TelemetryStore()
     real = m.socket.socket
     m.socket.socket = FakeSock
     try:
@@ -438,7 +438,7 @@ def t_telemetry_loop_forwards_nothing_before_discovery_latches():
         def send(self, data, kind, plain):
             forwarded.append(data)
 
-    store = m.gt7_telemetry.TelemetryStore(None)
+    store = m.gt7_telemetry.TelemetryStore()
     real = m.socket.socket
     m.socket.socket = FakeSock
     try:
@@ -542,7 +542,7 @@ def t_telemetry_loop_counts_lost_and_undecryptable_packets():
             stop.set()
             raise _socket.timeout()
 
-    store = m.gt7_telemetry.TelemetryStore(None, clock=lambda: clock[0], packets=m.gt7_packet_stats.PacketStats())
+    store = m.gt7_telemetry.TelemetryStore(clock=lambda: clock[0], packets=m.gt7_packet_stats.PacketStats())
     real, parse = m.socket.socket, m.gt7_telemetry.parse_packet
     m.socket.socket = FakeSock
 
@@ -599,7 +599,7 @@ def t_telemetry_store_record_swallows_a_raising_recorder():
         def put(self, wall_ts, kind, plain):
             raise RuntimeError("disk full")
 
-    store = m.gt7_telemetry.TelemetryStore(None, recorder=BoomRecorder())
+    store = m.gt7_telemetry.TelemetryStore(recorder=BoomRecorder())
     store.record(1.0, "A", b"x")          # must not raise
 
 
@@ -614,7 +614,7 @@ def t_status_reports_track_only_with_track_db():
         def match(self, points, length_m):
             return None
 
-    store = m.gt7_telemetry.TelemetryStore(None, tracks=_Tracks())
+    store = m.gt7_telemetry.TelemetryStore(tracks=_Tracks())
     srv, get = _serve(store, relay=_StatusRelay())
     try:
         tel = json.loads(get("/status")[2])["telemetry"]
@@ -628,7 +628,7 @@ def t_store_reload_data_swaps_cars_and_tracks():
     class _Cars:
         def lookup(self, car_id):
             return {"id": car_id, "maker": "New", "name": "Car", "group": None}
-    store = m.gt7_telemetry.TelemetryStore(None)
+    store = m.gt7_telemetry.TelemetryStore()
     assert not store.has_tracks()
     store.reload_data(_Cars(), object())
     assert store.has_tracks() and store._lookup_car(5)["maker"] == "New"

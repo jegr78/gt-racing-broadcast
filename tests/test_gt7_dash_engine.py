@@ -282,6 +282,20 @@ def t_a_mid_lap_join_never_sets_the_best():
     assert s["clean_laps"] == 3, "the three full laps count: %r" % s["clean_laps"]
 
 
+def t_a_lap_counter_blip_never_sets_the_best():
+    sim = _Sim()
+    for _ in range(3):
+        sim.lap_of(90.0)
+    sim.run(2.0, fuel_per_s=3.0 / 90)
+    sim.lap += 1
+    sim.run(30.0, fuel_per_s=3.0 / 90)
+    s = sim.snap()
+    assert s["avg_s"] is not None and abs(s["avg_s"] - 90.0) < 1e-6, \
+        "a 2 s lap without a GT7 time is no lap: %r" % s["avg_s"]
+    assert abs(s["ref_s"] - 90.0) < 1e-6, "the reference stays the 90 s lap: %r" % s["ref_s"]
+    assert s["clean_laps"] == 2, "the out lap and the blip stay out: %r" % s["clean_laps"]
+
+
 def t_slow_laps_leave_the_average_when_a_faster_lap_comes():
     sim = _Sim()
     sim.lap_of(100.0, speed=45.0)
@@ -306,6 +320,105 @@ def t_delta_and_prediction_follow_the_reference():
     assert abs(s["predicted_s"] - 91.0) < 0.1, "prediction = reference + delta: %r" % s["predicted_s"]
     assert s["delta_trend"] == "up", "losing time reads as up: %r" % s["delta_trend"]
     assert s["ref_s"] == 90.0, "the delta's reference is the fastest clean lap: %r" % s["ref_s"]
+
+
+def t_the_delta_trend_reads_down_flat_and_none():
+    sim = _Sim()
+    assert sim.snap()["delta_trend"] is None, "no reference, no trend"
+    sim.lap_of(95.0)
+    sim.lap_of(90.0)
+    sim.run(3.0, speed=60.0)
+    assert sim.snap()["delta_trend"] == "down", "gaining time reads as down"
+    sim.run(3.0)
+    assert sim.snap()["delta_trend"] == "flat", "the reference pace reads as flat"
+    sim.line(90.0)
+    sim.packet(speed=50.0)
+    assert sim.snap()["delta_trend"] is None, "a new lap starts the trend over"
+
+
+def t_gt7_time_only_within_its_window_and_only_a_new_value():
+    sim = _Sim()
+    sim.lap_of(95.0)
+    sim.run(90.0)
+    sim.lap += 1
+    sim.run(4.0)
+    assert abs(sim.snap()["ref_s"] - 90.0) < 0.1, "GT7's unchanged 95 s is not this lap's: %r" % sim.snap()["ref_s"]
+    sim.run(84.0)
+    sim.lap += 1
+    sim.run(3.5)
+    sim.last_ms = 70000
+    sim.run(1.0)
+    assert abs(sim.snap()["ref_s"] - 88.0) < 0.1, "a GT7 value after 3 s is not this lap's: %r" % sim.snap()["ref_s"]
+
+
+def t_an_equal_gt7_time_is_the_next_laps_time_too():
+    sim = _Sim()
+    sim.lap_of(95.0)
+    for _ in range(2):
+        sim.run(90.0)
+        sim.line(90.004)
+    sim.run(6.0)
+    s = sim.snap()
+    assert s["avg_s"] == 90.004 and s["ref_s"] == 90.004, \
+        "GT7 repeats 90.004 s for a lap of that length: both laps take it: %r" % [s["avg_s"], s["ref_s"]]
+    sim.run(79.0)
+    sim.line(90.004)
+    sim.run(6.0)
+    assert abs(sim.snap()["ref_s"] - 85.0) < 1e-6, \
+        "an unchanged value that does not fit the lap is not its time: %r" % sim.snap()["ref_s"]
+
+
+def t_an_equal_gt7_time_never_times_a_mid_lap_join():
+    sim = _Sim()
+    sim.last_ms = 30000
+    sim.run(30.0)
+    sim.lap += 1
+    for _ in range(3):
+        sim.run(90.0)
+        sim.line(90.0)
+    sim.run(6.0)
+    s = sim.snap()
+    assert abs(s["avg_s"] - 90.0) < 1e-6 and s["clean_laps"] == 3, \
+        "the joined partial lap fits GT7's old 30 s but is no lap: %r" % [s["avg_s"], s["clean_laps"]]
+
+
+def t_without_its_jump_reset_the_engine_keeps_the_session():
+    sim = _Sim()
+    sim.eng = de.DashEngine(jump_reset=False)
+    _three_clean(sim)
+    sim.run(4.0)
+    sim.run(3.0, flags=0)
+    sim.x += 2000.0
+    sim.run(3.0)
+    assert sim.snap()["clean_laps"] == 3, "the relay decides sessions itself"
+    sim2 = _Sim()
+    _three_clean(sim2)
+    sim2.run(4.0)
+    sim2.run(3.0, flags=0)
+    sim2.x += 2000.0
+    sim2.run(3.0)
+    assert sim2.snap()["clean_laps"] == 0, "the sender keeps its own jump reset"
+
+
+def t_the_trace_reads_on_the_engine_clock():
+    sim = _Sim()
+    sim.run(8.0, throttle=255)
+    trace = sim.eng.trace()
+    assert trace[-1][0] == (sim.tick - 1) / float(HZ) and trace[-1][1] == 1.0, trace[-1]
+    assert trace[-1][0] - trace[0][0] <= 5.0
+
+
+def t_an_equal_gt7_time_waits_for_the_car_on_track():
+    sim = _Sim()
+    sim.lap_of(95.0)
+    sim.run(90.0)
+    sim.line(90.004)
+    sim.run(90.0)
+    sim.line(90.004)
+    sim.run(3.0)
+    sim.run(1.0, flags=1 | 2)
+    assert abs(sim.snap()["ref_s"] - 90.0) < 1e-6, \
+        "a paused game at the end of the window leaves the measured lap: %r" % sim.snap()["ref_s"]
 
 
 def _assert_reset(s, what):
@@ -404,6 +517,16 @@ def t_trace_keeps_five_seconds():
     trace = sim.snap()["trace"]
     assert trace and all(e[0] >= -5.0 for e in trace), "trace holds the last 5 s only"
     assert trace[-1] == [0.0, 1.0, 0.0], "newest entry is now, throttle full: %r" % trace[-1]
+
+
+def t_band_critical_strictly_above_threshold():
+    assert de.band(95.0) == "hot", "exactly at the threshold is still hot"
+    assert de.band(95.01) == "hot", "95.01 C shows as 95 C"
+    assert de.band(85.0) == "optimal"
+    assert de.band(69.6) == "optimal", "69.6 C shows as 70 C, so it takes the 70 C colour"
+    assert de.band(69.4) == "cold" and de.band(95.4) == "hot" and de.band(95.5) == "critical"
+    assert de.band(59.0, (60, 80, 90)) == "cold" and de.band(91.0, (60, 80, 90)) == "critical"
+    assert de.DashEngine().snapshot()["tyre_bands"] == [70.0, 85.0, 95.0], "the page bands its own unit"
 
 
 def t_snapshot_before_any_packet():

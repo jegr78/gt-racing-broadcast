@@ -2153,14 +2153,15 @@ def t_units_convert():
                 "\nconsole.log(JSON.stringify([W.speed(27.78, \"kmh\"), W.speed(27.78, \"mph\"),"
                 " W.temp(100, \"f\"), W.temp(100, \"c\"), W.speed(null, \"kmh\"), W.WIDGETS,"
                 " W.lapTime(61.2345), W.lapTime(null), W.lapTime(3723.456), W.delta(-0.004), W.delta(0.07),"
-                " W.delta(-1.234)]));")
+                " W.delta(-1.234), W.clock(2101.6), W.clock(3902)]));")
     if got is None:
         return
     assert got[:4] == ["100", "62", "212", "100"], got
     assert got[4] == "-", "a missing value shows a dash: %r" % got[4]
     assert got[5] == ["rpm", "speed", "position", "gear", "pedals", "tyres", "fuel", "laps", "delta", "trace"], got
     assert got[6:9] == ["1:01.235", "-:--.---", "1:02:03.456"], "lap times as the page shows them: %r" % got[6:9]
-    assert got[9:] == ["0.00", "+0.07", "-1.23"], "deltas as the page shows them: %r" % got[9:]
+    assert got[9:12] == ["0.00", "+0.07", "-1.23"], "deltas as the page shows them: %r" % got[9:12]
+    assert got[12:] == ["35:02", "1:05:02"], "time left as the pages show it: %r" % got[12:]
 
 
 FAKE_DOM = """
@@ -2209,6 +2210,23 @@ def t_tyres_in_both_modes_show_the_average_big_and_the_current_value_below():
         ta = [n for n in got if n[0] == "tw-ta"][0]
         assert (tv[1], ta[1], cell[2]) == (big, small, band), \
             "%s mode: big %r, small %r, band %r" % (mode, tv[1], ta[1], cell[2])
+
+
+def t_the_tyre_colour_follows_the_shown_number():
+    got = _node("var window = {};\n" + _text(WIDGETS_JS) + "\nvar W = window.TelemetryWidgets;"
+                "\nconsole.log(JSON.stringify([W.band(69.6, 'c', [70, 85, 95]), W.band(69.4, 'c', [70, 85, 95]),"
+                " W.band(69.6, 'f', [70, 85, 95]), W.band(70, 'f', [70, 85, 95]), W.band(95.5, 'c', [70, 85, 95]),"
+                " W.band(null, 'c', [70, 85, 95])]));")
+    if got is None:
+        return
+    assert got == ["optimal", "cold", "cold", "optimal", "critical", None], \
+        "70 C and 158 F take the 70 C colour, 157 F does not: %r" % got
+    snap = {"tyre_now": [69.6, 80, 80, 80], "tyre_avg": [69.6, 80, 80, 80], "tyre_bands": [70, 85, 95],
+            "tyre_band_now": ["optimal"] * 4, "tyre_band_avg": ["optimal"] * 4}
+    got = _render("tyres", snap, {"tyre": "now", "temp": "f"})
+    cell = [n for n in got if n[0] == "tw-tyre"][0]
+    tv = [n for n in got if n[0] == "tw-tv"][0]
+    assert (tv[1], cell[2]) == ("157\u00b0", "cold"), "157 F is below 158 F: %r" % [tv, cell]
 
 
 def t_the_delta_names_its_reference_lap():

@@ -14,10 +14,10 @@ import os
 import struct
 import threading
 import time
-from collections import deque, namedtuple
+from collections import namedtuple
 
 # The relay's telemetry logger: one line per finished lap says whether it became
-# the reference, counted, or why it was rejected (why the delta is not up yet).
+# the reference, counted, or why it was rejected.
 LOG = logging.getLogger("racecast.relay.telemetry")
 _SILENT = logging.getLogger("racecast.relay.telemetry.silent")
 _SILENT.disabled = True
@@ -69,15 +69,7 @@ FLAG_ON_TRACK = 1 << 0
 FLAG_PAUSED = 1 << 1
 FLAG_LOADING = 1 << 2   # loading / processing (menu / replay transitions)
 
-# Trace buffer (throttle/brake).
-TRACE_WINDOW_S = 15.0
-TRACE_MIN_DT = 1.0 / 30      # decimate 60 Hz -> ~30 Hz
-
-TYRE_AVG_WINDOW_S = 30.0
-
-# Delta trend: which way the gap to best is moving.
-DELTA_TREND_WINDOW_S = 1.5    # compare current delta vs this-many-seconds-ago
-DELTA_TREND_DEADBAND = 0.02   # s; |change| below this reads as "flat" (anti-jitter)
+TRACE_MIN_DT = 1.0 / 30      # input trace decimation (60 Hz -> ~30 Hz), race_engineer_live
 
 # A lap only becomes a completed/reference lap if it was opened AT a lap-change
 # edge (not the first accumulator, which starts mid-lap when the relay connects
@@ -464,12 +456,9 @@ class _LapAccumulator:
             self._reject("pit lap: refuel", pit=True)
 
 
-def _official_times():
-    return {"pending": None, "best": None, "ref": None, "correction": 0.0}
-
-
 class TelemetryEngine:
-    """Consumes GT7Packets (timestamp injected) and derives lap/delta/predicted.
+    """Consumes GT7Packets (timestamp injected) and derives lap records, session distance
+    and top speed. The HUD's lap values come from gt7_dash_engine (TelemetryStore).
 
     Lap detection uses the packet lap counter; menu/replay/paused activity never
     finalises a lap. The reference is
@@ -477,30 +466,20 @@ class TelemetryEngine:
     """
 
     # What lap records depend on, carried by resume_state(); every other attribute
-    # feeds only the HUD or is wiring.
-    RESUMED_ATTRS = ("session", "_lap_num", "_last", "_acc", "_ref", "_lap_time_sum",
-                     "_lap_time_n", "_lap_fuel_sum", "_lap_fuel_n", "_session_dist_m",
+    # is track state or wiring.
+    RESUMED_ATTRS = ("session", "_lap_num", "_last", "_acc", "_ref", "_session_dist_m",
                      "_top_speed", "_track_pos", "_left_track")
 
     def __init__(self, log_laps=True):
         self._log = LOG if log_laps else _SILENT   # analysis copies must not repeat the HUD verdicts
-        self._official = _official_times()       # GT7's own lap times for the HUD best/average
         self._last = None                 # last GT7Packet
         self._track_pos = None            # (x, z) of the last on-track packet
         self._left_track = False          # an off-track packet came after it
         self._lap_num = None
         self._acc = None                  # current _LapAccumulator
         self._ref = None                  # reference (best) lap: {"time": s, "samples": [...]}
-        self._lap_time_sum = 0.0  # Σ admitted clean lap durations (s), whole session
-        self._lap_time_n = 0
-        self._lap_fuel_sum = 0.0  # Σ admitted clean lap fuel burns (L), whole session
-        self._lap_fuel_n = 0
         self._session_dist_m = 0.0    # Σ on-track distance driven this session (m)
-        self._trace = deque()     # (t, throttle01, brake01), decimated + windowed
-        self._trace_last_t = None
-        self._tyre_hist = deque()     # (t, (fl,fr,rl,rr)) over TYRE_AVG_WINDOW_S
         self._top_speed = 0.0
-        self._delta_hist = deque()    # (t, delta) over DELTA_TREND_WINDOW_S; cleared per lap
         self.session = 1
         self.on_lap = None            # callable(dict) per closed lap; the recording exporter sets it
         self.track_db = None    # gt7_tracks.TrackDB, or None (no track recognition)
@@ -554,14 +533,8 @@ class TelemetryEngine:
         self._log.info("GT7 session change (new lap counter %s): %s", pkt.lap,
                  "reference cleared" if self._ref is not None else "no reference yet")
         self._ref = None
-        self._official = _official_times()
-        self._lap_time_sum = 0.0
-        self._lap_time_n = 0
-        self._lap_fuel_sum = 0.0
-        self._lap_fuel_n = 0
         self._session_dist_m = 0.0
         self._top_speed = 0.0
-        self._delta_hist.clear()
         self._lap_num = pkt.lap
         self._acc = _LapAccumulator(now, started_at_boundary=at_line)
         self.track = self._picked_track()
@@ -578,15 +551,13 @@ class TelemetryEngine:
         elif pkt.lap != self._lap_num:    # lap-change edge: this new lap starts at the line
             if self._acc is not None and now - self._acc.last_t > MAX_PACKET_GAP_S:
                 self._acc._reject("data gap over 2 s")
-            self._finalise_lap(pkt, now)
+            self._finalise_lap(pkt)
             if self._acc is not None:     # bank the closing lap's driven distance
                 self._session_dist_m += self._acc.distance
             self._lap_num = pkt.lap
             self._acc = _LapAccumulator(now, started_at_boundary=True)
-            self._delta_hist.clear()
             if self._last is not None:    # seed the new lap's start-of-lap fuel reading
                 self._acc.fuel_start = self._last.fuel_level
-        self._take_official(pkt, now)
         if self._acc is not None:
             self._acc.add(pkt, now)
         self._last = pkt
@@ -594,28 +565,11 @@ class TelemetryEngine:
             self._track_pos, self._left_track = (pkt.pos_x, pkt.pos_z), False
         elif not pkt.on_track:
             self._left_track = True
-        if self._trace_last_t is None or (now - self._trace_last_t) >= TRACE_MIN_DT:
-            self._trace_last_t = now
-            self._trace.append((now, pkt.throttle / 255.0, pkt.brake / 255.0))
-            cutoff = now - TRACE_WINDOW_S
-            while self._trace and self._trace[0][0] < cutoff:
-                self._trace.popleft()
         if pkt.on_track and not pkt.paused and pkt.speed_mps > self._top_speed:
             self._top_speed = pkt.speed_mps
-        self._tyre_hist.append((now, pkt.tyre_temp))
-        tcut = now - TYRE_AVG_WINDOW_S
-        while self._tyre_hist and self._tyre_hist[0][0] < tcut:
-            self._tyre_hist.popleft()
-        d = self._current_delta()
-        if d is not None:
-            self._delta_hist.append((now, d))
-            dcut = now - DELTA_TREND_WINDOW_S
-            while self._delta_hist and self._delta_hist[0][0] < dcut:
-                self._delta_hist.popleft()
 
     def resume_state(self):
-        """A JSON-safe copy of everything later lap records depend on; the HUD's rolling
-        buffers are left out."""
+        """A JSON-safe copy of everything later lap records depend on."""
         acc = self._acc
         return {
             "session": self.session, "lap_num": self._lap_num,
@@ -624,8 +578,7 @@ class TelemetryEngine:
                 k: list(getattr(acc, k)) if isinstance(getattr(acc, k), list) else getattr(acc, k)
                 for k in _LapAccumulator.__slots__},
             "ref": self._ref, "track_pos": self._track_pos, "left_track": self._left_track,
-            "totals": [self._lap_time_sum, self._lap_time_n, self._lap_fuel_sum,
-                       self._lap_fuel_n, self._session_dist_m, self._top_speed]}
+            "totals": [0, 0, 0, 0, self._session_dist_m, self._top_speed]}   # older builds read six
 
     def restore(self, state):
         """Continue from resume_state(), also after a JSON round trip."""
@@ -642,8 +595,7 @@ class TelemetryEngine:
         ref = state["ref"]
         self._ref = None if ref is None else {
             "time": ref["time"], "samples": [tuple(p) for p in ref["samples"]]}
-        (self._lap_time_sum, self._lap_time_n, self._lap_fuel_sum, self._lap_fuel_n,
-         self._session_dist_m, self._top_speed) = state["totals"]
+        self._session_dist_m, self._top_speed = state["totals"][-2:]
         self.session, self._lap_num, self._acc = state["session"], state["lap_num"], acc
         pos = state["track_pos"]
         self._track_pos = None if pos is None else tuple(pos)
@@ -739,7 +691,7 @@ class TelemetryEngine:
                               " (reverse)" if found.get("reverse") else "",
                               self.track_pick["track"], self.track_pick["layout"])
 
-    def _finalise_lap(self, line_packet=None, closed_at=None):
+    def _finalise_lap(self, line_packet=None):
         acc = self._acc
         if acc is None:
             return
@@ -759,148 +711,27 @@ class TelemetryEngine:
             self._log.info("%s: not counted (%s)", head, why)
             self._emit_lap(acc, "not counted", why, line_packet=line_packet)
             return
-        new_ref = self._ref is None or acc.elapsed < self._ref["time"]
-        before = self._last.last_ms if self._last is not None else None
-        edge = acc.last_t if closed_at is None else closed_at
-        repeated = repeated_time_matches(before, edge - acc.t0,
-                                         max(acc.max_packet_gap_s, edge - acc.last_t))
-        self._official["pending"] = (
-            new_ref, acc.elapsed, before, edge + GT7_TIME_WINDOW_S,
-            line_packet.lap if line_packet is not None else None,
-            self._last.car_id if self._last is not None else None, repeated)
-        if new_ref:
+        if self._ref is None or acc.elapsed < self._ref["time"]:
             self._ref = {"time": acc.elapsed, "samples": acc.samples}
-            self._official["ref"] = None
-            self._log.info("%s: new reference, delta vs this lap from now on", head)
+            self._log.info("%s: new reference", head)
             self._emit_lap(acc, "reference", "", line_packet=line_packet)
         else:
             self._log.info("%s: counted", head)
             self._emit_lap(acc, "counted", "", line_packet=line_packet)
-        self._lap_time_sum += acc.elapsed
-        self._lap_time_n += 1
-        if acc.fuel_start is not None and acc.fuel_end is not None:
-            burn = acc.fuel_start - acc.fuel_end
-            if burn > 0:
-                self._lap_fuel_sum += burn
-                self._lap_fuel_n += 1
-
-    def _ref_time_at(self, distance):
-        """Interpolate the reference lap's elapsed time at a given distance."""
-        s = self._ref["samples"]
-        if distance <= s[0][0]:
-            return s[0][1]
-        if distance >= s[-1][0]:
-            return s[-1][1]
-        lo, hi = 0, len(s) - 1
-        while lo + 1 < hi:                # binary search on distance
-            mid = (lo + hi) // 2
-            if s[mid][0] <= distance:
-                lo = mid
-            else:
-                hi = mid
-        (d0, t0), (d1, t1) = s[lo], s[hi]
-        if d1 == d0:
-            return t0
-        return t0 + (t1 - t0) * (distance - d0) / (d1 - d0)
-
-    def _current_delta(self):
-        """Instantaneous delta vs the reference at the current distance (seconds),
-        positive = behind the reference. None when there is no reference/accumulator
-        or the lap has not accumulated any time yet."""
-        acc = self._acc
-        if self._ref is None or acc is None or acc.elapsed <= 0:
-            return None
-        return acc.elapsed - self._ref_time_at(acc.distance)
-
-    def _take_official(self, pkt, now):
-        """Assign GT7's lap time to the lap closed last, as gt7_recording.LapTimeMatcher does."""
-        official = self._official
-        if official["pending"] is None:
-            return
-        is_ref, elapsed, before, deadline, next_lap, car_id, repeated = official["pending"]
-        t = reported_lap_time(pkt, before, deadline, now, next_lap, car_id, repeated)
-        if t is not None:
-            official["pending"] = None
-            official["correction"] += t - elapsed
-            official["best"] = t if official["best"] is None else min(official["best"], t)
-            if is_ref:
-                official["ref"] = t
-        elif now >= deadline:
-            official["pending"] = None
-
-    def _avg_lap_s(self):
-        """Session mean of the admitted clean laps (s), GT7's time where known; None before any lap."""
-        if not self._lap_time_n:
-            return None
-        return (self._lap_time_sum + self._official["correction"]) / self._lap_time_n
-
-    def _fuel(self):
-        pkt = self._last
-        level = pkt.fuel_level if pkt else 0.0
-        per_lap = laps = time_rem = None
-        if self._lap_fuel_n:
-            per_lap = self._lap_fuel_sum / self._lap_fuel_n
-            if per_lap > 0:
-                laps = level / per_lap
-                avg = self._avg_lap_s()
-                if avg is not None:
-                    time_rem = laps * avg
-        return {"level": level, "per_lap": per_lap,
-                "laps_remaining": laps, "time_remaining_s": time_rem}
-
-    def _tyre_avg(self):
-        if not self._tyre_hist:
-            return self._last.tyre_temp if self._last else (0.0, 0.0, 0.0, 0.0)
-        sums = [0.0, 0.0, 0.0, 0.0]
-        for _, temps in self._tyre_hist:
-            for i in range(4):
-                sums[i] += temps[i]
-        n = len(self._tyre_hist)
-        return tuple(s / n for s in sums)
 
     def snapshot(self):
+        """What the HUD shows beside the shared engine's values (format_snapshot)."""
         pkt = self._last
         acc = self._acc
-        has_ref = self._ref is not None
-        delta = predicted = best = None
-        if has_ref:
-            ref_time = self._official["ref"] if self._official["ref"] is not None else self._ref["time"]
-            best = ref_time if self._official["best"] is None else min(ref_time, self._official["best"])
-            delta = self._current_delta()
-            if delta is not None:
-                predicted = ref_time + delta
-        delta_dir = None
-        if has_ref and len(self._delta_hist) >= 2:
-            diff = self._delta_hist[-1][1] - self._delta_hist[0][1]
-            if diff > DELTA_TREND_DEADBAND:
-                delta_dir = "up"        # gap growing -> losing time now
-            elif diff < -DELTA_TREND_DEADBAND:
-                delta_dir = "down"      # gap shrinking -> gaining now
-            else:
-                delta_dir = "flat"
         return {
             "speed_mps": pkt.speed_mps if pkt else 0.0,
-            "tyre_temp": pkt.tyre_temp if pkt else (0.0, 0.0, 0.0, 0.0),
             "lap": pkt.lap if pkt else 0,
-            "current_lap_s": acc.elapsed if acc else 0.0,
-            "best_s": best,
-            "delta_s": delta,
-            "delta_dir": delta_dir,
-            "predicted_s": predicted,
-            "has_reference": has_ref,
-            "avg_lap_s": self._avg_lap_s(),
             "session_dist_m": self._session_dist_m + (acc.distance if acc else 0.0),
-            "fuel": self._fuel(),
-            "tyre_temp_avg": self._tyre_avg(),
             "top_speed_mps": self._top_speed,
             "time_of_day_ms": pkt.day_ms if pkt else None,
             "car_id": pkt.car_id if pkt else None,
             "steer_rad": pkt.steer_rad if pkt else None,
         }
-
-    def trace_batch(self, limit=150):
-        items = list(self._trace)[-limit:]
-        return [{"t": t, "throttle": thr, "brake": brk} for (t, thr, brk) in items]
 
 
 def _fmt_time(seconds):
@@ -919,59 +750,23 @@ def _fmt_clock(ms):
     return f"{total // 3600:02d}:{total % 3600 // 60:02d}:{total % 60:02d}"
 
 
-def _band(temp_c, thresholds):
-    cold, opt_hi, crit = thresholds
-    if temp_c < cold:
-        return "cold"
-    if temp_c <= opt_hi:
-        return "optimal"
-    if temp_c <= crit:            # critical is strictly ABOVE the threshold (spec: >crit)
-        return "hot"
-    return "critical"
-
-
 def _steer_deg(rad):
     if rad is None or not math.isfinite(rad):
         return None
     return round(math.degrees(rad), 1)
 
 
-def format_snapshot(snap, units, thresholds):
+def format_snapshot(snap, units):
+    """The relay engine's values the shared dashboard engine does not carry, in display units."""
     imperial = units == "imperial"
     spd = snap["speed_mps"] * (2.2369363 if imperial else 3.6)
     dist = snap.get("session_dist_m", 0.0) * (0.000621371 if imperial else 0.001)
-    avgs = snap["tyre_temp_avg"]
-    tyres = []
-    shown = tuple(t * 9 / 5 + 32 for t in thresholds) if imperial else thresholds
-    for i, c in enumerate(snap["tyre_temp"]):
-        val = c * 9 / 5 + 32 if imperial else c
-        a = avgs[i] * 9 / 5 + 32 if imperial else avgs[i]
-        # The band follows the displayed number, so "70" is never coloured cold.
-        tyres.append({"value": round(val), "avg": round(a), "band": _band(round(val), shown)})
-    fuel = snap["fuel"]
-    lvl = fuel["level"] * (0.2641720 if imperial else 1.0)   # L -> gal
     return {
         "speed": round(spd),
         "top_speed": round(snap["top_speed_mps"] * (2.2369363 if imperial else 3.6)),
-        "tyres": tyres,
         "lap": snap["lap"],
-        "current_lap": _fmt_time(snap["current_lap_s"]),
-        "best_lap": _fmt_time(snap["best_s"]),
-        "avg_lap": _fmt_time(snap.get("avg_lap_s")),
-        "delta": None if snap["delta_s"] is None else round(snap["delta_s"], 2),
-        "predicted": _fmt_time(snap["predicted_s"]),
-        "has_reference": snap["has_reference"],
         "time_of_day": _fmt_clock(snap["time_of_day_ms"]),
         "session_distance": round(dist, 1),
-        "fuel": {
-            "level": round(lvl, 1),
-            "per_lap": (None if fuel["per_lap"] is None
-                        else round(fuel["per_lap"] * (0.2641720 if imperial else 1.0), 1)),
-            "laps_remaining": (None if fuel["laps_remaining"] is None
-                               else round(fuel["laps_remaining"], 1)),
-            "time_remaining": _fmt_time(fuel["time_remaining_s"]),
-        },
-        "delta_dir": snap.get("delta_dir"),
         # Steering wheel angle for the HUD wheel (#712), positive = left; None on a
         # base 'A' stream, which carries no steering, and for a non-finite float,
         # which json.dumps would emit as a bare NaN the HUD cannot parse.
@@ -985,17 +780,29 @@ def format_snapshot(snap, units, thresholds):
     }
 
 
+def dash_packet(dash, pkt):
+    """`pkt` as the shared dashboard engine's Packet; fields a GT7Packet lacks stay unset."""
+    return dash.Packet(
+        speed_mps=pkt.speed_mps, rpm=pkt.rpm, rpm_alert_min=0, rpm_alert_max=0,
+        gear=pkt.gear, suggested_gear=None, throttle=pkt.throttle, brake=pkt.brake,
+        fuel_level=pkt.fuel_level, fuel_capacity=pkt.fuel_capacity, tyre_temp=pkt.tyre_temp,
+        lap=pkt.lap, total_laps=0, best_ms=pkt.best_ms, last_ms=pkt.last_ms,
+        position=pkt.race_position, car_count=pkt.car_count, on_track=pkt.on_track,
+        paused=pkt.paused, loading=pkt.loading, pos_x=pkt.pos_x, pos_z=pkt.pos_z)
+
+
 class TelemetryStore:
-    """Thread-safe wrapper around TelemetryEngine. Persists the reference lap to
-    `path` (survives an OBS Browser Source reload; resets on relay restart) and the
-    producer's show/hide choice for the HUD block to `view_path`, which a relay
-    restart keeps: hidden for the lobby or a replay stays hidden.
+    """Thread-safe wrapper around TelemetryEngine and, with `dash`, the shared dashboard
+    engine behind the HUD. Persists the producer's show/hide choice for the HUD block to
+    `view_path`, which a relay restart keeps: hidden for the lobby or a replay stays hidden.
     """
 
-    def __init__(self, path=None, units="metric", thresholds=(70, 85, 95), reset=False,
-                 view_path=None, cars=None, recorder=None, tracks=None, engineer=None,
-                 clock=time.monotonic, packets=None):
+    def __init__(self, units="metric", thresholds=(70, 85, 95), view_path=None,
+                 cars=None, recorder=None, tracks=None, engineer=None,
+                 clock=time.monotonic, packets=None, dash=None):
         self._eng = TelemetryEngine()
+        self._dash_mod = dash          # gt7_dash_engine: the HUD's shared values, or None
+        self._dash = dash.DashEngine(jump_reset=False) if dash is not None else None
         self._track_pick = None        # the event's picked layout, kept across analysis resets
         self._replaying = False
         self._clock = clock
@@ -1009,47 +816,36 @@ class TelemetryStore:
         self._replay_marker = self._load_marker()
         self._lock = threading.Lock()
         self._source = None            # latched console IP (discovery/UX), or None
-        self._path = path
         self._units = units
         self._thresholds = thresholds
-        self._dirty_ref = None
         self.recorder = recorder       # gt7_recording.RecordControl, or None
         self.engineer = engineer       # Optional nonblocking shared analysis consumer.
         self.data_listeners = []       # callables(cars, tracks) for each GT7 data reload
         self._engineer_failed = False
-        if reset:
-            # Fresh session: the relay resets the reference on every start (spec §D)
-            # so a stale lap from another track/car/session is never loaded. Drop
-            # any persisted file so it can't resurface; _save recreates it live.
-            if path:
-                try:
-                    os.remove(path)
-                except OSError:
-                    pass  # no stale file to clear
-        else:
-            self._load()
 
     def reset_analysis(self, metadata):
         with self._lock:
             tracks = self._eng.track_db
             self._eng = TelemetryEngine()
             self._eng.track_db = tracks
+            self._reset_dash()
             self._replaying = bool((metadata or {}).get("active"))
             self._eng.set_track_pick(None if self._replaying else self._track_pick)
-            self._dirty_ref = None
-            self._remove_file()
         if self.engineer is not None:
             self.engineer.reset(metadata)
 
+    def _reset_dash(self):
+        if self._dash_mod is not None:
+            self._dash = self._dash_mod.DashEngine(jump_reset=False)
+
     def update(self, pkt, now):
         with self._lock:
-            had = self._eng._ref
+            session = self._eng.session
             self._eng.update(pkt, now)
-            if self._eng._ref is not had:
-                if self._eng._ref is None:     # session reset dropped the reference
-                    self._remove_file()
-                else:                          # a new reference lap was set
-                    self._save()
+            if self._dash is not None:
+                if self._eng.session != session:   # also a car change, which the dash engine misses
+                    self._reset_dash()
+                self._dash.update(dash_packet(self._dash_mod, self._eng._last), now)
         if self.engineer is not None:
             try:
                 self.engineer.put(pkt, now)
@@ -1104,8 +900,16 @@ class TelemetryStore:
     def _data(self):
         with self._lock:
             snap = self._eng.snapshot()
+            dash = self._dash.snapshot() if self._dash is not None else None
             source = self._source
-        out = format_snapshot(snap, self._units, self._thresholds)
+        out = format_snapshot(snap, self._units)
+        if dash is not None:
+            del dash["trace"]
+            dash["tyre_bands"] = list(self._thresholds)
+            for key in ("now", "avg"):
+                dash["tyre_band_" + key] = [self._dash_mod.band(t, self._thresholds)
+                                            for t in dash["tyre_" + key]]
+        out["dash"] = dash
         out["replay"] = self.replay.status() if self.replay else {"active": False}
         out["replay_marker"] = self._replay_marker
         out["source"] = source
@@ -1213,37 +1017,15 @@ class TelemetryStore:
             pass                               # best-effort, never crash the relay
 
     def trace(self, limit=150):
+        """The shared engine's throttle/brake samples on the relay clock at about 30 Hz,
+        newest last."""
         with self._lock:
-            return self._eng.trace_batch(limit)
-
-    def _save(self):
-        if not self._path or self._eng._ref is None:
-            return
-        try:
-            tmp = self._path + ".tmp"
-            with open(tmp, "w", encoding="utf-8") as fh:
-                json.dump(self._eng._ref, fh)
-            os.replace(tmp, self._path)
-        except OSError:
-            pass                               # best-effort, never crash the relay
-
-    def _remove_file(self):
-        if not self._path:
-            return
-        try:
-            os.remove(self._path)
-        except OSError:
-            pass                               # best-effort, never crash the relay
-
-    def _load(self):
-        if not self._path:
-            return
-        try:
-            with open(self._path, encoding="utf-8") as fh:
-                ref = json.load(fh)
-            if (isinstance(ref, dict) and isinstance(ref.get("time"), (int, float))
-                    and isinstance(ref.get("samples"), list) and len(ref["samples"]) >= 2):
-                ref["samples"] = [(float(d), float(t)) for d, t in ref["samples"]]
-                self._eng._ref = ref
-        except (OSError, ValueError, TypeError):
-            pass  # no valid reference file yet; start without one
+            items = self._dash.trace() if self._dash is not None else []
+        out, last = [], None
+        for t, thr, brk in reversed(items):
+            if last is None or last - t >= TRACE_MIN_DT - 1e-6:
+                out.append({"t": round(t, 3), "throttle": round(thr, 3), "brake": round(brk, 3)})
+                last = t
+                if len(out) >= limit:
+                    break
+        return out[::-1]

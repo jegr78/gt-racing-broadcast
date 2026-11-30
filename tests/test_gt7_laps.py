@@ -667,12 +667,11 @@ def t_index_names_the_layout_picked_while_recording():
 
 
 def t_resume_state_covers_every_engine_attribute():
-    hud_only = {"_trace", "_trace_last_t", "_tyre_hist", "_delta_hist", "track",
-                "track_check", "_track_miss_logged", "_official"}
+    track = {"track", "track_check", "_track_miss_logged"}
     wiring = {"on_lap", "track_db", "track_pick", "_log"}
     attrs = set(vars(tm.TelemetryEngine()))
-    assert attrs == set(tm.TelemetryEngine.RESUMED_ATTRS) | hud_only | wiring, \
-        f"classify new engine attributes as resumed or HUD-only: {attrs ^ (set(tm.TelemetryEngine.RESUMED_ATTRS) | hud_only | wiring)}"
+    assert attrs == set(tm.TelemetryEngine.RESUMED_ATTRS) | track | wiring, \
+        f"classify new engine attributes as resumed, track state or wiring: {attrs ^ (set(tm.TelemetryEngine.RESUMED_ATTRS) | track | wiring)}"
     eng = tm.TelemetryEngine()
     for k in range(600):
         eng.update(tm.parse_packet(_pkt(1 + k // 200, 50.0, 2 * math.pi * (k % 200) / 200)),
@@ -682,6 +681,26 @@ def t_resume_state_covers_every_engine_attribute():
     norm = lambda v: json.loads(json.dumps(v, default=lambda o: {k: getattr(o, k) for k in o.__slots__}))
     for name in tm.TelemetryEngine.RESUMED_ATTRS:
         assert norm(getattr(back, name)) == norm(getattr(eng, name)), f"{name} survives the resume"
+
+
+def t_a_resume_point_still_carries_six_totals_for_older_builds():
+    eng = tm.TelemetryEngine()
+    eng.update(tm.parse_packet(_pkt(1, 50.0, 0.0)), 1000.0)
+    totals = eng.resume_state()["totals"]
+    assert totals[:4] == [0, 0, 0, 0] and len(totals) == 6, totals
+
+
+def t_a_resume_point_from_before_1393_still_restores():
+    eng = tm.TelemetryEngine()
+    for k in range(300):
+        eng.update(tm.parse_packet(_pkt(1 + k // 200, 50.0, 2 * math.pi * (k % 200) / 200)),
+                   1000.0 + k * 0.1)
+    state = json.loads(json.dumps(eng.resume_state()))
+    state["totals"] = [181.0, 2, 6.2, 2] + state["totals"]
+    back = tm.TelemetryEngine()
+    back.restore(state)
+    assert (back._session_dist_m, back._top_speed) == (eng._session_dist_m, eng._top_speed), \
+        "an older lap index keeps resuming: the lap time and fuel sums it carries are ignored"
 
 
 def _session_pkt(lap, speed, angle, radius, last_ms, best_ms, flags):

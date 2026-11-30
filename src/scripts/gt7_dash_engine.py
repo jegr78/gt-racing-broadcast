@@ -35,6 +35,8 @@ TYRE_AVG_S = 30.0
 TRACE_S = 5.0
 SECTOR_M = 200.0
 SLOW_LAP = 1.10
+MIN_LAP_S = 5.0
+MIN_LAP_M = 100.0
 TYRE_BANDS = (70.0, 85.0, 95.0)
 
 SAMPLE_M = 4.0
@@ -97,9 +99,16 @@ def parse(plain):
     )
 
 
+def _repeated(last_ms, duration, packet_gap):
+    """GT7 kept the previous lap's time, and it fits this lap within two packets (#1164)."""
+    return (last_ms > 0 and math.isfinite(duration) and 0 < packet_gap <= MAX_GAP_S
+            and abs(last_ms / 1000.0 - duration) <= 2 * packet_gap + .001)
+
+
 def band(temp_c, thresholds=TYRE_BANDS):
-    """The HUD's tyre band name for a temperature."""
+    """The tyre band of a temperature as the pages show it, rounded to a whole degree."""
     cold, opt_hi, crit = thresholds
+    temp_c = math.floor(temp_c + 0.5)
     if temp_c < cold:
         return "cold"
     if temp_c <= opt_hi:
@@ -149,7 +158,7 @@ def _optimal(laps):
 
 class _Lap(object):
     __slots__ = ("elapsed", "distance", "dists", "times", "last_t", "dirty", "pit", "pit_d",
-                 "out", "at_line", "stopped_s", "fuel_start", "fuel_min", "fuel_end")
+                 "out", "at_line", "stopped_s", "fuel_start", "fuel_min", "fuel_end", "start", "max_dt")
 
     def __init__(self, last_t, out, fuel_start, at_line):
         self.at_line = at_line
@@ -158,6 +167,8 @@ class _Lap(object):
         self.dists = [0.0]
         self.times = [0.0]
         self.last_t = last_t
+        self.start = last_t
+        self.max_dt = 0.0
         self.dirty = False
         self.pit = False
         self.pit_d = None
@@ -179,6 +190,7 @@ class _Lap(object):
             self.pit, self.pit_d, self.fuel_min = True, self.distance, level
         if dt <= 0:
             return
+        self.max_dt = max(self.max_dt, dt)
         if dt > MAX_GAP_S or pkt.paused or pkt.loading or not pkt.on_track:
             self.dirty = True
             return
@@ -201,7 +213,8 @@ class _Lap(object):
 class DashEngine(object):
     """Folds GT7 packets into the driver dashboard's numbers."""
 
-    def __init__(self):
+    def __init__(self, jump_reset=True):
+        self._jump_reset = jump_reset   # False when the caller decides sessions (the relay)
         self._last = None
         self._now = None
         self._lap_num = None
@@ -223,7 +236,7 @@ class DashEngine(object):
         last = self._last
         if self._lap_num is None:
             self._open(pkt, now, out=True, fuel_start=None, at_line=False)
-        elif pkt.lap < self._lap_num or self._jumped(pkt, now):
+        elif pkt.lap < self._lap_num or (self._jump_reset and self._jumped(pkt, now)):
             self._reset_session()
             self._open(pkt, now, out=True, fuel_start=None, at_line=False)
         elif pkt.lap > self._lap_num:
@@ -233,17 +246,23 @@ class DashEngine(object):
             gap = now - closing.last_t > MAX_GAP_S
             if gap:
                 closing.dirty = True
-            self._pending = (closing, last.last_ms, now)
+            self._pending = (closing, last.last_ms, now,
+                             closing.at_line and not closing.dirty
+                             and _repeated(last.last_ms, closing.last_t - closing.start,
+                                           max(closing.max_dt, now - closing.last_t)))
             half = (self._ref[1][-1] if self._ref is not None else closing.distance) / 2
             out = closing.pit_d is not None and (not closing.at_line or closing.pit_d >= half)
             self._open(pkt, now if gap else closing.last_t, out=out,
                        fuel_start=last.fuel_level, at_line=True)
         self._lap.add(pkt, now)
         if self._pending is not None:
-            closing, before, line_t = self._pending
+            closing, before, line_t, repeated = self._pending
             if now - line_t <= GT7_TIME_WINDOW_S:
                 if pkt.last_ms > 0 and pkt.last_ms != before:
                     self._settle(pkt.last_ms / 1000.0, True)
+            elif (repeated and pkt.last_ms == before and now - line_t <= GT7_TIME_WINDOW_S + MAX_GAP_S
+                  and pkt.on_track and not pkt.paused and not pkt.loading):
+                self._settle(before / 1000.0, True)
             else:
                 self._settle(closing.elapsed, False)
         if pkt.on_track and not pkt.paused and not pkt.loading:
@@ -265,6 +284,10 @@ class DashEngine(object):
             while self._delta_hist and self._delta_hist[0][0] < now - TREND_S:
                 self._delta_hist.popleft()
 
+    def trace(self):
+        """The throttle/brake trace of the last TRACE_S seconds as (time, throttle, brake)."""
+        return list(self._trace)
+
     def _jumped(self, pkt, now):
         if not pkt.on_track or self._track_pos is None:
             return False
@@ -283,6 +306,8 @@ class DashEngine(object):
         lap = self._pending[0]
         self._pending = None
         if not lap_s > 0 or not (lap.at_line or from_gt7):
+            return
+        if not from_gt7 and (lap_s < MIN_LAP_S or lap.distance < MIN_LAP_M):
             return
         if from_gt7 or not lap.dirty:
             self._best = lap_s if self._best is None else min(self._best, lap_s)
@@ -356,6 +381,7 @@ class DashEngine(object):
             "tyre_avg": list(tyre_avg),
             "tyre_band_now": [band(t) for t in pkt.tyre_temp],
             "tyre_band_avg": [band(t) for t in tyre_avg],
+            "tyre_bands": list(TYRE_BANDS),
             "fuel": {"level": pkt.fuel_level, "capacity": pkt.fuel_capacity,
                      "per_lap": per_lap, "laps_left": laps_left, "time_left_s": time_left},
             "lap": pkt.lap,

@@ -134,7 +134,11 @@
   #tele-fuel-lbl{left:1522px;top:792px}
   #tele-pred{left:1522px;top:737px;font-size:30px;font-weight:700}
   #tele-top{left:1712px;top:737px;font-size:30px;font-weight:700}
-  #tele-fuel{left:1522px;top:809px;font-size:18px}
+  /* Level on top, use and what is left below in smaller rows, inside the column. */
+  #tele-fuel{left:1522px;top:809px;font-size:18px;white-space:pre-line}
+  #tele-fuel .tf{max-width:124px}
+  #tele-fuel .tf > span{display:block;white-space:nowrap}
+  #tele-fuel .tf-row{font-size:.65em;line-height:1.15;opacity:.85;overflow:hidden;text-overflow:ellipsis}
   #tele-avg-lbl{left:1650px;top:792px}
   #tele-avg{left:1650px;top:809px;font-size:18px}
   #tele-dist-lbl{left:1770px;top:792px}
@@ -356,6 +360,7 @@
   <div id="clock" class="el white" data-edit="Clock" data-edit-kind="text"></div>
 
 <script src="/overlay-fit.js" data-fit-live></script>
+<script src="/telemetry-widgets.js"></script>
 <script>
   const POLL_MS = 2500;
   const TIMER_POLL_MS = 2000, TIMER_TICK_MS = 250;
@@ -477,48 +482,6 @@
         document.getElementById("tele-replay").hidden = !(d.replay?.active && d.replay_marker !== false);
         alive = true; tele.style.display = "";
         tele.classList.toggle("tele-off", d.visible === false);
-        const wheels = ["fl", "fr", "rl", "rr"];
-        d.tyres.forEach((t, i) => {
-          const el = tele.querySelector('[data-w="' + wheels[i] + '"]');
-          el.setAttribute("data-band", t.band);
-          const av = el.querySelector('[data-a="' + wheels[i] + '"]');
-          el.childNodes[0].nodeValue = t.value + d.units.temp;
-          if (av) av.textContent = (t.avg != null ? " ø" + t.avg : "");
-        });
-        const delta = document.getElementById("tele-delta");
-        const dArrow = document.getElementById("tele-delta-arrow");
-        const dVal = document.getElementById("tele-delta-val");
-        const pred = document.getElementById("tele-pred");
-        if (d.has_reference && d.delta !== null) {
-          delta.style.display = ""; pred.style.display = "";
-          dVal.textContent = (d.delta >= 0 ? "+" : "") + d.delta.toFixed(2) + "s";
-          dVal.style.color = d.delta < 0 ? "#3ce07f" : "#ff5d5d";   // sign = ahead/behind
-          if (d.delta_dir === "up") {
-            dArrow.textContent = "▲ ";        // gap growing -> losing now
-            dArrow.style.color = "#ff5d5d";
-          } else if (d.delta_dir === "down") {
-            dArrow.textContent = "▼ ";        // gap shrinking -> gaining now
-            dArrow.style.color = "#3ce07f";
-          } else {
-            dArrow.textContent = "";               // flat / unknown: no arrow
-            dArrow.style.color = "";
-          }
-          pred.textContent = d.predicted || "--";
-        } else {
-          delta.style.display = "none"; pred.style.display = "none";
-        }
-        const f = d.fuel;
-        document.getElementById("tele-fuel").textContent =
-          f.level + d.units.fuel +
-          (f.per_lap !== null && f.per_lap !== undefined ? " · " + f.per_lap + "/lap" : "") +
-          (f.laps_remaining !== null ? " · " + f.laps_remaining + " laps" : "") +
-          (f.time_remaining ? " · " + f.time_remaining : "");
-        const avg = document.getElementById("tele-avg");
-        if (d.avg_lap) {
-          avg.style.display = ""; avg.textContent = d.avg_lap;
-        } else {
-          avg.style.display = "none";
-        }
         document.getElementById("tele-dist").textContent =
           d.session_distance.toFixed(1) + " " + d.units.distance;
         document.getElementById("tele-top").textContent =
@@ -544,7 +507,64 @@
         } else {
           clock.style.display = "none";
         }
+        // The shared dashboard engine's values (d.dash), formatted by the shared widgets.
+        const TW = window.TelemetryWidgets;
+        if (TW) renderShared(TW, d);
       } catch (e) { /* transient; keep polling */ }
+    }
+    function renderShared(TW, d) {
+        const s = d.dash || {}, f = s.fuel || {};
+        const num = (v) => typeof v === "number" && isFinite(v);
+        const unit = d.units.temp === "°F" ? "f" : "c";
+        const vol = (l) => (d.units.fuel === "gal" ? l * 0.264172 : l).toFixed(1);
+        const wheels = ["fl", "fr", "rl", "rr"];
+        wheels.forEach((w, i) => {
+          const el = tele.querySelector('[data-w="' + w + '"]');
+          const now = (s.tyre_now || [])[i], avg = (s.tyre_avg || [])[i];
+          el.setAttribute("data-band", TW.band(now, unit, s.tyre_bands) || "");
+          el.childNodes[0].nodeValue = num(now) ? TW.temp(now, unit) + d.units.temp : "--";
+          el.querySelector('[data-a="' + w + '"]').textContent = num(avg) ? " ø" + TW.temp(avg, unit) : "";
+        });
+        const delta = document.getElementById("tele-delta");
+        const dArrow = document.getElementById("tele-delta-arrow");
+        const dVal = document.getElementById("tele-delta-val");
+        const pred = document.getElementById("tele-pred");
+        if (num(s.delta_s)) {
+          delta.style.display = ""; pred.style.display = "";
+          dVal.textContent = TW.delta(s.delta_s) + "s";
+          dVal.style.color = dVal.textContent.charAt(0) === "-" ? "#3ce07f" : "#ff5d5d";   // shown sign
+          if (s.delta_trend === "up") {
+            dArrow.textContent = "▲ ";        // gap growing -> losing now
+            dArrow.style.color = "#ff5d5d";
+          } else if (s.delta_trend === "down") {
+            dArrow.textContent = "▼ ";        // gap shrinking -> gaining now
+            dArrow.style.color = "#3ce07f";
+          } else {
+            dArrow.textContent = "";               // flat / unknown: no arrow
+            dArrow.style.color = "";
+          }
+          pred.textContent = TW.lapTime(s.predicted_s);
+        } else {
+          delta.style.display = "none"; pred.style.display = "none";
+        }
+        const fuel = document.getElementById("tele-fuel");
+        if (!fuel.tf) {
+          const box = document.createElement("div");
+          box.className = "tf";
+          fuel.replaceChildren(box);
+          fuel.tf = [0, 1, 2].map(() => box.appendChild(document.createElement("span")));
+          fuel.tf[1].className = fuel.tf[2].className = "tf-row";
+        }
+        fuel.tf[0].textContent = (num(f.level) ? vol(f.level) : "--") + d.units.fuel;
+        fuel.tf[1].textContent = num(f.laps_left) ? f.laps_left.toFixed(1) + " laps" : "";
+        fuel.tf[2].textContent = [num(f.per_lap) ? vol(f.per_lap) + "/lap" : "",
+          num(f.time_left_s) ? TW.clock(f.time_left_s) : ""].filter(Boolean).join(" · ");
+        const avg = document.getElementById("tele-avg");
+        if (num(s.avg_s)) {
+          avg.style.display = ""; avg.textContent = TW.lapTime(s.avg_s);
+        } else {
+          avg.style.display = "none";
+        }
     }
     // The poll only buffers samples; drawTrace renders every animation frame on a
     // fixed window scrolling with an estimated relay clock, so the trace moves at
