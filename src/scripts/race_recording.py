@@ -485,7 +485,8 @@ class Recorder:
         ev = {"id": self._next_id, "kind": "red_flag", "entry": None, "driver": None,
               "state": "red_flag", "last_packet": red.get("silent_wall"), "crash": crash, "repeats": 0,
               "race_repeats": red.get("repeats") if type(red.get("repeats")) is int else 0,
-              "opened": now, "returned": None, "dropout_s": None, "decided_by": None, "decided_at": None}
+              "opened": now, "returned": None, "dropout_s": None, "decided_by": None, "decided_at": None,
+              "released_at": None, "ended_by": None}
         self._next_id += 1
         self._events[ev["id"]] = ev
         self._red_id = ev["id"]

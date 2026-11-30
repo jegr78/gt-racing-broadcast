@@ -353,6 +353,7 @@ def t_a_red_flag_is_one_event_and_takes_over_the_crashs_suspicions():
             flag = evs[None]
             assert (flag["kind"], flag["state"], flag["last_packet"]) == ("red_flag", "red_flag", 1094.0), flag
             assert (flag.get("crash"), flag.get("repeats")) == (1, 0), flag
+            assert "released_at" in flag and flag["released_at"] is None, f"an open red flag says it is open: {flag}"
             assert evs["6"]["red_flag_event"] == flag["id"] and evs["6"]["state"] == "suspected", \
                 f"a suspicion of the crash points to the red flag and stays decidable: {evs['6']}"
             h.rec.observe(_st(rows=[], red_flag=dict(red, silent_wall=1097.0)), {}, 1125.0)   # the wall clock stepped
