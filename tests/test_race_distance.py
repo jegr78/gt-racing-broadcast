@@ -5407,6 +5407,8 @@ def t_crash_state_round_trips():
     assert _table(back) == _table(snap), \
         f"each held car keeps its table slot, distance and delay before its sender returns: {_table(back)} {_table(snap)}"
     assert not new.take_crash_changed(), "a restored crash state is already saved"
+    assert new.crash_state(2000.0) == json.loads(json.dumps(race.crash_state(1000.0))), \
+        "the restored state goes out again unchanged"
     for c in moved:
         c.send(now + 0.1)
     rows = new.standings(now + 0.1)["entries"]
@@ -5462,6 +5464,8 @@ def t_a_restart_during_the_hold_still_knows_who_was_sent():
         snap = new.standings(t)
         rows = {r["entry"]: r for r in snap["entries"]}
         assert new.restart_begun() and snap["restart"]["hold"], snap["restart"]
+        assert new.crash_state(2000.0) == json.loads(json.dumps(race.crash_state(1000.0))), \
+            "the box exits come back on the new clock"
         assert rows["B"]["gap_time_s"] == delays["B"] and rows["C"]["gap_time_s"] == delays["C"], \
             f"the desks keep the held cars' delays: {rows}"
         if reconnect:
@@ -5483,6 +5487,29 @@ def t_a_new_crash_after_a_relay_restart_takes_the_next_id():
         f"crash ids stay unique across a relay restart: {snap['red_flag']}"
 
 
+def t_a_pick_after_a_relay_restart_stays_inside_the_crashs_lobby():
+    race, cars, t, _delays = _hold()
+    race.red_flag(t, "keep", crash="new")                      # the lobby on air began at A's box exit
+    lobby = race._grid["lobby"]
+    new, _moved, shift = _relay_restart(race, cars)
+    rows = {"A": (race._grid["rows"]["A"]["d"], None)}
+    assert _refused(new, lobby + shift - 1.0, rows, "rc:Anna") == _refused(race, lobby - 1.0, rows, "rc:Anna") \
+        == "the restart point lies before the lobby on air began"
+
+
+def t_a_retirement_undone_after_a_relay_restart_takes_its_grid_row():
+    race, cars, _t0, t = _held()
+    race.retire("C", True, t)
+    grid_c = race._grid["rows"]["C"]["d"]
+    doc = json.loads(json.dumps(race.crash_state(0.0)))
+    new = rd.Race(TRACE, formation=False)
+    new.retire("C", True, t)                                    # the service restores retirements first
+    new.restore_crash(doc, 0.0)
+    new.retire("C", False, t)
+    row = _row(new, "C", t)
+    assert row["waiting"] and row["distance_m"] == round(grid_c, 1), f"C waits at its grid row: {row} {grid_c}"
+
+
 def t_a_broken_crash_state_is_ignored():
     race, cars, _t0, _t = _held()
     good = json.loads(json.dumps(race.crash_state(0.0)))
@@ -5497,7 +5524,7 @@ def t_a_broken_crash_state_is_ignored():
             node[last] = value
         return doc
     docs = [{"grid": 3}, [], broken(crash=True), broken(mode="fast"), broken(red_flags=1.5),
-            broken(red__at=float("nan")), broken(red__mode="go"), broken(grid__rows__A__d="x"),
+            broken(red__at=float("nan")), broken(red__mode="go"), broken(grid__rows__A__d="x"), broken(grid__rows__A__d=True),
             broken(grid__rows__A__gap=float("inf")), broken(grid__rows__A__dc=1), broken(grid__order=["A", "B"]),
             broken(grid__order=["A", "B", "B"]), broken(grid__sent_wall={"D": 1.0}), broken(waiting=["D"]),
             broken(waiting=[7]), broken(grid__rev="2"), broken(grid__point_by=5), broken(stopped_wall="x"),
