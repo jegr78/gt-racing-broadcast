@@ -1010,6 +1010,8 @@ times on a maintainer machine, start and teardown included:
 - `red-flag` (5 min): the desk's RED FLAG in stint 2 (cover, banner, race held), a
   restart lobby and Restart released; the drivers leave the box by their gaps of before the
   flag (the relay shows no gaps while it holds); asserts every gap within 1 s (the exact order is soft: the paces differ, and cars closer than the 0.2 s driver tick may swap).
+  The red flags without a lobby crash (the new crash and the same restart again) end the GT7
+  session with `end_session` instead of boxing the field.
 
 - `probe-stage2` (#1116): the stage 2 runbook's producer side. The watch records the
   run into `OUT/probe-stage2/`, a race reset opens block D, three teams change drivers

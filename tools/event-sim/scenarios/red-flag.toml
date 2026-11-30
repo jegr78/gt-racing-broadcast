@@ -515,24 +515,18 @@ expect = ["pluck(race.restart.places, 'entry') == pluck(result('frozen_2').resta
           "row(relay.get('/drivers/race/recording').events, 'crash', result('frozen').restart.crash).repeats == 0"]
 timeout = "10s"
 
+# Again no lobby crash: the host ends the session, the repeat starts in a new one.
 [[step]]
-id = "to_box_3"
+id = "end_session_3"
 at = "after:repeated"
 role = "drivers"
-do = "box"
+do = "end_session"
 expect = ["page('drivers').standing == 4"]
-timeout = "90s"
-
-[[step]]
-id = "restart_lobby_3"
-at = "after:to_box_3"
-role = "drivers"
-do = "lobby"
-args = { stint = 2 }
+timeout = "30s"
 
 [[step]]
 id = "restart_released_3"
-at = "after:restart_lobby_3+3s"
+at = "after:end_session_3+3s"
 role = "race_control"
 do = "release"
 expect = ["not race.red_flag", "relay.get('/setup/data').fields.racecontrol != 'Red Flag - Race Suspended'"]
