@@ -78,6 +78,7 @@ prediction may move a sample a lap.
   until no grid car waits or the first car sent has driven a lap since its box exit
   (`hold`), the desks keep each waiting car's delay and the hand order. The DC
   flag is data only and moves no car. Anchors and the held cars' gaps read the grid.
+  A car Race Control's restart point does not carry keeps its row, marked `estimated`.
   `crash_state` and `restore_crash` carry the crash across a relay restart; a held
   car still in its old session then restarts only from a lower counter.
   `keep` is a release staggered by the gaps: every car anchors at the leader's frozen
@@ -299,6 +300,9 @@ def _parse_crash_doc(doc, offset):
         bad("waiting")
     laps = {name(n, "held entry"): whole(v, "held lap")
             for n, v in obj(doc.get("held_laps", {}), "held laps").items()}
+    unpicked = g.get("unpicked", [])
+    if not isinstance(unpicked, list) or not all(isinstance(n, str) and n in rows for n in unpicked):
+        bad("unpicked")
     if not set(sent) <= set(rows) or not set(laps) <= set(waiting):
         bad("entries outside the grid")
     point = num(g.get("point_wall"), "point", none=True)
@@ -315,7 +319,7 @@ def _parse_crash_doc(doc, offset):
                      "point": None if point is None else point - offset, "point_by": point_by,
                      "rows": rows, "order": list(order), "sent": sent, "rev": whole(g.get("rev"), "rev"),
                      "open": flag(g.get("open"), "open"), "hold": flag(g.get("hold", False), "hold"),
-                     "hand": flag(g.get("hand", False), "hand"),
+                     "hand": flag(g.get("hand", False), "hand"), "unpicked": sorted(set(unpicked)),
                      "lobby": None if lobby is None else lobby - offset}}
 
 
@@ -740,6 +744,7 @@ class Race:
             if rows[n][1] is not None:
                 grid["rows"][n]["gap"] = float(rows[n][1])
         grid["point"], grid["point_by"] = t, who
+        grid["unpicked"] = sorted(set(grid["rows"]) - set(picked))   # they keep their row, shown as estimated
         grid["rev"] += 1
         for n in picked:
             ent, d = self._entries[n], grid["rows"][n]["d"]
@@ -832,7 +837,8 @@ class Race:
             shown = row["d"] + ent.adjust
             out.append({"entry": n, "distance_m": round(shown, 1),
                         "laps": max(0, math.floor(shown / self.length)),
-                        "delay_s": None if row["gap"] is None else round(row["gap"], 2), "dc": row["dc"]})
+                        "delay_s": None if row["gap"] is None else round(row["gap"], 2), "dc": row["dc"],
+                        "estimated": n in self._grid.get("unpicked", ())})
         return out
 
     def crash_state(self, wall_offset):
@@ -865,7 +871,7 @@ class Race:
                          "rows": {n: dict(r) for n, r in grid["rows"].items()}, "order": list(grid["order"]),
                          "sent_wall": {n: wall(t) for n, t in grid["sent"].items()}, "rev": grid["rev"],
                          "open": grid["open"], "hold": grid["hold"], "hand": grid["hand"],
-                         "lobby_wall": wall(grid["lobby"])},
+                         "lobby_wall": wall(grid["lobby"]), "unpicked": list(grid.get("unpicked", ()))},
                 "waiting": held, "held_laps": laps}
 
     def restore_crash(self, doc, wall_offset):

@@ -267,7 +267,8 @@ def t_a_second_red_flag_before_the_release_freezes_cars_that_left_the_box():
     t = _drive(race, [a, b], [40, 40], t, 10)            # restarted, no Restart released yet
     assert _row(race, "A", t)["status"] == "racing", _row(race, "A", t)
     clock[0] = t
-    race.red_flag(t, "keep", crash="new")                 # Race Control's answer: a new crash
+    question = svc.red_flag("rc:Anna")["crash_question"]
+    svc.answer_crash("rc:Anna", "new", question["crash"])
     held = _row(race, "A", t)["distance_m"]
     t = _drive(race, [a, b], [40, 40], t, 10)
     row = _row(race, "A", t)
@@ -1209,7 +1210,8 @@ def t_a_crash_after_a_box_exit_before_the_release_is_its_own_red_flag_event():
     wall[0] = _drive(race, [b, c], [None, None], wall[0], 3)
     b.box = False
     wall[0] = _drive(race, [b, c], [40, None], wall[0], 5)
-    race.red_flag(svc._clock(), "keep", crash="new")             # Race Control's answer: a new crash
+    question = svc.red_flag("rc:Anna")["crash_question"]
+    svc.answer_crash("rc:Anna", "new", question["crash"])
     svc.tick()
     flags = sorted((e for e in svc.recording_status()["events"] if e.get("kind") == "red_flag"),
                    key=lambda e: e["id"])
@@ -2725,6 +2727,400 @@ def t_qualifying_has_no_race_state_and_never_starts_the_race():
     cars = [_GridCar("A", -20.0)]
     assert _run(svc, clock, cars, 50.0, L / 50 * 2) == 0
     assert svc.race_state() is None, "qualifying snapshots carry no race state"
+
+
+OFFSET = 500.0   # the race clock runs this far behind the wall
+
+
+def _crash_service(d=None, offset=OFFSET, wall=None, trace=lambda _i: TRACE, pick=None):
+    """A recorded race whose own clock runs `offset` seconds behind the wall."""
+    d = d or tempfile.mkdtemp()
+    wall = wall if wall is not None else [1000.0]
+    pick = pick or [{"id": "good"}]
+    path = os.path.join(d, "driver-race.json")
+    if not os.path.exists(path):
+        dr.write_settings(path, {"formation": False})
+    svc = dr.Service(path, pick=lambda: pick[0], trace_for=trace, multi_lobby=lambda: False,
+                     clock=lambda: wall[0] - offset, wall=lambda: wall[0], recording_dir=d)
+    svc.open_recording()
+    return svc, wall, d
+
+
+class _Sender:
+    """Hands a test car's samples to the service, as the relay does."""
+
+    def __init__(self, svc):
+        self.svc = svc
+
+    def update(self, entry, conn, name, sample):
+        self.svc.update({"entry": entry, "conn": conn, "name": name}, dict(sample, mono=sample["t"]))
+
+
+def _three(svc):
+    from test_race_distance import Car
+    return [Car(_Sender(svc), e, e.lower(), L - g) for e, g in (("A", 15), ("B", 115), ("C", 215))]
+
+
+def _ticking(svc, wall, cars, speeds, seconds, offset=OFFSET):
+    """Drive the cars on the race clock and tick once a second, as the relay does."""
+    from test_race_distance import _drive
+    for _ in range(int(seconds)):
+        if cars:
+            _drive(svc._current(), cars, speeds, wall[0] - offset, 1)
+        wall[0] += 1.0
+        svc.tick()
+
+
+def _crash(recording=True, fix=0.0):
+    """A, B and C 100 m apart at 50 m/s, a sample every second from 1001 to 1050, B
+    corrected by `fix` metres at 1020; the lobby goes silent and Race Control presses
+    RED FLAG 5 s later."""
+    from test_race_distance import _drive
+    svc, wall, d = _crash_service()
+    cars = _three(svc)
+    if recording:
+        svc.recording_start("pit")
+        _ticking(svc, wall, cars, [50] * 3, 20)
+        if fix:
+            svc.correct("rc:Anna", "B", fix, 0, "missed a cut")
+        _ticking(svc, wall, cars, [50] * 3, 30)
+    else:
+        wall[0] = _drive(svc._current(), cars, [50] * 3, wall[0] - OFFSET, 50) + OFFSET
+    wall[0] += 5.0
+    svc.red_flag("rc:Anna")
+    return svc, wall, d, cars
+
+
+def _restart_lobby(svc, wall, cars, out=("A",)):
+    """Every car in `cars` moves to the restart lobby's box; the cars in `out` leave it."""
+    from test_race_distance import _new_lobby
+    for car in cars:
+        _new_lobby(car, L - 15)
+    _ticking(svc, wall, cars, [None] * len(cars), 3)
+    for car in cars:
+        car.box = car.entry not in out
+    _ticking(svc, wall, cars, [None if c.box else 40 for c in cars], 5)
+
+
+def _refusal(fn):
+    try:
+        fn()
+    except ValueError as exc:
+        return str(exc)
+    return None
+
+
+def _places_of(st):
+    return {p["entry"]: p for p in st["restart"]["places"]}
+
+
+def _events(svc, kind=None):
+    return sorted((e for e in svc.recording_status()["events"] if (e.get("kind") == "red_flag") == (kind == "red_flag")),
+                  key=lambda e: e["id"])
+
+
+def t_only_a_dc_confirmed_before_the_press_counts_before_the_flag():
+    svc, wall, _d = _crash_service()
+    svc.recording_start("pit")
+    cars = _three(svc)
+    _ticking(svc, wall, cars, [50] * 3, 50)
+    _ticking(svc, wall, cars[2:], [50], 10)                        # A and B go quiet, C drives on
+    ids = {e["entry"]: e["id"] for e in _events(svc) if e["state"] == "suspected"}
+    assert set(ids) == {"A", "B"}, ids
+    svc.recording_decide("rc:Anna", ids["A"], "confirm")
+    places = _places_of(svc.red_flag("rc:Anna"))
+    assert places["A"]["dc"] and not places["B"]["dc"] and not places["C"]["dc"], \
+        f"only the DC confirmed before the press counts before the flag: {places}"
+    svc.recording_decide("rc:Anna", ids["B"], "confirm")
+    st = svc.standings()
+    row = next(r for r in st["entries"] if r["entry"] == "B")
+    assert not _places_of(st)["B"]["dc"] and row["status"] == "dc", \
+        f"a DC confirmed after the press changes only its label: {_places_of(st)['B']} {row}"
+
+
+def t_every_red_flag_after_a_restart_began_asks():
+    svc, wall, _d, cars = _crash()
+    _restart_lobby(svc, wall, cars)
+    first = svc.red_flag("rc:Anna")["crash_question"]
+    assert first and first["crash"] == 1, f"a press after the first box exit asks: {first}"
+    st = svc.answer_crash("rc:Anna", "new", 1)
+    assert st["crash_question"] is None and st["restart"]["crash"] == 2, st["restart"]
+    _restart_lobby(svc, wall, cars)
+    again = svc.red_flag("director:Ben")["crash_question"]
+    assert again and again["crash"] == 2 and again["by"] == "director:Ben", \
+        f"the next press after the next box exit asks again: {again}"
+
+
+def t_the_crash_question_is_answered_once():
+    from test_race_distance import _new_lobby
+    svc, wall, d, cars = _crash()
+    for car in cars:
+        _new_lobby(car, L - 15)
+    _ticking(svc, wall, cars, [None] * 3, 3)
+    svc.release("rc:Anna")
+    cars[0].box = False
+    _ticking(svc, wall, cars, [40, None, None], 5)
+    _flush(svc)
+    assert _refusal(lambda: svc.restart_point("rc:Cleo", 1030.0, 1)) == "no red flag is on"
+    assert all(r["action"] != "restart_point" for r in _audit(os.path.join(d, "driver-race.json"))), \
+        "a pick the race refuses is not audited"
+    st = svc.red_flag("rc:Anna")
+    assert st["crash_question"] == {"crash": 1, "by": "rc:Anna", "at": wall[0], "mode": "keep"} \
+        and st["red_flag"] is None, f"the press asks and holds nothing yet: {st['crash_question']} {st['red_flag']}"
+    st = svc.red_flag("director:Ben")
+    assert st["crash_question"]["by"] == "director:Ben" and st["red_flag"] is None, \
+        f"a second press asks the one question again: {st['crash_question']}"
+    st = svc.answer_crash("director:Ben", "repeat", 1)
+    rows = {r["entry"]: r for r in st["entries"]}
+    assert st["red_flag"] and st["crash_question"] is None and st["restart"]["crash"] == 1 \
+        and rows["A"]["waiting"], f"the same restart again holds the field, A back on its grid row: {rows['A']}"
+    assert issubclass(dr.CrashAnswered, ValueError)
+    for who, choice, crash in (("rc:Cleo", "new", 1), ("rc:Cleo", "new", 2)):
+        try:
+            svc.answer_crash(who, choice, crash)
+        except dr.CrashAnswered:
+            pass  # expected
+        else:
+            raise AssertionError(f"a second answer is refused: {choice} {crash}")
+    for bad in ("maybe", None):
+        try:
+            svc.answer_crash("rc:Cleo", bad, 1)
+        except dr.CrashAnswered:
+            raise AssertionError("a bad choice is a plain ValueError") from None
+        except ValueError:
+            pass  # expected
+        else:
+            raise AssertionError(f"{bad!r} is no answer")
+    assert svc.standings()["restart"]["crash"] == 1 and svc.standings()["red_flag"], "a refused answer changes nothing"
+    acts = [(r["who"], r["action"], r.get("crash")) for r in _audit(os.path.join(d, "driver-race.json"))
+            if r["action"].startswith("red_flag")]
+    assert acts == [("rc:Anna", "red_flag", None), ("rc:Anna", "red_flag_question", 1),
+                    ("director:Ben", "red_flag_question", 1), ("director:Ben", "red_flag", "repeat")], acts
+
+
+def t_a_confirm_between_press_and_answer_does_not_count():
+    svc, wall, _d = _crash_service()
+    svc.recording_start("pit")
+    a, b, c = _three(svc)
+    _ticking(svc, wall, [a, b, c], [50] * 3, 50)
+    _ticking(svc, wall, [a, c], [50] * 2, 10)                      # B goes quiet before the crash
+    wall[0] += 5.0
+    svc.red_flag("rc:Anna")
+    _restart_lobby(svc, wall, [a, c])
+    question = svc.red_flag("rc:Anna")["crash_question"]
+    bid = next(e["id"] for e in _events(svc) if e["entry"] == "B")
+    svc.recording_decide("rc:Anna", bid, "confirm")
+    places = _places_of(svc.answer_crash("rc:Anna", "new", question["crash"]))
+    assert not places["B"]["dc"], f"a confirm between the press and the answer does not count: {places['B']}"
+
+
+def t_a_pick_takes_the_moment_show_standings_shows():
+    svc, _wall, d, _cars = _crash(fix=30.0)
+    _flush(svc)
+    sample = svc.recording_at(1030.0)
+    assert sample["t"] == 1030.0 and sample["rows"][1]["correction_m"] == 30.0, sample
+    st = svc.restart_point("rc:Anna", 1030.0, 1)
+    want = {r["entry"]: r["distance_m"] for r in sample["rows"]}
+    assert {r["entry"]: r["distance_m"] for r in st["entries"]} == want, \
+        f"each held car is where Show standings shows it: {st['entries']} {want}"
+    gaps = {r["entry"]: r["gap_time_s"] for r in sample["rows"]}
+    assert {e: p["delay_s"] for e, p in _places_of(st).items()} == gaps, f"and keeps its gap: {_places_of(st)} {gaps}"
+    assert (st["restart"]["point_wall"], st["restart"]["point_by"]) == (1030.0, "rc:Anna"), st["restart"]
+    last = _audit(os.path.join(d, "driver-race.json"))[-1]
+    last.pop("ts")
+    assert last == {"who": "rc:Anna", "action": "restart_point", "time": 1030.0, "crash": 1}, last
+
+
+def t_a_car_missing_from_the_picked_sample_keeps_its_grid_row_as_estimated():
+    svc, _wall, _d, _cars = _crash()
+    _flush(svc)
+    sample = svc.recording_at(1030.0)
+    rows = [dict(r, gap_time_s=7.5) if r["entry"] == "B" else r for r in sample["rows"] if r["entry"] != "C"]
+    svc._recorder()._store.add_sample(1030.4, dict(sample, rows=rows))
+    held = _places_of(svc.standings())["C"]
+    places = _places_of(svc.restart_point("rc:Anna", 1030.4, 1))
+    assert places["C"]["estimated"] and places["C"]["distance_m"] == held["distance_m"] \
+        and not places["A"]["estimated"], f"C keeps its grid row, shown as estimated: {places}"
+    assert places["B"]["delay_s"] == 7.5, f"the sample's gap is the delay: {places['B']}"
+
+
+def t_viewers_never_see_the_restart_grid_or_the_question():
+    svc, wall, _d, cars = _crash()
+    _flush(svc)
+    st = svc.restart_point("rc:Anna", 1030.0, 1)
+    svc.restart_order("rc:Anna", ["B", "A", "C"], st["restart"]["rev"])
+    _restart_lobby(svc, wall, cars)
+    assert svc.red_flag("rc:Anna")["crash_question"]
+    svc.tick()
+    for view in (svc.dashboard(), dr.public_view(svc.dashboard())):
+        assert not {"restart", "crash_question"} & set(view), sorted(view)
+        assert all("delay_s" not in r and "dc" not in r for r in view["entries"]), view["entries"]
+
+
+def t_a_pick_without_a_usable_sample_changes_nothing():
+    off, _wall, _d, _cars = _crash(recording=False)
+    before = off.standings()["restart"]
+    assert _refusal(lambda: off.restart_point("rc:Anna", 1030.0, 1)) == "the recording has no standings at that moment"
+    assert off.standings()["restart"] == before
+
+    svc, wall, _d = _crash_service()
+    svc.recording_start("pit")
+    cars = _three(svc)
+    _ticking(svc, wall, cars, [50] * 3, 30)
+    svc.recording_stop("pit")
+    _ticking(svc, wall, cars, [50] * 3, 10)                        # no samples from 1031 to 1040
+    svc.recording_start("pit")
+    _ticking(svc, wall, cars, [50] * 3, 10)
+    wall[0] += 5.0
+    svc.red_flag("rc:Anna")
+    _flush(svc)
+    svc._recorder()._store.add_sample(1020.5, {"state": "racing", "red_flag": None,
+                                               "rows": [{"entry": e, "gap_time_s": 0.0} for e in "ABC"]})
+    _flush(svc)
+    before = svc.standings()["restart"]
+    for t, crash, why in ((1035.5, 1, "the recording has no standings at that moment"),
+                          (1020.5, 1, "that sample carries no race distance"),
+                          (1025.0, 2, "that crash is not the red flag on now")):
+        assert _refusal(lambda t=t, crash=crash: svc.restart_point("rc:Anna", t, crash)) == why, (t, crash)
+        assert svc.standings()["restart"] == before, f"a refused pick changes nothing: {t}"
+    for bad in (True, "1030", float("nan")):
+        assert _refusal(lambda bad=bad: svc.restart_point("rc:Anna", bad, 1)), bad
+    assert _refusal(lambda: svc.restart_point("rc:Anna", 1025.0, True)), "a crash is a whole number"
+
+
+def t_a_relay_restart_under_the_red_flag_keeps_the_grid_and_the_event():
+    svc, wall, d, _cars = _crash()
+    svc.tick()
+    _flush(svc)
+    st = svc.restart_point("rc:Anna", 1030.0, 1)
+    st = svc.restart_order("rc:Anna", ["B", "A", "C"], st["restart"]["rev"])
+    _flush(svc)
+    wall[0] += 20.0
+    again, _w, _d = _crash_service(d=d, offset=2000.0, wall=wall)
+    back = again.standings()
+    assert dict(back["restart"], point=None) == dict(st["restart"], point=None), \
+        f"the same grid, point, order and delays in wall time: {back['restart']} {st['restart']}"
+    assert back["restart"]["point_wall"] == 1030.0 and [e["entry"] for e in back["entries"]] == ["B", "A", "C"], back
+    assert back["red_flag"]["mode"] == "keep" and back["red_flag"]["silent_wall"] == st["red_flag"]["silent_wall"], \
+        f"the red flag stays out from the same silence: {back['red_flag']} {st['red_flag']}"
+    quiet = len(_events(again))
+    again.tick()
+    for _ in range(30):
+        wall[0] += 1.0
+        again.tick()
+    _flush(again)
+    flags = _events(again, "red_flag")
+    assert len(flags) == 1 and flags[0].get("released_at") is None, f"one red flag event stays open: {flags}"
+    assert len(_events(again)) == quiet, f"no held car raises a DC suspicion: {_events(again)}"
+
+
+def t_a_race_reset_and_a_new_pick_drop_the_crash():
+    svc, wall, d, cars = _crash()
+    actions = os.path.join(d, dr.ACTIONS)
+    assert dr._read_json(actions)["crash"]["track"] == "good", "the crash is saved with its track"
+    _restart_lobby(svc, wall, cars)
+    assert svc.red_flag("rc:Anna")["crash_question"]
+    svc.reset("rc:Anna")
+    st = svc.standings()
+    assert "crash" not in dr._read_json(actions) and st["restart"] is None and st["crash_question"] is None, \
+        "a race reset drops the crash and its question"
+    try:
+        svc.answer_crash("rc:Anna", "repeat", 1)
+    except dr.CrashAnswered:
+        pass  # expected
+    else:
+        raise AssertionError("the question went with the race")
+    pick = [{"id": "good"}]
+    svc, _wall, d = _crash_service(pick=pick)
+    _three(svc)
+    svc.red_flag("rc:Anna")
+    actions = os.path.join(d, dr.ACTIONS)
+    assert "crash" in dr._read_json(actions)
+    pick[0] = {"id": "other"}
+    svc.standings()
+    pick[0] = {"id": "good"}
+    assert "crash" not in dr._read_json(actions) and svc.standings()["restart"] is None, "a new pick drops it"
+
+
+def t_every_crash_change_is_saved_at_once():
+    svc, wall, d, _cars = _crash()
+    actions = os.path.join(d, dr.ACTIONS)
+    rows = dr._read_json(actions)["crash"]["grid"]["rows"]
+    svc.correct("rc:Anna", "B", 25.0, 0, "missed a cut")
+    assert dr._read_json(actions)["crash"]["grid"]["rows"]["B"]["gap"] != rows["B"]["gap"], \
+        "a correction under the flag is saved while the lobby stays silent"
+    svc.retire("rc:Anna", "C", True)
+    assert dr._read_json(actions)["crash"]["waiting"] == ["A", "B"], "a retirement too"
+    svc.release("rc:Anna")
+    assert dr._read_json(actions)["crash"]["red"] is None, "and Restart released"
+
+
+def t_a_saved_crash_waits_for_the_line():
+    svc, wall, d, _cars = _crash()
+    actions = os.path.join(d, dr.ACTIONS)
+    saved = dr._read_json(actions)["crash"]
+    line = [None]
+    later, _w, _d = _crash_service(d=d, offset=2000.0, wall=wall, trace=lambda _i: line[0])
+    later.update({"entry": "A", "conn": "a2", "name": "Max"}, _sample(wall[0] - 2000.0, 10.0, 0))
+    assert later.standings()["restart"] is None
+    assert dr._read_json(actions)["crash"] == saved, "the crash waits in the file until the line is there"
+    line[0] = TRACE
+    wall[0] += dr.LINE_RETRY_S
+    assert later.standings()["restart"]["crash"] == 1, "and comes back once the line loads"
+
+
+def t_a_crash_after_a_lost_crash_state_takes_the_next_id():
+    svc, wall, d, _cars = _crash()
+    svc.tick()
+    svc.release("rc:Anna")
+    wall[0] += 1.0
+    svc.tick()
+    _flush(svc)
+    actions = os.path.join(d, dr.ACTIONS)
+    dr._write_json(actions, dict(dr._read_json(actions), crash={"track": "good", "grid": 3}))
+    again, _w, _d = _crash_service(d=d, offset=2000.0, wall=wall)
+    assert again.standings()["restart"] is None and "crash" not in dr._read_json(actions), "a damaged crash is dropped"
+    assert again.red_flag("rc:Anna")["red_flag"]["crash"] == 2, "the crash numbers go on from the recording"
+    wall[0] += 1.0
+    again.tick()
+    _flush(again)
+    flags = _events(again, "red_flag")
+    assert [e["crash"] for e in flags] == [1, 2] and flags[0]["repeats"] == 0, \
+        f"the released crash 1 is not reopened: {flags}"
+
+
+def t_the_crash_state_is_written_only_when_it_changes():
+    from test_race_distance import _new_lobby
+    svc, wall, d, cars = _crash()
+    writes, fail = [], [False]
+    real = dr._write_json
+
+    def counting(path, doc):
+        if path.endswith(dr.ACTIONS):
+            if fail[0]:
+                fail[0] = False
+                raise OSError("disk full")
+            writes.append(json.loads(json.dumps(doc.get("crash"))))
+        real(path, doc)
+    dr._write_json = counting
+    try:
+        _ticking(svc, wall, cars, [None] * 3, 5)                    # the cars stand on in the old lobby
+        assert writes == [], f"standing under the flag changes nothing: {len(writes)}"
+        for car in cars:
+            _new_lobby(car, L - 15)
+        _ticking(svc, wall, cars, [None] * 3, 3)
+        n = len(writes)
+        cars[0].box = False
+        _ticking(svc, wall, cars, [40, None, None], 5)
+        assert len(writes) == n + 1 and writes[-1]["grid"]["sent_wall"], f"a box exit is one write: {writes[n:]}"
+        assert all(a != b for a, b in zip(writes, writes[1:], strict=False)), "every write is a change"
+        fail[0] = True
+        svc.set_restart_mode("rc:Anna", "neutralise")
+        assert writes[-1]["mode"] == "keep", "the write failed"
+        _ticking(svc, wall, cars, [40, None, None], 1)
+        assert writes[-1]["mode"] == "neutralise", "a failed write is taken again with the next sample"
+    finally:
+        dr._write_json = real
 
 
 if __name__ == "__main__":

@@ -1947,6 +1947,22 @@ def t_a_new_pick_replaces_the_old_one():
     assert (restart["point"], restart["point_by"]) == (t1, "rc:Ben"), restart
 
 
+def t_a_car_the_pick_does_not_carry_keeps_its_grid_row_as_estimated():
+    race, cars, t0, t = _held()
+    rows = race._grid["rows"]
+    kept = dict(rows["C"])
+    at = {e: race._distance_at(race._entries[e], t0) for e in "AB"}
+    race.restart_point(t0, {e: (d, None) for e, d in at.items()}, "rc:Anna")
+    places = _places(race, t)
+    assert rows["C"] == kept and places["C"].get("estimated"), f"C keeps its grid row, shown as estimated: {places['C']}"
+    assert not places["A"]["estimated"] and not places["B"]["estimated"], places
+    new, _moved, shift = _relay_restart(race, cars)
+    assert _places(new, t + shift)["C"]["estimated"], "the mark comes back after a relay restart"
+    at["C"] = race._distance_at(race._entries["C"], t0)
+    race.restart_point(t0, {e: (d, None) for e, d in at.items()}, "rc:Ben")
+    assert not any(p["estimated"] for p in _places(race, t).values()), "a pick that carries C ends the mark"
+
+
 def t_a_car_quiet_before_the_point_keeps_its_last_state():
     race = rd.Race(TRACE, formation=False)
     a, b = Car(race, "A", "a", L - 15), Car(race, "B", "b", L - 115)
