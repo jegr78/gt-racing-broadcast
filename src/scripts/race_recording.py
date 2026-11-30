@@ -450,7 +450,8 @@ class Recorder:
         if self._red_id is not None and self._events[self._red_id].get("crash") != crash:
             if not self._running:
                 return                             # nothing new is recorded; the open flag stays
-            self._update(self._events[self._red_id], {"released_at": now, "ended_by": "new crash"})
+            self._update(self._events[self._red_id],
+                         {"released_at": now, "ended_by": "relay restart" if restored else "new crash"})
             self._red_id = None
         if self._red_id is None:
             if not self._running:

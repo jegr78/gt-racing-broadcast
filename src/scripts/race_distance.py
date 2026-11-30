@@ -78,6 +78,8 @@ prediction may move a sample a lap.
   until no grid car waits or the first car sent has driven a lap since its box exit
   (`hold`), the desks keep each waiting car's delay and the hand order. The DC
   flag is data only and moves no car. Anchors and the held cars' gaps read the grid.
+  `crash_state` and `restore_crash` carry the crash across a relay restart; a held
+  car still in its old session then restarts only from a lower counter.
   `keep` is a release staggered by the gaps: every car anchors at the leader's frozen
   distance less its whole laps behind, and its later box exit is its gap. `neutralise` anchors every car of a lap at that lap's best
   distance. Gaps leave out the stoppage, from the red flag to the first box exit. A car
@@ -215,6 +217,96 @@ def _across(values, keys, cvalues, ckeys, k):
     return v0 + (v1 - v0) * (k - k0) / (k1 - k0) if k1 > k0 else v1
 
 
+RESTART_MODES = ("keep", "neutralise")
+
+
+def _parse_crash(doc, offset):
+    """A `crash_state` doc checked and moved to the race clock `offset` behind the wall;
+    ValueError on anything malformed."""
+    def bad(what):
+        raise ValueError(f"malformed crash state: {what}")
+
+    def num(v, what, none=False):
+        if v is None and none:
+            return None
+        if isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v):
+            bad(what)
+        return float(v)
+
+    def whole(v, what, none=False):
+        if v is None and none:
+            return None
+        if type(v) is not int:
+            bad(what)
+        return v
+
+    def flag(v, what):
+        if not isinstance(v, bool):
+            bad(what)
+        return v
+
+    def name(v, what):
+        if not isinstance(v, str) or not v:
+            bad(what)
+        return v
+
+    def obj(v, what):
+        if not isinstance(v, dict):
+            bad(what)
+        return v
+
+    def red(r, what):
+        if r is None:
+            return None
+        r = obj(r, what)
+        if r.get("mode") not in RESTART_MODES:
+            bad(what + " mode")
+        out = {"at": num(r.get("at"), what + " at") - offset, "mode": r["mode"],
+               "silent_at": num(r.get("silent_at"), what + " silence") - offset}
+        for k in ("lobby_lap", "avg_lap_ms", "planned_laps", "planned_row", "crash"):
+            out[k] = whole(r.get(k), f"{what} {k}", none=True)
+        return out
+    doc = obj(doc, "doc")
+    g = obj(doc.get("grid"), "grid")
+    if doc.get("mode") not in RESTART_MODES:
+        bad("mode")
+    rows = {}
+    for n, r in obj(g.get("rows"), "rows").items():
+        r = obj(r, "row")
+        rows[name(n, "row entry")] = {"d": num(r.get("d"), "row distance"),
+                                      "gap": num(r.get("gap"), "row gap", none=True),
+                                      "dc": flag(r.get("dc"), "row dc")}
+    order = g.get("order")
+    if not isinstance(order, list) or len(order) != len(rows) or set(order) != set(rows):
+        bad("order")
+    sent = {name(n, "sent entry"): num(t, "box exit") - offset
+            for n, t in obj(g.get("sent_wall"), "sent").items()}
+    waiting = doc.get("waiting")
+    if not isinstance(waiting, list) or len(set(waiting)) != len(waiting) \
+            or not all(isinstance(n, str) and n in rows for n in waiting):
+        bad("waiting")
+    laps = {name(n, "held entry"): whole(v, "held lap")
+            for n, v in obj(doc.get("held_laps", {}), "held laps").items()}
+    if not set(sent) <= set(rows) or not set(laps) <= set(waiting):
+        bad("entries outside the grid")
+    point = num(g.get("point_wall"), "point", none=True)
+    lobby = num(g.get("lobby_wall"), "lobby", none=True)
+    stopped = num(doc.get("stopped_wall"), "stoppage", none=True)
+    point_by = g.get("point_by")
+    if point_by is not None and not isinstance(point_by, str):
+        bad("point_by")
+    return {"crash": whole(doc.get("crash"), "crash"), "red_flags": whole(doc.get("red_flags"), "red flags"),
+            "mode": doc["mode"], "red": red(doc.get("red"), "red"),
+            "stopped": None if stopped is None else stopped - offset,
+            "waiting": set(waiting), "held_laps": laps,
+            "grid": {"crash": whole(g.get("crash"), "grid crash"), "red": red(g.get("red"), "grid red"),
+                     "point": None if point is None else point - offset, "point_by": point_by,
+                     "rows": rows, "order": list(order), "sent": sent, "rev": whole(g.get("rev"), "rev"),
+                     "open": flag(g.get("open"), "open"), "hold": flag(g.get("hold", False), "hold"),
+                     "hand": flag(g.get("hand", False), "hand"),
+                     "lobby": None if lobby is None else lobby - offset}}
+
+
 class _Entry:
     def __init__(self, entry, conn):
         self.entry, self.active = entry, conn
@@ -309,6 +401,8 @@ class Race:
         self._grid = None           # the restart grid of the latest crash
         self._silent_at = None      # when the lobby of the open stoppage went silent
         self._lobby_at = None       # when the lobby on air began: its stint switch or restart
+        self._held_laps = {}        # restored held entry -> its counter in the session it raced in
+        self._crash_seen = None     # the crash state `take_crash_changed` last reported
 
     # -- commands ------------------------------------------------------------------
     def set_roster(self, entries):
@@ -600,13 +694,16 @@ class Race:
         mine, theirs = self._time_at(ent, d), self._passed(lead, ent, d + ent.adjust)
         return None if mine is None or theirs is None else max(0.0, self._racing(mine) - theirs)
 
-    def _regap(self, names):
+    def _regap(self, names, keep=False):
         """Each grid row in `names` takes its delay from the history at its distance, with
-        the corrections as they are now."""
+        the corrections as they are now; with `keep` a row the history cannot answer keeps
+        its delay."""
         rows = self._grid["rows"]
         lead = self._grid_lead({n: r["d"] for n, r in rows.items()})
         for n in names:
-            rows[n]["gap"] = self._frozen_gap(self._entries[n], lead, rows[n]["d"])
+            gap = self._frozen_gap(self._entries[n], lead, rows[n]["d"])
+            if gap is not None or not keep:
+                rows[n]["gap"] = gap
 
     def restart_point(self, t, rows, who):
         """Race Control's restart point at race clock `t`: each grid car in `rows`
@@ -725,6 +822,72 @@ class Race:
                         "delay_s": None if row["gap"] is None else round(row["gap"], 2), "dc": row["dc"]})
         return out
 
+    def crash_state(self, wall_offset):
+        """The crash for a relay restart: the red flag, the grid and the held cars, every
+        time as race clock plus `wall_offset`; None without a grid."""
+        grid = self._grid
+        if grid is None:
+            return None
+
+        def wall(t):
+            return None if t is None else t + wall_offset
+
+        def red(r):
+            return None if r is None else dict(r, at=wall(r["at"]), silent_at=wall(r["silent_at"]))
+        held = [n for n in grid["order"] if n in self._entries and self._entries[n].waiting
+                and n not in self._retired]
+        laps = {}
+        for n in held:
+            car = self._cars.get(self._entries[n].active)
+            if car is None and n in self._held_laps:
+                laps[n] = self._held_laps[n]       # its sender has not come back since the last restore
+            elif car is not None and not car.restart_ready and car.lap is not None:
+                laps[n] = car.lap                  # still in its old session: a lower counter is the new one
+        return {"crash": self.crash, "red_flags": self._red_flags, "mode": self._restart_mode,
+                "red": red(self._red), "stopped_wall": wall(self._stopped),
+                "grid": {"crash": grid["crash"], "red": red(grid["red"]), "point_wall": wall(grid["point"]),
+                         "point_by": grid["point_by"],
+                         "rows": {n: dict(r) for n, r in grid["rows"].items()}, "order": list(grid["order"]),
+                         "sent_wall": {n: wall(t) for n, t in grid["sent"].items()}, "rev": grid["rev"],
+                         "open": grid["open"], "hold": grid["hold"], "hand": grid["hand"],
+                         "lobby_wall": wall(grid["lobby"])},
+                "waiting": held, "held_laps": laps}
+
+    def restore_crash(self, doc, wall_offset):
+        """Take back a `crash_state` after a relay restart, its times on this race's clock
+        `wall_offset` behind the wall. Each held car waits at its grid row for its restart
+        session; ValueError, with nothing changed, when the doc is malformed."""
+        c = _parse_crash(doc, wall_offset)
+        grid = c["grid"]
+        self.crash, self._red_flags, self._restart_mode = c["crash"], c["red_flags"], c["mode"]
+        self._red, self._stopped, self._grid = c["red"], c["stopped"], grid
+        self._silent_at = (c["red"] or grid["red"] or {}).get("silent_at")
+        self._lobby_at = min(grid["sent"].values()) if grid["sent"] else grid["lobby"]
+        for n, row in grid["rows"].items():
+            ent = self._entries.get(n) or self._adopt(n)
+            if n in c["waiting"]:
+                ent.distance = ent.frozen = row["d"]
+                ent.waiting = True
+            elif n in self._retired and ent.distance is None:
+                ent.distance = row["d"]            # an undone retirement takes its grid row
+        self._held_laps = dict(c["held_laps"])
+        self._crash_seen = self._crash_key()
+
+    def take_crash_changed(self):
+        """True once after each change of `crash_state`, but for the silence following a
+        car still in its session, which moves with every sample."""
+        key = self._crash_key()
+        changed, self._crash_seen = key != self._crash_seen, key
+        return changed
+
+    def _crash_key(self):
+        state = self.crash_state(0.0)
+        if state is not None:
+            for red in (state["red"], state["grid"]["red"]):
+                if red is not None:
+                    red["silent_at"] = None
+        return state
+
     @property
     def red_flagged(self):
         return self._red is not None
@@ -831,7 +994,7 @@ class Race:
             ent.pit_adjust += pit_stops
             if moves:
                 lead = ent in (before, self._grid_lead(dists))
-                self._regap([n for n in (grid["rows"] if lead else [entry]) if n in self._entries])
+                self._regap([n for n in (grid["rows"] if lead else [entry]) if n in self._entries], keep=True)
 
     def estimate(self, entry, ref, seconds, now, ahead=False):
         """Show the quiet `entry` `seconds` behind `ref`, or ahead of it, until its data
@@ -1145,7 +1308,7 @@ class Race:
         if car is None:
             car = self._cars[conn] = _Car(conn, name)
             car.entry = entry
-            car.restart_ready = self._restarting(ent)      # it joined the restart lobby
+            car.restart_ready = self._restarting(ent) and entry not in self._held_laps   # it joined the restart lobby
         if entry in self._est and conn == ent.active and (car.t is None or t - car.t > NO_DATA_S):
             del self._est[entry]                           # the car is back: its own distance
             self._ended_est.append(entry)
@@ -1160,7 +1323,8 @@ class Race:
         _i, lateral, s = self._line.locate(x, z)
         active = conn == ent.active
         prev_lap = car.lap
-        if prev_lap is not None and lap < prev_lap and self._restarting(ent):
+        seen = self._held_laps.pop(entry, None) if prev_lap is None else prev_lap
+        if seen is not None and lap < seen and self._restarting(ent):
             car.restart_ready = True              # the restart lobby after a red flag
         elif active and prev_lap is not None and lap < prev_lap and ent.finished_at is None \
                 and not self._out(ent):
@@ -1934,8 +2098,8 @@ class Race:
         self._advance(now)
         place = {n: i for i, n in enumerate(self._roster)}
         live = [e for e in self._entries.values() if not self._out(e)]
-        ents = [e for e in live if e.active is not None or self._estimated(e)]
-        idle = [e for e in live if e.active is None and not self._estimated(e)] + \
+        ents = [e for e in live if e.active is not None or self._estimated(e) or e.waiting]
+        idle = [e for e in live if e.active is None and not self._estimated(e) and not e.waiting] + \
             [self._ghost(n) for n in self._roster if n not in self._entries and n not in self._retired]
         idle.sort(key=lambda e: place.get(e.entry, len(place)))
         out = [e for e in self._entries.values() if self._out(e)] + \

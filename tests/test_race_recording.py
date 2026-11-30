@@ -507,6 +507,20 @@ def t_a_relay_restart_without_the_red_flag_ends_it_by_the_restart():
             h.close()
 
 
+def t_a_relay_restart_that_returns_with_another_crash_ends_by_the_restart():
+    with tempfile.TemporaryDirectory() as d:
+        h = _Rec(d)
+        try:
+            h.rec.observe(_st(rows=[], red_flag={"mode": "keep", "silent_wall": 990.0, "crash": 1}), {}, 1000.0)
+            rec = h.reopen()
+            rec.observe(_st(rows=[], red_flag={"mode": "keep", "silent_wall": 1090.0, "crash": 2}), {}, 1100.0)
+            flags = sorted((e for e in rec.status()["events"] if e.get("kind") == "red_flag"), key=lambda e: e["id"])
+            assert [f.get("crash") for f in flags] == [1, 2], flags
+            assert flags[0]["ended_by"] == "relay restart", f"the relay restart ended it, not the new crash: {flags}"
+        finally:
+            h.close()
+
+
 def t_a_red_flag_open_at_a_relay_restart_stays_open_for_the_same_crash():
     with tempfile.TemporaryDirectory() as d:
         h = _Rec(d)
