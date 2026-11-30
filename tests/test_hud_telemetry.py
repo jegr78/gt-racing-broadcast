@@ -295,6 +295,22 @@ def t_the_relay_serves_the_shared_widgets_to_the_hud():
     assert '<script src="/telemetry-widgets.js"></script>' in _hud(), "the HUD loads the shared widgets"
 
 
+def t_the_trace_route_sends_the_whole_window():
+    import test_telemetry_endpoints as ep
+    st = tm.TelemetryStore(dash=de)
+    plain = _plain(50.0, 1, 50.0, (80.0,) * 4, -1, -1, tm.FLAG_ON_TRACK, 0.0, 255, 0, 1000)
+    for i in range(8 * 60):
+        st.update(tm.parse_packet(plain), 1000.0 + i / 60.0)
+    srv, get = ep._serve(st)
+    try:
+        status, _, body = get("/telemetry/trace")
+    finally:
+        srv.shutdown()
+    samples = json.loads(body)["samples"]
+    assert status == 200 and samples == st.trace(), "the route sends every sample of the window"
+    assert samples[-1]["t"] - samples[0]["t"] > 4.9, "five seconds of 60 Hz packets, the HUD's window"
+
+
 def t_the_hud_renders_the_shared_values_with_the_shared_formatters():
     html = _hud()
     poll = html[html.index("async function pollData"):html.index("async function pollTrace")]
