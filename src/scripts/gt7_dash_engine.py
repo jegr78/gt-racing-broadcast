@@ -100,8 +100,9 @@ def parse(plain):
 
 
 def band(temp_c, thresholds=TYRE_BANDS):
-    """The HUD's tyre band name for a temperature."""
+    """The tyre band of a temperature as the pages show it, rounded to a whole degree."""
     cold, opt_hi, crit = thresholds
+    temp_c = math.floor(temp_c + 0.5)
     if temp_c < cold:
         return "cold"
     if temp_c <= opt_hi:
@@ -360,6 +361,7 @@ class DashEngine(object):
             "tyre_avg": list(tyre_avg),
             "tyre_band_now": [band(t) for t in pkt.tyre_temp],
             "tyre_band_avg": [band(t) for t in tyre_avg],
+            "tyre_bands": list(TYRE_BANDS),
             "fuel": {"level": pkt.fuel_level, "capacity": pkt.fuel_capacity,
                      "per_lap": per_lap, "laps_left": laps_left, "time_left_s": time_left},
             "lap": pkt.lap,

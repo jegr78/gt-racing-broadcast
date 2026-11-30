@@ -422,10 +422,12 @@ def t_trace_keeps_five_seconds():
 
 def t_band_critical_strictly_above_threshold():
     assert de.band(95.0) == "hot", "exactly at the threshold is still hot"
-    assert de.band(95.01) == "critical"
+    assert de.band(95.01) == "hot", "95.01 C shows as 95 C"
     assert de.band(85.0) == "optimal"
-    assert de.band(69.6) == "cold", "the band follows the reading, not the rounded number"
+    assert de.band(69.6) == "optimal", "69.6 C shows as 70 C, so it takes the 70 C colour"
+    assert de.band(69.4) == "cold" and de.band(95.4) == "hot" and de.band(95.5) == "critical"
     assert de.band(59.0, (60, 80, 90)) == "cold" and de.band(91.0, (60, 80, 90)) == "critical"
+    assert de.DashEngine().snapshot()["tyre_bands"] == [70.0, 85.0, 95.0], "the page bands its own unit"
 
 
 def t_snapshot_before_any_packet():

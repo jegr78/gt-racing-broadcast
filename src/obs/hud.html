@@ -487,7 +487,7 @@
         wheels.forEach((w, i) => {
           const el = tele.querySelector('[data-w="' + w + '"]');
           const now = (s.tyre_now || [])[i], avg = (s.tyre_avg || [])[i];
-          el.setAttribute("data-band", (s.tyre_band_now || [])[i] || "");
+          el.setAttribute("data-band", TW.band(now, unit, s.tyre_bands) || "");
           el.childNodes[0].nodeValue = num(now) ? TW.temp(now, unit) + d.units.temp : "--";
           el.querySelector('[data-a="' + w + '"]').textContent = num(avg) ? " ø" + TW.temp(avg, unit) : "";
         });

@@ -528,8 +528,8 @@ interrupted lap, none shorter than 5 seconds), and the average lap and the fuel 
 leave out every lap more than 10 % slower than the session's best. Each lap takes GT7's
 own lap time when it arrives within 3 seconds of the line, else the time the relay
 measured. The delta compares against the fastest clean lap on that same clock. A tyre's
-colour follows its reading in °C against the thresholds in `.env`
-(`RACECAST_TELEMETRY_TYRE_*`), so 69.6 °C shows as `70°C` in the cold colour.
+colour follows the number it shows against the thresholds in `.env`
+(`RACECAST_TELEMETRY_TYRE_*`), so 69.6 °C shows as `70°C` in the 70 °C colour.
 
 **Car name (solo POV).** Every GT7 telemetry packet carries a car id. The relay
 resolves it to maker, model and class through the car tables it ships with, from the

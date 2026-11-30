@@ -25,6 +25,14 @@
     return String(Math.round(unit === "f" ? c * 9 / 5 + 32 : c));
   }
 
+  function band(c, unit, limits) {
+    if (!num(c) || !Array.isArray(limits) || limits.length !== 3) return null;
+    var f = unit === "f";
+    var shown = Math.round(f ? c * 9 / 5 + 32 : c);
+    var t = limits.map(function (x) { return f ? x * 9 / 5 + 32 : x; });
+    return shown < t[0] ? "cold" : shown <= t[1] ? "optimal" : shown <= t[2] ? "hot" : "critical";
+  }
+
   function pad(n, width) {
     var s = String(n);
     while (s.length < width) s = "0" + s;
@@ -224,7 +232,8 @@
       var unit = DEG + (p.temp === "f" ? "F" : "C");
       w.cells.forEach(function (c, i) {
         var main = mode === "now" ? now[i] : avg[i];
-        attr(c.cell, "data-band", (mode === "now" ? bandNow[i] : bandAvg[i]) || null);
+        var shownBand = s.tyre_bands ? band(main, p.temp, s.tyre_bands) : (mode === "now" ? bandNow[i] : bandAvg[i]);
+        attr(c.cell, "data-band", shownBand || null);
         set(c.v, num(main) ? temp(main, p.temp) + DEG : DASH);
         set(c.a, mode === "both" ? "now " + (num(now[i]) ? temp(now[i], p.temp) + DEG : DASH) : "");
       });
@@ -325,6 +334,6 @@
     }
   }
 
-  window.TelemetryWidgets = {WIDGETS: WIDGETS, LABELS: LABELS, render: render, speed: speed, temp: temp,
+  window.TelemetryWidgets = {WIDGETS: WIDGETS, LABELS: LABELS, render: render, speed: speed, temp: temp, band: band,
     lapTime: lapTime, delta: delta};
 })();

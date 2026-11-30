@@ -2211,6 +2211,23 @@ def t_tyres_in_both_modes_show_the_average_big_and_the_current_value_below():
             "%s mode: big %r, small %r, band %r" % (mode, tv[1], ta[1], cell[2])
 
 
+def t_the_tyre_colour_follows_the_shown_number():
+    got = _node("var window = {};\n" + _text(WIDGETS_JS) + "\nvar W = window.TelemetryWidgets;"
+                "\nconsole.log(JSON.stringify([W.band(69.6, 'c', [70, 85, 95]), W.band(69.4, 'c', [70, 85, 95]),"
+                " W.band(69.6, 'f', [70, 85, 95]), W.band(70, 'f', [70, 85, 95]), W.band(95.5, 'c', [70, 85, 95]),"
+                " W.band(null, 'c', [70, 85, 95])]));")
+    if got is None:
+        return
+    assert got == ["optimal", "cold", "cold", "optimal", "critical", None], \
+        "70 C and 158 F take the 70 C colour, 157 F does not: %r" % got
+    snap = {"tyre_now": [69.6, 80, 80, 80], "tyre_avg": [69.6, 80, 80, 80], "tyre_bands": [70, 85, 95],
+            "tyre_band_now": ["optimal"] * 4, "tyre_band_avg": ["optimal"] * 4}
+    got = _render("tyres", snap, {"tyre": "now", "temp": "f"})
+    cell = [n for n in got if n[0] == "tw-tyre"][0]
+    tv = [n for n in got if n[0] == "tw-tv"][0]
+    assert (tv[1], cell[2]) == ("157\u00b0", "cold"), "157 F is below 158 F: %r" % [tv, cell]
+
+
 def t_the_delta_names_its_reference_lap():
     got = _render("delta", {"delta_s": 0.4, "ref_s": 119.5}, {})
     if got is None:

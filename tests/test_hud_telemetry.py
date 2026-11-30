@@ -97,6 +97,11 @@ def _js_round(v, digits=0):
     return math.floor(v * scale + 0.5) / scale if digits else int(math.floor(v + 0.5))
 
 
+def _band(shown, thresholds):
+    cold, opt_hi, crit = thresholds
+    return "cold" if shown < cold else "optimal" if shown <= opt_hi else "hot" if shown <= crit else "critical"
+
+
 def shown(store):
     """What the HUD telemetry block shows, as numbers and band names (hud.html's pollData)."""
     d = store.data()
@@ -113,7 +118,7 @@ def shown(store):
     return {
         "tyres": [temp(t) for t in s["tyre_now"]],
         "tyre_avg": [temp(t) for t in s["tyre_avg"]],
-        "bands": s["tyre_band_now"],
+        "bands": [_band(temp(t), [temp(x) if imperial else x for x in s["tyre_bands"]]) for t in s["tyre_now"]],
         "delta": _js_round(s["delta_s"], 2) if has_ref else None,
         "trend": s["delta_trend"] if has_ref else None,
         "predicted": opt(s["predicted_s"], lambda v: round(v, 3)),
@@ -222,9 +227,9 @@ EXPECTED = {
     "mid lap, faster than the reference": {"tyres": [88, 86, 84, 82], "tyre_avg": [88, 86, 84, 82], "bands": ["hot", "hot", "optimal", "optimal"], "delta": -1.22, "trend": "down", "predicted": 88.83, "avg_lap": 91.05, "fuel": 71.9, "per_lap": 3.1, "laps_left": 23.2, "time_left": 2111.285},
     "after a slow lap": {"tyres": [88, 86, 84, 82], "tyre_avg": [88, 86, 84, 82], "bands": ["hot", "hot", "optimal", "optimal"], "delta": 0.0, "trend": "flat", "predicted": 88.848, "avg_lap": 90.317, "fuel": 66.7, "per_lap": 3.0, "laps_left": 22.6, "time_left": 2039.385},
     "after the pit lap and the out lap": {"tyres": [88, 86, 84, 82], "tyre_avg": [88, 86, 84, 82], "bands": ["hot", "hot", "optimal", "optimal"], "delta": 0.0, "trend": "flat", "predicted": 88.848, "avg_lap": 90.317, "fuel": 80.7, "per_lap": 3.0, "laps_left": 27.3, "time_left": 2467.33},
-    "end, losing time": {"tyres": [70, 95, 85, 60], "tyre_avg": [79, 91, 85, 71], "bands": ["cold", "critical", "hot", "cold"], "delta": 1.58, "trend": "up", "predicted": 90.426, "avg_lap": 90.21, "fuel": 70.8, "per_lap": 3.0, "laps_left": 23.8, "time_left": 2148.086},
+    "end, losing time": {"tyres": [70, 95, 85, 60], "tyre_avg": [79, 91, 85, 71], "bands": ["optimal", "hot", "optimal", "cold"], "delta": 1.58, "trend": "up", "predicted": 90.426, "avg_lap": 90.21, "fuel": 70.8, "per_lap": 3.0, "laps_left": 23.8, "time_left": 2148.086},
     "trace": [101, 5.0, 1925.25, 1.0, 0.0],
-    "imperial, league thresholds": {"tyres": [140, 158, 176, 195], "tyre_avg": [140, 158, 176, 195], "bands": ["cold", "optimal", "hot", "critical"], "delta": -0.01, "trend": "flat", "predicted": 90.039, "avg_lap": 90.55, "fuel": 19.3, "per_lap": 0.8, "laps_left": 24.4, "time_left": 2206.5},
+    "imperial, league thresholds": {"tyres": [140, 158, 176, 195], "tyre_avg": [140, 158, 176, 195], "bands": ["optimal", "optimal", "optimal", "critical"], "delta": -0.01, "trend": "flat", "predicted": 90.039, "avg_lap": 90.55, "fuel": 19.3, "per_lap": 0.8, "laps_left": 24.4, "time_left": 2206.5},
     "after a 2 s lap": {"tyres": [80, 80, 80, 80], "tyre_avg": [80, 80, 80, 80], "bands": ["optimal", "optimal", "optimal", "optimal"], "delta": -0.02, "trend": "flat", "predicted": 90.033, "avg_lap": 90.55, "fuel": 72.7, "per_lap": 3.0, "laps_left": 24.2, "time_left": 2195.634},
     "after a car change": {"tyres": [80, 80, 80, 80], "tyre_avg": [80, 80, 80, 80], "bands": ["optimal", "optimal", "optimal", "optimal"], "delta": None, "trend": None, "predicted": None, "avg_lap": None, "fuel": 71.8, "per_lap": None, "laps_left": None, "time_left": None},
 }

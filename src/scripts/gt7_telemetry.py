@@ -1099,6 +1099,7 @@ class TelemetryStore:
         out = format_snapshot(snap, self._units)
         if dash is not None:
             del dash["trace"]
+            dash["tyre_bands"] = list(self._thresholds)
             for key in ("now", "avg"):
                 dash["tyre_band_" + key] = [self._dash_mod.band(t, self._thresholds)
                                             for t in dash["tyre_" + key]]
