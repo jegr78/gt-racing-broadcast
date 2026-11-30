@@ -29,7 +29,9 @@ Errors use `{error: {code, message}}` with generic messages.
   saved definition the store keeps the first automatic provisional proposal of a
   regular complete lap per layout (`_SteadyDefinitions`) instead of proposing from
   every lap's own trace. `mini_sector_sum_s` is the 200 m best-segment sum, a diagnostic
-  only (#813). No history or trace payload.
+  only (#813). `dash` is the shared dashboard engine's snapshot from `TelemetryStore.dash()`,
+  the values `/telemetry/data` gives the HUD (#1394); the desk's live tiles read only it.
+  No history or trace payload.
 - `history?since=REVISION`: sessions and retained lap summaries. An unchanged revision
   returns `changed: false` without arrays. A changed revision returns a bounded replacement
   list, including explicit detail eviction. Clients discard IDs no longer present.
@@ -37,9 +39,10 @@ Errors use `{error: {code, message}}` with generic messages.
 - `reference?id=GRANT`: asynchronous authorized reference summaries and shared notes.
 - `compare?a=LAP_ID&b=LAP_ID`: shared asynchronous A/B result. Delta is B minus A.
   Archived lap IDs are `r:GRANT:SESSION:LAP` and never resolve without a current grant.
-- `trace?since=T`: the last six seconds of throttle and brake (0..1), decimated to about
-  30 samples per second, on the relay's receipt clock `t`. `since` returns only newer
-  samples; a new generation starts an empty history. It feeds the desk's input trace.
+- `trace?since=T`: the shared engine's last five seconds of throttle and brake (0..1),
+  decimated to about 30 samples per second on the relay clock `t`, the samples
+  `/telemetry/trace` gives the HUD. `since` returns only newer samples. It feeds the
+  desk's input trace.
 
 The access route retains its existing grant list and adds live analysis availability.
 Unknown/duplicate query keys, invalid revisions and malformed IDs return 400. Unknown
