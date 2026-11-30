@@ -934,6 +934,31 @@ def t_the_restart_point_says_which_moment_holds():
     assert got == ["Restart point: state at RED FLAG", "Restart point: 20:15:04 by race_control:dave"], got
 
 
+def t_use_for_restart_shows_only_for_the_open_crash():
+    page = os.path.join(ROOT, "src", "console", "race-snapshot.html")
+    cases = [{"restart": {"open": True, "crash": 2}}, {"restart": {"open": False, "crash": 2}},
+             {"restart": {"open": True, "crash": 1}}, {"restart": None}, {}, None]
+    got = _js_fn(page, "useAllowed", json.dumps(cases) + ".map(function (r) { return useAllowed(r, 2); })")
+    if got is None:
+        return
+    assert got == [True, False, False, False, False, False], \
+        "only the link's own crash with its grid still open may take the restart point: %r" % got
+
+
+def t_only_a_red_flag_rows_standings_link_names_its_crash():
+    got = _desk_fn("snapshotLink", "[snapshotLink({kind: 'red_flag', crash: 3, last_packet: 1000}, 10),"
+                   " snapshotLink({kind: 'dc', crash: 3, last_packet: 1000}, 5),"
+                   " snapshotLink({kind: 'red_flag', last_packet: 1000.25}, 0)]")
+    if got is None:
+        return
+    assert got == ["/drivers/snapshot?time=990.0&restart=3", "/drivers/snapshot?time=995.0",
+                   "/drivers/snapshot?time=1000.3"], got
+    with open(os.path.join(ROOT, "src", "console", "driver-desk.js"), encoding="utf-8") as fh:
+        src = fh.read()
+    assert 'href(snapshotLink(evRows[id].ev, parseInt(offset.value, 10)))' in src, \
+        "Show standings opens the helper's link for the row's current event"
+
+
 def t_the_crash_question_shows_on_both_desks():
     with open(os.path.join(ROOT, "src", "console", "driver-desk.js"), encoding="utf-8") as fh:
         src = fh.read()

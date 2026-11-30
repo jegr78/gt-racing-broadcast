@@ -267,6 +267,11 @@
     return restart && restart.point_wall != null ? "Restart point: " + time + " by " + restart.point_by
       : "Restart point: state at RED FLAG";
   }
+  // The snapshot page `offset` seconds before an event; a red flag's link names its crash for Use for restart.
+  function snapshotLink(ev, offset) {
+    return "/drivers/snapshot?time=" + encodeURIComponent((ev.last_packet - offset).toFixed(1)) +
+      (ev.kind === "red_flag" && Number.isInteger(ev.crash) ? "&restart=" + ev.crash : "");
+  }
   // The race rows under their class: [{name, color, lap, laps, rows}] in class order; one group named null outside class mode.
   function classGroups(r) {
     var rows = r.entries || [], names = Array.isArray(r.classes) ? r.classes : [];
@@ -934,9 +939,7 @@
       var offset = el("select", {"aria-label": "Seconds before the last packet"},
                       OFFSETS.map(function (n) { return opt(String(n), n + " s before", n === 10); }));
       var showBtn = button("Show standings", "", null, function () {
-        var r = evRows[id];
-        var at = r.ev.last_packet - parseInt(offset.value, 10);
-        window.open(href("/drivers/snapshot?time=" + encodeURIComponent(at.toFixed(1))), "_blank", "noopener");
+        window.open(href(snapshotLink(evRows[id].ev, parseInt(offset.value, 10))), "_blank", "noopener");
       });
       var tr = el("tr", {}, [who, what, el("td", {cls: "act"}, [el("div", {cls: "row"}, [confirm, dismiss]),
         el("div", {cls: "row", style: "margin-top:4px"}, [offset, showBtn])])]);

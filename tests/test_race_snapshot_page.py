@@ -3,6 +3,7 @@
 Runs under node when it is installed (skipped otherwise). Run: python3 tests/test_race_snapshot_page.py"""
 import json
 import os
+import re
 import shutil
 import subprocess
 
@@ -11,17 +12,27 @@ PAGE = os.path.join(os.path.dirname(HERE), "src", "console", "race-snapshot.html
 
 _DOM = r"""
 function node(tag) {
-  return {tag: tag, className: "", textContent: "", style: {}, children: [], colSpan: 1,
-          set hidden(v) {}, addEventListener() {}, append(...c) { this.children.push(...c); },
-          replaceChildren(...c) { this.children = c; }};
+  return {tag: tag, className: "", textContent: "", style: {}, children: [], colSpan: 1, hidden: false,
+          disabled: false, on: {}, addEventListener(k, f) { this.on[k] = f; },
+          append(...c) { this.children.push(...c); }, replaceChildren(...c) { this.children = c; }};
 }
 const els = {};
 const document = {getElementById: id => els[id] || (els[id] = node("div")), createElement: node};
-const location = {pathname: "/x", search: "?time=100"};
-const history = {replaceState() {}};
+const location = {pathname: "/x", search: __SEARCH__};
+const urls = [];
+const history = {replaceState(s, t, u) { urls.push(u); }};
 const SAMPLE = __SAMPLE__;
-async function fetch(path) {
-  const body = path.indexOf("/at") >= 0 ? SAMPLE : {span: [100, 100]};
+const RACES = __RACES__;
+let raceN = 0;
+const ANSWER = __ANSWER__;
+const calls = [];
+async function fetch(path, opts) {
+  calls.push({path: path, method: (opts && opts.method) || "GET",
+              body: opts && opts.body ? JSON.parse(opts.body) : null});
+  if (path.indexOf("/restart-point") >= 0) {
+    return {ok: ANSWER.status === 200, status: ANSWER.status, json: async () => ANSWER.body};
+  }
+  const body = path.indexOf("/at") >= 0 ? SAMPLE : path === "./race" ? RACES[Math.min(raceN++, RACES.length - 1)] : {span: [100, 100]};
   return {ok: true, status: 200, json: async () => body};
 }
 function setInterval() {}
@@ -38,6 +49,11 @@ _TAIL = r"""
 
 
 def _render(sample):
+    return _run(sample, _TAIL)
+
+
+def _run(sample, tail, search="?time=100", races=(None,), answer=None):
+    """Runs the page's script under the stub DOM, then `tail`; None without node."""
     node = shutil.which("node")
     if not node:
         print("  (node not installed, JS check skipped)")
@@ -45,7 +61,13 @@ def _render(sample):
     with open(PAGE, encoding="utf-8") as fh:
         html = fh.read()
     i = html.rindex("<script>") + len("<script>")
-    js = _DOM.replace("__SAMPLE__", json.dumps(sample)) + html[i:html.index("</script>", i)] + _TAIL
+    # Elements the markup hides start hidden in the stub too.
+    dom = _DOM + "".join('els[%s] = Object.assign(node("div"), {hidden: true});\n' % json.dumps(m)
+                         for m in re.findall(r'id="([\w-]+)" hidden', html))
+    for key, value in (("__SEARCH__", search), ("__RACES__", list(races)), ("__ANSWER__", answer or {}),
+                       ("__SAMPLE__", sample)):
+        dom = dom.replace(key, json.dumps(value))
+    js = dom + html[i:html.index("</script>", i)] + tail
     out = subprocess.run([node, "-"], input=js, capture_output=True, text=True,
                          encoding="utf-8", errors="replace", timeout=30)
     assert out.returncode == 0, out.stderr
@@ -116,6 +138,80 @@ def t_one_class_or_none_stays_flat():
             return
         assert [r["cls"] for r in got] == ["", ""], got
         assert [r["cells"][0] for r in got] == ["1", "2"], "overall pos stays"
+
+
+_USE = r"""
+;setTimeout(async () => {
+  const $e = id => document.getElementById(id);
+  const seen = {use: !$e("use").hidden, pick: !$e("pick").hidden, point: $e("point").textContent};
+  if ($e("use").on.click) $e("use").on.click();
+  seen.ask = $e("ask").hidden ? null : $e("askText").textContent;
+  const before = calls.length;
+  if ($e("yes").on.click) await $e("yes").on.click();
+  await new Promise(r => setTimeout(r, 20));
+  console.log(JSON.stringify(Object.assign(seen, {calls: calls, after: calls.slice(before), urls: urls,
+    note: $e("note").textContent, err: $e("note").className.indexOf("err") >= 0,
+    useAfter: !$e("use").hidden, pointAfter: $e("point").textContent})));
+}, 20);
+"""
+_OPEN = {"restart": {"open": True, "crash": 2, "point_wall": None, "point_by": None}}
+_SAMPLE = {"t": 101.3, "state": "racing", "rows": [_row("A", 1)]}
+
+
+def t_use_for_restart_posts_the_loaded_samples_time_and_shows_the_refusal():
+    refusal = "the recording has no standings at that moment"
+    got = _run(_SAMPLE, _USE, "?time=100&restart=2", [_OPEN],
+               {"status": 400, "body": {"ok": False, "error": refusal}})
+    if got is None:
+        return
+    assert got["use"] and got["pick"], "the open crash of the link shows the button: %r" % got
+    assert got["point"] == "Restart point now: state at RED FLAG", got["point"]
+    assert re.fullmatch(r"Restart from \d\d:\d\d:\d\d: every held car goes back to this moment", got["ask"] or ""), \
+        got["ask"]
+    after = [(c["method"], c["path"]) for c in got["after"]]
+    assert after == [("GET", "./race"), ("POST", "./race/restart-point")], \
+        "the confirm re-checks the race, then posts: %r" % after
+    assert got["after"][1]["body"] == {"time": 101.3, "crash": 2}, \
+        "the post names the loaded sample's time, not the slider's 100: %r" % got["after"][1]
+    assert got["note"] == refusal and got["err"], "the answer's error text shows as an error: %r" % got["note"]
+    assert got["urls"] and all(u.endswith("&restart=2") for u in got["urls"]), \
+        "a reload of the page keeps the crash: %r" % got["urls"]
+
+
+def t_use_for_restart_shows_the_new_point_from_the_answer():
+    picked = {"restart": {"open": True, "crash": 2, "point_wall": 101.3, "point_by": "race_control:dave"}}
+    got = _run(_SAMPLE, _USE, "?time=100&restart=2", [_OPEN],
+               {"status": 200, "body": {"ok": True, "race": picked}})
+    if got is None:
+        return
+    assert re.fullmatch(r"Restart point now: \d\d:\d\d:\d\d by race_control:dave", got["pointAfter"]), \
+        got["pointAfter"]
+    assert not got["err"] and got["note"].startswith("Restart point set"), got["note"]
+
+
+def t_use_for_restart_stays_hidden_and_silent_without_the_open_crash():
+    closed = {"restart": {"open": False, "crash": 2, "point_wall": None, "point_by": None}}
+    for search, races in (("?time=100&restart=2", [closed]), ("?time=100&restart=3", [_OPEN]),
+                          ("?time=100", [_OPEN]), ("?time=100&restart=x", [_OPEN])):
+        got = _run(_SAMPLE, _USE, search, races, {"status": 200, "body": {"ok": True}})
+        if got is None:
+            return
+        assert not got["use"] and not got["pick"], (search, got)
+        posts = [c for c in got["calls"] if c["method"] == "POST"]
+        assert not posts, "no pick without the open crash of the link: %r" % ((search, posts),)
+        if "restart=2" not in search and "restart=3" not in search:
+            assert all(c["path"] != "./race" for c in got["calls"]), "a plain link never asks for the race"
+
+
+def t_use_for_restart_refuses_once_the_restart_began_meanwhile():
+    began = {"restart": {"open": False, "crash": 2, "point_wall": None, "point_by": None}}
+    got = _run(_SAMPLE, _USE, "?time=100&restart=2", [_OPEN, began], {"status": 200, "body": {"ok": True}})
+    if got is None:
+        return
+    assert got["use"], got
+    assert not [c for c in got["calls"] if c["method"] == "POST"], "the re-check stops the pick"
+    assert got["err"] and got["note"], "the page says why: %r" % got["note"]
+    assert not got["useAfter"], "and hides the button"
 
 
 if __name__ == "__main__":
