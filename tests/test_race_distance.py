@@ -55,7 +55,8 @@ class Car:
                 due[1] -= 1                            # GT7's best lap may follow its lap time a few samples later
         sample = {
             "t": t, "lap": lap, "x": x, "z": z, "speed_kmh": self.speed * 3.6,
-            "race_position": position, "on_track": True, "paused": False, "loading": getattr(self, "loading", False),
+            "race_position": position, "on_track": getattr(self, "on_track", True), "paused": False,
+            "loading": getattr(self, "loading", False),
             "last_ms": getattr(self, "last_ms", -1), "best_ms": getattr(self, "best_ms", -1),
             "fuel_l": getattr(self, "fuel", 50.0)}
         if getattr(self, "no_best", False):
@@ -1347,6 +1348,62 @@ def t_practice_before_the_race_restarts_the_entry():
     assert 0 < _row(race, "A", t)["distance_m"] < 200 and _row(race, "A", t)["laps"] == 0
 
 
+def t_a_cleared_best_lap_is_a_new_session_like_gt7_telemetrys():
+    race = rd.Race(TRACE, formation=False)
+    a = Car(race, "A", "a", L - 15)
+    t = _drive(race, [a], [50], 0.0, L / 50 * 1.5)
+    a.best_ms = 70000
+    t = _drive(race, [a], [50], t, 1)
+    a.best_ms = a.last_ms = -1                                  # a new session whose counter reads the same lap
+    t = _drive(race, [a], [50], t, 1)
+    assert _row(race, "A", t)["distance_m"] is None, f"the entry restarts: {_row(race, 'A', t)}"
+
+
+def _held_in_its_session():
+    """A and B 100 m apart at 50 m/s on lap 2 with a best lap; RED FLAG."""
+    race = rd.Race(TRACE, formation=False)
+    cars = a, b = Car(race, "A", "a", L - 15), Car(race, "B", "b", L - 115)
+    t = _drive(race, list(cars), [50, 50], 0.0, L / 50 * 1.5)
+    a.best_ms = b.best_ms = 70000
+    t = _drive(race, list(cars), [50, 50], t, 1)
+    race.red_flag(t, "keep")
+    return race, cars, t
+
+
+def t_a_held_car_whose_best_lap_clears_is_in_its_restart_session():
+    race, (a, b), t = _held_in_its_session()
+    anchor = race._anchor_of(race._entries["A"])
+    assert a.lap() == 2
+    a.best_ms = a.last_ms = -1
+    a.box = True
+    t = _drive(race, [a, b], [None, 50], t, 3)
+    t = _out(race, [a, b], t, 5, a)
+    assert abs(_row(race, "A", t)["distance_m"] - (anchor + 200)) < 25, \
+        f"GT7 cleared A's best lap: a new session, its box exit restarts it: {_row(race, 'A', t)} {anchor}"
+
+
+def t_a_held_car_that_reappears_far_away_is_in_its_restart_session():
+    race = rd.Race(TRACE, formation=False)
+    a, b = Car(race, "A", "a", L - 15), Car(race, "B", "b", L - 115)
+    t = _drive(race, [a, b], [50, 50], 0.0, 20)                 # lap 1, no best lap yet
+    race.red_flag(t, "keep")
+    anchor = race._anchor_of(race._entries["A"])
+    assert a.lap() == 1 and getattr(a, "best_ms", -1) <= 0
+    a.on_track = False                                          # off the track, then back 800 m on
+    t = _drive(race, [a, b], [None, 50], t, 1)
+    a.on_track, a.along, a.box = True, a.along + 800, True
+    t = _drive(race, [a, b], [None, 50], t, 3)
+    t = _out(race, [a, b], t, 5, a)
+    assert abs(_row(race, "A", t)["distance_m"] - (anchor + 200)) < 25, \
+        f"a reappearance more than SESSION_JUMP_M away is a new session: {_row(race, 'A', t)} {anchor}"
+
+
+def t_a_car_held_at_lap_zero_shows_no_session_boundary():
+    import gt7_telemetry
+    assert gt7_telemetry.session_boundary(0, 0, -1, -1, left_at=None, on_track=True, pos=(0.0, 0.0)) is None, \
+        "a car boxed at lap 0 without a best lap gives GT7's rule nothing to see"
+
+
 def t_an_implausible_step_keeps_the_entry_live():
     race = rd.Race(TRACE, formation=False)
     a = Car(race, "A", "a", L - 15)
@@ -1589,8 +1646,12 @@ def t_no_line_means_no_distance():
 
 
 def _new_lobby(car, grid):
-    """The car's console moves to the restart lobby: it stands in the box, counter 0."""
+    """The car's console moves to the restart lobby, a new GT7 session: it stands in the
+    box, counter 0, and GT7 cleared its lap times."""
     car.along, car.box = grid - L, True
+    car.last_ms = car.best_ms = -1
+    for key in ("_line_t", "_lap", "_best_due"):
+        car.__dict__.pop(key, None)
 
 
 def _new_session(race, cars, t):
@@ -2301,8 +2362,6 @@ def t_a_repeat_restarts_from_a_new_session_in_the_same_room():
     race, cars, _t0, t = _held()
     a, b, _c = cars
     anchors = {e: race._anchor_of(race._entries[e]) for e in "AB"}
-    t = _out(race, cars, t, 1, a)
-    a.best_ms = -1                                              # the restart lobby is a new GT7 session
     t = _out(race, cars, t, 2.2 * L / 40, a)                    # A drives two laps of the aborted restart
     assert a.lap() == 3 and race.fastest is not None and race.fastest["entry"] == "A", race.fastest
     fastest = dict(race.fastest)

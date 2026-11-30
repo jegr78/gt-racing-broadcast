@@ -1551,6 +1551,20 @@ def t_store_reload_data_reaches_listeners():
     assert st._eng.track_db is tracks
 
 
+
+def t_session_boundary_names_each_way_a_session_starts():
+    sb = tm.session_boundary
+    far = (tm.SESSION_JUMP_M + 1.0, 0.0)
+    assert sb(3, 3, 90000, 90000, last_car_id=7, car_id=7, on_track=True, pos=(0.0, 0.0)) is None
+    assert sb(3, 3, 90000, 90000, last_car_id=7, car_id=8) == "mid-lap", "another car"
+    assert sb(3, 3, 90000, 90000, last_car_id=None, car_id=8) is None, "no car id before"
+    assert sb(3, 0, 90000, 90000) == "line", "the counter went back"
+    assert sb(3, 3, 90000, -1) == "line", "the best lap cleared"
+    assert sb(3, 3, -1, -1, left_at=(0.0, 0.0), on_track=True, pos=far) == "mid-lap", "a far reappearance"
+    assert sb(3, 3, 90000, 90000, left_at=(0.0, 0.0), on_track=True, pos=far) is None, "a best lap rules a jump out"
+    assert sb(3, 3, -1, -1, left_at=None, on_track=True, pos=far) is None, "it never left the track"
+
+
 if __name__ == "__main__":
     for name, fn in sorted(globals().items()):
         if name.startswith("t_") and callable(fn):

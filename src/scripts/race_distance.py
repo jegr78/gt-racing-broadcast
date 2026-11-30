@@ -124,6 +124,7 @@ import bisect
 import math
 from array import array
 
+from gt7_telemetry import session_boundary
 from gt7_tracks import _Line
 
 NO_DATA_S = 5.0
@@ -177,6 +178,9 @@ class _Car:
         self.line_s = None         # the finish line's station, from this car's own crossing
         self.entry = None
         self.restart_ready = False # red flag: this car is in the restart lobby
+        self.best = None           # GT7's best lap in its last located sample
+        self.track_pos = None      # (x, z) of its last located sample on track
+        self.left = False          # a sample off the track came after it
         self.retired_exit = None   # red flag: (t, lap, s) of a restart box exit while retired
         self.fuel = self.x = self.z = None
         self.line_t = None         # relay time of the last counter step while counting
@@ -1333,6 +1337,8 @@ class Race:
             car.counting = True                            # moved back: its own laps go on
             _, car.anchor, car.lap0, car.f0, car.line, car.provisional, car.from_line, \
                 car.lap_off = resumed[1]
+        if sample.get("on_track") is False:
+            car.left = True
         if sample.get("loading") or sample.get("paused") or self._line is None \
                 or x is None or lap is None:
             car.t = t
@@ -1341,10 +1347,19 @@ class Race:
         active = conn == ent.active
         prev_lap = car.lap
         seen = self._held_laps.get(entry) if prev_lap is None else prev_lap
-        if seen is not None and lap < seen and self._restarting(ent):
+        best = sample.get("best_ms") if type(sample.get("best_ms")) is int else None
+        new = seen is not None and session_boundary(
+            seen, lap, None if best is None else car.best, 0 if best is None else best,
+            left_at=car.track_pos if car.left else None, on_track=sample.get("on_track") is not False,
+            pos=(x, z)) is not None
+        if best is not None:
+            car.best = best
+        if sample.get("on_track") is not False:
+            car.track_pos, car.left = (x, z), False
+        if new and self._restarting(ent):
             car.restart_ready = True              # the restart lobby after a red flag
             self._held_laps.pop(entry, None)
-        elif active and prev_lap is not None and lap < prev_lap and ent.finished_at is None \
+        elif active and prev_lap is not None and new and ent.finished_at is None \
                 and not self._out(ent):
             car.counting = False                  # a new GT7 session on this console
             if self.multi_lobby and ent.change_anchor is not None:
