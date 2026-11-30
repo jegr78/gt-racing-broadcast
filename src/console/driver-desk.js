@@ -49,7 +49,7 @@
     "background:rgba(255,77,94,.12)}.dd .ask strong{color:#ff4d5e;font-size:15px}",
     ".dd .big{min-height:44px;font-size:14px}.dd .ask button.big{flex:1 1 12em}",
     ".dd .restart{display:flex;flex-direction:column;gap:6px;border:1px solid #ff4d5e;border-radius:8px;padding:8px 10px}",
-    ".dd .swap select.big{flex:1 1 9em}.dd .swap button.big{flex:0 0 auto;min-width:7em}",
+    ".dd .restart th.num{text-align:right}.dd .swap select.big{flex:1 1 9em}.dd .swap button.big{flex:0 0 auto;min-width:7em}",
     ".dd .msg{min-height:1.2em;font-size:12px}.dd .msg.err{color:#ff4d5e}",
     ".dd>.msg.part{position:sticky;top:0;z-index:1;min-height:0;padding:4px 0;background:var(--panel,#14171c)}",
     ".dd>.msg.part:empty{display:none}",
@@ -793,11 +793,11 @@
     swapB.addEventListener("change", swapReady);
     var swapRow = el("div", {cls: "row swap"}, [swapA, el("span", {cls: "muted", text: "with"}), swapB, swapBtn]);
     var swapFixed = el("div", {cls: "muted"});
+    var dcNote = el("div", {cls: "muted", text: "DC: Race Control confirmed its disconnect before the RED FLAG. " +
+      "Where it rejoins is the league's call: swap it by hand."});
     var restartBox = el("div", {cls: "restart", hidden: ""}, [el("h3", {text: "Restart order"}), restartPoint,
       el("div", {cls: "tbl"}, [el("table", {cls: "race"}, [el("thead", {}, [restartHead]), restartBody])]),
-      el("div", {cls: "muted", text: "DC: Race Control confirmed its disconnect before the RED FLAG. " +
-        "Where it rejoins is the league's call: swap it by hand."}),
-      swapRow, swapFixed]);
+      dcNote, swapRow, swapFixed]);
     function renderRestart(r) {
       var g = r.restart;
       restartBox.hidden = !(g && (r.red_flag || g.hold));
@@ -807,10 +807,10 @@
       restartPoint.textContent = pointText(g, at);
       var together = r.restart_mode === "neutralise";
       restartHead.replaceChildren.apply(restartHead, ["Place", "Entry", "Laps", "Distance", together ? "" : "Delay", ""]
-        .map(function (h) { return el("th", {text: h}); }));
+        .map(function (h, i) { return el("th", {text: h, cls: i > 1 && i < 5 ? "num" : ""}); }));
       var rows = restartRows(g, r.restart_mode);
       restartBody.replaceChildren.apply(restartBody, rows.map(function (x) {
-        return el("tr", {}, [el("td", {cls: "num", text: String(x.place)}), el("td", {text: x.entry}),
+        return el("tr", {}, [el("td", {text: String(x.place)}), el("td", {text: x.entry}),
           el("td", {cls: "num", text: x.laps}), el("td", {cls: "num", text: x.distance}),
           el("td", {cls: "num", text: x.delay}),
           el("td", {}, [el("span", {cls: "pills"}, [
@@ -818,6 +818,7 @@
             x.estimated ? el("span", {cls: "pill amb", text: "EST",
               title: "Not in the picked sample: its place at the RED FLAG"}) : null])])]);
       }));
+      dcNote.hidden = !rows.some(function (x) { return x.dc; });
       var open = !!(r.red_flag && g.open);
       swapRow.hidden = !open;
       swapFixed.textContent = open ? "" : "The restart has begun: the order is fixed.";
