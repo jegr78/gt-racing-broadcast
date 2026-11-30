@@ -387,6 +387,28 @@ def t_driver_telemetry_controls_for_directors_and_race_control():
     assert cp.decide({"director"}, ["race-control", "red-flag"], "POST") == cp.FORBIDDEN
 
 
+def t_race_control_reaches_the_restart_routes_and_nothing_else_new():
+    for x in ("red-flag-answer", "restart-point", "restart-order"):
+        path = ["drivers", "race", x]
+        assert cp.decide({"race_control"}, ["race-control"] + path, "POST") == cp.ALLOW, x
+        assert cp.decide({"director"}, path, "POST") == cp.ALLOW, x
+        assert cp.decide({"race_control"}, path, "POST") == cp.FORBIDDEN, x
+        assert cp.decide({"commentator"}, ["race-control"] + path, "POST") == cp.FORBIDDEN, x
+        assert cp.decide({"race_control"}, ["race-control"] + path, "GET") == cp.NOT_FOUND, x
+    assert cp._DRIVER_DESK_POST == _DESK_POST_BEFORE | {
+        ("race", x) for x in ("red-flag-answer", "restart-point", "restart-order")}, "no other new desk route"
+    for path in (["drivers", "race", "reset"], ["drivers", "race", "new-event"], ["drivers", "data"]):
+        assert cp.decide({"producer", "race_control"}, ["race-control"] + path, "POST") == cp.NOT_FOUND, path
+
+
+_DESK_POST_BEFORE = {("reassign",), ("disconnect",), ("race", "recording"), ("requests", "approve"),
+                     ("requests", "correct"), ("requests", "reject"), ("requests", "reject-pending"),
+                     ("requests", "approve-pending"), ("race", "recording", "event")} | {
+    ("race", a) for a in ("settings", "start", "unlock-start", "final-lap", "finish", "red-flag", "restart-mode",
+                          "release", "rejoin", "correct", "change", "fastest", "quali", "quali-lap", "compound",
+                          "estimate", "retire", "driver-name", "stint-laps", "formation-lap", "hud-message")}
+
+
 def t_class_lap_counts_go_through_the_stint_laps_route():
     assert cp.decide({"director"}, ["drivers", "race", "class-laps"], "POST") != cp.ALLOW, "the old route is gone"
     path = ["drivers", "race", "stint-laps"]

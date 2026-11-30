@@ -168,7 +168,9 @@ to `driver-race-audit.jsonl`, the single decisions with the new values and `befo
 Race Control actions (#1113), each answering `{ok, race}` or 400 with `error`:
 `/red-flag {mode?}` (default: the profile's `restart`), `/restart-mode {mode}`,
 `/release`, `/rejoin {entry, on}`, `/correct {entry, metres, pit_stops, reason}` and
-`/change {entry, conn}`. The race adds `red_flag`, `restart_mode`, `league` and
+`/change {entry, conn}`. For the restart after a red flag: `/red-flag-answer {choice, crash}`
+(409 when the crash question is already answered), `/restart-point {time, crash}` (503 when
+the recording is unavailable) and `/restart-order {order, rev}` (409 on an older `rev`). The race adds `red_flag`, `restart_mode`, `league` and
 `last_action {ts, who, action}`; entries add `correction_m` and `rejoin`, and the
 status `red_flag` while an entry waits for its restart.
 

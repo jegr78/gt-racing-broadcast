@@ -2079,6 +2079,9 @@ def _ordered(race, *args):
     try:
         race.set_restart_order(*args)
     except ValueError as exc:
+        stale = isinstance(exc, rd.RestartOrderStale)
+        assert stale == (str(exc) == "the restart order changed meanwhile"), \
+            f"only a stale revision is RestartOrderStale: {exc!r}"
         return str(exc)
     return None
 

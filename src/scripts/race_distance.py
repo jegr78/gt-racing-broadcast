@@ -197,6 +197,10 @@ class CrashChoiceNeeded(ValueError):
     """A RED FLAG after the restart began: Race Control names it a new crash or the same restart again."""
 
 
+class RestartOrderStale(ValueError):
+    """A restart order sent against an older grid revision than the one in force."""
+
+
 def _interpolate(values, keys, k):
     """The value at key k in one history (time at a distance, or the reverse); None
     outside it."""
@@ -766,7 +770,7 @@ class Race:
         if not grid["open"]:
             raise ValueError("the restart has begun, the restart order is fixed")
         if rev != grid["rev"]:
-            raise ValueError("the restart order changed meanwhile")
+            raise RestartOrderStale("the restart order changed meanwhile")
         held = [p["entry"] for p in self.restart_places()]
         if len(order) != len(held) or set(order) != set(held):
             raise ValueError("the restart order must list every held car once")

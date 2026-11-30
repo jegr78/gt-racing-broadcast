@@ -651,6 +651,9 @@ class CrashAnswered(ValueError):
     """No crash question about that crash is open: answered already or never asked."""
 
 
+RestartOrderStale = race_distance.RestartOrderStale
+
+
 class NotRaceMode(Exception):
     """A manual recording start while the relay is not in race mode."""
 
