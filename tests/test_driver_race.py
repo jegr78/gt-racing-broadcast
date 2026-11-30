@@ -2870,7 +2870,17 @@ def t_the_crash_question_is_answered_once():
     st = svc.red_flag("director:Ben")
     assert st["crash_question"]["by"] == "director:Ben" and st["red_flag"] is None, \
         f"a second press asks the one question again: {st['crash_question']}"
+    try:
+        svc.answer_crash("rc:Cleo", "new", 2)
+    except dr.CrashAnswered:
+        pass  # expected
+    else:
+        raise AssertionError("an answer about another crash is refused")
+    assert svc.standings()["crash_question"]["crash"] == 1, "and leaves the question open"
+    actions = os.path.join(d, dr.ACTIONS)
+    assert dr._read_json(actions)["crash"]["red"] is None
     st = svc.answer_crash("director:Ben", "repeat", 1)
+    assert dr._read_json(actions)["crash"]["red"]["crash"] == 1, "the answer is saved at once"
     rows = {r["entry"]: r for r in st["entries"]}
     assert st["red_flag"] and st["crash_question"] is None and st["restart"]["crash"] == 1 \
         and rows["A"]["waiting"], f"the same restart again holds the field, A back on its grid row: {rows['A']}"
@@ -2960,6 +2970,7 @@ def t_viewers_never_see_the_restart_grid_or_the_question():
 def t_race_control_sorts_the_restart_order_and_it_is_audited():
     svc, _wall, d, _cars = _crash()
     rev = svc.standings()["restart"]["rev"]
+    assert rev == 1 and _refusal(lambda: svc.restart_order("rc:Anna", ["B", "A", "C"], True)), "a revision is a whole number"
     st = svc.restart_order("rc:Anna", ["B", "A", "C"], rev)
     assert [p["entry"] for p in st["restart"]["places"]] == ["B", "A", "C"], st["restart"]
     last = _audit(os.path.join(d, "driver-race.json"))[-1]
@@ -3057,6 +3068,10 @@ def t_a_race_reset_and_a_new_pick_drop_the_crash():
 def t_every_crash_change_is_saved_at_once():
     svc, wall, d, _cars = _crash()
     actions = os.path.join(d, dr.ACTIONS)
+    rows = dr._read_json(actions)["crash"]["grid"]["rows"]
+    _flush(svc)
+    svc.restart_point("rc:Anna", 1030.0, 1)
+    assert dr._read_json(actions)["crash"]["grid"]["point_wall"] == 1030.0, "a pick is saved at once"
     rows = dr._read_json(actions)["crash"]["grid"]["rows"]
     svc.correct("rc:Anna", "B", 25.0, 0, "missed a cut")
     assert dr._read_json(actions)["crash"]["grid"]["rows"]["B"]["gap"] != rows["B"]["gap"], \
