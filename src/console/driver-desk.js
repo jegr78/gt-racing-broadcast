@@ -267,6 +267,18 @@
     return restart && restart.point_wall != null ? "Restart point: " + time + " by " + restart.point_by
       : "Restart point: state at RED FLAG";
   }
+  // What a RED FLAG press says, `full` on the Race Control desk: held, the crash question it opened, or why the race was not held.
+  function redFlagNote(d, full) {
+    var ask = "Answer below: new crash or same restart again";
+    var asks = !!(d && d.race && d.race.crash_question);
+    if (!full) return {text: asks ? ask : "Race held for a red flag", error: false};
+    var miss = [];
+    if (!d.cover) miss.push("cover: " + (d.note || "not raised"));
+    if (d.banner !== "ok") miss.push("banner: " + d.banner);
+    if (d.race_error) miss.push("race not held: " + d.race_error);
+    if (!miss.length) return {text: "RED FLAG: " + (asks ? "banner and cover up. " + ask : "banner, cover and race held"), error: false};
+    return {text: "RED FLAG: " + miss.join("; ") + (asks ? ". " + ask : d.race_error ? "" : "; race held"), error: true};
+  }
   // The snapshot page `offset` seconds before an event; a red flag's link names its crash for Use for restart.
   function snapshotLink(ev, offset) {
     return "/drivers/snapshot?time=" + encodeURIComponent((ev.last_packet - offset).toFixed(1)) +
@@ -640,21 +652,14 @@
     var finishDue = el("div", {cls: "due", hidden: "",
       text: "The cars short of the flag stopped sending, so GT7's finish countdown is over. Press Finish to freeze their gaps."});
     // The panel has its own RED FLAG for cover and banner; here it only holds the race.
-    var ASK_NOTE = "Answer below: new crash or same restart again";
     var redFlag = button(fullRedFlag ? "RED FLAG" : "Hold race (red flag)", "alarm", "red", async function () {
       if (!fullRedFlag) {
-        return act("/drivers/race/red-flag", {}, function (d) {
-          return d.race && d.race.crash_question ? ASK_NOTE : "Race held for a red flag";
-        });
+        return act("/drivers/race/red-flag", {}, function (d) { return redFlagNote(d, false).text; });
       }
       var d = await act("/red-flag", {on: true});
       if (!d) return;
-      var miss = [];
-      if (!d.cover) miss.push("cover: " + (d.note || "not raised"));
-      if (d.banner !== "ok") miss.push("banner: " + d.banner);
-      var held = d.race && d.race.crash_question ? "banner and cover up. " + ASK_NOTE : "banner, cover and race held";
-      say(miss.length ? "RED FLAG: " + miss.join("; ") + (d.race && d.race.crash_question ? ". " + ASK_NOTE : "; race held")
-          : "RED FLAG: " + held, miss.length > 0, "live");
+      var note = redFlagNote(d, true);
+      say(note.text, note.error, "live");
     });
     // A RED FLAG after the restart began asks Race Control before the race changes.
     var askMeta = el("div", {cls: "muted"});

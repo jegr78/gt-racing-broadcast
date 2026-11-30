@@ -1329,6 +1329,13 @@ function renderBanners(){
   for (const [id, b] of Object.entries(banners)) _bannerActions[id] = b.action ? b.action.fn : null;
 }
 function _runBannerAction(id){ const fn = _bannerActions[id]; if (fn) fn(); }
+// What the RED FLAG key says about the race hold, [text, log kind], or null when it held:
+// after the restart began the race only asks and the desk takes the answer.
+function raceHoldNote(d){
+  if (d && d.race && d.race.crash_question) return ["Answer new crash or same restart in the Race area", "warn"];
+  if (d && d.ok === false && d.error) return ["RED FLAG: race not held: " + d.error, "err"];
+  return null;
+}
 function toast(msg){
   const t = document.createElement("div");
   t.className = "toast"; t.textContent = "✕ " + msg;
@@ -1387,11 +1394,8 @@ async function redFlagPress(){
     // The driver telemetry race holds every entry too (#1114); a release stays a separate step.
     if (on) fetch("/drivers/race/red-flag", {method: "POST", headers: {"Content-Type": "application/json"},
                                              body: "{}"}).then(r => r.json()).then(d => {
-      // After the restart began the race only asks: the desk takes the answer.
-      if (d && d.race && d.race.crash_question){
-        const ask = "Answer new crash or same restart in the Race area";
-        log("RED FLAG: " + ask, "warn"); toast(ask);
-      }
+      const note = raceHoldNote(d);
+      if (note){ log(note[0], note[1]); toast(note[0]); }
     }).catch(() => {});
     obsStatePoll();
   });

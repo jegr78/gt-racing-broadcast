@@ -1435,6 +1435,21 @@ def _const_line(html, name):
     return html[i:html.index(";", i) + 1]
 
 
+def t_the_panels_red_flag_key_points_to_the_question_or_says_why_the_race_was_not_held():
+    path = os.path.join(ROOT, "src", "director", "director-panel.html")
+    import test_driver_tower as tower
+    cases = [{"ok": True, "race": {"crash_question": {"crash": 2}}}, {"ok": True, "race": {"crash_question": None}},
+             {"ok": False, "error": "it waits for the line"}, None]
+    got = tower._run(tower._function(path, "raceHoldNote") + "\n;console.log(JSON.stringify("
+                     + json.dumps(cases) + ".map(raceHoldNote)));")
+    if got is None:
+        return
+    assert got == [["Answer new crash or same restart in the Race area", "warn"], None,
+                   ["RED FLAG: race not held: it waits for the line", "err"], None], got
+    with open(path, encoding="utf-8") as fh:
+        assert "raceHoldNote(d)" in fh.read(), "the RED FLAG key says what the helper says"
+
+
 if __name__ == "__main__":
     for name, fn in sorted(globals().items()):
         if name.startswith("t_") and callable(fn):

@@ -1531,6 +1531,33 @@ def t_an_armed_go_button_reads_like_every_armed_button():
         "an armed green button turns white on red like the other armed buttons"
 
 
+def t_both_desks_red_flag_presses_say_held_asked_or_refused():
+    ask = {"crash_question": {"crash": 2}}
+    cases = [({"race": {}}, False), ({"race": ask}, False),
+             ({"cover": True, "banner": "ok", "race": {}}, True),
+             ({"cover": True, "banner": "ok", "race": ask}, True),
+             ({"cover": False, "note": "cover not changed", "banner": "ok", "race": ask}, True),
+             ({"cover": False, "note": "cover not changed", "banner": "ok", "race": {}}, True),
+             ({"cover": True, "banner": "ok", "race": None, "race_error": "it waits for the line"}, True)]
+    got = _desk_fn("redFlagNote", "[" + ",".join(f"redFlagNote({json.dumps(d)}, {json.dumps(f)})" for d, f in cases) + "]")
+    if got is None:
+        return
+    ask_note = "Answer below: new crash or same restart again"
+    assert got[0] == {"text": "Race held for a red flag", "error": False}, got[0]
+    assert got[1] == {"text": ask_note, "error": False}, f"the panel desk's Hold race points to the question: {got[1]}"
+    assert got[2] == {"text": "RED FLAG: banner, cover and race held", "error": False}, got[2]
+    assert got[3] == {"text": "RED FLAG: banner and cover up. " + ask_note, "error": False}, \
+        f"Race Control's press after the restart began holds nothing yet: {got[3]}"
+    assert got[4] == {"text": "RED FLAG: cover: cover not changed. " + ask_note, "error": True}, got[4]
+    assert got[5] == {"text": "RED FLAG: cover: cover not changed; race held", "error": True}, got[5]
+    assert got[6] == {"text": "RED FLAG: race not held: it waits for the line", "error": True}, \
+        f"a refused hold says why and never claims the race held: {got[6]}"
+    with open(os.path.join(ROOT, "src", "console", "driver-desk.js"), encoding="utf-8") as fh:
+        src = fh.read()
+    assert src.count("redFlagNote(d, false)") == 1 and src.count("redFlagNote(d, true)") == 1, \
+        "both press sites say what the helper says"
+
+
 if __name__ == "__main__":
     for name, fn in sorted(globals().items()):
         if name.startswith("t_") and callable(fn):
