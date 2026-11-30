@@ -515,13 +515,7 @@ class Race:
             old.counting = False
         if not self._start(ent, car, t, self._anchor_of(ent), lap, s, from_line=False):
             return False
-        grid = self._grid
-        if grid is not None and grid["open"]:      # the first box exit fixes the restart point
-            grid["open"] = False
-            if grid["point"] is not None:
-                for n in grid["rows"]:
-                    if n in self._entries:
-                        self._cut_history(self._entries[n], grid["point"])
+        self._close_grid()                         # the first box exit fixes the restart point
         ent.distance = self._raw(car, lap, s)      # at the exit, though the car may have crossed since
         ent.active, ent.waiting, ent.held = car.conn, False, False
         ent.resumed = (self._red_flags, t, ent.distance)
@@ -535,6 +529,17 @@ class Race:
         ent.ts.append(t)
         ent.ds.append(ent.distance)
         return True
+
+    def _close_grid(self):
+        """Fix the restart point and order: each grid car's history after the point goes."""
+        grid = self._grid
+        if grid is None or not grid["open"]:
+            return
+        grid["open"] = False
+        if grid["point"] is not None:
+            for n in grid["rows"]:
+                if n in self._entries:
+                    self._cut_history(self._entries[n], grid["point"])
 
     def _restarting(self, ent):
         """A new session now is the restart lobby; a car retired under the red flag may be undone."""
@@ -936,6 +941,7 @@ class Race:
         (a mis-press, or a suspension the lobby drove through) counts on from where it
         is; one waiting in a restart lobby resumes when it leaves the box."""
         self._red = None
+        self._close_grid()
         for ent in self._entries.values():
             ent.lobby_ms = []                      # the restart lobby's pace starts over
             car = self._cars.get(ent.active)
@@ -946,10 +952,8 @@ class Race:
                     continue                       # a relay restart left it no count: on from its grid row
                 car.counting, ent.waiting = True, False
                 self._held_laps.pop(ent.entry, None)
-        grid = self._grid
-        if grid is not None:
-            grid["open"] = False
-            grid["hold"] = any(ent.waiting for ent in self._grid_cars())
+        if self._grid is not None:
+            self._grid["hold"] = any(ent.waiting for ent in self._grid_cars())
         self._settle_stoppage()
 
     def _grid_cars(self):

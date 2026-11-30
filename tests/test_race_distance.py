@@ -5822,6 +5822,22 @@ def t_a_new_crash_never_reuses_a_grid_revision():
         f"a desk's order for crash 1 can never match crash 2's revision: {old} {race._grid['rev']}"
 
 
+def t_restart_released_before_any_box_exit_drops_what_each_car_drove_after_the_point():
+    race, (a, b), t0, now, at = _point_crash()
+    race.restart_point(t0, {"A": (at["A"], 0.0), "B": (at["B"], None)}, "rc:Anna")
+    for car in (a, b):
+        _new_lobby(car, L - 15)
+    t = _drive(race, [a, b], [None, None], now, 3)
+    race.release(t)
+    a.box = False
+    _drive(race, [a, b], [40, None], t, 5)
+    out = race._grid["sent"]["A"]
+    for e in "AB":
+        ent = race._entries[e]
+        assert not [x for x in list(ent.ts) + list(ent.cts) if t0 < x < out], \
+            f"{e}'s history ends at the point, whichever closed the grid first"
+
+
 if __name__ == "__main__":
     for name, fn in sorted(globals().items()):
         if name.startswith("t_") and callable(fn):
