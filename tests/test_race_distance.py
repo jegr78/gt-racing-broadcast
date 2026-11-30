@@ -5781,6 +5781,20 @@ def t_a_car_still_sending_under_the_flag_moves_the_silence_without_a_save():
         "the silence follows every sample of the running session; saving it each time would write at sample rate"
 
 
+def t_a_running_car_that_reappears_far_away_keeps_counting():
+    race = rd.Race(TRACE, formation=False)
+    a = Car(race, "A", "a", L - 15)
+    t = _drive(race, [a], [50], 0.0, 20)                        # no best lap yet
+    before = _row(race, "A", t)["distance_m"]
+    a.on_track = False
+    t = _drive(race, [a], [50], t, 0.5)
+    a.on_track, a.along = True, a.along + 1000               # a menu or replay blip: GT7's mid-lap jump rule
+    t = _drive(race, [a], [50], t, 0.5)
+    row = _row(race, "A", t)
+    assert row["distance_m"] is not None and before <= row["distance_m"] < before + 100, \
+        f"outside a red flag only the lap counter or a cleared best lap restarts a car: {row} {before}"
+
+
 if __name__ == "__main__":
     for name, fn in sorted(globals().items()):
         if name.startswith("t_") and callable(fn):

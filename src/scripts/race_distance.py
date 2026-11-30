@@ -1358,10 +1358,11 @@ class Race:
         prev_lap = car.lap
         seen = self._held_laps.get(entry) if prev_lap is None else prev_lap
         best = sample.get("best_ms") if type(sample.get("best_ms")) is int else None
-        new = seen is not None and session_boundary(
+        kind = None if seen is None else session_boundary(
             seen, lap, None if best is None else car.best, 0 if best is None else best,
             left_at=car.track_pos if car.left else None, on_track=sample.get("on_track") is not False,
-            pos=(x, z)) is not None
+            pos=(x, z))
+        new = kind is not None
         if best is not None:
             car.best = best
         if sample.get("on_track") is not False:
@@ -1369,9 +1370,9 @@ class Race:
         if new and self._restarting(ent):
             car.restart_ready = True              # the restart lobby after a red flag
             self._held_laps.pop(entry, None)
-        elif active and prev_lap is not None and new and ent.finished_at is None \
+        elif active and prev_lap is not None and kind == "line" and ent.finished_at is None \
                 and not self._out(ent):
-            car.counting = False                  # a new GT7 session on this console
+            car.counting = False                  # a new GT7 session; a jump alone may be a menu or replay
             if self.multi_lobby and ent.change_anchor is not None:
                 ent.relobby = True
             elif self.multi_lobby:
