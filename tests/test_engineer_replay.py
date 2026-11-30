@@ -144,6 +144,9 @@ def t_pacing_speed_and_large_skipped_prefix_keep_recorded_time_without_drops():
             )
             assert all(stamp == 1000 for _, position, stamp in seen if position < 120)
             assert session.store.snapshot()["current"]["elapsed_s"] > 0
+            dash = session.store.api.snapshot()["dash"]
+            assert dash["ref_s"] == 20.0 and dash["speed_mps"] == 50.0, \
+                "the replay desk shows the shared engine's values: %r" % dash["ref_s"]
 
 
 def t_updates_are_explicit_temporary_and_invalid_cache_falls_back_offline():
