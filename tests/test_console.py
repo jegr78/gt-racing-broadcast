@@ -925,6 +925,8 @@ def t_the_crash_question_shows_on_both_desks():
     assert re.search(r'"/drivers/race/red-flag-answer", \{choice: choice, crash: q\.crash\}', src), \
         "an answer names the crash the desk asked about"
     assert '"Already answered"' in src and '"Order changed by someone else"' in src, "a 409 says why and re-polls"
+    assert re.search(r"if \(r\.status === 409 && conflict\) \{\s*say\(conflict, true, where\);\s*refresh\(\);", src), \
+        "a conflict answer names itself and polls the other desk's state"
     live = src.split("live: [", 1)[1].split("],\n", 1)[0]
     assert "askBox" in live, "the question sits in the live part, under RED FLAG, which both desks show"
     for action in ("red_flag_question", "restart_point", "restart_order"):
