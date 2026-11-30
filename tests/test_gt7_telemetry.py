@@ -219,19 +219,15 @@ def _feed_lap(eng, t0, lap, *, duration=10.0, dt=0.1, speed=50.0,
 def t_engine_no_reference_before_first_lap():
     eng = tm.TelemetryEngine()
     eng.update(tm.parse_packet(_packet(speed_mps=40.0, lap=1)), 100.0)
-    s = eng.snapshot()
-    assert s["has_reference"] is False
-    assert s["delta_s"] is None and s["predicted_s"] is None
-    assert abs(s["speed_mps"] - 40.0) < 1e-3
+    assert eng._ref is None
+    assert abs(eng.snapshot()["speed_mps"] - 40.0) < 1e-3
 
 
 def t_engine_reference_after_clean_lap():
     eng = tm.TelemetryEngine()
     eng.update(tm.parse_packet(_packet(lap=0)), 99.0)     # mid-connect partial (discarded)
     _feed_lap(eng, 100.0, 1, duration=10.0, speed=50.0)   # lap 1 opens at a boundary -> ~500 m/10 s
-    s = eng.snapshot()
-    assert s["has_reference"] is True
-    assert s["best_s"] is not None and 9.0 < s["best_s"] < 11.0
+    assert eng._ref is not None and 9.0 < eng._ref["time"] < 11.0
 
 
 def t_engine_midlap_connect_partial_not_reference():
@@ -245,84 +241,10 @@ def t_engine_midlap_connect_partial_not_reference():
     for _ in range(30):
         eng.update(tm.parse_packet(_packet(speed_mps=50.0, lap=7)), t); t += 0.1
     eng.update(tm.parse_packet(_packet(speed_mps=50.0, lap=8)), t)   # line crossing
-    assert eng.snapshot()["has_reference"] is False   # partial rejected, not a reference
+    assert (eng._ref is not None) is False   # partial rejected, not a reference
     # Now a full clean boundary lap (lap 8 -> 9) sets the reference:
     _feed_lap(eng, t + 0.1, 8, duration=10.0, speed=50.0)
-    s = eng.snapshot()
-    assert s["has_reference"] is True and 9.0 < s["best_s"] < 11.0
-
-
-def t_engine_delta_negative_when_faster():
-    eng = tm.TelemetryEngine()
-    eng.update(tm.parse_packet(_packet(lap=0)), 99.0)          # mid-connect partial (discarded)
-    _feed_lap(eng, 100.0, 1, duration=10.0, speed=50.0)         # reference ~10 s / 500 m (boundary)
-    # Lap 2, faster (higher speed -> same distance reached earlier -> negative delta):
-    t = 120.0
-    for _ in range(30):                                          # 3 s in, well ahead on distance
-        eng.update(tm.parse_packet(_packet(speed_mps=100.0, lap=2)), t)
-        t += 0.1
-    s = eng.snapshot()
-    assert s["delta_s"] is not None and s["delta_s"] < 0
-    assert s["predicted_s"] is not None
-
-
-def _ref_then_partial(speed2, secs=3.0):
-    """Set a 50 m/s reference lap, then drive `secs` of lap 2 at speed2 m/s.
-    Returns (engine, next_free_timestamp)."""
-    eng = tm.TelemetryEngine()
-    eng.update(tm.parse_packet(_packet(lap=0)), 99.0)          # mid-connect partial (discarded)
-    _feed_lap(eng, 100.0, 1, duration=10.0, speed=50.0)         # reference ~10 s / 500 m
-    t = 120.0
-    for _ in range(int(secs / 0.1)):
-        eng.update(tm.parse_packet(_packet(speed_mps=speed2, lap=2)), t); t += 0.1
-    return eng, t
-
-
-def t_engine_delta_dir_down_when_gaining():
-    eng, _ = _ref_then_partial(100.0)      # faster than the 50 m/s reference -> gap shrinking
-    assert eng.snapshot()["delta_dir"] == "down"
-
-
-def t_engine_delta_dir_up_when_losing():
-    eng, _ = _ref_then_partial(40.0)       # slower than reference -> gap growing
-    assert eng.snapshot()["delta_dir"] == "up"
-
-
-def t_engine_delta_dir_flat_when_matching():
-    eng, _ = _ref_then_partial(50.0)       # matching reference pace -> within deadband
-    assert eng.snapshot()["delta_dir"] == "flat"
-
-
-def t_engine_delta_dir_none_without_reference():
-    eng = tm.TelemetryEngine()
-    eng.update(tm.parse_packet(_packet(speed_mps=50.0, lap=1)), 100.0)
-    assert eng.snapshot()["delta_dir"] is None
-
-
-def t_engine_delta_dir_cleared_on_lap_edge():
-    """The trend history must not carry across the start/finish line: right after a
-    lap-change edge there are <2 samples, so delta_dir is None (no phantom trend)."""
-    eng, t = _ref_then_partial(40.0)       # building an "up" trend on lap 2
-    assert eng.snapshot()["delta_dir"] == "up"
-    eng.update(tm.parse_packet(_packet(speed_mps=40.0, lap=3)), t)   # lap edge -> history cleared
-    assert eng.snapshot()["delta_dir"] is None
-
-
-def t_engine_delta_dir_deadband_boundary():
-    """Classification uses strict > / < DEADBAND: exactly at the boundary reads 'flat'."""
-    eng = tm.TelemetryEngine()
-    eng._ref = {"time": 10.0, "samples": [(0.0, 0.0), (100.0, 10.0)]}   # makes has_reference true
-
-    def dir_for(diff):
-        eng._delta_hist.clear()
-        eng._delta_hist.append((0.0, 0.0))
-        eng._delta_hist.append((1.0, diff))
-        return eng.snapshot()["delta_dir"]
-
-    assert dir_for(tm.DELTA_TREND_DEADBAND) == "flat"            # exactly at +boundary (not > )
-    assert dir_for(tm.DELTA_TREND_DEADBAND + 0.001) == "up"      # just above -> losing
-    assert dir_for(-tm.DELTA_TREND_DEADBAND) == "flat"          # exactly at -boundary (not < )
-    assert dir_for(-tm.DELTA_TREND_DEADBAND - 0.001) == "down"   # just below -> gaining
+    assert eng._ref is not None and 9.0 < eng._ref["time"] < 11.0
 
 
 def t_engine_replay_makes_no_phantom_lap():
@@ -330,7 +252,7 @@ def t_engine_replay_makes_no_phantom_lap():
     # A "lap change" while paused/loading (menu/replay) must NOT set a reference.
     eng.update(tm.parse_packet(_packet(lap=1, flags=tm.FLAG_PAUSED)), 100.0)
     eng.update(tm.parse_packet(_packet(lap=2, flags=tm.FLAG_PAUSED)), 101.0)
-    assert eng.snapshot()["has_reference"] is False
+    assert (eng._ref is not None) is False
 
 
 def t_engine_pause_midlap_marks_unclean():
@@ -345,7 +267,7 @@ def t_engine_pause_midlap_marks_unclean():
     for _ in range(50):
         eng.update(tm.parse_packet(_packet(speed_mps=50.0, lap=1)), t); t += 0.1
     eng.update(tm.parse_packet(_packet(speed_mps=50.0, lap=2)), t)
-    assert eng.snapshot()["has_reference"] is False
+    assert (eng._ref is not None) is False
 
 
 def t_engine_long_gap_midlap_marks_unclean():
@@ -358,27 +280,7 @@ def t_engine_long_gap_midlap_marks_unclean():
     for _ in range(50):
         eng.update(tm.parse_packet(_packet(speed_mps=50.0, lap=1)), t); t += 0.1
     eng.update(tm.parse_packet(_packet(speed_mps=50.0, lap=2)), t)
-    assert eng.snapshot()["has_reference"] is False
-
-
-def t_engine_fuel_after_two_laps():
-    eng = tm.TelemetryEngine()
-    # Lap 1: start 60 L. Lap 2: start 57 L (3 L/lap). Lap 3: start 54 L.
-    t = _feed_lap(eng, 100.0, 1, duration=10.0, speed=50.0, fuel_start=60.0)
-    t = _feed_lap(eng, t, 2, duration=10.0, speed=50.0, fuel_start=57.0)
-    _feed_lap(eng, t, 3, duration=10.0, speed=50.0, fuel_start=54.0)
-    f = eng.snapshot()["fuel"]
-    assert f["per_lap"] is not None and abs(f["per_lap"] - 3.0) < 0.5
-    # 54 L left / 3 L per lap ~ 18 laps; each lap ~10 s -> ~180 s.
-    assert 15 < f["laps_remaining"] < 21
-    assert 150 < f["time_remaining_s"] < 210
-
-
-def t_engine_fuel_none_before_two_laps():
-    eng = tm.TelemetryEngine()
-    eng.update(tm.parse_packet(_packet(fuel_level=60.0, lap=1)), 100.0)
-    f = eng.snapshot()["fuel"]
-    assert f["per_lap"] is None and f["laps_remaining"] is None
+    assert (eng._ref is not None) is False
 
 
 def t_engine_stall_at_lap_start_marks_unclean():
@@ -391,63 +293,7 @@ def t_engine_stall_at_lap_start_marks_unclean():
     for _ in range(80):
         eng.update(tm.parse_packet(_packet(speed_mps=50.0, lap=1)), t); t += 0.1
     eng.update(tm.parse_packet(_packet(speed_mps=50.0, lap=2)), t)   # finalise lap 1
-    assert eng.snapshot()["has_reference"] is False
-
-
-def t_engine_fuel_continuous_decay():
-    # Realistic: fuel drains continuously within each lap (~2 L/lap), not stepwise.
-    eng = tm.TelemetryEngine()
-    t = 100.0
-    fuel = 50.0
-    for lap in (1, 2, 3):
-        for _ in range(100):
-            eng.update(tm.parse_packet(_packet(speed_mps=50.0, lap=lap, fuel_level=fuel)), t)
-            fuel -= 2.0 / 100
-            t += 0.1
-    eng.update(tm.parse_packet(_packet(speed_mps=50.0, lap=4, fuel_level=fuel)), t)
-    f = eng.snapshot()["fuel"]
-    assert f["per_lap"] is not None and abs(f["per_lap"] - 2.0) < 0.3
-
-
-def t_engine_fuel_per_lap_is_whole_session_not_last3():
-    # Four completed fuel laps with burns 6/2/2/2 L: the whole-session mean is
-    # 3.0 L, while a rolling last-3 window would give 2.0 L. fuel_start drops
-    # 60->54 (6 L burn), then 54->52->50->48 (2 L each); the 5th feed only closes
-    # lap 4 (its own burn is non-positive and excluded).
-    eng = tm.TelemetryEngine()
-    t = 100.0
-    for lap, fs in ((1, 60.0), (2, 54.0), (3, 52.0), (4, 50.0), (5, 48.0)):
-        t = _feed_lap(eng, t, lap, duration=10.0, speed=50.0, fuel_start=fs)
-    per_lap = eng.snapshot()["fuel"]["per_lap"]
-    assert per_lap is not None
-    assert abs(per_lap - 3.0) < 0.5, per_lap   # whole-session 3.0, not last-3 (~2.0)
-
-
-def t_engine_trace_decimates_and_windows():
-    eng = tm.TelemetryEngine()
-    t = 100.0
-    # 60 Hz for 20 s: raw 1200 samples, decimated to ~30 Hz, windowed to 15 s.
-    for i in range(1200):
-        thr = 255 if i % 2 == 0 else 0
-        eng.update(tm.parse_packet(_packet(throttle=thr, brake=0, lap=1)), t)
-        t += 1.0 / 60
-    tr = eng.trace_batch(limit=10_000)
-    assert tr, "trace should not be empty"
-    # decimated to ~30 Hz over 15 s window -> ~450 samples, well under raw 1200:
-    assert len(tr) < 700
-    # window bound: oldest sample within ~15 s of the newest:
-    assert tr[-1]["t"] - tr[0]["t"] <= tm.TRACE_WINDOW_S + 0.5
-    # normalised 0-1:
-    assert all(0.0 <= s["throttle"] <= 1.0 for s in tr)
-
-
-def t_engine_trace_batch_limit():
-    eng = tm.TelemetryEngine()
-    t = 100.0
-    for _ in range(300):
-        eng.update(tm.parse_packet(_packet(throttle=128, lap=1)), t)
-        t += 1.0 / 30
-    assert len(eng.trace_batch(limit=50)) == 50
+    assert (eng._ref is not None) is False
 
 
 def t_format_metric():
@@ -486,21 +332,6 @@ def t_engine_top_speed_tracks_onair_max():
     assert abs(eng.snapshot()["top_speed_mps"] - 80.0) < 1e-6
 
 
-def t_engine_tyre_avg_windowed():
-    eng = tm.TelemetryEngine()
-    t = 100.0
-    # 40 s of FL=60, then 10 s of FL=100 -> the 30 s average should be pulled
-    # toward 100 (the >30 s-old 60s samples fall out of the window).
-    for _ in range(400):
-        eng.update(tm.parse_packet(_packet(tyre_temp=(60.0, 60.0, 60.0, 60.0), lap=1)), t); t += 0.1
-    for _ in range(100):
-        eng.update(tm.parse_packet(_packet(tyre_temp=(100.0, 100.0, 100.0, 100.0), lap=1)), t); t += 0.1
-    avg_fl = eng.snapshot()["tyre_temp_avg"][0]
-    # With a 30s window, only the trailing 20s of the 60C block and the 10s of the
-    # 100C block remain (~73.3C), above the naive full-history average (68.0C).
-    assert avg_fl > 70.0, avg_fl          # window no longer contains the old 60s block fully
-
-
 def t_format_includes_top_speed():
     snap = {"speed_mps": 50.0, "tyre_temp": (70.0, 70.0, 70.0, 70.0),
             "tyre_temp_avg": (68.0, 69.0, 71.0, 72.0), "top_speed_mps": 90.0,
@@ -530,10 +361,10 @@ def t_store_roundtrips_reference(tmp_path=None):
     st = tm.TelemetryStore(path, units="metric")
     st.update(tm.parse_packet(_packet(lap=0)), 99.0)      # mid-connect partial (discarded)
     _feed_lap_store(st, 100.0, 1, duration=10.0, speed=50.0)   # boundary lap -> reference
-    assert st._eng.snapshot()["has_reference"] is True
+    assert (st._eng._ref is not None) is True
     # A new store on the same path recovers the reference lap (default reset=False):
     st2 = tm.TelemetryStore(path, units="metric")
-    assert st2._eng.snapshot()["has_reference"] is True
+    assert (st2._eng._ref is not None) is True
 
 
 def t_store_reset_drops_persisted_reference():
@@ -546,7 +377,7 @@ def t_store_reset_drops_persisted_reference():
     with open(path, "w", encoding="utf-8") as fh:
         _json.dump({"time": 42.0, "samples": [[0.0, 0.0], [100.0, 42.0]]}, fh)
     st = tm.TelemetryStore(path, units="metric", reset=True)
-    assert st._eng.snapshot()["has_reference"] is False   # stale reference not loaded
+    assert (st._eng._ref is not None) is False   # stale reference not loaded
     assert not os.path.exists(path)                    # and the stale file was cleared
 
 
@@ -562,34 +393,33 @@ def t_engine_samples_capped_under_flood():
     assert len(eng._acc.samples) <= tm.MAX_SAMPLES     # bounded
     assert eng._acc.clean is False                     # flooded lap invalidated
     eng.update(tm.parse_packet(_packet(speed_mps=90.0, lap=2)), t)  # lap edge
-    assert eng.snapshot()["has_reference"] is False    # the bogus lap never became a reference
+    assert (eng._ref is not None) is False    # the bogus lap never became a reference
 
 
 def t_engine_session_reset_on_lap_backwards():
     eng = tm.TelemetryEngine()
     eng.update(tm.parse_packet(_packet(lap=0)), 99.0)         # mid-connect partial
     _feed_lap(eng, 100.0, 1, duration=10.0, speed=50.0)       # sets a reference; now on lap 2
-    assert eng.snapshot()["has_reference"] is True
+    assert (eng._ref is not None) is True
     assert eng.snapshot()["top_speed_mps"] > 0.0
     # a packet whose lap counter dropped => session boundary => full reset
     eng.update(tm.parse_packet(_packet(lap=0, speed_mps=0.0)), 130.0)
-    s = eng.snapshot()
-    assert s["has_reference"] is False
-    assert s["top_speed_mps"] == 0.0
+    assert eng._ref is None
+    assert eng.snapshot()["top_speed_mps"] == 0.0
     # a fresh clean lap re-establishes a reference
     _feed_lap(eng, 131.0, 1, duration=10.0, speed=40.0)
-    assert eng.snapshot()["has_reference"] is True
+    assert (eng._ref is not None) is True
 
 
 def t_engine_session_reset_on_best_cleared():
     eng = tm.TelemetryEngine()
     eng.update(tm.parse_packet(_packet(lap=0)), 99.0)
     _feed_lap(eng, 100.0, 1, duration=10.0, speed=50.0)
-    assert eng.snapshot()["has_reference"] is True
+    assert (eng._ref is not None) is True
     # best carries a real value, then clears to -1 (GT7 wipes it on a session change)
     eng.update(tm.parse_packet(_packet(lap=2, best_ms=95000)), 130.0)
     eng.update(tm.parse_packet(_packet(lap=2, best_ms=-1)), 130.1)
-    assert eng.snapshot()["has_reference"] is False
+    assert (eng._ref is not None) is False
 
 
 def t_engine_session_change_on_teleport_before_any_best_lap():
@@ -627,7 +457,7 @@ def t_engine_no_session_change_on_teleport_after_a_best_lap():
     eng.update(tm.parse_packet(_packet(lap=2, best_ms=60000, flags=0)), 111.5)
     eng.update(tm.parse_packet(_packet(lap=2, best_ms=60000, pos=(-3000.0, 0.0, 2500.0))),
                112.0)
-    assert eng.session == 1 and eng.snapshot()["has_reference"] is True, \
+    assert eng.session == 1 and (eng._ref is not None) is True, \
         "with a best lap set, GT7 clears it on a new session, so a jump alone is no boundary"
 
 
@@ -643,9 +473,9 @@ def t_engine_no_reset_on_normal_lap_increment():
     eng = tm.TelemetryEngine()
     eng.update(tm.parse_packet(_packet(lap=0)), 99.0)
     _feed_lap(eng, 100.0, 1, duration=10.0, speed=50.0)       # ref from lap 1, now on lap 2
-    assert eng.snapshot()["has_reference"] is True
+    assert (eng._ref is not None) is True
     _feed_lap(eng, 120.0, 2, duration=10.0, speed=50.0)       # forward 2 -> 3: NO reset
-    assert eng.snapshot()["has_reference"] is True
+    assert (eng._ref is not None) is True
 
 
 def t_engine_time_of_day_survives_session_reset():
@@ -654,33 +484,11 @@ def t_engine_time_of_day_survives_session_reset():
     eng = tm.TelemetryEngine()
     eng.update(tm.parse_packet(_packet(lap=0)), 99.0)
     _feed_lap(eng, 100.0, 1, duration=10.0, speed=50.0)       # ref set, now on lap 2
-    assert eng.snapshot()["has_reference"] is True
+    assert (eng._ref is not None) is True
     # a session-boundary packet (lap backwards) carrying a real time-of-day
     eng.update(tm.parse_packet(_packet(lap=0, speed_mps=0.0, day_ms=45000000)), 130.0)
-    s = eng.snapshot()
-    assert s["has_reference"] is False                        # reset happened
-    assert s["time_of_day_ms"] == 45000000                    # clock kept, not blanked
-
-
-def t_engine_avg_lap_is_whole_session_not_last3():
-    # Four clean laps of different durations: the average must be the mean of ALL
-    # four, not just the last three (proves the rolling-3 window is gone).
-    eng = tm.TelemetryEngine()
-    eng.update(tm.parse_packet(_packet(lap=0)), 99.0)
-    t = 100.0
-    for lap, dur in ((1, 10.0), (2, 20.0), (3, 12.0), (4, 18.0)):
-        _feed_lap(eng, t, lap, duration=dur, speed=50.0)
-        t += dur
-    # lap 5 edge already closed lap 4 inside _feed_lap's next call chain; read avg
-    avg = eng.snapshot()["avg_lap_s"]
-    assert avg is not None
-    assert abs(avg - (10.0 + 20.0 + 12.0 + 18.0) / 4) < 0.5, avg   # ~15.0, not last-3 (~16.67)
-
-
-def t_engine_avg_lap_none_without_laps():
-    eng = tm.TelemetryEngine()
-    eng.update(tm.parse_packet(_packet(lap=1, speed_mps=50.0)), 100.0)
-    assert eng.snapshot()["avg_lap_s"] is None
+    assert eng._ref is None                                   # reset happened
+    assert eng.snapshot()["time_of_day_ms"] == 45000000                    # clock kept, not blanked
 
 
 def t_gap_at_the_closing_boundary_is_not_a_pace_lap():
@@ -722,9 +530,7 @@ def t_engine_pit_lap_via_standstill_excluded():
     for _ in range(30):                                   # ~3 s stationary (pit box)
         eng.update(tm.parse_packet(_packet(speed_mps=0.0, lap=1)), t); t += 0.1
     eng.update(tm.parse_packet(_packet(speed_mps=50.0, lap=2)), t)   # lap edge
-    assert eng.snapshot()["has_reference"] is False       # pit lap never became reference
-    assert eng._lap_time_n == 0 and eng._lap_fuel_n == 0
-    assert eng.snapshot()["avg_lap_s"] is None
+    assert (eng._ref is not None) is False       # pit lap never became reference
 
 
 def t_engine_pit_lap_via_fuel_rise_excluded():
@@ -735,7 +541,7 @@ def t_engine_pit_lap_via_fuel_rise_excluded():
         fuel = 20.0 + (10.0 if i > 50 else 0.0)
         eng.update(tm.parse_packet(_packet(speed_mps=50.0, lap=1, fuel_level=fuel)), t); t += 0.1
     eng.update(tm.parse_packet(_packet(speed_mps=50.0, lap=2, fuel_level=30.0)), t)
-    assert eng.snapshot()["has_reference"] is False
+    assert (eng._ref is not None) is False
 
 
 def t_engine_lap_record_counts_burned_fuel_across_a_refuel():
@@ -765,7 +571,7 @@ def t_engine_brief_slowdown_not_pit():
     for _ in range(10):                                   # ~1 s slow (hairpin), below threshold
         eng.update(tm.parse_packet(_packet(speed_mps=0.0, lap=1)), t); t += 0.1
     eng.update(tm.parse_packet(_packet(speed_mps=50.0, lap=2)), t)
-    assert eng.snapshot()["has_reference"] is True        # brief stop still a valid lap
+    assert (eng._ref is not None) is True        # brief stop still a valid lap
 
 
 def t_store_removes_file_on_session_reset():
@@ -913,19 +719,15 @@ def t_engine_session_distance_accumulates_incl_pit():
     d2 = eng.snapshot()["session_dist_m"]
     assert 900 < d2 < 1100, d2
     assert d2 > d1
-    assert eng._lap_time_n == 2   # both laps 1+2 are clean and admitted to the average
 
     # lap 3: a genuine PIT lap, ~8 s driving (~400 m) then a sustained standstill
-    # past PIT_STOP_MIN_S. It must be EXCLUDED from the lap-time/fuel averages
-    # (acc.pit), while its driven distance is STILL banked into session_dist_m.
+    # past PIT_STOP_MIN_S (acc.pit); its driven distance is STILL banked into session_dist_m.
     t = 120.0
     for _ in range(80):                                   # ~8 s driving
         eng.update(tm.parse_packet(_packet(speed_mps=50.0, lap=3)), t); t += 0.1
     for _ in range(30):                                   # ~3 s stationary (pit box)
         eng.update(tm.parse_packet(_packet(speed_mps=0.0, lap=3)), t); t += 0.1
     eng.update(tm.parse_packet(_packet(speed_mps=50.0, lap=4)), t)   # lap edge -> finalises lap 3
-    # the pit lap was excluded from the average (proves it really was classified as pit):
-    assert eng._lap_time_n == 2 and eng._lap_fuel_n == 0
     d3 = eng.snapshot()["session_dist_m"]
     assert d3 > d2, d3                        # pit lap's driven distance WAS banked
     pit_dist = d3 - d2
@@ -1013,7 +815,7 @@ def t_laplog_reference_then_counted():
         t = _feed_lap(eng, 100.0, 1, duration=10.0, speed=50.0)
         _feed_lap(eng, t, 2, duration=11.0, speed=50.0)
     assert _verdict(cap.lines, 0) == "not counted (partial lap (relay connected mid-lap))"
-    assert _verdict(cap.lines, 1) == "new reference, delta vs this lap from now on"
+    assert _verdict(cap.lines, 1) == "new reference"
     assert _verdict(cap.lines, 2) == "counted"
 
 
@@ -1422,42 +1224,6 @@ def t_short_lap_never_reaches_match():
     eng.update(tm.parse_packet(_packet(lap=3)), t)
     assert fake.calls == []
     assert eng.track is None
-
-
-def _official(eng, t, lap, last_ms, after=0.1):
-    """One packet of the next lap carrying GT7's lap time for the lap just closed."""
-    eng.update(tm.parse_packet(_packet(speed_mps=50.0, lap=lap, last_ms=last_ms)), t + after)
-    return t + after
-
-
-def t_engine_best_and_average_use_gt7_lap_time():
-    eng = tm.TelemetryEngine()
-    eng.update(tm.parse_packet(_packet(lap=0)), 99.0)
-    t = _feed_lap(eng, 100.0, 1, duration=10.0, speed=50.0)
-    relay = eng.snapshot()["best_s"]
-    assert relay is not None and abs(relay - 9.7) > 0.05, "fixture must differ from the GT7 time"
-    t = _official(eng, t, 2, 9700)
-    s = eng.snapshot()
-    assert s["best_s"] == 9.7, f"HUD best ignored GT7's lap time: {s['best_s']}"
-    assert abs(s["avg_lap_s"] - 9.7) < 1e-9, f"HUD average ignored GT7's lap time: {s['avg_lap_s']}"
-    t = _feed_lap(eng, t, 2, duration=11.0, speed=50.0)
-    _official(eng, t, 3, 10800)
-    s = eng.snapshot()
-    assert s["best_s"] == 9.7, "a slower lap replaced the official best"
-    assert abs(s["avg_lap_s"] - (9.7 + 10.8) / 2) < 1e-9, f"average mixed relay and GT7 times: {s['avg_lap_s']}"
-
-
-def t_engine_gt7_lap_time_window_and_unchanged_value():
-    eng = tm.TelemetryEngine()
-    eng.update(tm.parse_packet(_packet(lap=0, last_ms=5000)), 99.0)
-    t = _drive(eng, 100.0, 1, 10.0, last_ms=5000)
-    eng.update(tm.parse_packet(_packet(speed_mps=50.0, lap=2, last_ms=5000)), t)
-    relay = eng.snapshot()["best_s"]
-    assert relay is not None and relay != 5.0, "an unchanged GT7 value was taken at the line"
-    _official(eng, t, 2, 5000)
-    assert eng.snapshot()["best_s"] == relay, "an unchanged GT7 value was taken as the new lap time"
-    _official(eng, t, 2, 9876, after=tm.GT7_TIME_WINDOW_S + 0.5)
-    assert eng.snapshot()["best_s"] == relay, "a GT7 value after the window was assigned to the closed lap"
 
 
 def t_engine_lap_log_can_be_silenced():

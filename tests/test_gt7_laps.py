@@ -667,12 +667,11 @@ def t_index_names_the_layout_picked_while_recording():
 
 
 def t_resume_state_covers_every_engine_attribute():
-    hud_only = {"_trace", "_trace_last_t", "_tyre_hist", "_delta_hist", "track",
-                "track_check", "_track_miss_logged", "_official"}
+    track = {"track", "track_check", "_track_miss_logged"}
     wiring = {"on_lap", "track_db", "track_pick", "_log"}
     attrs = set(vars(tm.TelemetryEngine()))
-    assert attrs == set(tm.TelemetryEngine.RESUMED_ATTRS) | hud_only | wiring, \
-        f"classify new engine attributes as resumed or HUD-only: {attrs ^ (set(tm.TelemetryEngine.RESUMED_ATTRS) | hud_only | wiring)}"
+    assert attrs == set(tm.TelemetryEngine.RESUMED_ATTRS) | track | wiring, \
+        f"classify new engine attributes as resumed, track state or wiring: {attrs ^ (set(tm.TelemetryEngine.RESUMED_ATTRS) | track | wiring)}"
     eng = tm.TelemetryEngine()
     for k in range(600):
         eng.update(tm.parse_packet(_pkt(1 + k // 200, 50.0, 2 * math.pi * (k % 200) / 200)),

@@ -47,11 +47,13 @@ def t_equal_official_times_survive_archive_live_and_hud():
         with open(gt7_laps.cache_path(path), 'w', encoding='utf-8') as cache:
             json.dump(old, cache)
         assert [r['gt7_time_s'] for r in _index(path)['laps'][1:]] == [20., 20., 20.]
-        engine = telemetry.TelemetryEngine(log_laps=False)
+        import gt7_dash_engine
+        hud = telemetry.TelemetryStore(dash=gt7_dash_engine)
         for wall, _kind, plain in recording.Recording(path).packets():
-            engine.update(telemetry.parse_packet(plain), wall)
-        assert engine.snapshot()['best_s'] == 20.
-        assert abs(engine.snapshot()['avg_lap_s'] - 20.) < 1e-9
+            hud.update(telemetry.parse_packet(plain), wall)
+        dash = hud.data()['dash']
+        assert dash['ref_s'] == 20. and dash['clean_laps'] == 3, dash
+        assert abs(dash['avg_s'] - 20.) < 1e-3, "an equal GT7 time settles on the measured lap: %r" % dash['avg_s']
         with live.Store(lambda: True, tracks=FakeTracks(), cars=FakeCars(),
                         queue_max=4096) as store:
             feed(store, path)

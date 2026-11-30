@@ -313,7 +313,7 @@ grey.
 
 A table lists every lap with its number in driving order, GT7's lap number, its time,
 the relay's verdict and reason, fuel, top speed, car and track. Counted laps are the
-laps the relay counted on the HUD, including each new reference lap. Lap times are
+clean laps the relay's lap records counted, including each new reference lap. Lap times are
 GT7's own where they arrived.
 
 The CLI summary and the Discord embed add one line such as

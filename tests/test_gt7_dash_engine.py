@@ -322,6 +322,35 @@ def t_delta_and_prediction_follow_the_reference():
     assert s["ref_s"] == 90.0, "the delta's reference is the fastest clean lap: %r" % s["ref_s"]
 
 
+def t_the_delta_trend_reads_down_flat_and_none():
+    sim = _Sim()
+    assert sim.snap()["delta_trend"] is None, "no reference, no trend"
+    sim.lap_of(95.0)
+    sim.lap_of(90.0)
+    sim.run(3.0, speed=60.0)
+    assert sim.snap()["delta_trend"] == "down", "gaining time reads as down"
+    sim.run(3.0)
+    assert sim.snap()["delta_trend"] == "flat", "the reference pace reads as flat"
+    sim.line(90.0)
+    sim.packet(speed=50.0)
+    assert sim.snap()["delta_trend"] is None, "a new lap starts the trend over"
+
+
+def t_gt7_time_only_within_its_window_and_only_a_new_value():
+    sim = _Sim()
+    sim.lap_of(95.0)
+    sim.run(90.0)
+    sim.lap += 1
+    sim.run(4.0)
+    assert abs(sim.snap()["ref_s"] - 90.0) < 0.1, "GT7's unchanged 95 s is not this lap's: %r" % sim.snap()["ref_s"]
+    sim.run(84.0)
+    sim.lap += 1
+    sim.run(3.5)
+    sim.last_ms = 70000
+    sim.run(1.0)
+    assert abs(sim.snap()["ref_s"] - 88.0) < 0.1, "a GT7 value after 3 s is not this lap's: %r" % sim.snap()["ref_s"]
+
+
 def _assert_reset(s, what):
     for key in ("avg_s", "optimal_s", "delta_s", "ref_s"):
         assert s[key] is None, "%s clears %s: %r" % (what, key, s[key])
