@@ -35,7 +35,7 @@ Repo rules:
 
 ## Review Focus
 
-1. **A relay restart in the middle of the red flag**, after a pick and a hand order: the desk shows the same grid, point, order and delays, the red flag event stays open and one, and no held car raises a DC suspicion. Tests: Task 6 `t_crash_state_round_trips`, Task 7 `t_a_relay_restart_under_the_red_flag_keeps_the_grid_and_the_event`, Task 1 `t_a_red_flag_open_at_a_relay_restart_stays_open_for_the_same_crash`.
+1. **A relay restart in the middle of the red flag**, after a pick and a hand order: the desk shows the same grid, point, order and delays, the red flag event stays open and one, and no held car raises a DC suspicion. Tests: Task 6 `t_crash_state_round_trips`, Task 7 `t_a_relay_restart_under_the_red_flag_keeps_the_grid_and_the_event`, Task 1 `t_a_red_flag_open_at_a_relay_restart_stays_open_for_the_same_crash`. The same after Restart released with one car out: the next RED FLAG still asks, and "repeat" puts the car that was out back on its grid place (Task 6 `t_a_restart_during_the_hold_still_knows_who_was_sent`). Cars already out rebuild after a relay restart like any running car today; that limit stays.
 2. **A second RED FLAG after the first box exit, pressed or answered from two places**: the Director Panel key and both desks show one question; the first answer applies, a second answer gets 409 "already answered" and changes nothing; a press before any box exit asks nothing. Tests: Task 7 `t_the_crash_question_is_answered_once`, Task 8 route test.
 3. **A car that rejoins late**: a held car whose sender connects only after Restart released, or after the hold ended for the others, still starts from its grid anchor, and a pick after the first box exit is refused instead of moving a car already out. Tests: Task 3 `t_a_pick_after_the_first_box_exit_is_refused`, Task 5 `t_a_car_sent_after_the_hold_still_starts_from_its_grid_place`.
 4. **Two Race Control users editing at once**: two picks, last wins and both are audited; a hand order sent against an older revision gets 409 and leaves the order as the other user set it. Tests: Task 4 `t_a_hand_order_on_an_old_revision_is_refused`, Task 8 route test.
@@ -47,9 +47,11 @@ The plan builds the stated default until the user answers; each default is the s
 
 1. Decision 1 versus issue point 5 ("a car gone over 60 s stays a DC"): the plan drops the 60 s window and links every open, unconfirmed suspicion at the press to the crash. Is that the intent?
 2. A suspicion of the crash that Race Control confirms after the press: the plan keeps Confirm and Dismiss (part 1) but a confirm then only changes the label, never the restart placement. Right?
-3. Release together, a DC car on the lead lap while lapped cars still ran: the plan places it right behind the running cars **of its own lap**, so its lap count stays ("order and laps stay"). Or behind the whole field, losing laps?
-4. Hand correction: the plan lets Race Control reorder only the DC-before-the-flag cars (issue point 9). Should any two held cars be swappable? Under Staggered release, does a place keep its release delay when two cars swap (plan: yes)?
+3. Release together, a DC car on the lead lap while lapped cars still ran: "right behind the cars still running" behind the whole field costs it laps; behind the running cars **of its own lap** keeps its lap count ("order and laps stay"). The plan builds the literal sentence, behind the whole field, and gates that step on the answer.
+4. Hand correction: the plan lets Race Control reorder only the DC-before-the-flag cars (issue point 9). Should any two held cars be swappable? Under Staggered release each DC car keeps its own computed rejoin time (the literal rule), so the plan applies the hand order under Release together only. Should a hand order also change the release delays under Staggered release?
 5. A car whose DC was confirmed before the flag but which was still sending at the picked restart point: the plan takes its distance and gap at the point like every car and keeps it a DC for placement. Right?
+
+Gated steps: Task 2 `t_release_together_puts_dc_cars_right_behind_the_running_field` (OQ 3) and Task 4 under Staggered release (OQ 4). The executor builds the literal default, marks the test with the question number in its assertion message, and the PR names both.
 6. "The restart lobby's first lap counts" (decision 4): the plan reads it as the first car out completing its first lap after its box exit. Right?
 7. Same restart repeated: the plan drops each car's distance since its box exit; pit stops and lap times of the aborted restart stay, and so does a pit stop counted between the restart point and the silence. Should those pit stops go?
 8. Decision 2 scope: the plan asks on every RED FLAG after any restart of the race began, and shows the question on both desks, so the director's panel key is answered there too. Right?
@@ -63,7 +65,7 @@ The plan builds the stated default until the user answers; each default is the s
 - Test: `tests/test_race_recording.py`
 
 **Interfaces:**
-- Consumes: standings `red_flag` dict with the new key `crash` (int, Task 2) and `silent_wall`.
+- Consumes: standings `red_flag` dict with the new key `crash` (int) and `silent_wall`. Task 2 emits `crash`; here the tests hand it in crafted standings.
 - Produces: red flag events carry `crash` and `repeats` (int, default 0). A released event of the same crash is reopened, never duplicated. Samples carry `distance_m` per row (the CSV columns `_ROW_COLUMNS` stay unchanged).
 
 - [ ] **Step 1: Write the failing tests**
@@ -72,8 +74,8 @@ The plan builds the stated default until the user answers; each default is the s
   - `t_the_same_restart_reopens_its_event`: red crash 1, then no red (released, `ended_by: "release"`), then red crash 1 again: still one red flag event, `released_at is None`, `repeats == 1`.
   - `t_a_new_crash_is_its_own_event`: red crash 1, then red crash 2 before a release: two events, the first `ended_by: "new crash"`.
   - `t_a_red_flag_open_at_a_relay_restart_stays_open_for_the_same_crash`: reopen the store with an open crash 1 event and observe red crash 1: same event, still open. Replaces `t_a_red_flag_open_at_a_relay_restart_ends_by_the_restart`, which pins the old behaviour; keep its half for a restart that comes back **without** a red flag (`ended_by: "relay restart"`).
-  - `t_a_held_row_raises_no_suspicion_after_the_release`: a row with `waiting: True`, quiet 30 s, `red_flag: None`: no event (pins decision 3 through the hold).
-  - Adjust `t_a_red_flag_is_one_event_and_takes_over_the_crashs_suspicions` to the crash id (`silent_race` comparison goes).
+  - `t_a_held_row_raises_no_suspicion_after_the_release`: a row with `waiting: True`, quiet 30 s, `red_flag: None`: no event. A pin: it passes on main and guards decision 3 through the hold.
+  - Adjust to the crash id every test that pins `silent_race`: `t_a_red_flag_is_one_event_and_takes_over_the_crashs_suspicions`, `t_a_second_crash_before_the_release_is_an_event_of_its_own`, `t_a_new_crash_with_the_recording_stopped_keeps_the_open_flag_and_its_cars` (`grep -n silent_race tests/` for the rest).
 
 - [ ] **Step 2: Run and see them fail**: `python3 tests/test_race_recording.py` fails on the new names.
 - [ ] **Step 3: Implement**
@@ -93,7 +95,7 @@ The plan builds the stated default until the user answers; each default is the s
 - Produces:
   - `Race.red_flag(now, mode, planned_laps=None, planned_row=None, dc=frozenset(), crash=None)`; `dc` is the confirmed set at the press (Task 7 passes it). `crash` is handled in Task 5; here only `None`.
   - `Race.crash -> int` (0 before the first flag; +1 on the first flag and on every new crash).
-  - Grid on `self._grid`: `{"crash": int, "point": float|None, "point_by": str|None, "rows": {entry: {"d": float, "gap": float|None, "dc": bool}}, "dc_order": [entry], "rev": int, "open": bool, "hold": bool}`; `d` is the raw distance (without `adjust`).
+  - Grid on `self._grid`: `{"crash": int, "red": dict, "point": float|None, "point_by": str|None, "rows": {entry: {"d": float, "gap": float|None, "dc": bool}}, "dc_order": [entry], "sent": {entry: box exit time}, "rev": int, "open": bool, "hold": bool}`; `d` is the raw distance (without `adjust`); `red` is a copy of the crash's `_red` (mode, plan, `silent_at`), kept after `release` clears `_red`; `sent` gets each held car's box exit in `_restart`.
   - `Race.restart_places() -> list[dict]`: the held cars in restart order, each `{"entry", "anchor_m", "delay_s", "dc"}`; pure over the grid, `self._restart_mode`, `self.length` and each entry's `adjust`.
   - `standings()["restart"]`: `None` or `{"crash", "point", "point_by", "rev", "open", "hold", "places": restart_places()}`; `red_flag` also carries `crash`.
 - Consumes: nothing new.
@@ -101,13 +103,13 @@ The plan builds the stated default until the user answers; each default is the s
 - [ ] **Step 1: Write the failing tests** (reuse `Car`, `_drive`, `_new_lobby`, `_row`):
   - `t_the_grid_holds_each_cars_frozen_distance_and_gap`: A, B, C as in `t_under_the_red_flag_the_desk_keeps_each_cars_frozen_gap`, flag with `dc={"C"}`: `standings()["restart"]["places"]` lists A, B, C with `delay_s` 0.0, about 2.0, about 7.7 and C `dc: True`; desk `gap_time_s` equal those delays.
   - `t_staggered_release_starts_a_dc_car_by_its_rejoin_time`: with mode `keep` C's `anchor_m` is the leader's distance less its whole laps behind (existing rule) and its `delay_s` its gap at its last data.
-  - `t_release_together_puts_dc_cars_right_behind_the_running_cars_of_their_lap`: D (running) and C, E (dc) on one lap, C ahead of E at their DC: places order D, C, E; C and E anchored 1 m and 2 m behind D's level, so `laps` unchanged (OQ 3 default).
+  - `t_release_together_puts_dc_cars_right_behind_the_running_field` (gated, OQ 3): D (running) and C, E (dc), C ahead of E at their DC: places order D, C, E; C and E anchored 1 m and 2 m behind the last running car's anchor.
   - `t_an_undone_retirement_takes_its_grid_place`: retire B before the flag, undo under the flag: B waits with its grid row.
   - Existing red flag tests stay green unchanged (`t_red_flag_anchors_and_each_car_continues_from_its_anchor`, the neutralise tests, `t_under_the_red_flag_the_desk_keeps_each_cars_frozen_gap`).
 - [ ] **Step 2: Run**: `python3 tests/test_race_distance.py` fails on the new names.
 - [ ] **Step 3: Implement**
   - At a first flag or new crash `red_flag` builds the grid from the frozen entries as today (estimated cars from `est["held"]`, retired cars from their distance) with `gap` from the existing held-gap computation at that moment (`_time_at`/`_passed`, the code now in the `_time_behind` red branch, moved into a helper `_frozen_gap(ent, lead)`), `dc` from the argument, `dc_order` the DC cars by distance descending, `rev` 1, `open` True, `hold` False. A second press before any box exit leaves the grid as it is (today's "keeps the first anchor").
-  - `_anchor_of(ent)` reads `self._grid["rows"]`: `keep` as today over grid distances; `neutralise` levels each lap over its non-DC rows, DC rows of that lap follow in `dc_order` 1 m apart below the level (a lap with only DC rows levels at its best DC row).
+  - `_anchor_of(ent)` reads `self._grid["rows"]`: `keep` as today over grid distances; `neutralise` levels each lap over its non-DC rows as today, and the DC rows follow in `dc_order` 1 m apart below the last running car's anchor (OQ 3 default; the other answer places them below the level of their own lap instead, one function, `_dc_anchor`).
   - The held branch of `_time_behind` returns `max(0, delay(ent) - delay(ahead))` from `restart_places()` for two held cars.
   - `crash` increments on the first flag; `self._red["crash"] = self.crash`.
 - [ ] **Step 4: Run**: `python3 tests/test_race_distance.py` passes; lint.
@@ -124,16 +126,19 @@ The plan builds the stated default until the user answers; each default is the s
 - Produces: `Race.restart_point(t, rows, who) -> None`; `t` on the race clock, `rows` `{entry: (raw_distance, gap_s or None)}`; raises `ValueError` with a plain message when there is no red flag, the grid is not `open`, `t > self._red["silent_at"]`, or `self._lobby_at is not None and t < self._lobby_at`.
 
 - [ ] **Step 1: Write the failing tests**
-  - `t_a_restart_point_moves_every_held_car_back`: flag, then `restart_point(t0, {"A": (dA, None), "B": (dB, 3.1)})`: A's and B's `distance_m` are `dA`/`dB` plus their corrections, B's delay 3.1, A's delay keeps its grid gap (None in rows keeps the old one); `standings()["restart"]["point"] == t0` and `point_by` set; `rev` grew.
+  - `t_a_restart_point_moves_every_held_car_back`: flag, then `restart_point(t0, {"A": (dA, 0.0), "B": (dB, 3.1)}, "rc:Anna")`: A's and B's `distance_m` are `dA`/`dB` plus their corrections, B's delay 3.1; `standings()["restart"]["point"] == t0`, `point_by == "rc:Anna"`; `rev` grew.
+  - `t_a_pick_without_a_gap_takes_it_from_the_history_never_the_flags`: a row with gap None (a quiet car, or a sample whose leader was quiet) gets `_frozen_gap` at its new distance; with no history there (after a relay restart) its delay is None, never the delay from RED FLAG next to a moved distance.
   - `t_a_new_pick_replaces_the_old_one`: two picks, the second wins for every row it carries.
   - `t_a_car_quiet_before_the_point_keeps_its_last_state`: a row whose distance equals its last distance before the point is applied as given (the Service hands the sample's value; the model applies, never recomputes).
   - `t_a_pick_after_the_first_box_exit_is_refused`: after one car leaves the restart box `restart_point` raises and the grid is unchanged.
   - `t_a_pick_after_restart_released_is_refused`.
   - `t_a_pick_after_the_silence_or_before_the_lobby_is_refused`.
-  - `t_corrections_and_retirements_survive_a_pick`: a correction set under the flag still adds to the anchor; a retired car stays retired.
+  - `t_corrections_and_retirements_survive_a_pick`: a correction set under the flag still adds to the anchor; a retired car stays retired, the pick updates only its grid row, never its own `distance`.
+  - `t_a_car_undone_after_the_first_box_exit_takes_its_picked_place`: retire B, flag, pick, A leaves the box, undo B: B waits at its picked grid row and starts from its anchor.
+  - `t_an_estimated_car_goes_back_with_the_pick`: an estimated car's shown distance after the pick is its row's distance plus its correction, and its data returning ends the estimate as today.
   - `t_the_first_box_exit_drops_what_each_car_drove_after_the_point`: after the exit each held car's history ends at the point, and the stoppage starts at the point (`_pauses[-1][0] == t0`), so gaps after the restart never cross the dropped stretch.
 - [ ] **Step 2: Run**: fails.
-- [ ] **Step 3: Implement** `restart_point`: validate, overwrite `rows[entry]["d"]` (and `gap` when not None) for grid entries, set `point`, `point_by`, `rev += 1`, set `self._stopped = t`, re-freeze held entries (`frozen` and, when not estimated, `distance`; an estimated car's `est["held"] = d + adjust`). In `_restart`, the first box exit under this crash sets `grid["open"] = False` and, when `point` is set, cuts each grid entry's history after the point (`_cut_history(ent, t)`, fine and coarse lists). `release` sets `open = False`. Pit stops untouched (OQ 7 default).
+- [ ] **Step 3: Implement** `restart_point`: validate, overwrite `rows[entry]["d"]` for grid entries and set `gap` from the row, else from `_frozen_gap` at the new distance, else None, set `point`, `point_by`, `rev += 1`, set `self._stopped = t`, re-freeze held entries (`frozen` and, when not estimated, `distance`; an estimated car's `est["held"] = d + adjust`). In `_restart`, the first box exit under this crash sets `grid["open"] = False` and, when `point` is set, cuts each grid entry's history after the point (`_cut_history(ent, t)`, fine and coarse lists). `release` sets `open = False`. Pit stops untouched (OQ 7 default).
 - [ ] **Step 4: Run**: passes; lint.
 - [ ] **Step 5: Commit** `feat(race): Race Control's restart point moves every held car to that moment`
 
@@ -148,12 +153,12 @@ The plan builds the stated default until the user answers; each default is the s
 
 - [ ] **Step 1: Write the failing tests**
   - `t_a_hand_order_moves_the_dc_cars`: under `neutralise` with DC cars C, E, `set_restart_order(["E", "C"], rev)`: places list E before C and their anchors swap their 1 m steps.
-  - `t_a_hand_order_under_staggered_release_keeps_each_place_its_delay`: under `keep` the two cars change places and each place keeps its delay (OQ 4 default).
+  - `t_a_hand_order_changes_no_release_delay_under_staggered_release` (gated, OQ 4): under `keep` the order is accepted and stored, each DC car keeps its own delay and the places stay ordered by delay.
   - `t_a_hand_order_on_an_old_revision_is_refused`: two calls with the same `rev`: the second raises, the first order stands.
   - `t_a_hand_order_needs_exactly_the_dc_cars`: a running car in the list raises.
   - `t_a_new_pick_keeps_the_hand_order`.
 - [ ] **Step 2: Run**: fails.
-- [ ] **Step 3: Implement** in the grid only; `restart_places` already reads `dc_order`. Under `keep` the DC cars' places are the slots their distances give, filled in `dc_order`.
+- [ ] **Step 3: Implement** in the grid only; `restart_places` reads `dc_order` under `neutralise` only.
 - [ ] **Step 4: Run**: passes; lint.
 - [ ] **Step 5: Commit** `feat(race): Race Control orders the cars with a DC before the flag by hand`
 
@@ -165,16 +170,18 @@ The plan builds the stated default until the user answers; each default is the s
 
 **Interfaces:**
 - Produces:
-  - `Race.restart_begun() -> bool`: a grid exists and an entry resumed under it (`ent.resumed[0] == self._red_flags`).
+  - `Race.restart_begun() -> bool`: a grid exists and `grid["sent"]` is not empty (it survives a relay restart, `ent.resumed` does not).
   - `Race.red_flag(..., crash=None)`: when `restart_begun()` and `crash not in ("new", "repeat")` raise `CrashChoiceNeeded(ValueError)` (module-level class). When not begun, `crash` is ignored (a plain second press).
     - `"new"`: `self.crash += 1`, a new grid from the live race (Task 2 rules; cars still held from the last grid keep their old distance), a new `_red` with a new plan and a new silence.
-    - `"repeat"`: same `crash`, same grid (point, order, delays, rev + 1, `open` True again); every grid entry that resumed drops its history after its box exit (`ent.resumed[1]`) and waits again at its grid row; `_red` comes back with the crash's `silent_at` and plan; a new stoppage starts at the field's last sample.
-  - `standings()["restart"]["hold"]`: True from Restart released while a grid entry still waits, until no grid entry waits or the first resumed car completes its first lap after its box exit (OQ 6 default); while `hold`, two held cars keep their grid gaps on the desks (`gap_time_s`, `interval_time_s`), `red_flag` is `None`.
+    - `"repeat"`: same `crash`, same grid (point, order, delays, rev + 1, `open` True again, `sent` emptied); every entry in `sent` drops its history after its box exit and waits again at its grid row; `_red` comes back from `grid["red"]` (crash, `silent_at`, plan); a new stoppage starts at the field's last sample.
+  - `standings()["restart"]["hold"]`: True from Restart released while a grid entry still waits, until no grid entry waits or the first resumed car completes its first lap after its box exit (OQ 6 default); while `hold`, each held car keeps its grid delay as `gap_time_s` and the difference to the held car ahead as `interval_time_s` on the desks, even when the leader is already out; `red_flag` is `None`.
 
 - [ ] **Step 1: Write the failing tests**
   - `t_a_red_flag_after_the_first_box_exit_needs_a_choice`: raises `CrashChoiceNeeded`; nothing changed (`standings` before equals after).
   - `t_a_second_press_before_any_box_exit_asks_nothing`.
   - `t_same_restart_repeated_puts_every_car_back_on_its_grid_place`: A out and driven 300 m, flag `crash="repeat"`: A waits at its grid distance, `crash` unchanged, point and hand order unchanged.
+  - `t_a_repeat_after_restart_released_brings_back_the_crashs_plan`: release, A out, RED FLAG `"repeat"`: `red_flag` has the crash's `silent_at`, `planned_row` and `planned_laps`.
+  - `t_a_red_flag_after_restart_released_with_no_car_out_asks_nothing`: release, no box exit, RED FLAG: no `CrashChoiceNeeded`, the same grid holds again.
   - `t_a_new_crash_freezes_the_field_where_it_is_now`: `crash` grows, the grid holds A's current distance, point None.
   - `t_the_desks_keep_the_grid_gaps_after_restart_released`: release, A out, B still held: `red_flag is None`, `restart.hold` True, B's `gap_time_s` is its delay.
   - `t_the_hold_ends_when_the_first_car_completes_its_first_lap` and `t_the_hold_ends_when_the_last_car_is_sent`.
@@ -192,13 +199,14 @@ The plan builds the stated default until the user answers; each default is the s
 
 **Interfaces:**
 - Produces:
-  - `Race.crash_state(wall_offset: float) -> dict | None`: `None` without a grid; else `{"crash", "red_flags", "mode", "red": {...} | None, "stopped_wall", "grid": {..., "point_wall"}, "waiting": [entry]}` with every race-clock time `+ wall_offset` (`at`, `silent_at`, `point`, `stopped`).
+  - `Race.crash_state(wall_offset: float) -> dict | None`: `None` without a grid; else `{"crash", "red_flags", "mode", "red": {...} | None, "stopped_wall", "grid": {..., "red", "point_wall", "sent_wall": {entry: exit}}, "waiting": [entry]}` with every race-clock time `+ wall_offset` (`at`, `silent_at`, `point`, `stopped`, each exit).
   - `Race.restore_crash(doc: dict, wall_offset: float) -> None`: rebuilds `_red`, `crash`, `_red_flags`, restart mode, the grid and `_stopped`; each entry in `waiting` is adopted (`_adopt`) with `distance = frozen = grid d`, `waiting = True`, so its first sample marks its car `restart_ready`. A malformed doc raises `ValueError` and leaves the race untouched.
   - `Race.take_crash_changed() -> bool`: True once after any change of the crash state, including a box exit and the hold's end (the Service saves then).
 
 - [ ] **Step 1: Write the failing tests**
   - `t_crash_state_round_trips`: flag, pick, hand order; `doc = race.crash_state(1000.0)`; a new `Race` with `restore_crash(doc, 2000.0)` (another clock): same `restart` block except times shifted by the offsets, same `red_flag` mode and plan, held rows at their grid distances, `standings()["entries"]` status `red_flag` for each.
   - `t_a_restored_car_restarts_from_its_grid_anchor`: after the restore a new connection of A in a restart lobby leaves the box and starts at its anchor.
+  - `t_a_restart_during_the_hold_still_knows_who_was_sent`: release, A out, `crash_state`, restore into a new `Race`: `restart_begun()` is True, and RED FLAG `"repeat"` puts A back on its grid row.
   - `t_a_broken_crash_state_is_ignored`: `restore_crash({"grid": 3}, 0)` raises `ValueError`; the race has no red flag.
   - `t_the_crash_state_reports_each_change_once`.
 - [ ] **Step 2: Run**: fails.
@@ -215,8 +223,8 @@ The plan builds the stated default until the user answers; each default is the s
 **Interfaces:**
 - Consumes: Tasks 1 to 6.
 - Produces:
-  - `Service.red_flag(who, mode=None)`: reads `self._confirmed_dc()` **before** taking `self._lock`, passes it as `dc`. When the race raises `CrashChoiceNeeded` it sets `self._crash_question = {"crash": race.crash, "by": who, "at": wall, "mode": mode}`, audits `red_flag_question`, and returns standings (no exception).
-  - `Service.answer_crash(who, choice, crash) -> dict`: `choice` in `("new", "repeat")` else `ValueError`; raises `CrashAnswered(ValueError)` when no question is open or `crash` differs; else calls `race.red_flag(..., dc=..., crash=choice)` with the question's mode, clears the question, audits `red_flag` with `crash=choice`, saves, returns standings.
+  - `Service.red_flag(who, mode=None)`: reads `self._confirmed_dc()` **before** taking `self._lock`, passes it as `dc`. When the race raises `CrashChoiceNeeded` it sets `self._crash_question = {"crash": race.crash, "by": who, "at": wall, "mode": mode, "dc": the confirmed set read at this press}`, audits `red_flag_question`, and returns standings (no exception).
+  - `Service.answer_crash(who, choice, crash) -> dict`: `choice` in `("new", "repeat")` else `ValueError`; raises `CrashAnswered(ValueError)` when no question is open or `crash` differs; else calls `race.red_flag(..., dc=question["dc"], crash=choice)` with the question's mode, so a Confirm between press and answer does not count, clears the question, audits `red_flag` with `crash=choice`, saves, returns standings.
   - `Service.restart_point(who, t_wall, crash) -> dict`: `ValueError` unless the race's `crash == crash`; reads `self.recording_at(t_wall)`; refuses (`ValueError`, plain text) without a sample, with `abs(sample["t"] - t_wall) > 1.5`, or when no row carries `distance_m`; builds `rows = {entry: (distance_m - correction_m, gap_time_s)}` from rows with both numbers; calls `race.restart_point(sample["t"] - (wall() - clock()), rows, who)`; audits `restart_point` with `time` and `crash`; saves.
   - `Service.restart_order(who, order, rev) -> dict`: validates a list of entry names (`_entry_name`), calls `race.set_restart_order`, audits `restart_order` with `order`, saves.
   - `standings()` adds `crash_question` (the dict or None) and, in `red_flag` and `restart`, wall times (`silent_wall`, `point_wall`) through `_wall_red`.
@@ -225,7 +233,9 @@ The plan builds the stated default until the user answers; each default is the s
 - [ ] **Step 1: Write the failing tests** (use `_recording_service`):
   - `t_only_a_dc_confirmed_before_the_press_counts_before_the_flag`: confirmed "A", suspected "B" at the press: grid `dc` True for A only; confirming B afterwards leaves B's `dc` False (OQ 2 default).
   - `t_the_crash_question_is_answered_once`: race with a box exit, `red_flag("rc:Anna")`: `crash_question` set, race not held; `answer_crash("director:Ben", "repeat", n)` holds it; a second `answer_crash("rc:Cleo", "new", n)` raises `CrashAnswered`; audit has `red_flag_question` and one `red_flag` with `crash: "repeat"`.
-  - `t_a_pick_takes_the_moment_show_standings_shows`: recording with samples, flag, `restart_point("rc:Anna", t, crash)`: each held car's desk `distance_m` equals the sample's.
+  - `t_a_confirm_between_press_and_answer_does_not_count`: question open, confirm "B", answer "new": B's grid `dc` is False.
+  - `t_a_pick_takes_the_moment_show_standings_shows`: recording with samples, flag, `restart_point("rc:Anna", t, crash)`: each held car's desk `distance_m` equals the sample's, and the audit's last line is `{"who": "rc:Anna", "action": "restart_point", "time": <sample t>, "crash": n}`.
+  - `t_viewers_never_see_the_restart_grid_or_the_question`: with a pick, an order and an open question, `dashboard()` and `public_view(dashboard())` carry no `restart`, `crash_question` or delay field.
   - `t_a_pick_without_a_usable_sample_changes_nothing`: recording off; a time in a 10 s gap; a sample without `distance_m`: each raises `ValueError`, `restart` block unchanged.
   - `t_a_relay_restart_under_the_red_flag_keeps_the_grid_and_the_event`: flag, pick, order; a second `Service` on the same files and a new clock offset: same `restart` block in wall times, `red_flag` out, one open red flag event after a `tick`, no new suspicion for the quiet held cars after 30 s.
   - `t_a_race_reset_and_a_new_pick_drop_the_crash`.
@@ -274,7 +284,7 @@ The plan builds the stated default until the user answers; each default is the s
   - The banner text names the release rule as today.
   - The panel key: when the `/drivers/race/red-flag` answer carries `crash_question`, toast "Answer new crash or same restart in the Race area".
 - [ ] **Step 4: Run**: `python3 tests/test_console.py` passes.
-- [ ] **Step 5: Visual check**: run the `ui-visual-verification` skill on the Race Control desk and the Director Panel Race area with the demo profile under a held race with a DC car, a pick and an open question (desktop and the narrow width the desk supports). Then the `wiki-screenshots` skill for `console-race-control-drivers.png` and `director-panel-drivers.png` in the red flag state.
+- [ ] **Step 5: Visual check**: run the `ui-visual-verification` skill on the Race Control desk and the Director Panel Race area with the demo profile under a held race with a DC car, a pick and an open question (desktop and the narrow width the desk supports). Then the `wiki-screenshots` skill recaptures `console-race-control-drivers.png` and `director-panel-drivers.png` in the state they show today, so the changed desk shows in them; add a red flag figure only if Task 11's wiki text needs one.
 - [ ] **Step 6: Commit** `feat(console): the desks ask new crash or same restart and show the restart order with its DC cars`
 
 ### Task 10: Show standings: Use for restart
@@ -301,7 +311,7 @@ The plan builds the stated default until the user answers; each default is the s
 - Test: the scenario on the Mac
 
 - [ ] **Step 1: Docs** describe mechanisms only (what each button and route does), using the Global Constraints wording; no invented procedure. Check the slide at 720 px with `ui-visual-verification`.
-- [ ] **Step 2: Scenario**: extend `red-flag.toml` on its existing setup (no new cars, track or data): a pick through `restart-point`, one DC car confirmed before the flag, a relay restart under the flag, Release, then a second RED FLAG answered "repeat". Expectations: grid kept after the relay restart, one red flag event with `repeats == 1`, the DC car's place per the restart rule.
+- [ ] **Step 2: Scenario**: extend `red-flag.toml` on its existing setup (no new cars, track or data) with the existing verbs: `drivers` `drop` and `race_control` `confirm_dc` for one car before `red_flag`; `api` `post` with `as = <the race_control person>` to `/console/race-control/drivers/race/restart-point` (time from a `get` of the recording span) and later to `.../red-flag-answer`; the producer's `relay_restart` (`roles/party.py` `act_relay_restart`) under the flag; `lobby`, `box`, `release` as today; a second `red_flag` after the first box exit. Expectations: `race.restart` unchanged across the relay restart, one red flag event with `repeats == 1`, the DC car's place per the league's restart rule. No new verb is needed; if `post` cannot read a value from an earlier step, add that as a small `scenario.py` change in this step.
 - [ ] **Step 3: Run on the Mac** (idle host first): the scenario passes. Never on the Linux box.
 - [ ] **Step 4: Gates**: `python3 tools/run-tests.py`, `python3 tools/lint.py`, `python3 tools/build.py` green; integrate the current `origin/main` before the build as the root CLAUDE.md asks.
 - [ ] **Step 5: Commit** `docs(race): the red flag restart point, order and crash question`
