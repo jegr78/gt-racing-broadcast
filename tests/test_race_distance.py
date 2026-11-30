@@ -1594,13 +1594,9 @@ def _new_lobby(car, grid):
 
 
 def _new_session(race, cars, t):
-    """The host ends the race and starts a new one in the same room: GT7 loads, then
-    every car stands in its box with the counter at 0."""
+    """The host ends the race and starts a new one in the same room: every car stands
+    in its box with the counter at 0."""
     for car in cars:
-        car.loading = True
-    t = _drive(race, list(cars), [None] * len(cars), t, 1)
-    for car in cars:
-        car.loading = False
         _new_lobby(car, L - 15)
     return _drive(race, list(cars), [None] * len(cars), t, 3)
 
@@ -2291,12 +2287,7 @@ def t_same_restart_repeated_puts_every_car_back_on_its_grid_place():
         and not race.restart_begun(), restart
     ent_a = race._entries["A"]
     assert max(list(ent_a.ts) + list(ent_a.cts)) <= t0, "A's run in the aborted restart is gone"
-    _new_lobby(a, L - 15)                                       # A's counter drops in a new lobby
-    for car in (b, _c):
-        car.loading = True                                      # B and C, boxed at counter 0, load it too
-    t = _drive(race, list(cars), [None] * 3, t, 1)
-    for car in (b, _c):
-        car.loading = False
+    _new_lobby(a, L - 15)                                       # A's counter drops; B and C stay boxed at lap 0
     t = _drive(race, list(cars), [None] * 3, t, 3)
     t = _out(race, cars, t, 5, a)
     assert abs(_row(race, "A", t)["distance_m"] - (anchors["A"] + 200)) < 25, \
@@ -2319,9 +2310,8 @@ def t_a_repeat_restarts_from_a_new_session_in_the_same_room():
     assert race.fastest == fastest, "a fastest lap from the aborted restart stays"
     a.box = True
     t = _drive(race, list(cars), [None] * 3, t, 4)
-    t = _out(race, cars, t, 5, a, b)
-    assert _row(race, "A", t)["waiting"] and _row(race, "B", t)["waiting"], \
-        "a box exit in the session the aborted restart ran in is no restart"
+    t = _out(race, cars, t, 5, a)
+    assert _row(race, "A", t)["waiting"], "a box exit in the session the aborted restart ran in is no restart"
     t = _new_session(race, cars, t)
     t = _out(race, cars, t, 5, a)
     assert abs(_row(race, "A", t)["distance_m"] - (anchors["A"] + 200)) < 25, \
@@ -2656,6 +2646,24 @@ def t_a_box_stop_in_the_old_lobby_is_no_restart():
     row = _row(race, "A", t)
     assert row["distance_m"] == da and row["status"] == "red_flag", \
         f"only the restart lobby's box exit resumes: {row}"
+
+
+def t_a_loading_blink_at_a_box_stop_is_no_new_session():
+    race = rd.Race(TRACE, formation=False)
+    a = Car(race, "A", "a", L - 15)
+    t = _drive(race, [a], [50], 0.0, 20)
+    da = _row(race, "A", t)["distance_m"]
+    race.red_flag(t, "keep")
+    a.box = True
+    t = _drive(race, [a], [None], t, 2)
+    a.loading = True                                            # GT7 blinks it at a pit stop in the running session
+    t = _drive(race, [a], [None], t, 0.1)
+    a.loading = False
+    t = _drive(race, [a], [None], t, 2)
+    a.box = False
+    t = _drive(race, [a], [40], t, 5)
+    row = _row(race, "A", t)
+    assert row["distance_m"] == da and row["status"] == "red_flag", f"a pit stop in the running session is no restart: {row}"
 
 
 def t_a_neutralised_restart_levels_cars_on_the_same_lap():

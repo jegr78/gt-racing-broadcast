@@ -464,9 +464,9 @@ class Race:
             raise CrashChoiceNeeded("the restart has begun: a new crash or the same restart again")
         choice = crash if begun else None
         self._advance(now)
-        # A press that keeps the crash leaves the cars in their restart session; any other
-        # restart needs a new GT7 session for every car.
-        boxed = {e.active for e in self._entries.values() if e.waiting} if choice is None else set()
+        # Cars already held keep their restart lobby: a held car boxed at lap 0 shows no new
+        # GT7 session (no counter drop), and GT7's loading flag also blinks at pit stops.
+        boxed = {e.active for e in self._entries.values() if e.waiting}
         if choice == "repeat":
             self._repeat()
         elif choice == "new":
@@ -1153,8 +1153,6 @@ class Race:
             car.counting = True                            # moved back: its own laps go on
             _, car.anchor, car.lap0, car.f0, car.line, car.provisional, car.from_line, \
                 car.lap_off = resumed[1]
-        if sample.get("loading"):
-            car.restart_ready = True              # a new GT7 session loads: a restart lobby under the flag
         if sample.get("loading") or sample.get("paused") or self._line is None \
                 or x is None or lap is None:
             car.t = t
