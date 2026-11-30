@@ -1026,6 +1026,7 @@ class Race:
             if moves:
                 lead = ent in (before, self._grid_lead(dists))
                 self._regap([n for n in (grid["rows"] if lead else [entry]) if n in self._entries], keep=True)
+                grid["rev"] += 1                   # its place may move: a desk's order is stale
 
     def estimate(self, entry, ref, seconds, now, ahead=False):
         """Show the quiet `entry` `seconds` behind `ref`, or ahead of it, until its data

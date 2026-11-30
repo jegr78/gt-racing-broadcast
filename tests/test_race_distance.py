@@ -5795,6 +5795,24 @@ def t_a_running_car_that_reappears_far_away_keeps_counting():
         f"outside a red flag only the lap counter or a cleared best lap restarts a car: {row} {before}"
 
 
+def t_a_correction_that_moves_a_grid_row_makes_a_desks_order_stale():
+    race, now = _dc_crash()
+    rev = race.standings(now)["restart"]["rev"]
+    order = [p["entry"] for p in _places(race, now).values()]
+    race.correct("C", 1000)
+    assert [p["entry"] for p in race.standings(now)["restart"]["places"]][0] == "C", "C's metres move it to the front"
+    assert race.standings(now)["restart"]["rev"] > rev, "the desk's order against the old revision is stale"
+    try:
+        race.set_restart_order(order, rev)
+    except rd.RestartOrderStale:
+        pass
+    else:
+        raise AssertionError("an order built before the correction is refused")
+    rev = race.standings(now)["restart"]["rev"]
+    race.correct("C", 0, pit_stops=1)
+    assert race.standings(now)["restart"]["rev"] == rev, "a pit stop correction moves no grid row"
+
+
 if __name__ == "__main__":
     for name, fn in sorted(globals().items()):
         if name.startswith("t_") and callable(fn):
