@@ -958,6 +958,28 @@ def t_the_client_talks_to_loopback_unless_told_otherwise():
     assert drive.Client("http://127.0.0.1:5").port == 5
 
 
+def t_the_host_ends_the_session_and_every_car_waits_in_the_box_of_a_new_one():
+    wire = Wire()
+    f = field(wire, cars=3)
+    f.start()
+    run(f, wire, 70.0)
+    laps = {c.entry: c.lap for c in f.cars}
+    assert all(n >= 1 for n in laps.values()), laps
+    f.end_session([TEAMS[1], TEAMS[0], TEAMS[2]])
+    run(f, wire, 2.0)
+    assert all(c.mode == "stand" for c in f.cars), "no car drove to the box: each stands in it at once"
+    s = wire.last("c0s0")
+    assert s["lap"] == 0 and s["speed_kmh"] == 0 and lateral(f, s) > race_distance.BOX_LATERAL_M, \
+        f"a new session of the same room: lap 0, in the box, the same driver: {s}"
+    assert wire.count("c0s1") == 0, "the next stint's driver stays out of it"
+    spot = {c.entry: c.odo % f.line.length for c in f.cars}
+    assert spot[TEAMS[1]] > spot[TEAMS[0]] > spot[TEAMS[2]], f"the box order is the order asked for: {spot}"
+    run(f, wire, 10.0)
+    assert all(c.mode == "stand" for c in f.cars), "the field waits for its release"
+    f.release({TEAMS[1]: 0.0, TEAMS[0]: 1.0, TEAMS[2]: 2.0})
+    assert run(f, wire, 60.0, lambda: all(c.mode == "drive" for c in f.cars)), "every car left the box"
+
+
 if __name__ == "__main__":
     for name, fn in sorted(globals().items()):
         if name.startswith("t_") and callable(fn):

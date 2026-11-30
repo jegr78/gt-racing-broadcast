@@ -238,6 +238,22 @@ class DriversRole(Role):
         out = {"order": entries or [c.entry for c in self._field().cars]}
         return dict(out, laps=laps) if laps else out
 
+    def act_end_session(self, args):
+        """The host ends the race without the cars boxing (a red flag without a lobby crash):
+        every running car waits in its box of a new session of the same room, its driver
+        kept, in `order` ('race', 'grid' or a list) as `box` takes it."""
+        order = args.get("order", "race")
+        if order == "race":
+            entries = self._race_order()
+        elif order == "grid":
+            entries = None
+        elif isinstance(order, list):
+            entries = [self._entry(e) for e in order]
+        else:
+            raise StepError("end_session order is 'race', 'grid' or a list of entries")
+        self._do(lambda: self._field().end_session(entries), "end the session")
+        return {"order": entries or [c.entry for c in self._field().cars]}
+
     def act_lobby(self, args):
         """The next GT7 lobby opens: the drivers of `stint` join in the box."""
         stint = args.get("stint")
