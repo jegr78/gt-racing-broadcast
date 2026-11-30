@@ -223,6 +223,13 @@ RESTART_MODES = ("keep", "neutralise")
 def _parse_crash(doc, offset):
     """A `crash_state` doc checked and moved to the race clock `offset` behind the wall;
     ValueError on anything malformed."""
+    try:
+        return _parse_crash_doc(doc, offset)
+    except (TypeError, OverflowError) as exc:
+        raise ValueError(f"malformed crash state: {exc}") from None
+
+
+def _parse_crash_doc(doc, offset):
     def bad(what):
         raise ValueError(f"malformed crash state: {what}")
 
@@ -277,13 +284,14 @@ def _parse_crash(doc, offset):
                                       "gap": num(r.get("gap"), "row gap", none=True),
                                       "dc": flag(r.get("dc"), "row dc")}
     order = g.get("order")
-    if not isinstance(order, list) or len(order) != len(rows) or set(order) != set(rows):
+    if not isinstance(order, list) or not all(isinstance(n, str) for n in order) \
+            or len(order) != len(rows) or set(order) != set(rows):
         bad("order")
     sent = {name(n, "sent entry"): num(t, "box exit") - offset
             for n, t in obj(g.get("sent_wall"), "sent").items()}
     waiting = doc.get("waiting")
-    if not isinstance(waiting, list) or len(set(waiting)) != len(waiting) \
-            or not all(isinstance(n, str) and n in rows for n in waiting):
+    if not isinstance(waiting, list) or not all(isinstance(n, str) and n in rows for n in waiting) \
+            or len(set(waiting)) != len(waiting):
         bad("waiting")
     laps = {name(n, "held entry"): whole(v, "held lap")
             for n, v in obj(doc.get("held_laps", {}), "held laps").items()}
@@ -299,7 +307,7 @@ def _parse_crash(doc, offset):
             "mode": doc["mode"], "red": red(doc.get("red"), "red"),
             "stopped": None if stopped is None else stopped - offset,
             "waiting": set(waiting), "held_laps": laps,
-            "grid": {"crash": whole(g.get("crash"), "grid crash"), "red": red(g.get("red"), "grid red"),
+            "grid": {"crash": whole(g.get("crash"), "grid crash"), "red": red(obj(g.get("red"), "grid red"), "grid red"),
                      "point": None if point is None else point - offset, "point_by": point_by,
                      "rows": rows, "order": list(order), "sent": sent, "rev": whole(g.get("rev"), "rev"),
                      "open": flag(g.get("open"), "open"), "hold": flag(g.get("hold", False), "hold"),
@@ -505,6 +513,7 @@ class Race:
         ent.distance = self._raw(car, lap, s)      # at the exit, though the car may have crossed since
         ent.active, ent.waiting, ent.held = car.conn, False, False
         ent.resumed = (self._red_flags, t, ent.distance)
+        self._held_laps.pop(ent.entry, None)
         if self._grid is not None and ent.entry in self._grid["rows"]:
             self._grid["sent"][ent.entry] = t
         ent.road = ent.adjust if self._restart_mode == "keep" else None
@@ -839,10 +848,12 @@ class Race:
         laps = {}
         for n in held:
             car = self._cars.get(self._entries[n].active)
-            if car is None and n in self._held_laps:
-                laps[n] = self._held_laps[n]       # its sender has not come back since the last restore
-            elif car is not None and not car.restart_ready and car.lap is not None:
+            if car is not None and car.restart_ready:
+                continue
+            if car is not None and car.lap is not None:
                 laps[n] = car.lap                  # still in its old session: a lower counter is the new one
+            elif n in self._held_laps:
+                laps[n] = self._held_laps[n]       # no counter seen since the last restore
         return {"crash": self.crash, "red_flags": self._red_flags, "mode": self._restart_mode,
                 "red": red(self._red), "stopped_wall": wall(self._stopped),
                 "grid": {"crash": grid["crash"], "red": red(grid["red"]), "point_wall": wall(grid["point"]),
@@ -858,6 +869,8 @@ class Race:
         `wall_offset` behind the wall. Each held car waits at its grid row for its restart
         session; ValueError, with nothing changed, when the doc is malformed."""
         c = _parse_crash(doc, wall_offset)
+        if self.length is None:
+            raise ValueError("the crash needs the track's line")
         grid = c["grid"]
         self.crash, self._red_flags, self._restart_mode = c["crash"], c["red_flags"], c["mode"]
         self._red, self._stopped, self._grid = c["red"], c["stopped"], grid
@@ -913,7 +926,11 @@ class Race:
             car = self._cars.get(ent.active)
             if ent.waiting and car is not None and not car.restart_ready and car.lap is not None \
                     and not self._quiet(ent, now):   # a quiet sender may still join the restart lobby
+                if car.line is None and not self._start(ent, car, car.t, ent.distance, car.lap, car.s,
+                                                        from_line=False):
+                    continue                       # a relay restart left it no count: on from its grid row
                 car.counting, ent.waiting = True, False
+                self._held_laps.pop(ent.entry, None)
         grid = self._grid
         if grid is not None:
             grid["open"] = False
@@ -1323,9 +1340,10 @@ class Race:
         _i, lateral, s = self._line.locate(x, z)
         active = conn == ent.active
         prev_lap = car.lap
-        seen = self._held_laps.pop(entry, None) if prev_lap is None else prev_lap
+        seen = self._held_laps.get(entry) if prev_lap is None else prev_lap
         if seen is not None and lap < seen and self._restarting(ent):
             car.restart_ready = True              # the restart lobby after a red flag
+            self._held_laps.pop(entry, None)
         elif active and prev_lap is not None and lap < prev_lap and ent.finished_at is None \
                 and not self._out(ent):
             car.counting = False                  # a new GT7 session on this console
@@ -1336,7 +1354,7 @@ class Race:
             else:
                 ent.restart()
         red = self._red
-        if red is not None and not car.restart_ready and t > self._silent_at:
+        if red is not None and not car.restart_ready and entry not in self._grid["sent"] and t > self._silent_at:
             # Still in its session under the flag: the field stops when the host ends it.
             self._silent_at = red["silent_at"] = self._grid["red"]["silent_at"] = t
         stepped = prev_lap is not None and lap == prev_lap + 1

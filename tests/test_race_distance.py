@@ -5510,6 +5510,87 @@ def t_a_retirement_undone_after_a_relay_restart_takes_its_grid_row():
     assert row["waiting"] and row["distance_m"] == round(grid_c, 1), f"C waits at its grid row: {row} {grid_c}"
 
 
+def _still_sending():
+    """A and B on lap 1; RED FLAG while the lobby runs on, then a relay restart while
+    both cars are still in that session. Returns the old race, the new one with the
+    reconnected cars, the clock there and the anchors."""
+    race = rd.Race(TRACE, formation=False)
+    cars = Car(race, "A", "a", L - 15), Car(race, "B", "b", L - 115)
+    t = _drive(race, list(cars), [50, 50], 0.0, 30)
+    race.red_flag(t, "keep")
+    t = _drive(race, list(cars), [30, 30], t, 5)
+    anchors = {e: race._anchor_of(race._entries[e]) for e in "AB"}
+    new, moved, shift = _relay_restart(race, cars)
+    return race, new, moved, t + shift, anchors
+
+
+def t_restart_released_after_a_relay_restart_counts_a_car_on_from_its_grid_row():
+    race, new, moved, t, _anchors = _still_sending()
+    grid = {e: race._grid["rows"][e]["d"] for e in "AB"}
+    t = _drive(new, moved, [30, 30], t, 2)
+    new.release(t)
+    t = _drive(new, moved, [30, 30], t, 5)
+    for e in "AB":
+        row = _row(new, e, t)
+        assert not row["waiting"] and abs(row["distance_m"] - (grid[e] + 150)) < 25, \
+            f"{e} counts on from its grid row, the only distance the relay kept: {row} {grid[e]}"
+
+
+def t_a_second_sender_of_a_held_team_still_needs_a_new_session():
+    _race, new, moved, t, _anchors = _still_sending()
+    a = moved[0]
+    t = _drive(new, [a], [30], t, 1)
+    other = Car(new, "A", "a3", 0.0)                            # the team's other console, in the same session
+    other.along = a.along
+    t = _drive(new, [a, other], [30, 30], t, 1)
+    other.box = True
+    t = _drive(new, [a, other], [30, None], t, 3)
+    t = _out(new, [a, other], t, 3, other)
+    assert _row(new, "A", t)["waiting"], "a connection made after the team's first sample is no new session either"
+
+
+def t_a_second_relay_restart_keeps_the_saved_counter():
+    race, new, moved, t, anchors = _still_sending()
+    a, b = moved
+    a.loading = True                                            # A sends only loading samples
+    a.send(t + 0.1)
+    doc = json.loads(json.dumps(new.crash_state(2000.0)))
+    assert doc["held_laps"] == json.loads(json.dumps(race.crash_state(1000.0)))["held_laps"] == {"A": 1, "B": 1}, doc
+    third = rd.Race(TRACE, formation=False)
+    third.restore_crash(doc, 2000.0)
+    cars = []
+    for car in (a, b):
+        c = Car(third, car.entry, car.conn + "3", 0.0)
+        c.along = car.along
+        cars.append(c)
+    t = _drive(third, cars, [30, 30], t + 1, 2)
+    for car in cars:
+        car.box = True
+    t = _drive(third, cars, [None, None], t, 3)
+    t = _out(third, cars, t, 3, *cars)
+    assert all(_row(third, e, t)["waiting"] for e in "AB"), "still the running session after a second relay restart"
+
+
+def t_a_car_out_under_the_flag_does_not_move_the_silence_after_a_relay_restart():
+    race, cars, _t0, t = _held()
+    t = _out(race, cars, t, 5, cars[0])                          # A out before Restart released
+    new, moved, shift = _relay_restart(race, cars)
+    silent = new.standings(t + shift)["red_flag"]["silent_at"]
+    t = _drive(new, moved, [40, None, None], t + shift, 3)
+    assert new.standings(t)["red_flag"]["silent_at"] == silent, "a car already sent is in its restart session"
+
+
+def t_a_crash_state_waits_for_the_line():
+    race, _cars, _t0, _t = _held()
+    new = rd.Race(None, formation=False)
+    try:
+        new.restore_crash(race.crash_state(0.0), 0.0)
+        raised = False
+    except ValueError:
+        raised = True
+    assert raised and new._grid is None and not new.red_flagged, "without the line no grid can be shown"
+
+
 def t_a_broken_crash_state_is_ignored():
     race, cars, _t0, _t = _held()
     good = json.loads(json.dumps(race.crash_state(0.0)))
@@ -5528,7 +5609,8 @@ def t_a_broken_crash_state_is_ignored():
             broken(grid__rows__A__gap=float("inf")), broken(grid__rows__A__dc=1), broken(grid__order=["A", "B"]),
             broken(grid__order=["A", "B", "B"]), broken(grid__sent_wall={"D": 1.0}), broken(waiting=["D"]),
             broken(waiting=[7]), broken(grid__rev="2"), broken(grid__point_by=5), broken(stopped_wall="x"),
-            broken(held_laps={"A": 1.5})]
+            broken(held_laps={"A": 1.5}), broken(grid__order=[["A"], "B", "C"]), broken(waiting=[{}]),
+            broken(grid__rows__A__d=10 ** 400), broken(grid__red=None)]
     for doc in docs:
         new = rd.Race(TRACE, formation=False)
         new.correct("B", 20)
