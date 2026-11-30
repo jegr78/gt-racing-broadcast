@@ -175,6 +175,7 @@ class _Car:
         self.line_s = None         # the finish line's station, from this car's own crossing
         self.entry = None
         self.restart_ready = False # red flag: this car is in the restart lobby
+        self.box_lap = 0           # red flag: its counter when its restart lobby began, for a repeat in the same lobby
         self.retired_exit = None   # red flag: (t, lap, s) of a restart box exit while retired
         self.fuel = self.x = self.z = None
         self.line_t = None         # relay time of the last counter step while counting
@@ -466,7 +467,7 @@ class Race:
         self._advance(now)
         boxed = {e.active for e in self._entries.values() if e.waiting}   # already in a restart lobby
         if choice == "repeat":
-            self._repeat()
+            boxed |= self._repeat()
         elif choice == "new":
             self._red = None
         if self._red is None:
@@ -540,12 +541,18 @@ class Race:
     def _repeat(self):
         """The same restart again: every car sent goes back to its grid row, its run since
         its box exit dropped, and the crash's stoppage and lobby hold again. Its pit stops
-        stay counted."""
+        stay counted. Returns the connections of the cars sent that are still in the
+        restart lobby: one may restart from its box there again."""
         grid = self._grid
+        stay = set()
         for n, out in grid["sent"].items():
             ent = self._entries.get(n)
             if ent is None:
                 continue
+            car = self._cars.get(ent.active)
+            if car is not None:
+                car.box_lap = car.lap or 0
+                stay.add(car.conn)
             self._cut_history(ent, out, keep_t=False)
             ent.distance = grid["rows"][n]["d"]     # the freeze that follows holds it there
             ent.road = ent.pit_at = None            # a stop in the next restart is a new pit lane visit
@@ -553,6 +560,7 @@ class Race:
         grid["rev"] += 1
         self._reopen_stoppage(grid["red"]["silent_at"])   # a point keeps its pause up to the silence
         self._lobby_at = grid["lobby"]
+        return stay
 
     def _add_row(self, ent, d):
         """Put `ent` on the grid at raw distance `d`, in the order where its distance puts it."""
@@ -1153,7 +1161,7 @@ class Race:
         active = conn == ent.active
         prev_lap = car.lap
         if prev_lap is not None and lap < prev_lap and self._restarting(ent):
-            car.restart_ready = True              # the restart lobby after a red flag
+            car.restart_ready, car.box_lap = True, 0   # the restart lobby after a red flag
         elif active and prev_lap is not None and lap < prev_lap and ent.finished_at is None \
                 and not self._out(ent):
             car.counting = False                  # a new GT7 session on this console
@@ -1205,7 +1213,7 @@ class Race:
                 car.retired_exit = (t, lap, s)
             return
         if ent.waiting:
-            if car.restart_ready and car.left_box and lap <= MAX_CHANGE_LAP:
+            if car.restart_ready and car.left_box and lap - car.box_lap <= MAX_CHANGE_LAP:
                 self._restart(ent, car, t, lap, s)
             return
         if self.multi_lobby:

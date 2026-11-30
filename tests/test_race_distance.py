@@ -2289,6 +2289,42 @@ def t_same_restart_repeated_puts_every_car_back_on_its_grid_place():
         f"B, never out, starts from its grid anchor: {_row(race, 'B', t)} {anchors['B']}"
 
 
+def t_a_repeat_restarts_a_car_that_boxes_again_in_the_same_lobby():
+    race, cars, _t0, t = _held()
+    a, b, _c = cars
+    anchors = {e: race._anchor_of(race._entries[e]) for e in "AB"}
+    t = _out(race, cars, t, 1, a)
+    a.best_ms = -1                                              # the restart lobby is a new GT7 session
+    t = _out(race, cars, t, 2.2 * L / 40, a)                    # A drives two laps of the aborted restart
+    assert a.lap() == 3 and race.fastest is not None and race.fastest["entry"] == "A", race.fastest
+    fastest = dict(race.fastest)
+    race.red_flag(t, "keep", crash="repeat")
+    assert race.fastest == fastest, "a fastest lap from the aborted restart stays"
+    a.box = True                                                # back to its box in the same lobby
+    t = _drive(race, list(cars), [None] * 3, t, 4)
+    assert _row(race, "A", t)["waiting"], "standing in the box is no restart"
+    t = _out(race, cars, t, 5, a)
+    assert abs(_row(race, "A", t)["distance_m"] - (anchors["A"] + 200)) < 25, \
+        f"A counts on from its grid anchor at its box exit: {_row(race, 'A', t)} {anchors['A']}"
+    t = _out(race, cars, t, 5, b)
+    assert abs(_row(race, "B", t)["distance_m"] - (anchors["B"] + 200)) < 25, \
+        f"B, boxed all along, starts from its grid anchor: {_row(race, 'B', t)} {anchors['B']}"
+    assert race.fastest == fastest and _row(race, "A", t)["pit_stops"] == 0, "the box stop for the repeat is no pit stop"
+
+
+def t_after_a_repeat_a_new_lobby_counts_its_own_laps_to_the_box_exit():
+    race, cars, _t0, t = _held()
+    a = cars[0]
+    t = _out(race, cars, t, 2.2 * L / 40, a)
+    race.red_flag(t, "keep", crash="repeat")
+    a.along, a.box = -15.0, False                               # a new lobby, A on track, not in its box
+    t = _drive(race, list(cars), [40, None, None], t, 3.2 * L / 40)
+    a.box = True
+    t = _drive(race, list(cars), [None] * 3, t, 4)
+    t = _out(race, cars, t, 5, a)
+    assert _row(race, "A", t)["waiting"], f"three laps into a fresh lobby is no restart box exit: {a.lap()}"
+
+
 def t_a_repeat_keeps_the_pit_stops_of_the_aborted_restart():
     race, cars, _t0, t = _held()
     a = cars[0]
@@ -2309,13 +2345,10 @@ def t_a_pit_stop_in_the_repeated_restart_counts_again():
     t = _drive(race, list(cars), [None] * 3, t, 4)
     t = _out(race, cars, t, 3, a)
     race.red_flag(t, "keep", crash="repeat")
-    a.box = True
+    a.box = True                                                # the repeat runs in the same lobby
     t = _drive(race, list(cars), [None] * 3, t, 4)
-    t = _out(race, cars, t, 3, a)
-    assert _row(race, "A", t)["pit_stops"] == 1, "a box stop while held is no pit stop"
-    _new_lobby(a, L - 15)
-    t = _drive(race, list(cars), [None] * 3, t, 3)
     t = _out(race, cars, t, 5, a)
+    assert _row(race, "A", t)["pit_stops"] == 1, "the restart box exit is no pit stop"
     a.box = True
     t = _drive(race, list(cars), [None] * 3, t, 4)
     t = _out(race, cars, t, 3, a)
