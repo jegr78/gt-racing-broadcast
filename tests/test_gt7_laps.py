@@ -683,6 +683,19 @@ def t_resume_state_covers_every_engine_attribute():
         assert norm(getattr(back, name)) == norm(getattr(eng, name)), f"{name} survives the resume"
 
 
+def t_a_resume_point_from_before_1393_still_restores():
+    eng = tm.TelemetryEngine()
+    for k in range(300):
+        eng.update(tm.parse_packet(_pkt(1 + k // 200, 50.0, 2 * math.pi * (k % 200) / 200)),
+                   1000.0 + k * 0.1)
+    state = json.loads(json.dumps(eng.resume_state()))
+    state["totals"] = [181.0, 2, 6.2, 2] + state["totals"]
+    back = tm.TelemetryEngine()
+    back.restore(state)
+    assert (back._session_dist_m, back._top_speed) == (eng._session_dist_m, eng._top_speed), \
+        "an older lap index keeps resuming: the lap time and fuel sums it carries are ignored"
+
+
 def _session_pkt(lap, speed, angle, radius, last_ms, best_ms, flags):
     b = bytearray(_pkt(lap, speed, angle, last_ms))
     struct.pack_into("<3f", b, tm.OFF_POS, radius * math.cos(angle), 0.0, radius * math.sin(angle))

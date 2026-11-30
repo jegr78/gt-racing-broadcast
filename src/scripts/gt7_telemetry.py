@@ -595,7 +595,7 @@ class TelemetryEngine:
         ref = state["ref"]
         self._ref = None if ref is None else {
             "time": ref["time"], "samples": [tuple(p) for p in ref["samples"]]}
-        self._session_dist_m, self._top_speed = state["totals"]
+        self._session_dist_m, self._top_speed = state["totals"][-2:]   # older points led with lap sums
         self.session, self._lap_num, self._acc = state["session"], state["lap_num"], acc
         pos = state["track_pos"]
         self._track_pos = None if pos is None else tuple(pos)
