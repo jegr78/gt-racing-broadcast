@@ -1126,6 +1126,29 @@ def t_reading_a_closed_recording_leaves_no_wal_or_shm():
             "a read of a closed recording writes nothing next to it"
 
 
+def t_a_repeat_answered_while_the_flag_is_out_counts():
+    with tempfile.TemporaryDirectory() as d:
+        h = _Rec(d)
+        try:
+            red = {"mode": "keep", "silent_wall": 990.0, "crash": 1, "repeats": 0}
+            h.rec.observe(_st(rows=[], red_flag=red), {}, 1000.0)
+            h.rec.observe(_st(rows=[], red_flag=dict(red, repeats=1)), {}, 1100.0)
+            h.rec.observe(_st(rows=[], red_flag=dict(red, repeats=1)), {}, 1101.0)
+            flags = [e for e in _events(h) if e.get("kind") == "red_flag"]
+            assert len(flags) == 1 and flags[0].get("repeats") == 1, f"the race's count moved once: {flags}"
+            h.rec.observe(_st(rows=[]), {}, 1200.0)
+            h.rec.observe(_st(rows=[], red_flag=dict(red, repeats=2)), {}, 1300.0)
+            flags = [e for e in _events(h) if e.get("kind") == "red_flag"]
+            assert len(flags) == 1 and flags[0].get("repeats") == 2, \
+                f"a repeat after the release reopens the event and counts once: {flags}"
+            rec = h.reopen()
+            rec.observe(_st(rows=[], red_flag=dict(red, repeats=3)), {}, 1400.0)
+            flags = [e for e in rec.status()["events"] if e.get("kind") == "red_flag"]
+            assert flags[0].get("repeats") == 3, f"the count seen survives a relay restart: {flags}"
+        finally:
+            h.close()
+
+
 if __name__ == "__main__":
     for name, fn in sorted(globals().items()):
         if name.startswith("t_") and callable(fn):

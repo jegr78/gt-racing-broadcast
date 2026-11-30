@@ -5921,6 +5921,20 @@ def t_picked_delays_count_from_the_grid_leader_not_the_samples_leader():
         f"a car the pick left at another moment never leads the grid: {places}"
 
 
+def t_the_red_flag_counts_each_same_restart_again():
+    race, cars, _t0, t = _held()
+    assert race.standings(t)["red_flag"]["repeats"] == 0
+    t = _out(race, cars, t, 5, cars[0])
+    race.red_flag(t, "keep", crash="repeat")
+    assert race.standings(t)["red_flag"]["repeats"] == 1, "a repeat while the flag is still out counts"
+    new, _moved, shift = _relay_restart(race, cars)
+    assert new.standings(t + shift)["red_flag"]["repeats"] == 1, "the count survives a relay restart"
+    t = _new_session(race, cars, t)
+    t = _out(race, cars, t, 5, cars[0])
+    race.red_flag(t, "keep", crash="new")
+    assert race.standings(t)["red_flag"]["repeats"] == 0, "a new crash counts from 0"
+
+
 if __name__ == "__main__":
     for name, fn in sorted(globals().items()):
         if name.startswith("t_") and callable(fn):

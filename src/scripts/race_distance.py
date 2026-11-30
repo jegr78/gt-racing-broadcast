@@ -324,6 +324,7 @@ def _parse_crash_doc(doc, offset):
                      "rows": rows, "order": list(order), "sent": sent, "rev": whole(g.get("rev"), "rev"),
                      "open": flag(g.get("open"), "open"), "hold": flag(g.get("hold", False), "hold"),
                      "hand": flag(g.get("hand", False), "hand"), "unpicked": sorted(set(unpicked)),
+                     "repeats": whole(g.get("repeats", 0), "repeats"),
                      "lobby": None if lobby is None else lobby - offset}}
 
 
@@ -658,7 +659,7 @@ class Race:
                                        "dc": n in dc} for n, d in rows.items()},
                           "order": sorted(rows, key=lambda n: (-(rows[n] + self._entries[n].adjust), n)),
                           "sent": {}, "rev": (grid["rev"] if grid is not None else 0) + 1,   # never a desk's old one
-                          "open": True, "hold": False, "hand": False,
+                          "open": True, "hold": False, "hand": False, "repeats": 0,
                           "lobby": self._lobby_at}
             return True
         for ent in fresh:
@@ -680,6 +681,7 @@ class Race:
             ent.road = ent.pit_at = None            # a stop in the next restart is a new pit lane visit
         grid["sent"] = {}
         grid["rev"] += 1
+        grid["repeats"] += 1
         self._reopen_stoppage(grid["red"]["silent_at"])   # the pause before the silence stays
         self._lobby_at = grid["lobby"]
 
@@ -893,6 +895,7 @@ class Race:
                          "rows": {n: dict(r) for n, r in grid["rows"].items()}, "order": list(grid["order"]),
                          "sent_wall": {n: wall(t) for n, t in grid["sent"].items()}, "rev": grid["rev"],
                          "open": grid["open"], "hold": grid["hold"], "hand": grid["hand"],
+                         "repeats": grid["repeats"],
                          "lobby_wall": wall(grid["lobby"]), "unpicked": list(grid.get("unpicked", ()))},
                 "waiting": held, "held_laps": laps}
 
@@ -2296,7 +2299,8 @@ class Race:
         runners = self._lobby_runners(now)
         class_lobby_lap = {name: max((c.lap for e, c in runners if self._classes.get(e.entry, "") == name),
                                      default=None) for name in classes}
-        red = None if self._red is None else dict(self._red, held_s=round(now - self._red["at"], 1))
+        red = None if self._red is None else dict(self._red, held_s=round(now - self._red["at"], 1),
+                                                  repeats=self._grid["repeats"])
         return {"state": self._state(), "line_length_m": self.length, "red_flag": red,
                 "restart_mode": self._restart_mode, "restart": self._restart_view(),
                 "change_window": self._window_until is not None and now <= self._window_until,

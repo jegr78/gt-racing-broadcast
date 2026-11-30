@@ -436,7 +436,8 @@ class Recorder:
 
     def _red_flag(self, red, now):
         """One event per crash, dated by when the lobby went silent; the same crash after
-        its release reopens its event and counts `repeats`. Every open suspicion at the
+        its release reopens its event and counts `repeats`, like each step of the race's
+        own count (`red_flag.repeats`, kept as `race_repeats`). Every open suspicion at the
         press points to it with `red_flag_event`; it stays a suspicion Race Control may
         decide, and the desks count it as open only while no red flag is out."""
         restored, self._red_restored = self._red_restored, False
@@ -453,6 +454,7 @@ class Recorder:
             self._update(self._events[self._red_id],
                          {"released_at": now, "ended_by": "relay restart" if restored else "new crash"})
             self._red_id = None
+        count = red.get("repeats") if type(red.get("repeats")) is int else None
         if self._red_id is None:
             if not self._running:
                 return                             # like a DC, a red flag is recorded only while recording
@@ -460,11 +462,19 @@ class Recorder:
                        key=lambda e: e["id"], default=None)
             if (crash is not None and last is not None and last.get("crash") == crash
                     and last.get("ended_by") == "release" and last.get("reset_at") is None):
+                # The race's own count tells a repeat after the release; without one the press is one.
+                seen = last.get("race_repeats", 0)
+                more = count - seen if count is not None and count > seen else 1
                 self._update(last, {"released_at": None, "ended_by": None,
-                                    "repeats": last.get("repeats", 0) + 1})
+                                    "repeats": last.get("repeats", 0) + more,
+                                    **({} if count is None else {"race_repeats": count})})
                 self._red_id = last["id"]
             else:
                 self._open_red_flag(red, crash, now)
+        ev = self._events[self._red_id]
+        if count is not None and count > ev.get("race_repeats", 0):
+            self._update(ev, {"repeats": ev.get("repeats", 0) + count - ev.get("race_repeats", 0),
+                              "race_repeats": count})   # the same restart again while the flag stayed out
         for eid in self._silent.values():
             ev = self._events[eid]
             if ev["state"] == "suspected" and ev.get("red_flag_event") is None:
@@ -473,6 +483,7 @@ class Recorder:
     def _open_red_flag(self, red, crash, now):
         ev = {"id": self._next_id, "kind": "red_flag", "entry": None, "driver": None,
               "state": "red_flag", "last_packet": red.get("silent_wall"), "crash": crash, "repeats": 0,
+              "race_repeats": red.get("repeats") if type(red.get("repeats")) is int else 0,
               "opened": now, "returned": None, "dropout_s": None, "decided_by": None, "decided_at": None}
         self._next_id += 1
         self._events[ev["id"]] = ev
