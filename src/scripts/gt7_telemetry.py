@@ -919,59 +919,23 @@ def _fmt_clock(ms):
     return f"{total // 3600:02d}:{total % 3600 // 60:02d}:{total % 60:02d}"
 
 
-def _band(temp_c, thresholds):
-    cold, opt_hi, crit = thresholds
-    if temp_c < cold:
-        return "cold"
-    if temp_c <= opt_hi:
-        return "optimal"
-    if temp_c <= crit:            # critical is strictly ABOVE the threshold (spec: >crit)
-        return "hot"
-    return "critical"
-
-
 def _steer_deg(rad):
     if rad is None or not math.isfinite(rad):
         return None
     return round(math.degrees(rad), 1)
 
 
-def format_snapshot(snap, units, thresholds):
+def format_snapshot(snap, units):
+    """The relay engine's values the shared dashboard engine does not carry, in display units."""
     imperial = units == "imperial"
     spd = snap["speed_mps"] * (2.2369363 if imperial else 3.6)
     dist = snap.get("session_dist_m", 0.0) * (0.000621371 if imperial else 0.001)
-    avgs = snap["tyre_temp_avg"]
-    tyres = []
-    shown = tuple(t * 9 / 5 + 32 for t in thresholds) if imperial else thresholds
-    for i, c in enumerate(snap["tyre_temp"]):
-        val = c * 9 / 5 + 32 if imperial else c
-        a = avgs[i] * 9 / 5 + 32 if imperial else avgs[i]
-        # The band follows the displayed number, so "70" is never coloured cold.
-        tyres.append({"value": round(val), "avg": round(a), "band": _band(round(val), shown)})
-    fuel = snap["fuel"]
-    lvl = fuel["level"] * (0.2641720 if imperial else 1.0)   # L -> gal
     return {
         "speed": round(spd),
         "top_speed": round(snap["top_speed_mps"] * (2.2369363 if imperial else 3.6)),
-        "tyres": tyres,
         "lap": snap["lap"],
-        "current_lap": _fmt_time(snap["current_lap_s"]),
-        "best_lap": _fmt_time(snap["best_s"]),
-        "avg_lap": _fmt_time(snap.get("avg_lap_s")),
-        "delta": None if snap["delta_s"] is None else round(snap["delta_s"], 2),
-        "predicted": _fmt_time(snap["predicted_s"]),
-        "has_reference": snap["has_reference"],
         "time_of_day": _fmt_clock(snap["time_of_day_ms"]),
         "session_distance": round(dist, 1),
-        "fuel": {
-            "level": round(lvl, 1),
-            "per_lap": (None if fuel["per_lap"] is None
-                        else round(fuel["per_lap"] * (0.2641720 if imperial else 1.0), 1)),
-            "laps_remaining": (None if fuel["laps_remaining"] is None
-                               else round(fuel["laps_remaining"], 1)),
-            "time_remaining": _fmt_time(fuel["time_remaining_s"]),
-        },
-        "delta_dir": snap.get("delta_dir"),
         # Steering wheel angle for the HUD wheel (#712), positive = left; None on a
         # base 'A' stream, which carries no steering, and for a non-finite float,
         # which json.dumps would emit as a bare NaN the HUD cannot parse.
@@ -985,6 +949,17 @@ def format_snapshot(snap, units, thresholds):
     }
 
 
+def dash_packet(dash, pkt):
+    """`pkt` as the shared dashboard engine's Packet; fields a GT7Packet lacks stay unset."""
+    return dash.Packet(
+        speed_mps=pkt.speed_mps, rpm=pkt.rpm, rpm_alert_min=0, rpm_alert_max=0,
+        gear=pkt.gear, suggested_gear=None, throttle=pkt.throttle, brake=pkt.brake,
+        fuel_level=pkt.fuel_level, fuel_capacity=pkt.fuel_capacity, tyre_temp=pkt.tyre_temp,
+        lap=pkt.lap, total_laps=0, best_ms=pkt.best_ms, last_ms=pkt.last_ms,
+        position=pkt.race_position, car_count=pkt.car_count, on_track=pkt.on_track,
+        paused=pkt.paused, loading=pkt.loading, pos_x=pkt.pos_x, pos_z=pkt.pos_z)
+
+
 class TelemetryStore:
     """Thread-safe wrapper around TelemetryEngine. Persists the reference lap to
     `path` (survives an OBS Browser Source reload; resets on relay restart) and the
@@ -994,8 +969,11 @@ class TelemetryStore:
 
     def __init__(self, path=None, units="metric", thresholds=(70, 85, 95), reset=False,
                  view_path=None, cars=None, recorder=None, tracks=None, engineer=None,
-                 clock=time.monotonic, packets=None):
+                 clock=time.monotonic, packets=None, dash=None):
         self._eng = TelemetryEngine()
+        self._dash_mod = dash          # gt7_dash_engine: the HUD's shared values, or None
+        self._dash = dash.DashEngine() if dash is not None else None
+        self._dash_now = None
         self._track_pick = None        # the event's picked layout, kept across analysis resets
         self._replaying = False
         self._clock = clock
@@ -1034,6 +1012,7 @@ class TelemetryStore:
             tracks = self._eng.track_db
             self._eng = TelemetryEngine()
             self._eng.track_db = tracks
+            self._reset_dash()
             self._replaying = bool((metadata or {}).get("active"))
             self._eng.set_track_pick(None if self._replaying else self._track_pick)
             self._dirty_ref = None
@@ -1041,10 +1020,21 @@ class TelemetryStore:
         if self.engineer is not None:
             self.engineer.reset(metadata)
 
+    def _reset_dash(self):
+        if self._dash_mod is not None:
+            self._dash = self._dash_mod.DashEngine()
+            self._dash_now = None
+
     def update(self, pkt, now):
         with self._lock:
             had = self._eng._ref
+            session = self._eng.session
             self._eng.update(pkt, now)
+            if self._dash is not None:
+                if self._eng.session != session:   # also a car change, which the dash engine misses
+                    self._reset_dash()
+                self._dash.update(dash_packet(self._dash_mod, self._eng._last), now)
+                self._dash_now = now
             if self._eng._ref is not had:
                 if self._eng._ref is None:     # session reset dropped the reference
                     self._remove_file()
@@ -1104,8 +1094,15 @@ class TelemetryStore:
     def _data(self):
         with self._lock:
             snap = self._eng.snapshot()
+            dash = self._dash.snapshot() if self._dash is not None else None
             source = self._source
-        out = format_snapshot(snap, self._units, self._thresholds)
+        out = format_snapshot(snap, self._units)
+        if dash is not None:
+            del dash["trace"]
+            for key in ("now", "avg"):
+                dash["tyre_band_" + key] = [self._dash_mod.band(t, self._thresholds)
+                                            for t in dash["tyre_" + key]]
+        out["dash"] = dash
         out["replay"] = self.replay.status() if self.replay else {"active": False}
         out["replay_marker"] = self._replay_marker
         out["source"] = source
@@ -1212,9 +1209,13 @@ class TelemetryStore:
         except OSError:
             pass                               # best-effort, never crash the relay
 
-    def trace(self, limit=150):
+    def trace(self, limit=300):
+        """The shared engine's throttle/brake samples on the relay clock, newest last."""
         with self._lock:
-            return self._eng.trace_batch(limit)
+            if self._dash is None or self._dash_now is None:
+                return []
+            now, items = self._dash_now, self._dash.snapshot()["trace"][-limit:]
+        return [{"t": round(now + rel, 3), "throttle": thr, "brake": brk} for rel, thr, brk in items]
 
     def _save(self):
         if not self._path or self._eng._ref is None:

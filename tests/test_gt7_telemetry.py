@@ -450,7 +450,7 @@ def t_engine_trace_batch_limit():
     assert len(eng.trace_batch(limit=50)) == 50
 
 
-def t_format_metric_and_bands():
+def t_format_metric():
     snap = {"speed_mps": 50.0, "tyre_temp": (65.0, 78.0, 90.0, 99.0),
             "tyre_temp_avg": (65.0, 78.0, 90.0, 99.0), "top_speed_mps": 55.0,
             "lap": 4, "current_lap_s": 12.3, "best_s": 95.4,
@@ -458,16 +458,12 @@ def t_format_metric_and_bands():
             "time_of_day_ms": 45000000,
             "fuel": {"level": 40.0, "per_lap": 2.5, "laps_remaining": 16.0,
                      "time_remaining_s": 1600.0}}
-    out = tm.format_snapshot(snap, "metric", (70, 85, 95))
+    out = tm.format_snapshot(snap, "metric")
     assert out["speed"] == 180          # 50 m/s = 180 km/h
     assert out["units"]["speed"] == "km/h"
-    assert [t["band"] for t in out["tyres"]] == ["cold", "optimal", "hot", "critical"]
-    assert out["tyres"][0]["value"] == 65    # °C
-    assert out["delta"] == -0.42
-    assert out["has_reference"] is True
 
 
-def t_format_imperial_converts_tyres():
+def t_format_imperial_units():
     snap = {"speed_mps": 50.0, "tyre_temp": (70.0, 70.0, 70.0, 70.0),
             "tyre_temp_avg": (70.0, 70.0, 70.0, 70.0), "top_speed_mps": 50.0,
             "lap": 1, "current_lap_s": 0.0, "best_s": None,
@@ -475,10 +471,8 @@ def t_format_imperial_converts_tyres():
             "time_of_day_ms": None,
             "fuel": {"level": 10.0, "per_lap": None,
                      "laps_remaining": None, "time_remaining_s": None}}
-    out = tm.format_snapshot(snap, "imperial", (70, 85, 95))
+    out = tm.format_snapshot(snap, "imperial")
     assert out["units"]["speed"] == "mph" and out["units"]["temp"] == "°F"
-    assert out["tyres"][0]["value"] == 158     # 70°C -> 158°F
-    assert out["tyres"][0]["band"] == "optimal"  # band still computed in °C
     assert out["speed"] == 112                 # 50 m/s -> 111.8 mph -> 112
 
 
@@ -507,7 +501,7 @@ def t_engine_tyre_avg_windowed():
     assert avg_fl > 70.0, avg_fl          # window no longer contains the old 60s block fully
 
 
-def t_format_includes_top_speed_and_tyre_avg():
+def t_format_includes_top_speed():
     snap = {"speed_mps": 50.0, "tyre_temp": (70.0, 70.0, 70.0, 70.0),
             "tyre_temp_avg": (68.0, 69.0, 71.0, 72.0), "top_speed_mps": 90.0,
             "lap": 1, "current_lap_s": 0.0, "best_s": None, "delta_s": None,
@@ -515,12 +509,10 @@ def t_format_includes_top_speed_and_tyre_avg():
             "time_of_day_ms": None,
             "fuel": {"level": 10.0, "per_lap": None, "laps_remaining": None,
                      "time_remaining_s": None}}
-    out = tm.format_snapshot(snap, "metric", (70, 85, 95))
+    out = tm.format_snapshot(snap, "metric")
     assert out["top_speed"] == 324             # 90 m/s -> 324 km/h
-    assert out["tyres"][0]["avg"] == 68 and out["tyres"][0]["value"] == 70
-    imp = tm.format_snapshot(snap, "imperial", (70, 85, 95))
+    imp = tm.format_snapshot(snap, "imperial")
     assert imp["top_speed"] == 201             # 90 m/s -> 201 mph
-    assert imp["tyres"][0]["avg"] == 154       # 68 C -> 154 F
 
 
 def _feed_lap_store(st, t0, lap, *, duration, speed, dt=0.1):
@@ -538,10 +530,10 @@ def t_store_roundtrips_reference(tmp_path=None):
     st = tm.TelemetryStore(path, units="metric")
     st.update(tm.parse_packet(_packet(lap=0)), 99.0)      # mid-connect partial (discarded)
     _feed_lap_store(st, 100.0, 1, duration=10.0, speed=50.0)   # boundary lap -> reference
-    assert st.data()["has_reference"] is True
+    assert st._eng.snapshot()["has_reference"] is True
     # A new store on the same path recovers the reference lap (default reset=False):
     st2 = tm.TelemetryStore(path, units="metric")
-    assert st2.data()["has_reference"] is True
+    assert st2._eng.snapshot()["has_reference"] is True
 
 
 def t_store_reset_drops_persisted_reference():
@@ -554,7 +546,7 @@ def t_store_reset_drops_persisted_reference():
     with open(path, "w", encoding="utf-8") as fh:
         _json.dump({"time": 42.0, "samples": [[0.0, 0.0], [100.0, 42.0]]}, fh)
     st = tm.TelemetryStore(path, units="metric", reset=True)
-    assert st.data()["has_reference"] is False        # stale reference not loaded
+    assert st._eng.snapshot()["has_reference"] is False   # stale reference not loaded
     assert not os.path.exists(path)                    # and the stale file was cleared
 
 
@@ -571,13 +563,6 @@ def t_engine_samples_capped_under_flood():
     assert eng._acc.clean is False                     # flooded lap invalidated
     eng.update(tm.parse_packet(_packet(speed_mps=90.0, lap=2)), t)  # lap edge
     assert eng.snapshot()["has_reference"] is False    # the bogus lap never became a reference
-
-
-def t_band_critical_strictly_above_threshold():
-    """critical is >crit, so exactly at the threshold reads 'hot'. (#324)"""
-    assert tm._band(95.0, (70, 85, 95)) == "hot"
-    assert tm._band(95.01, (70, 85, 95)) == "critical"
-    assert tm._band(85.0, (70, 85, 95)) == "optimal"
 
 
 def t_engine_session_reset_on_lap_backwards():
@@ -698,20 +683,6 @@ def t_engine_avg_lap_none_without_laps():
     assert eng.snapshot()["avg_lap_s"] is None
 
 
-def t_format_surfaces_avg_lap():
-    snap = {"speed_mps": 0.0, "tyre_temp": (70, 70, 70, 70), "lap": 3,
-            "current_lap_s": 5.0, "best_s": 90.0, "delta_s": None, "predicted_s": None,
-            "has_reference": True, "tyre_temp_avg": (70.0, 70.0, 70.0, 70.0),
-            "top_speed_mps": 0.0, "time_of_day_ms": None, "avg_lap_s": 92.5,
-            "session_dist_m": 0.0,
-            "fuel": {"level": 40.0, "per_lap": 2.5, "laps_remaining": 16.0,
-                     "time_remaining_s": 1600.0}}
-    out = tm.format_snapshot(snap, "metric", (70, 85, 95))
-    assert out["avg_lap"] == "1:32.500"
-    snap["avg_lap_s"] = None
-    assert tm.format_snapshot(snap, "metric", (70, 85, 95))["avg_lap"] is None
-
-
 def t_gap_at_the_closing_boundary_is_not_a_pace_lap():
     eng = tm.TelemetryEngine()
     rows = []
@@ -827,13 +798,13 @@ def t_fmt_clock():
 def t_format_snapshot_time_of_day():
     eng = tm.TelemetryEngine()
     eng.update(tm.parse_packet(_packet(day_ms=45000000, speed_mps=10.0, lap=1)), 100.0)
-    out = tm.format_snapshot(eng.snapshot(), "metric", (70, 85, 95))
+    out = tm.format_snapshot(eng.snapshot(), "metric")
     assert out["time_of_day"] == "12:30:00"                       # 45000 s
 
 
 def t_format_snapshot_time_of_day_none_before_packet():
     eng = tm.TelemetryEngine()
-    out = tm.format_snapshot(eng.snapshot(), "metric", (70, 85, 95))
+    out = tm.format_snapshot(eng.snapshot(), "metric")
     assert out["time_of_day"] is None
 
 
@@ -842,17 +813,17 @@ def t_format_snapshot_steering_degrees():
     the HUD wheel (#712)."""
     eng = tm.TelemetryEngine()
     eng.update(tm.parse_packet(_ext_packet(steer_rad=0.5236, lap=1)), 100.0)
-    assert tm.format_snapshot(eng.snapshot(), "metric", (70, 85, 95))["steer_deg"] == 30.0
+    assert tm.format_snapshot(eng.snapshot(), "metric")["steer_deg"] == 30.0
     eng.update(tm.parse_packet(_ext_packet(steer_rad=-1.5708, lap=1)), 100.1)
-    assert tm.format_snapshot(eng.snapshot(), "metric", (70, 85, 95))["steer_deg"] == -90.0
+    assert tm.format_snapshot(eng.snapshot(), "metric")["steer_deg"] == -90.0
 
 
 def t_format_snapshot_steering_none_on_base_packets():
     """A base 'A' stream has no steering: the HUD hides the wheel."""
     eng = tm.TelemetryEngine()
-    assert tm.format_snapshot(eng.snapshot(), "metric", (70, 85, 95))["steer_deg"] is None
+    assert tm.format_snapshot(eng.snapshot(), "metric")["steer_deg"] is None
     eng.update(tm.parse_packet(_packet(lap=1)), 100.0)
-    assert tm.format_snapshot(eng.snapshot(), "metric", (70, 85, 95))["steer_deg"] is None
+    assert tm.format_snapshot(eng.snapshot(), "metric")["steer_deg"] is None
 
 
 def t_format_snapshot_steering_non_finite_is_none():
@@ -861,7 +832,7 @@ def t_format_snapshot_steering_non_finite_is_none():
     eng = tm.TelemetryEngine()
     for bad in (float("nan"), float("inf"), float("-inf")):
         eng.update(tm.parse_packet(_ext_packet(steer_rad=bad, lap=1)), 100.0)
-        assert tm.format_snapshot(eng.snapshot(), "metric", (70, 85, 95))["steer_deg"] is None
+        assert tm.format_snapshot(eng.snapshot(), "metric")["steer_deg"] is None
 
 
 _BAD = (float("nan"), float("inf"), float("-inf"))
@@ -920,36 +891,6 @@ def t_store_data_is_strict_json_after_non_finite_packets():
 
 def _f32(x):
     return struct.unpack("<f", struct.pack("<f", x))[0]
-
-def t_format_surfaces_fuel_per_lap_and_delta_dir():
-    snap = {"speed_mps": 0.0, "tyre_temp": (70.0, 70.0, 70.0, 70.0),
-            "tyre_temp_avg": (70.0, 70.0, 70.0, 70.0), "top_speed_mps": 0.0,
-            "lap": 1, "current_lap_s": 0.0, "best_s": 90.0,
-            "delta_s": 0.5, "predicted_s": 90.5, "has_reference": True,
-            "time_of_day_ms": None, "delta_dir": "up",
-            "fuel": {"level": 40.0, "per_lap": 2.5, "laps_remaining": 16.0,
-                     "time_remaining_s": 1600.0}}
-    out = tm.format_snapshot(snap, "metric", (70, 85, 95))
-    assert out["fuel"]["per_lap"] == 2.5
-    assert out["delta_dir"] == "up"
-    imp = tm.format_snapshot(snap, "imperial", (70, 85, 95))
-    assert imp["fuel"]["per_lap"] == 0.7        # 2.5 L -> 0.66 gal -> 0.7
-    assert imp["delta_dir"] == "up"
-
-
-def t_format_delta_dir_and_per_lap_default_none():
-    """format_snapshot tolerates a snapshot with no delta_dir and null per_lap."""
-    snap = {"speed_mps": 0.0, "tyre_temp": (70.0, 70.0, 70.0, 70.0),
-            "tyre_temp_avg": (70.0, 70.0, 70.0, 70.0), "top_speed_mps": 0.0,
-            "lap": 1, "current_lap_s": 0.0, "best_s": None,
-            "delta_s": None, "predicted_s": None, "has_reference": False,
-            "time_of_day_ms": None,
-            "fuel": {"level": 10.0, "per_lap": None, "laps_remaining": None,
-                     "time_remaining_s": None}}
-    out = tm.format_snapshot(snap, "metric", (70, 85, 95))
-    assert out["delta_dir"] is None
-    assert out["fuel"]["per_lap"] is None
-
 
 def t_store_source_roundtrip():
     store = tm.TelemetryStore()
@@ -1026,9 +967,9 @@ def t_format_surfaces_session_distance():
             "session_dist_m": 2500.0,
             "fuel": {"level": 10.0, "per_lap": None, "laps_remaining": None,
                      "time_remaining_s": None}}
-    out = tm.format_snapshot(snap, "metric", (70, 85, 95))
+    out = tm.format_snapshot(snap, "metric")
     assert out["session_distance"] == 2.5 and out["units"]["distance"] == "km"
-    imp = tm.format_snapshot(snap, "imperial", (70, 85, 95))
+    imp = tm.format_snapshot(snap, "imperial")
     assert abs(imp["session_distance"] - 1.6) < 0.1 and imp["units"]["distance"] == "mi"
 
 
@@ -1517,19 +1458,6 @@ def t_engine_gt7_lap_time_window_and_unchanged_value():
     assert eng.snapshot()["best_s"] == relay, "an unchanged GT7 value was taken as the new lap time"
     _official(eng, t, 2, 9876, after=tm.GT7_TIME_WINDOW_S + 0.5)
     assert eng.snapshot()["best_s"] == relay, "a GT7 value after the window was assigned to the closed lap"
-
-
-def t_format_band_follows_displayed_value():
-    snap = {"speed_mps": 0.0, "tyre_temp": (69.6, 69.4, 85.4, 95.4),
-            "tyre_temp_avg": (69.6, 69.4, 85.4, 95.4), "top_speed_mps": 0.0,
-            "lap": 1, "current_lap_s": 0.0, "best_s": None, "delta_s": None,
-            "predicted_s": None, "has_reference": False, "time_of_day_ms": None,
-            "fuel": {"level": 1.0, "per_lap": None, "laps_remaining": None, "time_remaining_s": None}}
-    out = tm.format_snapshot(snap, "metric", (70, 85, 95))
-    assert [(t["value"], t["band"]) for t in out["tyres"]] == [
-        (70, "optimal"), (69, "cold"), (85, "optimal"), (95, "hot")], out["tyres"]
-    out = tm.format_snapshot(dict(snap, tyre_temp=(69.6, 70.0, 70.0, 70.0)), "imperial", (70, 85, 95))
-    assert [(t["value"], t["band"]) for t in out["tyres"]][:2] == [(157, "cold"), (158, "optimal")], out["tyres"]
 
 
 def t_engine_lap_log_can_be_silenced():

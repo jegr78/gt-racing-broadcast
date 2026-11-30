@@ -7,12 +7,14 @@ Run: python3 tests/test_hud_telemetry.py (--print lists the current values)
 """
 import importlib.util
 import json
+import math
 import os
 import struct
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
+sys.path.insert(0, HERE)
 
 
 def _load(name, rel):
@@ -23,6 +25,7 @@ def _load(name, rel):
 
 
 tm = _load("gt7_telemetry", ("src", "scripts", "gt7_telemetry.py"))
+de = _load("gt7_dash_engine", ("src", "scripts", "gt7_dash_engine.py"))
 
 HZ = 20
 TRACK_M = 4500.0
@@ -88,37 +91,43 @@ class Drive(object):
         self.line(seconds + gt7_offset)
 
 
-def _lap_s(text):
-    if text is None:
-        return None
-    m, _, s = text.rpartition(":")
-    return round((int(m) * 60 if m else 0) + float(s), 3)
+def _js_round(v, digits=0):
+    """JavaScript's Math.round / toFixed rounding, half away from zero for positives."""
+    scale = 10 ** digits
+    return math.floor(v * scale + 0.5) / scale if digits else int(math.floor(v + 0.5))
 
 
 def shown(store):
-    """What the HUD telemetry block shows, as numbers and band names."""
+    """What the HUD telemetry block shows, as numbers and band names (hud.html's pollData)."""
     d = store.data()
     json.dumps(d, allow_nan=False)
-    f = d["fuel"]
-    has_ref = bool(d["has_reference"] and d["delta"] is not None)
+    s = d["dash"]
+    f = s["fuel"]
+    imperial = d["units"]["temp"] == "°F"
+    temp = (lambda c: _js_round(c * 9 / 5 + 32)) if imperial else _js_round
+    vol = (lambda v: _js_round(v * 0.264172, 1)) if d["units"]["fuel"] == "gal" else (lambda v: _js_round(v, 1))
+    has_ref = s["delta_s"] is not None
+
+    def opt(v, fn):
+        return None if v is None else fn(v)
     return {
-        "tyres": [t["value"] for t in d["tyres"]],
-        "tyre_avg": [t["avg"] for t in d["tyres"]],
-        "bands": [t["band"] for t in d["tyres"]],
-        "delta": d["delta"] if has_ref else None,
-        "trend": d["delta_dir"] if has_ref else None,
-        "predicted": _lap_s(d["predicted"]) if has_ref else None,
-        "avg_lap": _lap_s(d["avg_lap"]),
-        "fuel": f["level"],
-        "per_lap": f["per_lap"],
-        "laps_left": f["laps_remaining"],
-        "time_left": _lap_s(f["time_remaining"]),
+        "tyres": [temp(t) for t in s["tyre_now"]],
+        "tyre_avg": [temp(t) for t in s["tyre_avg"]],
+        "bands": s["tyre_band_now"],
+        "delta": _js_round(s["delta_s"], 2) if has_ref else None,
+        "trend": s["delta_trend"] if has_ref else None,
+        "predicted": opt(s["predicted_s"], lambda v: round(v, 3)),
+        "avg_lap": opt(s["avg_s"], lambda v: round(v, 3)),
+        "fuel": vol(f["level"]),
+        "per_lap": opt(f["per_lap"], vol),
+        "laps_left": opt(f["laps_left"], lambda v: _js_round(v, 1)),
+        "time_left": opt(f["time_left_s"], lambda v: round(v, 3)),
     }
 
 
 def trace_tail(store):
     """How many trace samples /telemetry/trace returns, their span and the newest one."""
-    samples = store.trace(150)
+    samples = store.trace()
     if not samples:
         return None
     last = samples[-1]
@@ -129,7 +138,7 @@ def trace_tail(store):
 def _session():
     """Mid-lap join, clean laps, a pit stop in the lap's second half, the out lap
     after it, a slow lap, a paused lap and two clean laps."""
-    st = tm.TelemetryStore(units="metric", thresholds=(70, 85, 95))
+    st = tm.TelemetryStore(units="metric", thresholds=(70, 85, 95), dash=de)
     car = Drive(st)
     marks = {}
     car.run(30.0, 50.0, 0.03)
@@ -171,7 +180,7 @@ def _session():
 
 def _imperial():
     """Imperial units and league tyre thresholds."""
-    st = tm.TelemetryStore(units="imperial", thresholds=(60, 80, 90))
+    st = tm.TelemetryStore(units="imperial", thresholds=(60, 80, 90), dash=de)
     car = Drive(st)
     car.tyres = (59.8, 70.0, 80.2, 90.4)
     car.run(10.0, 50.0, 0.03)
@@ -184,7 +193,7 @@ def _imperial():
 
 def _short_lap_and_car_change():
     """A lap counter blip two seconds after the line, then another car."""
-    st = tm.TelemetryStore(units="metric", thresholds=(70, 85, 95))
+    st = tm.TelemetryStore(units="metric", thresholds=(70, 85, 95), dash=de)
     car = Drive(st)
     marks = {}
     car.run(10.0, 50.0, 0.03)
@@ -209,14 +218,14 @@ def _all_marks():
 
 
 EXPECTED = {
-    "after two clean laps": {"tyres": [80, 80, 80, 80], "tyre_avg": [80, 80, 80, 80], "bands": ["optimal", "optimal", "optimal", "optimal"], "delta": 0.0, "trend": "flat", "predicted": 90.05, "avg_lap": 91.05, "fuel": 72.8, "per_lap": 3.1, "laps_left": 23.5, "time_left": 2137.719},
-    "mid lap, faster than the reference": {"tyres": [88, 86, 84, 82], "tyre_avg": [88, 86, 84, 82], "bands": ["hot", "hot", "optimal", "optimal"], "delta": -1.2, "trend": "down", "predicted": 88.85, "avg_lap": 91.05, "fuel": 71.9, "per_lap": 3.1, "laps_left": 23.2, "time_left": 2111.285},
-    "after a slow lap": {"tyres": [88, 86, 84, 82], "tyre_avg": [88, 86, 84, 82], "bands": ["hot", "hot", "optimal", "optimal"], "delta": 0.0, "trend": "flat", "predicted": 88.851, "avg_lap": 95.25, "fuel": 66.7, "per_lap": 3.1, "laps_left": 21.8, "time_left": 2072.689},
-    "after the pit lap and the out lap": {"tyres": [88, 86, 84, 82], "tyre_avg": [88, 86, 84, 82], "bands": ["hot", "hot", "optimal", "optimal"], "delta": 0.0, "trend": "flat", "predicted": 88.851, "avg_lap": 94.61, "fuel": 80.7, "per_lap": 3.1, "laps_left": 26.4, "time_left": 2501.563},
-    "end, losing time": {"tyres": [70, 95, 85, 60], "tyre_avg": [79, 91, 85, 71], "bands": ["optimal", "hot", "optimal", "cold"], "delta": 1.6, "trend": "up", "predicted": 90.45, "avg_lap": 93.307, "fuel": 70.8, "per_lap": 3.0, "laps_left": 23.3, "time_left": 2174.364},
-    "trace": [150, 7.45, 1925.25, 1.0, 0.0],
-    "imperial, league thresholds": {"tyres": [140, 158, 176, 195], "tyre_avg": [140, 158, 176, 195], "bands": ["optimal", "optimal", "optimal", "critical"], "delta": 0.0, "trend": "flat", "predicted": 90.05, "avg_lap": 90.55, "fuel": 19.3, "per_lap": 0.8, "laps_left": 24.4, "time_left": 2206.5},
-    "after a 2 s lap": {"tyres": [80, 80, 80, 80], "tyre_avg": [80, 80, 80, 80], "bands": ["optimal", "optimal", "optimal", "optimal"], "delta": 0.0, "trend": "flat", "predicted": 90.05, "avg_lap": 90.55, "fuel": 72.7, "per_lap": 3.0, "laps_left": 24.2, "time_left": 2195.634},
+    "after two clean laps": {"tyres": [80, 80, 80, 80], "tyre_avg": [80, 80, 80, 80], "bands": ["optimal", "optimal", "optimal", "optimal"], "delta": 0.0, "trend": "flat", "predicted": 90.048, "avg_lap": 91.05, "fuel": 72.8, "per_lap": 3.1, "laps_left": 23.5, "time_left": 2137.719},
+    "mid lap, faster than the reference": {"tyres": [88, 86, 84, 82], "tyre_avg": [88, 86, 84, 82], "bands": ["hot", "hot", "optimal", "optimal"], "delta": -1.22, "trend": "down", "predicted": 88.83, "avg_lap": 91.05, "fuel": 71.9, "per_lap": 3.1, "laps_left": 23.2, "time_left": 2111.285},
+    "after a slow lap": {"tyres": [88, 86, 84, 82], "tyre_avg": [88, 86, 84, 82], "bands": ["hot", "hot", "optimal", "optimal"], "delta": 0.0, "trend": "flat", "predicted": 88.848, "avg_lap": 90.317, "fuel": 66.7, "per_lap": 3.0, "laps_left": 22.6, "time_left": 2039.385},
+    "after the pit lap and the out lap": {"tyres": [88, 86, 84, 82], "tyre_avg": [88, 86, 84, 82], "bands": ["hot", "hot", "optimal", "optimal"], "delta": 0.0, "trend": "flat", "predicted": 88.848, "avg_lap": 90.317, "fuel": 80.7, "per_lap": 3.0, "laps_left": 27.3, "time_left": 2467.33},
+    "end, losing time": {"tyres": [70, 95, 85, 60], "tyre_avg": [79, 91, 85, 71], "bands": ["cold", "critical", "hot", "cold"], "delta": 1.58, "trend": "up", "predicted": 90.426, "avg_lap": 90.21, "fuel": 70.8, "per_lap": 3.0, "laps_left": 23.8, "time_left": 2148.086},
+    "trace": [101, 5.0, 1925.25, 1.0, 0.0],
+    "imperial, league thresholds": {"tyres": [140, 158, 176, 195], "tyre_avg": [140, 158, 176, 195], "bands": ["cold", "optimal", "hot", "critical"], "delta": -0.01, "trend": "flat", "predicted": 90.039, "avg_lap": 90.55, "fuel": 19.3, "per_lap": 0.8, "laps_left": 24.4, "time_left": 2206.5},
+    "after a 2 s lap": {"tyres": [80, 80, 80, 80], "tyre_avg": [80, 80, 80, 80], "bands": ["optimal", "optimal", "optimal", "optimal"], "delta": -0.02, "trend": "flat", "predicted": 90.033, "avg_lap": 90.55, "fuel": 72.7, "per_lap": 3.0, "laps_left": 24.2, "time_left": 2195.634},
     "after a car change": {"tyres": [80, 80, 80, 80], "tyre_avg": [80, 80, 80, 80], "bands": ["optimal", "optimal", "optimal", "optimal"], "delta": None, "trend": None, "predicted": None, "avg_lap": None, "fuel": 71.8, "per_lap": None, "laps_left": None, "time_left": None},
 }
 
@@ -226,6 +235,81 @@ def t_hud_values_over_a_session():
     assert set(marks) == set(EXPECTED), sorted(marks)
     for name, want in EXPECTED.items():
         assert marks[name] == want, "%s: %r != %r" % (name, marks[name], want)
+
+
+def t_non_finite_floats_keep_the_payload_strict_json():
+    st = tm.TelemetryStore(dash=de)
+    car = Drive(st)
+    car.run(1.0, 50.0)
+    nan = float("nan")
+    car.tyres = (nan, float("inf"), 80.0, nan)
+    car.fuel = nan
+    car.run(1.0, nan)
+    json.dumps(st.data(), allow_nan=False)
+    json.dumps(st.trace(), allow_nan=False)
+    assert st.data()["dash"]["tyre_now"][2] == 80.0, "a finite reading still shows"
+
+
+def t_without_the_shared_engine_the_hud_values_are_absent():
+    st = tm.TelemetryStore()
+    Drive(st).run(1.0, 50.0)
+    assert st.data()["dash"] is None and st.trace() == [], "no shared engine, no HUD values"
+
+
+def t_a_replay_start_clears_the_hud_values():
+    st = tm.TelemetryStore(dash=de)
+    car = Drive(st)
+    car.run(10.0, 50.0)
+    car.line(91.0)
+    car.lap_of(90.0)
+    car.run(4.0, 50.0)
+    assert st.data()["dash"]["ref_s"] is not None
+    st.reset_analysis({"active": True})
+    assert st.data()["dash"]["ref_s"] is None and st.trace() == [], "the replay starts from nothing"
+
+
+def t_trace_times_are_the_relay_clock():
+    st = tm.TelemetryStore(dash=de)
+    car = Drive(st)
+    car.run(8.0, 50.0)
+    samples = st.trace()
+    times = [s["t"] for s in samples]
+    assert times == sorted(set(times)), "strictly increasing, so the HUD never redraws a sample"
+    assert times[-1] == round(car.now() - 1.0 / HZ, 3), "the newest sample is the last packet's time"
+    assert times[-1] - times[0] <= 5.0, "five seconds, the HUD's window"
+
+
+def _hud():
+    with open(os.path.join(ROOT, "src", "obs", "hud.html"), encoding="utf-8") as fh:
+        return fh.read()
+
+
+def t_the_relay_serves_the_shared_widgets_to_the_hud():
+    import test_console_gate as gate
+    srv = gate._serve()
+    try:
+        code, body = gate._get(srv.server_address[1], "/telemetry-widgets.js")
+    finally:
+        srv.shutdown()
+    assert code == 200 and "TelemetryWidgets" in body, (code, body[:200])
+    assert '<script src="/telemetry-widgets.js"></script>' in _hud(), "the HUD loads the shared widgets"
+
+
+def t_the_hud_renders_the_shared_values_with_the_shared_formatters():
+    html = _hud()
+    poll = html[html.index("async function pollData"):html.index("async function pollTrace")]
+    assert "d.dash" in poll, "the HUD reads the shared engine's values"
+    for call in ("TW.temp(", "TW.delta(", "TW.lapTime(s.predicted_s)", "TW.lapTime(s.avg_s)"):
+        assert call in poll, "the HUD formats with the shared widgets: " + call
+    for legacy in ("d.tyres", "d.delta", "d.predicted", "d.avg_lap", "d.has_reference", "d.fuel"):
+        assert legacy not in poll, "no value from the relay's own lap engine: " + legacy
+
+
+def t_the_hud_keeps_its_overlay_hooks():
+    html = _hud()
+    for hook in ('class="tw" data-w="fl"', 'class="ta" data-a="rr"', 'id="tele-delta-val"',
+                 'id="tele-delta-arrow"', ".tw[data-band=\"critical\"]"):
+        assert hook in html, "league overlay CSS targets " + hook
 
 
 if __name__ == "__main__":

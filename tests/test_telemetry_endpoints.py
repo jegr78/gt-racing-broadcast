@@ -22,10 +22,10 @@ _obs_guard.install(m)
 
 
 def t_telemetry_data_shape():
-    store = m.gt7_telemetry.TelemetryStore(None, units="metric")
+    store = m.gt7_telemetry.TelemetryStore(None, units="metric", dash=m.gt7_dash_engine)
     payload = store.data()
-    assert set(payload) >= {"speed", "tyres", "fuel", "units", "has_reference"}
-    assert len(payload["tyres"]) == 4
+    assert set(payload) >= {"speed", "units", "dash"}
+    assert len(payload["dash"]["tyre_now"]) == 4 and "fuel" in payload["dash"]
 
 
 def t_telemetry_trace_shape():
@@ -73,15 +73,15 @@ def t_route_data_404_without_store():
 
 
 def t_route_data_and_trace_200_with_store():
-    store = m.gt7_telemetry.TelemetryStore(None, units="metric")
+    store = m.gt7_telemetry.TelemetryStore(None, units="metric", dash=m.gt7_dash_engine)
     srv, get = _serve(store)
     try:
         import json
         s1, _, b1 = get("/telemetry/data")
         assert s1 == 200, s1
         d = json.loads(b1)
-        assert {"speed", "tyres", "fuel", "units", "has_reference"} <= set(d)
-        assert len(d["tyres"]) == 4
+        assert {"speed", "units", "dash"} <= set(d)
+        assert len(d["dash"]["tyre_now"]) == 4
         s2, _, b2 = get("/telemetry/trace")
         assert s2 == 200, s2
         assert "samples" in json.loads(b2)
@@ -260,7 +260,7 @@ def t_telemetry_loop_requests_extended_format_and_switches_once():
             clock[0] += 1.0                   # a recv timeout: the stream is quiet
             raise _socket.timeout()
 
-    store = m.gt7_telemetry.TelemetryStore(None)
+    store = m.gt7_telemetry.TelemetryStore(None, dash=m.gt7_dash_engine)
     real = m.socket.socket
     m.socket.socket = FakeSock
     try:

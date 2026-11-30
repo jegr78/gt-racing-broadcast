@@ -356,6 +356,7 @@
   <div id="clock" class="el white" data-edit="Clock" data-edit-kind="text"></div>
 
 <script src="/overlay-fit.js" data-fit-live></script>
+<script src="/telemetry-widgets.js"></script>
 <script>
   const POLL_MS = 2500;
   const TIMER_POLL_MS = 2000, TIMER_TICK_MS = 250;
@@ -477,45 +478,49 @@
         document.getElementById("tele-replay").hidden = !(d.replay?.active && d.replay_marker !== false);
         alive = true; tele.style.display = "";
         tele.classList.toggle("tele-off", d.visible === false);
+        // The shared dashboard engine's values (d.dash), formatted by the shared widgets.
+        const TW = window.TelemetryWidgets, s = d.dash || {}, f = s.fuel || {};
+        const num = (v) => typeof v === "number" && isFinite(v);
+        const unit = d.units.temp === "°F" ? "f" : "c";
+        const vol = (l) => (d.units.fuel === "gal" ? l * 0.264172 : l).toFixed(1);
         const wheels = ["fl", "fr", "rl", "rr"];
-        d.tyres.forEach((t, i) => {
-          const el = tele.querySelector('[data-w="' + wheels[i] + '"]');
-          el.setAttribute("data-band", t.band);
-          const av = el.querySelector('[data-a="' + wheels[i] + '"]');
-          el.childNodes[0].nodeValue = t.value + d.units.temp;
-          if (av) av.textContent = (t.avg != null ? " ø" + t.avg : "");
+        wheels.forEach((w, i) => {
+          const el = tele.querySelector('[data-w="' + w + '"]');
+          const now = (s.tyre_now || [])[i], avg = (s.tyre_avg || [])[i];
+          el.setAttribute("data-band", (s.tyre_band_now || [])[i] || "");
+          el.childNodes[0].nodeValue = num(now) ? TW.temp(now, unit) + d.units.temp : "--";
+          el.querySelector('[data-a="' + w + '"]').textContent = num(avg) ? " ø" + TW.temp(avg, unit) : "";
         });
         const delta = document.getElementById("tele-delta");
         const dArrow = document.getElementById("tele-delta-arrow");
         const dVal = document.getElementById("tele-delta-val");
         const pred = document.getElementById("tele-pred");
-        if (d.has_reference && d.delta !== null) {
+        if (num(s.delta_s)) {
           delta.style.display = ""; pred.style.display = "";
-          dVal.textContent = (d.delta >= 0 ? "+" : "") + d.delta.toFixed(2) + "s";
-          dVal.style.color = d.delta < 0 ? "#3ce07f" : "#ff5d5d";   // sign = ahead/behind
-          if (d.delta_dir === "up") {
+          dVal.textContent = TW.delta(s.delta_s) + "s";
+          dVal.style.color = s.delta_s < -0.005 ? "#3ce07f" : "#ff5d5d";   // sign = ahead/behind
+          if (s.delta_trend === "up") {
             dArrow.textContent = "▲ ";        // gap growing -> losing now
             dArrow.style.color = "#ff5d5d";
-          } else if (d.delta_dir === "down") {
+          } else if (s.delta_trend === "down") {
             dArrow.textContent = "▼ ";        // gap shrinking -> gaining now
             dArrow.style.color = "#3ce07f";
           } else {
             dArrow.textContent = "";               // flat / unknown: no arrow
             dArrow.style.color = "";
           }
-          pred.textContent = d.predicted || "--";
+          pred.textContent = TW.lapTime(s.predicted_s);
         } else {
           delta.style.display = "none"; pred.style.display = "none";
         }
-        const f = d.fuel;
         document.getElementById("tele-fuel").textContent =
-          f.level + d.units.fuel +
-          (f.per_lap !== null && f.per_lap !== undefined ? " · " + f.per_lap + "/lap" : "") +
-          (f.laps_remaining !== null ? " · " + f.laps_remaining + " laps" : "") +
-          (f.time_remaining ? " · " + f.time_remaining : "");
+          (num(f.level) ? vol(f.level) : "--") + d.units.fuel +
+          (num(f.per_lap) ? " · " + vol(f.per_lap) + "/lap" : "") +
+          (num(f.laps_left) ? " · " + f.laps_left.toFixed(1) + " laps" : "") +
+          (num(f.time_left_s) ? " · " + TW.lapTime(f.time_left_s) : "");
         const avg = document.getElementById("tele-avg");
-        if (d.avg_lap) {
-          avg.style.display = ""; avg.textContent = d.avg_lap;
+        if (num(s.avg_s)) {
+          avg.style.display = ""; avg.textContent = TW.lapTime(s.avg_s);
         } else {
           avg.style.display = "none";
         }

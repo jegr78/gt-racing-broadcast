@@ -84,7 +84,7 @@ class Fixture(Base):
             self.live.api = api.Service(self.live)
             self.live_path = path
             self.feed_live = lambda: (self.live.refresh_enabled(), feed(self.live, self.live_path))
-            telemetry = gate.m.gt7_telemetry.TelemetryStore(engineer=self.live)
+            telemetry = gate.m.gt7_telemetry.TelemetryStore(engineer=self.live, dash=gate.m.gt7_dash_engine)
         self.telemetry = telemetry
         self.console_access = self.access()
         handler=m.make_handler(relay, panel_path=str(Path(gate.ROOT)/"src/director/director-panel.html"),
