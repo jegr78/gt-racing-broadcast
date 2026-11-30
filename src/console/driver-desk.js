@@ -244,7 +244,7 @@
   // The whole order with `a` and `b` exchanged; unchanged for an unknown car or the same car twice.
   function swapOrder(order, a, b) {
     var out = (order || []).slice(), i = out.indexOf(a), j = out.indexOf(b);
-    if (a === b || i < 0 || j < 0) return out;
+    if (i < 0 || j < 0) return out;
     out[i] = b;
     out[j] = a;
     return out;
