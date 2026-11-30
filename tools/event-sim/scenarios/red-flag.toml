@@ -1,10 +1,15 @@
-# Red flag: three stints in three lobbies, one commentator each. In stint 2 Race Control
-# raises the full RED FLAG on its desk: the Standby Cover hides the feed, the HUD banner
-# reads the red flag and the race freezes. The cars meet in a restart lobby in the box,
-# Race Control releases the restart (staggered release) and the cars leave in the frozen order,
-# each about its frozen gap behind the leader. Stint 3 then runs to the finish.
-description = "Red flag in stint 2, restart lobby, staggered release: order and gaps kept."
-max_minutes = 14
+# Red flag: three stints in three lobbies, one commentator each. Stint 2 holds three red flags.
+# 1. A lobby crash. One car dropped before it and Race Control confirmed its DC. Race Control
+#    picks a restart point, swaps the DC car in the restart order, and the producer restarts
+#    the relay under the flag: grid, point, order and the red flag event come back. The cars
+#    rejoin in a restart lobby.
+# 2. No lobby crash: every car keeps sending. The press asks new crash or same restart, Race
+#    Control answers new crash, the cars meet in the box of a new session and leave in the
+#    frozen order, each about its frozen gap behind the leader.
+# 3. The same restart again: the crash's grid holds and its red flag event counts one repeat.
+# Stint 3 then runs to the finish.
+description = "Three red flags in stint 2: restart point, hand order, relay restart, new crash and the same restart again."
+max_minutes = 22
 
 [event]
 stints = 3
@@ -175,18 +180,61 @@ args = { path = "/drivers/race" }
 expect = ["race.lap.leader >= 5", "pluck(race.entries, 'gap_s')[3] > 0"]
 timeout = "3m"
 
-# The race right before the flag: its order and gaps are what the keep restart keeps.
+
+# Red flag 1, a lobby crash. The last car drops on its own first and Race Control confirms
+# its DC, so it is a DC before the red flag.
 [[step]]
-id = "before_red"
+id = "dc_drop"
 at = "after:stint2_gaps"
+role = "drivers"
+do = "drop"
+args = { entry = "${stint2_gaps.entries.3.entry}" }
+expect = ["row(race.entries, 'entry', result('stint2_gaps').entries[3].entry).status == 'no_data'"]
+timeout = "20s"
+
+[[step]]
+id = "dc_confirm"
+at = "after:dc_drop+3s"
+role = "race_control"
+do = "confirm_dc"
+args = { entry = "${stint2_gaps.entries.3.entry}" }
+expect = ["row(race.entries, 'entry', result('stint2_gaps').entries[3].entry).status == 'dc'"]
+timeout = "15s"
+
+# A recorded moment before the crash, the restart point Race Control picks below.
+[[step]]
+id = "pick_moment"
+at = "after:dc_confirm+2s"
 role = "api"
 do = "get"
-args = { path = "/drivers/race" }
-expect = ["pluck(result('before_red').entries, 'gap_s')[3] > 0"]
+args = { path = "/drivers/race/recording" }
+expect = ["result('pick_moment').span[1] > 0"]
+
+# The lobby crashes: every other sender stops.
+[[step]]
+id = "crash_1"
+at = "after:pick_moment+3s"
+role = "drivers"
+do = "drop"
+args = { entry = "${stint2_gaps.entries.0.entry}" }
+
+[[step]]
+id = "crash_2"
+at = "after:crash_1"
+role = "drivers"
+do = "drop"
+args = { entry = "${stint2_gaps.entries.1.entry}" }
+
+[[step]]
+id = "crash_3"
+at = "after:crash_2"
+role = "drivers"
+do = "drop"
+args = { entry = "${stint2_gaps.entries.2.entry}" }
 
 [[step]]
 id = "red_flag"
-at = "after:before_red"
+at = "after:crash_3+2s"
 role = "race_control"
 do = "red_flag"
 expect = ["result('red_flag').status == 'RED FLAG: banner, cover and race held'",
@@ -195,8 +243,7 @@ expect = ["result('red_flag').status == 'RED FLAG: banner, cover and race held'"
           "'comms2' not in obs.program_channels"]
 timeout = "20s"
 
-# The race as it froze, the desk keeping each frozen gap: cars more than 0.2 s apart before the flag
-# keep their order, level ones may swap before the freeze, so the exact order is soft.
+# The restart grid: every car, the confirmed DC car last as it ran, with its DC flag.
 [[step]]
 id = "frozen"
 at = "after:red_flag+3s"
@@ -204,13 +251,198 @@ role = "api"
 do = "get"
 args = { path = "/drivers/race" }
 expect = ["result('frozen').red_flag",
-          "sorted(pluck(result('frozen').entries, 'entry')) == sorted(pluck(result('before_red').entries, 'entry'))",
-          "swaps(result('before_red').entries, result('frozen').entries, 'gap_s', 0.2) == []"]
-soft = ["pluck(result('frozen').entries, 'entry') == pluck(result('before_red').entries, 'entry')"]
+          "len(result('frozen').restart.places) == 4",
+          "result('frozen').restart.places[3].entry == result('stint2_gaps').entries[3].entry",
+          "pluck(result('frozen').restart.places, 'dc') == [False, False, False, True]",
+          "result('frozen').restart.point == None"]
+shot = { name = "restart-grid", role = "race_control" }
+
+# One red flag event for the crash; the confirmed DC stays its own event.
+[[step]]
+id = "flag_event"
+at = "after:frozen"
+role = "api"
+do = "get"
+args = { path = "/drivers/race/recording" }
+expect = ["row(result('flag_event').events, 'kind', 'red_flag').crash == result('frozen').restart.crash",
+          "row(result('flag_event').events, 'kind', 'red_flag').released_at == None",
+          "row(result('flag_event').events, 'entry', result('stint2_gaps').entries[3].entry).state == 'confirmed'"]
+timeout = "10s"
+
+# Race Control picks the restart point: every held car goes back to that moment.
+[[step]]
+id = "pick"
+at = "after:flag_event"
+role = "api"
+do = "post"
+args = { path = "/console/race-control/drivers/race/restart-point", as = "Sim Race Control", json = { time = "${pick_moment.span.1}", crash = "${frozen.restart.crash}" } }
+expect = ["result('pick').race.restart.point_wall - result('pick_moment').span[1] < 0.5",
+          "result('pick').race.restart.point_wall - result('pick_moment').span[1] > -0.5",
+          "result('pick').race.restart.point_by != None",
+          "result('pick').race.restart.places[3].dc"]
+
+# Race Control swaps the DC car with the car ahead; the table follows the hand order.
+[[step]]
+id = "swap"
+at = "after:pick"
+role = "api"
+do = "post"
+args = { path = "/console/race-control/drivers/race/restart-order", as = "Sim Race Control", json = { order = ["${pick.race.restart.places.0.entry}", "${pick.race.restart.places.1.entry}", "${pick.race.restart.places.3.entry}", "${pick.race.restart.places.2.entry}"], rev = "${pick.race.restart.rev}" } }
+expect = ["result('swap').race.restart.places[2].entry == result('pick').race.restart.places[3].entry",
+          "result('swap').race.restart.places[2].dc",
+          "pluck(race.entries, 'entry')[2] == result('pick').race.restart.places[3].entry"]
+timeout = "10s"
+shot = { name = "restart-order", role = "race_control" }
+
+# The producer restarts the relay under the red flag: the crash comes back as it was.
+[[step]]
+id = "relay_restart"
+at = "after:swap"
+role = "producer"
+do = "relay_restart"
+expect = ["relay.up"]
+timeout = "60s"
 
 [[step]]
+id = "restored"
+at = "after:relay_restart"
+role = "api"
+do = "get"
+args = { path = "/drivers/race" }
+expect = ["race.red_flag",
+          "race.restart.crash == result('swap').race.restart.crash",
+          "race.restart.rev == result('swap').race.restart.rev",
+          "race.restart.point_by == result('swap').race.restart.point_by",
+          "race.restart.point_wall - result('swap').race.restart.point_wall < 0.01",
+          "race.restart.point_wall - result('swap').race.restart.point_wall > -0.01",
+          "pluck(race.restart.places, 'entry') == pluck(result('swap').race.restart.places, 'entry')",
+          "pluck(race.restart.places, 'dc') == pluck(result('swap').race.restart.places, 'dc')",
+          "pluck(race.restart.places, 'delay_s') == pluck(result('swap').race.restart.places, 'delay_s')",
+          "pluck(race.restart.places, 'laps') == pluck(result('swap').race.restart.places, 'laps')"]
+timeout = "60s"
+
+# Still one open red flag event, and no held car raised a DC suspicion since.
+[[step]]
+id = "restored_event"
+at = "after:restored+8s"
+role = "api"
+do = "get"
+args = { path = "/drivers/race/recording" }
+expect = ["result('restored_event').events[0].kind == 'red_flag'",
+          "result('restored_event').events[0].id == row(result('flag_event').events, 'kind', 'red_flag').id",
+          "result('restored_event').events[0].released_at == None"]
+timeout = "10s"
+
+# The drivers join the restart lobby in Race Control's order, each leaving its box 20 s later.
+[[step]]
+id = "rejoin_1"
+at = "after:restored_event"
+role = "drivers"
+do = "rejoin"
+args = { entry = "${swap.race.restart.places.0.entry}", seconds = 20 }
+
+[[step]]
+id = "rejoin_2"
+at = "after:rejoin_1+2s"
+role = "drivers"
+do = "rejoin"
+args = { entry = "${swap.race.restart.places.1.entry}", seconds = 20 }
+
+[[step]]
+id = "rejoin_3"
+at = "after:rejoin_2+2s"
+role = "drivers"
+do = "rejoin"
+args = { entry = "${swap.race.restart.places.2.entry}", seconds = 20 }
+
+[[step]]
+id = "rejoin_4"
+at = "after:rejoin_3+2s"
+role = "drivers"
+do = "rejoin"
+args = { entry = "${swap.race.restart.places.3.entry}", seconds = 20 }
+
+[[step]]
+id = "restart_released"
+at = "after:rejoin_4+3s"
+role = "race_control"
+do = "release"
+expect = ["not race.red_flag", "race.state == 'racing'"]
+timeout = "15s"
+
+# The relay restart lost the desk's claim on cover and banner, so the director takes them down.
+[[step]]
+id = "cover_down"
+at = "after:restart_released"
+role = "director"
+do = "red_flag"
+args = { on = false }
+expect = ["relay.get('/setup/data').fields.racecontrol != 'Red Flag - Race Suspended'"]
+timeout = "15s"
+
+# Every car left its box, the DC car no longer reads DC once it sends.
+[[step]]
+id = "restarted"
+at = "after:cover_down"
+role = "api"
+do = "get"
+args = { path = "/drivers/race" }
+expect = ["page('drivers').driving == 4",
+          "row(race.entries, 'entry', result('stint2_gaps').entries[3].entry).status != 'dc'",
+          "'comms2' in obs.program_channels"]
+timeout = "90s"
+
+# Red flag 2, without a lobby crash: every car keeps sending. A restart began, so the press
+# asks first: a new crash or the same restart again.
+[[step]]
+id = "before_red"
+at = "after:restarted+20s"
+role = "api"
+do = "get"
+args = { path = "/drivers/race" }
+expect = ["not result('before_red').red_flag", "pluck(result('before_red').entries, 'gap_s')[3] > 0"]
+timeout = "30s"
+
+[[step]]
+id = "red_flag_2"
+at = "after:before_red"
+role = "race_control"
+do = "red_flag"
+expect = ["'new crash or same restart' in result('red_flag_2').status",
+          "race.crash_question.crash == result('frozen').restart.crash",
+          "not race.red_flag",
+          "relay.get('/setup/data').fields.racecontrol == 'Red Flag - Race Suspended'"]
+timeout = "20s"
+shot = { name = "crash-question", role = "race_control" }
+
+[[step]]
+id = "answer_new"
+at = "after:red_flag_2+2s"
+role = "api"
+do = "post"
+args = { path = "/console/race-control/drivers/race/red-flag-answer", as = "Sim Race Control", json = { choice = "new", crash = "${frozen.restart.crash}" } }
+expect = ["result('answer_new').race.red_flag",
+          "result('answer_new').race.crash_question == None",
+          "result('answer_new').race.restart.crash == result('frozen').restart.crash + 1"]
+
+# The new crash freezes the field where it is: its own grid and its own red flag event.
+[[step]]
+id = "frozen_2"
+at = "after:answer_new+3s"
+role = "api"
+do = "get"
+args = { path = "/drivers/race" }
+expect = ["result('frozen_2').red_flag",
+          "pluck(result('frozen_2').restart.places, 'dc') == [False, False, False, False]",
+          "row(relay.get('/drivers/race/recording').events, 'kind', 'red_flag').crash == result('answer_new').race.restart.crash",
+          "row(relay.get('/drivers/race/recording').events, 'crash', result('frozen').restart.crash).ended_by == 'release'"]
+soft = ["swaps(result('before_red').entries, result('frozen_2').entries, 'gap_s', 0.2) == []"]
+timeout = "10s"
+
+# The host ends the session; the cars meet in the box of a new one.
+[[step]]
 id = "to_box"
-at = "after:frozen"
+at = "after:frozen_2"
 role = "drivers"
 do = "box"
 expect = ["page('drivers').standing == 4"]
@@ -225,7 +457,7 @@ do = "lobby"
 args = { stint = 2 }
 
 [[step]]
-id = "restart_released"
+id = "restart_released_2"
 at = "after:restart_lobby+3s"
 role = "race_control"
 do = "release"
@@ -233,14 +465,13 @@ expect = ["not race.red_flag", "race.state == 'racing'",
           "relay.get('/setup/data').fields.racecontrol != 'Red Flag - Race Suspended'"]
 timeout = "15s"
 
-# Each car leaves the restart box its gap of before the flag after the leader, as a keep
-# restart asks of the drivers.
+# Each car leaves the restart box its frozen gap after the leader, as a staggered release asks.
 [[step]]
 id = "leave_box"
-at = "after:restart_released"
+at = "after:restart_released_2"
 role = "drivers"
 do = "release"
-args = { gaps = "${before_red.entries}" }
+args = { gaps = "${frozen_2.entries}" }
 expect = ["page('drivers').driving == 4"]
 timeout = "90s"
 
@@ -252,13 +483,96 @@ at = "after:leave_box+10s"
 role = "api"
 do = "get"
 args = { path = "/drivers/race" }
-expect = ["drift(result('before_red').entries, race.entries, 'gap_s') <= 1"]
-soft = ["pluck(race.entries, 'entry') == pluck(result('frozen').entries, 'entry')"]
+expect = ["drift(result('frozen_2').entries, race.entries, 'gap_s') <= 1"]
+soft = ["pluck(race.entries, 'entry') == pluck(result('frozen_2').entries, 'entry')"]
+timeout = "20s"
 shot = { name = "restart-released", role = "race_control" }
+
+# Red flag 3: the restart goes wrong again, and Race Control repeats the same restart.
+[[step]]
+id = "before_red_3"
+at = "after:kept+20s"
+role = "api"
+do = "get"
+args = { path = "/drivers/race" }
+expect = ["not result('before_red_3').red_flag"]
+
+[[step]]
+id = "red_flag_3"
+at = "after:before_red_3"
+role = "race_control"
+do = "red_flag"
+expect = ["race.crash_question.crash == result('answer_new').race.restart.crash", "not race.red_flag"]
+timeout = "20s"
+
+[[step]]
+id = "answer_repeat"
+at = "after:red_flag_3+2s"
+role = "api"
+do = "post"
+args = { path = "/console/race-control/drivers/race/red-flag-answer", as = "Sim Race Control", json = { choice = "repeat", crash = "${answer_new.race.restart.crash}" } }
+expect = ["result('answer_repeat').race.red_flag",
+          "result('answer_repeat').race.restart.crash == result('answer_new').race.restart.crash"]
+
+# The same restart again: the crash's grid and its event, reopened once.
+[[step]]
+id = "repeated"
+at = "after:answer_repeat+2s"
+role = "api"
+do = "get"
+args = { path = "/drivers/race" }
+expect = ["pluck(race.restart.places, 'entry') == pluck(result('frozen_2').restart.places, 'entry')",
+          "pluck(race.restart.places, 'delay_s') == pluck(result('frozen_2').restart.places, 'delay_s')",
+          "row(relay.get('/drivers/race/recording').events, 'kind', 'red_flag').crash == result('answer_new').race.restart.crash",
+          "row(relay.get('/drivers/race/recording').events, 'kind', 'red_flag').repeats == 1",
+          "row(relay.get('/drivers/race/recording').events, 'kind', 'red_flag').released_at == None",
+          "row(relay.get('/drivers/race/recording').events, 'crash', result('frozen').restart.crash).repeats == 0"]
+timeout = "10s"
+
+[[step]]
+id = "to_box_3"
+at = "after:repeated"
+role = "drivers"
+do = "box"
+expect = ["page('drivers').standing == 4"]
+timeout = "90s"
+
+[[step]]
+id = "restart_lobby_3"
+at = "after:to_box_3"
+role = "drivers"
+do = "lobby"
+args = { stint = 2 }
+
+[[step]]
+id = "restart_released_3"
+at = "after:restart_lobby_3+3s"
+role = "race_control"
+do = "release"
+expect = ["not race.red_flag", "relay.get('/setup/data').fields.racecontrol != 'Red Flag - Race Suspended'"]
+timeout = "15s"
+
+[[step]]
+id = "leave_box_3"
+at = "after:restart_released_3"
+role = "drivers"
+do = "release"
+args = { gaps = "${frozen_2.entries}" }
+expect = ["page('drivers').driving == 4"]
+timeout = "90s"
+
+[[step]]
+id = "kept_3"
+at = "after:leave_box_3+10s"
+role = "api"
+do = "get"
+args = { path = "/drivers/race" }
+expect = ["drift(result('frozen_2').entries, race.entries, 'gap_s') <= 1"]
+timeout = "20s"
 
 [[step]]
 id = "program_back"
-at = "after:kept"
+at = "after:kept_3"
 role = "api"
 do = "get"
 args = { path = "/status" }

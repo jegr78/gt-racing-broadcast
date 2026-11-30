@@ -207,7 +207,9 @@ director.
   whole laps behind, and Race Control releases it its gap after the leader.
   Release together keeps order and laps and anchors cars in the same lap level. Race
   Control and the director override it per restart. "Restart released" ends the
-  mode.
+  mode. Race Control may move every held car back to a recorded restart point and
+  sorts the restart order by hand; the relay places no car by a rule. A red flag after
+  the first box exit asks whether it is a new crash or the same restart again.
 - **Safety car.** A leader-driven safety car needs no rule: the field closes up on
   track and the distances show it.
 - **Rejoin** (multi-lobby layer). A team that disconnected rejoins in the next
