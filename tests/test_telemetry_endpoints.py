@@ -580,8 +580,9 @@ def t_relay_main_wires_the_packet_counters_everywhere():
         assert needle in src, f"main() must wire {needle}"
     assert src.index("telemetry_store = gt7_telemetry.TelemetryStore(") < src.index("relay.telemetry_store = telemetry_store"), \
         "the health check gets the store after it exists"
-    assert "race_engineer_api.Service(store, packets=telemetry.packet_stats, telemetry=telemetry)" \
-        in inspect.getsource(m.engineer_live_for), "the Engineer snapshot carries the live counters and the HUD's engine"
+    src = inspect.getsource(m.engineer_live_for)
+    assert "race_engineer_api.Service(store, packets=telemetry.packet_stats, telemetry=telemetry)" in src \
+        and "dash=telemetry.dash," in src, "the Engineer snapshot carries the live counters and the HUD's engine"
 
 
 def t_relay_starts_telemetry_side_effects_only_after_the_control_port_bind():

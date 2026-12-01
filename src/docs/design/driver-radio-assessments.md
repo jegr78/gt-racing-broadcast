@@ -6,7 +6,7 @@ for the shared service in #972. It does not create a browser-owned poll worker.
 | Requirement | Production path | Positive test | Failure test | Runtime evidence |
 | --- | --- | --- | --- | --- |
 | Four useful English answers without services | driver_radio_assessment.assess | fuel/pace/tyres/status from live snapshot | missing, paused, stale data return explicit unavailable | real telemetry replay through production assessment |
-| Separate compatible recent consumption | bounded cohort, shared context compatibility | median of last five completed comparable laps | session/car/track/strategy/service/warmup/pit exclusion | cohort IDs and sample counts in result |
+| Shared fuel per lap (#1394) | `snapshot.dash.fuel` from gt7_dash_engine | every lap driven from the line, pit laps too | missing, zero or nonfinite value is no consumption | sample count in result |
 | Reserve and finish-aware range | deterministic fuel projection | physical/race-usable range, lap/time finish | zero/nonfinite consumption, unknown progress/start, finished race | synthetic partial-lap and timed-race snapshots |
 | Robust multi-lap pace | three-lap baseline and recent medians | repeated slowdown and stable pace | isolated outlier/noise, inadequate sample, context reset | replay-case evidence IDs and threshold |
 | Conditional tyre advice only | declared service/compound plus measured temperature | four corners and conditional advice | absent wear/traffic/targets never invented | actual formatted English answers |
@@ -14,11 +14,11 @@ for the shared service in #972. It does not create a browser-owned poll worker.
 
 ## Cohorts and defaults
 
-Keep the Engineer's session fuel average unchanged. Radio uses at most the newest
-five completed comparable laps after the latest known service or context barrier.
-A single sample is provisional; three or more support the normal estimate.
-Known pit, first, warmup, partial and invalid laps cannot supply comparable pace
-or radio consumption. An unsuitable lap is excluded, never relabelled clear.
+The radio's fuel per lap is the shared engine's value the HUD, the Race Engineer desk
+and the driver dashboard show: every lap driven from the line, pit laps included (#1394).
+A single lap is provisional; three or more support the normal estimate.
+Known pit, first, warmup, partial and invalid laps cannot supply comparable pace.
+An unsuitable lap is excluded from pace, never relabelled clear.
 
 Walk backwards from the current lap, stopping at a contradictory car, track,
 compound, declared strategy/settings, service boundary or confirmed radio tyre

@@ -187,6 +187,7 @@ def _session(runtime):
     engineer = live.Store(lambda: True, tracks=FakeTracks(), cars=FakeCars(), runtime_base=runtime,
                           queue_max=8192, clock=lambda: car.now() - 1_699_999_000.0)
     st = tm.TelemetryStore(units="metric", thresholds=(70, 85, 95), engineer=engineer, dash=de)
+    engineer.dash = st.dash
     engineer.api = api.Service(engineer, telemetry=st)
     car.store = st
     marks = {}
@@ -246,6 +247,7 @@ def t_the_desk_snapshot_carries_the_huds_values():
     with tempfile.TemporaryDirectory() as runtime:
         engineer = live.Store(lambda: True, tracks=FakeTracks(), cars=FakeCars(), runtime_base=runtime)
         st = tm.TelemetryStore(engineer=engineer, dash=de)
+        engineer.dash = st.dash
         engineer.api = api.Service(engineer, telemetry=st)
         try:
             car = Drive(st)

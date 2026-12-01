@@ -145,8 +145,8 @@ def t_open_mandatory_rules_are_named_in_the_status_and_lap_update():
     snap['laps'][1]['analysis_role']='pit'
     data=review(snap,{'setup':dict(rules),'service':{'compound':'RH','lap_id':'L2','fitted':['RH']}})
     assert data['mandatory']==dict(stops_done=1,stops_left=1,compounds_missing=[],text='1 mandatory stop left'),data['mandatory']
-    # The stop restarts the fuel measurement, so the call ends with the open rule.
-    assert data['lap_text']=='Lap 4, last lap was a 1:31.000, 1 mandatory stop left.',data['lap_text']
+    assert data['lap_text']=='Lap 4, last lap was a 1:31.000, fuel for 5.0 laps, 1 mandatory stop left.', \
+        'fuel per lap counts the pit lap too: '+data['lap_text']
     snap['current']['lap_role']='pit'
     done=review(snap,{'setup':dict(rules),'service':{'compound':'RH','lap_id':'L2','fitted':['RH']}})
     assert done['mandatory']['stops_left']==0 and 'mandatory' not in done['lap_text'],done['lap_text']

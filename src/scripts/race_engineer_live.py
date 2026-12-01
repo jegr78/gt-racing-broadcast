@@ -143,23 +143,6 @@ def _finite(value):
     return value if isinstance(value, (int, float)) and math.isfinite(value) else None
 
 
-def fuel_average(laps, session_id):
-    """Mean litres per lap over the live session's completed laps for the driver radio,
-    from the first lap on and including pit laps (producer decision). A lap's use is its burned
-    fuel, which a refuel does not cancel; rows without it fall back to fuel_used_l. A
-    missing or zero use is no measurement, never a zero average."""
-    used = []
-    for r in laps:
-        if session_id is None or r.get("session_id") != session_id or r.get("state") != "confirmed":
-            continue
-        value = r.get("fuel_burn_l")
-        if _finite(value) is None:
-            value = r.get("fuel_used_l")
-        if _finite(value) is not None and value > 0:
-            used.append(value)
-    return round(sum(used) / len(used), 3) if used else None
-
-
 def theoretical(laps):
     """The headline theoretical best (#813): the best larger-sector composition over
     `laps`, the eligible pool, via the same gt7_track_definitions.theoretical the
@@ -475,8 +458,11 @@ class Store:
         summaries_max=SUMMARIES_MAX,
         recording_source=None,
         context_source=None,
+        dash=None,
     ):
         self.generation = uuid.uuid4().hex
+        # TelemetryStore.dash: the shared engine's values the desk and the driver radio read.
+        self.dash = dash
         self._enabled_source, self._clock = enabled, clock
         self._tracks, self._cars = tracks, cars
         self._pending_data = None
@@ -581,7 +567,6 @@ class Store:
             "pin": None,  # the shared pin is filled in under _lock by the publishers
             "pin_revision": self._pin_revision,
             "shifts": None,
-            "fuel_avg_l": None,
             "theoretical_s": None,
             "theoretical_confirmed": False,
             "theoretical_sectors": None,
@@ -1054,7 +1039,6 @@ class Store:
             best_s=best["time_s"] if best else None,
             best_id=best["id"] if best else None,
             shifts=self._shifts.snapshot(),
-            fuel_avg_l=fuel_average(self._summaries.values(), sid),
             theoretical_s=theory["time_s"] if theory else None,
             theoretical_confirmed=bool(theory and theory["confirmed"]),
             theoretical_sectors=theory["sectors"] if theory else None,
@@ -1150,6 +1134,7 @@ class Store:
             packet_age_s=round(packet_age, 3) if packet_age is not None else None,
             packet_received_at=packet[0] if packet else None,
         )
+        result["dash"] = self.dash() if self.dash is not None else None
         recognisable = getattr(self._tracks, "recognisable", None)
         result["track_recognition"] = bool(recognisable()) if recognisable else False
         return result

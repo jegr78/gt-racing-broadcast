@@ -309,7 +309,7 @@ Frequent questions get fixed answers at once, without the live agent:
 | `How long is my stint?` / `seit dem letzten Stopp` | `2 laps since your last stop.` |
 | `What's my fastest lap?` / `schnellste Runde` | `Your fastest recorded lap is 1:23.250, lap 1.` |
 
-The fuel time comes from the median of the last three comparable laps. Tyre age and stint
+The fuel per lap is the one the HUD and the Race Engineer desk show: every lap driven from the line, pit laps too. The fuel time comes from the median of the last three comparable laps. Tyre age and stint
 count from the confirmed tyre change; the stint also counts from a pit lap. Any other
 question goes to the live agent: `Copy, checking.` at once, the answer when it is ready.
 

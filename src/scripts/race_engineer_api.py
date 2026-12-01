@@ -200,7 +200,6 @@ class Service:
         packets = self._packets() if self._packets else None
         if packets is not None:
             result["packets"] = packets
-        result["dash"] = self._telemetry.dash() if self._telemetry is not None else None
         return result
 
     def trace(self, since):

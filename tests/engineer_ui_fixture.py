@@ -95,6 +95,7 @@ class Fixture(Base):
                 runtime_base=str(self.root), queue_max=4096, clock=lambda: self.live_clock,
                 context_source=lambda: gate.m.gt7_context.Store.prepared(str(self.root/self.profile/'telemetry-recordings')).read())
             telemetry = gate.m.gt7_telemetry.TelemetryStore(engineer=self.live, dash=gate.m.gt7_dash_engine)
+            self.live.dash = telemetry.dash
             self.live.api = api.Service(self.live, telemetry=telemetry)
             self.live_path = path
             self.feed_live = self._feed_live
