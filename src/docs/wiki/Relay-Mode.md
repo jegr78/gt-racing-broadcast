@@ -523,9 +523,11 @@ stays). The relay stores the choice in `runtime/<profile>/telemetry-view.json`, 
 survives a relay restart; `/telemetry/data` and `/status` (`telemetry.visible`) report
 it. Outside a solo POV broadcast these routes answer 404, like `/telemetry/data`.
 The block computes its values by the same rules as the driver's
-[sender dashboard](Driver-Telemetry): only clean laps count (no pit, out, paused or
-interrupted lap, none shorter than 5 seconds), and the average lap and the fuel per lap
-leave out every lap more than 10 % slower than the session's best. Each lap takes GT7's
+[sender dashboard](Driver-Telemetry): the average lap counts only clean laps (no pit,
+out, paused or interrupted lap, none shorter than 5 seconds) and leaves out every lap
+more than 10 % slower than the session's best. The fuel per lap counts every lap driven
+from the line, in, out, pit and slow laps too, by the fuel it burned; a refuel does not
+cancel that. Each lap takes GT7's
 own lap time when it arrives within 3 seconds of the line. When GT7 still shows the
 previous lap's time after those 3 seconds and that time fits the lap just driven, the lap
 takes it too, since two laps can be equally long. Otherwise the lap takes the time the

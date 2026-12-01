@@ -26,7 +26,7 @@ button:disabled{opacity:.5;cursor:default}
 <div class="tile value delta-tile"><span>Live delta · s</span><b id="delta-trend" class="trend" role="img" aria-label="No trend"></b><strong id="delta">N/A</strong><small id="delta-note">Against the fastest clean lap</small></div>
 <div class="tile value"><span>Best completed</span><strong id="best">N/A</strong><small id="best-note">Measured by GT7</small></div>
 <div class="tile value"><span>Race position</span><strong id="race-position">N/A</strong><small>Measured by GT7</small></div>
-<div class="tile value"><span>Avg fuel · L/lap</span><strong id="fuel-avg">N/A</strong><small id="fuel-avg-note">No clean lap with fuel use</small><small id="fuel-time-note">N/A</small></div>
+<div class="tile value"><span>Avg fuel · L/lap</span><strong id="fuel-avg">N/A</strong><small id="fuel-avg-note">No completed lap with fuel use</small><small id="fuel-time-note">N/A</small></div>
 </div>
 <div class="support"><div class="value"><span class="sub">Fuel · L </span><strong id="fuel">N/A</strong><span class="sub"> · theoretical best </span><strong id="theory">N/A</strong><span class="sub" id="theory-note"></span></div><div class="value"><span class="sub">Tyres FL / FR · °C </span><strong id="tyres-front">N/A</strong><span class="sub"> · RL / RR </span><strong id="tyres-rear">N/A</strong></div></div>
 
@@ -138,7 +138,7 @@ function instruments(snap){const v=snap.instruments||{},d=snap.dash||{},f=d.fuel
  const arrow=$('delta-trend');arrow.textContent=dir==='up'?'▲':dir==='down'?'▼':'';arrow.className='trend'+(dir==='up'||dir==='down'?' '+dir:'');arrow.setAttribute('aria-label',dir==='up'?'Losing time now':dir==='down'?'Gaining time now':'No trend');
  $('delta-note').textContent='Against the fastest clean lap'+(ok(d.ref_s)&&d.ref_s>0&&TW?' · '+TW.lapTime(d.ref_s):'');
  const unconfirmed=snap.theoretical_s!=null&&!snap.theoretical_confirmed;$('theory-note').textContent=unconfirmed?' · unconfirmed':'';$('theory').title=snap.theoretical_s!=null?`Best ${snap.theoretical_sectors||'larger-sector'} composition${unconfirmed?', not confirmed':''}; 200 m mini-sector sum ${lapTime(snap.mini_sector_sum_s)} (diagnostic)`:'';
- $('fuel-avg').textContent=shown(f.per_lap,x=>x.toFixed(2));$('fuel-avg-note').textContent=!ok(f.per_lap)?'No clean lap with fuel use':shown(f.laps_left,x=>`≈ ${x.toFixed(1)} laps left`);$('fuel-time-note').textContent=shown(f.time_left_s,x=>`≈ ${TW.clock(x)} time left`);
+ $('fuel-avg').textContent=shown(f.per_lap,x=>x.toFixed(2));$('fuel-avg-note').textContent=!ok(f.per_lap)?'No completed lap with fuel use':shown(f.laps_left,x=>`≈ ${x.toFixed(1)} laps left`);$('fuel-time-note').textContent=shown(f.time_left_s,x=>`≈ ${TW.clock(x)} time left`);
  for(const id of ['lap-time','best','theory'])$(id).classList.remove('not-driven');if(snap.current?.lap<=0){$('lap-time').textContent='Out lap';$('lap-time').classList.add('not-driven');}if(snap.current&&snap.theoretical_s==null&&!state.laps.some(r=>r.session_id===snap.current.session_id&&r.comparison_eligible)){$('theory').textContent='No eligible lap';$('theory').classList.add('not-driven');}
  const bestLap=ok(d.best_s)?state.laps.find(r=>r.session_id===snap.session_id&&r.state==='confirmed'&&Math.abs(r.time_s-d.best_s)<.0005):null;$('best-note').textContent=bestLap?`Lap ${bestLap.lap} · this session`:'Measured by GT7';
  const steer=Number.isFinite(v.steer_rad)?v.steer_rad*180/Math.PI:null;$('steer').textContent=steer==null?NA:Math.abs(steer)<.5?'0°':`${Math.abs(steer).toFixed(0)}° ${steer>0?'L':'R'}`;

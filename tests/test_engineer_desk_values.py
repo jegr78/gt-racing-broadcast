@@ -159,7 +159,7 @@ def shown(telemetry):
         "best": _lap_time(d["best_s"]),
         "fuel_avg": _num(f["per_lap"], lambda v: _fixed(v, 2)),
         "laps_left": _num(f["laps_left"], lambda v: "~ %s laps left" % _fixed(v, 1)) if _finite(f["per_lap"])
-        else "No clean lap with fuel use",
+        else "No completed lap with fuel use",
         "time_left": _num(f["time_left_s"], lambda v: "~ %s time left" % _clock(v)),
         "fuel": _num(f["level"], lambda v: _fixed(v, 1)),
         "tyres": ["%s / %s" % (tyres[0], tyres[1]), "%s / %s" % (tyres[2], tyres[3])],
@@ -228,9 +228,9 @@ def _all_marks():
 
 EXPECTED = {
     "mid lap after two clean laps": {"lap": "0:08.000", "predicted": "0:19.400", "delta": "-0.12", "trend": "down", "reference": "0:19.520", "best": "0:19.520", "fuel_avg": "0.95", "laps_left": "~ 59.9 laps left", "time_left": "~ 19:45 time left", "fuel": "57.0", "tyres": ["80 optimal / 81 optimal", "82 optimal / 83 optimal"], "speed": "187", "gear": "4", "rpm": "7120", "throttle": "100", "brake": "0"},
-    "after a lap over 110 %": {"lap": "0:04.000", "predicted": "0:19.404", "delta": "+0.15", "trend": "up", "reference": "0:19.250", "best": "0:19.250", "fuel_avg": "0.95", "laps_left": "~ 57.6 laps left", "time_left": "~ 18:49 time left", "fuel": "55.0", "tyres": ["80 optimal / 81 optimal", "82 optimal / 83 optimal"], "speed": "180", "gear": "4", "rpm": "7000", "throttle": "100", "brake": "0"},
-    "after the pit, the out lap and an equal lap": {"lap": "0:05.000", "predicted": "0:19.442", "delta": "+0.19", "trend": "up", "reference": "0:19.250", "best": "0:19.250", "fuel_avg": "0.97", "laps_left": "~ 74.5 laps left", "time_left": "~ 24:24 time left", "fuel": "71.9", "tyres": ["80 optimal / 81 optimal", "82 optimal / 83 optimal"], "speed": "180", "gear": "4", "rpm": "7000", "throttle": "100", "brake": "0"},
-    "end, losing time": {"lap": "0:10.000", "predicted": "0:19.923", "delta": "+0.67", "trend": "up", "reference": "0:19.250", "best": "0:19.250", "fuel_avg": "0.97", "laps_left": "~ 74.2 laps left", "time_left": "~ 24:19 time left", "fuel": "71.7", "tyres": ["70 optimal / 95 hot", "85 optimal / 60 cold"], "speed": "169", "gear": "4", "rpm": "6820", "throttle": "100", "brake": "0"},
+    "after a lap over 110 %": {"lap": "0:04.000", "predicted": "0:19.404", "delta": "+0.15", "trend": "up", "reference": "0:19.250", "best": "0:19.250", "fuel_avg": "1.02", "laps_left": "~ 54.1 laps left", "time_left": "~ 17:41 time left", "fuel": "55.0", "tyres": ["80 optimal / 81 optimal", "82 optimal / 83 optimal"], "speed": "180", "gear": "4", "rpm": "7000", "throttle": "100", "brake": "0"},
+    "after the pit, the out lap and an equal lap": {"lap": "0:05.000", "predicted": "0:19.442", "delta": "+0.19", "trend": "up", "reference": "0:19.250", "best": "0:19.250", "fuel_avg": "1.01", "laps_left": "~ 71.3 laps left", "time_left": "~ 23:21 time left", "fuel": "71.9", "tyres": ["80 optimal / 81 optimal", "82 optimal / 83 optimal"], "speed": "180", "gear": "4", "rpm": "7000", "throttle": "100", "brake": "0"},
+    "end, losing time": {"lap": "0:10.000", "predicted": "0:19.923", "delta": "+0.67", "trend": "up", "reference": "0:19.250", "best": "0:19.250", "fuel_avg": "1.01", "laps_left": "~ 71.1 laps left", "time_left": "~ 23:16 time left", "fuel": "71.7", "tyres": ["70 optimal / 95 hot", "85 optimal / 60 cold"], "speed": "169", "gear": "4", "rpm": "6820", "throttle": "100", "brake": "0"},
     "trace": [101, 5.0, 1.0, 0.0],
 }
 

@@ -35,11 +35,12 @@ not follow Lap A, the pin or a shared reference; those drive the comparison belo
 Under the current lap, **Predicted** is the lap time at the current pace: the
 reference lap's time plus the live delta. Both read **N/A** until a clean lap is
 complete. **Best completed** is GT7's own best lap time; its note names the lap when
-the session list holds it. **Avg fuel · L/lap** averages the clean laps of the session
-that are within 110 % of the best lap. Below it, the tile estimates the laps left: the
+the session list holds it. **Avg fuel · L/lap** averages the fuel burned on every lap
+driven from the line, in, out, pit and slow laps too; a refuel does not cancel it. This
+is the value the HUD, the driver dashboard and the Driver Radio use. Below it, the tile estimates the laps left: the
 current fuel level divided by that average (**≈ n laps left**). A second line gives the
 time left (**≈ m:ss time left**, **h:mm:ss** from one hour): the laps left times the
-average lap time of the same laps. Either line reads **N/A** when one of its inputs is
+average clean lap within 110 % of the best. Either line reads **N/A** when one of its inputs is
 missing. Fuel, theoretical best and tyres follow, then large
 speed/gear/RPM/throttle/brake/steering values. A tyre temperature takes the HUD's band
 colour (cold, optimal, hot, critical) of the whole degree it shows.

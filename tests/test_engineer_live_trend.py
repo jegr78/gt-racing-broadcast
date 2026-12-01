@@ -298,8 +298,8 @@ for (const fuel of [{level: 85.71, per_lap: 3.0612, laps_left: 27.99, time_left_
 console.log(seen.join('|'));""")
     if out is not None:
         assert out.strip() == ("85.7/3.06/≈ 28.0 laps left/≈ 42:00 time left|85.7/3.06/≈ 28.0 laps left/N/A|"
-                               "40.0/N/A/No clean lap with fuel use/N/A|100.0/1.00/≈ 100.0 laps left/≈ 2:30:00 time left|"
-                               "N/A/N/A/No clean lap with fuel use/N/A"), out
+                               "40.0/N/A/No completed lap with fuel use/N/A|100.0/1.00/≈ 100.0 laps left/≈ 2:30:00 time left|"
+                               "N/A/N/A/No completed lap with fuel use/N/A"), out
 
 
 def t_a_missing_gt7_best_reads_na_and_only_theory_names_the_empty_pool():

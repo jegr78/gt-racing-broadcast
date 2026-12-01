@@ -108,6 +108,27 @@ def t_clean_laps_drive_the_average_and_fuel():
     assert fuel["time_left_s"] == fuel["laps_left"] * s["avg_s"], "time left = laps left x avg"
 
 
+def t_fuel_per_lap_counts_every_driven_lap():
+    sim = _Sim()
+    _three_clean(sim)                                       # join lap (not seen from the line) + 3 x 3 L
+    sim.run(60.0, fuel_per_s=3.6 / 90)
+    sim.run(3.0, speed=0.0)
+    sim.run(2.0, speed=0.0, fuel_per_s=-10.0)               # refuel: never cancels the burn
+    sim.run(27.0, fuel_per_s=0.0)
+    sim.line(92.0)                                          # in lap: 2.4 L
+    sim.lap_of(110.0, litres=4.2, speed=41.0)               # out lap, also over 110 %
+    sim.lap_of(100.0, litres=3.3, speed=45.0)               # slow lap
+    sim.run(2.0)
+    sim.lap += 1                                            # a counter blip, no lap
+    sim.run(4.0)
+    fuel = sim.snap()["fuel"]
+    burns = [3.0, 3.0, 3.0, 2.4, 4.2, 3.3]
+    assert fuel["laps"] == 6, "in, out, slow and pit laps count, the join lap and a blip do not: %r" % fuel["laps"]
+    assert abs(fuel["per_lap"] - sum(burns) / 6) < 1e-3, "every driven lap's burn: %r" % fuel["per_lap"]
+    assert abs(sim.snap()["avg_s"] - 90.0) < 1e-6, "the lap time average keeps the clean laps only"
+    assert fuel["time_left_s"] == fuel["laps_left"] * sim.snap()["avg_s"], "time left = laps left x clean average"
+
+
 def t_dirty_laps_stay_out():
     sim = _Sim()
     _three_clean(sim)
@@ -306,7 +327,7 @@ def t_slow_laps_leave_the_average_when_a_faster_lap_comes():
     sim.run(4.0)
     s = sim.snap()
     assert abs(s["avg_s"] - 89.0) < 1e-6, "99 s is over 110 %% of 89 s and leaves the average: %r" % s["avg_s"]
-    assert abs(s["fuel"]["per_lap"] - 3.0) < 1e-3, "and its fuel leaves the per-lap use: %r" % s["fuel"]["per_lap"]
+    assert abs(s["fuel"]["per_lap"] - 3.5) < 1e-3, "its fuel still counts in the per-lap use: %r" % s["fuel"]["per_lap"]
     assert s["clean_laps"] == 1, "one lap within 110 %%: %r" % s["clean_laps"]
 
 
