@@ -22,7 +22,10 @@ _obs_guard.install(m)
 
 
 def t_telemetry_data_shape():
+    from test_gt7_laps import _pkt
     store = m.gt7_telemetry.TelemetryStore(units="metric", dash=m.gt7_dash_engine)
+    assert store.data()["dash"] is None, "no packet, no shared values"
+    store.update(m.gt7_telemetry.parse_packet(_pkt(1, 30, 0)), 100.0)
     payload = store.data()
     assert set(payload) >= {"speed", "units", "dash"}
     assert len(payload["dash"]["tyre_now"]) == 4 and "fuel" in payload["dash"]
@@ -81,7 +84,11 @@ def t_route_data_and_trace_200_with_store():
         assert s1 == 200, s1
         d = json.loads(b1)
         assert {"speed", "units", "dash"} <= set(d)
-        assert len(d["dash"]["tyre_now"]) == 4
+        assert d["dash"] is None, "no packet yet: the HUD shows no shared values"
+        from test_gt7_laps import _pkt
+        store.update(m.gt7_telemetry.parse_packet(_pkt(1, 30, 0)), 100.0)
+        d = json.loads(get("/telemetry/data")[2])
+        assert len(d["dash"]["tyre_now"]) == 4, "after the first packet the shared values are there"
         s2, _, b2 = get("/telemetry/trace")
         assert s2 == 200, s2
         assert "samples" in json.loads(b2)
