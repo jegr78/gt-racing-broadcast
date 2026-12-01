@@ -526,8 +526,9 @@ The block computes its values by the same rules as the driver's
 [sender dashboard](Driver-Telemetry): the average lap counts only clean laps (no pit,
 out, paused or interrupted lap, none shorter than 5 seconds) and leaves out every lap
 more than 10 % slower than the session's best. The fuel per lap counts every lap driven
-from the line, in, out, pit and slow laps too, by the fuel it burned; a refuel does not
-cancel that. Each lap takes GT7's
+from the line, in, out, pit and slow laps too, by the fuel it burned while running (a
+refuel does not cancel that, and a loading screen, a pause or a gap in the data adds
+nothing); a lap after which GT7's lap counter skipped one does not count. Each lap takes GT7's
 own lap time when it arrives within 3 seconds of the line. When GT7 still shows the
 previous lap's time after those 3 seconds and that time fits the lap just driven, the lap
 takes it too, since two laps can be equally long. Otherwise the lap takes the time the

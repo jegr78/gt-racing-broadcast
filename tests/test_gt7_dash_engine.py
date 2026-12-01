@@ -129,6 +129,44 @@ def t_fuel_per_lap_counts_every_driven_lap():
     assert fuel["time_left_s"] == fuel["laps_left"] * sim.snap()["avg_s"], "time left = laps left x clean average"
 
 
+def _blip_gap_and_skip(sim):
+    """Three clean 3 L laps, then a loading blip reading 0 L, a 3 s gap burning 1 L and
+    a lap counter jumping by two."""
+    _three_clean(sim)
+    sim.run(30.0, fuel_per_s=3.0 / 90)
+    saved = sim.fuel
+    sim.fuel = 0.0
+    sim.run(0.1, flags=1 | 4)                               # loading: GT7 reads the tank as empty
+    sim.fuel = saved
+    sim.run(60.0, fuel_per_s=3.0 / 90)
+    sim.line(90.0)                                          # 3 L burned while driving
+    sim.run(30.0, fuel_per_s=3.0 / 90)
+    sim.tick += 3 * HZ
+    sim.fuel -= 1.0                                         # burned in a gap nobody saw
+    sim.run(60.0, fuel_per_s=3.0 / 90)
+    sim.line(90.0)
+    sim.run(90.0, fuel_per_s=6.0 / 90)                      # two laps' fuel, then the counter skips one
+    sim.lap += 1
+    sim.line(180.0)
+    sim.run(4.0)
+
+
+def t_fuel_counts_only_what_was_seen_burning():
+    sim = _Sim()
+    _blip_gap_and_skip(sim)
+    fuel = sim.snap()["fuel"]
+    assert fuel["laps"] == 5, "the skipped-counter lap does not count, the others do: %r" % fuel["laps"]
+    assert abs(fuel["per_lap"] - 3.0) < 0.01, \
+        "a loading blip, an unseen gap and a skipped lap add no fuel: %r" % fuel["per_lap"]
+
+
+def t_no_packet_means_not_ready():
+    eng = de.DashEngine()
+    assert not eng.ready(), "no packet yet, no values to show"
+    eng.update(de.parse(_plain()), 0.0)
+    assert eng.ready()
+
+
 def t_dirty_laps_stay_out():
     sim = _Sim()
     _three_clean(sim)

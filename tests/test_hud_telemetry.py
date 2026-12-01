@@ -227,7 +227,7 @@ EXPECTED = {
     "mid lap, faster than the reference": {"tyres": [88, 86, 84, 82], "tyre_avg": [88, 86, 84, 82], "bands": ["hot", "hot", "optimal", "optimal"], "delta": -1.22, "trend": "down", "predicted": 88.83, "avg_lap": 91.05, "fuel": 71.9, "per_lap": 3.1, "laps_left": 23.2, "time_left": 2111.285},
     "after a slow lap": {"tyres": [88, 86, 84, 82], "tyre_avg": [88, 86, 84, 82], "bands": ["hot", "hot", "optimal", "optimal"], "delta": 0.0, "trend": "flat", "predicted": 88.848, "avg_lap": 90.317, "fuel": 66.7, "per_lap": 3.1, "laps_left": 21.8, "time_left": 1965.337},
     "after the pit lap and the out lap": {"tyres": [88, 86, 84, 82], "tyre_avg": [88, 86, 84, 82], "bands": ["hot", "hot", "optimal", "optimal"], "delta": 0.0, "trend": "flat", "predicted": 88.848, "avg_lap": 90.317, "fuel": 80.7, "per_lap": 3.0, "laps_left": 26.5, "time_left": 2394.937},
-    "end, losing time": {"tyres": [70, 95, 85, 60], "tyre_avg": [79, 91, 85, 71], "bands": ["optimal", "hot", "optimal", "cold"], "delta": 1.58, "trend": "up", "predicted": 90.426, "avg_lap": 90.21, "fuel": 70.8, "per_lap": 3.0, "laps_left": 23.6, "time_left": 2131.438},
+    "end, losing time": {"tyres": [70, 95, 85, 60], "tyre_avg": [79, 91, 85, 71], "bands": ["optimal", "hot", "optimal", "cold"], "delta": 1.58, "trend": "up", "predicted": 90.426, "avg_lap": 90.21, "fuel": 70.8, "per_lap": 3.0, "laps_left": 23.6, "time_left": 2131.556},
     "trace": [101, 5.0, 1925.25, 1.0, 0.0],
     "imperial, league thresholds": {"tyres": [140, 158, 176, 195], "tyre_avg": [140, 158, 176, 195], "bands": ["optimal", "optimal", "optimal", "critical"], "delta": -0.01, "trend": "flat", "predicted": 90.039, "avg_lap": 90.55, "fuel": 19.3, "per_lap": 0.8, "laps_left": 24.4, "time_left": 2206.5},
     "after a 2 s lap": {"tyres": [80, 80, 80, 80], "tyre_avg": [80, 80, 80, 80], "bands": ["optimal", "optimal", "optimal", "optimal"], "delta": -0.02, "trend": "flat", "predicted": 90.033, "avg_lap": 90.55, "fuel": 72.7, "per_lap": 3.0, "laps_left": 24.2, "time_left": 2195.634},
@@ -288,7 +288,7 @@ def t_a_replay_start_clears_the_hud_values():
     car.run(4.0, 50.0)
     assert st.data()["dash"]["ref_s"] is not None
     st.reset_analysis({"active": True})
-    assert st.data()["dash"]["ref_s"] is None and st.trace() == [], "the replay starts from nothing"
+    assert st.data()["dash"] is None and st.trace() == [], "the replay starts from nothing: no values until its first packet"
 
 
 def t_trace_times_are_the_relay_clock():

@@ -314,6 +314,18 @@ def t_fuel_per_lap_is_the_shared_engines_value_not_the_lap_rows():
     assert review(snap)['fuel']['consumption_l']==2.5, 'one fuel per lap on every surface'
 
 
+def t_a_loading_blip_or_a_skipped_lap_never_raises_a_fuel_warning():
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import test_gt7_dash_engine as dash_test
+    sim=dash_test._Sim()
+    dash_test._blip_gap_and_skip(sim)
+    fuel=sim.snap()['fuel']
+    snap=snapshot();snap['instruments']['fuel_l']=fuel['level'];snap['dash']['fuel']=fuel
+    result=review(snap)['fuel']
+    assert result['severity']=='normal' and abs(result['consumption_l']-3)<.01, \
+        'a reading GT7 sent while loading, an unseen gap or a skipped lap adds no fuel: %r' % result
+
+
 def t_real_replay_supplies_production_snapshot_facts():
     import tempfile
     import gt7_recording
@@ -326,7 +338,7 @@ def t_real_replay_supplies_production_snapshot_facts():
         with race_engineer_live.Store(lambda: True, tracks=FakeTracks(), cars=FakeCars(),
                                       queue_max=4096, clock=lambda:100.0) as store:
             telemetry=gt7_telemetry.TelemetryStore(engineer=store, dash=gt7_dash_engine)
-            store.dash=telemetry.dash
+            store.fuel=telemetry.fuel
             start=None
             for wall,_kind,plain in gt7_recording.Recording(path).packets():
                 if start is None:start=wall
