@@ -197,11 +197,11 @@ class Service:
     def snapshot(self, ref=None, reference=None):
         """The live values; with `ref`, a lap id, the live delta measures against that lap."""
         result = self.live.snapshot(compact=True)
-        chosen = self._chosen(ref, reference, result.get("current")) if ref is not None else None
-        if chosen is not None and self._telemetry is not None:
+        result["dash"] = None
+        if self._telemetry is not None:
+            chosen = self._chosen(ref, reference, result.get("current")) if ref is not None else None
             dash = self._telemetry.dash(reference=chosen)
-            if dash is not None:
-                result["dash"] = dict(dash, ref_id=ref)
+            result["dash"] = dict(dash, ref_id=ref) if dash is not None and chosen is not None else dash
         if result.get("current"):
             result["current"] = public_lap(result["current"], False)
         packets = self._packets() if self._packets else None
@@ -212,8 +212,8 @@ class Service:
     def _chosen(self, ref, reference, current):
         """(lap_s, dists, times) of a confirmed lap of the current car and track, or None.
         Any failure leaves the default reference: the snapshot never fails over it."""
-        shared = selector(ref)
         try:
+            shared = selector(ref)
             if shared is not None:
                 reference(shared[0])  # authorize on every poll, so a revocation applies at once
             key = (self.live.generation, ref)
@@ -227,7 +227,10 @@ class Service:
                         or not row.get("time_s") or not trace[-1].get("t"):
                     return None
                 scale = row["time_s"] / trace[-1]["t"]
-                lap = (row["time_s"], [p["d"] for p in trace], [p["t"] * scale for p in trace],
+                # The trace runs on the layout's length; the live lap counts the distance driven.
+                driven = row.get("distance_m") or trace[-1]["d"]
+                along = driven / trace[-1]["d"] if trace[-1]["d"] > 0 else 1.0
+                lap = (row["time_s"], [p["d"] * along for p in trace], [p["t"] * scale for p in trace],
                        row.get("car_id"), row.get("track_id"))
                 with self._lock:
                     self._references[key] = lap
@@ -236,8 +239,8 @@ class Service:
         except (AccessError, OSError, ValueError, TypeError, KeyError):
             return None
         current = current or {}
-        if lap[3] != current.get("car_id") or (lap[4] and current.get("track_id") and lap[4] != current["track_id"]):
-            return None
+        if lap[3] != current.get("car_id") or lap[4] is None or lap[4] != current.get("track_id"):
+            return None   # another car, or a track that is not known to be the same
         return lap[:3]
 
     def trace(self, since):

@@ -228,17 +228,19 @@ def t_a_chosen_lap_a_drives_the_live_delta_with_its_label():
 const seen = [];
 state.laps = [lap(17, 90)]; state.a = 'L17';
 for (const k of ['best', 'pinned', 'pick', 'source', '']) { state.aKind = k; seen.push(JSON.stringify(chosenRef())); }
-state.aKind = 'pinned';
+state.snapshot = {pin: {lap_id: 'L17', lap: 17}};
 instruments({dash: {delta_s: .5, ref_id: 'L17', ref_s: 90}}); seen.push($('delta-note').textContent);
-state.aKind = 'pick'; instruments({dash: {delta_s: .5, ref_id: 'L17', ref_s: 90}}); seen.push($('delta-note').textContent);
-instruments({dash: {delta_s: .5, ref_id: 'L9', ref_s: 89}}); seen.push($('delta-note').textContent);
+state.snapshot = {pin: null}; state.a = 'L3';            // the desk moved on; the echo still names L17
+instruments({dash: {delta_s: .5, ref_id: 'L17', ref_s: 90}}); seen.push($('delta-note').textContent);
+state.refLaps = [{...lap(4, 88), id: 'r:x:1:4', session_id: 'r:x:1'}];
+instruments({dash: {delta_s: .5, ref_id: 'r:x:1:4', ref_s: 88}}); seen.push($('delta-note').textContent);
 instruments({dash: {delta_s: .5, ref_s: 89}}); seen.push($('delta-note').textContent);
 console.log(seen.join('|'));""")
     if out is not None:
         assert out.strip() == ('{}|{"ref":"L17"}|{"ref":"L17"}|{"ref":"L17"}|{}|'
                                'Against pinned · Lap 17 · 1:30.000|Against your pick · Lap 17 · 1:30.000|'
-                               'Against the fastest clean lap · 1:29.000|Against the fastest clean lap · 1:29.000'), \
-            "only a chosen A is sent and named, the echo decides the label: " + out
+                               'Against ref · Lap 4 · 1:28.000|Against the fastest clean lap · 1:29.000'), \
+            "only a chosen A is sent, the label names the lap the relay echoed: " + out
 
 
 def t_pin_note_waits_for_the_first_history():

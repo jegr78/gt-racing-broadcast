@@ -115,8 +115,10 @@ function selections(){
 }
 // The live delta measures against Lap A only when someone chose it: a pick, the pin or a shared source.
 function chosenRef(){return ['pick','pinned','source'].includes(state.aKind)&&state.a?{ref:state.a}:{};}
-function referenceText(){const k=state.aKind,row=state.laps.concat(state.refLaps).find(r=>r.id===state.a),n=row?row.lap:k==='pinned'?state.snapshot?.pin?.lap:null;
- return k&&n!=null?`Against ${k==='source'?referenceLabel(row):{pinned:'pinned',pick:'your pick'}[k]} · Lap ${n}`:'Against Lap A';}
+// The label names the lap the relay measured against (dash.ref_id), whatever this desk shows as A now.
+function referenceText(id){const row=state.laps.concat(state.refLaps).find(r=>r.id===id),pin=state.snapshot?.pin,n=row?row.lap:pin?.lap_id===id?pin.lap:null,
+ kind=id.startsWith('r:')?(row?referenceLabel(row):'shared reference'):pin?.lap_id===id?'pinned':'your pick';
+ return `Against ${kind}`+(n!=null?` · Lap ${n}`:'');}
 // Pinning takes the lap shown as A; only a completed eligible lap of the live session qualifies.
 // A pinnable A other than the pinned lap replaces the pin directly (last write wins).
 function pinnableA(){const snap=state.snapshot,row=state.laps.find(r=>r.id===state.a);
@@ -140,7 +142,7 @@ function instruments(snap){const v=snap.instruments||{},d=snap.dash||{},f=d.fuel
  $('lap-time').textContent=time(d.lap_clock_s);$('predicted').textContent=time(d.predicted_s);$('best').textContent=time(d.best_s);$('theory').textContent=lapTime(snap.theoretical_s);
  const delta=$('delta'),text=shown(d.delta_s,TW?.delta),dir=ok(d.delta_s)?d.delta_trend:null;delta.textContent=text;delta.classList.toggle('gain',text.startsWith('-'));delta.classList.toggle('loss',text.startsWith('+'));
  const arrow=$('delta-trend');arrow.textContent=dir==='up'?'▲':dir==='down'?'▼':'';arrow.className='trend'+(dir==='up'||dir==='down'?' '+dir:'');arrow.setAttribute('aria-label',dir==='up'?'Losing time now':dir==='down'?'Gaining time now':'No trend');
- $('delta-note').textContent=(d.ref_id&&d.ref_id===state.a?referenceText():'Against the fastest clean lap')+(ok(d.ref_s)&&d.ref_s>0&&TW?' · '+TW.lapTime(d.ref_s):'');
+ $('delta-note').textContent=(d.ref_id?referenceText(d.ref_id):'Against the fastest clean lap')+(ok(d.ref_s)&&d.ref_s>0&&TW?' · '+TW.lapTime(d.ref_s):'');
  const unconfirmed=snap.theoretical_s!=null&&!snap.theoretical_confirmed;$('theory-note').textContent=unconfirmed?' · unconfirmed':'';$('theory').title=snap.theoretical_s!=null?`Best ${snap.theoretical_sectors||'larger-sector'} composition${unconfirmed?', not confirmed':''}; 200 m mini-sector sum ${lapTime(snap.mini_sector_sum_s)} (diagnostic)`:'';
  $('fuel-avg').textContent=shown(f.per_lap,x=>x.toFixed(2));$('fuel-avg-note').textContent=!ok(f.per_lap)?'No lap with fuel use':shown(f.laps_left,x=>`≈ ${x.toFixed(1)} laps left`);$('fuel-time-note').textContent=shown(f.time_left_s,x=>`≈ ${TW.clock(x)} time left`);
  for(const id of ['lap-time','best','theory'])$(id).classList.remove('not-driven');if(snap.current?.lap<=0){$('lap-time').textContent='Out lap';$('lap-time').classList.add('not-driven');}if(snap.current&&snap.theoretical_s==null&&!state.laps.some(r=>r.session_id===snap.current.session_id&&r.comparison_eligible)){$('theory').textContent='No eligible lap';$('theory').classList.add('not-driven');}

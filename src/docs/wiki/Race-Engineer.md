@@ -33,8 +33,9 @@ shared reference source. The tile names it (**Against pinned · Lap 17 · 1:30.0
 Without such a choice it compares with the fastest clean lap of the session, as the
 HUD does (**Against the fastest clean lap · 1:56.025**); a clean lap has no pit stop,
 is not the out lap after one and has no pause or gap in its data. A chosen lap of
-another car or track, or one whose detail is not available, leaves the fastest clean
-lap in place. Under the current lap, **Predicted** is the lap time at the current pace:
+another car, of another or a not yet recognised track, or one whose detail is not
+available, leaves the fastest clean lap in place. Before the first packet every live
+value reads **N/A**. Under the current lap, **Predicted** is the lap time at the current pace:
 the reference lap's time plus the live delta. Both read **N/A** until there is a
 reference lap. **Best completed** is GT7's own best lap time; its note names the lap when
 the session list holds it. **Avg fuel · L/lap** averages the fuel burned on every lap

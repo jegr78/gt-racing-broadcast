@@ -30,11 +30,13 @@ Errors use `{error: {code, message}}` with generic messages.
   regular complete lap per layout (`_SteadyDefinitions`) instead of proposing from
   every lap's own trace. `mini_sector_sum_s` is the 200 m best-segment sum, a diagnostic
   only (#813). `dash` is the shared dashboard engine's snapshot from `TelemetryStore.dash()`,
-  the values `/telemetry/data` gives the HUD (#1394); the desk's live tiles read only it.
+  the values `/telemetry/data` gives the HUD (#1394), null before the engine's first
+  packet; the desk's live tiles read only it.
   `snapshot?ref=LAP_ID` measures `dash`'s delta, prediction and trend against that
-  confirmed lap of the current car and track and echoes it as `dash.ref_id`; any lap it
-  cannot use leaves the engine's fastest clean lap and no `ref_id`. A shared reference
-  is authorized on every poll.
+  confirmed lap of the current car and of the same known track, its trace scaled to the
+  distance the lap drove, and echoes it as `dash.ref_id`. Any lap or id it cannot use,
+  a malformed one too, leaves the engine's fastest clean lap and no `ref_id`. A shared
+  reference is authorized on every poll.
   No history or trace payload.
 - `history?since=REVISION`: sessions and retained lap summaries. An unchanged revision
   returns `changed: false` without arrays. A changed revision returns a bounded replacement

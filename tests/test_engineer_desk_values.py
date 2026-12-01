@@ -188,7 +188,7 @@ def _session(runtime):
     engineer = live.Store(lambda: True, tracks=FakeTracks(), cars=FakeCars(), runtime_base=runtime,
                           queue_max=8192, clock=lambda: car.now() - 1_699_999_000.0)
     st = tm.TelemetryStore(units="metric", thresholds=(70, 85, 95), engineer=engineer, dash=de)
-    engineer.dash = st.dash
+    engineer.fuel = st.fuel
     engineer.api = api.Service(engineer, telemetry=st)
     car.store = st
     marks = {}
@@ -248,7 +248,7 @@ def t_the_desk_snapshot_carries_the_huds_values():
     with tempfile.TemporaryDirectory() as runtime:
         engineer = live.Store(lambda: True, tracks=FakeTracks(), cars=FakeCars(), runtime_base=runtime)
         st = tm.TelemetryStore(engineer=engineer, dash=de)
-        engineer.dash = st.dash
+        engineer.fuel = st.fuel
         engineer.api = api.Service(engineer, telemetry=st)
         try:
             car = Drive(st)
@@ -269,7 +269,7 @@ def _with_laps(body):
     with tempfile.TemporaryDirectory() as runtime:
         engineer = live.Store(lambda: True, tracks=FakeTracks(), cars=FakeCars(), runtime_base=runtime)
         st = tm.TelemetryStore(engineer=engineer, dash=de)
-        engineer.dash = st.dash
+        engineer.fuel = st.fuel
         engineer.api = api.Service(engineer, telemetry=st)
         try:
             car = Drive(st)
@@ -321,13 +321,67 @@ def t_a_reference_the_desk_cannot_use_leaves_the_default():
             "a revoked shared reference never fails the snapshot"
         assert service._chosen(laps[20.02], None, {"car_id": CAR + 1}) is None, "a lap of another car is no reference"
         assert service._chosen(laps[20.02], None, {"car_id": CAR, "track_id": "other"}) is None, "nor of another track"
-        try:
-            _snapshot(service, "../etc")
-        except AccessError as exc:
-            assert exc.code == "invalid_query"
-        else:
-            raise AssertionError("a malformed lap id is a bad query")
+        assert service._chosen(laps[20.02], None, {"car_id": CAR, "track_id": None}) is None, \
+            "an unknown current track is not known to be the same"
+        assert _snapshot(service, "../etc") == default, "a malformed lap id leaves the default too"
     _with_laps(body)
+
+
+def t_one_dash_per_desk_poll():
+    def body(st, service, laps):
+        calls, real = [], st.dash
+        st.dash = lambda reference=None: calls.append(reference) or real(reference)
+        service.snapshot()
+        service.snapshot(laps[20.02])
+        assert len(calls) == 2 and calls[0] is None and calls[1] is not None, \
+            "each poll builds the dash once, with the chosen lap when there is one: %r" % [c is None for c in calls]
+        assert "dash" not in service.live.snapshot(compact=True), "the analysis store adds no second dash for the desk"
+    _with_laps(body)
+
+
+def t_a_chosen_lap_is_on_the_driven_distance():
+    with live.Store(lambda: True) as store:
+        service = api.Service(store)
+        try:
+            row = {"state": "confirmed", "time_s": 120.0, "distance_m": 7040.0, "car_id": CAR, "track_id": "t",
+                   "trace": [{"d": 0.0, "t": 0.0}, {"d": 3502.0, "t": 60.0}, {"d": 7004.0, "t": 120.0}]}
+            service._detail = lambda _ref, _reference: {"state": "ready", "lap": row}
+            lap_s, dists, times = service._chosen("a" * 32 + ":l3", None, {"car_id": CAR, "track_id": "t"})
+            assert [round(d, 6) for d in dists] == [0.0, 3520.0, 7040.0] and times == [0.0, 60.0, 120.0], \
+                "the 7004 m definition scales to the 7040 m the lap drove, as the live lap counts: %r" % dists
+        finally:
+            service.close()
+
+
+def t_no_packet_no_values():
+    with live.Store(lambda: True) as engineer:
+        st = tm.TelemetryStore(engineer=engineer, dash=de)
+        engineer.fuel = st.fuel
+        service = api.Service(engineer, telemetry=st)
+        try:
+            assert service.snapshot()["dash"] is None and st.fuel() is None, "before the first packet the desk shows N/A"
+            assert engineer.snapshot()["dash"] == {"fuel": None}
+            Drive(st).run(1.0, 50.0)
+            assert service.snapshot()["dash"]["speed_mps"] == 50.0
+            st.reset_analysis({"active": True})
+            assert service.snapshot()["dash"] is None, "a replay start has no values until its first packet"
+        finally:
+            service.close()
+
+
+def t_live_values_never_wait_for_a_replay_switch():
+    import threading
+    st = tm.TelemetryStore(dash=de)
+    Drive(st).run(1.0, 50.0)
+    held = threading.Lock()
+    st.replay = type("Replay", (), {"_lock": held, "status": lambda self: {"active": True}})()
+    out = []
+    with held:
+        reader = threading.Thread(target=lambda: out.append((st.dash(), st.fuel())))
+        reader.start()
+        reader.join(2)
+    assert out and out[0][0] is not None and out[0][1] is not None, \
+        "the desk, radio and coach read on while a replay starts or stops"
 
 
 def _page():

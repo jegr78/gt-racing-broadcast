@@ -458,11 +458,11 @@ class Store:
         summaries_max=SUMMARIES_MAX,
         recording_source=None,
         context_source=None,
-        dash=None,
+        fuel=None,
     ):
         self.generation = uuid.uuid4().hex
-        # TelemetryStore.dash: the shared engine's values the desk and the driver radio read.
-        self.dash = dash
+        # TelemetryStore.fuel: the shared engine's fuel values the driver radio reads.
+        self.fuel = fuel
         self._enabled_source, self._clock = enabled, clock
         self._tracks, self._cars = tracks, cars
         self._pending_data = None
@@ -1134,7 +1134,8 @@ class Store:
             packet_age_s=round(packet_age, 3) if packet_age is not None else None,
             packet_received_at=packet[0] if packet else None,
         )
-        result["dash"] = self.dash() if self.dash is not None else None
+        if not compact:
+            result["dash"] = {"fuel": self.fuel() if self.fuel is not None else None}
         recognisable = getattr(self._tracks, "recognisable", None)
         result["track_recognition"] = bool(recognisable()) if recognisable else False
         return result

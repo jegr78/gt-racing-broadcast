@@ -158,7 +158,7 @@ class ReplaySession:
             # The shared dashboard engine behind the desk's live values, as in the relay.
             self.telemetry = gt7_telemetry.TelemetryStore(tracks=self.tracks, cars=self.cars,
                                                           dash=gt7_dash_engine)
-            self.store.dash = self.telemetry.dash
+            self.store.fuel = self.telemetry.fuel
             self.store.api = race_engineer_api.Service(self.store, telemetry=self.telemetry)
             module = relay_module()
             crew = module.CrewSource("")

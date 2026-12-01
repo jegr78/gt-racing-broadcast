@@ -900,7 +900,7 @@ class TelemetryStore:
     def _data(self):
         with self._lock:
             snap = self._eng.snapshot()
-            dash = self._dash.snapshot() if self._dash is not None else None
+            dash = self._dash.snapshot() if self._dash is not None and self._dash.ready() else None
             source = self._source
         out = format_snapshot(snap, self._units)
         out["dash"] = self._shape_dash(dash)
@@ -914,20 +914,20 @@ class TelemetryStore:
         return out
 
     def dash(self, reference=None):
-        """The shared dashboard engine's values as /telemetry/data carries them, or None.
-        `reference` (lap_s, dists, times) measures delta, prediction and trend against
-        that lap for this caller only."""
-        if self.replay is not None:
-            with self.replay._lock:
-                return self._dash_now(reference)
-        return self._dash_now(reference)
-
-    def _dash_now(self, reference):
+        """The shared dashboard engine's values as /telemetry/data carries them, or None
+        before its first packet. `reference` (lap_s, dists, times) measures delta,
+        prediction and trend against that lap for this caller only. It never waits for a
+        replay to start or stop."""
         with self._lock:
-            dash = self._dash.snapshot() if self._dash is not None else None
+            dash = self._dash.snapshot() if self._dash is not None and self._dash.ready() else None
             if dash is not None and reference is not None:
                 dash.update(self._dash.reference_view(reference))
         return self._shape_dash(dash)
+
+    def fuel(self):
+        """The shared engine's fuel values (gt7_dash_engine.DashEngine.fuel), or None."""
+        with self._lock:
+            return self._dash.fuel() if self._dash is not None and self._dash.ready() else None
 
     def _shape_dash(self, dash):
         """Without the trace, which has its own route, and with the league's tyre bands."""
