@@ -343,6 +343,27 @@ def t_delta_and_prediction_follow_the_reference():
     assert s["ref_s"] == 90.0, "the delta's reference is the fastest clean lap: %r" % s["ref_s"]
 
 
+def t_a_chosen_reference_lap_sets_delta_prediction_and_trend():
+    sim = _Sim()
+    sim.lap_of(95.0)
+    sim.lap_of(90.0, speed=50.0)
+    sim.run(46.0, speed=50.0 * 45.0 / 46.0)
+    before = sim.snap()
+    slow = (100.0, [0.0, 4500.0], [0.0, 100.0])            # a steady 100 s lap
+    view = sim.eng.reference_view(slow)
+    assert abs(view["delta_s"] - (46.0 - 50.0)) < 0.1, "4 s ahead of the 100 s lap at half distance: %r" % view["delta_s"]
+    assert abs(view["predicted_s"] - (100.0 + view["delta_s"])) < 1e-9 and view["ref_s"] == 100.0
+    assert view["delta_trend"] == "down", "gaining on the 100 s lap reads as down: %r" % view["delta_trend"]
+    assert sim.snap() == before, "a chosen reference never changes the engine's own values"
+    own = sim.eng.reference_view(sim.eng._ref)
+    assert own["delta_s"] == before["delta_s"] and own["delta_trend"] == before["delta_trend"], \
+        "the engine's own reference gives the engine's own delta and trend"
+    assert de.DashEngine().reference_view(slow)["delta_s"] is None, "no lap yet, no delta"
+    sim.run(2.0, speed=20.0)
+    assert sim.eng.reference_view(slow)["delta_trend"] == "up", \
+        "the trend reads the last 1.5 s, not the whole lap that is still ahead"
+
+
 def t_the_delta_trend_reads_down_flat_and_none():
     sim = _Sim()
     assert sim.snap()["delta_trend"] is None, "no reference, no trend"

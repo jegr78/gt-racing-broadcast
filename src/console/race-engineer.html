@@ -26,7 +26,7 @@ button:disabled{opacity:.5;cursor:default}
 <div class="tile value delta-tile"><span>Live delta · s</span><b id="delta-trend" class="trend" role="img" aria-label="No trend"></b><strong id="delta">N/A</strong><small id="delta-note">Against the fastest clean lap</small></div>
 <div class="tile value"><span>Best completed</span><strong id="best">N/A</strong><small id="best-note">Measured by GT7</small></div>
 <div class="tile value"><span>Race position</span><strong id="race-position">N/A</strong><small>Measured by GT7</small></div>
-<div class="tile value"><span>Avg fuel · L/lap</span><strong id="fuel-avg">N/A</strong><small id="fuel-avg-note">No completed lap with fuel use</small><small id="fuel-time-note">N/A</small></div>
+<div class="tile value"><span>Avg fuel · L/lap</span><strong id="fuel-avg">N/A</strong><small id="fuel-avg-note">No lap with fuel use</small><small id="fuel-time-note">N/A</small></div>
 </div>
 <div class="support"><div class="value"><span class="sub">Fuel · L </span><strong id="fuel">N/A</strong><span class="sub"> · theoretical best </span><strong id="theory">N/A</strong><span class="sub" id="theory-note"></span></div><div class="value"><span class="sub">Tyres FL / FR · °C </span><strong id="tyres-front">N/A</strong><span class="sub"> · RL / RR </span><strong id="tyres-rear">N/A</strong></div></div>
 
@@ -113,6 +113,10 @@ function selections(){
  options('reference-source',state.refs.map(r=>({id:r.id,label:r.label})),state.refSource,'Selected session');
  $('follow').checked=state.follow;$('new-laps').textContent=state.newLaps?`${state.newLaps} newly completed lap${state.newLaps===1?'':'s'}`:'';pinControls();
 }
+// The live delta measures against Lap A only when someone chose it: a pick, the pin or a shared source.
+function chosenRef(){return ['pick','pinned','source'].includes(state.aKind)&&state.a?{ref:state.a}:{};}
+function referenceText(){const k=state.aKind,row=state.laps.concat(state.refLaps).find(r=>r.id===state.a),n=row?row.lap:k==='pinned'?state.snapshot?.pin?.lap:null;
+ return k&&n!=null?`Against ${k==='source'?referenceLabel(row):{pinned:'pinned',pick:'your pick'}[k]} · Lap ${n}`:'Against Lap A';}
 // Pinning takes the lap shown as A; only a completed eligible lap of the live session qualifies.
 // A pinnable A other than the pinned lap replaces the pin directly (last write wins).
 function pinnableA(){const snap=state.snapshot,row=state.laps.find(r=>r.id===state.a);
@@ -136,9 +140,9 @@ function instruments(snap){const v=snap.instruments||{},d=snap.dash||{},f=d.fuel
  $('lap-time').textContent=time(d.lap_clock_s);$('predicted').textContent=time(d.predicted_s);$('best').textContent=time(d.best_s);$('theory').textContent=lapTime(snap.theoretical_s);
  const delta=$('delta'),text=shown(d.delta_s,TW?.delta),dir=ok(d.delta_s)?d.delta_trend:null;delta.textContent=text;delta.classList.toggle('gain',text.startsWith('-'));delta.classList.toggle('loss',text.startsWith('+'));
  const arrow=$('delta-trend');arrow.textContent=dir==='up'?'▲':dir==='down'?'▼':'';arrow.className='trend'+(dir==='up'||dir==='down'?' '+dir:'');arrow.setAttribute('aria-label',dir==='up'?'Losing time now':dir==='down'?'Gaining time now':'No trend');
- $('delta-note').textContent='Against the fastest clean lap'+(ok(d.ref_s)&&d.ref_s>0&&TW?' · '+TW.lapTime(d.ref_s):'');
+ $('delta-note').textContent=(d.ref_id&&d.ref_id===state.a?referenceText():'Against the fastest clean lap')+(ok(d.ref_s)&&d.ref_s>0&&TW?' · '+TW.lapTime(d.ref_s):'');
  const unconfirmed=snap.theoretical_s!=null&&!snap.theoretical_confirmed;$('theory-note').textContent=unconfirmed?' · unconfirmed':'';$('theory').title=snap.theoretical_s!=null?`Best ${snap.theoretical_sectors||'larger-sector'} composition${unconfirmed?', not confirmed':''}; 200 m mini-sector sum ${lapTime(snap.mini_sector_sum_s)} (diagnostic)`:'';
- $('fuel-avg').textContent=shown(f.per_lap,x=>x.toFixed(2));$('fuel-avg-note').textContent=!ok(f.per_lap)?'No completed lap with fuel use':shown(f.laps_left,x=>`≈ ${x.toFixed(1)} laps left`);$('fuel-time-note').textContent=shown(f.time_left_s,x=>`≈ ${TW.clock(x)} time left`);
+ $('fuel-avg').textContent=shown(f.per_lap,x=>x.toFixed(2));$('fuel-avg-note').textContent=!ok(f.per_lap)?'No lap with fuel use':shown(f.laps_left,x=>`≈ ${x.toFixed(1)} laps left`);$('fuel-time-note').textContent=shown(f.time_left_s,x=>`≈ ${TW.clock(x)} time left`);
  for(const id of ['lap-time','best','theory'])$(id).classList.remove('not-driven');if(snap.current?.lap<=0){$('lap-time').textContent='Out lap';$('lap-time').classList.add('not-driven');}if(snap.current&&snap.theoretical_s==null&&!state.laps.some(r=>r.session_id===snap.current.session_id&&r.comparison_eligible)){$('theory').textContent='No eligible lap';$('theory').classList.add('not-driven');}
  const bestLap=ok(d.best_s)?state.laps.find(r=>r.session_id===snap.session_id&&r.state==='confirmed'&&Math.abs(r.time_s-d.best_s)<.0005):null;$('best-note').textContent=bestLap?`Lap ${bestLap.lap} · this session`:'Measured by GT7';
  const steer=Number.isFinite(v.steer_rad)?v.steer_rad*180/Math.PI:null;$('steer').textContent=steer==null?NA:Math.abs(steer)<.5?'0°':`${Math.abs(steer).toFixed(0)}° ${steer>0?'L':'R'}`;
@@ -222,7 +226,7 @@ async function chat(){try{const data=await request('/chat/data');$('chatlog').re
 async function tick(){if(state.busy||state.stopped)return;state.busy=true;try{
  const now=performance.now();let granted;if(now-state.lastAccess>=900||!state.generation){granted=await access();state.lastAccess=now;}
  if(!state.analysisAvailable){$('status').textContent='Engineer access enabled. Live analysis unavailable.';return;}
- const snap=await request('/race-engineer/snapshot');resetGeneration(snap);state.snapshot=snap;state.received=performance.now();state.connected=true;state.problem=null;instruments(snap);renderShifts(snap);age();renderMarker();
+ const snap=await request('/race-engineer/snapshot',chosenRef());resetGeneration(snap);state.snapshot=snap;state.received=performance.now();state.connected=true;state.problem=null;instruments(snap);renderShifts(snap);age();renderMarker();
  selections();refreshAnalysis(snap);
  }catch(e){if(!(e instanceof AccessLost)){state.connected=false;state.problem=e instanceof SourceUnavailable?'Telemetry source unavailable':'Browser disconnected · reconnecting';$('status').textContent=state.problem;age();}}finally{state.busy=false;}}
 async function refreshAnalysis(snap){if(state.analysisBusy||state.stopped)return;state.analysisBusy=true;state.note='';try{

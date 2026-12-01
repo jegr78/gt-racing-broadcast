@@ -337,6 +337,21 @@ class DashEngine(object):
         _, dists, times = self._ref
         return self._lap.elapsed - _interp(dists, times, self._lap.distance)
 
+    def reference_view(self, ref):
+        """Delta, prediction and trend of the lap in progress against `ref`, a chosen lap as
+        (lap_s, dists, times); the engine's own reference and values stay as they are."""
+        lap = self._lap
+        if lap is None or ref is None:
+            return {"delta_s": None, "predicted_s": None, "ref_s": None, "delta_trend": None}
+        lap_s, dists, times = ref
+        delta = lap.elapsed - _interp(dists, times, lap.distance)
+        trend = None
+        if lap.elapsed > 0:
+            then = max(0.0, lap.elapsed - TREND_S)
+            diff = delta - (then - _interp(dists, times, _interp(lap.times, lap.dists, then)))
+            trend = "up" if diff > TREND_DEADBAND else "down" if diff < -TREND_DEADBAND else "flat"
+        return {"delta_s": delta, "predicted_s": lap_s + delta, "ref_s": lap_s, "delta_trend": trend}
+
     def _trend(self):
         if self._ref is None or len(self._delta_hist) < 2:
             return None

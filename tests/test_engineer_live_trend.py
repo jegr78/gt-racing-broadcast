@@ -92,7 +92,7 @@ def _instruments_src(h):
     """instruments() with the shared widgets it formats with."""
     with open(WIDGETS, encoding="utf-8") as fh:
         widgets = fh.read()
-    return widgets + "\n" + _func_src(h, "lapTime") + "\n" + _func_src(h, "instruments")
+    return widgets + "\n" + "\n".join(_func_src(h, n) for n in ("lapTime", "referenceText", "instruments"))
 
 
 def t_reference_prefers_source_pick_pin_then_best():
@@ -203,7 +203,8 @@ console.log(seen.join('|'));""")
 def t_live_delta_predicted_and_trend_are_the_shared_engines():
     h = _html()
     assert "live=await request('/race-engineer/compare'" not in h and "showDelta" not in h, \
-        "the headline delta no longer comes from a lap comparison"
+        "the headline delta comes from the shared engine, not a lap comparison"
+    assert "request('/race-engineer/snapshot',chosenRef())" in h, "the desk sends its chosen Lap A"
     out = _run_js(_HARNESS + _instruments_src(h) + """
 const seen = [], show = d => { instruments({dash: d}); const e = $('delta');
   seen.push([e.textContent, [...e.classes].join(' ') || '-', $('delta-trend').textContent || '-', $('predicted').textContent,
@@ -219,6 +220,25 @@ console.log(seen.join('|'));""")
             "0.00 / - / ▼ / 1:29.996 / Against the fastest clean lap · 1:30.000|"
             "-0.01 / gain / - / 1:29.994 / Against the fastest clean lap · 1:30.000|"
             "N/A / - / - / N/A / Against the fastest clean lap"), out
+
+
+def t_a_chosen_lap_a_drives_the_live_delta_with_its_label():
+    h = _html()
+    out = _run_js(_HARNESS + _instruments_src(h) + "\n" + _func_src(h, "chosenRef") + """
+const seen = [];
+state.laps = [lap(17, 90)]; state.a = 'L17';
+for (const k of ['best', 'pinned', 'pick', 'source', '']) { state.aKind = k; seen.push(JSON.stringify(chosenRef())); }
+state.aKind = 'pinned';
+instruments({dash: {delta_s: .5, ref_id: 'L17', ref_s: 90}}); seen.push($('delta-note').textContent);
+state.aKind = 'pick'; instruments({dash: {delta_s: .5, ref_id: 'L17', ref_s: 90}}); seen.push($('delta-note').textContent);
+instruments({dash: {delta_s: .5, ref_id: 'L9', ref_s: 89}}); seen.push($('delta-note').textContent);
+instruments({dash: {delta_s: .5, ref_s: 89}}); seen.push($('delta-note').textContent);
+console.log(seen.join('|'));""")
+    if out is not None:
+        assert out.strip() == ('{}|{"ref":"L17"}|{"ref":"L17"}|{"ref":"L17"}|{}|'
+                               'Against pinned · Lap 17 · 1:30.000|Against your pick · Lap 17 · 1:30.000|'
+                               'Against the fastest clean lap · 1:29.000|Against the fastest clean lap · 1:29.000'), \
+            "only a chosen A is sent and named, the echo decides the label: " + out
 
 
 def t_pin_note_waits_for_the_first_history():
@@ -298,8 +318,8 @@ for (const fuel of [{level: 85.71, per_lap: 3.0612, laps_left: 27.99, time_left_
 console.log(seen.join('|'));""")
     if out is not None:
         assert out.strip() == ("85.7/3.06/≈ 28.0 laps left/≈ 42:00 time left|85.7/3.06/≈ 28.0 laps left/N/A|"
-                               "40.0/N/A/No completed lap with fuel use/N/A|100.0/1.00/≈ 100.0 laps left/≈ 2:30:00 time left|"
-                               "N/A/N/A/No completed lap with fuel use/N/A"), out
+                               "40.0/N/A/No lap with fuel use/N/A|100.0/1.00/≈ 100.0 laps left/≈ 2:30:00 time left|"
+                               "N/A/N/A/No lap with fuel use/N/A"), out
 
 
 def t_a_missing_gt7_best_reads_na_and_only_theory_names_the_empty_pool():

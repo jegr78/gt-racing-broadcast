@@ -21,6 +21,7 @@ import gt7_dash_engine as de
 import gt7_telemetry as tm
 import race_engineer_api as api
 import race_engineer_live as live
+from race_engineer_access import AccessError
 from test_gt7_laps import CAR, R, FakeCars, FakeTracks
 
 HZ = 20
@@ -159,7 +160,7 @@ def shown(telemetry):
         "best": _lap_time(d["best_s"]),
         "fuel_avg": _num(f["per_lap"], lambda v: _fixed(v, 2)),
         "laps_left": _num(f["laps_left"], lambda v: "~ %s laps left" % _fixed(v, 1)) if _finite(f["per_lap"])
-        else "No completed lap with fuel use",
+        else "No lap with fuel use",
         "time_left": _num(f["time_left_s"], lambda v: "~ %s time left" % _clock(v)),
         "fuel": _num(f["level"], lambda v: _fixed(v, 1)),
         "tyres": ["%s / %s" % (tyres[0], tyres[1]), "%s / %s" % (tyres[2], tyres[3])],
@@ -262,6 +263,71 @@ def t_the_desk_snapshot_carries_the_huds_values():
         finally:
             engineer.api.close()
             engineer.close()
+
+
+def _with_laps(body):
+    with tempfile.TemporaryDirectory() as runtime:
+        engineer = live.Store(lambda: True, tracks=FakeTracks(), cars=FakeCars(), runtime_base=runtime)
+        st = tm.TelemetryStore(engineer=engineer, dash=de)
+        engineer.dash = st.dash
+        engineer.api = api.Service(engineer, telemetry=st)
+        try:
+            car = Drive(st)
+            car.run(10.0, 50.0, 0.05)
+            car.line(20.2)
+            car.lap_of(20.0)
+            car.lap_of(19.0)
+            car.run(8.0, 50.0, 0.05)
+            assert engineer.flush(10)
+            engineer._publish()
+            laps = {r["time_s"]: r["id"] for r in engineer.snapshot()["laps"] if r["state"] == "confirmed"}
+            body(st, engineer.api, laps)
+        finally:
+            engineer.api.close()
+            engineer.close()
+
+
+def _snapshot(service, ref, reference=None):
+    return service.request("snapshot", {"ref": [ref]} if ref else {}, reference)["dash"]
+
+
+def t_the_desk_delta_follows_a_chosen_lap_and_the_hud_does_not():
+    def body(st, service, laps):
+        hud = st.data()["dash"]
+        pinned = _snapshot(service, laps[20.02])
+        assert pinned["ref_id"] == laps[20.02] and pinned["ref_s"] == 20.02, pinned["ref_s"]
+        assert pinned["delta_s"] < hud["delta_s"] - 0.3, \
+            "against the slower pinned lap the desk is further ahead: %r vs %r" % (pinned["delta_s"], hud["delta_s"])
+        assert abs(pinned["predicted_s"] - (20.02 + pinned["delta_s"])) < 1e-9
+        assert st.data()["dash"] == hud and hud["ref_s"] == 19.02, "the HUD keeps the fastest clean lap"
+        own = _snapshot(service, laps[19.02])
+        assert abs(own["delta_s"] - hud["delta_s"]) < 0.02, \
+            "the lap the engine uses itself gives its delta, on the same distance basis: %r vs %r" % (
+                own["delta_s"], hud["delta_s"])
+        assert "ref_id" not in _snapshot(service, None), "no choice, the engine's reference"
+    _with_laps(body)
+
+
+def t_a_reference_the_desk_cannot_use_leaves_the_default():
+    def body(st, service, laps):
+        default = _snapshot(service, None)
+        generation = laps[20.02].split(":")[0]
+        for ref in (generation + ":l99", "0" * 32 + ":l2"):
+            assert _snapshot(service, ref) == default, "an unknown lap leaves the default: " + ref
+
+        def revoked(_source):
+            raise AccessError("reference_unavailable", "revoked")
+        assert _snapshot(service, "r:" + "a" * 32 + ":1:2", revoked) == default, \
+            "a revoked shared reference never fails the snapshot"
+        assert service._chosen(laps[20.02], None, {"car_id": CAR + 1}) is None, "a lap of another car is no reference"
+        assert service._chosen(laps[20.02], None, {"car_id": CAR, "track_id": "other"}) is None, "nor of another track"
+        try:
+            _snapshot(service, "../etc")
+        except AccessError as exc:
+            assert exc.code == "invalid_query"
+        else:
+            raise AssertionError("a malformed lap id is a bad query")
+    _with_laps(body)
 
 
 def _page():

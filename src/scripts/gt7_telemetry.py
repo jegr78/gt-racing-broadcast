@@ -913,16 +913,20 @@ class TelemetryStore:
         out["packets"] = self.packet_stats()
         return out
 
-    def dash(self):
-        """The shared dashboard engine's values as /telemetry/data carries them, or None."""
+    def dash(self, reference=None):
+        """The shared dashboard engine's values as /telemetry/data carries them, or None.
+        `reference` (lap_s, dists, times) measures delta, prediction and trend against
+        that lap for this caller only."""
         if self.replay is not None:
             with self.replay._lock:
-                return self._dash_now()
-        return self._dash_now()
+                return self._dash_now(reference)
+        return self._dash_now(reference)
 
-    def _dash_now(self):
+    def _dash_now(self, reference):
         with self._lock:
             dash = self._dash.snapshot() if self._dash is not None else None
+            if dash is not None and reference is not None:
+                dash.update(self._dash.reference_view(reference))
         return self._shape_dash(dash)
 
     def _shape_dash(self, dash):

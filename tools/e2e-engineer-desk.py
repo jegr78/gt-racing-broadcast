@@ -206,7 +206,7 @@ async def main():
                         dash['fuel'].update(per_lap=3.06, laps_left=laps, time_left_s=laps * (dash['avg_s'] or 90))
                         dash['delta_trend'] = 'up'
                         await route.fulfill(json=data)
-                    await page.route('**/race-engineer/snapshot', shift_points)
+                    await page.route('**/race-engineer/snapshot*', shift_points)
                     await page.wait_for_function('() => document.querySelectorAll("#shift-table tbody tr").length === 5')
                     await page.wait_for_function('() => /laps left/.test(document.getElementById("fuel-avg-note").textContent)')
                     await page.wait_for_function('() => document.getElementById("delta-trend").textContent === "\\u25b2"')
@@ -215,7 +215,7 @@ async def main():
                         await page.screenshot(path=str(ROOT/f'src/docs/wiki/images/console-race-engineer-{name}.png'),full_page=True)
                     await page.set_viewport_size({'width':1440,'height':1050})
                     # A handler left in place would answer a request the page has already dropped.
-                    await page.unroute('**/race-engineer/snapshot', shift_points)
+                    await page.unroute('**/race-engineer/snapshot*', shift_points)
                     await page.unroute('**/race-engineer/trace*', input_trace)
                 old=fixture.live.snapshot()['laps'][1]['id']
                 await page.locator('#lap-b').select_option(old)
@@ -233,7 +233,7 @@ async def main():
                     response = await route.fetch(); data = await response.json()
                     data['instruments']['position'] = {'x': 0, 'z': 159.2}
                     await route.fulfill(json=data)
-                await page.route('**/race-engineer/snapshot', moving_car)
+                await page.route('**/race-engineer/snapshot*', moving_car)
                 await page.wait_for_function('() => EngineerDesk.state.snapshot?.instruments?.position?.x === 0')
                 assert await page.locator('#map circle[data-live-car]').get_attribute('cx') != before_car, 'snapshot position did not move the manual-view car'
                 assert await page.evaluate('() => EngineerDesk.state.b') == old
@@ -244,21 +244,21 @@ async def main():
                     data['instruments']['race_position'] = None
                     data['instruments']['car_count'] = None
                     await route.fulfill(json=data)
-                await page.unroute('**/race-engineer/snapshot', moving_car)
-                await page.route('**/race-engineer/snapshot', missing_car)
+                await page.unroute('**/race-engineer/snapshot*', moving_car)
+                await page.route('**/race-engineer/snapshot*', missing_car)
                 await page.wait_for_function('() => EngineerDesk.state.snapshot?.instruments?.position === null')
                 assert await page.locator('#map circle').count() == 0, 'missing position retained a car marker'
                 assert await page.locator('#race-position').inner_text() == 'N/A', 'missing race position retained a place'
-                await page.unroute('**/race-engineer/snapshot', missing_car)
+                await page.unroute('**/race-engineer/snapshot*', missing_car)
                 async def another_track(route):
                     response = await route.fetch(); data = await response.json()
                     data['current']['track_id'] = 'unrelated-track'
                     data['current']['session_id'] = 'unrelated-session'
                     await route.fulfill(json=data)
-                await page.route('**/race-engineer/snapshot', another_track)
+                await page.route('**/race-engineer/snapshot*', another_track)
                 await page.wait_for_function('() => EngineerDesk.state.snapshot?.current?.track_id === "unrelated-track"')
                 assert await page.locator('#map circle').count() == 0, 'unrelated historical map retained a current car'
-                await page.unroute('**/race-engineer/snapshot', another_track)
+                await page.unroute('**/race-engineer/snapshot*', another_track)
                 await page.wait_for_function('() => document.getElementById("delta").textContent !== "N/A"')
                 pair_entered, pair_release, pair_done = asyncio.Event(), asyncio.Event(), asyncio.Event()
                 async def held_manual_pair(route):
@@ -345,10 +345,10 @@ async def main():
                 await page.locator('#zoom-from').fill('100');await page.locator('#zoom-from').press('Tab')
                 await page.locator('#zoom-to').fill('700');await page.locator('#zoom-to').press('Tab')
                 async def disconnected(route): await route.abort()
-                await page.route('**/race-engineer/snapshot',disconnected)
+                await page.route('**/race-engineer/snapshot*',disconnected)
                 await page.wait_for_function('() => !EngineerDesk.state.connected')
                 assert await page.evaluate('() => EngineerDesk.state.b') == selected
-                await page.unroute('**/race-engineer/snapshot',disconnected)
+                await page.unroute('**/race-engineer/snapshot*',disconnected)
                 await page.wait_for_function('() => EngineerDesk.state.connected')
                 assert await page.evaluate('() => EngineerDesk.state.zoom') == [100,700]
                 fixture.live.put(packet,fixture.live._receipt[1]+.1);fixture.live.flush()

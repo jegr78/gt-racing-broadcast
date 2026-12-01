@@ -28,13 +28,15 @@ Lap and sector times use **m:ss.SSS** throughout the desk and Telemetry workspac
 Current lap, live delta, best completed time, race position and average fuel use lead
 the desk. The live values come from the engine behind the broadcast HUD and the
 driver dashboard, so all three show the same numbers. The live delta compares the
-lap in progress with the fastest clean lap of the session, and the tile names that
-lap's time (**Against the fastest clean lap · 1:56.025**). A clean lap has no pit
-stop, is not the out lap after one and has no pause or gap in its data. The delta does
-not follow Lap A, the pin or a shared reference; those drive the comparison below.
-Under the current lap, **Predicted** is the lap time at the current pace: the
-reference lap's time plus the live delta. Both read **N/A** until a clean lap is
-complete. **Best completed** is GT7's own best lap time; its note names the lap when
+lap in progress with Lap A when someone chose it: your own pick, the shared pin or a
+shared reference source. The tile names it (**Against pinned · Lap 17 · 1:30.000**).
+Without such a choice it compares with the fastest clean lap of the session, as the
+HUD does (**Against the fastest clean lap · 1:56.025**); a clean lap has no pit stop,
+is not the out lap after one and has no pause or gap in its data. A chosen lap of
+another car or track, or one whose detail is not available, leaves the fastest clean
+lap in place. Under the current lap, **Predicted** is the lap time at the current pace:
+the reference lap's time plus the live delta. Both read **N/A** until there is a
+reference lap. **Best completed** is GT7's own best lap time; its note names the lap when
 the session list holds it. **Avg fuel · L/lap** averages the fuel burned on every lap
 driven from the line, in, out, pit and slow laps too; a refuel does not cancel it. This
 is the value the HUD, the driver dashboard and the Driver Radio use. Below it, the tile estimates the laps left: the
