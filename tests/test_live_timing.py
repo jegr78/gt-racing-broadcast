@@ -228,6 +228,276 @@ def t_the_live_timing_page_is_served_and_never_funnelled():
         srv.shutdown()
 
 
+
+# --- set_live_timing: the Director's on-air toggle (Task 3) -------------------------------------
+
+def _gate():
+    import test_console_gate as g
+    return g
+
+
+def _relay(solo=False, live="A"):
+    import types
+    return types.SimpleNamespace(solo=solo, live_feed=lambda: live)
+
+
+def _set(fake, on, relay=None, **kw):
+    return _gate().m.set_live_timing(relay or _relay(), fake, on, **kw)
+
+
+def _fakes():
+    import live_timing_fakes
+    return live_timing_fakes
+
+
+def t_on_from_splitscreen_enables_then_applies_the_stint_then_cuts():
+    fake = _fakes().FakeObs()
+    payload, status = _set(fake, True, who="director:ann")
+    assert status == 200 and payload["switched"] and payload["scene"] == "Stint", payload
+    assert payload["enabled"] is True and payload["changed"] is True, payload
+    i_table = fake.calls.index(("enable", "Stint", "Live Timing", True))
+    i_feed = next(i for i, c in enumerate(fake.calls) if c[0] in ("enable", "mute") and "Feed" in c[-2])
+    assert i_table < i_feed < fake.calls.index(("scene", "Stint")), fake.calls
+    assert fake.calls[-1] == ("scene", "Stint"), f"the cut comes last: {fake.calls}"
+    assert ("mute", "Feed A", False) in fake.calls and ("enable", "Stint", "Feed A", True) in fake.calls, \
+        f"the on-air feed is shown with its audio, as a STINT press: {fake.calls}"
+
+
+def t_on_while_stint_is_program_does_not_cut():
+    fake = _fakes().FakeObs(program="Stint")
+    payload, status = _set(fake, True)
+    assert status == 200 and payload["enabled"] and not payload["switched"], payload
+    assert payload["scene"] == "Stint", payload
+    assert fake.calls == [("read",), ("enable", "Stint", "Live Timing", True)], \
+        f"with Stint on program only the table is switched: {fake.calls}"
+
+
+def t_off_hides_the_item_and_leaves_the_scene():
+    fake = _fakes().FakeObs(program="Stint", items={("Stint", "Live Timing"): True})
+    payload, status = _set(fake, False)
+    assert status == 200 and payload["enabled"] is False and not payload["switched"], payload
+    assert fake.calls == [("read",), ("enable", "Stint", "Live Timing", False)], fake.calls
+
+
+def t_an_explicit_off_over_another_scene_only_hides():
+    fake = _fakes().FakeObs(program="Interview", items={("Stint", "Live Timing"): True})
+    payload, _ = _set(fake, False)
+    assert payload["enabled"] is False and payload["scene"] == "Interview", payload
+    assert not fake.calls_of("scene"), f"off never cuts: {fake.calls}"
+
+
+def t_a_toggle_while_another_scene_is_program_cuts_to_the_table():
+    fake = _fakes().FakeObs(program="Interview", items={("Stint", "Live Timing"): True})
+    payload, _ = _set(fake, None)
+    assert payload["enabled"] and payload["switched"] and fake.program == "Stint", payload
+
+
+def t_a_toggle_while_the_table_is_on_air_hides_it():
+    fake = _fakes().FakeObs(program="Stint", items={("Stint", "Live Timing"): True})
+    payload, _ = _set(fake, None)
+    assert payload["enabled"] is False and payload["changed"] and not payload["switched"], payload
+    assert fake.calls == [("read",), ("enable", "Stint", "Live Timing", False)], fake.calls
+
+
+def t_a_toggle_over_a_hidden_table_on_stint_shows_it():
+    fake = _fakes().FakeObs(program="Stint")
+    payload, _ = _set(fake, None)
+    assert payload["enabled"] is True and not payload["switched"], payload
+
+
+def t_a_toggle_with_a_stale_from_changes_nothing():
+    fake = _fakes().FakeObs(program="Stint", items={("Stint", "Live Timing"): True})
+    payload, status = _set(fake, None, expect=False)
+    assert status == 200 and payload["changed"] is False and payload["enabled"] is True, payload
+    assert fake.calls == [("read",)], fake.calls
+
+
+def t_a_from_reads_on_air_only_with_the_table_scene_on_program():
+    fake = _fakes().FakeObs(program="Interview", items={("Stint", "Live Timing"): True})
+    payload, _ = _set(fake, None, expect=True)
+    assert payload["changed"] is False and payload["scene"] == "Interview", payload
+    assert payload["enabled"] is True and fake.calls == [("read",)], (payload, fake.calls)
+
+
+def t_obs_unreachable_answers_503():
+    fake = _fakes().FakeObs(up=False)
+    payload, status = _set(fake, True)
+    assert status == 503 and payload["ok"] is False and payload["error"], payload
+    assert fake.calls == [("read",)], f"nothing switched without OBS: {fake.calls}"
+    assert _gate().m.set_live_timing(_relay(), None, True)[1] == 503, "no obs module answers 503"
+
+
+def t_a_collection_without_the_source_answers_409():
+    fake = _fakes().FakeObs(items={})
+    payload, status = _set(fake, True)
+    assert status == 409 and "re-import" in payload["error"] and "Stint" in payload["error"], payload
+    assert fake.calls == [("read",)], fake.calls
+
+
+def t_solo_switches_to_program_with_the_program_macro_audio():
+    fake = _fakes().FakeObs(program="Interview", items={("Program", "Live Timing"): False})
+    payload, status = _set(fake, True, relay=_relay(solo=True, live=None))
+    assert status == 200 and payload["switched"] and payload["scene"] == "Program", payload
+    assert ("enable", "Program", "Live Timing", True) in fake.calls and ("scene", "Program") in fake.calls
+    assert not any("Feed" in str(c) for c in fake.calls), fake.calls
+    assert {c for c in fake.calls if c[0] == "mute"} == {
+        ("mute", "Solo Capture Device", False), ("mute", "Commentary Mic Device", False),
+        ("mute", "Discord Audio Capture", True)}, fake.calls
+
+
+def t_a_failed_cut_still_reports_the_table_on():
+    fake = _fakes().FakeObs()
+    fake.set_current_program_scene = lambda scene, **_kw: (fake.calls.append(("scene", scene)), (False, "cut refused"))[1]
+    payload, status = _set(fake, True)
+    assert status == 200 and payload["enabled"] and payload["switched"] is False, payload
+    assert "cut refused" in payload["note"] and payload["scene"] == "Splitscreen", payload
+
+
+def t_the_lock_covers_the_read_and_the_switch_only():
+    m = _gate().m
+    fake = _fakes().FakeObs()
+    seen = []
+    read, enable, cut = fake.read_obs_state, fake.set_scene_item_enabled, fake.set_current_program_scene
+    fake.read_obs_state = lambda *a, **k: (seen.append(("read", m._ITEM_SWITCH_LOCK.locked())), read(*a, **k))[1]
+    fake.set_scene_item_enabled = lambda sc, src, on, **k: (
+        seen.append((src, m._ITEM_SWITCH_LOCK.locked())), enable(sc, src, on, **k))[1]
+    fake.set_current_program_scene = lambda sc, **k: (seen.append(("cut", m._ITEM_SWITCH_LOCK.locked())), cut(sc, **k))[1]
+    _set(fake, True)
+    assert seen[0] == ("read", True) and seen[1] == ("Live Timing", True), seen
+    assert all(not held for what, held in seen[2:]), f"the stint state and the cut run outside the lock: {seen}"
+
+
+def t_no_stream_call():
+    fake = _fakes().FakeObs()
+    for on in (True, None, False):
+        _set(fake, on)
+    assert fake.stream_calls == [], fake.stream_calls
+
+
+def t_a_companion_press_clears_a_pending_automatic_edge():
+    import types
+    relay = _relay()
+    relay.live_timing_auto = types.SimpleNamespace(pending="finish")
+    _set(_fakes().FakeObs(), True, relay=relay, who="companion")
+    assert relay.live_timing_auto.pending is None, "a hand press wins over a pending automatic edge"
+    relay.live_timing_auto.pending = "finish"
+    _set(_fakes().FakeObs(), True, relay=relay, who="auto")
+    assert relay.live_timing_auto.pending == "finish", "the automatic leaves its own edge to its caller"
+
+
+def t_every_change_is_audited_with_the_person():
+    race = _fakes().FakeRace()
+    _set(_fakes().FakeObs(), True, who="director:ann", race_svc=race)
+    assert race.logged[-1] == ("director:ann", "live_timing", {"on": True, "switched": True}), race.logged
+    _set(_fakes().FakeObs(program="Stint", items={("Stint", "Live Timing"): True}), None, expect=False,
+         who="director:ann", race_svc=race)
+    assert len(race.logged) == 1, f"a stale press changes nothing and logs nothing: {race.logged}"
+
+
+def t_live_timing_is_no_crew_graphic():
+    import obs_ws
+    assert obs_ws.LIVE_TIMING_SOURCE == "Live Timing"
+    assert obs_ws.LIVE_TIMING_SOURCE not in obs_ws.GRAPHIC_SOURCES, "crew graphic takes must not reach the table"
+
+
+# --- the routes ---------------------------------------------------------------------------------
+
+def _route(fire, serve=None):
+    g = _gate()
+    srv = (serve or g._serve)()
+    got = []
+    orig = g.m.set_live_timing
+    g.m.set_live_timing = lambda relay, obs, on, expect=None, who="tailnet", race_svc=None: (
+        got.append({"on": on, "expect": expect, "who": who, "race_svc": race_svc}), ({"ok": True}, 200))[1]
+    try:
+        code, body = fire(srv.server_address[1])
+        return code, body, got
+    finally:
+        g.m.set_live_timing = orig
+        srv.shutdown()
+
+
+def t_the_post_forms_reach_set_live_timing():
+    g = _gate()
+    for body, want in (({"on": True}, (True, None)), ({"on": False}, (False, None)),
+                       ({"toggle": True, "from": False}, (None, False)), ({"toggle": True}, (None, None))):
+        code, _b, got = _route(lambda p, body=body: g._post(p, "/obs/live-timing", body=body))
+        assert code == 200 and [(c["on"], c["expect"], c["who"]) for c in got] == [(*want, "tailnet")], (body, got)
+
+
+def t_a_post_without_a_real_bool_is_refused():
+    g = _gate()
+    for body in ({}, {"on": "false"}, {"on": 1}, {"toggle": "yes"}, {"toggle": True, "from": "on"}):
+        code, _b, got = _route(lambda p, body=body: g._post(p, "/obs/live-timing", body=body))
+        assert code == 400 and got == [], (body, code, got)
+
+
+def t_the_get_verbs_serve_companion():
+    g = _gate()
+    for verb, on in (("on", True), ("off", False), ("toggle", None)):
+        code, _b, got = _route(lambda p, verb=verb: g._get(p, f"/obs/live-timing/{verb}"))
+        assert code == 200 and [(c["on"], c["expect"], c["who"]) for c in got] == [(on, None, "companion")], \
+            (verb, got)
+    code, _b, got = _route(lambda p: g._get(p, "/obs/live-timing/flip"))
+    assert code == 400 and got == [], (code, got)
+
+
+def t_the_route_hands_over_the_race_service():
+    import test_driver_routes as dr
+    g = _gate()
+    holder = {}
+
+    def serve():
+        srv, _port, _path, _hub = dr._serve()
+        holder["race"] = srv.race_svc
+        return srv
+    code, _b, got = _route(lambda p: g._post(p, "/obs/live-timing", body={"on": True}), serve=serve)
+    assert code == 200 and got[0]["race_svc"] is holder["race"], got
+
+
+def t_only_the_director_reaches_it_under_console():
+    g = _gate()
+    for key in ("alice", "dave"):
+        code, _b, got = _route(lambda p, key=key: g._post(p, "/console/obs/live-timing", g._tok(key),
+                                                           body={"on": True}))
+        assert code == 403 and got == [], f"{key} is no director: {code} {got}"
+        code, _b, got = _route(lambda p, key=key: g._get(p, "/console/obs/live-timing/on", g._tok(key)))
+        assert code == 403 and got == [], f"{key} is no director: {code} {got}"
+    code, _b, got = _route(lambda p: g._post(p, "/console/obs/live-timing", g._tok("bob"), body={"on": True}))
+    assert code == 200 and got[0]["who"] == "director:bob", got
+    code, _b, got = _route(lambda p: g._get(p, "/console/obs/live-timing/toggle", g._tok("bob")))
+    assert code == 200 and got[0]["who"] == "director:bob", f"a director press is audited by name: {got}"
+
+
+class _SetupCtl:
+    def __init__(self):
+        self.set_field_calls = []
+
+    def set_field(self, key, value, now=None):
+        self.set_field_calls.append((key, value))
+        return {"ok": True}
+
+
+def t_the_race_control_message_is_never_touched():
+    g = _gate()
+    ctl, fake = _SetupCtl(), _fakes().FakeObs()
+    srv = g._serve(setup_ctl=ctl)
+    orig_obs, g.m._obs_ws = g.m._obs_ws, fake
+    orig_live = g.m.Relay.live_feed
+    g.m.Relay.live_feed = lambda self: "A"
+    try:
+        port = srv.server_address[1]
+        code, body = g._post(port, "/obs/live-timing", body={"toggle": True, "from": False})
+        assert code == 200 and json.loads(body)["switched"], body
+        code, body = g._get(port, "/obs/live-timing/off")
+        assert code == 200 and json.loads(body)["enabled"] is False, body
+    finally:
+        g.m._obs_ws = orig_obs
+        g.m.Relay.live_feed = orig_live
+        srv.shutdown()
+    assert ctl.set_field_calls == [], ctl.set_field_calls
+    assert fake.stream_calls == [] and fake.program == "Stint", (fake.stream_calls, fake.program)
+
 if __name__ == "__main__":
     for name, fn in sorted(globals().items()):
         if name.startswith("t_") and callable(fn):

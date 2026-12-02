@@ -5749,6 +5749,75 @@ def apply_graphic(relay, obs_ws, verb, source):
     return payload, (200 if ok else 503)
 
 
+# The solo panel's PROGRAM macro audio: game and mic live, the Discord bus muted.
+_SOLO_PROGRAM_AUDIO = (("Solo Capture Device", False), ("Commentary Mic Device", False),
+                       ("Discord Audio Capture", True))
+
+
+def set_live_timing(relay, obs_ws, on, expect=None, who="tailnet", race_svc=None):
+    """POST /obs/live-timing and GET /obs/live-timing/<on|off|toggle> (#1416): put the
+    full-screen live timing table on air or hide it. On enables the item and, unless its
+    scene already is the program, sets the stint state and cuts to Stint (solo: Program
+    with the PROGRAM macro audio). Off only hides the item. `on` None reads ON unless
+    the table is on air (item enabled and its scene on program); with `expect`, the
+    on-air state the caller shows, nothing changes once OBS reports another. Never
+    touches a stream or the Race Control message. OBS unreachable -> 503, no item -> 409."""
+    if obs_ws is None:
+        return {"ok": False, "error": "obs unavailable"}, 503
+    mod = _OBS_WS_MODULE
+    solo = bool(getattr(relay, "solo", False))
+    scene = mod.graphic_scene(solo)
+    source = mod.LIVE_TIMING_SOURCE
+    with _ITEM_SWITCH_LOCK:
+        state, note = obs_ws.read_obs_state([(scene, source)], [])
+        if state is None:
+            return {"ok": False, "error": note or "obs unreachable"}, 503
+        enabled = (state.get("sources") or [{}])[0].get("enabled")
+        if enabled is None:
+            return {"ok": False,
+                    "error": f"no {source} source in {scene}: re-import the OBS collection"}, 409
+        program = state.get("scene")
+        on_air = bool(enabled) and program == scene
+        if on is None and isinstance(expect, bool) and on_air != expect:
+            return {"ok": True, "enabled": bool(enabled), "changed": False,
+                    "scene": program, "switched": False}, 200
+        if on is None:
+            on = not on_air
+        ok, note = obs_ws.set_scene_item_enabled(scene, source, on)
+    if who != "auto" and getattr(relay, "live_timing_auto", None) is not None:
+        relay.live_timing_auto.pending = None
+    if not ok:
+        return {"ok": False, "error": note or "obs refused the switch"}, 503
+    notes, switched = [], False
+    if on and program != scene:
+        if solo:
+            cut, cut_note = obs_ws.set_current_program_scene(scene)
+            for name, muted in _SOLO_PROGRAM_AUDIO:
+                m_ok, m_note = obs_ws.set_input_mute(name, muted)
+                if not m_ok and m_note:
+                    notes.append(str(m_note))
+        else:
+            st_payload, st_status = apply_stint_state(relay, obs_ws, "live")
+            if st_status != 200:
+                notes.append(str(st_payload.get("note") or st_payload.get("error") or "stint state failed"))
+            cut, cut_note = obs_ws.set_current_program_scene(scene)
+        switched = bool(cut)
+        if switched:
+            program = scene
+        elif cut_note:
+            notes.append(str(cut_note))
+    changed = bool(on) != bool(enabled) or switched
+    if changed:
+        LOG.warning("LIVE TIMING %s by %s (program %s)", "ON" if on else "OFF", who, program)
+        if race_svc is not None:
+            race_svc.log(who, "live_timing", on=bool(on), switched=switched)
+    payload = {"ok": True, "enabled": bool(on), "changed": changed,
+               "scene": program, "switched": switched}
+    if notes:
+        payload["note"] = "; ".join(notes)
+    return payload, 200
+
+
 def _takeable_definitions(relay, flag_store):
     """The graphic-take definitions minus the flags the Sheet Assets do not link."""
     defs = graphic_takes.definitions(getattr(relay, "solo", False))
@@ -14287,6 +14356,8 @@ def make_handler(relay, panel_path=None, hud_source=None, hud_path=None, assets_
                     return ["cockpit", "submit"]
                 if sub and sub[0] == "drivers":
                     self._race_who = f"director:{subject}"
+                if sub[:2] == ["obs", "live-timing"]:
+                    self._race_who = f"director:{subject}"
                 # NB: /console/takeover/* is handled earlier (step-up-secret only,
                 # no token) and never reaches this role-gated branch.
                 return sub
@@ -14881,6 +14952,15 @@ def make_handler(relay, panel_path=None, hud_source=None, hud_path=None, assets_
                     return self._send(payload, status)
                 if len(p) == 3 and p[:2] == ["obs", "stint"]:
                     payload, status = apply_stint_state(relay, relay._obs, p[2])
+                    return self._send(payload, status)
+                if len(p) == 3 and p[:2] == ["obs", "live-timing"]:
+                    on = {"on": True, "off": False, "toggle": None}.get(p[2], "bad")
+                    if on == "bad":
+                        return self._send({"ok": False, "error": "verb must be on, off or toggle"}, 400)
+                    payload, status = set_live_timing(
+                        relay, relay._obs if _obs_ws is not None else None, on,
+                        who=getattr(self, "_race_who", None) or "companion",
+                        race_svc=driver_race_svc)
                     return self._send(payload, status)
                 if len(p) == 4 and p[:2] == ["obs", "graphic"]:
                     _crew_takes.forget(unquote(p[3]))
@@ -16339,6 +16419,21 @@ def make_handler(relay, panel_path=None, hud_source=None, hud_path=None, assets_
                     return self._send(payload, status)
                 if p == ["obs", "split"]:
                     payload, status = apply_split_state(relay, relay._obs)
+                    return self._send(payload, status)
+                if p == ["obs", "live-timing"]:
+                    if body.get("toggle") is True and not isinstance(body.get("from", False), bool):
+                        return self._send({"ok": False, "error": "from must be true or false"}, 400)
+                    if body.get("toggle") is True:
+                        on, expect = None, body.get("from")
+                    elif isinstance(body.get("on"), bool):
+                        on, expect = body["on"], None
+                    else:
+                        return self._send({"ok": False,
+                                           "error": "live timing needs on or toggle"}, 400)
+                    payload, status = set_live_timing(
+                        relay, relay._obs if _obs_ws is not None else None, on, expect=expect,
+                        who=getattr(self, "_race_who", None) or "tailnet",
+                        race_svc=driver_race_svc)
                     return self._send(payload, status)
                 if p == ["obs", "stint"]:
                     payload, status = apply_stint_state(relay, relay._obs, body.get("feed"),

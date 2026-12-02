@@ -221,6 +221,16 @@ def t_obs_routes_require_director():
         assert cp.min_capability(seg) == cp.Requirement(cp.DIRECTOR, False), seg
 
 
+def t_live_timing_on_air_is_director_only():
+    for segs, method in ((["obs", "live-timing"], "POST"), (["obs", "live-timing", "toggle"], "GET")):
+        assert cp.min_capability(segs, method) == cp.Requirement(cp.DIRECTOR, False), segs
+        for roles in ({cp.RACE_CONTROL}, {cp.COMMENTATOR}):
+            assert cp.decide(roles, segs, method) == cp.FORBIDDEN, (roles, segs)
+        assert cp.decide({cp.DIRECTOR}, segs, method) == cp.ALLOW, segs
+    for segs in (["live-timing"], ["live-timing", "data"]):
+        assert cp.min_capability(segs) is None, f"/console{'/'.join([''] + segs)} is not funnelled"
+
+
 def t_buttons_requires_director_no_stepup():
     assert cp.min_capability(["buttons"]) == cp.Requirement(cp.DIRECTOR, False)
     assert cp.min_capability(["buttons", "tablet"]) == cp.Requirement(cp.DIRECTOR, False)

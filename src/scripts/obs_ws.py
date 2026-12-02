@@ -63,6 +63,9 @@ GRAPHIC_SOURCES = (
     "Grid Row 1", "Grid Row 2", "Grid Row 3", "Grid Row 4",
     "Grid Row 5", "Grid Row 6", "Grid Row 7", "Grid Row 8",
 )
+# The full-screen live timing table (#1416), in the graphic scene; kept out of
+# GRAPHIC_SOURCES so only the Director can put it on air.
+LIVE_TIMING_SOURCE = "Live Timing"
 SPLIT_DISCORD_INPUT = "Discord Audio Capture"   # the interview bus, muted during a SPLIT (#534)
 # The producer's own commentary microphone for a local stint (#593). Always the
 # LEAF input, never a scene, because a scene wrapper cannot be muted.
