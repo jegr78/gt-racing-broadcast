@@ -5,11 +5,284 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Live timing</title>
 <style>
-  html, body { margin: 0; width: 1920px; height: 1080px; background: #0a0d12; overflow: hidden; }
+  /* The tower's variables, so a league's /drivers/override.css recolours the table too. */
+  :root {
+    --lt-bg: #0a0d12;
+    --dd-bg: rgba(10, 13, 18, 0.86);
+    --dd-row: rgba(255, 255, 255, 0.04);
+    --dd-fg: #f2f4f7;
+    --dd-dim: #9aa3ad;
+    --dd-accent: #e10600;
+    --dd-purple: #b26bff;
+    --dd-font: "Segoe UI", Roboto, Arial, sans-serif;
+  }
+  html, body {
+    margin: 0; padding: 0; width: 1920px; height: 1080px; overflow: hidden;
+    font-family: var(--dd-font); color: var(--dd-fg);
+  }
+  body { background: var(--lt-bg); }
+  #lt-header {
+    position: absolute; left: 48px; right: 48px; top: 40px; height: 72px; box-sizing: border-box;
+    padding: 0 24px; background: var(--dd-bg); border-left: 8px solid var(--dd-accent);
+    display: flex; align-items: center; gap: 20px; font-size: 34px; font-weight: 800; white-space: nowrap;
+  }
+  #lt-header.flag { border-left-color: #ff2a2a; }
+  #lt-phase { flex: none; padding: 6px 14px; border-radius: 4px; background: var(--dd-fg); color: #0a0d12;
+              font-size: 20px; letter-spacing: .06em; line-height: 24px; text-transform: uppercase; }
+  #lt-phase:empty, #lt-phase[hidden] { display: none; }
+  #lt-track { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  #lt-stint { flex: none; font-size: 22px; font-weight: 600; color: var(--dd-dim); letter-spacing: .08em;
+              text-transform: uppercase; }
+  #lt-flag { flex: none; padding: 6px 14px; border-radius: 4px; background: #ff2a2a; color: #fff;
+             font-size: 20px; letter-spacing: .06em; line-height: 24px; }
+  #lt-flag[hidden], #lt-flag:empty, #lt-page[hidden] { display: none; }
+  .lt-fill { flex: 1; }
+  #lt-lap { flex: none; }
+  #lt-time { flex: none; font-variant-numeric: tabular-nums; color: var(--dd-dim); }
+  #lt-lap:empty, #lt-time:empty { display: none; }
+  #lt-page { flex: none; padding: 4px 10px; border: 2px solid var(--dd-dim); border-radius: 4px;
+             font-size: 18px; color: var(--dd-dim); font-variant-numeric: tabular-nums; }
+  /* One column template for the heading and the rows; classless and qualifying tables fold columns. */
+  .lt-grid { display: grid; align-items: center; column-gap: 14px; padding: 0 16px; box-sizing: border-box;
+             grid-template-columns: 64px 5em 4.6em minmax(0, 1fr) 80px 160px 130px 160px 160px 80px; }
+  #lt-table.no-class .lt-grid { grid-template-columns: 64px 4.6em minmax(0, 1fr) 80px 160px 130px 160px 160px 80px; }
+  #lt-table.quali .lt-grid { grid-template-columns: 64px 5em 4.6em minmax(0, 1fr) 160px 130px 160px 160px; }
+  #lt-table.quali.no-class .lt-grid { grid-template-columns: 64px 4.6em minmax(0, 1fr) 160px 130px 160px 160px; }
+  /* The heading takes the rows' font size so the em columns line up; its labels stay small. */
+  #lt-cols { position: absolute; left: 48px; right: 48px; top: 124px; height: 32px; }
+  #lt-cols span { font-size: 16px; font-weight: 700; letter-spacing: .08em; color: var(--dd-dim); }
+  #lt-rows { position: absolute; inset: 0; }
+  .lt-row { position: absolute; left: 48px; right: 48px; background: var(--dd-bg); }
+  .lt-row:nth-child(even) { background-image: linear-gradient(var(--dd-row), var(--dd-row)); }
+  .lt-r { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .lt-pos { font-weight: 800; }
+  .lt-cls { display: flex; height: 1.3em; line-height: 1.3em; border-radius: 4px; overflow: hidden;
+            font-size: .8em; font-weight: 800; background: #39414d; }
+  .lt-cls-name { min-width: 0; flex: 1; padding: 0 .5em; overflow: hidden; text-overflow: ellipsis;
+                 white-space: nowrap; letter-spacing: .04em; text-transform: uppercase; }
+  .lt-cls-pos { flex: none; min-width: 1.6em; padding: 0 .3em; text-align: center; color: #fff; }
+  .lt-id { display: flex; align-items: center; gap: .3em; }
+  .lt-brand { display: var(--dd-brands, flex); flex: none; width: 1.7em; height: 1.3em; }
+  /* A light plate keeps dark logos readable, as on the tower. */
+  .lt-brand img { width: 100%; height: 100%; box-sizing: border-box; padding: 2px; border-radius: 4px;
+                  background: #f2f4f7; object-fit: contain; }
+  .lt-num { flex: none; width: 2.6em; height: 1.3em; line-height: 1.3em; text-align: center; font-weight: 800;
+            font-size: .85em; border-radius: 4px; overflow: hidden; }
+  .lt-name { min-width: 0; display: flex; align-items: baseline; gap: .6em; white-space: nowrap; }
+  .lt-driver { flex: none; max-width: 60%; font-weight: 700; overflow: hidden; text-overflow: ellipsis; }
+  .lt-team { min-width: 0; font-size: .8em; color: var(--dd-dim); overflow: hidden; text-overflow: ellipsis; }
+  .lt-best.fl { color: var(--dd-purple); }
+  .lt-pits, .lt-laps { color: var(--dd-dim); }
+  .lt-row.box .lt-gap { color: #ffd23f; }
+  .lt-row.off .lt-driver, .lt-row.off .lt-gap { color: var(--dd-dim); }
+  .lt-row.dnf .lt-gap { color: var(--dd-accent); font-weight: 800; }
+  .lt-flag-mark { display: inline-block; width: 1em; height: .75em; margin-right: .4em; vertical-align: -.05em;
+                  box-shadow: 0 0 0 1px #f2f4f7;
+                  background: repeating-conic-gradient(#111 0 25%, #f2f4f7 0 50%) 0 0 / .5em .5em; }
+  .lt-est { display: inline-block; margin-left: 4px; padding: 0 3px; border: 1px solid #ffb454; border-radius: 3px;
+            color: #ffb454; font-size: .55em; font-weight: 800; line-height: 1.4em; vertical-align: .2em; }
 </style>
 <link rel="stylesheet" href="/drivers/override.css">
 </head>
 <body>
-  <div id="live-timing"></div>
+  <div id="lt-table" class="no-class">
+    <div id="lt-header"><span id="lt-phase" hidden></span><span id="lt-track"></span><span id="lt-stint"></span><span id="lt-flag" hidden></span><span class="lt-fill"></span><span id="lt-lap"></span><span id="lt-time"></span><span id="lt-page" hidden></span></div>
+    <div id="lt-cols" class="lt-grid"></div>
+    <div id="lt-rows"></div>
+  </div>
+<script src="/overlay-fit.js" data-fit-live></script>
+<script>
+  "use strict";
+  const ROWS_TOP = 164;     // under the header and the column heading
+  const ROWS_BOTTOM = 1040; // the bottom margin, as the header's 40 px at the top
+  const ROW_MAX = 48;
+  const ROW_MIN = 26;
+  const PAGE_MS = 15000;
+  const LOGO_RETRY_MS = 60000;
+  let last = null;          // the last ready view: a gap in the data keeps it on air
+
+  function el(tag, cls, text) {
+    const n = document.createElement(tag);
+    if (cls) n.className = cls;
+    if (text !== undefined) n.textContent = text;
+    return n;
+  }
+  function $(id) { return document.getElementById(id); }
+  function lapTime(ms) {
+    if (typeof ms !== "number" || ms <= 0) return "";
+    const m = Math.floor(ms / 60000), s = (ms % 60000) / 1000;
+    return m + ":" + s.toFixed(3).padStart(6, "0");
+  }
+  function clock(sec) {
+    const h = Math.floor(sec / 3600), m = Math.floor(sec % 3600 / 60), s = Math.floor(sec % 60);
+    return h + ":" + String(m).padStart(2, "0") + ":" + String(s).padStart(2, "0");
+  }
+  function safeColor(c, fallback) {
+    return /^(#[0-9a-fA-F]{3,8}|rgba?\([0-9., ]+\)|[a-zA-Z]+)$/.test(c || "") ? c : fallback;
+  }
+  // Dark text on a light class colour, white on a dark one.
+  function inkOn(c) {
+    const m = /^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/.exec(c || "");
+    if (!m) return "#fff";
+    const h = m[1].length === 3 ? m[1].replace(/./g, "$&$&") : m[1];
+    const v = [0, 2, 4].map(function (i) { return parseInt(h.substr(i, 2), 16); });
+    return 0.299 * v[0] + 0.587 * v[1] + 0.114 * v[2] > 150 ? "#0a0d12" : "#fff";
+  }
+  const logoFailed = {};   // brand key -> when its logo last failed to load
+  function brandCell(e) {
+    const cell = el("span", "lt-brand");
+    const key = /^[a-z0-9-]{1,64}$/.test(e.brand || "") ? e.brand : "";
+    if (!key || Date.now() - (logoFailed[key] || -Infinity) < LOGO_RETRY_MS) return cell;
+    const img = el("img");
+    img.alt = e.brand_name || "";
+    img.onerror = function () { logoFailed[key] = Date.now(); img.remove(); };
+    img.src = "/drivers/brand/" + key;
+    cell.appendChild(img);
+    return cell;
+  }
+  function flagged(e) { return e.finished && e.status !== "est"; }
+  function plus(s, digits) { return typeof s === "number" ? "+" + s.toFixed(digits) : ""; }
+  function gapText(e, i, ph) {
+    if (ph === "qualifying") return i === 0 ? (typeof e.best_lap_ms === "number" ? "Pole" : "") : plus(e.gap_s, 3);
+    if (i === 0) return ph === "grid" ? "" : "Leader";
+    if (e.lapped) return "+" + e.lapped + " L";
+    return plus(e.gap_s, 1);
+  }
+  // The gap column: a status in words, else the gap, as the tower reads it.
+  function gapColumn(e, i, ph) {
+    if (flagged(e)) return gapText(e, i, ph);   // a finish is final, wherever the car is now
+    if (e.status === "box") return "Box";
+    if (e.status === "no_data" || e.status === "no_sender") return "No data";
+    if (e.status === "retired") return "DNF";
+    if (e.status === "dc") return "DC";
+    if (e.status === "red_flag") return "Red flag";
+    if (e.status === "est") {
+      if (i === 0) return "";
+      if (e.lapped) return "+" + e.lapped + " L";
+      return typeof e.gap_s === "number" ? "+" + e.gap_s.toFixed(e.gap_s < 100 ? 1 : 0) : "";
+    }
+    return gapText(e, i, ph);
+  }
+  function count(n) { return typeof n === "number" ? String(n) : ""; }
+  function classBadge(e) {
+    const color = safeColor(e.class_color, "#59626e");
+    const badge = el("span", "lt-cls");
+    const name = el("span", "lt-cls-name", e.class || "");
+    name.style.background = color;
+    name.style.color = inkOn(color);
+    badge.appendChild(name);
+    badge.appendChild(el("span", "lt-cls-pos", count(e.class_pos)));
+    return badge;
+  }
+  // The best column: the qualifying time while the grid waits, else the best lap.
+  function bestOf(e, ph) {
+    const ms = ph === "grid" ? e.quali_ms : e.best_lap_ms;
+    return typeof ms === "number" && ms > 0 ? ms : null;
+  }
+  function row(e, i, ph, classes, fastest) {
+    const quali = ph === "qualifying";
+    const done = flagged(e);
+    const r = el("div", "lt-row lt-grid" + (done ? "" : e.status === "box" ? " box" :
+                                             e.status === "retired" ? " off dnf" :
+                                             ["no_data", "dc", "no_sender"].indexOf(e.status) >= 0 ? " off" : ""));
+    r.appendChild(el("span", "lt-pos lt-r", count(e.pos)));
+    if (classes) r.appendChild(classBadge(e));
+    const id = el("span", "lt-id");
+    id.appendChild(brandCell(e));
+    const num = el("span", "lt-num", e.number || "");
+    num.style.background = safeColor(e.color, "#39414d");
+    num.style.color = safeColor(e.text_color, "#fff");
+    id.appendChild(num);
+    r.appendChild(id);
+    const name = el("span", "lt-name");
+    name.appendChild(el("span", "lt-driver", e.driver || ""));
+    name.appendChild(el("span", "lt-team", e.team || ""));
+    r.appendChild(name);
+    if (!quali) r.appendChild(el("span", "lt-laps lt-r", count(e.laps)));
+    const gap = el("span", "lt-gap lt-r");
+    if (done) gap.appendChild(el("span", "lt-flag-mark"));
+    gap.appendChild(document.createTextNode(gapColumn(e, i, ph)));
+    if (e.status === "est") gap.appendChild(el("span", "lt-est", "EST"));
+    r.appendChild(gap);
+    r.appendChild(el("span", "lt-int lt-r", i === 0 ? "" : plus(e.interval_s, quali ? 3 : 1)));
+    r.appendChild(el("span", "lt-last lt-r", lapTime(e.last_lap_ms)));
+    const best = bestOf(e, ph);
+    r.appendChild(el("span", "lt-best lt-r" + (best !== null && best === fastest ? " fl" : ""), lapTime(best)));
+    if (!quali) r.appendChild(el("span", "lt-pits lt-r", count(e.pit_stops)));
+    return r;
+  }
+  // The fastest time of each class (one group without classes), for the purple mark.
+  function fastestBy(rows, ph) {
+    const out = {};
+    rows.forEach(function (e) {
+      const ms = bestOf(e, ph), k = e.class || "";
+      if (ms !== null && !(out[k] <= ms)) out[k] = ms;
+    });
+    return out;
+  }
+  // Rows share the space below the header down to 26 px; a longer field splits into even pages.
+  function layout(n) {
+    const space = ROWS_BOTTOM - ROWS_TOP;
+    const pages = Math.max(1, Math.ceil(n / Math.floor(space / ROW_MIN)));
+    const per = Math.max(1, Math.ceil(n / pages));
+    return {pages: pages, per: per, rowH: Math.max(ROW_MIN, Math.min(ROW_MAX, Math.floor(space / per)))};
+  }
+  function headings(ph, classes) {
+    const quali = ph === "qualifying";
+    const cols = [["POS", true]].concat(classes ? [["CLASS"]] : [], [[""], ["DRIVER"]], quali ? [] : [["LAPS", true]],
+      [["GAP", true], ["INT", true], ["LAST", true], [ph === "grid" ? "QUALI" : "BEST", true]],
+      quali ? [] : [["PITS", true]]);
+    $("lt-cols").replaceChildren(...cols.map(function (c) { return el("span", c[1] ? "lt-r" : "", c[0]); }));
+  }
+  function render(d) {
+    const ph = d.phase;
+    const rows = Array.isArray(d.rows) ? d.rows : [];
+    const classes = rows.some(function (e) { return e && "class" in e; });
+    const table = $("lt-table");
+    table.classList.toggle("no-class", !classes);
+    table.classList.toggle("quali", ph === "qualifying");
+    const badge = $("lt-phase");
+    badge.textContent = d.label || "";
+    badge.hidden = !d.label;
+    $("lt-track").textContent = d.track || "";
+    $("lt-stint").textContent = d.stint || "";
+    $("lt-flag").textContent = d.red_flag ? "RED FLAG" : "";
+    $("lt-flag").hidden = !d.red_flag;
+    $("lt-header").classList.toggle("flag", !!d.red_flag);
+    $("lt-lap").textContent = typeof d.lap === "number" && d.lap > 0 ? "LAP " + d.lap : "";
+    $("lt-time").textContent = typeof d.remaining_s === "number" ? clock(Math.max(0, d.remaining_s)) : "";
+    headings(ph, classes);
+    const fit = layout(rows.length);
+    const at = fit.pages > 1 ? Math.floor(Date.now() / PAGE_MS) % fit.pages : 0;
+    const marker = $("lt-page");
+    marker.textContent = fit.pages > 1 ? at + 1 + "/" + fit.pages : "";
+    marker.hidden = fit.pages < 2;
+    const fastest = fastestBy(rows, ph);
+    const list = $("lt-rows");
+    list.style.fontSize = $("lt-cols").style.fontSize = Math.round(Math.min(24, fit.rowH * 0.56)) + "px";
+    list.replaceChildren(...rows.slice(at * fit.per, (at + 1) * fit.per).map(function (e, k) {
+      const i = at * fit.per + k;
+      const r = row(e, i, ph, classes, fastest[e.class || ""]);
+      r.style.top = ROWS_TOP + k * fit.rowH + "px";
+      r.style.height = fit.rowH + "px";
+      return r;
+    }));
+  }
+  // A ready view replaces the last one; anything else keeps it on air.
+  function take(d) {
+    if (d && d.ready === true) last = d;
+    if (last) render(last);
+  }
+  async function poll() {
+    let d = null;
+    try {
+      const res = await fetch("/live-timing/data", {cache: "no-store"});
+      if (res.ok) d = await res.json();
+    } catch (e) { /* the relay is away; keep the last render */ }
+    take(d);
+    setTimeout(poll, 1000);
+  }
+  poll();
+</script>
 </body>
 </html>
