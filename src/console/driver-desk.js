@@ -282,10 +282,10 @@
     var source = grid && grid.source;
     return source === "hand" ? ["Hand order", "amb"] : source === "qualifying" ? ["Qualifying", "ok"] : ["No qualifying", ""];
   }
-  // The grid shows while the race waits; a hand order needs the race's layout.
+  // The grid shows while the race waits with cars on the roster; a hand order needs the race's layout.
   function gridShown(r) {
-    var g = r && r.grid;
-    return {panel: !!g, swap: !!g && typeof r.track === "string" && !!r.track && Array.isArray(g.order) && g.order.length > 1};
+    var g = r && r.grid, cars = g && Array.isArray(g.order) ? g.order.length : 0;
+    return {panel: cars > 0, swap: cars > 1 && typeof r.track === "string" && !!r.track};
   }
   // The restart panel shows under the flag and through the hold after it; swaps only while the order is open.
   function restartShown(r) {
@@ -876,7 +876,6 @@
     // The starting grid while the race waits: the qualifying result or Race Control's hand order.
     var gridTagPill = el("span", {cls: "pill"});
     var gridBody = el("tbody");
-    var gridEmpty = el("div", {cls: "muted", text: "No cars on the roster yet."});
     var gridA = el("select", {cls: "big", "aria-label": "First car on the grid to swap"});
     var gridB = el("select", {cls: "big", "aria-label": "Second car on the grid to swap"});
     var gridNow = null;
@@ -896,7 +895,7 @@
       el("div", {cls: "row"}, [el("h3", {text: "Starting grid"}), gridTagPill]),
       el("div", {cls: "tbl"}, [el("table", {cls: "race"}, [el("thead", {}, [el("tr", {}, [
         el("th", {text: "Pos"}), el("th", {text: "Entry"}), el("th", {cls: "num", text: "Qualifying"})])]), gridBody])]),
-      gridEmpty, gridSwapRow, gridNoLayout]);
+      gridSwapRow, gridNoLayout]);
     function renderGrid(r) {
       var show = gridShown(r);
       gridBox.hidden = !show.panel;
@@ -910,7 +909,6 @@
         return el("tr", {}, [el("td", {text: String(x.place)}), el("td", {text: x.entry}),
           el("td", {cls: "num", text: x.quali})]);
       }));
-      gridEmpty.hidden = rows.length > 0;
       gridSwapRow.hidden = !show.swap;
       gridNoLayout.hidden = show.swap || rows.length < 2;
       var items = [["", "Pick a car"]].concat(rows.map(function (x) { return [x.entry, x.place + ". " + x.entry]; }));

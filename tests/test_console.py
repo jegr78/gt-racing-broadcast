@@ -958,12 +958,14 @@ def t_the_grid_panel_lists_the_cars_with_their_qualifying_times_and_source():
 
 
 def t_the_grid_panel_shows_while_the_race_waits_and_swaps_with_a_layout():
-    cases = [{"grid": GRID, "track": "spa"}, {"grid": GRID, "track": None}, {"grid": None, "track": "spa"}, {}]
+    cases = [{"grid": GRID, "track": "spa"}, {"grid": GRID, "track": None}, {"grid": None, "track": "spa"}, {},
+             {"grid": dict(GRID, order=[], quali={}), "track": "spa"}]
     got = _desk_fn("gridShown", "[" + ",".join("gridShown(" + json.dumps(c) + ")" for c in cases) + "]")
     if got is None:
         return
-    assert [(x["panel"], x["swap"]) for x in got] == [(True, True), (True, False), (False, False), (False, False)], \
-        f"the panel follows the grid, a swap needs the race's layout: {got}"
+    assert [(x["panel"], x["swap"]) for x in got] == [(True, True), (True, False), (False, False), (False, False),
+                                                     (False, False)], \
+        f"the panel follows a grid with cars, a swap needs the race's layout: {got}"
     src = _src("console", "driver-desk.js")
     render = src.split("function renderGrid(r) {", 1)[1].split("\n    }\n", 1)[0]
     assert "gridBox.hidden = !show.panel;" in render and "gridSwapRow.hidden = !show.swap;" in render \
