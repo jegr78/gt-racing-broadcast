@@ -67,6 +67,13 @@ def t_solo_program_has_live_timing_on_top():
         assert any(s["name"] == "Live Timing" and s["settings"]["url"] == URL for s in solo["sources"])
 
 
+def t_the_stint_id_counter_covers_the_new_item():
+    st = _scene(END, "Stint")["settings"]
+    item_id = next(i["id"] for i in st["items"] if i["name"] == "Live Timing")
+    assert st["id_counter"] >= max(i["id"] for i in st["items"]) >= item_id, \
+        "OBS would hand the next new item an id that is already taken"
+
+
 def t_the_tool_is_idempotent():
     c = copy.deepcopy(END)
     assert tool.add_live_timing_source(c) is False and c == END, "already present, nothing changes"
@@ -77,6 +84,7 @@ def t_the_tool_adds_it_to_a_collection_without_it():
     c["sources"] = [s for s in c["sources"] if s["name"] != "Live Timing"]
     st = _scene(c, "Stint")["settings"]
     st["items"] = [i for i in st["items"] if i["name"] != "Live Timing"]
+    st["id_counter"] = max(i["id"] for i in st["items"])
     assert tool.add_live_timing_source(c) is True
     assert c == END, "the committed collection is exactly what the tool writes"
 

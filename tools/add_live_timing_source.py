@@ -39,8 +39,11 @@ def add_live_timing_source(d):
     item["name"] = SOURCE_NAME
     item["source_uuid"] = SOURCE_UUID
     item["visible"] = False
-    item["id"] = max(it.get("id", 0) for it in items) + 1
+    st = stint["settings"]
+    # id_counter can lag the highest item id; take the larger.
+    item["id"] = max([int(st.get("id_counter", 0))] + [int(it["id"]) for it in items]) + 1
     items.append(item)
+    st["id_counter"] = item["id"]
     return True
 
 
