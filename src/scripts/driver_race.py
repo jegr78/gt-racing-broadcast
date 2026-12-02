@@ -1756,9 +1756,12 @@ class Service:
         with self._lock:
             race = self._current()
             self._set_roster(race, roster)
+            st = race.standings(self._clock())
+            if st["red_flag"] is not None and self._grid_open(st["state"]):
+                raise ValueError("the restart order applies under a red flag")
             if not isinstance(self._race_pick, str):
                 raise ValueError("pick the track layout first")
-            if not self._grid_open(race.standings(self._clock())["state"]):
+            if not self._grid_open(st["state"]):
                 raise ValueError("the grid is fixed once the race counts")
             grid = self._grid(roster)
             if rev != grid["rev"]:

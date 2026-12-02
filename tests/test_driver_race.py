@@ -3797,6 +3797,16 @@ def t_a_hand_order_needs_a_picked_layout():
     assert not os.path.exists(dr.audit_path_for(path)), "a refused order is not audited"
 
 
+def t_a_hand_order_is_refused_under_a_red_flag_before_the_start():
+    svc, _clock, path, _ctx = _grid_service()
+    svc.red_flag("race_control:rc")
+    audited = open(dr.audit_path_for(path), encoding="utf-8").read()
+    exc = _refused(lambda: svc.set_grid_order("race_control:rc", ["D", "C", "B", "A"], svc.grid()["rev"]))
+    assert str(exc) == "the restart order applies under a red flag", exc
+    assert svc.grid()["order"] == ["B", "A", "C", "D"], "the grid keeps its order"
+    assert open(dr.audit_path_for(path), encoding="utf-8").read() == audited, "a refused order is not audited"
+
+
 def t_a_hand_order_is_refused_in_qualifying():
     svc, _clock, path, _ctx = _grid_service(mode="qualifying")
     exc = _refused(lambda: svc.set_grid_order("race_control:rc", ["D", "C", "B", "A"], svc.grid()["rev"]))

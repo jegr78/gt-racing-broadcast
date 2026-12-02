@@ -3646,6 +3646,19 @@ def t_both_desks_set_the_grid_order_and_an_old_revision_is_409():
         srv.shutdown()
 
 
+def t_the_grid_order_is_400_under_a_red_flag_before_the_start():
+    srv, post = _grid_desk()
+    try:
+        srv.race_svc.red_flag("race_control:dave")
+        audit = _audit_of(srv)
+        st, body = post("/console/race-control/drivers/race/grid-order", "dave", order=["D", "C", "B", "A"],
+                        rev=srv.race_svc.grid()["rev"])
+        assert (st, body["error"]) == (400, "the restart order applies under a red flag"), (st, body)
+        assert _audit_of(srv) == audit, "a refused order is not audited"
+    finally:
+        srv.shutdown()
+
+
 def t_a_recorder_failure_outside_the_pick_is_no_503():
     srv, post, _setup = _crash_desk()
 
