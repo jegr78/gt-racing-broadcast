@@ -80,7 +80,7 @@ def t_the_public_view_does_not_gain_the_race_best_lap():
 
 **Files:**
 - Create: `src/scripts/live_timing.py`
-- Modify: `src/relay/racecast-feeds.py` (`OBS_PAGE_PATHS`, page path lookup next to `drivers_path`, GET routes beside `["drivers"]`), `src/racecast.py` (`OBS_PAGE_PATHS` mirror), `tools/build.py` (copy `obs/live-timing.html`; add a verify entry like "splitscreen page shipped")
+- Modify: `src/relay/racecast-feeds.py` (`OBS_PAGE_PATHS`, page path lookup next to `drivers_path`, GET routes beside `["drivers"]`), `src/racecast.py` (`OBS_PAGE_PATHS` mirror), `tools/build.py` (copy `obs/live-timing.html`; add a verify entry like "splitscreen page shipped"), `tools/build-binary.py` (add `--hidden-import live_timing` beside `driver_race`; the `obs` dir is bundled whole). A `/live-timing` 404 in a build would make `relay_serves_pages` hold back the OBS refresh of every page, so the page must ship wherever `OBS_PAGE_PATHS` does
 - Test: `tests/test_live_timing.py` (new), `tests/test_racecast.py` (the tuple pin near line 4841)
 
 **Interfaces:**
@@ -88,7 +88,7 @@ def t_the_public_view_does_not_gain_the_race_best_lap():
   - `PHASES = {"qualifying": "Qualifying", "grid": "Starting Grid", "race": "", "classification": "Provisional Classification"}` (the race label is Open question 4; `""` shows no badge).
   - `phase(snap: dict | None) -> str | None`: None without a snapshot; `"qualifying"` when `snap["mode"] == "qualifying"`; `"classification"` for state `finished`; `"race"` for a state in `driver_race.COUNTING`; `"grid"` otherwise (`waiting`, `no_line`).
   - `view(snap: dict | None) -> dict`: `{"v": 1, "ready": bool, "phase", "label", "track": snap["track_name"], "stint", "lap": {"leader", "count"}, "red_flag": bool, "rows": [...]}`. `lap.count` is dropped when `snap["multi_lobby"]` is true, as `public_view` does (Open question 5). Each row: `pos, class, class_pos, class_color, brand, brand_name, number, color, text_color, driver, team, laps, gap_s, interval_s, lapped, last_lap_ms, best_lap_ms, pit_stops, status, finished`. Qualifying rows come from `snap["qualifying"]`: `gap_s = gap_ms / 1000`, `interval_s = interval_ms / 1000`, `best_lap_ms = best_ms`, `laps` and `pit_stops` None. Class fields only when `snap["classes"]` is non-empty. No fuel, no compound, no `x`/`z`.
-- Produces in the relay: `GET /live-timing` serves the page file (plain `_send_file`, no audience widgets); `GET /live-timing/data` answers `live_timing.view(driver_race_svc.dashboard())` with `no_store=True`, and `{"v": 1, "ready": false, "rows": []}` when `driver_race_svc` is None. `OBS_PAGE_PATHS` gains `"/live-timing"` at the end in both files. The page links `/drivers/override.css` (the league's tower styling and fonts), so there is no `/live-timing/override.css` and no `OVERLAY_PAGES` entry.
+- Produces in the relay: `GET /live-timing` serves the page file (plain `_send_file`, no audience widgets); `GET /live-timing/data` answers `live_timing.view(driver_race_svc.dashboard())` with `no_store=True`, and `live_timing.view(None)` when `driver_race_svc` is None (one shape for both). `OBS_PAGE_PATHS` gains `"/live-timing"` at the end in both files. The page links `/drivers/override.css` (the league's tower styling and fonts), so there is no `/live-timing/override.css` and no `OVERLAY_PAGES` entry.
 
 - [ ] **Step 1: Write the failing tests** in `tests/test_live_timing.py`:
 
@@ -132,16 +132,20 @@ and, in the same file, a relay handler test (built the way `tests/test_driver_ro
 
 **Files:**
 - Modify: `src/scripts/obs_ws.py` (constant), `src/relay/racecast-feeds.py` (`set_live_timing`, POST and GET routes, `_console_gate` identity), `src/scripts/console_policy.py` (comment only if the existing `/obs/*` rule needs none)
+- Create: `tests/live_timing_fakes.py`
 - Test: `tests/test_live_timing.py`, `tests/test_console.py` (holds the `min_capability` tests)
 
 **Interfaces:**
 - Produces: `obs_ws.LIVE_TIMING_SOURCE = "Live Timing"`, outside `GRAPHIC_SOURCES`.
 - Produces: `set_live_timing(relay, obs_ws, on: bool | None, expect: bool | None = None, who: str = "tailnet", race_svc=None) -> tuple[dict, int]` in `racecast-feeds.py`. `on=None` flips the state OBS reports; `expect` is the panel's `from` (flip only while OBS still reports it, else `changed: false`). Scene: `obs_ws.graphic_scene(relay.solo)`.
-  - Reads `[(scene, LIVE_TIMING_SOURCE)]` with `read_obs_state` under `_ITEM_SWITCH_LOCK`. OBS unreachable: `({"ok": False, "error": note}, 503)`. Item missing (`enabled` None): `({"ok": False, "error": "no Live Timing source in <scene>: re-import the OBS collection"}, 409)`.
+  - Reads `[(scene, LIVE_TIMING_SOURCE)]` with `read_obs_state` and enables or hides the item under `_ITEM_SWITCH_LOCK` (a plain, non-reentrant `threading.Lock`): call `obs_ws.read_obs_state` and `obs_ws.set_scene_item_enabled` directly inside it, never `switch_scene_item` (it takes the same lock), and release it before `apply_stint_state` and the cut.
+  - Toggle rule (Open question 12 default): `on=None` resolves to ON whenever the program scene is not `scene`, even with the item enabled, so a press while Interview or Splitscreen is the program always cuts to the table; it resolves to OFF only when the item is enabled AND `scene` is the program. `expect` compares against that same "on air" reading (item enabled and `scene` on program). OBS unreachable: `({"ok": False, "error": note}, 503)`. Item missing (`enabled` None): `({"ok": False, "error": "no Live Timing source in <scene>: re-import the OBS collection"}, 409)`.
   - On: enable the item first; then, when the program scene is not `scene`: endurance runs `apply_stint_state(relay, obs_ws, "live")` and then `set_current_program_scene("Stint")` (so the feed never flashes and the audio matches a STINT press); solo runs `set_current_program_scene("Program")` (audio: Open question 6). The Race Control message is not touched (Open question 7).
   - Off: hide the item; no scene change.
   - Answer `({"ok": True, "enabled": bool, "changed": bool, "scene": <program scene after>, "switched": bool, "note"?}, 200)`. A failed cut after a successful enable answers 200 with `switched: False` and the note.
   - Every change logs `LOG.warning("LIVE TIMING %s by %s (program %s)", ...)` and, when `race_svc` is set, `race_svc.log(who, "live_timing", on=enabled, switched=...)`.
+  - A call with `who != "auto"` (panel or Companion) clears `relay.live_timing_auto.pending` when that attribute exists (Task 4).
+- Produces for tests (`tests/live_timing_fakes.py`, imported by Tasks 3 and 4): `FakeObs(program="Splitscreen", items={("Stint", "Live Timing"): False}, up=True)` exposing the obs_ws functions the relay calls (`read_obs_state`, `set_scene_item_enabled`, `set_current_program_scene`, `set_input_mute`, `graphic_scene`, `STINT_SCENE`, `SPLIT_DISCORD_INPUT`, `feed_state_intents`), attributes `program`, `up`, `items`, `calls` (tuples `("read",)`, `("enable", scene, source, bool)`, `("scene", name)`, `("mute", input, bool)`), and helpers `calls_of(kind) -> list`, `enabled(scene, source) -> bool`. `up=False` makes every call return `(None, "obs down")` or `(False, "obs down")`; a missing item reads `enabled: None`. `FakeRace` records `log(who, action, **fields)` into `logged`. `apply_stint_state` in the tests runs against `FakeObs` and shows up as its `enable`/`mute` calls on Feed A/B; the order test checks the Live Timing enable comes before any feed call and the `scene` call last.
 - Routes: `POST /obs/live-timing` body `{"on": bool}` or `{"toggle": true, "from": bool}` (who = `self._race_who or "tailnet"`); `GET /obs/live-timing/<on|off|toggle>` for Companion (who `"companion"`, bad verb 400). `_console_gate` sets `self._race_who = f"director:{subject}"` for `sub[:2] == ["obs", "live-timing"]`. No stream call anywhere.
 
 - [ ] **Step 1: Write the failing tests** with a fake obs module (pattern: the fakes in `tests/test_obsws.py` / `tests/test_standby.py`) that records calls:
@@ -150,14 +154,20 @@ and, in the same file, a relay handler test (built the way `tests/test_driver_ro
 def t_on_from_splitscreen_enables_then_applies_the_stint_then_cuts():
     payload, status = feeds.set_live_timing(relay, fake, True, who="director:ann")
     assert status == 200 and payload["switched"] and payload["scene"] == "Stint", payload
-    assert fake.calls.index(("enable", "Stint", "Live Timing", True)) < fake.calls.index(("stint", "live")) \
-        < fake.calls.index(("scene", "Stint")), fake.calls
+    i_table = fake.calls.index(("enable", "Stint", "Live Timing", True))
+    i_feed = next(i for i, c in enumerate(fake.calls) if c[0] in ("enable", "mute") and "Feed" in c[-2])
+    assert i_table < i_feed < fake.calls.index(("scene", "Stint")), fake.calls
 
 def t_on_while_stint_is_program_does_not_cut():
     ...; assert not any(c[0] == "scene" for c in fake.calls)
 
 def t_off_hides_the_item_and_leaves_the_scene():
     ...; assert fake.calls == [("read",), ("enable", "Stint", "Live Timing", False)]
+
+def t_a_toggle_while_another_scene_is_program_cuts_to_the_table():
+    fake = FakeObs(program="Interview", items={("Stint", "Live Timing"): True})
+    payload, _ = feeds.set_live_timing(relay, fake, None)
+    assert payload["enabled"] and payload["switched"] and fake.program == "Stint", payload
 
 def t_a_toggle_with_a_stale_from_changes_nothing():
     payload, _ = feeds.set_live_timing(relay, fake_shown, None, expect=False)
@@ -170,11 +180,16 @@ def t_a_collection_without_the_source_answers_409():
     payload, status = feeds.set_live_timing(relay, fake_missing, True)
     assert status == 409 and "re-import" in payload["error"]
 
-def t_solo_switches_to_program_and_never_touches_a_stint():
-    ...; assert ("scene", "Program") in fake.calls and not any(c[0] == "stint" for c in fake.calls)
+def t_solo_switches_to_program_and_never_touches_a_feed():
+    ...; assert ("scene", "Program") in fake.calls and not any("Feed" in str(c) for c in fake.calls)
 
 def t_no_stream_call():
-    ...; assert not any(c[0] in ("stream", "set_stream") for c in fake.calls)
+    ...; assert not hasattr(fake, "stream_calls") or fake.stream_calls == []   # FakeObs.set_stream records into stream_calls
+
+def t_a_companion_press_clears_a_pending_automatic_edge():
+    relay.live_timing_auto = types.SimpleNamespace(pending="finish")
+    feeds.set_live_timing(relay, FakeObs(), True, who="companion")
+    assert relay.live_timing_auto.pending is None
 
 def t_every_change_is_audited_with_the_person():
     ...; assert race.logged[-1] == ("director:ann", "live_timing", {"on": True, "switched": True})
@@ -196,6 +211,7 @@ Policy tests: `min_capability(["obs", "live-timing"], "POST") == Requirement(DIR
 - Test: `tests/test_live_timing.py`
 
 **Interfaces:**
+- Consumes: `set_live_timing` and `tests/live_timing_fakes.py` (`FakeObs`, `FakeRace`) from Task 3. `make_auto(program, states)` is a local helper in this task's tests: a `LiveTimingAuto` over a `FakeObs` and a race stub whose `dashboard()` returns `{"state": s}` for each `s` in turn, with `run_ticks(n)`.
 - Produces in `live_timing.py`:
   - `class Edges`: `observe(state: str | None) -> str | None` returns `"finish"` when the state becomes `finished`, `"start"` when it enters `COUNTING` from a state outside it, else None. The first observation (and the first after a None) only seeds and returns None.
   - `finish_action(program_scene: str, solo: bool) -> bool`: True for `Stint` and `Splitscreen` in endurance; solo per Open question 8 (default True only for `Program`).
@@ -220,12 +236,12 @@ def t_a_second_race_fires_both_edges_again():
     assert [e.observe(s) for s in ("waiting", "racing", "finished")] == [None, "start", "finish"]
 
 def t_finish_over_a_deliberate_scene_changes_nothing():
-    auto = make_auto(program="Interview", states=["racing", "finished", "finished"])
+    auto, fake = make_auto(program="Interview", states=["racing", "finished", "finished"])
     auto.run_ticks(3)
     assert fake.calls_of("enable") == [] and fake.calls_of("scene") == []
 
 def t_finish_from_splitscreen_cuts_to_stint_with_the_table_on():
-    auto = make_auto(program="Splitscreen", states=["racing", "finished"]); auto.run_ticks(2)
+    auto, fake = make_auto(program="Splitscreen", states=["racing", "finished"]); auto.run_ticks(2)
     assert fake.program == "Stint" and fake.enabled("Stint", "Live Timing")
 
 def t_a_director_off_after_the_automatic_stays_off():
@@ -275,7 +291,8 @@ def t_thirty_two_rows_fit_the_frame():                       # node
     # 32 rows, three classes: every row's top + height <= 1080 on one page or pages of equal size
 
 def t_red_flag_shows_positions_only():                        # node
-    # gap cell text "Red flag", interval/last/best cells empty
+    # gap cell text "Red flag"; interval, last and best cells empty; laps and pit stops
+    # show as the tower and public page show them (Open question 13)
 
 def t_phase_badges():                                         # node
     # "Starting Grid", "Qualifying", "Provisional Classification" render as given; "" hides the badge
@@ -298,15 +315,48 @@ def t_phase_badges():                                         # node
 - [ ] **Step 1: Write the failing tests:**
 
 ```python
-def t_live_timing_is_the_top_visual_layer_of_stint(): ...       # last non-backup item with a picture
-def t_live_timing_starts_hidden_and_full_frame(): ...           # visible False; pos/bounds/scale == Driver Dashboard's
-def t_live_timing_points_at_the_relay_page(): ...               # url, restart_when_active False, unique uuids and item ids
-def t_solo_program_has_live_timing_on_top(): ...                 # both solo files
-def t_the_tool_is_idempotent(): ...                              # second run returns False, JSON unchanged
+AUDIO_ONLY = {"Commentary Mic Device", "Commentary Mic"}   # nested audio, no picture
+
+def layers(scene):
+    return [i["name"] for i in scene["settings"]["items"] if not i.get("group_item_backup")]
+
+def t_live_timing_is_the_top_visual_layer_of_stint():
+    names = [n for n in layers(_scene(END, "Stint")) if n not in AUDIO_ONLY]
+    assert names[-1] == "Live Timing", names
+
+def t_live_timing_starts_hidden_and_full_frame():
+    items = {i["name"]: i for i in _scene(END, "Stint")["settings"]["items"]}
+    item, ref = items["Live Timing"], items["Driver Dashboard"]
+    assert item["visible"] is False
+    for key in ("pos", "bounds", "bounds_type", "scale"):
+        assert item.get(key) == ref.get(key), key
+
+def t_live_timing_points_at_the_relay_page():
+    src = {s["name"]: s for s in END["sources"]}["Live Timing"]
+    assert src["id"] == "browser_source" and src["settings"]["url"] == "http://127.0.0.1:8088/live-timing"
+    assert src["settings"].get("restart_when_active") is False
+    assert len({s["uuid"] for s in END["sources"]}) == len(END["sources"])
+    assert len({i["id"] for i in _scene(END, "Stint")["settings"]["items"]}) == len(_scene(END, "Stint")["settings"]["items"])
+
+def t_solo_program_has_live_timing_on_top():
+    for solo in (SOLO_COMMENTARY, SOLO_POV):
+        names = [n for n in layers(_scene(solo, "Program")) if n not in AUDIO_ONLY]
+        assert names[-1] == "Live Timing", names
+
+def t_the_tool_is_idempotent():
+    c = copy.deepcopy(END)
+    assert tool.add_live_timing_source(c) is False and c == END
+
 def t_tokenize_round_trip_keeps_the_source():
-    # run tools/tokenize-obs.py's function on the committed collection: the Live Timing url stays literal
+    out = tokenize.tokenize(copy.deepcopy(END))     # the function tools/tokenize-obs.py applies
+    assert {s["name"]: s for s in out["sources"]}["Live Timing"]["settings"]["url"] == "http://127.0.0.1:8088/live-timing"
+
 def t_setup_assets_localizes_it_unchanged():
-    # src/setup-assets.py's localize on a temp copy: Live Timing keeps its url and stays hidden
+    out = localize(END, graphics_dir, media_dir)     # src/setup-assets.py's localize on a temp copy
+    src = {s["name"]: s for s in out["sources"]}["Live Timing"]
+    assert src["settings"]["url"] == "http://127.0.0.1:8088/live-timing"
+    item = next(i for i in _scene(out, "Stint")["settings"]["items"] if i["name"] == "Live Timing")
+    assert item["visible"] is False
 ```
 plus in `tests/test_obs_sim.py`: a visible `Live Timing` hides the feeds below it in `program.feeds`.
 - [ ] **Step 2: Run and see them fail.**
@@ -323,7 +373,7 @@ plus in `tests/test_obs_sim.py`: a visible `Live Timing` hides the feeds below i
 
 **Interfaces:**
 - Consumes: `POST /obs/live-timing {"toggle": true, "from": <lit>}` (Task 3).
-- Produces: a `LIVE TIMING` key in `#pgmBus` right after RED FLAG, a toggle key (in `toggleKeys`, `_item = {scene: "Stint" | "Program", source: "Live Timing"}`), so `obsStatePoll` lights it from OBS. The press holds the key while the request runs (as RED FLAG does), logs `LIVE TIMING on, program cut to Stint` when `switched`, and toasts the `error` on 409/503.
+- Produces: a `LIVE TIMING` key in `#pgmBus` right after RED FLAG, a toggle key (in `toggleKeys`, `_item = {scene: "Stint" | "Program", source: "Live Timing"}`), so `obsStatePoll` reads it from OBS; it lights only while the item is enabled AND the program scene is its scene (Open question 12), and `from` sends that same reading. The press holds the key while the request runs (as RED FLAG does), logs `LIVE TIMING on, program cut to Stint` when `switched`, and toasts the `error` on 409/503.
 
 - [ ] **Step 1: Write the failing tests** (string and node checks as the file already does): the key exists after RED FLAG in both configs with the right scene; the press posts `toggle` with `from`; a 409 answer reaches `toast`.
 - [ ] **Step 2: Run and see them fail.**
@@ -391,3 +441,5 @@ plus in `tests/test_obs_sim.py`: a visible `Live Timing` hides the feeds below i
 9. **A table left on into the next event.** The visibility lives in OBS, so a table nobody switched off is on in Stint at the next event until a race starts counting. Should a fresh `event start` hide it?
 10. **Retry bound.** Default: a pending edge retries every second while the delayed state holds, without a time limit. Is a limit wanted, e.g. no automatic on later than N seconds after the finish?
 11. **Old imports.** Default: a collection without the source answers 409 and the docs say to re-import (as #1387 did). Should the relay create the source live through obs-websocket instead, as it does for the feed covers?
+12. **A press while the table is on in a scene that is not on program.** A table left on, or an enable whose cut failed, leaves the item visible while Interview or Splitscreen is the program. Default (Tasks 3 and 7): a press then cuts to Stint and keeps the table on; it hides the table only while Stint (solo Program) is the program. The panel key lights only in that on-air case. Correct?
+13. **Red flag columns.** The viewer surfaces keep laps and pit stops under the red flag and hide gaps, interval and lap times. Default: the table does the same. Or literally positions only?
