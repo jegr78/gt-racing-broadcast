@@ -5839,11 +5839,12 @@ class LiveTimingAuto:
         self.pending = None
         self._skip_finish = False   # a press at the live finish consumes the delayed finish edge
         self._warned = None         # the pending edge whose failure was logged
+        self._cut_only = False      # the table and the stint state are set, only the cut failed
 
     def human_press(self):
         """A Director press drops a pending edge; while the live race already reads
         finished and the delayed one does not, it also consumes that finish edge."""
-        self.pending = None
+        self.pending, self._cut_only = None, False
         if self._race.race_state() == "finished" and self._edges.last != "finished":
             self._skip_finish = True
 
@@ -5856,7 +5857,7 @@ class LiveTimingAuto:
         if edge:
             skip, self._skip_finish = edge == "finish" and self._skip_finish, False
             if not skip:
-                self.pending, self._warned = edge, None
+                self.pending, self._warned, self._cut_only = edge, None, False
         if (self.pending == "finish" and state != "finished") or \
                 (self.pending == "start" and state not in driver_race.COUNTING):
             self.pending = None
@@ -5876,7 +5877,21 @@ class LiveTimingAuto:
             LOG.info("live timing: the race finished while %s is the program, the table stays off", program)
             self.pending = None
             return
-        self._set(True)
+        if self._cut_only:
+            self._cut(_OBS_WS_MODULE.graphic_scene(solo))
+        else:
+            self._set(True)
+
+    def _cut(self, scene):
+        if self.pending != "finish":
+            return                 # a Director press dropped it meanwhile
+        ok, note = self._obs.set_current_program_scene(scene)
+        if not ok:
+            self._fail(note or f"the cut to {scene} was refused")
+            return
+        LOG.warning("LIVE TIMING ON by auto (program %s)", scene)
+        self._race.log("auto", "live_timing", on=True, switched=True)
+        self.pending, self._cut_only = None, False
 
     def _start(self):
         mod = _OBS_WS_MODULE
@@ -5900,6 +5915,7 @@ class LiveTimingAuto:
             return
         scene = _OBS_WS_MODULE.graphic_scene(bool(getattr(self._relay, "solo", False)))
         if status == 200 and on and payload.get("scene") != scene:
+            self._cut_only = True
             self._fail(payload.get("note") or f"the cut to {scene} was refused")
             return
         if status != 200:

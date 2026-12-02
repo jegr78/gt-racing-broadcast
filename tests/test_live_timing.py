@@ -798,6 +798,43 @@ def t_a_refused_cut_keeps_the_finish_until_the_table_is_on_air():
         (fake.calls, auto.pending)
 
 
+def t_a_refused_cut_retries_only_the_cut():
+    auto, fake = make_auto(program="Splitscreen", states=["racing"] + ["finished"] * 5)
+    real = fake.set_current_program_scene
+    fake.set_current_program_scene = lambda *a, **kw: (fake.calls.append(("scene", a[0])), (False, "busy"))[1]
+    auto.run_ticks(4)
+    fake.set_current_program_scene = real
+    auto.run_ticks(1)
+    setup = [c for c in fake.calls if c[0] in ("enable", "mute")]
+    assert setup and len(setup) == len(set(setup)), f"the stint state and the table are set once per edge: {fake.calls}"
+    assert fake.calls_of("scene") == [("scene", "Stint")] * 4, fake.calls
+    assert fake.program == "Stint" and fake.enabled("Stint", "Live Timing") and auto.pending is None, fake.calls
+    assert auto._race.logged[-1] == ("auto", "live_timing", {"on": True, "switched": True}), auto._race.logged
+
+
+def t_a_later_finish_after_a_dropped_cut_sets_the_table_again():
+    auto, fake = make_auto(program="Splitscreen", states=["racing", "finished", "waiting", "racing", "finished"])
+    real = fake.set_current_program_scene
+    fake.set_current_program_scene = lambda *a, **kw: (fake.calls.append(("scene", a[0])), (False, "busy"))[1]
+    auto.run_ticks(2)
+    fake.set_current_program_scene = real
+    fake.items[("Stint", "Live Timing")] = False
+    auto.run_ticks(3)
+    assert fake.enabled("Stint", "Live Timing") and fake.program == "Stint", \
+        f"a new finish edge sets the table, not only the cut: {fake.calls}"
+
+
+def t_a_press_after_a_refused_cut_drops_the_cut_retry():
+    auto, fake = make_auto(program="Splitscreen", states=["racing", "finished", "finished", "finished"])
+    real = fake.set_current_program_scene
+    fake.set_current_program_scene = lambda *a, **kw: (fake.calls.append(("scene", a[0])), (False, "busy"))[1]
+    auto.run_ticks(2)
+    fake.set_current_program_scene = real
+    _gate().m.set_live_timing(auto._relay, fake, False, who="director:ann")
+    auto.run_ticks(2)
+    assert fake.program == "Splitscreen" and not fake.enabled("Stint", "Live Timing"), fake.calls
+
+
 def t_a_finish_under_a_red_flag_goes_over_the_standby_cover():
     auto, fake = make_auto(program="Stint", states=["racing", "finished"],
                            items={("Stint", "Live Timing"): False, ("Stint", "Standby Cover"): True})
