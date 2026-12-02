@@ -1007,7 +1007,8 @@ class Service:
             row["best_lap_ms"] = _best_lap(best, race.fastest, r["entry"])
             rows.append(row)
         self._mark_dc(rows)
-        if self._grid_open(st["state"]):
+        out["grid"] = self._grid_open(st["state"])
+        if out["grid"]:
             rows = self._grid_rows(rows, self._grid(roster), bool(st["classes"]))
         if st["red_flag"] is not None:
             for row in rows:

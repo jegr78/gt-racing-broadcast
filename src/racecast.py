@@ -1130,13 +1130,16 @@ def _fetch_relay_page(path):
     return http_util.get_bytes(f"http://127.0.0.1:{_relay_port()}{path}", timeout=3)
 
 
-def relay_serves_pages(fetch=None, paths=OBS_PAGE_PATHS):
-    """True when the relay answers every OBS page (False: relay down, --no-hud)."""
+def relay_serves_pages(fetch=None, paths=OBS_PAGE_PATHS, failed=None):
+    """True when the relay answers every OBS page (False: relay down, --no-hud);
+    the first path it did not answer is appended to `failed`."""
     fetch = fetch or _fetch_relay_page
     for path in paths:
         try:
             fetch(path)
         except Exception:
+            if failed is not None:
+                failed.append(path)
             return False
     return True
 
@@ -3264,8 +3267,9 @@ def _refresh_obs_pages(wait=0):
     if not wait_for(_relay_http_ok, wait):
         print(f"obs: page refresh skipped. Relay not responding on port {_relay_port()}.")
         return
-    if not relay_serves_pages():
-        print("obs: page refresh skipped. Could not read /hud from the relay.")
+    failed = []
+    if not relay_serves_pages(failed=failed):
+        print(f"obs: page refresh skipped. Could not read {failed[0] if failed else 'the OBS pages'} from the relay.")
         return
     try:
         import obs_ws

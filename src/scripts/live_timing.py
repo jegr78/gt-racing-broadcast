@@ -17,7 +17,8 @@ _CLASS = ("class", "class_pos", "class_color")
 
 
 def phase(snap):
-    """The table's phase for a dashboard snapshot; None without one."""
+    """The table's phase for a dashboard snapshot; None without one. A race that waits
+    reads "grid" only while the snapshot's grid gate is open."""
     if not snap:
         return None
     if snap.get("mode") == "qualifying":
@@ -25,7 +26,7 @@ def phase(snap):
     state = snap.get("state")
     if state == "finished":
         return "classification"
-    return "race" if state in COUNTING else "grid"
+    return "grid" if state not in COUNTING and snap.get("grid") else "race"
 
 
 def _ms_to_s(ms):

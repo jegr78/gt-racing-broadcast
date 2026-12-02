@@ -3131,6 +3131,9 @@ def t_relay_serves_pages_false_when_any_fetch_fails():
             if path == broken:
                 raise OSError("connection refused")
             return b"x"
+        failed = []
+        assert m.relay_serves_pages(fetch=fetch, failed=failed) is False and failed == [broken], \
+            f"the failing path is reported: {failed}"
         assert m.relay_serves_pages(fetch=fetch) is False, f"{broken} down must report False"
 
 
@@ -3144,7 +3147,7 @@ def t_refresh_obs_pages_reloads_even_when_pages_are_unchanged():
     saved = (m._relay_http_ok, m.relay_serves_pages, m._sync_pov_transform,
              sys.modules.get("obs_ws"))
     m._relay_http_ok = lambda: True
-    m.relay_serves_pages = lambda: True
+    m.relay_serves_pages = lambda **_kw: True
     m._sync_pov_transform = lambda: None
     sys.modules["obs_ws"] = fake_ws
     try:
@@ -3160,6 +3163,23 @@ def t_refresh_obs_pages_reloads_even_when_pages_are_unchanged():
     assert len(reloads) == 2, f"both starts must reload OBS, got {len(reloads)}"
 
 
+def t_refresh_obs_pages_names_the_page_the_relay_did_not_serve():
+    saved = (m._relay_http_ok, m._fetch_relay_page)
+
+    def fetch(path):
+        if path == "/live-timing":
+            raise OSError("HTTP Error 404")
+        return b"x"
+    m._relay_http_ok, m._fetch_relay_page = (lambda: True), fetch
+    out = io.StringIO()
+    try:
+        with contextlib.redirect_stdout(out):
+            m._refresh_obs_pages()
+    finally:
+        m._relay_http_ok, m._fetch_relay_page = saved
+    assert "Could not read /live-timing from the relay" in out.getvalue(), out.getvalue()
+
+
 def t_refresh_obs_pages_reports_scene_layout_sync_warnings():
     # The automatic scene-layout sync must not fail silently: its warnings are
     # printed like the POV box sync's, in ASCII for the cp1252 producer console.
@@ -3173,7 +3193,7 @@ def t_refresh_obs_pages_reports_scene_layout_sync_warnings():
     saved = (m._relay_http_ok, m.relay_serves_pages, m._sync_pov_transform,
              m._sync_scene_layouts, sys.modules.get("obs_ws"))
     m._relay_http_ok = lambda: True
-    m.relay_serves_pages = lambda: True
+    m.relay_serves_pages = lambda **_kw: True
     m._sync_pov_transform = lambda: None
     m._sync_scene_layouts = sync
     sys.modules["obs_ws"] = fake_ws

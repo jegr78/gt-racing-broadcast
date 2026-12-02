@@ -31,7 +31,7 @@ def _race_row(pos, entry, cls, class_pos, **kw):
 # Shaped like driver_race.Service._viewer in race mode with two classes, waiting rows carry quali_ms.
 RACE_SNAP = {"v": 1, "mode": "race", "stint": "Stint 2", "remaining": 1834, "remaining_running": False,
              "timer_shown": False, "track": "suzuka-full", "track_name": "Suzuka", "visible": True,
-             "delay_s": 30, "show": {}, "state": "racing", "red_flag": False,
+             "delay_s": 30, "show": {}, "state": "racing", "red_flag": False, "grid": False,
              "lap": {"leader": 7, "count": 20}, "lobby_lap": 7, "multi_lobby": False, "fastest": None,
              "classes": [{"name": "GT3", "color": "#ff0000", "lap": 7, "laps": 20, "lobby_lap": 7, "fastest": None},
                          {"name": "GT4", "color": "#00ff00", "lap": 6, "laps": 18, "lobby_lap": 6, "fastest": None}],
@@ -57,7 +57,10 @@ def t_the_phase_follows_mode_and_race_state():
     assert lt.phase({"mode": "qualifying"}) == "qualifying"
     for state, want in (("waiting", "grid"), ("no_line", "grid"), ("racing", "race"),
                         ("final_lap", "race"), ("finishing", "race"), ("finished", "classification")):
-        assert lt.phase({"mode": "race", "state": state}) == want, state
+        assert lt.phase({"mode": "race", "state": state, "grid": state in ("waiting", "no_line")}) == want, state
+    for state in ("waiting", "no_line"):
+        assert lt.phase({"mode": "race", "state": state, "grid": False}) == "race", \
+            f"a counted race {state} without its grid reads live"
 
 
 def t_the_race_phase_follows_the_counting_states():
@@ -92,7 +95,8 @@ def t_a_single_class_race_leaves_out_the_class_fields():
 
 
 def t_finished_reads_provisional_classification():
-    assert lt.view(dict(RACE_SNAP, state="finished"))["label"] == "Provisional Classification"
+    v = lt.view(dict(RACE_SNAP, state="finished"))
+    assert v["label"] == "Provisional Classification" and v["lap"] == 7, f"the final lap stays in the header: {v}"
 
 
 def t_the_race_header_shows_the_lap_and_the_running_timer():
@@ -103,11 +107,27 @@ def t_the_race_header_shows_the_lap_and_the_running_timer():
 
 
 def t_the_grid_phase_carries_the_qualifying_times():
-    v = lt.view(dict(RACE_SNAP, state="waiting"))
+    v = lt.view(dict(RACE_SNAP, state="waiting", grid=True, lap={"leader": 0, "count": 20}))
     assert v["label"] == "Starting Grid" and v["rows"][0]["quali_ms"] == 118412, v["rows"][0]
-    closed = dict(RACE_SNAP, state="waiting", entries=[{k: val for k, val in r.items() if k != "quali_ms"}
+    assert v["lap"] == 0, f"the grid header carries the leader's lap as the snapshot has it: {v}"
+    closed = dict(RACE_SNAP, state="waiting", grid=True, entries=[{k: val for k, val in r.items() if k != "quali_ms"}
                                                        for r in RACE_SNAP["entries"]])
     assert lt.view(closed)["rows"][0]["quali_ms"] is None, "a row without a grid time has none"
+
+
+def t_the_grid_label_follows_the_services_grid_gate():
+    import test_driver_race as tdr
+    fresh, _clock, _path, _ctx = tdr._grid_service()
+    fresh.tick()
+    v = lt.view(fresh.dashboard())
+    assert v["label"] == "Starting Grid" and v["rows"][0]["quali_ms"] == 118412, v
+    for trace in (tdr.TRACE, None):
+        _svc, _clock, path, _ctx = tdr._counted_grid()
+        again, _clock, _path, _ctx = tdr._grid_service(path=path, trace=trace)
+        again.tick()
+        v = lt.view(again.dashboard())
+        assert v["label"] == "Live Timing" and all(r["quali_ms"] is None for r in v["rows"]), \
+            f"a counted race rebuilt by a relay restart (trace {trace is not None}) reads live: {v}"
 
 
 def t_qualifying_rows_take_their_gaps_from_the_best_laps():
