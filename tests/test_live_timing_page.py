@@ -55,6 +55,7 @@ def _run(body):
     out = subprocess.run([node, "-"], input=js, capture_output=True, text=True,
                          encoding="utf-8", errors="replace", timeout=30)
     assert out.returncode == 0, out.stderr
+    assert out.stdout.strip(), "the check never finished: a promise it awaits stays pending"
     return json.loads(out.stdout)
 
 
