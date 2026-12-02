@@ -3754,6 +3754,36 @@ def _counted_grid():
     return svc, clock, path, ctx
 
 
+def t_a_failing_counted_mark_warns_once_per_failure_streak():
+    svc, clock, _path, _ctx = _grid_service()
+    real, failing = svc._save_actions, [True]
+
+    def flaky(update):
+        if failing[0]:
+            raise OSError("disk full")
+        return real(update)
+    svc._save_actions = flaky
+    seen, done = _relay_log()
+    try:
+        _feed(svc, clock, "A", "a", -20.0, 6.0)
+        svc.tick()
+        svc.tick()
+        assert svc.newest()["state"] == "racing"
+        first = [m for m in seen if "race counted mark not saved" in m]
+        failing[0] = False
+        svc.tick()
+        svc.reset("rc:Anna")
+        failing[0] = True
+        _feed(svc, clock, "A", "a", 6.0, 40.0)
+        svc.tick()
+        svc.tick()
+    finally:
+        done()
+    notes = [m for m in seen if "race counted mark not saved" in m]
+    assert len(first) == 1, f"one warning for a streak of failed writes: {seen}"
+    assert len(notes) == 2, f"a saved mark ends the streak, the next failure warns again: {seen}"
+
+
 def t_a_relay_restart_mid_race_shows_no_grid_again():
     _svc, _clock, path, _ctx = _counted_grid()
     again, _clock, _path, _ctx = _grid_service(path=path)

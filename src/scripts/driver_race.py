@@ -748,7 +748,7 @@ class Service:
         saved = _read_json(_actions_path_for(settings_path))
         self._race_started = saved.get("race_started") is True
         self._race_counted = saved.get("race_counted") is True   # the grid is over until a reset or new event
-        self._counted_unsaved = False
+        self._counted_unsaved = self._counted_failing = False
         self._file_cache = {}   # (path, pick) -> ((inode, mtime_ns, size), value)
         unlock = saved.get("start_unlock")
         self._unlock = unlock if unlock in UNLOCK_TIMER else None   # the director's, until a race counts
@@ -1545,9 +1545,11 @@ class Service:
         try:
             self._save_actions(update)
         except OSError as exc:
-            LOG.warning("race counted mark not saved: %s", exc)
+            if not self._counted_failing:
+                self._counted_failing = True
+                LOG.warning("race counted mark not saved: %s", exc)
             return
-        self._counted_unsaved = False
+        self._counted_unsaved = self._counted_failing = False
 
     def _save_start_state(self):
         """Keep the race lock and a pending unlock with the race actions (under the lock)."""
