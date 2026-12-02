@@ -339,7 +339,8 @@ _CLASS_ROW = ("class", "class_pos", "class_gap_s", "class_interval_s", "class_la
 _PUBLIC_ROW = ("pos", "entry", "number", "driver", "team", "color", "text_color", "laps",
                "stint_laps", "gap_s", "interval_s", "lapped", "status", "pit_stops",
                "last_lap_ms", "finished", "best_ms", "gap_ms", "interval_ms", "class_gap_ms",
-               "class_interval_ms", "compound", "fuel_l", "brand", "brand_name", "class_color") + _CLASS_ROW
+               "class_interval_ms", "compound", "fuel_l", "brand", "brand_name", "class_color",
+               "quali_ms") + _CLASS_ROW
 _PUBLIC_LAP = ("entry", "driver", "team", "ms")
 _RED_FLAG_HIDDEN = ("gap_s", "interval_s", "last_lap_ms", "best_lap_ms", "quali_ms", "fuel_l", "compound", "x", "z",
                     "class_gap_s", "class_interval_s", "class_lapped")
@@ -737,6 +738,9 @@ class Service:
         self._start_gen = 0         # changes with every arm, reset and new event
         saved = _read_json(_actions_path_for(settings_path))
         self._race_started = saved.get("race_started") is True
+        self._race_counted = saved.get("race_counted") is True   # the grid is over until a reset or new event
+        self._counted_unsaved = False
+        self._file_cache = {}   # (path, pick) -> ((inode, mtime_ns, size), value)
         unlock = saved.get("start_unlock")
         self._unlock = unlock if unlock in UNLOCK_TIMER else None   # the director's, until a race counts
         self._start_timer = self._unlock != "keep"   # the armed race starts the race timer
@@ -994,7 +998,7 @@ class Service:
             row["best_lap_ms"] = _best_lap(best, race.fastest, r["entry"])
             rows.append(row)
         self._mark_dc(rows)
-        if st["state"] in GRID_STATES:
+        if self._grid_open(st["state"]):
             rows = self._grid_rows(rows, self._grid(roster), bool(st["classes"]))
         if st["red_flag"] is not None:
             for row in rows:
@@ -1145,6 +1149,10 @@ class Service:
         with self._lock:
             snap = self._viewer(ctx)
             self._snapshots.append((self._clock(), snap))
+            if not self._race_counted and snap.get("state") in COUNTING + ("finished",):
+                self._race_counted = self._counted_unsaved = True
+            if self._counted_unsaved:
+                self._save_counted()
             if self._start_armed and snap.get("state") in COUNTING:
                 self._start_armed, self._start_due, self._race_started = False, True, True
                 self._unlock = None
@@ -1373,6 +1381,7 @@ class Service:
 
     def _save_actions(self, update):
         path = _actions_path_for(self._path)
+        self._file_cache.clear()
         doc = _read_json(path)
         update(doc)
         _write_json(path, doc)
@@ -1419,7 +1428,7 @@ class Service:
             pick_id = self._race_pick
             question = self._crash_question
             grid = self._grid(ctx.get("roster") or {}) \
-                if out["state"] in GRID_STATES and ctx.get("mode") != "qualifying" else None
+                if self._grid_open(out["state"]) and ctx.get("mode") != "qualifying" else None
         self._mark_dc(out["entries"])
         if (out.get("restart") or {}).get("hold"):
             for row in out["entries"]:             # the desks' Gap column keeps the frozen gap; viewers read the dashboard
@@ -1518,6 +1527,17 @@ class Service:
             self._start_gen += 1
             self._save_start_state()
         return self.standings()
+
+    def _save_counted(self):
+        """Persist that the race counted (under the lock); a failed write is taken again at the next tick."""
+        def update(doc):
+            doc["race_counted"] = True
+        try:
+            self._save_actions(update)
+        except OSError as exc:
+            LOG.warning("race counted mark not saved: %s", exc)
+            return
+        self._counted_unsaved = False
 
     def _save_start_state(self):
         """Keep the race lock and a pending unlock with the race actions (under the lock)."""
@@ -1677,15 +1697,35 @@ class Service:
             self._current()
             return self._grid(roster)
 
+    def _grid_open(self, state):
+        """Whether the viewers show the starting grid: the race waits and has not counted since its last reset."""
+        return state in GRID_STATES and not self._race_counted
+
+    def _cached(self, path, pick, load):
+        """`load()` again only when the file at `path` changed; under the lock."""
+        try:
+            st = os.stat(path)
+            key = (st.st_ino, st.st_mtime_ns, st.st_size)
+        except OSError:
+            key = None
+        hit = self._file_cache.get((path, pick))
+        if hit is not None and hit[0] == key:
+            return hit[1]
+        value = load()
+        self._file_cache[(path, pick)] = (key, value)
+        return value
+
     def _grid(self, roster):
         """`grid()` under the lock, after `_current()`."""
         pick_id = self._race_pick if isinstance(self._race_pick, str) else None
-        result = qualifying_result.read(qualifying_result.path_in(
-            os.path.dirname(os.path.abspath(self._path))), pick_id) if pick_id else None
+        quali_path = qualifying_result.path_in(os.path.dirname(os.path.abspath(self._path)))
+        result = self._cached(quali_path, pick_id, lambda: qualifying_result.read(quali_path, pick_id)) \
+            if pick_id else None
         quali = {r["entry"]: r["best_ms"] for r in (result or {}).get("rows") or ()
                  if r["best_ms"] is not None and r["entry"] in roster}
         base = list(quali) + [e for e in roster if e not in quali]
-        hand = _saved_grid_order(_actions_path_for(self._path), pick_id)
+        actions = _actions_path_for(self._path)
+        hand = self._cached(actions, pick_id, lambda: _saved_grid_order(actions, pick_id))
         if hand is not None:
             order = [e for e in hand if e in roster]
             order += [e for e in base if e not in order]
@@ -1703,11 +1743,16 @@ class Service:
         names = [_entry_name(e) for e in order]
         if type(rev) is not int:
             raise ValueError("rev is a whole number")
-        roster = self._context().get("roster") or {}
+        ctx = self._context()
+        if ctx.get("mode") == "qualifying":
+            raise ValueError("the starting grid is set in the race event")
+        roster = ctx.get("roster") or {}
         with self._lock:
             race = self._current()
             self._set_roster(race, roster)
-            if race.standings(self._clock())["state"] not in GRID_STATES:
+            if not isinstance(self._race_pick, str):
+                raise ValueError("pick the track layout first")
+            if not self._grid_open(race.standings(self._clock())["state"]):
                 raise ValueError("the grid is fixed once the race counts")
             grid = self._grid(roster)
             if rev != grid["rev"]:
@@ -2045,9 +2090,11 @@ class Service:
                 self._quali_seen, self._quali_no_layout_logged = {}, False
             self._snapshots.clear()
             self._start_armed, self._start_due, self._race_started = False, False, False
+            self._race_counted = self._counted_unsaved = False
             self._start_gen += 1
             self._unlock, self._start_timer = None, True
             clear_actions(os.path.dirname(_actions_path_for(self._path)))
+            self._file_cache.clear()
             self._final_lobby_laps, self._final_on_air = None, False
             self._race = self._build(self._pick()["id"] if self._pick() else None)
         if rec is not None:   # outside the locks: a flush can take seconds
@@ -2073,7 +2120,7 @@ class Service:
 
     def _restart(self, who, action, arm=False, locked=None):
         def drop_race(doc):
-            for key in ("corrections", "rejoin", "retired", "crash", "rc_claim"):
+            for key in ("corrections", "rejoin", "retired", "crash", "rc_claim", "race_counted"):
                 doc.pop(key, None)
         if self._recording_dir and self._rec is None and self._rec_allowed and self._enabled():
             self._guarded(self._recorder)
@@ -2101,6 +2148,7 @@ class Service:
                 self._guarded(lambda: rec.new_race(self._wall()))
             rearmed = self._start_armed
             self._race_started, self._start_due, self._start_gen = False, False, self._start_gen + 1
+            self._race_counted = self._counted_unsaved = False
             self._save_start_state()
             if arm:
                 self._start_armed = True

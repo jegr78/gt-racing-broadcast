@@ -3584,16 +3584,16 @@ GRID_ROSTER = {e: {"number": str(i + 1), "bgColor": "#c00", "textColor": "#fff",
 GRID_ROWS = [{"entry": "B", "best_ms": 118412}, {"entry": "A", "best_ms": 119000}, {"entry": "C", "best_ms": None}]
 
 
-def _grid_service(pick_id="good", result_pick="good", roster=None, path=None):
+def _grid_service(pick_id="good", result_pick="good", roster=None, path=None, trace=TRACE, mode="race"):
     """A race service over roster A to D with a qualifying result B, A, C (C without a time)."""
     path = path or os.path.join(tempfile.mkdtemp(), "driver-race.json")
     dr.write_settings(path, {"formation": False})
     if result_pick:
         written = qr.write(qr.path_in(os.path.dirname(path)), result_pick, "Q", GRID_ROWS)
         assert written, "the qualifying result is stored"
-    ctx = {"roster": dict(roster or GRID_ROSTER), "stint": 1, "mode": "race"}
+    ctx = {"roster": dict(roster or GRID_ROSTER), "stint": 1, "mode": mode}
     clock = [0.0]
-    svc = dr.Service(path, pick=lambda: {"id": pick_id} if pick_id else None, trace_for=lambda _i: TRACE,
+    svc = dr.Service(path, pick=lambda: {"id": pick_id} if pick_id else None, trace_for=lambda _i: trace,
                      multi_lobby=lambda: False, clock=lambda: clock[0], context=lambda: ctx,
                      wall=lambda: 1_800_000_000.0)
     return svc, clock, path, ctx
@@ -3632,7 +3632,8 @@ def t_the_tower_and_the_public_page_show_the_grid_before_the_start():
     assert [r["entry"] for r in dr.public_view(snap)["entries"]] == svc.grid()["order"]
     assert [r["pos"] for r in snap["entries"]] == [1, 2, 3, 4]
     assert [r["quali_ms"] for r in snap["entries"]] == [118412, 119000, None, None], snap["entries"]
-    assert "quali_ms" not in dr.public_view(snap)["entries"][0], "the public allowlist is unchanged"
+    assert [r["quali_ms"] for r in dr.public_view(snap)["entries"]] == [118412, 119000, None, None], \
+        "the public page shows the same grid times"
     st = svc.standings()
     assert st["grid"] == svc.grid(), "the desks read the grid while the race waits"
 
@@ -3737,6 +3738,84 @@ def t_the_red_flag_before_the_start_keeps_the_grid_and_hides_the_times():
     rows = svc.newest()["entries"]
     assert [r["entry"] for r in rows] == ["B", "A", "C", "D"], rows
     assert all(r["quali_ms"] is None for r in rows), "positions only under the red flag"
+    assert all(r["quali_ms"] is None for r in dr.public_view(svc.newest())["entries"]), \
+        "the public page shows positions only under the red flag"
+
+
+
+def _counted_grid():
+    """A grid service whose race counted once (A crossed the line) and took a snapshot."""
+    svc, clock, path, ctx = _grid_service()
+    _feed(svc, clock, "A", "a", -20.0, 6.0)
+    svc.tick()
+    assert svc.newest()["state"] == "racing"
+    return svc, clock, path, ctx
+
+
+def t_a_relay_restart_mid_race_shows_no_grid_again():
+    _svc, _clock, path, _ctx = _counted_grid()
+    again, _clock, _path, _ctx = _grid_service(path=path)
+    again.tick()
+    snap = again.newest()
+    assert snap["state"] == "waiting", "the rebuilt race has no packet yet"
+    assert all("quali_ms" not in r for r in snap["entries"]), f"a race that counted shows no grid: {snap['entries']}"
+    assert again.standings()["grid"] is None
+    exc = _refused(lambda: again.set_grid_order("race_control:rc", ["A", "B", "C", "D"], again.grid()["rev"]))
+    assert str(exc) == "the grid is fixed once the race counts", exc
+
+
+def t_a_race_without_its_line_after_counting_shows_no_grid():
+    _svc, _clock, path, _ctx = _counted_grid()
+    again, _clock, _path, _ctx = _grid_service(path=path, trace=None)
+    again.tick()
+    assert again.newest()["state"] == "no_line"
+    assert all("quali_ms" not in r for r in again.newest()["entries"]), "no grid for the rest of the race"
+
+
+def t_a_race_reset_and_a_new_event_bring_the_grid_back():
+    svc, _clock, _path, _ctx = _counted_grid()
+    svc.reset("director:ann")
+    svc.tick()
+    assert svc.newest()["entries"][0]["quali_ms"] == 118412, "a race started over waits on its grid again"
+    svc2, _clock, _path, _ctx = _counted_grid()
+    svc2.new_event("director:ann")
+    svc2.tick()
+    assert svc2.newest()["entries"][0]["quali_ms"] == 118412, "a new event waits on its grid"
+
+
+def t_a_hand_order_needs_a_picked_layout():
+    svc, _clock, path, _ctx = _grid_service(pick_id=None)
+    exc = _refused(lambda: svc.set_grid_order("race_control:rc", ["D", "C", "B", "A"], svc.grid()["rev"]))
+    assert str(exc) == "pick the track layout first", exc
+    assert not os.path.exists(dr.audit_path_for(path)), "a refused order is not audited"
+
+
+def t_a_hand_order_is_refused_in_qualifying():
+    svc, _clock, path, _ctx = _grid_service(mode="qualifying")
+    exc = _refused(lambda: svc.set_grid_order("race_control:rc", ["D", "C", "B", "A"], svc.grid()["rev"]))
+    assert str(exc) == "the starting grid is set in the race event", exc
+    assert not os.path.exists(dr.audit_path_for(path))
+
+
+def t_the_grid_reads_its_files_only_when_they_change():
+    svc, _clock, path, _ctx = _grid_service()
+    reads, real = [], qr.read
+
+    def counted(*a, **k):
+        reads.append(a)
+        return real(*a, **k)
+    qr.read = counted
+    try:
+        svc.tick()
+        svc.tick()
+        svc.standings()
+        assert len(reads) == 1, f"an unchanged result is read once: {len(reads)}"
+        written = qr.write(qr.path_in(os.path.dirname(path)), "good", "Q", [{"entry": "D", "best_ms": 117000}])
+        assert written, "the new result is stored"
+        svc.tick()
+    finally:
+        qr.read = real
+    assert len(reads) == 2 and svc.newest()["entries"][0]["entry"] == "D", "a new result is read again"
 
 
 if __name__ == "__main__":
