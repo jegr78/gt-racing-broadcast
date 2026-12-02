@@ -27,11 +27,11 @@
     display: flex; align-items: center; gap: 20px; font-size: 34px; font-weight: 800; white-space: nowrap;
   }
   #lt-header.flag { border-left-color: #ff2a2a; }
-  #lt-phase { flex: none; padding: 6px 14px; border-radius: 4px; background: var(--dd-fg); color: #0a0d12;
+  #lt-phase { flex: none; padding: 6px 14px; border-radius: 4px; background: var(--dd-fg); color: var(--lt-bg);
               font-size: 20px; letter-spacing: .06em; line-height: 24px; text-transform: uppercase; }
   #lt-phase:empty, #lt-phase[hidden] { display: none; }
   #lt-track { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-  #lt-stint { flex: none; font-size: 22px; font-weight: 600; color: var(--dd-dim); letter-spacing: .08em;
+  #lt-stint { flex: 0 1 auto; min-width: 0; max-width: 30%; overflow: hidden; text-overflow: ellipsis; font-size: 22px; font-weight: 600; color: var(--dd-dim); letter-spacing: .08em;
               text-transform: uppercase; }
   #lt-flag { flex: none; padding: 6px 14px; border-radius: 4px; background: #ff2a2a; color: #fff;
              font-size: 20px; letter-spacing: .06em; line-height: 24px; }
@@ -62,6 +62,8 @@
             font-size: .8em; font-weight: 800; background: #39414d; }
   .lt-cls-name { min-width: 0; flex: 1; padding: 0 .5em; overflow: hidden; text-overflow: ellipsis;
                  white-space: nowrap; letter-spacing: .04em; text-transform: uppercase; }
+  /* A class colour the page cannot measure gets white ink with a dark outline. */
+  .lt-cls-name.outline { text-shadow: 0 0 2px #000, 0 0 2px #000; }
   .lt-cls-pos { flex: none; min-width: 1.6em; padding: 0 .3em; text-align: center; color: #fff; }
   .lt-id { display: flex; align-items: center; gap: .3em; }
   .lt-brand { display: var(--dd-brands, flex); flex: none; width: 1.7em; height: 1.3em; }
@@ -101,8 +103,11 @@
   const ROW_MIN = 26;
   const PAGE_MS = 15000;
   const LOGO_RETRY_MS = 60000;
+  const FETCH_MS = 3000;    // a stalled relay is dropped after this
+  const STALE_MS = 10000;   // without fresh data for this long the clock leaves the air
   let last = null;          // the last ready view: a gap in the data keeps it on air
   let shownPage = -1;
+  let freshAt = -Infinity;
 
   function el(tag, cls, text) {
     const n = document.createElement(tag);
@@ -123,13 +128,30 @@
   function safeColor(c, fallback) {
     return /^(#[0-9a-fA-F]{3,8}|rgba?\([0-9., ]+\)|[a-zA-Z]+)$/.test(c || "") ? c : fallback;
   }
-  // Dark text on a light class colour, white on a dark one.
+  const resolved = {};   // colour -> its "rgb(...)" as the browser computes it
+  // [r, g, b] of a hex or rgb() colour; a named one through the browser, null where it cannot.
+  function rgbOf(c) {
+    const hex = /^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/.exec(c || "");
+    if (hex) {
+      const h = hex[1].length === 3 ? hex[1].replace(/./g, "$&$&") : hex[1];
+      return [0, 2, 4].map(function (i) { return parseInt(h.substr(i, 2), 16); });
+    }
+    const rgb = /^rgba?\(\s*(\d+)[ ,]+(\d+)[ ,]+(\d+)/.exec(c || "");
+    if (rgb) return rgb.slice(1, 4).map(Number);
+    if (!c || typeof getComputedStyle !== "function") return null;
+    if (!(c in resolved)) {
+      const probe = document.body.appendChild(document.createElement("i"));
+      probe.style.color = c;
+      resolved[c] = getComputedStyle(probe).color;
+      probe.remove();
+    }
+    return /^rgb/.test(resolved[c]) ? rgbOf(resolved[c]) : null;
+  }
+  // Page-background ink on a light class colour, white on a dark one; null when unknown.
   function inkOn(c) {
-    const m = /^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/.exec(c || "");
-    if (!m) return "#fff";
-    const h = m[1].length === 3 ? m[1].replace(/./g, "$&$&") : m[1];
-    const v = [0, 2, 4].map(function (i) { return parseInt(h.substr(i, 2), 16); });
-    return 0.299 * v[0] + 0.587 * v[1] + 0.114 * v[2] > 150 ? "#0a0d12" : "#fff";
+    const v = rgbOf(c);
+    if (!v) return null;
+    return 0.299 * v[0] + 0.587 * v[1] + 0.114 * v[2] > 150 ? "var(--lt-bg)" : "#fff";
   }
   const logoFailed = {};   // brand key -> when its logo last failed to load
   function brandCell(e) {
@@ -175,9 +197,10 @@
   function classBadge(e) {
     const color = safeColor(e.class_color, "#59626e");
     const badge = el("span", "lt-cls");
-    const name = el("span", "lt-cls-name", e.class || "");
+    const ink = inkOn(color);
+    const name = el("span", "lt-cls-name" + (ink ? "" : " outline"), e.class || "");
     name.style.background = color;
-    name.style.color = inkOn(color);
+    name.style.color = ink || "#fff";
     badge.appendChild(name);
     badge.appendChild(el("span", "lt-cls-pos", count(e.class_pos)));
     return badge;
@@ -271,7 +294,7 @@
     $("lt-flag").hidden = !d.red_flag;
     $("lt-header").classList.toggle("flag", !!d.red_flag);
     $("lt-lap").textContent = typeof d.lap === "number" && d.lap > 0 ? "LAP " + d.lap : "";
-    $("lt-time").textContent = typeof d.remaining_s === "number" ? clock(Math.max(0, d.remaining_s)) : "";
+    showClock(d);
     headings(ph, classes);
     const fit = layout(rows.length);
     const at = pageOf(fit);
@@ -291,22 +314,35 @@
       return r;
     }));
   }
+  function showClock(d) {
+    const live = Date.now() - freshAt <= STALE_MS;
+    $("lt-time").textContent = live && typeof d.remaining_s === "number" ? clock(Math.max(0, d.remaining_s)) : "";
+  }
   // A ready view replaces the last one; anything else keeps it on air, rebuilt only for a page flip.
   function take(d) {
     const fresh = !!(d && d.ready === true);
-    if (fresh) last = d;
-    if (last && (fresh || pageOf(layout((last.rows || []).length)) !== shownPage)) render(last);
+    if (fresh) { last = d; freshAt = Date.now(); }
+    if (!last) return;
+    if (fresh || pageOf(layout((last.rows || []).length)) !== shownPage) render(last);
+    else showClock(last);
+  }
+  // Page flips and the stale clock run on their own tick, so a stalled poll never freezes them.
+  function tick() {
+    take(null);
+    setTimeout(tick, 1000);
   }
   async function poll() {
-    let d = null;
+    const abort = new AbortController();
+    const timer = setTimeout(function () { abort.abort(); }, FETCH_MS);
     try {
-      const res = await fetch("/live-timing/data", {cache: "no-store"});
-      if (res.ok) d = await res.json();
-    } catch (e) { /* the relay is away; keep the last render */ }
-    take(d);
+      const res = await fetch("/live-timing/data", {cache: "no-store", signal: abort.signal});
+      if (res.ok) take(await res.json());
+    } catch (e) { /* the relay is away or stalled; keep the last render */ }
+    clearTimeout(timer);
     setTimeout(poll, 1000);
   }
   poll();
+  tick();
 </script>
 </body>
 </html>

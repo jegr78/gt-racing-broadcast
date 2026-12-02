@@ -51,7 +51,7 @@ def _run(body):
     if not node:
         print("  (node not installed, JS check skipped)")
         return None
-    js = _DOM + _script() + "\n;console.log(JSON.stringify((function () {" + body + "})()));"
+    js = _DOM + _script() + "\n;(async function () {" + body + "})().then(r => console.log(JSON.stringify(r)));"
     out = subprocess.run([node, "-"], input=js, capture_output=True, text=True,
                          encoding="utf-8", errors="replace", timeout=30)
     assert out.returncode == 0, out.stderr
@@ -127,8 +127,62 @@ def t_the_page_is_opaque_and_no_builder_slot():
 
 
 def t_the_page_polls_every_second_without_cache():
-    assert 'fetch("/live-timing/data", {cache: "no-store"})' in PAGE, "polls its own data route, uncached"
+    assert 'fetch("/live-timing/data", {cache: "no-store", signal: ' in PAGE, "polls its own data route, uncached"
     assert "setTimeout(poll, 1000)" in PAGE, "polls every second"
+
+
+def t_a_stalled_fetch_is_dropped_after_three_seconds():
+    got = _run("""
+      const timers = [];
+      setTimeout = (f, ms) => { timers.push([f, ms]); };
+      clearTimeout = () => {};
+      fetch = (u, o) => new Promise((res, rej) => o.signal.addEventListener("abort", () => rej(new Error("abort"))));
+      const done = poll();
+      const abort = timers.filter(t => t[1] === 3000);
+      abort.forEach(t => t[0]());
+      await done;
+      return [abort.length, timers.filter(t => t[0] === poll && t[1] === 1000).length];""")
+    if got is None:
+        return
+    assert got == [1, 1], f"a stalled relay is aborted after 3 s and the next poll is scheduled: {got}"
+
+
+def t_pages_flip_on_their_own_tick():
+    got = _run(_ROWS + f"""
+      Date.now = () => 1;
+      take({json.dumps(_race(40))});
+      const timers = [];
+      setTimeout = (f, ms) => {{ timers.push([f, ms]); }};
+      Date.now = () => 15001;
+      tick();
+      return [text(cell(rowsOf()[0], "lt-pos")), timers.filter(t => t[0] === tick && t[1] === 1000).length];""")
+    if got is None:
+        return
+    assert got == ["21", 1], f"the page tick flips pages without waiting for the data: {got}"
+
+
+def t_a_stale_clock_leaves_the_air():
+    got = _run(_ROWS + f"""
+      const v = {json.dumps(_race(3))};
+      Date.now = () => 1000; take(v);
+      const on = $("lt-time").textContent;
+      Date.now = () => 10999; tick();
+      const still = $("lt-time").textContent;
+      Date.now = () => 11001; tick();
+      const off = [$("lt-time").textContent, rowsOf().length];
+      Date.now = () => 12000; take(v);
+      return [on, still, off, $("lt-time").textContent];""")
+    if got is None:
+        return
+    assert got == ["1:02:03", "1:02:03", ["", 3], "1:02:03"], \
+        f"10 s without fresh data hides the clock and keeps the table: {got}"
+
+
+def t_the_header_keeps_lap_and_clock_inside():
+    rule = re.search(r"#lt-stint \{([^}]*)\}", PAGE).group(1)
+    assert "max-width" in rule and "text-overflow: ellipsis" in rule and "min-width: 0" in rule, \
+        f"a long stint label shrinks before LAP and the clock: {rule}"
+    assert re.search(r"#lt-phase \{[^}]*color: var\(--lt-bg\)", PAGE), "the badge ink follows the page background"
 
 
 def t_the_page_keeps_its_last_render_without_a_snapshot():
@@ -328,6 +382,15 @@ def t_a_field_beyond_the_frame_pages_every_fifteen_seconds():
     assert first[0][0][0] == "1" and second[0][0][0] == "21", "the second page continues the order"
     assert [first[1], second[1], third[1]] == ["1/2", "2/2", "1/2"] and not first[2], "the header marks the page"
     assert all(b <= 1080 for _p, b in first[0] + second[0]), "paged rows stay in the frame"
+
+
+def t_class_ink_reads_rgb_and_names():
+    got = _run("""
+      return ["#ffd23f", "#e10600", "rgb(255, 210, 63)", "rgba(10, 20, 30, 0.5)", "yellow", "navy"].map(inkOn);""")
+    if got is None:
+        return
+    assert got[:4] == ["var(--lt-bg)", "#fff", "var(--lt-bg)", "#fff"], f"hex and rgb() pick their ink: {got}"
+    assert got[4:] == [None, None], f"a named colour without a browser to resolve it gets the outlined default: {got}"
 
 
 def t_names_and_numbers_are_text():
