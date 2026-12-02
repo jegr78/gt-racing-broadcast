@@ -396,9 +396,21 @@ def t_race_control_reaches_the_restart_routes_and_nothing_else_new():
         assert cp.decide({"commentator"}, ["race-control"] + path, "POST") == cp.FORBIDDEN, x
         assert cp.decide({"race_control"}, ["race-control"] + path, "GET") == cp.NOT_FOUND, x
     assert cp._DRIVER_DESK_POST == _DESK_POST_BEFORE | {
-        ("race", x) for x in ("red-flag-answer", "restart-point", "restart-order")}, "no other new desk route"
+        ("race", x) for x in ("red-flag-answer", "restart-point", "restart-order", "grid-order")}, \
+        "no other new desk route"
     for path in (["drivers", "race", "reset"], ["drivers", "race", "new-event"], ["drivers", "data"]):
         assert cp.decide({"producer", "race_control"}, ["race-control"] + path, "POST") == cp.NOT_FOUND, path
+
+
+def t_both_desks_reach_the_grid_order_and_a_commentator_does_not():
+    path = ["drivers", "race", "grid-order"]
+    assert ("race", "grid-order") in cp._DRIVER_DESK_POST
+    assert cp.decide({"race_control"}, ["race-control"] + path, "POST") == cp.ALLOW
+    assert cp.decide({"director"}, path, "POST") == cp.ALLOW
+    assert cp.decide({"race_control"}, path, "POST") == cp.FORBIDDEN, "Race Control reaches it under its own prefix"
+    assert cp.decide({"commentator"}, ["race-control"] + path, "POST") == cp.FORBIDDEN
+    assert cp.decide({"commentator"}, path, "POST") == cp.FORBIDDEN
+    assert cp.decide({"race_control"}, ["race-control"] + path, "GET") == cp.NOT_FOUND
 
 
 _DESK_POST_BEFORE = {("reassign",), ("disconnect",), ("race", "recording"), ("requests", "approve"),
