@@ -3460,7 +3460,8 @@ def t_a_refused_qualifying_result_is_not_retried_and_names_its_cause():
     conns, ctx = _quali_ctx()
     svc, path = _quali_service(ctx)
     for i in range(qr.MAX_SEGMENTS):
-        assert qr.write(path, "6e378b", f"S{i:02}", [{"entry": "B", "best_ms": 91000}]), "the layout fills up"
+        written = qr.write(path, "6e378b", f"S{i:02}", [{"entry": "B", "best_ms": 91000}])
+        assert written, "the layout fills up"
     calls, real = [], qr.write
 
     def counted(*a, **k):
@@ -3858,11 +3859,14 @@ def t_a_hand_order_needs_a_picked_layout():
 def t_a_hand_order_is_refused_under_a_red_flag_before_the_start():
     svc, _clock, path, _ctx = _grid_service()
     svc.red_flag("race_control:rc")
-    audited = open(dr.audit_path_for(path), encoding="utf-8").read()
+    with open(dr.audit_path_for(path), encoding="utf-8") as fh:
+        audited = fh.read()
     exc = _refused(lambda: svc.set_grid_order("race_control:rc", ["D", "C", "B", "A"], svc.grid()["rev"]))
     assert str(exc) == "the restart order applies under a red flag", exc
     assert svc.grid()["order"] == ["B", "A", "C", "D"], "the grid keeps its order"
-    assert open(dr.audit_path_for(path), encoding="utf-8").read() == audited, "a refused order is not audited"
+    with open(dr.audit_path_for(path), encoding="utf-8") as fh:
+        after = fh.read()
+    assert after == audited, "a refused order is not audited"
 
 
 def t_a_hand_order_is_refused_in_qualifying():

@@ -3986,7 +3986,7 @@ def t_a_start_on_a_running_relay_records_its_mode_for_a_dead_relay_stop():
              m._driver_invite_path, m._align_running_relay_mode, m._relay_post_json) = saved
         with open(os.path.join(tmp, "part.json"), encoding="utf-8") as fh:
             part = json.load(fh)
-        assert part == {"index": 3, "live": True, "mode": "qualifying"}, \
+        assert part == {"index": 3, "live": True, "mode": "qualifying", "event_mode": "qualifying"}, \
             f"only the mode changes, the running relay keeps its live pointer: {part}"
         written = qr.write(qr.path_in(tmp), "6e378b", "Q", QUALI_ROWS)
         assert written
@@ -4140,7 +4140,7 @@ def t_event_start_and_stop_drive_the_invite():
     args, state, out = [], [], io.StringIO()
     _start([], running=False, seed=_broadcast(60), out=out, relay_args=args, after=_files)
     assert args == [["--stint", "5"]], f"a continuation resumes the stint on air: {args}"
-    assert state[0][0] == {"index": 2, "live": False, "mode": "race"}, \
+    assert state[0][0] == {"index": 2, "live": False, "mode": "race", "event_mode": "race"}, \
         f"a continuation keeps the Part: {state}"
     assert "resuming stint 5, Part 2" in out.getvalue(), out.getvalue()
     args, state = [], []
@@ -4161,12 +4161,12 @@ def t_event_start_and_stop_drive_the_invite():
     args, state = [], []
     _start([], running=False, seed=_broadcast(13 * 3600), relay_args=args, after=_files)
     assert args == [[]], f"a new event starts at stint 1: {args}"
-    assert state[0] == ({"index": 1, "live": False, "mode": "race"}, None), \
+    assert state[0] == ({"index": 1, "live": False, "mode": "race", "event_mode": "race"}, None), \
         f"a new event resets the Part and drops the last stint record: {state}"
     args, state = [], []
     _start(["--qualifying"], running=False, seed=_broadcast(60), relay_args=args, after=_files)
     assert args == [["--qualifying"]], f"the race stint is not forced onto qualifying: {args}"
-    assert state[0][0] == {"index": 1, "live": False, "mode": "qualifying"}, \
+    assert state[0][0] == {"index": 1, "live": False, "mode": "qualifying", "event_mode": "qualifying"}, \
         f"a race Part is not resumed in qualifying: {state}"
     state = []
     _start(["--qualifying"], running=False, seed=_broadcast(60, part=3, mode="qualifying"),
@@ -4174,7 +4174,7 @@ def t_event_start_and_stop_drive_the_invite():
     assert state[0][0]["index"] == 3, f"a qualifying Part resumes in qualifying: {state}"
     state = []
     _start([], running=False, seed=_broadcast(60, part=3, mode="qualifying"), after=_files)
-    assert state[0][0] == {"index": 1, "live": False, "mode": "race"}, \
+    assert state[0][0] == {"index": 1, "live": False, "mode": "race", "event_mode": "race"}, \
         f"a qualifying Part is not resumed in the race: {state}"
 
 

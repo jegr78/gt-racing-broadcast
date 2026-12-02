@@ -145,7 +145,8 @@ def t_write_refuses_what_read_would_reject():
 def t_a_refusal_names_its_cause():
     path = _path()
     for i in range(qr.MAX_SEGMENTS):
-        assert qr.write(path, "6e378b", f"S{i:02}", ROWS)
+        written = qr.write(path, "6e378b", f"S{i:02}", ROWS)
+        assert written
     cases = (("6e378b", "S99", ROWS, f"the layout already holds {qr.MAX_SEGMENTS} segments"),
              ("", "Q", ROWS, "the layout id"),
              ("6e378b", "x" * (qr.MAX_ENTRY + 1), ROWS, "the segment name"),
