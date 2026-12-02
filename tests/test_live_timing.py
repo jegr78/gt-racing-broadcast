@@ -576,14 +576,14 @@ class _AutoRace:
     a waiting state has its grid open, as a new race's does."""
 
     def __init__(self, states, newest=None):
-        self.states, self._newest, self.logged = list(states), newest, []
+        self.states, self._newest, self.logged = list(states), list(newest or [None]), []
 
     def dashboard(self):
         s = self.states.pop(0) if len(self.states) > 1 else self.states[0]
         return {"state": s, "grid": s in driver_race.GRID_STATES}
 
     def newest(self):
-        return {"state": self._newest}
+        return {"state": self._newest.pop(0) if len(self._newest) > 1 else self._newest[0]}
 
     def log(self, who, action, **fields):
         self.logged.append((who, action, fields))
@@ -671,6 +671,17 @@ def t_an_unreachable_obs_keeps_the_edge_pending_while_the_state_holds():
     assert auto.pending is None and fake.calls_of("enable") == [] and fake.program == "Splitscreen", fake.calls
 
 
+def t_a_refused_switch_keeps_the_edge_for_the_next_tick():
+    auto, fake = make_auto(program="Splitscreen", states=["racing", "finished", "finished"])
+    real = fake.set_scene_item_enabled
+    fake.set_scene_item_enabled = lambda *a, **kw: (False, "busy")
+    auto.run_ticks(2)
+    assert auto.pending == "finish" and fake.program == "Splitscreen", (auto.pending, fake.calls)
+    fake.set_scene_item_enabled = real
+    auto.run_ticks(1)
+    assert fake.program == "Stint" and fake.enabled("Stint", "Live Timing"), "a 503 from the switch retries"
+
+
 def t_a_collection_without_the_source_drops_the_finish():
     auto, fake = make_auto(program="Stint", states=["racing", "finished"], items={})
     auto.run_ticks(4)
@@ -728,7 +739,8 @@ def t_a_new_race_reads_waiting_with_its_grid_open():
 
 
 def t_the_automatic_reads_the_delayed_state():
-    auto, fake = make_auto(program="Splitscreen", states=["racing", "racing", "racing"], newest="finished")
+    auto, fake = make_auto(program="Splitscreen", states=["racing", "racing", "racing"],
+                           newest=["racing", "finished", "finished"])
     auto.run_ticks(3)
     assert fake.calls == [] and auto.pending is None, "the table follows what viewers see"
 
