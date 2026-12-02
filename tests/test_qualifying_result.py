@@ -53,7 +53,7 @@ def t_the_result_round_trips_and_rejects_garbage():
         _corrupt(path, **bad)
         assert qr.read(path) is None, f"a damaged result is no result: {str(bad)[:80]}"
     for text, what in (("{not json", "a broken file"), ("[" * 100000 + "]" * 100000, "a file nested too deep"),
-                       ('{"v": 1}' + " " * qr.MAX_BYTES, "a file over the size cap")):
+                       (json.dumps(good) + " " * qr.MAX_BYTES, "a valid result over the size cap")):
         with open(path, "w", encoding="utf-8") as fh:
             fh.write(text)
         assert qr.read(path) is None, f"{what} is no result"
@@ -121,8 +121,8 @@ def t_the_oldest_layout_makes_room_and_the_largest_result_fits():
         for s in range(qr.MAX_SEGMENTS):
             written = qr.write(path, f"pick{p}", f"S{s:02}" + "y" * (driver_race.MAX_ENTRY - 3), rows)
             assert written, (p, s)
-    assert qr.read(path, "pick0") is None and qr.read(path, f"pick{qr.MAX_PICKS}") is not None, \
-        "the layout written longest ago makes room"
+    kept = [p for p in range(qr.MAX_PICKS + 1) if qr.read(path, f"pick{p}") is not None]
+    assert kept == list(range(1, qr.MAX_PICKS + 1)), f"the layout written longest ago makes room: {kept}"
     assert os.path.getsize(path) <= qr.MAX_BYTES, "the largest result stays under the size cap"
 
 
