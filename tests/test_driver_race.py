@@ -1184,6 +1184,61 @@ def t_under_the_red_flag_a_classified_car_keeps_its_result_and_a_dnf_its_tyre_go
     assert live[1]["best_ms"] is None, f"the league's live state gets the order only too: {live[1]}"
 
 
+def _two_cars_with_counted_laps():
+    from test_race_distance import Car, _drive
+    svc, clock, _path, _league = _ctl()
+    race = svc._current()
+    a, b = Car(race, "A", "a", L - 15), Car(race, "B", "b", L - 115)
+    clock[0] = _drive(race, [a, b], [50, 50], 0.0, 40) + 10
+    race._entries["A"].counted = [{"ms": 119800}, {"ms": 118412}]
+    svc.tick()
+    return svc, race
+
+
+def t_the_dashboard_rows_carry_each_cars_best_lap():
+    svc, _race = _two_cars_with_counted_laps()
+    rows = {r["entry"]: r for r in svc.dashboard()["entries"]}
+    assert rows["A"]["best_lap_ms"] == 118412, f"the fastest of A's counted laps: {rows['A']}"
+    assert rows["B"]["best_lap_ms"] is None, f"no counted lap, no best lap: {rows['B']}"
+
+
+def t_the_best_lap_hides_under_the_red_flag_like_the_gaps():
+    svc, race = _two_cars_with_counted_laps()
+    race._entries["B"].counted = [{"ms": 120500}]
+    real = race.standings
+
+    def standings(now):
+        st = real(now)
+        st["entries"][1] = dict(st["entries"][1], status="retired")
+        return st
+    race.standings = standings
+    svc.red_flag("tailnet")
+    svc.tick()
+    rows = {r["entry"]: r for r in svc.newest()["entries"]}
+    assert rows["A"]["best_lap_ms"] is None, f"positions only under the red flag: {rows['A']}"
+    assert rows["B"]["best_lap_ms"] is None, f"a retired car shows no lap time either: {rows['B']}"
+
+
+def t_under_the_red_flag_a_classified_car_keeps_its_best_lap():
+    svc, race = _two_cars_with_counted_laps()
+    real = race.standings
+
+    def standings(now):
+        st = real(now)
+        st["entries"][0] = dict(st["entries"][0], finished=True)
+        return st
+    race.standings = standings
+    svc.red_flag("tailnet")
+    row = svc._viewer({"roster": {}})["entries"][0]
+    assert row["entry"] == "A" and row["best_lap_ms"] == 118412, f"a classified car keeps its result: {row}"
+
+
+def t_the_public_view_does_not_gain_the_race_best_lap():
+    svc, _race = _two_cars_with_counted_laps()
+    out = dr.public_view(svc.newest())
+    assert out["entries"] and all("best_lap_ms" not in r for r in out["entries"]), out["entries"][0]
+
+
 def t_tick_hands_the_recording_a_red_flag_dated_by_the_silence():
     svc, wall, _d = _recording_service()
     svc.recording_start("pit")

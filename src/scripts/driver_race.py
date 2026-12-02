@@ -335,7 +335,7 @@ _PUBLIC_ROW = ("pos", "entry", "number", "driver", "team", "color", "text_color"
                "last_lap_ms", "finished", "best_ms", "gap_ms", "interval_ms", "class_gap_ms",
                "class_interval_ms", "compound", "fuel_l", "brand", "brand_name", "class_color") + _CLASS_ROW
 _PUBLIC_LAP = ("entry", "driver", "team", "ms")
-_RED_FLAG_HIDDEN = ("gap_s", "interval_s", "last_lap_ms", "fuel_l", "compound", "x", "z",
+_RED_FLAG_HIDDEN = ("gap_s", "interval_s", "last_lap_ms", "best_lap_ms", "fuel_l", "compound", "x", "z",
                     "class_gap_s", "class_interval_s", "class_lapped")
 
 
@@ -950,6 +950,7 @@ class Service:
         race.set_class_laps(self._class_counts(roster, race))
         st = race.standings(self._clock())
         colors = _class_colors(roster)
+        best = race.best_laps()
         rows = []
         for i, r in enumerate(st["entries"]):
             row = _viewer_entry(r, roster)
@@ -961,6 +962,7 @@ class Service:
                 row["class_color"] = colors.get(r["class"], "")
             row["pos"] = i + 1
             row["compound"] = (compounds.get(r["entry"]) or {}).get("code")
+            row["best_lap_ms"] = _best_lap(best, race.fastest, r["entry"])
             rows.append(row)
         self._mark_dc(rows)
         if st["red_flag"] is not None:
@@ -968,7 +970,7 @@ class Service:
                 if row.get("finished"):
                     continue                       # a classified car keeps its result
                 if row["status"] == "retired":
-                    row["last_lap_ms"] = row["compound"] = None
+                    row["last_lap_ms"] = row["best_lap_ms"] = row["compound"] = None
                     continue
                 # Under the red flag viewers get the order only; the desks keep the frozen gaps.
                 row.update({k: None for k in _RED_FLAG_HIDDEN if k in row})
