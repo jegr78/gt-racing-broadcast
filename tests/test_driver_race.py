@@ -3758,6 +3758,7 @@ def t_a_relay_restart_mid_race_shows_no_grid_again():
     again.tick()
     snap = again.newest()
     assert snap["state"] == "waiting", "the rebuilt race has no packet yet"
+    assert snap["grid"] is False, "the live timing automatic reads a closed grid as no new race"
     assert all("quali_ms" not in r for r in snap["entries"]), f"a race that counted shows no grid: {snap['entries']}"
     assert again.standings()["grid"] is None
     exc = _refused(lambda: again.set_grid_order("race_control:rc", ["A", "B", "C", "D"], again.grid()["rev"]))
@@ -3768,7 +3769,7 @@ def t_a_race_without_its_line_after_counting_shows_no_grid():
     _svc, _clock, path, _ctx = _counted_grid()
     again, _clock, _path, _ctx = _grid_service(path=path, trace=None)
     again.tick()
-    assert again.newest()["state"] == "no_line"
+    assert again.newest()["state"] == "no_line" and again.newest()["grid"] is False
     assert all("quali_ms" not in r for r in again.newest()["entries"]), "no grid for the rest of the race"
 
 
@@ -3777,6 +3778,7 @@ def t_a_race_reset_and_a_new_event_bring_the_grid_back():
     svc.reset("director:ann")
     svc.tick()
     assert svc.newest()["entries"][0]["quali_ms"] == 118412, "a race started over waits on its grid again"
+    assert svc.newest()["grid"] is True, "a race started over opens the grid for the live timing automatic"
     again, _clock, _path, _ctx = _grid_service(path=_path)
     again.tick()
     assert again.newest()["entries"][0]["quali_ms"] == 118412, "the reset outlives a relay restart"

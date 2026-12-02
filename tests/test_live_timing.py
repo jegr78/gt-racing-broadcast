@@ -671,6 +671,20 @@ def t_an_unreachable_obs_keeps_the_edge_pending_while_the_state_holds():
     assert auto.pending is None and fake.calls_of("enable") == [] and fake.program == "Splitscreen", fake.calls
 
 
+def t_a_press_during_the_automatics_scene_read_wins():
+    auto, fake = make_auto(program="Splitscreen", states=["racing", "finished", "finished"])
+    auto.run_ticks(1)
+    real = fake.read_obs_state
+
+    def read(*a, **kw):
+        auto.pending = None
+        return real(*a, **kw)
+    fake.read_obs_state = read
+    auto.run_ticks(2)
+    assert fake.calls_of("enable") == [] and fake.calls_of("scene") == [], \
+        f"a press that dropped the edge mid-tick is not undone: {fake.calls}"
+
+
 def t_a_refused_switch_keeps_the_edge_for_the_next_tick():
     auto, fake = make_auto(program="Splitscreen", states=["racing", "finished", "finished"])
     real = fake.set_scene_item_enabled
