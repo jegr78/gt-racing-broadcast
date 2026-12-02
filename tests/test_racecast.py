@@ -17,6 +17,9 @@ _INVITE_DIR = tempfile.mkdtemp(prefix="racecast-invite-")
 m._driver_invite_path = lambda: os.path.join(_INVITE_DIR, "driver-invite.json")
 # Nor read the mode stamp of a relay that runs on this machine.
 m._running_relay_run_mode = lambda: ""
+# Nor ask a relay on this machine for its schedule mode.
+m._relay_schedule_mode = lambda: None
+import qualifying_result as qr  # noqa: E402
 
 
 def t_frozen_child_env_moves_the_extraction_dir_out_of_os_temp():
@@ -3619,6 +3622,99 @@ def t_event_start_pushes_live_telemetry_record_only_when_relay_already_running()
     assert _drive(True, "other-league", "demo") == [], \
         "a foreign-profile relay (e.g. mid `profile use --force`) must not get this profile's state pushed into it"
 
+
+
+def _start_until_relay(args, runtime):
+    """event_start(args) on a fresh event with no relay running, up to relay_start."""
+    class _Reached(Exception):
+        pass
+    ev = m._event_modules()[0]
+    saved = (m._event_gate_results, m._tailscale_connect, ev.app_running, m._runtime_dir,
+             m.relay_start, m._wait_for_obs_ready, m._driver_invite_path)
+    restore = _stub_relay_signals((), None, False, "", "demo")
+    m._driver_invite_path = lambda: os.path.join(runtime, "driver-invite.json")
+    m._event_gate_results = lambda e, p: []
+    m._tailscale_connect = lambda e: "ok"
+    ev.app_running = lambda app, platform=None: True
+    m._runtime_dir = lambda: runtime
+    m._wait_for_obs_ready = lambda timeout=0, early=False: False
+    started = []
+
+    def _reach(rest):
+        started.append(os.path.exists(qr.path_in(runtime)))
+        raise _Reached()
+    m.relay_start = _reach
+    try:
+        with contextlib.redirect_stdout(io.StringIO()):
+            m.event_start(args)
+    except _Reached:
+        return started[0]
+    finally:
+        restore()
+        (m._event_gate_results, m._tailscale_connect, ev.app_running, m._runtime_dir,
+         m.relay_start, m._wait_for_obs_ready, m._driver_invite_path) = saved
+    raise AssertionError("expected to reach relay_start")
+
+
+QUALI_ROWS = [{"entry": "A", "best_ms": 90500}]
+
+
+def t_a_fresh_qualifying_event_clears_the_result():
+    with tempfile.TemporaryDirectory() as runtime:
+        written = qr.write(qr.path_in(runtime), "6e378b", "Q", QUALI_ROWS)
+        assert written
+        assert _start_until_relay(["--qualifying"], runtime) is False, \
+            "a new qualifying event starts without the last one's result, before the relay starts"
+        assert not os.path.exists(qr.path_in(runtime))
+
+
+def t_a_fresh_race_event_keeps_the_qualifying_result():
+    with tempfile.TemporaryDirectory() as runtime:
+        written = qr.write(qr.path_in(runtime), "6e378b", "Q", QUALI_ROWS)
+        assert written
+        assert _start_until_relay([], runtime) is True, "the race event sets its grid from it"
+
+
+def _stop_with_mode(mode, runtime):
+    saved = (m.relay_stop, m.companion_stop, m.streams_stop, m._streams_static_dir,
+             m._relay_is_alive, m._nudge_relay_timing_host, m._wait_timing_host_end,
+             m._discord_autoleave, m._driver_invite_path, m._relay_schedule_mode)
+    asked = []
+    try:
+        m._driver_invite_path = lambda: os.path.join(runtime, "driver-invite.json")
+        m._relay_schedule_mode = lambda: mode
+        m._nudge_relay_timing_host = lambda: None
+        m._wait_timing_host_end = lambda: None
+        m.relay_stop = lambda a: asked.append(os.path.exists(qr.path_in(runtime)))
+        m.companion_stop = lambda a: None
+        m.streams_stop = lambda a: None
+        m._streams_static_dir = lambda: "/nonexistent-streams-dir"
+        m._relay_is_alive = lambda: True
+        m._discord_autoleave = lambda: None
+        with contextlib.redirect_stdout(io.StringIO()):
+            m.event_stop(["--no-report"])
+    finally:
+        (m.relay_stop, m.companion_stop, m.streams_stop, m._streams_static_dir,
+         m._relay_is_alive, m._nudge_relay_timing_host, m._wait_timing_host_end,
+         m._discord_autoleave, m._driver_invite_path, m._relay_schedule_mode) = saved
+    return asked
+
+
+def t_a_race_event_stop_clears_the_qualifying_result():
+    with tempfile.TemporaryDirectory() as runtime:
+        written = qr.write(qr.path_in(runtime), "6e378b", "Q", QUALI_ROWS)
+        assert written
+        assert _stop_with_mode("race", runtime) == [False], "the race used it: the next race qualifies anew"
+
+
+def t_a_qualifying_event_stop_keeps_the_result():
+    for mode in ("qualifying", None):
+        with tempfile.TemporaryDirectory() as runtime:
+            written = qr.write(qr.path_in(runtime), "6e378b", "Q", QUALI_ROWS)
+            assert written
+            _stop_with_mode(mode, runtime)
+            assert qr.read(qr.path_in(runtime)) is not None, \
+                f"a stop in mode {mode} keeps the result for the race event"
 
 def _relay_status(mode, part_live=False, streaming=False):
     return {"mode": mode, "part_live": part_live,

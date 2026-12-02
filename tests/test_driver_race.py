@@ -7,6 +7,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.join(os.path.dirname(HERE), "src", "scripts"))
 import driver_race as dr  # noqa: E402
+import qualifying_result as qr  # noqa: E402
 from test_race_distance import TRACE, L, _pos  # noqa: E402
 
 
@@ -3298,6 +3299,105 @@ def t_in_the_hold_the_desks_gap_column_keeps_each_held_cars_frozen_gap():
     assert view["B"].get("gap_s") is None and view["C"].get("gap_s") is None, \
         f"the viewers keep their own rule: {view['B']} {view['C']}"
 
+
+
+def _quali_service(ctx, pick_id="6e378b"):
+    path = os.path.join(tempfile.mkdtemp(), "driver-race.json")
+    dr.write_settings(path, {"formation": False})
+    svc = dr.Service(path, pick=lambda: {"id": pick_id}, trace_for=lambda _i: TRACE,
+                     multi_lobby=lambda: False, clock=lambda: 0.0, context=lambda: ctx)
+    return svc, qr.path_in(os.path.dirname(path))
+
+
+def _counting_writes():
+    writes, real = [], qr.write
+
+    def counted(*a, **k):
+        writes.append(a)
+        return real(*a, **k)
+    return writes, real, counted
+
+
+def t_qualifying_ticks_write_the_ranking_on_change():
+    conns = [{"entry": "A", "segment": "Q", "name": "Max", "latest": {"best_ms": 90500}},
+             {"entry": "B", "segment": "Q", "name": "Ann", "latest": {"best_ms": 91100}}]
+    ctx = {"roster": ROSTER, "stint": "Q", "mode": "qualifying", "segment": "Q", "connections": conns}
+    svc, path = _quali_service(ctx)
+    writes, real, qr.write = _counting_writes()
+    try:
+        svc.tick()
+        svc.tick()
+        assert len(writes) == 1, f"the same ranking is written once: {writes}"
+        doc = qr.read(path)
+        assert doc["pick"] == "6e378b" and doc["segment"] == "Q", doc
+        assert doc["rows"] == [{"entry": "A", "best_ms": 90500}, {"entry": "B", "best_ms": 91100}], doc
+        conns[1]["latest"] = {"best_ms": 90100}
+        svc.tick()
+        assert len(writes) == 2, "a new best lap rewrites the result"
+        assert [r["entry"] for r in qr.read(path)["rows"]] == ["B", "A"], qr.read(path)
+    finally:
+        qr.write = real
+
+
+def t_a_ranking_without_a_lap_time_never_replaces_the_result():
+    ctx = {"roster": ROSTER, "stint": "Q", "mode": "qualifying", "segment": "Q", "connections": [
+        {"entry": "A", "segment": "Q", "name": "Max", "latest": {"best_ms": -1}}]}
+    svc, path = _quali_service(ctx)
+    written = qr.write(path, "6e378b", "Q", [{"entry": "B", "best_ms": 90100}])
+    assert written
+    svc.tick()
+    assert qr.read(path)["rows"] == [{"entry": "B", "best_ms": 90100}], \
+        f"a restarted relay or a new segment without a lap keeps the last result: {qr.read(path)}"
+
+
+def t_a_race_tick_writes_no_qualifying_result():
+    svc, path = _quali_service({"roster": ROSTER, "stint": 1, "mode": "race"})
+    svc.tick()
+    assert not os.path.exists(path), "only qualifying writes the qualifying result"
+
+
+def t_a_failed_result_write_never_stops_the_tick_and_is_retried():
+    conns = [{"entry": "A", "segment": "Q", "name": "Max", "latest": {"best_ms": 90500}}]
+    ctx = {"roster": ROSTER, "stint": "Q", "mode": "qualifying", "segment": "Q", "connections": conns}
+    svc, path = _quali_service(ctx)
+    real = qr.write
+
+    def broken(*_a, **_k):
+        raise OSError("disk full")
+    qr.write = broken
+    try:
+        svc.tick()
+    finally:
+        qr.write = real
+    assert svc.newest() is not None and not os.path.exists(path)
+    svc.tick()
+    assert qr.read(path)["rows"] == [{"entry": "A", "best_ms": 90500}], "the next tick writes it"
+
+
+def t_clear_actions_keeps_the_qualifying_result():
+    runtime = tempfile.mkdtemp()
+    written = qr.write(qr.path_in(runtime), "6e378b", "Q", [{"entry": "A", "best_ms": 90500}])
+    assert written
+    dr.clear_actions(runtime)
+    assert qr.read(qr.path_in(runtime)) is not None, "a fresh race event keeps the qualifying result"
+
+
+def t_a_new_event_keeps_the_result_and_the_next_qualifying_tick_writes_again():
+    conns = [{"entry": "A", "segment": "Q", "name": "Max", "latest": {"best_ms": 90500}}]
+    ctx = {"roster": ROSTER, "stint": "Q", "mode": "qualifying", "segment": "Q", "connections": conns}
+    svc, path = _quali_service(ctx)
+    svc.tick()
+    svc.new_event()
+    assert qr.read(path) is not None, "a new event on a running relay keeps the result"
+    qr.clear(path)                                # a fresh qualifying event cleared it
+    svc.tick()
+    assert qr.read(path) is not None, "the new event's first qualifying tick writes the ranking"
+    qr.clear(path)
+    ctx["mode"] = "race"
+    svc.tick()
+    ctx["mode"] = "qualifying"
+    svc.tick()
+    assert qr.read(path) is not None, "a switch back to qualifying writes the ranking"
 
 if __name__ == "__main__":
     for name, fn in sorted(globals().items()):

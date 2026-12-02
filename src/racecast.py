@@ -6533,6 +6533,16 @@ def _start_driver_invite(fresh, path=None, race_data=True):
         timing_link.create(timing)
 
 
+def _clear_qualifying_result():
+    """Drop the last qualifying result, so no later race takes its grid from it."""
+    import qualifying_result
+    runtime = os.path.dirname(os.path.abspath(_driver_invite_path()))
+    try:
+        qualifying_result.clear(qualifying_result.path_in(runtime))
+    except OSError as exc:
+        print(f"qualifying result: not removed ({exc}).")
+
+
 def _relay_new_event():
     """Ask the running relay to drop the last event's race data and start a new
     recording; returns what the output line says about it."""
@@ -7635,6 +7645,8 @@ def event_start(rest, _autojoin=True, _new_session=True):
             print("event: nothing recorded to resume: the unset stint or Part starts at 1.")
     if fresh and not relay_was_running:
         _clear_on_air_record()
+    if fresh and mode == "qualifying":
+        _clear_qualifying_result()
     if not relay_was_running:   # a running relay owns the live pointer
         _write_part_reset(part, mode)
     try:
@@ -7764,6 +7776,8 @@ def event_stop(rest):
               "existing report stands). Stop any lingering app with `racecast "
               "companion stop` / `racecast relay stop`.")
         return
+    if _relay_schedule_mode() == "race":   # read while the relay runs, like the report title
+        _clear_qualifying_result()
     if "--no-report" not in rest:
         try:
             r = _build_report_file()

@@ -170,6 +170,7 @@ def t_event_stop_reaches_no_real_party():
             *_external(calls),
             (m, "_stop_driver_invite", noop), (m, "_nudge_relay_timing_host", noop),
             (m, "_relay_is_alive", lambda: True), (m, "_running_relay_run_mode", lambda: "simulation"),
+            (m, "_relay_schedule_mode", lambda: None),
             (m, "_build_report_file", lambda: {"summary": "report", "path": "r.html"}),
             (m, "_send_report_core", lambda *a, **k: sent.append(a)),
             (m, "_streams_static_dir", lambda: tmp), (m, "_wait_timing_host_end", noop),

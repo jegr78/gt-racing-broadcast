@@ -37,6 +37,7 @@ import time
 
 import atomic_replace
 import driver_invite
+import qualifying_result
 import race_distance
 import race_recording
 
@@ -702,6 +703,8 @@ class Service:
         self._lobby_counts = {}
         self._final_on_air = False  # endurance: the last schedule row is on air
         self._quali_seen = {}      # (pick, segment) -> {entry: (best ms, driver, last ms, changed at)}
+        self._quali_written = None  # (pick, segment, ranking) last written to the qualifying result
+        self._quali_failing = False
         self._requests = lambda: ()
         self._start_armed = False   # Race start pressed, the first counting snapshot not yet seen
         self._start_due = False
@@ -1106,11 +1109,35 @@ class Service:
             rec = self._rec
             generation = rec.generation if rec is not None else None
             epoch = self._event_epoch
+        self._keep_quali_result(snap, ctx.get("segment"))
         if recording:
             self._mark_dc(standings["entries"])
             self._wall_red(standings)
             self._observe(standings, snap.get("classes"), generation=generation, epoch=epoch)
         self.save_fastest()
+
+    def _keep_quali_result(self, snap, segment):
+        """Write the qualifying ranking on air to the qualifying result when it changed;
+        a ranking without a lap time never replaces the last one."""
+        if snap.get("mode") != "qualifying":
+            self._quali_written = None
+            return
+        segment = segment if isinstance(segment, str) and segment else None
+        rows = [{"entry": r["entry"], "best_ms": r["best_ms"]} for r in snap.get("qualifying") or []]
+        key = (snap.get("track"), segment, rows)
+        if key == self._quali_written or all(r["best_ms"] is None for r in rows):
+            return
+        path = qualifying_result.path_in(os.path.dirname(os.path.abspath(self._path)))
+        try:
+            written = qualifying_result.write(path, snap.get("track"), segment, rows, now=self._wall())
+            self._quali_failing = False
+        except OSError as e:
+            written = False
+            if not self._quali_failing:
+                self._quali_failing = True
+                LOG.warning("qualifying result not written: %s", e)
+        if written:
+            self._quali_written = key
 
     def open_recording(self):
         """Open the recording off the tick path, in race mode only; a failure backs off."""
@@ -1892,6 +1919,7 @@ class Service:
             self._start_gen += 1
             self._unlock, self._start_timer = None, True
             clear_actions(os.path.dirname(_actions_path_for(self._path)))
+            self._quali_written = None   # a fresh qualifying event cleared the result
             self._final_lobby_laps, self._final_on_air = None, False
             self._race = self._build(self._pick()["id"] if self._pick() else None)
         if rec is not None:   # outside the locks: a flush can take seconds
