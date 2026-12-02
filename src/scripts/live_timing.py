@@ -83,6 +83,11 @@ class Edges:
     def __init__(self):
         self._prev = None
 
+    @property
+    def last(self):
+        """The state observed last; None before one."""
+        return self._prev
+
     def observe(self, state):
         prev, self._prev = self._prev, state
         if prev is None or state is None:

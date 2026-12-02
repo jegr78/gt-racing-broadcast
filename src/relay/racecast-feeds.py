@@ -5763,7 +5763,11 @@ def set_live_timing(relay, obs_ws, on, expect=None, who="tailnet", race_svc=None
     with the PROGRAM macro audio). Off only hides the item. `on` None reads ON unless
     the table is on air (item enabled and its scene on program); with `expect`, the
     on-air state the caller shows, nothing changes once OBS reports another. Never
-    touches a stream or the Race Control message. OBS unreachable -> 503, no item -> 409."""
+    touches a stream or the Race Control message. OBS unreachable -> 503, no item -> 409.
+    Any press but the automatic's own hands the automatic the Director's intent first."""
+    auto = getattr(relay, "live_timing_auto", None) if who != "auto" else None
+    if auto is not None:
+        auto.human_press()
     if obs_ws is None:
         return {"ok": False, "error": "obs unavailable"}, 503
     mod = _OBS_WS_MODULE
@@ -5786,8 +5790,6 @@ def set_live_timing(relay, obs_ws, on, expect=None, who="tailnet", race_svc=None
         if on is None:
             on = not on_air
         ok, note = obs_ws.set_scene_item_enabled(scene, source, on)
-    if who != "auto" and getattr(relay, "live_timing_auto", None) is not None:
-        relay.live_timing_auto.pending = None
     if not ok:
         return {"ok": False, "error": note or "obs refused the switch"}, 503
     notes, switched = [], False
@@ -5828,13 +5830,22 @@ class LiveTimingAuto:
     """The live timing table's race-end automatic (#1416): at the delayed `finished` it
     puts the table on air while a race scene is the program (from Splitscreen it cuts to
     Stint; solo only over Program), and a new race starting to count hides it. Each edge
-    is decided once; it stays `pending` only while OBS is unreachable and the delayed
-    state still holds it, and a Director press drops it (`set_live_timing`)."""
+    is decided once; it stays `pending` while OBS is unreachable or refuses, and while
+    the delayed state still holds it, and a Director press drops it (`human_press`)."""
 
     def __init__(self, relay, race_svc, obs):
         self._relay, self._race, self._obs = relay, race_svc, obs
         self._edges = live_timing.Edges()
         self.pending = None
+        self._skip_finish = False   # a press at the live finish consumes the delayed finish edge
+        self._warned = None         # the pending edge whose failure was logged
+
+    def human_press(self):
+        """A Director press drops a pending edge; while the live race already reads
+        finished and the delayed one does not, it also consumes that finish edge."""
+        self.pending = None
+        if self._race.race_state() == "finished" and self._edges.last != "finished":
+            self._skip_finish = True
 
     def tick(self):
         snap = self._race.dashboard() or {}
@@ -5843,7 +5854,9 @@ class LiveTimingAuto:
             state = None           # a counted race read fresh after a relay restart is no new race
         edge = self._edges.observe(state)
         if edge:
-            self.pending = edge
+            skip, self._skip_finish = edge == "finish" and self._skip_finish, False
+            if not skip:
+                self.pending, self._warned = edge, None
         if (self.pending == "finish" and state != "finished") or \
                 (self.pending == "start" and state not in driver_race.COUNTING):
             self.pending = None
@@ -5854,8 +5867,9 @@ class LiveTimingAuto:
 
     def _finish(self):
         solo = bool(getattr(self._relay, "solo", False))
-        obs_state, _note = self._obs.read_obs_state([], [])
+        obs_state, note = self._obs.read_obs_state([], [])
         if obs_state is None:
+            self._fail(note or "obs unreachable")
             return
         program = obs_state.get("scene")
         if not live_timing.finish_action(program, solo):
@@ -5867,8 +5881,9 @@ class LiveTimingAuto:
     def _start(self):
         mod = _OBS_WS_MODULE
         scene = mod.graphic_scene(bool(getattr(self._relay, "solo", False)))
-        obs_state, _note = self._obs.read_obs_state([(scene, mod.LIVE_TIMING_SOURCE)], [])
+        obs_state, note = self._obs.read_obs_state([(scene, mod.LIVE_TIMING_SOURCE)], [])
         if obs_state is None:
+            self._fail(note or "obs unreachable")
             return
         if not (obs_state.get("sources") or [{}])[0].get("enabled"):
             self.pending = None
@@ -5881,10 +5896,23 @@ class LiveTimingAuto:
             return                 # a Director press dropped it meanwhile
         payload, status = set_live_timing(self._relay, self._obs, on, who="auto", race_svc=self._race)
         if status == 503:
+            self._fail(payload.get("error") or "obs refused")
+            return
+        scene = _OBS_WS_MODULE.graphic_scene(bool(getattr(self._relay, "solo", False)))
+        if status == 200 and on and payload.get("scene") != scene:
+            self._fail(payload.get("note") or f"the cut to {scene} was refused")
             return
         if status != 200:
             LOG.warning("live timing automatic %s refused: %s", "on" if on else "off", payload.get("error"))
         self.pending = None
+
+    def _fail(self, note):
+        """Keep the edge for the next tick; warn once per edge."""
+        if self._warned != self.pending:
+            self._warned = self.pending
+            LOG.warning("live timing automatic %s: %s, retrying while the race reads %s",
+                        "on" if self.pending == "finish" else "off", note,
+                        "finished" if self.pending == "finish" else "counting")
 
 
 def live_timing_auto_loop(relay, auto, stop_evt, every=LIVE_TIMING_POLL_S):

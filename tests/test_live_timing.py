@@ -402,9 +402,9 @@ def t_no_stream_call():
 
 
 def t_a_companion_press_clears_a_pending_automatic_edge():
-    import types
-    relay = _relay()
-    relay.live_timing_auto = types.SimpleNamespace(pending="finish")
+    auto, _fake = make_auto()
+    relay = auto._relay
+    relay.live_timing_auto.pending = "finish"
     _set(_fakes().FakeObs(), True, relay=relay, who="companion")
     assert relay.live_timing_auto.pending is None, "a hand press wins over a pending automatic edge"
     relay.live_timing_auto.pending = "finish"
@@ -577,6 +577,10 @@ class _AutoRace:
 
     def __init__(self, states, newest=None):
         self.states, self._newest, self.logged = list(states), list(newest or [None]), []
+        self.live = None
+
+    def race_state(self):
+        return self.live
 
     def dashboard(self):
         s = self.states.pop(0) if len(self.states) > 1 else self.states[0]
@@ -728,11 +732,135 @@ def t_a_start_waits_for_obs_while_the_race_counts():
     assert not fake.enabled("Stint", "Live Timing") and fake.program == "Interview", fake.calls
 
 
-def t_a_relay_restart_mid_race_keeps_the_table():
-    auto, fake = make_auto(program="Stint", states=["racing", "racing", "finished", "finished"],
+def t_a_relay_restart_mid_race_keeps_the_table_and_finishes_once():
+    auto, fake = make_auto(program="Stint", states=["racing", "racing", "finished", "finished", "finished"],
                            items={("Stint", "Live Timing"): True})
     auto.run_ticks(2)
     assert fake.calls == [], f"the first observation only seeds: {fake.calls}"
+    auto.run_ticks(3)
+    assert fake.calls_of("enable") == [("enable", "Stint", "Live Timing", True)], \
+        f"the finish fires once and never hides the table: {fake.calls}"
+    assert fake.calls_of("scene") == [] and auto.pending is None, (fake.calls, auto.pending)
+
+
+class _Warnings:
+    def __init__(self):
+        import logging
+        self.records, self._h = [], logging.Handler(logging.WARNING)
+        self._h.emit = self.records.append
+
+    def __enter__(self):
+        _gate().m.LOG.addHandler(self._h)
+        return self
+
+    def __exit__(self, *_exc):
+        _gate().m.LOG.removeHandler(self._h)
+
+    def about(self, text):
+        return [r for r in self.records if text in r.getMessage()]
+
+
+def t_a_press_during_an_obs_outage_drops_a_pending_finish():
+    auto, fake = make_auto(program="Splitscreen", states=["racing", "finished"])
+    fake.up = False
+    auto.run_ticks(2)
+    assert auto.pending == "finish", auto.pending
+    payload, status = _gate().m.set_live_timing(auto._relay, fake, False, who="director:ann")
+    assert status == 503 and auto.pending is None, (status, payload, auto.pending)
+    fake.up = True
+    auto.run_ticks(3)
+    assert fake.calls_of("enable") == [] and fake.program == "Splitscreen", "the press during the outage wins"
+
+
+def t_a_failing_switch_warns_once_per_edge():
+    auto, fake = make_auto(program="Splitscreen", states=["racing"] + ["finished"] * 6 + ["waiting", "racing", "finished"])
+    fake.up = False
+    with _Warnings() as w:
+        auto.run_ticks(7)
+        assert len(w.about("live timing automatic")) == 1, [r.getMessage() for r in w.records]
+        fake.set_scene_item_enabled = lambda *a, **kw: (False, "busy")
+        fake.up = True
+        auto.run_ticks(3)
+        assert auto.pending == "finish", auto.pending
+        assert len(w.about("live timing automatic")) == 2, [r.getMessage() for r in w.records]
+
+
+def t_a_refused_cut_keeps_the_finish_until_the_table_is_on_air():
+    auto, fake = make_auto(program="Splitscreen", states=["racing", "finished", "finished", "finished"])
+    real = fake.set_current_program_scene
+    fake.set_current_program_scene = lambda *a, **kw: (fake.calls.append(("scene", a[0])), (False, "busy"))[1]
+    auto.run_ticks(2)
+    assert fake.enabled("Stint", "Live Timing") and fake.program == "Splitscreen", fake.calls
+    assert auto.pending == "finish", "an enabled table off air is no finished edge"
+    fake.set_current_program_scene = real
+    auto.run_ticks(1)
+    assert fake.program == "Stint" and fake.enabled("Stint", "Live Timing") and auto.pending is None, \
+        (fake.calls, auto.pending)
+
+
+def t_a_finish_under_a_red_flag_goes_over_the_standby_cover():
+    auto, fake = make_auto(program="Stint", states=["racing", "finished"],
+                           items={("Stint", "Live Timing"): False, ("Stint", "Standby Cover"): True})
+    auto.run_ticks(2)
+    assert fake.enabled("Stint", "Live Timing"), f"a called race shows the table over the cover: {fake.calls}"
+    assert fake.enabled("Stint", "Standby Cover") and fake.program == "Stint", fake.calls
+
+
+def t_a_press_at_the_live_finish_consumes_the_delayed_edge():
+    auto, fake = make_auto(program="Splitscreen", states=["racing", "racing", "finished", "finished"])
+    auto.run_ticks(1)
+    auto._race.live = "finished"
+    m = _gate().m
+    m.set_live_timing(auto._relay, fake, True, who="director:ann")
+    m.set_live_timing(auto._relay, fake, False, who="director:ann")
+    auto.run_ticks(4)
+    assert not fake.enabled("Stint", "Live Timing"), "the delayed finish never undoes the Director's off"
+    auto, fake = make_auto(program="Splitscreen", states=["racing", "racing", "finished"])
+    auto.run_ticks(1)
+    auto._race.live = "racing"
+    m.set_live_timing(auto._relay, fake, True, who="director:ann")
+    m.set_live_timing(auto._relay, fake, False, who="director:ann")
+    fake.program = "Splitscreen"
+    auto.run_ticks(2)
+    assert fake.enabled("Stint", "Live Timing") and fake.program == "Stint", \
+        "a press before the live finish leaves the finish to the automatic"
+
+
+def t_the_automatic_loop_survives_a_failing_tick():
+    import logging, threading
+    m = _gate().m
+
+    class Relay:
+        _warn_tick_error, _tick_ok = m.Relay._warn_tick_error, m.Relay._tick_ok
+
+    class Auto:
+        n = 0
+
+        def tick(self):
+            self.n += 1
+            if self.n <= 3:
+                raise RuntimeError("obs gone")
+            if self.n >= 6:
+                stop.set()
+
+    stop, auto, infos = threading.Event(), Auto(), []
+    h = logging.Handler(logging.INFO)
+    h.emit = infos.append
+    m.LOG.addHandler(h)
+    level = m.LOG.level
+    m.LOG.setLevel(logging.INFO)
+    try:
+        with _Warnings() as w:
+            worker = threading.Thread(target=m.live_timing_auto_loop, args=(Relay(), auto, stop, 0.001), daemon=True)
+            worker.start()
+            worker.join(5)
+    finally:
+        m.LOG.removeHandler(h)
+        m.LOG.setLevel(level)
+    assert auto.n >= 6, "the loop keeps ticking after an error"
+    assert len(w.about("obs gone")) == 1, "one warning per distinct error"
+    assert any("live timing automatic tick recovered" in r.getMessage() for r in infos), \
+        [r.getMessage() for r in infos]
 
 
 def t_a_relay_restart_mid_race_reseeds_on_the_fresh_waiting_race():
