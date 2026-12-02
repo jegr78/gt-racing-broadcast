@@ -394,6 +394,14 @@ def t_every_change_is_audited_with_the_person():
     assert len(race.logged) == 1, f"a stale press changes nothing and logs nothing: {race.logged}"
 
 
+def t_a_press_that_finds_the_table_on_air_changes_and_logs_nothing():
+    race = _fakes().FakeRace()
+    payload, status = _set(_fakes().FakeObs(program="Stint", items={("Stint", "Live Timing"): True}), True,
+                           who="companion", race_svc=race)
+    assert status == 200 and payload["changed"] is False and payload["enabled"] is True, payload
+    assert race.logged == [], f"only a change is audited: {race.logged}"
+
+
 def t_live_timing_is_no_crew_graphic():
     import obs_ws
     assert obs_ws.LIVE_TIMING_SOURCE == "Live Timing"
