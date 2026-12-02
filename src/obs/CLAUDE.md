@@ -100,3 +100,14 @@ cover creation already copies the current feed transform. The Solo derivation
 removes the unused new browser along with the Split group and label browser.
 Legacy label IDs/CSS keep screen coordinates within feed-linked coordinate planes;
 explicit margin offsets compose with that anchor and existing rotation styles.
+
+## Live Timing source (#1416)
+
+`Live Timing` is a browser source on `http://127.0.0.1:8088/live-timing`, the top layer of
+the Stint scene, hidden by default, `restart_when_active: false`; the solo collections get
+it in Program through `tools/derive-solo-templates.py`. `tools/add_live_timing_source.py
+<collection.json>` adds it by copying the `Driver Dashboard` source and its Stint item
+(idempotent, it advances Stint's `id_counter`). Only the relay switches it
+(`set_live_timing`, see `src/relay/CLAUDE.md`), never `GRAPHIC_SOURCES`. A collection
+imported before it lacks the item: the relay answers 409 with re-import advice until the
+producer runs `racecast setup` and imports again.

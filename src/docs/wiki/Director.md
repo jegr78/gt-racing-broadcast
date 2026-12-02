@@ -76,7 +76,7 @@ Where each bus lives:
 
 | Bus | What's on it |
 |---|---|
-| **PGM** (live column) | one-press program looks: `STINT`, `SPLIT`, `INTERVIEW`, `STANDBY`, `INTRO`, `OUTRO`, `TRAILER`, `INTERMISSION`, `RED FLAG` (same behavior as the Companion combos below) |
+| **PGM** (live column) | one-press program looks: `STINT`, `SPLIT`, `INTERVIEW`, `STANDBY`, `INTRO`, `OUTRO`, `TRAILER`, `INTERMISSION`, `RED FLAG` (same behavior as the Companion combos below), then `LIVE TIMING` ([Live timing on air](#live-timing-on-air)) |
 | **FEEDS** (Troubleshoot) | **`ARM A/B` / `STOP A/B`** per feed (manual arm only), per-feed reloads, `RESET A/B → LIVE` (reconnect OBS to one feed, see [Dropping a backlog](#dropping-a-backlog)), POV reload/stop, `FEEDS → STINT…` |
 | **HUD** (HUD area) | the Stint label, Streamer, Session and Race Control dropdowns, they update the HUD live and write back to the Setup tab |
 | **Intermission** | live Chat visibility in Endurance and Solo, Webcam/Capture in Solo, and **Restore saved defaults**. Reads actual OBS item state and targets Intermission even while another scene is on air. Audio and Program PiP stay unchanged |
@@ -161,6 +161,49 @@ relay-only. The relay calls the producer's local OBS on your behalf; no OBS
 IP, port, or password is needed in the browser. HUD and URLs additionally need
 the sheet-write webhook (see [Sheet-Webhook](Sheet-Webhook)); without it they
 are display-only.
+
+### Live timing on air
+
+**LIVE TIMING** on the PGM bus puts a full-screen timing table over the program: every
+car by overall position with class badge and class position, brand, number, driver and
+team, laps, gap, interval, last lap, best lap and pit stops. It covers the feeds, the
+tower, the HUD and the graphics, while the feed audio stays on air. It shows the same
+data with the same delay as the [driver dashboard](Driver-Telemetry#on-air-and-in-the-cockpit),
+and under a red flag positions only. The header names the phase:
+
+| Phase | When |
+|---|---|
+| **Qualifying** | in qualifying mode: best lap, gap to P1 and interval, P1 reads `Pole` |
+| **Starting Grid** | while the race waits for its start: the [starting grid](Driver-Telemetry#starting-grid) with each car's qualifying time and gap to pole |
+| **Live Timing** | while the race counts: `LAP x` and the race timer's remaining time |
+| **Provisional Classification** | once the race is `finished`, with the final order |
+
+Up to 33 cars fit one frame; a larger field splits into even pages that change every 15 seconds. The table takes
+the league's overlay colours and font from the tower's variables; it has no entry in the
+overlay builder. It is a different thing from the `Starting Grid` graphic on Companion
+page 3, which shows the grid image from the Sheet's Assets tab.
+
+The key is a toggle and lights while the table is on air, meaning the source is visible
+and its scene is the program. Pressed while the table is off air, it shows the table and
+cuts to **Stint** with the on-air feed (solo: **Program** with the `PROGRAM` macro audio)
+unless that scene already is the program. Pressed while it is on air, it only hides the
+table; the program scene stays. Neither press touches the stream or the Race Control
+message. A cut to another scene leaves the table shown in Stint (solo: Program), so the next cut
+there brings it back on air; while another scene is the program the key stays unlit, and
+a press cuts back with the table. A collection imported before the table existed answers with re-import advice
+([OBS setup](OBS-Setup#the-live-timing-table)). The Companion button `LIVE TIMING` on
+page 3 does the same.
+
+**At the race end the relay shows it by itself.** When the delayed race reaches
+`finished` (every car through, or **Finish** on a desk) and **Stint** or **Splitscreen**
+is the program (solo: **Program**), the relay shows the table and cuts to Stint. Over any
+other scene (Interview, Standby, Intermission, an intro clip) it does nothing. Under a
+red flag the table goes on air above the Standby Cover. When the next race starts
+counting, the relay hides the table again. While OBS is unreachable or refuses, the
+relay keeps retrying as long as the race still reads `finished`. Any press of the key or
+the button cancels a pending automatic switch, and a press after the live finish but
+before the delayed one means the delayed finish no longer shows the table. A relay
+restart in a finished or running race never fires the automatic by itself.
 
 ### Solo mode
 
@@ -342,6 +385,9 @@ connection line sits under **Troubleshoot**. In short:
 - from RED FLAG until the live gaps return, the restart panel: the restart point, the restart order with
   each car's data and **Swap**
   ([Driver telemetry](Driver-Telemetry#red-flag-rejoin-and-corrections))
+- while the race waits for its start, the **Starting grid** box with the grid order,
+  each car's qualifying time and **Swap**
+  ([starting grid](Driver-Telemetry#starting-grid))
 - the race order with gaps, status, pit stops and corrections; a correction needs a
   reason
 - in endurance, rejoin marks and a change override per team
@@ -668,7 +714,7 @@ Scenes, feeds and per-feed quality: the live production controls.
 
 ### Page 3: flags & graphics
 
-Every graphic overlay in one place: the race-condition flags, the flag graphics,
+Every graphic overlay in one place: the race-condition flags, the live timing table, the flag graphics,
 the pre-race info and starting-grid boards, the standings/results/weather overlays,
 the league widget switches and the per-row grid reveals. The flag rows are colour-coded; the overlay toggles
 stay dark and light up while their graphic is on air.
@@ -676,6 +722,7 @@ stay dark and light up while their graphic is on air.
 | Row | Buttons |
 |-----|---------|
 | **Flag** | `FLAG GREEN`, `FLAG YELLOW`, `SAFETY CAR`, `FCY` (Full Course Yellow), `RED FLAG`, `CLEAR FLAG`, each sets (or clears) the colour-coded **race-condition flag** HUD element (`/setup/set/flag/<state>`, `CLEAR FLAG` → `/setup/clear/flag`). The flag's vocabulary comes from the sheet's Configuration **Flag** column; these buttons cover the canonical states |
+| **Live timing** (end of the Flag row) | `LIVE TIMING`: the PGM bus key's toggle (`/obs/live-timing/toggle`, see [Live timing on air](#live-timing-on-air)). The button does not light |
 | **Flag Gfx** | `GFX GREEN`, `GFX YELLOW`, `GFX SC`, `GFX VSC`, `GFX RED`, `GFX CLEAR`: toggles a full-screen flag-status **graphic overlay** in the Stint and Splitscreen scenes, or in Program in solo (`/obs/flag/set/<key>`, `GFX CLEAR` → `/obs/flag/clear`). Exactly one is active at a time; pressing a new one hides the previous. These are the *graphic* alternative to the Flag row above, the two controls are independent |
 | **League widgets** (end of the Flag Gfx row) | `LEAGUE WIDGET 1`, `LEAGUE WIDGET 2`: show or hide the first and second widget of the loaded league event (`/league/widget/<n>/toggle`), like **SHOW**/**HIDE** in the Director Panel's League service card. Without a loaded event or that many widgets the key does nothing |
 | **Info + grid** | `Weekend Info`, `Race Info`, `Next Event`: pre-race full-screen Stint graphics, each an independent toggle like Standings, plus `Starting Grid`, the full starting-grid board |
@@ -693,7 +740,7 @@ stay dark and light up while their graphic is on air.
 > link answers an error and OBS stays unchanged. The panel's **Flag Gfx** row is the
 > equivalent control; it shows only the linked flags, Checkered included.
 
-![Companion page 3, flags & graphics: the race-condition flag and flag-graphic rows with the two league widget keys, the pre-race info and starting-grid toggles, the standings/results/weather overlays, and the per-row grid reveals](images/companion-page3-flags-graphics.png)
+![Companion page 3, flags & graphics: the race-condition flag row with the LIVE TIMING key, the flag-graphic row with the two league widget keys, the pre-race info and starting-grid toggles, the standings/results/weather overlays, and the per-row grid reveals](images/companion-page3-flags-graphics.png)
 
 How the board is imported and built: [Companion](Companion).
 

@@ -524,6 +524,40 @@ air (**Lobby lap**, the lobby's counter on the road) shows only to the crew: nex
 race lap on the Race Control and director desks and in the cockpit's Timing area. The
 tower, the public timing page and the league timing host never carry it.
 
+### Starting grid
+
+While the race waits for its start, the tower, the public timing page, the desks and the
+[live timing table](Director#live-timing-on-air) list the cars in starting grid order.
+
+- **From qualifying.** While the relay runs in qualifying mode with a track layout
+  picked, it saves each car's best lap per layout in
+  `runtime/<profile>/qualifying-result.json`. With several segments (Q1, Q2, ...) each
+  car keeps its best time across them; a schedule without stint labels names every
+  segment the same, so they share one set of times. Race Control's corrections count,
+  and a deleted time leaves the result. A relay restart mid-qualifying adds to the
+  saved result. Without a picked layout nothing is saved and the qualifying note on
+  the desks says so. The result outlives Stop event of the qualifying event and the
+  race event's Start event. A fresh qualifying event and Stop event of a race event
+  clear it.
+- **The grid** takes the timed cars of the race's layout in qualifying order, then
+  every other roster entry in roster order. Without a qualifying result on that layout
+  the grid is the roster order.
+- **Hand order.** The **Starting grid** box in the Race area of both desks lists the
+  grid with each car's qualifying time and a pill for its source: `Qualifying`, `Hand
+  order` or `No qualifying`. Race Control or the director picks two cars and confirms
+  **Swap** to exchange their places; the swap is audited. A swap sent after the other
+  desk changed the grid is refused with "Grid changed by someone else". The hand order
+  stays through a relay restart and a race reset, also Race start, and a new event drops
+  it. It needs a picked layout and is refused in qualifying mode. Under a red flag
+  before the start the box is read-only, as the [restart order](#red-flag-rejoin-and-corrections)
+  applies.
+- **Once the race counts** the grid is over: the order follows the race, the box hides
+  and the hand order is refused. A relay restart mid-race keeps it that way, until a
+  race reset, Race start or a new event.
+- **Qualifying times on the grid.** The rows carry each car's qualifying time while the
+  grid shows, also on the public timing page, which then reads `Starting grid` and adds a
+  `Quali` column. Under a red flag the times hide like the gaps.
+
 ### Classes
 
 A league that runs several car classes in one lobby names each entry's class in the
@@ -707,6 +741,10 @@ It never carries connection ids, corrections or who made them.
   Save, or a layout saved by an older version, keeps the growing tower. A class header
   takes one row, so on a paged class tower the fastest lap box moves with each page. The
   page measures on every update; a new layout applies once **Apply in OBS** reloads it.
+- **Live timing table**: beside the tower the director can put a full-screen table of
+  the same delayed data on air, which the relay also shows by itself at the finish (see
+  [Live timing on air](Director#live-timing-on-air)). It shows every car with the best
+  lap column, on the grid each car's qualifying time and gap to pole.
 - **On air only when switched on.** The page stays empty until the race settings say
   `visible`; a new install starts off air. The director puts it on air with **Show
   dashboard** in the panel's **Race** area (Dashboard tab); Race Control cannot, because it

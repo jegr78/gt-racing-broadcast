@@ -252,8 +252,11 @@ Security boundaries that apply everywhere:
   Flag` at the leader's flag (`HudMessageAuto`). No step-up; all of them are logged with
   the person's identity.
   Every other program control stays director-gated, including putting the driver
-  dashboard on air. Race data the desks maintain (corrections, tyre compound, the
-  dashboard's compound and fuel columns) is not a program change. The red flag restart
+  dashboard or the live timing table (#1416) on air. Besides the auto-cover, the live
+  timing table's race-end automatic is the only program change without a Director click:
+  it shows the table at the delayed finish and hides it when a new race counts. Race data
+  the desks maintain (corrections, tyre compound, the dashboard's compound and fuel
+  columns, the starting grid's hand order `grid-order`) is not a program change. The red flag restart
   data is race data too, reached by both desks under `.../drivers/race/` with no step-up
   and audited with the person's identity: the crash question's answer
   `red-flag-answer`, the restart point `restart-point` and the hand restart order

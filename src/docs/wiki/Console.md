@@ -71,7 +71,7 @@ desk is safe over the public Funnel.
 The desk is a fixed frame of four columns, like the [Director Panel](Director#the-director-panel),
 so the race controls never scroll away:
 
-- **Areas** (left): **Race** (**Race start**, race order, gaps and disconnect events), **Drivers**
+- **Areas** (left): **Race** (**Race start**, the [starting grid](Driver-Telemetry#starting-grid) before the start, race order, gaps and disconnect events), **Drivers**
   (requests with Approve and Reject, approved drivers, readiness, senders with Move and
   Disconnect), **Corrections** (DNF and Undo DNF, rejoin and driver change, estimates,
   corrections, driver names, fastest lap), **Qualifying** (Set time, Add lap, Delete
