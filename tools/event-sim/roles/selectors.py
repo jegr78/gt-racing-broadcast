@@ -27,6 +27,7 @@ DIRECTOR = {
     "scene": '#pgmBus button.k:has-text("{scene}")',
     "media": '#pgmBus button.k[title="{source}"]',   # the caption is the asset's label, the title its source
     "red_flag": "#pgmBus button.redflag", "live": "#liveCol",
+    "live_timing": '#pgmBus button.k:has-text("LIVE TIMING")',
     "desk_tab": '#deskTabs button[data-sub="{sub}"]', "links": "#driverBox .mono.grow",
     "dashboard": '#driverBox button[data-label="Show dashboard"]',   # data-label keeps the first text
     "cue_target": "#cueTarget", "cue_level": "#cueLevel", "cue_text": "#cueText", "cue_send": "#cueSend",
@@ -59,6 +60,7 @@ RACE_CONTROL = {
     "snapshot_rows": "#rows tr",   # the frozen standings Show standings opens in a new tab
     "tyre_entries": '.dd tr:has(select[aria-label^="Tyre compound of "]) > td:first-child',
     "button": '.dd button[data-label="{label}"]',
+    "grid_button": '.dd .grid button[data-label="{label}"]',   # the restart order has a Swap too
     "select": '.dd select[aria-label="{label}"]',
     "input": '.dd input[aria-label="{label}"]',
     "status": '.dd .msg.cur[role="status"]',
@@ -124,6 +126,9 @@ DESK = {
     "approve_all": "Approve all waiting",
     "reject": "Reject",
     "race_start": "Race start",
+    "grid_first": "First car on the grid to swap",
+    "grid_second": "Second car on the grid to swap",
+    "grid_swap": "Swap",
     "show_standings": "Show standings",
     "dashboard_show": "Show dashboard",
     "dashboard_hide": "Hide dashboard",

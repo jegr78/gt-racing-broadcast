@@ -660,7 +660,8 @@ inside its action.
 `expect` (`expect.py`) is a restricted expression over the roots `relay` (`status`, `up`,
 `port`, `get(path)`), `obs` (`scene`, `preview`, `streaming`, `recording`, `state`,
 `program_feeds`, `program_channels`: the stub channels whose identity strip the visible
-program feeds show), `sheet` (`tab(name)` or `sheet.<tab>`: records, index 0 is the first row
+program feeds show, `shown(scene, source)`: whether that scene's item of the source is
+visible, unresolved for a scene or source the collection lacks), `sheet` (`tab(name)` or `sheet.<tab>`: records, index 0 is the first row
 under the header; `writes`, `write_count(action)`), `webhook` (`count(text)`, `messages`,
 `rejected`), `race` (the relay's `/drivers/race`), `page(role)` and `result(step_id)`. Keys
 match without case, spaces as `_`. Only comparisons, `and`/`or`/`not`, `+` and `-` on numbers, literals, attribute
@@ -816,8 +817,8 @@ at a time.
 | Role (`role =`) | Surface | Actions (`do =`) |
 |---|---|---|
 | `producer` | Control Center `/` | `open`, `pick_track` (track), `race_settings` (formation, finish_mode, laps), `start_event` (stint, qualifying), `stop_event`, `relay_restart` |
-| `director` | Director Panel `/panel` | `open`, `approve_link` (stint; `area = "schedule"` approves it in the Schedule area's pending list, which also holds the stint on air and a qualifying link), `next`, `scene` (scene: a program key such as Stint, Split, Standby, Intermission), `graphic` (name, scene, on), `pov` (on), `hud` (field, value), `mode` (mode), `start_part`, `end_part`, `red_flag` (on), `show_dashboard` (on), `cue` (text, target, level), `chat` (text, name), `play` (media: intro, trailer or outro; returns at the end of the loop the clip plays, from OBS's `mediaDuration` and `mediaCursor` read after the air light: the panel shows no media state and the clips loop), `timer` (duration H:MM:SS, typed into the Timer SET… prompt), `timer_key` (key: START or RESET), `view` (area) |
-| `race_control` | `/console/race-control` as `Sim Race Control` | `open`, `approve_driver` (name, entry), `approve_drivers` (one by one), `approve_all` (Approve all waiting; result `approved`, `skipped`, `names`), `reject_driver` (name), `correct_driver` (name, entry, stint: changed on the waiting request, then approved), `compound` (entry, code), `compounds` (code, skip: every entry of the tyre table; result `changed`, and `kept` for an entry already on it, whose select sends nothing), `race_start`, `show_standings` (entry, seconds: the frozen standings tab of its disconnect event, kept in view `seconds` (default 8) once it lists rows, then closed; result `rows`), `final_lap`, `finish`, `red_flag`, `release`, `retire` (entry), `rejoin` (entry), `estimate` (entry, ref, seconds, ahead), `correction` (entry, metres, pits, reason), `set_time` and `add_lap` (entry, time; qualifying mode), `note` (text, target), `confirm_dc` (entry), `class_laps` (class, stint, laps: the class's column of the Race area's Stint laps), `stint_laps` (laps: `{label = count}` in the Race area's Stint laps), `take_plan` (buffer: waits for the red flag's restart plan, enters the buffer minutes and takes the suggestion; result `laps`), `view` (area) |
+| `director` | Director Panel `/panel` | `open`, `approve_link` (stint; `area = "schedule"` approves it in the Schedule area's pending list, which also holds the stint on air and a qualifying link), `next`, `scene` (scene: a program key such as Stint, Split, Standby, Intermission), `graphic` (name, scene, on), `pov` (on), `hud` (field, value), `mode` (mode), `start_part`, `end_part`, `red_flag` (on), `show_dashboard` (on), `cue` (text, target, level), `chat` (text, name), `play` (media: intro, trailer or outro; returns at the end of the loop the clip plays, from OBS's `mediaDuration` and `mediaCursor` read after the air light: the panel shows no media state and the clips loop), `timer` (duration H:MM:SS, typed into the Timer SET… prompt), `timer_key` (key: START or RESET), `live_timing` (on: the program bus's LIVE TIMING key, toggled from the light the panel polled), `view` (area) |
+| `race_control` | `/console/race-control` as `Sim Race Control` | `open`, `approve_driver` (name, entry), `approve_drivers` (one by one), `approve_all` (Approve all waiting; result `approved`, `skipped`, `names`), `reject_driver` (name), `correct_driver` (name, entry, stint: changed on the waiting request, then approved), `compound` (entry, code), `compounds` (code, skip: every entry of the tyre table; result `changed`, and `kept` for an entry already on it, whose select sends nothing), `race_start`, `show_standings` (entry, seconds: the frozen standings tab of its disconnect event, kept in view `seconds` (default 8) once it lists rows, then closed; result `rows`), `final_lap`, `finish`, `red_flag`, `release`, `retire` (entry), `rejoin` (entry), `estimate` (entry, ref, seconds, ahead), `correction` (entry, metres, pits, reason), `set_time` and `add_lap` (entry, time; qualifying mode), `note` (text, target), `confirm_dc` (entry), `class_laps` (class, stint, laps: the class's column of the Race area's Stint laps), `stint_laps` (laps: `{label = count}` in the Race area's Stint laps), `take_plan` (buffer: waits for the red flag's restart plan, enters the buffer minutes and takes the suggestion; result `laps`), `grid_swap` (a, b: the two cars in the Race area's starting grid, then its armed Swap), `view` (area) |
 | `commentator:<crew name>` | `/cockpit` with that person's token; the name must be in `[[event.commentators]]` or a Commentator of a `[sheet.tabs] Crew`, checked at load | `open`, `submit_link` (url, stint), `chat` (text) |
 | `viewer` | `/console/timing` on the event's timing link | `open`, `read` (cars) |
 | `driver` | `/console/drive` on the event's invite link, 390x844, no console token | `open`, `register` (entry, name, stint when the event registers per stint: its number picks the invite's segment label, the key the `drivers` role uses too; the code the page shows goes to the `drivers` role through `ctx.driver_codes`, never into a result) |
@@ -958,7 +959,9 @@ times on a maintainer machine, start and teardown included:
   director's end of the Q Part, which stops the event). The race
   event starts in race mode with only the stint 1 drivers registered: one on the invite page, one request
   corrected and one rejected, Approve all for the other 14, Part 1 started, intro and trailer, crew chat, the finished qualifying timer reset and the
-  race timer set to the race length, the stint lobbies' lap counts set on the desk, Race
+  race timer set to the race length, the starting grid from the qualifying result with two
+  adjacent cars swapped by Race Control and put on air by the director as the live timing
+  table, which the race hides once it counts, the stint lobbies' lap counts set on the desk, Race
   start on the grid (the timer runs from the first race lap), every car's compound at each
   stint's start, formation with Formation Lap as the HUD's Race Control message (cleared at
   the start; Final Lap and Chequered Flag at the finish), a pit stop with its compound, a DC (a held suspected phase, its
@@ -973,12 +976,14 @@ times on a maintainer machine, start and teardown included:
   to the stint and the new compounds,
   a red flag with a keep restart whose lobby runs the laps of the plan Race Control takes,
   a pit stop with a compound change, the final lobby finishing by laps with the final lap
-  called as the leader starts its last, the outro and the end of Part 1, its only Part, which
+  called as the leader starts its last, the live timing table on air by itself at the finish
+  until the director takes it off, the outro and the end of Part 1, its only Part, which
   stops the event. Its steps carry
   the walkthrough film's twelve chapters, captions and focus; `tests/test_event_sim_roles.py`
-  holds the 50 shot names to their steps, roles and elements, not to their content. It
-  runs in the workflow; locally it exceeds the 2 GiB E2E unit. Its 50 screenshots carry
-  deck image names (`<slide>-<n>`, e.g. `dc-tower-1`), the race-day subset of the deck's
+  holds the 53 shot names to their steps, roles and elements, not to their content. It
+  runs in the workflow; locally it exceeds the 2 GiB E2E unit. Two of its screenshots show
+  the live timing page (`live-timing-grid-1`, `live-timing-finish-1`) and have no deck image
+  yet; the other 51 carry deck image names (`<slide>-<n>`, e.g. `dc-tower-1`), the race-day subset of the deck's
   151. Not produced: multiclass (`mc-*`), qualifying details (`quali-addlap-*`,
   `quali-flash-*`, `quali-director`, `quali-drivers`, `quali-tower-int`), no-sender and
   takeover (`new-no-sender*`), name overrides and long names (`new-name-override`,

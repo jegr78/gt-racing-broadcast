@@ -2177,6 +2177,22 @@ def t_obs_probe_names_the_commentator_on_program():
     assert expect.truth("obs.program_feeds[0].stint == 1", names)[0]
 
 
+def t_obs_probe_tells_whether_a_source_shows_in_a_scene():
+    sim = _Sim()
+    sim.state.snap["scenes"] = {"Stint": [{"id": 1, "source": "Feed A", "enabled": True},
+                                          {"id": 9, "source": "Live Timing", "enabled": False}]}
+    names = {"obs": probes.ObsProbe(sim, _Stub(), lambda *a: (1, 1))}
+    assert expect.truth("not obs.shown('Stint', 'Live Timing')", names)[0], "a hidden item is not shown"
+    sim.state.snap["scenes"]["Stint"][1]["enabled"] = True
+    assert expect.truth("obs.shown('Stint', 'Live Timing')", names)[0], "an enabled item is shown"
+    for check in ("not obs.shown('Stint', 'Live Timeing')", "not obs.shown('Stnt', 'Live Timing')"):
+        try:
+            expect.truth(check, names)
+        except expect.Unresolved:
+            continue
+        raise AssertionError(f"a misspelt scene or source stays unresolved, never false: {check}")
+
+
 
 def t_a_window_under_a_second_is_never_starved():
     h = {"seconds": 0.05, "unit_io_stall_s": 0.04, "host_io_stall_s": 0.04}

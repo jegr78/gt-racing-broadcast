@@ -637,12 +637,68 @@ timeout = "10s"
 caption = "The director sets the race timer to the race length"
 focus = ["director", "program"]
 
+# The qualifying of the day before set the starting grid; the swap takes two adjacent cars of it.
+[[step]]
+id = "grid_quali"
+at = "after:timer_set"
+role = "api"
+do = "get"
+args = { path = "/drivers/race" }
+expect = ["race.grid.source == 'qualifying'", "len(race.grid.order) == 14"]
+timeout = "30s"
+
+[[step]]
+id = "grid_swap"
+at = "after:grid_quali"
+role = "race_control"
+do = "grid_swap"
+args = { a = "${grid_quali.grid.order.1}", b = "${grid_quali.grid.order.2}" }
+expect = ["race.grid.source == 'hand'",
+          "race.grid.order[1] == result('grid_quali').grid.order[2]",
+          "race.grid.order[2] == result('grid_quali').grid.order[1]"]
+timeout = "15s"
+caption = "Race Control swaps two cars on the starting grid"
+focus = ["race_control"]
+
+[[step]]
+id = "grid_on_air"
+at = "after:grid_swap"
+role = "director"
+do = "live_timing"
+args = { on = true }
+expect = ["obs.scene == 'Stint'", "obs.shown('Stint', 'Live Timing')"]
+timeout = "15s"
+caption = "The director puts the starting grid on air"
+focus = ["director", "program"]
+
+[[step]]
+id = "grid_page"
+at = "after:grid_on_air"
+role = "page:live-timing"
+do = "open"
+args = { service = "relay", path = "/live-timing", wait_for = "#lt-rows .lt-row", viewport = [1920, 1080] }
+
+[[step]]
+id = "shot_live_timing_grid_1"
+at = "after:grid_page+3s"
+role = "api"
+do = "get"
+args = { path = "/drivers/race" }
+expect = ["race.grid.source == 'hand'", "obs.shown('Stint', 'Live Timing')"]
+shot = { name = "live-timing-grid-1", role = "page:live-timing" }
+
+[[step]]
+id = "grid_page_away"
+at = "after:shot_live_timing_grid_1"
+role = "page:live-timing"
+do = "close"
+
 [[step]]
 id = "race_start"
-at = "after:timer_set+3s"
+at = "after:grid_page_away+3s"
 role = "race_control"
 do = "race_start"
-expect = ["race.start_armed"]
+expect = ["race.start_armed", "race.grid.source == 'hand'"]
 timeout = "15s"
 caption = "Race Control presses Race start with the cars on the grid"
 focus = ["race_control", "program"]
@@ -726,8 +782,19 @@ expect = ["race.state == 'racing'",
 timeout = "6m"
 
 [[step]]
-id = "rc_go"
+id = "grid_off_air"
 at = "after:racing"
+role = "api"
+do = "get"
+args = { path = "/status" }
+expect = ["not obs.shown('Stint', 'Live Timing')"]
+timeout = "30s"
+caption = "The race starts counting and the live timing goes off air by itself"
+focus = ["program", "director"]
+
+[[step]]
+id = "rc_go"
+at = "after:grid_off_air"
 role = "api"
 do = "get"
 args = { path = "/drivers/race" }
@@ -1981,8 +2048,41 @@ expect = ["race.state == 'finished'",
 timeout = "5m"
 
 [[step]]
+id = "live_timing_auto"
+at = "after:finished"
+role = "api"
+do = "get"
+args = { path = "/status" }
+expect = ["obs.scene == 'Stint'", "obs.shown('Stint', 'Live Timing')"]
+timeout = "30s"
+caption = "At the finish the live timing goes on air by itself"
+focus = ["program", "director"]
+
+[[step]]
+id = "finish_page"
+at = "after:live_timing_auto"
+role = "page:live-timing"
+do = "open"
+args = { service = "relay", path = "/live-timing", wait_for = "#lt-rows .lt-row", viewport = [1920, 1080] }
+
+[[step]]
+id = "shot_live_timing_finish_1"
+at = "after:finish_page+3s"
+role = "api"
+do = "get"
+args = { path = "/drivers/race" }
+expect = ["race.state == 'finished'", "obs.shown('Stint', 'Live Timing')"]
+shot = { name = "live-timing-finish-1", role = "page:live-timing" }
+
+[[step]]
+id = "finish_page_away"
+at = "after:shot_live_timing_finish_1"
+role = "page:live-timing"
+do = "close"
+
+[[step]]
 id = "shot_finished_1"
-at = "after:finished+3s"
+at = "after:finish_page_away+3s"
 role = "api"
 do = "get"
 args = { path = "/status" }
@@ -2035,8 +2135,19 @@ caption = "The drivers stop after the chequered flag"
 focus = ["program", "viewer"]
 
 [[step]]
-id = "outro"
+id = "live_timing_off"
 at = "after:chequered"
+role = "director"
+do = "live_timing"
+args = { on = false }
+expect = ["not obs.shown('Stint', 'Live Timing')"]
+timeout = "15s"
+caption = "The director takes the live timing off air"
+focus = ["director", "program"]
+
+[[step]]
+id = "outro"
+at = "after:live_timing_off"
 role = "director"
 do = "play"
 args = { media = "outro" }

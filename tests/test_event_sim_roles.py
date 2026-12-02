@@ -351,13 +351,13 @@ def t_the_registry_has_every_party_and_its_actions():
     want = {"producer": {"open", "close", "hold", "pick_track", "race_settings", "start_event", "stop_event", "relay_restart"},
             "director": {"open", "close", "hold", "approve_link", "next", "scene", "red_flag",
                          "show_dashboard", "cue", "chat", "graphic", "pov", "hud", "mode", "start_part",
-                         "end_part", "fit", "view", "play", "timer", "timer_key"},
+                         "end_part", "fit", "view", "play", "timer", "timer_key", "live_timing"},
             "race_control": {"open", "close", "hold", "approve_driver", "approve_drivers", "final_lap", "formation_lap",
                              "finish", "red_flag",
                              "release", "retire", "rejoin", "estimate", "add_lap", "set_time", "correction",
                              "note", "fit", "confirm_dc", "class_laps", "stint_laps", "take_plan", "view", "reject_driver",
                              "correct_driver", "compound", "compounds", "race_start", "approve_all",
-                             "show_standings"},
+                             "show_standings", "grid_swap"},
             "commentator": {"open", "close", "hold", "submit_link", "chat", "fit", "view"},
             "viewer": {"open", "close", "hold", "read"},
             "driver": {"open", "close", "hold", "register"},
@@ -755,6 +755,25 @@ def t_a_graphic_key_is_told_apart_by_its_scene_and_toggled():
     pov = page.add('#scnVisBus button.k:has-text("POV")', attrs={"class": "k"})
     pov.on_click = lambda: (page.respond("/pov/toggle"), pov.attrs.update({"class": "k on"}))
     assert role.do("pov", {"on": True}) == {"on": True}, "the relay keeps the POV state: no poll to wait for"
+
+
+def t_live_timing_presses_the_program_bus_key_from_the_light_the_panel_polled():
+    role, page, _ = make(party.DirectorRole)
+    key = page.add('#pgmBus button.k:has-text("LIVE TIMING")', attrs={"class": "k"})
+
+    def press():
+        page.respond("/obs/live-timing")
+        key.attrs["class"] = "k" if "on" in key.attrs["class"].split() else "k on"
+    key.on_click = press
+    assert role.do("live_timing", {}) == {"on": True}, "a press without `on` toggles"
+    assert page.clicks == ['#pgmBus button.k:has-text("LIVE TIMING")']
+    page.after(0.3, lambda: page.respond("/obs/state"))
+    assert role.do("live_timing", {"on": False}) == {"on": False}
+    page.after(0.3, lambda: page.respond("/obs/state"))
+    fails(lambda: role.do("live_timing", {"on": False}), "LIVE TIMING reading on before the press")
+    assert len(page.clicks) == 2, "a table already off air is not toggled back on"
+    key.on_click = lambda: None
+    fails(lambda: role.do("live_timing", {}), "/obs/live-timing")
 
 
 def t_hud_sets_and_clears_a_field_through_its_select():
@@ -1518,6 +1537,23 @@ def t_race_start_is_armed_then_confirmed_in_the_race_area():
     assert page.clicks[-3:] == ['.navbtn[data-area="race"]', key, key], "the Race area, arm, then confirm"
     desk_button(page, "Race start", "/drivers/race/start", "Race start refused", cls="msg err")
     fails(lambda: role.do("race_start", {}), "Race start refused")
+
+
+def t_grid_swap_picks_two_cars_and_confirms_the_starting_grids_own_swap():
+    role, page, _ = desk()
+    for label in ("First car on the grid to swap", "Second car on the grid to swap"):
+        page.add(f'.dd select[aria-label="{label}"]', options=["", "A #1", "B #2", "C #3"])
+    key = desk_button(page, "Swap", "/drivers/race/grid-order", "B #2 and C #3 swapped on the grid")
+    page.els['.dd .grid button[data-label="Swap"]'] = page.els.pop(key)
+    assert role.do("grid_swap", {"a": "B #2", "b": "C #3"}) == \
+        {"a": "B #2", "b": "C #3", "status": "B #2 and C #3 swapped on the grid"}
+    assert page.els['.dd select[aria-label="First car on the grid to swap"]'].value == "B #2"
+    assert page.els['.dd select[aria-label="Second car on the grid to swap"]'].value == "C #3"
+    grid = '.dd .grid button[data-label="Swap"]'
+    assert page.clicks[-2:] == [grid, grid], "the grid's Swap is armed: a second click confirms it"
+    assert '.navbtn[data-area="race"]' in page.clicks, "the starting grid is in the Race area"
+    fails(lambda: role.do("grid_swap", {"a": "B #2", "b": "Z #9"}), "Second car on the grid", "no option")
+    fails(lambda: role.do("grid_swap", {"a": "B #2"}), "grid_swap needs args.a and args.b")
 
 
 def t_approve_all_takes_every_waiting_request_with_one_confirmed_press():
@@ -2583,6 +2619,10 @@ FULL_SHOTS = {   # the deck's images as `full` takes them: name -> (step id, rol
     'finished-2': ('shot_finished_2', 'viewer', ''),
     'new-cockpit-finished': ('shot_new_cockpit_finished', 'commentator:Comms 3', '#timingCard'),
 }
+LIVE_TIMING_SHOTS = {   # no deck image yet: the live timing table at the grid and at the finish
+    'live-timing-grid-1': ('shot_live_timing_grid_1', 'page:live-timing', ''),
+    'live-timing-finish-1': ('shot_live_timing_finish_1', 'page:live-timing', ''),
+}
 FULL_CHAPTERS = ["Qualifying (the day before)", "On air: qualifying (the day before)", "Race day: start the event",
                  "Drivers sign up", "Race start", "Stint 1 at the desk", "Next commentator", "Driver swap 1",
                  "Stint 2 at the desk", "Driver swap 2", "The finish", "Off air"]
@@ -2612,7 +2652,7 @@ def t_no_captioned_action_follows_an_element_shot_of_its_page_at_once():
 def t_the_full_scenario_keeps_the_decks_51_shots():
     shots = {s.shot.name: (s.id, s.shot.role, s.shot.element) for s in _full().steps if s.shot}
     assert len(FULL_SHOTS) == 51, "the deck's race-day subset"
-    assert shots == FULL_SHOTS, \
+    assert shots == FULL_SHOTS | LIVE_TIMING_SHOTS, \
         f"each name stays at its step, role and element: {sorted(set(shots.items()) ^ set(FULL_SHOTS.items()))}"
 
 
@@ -2904,6 +2944,41 @@ def t_the_full_scenario_sets_the_race_timer_and_calls_the_final_lap_when_it_runs
     assert _after(by, due.id, swap3.id), "the final lap is in stint 3"
     assert any("relay.status.timer.remaining_s" in e for e in by["flag"].soft), \
         "the run reports whether the timer ran out during the last lap"
+
+
+def t_the_full_scenario_puts_the_grid_and_the_result_on_air_as_live_timing():
+    steps = _full().steps
+    by = {s.id: s for s in steps}
+    on = "obs.shown('Stint', 'Live Timing')"
+    quali = by["grid_quali"]
+    assert quali.role == "api" and "race.grid.source == 'qualifying'" in quali.expect, \
+        "the race event's grid comes from the qualifying of the day before"
+    swap = by["grid_swap"]
+    assert swap.role == "race_control" and swap.do == "grid_swap" and swap.caption, swap
+    assert (swap.args["a"], swap.args["b"]) == ("${grid_quali.grid.order.1}", "${grid_quali.grid.order.2}"), \
+        "two adjacent cars of the qualifying order, read at run time"
+    assert "race.grid.source == 'hand'" in swap.expect and "race.grid.source == 'hand'" in by["race_start"].expect, \
+        "the hand order holds through Race start"
+    grid = by["grid_on_air"]
+    assert grid.role == "director" and grid.do == "live_timing" and on in grid.expect and grid.caption, grid
+    for later, earlier in (("grid_on_air", "grid_swap"), ("race_start", "grid_on_air"),
+                           ("grid_off_air", "racing"), ("live_timing_auto", "finished"),
+                           ("live_timing_off", "live_timing_auto"), ("outro", "live_timing_off")):
+        assert _after(by, later, earlier), f"{later} comes after {earlier}"
+    _, _, race = _events(by, steps)
+    assert _after(by, "grid_quali", race.id) and _after(by, "grid_quali", "approve_drivers"), \
+        "the grid is read once the race event runs and its drivers are approved"
+    assert f"not {on}" in by["grid_off_air"].expect and by["grid_off_air"].role == "api", \
+        "the race counting hides the table without a press"
+    auto = by["live_timing_auto"]
+    assert auto.role == "api" and on in auto.expect and "obs.scene == 'Stint'" in auto.expect \
+        and auto.focus == ["program", "director"], "the finish puts the table on air without a press"
+    off = by["live_timing_off"]
+    assert off.role == "director" and off.do == "live_timing" and f"not {on}" in off.expect, off
+    for name, (step, role, _) in LIVE_TIMING_SHOTS.items():
+        opened = [s for s in _chain(by, step) if s.role == role][:1]
+        assert opened and opened[0].do == "open" and opened[0].args.get("path") == "/live-timing", \
+            f"{name} shoots the live timing page it opened just before"
 
 
 def t_the_full_scenario_runs_each_stint_lobby_to_its_lap_count():
