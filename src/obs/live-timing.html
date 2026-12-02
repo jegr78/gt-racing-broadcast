@@ -48,6 +48,8 @@
   #lt-table.no-class .lt-grid { grid-template-columns: 64px 4.6em minmax(0, 1fr) 80px 160px 130px 160px 160px 80px; }
   #lt-table.quali .lt-grid { grid-template-columns: 64px 5em 4.6em minmax(0, 1fr) 160px 130px 160px 160px; }
   #lt-table.quali.no-class .lt-grid { grid-template-columns: 64px 4.6em minmax(0, 1fr) 160px 130px 160px 160px; }
+  #lt-table.grid .lt-grid { grid-template-columns: 64px 5em 4.6em minmax(0, 1fr) 160px 160px; }
+  #lt-table.grid.no-class .lt-grid { grid-template-columns: 64px 4.6em minmax(0, 1fr) 160px 160px; }
   /* The heading takes the rows' font size so the em columns line up; its labels stay small. */
   #lt-cols { position: absolute; left: 48px; right: 48px; top: 124px; height: 32px; }
   #lt-cols span { font-size: 16px; font-weight: 700; letter-spacing: .08em; color: var(--dd-dim); }
@@ -164,6 +166,11 @@
     }
     return gapText(e, i, ph);
   }
+  // The schedule's label as given; a bare number gets its word.
+  function stintText(st) {
+    if (typeof st === "number" || /^\d+$/.test(String(st || ""))) return "Stint " + st;
+    return typeof st === "string" ? st : "";
+  }
   function count(n) { return typeof n === "number" ? String(n) : ""; }
   function classBadge(e) {
     const color = safeColor(e.class_color, "#59626e");
@@ -180,10 +187,10 @@
     const ms = ph === "grid" ? e.quali_ms : e.best_lap_ms;
     return typeof ms === "number" && ms > 0 ? ms : null;
   }
-  function row(e, i, ph, classes, fastest) {
-    const quali = ph === "qualifying";
+  function row(e, i, ph, classes, fastest, pole) {
+    const quali = ph === "qualifying", grid = ph === "grid";
     const done = flagged(e);
-    const r = el("div", "lt-row lt-grid" + (done ? "" : e.status === "box" ? " box" :
+    const r = el("div", "lt-row lt-grid" + (done || grid ? "" : e.status === "box" ? " box" :
                                              e.status === "retired" ? " off dnf" :
                                              ["no_data", "dc", "no_sender"].indexOf(e.status) >= 0 ? " off" : ""));
     r.appendChild(el("span", "lt-pos lt-r", count(e.pos)));
@@ -199,6 +206,13 @@
     name.appendChild(el("span", "lt-driver", e.driver || ""));
     name.appendChild(el("span", "lt-team", e.team || ""));
     r.appendChild(name);
+    const best = bestOf(e, ph);
+    const bestCell = el("span", "lt-best lt-r" + (best !== null && best === fastest ? " fl" : ""), lapTime(best));
+    if (grid) {   // a pre-race board: the qualifying time and its gap to pole, no race columns
+      r.appendChild(bestCell);
+      r.appendChild(el("span", "lt-gap lt-r", best === null ? "" : best === pole ? "Pole" : plus((best - pole) / 1000, 3)));
+      return r;
+    }
     if (!quali) r.appendChild(el("span", "lt-laps lt-r", count(e.laps)));
     const gap = el("span", "lt-gap lt-r");
     if (done) gap.appendChild(el("span", "lt-flag-mark"));
@@ -207,8 +221,7 @@
     r.appendChild(gap);
     r.appendChild(el("span", "lt-int lt-r", i === 0 ? "" : plus(e.interval_s, quali ? 3 : 1)));
     r.appendChild(el("span", "lt-last lt-r", lapTime(e.last_lap_ms)));
-    const best = bestOf(e, ph);
-    r.appendChild(el("span", "lt-best lt-r" + (best !== null && best === fastest ? " fl" : ""), lapTime(best)));
+    r.appendChild(bestCell);
     if (!quali) r.appendChild(el("span", "lt-pits lt-r", count(e.pit_stops)));
     return r;
   }
@@ -231,8 +244,13 @@
   function pageOf(fit) { return fit.pages > 1 ? Math.floor(Date.now() / PAGE_MS) % fit.pages : 0; }
   function headings(ph, classes) {
     const quali = ph === "qualifying";
+    if (ph === "grid") {
+      const head = [["POS", true]].concat(classes ? [["CLASS"]] : [], [[""], ["DRIVER"], ["QUALI", true], ["GAP", true]]);
+      $("lt-cols").replaceChildren(...head.map(function (c) { return el("span", c[1] ? "lt-r" : "", c[0]); }));
+      return;
+    }
     const cols = [["POS", true]].concat(classes ? [["CLASS"]] : [], [[""], ["DRIVER"]], quali ? [] : [["LAPS", true]],
-      [["GAP", true], ["INT", true], ["LAST", true], [ph === "grid" ? "QUALI" : "BEST", true]],
+      [["GAP", true], ["INT", true], ["LAST", true], ["BEST", true]],
       quali ? [] : [["PITS", true]]);
     $("lt-cols").replaceChildren(...cols.map(function (c) { return el("span", c[1] ? "lt-r" : "", c[0]); }));
   }
@@ -243,11 +261,12 @@
     const table = $("lt-table");
     table.classList.toggle("no-class", !classes);
     table.classList.toggle("quali", ph === "qualifying");
+    table.classList.toggle("grid", ph === "grid");
     const badge = $("lt-phase");
     badge.textContent = d.label || "";
     badge.hidden = !d.label;
     $("lt-track").textContent = d.track || "";
-    $("lt-stint").textContent = d.stint || "";
+    $("lt-stint").textContent = stintText(d.stint);
     $("lt-flag").textContent = d.red_flag ? "RED FLAG" : "";
     $("lt-flag").hidden = !d.red_flag;
     $("lt-header").classList.toggle("flag", !!d.red_flag);
@@ -261,11 +280,12 @@
     marker.textContent = fit.pages > 1 ? at + 1 + "/" + fit.pages : "";
     marker.hidden = fit.pages < 2;
     const fastest = fastestBy(rows, ph);
+    const pole = Math.min(...rows.map(function (e) { return bestOf(e, ph); }).filter(function (ms) { return ms !== null; }));
     const list = $("lt-rows");
     list.style.fontSize = $("lt-cols").style.fontSize = Math.round(Math.min(24, fit.rowH * 0.56)) + "px";
     list.replaceChildren(...rows.slice(at * fit.per, (at + 1) * fit.per).map(function (e, k) {
       const i = at * fit.per + k;
-      const r = row(e, i, ph, classes, fastest[e.class || ""]);
+      const r = row(e, i, ph, classes, fastest[e.class || ""], pole);
       r.style.top = ROWS_TOP + k * fit.rowH + "px";
       r.style.height = fit.rowH + "px";
       return r;

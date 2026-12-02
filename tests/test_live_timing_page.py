@@ -242,19 +242,34 @@ def t_red_flag_shows_positions_only():
     assert (hidden, label) == (False, "RED FLAG"), "the header carries the red flag marker"
 
 
-def t_the_grid_shows_qualifying_times_in_the_best_column():
-    view = _race(3, state="waiting", grid=True)
-    for r, ms in zip(view["rows"], (95123, 95456, None), strict=True):
-        r["quali_ms"] = ms
+def t_the_grid_is_a_pre_race_board():
+    view = _race(4, state="waiting", grid=True)
+    for r, ms, st in zip(view["rows"], (95123, 95711, None, 95500), ("no_sender", "dc", "box", "retired"),
+                         strict=True):
+        r.update(quali_ms=ms, status=st)
     got = _run(_ROWS + f"""
       take({json.dumps(view)});
-      return [rowsOf().map(cells), text($("lt-cols"))];""")
+      return [rowsOf().map(cells), text($("lt-cols")), rowsOf().map(r => r.className)];""")
     if got is None:
         return
-    rows, heads = got
-    assert [r[6] for r in rows] == ["1:35.123", "1:35.456", ""], f"the best column holds quali_ms: {rows}"
-    assert rows[0][3] == "", f"nobody leads on the grid: {rows[0]}"
-    assert "QUALI" in heads and "BEST" not in heads, f"the column heading names the qualifying time: {heads}"
+    rows, heads, kinds = got
+    assert [r[6] for r in rows] == ["1:35.123", "1:35.711", "", "1:35.500"], f"the qualifying time column: {rows}"
+    assert [r[3] for r in rows] == ["Pole", "+0.588", "", "+0.377"], f"the gap to pole as qualifying reads it: {rows}"
+    assert all(r[2] is None and r[4] is None and r[5] is None and r[7] is None for r in rows), \
+        f"laps, interval, last lap and pit stops fold away on the grid: {rows}"
+    assert all(k == "lt-row lt-grid" for k in kinds), f"no dimmed or status rows on the grid: {kinds}"
+    assert heads == "POSDRIVERQUALIGAP", f"the grid's headings: {heads}"
+
+
+def t_the_stint_reads_stint_n():
+    got = _run(f"""
+      return [3, "4", "Stint 5", null, ""].map(function (st) {{
+        take(Object.assign({json.dumps(_race(1))}, {{stint: st}}));
+        return $("lt-stint").textContent;
+      }});""")
+    if got is None:
+        return
+    assert got == ["Stint 3", "Stint 4", "Stint 5", "", ""], f"a bare stint number gets its word: {got}"
 
 
 def t_qualifying_gaps_read_pole_and_thousandths():
