@@ -750,18 +750,19 @@ const fetch = async path => { fetched.push(path); };
 const obsStatePoll = () => {};
 const assetLabel = source => source;
 const redFlagItem = {scene: 'Stint', source: 'Standby Cover'};
+const liveTimingItem = {scene: 'Stint', source: 'Live Timing', onProgram: true};
 const key = cls => {
   const k = {cls: new Set(), textContent: 'Mute', lit: () => k.cls.has(cls),
              classList: {toggle: (c, on) => on ? k.cls.add(c) : k.cls.delete(c), contains: c => k.cls.has(c)}};
   return k;
 };
-const btn = key('on'), redFlagBtn = key('on'), muteBtn = key('muted');
+const btn = key('on'), redFlagBtn = key('on'), muteBtn = key('muted'), liveTimingBtn = key('on');
 const item = {scene: 'Stint', source: 'Standings'};
 """
 
 
 def _toggle_js(html, body):
-    names = ("keyOnce", "obsToggle", "redFlagPress", "toggleSource", "muteToggle")
+    names = ("keyOnce", "obsToggle", "redFlagPress", "toggleSource", "muteToggle", "liveTimingPress")
     return _run_js(_TOGGLE_HARNESS + "".join("async " + _func_src(html, n) + "\n}\n" for n in names)
                    + "(async () => {" + body + "})();")
 
@@ -869,6 +870,85 @@ def t_red_flag_without_the_cover_still_sets_banner_and_race():
         assert d["lost"]["setup"] == [] and d["lost"]["fetched"] == [] \
             and any(line.startswith("toast: RED FLAG not switched") for line in d["lost"]["logs"]), \
             f"an answer without a direction changes nothing and says so: {d['lost']}"
+
+
+def t_live_timing_key_follows_red_flag_on_the_program_bus():
+    h = _html()
+    assert 'liveTiming: {scene:"Stint", source:"Live Timing"}' in _config_block(h, "CONFIG"), \
+        "the endurance table sits on Stint"
+    assert 'liveTiming: {scene:"Program", source:"Live Timing"}' in _config_block(h, "CONFIG_SOLO"), \
+        "the solo table sits on Program"
+    build = _func_src(h, "buildControls")
+    _order(build, '$("#pgmBus").appendChild(redFlagBtn);', "toggleKeys.push(liveTimingBtn);",
+           '$("#pgmBus").appendChild(liveTimingBtn);')
+    assert "liveTimingItem.scene = cfg.liveTiming.scene;" in build, "a solo build retargets the key to Program"
+    assert 'mkKey("LIVE TIMING", ' in h and "liveTimingBtn._item = liveTimingItem;" in h
+
+
+def t_live_timing_key_lights_only_while_the_table_is_on_air():
+    h = _html()
+    poll = _func_src(h, "obsStatePoll")
+    assert "const lit = toggleLit(b._item, visState, programScene);" in poll \
+        and 'b.classList.toggle("on", lit)' in poll, "the state poll lights every OBS toggle key through toggleLit"
+    out = _run_js(_func_src(h, "toggleLit") + "\n}\n" + """
+const lt = {scene: 'Stint', source: 'Live Timing', onProgram: true}, gfx = {scene: 'Stint', source: 'Standings'};
+const vis = on => ({'Stint/Live Timing': on, 'Stint/Standings': on});
+console.log(JSON.stringify([toggleLit(lt, vis(true), 'Stint'), toggleLit(lt, vis(true), 'Splitscreen'),
+  toggleLit(lt, vis(false), 'Stint'), toggleLit(gfx, vis(true), 'Splitscreen'), toggleLit(lt, {}, 'Stint')]));""")
+    if out is not None:
+        assert json.loads(out) == [True, False, False, True, None], \
+            f"LIVE TIMING lights only while its item is shown AND its scene is the program, a graphic key " \
+            f"follows its item alone, an unreported item leaves the key as it is: {out}"
+
+
+def t_live_timing_press_toggles_from_the_lit_state_and_says_what_happened():
+    out = _toggle_js(_html(), """
+  answers.push({ok: true, enabled: true, changed: true, scene: 'Stint', switched: true},
+               {ok: true, enabled: false, changed: true, scene: 'Stint', switched: false},
+               {ok: true, enabled: true, changed: false, scene: 'Stint', switched: false},
+               {ok: false, error: 'no Live Timing source in Stint: re-import the OBS collection'},
+               {ok: false, error: 'obs unreachable'},
+               {ok: true, enabled: true, changed: true, scene: 'Splitscreen', switched: false,
+                note: 'cut refused; the program audio was switched while Splitscreen stays on program'});
+  const step = async () => { await liveTimingPress(); return {lit: liveTimingBtn.lit(), logs: logs.splice(0)}; };
+  const cut = await step(), off = await step(), other = await step(), stale = await step(),
+        down = await step();
+  liveTimingBtn.classList.toggle('on', false);
+  const refused = await step();
+  console.log(JSON.stringify({cut, off, other, stale, down, refused, sent}));""")
+    if out is not None:
+        d = json.loads(out)
+        body = 'live-timing {"toggle":true,"from":%s}'
+        assert d["sent"] == [body % f for f in ("false", "true", "false", "true", "true", "false")], \
+            f"each press names the on-air state the key shows: {d['sent']}"
+        assert d["cut"]["lit"] is True and "info: LIVE TIMING on, program cut to Stint" in d["cut"]["logs"], d["cut"]
+        assert d["off"]["lit"] is False and not any(x.startswith("toast") for x in d["off"]["logs"]), d["off"]
+        assert d["other"]["lit"] is True and any(x.startswith("warn: ") and "already on air" in x
+                                                 for x in d["other"]["logs"]), \
+            f"a table another desk put on air is taken over, not hidden: {d['other']}"
+        assert d["stale"]["lit"] is True and any(x.startswith("toast: ") and "re-import the OBS collection" in x
+                                                 for x in d["stale"]["logs"]), \
+            f"a 409 leaves the key as it was and toasts the relay's advice: {d['stale']}"
+        assert d["down"]["lit"] is True and any(x.startswith("toast: ") and "obs unreachable" in x
+                                                for x in d["down"]["logs"]), d["down"]
+        assert d["refused"]["lit"] is False and any(x.startswith("toast: ") and "cut refused" in x
+                                                    for x in d["refused"]["logs"]), \
+            f"a table shown under another program scene is not on air, and the refused cut is toasted: {d['refused']}"
+
+
+def t_a_double_tap_on_live_timing_sends_one_request():
+    out = _toggle_js(_html(), """
+  let release;
+  hold = new Promise(r => { release = r; });
+  answers.push({ok: true, enabled: true, changed: true, scene: 'Stint', switched: true});
+  const taps = [liveTimingPress(), liveTimingPress()];
+  release();
+  await Promise.all(taps);
+  console.log(JSON.stringify({sent, lit: liveTimingBtn.lit()}));""")
+    if out is not None:
+        d = json.loads(out)
+        assert d == {"sent": ['live-timing {"toggle":true,"from":false}'], "lit": True}, \
+            f"the key holds while its request runs: {d}"
 
 
 def t_mute_key_toggles_from_the_state_it_shows():
