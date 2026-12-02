@@ -50,7 +50,7 @@
     ".dd .big{min-height:44px;font-size:14px}.dd .ask button.big{flex:1 1 12em}",
     ".dd .restart{display:flex;flex-direction:column;gap:6px;border:1px solid #ff4d5e;border-radius:8px;padding:8px 10px}",
     ".dd .grid{display:flex;flex-direction:column;gap:6px;border:1px solid var(--edge,#2a2f37);border-radius:8px;padding:8px 10px}",
-    ".dd .grid th.num,.dd .restart th.num{text-align:right}.dd .swap select.big{flex:1 1 9em}.dd .swap button.big{flex:0 0 auto;min-width:7em}",
+    ".dd .grid .swap select.big{min-width:0}.dd .grid th.num,.dd .restart th.num{text-align:right}.dd .swap select.big{flex:1 1 9em}.dd .swap button.big{flex:0 0 auto;min-width:7em}",
     ".dd .msg{min-height:1.2em;font-size:12px}.dd .msg.err{color:#ff4d5e}",
     ".dd>.msg.part{position:sticky;top:0;z-index:1;min-height:0;padding:4px 0;background:var(--panel,#14171c)}",
     ".dd>.msg.part:empty{display:none}",
