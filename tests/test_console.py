@@ -927,6 +927,20 @@ def t_the_desk_posts_an_order_only_after_a_real_swap():
     assert got[0] == {"order": ["C", "A", "B"], "rev": 4, "crash": 1}, \
         f"a swap sends the whole order with the grid's rev and its crash: {got[0]}"
     assert got[1:] == [None] * 4, f"no post for the same car, an unknown car, a fixed order or no grid: {got[1:]}"
+    kept = _desk_fn("swapOrder,swapBody", "swapBody(@R, 'B', 'C', 3)".replace("@R", json.dumps(RESTART)))
+    assert kept["rev"] == 3, f"the swap sends the rev the cars were picked on, so a later reorder answers 409: {kept}"
+
+
+def t_a_pick_keeps_the_rev_it_was_made_on():
+    got = _desk_fn("pickRev", "[pickRev(null, 'A', '', 5), pickRev(5, 'A', 'C', 6), pickRev(5, '', '', 6),"
+                   " pickRev(0, 'A', '', 6), pickRev(undefined, '', 'B', 7)]")
+    if got is None:
+        return
+    assert got == [5, 5, None, 0, 7], f"the first pick fixes the rev until both picks are cleared: {got}"
+    src = _src("console", "driver-desk.js")
+    for body, pick in (("gridSwapBody(gridNow, a, b, gridPickRev)", "gridPickRev = pickRev(gridPickRev,"),
+                       ("swapBody(restartNow, a, b, restartPickRev)", "restartPickRev = pickRev(restartPickRev,")):
+        assert body in src and pick in src, f"both swap panels post the rev of the pick: {body}"
 
 
 GRID = {"rev": 3141592653, "source": "qualifying", "order": ["B", "A", "C", "D"], "quali": {"B": 118412, "A": 119000}}
@@ -941,31 +955,44 @@ def t_a_grid_swap_sends_the_whole_order_with_the_grids_rev():
     assert got[0] == {"order": ["B", "C", "A", "D"], "rev": 3141592653}, \
         f"a swap sends the whole grid order with the grid's rev: {got[0]}"
     assert got[1:] == [None] * 5, f"no post for the same car, an unknown car, no pick or no grid: {got[1:]}"
+    kept = _desk_fn("swapOrder,gridSwapBody", "gridSwapBody(@G, 'A', 'C', 0)".replace("@G", json.dumps(GRID)))
+    assert kept["rev"] == 0, f"the swap sends the rev the cars were picked on: {kept}"
 
 
 def t_the_grid_panel_lists_the_cars_with_their_qualifying_times_and_source():
+    multi = {"classes": ["GT3", "GT4"], "class_colors": {"GT3": "#c00"},
+             "entries": [{"entry": e, "class": c} for e, c in zip("BACD", ("GT3", "GT4", "GT4", "GT3"), strict=True)]}
     got = _desk_fn("lapTime,gridRows,gridTag",
-                   "[gridRows(@G), gridRows(null), gridTag(@G), gridTag({source: 'hand'}), gridTag({source: 'none'})]"
-                   .replace("@G", json.dumps(GRID)))
+                   "[gridRows(@G), gridRows(null), gridTag(@G), gridTag({source: 'hand'}), gridTag({source: 'none'}),"
+                   " gridRows(@G, @M)]".replace("@G", json.dumps(GRID)).replace("@M", json.dumps(multi)))
     if got is None:
         return
-    assert got[0] == [{"place": 1, "entry": "B", "quali": "1:58.412"}, {"place": 2, "entry": "A", "quali": "1:59.000"},
-                      {"place": 3, "entry": "C", "quali": ""}, {"place": 4, "entry": "D", "quali": ""}], \
+    assert got[0] == [{"place": 1, "entry": "B", "quali": "1:58.412", "cls": "", "color": ""},
+                      {"place": 2, "entry": "A", "quali": "1:59.000", "cls": "", "color": ""},
+                      {"place": 3, "entry": "C", "quali": "", "cls": "", "color": ""},
+                      {"place": 4, "entry": "D", "quali": "", "cls": "", "color": ""}], \
         f"the cars in grid order, each with its own qualifying time: {got[0]}"
     assert got[1] == [], "no grid, no rows"
-    assert got[2:] == [["Qualifying", "ok"], ["Hand order", "amb"], ["No qualifying", ""]], \
-        f"the tag names where the order comes from: {got[2:]}"
+    assert got[2:5] == [["Qualifying", "ok"], ["Hand order", "amb"], ["No qualifying", ""]], \
+        f"the tag names where the order comes from: {got[2:5]}"
+    assert [(x["entry"], x["cls"], x["color"]) for x in got[5]] == [
+        ("B", "GT3", "#c00"), ("A", "GT4", ""), ("C", "GT4", ""), ("D", "GT3", "#c00")], \
+        f"a multiclass grid names each car's class: {got[5]}"
+    render = _src("console", "driver-desk.js").split("function renderGrid(r) {", 1)[1].split("\n    }\n", 1)[0]
+    assert "gridRows(r.grid, r)" in render and "x.cls" in render, "the rows carry the class pill"
 
 
 def t_the_grid_panel_shows_while_the_race_waits_and_swaps_with_a_layout():
     cases = [{"grid": GRID, "track": "spa"}, {"grid": GRID, "track": None}, {"grid": None, "track": "spa"}, {},
-             {"grid": dict(GRID, order=[], quali={}), "track": "spa"}]
+             {"grid": dict(GRID, order=[], quali={}), "track": "spa"},
+             {"grid": GRID, "track": "spa", "red_flag": {"mode": "keep"}}]
     got = _desk_fn("gridShown", "[" + ",".join("gridShown(" + json.dumps(c) + ")" for c in cases) + "]")
     if got is None:
         return
-    assert [(x["panel"], x["swap"]) for x in got] == [(True, True), (True, False), (False, False), (False, False),
-                                                     (False, False)], \
-        f"the panel follows a grid with cars, a swap needs the race's layout: {got}"
+    assert [(x["panel"], x["swap"], x["held"]) for x in got] == [
+        (True, True, False), (True, False, False), (False, False, False), (False, False, False),
+        (False, False, False), (True, False, True)], \
+        f"the panel follows a grid with cars, a swap needs the race's layout and no red flag: {got}"
     src = _src("console", "driver-desk.js")
     render = src.split("function renderGrid(r) {", 1)[1].split("\n    }\n", 1)[0]
     assert "gridBox.hidden = !show.panel;" in render and "gridSwapRow.hidden = !show.swap;" in render \
@@ -975,6 +1002,11 @@ def t_the_grid_panel_shows_while_the_race_waits_and_swaps_with_a_layout():
     race = src.split("\n      race: [", 1)[1].split("],\n", 1)[0]
     assert "gridBox" in race, "the grid sits in the race part, which both desks show"
     assert re.search(r'grid_order: "', src), "the last change names a grid order"
+    assert "the restart order applies" in render and "show.held" in render, \
+        "under a red flag before the start the grid is read-only and points to the restart order"
+    stale = src.split("function markStale(ok) {", 1)[1].split("\n    }\n", 1)[0]
+    assert "gridBox" in stale and "gridReady()" in stale, "a dead relay dims the grid and disables its Swap"
+    assert re.search(r"gridSwapBtn\.disabled = deskStale \|\|", src), "Swap stays off on stale data"
 
 
 def t_a_stale_grid_swap_says_so_in_the_race_part():

@@ -1200,6 +1200,7 @@ def t_the_public_page_shows_the_qualifying_time_on_the_starting_grid():
     grid = [dict(CAR, entry=f"E #{i}", pos=i + 1, status="waiting", gap_s=None, last_lap_ms=None, quali_ms=ms)
             for i, ms in enumerate([118412, None])]
     racing = [{k: v for k, v in e.items() if k != "quali_ms"} for e in grid]
+    held = [dict(e, quali_ms=None, status="red_flag") for e in grid]
     got = _public(f"""
       const heads = () => els.timing.tHead.children[0].children.map(th => th.textContent);
       render({{mode: "race", state: "waiting", entries: {json.dumps(grid)}}});
@@ -1207,6 +1208,9 @@ def t_the_public_page_shows_the_qualifying_time_on_the_starting_grid():
       render({{mode: "race", state: "racing", entries: {json.dumps(racing)}}});
       out.after = heads();
       out.session2 = text(document.getElementById("session"));
+      render({{mode: "race", state: "waiting", red_flag: true, entries: {json.dumps(held)}}});
+      out.held = heads();
+      out.session3 = text(document.getElementById("session"));
       return out;""")
     if got is None:
         return
@@ -1215,6 +1219,8 @@ def t_the_public_page_shows_the_qualifying_time_on_the_starting_grid():
     assert got["session"].startswith("Starting grid"), f"the session line names the grid: {got['session']!r}"
     assert "Quali" not in got["after"] and "Starting grid" not in got["session2"], \
         f"once the race counts the page is as before: {got['after']} {got['session2']!r}"
+    assert "Quali" not in got["held"] and "Starting grid" not in got["session3"] and "RED FLAG" in got["session3"], \
+        f"a red flag before the start hides the times, so no grid column: {got['held']} {got['session3']!r}"
 
 
 def t_the_public_page_renders_one_class_as_today():
