@@ -22,6 +22,10 @@ MAX_PICKS = 5
 MAX_BYTES = 4_000_000   # the largest result in plain ASCII stays under 3 MB
 
 
+class Refused(ValueError):
+    """`write` stored nothing; the message names why."""
+
+
 def path_in(runtime_dir):
     return os.path.join(runtime_dir, FILENAME)
 
@@ -91,11 +95,15 @@ def write(path, pick_id, segment, rows, now=None, deleted=()):
     with a time replaces that entry's time in the segment; a row without one keeps a
     saved time unless the entry is in `deleted`; an entry the rows lack keeps what it
     had. Other layouts keep their times; beyond MAX_PICKS the one written longest ago
-    goes. False, writing nothing, when the pick, the segment or a row would not read
-    back, or the result would outgrow its caps."""
+    goes. True once written; Refused, writing nothing, when the pick, the segment or a
+    row would not read back, or the result would outgrow its caps."""
     rows = _rows(rows[:MAX_QUALI]) if isinstance(rows, list) else None
-    if rows is None or not _text(pick_id) or not (segment is None or _text(segment)):
-        return False
+    if rows is None:
+        raise Refused("an entry or lap time would not read back")
+    if not _text(pick_id):
+        raise Refused("the layout id would not read back")
+    if not (segment is None or _text(segment)):
+        raise Refused(f"the segment name is not text of 1 to {MAX_ENTRY} characters")
     saved = _load(path)
     picks = saved[3] if saved else {}
     segments = picks.pop(pick_id, {})
@@ -104,7 +112,7 @@ def write(path, pick_id, segment, rows, now=None, deleted=()):
         picks.pop(next(iter(picks)))
     key = _segment(segment)
     if key not in segments and len(segments) >= MAX_SEGMENTS:
-        return False
+        raise Refused(f"the layout already holds {MAX_SEGMENTS} segments")
     times = segments.setdefault(key, {})
     known = {e for t in segments.values() for e in t}
     for entry, ms in rows.items():
@@ -116,7 +124,7 @@ def write(path, pick_id, segment, rows, now=None, deleted=()):
     data = json.dumps({"v": 1, "pick": pick_id, "segment": segment,
                        "at": time.time() if now is None else now, "picks": picks}).encode("utf-8")
     if len(data) > MAX_BYTES:
-        return False
+        raise Refused(f"the result would be over {MAX_BYTES} bytes")
     folder = os.path.dirname(os.path.abspath(path))
     os.makedirs(folder, exist_ok=True)
     fd, tmp = tempfile.mkstemp(dir=folder, prefix=".qualifying-result-", suffix=".tmp")

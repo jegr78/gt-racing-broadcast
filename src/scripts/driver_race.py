@@ -735,6 +735,7 @@ class Service:
         self._final_on_air = False  # endurance: the last schedule row is on air
         self._quali_seen = {}      # (pick, segment) -> {entry: (best ms, driver, last ms, changed at)}
         self._quali_written = None  # (pick, segment, ranking, deleted) last written to the qualifying result
+        self._quali_refused_key = None  # the same key, last refused by the qualifying result
         self._quali_failing = False
         self._quali_refused = False
         self._quali_unsaved = None  # why the qualifying result is not saved: "no_layout"
@@ -1193,7 +1194,7 @@ class Service:
             if epoch != self._event_epoch:
                 return
             if snap.get("mode") != "qualifying":
-                self._quali_written = self._quali_unsaved = None
+                self._quali_written = self._quali_unsaved = self._quali_refused_key = None
                 return
             if not isinstance(pick, str) or not pick:
                 self._quali_unsaved = "no_layout"
@@ -1202,22 +1203,23 @@ class Service:
                     LOG.warning("qualifying result not saved: no layout picked")
                 return
             self._quali_unsaved = None
-            if key == self._quali_written or not rows:
+            if key in (self._quali_written, self._quali_refused_key) or not rows:
                 return
             try:
-                written = qualifying_result.write(path, pick, segment, rows, now=self._wall(), deleted=deleted)
-                self._quali_failing = False
+                qualifying_result.write(path, pick, segment, rows, now=self._wall(), deleted=deleted)
+            except qualifying_result.Refused as e:
+                self._quali_refused_key = key        # an unchanged ranking would be refused again
+                if not self._quali_refused:
+                    self._quali_refused = True
+                    LOG.warning("qualifying result not saved: %s", e)
+                return
             except OSError as e:
-                written = None
                 if not self._quali_failing:
                     self._quali_failing = True
                     LOG.warning("qualifying result not written: %s", e)
-            if written:
-                self._quali_written, self._quali_refused = key, False
-            elif written is False and not self._quali_refused:
-                self._quali_refused = True
-                LOG.warning("qualifying result not saved: a segment name, an entry or the file size "
-                            "is over its cap")
+                return
+            self._quali_failing = False
+            self._quali_written, self._quali_refused = key, False
 
     def open_recording(self):
         """Open the recording off the tick path, in race mode only; a failure backs off."""
@@ -2097,7 +2099,7 @@ class Service:
                             os.path.dirname(os.path.abspath(self._path))))
                     except OSError as e:
                         LOG.warning("qualifying result not cleared: %s", e)
-                self._quali_written, self._quali_refused = None, False
+                self._quali_written, self._quali_refused, self._quali_refused_key = None, False, None
                 self._quali_seen, self._quali_no_layout_logged = {}, False
             self._snapshots.clear()
             self._start_armed, self._start_due, self._race_started = False, False, False

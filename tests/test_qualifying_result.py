@@ -132,10 +132,31 @@ def t_write_refuses_what_read_would_reject():
     assert written
     for pick, rows in (("6e378b", [{"entry": "", "best_ms": 1}]), ("", ROWS), (None, ROWS),
                        ("6e378b", [{"entry": "A", "best_ms": 1}] * 2)):
-        written = qr.write(path, pick, "Q", rows)
-        assert written is False, (pick, rows)
+        try:
+            qr.write(path, pick, "Q", rows)
+        except qr.Refused as exc:
+            assert str(exc), "a refusal names its cause"
+        else:
+            raise AssertionError(f"refused: {pick!r} {rows!r}")
     assert [{k: r[k] for k in ("entry", "best_ms")} for r in qr.read(path)["rows"]] == ROWS, \
         "a refused write leaves the last result"
+
+
+def t_a_refusal_names_its_cause():
+    path = _path()
+    for i in range(qr.MAX_SEGMENTS):
+        assert qr.write(path, "6e378b", f"S{i:02}", ROWS)
+    cases = (("6e378b", "S99", ROWS, f"the layout already holds {qr.MAX_SEGMENTS} segments"),
+             ("", "Q", ROWS, "the layout id"),
+             ("6e378b", "x" * (qr.MAX_ENTRY + 1), ROWS, "the segment name"),
+             ("6e378b", "S00", [{"entry": "", "best_ms": 1}], "an entry or lap time"))
+    for pick, segment, rows, cause in cases:
+        try:
+            qr.write(path, pick, segment, rows)
+        except qr.Refused as exc:
+            assert cause in str(exc), f"{cause!r} in {exc}"
+        else:
+            raise AssertionError(f"refused: {pick!r} {segment!r}")
 
 
 def t_write_keeps_at_most_max_quali_rows_and_only_entry_and_best_lap():

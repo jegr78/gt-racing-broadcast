@@ -3456,6 +3456,34 @@ def _quali_ctx(best_ms=90500):
     return conns, {"roster": ROSTER, "stint": "Q", "mode": "qualifying", "segment": "Q", "connections": conns}
 
 
+def t_a_refused_qualifying_result_is_not_retried_and_names_its_cause():
+    conns, ctx = _quali_ctx()
+    svc, path = _quali_service(ctx)
+    for i in range(qr.MAX_SEGMENTS):
+        assert qr.write(path, "6e378b", f"S{i:02}", [{"entry": "B", "best_ms": 91000}]), "the layout fills up"
+    calls, real = [], qr.write
+
+    def counted(*a, **k):
+        calls.append(a)
+        return real(*a, **k)
+    qr.write = counted
+    seen, done = _relay_log()
+    try:
+        svc.tick()
+        svc.tick()
+        svc.tick()
+        retried = len(calls)
+        conns[0]["latest"]["best_ms"] = 90400
+        svc.tick()
+    finally:
+        qr.write = real
+        done()
+    notes = [m for m in seen if "qualifying result not saved" in m]
+    assert retried == 1, f"an unchanged ranking is not written again after a refusal: {retried} writes"
+    assert len(calls) == 2, f"a changed ranking is tried again: {len(calls)} writes"
+    assert len(notes) == 1 and f"{qr.MAX_SEGMENTS} segments" in notes[0], f"one warning naming the cause: {notes}"
+
+
 def t_a_new_qualifying_event_on_the_relay_clears_the_result():
     _conns, ctx = _quali_ctx()
     svc, path = _quali_service(ctx)
