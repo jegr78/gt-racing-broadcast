@@ -835,6 +835,21 @@ def t_a_press_after_a_refused_cut_drops_the_cut_retry():
     assert fake.program == "Splitscreen" and not fake.enabled("Stint", "Live Timing"), fake.calls
 
 
+def t_a_press_during_the_cut_retrys_read_wins():
+    auto, fake = make_auto(program="Splitscreen", states=["racing", "finished", "finished"])
+    real_cut, real_read = fake.set_current_program_scene, fake.read_obs_state
+    fake.set_current_program_scene = lambda *a, **kw: (fake.calls.append(("scene", a[0])), (False, "busy"))[1]
+    auto.run_ticks(2)
+    fake.set_current_program_scene = real_cut
+
+    def read(*a, **kw):
+        auto.pending = None
+        return real_read(*a, **kw)
+    fake.read_obs_state = read
+    auto.run_ticks(1)
+    assert fake.program == "Splitscreen", f"a press that dropped the edge mid-tick is not undone: {fake.calls}"
+
+
 def t_a_finish_under_a_red_flag_goes_over_the_standby_cover():
     auto, fake = make_auto(program="Stint", states=["racing", "finished"],
                            items={("Stint", "Live Timing"): False, ("Stint", "Standby Cover"): True})
