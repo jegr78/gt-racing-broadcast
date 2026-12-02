@@ -5749,9 +5749,11 @@ def apply_graphic(relay, obs_ws, verb, source):
     return payload, (200 if ok else 503)
 
 
-# The solo panel's PROGRAM macro audio: game and mic live, the Discord bus muted.
-_SOLO_PROGRAM_AUDIO = (("Solo Capture Device", False), ("Commentary Mic Device", False),
-                       ("Discord Audio Capture", True))
+def _solo_program_audio():
+    """The solo panel's PROGRAM macro audio: game and mic live, the Discord bus muted."""
+    return ((SOLO_PREVIEW_SOURCES["capture"], False),
+            (_OBS_WS_MODULE.COMMENTARY_MIC_INPUT, False),
+            (_OBS_WS_MODULE.SPLIT_DISCORD_INPUT, True))
 
 
 def set_live_timing(relay, obs_ws, on, expect=None, who="tailnet", race_svc=None):
@@ -5792,7 +5794,7 @@ def set_live_timing(relay, obs_ws, on, expect=None, who="tailnet", race_svc=None
     if on and program != scene:
         if solo:
             cut, cut_note = obs_ws.set_current_program_scene(scene)
-            for name, muted in _SOLO_PROGRAM_AUDIO:
+            for name, muted in _solo_program_audio():
                 m_ok, m_note = obs_ws.set_input_mute(name, muted)
                 if not m_ok and m_note:
                     notes.append(str(m_note))
@@ -5804,8 +5806,9 @@ def set_live_timing(relay, obs_ws, on, expect=None, who="tailnet", race_svc=None
         switched = bool(cut)
         if switched:
             program = scene
-        elif cut_note:
-            notes.append(str(cut_note))
+        else:
+            notes.append(f"{cut_note or 'cut refused'}; the program audio was switched while "
+                         f"{program} stays on program")
     changed = bool(on) != bool(enabled) or switched
     if changed:
         LOG.warning("LIVE TIMING %s by %s (program %s)", "ON" if on else "OFF", who, program)

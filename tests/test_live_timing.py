@@ -345,6 +345,33 @@ def t_solo_switches_to_program_with_the_program_macro_audio():
         ("mute", "Discord Audio Capture", True)}, fake.calls
 
 
+def t_the_solo_audio_follows_the_relays_input_names():
+    m = _gate().m
+    import obs_ws
+    assert dict(m._solo_program_audio()) == {m.SOLO_PREVIEW_SOURCES["capture"]: False,
+                                           obs_ws.COMMENTARY_MIC_INPUT: False,
+                                           obs_ws.SPLIT_DISCORD_INPUT: True}, m._solo_program_audio()
+    orig = m.SOLO_PREVIEW_SOURCES["capture"]
+    m.SOLO_PREVIEW_SOURCES["capture"] = "Renamed Capture"
+    try:
+        fake = _fakes().FakeObs(program="Interview", items={("Program", "Live Timing"): False})
+        _set(fake, True, relay=_relay(solo=True, live=None))
+    finally:
+        m.SOLO_PREVIEW_SOURCES["capture"] = orig
+    assert ("mute", "Renamed Capture", False) in fake.calls, f"a renamed capture input is still unmuted: {fake.calls}"
+
+
+def t_a_refused_cut_after_the_audio_switch_says_so():
+    fake = _fakes().FakeObs()
+    fake.set_current_program_scene = lambda scene, **_kw: (False, "cut refused")
+    payload, _ = _set(fake, True)
+    assert "program audio" in payload["note"] and "Splitscreen" in payload["note"], payload
+    solo = _fakes().FakeObs(program="Interview", items={("Program", "Live Timing"): False})
+    solo.set_current_program_scene = lambda scene, **_kw: (False, "cut refused")
+    payload, _ = _set(solo, True, relay=_relay(solo=True, live=None))
+    assert "program audio" in payload["note"] and "Interview" in payload["note"], payload
+
+
 def t_a_failed_cut_still_reports_the_table_on():
     fake = _fakes().FakeObs()
     fake.set_current_program_scene = lambda scene, **_kw: (fake.calls.append(("scene", scene)), (False, "cut refused"))[1]
@@ -475,6 +502,9 @@ def t_only_the_director_reaches_it_under_console():
     assert code == 200 and got[0]["who"] == "director:bob", got
     code, _b, got = _route(lambda p: g._get(p, "/console/obs/live-timing/toggle", g._tok("bob")))
     assert code == 200 and got[0]["who"] == "director:bob", f"a director press is audited by name: {got}"
+    for h in ({"Sec-Fetch-Site": "cross-site"}, {"Referer": "https://foreign.example.test/x"}):
+        code, _b, got = _route(lambda p, h=h: g._get(p, "/console/obs/live-timing/on", g._tok("bob"), headers=h))
+        assert code == 403 and got == [], f"a cross-site GET never switches, even with a director token: {h}"
 
 
 class _SetupCtl:
