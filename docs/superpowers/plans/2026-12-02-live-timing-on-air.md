@@ -2,9 +2,11 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: superpowers:subagent-driven-development. Steps use checkbox (`- [ ]`) syntax.
 
-**Goal:** A full-screen live timing table the Director toggles in the program scene (`Stint`, solo `Program`), which also goes on air by itself when the race reaches `finished` while `Stint` or `Splitscreen` is the program, and goes off by itself when a new race starts counting.
+**Goal:** A full-screen live timing table the Director toggles in the program scene (`Stint`, solo `Program`), which also goes on air by itself when the race reaches `finished` while `Stint` or `Splitscreen` is the program, and goes off by itself when a new race starts counting. Before the start every viewer surface (tower, public timing, live timing) shows the starting grid that the qualifying result sets and Race Control can adjust by hand.
 
-**Architecture:** A new relay-served overlay page `/live-timing` (`src/obs/live-timing.html`) renders `/live-timing/data`, a server-side view of the same delayed snapshot the tower reads (`driver_race_svc.dashboard()`), cut by a pure module `src/scripts/live_timing.py` (phase, header, rows). The page is always opaque; whether it is on air is the visibility of a new OBS browser source `Live Timing`, the top layer of `Stint` (solo: `Program`), read and switched like the Standby Cover. One relay function `set_live_timing` serves the Director Panel (POST), Companion (GET) and the race-end automatic; the automatic runs on its own loop with a seeded edge detector, so a relay restart never switches anything.
+**Architecture:** A new relay-served overlay page `/live-timing` (`src/obs/live-timing.html`) renders `/live-timing/data`, a server-side view of the same delayed snapshot the tower reads (`driver_race_svc.dashboard()`), cut by a pure module `src/scripts/live_timing.py` (phase, header, rows). The page is always opaque; whether it is on air is the visibility of a new OBS browser source `Live Timing`, the top layer of `Stint` (solo: `Program`), read and switched like the Standby Cover. One relay function `set_live_timing` serves the Director Panel (POST), Companion (GET) and the race-end automatic; the automatic runs on its own loop with a seeded edge detector, so a relay restart never switches anything. The starting grid comes from a small persisted qualifying result (`runtime/<profile>/qualifying-result.json`) that the qualifying event writes and the following race event reads, plus a revision-guarded hand order kept with the race's actions; `driver_race.Service._viewer` puts a race that has not started counting in that order, so the tower and the public page follow it without changes of their own.
+
+**Execution order:** 1, 11, 12, 13, 2, 3, 4, 5, 6, 7, 8, 9, 10. Tasks 11 to 13 (the grid) were added after the first draft and keep their numbers so the cross references stay valid.
 
 **Tech Stack:** Python 3 stdlib (relay, pure module, tools), vanilla JS (page, Director Panel), OBS scene collection JSON, Companion config JSON, tests as runnable stdlib scripts under `tests/` (JS checks under node when installed, as `tests/test_driver_tower.py` does).
 
@@ -14,7 +16,7 @@
 
 From the issue (verbatim where quoted):
 - Columns: "Pos, Class/Pos, brand, number, driver and team, laps, gap, interval, last lap, best lap, pit stops". All cars by overall position with a class badge and class position.
-- Header: "track, lap x/y, stint". Phase labels exactly `Qualifying`, `Starting Grid`, `Provisional Classification`; "live during the race".
+- Header: track, lap, stint. During the race the lap reads `LAP x` (no count) plus the remaining race time from the race timer while one runs. Phase labels exactly `Qualifying`, `Starting Grid`, `Live Timing` (during the race), `Provisional Classification`.
 - Red flag: "positions only, like every viewer surface".
 - "Same data and delay as the tower (`driver_race_svc.dashboard()`, the desk's `delay_s`)".
 - It covers feeds, tower, HUD and graphics completely: the page background is opaque and the source is the top visual layer.
@@ -22,6 +24,20 @@ From the issue (verbatim where quoted):
 - Automatic on at `finished` only while `Stint` or `Splitscreen` is the program (Splitscreen switches to Stint); never over any other scene; a running stream keeps running (no stream call anywhere in this feature).
 - Off: by the Director, and automatically "when a new race starts counting".
 - The automatic is the only program change without a Director click.
+- Starting Grid: the qualifying result (the telemetry qualifying times of the event) sets the grid; Race Control can adjust it by hand (a hand order on the desk, reachable by director and Race Control, audited, persisted, revision-guarded like the restart order of #1398). The tower and the public timing page show the same grid before the start.
+- Qualifying is its own event (`event start --qualifying`), usually the day before; the director's End Part of the `Q` part stops it, and qualifying times come from telemetry automatically (memory `event-lifecycle-procedure`). So the qualifying result must outlive the qualifying event's stop and the race event's fresh start (`clear_actions`).
+
+Rulings on the planning questions (issue comment, binding):
+- Overflow at 1080p: rows shrink to 26 px, then pages cycle every 15 s.
+- The solo toggle mirrors the panel's PROGRAM macro audio: unmute `Solo Capture Device` and `Commentary Mic Device`, mute `Discord Audio Capture`.
+- The toggle leaves the Race Control HUD message alone.
+- The solo automatic acts only while `Program` is the program scene.
+- Event start does not hide the table; a new race starting to count does.
+- No retry time limit while the `finished` state holds.
+- A collection without the source answers 409 with re-import advice, as #1387 did.
+- A press cuts to Stint (solo Program) with the table on, and hides it only while Stint (solo Program) is the program.
+- Under a red flag the table follows the existing viewer rule: gaps, interval and lap times hidden, laps and pit stops kept.
+- The Companion LIVE TIMING button goes on page 3 (FLAGS & GRAPHICS).
 
 Repo rules:
 - Edit only under `src/`, `tests/`, `tools/` (maintainer tools and event-sim), docs. English only. Prose without dashes or parentheses as sentence separators; comments one reason, one sentence.
@@ -30,7 +46,7 @@ Repo rules:
 - Every text-mode subprocess passes `errors="replace"`; argparse help stays ASCII (only relevant if a tool gains flags).
 - Tests run on any machine and in CI, Windows included; no real IPs or machine paths. TDD: failing test first. Falsify each new guard with `PYTHONDONTWRITEBYTECODE=1`; revert experiments with `snap=$(git stash create)` and `git restore --source="${snap:-HEAD}" -- <file>`, never `git checkout --` or `git reset --hard`.
 - After a Python change `python3 tools/lint.py`; after a relay change `python3 tests/test_pov.py`; before the PR `python3 tools/run-tests.py` and `python3 tools/build.py`.
-- A changed rendered surface runs the `ui-visual-verification` skill (its Stop hook blocks completion otherwise). Wiki screenshots in the same change: `wiki-screenshots` skill for `director-panel.png`, `companion-screenshots` for `companion-page1-*.png`. Never run `tools/sync-wiki.py`, never render the walkthrough film.
+- A changed rendered surface runs the `ui-visual-verification` skill (its Stop hook blocks completion otherwise). Wiki screenshots in the same change: `wiki-screenshots` skill for `director-panel.png` and the Race Control desk image, `companion-screenshots` for `companion-page3-*.png`. Never run `tools/sync-wiki.py`, never render the walkthrough film.
 - Event-sim scenario runs only on the Mac, never on the Linux box; reuse the existing `full.toml` setup (one category, 14 cars).
 
 ## Review Focus
@@ -39,7 +55,8 @@ Repo rules:
 2. **A relay restart while the table is on air.** The visibility lives in OBS, so the table stays; the restarted relay's first observation only seeds the detector (no off mid-race, no second on after `finished`); the page keeps its last render while the relay is down or answers without a snapshot (`ready: false`). Tests: Task 4 `t_the_first_observation_after_a_restart_only_seeds`, Task 5 `t_the_page_keeps_its_last_render_without_a_snapshot`.
 3. **OBS not connected.** A Director press answers 503 with the note and changes nothing; the automatic retries the pending edge on every tick while the delayed state still matches it, and gives up on the edge once the state moves on; the dashboard snapshots never wait for OBS (own loop). Tests: Task 3 `t_obs_unreachable_answers_503`, Task 4 `t_an_unreachable_obs_keeps_the_edge_pending_while_the_state_holds`.
 4. **A stale collection or a stale browser source.** A collection imported before this change has no `Live Timing` item: the press answers 409 naming the re-import, never a silent success; `/live-timing` is in `OBS_PAGE_PATHS`, so relay and event start reload it with `refreshnocache`. Tests: Task 3 `t_a_collection_without_the_source_answers_409`, Task 2 `t_obs_page_paths_include_live_timing`.
-5. **Multiclass overflow at 1080p and a second race.** 32 cars in three classes fit the 1080 px frame without clipping a row (rule in Open question 3, default below); after a second `finished` the automatic fires again, and the second race's start takes the table off. Tests: Task 5 `t_thirty_two_rows_fit_the_frame`, Task 4 `t_a_second_race_fires_both_edges_again`.
+5. **Multiclass overflow at 1080p and a second race.** 32 cars in three classes fit the 1080 px frame without clipping a row (rows shrink to 26 px, then pages cycle every 15 s); after a second `finished` the automatic fires again, and the second race's start takes the table off. Tests: Task 5 `t_thirty_two_rows_fit_the_frame`, Task 4 `t_a_second_race_fires_both_edges_again`.
+6. **A grid that is stale or edited twice.** A qualifying result from another layout, or left over from an earlier race event, never sets a grid (pick id check, cleared by the race event's stop and by a fresh qualifying event); two desks swapping at once: the second gets 409 and the order stays as the first set it; a hand order sent after the race counts is refused. Tests: Task 11 `t_a_race_event_stop_clears_the_qualifying_result`, Task 12 `t_a_result_from_another_layout_sets_no_grid`, `t_a_hand_order_on_an_old_revision_is_refused`, `t_the_grid_is_fixed_once_the_race_counts`.
 
 ---
 
@@ -85,9 +102,9 @@ def t_the_public_view_does_not_gain_the_race_best_lap():
 
 **Interfaces:**
 - Produces in `live_timing.py`:
-  - `PHASES = {"qualifying": "Qualifying", "grid": "Starting Grid", "race": "", "classification": "Provisional Classification"}` (the race label is Open question 4; `""` shows no badge).
+  - `PHASES = {"qualifying": "Qualifying", "grid": "Starting Grid", "race": "Live Timing", "classification": "Provisional Classification"}`.
   - `phase(snap: dict | None) -> str | None`: None without a snapshot; `"qualifying"` when `snap["mode"] == "qualifying"`; `"classification"` for state `finished`; `"race"` for a state in `driver_race.COUNTING`; `"grid"` otherwise (`waiting`, `no_line`).
-  - `view(snap: dict | None) -> dict`: `{"v": 1, "ready": bool, "phase", "label", "track": snap["track_name"], "stint", "lap": {"leader", "count"}, "red_flag": bool, "rows": [...]}`. `lap.count` is dropped when `snap["multi_lobby"]` is true, as `public_view` does (Open question 5). Each row: `pos, class, class_pos, class_color, brand, brand_name, number, color, text_color, driver, team, laps, gap_s, interval_s, lapped, last_lap_ms, best_lap_ms, pit_stops, status, finished`. Qualifying rows come from `snap["qualifying"]`: `gap_s = gap_ms / 1000`, `interval_s = interval_ms / 1000`, `best_lap_ms = best_ms`, `laps` and `pit_stops` None. Class fields only when `snap["classes"]` is non-empty. No fuel, no compound, no `x`/`z`.
+  - `view(snap: dict | None) -> dict`: `{"v": 1, "ready": bool, "phase", "label", "track": snap["track_name"], "stint", "lap": int | None, "remaining_s": int | None, "red_flag": bool, "rows": [...]}`. `lap` is `snap["lap"]["leader"]` in race mode (never a count); `remaining_s` is `snap["remaining"]` only while `snap["remaining_running"]` is true, else None. Each row: `pos, class, class_pos, class_color, brand, brand_name, number, color, text_color, driver, team, laps, gap_s, interval_s, lapped, last_lap_ms, best_lap_ms, quali_ms, pit_stops, status, finished`; `quali_ms` is the grid phase's qualifying time from Task 12 (None when absent or in other phases). Qualifying rows come from `snap["qualifying"]`: `gap_s = gap_ms / 1000`, `interval_s = interval_ms / 1000`, `best_lap_ms = best_ms`, `laps` and `pit_stops` None. Class fields only when `snap["classes"]` is non-empty. No fuel, no compound, no `x`/`z`.
 - Produces in the relay: `GET /live-timing` serves the page file (plain `_send_file`, no audience widgets); `GET /live-timing/data` answers `live_timing.view(driver_race_svc.dashboard())` with `no_store=True`, and `live_timing.view(None)` when `driver_race_svc` is None (one shape for both). `OBS_PAGE_PATHS` gains `"/live-timing"` at the end in both files. The page links `/drivers/override.css` (the league's tower styling and fonts), so there is no `/live-timing/override.css` and no `OVERLAY_PAGES` entry.
 
 - [ ] **Step 1: Write the failing tests** in `tests/test_live_timing.py`:
@@ -102,17 +119,23 @@ def t_the_phase_follows_mode_and_race_state():
 
 def t_the_view_carries_the_issue_columns_and_nothing_private():
     v = lt.view(RACE_SNAP)          # a fixture dict shaped like driver_race._viewer output, two classes
-    assert v["ready"] and v["label"] == "" and v["track"] == "Suzuka"
+    assert v["ready"] and v["label"] == "Live Timing" and v["track"] == "Suzuka"
     row = v["rows"][0]
     assert set(row) == {"pos", "class", "class_pos", "class_color", "brand", "brand_name", "number", "color",
                         "text_color", "driver", "team", "laps", "gap_s", "interval_s", "lapped",
-                        "last_lap_ms", "best_lap_ms", "pit_stops", "status", "finished"}, row
+                        "last_lap_ms", "best_lap_ms", "quali_ms", "pit_stops", "status", "finished"}, row
 
 def t_finished_reads_provisional_classification():
     assert lt.view(dict(RACE_SNAP, state="finished"))["label"] == "Provisional Classification"
 
-def t_a_multi_lobby_race_keeps_the_lap_count_off_air():
-    assert lt.view(dict(RACE_SNAP, multi_lobby=True))["lap"] == {"leader": 7, "count": None}
+def t_the_race_header_shows_the_lap_and_the_running_timer():
+    v = lt.view(dict(RACE_SNAP, lap={"leader": 7, "count": 20}, remaining=1834, remaining_running=True))
+    assert (v["lap"], v["remaining_s"]) == (7, 1834), v
+    assert lt.view(dict(RACE_SNAP, remaining=1834, remaining_running=False))["remaining_s"] is None
+
+def t_the_grid_phase_carries_the_qualifying_times():
+    v = lt.view(dict(RACE_SNAP, state="waiting"))     # rows with quali_ms from Task 12
+    assert v["label"] == "Starting Grid" and v["rows"][0]["quali_ms"] == 118412, v["rows"][0]
 
 def t_qualifying_rows_take_their_gaps_from_the_best_laps():
     row = lt.view(QUALI_SNAP)["rows"][1]
@@ -139,8 +162,8 @@ and, in the same file, a relay handler test (built the way `tests/test_driver_ro
 - Produces: `obs_ws.LIVE_TIMING_SOURCE = "Live Timing"`, outside `GRAPHIC_SOURCES`.
 - Produces: `set_live_timing(relay, obs_ws, on: bool | None, expect: bool | None = None, who: str = "tailnet", race_svc=None) -> tuple[dict, int]` in `racecast-feeds.py`. `on=None` flips the state OBS reports; `expect` is the panel's `from` (flip only while OBS still reports it, else `changed: false`). Scene: `obs_ws.graphic_scene(relay.solo)`.
   - Reads `[(scene, LIVE_TIMING_SOURCE)]` with `read_obs_state` and enables or hides the item under `_ITEM_SWITCH_LOCK` (a plain, non-reentrant `threading.Lock`): call `obs_ws.read_obs_state` and `obs_ws.set_scene_item_enabled` directly inside it, never `switch_scene_item` (it takes the same lock), and release it before `apply_stint_state` and the cut.
-  - Toggle rule (Open question 12 default): `on=None` resolves to ON whenever the program scene is not `scene`, even with the item enabled, so a press while Interview or Splitscreen is the program always cuts to the table; it resolves to OFF only when the item is enabled AND `scene` is the program. `expect` compares against that same "on air" reading (item enabled and `scene` on program). OBS unreachable: `({"ok": False, "error": note}, 503)`. Item missing (`enabled` None): `({"ok": False, "error": "no Live Timing source in <scene>: re-import the OBS collection"}, 409)`.
-  - On: enable the item first; then, when the program scene is not `scene`: endurance runs `apply_stint_state(relay, obs_ws, "live")` and then `set_current_program_scene("Stint")` (so the feed never flashes and the audio matches a STINT press); solo runs `set_current_program_scene("Program")` (audio: Open question 6). The Race Control message is not touched (Open question 7).
+  - Toggle rule (ruling): `on=None` resolves to ON whenever the program scene is not `scene`, even with the item enabled, so a press while Interview or Splitscreen is the program always cuts to the table; it resolves to OFF only when the item is enabled AND `scene` is the program. `expect` compares against that same "on air" reading (item enabled and `scene` on program). OBS unreachable: `({"ok": False, "error": note}, 503)`. Item missing (`enabled` None): `({"ok": False, "error": "no Live Timing source in <scene>: re-import the OBS collection"}, 409)`.
+  - On: enable the item first; then, when the program scene is not `scene`: endurance runs `apply_stint_state(relay, obs_ws, "live")` and then `set_current_program_scene("Stint")` (so the feed never flashes and the audio matches a STINT press); solo runs `set_current_program_scene("Program")` and the PROGRAM macro audio (`set_input_mute` False for `Solo Capture Device` and `Commentary Mic Device`, True for `Discord Audio Capture`). The Race Control message is never touched.
   - Off: hide the item; no scene change.
   - Answer `({"ok": True, "enabled": bool, "changed": bool, "scene": <program scene after>, "switched": bool, "note"?}, 200)`. A failed cut after a successful enable answers 200 with `switched: False` and the note.
   - Every change logs `LOG.warning("LIVE TIMING %s by %s (program %s)", ...)` and, when `race_svc` is set, `race_svc.log(who, "live_timing", on=enabled, switched=...)`.
@@ -180,8 +203,13 @@ def t_a_collection_without_the_source_answers_409():
     payload, status = feeds.set_live_timing(relay, fake_missing, True)
     assert status == 409 and "re-import" in payload["error"]
 
-def t_solo_switches_to_program_and_never_touches_a_feed():
+def t_solo_switches_to_program_with_the_program_macro_audio():
     ...; assert ("scene", "Program") in fake.calls and not any("Feed" in str(c) for c in fake.calls)
+    assert {c for c in fake.calls if c[0] == "mute"} == {("mute", "Solo Capture Device", False),
+        ("mute", "Commentary Mic Device", False), ("mute", "Discord Audio Capture", True)}
+
+def t_the_race_control_message_is_never_touched():
+    ...; assert setup_ctl.set_field_calls == []
 
 def t_no_stream_call():
     ...; assert not hasattr(fake, "stream_calls") or fake.stream_calls == []   # FakeObs.set_stream records into stream_calls
@@ -214,7 +242,7 @@ Policy tests: `min_capability(["obs", "live-timing"], "POST") == Requirement(DIR
 - Consumes: `set_live_timing` and `tests/live_timing_fakes.py` (`FakeObs`, `FakeRace`) from Task 3. `make_auto(program, states)` is a local helper in this task's tests: a `LiveTimingAuto` over a `FakeObs` and a race stub whose `dashboard()` returns `{"state": s}` for each `s` in turn, with `run_ticks(n)`.
 - Produces in `live_timing.py`:
   - `class Edges`: `observe(state: str | None) -> str | None` returns `"finish"` when the state becomes `finished`, `"start"` when it enters `COUNTING` from a state outside it, else None. The first observation (and the first after a None) only seeds and returns None.
-  - `finish_action(program_scene: str, solo: bool) -> bool`: True for `Stint` and `Splitscreen` in endurance; solo per Open question 8 (default True only for `Program`).
+  - `finish_action(program_scene: str, solo: bool) -> bool`: True for `Stint` and `Splitscreen` in endurance; in solo True only for `Program`.
 - Produces in the relay: `class LiveTimingAuto(relay, race_svc, obs)` with `tick()`; `LIVE_TIMING_POLL_S = 1.0`; a daemon loop like `_auto_cover_loop` (its own thread, so an unreachable OBS never delays `race_svc.tick()`); `tick()` reads the DELAYED state `(race_svc.dashboard() or {}).get("state")` so the table follows what viewers see.
   - `"finish"` sets `pending = "finish"`; a pending finish reads the program scene once per tick: OBS unreachable keeps it pending; `finish_action` False clears it with a `LOG.info` naming the scene; True calls `set_live_timing(relay, obs, True, who="auto", race_svc=race_svc)` and clears it on a 200 (a 409 clears it with a warning).
   - `"start"` sets `pending = "start"`, which calls `set_live_timing(..., False, who="auto")` only when OBS reports the item enabled, and stays pending while OBS is unreachable.
@@ -270,9 +298,9 @@ def t_the_automatic_reads_the_delayed_state():
 
 **Interfaces:**
 - Consumes: `/live-timing/data` (Task 2), `/drivers/brand/<key>` for logos, `/overlay-fit.js`.
-- Produces: a 1920x1080 page with an opaque background `--lt-bg` (default `#0a0d12`) reusing the tower's `--dd-*` variables, `<link rel="stylesheet" href="/drivers/override.css">` last in `<head>`, ids `#lt-header` (track, `#lt-phase` badge, lap, stint, red flag marker), `#lt-rows`. It never reads `d.visible` (the tower's switch); OBS visibility decides. Polls every 1000 ms with `cache: "no-store"`. A response with `ready: false` or a failed fetch keeps the last render.
+- Produces: a 1920x1080 page with an opaque background `--lt-bg` (default `#0a0d12`) reusing the tower's `--dd-*` variables, `<link rel="stylesheet" href="/drivers/override.css">` last in `<head>`, ids `#lt-header` (track, `#lt-phase` badge, `#lt-lap` reading `LAP x` plus `#lt-time` with the remaining time as `h:mm:ss` while `remaining_s` is set, stint, red flag marker), `#lt-rows`. In the grid phase the best lap column shows `quali_ms`. It never reads `d.visible` (the tower's switch); OBS visibility decides. Polls every 1000 ms with `cache: "no-store"`. A response with `ready: false` or a failed fetch keeps the last render.
   - Value formats from `drivers.html`: `lapTime`, `+1.4`, `+2 L`, `Leader` for P1, `DNF` for `retired`, `DC`, `Box`, a chequered flag mark for `finished`. Under `red_flag` the gap column shows `Red flag` and the hidden values stay empty.
-  - Row fit (Open question 3 default): rows share the space below the header; row height `min(48, floor(space / rows))` but never under 26 px; beyond what 26 px fits, pages cycle every 15 s with a `1/2` marker in the header.
+  - Row fit (ruling): rows share the space below the header; row height `min(48, floor(space / rows))` but never under 26 px; beyond what 26 px fits, pages cycle every 15 s with a `1/2` marker in the header.
   - Class/Pos: a badge in `class_color` with the class name and `class_pos`; without classes the column folds away.
 
 - [ ] **Step 1: Write the failing tests:**
@@ -292,7 +320,7 @@ def t_thirty_two_rows_fit_the_frame():                       # node
 
 def t_red_flag_shows_positions_only():                        # node
     # gap cell text "Red flag"; interval, last and best cells empty; laps and pit stops
-    # show as the tower and public page show them (Open question 13)
+    # show as the tower and public page show them (ruling)
 
 def t_phase_badges():                                         # node
     # "Starting Grid", "Qualifying", "Provisional Classification" render as given; "" hides the badge
@@ -373,7 +401,7 @@ plus in `tests/test_obs_sim.py`: a visible `Live Timing` hides the feeds below i
 
 **Interfaces:**
 - Consumes: `POST /obs/live-timing {"toggle": true, "from": <lit>}` (Task 3).
-- Produces: a `LIVE TIMING` key in `#pgmBus` right after RED FLAG, a toggle key (in `toggleKeys`, `_item = {scene: "Stint" | "Program", source: "Live Timing"}`), so `obsStatePoll` reads it from OBS; it lights only while the item is enabled AND the program scene is its scene (Open question 12), and `from` sends that same reading. The press holds the key while the request runs (as RED FLAG does), logs `LIVE TIMING on, program cut to Stint` when `switched`, and toasts the `error` on 409/503.
+- Produces: a `LIVE TIMING` key in `#pgmBus` right after RED FLAG, a toggle key (in `toggleKeys`, `_item = {scene: "Stint" | "Program", source: "Live Timing"}`), so `obsStatePoll` reads it from OBS; it lights only while the item is enabled AND the program scene is its scene (ruling), and `from` sends that same reading. The press holds the key while the request runs (as RED FLAG does), logs `LIVE TIMING on, program cut to Stint` when `switched`, and toasts the `error` on 409/503.
 
 - [ ] **Step 1: Write the failing tests** (string and node checks as the file already does): the key exists after RED FLAG in both configs with the right scene; the press posts `toggle` with `from`; a 409 answer reaches `toast`.
 - [ ] **Step 2: Run and see them fail.**
@@ -381,34 +409,32 @@ plus in `tests/test_obs_sim.py`: a visible `Live Timing` hides the feeds below i
 - [ ] **Step 4: Run** `python3 tests/test_director_panel.py`; `ui-visual-verification` skill on the panel (endurance and solo); recapture `director-panel.png` with the `wiki-screenshots` skill.
 - [ ] **Step 5: Commit** `feat(director): a LIVE TIMING key on the program bus`.
 
-### Task 8: Companion button on page 1
-
-**Blocked on Open question 2** (page 1's 8x4 grid is full). The controller asks before dispatching this task.
+### Task 8: Companion button on page 3
 
 **Files:**
 - Modify: `src/companion/racecast-buttons.companionconfig` (via the `companion-buttons` skill: 1-space indent, insertions only)
 - Test: `tests/test_companion.py`
-- Screenshot: `src/docs/wiki/images/companion-page1-*.png` (`companion-screenshots` skill)
+- Screenshot: `src/docs/wiki/images/companion-page3-*.png` (`companion-screenshots` skill)
 
 **Interfaces:**
 - Consumes: `GET http://127.0.0.1:8088/obs/live-timing/toggle` (Task 3).
-- Produces: one button, text `LIVE\nTIMING`, cloned from page 1 `Telemetry Toggle` (a GET, no feedback), at the slot the user names.
+- Produces: one button, text `LIVE\nTIMING`, cloned from page 1 `Telemetry Toggle` (a GET, no feedback), on page 3 `FLAGS & GRAPHICS` at row 0, column 6 (the first free slot, right of `CLEAR FLAG`).
 
-- [ ] **Step 1: Write the failing test:** page 1 has exactly one button whose action URL ends with `/obs/live-timing/toggle`, labelled `LIVE\nTIMING`, in the agreed slot.
+- [ ] **Step 1: Write the failing test:** page 3 `controls["0"]["6"]` is the only button in the file whose action URL ends with `/obs/live-timing/toggle`, labelled `LIVE\nTIMING`.
 - [ ] **Step 2: Run and see it fail.**
 - [ ] **Step 3: Author, import and click-test** per the `companion-buttons` skill.
-- [ ] **Step 4: Run** `python3 tests/test_companion.py`, `python3 tests/test_strip_companion_pass.py`; recapture page 1 with `companion-screenshots`.
-- [ ] **Step 5: Commit** `feat(companion): a LIVE TIMING button on page 1`.
+- [ ] **Step 4: Run** `python3 tests/test_companion.py`, `python3 tests/test_strip_companion_pass.py`; recapture page 3 with `companion-screenshots`.
+- [ ] **Step 5: Commit** `feat(companion): a LIVE TIMING button on page 3`.
 
 ### Task 9: Event-sim steps for the film
 
 **Files:**
-- Modify: `tools/event-sim/probes.py` (`ObsProbe.calls` gains `shown`), `tools/event-sim/roles/party.py` (director `act_live_timing`), `tools/event-sim/scenarios/full.toml`, and every other scenario that reaches `finished` and later expects program feeds (`quick`, `multiclass`, `red-flag`, `dc-rejoin`, `relay-crash`, `smoke`, `late-link`; read each)
+- Modify: `tools/event-sim/probes.py` (`ObsProbe.calls` gains `shown`), `tools/event-sim/roles/party.py` (director `act_live_timing`, race_control `act_grid_swap`), `tools/event-sim/scenarios/full.toml`, and every other scenario that reaches `finished` and later expects program feeds (`quick`, `multiclass`, `red-flag`, `dc-rejoin`, `relay-crash`, `smoke`, `late-link`; read each)
 - Test: `tests/test_event_sim_roles.py`, `tests/test_event_sim_engine.py`
 
 **Interfaces:**
 - Produces: `obs.shown(scene, source) -> bool`; director action `live_timing` (args `{}`) presses the panel's LIVE TIMING key; a page role for `/live-timing` wherever `page:overlay` resolves (find it in `engine.py`/`record.py`).
-- `full.toml` after step `finished`: `live_timing_auto` (role `api`, get `/status`, expect `obs.scene == 'Stint'` and `obs.shown('Stint', 'Live Timing')`, timeout `30s`, caption "At the finish the live timing goes on air by itself", focus `["program", "director"]`), a shot of the live timing page, and before `outro` a director `live_timing` step expecting `not obs.shown('Stint', 'Live Timing')`, caption "The director takes the live timing off air". Captions describe the mechanism only.
+- `full.toml` after step `finished`: `live_timing_auto` (role `api`, get `/status`, expect `obs.scene == 'Stint'` and `obs.shown('Stint', 'Live Timing')`, timeout `30s`, caption "At the finish the live timing goes on air by itself", focus `["program", "director"]`), a shot of the live timing page, and before `outro` a director `live_timing` step expecting `not obs.shown('Stint', 'Live Timing')`, caption "The director takes the live timing off air". Before the race start (after the race event's start and the drivers' registration, before `race_start`): an `api` step expecting `race.grid.source == 'qualifying'`; a race_control `grid_swap` step (args `{a, b}`, two adjacent cars of the qualifying order) expecting `race.grid.source == 'hand'`, caption "Race Control swaps two cars on the starting grid"; a director `live_timing` step expecting `obs.shown('Stint', 'Live Timing')`, caption "The director puts the starting grid on air", with a shot of the live timing page; after `race_start` counts, an `api` step expecting `not obs.shown('Stint', 'Live Timing')`, caption "The race starts counting and the live timing goes off air by itself". Captions describe the mechanism only.
 
 - [ ] **Step 1: Write the failing tests** for `obs.shown` and `act_live_timing` (unit level, as the existing role tests do).
 - [ ] **Step 2: Run and see them fail.**
@@ -419,27 +445,127 @@ plus in `tests/test_obs_sim.py`: a visible `Live Timing` hides the feeds below i
 ### Task 10: Docs
 
 **Files:**
-- Modify: `src/relay/CLAUDE.md` (a "Live timing on air (#1416)" paragraph: page, data, `set_live_timing`, the automatic and its seeded edges, no `GRAPHIC_SOURCES`), `src/obs/CLAUDE.md` (the source, the tool, re-import), `src/docs/wiki/Director.md` (program bus key, Companion page 1 table, the automatic), `src/docs/wiki/OBS-Setup.md` (re-import for the new source), `src/docs/wiki/Driver-Telemetry.md` (the live timing page next to the tower), root `CLAUDE.md` security paragraph (one sentence: the race-end automatic is the only program change without a Director click besides the auto-cover)
+- Modify: `src/relay/CLAUDE.md` (a "Live timing on air (#1416)" paragraph: page, data, `set_live_timing`, the automatic and its seeded edges, no `GRAPHIC_SOURCES`), `src/obs/CLAUDE.md` (the source, the tool, re-import), `src/docs/wiki/Director.md` (program bus key, Companion page 3 table, the automatic), `src/docs/wiki/OBS-Setup.md` (re-import for the new source), `src/docs/wiki/Driver-Telemetry.md` (the live timing page next to the tower; the starting grid from the qualifying result and Race Control's hand order), root `CLAUDE.md` security paragraph (one sentence: the race-end automatic is the only program change without a Director click besides the auto-cover)
 - Test: `python3 tools/check-wiki-links.py`
 
 - [ ] **Step 1: Write the docs** (mechanism only, no crew procedure).
 - [ ] **Step 2: Run** `python3 tools/check-wiki-links.py`, `python3 tools/run-tests.py`, `python3 tools/build.py`: PASS.
 - [ ] **Step 3: Commit** `docs: live timing on air`.
 
----
+### Task 11: The qualifying result outlives the qualifying event
 
-## Open questions
+**Files:**
+- Create: `src/scripts/qualifying_result.py`
+- Modify: `src/scripts/driver_race.py` (`Service.tick` in qualifying mode), `src/racecast.py` (`event_start` for a fresh qualifying event, `event_stop` for a race event), `tools/build-binary.py` (`--hidden-import qualifying_result`)
+- Test: `tests/test_qualifying_result.py` (new), `tests/test_driver_race.py`, `tests/test_racecast.py`
 
-1. **Starting Grid source.** The race has no qualifying-based grid: `race_distance` orders a `waiting` race by connection order (roster order for cars without a sender), and a fresh `event start` clears the qualifying data (`clear_actions`), so the telemetry qualifying times of a separate qualifying event do not reach the race event. Default in this plan: `Starting Grid` shows the race's own pre-start order. Where should the grid order come from (carry the qualifying result into the race event, the Sheet's `Quali Times` tab, Race Control's hand order)?
-2. **Companion slot.** Page 1 (`SHOW CONTROL`, 8x4) is full; STINT A, STINT B and SPLIT sit at row 0 columns 0 to 2. Which button moves, or which slot does LIVE TIMING take?
-3. **Overflow at 1080p.** Default: rows shrink to 26 px, then pages cycle every 15 s. Acceptable, or a different rule (always page, smaller font, two columns)?
-4. **The race's own label.** The issue says "live during the race". Default: no badge. Or `Live`, `Live Timing`?
-5. **Lap x/y in a multi-lobby endurance race.** The tower and the public view keep the count off air there. Default: `LAP x` without `/ y`. Should the table show the race time remaining instead, since the HUD timer is covered?
-6. **Solo audio on the toggle.** The panel's solo PROGRAM macro unmutes Game and Mic and mutes Discord. Should the toggle do the same, or only cut to Program?
-7. **Race Control message.** The panel's STINT macro clears the HUD message (it would clear `Chequered Flag`). Default: the toggle leaves the message alone. Correct?
-8. **Solo automatic.** Solo has no Splitscreen. Default: on at `finished` only while `Program` is the program scene. Correct?
-9. **A table left on into the next event.** The visibility lives in OBS, so a table nobody switched off is on in Stint at the next event until a race starts counting. Should a fresh `event start` hide it?
-10. **Retry bound.** Default: a pending edge retries every second while the delayed state holds, without a time limit. Is a limit wanted, e.g. no automatic on later than N seconds after the finish?
-11. **Old imports.** Default: a collection without the source answers 409 and the docs say to re-import (as #1387 did). Should the relay create the source live through obs-websocket instead, as it does for the feed covers?
-12. **A press while the table is on in a scene that is not on program.** A table left on, or an enable whose cut failed, leaves the item visible while Interview or Splitscreen is the program. Default (Tasks 3 and 7): a press then cuts to Stint and keeps the table on; it hides the table only while Stint (solo Program) is the program. The panel key lights only in that on-air case. Correct?
-13. **Red flag columns.** The viewer surfaces keep laps and pit stops under the red flag and hide gaps, interval and lap times. Default: the table does the same. Or literally positions only?
+**Interfaces:**
+- Produces in `qualifying_result.py` (stdlib only, written through the atomic replace the other runtime JSON files use):
+  - `FILENAME = "qualifying-result.json"`; `path_in(runtime_dir) -> str`.
+  - `write(path, pick_id: str, segment: str | None, rows: list[dict]) -> bool`: `{"v": 1, "pick", "segment", "at": wall time, "rows": [{"entry", "best_ms"}]}` in ranking order, at most `driver_race.MAX_QUALI` rows.
+  - `read(path) -> dict | None`: the validated document (entry text up to `MAX_ENTRY`, `best_ms` int in `(0, MAX_LAP_MS)` or None), None for a missing or invalid file.
+  - `clear(path) -> None`.
+- Produces in `driver_race.Service`: in qualifying mode each `tick` writes the undelayed qualifying ranking of the segment on air (entry and best lap, in the order `qualifying()` gives) when it differs from what it last wrote, with the current pick id. `clear_actions` does not touch this file.
+- Produces in `racecast.py`: a fresh `event start --qualifying` clears the file before the relay starts; `event stop` clears it when the stopping relay is in race mode (`_relay_schedule_mode()`, read while the relay is alive, as the report title does). The last-part auto-stop spawns `racecast event stop`, so both stop paths clear it. A stop of a qualifying event keeps it.
+
+- [ ] **Step 1: Write the failing tests:**
+
+```python
+def t_the_result_round_trips_and_rejects_garbage():
+    assert qr.write(path, "6e378b", "Q", ROWS) and qr.read(path)["rows"] == ROWS
+    corrupt(path, rows=[{"entry": "", "best_ms": -1}]); assert qr.read(path) is None
+
+def t_qualifying_ticks_write_the_ranking_on_change():
+    # two ticks with the same ranking write once; a new best lap rewrites with the new order and the pick id
+    assert writes == 1 and qr.read(path)["pick"] == "6e378b"
+
+def t_clear_actions_keeps_the_qualifying_result():
+    driver_race.clear_actions(runtime)
+    assert qr.read(qr.path_in(runtime)) is not None
+
+def t_a_fresh_qualifying_event_clears_the_result():
+    # event_start(["--qualifying"]) on a fresh event with the start seams stubbed
+    assert not os.path.exists(qr.path_in(runtime))
+
+def t_a_race_event_stop_clears_the_qualifying_result():
+    # event_stop with _relay_schedule_mode stubbed to "race"
+    assert not os.path.exists(qr.path_in(runtime))
+
+def t_a_qualifying_event_stop_keeps_the_result():
+    # the same with "qualifying"
+    assert qr.read(qr.path_in(runtime)) is not None
+```
+- [ ] **Step 2: Run and see them fail.**
+- [ ] **Step 3: Implement.**
+- [ ] **Step 4: Run** the three test files, `python3 tests/test_pov.py`, `python3 tools/lint.py`: PASS.
+- [ ] **Step 5: Commit** `feat(race): the qualifying result outlives the qualifying event`.
+
+### Task 12: The starting grid and Race Control's hand order
+
+**Files:**
+- Modify: `src/scripts/driver_race.py` (`Service.grid`, `Service.set_grid_order`, `GridOrderStale`, `_viewer`, `standings`), `src/scripts/console_policy.py` (`_DRIVER_DESK_POST` gains `("race", "grid-order")`), `src/relay/racecast-feeds.py` (the `grid-order` action beside `restart-order`, 409 on `GridOrderStale`)
+- Test: `tests/test_driver_race.py`, `tests/test_driver_routes.py`, `tests/test_console.py`
+
+**Interfaces:**
+- Consumes: `qualifying_result.read(qualifying_result.path_in(<the race service's runtime dir>))` (Task 11).
+- Produces:
+  - `Service.grid() -> {"rev": int, "source": "qualifying" | "hand" | "none", "order": [entry], "quali": {entry: best_ms}}`. Base order: the qualifying result's rows with a time, in their order, then every other roster entry in roster order. A result whose `pick` is not the race's pick id is ignored (`source: "none"`, roster order). A stored hand order (actions file key `grid_order`: `{"pick", "order"}`) wins when its pick matches; roster entries missing from it follow in base order, entries no longer in the roster drop out. `rev = zlib.crc32("\n".join(order).encode())`, so it survives a relay restart and changes whenever the shown order does.
+  - `Service.set_grid_order(who: str, order: list[str], rev: int) -> dict` returns the new `grid()`. Raises `GridOrderStale` when `rev` is not the current one; `ValueError` when `order` is not a permutation of the current order or when the race state is not `waiting`/`no_line` ("the grid is fixed once the race counts"). Audited `self._log(who, "grid_order", order=order)` before the write. A race reset keeps the hand order; `clear_actions` (a fresh event) drops it.
+  - `_viewer` in race mode while the state is `waiting` or `no_line`: rows follow `grid()["order"]`, `pos` renumbered 1..n, `class_pos` renumbered within each class, each row gains `quali_ms` (None without a time). Counting and later states are unchanged and carry no `quali_ms`.
+  - `standings()` (both desks, undelayed) carries `grid` while the state is `waiting` or `no_line`.
+  - Route: `POST /drivers/race/grid-order {order, rev}` on both desks (director `/drivers/race/grid-order`, Race Control `/console/race-control/drivers/race/grid-order`); 409 `{"error": "the grid changed meanwhile"}` on `GridOrderStale`, 400 on `ValueError`.
+
+- [ ] **Step 1: Write the failing tests:**
+
+```python
+def t_the_qualifying_result_sets_the_grid():
+    # result rows B, A (C without a time), roster A, B, C, D
+    assert svc.grid()["order"] == ["B", "A", "C", "D"] and svc.grid()["source"] == "qualifying"
+
+def t_a_result_from_another_layout_sets_no_grid():
+    assert svc_other_pick.grid()["source"] == "none" and svc_other_pick.grid()["order"] == ["A", "B", "C", "D"]
+
+def t_the_tower_and_the_public_page_show_the_grid_before_the_start():
+    svc.tick(); snap = svc.newest()
+    assert [r["entry"] for r in snap["entries"]] == svc.grid()["order"]
+    assert [r["entry"] for r in driver_race.public_view(snap)["entries"]] == svc.grid()["order"]
+    assert snap["entries"][0]["pos"] == 1 and snap["entries"][0]["quali_ms"] == 118412
+
+def t_a_hand_order_wins_and_is_audited():
+    g = svc.set_grid_order("race_control:rc", ["A", "B", "C", "D"], svc.grid()["rev"])
+    assert g["source"] == "hand" and audit_tail()["action"] == "grid_order"
+
+def t_a_hand_order_on_an_old_revision_is_refused():
+    rev = svc.grid()["rev"]; svc.set_grid_order("director:ann", ["A", "B", "C", "D"], rev)
+    try:
+        svc.set_grid_order("race_control:rc", ["B", "A", "C", "D"], rev); assert False, "stale rev accepted"
+    except driver_race.GridOrderStale:
+        pass
+    assert svc.grid()["order"] == ["A", "B", "C", "D"]
+
+def t_the_grid_is_fixed_once_the_race_counts(): ...  # state racing -> ValueError, order unchanged
+def t_a_relay_restart_keeps_the_hand_order(): ...  # a new Service on the same files: same order and rev
+def t_counting_rows_carry_no_qualifying_time(): ...  # state racing: no quali_ms key, order by distance as before
+```
+Route tests: both desk paths reach `set_grid_order` with the identity (`director:<subject>`, `race_control:<subject>`); 409 and 400 as specified. Policy: `("race", "grid-order")` is in `_DRIVER_DESK_POST`; a commentator gets `FORBIDDEN`.
+- [ ] **Step 2: Run and see them fail.**
+- [ ] **Step 3: Implement.**
+- [ ] **Step 4: Run** `python3 tests/test_driver_race.py`, `python3 tests/test_driver_routes.py`, `python3 tests/test_console.py`, `python3 tests/test_driver_tower.py`, `python3 tests/test_pov.py`, `python3 tools/lint.py`: PASS.
+- [ ] **Step 5: Commit** `feat(race): the qualifying result sets the starting grid and Race Control can reorder it`.
+
+### Task 13: The grid on the desks
+
+**Files:**
+- Modify: `src/console/driver-desk.js` (a Grid part beside the restart panel); the desk pages only if the part needs a new `[data-desk]` mount (`src/racecontrol/race-control.html`, `src/director/director-panel.html`)
+- Test: the test file that covers `swapBody` in `driver-desk.js` (grep `swapBody` under `tests/`)
+- Screenshot: the Race Control desk image and `director-panel.png` (`wiki-screenshots` skill)
+
+**Interfaces:**
+- Consumes: `grid` in `GET <base>/drivers/race` and `POST <base>/drivers/race/grid-order` (Task 12).
+- Produces: while `grid` is present, a Grid panel lists the cars in grid order with the qualifying time and a source tag (`Qualifying`, `Hand order`, `No qualifying`). Two selected cars swap through the restart panel's `swapOrder`; `gridSwapBody(grid, a, b) -> {order, rev} | null` builds the body; a 409 shows "Grid changed by someone else" and reloads. The panel disappears once the race counts.
+
+- [ ] **Step 1: Write the failing tests** (node, DOM stub): `gridSwapBody` returns the two cars exchanged with the grid's `rev`, and null for the same car twice; the panel renders the source tag; the 409 text reaches the desk's message line.
+- [ ] **Step 2: Run and see them fail.**
+- [ ] **Step 3: Implement.**
+- [ ] **Step 4: Run** the desk test file; `ui-visual-verification` on the Race Control desk and the Director Panel; recapture both images with `wiki-screenshots`.
+- [ ] **Step 5: Commit** `feat(desk): Race Control reorders the starting grid`.
