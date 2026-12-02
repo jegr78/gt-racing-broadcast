@@ -5016,7 +5016,8 @@ def t_obs_page_paths_include_overrides():
                                 "/splitscreen", "/splitscreen/override.css",
                                 "/splitscreen/hud", "/splitscreen/hud/override.css",
                                 "/intermission", "/intermission/override.css",
-                                "/drivers", "/drivers/override.css")
+                                "/drivers", "/drivers/override.css",
+                                "/live-timing")
 
 
 def t_obs_page_paths_relay_mirror_in_sync():

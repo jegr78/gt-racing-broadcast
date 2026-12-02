@@ -214,6 +214,7 @@ import league_service
 import league_widgets
 import driver_ingest    # driver telemetry connections behind the invite (#1111)
 import driver_race      # race distance, gaps and finish from driver telemetry (#1112)
+import live_timing      # the on-air live timing table's data (#1416)
 import brand_logos      # the timing pages' brand logos
 from services import external_tool_env  # de-PyInstaller the env for spawned external tools
 
@@ -1981,7 +1982,8 @@ OBS_PAGE_PATHS = ("/hud", "/hud/override.css",
                   "/splitscreen", "/splitscreen/override.css",
                   "/splitscreen/hud", "/splitscreen/hud/override.css",
                   "/intermission", "/intermission/override.css",
-                  "/drivers", "/drivers/override.css")
+                  "/drivers", "/drivers/override.css",
+                  "/live-timing")
 FONT_CTYPES = {"woff2": "font/woff2", "woff": "font/woff",
                "ttf": "font/ttf", "otf": "font/otf"}
 # Identity whitelist (same role as ASSET_CTYPES): the handler re-derives the
@@ -12790,7 +12792,7 @@ def make_handler(relay, panel_path=None, hud_source=None, hud_path=None, assets_
                  timer_store=None, setup_ctl=None, overlay_dir=None,
                  chat_store=None, cue_store=None, preview_path=None, graphics_dir=None,
                  splitscreen_path=None, intermission_path=None, drivers_path=None,
-                 cockpit_page_path=None, console_secret=None,
+                 live_timing_path=None, cockpit_page_path=None, console_secret=None,
                  discord_client_id=None, discord_client_secret=None,
                  console_versions_path=None,
                  submission_store=None, event_store=None, crew_source=None,
@@ -14723,6 +14725,13 @@ def make_handler(relay, panel_path=None, hud_source=None, hud_path=None, assets_
                     return self._send_audience_page(drivers_path, "drivers")
                 if p == ["drivers", "override.css"]:
                     return self._send_css(read_overlay_css(overlay_dir, "drivers"))
+                if p == ["live-timing"]:
+                    if not live_timing_path:
+                        return self._send({"error": "live timing page not found"}, 404)
+                    return self._send_file(live_timing_path, "text/html; charset=utf-8")
+                if p == ["live-timing", "data"]:
+                    return self._send(live_timing.view(
+                        driver_race_svc.dashboard() if driver_race_svc is not None else None), no_store=True)
                 if p == ["intermission", "override.css"]:
                     return self._send_css(read_overlay_css(overlay_dir, "intermission"))
                 if p == ["intermission", "data"]:
@@ -17445,6 +17454,11 @@ def main():
         os.path.join(here, "..", "obs", "drivers.html")) if os.path.isfile(c)), None)
     if not drivers_path:
         LOG.warning("drivers.html not found. /drivers will 404.")
+    live_timing_path = next((os.path.abspath(c) for c in (
+        os.path.join(here, "live-timing.html"), os.path.join(here, "..", "live-timing.html"),
+        os.path.join(here, "..", "obs", "live-timing.html")) if os.path.isfile(c)), None)
+    if not live_timing_path:
+        LOG.warning("live-timing.html not found. /live-timing will 404.")
     intermission_path = None
     for cand in (os.path.join(here, "intermission.html"),
                  os.path.join(here, "..", "intermission.html"),
@@ -17885,6 +17899,7 @@ def main():
         graphics_dir=graphics_dir,
         splitscreen_path=splitscreen_path,
         intermission_path=intermission_path, drivers_path=drivers_path,
+        live_timing_path=live_timing_path,
         intermission_runtime_path=os.path.join(runtime, "intermission-live.json"),
         audience_runtime=audience_runtime,
         youtube_service=youtube_service,

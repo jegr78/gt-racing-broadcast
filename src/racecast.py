@@ -1122,7 +1122,8 @@ OBS_PAGE_PATHS = ("/hud", "/hud/override.css",
                   "/splitscreen", "/splitscreen/override.css",
                   "/splitscreen/hud", "/splitscreen/hud/override.css",
                   "/intermission", "/intermission/override.css",
-                  "/drivers", "/drivers/override.css")
+                  "/drivers", "/drivers/override.css",
+                  "/live-timing")
 
 
 def _fetch_relay_page(path):
