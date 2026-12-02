@@ -1196,6 +1196,27 @@ def t_the_public_page_and_the_cockpit_show_no_fuel_for_a_quiet_car():
         f"cockpit: a quiet car's last fuel reading is stale: {cockpit}"
 
 
+def t_the_public_page_shows_the_qualifying_time_on_the_starting_grid():
+    grid = [dict(CAR, entry=f"E #{i}", pos=i + 1, status="waiting", gap_s=None, last_lap_ms=None, quali_ms=ms)
+            for i, ms in enumerate([118412, None])]
+    racing = [{k: v for k, v in e.items() if k != "quali_ms"} for e in grid]
+    got = _public(f"""
+      const heads = () => els.timing.tHead.children[0].children.map(th => th.textContent);
+      render({{mode: "race", state: "waiting", entries: {json.dumps(grid)}}});
+      const out = {{heads: heads(), quali: body().map(r => r.quali), session: text(document.getElementById("session"))}};
+      render({{mode: "race", state: "racing", entries: {json.dumps(racing)}}});
+      out.after = heads();
+      out.session2 = text(document.getElementById("session"));
+      return out;""")
+    if got is None:
+        return
+    assert "Quali" in got["heads"], f"the starting grid shows a qualifying column: {got['heads']}"
+    assert got["quali"] == ["1:58.412", ""], f"each car's own qualifying time, none without one: {got['quali']}"
+    assert got["session"].startswith("Starting grid"), f"the session line names the grid: {got['session']!r}"
+    assert "Quali" not in got["after"] and "Starting grid" not in got["session2"], \
+        f"once the race counts the page is as before: {got['after']} {got['session2']!r}"
+
+
 def t_the_public_page_renders_one_class_as_today():
     entries, _classes = _public_cars()
     flat_rows = [{k: v for k, v in e.items() if not k.startswith("class")} for e in entries]

@@ -929,6 +929,106 @@ def t_the_desk_posts_an_order_only_after_a_real_swap():
     assert got[1:] == [None] * 4, f"no post for the same car, an unknown car, a fixed order or no grid: {got[1:]}"
 
 
+GRID = {"rev": 3141592653, "source": "qualifying", "order": ["B", "A", "C", "D"], "quali": {"B": 118412, "A": 119000}}
+
+
+def t_a_grid_swap_sends_the_whole_order_with_the_grids_rev():
+    got = _desk_fn("swapOrder,gridSwapBody", "[gridSwapBody(@G, 'A', 'C'), gridSwapBody(@G, 'A', 'A'),"
+                   " gridSwapBody(@G, 'A', 'X'), gridSwapBody(@G, '', 'B'), gridSwapBody(null, 'A', 'B'),"
+                   " gridSwapBody({rev: 1}, 'A', 'B')]".replace("@G", json.dumps(GRID)))
+    if got is None:
+        return
+    assert got[0] == {"order": ["B", "C", "A", "D"], "rev": 3141592653}, \
+        f"a swap sends the whole grid order with the grid's rev: {got[0]}"
+    assert got[1:] == [None] * 5, f"no post for the same car, an unknown car, no pick or no grid: {got[1:]}"
+
+
+def t_the_grid_panel_lists_the_cars_with_their_qualifying_times_and_source():
+    got = _desk_fn("lapTime,gridRows,gridTag",
+                   "[gridRows(@G), gridRows(null), gridTag(@G), gridTag({source: 'hand'}), gridTag({source: 'none'})]"
+                   .replace("@G", json.dumps(GRID)))
+    if got is None:
+        return
+    assert got[0] == [{"place": 1, "entry": "B", "quali": "1:58.412"}, {"place": 2, "entry": "A", "quali": "1:59.000"},
+                      {"place": 3, "entry": "C", "quali": ""}, {"place": 4, "entry": "D", "quali": ""}], \
+        f"the cars in grid order, each with its own qualifying time: {got[0]}"
+    assert got[1] == [], "no grid, no rows"
+    assert got[2:] == [["Qualifying", "ok"], ["Hand order", "amb"], ["No qualifying", ""]], \
+        f"the tag names where the order comes from: {got[2:]}"
+
+
+def t_the_grid_panel_shows_while_the_race_waits_and_swaps_with_a_layout():
+    cases = [{"grid": GRID, "track": "spa"}, {"grid": GRID, "track": None}, {"grid": None, "track": "spa"}, {}]
+    got = _desk_fn("gridShown", "[" + ",".join("gridShown(" + json.dumps(c) + ")" for c in cases) + "]")
+    if got is None:
+        return
+    assert [(x["panel"], x["swap"]) for x in got] == [(True, True), (True, False), (False, False), (False, False)], \
+        f"the panel follows the grid, a swap needs the race's layout: {got}"
+    src = _src("console", "driver-desk.js")
+    render = src.split("function renderGrid(r) {", 1)[1].split("\n    }\n", 1)[0]
+    assert "gridBox.hidden = !show.panel;" in render and "gridSwapRow.hidden = !show.swap;" in render \
+        and "gridTag(r.grid)" in render, "the panel, its tag and its swap controls follow the helpers"
+    assert re.search(r'act\("/drivers/race/grid-order", body, [^;]*"Grid changed by someone else"\)', src), \
+        "a stale grid answers 409: the desk says so and polls again"
+    race = src.split("\n      race: [", 1)[1].split("],\n", 1)[0]
+    assert "gridBox" in race, "the grid sits in the race part, which both desks show"
+    assert re.search(r'grid_order: "', src), "the last change names a grid order"
+
+
+def t_a_stale_grid_swap_says_so_in_the_race_part():
+    try:
+        from playwright.sync_api import sync_playwright
+    except ImportError:
+        print("  (Playwright unavailable; the grid's 409 line is checked with visual acceptance)")
+        return
+    entries = [{"entry": e, "driver": "Driver " + e, "status": "waiting", "pos": i + 1, "laps": 0}
+               for i, e in enumerate(GRID["order"])]
+    race = {"state": "waiting", "mode": "race", "entries": entries, "classes": [], "red_flag": None,
+            "grid": GRID, "track": "spa"}
+    posted = []
+
+    def serve(route):
+        path = route.request.url.split("://", 1)[1].split("/", 1)[1].split("?", 1)[0]
+        if path == "rc":
+            return route.fulfill(body=_desk_page(), content_type="text/html")
+        if path == "driver-desk.js":
+            return route.fulfill(body=_src("console", "driver-desk.js"), content_type="application/javascript")
+        if path == "race-control/drivers/race/grid-order":
+            posted.append(json.loads(route.request.post_data))
+            return route.fulfill(status=409, body=json.dumps({"error": "the grid changed meanwhile"}),
+                                 content_type="application/json")
+        if path == "race-control/drivers/race":
+            return route.fulfill(body=json.dumps(race), content_type="application/json")
+        return route.fulfill(body="{}", content_type="application/json")
+    with sync_playwright() as pw:
+        try:
+            browser = pw.chromium.launch()
+        except Exception as exc:  # noqa: BLE001  no browser binary on this machine
+            print(f"  (no Chromium: {type(exc).__name__})")
+            return
+        try:
+            tab = browser.new_page(viewport={"width": 1440, "height": 900})
+            tab.route("http://desk.test/**", serve)
+            tab.goto("http://desk.test/rc")
+            tab.click('.navbtn[data-area="race"]')
+            box = tab.locator(".dd .grid")
+            box.wait_for()
+            tag = box.locator(".pill").first.text_content()
+            box.locator('select[aria-label="First car on the grid to swap"]').select_option("A")
+            box.locator('select[aria-label="Second car on the grid to swap"]').select_option("C")
+            swap = box.locator('button[data-label="Swap"]')
+            swap.click()
+            swap.click()
+            line = tab.locator('.dd-race .msg.cur[role="status"]')
+            line.wait_for()
+            said = line.text_content()
+        finally:
+            browser.close()
+    assert tag == "Qualifying", f"the panel tags the order's source: {tag!r}"
+    assert posted == [{"order": ["B", "C", "A", "D"], "rev": GRID["rev"]}], posted
+    assert said == "Grid changed by someone else", f"the 409 reaches the race part's status line: {said!r}"
+
+
 def t_the_restart_panel_shows_under_the_flag_and_through_the_hold():
     cases = [{"red_flag": {}, "restart": {"open": True, "hold": False}},
              {"red_flag": {}, "restart": {"open": False, "hold": False}},
