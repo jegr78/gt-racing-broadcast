@@ -694,8 +694,19 @@ role = "page:live-timing"
 do = "close"
 
 [[step]]
+id = "grid_off_air"
+at = "after:grid_page_away"
+role = "director"
+do = "live_timing"
+args = { on = false }
+expect = ["not obs.shown('Stint', 'Live Timing')"]
+timeout = "15s"
+caption = "The director takes the starting grid off air"
+focus = ["director", "program"]
+
+[[step]]
 id = "race_start"
-at = "after:grid_page_away+3s"
+at = "after:grid_off_air+3s"
 role = "race_control"
 do = "race_start"
 expect = ["race.start_armed", "race.grid.source == 'hand'"]
@@ -782,19 +793,8 @@ expect = ["race.state == 'racing'",
 timeout = "6m"
 
 [[step]]
-id = "grid_off_air"
-at = "after:racing"
-role = "api"
-do = "get"
-args = { path = "/status" }
-expect = ["not obs.shown('Stint', 'Live Timing')"]
-timeout = "30s"
-caption = "The race starts counting and the live timing goes off air by itself"
-focus = ["program", "director"]
-
-[[step]]
 id = "rc_go"
-at = "after:grid_off_air"
+at = "after:racing"
 role = "api"
 do = "get"
 args = { path = "/drivers/race" }

@@ -960,8 +960,8 @@ times on a maintainer machine, start and teardown included:
   event starts in race mode with only the stint 1 drivers registered: one on the invite page, one request
   corrected and one rejected, Approve all for the other 14, Part 1 started, intro and trailer, crew chat, the finished qualifying timer reset and the
   race timer set to the race length, the starting grid from the qualifying result with two
-  adjacent cars swapped by Race Control and put on air by the director as the live timing
-  table, which the race hides once it counts, the stint lobbies' lap counts set on the desk, Race
+  adjacent cars swapped by Race Control and shown briefly by the director as the live timing
+  table, then taken off by hand before Race start, the stint lobbies' lap counts set on the desk, Race
   start on the grid (the timer runs from the first race lap), every car's compound at each
   stint's start, formation with Formation Lap as the HUD's Race Control message (cleared at
   the start; Final Lap and Chequered Flag at the finish), a pit stop with its compound, a DC (a held suspected phase, its

@@ -2961,15 +2961,17 @@ def t_the_full_scenario_puts_the_grid_and_the_result_on_air_as_live_timing():
         "the hand order holds through Race start"
     grid = by["grid_on_air"]
     assert grid.role == "director" and grid.do == "live_timing" and on in grid.expect and grid.caption, grid
-    for later, earlier in (("grid_on_air", "grid_swap"), ("race_start", "grid_on_air"),
-                           ("grid_off_air", "racing"), ("live_timing_auto", "finished"),
+    for later, earlier in (("grid_on_air", "grid_swap"), ("grid_off_air", "grid_on_air"),
+                           ("race_start", "grid_off_air"), ("live_timing_auto", "finished"),
                            ("live_timing_off", "live_timing_auto"), ("outro", "live_timing_off")):
         assert _after(by, later, earlier), f"{later} comes after {earlier}"
     _, _, race = _events(by, steps)
     assert _after(by, "grid_quali", race.id) and _after(by, "grid_quali", "approve_drivers"), \
         "the grid is read once the race event runs and its drivers are approved"
-    assert f"not {on}" in by["grid_off_air"].expect and by["grid_off_air"].role == "api", \
-        "the race counting hides the table without a press"
+    hide = by["grid_off_air"]
+    assert hide.role == "director" and hide.do == "live_timing" and hide.args.get("on") is False \
+        and f"not {on}" in hide.expect and hide.caption, \
+        "the director takes the grid off before Race start, so the start and the formation lap stay visible"
     auto = by["live_timing_auto"]
     assert auto.role == "api" and on in auto.expect and "obs.scene == 'Stint'" in auto.expect \
         and auto.focus == ["program", "director"], "the finish puts the table on air without a press"
