@@ -881,17 +881,17 @@ def _write_part_reset(index, mode="race"):
     try:
         os.makedirs(os.path.dirname(path), exist_ok=True)
         with open(path, "w", encoding="utf-8") as fh:
-            json.dump({"index": int(index), "live": False, "mode": mode}, fh)
+            json.dump({"index": int(index), "live": False, "mode": mode, "event_mode": mode}, fh)
     except OSError as exc:
         print("note: could not reset part.json ({}). Continuing.".format(exc))
 
 
 def _write_part_mode(mode):
     """Record a fresh event's mode in part.json beside a running relay's live pointer,
-    which stays as it is; `event stop` reads it when the relay cannot answer. Best-effort."""
+    which stays as it is; `event stop` reads `event_mode`, which the relay keeps. Best-effort."""
     path = _part_path()
     doc = _read_on_air(path)
-    doc["mode"] = mode
+    doc["mode"] = doc["event_mode"] = mode
     try:
         os.makedirs(os.path.dirname(path), exist_ok=True)
         with open(path, "w", encoding="utf-8") as fh:
@@ -6553,12 +6553,15 @@ def _start_driver_invite(fresh, path=None, race_data=True):
 
 
 def _stopping_event_mode(alive):
-    """The mode of the event being stopped: the live relay's, else the one event start
-    stored in part.json; None when neither says."""
+    """The mode of the event being stopped: the one event start recorded in part.json,
+    else (a part.json from before `event_mode`) the live relay's, else part.json's
+    `mode`; None when none says."""
+    doc = _read_on_air(_part_path())
+    if doc.get("event_mode") in ("race", "qualifying"):
+        return doc["event_mode"]
     mode = _relay_schedule_mode() if alive else None
     if mode is None:
-        stored = _read_on_air(_part_path()).get("mode")
-        mode = stored if stored in ("race", "qualifying") else None
+        mode = doc.get("mode") if doc.get("mode") in ("race", "qualifying") else None
     return mode
 
 

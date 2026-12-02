@@ -3741,6 +3741,43 @@ def t_a_race_stop_without_the_relays_answer_clears_by_the_event_start_mode():
         assert os.path.exists(qr.path_in(runtime)), "the live relay's answer wins over part.json"
 
 
+def t_a_qualifying_event_keeps_its_result_after_the_relay_switched_to_race():
+    spec = importlib.util.spec_from_file_location(
+        "feeds_event_mode", os.path.join(ROOT, "src", "relay", "racecast-feeds.py"))
+    feeds = importlib.util.module_from_spec(spec); spec.loader.exec_module(feeds)
+    for alive in (True, False):
+        with tempfile.TemporaryDirectory() as runtime:
+            written = qr.write(qr.path_in(runtime), "6e378b", "Q", QUALI_ROWS)
+            assert written
+            saved = m._runtime_dir
+            m._runtime_dir = lambda r=runtime: r
+            try:
+                m._write_part_reset(1, "qualifying")
+            finally:
+                m._runtime_dir = saved
+            parts = feeds.PartStore(os.path.join(runtime, "part.json"), mode=lambda: "race")
+            parts.reset()                  # the Director Panel's switch to race mode
+            parts.mark_live(1)
+            _stop_with_mode("race", runtime, alive=alive)
+            assert os.path.exists(qr.path_in(runtime)), \
+                f"relay alive={alive}: the event started in qualifying, its result stays for the race"
+
+
+def t_a_fresh_event_beside_a_running_relay_records_its_mode():
+    with tempfile.TemporaryDirectory() as runtime:
+        saved = m._runtime_dir
+        m._runtime_dir = lambda: runtime
+        try:
+            with open(m._part_path(), "w", encoding="utf-8") as fh:
+                json.dump({"index": 3, "live": True, "mode": "race"}, fh)
+            m._write_part_mode("qualifying")
+            with open(m._part_path(), encoding="utf-8") as fh:
+                doc = json.load(fh)
+        finally:
+            m._runtime_dir = saved
+    assert doc == {"index": 3, "live": True, "mode": "qualifying", "event_mode": "qualifying"}, doc
+
+
 def t_a_qualifying_start_asks_the_running_relay_to_clear_the_result():
     saved = m._relay_post_json
     sent = []
@@ -7152,10 +7189,10 @@ def t_write_part_reset_writes_file():
     try:
         m._write_part_reset(2)
         with open(m._part_path(), encoding="utf-8") as fh:
-            assert json.load(fh) == {"index": 2, "live": False, "mode": "race"}
+            assert json.load(fh) == {"index": 2, "live": False, "mode": "race", "event_mode": "race"}
         m._write_part_reset(1, "qualifying")
         with open(m._part_path(), encoding="utf-8") as fh:
-            assert json.load(fh) == {"index": 1, "live": False, "mode": "qualifying"}
+            assert json.load(fh) == {"index": 1, "live": False, "mode": "qualifying", "event_mode": "qualifying"}
     finally:
         m._runtime_dir = orig
 

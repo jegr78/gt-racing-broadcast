@@ -3123,9 +3123,17 @@ class PartStore:
         self.state = st
 
     def _save_file(self):
+        doc = dict(self.state, mode=self.mode())
+        try:
+            with open(self.path, encoding="utf-8") as fh:
+                event_mode = json.load(fh).get("event_mode")
+        except (OSError, ValueError, AttributeError):
+            event_mode = None
+        if event_mode in ("race", "qualifying"):
+            doc["event_mode"] = event_mode    # event start's record, read by event stop
         try:
             with open(self.path, "w", encoding="utf-8") as fh:
-                json.dump(dict(self.state, mode=self.mode()), fh)
+                json.dump(doc, fh)
         except OSError:
             pass  # best-effort, same contract as the timer/event caches
 
