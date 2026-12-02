@@ -2575,16 +2575,16 @@ FULL_SHOTS = {   # the deck's images as `full` takes them: name -> (step id, rol
     'quali-tower-gap-1': ('shot_quali_tower_gap_1', 'page:overlay', '#drivers-tower'),
     'formation-1': ('shot_formation_1', 'page:overlay', ''),
     'formation-2': ('shot_formation_2', 'viewer', ''),
-    'start-1': ('shot_start_1', 'race_control', '.area[data-area="race"] .tbl'),
+    'start-1': ('shot_start_1', 'race_control', '.area[data-area="race"] .dd > .tbl'),
     'start-2': ('shot_start_2', 'page:overlay', ''),
     'new-cockpit-timing-1': ('shot_new_cockpit_timing_1', 'commentator:Comms 1', '#timingCard'),
-    'pits-1': ('shot_pits_1', 'race_control', '.area[data-area="race"] .tbl'),
+    'pits-1': ('shot_pits_1', 'race_control', '.area[data-area="race"] .dd > .tbl'),
     'pits-2': ('shot_pits_2', 'page:overlay', ''),
     'tower-full-1': ('shot_tower_full_1', 'page:overlay', '#drivers-tower'),
-    'dc-suspected-1': ('shot_dc_suspected_1', 'race_control', '.area[data-area="race"] .tbl'),
-    'dc-suspected-2': ('shot_dc_suspected_2', 'race_control', '.area[data-area="race"] .tbl >> nth=1'),
+    'dc-suspected-1': ('shot_dc_suspected_1', 'race_control', '.area[data-area="race"] .dd > .tbl'),
+    'dc-suspected-2': ('shot_dc_suspected_2', 'race_control', '.area[data-area="race"] .dd > .tbl >> nth=1'),
     'dc-tower-1': ('shot_dc_tower_1', 'page:overlay', '#drivers-tower'),
-    'dc-decided-1': ('desk_events', 'race_control', '.area[data-area="race"] .tbl >> nth=1'),
+    'dc-decided-1': ('desk_events', 'race_control', '.area[data-area="race"] .dd > .tbl >> nth=1'),
     'dc-tower-2': ('shot_dc_tower_2', 'page:overlay', '#drivers-tower'),
     'dc-onair-3': ('dc_public', '', ''),
     'est-onair-1': ('shot_est_onair_1', 'page:overlay', '#drivers-tower'),
@@ -2592,26 +2592,26 @@ FULL_SHOTS = {   # the deck's images as `full` takes them: name -> (step id, rol
     'est-onair-2': ('shot_est_onair_2', 'page:overlay', '#drivers-tower'),
     'est-onair-3': ('shot_est_onair_3', 'viewer', ''),
     'est-onair-4': ('shot_est_onair_4', 'page:overlay', '#drivers-map'),
-    'new-dnf-1': ('desk_dnf', 'race_control', '.area[data-area="race"] .tbl'),
+    'new-dnf-1': ('desk_dnf', 'race_control', '.area[data-area="race"] .dd > .tbl'),
     'new-dnf-6': ('shot_new_dnf_6', 'viewer', ''),
     'new-dnf-tower-1': ('shot_new_dnf_tower_1', 'page:overlay', '#drivers-tower'),
-    'swaps-1': ('shot_swaps_1', 'race_control', '.area[data-area="race"] .tbl'),
+    'swaps-1': ('shot_swaps_1', 'race_control', '.area[data-area="race"] .dd > .tbl'),
     'swaps-2': ('shot_swaps_2', 'page:overlay', '#drivers-map'),
-    'swaps-3': ('shot_swaps_3', 'race_control', '.area[data-area="race"] .tbl'),
+    'swaps-3': ('shot_swaps_3', 'race_control', '.area[data-area="race"] .dd > .tbl'),
     'director-1': ('shot_director_1', 'director', ''),
-    'dc-rejoin-desk-1': ('shot_dc_rejoin_desk_1', 'race_control', '.area[data-area="race"] .tbl'),
+    'dc-rejoin-desk-1': ('shot_dc_rejoin_desk_1', 'race_control', '.area[data-area="race"] .dd > .tbl'),
     'dc-rejoin-tower-1': ('shot_dc_rejoin_tower_1', 'page:overlay', '#drivers-tower'),
     'dc-rejoin-public-1': ('shot_dc_rejoin_public_1', 'viewer', ''),
-    'dc-states-3': ('shot_dc_states_3', 'race_control', '.area[data-area="race"] .tbl >> nth=1'),
-    'lapped-1': ('shot_lapped_1', 'race_control', '.area[data-area="race"] .tbl'),
-    'restart-1': ('red_flag', 'race_control', '.area[data-area="race"] .tbl'),
+    'dc-states-3': ('shot_dc_states_3', 'race_control', '.area[data-area="race"] .dd > .tbl >> nth=1'),
+    'lapped-1': ('shot_lapped_1', 'race_control', '.area[data-area="race"] .dd > .tbl'),
+    'restart-1': ('red_flag', 'race_control', '.area[data-area="race"] .dd > .tbl'),
     'redflag-1': ('shot_redflag_1', 'page:overlay', ''),
     'redflag-2': ('shot_redflag_2', 'viewer', ''),
-    'restart-2': ('restart_released', 'race_control', '.area[data-area="race"] .tbl'),
-    'restart-3': ('shot_restart_3', 'race_control', '.area[data-area="race"] .tbl'),
+    'restart-2': ('restart_released', 'race_control', '.area[data-area="race"] .dd > .tbl'),
+    'restart-3': ('shot_restart_3', 'race_control', '.area[data-area="race"] .dd > .tbl'),
     'restart-tower-1': ('shot_restart_tower_1', 'page:overlay', '#drivers-tower'),
     'finallap-2': ('shot_finallap_2', 'page:overlay', ''),
-    'finallap-1': ('desk_final', 'race_control', '.area[data-area="race"] .tbl'),
+    'finallap-1': ('desk_final', 'race_control', '.area[data-area="race"] .dd > .tbl'),
     'chequered-1': ('shot_chequered_1', 'page:overlay', ''),
     'chequered-2': ('shot_chequered_2', 'viewer', ''),
     'finish-due-1': ('desk_finish_due', 'race_control', ''),
@@ -2654,6 +2654,18 @@ def t_the_full_scenario_keeps_the_decks_51_shots():
     assert len(FULL_SHOTS) == 51, "the deck's race-day subset"
     assert shots == FULL_SHOTS | LIVE_TIMING_SHOTS, \
         f"each name stays at its step, role and element: {sorted(set(shots.items()) ^ set(FULL_SHOTS.items()))}"
+
+
+def t_the_desks_race_table_shots_skip_the_tables_hidden_boxes_hold():
+    with open(os.path.join(ROOT, "src", "console", "driver-desk.js"), encoding="utf-8") as fh:
+        desk = fh.read()
+    race = re.search(r"race: \[(restartBox.*?)\],\n", desk, re.S).group(1)
+    first = race.index("raceTable")
+    assert race.index("restartBox") < first and race.index("gridBox") < first, \
+        "the restart order and the starting grid, each with its own .tbl, come before the race table"
+    loose = [name for name, (_, _, el) in FULL_SHOTS.items()
+             if el.startswith('.area[data-area="race"]') and ".tbl" in el and " .dd > .tbl" not in el]
+    assert loose == [], f"a bare .tbl takes the hidden restart or grid table first and times out: {loose}"
 
 
 def t_the_full_scenario_closes_pages_while_the_film_does_not_need_them():

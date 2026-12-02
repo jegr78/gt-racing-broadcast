@@ -810,7 +810,7 @@ role = "api"
 do = "get"
 args = { path = "/status" }
 expect = ["relay.up"]
-shot = { name = "start-1", role = "race_control", element = ".area[data-area=\"race\"] .tbl" }
+shot = { name = "start-1", role = "race_control", element = ".area[data-area=\"race\"] .dd > .tbl" }
 caption = "The race starts"
 focus = ["program", "viewer"]
 
@@ -874,7 +874,7 @@ role = "api"
 do = "get"
 args = { path = "/status" }
 expect = ["relay.up"]
-shot = { name = "pits-1", role = "race_control", element = ".area[data-area=\"race\"] .tbl" }
+shot = { name = "pits-1", role = "race_control", element = ".area[data-area=\"race\"] .dd > .tbl" }
 
 [[step]]
 id = "shot_pits_2"
@@ -948,7 +948,7 @@ role = "api"
 do = "get"
 args = { path = "/status" }
 expect = ["relay.up"]
-shot = { name = "dc-suspected-1", role = "race_control", element = ".area[data-area=\"race\"] .tbl" }
+shot = { name = "dc-suspected-1", role = "race_control", element = ".area[data-area=\"race\"] .dd > .tbl" }
 
 [[step]]
 id = "dc_event"
@@ -975,7 +975,7 @@ role = "api"
 do = "get"
 args = { path = "/status" }
 expect = ["relay.up"]
-shot = { name = "dc-suspected-2", role = "race_control", element = ".area[data-area=\"race\"] .tbl >> nth=1" }
+shot = { name = "dc-suspected-2", role = "race_control", element = ".area[data-area=\"race\"] .dd > .tbl >> nth=1" }
 
 [[step]]
 id = "shot_dc_tower_1"
@@ -1013,7 +1013,7 @@ at = "after:dc_confirm"
 role = "race_control"
 do = "view"
 args = { area = "race" }
-shot = { name = "dc-decided-1", role = "race_control", element = ".area[data-area=\"race\"] .tbl >> nth=1" }
+shot = { name = "dc-decided-1", role = "race_control", element = ".area[data-area=\"race\"] .dd > .tbl >> nth=1" }
 
 [[step]]
 id = "shot_dc_tower_2"
@@ -1153,7 +1153,7 @@ at = "after:retire"
 role = "race_control"
 do = "view"
 args = { area = "race" }
-shot = { name = "new-dnf-1", role = "race_control", element = ".area[data-area=\"race\"] .tbl" }
+shot = { name = "new-dnf-1", role = "race_control", element = ".area[data-area=\"race\"] .dd > .tbl" }
 
 [[step]]
 id = "shot_new_dnf_6"
@@ -1405,7 +1405,7 @@ role = "api"
 do = "get"
 args = { path = "/status" }
 expect = ["relay.up"]
-shot = { name = "swaps-1", role = "race_control", element = ".area[data-area=\"race\"] .tbl" }
+shot = { name = "swaps-1", role = "race_control", element = ".area[data-area=\"race\"] .dd > .tbl" }
 
 [[step]]
 id = "shot_swaps_2"
@@ -1455,7 +1455,7 @@ role = "api"
 do = "get"
 args = { path = "/status" }
 expect = ["relay.up"]
-shot = { name = "swaps-3", role = "race_control", element = ".area[data-area=\"race\"] .tbl" }
+shot = { name = "swaps-3", role = "race_control", element = ".area[data-area=\"race\"] .dd > .tbl" }
 
 [[step]]
 id = "shot_director_1"
@@ -1487,7 +1487,7 @@ role = "api"
 do = "get"
 args = { path = "/status" }
 expect = ["relay.up"]
-shot = { name = "dc-rejoin-desk-1", role = "race_control", element = ".area[data-area=\"race\"] .tbl" }
+shot = { name = "dc-rejoin-desk-1", role = "race_control", element = ".area[data-area=\"race\"] .dd > .tbl" }
 
 [[step]]
 id = "shot_dc_rejoin_tower_1"
@@ -1514,7 +1514,7 @@ role = "api"
 do = "get"
 args = { path = "/status" }
 expect = ["relay.up"]
-shot = { name = "dc-states-3", role = "race_control", element = ".area[data-area=\"race\"] .tbl >> nth=1" }
+shot = { name = "dc-states-3", role = "race_control", element = ".area[data-area=\"race\"] .dd > .tbl >> nth=1" }
 
 [[step]]
 id = "shot_lapped_1"
@@ -1523,7 +1523,7 @@ role = "api"
 do = "get"
 args = { path = "/status" }
 expect = ["relay.up"]
-shot = { name = "lapped-1", role = "race_control", element = ".area[data-area=\"race\"] .tbl" }
+shot = { name = "lapped-1", role = "race_control", element = ".area[data-area=\"race\"] .dd > .tbl" }
 
 [[step]]
 id = "lap9"
@@ -1552,7 +1552,7 @@ expect = ["result('red_flag').status == 'RED FLAG: banner, cover and race held'"
           "relay.get('/setup/data').fields.racecontrol == 'Red Flag - Race Suspended'",
           "'comms2' not in obs.program_channels"]
 timeout = "20s"
-shot = { name = "restart-1", role = "race_control", element = ".area[data-area=\"race\"] .tbl" }
+shot = { name = "restart-1", role = "race_control", element = ".area[data-area=\"race\"] .dd > .tbl" }
 caption = "Race Control raises the red flag"
 focus = ["race_control", "program"]
 
@@ -1626,7 +1626,7 @@ do = "release"
 expect = ["not race.red_flag",
           "relay.get('/setup/data').fields.racecontrol != 'Red Flag - Race Suspended'"]
 timeout = "15s"
-shot = { name = "restart-2", role = "race_control", element = ".area[data-area=\"race\"] .tbl" }
+shot = { name = "restart-2", role = "race_control", element = ".area[data-area=\"race\"] .dd > .tbl" }
 caption = "Race Control releases the restart"
 focus = ["race_control", "program"]
 
@@ -1672,7 +1672,7 @@ role = "api"
 do = "get"
 args = { path = "/status" }
 expect = ["relay.up"]
-shot = { name = "restart-3", role = "race_control", element = ".area[data-area=\"race\"] .tbl" }
+shot = { name = "restart-3", role = "race_control", element = ".area[data-area=\"race\"] .dd > .tbl" }
 
 [[step]]
 id = "shot_restart_tower_1"
@@ -1948,7 +1948,7 @@ at = "after:shot_finallap_2"
 role = "race_control"
 do = "view"
 args = { area = "race" }
-shot = { name = "finallap-1", role = "race_control", element = ".area[data-area=\"race\"] .tbl" }
+shot = { name = "finallap-1", role = "race_control", element = ".area[data-area=\"race\"] .dd > .tbl" }
 
 [[step]]
 id = "flag"
