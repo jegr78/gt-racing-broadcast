@@ -3330,7 +3330,8 @@ def t_qualifying_ticks_write_the_ranking_on_change():
         assert len(writes) == 1, f"the same ranking is written once: {writes}"
         doc = qr.read(path)
         assert doc["pick"] == "6e378b" and doc["segment"] == "Q", doc
-        assert doc["rows"] == [{"entry": "A", "best_ms": 90500}, {"entry": "B", "best_ms": 91100}], doc
+        assert doc["rows"] == [{"entry": "A", "best_ms": 90500, "segment": "Q"},
+                               {"entry": "B", "best_ms": 91100, "segment": "Q"}], doc
         conns[1]["latest"] = {"best_ms": 90100}
         svc.tick()
         assert len(writes) == 2, "a new best lap rewrites the result"
@@ -3346,8 +3347,40 @@ def t_a_ranking_without_a_lap_time_never_replaces_the_result():
     written = qr.write(path, "6e378b", "Q", [{"entry": "B", "best_ms": 90100}])
     assert written
     svc.tick()
-    assert qr.read(path)["rows"] == [{"entry": "B", "best_ms": 90100}], \
+    assert [(r["entry"], r["best_ms"]) for r in qr.read(path)["rows"]] == [("B", 90100), ("A", None)], \
         f"a restarted relay or a new segment without a lap keeps the last result: {qr.read(path)}"
+
+
+def t_a_restarted_relay_merges_into_the_saved_result_and_a_deletion_counts():
+    conns = [{"entry": "A", "segment": "Q", "name": "Max", "latest": {"best_ms": 90500}},
+             {"entry": "B", "segment": "Q", "name": "Ann", "latest": {"best_ms": 91100}}]
+    ctx = {"roster": ROSTER, "stint": "Q", "mode": "qualifying", "segment": "Q", "connections": conns}
+    svc, path = _quali_service(ctx)
+    svc.tick()
+    restarted = dr.Service(svc._path, pick=lambda: {"id": "6e378b"}, trace_for=lambda _i: TRACE,
+                           multi_lobby=lambda: False, clock=lambda: 0.0, context=lambda: ctx)
+    del conns[1]                                   # Ann has not reconnected yet
+    conns[0]["latest"] = {"best_ms": -1}           # Max's GT7 session started over
+    restarted.tick()
+    assert [(r["entry"], r["best_ms"]) for r in qr.read(path)["rows"]] == [("A", 90500), ("B", 91100)], \
+        f"a restart drops no driver and no time: {qr.read(path)}"
+    restarted.set_quali("rc:Anna", "A", None)
+    restarted.tick()
+    assert [(r["entry"], r["best_ms"]) for r in qr.read(path)["rows"]] == [("B", 91100), ("A", None)], \
+        f"Race Control's deletion reaches the result: {qr.read(path)}"
+
+
+def t_the_saved_result_merges_the_segments():
+    conns = [{"entry": "A", "segment": "Q1", "name": "Max", "latest": {"best_ms": 90500}}]
+    ctx = {"roster": ROSTER, "stint": "Q1", "mode": "qualifying", "segment": "Q1", "connections": conns}
+    svc, path = _quali_service(ctx)
+    svc.tick()
+    ctx["stint"] = ctx["segment"] = "Q2"
+    conns[:] = [{"entry": "A", "segment": "Q2", "name": "Max", "latest": {"best_ms": 91000}},
+                {"entry": "B", "segment": "Q2", "name": "Ann", "latest": {"best_ms": 90700}}]
+    svc.tick()
+    got = [(r["entry"], r["best_ms"], r["segment"]) for r in qr.read(path)["rows"]]
+    assert got == [("A", 90500, "Q1"), ("B", 90700, "Q2")], f"each car keeps its best across segments: {got}"
 
 
 def t_a_race_tick_writes_no_qualifying_result():
@@ -3371,7 +3404,7 @@ def t_a_failed_result_write_never_stops_the_tick_and_is_retried():
         qr.write = real
     assert svc.newest() is not None and not os.path.exists(path)
     svc.tick()
-    assert qr.read(path)["rows"] == [{"entry": "A", "best_ms": 90500}], "the next tick writes it"
+    assert qr.read(path)["rows"] == [{"entry": "A", "best_ms": 90500, "segment": "Q"}], "the next tick writes it"
 
 
 def t_clear_actions_keeps_the_qualifying_result():
@@ -3389,6 +3422,12 @@ def t_a_new_event_keeps_the_result_and_the_next_qualifying_tick_writes_again():
     svc.tick()
     svc.new_event()
     assert qr.read(path) is not None, "a new event on a running relay keeps the result"
+    qr.clear(path)
+    conns[0]["live"] = False                      # Max is not back yet in the new qualifying
+    svc.tick()
+    assert qr.read(path) is None and svc.dashboard()["qualifying"] == [], \
+        "a new qualifying event on a running qualifying relay starts clean"
+    conns[0]["live"] = True
     qr.clear(path)                                # a fresh qualifying event cleared it
     svc.tick()
     assert qr.read(path) is not None, "the new event's first qualifying tick writes the ranking"

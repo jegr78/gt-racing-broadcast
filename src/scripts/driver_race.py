@@ -1117,19 +1117,22 @@ class Service:
         self.save_fastest()
 
     def _keep_quali_result(self, snap, segment):
-        """Write the qualifying ranking on air to the qualifying result when it changed;
-        a ranking without a lap time never replaces the last one."""
+        """Merge the qualifying ranking on air into the qualifying result when it changed,
+        with Race Control's deleted times."""
         if snap.get("mode") != "qualifying":
             self._quali_written = None
             return
+        deleted = frozenset(e for e, ms in _saved_quali(_actions_path_for(self._path), segment).items()
+                            if ms is None)
         segment = segment if isinstance(segment, str) and segment else None
         rows = [{"entry": r["entry"], "best_ms": r["best_ms"]} for r in snap.get("qualifying") or []]
-        key = (snap.get("track"), segment, rows)
-        if key == self._quali_written or all(r["best_ms"] is None for r in rows):
+        key = (snap.get("track"), segment, rows, deleted)
+        if key == self._quali_written or not rows:
             return
         path = qualifying_result.path_in(os.path.dirname(os.path.abspath(self._path)))
         try:
-            written = qualifying_result.write(path, snap.get("track"), segment, rows, now=self._wall())
+            written = qualifying_result.write(path, snap.get("track"), segment, rows,
+                                              now=self._wall(), deleted=deleted)
             self._quali_failing = False
         except OSError as e:
             written = False
@@ -1920,6 +1923,7 @@ class Service:
             self._unlock, self._start_timer = None, True
             clear_actions(os.path.dirname(_actions_path_for(self._path)))
             self._quali_written = None   # a fresh qualifying event cleared the result
+            self._quali_seen = {}
             self._final_lobby_laps, self._final_on_air = None, False
             self._race = self._build(self._pick()["id"] if self._pick() else None)
         if rec is not None:   # outside the locks: a flush can take seconds
