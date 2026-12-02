@@ -334,7 +334,7 @@ def with_brands(standings, roster):
 
 
 _PUBLIC_TOP = ("v", "mode", "stint", "remaining", "remaining_running", "delay_s", "track_name", "state",
-               "red_flag", "lap")
+               "red_flag", "lap", "grid")
 _CLASS_ROW = ("class", "class_pos", "class_gap_s", "class_interval_s", "class_lapped")
 _PUBLIC_ROW = ("pos", "entry", "number", "driver", "team", "color", "text_color", "laps",
                "stint_laps", "gap_s", "interval_s", "lapped", "status", "pit_stops",

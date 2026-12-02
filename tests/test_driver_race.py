@@ -3634,6 +3634,7 @@ def t_the_tower_and_the_public_page_show_the_grid_before_the_start():
     assert [r["quali_ms"] for r in snap["entries"]] == [118412, 119000, None, None], snap["entries"]
     assert [r["quali_ms"] for r in dr.public_view(snap)["entries"]] == [118412, 119000, None, None], \
         "the public page shows the same grid times"
+    assert dr.public_view(snap)["grid"] is True, "the public page reads the same grid gate as the tower"
     st = svc.standings()
     assert st["grid"] == svc.grid(), "the desks read the grid while the race waits"
 
@@ -3749,6 +3750,7 @@ def _counted_grid():
     _feed(svc, clock, "A", "a", -20.0, 6.0)
     svc.tick()
     assert svc.newest()["state"] == "racing"
+    assert dr.public_view(svc.newest())["grid"] is False, "the public page's grid gate closes with the count"
     return svc, clock, path, ctx
 
 

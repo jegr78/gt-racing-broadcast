@@ -468,9 +468,10 @@
     const quali = d.mode === "qualifying";
     const allowed = function (key) { return !hidden.has(key); };
     const rows = quali ? (d.qualifying || []) : (d.entries || []);
-    // The starting grid: the rows carry their qualifying time until the race counts.
-    const grid = !quali && rows.some(function (e) { return typeof e.quali_ms === "number"; });
-    const base = grid ? RACE.slice(0, 5).concat([["quali", "Quali"]], RACE.slice(5)) : quali ? QUALI : RACE;
+    // The relay's grid gate names the starting grid; the Quali column needs a time to show.
+    const grid = !quali && d.grid === true;
+    const timed = grid && rows.some(function (e) { return typeof e.quali_ms === "number"; });
+    const base = timed ? RACE.slice(0, 5).concat([["quali", "Quali"]], RACE.slice(5)) : quali ? QUALI : RACE;
     const cols = base.filter(function (c) { return allowed(c[0]); });
     const parts = [];
     if (quali) parts.push("Qualifying");
