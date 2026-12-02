@@ -10,6 +10,7 @@ sys.path.insert(0, os.path.join(ROOT, "src", "scripts"))
 import driver_ingest  # noqa: E402
 import brand_logos  # noqa: E402
 import driver_race  # noqa: E402
+import qualifying_result  # noqa: E402
 import driver_invite  # noqa: E402
 import timing_link  # noqa: E402
 import gt7_crypto  # noqa: E402
@@ -1887,9 +1888,15 @@ def t_both_desks_act_with_their_identity():
             "the new event reset stays on the tailnet"
         assert _req(port, f"/console/race-control/drivers/race/new-event?t={rc}", b"{}", hdr)[0] == 403
         assert "new_event" not in [r["action"] for r in _audit_of(srv)], "a refused new event changes nothing"
+        quali = qualifying_result.path_in(os.path.dirname(srv.race_svc._path))
+        written = qualifying_result.write(quali, "6e378b", "Q", [{"entry": "A", "best_ms": 90000}])
+        assert written
         st, text, _h = _req(port, "/drivers/race/new-event", b"{}", hdr)
         assert st == 200 and _json.loads(text)["ok"], (st, text)
         assert _audit_of(srv)[-1]["action"] == "new_event", "the tailnet starts a new event"
+        assert os.path.exists(quali), "a new race event keeps the qualifying result"
+        st, text, _h = _req(port, "/drivers/race/new-event", _json.dumps({"qualifying": True}).encode(), hdr)
+        assert st == 200 and not os.path.exists(quali), "a new qualifying event clears it on the relay"
         srv.race_svc.tick()
         st, text, _h = _req(port, f"/console/drivers/line?t={rc}")
         assert st == 200 and _json.loads(text)["points"], f"Race Control reads the line its map draws: {st}"

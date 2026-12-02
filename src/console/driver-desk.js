@@ -198,6 +198,12 @@
     return {text: e.lapped ? lappedText(e.lapped, e.gap_time_s) : (i ? secs(e.gap_s) : ""),
             lap: !!e.lapped};
   }
+  // The note over the qualifying table, with why the qualifying result is not saved.
+  function qualiRaceNote(r) {
+    var note = "Qualifying: the times are under Qualifying.";
+    if (r.quali_result_unsaved === "no_layout") note += " Qualifying result not saved: pick the track layout to save it.";
+    return note;
+  }
   // The race laps driven against the count, and GT7's lap of the lobby on air; in qualifying the segment.
   function lapText(r) {
     if (r.mode === "qualifying") {
@@ -1486,7 +1492,7 @@
       var quali = r.mode === "qualifying";
       raceTable.hidden = quali;
       qualiTable.hidden = !quali;
-      if (quali) { raceNote.textContent = "Qualifying: the times are under Qualifying."; renderQuali(r); }
+      if (quali) { raceNote.textContent = qualiRaceNote(r); renderQuali(r); }
     }
     function renderQuali(r) {
       var rows = [];

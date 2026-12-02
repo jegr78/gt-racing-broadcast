@@ -6533,6 +6533,16 @@ def _start_driver_invite(fresh, path=None, race_data=True):
         timing_link.create(timing)
 
 
+def _stopping_event_mode(alive):
+    """The mode of the event being stopped: the live relay's, else the one event start
+    stored in part.json; None when neither says."""
+    mode = _relay_schedule_mode() if alive else None
+    if mode is None:
+        stored = _read_on_air(_part_path()).get("mode")
+        mode = stored if stored in ("race", "qualifying") else None
+    return mode
+
+
 def _clear_qualifying_result():
     """Drop the last qualifying result, so no later race takes its grid from it."""
     import qualifying_result
@@ -6543,11 +6553,13 @@ def _clear_qualifying_result():
         print(f"qualifying result: not removed ({exc}).")
 
 
-def _relay_new_event():
+def _relay_new_event(qualifying=False):
     """Ask the running relay to drop the last event's race data and start a new
-    recording; returns what the output line says about it."""
+    recording, for a new `qualifying` event also the qualifying result; returns what
+    the output line says about it."""
     try:
-        reply = _relay_post_json(f"http://127.0.0.1:{_relay_port()}/drivers/race/new-event", {})
+        reply = _relay_post_json(f"http://127.0.0.1:{_relay_port()}/drivers/race/new-event",
+                                 {"qualifying": True} if qualifying else {})
         if reply.get("ok"):
             return "race data cleared and a new race recording"
         note = reply.get("error") or "refused"
@@ -7660,7 +7672,7 @@ def event_start(rest, _autojoin=True, _new_session=True):
             print("event: new event: new driver codes and timing link.")
         elif fresh:
             print("event: relay already running: new event: new driver codes and timing link, "
-                  + _relay_new_event() + ", a new report window starts here.")
+                  + _relay_new_event(mode == "qualifying") + ", a new report window starts here.")
         elif _new_session:
             print("event: mid-event start: driver codes and timing link kept.")
     except OSError as exc:
@@ -7762,7 +7774,8 @@ def event_stop(rest):
     now would resolve NO commentator names and drop the qualifying marker (both need
     the live relay), overwriting/re-sending a strictly worse report. So a stop with no
     live relay only ends the driver invite, the drivers' requests and the public timing
-    link, and nudges the relay's timing host. The good report stands."""
+    link, clears a race event's qualifying result (the mode from part.json) and nudges
+    the relay's timing host. The good report stands."""
     if _relay_is_alive():
         _refuse_live_relay_in_simulation()
     try:
@@ -7771,12 +7784,14 @@ def event_stop(rest):
         print(f"event files: not all removed ({exc}).")
     _nudge_relay_timing_host()         # the timing host's room ends with it
     if not _relay_is_alive():
+        if _stopping_event_mode(False) == "race":
+            _clear_qualifying_result()
         print("Event already stopped: nothing to do "
               "(the last-part auto-stop already ran the report + teardown; the "
               "existing report stands). Stop any lingering app with `racecast "
               "companion stop` / `racecast relay stop`.")
         return
-    if _relay_schedule_mode() == "race":   # read while the relay runs, like the report title
+    if _stopping_event_mode(True) == "race":   # read while the relay runs, like the report title
         _clear_qualifying_result()
     if "--no-report" not in rest:
         try:

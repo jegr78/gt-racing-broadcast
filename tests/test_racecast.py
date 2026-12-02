@@ -3675,12 +3675,17 @@ def t_a_fresh_race_event_keeps_the_qualifying_result():
         assert _start_until_relay([], runtime) is True, "the race event sets its grid from it"
 
 
-def _stop_with_mode(mode, runtime):
+def _stop_with_mode(mode, runtime, alive=True, stored=None):
+    """event_stop with the relay answering `mode`; `stored` is the mode event start put in part.json."""
     saved = (m.relay_stop, m.companion_stop, m.streams_stop, m._streams_static_dir,
              m._relay_is_alive, m._nudge_relay_timing_host, m._wait_timing_host_end,
-             m._discord_autoleave, m._driver_invite_path, m._relay_schedule_mode)
+             m._discord_autoleave, m._driver_invite_path, m._relay_schedule_mode, m._runtime_dir)
     asked = []
+    if stored:
+        with open(os.path.join(runtime, "part.json"), "w", encoding="utf-8") as fh:
+            json.dump({"index": 1, "live": False, "mode": stored}, fh)
     try:
+        m._runtime_dir = lambda: runtime
         m._driver_invite_path = lambda: os.path.join(runtime, "driver-invite.json")
         m._relay_schedule_mode = lambda: mode
         m._nudge_relay_timing_host = lambda: None
@@ -3689,15 +3694,43 @@ def _stop_with_mode(mode, runtime):
         m.companion_stop = lambda a: None
         m.streams_stop = lambda a: None
         m._streams_static_dir = lambda: "/nonexistent-streams-dir"
-        m._relay_is_alive = lambda: True
+        m._relay_is_alive = lambda: alive
         m._discord_autoleave = lambda: None
         with contextlib.redirect_stdout(io.StringIO()):
             m.event_stop(["--no-report"])
     finally:
         (m.relay_stop, m.companion_stop, m.streams_stop, m._streams_static_dir,
          m._relay_is_alive, m._nudge_relay_timing_host, m._wait_timing_host_end,
-         m._discord_autoleave, m._driver_invite_path, m._relay_schedule_mode) = saved
+         m._discord_autoleave, m._driver_invite_path, m._relay_schedule_mode, m._runtime_dir) = saved
     return asked
+
+
+def t_a_race_stop_without_the_relays_answer_clears_by_the_event_start_mode():
+    for alive, mode in ((False, None), (True, None)):
+        for stored, kept in (("race", False), ("qualifying", True), (None, True)):
+            with tempfile.TemporaryDirectory() as runtime:
+                written = qr.write(qr.path_in(runtime), "6e378b", "Q", QUALI_ROWS)
+                assert written
+                _stop_with_mode(mode, runtime, alive=alive, stored=stored)
+                got = os.path.exists(qr.path_in(runtime))
+                assert got == kept, f"relay alive={alive}, part.json mode {stored}: kept={got}"
+    with tempfile.TemporaryDirectory() as runtime:
+        written = qr.write(qr.path_in(runtime), "6e378b", "Q", QUALI_ROWS)
+        assert written
+        _stop_with_mode("qualifying", runtime, stored="race")
+        assert os.path.exists(qr.path_in(runtime)), "the live relay's answer wins over part.json"
+
+
+def t_a_qualifying_start_asks_the_running_relay_to_clear_the_result():
+    saved = m._relay_post_json
+    sent = []
+    try:
+        m._relay_post_json = lambda url, payload, timeout=3: sent.append(payload) or {"ok": True}
+        m._relay_new_event(qualifying=True)
+        m._relay_new_event()
+    finally:
+        m._relay_post_json = saved
+    assert sent == [{"qualifying": True}, {}], sent
 
 
 def t_a_race_event_stop_clears_the_qualifying_result():

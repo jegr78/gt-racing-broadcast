@@ -3304,9 +3304,21 @@ def t_in_the_hold_the_desks_gap_column_keeps_each_held_cars_frozen_gap():
 def _quali_service(ctx, pick_id="6e378b"):
     path = os.path.join(tempfile.mkdtemp(), "driver-race.json")
     dr.write_settings(path, {"formation": False})
-    svc = dr.Service(path, pick=lambda: {"id": pick_id}, trace_for=lambda _i: TRACE,
+    svc = dr.Service(path, pick=lambda: {"id": pick_id} if pick_id else None, trace_for=lambda _i: TRACE,
                      multi_lobby=lambda: False, clock=lambda: 0.0, context=lambda: ctx)
     return svc, qr.path_in(os.path.dirname(path))
+
+
+def _relay_log():
+    import logging
+    seen = []
+
+    class _H(logging.Handler):
+        def emit(self, record):
+            seen.append(record.getMessage())
+    h = _H()
+    logging.getLogger("racecast.relay").addHandler(h)
+    return seen, lambda: logging.getLogger("racecast.relay").removeHandler(h)
 
 
 def _counting_writes():
@@ -3340,7 +3352,7 @@ def t_qualifying_ticks_write_the_ranking_on_change():
         qr.write = real
 
 
-def t_a_ranking_without_a_lap_time_never_replaces_the_result():
+def t_a_ranking_without_a_lap_time_keeps_the_saved_times():
     ctx = {"roster": ROSTER, "stint": "Q", "mode": "qualifying", "segment": "Q", "connections": [
         {"entry": "A", "segment": "Q", "name": "Max", "latest": {"best_ms": -1}}]}
     svc, path = _quali_service(ctx)
@@ -3437,6 +3449,99 @@ def t_a_new_event_keeps_the_result_and_the_next_qualifying_tick_writes_again():
     ctx["mode"] = "qualifying"
     svc.tick()
     assert qr.read(path) is not None, "a switch back to qualifying writes the ranking"
+
+
+def _quali_ctx(best_ms=90500):
+    conns = [{"entry": "A", "segment": "Q", "name": "Max", "latest": {"best_ms": best_ms}}]
+    return conns, {"roster": ROSTER, "stint": "Q", "mode": "qualifying", "segment": "Q", "connections": conns}
+
+
+def t_a_new_qualifying_event_on_the_relay_clears_the_result():
+    _conns, ctx = _quali_ctx()
+    svc, path = _quali_service(ctx)
+    svc.tick()
+    svc.new_event()
+    assert qr.read(path) is not None, "a new race event keeps the qualifying result"
+    svc.new_event(qualifying=True)
+    assert qr.read(path) is None, "a new qualifying event clears it on the relay"
+
+
+def t_a_tick_in_the_gap_never_carries_the_old_ranking_into_the_new_qualifying():
+    conns, ctx = _quali_ctx()
+    svc, path = _quali_service(ctx)
+    svc.tick()
+    qr.clear(path)                                # the CLI's clear, before it reaches the relay
+    conns[0]["latest"] = {"best_ms": 90100}       # a sender still on the test session
+    svc.tick()
+    assert qr.read(path) is not None, "the old relay state writes in the gap"
+    conns[0]["live"] = False
+    svc.new_event(qualifying=True)
+    svc.tick()
+    assert qr.read(path) is None, f"the relay's own clear removes what the gap wrote: {qr.read(path)}"
+
+
+def t_a_snapshot_from_before_a_new_event_is_never_written():
+    _conns, ctx = _quali_ctx()
+    svc, path = _quali_service(ctx)
+    svc.tick()
+    snap, epoch = svc.newest(), svc._event_epoch
+    qr.clear(path)
+    svc.new_event(qualifying=True)
+    svc._keep_quali_result(snap, "Q", epoch, frozenset())
+    assert qr.read(path) is None, "a tick that took its snapshot before the new event writes nothing"
+    svc._keep_quali_result(snap, "Q", svc._event_epoch, frozenset())
+    assert qr.read(path) is not None, "the same snapshot under the current event is written"
+
+
+def t_qualifying_without_a_layout_saves_nothing_and_says_so():
+    _conns, ctx = _quali_ctx()
+    svc, path = _quali_service(ctx, pick_id=None)
+    seen, done = _relay_log()
+    try:
+        svc.tick()
+        svc.tick()
+    finally:
+        done()
+    assert not os.path.exists(path), "no layout: nothing is stored"
+    notes = [m for m in seen if "no layout picked" in m]
+    assert len(notes) == 1, f"logged once: {seen}"
+    assert svc.standings()["quali_result_unsaved"] == "no_layout", "the desk shows why"
+    svc.new_event()
+    seen, done = _relay_log()
+    try:
+        svc.tick()
+    finally:
+        done()
+    assert [m for m in seen if "no layout picked" in m], "a new event logs it again"
+    race, _p = _quali_service({"roster": ROSTER, "stint": 1, "mode": "race"}, pick_id=None)
+    assert race.standings()["quali_result_unsaved"] is None, "a race has nothing to save"
+    picked, _p = _quali_service(ctx)
+    picked.tick()
+    assert picked.standings()["quali_result_unsaved"] is None
+
+
+def t_a_refused_result_write_is_logged_once():
+    _conns, ctx = _quali_ctx()
+    ctx["stint"] = ctx["segment"] = "Q" * (dr.MAX_ENTRY + 1)
+    ctx["connections"][0]["segment"] = None
+    svc, path = _quali_service(ctx)
+    seen, done = _relay_log()
+    try:
+        svc.tick()
+        ctx["connections"][0]["latest"] = {"best_ms": 90000}
+        svc.tick()
+    finally:
+        done()
+    assert not os.path.exists(path)
+    assert len([m for m in seen if "qualifying result not saved" in m]) == 1, seen
+
+
+def t_the_live_rows_carry_the_best_lap_once():
+    svc, _clock, _path = _dash_service({"roster": ROSTER, "stint": 1, "mode": "race"})
+    svc.update({"entry": "A", "conn": "a", "name": "Max"}, _sample(0.1, 5, 1))
+    svc.tick()
+    rows = svc.live()["entries"]
+    assert rows and all("best_ms" in r and "best_lap_ms" not in r for r in rows), rows
 
 if __name__ == "__main__":
     for name, fn in sorted(globals().items()):

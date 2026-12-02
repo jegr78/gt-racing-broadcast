@@ -36,22 +36,27 @@ def t_the_result_round_trips_and_rejects_garbage():
                    "rows": [dict(r, segment="Q" if r["best_ms"] else None) for r in ROWS]}, doc
     with open(path, encoding="utf-8") as fh:
         good = json.load(fh)
-    for bad in ({"segments": {"Q": {"": -1}}}, {"segments": {"Q": {"A": 0}}},
-                {"segments": {"Q": {"A": True}}}, {"segments": {"Q": {"A": 9.5}}},
-                {"segments": {"Q": {"A": driver_race.MAX_LAP_MS}}},
-                {"segments": {"Q": {"x" * (driver_race.MAX_ENTRY + 1): 1}}},
-                {"segments": {"x" * (driver_race.MAX_ENTRY + 1): {"A": 1}}},
-                {"segments": {"Q": ["A"]}}, {"segments": "A"}, {"segments": None},
-                {"v": 2}, {"pick": ""}, {"pick": 7}, {"segment": 3}, {"at": "now"}, {"at": float("inf")},
-                {"segments": {f"S{i}": {"A": 1} for i in range(qr.MAX_SEGMENTS + 1)}},
-                {"segments": {"Q": {f"E{i}": 1 for i in range(driver_race.MAX_QUALI + 1)}}}):
+    def segs(segments):
+        return {"picks": {"6e378b": segments}}
+    for bad in (segs({"Q": {"": -1}}), segs({"Q": {"A": 0}}), segs({"Q": {"A": True}}), segs({"Q": {"A": 9.5}}),
+                segs({"Q": {"A": driver_race.MAX_LAP_MS}}),
+                segs({"Q": {"x" * (driver_race.MAX_ENTRY + 1): 1}}),
+                segs({"x" * (driver_race.MAX_ENTRY + 1): {"A": 1}}),
+                segs({"Q": ["A"]}), segs("A"), segs(None), {"picks": None}, {"picks": {"": {"Q": {"A": 1}}}},
+                {"v": 2}, {"pick": ""}, {"pick": 7}, {"pick": "absent"}, {"segment": 3}, {"at": "now"},
+                {"at": float("inf")}, {"at": 10 ** 400},
+                segs({f"S{i}": {"A": 1} for i in range(qr.MAX_SEGMENTS + 1)}),
+                segs({"Q": {f"E{i}": 1 for i in range(driver_race.MAX_QUALI + 1)}}),
+                {"picks": {f"p{i}": {"Q": {"A": 1}} for i in range(qr.MAX_PICKS + 1)}}):
         with open(path, "w", encoding="utf-8") as fh:
             json.dump(good, fh)
         _corrupt(path, **bad)
-        assert qr.read(path) is None, f"a damaged result is no result: {bad}"
-    with open(path, "w", encoding="utf-8") as fh:
-        fh.write("{not json")
-    assert qr.read(path) is None, "a broken file is no result"
+        assert qr.read(path) is None, f"a damaged result is no result: {str(bad)[:80]}"
+    for text, what in (("{not json", "a broken file"), ("[" * 100000 + "]" * 100000, "a file nested too deep"),
+                       ('{"v": 1}' + " " * qr.MAX_BYTES, "a file over the size cap")):
+        with open(path, "w", encoding="utf-8") as fh:
+            fh.write(text)
+        assert qr.read(path) is None, f"{what} is no result"
 
 
 def t_a_result_without_a_segment_reads_back():
@@ -94,14 +99,31 @@ def t_a_partial_ranking_keeps_the_cars_it_lacks():
         f"Race Control's deletion and corrected time replace the saved ones: {_rows(path)}"
 
 
-def t_another_layout_starts_the_result_over():
+def t_a_wrong_layout_never_deletes_another_layouts_times():
     path = _path()
-    written = qr.write(path, "6e378b", "Q1", [{"entry": "A", "best_ms": 90100}])
-    assert written
-    written = qr.write(path, "a1b2c3", "Q1", [{"entry": "B", "best_ms": 95000}])
-    assert written
-    assert qr.read(path)["pick"] == "a1b2c3" and _rows(path) == [("B", 95000, "Q1")], \
-        "times on another layout do not compare"
+    for pick, segment, entry in (("6e378b", "Q1", "A"), ("a1b2c3", "Q2", "C"), ("6e378b", "Q2", "B")):
+        written = qr.write(path, pick, segment, [{"entry": entry, "best_ms": 90000 + ord(entry)}])
+        assert written
+    good = [(r["entry"], r["segment"]) for r in qr.read(path, "6e378b")["rows"]]
+    assert good == [("A", "Q1"), ("B", "Q2")], f"a misclicked layout keeps the right one's times: {good}"
+    wrong = qr.read(path, "a1b2c3")
+    assert [r["entry"] for r in wrong["rows"]] == ["C"] and wrong["pick"] == "a1b2c3", \
+        "times on another layout do not compare: each layout keeps its own"
+    assert qr.read(path)["pick"] == "6e378b", "without a pick, the layout written last"
+    assert qr.read(path, "ffffff") is None, "a layout without times has no result"
+
+
+def t_the_oldest_layout_makes_room_and_the_largest_result_fits():
+    path = _path()
+    rows = [{"entry": "x" * (driver_race.MAX_ENTRY - 3) + f"{i:03}", "best_ms": driver_race.MAX_LAP_MS - 1 - i}
+            for i in range(driver_race.MAX_QUALI)]
+    for p in range(qr.MAX_PICKS + 1):
+        for s in range(qr.MAX_SEGMENTS):
+            written = qr.write(path, f"pick{p}", f"S{s:02}" + "y" * (driver_race.MAX_ENTRY - 3), rows)
+            assert written, (p, s)
+    assert qr.read(path, "pick0") is None and qr.read(path, f"pick{qr.MAX_PICKS}") is not None, \
+        "the layout written longest ago makes room"
+    assert os.path.getsize(path) <= qr.MAX_BYTES, "the largest result stays under the size cap"
 
 
 def t_write_refuses_what_read_would_reject():
@@ -110,8 +132,8 @@ def t_write_refuses_what_read_would_reject():
     assert written
     for pick, rows in (("6e378b", [{"entry": "", "best_ms": 1}]), ("", ROWS), (None, ROWS),
                        ("6e378b", [{"entry": "A", "best_ms": 1}] * 2)):
-        written = qr.write(path, pick, "Q", rows) is False, (pick, rows)
-        assert written
+        written = qr.write(path, pick, "Q", rows)
+        assert written is False, (pick, rows)
     assert [{k: r[k] for k in ("entry", "best_ms")} for r in qr.read(path)["rows"]] == ROWS, \
         "a refused write leaves the last result"
 

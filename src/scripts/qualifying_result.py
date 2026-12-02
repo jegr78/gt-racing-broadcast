@@ -1,8 +1,10 @@
 """The qualifying result of the last qualifying event: each entry's best lap across
-the event's segments, with the layout pick. The relay merges each segment's ranking in
+the event's segments, kept per layout pick. The relay merges each segment's ranking in
 while it runs in qualifying mode; the result outlives the qualifying event's stop and
-the race event's fresh start, so the race can take its grid from it. A fresh
-qualifying event and the race event's stop clear it. Stdlib only."""
+the race event's fresh start, so the race can take its grid from the times on its
+layout. A fresh qualifying event and the race event's stop clear it. A schedule without
+stint labels gives every segment the same name, so its segments share one set of
+times. Stdlib only."""
 import json
 import math
 import os
@@ -16,6 +18,8 @@ MAX_QUALI = 200
 MAX_ENTRY = 120
 MAX_LAP_MS = 3_600_000
 MAX_SEGMENTS = 20
+MAX_PICKS = 5
+MAX_BYTES = 4_000_000   # the largest result in plain ASCII stays under 3 MB
 
 
 def path_in(runtime_dir):
@@ -83,16 +87,21 @@ def _merged(segments):
 
 
 def write(path, pick_id, segment, rows, now=None, deleted=()):
-    """Merge one segment's ranking `rows` into the result. A row with a time replaces
-    that entry's time in the segment; a row without one keeps a saved time unless the
-    entry is in `deleted`; an entry the rows lack keeps what it had. A result of another
-    pick starts over. False, writing nothing, when the pick, the segment or a row would
-    not read back."""
+    """Merge one segment's ranking `rows` into the result of layout `pick_id`. A row
+    with a time replaces that entry's time in the segment; a row without one keeps a
+    saved time unless the entry is in `deleted`; an entry the rows lack keeps what it
+    had. Other layouts keep their times; beyond MAX_PICKS the one written longest ago
+    goes. False, writing nothing, when the pick, the segment or a row would not read
+    back, or the result would outgrow its caps."""
     rows = _rows(rows[:MAX_QUALI]) if isinstance(rows, list) else None
     if rows is None or not _text(pick_id) or not (segment is None or _text(segment)):
         return False
-    saved = read(path)
-    segments = saved["segments"] if saved and saved["pick"] == pick_id else {}
+    saved = _load(path)
+    picks = saved[3] if saved else {}
+    segments = picks.pop(pick_id, {})
+    picks[pick_id] = segments                  # the layout written last goes last
+    while len(picks) > MAX_PICKS:
+        picks.pop(next(iter(picks)))
     key = _segment(segment)
     if key not in segments and len(segments) >= MAX_SEGMENTS:
         return False
@@ -104,14 +113,16 @@ def write(path, pick_id, segment, rows, now=None, deleted=()):
         known.add(entry)
         if ms is not None or entry in deleted or entry not in times:
             times[entry] = ms
-    doc = {"v": 1, "pick": pick_id, "segment": segment,
-           "at": time.time() if now is None else now, "segments": segments}
+    data = json.dumps({"v": 1, "pick": pick_id, "segment": segment,
+                       "at": time.time() if now is None else now, "picks": picks}).encode("utf-8")
+    if len(data) > MAX_BYTES:
+        return False
     folder = os.path.dirname(os.path.abspath(path))
     os.makedirs(folder, exist_ok=True)
     fd, tmp = tempfile.mkstemp(dir=folder, prefix=".qualifying-result-", suffix=".tmp")
     try:
-        with os.fdopen(fd, "w", encoding="utf-8") as fh:
-            json.dump(doc, fh)
+        with os.fdopen(fd, "wb") as fh:
+            fh.write(data)
         atomic_replace.replace(tmp, path)
     finally:
         if os.path.exists(tmp):
@@ -119,30 +130,53 @@ def write(path, pick_id, segment, rows, now=None, deleted=()):
     return True
 
 
-def read(path):
-    """The validated result {v, pick, segment, at, segments, rows}: `rows` is
-    [{entry, best_ms, segment}] in ranking order, each entry's best over the segments,
-    `segment` the one it was driven in. None for a missing or invalid file."""
+def _load(path):
+    """(pick written last, its segment, at, {pick: segments}) validated, or None."""
     try:
+        if os.path.getsize(path) > MAX_BYTES:
+            return None
         with open(path, encoding="utf-8") as fh:
             doc = json.load(fh)
-    except (OSError, ValueError):
+        return _checked(doc)
+    except (OSError, ValueError, RecursionError, OverflowError):
         return None
+
+
+def _checked(doc):
     if not isinstance(doc, dict) or doc.get("v") != 1 or not _text(doc.get("pick")):
         return None
     segment, at = doc.get("segment"), doc.get("at")
     if not (segment is None or _text(segment)):
         return None
-    if not isinstance(at, (int, float)) or isinstance(at, bool) or not math.isfinite(at):
+    if not (type(at) is float or type(at) is int) or not math.isfinite(at):
         return None
-    segments = _segments(doc.get("segments"))
-    if segments is None:
+    raw = doc.get("picks")
+    if not isinstance(raw, dict) or len(raw) > MAX_PICKS or doc["pick"] not in raw:
         return None
-    rows = _merged(segments)
-    if len(rows) > MAX_QUALI:
+    picks = {}
+    for pick, segments in raw.items():
+        segments = _segments(segments) if _text(pick) else None
+        if segments is None or len(_merged(segments)) > MAX_QUALI:
+            return None
+        picks[pick] = segments
+    return doc["pick"], segment, at, picks
+
+
+def read(path, pick_id=None):
+    """The validated result of layout `pick_id`, by default the layout written last:
+    {v, pick, segment, at, segments, rows}. `rows` is [{entry, best_ms, segment}] in
+    ranking order, each entry's best over the segments, `segment` the one it was driven
+    in; the top `segment` is the one last written, None for another layout. None for a
+    missing or invalid file or a layout without times."""
+    saved = _load(path)
+    if saved is None:
         return None
-    return {"v": 1, "pick": doc["pick"], "segment": segment, "at": at,
-            "segments": segments, "rows": rows}
+    last, segment, at, picks = saved
+    pick = last if pick_id is None else pick_id
+    if pick not in picks:
+        return None
+    return {"v": 1, "pick": pick, "segment": segment if pick == last else None, "at": at,
+            "segments": picks[pick], "rows": _merged(picks[pick])}
 
 
 def clear(path):

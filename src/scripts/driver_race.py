@@ -703,8 +703,13 @@ class Service:
         self._lobby_counts = {}
         self._final_on_air = False  # endurance: the last schedule row is on air
         self._quali_seen = {}      # (pick, segment) -> {entry: (best ms, driver, last ms, changed at)}
-        self._quali_written = None  # (pick, segment, ranking) last written to the qualifying result
+        self._quali_written = None  # (pick, segment, ranking, deleted) last written to the qualifying result
         self._quali_failing = False
+        self._quali_refused = False
+        self._quali_unsaved = None  # why the qualifying result is not saved: "no_layout"
+        self._quali_no_layout_logged = False
+        self._quali_deleted = frozenset()   # Race Control's deleted times in the segment on air
+        self._quali_file_lock = threading.Lock()   # orders result writes against a new event's clear
         self._requests = lambda: ()
         self._start_armed = False   # Race start pressed, the first counting snapshot not yet seen
         self._start_due = False
@@ -1001,10 +1006,12 @@ class Service:
         path = _actions_path_for(self._path)
         seen = self._quali_seen.setdefault((pick.get("id"), _segment_key(ctx.get("segment"))), {})
         known = _saved_quali_gt7(path, ctx.get("segment"))
+        overrides = _saved_quali(path, ctx.get("segment"))
+        self._quali_deleted = frozenset(e for e, ms in overrides.items() if ms is None)
         rows = qualifying(
             ctx.get("connections") or [], ctx.get("segment"), roster,
             min_ms=0 if race.length is None else int(race.min_lap_s() * 1000),
-            overrides=_saved_quali(path, ctx.get("segment")), seen=seen,
+            overrides=overrides, seen=seen,
             laps=_saved_quali_laps(path, ctx.get("segment")), now=self._wall(), known=known,
             in_area=race.in_area)
         self._keep_gt7_laps(seen, known, _segment_key(ctx.get("segment")))
@@ -1109,38 +1116,52 @@ class Service:
             rec = self._rec
             generation = rec.generation if rec is not None else None
             epoch = self._event_epoch
-        self._keep_quali_result(snap, ctx.get("segment"))
+            deleted = self._quali_deleted
+        self._keep_quali_result(snap, ctx.get("segment"), epoch, deleted)
         if recording:
             self._mark_dc(standings["entries"])
             self._wall_red(standings)
             self._observe(standings, snap.get("classes"), generation=generation, epoch=epoch)
         self.save_fastest()
 
-    def _keep_quali_result(self, snap, segment):
-        """Merge the qualifying ranking on air into the qualifying result when it changed,
-        with Race Control's deleted times."""
+    def _keep_quali_result(self, snap, segment, epoch, deleted):
+        """Merge the qualifying ranking of `snap` into the qualifying result when it
+        changed, with Race Control's `deleted` times; a snapshot taken before a new event
+        (`epoch`) is never written. Without a layout pick nothing is stored."""
         if snap.get("mode") != "qualifying":
-            self._quali_written = None
+            self._quali_written = self._quali_unsaved = None
             return
-        deleted = frozenset(e for e, ms in _saved_quali(_actions_path_for(self._path), segment).items()
-                            if ms is None)
+        pick = snap.get("track")
+        if not isinstance(pick, str) or not pick:
+            self._quali_unsaved = "no_layout"
+            if not self._quali_no_layout_logged:
+                self._quali_no_layout_logged = True
+                LOG.warning("qualifying result not saved: no layout picked")
+            return
+        self._quali_unsaved = None
         segment = segment if isinstance(segment, str) and segment else None
         rows = [{"entry": r["entry"], "best_ms": r["best_ms"]} for r in snap.get("qualifying") or []]
-        key = (snap.get("track"), segment, rows, deleted)
+        key = (pick, segment, rows, deleted)
         if key == self._quali_written or not rows:
             return
         path = qualifying_result.path_in(os.path.dirname(os.path.abspath(self._path)))
-        try:
-            written = qualifying_result.write(path, snap.get("track"), segment, rows,
-                                              now=self._wall(), deleted=deleted)
-            self._quali_failing = False
-        except OSError as e:
-            written = False
-            if not self._quali_failing:
-                self._quali_failing = True
-                LOG.warning("qualifying result not written: %s", e)
-        if written:
-            self._quali_written = key
+        with self._quali_file_lock:
+            if epoch != self._event_epoch:
+                return
+            try:
+                written = qualifying_result.write(path, pick, segment, rows, now=self._wall(), deleted=deleted)
+                self._quali_failing = False
+            except OSError as e:
+                written = None
+                if not self._quali_failing:
+                    self._quali_failing = True
+                    LOG.warning("qualifying result not written: %s", e)
+            if written:
+                self._quali_written, self._quali_refused = key, False
+            elif written is False and not self._quali_refused:
+                self._quali_refused = True
+                LOG.warning("qualifying result not saved: a segment name, an entry or the file size "
+                            "is over its cap")
 
     def open_recording(self):
         """Open the recording off the tick path, in race mode only; a failure backs off."""
@@ -1377,7 +1398,8 @@ class Service:
                    lap_classes=sorted(named, key=str.lower) if len(named) >= 2 else [],
                    league=read_league(self._league), last_action=self._last_action,
                    start_armed=self._start_armed, race_started=self._race_started,
-                   start_unlock=self._unlock, start_timer=self._start_timer)
+                   start_unlock=self._unlock, start_timer=self._start_timer,
+                   quali_result_unsaved=self._quali_unsaved if ctx.get("mode") == "qualifying" else None)
         return out
 
     def newest(self):
@@ -1397,7 +1419,8 @@ class Service:
             best = self._current().best_laps()
             fastest = self._race.fastest
         held = bool(snap.get("red_flag"))          # the order only under the red flag, here too
-        return dict(snap, entries=[dict(r, best_ms=None if held and not r.get("finished")
+        return dict(snap, entries=[dict({k: v for k, v in r.items() if k != "best_lap_ms"},
+                                        best_ms=None if held and not r.get("finished")
                                         else _best_lap(best, fastest, r["entry"]))
                                    for r in snap.get("entries") or ()])
 
@@ -1906,24 +1929,31 @@ class Service:
             self._current().finish(self._clock())
             self._log(who, "finish")
 
-    def new_event(self, who="tailnet"):
+    def new_event(self, who="tailnet", qualifying=False):
         """A new event while the relay runs: drop every action and the fastest lap like
         `clear_actions`, start the race over and close the recording, so the next one
-        opens a new file."""
+        opens a new file. A new `qualifying` event also clears the qualifying result."""
         with self._lock:
-            self._log(who, "new_event")
+            self._log(who, "new_event", **({"qualifying": True} if qualifying else {}))
             with self._rec_lock:   # no recorder can reopen the old pointer in between
                 rec, self._rec = self._rec, None
                 if self._recording_dir:
                     race_recording.rotate(self._recording_dir)
-            self._event_epoch += 1
+            with self._quali_file_lock:   # no result write of the old event lands after this
+                self._event_epoch += 1
+                if qualifying:
+                    try:
+                        qualifying_result.clear(qualifying_result.path_in(
+                            os.path.dirname(os.path.abspath(self._path))))
+                    except OSError as e:
+                        LOG.warning("qualifying result not cleared: %s", e)
+                self._quali_written, self._quali_refused = None, False
+                self._quali_seen, self._quali_no_layout_logged = {}, False
             self._snapshots.clear()
             self._start_armed, self._start_due, self._race_started = False, False, False
             self._start_gen += 1
             self._unlock, self._start_timer = None, True
             clear_actions(os.path.dirname(_actions_path_for(self._path)))
-            self._quali_written = None   # a fresh qualifying event cleared the result
-            self._quali_seen = {}
             self._final_lobby_laps, self._final_on_air = None, False
             self._race = self._build(self._pick()["id"] if self._pick() else None)
         if rec is not None:   # outside the locks: a flush can take seconds

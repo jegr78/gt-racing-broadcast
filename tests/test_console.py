@@ -452,6 +452,14 @@ def _desk_fn(name, call):
     return _js_fn(os.path.join(ROOT, "src", "console", "driver-desk.js"), name, call)
 
 
+def t_the_desk_warns_that_the_qualifying_result_waits_for_a_layout():
+    got = _desk_fn("qualiRaceNote", "[qualiRaceNote({quali_result_unsaved: 'no_layout'}), qualiRaceNote({})]")
+    if got is None:
+        return
+    assert "not saved" in got[0] and "layout" in got[0], got[0]
+    assert "not saved" not in got[1] and "Qualifying" in got[1], got[1]
+
+
 def t_the_desk_lists_waiting_requests_first_and_hides_rejected_ones():
     reqs = [{"conn": "a", "status": "approved", "ts": 1}, {"conn": "b", "status": "rejected", "ts": 2},
             {"conn": "c", "status": "pending", "ts": 4}, {"conn": "d", "status": "pending", "ts": 3}]

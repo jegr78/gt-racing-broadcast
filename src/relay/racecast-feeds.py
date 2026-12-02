@@ -15990,7 +15990,8 @@ def make_handler(relay, panel_path=None, hud_source=None, hud_path=None, assets_
                         return self._send({"ok": True, "race": driver_race_svc.standings()})
                     commands = {"final-lap": driver_race_svc.final_lap,
                                 "finish": driver_race_svc.finish, "reset": driver_race_svc.reset,
-                                "new-event": driver_race_svc.new_event}
+                                "new-event": lambda w: driver_race_svc.new_event(
+                                    w, qualifying=body.get("qualifying") is True)}
                     if action in commands:
                         before = driver_race_svc.standings()["state"] if action == "final-lap" else None
                         commands[action](who)
