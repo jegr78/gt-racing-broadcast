@@ -3493,6 +3493,41 @@ def t_a_snapshot_from_before_a_new_event_is_never_written():
     assert qr.read(path) is not None, "the same snapshot under the current event is written"
 
 
+
+def t_a_tick_whose_context_predates_a_new_event_writes_nothing():
+    _conns, ctx = _quali_ctx()
+    svc = None
+    race_in = []
+
+    def context():
+        if race_in:
+            race_in.pop()
+            svc.new_event(qualifying=True)      # lands while this tick still holds the old connections
+        return ctx
+    path = os.path.join(tempfile.mkdtemp(), "driver-race.json")
+    dr.write_settings(path, {"formation": False})
+    svc = dr.Service(path, pick=lambda: {"id": "6e378b"}, trace_for=lambda _i: TRACE,
+                     multi_lobby=lambda: False, clock=lambda: 0.0, context=context)
+    result = qr.path_in(os.path.dirname(path))
+    svc.tick()
+    race_in.append(True)
+    svc.tick()
+    assert qr.read(result) is None, "a snapshot of the old connections never lands in the new event's result"
+
+
+def t_a_stale_tick_never_logs_the_missing_layout_into_the_new_event():
+    _conns, ctx = _quali_ctx()
+    svc, _path = _quali_service(ctx, pick_id=None)
+    svc.tick()
+    snap, epoch = svc.newest(), svc._event_epoch
+    svc.new_event()
+    seen, done = _relay_log()
+    try:
+        svc._keep_quali_result(snap, "Q", epoch, frozenset())
+    finally:
+        done()
+    assert not [m for m in seen if "no layout picked" in m], f"the old event's tick says nothing: {seen}"
+
 def t_qualifying_without_a_layout_saves_nothing_and_says_so():
     _conns, ctx = _quali_ctx()
     svc, path = _quali_service(ctx, pick_id=None)

@@ -886,6 +886,20 @@ def _write_part_reset(index, mode="race"):
         print("note: could not reset part.json ({}). Continuing.".format(exc))
 
 
+def _write_part_mode(mode):
+    """Record a fresh event's mode in part.json beside a running relay's live pointer,
+    which stays as it is; `event stop` reads it when the relay cannot answer. Best-effort."""
+    path = _part_path()
+    doc = _read_on_air(path)
+    doc["mode"] = mode
+    try:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w", encoding="utf-8") as fh:
+            json.dump(doc, fh)
+    except OSError as exc:
+        print("note: could not record the event mode in part.json ({}). Continuing.".format(exc))
+
+
 def _relay_log_path():
     return os.path.join(_running_relay_dir(), "logs", "relay.console.log")
 
@@ -7661,6 +7675,8 @@ def event_start(rest, _autojoin=True, _new_session=True):
         _clear_qualifying_result()
     if not relay_was_running:   # a running relay owns the live pointer
         _write_part_reset(part, mode)
+    elif fresh:
+        _write_part_mode(mode)
     try:
         # Start event again on a running event (OBS or Companion back up) keeps the
         # drivers' codes; only a new event gets a new link.

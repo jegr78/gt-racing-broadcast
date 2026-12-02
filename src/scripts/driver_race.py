@@ -1139,6 +1139,7 @@ class Service:
 
     def tick(self):
         """Take a dashboard snapshot (the relay calls this every SNAPSHOT_EVERY_S)."""
+        quali_epoch = self._event_epoch    # the connections read next may predate a new event
         ctx = self._context()
         self._settings()
         with self._lock:
@@ -1154,7 +1155,7 @@ class Service:
             generation = rec.generation if rec is not None else None
             epoch = self._event_epoch
             deleted = self._quali_deleted
-        self._keep_quali_result(snap, ctx.get("segment"), epoch, deleted)
+        self._keep_quali_result(snap, ctx.get("segment"), quali_epoch, deleted)
         if recording:
             self._mark_dc(standings["entries"])
             self._wall_red(standings)
@@ -1163,27 +1164,27 @@ class Service:
 
     def _keep_quali_result(self, snap, segment, epoch, deleted):
         """Merge the qualifying ranking of `snap` into the qualifying result when it
-        changed, with Race Control's `deleted` times; a snapshot taken before a new event
-        (`epoch`) is never written. Without a layout pick nothing is stored."""
-        if snap.get("mode") != "qualifying":
-            self._quali_written = self._quali_unsaved = None
-            return
-        pick = snap.get("track")
-        if not isinstance(pick, str) or not pick:
-            self._quali_unsaved = "no_layout"
-            if not self._quali_no_layout_logged:
-                self._quali_no_layout_logged = True
-                LOG.warning("qualifying result not saved: no layout picked")
-            return
-        self._quali_unsaved = None
+        changed, with Race Control's `deleted` times; a snapshot from before a new event
+        (`epoch`) changes nothing. Without a layout pick nothing is stored."""
         segment = segment if isinstance(segment, str) and segment else None
         rows = [{"entry": r["entry"], "best_ms": r["best_ms"]} for r in snap.get("qualifying") or []]
+        pick = snap.get("track")
         key = (pick, segment, rows, deleted)
-        if key == self._quali_written or not rows:
-            return
         path = qualifying_result.path_in(os.path.dirname(os.path.abspath(self._path)))
         with self._quali_file_lock:
             if epoch != self._event_epoch:
+                return
+            if snap.get("mode") != "qualifying":
+                self._quali_written = self._quali_unsaved = None
+                return
+            if not isinstance(pick, str) or not pick:
+                self._quali_unsaved = "no_layout"
+                if not self._quali_no_layout_logged:
+                    self._quali_no_layout_logged = True
+                    LOG.warning("qualifying result not saved: no layout picked")
+                return
+            self._quali_unsaved = None
+            if key == self._quali_written or not rows:
                 return
             try:
                 written = qualifying_result.write(path, pick, segment, rows, now=self._wall(), deleted=deleted)

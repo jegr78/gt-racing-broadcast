@@ -3867,6 +3867,51 @@ def t_event_start_aligns_a_running_relay_with_the_requested_mode():
     assert all(u.endswith("/drivers/race/new-event") for u in urls), f"only the stubbed new-event call: {urls}"
 
 
+
+def t_a_start_on_a_running_relay_records_its_mode_for_a_dead_relay_stop():
+    class _Reached(Exception):
+        pass
+    ev = m._event_modules()[0]
+    saved = (m._event_gate_results, m._tailscale_connect, ev.app_running, m._runtime_dir,
+             m._sync_live_telemetry_record, m.relay_start, m._wait_for_obs_ready,
+             m._driver_invite_path, m._align_running_relay_mode, m._relay_post_json)
+    restore = _stub_relay_signals((4242,), 4242, True, "demo", "demo")
+    with tempfile.TemporaryDirectory() as tmp:
+        with open(os.path.join(tmp, "part.json"), "w", encoding="utf-8") as fh:
+            json.dump({"index": 3, "live": True, "mode": "race"}, fh)     # the last event's race
+        try:
+            m._driver_invite_path = lambda: os.path.join(tmp, "driver-invite.json")
+            m._event_gate_results = lambda e, p: []
+            m._tailscale_connect = lambda e: "ok"
+            ev.app_running = lambda app, platform=None: True
+            m._runtime_dir = lambda: tmp
+            m._sync_live_telemetry_record = lambda: None
+            m._wait_for_obs_ready = lambda timeout=0, early=False: False
+            m.relay_start = lambda _rest: None
+            m._relay_post_json = lambda *a, **k: {"ok": True}
+
+            def _align(mode, **kw):
+                raise _Reached()
+            m._align_running_relay_mode = _align
+            try:
+                with contextlib.redirect_stdout(io.StringIO()):
+                    m.event_start(["--qualifying"])
+            except _Reached:
+                pass  # stopped at the mode alignment, after part.json
+        finally:
+            restore()
+            (m._event_gate_results, m._tailscale_connect, ev.app_running, m._runtime_dir,
+             m._sync_live_telemetry_record, m.relay_start, m._wait_for_obs_ready,
+             m._driver_invite_path, m._align_running_relay_mode, m._relay_post_json) = saved
+        with open(os.path.join(tmp, "part.json"), encoding="utf-8") as fh:
+            part = json.load(fh)
+        assert part == {"index": 3, "live": True, "mode": "qualifying"}, \
+            f"only the mode changes, the running relay keeps its live pointer: {part}"
+        written = qr.write(qr.path_in(tmp), "6e378b", "Q", QUALI_ROWS)
+        assert written
+        _stop_with_mode(None, tmp, alive=False)
+        assert os.path.exists(qr.path_in(tmp)), "a dead relay's qualifying stop keeps the result"
+
 def t_event_start_and_stop_drive_the_invite():
     class _Reached(Exception):
         pass
