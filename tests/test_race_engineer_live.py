@@ -47,36 +47,6 @@ def t_confirmed_matches_offline_and_provisional_stays_observed():
             shifts = snap['shifts']
             assert shifts['lap'] == snap['current']['lap'] and shifts['reference']['kind'] == 'unavailable', \
                 'without a cached vehicle source the desk names no shift target'
-            assert snap['fuel_avg_laps'] == 0 and snap['fuel_avg_l'] is None, 'zero-use laps are no fuel measurement'
-            assert snap['lap_avg_s'] is not None and snap['lap_avg_s'] > 0
-
-
-def t_average_fuel_counts_first_and_pit_laps_by_their_burn():
-    """Producer decision: avg fuel from the first completed lap on, pit laps included.
-    A lap's use is its burned fuel (refuel does not cancel it); legacy rows fall back to
-    fuel_used_l."""
-    def lap(n, burn=None, used=None, sid='A', state='confirmed', eligible=False):
-        return {'lap': n, 'session_id': sid, 'state': state, 'comparison_eligible': eligible,
-                'fuel_burn_l': burn, 'fuel_used_l': used}
-    rows = [lap(0, 0.4, 0.4, state='unconfirmed'),           # out lap: no official time
-            lap(1, 3.0, 3.0),                                 # first lap, not comparable
-            lap(2, 3.2, -6.8),                                # pit lap with a refuel
-            lap(3, None, 2.8, eligible=True),                 # legacy row without burn
-            lap(4, 9.0, 9.0, sid='B'), lap(5, 0.0, 0.0)]
-    assert live.fuel_average(rows, 'A') == (3.0, 3)
-    assert live.fuel_average(rows, None) == (None, 0)
-
-
-def t_average_lap_time_uses_completed_eligible_laps_of_the_live_session():
-    def lap(n, t, sid='A', state='confirmed', eligible=True):
-        return {'lap': n, 'session_id': sid, 'state': state, 'comparison_eligible': eligible, 'time_s': t}
-    rows = [lap(1, 99.0, eligible=False), lap(2, 90.0), lap(3, 92.0), lap(4, None),
-            lap(5, 80.0, state='unconfirmed'), lap(6, 70.0, sid='B')]
-    assert live.lap_time_average(rows, 'A') == 91.0
-    assert live.lap_time_average(rows, None) is None
-    assert live.lap_time_average([lap(1, 90.0, eligible=False)], 'A') is None
-    assert live.lap_time_average([lap(1, 0.0), lap(2, -5.0), lap(3, 90.0)], 'A') == 90.0,         'a zero or negative time is no measurement'
-    assert live.lap_time_average([lap(1, float('nan')), lap(2, float('inf'))], 'A') is None
 
 
 def _shift_packets():
@@ -436,7 +406,6 @@ def t_disabled_collection_clears_published_details_and_missing_channels():
     pkt = tm.parse_packet(_pkt(1, 30, 0))._replace(rpm=None, gear=None, steer_rad=None,
                                                speed_mps=float('nan'))
     values = live.instruments(pkt)
-    assert values['rpm'] is None and values['gear'] is None
     assert values['speed_kmh'] is None and values['steer_rad'] is None
 
 

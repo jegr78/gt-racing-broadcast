@@ -108,6 +108,65 @@ def t_clean_laps_drive_the_average_and_fuel():
     assert fuel["time_left_s"] == fuel["laps_left"] * s["avg_s"], "time left = laps left x avg"
 
 
+def t_fuel_per_lap_counts_every_driven_lap():
+    sim = _Sim()
+    _three_clean(sim)                                       # join lap (not seen from the line) + 3 x 3 L
+    sim.run(60.0, fuel_per_s=3.6 / 90)
+    sim.run(3.0, speed=0.0)
+    sim.run(2.0, speed=0.0, fuel_per_s=-10.0)               # refuel: never cancels the burn
+    sim.run(27.0, fuel_per_s=0.0)
+    sim.line(92.0)                                          # in lap: 2.4 L
+    sim.lap_of(110.0, litres=4.2, speed=41.0)               # out lap, also over 110 %
+    sim.lap_of(100.0, litres=3.3, speed=45.0)               # slow lap
+    sim.run(2.0)
+    sim.lap += 1                                            # a counter blip, no lap
+    sim.run(4.0)
+    fuel = sim.snap()["fuel"]
+    burns = [3.0, 3.0, 3.0, 2.4, 4.2, 3.3]
+    assert fuel["laps"] == 6, "in, out, slow and pit laps count, the join lap and a blip do not: %r" % fuel["laps"]
+    assert abs(fuel["per_lap"] - sum(burns) / 6) < 1e-3, "every driven lap's burn: %r" % fuel["per_lap"]
+    assert abs(sim.snap()["avg_s"] - 90.0) < 1e-6, "the lap time average keeps the clean laps only"
+    assert fuel["time_left_s"] == fuel["laps_left"] * sim.snap()["avg_s"], "time left = laps left x clean average"
+
+
+def _blip_gap_and_skip(sim):
+    """Three clean 3 L laps, then a loading blip reading 0 L, a 3 s gap burning 1 L and
+    a lap counter jumping by two."""
+    _three_clean(sim)
+    sim.run(30.0, fuel_per_s=3.0 / 90)
+    saved = sim.fuel
+    sim.fuel = 0.0
+    sim.run(0.1, flags=1 | 4)                               # loading: GT7 reads the tank as empty
+    sim.fuel = saved
+    sim.run(60.0, fuel_per_s=3.0 / 90)
+    sim.line(90.0)                                          # 3 L burned while driving
+    sim.run(30.0, fuel_per_s=3.0 / 90)
+    sim.tick += 3 * HZ
+    sim.fuel -= 1.0                                         # burned in a gap nobody saw
+    sim.run(60.0, fuel_per_s=3.0 / 90)
+    sim.line(90.0)
+    sim.run(90.0, fuel_per_s=6.0 / 90)                      # two laps' fuel, then the counter skips one
+    sim.lap += 1
+    sim.line(180.0)
+    sim.run(4.0)
+
+
+def t_fuel_counts_only_what_was_seen_burning():
+    sim = _Sim()
+    _blip_gap_and_skip(sim)
+    fuel = sim.snap()["fuel"]
+    assert fuel["laps"] == 5, "the skipped-counter lap does not count, the others do: %r" % fuel["laps"]
+    assert abs(fuel["per_lap"] - 3.0) < 0.01, \
+        "a loading blip, an unseen gap and a skipped lap add no fuel: %r" % fuel["per_lap"]
+
+
+def t_no_packet_means_not_ready():
+    eng = de.DashEngine()
+    assert not eng.ready(), "no packet yet, no values to show"
+    eng.update(de.parse(_plain()), 0.0)
+    assert eng.ready()
+
+
 def t_dirty_laps_stay_out():
     sim = _Sim()
     _three_clean(sim)
@@ -306,7 +365,7 @@ def t_slow_laps_leave_the_average_when_a_faster_lap_comes():
     sim.run(4.0)
     s = sim.snap()
     assert abs(s["avg_s"] - 89.0) < 1e-6, "99 s is over 110 %% of 89 s and leaves the average: %r" % s["avg_s"]
-    assert abs(s["fuel"]["per_lap"] - 3.0) < 1e-3, "and its fuel leaves the per-lap use: %r" % s["fuel"]["per_lap"]
+    assert abs(s["fuel"]["per_lap"] - 3.5) < 1e-3, "its fuel still counts in the per-lap use: %r" % s["fuel"]["per_lap"]
     assert s["clean_laps"] == 1, "one lap within 110 %%: %r" % s["clean_laps"]
 
 
@@ -320,6 +379,27 @@ def t_delta_and_prediction_follow_the_reference():
     assert abs(s["predicted_s"] - 91.0) < 0.1, "prediction = reference + delta: %r" % s["predicted_s"]
     assert s["delta_trend"] == "up", "losing time reads as up: %r" % s["delta_trend"]
     assert s["ref_s"] == 90.0, "the delta's reference is the fastest clean lap: %r" % s["ref_s"]
+
+
+def t_a_chosen_reference_lap_sets_delta_prediction_and_trend():
+    sim = _Sim()
+    sim.lap_of(95.0)
+    sim.lap_of(90.0, speed=50.0)
+    sim.run(46.0, speed=50.0 * 45.0 / 46.0)
+    before = sim.snap()
+    slow = (100.0, [0.0, 4500.0], [0.0, 100.0])            # a steady 100 s lap
+    view = sim.eng.reference_view(slow)
+    assert abs(view["delta_s"] - (46.0 - 50.0)) < 0.1, "4 s ahead of the 100 s lap at half distance: %r" % view["delta_s"]
+    assert abs(view["predicted_s"] - (100.0 + view["delta_s"])) < 1e-9 and view["ref_s"] == 100.0
+    assert view["delta_trend"] == "down", "gaining on the 100 s lap reads as down: %r" % view["delta_trend"]
+    assert sim.snap() == before, "a chosen reference never changes the engine's own values"
+    own = sim.eng.reference_view(sim.eng._ref)
+    assert own["delta_s"] == before["delta_s"] and own["delta_trend"] == before["delta_trend"], \
+        "the engine's own reference gives the engine's own delta and trend"
+    assert de.DashEngine().reference_view(slow)["delta_s"] is None, "no lap yet, no delta"
+    sim.run(2.0, speed=20.0)
+    assert sim.eng.reference_view(slow)["delta_trend"] == "up", \
+        "the trend reads the last 1.5 s, not the whole lap that is still ahead"
 
 
 def t_the_delta_trend_reads_down_flat_and_none():

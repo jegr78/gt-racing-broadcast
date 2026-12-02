@@ -22,7 +22,10 @@ _obs_guard.install(m)
 
 
 def t_telemetry_data_shape():
+    from test_gt7_laps import _pkt
     store = m.gt7_telemetry.TelemetryStore(units="metric", dash=m.gt7_dash_engine)
+    assert store.data()["dash"] is None, "no packet, no shared values"
+    store.update(m.gt7_telemetry.parse_packet(_pkt(1, 30, 0)), 100.0)
     payload = store.data()
     assert set(payload) >= {"speed", "units", "dash"}
     assert len(payload["dash"]["tyre_now"]) == 4 and "fuel" in payload["dash"]
@@ -81,7 +84,11 @@ def t_route_data_and_trace_200_with_store():
         assert s1 == 200, s1
         d = json.loads(b1)
         assert {"speed", "units", "dash"} <= set(d)
-        assert len(d["dash"]["tyre_now"]) == 4
+        assert d["dash"] is None, "no packet yet: the HUD shows no shared values"
+        from test_gt7_laps import _pkt
+        store.update(m.gt7_telemetry.parse_packet(_pkt(1, 30, 0)), 100.0)
+        d = json.loads(get("/telemetry/data")[2])
+        assert len(d["dash"]["tyre_now"]) == 4, "after the first packet the shared values are there"
         s2, _, b2 = get("/telemetry/trace")
         assert s2 == 200, s2
         assert "samples" in json.loads(b2)
@@ -580,8 +587,9 @@ def t_relay_main_wires_the_packet_counters_everywhere():
         assert needle in src, f"main() must wire {needle}"
     assert src.index("telemetry_store = gt7_telemetry.TelemetryStore(") < src.index("relay.telemetry_store = telemetry_store"), \
         "the health check gets the store after it exists"
-    assert "race_engineer_api.Service(store, packets=telemetry.packet_stats)" in inspect.getsource(m.engineer_live_for), \
-        "the Engineer snapshot carries the live counters"
+    src = inspect.getsource(m.engineer_live_for)
+    assert "race_engineer_api.Service(store, packets=telemetry.packet_stats, telemetry=telemetry)" in src \
+        and "fuel=telemetry.fuel," in src, "the Engineer snapshot carries the live counters and the HUD's engine"
 
 
 def t_relay_starts_telemetry_side_effects_only_after_the_control_port_bind():

@@ -24,7 +24,7 @@ async def main():
                 await page.goto(f'http://127.0.0.1:{server.server_port}/console/race-engineer?t={token}')
                 await page.wait_for_function('() => EngineerDesk.state.pair?.state === "ready" && !EngineerDesk.state.analysisBusy')
                 await page.evaluate('() => {clearInterval(timer);state.savedB=structuredClone(state.detail);state.savedPair=structuredClone(state.pair);}')
-                await page.evaluate('() => instruments({...state.snapshot,current:{...state.snapshot.current,elapsed_s:125.678},best_s:62.345,theoretical_s:59.9996})')
+                await page.evaluate('() => instruments({...state.snapshot,dash:{...state.snapshot.dash,lap_clock_s:125.678,best_s:62.345},theoretical_s:59.9996})')
                 assert await page.locator('#lap-time').inner_text() == '2:05.678'
                 assert await page.locator('#best').inner_text() == '1:02.345'
                 assert await page.locator('#theory').inner_text() == '1:00.000', 'round milliseconds before splitting minutes'
@@ -34,8 +34,8 @@ async def main():
                 assert await page.evaluate('() => [0,.004,3599.9996,null,NaN,Infinity,-1].map(lapTime)') == [
                     '0:00.000','0:00.004','60:00.000','N/A','N/A','N/A','N/A']
                 await page.evaluate('() => instruments(state.snapshot)')
-                await page.evaluate('() => {state.savedLaps=state.laps;state.laps=[{session_id:"previous",comparison_eligible:true}];instruments({...state.snapshot,current:{...state.snapshot.current,session_id:"new"},best_s:null,theoretical_s:null});}')
-                assert await page.locator('#best').inner_text() == 'No eligible lap', 'previous session hid the empty best state'
+                await page.evaluate('() => {state.savedLaps=state.laps;state.laps=[{session_id:"previous",comparison_eligible:true}];instruments({...state.snapshot,current:{...state.snapshot.current,session_id:"new"},dash:{...state.snapshot.dash,best_s:null},theoretical_s:null});}')
+                assert await page.locator('#best').inner_text() == 'N/A', 'without a GT7 best lap the tile reads N/A'
                 assert await page.locator('#theory').inner_text() == 'No eligible lap', 'previous session hid the empty theoretical state'
                 await page.evaluate('() => {state.laps=state.savedLaps;instruments(state.snapshot);}')
 

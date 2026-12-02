@@ -22,7 +22,8 @@ def snapshot(times=(90, 90, 90, 91, 91, 91)):
                              car_id=1, track_id='track', compound='RM', observed_from_line=True,
                              distance_m=2250, length_m=2250, elapsed_s=45, tyre_age_laps=len(times)+1),
                 instruments=dict(fuel_l=15, tyres_c=[80,81,82,83]),
-                laps=[lap(i+1,t) for i,t in enumerate(times)], fuel_avg_l=7)
+                laps=[lap(i+1,t) for i,t in enumerate(times)],
+                dash=dict(fuel=dict(per_lap=3.0 if times else None, laps=len(times))))
 
 
 def review(snap, session=None, limits=None):
@@ -156,8 +157,6 @@ def t_the_non_race_lap_is_neither_fastest_nor_pace_evidence():
     snap=snapshot((80,90,91,89))
     assert 'your fastest lap' in review(snap,setup)['lap_text'],'the formation lap sets no fastest lap'
     assert 'fastest' not in review(snap,{'setup':{'laps':12}})['lap_text']
-    fuel=review(snapshot((80,90,91)),setup)['fuel']
-    assert fuel['sample_ids']==['L2','L3'],f"the formation lap is no pace or consumption evidence: {fuel['sample_ids']}"
     assert review(snapshot((80,90,90,90,91,91,91)),setup)['laps']['fastest_lap']==1,'race lap 1 is GT7 lap 2'
 
 
@@ -194,8 +193,7 @@ def t_all_presets_have_evidence_and_no_provider_dependency():
     assert set(data['answers'])=={'fuel','pace','tyres','status'}
     assert all(isinstance(v,str) and v for v in data['answers'].values())
     assert data['fuel']['consumption_l']==3 and data['fuel']['range_laps']==5
-    assert data['fuel']['sample_ids']==['L2','L3','L4','L5','L6']
-    assert data['fuel']['session_average_l']==7
+    assert data['fuel']['samples']==6,'the shared engine counted six laps'
     assert data['pace']['state']=='slower' and data['pace']['delta_s']==1
     assert data['pace']['baseline_ids']==['L1','L2','L3']
     assert data['pace']['recent_ids']==['L4','L5','L6']
@@ -265,19 +263,20 @@ def t_bad_or_stale_measurements_are_explicitly_unavailable():
     assert not review(snap)['live']
     for value in (None,0,-1,float('nan'),float('inf'),True,1e-320):
         snap=snapshot()
-        for row in snap['laps']:row['fuel_burn_l']=value;row['fuel_used_l']=value
+        snap['dash']['fuel']['per_lap']=value
         result=review(snap)
         assert result['fuel']['range_laps'] is None
     assert review({})['pace']['state']=='insufficient'
 
 
-def t_current_service_and_authoritative_zero_burn_do_not_reuse_old_estimates():
+def t_a_service_restarts_pace_but_fuel_per_lap_keeps_every_lap():
     snap=snapshot();snap['current']['after_service']=True
     result=review(snap)
-    assert result['pace']['state']=='insufficient' and result['fuel']['range_laps'] is None
-    snap=snapshot()
-    for row in snap['laps']:row['fuel_burn_l']=0;row['fuel_used_l']=3
-    assert review(snap)['fuel']['range_laps'] is None
+    assert result['pace']['state']=='insufficient', 'pace starts over after a stop'
+    assert result['fuel']['range_laps']==5 and result['fuel']['consumption_l']==3, \
+        'fuel per lap is the shared value over every lap, the pit lap too: %r' % result['fuel']
+    snap=snapshot();snap['dash']['fuel']['per_lap']=0
+    assert review(snap)['fuel']['range_laps'] is None, 'no fuel use is no consumption'
     snap=snapshot();snap['instruments']['fuel_l']=None
     assert review(snap)['fuel']['state']=='unavailable'
 
@@ -303,28 +302,55 @@ def t_limits_are_validated_and_pure_inputs_are_unchanged():
         else:raise AssertionError('Invalid limits accepted: '+str(limits))
 
 
+def t_stored_settings_with_the_old_consumption_window_still_load():
+    old=dict(radio.DEFAULTS, consumption_laps=5)
+    assert radio.settings(old)==radio.DEFAULTS, 'settings saved before #1394 keep working'
+
+
+def t_fuel_per_lap_is_the_shared_engines_value_not_the_lap_rows():
+    snap=snapshot()
+    for row in snap['laps']:row['fuel_burn_l']=9;row['fuel_used_l']=9
+    snap['dash']['fuel']['per_lap']=2.5
+    assert review(snap)['fuel']['consumption_l']==2.5, 'one fuel per lap on every surface'
+
+
+def t_a_loading_blip_or_a_skipped_lap_never_raises_a_fuel_warning():
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import test_gt7_dash_engine as dash_test
+    sim=dash_test._Sim()
+    dash_test._blip_gap_and_skip(sim)
+    fuel=sim.snap()['fuel']
+    snap=snapshot();snap['instruments']['fuel_l']=fuel['level'];snap['dash']['fuel']=fuel
+    result=review(snap)['fuel']
+    assert result['severity']=='normal' and abs(result['consumption_l']-3)<.01, \
+        'a reading GT7 sent while loading, an unseen gap or a skipped lap adds no fuel: %r' % result
+
+
 def t_real_replay_supplies_production_snapshot_facts():
     import tempfile
     import gt7_recording
     import gt7_telemetry
+    import gt7_dash_engine
     import race_engineer_live
     from test_gt7_laps import FakeCars, FakeTracks, write_circle_recording
     with tempfile.TemporaryDirectory() as d:
         path=write_circle_recording(d)
         with race_engineer_live.Store(lambda: True, tracks=FakeTracks(), cars=FakeCars(),
                                       queue_max=4096, clock=lambda:100.0) as store:
+            telemetry=gt7_telemetry.TelemetryStore(engineer=store, dash=gt7_dash_engine)
+            store.fuel=telemetry.fuel
             start=None
             for wall,_kind,plain in gt7_recording.Recording(path).packets():
                 if start is None:start=wall
                 pkt=gt7_telemetry.parse_packet(plain)._replace(fuel_level=60-(wall-start)/10)
-                assert store.put(pkt, wall)
+                telemetry.update(pkt, wall)
             assert store.flush(10)
             snap=store.snapshot()
             result=review(snap)
             assert result['live'] and result['fuel']['consumption_l'] > 0
             assert result['fuel']['current_l']==snap['instruments']['fuel_l']
             assert result['fuel']['range_laps'] > 0
-            assert set(result['fuel']['sample_ids']) <= {r['id'] for r in snap['laps'] if r['comparison_eligible']}
+            assert result['fuel']['consumption_l']==round(snap['dash']['fuel']['per_lap'],3), 'the radio reads the shared value'
             assert all(result['answers'][preset] for preset in radio.PRESETS)
 
 

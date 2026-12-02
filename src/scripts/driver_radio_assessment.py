@@ -6,7 +6,7 @@ import statistics
 import gt7_context
 
 PRESETS = ('fuel', 'pace', 'tyres', 'status')
-DEFAULTS = dict(fuel_warning_laps=2.0, fuel_urgent_laps=1.0, consumption_laps=5,
+DEFAULTS = dict(fuel_warning_laps=2.0, fuel_urgent_laps=1.0,
                 baseline_laps=3, recent_laps=3, pace_min_s=.5, pace_fraction=.005,
                 noise_multiplier=3.0)
 MAX_ROWS = 512
@@ -25,6 +25,8 @@ def number(value, positive=False):
 
 
 def settings(overrides=None):
+    if isinstance(overrides, dict):
+        overrides = {k: v for k, v in overrides.items() if k != 'consumption_laps'}   # stored before #1394
     if overrides is not None and (not isinstance(overrides, dict) or set(overrides) - set(DEFAULTS)):
         raise ValueError('Unsupported radio assessment limits')
     result = dict(DEFAULTS, **(overrides or {}))
@@ -371,15 +373,10 @@ def assess(snapshot, session=None, limits=None):
     live = (snapshot.get('receipt', {}).get('state') == 'live'
             and not snapshot.get('replay', {}).get('active') and snapshot.get('session_id') is not None)
     rows = _cohort(snapshot, service)
-    recent = []
-    for row in rows:
-        value = number(row.get('fuel_burn_l'), True)
-        if row.get('fuel_burn_l') is None:
-            value = number(row.get('fuel_used_l'), True)
-        if value is not None:
-            recent.append((row['id'], value))
-    recent = recent[-limits['consumption_laps']:]
-    consumption = statistics.median(v for _, v in recent) if recent else None
+    # The fuel per lap the HUD, the desk and the driver dashboard show (gt7_dash_engine).
+    shared = (snapshot.get('dash') or {}).get('fuel') or {}
+    consumption = number(shared.get('per_lap'), True)
+    fuel_laps = shared.get('laps') if consumption is not None and type(shared.get('laps')) is int else 0
     instruments = snapshot.get('instruments') or {}
     fuel = number(instruments.get('fuel_l')) if live else None
     if fuel is not None and fuel < 0:
@@ -390,7 +387,7 @@ def assess(snapshot, session=None, limits=None):
     finish = _finish(snapshot, race_setup, rows, consumption, usable)
     severity = ('urgent' if usable is not None and usable <= limits['fuel_urgent_laps']
                 else 'warning' if usable is not None and usable <= limits['fuel_warning_laps'] else 'normal')
-    if finish['finish'] == 'complete' or finish['finish'] == 'supported' and len(recent) >= 3:
+    if finish['finish'] == 'complete' or finish['finish'] == 'supported' and fuel_laps >= 3:
         severity = 'normal'
     if not live:
         severity = 'normal'
@@ -398,9 +395,9 @@ def assess(snapshot, session=None, limits=None):
     fuel_result = dict(current_l=fuel, consumption_l=round(consumption, 3) if consumption else None,
                        range_laps=round(physical, 3) if physical is not None else None,
                        usable_laps=round(usable, 3) if usable is not None else None,
-                       reserve_l=reserve, sample_ids=[i for i, _ in recent], samples=len(recent),
-                       state='available' if live and fuel is not None and len(recent) >= 3 else 'provisional' if live and fuel is not None and recent else 'unavailable',
-                       session_average_l=number(snapshot.get('fuel_avg_l')), severity=severity, **finish)
+                       reserve_l=reserve, samples=fuel_laps,
+                       state='available' if live and fuel is not None and fuel_laps >= 3 else 'provisional' if live and fuel is not None and fuel_laps else 'unavailable',
+                       severity=severity, **finish)
     pace = _pace(rows, limits)
     temps = instruments.get('tyres_c') or []
     temps = [number(v) if live else None for v in temps[:4]]
@@ -419,11 +416,11 @@ def assess(snapshot, session=None, limits=None):
     if fuel is None:
         fuel_text = 'Live fuel is unavailable.'
     elif physical is None:
-        fuel_text = f'Fuel {fuel:.1f} litres. Range is unavailable until comparable consumption is measured.'
+        fuel_text = f'Fuel {fuel:.1f} litres. Range is unavailable until the fuel use of a lap is measured.'
     else:
-        fuel_text = (f'Fuel {fuel:.1f} litres. Consumption {consumption:.2f} litres per lap from {len(recent)} comparable laps. '
+        fuel_text = (f'Fuel {fuel:.1f} litres. Consumption {consumption:.2f} litres per lap from {fuel_laps} laps. '
                      f'Estimated range {physical:.1f} laps, {usable:.1f} after reserve.')
-        if len(recent) < 3:
+        if fuel_laps < 3:
             fuel_text += ' This is provisional.'
         if finish['remaining_race_laps'] is not None:
             fuel_text += f" Estimated finish distance {finish['remaining_race_laps']:.1f} laps."

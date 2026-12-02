@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Race Engineer desk: the reference precedence (shared source, personal pick, shared
-pin, best lap), the delta label naming it, the live-delta trend arrow, the steering readout and the input-trace
-markup. The JS checks run under node when it is installed (skipped otherwise).
+pin, best lap), the live values from the shared dashboard engine, the steering readout and the
+input-trace markup. The JS checks run under node when it is installed (skipped otherwise).
 Run: python3 tests/test_engineer_live_trend.py"""
 import os
 import shutil
@@ -9,6 +9,7 @@ import subprocess
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 PAGE = os.path.join(os.path.dirname(HERE), "src", "console", "race-engineer.html")
+WIDGETS = os.path.join(os.path.dirname(HERE), "src", "ui", "telemetry-widgets.js")
 
 
 def _html():
@@ -47,16 +48,19 @@ def _run_js(src):
 _HARNESS = r"""
 let now = 0;
 const performance = {now: () => now};
-const mk = () => ({textContent: '', className: '', attrs: {}, checked: false,
-  setAttribute(k, v) { this.attrs[k] = v; }, classList: {add() {}, remove() {}, toggle() {}}});
+const mk = () => ({textContent: '', className: '', attrs: {}, checked: false, dataset: {}, classes: new Set(),
+  setAttribute(k, v) { this.attrs[k] = v; },
+  replaceChildren(...c) { this.children = c; this.textContent = c.map(x => typeof x === 'string' ? x : x.textContent).join(''); },
+  get classList() { const c = this.classes; return {add: n => c.add(n), remove: n => c.delete(n), toggle: (n, on) => on ? c.add(n) : c.delete(n)}; }});
 const els = {}; const $ = id => els[id] || (els[id] = mk());
-const document = {querySelectorAll: () => []};
+const document = {querySelectorAll: () => [], createElement: mk};
+const window = {devicePixelRatio: 1};
 const options = () => {}, carLabel = r => String(r.car_id), referenceLabel = r => 'ref';
 const NA = 'N/A';
 const num = (v, d = 1) => typeof v === 'number' && Number.isFinite(v) ? v.toFixed(d) : NA;
 const state = {follow: true, snapshot: null, laps: [], sessions: [], refs: [], refLaps: [],
   refSource: '', a: '', b: '', session: '', rejected: new Set(), newLaps: 0,
-  pick: null, aKind: '', historyRevision: 1, trend: {key: '', rows: []}};
+  pick: null, aKind: '', historyRevision: 1};
 const lap = (n, time, eligible = true) => ({id: 'L' + n, session_id: 'S', lap: n, state: 'confirmed',
   time_s: time, comparison_eligible: eligible, car_id: 1, track_id: 'T'});
 const live = n => ({id: 'L' + n, session_id: 'S', lap: n, state: 'provisional',
@@ -66,9 +70,9 @@ const live = n => ({id: 'L' + n, session_id: 'S', lap: n, state: 'provisional',
 
 def t_lap_clocks_use_minutes_and_round_across_boundaries():
     h = _html()
-    src = "\n".join(_func_src(h, name) for name in ("lapTime", "instruments", "lapLabel"))
+    src = _instruments_src(h) + "\n" + _func_src(h, "lapLabel")
     out = _run_js(_HARNESS + src + """
-instruments({current: {lap: 2, elapsed_s: 125.678}, best_s: 62.345, theoretical_s: 59.9996});
+instruments({current: {lap: 2}, dash: {lap_clock_s: 125.678, best_s: 62.345}, theoretical_s: 59.9996});
 console.log(['lap-time', 'best', 'theory'].map(id => $(id).textContent).join('|'));
 console.log(lapLabel(lap(2, 62.345)));
 console.log([0, .004, 3599.9996, null, NaN, Infinity, -1].map(lapTime).join('|'));
@@ -81,7 +85,14 @@ console.log([0, .004, 3599.9996, null, NaN, Infinity, -1].map(lapTime).join('|')
 
 def _reference_src(h):
     return "\n".join(_func_src(h, n) for n in ("lapTime", "lapLabel", "sameCohort", "comparable",
-                                              "usableRefs", "selections", "referenceText", "pinnableA", "pinControls"))
+                                              "usableRefs", "selections", "pinnableA", "pinControls"))
+
+
+def _instruments_src(h):
+    """instruments() with the shared widgets it formats with."""
+    with open(WIDGETS, encoding="utf-8") as fh:
+        widgets = fh.read()
+    return widgets + "\n" + "\n".join(_func_src(h, n) for n in ("lapTime", "referenceText", "instruments"))
 
 
 def t_reference_prefers_source_pick_pin_then_best():
@@ -104,12 +115,12 @@ state.refSource = 'R'; state.a = 'r:x'; state.laps.push({...lap(3, 70), id: 'S0L
 console.log(seen.join('|'));
 state.refSource = ''; state.follow = true; state.pick = null; state.laps = [lap(3, 90), lap(4, 92)];
 state.snapshot = {current: live(5), pin: {lap_id: 'L2', session_id: 'S', lap: 2, by: 'Alex'}, pin_revision: 3};
-selections(); console.log(state.a + '/' + state.aKind + '|' + referenceText() + '|' + $('pin-note').textContent);""")
+selections(); console.log(state.a + '/' + state.aKind + '|' + $('pin-note').textContent);""")
     if out is not None:
         lines = out.splitlines()
         assert lines[0] == ("L3/best|L4/pick|L4/pick|L6/best|L4/pinned|L4/pinned|L5/pick|L7/best|"
                             "S0L2/best|r:x/source"), out
-        assert lines[1] == "L2/pinned|Against pinned · Lap 2|Pinned lap detail no longer kept", out   # case gone
+        assert lines[1] == "L2/pinned|Pinned lap detail no longer kept", out   # case gone
 
 
 def t_old_snapshot_without_pin_keys_reads_as_no_pin():
@@ -189,39 +200,47 @@ console.log(seen.join('|'));""")
         assert out.strip() == "L4/best|L3|L3", out
 
 
-def t_delta_label_names_the_reference():
+def t_live_delta_predicted_and_trend_are_the_shared_engines():
     h = _html()
-    src = "\n".join([_const_src(h, "TREND_S")] + [_func_src(h, n) for n in ("trend", "referenceText", "showDelta")])
-    out = _run_js(_HARNESS + "const signed = (v, d = 3) => (Number.isFinite(v) && v > 0 ? '+' : '') + num(v, d);\n" + src + """
-const seen = [];
-state.snapshot = {current: live(30)};
-state.laps = [lap(17, 90)]; state.a = 'L17'; state.aKind = 'pinned'; showDelta(1.234, 430); seen.push($('delta-note').textContent);
-state.laps = [lap(23, 88)]; state.a = 'L23'; state.aKind = 'best'; showDelta(null); seen.push($('delta-note').textContent);
-state.refLaps = [{...lap(3, 80), id: 'r:x', session_id: 'r:R:1'}]; state.a = 'r:x'; state.aKind = 'source'; showDelta(null);
-seen.push($('delta-note').textContent);
+    assert "live=await request('/race-engineer/compare'" not in h and "showDelta" not in h, \
+        "the headline delta comes from the shared engine, not a lap comparison"
+    assert "request('/race-engineer/snapshot',chosenRef())" in h, "the desk sends its chosen Lap A"
+    out = _run_js(_HARNESS + _instruments_src(h) + """
+const seen = [], show = d => { instruments({dash: d}); const e = $('delta');
+  seen.push([e.textContent, [...e.classes].join(' ') || '-', $('delta-trend').textContent || '-', $('predicted').textContent,
+             $('delta-note').textContent].join(' / ')); };
+show({delta_s: 1.234, delta_trend: 'up', predicted_s: 91.234, ref_s: 90});
+show({delta_s: -0.004, delta_trend: 'down', predicted_s: 89.996, ref_s: 90});
+show({delta_s: -0.006, delta_trend: 'flat', predicted_s: 89.994, ref_s: 90});
+show({delta_s: null, delta_trend: 'up', predicted_s: null, ref_s: null});
 console.log(seen.join('|'));""")
     if out is not None:
-        assert out.strip() == ("Against pinned · Lap 17 · through 430 m|Against best · Lap 23|"
-                               "Against ref · Lap 3"), out
+        assert out.strip() == (
+            "+1.23 / loss / ▲ / 1:31.234 / Against the fastest clean lap · 1:30.000|"
+            "0.00 / - / ▼ / 1:29.996 / Against the fastest clean lap · 1:30.000|"
+            "-0.01 / gain / - / 1:29.994 / Against the fastest clean lap · 1:30.000|"
+            "N/A / - / - / N/A / Against the fastest clean lap"), out
 
 
-def t_predicted_lap_is_the_reference_time_plus_the_live_delta():
+def t_a_chosen_lap_a_drives_the_live_delta_with_its_label():
     h = _html()
-    assert 'id="predicted"' in h, "the desk shows a predicted lap time"
-    assert "showDelta(last?.delta??null,last?.d,live.a?.time_s)" in h, \
-        "the live delta of a lap B other than the current lap predicts from its own reference"
-    src = "\n".join([_const_src(h, "TREND_S")] + [_func_src(h, n) for n in (
-        "lapTime", "trend", "referenceText", "showDelta")])
-    out = _run_js(_HARNESS + "const signed = (v, d = 3) => (Number.isFinite(v) && v > 0 ? '+' : '') + num(v, d);\n" + src + """
+    out = _run_js(_HARNESS + _instruments_src(h) + "\n" + _func_src(h, "chosenRef") + """
 const seen = [];
-state.snapshot = {current: live(30)}; state.laps = [lap(17, 90)]; state.a = 'L17'; state.aKind = 'best';
-showDelta(1.234, 430, 90); seen.push($('predicted').textContent);
-showDelta(-0.5, 800, 90); seen.push($('predicted').textContent);
-showDelta(0.5, 400, null); seen.push($('predicted').textContent);
-showDelta(null); seen.push($('predicted').textContent);
+state.laps = [lap(17, 90)]; state.a = 'L17';
+for (const k of ['best', 'pinned', 'pick', 'source', '']) { state.aKind = k; seen.push(JSON.stringify(chosenRef())); }
+state.snapshot = {pin: {lap_id: 'L17', lap: 17}};
+instruments({dash: {delta_s: .5, ref_id: 'L17', ref_s: 90}}); seen.push($('delta-note').textContent);
+state.snapshot = {pin: null}; state.a = 'L3';            // the desk moved on; the echo still names L17
+instruments({dash: {delta_s: .5, ref_id: 'L17', ref_s: 90}}); seen.push($('delta-note').textContent);
+state.refLaps = [{...lap(4, 88), id: 'r:x:1:4', session_id: 'r:x:1'}];
+instruments({dash: {delta_s: .5, ref_id: 'r:x:1:4', ref_s: 88}}); seen.push($('delta-note').textContent);
+instruments({dash: {delta_s: .5, ref_s: 89}}); seen.push($('delta-note').textContent);
 console.log(seen.join('|'));""")
     if out is not None:
-        assert out.strip() == "1:31.234|1:29.500|N/A|N/A", out
+        assert out.strip() == ('{}|{"ref":"L17"}|{"ref":"L17"}|{"ref":"L17"}|{}|'
+                               'Against pinned · Lap 17 · 1:30.000|Against your pick · Lap 17 · 1:30.000|'
+                               'Against ref · Lap 4 · 1:28.000|Against the fastest clean lap · 1:29.000'), \
+            "only a chosen A is sent, the label names the lap the relay echoed: " + out
 
 
 def t_pin_note_waits_for_the_first_history():
@@ -257,8 +276,7 @@ let request = async (route, q) => route === '/race-engineer/compare'
 
 def t_render_drops_a_pair_for_another_reference():
     h = _html()
-    src = "\n".join([_const_src(h, "TREND_S")] + [_func_src(h, n) for n in (
-        "lapTime", "comparable", "trend", "referenceText", "showDelta", "render")])
+    src = "\n".join(_func_src(h, n) for n in ("lapTime", "comparable", "render"))
     out = _run_js(_HARNESS + """
 const signed = (v, d = 3) => (Number.isFinite(v) && v > 0 ? '+' : '') + num(v, d);
 const clearPlots = () => {}, graph = () => {}, renderMarker = () => {}, renderSections = () => {};
@@ -268,36 +286,18 @@ els.notes = {replaceChildren() {}, append() {}};
 """ + src + """
 const B = {...live(5), trace: [{d: 400}]}, pair = {compatible: true, a: {...lap(3, 90)}, b: B, delta: [{d: 400, delta: 0.5}]};
 state.snapshot = {current: live(5)}; state.laps = [lap(3, 90), lap(4, 88)]; state.detail = B;
+$('delta').textContent = '+0.12';
 state.pair = pair; state.a = 'L3'; state.aKind = 'best'; render();
-const fresh = $('delta').textContent + ' ' + $('predicted').textContent;
+const kept = state.pair === pair;
 state.pair = pair; state.a = 'L4'; render();
-console.log(fresh + '|' + $('delta').textContent + ' ' + $('predicted').textContent + '|'
-            + $('delta-note').textContent + '|' + (state.pair === null));""")
+console.log([kept, state.pair === null, $('delta').textContent].join('|'));""")
     if out is not None:
-        assert out.strip() == "+0.500 1:30.500|N/A N/A|Against best · Lap 4|true", out
-
-
-def t_delta_trend_arrow_follows_the_hud_rule():
-    h = _html()
-    src = _const_src(h, "TREND_S") + "\n" + _func_src(h, "trend")
-    out = _run_js(_HARNESS + src + """
-const seen = [], show = () => seen.push($('delta-trend').textContent || '-');
-state.a = 'L4'; state.snapshot = {current: live(5)};
-trend(.10, 100); show();                                // one sample: no trend yet
-now = 500; trend(.15, 150); show();                     // gap grows: losing now
-now = 600; trend(.15, 150); show();                     // a repeated render adds nothing
-now = 1000; trend(.05, 200); show();                    // shrinks against 1.5 s ago: gaining
-now = 1100; trend(.06, 210); now = 2900; trend(.065, 220); show();   // older samples age out
-trend(null, null); show();
-state.a = 'L3'; trend(.5, 230); show();                 // a new reference starts over
-console.log(seen.join('|') + '|' + $('delta-trend').attrs['aria-label']);""")
-    if out is not None:
-        assert out.strip() == "-|▲|▲|▼|-|-|-|No trend", out
+        assert out.strip() == "true|true|+0.12", "a pair for another A is dropped, the live delta stays: " + out
 
 
 def t_steering_reads_degrees_with_direction():
     h = _html()
-    out = _run_js(_HARNESS + _func_src(h, "lapTime") + _func_src(h, "instruments") + """
+    out = _run_js(_HARNESS + _instruments_src(h) + """
 const seen = [];
 for (const steer_rad of [0.2, -0.2, 0.001, null]) {
   instruments({instruments: {steer_rad}}); seen.push($('steer').textContent); }
@@ -306,20 +306,45 @@ console.log(seen.join('|'));""")
         assert out.strip() == "11° L|11° R|0°|N/A", out
 
 
-def t_average_fuel_estimates_the_laps_left_on_the_current_fuel():
+def t_fuel_use_and_what_is_left_are_the_shared_engines():
     h = _html()
     assert 'id="fuel-avg"' in h and h.index('id="instruments"') < h.index('id="fuel-avg"') < h.index('id="input-trace"')
-    out = _run_js(_HARNESS + _func_src(h, "lapTime") + _func_src(h, "duration") + _func_src(h, "instruments") + """
+    out = _run_js(_HARNESS + _instruments_src(h) + """
 const seen = [];
-for (const [avg, laps, fuel, lapAvg] of [[3.0612, 12, 85.7, 90], [3.0612, 12, null, 90], [null, 0, 40, 90],
-                                         [1.0, 3, 100, 90], [2.5, 3, 40, null]]) {
-  instruments({instruments: {fuel_l: fuel}, fuel_avg_l: avg, fuel_avg_laps: laps, lap_avg_s: lapAvg});
-  seen.push($('fuel-avg').textContent + '/' + $('fuel-avg-note').textContent + '/' + $('fuel-time-note').textContent); }
+for (const fuel of [{level: 85.71, per_lap: 3.0612, laps_left: 27.99, time_left_s: 2519.6},
+                    {level: 85.71, per_lap: 3.0612, laps_left: 27.99, time_left_s: null},
+                    {level: 40, per_lap: null, laps_left: null, time_left_s: null},
+                    {level: 100, per_lap: 1, laps_left: 100, time_left_s: 9000}, {}]) {
+  instruments({dash: {fuel}});
+  seen.push([$('fuel').textContent, $('fuel-avg').textContent, $('fuel-avg-note').textContent, $('fuel-time-note').textContent].join('/')); }
 console.log(seen.join('|'));""")
     if out is not None:
-        assert out.strip() == ("3.06/≈ 28.0 laps left/≈ 42:00 time left|3.06/N/A/N/A|"
-                               "N/A/No completed lap with fuel use/N/A|1.00/≈ 100.0 laps left/≈ 2:30:00 time left|"
-                               "2.50/≈ 16.0 laps left/N/A"), out
+        assert out.strip() == ("85.7/3.06/≈ 28.0 laps left/≈ 42:00 time left|85.7/3.06/≈ 28.0 laps left/N/A|"
+                               "40.0/N/A/No lap with fuel use/N/A|100.0/1.00/≈ 100.0 laps left/≈ 2:30:00 time left|"
+                               "N/A/N/A/No lap with fuel use/N/A"), out
+
+
+def t_a_missing_gt7_best_reads_na_and_only_theory_names_the_empty_pool():
+    h = _html()
+    out = _run_js(_HARNESS + _instruments_src(h) + """
+state.laps = [];
+instruments({current: {lap: 2, session_id: 'S'}, dash: {best_s: null}, theoretical_s: null});
+console.log($('best').textContent + '|' + $('theory').textContent);""")
+    if out is not None:
+        assert out.strip() == "N/A|No eligible lap", "GT7's best has no eligibility: " + out
+
+
+def t_instruments_and_tyres_use_the_shared_formats():
+    h = _html()
+    out = _run_js(_HARNESS + _instruments_src(h) + """
+instruments({dash: {speed_mps: 50.1, gear: 0, rpm: 6999.5, throttle: 1.2, brake: 0.004, tyre_now: [69.6, 95.3, 85.4, null],
+                    tyre_bands: [70, 85, 95]}});
+const front = $('tyres-front').children, rear = $('tyres-rear').children;
+console.log(['speed', 'gear', 'rpm', 'throttle', 'brake', 'tyres-front', 'tyres-rear'].map(id => $(id).textContent).join('|'));
+console.log([front[0].dataset.band, front[2].dataset.band, rear[0].dataset.band, rear[2].dataset.band || '-'].join('|'));
+instruments({}); console.log(['speed', 'gear', 'tyres-front'].map(id => $(id).textContent).join('|'));""")
+    if out is not None:
+        assert out.splitlines() == ["180|N|7000|100|0|70 / 95|85 / N/A", "optimal|hot|optimal|-", "N/A|N/A|N/A"], out
 
 
 def t_shift_points_compare_the_lap_in_progress_with_the_vehicle_reference():
@@ -347,14 +372,6 @@ renderShifts({shifts: null}); console.log(show());""")
         assert first.startswith("1,6800,N/A,N/A,1 / 2,7012,7100,+88,2 / 3,N/A,N/A,N/A,0"), first
         assert "Telemetry" in missing and "Data management" in missing and missing.startswith(" |"), missing
         assert none.endswith("Waiting for a car"), none
-
-
-def t_duration_rounds_to_whole_seconds_and_switches_to_hours():
-    h = _html()
-    out = _run_js(_HARNESS + _func_src(h, "duration") + """
-console.log([59.6, 3599.6, 3600, 42, -1, NaN, null].map(duration).join('|'));""")
-    if out is not None:
-        assert out.strip() == "1:00|1:00:00|1:00:00|0:42|N/A|N/A|N/A", out
 
 
 def t_stop_clears_a_pending_pin_failure():

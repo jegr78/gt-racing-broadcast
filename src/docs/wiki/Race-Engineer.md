@@ -23,30 +23,37 @@ workflow. Without recording, those laps are lost. The desk states this limitatio
 
 Lap and sector times use **m:ss.SSS** throughout the desk and Telemetry workspace
 (for example, **2:05.678**). Time differences stay in seconds with a sign
-(for example, **+0.125 s**).
+(for example, **+0.125 s**); the live delta tile shows two decimals, as on the HUD.
 
 Current lap, live delta, best completed time, race position and average fuel use lead
-the desk. Under the current lap, **Predicted** is the lap time at the current pace: the
-reference lap A's time plus the live delta. It reads **N/A** while there is no live
-delta or the reference has no lap time. **Avg fuel · L/lap** averages every completed lap of the live session from
-the first lap on, pit laps included; only a lap without an official time (the out lap)
-is left out. A lap's use is the fuel it burned, so a refuel during a pit lap does not
-cancel it; a lap without a fuel reading is left out, never counted as zero. Below it,
-the tile estimates the laps left: the current fuel level divided by that average
-(**≈ n laps left**). A second line gives the time left (**≈ m:ss time left**,
-**h:mm:ss** from one hour): the laps left times the average lap time of the completed,
-comparison-eligible laps (out, pit and partial laps excluded, so a pit stop does not
-skew the pace). Either line reads **N/A** when one of its inputs is
-missing. Fuel, theoretical best and
-tyres follow, then large speed/gear/RPM/throttle/brake/steering values.
+the desk. The live values come from the engine behind the broadcast HUD and the
+driver dashboard, so all three show the same numbers. The live delta compares the
+lap in progress with Lap A when someone chose it: your own pick, the shared pin or a
+shared reference source. The tile names it (**Against pinned · Lap 17 · 1:30.000**).
+Without such a choice it compares with the fastest clean lap of the session, as the
+HUD does (**Against the fastest clean lap · 1:56.025**); a clean lap has no pit stop,
+is not the out lap after one and has no pause or gap in its data. A chosen lap of
+another car, of another or a not yet recognised track, or one whose detail is not
+available, leaves the fastest clean lap in place. Before the first packet every live
+value reads **N/A**. Under the current lap, **Predicted** is the lap time at the current pace:
+the reference lap's time plus the live delta. Both read **N/A** until there is a
+reference lap. **Best completed** is GT7's own best lap time; its note names the lap when
+the session list holds it. **Avg fuel · L/lap** averages the fuel burned on every lap
+driven from the line, in, out, pit and slow laps too; a refuel does not cancel it. This
+is the value the HUD, the driver dashboard and the Driver Radio use. Below it, the tile estimates the laps left: the
+current fuel level divided by that average (**≈ n laps left**). A second line gives the
+time left (**≈ m:ss time left**, **h:mm:ss** from one hour): the laps left times the
+average clean lap within 110 % of the best. Either line reads **N/A** when one of its inputs is
+missing. Fuel, theoretical best and tyres follow, then large
+speed/gear/RPM/throttle/brake/steering values. A tyre temperature takes the HUD's band
+colour (cold, optimal, hot, critical) of the whole degree it shows.
 Select the comparison before inspecting the charts; channel and distance controls
 are attached to the chart. One line below the selection reports the comparison:
 the distance the delta covers, the lap time difference, or why none is shown yet.
-The delta tile names the distance it covers, the best tile names its lap. A loss
-carries a **+** sign, so gain and loss do not depend on color. As in the broadcast
-HUD, an arrow next to the delta shows the trend over the last 1.5 s: **▲** the gap
-grows (losing time now), **▼** it shrinks (gaining time now). Changes below 0.02 s
-show no arrow, and a new reference or a new live lap starts the trend over.
+A loss carries a **+** sign, so gain and loss do not depend on color. As in the
+broadcast HUD, an arrow next to the delta shows the trend over the last 1.5 s: **▲**
+the gap grows (losing time now), **▼** it shrinks (gaining time now). Changes below
+0.02 s show no arrow, and a new live lap starts the trend over.
 
 **Shift points · lap in progress** lists each gear's reference RPM for the current car
 next to the pre-cut RPM of its last upshift in the running lap, the difference and how
@@ -68,7 +75,7 @@ fetched while the tile is open and the tab is visible, and it stops with the acc
 The desk reads the existing single GT7 source of a solo POV profile. Speed, gear,
 RPM, throttle/brake, steering angle (degrees with **L**/**R**), race position, observed lap time, fuel and tyre temperatures refresh roughly
 twice per second. Below them, an input trace draws throttle (green) and brake (red)
-over the last five seconds, like the HUD trace. Every missing value reads **N/A**, without its unit; explanatory status sentences stay prose. The observed lap clock
+over the last five seconds, like the HUD trace. Every missing value reads **N/A**, without its unit (a single unreadable packet keeps the last reading, as on the HUD); explanatory status sentences stay prose. The observed lap clock
 and live delta describe received data; neither advances without new packets.
 Race position reads **P15/15**, for example, from GT7's own-car position and field
 size. Missing or inconsistent readings read **N/A**. Completed lap options
@@ -81,13 +88,10 @@ Sessions show the track, vehicle name and lap count; unknown names fall back to
 the car ID. Shared session and reference-lap options include the producer's label.
 Lap A is chosen by this precedence, highest first: a producer-shared **Reference
 source**; your own pick in **Lap A**; the shared pin; the best lap. For the live lap the
-best is the lap the **Best completed** tile shows (same car and track, and no known
-compound or settings contradiction); for an older lap B it is the fastest eligible lap
-of B's session with the same car and track (or from the same session while the track
-is unknown). The line under the selection and the delta tile name which one applies:
-**Against best**, **Against pinned**, **Against your pick** or **Against** the
-reference source's label, followed by **Lap N** and the distance the delta covers
-(**· Lap N · through X m**).
+best is the fastest comparison-eligible lap of the live session (same car and track,
+and no known compound or settings contradiction); for an older lap B it is the fastest
+eligible lap of B's session with the same car and track (or from the same session while
+the track is unknown).
 
 **Pin lap A** shares the lap currently shown as A with every Engineer on the desk. Only
 a completed, comparison-eligible lap of the live session can be pinned. Race Engineer

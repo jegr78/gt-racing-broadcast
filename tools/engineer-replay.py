@@ -26,6 +26,7 @@ import python_runtime
 python_runtime.ensure_supported()
 import gt7_cars
 import gt7_context
+import gt7_dash_engine
 import gt7_data
 import gt7_recording
 import gt7_laps
@@ -154,7 +155,11 @@ class ReplaySession:
                 runtime_base=str(self.runtime),
             )
             self.store.bind_recording(str(self.recording))
-            self.store.api = race_engineer_api.Service(self.store)
+            # The shared dashboard engine behind the desk's live values, as in the relay.
+            self.telemetry = gt7_telemetry.TelemetryStore(tracks=self.tracks, cars=self.cars,
+                                                          dash=gt7_dash_engine)
+            self.store.fuel = self.telemetry.fuel
+            self.store.api = race_engineer_api.Service(self.store, telemetry=self.telemetry)
             module = relay_module()
             crew = module.CrewSource("")
             crew.inject_row(1, name="Engineer", race_engineer=True)
@@ -178,6 +183,7 @@ class ReplaySession:
                         path == "/console/race-engineer"
                         or path.startswith("/console/race-engineer/")
                         or path == "/console/chat/data"
+                        or path == "/console/telemetry-widgets.js"
                     ):
                         return super().do_GET()
                     return self._send(
@@ -258,6 +264,7 @@ class ReplaySession:
             packet = gt7_telemetry.parse_packet(plain)
             if packet is None:
                 raise ValueError("recording contains an invalid telemetry packet")
+            self.telemetry.update(packet, wall)
             if not self.store.put(packet, wall):
                 self.flush(on_batch)
                 if not self.store.put(packet, wall):

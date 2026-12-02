@@ -412,15 +412,15 @@ def _optimal(laps):
     if not laps:
         return None
     fastest = min(laps, key=lambda c: c[0])
-    total = fastest[3]
-    for i in range(len(fastest[2])):
-        total += min(c[2][i] for c in laps if len(c[2]) > i)
+    total = fastest[2]
+    for i in range(len(fastest[1])):
+        total += min(c[1][i] for c in laps if len(c[1]) > i)
     return min(total, fastest[0])
 
 
 class _Lap(object):
     __slots__ = ("elapsed", "distance", "dists", "times", "last_t", "dirty", "pit", "pit_d",
-                 "out", "at_line", "stopped_s", "fuel_start", "fuel_min", "fuel_end", "start", "max_dt")
+                 "out", "at_line", "stopped_s", "fuel_start", "fuel_min", "fuel_end", "burn", "start", "max_dt")
 
     def __init__(self, last_t, out, fuel_start, at_line):
         self.at_line = at_line
@@ -439,17 +439,22 @@ class _Lap(object):
         self.fuel_start = fuel_start
         self.fuel_min = fuel_start
         self.fuel_end = fuel_start
+        self.burn = 0.0
 
     def add(self, pkt, now):
         dt = now - self.last_t
         self.last_t = now
         level = pkt.fuel_level
         if self.fuel_start is None:
-            self.fuel_start = self.fuel_min = level
-        self.fuel_min = min(self.fuel_min, level)
+            self.fuel_start = self.fuel_min = self.fuel_end = level
+        # Only a reading of a running car counts: a loading blip or a gap carries no burn.
+        if 0 < dt <= MAX_GAP_S and pkt.on_track and not pkt.paused and not pkt.loading:
+            self.fuel_min = min(self.fuel_min, level)
+            if level < self.fuel_end:
+                self.burn += self.fuel_end - level   # a refuel never cancels what was burned
+            if level > self.fuel_min + FUEL_RISE_L:
+                self.pit, self.pit_d, self.fuel_min = True, self.distance, level
         self.fuel_end = level
-        if level > self.fuel_min + FUEL_RISE_L:
-            self.pit, self.pit_d, self.fuel_min = True, self.distance, level
         if dt <= 0:
             return
         self.max_dt = max(self.max_dt, dt)
@@ -491,6 +496,7 @@ class DashEngine(object):
         self._pending = None
         self._best = None
         self._clean = []
+        self._burns = []
         self._ref = None
         self._delta_hist = collections.deque()
 
@@ -503,6 +509,8 @@ class DashEngine(object):
             self._open(pkt, now, out=True, fuel_start=None, at_line=False)
         elif pkt.lap > self._lap_num:
             closing = self._lap
+            if pkt.lap > self._lap_num + 1:
+                closing.burn = 0.0   # the counter skipped a lap: this fuel spans laps not seen
             if self._pending is not None:
                 self._settle(self._pending[0].elapsed, False)
             gap = now - closing.last_t > MAX_GAP_S
@@ -546,6 +554,10 @@ class DashEngine(object):
             while self._delta_hist and self._delta_hist[0][0] < now - TREND_S:
                 self._delta_hist.popleft()
 
+    def ready(self):
+        """True once a packet arrived; before that the engine has no values to show."""
+        return self._last is not None
+
     def trace(self):
         """The throttle/brake trace of the last TRACE_S seconds as (time, throttle, brake)."""
         return list(self._trace)
@@ -571,6 +583,8 @@ class DashEngine(object):
             return
         if not from_gt7 and (lap_s < MIN_LAP_S or lap.distance < MIN_LAP_M):
             return
+        if lap.at_line and lap.burn > 0:
+            self._burns.append(lap.burn)
         if from_gt7 or not lap.dirty:
             self._best = lap_s if self._best is None else min(self._best, lap_s)
         if lap.dirty or lap.pit or lap.out:
@@ -583,7 +597,7 @@ class DashEngine(object):
             times.append(lap_s)
         times[-1] = lap_s
         sectors, remainder = sector_times(dists, times)
-        self._clean.append((lap_s, lap.fuel_start - lap.fuel_end, sectors, remainder))
+        self._clean.append((lap_s, sectors, remainder))
         if self._ref is None or lap_s < self._ref[0]:
             self._ref = (lap_s, dists, times)
 
@@ -592,6 +606,21 @@ class DashEngine(object):
             return None
         _, dists, times = self._ref
         return self._lap.elapsed - _interp(dists, times, self._lap.distance)
+
+    def reference_view(self, ref):
+        """Delta, prediction and trend of the lap in progress against `ref`, a chosen lap as
+        (lap_s, dists, times); the engine's own reference and values stay as they are."""
+        lap = self._lap
+        if lap is None or ref is None:
+            return {"delta_s": None, "predicted_s": None, "ref_s": None, "delta_trend": None}
+        lap_s, dists, times = ref
+        delta = lap.elapsed - _interp(dists, times, lap.distance)
+        trend = None
+        if lap.elapsed > 0:
+            then = max(0.0, lap.elapsed - TREND_S)
+            diff = delta - (then - _interp(dists, times, _interp(lap.times, lap.dists, then)))
+            trend = "up" if diff > TREND_DEADBAND else "down" if diff < -TREND_DEADBAND else "flat"
+        return {"delta_s": delta, "predicted_s": lap_s + delta, "ref_s": lap_s, "delta_trend": trend}
 
     def _trend(self):
         if self._ref is None or len(self._delta_hist) < 2:
@@ -609,6 +638,26 @@ class DashEngine(object):
         n = len(self._tyres)
         return tuple(sum(t[1][i] for t in self._tyres) / n for i in range(4))
 
+    def _clean_laps(self):
+        return [c for c in self._clean if c[0] <= SLOW_LAP * self._best]
+
+    def fuel(self):
+        """Level, fuel per lap over every lap driven from the line, counted laps, laps and
+        time left; the part of the snapshot the driver radio reads."""
+        level = self._last.fuel_level if self._last is not None else 0.0
+        capacity = self._last.fuel_capacity if self._last is not None else 0.0
+        per_lap = sum(self._burns) / len(self._burns) if self._burns else None
+        laps_left = time_left = None
+        if per_lap is not None and per_lap > 0:
+            laps_left = level / per_lap
+            laps = self._clean_laps()
+            if laps:
+                time_left = laps_left * sum(c[0] for c in laps) / len(laps)
+        else:
+            per_lap = None
+        return {"level": level, "capacity": capacity, "per_lap": per_lap, "laps": len(self._burns),
+                "laps_left": laps_left, "time_left_s": time_left}
+
     def snapshot(self):
         """The dashboard's current numbers, JSON-safe."""
         pkt = self._last
@@ -616,16 +665,8 @@ class DashEngine(object):
             pkt = Packet(0.0, 0.0, 0, 0, 0, None, 0, 0, 0.0, 0.0, (0.0, 0.0, 0.0, 0.0),
                          0, 0, -1, -1, None, None, False, False, False, 0.0, 0.0)
         tyre_avg = self._tyre_avg()
-        laps = [c for c in self._clean if c[0] <= SLOW_LAP * self._best]
+        laps = self._clean_laps()
         avg_s = sum(c[0] for c in laps) / len(laps) if laps else None
-        per_lap = sum(c[1] for c in laps) / len(laps) if laps else None
-        laps_left = time_left = None
-        if per_lap is not None and per_lap > 0:
-            laps_left = pkt.fuel_level / per_lap
-            if avg_s is not None:
-                time_left = laps_left * avg_s
-        else:
-            per_lap = None
         delta = self._delta()
         predicted = self._ref[0] + delta if delta is not None else None
         optimal = _optimal(laps)
@@ -644,8 +685,7 @@ class DashEngine(object):
             "tyre_band_now": [band(t) for t in pkt.tyre_temp],
             "tyre_band_avg": [band(t) for t in tyre_avg],
             "tyre_bands": list(TYRE_BANDS),
-            "fuel": {"level": pkt.fuel_level, "capacity": pkt.fuel_capacity,
-                     "per_lap": per_lap, "laps_left": laps_left, "time_left_s": time_left},
+            "fuel": self.fuel(),
             "lap": pkt.lap,
             "total_laps": pkt.total_laps if pkt.total_laps > 0 else None,
             "position": pkt.position,

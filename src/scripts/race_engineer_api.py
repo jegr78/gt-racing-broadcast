@@ -177,9 +177,12 @@ def selector(value):
 
 
 class Service:
-    def __init__(self, live, packets=None):
+    def __init__(self, live, packets=None, telemetry=None):
         self.live = live
         self._packets = packets  # the relay's live GT7 packet counters, None for a replayed recording
+        # gt7_telemetry.TelemetryStore: the shared dashboard engine the HUD also shows.
+        self._telemetry = telemetry
+        self._references = collections.OrderedDict()   # (generation, lap id) -> chosen lap arrays
         self._lock = threading.Lock()
         self._queue = queue.Queue(maxsize=16)
         self._cache = collections.OrderedDict()
@@ -191,14 +194,60 @@ class Service:
         )
         self._worker.start()
 
-    def snapshot(self):
+    def snapshot(self, ref=None, reference=None):
+        """The live values; with `ref`, a lap id, the live delta measures against that lap."""
         result = self.live.snapshot(compact=True)
+        result["dash"] = None
+        if self._telemetry is not None:
+            chosen = self._chosen(ref, reference, result.get("current")) if ref is not None else None
+            dash = self._telemetry.dash(reference=chosen)
+            result["dash"] = dict(dash, ref_id=ref) if dash is not None and chosen is not None else dash
         if result.get("current"):
             result["current"] = public_lap(result["current"], False)
         packets = self._packets() if self._packets else None
         if packets is not None:
             result["packets"] = packets
         return result
+
+    def _chosen(self, ref, reference, current):
+        """(lap_s, dists, times) of a confirmed lap of the current car and track, or None.
+        Any failure leaves the default reference: the snapshot never fails over it."""
+        try:
+            shared = selector(ref)
+            if shared is not None:
+                reference(shared[0])  # authorize on every poll, so a revocation applies at once
+            key = (self.live.generation, ref)
+            with self._lock:
+                lap = self._references.get(key)
+            if lap is None:
+                detail = self._detail(ref, reference)
+                row = detail.get("lap") if detail.get("state") == "ready" else None
+                trace = (row or {}).get("trace") or []
+                if not row or row.get("state") != "confirmed" or len(trace) < 2 \
+                        or not row.get("time_s") or not trace[-1].get("t"):
+                    return None
+                scale = row["time_s"] / trace[-1]["t"]
+                # The trace runs on the layout's length; the live lap counts the distance driven.
+                driven = row.get("distance_m") or trace[-1]["d"]
+                along = driven / trace[-1]["d"] if trace[-1]["d"] > 0 else 1.0
+                lap = (row["time_s"], [p["d"] * along for p in trace], [p["t"] * scale for p in trace],
+                       row.get("car_id"), row.get("track_id"))
+                with self._lock:
+                    self._references[key] = lap
+                    while len(self._references) > 8:
+                        self._references.popitem(last=False)
+        except (AccessError, OSError, ValueError, TypeError, KeyError):
+            return None
+        current = current or {}
+        if lap[3] != current.get("car_id") or lap[4] is None or lap[4] != current.get("track_id"):
+            return None   # another car, or a track that is not known to be the same
+        return lap[:3]
+
+    def trace(self, since):
+        """The shared engine's throttle/brake samples newer than `since`, newest last."""
+        samples = self._telemetry.trace() if self._telemetry is not None else []
+        return dict(version=1, generation=self.live.generation,
+                    samples=[s for s in samples if since is None or s["t"] > since])
 
     def history(self, since):
         result = self.live.history(since)
@@ -374,7 +423,7 @@ class Service:
 
     def request(self, route, query, reference):
         allowed = {
-            "snapshot": set(),
+            "snapshot": {"ref"},
             "history": {"since"},
             "lap": {"id"},
             "reference": {"id"},
@@ -388,12 +437,13 @@ class Service:
                 "invalid_query", "Unsupported or duplicate query parameter"
             )
         if route == "snapshot":
-            return self.snapshot()
+            ref = query.get("ref", [None])[0]
+            return self.snapshot(ref, reference)
         if route == "trace":
             since = query.get("since", [None])[0]
             if since is not None and not re.fullmatch(r"[0-9]{1,12}(?:\.[0-9]{1,6})?", since):
                 raise AccessError("invalid_query", "Invalid trace time")
-            return self.live.inputs(float(since) if since is not None else None)
+            return self.trace(float(since) if since is not None else None)
         if route == "history":
             since = query.get("since", [None])[0]
             if since is not None and not re.fullmatch(r"[0-9]{1,16}", since):

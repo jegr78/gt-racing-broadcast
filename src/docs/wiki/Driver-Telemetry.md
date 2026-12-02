@@ -170,7 +170,8 @@ either.
 ![The sender dashboard, Full view](images/sender-dashboard.png)
 
 - **What it shows.** Speed, gear, rpm, throttle and brake, your position, tyre
-  temperature, fuel with the laps left, the lap times (last, best, average and optimal),
+  temperature, fuel with the laps left (the fuel per lap averages every lap driven from
+  the line, pit and slow laps too), the lap times (last, best, average and optimal),
   the delta to your best clean lap with that lap's time, the predicted lap and a trace
   of throttle and brake.
 - **Four tabs.** **Full** shows everything. **Simple** shows the few numbers you need
