@@ -3603,11 +3603,11 @@ def t_the_tower_and_the_public_page_show_the_grid_before_the_start():
 
 
 def t_the_grid_numbers_each_class_in_grid_order():
-    roster = {e: dict(GRID_ROSTER[e], carClass=c) for e, c in zip("ABCD", ("GT3", "GT4", "GT3", "GT4"), strict=True)}
+    roster = {e: dict(GRID_ROSTER[e], carClass=c) for e, c in zip("ABCD", ("GT3", "GT3", "GT4", "GT4"), strict=True)}
     svc, _clock, _path, _ctx = _grid_service(roster=roster)
     svc.tick()
     rows = svc.newest()["entries"]
-    assert [(r["entry"], r["class_pos"]) for r in rows] == [("B", 1), ("A", 1), ("C", 2), ("D", 2)], rows
+    assert [(r["entry"], r["class_pos"]) for r in rows] == [("B", 1), ("A", 2), ("C", 1), ("D", 2)], rows
 
 
 def t_a_hand_order_wins_and_is_audited():
@@ -3634,7 +3634,7 @@ def t_a_hand_order_on_an_old_revision_is_refused():
 def t_a_hand_order_must_list_every_grid_car_once():
     svc, _clock, path, _ctx = _grid_service()
     rev = svc.grid()["rev"]
-    for bad in (["A", "B", "C"], ["A", "B", "C", "D", "E"], ["A", "A", "C", "D"], "ABCD", ["A", "B", "C", 4]):
+    for bad in (["A", "B", "C"], ["A", "B", "C", "D", "E"], ["A", "A", "C", "D"], ["A", "B", "C", "D", "D"], "ABCD", ["A", "B", "C", 4]):
         _refused(lambda b=bad: svc.set_grid_order("race_control:rc", b, rev))
     _refused(lambda: svc.set_grid_order("race_control:rc", ["A", "B", "C", "D"], "1"))
     assert svc.grid()["source"] == "qualifying" and not os.path.exists(dr.audit_path_for(path)), \
