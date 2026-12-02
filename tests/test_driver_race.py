@@ -3777,6 +3777,9 @@ def t_a_race_reset_and_a_new_event_bring_the_grid_back():
     svc.reset("director:ann")
     svc.tick()
     assert svc.newest()["entries"][0]["quali_ms"] == 118412, "a race started over waits on its grid again"
+    again, _clock, _path, _ctx = _grid_service(path=_path)
+    again.tick()
+    assert again.newest()["entries"][0]["quali_ms"] == 118412, "the reset outlives a relay restart"
     svc2, _clock, _path, _ctx = _counted_grid()
     svc2.new_event("director:ann")
     svc2.tick()
@@ -3816,6 +3819,21 @@ def t_the_grid_reads_its_files_only_when_they_change():
     finally:
         qr.read = real
     assert len(reads) == 2 and svc.newest()["entries"][0]["entry"] == "D", "a new result is read again"
+
+
+
+def t_the_grids_own_writes_never_read_a_stale_cache():
+    svc, _clock, _path, _ctx = _grid_service()
+    real = dr._file_key
+    dr._file_key = lambda _p: ("same",)
+    try:
+        svc.grid()
+        g = svc.set_grid_order("race_control:rc", ["D", "C", "B", "A"], svc.grid()["rev"])
+        assert g["order"] == ["D", "C", "B", "A"], f"a write the file key misses still shows: {g}"
+        svc.new_event("director:ann")
+        assert svc.grid()["source"] == "qualifying", "a new event drops the hand order at once"
+    finally:
+        dr._file_key = real
 
 
 if __name__ == "__main__":

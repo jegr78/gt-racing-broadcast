@@ -514,6 +514,15 @@ def _saved_actions(path):
     return corrections, rejoins
 
 
+def _file_key(path):
+    """What changes when the file at `path` is replaced or rewritten; None without one."""
+    try:
+        st = os.stat(path)
+    except OSError:
+        return None
+    return st.st_ino, st.st_mtime_ns, st.st_size
+
+
 def _saved_grid_order(path, pick_id):
     """Race Control's hand grid order for layout `pick_id` from the actions file, or None."""
     saved = _read_json(path).get("grid_order")
@@ -1703,11 +1712,7 @@ class Service:
 
     def _cached(self, path, pick, load):
         """`load()` again only when the file at `path` changed; under the lock."""
-        try:
-            st = os.stat(path)
-            key = (st.st_ino, st.st_mtime_ns, st.st_size)
-        except OSError:
-            key = None
+        key = _file_key(path)
         hit = self._file_cache.get((path, pick))
         if hit is not None and hit[0] == key:
             return hit[1]
