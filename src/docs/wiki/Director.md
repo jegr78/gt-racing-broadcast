@@ -76,7 +76,7 @@ Where each bus lives:
 
 | Bus | What's on it |
 |---|---|
-| **PGM** (live column) | one-press program looks: `STINT`, `SPLIT`, `INTERVIEW`, `STANDBY`, `INTRO`, `OUTRO`, `TRAILER`, `INTERMISSION`, `RED FLAG` (same behavior as the Companion combos below), then `LIVE TIMING` ([Live timing on air](#live-timing-on-air)) |
+| **PGM** (live column) | one-press program looks: `STINT`, `SPLIT`, `INTERVIEW`, `STANDBY`, `INTRO`, `OUTRO`, `TRAILER`, `INTERMISSION`, `RED FLAG` (same behavior as the Companion combos below), then `LIVE TIMING`, see [Live timing on air](#live-timing-on-air) |
 | **FEEDS** (Troubleshoot) | **`ARM A/B` / `STOP A/B`** per feed (manual arm only), per-feed reloads, `RESET A/B → LIVE` (reconnect OBS to one feed, see [Dropping a backlog](#dropping-a-backlog)), POV reload/stop, `FEEDS → STINT…` |
 | **HUD** (HUD area) | the Stint label, Streamer, Session and Race Control dropdowns, they update the HUD live and write back to the Setup tab |
 | **Intermission** | live Chat visibility in Endurance and Solo, Webcam/Capture in Solo, and **Restore saved defaults**. Reads actual OBS item state and targets Intermission even while another scene is on air. Audio and Program PiP stay unchanged |
@@ -178,32 +178,37 @@ and under a red flag positions only. The header names the phase:
 | **Live Timing** | while the race counts: `LAP x` and the race timer's remaining time |
 | **Provisional Classification** | once the race is `finished`, with the final order |
 
-Up to 33 cars fit one frame; a larger field splits into even pages that change every 15 seconds. The table takes
-the league's overlay colours and font from the tower's variables; it has no entry in the
-overlay builder. It is a different thing from the `Starting Grid` graphic on Companion
-page 3, which shows the grid image from the Sheet's Assets tab.
+Up to 33 cars fit one frame; a larger field splits into even pages that change every
+15 seconds. The table takes the league's overlay font and the colour variables of the
+tower (`--dd-*`, plus `--lt-bg` for its background) from the overlay CSS. Edits to the
+tower's own boxes in the overlay builder do not reach it, and it has no builder entry of
+its own. It is a different thing from the `Starting Grid` graphic on Companion page 3,
+which shows the grid image from the Sheet's Assets tab.
 
 The key is a toggle and lights while the table is on air, meaning the source is visible
 and its scene is the program. Pressed while the table is off air, it shows the table and
-cuts to **Stint** with the on-air feed (solo: **Program** with the `PROGRAM` macro audio)
-unless that scene already is the program. Pressed while it is on air, it only hides the
-table; the program scene stays. Neither press touches the stream or the Race Control
-message. A cut to another scene leaves the table shown in Stint (solo: Program), so the next cut
-there brings it back on air; while another scene is the program the key stays unlit, and
-a press cuts back with the table. A collection imported before the table existed answers with re-import advice
-([OBS setup](OBS-Setup#the-live-timing-table)). The Companion button `LIVE TIMING` on
-page 3 does the same.
+cuts to **Stint** with the on-air feed, unless Stint already is the program. A solo
+profile cuts to **Program** instead and sets the `PROGRAM` macro audio. Pressed while the
+table is on air, it only hides the table; the program scene stays. Neither press touches
+the stream or the Race Control message. When the cut fails, the table is shown in Stint
+and the panel says that the program audio was switched while the old scene stays on air.
+A cut to another scene leaves the table shown in its scene, so the next cut there brings
+it back on air. While another scene is the program the key stays unlit, and a press cuts
+back with the table. A collection imported before the table existed answers with
+re-import advice, see [OBS setup](OBS-Setup#the-live-timing-table). The Companion button
+`LIVE TIMING` on page 3 does the same as the key.
 
-**At the race end the relay shows it by itself.** When the delayed race reaches
-`finished` (every car through, or **Finish** on a desk) and **Stint** or **Splitscreen**
-is the program (solo: **Program**), the relay shows the table and cuts to Stint. Over any
-other scene (Interview, Standby, Intermission, an intro clip) it does nothing. Under a
-red flag the table goes on air above the Standby Cover. When the next race starts
-counting, the relay hides the table again. While OBS is unreachable or refuses, the
-relay keeps retrying as long as the race still reads `finished`. Any press of the key or
-the button cancels a pending automatic switch, and a press after the live finish but
-before the delayed one means the delayed finish no longer shows the table. A relay
-restart in a finished or running race never fires the automatic by itself.
+**At the race end the relay shows it by itself.** The delayed race reaches `finished`
+when every car is through or a desk pressed **Finish**. If **Stint** or **Splitscreen** is
+the program then, the relay shows the table and, from Splitscreen, cuts to Stint. A solo
+profile does this only while **Program** is the program. Over any other scene, such as
+Interview, Standby or Intermission, it does nothing. Under a red flag the table goes on
+air above the Standby Cover. When the next race starts counting, the relay hides the
+table again. While OBS is unreachable or refuses, the relay keeps retrying as long as
+the race still reads `finished`. Any press of the key or the button cancels a pending
+automatic switch. A press after the live finish but before the delayed one means the
+delayed finish no longer shows the table. A relay restart in a finished or running race
+never fires the automatic by itself.
 
 ### Solo mode
 
@@ -386,8 +391,8 @@ connection line sits under **Troubleshoot**. In short:
   each car's data and **Swap**
   ([Driver telemetry](Driver-Telemetry#red-flag-rejoin-and-corrections))
 - while the race waits for its start, the **Starting grid** box with the grid order,
-  each car's qualifying time and **Swap**
-  ([starting grid](Driver-Telemetry#starting-grid))
+  each car's qualifying time and **Swap**, see
+  [starting grid](Driver-Telemetry#starting-grid)
 - the race order with gaps, status, pit stops and corrections; a correction needs a
   reason
 - in endurance, rejoin marks and a change override per team

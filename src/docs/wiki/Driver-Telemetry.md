@@ -426,7 +426,8 @@ and says so. Changing the layout mid-event starts the race over.
   placed with an **estimate** shows **EST**
   instead of either (see below).
 - **No sender**: every entry of the Configuration roster stands in the order from the
-  start. One whose driver never ran a sender sits at the end with no gap: **No sender**
+  start. One whose driver never ran a sender sits at the end with no gap, before the
+  start at its place on the [starting grid](#starting-grid): **No sender**
   on the desks, **No data** on the tower, the cockpit and the public timing page. A
   sender that connects later takes the entry over. Race Control can place such a car
   with an estimate and give it a driver name (see below); without a name the screens
@@ -531,17 +532,18 @@ While the race waits for its start, the tower, the public timing page, the desks
 
 - **From qualifying.** While the relay runs in qualifying mode with a track layout
   picked, it saves each car's best lap per layout in
-  `runtime/<profile>/qualifying-result.json`. With several segments (Q1, Q2, ...) each
-  car keeps its best time across them; a schedule without stint labels names every
+  `runtime/<profile>/qualifying-result.json`. With several segments, such as Q1 and Q2,
+  each car keeps its best time across them; a schedule without stint labels names every
   segment the same, so they share one set of times. Race Control's corrections count,
-  and a deleted time leaves the result. A relay restart mid-qualifying adds to the
-  saved result. Without a picked layout nothing is saved and the qualifying note on
+  and a deleted time leaves the result. Within one segment the saved time follows the
+  tower's, so after a relay restart a slower re-run replaces a faster saved time. A
+  relay restart mid-qualifying otherwise adds to the saved result. Without a picked layout nothing is saved and the qualifying note on
   the desks says so. The result outlives Stop event of the qualifying event and the
   race event's Start event. A fresh qualifying event and Stop event of a race event
   clear it.
 - **The grid** takes the timed cars of the race's layout in qualifying order, then
   every other roster entry in roster order. Without a qualifying result on that layout
-  the grid is the roster order.
+  the grid is the roster order. A car retired before the start keeps its grid place.
 - **Hand order.** The **Starting grid** box in the Race area of both desks lists the
   grid with each car's qualifying time and a pill for its source: `Qualifying`, `Hand
   order` or `No qualifying`. Race Control or the director picks two cars and confirms
@@ -554,9 +556,13 @@ While the race waits for its start, the tower, the public timing page, the desks
 - **Once the race counts** the grid is over: the order follows the race, the box hides
   and the hand order is refused. A relay restart mid-race keeps it that way, until a
   race reset, Race start or a new event.
-- **Qualifying times on the grid.** The rows carry each car's qualifying time while the
-  grid shows, also on the public timing page, which then reads `Starting grid` and adds a
-  `Quali` column. Under a red flag the times hide like the gaps.
+- **Qualifying times on the grid.** While the grid shows, the desks' box, the live
+  timing table and the public timing page show each car's qualifying time; the tower
+  shows the grid order without times. The public page then reads `Starting grid` and
+  adds a `Quali` column; a [timing host](#hosted-live-timing-optional) deployed before
+  this shows the column only after a redeploy. The live timing table's gap reads `Pole`
+  for the fastest qualifying time and counts the others from it, so a hand order never
+  moves `Pole`. Under a red flag the times hide like the gaps.
 
 ### Classes
 
@@ -742,8 +748,8 @@ It never carries connection ids, corrections or who made them.
   takes one row, so on a paged class tower the fastest lap box moves with each page. The
   page measures on every update; a new layout applies once **Apply in OBS** reloads it.
 - **Live timing table**: beside the tower the director can put a full-screen table of
-  the same delayed data on air, which the relay also shows by itself at the finish (see
-  [Live timing on air](Director#live-timing-on-air)). It shows every car with the best
+  the same delayed data on air, which the relay also shows by itself at the finish, see
+  [Live timing on air](Director#live-timing-on-air). It shows every car with the best
   lap column, on the grid each car's qualifying time and gap to pole.
 - **On air only when switched on.** The page stays empty until the race settings say
   `visible`; a new install starts off air. The director puts it on air with **Show

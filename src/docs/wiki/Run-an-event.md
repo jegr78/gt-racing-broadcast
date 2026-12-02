@@ -196,7 +196,7 @@ memory:
 
 | Bus | What it does |
 |---|---|
-| **PGM** | one-press program switches (scene + feed visibility + mutes), one per scene ([Scene macros](Director#scene-macros)). STINT (the on-air feed), SPLIT, INTERVIEW, STANDBY, INTRO, OUTRO, TRAILER, INTERMISSION, RED FLAG, then LIVE TIMING, the full-screen timing table ([Live timing on air](Director#live-timing-on-air)). SPLIT also sets Race Control to *Driver Swaps*, STINT clears it, and RED FLAG toggles the Standby Cover together with the *Red Flag* message ([Director guide](Director#the-companion-web-buttons-board)); these Race Control writes need the sheet-write webhook |
+| **PGM** | one-press program switches (scene + feed visibility + mutes), one per scene ([Scene macros](Director#scene-macros)). STINT (the on-air feed), SPLIT, INTERVIEW, STANDBY, INTRO, OUTRO, TRAILER, INTERMISSION, RED FLAG, then LIVE TIMING, the full-screen timing table, see [Live timing on air](Director#live-timing-on-air). SPLIT also sets Race Control to *Driver Swaps*, STINT clears it, and RED FLAG toggles the Standby Cover together with the *Red Flag* message ([Director guide](Director#the-companion-web-buttons-board)); these Race Control writes need the sheet-write webhook |
 | **ARM / NEXT** (live column) | ARM pulls the off-air feed (manual arm only; with auto-arm it runs warm by itself); NEXT is the driver change: cuts back to Stint and clears Race Control with the cut |
 | **FEEDS** (Troubleshoot) | relay control: per-feed ARM/STOP (manual arm only), feed reloads, POV reload/stop, FEEDS → STINT… |
 | **HUD** | the Stint HUD label, Streamer, Session and Race Control dropdowns: changes show on the HUD immediately and are written back to the Setup tab ([Director guide](Director)) |

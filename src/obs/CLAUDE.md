@@ -106,8 +106,8 @@ explicit margin offsets compose with that anchor and existing rotation styles.
 `Live Timing` is a browser source on `http://127.0.0.1:8088/live-timing`, the top layer of
 the Stint scene, hidden by default, `restart_when_active: false`; the solo collections get
 it in Program through `tools/derive-solo-templates.py`. `tools/add_live_timing_source.py
-<collection.json>` adds it by copying the `Driver Dashboard` source and its Stint item
-(idempotent, it advances Stint's `id_counter`). Only the relay switches it
-(`set_live_timing`, see `src/relay/CLAUDE.md`), never `GRAPHIC_SOURCES`. A collection
+<collection.json>` adds it by copying the `Driver Dashboard` source and its Stint item;
+it is idempotent and advances Stint's `id_counter`. Only the relay's `set_live_timing`
+switches it, see `src/relay/CLAUDE.md`; it is not one of `GRAPHIC_SOURCES`. A collection
 imported before it lacks the item: the relay answers 409 with re-import advice until the
 producer runs `racecast setup` and imports again.
