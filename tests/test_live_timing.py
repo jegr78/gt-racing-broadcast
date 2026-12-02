@@ -117,6 +117,8 @@ def t_qualifying_rows_take_their_gaps_from_the_best_laps():
     assert set(row) == ROW_KEYS - {"class", "class_pos", "class_color"}, row
     assert (row["gap_s"], row["interval_s"], row["best_lap_ms"], row["laps"]) == (0.412, 0.412, 118824, None), row
     assert (row["pit_stops"], row["last_lap_ms"], row["quali_ms"]) == (None, 119100, None), row
+    assert (row["lapped"], row["status"], row["finished"]) == (None, None, None), \
+        f"qualifying has no race status: {row}"
     pole = v["rows"][0]
     assert (pole["gap_s"], pole["interval_s"]) == (None, None), pole
 
