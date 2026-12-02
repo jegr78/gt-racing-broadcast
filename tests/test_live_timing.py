@@ -536,6 +536,211 @@ def t_the_race_control_message_is_never_touched():
     assert ctl.set_field_calls == [], ctl.set_field_calls
     assert fake.stream_calls == [] and fake.program == "Stint", (fake.stream_calls, fake.program)
 
+
+# --- the race-end automatic (Task 4) -------------------------------------------------------------
+
+def t_the_first_observation_after_a_restart_only_seeds():
+    e = lt.Edges()
+    assert e.observe("finished") is None and e.observe("finished") is None, "a restart never fires an edge"
+
+
+def t_the_first_observation_after_no_state_only_seeds():
+    e = lt.Edges()
+    e.observe("waiting")
+    assert e.observe(None) is None and e.observe("racing") is None, "no snapshot in between seeds again"
+
+
+def t_edges_fire_on_finish_and_on_a_new_start():
+    e = lt.Edges()
+    e.observe("waiting")
+    assert [e.observe(s) for s in ("racing", "final_lap", "finishing", "finished")] == \
+        ["start", None, None, "finish"]
+
+
+def t_a_second_race_fires_both_edges_again():
+    e = lt.Edges()
+    [e.observe(s) for s in ("waiting", "racing", "finished")]
+    assert [e.observe(s) for s in ("waiting", "racing", "finished")] == [None, "start", "finish"]
+
+
+def t_the_finish_acts_only_over_the_race_scenes():
+    for scene, solo, want in (("Stint", False, True), ("Splitscreen", False, True),
+                              ("Interview", False, False), ("Standby", False, False),
+                              ("Program", False, False), ("Program", True, True),
+                              ("Stint", True, False), ("Splitscreen", True, False), (None, False, False)):
+        assert lt.finish_action(scene, solo) is want, (scene, solo)
+
+
+class _AutoRace:
+    """A driver race whose delayed dashboard reads each state in turn, then keeps the last;
+    a waiting state has its grid open, as a new race's does."""
+
+    def __init__(self, states, newest=None):
+        self.states, self._newest, self.logged = list(states), newest, []
+
+    def dashboard(self):
+        s = self.states.pop(0) if len(self.states) > 1 else self.states[0]
+        return {"state": s, "grid": s in driver_race.GRID_STATES}
+
+    def newest(self):
+        return {"state": self._newest}
+
+    def log(self, who, action, **fields):
+        self.logged.append((who, action, fields))
+
+
+def make_auto(program="Splitscreen", states=("waiting",), items=None, solo=False, newest=None):
+    fake = _fakes().FakeObs(program=program, items=items)
+    relay = _relay(solo=solo, live=None if solo else "A")
+    auto = _gate().m.LiveTimingAuto(relay, _AutoRace(states, newest), fake)
+    relay.live_timing_auto = auto
+    auto.run_ticks = lambda n: [auto.tick() for _ in range(n)]
+    return auto, fake
+
+
+def t_finish_over_a_deliberate_scene_changes_nothing():
+    for scene in ("Interview", "Standby", "Outro", "Intermission", "Intro"):
+        auto, fake = make_auto(program=scene, states=["racing", "finished", "finished"])
+        auto.run_ticks(2)
+        fake.program = "Stint"
+        auto.run_ticks(5)
+        assert fake.calls_of("enable") == [] and fake.calls_of("scene") == [], \
+            f"finish over {scene} decides once and changes nothing: {fake.calls}"
+        assert auto.pending is None, auto.pending
+
+
+def t_finish_from_splitscreen_cuts_to_stint_with_the_table_on():
+    auto, fake = make_auto(program="Splitscreen", states=["racing", "finished"])
+    auto.run_ticks(2)
+    assert fake.program == "Stint" and fake.enabled("Stint", "Live Timing"), fake.calls
+    assert auto.pending is None and fake.stream_calls == [], (auto.pending, fake.stream_calls)
+    assert auto._race.logged[-1][:2] == ("auto", "live_timing"), auto._race.logged
+
+
+def t_finish_over_stint_shows_the_table():
+    auto, fake = make_auto(program="Stint", states=["racing", "finished"])
+    auto.run_ticks(2)
+    assert fake.enabled("Stint", "Live Timing") and fake.calls_of("scene") == [], fake.calls
+
+
+def t_the_solo_finish_acts_only_while_program_is_on_program():
+    items = {("Program", "Live Timing"): False}
+    auto, fake = make_auto(program="Program", states=["racing", "finished"], items=items, solo=True)
+    auto.run_ticks(2)
+    assert fake.enabled("Program", "Live Timing"), fake.calls
+    auto, fake = make_auto(program="Splitscreen", states=["racing", "finished"], items=dict(items), solo=True)
+    auto.run_ticks(3)
+    assert fake.calls_of("enable") == [] and fake.calls_of("scene") == [], fake.calls
+
+
+def t_a_director_off_after_the_automatic_stays_off():
+    auto, fake = make_auto(program="Splitscreen", states=["racing", "finished"])
+    auto.run_ticks(2)
+    assert fake.enabled("Stint", "Live Timing"), fake.calls
+    _gate().m.set_live_timing(auto._relay, fake, False, who="director:ann")
+    auto.run_ticks(10)
+    assert not fake.enabled("Stint", "Live Timing"), "the automatic never undoes the Director's off"
+
+
+def t_a_director_press_drops_a_pending_finish():
+    auto, fake = make_auto(program="Splitscreen", states=["racing", "finished"])
+    fake.up = False
+    auto.run_ticks(2)
+    assert auto.pending == "finish", auto.pending
+    fake.up = True
+    _gate().m.set_live_timing(auto._relay, fake, False, who="director:ann")
+    auto.run_ticks(3)
+    assert not fake.enabled("Stint", "Live Timing") and fake.program == "Splitscreen", fake.calls
+
+
+def t_an_unreachable_obs_keeps_the_edge_pending_while_the_state_holds():
+    auto, fake = make_auto(program="Splitscreen", states=["racing", "finished", "finished"])
+    fake.up = False
+    auto.run_ticks(2)
+    assert auto.pending == "finish" and not fake.enabled("Stint", "Live Timing"), auto.pending
+    fake.up = True
+    auto.run_ticks(1)
+    assert fake.program == "Stint" and fake.enabled("Stint", "Live Timing"), fake.calls
+    auto, fake = make_auto(program="Splitscreen", states=["racing"] + ["finished"] * 20 + ["waiting"])
+    fake.up = False
+    auto.run_ticks(21)
+    assert auto.pending == "finish", "no retry time limit while finished holds"
+    auto.run_ticks(1)
+    fake.up = True
+    auto.run_ticks(3)
+    assert auto.pending is None and fake.calls_of("enable") == [] and fake.program == "Splitscreen", fake.calls
+
+
+def t_a_collection_without_the_source_drops_the_finish():
+    auto, fake = make_auto(program="Stint", states=["racing", "finished"], items={})
+    auto.run_ticks(4)
+    assert auto.pending is None and fake.calls_of("enable") == [], (auto.pending, fake.calls)
+
+
+def t_a_new_race_counting_takes_the_table_off():
+    auto, fake = make_auto(program="Stint", states=["finished", "waiting", "racing"],
+                           items={("Stint", "Live Timing"): True})
+    auto.run_ticks(3)
+    assert not fake.enabled("Stint", "Live Timing") and fake.calls_of("scene") == [], fake.calls
+    assert fake.program == "Stint" and auto.pending is None, (fake.program, auto.pending)
+    assert auto._race.logged == [("auto", "live_timing", {"on": False, "switched": False})], auto._race.logged
+
+
+def t_a_new_race_over_a_hidden_table_changes_nothing():
+    auto, fake = make_auto(program="Stint", states=["finished", "waiting", "racing", "racing"])
+    auto.run_ticks(4)
+    assert fake.calls_of("enable") == [] and auto.pending is None, (fake.calls, auto.pending)
+
+
+def t_a_start_waits_for_obs_while_the_race_counts():
+    auto, fake = make_auto(program="Interview", states=["waiting", "racing", "racing", "racing"],
+                           items={("Stint", "Live Timing"): True})
+    fake.up = False
+    auto.run_ticks(3)
+    assert auto.pending == "start", auto.pending
+    fake.up = True
+    auto.run_ticks(1)
+    assert not fake.enabled("Stint", "Live Timing") and fake.program == "Interview", fake.calls
+
+
+def t_a_relay_restart_mid_race_keeps_the_table():
+    auto, fake = make_auto(program="Stint", states=["racing", "racing", "finished", "finished"],
+                           items={("Stint", "Live Timing"): True})
+    auto.run_ticks(2)
+    assert fake.calls == [], f"the first observation only seeds: {fake.calls}"
+
+
+def t_a_relay_restart_mid_race_reseeds_on_the_fresh_waiting_race():
+    auto, fake = make_auto(program="Stint", states=["racing"], items={("Stint", "Live Timing"): True})
+    auto._race.dashboard = iter([{"state": "no_line", "grid": False}, {"state": "waiting", "grid": False},
+                                 {"state": "racing", "grid": False}, {"state": "racing", "grid": False}]).__next__
+    auto.run_ticks(4)
+    assert fake.calls == [] and fake.enabled("Stint", "Live Timing"), \
+        f"a counted race waiting after a restart is no new race start: {fake.calls}"
+
+
+def t_a_new_race_reads_waiting_with_its_grid_open():
+    auto, fake = make_auto(program="Stint", states=["racing"], items={("Stint", "Live Timing"): True})
+    auto._race.dashboard = iter([{"state": "finished", "grid": False}, {"state": "waiting", "grid": True},
+                                 {"state": "racing", "grid": False}]).__next__
+    auto.run_ticks(3)
+    assert not fake.enabled("Stint", "Live Timing"), fake.calls
+
+
+def t_the_automatic_reads_the_delayed_state():
+    auto, fake = make_auto(program="Splitscreen", states=["racing", "racing", "racing"], newest="finished")
+    auto.run_ticks(3)
+    assert fake.calls == [] and auto.pending is None, "the table follows what viewers see"
+
+
+def t_the_relay_starts_the_automatic_with_the_race_service():
+    with open(os.path.join(ROOT, "src", "relay", "racecast-feeds.py"), encoding="utf-8") as fh:
+        src = fh.read()
+    i = src.index("relay.live_timing_auto = LiveTimingAuto(")
+    assert src.index("race_svc.open_recording()") < i, "only the relay that owns the control port acts"
+    assert _gate().m.LIVE_TIMING_POLL_S == 1.0
+
+
 if __name__ == "__main__":
     for name, fn in sorted(globals().items()):
         if name.startswith("t_") and callable(fn):

@@ -5821,6 +5821,83 @@ def set_live_timing(relay, obs_ws, on, expect=None, who="tailnet", race_svc=None
     return payload, 200
 
 
+LIVE_TIMING_POLL_S = 1.0      # how often the race-end automatic reads the delayed race state
+
+
+class LiveTimingAuto:
+    """The live timing table's race-end automatic (#1416): at the delayed `finished` it
+    puts the table on air while a race scene is the program (from Splitscreen it cuts to
+    Stint; solo only over Program), and a new race starting to count hides it. Each edge
+    is decided once; it stays `pending` only while OBS is unreachable and the delayed
+    state still holds it, and a Director press drops it (`set_live_timing`)."""
+
+    def __init__(self, relay, race_svc, obs):
+        self._relay, self._race, self._obs = relay, race_svc, obs
+        self._edges = live_timing.Edges()
+        self.pending = None
+
+    def tick(self):
+        snap = self._race.dashboard() or {}
+        state = snap.get("state")
+        if state in driver_race.GRID_STATES and not snap.get("grid"):
+            state = None           # a counted race read fresh after a relay restart is no new race
+        edge = self._edges.observe(state)
+        if edge:
+            self.pending = edge
+        if (self.pending == "finish" and state != "finished") or \
+                (self.pending == "start" and state not in driver_race.COUNTING):
+            self.pending = None
+        if self.pending == "finish":
+            self._finish()
+        elif self.pending == "start":
+            self._start()
+
+    def _finish(self):
+        solo = bool(getattr(self._relay, "solo", False))
+        obs_state, _note = self._obs.read_obs_state([], [])
+        if obs_state is None:
+            return
+        program = obs_state.get("scene")
+        if not live_timing.finish_action(program, solo):
+            LOG.info("live timing: the race finished while %s is the program, the table stays off", program)
+            self.pending = None
+            return
+        self._set(True)
+
+    def _start(self):
+        mod = _OBS_WS_MODULE
+        scene = mod.graphic_scene(bool(getattr(self._relay, "solo", False)))
+        obs_state, _note = self._obs.read_obs_state([(scene, mod.LIVE_TIMING_SOURCE)], [])
+        if obs_state is None:
+            return
+        if not (obs_state.get("sources") or [{}])[0].get("enabled"):
+            self.pending = None
+            return
+        self._set(False)
+
+    def _set(self, on):
+        edge = "finish" if on else "start"
+        if self.pending != edge:
+            return                 # a Director press dropped it meanwhile
+        payload, status = set_live_timing(self._relay, self._obs, on, who="auto", race_svc=self._race)
+        if status == 503:
+            return
+        if status != 200:
+            LOG.warning("live timing automatic %s refused: %s", "on" if on else "off", payload.get("error"))
+        self.pending = None
+
+
+def live_timing_auto_loop(relay, auto, stop_evt, every=LIVE_TIMING_POLL_S):
+    """Tick the race-end automatic until stop_evt, on its own thread so an unreachable
+    OBS never delays the dashboard snapshots; a failure warns once per distinct error."""
+    while not stop_evt.wait(every):
+        try:
+            auto.tick()
+            relay._tick_ok("live timing automatic")
+        except Exception as e:  # noqa: BLE001
+            relay._warn_tick_error("live timing automatic", e)
+
+
 def _takeable_definitions(relay, flag_store):
     """The graphic-take definitions minus the flags the Sheet Assets do not link."""
     defs = graphic_takes.definitions(getattr(relay, "solo", False))
@@ -18052,6 +18129,10 @@ def main():
     relay.keep_awake = keep_awake.KeepAwake(os.getpid(), environ=os.environ, log=LOG)
     relay.keep_awake.start()
     race_svc.open_recording()   # the port is ours, so the recording file is too
+    if relay._obs is not None:
+        relay.live_timing_auto = LiveTimingAuto(relay, race_svc, relay._obs)
+        threading.Thread(target=live_timing_auto_loop, args=(relay, relay.live_timing_auto, stop_evt),
+                         daemon=True, name="live-timing-auto").start()
     league_exporter.arm()
     threading.Thread(target=league_exporter.run, args=(stop_evt,), daemon=True, name="league-result").start()
     threading.Thread(target=league_live.run, args=(stop_evt,), daemon=True, name="league-live").start()

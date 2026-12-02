@@ -69,3 +69,31 @@ def view(snap):
     else:
         out["rows"] = [_race_row(r, classes, ph == "grid") for r in snap.get("entries") or ()]
     return out
+
+
+FINISH_SCENES = ("Stint", "Splitscreen")   # endurance: the race scenes the finish takes over
+SOLO_FINISH_SCENES = ("Program",)
+
+
+class Edges:
+    """The race-end automatic's edges in the delayed race state: "finish" when it becomes
+    `finished`, "start" when it enters COUNTING from outside it. The first observation,
+    and the first after a None, only seeds, so a relay restart never fires one."""
+
+    def __init__(self):
+        self._prev = None
+
+    def observe(self, state):
+        prev, self._prev = self._prev, state
+        if prev is None or state is None:
+            return None
+        if state == "finished" and prev != "finished":
+            return "finish"
+        if state in COUNTING and prev not in COUNTING:
+            return "start"
+        return None
+
+
+def finish_action(program_scene, solo):
+    """Whether the finish puts the table on air over this program scene."""
+    return program_scene in (SOLO_FINISH_SCENES if solo else FINISH_SCENES)
