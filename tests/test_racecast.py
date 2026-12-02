@@ -3142,7 +3142,7 @@ def t_refresh_obs_pages_reloads_even_when_pages_are_unchanged():
     # page bytes must not skip the reload (#681).
     reloads = []
     fake_ws = type(sys)("obs_ws")
-    fake_ws.refresh_browser_inputs = lambda needle: (reloads.append(needle) or ["HUD Overlay"], "")
+    fake_ws.refresh_browser_inputs = lambda needle, skip_paths=(): (reloads.append(needle) or ["HUD Overlay"], "")
     fake_ws.set_feed_close_when_inactive = lambda names, on: ""
     saved = (m._relay_http_ok, m.relay_serves_pages, m._sync_pov_transform,
              sys.modules.get("obs_ws"))
@@ -3163,28 +3163,52 @@ def t_refresh_obs_pages_reloads_even_when_pages_are_unchanged():
     assert len(reloads) == 2, f"both starts must reload OBS, got {len(reloads)}"
 
 
-def t_refresh_obs_pages_names_the_page_the_relay_did_not_serve():
-    saved = (m._relay_http_ok, m._fetch_relay_page)
+def t_relay_serves_pages_true_without_a_page_an_older_relay_lacks():
+    def fetch(path):
+        if path == "/live-timing":
+            raise OSError("HTTP Error 404")
+        return b"x"
+    failed = []
+    assert m.relay_serves_pages(fetch=fetch, failed=failed) is True and failed == ["/live-timing"], failed
+
+
+def t_refresh_obs_pages_refreshes_what_the_relay_serves_and_names_the_rest():
+    pressed = []
+    fake_ws = type(sys)("obs_ws")
+    fake_ws.refresh_browser_inputs = lambda needle, skip_paths=(): (pressed.append(tuple(skip_paths))
+                                                                     or ["HUD Overlay"], "")
+    fake_ws.set_feed_close_when_inactive = lambda names, on: ""
+    saved = (m._relay_http_ok, m._fetch_relay_page, m._sync_pov_transform, m._sync_scene_layouts,
+             sys.modules.get("obs_ws"))
 
     def fetch(path):
         if path == "/live-timing":
             raise OSError("HTTP Error 404")
         return b"x"
     m._relay_http_ok, m._fetch_relay_page = (lambda: True), fetch
+    m._sync_pov_transform = lambda: None
+    m._sync_scene_layouts = lambda page="intermission", **kw: {}
+    sys.modules["obs_ws"] = fake_ws
     out = io.StringIO()
     try:
         with contextlib.redirect_stdout(out):
             m._refresh_obs_pages()
     finally:
-        m._relay_http_ok, m._fetch_relay_page = saved
-    assert "Could not read /live-timing from the relay" in out.getvalue(), out.getvalue()
+        m._relay_http_ok, m._fetch_relay_page, m._sync_pov_transform, m._sync_scene_layouts = saved[:4]
+        if saved[4] is None:
+            sys.modules.pop("obs_ws", None)
+        else:
+            sys.modules["obs_ws"] = saved[4]
+    assert pressed == [("/live-timing",)], f"the other pages refresh, the missing one is left out: {pressed}"
+    assert "/live-timing" in out.getvalue() and "refreshed browser sources HUD Overlay" in out.getvalue(), \
+        out.getvalue()
 
 
 def t_refresh_obs_pages_reports_scene_layout_sync_warnings():
     # The automatic scene-layout sync must not fail silently: its warnings are
     # printed like the POV box sync's, in ASCII for the cp1252 producer console.
     fake_ws = type(sys)("obs_ws")
-    fake_ws.refresh_browser_inputs = lambda needle: (["HUD Overlay"], "")
+    fake_ws.refresh_browser_inputs = lambda needle, skip_paths=(): (["HUD Overlay"], "")
     fake_ws.set_feed_close_when_inactive = lambda names, on: ""
 
     def sync(page="intermission", **kw):

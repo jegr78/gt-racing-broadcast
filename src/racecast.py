@@ -1124,15 +1124,18 @@ OBS_PAGE_PATHS = ("/hud", "/hud/override.css",
                   "/intermission", "/intermission/override.css",
                   "/drivers", "/drivers/override.css",
                   "/live-timing")
+# Pages a relay started before an update may not serve yet; the others still refresh.
+NEWER_OBS_PAGE_PATHS = ("/live-timing",)
 
 
 def _fetch_relay_page(path):
     return http_util.get_bytes(f"http://127.0.0.1:{_relay_port()}{path}", timeout=3)
 
 
-def relay_serves_pages(fetch=None, paths=OBS_PAGE_PATHS, failed=None):
-    """True when the relay answers every OBS page (False: relay down, --no-hud);
-    the first path it did not answer is appended to `failed`."""
+def relay_serves_pages(fetch=None, paths=OBS_PAGE_PATHS, failed=None, newer=NEWER_OBS_PAGE_PATHS):
+    """True when the relay answers every OBS page outside `newer` (False: relay down,
+    --no-hud); each path it did not answer, up to the first outside `newer`, is
+    appended to `failed`."""
     fetch = fetch or _fetch_relay_page
     for path in paths:
         try:
@@ -1140,7 +1143,8 @@ def relay_serves_pages(fetch=None, paths=OBS_PAGE_PATHS, failed=None):
         except Exception:
             if failed is not None:
                 failed.append(path)
-            return False
+            if path not in newer:
+                return False
     return True
 
 
@@ -3269,11 +3273,13 @@ def _refresh_obs_pages(wait=0):
         return
     failed = []
     if not relay_serves_pages(failed=failed):
-        print(f"obs: page refresh skipped. Could not read {failed[0] if failed else 'the OBS pages'} from the relay.")
+        print(f"obs: page refresh skipped. Could not read {failed[-1] if failed else 'the OBS pages'} from the relay.")
         return
+    for path in failed:
+        print(f"obs: {path} not refreshed. The relay does not serve it; restart the relay after an update.")
     try:
         import obs_ws
-        names, note = obs_ws.refresh_browser_inputs(needle=f"127.0.0.1:{_relay_port()}")
+        names, note = obs_ws.refresh_browser_inputs(needle=f"127.0.0.1:{_relay_port()}", skip_paths=tuple(failed))
         if note:
             print(f"obs: page refresh skipped. {note}")
             return

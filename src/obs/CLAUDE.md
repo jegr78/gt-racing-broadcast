@@ -19,7 +19,9 @@ keeps the rules. The per-league overlay override and the visual builder are in
   page until refreshed. `racecast relay start` and `racecast event start` do that
   automatically: once the relay answers every page in `OBS_PAGE_PATHS`, obs-websocket
   `refreshnocache` reloads every browser source pointing at the relay, unconditionally,
-  because a source that loaded while the relay was down keeps CEF's error page;
+  because a source that loaded while the relay was down keeps CEF's error page. A page
+  in `NEWER_OBS_PAGE_PATHS` (`/live-timing`) that a relay from before an update does not
+  serve is named and left out, the other pages still reload;
   `racecast obs refresh` does the same by hand. The
   manual right-click → Refresh remains the fallback when obs-websocket is unreachable.
   Anything that must survive a reload therefore lives server-side (`runtime/timer.json`,
