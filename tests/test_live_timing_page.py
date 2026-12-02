@@ -143,6 +143,26 @@ def t_the_page_keeps_its_last_render_without_a_snapshot():
     assert got == [3, 3, "Live Timing"], f"a snapshot gap or a failed fetch keeps the last render: {got}"
 
 
+def t_a_gap_in_the_data_leaves_the_rows_untouched():
+    got = _run(_ROWS + f"""
+      Date.now = () => 1;
+      take({json.dumps(_race(3))});
+      const first = rowsOf()[0];
+      take(null);
+      take({{"v": 1, "ready": false, "rows": []}});
+      const kept = rowsOf()[0] === first;
+      const paged = {json.dumps(_race(40))};
+      take(paged);
+      const p1 = rowsOf()[0];
+      Date.now = () => 15001;
+      take(null);
+      return [kept, rowsOf()[0] !== p1, text(cell(rowsOf()[0], "lt-pos"))];""")
+    if got is None:
+        return
+    assert got[0], "without a new view the rows and their logos stay as they are"
+    assert got[1:] == [True, "21"], f"a paged field still flips its page while the data pauses: {got}"
+
+
 def t_the_header_reads_lap_time_track_and_stint():
     got = _run(f"""
       take({json.dumps(_race(3))});

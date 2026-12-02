@@ -100,6 +100,7 @@
   const PAGE_MS = 15000;
   const LOGO_RETRY_MS = 60000;
   let last = null;          // the last ready view: a gap in the data keeps it on air
+  let shownPage = -1;
 
   function el(tag, cls, text) {
     const n = document.createElement(tag);
@@ -227,6 +228,7 @@
     const per = Math.max(1, Math.ceil(n / pages));
     return {pages: pages, per: per, rowH: Math.max(ROW_MIN, Math.min(ROW_MAX, Math.floor(space / per)))};
   }
+  function pageOf(fit) { return fit.pages > 1 ? Math.floor(Date.now() / PAGE_MS) % fit.pages : 0; }
   function headings(ph, classes) {
     const quali = ph === "qualifying";
     const cols = [["POS", true]].concat(classes ? [["CLASS"]] : [], [[""], ["DRIVER"]], quali ? [] : [["LAPS", true]],
@@ -253,7 +255,8 @@
     $("lt-time").textContent = typeof d.remaining_s === "number" ? clock(Math.max(0, d.remaining_s)) : "";
     headings(ph, classes);
     const fit = layout(rows.length);
-    const at = fit.pages > 1 ? Math.floor(Date.now() / PAGE_MS) % fit.pages : 0;
+    const at = pageOf(fit);
+    shownPage = at;
     const marker = $("lt-page");
     marker.textContent = fit.pages > 1 ? at + 1 + "/" + fit.pages : "";
     marker.hidden = fit.pages < 2;
@@ -268,10 +271,11 @@
       return r;
     }));
   }
-  // A ready view replaces the last one; anything else keeps it on air.
+  // A ready view replaces the last one; anything else keeps it on air, rebuilt only for a page flip.
   function take(d) {
-    if (d && d.ready === true) last = d;
-    if (last) render(last);
+    const fresh = !!(d && d.ready === true);
+    if (fresh) last = d;
+    if (last && (fresh || pageOf(layout((last.rows || []).length)) !== shownPage)) render(last);
   }
   async function poll() {
     let d = null;
