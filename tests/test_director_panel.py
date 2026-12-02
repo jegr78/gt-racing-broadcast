@@ -1366,6 +1366,13 @@ def t_breakpoints():
     assert "@media(max-width:899px)" in h, "one column below 900"
 
 
+def t_scroll_containers_use_a_dark_scrollbar():
+    h = _html()
+    m = re.search(r"\n  html\{([^}]*)\}", h)
+    assert m and "scrollbar-color:var(--edge) var(--panel)" in m.group(1), \
+        "every scroll container inherits a dark scrollbar from html, never the light default"
+
+
 def t_obs_poll_survives_an_input_missing_from_obs():
     html = _html()
     poll = html[html.index("async function obsStatePoll"):]
