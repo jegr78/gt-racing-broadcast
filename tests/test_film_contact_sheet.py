@@ -153,6 +153,25 @@ def t_the_contact_sheet_of_a_tiny_recording_shows_each_view_at_its_moment():
         assert "5 frames" in said.getvalue(), said.getvalue()
 
 
+
+def t_a_moment_past_the_files_end_shows_its_last_frame():
+    if shutil.which("ffmpeg") is None:
+        _missing("ffmpeg")
+        return
+    tl = {"scenario": "fixture", "steps": [_step("late", "director", 9.0, 9.3, caption="The page closes")],
+          "recordings": [{"view": "director", "kind": "page", "file": "pages/director/page@1.webm", "size": None,
+                          "start": 2.0, "end": 9.4}]}
+    with tempfile.TemporaryDirectory() as tmp:
+        rec, out = os.path.join(tmp, "rec"), os.path.join(tmp, "out")
+        _make(os.path.join(rec, "pages", "director", "page@1.webm"), ["-c:v", "libvpx", "-g", "30", "-b:v", "200k"])
+        with open(os.path.join(rec, "timeline.json"), "w", encoding="utf-8") as fh:
+            json.dump(tl, fh)
+        with contextlib.redirect_stdout(io.StringIO()) as said:
+            code = cli.main([rec, "--out", out])
+        assert code == 0, f"the timeline's end lies past the 7 s file, its last frame stands in: {said.getvalue()}"
+        (_, name), = cs.plan(tl)[1].items()
+        assert _near(_colour(os.path.join(out, cs.FRAMES, name)), BLUE), "the file's last frame"
+
 if __name__ == "__main__":
     for name, fn in sorted(globals().items()):
         if name.startswith("t_") and callable(fn):
