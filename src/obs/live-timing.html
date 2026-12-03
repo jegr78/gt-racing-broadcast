@@ -20,7 +20,7 @@
     margin: 0; padding: 0; width: 1920px; height: 1080px; overflow: hidden;
     font-family: var(--dd-font); color: var(--dd-fg);
   }
-  body { background: var(--lt-bg); }
+  html { background: var(--lt-bg); }   /* not body: OBS's default source CSS clears the body background */
   #lt-header {
     position: absolute; left: 48px; right: 48px; top: 40px; height: 72px; box-sizing: border-box;
     padding: 0 24px; background: var(--dd-bg); border-left: 8px solid var(--dd-accent);

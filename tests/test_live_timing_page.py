@@ -121,7 +121,8 @@ def t_the_page_takes_the_league_styling():
 
 def t_the_page_is_opaque_and_no_builder_slot():
     assert re.search(r"--lt-bg: #0a0d12;", PAGE), "the page has its own opaque background variable"
-    assert re.search(r"body \{[^}]*background: var\(--lt-bg\)", PAGE), "the body paints --lt-bg"
+    assert re.search(r"(?m)^\s*html \{[^}]*background: var\(--lt-bg\)", PAGE), \
+        "html paints --lt-bg: an OBS browser source's default CSS sets the body background transparent"
     assert "data-edit" not in PAGE, "the table has no overlay builder entry"
     for name in re.findall(r'(?:class|id)="([^"]+)"', PAGE):
         assert not name.startswith(("dd-", "drivers-")), f"the tower's override rules must not reach {name}"
