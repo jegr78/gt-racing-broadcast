@@ -97,18 +97,16 @@ def _reason(e):
     return ""
 
 
-def url_problem(url, environ=None):
-    """Why `url` cannot be the service's base URL, or "". HTTPS only; simulation mode
-    also takes its loopback http fake."""
+def url_problem(url):
+    """Why `url` cannot be the service's base URL, or "". The scheme, http or https, is the
+    operator's choice."""
     try:
         u = urlsplit(url)
         u.port   # noqa: B018  raises on a malformed port
     except ValueError:
         return "LEAGUE_SERVICE_URL is not a URL"
-    loopback_sim = (u.scheme == "http" and simulation.active(environ)
-                    and simulation.is_loopback_host(u.hostname))
-    if u.scheme != "https" and not loopback_sim:
-        return "LEAGUE_SERVICE_URL must be an https:// URL"
+    if u.scheme not in ("http", "https"):
+        return "LEAGUE_SERVICE_URL must be an http:// or https:// URL"
     if not u.hostname:
         return "LEAGUE_SERVICE_URL has no host"
     if "@" in u.netloc or "?" in url or "#" in url:
@@ -116,7 +114,7 @@ def url_problem(url, environ=None):
     return ""
 
 
-def settings(url, key, environ=None):
+def settings(url, key):
     """(Settings or None, problem). None without a configured service; a problem when
     only one of the two values is set or the URL is refused."""
     url, key = (url or "").strip(), (key or "").strip()
@@ -124,7 +122,7 @@ def settings(url, key, environ=None):
         return None, ""
     if not url:
         return None, "LEAGUE_SERVICE_KEY is set but LEAGUE_SERVICE_URL is missing"
-    problem = url_problem(url, environ)
+    problem = url_problem(url)
     if problem:
         return None, problem
     if not key:
@@ -710,7 +708,7 @@ def relay_settings(profile_env_path, environ=None):
     environ = os.environ if environ is None else environ
     if simulation.active(environ):
         url = simulation.endpoint(simulation.LEAGUE_SERVICE_URL, environ)
-        return settings(url, environ.get(simulation.LEAGUE_SERVICE_KEY, "") if url else "", environ)
+        return settings(url, environ.get(simulation.LEAGUE_SERVICE_KEY, "") if url else "")
     env = {}
     if profile_env_path:
         try:
@@ -718,7 +716,7 @@ def relay_settings(profile_env_path, environ=None):
                 env = timing_host._parse_env(fh.read())
         except OSError:
             env = {}
-    return settings(env.get("LEAGUE_SERVICE_URL", ""), env.get("LEAGUE_SERVICE_KEY", ""), environ)
+    return settings(env.get("LEAGUE_SERVICE_URL", ""), env.get("LEAGUE_SERVICE_KEY", ""))
 
 
 def clear(path):

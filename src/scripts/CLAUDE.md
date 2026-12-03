@@ -62,7 +62,7 @@ Config comes from **two layers** and one resolver:
   timing host (#1161); `racecast timing-host deploy` writes `TIMING_HOST_URL` and
   `TIMING_HOST_PUBLISH_KEY` (`timing_host_deploy`, Cloudflare REST, no Wrangler). The CLI
   also injects `RACECAST_PROFILE_ENV_FILE` so the relay re-reads those keys live.
-  Optional `LEAGUE_SERVICE_URL` (HTTPS only, refused on save otherwise) and
+  Optional `LEAGUE_SERVICE_URL` (`http://` or `https://`, any other URL refused on save) and
   `LEAGUE_SERVICE_KEY` (a secret like `CONSOLE_SECRET`, never injected into children)
   name the league's own service (#1252). `league_service.py` is its stdlib client: typed
   parsers that drop what exceeds the contract's limits, `fetch_event`/`post_live`/

@@ -383,7 +383,7 @@
             <button id="ls-rec-send" onclick="sendLeagueResultFromRecording()" title="Send the result this race recording keeps, also after the event">Send</button></div>
           <div class="enverr" id="ls-result-err" hidden></div>
           <div id="ls-results"></div>
-          <p class="envhint">Set <b>LEAGUE_SERVICE_URL</b> (https only) and <b>LEAGUE_SERVICE_KEY</b> above, then enter the reference the league service shows for the match or event and <b>Load</b>. racecast keeps the races and the current race until <b>Stop event</b>. Same as <code>racecast event league REF</code>.
+          <p class="envhint">Set <b>LEAGUE_SERVICE_URL</b> (http or https) and <b>LEAGUE_SERVICE_KEY</b> above, then enter the reference the league service shows for the match or event and <b>Load</b>. racecast keeps the races and the current race until <b>Stop event</b>. Same as <code>racecast event league REF</code>.
             <b>Timing page</b> puts the league widgets above the public live timing table, with the timing's delay and independent of the Director's on-air switch (<b>LEAGUE_WIDGETS_TIMING</b> in profile.env, default off; a running relay picks it up within seconds).
             The relay sends each race's result when it finishes and retries after a failure. <b>Send result</b> sends it again, <b>Recording</b> sends the result a race recording keeps, also after the event. Same as <code>racecast event result send</code>.</p>
         </section>
@@ -2614,7 +2614,23 @@ function envEditorRow(key, value) {
   del.innerHTML = X_SVG;
   del.onclick = () => r.remove();
   r.append(k, v, eye, del);
+  k.addEventListener('input', () => plainLeagueUrlNote(r));
+  v.addEventListener('input', () => plainLeagueUrlNote(r));
+  plainLeagueUrlNote(r);
   return r;
+}
+
+// A plain http:// league service URL is the operator's choice; the note only informs.
+function plainLeagueUrlNote(r) {
+  const plain = r.querySelector('.k').value.trim() === 'LEAGUE_SERVICE_URL'
+    && /^\s*["']?http:\/\//i.test(r.querySelector('.v').value);
+  let note = r.querySelector('.envnote');
+  if (!plain) { if (note) note.remove(); return; }
+  if (note) return;
+  note = document.createElement('p');
+  note.className = 'envhint envnote';
+  note.textContent = 'Over plain http the key and the standings travel unencrypted to the league service.';
+  r.appendChild(note);
 }
 
 // Append one empty editor row to a container and focus its key input.

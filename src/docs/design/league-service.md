@@ -31,11 +31,15 @@ League values in `profiles/<name>/profile.env`:
 
 | Key | Meaning |
 | --- | --- |
-| `LEAGUE_SERVICE_URL` | Base URL of the service's racecast endpoints. HTTPS only. |
+| `LEAGUE_SERVICE_URL` | Base URL of the service's racecast endpoints, `http://` or `https://`. |
 | `LEAGUE_SERVICE_KEY` | Key the service issued. A secret like `CONSOLE_SECRET`. |
 
-One service per profile. The Control Center refuses to save a URL that is not HTTPS,
-and the client refuses one that was edited into the file by hand. In simulation mode
+One service per profile. The scheme is the operator's choice: a service on a box in the
+local network or behind a proxy that terminates TLS elsewhere may run over plain HTTP.
+Over `http://` the key travels unencrypted, and the Control Center says so next to the
+field without blocking the save. The Control Center refuses to save any other scheme, a
+URL without a host, or one with user info, a query or a fragment, and the client refuses
+the same when it was edited into the file by hand. In simulation mode
 `RACECAST_SIM_LEAGUE_SERVICE_URL` and `_KEY` replace both values, so a rehearsal reaches
 the loopback fake (`tools/event-sim/fakes/league_sim.py`) and never the real service.
 
@@ -282,8 +286,12 @@ The tick hands it the standings and never waits for it.
   service, and the root `CLAUDE.md` security section changes with the first PR.
 - The key is a profile secret: never logged, never in a status response, excluded from
   anything that reaches the tailnet-facing status.
-- The service URL must be HTTPS. The client follows no redirect at all, so the key
-  never reaches another host.
+- The service URL is `http://` or `https://`, the operator's choice. Over `http://` the
+  key and the standings cross the network unencrypted, and anyone on the path can also
+  change the answers, so a league picks it only where it trusts the path to the service.
+  An `HTTP_PROXY` set on the producer's machine receives such requests in full, the key
+  included, unless the service host is in `NO_PROXY`. The client follows no redirect at
+  all, so the key never reaches another host or another scheme.
 - Outgoing data is an allowlist. Incoming data is bounded, typed and rendered as text.
 - The graphic fetch accepts only the service URL's own scheme, host and port, PNG only,
   up to 4 MB, no redirect. The key goes with it, to that origin only.

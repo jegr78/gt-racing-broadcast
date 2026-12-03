@@ -187,7 +187,7 @@ class ResolvedConfig:
     timing_host_api_token: str = ""
     timing_host_publish_key: str = ""
     timing_host_url: str = ""
-    league_service_url: str = ""       # optional league service (#1253), HTTPS only
+    league_service_url: str = ""       # optional league service (#1253), http or https
     league_service_key: str = ""       # a secret like console_secret
     event_title: str = ""        # optional free-text event title (Panel/Cockpit/Discord, #207)
     graphics_take: str = ""      # crew graphic takes: off (blank) | request | direct

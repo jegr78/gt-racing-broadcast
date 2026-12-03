@@ -14,7 +14,6 @@ import league_service as ls  # noqa: E402
 import league_sim  # noqa: E402
 from http_server import NumericThreadingHTTPServer  # noqa: E402
 
-ON = {"RACECAST_SIMULATION": "1"}
 KEY = "fixture-league-key-1"
 
 
@@ -23,31 +22,40 @@ def _sim(**kw):
 
 
 def _cfg(sim, key=KEY):
-    cfg, problem = ls.settings(sim.url, key, ON)
+    cfg, problem = ls.settings(sim.url, key)
     assert cfg is not None, problem
     return cfg
 
 
-def t_only_https_is_accepted_outside_simulation():
-    assert ls.url_problem("https://league.example/racecast", {}) == ""
-    assert "https" in ls.url_problem("http://league.example/racecast", {}), "plain http must be refused"
-    assert "https" in ls.url_problem("http://127.0.0.1:9/racecast", {}), \
-        "a loopback http URL outside simulation is refused too"
-    assert ls.url_problem("http://127.0.0.1:9/racecast", ON) == "", "simulation takes its loopback fake"
-    assert ls.url_problem("http://league.example/racecast", ON) != "", "simulation never takes a remote http URL"
-    for bad in ("https://user:pw@league.example/x", "https://league.example/x?k=1",
-                "https://league.example/x#f", "ftp://league.example/", "https://", "league.example"):
-        assert ls.url_problem(bad, {}) != "", bad
+def t_http_and_https_are_accepted():
+    assert ls.url_problem("https://league.example/racecast") == ""
+    assert ls.url_problem("http://league.example/racecast") == "", "plain http is the operator's choice"
+    assert ls.url_problem("HTTP://192.0.2.10:8080/racecast") == "", "an http service on a LAN box with a port"
+
+
+def t_other_urls_stay_refused():
+    for scheme in ("https", "http"):
+        for bad in (f"{scheme}://user:pw@league.example/x", f"{scheme}://user@league.example/x",
+                    f"{scheme}://league.example/x?k=1", f"{scheme}://league.example/x#f",
+                    f"{scheme}://league.example/x?", f"{scheme}://league.example/x#",
+                    f"{scheme}://", f"{scheme}:///x", f"{scheme}://league.example:99999/x"):
+            assert ls.url_problem(bad) != "", bad
+    for bad in ("ftp://league.example/", "file:///etc/passwd", "ws://league.example/",
+                "league.example", "//league.example/x", ""):
+        assert ls.url_problem(bad) != "", bad
+    assert "http://" in ls.url_problem("ftp://league.example/"), "the refusal names the accepted schemes"
 
 
 def t_settings_need_both_values():
-    assert ls.settings("", "", {}) == (None, ""), "no service configured is not a problem"
-    cfg, problem = ls.settings("https://league.example/racecast/", "k", {})
+    assert ls.settings("", "") == (None, ""), "no service configured is not a problem"
+    cfg, problem = ls.settings("https://league.example/racecast/", "k")
     assert cfg == ls.Settings("https://league.example/racecast", "k") and problem == ""
-    assert "KEY" in ls.settings("https://league.example/x", "", {})[1]
-    assert "URL" in ls.settings("", "k", {})[1]
-    cfg, problem = ls.settings("http://league.example/x", "k", {})
-    assert cfg is None and "https" in problem
+    assert "KEY" in ls.settings("https://league.example/x", "")[1]
+    assert "URL" in ls.settings("", "k")[1]
+    cfg, problem = ls.settings("http://league.example/x/", "k")
+    assert cfg == ls.Settings("http://league.example/x", "k") and problem == "", (cfg, problem)
+    cfg, problem = ls.settings("ftp://league.example/x", "k")
+    assert cfg is None and problem, "another scheme is refused"
 
 
 def _event(**over):
@@ -105,7 +113,7 @@ def t_an_element_is_dropped_whole_never_shortened():
 
 def t_a_query_or_fragment_mark_is_refused_even_empty():
     for bad in ("https://league.example/r?", "https://league.example/r#", "https://league.example/r?a=1"):
-        assert ls.url_problem(bad, {}) != "", bad
+        assert ls.url_problem(bad) != "", bad
 
 
 def t_settings_never_show_the_key():
@@ -170,6 +178,17 @@ def t_result_status_keeps_the_graphic_only_on_the_service_host():
     assert s["graphic_url"] == "http://127.0.0.1:5123/g.png", "the loopback simulation serves its own graphic"
     s = ls.parse_result_status({"v": 1, "status": "stored", "graphic_url": "http://127.0.0.1:5124/g.png"}, sim)
     assert s["graphic_url"] is None, "another port on the same host is another service"
+    plain = "http://league.example/racecast"
+    for kept in ("http://league.example/r/1.png", "http://league.example:80/r/1.png"):
+        s = ls.parse_result_status({"v": 1, "status": "stored", "graphic_url": kept}, plain)
+        assert s["graphic_url"] == kept, f"an http service serves its own graphic over http: {kept}"
+    for other in ("https://league.example/r/1.png", "http://league.example:8080/r/1.png",
+                  "http://other.example/r/1.png"):
+        s = ls.parse_result_status({"v": 1, "status": "stored", "graphic_url": other}, plain)
+        assert s["graphic_url"] is None, f"{other} is not the http service's own scheme, host and port"
+    s = ls.parse_result_status({"v": 1, "status": "stored", "graphic_url": "https://league.example:8080/g.png"},
+                               "http://league.example:8080/racecast")
+    assert s["graphic_url"] is None, "the same host and port over https is another origin"
     assert ls.parse_result_status({"v": 1, "status": "stored", "message": "m" * 201}, url) is None, \
         "a status with an over-long message does not parse"
     assert ls.parse_result_status({"v": 1, "status": "done"}, url) is None

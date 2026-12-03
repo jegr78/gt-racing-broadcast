@@ -261,7 +261,7 @@ def _solo_profile_env_text(display, template):
         "TIMING_HOST_API_TOKEN=\n"
         "TIMING_HOST_PUBLISH_KEY=\n"
         "TIMING_HOST_URL=\n"
-        "\n# OPTIONAL: the league's own management service (https only). It loads the\n"
+        "\n# OPTIONAL: the league's own management service (http or https). It loads the\n"
         "# event and computes league widgets. Treat the key like a password.\n"
         "LEAGUE_SERVICE_URL=\n"
         "LEAGUE_SERVICE_KEY=\n"

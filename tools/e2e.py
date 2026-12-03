@@ -755,10 +755,10 @@ def _check_league_service(binary, tmp, stub_bin, sheet_url, procs, timeout):
         st, body, _h = E.http_request(ui_url + "/api/profile/env", method="POST",
                                       headers={"Content-Type": "application/json"},
                                       data=json.dumps({"expectedProfile": "demo", "entries": [
-                                          {"key": "LEAGUE_SERVICE_URL", "value": "http://league.example/r"}]}).encode())
+                                          {"key": "LEAGUE_SERVICE_URL", "value": "ftp://league.example/r"}]}).encode())
         with open(env_file, encoding="utf-8") as fh:
-            assert st == 400 and "https" in json.loads(body)["error"] and fh.read() == before, (st, body)
-        print("  [PASS] the profile editor refuses a league service URL that is not https")
+            assert st == 400 and "http://" in json.loads(body)["error"] and fh.read() == before, (st, body)
+        print("  [PASS] the profile editor refuses a league service URL that is neither http nor https")
         print("  [PASS] the Control Center loads the league event and never shows the key")
         _check_league_result(launcher, home, env, cli, sim, sheet_url, ui_url, procs, timeout)
         code, out = cli("event", "stop", "--no-report")

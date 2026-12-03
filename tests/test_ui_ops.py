@@ -97,6 +97,35 @@ console.log(JSON.stringify([
         "relay control not responding"], f"a starting relay is its own state: {res.stdout}"
 
 
+def t_an_http_league_url_row_shows_the_unencrypted_note_and_https_does_not():
+    node = shutil.which("node")
+    if not node:
+        print("  (node not installed, JS check skipped)")
+        return
+    script = _control_center_function("plainLeagueUrlNote") + """
+class El { constructor(cls) { this.className = cls; this.value = ''; this.kids = []; this.textContent = ''; }
+           querySelector(sel) { return this.kids.find(k => k.className.split(' ').includes(sel.slice(1))) || null; }
+           appendChild(c) { this.kids.push(c); } }
+const document = {createElement: () => { const e = new El(''); e.remove = () => row.kids.splice(row.kids.indexOf(e), 1); return e; }};
+const k = new El('k'), v = new El('v'), row = new El('envrow');
+row.kids.push(k, v);
+const seen = [];
+for (const [key, value] of [['LEAGUE_SERVICE_URL', 'http://192.0.2.10/r'], ['LEAGUE_SERVICE_URL', '"HTTP://h/r"'],
+                            ['LEAGUE_SERVICE_URL', 'https://h/r'], ['LEAGUE_SERVICE_URL', ''],
+                            ['OTHER', 'http://h/r'], ['LEAGUE_SERVICE_URL', 'http://h/r']]) {
+  k.value = key; v.value = value; plainLeagueUrlNote(row); plainLeagueUrlNote(row);
+  const notes = row.kids.filter(x => x.className.includes('envnote'));
+  seen.push(notes.length);
+}
+console.log(JSON.stringify([seen, row.kids.find(x => x.className.includes('envnote')).textContent]));
+"""
+    res = subprocess.run([node, "-"], input=script, capture_output=True, text=True,
+                         encoding="utf-8", errors="replace", timeout=30)
+    assert res.returncode == 0, res.stderr
+    seen, text = json.loads(res.stdout)
+    assert seen == [1, 1, 0, 0, 0, 1], f"one note per http row, none for https, empty or another key: {seen}"
+    assert "unencrypted" in text, text
+
 def t_feed_arm_save_keeps_the_explanation():
     node = shutil.which("node")
     if not node:
