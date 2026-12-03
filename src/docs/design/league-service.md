@@ -287,9 +287,11 @@ The tick hands it the standings and never waits for it.
 - The key is a profile secret: never logged, never in a status response, excluded from
   anything that reaches the tailnet-facing status.
 - The service URL is `http://` or `https://`, the operator's choice. Over `http://` the
-  key and the standings cross the network unencrypted, so a league picks it only where it
-  trusts the path to the service. The client follows no redirect at all, so the key never
-  reaches another host or another scheme.
+  key and the standings cross the network unencrypted, and anyone on the path can also
+  change the answers, so a league picks it only where it trusts the path to the service.
+  An `HTTP_PROXY` set on the producer's machine receives such requests in full, the key
+  included, unless the service host is in `NO_PROXY`. The client follows no redirect at
+  all, so the key never reaches another host or another scheme.
 - Outgoing data is an allowlist. Incoming data is bounded, typed and rendered as text.
 - The graphic fetch accepts only the service URL's own scheme, host and port, PNG only,
   up to 4 MB, no redirect. The key goes with it, to that origin only.

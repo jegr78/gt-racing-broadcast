@@ -100,7 +100,8 @@ TELEMETRY_RECORD=
 - **`LEAGUE_SERVICE_URL` / `LEAGUE_SERVICE_KEY`** *(optional)*: the league's own
   management service (for example CTC Manager or CLR) and the key it issued. The URL is
   `http://` or `https://`, the operator's choice; over `http://` the key travels
-  unencrypted. The Control Center refuses any other scheme. Treat the key like a password:
+  unencrypted, the answers can be altered on the way, and a system `HTTP_PROXY` sees every
+  request unless the service host is in `NO_PROXY`. The Control Center refuses any other scheme. Treat the key like a password:
   racecast never shows it in a status or a log, and it travels with `profile export`.
   In the Control Center's **Profile** view, **League service** takes the reference the
   service shows on its match or event page and **Load** fetches the event's races and
