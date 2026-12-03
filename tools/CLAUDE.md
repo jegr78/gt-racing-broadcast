@@ -297,7 +297,7 @@ runs, `consumer_attached` is true (a relay restart in that moment rebuilds the f
 input, here in the simulated OBS), and `consumer_backlog`, the backlog floor and
 `consumer_starved` count it like OBS. Opaque by default are the full-page
 graphics of `obs_ws.GRAPHIC_SOURCES` except the transparent Grid Rows, plus the feed
-covers (`--opaque` replaces the list); `program.feeds` marks a feed such an item covers
+covers, `Live Timing` and `Intermission Background` (`--opaque` replaces the list); `program.feeds` marks a feed such an item covers
 as `occluded` and names it in `occluded_by`.
 
 One loopback port carries the WebSocket and a JSON endpoint for checks: `GET /state`
@@ -711,7 +711,7 @@ returns late findings. `ctx` (`engine.RunContext`) has `url(service)` (`relay`, 
 (the scenario's `[event]`), `event_link(kind)` and `browser()` (a shared headless Chromium,
 None without Playwright). Built in
 (`roles/builtin.py`): `api` (`get`/`post` with `service`, `path`, `as`, `json`, `status`),
-`obs` (`scene`, `request`; its shot is the program), `stream` (`channel`, `cut`, `stall`,
+`obs` (`scene`, `request`, `opaque`; its shot is the program), `stream` (`channel`, `cut`, `stall`,
 `freeze`, `clear`), `relay` (`kill`: ends the process that holds the run's control port and
 that the app home's `relay.pid` names, as a crash would, nothing else) and `page` (`open`
 with `service`, `path` starting with one `/` on that service, `as`, `wait_for`, `viewport`
@@ -980,10 +980,13 @@ times on a maintainer machine, start and teardown included:
   until the director takes it off, the outro and the end of Part 1, its only Part, which
   stops the event. Its steps carry
   the walkthrough film's twelve chapters, captions and focus; `tests/test_event_sim_roles.py`
-  holds the 53 shot names to their steps, roles and elements, not to their content. It
+  holds the 56 shot names to their steps, roles and elements, not to their content. It
   runs in the workflow; locally it exceeds the 2 GiB E2E unit. Two of its screenshots show
   the live timing page (`live-timing-grid-1`, `live-timing-finish-1`) and have no deck image
-  yet; the other 51 carry deck image names (`<slide>-<n>`, e.g. `dc-tower-1`), the race-day subset of the deck's
+  yet. Three show the program where the `obs` role's `opaque` checks the live timing table
+  at the grid and the finish and the red flag's Standby Cover (`program-live-timing-grid-1`,
+  `program-redflag-1`, `program-live-timing-finish-1`), each a leaf that nothing waits for,
+  so a false alarm fails the run but cuts no recording short. The other 51 carry deck image names (`<slide>-<n>`, e.g. `dc-tower-1`), the race-day subset of the deck's
   151. Not produced: multiclass (`mc-*`), qualifying details (`quali-addlap-*`,
   `quali-flash-*`, `quali-director`, `quali-drivers`, `quali-tower-int`), no-sender and
   takeover (`new-no-sender*`), name overrides and long names (`new-name-override`,
@@ -1024,6 +1027,17 @@ times on a maintainer machine, start and teardown included:
   sender sends as the spectator (`[event] probe = true` sets `RACECAST_TELEMETRY_PROBE=1`)
   and runs its `--check` through the invite; the report step asserts six changes inside
   the window with the anchor carried, four blocks and the restart's session starts.
+
+Besides the events above, `obs-check` (about 5 min, one stint, 4 cars) is the preflight of a
+long record run: `event_sim.py --scenario obs-check --record DIR --obs real --out OUT` on the
+recording machine before `full`. Over Comms 1's live feed the director puts each full-screen
+element on program, and the `obs` role checks it with `opaque` and shoots the program
+(`program-*`): the live timing table before the start, Standings, the Standby Cover of RED
+FLAG, the Intermission scene and the live timing table the relay puts on air at the finish.
+The driver dashboard is an overlay with a transparent page around its tower and map, so it
+gets a program shot only. Each check is a leaf, so one failure still checks the rest. With
+the simulated OBS it checks the plumbing only. `tests/test_event_sim_roles.py` holds it and
+`full` to the leaf rules.
 
 ### Record mode (`--record`, `--obs real`, #1310)
 
@@ -1119,6 +1133,19 @@ python3 tools/event-sim/event_sim.py --restore-obs   # macOS: put back the OBS c
   each visible feed from OBS's own BMP screenshot of that feed source (`source_frame`, at
   most every 0.5 s per source), never the relay's port: on program the Overlay's panel
   covers the identity strip, and a black or failed picture names no channel.
+- Program shots and opacity (`opacity.py`): the `obs` role's shot is OBS's own PNG of its
+  program scene (GetSourceScreenshot through `ObsMirror`), the stand-in's render without
+  `--obs real`. Its `opaque` action (`source`, `points` as [x, y] fractions or `grid` [cols,
+  rows], default 4 x 3, `tolerance` default 20, `wait` default 3 s) reads OBS afresh, needs
+  the source shown in the program scene, then takes the program and the source alone at
+  640 px and compares the mean of a 7 px block at each point. It fails hard where the
+  source alone has alpha below 250 (OBS clears a screenshot to transparent, so a page
+  whose background OBS's source CSS cleared shows there even over a black feed) or where
+  the program differs from it by more than the tolerance in a channel, and keeps both
+  pictures as `OUT/shots/opaque-<source>-program.png` and `-source.png`. Choose points
+  where nothing lies above the source: the Standby Cover lies under the Overlay, the HUD
+  and the driver dashboard. The stand-in paints its opaque list (see Simulated OBS) as
+  opaque, so there the check proves the plumbing only, never skips.
 
 ### Event walkthrough video (`tools/build-event-video.py`, #1312, #1313)
 
