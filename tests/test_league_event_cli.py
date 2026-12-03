@@ -54,7 +54,7 @@ def t_load_errors_leave_no_file():
     with tempfile.TemporaryDirectory() as d, _simulation(), league_sim.LeagueSim(key=KEY) as sim:
         path = ls.path_in(d)
         for rc, ref, needle in ((_rc("", ""), "M", "No league service"),
-                                (_rc("http://league.example/r"), "M", "https"),
+                                (_rc("ftp://league.example/r"), "M", "http:// or https://"),
                                 (_rc(sim.url), "UNKNOWN", "404"),
                                 (_rc(sim.url, key="other-key"), league_sim.DEFAULT_REF, "LEAGUE_SERVICE_KEY"),
                                 (_rc(sim.url), "  ", "empty")):
@@ -282,23 +282,31 @@ def _profile_home(td, text):
     return os.path.join(prof, "profile.env")
 
 
-def t_profile_save_refuses_a_league_url_that_is_not_https():
+def t_profile_save_takes_an_http_or_https_league_url_and_refuses_others():
     with tempfile.TemporaryDirectory() as td:
         env_path = _profile_home(td, "SHEET_ID=s\n")
         orig = m._env_base, m._runtime_base_dir
         m._env_base = lambda *a, **k: td
         m._runtime_base_dir = lambda: os.path.join(td, "runtime")
         try:
-            with _simulation():
-                bad = m.profile_env_write_data([{"key": "SHEET_ID", "value": "s"},
-                                                {"key": "LEAGUE_SERVICE_URL", "value": "http://127.0.0.1:9/r"}])
+            bad = [m.profile_env_write_data([{"key": "SHEET_ID", "value": "s"},
+                                             {"key": "LEAGUE_SERVICE_URL", "value": url}])
+                   for url in ("ftp://league.example/r", "http://league.example/r?k=1",
+                               "http://user:pw@league.example/r", "http:///r")]
+            plain = m.profile_env_write_data([{"key": "SHEET_ID", "value": "s"},
+                                              {"key": "LEAGUE_SERVICE_URL", "value": "http://league.example/r"},
+                                              {"key": "LEAGUE_SERVICE_KEY", "value": KEY}])
+            rc_plain = m._active_config()
             good = m.profile_env_write_data([{"key": "SHEET_ID", "value": "s"},
                                              {"key": "LEAGUE_SERVICE_URL", "value": "https://league.example/r"},
                                              {"key": "LEAGUE_SERVICE_KEY", "value": KEY}])
             rc = m._active_config()
         finally:
             m._env_base, m._runtime_base_dir = orig
-        assert not bad["ok"] and "https" in bad["error"], "http is refused, even loopback in simulation"
+        assert all(not b["ok"] and b["error"] for b in bad), bad
+        assert plain["ok"], f"an http URL is the operator's choice and saves: {plain}"
+        assert m._league_settings(rc_plain)[0] == ls.Settings("http://league.example/r", KEY), \
+            "the CLI uses a saved http service"
         assert good["ok"], good
         with open(env_path, encoding="utf-8") as fh:
             assert "LEAGUE_SERVICE_URL=https://league.example/r" in fh.read()
@@ -306,8 +314,8 @@ def t_profile_save_refuses_a_league_url_that_is_not_https():
 
 
 def t_profile_save_reads_a_quoted_url_like_the_env_parser():
-    for value, ok in (('"http://league.example/r"', False), ("'https://league.example/r'", True),
-                      ('"https://league.example/r"', True)):
+    for value, ok in (('"http://league.example/r"', True), ("'https://league.example/r'", True),
+                      ('"https://league.example/r"', True), ('"ftp://league.example/r"', False)):
         problem = m._league_url_problem([{"key": "LEAGUE_SERVICE_URL", "value": value}])
         assert (problem == "") is ok, (value, problem)
 

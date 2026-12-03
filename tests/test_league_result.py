@@ -78,7 +78,7 @@ def _setup(d, sim, src=None, wall=None, **kw):
 
 
 def _cfg(sim):
-    cfg, problem = ls.settings(sim.url, KEY, ON)
+    cfg, problem = ls.settings(sim.url, KEY)
     assert cfg is not None, problem
     return cfg
 
@@ -354,6 +354,47 @@ def t_a_graphic_on_another_port_is_never_fetched():
             assert "own host and port" in str(e)
         else:
             raise AssertionError("fetch_graphic itself refuses another origin")
+
+
+class _PngAnswer:
+    headers = {"Content-Type": "image/png"}
+
+    def __init__(self):
+        self._body = [lr.PNG_MAGIC + b"x"]
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+    def read(self, _n):
+        return self._body.pop() if self._body else b""
+
+
+def t_an_http_service_gets_its_graphic_over_http_only():
+    cfg, problem = ls.settings("http://league.example/racecast", KEY)
+    assert cfg is not None, problem
+    asked = []
+
+    def opener(url, **kw):
+        asked.append((url, kw))
+        return _PngAnswer()
+
+    with tempfile.TemporaryDirectory() as d:
+        dest = os.path.join(d, "g.png")
+        assert lr.fetch_graphic(cfg, "http://league.example/g/1.png", dest, opener=opener) == dest
+        assert [u for u, _ in asked] == ["http://league.example/g/1.png"], asked
+        assert asked[0][1]["allow_redirects"] is False, "no redirect is followed over http either"
+        for other in ("https://league.example/g/1.png", "http://league.example:8080/g/1.png",
+                      "http://evil.example/g/1.png"):
+            try:
+                lr.fetch_graphic(cfg, other, dest, opener=opener)
+                refused = False
+            except lr.GraphicError:
+                refused = True
+            assert refused, f"{other} is not the http service's own scheme, host and port"
+        assert len(asked) == 1, "a refused graphic URL never reaches the network"
 
 
 def t_refresh_files_the_current_status():

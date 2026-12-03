@@ -77,8 +77,8 @@ def t_errors_are_reported_and_the_key_stays_off_argv():
             code, out, _ = _run([rec, "--url", sim.url, "--ref", "R", "--race", "leg-1"])
             assert code == 2 and "KEY" in out, out
         with _env(LEAGUE_SERVICE_KEY=KEY):
-            code, out, _ = _run([rec, "--url", sim.url, "--ref", "R", "--race", "leg-1"])
-            assert code == 2 and "https" in out, "outside simulation the loopback fake is refused"
+            code, out, _ = _run([rec, "--url", "ftp://league.example/r", "--ref", "R", "--race", "leg-1"])
+            assert code == 2 and "http://" in out, "another scheme is refused"
         key_file = os.path.join(d, "key")
         with open(key_file, "w", encoding="utf-8") as fh:
             fh.write(KEY + "\n")

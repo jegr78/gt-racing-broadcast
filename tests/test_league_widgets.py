@@ -44,7 +44,7 @@ class _Log:
 
 
 def _cfg(sim):
-    cfg, problem = ls.settings(sim.url, KEY, ON)
+    cfg, problem = ls.settings(sim.url, KEY)
     assert cfg is not None, problem
     return cfg
 

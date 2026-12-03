@@ -9121,7 +9121,7 @@ def _league_url_problem(entries):
     for e in entries or []:
         if str(e.get("key", "")).strip() == "LEAGUE_SERVICE_URL":
             value = parse_env_text("LEAGUE_SERVICE_URL=" + str(e.get("value", ""))).get("LEAGUE_SERVICE_URL", "")
-            return league_service.url_problem(value, {}) if value else ""
+            return league_service.url_problem(value) if value else ""
     return ""
 
 
@@ -9130,7 +9130,7 @@ def profile_env_write_data(entries, nudge=None):
     (validate + comment-preserving merge, atomic). {ok,path} or {ok:false,error}.
     Server resolves the path from the active profile, never a client value. A changed
     timing host key reaches a running relay at once (`nudge` is a test seam). A
-    LEAGUE_SERVICE_URL that is not HTTPS is refused."""
+    LEAGUE_SERVICE_URL that is not http or https is refused."""
     active, path = _active_profile_env_strict()
     if not active:
         return {"ok": False, "error": "no active profile: create or select one first"}

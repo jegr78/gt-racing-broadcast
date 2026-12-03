@@ -98,8 +98,9 @@ TELEMETRY_RECORD=
   change the mode per role live from the panel until the relay restarts. See
   [Console → Graphics](Console#graphics).
 - **`LEAGUE_SERVICE_URL` / `LEAGUE_SERVICE_KEY`** *(optional)*: the league's own
-  management service (for example CTC Manager or CLR) and the key it issued. The URL must
-  be `https://`; the Control Center refuses anything else. Treat the key like a password:
+  management service (for example CTC Manager or CLR) and the key it issued. The URL is
+  `http://` or `https://`, the operator's choice; over `http://` the key travels
+  unencrypted. The Control Center refuses any other scheme. Treat the key like a password:
   racecast never shows it in a status or a log, and it travels with `profile export`.
   In the Control Center's **Profile** view, **League service** takes the reference the
   service shows on its match or event page and **Load** fetches the event's races and

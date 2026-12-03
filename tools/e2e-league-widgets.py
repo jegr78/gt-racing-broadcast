@@ -189,7 +189,7 @@ def main():
         overlay = profile / "overlay"
         runtime = Path(td) / "runtime/demo"
         runtime.mkdir(parents=True)
-        cfg, problem = league_service.settings(sim.url, KEY, sim.env())
+        cfg, problem = league_service.settings(sim.url, KEY)
         assert cfg is not None, problem
         loaded = league_service.fetch_event(cfg, league_sim.DEFAULT_REF)
         league_service.store(league_service.path_in(str(runtime)), league_sim.DEFAULT_REF, loaded)

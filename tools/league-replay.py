@@ -11,7 +11,7 @@ a race running.
       --url https://league.example/racecast --ref MATCH-12 --race leg-1 --speed 10
 
 The key comes from LEAGUE_SERVICE_KEY or --key-file, never from the command line. The
-URL must be https; RACECAST_SIMULATION=1 also takes the loopback fake
+URL is http or https, so it also takes the loopback fake
 (tools/event-sim/fakes/league_sim.py). A recording keeps no team, number or lap time,
 so those fields stay empty, and its time gaps go out as gap_s and interval_s.
 The file is opened read-only.
