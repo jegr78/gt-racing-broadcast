@@ -1067,6 +1067,10 @@ def t_the_box_counter_counts_each_car_of_a_box_call_once():
     run(f, wire, 30.0)
     f.box()
     assert f.boxed == 0, "a new box call counts from zero"
+    f.open_next(1)
+    assert run(f, wire, 120.0, lambda: f.boxed == 3), "the old cars box once more"
+    assert run(f, wire, 90.0, lambda: all(c.driver.endswith("S1") for c in f.cars)), "every next car took over"
+    assert f.boxed == 3, f"a next lobby's car in its own box is no old car boxing: {f.boxed}"
 
 
 def t_the_relays_race_engine_restarts_the_field_from_the_restart_lobbys_box_after_lap_1():
@@ -1098,6 +1102,7 @@ def t_the_relays_race_engine_restarts_the_field_from_the_restart_lobbys_box_afte
     f.crash()
     go(8.0)
     race.red_flag(wire.now, "keep")
+    frozen = {r["entry"]: r["distance_m"] for r in race.standings(wire.now)["entries"]}
     f.restart_lobby(0, before)
     go(3.0)
     f.start()
@@ -1112,6 +1117,9 @@ def t_the_relays_race_engine_restarts_the_field_from_the_restart_lobbys_box_afte
     out = race.standings(wire.now)
     assert out["red_flag"] is None and [r["entry"] for r in out["entries"]] == before, \
         f"the race goes on in the order of before the crash: {out['entries']}"
+    on = {r["entry"]: r["distance_m"] - frozen[r["entry"]] for r in out["entries"]}
+    assert all(0 <= d < 300 for d in on.values()), \
+        f"each car goes on from its frozen distance at its box exit, lap 1 adds nothing: {on}"
 
 
 if __name__ == "__main__":
