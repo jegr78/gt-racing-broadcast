@@ -1885,19 +1885,21 @@ const obsStream = (on)              => obsPost("stream", {on});
    confirmation, and the stream key never reaches here. */
 let partsEnabled = false, partsState = null, partModalData = null;
 let partsGen = 0;   // bumped by a Part action, so an answer asked for before it is dropped
+let partsOver = false;   // the last Part ended: the relay stops, so no answer is current any more
 // The OBS stream truth obsStatePoll already fetched, forwarded to /parts/data so it
 // reuses it instead of opening a second obs-websocket connection. null is unknown.
 let lastStreamActive = null;
 const normIntent = s => (s || "").trim().replace(/\s+/g, " ").toUpperCase();
 
 async function partsPoll(){
+  if (partsOver) return;
   let d;
   const gen = partsGen;
   const q = lastStreamActive === null
     ? "" : "?stream_active=" + (lastStreamActive ? 1 : 0);
   try { d = await (await fetch(RC_API("/parts/data" + q), {cache:"no-store"})).json(); }
   catch(e){ return; }
-  if (gen !== partsGen) return;
+  if (gen !== partsGen || partsOver) return;
   partsState = d;
   renderPartControl(d);
 }
@@ -1962,6 +1964,7 @@ async function submitPart(){
   $("#partModal").close();
   if (!res.ok){ log("Part: " + (res.error || "failed"), "err"); }
   else if (res.final){
+    partsOver = true;
     log("Event ending — report generated & sent to Discord; services stopping.", "ok");
     const status = $("#partStatus");
     status.textContent = "Event ending — report sent, services stopping…";

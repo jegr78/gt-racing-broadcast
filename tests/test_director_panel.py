@@ -1550,7 +1550,7 @@ class El { constructor() { this.hidden = false; this.textContent = ''; this.clas
            close() {} showModal() {} focus() {} }
 const els = {};
 const $ = sel => els[sel] || (els[sel] = new El());
-let partsEnabled = false, partsState = null, partModalData = null, partsGen = 0, lastStreamActive = null;
+let partsEnabled = false, partsState = null, partModalData = null, partsGen = 0, lastStreamActive = null, partsOver = false;
 const RC_API = p => p, normIntent = s => s, log = () => {}, obsStatePoll = () => {};
 const pending = [];
 const fetch = (url) => new Promise(res => pending.push({url, answer: body => res({json: async () => body})}));
@@ -1577,3 +1577,28 @@ def t_a_parts_poll_started_before_the_final_end_never_shows_the_part_live_again(
         status, hidden = json.loads(out)
         assert "ending" in status and hidden is True, \
             f"an older /parts/data answer must not put the ended Part back on LIVE: {status!r}, button hidden {hidden}"
+
+
+def t_a_parts_poll_started_during_the_final_end_never_shows_the_part_live_again():
+    html = _html()
+    funcs = "".join(("async " if n != "renderPartControl" else "") + _func_src(html, n) + "\n}\n"
+                    for n in ("partsPoll", "renderPartControl", "submitPart"))
+    out = _run_js(_PART_HARNESS + funcs + """
+(async () => {
+  partModalData = LIVE; $("#partModalInput").value = "END PART 1";
+  const submit = submitPart();
+  const poll = partsPoll();
+  pending[0].answer({ok: true, final: true});
+  await submit;
+  pending[1].answer(LIVE);
+  await poll;
+  const late = partsPoll();
+  if (pending[2]) pending[2].answer(LIVE);
+  await late;
+  console.log(JSON.stringify([$("#partStatus").textContent, $("#partActionBtn").hidden, pending.length]));
+})();""")
+    if out is not None:
+        status, hidden, asked = json.loads(out)
+        assert asked == 2, f"after the last Part the panel asks the stopping relay nothing more: {asked} requests"
+        assert "ending" in status and hidden is True, \
+            f"a /parts/data answer asked for while the event ends must not put the Part back on LIVE: {status!r}, button hidden {hidden}"
