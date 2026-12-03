@@ -60,7 +60,6 @@ RACE_CONTROL = {
     "snapshot_rows": "#rows tr",   # the frozen standings Show standings opens in a new tab
     "tyre_entries": '.dd tr:has(select[aria-label^="Tyre compound of "]) > td:first-child',
     "button": '.dd button[data-label="{label}"]',
-    "grid_button": '.dd .grid button[data-label="{label}"]',   # the restart order has a Swap too
     "select": '.dd select[aria-label="{label}"]',
     "input": '.dd input[aria-label="{label}"]',
     "status": '.dd .msg.cur[role="status"]',
@@ -107,7 +106,7 @@ DESK = {
     "retire": "Retire (DNF)",
     "rejoin_entry": "Team to rejoin",
     "rejoin": "Mark rejoin",
-    "class_laps": "Lap count of ", "plan_buffer": "Buffer until the restart, minutes", "take": "Take",
+    "class_laps": "Lap count of ",
     "estimate_entry": "Quiet entry to estimate",
     "estimate_side": "Behind or ahead of the reference",
     "estimate_ref": "Reference entry",
@@ -126,9 +125,6 @@ DESK = {
     "approve_all": "Approve all waiting",
     "reject": "Reject",
     "race_start": "Race start",
-    "grid_first": "First car on the grid to swap",
-    "grid_second": "Second car on the grid to swap",
-    "grid_swap": "Swap",
     "show_standings": "Show standings",
     "dashboard_show": "Show dashboard",
     "dashboard_hide": "Hide dashboard",

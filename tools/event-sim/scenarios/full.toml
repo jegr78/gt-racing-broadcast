@@ -415,9 +415,43 @@ chapter = "Race day: start the event"
 card = { title = "Race day", subtitle = "Three stints, two driver swaps" }
 caption = "The next day the producer starts the race event, without the Qualifying option"
 
+# The relay restarted with the event: every crew page still open from the qualifying reloads.
+[[step]]
+id = "reload_director"
+at = "after:start_event"
+role = "director"
+do = "open"
+caption = "The crew reloads its pages for the race event"
+focus = ["director", "race_control"]
+
+[[step]]
+id = "reload_race_control"
+at = "after:reload_director"
+role = "race_control"
+do = "open"
+
+[[step]]
+id = "reload_cockpit"
+at = "after:reload_race_control"
+role = "commentator:Comms 1"
+do = "open"
+
+[[step]]
+id = "reload_overlay"
+at = "after:reload_cockpit"
+role = "page:overlay"
+do = "open"
+args = { service = "relay", path = "/drivers", wait_for = "#drivers-tower", viewport = [1920, 1080] }
+
+[[step]]
+id = "reload_timing"
+at = "after:reload_overlay"
+role = "viewer"
+do = "open"
+
 [[step]]
 id = "race_settings"
-at = "after:start_event"
+at = "after:reload_timing"
 role = "producer"
 do = "race_settings"
 args = { formation = true, finish_mode = "laps" }
@@ -639,7 +673,7 @@ timeout = "10s"
 caption = "The director sets the race timer to the race length"
 focus = ["director", "program"]
 
-# The qualifying of the day before set the starting grid; the swap takes two adjacent cars of it.
+# The qualifying of the day before set the starting grid; the lobby host sets it in GT7.
 [[step]]
 id = "grid_quali"
 at = "after:timer_set"
@@ -650,21 +684,8 @@ expect = ["race.grid.source == 'qualifying'", "len(race.grid.order) == 14"]
 timeout = "30s"
 
 [[step]]
-id = "grid_swap"
-at = "after:grid_quali"
-role = "race_control"
-do = "grid_swap"
-args = { a = "${grid_quali.grid.order.1}", b = "${grid_quali.grid.order.2}" }
-expect = ["race.grid.source == 'hand'",
-          "race.grid.order[1] == result('grid_quali').grid.order[2]",
-          "race.grid.order[2] == result('grid_quali').grid.order[1]"]
-timeout = "15s"
-caption = "Race Control swaps two cars on the starting grid"
-focus = ["race_control"]
-
-[[step]]
 id = "grid_on_air"
-at = "after:grid_swap"
+at = "after:grid_quali"
 role = "director"
 do = "live_timing"
 args = { on = true }
@@ -695,7 +716,7 @@ at = "after:grid_page+3s"
 role = "api"
 do = "get"
 args = { path = "/drivers/race" }
-expect = ["race.grid.source == 'hand'", "obs.shown('Stint', 'Live Timing')"]
+expect = ["race.grid.source == 'qualifying'", "obs.shown('Stint', 'Live Timing')"]
 shot = { name = "live-timing-grid-1", role = "page:live-timing" }
 
 [[step]]
@@ -715,12 +736,26 @@ timeout = "15s"
 caption = "The director takes the starting grid off air"
 focus = ["director", "program"]
 
+# The event's default is 7 laps a lobby; Race Control sets each lobby to the host's GT7
+# setting by the next stint's start at the latest.
+[[step]]
+id = "stint_laps"
+at = "after:grid_off_air"
+role = "race_control"
+do = "stint_laps"
+args = { laps = { "Stint 1" = 7, "Stint 2" = 7, "Stint 3" = 7 } }
+expect = ["row(race.stints, 'stint', 'Stint 2').laps == 7"]
+soft = ["row(sheet.tab('Schedule'), 'Stint', 'Stint 2').laps == '7'"]
+timeout = "30s"
+caption = "Race Control prefills every stint lobby with the event's 7 laps"
+focus = ["race_control"]
+
 [[step]]
 id = "race_start"
-at = "after:grid_off_air+3s"
+at = "after:stint_laps+3s"
 role = "race_control"
 do = "race_start"
-expect = ["race.start_armed", "race.grid.source == 'hand'"]
+expect = ["race.start_armed", "race.grid.source == 'qualifying'"]
 timeout = "15s"
 caption = "Race Control presses Race start with the cars on the grid"
 focus = ["race_control", "program"]
@@ -744,20 +779,8 @@ do = "view"
 args = { area = "race" }
 
 [[step]]
-id = "stint_laps"
-at = "after:desk_grid"
-role = "race_control"
-do = "stint_laps"
-args = { laps = { "Stint 1" = 7, "Stint 2" = 12, "Stint 3" = 5 } }
-expect = ["row(race.stints, 'stint', 'Stint 2').laps == 12"]
-soft = ["row(sheet.tab('Schedule'), 'Stint', 'Stint 2').laps == '12'"]
-timeout = "30s"
-caption = "Race Control sets each stint lobby's lap count"
-focus = ["race_control"]
-
-[[step]]
 id = "formation"
-at = "after:stint_laps"
+at = "after:desk_grid"
 role = "drivers"
 do = "start"
 expect = ["page('drivers').driving == 14"]
@@ -1313,8 +1336,19 @@ caption = "The stint 2 lobby opens for the last laps of stint 1: the stint 2 dri
 focus = ["race_control", "program"]
 
 [[step]]
-id = "box2"
+id = "laps2"
 at = "after:open2"
+role = "race_control"
+do = "stint_laps"
+args = { laps = { "Stint 2" = 9 } }
+expect = ["row(race.stints, 'stint', 'Stint 2').laps == 9"]
+timeout = "30s"
+caption = "Race Control sets the stint 2 lobby to the host's 9 laps"
+focus = ["race_control"]
+
+[[step]]
+id = "box2"
+at = "after:laps2"
 role = "drivers"
 do = "box"
 args = { laps = 7 }
@@ -1341,16 +1375,28 @@ timeout = "20s"
 caption = "The race leader is in the box: the director puts the splitscreen on program"
 focus = ["program", "director"]
 
-# NEXT right after the splitscreen opens the relay's change window. A next-lobby car that
-# left on its go signal before it takes over when the window opens.
+[[step]]
+id = "half2"
+at = "after:split2"
+role = "api"
+do = "get"
+args = { path = "/drivers/race" }
+expect = ["page('drivers').boxed >= 7"]
+timeout = "4m"
+caption = "The director waits until half the field is in the box"
+focus = ["program", "director"]
+
+# NEXT cuts the program to the stint and opens the relay's change window. A next-lobby car
+# that left on its go signal before it takes over when the window opens.
 [[step]]
 id = "next2"
-at = "after:split2"
+at = "after:half2"
 role = "director"
 do = "next"
-expect = ["page('commentator:Comms 2').on_air"]
+expect = ["page('commentator:Comms 2').on_air", "obs.scene == 'Stint'",
+          "'comms2' in obs.program_channels", "'comms1' not in obs.program_channels"]
 timeout = "90s"
-caption = "The director switches to stint 2: Comms 2 goes on air"
+caption = "The director presses NEXT: the program cuts to stint 2 and Comms 2 goes on air"
 focus = ["director", "program", "commentator:Comms 1", "commentator:Comms 2"]
 
 [[step]]
@@ -1373,20 +1419,8 @@ caption = "The cars leave the box one by one with their stint 2 drivers as their
 focus = ["program", "viewer"]
 
 [[step]]
-id = "stint2_cut"
-at = "after:changed2"
-role = "director"
-do = "scene"
-args = { scene = "Stint" }
-expect = ["'comms2' in obs.program_channels",
-          "'comms1' not in obs.program_channels"]
-timeout = "90s"
-caption = "The director cuts back to the stint: Comms 2 alone on program"
-focus = ["program", "director"]
-
-[[step]]
 id = "compounds2"
-at = "after:stint2_cut"
+at = "after:changed2"
 role = "race_control"
 do = "compounds"
 args = { code = "RM", skip = ["Ion Racing #9"] }
@@ -1443,7 +1477,7 @@ at = "after:rejoin_dc"
 role = "drivers"
 do = "rejoin"
 args = { entry = "Harbor Lights #88", seconds = 5 }
-caption = "Harbor Lights #88 sends again"
+caption = "Harbor Lights #88 joins the new lobby and sends again"
 focus = ["race_control", "viewer"]
 
 [[step]]
@@ -1554,8 +1588,16 @@ args = { path = "/drivers/race" }
 expect = ["pluck(result('before_red').entries, 'gap_s')[1] > 0"]
 
 [[step]]
-id = "red_flag"
+id = "crash"
 at = "after:before_red"
+role = "drivers"
+do = "crash"
+caption = "The GT7 lobby crashes: every car stops sending"
+focus = ["race_control", "program"]
+
+[[step]]
+id = "red_flag"
+at = "after:crash+5s"
 role = "race_control"
 do = "red_flag"
 expect = ["result('red_flag').status == 'RED FLAG: banner, cover and race held'",
@@ -1564,7 +1606,7 @@ expect = ["result('red_flag').status == 'RED FLAG: banner, cover and race held'"
           "'comms2' not in obs.program_channels", "obs.shown('Stint', 'Standby Cover')"]
 timeout = "20s"
 shot = { name = "restart-1", role = "race_control", element = ".area[data-area=\"race\"] .dd > .tbl" }
-caption = "Race Control raises the red flag"
+caption = "Race Control raises the red flag: the standings freeze, the track map hides"
 focus = ["race_control", "program"]
 
 # The cover lies under the Overlay, the HUD and the driver dashboard: the points stay in
@@ -1609,38 +1651,49 @@ expect = ["relay.up"]
 shot = { name = "redflag-2", role = "viewer" }
 
 [[step]]
-id = "take_plan"
+id = "restart_lobby"
 at = "after:shot_redflag_2"
-role = "race_control"
-do = "take_plan"
-args = { buffer = 1 }
-expect = ["row(race.stints, 'stint', 'Stint 2').laps == result('take_plan').laps"]
-timeout = "10s"
-caption = "Race Control takes the restart plan: the restart lobby runs the laps left in the stint"
-focus = ["race_control"]
+role = "drivers"
+do = "restart_lobby"
+args = { stint = 2, order = "${before_red.entries}" }
+caption = "The host opens a new lobby and sets the grid as it stood before the red flag"
+focus = ["race_control", "program"]
+
+[[step]]
+id = "restart_start"
+at = "after:restart_lobby+3s"
+role = "drivers"
+do = "start"
+expect = ["page('drivers').driving == 13"]
+timeout = "60s"
+caption = "The host starts the race: every car drives lap 1 back to the box"
+focus = ["program", "race_control"]
 
 [[step]]
 id = "to_box"
-at = "after:take_plan"
-role = "drivers"
-do = "box"
-expect = ["page('drivers').standing == 14"]
+at = "after:restart_start"
+role = "api"
+do = "get"
+args = { path = "/drivers/race" }
+expect = ["page('drivers').standing == 13"]
 timeout = "4m"
-caption = "The cars return to the box"
+caption = "The cars wait in the box at the end of lap 1"
 focus = ["race_control", "program"]
 
 [[step]]
-id = "restart_lobby"
+id = "restart_laps"
 at = "after:to_box"
-role = "drivers"
-do = "lobby"
-args = { stint = 2 }
-caption = "The drivers join the restart lobby"
-focus = ["race_control", "program"]
+role = "race_control"
+do = "stint_laps"
+args = { laps = { "Stint 2" = 7 } }
+expect = ["row(race.stints, 'stint', 'Stint 2').laps == 7"]
+timeout = "30s"
+caption = "Race Control sets the restart lobby to the host's 7 laps"
+focus = ["race_control"]
 
 [[step]]
 id = "restart_released"
-at = "after:restart_lobby+5s"
+at = "after:restart_laps+3s"
 role = "race_control"
 do = "release"
 expect = ["not race.red_flag",
@@ -1656,12 +1709,12 @@ at = "after:restart_released"
 role = "drivers"
 do = "release"
 args = { gaps = "${before_red.entries}" }
-expect = ["page('drivers').driving == 14"]
+expect = ["page('drivers').driving == 13"]
 timeout = "4m"
-caption = "The cars leave the box with the gaps they had before the flag"
+caption = "The cars leave the box one by one with the gaps they had before the flag"
 focus = ["program", "viewer"]
 
-# The release of 14 cars takes 37-39 s and the simulated paces differ by up to about
+# The release of the field takes 37-39 s and the simulated paces differ by up to about
 # 4.7 %, so gaps move about 2 s by themselves; red-flag checks the restart within 1 s.
 # The paces also change the order, not only cars closer than the drivers' 0.2 s tick:
 # the exact order is soft.
@@ -1753,7 +1806,7 @@ at = "after:desk_race_back2"
 role = "api"
 do = "get"
 args = { path = "/drivers/race" }
-expect = ["race.lobby_lap >= result('take_plan').laps - 2"]
+expect = ["race.lobby_lap >= 5"]
 timeout = "12m"
 
 [[step]]
@@ -1817,11 +1870,22 @@ caption = "The stint 3 lobby opens for the last laps of the restart lobby: the s
 focus = ["race_control", "program"]
 
 [[step]]
-id = "box3"
+id = "laps3"
 at = "after:open3"
+role = "race_control"
+do = "stint_laps"
+args = { laps = { "Stint 3" = 5 } }
+expect = ["row(race.stints, 'stint', 'Stint 3').laps == 5"]
+timeout = "30s"
+caption = "Race Control sets the final lobby to the host's 5 laps"
+focus = ["race_control"]
+
+[[step]]
+id = "box3"
+at = "after:laps3"
 role = "drivers"
 do = "box"
-args = { laps = "${take_plan.laps}" }
+args = { laps = 7 }
 caption = "The cars come into the box at the end of the restart lobby's second to last lap"
 focus = ["race_control", "program"]
 
@@ -1853,16 +1917,28 @@ timeout = "20s"
 caption = "The race leader is in the box: the director puts the splitscreen on program"
 focus = ["program", "director"]
 
-# NEXT right after the splitscreen opens the relay's change window. A next-lobby car that
-# left on its go signal before it takes over when the window opens.
+[[step]]
+id = "half3"
+at = "after:split3"
+role = "api"
+do = "get"
+args = { path = "/drivers/race" }
+expect = ["page('drivers').boxed >= 7"]
+timeout = "4m"
+caption = "The director waits until half the field is in the box"
+focus = ["program", "director"]
+
+# NEXT cuts the program to the stint and opens the relay's change window. A next-lobby car
+# that left on its go signal before it takes over when the window opens.
 [[step]]
 id = "next3"
-at = "after:split3"
+at = "after:half3"
 role = "director"
 do = "next"
-expect = ["page('commentator:Comms 3').on_air"]
+expect = ["page('commentator:Comms 3').on_air", "obs.scene == 'Stint'",
+          "'comms3' in obs.program_channels", "'comms2' not in obs.program_channels"]
 timeout = "90s"
-caption = "The director switches to stint 3: Comms 3 goes on air"
+caption = "The director presses NEXT: the program cuts to stint 3 and Comms 3 goes on air"
 focus = ["director", "program", "commentator:Comms 2", "commentator:Comms 3"]
 
 [[step]]
@@ -1885,20 +1961,8 @@ caption = "The cars leave the box one by one with their stint 3 drivers as their
 focus = ["program", "viewer"]
 
 [[step]]
-id = "stint3_cut"
-at = "after:changed3"
-role = "director"
-do = "scene"
-args = { scene = "Stint" }
-expect = ["'comms3' in obs.program_channels",
-          "'comms2' not in obs.program_channels"]
-timeout = "90s"
-caption = "The director cuts back to the stint: Comms 3 alone on program"
-focus = ["program", "director"]
-
-[[step]]
 id = "compounds3"
-at = "after:stint3_cut"
+at = "after:changed3"
 role = "race_control"
 do = "compounds"
 args = { code = "RS", skip = ["Ion Racing #9"] }

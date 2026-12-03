@@ -2288,14 +2288,14 @@ def t_the_first_box_exit_drops_what_each_car_drove_after_the_point():
     assert race._pauses[-1] == (t0, out), f"the stoppage starts at the point: {race._pauses}"
 
 
-def _held(mode="keep", planned_laps=None, planned_row=None):
+def _held(mode="keep"):
     """A, B and C 100 m apart at 50 m/s; RED FLAG 10 s after `t0`, every car then
     stands in the restart lobby's box."""
     race = rd.Race(TRACE, formation=False)
     cars = Car(race, "A", "a", L - 15), Car(race, "B", "b", L - 115), Car(race, "C", "c", L - 215)
     t0 = _drive(race, list(cars), [50, 50, 50], 0.0, 40)
     t = _drive(race, list(cars), [50, 50, 50], t0, 10)
-    race.red_flag(t, mode, planned_laps=planned_laps, planned_row=planned_row)
+    race.red_flag(t, mode)
     for car in cars:
         _new_lobby(car, L - 15)
     t = _drive(race, list(cars), [None] * 3, t, 3)
@@ -2466,33 +2466,31 @@ def t_a_pick_after_a_repeat_stays_inside_the_crashs_lobby():
     assert _refused(race, lobby + 10.0, {}, "rc:Anna") is None, "a point in the crash's lobby, before the aborted restart"
 
 
-def t_a_repeat_after_restart_released_brings_back_the_crashs_plan():
-    race, cars, _t0, t = _held(planned_laps=12, planned_row=3)
+def t_a_repeat_after_restart_released_brings_back_the_crash():
+    race, cars, _t0, t = _held()
     red = dict(race.standings(t)["red_flag"])
     race.release(t)
     t = _out(race, cars, t, 5, cars[0])
     assert race.standings(t)["restart"]["hold"]
-    race.red_flag(t, "keep", planned_laps=20, planned_row=7, crash="repeat")
+    race.red_flag(t, "keep", crash="repeat")
     assert not race.standings(t)["restart"]["hold"], "the red flag holds the field again, no hold after a release"
     now = race.standings(t)["red_flag"]
-    keys = ("crash", "silent_at", "planned_row", "planned_laps")
+    keys = ("crash", "silent_at")
     assert now is not None and {k: now[k] for k in keys} == {k: red[k] for k in keys}, \
-        f"the crash's plan and silence hold again: {now} {red}"
+        f"the crash and its silence hold again: {now} {red}"
 
 
 def t_a_red_flag_after_restart_released_with_no_car_out_asks_nothing():
-    race, cars, t0, t = _held(planned_laps=12, planned_row=3)
+    race, cars, t0, t = _held()
     rows = copy.deepcopy(race._grid["rows"])
     red = race.standings(t)["red_flag"]
     race.release(t)
-    assert not _asks(race, t + 1, "keep", planned_laps=20, planned_row=7), "no car left the box: nothing to ask"
+    assert not _asks(race, t + 1, "keep"), "no car left the box: nothing to ask"
     snap = race.standings(t + 1)
     restart = snap["restart"]
     assert race.crash == 1 and race._grid["rows"] == rows and restart["open"], \
         f"the same grid holds again, open for a pick: {restart}"
-    keys = ("silent_at", "planned_row", "planned_laps")
-    assert {k: snap["red_flag"][k] for k in keys} == {k: red[k] for k in keys}, \
-        f"the same crash keeps its plan: {snap['red_flag']}"
+    assert snap["red_flag"]["silent_at"] == red["silent_at"], f"the same crash keeps its silence: {snap['red_flag']}"
     at = {e: race._distance_at(race._entries[e], t0) for e in "ABC"}
     race.restart_point(t0, {e: (d, None) for e, d in at.items()}, "rc:Anna")
     anchor = race._anchor_of(race._entries["A"])
@@ -2503,15 +2501,13 @@ def t_a_red_flag_after_restart_released_with_no_car_out_asks_nothing():
 
 
 def t_a_new_crash_freezes_the_field_where_it_is_now():
-    race, cars, _t0, t = _held(planned_laps=12, planned_row=3)
+    race, cars, _t0, t = _held()
     silent = race.standings(t)["red_flag"]["silent_at"]
     held_b = _row(race, "B", t)["distance_m"]
     t = _out(race, cars, t, 300 / 40, cars[0])
     da = _row(race, "A", t)["distance_m"]
-    race.red_flag(t, "keep", planned_laps=20, planned_row=7, crash="new")
+    race.red_flag(t, "keep", crash="new")
     snap = race.standings(t)
-    assert (snap["red_flag"]["planned_laps"], snap["red_flag"]["planned_row"]) == (20, 7), \
-        f"a new crash takes the plan of this press: {snap['red_flag']}"
     places = {p["entry"]: p for p in snap["restart"]["places"]}
     assert race.crash == 2 and snap["restart"]["crash"] == 2 and snap["red_flag"]["crash"] == 2
     assert places["A"]["distance_m"] == da and snap["restart"]["point"] is None, \
@@ -3362,37 +3358,6 @@ def t_a_lap_time_that_disagrees_with_the_relays_clock_is_ignored():
     t = _drive(race, [a], [50], t, 5)
     assert a.last_ms == 1000, "the forged time reached the race"
     assert race.standings(t)["fastest"] is None, race.standings(t)["fastest"]
-
-
-def t_a_red_flag_keeps_the_leaders_lobby_lap_and_pace_for_the_restart_plan():
-    race = rd.Race(TRACE, formation=False)
-    a, b = Car(race, "A", "a", L - 15), Car(race, "B", "b", L - 40)
-    t = _drive(race, [a, b], [50, 40], 0.0, 4 * L / 50 + 5)
-    assert race.standings(t)["red_flag"] is None
-    lap_at_flag = a._lap
-    race.red_flag(t, "keep", planned_laps=14, planned_row=3)
-    red = race.standings(t + 300)["red_flag"]
-    assert (red["planned_laps"], red["planned_row"]) == (14, 3), f"the stint and its count when the flag came: {red}"
-    assert red["lobby_lap"] == lap_at_flag, f"the leader's lap on the counter when the flag came: {red}"
-    assert abs(red["avg_lap_ms"] - L / 50 * 1000) < 150, f"the leader's laps after lap 1: {red}"
-    assert red["held_s"] == 300, red
-    race.red_flag(t + 10, "neutralise", planned_laps=3)
-    again = race.standings(t + 300)["red_flag"]
-    assert (again["lobby_lap"], again["avg_lap_ms"], again["held_s"], again["planned_laps"]) == \
-        (red["lobby_lap"], red["avg_lap_ms"], 300, 14), f"a second press keeps the first flag's plan: {again}"
-
-
-def t_the_restart_plan_follows_a_quiet_leader_and_a_restart_starts_its_pace_over():
-    race = rd.Race(TRACE, formation=False)
-    a, b = Car(race, "A", "a", L - 15), Car(race, "B", "b", L - 40)
-    t = _drive(race, [a, b], [50, 40], 0.0, 3 * L / 50 + 5)
-    lap_a = a._lap
-    t = _drive(race, [b], [40], t, 8)                       # A stopped sending: the lobby crashed on it
-    race.red_flag(t, "keep")
-    red = race.standings(t)["red_flag"]
-    assert red["lobby_lap"] == lap_a and red["avg_lap_ms"] is not None, f"the quiet leader still leads the plan: {red}"
-    race.release(t + 60)
-    assert all(not e.lobby_ms for e in race._entries.values()), "the restart lobby's pace starts over"
 
 
 def t_a_lap_faster_than_the_line_allows_never_counts():
@@ -5466,7 +5431,7 @@ def _table(snap):
 
 
 def t_crash_state_round_trips():
-    race, cars, t0, t = _held(planned_laps=12, planned_row=3)
+    race, cars, t0, t = _held()
     race.correct("B", 20)
     at = {e: race._distance_at(race._entries[e], t0) for e in "ABC"}
     race.restart_point(t0, {e: (d, None) for e, d in at.items()}, "rc:Anna")

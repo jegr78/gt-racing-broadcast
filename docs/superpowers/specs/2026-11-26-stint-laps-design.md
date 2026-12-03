@@ -68,6 +68,9 @@ for them, never queues a Sheet write and logs nothing about one.
 
 ## The restart plan after a red flag
 
+> Removed on 2026-12-03: Race Control types the restart lobby's count under **Stint laps**,
+> as the host set it in GT7. The section below is kept as the original design.
+
 While the red flag is out, from **RED FLAG** until **Restart released**, the desk shows a
 live line under the race controls:
 

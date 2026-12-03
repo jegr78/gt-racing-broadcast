@@ -236,17 +236,7 @@ def t_a_red_flag_over_a_held_race_keeps_its_restart_mode():
     again = svc.red_flag("director:Bo")["red_flag"]
     assert again["mode"] == "keep", \
         f"a second flag over a held race keeps Race Control's restart mode, not the league default: {again}"
-    assert again["at"] == 0.0 and again["held_s"] == 30.0, f"the race counts as held since the first flag: {again}"
-    laps = {"n": 14}
-    team, _c = _service([{"id": "good"}], multi=True, stint_plan=lambda: (3, laps["n"]))
-    team.red_flag("rc:Anna")
-    laps["n"] = 3
-    red = team.standings()["red_flag"]
-    assert (red["planned_laps"], red["planned_row"]) == (14, 3), f"the plan keeps the stint and its count at the flag: {red}"
-    def unreadable():
-        raise IndexError("no row on air")
-    broken, _c = _service([{"id": "good"}], multi=True, stint_plan=unreadable)
-    assert broken.red_flag("rc:Anna")["red_flag"]["planned_laps"] is None, "a schedule error never stops the flag"
+    assert again["at"] == 0.0, f"the race counts as held since the first flag: {again}"
     assert svc._current()._red_flags == 2 and [r["action"] for r in _audit(path)][-1] == "red_flag"
     chosen = svc.red_flag("director:Bo", mode="neutralise")["red_flag"]
     assert chosen["mode"] == "neutralise", f"a mode named with the flag wins: {chosen}"
@@ -3718,78 +3708,11 @@ def t_the_grid_numbers_each_class_in_grid_order():
     assert [(r["entry"], r["class_pos"]) for r in rows] == [("B", 1), ("A", 2), ("C", 1), ("D", 2)], rows
 
 
-def t_a_hand_order_wins_and_is_audited():
-    svc, _clock, path, _ctx = _grid_service()
-    g = svc.set_grid_order("race_control:rc", ["A", "B", "C", "D"], svc.grid()["rev"])
-    assert g["source"] == "hand" and g["order"] == ["A", "B", "C", "D"], g
-    audit = _audit(path)[-1]
-    assert (audit["action"], audit["who"], audit["order"]) == ("grid_order", "race_control:rc", ["A", "B", "C", "D"])
-    svc.tick()
-    assert [r["entry"] for r in svc.newest()["entries"]] == ["A", "B", "C", "D"]
-    assert svc.newest()["entries"][0]["quali_ms"] == 119000, "each car keeps its own time"
-
-
-def t_a_hand_order_on_an_old_revision_is_refused():
-    svc, _clock, path, _ctx = _grid_service()
-    rev = svc.grid()["rev"]
-    svc.set_grid_order("director:ann", ["A", "B", "C", "D"], rev)
-    audit = _audit(path)
-    _refused(lambda: svc.set_grid_order("race_control:rc", ["B", "A", "C", "D"], rev), dr.GridOrderStale)
-    assert svc.grid()["order"] == ["A", "B", "C", "D"] and _audit(path) == audit, \
-        "the order stays as the first desk set it, the refusal is not audited"
-
-
-def t_a_hand_order_must_list_every_grid_car_once():
-    svc, _clock, path, _ctx = _grid_service()
-    rev = svc.grid()["rev"]
-    for bad in (["A", "B", "C"], ["A", "B", "C", "D", "E"], ["A", "A", "C", "D"], ["A", "B", "C", "D", "D"], "ABCD", ["A", "B", "C", 4]):
-        _refused(lambda b=bad: svc.set_grid_order("race_control:rc", b, rev))
-    _refused(lambda: svc.set_grid_order("race_control:rc", ["A", "B", "C", "D"], "1"))
-    assert svc.grid()["source"] == "qualifying" and not os.path.exists(dr.audit_path_for(path)), \
-        "a refused order changes and audits nothing"
-
-
 def t_the_grid_is_fixed_once_the_race_counts():
     svc, clock, path, _ctx = _grid_service()
-    rev = svc.grid()["rev"]
     _feed(svc, clock, "A", "a", -20.0, 6.0)
     assert svc.standings()["state"] == "racing"
-    exc = _refused(lambda: svc.set_grid_order("race_control:rc", ["A", "B", "C", "D"], rev))
-    assert str(exc) == "the grid is fixed once the race counts", exc
     assert svc.grid()["order"] == ["B", "A", "C", "D"] and svc.standings()["grid"] is None
-
-
-def t_a_relay_restart_keeps_the_hand_order():
-    svc, _clock, path, _ctx = _grid_service()
-    g = svc.set_grid_order("race_control:rc", ["D", "C", "B", "A"], svc.grid()["rev"])
-    again, _clock, _path, _ctx = _grid_service(path=path)
-    assert again.grid() == g, (again.grid(), g)
-
-
-def t_a_race_reset_keeps_the_hand_order_and_a_new_event_drops_it():
-    svc, _clock, _path, _ctx = _grid_service()
-    svc.set_grid_order("race_control:rc", ["D", "C", "B", "A"], svc.grid()["rev"])
-    svc.reset("director:ann")
-    assert svc.grid()["source"] == "hand" and svc.grid()["order"] == ["D", "C", "B", "A"]
-    svc.new_event("director:ann")
-    assert svc.grid()["source"] == "qualifying" and svc.grid()["order"] == ["B", "A", "C", "D"]
-
-
-def t_a_hand_order_follows_the_roster_and_its_layout():
-    svc, _clock, _path, ctx = _grid_service()
-    svc.set_grid_order("race_control:rc", ["D", "C", "B", "A"], svc.grid()["rev"])
-    ctx["roster"] = {e: GRID_ROSTER["A"] for e in ("A", "B", "D", "E")}
-    assert svc.grid()["order"] == ["D", "B", "A", "E"], \
-        f"a car gone from the roster drops out, a new one follows: {svc.grid()}"
-    other, _clock, _path, _ctx = _grid_service(pick_id="other", path=_path)
-    assert other.grid()["source"] == "none", "a hand order of another layout sets no grid"
-
-
-def t_the_grid_rev_changes_with_the_order():
-    svc, _clock, _path, ctx = _grid_service()
-    rev = svc.grid()["rev"]
-    ctx["roster"] = dict(GRID_ROSTER, E=GRID_ROSTER["A"])
-    assert svc.grid()["rev"] != rev, "a new roster entry is a new grid"
 
 
 def t_counting_rows_carry_no_qualifying_time():
@@ -3864,8 +3787,6 @@ def t_a_relay_restart_mid_race_shows_no_grid_again():
     assert snap["grid"] is False, "the live timing automatic reads a closed grid as no new race"
     assert all("quali_ms" not in r for r in snap["entries"]), f"a race that counted shows no grid: {snap['entries']}"
     assert again.standings()["grid"] is None
-    exc = _refused(lambda: again.set_grid_order("race_control:rc", ["A", "B", "C", "D"], again.grid()["rev"]))
-    assert str(exc) == "the grid is fixed once the race counts", exc
 
 
 def t_a_race_without_its_line_after_counting_shows_no_grid():
@@ -3891,33 +3812,6 @@ def t_a_race_reset_and_a_new_event_bring_the_grid_back():
     assert svc2.newest()["entries"][0]["quali_ms"] == 118412, "a new event waits on its grid"
 
 
-def t_a_hand_order_needs_a_picked_layout():
-    svc, _clock, path, _ctx = _grid_service(pick_id=None)
-    exc = _refused(lambda: svc.set_grid_order("race_control:rc", ["D", "C", "B", "A"], svc.grid()["rev"]))
-    assert str(exc) == "pick the track layout first", exc
-    assert not os.path.exists(dr.audit_path_for(path)), "a refused order is not audited"
-
-
-def t_a_hand_order_is_refused_under_a_red_flag_before_the_start():
-    svc, _clock, path, _ctx = _grid_service()
-    svc.red_flag("race_control:rc")
-    with open(dr.audit_path_for(path), encoding="utf-8") as fh:
-        audited = fh.read()
-    exc = _refused(lambda: svc.set_grid_order("race_control:rc", ["D", "C", "B", "A"], svc.grid()["rev"]))
-    assert str(exc) == "the restart order applies under a red flag", exc
-    assert svc.grid()["order"] == ["B", "A", "C", "D"], "the grid keeps its order"
-    with open(dr.audit_path_for(path), encoding="utf-8") as fh:
-        after = fh.read()
-    assert after == audited, "a refused order is not audited"
-
-
-def t_a_hand_order_is_refused_in_qualifying():
-    svc, _clock, path, _ctx = _grid_service(mode="qualifying")
-    exc = _refused(lambda: svc.set_grid_order("race_control:rc", ["D", "C", "B", "A"], svc.grid()["rev"]))
-    assert str(exc) == "the starting grid is set in the race event", exc
-    assert not os.path.exists(dr.audit_path_for(path))
-
-
 def t_the_grid_reads_its_files_only_when_they_change():
     svc, _clock, path, _ctx = _grid_service()
     reads, real = [], qr.read
@@ -3938,20 +3832,6 @@ def t_the_grid_reads_its_files_only_when_they_change():
         qr.read = real
     assert len(reads) == 2 and svc.newest()["entries"][0]["entry"] == "D", "a new result is read again"
 
-
-
-def t_the_grids_own_writes_never_read_a_stale_cache():
-    svc, _clock, _path, _ctx = _grid_service()
-    real = dr._file_key
-    dr._file_key = lambda _p: ("same",)
-    try:
-        svc.grid()
-        g = svc.set_grid_order("race_control:rc", ["D", "C", "B", "A"], svc.grid()["rev"])
-        assert g["order"] == ["D", "C", "B", "A"], f"a write the file key misses still shows: {g}"
-        svc.new_event("director:ann")
-        assert svc.grid()["source"] == "qualifying", "a new event drops the hand order at once"
-    finally:
-        dr._file_key = real
 
 
 if __name__ == "__main__":

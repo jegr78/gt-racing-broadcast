@@ -21,8 +21,7 @@ its hand order. A grid row's DC flag counts only a disconnect Race Control confi
 before the press. A press after the restart began opens a question in memory, answered
 once with a new crash or the same restart again. Before the race counts, the viewer
 rows follow the starting grid (#1416): the qualifying result of the race's layout,
-then the other roster entries, or Race Control's hand order of that layout, which
-persists there too and survives a race reset. The red flag restart default is a
+then the other roster entries. The red flag restart default is a
 league rule and lives in the profile (`profiles/<name>/driver-race.json`, `restart`: `keep` or
 `neutralise`; `last_lap_s`: how long the OBS tower shows a new lap), so it travels
 with a profile export. Stdlib only.
@@ -37,7 +36,6 @@ import sqlite3
 import tempfile
 import threading
 import time
-import zlib
 
 import atomic_replace
 import driver_invite
@@ -523,18 +521,6 @@ def _file_key(path):
     return st.st_ino, st.st_mtime_ns, st.st_size
 
 
-def _saved_grid_order(path, pick_id):
-    """Race Control's hand grid order for layout `pick_id` from the actions file, or None."""
-    saved = _read_json(path).get("grid_order")
-    if not isinstance(saved, dict) or saved.get("pick") != pick_id:
-        return None
-    order = saved.get("order")
-    if not isinstance(order, list) or len(order) > MAX_ORDER \
-            or not all(_text(e, MAX_ENTRY) for e in order) or len(set(order)) != len(order):
-        return None
-    return order
-
-
 def _saved_retired(path):
     raw = _read_json(path).get("retired")
     return [e for e in (raw if isinstance(raw, list) else ())
@@ -682,10 +668,6 @@ class CrashAnswered(ValueError):
 RestartOrderStale = race_distance.RestartOrderStale
 
 
-class GridOrderStale(ValueError):
-    """A grid order sent against an older grid revision than the one shown."""
-
-
 class NotRaceMode(Exception):
     """A manual recording start while the relay is not in race mode."""
 
@@ -694,17 +676,14 @@ class Service:
     """Thread-safe holder of the live race."""
 
     def __init__(self, settings_path, pick, trace_for, multi_lobby, clock=time.monotonic,
-                 enabled=lambda: True, league_path=None, wall=time.time, context=None, recording_dir=None,
-                 stint_plan=None):
+                 enabled=lambda: True, league_path=None, wall=time.time, context=None, recording_dir=None):
         """`enabled()` False (the relay in qualifying mode) ignores samples.
         `league_path` holds the profile's restart default; `wall` dates the audit log.
         `context()` gives the dashboard {roster, stint, remaining, mode, segment,
         connections}; every key optional. `recording_dir` holds the per-event
         race recording; nothing opens it before open_recording(), which the relay
-        calls once it owns its control port. `stint_plan()` is the schedule row on air
-        and its lap count, which a red flag keeps for the restart plan."""
+        calls once it owns its control port."""
         self._path = settings_path
-        self._stint_plan = stint_plan or (lambda: (None, None))
         self._pick, self._trace_for = pick, trace_for
         self._multi_lobby = multi_lobby
         self._clock = clock
@@ -1629,11 +1608,10 @@ class Service:
                                         "mode": mode, "dc": dc}
                 self._log(who, "red_flag_question", mode=mode, crash=race.crash)
             else:
-                row, laps = (None, None) if race.red_flagged else self._planned()
                 if race.crash_state(0.0) is None:
                     race.crash = max(race.crash, top)   # a lost crash state never reuses a recorded crash id
                 self._log(who, "red_flag", mode=mode)
-                race.red_flag(self._clock(), mode, planned_laps=laps, planned_row=row, dc=frozenset(dc))
+                race.red_flag(self._clock(), mode, dc=frozenset(dc))
                 self._crash_question = None
                 self._keep_crash(race)
         return self.standings()
@@ -1651,10 +1629,8 @@ class Service:
             if question is None or question["crash"] != crash:
                 raise CrashAnswered("the crash question is already answered")
             race = self._current()
-            row, laps = self._planned() if choice == "new" else (None, None)
             self._log(who, "red_flag", mode=question["mode"], crash=choice)
-            race.red_flag(self._clock(), question["mode"], planned_laps=laps, planned_row=row,
-                          dc=frozenset(question["dc"]), crash=choice)
+            race.red_flag(self._clock(), question["mode"], dc=frozenset(question["dc"]), crash=choice)
             self._crash_question = None
             self._keep_crash(race)
         return self.standings()
@@ -1710,9 +1686,9 @@ class Service:
         return self.standings()
 
     def grid(self):
-        """The starting grid: {rev, source, order, quali}. The qualifying result of the
+        """The starting grid: {source, order, quali}. The qualifying result of the
         race's layout orders the cars with a time, the other roster entries follow in
-        roster order; Race Control's hand order of that layout wins over both."""
+        roster order."""
         roster = self._context().get("roster") or {}
         with self._lock:
             self._current()
@@ -1740,60 +1716,8 @@ class Service:
             if pick_id else None
         quali = {r["entry"]: r["best_ms"] for r in (result or {}).get("rows") or ()
                  if r["best_ms"] is not None and r["entry"] in roster}
-        base = list(quali) + [e for e in roster if e not in quali]
-        actions = _actions_path_for(self._path)
-        hand = self._cached(actions, pick_id, lambda: _saved_grid_order(actions, pick_id))
-        if hand is not None:
-            order = [e for e in hand if e in roster]
-            order += [e for e in base if e not in order]
-        else:
-            order = base
-        source = "hand" if hand is not None else "qualifying" if quali else "none"
-        return {"rev": zlib.crc32("\n".join(order).encode("utf-8")), "source": source,
-                "order": order, "quali": quali}
-
-    def set_grid_order(self, who, order, rev):
-        """Race Control's starting grid order against the grid revision `rev` the desk
-        saw; GridOrderStale for an older revision, ValueError when it does not apply."""
-        if not isinstance(order, list) or len(order) > MAX_ORDER:
-            raise ValueError(f"order is a list of at most {MAX_ORDER} entries")
-        names = [_entry_name(e) for e in order]
-        if type(rev) is not int:
-            raise ValueError("rev is a whole number")
-        ctx = self._context()
-        if ctx.get("mode") == "qualifying":
-            raise ValueError("the starting grid is set in the race event")
-        roster = ctx.get("roster") or {}
-        with self._lock:
-            race = self._current()
-            self._set_roster(race, roster)
-            st = race.standings(self._clock())
-            if st["red_flag"] is not None and self._grid_open(st["state"]):
-                raise ValueError("the restart order applies under a red flag")
-            if not isinstance(self._race_pick, str):
-                raise ValueError("pick the track layout first")
-            if not self._grid_open(st["state"]):
-                raise ValueError("the grid is fixed once the race counts")
-            grid = self._grid(roster)
-            if rev != grid["rev"]:
-                raise GridOrderStale("the grid changed meanwhile")
-            if len(names) != len(grid["order"]) or set(names) != set(grid["order"]):
-                raise ValueError("the grid order must list every car of the grid once")
-            self._log(who, "grid_order", order=names)
-            pick_id = self._race_pick if isinstance(self._race_pick, str) else None
-
-            def update(doc):
-                doc["grid_order"] = {"pick": pick_id, "order": names}
-            self._save_actions(update)
-            return self._grid(roster)
-
-    def _planned(self):
-        """(row, laps) of the stint on air for the restart plan; a schedule error never stops a red flag."""
-        try:
-            row, laps = self._stint_plan()
-        except Exception:  # noqa: BLE001
-            return None, None
-        return (row if type(row) is int else None), (laps if type(laps) is int else None)
+        order = list(quali) + [e for e in roster if e not in quali]
+        return {"source": "qualifying" if quali else "none", "order": order, "quali": quali}
 
     def set_restart_mode(self, who, mode):
         mode = _mode(mode)

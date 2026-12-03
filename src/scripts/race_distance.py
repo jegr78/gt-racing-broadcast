@@ -279,8 +279,7 @@ def _parse_crash_doc(doc, offset):
             bad(what + " mode")
         out = {"at": num(r.get("at"), what + " at") - offset, "mode": r["mode"],
                "silent_at": num(r.get("silent_at"), what + " silence") - offset}
-        for k in ("lobby_lap", "avg_lap_ms", "planned_laps", "planned_row", "crash"):
-            out[k] = whole(r.get(k), f"{what} {k}", none=True)
+        out["crash"] = whole(r.get("crash"), what + " crash", none=True)
         return out
     doc = obj(doc, "doc")
     g = obj(doc.get("grid"), "grid")
@@ -354,7 +353,6 @@ class _Entry:
         self.finished_at = None
         self.cut_at = None          # its last data, when GT7 ended the session short of its flag
         self.last_lap_ms = None
-        self.lobby_ms = []         # its lap times in the lobby on air
         self.counted = []          # its laps that counted for the fastest lap, kept for a void
         self.stint_laps = 0        # race laps since the active car began counting
         self.parked = None         # (conn, counting state) of the car moved away from it
@@ -576,7 +574,6 @@ class Race:
             self._window_until, self._switched = now + CHANGE_WINDOW_S, True
             self._lobby_at = now
             for ent in self._entries.values():
-                ent.lobby_ms = []
                 ent.changed, ent.stint_end, ent.switch_pit = False, None, False
                 ent.change_stop = ent.stall = None
             for ent in list(self._entries.values()):     # every team reset first: a takeover closes the window when all changed
@@ -591,10 +588,8 @@ class Race:
         """Whether a car left the restart box since the latest crash's grid was built."""
         return self._grid is not None and bool(self._grid["sent"])
 
-    def red_flag(self, now, mode, planned_laps=None, planned_row=None, dc=frozenset(), crash=None):
-        """Freeze every entry; each continues from its anchor in the restart lobby. The
-        first flag keeps the restart plan: the lobby leader's lap and average lap time
-        and `planned_laps`, the lobby's count then, of schedule row `planned_row`. `dc`
+    def red_flag(self, now, mode, dc=frozenset(), crash=None):
+        """Freeze every entry; each continues from its anchor in the restart lobby. `dc`
         are the entries Race Control confirmed as disconnected before this press; a new
         crash records them on its grid. Once the restart began, `crash` must be "new" (a
         new grid from the race as it is now) or "repeat" (every car back on the crash's
@@ -612,12 +607,7 @@ class Race:
         elif choice == "new":
             self._red = None
         if self._red is None:
-            lead = self._lobby_leader(now)
-            times = lead.lobby_ms if lead is not None else []
-            self._red = {"at": now, "mode": mode,
-                         "lobby_lap": self._cars[lead.active].lap if lead is not None else None,
-                         "avg_lap_ms": round(sum(times) / len(times)) if times else None,
-                         "planned_laps": planned_laps, "planned_row": planned_row}
+            self._red = {"at": now, "mode": mode}
         else:
             self._red["mode"] = mode
         self._red_flags += 1
@@ -974,7 +964,6 @@ class Race:
         self._red = None
         self._close_grid()
         for ent in self._entries.values():
-            ent.lobby_ms = []                      # the restart lobby's pace starts over
             car = self._cars.get(ent.active)
             if ent.waiting and car is not None and not car.restart_ready and car.lap is not None \
                     and not self._quiet(ent, now):   # a quiet sender may still join the restart lobby
@@ -1541,7 +1530,6 @@ class Race:
                 car.pending = None                # faster than the line allows, or not this lap's time
                 return
             ent.last_lap_ms = car.pending[2] = last_ms
-            ent.lobby_ms.append(last_ms)
         # GT7 keeps only a valid lap as best lap, so an invalid one never matches.
         if best_ms != car.pending[2]:
             return
@@ -2315,8 +2303,7 @@ class Race:
         runners = self._lobby_runners(now)
         class_lobby_lap = {name: max((c.lap for e, c in runners if self._classes.get(e.entry, "") == name),
                                      default=None) for name in classes}
-        red = None if self._red is None else dict(self._red, held_s=round(now - self._red["at"], 1),
-                                                  repeats=self._grid["repeats"])
+        red = None if self._red is None else dict(self._red, repeats=self._grid["repeats"])
         return {"state": self._state(), "line_length_m": self.length, "red_flag": red,
                 "restart_mode": self._restart_mode, "restart": self._restart_view(),
                 "change_window": self._window_until is not None and now <= self._window_until,
@@ -2523,20 +2510,13 @@ class Race:
             return None
         return max(1, math.floor((car.anchor + ent.adjust - car.f0) / self.length) + count + 1 - car.lap0)
 
-    def _lobby_runners(self, now, quiet=False):
+    def _lobby_runners(self, now):
         """(entry, car) of each running car that counted since the lobby's stint switch or
-        restart; `quiet` keeps a car that stopped sending."""
+        restart."""
         return [(e, c) for e in self._entries.values()
                 if not self._out(e) and not e.waiting and e.finished_at is None and e.since is not None
-                and (self._lobby_at is None or e.since >= self._lobby_at) and (quiet or not self._quiet(e, now))
+                and (self._lobby_at is None or e.since >= self._lobby_at) and not self._quiet(e, now)
                 for c in [self._cars.get(e.active)] if c is not None and c.counting and c.lap is not None]
-
-    def _lobby_leader(self, now):
-        """The entry leading the lobby on the road: the highest counter, the earlier crossing first."""
-        runners = self._lobby_runners(now, quiet=True)
-        if not runners:
-            return None
-        return min(runners, key=lambda ec: (-ec[1].lap, ec[0].crossed[0] if ec[0].crossed else now))[0]
 
     def _lobby_lap(self, now):
         """GT7's counter of the lobby on air: the highest among the running cars that

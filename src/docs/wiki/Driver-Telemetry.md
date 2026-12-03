@@ -544,25 +544,21 @@ While the race waits for its start, the tower, the public timing page, the desks
 - **The grid** takes the timed cars of the race's layout in qualifying order, then
   every other roster entry in roster order. Without a qualifying result on that layout
   the grid is the roster order. A car retired before the start keeps its grid place.
-- **Hand order.** The **Starting grid** box in the Race area of both desks lists the
-  grid with each car's qualifying time and a pill for its source: `Qualifying`, `Hand
-  order` or `No qualifying`. Race Control or the director picks two cars and confirms
-  **Swap** to exchange their places; the swap is audited. A swap sent after the other
-  desk changed the grid is refused with "Grid changed by someone else". The hand order
-  stays through a relay restart and a race reset, also Race start, and a new event drops
-  it. It needs a picked layout and is refused in qualifying mode. Under a red flag
-  before the start the box is read-only, as the [restart order](#red-flag-rejoin-and-corrections)
+- **On the desks.** The **Starting grid** box in the Race area of both desks lists the
+  grid with each car's qualifying time and a pill for its source: `Qualifying` or `No
+  qualifying`. The lobby host sets the grid in GT7, so the desks only show it. Under a
+  red flag before the start the [restart order](#red-flag-rejoin-and-corrections)
   applies.
-- **Once the race counts** the grid is over: the order follows the race, the box hides
-  and the hand order is refused. A relay restart mid-race keeps it that way, until a
-  race reset, Race start or a new event.
+- **Once the race counts** the grid is over: the order follows the race and the box
+  hides. A relay restart mid-race keeps it that way, until a race reset, Race start or
+  a new event.
 - **Qualifying times on the grid.** While the grid shows, the desks' box, the live
   timing table and the public timing page show each car's qualifying time; the tower
   shows the grid order without times. The public page then reads `Starting grid` and
   adds a `Quali` column; a [timing host](#hosted-live-timing-optional) deployed before
   this shows the column only after a redeploy. The live timing table's gap reads `Pole`
-  for the fastest qualifying time and counts the others from it, so a hand order never
-  moves `Pole`. Under a red flag the times hide like the gaps.
+  for the fastest qualifying time and counts the others from it. Under a red flag the
+  times hide like the gaps.
 
 ### Classes
 
@@ -965,14 +961,8 @@ then say "quota nearly used: viewers stay on Funnel". Only the next UTC day lift
   still lowers the cover and clears the banner this desk raised. While the saved crash
   waits for the track's line, RED FLAG raises cover and banner but does not hold the race
   and says so; press it again once the line is back.
-- **Restart plan** (endurance): while the red flag is out, the desk's live column shows
-  how far the race falls behind the stint's plan, as time held since the first RED FLAG
-  and as laps of the lobby leader's average lap time (its counted laps in this lobby,
-  lap 1 left out). **Restart laps** is the stint's lap count at the flag minus the laps
-  the leader completed and the laps behind plan, rounded up. Each event decides its
-  buffer: the minutes typed into the buffer field count as time behind plan too. Set
-  the GT7 restart lobby first, then **Take** puts the number into the stint's lap
-  count, or type your own under **Stint laps**.
+- **Restart lobby laps** (endurance): Race Control types the restart lobby's lap count,
+  as the host set it in GT7, under **Stint laps** before **Restart released**.
   - **Staggered release** (`keep`): Race Control releases each car from
     the restart lobby's box its frozen gap after the leader. Every car starts from
     the leader's frozen distance (an estimated leader's too), a car laps down that many whole laps behind it, so

@@ -2,7 +2,7 @@
 
 `Field` holds the cars and steps them on a clock the caller passes in, so a seed fixes
 every packet. It knows mechanisms only: start, pit, box, lobby, release, drop, rejoin,
-stop. `send(code, body)` is the transport (`Client.ingest` against a relay); `Runner`
+crash, restart_lobby, stop. `send(code, body)` is the transport (`Client.ingest` against a relay); `Runner`
 steps a field on real time in a thread. `write_track_data` gives an app home a racing
 line: the host's downloaded one when it fits, else a simulated lap. Used by the event simulation's drivers role and by
 `tools/driver-replay.py`."""
@@ -314,6 +314,7 @@ class Field:
         self.released_at = None
         self._release = False
         self.box_lead = None         # a leader-first box call: no car enters the pit lane before it
+        self.boxed = 0               # cars that stood in the box since the last box call
         self.chequered = False
         self.change_allowed = False  # the broadcast switched stints: a staying driver or a dropped team's next car goes
         self.next_stint = None       # the open next lobby's stint until every team changed
@@ -373,7 +374,7 @@ class Field:
         lobby of `laps` laps each car boxes at the end of its lap `laps - 1`, a car that
         rejoined the lobby at its next pit entry."""
         self.released_at, self._release = None, False
-        self.box_lead = None
+        self.box_lead, self.boxed = None, 0
         for i, c in enumerate(self._pick(entries)):
             if c.mode in ("grid", "drive", "pit_out"):
                 c.requests.append({"hold": True, "stall": i, "lap": laps - 1 if laps else None})
@@ -384,7 +385,7 @@ class Field:
         """The host ends the race without the cars boxing (a red flag without a lobby crash):
         each running car stands in its box of a new session of the same room, on lap 0 with
         its driver, and waits for `release`; `entries` sets the box order as in `box`."""
-        self.released_at, self._release, self.box_lead = None, False, None
+        self.released_at, self._release, self.box_lead, self.boxed = None, False, None, 0
         for i, c in enumerate(self._pick(entries)):
             if c.mode not in ("grid", "drive", "pit_in", "stand", "pit_out"):
                 continue
@@ -454,6 +455,35 @@ class Field:
             else:
                 c.extra = nxt
                 c.senders[nxt].new_session()
+
+    def crash(self):
+        """The GT7 lobby crashes: every sending car's connection ends at once, where it is."""
+        if self.next_stint is not None:
+            raise DriveError("a next lobby is open: its teams change first")
+        for c in self.cars:
+            if c.mode not in ("dropped", "off"):
+                c.mode, c.v, c.pit, c.requests = "dropped", 0.0, None, []
+                c.stay = False
+        self.box_lead = None
+
+    def restart_lobby(self, stint, order):
+        """After a lobby crash the host opens a new race session: the cars of `order` line up
+        on the grid in that order with the drivers of 0-based `stint`, and once `start`
+        drives them, each drives lap 1 and waits in the box at its end for `release`."""
+        if stint < 0:
+            raise DriveError("a stint counts from 1")
+        cars = [self.car(e) for e in order]
+        for c in cars:
+            if c.mode != "dropped":
+                raise DriveError(f"{c.entry!r} is not waiting after a lobby crash")
+        self.stint = stint
+        self.released_at, self._release, self.box_lead, self.boxed = None, False, None, 0
+        session = max(c.session for c in self.cars) + 1
+        for i, c in enumerate(cars):
+            c.active, c.extra, c.rejoined, c.session = min(stint, len(c.senders) - 1), None, False, session
+            c.sender.new_session()
+            c.lap, c.odo, c.lat, c.v, c.mode, c.pit = 0, -15.0 - self.gap_m * i, 0.0, 0.0, "grid", None
+            c.requests = [{"hold": True, "stall": i, "lap": 1}]
 
     def release(self, delays=None):
         """The held cars leave the box in box order, each by the gap it arrived with, or
@@ -652,6 +682,8 @@ class Field:
                 car.odo = p["start_odo"] + p["stop"]
                 car.lat = BOX_LAT_M
                 car.mode, car.v = "stand", 0.0
+                if p.get("hold") and not p.get("change"):
+                    self.boxed += 1
         elif car.mode == "stand":
             if self._stand_done(car, now):
                 if car.extra is not None:

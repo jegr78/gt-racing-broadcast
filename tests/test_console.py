@@ -406,21 +406,10 @@ def t_race_control_reaches_the_restart_routes_and_nothing_else_new():
         assert cp.decide({"commentator"}, ["race-control"] + path, "POST") == cp.FORBIDDEN, x
         assert cp.decide({"race_control"}, ["race-control"] + path, "GET") == cp.NOT_FOUND, x
     assert cp._DRIVER_DESK_POST == _DESK_POST_BEFORE | {
-        ("race", x) for x in ("red-flag-answer", "restart-point", "restart-order", "grid-order")}, \
+        ("race", x) for x in ("red-flag-answer", "restart-point", "restart-order")}, \
         "no other new desk route"
     for path in (["drivers", "race", "reset"], ["drivers", "race", "new-event"], ["drivers", "data"]):
         assert cp.decide({"producer", "race_control"}, ["race-control"] + path, "POST") == cp.NOT_FOUND, path
-
-
-def t_both_desks_reach_the_grid_order_and_a_commentator_does_not():
-    path = ["drivers", "race", "grid-order"]
-    assert ("race", "grid-order") in cp._DRIVER_DESK_POST
-    assert cp.decide({"race_control"}, ["race-control"] + path, "POST") == cp.ALLOW
-    assert cp.decide({"director"}, path, "POST") == cp.ALLOW
-    assert cp.decide({"race_control"}, path, "POST") == cp.FORBIDDEN, "Race Control reaches it under its own prefix"
-    assert cp.decide({"commentator"}, ["race-control"] + path, "POST") == cp.FORBIDDEN
-    assert cp.decide({"commentator"}, path, "POST") == cp.FORBIDDEN
-    assert cp.decide({"race_control"}, ["race-control"] + path, "GET") == cp.NOT_FOUND
 
 
 _DESK_POST_BEFORE = {("reassign",), ("disconnect",), ("race", "recording"), ("requests", "approve"),
@@ -872,30 +861,6 @@ def t_the_desk_lap_line_shows_the_lobby_on_air_against_its_stint_count():
                    "Race lap 20 \u00b7 Lobby lap 6"], f"the stint on air brings its count, a stint without one none: {got}"
 
 
-def t_the_restart_plan_takes_the_laps_lost_under_the_red_flag_off_the_stint():
-    red = '{held_s: 600, avg_lap_ms: 105000, lobby_lap: 7, planned_laps: 14}'
-    got = _desk_fn("restartPlan,planText,secs",
-                   '[restartPlan(R, null), restartPlan(R, 3), restartPlan(R, 0),'
-                   ' restartPlan({held_s: 600, avg_lap_ms: null, lobby_lap: 7, planned_laps: 14}, null),'
-                   ' restartPlan({held_s: 600, avg_lap_ms: 105000, lobby_lap: 7, planned_laps: null}, null),'
-                   ' restartPlan({held_s: 1800, avg_lap_ms: 105000, lobby_lap: 7, planned_laps: 14}, null),'
-                   ' planText(restartPlan(R, 3))]'.replace("R", red))
-    if got is None:
-        return
-    assert got[0] == {"behind_s": 600, "behind_laps": 5.7, "laps": 2}, \
-        f"14 planned, 6 done, 600 s at 1:45 are 5.7 laps, so 2 laps for the restart: {got[0]}"
-    assert got[1] == {"behind_s": 780, "behind_laps": 7.4, "laps": 0}, f"a 3 minute buffer counts as time lost: {got[1]}"
-    assert got[2] == got[0], f"an empty or zero buffer adds nothing: {got[2]}"
-    assert got[3] is None and got[4] is None, f"without the leader's pace or the stint's count there is no plan: {got}"
-    assert got[5]["laps"] == -10, f"the plan shows a stint with no laps left as it is: {got[5]}"
-    assert got[6] == "Behind plan 13:00.0 \u00b7 7.4 laps \u00b7 Restart laps 0", got[6]
-    held = _desk_fn("restartPlan,planText,secs",
-                    '[planText(null, {held_s: 75, avg_lap_ms: null, lobby_lap: 7, planned_laps: 14}),'
-                    ' planText(null, {held_s: 75, avg_lap_ms: 105000, lobby_lap: 7, planned_laps: null})]')
-    assert held == ["Behind plan 1:15.0 \u00b7 no lap time of the leader yet",
-                    "Behind plan 1:15.0 \u00b7 set the stint's lap count"], f"without a plan the line says what is missing: {held}"
-
-
 RESTART = {"crash": 1, "rev": 4, "open": True, "hold": False, "point_wall": None, "point_by": None,
            "places": [{"entry": "B", "distance_m": 12385.04, "laps": 4, "delay_s": 2.0, "dc": False, "estimated": False},
                       {"entry": "A", "distance_m": 12485.0, "laps": 4, "delay_s": 0.0, "dc": False, "estimated": False},
@@ -948,32 +913,18 @@ def t_a_pick_keeps_the_rev_it_was_made_on():
         return
     assert got == [5, 5, None, 0, 7], f"the first pick fixes the rev until both picks are cleared: {got}"
     src = _src("console", "driver-desk.js")
-    for body, pick in (("gridSwapBody(gridNow, a, b, gridPickRev)", "gridPickRev = pickRev(gridPickRev,"),
-                       ("swapBody(restartNow, a, b, restartPickRev)", "restartPickRev = pickRev(restartPickRev,")):
-        assert body in src and pick in src, f"both swap panels post the rev of the pick: {body}"
+    assert "swapBody(restartNow, a, b, restartPickRev)" in src and "restartPickRev = pickRev(restartPickRev," in src, \
+        "the restart swap posts the rev of the pick"
 
 
-GRID = {"rev": 3141592653, "source": "qualifying", "order": ["B", "A", "C", "D"], "quali": {"B": 118412, "A": 119000}}
-
-
-def t_a_grid_swap_sends_the_whole_order_with_the_grids_rev():
-    got = _desk_fn("swapOrder,gridSwapBody", "[gridSwapBody(@G, 'A', 'C'), gridSwapBody(@G, 'A', 'A'),"
-                   " gridSwapBody(@G, 'A', 'X'), gridSwapBody(@G, '', 'B'), gridSwapBody(null, 'A', 'B'),"
-                   " gridSwapBody({rev: 1}, 'A', 'B')]".replace("@G", json.dumps(GRID)))
-    if got is None:
-        return
-    assert got[0] == {"order": ["B", "C", "A", "D"], "rev": 3141592653}, \
-        f"a swap sends the whole grid order with the grid's rev: {got[0]}"
-    assert got[1:] == [None] * 5, f"no post for the same car, an unknown car, no pick or no grid: {got[1:]}"
-    kept = _desk_fn("swapOrder,gridSwapBody", "gridSwapBody(@G, 'A', 'C', 0)".replace("@G", json.dumps(GRID)))
-    assert kept["rev"] == 0, f"the swap sends the rev the cars were picked on: {kept}"
+GRID = {"source": "qualifying", "order": ["B", "A", "C", "D"], "quali": {"B": 118412, "A": 119000}}
 
 
 def t_the_grid_panel_lists_the_cars_with_their_qualifying_times_and_source():
     multi = {"classes": ["GT3", "GT4"], "class_colors": {"GT3": "#c00"},
              "entries": [{"entry": e, "class": c} for e, c in zip("BACD", ("GT3", "GT4", "GT4", "GT3"), strict=True)]}
     got = _desk_fn("lapTime,gridRows,gridTag",
-                   "[gridRows(@G), gridRows(null), gridTag(@G), gridTag({source: 'hand'}), gridTag({source: 'none'}),"
+                   "[gridRows(@G), gridRows(null), gridTag(@G), gridTag({source: 'none'}),"
                    " gridRows(@G, @M)]".replace("@G", json.dumps(GRID)).replace("@M", json.dumps(multi)))
     if got is None:
         return
@@ -983,94 +934,32 @@ def t_the_grid_panel_lists_the_cars_with_their_qualifying_times_and_source():
                       {"place": 4, "entry": "D", "quali": "", "cls": "", "color": ""}], \
         f"the cars in grid order, each with its own qualifying time: {got[0]}"
     assert got[1] == [], "no grid, no rows"
-    assert got[2:5] == [["Qualifying", "ok"], ["Hand order", "amb"], ["No qualifying", ""]], \
-        f"the tag names where the order comes from: {got[2:5]}"
-    assert [(x["entry"], x["cls"], x["color"]) for x in got[5]] == [
+    assert got[2:4] == [["Qualifying", "ok"], ["No qualifying", ""]], \
+        f"the tag names where the order comes from: {got[2:4]}"
+    assert [(x["entry"], x["cls"], x["color"]) for x in got[4]] == [
         ("B", "GT3", "#c00"), ("A", "GT4", ""), ("C", "GT4", ""), ("D", "GT3", "#c00")], \
-        f"a multiclass grid names each car's class: {got[5]}"
+        f"a multiclass grid names each car's class: {got[4]}"
     render = _src("console", "driver-desk.js").split("function renderGrid(r) {", 1)[1].split("\n    }\n", 1)[0]
     assert "gridRows(r.grid, r)" in render and "x.cls" in render, "the rows carry the class pill"
 
 
-def t_the_grid_panel_shows_while_the_race_waits_and_swaps_with_a_layout():
-    cases = [{"grid": GRID, "track": "spa"}, {"grid": GRID, "track": None}, {"grid": None, "track": "spa"}, {},
+def t_the_grid_panel_shows_while_the_race_waits_and_only_shows_the_grid():
+    cases = [{"grid": GRID, "track": "spa"}, {"grid": None, "track": "spa"}, {},
              {"grid": dict(GRID, order=[], quali={}), "track": "spa"},
              {"grid": GRID, "track": "spa", "red_flag": {"mode": "keep"}}]
     got = _desk_fn("gridShown", "[" + ",".join("gridShown(" + json.dumps(c) + ")" for c in cases) + "]")
     if got is None:
         return
-    assert [(x["panel"], x["swap"], x["held"]) for x in got] == [
-        (True, True, False), (True, False, False), (False, False, False), (False, False, False),
-        (False, False, False), (True, False, True)], \
-        f"the panel follows a grid with cars, a swap needs the race's layout and no red flag: {got}"
+    assert [(x["panel"], x["held"]) for x in got] == [(True, False), (False, False), (False, False),
+                                                      (False, False), (True, True)], \
+        f"the panel follows a grid with cars and notes a red flag before the start: {got}"
     src = _src("console", "driver-desk.js")
     render = src.split("function renderGrid(r) {", 1)[1].split("\n    }\n", 1)[0]
-    assert "gridBox.hidden = !show.panel;" in render and "gridSwapRow.hidden = !show.swap;" in render \
-        and "gridTag(r.grid)" in render, "the panel, its tag and its swap controls follow the helpers"
-    assert re.search(r'act\("/drivers/race/grid-order", body, [^;]*"Grid changed by someone else"\)', src), \
-        "a stale grid answers 409: the desk says so and polls again"
+    assert "gridBox.hidden = !show.panel;" in render and "gridTag(r.grid)" in render \
+        and "gridHeld.hidden = !show.held;" in render, "the panel, its tag and its red flag note follow the helpers"
     race = src.split("\n      race: [", 1)[1].split("],\n", 1)[0]
     assert "gridBox" in race, "the grid sits in the race part, which both desks show"
-    assert re.search(r'grid_order: "', src), "the last change names a grid order"
-    assert "the restart order applies" in render and "show.held" in render, \
-        "under a red flag before the start the grid is read-only and points to the restart order"
-    stale = src.split("function markStale(ok) {", 1)[1].split("\n    }\n", 1)[0]
-    assert "gridBox" in stale and "gridReady()" in stale, "a dead relay dims the grid and disables its Swap"
-    assert re.search(r"gridSwapBtn\.disabled = deskStale \|\|", src), "Swap stays off on stale data"
-
-
-def t_a_stale_grid_swap_says_so_in_the_race_part():
-    try:
-        from playwright.sync_api import sync_playwright
-    except ImportError:
-        print("  (Playwright unavailable; the grid's 409 line is checked with visual acceptance)")
-        return
-    entries = [{"entry": e, "driver": "Driver " + e, "status": "waiting", "pos": i + 1, "laps": 0}
-               for i, e in enumerate(GRID["order"])]
-    race = {"state": "waiting", "mode": "race", "entries": entries, "classes": [], "red_flag": None,
-            "grid": GRID, "track": "spa"}
-    posted = []
-
-    def serve(route):
-        path = route.request.url.split("://", 1)[1].split("/", 1)[1].split("?", 1)[0]
-        if path == "rc":
-            return route.fulfill(body=_desk_page(), content_type="text/html")
-        if path == "driver-desk.js":
-            return route.fulfill(body=_src("console", "driver-desk.js"), content_type="application/javascript")
-        if path == "race-control/drivers/race/grid-order":
-            posted.append(json.loads(route.request.post_data))
-            return route.fulfill(status=409, body=json.dumps({"error": "the grid changed meanwhile"}),
-                                 content_type="application/json")
-        if path == "race-control/drivers/race":
-            return route.fulfill(body=json.dumps(race), content_type="application/json")
-        return route.fulfill(body="{}", content_type="application/json")
-    with sync_playwright() as pw:
-        try:
-            browser = pw.chromium.launch()
-        except Exception as exc:  # noqa: BLE001  no browser binary on this machine
-            print(f"  (no Chromium: {type(exc).__name__})")
-            return
-        try:
-            tab = browser.new_page(viewport={"width": 1440, "height": 900})
-            tab.route("http://desk.test/**", serve)
-            tab.goto("http://desk.test/rc")
-            tab.click('.navbtn[data-area="race"]')
-            box = tab.locator(".dd .grid")
-            box.wait_for()
-            tag = box.locator(".pill").first.text_content()
-            box.locator('select[aria-label="First car on the grid to swap"]').select_option("A")
-            box.locator('select[aria-label="Second car on the grid to swap"]').select_option("C")
-            swap = box.locator('button[data-label="Swap"]')
-            swap.click()
-            swap.click()
-            line = tab.locator('.dd-race .msg.cur[role="status"]')
-            line.wait_for()
-            said = line.text_content()
-        finally:
-            browser.close()
-    assert tag == "Qualifying", f"the panel tags the order's source: {tag!r}"
-    assert posted == [{"order": ["B", "C", "A", "D"], "rev": GRID["rev"]}], posted
-    assert said == "Grid changed by someone else", f"the 409 reaches the race part's status line: {said!r}"
+    assert "grid-order" not in src and "gridSwap" not in src, "the lobby host sets the grid: the desk has no grid control"
 
 
 def t_the_restart_panel_shows_under_the_flag_and_through_the_hold():

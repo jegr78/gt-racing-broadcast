@@ -16237,8 +16237,6 @@ def make_handler(relay, panel_path=None, hud_source=None, hud_path=None, assets_
                         "red-flag-answer": lambda: svc.answer_crash(who, b.get("choice"), b.get("crash")),
                         "restart-point": lambda: svc.restart_point(who, b.get("time"), b.get("crash")),
                         "restart-order": lambda: svc.restart_order(who, b.get("order"), b.get("rev"), b.get("crash")),
-                        "grid-order": lambda: (svc.set_grid_order(who, b.get("order"), b.get("rev")),
-                                               svc.standings())[1],
                         "restart-mode": lambda: svc.set_restart_mode(who, b.get("mode")),
                         "release": lambda: svc.release(who),
                         "start": lambda: svc.race_start(who, timer_store.start_lock if timer_store else None),
@@ -16303,7 +16301,7 @@ def make_handler(relay, panel_path=None, hud_source=None, hud_path=None, assets_
                         try:
                             return self._send({"ok": True, "race": actions[action]()})
                         except (driver_race.RaceStartLocked, driver_race.CrashAnswered,
-                                driver_race.RestartOrderStale, driver_race.GridOrderStale) as exc:
+                                driver_race.RestartOrderStale) as exc:
                             return self._send({"ok": False, "error": str(exc)}, 409)
                         except RuntimeError:
                             if action != "restart-point":
@@ -17007,15 +17005,6 @@ def _on_air_watch_kwargs(runtime, invite_cache):
     """The stint watch keeps runtime on-air.json while the profile's invite exists."""
     return {"on_air_path": os.path.join(runtime, "on-air.json"),
             "invite_active": lambda: invite_cache.get() is not None}
-
-
-def _stint_plan(relay):
-    """(sheet row, lap count) of the race stint on air, for the red flag's restart plan."""
-    src = getattr(relay, "race_source", None)
-    if src is None or not hasattr(src, "laps_at") or relay.mode != "race":
-        return None, None
-    idx, rows = relay.on_air_row_idx(), src.get_rows()
-    return (rows[idx][3], src.laps_at(idx)) if 0 <= idx < len(rows) else (None, None)
 
 
 def stint_switch_watch(relay, race_svc, stop_evt, settings_laps, interval=1.0, on_air_path=None,
@@ -18029,8 +18018,7 @@ def main():
                      if args.overlay_dir else None),
         trace_for=lambda pick_id: track_pick.store.tracks.reference_trace(pick_id)
         if track_pick.store.tracks else None,
-        multi_lobby=lambda: not relay.solo, recording_dir=runtime,
-        stint_plan=lambda: _stint_plan(relay))
+        multi_lobby=lambda: not relay.solo, recording_dir=runtime)
     _hub_invite = driver_invite.Cache(driver_invite.path_in(runtime))
     driver_hub = driver_ingest.Hub(multi_lobby=lambda: not relay.solo, on_sample=race_svc.update,
                                    invite_id=lambda: (_hub_invite.get() or {}).get("id"))

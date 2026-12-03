@@ -15,8 +15,6 @@
     ".dd{display:flex;flex-direction:column;gap:12px;padding:10px 12px;font-size:13px;color:var(--ink,#e8eaed)}",
     ".dd .row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}",
     ".dd .grow{flex:1 1 auto;min-width:0}",
-    ".dd .plan{flex:1 1 100%;min-width:0}",
-    ".dd input.buffer{width:5.5em}",
     ".dd .mono{font-family:var(--mono,ui-monospace,monospace);font-size:12px;overflow-wrap:anywhere}",
     ".dd .muted{color:var(--muted,#9aa0a6)}",
     ".dd .nowrap{white-space:nowrap}",
@@ -121,7 +119,7 @@
                  race_start_unlock: "Race start unlocked",
                  red_flag: "RED FLAG", restart_mode: "restart mode", release: "restart released",
                  red_flag_question: "RED FLAG (new crash or same restart?)", restart_point: "restart point",
-                 restart_order: "restart order", grid_order: "starting grid order",
+                 restart_order: "restart order",
                  rejoin: "rejoin", change: "change override", settings: "settings",
                  reassign: "reassign", disconnect: "disconnect", red_flag_cover_down: "cover down",
                  fastest: "fastest lap", quali: "qualifying time", quali_lap: "qualifying lap", compound: "tyre compound",
@@ -222,22 +220,6 @@
     var on = (r.stints || []).filter(function (x) { return x.row === r.stint_row; })[0];
     return on && typeof on.laps === "number" ? on.laps : null;
   }
-  // The restart lobby's laps after a red flag: the stint's count at the flag minus the laps
-  // the leader completed and the laps the time held (and a buffer in minutes) costs at its pace.
-  function restartPlan(red, bufferMin) {
-    if (!red || typeof red.avg_lap_ms !== "number" || !(red.avg_lap_ms > 0)
-        || typeof red.planned_laps !== "number" || typeof red.lobby_lap !== "number") return null;
-    var behind = (red.held_s || 0) + (bufferMin > 0 ? bufferMin * 60 : 0);
-    var lost = behind / (red.avg_lap_ms / 1000);
-    return {behind_s: behind, behind_laps: Math.round(lost * 10) / 10,
-            laps: red.planned_laps - Math.max(red.lobby_lap - 1, 0) - Math.ceil(lost)};
-  }
-  // The plan line; without a plan the time held and what the plan still needs.
-  function planText(plan, red) {
-    if (plan) return "Behind plan " + secs(plan.behind_s) + " \u00b7 " + plan.behind_laps.toFixed(1) + " laps \u00b7 Restart laps " + plan.laps;
-    return "Behind plan " + secs((red && red.held_s) || 0) + " \u00b7 " +
-      (red && typeof red.planned_laps !== "number" ? "set the stint's lap count" : "no lap time of the leader yet");
-  }
   // The restart panel's rows in Race Control's order; a delay only under staggered release.
   function restartRows(restart, mode) {
     var places = restart && Array.isArray(restart.places) ? restart.places : [];
@@ -270,13 +252,6 @@
     if (next.join("\n") === order.join("\n")) return null;
     return {order: next, rev: typeof rev === "number" ? rev : restart.rev, crash: restart.crash};
   }
-  // The grid-order body for a swap on the starting grid, or null when nothing would change.
-  function gridSwapBody(grid, a, b, rev) {
-    if (!grid || !Array.isArray(grid.order)) return null;
-    var next = swapOrder(grid.order, a, b);
-    if (next.join("\n") === grid.order.join("\n")) return null;
-    return {order: next, rev: typeof rev === "number" ? rev : grid.rev};
-  }
   // The grid's rows; in a multiclass race (`r.classes`) each with its class and colour.
   function gridRows(grid, r) {
     var quali = (grid && grid.quali) || {}, cls = {};
@@ -292,14 +267,13 @@
   // Where the grid order comes from: [text, pill class].
   function gridTag(grid) {
     var source = grid && grid.source;
-    return source === "hand" ? ["Hand order", "amb"] : source === "qualifying" ? ["Qualifying", "ok"] : ["No qualifying", ""];
+    return source === "qualifying" ? ["Qualifying", "ok"] : ["No qualifying", ""];
   }
-  // The grid shows while the race waits with cars on the roster; a hand order needs the race's
-  // layout, and under a red flag before the start the restart order applies instead.
+  // The grid shows while the race waits with cars on the roster; under a red flag before the
+  // start the restart order applies instead.
   function gridShown(r) {
     var g = r && r.grid, cars = g && Array.isArray(g.order) ? g.order.length : 0;
-    var held = cars > 0 && !!r.red_flag;
-    return {panel: cars > 0, swap: cars > 1 && !held && typeof r.track === "string" && !!r.track, held: held};
+    return {panel: cars > 0, held: cars > 0 && !!r.red_flag};
   }
   // The restart panel shows under the flag and through the hold after it; swaps only while the order is open.
   function restartShown(r) {
@@ -800,29 +774,6 @@
         cell.note.textContent = [x.row === r.stint_row ? "on air" : ""].concat(notes).filter(Boolean).join(" \u00b7 ");
       });
     }
-    // While the red flag is out: how far the race falls behind the stint's plan, and the restart lobby's laps.
-    var planLine = el("span", {cls: "mono plan"});
-    var planBuffer = el("input", {type: "number", min: "0", max: "120", placeholder: "min", cls: "buffer",
-                                  "aria-label": "Buffer until the restart, minutes"});
-    var plan = null, planOf = null;
-    // Take writes the stint the plan was made for, even after a switch during the hold.
-    var planTake = button("Take", "", null, function () {
-      var row = planOf && planOf.red_flag && planOf.red_flag.planned_row;
-      if (plan && plan.laps >= 1 && row) {
-        act("/drivers/race/stint-laps", {row: row, laps: plan.laps}, "Restart lobby set to " + plan.laps + " laps");
-      }
-    });
-    var planRow = el("div", {cls: "row", hidden: ""}, [planLine, planBuffer, planTake]);
-    function renderPlan(r) {
-      planOf = r;
-      plan = r.stints ? restartPlan(r.red_flag, parseFloat(planBuffer.value)) : null;
-      planRow.hidden = !(r.stints && r.red_flag);
-      if (!r.red_flag && document.activeElement !== planBuffer) planBuffer.value = "";
-      planLine.textContent = planRow.hidden ? "" : planText(plan, r.red_flag);
-      planTake.disabled = !plan || !(plan.laps >= 1) || !r.red_flag.planned_row;
-    }
-    planBuffer.addEventListener("input", function () { if (planOf) renderPlan(planOf); });
-
     // -- race table -----------------------------------------------------------------
     var raceBody = el("tbody");
     var raceTable = el("div", {cls: "tbl"}, [el("table", {cls: "race"}, [el("thead", {}, [el("tr", {}, [
@@ -893,40 +844,20 @@
       if (!swapA.value && !swapB.value) restartPickRev = null;
       swapReady();
     }
-    // The starting grid while the race waits: the qualifying result or Race Control's hand order.
+    // The starting grid while the race waits, from the qualifying result.
     var gridTagPill = el("span", {cls: "pill"});
     var gridBody = el("tbody");
-    var gridA = el("select", {cls: "big", "aria-label": "First car on the grid to swap"});
-    var gridB = el("select", {cls: "big", "aria-label": "Second car on the grid to swap"});
-    var gridNow = null, gridPickRev = null, deskStale = false;
-    var gridSwapBtn = button("Swap", "big", "grid_swap", function () {
-      var a = gridA.value, b = gridB.value, body = gridSwapBody(gridNow, a, b, gridPickRev);
-      if (!body || deskStale) return;
-      act("/drivers/race/grid-order", body, a + " and " + b + " swapped on the grid", "Grid changed by someone else");
-      gridA.value = gridB.value = "";
-      gridPickRev = null;
-      gridSwapBtn.disabled = true;
-    });
-    function gridReady() { gridSwapBtn.disabled = deskStale || !gridSwapBody(gridNow, gridA.value, gridB.value); }
-    function gridPicked() {
-      gridPickRev = pickRev(gridPickRev, gridA.value, gridB.value, gridNow && gridNow.rev);
-      gridReady();
-    }
-    gridA.addEventListener("change", gridPicked);
-    gridB.addEventListener("change", gridPicked);
-    var gridSwapRow = el("div", {cls: "row swap"}, [gridA, el("span", {cls: "muted", text: "with"}), gridB, gridSwapBtn]);
-    var gridNoLayout = el("div", {cls: "muted"});
+    var gridHeld = el("div", {cls: "muted", text: "Red flag: the restart order applies."});
     var gridBox = el("div", {cls: "grid", hidden: ""}, [
       el("div", {cls: "row"}, [el("h3", {text: "Starting grid"}), gridTagPill]),
       el("div", {cls: "tbl"}, [el("table", {cls: "race"}, [el("thead", {}, [el("tr", {}, [
         el("th", {text: "Pos"}), el("th", {text: "Entry"}), el("th", {text: ""}),
         el("th", {cls: "num", text: "Qualifying"})])]), gridBody])]),
-      gridSwapRow, gridNoLayout]);
+      gridHeld]);
     function renderGrid(r) {
       var show = gridShown(r);
       gridBox.hidden = !show.panel;
-      if (gridBox.hidden) { gridNow = null; return; }
-      gridNow = r.grid;
+      if (gridBox.hidden) return;
       var tag = gridTag(r.grid);
       gridTagPill.textContent = tag[0];
       gridTagPill.className = "pill" + (tag[1] ? " " + tag[1] : "");
@@ -937,15 +868,7 @@
         return el("tr", {}, [el("td", {text: String(x.place)}), el("td", {text: x.entry}), el("td", {}, [pill]),
           el("td", {cls: "num", text: x.quali})]);
       }));
-      gridSwapRow.hidden = !show.swap;
-      gridNoLayout.textContent = show.held ? "Red flag: the restart order applies, the grid is read-only."
-        : "Pick the track layout to change the grid order.";
-      gridNoLayout.hidden = show.swap || rows.length < 2;
-      var items = [["", "Pick a car"]].concat(rows.map(function (x) { return [x.entry, x.place + ". " + x.entry]; }));
-      keepSelect(gridA, items);
-      keepSelect(gridB, items);
-      if (!gridA.value && !gridB.value) gridPickRev = null;
-      gridReady();
+      gridHeld.hidden = !show.held;
     }
     // Pressed with the cars on the grid: clears the lobby laps and arms the race timer's start.
     var startNote = el("span", {cls: "muted grow", style: "min-width: 0"});
@@ -1413,7 +1336,7 @@
         el("div", {cls: "row red"}, [redFlag, restart, release]),
         askBox,
         hudRow,
-        redBanner, planRow, msgs.live, lastChange],
+        redBanner, msgs.live, lastChange],
       race: [restartBox, el("div", {cls: "row", style: "flex-wrap: nowrap"}, [raceStart, startNote]), unlockRow, gridBox, raceNote, raceTable, stintBox, evTitle,
         el("div", {cls: "row"}, [el("label", {cls: "check"}, [soundBox, el("span", {cls: "muted", text: "Sound on suspicion"})])]),
         evTable],
@@ -1496,7 +1419,6 @@
       renderHudMessage(r);
       finishDue.hidden = r.finish_due !== true;
       renderStints(r);
-      renderPlan(r);
       renderQuestion(r);
       renderRestart(r);
       renderGrid(r);
@@ -1699,8 +1621,6 @@
       [raceTable, qualiTable, evTable, readyTable, sendTable, reqList, gridBox].concat(map ? [mapSvg] : []).forEach(function (t) {
         t.classList.toggle("stale", stale);
       });
-      deskStale = stale;
-      gridReady();
     }
     async function refresh() {
       // Both start at once; a slow recording call never holds back the race table.

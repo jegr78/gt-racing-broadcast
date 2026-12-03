@@ -980,6 +980,148 @@ def t_the_host_ends_the_session_and_every_car_waits_in_the_box_of_a_new_one():
     assert run(f, wire, 60.0, lambda: all(c.mode == "drive" for c in f.cars)), "every car left the box"
 
 
+def t_a_lobby_crash_silences_every_sender_at_once():
+    wire = Wire()
+    f = field(wire, cars=3)
+    f.start()
+    run(f, wire, 10.0)
+    f.stop([TEAMS[2]])
+    f.crash()
+    counts = {c: wire.count(c) for c in ("c0s0", "c1s0", "c2s0")}
+    run(f, wire, 5.0)
+    assert {c: wire.count(c) for c in counts} == counts, "no car sends after the lobby crashed"
+    assert [r["mode"] for r in f.snapshot()] == ["dropped", "dropped", "off"], \
+        f"the crash drops every running car, a stopped one stays off: {f.snapshot()}"
+
+
+def _crashed(wire, cars=3, seconds=70.0):
+    f = field(wire, cars=cars)
+    f.start()
+    run(f, wire, seconds)
+    f.crash()
+    run(f, wire, 5.0)
+    return f
+
+
+def t_the_restart_lobby_lines_up_on_the_hosts_grid_and_boxes_after_lap_1():
+    wire = Wire()
+    f = _crashed(wire)
+    order = [TEAMS[1], TEAMS[0], TEAMS[2]]
+    f.restart_lobby(1, order)
+    run(f, wire, 2.0)
+    assert all(c.mode == "grid" for c in f.cars), "the cars wait on the grid for the host's start"
+    s = wire.last("c0s1")
+    assert s["lap"] == 0 and s["speed_kmh"] == 0 and lateral(f, s) < race_distance.BOX_LATERAL_M, \
+        f"a new session with the stint's driver, on the grid: {s}"
+    spot = {c.entry: c.odo for c in f.cars}
+    assert spot[TEAMS[1]] > spot[TEAMS[0]] > spot[TEAMS[2]], f"the grid is the host's order: {spot}"
+    f.start()
+    turned = {}
+
+    def watch():
+        for c in f.cars:
+            if c.mode == "pit_in" and c.entry not in turned:
+                turned[c.entry] = c.lap
+        return all(c.mode == "stand" for c in f.cars)
+    assert run(f, wire, 120.0, watch), "every car stands in the box after its lap 1"
+    assert turned == {e: 1 for e in order}, f"each car turns into the pit lane at the end of lap 1: {turned}"
+    assert f.boxed == 3, f"the field counts the cars that stood in the box: {f.boxed}"
+    run(f, wire, 10.0)
+    assert all(c.mode == "stand" for c in f.cars), "the field waits for Race Control's release"
+    f.release({TEAMS[1]: 0.0, TEAMS[0]: 2.0, TEAMS[2]: 4.0})
+    assert run(f, wire, 60.0, lambda: all(c.mode == "drive" for c in f.cars)), "every car left the box"
+    left = sorted(f.cars, key=lambda c: c.left_at)
+    assert [c.entry for c in left] == order, "the cars leave one by one in the release order"
+
+
+def t_the_restart_lobby_refuses_a_car_that_is_not_waiting_for_it():
+    wire = Wire()
+    f = field(wire, cars=2)
+    f.start()
+    run(f, wire, 5.0)
+    try:
+        f.restart_lobby(0, TEAMS[:2])
+    except drive.DriveError as exc:
+        assert "lobby crash" in str(exc), exc
+    else:
+        raise AssertionError("a running car cannot join a restart lobby")
+    f.crash()
+    try:
+        f.restart_lobby(0, [TEAMS[0], "Nobody #0"])
+    except drive.DriveError as exc:
+        assert "Nobody #0" in str(exc), exc
+    else:
+        raise AssertionError("an unknown entry is refused")
+
+
+def t_the_box_counter_counts_each_car_of_a_box_call_once():
+    wire = Wire()
+    f = field(wire, cars=3)
+    f.start()
+    assert f.boxed == 0
+    f.box()
+    assert run(f, wire, 80.0, lambda: all(c.mode == "stand" for c in f.cars)), "every car stands in the box"
+    run(f, wire, 5.0)
+    assert f.boxed == 3, f.boxed
+    f.release()
+    run(f, wire, 30.0)
+    f.box()
+    assert f.boxed == 0, "a new box call counts from zero"
+    f.open_next(1)
+    assert run(f, wire, 120.0, lambda: f.boxed == 3), "the old cars box once more"
+    assert run(f, wire, 90.0, lambda: all(c.driver.endswith("S1") for c in f.cars)), "every next car took over"
+    assert f.boxed == 3, f"a next lobby's car in its own box is no old car boxing: {f.boxed}"
+
+
+def t_the_relays_race_engine_restarts_the_field_from_the_restart_lobbys_box_after_lap_1():
+    wire = Wire()
+    f = field(wire, cars=3)
+    race = race_distance.Race(f.line.trace, formation=False)
+    race.set_roster(TEAMS[:3])
+    fed = {}
+
+    def feed():
+        for k, entry in enumerate(TEAMS[:3]):
+            for st in range(2):
+                code = f"c{k}s{st}"
+                for smp in wire.samples.get(code, [])[fed.get(code, 0):]:
+                    race.update(entry, code, f"D{k}S{st}", smp)
+                fed[code] = wire.count(code)
+
+    def go(seconds, until=None):
+        for _ in range(int(seconds / drive.TICK_S)):
+            wire.now += drive.TICK_S
+            f.step(wire.now, drive.TICK_S)
+            feed()
+            if until is not None and until():
+                return True
+        return until is None
+    f.start()
+    go(70.0)
+    before = [r["entry"] for r in race.standings(wire.now)["entries"]]
+    f.crash()
+    go(8.0)
+    race.red_flag(wire.now, "keep")
+    frozen = {r["entry"]: r["distance_m"] for r in race.standings(wire.now)["entries"]}
+    f.restart_lobby(0, before)
+    go(3.0)
+    f.start()
+    assert go(120.0, lambda: all(c.mode == "stand" for c in f.cars)), "every car boxed after lap 1"
+    go(10.0)
+    rows = race.standings(wire.now)["entries"]
+    assert all(r["status"] != "racing" for r in rows), f"lap 1 of the restart lobby does not count: {rows}"
+    race.release(wire.now)
+    f.release({e: 2.0 * i for i, e in enumerate(before)})
+    assert go(60.0, lambda: all(r["status"] == "racing" for r in race.standings(wire.now)["entries"])), \
+        f"each car counts again from its box exit: {race.standings(wire.now)['entries']}"
+    out = race.standings(wire.now)
+    assert out["red_flag"] is None and [r["entry"] for r in out["entries"]] == before, \
+        f"the race goes on in the order of before the crash: {out['entries']}"
+    on = {r["entry"]: r["distance_m"] - frozen[r["entry"]] for r in out["entries"]}
+    assert all(0 <= d < 300 for d in on.values()), \
+        f"each car goes on from its frozen distance at its box exit, lap 1 adds nothing: {on}"
+
+
 if __name__ == "__main__":
     for name, fn in sorted(globals().items()):
         if name.startswith("t_") and callable(fn):

@@ -3605,60 +3605,6 @@ def t_a_restart_order_on_an_old_revision_is_409_and_keeps_the_other_desks_order(
         srv.shutdown()
 
 
-def _grid_desk():
-    """A relay over a waiting race whose qualifying result sets the grid B, A, C, D."""
-    import test_driver_race as tdr
-    svc, _clock, _path, _ctx = tdr._grid_service()
-    srv = g._serve(driver_race_svc=svc, setup_ctl=_Setup(), hud_source=None)
-    srv.race_svc = svc
-    port = srv.server_address[1]
-
-    def post(path, tok, **body):
-        st, text, _h = _req(port, f"{path}?t={g._tok(tok)}", json.dumps(body).encode(),
-                            {"Content-Type": "application/json"})
-        return st, json.loads(text)
-    return srv, post
-
-
-def t_both_desks_set_the_grid_order_and_an_old_revision_is_409():
-    srv, post = _grid_desk()
-    route = "/drivers/race/grid-order"
-    try:
-        rev = srv.race_svc.grid()["rev"]
-        st, body = post("/console" + route, "bob", order=["A", "B", "C", "D"], rev=rev)
-        assert st == 200 and body["race"]["grid"]["order"] == ["A", "B", "C", "D"], (st, body)
-        audit = _audit_of(srv)
-        assert (audit[-1]["action"], audit[-1]["who"]) == ("grid_order", "director:bob"), audit[-1]
-        st, body = post("/console/race-control" + route, "dave", order=["B", "A", "C", "D"], rev=rev)
-        assert (st, body["error"]) == (409, "the grid changed meanwhile"), (st, body)
-        assert srv.race_svc.grid()["order"] == ["A", "B", "C", "D"] and _audit_of(srv) == audit, \
-            "the order stays as the other desk set it"
-        rev = srv.race_svc.grid()["rev"]
-        for bad in ({"order": "B,A,C,D", "rev": rev}, {"order": ["B", "A"], "rev": rev},
-                    {"order": ["B", "A", "C", "D"], "rev": str(rev)}):
-            assert post("/console/race-control" + route, "dave", **bad)[0] == 400, bad
-        st, body = post("/console/race-control" + route, "dave", order=["B", "A", "C", "D"], rev=rev)
-        assert st == 200 and _audit_of(srv)[-1]["who"] == "race_control:dave", (st, body)
-        st, _body = post("/console/race-control" + route, "alice", order=["A", "B", "C", "D"],
-                         rev=srv.race_svc.grid()["rev"])
-        assert st == 403 and srv.race_svc.grid()["order"] == ["B", "A", "C", "D"], "a commentator cannot reorder"
-    finally:
-        srv.shutdown()
-
-
-def t_the_grid_order_is_400_under_a_red_flag_before_the_start():
-    srv, post = _grid_desk()
-    try:
-        srv.race_svc.red_flag("race_control:dave")
-        audit = _audit_of(srv)
-        st, body = post("/console/race-control/drivers/race/grid-order", "dave", order=["D", "C", "B", "A"],
-                        rev=srv.race_svc.grid()["rev"])
-        assert (st, body["error"]) == (400, "the restart order applies under a red flag"), (st, body)
-        assert _audit_of(srv) == audit, "a refused order is not audited"
-    finally:
-        srv.shutdown()
-
-
 def t_a_recorder_failure_outside_the_pick_is_no_503():
     srv, post, _setup = _crash_desk()
 
