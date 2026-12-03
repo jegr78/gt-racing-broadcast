@@ -14,7 +14,6 @@ import league_service as ls  # noqa: E402
 import league_sim  # noqa: E402
 from http_server import NumericThreadingHTTPServer  # noqa: E402
 
-ON = {"RACECAST_SIMULATION": "1"}
 KEY = "fixture-league-key-1"
 
 

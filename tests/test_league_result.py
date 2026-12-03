@@ -18,7 +18,6 @@ from test_driver_race import _feed  # noqa: E402
 
 KEY = "fixture-league-key-2"
 REF = league_sim.DEFAULT_REF
-ON = {"RACECAST_SIMULATION": "1"}
 ROSTER = {"A": {"number": "11", "cupTeam": "Red Bulls"}, "B": {"number": "22", "cupTeam": "Blue Cats"}}
 
 
