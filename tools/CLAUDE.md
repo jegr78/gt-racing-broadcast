@@ -1155,7 +1155,7 @@ Spec: `docs/superpowers/specs/2026-11-24-event-walkthrough-video-design.md`.
 ```bash
 python3 tools/event-sim/event_sim.py --scenario full --record DIR --obs real --out OUT
 python3 tools/film-contact-sheet.py DIR [--out DIR2] [--workers N]   # look before the render
-python3 tools/build-event-video.py DIR [--music TRACK]... [--workers N] [--from T] [--to T]
+python3 tools/build-event-video.py DIR [--music TRACK]... [--workers N] [--from T] [--to T | --chapter N]
 ```
 
 - Contact sheet: before the render, `film-contact-sheet.py` (logic in
@@ -1181,7 +1181,14 @@ python3 tools/build-event-video.py DIR [--music TRACK]... [--workers N] [--from 
 - Render: the renderer transcodes each recording once to all-keyframe VP8 (about 2.5 GB
   per recording of `full`, about 25 GB in all) and checks the free disk before it starts.
   `--from`/`--to` (seconds, `m:ss` or `h:mm:ss`) render a part of the film, named
-  `event-walkthrough-<a>s-<b>s.mp4`. A killed render resumes from its finished segments.
+  `event-walkthrough-<a>s-<b>s.mp4`. `--chapter N` renders chapter N alone as
+  `event-walkthrough-chapter-NN.mp4`. Segments start at each chapter and are named after
+  a hash of the frames they show, so a render reuses every segment whose frames did not
+  change: a killed render resumes, a chapter rendered alone is part of the whole film, and
+  a fix that touches one chapter renders only that chapter again. A changed stage page or
+  encoding renders everything. Hashing the frames takes about 0.1 ms per frame. The whole
+  film removes the segments it no longer uses. Render only after the recording has ended,
+  never next to it: the recording needs the Mac's CPU.
   `--music` names one track and repeats for more: they play quietly in the given order,
   each crossfading into the next (3 s), and repeat until the film ends. The tracks are
   checked before the capture starts. Without it the film is silent.

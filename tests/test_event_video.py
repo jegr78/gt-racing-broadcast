@@ -1336,28 +1336,58 @@ def t_a_resumed_render_shares_out_only_unfinished_segments_and_joins_by_absolute
     fr.subprocess.Popen, fr.subprocess.run = Worker, final
     cwd = os.getcwd()
     tmp = tempfile.mkdtemp()
+    second = fr.chapter_starts(p)[1]
     try:
         os.chdir(tmp)
-        first = fr.render(p, timeline(), "rec", "out", (0, 5400), workers=2, script="x.py", log=lambda *_: None)
+        first = fr.render(p, timeline(), "rec", "out", (0, p.frames), workers=2, script="x.py", log=lambda *_: None)
         assert first == 0 and len(calls["jobs"]) == 2
         done = [seg for job in calls["jobs"] for seg in job["segments"]]
-        assert [tuple(seg[:2]) for seg in done] == [(0, 1800), (1800, 3600), (3600, 5400)]
-        for _, _, path in done[:2]:
+        assert [tuple(seg[:2]) for seg in done] == [(0, second), (second, p.frames)], done
+        for _, _, path in done[:1]:
             assert os.path.isabs(path), path
             open(path, "wb").close()
         calls["jobs"].clear()
-        fr.render(p, timeline(), "rec", "out", (0, 5400), workers=2, script="x.py", log=lambda *_: None)
-        assert [tuple(seg[:2]) for job in calls["jobs"] for seg in job["segments"]] == [(3600, 5400)], \
+        fr.render(p, timeline(), "rec", "out", (0, p.frames), workers=2, script="x.py", log=lambda *_: None)
+        assert [tuple(seg[:2]) for job in calls["jobs"] for seg in job["segments"]] == [(second, p.frames)], \
             "a resumed render renders only the unfinished segment"
         with open(calls["final"][calls["final"].index("-i") + 1], encoding="utf-8") as fh:
             listed = [line[6:-1] for line in fh.read().splitlines()]
-        assert len(listed) == 3 and all(os.path.isabs(x) for x in listed), listed
+        assert len(listed) == 2 and all(os.path.isabs(x) for x in listed), listed
         home = os.path.normcase(os.path.realpath(tmp))
         assert all(os.path.normcase(os.path.realpath(x)).startswith(home) for x in listed), listed
     finally:
         os.chdir(cwd)    # before the removal: Windows cannot remove the working directory
         shutil.rmtree(tmp, ignore_errors=True)
         fr.transcode_all, fr.serve, fr.stop, fr.subprocess.Popen, fr.subprocess.run = saved
+
+
+def t_segments_with_equal_frames_render_once_and_join_twice():
+    p = plan()
+    jobs, final = [], []
+
+    class Worker:
+        def __init__(self, argv, **kw):
+            with open(argv[-1], encoding="utf-8") as fh:
+                jobs.append(json.load(fh))
+
+        def wait(self):
+            return 0
+
+    saved = (fr.transcode_all, fr.serve, fr.stop, fr.subprocess.Popen, fr.subprocess.run, fr.segment_key)
+    fr.transcode_all = lambda *a, **k: ({}, {})
+    fr.serve = lambda media: (None, "http://127.0.0.1:1")
+    fr.stop = lambda httpd: None
+    fr.subprocess.Popen = Worker
+    fr.subprocess.run = lambda argv, **kw: final.append(argv) or subprocess.CompletedProcess(argv, 0, "", "")
+    fr.segment_key = lambda *a: "same"
+    try:
+        with tempfile.TemporaryDirectory() as tmp:
+            fr.render(p, timeline(), "rec", tmp, (0, p.frames), workers=2, script="x.py", log=lambda *_: None)
+            assert sum(len(job["segments"]) for job in jobs) == 1, f"one file is rendered once: {[job['segments'] for job in jobs]}"
+            with open(final[0][final[0].index("-i") + 1], encoding="utf-8") as fh:
+                assert len(fh.read().splitlines()) == 2, "the film joins it at both places"
+    finally:
+        fr.transcode_all, fr.serve, fr.stop, fr.subprocess.Popen, fr.subprocess.run, fr.segment_key = saved
 
 
 def t_the_concat_list_names_every_segment_by_its_absolute_path():
@@ -1417,16 +1447,94 @@ def t_a_transcode_is_named_after_its_source_and_its_parameters():
         assert fr.media_name(3, other, program=False) != fr.media_name(3, src, program=False)
 
 
-def t_the_segment_key_covers_the_encode_parameters():
-    tl = timeline()
-    key = fr.plan_key(tl, {}, {})
+def _keys(p, urls=None):
+    urls = urls or {n: f"/media/{n}-x.webm" for n in range(len(p.recordings))}
+    base = fr.stage_key(p)
+    return {(a, b): fr.segment_key(p, a, b, urls, base) for a, b in fr.segments(0, p.frames, 300, fr.chapter_starts(p))}
+
+
+def t_the_segment_key_covers_the_encode_parameters_and_the_transcodes():
+    p = plan()
+    key = fr.segment_key(p, 0, 30, {}, fr.stage_key(p))
     old = fr.JPEG_QUALITY
     fr.JPEG_QUALITY = old - 1
     try:
-        assert fr.plan_key(tl, {}, {}) != key, "another JPEG quality renders new segments"
+        assert fr.segment_key(p, 0, 30, {}, fr.stage_key(p)) != key, "another JPEG quality renders new segments"
     finally:
         fr.JPEG_QUALITY = old
-    assert fr.plan_key(tl, {}, {}) == key
+    assert fr.segment_key(p, 0, 30, {}, fr.stage_key(p)) == key
+    urls = {n: f"/media/{n}-a.webm" for n in range(len(p.recordings))}
+    other = {**urls, 0: "/media/0-b.webm"}
+    assert fr.segment_key(p, 0, 30, urls, "") != fr.segment_key(p, 0, 30, other, ""), \
+        "a frame showing another transcode of the program renders anew"
+
+
+def t_a_changed_chapter_renders_anew_and_the_others_keep_their_segments():
+    p = plan()
+    tl = timeline()
+    next(s for s in tl["steps"] if s["id"] == "approve")["caption"] = "The director approves the new link"
+    q = fp.Plan(tl)
+    first, second = fr.chapter_starts(p)
+    assert fr.chapter_starts(q) == [first, second], "the caption keeps the chapters in place"
+    before, after = _keys(p), _keys(q)
+    assert before.keys() == after.keys()
+    changed = sorted(seg for seg in before if before[seg] != after[seg])
+    assert changed and all(b <= second for _, b in changed), f"only the first chapter changed: {changed}"
+    assert all(before[seg] == after[seg] for seg in before if seg[0] >= second), "the second chapter is reused"
+
+
+def t_a_segment_key_does_not_depend_on_where_its_frames_lie_in_the_film():
+    p = plan()
+
+    class Later:
+        fps, frames = p.fps, p.frames + 500
+
+        @staticmethod
+        def frame(i):
+            return {**p.frame(i - 500), "i": i}
+
+    assert fr.segment_key(Later, 600, 700, {}, "x") == fr.segment_key(p, 100, 200, {}, "x"), \
+        "a chapter after a longer one keeps its segments"
+
+
+def t_segments_start_at_each_chapter_and_a_chapter_renders_alone():
+    assert fr.segments(0, 5000, 1800, cuts=[0, 1000, 4500]) == [(0, 1000), (1000, 2800), (2800, 4500), (4500, 5000)]
+    assert fr.segments(1200, 3000, 1800, cuts=[1000]) == [(1200, 2800), (2800, 3000)], \
+        "a part keeps the chapter's grid"
+    p = plan()
+    first, second = fr.chapter_starts(p)
+    assert (first, second) == (0, round(p.chapters()[1][0] * p.fps))
+    assert fr.chapter_frames(p, 1) == (0, second) and fr.chapter_frames(p, 2) == (second, p.frames)
+    assert [fr.chapter_of(p, f) for f in (0, second - 1, second, p.frames - 1)] == [1, 1, 2, 2]
+    class Twice:
+        fps, frames = 30, 100
+
+        @staticmethod
+        def chapters():
+            return [(0.0, "a"), (1.0, "b"), (1.0, "c")]
+
+    try:
+        fr.chapter_frames(Twice, 2)
+    except ValueError as exc:
+        assert "no frame of its own" in str(exc), str(exc)
+    else:
+        raise AssertionError("a chapter without frames is refused")
+    for bad in (0, 3):
+        try:
+            fr.chapter_frames(p, bad)
+        except ValueError as exc:
+            assert "chapters 1 to 2" in str(exc), str(exc)
+        else:
+            raise AssertionError(f"chapter {bad} does not exist")
+
+
+def t_a_whole_film_removes_the_segments_it_no_longer_uses():
+    with tempfile.TemporaryDirectory() as tmp:
+        for name in ("seg-a.mp4", "seg-b.mp4", "seg-c.part.mp4", "notes.txt"):
+            open(os.path.join(tmp, name), "wb").close()
+        os.makedirs(os.path.join(tmp, "0123456789ab"))
+        assert fr.prune(tmp, [os.path.join(tmp, "seg-a.mp4")]) == 3
+        assert sorted(os.listdir(tmp)) == ["notes.txt", "seg-a.mp4"], os.listdir(tmp)
 
 
 def t_transcoding_needs_its_disk_space_first():
@@ -1573,6 +1681,14 @@ def t_the_cli_writes_into_runtime_event_video_run_and_reads_times():
     a = cli.parse_args(["/x/r", "--from", "1:30", "--to", "95.5", "--workers", "2"])
     assert (a.start, a.stop, a.workers) == (90.0, 95.5, 2)
     assert cli.parse_args(["/x/r"]).workers == 4
+    assert cli.parse_args(["/x/r", "--chapter", "3"]).chapter == 3
+    try:
+        with contextlib.redirect_stderr(io.StringIO()) as err:
+            cli.parse_args(["/x/r", "--chapter", "3", "--from", "10"])
+    except SystemExit:
+        assert "without --from or --to" in err.getvalue(), err.getvalue()
+    else:
+        raise AssertionError("--chapter with --from is refused")
 
 
 def t_the_cli_takes_several_music_tracks_and_refuses_a_missing_one():
@@ -1636,6 +1752,23 @@ def t_the_cli_writes_chapters_and_captions_before_any_capture():
         with open(os.path.join(out, "captions.vtt"), encoding="utf-8") as fh:
             assert fh.read().startswith("WEBVTT")
         assert not os.path.exists(os.path.join(rec, "work")), "nothing is written into the recording"
+
+
+def t_the_cli_renders_one_chapter_under_its_own_name():
+    with tempfile.TemporaryDirectory() as tmp:
+        rec = os.path.join(tmp, "rec")
+        os.makedirs(rec)
+        with open(os.path.join(rec, "timeline.json"), "w", encoding="utf-8") as fh:
+            json.dump(timeline(), fh)
+        calls = []
+        with contextlib.redirect_stdout(io.StringIO()):
+            code = cli.main([rec, "--out", os.path.join(tmp, "out"), "--chapter", "2"],
+                            render=lambda plan, *a, **k: calls.append((a[3], k["name"])) or 0)
+        p = plan()
+        assert code == 0 and calls == [(fr.chapter_frames(p, 2), "event-walkthrough-chapter-02.mp4")], calls
+        with contextlib.redirect_stderr(io.StringIO()) as err:
+            code = cli.main([rec, "--out", os.path.join(tmp, "out"), "--chapter", "3"], render=lambda *a, **k: 0)
+        assert code == 2 and "chapters 1 to 2" in err.getvalue(), err.getvalue()
 
 
 def t_a_timeline_that_lasts_no_time_is_refused():
