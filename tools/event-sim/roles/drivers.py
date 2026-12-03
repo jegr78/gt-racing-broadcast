@@ -262,16 +262,15 @@ class DriversRole(Role):
 
     def act_restart_lobby(self, args):
         """After a lobby crash the host opens the restart lobby of `stint`: the cars line up
-        in the order of `order`, the rows of a race reading from before the crash. Every car
-        joins; whether a retired one counts again is Race Control's call on the desk. `start`
-        drives them; each boxes at the end of lap 1."""
+        in the order of `order`, the rows of a race reading from before the crash. A retired
+        team does not come back. `start` drives them; each boxes at the end of lap 1."""
         stint, rows = args.get("stint"), args.get("order")
         if type(stint) is not int or stint < 1:
             raise StepError("restart_lobby needs args.stint, counted from 1")
         if not isinstance(rows, list) or not all(isinstance(r, dict) for r in rows):
             raise StepError("restart_lobby order is the rows of a race reading, e.g. ${before_red.entries}")
         self._registered_for(stint - 1)
-        entries = [self._entry(r.get("entry")) for r in rows]
+        entries = [self._entry(r.get("entry")) for r in rows if r.get("status") != "retired"]
         self._do(lambda: (self._seats_of(stint - 1), self._field().restart_lobby(stint - 1, entries)),
                  "open the restart lobby")
         return {"order": entries}

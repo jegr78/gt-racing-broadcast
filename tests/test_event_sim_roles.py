@@ -3188,17 +3188,18 @@ def t_after_a_lobby_crash_the_host_grids_the_restart_lobby_in_the_order_of_befor
     role.do("register", {"stints": 2})
     role.do("start", {})
     role.runner.run(30.0)
-    assert role.do("crash", {}) == {"dropped": 3}
-    assert [c["mode"] for c in role.page()["cars"]] == ["dropped"] * 3, f"every sender went quiet: {role.page()}"
     t = drive.roster(3)
+    role.do("drop", {"entry": t[0]})
+    assert role.do("crash", {}) == {"dropped": 2}, "the car with a DC was quiet already"
+    assert [c["mode"] for c in role.page()["cars"]] == ["dropped"] * 3, f"every sender went quiet: {role.page()}"
     rows = [{"entry": t[1], "status": "red_flag"}, {"entry": t[0], "status": "red_flag"},
             {"entry": t[2], "status": "retired"}]
-    assert role.do("restart_lobby", {"stint": 2, "order": rows}) == {"order": [t[1], t[0], t[2]]}, \
-        "a retired car joins too: Race Control decides on the desk whether it counts again"
+    assert role.do("restart_lobby", {"stint": 2, "order": rows}) == {"order": [t[1], t[0]]}, \
+        "a team with a DC comes back in the restart lobby, a retired team does not"
     role.runner.run(1.0)
     page = role.page()
     cars = {c["entry"]: c for c in page["cars"]}
-    assert all(c["mode"] == "grid" for c in cars.values()), page
+    assert cars[t[1]]["mode"] == cars[t[0]]["mode"] == "grid" and cars[t[2]]["mode"] == "dropped", page
     assert {cars[t[0]]["driver"], cars[t[1]]["driver"]} == {"Driver 11-2", "Driver 22-2"}, \
         f"the stint's drivers sit in the restart lobby: {page}"
     assert page["boxed"] == 0, page

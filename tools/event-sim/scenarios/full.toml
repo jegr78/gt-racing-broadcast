@@ -1664,7 +1664,7 @@ id = "restart_start"
 at = "after:restart_lobby+3s"
 role = "drivers"
 do = "start"
-expect = ["page('drivers').driving == 14"]
+expect = ["page('drivers').driving == 13"]
 timeout = "60s"
 caption = "The host starts the race: every car drives lap 1 back to the box"
 focus = ["program", "race_control"]
@@ -1675,7 +1675,7 @@ at = "after:restart_start"
 role = "api"
 do = "get"
 args = { path = "/drivers/race" }
-expect = ["page('drivers').standing == 14"]
+expect = ["page('drivers').standing == 13"]
 timeout = "4m"
 caption = "The cars wait in the box at the end of lap 1"
 focus = ["race_control", "program"]
@@ -1709,7 +1709,7 @@ at = "after:restart_released"
 role = "drivers"
 do = "release"
 args = { gaps = "${before_red.entries}" }
-expect = ["page('drivers').driving == 14"]
+expect = ["page('drivers').driving == 13"]
 timeout = "4m"
 caption = "The cars leave the box one by one with the gaps they had before the flag"
 focus = ["program", "viewer"]
