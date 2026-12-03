@@ -17,6 +17,7 @@ JPEG_QUALITY = 4          # ffmpeg's -q:v, 2 (best) to 31
 WORKERS = 4
 FRAME_TIMEOUT_S = 60
 LAST_FRAME_S = 0.5        # a page that closed during its step shows this long before its end
+PAST_END = "received no packets"   # ffmpeg's error for a seek past the file's last frame
 PAGE = "contact-sheet.html"
 FRAMES = "contact-sheet"
 
@@ -80,10 +81,12 @@ def plan(timeline):
     return entries, jobs
 
 
-def extract_argv(ffmpeg, src, offset, out, width=WIDTH):
+def extract_argv(ffmpeg, src, offset, out, width=WIDTH, from_end=False):
     """ffmpeg writing the frame at `offset` seconds of `src` as a JPEG `width` wide; the seek
-    before the input jumps to the nearest keyframe instead of decoding from the start."""
-    return [*ffmpeg, "-hide_banner", "-nostdin", "-loglevel", "error", "-y", "-ss", f"{offset:.3f}", "-i", src,
+    before the input jumps to the nearest keyframe instead of decoding from the start.
+    `from_end` takes the frame LAST_FRAME_S before the file's end instead."""
+    seek = ["-sseof", f"-{LAST_FRAME_S:.3f}"] if from_end else ["-ss", f"{offset:.3f}"]
+    return [*ffmpeg, "-hide_banner", "-nostdin", "-loglevel", "error", "-y", *seek, "-i", src,
             "-frames:v", "1", "-an", "-sn", "-vf", f"scale={width}:-2", "-q:v", str(JPEG_QUALITY), out]
 
 
@@ -96,11 +99,15 @@ def extract(jobs, rec_dir, frames_dir, ffmpeg=("ffmpeg",), workers=WORKERS, widt
         src, out = os.path.join(rec_dir, rel), os.path.join(frames_dir, name)
         if not os.path.isfile(src):
             return name, f"no file {rel}"
-        try:
-            done = run(extract_argv(list(ffmpeg), src, offset, out, width), capture_output=True, text=True,
-                       errors="replace", timeout=FRAME_TIMEOUT_S, check=False)
-        except (OSError, subprocess.SubprocessError) as exc:
-            return name, f"ffmpeg: {exc}"
+        # A page's file can end up to 2 s before the timeline's end for it: past it, its last frame.
+        for from_end in (False, True):
+            try:
+                done = run(extract_argv(list(ffmpeg), src, offset, out, width, from_end), capture_output=True,
+                           text=True, errors="replace", timeout=FRAME_TIMEOUT_S, check=False)
+            except (OSError, subprocess.SubprocessError) as exc:
+                return name, f"ffmpeg: {exc}"
+            if (done.returncode == 0 and os.path.isfile(out)) or PAST_END not in (done.stderr or ""):
+                break
         if done.returncode != 0 or not os.path.isfile(out):
             return name, f"no frame at {offset:.1f}s of {rel}: {(done.stderr or '').strip()[-200:] or 'past its end'}"
         return name, None
