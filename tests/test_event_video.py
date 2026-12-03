@@ -1712,6 +1712,23 @@ def t_the_cli_writes_chapters_and_captions_before_any_capture():
         assert not os.path.exists(os.path.join(rec, "work")), "nothing is written into the recording"
 
 
+def t_the_cli_renders_one_chapter_under_its_own_name():
+    with tempfile.TemporaryDirectory() as tmp:
+        rec = os.path.join(tmp, "rec")
+        os.makedirs(rec)
+        with open(os.path.join(rec, "timeline.json"), "w", encoding="utf-8") as fh:
+            json.dump(timeline(), fh)
+        calls = []
+        with contextlib.redirect_stdout(io.StringIO()):
+            code = cli.main([rec, "--out", os.path.join(tmp, "out"), "--chapter", "2"],
+                            render=lambda plan, *a, **k: calls.append((a[3], k["name"])) or 0)
+        p = plan()
+        assert code == 0 and calls == [(fr.chapter_frames(p, 2), "event-walkthrough-chapter-02.mp4")], calls
+        with contextlib.redirect_stderr(io.StringIO()) as err:
+            code = cli.main([rec, "--out", os.path.join(tmp, "out"), "--chapter", "3"], render=lambda *a, **k: 0)
+        assert code == 2 and "chapters 1 to 2" in err.getvalue(), err.getvalue()
+
+
 def t_a_timeline_that_lasts_no_time_is_refused():
     tl = timeline()
     tl["steps"] = [_step("only", "producer", 5.0, 5.0, 5.0, caption="x")]
