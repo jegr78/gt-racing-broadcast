@@ -45,6 +45,9 @@ def parse_args(argv):
     ap.add_argument("--workers", type=int, default=4, help="parallel capture workers (default 4)")
     ap.add_argument("--from", dest="start", type=film_seconds, help="render from this film time (s, m:ss)")
     ap.add_argument("--to", dest="stop", type=film_seconds, help="render up to this film time (s, m:ss)")
+    ap.add_argument("--chapter", type=int, metavar="N",
+                    help="render only chapter N (from 1) as event-walkthrough-chapter-N.mp4; "
+                         "the whole film reuses its segments")
     ap.add_argument("--music", action="append", metavar="TRACK",
                     help="a music track, once per track: they play quietly in turn under the film with a "
                          "crossfade and repeat until it ends; without it the film is silent")
@@ -55,6 +58,8 @@ def parse_args(argv):
     args = ap.parse_args(argv)
     if args.workers < 1:
         ap.error("--workers is at least 1")
+    if args.chapter is not None and (args.start is not None or args.stop is not None):
+        ap.error("--chapter renders a whole chapter, without --from or --to")
     if args.wait_speed < 1:
         ap.error("--wait-speed is at least 1")
     return args
@@ -83,7 +88,8 @@ def main(argv=None, render=film_render.render):
         timeline = film_plan.load_timeline(args.dir)
         options = {"wait_speed": args.wait_speed}
         plan = film_plan.Plan(timeline, **options)
-        frames = plan.frame_range(args.start, args.stop)
+        frames = film_render.chapter_frames(plan, args.chapter) if args.chapter is not None \
+            else plan.frame_range(args.start, args.stop)
     except (OSError, ValueError, KeyError) as exc:
         print(f"cannot plan the film: {exc}", file=sys.stderr)
         return 2
@@ -111,7 +117,8 @@ def main(argv=None, render=film_render.render):
     if args.plan_only:
         return 0
     return render(plan, timeline, os.path.abspath(args.dir), out, frames, workers=args.workers,
-                  music=args.music, options=options, script=os.path.abspath(__file__))
+                  music=args.music, options=options, script=os.path.abspath(__file__),
+                  name=None if args.chapter is None else f"event-walkthrough-chapter-{args.chapter:02d}.mp4")
 
 
 if __name__ == "__main__":

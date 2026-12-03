@@ -1,16 +1,21 @@
 """Render the event walkthrough film (#1312): transcode each recording once, capture the
 stage page frame by frame in parallel workers, encode their segments and add the music.
 
+Segments start at each chapter and are named after a hash of the frames they show, so a
+render reuses every segment whose frames did not change, wherever its chapter now lies.
+
 Each worker drives its own Chromium through Playwright and pipes JPEG screenshots into
 its own ffmpeg. Seeking VP8 with keyframes far apart dominates the frame time, so every
 recording is first transcoded to all-keyframe VP8 (gate G3). No drawtext: every text is
 drawn by the stage page. A frame whose video did not load or seek fails its segment,
 which stays unfinished and is rendered again on the next run."""
+import bisect
 import concurrent.futures
 import hashlib
 import http.server
 import json
 import os
+import re
 import shutil
 import socketserver
 import subprocess
@@ -111,14 +116,36 @@ def byte_range(header, size, chunk=None):
     return (a, min(b, a + (chunk or RANGE_CHUNK) - 1)) if a <= b else False
 
 
-def segments(a, b, size=SEGMENT_FRAMES):
-    """Frames [a, b) cut at multiples of `size`, so a partial render reuses full segments."""
+def segments(a, b, size=SEGMENT_FRAMES, cuts=()):
+    """Frames [a, b) cut at each of `cuts` (a chapter's first frame) and every `size` frames
+    after one, so a chapter's segments stay the same when an earlier chapter changes length."""
+    marks = sorted({0, *cuts})
     out, at = [], a
     while at < b:
-        nxt = min(b, (at // size + 1) * size)
+        k = bisect.bisect_right(marks, at)
+        base = marks[k - 1]
+        nxt = min(b, base + ((at - base) // size + 1) * size, *marks[k:k + 1])
         out.append((at, nxt))
         at = nxt
     return out
+
+
+def chapter_starts(plan):
+    """The first frame of each chapter, in order."""
+    return [round(mark * plan.fps) for mark, _title in plan.chapters()]
+
+
+def chapter_frames(plan, number):
+    """Frames [a, b) of chapter `number`, counted from 1."""
+    starts = chapter_starts(plan)
+    if not 1 <= number <= len(starts):
+        raise ValueError(f"the film has chapters 1 to {len(starts)}, not {number}")
+    return starts[number - 1], ([*starts, plan.frames])[number]
+
+
+def chapter_of(plan, frame):
+    """The number of the chapter frame `frame` lies in, counted from 1; 0 before the first."""
+    return bisect.bisect_right(chapter_starts(plan), frame)
 
 
 def pending(segs):
@@ -304,15 +331,43 @@ def transcode_all(plan, rec_dir, media_dir, ffmpeg, ffprobe, workers, run=subpro
     return urls, durations
 
 
-def plan_key(timeline, options, durations):
-    """A fingerprint of everything a segment depends on, its encoding included, so a
-    changed stage renders anew and segments of different encodes never get joined."""
-    encode = [segment_argv(["ffmpeg"], fp.FPS, "OUT"), JPEG_QUALITY]
-    h = hashlib.sha256(json.dumps([timeline, options, durations, encode], sort_keys=True).encode())
-    for name in (STAGE, "film_plan.py"):
-        with open(os.path.join(HERE, name), "rb") as fh:
-            h.update(fh.read())
-    return h.hexdigest()[:12]
+def stage_key(plan):
+    """What every segment shows besides its frames: the stage page, its views and the encoding."""
+    cfg = plan.stage_config({})
+    cfg.pop("recordings")
+    h = hashlib.sha256(json.dumps([cfg, segment_argv(["ffmpeg"], plan.fps, "OUT"), JPEG_QUALITY]).encode())
+    with open(os.path.join(HERE, STAGE), "rb") as fh:
+        h.update(fh.read())
+    return h.hexdigest()
+
+
+def segment_key(plan, a, b, urls, base):
+    """A hash of the frames [a, b) as the stage shows them, without their place in the film:
+    each frame's state with its recordings named by their transcode."""
+    h = hashlib.sha256(base.encode())
+    for i in range(a, b):
+        state = plan.frame(i)
+        state.pop("i")
+        state["sources"] = {v: src and [urls.get(src[0]), src[1]] for v, src in state["sources"].items()}
+        h.update(json.dumps(state, sort_keys=True).encode())
+    return h.hexdigest()[:16]
+
+
+def prune(seg_dir, keep):
+    """Remove the segment files of `seg_dir` that are not in `keep`, and the per-render
+    directories an older renderer wrote there; returns how many."""
+    keep = {os.path.basename(p) for p in keep}
+    gone = 0
+    for name in os.listdir(seg_dir):
+        path = os.path.join(seg_dir, name)
+        if os.path.isdir(path) and re.fullmatch(r"[0-9a-f]{12}", name):
+            shutil.rmtree(path)
+        elif name.startswith("seg-") and name.endswith(".mp4") and name not in keep:
+            os.remove(path)
+        else:
+            continue
+        gone += 1
+    return gone
 
 
 def parent_alive(parent, getppid=os.getppid):
@@ -395,9 +450,9 @@ def music_bed(tracks, need, work, ffmpeg, ffprobe, run=subprocess.run, log=print
 
 
 def render(plan, timeline, rec_dir, out_dir, frames, workers=4, music=None, options=None,
-           ffmpeg=("ffmpeg",), ffprobe=("ffprobe",), script=None, log=print):
+           ffmpeg=("ffmpeg",), ffprobe=("ffprobe",), script=None, log=print, name=None):
     """Render frames [a, b) of the film into out_dir; the whole film is FILM, a part is
-    named after its film seconds. Returns an exit code."""
+    `name` or named after its film seconds. Returns an exit code."""
     options = options or {}
     out_dir = os.path.abspath(out_dir)
     work = os.path.join(out_dir, "work")
@@ -416,10 +471,15 @@ def render(plan, timeline, rec_dir, out_dir, frames, workers=4, music=None, opti
         log(str(exc))
         return 1
     plan = fp.Plan(timeline, durations=durations, available=set(urls), **options)
-    seg_dir = os.path.join(work, "segments", plan_key(timeline, options, durations))
+    seg_dir = os.path.join(work, "segments")
     os.makedirs(seg_dir, exist_ok=True)
-    segs = [(x, y, os.path.join(seg_dir, f"seg-{x:07d}-{y:07d}.mp4")) for x, y in segments(a, b)]
+    base = stage_key(plan)
+    segs = [(x, y, os.path.join(seg_dir, f"seg-{segment_key(plan, x, y, urls, base)}.mp4"))
+            for x, y in segments(a, b, cuts=chapter_starts(plan))]
     todo = pending(segs)
+    changed = sorted({chapter_of(plan, x) for x, _, _ in todo})
+    log(f"{len(segs) - len(todo)} of {len(segs)} segments are rendered already"
+        + (f"; to render: chapter {', '.join(map(str, changed))}" if todo else ""))
     codes = []
     if todo:
         httpd, url = serve(media)
@@ -447,12 +507,16 @@ def render(plan, timeline, rec_dir, out_dir, frames, workers=4, music=None, opti
     with open(concat, "w", encoding="utf-8") as fh:
         fh.write(concat_text([path for _, _, path in segs]))
     whole = (a, b) == (0, plan.frames)
-    name = FILM if whole else f"event-walkthrough-{int(a / plan.fps)}s-{int(b / plan.fps)}s.mp4"
+    name = FILM if whole else name or f"event-walkthrough-{int(a / plan.fps)}s-{int(b / plan.fps)}s.mp4"
     out = os.path.join(out_dir, name)
     done = subprocess.run(final_argv(list(ffmpeg), concat, out, (b - a) / plan.fps, music=music),
                           capture_output=True, text=True, errors="replace")
     if done.returncode != 0:
         log(f"joining the segments failed: {done.stderr[-500:]}")
         return 1
+    if whole:
+        gone = prune(seg_dir, [path for _, _, path in segs])
+        if gone:
+            log(f"removed {gone} segments the film no longer uses")
     log(f"wrote {out}")
     return 0
