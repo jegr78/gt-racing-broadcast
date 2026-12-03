@@ -1361,6 +1361,35 @@ def t_a_resumed_render_shares_out_only_unfinished_segments_and_joins_by_absolute
         fr.transcode_all, fr.serve, fr.stop, fr.subprocess.Popen, fr.subprocess.run = saved
 
 
+def t_segments_with_equal_frames_render_once_and_join_twice():
+    p = plan()
+    jobs, final = [], []
+
+    class Worker:
+        def __init__(self, argv, **kw):
+            with open(argv[-1], encoding="utf-8") as fh:
+                jobs.append(json.load(fh))
+
+        def wait(self):
+            return 0
+
+    saved = (fr.transcode_all, fr.serve, fr.stop, fr.subprocess.Popen, fr.subprocess.run, fr.segment_key)
+    fr.transcode_all = lambda *a, **k: ({}, {})
+    fr.serve = lambda media: (None, "http://127.0.0.1:1")
+    fr.stop = lambda httpd: None
+    fr.subprocess.Popen = Worker
+    fr.subprocess.run = lambda argv, **kw: final.append(argv) or subprocess.CompletedProcess(argv, 0, "", "")
+    fr.segment_key = lambda *a: "same"
+    try:
+        with tempfile.TemporaryDirectory() as tmp:
+            fr.render(p, timeline(), "rec", tmp, (0, p.frames), workers=2, script="x.py", log=lambda *_: None)
+            assert sum(len(job["segments"]) for job in jobs) == 1, f"one file is rendered once: {[job['segments'] for job in jobs]}"
+            with open(final[0][final[0].index("-i") + 1], encoding="utf-8") as fh:
+                assert len(fh.read().splitlines()) == 2, "the film joins it at both places"
+    finally:
+        fr.transcode_all, fr.serve, fr.stop, fr.subprocess.Popen, fr.subprocess.run, fr.segment_key = saved
+
+
 def t_the_concat_list_names_every_segment_by_its_absolute_path():
     text = fr.concat_text(["rel/seg-1.mp4", "/abs/it's.mp4"])
     lines = text.splitlines()
@@ -1477,6 +1506,19 @@ def t_segments_start_at_each_chapter_and_a_chapter_renders_alone():
     assert (first, second) == (0, round(p.chapters()[1][0] * p.fps))
     assert fr.chapter_frames(p, 1) == (0, second) and fr.chapter_frames(p, 2) == (second, p.frames)
     assert [fr.chapter_of(p, f) for f in (0, second - 1, second, p.frames - 1)] == [1, 1, 2, 2]
+    class Twice:
+        fps, frames = 30, 100
+
+        @staticmethod
+        def chapters():
+            return [(0.0, "a"), (1.0, "b"), (1.0, "c")]
+
+    try:
+        fr.chapter_frames(Twice, 2)
+    except ValueError as exc:
+        assert "no frame of its own" in str(exc), str(exc)
+    else:
+        raise AssertionError("a chapter without frames is refused")
     for bad in (0, 3):
         try:
             fr.chapter_frames(p, bad)

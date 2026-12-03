@@ -140,7 +140,10 @@ def chapter_frames(plan, number):
     starts = chapter_starts(plan)
     if not 1 <= number <= len(starts):
         raise ValueError(f"the film has chapters 1 to {len(starts)}, not {number}")
-    return starts[number - 1], ([*starts, plan.frames])[number]
+    a, b = starts[number - 1], ([*starts, plan.frames])[number]
+    if b <= a:
+        raise ValueError(f"chapter {number} shows no frame of its own")
+    return a, b
 
 
 def chapter_of(plan, frame):
@@ -476,7 +479,7 @@ def render(plan, timeline, rec_dir, out_dir, frames, workers=4, music=None, opti
     base = stage_key(plan)
     segs = [(x, y, os.path.join(seg_dir, f"seg-{segment_key(plan, x, y, urls, base)}.mp4"))
             for x, y in segments(a, b, cuts=chapter_starts(plan))]
-    todo = pending(segs)
+    todo = list({path: (x, y, path) for x, y, path in pending(segs)}.values())    # equal frames, one file
     changed = sorted({chapter_of(plan, x) for x, _, _ in todo})
     log(f"{len(segs) - len(todo)} of {len(segs)} segments are rendered already"
         + (f"; to render: chapter {', '.join(map(str, changed))}" if todo else ""))
