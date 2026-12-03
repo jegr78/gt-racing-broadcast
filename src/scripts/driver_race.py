@@ -19,7 +19,10 @@ restart; every action appends a line with identity and time to
 track: the restart grid, the restart point Race Control picks from the recording and
 its hand order. A grid row's DC flag counts only a disconnect Race Control confirmed
 before the press. A press after the restart began opens a question in memory, answered
-once with a new crash or the same restart again. The red flag restart default is a
+once with a new crash or the same restart again. Before the race counts, the viewer
+rows follow the starting grid (#1416): the qualifying result of the race's layout,
+then the other roster entries, or Race Control's hand order of that layout, which
+persists there too and survives a race reset. The red flag restart default is a
 league rule and lives in the profile (`profiles/<name>/driver-race.json`, `restart`: `keep` or
 `neutralise`; `last_lap_s`: how long the OBS tower shows a new lap), so it travels
 with a profile export. Stdlib only.
@@ -34,9 +37,11 @@ import sqlite3
 import tempfile
 import threading
 import time
+import zlib
 
 import atomic_replace
 import driver_invite
+import qualifying_result
 import race_distance
 import race_recording
 
@@ -56,6 +61,7 @@ DEFAULTS = {"formation": True, "finish_mode": "laps", "lap_count": None, "delay_
 COMPOUNDS = ("RS", "RM", "RH", "I", "W")   # Racing Soft/Medium/Hard, Intermediate, Wet
 MAX_DELAY_S = 120
 COUNTING = ("racing", "final_lap", "finishing")
+GRID_STATES = ("waiting", "no_line")   # the race has not started counting: the starting grid shows
 FASTEST = "driver-race-fastest.json"
 SNAPSHOT_EVERY_S = 0.5
 MAX_LAP_MS = 3_600_000
@@ -328,14 +334,15 @@ def with_brands(standings, roster):
 
 
 _PUBLIC_TOP = ("v", "mode", "stint", "remaining", "remaining_running", "delay_s", "track_name", "state",
-               "red_flag", "lap")
+               "red_flag", "lap", "grid")
 _CLASS_ROW = ("class", "class_pos", "class_gap_s", "class_interval_s", "class_lapped")
 _PUBLIC_ROW = ("pos", "entry", "number", "driver", "team", "color", "text_color", "laps",
                "stint_laps", "gap_s", "interval_s", "lapped", "status", "pit_stops",
                "last_lap_ms", "finished", "best_ms", "gap_ms", "interval_ms", "class_gap_ms",
-               "class_interval_ms", "compound", "fuel_l", "brand", "brand_name", "class_color") + _CLASS_ROW
+               "class_interval_ms", "compound", "fuel_l", "brand", "brand_name", "class_color",
+               "quali_ms") + _CLASS_ROW
 _PUBLIC_LAP = ("entry", "driver", "team", "ms")
-_RED_FLAG_HIDDEN = ("gap_s", "interval_s", "last_lap_ms", "fuel_l", "compound", "x", "z",
+_RED_FLAG_HIDDEN = ("gap_s", "interval_s", "last_lap_ms", "best_lap_ms", "quali_ms", "fuel_l", "compound", "x", "z",
                     "class_gap_s", "class_interval_s", "class_lapped")
 
 
@@ -507,6 +514,27 @@ def _saved_actions(path):
     return corrections, rejoins
 
 
+def _file_key(path):
+    """What changes when the file at `path` is replaced or rewritten; None without one."""
+    try:
+        st = os.stat(path)
+    except OSError:
+        return None
+    return st.st_ino, st.st_mtime_ns, st.st_size
+
+
+def _saved_grid_order(path, pick_id):
+    """Race Control's hand grid order for layout `pick_id` from the actions file, or None."""
+    saved = _read_json(path).get("grid_order")
+    if not isinstance(saved, dict) or saved.get("pick") != pick_id:
+        return None
+    order = saved.get("order")
+    if not isinstance(order, list) or len(order) > MAX_ORDER \
+            or not all(_text(e, MAX_ENTRY) for e in order) or len(set(order)) != len(order):
+        return None
+    return order
+
+
 def _saved_retired(path):
     raw = _read_json(path).get("retired")
     return [e for e in (raw if isinstance(raw, list) else ())
@@ -654,6 +682,10 @@ class CrashAnswered(ValueError):
 RestartOrderStale = race_distance.RestartOrderStale
 
 
+class GridOrderStale(ValueError):
+    """A grid order sent against an older grid revision than the one shown."""
+
+
 class NotRaceMode(Exception):
     """A manual recording start while the relay is not in race mode."""
 
@@ -702,12 +734,23 @@ class Service:
         self._lobby_counts = {}
         self._final_on_air = False  # endurance: the last schedule row is on air
         self._quali_seen = {}      # (pick, segment) -> {entry: (best ms, driver, last ms, changed at)}
+        self._quali_written = None  # (pick, segment, ranking, deleted) last written to the qualifying result
+        self._quali_refused_key = None  # the same key, last refused by the qualifying result
+        self._quali_failing = False
+        self._quali_refused = False
+        self._quali_unsaved = None  # why the qualifying result is not saved: "no_layout"
+        self._quali_no_layout_logged = False
+        self._quali_deleted = frozenset()   # Race Control's deleted times in the segment on air
+        self._quali_file_lock = threading.Lock()   # orders result writes against a new event's clear
         self._requests = lambda: ()
         self._start_armed = False   # Race start pressed, the first counting snapshot not yet seen
         self._start_due = False
         self._start_gen = 0         # changes with every arm, reset and new event
         saved = _read_json(_actions_path_for(settings_path))
         self._race_started = saved.get("race_started") is True
+        self._race_counted = saved.get("race_counted") is True   # the grid is over until a reset or new event
+        self._counted_unsaved = self._counted_failing = False
+        self._file_cache = {}   # (path, pick) -> ((inode, mtime_ns, size), value)
         unlock = saved.get("start_unlock")
         self._unlock = unlock if unlock in UNLOCK_TIMER else None   # the director's, until a race counts
         self._start_timer = self._unlock != "keep"   # the armed race starts the race timer
@@ -856,6 +899,11 @@ class Service:
         return max((e["crash"] for e in events if e.get("kind") == "red_flag" and type(e.get("crash")) is int),
                    default=0)
 
+    def _set_planned(self, race, ctx):
+        """Name each entry's car without a sender after the approved driver of the stint on air."""
+        stint = ctx.get("stint")
+        race.set_planned_drivers(self._request_names(stint.strip() or None if isinstance(stint, str) else None))
+
     def _set_roster(self, race, roster):
         """Give the race the Configuration entries and their classes."""
         self._class_map = {e: info.get("carClass") or "" for e, info in roster.items()
@@ -940,6 +988,7 @@ class Service:
                "visible": self._settings()["visible"]}
         race = self._current()
         self._set_roster(race, roster)
+        self._set_planned(race, ctx)
         settings = self._settings()
         out["delay_s"] = settings["delay_s"]
         out["show"] = self._show(settings)
@@ -950,6 +999,7 @@ class Service:
         race.set_class_laps(self._class_counts(roster, race))
         st = race.standings(self._clock())
         colors = _class_colors(roster)
+        best = race.best_laps()
         rows = []
         for i, r in enumerate(st["entries"]):
             row = _viewer_entry(r, roster)
@@ -961,14 +1011,18 @@ class Service:
                 row["class_color"] = colors.get(r["class"], "")
             row["pos"] = i + 1
             row["compound"] = (compounds.get(r["entry"]) or {}).get("code")
+            row["best_lap_ms"] = _best_lap(best, race.fastest, r["entry"])
             rows.append(row)
         self._mark_dc(rows)
+        out["grid"] = self._grid_open(st["state"])
+        if out["grid"]:
+            rows = self._grid_rows(rows, self._grid(roster), bool(st["classes"]))
         if st["red_flag"] is not None:
             for row in rows:
                 if row.get("finished"):
                     continue                       # a classified car keeps its result
                 if row["status"] == "retired":
-                    row["last_lap_ms"] = row["compound"] = None
+                    row.update({k: None for k in ("last_lap_ms", "best_lap_ms", "compound", "quali_ms") if k in row})
                     continue
                 # Under the red flag viewers get the order only; the desks keep the frozen gaps.
                 row.update({k: None for k in _RED_FLAG_HIDDEN if k in row})
@@ -990,16 +1044,32 @@ class Service:
             "entries": rows})
         return out
 
+    @staticmethod
+    def _grid_rows(rows, grid, classes):
+        """The rows in starting grid order, each with its qualifying time; rows outside
+        the grid keep their order behind it."""
+        rank = {e: i for i, e in enumerate(grid["order"])}
+        rows = sorted(rows, key=lambda r: rank.get(r["entry"], len(rank)))
+        seen = {}
+        for i, row in enumerate(rows):
+            row["pos"] = i + 1
+            row["quali_ms"] = grid["quali"].get(row["entry"])
+            if classes:
+                seen[row["class"]] = row["class_pos"] = seen.get(row["class"], 0) + 1
+        return rows
+
     def _quali(self, ctx, race, roster, compounds):
         """(rows, classes) of the qualifying segment on air; under the lock."""
         pick = self._pick() or {}
         path = _actions_path_for(self._path)
         seen = self._quali_seen.setdefault((pick.get("id"), _segment_key(ctx.get("segment"))), {})
         known = _saved_quali_gt7(path, ctx.get("segment"))
+        overrides = _saved_quali(path, ctx.get("segment"))
+        self._quali_deleted = frozenset(e for e, ms in overrides.items() if ms is None)
         rows = qualifying(
             ctx.get("connections") or [], ctx.get("segment"), roster,
             min_ms=0 if race.length is None else int(race.min_lap_s() * 1000),
-            overrides=_saved_quali(path, ctx.get("segment")), seen=seen,
+            overrides=overrides, seen=seen,
             laps=_saved_quali_laps(path, ctx.get("segment")), now=self._wall(), known=known,
             in_area=race.in_area)
         self._keep_gt7_laps(seen, known, _segment_key(ctx.get("segment")))
@@ -1090,11 +1160,16 @@ class Service:
 
     def tick(self):
         """Take a dashboard snapshot (the relay calls this every SNAPSHOT_EVERY_S)."""
+        quali_epoch = self._event_epoch    # the connections read next may predate a new event
         ctx = self._context()
         self._settings()
         with self._lock:
             snap = self._viewer(ctx)
             self._snapshots.append((self._clock(), snap))
+            if not self._race_counted and snap.get("state") in COUNTING + ("finished",):
+                self._race_counted = self._counted_unsaved = True
+            if self._counted_unsaved:
+                self._save_counted()
             if self._start_armed and snap.get("state") in COUNTING:
                 self._start_armed, self._start_due, self._race_started = False, True, True
                 self._unlock = None
@@ -1104,11 +1179,53 @@ class Service:
             rec = self._rec
             generation = rec.generation if rec is not None else None
             epoch = self._event_epoch
+            deleted = self._quali_deleted
+        self._keep_quali_result(snap, ctx.get("segment"), quali_epoch, deleted)
         if recording:
             self._mark_dc(standings["entries"])
             self._wall_red(standings)
             self._observe(standings, snap.get("classes"), generation=generation, epoch=epoch)
         self.save_fastest()
+
+    def _keep_quali_result(self, snap, segment, epoch, deleted):
+        """Merge the qualifying ranking of `snap` into the qualifying result when it
+        changed, with Race Control's `deleted` times; a snapshot from before a new event
+        (`epoch`) changes nothing. Without a layout pick nothing is stored."""
+        segment = segment if isinstance(segment, str) and segment else None
+        rows = [{"entry": r["entry"], "best_ms": r["best_ms"]} for r in snap.get("qualifying") or []]
+        pick = snap.get("track")
+        key = (pick, segment, rows, deleted)
+        path = qualifying_result.path_in(os.path.dirname(os.path.abspath(self._path)))
+        with self._quali_file_lock:
+            if epoch != self._event_epoch:
+                return
+            if snap.get("mode") != "qualifying":
+                self._quali_written = self._quali_unsaved = self._quali_refused_key = None
+                return
+            if not isinstance(pick, str) or not pick:
+                self._quali_unsaved = "no_layout"
+                if not self._quali_no_layout_logged:
+                    self._quali_no_layout_logged = True
+                    LOG.warning("qualifying result not saved: no layout picked")
+                return
+            self._quali_unsaved = None
+            if key in (self._quali_written, self._quali_refused_key) or not rows:
+                return
+            try:
+                qualifying_result.write(path, pick, segment, rows, now=self._wall(), deleted=deleted)
+            except qualifying_result.Refused as e:
+                self._quali_refused_key = key        # an unchanged ranking would be refused again
+                if not self._quali_refused:
+                    self._quali_refused = True
+                    LOG.warning("qualifying result not saved: %s", e)
+                return
+            except OSError as e:
+                if not self._quali_failing:
+                    self._quali_failing = True
+                    LOG.warning("qualifying result not written: %s", e)
+                return
+            self._quali_failing = False
+            self._quali_written, self._quali_refused = key, False
 
     def open_recording(self):
         """Open the recording off the tick path, in race mode only; a failure backs off."""
@@ -1282,6 +1399,7 @@ class Service:
 
     def _save_actions(self, update):
         path = _actions_path_for(self._path)
+        self._file_cache.clear()
         doc = _read_json(path)
         update(doc)
         _write_json(path, doc)
@@ -1309,6 +1427,7 @@ class Service:
         with self._lock:
             race = self._current()
             self._set_roster(race, ctx.get("roster") or {})
+            self._set_planned(race, ctx)
             class_laps = self._class_counts(ctx.get("roster") or {}, race)
             race.set_class_laps(class_laps)
             named = _named_classes(ctx.get("roster") or {})
@@ -1327,6 +1446,8 @@ class Service:
                     ctx, race, ctx.get("roster") or {}, _saved_compounds(_actions_path_for(self._path)))
             pick_id = self._race_pick
             question = self._crash_question
+            grid = self._grid(ctx.get("roster") or {}) \
+                if self._grid_open(out["state"]) and ctx.get("mode") != "qualifying" else None
         self._mark_dc(out["entries"])
         if (out.get("restart") or {}).get("hold"):
             for row in out["entries"]:             # the desks' Gap column keeps the frozen gap; viewers read the dashboard
@@ -1345,7 +1466,8 @@ class Service:
                    lap_classes=sorted(named, key=str.lower) if len(named) >= 2 else [],
                    league=read_league(self._league), last_action=self._last_action,
                    start_armed=self._start_armed, race_started=self._race_started,
-                   start_unlock=self._unlock, start_timer=self._start_timer)
+                   start_unlock=self._unlock, start_timer=self._start_timer, grid=grid,
+                   quali_result_unsaved=self._quali_unsaved if ctx.get("mode") == "qualifying" else None)
         return out
 
     def newest(self):
@@ -1365,7 +1487,8 @@ class Service:
             best = self._current().best_laps()
             fastest = self._race.fastest
         held = bool(snap.get("red_flag"))          # the order only under the red flag, here too
-        return dict(snap, entries=[dict(r, best_ms=None if held and not r.get("finished")
+        return dict(snap, entries=[dict({k: v for k, v in r.items() if k != "best_lap_ms"},
+                                        best_ms=None if held and not r.get("finished")
                                         else _best_lap(best, fastest, r["entry"]))
                                    for r in snap.get("entries") or ()])
 
@@ -1423,6 +1546,19 @@ class Service:
             self._start_gen += 1
             self._save_start_state()
         return self.standings()
+
+    def _save_counted(self):
+        """Persist that the race counted (under the lock); a failed write is taken again at the next tick."""
+        def update(doc):
+            doc["race_counted"] = True
+        try:
+            self._save_actions(update)
+        except OSError as exc:
+            if not self._counted_failing:
+                self._counted_failing = True
+                LOG.warning("race counted mark not saved: %s", exc)
+            return
+        self._counted_unsaved = self._counted_failing = False
 
     def _save_start_state(self):
         """Keep the race lock and a pending unlock with the race actions (under the lock)."""
@@ -1572,6 +1708,84 @@ class Service:
             self._log(who, "restart_order", order=names)
             self._keep_crash(race)
         return self.standings()
+
+    def grid(self):
+        """The starting grid: {rev, source, order, quali}. The qualifying result of the
+        race's layout orders the cars with a time, the other roster entries follow in
+        roster order; Race Control's hand order of that layout wins over both."""
+        roster = self._context().get("roster") or {}
+        with self._lock:
+            self._current()
+            return self._grid(roster)
+
+    def _grid_open(self, state):
+        """Whether the viewers show the starting grid: the race waits and has not counted since its last reset."""
+        return state in GRID_STATES and not self._race_counted
+
+    def _cached(self, path, pick, load):
+        """`load()` again only when the file at `path` changed; under the lock."""
+        key = _file_key(path)
+        hit = self._file_cache.get((path, pick))
+        if hit is not None and hit[0] == key:
+            return hit[1]
+        value = load()
+        self._file_cache[(path, pick)] = (key, value)
+        return value
+
+    def _grid(self, roster):
+        """`grid()` under the lock, after `_current()`."""
+        pick_id = self._race_pick if isinstance(self._race_pick, str) else None
+        quali_path = qualifying_result.path_in(os.path.dirname(os.path.abspath(self._path)))
+        result = self._cached(quali_path, pick_id, lambda: qualifying_result.read(quali_path, pick_id)) \
+            if pick_id else None
+        quali = {r["entry"]: r["best_ms"] for r in (result or {}).get("rows") or ()
+                 if r["best_ms"] is not None and r["entry"] in roster}
+        base = list(quali) + [e for e in roster if e not in quali]
+        actions = _actions_path_for(self._path)
+        hand = self._cached(actions, pick_id, lambda: _saved_grid_order(actions, pick_id))
+        if hand is not None:
+            order = [e for e in hand if e in roster]
+            order += [e for e in base if e not in order]
+        else:
+            order = base
+        source = "hand" if hand is not None else "qualifying" if quali else "none"
+        return {"rev": zlib.crc32("\n".join(order).encode("utf-8")), "source": source,
+                "order": order, "quali": quali}
+
+    def set_grid_order(self, who, order, rev):
+        """Race Control's starting grid order against the grid revision `rev` the desk
+        saw; GridOrderStale for an older revision, ValueError when it does not apply."""
+        if not isinstance(order, list) or len(order) > MAX_ORDER:
+            raise ValueError(f"order is a list of at most {MAX_ORDER} entries")
+        names = [_entry_name(e) for e in order]
+        if type(rev) is not int:
+            raise ValueError("rev is a whole number")
+        ctx = self._context()
+        if ctx.get("mode") == "qualifying":
+            raise ValueError("the starting grid is set in the race event")
+        roster = ctx.get("roster") or {}
+        with self._lock:
+            race = self._current()
+            self._set_roster(race, roster)
+            st = race.standings(self._clock())
+            if st["red_flag"] is not None and self._grid_open(st["state"]):
+                raise ValueError("the restart order applies under a red flag")
+            if not isinstance(self._race_pick, str):
+                raise ValueError("pick the track layout first")
+            if not self._grid_open(st["state"]):
+                raise ValueError("the grid is fixed once the race counts")
+            grid = self._grid(roster)
+            if rev != grid["rev"]:
+                raise GridOrderStale("the grid changed meanwhile")
+            if len(names) != len(grid["order"]) or set(names) != set(grid["order"]):
+                raise ValueError("the grid order must list every car of the grid once")
+            self._log(who, "grid_order", order=names)
+            pick_id = self._race_pick if isinstance(self._race_pick, str) else None
+
+            def update(doc):
+                doc["grid_order"] = {"pick": pick_id, "order": names}
+            self._save_actions(update)
+            return self._grid(roster)
 
     def _planned(self):
         """(row, laps) of the stint on air for the restart plan; a schedule error never stops a red flag."""
@@ -1874,22 +2088,33 @@ class Service:
             self._current().finish(self._clock())
             self._log(who, "finish")
 
-    def new_event(self, who="tailnet"):
+    def new_event(self, who="tailnet", qualifying=False):
         """A new event while the relay runs: drop every action and the fastest lap like
         `clear_actions`, start the race over and close the recording, so the next one
-        opens a new file."""
+        opens a new file. A new `qualifying` event also clears the qualifying result."""
         with self._lock:
-            self._log(who, "new_event")
+            self._log(who, "new_event", **({"qualifying": True} if qualifying else {}))
             with self._rec_lock:   # no recorder can reopen the old pointer in between
                 rec, self._rec = self._rec, None
                 if self._recording_dir:
                     race_recording.rotate(self._recording_dir)
-            self._event_epoch += 1
+            with self._quali_file_lock:   # no result write of the old event lands after this
+                self._event_epoch += 1
+                if qualifying:
+                    try:
+                        qualifying_result.clear(qualifying_result.path_in(
+                            os.path.dirname(os.path.abspath(self._path))))
+                    except OSError as e:
+                        LOG.warning("qualifying result not cleared: %s", e)
+                self._quali_written, self._quali_refused, self._quali_refused_key = None, False, None
+                self._quali_seen, self._quali_no_layout_logged = {}, False
             self._snapshots.clear()
             self._start_armed, self._start_due, self._race_started = False, False, False
+            self._race_counted = self._counted_unsaved = False
             self._start_gen += 1
             self._unlock, self._start_timer = None, True
             clear_actions(os.path.dirname(_actions_path_for(self._path)))
+            self._file_cache.clear()
             self._final_lobby_laps, self._final_on_air = None, False
             self._race = self._build(self._pick()["id"] if self._pick() else None)
         if rec is not None:   # outside the locks: a flush can take seconds
@@ -1915,7 +2140,7 @@ class Service:
 
     def _restart(self, who, action, arm=False, locked=None):
         def drop_race(doc):
-            for key in ("corrections", "rejoin", "retired", "crash", "rc_claim"):
+            for key in ("corrections", "rejoin", "retired", "crash", "rc_claim", "race_counted"):
                 doc.pop(key, None)
         if self._recording_dir and self._rec is None and self._rec_allowed and self._enabled():
             self._guarded(self._recorder)
@@ -1943,6 +2168,7 @@ class Service:
                 self._guarded(lambda: rec.new_race(self._wall()))
             rearmed = self._start_armed
             self._race_started, self._start_due, self._start_gen = False, False, self._start_gen + 1
+            self._race_counted = self._counted_unsaved = False
             self._save_start_state()
             if arm:
                 self._start_armed = True

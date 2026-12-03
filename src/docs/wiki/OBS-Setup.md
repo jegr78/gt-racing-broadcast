@@ -138,6 +138,18 @@ Splitscreen the CURRENT/NEXT labels draw over it. A collection imported before t
 the shared source in the Splitscreen and so the map; re-import it (`racecast setup`, then
 import in OBS) to pick it up. It stays empty until the director switches the dashboard on; see [Driver Telemetry](Driver-Telemetry#on-air-and-in-the-cockpit).
 
+### The live timing table
+
+The browser source **Live Timing** (`http://127.0.0.1:8088/live-timing`) is the top
+layer of the Stint scene and starts hidden; the solo collections carry it in Program.
+It covers the feeds, the tower, the HUD and every graphic with a full-screen timing
+table, and the feed audio keeps playing underneath. Only the relay shows and hides it,
+through the director's **LIVE TIMING** key and the race-end automatic, see the
+[Director guide](Director#live-timing-on-air). A collection imported before this
+source existed lacks it, and the key then answers `no Live Timing source in Stint:
+re-import the OBS collection`. Re-run `racecast setup` and import the collection in OBS
+to pick it up.
+
 ### The lower-third HUD: one relay-served overlay
 
 The lower-third HUD (streamer, session, round, flag, top-3 teams, race control) is a

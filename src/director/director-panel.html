@@ -46,6 +46,7 @@
   }
   *{box-sizing:border-box}
   html,body{margin:0}
+  html{scrollbar-color:var(--edge) var(--panel)}   /* inherited by every scroll container */
   body{
     background:
       radial-gradient(1200px 600px at 80% -10%, #11161c 0%, transparent 60%),
@@ -1210,6 +1211,7 @@ const CONFIG = {
   vis: [
     {label:"POV",    scene:"Stint", source:"Feed POV", relay:"pov"},
   ],
+  liveTiming: {scene:"Stint", source:"Live Timing"},
   audio: [
     {label:"Feed A",  input:"Feed A"},
     {label:"Feed B",  input:"Feed B"},
@@ -1264,6 +1266,7 @@ const CONFIG_SOLO = {
   // retargets there. Endurance CONFIG has no redFlag key, so its hardcoded
   // {Stint, Standby Cover} default stands.
   redFlag: {scene:"Program", source:"Standby Cover"},
+  liveTiming: {scene:"Program", source:"Live Timing"},
 };
 
 /* Relay endpoints, same origin as this page. Companion uses the same set. */
@@ -1404,6 +1407,32 @@ const redFlagBtn = mkKey("RED FLAG", "alarm", redFlagPress);
 redFlagBtn.classList.add("redflag");
 redFlagBtn._item = redFlagItem;
 
+/* LIVE TIMING puts the full-screen timing table on air through the relay, which cuts to
+   the table's scene when another one is on program. onProgram: the key lights only while
+   the item is shown and its scene is the program (toggleLit). */
+const liveTimingItem = {scene:"Stint", source:"Live Timing", onProgram:true};
+async function liveTimingPress(){
+  await keyOnce(liveTimingBtn, async ()=>{
+    let d;
+    try{ d = await obsPost("live-timing", {toggle: true, from: liveTimingBtn.classList.contains("on")}); }
+    catch(e){ d = {ok: false, error: e.message || e}; }
+    if (!d.ok){
+      const note = "LIVE TIMING not switched: " + (d.error || "no answer");
+      log(note, "err"); toast(note);
+    } else {
+      const on = !!d.enabled && d.scene === liveTimingItem.scene;
+      liveTimingBtn.classList.toggle("on", on);
+      if (d.switched) log("LIVE TIMING on, program cut to " + d.scene);
+      else if (d.changed) log("LIVE TIMING " + (d.enabled ? "on" : "off"));
+      else if (!d.note) log("LIVE TIMING: the table is already " + (on ? "on air" : "off air"), "warn");
+      if (d.note){ log("LIVE TIMING: " + d.note, "err"); toast("LIVE TIMING: " + d.note); }
+    }
+    obsStatePoll();
+  });
+}
+const liveTimingBtn = mkKey("LIVE TIMING", "table", liveTimingPress);
+liveTimingBtn._item = liveTimingItem;
+
 /* Builds the Scn/Vis (#scnBus), Gfx (#gfxBus, pre-race, grid) and Audio (#audio)
    busses plus the Program-bus (#pgmBus) macros from cfg. Each target bus is cleared
    first and the module-level arrays it populates are reset, so a rebuild never
@@ -1443,6 +1472,9 @@ function buildControls(cfg){
   if (cfg.redFlag){ redFlagItem.scene = cfg.redFlag.scene; redFlagItem.source = cfg.redFlag.source; }
   toggleKeys.push(redFlagBtn);
   $("#pgmBus").appendChild(redFlagBtn);
+  liveTimingItem.scene = cfg.liveTiming.scene; liveTimingItem.source = cfg.liveTiming.source;
+  toggleKeys.push(liveTimingBtn);
+  $("#pgmBus").appendChild(liveTimingBtn);
 
   $("#emergencyBus").replaceChildren();
   cfg.emergency.forEach(m=>{
@@ -2140,8 +2172,8 @@ async function obsStatePoll(){
 
     for (const b of toggleKeys){
       if (!b._item || b._item.relay) continue;
-      const key = b._item.scene + "/" + b._item.source;
-      if (key in visState) b.classList.toggle("on", visState[key]);
+      const lit = toggleLit(b._item, visState, programScene);
+      if (lit !== null) b.classList.toggle("on", lit);
     }
 
     // Macro (PGM) bus: light when the scene is active and every required source is visible.
@@ -2175,6 +2207,14 @@ async function obsStatePoll(){
     renderAir(visState);
   }catch(e){ obsLed("err"); }
   finally{ refreshing = false; }
+}
+
+/* What a toggle key shows from one OBS read: its item's visibility, for an onProgram item
+   only while its scene is the program; null when OBS did not report the item. */
+function toggleLit(item, visState, program){
+  const key = item.scene + "/" + item.source;
+  if (!(key in visState)) return null;
+  return !!visState[key] && (!item.onProgram || program === item.scene);
 }
 
 function renderAir(visState){

@@ -111,6 +111,7 @@ def main():
     cp("obs/splitscreen.html", "splitscreen.html")
     cp("obs/intermission.html", "intermission.html")  # /intermission chat-box overlay
     cp("obs/drivers.html", "drivers.html")  # /drivers driver dashboard overlay (#1115)
+    cp("obs/live-timing.html", "live-timing.html")  # /live-timing on-air timing table (#1416)
     cp("console/timing.html", "timing.html")  # /console/timing public live timing (#1128)
     cp("timing-host/worker.js", "timing-host/worker.js")  # the league timing host Worker (#1161)
     cp("cockpit/cockpit.html", "cockpit.html")
@@ -243,6 +244,7 @@ def main():
         "hud serves the clock": '<div id="clock"' in hud,
         "hud preview shipped": os.path.isfile(os.path.join(PKG, "hud-preview.html")),
         "splitscreen page shipped": os.path.isfile(os.path.join(PKG, "splitscreen.html")),
+        "live timing page shipped": os.path.isfile(os.path.join(PKG, "live-timing.html")),
         "cockpit page shipped": os.path.isfile(os.path.join(PKG, "cockpit.html")),
         "race-control page shipped": os.path.isfile(os.path.join(PKG, "race-control.html")),
         "race snapshot page shipped": os.path.isfile(os.path.join(PKG, "race-snapshot.html")),

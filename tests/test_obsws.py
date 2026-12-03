@@ -196,6 +196,16 @@ def t_browser_input_names_picks_relay_pages():
     assert names == ["HUD Lower Third", "HUD Race Timer"]
 
 
+def t_browser_input_names_leaves_out_a_skipped_page():
+    inputs = [{"inputName": n, "inputKind": "browser_source"} for n in ("HUD", "Live Timing", "Live Timing CSS")]
+    settings = {"HUD": {"url": "http://127.0.0.1:8088/hud"},
+                "Live Timing": {"url": "http://127.0.0.1:8088/live-timing?x=1"},
+                "Live Timing CSS": {"url": "http://127.0.0.1:8088/live-timing/override.css"}}
+    names = m.browser_input_names(inputs, lambda n: settings[n], needle="127.0.0.1:8088",
+                                  skip_paths=("/live-timing",))
+    assert names == ["HUD", "Live Timing CSS"], f"only the skipped page's own source is left out: {names}"
+
+
 def t_browser_input_names_tolerates_settings_failure():
     inputs = [{"inputName": "A", "inputKind": "browser_source"}]
     def boom(name):

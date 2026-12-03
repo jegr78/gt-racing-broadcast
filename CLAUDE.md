@@ -230,7 +230,9 @@ Security boundaries that apply everywhere:
   timing page `/console/timing` and its `/data` (#1128), authorized by the event's
   separate timing link (`timing_link`): GET only, the delayed timing allowlist
   (`driver_race.public_view`, plus the league widgets' id, form, title and value with the
-  same delay when the profile's `LEAGUE_WIDGETS_TIMING` is on, #1256), one upload budget
+  same delay when the profile's `LEAGUE_WIDGETS_TIMING` is on, #1256; before the start the
+  grid gate `grid` and each car's qualifying time `quali_ms`, none under a red flag, #1416),
+  one upload budget
   for all viewers that stretches their poll interval instead of turning anyone away, plus
   the roster's brand logos
   (`/console/timing/brand/<key>`, PNG only).
@@ -251,8 +253,14 @@ Security boundaries that apply everywhere:
   Flag` at the leader's flag (`HudMessageAuto`). No step-up; all of them are logged with
   the person's identity.
   Every other program control stays director-gated, including putting the driver
-  dashboard on air. Race data the desks maintain (corrections, tyre compound, the
-  dashboard's compound and fuel columns) is not a program change. The red flag restart
+  dashboard or the live timing table (#1416) on air. Three relay automatics change the
+  program without a Director click: the auto-cover raises the Standby Cover over an
+  offline on-air source (`RACECAST_OBS_AUTO_COVER`, default on), the opt-in auto-failover
+  cuts to Intermission on a lost on-air feed (`RACECAST_AUTO_FAILOVER`), and the live
+  timing table's race-end automatic shows the table at the delayed finish and hides it
+  when a new race counts. Race data
+  the desks maintain (corrections, tyre compound, the dashboard's compound and fuel
+  columns, the starting grid's hand order `grid-order`) is not a program change. The red flag restart
   data is race data too, reached by both desks under `.../drivers/race/` with no step-up
   and audited with the person's identity: the crash question's answer
   `red-flag-answer`, the restart point `restart-point` and the hand restart order

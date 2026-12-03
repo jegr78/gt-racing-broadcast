@@ -63,6 +63,9 @@ GRAPHIC_SOURCES = (
     "Grid Row 1", "Grid Row 2", "Grid Row 3", "Grid Row 4",
     "Grid Row 5", "Grid Row 6", "Grid Row 7", "Grid Row 8",
 )
+# The full-screen live timing table (#1416), in the graphic scene; kept out of
+# GRAPHIC_SOURCES so only the Director can put it on air.
+LIVE_TIMING_SOURCE = "Live Timing"
 SPLIT_DISCORD_INPUT = "Discord Audio Capture"   # the interview bus, muted during a SPLIT (#534)
 # The producer's own commentary microphone for a local stint (#593). Always the
 # LEAF input, never a scene, because a scene wrapper cannot be muted.
@@ -317,10 +320,11 @@ def feed_input_names(inputs, get_settings, ports=RELAY_PORTS):
     return names
 
 
-def browser_input_names(inputs, get_settings, needle="127.0.0.1:8088"):
+def browser_input_names(inputs, get_settings, needle="127.0.0.1:8088", skip_paths=()):
     """Which browser sources show relay-served pages such as the HUD. Matches by
     URL substring so any future relay page is covered without a name list;
-    local-file pages and other URLs are left alone."""
+    local-file pages, other URLs and a page whose URL path is in `skip_paths` are
+    left alone."""
     names = []
     for inp in inputs:
         if inp.get("inputKind") != "browser_source":
@@ -331,7 +335,13 @@ def browser_input_names(inputs, get_settings, needle="127.0.0.1:8088"):
         except Exception:                            # one bad input must not stop the rest
             continue
         url = settings.get("url")
-        if isinstance(url, str) and needle in url:
+        if not (isinstance(url, str) and needle in url):
+            continue
+        try:
+            path = urllib.parse.urlsplit(url.strip()).path
+        except ValueError:
+            path = ""
+        if path not in skip_paths:
             names.append(name)
     return names
 
@@ -1135,11 +1145,12 @@ def feed_media_cursors(ports=RELAY_PORTS, host="127.0.0.1", port=None,
 
 
 def refresh_browser_inputs(needle="127.0.0.1:8088", host="127.0.0.1", port=None,
-                           password=None, timeout=2.0, session=None, press=True):
+                           password=None, timeout=2.0, session=None, press=True, skip_paths=()):
     """Press 'Refresh cache of current page' (refreshnocache) on every browser
     source whose URL points at the relay, the programmatic right-click -> Refresh,
     used after a shipped overlay page changed. OBS's CEF caches the page JS until
-    then. press=False only lists the matching sources (an Apply preflight).
+    then. press=False only lists the matching sources (an Apply preflight). A page
+    whose URL path is in `skip_paths` is left as it is.
 
     Pressing also switches off 'Refresh browser when scene becomes active' on those
     sources (#956): a collection imported before the shipped flag changed would
@@ -1167,7 +1178,7 @@ def refresh_browser_inputs(needle="127.0.0.1:8088", host="127.0.0.1", port=None,
                 "GetInputSettings", {"inputName": name}).get("inputSettings", {})
             return settings[name]
 
-        names = browser_input_names(inputs, get_settings, needle)
+        names = browser_input_names(inputs, get_settings, needle, skip_paths)
         for name in names if press else ():
             if settings.get(name, {}).get("restart_when_active") is True:
                 session.request("SetInputSettings", {"inputName": name,

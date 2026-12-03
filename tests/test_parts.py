@@ -170,6 +170,20 @@ def t_partstore_records_the_mode_of_its_index():
     assert ps.get() == {"index": 2, "live": True}, "the state stays index and live"
 
 
+def t_partstore_keeps_the_event_mode_written_beside_it():
+    d = tempfile.mkdtemp()
+    p = os.path.join(d, "part.json")
+    ps = R.PartStore(p, mode=lambda: "race")
+    with open(p, "w", encoding="utf-8") as fh:
+        json.dump({"index": 1, "live": False, "mode": "qualifying", "event_mode": "qualifying"}, fh)
+    ps.reset()
+    ps.mark_live(1)
+    ps.end()
+    with open(p, encoding="utf-8") as fh:
+        assert json.load(fh) == {"index": 2, "live": False, "mode": "race", "event_mode": "qualifying"}, \
+            "the relay keeps the mode event start recorded"
+
+
 def t_partstore_ignores_corrupt_file():
     d = tempfile.mkdtemp(); p = os.path.join(d, "part.json")
     with open(p, "w", encoding="utf-8") as fh:

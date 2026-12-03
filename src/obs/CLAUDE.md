@@ -19,7 +19,9 @@ keeps the rules. The per-league overlay override and the visual builder are in
   page until refreshed. `racecast relay start` and `racecast event start` do that
   automatically: once the relay answers every page in `OBS_PAGE_PATHS`, obs-websocket
   `refreshnocache` reloads every browser source pointing at the relay, unconditionally,
-  because a source that loaded while the relay was down keeps CEF's error page;
+  because a source that loaded while the relay was down keeps CEF's error page. A page
+  in `NEWER_OBS_PAGE_PATHS` (`/live-timing`) that a relay from before an update does not
+  serve is named and left out, the other pages still reload;
   `racecast obs refresh` does the same by hand. The
   manual right-click → Refresh remains the fallback when obs-websocket is unreachable.
   Anything that must survive a reload therefore lives server-side (`runtime/timer.json`,
@@ -100,3 +102,14 @@ cover creation already copies the current feed transform. The Solo derivation
 removes the unused new browser along with the Split group and label browser.
 Legacy label IDs/CSS keep screen coordinates within feed-linked coordinate planes;
 explicit margin offsets compose with that anchor and existing rotation styles.
+
+## Live Timing source (#1416)
+
+`Live Timing` is a browser source on `http://127.0.0.1:8088/live-timing`, the top layer of
+the Stint scene, hidden by default, `restart_when_active: false`; the solo collections get
+it in Program through `tools/derive-solo-templates.py`. `tools/add_live_timing_source.py
+<collection.json>` adds it by copying the `Driver Dashboard` source and its Stint item;
+it is idempotent and advances Stint's `id_counter`. Only the relay's `set_live_timing`
+switches it, see `src/relay/CLAUDE.md`; it is not one of `GRAPHIC_SOURCES`. A collection
+imported before it lacks the item: the relay answers 409 with re-import advice until the
+producer runs `racecast setup` and imports again.

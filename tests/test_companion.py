@@ -145,6 +145,25 @@ def t_companion_reachable():
     assert cc.companion_reachable("127.0.0.1", port, 0.5) is False
 
 
+def t_live_timing_button_on_flags_page():
+    with open(os.path.join(ROOT, "src", "companion", "racecast-buttons.companionconfig"), encoding="utf-8") as fh:
+        pages = json.load(fh)["pages"]
+    hits = []
+    for p, page in pages.items():
+        for r, row in page["controls"].items():
+            for c, button in row.items():
+                for step in button.get("steps", {}).values():
+                    for action in step["action_sets"].get("down", []):
+                        if str(action["options"].get("url", {}).get("value", "")).endswith("/obs/live-timing/toggle"):
+                            hits.append((p, r, c, button, action))
+    where = [h[:3] for h in hits]
+    assert where == [("3", "0", "6")], f"exactly one LIVE TIMING button, on page 3 row 0 col 6: {where}"
+    _, _, _, button, action = hits[0]
+    assert action["definitionId"] == "get", "a Companion button sends no body: it must be a GET"
+    assert action["options"]["url"]["value"] == "http://127.0.0.1:8088/obs/live-timing/toggle", action
+    assert button["style"]["text"] == "LIVE\nTIMING", button["style"]
+
+
 if __name__ == "__main__":
     for name, fn in sorted(globals().items()):
         if name.startswith("t_") and callable(fn):

@@ -214,6 +214,7 @@ import league_service
 import league_widgets
 import driver_ingest    # driver telemetry connections behind the invite (#1111)
 import driver_race      # race distance, gaps and finish from driver telemetry (#1112)
+import live_timing      # the on-air live timing table's data (#1416)
 import brand_logos      # the timing pages' brand logos
 from services import external_tool_env  # de-PyInstaller the env for spawned external tools
 
@@ -1981,7 +1982,8 @@ OBS_PAGE_PATHS = ("/hud", "/hud/override.css",
                   "/splitscreen", "/splitscreen/override.css",
                   "/splitscreen/hud", "/splitscreen/hud/override.css",
                   "/intermission", "/intermission/override.css",
-                  "/drivers", "/drivers/override.css")
+                  "/drivers", "/drivers/override.css",
+                  "/live-timing")
 FONT_CTYPES = {"woff2": "font/woff2", "woff": "font/woff",
                "ttf": "font/ttf", "otf": "font/otf"}
 # Identity whitelist (same role as ASSET_CTYPES): the handler re-derives the
@@ -3121,9 +3123,17 @@ class PartStore:
         self.state = st
 
     def _save_file(self):
+        doc = dict(self.state, mode=self.mode())
+        try:
+            with open(self.path, encoding="utf-8") as fh:
+                event_mode = json.load(fh).get("event_mode")
+        except (OSError, ValueError, AttributeError):
+            event_mode = None
+        if event_mode in ("race", "qualifying"):
+            doc["event_mode"] = event_mode    # event start's record, read by event stop
         try:
             with open(self.path, "w", encoding="utf-8") as fh:
-                json.dump(dict(self.state, mode=self.mode()), fh)
+                json.dump(doc, fh)
         except OSError:
             pass  # best-effort, same contract as the timer/event caches
 
@@ -5745,6 +5755,199 @@ def apply_graphic(relay, obs_ws, verb, source):
     if note:
         payload["note"] = str(note)
     return payload, (200 if ok else 503)
+
+
+def _solo_program_audio():
+    """The solo panel's PROGRAM macro audio: game and mic live, the Discord bus muted."""
+    return ((SOLO_PREVIEW_SOURCES["capture"], False),
+            (_OBS_WS_MODULE.COMMENTARY_MIC_INPUT, False),
+            (_OBS_WS_MODULE.SPLIT_DISCORD_INPUT, True))
+
+
+def set_live_timing(relay, obs_ws, on, expect=None, who="tailnet", race_svc=None):
+    """POST /obs/live-timing and GET /obs/live-timing/<on|off|toggle> (#1416): put the
+    full-screen live timing table on air or hide it. On enables the item and, unless its
+    scene already is the program, sets the stint state and cuts to Stint (solo: Program
+    with the PROGRAM macro audio). Off only hides the item. `on` None reads ON unless
+    the table is on air (item enabled and its scene on program); with `expect`, the
+    on-air state the caller shows, nothing changes once OBS reports another. Never
+    touches a stream or the Race Control message. OBS unreachable -> 503, no item -> 409.
+    Any press but the automatic's own hands the automatic the Director's intent first."""
+    auto = getattr(relay, "live_timing_auto", None) if who != "auto" else None
+    if auto is not None:
+        auto.human_press()
+    if obs_ws is None:
+        return {"ok": False, "error": "obs unavailable"}, 503
+    mod = _OBS_WS_MODULE
+    solo = bool(getattr(relay, "solo", False))
+    scene = mod.graphic_scene(solo)
+    source = mod.LIVE_TIMING_SOURCE
+    with _ITEM_SWITCH_LOCK:
+        state, note = obs_ws.read_obs_state([(scene, source)], [])
+        if state is None:
+            return {"ok": False, "error": note or "obs unreachable"}, 503
+        enabled = (state.get("sources") or [{}])[0].get("enabled")
+        if enabled is None:
+            return {"ok": False,
+                    "error": f"no {source} source in {scene}: re-import the OBS collection"}, 409
+        program = state.get("scene")
+        on_air = bool(enabled) and program == scene
+        if on is None and isinstance(expect, bool) and on_air != expect:
+            return {"ok": True, "enabled": bool(enabled), "changed": False,
+                    "scene": program, "switched": False}, 200
+        if on is None:
+            on = not on_air
+        ok, note = obs_ws.set_scene_item_enabled(scene, source, on)
+    if not ok:
+        return {"ok": False, "error": note or "obs refused the switch"}, 503
+    notes, switched = [], False
+    if on and program != scene:
+        if solo:
+            cut, cut_note = obs_ws.set_current_program_scene(scene)
+            for name, muted in _solo_program_audio():
+                m_ok, m_note = obs_ws.set_input_mute(name, muted)
+                if not m_ok and m_note:
+                    notes.append(str(m_note))
+        else:
+            st_payload, st_status = apply_stint_state(relay, obs_ws, "live")
+            if st_status != 200:
+                notes.append(str(st_payload.get("note") or st_payload.get("error") or "stint state failed"))
+            cut, cut_note = obs_ws.set_current_program_scene(scene)
+        switched = bool(cut)
+        if switched:
+            program = scene
+        else:
+            notes.append(f"{cut_note or 'cut refused'}; the program audio was switched while "
+                         f"{program} stays on program")
+    changed = bool(on) != bool(enabled) or switched
+    if changed:
+        LOG.warning("LIVE TIMING %s by %s (program %s)", "ON" if on else "OFF", who, program)
+        if race_svc is not None:
+            race_svc.log(who, "live_timing", on=bool(on), switched=switched)
+    payload = {"ok": True, "enabled": bool(on), "changed": changed,
+               "scene": program, "switched": switched}
+    if notes:
+        payload["note"] = "; ".join(notes)
+    return payload, 200
+
+
+LIVE_TIMING_POLL_S = 1.0      # how often the race-end automatic reads the delayed race state
+
+
+class LiveTimingAuto:
+    """The live timing table's race-end automatic (#1416): at the delayed `finished` it
+    puts the table on air while a race scene is the program (from Splitscreen it cuts to
+    Stint; solo only over Program), and a new race starting to count hides it. Each edge
+    is decided once; it stays `pending` while OBS is unreachable or refuses, and while
+    the delayed state still holds it, and a Director press drops it (`human_press`)."""
+
+    def __init__(self, relay, race_svc, obs):
+        self._relay, self._race, self._obs = relay, race_svc, obs
+        self._edges = live_timing.Edges()
+        self.pending = None
+        self._skip_finish = False   # a press at the live finish consumes the delayed finish edge
+        self._warned = None         # the pending edge whose failure was logged
+        self._cut_only = False      # the table and the stint state are set, only the cut failed
+
+    def human_press(self):
+        """A Director press drops a pending edge; while the live race already reads
+        finished and the delayed one does not, it also consumes that finish edge."""
+        self.pending, self._cut_only = None, False
+        if self._race.race_state() == "finished" and self._edges.last != "finished":
+            self._skip_finish = True
+
+    def tick(self):
+        snap = self._race.dashboard() or {}
+        state = snap.get("state")
+        if state in driver_race.GRID_STATES and not snap.get("grid"):
+            state = None           # a counted race read fresh after a relay restart is no new race
+        edge = self._edges.observe(state)
+        if edge:
+            skip, self._skip_finish = edge == "finish" and self._skip_finish, False
+            if not skip:
+                self.pending, self._warned, self._cut_only = edge, None, False
+        if (self.pending == "finish" and state != "finished") or \
+                (self.pending == "start" and state not in driver_race.COUNTING):
+            self.pending = None
+        if self.pending == "finish":
+            self._finish()
+        elif self.pending == "start":
+            self._start()
+
+    def _finish(self):
+        solo = bool(getattr(self._relay, "solo", False))
+        obs_state, note = self._obs.read_obs_state([], [])
+        if obs_state is None:
+            self._fail(note or "obs unreachable")
+            return
+        program = obs_state.get("scene")
+        if not live_timing.finish_action(program, solo):
+            LOG.info("live timing: the race finished while %s is the program, the table stays off", program)
+            self.pending = None
+            return
+        if self._cut_only:
+            self._cut(_OBS_WS_MODULE.graphic_scene(solo))
+        else:
+            self._set(True)
+
+    def _cut(self, scene):
+        if self.pending != "finish":
+            return                 # a Director press dropped it meanwhile
+        ok, note = self._obs.set_current_program_scene(scene)
+        if not ok:
+            self._fail(note or f"the cut to {scene} was refused")
+            return
+        LOG.warning("LIVE TIMING ON by auto (program %s)", scene)
+        self._race.log("auto", "live_timing", on=True, switched=True)
+        self.pending, self._cut_only = None, False
+
+    def _start(self):
+        mod = _OBS_WS_MODULE
+        scene = mod.graphic_scene(bool(getattr(self._relay, "solo", False)))
+        obs_state, note = self._obs.read_obs_state([(scene, mod.LIVE_TIMING_SOURCE)], [])
+        if obs_state is None:
+            self._fail(note or "obs unreachable")
+            return
+        if not (obs_state.get("sources") or [{}])[0].get("enabled"):
+            self.pending = None
+            return
+        self._set(False)
+
+    def _set(self, on):
+        edge = "finish" if on else "start"
+        if self.pending != edge:
+            return                 # a Director press dropped it meanwhile
+        payload, status = set_live_timing(self._relay, self._obs, on, who="auto", race_svc=self._race)
+        if status == 503:
+            self._fail(payload.get("error") or "obs refused")
+            return
+        scene = _OBS_WS_MODULE.graphic_scene(bool(getattr(self._relay, "solo", False)))
+        if status == 200 and on and payload.get("scene") != scene:
+            self._cut_only = True
+            self._fail(payload.get("note") or f"the cut to {scene} was refused")
+            return
+        if status != 200:
+            LOG.warning("live timing automatic %s refused: %s", "on" if on else "off", payload.get("error"))
+        self.pending = None
+
+    def _fail(self, note):
+        """Keep the edge for the next tick; warn once per edge."""
+        if self._warned != self.pending:
+            self._warned = self.pending
+            LOG.warning("live timing automatic %s: %s, retrying while the race reads %s",
+                        "on" if self.pending == "finish" else "off", note,
+                        "finished" if self.pending == "finish" else "counting")
+
+
+def live_timing_auto_loop(relay, auto, stop_evt, every=LIVE_TIMING_POLL_S):
+    """Tick the race-end automatic until stop_evt, on its own thread so an unreachable
+    OBS never delays the dashboard snapshots; a failure warns once per distinct error."""
+    while not stop_evt.wait(every):
+        try:
+            auto.tick()
+            relay._tick_ok("live timing automatic")
+        except Exception as e:  # noqa: BLE001
+            relay._warn_tick_error("live timing automatic", e)
 
 
 def _takeable_definitions(relay, flag_store):
@@ -12790,7 +12993,7 @@ def make_handler(relay, panel_path=None, hud_source=None, hud_path=None, assets_
                  timer_store=None, setup_ctl=None, overlay_dir=None,
                  chat_store=None, cue_store=None, preview_path=None, graphics_dir=None,
                  splitscreen_path=None, intermission_path=None, drivers_path=None,
-                 cockpit_page_path=None, console_secret=None,
+                 live_timing_path=None, cockpit_page_path=None, console_secret=None,
                  discord_client_id=None, discord_client_secret=None,
                  console_versions_path=None,
                  submission_store=None, event_store=None, crew_source=None,
@@ -14285,6 +14488,8 @@ def make_handler(relay, panel_path=None, hud_source=None, hud_path=None, assets_
                     return ["cockpit", "submit"]
                 if sub and sub[0] == "drivers":
                     self._race_who = f"director:{subject}"
+                if sub[:2] == ["obs", "live-timing"]:
+                    self._race_who = f"director:{subject}"
                 # NB: /console/takeover/* is handled earlier (step-up-secret only,
                 # no token) and never reaches this role-gated branch.
                 return sub
@@ -14723,6 +14928,13 @@ def make_handler(relay, panel_path=None, hud_source=None, hud_path=None, assets_
                     return self._send_audience_page(drivers_path, "drivers")
                 if p == ["drivers", "override.css"]:
                     return self._send_css(read_overlay_css(overlay_dir, "drivers"))
+                if p == ["live-timing"]:
+                    if not live_timing_path:
+                        return self._send({"error": "live timing page not found"}, 404)
+                    return self._send_file(live_timing_path, "text/html; charset=utf-8")
+                if p == ["live-timing", "data"]:
+                    return self._send(live_timing.view(
+                        driver_race_svc.dashboard() if driver_race_svc is not None else None), no_store=True)
                 if p == ["intermission", "override.css"]:
                     return self._send_css(read_overlay_css(overlay_dir, "intermission"))
                 if p == ["intermission", "data"]:
@@ -14872,6 +15084,15 @@ def make_handler(relay, panel_path=None, hud_source=None, hud_path=None, assets_
                     return self._send(payload, status)
                 if len(p) == 3 and p[:2] == ["obs", "stint"]:
                     payload, status = apply_stint_state(relay, relay._obs, p[2])
+                    return self._send(payload, status)
+                if len(p) == 3 and p[:2] == ["obs", "live-timing"]:
+                    on = {"on": True, "off": False, "toggle": None}.get(p[2], "bad")
+                    if on == "bad":
+                        return self._send({"ok": False, "error": "verb must be on, off or toggle"}, 400)
+                    payload, status = set_live_timing(
+                        relay, relay._obs if _obs_ws is not None else None, on,
+                        who=getattr(self, "_race_who", None) or "companion",
+                        race_svc=driver_race_svc)
                     return self._send(payload, status)
                 if len(p) == 4 and p[:2] == ["obs", "graphic"]:
                     _crew_takes.forget(unquote(p[3]))
@@ -15990,7 +16211,8 @@ def make_handler(relay, panel_path=None, hud_source=None, hud_path=None, assets_
                         return self._send({"ok": True, "race": driver_race_svc.standings()})
                     commands = {"final-lap": driver_race_svc.final_lap,
                                 "finish": driver_race_svc.finish, "reset": driver_race_svc.reset,
-                                "new-event": driver_race_svc.new_event}
+                                "new-event": lambda w: driver_race_svc.new_event(
+                                    w, qualifying=body.get("qualifying") is True)}
                     if action in commands:
                         before = driver_race_svc.standings()["state"] if action == "final-lap" else None
                         commands[action](who)
@@ -16015,6 +16237,8 @@ def make_handler(relay, panel_path=None, hud_source=None, hud_path=None, assets_
                         "red-flag-answer": lambda: svc.answer_crash(who, b.get("choice"), b.get("crash")),
                         "restart-point": lambda: svc.restart_point(who, b.get("time"), b.get("crash")),
                         "restart-order": lambda: svc.restart_order(who, b.get("order"), b.get("rev"), b.get("crash")),
+                        "grid-order": lambda: (svc.set_grid_order(who, b.get("order"), b.get("rev")),
+                                               svc.standings())[1],
                         "restart-mode": lambda: svc.set_restart_mode(who, b.get("mode")),
                         "release": lambda: svc.release(who),
                         "start": lambda: svc.race_start(who, timer_store.start_lock if timer_store else None),
@@ -16079,7 +16303,7 @@ def make_handler(relay, panel_path=None, hud_source=None, hud_path=None, assets_
                         try:
                             return self._send({"ok": True, "race": actions[action]()})
                         except (driver_race.RaceStartLocked, driver_race.CrashAnswered,
-                                driver_race.RestartOrderStale) as exc:
+                                driver_race.RestartOrderStale, driver_race.GridOrderStale) as exc:
                             return self._send({"ok": False, "error": str(exc)}, 409)
                         except RuntimeError:
                             if action != "restart-point":
@@ -16327,6 +16551,21 @@ def make_handler(relay, panel_path=None, hud_source=None, hud_path=None, assets_
                     return self._send(payload, status)
                 if p == ["obs", "split"]:
                     payload, status = apply_split_state(relay, relay._obs)
+                    return self._send(payload, status)
+                if p == ["obs", "live-timing"]:
+                    if body.get("toggle") is True and not isinstance(body.get("from", False), bool):
+                        return self._send({"ok": False, "error": "from must be true or false"}, 400)
+                    if body.get("toggle") is True:
+                        on, expect = None, body.get("from")
+                    elif isinstance(body.get("on"), bool):
+                        on, expect = body["on"], None
+                    else:
+                        return self._send({"ok": False,
+                                           "error": "live timing needs on or toggle"}, 400)
+                    payload, status = set_live_timing(
+                        relay, relay._obs if _obs_ws is not None else None, on, expect=expect,
+                        who=getattr(self, "_race_who", None) or "tailnet",
+                        race_svc=driver_race_svc)
                     return self._send(payload, status)
                 if p == ["obs", "stint"]:
                     payload, status = apply_stint_state(relay, relay._obs, body.get("feed"),
@@ -17442,6 +17681,11 @@ def main():
         os.path.join(here, "..", "obs", "drivers.html")) if os.path.isfile(c)), None)
     if not drivers_path:
         LOG.warning("drivers.html not found. /drivers will 404.")
+    live_timing_path = next((os.path.abspath(c) for c in (
+        os.path.join(here, "live-timing.html"), os.path.join(here, "..", "live-timing.html"),
+        os.path.join(here, "..", "obs", "live-timing.html")) if os.path.isfile(c)), None)
+    if not live_timing_path:
+        LOG.warning("live-timing.html not found. /live-timing will 404.")
     intermission_path = None
     for cand in (os.path.join(here, "intermission.html"),
                  os.path.join(here, "..", "intermission.html"),
@@ -17882,6 +18126,7 @@ def main():
         graphics_dir=graphics_dir,
         splitscreen_path=splitscreen_path,
         intermission_path=intermission_path, drivers_path=drivers_path,
+        live_timing_path=live_timing_path,
         intermission_runtime_path=os.path.join(runtime, "intermission-live.json"),
         audience_runtime=audience_runtime,
         youtube_service=youtube_service,
@@ -17936,6 +18181,10 @@ def main():
     relay.keep_awake = keep_awake.KeepAwake(os.getpid(), environ=os.environ, log=LOG)
     relay.keep_awake.start()
     race_svc.open_recording()   # the port is ours, so the recording file is too
+    if relay._obs is not None:
+        relay.live_timing_auto = LiveTimingAuto(relay, race_svc, relay._obs)
+        threading.Thread(target=live_timing_auto_loop, args=(relay, relay.live_timing_auto, stop_evt),
+                         daemon=True, name="live-timing-auto").start()
     league_exporter.arm()
     threading.Thread(target=league_exporter.run, args=(stop_evt,), daemon=True, name="league-result").start()
     threading.Thread(target=league_live.run, args=(stop_evt,), daemon=True, name="league-live").start()

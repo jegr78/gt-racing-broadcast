@@ -427,6 +427,13 @@ def t_a_full_frame_graphic_above_a_feed_hides_it():
     assert _feeds(st, "Stint")["Feed A"] == (False, None), "a grid row paints only its own row"
 
 
+def t_a_visible_live_timing_hides_the_feeds_below_it():
+    st = obs_state.ObsState(obs_state.DEFAULT_COLLECTION)
+    assert _feeds(st, "Stint") == {"Feed A": (False, None)}, "hidden until the relay takes it on air"
+    _enable(st, "Stint", "Live Timing")
+    assert _feeds(st, "Stint") == {"Feed A": (True, "Live Timing")}, "the full-frame table covers the feed"
+
+
 def t_rect_honours_the_alignment():
     collection = {"name": "C", "sources": [{"id": "image_source", "name": "Img", "settings": {}},
                                            {"id": "scene", "name": "S", "settings": {"items": [

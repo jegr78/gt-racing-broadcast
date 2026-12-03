@@ -73,7 +73,7 @@ PAUSED, RESUMED = "OBS_WEBSOCKET_OUTPUT_PAUSED", "OBS_WEBSOCKET_OUTPUT_RESUMED"
 # Inputs assumed to paint their whole item area: the full-page graphics and feed covers.
 # The Grid Row stills are full-frame but transparent outside their own row.
 OPAQUE_DEFAULT = tuple(n for n in obs_ws.GRAPHIC_SOURCES if not n.startswith("Grid Row")) \
-    + tuple(obs_ws.COVER_SOURCES.values())
+    + tuple(obs_ws.COVER_SOURCES.values()) + (obs_ws.LIVE_TIMING_SOURCE,)
 TRANSITIONS_BUILTIN = (("Cut", "cut_transition", True), ("Fade", "fade_transition", False))
 TRANSITION_KINDS = {name: kind for name, kind, _ in TRANSITIONS_BUILTIN}
 LOG_LIMIT = 5000

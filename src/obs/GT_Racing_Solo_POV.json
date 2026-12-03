@@ -2279,6 +2279,41 @@
         },
         {
             "prev_ver": 536936450,
+            "name": "Live Timing",
+            "uuid": "bbbbbbb9-0000-4000-8000-000000000009",
+            "id": "browser_source",
+            "versioned_id": "browser_source",
+            "settings": {
+                "url": "http://127.0.0.1:8088/live-timing",
+                "width": 1920,
+                "height": 1080,
+                "restart_when_active": false
+            },
+            "mixers": 255,
+            "sync": 0,
+            "flags": 0,
+            "volume": 1.0,
+            "balance": 0.5,
+            "enabled": true,
+            "muted": false,
+            "push-to-mute": false,
+            "push-to-mute-delay": 0,
+            "push-to-talk": false,
+            "push-to-talk-delay": 0,
+            "hotkeys": {
+                "libobs.mute": [],
+                "libobs.unmute": [],
+                "libobs.push-to-mute": [],
+                "libobs.push-to-talk": [],
+                "ObsBrowser.Refresh": []
+            },
+            "deinterlace_mode": 0,
+            "deinterlace_field_order": 0,
+            "monitoring_type": 0,
+            "private_settings": {}
+        },
+        {
+            "prev_ver": 536936450,
             "name": "Solo Capture",
             "uuid": "bbbbbbb4-0000-4000-8000-000000000004",
             "id": "scene",
@@ -2609,7 +2644,7 @@
             "versioned_id": "scene",
             "settings": {
                 "custom_size": false,
-                "id_counter": 56,
+                "id_counter": 57,
                 "items": [
                     {
                         "name": "Solo Capture",
@@ -2625,7 +2660,7 @@
                         "crop_top": 0,
                         "crop_right": 0,
                         "crop_bottom": 0,
-                        "id": 53,
+                        "id": 54,
                         "group_item_backup": false,
                         "pos": {
                             "x": 0.0,
@@ -2758,7 +2793,7 @@
                         "crop_top": 0,
                         "crop_right": 0,
                         "crop_bottom": 0,
-                        "id": 54,
+                        "id": 55,
                         "group_item_backup": false,
                         "pos": {
                             "x": 24.0,
@@ -4170,6 +4205,45 @@
                         "private_settings": {}
                     },
                     {
+                        "name": "Live Timing",
+                        "source_uuid": "bbbbbbb9-0000-4000-8000-000000000009",
+                        "visible": false,
+                        "locked": true,
+                        "rot": 0.0,
+                        "align": 5,
+                        "bounds_type": 2,
+                        "bounds_align": 0,
+                        "bounds_crop": false,
+                        "crop_left": 0,
+                        "crop_top": 0,
+                        "crop_right": 0,
+                        "crop_bottom": 0,
+                        "id": 53,
+                        "group_item_backup": false,
+                        "pos": {
+                            "x": 0.0,
+                            "y": 0.0
+                        },
+                        "scale": {
+                            "x": 1.0,
+                            "y": 1.0
+                        },
+                        "bounds": {
+                            "x": 1920.0,
+                            "y": 1080.0
+                        },
+                        "scale_filter": "disable",
+                        "blend_method": "default",
+                        "blend_type": "normal",
+                        "show_transition": {
+                            "duration": 0
+                        },
+                        "hide_transition": {
+                            "duration": 0
+                        },
+                        "private_settings": {}
+                    },
+                    {
                         "name": "Commentary Mic",
                         "source_uuid": "bbbbbbb6-0000-4000-8000-000000000006",
                         "visible": true,
@@ -4183,7 +4257,7 @@
                         "crop_top": 0,
                         "crop_right": 0,
                         "crop_bottom": 0,
-                        "id": 56,
+                        "id": 57,
                         "group_item_backup": false,
                         "pos": {
                             "x": 0.0,

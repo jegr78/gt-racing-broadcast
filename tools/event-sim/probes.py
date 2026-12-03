@@ -163,9 +163,11 @@ class WebhookProbe(Probe):
 class ObsProbe(Probe):
     """`obs.scene`, `obs.preview`, `obs.streaming`, `obs.recording`, `obs.state` (the
     whole snapshot), `obs.program_feeds` (each visible feed on program with the
-    channel and stint its picture carries), `obs.program_channels` (their names)."""
+    channel and stint its picture carries), `obs.program_channels` (their names),
+    `obs.shown('Stint', 'Live Timing')` (whether a scene's item of that source is visible)."""
     fields = ("scene", "preview", "streaming", "recording", "state", "program_feeds",
               "program_channels")
+    calls = ("shown",)
 
     def __init__(self, sim, stub=None, decode=None):
         self.sim = sim
@@ -191,6 +193,17 @@ class ObsProbe(Probe):
     @property
     def recording(self):
         return self.sim.state.snapshot()["record"]["active"]
+
+    def shown(self, scene, source):
+        """Whether an item of `source` in `scene` is visible; a scene or source the
+        collection lacks is unresolved, so a misspelt name never reads as hidden."""
+        items = self.sim.state.snapshot().get("scenes", {}).get(scene)
+        if items is None:
+            raise Unresolved(f"no scene {scene!r}")
+        mine = [i for i in items if i["source"] == source]
+        if not mine:
+            raise Unresolved(f"scene {scene!r} has no {source!r}")
+        return any(i["enabled"] for i in mine)
 
     def _identity(self, feed):
         """The (code, stint) a feed's picture carries: a real OBS's own picture of the feed

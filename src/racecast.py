@@ -881,9 +881,23 @@ def _write_part_reset(index, mode="race"):
     try:
         os.makedirs(os.path.dirname(path), exist_ok=True)
         with open(path, "w", encoding="utf-8") as fh:
-            json.dump({"index": int(index), "live": False, "mode": mode}, fh)
+            json.dump({"index": int(index), "live": False, "mode": mode, "event_mode": mode}, fh)
     except OSError as exc:
         print("note: could not reset part.json ({}). Continuing.".format(exc))
+
+
+def _write_part_mode(mode):
+    """Record a fresh event's mode in part.json beside a running relay's live pointer,
+    which stays as it is; `event stop` reads `event_mode`, which the relay keeps. Best-effort."""
+    path = _part_path()
+    doc = _read_on_air(path)
+    doc["mode"] = doc["event_mode"] = mode
+    try:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w", encoding="utf-8") as fh:
+            json.dump(doc, fh)
+    except OSError as exc:
+        print("note: could not record the event mode in part.json ({}). Continuing.".format(exc))
 
 
 def _relay_log_path():
@@ -1108,21 +1122,29 @@ OBS_PAGE_PATHS = ("/hud", "/hud/override.css",
                   "/splitscreen", "/splitscreen/override.css",
                   "/splitscreen/hud", "/splitscreen/hud/override.css",
                   "/intermission", "/intermission/override.css",
-                  "/drivers", "/drivers/override.css")
+                  "/drivers", "/drivers/override.css",
+                  "/live-timing")
+# Pages a relay started before an update may not serve yet; the others still refresh.
+NEWER_OBS_PAGE_PATHS = ("/live-timing",)
 
 
 def _fetch_relay_page(path):
     return http_util.get_bytes(f"http://127.0.0.1:{_relay_port()}{path}", timeout=3)
 
 
-def relay_serves_pages(fetch=None, paths=OBS_PAGE_PATHS):
-    """True when the relay answers every OBS page (False: relay down, --no-hud)."""
+def relay_serves_pages(fetch=None, paths=OBS_PAGE_PATHS, failed=None, newer=NEWER_OBS_PAGE_PATHS):
+    """True when the relay answers every OBS page outside `newer` (False: relay down,
+    --no-hud); each path it did not answer, up to the first outside `newer`, is
+    appended to `failed`."""
     fetch = fetch or _fetch_relay_page
     for path in paths:
         try:
             fetch(path)
         except Exception:
-            return False
+            if failed is not None:
+                failed.append(path)
+            if path not in newer:
+                return False
     return True
 
 
@@ -3249,12 +3271,15 @@ def _refresh_obs_pages(wait=0):
     if not wait_for(_relay_http_ok, wait):
         print(f"obs: page refresh skipped. Relay not responding on port {_relay_port()}.")
         return
-    if not relay_serves_pages():
-        print("obs: page refresh skipped. Could not read /hud from the relay.")
+    failed = []
+    if not relay_serves_pages(failed=failed):
+        print(f"obs: page refresh skipped. Could not read {failed[-1] if failed else 'the OBS pages'} from the relay.")
         return
+    for path in failed:
+        print(f"obs: {path} not refreshed. The relay does not serve it; restart the relay after an update.")
     try:
         import obs_ws
-        names, note = obs_ws.refresh_browser_inputs(needle=f"127.0.0.1:{_relay_port()}")
+        names, note = obs_ws.refresh_browser_inputs(needle=f"127.0.0.1:{_relay_port()}", skip_paths=tuple(failed))
         if note:
             print(f"obs: page refresh skipped. {note}")
             return
@@ -6533,11 +6558,36 @@ def _start_driver_invite(fresh, path=None, race_data=True):
         timing_link.create(timing)
 
 
-def _relay_new_event():
-    """Ask the running relay to drop the last event's race data and start a new
-    recording; returns what the output line says about it."""
+def _stopping_event_mode(alive):
+    """The mode of the event being stopped: the one event start recorded in part.json,
+    else (a part.json from before `event_mode`) the live relay's, else part.json's
+    `mode`; None when none says."""
+    doc = _read_on_air(_part_path())
+    if doc.get("event_mode") in ("race", "qualifying"):
+        return doc["event_mode"]
+    mode = _relay_schedule_mode() if alive else None
+    if mode is None:
+        mode = doc.get("mode") if doc.get("mode") in ("race", "qualifying") else None
+    return mode
+
+
+def _clear_qualifying_result():
+    """Drop the last qualifying result, so no later race takes its grid from it."""
+    import qualifying_result
+    runtime = os.path.dirname(os.path.abspath(_driver_invite_path()))
     try:
-        reply = _relay_post_json(f"http://127.0.0.1:{_relay_port()}/drivers/race/new-event", {})
+        qualifying_result.clear(qualifying_result.path_in(runtime))
+    except OSError as exc:
+        print(f"qualifying result: not removed ({exc}).")
+
+
+def _relay_new_event(qualifying=False):
+    """Ask the running relay to drop the last event's race data and start a new
+    recording, for a new `qualifying` event also the qualifying result; returns what
+    the output line says about it."""
+    try:
+        reply = _relay_post_json(f"http://127.0.0.1:{_relay_port()}/drivers/race/new-event",
+                                 {"qualifying": True} if qualifying else {})
         if reply.get("ok"):
             return "race data cleared and a new race recording"
         note = reply.get("error") or "refused"
@@ -7635,8 +7685,12 @@ def event_start(rest, _autojoin=True, _new_session=True):
             print("event: nothing recorded to resume: the unset stint or Part starts at 1.")
     if fresh and not relay_was_running:
         _clear_on_air_record()
+    if fresh and mode == "qualifying":
+        _clear_qualifying_result()
     if not relay_was_running:   # a running relay owns the live pointer
         _write_part_reset(part, mode)
+    elif fresh:
+        _write_part_mode(mode)
     try:
         # Start event again on a running event (OBS or Companion back up) keeps the
         # drivers' codes; only a new event gets a new link.
@@ -7648,7 +7702,7 @@ def event_start(rest, _autojoin=True, _new_session=True):
             print("event: new event: new driver codes and timing link.")
         elif fresh:
             print("event: relay already running: new event: new driver codes and timing link, "
-                  + _relay_new_event() + ", a new report window starts here.")
+                  + _relay_new_event(mode == "qualifying") + ", a new report window starts here.")
         elif _new_session:
             print("event: mid-event start: driver codes and timing link kept.")
     except OSError as exc:
@@ -7750,7 +7804,8 @@ def event_stop(rest):
     now would resolve NO commentator names and drop the qualifying marker (both need
     the live relay), overwriting/re-sending a strictly worse report. So a stop with no
     live relay only ends the driver invite, the drivers' requests and the public timing
-    link, and nudges the relay's timing host. The good report stands."""
+    link, clears a race event's qualifying result (the mode from part.json) and nudges
+    the relay's timing host. The good report stands."""
     if _relay_is_alive():
         _refuse_live_relay_in_simulation()
     try:
@@ -7759,11 +7814,15 @@ def event_stop(rest):
         print(f"event files: not all removed ({exc}).")
     _nudge_relay_timing_host()         # the timing host's room ends with it
     if not _relay_is_alive():
+        if _stopping_event_mode(False) == "race":
+            _clear_qualifying_result()
         print("Event already stopped: nothing to do "
               "(the last-part auto-stop already ran the report + teardown; the "
               "existing report stands). Stop any lingering app with `racecast "
               "companion stop` / `racecast relay stop`.")
         return
+    if _stopping_event_mode(True) == "race":   # read while the relay runs, like the report title
+        _clear_qualifying_result()
     if "--no-report" not in rest:
         try:
             r = _build_report_file()

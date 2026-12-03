@@ -17,6 +17,9 @@ _INVITE_DIR = tempfile.mkdtemp(prefix="racecast-invite-")
 m._driver_invite_path = lambda: os.path.join(_INVITE_DIR, "driver-invite.json")
 # Nor read the mode stamp of a relay that runs on this machine.
 m._running_relay_run_mode = lambda: ""
+# Nor ask a relay on this machine for its schedule mode.
+m._relay_schedule_mode = lambda: None
+import qualifying_result as qr  # noqa: E402
 
 
 def t_frozen_child_env_moves_the_extraction_dir_out_of_os_temp():
@@ -3128,6 +3131,9 @@ def t_relay_serves_pages_false_when_any_fetch_fails():
             if path == broken:
                 raise OSError("connection refused")
             return b"x"
+        failed = []
+        assert m.relay_serves_pages(fetch=fetch, failed=failed) is False and failed == [broken], \
+            f"the failing path is reported: {failed}"
         assert m.relay_serves_pages(fetch=fetch) is False, f"{broken} down must report False"
 
 
@@ -3136,12 +3142,12 @@ def t_refresh_obs_pages_reloads_even_when_pages_are_unchanged():
     # page bytes must not skip the reload (#681).
     reloads = []
     fake_ws = type(sys)("obs_ws")
-    fake_ws.refresh_browser_inputs = lambda needle: (reloads.append(needle) or ["HUD Overlay"], "")
+    fake_ws.refresh_browser_inputs = lambda needle, skip_paths=(): (reloads.append(needle) or ["HUD Overlay"], "")
     fake_ws.set_feed_close_when_inactive = lambda names, on: ""
     saved = (m._relay_http_ok, m.relay_serves_pages, m._sync_pov_transform,
              sys.modules.get("obs_ws"))
     m._relay_http_ok = lambda: True
-    m.relay_serves_pages = lambda: True
+    m.relay_serves_pages = lambda **_kw: True
     m._sync_pov_transform = lambda: None
     sys.modules["obs_ws"] = fake_ws
     try:
@@ -3157,11 +3163,52 @@ def t_refresh_obs_pages_reloads_even_when_pages_are_unchanged():
     assert len(reloads) == 2, f"both starts must reload OBS, got {len(reloads)}"
 
 
+def t_relay_serves_pages_true_without_a_page_an_older_relay_lacks():
+    def fetch(path):
+        if path == "/live-timing":
+            raise OSError("HTTP Error 404")
+        return b"x"
+    failed = []
+    assert m.relay_serves_pages(fetch=fetch, failed=failed) is True and failed == ["/live-timing"], failed
+
+
+def t_refresh_obs_pages_refreshes_what_the_relay_serves_and_names_the_rest():
+    pressed = []
+    fake_ws = type(sys)("obs_ws")
+    fake_ws.refresh_browser_inputs = lambda needle, skip_paths=(): (pressed.append(tuple(skip_paths))
+                                                                     or ["HUD Overlay"], "")
+    fake_ws.set_feed_close_when_inactive = lambda names, on: ""
+    saved = (m._relay_http_ok, m._fetch_relay_page, m._sync_pov_transform, m._sync_scene_layouts,
+             sys.modules.get("obs_ws"))
+
+    def fetch(path):
+        if path == "/live-timing":
+            raise OSError("HTTP Error 404")
+        return b"x"
+    m._relay_http_ok, m._fetch_relay_page = (lambda: True), fetch
+    m._sync_pov_transform = lambda: None
+    m._sync_scene_layouts = lambda page="intermission", **kw: {}
+    sys.modules["obs_ws"] = fake_ws
+    out = io.StringIO()
+    try:
+        with contextlib.redirect_stdout(out):
+            m._refresh_obs_pages()
+    finally:
+        m._relay_http_ok, m._fetch_relay_page, m._sync_pov_transform, m._sync_scene_layouts = saved[:4]
+        if saved[4] is None:
+            sys.modules.pop("obs_ws", None)
+        else:
+            sys.modules["obs_ws"] = saved[4]
+    assert pressed == [("/live-timing",)], f"the other pages refresh, the missing one is left out: {pressed}"
+    assert "/live-timing" in out.getvalue() and "refreshed browser sources HUD Overlay" in out.getvalue(), \
+        out.getvalue()
+
+
 def t_refresh_obs_pages_reports_scene_layout_sync_warnings():
     # The automatic scene-layout sync must not fail silently: its warnings are
     # printed like the POV box sync's, in ASCII for the cp1252 producer console.
     fake_ws = type(sys)("obs_ws")
-    fake_ws.refresh_browser_inputs = lambda needle: (["HUD Overlay"], "")
+    fake_ws.refresh_browser_inputs = lambda needle, skip_paths=(): (["HUD Overlay"], "")
     fake_ws.set_feed_close_when_inactive = lambda names, on: ""
 
     def sync(page="intermission", **kw):
@@ -3170,7 +3217,7 @@ def t_refresh_obs_pages_reports_scene_layout_sync_warnings():
     saved = (m._relay_http_ok, m.relay_serves_pages, m._sync_pov_transform,
              m._sync_scene_layouts, sys.modules.get("obs_ws"))
     m._relay_http_ok = lambda: True
-    m.relay_serves_pages = lambda: True
+    m.relay_serves_pages = lambda **_kw: True
     m._sync_pov_transform = lambda: None
     m._sync_scene_layouts = sync
     sys.modules["obs_ws"] = fake_ws
@@ -3620,6 +3667,169 @@ def t_event_start_pushes_live_telemetry_record_only_when_relay_already_running()
         "a foreign-profile relay (e.g. mid `profile use --force`) must not get this profile's state pushed into it"
 
 
+
+def _start_until_relay(args, runtime):
+    """event_start(args) on a fresh event with no relay running, up to relay_start."""
+    class _Reached(Exception):
+        pass
+    ev = m._event_modules()[0]
+    saved = (m._event_gate_results, m._tailscale_connect, ev.app_running, m._runtime_dir,
+             m.relay_start, m._wait_for_obs_ready, m._driver_invite_path)
+    restore = _stub_relay_signals((), None, False, "", "demo")
+    m._driver_invite_path = lambda: os.path.join(runtime, "driver-invite.json")
+    m._event_gate_results = lambda e, p: []
+    m._tailscale_connect = lambda e: "ok"
+    ev.app_running = lambda app, platform=None: True
+    m._runtime_dir = lambda: runtime
+    m._wait_for_obs_ready = lambda timeout=0, early=False: False
+    started = []
+
+    def _reach(rest):
+        started.append(os.path.exists(qr.path_in(runtime)))
+        raise _Reached()
+    m.relay_start = _reach
+    try:
+        with contextlib.redirect_stdout(io.StringIO()):
+            m.event_start(args)
+    except _Reached:
+        return started[0]
+    finally:
+        restore()
+        (m._event_gate_results, m._tailscale_connect, ev.app_running, m._runtime_dir,
+         m.relay_start, m._wait_for_obs_ready, m._driver_invite_path) = saved
+    raise AssertionError("expected to reach relay_start")
+
+
+QUALI_ROWS = [{"entry": "A", "best_ms": 90500}]
+
+
+def t_a_fresh_qualifying_event_clears_the_result():
+    with tempfile.TemporaryDirectory() as runtime:
+        written = qr.write(qr.path_in(runtime), "6e378b", "Q", QUALI_ROWS)
+        assert written
+        assert _start_until_relay(["--qualifying"], runtime) is False, \
+            "a new qualifying event starts without the last one's result, before the relay starts"
+        assert not os.path.exists(qr.path_in(runtime))
+
+
+def t_a_fresh_race_event_keeps_the_qualifying_result():
+    with tempfile.TemporaryDirectory() as runtime:
+        written = qr.write(qr.path_in(runtime), "6e378b", "Q", QUALI_ROWS)
+        assert written
+        assert _start_until_relay([], runtime) is True, "the race event sets its grid from it"
+
+
+def _stop_with_mode(mode, runtime, alive=True, stored=None):
+    """event_stop with the relay answering `mode`; `stored` is the mode event start put in part.json."""
+    saved = (m.relay_stop, m.companion_stop, m.streams_stop, m._streams_static_dir,
+             m._relay_is_alive, m._nudge_relay_timing_host, m._wait_timing_host_end,
+             m._discord_autoleave, m._driver_invite_path, m._relay_schedule_mode, m._runtime_dir)
+    asked = []
+    if stored:
+        with open(os.path.join(runtime, "part.json"), "w", encoding="utf-8") as fh:
+            json.dump({"index": 1, "live": False, "mode": stored}, fh)
+    try:
+        m._runtime_dir = lambda: runtime
+        m._driver_invite_path = lambda: os.path.join(runtime, "driver-invite.json")
+        m._relay_schedule_mode = lambda: mode
+        m._nudge_relay_timing_host = lambda: None
+        m._wait_timing_host_end = lambda: None
+        m.relay_stop = lambda a: asked.append(os.path.exists(qr.path_in(runtime)))
+        m.companion_stop = lambda a: None
+        m.streams_stop = lambda a: None
+        m._streams_static_dir = lambda: "/nonexistent-streams-dir"
+        m._relay_is_alive = lambda: alive
+        m._discord_autoleave = lambda: None
+        with contextlib.redirect_stdout(io.StringIO()):
+            m.event_stop(["--no-report"])
+    finally:
+        (m.relay_stop, m.companion_stop, m.streams_stop, m._streams_static_dir,
+         m._relay_is_alive, m._nudge_relay_timing_host, m._wait_timing_host_end,
+         m._discord_autoleave, m._driver_invite_path, m._relay_schedule_mode, m._runtime_dir) = saved
+    return asked
+
+
+def t_a_race_stop_without_the_relays_answer_clears_by_the_event_start_mode():
+    for alive, mode in ((False, None), (True, None)):
+        for stored, kept in (("race", False), ("qualifying", True), (None, True)):
+            with tempfile.TemporaryDirectory() as runtime:
+                written = qr.write(qr.path_in(runtime), "6e378b", "Q", QUALI_ROWS)
+                assert written
+                _stop_with_mode(mode, runtime, alive=alive, stored=stored)
+                got = os.path.exists(qr.path_in(runtime))
+                assert got == kept, f"relay alive={alive}, part.json mode {stored}: kept={got}"
+    with tempfile.TemporaryDirectory() as runtime:
+        written = qr.write(qr.path_in(runtime), "6e378b", "Q", QUALI_ROWS)
+        assert written
+        _stop_with_mode("qualifying", runtime, stored="race")
+        assert os.path.exists(qr.path_in(runtime)), "the live relay's answer wins over part.json"
+
+
+def t_a_qualifying_event_keeps_its_result_after_the_relay_switched_to_race():
+    spec = importlib.util.spec_from_file_location(
+        "feeds_event_mode", os.path.join(ROOT, "src", "relay", "racecast-feeds.py"))
+    feeds = importlib.util.module_from_spec(spec); spec.loader.exec_module(feeds)
+    for alive in (True, False):
+        with tempfile.TemporaryDirectory() as runtime:
+            written = qr.write(qr.path_in(runtime), "6e378b", "Q", QUALI_ROWS)
+            assert written
+            saved = m._runtime_dir
+            m._runtime_dir = lambda r=runtime: r
+            try:
+                m._write_part_reset(1, "qualifying")
+            finally:
+                m._runtime_dir = saved
+            parts = feeds.PartStore(os.path.join(runtime, "part.json"), mode=lambda: "race")
+            parts.reset()                  # the Director Panel's switch to race mode
+            parts.mark_live(1)
+            _stop_with_mode("race", runtime, alive=alive)
+            assert os.path.exists(qr.path_in(runtime)), \
+                f"relay alive={alive}: the event started in qualifying, its result stays for the race"
+
+
+def t_a_fresh_event_beside_a_running_relay_records_its_mode():
+    with tempfile.TemporaryDirectory() as runtime:
+        saved = m._runtime_dir
+        m._runtime_dir = lambda: runtime
+        try:
+            with open(m._part_path(), "w", encoding="utf-8") as fh:
+                json.dump({"index": 3, "live": True, "mode": "race"}, fh)
+            m._write_part_mode("qualifying")
+            with open(m._part_path(), encoding="utf-8") as fh:
+                doc = json.load(fh)
+        finally:
+            m._runtime_dir = saved
+    assert doc == {"index": 3, "live": True, "mode": "qualifying", "event_mode": "qualifying"}, doc
+
+
+def t_a_qualifying_start_asks_the_running_relay_to_clear_the_result():
+    saved = m._relay_post_json
+    sent = []
+    try:
+        m._relay_post_json = lambda url, payload, timeout=3: sent.append(payload) or {"ok": True}
+        m._relay_new_event(qualifying=True)
+        m._relay_new_event()
+    finally:
+        m._relay_post_json = saved
+    assert sent == [{"qualifying": True}, {}], sent
+
+
+def t_a_race_event_stop_clears_the_qualifying_result():
+    with tempfile.TemporaryDirectory() as runtime:
+        written = qr.write(qr.path_in(runtime), "6e378b", "Q", QUALI_ROWS)
+        assert written
+        assert _stop_with_mode("race", runtime) == [False], "the race used it: the next race qualifies anew"
+
+
+def t_a_qualifying_event_stop_keeps_the_result():
+    for mode in ("qualifying", None):
+        with tempfile.TemporaryDirectory() as runtime:
+            written = qr.write(qr.path_in(runtime), "6e378b", "Q", QUALI_ROWS)
+            assert written
+            _stop_with_mode(mode, runtime)
+            assert qr.read(qr.path_in(runtime)) is not None, \
+                f"a stop in mode {mode} keeps the result for the race event"
+
 def _relay_status(mode, part_live=False, streaming=False):
     return {"mode": mode, "part_live": part_live,
             "obs": {"reachable": True, "stream_active": streaming}}
@@ -3737,6 +3947,51 @@ def t_event_start_aligns_a_running_relay_with_the_requested_mode():
     assert _drive([]) == ["race"]
     assert all(u.endswith("/drivers/race/new-event") for u in urls), f"only the stubbed new-event call: {urls}"
 
+
+
+def t_a_start_on_a_running_relay_records_its_mode_for_a_dead_relay_stop():
+    class _Reached(Exception):
+        pass
+    ev = m._event_modules()[0]
+    saved = (m._event_gate_results, m._tailscale_connect, ev.app_running, m._runtime_dir,
+             m._sync_live_telemetry_record, m.relay_start, m._wait_for_obs_ready,
+             m._driver_invite_path, m._align_running_relay_mode, m._relay_post_json)
+    restore = _stub_relay_signals((4242,), 4242, True, "demo", "demo")
+    with tempfile.TemporaryDirectory() as tmp:
+        with open(os.path.join(tmp, "part.json"), "w", encoding="utf-8") as fh:
+            json.dump({"index": 3, "live": True, "mode": "race"}, fh)     # the last event's race
+        try:
+            m._driver_invite_path = lambda: os.path.join(tmp, "driver-invite.json")
+            m._event_gate_results = lambda e, p: []
+            m._tailscale_connect = lambda e: "ok"
+            ev.app_running = lambda app, platform=None: True
+            m._runtime_dir = lambda: tmp
+            m._sync_live_telemetry_record = lambda: None
+            m._wait_for_obs_ready = lambda timeout=0, early=False: False
+            m.relay_start = lambda _rest: None
+            m._relay_post_json = lambda *a, **k: {"ok": True}
+
+            def _align(mode, **kw):
+                raise _Reached()
+            m._align_running_relay_mode = _align
+            try:
+                with contextlib.redirect_stdout(io.StringIO()):
+                    m.event_start(["--qualifying"])
+            except _Reached:
+                pass  # stopped at the mode alignment, after part.json
+        finally:
+            restore()
+            (m._event_gate_results, m._tailscale_connect, ev.app_running, m._runtime_dir,
+             m._sync_live_telemetry_record, m.relay_start, m._wait_for_obs_ready,
+             m._driver_invite_path, m._align_running_relay_mode, m._relay_post_json) = saved
+        with open(os.path.join(tmp, "part.json"), encoding="utf-8") as fh:
+            part = json.load(fh)
+        assert part == {"index": 3, "live": True, "mode": "qualifying", "event_mode": "qualifying"}, \
+            f"only the mode changes, the running relay keeps its live pointer: {part}"
+        written = qr.write(qr.path_in(tmp), "6e378b", "Q", QUALI_ROWS)
+        assert written
+        _stop_with_mode(None, tmp, alive=False)
+        assert os.path.exists(qr.path_in(tmp)), "a dead relay's qualifying stop keeps the result"
 
 def t_event_start_and_stop_drive_the_invite():
     class _Reached(Exception):
@@ -3885,7 +4140,7 @@ def t_event_start_and_stop_drive_the_invite():
     args, state, out = [], [], io.StringIO()
     _start([], running=False, seed=_broadcast(60), out=out, relay_args=args, after=_files)
     assert args == [["--stint", "5"]], f"a continuation resumes the stint on air: {args}"
-    assert state[0][0] == {"index": 2, "live": False, "mode": "race"}, \
+    assert state[0][0] == {"index": 2, "live": False, "mode": "race", "event_mode": "race"}, \
         f"a continuation keeps the Part: {state}"
     assert "resuming stint 5, Part 2" in out.getvalue(), out.getvalue()
     args, state = [], []
@@ -3906,12 +4161,12 @@ def t_event_start_and_stop_drive_the_invite():
     args, state = [], []
     _start([], running=False, seed=_broadcast(13 * 3600), relay_args=args, after=_files)
     assert args == [[]], f"a new event starts at stint 1: {args}"
-    assert state[0] == ({"index": 1, "live": False, "mode": "race"}, None), \
+    assert state[0] == ({"index": 1, "live": False, "mode": "race", "event_mode": "race"}, None), \
         f"a new event resets the Part and drops the last stint record: {state}"
     args, state = [], []
     _start(["--qualifying"], running=False, seed=_broadcast(60), relay_args=args, after=_files)
     assert args == [["--qualifying"]], f"the race stint is not forced onto qualifying: {args}"
-    assert state[0][0] == {"index": 1, "live": False, "mode": "qualifying"}, \
+    assert state[0][0] == {"index": 1, "live": False, "mode": "qualifying", "event_mode": "qualifying"}, \
         f"a race Part is not resumed in qualifying: {state}"
     state = []
     _start(["--qualifying"], running=False, seed=_broadcast(60, part=3, mode="qualifying"),
@@ -3919,7 +4174,7 @@ def t_event_start_and_stop_drive_the_invite():
     assert state[0][0]["index"] == 3, f"a qualifying Part resumes in qualifying: {state}"
     state = []
     _start([], running=False, seed=_broadcast(60, part=3, mode="qualifying"), after=_files)
-    assert state[0][0] == {"index": 1, "live": False, "mode": "race"}, \
+    assert state[0][0] == {"index": 1, "live": False, "mode": "race", "event_mode": "race"}, \
         f"a qualifying Part is not resumed in the race: {state}"
 
 
@@ -4842,7 +5097,8 @@ def t_obs_page_paths_include_overrides():
                                 "/splitscreen", "/splitscreen/override.css",
                                 "/splitscreen/hud", "/splitscreen/hud/override.css",
                                 "/intermission", "/intermission/override.css",
-                                "/drivers", "/drivers/override.css")
+                                "/drivers", "/drivers/override.css",
+                                "/live-timing")
 
 
 def t_obs_page_paths_relay_mirror_in_sync():
@@ -6957,10 +7213,10 @@ def t_write_part_reset_writes_file():
     try:
         m._write_part_reset(2)
         with open(m._part_path(), encoding="utf-8") as fh:
-            assert json.load(fh) == {"index": 2, "live": False, "mode": "race"}
+            assert json.load(fh) == {"index": 2, "live": False, "mode": "race", "event_mode": "race"}
         m._write_part_reset(1, "qualifying")
         with open(m._part_path(), encoding="utf-8") as fh:
-            assert json.load(fh) == {"index": 1, "live": False, "mode": "qualifying"}
+            assert json.load(fh) == {"index": 1, "live": False, "mode": "qualifying", "event_mode": "qualifying"}
     finally:
         m._runtime_dir = orig
 
