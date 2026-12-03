@@ -262,8 +262,9 @@ class DriversRole(Role):
 
     def act_restart_lobby(self, args):
         """After a lobby crash the host opens the restart lobby of `stint`: the cars line up
-        in the order of `order`, the rows of a race reading from before the crash. A retired
-        team does not come back. `start` drives them; each boxes at the end of lap 1."""
+        in the order of `order`, the rows of a race reading from before the crash. A team with
+        a DC comes back, a retired team does not. `start` drives them; each boxes at the end
+        of lap 1."""
         stint, rows = args.get("stint"), args.get("order")
         if type(stint) is not int or stint < 1:
             raise StepError("restart_lobby needs args.stint, counted from 1")
