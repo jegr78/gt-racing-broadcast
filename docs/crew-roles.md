@@ -41,9 +41,15 @@ Control Center. Often also the stream director, but not necessarily.
 ## Red flag and restart
 
 A red flag is a lobby crash: every sender stops. The host opens a new lobby with
-the grid of before the red flag and starts the race. Every car drives lap 1 back
-into the box, never a car waiting in the box at lap 0. Race Control sets the
-restart lobby's lap count by hand and releases the cars by the league rule.
+the grid of before the red flag and starts the race. How the race goes on from there
+is specific to the league and the event.
+
+In an endurance race every car drives lap 1 back into the box, never a car waiting
+in the box at lap 0. Race Control sets the restart lobby's lap count by hand and
+releases the cars by the league rule.
+
+A single-lobby race can restart differently, for example as a new start of the race
+or with a manual formation lap. Ask the team before modelling one.
 
 Only teams that had a DC and are not retired come back in the restart lobby. A
 retired team never returns.
