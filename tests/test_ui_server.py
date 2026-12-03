@@ -2,8 +2,12 @@
 """Stdlib checks for the Control Center HTTP server, run against a real server on
 an ephemeral port so CI needs no fixed port.
 Run: python3 tests/test_ui_server.py"""
-import json, os, re, shutil, subprocess, sys, tempfile, threading, time, urllib.error, urllib.parse, urllib.request
+import atexit, json, os, re, shutil, subprocess, sys, tempfile, threading, time, urllib.error, urllib.parse, urllib.request
 from unittest import mock
+
+# Every temp file and directory of this run lands under one root that goes at exit.
+tempfile.tempdir = os.path.realpath(tempfile.mkdtemp(prefix="test-ui-server-"))
+atexit.register(shutil.rmtree, tempfile.tempdir, True)
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
