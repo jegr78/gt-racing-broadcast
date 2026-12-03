@@ -373,7 +373,7 @@ class _PngAnswer:
 
 
 def t_an_http_service_gets_its_graphic_over_http_only():
-    cfg, problem = ls.settings("http://league.example/racecast", KEY)
+    cfg, problem = ls.settings("http://league.example:8080/racecast", KEY)
     assert cfg is not None, problem
     asked = []
 
@@ -383,11 +383,11 @@ def t_an_http_service_gets_its_graphic_over_http_only():
 
     with tempfile.TemporaryDirectory() as d:
         dest = os.path.join(d, "g.png")
-        assert lr.fetch_graphic(cfg, "http://league.example/g/1.png", dest, opener=opener) == dest
-        assert [u for u, _ in asked] == ["http://league.example/g/1.png"], asked
+        assert lr.fetch_graphic(cfg, "http://league.example:8080/g/1.png", dest, opener=opener) == dest
+        assert [u for u, _ in asked] == ["http://league.example:8080/g/1.png"], asked
         assert asked[0][1]["allow_redirects"] is False, "no redirect is followed over http either"
-        for other in ("https://league.example/g/1.png", "http://league.example:8080/g/1.png",
-                      "http://evil.example/g/1.png"):
+        for other in ("https://league.example:8080/g/1.png", "http://league.example/g/1.png",
+                      "http://evil.example:8080/g/1.png"):
             try:
                 lr.fetch_graphic(cfg, other, dest, opener=opener)
                 refused = False

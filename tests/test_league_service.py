@@ -187,6 +187,9 @@ def t_result_status_keeps_the_graphic_only_on_the_service_host():
                   "http://other.example/r/1.png"):
         s = ls.parse_result_status({"v": 1, "status": "stored", "graphic_url": other}, plain)
         assert s["graphic_url"] is None, f"{other} is not the http service's own scheme, host and port"
+    s = ls.parse_result_status({"v": 1, "status": "stored", "graphic_url": "https://league.example:8080/g.png"},
+                               "http://league.example:8080/racecast")
+    assert s["graphic_url"] is None, "the same host and port over https is another origin"
     assert ls.parse_result_status({"v": 1, "status": "stored", "message": "m" * 201}, url) is None, \
         "a status with an over-long message does not parse"
     assert ls.parse_result_status({"v": 1, "status": "done"}, url) is None
