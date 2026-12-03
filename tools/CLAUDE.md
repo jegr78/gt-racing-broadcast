@@ -1127,8 +1127,19 @@ Spec: `docs/superpowers/specs/2026-11-24-event-walkthrough-video-design.md`.
 
 ```bash
 python3 tools/event-sim/event_sim.py --scenario full --record DIR --obs real --out OUT
+python3 tools/film-contact-sheet.py DIR [--out DIR2] [--workers N]   # look before the render
 python3 tools/build-event-video.py DIR [--music TRACK]... [--workers N] [--from T] [--to T]
 ```
+
+- Contact sheet: before the render, `film-contact-sheet.py` (logic in
+  `event-video/contact_sheet.py`) writes `contact-sheet.html` and its JPEG frames (640 px
+  wide) into the render's output dir. For each captioned step it shows one frame of the
+  program recording and one of each view in the step's `focus` (else the step's role) at the
+  step's `end`, with its chapter, caption, id, time and status; a step that did not pass has a red
+  border. A view's frame is its recording at that engine time less the recording's `start`,
+  the time base `film_plan.py` uses. One ffmpeg seek per distinct frame (`-ss` before `-i`,
+  four at a time), so `full` takes a minute or two, not the render's hour. Exit 1 when a
+  frame could not be made. `build-event-video.py` prints the command before it renders.
 
 - Machine: recording runs on the maintainer Mac (Apple M3, 8 cores, 16 GB). The Linux box
   broke the CPU, task and memory limits of the local E2E unit in gate G4. Record mode
