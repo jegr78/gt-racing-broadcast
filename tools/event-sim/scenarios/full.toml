@@ -639,7 +639,7 @@ timeout = "10s"
 caption = "The director sets the race timer to the race length"
 focus = ["director", "program"]
 
-# The qualifying of the day before set the starting grid; the swap takes two adjacent cars of it.
+# The qualifying of the day before set the starting grid; the lobby host sets it in GT7.
 [[step]]
 id = "grid_quali"
 at = "after:timer_set"
@@ -650,21 +650,8 @@ expect = ["race.grid.source == 'qualifying'", "len(race.grid.order) == 14"]
 timeout = "30s"
 
 [[step]]
-id = "grid_swap"
-at = "after:grid_quali"
-role = "race_control"
-do = "grid_swap"
-args = { a = "${grid_quali.grid.order.1}", b = "${grid_quali.grid.order.2}" }
-expect = ["race.grid.source == 'hand'",
-          "race.grid.order[1] == result('grid_quali').grid.order[2]",
-          "race.grid.order[2] == result('grid_quali').grid.order[1]"]
-timeout = "15s"
-caption = "Race Control swaps two cars on the starting grid"
-focus = ["race_control"]
-
-[[step]]
 id = "grid_on_air"
-at = "after:grid_swap"
+at = "after:grid_quali"
 role = "director"
 do = "live_timing"
 args = { on = true }
@@ -695,7 +682,7 @@ at = "after:grid_page+3s"
 role = "api"
 do = "get"
 args = { path = "/drivers/race" }
-expect = ["race.grid.source == 'hand'", "obs.shown('Stint', 'Live Timing')"]
+expect = ["race.grid.source == 'qualifying'", "obs.shown('Stint', 'Live Timing')"]
 shot = { name = "live-timing-grid-1", role = "page:live-timing" }
 
 [[step]]
@@ -720,7 +707,7 @@ id = "race_start"
 at = "after:grid_off_air+3s"
 role = "race_control"
 do = "race_start"
-expect = ["race.start_armed", "race.grid.source == 'hand'"]
+expect = ["race.start_armed", "race.grid.source == 'qualifying'"]
 timeout = "15s"
 caption = "Race Control presses Race start with the cars on the grid"
 focus = ["race_control", "program"]

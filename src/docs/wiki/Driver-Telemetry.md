@@ -544,25 +544,20 @@ While the race waits for its start, the tower, the public timing page, the desks
 - **The grid** takes the timed cars of the race's layout in qualifying order, then
   every other roster entry in roster order. Without a qualifying result on that layout
   the grid is the roster order. A car retired before the start keeps its grid place.
-- **Hand order.** The **Starting grid** box in the Race area of both desks lists the
-  grid with each car's qualifying time and a pill for its source: `Qualifying`, `Hand
-  order` or `No qualifying`. Race Control or the director picks two cars and confirms
-  **Swap** to exchange their places; the swap is audited. A swap sent after the other
-  desk changed the grid is refused with "Grid changed by someone else". The hand order
-  stays through a relay restart and a race reset, also Race start, and a new event drops
-  it. It needs a picked layout and is refused in qualifying mode. Under a red flag
-  before the start the box is read-only, as the [restart order](#red-flag-rejoin-and-corrections)
+- **On the desks.** The **Starting grid** box in the Race area of both desks lists the
+  grid with each car's qualifying time and a pill for its source: `Qualifying` or `No
+  qualifying`. The lobby host sets the grid in GT7, so the desks only show it. Under a
+  red flag before the start the [restart order](#red-flag-rejoin-and-corrections)
   applies.
-- **Once the race counts** the grid is over: the order follows the race, the box hides
-  and the hand order is refused. A relay restart mid-race keeps it that way, until a
-  race reset, Race start or a new event.
+- **Once the race counts** the grid is over: the order follows the race and the box
+  hides. A relay restart mid-race keeps it that way, until a race reset, Race start or
+  a new event.
 - **Qualifying times on the grid.** While the grid shows, the desks' box, the live
   timing table and the public timing page show each car's qualifying time; the tower
   shows the grid order without times. The public page then reads `Starting grid` and
   adds a `Quali` column; a [timing host](#hosted-live-timing-optional) deployed before
   this shows the column only after a redeploy. The live timing table's gap reads `Pole`
-  for the fastest qualifying time and counts the others from it, so a hand order never
-  moves `Pole`. Under a red flag the times hide like the gaps.
+  for the fastest qualifying time and counts the others from it. Under a red flag the times hide like the gaps.
 
 ### Classes
 

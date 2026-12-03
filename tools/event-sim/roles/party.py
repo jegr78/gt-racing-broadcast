@@ -735,7 +735,7 @@ class RaceControlRole(LiveColumn, Surface):
     `show_standings` (entry), `final_lap`, `finish`, `red_flag`, `release`, `retire` (entry), `rejoin` (entry),
     `estimate` (entry, ref, seconds, ahead), `correction` (entry, metres, pits, reason),
     `set_time` and `add_lap` (entry, time; qualifying), `note` (text, target), `confirm_dc`
-    (entry), `class_laps` (class, stint, laps), `grid_swap` (a, b), `view` (area), `fit`. An
+    (entry), `class_laps` (class, stint, laps), `view` (area), `fit`. An
     action first opens the desk area that holds its controls; the race controls stay in
     the live column."""
     kind = "race_control"
@@ -905,18 +905,6 @@ class RaceControlRole(LiveColumn, Surface):
         """Race start in the Race area, pressed with the cars on the grid."""
         self.area("race")
         return self._press(DESK["race_start"], "/drivers/race/start", "Race start armed", armed=True)
-
-    def act_grid_swap(self, args):
-        """Swap cars `a` and `b` on the starting grid in the Race area; Swap is armed."""
-        a, b = str(args.get("a") or ""), str(args.get("b") or "")
-        if not a or not b:
-            raise StepError("grid_swap needs args.a and args.b")
-        self.area("race")
-        self.choose(self.sel("select", label=DESK["grid_first"]), "First car on the grid", value=a)
-        self.choose(self.sel("select", label=DESK["grid_second"]), "Second car on the grid", value=b)
-        out = self._press(DESK["grid_swap"], "/drivers/race/grid-order", f"{a} and {b} swapped on the grid",
-                          armed=True, key="grid_button")
-        return {"a": a, "b": b, **out}
 
     def act_show_standings(self, args):
         """Show standings of `entry`'s disconnect event: the desk opens the frozen standings

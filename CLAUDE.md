@@ -260,7 +260,7 @@ Security boundaries that apply everywhere:
   timing table's race-end automatic shows the table at the delayed finish and hides it
   when a new race counts. Race data
   the desks maintain (corrections, tyre compound, the dashboard's compound and fuel
-  columns, the starting grid's hand order `grid-order`) is not a program change. The red flag restart
+  columns) is not a program change. The red flag restart
   data is race data too, reached by both desks under `.../drivers/race/` with no step-up
   and audited with the person's identity: the crash question's answer
   `red-flag-answer`, the restart point `restart-point` and the hand restart order

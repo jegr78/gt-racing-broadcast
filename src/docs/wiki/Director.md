@@ -390,8 +390,8 @@ connection line sits under **Troubleshoot**. In short:
 - from RED FLAG until the live gaps return, the restart panel: the restart point, the restart order with
   each car's data and **Swap**
   ([Driver telemetry](Driver-Telemetry#red-flag-rejoin-and-corrections))
-- while the race waits for its start, the **Starting grid** box with the grid order,
-  each car's qualifying time and **Swap**, see
+- while the race waits for its start, the **Starting grid** box with the grid order
+  and each car's qualifying time, see
   [starting grid](Driver-Telemetry#starting-grid)
 - the race order with gaps, status, pit stops and corrections; a correction needs a
   reason

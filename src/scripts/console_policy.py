@@ -51,8 +51,7 @@ _DRIVER_DESK_POST = {("reassign",), ("disconnect",), ("race", "recording"),
     ("race", a) for a in ("settings", "start", "unlock-start", "final-lap", "finish", "red-flag", "restart-mode",
                           "release", "rejoin", "correct", "change", "fastest", "quali", "quali-lap", "compound",
                           "estimate", "retire", "driver-name", "stint-laps",
-                          "formation-lap", "hud-message", "red-flag-answer", "restart-point", "restart-order",
-                          "grid-order")}
+                          "formation-lap", "hud-message", "red-flag-answer", "restart-point", "restart-order")}
 
 
 def _driver_desk_route(rest, method):

@@ -16237,8 +16237,6 @@ def make_handler(relay, panel_path=None, hud_source=None, hud_path=None, assets_
                         "red-flag-answer": lambda: svc.answer_crash(who, b.get("choice"), b.get("crash")),
                         "restart-point": lambda: svc.restart_point(who, b.get("time"), b.get("crash")),
                         "restart-order": lambda: svc.restart_order(who, b.get("order"), b.get("rev"), b.get("crash")),
-                        "grid-order": lambda: (svc.set_grid_order(who, b.get("order"), b.get("rev")),
-                                               svc.standings())[1],
                         "restart-mode": lambda: svc.set_restart_mode(who, b.get("mode")),
                         "release": lambda: svc.release(who),
                         "start": lambda: svc.race_start(who, timer_store.start_lock if timer_store else None),
@@ -16303,7 +16301,7 @@ def make_handler(relay, panel_path=None, hud_source=None, hud_path=None, assets_
                         try:
                             return self._send({"ok": True, "race": actions[action]()})
                         except (driver_race.RaceStartLocked, driver_race.CrashAnswered,
-                                driver_race.RestartOrderStale, driver_race.GridOrderStale) as exc:
+                                driver_race.RestartOrderStale) as exc:
                             return self._send({"ok": False, "error": str(exc)}, 409)
                         except RuntimeError:
                             if action != "restart-point":

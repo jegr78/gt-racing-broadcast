@@ -357,7 +357,7 @@ def t_the_registry_has_every_party_and_its_actions():
                              "release", "retire", "rejoin", "estimate", "add_lap", "set_time", "correction",
                              "note", "fit", "confirm_dc", "class_laps", "stint_laps", "take_plan", "view", "reject_driver",
                              "correct_driver", "compound", "compounds", "race_start", "approve_all",
-                             "show_standings", "grid_swap"},
+                             "show_standings"},
             "commentator": {"open", "close", "hold", "submit_link", "chat", "fit", "view"},
             "viewer": {"open", "close", "hold", "read"},
             "driver": {"open", "close", "hold", "register"},
@@ -1537,23 +1537,6 @@ def t_race_start_is_armed_then_confirmed_in_the_race_area():
     assert page.clicks[-3:] == ['.navbtn[data-area="race"]', key, key], "the Race area, arm, then confirm"
     desk_button(page, "Race start", "/drivers/race/start", "Race start refused", cls="msg err")
     fails(lambda: role.do("race_start", {}), "Race start refused")
-
-
-def t_grid_swap_picks_two_cars_and_confirms_the_starting_grids_own_swap():
-    role, page, _ = desk()
-    for label in ("First car on the grid to swap", "Second car on the grid to swap"):
-        page.add(f'.dd select[aria-label="{label}"]', options=["", "A #1", "B #2", "C #3"])
-    key = desk_button(page, "Swap", "/drivers/race/grid-order", "B #2 and C #3 swapped on the grid")
-    page.els['.dd .grid button[data-label="Swap"]'] = page.els.pop(key)
-    assert role.do("grid_swap", {"a": "B #2", "b": "C #3"}) == \
-        {"a": "B #2", "b": "C #3", "status": "B #2 and C #3 swapped on the grid"}
-    assert page.els['.dd select[aria-label="First car on the grid to swap"]'].value == "B #2"
-    assert page.els['.dd select[aria-label="Second car on the grid to swap"]'].value == "C #3"
-    grid = '.dd .grid button[data-label="Swap"]'
-    assert page.clicks[-2:] == [grid, grid], "the grid's Swap is armed: a second click confirms it"
-    assert '.navbtn[data-area="race"]' in page.clicks, "the starting grid is in the Race area"
-    fails(lambda: role.do("grid_swap", {"a": "B #2", "b": "Z #9"}), "Second car on the grid", "no option")
-    fails(lambda: role.do("grid_swap", {"a": "B #2"}), "grid_swap needs args.a and args.b")
 
 
 def t_approve_all_takes_every_waiting_request_with_one_confirmed_press():
@@ -2971,15 +2954,11 @@ def t_the_full_scenario_puts_the_grid_and_the_result_on_air_as_live_timing():
     quali = by["grid_quali"]
     assert quali.role == "api" and "race.grid.source == 'qualifying'" in quali.expect, \
         "the race event's grid comes from the qualifying of the day before"
-    swap = by["grid_swap"]
-    assert swap.role == "race_control" and swap.do == "grid_swap" and swap.caption, swap
-    assert (swap.args["a"], swap.args["b"]) == ("${grid_quali.grid.order.1}", "${grid_quali.grid.order.2}"), \
-        "two adjacent cars of the qualifying order, read at run time"
-    assert "race.grid.source == 'hand'" in swap.expect and "race.grid.source == 'hand'" in by["race_start"].expect, \
-        "the hand order holds through Race start"
+    assert "grid_swap" not in by and "race.grid.source == 'qualifying'" in by["race_start"].expect, \
+        "the lobby host sets the grid in GT7: the qualifying order holds through Race start"
     grid = by["grid_on_air"]
     assert grid.role == "director" and grid.do == "live_timing" and on in grid.expect and grid.caption, grid
-    for later, earlier in (("grid_on_air", "grid_swap"), ("grid_off_air", "grid_on_air"),
+    for later, earlier in (("grid_on_air", "grid_quali"), ("grid_off_air", "grid_on_air"),
                            ("race_start", "grid_off_air"), ("live_timing_auto", "finished"),
                            ("live_timing_off", "live_timing_auto"), ("outro", "live_timing_off")):
         assert _after(by, later, earlier), f"{later} comes after {earlier}"

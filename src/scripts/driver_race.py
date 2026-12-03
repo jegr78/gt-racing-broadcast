@@ -37,7 +37,6 @@ import sqlite3
 import tempfile
 import threading
 import time
-import zlib
 
 import atomic_replace
 import driver_invite
@@ -523,18 +522,6 @@ def _file_key(path):
     return st.st_ino, st.st_mtime_ns, st.st_size
 
 
-def _saved_grid_order(path, pick_id):
-    """Race Control's hand grid order for layout `pick_id` from the actions file, or None."""
-    saved = _read_json(path).get("grid_order")
-    if not isinstance(saved, dict) or saved.get("pick") != pick_id:
-        return None
-    order = saved.get("order")
-    if not isinstance(order, list) or len(order) > MAX_ORDER \
-            or not all(_text(e, MAX_ENTRY) for e in order) or len(set(order)) != len(order):
-        return None
-    return order
-
-
 def _saved_retired(path):
     raw = _read_json(path).get("retired")
     return [e for e in (raw if isinstance(raw, list) else ())
@@ -680,10 +667,6 @@ class CrashAnswered(ValueError):
 
 
 RestartOrderStale = race_distance.RestartOrderStale
-
-
-class GridOrderStale(ValueError):
-    """A grid order sent against an older grid revision than the one shown."""
 
 
 class NotRaceMode(Exception):
@@ -1740,52 +1723,8 @@ class Service:
             if pick_id else None
         quali = {r["entry"]: r["best_ms"] for r in (result or {}).get("rows") or ()
                  if r["best_ms"] is not None and r["entry"] in roster}
-        base = list(quali) + [e for e in roster if e not in quali]
-        actions = _actions_path_for(self._path)
-        hand = self._cached(actions, pick_id, lambda: _saved_grid_order(actions, pick_id))
-        if hand is not None:
-            order = [e for e in hand if e in roster]
-            order += [e for e in base if e not in order]
-        else:
-            order = base
-        source = "hand" if hand is not None else "qualifying" if quali else "none"
-        return {"rev": zlib.crc32("\n".join(order).encode("utf-8")), "source": source,
-                "order": order, "quali": quali}
-
-    def set_grid_order(self, who, order, rev):
-        """Race Control's starting grid order against the grid revision `rev` the desk
-        saw; GridOrderStale for an older revision, ValueError when it does not apply."""
-        if not isinstance(order, list) or len(order) > MAX_ORDER:
-            raise ValueError(f"order is a list of at most {MAX_ORDER} entries")
-        names = [_entry_name(e) for e in order]
-        if type(rev) is not int:
-            raise ValueError("rev is a whole number")
-        ctx = self._context()
-        if ctx.get("mode") == "qualifying":
-            raise ValueError("the starting grid is set in the race event")
-        roster = ctx.get("roster") or {}
-        with self._lock:
-            race = self._current()
-            self._set_roster(race, roster)
-            st = race.standings(self._clock())
-            if st["red_flag"] is not None and self._grid_open(st["state"]):
-                raise ValueError("the restart order applies under a red flag")
-            if not isinstance(self._race_pick, str):
-                raise ValueError("pick the track layout first")
-            if not self._grid_open(st["state"]):
-                raise ValueError("the grid is fixed once the race counts")
-            grid = self._grid(roster)
-            if rev != grid["rev"]:
-                raise GridOrderStale("the grid changed meanwhile")
-            if len(names) != len(grid["order"]) or set(names) != set(grid["order"]):
-                raise ValueError("the grid order must list every car of the grid once")
-            self._log(who, "grid_order", order=names)
-            pick_id = self._race_pick if isinstance(self._race_pick, str) else None
-
-            def update(doc):
-                doc["grid_order"] = {"pick": pick_id, "order": names}
-            self._save_actions(update)
-            return self._grid(roster)
+        order = list(quali) + [e for e in roster if e not in quali]
+        return {"source": "qualifying" if quali else "none", "order": order, "quali": quali}
 
     def _planned(self):
         """(row, laps) of the stint on air for the restart plan; a schedule error never stops a red flag."""
