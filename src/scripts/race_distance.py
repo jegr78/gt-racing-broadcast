@@ -415,6 +415,7 @@ class Race:
         self._roster = []           # the Configuration entries, in order
         self._retired = set()
         self._names = {}            # (entry, registered driver or "") -> the name Race Control set
+        self._planned = {}          # entry -> the approved driver of the stint on air
         self._ended_est = []        # entries whose estimate their returning data ended
         self._shared_line = None    # the line station a quorum of counting cars agreed on
         self._red_flags = 0
@@ -454,6 +455,18 @@ class Race:
 
     def display_name(self, entry, driver):
         return self._names.get((entry, driver), driver)
+
+    def set_planned_drivers(self, names):
+        """{entry: name} of the driver Race Control approved for the stint on air, shown
+        while the entry's car has no driver from telemetry."""
+        self._planned = dict(names)
+
+    def _driver(self, entry, name):
+        if name:
+            return self.display_name(entry, name)
+        planned = self._planned.get(entry, "")
+        own = self.display_name(entry, planned) if planned else ""
+        return own if own != planned else self.display_name(entry, "") or planned
 
     def retire(self, entry, on, now):
         """Mark a car retired (DNF), or undo it: the car then counts on from its last
@@ -2241,7 +2254,7 @@ class Race:
             est = self._est.get(e.entry)
             rows.append({
                 "entry": e.entry, "conn": e.active,
-                "driver": self.display_name(e.entry, car.name), "driver_registered": car.name,
+                "driver": self._driver(e.entry, car.name), "driver_registered": car.name,
                 "distance_m": None if shown is None else round(shown, 1),
                 "laps": max(0, self._ranked_laps(e)) if shown is not None else 0,
                 "gap_s": None if lapped else (None if gap is None else round(gap, 2)),

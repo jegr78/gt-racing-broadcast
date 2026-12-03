@@ -951,6 +951,42 @@ def t_an_approved_driver_who_never_sent_names_the_row():
         "the override of the registered driver wins"
 
 
+def t_the_approved_driver_of_the_stint_names_a_race_row_without_a_sender():
+    def req(conn, entry, segment, name, status="approved", decided=1.0, disconnected=False):
+        return {"conn": conn, "entry": entry, "segment": segment, "name": name, "status": status,
+                "ts": 1.0, "decided": decided, "disconnected": disconnected}
+    reqs = [req("c1", "X", None, "Lea", decided=2.0), req("c2", "X", "Stint 1", "Kim", decided=3.0),
+            req("c3", "X", "Stint 2", "Bo", decided=4.0), req("c4", "A", None, "Max P"),
+            req("c5", "A", "Stint 1", "Ned", status="pending", decided=None),
+            req("c6", "B", "Stint 1", "Zed", decided=9.0, disconnected=True)]
+    ctx = {"roster": ROSTER_X, "stint": "Stint 1", "remaining": None, "mode": "race"}
+    svc, clock, _path = _dash_service(ctx, multi=True)
+    svc.use_requests(lambda: list(reqs))
+
+    def names(rows):
+        return {r["entry"]: r["driver"] for r in rows}
+    svc.tick()
+    d = svc.dashboard()
+    assert d["grid"] and names(d["entries"]) == {"A": "Max P", "B": "", "X": "Kim"}, \
+        f"the starting grid shows the latest approved driver of the stint or of every stint: {d['entries']}"
+    assert names(dr.public_view(d)["entries"])["X"] == "Kim", "the public timing names them too"
+    st = svc.standings()
+    assert names(st["entries"]) == {"A": "Max P", "B": "", "X": "Kim"}, f"the desks too: {names(st['entries'])}"
+    assert all(r["driver_registered"] == "" for r in st["entries"]), "no sender registered yet"
+    ctx["stint"] = "Stint 2"
+    assert names(svc.standings()["entries"]) == {"A": "Max P", "B": "", "X": "Bo"}, \
+        "the next stint names its own driver"
+    ctx["stint"] = "Stint 3"
+    assert names(svc.standings()["entries"])["X"] == "Lea", "a registration without a stint counts for every stint"
+    ctx["stint"] = "Stint 2"
+    svc.set_driver_name("rc:Anna", "X", "Bo N")
+    assert names(svc.standings()["entries"])["X"] == "Bo N", "the no-sender name override applies"
+    svc.set_driver_name("rc:Anna", "X", "Bo R", driver="Bo")
+    assert names(svc.standings()["entries"])["X"] == "Bo R", "the override of the approved driver wins"
+    _feed(svc, clock, "A", "a", -20.0, 1.0)
+    assert names(svc.standings()["entries"])["A"] == "Max A", "a sending car shows its sender's name"
+
+
 def t_the_crew_sets_a_tyre_compound_that_outlives_a_driver_change():
     ctx = {"roster": ROSTER, "stint": "Stint 1", "remaining": None, "mode": "race"}
     svc, clock, path = _dash_service(ctx)

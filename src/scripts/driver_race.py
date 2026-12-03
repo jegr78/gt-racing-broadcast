@@ -899,6 +899,11 @@ class Service:
         return max((e["crash"] for e in events if e.get("kind") == "red_flag" and type(e.get("crash")) is int),
                    default=0)
 
+    def _set_planned(self, race, ctx):
+        """Name each entry's car without a sender after the approved driver of the stint on air."""
+        stint = ctx.get("stint")
+        race.set_planned_drivers(self._request_names(stint.strip() or None if isinstance(stint, str) else None))
+
     def _set_roster(self, race, roster):
         """Give the race the Configuration entries and their classes."""
         self._class_map = {e: info.get("carClass") or "" for e, info in roster.items()
@@ -983,6 +988,7 @@ class Service:
                "visible": self._settings()["visible"]}
         race = self._current()
         self._set_roster(race, roster)
+        self._set_planned(race, ctx)
         settings = self._settings()
         out["delay_s"] = settings["delay_s"]
         out["show"] = self._show(settings)
@@ -1421,6 +1427,7 @@ class Service:
         with self._lock:
             race = self._current()
             self._set_roster(race, ctx.get("roster") or {})
+            self._set_planned(race, ctx)
             class_laps = self._class_counts(ctx.get("roster") or {}, race)
             race.set_class_laps(class_laps)
             named = _named_classes(ctx.get("roster") or {})
