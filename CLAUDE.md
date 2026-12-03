@@ -46,7 +46,9 @@ no package manager); external runtime deps are `yt-dlp`, `streamlink`, `ffmpeg`,
 - **Never invent domain rules or crew conventions.** Docs describe the
   *mechanism* (what a button/endpoint does); broadcast procedure (who goes on
   air when, with which feed) is defined by the team, not derived. State
-  assumptions explicitly and ask when uncertain instead of asserting.
+  assumptions explicitly and ask when uncertain instead of asserting. The crew
+  roles and GT7's limits, as the team describes them, are in
+  `docs/crew-roles.md`: read it before building a desk feature or a sim/film flow.
 - **Tests must run on any machine and in CI**, no real IPs, no machine paths,
   no environment-specific values; use fixtures/parameters (Tailscale IPs are
   `100.64.0.0/10` test constants, never this machine's address). Prefer TDD:
