@@ -4450,28 +4450,28 @@ def _main(parser, args):
     feed, dash = _start_dashboard(args, up, sender, settings, path, poll=poll, tui=tui, saved=saved)
     stop, closing = threading.Event(), threading.Event()   # closing ends the Race Control poll
     poster = None
-    if practice:
-        _tell("practice: no upload, nothing goes to the broadcast. Press Ctrl+C to stop")
-        if args.listen is not None:
-            _say("listening on UDP %d, no heartbeat" % args.listen)
-    else:
-        poster = threading.Thread(target=up.run, args=(stop,), daemon=True)
-        poster.start()
-        _say("sending %sto %s%s" % ("as %r " % args.name if args.name else "", args.url,
-                                         " (listening, no heartbeat)" if args.listen is not None else ""))
-        _tell("started: press Ctrl+C to stop")
-    if poll is not None:
-        threading.Thread(target=poll.run, args=(closing,), name="race-control", daemon=True).start()
-    if dash is not None and _wants_browser(args, tui):
-        _open_url("http://127.0.0.1:%d/" % dash.port)
     tui_stop, signals = threading.Event(), {}
     try:
-        if tui is not None:
-            signals = _exit_on_signals()
-            tui.start()
-            tui.follow(feed.snapshot, tui_stop, busy=lambda: up.queued() > MAX_BATCH)
-        started = time.monotonic()
         try:
+            if practice:
+                _tell("practice: no upload, nothing goes to the broadcast. Press Ctrl+C to stop")
+                if args.listen is not None:
+                    _say("listening on UDP %d, no heartbeat" % args.listen)
+            else:
+                poster = threading.Thread(target=up.run, args=(stop,), daemon=True)
+                poster.start()
+                _say("sending %sto %s%s" % ("as %r " % args.name if args.name else "", args.url,
+                                                 " (listening, no heartbeat)" if args.listen is not None else ""))
+                _tell("started: press Ctrl+C to stop")
+            if poll is not None:
+                threading.Thread(target=poll.run, args=(closing,), name="race-control", daemon=True).start()
+            if dash is not None and _wants_browser(args, tui):
+                _open_url("http://127.0.0.1:%d/" % dash.port)
+            if tui is not None:
+                signals = _exit_on_signals()
+                tui.start()
+                tui.follow(feed.snapshot, tui_stop, busy=lambda: up.queued() > MAX_BATCH)
+            started = time.monotonic()
             sender.run(stop, duration=args.duration, status=tui is None)
             if getattr(up, "ended", None) and dash is not None:
                 _hold_after_end(poll, None if args.duration is None else started + args.duration)

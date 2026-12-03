@@ -1837,6 +1837,22 @@ def t_practice_runs_without_url_or_code():
     assert "--url" in err.getvalue(), err.getvalue()
 
 
+
+def t_ctrl_c_right_after_the_start_line_stops_like_any_ctrl_c():
+    old = snd._wants_browser
+
+    def interrupted(args, tui):
+        raise KeyboardInterrupt
+    snd._wants_browser = interrupted
+    before = {t for t in threading.enumerate() if not t.daemon}
+    try:
+        code, out = _run_main(["--listen", str(_free_udp_port()), "--dashboard-port", "0", "--duration", "5"])
+    finally:
+        snd._wants_browser = old
+    left = [t.name for t in threading.enumerate() if not t.daemon and t not in before]
+    assert code == 0 and out.rstrip().endswith(" stopped"), f"a Ctrl+C after the start line is a plain stop: {out}"
+    assert left == [], f"the dashboard and its feed close, nothing keeps the sender alive: {left}"
+
 def t_a_code_or_check_without_url_is_refused():
     for argv in (["--code", "D1:a.b"], ["--check"], ["--key", "k", "--name", "n"]):
         err, old = io.StringIO(), sys.stderr
