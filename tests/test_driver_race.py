@@ -7,6 +7,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.join(os.path.dirname(HERE), "src", "scripts"))
 import driver_race as dr  # noqa: E402
+import live_timing  # noqa: E402
 import qualifying_result as qr  # noqa: E402
 from test_race_distance import TRACE, L, _pos  # noqa: E402
 
@@ -958,7 +959,8 @@ def t_the_approved_driver_of_the_stint_names_a_race_row_without_a_sender():
     reqs = [req("c1", "X", None, "Lea", decided=2.0), req("c2", "X", "Stint 1", "Kim", decided=3.0),
             req("c3", "X", "Stint 2", "Bo", decided=4.0), req("c4", "A", None, "Max P"),
             req("c5", "A", "Stint 1", "Ned", status="pending", decided=None),
-            req("c6", "B", "Stint 1", "Zed", decided=9.0, disconnected=True)]
+            req("c6", "B", "Stint 1", "Zed", decided=9.0, disconnected=True),
+            req("c7", "B", "Stint 1", "Vic", decided=4.0), req("c8", "B", None, "Uli", decided=5.0)]
     ctx = {"roster": ROSTER_X, "stint": "Stint 1", "remaining": None, "mode": "race"}
     svc, clock, _path = _dash_service(ctx, multi=True)
     svc.use_requests(lambda: list(reqs))
@@ -967,14 +969,18 @@ def t_the_approved_driver_of_the_stint_names_a_race_row_without_a_sender():
         return {r["entry"]: r["driver"] for r in rows}
     svc.tick()
     d = svc.dashboard()
-    assert d["grid"] and names(d["entries"]) == {"A": "Max P", "B": "", "X": "Kim"}, \
+    assert d["grid"] and names(d["entries"]) == {"A": "Max P", "B": "Uli", "X": "Kim"}, \
         f"the starting grid shows the latest approved driver of the stint or of every stint: {d['entries']}"
+    on_air = live_timing.view(d)
+    assert on_air["phase"] == "grid" and {r["number"]: r["driver"] for r in on_air["rows"]} == \
+        {"1": "Max P", "2": "Uli", "9": "Kim"}, \
+        f"the on-air Starting Grid names them: {on_air['rows']}"
     assert names(dr.public_view(d)["entries"])["X"] == "Kim", "the public timing names them too"
     st = svc.standings()
-    assert names(st["entries"]) == {"A": "Max P", "B": "", "X": "Kim"}, f"the desks too: {names(st['entries'])}"
+    assert names(st["entries"]) == {"A": "Max P", "B": "Uli", "X": "Kim"}, f"the desks too: {names(st['entries'])}"
     assert all(r["driver_registered"] == "" for r in st["entries"]), "no sender registered yet"
     ctx["stint"] = "Stint 2"
-    assert names(svc.standings()["entries"]) == {"A": "Max P", "B": "", "X": "Bo"}, \
+    assert names(svc.standings()["entries"]) == {"A": "Max P", "B": "Uli", "X": "Bo"}, \
         "the next stint names its own driver"
     ctx["stint"] = "Stint 3"
     assert names(svc.standings()["entries"])["X"] == "Lea", "a registration without a stint counts for every stint"
