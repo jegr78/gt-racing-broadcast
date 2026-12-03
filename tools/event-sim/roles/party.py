@@ -20,7 +20,6 @@ FEED_S = 120.0
 POLL_MS = 100
 DESK = selectors.DESK
 STALE_S = 1.0
-PLAN_S = 60.0           # the restart plan needs a validated lobby lap of the leader
 DETACHED = "not attached"   # Playwright's text for an element the page replaced
 HUD_FIELDS = ("stint", "streamer", "session", "flag", "racecontrol")
 URI_SAFE = "!'()*~"      # what the page's encodeURIComponent leaves as it is
@@ -1027,23 +1026,6 @@ class RaceControlRole(LiveColumn, Surface):
             self._status(f"Lap count of {label}", f"{label} lap count saved", before)
             changed[label] = laps
         return {"set": changed, "kept": kept}
-
-    def act_take_plan(self, args):
-        """Wait for the red flag's restart plan, enter the `buffer` minutes, and take the
-        suggested lap count for the restart lobby; returns it as `laps`."""
-        self.area("race")
-        if args.get("buffer") is not None:
-            self.fill(self.sel("input", label=DESK["plan_buffer"]), str(args["buffer"]), "Buffer until the restart")
-        take = self.sel("button", label=DESK["take"])
-        self.until(lambda: self.count(take) and self.pg.locator(take).first.is_enabled(), "the restart plan",
-                   timeout=PLAN_S, slow=None)
-        before = self._line()
-        self.answered(lambda: self.click(take, "Take"), self.base + "/drivers/race/stint-laps", "Take")
-        text = self._status("Take", "Restart lobby set to", before)
-        found = re.search(r"set to (\d+) laps", text)
-        if not found:
-            raise StepError(f"Take: the desk did not name the lap count: {text!r}")
-        return {"laps": int(found.group(1)), "status": text}
 
     def act_estimate(self, args):
         self.area("corrections")

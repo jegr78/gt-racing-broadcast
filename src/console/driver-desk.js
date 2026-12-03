@@ -15,8 +15,6 @@
     ".dd{display:flex;flex-direction:column;gap:12px;padding:10px 12px;font-size:13px;color:var(--ink,#e8eaed)}",
     ".dd .row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}",
     ".dd .grow{flex:1 1 auto;min-width:0}",
-    ".dd .plan{flex:1 1 100%;min-width:0}",
-    ".dd input.buffer{width:5.5em}",
     ".dd .mono{font-family:var(--mono,ui-monospace,monospace);font-size:12px;overflow-wrap:anywhere}",
     ".dd .muted{color:var(--muted,#9aa0a6)}",
     ".dd .nowrap{white-space:nowrap}",
@@ -221,22 +219,6 @@
   function lobbyCount(r) {
     var on = (r.stints || []).filter(function (x) { return x.row === r.stint_row; })[0];
     return on && typeof on.laps === "number" ? on.laps : null;
-  }
-  // The restart lobby's laps after a red flag: the stint's count at the flag minus the laps
-  // the leader completed and the laps the time held (and a buffer in minutes) costs at its pace.
-  function restartPlan(red, bufferMin) {
-    if (!red || typeof red.avg_lap_ms !== "number" || !(red.avg_lap_ms > 0)
-        || typeof red.planned_laps !== "number" || typeof red.lobby_lap !== "number") return null;
-    var behind = (red.held_s || 0) + (bufferMin > 0 ? bufferMin * 60 : 0);
-    var lost = behind / (red.avg_lap_ms / 1000);
-    return {behind_s: behind, behind_laps: Math.round(lost * 10) / 10,
-            laps: red.planned_laps - Math.max(red.lobby_lap - 1, 0) - Math.ceil(lost)};
-  }
-  // The plan line; without a plan the time held and what the plan still needs.
-  function planText(plan, red) {
-    if (plan) return "Behind plan " + secs(plan.behind_s) + " \u00b7 " + plan.behind_laps.toFixed(1) + " laps \u00b7 Restart laps " + plan.laps;
-    return "Behind plan " + secs((red && red.held_s) || 0) + " \u00b7 " +
-      (red && typeof red.planned_laps !== "number" ? "set the stint's lap count" : "no lap time of the leader yet");
   }
   // The restart panel's rows in Race Control's order; a delay only under staggered release.
   function restartRows(restart, mode) {
@@ -792,29 +774,6 @@
         cell.note.textContent = [x.row === r.stint_row ? "on air" : ""].concat(notes).filter(Boolean).join(" \u00b7 ");
       });
     }
-    // While the red flag is out: how far the race falls behind the stint's plan, and the restart lobby's laps.
-    var planLine = el("span", {cls: "mono plan"});
-    var planBuffer = el("input", {type: "number", min: "0", max: "120", placeholder: "min", cls: "buffer",
-                                  "aria-label": "Buffer until the restart, minutes"});
-    var plan = null, planOf = null;
-    // Take writes the stint the plan was made for, even after a switch during the hold.
-    var planTake = button("Take", "", null, function () {
-      var row = planOf && planOf.red_flag && planOf.red_flag.planned_row;
-      if (plan && plan.laps >= 1 && row) {
-        act("/drivers/race/stint-laps", {row: row, laps: plan.laps}, "Restart lobby set to " + plan.laps + " laps");
-      }
-    });
-    var planRow = el("div", {cls: "row", hidden: ""}, [planLine, planBuffer, planTake]);
-    function renderPlan(r) {
-      planOf = r;
-      plan = r.stints ? restartPlan(r.red_flag, parseFloat(planBuffer.value)) : null;
-      planRow.hidden = !(r.stints && r.red_flag);
-      if (!r.red_flag && document.activeElement !== planBuffer) planBuffer.value = "";
-      planLine.textContent = planRow.hidden ? "" : planText(plan, r.red_flag);
-      planTake.disabled = !plan || !(plan.laps >= 1) || !r.red_flag.planned_row;
-    }
-    planBuffer.addEventListener("input", function () { if (planOf) renderPlan(planOf); });
-
     // -- race table -----------------------------------------------------------------
     var raceBody = el("tbody");
     var raceTable = el("div", {cls: "tbl"}, [el("table", {cls: "race"}, [el("thead", {}, [el("tr", {}, [
@@ -1377,7 +1336,7 @@
         el("div", {cls: "row red"}, [redFlag, restart, release]),
         askBox,
         hudRow,
-        redBanner, planRow, msgs.live, lastChange],
+        redBanner, msgs.live, lastChange],
       race: [restartBox, el("div", {cls: "row", style: "flex-wrap: nowrap"}, [raceStart, startNote]), unlockRow, gridBox, raceNote, raceTable, stintBox, evTitle,
         el("div", {cls: "row"}, [el("label", {cls: "check"}, [soundBox, el("span", {cls: "muted", text: "Sound on suspicion"})])]),
         evTable],
@@ -1460,7 +1419,6 @@
       renderHudMessage(r);
       finishDue.hidden = r.finish_due !== true;
       renderStints(r);
-      renderPlan(r);
       renderQuestion(r);
       renderRestart(r);
       renderGrid(r);

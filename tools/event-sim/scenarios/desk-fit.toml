@@ -1,6 +1,6 @@
 # Layout check (#1267, #1304): every live-column control of the Race Control desk, the
 # Director Panel and the Commentator Cockpit works in a 1440x900 window without scrolling,
-# in the tallest states: driver requests waiting, a red flag with a class lap row and the restart plan, a graphic
+# in the tallest states: driver requests waiting, a red flag with a class lap row, a graphic
 # request under a two-row panel header, and qualifying. The cockpit shows all 14 cars of its
 # timing while they drive. No state waits on a lap. Each fit waits for the controls its state
 # shows; in a 1366x650 laptop window scrolling the column must reach every live control.

@@ -254,6 +254,27 @@ class DriversRole(Role):
         self._do(lambda: self._field().end_session(entries), "end the session")
         return {"order": entries or [c.entry for c in self._field().cars]}
 
+    def act_crash(self, args):
+        """The GT7 lobby crashes: every sending car goes quiet at once."""
+        before = sum(1 for c in self._field().cars if c.mode not in ("dropped", "off"))
+        self._do(lambda: self._field().crash(), "crash")
+        return {"dropped": before}
+
+    def act_restart_lobby(self, args):
+        """After a lobby crash the host opens the restart lobby of `stint`: the cars line up
+        in the order of `order`, the rows of a race reading from before the crash, a retired
+        car left out. `start` drives them; each boxes at the end of lap 1."""
+        stint, rows = args.get("stint"), args.get("order")
+        if type(stint) is not int or stint < 1:
+            raise StepError("restart_lobby needs args.stint, counted from 1")
+        if not isinstance(rows, list) or not all(isinstance(r, dict) for r in rows):
+            raise StepError("restart_lobby order is the rows of a race reading, e.g. ${before_red.entries}")
+        self._registered_for(stint - 1)
+        entries = [self._entry(r.get("entry")) for r in rows if r.get("status") != "retired"]
+        self._do(lambda: (self._seats_of(stint - 1), self._field().restart_lobby(stint - 1, entries)),
+                 "open the restart lobby")
+        return {"order": entries}
+
     def act_lobby(self, args):
         """The next GT7 lobby opens: the drivers of `stint` join in the box."""
         stint = args.get("stint")
@@ -321,7 +342,7 @@ class DriversRole(Role):
         return {"registered": self.registered, "cars": cars, "driving": modes.count("drive"),
                 "standing": modes.count("stand"), "sending": sum(1 for c in cars if c["sending"]),
                 "next_driving": waiting.count("drive"), "next_standing": waiting.count("stand"),
-                "next_waiting": len(waiting), "ingest_errors": self.field.errors}
+                "next_waiting": len(waiting), "boxed": self.field.boxed, "ingest_errors": self.field.errors}
 
     def close(self):
         out = []

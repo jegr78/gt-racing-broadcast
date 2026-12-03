@@ -677,17 +677,14 @@ class Service:
     """Thread-safe holder of the live race."""
 
     def __init__(self, settings_path, pick, trace_for, multi_lobby, clock=time.monotonic,
-                 enabled=lambda: True, league_path=None, wall=time.time, context=None, recording_dir=None,
-                 stint_plan=None):
+                 enabled=lambda: True, league_path=None, wall=time.time, context=None, recording_dir=None):
         """`enabled()` False (the relay in qualifying mode) ignores samples.
         `league_path` holds the profile's restart default; `wall` dates the audit log.
         `context()` gives the dashboard {roster, stint, remaining, mode, segment,
         connections}; every key optional. `recording_dir` holds the per-event
         race recording; nothing opens it before open_recording(), which the relay
-        calls once it owns its control port. `stint_plan()` is the schedule row on air
-        and its lap count, which a red flag keeps for the restart plan."""
+        calls once it owns its control port."""
         self._path = settings_path
-        self._stint_plan = stint_plan or (lambda: (None, None))
         self._pick, self._trace_for = pick, trace_for
         self._multi_lobby = multi_lobby
         self._clock = clock
@@ -1612,11 +1609,10 @@ class Service:
                                         "mode": mode, "dc": dc}
                 self._log(who, "red_flag_question", mode=mode, crash=race.crash)
             else:
-                row, laps = (None, None) if race.red_flagged else self._planned()
                 if race.crash_state(0.0) is None:
                     race.crash = max(race.crash, top)   # a lost crash state never reuses a recorded crash id
                 self._log(who, "red_flag", mode=mode)
-                race.red_flag(self._clock(), mode, planned_laps=laps, planned_row=row, dc=frozenset(dc))
+                race.red_flag(self._clock(), mode, dc=frozenset(dc))
                 self._crash_question = None
                 self._keep_crash(race)
         return self.standings()
@@ -1634,10 +1630,8 @@ class Service:
             if question is None or question["crash"] != crash:
                 raise CrashAnswered("the crash question is already answered")
             race = self._current()
-            row, laps = self._planned() if choice == "new" else (None, None)
             self._log(who, "red_flag", mode=question["mode"], crash=choice)
-            race.red_flag(self._clock(), question["mode"], planned_laps=laps, planned_row=row,
-                          dc=frozenset(question["dc"]), crash=choice)
+            race.red_flag(self._clock(), question["mode"], dc=frozenset(question["dc"]), crash=choice)
             self._crash_question = None
             self._keep_crash(race)
         return self.standings()
@@ -1725,14 +1719,6 @@ class Service:
                  if r["best_ms"] is not None and r["entry"] in roster}
         order = list(quali) + [e for e in roster if e not in quali]
         return {"source": "qualifying" if quali else "none", "order": order, "quali": quali}
-
-    def _planned(self):
-        """(row, laps) of the stint on air for the restart plan; a schedule error never stops a red flag."""
-        try:
-            row, laps = self._stint_plan()
-        except Exception:  # noqa: BLE001
-            return None, None
-        return (row if type(row) is int else None), (laps if type(laps) is int else None)
 
     def set_restart_mode(self, who, mode):
         mode = _mode(mode)

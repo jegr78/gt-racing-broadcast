@@ -861,30 +861,6 @@ def t_the_desk_lap_line_shows_the_lobby_on_air_against_its_stint_count():
                    "Race lap 20 \u00b7 Lobby lap 6"], f"the stint on air brings its count, a stint without one none: {got}"
 
 
-def t_the_restart_plan_takes_the_laps_lost_under_the_red_flag_off_the_stint():
-    red = '{held_s: 600, avg_lap_ms: 105000, lobby_lap: 7, planned_laps: 14}'
-    got = _desk_fn("restartPlan,planText,secs",
-                   '[restartPlan(R, null), restartPlan(R, 3), restartPlan(R, 0),'
-                   ' restartPlan({held_s: 600, avg_lap_ms: null, lobby_lap: 7, planned_laps: 14}, null),'
-                   ' restartPlan({held_s: 600, avg_lap_ms: 105000, lobby_lap: 7, planned_laps: null}, null),'
-                   ' restartPlan({held_s: 1800, avg_lap_ms: 105000, lobby_lap: 7, planned_laps: 14}, null),'
-                   ' planText(restartPlan(R, 3))]'.replace("R", red))
-    if got is None:
-        return
-    assert got[0] == {"behind_s": 600, "behind_laps": 5.7, "laps": 2}, \
-        f"14 planned, 6 done, 600 s at 1:45 are 5.7 laps, so 2 laps for the restart: {got[0]}"
-    assert got[1] == {"behind_s": 780, "behind_laps": 7.4, "laps": 0}, f"a 3 minute buffer counts as time lost: {got[1]}"
-    assert got[2] == got[0], f"an empty or zero buffer adds nothing: {got[2]}"
-    assert got[3] is None and got[4] is None, f"without the leader's pace or the stint's count there is no plan: {got}"
-    assert got[5]["laps"] == -10, f"the plan shows a stint with no laps left as it is: {got[5]}"
-    assert got[6] == "Behind plan 13:00.0 \u00b7 7.4 laps \u00b7 Restart laps 0", got[6]
-    held = _desk_fn("restartPlan,planText,secs",
-                    '[planText(null, {held_s: 75, avg_lap_ms: null, lobby_lap: 7, planned_laps: 14}),'
-                    ' planText(null, {held_s: 75, avg_lap_ms: 105000, lobby_lap: 7, planned_laps: null})]')
-    assert held == ["Behind plan 1:15.0 \u00b7 no lap time of the leader yet",
-                    "Behind plan 1:15.0 \u00b7 set the stint's lap count"], f"without a plan the line says what is missing: {held}"
-
-
 RESTART = {"crash": 1, "rev": 4, "open": True, "hold": False, "point_wall": None, "point_by": None,
            "places": [{"entry": "B", "distance_m": 12385.04, "laps": 4, "delay_s": 2.0, "dc": False, "estimated": False},
                       {"entry": "A", "distance_m": 12485.0, "laps": 4, "delay_s": 0.0, "dc": False, "estimated": False},

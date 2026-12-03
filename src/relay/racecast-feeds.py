@@ -17007,15 +17007,6 @@ def _on_air_watch_kwargs(runtime, invite_cache):
             "invite_active": lambda: invite_cache.get() is not None}
 
 
-def _stint_plan(relay):
-    """(sheet row, lap count) of the race stint on air, for the red flag's restart plan."""
-    src = getattr(relay, "race_source", None)
-    if src is None or not hasattr(src, "laps_at") or relay.mode != "race":
-        return None, None
-    idx, rows = relay.on_air_row_idx(), src.get_rows()
-    return (rows[idx][3], src.laps_at(idx)) if 0 <= idx < len(rows) else (None, None)
-
-
 def stint_switch_watch(relay, race_svc, stop_evt, settings_laps, interval=1.0, on_air_path=None,
                        clock=time.time, invite_active=lambda: True):
     """Tell the driver race when the broadcast switches stints: that opens the driver
@@ -18027,8 +18018,7 @@ def main():
                      if args.overlay_dir else None),
         trace_for=lambda pick_id: track_pick.store.tracks.reference_trace(pick_id)
         if track_pick.store.tracks else None,
-        multi_lobby=lambda: not relay.solo, recording_dir=runtime,
-        stint_plan=lambda: _stint_plan(relay))
+        multi_lobby=lambda: not relay.solo, recording_dir=runtime)
     _hub_invite = driver_invite.Cache(driver_invite.path_in(runtime))
     driver_hub = driver_ingest.Hub(multi_lobby=lambda: not relay.solo, on_sample=race_svc.update,
                                    invite_id=lambda: (_hub_invite.get() or {}).get("id"))
