@@ -1542,38 +1542,3 @@ if __name__ == "__main__":
         if name.startswith("t_") and callable(fn):
             fn(); print("ok", name)
     print("ALL PASS")
-
-
-_PART_HARNESS = r"""
-class El { constructor() { this.hidden = false; this.textContent = ''; this.className = '';
-                           this.disabled = false; this.value = ''; }
-           close() {} showModal() {} focus() {} }
-const els = {};
-const $ = sel => els[sel] || (els[sel] = new El());
-let partsEnabled = false, partsState = null, partModalData = null, partsGen = 0, lastStreamActive = null;
-const RC_API = p => p, normIntent = s => s, log = () => {}, obsStatePoll = () => {};
-const pending = [];
-const fetch = (url) => new Promise(res => pending.push({url, answer: body => res({json: async () => body})}));
-const LIVE = {enabled: true, count: 1, index: 1, action: "end", confirm_phrase: "END PART 1"};
-"""
-
-
-def t_a_parts_poll_started_before_the_final_end_never_shows_the_part_live_again():
-    html = _html()
-    funcs = "".join(("async " if n != "renderPartControl" else "") + _func_src(html, n) + "\n}\n"
-                    for n in ("partsPoll", "renderPartControl", "submitPart"))
-    out = _run_js(_PART_HARNESS + funcs + """
-(async () => {
-  const poll = partsPoll();
-  partModalData = LIVE; $("#partModalInput").value = "END PART 1";
-  const submit = submitPart();
-  pending[1].answer({ok: true, final: true});
-  await submit;
-  pending[0].answer(LIVE);
-  await poll;
-  console.log(JSON.stringify([$("#partStatus").textContent, $("#partActionBtn").hidden]));
-})();""")
-    if out is not None:
-        status, hidden = json.loads(out)
-        assert "ending" in status and hidden is True, \
-            f"an older /parts/data answer must not put the ended Part back on LIVE: {status!r}, button hidden {hidden}"

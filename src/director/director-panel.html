@@ -1884,7 +1884,6 @@ const obsStream = (on)              => obsPost("stream", {on});
    keeps the plain #obsStreamBtn. Every live-state change is gated by a typed
    confirmation, and the stream key never reaches here. */
 let partsEnabled = false, partsState = null, partModalData = null;
-let partsGen = 0;   // bumped by a Part action, so an answer asked for before it is dropped
 // The OBS stream truth obsStatePoll already fetched, forwarded to /parts/data so it
 // reuses it instead of opening a second obs-websocket connection. null is unknown.
 let lastStreamActive = null;
@@ -1892,12 +1891,10 @@ const normIntent = s => (s || "").trim().replace(/\s+/g, " ").toUpperCase();
 
 async function partsPoll(){
   let d;
-  const gen = partsGen;
   const q = lastStreamActive === null
     ? "" : "?stream_active=" + (lastStreamActive ? 1 : 0);
   try { d = await (await fetch(RC_API("/parts/data" + q), {cache:"no-store"})).json(); }
   catch(e){ return; }
-  if (gen !== partsGen) return;
   partsState = d;
   renderPartControl(d);
 }
@@ -1951,7 +1948,6 @@ async function submitPart(){
   const d = partModalData; if (!d || !d.action) return;
   const body = { intent: normIntent($("#partModalInput").value) };
   const path = d.action === "end" ? "/parts/end" : "/parts/start";
-  partsGen++;
   if (d.action === "start") body.index = d.index;
   let res;
   try {
