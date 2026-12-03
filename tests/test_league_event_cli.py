@@ -289,10 +289,13 @@ def t_profile_save_takes_an_http_or_https_league_url_and_refuses_others():
         m._env_base = lambda *a, **k: td
         m._runtime_base_dir = lambda: os.path.join(td, "runtime")
         try:
-            bad = [m.profile_env_write_data([{"key": "SHEET_ID", "value": "s"},
-                                             {"key": "LEAGUE_SERVICE_URL", "value": url}])
-                   for url in ("ftp://league.example/r", "http://league.example/r?k=1",
-                               "http://user:pw@league.example/r", "http:///r")]
+            refused = {"ftp://league.example/r": "http:// or https://",
+                       "http://league.example/r?k=1": "a query",
+                       "http://user:pw@league.example/r": "user info",
+                       "http:///r": "no host"}
+            bad = {url: m.profile_env_write_data([{"key": "SHEET_ID", "value": "s"},
+                                                  {"key": "LEAGUE_SERVICE_URL", "value": url}])
+                   for url in refused}
             plain = m.profile_env_write_data([{"key": "SHEET_ID", "value": "s"},
                                               {"key": "LEAGUE_SERVICE_URL", "value": "http://league.example/r"},
                                               {"key": "LEAGUE_SERVICE_KEY", "value": KEY}])
@@ -303,7 +306,8 @@ def t_profile_save_takes_an_http_or_https_league_url_and_refuses_others():
             rc = m._active_config()
         finally:
             m._env_base, m._runtime_base_dir = orig
-        assert all(not b["ok"] and b["error"] for b in bad), bad
+        for url, why in refused.items():
+            assert not bad[url]["ok"] and why in bad[url]["error"], f"{url} is refused for {why!r}: {bad[url]}"
         assert plain["ok"], f"an http URL is the operator's choice and saves: {plain}"
         assert m._league_settings(rc_plain)[0] == ls.Settings("http://league.example/r", KEY), \
             "the CLI uses a saved http service"
