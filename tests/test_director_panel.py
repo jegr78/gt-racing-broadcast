@@ -1553,7 +1553,8 @@ const $ = sel => els[sel] || (els[sel] = new El());
 let partsEnabled = false, partsState = null, partModalData = null, partsGen = 0, lastStreamActive = null, partsOver = false;
 const RC_API = p => p, normIntent = s => s, log = () => {}, obsStatePoll = () => {};
 const pending = [];
-const fetch = (url) => new Promise(res => pending.push({url, answer: body => res({json: async () => body})}));
+const fetch = (url) => new Promise((res, rej) => pending.push({url, answer: body => res({json: async () => body}),
+                                                              fail: () => rej(new Error("down"))}));
 const LIVE = {enabled: true, count: 1, index: 1, action: "end", confirm_phrase: "END PART 1"};
 """
 
@@ -1593,12 +1594,20 @@ def t_a_parts_poll_started_during_the_final_end_never_shows_the_part_live_again(
   pending[1].answer(LIVE);
   await poll;
   const late = partsPoll();
-  if (pending[2]) pending[2].answer(LIVE);
+  pending[2].answer(LIVE);
   await late;
-  console.log(JSON.stringify([$("#partStatus").textContent, $("#partActionBtn").hidden, pending.length]));
+  const ended = [$("#partStatus").textContent, $("#partActionBtn").hidden];
+  const down = partsPoll();
+  pending[3].fail();
+  await down;
+  const next = partsPoll();
+  pending[4].answer({...LIVE, action: "start"});
+  await next;
+  console.log(JSON.stringify([...ended, $("#partActionBtn").hidden, $("#partActionBtn").textContent]));
 })();""")
     if out is not None:
-        status, hidden, asked = json.loads(out)
-        assert asked == 2, f"after the last Part the panel asks the stopping relay nothing more: {asked} requests"
+        status, hidden, next_hidden, next_label = json.loads(out)
+        assert next_hidden is False and next_label == "Start Part 1", \
+            f"the next event's Part shows: hidden {next_hidden}, {next_label!r}"
         assert "ending" in status and hidden is True, \
             f"a /parts/data answer asked for while the event ends must not put the Part back on LIVE: {status!r}, button hidden {hidden}"
