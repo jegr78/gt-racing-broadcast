@@ -40,9 +40,9 @@ Control Center. Often also the stream director, but not necessarily.
 
 ## Red flag and restart
 
-Race Control raises a red flag for different reasons. A lobby crash is one of
-them: every sender stops at once. Others are Race Control's call while every car
-keeps sending.
+A red flag is at the discretion of Race Control and the league. A lobby crash is
+one reason: every sender stops at once. Others are a mass crash with many damaged
+cars or a car stuck at the start, where every car keeps sending.
 
 After a lobby crash the host opens a new lobby with the grid of before the red flag
 and starts the race. How the race goes on from there is specific to the league and
