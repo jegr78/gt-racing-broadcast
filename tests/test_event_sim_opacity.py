@@ -203,7 +203,9 @@ def t_opaque_needs_the_source_shown_in_the_program_scene():
     for args, says in (({"source": LT, "wait": 0}, "not shown in the program scene 'Stint'"),
                        ({"source": "Intermission Background", "wait": 0}, "has no item of it"),
                        ({"wait": 0}, "needs args.source"),
-                       ({"source": LT, "grid": [0, 2], "wait": 0}, "a grid is")):
+                       ({"source": LT, "grid": [0, 2], "wait": 0}, "a grid is"),
+                       ({"source": LT, "tolerance": "x", "wait": 0}, "opaque: could not convert"),
+                       ({"source": LT, "wait": "soon"}, "opaque: could not convert")):
         try:
             _role(state).do("opaque", args)
         except roles.StepError as exc:

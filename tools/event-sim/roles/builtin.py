@@ -110,11 +110,12 @@ class ObsRole(Role):
         try:
             points = opacity.check_points(args["points"]) if "points" in args \
                 else opacity.grid_points(*args.get("grid", opacity.GRID))
+            tolerance = float(args.get("tolerance", opacity.TOLERANCE))
+            wait = float(args.get("wait", OPAQUE_WAIT_S))
         except (TypeError, ValueError) as exc:
             raise StepError(f"opaque: {exc}") from None
-        tolerance = float(args.get("tolerance", opacity.TOLERANCE))
         state = self._sim().state
-        deadline = time.monotonic() + float(args.get("wait", OPAQUE_WAIT_S))
+        deadline = time.monotonic() + wait
         while True:
             scene = self._shown_on_program(state, source)
             if scene is not None:
