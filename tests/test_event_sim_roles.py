@@ -3193,12 +3193,12 @@ def t_after_a_lobby_crash_the_host_grids_the_restart_lobby_in_the_order_of_befor
     t = drive.roster(3)
     rows = [{"entry": t[1], "status": "red_flag"}, {"entry": t[0], "status": "red_flag"},
             {"entry": t[2], "status": "retired"}]
-    assert role.do("restart_lobby", {"stint": 2, "order": rows}) == {"order": [t[1], t[0]]}, \
-        "a retired car stays out of the restart lobby"
+    assert role.do("restart_lobby", {"stint": 2, "order": rows}) == {"order": [t[1], t[0], t[2]]}, \
+        "a retired car joins too: Race Control decides on the desk whether it counts again"
     role.runner.run(1.0)
     page = role.page()
     cars = {c["entry"]: c for c in page["cars"]}
-    assert cars[t[1]]["mode"] == cars[t[0]]["mode"] == "grid" and cars[t[2]]["mode"] == "dropped", page
+    assert all(c["mode"] == "grid" for c in cars.values()), page
     assert {cars[t[0]]["driver"], cars[t[1]]["driver"]} == {"Driver 11-2", "Driver 22-2"}, \
         f"the stint's drivers sit in the restart lobby: {page}"
     assert page["boxed"] == 0, page

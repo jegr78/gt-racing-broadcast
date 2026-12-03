@@ -557,7 +557,8 @@ While the race waits for its start, the tower, the public timing page, the desks
   shows the grid order without times. The public page then reads `Starting grid` and
   adds a `Quali` column; a [timing host](#hosted-live-timing-optional) deployed before
   this shows the column only after a redeploy. The live timing table's gap reads `Pole`
-  for the fastest qualifying time and counts the others from it. Under a red flag the times hide like the gaps.
+  for the fastest qualifying time and counts the others from it. Under a red flag the
+  times hide like the gaps.
 
 ### Classes
 

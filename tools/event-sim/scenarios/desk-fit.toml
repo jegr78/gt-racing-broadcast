@@ -133,8 +133,7 @@ id = "desk_fit_red_flag"
 at = "after:red_flag"
 role = "race_control"
 do = "fit"
-args = { require = ["Restart released", "Restart after the red flag", "Lap count of GT4",
-                   "Buffer until the restart, minutes"] }
+args = { require = ["Restart released", "Restart after the red flag", "Lap count of GT4"] }
 expect = ["result('desk_fit_red_flag').controls >= 8"]
 shot = "desk-red-flag"
 

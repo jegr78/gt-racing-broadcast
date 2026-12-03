@@ -21,8 +21,7 @@ its hand order. A grid row's DC flag counts only a disconnect Race Control confi
 before the press. A press after the restart began opens a question in memory, answered
 once with a new crash or the same restart again. Before the race counts, the viewer
 rows follow the starting grid (#1416): the qualifying result of the race's layout,
-then the other roster entries, or Race Control's hand order of that layout, which
-persists there too and survives a race reset. The red flag restart default is a
+then the other roster entries. The red flag restart default is a
 league rule and lives in the profile (`profiles/<name>/driver-race.json`, `restart`: `keep` or
 `neutralise`; `last_lap_s`: how long the OBS tower shows a new lap), so it travels
 with a profile export. Stdlib only.
@@ -1687,9 +1686,9 @@ class Service:
         return self.standings()
 
     def grid(self):
-        """The starting grid: {rev, source, order, quali}. The qualifying result of the
+        """The starting grid: {source, order, quali}. The qualifying result of the
         race's layout orders the cars with a time, the other roster entries follow in
-        roster order; Race Control's hand order of that layout wins over both."""
+        roster order."""
         roster = self._context().get("roster") or {}
         with self._lock:
             self._current()
