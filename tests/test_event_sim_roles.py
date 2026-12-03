@@ -2623,6 +2623,11 @@ LIVE_TIMING_SHOTS = {   # no deck image yet: the live timing table at the grid a
     'live-timing-grid-1': ('shot_live_timing_grid_1', 'page:live-timing', ''),
     'live-timing-finish-1': ('shot_live_timing_finish_1', 'page:live-timing', ''),
 }
+PROGRAM_SHOTS = {   # OBS's program where the obs role checks that a full-screen source is opaque
+    'program-live-timing-grid-1': ('opaque_grid', '', ''),
+    'program-redflag-1': ('opaque_redflag', '', ''),
+    'program-live-timing-finish-1': ('opaque_finish', '', ''),
+}
 FULL_CHAPTERS = ["Qualifying (the day before)", "On air: qualifying (the day before)", "Race day: start the event",
                  "Drivers sign up", "Race start", "Stint 1 at the desk", "Next commentator", "Driver swap 1",
                  "Stint 2 at the desk", "Driver swap 2", "The finish", "Off air"]
@@ -2652,8 +2657,9 @@ def t_no_captioned_action_follows_an_element_shot_of_its_page_at_once():
 def t_the_full_scenario_keeps_the_decks_51_shots():
     shots = {s.shot.name: (s.id, s.shot.role, s.shot.element) for s in _full().steps if s.shot}
     assert len(FULL_SHOTS) == 51, "the deck's race-day subset"
-    assert shots == FULL_SHOTS | LIVE_TIMING_SHOTS, \
-        f"each name stays at its step, role and element: {sorted(set(shots.items()) ^ set(FULL_SHOTS.items()))}"
+    want = FULL_SHOTS | LIVE_TIMING_SHOTS | PROGRAM_SHOTS
+    assert len(shots) == 56 and shots == want, \
+        f"each name stays at its step, role and element: {sorted(set(shots.items()) ^ set(want.items()))}"
 
 
 def t_the_desks_race_table_shots_skip_the_tables_hidden_boxes_hold():
@@ -2993,6 +2999,70 @@ def t_the_full_scenario_puts_the_grid_and_the_result_on_air_as_live_timing():
         opened = [s for s in _chain(by, step) if s.role == role][:1]
         assert opened and opened[0].do == "open" and opened[0].args.get("path") == "/live-timing", \
             f"{name} shoots the live timing page it opened just before"
+
+
+def _opacity_leaves(name):
+    """{id: step} of a bundled scenario's opacity checks, held to the rules every one keeps:
+    it follows the step that shows its source at once, nothing waits for it, and it shoots
+    the program."""
+    path = os.path.join(SIM, "scenarios", name + ".toml")
+    steps = scenario.load(path, REG).steps
+    with open(path, "rb") as fh:
+        raw = tomllib.load(fh)["step"]
+    order = [s.id for s in steps]
+    by = {s.id: s for s in steps}
+    leaves = {s.id: s for s in steps if s.do == "opaque"}
+    for sid, leaf in leaves.items():
+        assert leaf.role == "obs" and leaf.shot and leaf.shot.name.startswith("program-") and not leaf.shot.role, \
+            f"{name}: {sid} shoots the program it checks"
+        assert leaf.at.kind == "after" and order.index(sid) == order.index(leaf.at.ref) + 1, \
+            f"{name}: {sid} sits right after the step that shows its source, so it runs first"
+        source = leaf.args["source"]
+        shows = " ".join(by[leaf.at.ref].expect)
+        assert f"'{source}')" in shows or "obs.scene == 'Intermission'" in shows, \
+            f"{name}: {leaf.at.ref} waits until {source} is on program: {shows}"
+        waiting = [s.get("id") for s in raw if str(s.get("at", "")).startswith(f"after:{sid}")
+                   or "${" + sid + "." in json.dumps(s.get("args", {}))]
+        assert waiting == [], f"{name}: {sid} is a leaf, a false alarm must not skip {waiting}"
+    return leaves, by
+
+
+def t_the_full_scenario_checks_the_live_timing_and_the_cover_are_opaque_on_program():
+    leaves, by = _opacity_leaves("full")
+    got = {sid: (s.at.ref, s.args["source"]) for sid, s in leaves.items()}
+    assert got == {"opaque_grid": ("grid_on_air", "Live Timing"), "opaque_redflag": ("red_flag", "Standby Cover"),
+                   "opaque_finish": ("live_timing_auto", "Live Timing")}, got
+    assert "'comms2' not in obs.program_channels" in by["red_flag"].expect, "the cover hides a live feed"
+    points = leaves["opaque_redflag"].args["points"]
+    assert all(0.3 <= x <= 0.7 and 0.3 <= y <= 0.7 for x, y in points), \
+        f"the cover's points stay clear of the panels above it: {points}"
+
+
+OBS_CHECK_SOURCES = ["Live Timing", "Standings", "Standby Cover", "Intermission Background", "Live Timing"]
+
+
+def t_the_obs_check_scenario_puts_every_full_screen_element_on_air_and_checks_it():
+    path = os.path.join(SIM, "scenarios", "obs-check.toml")
+    loaded = scenario.load(path, REG)
+    assert loaded.max_minutes <= 8 and loaded.event["stints"] == 1 and len(loaded.commentators) == 1, \
+        "a preflight of a few minutes, one stint and one commentator"
+    leaves, by = _opacity_leaves("obs-check")
+    assert [s.args["source"] for s in leaves.values()] == OBS_CHECK_SOURCES, \
+        f"grid, Standings, the cover, Intermission and the finish: {[s.args['source'] for s in leaves.values()]}"
+    on_air = next(s for s in loaded.steps if "'comms1' in obs.program_channels" in s.expect)
+    assert all(_after(by, sid, on_air.id) for sid in leaves), "a live feed plays below every check"
+    assert by["opaque_finish"].at.ref == "finish_on" and _after(by, "finish_on", "final_lap"), \
+        "the relay puts the table on air by itself at the finish"
+    dash = by["dashboard_shot"]
+    assert dash.shot.role == "obs" and _after(by, "dashboard_shot", "dashboard_on"), \
+        "the driver dashboard, an overlay, gets a program shot only"
+    with open(path, "rb") as fh:
+        raw = tomllib.load(fh)
+    free = [s.get("id") for s in raw["step"] if s["role"].split(":")[0] not in ("api", "obs", "stream", "relay")
+            and not str(s.get("at", "")).startswith("after:")]
+    assert free == [], f"without a browser these steps would not be skipped with their chain: {free}"
+    assert all(s.expect for s in loaded.steps if s.role == "api"), "every probe step asserts something"
+    assert loaded.steps[-1].do == "stop_event", "Stop event ends the relay, so it is the last step"
 
 
 def t_the_full_scenario_runs_each_stint_lobby_to_its_lap_count():

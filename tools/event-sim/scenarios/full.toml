@@ -24,8 +24,10 @@
 # keep-gaps restart, then a pit stop with a compound change. In stint 3 Race Control calls
 # the final lap when the race timer runs out; after the outro the director ends Part 1,
 # the only Part, which stops the event.
-# Its 50 screenshots carry deck image names (`<slide>-<n>`): the race-day subset of the
-# deck, see tools/CLAUDE.md for the families it does not produce. The captions, chapters, cards and
+# Of its 56 screenshots, 51 carry deck image names (`<slide>-<n>`): the race-day subset of the
+# deck, see tools/CLAUDE.md for the families it does not produce. Two show the live timing
+# page, and three show the program where the obs role checks that the live timing table and
+# the red flag's Standby Cover hide the feed below them. The captions, chapters, cards and
 # focus are the walkthrough film's storyboard (spec 2026-11-24-event-walkthrough-video-design).
 # It runs in the workflow (about 36 min there plus the qualifying's 14); it exceeds the
 # local 2 GiB E2E unit.
@@ -670,6 +672,15 @@ expect = ["obs.scene == 'Stint'", "obs.shown('Stint', 'Live Timing')"]
 timeout = "15s"
 caption = "The director puts the starting grid on air"
 focus = ["director", "program"]
+
+# The opacity checks are leaves: a failed one fails the run but skips nothing after it.
+[[step]]
+id = "opaque_grid"
+at = "after:grid_on_air"
+role = "obs"
+do = "opaque"
+args = { source = "Live Timing", wait = 5 }
+shot = "program-live-timing-grid-1"
 
 [[step]]
 id = "grid_page"
@@ -1550,15 +1561,24 @@ do = "red_flag"
 expect = ["result('red_flag').status == 'RED FLAG: banner, cover and race held'",
           "race.red_flag.mode == 'keep'",
           "relay.get('/setup/data').fields.racecontrol == 'Red Flag - Race Suspended'",
-          "'comms2' not in obs.program_channels"]
+          "'comms2' not in obs.program_channels", "obs.shown('Stint', 'Standby Cover')"]
 timeout = "20s"
 shot = { name = "restart-1", role = "race_control", element = ".area[data-area=\"race\"] .dd > .tbl" }
 caption = "Race Control raises the red flag"
 focus = ["race_control", "program"]
 
+# The cover lies under the Overlay, the HUD and the driver dashboard: the points stay in
+# the middle, clear of their panels, the flag banner and the tower.
+[[step]]
+id = "opaque_redflag"
+at = "after:red_flag"
+role = "obs"
+do = "opaque"
+args = { source = "Standby Cover", wait = 5, points = [[0.35, 0.35], [0.5, 0.35], [0.65, 0.35], [0.35, 0.5], [0.5, 0.5], [0.65, 0.5], [0.35, 0.65], [0.5, 0.65], [0.65, 0.65]] }
+shot = "program-redflag-1"
+
 # The race as it froze, up to 3 s after before_red: cars more than 0.2 s apart keep their
 # order, level ones may swap in between, so the exact order is soft.
-
 [[step]]
 id = "frozen"
 at = "after:red_flag+3s"
@@ -2057,6 +2077,14 @@ expect = ["obs.scene == 'Stint'", "obs.shown('Stint', 'Live Timing')"]
 timeout = "30s"
 caption = "At the finish the live timing goes on air by itself"
 focus = ["program", "director"]
+
+[[step]]
+id = "opaque_finish"
+at = "after:live_timing_auto"
+role = "obs"
+do = "opaque"
+args = { source = "Live Timing", wait = 5 }
+shot = "program-live-timing-finish-1"
 
 [[step]]
 id = "finish_page"

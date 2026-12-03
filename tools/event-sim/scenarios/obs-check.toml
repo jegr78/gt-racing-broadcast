@@ -1,0 +1,276 @@
+# OBS check: a short preflight for the real OBS before a long record run. Every full-screen
+# element the director can put on program in a race goes on air over Comms 1's live feed,
+# and the obs role checks that it hides the picture below it (`opaque`) and takes a program
+# shot: the live timing table before the start, Standings, the Standby Cover of RED FLAG,
+# the Intermission scene, and the live timing table the relay puts on air at the finish.
+# The driver dashboard is an overlay with a transparent page around its tower and map, so
+# it gets a program shot only. Each check is a leaf: a failed one fails the run but skips
+# nothing after it. Run it with `--record DIR --obs real` on the recording machine; with
+# the simulated OBS it checks only its own plumbing.
+description = "Preflight for --obs real: each full-screen on-air element hides the feed below it on program."
+max_minutes = 8
+
+[event]
+stints = 1
+track = "6e378b"
+track_length_m = 1200
+cars = 4
+seed = 7
+
+[[event.commentators]]
+name = "Comms 1"
+channel = "comms1"
+scheduled = true
+
+[[step]]
+id = "relay_up"
+role = "api"
+do = "get"
+args = { path = "/status" }
+expect = ["relay.up"]
+
+[[step]]
+id = "track"
+at = "after:relay_up"
+role = "producer"
+do = "pick_track"
+
+[[step]]
+id = "race_settings"
+at = "after:track"
+role = "producer"
+do = "race_settings"
+args = { formation = false, finish_mode = "time" }
+expect = ["race.settings.finish_mode == 'time'"]
+
+[[step]]
+id = "start_event"
+at = "after:race_settings"
+role = "producer"
+do = "start_event"
+expect = ["obs.scene == 'Standby'", "relay.up"]
+
+[[step]]
+id = "warm_a"
+at = "after:start_event"
+role = "director"
+do = "view"
+args = { area = "handover" }
+expect = ["relay.status.feeds.A.state == 'serving'"]
+timeout = "90s"
+
+# The feed must play under every check: a black program would match a see-through source.
+[[step]]
+id = "on_air"
+at = "after:warm_a"
+role = "director"
+do = "scene"
+args = { scene = "Stint" }
+expect = ["obs.scene == 'Stint'", "'comms1' in obs.program_channels"]
+timeout = "90s"
+shot = { name = "program-stint", role = "obs" }
+
+[[step]]
+id = "register"
+at = "after:on_air"
+role = "drivers"
+do = "register"
+args = { stints = 1 }
+expect = ["result('register').registered == 4"]
+
+[[step]]
+id = "approve_drivers"
+at = "after:register"
+role = "race_control"
+do = "approve_drivers"
+expect = ["result('approve_drivers').approved == 4"]
+
+[[step]]
+id = "grid_on"
+at = "after:approve_drivers"
+role = "director"
+do = "live_timing"
+args = { on = true }
+expect = ["obs.scene == 'Stint'", "obs.shown('Stint', 'Live Timing')"]
+timeout = "15s"
+
+[[step]]
+id = "opaque_grid"
+at = "after:grid_on"
+role = "obs"
+do = "opaque"
+args = { source = "Live Timing", wait = 5 }
+shot = "program-live-timing-grid"
+
+[[step]]
+id = "grid_off"
+at = "after:grid_on+8s"
+role = "director"
+do = "live_timing"
+args = { on = false }
+expect = ["not obs.shown('Stint', 'Live Timing')"]
+timeout = "15s"
+
+[[step]]
+id = "standings_on"
+at = "after:grid_off"
+role = "director"
+do = "graphic"
+args = { name = "Standings", on = true }
+expect = ["obs.shown('Stint', 'Standings')"]
+timeout = "15s"
+
+[[step]]
+id = "opaque_standings"
+at = "after:standings_on"
+role = "obs"
+do = "opaque"
+args = { source = "Standings", wait = 5 }
+shot = "program-standings"
+
+[[step]]
+id = "standings_off"
+at = "after:standings_on+8s"
+role = "director"
+do = "graphic"
+args = { name = "Standings", on = false }
+expect = ["not obs.shown('Stint', 'Standings')"]
+timeout = "15s"
+
+# The Overlay, the HUD and the driver dashboard lie above the cover: the points stay in the
+# middle, clear of their panels, the flag banner and the tower.
+[[step]]
+id = "cover_on"
+at = "after:standings_off"
+role = "director"
+do = "red_flag"
+args = { on = true }
+expect = ["obs.shown('Stint', 'Standby Cover')"]
+timeout = "15s"
+
+[[step]]
+id = "opaque_cover"
+at = "after:cover_on"
+role = "obs"
+do = "opaque"
+args = { source = "Standby Cover", wait = 5, points = [[0.35, 0.35], [0.5, 0.35], [0.65, 0.35], [0.35, 0.5], [0.5, 0.5], [0.65, 0.5], [0.35, 0.65], [0.5, 0.65], [0.65, 0.65]] }
+shot = "program-standby-cover"
+
+[[step]]
+id = "cover_off"
+at = "after:cover_on+8s"
+role = "director"
+do = "red_flag"
+args = { on = false }
+expect = ["not obs.shown('Stint', 'Standby Cover')"]
+timeout = "15s"
+
+# The Intermission chat sits on the right, so the points stay on the left of the background.
+[[step]]
+id = "intermission"
+at = "after:cover_off"
+role = "director"
+do = "scene"
+args = { scene = "Intermission" }
+expect = ["obs.scene == 'Intermission'"]
+timeout = "15s"
+
+[[step]]
+id = "opaque_intermission"
+at = "after:intermission"
+role = "obs"
+do = "opaque"
+args = { source = "Intermission Background", wait = 5, points = [[0.15, 0.3], [0.35, 0.3], [0.55, 0.3], [0.15, 0.5], [0.35, 0.5], [0.55, 0.5], [0.15, 0.7], [0.35, 0.7], [0.55, 0.7]] }
+shot = "program-intermission"
+
+[[step]]
+id = "back_on_air"
+at = "after:intermission+8s"
+role = "director"
+do = "scene"
+args = { scene = "Stint" }
+expect = ["obs.scene == 'Stint'", "'comms1' in obs.program_channels"]
+timeout = "60s"
+
+[[step]]
+id = "dashboard_on"
+at = "after:back_on_air"
+role = "director"
+do = "show_dashboard"
+args = { on = true }
+expect = ["race.settings.visible"]
+timeout = "10s"
+
+[[step]]
+id = "dashboard_shot"
+at = "after:dashboard_on+3s"
+role = "api"
+do = "get"
+args = { path = "/drivers/race" }
+expect = ["race.settings.visible"]
+shot = { name = "program-dashboard", role = "obs" }
+
+[[step]]
+id = "dashboard_off"
+at = "after:dashboard_shot"
+role = "director"
+do = "show_dashboard"
+args = { on = false }
+expect = ["not race.settings.visible"]
+timeout = "10s"
+
+[[step]]
+id = "green"
+at = "after:dashboard_off"
+role = "drivers"
+do = "start"
+expect = ["race.state == 'racing'"]
+timeout = "60s"
+
+[[step]]
+id = "final_lap"
+at = "after:green+20s"
+role = "race_control"
+do = "final_lap"
+expect = ["race.state == 'finished'"]
+timeout = "2m"
+
+[[step]]
+id = "finish_on"
+at = "after:final_lap"
+role = "api"
+do = "get"
+args = { path = "/status" }
+expect = ["obs.scene == 'Stint'", "obs.shown('Stint', 'Live Timing')"]
+timeout = "30s"
+
+[[step]]
+id = "opaque_finish"
+at = "after:finish_on"
+role = "obs"
+do = "opaque"
+args = { source = "Live Timing", wait = 5 }
+shot = "program-live-timing-finish"
+
+[[step]]
+id = "finish_off"
+at = "after:finish_on+8s"
+role = "director"
+do = "live_timing"
+args = { on = false }
+expect = ["not obs.shown('Stint', 'Live Timing')"]
+timeout = "15s"
+
+[[step]]
+id = "chequered"
+at = "after:finish_off"
+role = "drivers"
+do = "stop"
+
+[[step]]
+id = "stop_event"
+at = "after:chequered"
+role = "producer"
+do = "stop_event"
+expect = ["not relay.up"]
+timeout = "30s"

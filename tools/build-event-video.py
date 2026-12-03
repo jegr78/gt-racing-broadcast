@@ -107,6 +107,7 @@ def main(argv=None, render=film_render.render):
           f"views: {', '.join(plan.views)}")
     print(f"rendering frames {a}-{b} ({_clock((b - a) / plan.fps)}) with {args.workers} workers into {out}"
           + ("" if args.music else "; no --music, the film is silent"))
+    print(f"check the pictures first, in a minute or two: python3 tools/film-contact-sheet.py {args.dir}")
     if args.plan_only:
         return 0
     return render(plan, timeline, os.path.abspath(args.dir), out, frames, workers=args.workers,

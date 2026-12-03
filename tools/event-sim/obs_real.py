@@ -410,6 +410,10 @@ class ObsMirror:
         if self.on_program is not None:
             self.on_program(program)
 
+    def resync(self):
+        """Read OBS again on the next snapshot, not the one of up to SNAPSHOT_S ago."""
+        self._synced = None
+
     def snapshot(self):
         self.sync()
         return self.model.snapshot()

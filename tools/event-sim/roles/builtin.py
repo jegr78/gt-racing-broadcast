@@ -11,6 +11,7 @@ from types import SimpleNamespace
 from urllib.parse import quote, urlencode, urlsplit
 
 import expect
+import opacity
 import probes
 import redaction
 import scenario
@@ -69,10 +70,15 @@ class RelayRole(Role):
         return {"pid": self.ctx.kill_relay()}
 
 
+OPAQUE_WAIT_S = 3.0       # the two pictures are not taken at the same instant: compare again until then
+OPAQUE_POLL_S = 0.5
+
+
 @register
 class ObsRole(Role):
-    """An operator acting in the simulated OBS. `request` sends any request
-    (`type`, `data`); `scene` switches the program scene. Its screenshot is the program."""
+    """An operator at OBS, the simulated one or the real one of `--obs real`. `request`
+    sends any request (`type`, `data`); `scene` switches the program scene; `opaque` checks
+    that a source hides what lies below it on program. Its screenshot is the program."""
     kind = "obs"
 
     def _sim(self):
@@ -91,6 +97,85 @@ class ObsRole(Role):
     def act_scene(self, args):
         return self.act_request({"type": "SetCurrentProgramScene",
                                  "data": {"sceneName": str(args.get("scene"))}})
+
+    def act_opaque(self, args):
+        """Fail when `source` lets the picture below it show through on program: OBS's
+        program picture against its picture of the source alone, at `points` ([x, y]
+        fractions) or a `grid` ([cols, rows], default 4 x 3), within `tolerance`. The source
+        must be shown in the program scene within `wait` seconds (default 3). The simulated
+        OBS paints every source of its opaque list as opaque, so there it checks only the plumbing."""
+        source = str(args.get("source") or "")
+        if not source:
+            raise StepError("opaque needs args.source, the source that must hide what lies below it")
+        try:
+            points = opacity.check_points(args["points"]) if "points" in args \
+                else opacity.grid_points(*args.get("grid", opacity.GRID))
+            tolerance = float(args.get("tolerance", opacity.TOLERANCE))
+            wait = float(args.get("wait", OPAQUE_WAIT_S))
+        except (TypeError, ValueError) as exc:
+            raise StepError(f"opaque: {exc}") from None
+        state = self._sim().state
+        deadline = time.monotonic() + wait
+        while True:
+            scene = self._shown_on_program(state, source)
+            if scene is not None:
+                pictures = {"program": self._picture(state, scene), "source": self._picture(state, source)}
+                try:
+                    failures, worst, least = opacity.compare(*(opacity.png_rgba(p) for p in pictures.values()),
+                                                             points, tolerance)
+                except ValueError as exc:
+                    raise StepError(f"opaque {source}: {exc}") from None
+                if not failures:
+                    return {"source": source, "scene": scene, "points": len(points), "worst_diff": worst,
+                            "least_alpha": least}
+            if time.monotonic() >= deadline:
+                break
+            time.sleep(OPAQUE_POLL_S)
+        if scene is None:
+            raise StepError(f"opaque {source}: not shown in the program scene {self._program(state)!r}")
+        kept = self._keep(source, pictures)
+        raise StepError(f"opaque {source}: the picture below shows through at {len(failures)} of {len(points)} "
+                        f"points, e.g. {failures[0]}" + (f"; pictures: {', '.join(kept)}" if kept else ""))
+
+    @staticmethod
+    def _program(state):
+        return state.snapshot()["scene"]
+
+    def _shown_on_program(self, state, source):
+        """The program scene when it shows an item of `source`, None while it is hidden."""
+        resync = getattr(state, "resync", None)
+        if resync is not None:
+            resync()
+        snap = state.snapshot()
+        scene = snap["scene"]
+        mine = [i for i in (snap.get("scenes") or {}).get(scene, []) if i["source"] == source]
+        if not mine:
+            raise StepError(f"opaque {source}: the program scene {scene!r} has no item of it")
+        return scene if any(i["enabled"] for i in mine) else None
+
+    @staticmethod
+    def _picture(state, source):
+        try:
+            image, fmt = state.screenshot(source, opacity.WIDTH)
+        except Exception as exc:  # noqa: BLE001  OBS's own words say why
+            raise StepError(f"OBS has no picture of {source}: {redact(exc)}") from None
+        if fmt != "png":
+            raise StepError(f"OBS answered a {fmt} picture of {source}, not png")
+        return image
+
+    def _keep(self, source, pictures):
+        """Write the compared pictures next to the run's screenshots; their names."""
+        if not self.ctx.out_dir:
+            return []
+        shots = os.path.join(self.ctx.out_dir, "shots")
+        os.makedirs(shots, exist_ok=True)
+        stem = "opaque-" + re.sub(r"[^A-Za-z0-9_.-]", "_", source)
+        names = []
+        for kind, image in pictures.items():
+            name = f"{stem}-{kind}.png"
+            pathlib.Path(shots, name).write_bytes(image)
+            names.append("shots/" + name)
+        return names
 
     def page(self):
         return self._sim().state.snapshot()
