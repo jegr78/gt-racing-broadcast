@@ -983,13 +983,13 @@ times on a maintainer machine, start and teardown included:
   until the director takes it off, the outro and the end of Part 1, its only Part, which
   stops the event. Its steps carry
   the walkthrough film's thirteen chapters, captions and focus; `tests/test_event_sim_roles.py`
-  holds the 62 shot names to their steps, roles and elements, not to their content. It
+  holds the 64 shot names to their steps, roles and elements, not to their content. It
   runs in the workflow; locally it exceeds the 2 GiB E2E unit. Two of its screenshots show
   the live timing page (`live-timing-grid-1`, `live-timing-finish-1`) and have no deck image
   yet. Three show the program where the `obs` role's `opaque` checks the live timing table
   at the grid and the finish and the red flag's Standby Cover (`program-live-timing-grid-1`,
   `program-redflag-1`, `program-live-timing-finish-1`), each a leaf that nothing waits for,
-  so a false alarm fails the run but cuts no recording short. The other 57 carry deck image names (`<slide>-<n>`, e.g. `dc-tower-1`), the race-day subset of the deck's
+  so a false alarm fails the run but cuts no recording short. The other 59 carry deck image names (`<slide>-<n>`, e.g. `dc-tower-1`), the race-day subset of the deck's
   151. Not produced: multiclass (`mc-*`), qualifying details (`quali-addlap-*`,
   `quali-flash-*`, `quali-director`, `quali-drivers`, `quali-tower-int`), no-sender and
   takeover (`new-no-sender*`), name overrides and long names (`new-name-override`,

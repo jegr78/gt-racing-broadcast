@@ -2620,6 +2620,8 @@ FULL_SHOTS = {   # the deck's images as `full` takes them: name -> (step id, rol
     'restart-2': ('restart_released', 'race_control', '.area[data-area="race"] .dd > .tbl'),
     'restart-3': ('shot_restart_3', 'race_control', '.area[data-area="race"] .dd > .tbl'),
     'restart-tower-1': ('shot_restart_tower_1', 'page:overlay', '#drivers-tower'),
+    'swaps-2-1': ('shot_swaps_2_1', 'race_control', '.area[data-area="race"] .dd > .tbl'),
+    'swaps-2-2': ('shot_swaps_2_2', 'page:overlay', '#drivers-map'),
     'finallap-2': ('shot_finallap_2', 'page:overlay', ''),
     'finallap-1': ('desk_final', 'race_control', '.area[data-area="race"] .dd > .tbl'),
     'chequered-1': ('shot_chequered_1', 'page:overlay', ''),
@@ -2664,11 +2666,11 @@ def t_no_captioned_action_follows_an_element_shot_of_its_page_at_once():
     assert close == [], f"an element shot disturbs its page's recording for a moment; leave 6 s: {close}"
 
 
-def t_the_full_scenario_keeps_the_decks_57_shots():
+def t_the_full_scenario_keeps_the_decks_59_shots():
     shots = {s.shot.name: (s.id, s.shot.role, s.shot.element) for s in _full().steps if s.shot}
-    assert len(FULL_SHOTS) == 57, "the deck's race-day subset"
+    assert len(FULL_SHOTS) == 59, "the deck's race-day subset"
     want = FULL_SHOTS | LIVE_TIMING_SHOTS | PROGRAM_SHOTS
-    assert len(shots) == 62 and shots == want, \
+    assert len(shots) == 64 and shots == want, \
         f"each name stays at its step, role and element: {sorted(set(shots.items()) ^ set(want.items()))}"
 
 

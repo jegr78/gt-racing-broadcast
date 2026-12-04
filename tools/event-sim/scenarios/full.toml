@@ -26,7 +26,7 @@
 # keep-gaps restart whose cars leave the box on Race Control's GO countdowns, then a pit stop with a compound change. In stint 3 Race Control calls
 # the final lap when the race timer runs out; after the outro the director ends Part 1,
 # the only Part, which stops the event.
-# Of its 62 screenshots, 57 carry deck image names (`<slide>-<n>`): the race-day subset of the
+# Of its 64 screenshots, 59 carry deck image names (`<slide>-<n>`): the race-day subset of the
 # deck, see tools/CLAUDE.md for the families it does not produce. Two show the live timing
 # page, and three show the program where the obs role checks that the live timing table and
 # the red flag's Standby Cover hide the feed below them. The captions, chapters, cards and
@@ -2113,8 +2113,26 @@ role = "commentator:Comms 2"
 do = "close"
 
 [[step]]
+id = "shot_swaps_2_1"
+at = "after:cockpit2_off+3s"
+role = "api"
+do = "get"
+args = { path = "/status" }
+expect = ["relay.up"]
+shot = { name = "swaps-2-1", role = "race_control", element = ".area[data-area=\"race\"] .dd > .tbl" }
+
+[[step]]
+id = "shot_swaps_2_2"
+at = "after:shot_swaps_2_1+3s"
+role = "api"
+do = "get"
+args = { path = "/status" }
+expect = ["relay.up"]
+shot = { name = "swaps-2-2", role = "page:overlay", element = "#drivers-map" }
+
+[[step]]
 id = "stint3"
-at = "after:cockpit2_off"
+at = "after:shot_swaps_2_2"
 role = "api"
 do = "get"
 args = { path = "/drivers/race" }
