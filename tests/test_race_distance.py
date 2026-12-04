@@ -6685,6 +6685,49 @@ def t_the_restart_stint_survives_a_relay_restart():
         assert _stint_refused(lambda d=broken: rd.Race(TRACE, formation=False).restore_crash(d, 0.0)), bad
 
 
+
+def t_the_old_car_still_in_its_session_restarts_no_team_in_the_next_stint():
+    race = rd.Race(TRACE, formation=False, multi_lobby=True)
+    race.set_stints(3, 3)
+    a, b = Car(race, "A", "a1", L - 15, "Max"), Car(race, "B", "b1", L - 115, "Ann")
+    t = _drive(race, [a, b], [50, 50], 0.0, 30)
+    race.red_flag(t, "keep")                                   # every car keeps sending
+    race.set_restart_stint(True)
+    a.box = True
+    t = _drive(race, [a, b], [None, 30], t, 3)
+    t = _out(race, [a, b], t, 5, a)
+    row = _row(race, "A", t)
+    assert row["waiting"] and row["lobby"] == 1 and row["driver"] == "Max", \
+        f"the old driver's box exit in its old session is no restart in the next stint: {row}"
+
+
+def t_a_restart_stint_needs_a_red_flag_or_its_hold():
+    race = rd.Race(TRACE, formation=False, multi_lobby=True)
+    race.set_stints(3, 3)
+    a, b = Car(race, "A", "a1", L - 15), Car(race, "B", "b1", L - 115)
+    t = _drive(race, [a, b], [50, 50], 0.0, 30)
+    race.red_flag(t, "keep")
+    t = _drive(race, [a, b], [30, 30], t, 2)
+    race.release(t)                                            # a mis-press: every car counts on in its session
+    assert _stint_refused(lambda: race.set_restart_stint(True)) == "no red flag is on"
+
+
+def t_a_restart_into_the_next_stint_never_passes_a_shrunk_stint_count():
+    race = rd.Race(TRACE, formation=False, multi_lobby=True)
+    race.set_stints(2, 3)
+    a = Car(race, "A", "a1", L - 15, "Max")
+    t = _drive(race, [a], [50], 0.0, 60)
+    race.red_flag(t, "keep")
+    race.set_restart_stint(True)
+    race.set_stints(1, 3)                                      # the Schedule lost its last row
+    nxt = Car(race, "A", "a2", 0.0, "Lea")
+    _new_lobby(nxt, L - 15)
+    t = _drive(race, [nxt], [None], t, 3)
+    t = _out(race, [nxt], t, 5, nxt)
+    assert race.lobbies() == {"A": 1} and race.lobby == 1, f"nothing passes the stint count: {race.lobbies()}"
+    assert _row(race, "A", t)["pit_stops"] == 0, "a restart that changes no lobby counts no change"
+
+
 if __name__ == "__main__":
     for name, fn in sorted(globals().items()):
         if name.startswith("t_") and callable(fn):
