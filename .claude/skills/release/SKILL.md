@@ -24,7 +24,10 @@ research-first).
   build on the `ubuntu-latest` + `ubuntu-24.04-arm` matrix runners): to the
   GitHub release (`--clobber`, create is idempotent).
 - The version is derived from conventional commits. To force a specific
-  version: empty commit with a `Release-As: X.Y.Z` footer on `main`.
+  version: `"release-as": "X.Y.Z"` on the `"."` package in
+  `release-please-config.json`, through a PR, and removed again after the release.
+  `main` takes PRs only, and a `Release-As:` footer inside a squash-merged PR's
+  body is ignored.
 
 ## Steps
 
@@ -41,16 +44,12 @@ research-first).
 2. **State check:** `git status` clean, `main` synced with origin,
    `gh pr list` → note the standing Release PR number and its current version.
 
-3. **Version control:** if the PR's version is not the wanted one, push an
-   empty commit (needs user-approved push to main):
-   ```bash
-   git commit --allow-empty -m "chore: release X.Y.Z
-
-   Release-As: X.Y.Z"
-   ```
-   Then wait for the `release-please` workflow run and confirm the PR title
-   flipped to `chore(main): release X.Y.Z` (files: `.release-please-manifest.json`,
-   `CHANGELOG.md`, `version.txt`).
+3. **Version control:** if the PR's version is not the wanted one, set
+   `"release-as": "X.Y.Z"` on the `"."` package in `release-please-config.json`
+   in a PR of its own (user-approved). After it lands, wait for the
+   `release-please` workflow run and confirm the PR title flipped to
+   `chore(main): release X.Y.Z`. After the release, remove `release-as` again in
+   a follow-up PR, or every later Release PR keeps proposing X.Y.Z.
 
 4. **Merge gate:** CI on `main` green (`gh run list --workflow=ci.yml`)?
    Then, with explicit user OK, `gh pr merge <n> --squash`.
