@@ -2616,7 +2616,7 @@ FULL_SHOTS = {   # the deck's images as `full` takes them: name -> (step id, rol
     'redflag-1': ('shot_redflag_1', 'page:overlay', ''),
     'redflag-2': ('shot_redflag_2', 'viewer', ''),
     'go-restart-1': ('to_box', 'race_control', '.ddgo'),
-    'go-restart-2': ('go_restart_run', 'race_control', '.ddgo'),
+    'go-restart-2': ('shot_go_restart_2', 'race_control', '.ddgo'),
     'restart-2': ('restart_released', 'race_control', '.area[data-area="race"] .dd > .tbl'),
     'restart-3': ('shot_restart_3', 'race_control', '.area[data-area="race"] .dd > .tbl'),
     'restart-tower-1': ('shot_restart_tower_1', 'page:overlay', '#drivers-tower'),
@@ -2716,6 +2716,25 @@ def t_each_desk_area_shot_follows_an_action_that_opened_that_area():
                     wrong.append((name, s.id, area))
                 break
     assert wrong == [], f"the desk shows another area at the shot, so the element is hidden: {wrong}"
+
+
+def t_no_desk_area_shot_is_taken_while_the_go_window_covers_the_desk():
+    steps = _full().steps
+    by = {s.id: s for s in steps}
+
+    def opens(s):
+        return s.do in ("go_open", "go_time") or any("race.go.rows" in e and "'pending'" in e for e in s.expect)
+    covered = []
+    for name, (sid, role, el) in FULL_SHOTS.items():
+        if role != "race_control" or not el.startswith(".area["):
+            continue
+        for s in [by[sid], *_chain(by, sid)]:
+            if s.do == "go_minimize":
+                break
+            if opens(s):
+                covered.append((name, s.id))
+                break
+    assert covered == [], f"the GO window opened by these steps covers the shot's table: {covered}"
 
 
 def t_the_full_scenario_closes_pages_while_the_film_does_not_need_them():

@@ -1795,8 +1795,16 @@ caption = "The cars wait in the box at the end of lap 1: the GO countdowns hold 
 focus = ["race_control", "program"]
 
 [[step]]
-id = "restart_laps"
+id = "go_restart_min"
 at = "after:to_box+6s"
+role = "race_control"
+do = "go_minimize"
+caption = "Race Control minimises the GO countdowns while it sets up the restart"
+focus = ["race_control"]
+
+[[step]]
+id = "restart_laps"
+at = "after:go_restart_min"
 role = "race_control"
 do = "stint_laps"
 args = { laps = { "Stint 2" = 7 } }
@@ -1818,8 +1826,16 @@ caption = "Race Control releases the restart"
 focus = ["race_control", "program"]
 
 [[step]]
+id = "go_restart_open"
+at = "after:restart_released+6s"
+role = "race_control"
+do = "go_open"
+caption = "Race Control opens the GO countdowns before the leader leaves the box"
+focus = ["race_control"]
+
+[[step]]
 id = "leave_box"
-at = "after:restart_released"
+at = "after:go_restart_open"
 role = "drivers"
 do = "release"
 args = { gaps = "${before_red.entries}" }
@@ -1834,9 +1850,17 @@ do = "get"
 args = { path = "/drivers/race" }
 expect = ["'running' in pluck(race.go.rows, 'state')"]
 timeout = "60s"
-shot = { name = "go-restart-2", role = "race_control", element = ".ddgo" }
 caption = "Each car's countdown runs from the leader's exit: Race Control gives every driver the GO"
 focus = ["race_control", "program"]
+
+[[step]]
+id = "shot_go_restart_2"
+at = "after:go_restart_run+2s"
+role = "api"
+do = "get"
+args = { path = "/status" }
+expect = ["relay.up"]
+shot = { name = "go-restart-2", role = "race_control", element = ".ddgo" }
 
 [[step]]
 id = "left_box"
@@ -1865,8 +1889,25 @@ soft = ["pluck(race.entries, 'entry') == pluck(result('before_red').entries, 'en
 timeout = "5s"
 
 [[step]]
-id = "program_back"
+id = "go_restart_closed"
 at = "after:kept"
+role = "race_control"
+do = "go_minimize"
+expect = ["race.go.rows == []"]
+timeout = "15s"
+caption = "Every car is out: Race Control closes the GO countdowns"
+focus = ["race_control"]
+
+[[step]]
+id = "desk_race3"
+at = "after:go_restart_closed"
+role = "race_control"
+do = "view"
+args = { area = "race" }
+
+[[step]]
+id = "program_back"
+at = "after:desk_race3"
 role = "api"
 do = "get"
 args = { path = "/status" }
