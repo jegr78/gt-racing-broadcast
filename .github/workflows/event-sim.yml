@@ -23,6 +23,7 @@ on:
           - dc-rejoin
           - relay-crash
           - red-flag
+          - red-flag-next
           - probe-stage2
           - sender
           - obs-check

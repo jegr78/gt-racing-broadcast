@@ -265,8 +265,8 @@ Security boundaries that apply everywhere:
   columns) is not a program change. The red flag restart
   data is race data too, reached by both desks under `.../drivers/race/` with no step-up
   and audited with the person's identity: the crash question's answer
-  `red-flag-answer`, the restart point `restart-point` and the hand restart order
-  `restart-order`. The answer touches no cover and no banner, the press it answers
+  `red-flag-answer`, the restart point `restart-point`, the hand restart order
+  `restart-order` and the restart stint `restart-stint`. The answer touches no cover and no banner, the press it answers
   already raised them; it only holds the driver race like that press.
 - The optional league timing host (#1161) is an outbound fan-out: it sends
   only the delayed public timing body (`driver_race.public_view` and its league widget

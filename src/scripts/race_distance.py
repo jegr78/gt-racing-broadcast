@@ -89,6 +89,9 @@ prediction may move a sample a lap.
   (`hold`), the desks keep each waiting car's delay and the hand order. The DC
   flag is data only and moves no car. Anchors and the held cars' gaps read the grid.
   A car Race Control's restart point does not carry keeps its row, marked `estimated`.
+  Race Control may restart in the next stint (`set_restart_stint`) until the first box
+  exit: each team still waiting then restarts with any car but its old one and changes
+  into that lobby at its box exit, one pit stop, never past the stint count.
   `crash_state` and `restore_crash` carry the crash across a relay restart; a held
   car still in its old session then restarts only from a lower counter.
   `keep` is a release staggered by the gaps: every car anchors at the leader's frozen

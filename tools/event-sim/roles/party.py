@@ -731,7 +731,8 @@ class RaceControlRole(LiveColumn, Surface):
     """Race Control on its desk: `approve_driver` (name, entry), `approve_drivers` (one by
     one), `approve_all` (Approve all waiting), `reject_driver` (name), `correct_driver`
     (name, entry, stint), `compound` (entry, code), `compounds` (code, skip), `race_start`,
-    `show_standings` (entry), `final_lap`, `finish`, `red_flag`, `release`, `retire` (entry), `rejoin` (entry),
+    `show_standings` (entry), `final_lap`, `finish`, `red_flag`, `release`, `restart_stint` (next),
+    `retire` (entry), `rejoin` (entry),
     `estimate` (entry, ref, seconds, ahead), `correction` (entry, metres, pits, reason),
     `set_time` and `add_lap` (entry, time; qualifying), `note` (text, target), `confirm_dc`
     (entry), `class_laps` (class, stint, laps), `view` (area), `fit`. An
@@ -954,6 +955,22 @@ class RaceControlRole(LiveColumn, Surface):
 
     def act_release(self, args):
         return self._press(DESK["release"], "/drivers/race/release", "Restart released", armed=True)
+
+    def act_restart_stint(self, args):
+        """Choose the red flag's restart stint in the Race area's restart panel: the next
+        stint with `next`, else the stint of the crash; a choice the select already holds is
+        kept, since it would send nothing."""
+        nxt = args.get("next")
+        if not isinstance(nxt, bool):
+            raise StepError("restart_stint needs args.next, true or false")
+        self.area("race")
+        field, value = self.sel("select", label=DESK["restart_stint"]), "next" if nxt else "same"
+        if self.control(field, "Restart stint").input_value() == value:
+            return {"kept": True}
+        before = self._line()
+        self.answered(lambda: self.choose(field, "Restart stint", value=value), self.base + "/drivers/race/restart-stint",
+                      "Restart stint")
+        return {"status": self._status("Restart stint", "Restart in the", before)}
 
     def act_retire(self, args):
         self.area("corrections")
