@@ -140,6 +140,7 @@
                  race_start_unlock: "Race start unlocked",
                  red_flag: "RED FLAG", restart_mode: "restart mode", release: "restart released",
                  red_flag_question: "RED FLAG (new crash or same restart?)", restart_point: "restart point",
+                 restart_stint: "restart stint",
                  restart_order: "restart order", go_time: "GO countdown time", go_start: "GO countdown started",
                  go_given: "GO given", go_out: "box exit ending a GO countdown",
                  rejoin: "rejoin", change: "change override", settings: "settings",
@@ -337,6 +338,12 @@
   function restartShown(r) {
     var g = r && r.restart;
     return {panel: !!(g && (r.red_flag || g.hold)), swap: !!(g && r.red_flag && g.open)};
+  }
+  // The restart's stint, its own or the next, while the next may be chosen; open until a car of the restart left its box.
+  function stintChoice(restart) {
+    if (!restart || typeof restart.stint !== "number" || !(restart.next_ok || restart.next)) return null;
+    return {items: [["same", "Restart in stint " + restart.stint], ["next", "Restart in stint " + (restart.stint + 1)]],
+            value: restart.next ? "next" : "same", open: !restart.fixed};
   }
   // Which moment the restart grid holds; `time` is the picked moment as the desk's clock reads it.
   function pointText(restart, time) {
@@ -868,7 +875,17 @@
     var swapFixed = el("div", {cls: "muted"});
     var dcNote = el("div", {cls: "muted", text: "DC: Race Control confirmed its disconnect before the RED FLAG. " +
       "Where it rejoins is the league's call: swap it by hand."});
-    var restartBox = el("div", {cls: "restart", hidden: ""}, [el("h3", {text: "Restart order"}), restartPoint,
+    // Race Control's restart stint: the next stint's drivers restart every running team in its next lobby.
+    var stintSel = el("select", {"aria-label": "Restart stint"});
+    stintSel.addEventListener("change", function () {
+      if (!restartNow) return;
+      var next = stintSel.value === "next";
+      act("/drivers/race/restart-stint", {next: next, crash: restartNow.crash},
+          next ? "Restart in the next stint: its drivers take over" : "Restart in the same stint");
+    });
+    var stintFixed = el("span", {cls: "muted"});
+    var stintRow = el("div", {cls: "row", hidden: ""}, [stintSel, stintFixed]);
+    var restartBox = el("div", {cls: "restart", hidden: ""}, [el("h3", {text: "Restart order"}), restartPoint, stintRow,
       el("div", {cls: "tbl"}, [el("table", {cls: "race"}, [el("thead", {}, [restartHead]), restartBody])]),
       dcNote, swapRow, swapFixed]);
     function renderRestart(r) {
@@ -879,6 +896,15 @@
       restartNow = g;
       var at = g.point_wall != null ? new Date(g.point_wall * 1000).toLocaleTimeString([], {hourCycle: "h23"}) : "";
       restartPoint.textContent = pointText(g, at);
+      var choice = stintChoice(g);
+      stintRow.hidden = !choice;
+      if (choice) {
+        keepSelect(stintSel, choice.items);
+        if (document.activeElement !== stintSel) stintSel.value = choice.value;
+        stintSel.disabled = !choice.open;
+        stintFixed.textContent = !choice.open ? "The restart has begun: the stint is fixed."
+          : choice.value === "next" ? "Each running team's next driver restarts it, one pit stop each." : "";
+      }
       var together = r.restart_mode === "neutralise";
       restartHead.replaceChildren.apply(restartHead, ["Place", "Entry", "Laps", "Distance", together ? "" : "Delay", ""]
         .map(function (h, i) { return el("th", {text: h, cls: i > 1 && i < 5 ? "num" : ""}); }));

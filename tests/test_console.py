@@ -1017,6 +1017,24 @@ def t_the_restart_panel_shows_under_the_flag_and_through_the_hold():
         and "swapRow.hidden = !open;" in src, "the panel and its swap controls follow restartShown"
 
 
+def t_the_restart_stint_choice_names_both_stints_and_closes_at_the_first_box_exit():
+    cases = [{"stint": 2, "next": False, "next_ok": True, "fixed": False},
+             {"stint": 2, "next": True, "next_ok": True, "fixed": True},
+             {"stint": 3, "next": False, "next_ok": False, "fixed": False},
+             None]
+    got = _desk_fn("stintChoice", "[" + ",".join("stintChoice(" + json.dumps(c) + ")" for c in cases) + "]")
+    if got is None:
+        return
+    items = [["same", "Restart in stint 2"], ["next", "Restart in stint 3"]]
+    assert got == [{"items": items, "value": "same", "open": True}, {"items": items, "value": "next", "open": False},
+                   None, None], f"no choice in the last stint or a solo race, fixed once a car left its box: {got}"
+    with open(os.path.join(ROOT, "src", "console", "driver-desk.js"), encoding="utf-8") as fh:
+        src = fh.read()
+    assert re.search(r'"/drivers/race/restart-stint", \{next: next, crash: restartNow\.crash\}', src), \
+        "the choice names the crash the desk shows"
+    assert re.search(r'restart_stint: "', src), "the last change names the restart stint"
+
+
 def t_the_restart_point_says_which_moment_holds():
     got = _desk_fn("pointText", "[pointText({point_wall: null}, ''),"
                    " pointText({point_wall: 1234.5, point_by: 'race_control:dave'}, '20:15:04')]")
