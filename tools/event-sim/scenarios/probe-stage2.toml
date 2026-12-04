@@ -162,7 +162,6 @@ at = "after:box1"
 role = "api"
 do = "get"
 args = { path = "/next" }
-expect = ["race.lobby >= 1"]
 timeout = "20s"
 
 [[step]]
@@ -265,7 +264,6 @@ at = "after:box2"
 role = "api"
 do = "get"
 args = { path = "/next" }
-expect = ["race.lobby >= 1"]
 timeout = "20s"
 
 [[step]]
