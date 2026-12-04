@@ -1394,7 +1394,7 @@ id = "go_rejoin"
 at = "after:laps2"
 role = "race_control"
 do = "go_time"
-args = { entry = "Falcon Engineering #66", seconds = 150 }
+args = { entry = "Falcon Engineering #66", seconds = 210 }
 expect = ["row(race.go.rows, 'entry', 'Falcon Engineering #66').state == 'pending'"]
 timeout = "10s"
 shot = { name = "go-rejoin-1", role = "race_control", element = ".ddgo" }
