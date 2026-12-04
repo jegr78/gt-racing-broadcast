@@ -1884,6 +1884,7 @@ const obsStream = (on)              => obsPost("stream", {on});
    keeps the plain #obsStreamBtn. Every live-state change is gated by a typed
    confirmation, and the stream key never reaches here. */
 let partsEnabled = false, partsState = null, partModalData = null;
+let partsFinal = false;   // the final Part ended: the relay is going away, its last answers are stale
 // The OBS stream truth obsStatePoll already fetched, forwarded to /parts/data so it
 // reuses it instead of opening a second obs-websocket connection. null is unknown.
 let lastStreamActive = null;
@@ -1895,6 +1896,7 @@ async function partsPoll(){
     ? "" : "?stream_active=" + (lastStreamActive ? 1 : 0);
   try { d = await (await fetch(RC_API("/parts/data" + q), {cache:"no-store"})).json(); }
   catch(e){ return; }
+  if (partsFinal) return;
   partsState = d;
   renderPartControl(d);
 }
@@ -1958,6 +1960,7 @@ async function submitPart(){
   $("#partModal").close();
   if (!res.ok){ log("Part: " + (res.error || "failed"), "err"); }
   else if (res.final){
+    partsFinal = true;
     log("Event ending — report generated & sent to Discord; services stopping.", "ok");
     const status = $("#partStatus");
     status.textContent = "Event ending — report sent, services stopping…";

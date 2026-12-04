@@ -5,17 +5,18 @@
 # The director sets a 10 minute timer, starts the Q Part and puts Comms 1 on air. One driver
 # registers for qualifying on the invite page, the others over the API, and Race Control
 # approves them all. The director starts the timer as the session starts in the lobby;
-# telemetry times the laps, and Race Control adds one by hand for the car whose sender sends
-# nothing. Once the timer has run out the cars come in, the result stays in view, and the
-# director ends the Q Part, which stops the event. The next day: Start event in race mode.
+# telemetry times the laps, and once the first times are in Race Control adds one by hand
+# for the car whose sender sends nothing. Once the timer has run out the cars come in, the
+# director puts the result on air and takes it off again, and ends the Q Part, which stops
+# the event. The next day: Start event in race mode.
 # One driver registers on the invite page, the others over the API; Race Control corrects
 # one request, rejects one and approves the rest with Approve all. The director starts
 # Part 1, plays intro and trailer, puts Comms 1 on program, resets the qualifying timer and
 # sets the race timer. Race Control presses Race start on the grid and enters every car's
 # tyre compound; the timer starts on the first race lap. A formation lap, the start, a pit
 # stop with its tyre compound; in stint 1 a car disconnects (suspected, the standings of
-# before it, confirmed DC, rejoin mark), another one's sender stops (an estimate 3 s
-# behind another car, rejoin mark), a third retires. Comms 2 sends the stint 2 link late.
+# before it, confirmed DC, rejoin mark), another one's sender stops while the car drives on
+# (an estimate 3 s behind another car until its stint 2 driver sends), a third retires. Comms 2 sends the stint 2 link late.
 # Before each stint change the invite page registers one driver of the next stint and
 # Race Control approves it; each car boxes in its own second to last lobby lap, the
 # splitscreen goes on program once the leader stands in the box, and the director presses
@@ -70,9 +71,16 @@ do = "get"
 args = { path = "/status" }
 expect = ["relay.up"]
 
+# The Control Center loads before the first caption, so the film opens on the painted page.
+[[step]]
+id = "producer_open"
+at = "after:relay_up"
+role = "producer"
+do = "open"
+
 [[step]]
 id = "track"
-at = "after:relay_up"
+at = "after:producer_open+2s"
 role = "producer"
 do = "pick_track"
 chapter = "Qualifying (the day before)"
@@ -283,14 +291,26 @@ focus = ["director", "program"]
 id = "quali_silent"
 at = "after:quali_clock"
 role = "drivers:quali"
-do = "drop"
+do = "mute"
 args = { entry = "Northwind Racing #18" }
-caption = "Telemetry times every car; the sender of Northwind Racing #18 sends nothing"
+caption = "Northwind Racing #18 drives, but its sender sends nothing"
 focus = ["race_control", "viewer"]
+
+# Race Control adds a lap by hand once the other cars' first laps are timed.
+[[step]]
+id = "quali_first_times"
+at = "after:quali_silent"
+role = "api"
+do = "get"
+args = { path = "/drivers/race" }
+expect = ["race.qualifying[4].best_ms > 0"]
+timeout = "6m"
+caption = "Telemetry times the first qualifying laps"
+focus = ["viewer", "race_control"]
 
 [[step]]
 id = "quali_lap1"
-at = "after:quali_silent"
+at = "after:quali_first_times"
 role = "race_control"
 do = "add_lap"
 args = { entry = "Northwind Racing #18", time = "1:44.870" }
@@ -391,8 +411,40 @@ caption = "The qualifying result on the public timing"
 focus = ["viewer", "program"]
 
 [[step]]
-id = "quali_stop"
+id = "quali_result_on_air"
 at = "after:quali_result"
+role = "director"
+do = "live_timing"
+args = { on = true }
+expect = ["obs.scene == 'Stint'", "obs.shown('Stint', 'Live Timing')"]
+timeout = "15s"
+caption = "The director puts the qualifying result on air"
+focus = ["director", "program"]
+
+[[step]]
+id = "quali_result_held"
+at = "after:quali_result_on_air"
+role = "director"
+do = "hold"
+args = { seconds = 12 }
+caption = "The qualifying result on program before the broadcast ends"
+focus = ["program", "director"]
+
+# Off air before the end, so the race day's Stint scene starts without the table.
+[[step]]
+id = "quali_result_off"
+at = "after:quali_result_held"
+role = "director"
+do = "live_timing"
+args = { on = false }
+expect = ["not obs.shown('Stint', 'Live Timing')"]
+timeout = "15s"
+caption = "The director takes the qualifying result off air"
+focus = ["director", "program"]
+
+[[step]]
+id = "quali_stop"
+at = "after:quali_result_off"
 role = "director"
 do = "end_part"
 expect = ["not obs.streaming", "not relay.up"]
@@ -1094,11 +1146,11 @@ timeout = "12m"
 id = "est_drop"
 at = "after:lap4"
 role = "drivers"
-do = "drop"
+do = "mute"
 args = { entry = "Harbor Lights #88" }
 expect = ["row(race.entries, 'entry', 'Harbor Lights #88').status == 'no_data'"]
 timeout = "20s"
-caption = "The sender of Harbor Lights #88 stops"
+caption = "The sender of Harbor Lights #88 stops, the car drives on in the lobby"
 focus = ["race_control", "viewer"]
 
 [[step]]
@@ -1151,18 +1203,8 @@ expect = ["relay.up"]
 shot = { name = "est-onair-4", role = "page:overlay", element = "#drivers-map" }
 
 [[step]]
-id = "est_mark"
-at = "after:shot_est_onair_4"
-role = "race_control"
-do = "rejoin"
-args = { entry = "Harbor Lights #88" }
-expect = ["row(race.entries, 'entry', 'Harbor Lights #88').rejoin"]
-timeout = "10s"
-caption = "Race Control marks Harbor Lights #88 for a rejoin"
-
-[[step]]
 id = "lap5"
-at = "after:est_mark"
+at = "after:shot_est_onair_4"
 role = "api"
 do = "get"
 args = { path = "/drivers/race" }
@@ -1471,13 +1513,17 @@ chapter = "Stint 2 at the desk"
 caption = "Falcon Engineering #66 rejoins in the new lobby"
 focus = ["race_control", "viewer"]
 
+# The stint 2 driver of Harbor Lights #88 took over at the change like every other team.
 [[step]]
 id = "rejoin_est"
 at = "after:rejoin_dc"
-role = "drivers"
-do = "rejoin"
-args = { entry = "Harbor Lights #88", seconds = 5 }
-caption = "Harbor Lights #88 joins the new lobby and sends again"
+role = "api"
+do = "get"
+args = { path = "/drivers/race" }
+expect = ["row(race.entries, 'entry', 'Harbor Lights #88').driver == 'Driver 88-2'",
+          "row(race.entries, 'entry', 'Harbor Lights #88').status == 'racing'"]
+timeout = "30s"
+caption = "The sender of Harbor Lights #88 is active again"
 focus = ["race_control", "viewer"]
 
 [[step]]

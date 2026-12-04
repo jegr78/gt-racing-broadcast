@@ -526,8 +526,8 @@ def t_a_screenshot_hold_never_reaches_before_its_recording():
     tl["shots"] = [{"view": "director", "start": 50.1, "end": 50.4}]
     p = fp.Plan(tl)
     rec, t = p._source("director", 51.0)
-    assert p.recordings[rec]["file"] == "pages/director/page@second.webm" and t == 0.0, \
-        f"a shot right after a reopen holds the new recording's first frame: {(rec, t)}"
+    assert p.recordings[rec]["file"] == "pages/director/page@second.webm" and t == fp.PAGE_PAINT_S, \
+        f"a shot right after a reopen holds the new recording's first painted frame: {(rec, t)}"
 
 
 def t_a_missing_transcode_of_a_reopened_page_shows_the_earlier_recording():
@@ -638,6 +638,13 @@ def t_the_film_opens_on_the_first_caption_s_own_view():
     assert f["caption"] == "The producer picks the track", f["caption"]
     q = fp.Plan(swaps_timeline())
     assert q.t0 == 0.0, "a view open from the start moves nothing"
+
+
+def t_a_page_never_shows_its_blank_first_frames():
+    p = plan()
+    _rec_n, t = p.frame(0)["sources"]["producer"]
+    assert t == fp.PAGE_PAINT_S, f"the film's first frame of a page comes after it painted: {t}"
+    assert p._source("program", -1.9)[1] < fp.PAGE_PAINT_S, "a program recording has no blank start"
 
 
 def t_a_view_takes_no_place_before_its_recording_starts():

@@ -326,6 +326,10 @@ class DriversRole(Role):
         entry = self._entry(args.get("entry"))
         self._do(lambda: self._field().drop(entry), "drop")
 
+    def act_mute(self, args):
+        entry = self._entry(args.get("entry"))
+        self._do(lambda: self._field().mute(entry), "mute")
+
     def act_rejoin(self, args):
         entry = self._entry(args.get("entry"))
         self._do(lambda: self._field().rejoin(entry, float(args.get("seconds", 5))), "rejoin")
