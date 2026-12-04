@@ -1538,7 +1538,7 @@ id = "go_closed"
 at = "after:go_out+12s"
 role = "race_control"
 do = "go_minimize"
-expect = ["'Falcon Engineering #66' not in pluck(race.go.rows, 'entry')"]
+expect = ["race.go.rows == []"]
 timeout = "15s"
 caption = "The countdown has ended: Race Control closes the GO countdowns"
 focus = ["race_control"]
@@ -1625,7 +1625,7 @@ expect = ["row(race.entries, 'entry', 'Falcon Engineering #66').status == 'racin
           "row(race.entries, 'entry', 'Falcon Engineering #66').driver == 'Driver 66-2'",
           "row(race.entries, 'entry', 'Falcon Engineering #66').lapped >= 1",
           "unchanged(result('lap6').entries, race.entries, 'driver') in [[], ['Ion Racing #9']]",
-          "'Falcon Engineering #66' not in pluck(race.go.rows, 'entry')"]
+          "race.go.rows == []"]
 timeout = "5m"
 
 [[step]]
