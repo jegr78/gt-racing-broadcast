@@ -39,6 +39,7 @@ import time
 
 import atomic_replace
 import driver_invite
+import go_countdown
 import qualifying_result
 import race_distance
 import race_recording
@@ -736,6 +737,7 @@ class Service:
         self._crash_question = None   # a press after the restart began, until Race Control answers
         self._crash_dirty = False     # a crash change not yet written
         self._crash_failing = False
+        self._go = go_countdown.Board(saved.get("countdown"))   # Race Control's GO countdowns (#1436)
 
     def use_requests(self, requests):
         """`requests()` lists the driver requests (`driver_requests.Store.all`); in
@@ -1145,6 +1147,8 @@ class Service:
         with self._lock:
             snap = self._viewer(ctx)
             self._snapshots.append((self._clock(), snap))
+            if ctx.get("mode") != "qualifying":
+                self._go_sync(self._current())
             if not self._race_counted and snap.get("state") in COUNTING + ("finished",):
                 self._race_counted = self._counted_unsaved = True
             if self._counted_unsaved:
@@ -1425,6 +1429,9 @@ class Service:
                     ctx, race, ctx.get("roster") or {}, _saved_compounds(_actions_path_for(self._path)))
             pick_id = self._race_pick
             question = self._crash_question
+            if ctx.get("mode") != "qualifying":
+                self._go_sync(race)
+                out["go"] = {"rows": self._go.rows(self._wall()), "early_s": go_countdown.EARLY_S}
             grid = self._grid(ctx.get("roster") or {}) \
                 if self._grid_open(out["state"]) and ctx.get("mode") != "qualifying" else None
         self._mark_dc(out["entries"])
@@ -1814,6 +1821,70 @@ class Service:
             self._log(who, "quali_lap", entry=entry, ms=ms)
         return self.standings()
 
+    def _go_sync(self, race):
+        """Follow the race on the GO countdowns (under the lock): audit each box exit that
+        ends one, and keep the board in the actions file when it changed."""
+        wall = self._wall()
+        off = wall - self._clock()
+        restart = race.restart_go()
+        if restart is not None:
+            restart["cars"] = [dict(c, sent=None if c["sent"] is None else c["sent"] + off) for c in restart["cars"]]
+        skip = {r["entry"] for r in self._go.rows(wall) if r["kind"] == "rejoin" and r["state"] in ("pending", "running")}
+        change = race.change_go(self._clock(), skip)
+        change = {k: {n: t + off for n, t in v.items()} for k, v in change.items()}
+        for entry, early in self._go.sync(wall, restart, change):
+            self._log("race", "go_out", entry=entry, early=early)
+        if self._go.take_changed():
+            state = self._go.state()
+
+            def update(doc):
+                if state:
+                    doc["countdown"] = state
+                else:
+                    doc.pop("countdown", None)
+            self._save_actions(update)
+
+    def go_time(self, who, entry, seconds):
+        """Race Control's GO countdown time for `entry`: a held car's own seconds under a
+        staggered restart (None: back to its grid delay), else a rejoin countdown (None
+        removes it). Display only."""
+        entry = _entry_name(entry)
+        if seconds is not None:
+            seconds = go_countdown.seconds_value(seconds)
+        with self._lock:
+            race = self._current()
+            self._go_sync(race)
+            self._go.set_seconds(entry, seconds, race.class_of(entry), self._wall())
+            self._log(who, "go_time", entry=entry, seconds=seconds)
+            self._go_sync(race)
+        return self.standings()
+
+    def go_start(self, who, cls=None, entry=None):
+        """Start by hand the waiting GO countdowns of class `cls` ("" without classes) or
+        of `entry`, for a reference car whose telemetry is missing."""
+        if (cls is None) == (entry is None):
+            raise ValueError("start a class or an entry")
+        if entry is not None:
+            entry = _entry_name(entry)
+        elif not isinstance(cls, str) or len(cls) > MAX_CLASS:
+            raise ValueError(f"class is up to {MAX_CLASS} characters")
+        with self._lock:
+            self._go_sync(self._current())
+            self._go.start(self._wall(), cls=cls, entry=entry)
+            self._log(who, "go_start", **({"entry": entry} if entry is not None else {"class": cls}))
+            self._go_sync(self._current())
+        return self.standings()
+
+    def go_given(self, who, entry):
+        """Race Control gave `entry` the GO: its countdown ends."""
+        entry = _entry_name(entry)
+        with self._lock:
+            self._go_sync(self._current())
+            self._go.give(entry, self._wall())
+            self._log(who, "go_given", entry=entry)
+            self._go_sync(self._current())
+        return self.standings()
+
     def rejoin(self, who, entry, on):
         entry = _entry_name(entry)
         if not isinstance(on, bool):
@@ -2038,6 +2109,7 @@ class Service:
             self._start_gen += 1
             self._unlock, self._start_timer = None, True
             clear_actions(os.path.dirname(_actions_path_for(self._path)))
+            self._go = go_countdown.Board()
             self._file_cache.clear()
             self._final_lobby_laps, self._final_on_air = None, False
             self._race = self._build(self._pick()["id"] if self._pick() else None)
@@ -2064,7 +2136,7 @@ class Service:
 
     def _restart(self, who, action, arm=False, locked=None):
         def drop_race(doc):
-            for key in ("corrections", "rejoin", "retired", "crash", "rc_claim", "race_counted"):
+            for key in ("corrections", "rejoin", "retired", "crash", "rc_claim", "race_counted", "countdown"):
                 doc.pop(key, None)
         if self._recording_dir and self._rec is None and self._rec_allowed and self._enabled():
             self._guarded(self._recorder)
@@ -2081,6 +2153,7 @@ class Service:
                 self._unlock, self._start_timer = None, self._start_timer or not self._start_armed
             self._log(who, action)
             self._save_actions(drop_race)
+            self._go = go_countdown.Board()
             try:
                 atomic_replace.retry_windows_file_operation(lambda: os.remove(self._fastest_path()))
             except FileNotFoundError:

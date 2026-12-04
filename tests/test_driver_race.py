@@ -9,7 +9,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(HERE), "src", "scripts"))
 import driver_race as dr  # noqa: E402
 import live_timing  # noqa: E402
 import qualifying_result as qr  # noqa: E402
-from test_race_distance import TRACE, L, _pos  # noqa: E402
+from test_race_distance import TRACE, L, Car, _drive, _new_lobby, _pos  # noqa: E402
 
 
 def _sample(t, along, lap, speed=50.0):
@@ -3220,6 +3220,7 @@ def t_a_crash_after_a_lost_crash_state_takes_the_next_id():
 def t_the_crash_state_is_written_only_when_it_changes():
     from test_race_distance import _new_lobby
     svc, wall, d, cars = _crash()
+    svc._go_sync = lambda race: None                               # the countdowns write on their own
     writes, fail = [], [False]
     real = dr._write_json
 
@@ -3833,6 +3834,95 @@ def t_the_grid_reads_its_files_only_when_they_change():
     assert len(reads) == 2 and svc.newest()["entries"][0]["entry"] == "D", "a new result is read again"
 
 
+
+def _go_audit(svc, action):
+    with open(dr.audit_path_for(svc._path), encoding="utf-8") as fh:
+        return [r for r in map(json.loads, fh) if r["action"] == action]
+
+
+def _go(svc, entry):
+    return next((r for r in svc.standings()["go"]["rows"] if r["entry"] == entry), None)
+
+
+def _go_restart():
+    """A, B and C 100 m apart at 50 m/s; RED FLAG with Staggered release, every car then
+    stands in the restart lobby's box."""
+    svc, clock = _service([{"id": "good"}], wall=lambda: 1000.0 + clock[0])
+    race = svc._current()
+    cars = [Car(race, "A", "a", L - 15), Car(race, "B", "b", L - 115), Car(race, "C", "c", L - 215)]
+    clock[0] = _drive(race, cars, [50, 50, 50], 0.0, 50)
+    svc.red_flag("rc:Anna", mode="keep")
+    for car in cars:
+        _new_lobby(car, L - 15)
+    clock[0] = _drive(race, cars, [None] * 3, clock[0], 3)
+    return svc, clock, race, cars
+
+
+def t_go_countdowns_run_a_staggered_restart_and_end_with_the_hold():
+    svc, clock, race, cars = _go_restart()
+    rows = svc.standings()["go"]["rows"]
+    assert [r["entry"] for r in rows] == ["A", "B", "C"] and all(r["state"] == "pending" for r in rows), rows
+    assert abs(_go(svc, "B")["seconds"] - 2.0) < 0.2, rows
+    svc.go_time("rc:Anna", "C", 7.5)
+    doc = dr._read_json(dr._actions_path_for(svc._path))
+    assert doc["countdown"]["restart"]["edits"] == {"C": 7.5}, f"the edit survives a relay restart: {doc}"
+    assert _go_audit(svc, "go_time")[-1]["who"] == "rc:Anna"
+    svc.release("rc:Anna")
+    cars[0].box = False
+    clock[0] = _drive(race, cars, [40, None, None], clock[0], 1)
+    assert _go(svc, "A")["state"] == "out" and not _go(svc, "A")["early"]
+    assert _go(svc, "C")["state"] == "running", "A's box exit started its class"
+    cars[2].box = False
+    clock[0] = _drive(race, cars, [40, None, 40], clock[0], 1)
+    assert _go(svc, "C")["state"] == "out" and _go(svc, "C")["early"], "C left 5.5 s before its zero"
+    assert [(r["entry"], r["early"], r["who"]) for r in _go_audit(svc, "go_out")] == [("A", False, "race"), ("C", True, "race")]
+    cars[1].box = False
+    clock[0] = _drive(race, cars, [40, 40, 40], clock[0], 1)
+    assert svc.standings()["go"]["rows"] == [] and "countdown" not in dr._read_json(dr._actions_path_for(svc._path)), \
+        "every held car is out: the hold and its countdowns end"
+
+
+def t_go_countdowns_start_by_hand_take_a_go_and_go_with_a_race_reset():
+    svc, clock, race, cars = _go_restart()
+    svc.go_start("director:Bo", cls="")
+    assert _go(svc, "B")["state"] == "running"
+    svc.go_given("rc:Anna", "C")
+    assert _go(svc, "C")["state"] == "given"
+    for bad in (lambda: svc.go_start("rc:Anna"), lambda: svc.go_start("rc:Anna", cls="", entry="A"),
+                lambda: svc.go_given("rc:Anna", "C"), lambda: svc.go_time("rc:Anna", "B", -1)):
+        try:
+            bad()
+            raise AssertionError("refused")
+        except ValueError:
+            pass
+    svc.reset("rc:Anna")
+    assert svc.standings()["go"]["rows"] == [] and svc._go.state() == {}
+
+
+def t_a_rejoin_countdown_starts_at_the_leaders_box_stop_and_ends_at_the_teams_box_exit():
+    svc, clock = _service([{"id": "good"}], multi=True, wall=lambda: 1000.0 + clock[0])
+    race = svc._current()
+    a, d = Car(race, "A", "a1", L - 15), Car(race, "D", "d1", L - 315)
+    clock[0] = _drive(race, [a, d], [50, 50], 0.0, 50)
+    clock[0] = _drive(race, [a], [50], clock[0], 10)             # D's lobby dropped it
+    svc.go_time("rc:Anna", "D", 30)
+    assert _go(svc, "D")["state"] == "pending" and _go(svc, "D")["kind"] == "rejoin"
+    a.box = True                                                  # no stint switch: NEXT is the broadcast's
+    stop = clock[0]
+    clock[0] = _drive(race, [a], [None], clock[0], 10)
+    row = _go(svc, "D")
+    assert row["state"] == "running" and abs(row["left_s"] - (30 - (clock[0] - stop))) < 0.3, (row, clock[0] - stop)
+    d2 = Car(race, "D", "d2", L - 15)
+    d2.box = True
+    clock[0] = _drive(race, [a, d2], [None, None], clock[0], 3)
+    d2.box = False
+    clock[0] = _drive(race, [a, d2], [None, 40], clock[0], 1)
+    row = _go(svc, "D")
+    assert row["state"] == "out" and row["early"], f"D's next car left 16 s before its zero: {row}"
+    assert dr.Service(svc._path, pick=lambda: {"id": "good"}, trace_for=lambda _i: TRACE,
+                      multi_lobby=lambda: True, clock=lambda: clock[0],
+                      wall=lambda: 1000.0 + clock[0])._go.rows(1000.0 + clock[0])[0]["state"] == "out", \
+        "the board survives a relay restart"
 
 if __name__ == "__main__":
     for name, fn in sorted(globals().items()):

@@ -398,7 +398,7 @@ def t_driver_telemetry_controls_for_directors_and_race_control():
 
 
 def t_race_control_reaches_the_restart_routes_and_nothing_else_new():
-    for x in ("red-flag-answer", "restart-point", "restart-order"):
+    for x in ("red-flag-answer", "restart-point", "restart-order", "go-time", "go-start", "go-given"):
         path = ["drivers", "race", x]
         assert cp.decide({"race_control"}, ["race-control"] + path, "POST") == cp.ALLOW, x
         assert cp.decide({"director"}, path, "POST") == cp.ALLOW, x
@@ -406,7 +406,8 @@ def t_race_control_reaches_the_restart_routes_and_nothing_else_new():
         assert cp.decide({"commentator"}, ["race-control"] + path, "POST") == cp.FORBIDDEN, x
         assert cp.decide({"race_control"}, ["race-control"] + path, "GET") == cp.NOT_FOUND, x
     assert cp._DRIVER_DESK_POST == _DESK_POST_BEFORE | {
-        ("race", x) for x in ("red-flag-answer", "restart-point", "restart-order")}, \
+        ("race", x) for x in ("red-flag-answer", "restart-point", "restart-order",
+                              "go-time", "go-start", "go-given")}, \
         "no other new desk route"
     for path in (["drivers", "race", "reset"], ["drivers", "race", "new-event"], ["drivers", "data"]):
         assert cp.decide({"producer", "race_control"}, ["race-control"] + path, "POST") == cp.NOT_FOUND, path
@@ -470,6 +471,40 @@ def t_the_desk_warns_that_the_qualifying_result_waits_for_a_layout():
     assert "not saved" in got[0] and "layout" in got[0], got[0]
     assert "not saved" not in got[1] and "Qualifying" in got[1], got[1]
 
+
+def t_the_go_window_counts_down_colours_the_last_seconds_and_flashes_go():
+    rows = [{"state": "running", "left_s": 30.0, "seconds": 40.0}, {"state": "running", "left_s": 12.0, "seconds": 20.0},
+            {"state": "running", "left_s": 1.0, "seconds": 20.0}, {"state": "pending", "left_s": None, "seconds": 8.0},
+            {"state": "out", "early": True}, {"state": "out", "early": False}, {"state": "given"},
+            {"state": "running", "left_s": None, "seconds": None}]
+    got = _js_fn(os.path.join(ROOT, "src", "console", "driver-desk.js"), "secs,goLeft,goShow",
+                 json.dumps(rows) + ".map(function (r) { var s = goShow(r, goLeft(r, 3)); return [s.text, s.phase]; })",
+                 prelude="var GO_LAST_S = 10;\n")
+    if got is None:
+        return
+    assert got == [["27.0", "run"], ["9.0", "last"], ["GO", "go"], ["8.0", "wait"], ["Out early", "early"],
+                   ["Out", "done"], ["GO given", "done"], ["--", "wait"]], got
+
+
+def t_the_go_window_opens_again_only_for_a_countdown_it_has_not_shown():
+    got = _desk_fn("goKey,goActive,goFresh",
+                   "(function () { var a = goActive([{kind: 'restart', entry: 'A', state: 'pending'},"
+                   " {kind: 'rejoin', entry: 'B', state: 'out'}]);"
+                   " var b = goActive([{kind: 'restart', entry: 'A', state: 'running'}]);"
+                   " var c = goActive([{kind: 'rejoin', entry: 'A', state: 'pending'}]);"
+                   " return [Object.keys(a).length, goFresh(a, {}), goFresh(b, a), goFresh(c, b)]; })()")
+    if got is None:
+        return
+    assert got == [1, True, False, True], got
+
+
+def t_the_rejoin_form_shows_the_cars_last_gap_as_help():
+    got = _desk_fn("secs,goGapHelp", "[goGapHelp({gap_time_s: 61.5, class_gap_time_s: null}),"
+                   " goGapHelp({gap_time_s: 70, class_gap_time_s: 12.25, 'class': 'GT4'}), goGapHelp({}), goGapHelp(null)]")
+    if got is None:
+        return
+    assert got[0].startswith("Last gap 1:01.5 s;") and "to the GT4 leader" in got[1] and "12.3" in got[1], got
+    assert got[2] == "Show standings in Events gives its gap at the DC." and got[3] == "", got
 
 def t_the_desk_lists_waiting_requests_first_and_hides_rejected_ones():
     reqs = [{"conn": "a", "status": "approved", "ts": 1}, {"conn": "b", "status": "rejected", "ts": 2},

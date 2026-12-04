@@ -3605,6 +3605,27 @@ def t_a_restart_order_on_an_old_revision_is_409_and_keeps_the_other_desks_order(
         srv.shutdown()
 
 
+def t_both_desks_run_the_go_countdowns_with_their_identity():
+    srv, post, _setup = _crash_desk()
+    rc = "/console/race-control/drivers/race/"
+    try:
+        st, body = post(rc + "go-time", "dave", entry="B", seconds=6)
+        row = next(r for r in body["race"]["go"]["rows"] if r["entry"] == "B")
+        assert st == 200 and row["seconds"] == 6.0 and row["edited"], (st, body)
+        for bad in ({"entry": "B", "seconds": "6"}, {"entry": "B", "seconds": -1}, {"seconds": 6}):
+            assert post(rc + "go-time", "dave", **bad)[0] == 400, bad
+        assert post(rc + "go-start", "dave")[0] == 400, "a start names a class or an entry"
+        st, body = post("/console/drivers/race/go-start", "bob", **{"class": ""})
+        assert st == 200 and all(r["state"] == "running" for r in body["race"]["go"]["rows"]), body
+        assert post(rc + "go-start", "dave", **{"class": ""})[0] == 400, "nothing waits any more"
+        st, body = post(rc + "go-given", "dave", entry="C")
+        assert st == 200 and next(r for r in body["race"]["go"]["rows"] if r["entry"] == "C")["state"] == "given"
+        audit = [(a["action"], a["who"]) for a in _audit_of(srv)[-3:]]
+        assert audit == [("go_time", "race_control:dave"), ("go_start", "director:bob"),
+                         ("go_given", "race_control:dave")], audit
+    finally:
+        srv.shutdown()
+
 def t_a_recorder_failure_outside_the_pick_is_no_503():
     srv, post, _setup = _crash_desk()
 
