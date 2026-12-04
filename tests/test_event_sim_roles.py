@@ -161,8 +161,15 @@ class Locator:
     def get_attribute(self, name):
         return self._el().attrs.get(name)
 
-    def screenshot(self, path=None, mask=(), timeout=None):
+    def evaluate(self, script, arg=None):
+        assert script == roles.builtin.CLIPPED_SCRIPT, "an element measures only how much its column hides"
+        clipped = self.page.clipped.get(self.selector, 0)
+        return clipped(self.page.size) if callable(clipped) else clipped
+
+    def screenshot(self, path=None, mask=(), timeout=None, style=None):
         self.page.shots.append((path, self.selector, [m.selector for m in mask]))
+        self.page.shot_sizes.append(self.page.size)
+        self.page.shot_styles.append(style)
 
 
 class Page:
@@ -172,6 +179,8 @@ class Page:
         self.url = ""
         self.handlers, self.listening = {}, []
         self.fit = {}            # live column selector -> what FIT_SCRIPT measured there
+        self.clipped = {}        # element selector -> pixels its scrolling column hides
+        self.shot_sizes, self.shot_styles = [], []
         self.size = (1440, 900)
         self.focused = None
         self.closed = False
@@ -265,6 +274,10 @@ class Page:
     def set_viewport_size(self, size):
         self.size = (size["width"], size["height"])
 
+    @property
+    def viewport_size(self):
+        return {"width": self.size[0], "height": self.size[1]}
+
     def expect_response(self, pred, timeout=None):
         return Expect(self, pred, timeout)
 
@@ -354,7 +367,7 @@ def t_the_registry_has_every_party_and_its_actions():
                          "end_part", "fit", "view", "play", "timer", "timer_key", "live_timing"},
             "race_control": {"open", "close", "hold", "approve_driver", "approve_drivers", "final_lap", "formation_lap",
                              "finish", "red_flag",
-                             "release", "retire", "rejoin", "go_time", "go_minimize", "estimate", "add_lap", "set_time", "correction",
+                             "release", "retire", "rejoin", "go_time", "go_open", "go_minimize", "estimate", "add_lap", "set_time", "correction",
                              "note", "fit", "confirm_dc", "class_laps", "stint_laps", "view", "reject_driver",
                              "correct_driver", "compound", "compounds", "race_start", "approve_all",
                              "show_standings"},
@@ -883,6 +896,19 @@ def t_a_screenshot_notes_its_window_for_the_film():
         f"an element shot, which may resize the page, tells the recorder; a viewport shot does not: {shots}"
 
 
+def t_an_element_shot_grows_the_window_until_its_column_hides_nothing():
+    role, page, _ = make(party.RaceControlRole)
+    role.do("open", {})
+    page.clipped[".tbl"] = lambda size: max(0, 1035 - size[1])
+    role.shot("table.png", ".tbl")
+    assert page.shot_sizes[-1] == (1440, 1035), f"the whole table is in the window: {page.shot_sizes}"
+    assert page.size == (1440, 900), "the window is back to its size after the shot"
+    assert ".ddgo.min" in (page.shot_styles[-1] or ""), \
+        "the minimised GO countdowns stay out of another element's shot"
+    role.shot("go.png", ".ddgo")
+    assert page.shot_sizes[-1] == (1440, 900) and not page.shot_styles[-1], "a shot that fits keeps the window"
+
+
 def t_redact_hides_tokens_invites_and_timing_links():
     text = builtin.redact("http://127.0.0.1:1/console/timing?l=abc-DEF&x=1 /drive?i=zz9 /cockpit?t=tok.sig")
     assert "abc-DEF" not in text and "zz9" not in text and "tok.sig" not in text and "x=1" in text, text
@@ -1199,9 +1225,9 @@ def desk():
     return role, page, ctx
 
 
-def desk_button(page, label, route, says, cls="msg", armed=True):
+def desk_button(page, label, route, says, cls="msg", armed=True, selector=None):
     """A desk button; an armed one acts on its second click only."""
-    key = f'.dd button[data-label="{label}"]'
+    key = selector or f'.dd button[data-label="{label}"]'
     el = page.add(key, text=label)
 
     def click():
@@ -1329,8 +1355,11 @@ def t_race_control_enters_a_go_time_and_opens_the_window_only_when_it_is_closed(
     page.add('.dd button[data-label="GO countdowns"]')
     page.add('.dd select[aria-label="Car to count down"]', options=["A #1", "B #2"])
     page.add('.dd input[aria-label="Seconds after the reference"]')
-    desk_button(page, "Set time", "/drivers/race/go-time", "Countdown time set", armed=False)
+    page.add('.dd button[data-label="Set time"]', visible=False)
+    desk_button(page, "Set time", "/drivers/race/go-time", "Countdown time set", armed=False,
+                selector='.ddgo button[data-label="Set time"]')
     assert role.do("go_time", {"entry": "B #2", "seconds": 42}) == {"status": "Countdown time set"}
+    assert page.clicks[-1] == '.ddgo button[data-label="Set time"]', "the window's Set time, not the Qualifying one"
     assert page.els['.dd select[aria-label="Car to count down"]'].value == "B #2"
     assert page.els['.dd input[aria-label="Seconds after the reference"]'].value == "42"
     assert '.dd button[data-label="GO countdowns"]' in page.clicks, "a closed window is opened first"
@@ -1339,9 +1368,21 @@ def t_race_control_enters_a_go_time_and_opens_the_window_only_when_it_is_closed(
     role.do("go_time", {"entry": "A #1", "seconds": 5})
     assert '.dd button[data-label="GO countdowns"]' not in page.clicks, "an open window stays as it is"
     window = page.els[".ddgo:not([hidden]):not(.min)"]
-    page.add('.dd button[data-label="Minimize"]', on_click=lambda: setattr(window, "count", 0))
+    page.add('.ddgo button[data-label="Minimize"]', on_click=lambda: setattr(window, "count", 0))
     assert role.do("go_minimize", {}) == {"minimised": True}
     fails(lambda: role.do("go_minimize", {}), "not open")
+
+
+def t_race_control_opens_the_go_window_once():
+    role, page, _ = desk()
+    window = page.add(".ddgo:not([hidden]):not(.min)")
+    window.count = 0
+    page.add('.dd button[data-label="GO countdowns"]', on_click=lambda: setattr(window, "count", 1))
+    assert role.do("go_open", {}) == {"open": True}
+    assert page.clicks[-1] == '.dd button[data-label="GO countdowns"]', page.clicks
+    page.clicks.clear()
+    assert role.do("go_open", {}) == {"open": True}
+    assert '.dd button[data-label="GO countdowns"]' not in page.clicks, "an open window stays as it is"
 
 def t_desk_forms_pick_the_entry_before_the_button():
     role, page, _ = desk()
@@ -2066,7 +2107,18 @@ def t_driver_actions_reach_the_field():
     runner.run(80.0)
     assert role.page()["standing"] == 2, role.page()["cars"]
     role.do("lobby", {"stint": 2})
-    role.do("rejoin", {"entry": 2, "seconds": 2})
+    saved = drivers.probes.http_json
+    rows = []
+    drivers.probes.http_json = lambda base, path: (200, {"go": {"rows": rows}}) if path == "/drivers/race" else (404, {})
+    try:
+        fails(lambda: role.do("rejoin", {"entry": 2, "go": True}), "no running GO countdown (none)")
+        rows.append({"entry": drive.roster(3)[1], "state": "pending"})
+        fails(lambda: role.do("rejoin", {"entry": 2, "go": True}), "no running GO countdown (pending)")
+        rows[0].update(state="running", left_s=2.04)
+        assert role.do("rejoin", {"entry": 2, "go": True}) == {"seconds": 2.0}, "the car leaves on its GO"
+    finally:
+        drivers.probes.http_json = saved
+    assert role.field.car(drive.roster(3)[1]).pit["seconds"] == 2.04
     fails(lambda: role.do("release", {"gaps": [{"entry": drive.roster(3)[0], "gap_s": None}]}),
           "no gap to release by")
     fails(lambda: role.do("release", {"gaps": "race"}), "rows of a race reading")
@@ -2075,7 +2127,19 @@ def t_driver_actions_reach_the_field():
     assert role.field.car(teams[2]).pit["delay"] == 0.0, "a gap counts from the first car's"
     assert role.field.car(teams[0]).pit["delay"] == drivers.UNGAPPED_STEP_S, \
         "a lapped car without a gap leaves after the last, in the reading's order"
-    runner.run(60.0)
+    rows = []
+    drivers.probes.http_json = lambda base, path: (200, {"go": {"rows": rows}}) if path == "/drivers/race" else (404, {})
+    try:
+        fails(lambda: role.do("release", {"go": True}), "no restart GO countdown waits")
+        rows += [{"entry": teams[2], "kind": "restart", "state": "pending", "seconds": 0.0},
+                 {"entry": teams[0], "kind": "restart", "state": "pending", "seconds": 157.5},
+                 {"entry": teams[1], "kind": "rejoin", "state": "pending", "seconds": 30.0}]
+        assert role.do("release", {"go": True}) == {"go": {teams[2]: 0.0, teams[0]: 157.5}}
+    finally:
+        drivers.probes.http_json = saved
+    assert role.field.car(teams[0]).pit["delay"] == 157.5, "each car leaves on its own GO countdown, a lapped one too"
+    assert role.field.car(teams[2]).pit["delay"] == 0.0
+    runner.run(200.0)
     page = role.page()
     assert page["driving"] == 3 and {c["driver"] for c in page["cars"]} == \
         {"Driver 11-2", "Driver 22-2", "Driver 33-2"}, page
@@ -2577,6 +2641,10 @@ FULL_SHOTS = {   # the deck's images as `full` takes them: name -> (step id, rol
     'swaps-2': ('shot_swaps_2', 'page:overlay', '#drivers-map'),
     'swaps-3': ('shot_swaps_3', 'race_control', '.area[data-area="race"] .dd > .tbl'),
     'director-1': ('shot_director_1', 'director', ''),
+    'go-rejoin-1': ('go_rejoin', 'race_control', '.ddgo'),
+    'go-rejoin-2': ('go_rejoin_open', 'race_control', '.ddgo'),
+    'go-rejoin-3': ('go_out', 'race_control', '.ddgo'),
+    'est-back-1': ('rejoin_est', 'page:overlay', '#drivers-tower'),
     'dc-rejoin-desk-1': ('shot_dc_rejoin_desk_1', 'race_control', '.area[data-area="race"] .dd > .tbl'),
     'dc-rejoin-tower-1': ('shot_dc_rejoin_tower_1', 'page:overlay', '#drivers-tower'),
     'dc-rejoin-public-1': ('shot_dc_rejoin_public_1', 'viewer', ''),
@@ -2585,9 +2653,13 @@ FULL_SHOTS = {   # the deck's images as `full` takes them: name -> (step id, rol
     'restart-1': ('red_flag', 'race_control', '.area[data-area="race"] .dd > .tbl'),
     'redflag-1': ('shot_redflag_1', 'page:overlay', ''),
     'redflag-2': ('shot_redflag_2', 'viewer', ''),
+    'go-restart-1': ('to_box', 'race_control', '.ddgo'),
+    'go-restart-2': ('shot_go_restart_2', 'race_control', '.ddgo'),
     'restart-2': ('restart_released', 'race_control', '.area[data-area="race"] .dd > .tbl'),
     'restart-3': ('shot_restart_3', 'race_control', '.area[data-area="race"] .dd > .tbl'),
     'restart-tower-1': ('shot_restart_tower_1', 'page:overlay', '#drivers-tower'),
+    'swaps-2-1': ('shot_swaps_2_1', 'race_control', '.area[data-area="race"] .dd > .tbl'),
+    'swaps-2-2': ('shot_swaps_2_2', 'page:overlay', '#drivers-map'),
     'finallap-2': ('shot_finallap_2', 'page:overlay', ''),
     'finallap-1': ('desk_final', 'race_control', '.area[data-area="race"] .dd > .tbl'),
     'chequered-1': ('shot_chequered_1', 'page:overlay', ''),
@@ -2608,7 +2680,7 @@ PROGRAM_SHOTS = {   # OBS's program where the obs role checks that a full-screen
 }
 FULL_CHAPTERS = ["Qualifying (the day before)", "On air: qualifying (the day before)", "Race day: start the event",
                  "Drivers sign up", "Race start", "Stint 1 at the desk", "Next commentator", "Driver swap 1",
-                 "Stint 2 at the desk", "Driver swap 2", "The finish", "Off air"]
+                 "Stint 2 at the desk", "Red flag", "Driver swap 2", "The finish", "Off air"]
 
 
 def _full():
@@ -2632,11 +2704,11 @@ def t_no_captioned_action_follows_an_element_shot_of_its_page_at_once():
     assert close == [], f"an element shot disturbs its page's recording for a moment; leave 6 s: {close}"
 
 
-def t_the_full_scenario_keeps_the_decks_51_shots():
+def t_the_full_scenario_keeps_the_decks_59_shots():
     shots = {s.shot.name: (s.id, s.shot.role, s.shot.element) for s in _full().steps if s.shot}
-    assert len(FULL_SHOTS) == 51, "the deck's race-day subset"
+    assert len(FULL_SHOTS) == 59, "the deck's race-day subset"
     want = FULL_SHOTS | LIVE_TIMING_SHOTS | PROGRAM_SHOTS
-    assert len(shots) == 56 and shots == want, \
+    assert len(shots) == 64 and shots == want, \
         f"each name stays at its step, role and element: {sorted(set(shots.items()) ^ set(want.items()))}"
 
 
@@ -2650,6 +2722,57 @@ def t_the_desks_race_table_shots_skip_the_tables_hidden_boxes_hold():
     loose = [name for name, (_, _, el) in FULL_SHOTS.items()
              if el.startswith('.area[data-area="race"]') and ".tbl" in el and " .dd > .tbl" not in el]
     assert loose == [], f"a bare .tbl takes the hidden restart or grid table first and times out: {loose}"
+
+
+def _desk_areas():
+    """The area each Race Control action opens before it acts, by action name."""
+    with open(os.path.join(SIM, "roles", "party.py"), encoding="utf-8") as fh:
+        src = fh.read()
+    out = {}
+    for name, body in re.findall(r"def act_(\w+)\(self, args\):(.*?)(?=\n    def |\Z)", src, re.S):
+        found = re.search(r'self\.area\("(\w+)"\)', body)
+        if found:
+            out[name] = found.group(1)
+    return out
+
+
+def t_each_desk_area_shot_follows_an_action_that_opened_that_area():
+    steps = _full().steps
+    by = {s.id: s for s in steps}
+    areas = _desk_areas()
+    wrong = []
+    for name, (sid, role, el) in FULL_SHOTS.items():
+        want = re.match(r'\.area\[data-area="(\w+)"\]', el)
+        if role != "race_control" or not want:
+            continue
+        for s in [by[sid], *_chain(by, sid)]:
+            if s.role != "race_control":
+                continue
+            area = s.args.get("area") if s.do == "view" else areas.get(s.do)
+            if area:
+                if area != want.group(1):
+                    wrong.append((name, s.id, area))
+                break
+    assert wrong == [], f"the desk shows another area at the shot, so the element is hidden: {wrong}"
+
+
+def t_no_desk_area_shot_is_taken_while_the_go_window_covers_the_desk():
+    steps = _full().steps
+    by = {s.id: s for s in steps}
+
+    def opens(s):
+        return s.do in ("go_open", "go_time") or any("race.go.rows" in e and "'pending'" in e for e in s.expect)
+    covered = []
+    for name, (sid, role, el) in FULL_SHOTS.items():
+        if role != "race_control" or not el.startswith(".area["):
+            continue
+        for s in [by[sid], *_chain(by, sid)]:
+            if s.do == "go_minimize":
+                break
+            if opens(s):
+                covered.append((name, s.id))
+                break
+    assert covered == [], f"the GO window opened by these steps covers the shot's table: {covered}"
 
 
 def t_the_full_scenario_closes_pages_while_the_film_does_not_need_them():
@@ -2671,7 +2794,7 @@ def t_the_full_scenario_closes_pages_while_the_film_does_not_need_them():
     assert _after(by, "next3", "cockpit3_back"), "Comms 3 is open again before NEXT puts it on air"
 
 
-def t_the_full_scenario_plays_the_twelve_chapters_of_the_storyboard():
+def t_the_full_scenario_plays_the_thirteen_chapters_of_the_storyboard():
     steps = _full().steps
     at = {s.id: s.index for s in steps}
     assert [s.chapter for s in steps if s.chapter] == FULL_CHAPTERS, [s.chapter for s in steps if s.chapter]
@@ -3109,7 +3232,7 @@ def t_the_full_scenario_shows_the_dc_snapshot_the_stint_compounds_crew_chat_and_
     assert suspected and suspected[0].do == "hold" and suspected[0].role == "race_control", \
         f"the suspected phase plays in real time under a caption: {[s.id for s in suspected]}"
     sets = [s for s in steps if s.do == "compounds"]
-    bounds = (("race_start", "formation"), ("changed2", "rejoin_dc"), ("changed3", "last_lap"))
+    bounds = (("race_start", "formation"), ("changed2", "rejoin_est"), ("changed3", "last_lap"))
     assert len(sets) == len(bounds), [s.id for s in sets]
     for step, (lo, hi) in zip(sets, bounds, strict=True):
         assert _after(by, step.id, lo) and _after(by, hi, step.id) and step.caption, f"{step.id}: at the start of a stint"
@@ -3246,7 +3369,7 @@ def t_the_full_scenarios_red_flag_is_a_lobby_crash_restarted_in_a_new_lobby():
     assert all(_after(by, b, a) for a, b in zip(order, order[1:], strict=False)), \
         "start, lap 1 into the box, Race Control's lap count, then the release one by one"
     assert by["restart_start"].role == "drivers" and by["restart_start"].do == "start", by["restart_start"]
-    assert by["leave_box"].args == {"gaps": "${before_red.entries}"}, "a staggered release by the gaps of before"
+    assert by["leave_box"].args == {"go": True}, "each car leaves the box on its restart GO countdown"
     assert not [s for s in steps if s.role == "drivers" and s.do in ("box", "end_session", "lobby")
                 and _after(by, s.id, "red_flag") and _after(by, "leave_box", s.id)], \
         "no car drives to the box of the crashed lobby and none waits in a box on lap 0"

@@ -64,6 +64,7 @@ RACE_CONTROL = {
     "input": '.dd input[aria-label="{label}"]',
     "status": '.dd .msg.cur[role="status"]',
     "go_window": ".ddgo:not([hidden]):not(.min)",   # the GO countdowns window, open
+    "go_button": '.ddgo button[data-label="{label}"]',   # the Qualifying area has a Set time too
     "lap_line": ".dd .lapline", "links": ".dd .mono.grow",
     "note_target": "#rcTarget", "note_text": "#rcText", "note_send": "#rcSend", "note_message": "#rcMsg",
 }
