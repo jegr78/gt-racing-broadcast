@@ -1619,7 +1619,8 @@ class Race:
                 ent.halted = ent.distance + ent.adjust
             return
         if car.left_box and ent.change_anchor is None and window and car.lap <= MAX_CHANGE_LAP \
-                and not ent.changed and ent.distance is not None and self._quiet(ent, t):
+                and not ent.changed and ent.distance is not None and self._quiet(ent, t) \
+                and ent.finished_at is None and not self._short_of_flag(ent):
             # The old car's sender went quiet: it takes over where the team is shown.
             old = self._cars.get(ent.active)
             if old is not None:
@@ -1641,8 +1642,8 @@ class Race:
         continue the quiet car's in the same GT7 session."""
         old = self._cars.get(ent.active)
         if old is None or not old.counting or old.t is None or t - old.t <= NO_DATA_S \
-                or ent.distance is None or lateral > BOX_LATERAL_M \
-                or ent.finished_at is not None or ent.held or ent.relobby or ent.waiting or self._out(ent) \
+                or ent.distance is None or lateral > BOX_LATERAL_M or old.lap is None or lap < old.lap \
+                or ent.finished_at is not None or self._short_of_flag(ent) or ent.held or ent.relobby or ent.waiting or self._out(ent) \
                 or self._red is not None or (self._window_until is not None and t <= self._window_until):
             return
         d = self._raw(old, lap, s) + old.lap_off * self.length
