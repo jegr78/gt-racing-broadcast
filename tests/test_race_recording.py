@@ -200,8 +200,8 @@ def _srow(entry, quiet_s=0.5, distance_m=100.0, in_box=False, **kw):
     return r
 
 
-def _st(state="racing", rows=None, red_flag=None, change_window=False):
-    return {"state": state, "red_flag": red_flag, "change_window": change_window,
+def _st(state="racing", rows=None, red_flag=None):
+    return {"state": state, "red_flag": red_flag,
             "entries": rows if rows is not None else [_srow("7")]}
 
 
@@ -430,15 +430,18 @@ def t_decided_silence_is_not_raised_again_while_quiet():
             h.close()
 
 
-def t_box_in_change_window_raises_nothing_but_track_does():
+def t_a_boxed_car_whose_team_changes_raises_nothing_but_one_on_track_does():
     with tempfile.TemporaryDirectory() as d:
         h = _Rec(d)
         try:
-            rows = [_srow("1", quiet_s=9.0, in_box=True), _srow("2", quiet_s=9.0)]
-            h.rec.observe(_st(rows=rows, change_window=True), {}, 1000.0)
-            assert [e["entry"] for e in _events(h)] == ["2"], _events(h)
-            h.rec.observe(_st(rows=rows, change_window=False), {}, 1001.0)
-            assert sorted(e["entry"] for e in _events(h)) == ["1", "2"], _events(h)
+            rows = [_srow("1", quiet_s=9.0, in_box=True, changing=True), _srow("2", quiet_s=9.0, changing=True),
+                    _srow("3", quiet_s=9.0, in_box=True, changing=False)]
+            h.rec.observe(_st(rows=rows), {}, 1000.0)
+            assert sorted(e["entry"] for e in _events(h)) == ["2", "3"], \
+                f"only the boxed car of a running change is no disconnect: {_events(h)}"
+            rows[0]["changing"] = False
+            h.rec.observe(_st(rows=rows), {}, 1001.0)
+            assert sorted(e["entry"] for e in _events(h)) == ["1", "2", "3"], _events(h)
         finally:
             h.close()
 

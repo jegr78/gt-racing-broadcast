@@ -417,7 +417,6 @@ class Recorder:
         # After the leader's flag only a car already quiet before it reads no_data; the
         # rest went quiet when GT7's finish countdown ended the session.
         flagged = standings.get("state") in ("finishing", "finished")
-        window = bool(standings.get("change_window"))
         for row in standings.get("entries") or []:
             entry, quiet = row.get("entry"), row.get("quiet_s")
             if quiet is None:
@@ -431,7 +430,7 @@ class Recorder:
                     and not row.get("finished") and not row.get("waiting")
                     and row.get("status") != "retired"
                     and (not flagged or row.get("status") == "no_data")
-                    and not (row.get("in_box") and window)):
+                    and not (row.get("in_box") and row.get("changing"))):
                 self._suspect(row, quiet, now)
 
     def _red_flag(self, red, now):
