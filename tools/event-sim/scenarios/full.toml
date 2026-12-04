@@ -1868,7 +1868,7 @@ at = "after:shot_go_restart_2"
 role = "api"
 do = "get"
 args = { path = "/drivers/race" }
-expect = ["page('drivers').driving == 13"]
+expect = ["page('drivers').driving == 12"]
 timeout = "4m"
 caption = "The cars leave the box one by one with the gaps they had before the flag"
 focus = ["program", "viewer"]
@@ -1888,9 +1888,21 @@ expect = ["drift(result('before_red').entries, race.entries, 'gap_s') <= 3"]
 soft = ["pluck(race.entries, 'entry') == pluck(result('before_red').entries, 'entry')"]
 timeout = "5s"
 
+# The lapped car's countdown holds its whole gap from before the flag, the lap included.
+[[step]]
+id = "lapped_out"
+at = "after:kept"
+role = "api"
+do = "get"
+args = { path = "/drivers/race" }
+expect = ["page('drivers').driving == 13"]
+timeout = "4m"
+caption = "The lapped Falcon Engineering #66 leaves last, on its own countdown of more than two minutes"
+focus = ["race_control", "program"]
+
 [[step]]
 id = "go_restart_closed"
-at = "after:kept"
+at = "after:lapped_out"
 role = "race_control"
 do = "go_minimize"
 expect = ["race.go.rows == []"]
