@@ -122,7 +122,7 @@ def _changed_team():
     return team
 
 
-def t_each_teams_lobby_survives_a_rebuilt_race_and_a_reset_but_not_a_new_event():
+def t_each_teams_lobby_survives_a_rebuilt_race_but_not_a_reset_or_a_new_event():
     team = _changed_team()
     assert team._current().lobby == 2 and team._current()._final_car(team._current()._entries["A"])
     assert {r["entry"]: r["lobby"] for r in team.standings()["entries"]} == {"A": 2, "B": 1}
@@ -131,13 +131,22 @@ def t_each_teams_lobby_survives_a_rebuilt_race_and_a_reset_but_not_a_new_event()
     assert race.lobby == 2 and race.lobbies() == {"A": 2, "B": 1}, \
         f"a relay restart keeps each team's lobby, so the final lobby stays final: {race.lobbies()}"
     team.reset()
-    assert team._current().lobby == 2 and team._current().lap_count == 4, \
-        "a race reset keeps the lobbies and the final lobby's count"
-    team.race_start("race_control")
-    assert team._current().lobby == 2 and team._current().lobbies() == {"A": 2, "B": 1}, \
-        "Race start keeps the lobbies like a race reset"
+    assert team._current().lobby == 1 and team._current().lobbies() == {}, "a race reset puts every team in lobby 1"
+    assert team._current().lap_count == 4, "the final lobby's count stays"
+    team._race = None
+    assert team._current().lobby == 1, "a rebuilt race after the reset stays in lobby 1"
+    team = _changed_team()
     team.new_event()
     assert team._current().lobby == 1 and team._current().lobbies() == {}, "a new event starts in lobby 1"
+
+
+def t_race_start_puts_every_team_in_lobby_1():
+    team = _changed_team()
+    team.race_start("race_control")
+    assert team._current().lobby == 1 and team._current().lobbies() == {}, \
+        f"the one Race start of a race begins it in lobby 1: {team._current().lobbies()}"
+    team._race = None
+    assert team._current().lobby == 1, "and a rebuilt race stays there"
 
 
 def t_a_change_override_keeps_the_teams_new_lobby_for_a_rebuilt_race():
@@ -152,6 +161,7 @@ def t_a_change_override_keeps_the_teams_new_lobby_for_a_rebuilt_race():
     team._race = None
     assert team._current().lobbies().get("A") == 2, \
         f"the override's change is kept like any other: {team._current().lobbies()}"
+
 
 def t_qualifying_mode_feeds_no_race():
     path = os.path.join(tempfile.mkdtemp(), "driver-race.json")

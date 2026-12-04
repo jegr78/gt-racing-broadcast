@@ -2144,7 +2144,7 @@ class Service:
     def reset(self, who="tailnet"):
         """Start the race over: its corrections, rejoin marks, retirements, fastest lap
         and open disconnects go with it; tyre compounds, driver names, qualifying
-        corrections, the recording and, in endurance, each team's lobby stay. A pending
+        corrections and the recording stay; every team goes back to lobby 1. A pending
         Race start stays armed."""
         self._restart(who, "reset")
 
@@ -2159,7 +2159,8 @@ class Service:
 
     def _restart(self, who, action, arm=False, locked=None):
         def drop_race(doc):
-            for key in ("corrections", "rejoin", "retired", "crash", "rc_claim", "race_counted", "countdown"):
+            for key in ("corrections", "rejoin", "retired", "crash", "rc_claim", "race_counted", "countdown",
+                        "lobbies"):
                 doc.pop(key, None)
         if self._recording_dir and self._rec is None and self._rec_allowed and self._enabled():
             self._guarded(self._recorder)
