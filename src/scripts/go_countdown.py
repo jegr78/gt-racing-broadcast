@@ -19,6 +19,7 @@ import math
 EARLY_S = 1.0         # a box exit this far before zero counts as early
 DONE_SHOW_S = 10.0    # an ended row stays on the desks this long
 MAX_SECONDS = 3600.0
+MAX_REJOIN = 64       # rejoin rows at once
 
 
 def seconds_value(v):
@@ -49,6 +50,8 @@ class Board:
 
     def _load(self, doc):
         for entry, row in (doc.get("rejoin") or {}).items() if isinstance(doc.get("rejoin"), dict) else ():
+            if len(self._rejoin) >= MAX_REJOIN:
+                break
             if not isinstance(row, dict) or _num(row.get("at")) is None:
                 continue
             seconds = row.get("seconds")
@@ -177,6 +180,8 @@ class Board:
                 raise ValueError("no countdown for this entry")
             del self._rejoin[entry]
         elif row is None or row["out"] is not None or row["given"] is not None:
+            if row is None and len(self._rejoin) >= MAX_REJOIN:
+                raise ValueError(f"at most {MAX_REJOIN} rejoin countdowns")
             self._rejoin[entry] = {"class": cls, "seconds": seconds, "at": now, "start": None,
                                    "out": None, "early": False, "given": None}
         else:

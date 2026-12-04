@@ -144,6 +144,18 @@ def t_a_rejoin_row_is_removed_and_bad_seconds_refused():
         pass
 
 
+def t_the_rejoin_rows_have_a_cap():
+    b = gc.Board()
+    for n in range(gc.MAX_REJOIN):
+        b.set_seconds(f"E{n}", 10.0, "", 1.0)
+    b.set_seconds("E0", 12.0, "", 1.0)
+    try:
+        b.set_seconds("one too many", 10.0, "", 1.0)
+        raise AssertionError("a rejoin row past the cap was taken")
+    except ValueError:
+        pass
+
+
 def t_running_rows_sort_by_time_left_before_waiting_ones():
     b = gc.Board()
     b.set_seconds("E", 40.0, "", 0.0)
