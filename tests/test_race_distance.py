@@ -6423,6 +6423,40 @@ def t_a_red_flag_restart_keeps_every_teams_lobby():
         f"a restart is no change and no race start: {race.lobbies()}"
 
 
+def t_only_the_old_car_standing_for_its_teams_change_is_a_change_stand():
+    race = rd.Race(TRACE, formation=False, multi_lobby=True)
+    a, b = Car(race, "A", "a1", L - 15, "Max"), Car(race, "B", "b1", L - 115, "Ann")
+    t = _drive(race, [a, b], [50, 50], 0.0, 60)
+    b.box = True
+    t = _drive(race, [a, b], [50, None], t, 3)
+    t = _drive(race, [a], [50], t, 8)                              # B goes quiet at a regular stop
+    assert not _row(race, "B", t)["change_stand"], "a quiet car at a regular pit stop is no change stand"
+    a.box = True
+    t = _drive(race, [a], [None], t, 3)
+    nxt = Car(race, "A", "a2", L - 15, "Lea")
+    t = _drive(race, [nxt], [40], t, 8)                            # A's old car goes quiet, Lea drives lap 1
+    assert _row(race, "A", t)["change_stand"], "the old car standing while its next car comes is a change stand"
+    nxt.box = True
+    t = _drive(race, [nxt], [None], t, 3)
+    nxt.box = False
+    t = _drive(race, [nxt], [40], t, 3)
+    assert _row(race, "A", t)["driver"] == "Lea" and not _row(race, "A", t)["change_stand"], \
+        "the takeover ends it"
+    b.box = False
+    t = _drive(race, [nxt, b], [40, 50], t, 5)
+    t = _drive(race, [nxt], [40], t, 8)                            # B, a lobby behind, goes quiet on track
+    row = _row(race, "B", t)
+    assert row["changing"] and not row["change_stand"], f"a car quiet on track is no change stand: {row}"
+    solo = rd.Race(TRACE, formation=False)
+    c = Car(solo, "C", "c1", L - 15)
+    t = _drive(solo, [c], [50], 0.0, 60)
+    c.box = True
+    t = _drive(solo, [c], [None], t, 3)
+    nxt = Car(solo, "C", "c2", L - 15)
+    t = _drive(solo, [nxt], [40], t, 8)
+    assert not _row(solo, "C", t)["change_stand"], "a single lobby has no driver change stand"
+
+
 def t_a_team_changing_more_often_than_there_are_stints_moves_no_other_team():
     race = rd.Race(TRACE, formation=False, multi_lobby=True, finish_mode="laps")
     race.set_stints(2, 2)

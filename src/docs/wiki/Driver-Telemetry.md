@@ -1092,7 +1092,8 @@ The relay records the live race for Race Control to review after the fact.
   fastest-lap save; the desk warns when samples were dropped.
 - **Disconnect events** open while the recording runs, when a car with a distance sends
   no data for five seconds. The event is dated by the car's last packet. There is none for
-  a car whose last data showed it standing in its box, none under a red flag, none for a car
+  the old car standing in its box for its team's driver change until the next car takes
+  over (a car quiet at a regular pit stop or in a single lobby's box raises one), none under a red flag, none for a car
   still waiting for its red flag restart and none for a car that took the flag.
   States: **suspected**, **dropout** (data came back), **confirmed** and **dismissed**.
   A race reset ends every silence still open: its event stays in the list, marked

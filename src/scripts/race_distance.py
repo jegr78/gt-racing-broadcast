@@ -1768,6 +1768,11 @@ class Race:
             ent.active = other.conn
             self._changed(ent, t, box_exit=exit_t)
 
+    def _change_stand(self, ent, car, now):
+        """Whether `car`, the team's active car, stands in its box for the team's driver
+        change: in the box while the team's change runs, until the next car takes over."""
+        return bool(car.in_box and self._changing(ent, now))
+
     def _rejoin_lobby(self, ent):
         """The lobby a rejoin joins: a rejoin car only ever appears in a lobby that is
         starting, so the next one while a team of the field lobby stands in its box (its
@@ -2421,6 +2426,7 @@ class Race:
                            else (car.x, car.z), strict=True)),
                 "rejoin": e.rejoin,
                 "lobby": e.lobby, "changing": self._changing(e, now),
+                "change_stand": self._change_stand(e, car, now),
                 "gt7_position": car.position,
                 "position_mismatch": e.entry in mismatch,
                 "estimate": None if est is None else {"ref": est["ref"], "seconds": est["seconds"],
