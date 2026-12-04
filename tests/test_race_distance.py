@@ -6211,30 +6211,36 @@ def t_a_rejoin_at_the_second_swap_starts_at_the_leaders_stint_end_of_that_swap()
         f"B starts where A stopped at swap 2 ({stop}), not at swap 1 ({first['A']}): {rb}"
 
 
-def t_a_team_that_sat_out_a_lobby_rejoins_the_lobby_racing_now():
-    race = rd.Race(TRACE, formation=False, multi_lobby=True)
-    race.set_stints(3, None)
-    a, b = Car(race, "A", "a1", L - 15), Car(race, "B", "b1", L - 115)
-    t = _drive(race, [a, b], [50, 50], 0.0, 60)
-    t = _drive(race, [a], [50], t, 30)                                # B disconnected in lobby 1
-    (a2,), t, _ = _swap(race, [a], [], t)
-    t = _drive(race, [a2], [50], t, 30)
-    race.rejoin("B", True)
-    a2.box = True
-    t = _drive(race, [a2], [None], t, 3)
-    stop = _row(race, "A", t)["distance_m"]
-    a3, back = Car(race, "A", "a3", L - 15, "Kim"), Car(race, "B", "b3", L - 15, "Ben")
-    t = _drive(race, [a3, back], [40, 40], t, 2)
-    a3.box = back.box = True
-    t = _drive(race, [a3, back], [None, None], t, 3)
-    a3.box = False
-    t = _drive(race, [a3, back], [40, None], t, 10)
-    back.box = False
-    t = _drive(race, [a3, back], [40, 40], t, 5)
-    rb = _row(race, "B", t)
-    assert rb["lobby"] == 3 and race._final_car(race._entries["B"]), \
-        f"B rejoins lobby 3, the one racing now, not lobby 2: {rb}"
-    assert abs(rb["distance_m"] - (stop + 200)) < 25, f"B starts where A stopped into lobby 3 ({stop}): {rb}"
+def t_a_team_that_sat_out_a_lobby_rejoins_the_lobby_starting_now_whoever_leaves_first():
+    for rejoin_first in (True, False):
+        race = rd.Race(TRACE, formation=False, multi_lobby=True)
+        race.set_stints(3, None)
+        a, b = Car(race, "A", "a1", L - 15), Car(race, "B", "b1", L - 115)
+        t = _drive(race, [a, b], [50, 50], 0.0, 60)
+        t = _drive(race, [a], [50], t, 30)                            # B disconnected in lobby 1
+        (a2,), t, _ = _swap(race, [a], [], t)
+        t = _drive(race, [a2], [50], t, 30)
+        race.rejoin("B", True)
+        a2.box = True
+        t = _drive(race, [a2], [None], t, 3)
+        stop = _row(race, "A", t)["distance_m"]
+        a3, back = Car(race, "A", "a3", L - 15, "Kim"), Car(race, "B", "b3", L - 15, "Ben")
+        t = _drive(race, [a3, back], [40, 40], t, 2)
+        a3.box = back.box = True
+        t = _drive(race, [a3, back], [None, None], t, 3)
+        first, second = (back, a3) if rejoin_first else (a3, back)
+        first.box = False
+        t = _drive(race, [first, second], [40, None], t, 10 if first is a3 else 5)
+        if first is back:
+            rb = _row(race, "B", t)
+        second.box = False
+        t = _drive(race, [a3, back], [40, 40], t, 5)
+        if second is back:
+            rb = _row(race, "B", t)
+        assert rb["lobby"] == 3 and race._final_car(race._entries["B"]), \
+            f"B rejoins lobby 3, the one starting now ({'before' if rejoin_first else 'after'} A's change): {rb}"
+        assert abs(rb["distance_m"] - (stop + 200)) < 25, \
+            f"B starts where A stood for lobby 3 ({stop}), whoever leaves first ({rejoin_first}): {rb}"
 
 
 def t_a_regular_pit_stop_while_the_next_lobby_is_open_stays_a_pit_stop():
@@ -6324,6 +6330,12 @@ def t_the_field_lobby_and_each_teams_lobby_survive_a_rebuilt_race():
     capped.restore_lobbies({"A": 7, "B": 1})
     assert capped.lobby == 3 and capped.lobbies() == {"A": 3, "B": 1}, \
         f"a saved lobby past the stint count is capped: {capped.lobbies()}"
+    late = rd.Race(TRACE, formation=False, multi_lobby=True)
+    late.restore_lobbies({"A": 7, "B": 1})
+    _drive(late, [Car(late, "A", "a7", L - 15)], [50], 0.0, 2)
+    late.set_stints(3, 5)
+    assert late.lobby == 3 and late.lobbies() == {"A": 3, "B": 1} and late._entries["A"].lobby == 3, \
+        f"a stint count known after the restore caps it too: {late.lobby}, {late.lobbies()}"
 
 
 def t_after_a_restore_the_lobby_lap_counts_only_the_field_lobbys_cars():

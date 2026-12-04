@@ -588,9 +588,15 @@ class Race:
 
     def set_stints(self, count, final_laps):
         """Endurance: the event races `count` stint lobbies (None: not known), the last
-        over `final_laps` laps of its counter (None: no count)."""
+        over `final_laps` laps of its counter (None: no count). Lobbies past the count,
+        restored before it was known, are capped to it."""
         self._stints = count if type(count) is int and count > 0 else None
         self.lap_count = final_laps
+        if self._stints is not None:
+            self._restored = {n: self._capped(k) for n, k in self._restored.items()}
+            for ent in list(self._entries.values()) + list(self._parked.values()):
+                ent.lobby = self._capped(ent.lobby)
+            self._lobby = self._capped(self._lobby)
 
     def lobbies(self):
         """{entry: lobby} of every team seen or restored, for `restore_lobbies` after a rebuild."""
@@ -1669,7 +1675,7 @@ class Race:
         """A team's driver change from its own cars: its active car standing in the box,
         then another of its cars, or the same one after its counter dropped, leaving its
         box on a fresh lobby counter."""
-        lobby = self._capped(max(ent.lobby + 1, self._lobby))   # a rejoin joins the lobby racing now
+        lobby = self._rejoin_lobby(ent)
         anchor = self._rejoin_anchor(ent, lobby) if ent.rejoin and car.left_box \
             and car.lap <= MAX_CHANGE_LAP else None
         if anchor is not None:
@@ -1761,6 +1767,15 @@ class Race:
             ent.distance = self._raw(other, other.lap, other.s)     # it drove on since its exit
             ent.active = other.conn
             self._changed(ent, t, box_exit=exit_t)
+
+    def _rejoin_lobby(self, ent):
+        """The lobby a rejoin joins: a rejoin car only ever appears in a lobby that is
+        starting, so the next one while a team of the field lobby stands in its box (its
+        change into that lobby may come after the rejoin's box exit), else the field lobby;
+        never past the stint count."""
+        standing = any(e is not ent and not self._out(e) and e.lobby == self._lobby
+                       and e.change_anchor is not None for e in self._entries.values())
+        return self._capped(max(ent.lobby + 1, self._lobby + 1 if standing else self._lobby))
 
     def _rejoin_anchor(self, ent, lobby):
         """The leader's distance where its car of the lobby before `lobby` stopped: where
