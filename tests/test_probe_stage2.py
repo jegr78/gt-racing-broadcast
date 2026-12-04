@@ -46,13 +46,13 @@ def _conn(conn, name, entry, received, sender_rx, t_lost=0, latest=None, live=Tr
             "latest": latest}
 
 
-def _race(entries, window=False, state="racing"):
-    return {"state": state, "change_window": window, "red_flag": None, "lap": {"leader": 2},
+def _race(entries, lobby=1, state="racing"):
+    return {"state": state, "lobby": lobby, "red_flag": None, "lap": {"leader": 2},
             "fastest": None, "entries": entries}
 
 
-def _row(entry, conn, driver, dist, laps, status="racing", pos=None, box=False):
-    return {"entry": entry, "conn": conn, "driver": driver, "distance_m": dist, "laps": laps,
+def _row(entry, conn, driver, dist, laps, status="racing", pos=None, box=False, lobby=1):
+    return {"entry": entry, "conn": conn, "driver": driver, "distance_m": dist, "laps": laps, "lobby": lobby,
             "status": status, "in_box": box, "pit_stops": 0, "gt7_position": pos,
             "position_mismatch": False, "last_lap_ms": None, "finished": False}
 
@@ -72,7 +72,7 @@ def t_a_record_carries_no_code_key_or_connection_id():
 
 
 def _polls():
-    """Two drivers: Ann (Team A) drives stint 1, Ben takes over in a change window; Cid
+    """Two drivers: Ann (Team A) drives stint 1, Ben takes over into lobby 2; Cid
     (Team B) drives through. 0x84 is set for Team A only. Polls every 10 s."""
     polls, t = [], 1000.0
     for i in range(13):
@@ -93,12 +93,12 @@ def _polls():
                            latest={"lap": 1 + i // 4, "race_position": None, "car_count": None,
                                    "best_ms": None, "last_ms": None}))
         rows = [_row("Team A", a_conn, a_name, dist_a, 1 + i // 5, "box" if i in (6, 7) else "racing",
-                     pos=1, box=i in (6, 7)),
+                     pos=1, box=i in (6, 7), lobby=2 if i >= 8 else 1),
                 _row("Team B", "cc", "Cid", 400.0 + 280.0 * i - (3000.0 if i == 11 else 0.0), 1 + i // 5,
                      pos=None)]
         if i == 12:
             rows[1]["laps"] = 0                                      # a lap count stepping back
-        polls.append(ps.compact(t, {"connections": conns}, _race(rows, window=i in range(6, 10)), None))
+        polls.append(ps.compact(t, {"connections": conns}, _race(rows, lobby=2 if i >= 8 else 1), None))
         t += 10.0
     return polls
 
@@ -107,10 +107,11 @@ def t_the_change_timeline_finds_the_change_and_the_carried_anchor():
     marks = [{"t": 1000.0, "text": "block 3 stint 1"}, {"t": 1055.0, "text": "block 3 change"}]
     events = ps.changes(_polls(), marks)
     kinds = [e["kind"] for e in events]
-    assert kinds == ["window_open", "change", "window_closed"], kinds
+    assert kinds == ["lobby", "change"], kinds
+    assert events[0]["lobby"] == 2, events[0]
     change = events[1]
     assert (change["entry"], change["from"], change["to"]) == ("Team A", "Ann", "Ben"), change
-    assert change["old_status"] == "box" and change["old_in_box"] and change["in_window"], change
+    assert change["old_status"] == "box" and change["old_in_box"] and change["into_lobby"], change
     assert change["distance_before"] == 2000.0 and change["distance_after"] == 2000.0, change
     assert change["anchor_carried"] is True and change["block"] == "block 3 change", change
 
@@ -125,13 +126,15 @@ def t_a_race_reset_starts_the_change_timeline_over():
     assert all(e["block"] == "block B" for e in events), f"an observation names no block: {events}"
 
 
-def t_a_change_that_closes_the_window_counts_inside_it():
+def t_a_change_that_keeps_the_teams_lobby_is_no_lobby_change():
     polls = _polls()
-    for i, rec in enumerate(polls):
-        rec["race"]["change_window"] = 6 <= i <= 7       # the relay closes it with the change
+    for rec in polls:
+        rec["race"]["lobby"] = 1
+        for e in rec["race"]["entries"]:
+            e["lobby"] = 1                                  # a change override that stays in the lobby
     events = ps.changes(polls)
-    assert [e["kind"] for e in events] == ["window_open", "change", "window_closed"], events
-    assert events[1]["in_window"] is True, f"the change ended the window, it did not miss it: {events[1]}"
+    assert [e["kind"] for e in events] == ["change"], events
+    assert events[0]["into_lobby"] is False, f"no next lobby, no lobby change: {events[0]}"
 
 
 def t_a_distance_that_moves_away_at_the_change_is_no_carried_anchor():
@@ -339,7 +342,7 @@ def t_marks_split_the_report_into_blocks():
     a = ps.analyse(_polls(), marks)
     assert "block 2 sport lobby" in ps.report_md(a)
     f = ps.facts(a)
-    assert f["changes"] == 1 and f["anchors_carried"] == 1 and f["windows"] == 1 and f["laps_back"] == 1, f
+    assert f["changes"] == 1 and f["anchors_carried"] == 1 and f["lobbies"] == 1 and f["changes_into_lobby"] == 1 and f["laps_back"] == 1, f
 
 
 def t_the_cli_writes_the_kit_marks_and_the_report():

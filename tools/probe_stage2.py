@@ -35,7 +35,7 @@ SENDER_KEYS = ("received", "posted", "dropped", "post_failed", "interruptions", 
                "post_ms_p50", "post_ms_p95", "forwarded")
 PACKET_KEYS = ("received", "lost", "reordered", "decrypt_failed", "parse_failed")
 RACE_KEYS = ("entry", "driver", "distance_m", "laps", "status", "in_box", "pit_stops",
-             "gt7_position", "position_mismatch", "last_lap_ms", "finished")
+             "gt7_position", "position_mismatch", "last_lap_ms", "finished", "lobby", "changing")
 
 
 def tag(conn):
@@ -160,7 +160,7 @@ def compact(t, drivers, race, probe):
         } for c in drivers.get("connections") or []]
     if isinstance(race, dict):
         rec["race"] = {
-            "state": race.get("state"), "change_window": race.get("change_window"),
+            "state": race.get("state"), "lobby": race.get("lobby"),
             "red_flag": bool(race.get("red_flag")), "lap": race.get("lap"),
             "fastest": {k: (race.get("fastest") or {}).get(k) for k in ("entry", "driver", "ms")}
             if race.get("fastest") else None,
@@ -207,7 +207,8 @@ def live_lines(prev, rec):
     rows += [("probe:" + n, n, "(probe)", s) for n, s in (rec.get("probe") or {}).items()]
     head = "%s  race %s%s" % (time.strftime("%H:%M:%S", time.localtime(rec["t"])),
                               (rec.get("race") or {}).get("state"),
-                              "  CHANGE WINDOW" if (rec.get("race") or {}).get("change_window") else "")
+                              "  lobby %s" % (rec.get("race") or {}).get("lobby")
+                              if (rec.get("race") or {}).get("lobby") else "")
     out = [head, "%-16s %-20s %6s %6s %5s %5s %4s %9s %5s %4s %8s %-8s" % (
         "name", "entry", "relay/s", "dev/s", "lost", "reord", "dup", "post p50/95", "0x84", "lap", "dist m", "status")]
     for key, name, entry, c in rows:
@@ -516,36 +517,38 @@ def car_counts(polls):
 
 
 def changes(polls, marks=()):
-    """The driver change timeline: change windows and every entry whose active
-    connection changed, with its distance and laps right before and after. A change in
-    the poll that shows the window closed counts inside it: the change closes it."""
+    """The driver change timeline: each lobby the first team changed into and every entry
+    whose active connection changed, with its distance, laps and lobby right before and
+    after. `into_lobby` says the change moved the team into its next lobby."""
     resets = sorted(m["t"] for m in marks if m.get("text") == RESET_MARK)
-    events, last, window, prev_t = [], {}, False, None
+    events, last, lobby, prev_t = [], {}, None, None
     for rec in polls:
         if prev_t is not None and any(prev_t < r <= rec["t"] for r in resets):
             last = {}
         prev_t = rec["t"]
         race = rec.get("race") or {}
-        now = bool(race.get("change_window"))
-        if now and not window:
-            events.append({"t": rec["t"], "kind": "window_open", "block": _block_at(marks, rec["t"])})
+        now = race.get("lobby")
+        if type(now) is int and lobby is not None and now > lobby:
+            events.append({"t": rec["t"], "kind": "lobby", "lobby": now, "block": _block_at(marks, rec["t"])})
+        if type(now) is int:
+            lobby = now
         for e in race.get("entries") or []:
             prev = last.get(e["entry"])
             if prev is not None and e.get("tag") and prev.get("tag") and e["tag"] != prev["tag"]:
                 before, after = prev.get("distance_m"), e.get("distance_m")
                 carried = None if before is None or after is None else \
                     -ANCHOR_TOLERANCE_M <= after - before <= ANCHOR_TOLERANCE_M
+                moved = type(prev.get("lobby")) is int and type(e.get("lobby")) is int \
+                    and e["lobby"] > prev["lobby"]
                 events.append({"t": rec["t"], "kind": "change", "entry": e["entry"],
                                "block": _block_at(marks, rec["t"]),
                                "from": prev.get("driver"), "to": e.get("driver"),
                                "old_status": prev.get("status"), "old_in_box": prev.get("in_box"),
                                "distance_before": before, "distance_after": after,
                                "laps_before": prev.get("laps"), "laps_after": e.get("laps"),
-                               "in_window": window or now, "anchor_carried": carried})
+                               "lobby_after": e.get("lobby"), "into_lobby": moved,
+                               "anchor_carried": carried})
             last[e["entry"]] = e
-        if window and not now:
-            events.append({"t": rec["t"], "kind": "window_closed", "block": _block_at(marks, rec["t"])})
-        window = now
     return events
 
 
@@ -720,10 +723,11 @@ def report_md(a):
     L += ["## Driver changes", "",
           f"An anchor counts as carried when the distance after the change is within "
           f"{ANCHOR_TOLERANCE_M:.0f} m of the distance before it.", ""]
-    L += _table(["time", "block", "event", "entry", "from", "to", "old status", "in window",
+    L += _table(["time", "block", "event", "entry", "from", "to", "old status", "lobby",
                  "distance before", "after", "laps before", "after", "anchor carried"],
                 [(_clock(e["t"]), e.get("block"), e["kind"], e.get("entry"), e.get("from"), e.get("to"),
-                  e.get("old_status"), e.get("in_window"), e.get("distance_before"), e.get("distance_after"),
+                  e.get("old_status"), e.get("lobby_after", e.get("lobby")), e.get("distance_before"),
+                  e.get("distance_after"),
                   e.get("laps_before"), e.get("laps_after"), e.get("anchor_carried")) for e in a["changes"]])
     L += ["## Lap count and distance", "", "A lap count that stepped back, or a distance step "
           f"larger than {JUMP_M:.0f} m per second forward or 50 m back, for one connection.", ""]
@@ -751,8 +755,8 @@ def facts(a):
     return {"polls": a["polls"], "drivers": sum(1 for s in a["senders"] if s["kind"] == "driver"),
             "probe_senders": sum(1 for s in a["senders"] if s["kind"] == "probe"),
             "changes": len(ch), "anchors_carried": sum(1 for e in ch if e["anchor_carried"]),
-            "changes_in_window": sum(1 for e in ch if e["in_window"]),
-            "windows": sum(1 for e in a["changes"] if e["kind"] == "window_open"),
+            "changes_into_lobby": sum(1 for e in ch if e["into_lobby"]),
+            "lobbies": sum(1 for e in a["changes"] if e["kind"] == "lobby"),
             "with_0x84": sum(r["with_0x84"] for r in a["positions"]),
             "laps_back": sum(1 for j in a["jumps"] if j["kind"] == "laps_back"),
             "marks": len(a["marks"]), "blocks": len(a.get("blocks") or []),

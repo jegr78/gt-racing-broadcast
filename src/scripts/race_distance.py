@@ -33,24 +33,28 @@ prediction may move a sample a lap.
 - Box: a car standing (below BOX_SPEED_MPS) more than BOX_LATERAL_M off the line for
   BOX_HOLD_S. A car that does not count yet shows `waiting`, never `box`.
 - Pit stops: every box stop the active counting car drives out of (two within
-  PIT_ROW_M of race distance are one pit lane visit), plus one per stint
-  switch for a team's takeover in the next lobby (a change, a driver staying on, a
-  rejoin, or an override after a switch), at most one per team and switch.
-- Driver change (multi-lobby only): inside the change window the active car
+  PIT_ROW_M of race distance are one pit lane visit), plus one per driver change (a
+  change, a driver staying on, a rejoin or a change override), unless a box exit
+  within PIT_ROW_M of where the old car stood already counted.
+- Driver change (multi-lobby only, per team, whenever it happens): the active car
   standing in the box sets the team's anchor; another connection of the team that
-  then leaves the box continues from it. One that left its box after the old car began
-  standing but before the window opened takes over when it opens, from its box exit
-  (`Race._early_exit`). A next car of a team whose active car went quiet takes over
-  at its box exit in the window from the team's shown distance (its estimate, else its
-  last distance). A driver who stays on for the next stint keeps
+  then leaves the box on a fresh lobby counter continues from it, in the team's next
+  lobby. The same car driving out of its box again is a pit stop. One that left its
+  box in the moment the stand began takes over from its box exit (`Race._early_exit`);
+  one that left before the old car stood never does. A next car of a team whose active
+  car went quiet takes over at its box exit from the team's shown distance (its
+  estimate, else its last distance). A driver who stays on for the next stint keeps
   the connection: its counter drops in the new lobby, and leaving that lobby's box
   continues from the anchor too. Lap 1 of the follow-up lobby, driven before that car
-  leaves the box, never counts. Once both took over, a gap leaves out the stand of the
-  car ahead from its stop to its box exit; until then laps down are at least those at
-  that stop, while the car still stops for its change.
-- Quiet sender: outside the change window a new connection of a team whose active car
-  has been quiet for more than NO_DATA_S takes its place when it sends on track from a
-  spot that continues the quiet car's lobby counter (a sender registered anew).
+  leaves the box, never counts. Each team counts its own lobby; the field lobby is the
+  newest any team changed into, and it begins with that first change. Once both took
+  over into one lobby, a gap leaves out the stand of the car ahead from its stop to
+  its box exit; until then laps down are at least those at that stop, while the car
+  still stops for its change.
+- Quiet sender: a new connection of a team whose active car has been quiet for more
+  than NO_DATA_S takes its place when it sends on track from a spot that continues the
+  quiet car's lobby counter (a sender registered anew), unless it sends from a fresh
+  lobby counter while the team's change runs (`Race._changing`).
 - Plausibility: every field comes from a driver's machine. A sample with a non-finite
   value, a position far off the line's area or a time before the car's last sample is
   dropped; one whose distance step is faster than MAX_SPEED_MPS only keeps the
@@ -60,7 +64,8 @@ prediction may move a sample a lap.
   lap 1 (a formation lap) included, counted in race distance so a red flag restart
   from the box keeps the count; `final_lap` ends it at the leader's next crossing.
   Endurance follows the final lobby on the road, as GT7 does: the first of its cars
-  (each took over after the final stint switch) to pass `lap_count` on that lobby's
+  (each team's car in the lobby numbered as the event's stints, `set_stints`) to pass
+  `lap_count` on that lobby's
   counter, or after `final_lap` the first to cross onto a counter no other of them
   shows (the road leader completing its lap), takes the flag, whoever leads in race
   distance. Every other car finishes at its next crossing, timed between its samples around the line, so a crossing after the
@@ -100,9 +105,10 @@ prediction may move a sample a lap.
   lines and those of their corrections since the restart. Once one car on track counts
   on from elsewhere (an undone DNF keeps its restart), every car compares by race
   distance again; the flag latches that choice for the finish.
-- Rejoin (endurance): a marked team's next car to leave the box inside the change
-  window starts from the leader's distance where its old lobby's car stopped (where
-  the leader is, while it still runs).
+- Rejoin (endurance): a marked team's next car to leave the box on a fresh lobby
+  counter joins the field lobby, or the next one when the team already races in it,
+  and starts from the leader's distance where its car of the lobby before stopped
+  (where the leader is, while it still runs there).
 - Lap times (#1115): the relay times every lap of the active car between two steps
   of GT7's counter. A lap counts only when the car counted for all of it (not the
   formation lap, not lap 1 of a follow-up lobby, not a lap with a start, red flag,
@@ -139,7 +145,6 @@ BOX_SPEED_MPS = 1.0
 BOX_LATERAL_M = 12.0
 BOX_HOLD_S = 1.5
 BOX_LEAVE_MPS = 2.0
-CHANGE_WINDOW_S = 600.0     # a stint switch's window closes after this, or when every team changed
 HISTORY_S = 900.0
 MAX_HISTORY = 12000         # samples per entry, a hard cap next to HISTORY_S
 COARSE_STEP_S = 1.0         # history older than the fine one keeps one point per second
@@ -155,6 +160,7 @@ LAP_TIME_TOLERANCE = (1.0, 0.03)   # GT7's lap time vs the relay's: 1 s or 3 %, 
 LAP_TIME_WAIT_S = 6.0       # GT7 reports a lap's time shortly after the line
 PRUNE_EVERY_S = 10.0
 MAX_CHANGE_LAP = 2          # a car leaving a fresh lobby's box has driven at most lap 1
+MAX_LOBBY = 999
 LINE_QUORUM = 3
 GAP_SPEED_MPS = 10.0        # below this a gap from distance and speed means nothing
 PIT_ROW_M = 400.0           # past where the car ahead stopped it drove past its box; closer box exits are one visit
@@ -338,12 +344,12 @@ class _Entry:
         self.distance = None
         self.ts, self.ds = [], []
         self.cts, self.cds = array("d"), array("d")
-        self.change_anchor = None
-        self.stint_end = None      # change window: the shown distance where its old car stopped
-        self.change_stop = None    # change window: when its old car began standing at the anchor
-        self.stall = None          # (stop, box exit) of its change in the current switch
-        self.halted = None         # change window: the shown distance where its car drove out of the box
-        self.changed = False
+        self.change_anchor = None  # its distance where its active car stands in the box
+        self.change_stop = None    # when that stand began
+        self.stall = None          # (stop, box exit) of its latest change
+        self.halted = None         # the shown distance where its car last drove out of the box
+        self.lobby = 1             # endurance: the stint lobby its active car races in
+        self.ends = {}             # endurance: lobby -> its shown distance where it took over into it
         self.held = False          # endurance: the counter dropped, waiting for a rejoin
         self.relobby = False       # endurance: the same driver moved on to the next lobby
         self.since = None          # when the active car began counting
@@ -354,7 +360,6 @@ class _Entry:
         self.pit_adjust = 0
         self.pit_stops = 0
         self.pit_at = None         # its distance at the box exit its last pit stop counted
-        self.switch_pit = False    # a pit stop already counted since the latest stint switch
         self.finished_at = None
         self.cut_at = None          # its last data, when GT7 ended the session short of its flag
         self.last_lap_ms = None
@@ -391,9 +396,10 @@ class Race:
         self.finish_mode = finish_mode
         self.lap_count = lap_count
         self._cars, self._entries = {}, {}
-        self._window_until = None
-        self._switched = False      # endurance: a stint switch opened a change window
-        self._final_at = None       # endurance: when the final stint lobby went on air
+        self._stints = None         # endurance: the event's stint lobbies; the last is the final lobby
+        self._lobby = 1             # endurance: the newest lobby a team changed into
+        self._restored = {}         # entry -> its lobby before the race was rebuilt
+        self._lobbies_changed = False
         self._final_lap_at = None
         self._finishing_at = None
         self._flag_at = None        # when the first flag's car passed the line
@@ -425,7 +431,7 @@ class Race:
         self.crash = 0              # the lobby crash the red flag holds; 0 before the first
         self._grid = None           # the restart grid of the latest crash
         self._silent_at = None      # when the lobby of the open stoppage went silent
-        self._lobby_at = None       # when the lobby on air began: its stint switch or restart
+        self._lobby_at = None       # when the newest lobby began: its first change or its restart
         self._held_laps = {}        # restored held entry -> its counter in the session it raced in
         self._crash_seen = None     # the crash state `take_crash_changed` last reported
 
@@ -572,22 +578,51 @@ class Race:
         """A row for a roster entry the race has not seen, with its preset corrections."""
         ent = _Entry(entry, None)
         ent.adjust, ent.pit_adjust, ent.rejoin = self._preset.get(entry, [0.0, 0, False])
+        ent.lobby = self._restored.get(entry, 1)
         return ent
 
-    def open_change_window(self, now):
-        if self.multi_lobby:
-            self._window_until, self._switched = now + CHANGE_WINDOW_S, True
-            self._lobby_at = now
-            for ent in self._entries.values():
-                ent.changed, ent.stint_end, ent.switch_pit = False, None, False
-                ent.change_stop = ent.stall = None
-            for ent in list(self._entries.values()):     # every team reset first: a takeover closes the window when all changed
-                car = self._cars.get(ent.active)
-                if car is not None and car.in_box and ent.distance is not None and not self._out(ent) \
-                        and ent.change_anchor is None:
-                    ent.change_anchor, ent.change_stop = ent.distance, car.box_since
-                    self._early_exit(ent, now)
-                ent.halted = None
+    @property
+    def lobby(self):
+        """The field lobby: the newest stint lobby a team changed into."""
+        return self._lobby
+
+    def set_stints(self, count, final_laps):
+        """Endurance: the event races `count` stint lobbies (None: not known), the last
+        over `final_laps` laps of its counter (None: no count). Lobbies past the count,
+        restored before it was known, are capped to it."""
+        self._stints = count if type(count) is int and count > 0 else None
+        self.lap_count = final_laps
+        if self._stints is not None:
+            self._restored = {n: self._capped(k) for n, k in self._restored.items()}
+            for ent in list(self._entries.values()) + list(self._parked.values()):
+                ent.lobby = self._capped(ent.lobby)
+            self._lobby = self._capped(self._lobby)
+
+    def lobbies(self):
+        """{entry: lobby} of every team seen or restored, for `restore_lobbies` after a rebuild."""
+        return dict(self._restored, **{e.entry: e.lobby for e in list(self._entries.values())
+                                       + list(self._parked.values())})
+
+    def restore_lobbies(self, doc):
+        """Take back `lobbies()` in a rebuilt race: each team keeps its lobby, capped at
+        the stint count, a team seen later starts in lobby 1. A malformed doc restores
+        nothing."""
+        if not isinstance(doc, dict) or not all(
+                isinstance(n, str) and n and type(k) is int and 1 <= k <= MAX_LOBBY for n, k in doc.items()):
+            return
+        self._restored = {n: self._capped(k) for n, k in doc.items()}
+        self._lobby = max(self._restored.values(), default=1)
+        for ent in list(self._entries.values()) + list(self._parked.values()):
+            ent.lobby = self._restored.get(ent.entry, 1)
+
+    def _capped(self, lobby):
+        """`lobby`, never past the stint count, so no team's changes pass the final lobby."""
+        return lobby if self._stints is None else min(lobby, self._stints)
+
+    def take_lobbies_changed(self):
+        """True once after a team changed lobby, so the service can keep `lobbies()`."""
+        changed, self._lobbies_changed = self._lobbies_changed, False
+        return changed
 
     def restart_begun(self):
         """Whether a car left the restart box since the latest crash's grid was built."""
@@ -623,9 +658,11 @@ class Race:
         self._red["silent_at"] = self._silent_at    # when the lobby went silent
         fresh = []
         for ent in self._entries.values():
+            ent.change_anchor = ent.change_stop = None   # the restart lobby begins anew
+            ent.relobby = False
             if ent.waiting or self._out(ent):
                 continue                           # a second red flag keeps the first anchor
-            ent.frozen, ent.change_stop = None, None    # the restart decides the laps down
+            ent.frozen = None                      # the restart decides the laps down
             est = self._est.get(ent.entry)
             if est is not None and est["on"] and ent.finished_at is None:
                 ent.frozen, ent.waiting = est["held"] - ent.adjust, True
@@ -1137,6 +1174,7 @@ class Race:
         else:
             ent = self._entries[entry] = _Entry(entry, None)
             ent.adjust, ent.pit_adjust, ent.rejoin = self._preset.pop(entry, [0.0, 0, False])
+            ent.lobby = self._restored.get(entry, 1)
         return ent
 
     def clear_estimate(self, entry):
@@ -1175,23 +1213,25 @@ class Race:
             est["on"] = est["held"] is not None
 
     def override_change(self, entry, conn, now):
-        """Make `conn` the team's active connection now, from the current distance;
-        False (nothing changed) when it is no car of the team or has sent no position."""
+        """Make `conn` the team's active connection now, from the current distance; False
+        (nothing changed) when it is no car of the team or has sent no position. It is a
+        driver change into the team's next lobby when the active car's counter dropped, or
+        when another connection runs a fresh lobby counter or one below the active car's;
+        else it only counts on from here."""
         ent, car = self._entries.get(entry), self._cars.get(conn)
         if ent is None or car is None or car.entry != entry or car.s is None \
                 or ent.distance is None:
             return False
+        old = self._cars.get(ent.active)
+        change = ent.relobby or ent.held or (conn != ent.active and car.lap is not None and (
+            car.lap <= MAX_CHANGE_LAP or (old is not None and old.lap is not None and car.lap < old.lap)))
         if not self._start(ent, car, now, ent.distance, car.lap, car.s, from_line=False):
             return False
-        old = self._cars.get(ent.active)
         if old is not None and old is not car:
             old.counting = False
         ent.active = conn
-        if self._switched and not ent.switch_pit:
-            ent.pit_stops += 1                    # a missed driver change at a stint switch
-            ent.switch_pit = True
-        ent.changed, ent.change_anchor, ent.held, ent.relobby = True, None, False, False
-        ent.stint_end = ent.distance + ent.adjust
+        if change:
+            self._changed(ent, now)
         return True
 
     def _anchor_of(self, ent):
@@ -1210,10 +1250,6 @@ class Race:
         leader = self._grid_lead({n: r["d"] for n, r in rows.items()})   # never an estimated row
         lead = rows[leader.entry]["d"] + leader.adjust if leader is not None else max(frozen)
         return lead - max(0, math.floor((lead - own) / self.length)) * self.length - ent.adjust
-
-    def final_lobby(self, lap_count, now):
-        """Endurance: the final stint lobby is on air and runs `lap_count` laps."""
-        self.lap_count, self._final_at = lap_count, now
 
     def final_lap(self, now):
         if self._final_lap_at is None and not self._finished:
@@ -1370,9 +1406,10 @@ class Race:
         ent.distance += shift
         ent.ds = [d + shift for d in ent.ds]
         ent.cds = array("d", (d + shift for d in ent.cds))
-        for name in ("pit_at", "halted", "stint_end", "change_anchor", "frozen"):
+        for name in ("pit_at", "halted", "change_anchor", "frozen"):
             if getattr(ent, name) is not None:
                 setattr(ent, name, getattr(ent, name) + shift)
+        ent.ends = {k: v + shift for k, v in ent.ends.items()}
         if ent.crossed is not None and ent.crossed[2] is not None:
             ent.crossed = ent.crossed[:2] + (ent.crossed[2] + shift,)
         if ent.resumed is not None:
@@ -1497,8 +1534,6 @@ class Race:
                 ent.pit_at is None or abs(ent.distance - ent.pit_at) > PIT_ROW_M):
             ent.pit_stops += 1                    # standing twice in one pit lane visit is one stop
             ent.pit_at = ent.distance
-            if self._window_until is not None and t <= self._window_until:
-                ent.switch_pit = True
         if self._out(ent):
             if car.restart_ready and car.left_box and lap <= MAX_CHANGE_LAP and car.retired_exit is None:
                 car.retired_exit = (t, lap, s)
@@ -1521,7 +1556,7 @@ class Race:
             ent.resume, ent.road = False, road     # an undone DNF counts on in the same session
         elif not car.counting:
             lap0 = 2 if self.formation else 1
-            if lap < lap0 or (self.multi_lobby and ent.changed) \
+            if lap < lap0 or (self.multi_lobby and ent.ends) \
                     or not self._late_start_ok(ent, lap, lap0) \
                     or not self._start(ent, car, t, 0.0, lap0, s):
                 return
@@ -1637,8 +1672,11 @@ class Race:
                 car.box_exit = (t, car.lap, car.s)
 
     def _change(self, ent, car, t):
-        window = self._window_until is not None and t <= self._window_until
-        anchor = self._rejoin_anchor(ent) if ent.rejoin and window and car.left_box \
+        """A team's driver change from its own cars: its active car standing in the box,
+        then another of its cars, or the same one after its counter dropped, leaving its
+        box on a fresh lobby counter."""
+        lobby = self._rejoin_lobby(ent)
+        anchor = self._rejoin_anchor(ent, lobby) if ent.rejoin and car.left_box \
             and car.lap <= MAX_CHANGE_LAP else None
         if anchor is not None:
             old = self._cars.get(ent.active)
@@ -1647,22 +1685,21 @@ class Race:
             if self._start(ent, car, t, anchor - ent.adjust, car.lap, car.s, from_line=False):
                 ent.active, ent.rejoin = car.conn, False
                 self._used_rejoins.append(ent.entry)
-                self._changed(ent, t)
+                self._changed(ent, t, lobby=lobby)
             return
         if car.conn == ent.active:
-            if window and car.in_box and ent.change_anchor is None and ent.distance is not None \
-                    and not ent.changed:
+            if car.in_box and ent.change_anchor is None and ent.distance is not None:
                 ent.change_anchor, ent.change_stop = ent.distance, car.box_since
                 self._early_exit(ent, t)
-            elif car.left_box and ent.relobby and window and car.lap <= MAX_CHANGE_LAP:
+            elif car.left_box and ent.relobby and car.lap <= MAX_CHANGE_LAP:
                 if self._start(ent, car, t, ent.change_anchor, car.lap, car.s, from_line=False):
                     self._changed(ent, t)
             elif car.left_box:
                 ent.change_anchor = ent.change_stop = None   # it drove on: a pit stop, not a change
-                ent.halted = ent.distance + ent.adjust
+                ent.halted = None if ent.distance is None else ent.distance + ent.adjust
             return
-        if car.left_box and ent.change_anchor is None and window and car.lap <= MAX_CHANGE_LAP \
-                and not ent.changed and ent.distance is not None and self._quiet(ent, t) \
+        if car.left_box and ent.change_anchor is None and car.lap <= MAX_CHANGE_LAP \
+                and ent.distance is not None and self._quiet(ent, t) \
                 and ent.finished_at is None and not self._short_of_flag(ent):
             # The old car's sender went quiet: it takes over where the team is shown.
             old = self._cars.get(ent.active)
@@ -1673,8 +1710,7 @@ class Race:
                 self._end_estimate(ent)
                 self._changed(ent, t)
             return
-        if car.left_box and ent.change_anchor is not None and window \
-                and car.lap <= MAX_CHANGE_LAP \
+        if car.left_box and ent.change_anchor is not None and car.lap <= MAX_CHANGE_LAP \
                 and self._start(ent, car, t, ent.change_anchor, car.lap, car.s, from_line=False):
             ent.active = car.conn
             self._changed(ent, t)
@@ -1687,7 +1723,7 @@ class Race:
         if old is None or not old.counting or old.t is None or t - old.t <= NO_DATA_S \
                 or ent.distance is None or lateral > BOX_LATERAL_M or old.lap is None or lap < old.lap \
                 or ent.finished_at is not None or self._short_of_flag(ent) or ent.held or ent.relobby or ent.waiting or self._out(ent) \
-                or self._red is not None or (self._window_until is not None and t <= self._window_until):
+                or self._red is not None or (lap <= MAX_CHANGE_LAP and self._changing(ent, t, skip=car.conn)):
             return
         d = self._raw(old, lap, s) + old.lap_off * self.length
         if not ent.distance - STEP_SLACK_M <= d <= ent.distance + MAX_SPEED_MPS * (t - old.t) + STEP_SLACK_M:
@@ -1703,9 +1739,21 @@ class Race:
         if self._est.pop(ent.entry, None) is not None:
             self._ended_est.append(ent.entry)
 
+    def _changing(self, ent, now, skip=None):
+        """Whether the team's driver change runs: its driver moved on to the next lobby,
+        the field changed into a lobby it has not, or another of its cars (not `skip`)
+        sends from a fresh lobby counter."""
+        if not self.multi_lobby or self._out(ent):
+            return False
+        if ent.relobby or ent.lobby < self._lobby:
+            return True
+        return any(c.entry == ent.entry and c.conn not in (ent.active, skip) and c.t is not None
+                   and now - c.t <= NO_DATA_S and c.lap is not None and c.lap <= MAX_CHANGE_LAP
+                   for c in self._cars.values())
+
     def _early_exit(self, ent, t):
-        """A team's next car that left its box once the old car stood, but before the window
-        opened, takes over from its box exit."""
+        """A team's next car that left its box once the old car's stand began, before the
+        stand set the anchor, takes over from its box exit."""
         if ent.change_stop is None:
             return
         left = [c for c in self._cars.values() if c.entry == ent.entry and c.conn != ent.active
@@ -1720,34 +1768,52 @@ class Race:
             ent.active = other.conn
             self._changed(ent, t, box_exit=exit_t)
 
-    def _rejoin_anchor(self, ent):
-        """The leader's distance where its car of the old lobby stopped: the stint end
-        of a team that changed, else where the team's car is now (standing in the box,
-        or still on track); estimated cars move with another team and never count. None
-        before any car counts."""
-        return max((e.stint_end if e.stint_end is not None else self._shown(e)
+    def _change_stand(self, ent, car, now):
+        """Whether `car`, the team's active car, stands in its box for the team's driver
+        change: in the box while the team's change runs, until the next car takes over."""
+        return bool(car.in_box and self._changing(ent, now))
+
+    def _rejoin_lobby(self, ent):
+        """The lobby a rejoin joins: a rejoin car only ever appears in a lobby that is
+        starting, so the next one while a team of the field lobby stands in its box (its
+        change into that lobby may come after the rejoin's box exit), else the field lobby;
+        never past the stint count."""
+        standing = any(e is not ent and not self._out(e) and e.lobby == self._lobby
+                       and e.change_anchor is not None for e in self._entries.values())
+        return self._capped(max(ent.lobby + 1, self._lobby + 1 if standing else self._lobby))
+
+    def _rejoin_anchor(self, ent, lobby):
+        """The leader's distance where its car of the lobby before `lobby` stopped: where
+        a team that changed into `lobby` took over, else where the team's car is now
+        (standing in the box, or still on track); estimated cars move with another team
+        and never count. None before any car counts."""
+        return max((e.ends[lobby] if e.lobby >= lobby and lobby in e.ends else self._shown(e)
                     for e in self._entries.values()
                     if e is not ent and e.distance is not None and not self._out(e)
                     and not self._estimated(e)), default=None)
 
-    def _changed(self, ent, t, box_exit=None):
-        """The team took over in the next lobby: one pit stop per stint switch, unless
-        one was already counted since the switch. `box_exit` is when the new car left its
-        box, when that was before `t`."""
-        if not ent.switch_pit:
+    def _changed(self, ent, t, box_exit=None, lobby=None):
+        """The team took over in its next lobby (`lobby`, when a rejoin joins the field's):
+        one pit stop, unless a box exit within PIT_ROW_M of where the old car stood already
+        counted. `box_exit` is when the new car left its box, when that was before `t`."""
+        out = t if box_exit is None else box_exit
+        stood = ent.change_anchor
+        if stood is None or ent.pit_at is None or abs(stood - ent.pit_at) > PIT_ROW_M:
             ent.pit_stops += 1
-            ent.switch_pit = True
-        ent.stint_end = ent.distance + ent.adjust
-        ent.stall = None if ent.change_stop is None else (ent.change_stop, t if box_exit is None else box_exit)
-        ent.change_anchor, ent.changed, ent.held, ent.relobby = None, True, False, False
+        ent.pit_at = ent.distance
+        ent.lobby = self._capped(ent.lobby + 1 if lobby is None else lobby)
+        ent.ends[ent.lobby] = ent.distance + ent.adjust
+        ent.stall = None if ent.change_stop is None else (ent.change_stop, out)
+        ent.change_anchor = ent.change_stop = ent.halted = None
+        ent.held = ent.relobby = False
         ent.ts.append(t)
         ent.ds.append(ent.distance)
-        if all(e.changed for e in self._entries.values()
-               if e.active is not None and not self._out(e)):
-            self._window_until = None
+        self._lobbies_changed = True
+        if ent.lobby > self._lobby:
+            self._lobby, self._lobby_at = ent.lobby, ent.since
 
     def _final_car(self, ent):
-        return self._final_at is not None and ent.since is not None and ent.since >= self._final_at
+        return self._stints is not None and ent.lobby >= self._stints
 
     def _crossing(self, ent, car, t, at):
         """`at`: when the car passed the line, between its previous sample and `t`."""
@@ -2010,7 +2076,7 @@ class Race:
     def _laps_behind(self, ahead, ent):
         """Whole laps `ent` is behind `ahead`; for a car that took the flag the laps the
         order counts, since a frozen finish distance overshoots the line by chance; in the
-        change window, until both took over, at least the laps when `ahead` stopped."""
+        change, until both took over into its lobby, at least the laps when `ahead` stopped."""
         if ent.finished_at is not None and self._finishing_at is not None:
             return max(0, self._cut_laps(ahead) - self._cut_laps(ent))
         shown = self._shown(ent)
@@ -2020,6 +2086,7 @@ class Race:
             shown = shown if then is None else then + ent.adjust
         laps = math.floor((self._shown(ahead) - shown) / self.length)
         stop = self._change_stop(ahead, ent)
+        taken = ent.lobby > ahead.lobby if ahead.change_anchor is not None else ent.lobby >= ahead.lobby
         if stop is not None:
             # A car driving on to its box while `ahead` stands closes in by distance only.
             a, b = self._distance_at(ahead, stop), self._distance_at(ent, stop)
@@ -2031,7 +2098,7 @@ class Race:
                 # A car that drove out of its box may only queue in the pit lane: count from there.
                 queued = ent.halted is not None and shown - ent.halted < PIT_ROW_M
                 # Slow further on is a pit lane only within its length, else a spin or a stop on track.
-                if ent.changed or ent.change_anchor is not None or past < PIT_ROW_M or queued \
+                if taken or ent.change_anchor is not None or past < PIT_ROW_M or queued \
                         or (past < PIT_ROW_M + self._pit_in(ahead, stop) and self._pit_pace(ent, stop)):
                     laps = held
         return laps
@@ -2060,14 +2127,16 @@ class Race:
         return pace > GAP_SPEED_MPS and car.speed < PIT_PACE * pace
 
     def _change_stop(self, ahead, ent):
-        """When `ahead` began standing for its change, while the window is open and not
-        both of them have taken over in the next lobby; None otherwise."""
+        """When `ahead` began standing in its box: its stand now, else the stand of its
+        latest change while `ent` has not taken over into that lobby; None otherwise."""
         car = self._cars.get(ent.active)
-        if ahead.change_stop is None or (ahead.changed and ent.changed) or self._estimated(ent) \
-                or car is None or car.t is None or self._window_until is None \
-                or car.t > self._window_until:
+        if self._estimated(ent) or car is None or car.t is None:
             return None
-        return ahead.change_stop
+        if ahead.change_anchor is not None:
+            return ahead.change_stop
+        if ahead.stall is not None and ent.lobby < ahead.lobby:
+            return ahead.stall[0]
+        return None
 
     def _time_behind(self, ahead, ent, now=None):
         """Seconds `ent` is behind `ahead` by distance history, also when lapped; None
@@ -2185,8 +2254,9 @@ class Race:
         reached = self._time_at(ahead, at - ahead.adjust)
         if reached is None:
             return None
-        if ahead.stall is not None and ent.changed and ent.stint_end is not None \
-                and at >= ent.stint_end and reached < ahead.stall[1]:
+        end = ent.ends.get(ent.lobby)
+        if ahead.stall is not None and ent.lobby == ahead.lobby and end is not None \
+                and at >= end and reached < ahead.stall[1]:
             # Both took over in the next lobby: `ahead`'s stand for the change is no gap.
             stop, out = ahead.stall
             return self._racing(min(reached, stop)) + self._racing(out) - self._racing(stop)
@@ -2355,6 +2425,8 @@ class Race:
                            self._est_xy(e) if self._estimated(e) and quiet
                            else (car.x, car.z), strict=True)),
                 "rejoin": e.rejoin,
+                "lobby": e.lobby, "changing": self._changing(e, now),
+                "change_stand": self._change_stand(e, car, now),
                 "gt7_position": car.position,
                 "position_mismatch": e.entry in mismatch,
                 "estimate": None if est is None else {"ref": est["ref"], "seconds": est["seconds"],
@@ -2392,7 +2464,7 @@ class Race:
         red = None if self._red is None else dict(self._red, repeats=self._grid["repeats"])
         return {"state": self._state(), "line_length_m": self.length, "red_flag": red,
                 "restart_mode": self._restart_mode, "restart": self._restart_view(),
-                "change_window": self._window_until is not None and now <= self._window_until,
+                "lobby": self._lobby,
                 "fastest": self.fastest,
                 "lap": lap, "lobby_lap": self._lobby_lap(now), "classes": classes, "class_lap": class_lap,
                 "class_counts": class_counts, "class_count": class_count, "class_lobby_lap": class_lobby_lap,
@@ -2597,16 +2669,17 @@ class Race:
         return max(1, math.floor((car.anchor + ent.adjust - car.f0) / self.length) + count + 1 - car.lap0)
 
     def _lobby_runners(self, now):
-        """(entry, car) of each running car that counted since the lobby's stint switch or
-        restart."""
+        """(entry, car) of each running car of the field lobby that counted since it began
+        or restarted."""
         return [(e, c) for e in self._entries.values()
                 if not self._out(e) and not e.waiting and e.finished_at is None and e.since is not None
+                and e.lobby == self._lobby
                 and (self._lobby_at is None or e.since >= self._lobby_at) and not self._quiet(e, now)
                 for c in [self._cars.get(e.active)] if c is not None and c.counting and c.lap is not None]
 
     def _lobby_lap(self, now):
-        """GT7's counter of the lobby on air: the highest among the running cars that
-        counted since its stint switch or restart; None before one does."""
+        """GT7's counter of the field lobby: the highest among its running cars that
+        counted since it began or restarted; None before one does."""
         return max((c.lap for _e, c in self._lobby_runners(now)), default=None)
 
     def _mismatches(self, ordered):

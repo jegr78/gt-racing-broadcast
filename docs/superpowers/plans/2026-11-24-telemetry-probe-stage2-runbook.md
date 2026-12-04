@@ -234,16 +234,16 @@ flag are not read in this block.
 
 Answers Q3, continues Q5, Q4 (second look).
 
-The relay's change detection runs in endurance: the broadcast stint switch opens the
-change window; inside it a team changes when its old car stands in the box and the new
-driver's car then leaves the box (spec, "Race distance", "Driver change").
+The relay's change detection runs in endurance, per team and independent of the
+broadcast: a team changes when its old car stands in the box and the new driver's car
+then leaves the next lobby's box (spec, "Race distance", "Driver change").
 
 1. Mark `block D lobby 1`. Stint 1 lobby with the stint 1 drivers, race settings as
    agreed. The stint 2 drivers registered for stint 2 and were approved.
 2. The race runs at least five laps.
 3. Mark `block D change`. The stint 1 drivers drive into the box and stand there. The
-   director switches to the next stint (Director Panel or Companion "Next"), which opens
-   the change window.
+   director switches to the next stint (Director Panel or Companion "Next"), which only
+   switches the broadcast.
 4. The lobby host opens lobby 2. The stint 2 drivers join it, start their senders, and
    leave the box one after the other.
 5. Mark `block D lobby 2`. The race runs at least three more laps. The stint 1 drivers
@@ -321,7 +321,7 @@ lap 4.
 
 | File | From | Content |
 |---|---|---|
-| `poll.jsonl` | `watch` | one record per second: every driver connection (packets, loss, duplicates, device counters, post latency, the latest sample with 0x84 position, car count, lap, 0x78 best), the race (state, change window, every entry's distance, laps, status, GT7 position) and every probe sender |
+| `poll.jsonl` | `watch` | one record per second: every driver connection (packets, loss, duplicates, device counters, post latency, the latest sample with 0x84 position, car count, lap, 0x78 best), the race (state, field lobby, every entry's distance, laps, lobby, status, GT7 position) and every probe sender |
 | `marks.jsonl` | `mark` | the block marks and observations |
 | `probe/probe-*.json` | `watch`, `collect` | full probe snapshots every minute (600 samples per sender) |
 | `private/race-recording.csv` | `collect` | the relay's race recording, with driver names |
@@ -399,12 +399,11 @@ teams with three drivers each whose packets carry a 0x84 position, a change into
 a red flag with a restart lobby and a keep release, a change into lobby 3, the real
 `racecast-sender.py` as the spectator through the probe ingest against a simulated PS5,
 the sender's `--check` through the real invite, then `collect` and `report`. The scenario
-asserts the report: six changes, all inside the change window with the anchor carried,
+asserts the report: six changes, each into the team's next lobby with the anchor carried,
 four blocks, the restart lobby's session starts, one probe sender, 0x84 seen, no lap or
 distance step across the reset, the race recording saved. It takes about 4 minutes. One
 commentator link on all three Schedule rows makes each stint switch a continuation, so
-the run needs no feed and no ffmpeg; the director's Next on a real handover opens the
-same change window.
+the run needs no feed and no ffmpeg; the relay's driver changes never depend on Next.
 
 Not rehearsed: blocks C and G (a Sport race and the Spa line are GT7's; #1286's tests
 cover the pit-lane counter on the synthetic line), the qualifying session of block F

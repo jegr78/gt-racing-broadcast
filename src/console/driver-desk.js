@@ -273,9 +273,9 @@
     if (typeof r.lobby_lap === "number") parts.push("Lobby lap " + r.lobby_lap + (count ? " / " + count : ""));
     return parts.join(" \u00b7 ");
   }
-  // The lap count of the stint lobby on air, or null.
+  // The lap count of the field lobby's stint (lobby k runs stint k), or null.
   function lobbyCount(r) {
-    var on = (r.stints || []).filter(function (x) { return x.row === r.stint_row; })[0];
+    var on = typeof r.lobby === "number" ? (r.stints || [])[r.lobby - 1] : null;
     return on && typeof on.laps === "number" ? on.laps : null;
   }
   // The restart panel's rows in Race Control's order; a delay only under staggered release.

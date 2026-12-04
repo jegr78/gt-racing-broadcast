@@ -329,7 +329,7 @@ def t_a_final_lobby_finish_a_few_metres_short_of_its_line_counts_the_lap():
     # These grids put B's (then also A's) finishing sample a few metres short of its own line.
     for grid_a in (L - 15, L - 15.2):
         race = rd.Race(TRACE, formation=False, multi_lobby=True, finish_mode="laps")
-        race.final_lobby(3, 0.0)
+        race.set_stints(1, 3)
         a, b = Car(race, "A", "a", grid_a), Car(race, "B", "b", L - 300)
         t = _drive(race, [a, b], [50, 49], 0.0, (3 * L + 400) / 49 + 5)
         assert race.standings(t)["state"] == "finished", race.standings(t)["state"]
@@ -565,7 +565,6 @@ def t_endurance_change_continues_from_the_old_cars_anchor():
     race = rd.Race(TRACE, formation=False, multi_lobby=True)
     old, rival = Car(race, "A", "a1", L - 15, "Max"), Car(race, "B", "b1", L - 10, "Ann")
     t = _drive(race, [old, rival], [50, 50], 0.0, 60)
-    race.open_change_window(t)
     old.box = True
     t = _drive(race, [old, rival], [None, 50], t, 3)
     anchor = _row(race, "A", t)["distance_m"]
@@ -593,7 +592,6 @@ def t_overlapping_lobbies_switch_each_car_at_its_box_stop():
     t = _drive(race, [old, new, rival], [50, None, 50], t, 20)    # the new car waits in its box
     row = _row(race, "A", t)
     assert row["driver"] == "Max" and row["status"] == "racing", f"a waiting next car changes nothing: {row}"
-    race.open_change_window(t)                                    # NEXT
     old.box = True
     t = _drive(race, [old, new, rival], [None, None, 50], t, 3)
     anchor = _row(race, "A", t)["distance_m"]
@@ -620,17 +618,16 @@ def _early_exit(new_leaves_after_old_stands=True, old_goes_quiet=False, new_laps
     t = _drive(race, [old, new, rival], [None, None if new.box else 40, 50], t, 6)
     anchor = _row(race, "A", t)["distance_m"]
     if new.box:
-        new.box = False                                  # it leaves before NEXT opens the window
+        new.box = False                                  # it leaves once the old car stands
         t = _drive(race, [old, new, rival], [None, 40, 50], t, 3)
     sending = [new, rival] if old_goes_quiet else [old, new, rival]
-    race.open_change_window(t)
     t = _drive(race, sending, [40, 50] if old_goes_quiet else [None, 40, 50], t, 7)
     return _row(race, "A", t), anchor
 
 
-def t_a_next_car_that_left_its_box_just_before_the_window_still_takes_over():
+def t_a_next_car_waiting_in_its_box_takes_over_when_it_leaves_after_the_old_car_stood():
     row, anchor = _early_exit()
-    assert row["driver"] == "Lea" and row["pit_stops"] == 1, f"the change counts once the window opens: {row}"
+    assert row["driver"] == "Lea" and row["pit_stops"] == 1, f"the change counts at its box exit: {row}"
     assert abs(row["distance_m"] - (anchor + 400)) < 25, f"it counts from its box exit, 10 s at 40 m/s: {row}, {anchor}"
 
 
@@ -645,7 +642,7 @@ def t_an_early_box_exit_past_lap_2_of_the_new_lobby_is_no_change():
     assert row["driver"] == "Max", f"only a car on lap 1 or 2 of its lobby takes over: {row}"
 
 
-def t_an_early_exit_long_before_the_window_counts_every_metre_driven_since():
+def t_a_change_counts_every_metre_driven_since_the_box_exit():
     race = rd.Race(TRACE, formation=False, multi_lobby=True)
     old, rival = Car(race, "A", "a1", L - 15, "Max"), Car(race, "B", "b1", L - 10, "Ann")
     t = _drive(race, [old, rival], [50, 50], 0.0, 60)
@@ -657,7 +654,6 @@ def t_an_early_exit_long_before_the_window_counts_every_metre_driven_since():
     new.box = False
     t = _drive(race, [old, new, rival], [None, 40, 50], t, 40)     # 1600 m, past half a lap
     exit_t = t - 40
-    race.open_change_window(t)
     t = _drive(race, [old, new, rival], [None, 40, 50], t, 1)
     row = _row(race, "A", t)
     assert row["driver"] == "Lea" and abs(row["distance_m"] - (anchor + 41 * 40)) < 25, (row, anchor)
@@ -665,7 +661,7 @@ def t_an_early_exit_long_before_the_window_counts_every_metre_driven_since():
     assert stall is not None and abs(stall[1] - exit_t) < 0.5, f"its change stand ends at its box exit: {stall}"
 
 
-def t_an_early_exit_just_before_the_line_keeps_its_lap_when_it_crosses_before_the_window():
+def t_a_box_exit_just_before_the_line_keeps_its_lap_when_it_crosses():
     race = rd.Race(TRACE, formation=False, multi_lobby=True)
     old, rival = Car(race, "A", "a1", L - 15, "Max"), Car(race, "B", "b1", L - 10, "Ann")
     t = _drive(race, [old, rival], [50, 50], 0.0, 60)
@@ -678,14 +674,13 @@ def t_an_early_exit_just_before_the_line_keeps_its_lap_when_it_crosses_before_th
     new.box = False
     t = _drive(race, [old, new, rival], [None, 40, 50], t, 3)       # over the line: its counter reads 2
     assert new.lap() == 2
-    race.open_change_window(t)
     t = _drive(race, [old, new, rival], [None, 40, 50], t, 1)
     row = _row(race, "A", t)
     assert row["driver"] == "Lea" and abs(row["distance_m"] - (anchor + 160)) < 25, \
         f"a line crossing after the exit adds no lap: {row}, {anchor}"
 
 
-def t_an_early_exit_at_the_next_switch_keeps_the_window_open_for_the_others():
+def t_each_team_changes_at_its_own_stop_at_the_second_swap():
     race = rd.Race(TRACE, formation=False, multi_lobby=True)
     a1, b1 = Car(race, "A", "a1", L - 15, "Max"), Car(race, "B", "b1", L - 60, "Ann")
     t = _drive(race, [a1, b1], [50, 50], 0.0, 60)
@@ -699,15 +694,14 @@ def t_an_early_exit_at_the_next_switch_keeps_the_window_open_for_the_others():
     t = _drive(race, [a2, b2, a3, b3], [50, 50, 40, 40], t, 4)
     a3.box = b3.box = a2.box = True
     t = _drive(race, [a2, b2, a3, b3], [None, 50, None, None], t, 6)
-    a3.box = False                                       # A's next driver leaves before NEXT
+    a3.box = False                                       # A's next driver leaves before B's car stands
     t = _drive(race, [a2, b2, a3, b3], [None, 50, 40, None], t, 3)
-    race.open_change_window(t)
     b2.box = True
     t = _drive(race, [a2, b2, a3, b3], [None, None, 40, None], t, 6)
     b3.box = False
     t = _drive(race, [a2, b2, a3, b3], [None, None, 40, 40], t, 6)
     assert _row(race, "A", t)["driver"] == "Kim", _row(race, "A", t)
-    assert _row(race, "B", t)["driver"] == "Uwe", f"the window stays open for the other teams: {_row(race, 'B', t)}"
+    assert _row(race, "B", t)["driver"] == "Uwe", f"B changes at its own stop: {_row(race, 'B', t)}"
 
 
 def t_an_early_exit_counts_when_the_old_car_creeps_in_its_box_at_the_switch():
@@ -721,7 +715,6 @@ def t_an_early_exit_counts_when_the_old_car_creeps_in_its_box_at_the_switch():
     new.box = False
     t = _drive(race, [old, new, rival], [None, 40, 50], t, 3)
     t = _drive(race, [old, new, rival], [1.5, 40, 50], t, 1)        # the old car rolls in its box
-    race.open_change_window(t)
     t = _drive(race, [old, new, rival], [1.5, 40, 50], t, 3)
     assert _row(race, "A", t)["driver"] == "Lea", _row(race, "A", t)
 
@@ -735,7 +728,6 @@ def t_a_driver_staying_on_continues_into_the_next_lobby():
     race = rd.Race(TRACE, formation=False, multi_lobby=True)
     car, rival = Car(race, "A", "a1", L - 15, "Max"), Car(race, "B", "b1", L - 10, "Ann")
     t = _drive(race, [car, rival], [50, 50], 0.0, 60)
-    race.open_change_window(t)
     car.box = True
     t = _drive(race, [car, rival], [None, 50], t, 3)
     anchor = _row(race, "A", t)["distance_m"]
@@ -748,8 +740,7 @@ def t_a_driver_staying_on_continues_into_the_next_lobby():
 
 
 def _switch_and_box(race, cars, t):
-    """A stint switch, then every car in `cars` stands in its box of the old lobby."""
-    race.open_change_window(t)
+    """Every car in `cars` stands in its box of the old lobby."""
     for car in cars:
         car.box = True
     return _drive(race, cars, [None] * len(cars), t, 3)
@@ -793,7 +784,7 @@ def t_a_rejoined_team_counts_one_pit_stop():
     assert ra["driver"] == "Lea" and ra["pit_stops"] == 1, f"a takeover is one pit stop: {ra}"
 
 
-def t_two_stint_switches_count_two_pit_stops():
+def t_two_changes_count_two_pit_stops():
     race = rd.Race(TRACE, formation=False, multi_lobby=True)
     car, rival = Car(race, "A", "a1", L - 15, "Max"), Car(race, "B", "b1", L - 10, "Ann")
     t = _drive(race, [car, rival], [50, 50], 0.0, 60)
@@ -807,7 +798,7 @@ def t_two_stint_switches_count_two_pit_stops():
         assert row["driver"] == "Driver " + conn and row["pit_stops"] == n, (n, row)
 
 
-def t_a_restart_lobby_after_a_stint_switch_adds_no_pit_stop():
+def t_a_restart_lobby_after_a_change_adds_no_pit_stop():
     race = rd.Race(TRACE, formation=False, multi_lobby=True)
     old = Car(race, "A", "a1", L - 15, "Max")
     rivals = [Car(race, e, e.lower() + "1", L - 10 - 20 * i, "Old" + e) for i, e in enumerate("BC")]
@@ -835,7 +826,6 @@ def t_a_single_lobby_box_exit_counts_once():
     race = rd.Race(TRACE, formation=False)
     car = Car(race, "A", "a1", L - 15, "Max")
     t = _drive(race, [car], [50], 0.0, 30)
-    race.open_change_window(t)
     t = _take_over(race, car, [], [], t)
     assert _row(race, "A", t)["pit_stops"] == 1, "a single lobby counts the plain box stop only"
 
@@ -845,14 +835,13 @@ def t_a_box_exit_that_is_also_a_rejoin_counts_once():
     lead, late = Car(race, "A", "a1", L - 15, "Max"), Car(race, "B", "b1", L - 115, "Ann")
     t = _drive(race, [lead, late], [50, 50], 0.0, 20)                   # both still on lap 1
     race.rejoin("B", True)
-    race.open_change_window(t)
     t = _take_over(race, late, [lead], [50], t)
     row = _row(race, "B", t)
     assert race.take_used_rejoins() == ["B"], "the box exit took the rejoin"
     assert row["pit_stops"] == 1, f"the counting car's box exit and its rejoin are one stop: {row}"
 
 
-def t_a_change_override_at_a_stint_switch_counts_one_pit_stop():
+def t_a_change_override_counts_one_pit_stop_per_change():
     race = rd.Race(TRACE, formation=False, multi_lobby=True)
     old, rival = Car(race, "A", "a1", L - 15, "Max"), Car(race, "B", "b1", L - 10, "Ann")
     t = _drive(race, [old, rival], [50, 50], 0.0, 60)
@@ -864,14 +853,14 @@ def t_a_change_override_at_a_stint_switch_counts_one_pit_stop():
     t = _drive(race, [new, rival], [40, 50], t, 2)
     row = _row(race, "A", t)
     assert row["driver"] == "Lea" and row["pit_stops"] == 1, \
-        f"an override for a missed change at a switch counts once: {row}"
+        f"an override for a missed change counts once: {row}"
     race.rejoin("A", True)                                              # marked by mistake
     late = Car(race, "A", "a4", L - 15, "Kai")
     t = _drive(race, [late, rival], [40, 50], t, 2)
     t = _take_over(race, late, [rival], [50], t)
     row = _row(race, "A", t)
-    assert row["driver"] == "Kai" and row["pit_stops"] == 1, \
-        f"a rejoin after the override in the same window adds nothing: {row}"
+    assert row["driver"] == "Kai" and row["pit_stops"] == 2 and row["lobby"] == 3, \
+        f"a rejoin after the override is a change into the next lobby of its own: {row}"
     t = _drive(race, [late, rival], [50, 50], t, 30)
     t = _switch_and_box(race, [late], t)
     nxt = Car(race, "A", "a3", L - 15, "Ben")
@@ -880,11 +869,11 @@ def t_a_change_override_at_a_stint_switch_counts_one_pit_stop():
     assert _row(race, "A", t)["driver"] == "Ben", "the automatic change happened first"
     assert race.override_change("A", "a3", t)
     row = _row(race, "A", t)
-    assert row["driver"] == "Ben" and row["pit_stops"] == 2, \
+    assert row["driver"] == "Ben" and row["pit_stops"] == 3 and row["lobby"] == 4, \
         f"an override after the automatic change adds nothing: {row}"
 
 
-def t_a_box_stop_in_the_window_and_a_later_override_count_one_pit_stop():
+def t_a_box_stop_and_a_later_override_count_a_pit_stop_each():
     race = rd.Race(TRACE, formation=False, multi_lobby=True)
     old, rival = Car(race, "A", "a1", L - 15, "Max"), Car(race, "B", "b1", L - 10, "Ann")
     t = _drive(race, [old, rival], [50, 50], 0.0, 60)
@@ -896,8 +885,25 @@ def t_a_box_stop_in_the_window_and_a_later_override_count_one_pit_stop():
     t = _drive(race, [old, new, rival], [50, 40, 50], t, 25)
     assert race.override_change("A", "a2", t)
     row = _row(race, "A", t)
-    assert row["driver"] == "Lea" and row["pit_stops"] == 1, \
-        f"one stint switch is at most one pit stop: {row}"
+    assert row["driver"] == "Lea" and row["pit_stops"] == 2, \
+        f"the stop the old car drove out of stays a pit stop, the change is one more: {row}"
+
+
+def t_a_stand_twice_in_one_pit_lane_visit_and_the_change_count_one_pit_stop():
+    race = rd.Race(TRACE, formation=False, multi_lobby=True)
+    old, rival = Car(race, "A", "a1", L - 15, "Max"), Car(race, "B", "b1", L - 10, "Ann")
+    t = _drive(race, [old, rival], [50, 50], 0.0, 60)
+    t = _switch_and_box(race, [old], t)
+    old.box = False
+    t = _drive(race, [old, rival], [3, 50], t, 4)                       # creeps 12 m along the pit lane
+    old.box = True
+    t = _drive(race, [old, rival], [None, 50], t, 3)
+    stood = _row(race, "A", t)["distance_m"]
+    new = Car(race, "A", "a2", L - 15, "Lea")
+    t = _take_over(race, new, [rival], [50], t)
+    row = _row(race, "A", t)
+    assert row["driver"] == "Lea" and row["pit_stops"] == 1 and abs(row["distance_m"] - (stood + 200)) < 25, \
+        f"standing again in the same pit lane visit and changing there is one pit stop: {row} {stood}"
 
 
 def _quiet_sender(race, seconds=20.0):
@@ -942,12 +948,32 @@ def t_a_new_code_takes_no_team_over_while_its_car_still_sends_or_from_another_sp
     assert _row(race2, "B", t)["conn"] == "b1", "a spot the quiet car cannot be at takes nothing over"
 
 
+def t_a_fresh_counter_takes_no_quiet_team_over_in_place_while_its_change_runs():
+    for laps, takes in ((0, False), (3, True)):
+        race = rd.Race(TRACE, formation=False, multi_lobby=True)
+        a, b = Car(race, "A", "a1", L - 15, "Max"), Car(race, "B", "b1", L - 115, "Ann")
+        t = _drive(race, [a, b], [50, 50], 0.0, 30 + laps * L / 50)
+        nxt = Car(race, "B", "b3", L - 15, "Ben")
+        nxt.box = True
+        for _ in range(int(20 * HZ)):                  # b drives on unheard, its next car waits in its box
+            t += 1.0 / HZ
+            a.along += 50 / HZ
+            b.along += 50 / HZ
+            a.send(t)
+            nxt.send(t)
+        again = Car(race, "B", "b2", 0.0, "Ann")
+        again.along = b.along                          # the quiet car's spot and counter
+        t = _drive(race, [a, nxt, again], [50, None, 50], t, 5)
+        row = _row(race, "B", t)
+        assert (row["conn"] == "b2") is takes, \
+            f"lap {again.lap()}: a new code {'continues' if takes else 'on a fresh counter waits'}: {row}"
+
+
 def _change_after_quiet(estimate):
     race = rd.Race(TRACE, formation=False, multi_lobby=True)
     a, b, t = _quiet_sender(race)
     if estimate:
         race.estimate("B", "A", 2.0, t)
-    race.open_change_window(t)
     a.box = True
     t = _drive(race, [a], [None], t, 3)
     shown = _row(race, "B", t)["distance_m"]
@@ -972,7 +998,7 @@ def t_the_next_driver_of_a_quiet_car_without_an_estimate_takes_over_from_its_las
         f"it counts on from where the team was last known: {row}, {shown}"
 
 
-def t_a_box_stop_outside_the_change_window_changes_nobody():
+def t_a_stand_then_a_fresh_lobby_box_exit_changes_without_next():
     race = rd.Race(TRACE, formation=False, multi_lobby=True)
     old = Car(race, "A", "a1", L - 15, "Max")
     t = _drive(race, [old], [50], 0.0, 30)
@@ -983,7 +1009,9 @@ def t_a_box_stop_outside_the_change_window_changes_nobody():
     t = _drive(race, [other], [None], t, 3)
     other.box = False
     t = _drive(race, [other], [40], t, 5)
-    assert _row(race, "A", t)["driver"] == "Max", "no change without the stint switch"
+    row = _row(race, "A", t)
+    assert row["driver"] == "Lea" and row["pit_stops"] == 1 and row["lobby"] == 2, \
+        f"the old car stood, then the next car left its box: a change, NEXT or not: {row}"
 
 
 def _lapped_through_a_change(in_lap_s, on_tick, stall_s=40.0, after_s=200.0, pit_s=10.0, b_mode="change",
@@ -1003,7 +1031,6 @@ def _lapped_through_a_change(in_lap_s, on_tick, stall_s=40.0, after_s=200.0, pit
     t = _drive(race, list(old.values()), [50, 40, 50], 0.0, 415)
     t = _drive(race, list(old.values()), [50, 50, 50], t, 20)
     before = {e: _row(race, e, t)["gap_time_s"] for e in "BC"}
-    race.open_change_window(t)
     stop = {"A": pit_s, "C": pit_s + 10.0, "B": pit_s + in_lap_s}
     new, out = {}, set()
     for step in range(int((max(stop.values()) + stall_s + after_s) * HZ)):
@@ -1112,11 +1139,10 @@ def _lapped_field(extra=()):
     return race, cars, _drive(race, list(cars.values()), [50] * len(cars), t, 20)
 
 
-def t_a_red_flag_in_the_change_window_hands_the_laps_down_to_the_restart():
+def t_a_red_flag_while_teams_change_hands_the_laps_down_to_the_restart():
     """B stands in its box past where A stopped, a lap on, when the red flag falls: keep
     starts it from A's frozen distance, on A's lap."""
     race, cars, t = _lapped_field()
-    race.open_change_window(t)
     cars["A"].box = True
     t = _drive(race, list(cars.values()), [None, 50, 50], t, 10)
     cars["C"].box = True
@@ -1142,7 +1168,6 @@ def t_a_rejoined_leader_keeps_the_lapped_car_lapped_through_the_change():
     race, cars, t = _lapped_field(extra=(("R", L - 5),))
     t = _drive(race, [c for e, c in cars.items() if e != "R"], [50, 50, 50], t, rd.NO_DATA_S + 1)
     race.rejoin("R", True)
-    race.open_change_window(t)
     back = Car(race, "R", "r2", L - 15)
     back.box = True
     seen = []
@@ -1503,8 +1528,7 @@ def t_the_final_lobby_count_waits_for_the_final_lobbys_car():
     race = rd.Race(TRACE, formation=False, multi_lobby=True, finish_mode="laps")
     old, rival = Car(race, "A", "a1", L - 15, "Max"), Car(race, "B", "b1", L - 60, "Ann")
     t = _drive(race, [old, rival], [50, 50], 0.0, 3 * L / 50)       # lap counters near 4
-    race.open_change_window(t)
-    race.final_lobby(2, t)
+    race.set_stints(2, 2)
     t = _drive(race, [old, rival], [50, 40], t, L / 50 + 2)          # the old cars' in-laps
     assert race.standings(t)["state"] == "racing", "the old lobby's counters are not the final lobby's"
     old.box = True
@@ -1522,8 +1546,7 @@ def t_the_lap_display_shows_race_laps_and_the_final_lobbys_count_in_race_laps():
     race = rd.Race(TRACE, formation=False, multi_lobby=True, finish_mode="laps")
     old, rival = Car(race, "A", "a1", L - 15, "Max"), Car(race, "B", "b1", L - 60, "Ann")
     t = _drive(race, [old, rival], [50, 50], 0.0, 3 * L / 50)
-    race.open_change_window(t)
-    race.final_lobby(2, t)
+    race.set_stints(2, 2)
     t = _drive(race, [old, rival], [50, 40], t, L / 50 + 2)
     assert race.standings(t)["lap"] == {"leader": 5, "count": None}, \
         f"before the final lobby's car counts, race laps show without the count: {race.standings(t)['lap']}"
@@ -1569,8 +1592,7 @@ def t_a_timed_endurance_keeps_race_laps_on_the_display_in_the_final_lobby():
     race = rd.Race(TRACE, formation=False, multi_lobby=True, finish_mode="time")
     old, rival = Car(race, "A", "a1", L - 15, "Max"), Car(race, "B", "b1", L - 60, "Ann")
     t = _drive(race, [old, rival], [50, 50], 0.0, 3 * L / 50)
-    race.open_change_window(t)
-    race.final_lobby(None, t)
+    race.set_stints(2, None)
     old.box = True
     t = _drive(race, [old, rival], [None, 5], t, 3)
     new = Car(race, "A", "a2", L - 15, "Lea")
@@ -1624,7 +1646,6 @@ def t_every_car_leaving_the_next_lobbys_box_takes_over_whatever_the_others_do():
     teams = "ABCD"
     old = [Car(race, e, e.lower() + "1", L - 15 - 20 * i, "Old" + e) for i, e in enumerate(teams)]
     t = _drive(race, old, [50] * 4, 0.0, 60)
-    race.open_change_window(t)
     for car in old:
         car.box = True
     t = _drive(race, old, [None] * 4, t, 3)
@@ -1672,7 +1693,6 @@ def t_a_change_needs_a_fresh_lobby_counter():
     race = rd.Race(TRACE, formation=False, multi_lobby=True)
     old = Car(race, "A", "a1", L - 15, "Max")
     t = _drive(race, [old], [50], 0.0, 30)
-    race.open_change_window(t)
     old.box = True
     t = _drive(race, [old], [None], t, 3)
     forged = Car(race, "A", "a2", L - 15, "Lea")
@@ -2876,7 +2896,6 @@ def t_a_rejoin_starts_the_team_at_the_leaders_distance():
     t = _drive(race, [lead, gone], [50, 50], 0.0, 30)
     t = _drive(race, [lead], [50], t, 30)                               # B disconnected
     race.rejoin("B", True)
-    race.open_change_window(t)
     lead.box = True
     t = _drive(race, [lead], [None], t, 3)
     start = _row(race, "A", t)["distance_m"]
@@ -2903,7 +2922,6 @@ def t_a_rejoin_starts_where_the_leaders_old_car_stopped_even_after_an_early_swit
     t = _drive(race, [lead], [50], t, 30)                               # B disconnected, X quiet
     race.estimate("X", "A", 1.0, t)                                     # X follows A's next car too
     race.rejoin("B", True)
-    race.open_change_window(t)                                          # the leader is still on its lap
     t = _drive(race, [lead], [50], t, 5)
     lead.box = True
     t = _drive(race, [lead], [None], t, 3)
@@ -2936,7 +2954,15 @@ def t_a_change_override_switches_the_team_now():
     row = _row(race, "A", t)
     assert row["driver"] == "Lea" and abs(row["distance_m"] - (before + 200)) < 25, (row, before)
     assert not race.override_change("A", "nobody", t), "only a connection of the team"
-    assert row["pit_stops"] == 0, f"an override without a stint switch is no pit stop: {row}"
+    assert row["pit_stops"] == 1 and row["lobby"] == 2, \
+        f"an override to a car on a fresh lobby counter is a driver change: {row}"
+    twin = Car(race, "A", "a3", L - 15, "Lea")
+    twin.along = new.along + 3 * L                       # the same session's counter, three laps on
+    t = _drive(race, [new, twin], [40, 40], t, 2)
+    assert race.override_change("A", "a3", t)
+    row = _row(race, "A", t)
+    assert row["conn"] == "a3" and row["pit_stops"] == 1 and row["lobby"] == 2, \
+        f"an override to a car that continues the counter is no change: {row}"
 
 
 def t_a_change_override_without_a_known_line_continues_from_the_distance():
@@ -3046,13 +3072,13 @@ def _keep_restart_final_lobby(mode, lap_count=3, quiet_car=False):
     race = rd.Race(TRACE, formation=False, multi_lobby=True, finish_mode=mode)
     a, b, c = Car(race, "A", "a", L - 15), Car(race, "B", "b", L - 165), Car(race, "C", "c", L - 600)
     if quiet_car:
-        race.final_lobby(lap_count if mode == "laps" else None, 0.0)
+        race.set_stints(1, lap_count if mode == "laps" else None)
         e = Car(race, "E", "e", L - 300)
         t = _drive(race, [a, b, c, e], [50] * 4, 0.0, 5 * L / 50 - 10)
         t = _drive(race, [a, b, c], [50] * 3, t, 10)
     else:
         t = _drive(race, [a, b, c], [50, 50, 50], 0.0, 40)
-        race.final_lobby(lap_count if mode == "laps" else None, t)
+        race.set_stints(1, lap_count if mode == "laps" else None)
     race.red_flag(t, "keep")
     for car in (a, b, c):
         _new_lobby(car, L - 180)
@@ -3148,7 +3174,7 @@ def t_a_running_car_keeps_its_gap_and_lap_against_a_finished_car():
     race = rd.Race(TRACE, formation=False, multi_lobby=True, finish_mode="time")
     a, c, d = Car(race, "A", "a", L - 15), Car(race, "C", "c", L - 65), Car(race, "D", "d", L - 115)
     t = _drive(race, [a, c, d], [50, 50, 50], 0.0, 40)
-    race.final_lobby(None, t)
+    race.set_stints(1, None)
     race.red_flag(t, "keep")
     _new_lobby(a, L - 180)
     _new_lobby(c, L - 280)
@@ -3195,7 +3221,7 @@ def _final_lap_called_mid_lap(multi_lobby, keep):
     called, so B, still on the lap behind on the road, crosses the line first."""
     race = rd.Race(TRACE, formation=False, multi_lobby=multi_lobby, finish_mode="time")
     if multi_lobby:
-        race.final_lobby(None, 0.0)
+        race.set_stints(1, None)
     a, b = Car(race, "A", "a", L - 15), Car(race, "B", "b", L - 2015)
     t = _drive(race, [a, b], [50, 50], 0.0, 60)
     if keep:
@@ -3236,7 +3262,7 @@ def _keep_restart_boxes_apart(freeze_s):
     passes B there, while race distance still has it 4 s down. The red flag falls
     `freeze_s` into the race."""
     race = rd.Race(TRACE, formation=False, multi_lobby=True, finish_mode="time")
-    race.final_lobby(None, 0.0)
+    race.set_stints(1, None)
     a, b, c = Car(race, "A", "a", L - 15), Car(race, "B", "b", L - 115), Car(race, "C", "c", L - 215)
     t = _drive(race, [a, b, c], [50] * 3, 0.0, freeze_s)
     race.red_flag(t, "keep")
@@ -3280,7 +3306,7 @@ def t_after_a_keep_restart_a_running_lead_lap_car_stays_ahead_of_a_lapped_finish
     flag. Frozen at 60 s, R's race lap line lies past the lobby's, so until R crosses
     it shows the laps D finished with."""
     race = rd.Race(TRACE, formation=False, multi_lobby=True, finish_mode="time")
-    race.final_lobby(None, 0.0)
+    race.set_stints(1, None)
     a, r, d = Car(race, "A", "a", L - 15), Car(race, "R", "r", L - 115), Car(race, "D", "d", L - 215)
     t = _drive(race, [a, r, d], [50] * 3, 0.0, 60)
     race.red_flag(t, "keep")
@@ -3336,7 +3362,7 @@ def t_after_a_keep_restart_a_car_counting_on_from_an_override_keeps_one_rule_for
 def t_after_a_keep_restart_an_undone_dnf_or_an_override_during_the_finish_keeps_the_road_rule():
     for action in ("undo_dnf", "undo_dnf_before_the_call", "override"):
         race = rd.Race(TRACE, formation=False, multi_lobby=True, finish_mode="time")
-        race.final_lobby(None, 0.0)
+        race.set_stints(1, None)
         cars = [Car(race, e, e.lower(), L - 15 - 100 * i) for i, e in enumerate("ABCD")]
         t = _drive(race, cars, [50] * 4, 0.0, 40)
         race.red_flag(t, "keep")
@@ -3380,7 +3406,7 @@ def t_after_a_keep_restart_a_whole_lap_correction_never_moves_a_running_car_ahea
 
 def t_an_endurance_winner_stays_first_when_its_race_lap_ends_past_the_line():
     race = rd.Race(TRACE, formation=False, multi_lobby=True, finish_mode="laps")
-    race.final_lobby(2, 0.0)
+    race.set_stints(1, 2)
     x, y = Car(race, "X", "x", L - 25), Car(race, "Y", "y", L - 15)
     t = _drive(race, [x, y], [50, 50], 0.0, 5)
     race.correct("X", -5.0)                                   # X's race lap ends 5 m past the line
@@ -3669,14 +3695,30 @@ def t_quiet_car_reports_its_silence_and_box():
     assert _row(race, "A", t)["quiet_s"] < 1.0
 
 
-def t_standings_report_the_change_window():
+def t_standings_report_each_teams_lobby_and_its_running_change():
     race = rd.Race(TRACE, formation=False, multi_lobby=True)
-    a = Car(race, "A", "a", L - 15)
-    t = _drive(race, [a], [30], 0.0, 2)
-    assert race.standings(t)["change_window"] is False
-    race.open_change_window(t)
-    assert race.standings(t)["change_window"] is True
-    assert race.standings(t + rd.CHANGE_WINDOW_S + 1)["change_window"] is False
+    a, b = Car(race, "A", "a1", L - 15), Car(race, "B", "b1", L - 115)
+    t = _drive(race, [a, b], [50, 50], 0.0, 3 * L / 50)
+    st = race.standings(t)
+    assert st["lobby"] == 1 and not any(r["changing"] for r in st["entries"]), st["entries"]
+    nxt = Car(race, "A", "a2", L - 15, "Lea")
+    t = _drive(race, [a, b, nxt], [50, 50, 40], t, 2)
+    assert _row(race, "A", t)["changing"] and not _row(race, "B", t)["changing"], \
+        "A's next car sends from a fresh lobby: A's change runs"
+    a.box = True
+    t = _drive(race, [a, b, nxt], [None, 50, 40], t, 3)
+    nxt.box = True
+    t = _drive(race, [a, b, nxt], [None, 50, None], t, 3)
+    nxt.box = False
+    t = _drive(race, [b, nxt], [50, 40], t, 6)
+    st = race.standings(t)
+    ra, rb = _row(race, "A", t), _row(race, "B", t)
+    assert st["lobby"] == 2 and ra["lobby"] == 2 and not ra["changing"], ra
+    assert rb["lobby"] == 1 and rb["changing"], f"the field changed into a lobby B has not: {rb}"
+    single = rd.Race(TRACE, formation=False)
+    c = Car(single, "C", "c", L - 15)
+    t = _drive(single, [c], [50], 0.0, 2)
+    assert single.standings(t)["lobby"] == 1 and not _row(single, "C", t)["changing"]
 
 
 def t_rows_mark_entries_waiting_for_their_restart():
@@ -4498,14 +4540,13 @@ def t_race_control_overrides_the_name_of_one_driver_of_an_entry():
     assert _row(race, "X", t)["driver"] == ""
 
 
-def t_the_change_window_closes_without_waiting_for_retired_or_senderless_cars():
+def t_retired_and_senderless_cars_hold_no_team_in_its_change():
     race = rd.Race(TRACE, formation=False, multi_lobby=True)
     race.set_roster(["A", "B", "C", "X"])
     a, b, c = (Car(race, e, e.lower(), L - g) for e, g in (("A", 10), ("B", 60), ("C", 110)))
     t = _drive(race, [a, b, c], [50] * 3, 0.0, 60)
     race.retire("C", True, t)
     race.estimate("X", "B", 1.0, t)
-    race.open_change_window(t)
     for car in (a, b):
         car.box = True
     t = _drive(race, [a, b, c], [None, None, 50], t, 3)
@@ -4515,7 +4556,11 @@ def t_the_change_window_closes_without_waiting_for_retired_or_senderless_cars():
     for car in (a, b):
         car.box = False
     t = _drive(race, [a, b, c], [40, 40, 50], t, 5)
-    assert race.standings(t)["change_window"] is False, "every team that can change has changed"
+    st = race.standings(t)
+    rows = {r["entry"]: r for r in st["entries"]}
+    assert st["lobby"] == 2 and rows["A"]["lobby"] == rows["B"]["lobby"] == 2, rows
+    assert not rows["A"]["changing"] and not rows["B"]["changing"] and not rows["C"]["changing"], \
+        f"every team that can change has changed, a retired car changes nothing: {rows}"
 
 
 def t_a_retired_car_still_sending_does_not_hold_back_the_finish():
@@ -4551,7 +4596,6 @@ def t_a_rejoin_before_the_leader_stops_starts_at_the_leaders_distance_then():
     t = _drive(race, [out, lead], [60, 50], t, 30)
     race.retire("R", True, t)
     race.rejoin("B", True)
-    race.open_change_window(t)
     back = Car(race, "B", "b2", L - 15, "Ben")
     t = _drive(race, [lead, back], [50, 40], t, 2)                     # lap 1 of the next lobby
     back.box = True
@@ -4632,8 +4676,7 @@ def t_a_class_count_shows_only_where_the_overall_count_shows():
     race.set_classes({"A": "H", "B": "G"})
     old_a, old_b = Car(race, "A", "a1", L - 15, "Max"), Car(race, "B", "b1", L - 60, "Ann")
     t = _drive(race, [old_a, old_b], [50, 40], 0.0, 3 * L / 50)
-    race.open_change_window(t)
-    race.final_lobby(9, t)
+    race.set_stints(2, 9)
     t = _drive(race, [old_a, old_b], [50, 40], t, 2)
     assert race.standings(t)["class_counts"] == {"H": False, "G": False}, \
         f"before the final lobby's cars count, no class shows a count: {race.standings(t)['class_counts']}"
@@ -5013,7 +5056,7 @@ def t_an_estimated_leader_never_blocks_the_flag():
 
 def t_an_estimated_leader_never_blocks_the_flag_in_the_final_lobby():
     race = rd.Race(TRACE, formation=False, multi_lobby=True, finish_mode="laps")
-    race.final_lobby(2, 0.0)
+    race.set_stints(1, 2)
     a, b, c = (Car(race, e, e.lower(), L - g) for e, g in (("A", 10), ("B", 50), ("C", 90)))
     t = _drive(race, [a, b, c], [40, 40, 40], 0.0, 5)
     t = _drive(race, [b, c], [40, 40], t, rd.NO_DATA_S + 1)
@@ -5049,7 +5092,7 @@ def t_an_estimate_ahead_places_a_never_seen_car_in_the_lead():
 def t_a_never_seen_estimated_leader_keeps_the_final_lobby_header():
     race = rd.Race(TRACE, formation=False, multi_lobby=True, finish_mode="laps")
     race.set_roster(["A", "B", "X"])
-    race.final_lobby(3, 0.0)
+    race.set_stints(1, 3)
     a, b = Car(race, "A", "a", L - 10), Car(race, "B", "b", L - 50)
     t = _drive(race, [a, b], [40, 40], 0.0, 12)
     race.estimate("X", "A", 1.0, t, ahead=True)
@@ -5445,14 +5488,15 @@ def t_a_rebase_after_a_red_flag_moves_every_kept_distance():
     t = _go(race, car, t, (2 * L - 400 - car.along) / 50, 50)
     assert race._cars["a"].provisional, "the next crossing on track rebases it"
     held = rd.Race._distance_at(ent, t_red)
-    ent.stint_end = ent.change_anchor = ent.halted = held
+    ent.change_anchor = ent.halted = held
+    ent.ends = {2: held}
     ent.crossed, ent.resumed = (t_red, t_red, held), (1, t_red, held)
     frozen = ent.frozen
     _go(race, car, t, 600 / 50, 50)
     assert not race._cars["a"].provisional, "rebased after the release"
     now = rd.Race._distance_at(ent, t_red)
     assert abs((now - held) - CHORD_M) < 10, f"the history moved by the chord: {now - held}"
-    kept = {"frozen": ent.frozen - frozen + held, "stint_end": ent.stint_end, "change_anchor": ent.change_anchor,
+    kept = {"frozen": ent.frozen - frozen + held, "end": ent.ends[2], "change_anchor": ent.change_anchor,
             "halted": ent.halted, "resumed": ent.resumed[2]}     # the crossing itself rewrites `crossed`
     assert all(abs(v - now) < 0.01 for v in kept.values()), f"every kept distance moved with the history to {now}: {kept}"
 
@@ -5985,11 +6029,10 @@ def t_an_estimated_car_never_lifts_the_keep_anchors():
 
 
 def _change_field():
-    """A 100 m ahead of B, B 100 m ahead of C, all at 50 m/s, multi-lobby; NEXT at the end."""
+    """A 100 m ahead of B, B 100 m ahead of C, all at 50 m/s, multi-lobby."""
     race = rd.Race(TRACE, formation=False, multi_lobby=True)
     cars = [Car(race, "A", "a1", L - 15), Car(race, "B", "b1", L - 115), Car(race, "C", "c1", L - 215)]
     t = _drive(race, cars, [50, 50, 50], 0.0, 60)
-    race.open_change_window(t)
     return race, cars, t
 
 
@@ -6032,9 +6075,8 @@ def t_each_class_has_its_own_change_reference_and_a_skipped_leader_gives_none():
     assert race.change_go(t, skip={"B"})["refs"] == {}, "a car with its own countdown is no reference"
 
 
-def t_the_change_reference_needs_no_stint_switch_and_lasts_while_the_leader_stands():
+def t_the_change_reference_needs_no_next_and_lasts_while_the_leader_stands():
     race, (a, b, c), t = _change_field()
-    race._window_until = None                                  # NEXT is the broadcast's alone
     a.box = True
     stop = t
     t = _drive(race, [a, b, c], [None, 50, 50], t, 6)          # B and C pass where A stands
@@ -6070,6 +6112,376 @@ def t_the_same_restart_again_is_a_new_run_of_the_restart_go():
     t = _out(race, cars, t, 2, cars[0])
     race.red_flag(t, "keep", crash="repeat")
     assert race.restart_go()["key"] == [1, 1] and race.restart_go()["cars"][0]["sent"] is None
+
+
+def _swap(race, olds, others, t, stand_s=3.0, extra=()):
+    """Each car of `olds` stands in its old lobby's box; each team's next car then drives
+    lap 1 of the next lobby, stops in its box and leaves it. `others` keep racing at
+    50 m/s. Returns (the next cars, t, {entry: shown distance where its old car stood})."""
+    for car in olds:
+        car.box = True
+    t = _drive(race, olds + others, [None] * len(olds) + [50] * len(others), t, stand_s)
+    stood = {c.entry: _row(race, c.entry, t)["distance_m"] for c in olds}
+    nxt = [Car(race, c.entry, c.conn[:-1] + str(int(c.conn[-1]) + 1), L - 15, "Next " + c.entry) for c in olds]
+    t = _drive(race, nxt + others + list(extra), [40] * len(nxt) + [50] * len(others) + [None] * len(extra), t, 2)
+    for car in nxt:
+        car.box = True
+    t = _drive(race, nxt + others, [None] * len(nxt) + [50] * len(others), t, 3)
+    for car in nxt:
+        car.box = False
+    t = _drive(race, nxt + others, [40] * len(nxt) + [50] * len(others), t, 5)
+    return nxt, t, stood
+
+
+def t_two_swaps_without_next_change_every_team_with_one_pit_stop_each():
+    race = rd.Race(TRACE, formation=False, multi_lobby=True)
+    cars = [Car(race, "A", "a1", L - 15), Car(race, "B", "b1", L - 115)]
+    t = _drive(race, cars, [50, 50], 0.0, 60)
+    assert race.standings(t)["lobby"] == 1
+    for n in (2, 3):
+        before = {c.entry: _row(race, c.entry, t)["pit_stops"] for c in cars}
+        cars, t, stood = _swap(race, cars, [], t)
+        for c in cars:
+            row = _row(race, c.entry, t)
+            assert row["driver"] == "Next " + c.entry and row["lobby"] == n, f"swap {n - 1} changes {c.entry}: {row}"
+            assert abs(row["distance_m"] - (stood[c.entry] + 200)) < 25, \
+                f"it counts on from where its old car stood, 5 s at 40 m/s: {row} {stood}"
+            assert row["pit_stops"] == before[c.entry] + 1, f"one pit stop per change: {row}"
+        assert race.standings(t)["lobby"] == n, "the field lobby is the newest lobby a team changed into"
+        t = _drive(race, cars, [50, 50], t, 60)
+
+
+def t_a_team_twenty_minutes_behind_the_others_still_changes_with_one_pit_stop():
+    race = rd.Race(TRACE, formation=False, multi_lobby=True)
+    a, b = Car(race, "A", "a1", L - 15), Car(race, "B", "b1", L - 115)
+    t = _drive(race, [a, b], [50, 50], 0.0, 60)
+    (a2,), t, _ = _swap(race, [a], [b], t)
+    assert _row(race, "A", t)["driver"] == "Next A" and _row(race, "B", t)["lobby"] == 1
+    t = _drive(race, [a2, b], [50, 50], t, 1200)                   # B races on in lobby 1
+    assert _row(race, "B", t)["driver"] == "Driver" and race.standings(t)["lobby"] == 2
+    _nxt, t, stood = _swap(race, [b], [a2], t)
+    row = _row(race, "B", t)
+    assert row["driver"] == "Next B" and row["lobby"] == 2 and row["pit_stops"] == 1, \
+        f"a change 20 minutes after the first team's is a change with one pit stop: {row}"
+    assert abs(row["distance_m"] - (stood["B"] + 200)) < 25, (row, stood)
+
+
+def t_an_old_driver_who_missed_the_box_entry_changes_at_the_next_lap_s_stop():
+    race = rd.Race(TRACE, formation=False, multi_lobby=True)
+    old, rival = Car(race, "A", "a1", L - 15, "Max"), Car(race, "B", "b1", L - 115, "Ann")
+    t = _drive(race, [old, rival], [50, 50], 0.0, 60)
+    new = Car(race, "A", "a2", L - 15, "Lea")
+    t = _drive(race, [old, new, rival], [50, 40, 50], t, 2)       # lap 1 of the next lobby
+    new.box = True
+    t = _drive(race, [old, new, rival], [50, None, 50], t, L / 50)  # Max misses the box, one more lap
+    assert _row(race, "A", t)["driver"] == "Max" and _row(race, "A", t)["lobby"] == 1, _row(race, "A", t)
+    old.box = True
+    t = _drive(race, [old, new, rival], [None, None, 50], t, 3)
+    stood = _row(race, "A", t)["distance_m"]
+    new.box = False
+    t = _drive(race, [old, new, rival], [None, 40, 50], t, 5)
+    row = _row(race, "A", t)
+    assert row["driver"] == "Lea" and abs(row["distance_m"] - (stood + 200)) < 25 and row["pit_stops"] == 1, \
+        f"the next driver takes over from the stop a lap later: {row} {stood}"
+
+
+def t_a_rejoin_at_the_second_swap_starts_at_the_leaders_stint_end_of_that_swap():
+    race = rd.Race(TRACE, formation=False, multi_lobby=True)
+    cars = [Car(race, "A", "a1", L - 15), Car(race, "B", "b1", L - 115)]
+    t = _drive(race, cars, [50, 50], 0.0, 60)
+    cars, t, first = _swap(race, cars, [], t)
+    a2, b2 = cars
+    t = _drive(race, [a2, b2], [50, 50], t, 30)
+    t = _drive(race, [a2], [50], t, 30)                               # B disconnected in lobby 2
+    race.rejoin("B", True)
+    a2.box = True
+    t = _drive(race, [a2], [None], t, 3)
+    stop = _row(race, "A", t)["distance_m"]
+    a3, back = Car(race, "A", "a3", L - 15, "Kim"), Car(race, "B", "b3", L - 15, "Ben")
+    t = _drive(race, [a3, back], [40, 40], t, 2)
+    a3.box = back.box = True
+    t = _drive(race, [a3, back], [None, None], t, 3)
+    a3.box = False
+    t = _drive(race, [a3, back], [40, None], t, 10)
+    back.box = False
+    t = _drive(race, [a3, back], [40, 40], t, 5)
+    rb = _row(race, "B", t)
+    assert rb["driver"] == "Ben" and rb["lobby"] == 3, rb
+    assert abs(rb["distance_m"] - (stop + 200)) < 25, \
+        f"B starts where A stopped at swap 2 ({stop}), not at swap 1 ({first['A']}): {rb}"
+
+
+def t_a_team_that_sat_out_a_lobby_rejoins_the_lobby_starting_now_whoever_leaves_first():
+    for rejoin_first in (True, False):
+        race = rd.Race(TRACE, formation=False, multi_lobby=True)
+        race.set_stints(3, None)
+        a, b = Car(race, "A", "a1", L - 15), Car(race, "B", "b1", L - 115)
+        t = _drive(race, [a, b], [50, 50], 0.0, 60)
+        t = _drive(race, [a], [50], t, 30)                            # B disconnected in lobby 1
+        (a2,), t, _ = _swap(race, [a], [], t)
+        t = _drive(race, [a2], [50], t, 30)
+        race.rejoin("B", True)
+        a2.box = True
+        t = _drive(race, [a2], [None], t, 3)
+        stop = _row(race, "A", t)["distance_m"]
+        a3, back = Car(race, "A", "a3", L - 15, "Kim"), Car(race, "B", "b3", L - 15, "Ben")
+        t = _drive(race, [a3, back], [40, 40], t, 2)
+        a3.box = back.box = True
+        t = _drive(race, [a3, back], [None, None], t, 3)
+        first, second = (back, a3) if rejoin_first else (a3, back)
+        first.box = False
+        t = _drive(race, [first, second], [40, None], t, 10 if first is a3 else 5)
+        if first is back:
+            rb = _row(race, "B", t)
+        second.box = False
+        t = _drive(race, [a3, back], [40, 40], t, 5)
+        if second is back:
+            rb = _row(race, "B", t)
+        assert rb["lobby"] == 3 and race._final_car(race._entries["B"]), \
+            f"B rejoins lobby 3, the one starting now ({'before' if rejoin_first else 'after'} A's change): {rb}"
+        assert abs(rb["distance_m"] - (stop + 200)) < 25, \
+            f"B starts where A stood for lobby 3 ({stop}), whoever leaves first ({rejoin_first}): {rb}"
+
+
+def t_a_regular_pit_stop_while_the_next_lobby_is_open_stays_a_pit_stop():
+    race = rd.Race(TRACE, formation=False, multi_lobby=True)
+    a, b = Car(race, "A", "a1", L - 15, "Max"), Car(race, "B", "b1", L - 115, "Ann")
+    t = _drive(race, [a, b], [50, 50], 0.0, 60)
+    (b2,), t, _ = _swap(race, [b], [a], t)
+    nxt = Car(race, "A", "a2", L - 15, "Lea")
+    t = _drive(race, [a, b2, nxt], [50, 50, 40], t, 2)
+    nxt.box = True
+    t = _drive(race, [a, b2, nxt], [50, 50, None], t, 3)               # A's next car waits in its box
+    a.box = b2.box = True
+    t = _drive(race, [a, b2, nxt], [None, None, None], t, 4)
+    a.box = b2.box = False
+    t = _drive(race, [a, b2, nxt], [40, 40, None], t, 5)
+    ra, rb = _row(race, "A", t), _row(race, "B", t)
+    assert ra["driver"] == "Max" and ra["lobby"] == 1 and ra["pit_stops"] == 1, \
+        f"the same car leaving its box again is a pit stop, not a change: {ra}"
+    assert rb["driver"] == "Next B" and rb["lobby"] == 2 and rb["pit_stops"] == 2, \
+        f"a stop after the change is a pit stop of its own: {rb}"
+
+
+def t_the_final_lobby_begins_with_the_first_team_changing_into_the_last_stint():
+    race = rd.Race(TRACE, formation=False, multi_lobby=True, finish_mode="laps")
+    race.set_stints(3, 2)
+    cars = [Car(race, "A", "a1", L - 15), Car(race, "B", "b1", L - 115)]
+    t = _drive(race, cars, [50, 50], 0.0, 60)
+    cars, t, _ = _swap(race, cars, [], t)
+    st = race.standings(t)
+    assert st["lobby"] == 2 and st["lap"]["count"] is None, f"lobby 2 of 3 runs no count: {st['lap']}"
+    t = _drive(race, cars, [50, 50], t, 30)
+    (a3,), t, _ = _swap(race, [cars[0]], [cars[1]], t)
+    assert race.standings(t)["lobby"] == 3, "A's change began the final lobby"
+    assert race._race_count(race._entries["A"], 2) is not None and race._race_count(race._entries["B"], 2) is None, \
+        "A races the final lobby's count, B's car still races in lobby 2"
+    t = _drive(race, [a3, cars[1]], [50, 40], t, 2 * L / 50 + 2)
+    assert _row(race, "A", t)["finished"], "A's final lobby counter passed 2 laps"
+
+
+def t_a_stand_before_a_red_flag_leaves_no_anchor_for_a_later_box_exit():
+    race = rd.Race(TRACE, formation=False, multi_lobby=True)
+    a, b = Car(race, "A", "a1", L - 15, "Max"), Car(race, "B", "b1", L - 115, "Ann")
+    t = _drive(race, [a, b], [50, 50], 0.0, 60)
+    a.box = True
+    t = _drive(race, [a, b], [None, 50], t, 3)
+    race.red_flag(t, "keep")
+    for car in (a, b):
+        _new_lobby(car, L - 15)
+    t = _drive(race, [a, b], [None, None], t, 3)
+    a.box = b.box = False
+    t = _drive(race, [a, b], [40, 40], t, 30)
+    race.release(t)
+    t = _drive(race, [a, b], [50, 50], t, 10)
+    late = Car(race, "A", "a2", L - 15, "Lea")
+    late.box = True
+    t = _drive(race, [a, b, late], [50, 50, None], t, 3)
+    late.box = False
+    t = _drive(race, [a, b, late], [50, 50, 40], t, 5)
+    assert _row(race, "A", t)["driver"] == "Max", \
+        f"Max never stood after the restart: no change from the stand before the flag: {_row(race, 'A', t)}"
+
+
+def t_the_field_lobby_and_each_teams_lobby_survive_a_rebuilt_race():
+    race = rd.Race(TRACE, formation=False, multi_lobby=True)
+    cars = [Car(race, "A", "a1", L - 15), Car(race, "B", "b1", L - 115)]
+    t = _drive(race, cars, [50, 50], 0.0, 60)
+    _nxt, t, _ = _swap(race, [cars[0]], [cars[1]], t)
+    assert race.take_lobbies_changed() and not race.take_lobbies_changed(), "a change is reported once"
+    saved = race.lobbies()
+    assert saved == {"A": 2, "B": 1}, saved
+    again = rd.Race(TRACE, formation=False, multi_lobby=True)
+    again.set_stints(2, 5)
+    again.restore_lobbies(saved)
+    assert again.lobby == 2 and not again.take_lobbies_changed(), "a restore is no change to save"
+    c = Car(again, "C", "c1", L - 15)
+    a = Car(again, "A", "a2", L - 15)
+    _drive(again, [a, c], [50, 50], 0.0, 5)
+    assert again._entries["A"].lobby == 2 and again._entries["C"].lobby == 1, \
+        "a team seen after the restore starts in lobby 1, never in another team's"
+    assert again._final_car(again._entries["A"]), "lobby 2 of 2 is the final lobby"
+    for bad in ({"A": 0}, {"A": True}, {"A": "2"}, {"": 2}, [2], {"A": 10 ** 6}):
+        fresh = rd.Race(TRACE, formation=False, multi_lobby=True)
+        fresh.restore_lobbies(bad)
+        assert fresh.lobby == 1 and fresh.lobbies() == {}, f"{bad!r} restores nothing"
+    capped = rd.Race(TRACE, formation=False, multi_lobby=True)
+    capped.set_stints(3, 5)
+    capped.restore_lobbies({"A": 7, "B": 1})
+    assert capped.lobby == 3 and capped.lobbies() == {"A": 3, "B": 1}, \
+        f"a saved lobby past the stint count is capped: {capped.lobbies()}"
+    late = rd.Race(TRACE, formation=False, multi_lobby=True)
+    late.restore_lobbies({"A": 7, "B": 1})
+    _drive(late, [Car(late, "A", "a7", L - 15)], [50], 0.0, 2)
+    late.set_stints(3, 5)
+    assert late.lobby == 3 and late.lobbies() == {"A": 3, "B": 1} and late._entries["A"].lobby == 3, \
+        f"a stint count known after the restore caps it too: {late.lobby}, {late.lobbies()}"
+
+
+def t_after_a_restore_the_lobby_lap_counts_only_the_field_lobbys_cars():
+    race = rd.Race(TRACE, formation=False, multi_lobby=True)
+    race.set_stints(3, None)
+    a, b = Car(race, "A", "a2", L - 15), Car(race, "B", "b1", L - 115)
+    t = _drive(race, [a, b], [30, 60], 0.0, 4 * L / 60)  # B's counter runs laps ahead of A's
+    race.restore_lobbies({"A": 2, "B": 1})
+    t = _drive(race, [a, b], [30, 60], t, 1)
+    st = race.standings(t)
+    assert b.lap() > a.lap(), (a.lap(), b.lap())
+    assert st["lobby"] == 2 and st["lobby_lap"] == a.lap(), \
+        f"lobby 2's lap is A's counter, not B's from lobby 1: {st['lobby_lap']} (A {a.lap()}, B {b.lap()})"
+
+
+def t_a_changed_team_never_starts_over_from_zero_with_a_new_code():
+    race = rd.Race(TRACE, formation=False, multi_lobby=True)
+    a, b = Car(race, "A", "a1", L - 15, "Max"), Car(race, "B", "b1", L - 115, "Ann")
+    t = _drive(race, [a, b], [50, 50], 0.0, 3 * L / 50)
+    (a2,), t, _ = _swap(race, [a], [b], t)
+    t = _drive(race, [a2, b], [50, 50], t, 30)
+    before = _row(race, "A", t)["distance_m"]
+    for car in (a, a2):                                 # the producer moves both cars to another entry
+        car.entry = "Z"
+        t = _drive(race, [a, a2, b], [None, 50, 50], t, 1)
+    nxt = Car(race, "A", "a9", L - 15, "Lea")
+    nxt.along = a2.along + 2 * L                        # a new code on a counter that is no fresh lobby
+    t = _drive(race, [a, a2, b, nxt], [None, 50, 50, 50], t, 3)
+    assert _row(race, "A", t)["distance_m"] >= before, \
+        f"a changed team takes no late start from zero: {before} -> {_row(race, 'A', t)['distance_m']}"
+
+
+def t_a_car_moved_to_a_new_entry_as_it_leaves_its_box_breaks_nothing():
+    race = rd.Race(TRACE, formation=False, multi_lobby=True)
+    a, b = Car(race, "A", "a1", L - 15, "Max"), Car(race, "B", "b1", L - 115, "Ann")
+    t = _drive(race, [a, b], [50, 50], 0.0, 60)
+    a.box = True
+    t = _drive(race, [a, b], [None, 50], t, 3)
+    a.entry, a.box = "Z", False                         # the producer moves it while it drives out
+    t = _drive(race, [a, b], [50, 50], t, 3)
+    assert _row(race, "B", t)["status"] == "racing", "the race goes on"
+
+
+def t_once_both_teams_changed_a_lap_down_counts_by_distance_again():
+    race = rd.Race(TRACE, formation=False, multi_lobby=True)
+    a, b = Car(race, "A", "a1", L - 15), Car(race, "B", "b1", L - 25)
+    t = _drive(race, [a, b], [50, 40], 0.0, (L + 200) / 10)
+    t = _drive(race, [a, b], [50, 50], t, 5)
+    assert _row(race, "B", t)["lapped"] == 1, "B runs a lap down"
+    (a2,), t, _ = _swap(race, [a], [b], t, stand_s=30.0)       # A stands long, B gains back half a lap
+    (b2,), t, _ = _swap(race, [b], [a2], t, stand_s=3.0)
+    t = _drive(race, [a2, b2], [50, 50], t, 5)
+    behind = (race._shown(race._entries["A"]) - race._shown(race._entries["B"])) / L
+    assert behind < 1 and _row(race, "B", t)["lapped"] == 0, \
+        f"both in the same lobby, B is {behind:.2f} laps behind, no lap down: {_row(race, 'B', t)}"
+
+
+def t_the_stand_of_the_car_ahead_counts_in_the_gap_until_the_car_behind_changed_too():
+    race = rd.Race(TRACE, formation=False, multi_lobby=True)
+    a, b = Car(race, "A", "a1", L - 15), Car(race, "B", "b1", L - 2015)
+    t = _drive(race, [a, b], [50, 50], 0.0, 60)
+    (a2, b2), t, _ = _swap(race, [a, b], [], t)
+    t = _drive(race, [a2, b2], [50, 50], t, 60)
+    before = _row(race, "B", t)["gap_time_s"]
+    _nxt, t, _ = _swap(race, [a2], [b2], t, stand_s=20.0)      # A changes again, B has not reached its box
+    row = _row(race, "B", t)
+    assert row["lobby"] == 2 and abs(row["gap_time_s"] - before) < 1.0, \
+        f"B still in lobby 2 is {before} s behind where A passed, A's stand is no gain yet: {row}"
+
+
+def t_a_red_flag_restart_keeps_every_teams_lobby():
+    race = rd.Race(TRACE, formation=False, multi_lobby=True)
+    a, b = Car(race, "A", "a1", L - 15), Car(race, "B", "b1", L - 115)
+    t = _drive(race, [a, b], [50, 50], 0.0, 60)
+    (a2,), t, _ = _swap(race, [a], [b], t)
+    race.red_flag(t, "keep")
+    for car in (a2, b):
+        _new_lobby(car, L - 15)
+    t = _drive(race, [a2, b], [None, None], t, 3)
+    a2.box = b.box = False
+    t = _drive(race, [a2, b], [40, 40], t, 30)
+    race.release(t)
+    _drive(race, [a2, b], [50, 50], t, 10)
+    assert race.lobbies() == {"A": 2, "B": 1} and race.lobby == 2, \
+        f"a restart is no change and no race start: {race.lobbies()}"
+
+
+def t_only_the_old_car_standing_for_its_teams_change_is_a_change_stand():
+    race = rd.Race(TRACE, formation=False, multi_lobby=True)
+    a, b = Car(race, "A", "a1", L - 15, "Max"), Car(race, "B", "b1", L - 115, "Ann")
+    t = _drive(race, [a, b], [50, 50], 0.0, 60)
+    b.box = True
+    t = _drive(race, [a, b], [50, None], t, 3)
+    t = _drive(race, [a], [50], t, 8)                              # B goes quiet at a regular stop
+    assert not _row(race, "B", t)["change_stand"], "a quiet car at a regular pit stop is no change stand"
+    a.box = True
+    t = _drive(race, [a], [None], t, 3)
+    nxt = Car(race, "A", "a2", L - 15, "Lea")
+    t = _drive(race, [nxt], [40], t, 8)                            # A's old car goes quiet, Lea drives lap 1
+    assert _row(race, "A", t)["change_stand"], "the old car standing while its next car comes is a change stand"
+    nxt.box = True
+    t = _drive(race, [nxt], [None], t, 3)
+    nxt.box = False
+    t = _drive(race, [nxt], [40], t, 3)
+    assert _row(race, "A", t)["driver"] == "Lea" and not _row(race, "A", t)["change_stand"], \
+        "the takeover ends it"
+    b.box = False
+    t = _drive(race, [nxt, b], [40, 50], t, 5)
+    t = _drive(race, [nxt], [40], t, 8)                            # B, a lobby behind, goes quiet on track
+    row = _row(race, "B", t)
+    assert row["changing"] and not row["change_stand"], f"a car quiet on track is no change stand: {row}"
+    solo = rd.Race(TRACE, formation=False)
+    c = Car(solo, "C", "c1", L - 15)
+    t = _drive(solo, [c], [50], 0.0, 60)
+    c.box = True
+    t = _drive(solo, [c], [None], t, 3)
+    nxt = Car(solo, "C", "c2", L - 15)
+    t = _drive(solo, [nxt], [40], t, 8)
+    assert not _row(solo, "C", t)["change_stand"], "a single lobby has no driver change stand"
+
+
+def t_a_team_changing_more_often_than_there_are_stints_moves_no_other_team():
+    race = rd.Race(TRACE, formation=False, multi_lobby=True, finish_mode="laps")
+    race.set_stints(2, 2)
+    a, b = Car(race, "A", "a1", L - 15, "Max"), Car(race, "B", "b1", L - 115, "Ann")
+    t = _drive(race, [a, b], [50, 50], 0.0, 60)
+    for _ in range(3):                                  # A's driver stays on, its session restarts each time
+        a.box = True
+        t = _drive(race, [a, b], [None, 50], t, 3)
+        _new_lobby(a, L - 15)
+        t = _drive(race, [a, b], [40, 50], t, 2)
+        a.box = True
+        t = _drive(race, [a, b], [None, 50], t, 3)
+        a.box = False
+        t = _drive(race, [a, b], [40, 50], t, 5)
+    st = race.standings(t)
+    rows = {r["entry"]: r for r in st["entries"]}
+    assert rows["A"]["lobby"] == 2 and st["lobby"] == 2, f"no team passes the stint count: {st['lobby']}, {rows['A']}"
+    assert rows["B"]["lobby"] == 1 and not race._final_car(race._entries["B"]), \
+        f"A's changes leave B in its own lobby, short of the final one: {rows['B']}"
+    assert race._race_count(race._entries["B"], 2) is None and not rows["B"]["finished"], \
+        "B counts no final lobby laps it never changed into"
+    c = Car(race, "C", "c1", L - 215, "Cid")
+    t = _drive(race, [a, b, c], [40, 50, 50], t, 5)
+    assert _row(race, "C", t)["lobby"] == 1, "a team seen late starts in its own first lobby"
+
 
 if __name__ == "__main__":
     for name, fn in sorted(globals().items()):

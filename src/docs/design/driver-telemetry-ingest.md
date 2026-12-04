@@ -193,7 +193,7 @@ race lap (the formation lap is none) and `count` the lap count in race laps; `le
 never passes `count`. A timed race (`finish_mode` `time`) has no `count`, it stays null.
 In endurance `count` is the final lobby's count, so it stays null until the leading car
 runs in the final lobby. `lobby_lap` is GT7's own counter of the
-lobby on air, null until a car there counts. The public live timing page (#1128) gets
+field lobby (the newest one a team changed into), null until a car there counts. The public live timing page (#1128) gets
 this payload cut by `driver_race.public_view`: `v, mode, stint, remaining,
 remaining_running, delay_s, track_name, state, red_flag, lap, fastest, classes` and the
 rows without `x` and `z`; a row names a `brand` only when the relay holds its logo. `visible`,

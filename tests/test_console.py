@@ -816,7 +816,7 @@ DESK_RACE = {"entries": [{"entry": "A", "class": "GT3", "class_pos": 1}, {"entry
              "classes": ["GT3", "GT4", ""], "class_lap": {"GT3": 7, "GT4": 6, "": 6},
              "class_laps": {"GT4": 18}, "lap": {"leader": 7, "count": 20},
              "class_lobby_lap": {"GT3": 5, "GT4": 4, "": None},
-             "stints": [{"row": 2, "laps": 22}], "stint_row": 2,
+             "stints": [{"row": 2, "laps": 22}], "stint_row": 2, "lobby": 1,
              "class_colors": {"GT3": "#e10600", "GT4": "red;background:url(x)", "": ""},
              "class_counts": {"GT3": True, "GT4": True, "": True},
              "class_count": {"GT3": 20, "GT4": 18, "": None}}
@@ -884,16 +884,18 @@ def t_the_desk_lap_line_shows_the_race_lap_and_the_lobby_lap():
         f"the race lap against the count, then GT7's lap of the lobby on air: {got}"
 
 
-def t_the_desk_lap_line_shows_the_lobby_on_air_against_its_stint_count():
+def t_the_desk_lap_line_shows_the_field_lobby_against_its_stint_count():
     stints = '[{row: 2, stint: "Stint 1", laps: 14}, {row: 3, stint: "Stint 2", laps: null}]'
     got = _desk_fn("lobbyCount,lapText",
-                   '[lapText({lap: {leader: 20}, lobby_lap: 6, stints: S, stint_row: 2}),'
-                   ' lapText({lap: {leader: 20}, lobby_lap: 6, stints: S, stint_row: 3}),'
-                   ' lapText({lap: {leader: 20}, lobby_lap: 6, stints: S, stint_row: null})]'.replace("S", stints))
+                   '[lapText({lap: {leader: 20}, lobby_lap: 6, stints: S, lobby: 1, stint_row: 3}),'
+                   ' lapText({lap: {leader: 20}, lobby_lap: 6, stints: S, lobby: 2, stint_row: 2}),'
+                   ' lapText({lap: {leader: 20}, lobby_lap: 6, stints: S, lobby: 3, stint_row: 2}),'
+                   ' lapText({lap: {leader: 20}, lobby_lap: 6, stints: S, stint_row: 2})]'.replace("S", stints))
     if got is None:
         return
     assert got == ["Race lap 20 \u00b7 Lobby lap 6 / 14", "Race lap 20 \u00b7 Lobby lap 6",
-                   "Race lap 20 \u00b7 Lobby lap 6"], f"the stint on air brings its count, a stint without one none: {got}"
+                   "Race lap 20 \u00b7 Lobby lap 6", "Race lap 20 \u00b7 Lobby lap 6"], \
+        f"the field lobby's stint brings its count whatever row is on air: {got}"
 
 
 RESTART = {"crash": 1, "rev": 4, "open": True, "hold": False, "point_wall": None, "point_by": None,

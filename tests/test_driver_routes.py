@@ -1282,7 +1282,7 @@ def t_schedule_laps_columns_per_class_are_parsed():
     assert [src.class_laps_at(i) for i in (0, 1, 2, 3)] == [{"GT3": 54}, {}, {"GT3": 12}, {}]
 
 
-def t_the_stint_watch_passes_the_class_counts_of_the_row_on_air():
+def t_the_stint_watch_hands_every_rows_class_counts_whatever_row_is_on_air():
     import threading, time
 
     class Source:
@@ -1307,32 +1307,27 @@ def t_the_stint_watch_passes_the_class_counts_of_the_row_on_air():
     got = []
 
     class Svc:
-        def stint_switch(self, **_k):
-            pass
-
-        def lobby_class_laps(self, counts):
-            if not got or got[-1] != counts:
-                got.append(counts)
+        def set_stints(self, count, final_laps, class_laps):
+            got.append((count, final_laps, class_laps))
 
     relay, stop = Relay(), threading.Event()
-    worker = threading.Thread(target=g.m.stint_switch_watch,
+    worker = threading.Thread(target=g.m.stint_watch,
                               args=(relay, Svc(), stop, lambda: None, 0.01), daemon=True)
     worker.start()
     try:
         deadline = time.monotonic() + 2
-        while got != [{"GT4": 40}] and time.monotonic() < deadline:
+        while not got and time.monotonic() < deadline:
             time.sleep(0.01)
         Source.counts[0] = {"GT4": 39}
-        while got[-1:] != [{"GT4": 39}] and time.monotonic() < deadline:
+        while len(got) < 2 and time.monotonic() < deadline:
             time.sleep(0.01)
         relay.idx = 2
-        while got[-1:] != [{}] and time.monotonic() < deadline:
-            time.sleep(0.01)
+        time.sleep(0.1)
     finally:
         stop.set()
         worker.join(2)
-    assert got == [{"GT4": 40}, {"GT4": 39}, {}], \
-        f"the row on air brings its counts, a desk change and a switch reach the race: {got}"
+    assert got == [(3, None, [{"GT4": 40}, {"GT4": 41}, {}]), (3, None, [{"GT4": 39}, {"GT4": 41}, {}])], \
+        f"every row's counts reach the race, a desk change once, NEXT nothing: {got}"
 
 
 def t_a_solo_stint_watch_never_reads_the_schedule():
@@ -1359,15 +1354,12 @@ def t_a_solo_stint_watch_never_reads_the_schedule():
     got = []
 
     class Svc:
-        def stint_switch(self, **_k):
-            got.append("switch")
-
-        def lobby_class_laps(self, counts):
-            got.append(counts)
+        def set_stints(self, *args):
+            got.append(args)
 
     relay, stop = Relay(), threading.Event()
     relay._warn_tick_error = lambda what, exc: relay.errors.append((what, exc))
-    worker = threading.Thread(target=g.m.stint_switch_watch, args=(relay, Svc(), stop, lambda: None, 0.01), daemon=True)
+    worker = threading.Thread(target=g.m.stint_watch, args=(relay, Svc(), stop, lambda: None, 0.01), daemon=True)
     worker.start()
     time.sleep(0.2)
     stop.set()
@@ -1394,7 +1386,7 @@ def t_the_stint_watch_records_the_race_stint_on_air():
             return self.idx
 
     class Svc:
-        def stint_switch(self, **_kw):
+        def set_stints(self, *_args):
             pass
 
     def _read(path):
@@ -1413,7 +1405,7 @@ def t_the_stint_watch_records_the_race_stint_on_air():
     with tempfile.TemporaryDirectory() as tmp:
         path = os.path.join(tmp, "on-air.json")
         relay, stop = Relay(), threading.Event()
-        worker = threading.Thread(target=g.m.stint_switch_watch,
+        worker = threading.Thread(target=g.m.stint_watch,
                                   args=(relay, Svc(), stop, lambda: None, 0.01),
                                   kwargs={"on_air_path": path, "clock": lambda: 1000.0},
                                   daemon=True)
@@ -1560,12 +1552,12 @@ def t_any_relay_of_an_unstopped_event_records_the_stint_and_its_stamp():
             return self.idx
 
     class Svc:
-        def stint_switch(self, **_kw):
+        def set_stints(self, *_args):
             pass
 
     def _run(path, active):
         stop = threading.Event()
-        worker = threading.Thread(target=g.m.stint_switch_watch,
+        worker = threading.Thread(target=g.m.stint_watch,
                                   args=(Relay(), Svc(), stop, lambda: None, 0.01),
                                   kwargs={"on_air_path": path, "clock": lambda: 500.0,
                                           "invite_active": lambda: active}, daemon=True)
@@ -1586,12 +1578,27 @@ def t_any_relay_of_an_unstopped_event_records_the_stint_and_its_stamp():
                 "a relay restarted by hand mid-event records the latest stint and its stamp"
 
 
-def t_a_stint_switch_opens_the_change_window_and_the_last_row_brings_its_laps():
+def _watch(relay, svc, settings_laps, until):
     import threading, time
+    stop = threading.Event()
+    worker = threading.Thread(target=g.m.stint_watch, args=(relay, svc, stop, settings_laps, 0.01), daemon=True)
+    worker.start()
+    try:
+        deadline = time.monotonic() + 2
+        while not until() and time.monotonic() < deadline:
+            time.sleep(0.01)
+        time.sleep(0.05)
+    finally:
+        stop.set()
+        worker.join(2)
 
+
+def t_the_stint_watch_hands_the_same_stints_whatever_row_is_on_air():
     class Source:
+        rows = [("u", "A", "S1", 2), ("u", "B", "S2", 3), ("u", "C", "S3", 4)]
+
         def get_rows(self):
-            return [("u", "A", "S1", 2), ("u", "B", "S2", 3), ("u", "C", "S3", 4)]
+            return list(self.rows)
 
         def final_laps(self):
             return 24
@@ -1606,59 +1613,41 @@ def t_a_stint_switch_opens_the_change_window_and_the_last_row_brings_its_laps():
         def on_air_row_idx(self):
             return self.idx
 
-    calls, relay, stop = [], Relay(), threading.Event()
+    want = [(3, 24, [{}, {}, {}])]
+    for presses in ((), (1, 2), (2,)):                  # NEXT never, row by row, straight to the last
+        calls, relay = [], Relay()
+
+        class Svc:
+            def set_stints(self, count, final_laps, class_laps, calls=calls):
+                calls.append((count, final_laps, class_laps))
+
+        def press(relay=relay, presses=presses, calls=calls):
+            for idx in presses:
+                relay.idx = idx
+            return bool(calls)
+        _watch(relay, Svc(), lambda: 9, press)
+        assert calls == want, f"the stints never follow the row on air ({presses}): {calls}"
+    calls, relay = [], Relay()
+    relay.idx = 2
 
     class Svc:
-        def stint_switch(self, final_laps=None, window=True, final_row=None):
-            calls.append(final_laps if window else ("start", final_laps))
-            rows_seen.append(final_row)
-    rows_seen = []
-    worker = threading.Thread(target=g.m.stint_switch_watch,
-                              args=(relay, Svc(), stop, lambda: 9, 0.01), daemon=True)
-    seen = threading.Event()
-    real = relay.on_air_row_idx
-    relay.on_air_row_idx = lambda: (seen.set(), real())[1]
-    worker.start()
-    try:
-        assert seen.wait(2), "the watcher reads the starting row first"
-        for idx in (1, 2):
-            relay.idx = idx
-            deadline = time.monotonic() + 2
-            while len(calls) < idx and time.monotonic() < deadline:
-                time.sleep(0.01)
-    finally:
-        stop.set()
-        worker.join(2)
-    assert calls == [None, 24], f"switches to row 2 and to the last row: {calls}"
-    calls.clear()
-    relay.idx, stop = 2, threading.Event()
-    worker = threading.Thread(target=g.m.stint_switch_watch,
-                              args=(relay, Svc(), stop, lambda: 9, 0.01), daemon=True)
-    worker.start()
-    deadline = time.monotonic() + 2
-    while not calls and time.monotonic() < deadline:
-        time.sleep(0.01)
-    stop.set()
-    worker.join(2)
-    assert calls == [("start", 24)], f"a relay start on the last row passes its laps once: {calls}"
-    calls.clear()
-    rows_seen.clear()
+        def set_stints(self, *args):
+            calls.append(args)
     Source.final_laps = lambda self: None
-    stop = threading.Event()
-    worker = threading.Thread(target=g.m.stint_switch_watch,
-                              args=(relay, Svc(), stop, lambda: None, 0.01), daemon=True)
-    worker.start()
-    deadline = time.monotonic() + 2
-    while not calls and time.monotonic() < deadline:
-        time.sleep(0.01)
-    stop.set()
-    worker.join(2)
-    assert calls == [("start", None)] and rows_seen == [True], \
-        f"the last row on air is passed without a count, so a later count reaches it: {calls} {rows_seen}"
+    _watch(relay, Svc(), lambda: 9, lambda: bool(calls))
+    assert calls == [(3, 9, [{}, {}, {}])], f"without a Laps cell the event setting counts: {calls}"
+    calls.clear()
+    Source.rows = []
+    _watch(Relay(), Svc(), lambda: 9, lambda: False)
+    assert calls == [], "an unread Schedule hands no stint count"
+    Source.rows = [("u", "A", "S1", 2)]
+    quali = Relay()
+    quali.mode = "qualifying"
+    _watch(quali, Svc(), lambda: 9, lambda: False)
+    assert calls == [], "qualifying hands the race no stints"
 
 
-def t_a_changed_final_lap_count_reaches_the_final_lobby_at_once():
-    import threading, time
+def t_a_changed_final_lap_count_reaches_the_race_at_once():
     laps = {"n": 24}
 
     class Source:
@@ -1672,7 +1661,7 @@ def t_a_changed_final_lap_count_reaches_the_final_lobby_at_once():
             return {}
 
     class Relay:
-        solo, mode, race_source, idx = False, "race", Source(), 1
+        solo, mode, race_source, idx = False, "race", Source(), 0
         _warn_tick_error, _tick_ok = g.m.Relay._warn_tick_error, g.m.Relay._tick_ok
 
         def on_air_row_idx(self):
@@ -1681,31 +1670,14 @@ def t_a_changed_final_lap_count_reaches_the_final_lobby_at_once():
     got = []
 
     class Svc:
-        def stint_switch(self, final_laps=None, **_kw):
-            got.append(("switch", final_laps))
-
-        def final_lobby_laps(self, n):
-            got.append(("laps", n))
-
-    stop = threading.Event()
-    worker = threading.Thread(target=g.m.stint_switch_watch,
-                              args=(Relay(), Svc(), stop, lambda: 30, 0.01), daemon=True)
-    worker.start()
-    try:
-        deadline = time.monotonic() + 2
-        while not got and time.monotonic() < deadline:
-            time.sleep(0.01)
-        laps["n"] = 20
-        while got[-1] != ("laps", 20) and time.monotonic() < deadline:
-            time.sleep(0.01)
-        laps["n"] = None
-        while got[-1] != ("laps", 30) and time.monotonic() < deadline:
-            time.sleep(0.01)
-        time.sleep(0.05)
-    finally:
-        stop.set()
-        worker.join(2)
-    assert got == [("switch", 24), ("laps", 20), ("laps", 30)], \
+        def set_stints(self, count, final_laps, _class_laps):
+            got.append((count, final_laps))
+            if final_laps == 24:
+                laps["n"] = 20
+            elif final_laps == 20:
+                laps["n"] = None
+    _watch(Relay(), Svc(), lambda: 30, lambda: got[-1:] == [(2, 30)])
+    assert got == [(2, 24), (2, 20), (2, 30)], \
         f"each change of the last row's count reaches the race once, a cleared one falls back to the setting: {got}"
 
 
@@ -1735,6 +1707,12 @@ def t_race_control_sets_a_stint_lap_count_that_the_race_shows_at_once():
                                    "class_laps": {}, "class_sync": {}}], race["stints"]
         assert race["stint_row"] == 2, "the row on air"
         assert ctl.saves.next_job() == (g.m.LAPS_TARGET, 3, {"laps": "11"}, 1), "the sheet gets the count after"
+        assert (srv.race_svc._stints, srv.race_svc._final_laps) == (2, 11), \
+            "the race gets the last row's count at once, before the next watch tick"
+        srv.relay.mode = "qualifying"
+        st, _t, _h = _post(port, f"/console/race-control/drivers/race/stint-laps?t={rc}", {"row": 3, "laps": 12})
+        assert st == 200 and srv.race_svc._final_laps == 11, "qualifying hands the race no stints"
+        srv.relay.mode = "race"
         st, text, _h = _post(port, f"/console/race-control/drivers/race/stint-laps?t={rc}", {"row": 3, "laps": 0})
         assert st == 400 and "1 to 999" in json.loads(text)["error"], (st, text)
         st, text, _h = _post(port, f"/console/race-control/drivers/race/stint-laps?t={rc}", {"row": 3})

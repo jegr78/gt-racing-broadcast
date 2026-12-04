@@ -71,7 +71,7 @@ def t_the_picked_line_drives_the_race_and_a_new_pick_starts_over():
         "distances along another line mean nothing: the race starts over"
 
 
-def t_settings_apply_live_and_the_final_stint_brings_its_lap_count():
+def t_settings_apply_live_and_the_stints_bring_the_final_lobbys_lap_count():
     pick = [{"id": "good"}]
     svc, clock = _service(pick)
     svc.set_settings({"finish_mode": "time"})
@@ -80,74 +80,87 @@ def t_settings_apply_live_and_the_final_stint_brings_its_lap_count():
     assert svc._race.lap_count == 5, "a single lobby takes the lap count from the settings"
     team, _clock = _service([{"id": "good"}], multi=True)
     team.set_settings({"lap_count": 5})
-    assert team._race.lap_count is None, "endurance counts laps only in the final stint lobby"
-    team.stint_switch()
-    assert team._race.lap_count is None and team._race._window_until is not None
-    team.stint_switch(final_laps=17)
-    assert team._race.lap_count == 17
-    restarted, _c = _service([{"id": "good"}], multi=True)
-    restarted.stint_switch(final_laps=9, window=False)
-    assert restarted._race.lap_count == 9 and restarted._race._window_until is None, \
-        "a relay start on the last row brings its lap count without a change window"
-
-
-def t_a_lap_count_entered_after_the_final_switch_reaches_the_final_lobby():
-    team, clock = _service([{"id": "good"}], multi=True)
-    clock[0] = 100.0
-    team.stint_switch(final_laps=None, final_row=True)      # no Laps cell, no event setting
-    assert team._race.lap_count is None and team._race._final_at == 100.0
-    clock[0] = 160.0
-    team.set_settings({"lap_count": 12})
-    assert team._race.lap_count is None, "the event setting reaches the final lobby only through the stint watch"
-    team.final_lobby_laps(12)
-    assert team._race.lap_count == 12, "the count the watch passes applies to the final lobby on air"
-    assert team._race._final_at == 100.0, "the cars that took over since the switch stay final cars"
+    assert team._race.lap_count is None, "endurance takes the final lobby's count from the stints"
+    team.set_stints(3, 17)
+    assert team._race.lap_count == 17 and team._race._stints == 3
+    team.set_stints(3, 12)
+    assert team._race.lap_count == 12, "a changed count applies at once"
     team.set_settings({"delay_s": 5})
     assert team._race.lap_count == 12, "another setting leaves the count alone"
     team._race = None
-    assert team._current().lap_count == 12, "a rebuilt race keeps it"
-    early, _c = _service([{"id": "good"}], multi=True)
-    early.set_settings({"lap_count": 12})
-    assert early._race.lap_count is None, "before the final lobby the count waits"
+    assert team._current().lap_count == 12 and team._current()._stints == 3, "a rebuilt race keeps them"
+    for bad in (0, -1, True, "3", 2.0):
+        team.set_stints(bad, 12)
+        assert team._race._stints is None, f"{bad!r} is no stint count"
 
 
-def t_a_stint_count_changed_on_the_desk_reaches_only_a_running_final_lobby():
+class _ToService:
+    """Hands a test car's samples to the service, as the relay does."""
+
+    def __init__(self, svc, clock):
+        self.svc, self.clock = svc, clock
+
+    def update(self, entry, conn, name, sample):
+        self.clock[0] = sample["t"]
+        self.svc.update({"entry": entry, "conn": conn, "name": name}, dict(sample, mono=sample["t"]))
+
+
+def _changed_team():
+    """A changes into lobby 2 of 2 through the service; B still races in lobby 1."""
     team, clock = _service([{"id": "good"}], multi=True)
-    team.final_lobby_laps(12)
-    assert team._race.lap_count is None, "before the final lobby the count waits for its switch"
-    clock[0] = 100.0
-    team.stint_switch(final_laps=14)
-    clock[0] = 160.0
-    team.final_lobby_laps(11)
-    assert team._race.lap_count == 11 and team._race._final_at == 100.0, \
-        "a reduced count applies at once and keeps the final cars"
+    team.set_stints(2, 4)
+    feed = _ToService(team, clock)
+    a, b = Car(feed, "A", "a1", L - 15, "Max"), Car(feed, "B", "b1", L - 115, "Ann")
+    t = _drive(feed, [a, b], [50, 50], 0.0, 60)
+    a.box = True
+    t = _drive(feed, [a, b], [None, 50], t, 3)
+    nxt = Car(feed, "A", "a2", L - 15, "Lea")
+    nxt.box = True
+    t = _drive(feed, [nxt, b], [None, 50], t, 3)
+    nxt.box = False
+    _drive(feed, [nxt, b], [40, 50], t, 3)
+    return team
+
+
+def t_each_teams_lobby_survives_a_rebuilt_race_but_not_a_reset_or_a_new_event():
+    team = _changed_team()
+    assert team._current().lobby == 2 and team._current()._final_car(team._current()._entries["A"])
+    assert {r["entry"]: r["lobby"] for r in team.standings()["entries"]} == {"A": 2, "B": 1}
     team._race = None
-    assert team._current().lap_count == 11, "a rebuilt race keeps it"
-
-
-def t_a_race_reset_on_the_last_row_keeps_the_final_lobbys_lap_count():
-    team, clock = _service([{"id": "good"}], multi=True)
-    clock[0] = 100.0
-    team.stint_switch(final_laps=4, final_row=True)
-    clock[0] = 200.0
+    race = team._current()
+    assert race.lobby == 2 and race.lobbies() == {"A": 2, "B": 1}, \
+        f"a relay restart keeps each team's lobby, so the final lobby stays final: {race.lobbies()}"
     team.reset()
-    assert team._current().lap_count == 4, "the last row is still on air: its lobby still runs 4 laps"
-    assert team._current()._final_at == 200.0, "every car of the restarted race is a final car"
-    team.final_lobby_laps(6)
-    assert team._current().lap_count == 6, "a count changed after the reset reaches the final lobby"
+    assert team._current().lobby == 1 and team._current().lobbies() == {}, "a race reset puts every team in lobby 1"
+    assert team._current().lap_count == 4, "the final lobby's count stays"
+    team._race = None
+    assert team._current().lobby == 1, "a rebuilt race after the reset stays in lobby 1"
+    team = _changed_team()
     team.new_event()
-    assert team._current().lap_count is None, "a new event waits for its own final lobby"
+    assert team._current().lobby == 1 and team._current().lobbies() == {}, "a new event starts in lobby 1"
 
 
-def t_a_switch_back_from_the_last_row_ends_the_final_lobby():
+def t_race_start_puts_every_team_in_lobby_1():
+    team = _changed_team()
+    team.race_start("race_control")
+    assert team._current().lobby == 1 and team._current().lobbies() == {}, \
+        f"the one Race start of a race begins it in lobby 1: {team._current().lobbies()}"
+    team._race = None
+    assert team._current().lobby == 1, "and a rebuilt race stays there"
+
+
+def t_a_change_override_keeps_the_teams_new_lobby_for_a_rebuilt_race():
     team, clock = _service([{"id": "good"}], multi=True)
-    team.stint_switch(final_laps=4, final_row=True)
-    clock[0] = 50.0
-    team.stint_switch(final_laps=None, final_row=False)    # the director went back a row
-    team.reset()
-    assert team._current().lap_count is None, "a reset off the last row builds no final lobby"
-    team.set_settings({"lap_count": 6})
-    assert team._current().lap_count is None, "a count waits for the last row again"
+    team.set_stints(3, None)
+    feed = _ToService(team, clock)
+    a, b = Car(feed, "A", "a1", L - 15, "Max"), Car(feed, "B", "b1", L - 115, "Ann")
+    t = _drive(feed, [a, b], [50, 50], 0.0, 60)
+    nxt = Car(feed, "A", "a2", L - 15, "Lea")
+    _drive(feed, [a, nxt, b], [50, 40, 50], t, 3)
+    team.override_change("director", "A", "a2")
+    team._race = None
+    assert team._current().lobbies().get("A") == 2, \
+        f"the override's change is kept like any other: {team._current().lobbies()}"
 
 
 def t_qualifying_mode_feeds_no_race():
@@ -2263,21 +2276,27 @@ def _class_of(d, name):
     return [c for c in d["classes"] if c["name"] == name][0]
 
 
-def t_the_lobby_on_air_brings_its_class_lap_counts():
+def t_the_field_lobby_brings_its_stints_class_lap_counts():
     svc, _clock, path, ctx = _class_service(multi=True)
-    svc.lobby_class_laps({"g": 54, "Z": 9})
+    svc.set_stints(1, None, [{"g": 54, "Z": 9}])
     assert svc.standings().get("class_laps") == {"G": 54}, \
         f"the desks see the count under the roster's spelling, an unknown class is dropped: {svc.standings().get('class_laps')}"
-    svc.lobby_class_laps({"G": 50})
-    assert svc.standings()["class_laps"] == {"G": 50}, "the next lobby's count replaces it"
-    svc.lobby_class_laps({})
+    svc.set_stints(1, None, [{"G": 50}])
+    assert svc.standings()["class_laps"] == {"G": 50}, "a changed count replaces it"
+    svc.set_stints(1, None, [{}])
     assert svc.standings()["class_laps"] == {}, "a lobby without a count clears it"
+    svc.set_stints(2, None, [{"G": 40}, {"G": 30}])
+    assert svc.standings()["class_laps"] == {"G": 40}, "lobby 1 runs the first stint's counts"
+    svc._current().restore_lobbies({"A": 2})
+    assert svc.standings()["class_laps"] == {"G": 30}, "once a team changed into lobby 2, its stint's counts"
+    svc.set_stints(2, None, [{"G": 40}])
+    assert svc.standings()["class_laps"] == {}, "a lobby past the rows handed over has no count"
     for bad in ({"G": 0}, {"G": 1000}, {"G": "5"}, {"G": True}, {"G": 5.0}, {"": 5}, {5: 5}, [("G", 5)], None):
-        svc.lobby_class_laps(bad)
+        svc.set_stints(2, None, [{"G": 40}, bad])
         assert svc.standings()["class_laps"] == {}, f"{bad!r} is no count"
+    svc.set_stints(2, None, [{"G": 40}, {"H": 54}])
     for info in ctx["roster"].values():
         info["carClass"] = "H"
-    svc.lobby_class_laps({"H": 54})
     assert svc.standings()["class_laps"] == {}, "outside class mode no class has a count"
 
 
@@ -2285,7 +2304,7 @@ def t_a_single_lobby_keeps_its_class_lap_counts_in_the_event_settings():
     svc, _clock, path, _ctx = _class_service()
     svc.set_settings({"class_laps": {"G": 54}}, who="race_control:rc")
     assert dr.read_settings(path)["class_laps"] == {"G": 54}, "the count is an event setting, no Sheet"
-    svc.lobby_class_laps({"G": 30})
+    svc.set_stints(1, None, [{"G": 30}])
     assert svc.standings()["class_laps"] == {"G": 54}, "a single lobby ignores a Schedule row's count"
     svc.set_settings({"class_laps": {"H": 60}})
     assert dr.read_settings(path)["class_laps"] == {"G": 54, "H": 60}, "one class changes, the others stay"
@@ -2399,7 +2418,7 @@ def t_a_class_lap_count_waits_for_the_final_lobby():
             along[entry] += 5.0
             svc.update({"entry": entry, "conn": entry.lower(), "name": "Max " + entry},
                        _sample(clock[0], along[entry], max(0, int(along[entry] // L) + 1)))
-    svc.lobby_class_laps({"G": 26})
+    svc.set_stints(2, None, [{"G": 26}, {"G": 20}])
     svc.tick()
     assert _class_of(svc.dashboard(), "G")["laps"] is None, \
         f"outside the final lobby no class shows a count in race laps: {svc.dashboard()['classes']}"

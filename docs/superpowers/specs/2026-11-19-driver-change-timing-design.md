@@ -46,15 +46,14 @@ in the box, B starts the sender before the stint switch.
 
 ## The two moments
 
-Both are taken per team from the race itself, not from the broadcast. The change window
-opens when the director puts the next stint on air, which can come after the swap; a
-moment before it would be lost, so the window is not used here.
+Both are taken per team from the race itself, not from the broadcast, as the relay's
+driver change is (#1438).
 
 - **T_stop (A):** the first moment A's car stands in the box once A's lobby counter has
   reached `Laps - 1` of A's schedule row: off the racing line by more than
   `BOX_LATERAL_M` and below 1 km/h for at least 1 s. A box stop before that lap is a
   normal pit stop, not the handover. A row without a `Laps` cell falls back to the first
-  box stop after the change window opened, and the hint says so. GT7's auto drive takes the car
+  box stop after the first team changed into the next lobby, and the hint says so. GT7's auto drive takes the car
   from the pit entry to the box; its length depends on the track, so the pit entry is not
   used.
 - **T_service (B):** the first sign of the crew's work on B's car after it parked in the

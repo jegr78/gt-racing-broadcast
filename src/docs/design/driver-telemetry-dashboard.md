@@ -193,9 +193,10 @@ director.
   zero on a line that starts at the finish line. The downloaded line of Spa 24h Layout (`d60ebc`) starts
   past La Source and closes over it with a 193 m chord, so there the move is about
   190 m; a reference line of that layout that starts at the finish line removes it.
-- **Driver change** (multi-lobby layer). The broadcast stint switch opens the
-  change window. Inside it, a team changes when its old car stands in the box and
-  the new driver's car then leaves the box. The old car's distance becomes an
+- **Driver change** (multi-lobby layer). Each team changes on its own cars, never on
+  the broadcast stint switch: once its old car stands in the box, the new driver's car
+  leaving the next lobby's box takes over, however late. Each team counts its own lobby;
+  the final lobby is the one numbered like the Schedule's last stint row. The old car's distance becomes an
   anchor; the new car continues from the anchor by its own movement along the
   line. Lap 1 of a follow-up lobby never counts. Race Control and the director
   override the change per team.
