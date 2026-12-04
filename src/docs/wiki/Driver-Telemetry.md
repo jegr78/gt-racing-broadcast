@@ -588,7 +588,7 @@ except on the tower.
   event settings like the lap count and never written to the Sheet. A class count never
   finishes a car. In every lobby the desks and
   the cockpit show each class's **Lobby lap** (the highest GT7 counter of its cars on the
-  road) next to its race lap, on the desks against the class's count of the lobby on air;
+  road) next to its race lap, on the desks against the class's count of the field lobby's stint;
   the first class reads its lobby lap against its own count, else the stint's `Laps`. The tower and the
   public page never show a lobby lap. The class header's count in race laps shows only
   while the overall count shows, so never in a timed race, and in an endurance event
