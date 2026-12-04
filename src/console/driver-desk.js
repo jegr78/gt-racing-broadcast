@@ -61,9 +61,10 @@
     ".dd button.go.armed{border-color:#ff4d5e;color:#fff}",
     ".dd [hidden]{display:none!important}",
     // The GO countdowns' window over the desk (#1436).
-    ".dd.ddgo{position:fixed;right:12px;bottom:12px;z-index:60;width:min(460px,calc(100vw - 24px));max-height:70vh;",
+    ".dd.ddgo{position:fixed;right:12px;bottom:12px;z-index:60;width:min(540px,calc(100vw - 24px));max-height:70vh;",
     "overflow:auto;gap:8px;background:var(--panel,#14171c);border:2px solid #ffb454;border-radius:10px;",
     "box-shadow:0 8px 30px rgba(0,0,0,.55)}",
+    ".dd.ddgo[hidden]{display:none!important}",
     ".ddgo.min{max-height:none;overflow:visible}.ddgo.min .gobody{display:none}",
     ".ddgo .gohead{display:flex;align-items:center;gap:8px}.ddgo .gohead strong{flex:1 1 auto;color:#ffb454;font-size:14px}",
     ".ddgo .gobody{display:flex;flex-direction:column;gap:8px}",
@@ -71,13 +72,15 @@
     "white-space:nowrap;min-width:3.6em}.ddgo td.t small{display:block;font-size:11px;font-weight:400;color:var(--muted,#9aa0a6)}",
     ".ddgo tr.last td.t{color:#ffb454}.ddgo tr.go td.t{color:#3ecf6e;animation:ddgoflash .5s steps(2) infinite}",
     ".ddgo tr.early td.t{color:#ff4d5e;font-size:16px}.ddgo tr.done td.t,.ddgo tr.wait td.t{color:var(--muted,#9aa0a6)}",
-    ".ddgo tr.done td.t{font-size:16px}.ddgo td.act .row{gap:4px;justify-content:flex-end}",
-    ".ddgo input[type=number]{width:5.5em}",
+    ".ddgo tr.done td.t{font-size:16px}.ddgo td.act .row{gap:4px;justify-content:flex-end;flex-wrap:nowrap}",
+    ".ddgo input[type=number]{width:6.5em}",
+    ".ddgo td.act{width:1%;white-space:nowrap}.ddgo button{white-space:nowrap}.ddgo td.t small{white-space:normal}",
     "@keyframes ddgoflash{50%{opacity:.25}}",
     ".dd.ddgo{box-sizing:border-box}",
     "@media (max-width:600px){.ddgo table,.ddgo tbody{display:block}.ddgo tr{display:grid;",
     "grid-template-columns:minmax(0,1fr) auto;border-bottom:1px solid var(--edge,#2a2f37)}.ddgo td{border-bottom:0}",
-    ".ddgo td.act{grid-column:1 / -1}.ddgo td.act .row{justify-content:flex-start;display:inline-flex}}",
+    ".ddgo td.act{grid-column:1 / -1;width:auto;white-space:normal}",
+    ".ddgo td.act .row{justify-content:flex-start;display:inline-flex;flex-wrap:wrap}}",
     ".dd select{width:auto;max-width:100%}",
     ".dd .send select{width:100%;min-width:0}",
     ".dd a.btn{background:var(--panel-2,#1b1f25);color:var(--ink,#e8eaed);border:1px solid var(--edge,#2a2f37);",
@@ -1168,7 +1171,7 @@
     multiRow.append(rejoinEntry, rejoinOn, rejoinOff, changeSel, changeBtn);
 
     // -- GO countdowns (#1436): a window over the desk ----------------------------------
-    var go = {rows: [], at: 0, open: false, min: false, active: {}, left: {}, els: {}, race: null};
+    var go = {rows: [], at: 0, open: false, min: false, auto: false, active: {}, left: {}, els: {}, race: null};
     var goList = el("tbody");
     var goEmpty = el("tr", {}, [el("td", {colspan: "3", cls: "muted",
       text: "No countdown. Under a staggered restart every held car gets one; for a rejoin enter a time below."})]);
@@ -1202,8 +1205,9 @@
     goBox.addEventListener("pointerdown", function () { part = "live"; }, true);
     goBox.addEventListener("click", function () { if (goSound.checked && !audio) wakeAudio(); });
     document.body.appendChild(goBox);
-    var goOpenBtn = button("GO countdowns", "", null, function () { go.open = true; go.min = false; goLayout(); });
-    multiRow.append(goOpenBtn);
+    var goOpenBtn = button("GO countdowns", "", null, function () {
+      go.open = true; go.min = go.auto = false; goLayout();
+    });
     function goRaceRow(entry) {
       return ((go.race && go.race.entries) || []).filter(function (e) { return e.entry === entry; })[0] || null;
     }
@@ -1253,7 +1257,8 @@
       go.rows = (r.go && r.go.rows) || [];
       go.at = performance.now();
       var active = goActive(go.rows);
-      if (goFresh(active, go.active)) { go.open = true; go.min = false; }
+      if (goFresh(active, go.active)) { go.open = true; go.min = false; go.auto = true; }
+      if (go.auto && !go.rows.length) go.open = go.auto = false;   // it opened itself: it closes with its last row
       go.active = active;
       var keys = {};
       var trs = go.rows.map(function (row) {
@@ -1537,6 +1542,8 @@
       corrections: [el("h3", {text: "Retirement"}),
         el("div", {cls: "row"}, [retEntry, retOn, retOff]),
         multiRow,
+        el("h3", {text: "GO countdowns"}),
+        el("div", {cls: "row"}, [goOpenBtn]),
         el("h3", {text: "Estimate"}),
         el("div", {cls: "row"}, [estEntry, estSide, estRef, estSec, estSet, estClear]),
         estList,

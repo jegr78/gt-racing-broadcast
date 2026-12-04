@@ -6058,7 +6058,9 @@ def t_the_restart_go_lists_the_held_cars_through_the_hold_only_under_keep():
     go = race.restart_go()
     assert go is not None and go["cars"][0]["sent"] is not None and go["cars"][1]["sent"] is None, go
     _out(race, cars, t, 2, cars[1], cars[2])
-    assert race.restart_go() is None, "the countdowns end with the hold"
+    go = race.restart_go()
+    assert go["ended"] and all(c["sent"] is not None for c in go["cars"]), \
+        f"the hold ended with the last exit, which the countdowns still see: {go}"
     race, *_ = _held("neutralise")
     assert race.restart_go() is None, "Release together runs no countdown"
 

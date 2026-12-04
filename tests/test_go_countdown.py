@@ -67,6 +67,20 @@ def t_the_rows_end_with_the_hold():
     assert b.rows(11.0) == [] and "restart" not in b.state()
 
 
+def t_the_last_exit_that_ends_the_hold_is_still_reported_once():
+    b = gc.Board()
+    b.sync(10.0, restart=_grid({"A": 10.0}))
+    sent = {"A": 10.0, "B": 14.0, "X": 20.0, "C": 17.0, "Y": 22.0}
+    ended = b.sync(23.0, restart=dict(_grid(sent), ended=True))
+    assert sorted(ended) == [("B", False), ("C", True), ("X", False), ("Y", False)], ended
+    assert b.rows(23.0) == [], "the rows end with the hold"
+    assert b.sync(30.0, restart=dict(_grid(sent), ended=True)) == [] and b.rows(30.0) == []
+    again = gc.Board(b.state())
+    assert again.sync(31.0, restart=dict(_grid(sent), ended=True)) == [], "a relay restart reports nothing again"
+    assert gc.Board().sync(40.0, restart=dict(_grid(sent), ended=True)) == [], \
+        "a restart that ended before this board saw it reports nothing"
+
+
 def t_start_now_starts_a_class_or_one_car():
     b = gc.Board()
     b.sync(10.0, restart=_grid())

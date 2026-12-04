@@ -93,6 +93,9 @@ so the race controls never scroll away:
   the restart mode and **Restart released**. A RED FLAG after the first box exit of a restart asks **New crash** or
   **Same restart again** right below it. The lap line shows the lobby on air against its stint's lap count. The
   desk's status line and its last change sit below them.
+- **GO countdowns**: a window over the desk, opened by itself for a staggered restart or a
+  rejoin time, with one countdown per car until its GO. **GO countdowns** in the Fix area
+  opens it by hand. Details: [Driver telemetry](Driver-Telemetry#red-flag-rejoin-and-corrections).
 - **Stint laps** in the Race area, in endurance: each stint's lap count from the
   Schedule's `Laps` cell and, with [classes](Driver-Telemetry#classes), one column per
   class from its `Laps <Class>` cell. A change applies at once and reaches

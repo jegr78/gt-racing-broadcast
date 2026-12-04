@@ -21,7 +21,8 @@ its hand order. A grid row's DC flag counts only a disconnect Race Control confi
 before the press. A press after the restart began opens a question in memory, answered
 once with a new crash or the same restart again. Before the race counts, the viewer
 rows follow the starting grid (#1416): the qualifying result of the race's layout,
-then the other roster entries. The red flag restart default is a
+then the other roster entries. Race Control's GO countdowns (#1436, `go_countdown`)
+persist there as `countdown` and end with a race reset or a new event. The red flag restart default is a
 league rule and lives in the profile (`profiles/<name>/driver-race.json`, `restart`: `keep` or
 `neutralise`; `last_lap_s`: how long the OBS tower shows a new lap), so it travels
 with a profile export. Stdlib only.

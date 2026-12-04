@@ -442,9 +442,20 @@ expect = ["page('drivers').standing == 4"]
 timeout = "30s"
 shot = { name = "restart-lobby", role = "race_control" }
 
+# Under a staggered restart every held car has a GO countdown with its grid delay.
+[[step]]
+id = "go_rows"
+at = "after:end_session"
+role = "api"
+do = "get"
+args = { path = "/drivers/race" }
+expect = ["len(race.go.rows) == 4", "row(race.go.rows, 'kind', 'restart').state == 'pending'"]
+timeout = "10s"
+shot = { name = "go-countdowns", role = "race_control", element = ".ddgo" }
+
 [[step]]
 id = "restart_released_2"
-at = "after:end_session+3s"
+at = "after:go_rows+3s"
 role = "race_control"
 do = "release"
 expect = ["not race.red_flag", "race.state == 'racing'",

@@ -60,7 +60,7 @@ class Board:
         if isinstance(r, dict) and isinstance(r.get("key"), list) and len(r["key"]) == 2:
             self._restart = {"key": list(r["key"]), "edits": {k: v for k, v in _times(r.get("edits")).items()},
                              "starts": _times(r.get("starts")), "entry_starts": _times(r.get("entry_starts")),
-                             "given": _times(r.get("given")),
+                             "given": _times(r.get("given")), "ended": r.get("ended") is True,
                              "audited": [str(n) for n in r.get("audited") or [] if isinstance(n, str)]}
 
     def state(self):
@@ -69,7 +69,8 @@ class Board:
         if self._rejoin:
             doc["rejoin"] = {n: dict(r) for n, r in self._rejoin.items()}
         if self._restart is not None:
-            doc["restart"] = {k: (list(v) if isinstance(v, list) else dict(v)) for k, v in self._restart.items()}
+            doc["restart"] = {k: (list(v) if isinstance(v, list) else dict(v) if isinstance(v, dict) else v)
+                              for k, v in self._restart.items()}
         return doc
 
     def take_changed(self):
@@ -79,8 +80,8 @@ class Board:
 
     def sync(self, now, restart=None, change=None):
         """Follow the race. `restart`: None outside a staggered restart's grid, else
-        {"key": [crash, run], "cars": [{"entry", "class", "delay_s", "sent"}]} in the
-        restart order, `sent` its box exit. `change`: {"refs": {class: when its standing
+        {"key": [crash, run], "cars": [{"entry", "class", "delay_s", "sent"}], "ended"} in
+        the restart order, `sent` its box exit, `ended` once the hold is over. `change`: {"refs": {class: when its standing
         leader began standing}, "out": {entry: its newest box exit in a fresh lobby}}.
         Returns the rows that ended by a box exit now: [(entry, early)]."""
         ended = self._sync_restart(restart)
@@ -109,10 +110,14 @@ class Board:
             if self._restart is not None:
                 self._restart, self._changed = None, True
             return []
-        key = list(restart["key"])
+        key, over = list(restart["key"]), restart.get("ended") is True
         if self._restart is None or self._restart["key"] != key:
-            self._restart = {"key": key, "edits": {}, "starts": {}, "entry_starts": {}, "given": {}, "audited": []}
+            self._restart = {"key": key, "edits": {}, "starts": {}, "entry_starts": {}, "given": {},
+                             "audited": [], "ended": over}
             self._changed = True
+        if self._restart["ended"]:
+            self._cars = []
+            return []
         first = {}
         for car in restart["cars"]:
             first.setdefault(car["class"], car)
@@ -127,7 +132,9 @@ class Board:
                 self._changed = True
                 row = self._restart_row(cars[-1])
                 ended.append((car["entry"], row["early"]))
-        self._cars = cars
+        self._cars = [] if over else cars
+        if over:
+            self._restart["ended"], self._changed = True, True
         return ended
 
     def _restart_row(self, car):

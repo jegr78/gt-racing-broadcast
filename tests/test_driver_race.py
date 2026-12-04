@@ -3878,8 +3878,9 @@ def t_go_countdowns_run_a_staggered_restart_and_end_with_the_hold():
     assert [(r["entry"], r["early"], r["who"]) for r in _go_audit(svc, "go_out")] == [("A", False, "race"), ("C", True, "race")]
     cars[1].box = False
     clock[0] = _drive(race, cars, [40, 40, 40], clock[0], 1)
-    assert svc.standings()["go"]["rows"] == [] and "countdown" not in dr._read_json(dr._actions_path_for(svc._path)), \
-        "every held car is out: the hold and its countdowns end"
+    assert svc.standings()["go"]["rows"] == [], "every held car is out: the hold and its countdowns end"
+    assert [r["entry"] for r in _go_audit(svc, "go_out")] == ["A", "C", "B"], "the exit that ended the hold counts too"
+    assert dr._read_json(dr._actions_path_for(svc._path))["countdown"]["restart"]["ended"]
 
 
 def t_go_countdowns_start_by_hand_take_a_go_and_go_with_a_race_reset():

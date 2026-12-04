@@ -1389,8 +1389,27 @@ caption = "Race Control sets the stint 2 lobby to the host's 9 laps"
 focus = ["race_control"]
 
 [[step]]
-id = "box2"
+id = "go_rejoin"
 at = "after:laps2"
+role = "race_control"
+do = "go_time"
+args = { entry = "Falcon Engineering #66", seconds = 150 }
+expect = ["row(race.go.rows, 'entry', 'Falcon Engineering #66').state == 'pending'"]
+timeout = "10s"
+caption = "Race Control enters the rejoin time of Falcon Engineering #66 before the change"
+focus = ["race_control"]
+
+[[step]]
+id = "go_rejoin_min"
+at = "after:go_rejoin+5s"
+role = "race_control"
+do = "go_minimize"
+caption = "Race Control minimises the GO countdowns until the change"
+focus = ["race_control"]
+
+[[step]]
+id = "box2"
+at = "after:go_rejoin_min"
 role = "drivers"
 do = "box"
 args = { laps = 7 }
@@ -1403,7 +1422,8 @@ at = "after:box2"
 role = "api"
 do = "get"
 args = { path = "/drivers/race" }
-expect = ["race.entries[0].status == 'box'"]
+expect = ["race.entries[0].status == 'box'",
+          "row(race.go.rows, 'entry', 'Falcon Engineering #66').state == 'running'"]
 timeout = "4m"
 
 [[step]]
@@ -1568,7 +1588,8 @@ args = { path = "/drivers/race" }
 expect = ["row(race.entries, 'entry', 'Falcon Engineering #66').status == 'racing'",
           "row(race.entries, 'entry', 'Falcon Engineering #66').driver == 'Driver 66-2'",
           "row(race.entries, 'entry', 'Falcon Engineering #66').lapped >= 1",
-          "unchanged(result('lap6').entries, race.entries, 'driver') in [[], ['Ion Racing #9']]"]
+          "unchanged(result('lap6').entries, race.entries, 'driver') in [[], ['Ion Racing #9']]",
+          "'Falcon Engineering #66' not in pluck(race.go.rows, 'entry')"]
 timeout = "5m"
 
 [[step]]
@@ -1721,7 +1742,9 @@ at = "after:restart_start"
 role = "api"
 do = "get"
 args = { path = "/drivers/race" }
-expect = ["page('drivers').standing == 13"]
+expect = ["page('drivers').standing == 13",
+          "len(race.go.rows) == len(race.restart.places)",
+          "sorted(pluck(race.go.rows, 'state'))[-1] == 'pending'"]
 timeout = "4m"
 caption = "The cars wait in the box at the end of lap 1"
 focus = ["race_control", "program"]

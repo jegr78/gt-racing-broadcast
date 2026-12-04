@@ -63,6 +63,7 @@ RACE_CONTROL = {
     "select": '.dd select[aria-label="{label}"]',
     "input": '.dd input[aria-label="{label}"]',
     "status": '.dd .msg.cur[role="status"]',
+    "go_window": ".ddgo:not([hidden]):not(.min)",   # the GO countdowns window, open
     "lap_line": ".dd .lapline", "links": ".dd .mono.grow",
     "note_target": "#rcTarget", "note_text": "#rcText", "note_send": "#rcSend", "note_message": "#rcMsg",
 }
@@ -106,6 +107,11 @@ DESK = {
     "retire": "Retire (DNF)",
     "rejoin_entry": "Team to rejoin",
     "rejoin": "Mark rejoin",
+    "go_open": "GO countdowns",
+    "go_entry": "Car to count down",
+    "go_seconds": "Seconds after the reference",
+    "go_set": "Set time",
+    "go_minimize": "Minimize",
     "class_laps": "Lap count of ",
     "estimate_entry": "Quiet entry to estimate",
     "estimate_side": "Behind or ahead of the reference",

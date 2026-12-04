@@ -354,7 +354,7 @@ def t_the_registry_has_every_party_and_its_actions():
                          "end_part", "fit", "view", "play", "timer", "timer_key", "live_timing"},
             "race_control": {"open", "close", "hold", "approve_driver", "approve_drivers", "final_lap", "formation_lap",
                              "finish", "red_flag",
-                             "release", "retire", "rejoin", "estimate", "add_lap", "set_time", "correction",
+                             "release", "retire", "rejoin", "go_time", "go_minimize", "estimate", "add_lap", "set_time", "correction",
                              "note", "fit", "confirm_dc", "class_laps", "stint_laps", "view", "reject_driver",
                              "correct_driver", "compound", "compounds", "race_start", "approve_all",
                              "show_standings"},
@@ -1323,6 +1323,25 @@ def t_the_desk_and_the_panel_open_an_area_to_show_it():
     assert role.do("view", {"area": "race"}) == {"area": "race"}
     assert page.clicks[-1] == '.navbtn[data-area="race"]'
 
+
+def t_race_control_enters_a_go_time_and_opens_the_window_only_when_it_is_closed():
+    role, page, _ = desk()
+    page.add('.dd button[data-label="GO countdowns"]')
+    page.add('.dd select[aria-label="Car to count down"]', options=["A #1", "B #2"])
+    page.add('.dd input[aria-label="Seconds after the reference"]')
+    desk_button(page, "Set time", "/drivers/race/go-time", "Countdown time set", armed=False)
+    assert role.do("go_time", {"entry": "B #2", "seconds": 42}) == {"status": "Countdown time set"}
+    assert page.els['.dd select[aria-label="Car to count down"]'].value == "B #2"
+    assert page.els['.dd input[aria-label="Seconds after the reference"]'].value == "42"
+    assert '.dd button[data-label="GO countdowns"]' in page.clicks, "a closed window is opened first"
+    page.add(".ddgo:not([hidden]):not(.min)")
+    page.clicks.clear()
+    role.do("go_time", {"entry": "A #1", "seconds": 5})
+    assert '.dd button[data-label="GO countdowns"]' not in page.clicks, "an open window stays as it is"
+    window = page.els[".ddgo:not([hidden]):not(.min)"]
+    page.add('.dd button[data-label="Minimize"]', on_click=lambda: setattr(window, "count", 0))
+    assert role.do("go_minimize", {}) == {"minimised": True}
+    fails(lambda: role.do("go_minimize", {}), "not open")
 
 def t_desk_forms_pick_the_entry_before_the_button():
     role, page, _ = desk()

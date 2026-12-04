@@ -878,11 +878,12 @@ class Race:
     def restart_go(self):
         """The GO countdowns' view of a staggered restart (#1436), from RED FLAG to the end
         of the hold: the crash and its run, and the held cars in the restart order with
-        their class, delay and box exit. None otherwise."""
+        their class, delay and box exit. After the hold `ended`, so the exit that ended it
+        still counts. None without a staggered restart's grid."""
         grid = self._grid
-        if grid is None or self._restart_mode != "keep" or (self._red is None and not grid["hold"]):
+        if grid is None or self._restart_mode != "keep":
             return None
-        return {"key": [grid["crash"], grid["repeats"]],
+        return {"key": [grid["crash"], grid["repeats"]], "ended": self._red is None and not grid["hold"],
                 "cars": [{"entry": p["entry"], "class": self.class_of(p["entry"]), "delay_s": p["delay_s"],
                           "sent": grid["sent"].get(p["entry"])} for p in self.restart_places()]}
 
