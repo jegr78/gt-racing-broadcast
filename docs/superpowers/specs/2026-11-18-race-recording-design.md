@@ -91,9 +91,9 @@ the leader.
 - A suspicion arises when an entry's active car has sent no sample for `NO_DATA_S`
   (5 s, the existing "No data" threshold). Its time is the receive time of the last
   sample, not the moment the 5 s ran out.
-- No suspicion for a car standing in the box while its team's driver change runs, and
-  none while a red flag holds. A car that goes quiet on track always raises one, during a
-  driver change too.
+- No suspicion for a car whose last data showed it standing in its box, and none while
+  a red flag holds. A car that goes quiet on track always raises one, during a driver
+  change too.
 - Lifecycle: `suspected` → `confirmed` or `dismissed` by Race Control or the Director,
   each with the person's identity. If data returns before anyone decided, the event shows
   `dropout, N s` and can still be confirmed.

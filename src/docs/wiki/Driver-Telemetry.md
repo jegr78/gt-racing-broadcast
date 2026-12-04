@@ -504,7 +504,8 @@ the lobby the first team changed into as `Lobby lap 7 / 14`. The final lobby is 
 whose number equals the Schedule's stint row count. The race finishes by its count, on
 GT7's counter, from the cars of the teams that changed into it; an empty last row falls
 back to the event setting. A changed count applies at once. Each team's lobby survives
-a relay restart and a race reset. In a single lobby the desk keeps its own lap count field.
+a relay restart and a red flag restart. Race start and a race reset put every team back
+in lobby 1. In a single lobby the desk keeps its own lap count field.
 The final lobby's flag follows the road, as in GT7: the first of its cars to complete
 the count takes it, or after **Final lap** the leader on the road at its next crossing,
 even when another car leads in race distance. A car behind that crosses onto the
@@ -1091,7 +1092,7 @@ The relay records the live race for Race Control to review after the fact.
   fastest-lap save; the desk warns when samples were dropped.
 - **Disconnect events** open while the recording runs, when a car with a distance sends
   no data for five seconds. The event is dated by the car's last packet. There is none for
-  a car in the box while its team changes drivers, none under a red flag, none for a car
+  a car whose last data showed it standing in its box, none under a red flag, none for a car
   still waiting for its red flag restart and none for a car that took the flag.
   States: **suspected**, **dropout** (data came back), **confirmed** and **dismissed**.
   A race reset ends every silence still open: its event stays in the list, marked
