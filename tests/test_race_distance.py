@@ -5984,6 +5984,93 @@ def t_an_estimated_car_never_lifts_the_keep_anchors():
         f"keep anchors at the grid leader's distance, never an estimated row's: {anchors} {rows}"
 
 
+def _change_field():
+    """A 100 m ahead of B, B 100 m ahead of C, all at 50 m/s, multi-lobby; NEXT at the end."""
+    race = rd.Race(TRACE, formation=False, multi_lobby=True)
+    cars = [Car(race, "A", "a1", L - 15), Car(race, "B", "b1", L - 115), Car(race, "C", "c1", L - 215)]
+    t = _drive(race, cars, [50, 50, 50], 0.0, 60)
+    race.open_change_window(t)
+    return race, cars, t
+
+
+def t_the_change_reference_is_when_the_class_leader_began_standing_in_its_box():
+    race, (a, b, c), t = _change_field()
+    assert race.change_go(t)["refs"] == {}, "nobody stands yet"
+    a.box = True
+    stop = t
+    t = _drive(race, [a, b, c], [None, 50, 50], t, 3)
+    refs = race.change_go(t)["refs"]
+    assert set(refs) == {""} and abs(refs[""] - stop) < 0.2, f"A stood from its first standing sample: {refs}, {stop}"
+    new = Car(race, "A", "a2", L - 15)
+    new.box = True
+    t = _drive(race, [a, new, b, c], [None, None, 50, 50], t, 3)
+    new.box = False
+    t = _drive(race, [a, new, b, c], [None, 40, 50, 50], t, 3)
+    out = race.change_go(t)["out"]
+    assert t - 3.5 < out["A"] < t - 2.5 and "B" not in out, f"A's next car left its box on lap 0: {out}, {t}"
+
+
+def t_a_car_behind_stopping_first_is_no_reference_and_one_passing_the_standing_leader_takes_none():
+    race, (a, b, c), t = _change_field()
+    b.box = True
+    t = _drive(race, [a, b, c], [50, None, 50], t, 3)
+    assert race.change_go(t)["refs"] == {}, "A still races ahead of B"
+    a.box = True
+    stop = t
+    t = _drive(race, [a, b, c], [None, None, 50], t, 6)          # C drives past where A stands
+    refs = race.change_go(t)["refs"]
+    assert abs(refs[""] - stop) < 0.2, f"A was the leader when it stopped: {refs}, {stop}"
+
+
+def t_each_class_has_its_own_change_reference_and_a_skipped_leader_gives_none():
+    race, (a, b, c), t = _change_field()
+    race.set_classes({"A": "GT3", "B": "GT4", "C": "GT4"})
+    b.box = True
+    stop = t
+    t = _drive(race, [a, b, c], [50, None, 50], t, 3)
+    assert set(race.change_go(t)["refs"]) == {"GT4"} and abs(race.change_go(t)["refs"]["GT4"] - stop) < 0.2
+    assert race.change_go(t, skip={"B"})["refs"] == {}, "a car with its own countdown is no reference"
+
+
+def t_the_change_reference_needs_no_stint_switch_and_lasts_while_the_leader_stands():
+    race, (a, b, c), t = _change_field()
+    race._window_until = None                                  # NEXT is the broadcast's alone
+    a.box = True
+    stop = t
+    t = _drive(race, [a, b, c], [None, 50, 50], t, 6)          # B and C pass where A stands
+    assert abs(race.change_go(t)["refs"][""] - stop) < 0.2, "A stands: it is the reference from its stop"
+    a.box = False
+    t = _drive(race, [a, b, c], [40, 50, 50], t, 2)
+    assert race.change_go(t)["refs"] == {}, "nobody stands any more"
+    race.red_flag(t, "keep")
+    b.box = True
+    t = _drive(race, [a, b, c], [50, None, 50], t, 3)
+    assert race.change_go(t)["refs"] == {}, "under the red flag the restart counts down"
+
+def t_the_restart_go_lists_the_held_cars_through_the_hold_only_under_keep():
+    race, cars, _t0, t = _held()
+    go = race.restart_go()
+    assert go["key"] == [1, 0] and [c["entry"] for c in go["cars"]] == ["A", "B", "C"], go
+    assert all(c["sent"] is None and c["class"] == "" for c in go["cars"]), go
+    assert _near(go["cars"][1]["delay_s"], 2.0, 0.2), go
+    race.release(t)
+    t = _out(race, cars, t, 2, cars[0])
+    go = race.restart_go()
+    assert go is not None and go["cars"][0]["sent"] is not None and go["cars"][1]["sent"] is None, go
+    _out(race, cars, t, 2, cars[1], cars[2])
+    go = race.restart_go()
+    assert go["ended"] and all(c["sent"] is not None for c in go["cars"]), \
+        f"the hold ended with the last exit, which the countdowns still see: {go}"
+    race, *_ = _held("neutralise")
+    assert race.restart_go() is None, "Release together runs no countdown"
+
+
+def t_the_same_restart_again_is_a_new_run_of_the_restart_go():
+    race, cars, _t0, t = _held()
+    t = _out(race, cars, t, 2, cars[0])
+    race.red_flag(t, "keep", crash="repeat")
+    assert race.restart_go()["key"] == [1, 1] and race.restart_go()["cars"][0]["sent"] is None
+
 if __name__ == "__main__":
     for name, fn in sorted(globals().items()):
         if name.startswith("t_") and callable(fn):

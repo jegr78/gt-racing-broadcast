@@ -965,6 +965,24 @@ class RaceControlRole(LiveColumn, Surface):
         self.choose(self.sel("select", label=DESK["rejoin_entry"]), "Team to rejoin", value=args.get("entry"))
         return self._press(DESK["rejoin"], "/drivers/race/rejoin", "Rejoin marked")
 
+    def act_go_time(self, args):
+        """Enter a car's GO countdown seconds in the GO countdowns window, opened from the
+        Corrections area when it is closed or minimised."""
+        self.area("corrections")
+        if not self.count(self.sel("go_window")):
+            self.click(self.sel("button", label=DESK["go_open"]), "GO countdowns")
+        self.choose(self.sel("select", label=DESK["go_entry"]), "Car to count down", value=args.get("entry"))
+        self.fill(self.sel("input", label=DESK["go_seconds"]), args.get("seconds", ""), "Seconds")
+        return self._press(DESK["go_set"], "/drivers/race/go-time", "Countdown time set")
+
+    def act_go_minimize(self, args):
+        """Minimise the open GO countdowns window, so it stops covering the desk."""
+        if not self.count(self.sel("go_window")):
+            raise StepError("the GO countdowns window is not open")
+        self.click(self.sel("button", label=DESK["go_minimize"]), "Minimize")
+        self.until(lambda: not self.count(self.sel("go_window")), "the GO countdowns window minimised")
+        return {"minimised": True}
+
     def act_confirm_dc(self, args):
         """Confirm the open disconnect event of `entry` in the Race area's events list."""
         entry = str(args.get("entry", ""))

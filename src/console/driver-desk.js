@@ -60,6 +60,27 @@
     ".dd button.go{border-color:#3ecf6e;color:#3ecf6e}",
     ".dd button.go.armed{border-color:#ff4d5e;color:#fff}",
     ".dd [hidden]{display:none!important}",
+    // The GO countdowns' window over the desk (#1436).
+    ".dd.ddgo{position:fixed;right:12px;bottom:12px;z-index:60;width:min(540px,calc(100vw - 24px));max-height:70vh;",
+    "overflow:auto;gap:8px;background:var(--panel,#14171c);border:2px solid #ffb454;border-radius:10px;",
+    "box-shadow:0 8px 30px rgba(0,0,0,.55)}",
+    ".dd.ddgo[hidden]{display:none!important}",
+    ".ddgo.min{max-height:none;overflow:visible}.ddgo.min .gobody{display:none}",
+    ".ddgo .gohead{display:flex;align-items:center;gap:8px}.ddgo .gohead strong{flex:1 1 auto;color:#ffb454;font-size:14px}",
+    ".ddgo .gobody{display:flex;flex-direction:column;gap:8px}",
+    ".ddgo td.t{font-family:var(--mono,ui-monospace,monospace);font-size:28px;font-weight:700;text-align:right;",
+    "white-space:nowrap;min-width:3.6em}.ddgo td.t small{display:block;font-size:11px;font-weight:400;color:var(--muted,#9aa0a6)}",
+    ".ddgo tr.last td.t{color:#ffb454}.ddgo tr.go td.t{color:#3ecf6e;animation:ddgoflash .5s steps(2) infinite}",
+    ".ddgo tr.early td.t{color:#ff4d5e;font-size:16px}.ddgo tr.done td.t,.ddgo tr.wait td.t{color:var(--muted,#9aa0a6)}",
+    ".ddgo tr.done td.t{font-size:16px}.ddgo td.act .row{gap:4px;justify-content:flex-end;flex-wrap:nowrap}",
+    ".ddgo input[type=number]{width:6.5em}",
+    ".ddgo td.act{width:1%;white-space:nowrap}.ddgo button{white-space:nowrap}.ddgo td.t small{white-space:normal}",
+    "@keyframes ddgoflash{50%{opacity:.25}}",
+    ".dd.ddgo{box-sizing:border-box}",
+    "@media (max-width:600px){.ddgo table,.ddgo tbody{display:block}.ddgo tr{display:grid;",
+    "grid-template-columns:minmax(0,1fr) auto;border-bottom:1px solid var(--edge,#2a2f37)}.ddgo td{border-bottom:0}",
+    ".ddgo td.act{grid-column:1 / -1;width:auto;white-space:normal}",
+    ".ddgo td.act .row{justify-content:flex-start;display:inline-flex;flex-wrap:wrap}}",
     ".dd select{width:auto;max-width:100%}",
     ".dd .send select{width:100%;min-width:0}",
     ".dd a.btn{background:var(--panel-2,#1b1f25);color:var(--ink,#e8eaed);border:1px solid var(--edge,#2a2f37);",
@@ -119,7 +140,8 @@
                  race_start_unlock: "Race start unlocked",
                  red_flag: "RED FLAG", restart_mode: "restart mode", release: "restart released",
                  red_flag_question: "RED FLAG (new crash or same restart?)", restart_point: "restart point",
-                 restart_order: "restart order",
+                 restart_order: "restart order", go_time: "GO countdown time", go_start: "GO countdown started",
+                 go_given: "GO given", go_out: "box exit ending a GO countdown",
                  rejoin: "rejoin", change: "change override", settings: "settings",
                  reassign: "reassign", disconnect: "disconnect", red_flag_cover_down: "cover down",
                  fastest: "fastest lap", quali: "qualifying time", quali_lap: "qualifying lap", compound: "tyre compound",
@@ -198,6 +220,42 @@
             lap: !!e.lapped};
   }
   // The note over the qualifying table, with why the qualifying result is not saved.
+  // GO countdowns (#1436): the seconds left `elapsed` seconds after the poll that gave the row.
+  function goLeft(row, elapsed) {
+    return row.state === "running" && typeof row.left_s === "number" ? row.left_s - elapsed : null;
+  }
+  var GO_LAST_S = 10;   // the last seconds before the GO are coloured
+  // The big time of a row and its phase: wait, run, last, go, early, done.
+  function goShow(row, left) {
+    if (row.state === "out") return {text: row.early ? "Out early" : "Out", phase: row.early ? "early" : "done", sub: ""};
+    if (row.state === "given") return {text: "GO given", phase: "done", sub: ""};
+    if (left === null) {
+      return {text: typeof row.seconds === "number" ? secs(row.seconds) : "--", phase: "wait",
+              sub: row.state === "running" ? "enter a time" : "waits for the reference"};
+    }
+    if (left <= 0) return {text: "GO", phase: "go", sub: "+" + secs(-left)};
+    return {text: secs(left), phase: left <= GO_LAST_S ? "last" : "run", sub: "of " + secs(row.seconds)};
+  }
+  function goKey(row) { return row.kind + "\u0000" + row.entry; }
+  // The countdowns still to run; a key the window has not seen opens it again.
+  function goActive(rows) {
+    var out = {};
+    rows.forEach(function (r) { if (r.state === "pending" || r.state === "running") out[goKey(r)] = true; });
+    return out;
+  }
+  function goFresh(active, before) {
+    return Object.keys(active).some(function (k) { return !before[k]; });
+  }
+  // The help beside the rejoin form: the car's last gap to its class leader, else to the leader.
+  function goGapHelp(row) {
+    if (!row) return "";
+    var gap = typeof row.class_gap_time_s === "number" ? row.class_gap_time_s : row.gap_time_s;
+    return typeof gap === "number" ? "Last gap " + secs(gap) + " s" +
+      (typeof row.class_gap_time_s === "number" && row["class"] ? " to the " + row["class"] + " leader" : "") +
+      "; Show standings in Events gives it at the DC." : "Show standings in Events gives its gap at the DC.";
+  }
+  var GO_SOUND_KEY = "racecast.desk.goSound";
+
   function qualiRaceNote(r) {
     var note = "Qualifying: the times are under Qualifying.";
     if (r.quali_result_unsaved === "no_layout") note += " Qualifying result not saved: pick the track layout to save it.";
@@ -1112,6 +1170,145 @@
     });
     multiRow.append(rejoinEntry, rejoinOn, rejoinOff, changeSel, changeBtn);
 
+    // -- GO countdowns (#1436): a window over the desk ----------------------------------
+    var go = {rows: [], at: 0, open: false, min: false, auto: false, active: {}, left: {}, els: {}, race: null};
+    var goList = el("tbody");
+    var goEmpty = el("tr", {}, [el("td", {colspan: "3", cls: "muted",
+      text: "No countdown. Under a staggered restart every held car gets one; for a rejoin enter a time below."})]);
+    var goClasses = el("div", {cls: "row"});
+    var goEntry = el("select", {"aria-label": "Car to count down"});
+    var goSec = el("input", {type: "number", min: "0", step: "0.1", placeholder: "seconds",
+                             "aria-label": "Seconds after the reference"});
+    var goHelp = el("div", {cls: "muted"});
+    goEntry.addEventListener("change", function () { goHelp.textContent = goGapHelp(goRaceRow(goEntry.value)); });
+    var goSet = button("Set time", "", null, async function () {
+      var n = parseFloat(goSec.value);
+      if (!isFinite(n) || n < 0) return say("Seconds as a number, 0 or more", true);
+      if (await act("/drivers/race/go-time", {entry: goEntry.value, seconds: n}, "Countdown time set")) goSec.value = "";
+    });
+    var goSound = el("input", {type: "checkbox", "aria-label": "Sound for the last 5 seconds and the GO"});
+    try { goSound.checked = localStorage.getItem(GO_SOUND_KEY) === "1"; } catch (e) { goSound.checked = false; }
+    goSound.addEventListener("change", function () {
+      try { localStorage.setItem(GO_SOUND_KEY, goSound.checked ? "1" : "0"); } catch (e) { /* private mode */ }
+      if (goSound.checked) wakeAudio();
+    });
+    var goMinBtn = button("Minimize", "", null, function () {
+      if (Object.keys(go.active).length) go.min = !go.min; else go.open = false;
+      goLayout();
+    });
+    var goBody = el("div", {cls: "gobody"}, [
+      el("div", {cls: "tbl"}, [el("table", {}, [goList])]), goClasses,
+      el("h3", {text: "Rejoin time"}), el("div", {cls: "row"}, [goEntry, goSec, goSet]), goHelp]);
+    var goBox = el("div", {cls: "dd ddgo", role: "dialog", "aria-label": "GO countdowns", hidden: ""}, [
+      el("div", {cls: "gohead"}, [el("strong", {text: "GO countdowns"}),
+        el("label", {cls: "check"}, [goSound, el("span", {cls: "muted", text: "Sound"})]), goMinBtn]), goBody]);
+    goBox.addEventListener("pointerdown", function () { part = "live"; }, true);
+    goBox.addEventListener("click", function () { if (goSound.checked && !audio) wakeAudio(); });
+    document.body.appendChild(goBox);
+    var goOpenBtn = button("GO countdowns", "", null, function () {
+      go.open = true; go.min = go.auto = false; goLayout();
+    });
+    function goRaceRow(entry) {
+      return ((go.race && go.race.entries) || []).filter(function (e) { return e.entry === entry; })[0] || null;
+    }
+    function goLayout() {
+      goBox.hidden = !go.open;
+      goBox.classList.toggle("min", go.min);
+      goMinBtn.textContent = !Object.keys(go.active).length ? "Close" : go.min ? "Open" : "Minimize";
+    }
+    function goTone(freq, dur) {
+      if (!goSound.checked || !audio) return;
+      try {
+        var o = audio.createOscillator(), g = audio.createGain(), t0 = audio.currentTime;
+        o.frequency.value = freq;
+        g.gain.setValueAtTime(0.25, t0);
+        g.gain.exponentialRampToValueAtTime(0.001, t0 + dur);
+        o.connect(g); g.connect(audio.destination);
+        o.start(t0); o.stop(t0 + dur);
+      } catch (e) { /* no audio device */ }
+    }
+    function goRowEls(row) {
+      var key = goKey(row);
+      if (go.els[key]) return go.els[key];
+      var name = el("div"), info = el("div", {cls: "muted"}), time = el("td", {cls: "t"});
+      var sec = el("input", {type: "number", min: "0", step: "0.1", "aria-label": "Seconds for " + row.entry});
+      var set = button("Set", "", null, function () {
+        var n = parseFloat(sec.value);
+        if (!isFinite(n) || n < 0) return say("Seconds as a number, 0 or more", true);
+        act("/drivers/race/go-time", {entry: row.entry, seconds: n}, "Countdown time set");
+      });
+      var clear = button(row.kind === "restart" ? "Grid time" : "Remove", "", null, function () {
+        act("/drivers/race/go-time", {entry: row.entry, seconds: null},
+            row.kind === "restart" ? "Back to the grid's delay" : "Countdown removed");
+      });
+      var start = button("Start now", "", null, function () {
+        act("/drivers/race/go-start", {entry: row.entry}, "Countdown started");
+      });
+      var given = button("GO given", "go", null, function () {
+        act("/drivers/race/go-given", {entry: row.entry}, "GO given: " + row.entry);
+      });
+      var tr = el("tr", {}, [el("td", {}, [name, info]), time,
+        el("td", {cls: "act"}, [el("div", {cls: "row"}, [sec, set]), el("div", {cls: "row"}, [clear, start, given])])]);
+      return go.els[key] = {tr: tr, name: name, info: info, time: time, sec: sec, set: set, clear: clear, start: start,
+                            given: given};
+    }
+    function renderGo(r) {
+      go.race = r;
+      go.rows = (r.go && r.go.rows) || [];
+      go.at = performance.now();
+      var active = goActive(go.rows);
+      if (goFresh(active, go.active)) { go.open = true; go.min = false; go.auto = true; }
+      if (go.auto && !go.rows.length) go.open = go.auto = false;   // it opened itself: it closes with its last row
+      go.active = active;
+      var keys = {};
+      var trs = go.rows.map(function (row) {
+        var e = goRowEls(row);
+        keys[goKey(row)] = true;
+        e.row = row;
+        e.name.textContent = row.entry;
+        var bits = [row["class"], row.kind === "restart" ? "restart" : "rejoin"];
+        if (row.kind === "restart" && row.edited && typeof row.prefill === "number") bits.push("grid " + secs(row.prefill) + " s");
+        e.info.textContent = bits.filter(Boolean).join(" · ");
+        var live = row.state === "pending" || row.state === "running";
+        e.sec.hidden = e.set.hidden = !live;
+        if (document.activeElement !== e.sec) e.sec.value = typeof row.seconds === "number" ? row.seconds : "";
+        e.clear.hidden = !live || (row.kind === "restart" && !row.edited);
+        e.start.hidden = row.state !== "pending";
+        e.given.hidden = !live;
+        return e.tr;
+      });
+      Object.keys(go.els).forEach(function (k) { if (!keys[k]) delete go.els[k]; });
+      placeRows(goList, trs.length ? trs : [goEmpty]);
+      var waiting = {};
+      go.rows.forEach(function (row) { if (row.state === "pending") waiting[row["class"]] = true; });
+      goClasses.replaceChildren.apply(goClasses, Object.keys(waiting).sort().map(function (cls) {
+        return button(cls ? "Start " + cls + " now" : "Start all now", "warn", null, function () {
+          act("/drivers/race/go-start", {"class": cls}, "Countdowns started");
+        });
+      }));
+      keepSelect(goEntry, (r.entries || []).map(function (e) { return [e.entry, e.entry]; }));
+      goHelp.textContent = goGapHelp(goRaceRow(goEntry.value));
+      goLayout();
+      goTick();
+    }
+    function goTick() {
+      var elapsed = (performance.now() - go.at) / 1000;
+      Object.keys(go.els).forEach(function (k) {
+        var e = go.els[k], row = e.row;
+        if (!row) return;
+        var left = goLeft(row, elapsed), show = goShow(row, left);
+        e.time.replaceChildren(document.createTextNode(show.text), el("small", {text: show.sub}));
+        e.tr.className = show.phase;
+        var before = go.left[k];
+        if (typeof left === "number" && typeof before === "number" && left < before) {
+          if (left > 0 && left <= 5 && Math.ceil(left) !== Math.ceil(before)) goTone(660, 0.12);
+          if (before > 0 && left <= 0) goTone(990, 0.6);
+        }
+        go.left[k] = left;
+      });
+    }
+    setInterval(goTick, 100);
+
     // -- dashboard: on air, delay, fastest lap, qualifying ---------------------------
     var onAir = button("Show dashboard", "", null, function () {
       var show = onAir.dataset.on !== "1";
@@ -1345,6 +1542,8 @@
       corrections: [el("h3", {text: "Retirement"}),
         el("div", {cls: "row"}, [retEntry, retOn, retOff]),
         multiRow,
+        el("h3", {text: "GO countdowns"}),
+        el("div", {cls: "row"}, [goOpenBtn]),
         el("h3", {text: "Estimate"}),
         el("div", {cls: "row"}, [estEntry, estSide, estRef, estSec, estSet, estClear]),
         estList,
@@ -1630,6 +1829,7 @@
       var r = await raceCall;
       markStale(!!r);
       if (r) renderRace(r);
+      if (r) renderGo(r);
       if (r && map) map.sync(r.track || null).then(function () { map.draw(mapCars(r), {byPlace: r.mode === "qualifying"}); });
       // Under the red flag the map hides: the lobby is down and its dots would only stand.
       if (r && mapSvg) (mapSvg.closest(".mapcard") || mapSvg).style.display = r.red_flag ? "none" : "";

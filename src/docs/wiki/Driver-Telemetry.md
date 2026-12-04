@@ -1000,6 +1000,32 @@ then say "quota nearly used: viewers stay on Funnel". Only the next UTC day lift
   switch was pressed, so its later departure from the box becomes its deficit. A rejoin
   car that leaves the box while the leader is still on track starts from the leader's
   distance at that moment.
+- **GO countdowns.** A window over the Race Control desk and the Director Panel counts
+  down, per car, the seconds until Race Control gives its driver the GO. It is display
+  only: it moves no car, distance or gap. Both desks share it, act without a step-up,
+  and every change lands in the audit log with the person.
+  - Under **Staggered release** every held car gets a row from RED FLAG, prefilled with
+    its delay after its class's first car in the restart order and editable per car
+    (**Grid time** goes back to that delay). The box exit of the class's first car
+    starts the class. The rows end with the hold, after Restart released. Release
+    together runs no countdown.
+  - For a **rejoin** Race Control enters the seconds for a car under **Rejoin time**,
+    usually shortly before the driver change; the help beside it shows the car's last
+    gap. The row starts when its class leader's car stands in its box and ends when a
+    car of the team leaves a box in a fresh lobby. NEXT plays no part: it switches the
+    commentary feeds only. A red flag during a stint is the restart case: the DC car
+    gets a restart row, and Race Control types its rejoin time over the prefill.
+  - The class leader is the car standing in its box that no other car of its class
+    was ahead of when it stopped. A car with its own rejoin row, a quiet car and a
+    retired one do not count.
+  - **Start now** starts one car or a whole class by hand. A row ends at its car's box
+    exit (marked **Out early** when it left more than a second before zero) or when
+    Race Control presses **GO given**. The window opens by itself for a new row and can
+    be minimised; the last ten seconds turn amber and GO flashes at zero. **Sound**
+    beeps in the last five seconds and at GO, per browser, off by default. A relay
+    restart keeps every row; a race reset and a new event clear them.
+
+  ![GO countdowns window: four held cars of a staggered restart with their grid delays, waiting for the first car's box exit, with Start all now and the Rejoin time form](images/console-go-countdowns.png)
 - **Corrections** add or remove metres and pit stops per entry, always with a reason.
   A **change override** makes a team's other sender the active one at once.
 - **Estimate** keeps a car without data in the order: pick the quiet entry, **behind**

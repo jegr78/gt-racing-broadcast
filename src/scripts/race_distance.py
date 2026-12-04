@@ -875,6 +875,49 @@ class Race:
                         "estimated": n in self._grid.get("unpicked", ())})
         return out
 
+    def restart_go(self):
+        """The GO countdowns' view of a staggered restart (#1436), from RED FLAG to the end
+        of the hold: the crash and its run, and the held cars in the restart order with
+        their class, delay and box exit. After the hold `ended`, so the exit that ended it
+        still counts. None without a staggered restart's grid."""
+        grid = self._grid
+        if grid is None or self._restart_mode != "keep":
+            return None
+        return {"key": [grid["crash"], grid["repeats"]], "ended": self._red is None and not grid["hold"],
+                "cars": [{"entry": p["entry"], "class": self.class_of(p["entry"]), "delay_s": p["delay_s"],
+                          "sent": grid["sent"].get(p["entry"])} for p in self.restart_places()]}
+
+    def change_go(self, now, skip=()):
+        """The GO countdowns' view of a driver change (#1436), apart from the stint switch:
+        per class, while its leader's car stands in its box, when it began standing; per
+        entry, the newest box exit of its cars on a fresh lobby counter. The leader is the
+        standing car no other car of its class was ahead of when it stopped; `skip`, quiet
+        and retired cars do not count, and nothing stands under a red flag."""
+        out = {}
+        for c in self._cars.values():
+            if c.entry is not None and c.box_exit is not None and c.box_exit[1] <= MAX_CHANGE_LAP:
+                out[c.entry] = max(out.get(c.entry, c.box_exit[0]), c.box_exit[0])
+        if self._red is not None:
+            return {"refs": {}, "out": out}
+        live = [e for e in self._entries.values() if e.entry not in skip and not self._out(e)
+                and e.distance is not None and not self._estimated(e)]
+        refs = {}
+        for ent in live:
+            car = self._cars.get(ent.active)
+            stop = car.box_since if car is not None and car.in_box else None
+            d = None if stop is None else self._distance_at(ent, stop)
+            if d is None:
+                continue
+            cls = self.class_of(ent.entry)
+            ahead = False
+            for o in live:
+                if o is not ent and self.class_of(o.entry) == cls and not self._quiet(o, now):
+                    at = self._distance_at(o, stop)
+                    ahead = ahead or (at is not None and at + o.adjust > d + ent.adjust)
+            if not ahead and (cls not in refs or stop < refs[cls]):
+                refs[cls] = stop
+        return {"refs": refs, "out": out}
+
     def crash_state(self, wall_offset):
         """The crash for a relay restart: the red flag, the grid and the held cars, every
         time as race clock plus `wall_offset`; None without a grid."""
