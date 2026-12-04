@@ -1199,9 +1199,9 @@ def desk():
     return role, page, ctx
 
 
-def desk_button(page, label, route, says, cls="msg", armed=True):
+def desk_button(page, label, route, says, cls="msg", armed=True, selector=None):
     """A desk button; an armed one acts on its second click only."""
-    key = f'.dd button[data-label="{label}"]'
+    key = selector or f'.dd button[data-label="{label}"]'
     el = page.add(key, text=label)
 
     def click():
@@ -1329,8 +1329,11 @@ def t_race_control_enters_a_go_time_and_opens_the_window_only_when_it_is_closed(
     page.add('.dd button[data-label="GO countdowns"]')
     page.add('.dd select[aria-label="Car to count down"]', options=["A #1", "B #2"])
     page.add('.dd input[aria-label="Seconds after the reference"]')
-    desk_button(page, "Set time", "/drivers/race/go-time", "Countdown time set", armed=False)
+    page.add('.dd button[data-label="Set time"]', visible=False)
+    desk_button(page, "Set time", "/drivers/race/go-time", "Countdown time set", armed=False,
+                selector='.ddgo button[data-label="Set time"]')
     assert role.do("go_time", {"entry": "B #2", "seconds": 42}) == {"status": "Countdown time set"}
+    assert page.clicks[-1] == '.ddgo button[data-label="Set time"]', "the window's Set time, not the Qualifying one"
     assert page.els['.dd select[aria-label="Car to count down"]'].value == "B #2"
     assert page.els['.dd input[aria-label="Seconds after the reference"]'].value == "42"
     assert '.dd button[data-label="GO countdowns"]' in page.clicks, "a closed window is opened first"
@@ -1339,7 +1342,7 @@ def t_race_control_enters_a_go_time_and_opens_the_window_only_when_it_is_closed(
     role.do("go_time", {"entry": "A #1", "seconds": 5})
     assert '.dd button[data-label="GO countdowns"]' not in page.clicks, "an open window stays as it is"
     window = page.els[".ddgo:not([hidden]):not(.min)"]
-    page.add('.dd button[data-label="Minimize"]', on_click=lambda: setattr(window, "count", 0))
+    page.add('.ddgo button[data-label="Minimize"]', on_click=lambda: setattr(window, "count", 0))
     assert role.do("go_minimize", {}) == {"minimised": True}
     fails(lambda: role.do("go_minimize", {}), "not open")
 
