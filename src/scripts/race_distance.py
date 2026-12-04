@@ -578,7 +578,7 @@ class Race:
         """A row for a roster entry the race has not seen, with its preset corrections."""
         ent = _Entry(entry, None)
         ent.adjust, ent.pit_adjust, ent.rejoin = self._preset.get(entry, [0.0, 0, False])
-        ent.lobby = self._restored.get(entry, self._lobby)
+        ent.lobby = self._restored.get(entry, 1)
         return ent
 
     @property
@@ -598,15 +598,20 @@ class Race:
                                        + list(self._parked.values())})
 
     def restore_lobbies(self, doc):
-        """Take back `lobbies()` in a rebuilt race: each team keeps its lobby, a team seen
-        later races in the field lobby. A malformed doc restores nothing."""
+        """Take back `lobbies()` in a rebuilt race: each team keeps its lobby, capped at
+        the stint count, a team seen later starts in lobby 1. A malformed doc restores
+        nothing."""
         if not isinstance(doc, dict) or not all(
                 isinstance(n, str) and n and type(k) is int and 1 <= k <= MAX_LOBBY for n, k in doc.items()):
             return
-        self._restored = dict(doc)
-        self._lobby = max(doc.values(), default=1)
+        self._restored = {n: self._capped(k) for n, k in doc.items()}
+        self._lobby = max(self._restored.values(), default=1)
         for ent in list(self._entries.values()) + list(self._parked.values()):
-            ent.lobby = self._restored.get(ent.entry, self._lobby)
+            ent.lobby = self._restored.get(ent.entry, 1)
+
+    def _capped(self, lobby):
+        """`lobby`, never past the stint count, so no team's changes pass the final lobby."""
+        return lobby if self._stints is None else min(lobby, self._stints)
 
     def take_lobbies_changed(self):
         """True once after a team changed lobby, so the service can keep `lobbies()`."""
@@ -1163,7 +1168,7 @@ class Race:
         else:
             ent = self._entries[entry] = _Entry(entry, None)
             ent.adjust, ent.pit_adjust, ent.rejoin = self._preset.pop(entry, [0.0, 0, False])
-            ent.lobby = self._restored.get(entry, self._lobby)
+            ent.lobby = self._restored.get(entry, 1)
         return ent
 
     def clear_estimate(self, entry):
@@ -1664,7 +1669,7 @@ class Race:
         """A team's driver change from its own cars: its active car standing in the box,
         then another of its cars, or the same one after its counter dropped, leaving its
         box on a fresh lobby counter."""
-        lobby = max(ent.lobby + 1, self._lobby)
+        lobby = self._capped(ent.lobby + 1)
         anchor = self._rejoin_anchor(ent, lobby) if ent.rejoin and car.left_box \
             and car.lap <= MAX_CHANGE_LAP else None
         if anchor is not None:
@@ -1776,7 +1781,7 @@ class Race:
         if stood is None or ent.pit_at is None or abs(stood - ent.pit_at) > PIT_ROW_M:
             ent.pit_stops += 1
         ent.pit_at = ent.distance
-        ent.lobby = ent.lobby + 1 if lobby is None else lobby
+        ent.lobby = self._capped(ent.lobby + 1 if lobby is None else lobby)
         ent.ends[ent.lobby] = ent.distance + ent.adjust
         ent.stall = None if ent.change_stop is None else (ent.change_stop, out)
         ent.change_anchor = ent.change_stop = ent.halted = None

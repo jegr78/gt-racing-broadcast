@@ -6286,13 +6286,44 @@ def t_the_field_lobby_and_each_teams_lobby_survive_a_rebuilt_race():
     c = Car(again, "C", "c1", L - 15)
     a = Car(again, "A", "a2", L - 15)
     _drive(again, [a, c], [50, 50], 0.0, 5)
-    assert again._entries["A"].lobby == 2 and again._entries["C"].lobby == 2, \
-        "a team seen after the restore races in the field lobby"
+    assert again._entries["A"].lobby == 2 and again._entries["C"].lobby == 1, \
+        "a team seen after the restore starts in lobby 1, never in another team's"
     assert again._final_car(again._entries["A"]), "lobby 2 of 2 is the final lobby"
     for bad in ({"A": 0}, {"A": True}, {"A": "2"}, {"": 2}, [2], {"A": 10 ** 6}):
         fresh = rd.Race(TRACE, formation=False, multi_lobby=True)
         fresh.restore_lobbies(bad)
         assert fresh.lobby == 1 and fresh.lobbies() == {}, f"{bad!r} restores nothing"
+    capped = rd.Race(TRACE, formation=False, multi_lobby=True)
+    capped.set_stints(3, 5)
+    capped.restore_lobbies({"A": 7, "B": 1})
+    assert capped.lobby == 3 and capped.lobbies() == {"A": 3, "B": 1}, \
+        f"a saved lobby past the stint count is capped: {capped.lobbies()}"
+
+
+def t_a_team_changing_more_often_than_there_are_stints_moves_no_other_team():
+    race = rd.Race(TRACE, formation=False, multi_lobby=True, finish_mode="laps")
+    race.set_stints(2, 2)
+    a, b = Car(race, "A", "a1", L - 15, "Max"), Car(race, "B", "b1", L - 115, "Ann")
+    t = _drive(race, [a, b], [50, 50], 0.0, 60)
+    for _ in range(3):                                  # A's driver stays on, its session restarts each time
+        a.box = True
+        t = _drive(race, [a, b], [None, 50], t, 3)
+        _new_lobby(a, L - 15)
+        t = _drive(race, [a, b], [40, 50], t, 2)
+        a.box = True
+        t = _drive(race, [a, b], [None, 50], t, 3)
+        a.box = False
+        t = _drive(race, [a, b], [40, 50], t, 5)
+    st = race.standings(t)
+    rows = {r["entry"]: r for r in st["entries"]}
+    assert rows["A"]["lobby"] == 2 and st["lobby"] == 2, f"no team passes the stint count: {st['lobby']}, {rows['A']}"
+    assert rows["B"]["lobby"] == 1 and not race._final_car(race._entries["B"]), \
+        f"A's changes leave B in its own lobby, short of the final one: {rows['B']}"
+    assert race._race_count(race._entries["B"], 2) is None and not rows["B"]["finished"], \
+        "B counts no final lobby laps it never changed into"
+    c = Car(race, "C", "c1", L - 215, "Cid")
+    t = _drive(race, [a, b, c], [40, 50, 50], t, 5)
+    assert _row(race, "C", t)["lobby"] == 1, "a team seen late starts in its own first lobby"
 
 
 if __name__ == "__main__":
