@@ -449,13 +449,12 @@ and says so. Changing the layout mid-event starts the race over.
   followed it ends too, so Race Control attaches that car to another one. **Undo DNF** takes
   back a mis-press: the car counts on from its last distance. Under a red flag it
   stays frozen there and restarts with the field.
-- **Pit stops** count every box stop the car drives out of. In an endurance race the
-  driver change at a stint switch counts as one pit stop too: the team's car that
-  leaves the next lobby's box and takes over adds one, whether a new driver takes
-  over, the driver stays on or the team rejoins. A **change override** after a stint
-  switch counts that team's driver change once. A team counts at most one pit stop
-  per stint switch, a box stop inside the change window included. The box exit of
-  a restart lobby after a red flag adds none. The count is an estimate:
+- **Pit stops** count every box stop the car drives out of. In an endurance race each
+  driver change counts as one pit stop too: the team's car that leaves the next lobby's
+  box and takes over adds one, whether a new driver takes over, the driver stays on or
+  the team rejoins. A **change override** to a car on a fresh lap counter counts that
+  change once. A box stop where the old car stood for the change is part of that pit
+  stop. The box exit of a restart lobby after a red flag adds none. The count is an estimate:
   the relay sees a stop as standing off the racing line, so a car beached beside the
   track or stopped there under a red flag counts as a pit stop too. The desks' `Pits`
   column says so on hover; correct a wrong count with the pit stop correction.
@@ -484,13 +483,15 @@ and says so. Changing the layout mid-event starts the race over.
   gap is the time it completed that many laps after the car ahead. A finished car with
   fewer laps than the car it is compared with reads lapped (`+1 L`).
 
-In an endurance race each stint switch on air opens a window for driver changes. When
-the team's car stands in the box and the next driver's car then leaves the box of the
-next lobby, the team continues from where the old car stopped. The next driver may
-leave the box a little before the switch. If it left once the old car stood in the box,
-on lap 1 or 2 of the new lobby, it takes over when the window opens and counts from its
-box exit. A driver who stays on for the next stint does the same with one sender. Lap 1
-of the new lobby before that never counts. Gaps leave out the time the car ahead stood for its change. A lapped
+In an endurance race each team changes drivers on its own cars, whatever the broadcast
+shows: NEXT only switches the commentary feeds. When the team's car stands in the box
+and the next driver's car then leaves the box of the next lobby, on lap 1 or 2 of that
+lobby, the team continues from where the old car stopped and counts from the box exit.
+This works however late a team changes. A next car that left its box before the old car
+stood takes nobody over. A driver who stays on for the next stint does the same with
+one sender. Lap 1 of the new lobby before that never counts. Each team counts its own
+lobby: its first stint runs in lobby 1, and every change moves it one lobby on. The
+first team to change into a lobby begins that lobby for the lobby lap count. Gaps leave out the time the car ahead stood for its change. A lapped
 car's own pit lane shows in its gap until it passes where the car ahead lost the same,
 as at any pit stop. Until both cars have taken over, a car's laps down count from the
 moment the car ahead stopped, so a lapped car driving on to its box while the leader
@@ -499,10 +500,11 @@ waits under a red flag counts its laps down by distance again. Every stint lobby
 its lap count, the `Laps` cell of its row in the [Schedule tab](Sheet-Template#schedule-tab).
 Race Control sees and changes them on the desk under **Race → Stint laps**: the relay
 uses a change at once and writes the cell in the background, and the live column shows
-the lobby on air as `Lobby lap 7 / 14`. The race finishes by the final lobby's count,
-on GT7's counter, from the car that took over after the last stint switch; an empty
-last row falls back to the event setting. A count changed while the final stint is on
-air applies at once. In a single lobby the desk keeps its own lap count field.
+the lobby the first team changed into as `Lobby lap 7 / 14`. The final lobby is the one
+whose number equals the Schedule's stint row count. The race finishes by its count, on
+GT7's counter, from the cars of the teams that changed into it; an empty last row falls
+back to the event setting. A changed count applies at once. Each team's lobby survives
+a relay restart and a race reset. In a single lobby the desk keeps its own lap count field.
 The final lobby's flag follows the road, as in GT7: the first of its cars to complete
 the count takes it, or after **Final lap** the leader on the road at its next crossing,
 even when another car leads in race distance. A car behind that crosses onto the
@@ -1057,7 +1059,7 @@ then say "quota nearly used: viewers stay on Funnel". Only the next UTC day lift
   anew, Race Control approves the new request as usual; the new code then takes the
   team over by itself once the old one has been quiet for more than 5 seconds and its
   car sends from where the team's car can be in the same lobby (on track, its lap
-  counter and spot continuing the old car's). At a stint switch in endurance the team's
+  counter and spot continuing the old car's). At its driver change in endurance the team's
   next driver takes over when leaving the next lobby's box like every other team: from
   the estimate when one is set, else from the team's last known distance, which Race
   Control corrects. Each takeover ends the estimate.
@@ -1089,7 +1091,7 @@ The relay records the live race for Race Control to review after the fact.
   fastest-lap save; the desk warns when samples were dropped.
 - **Disconnect events** open while the recording runs, when a car with a distance sends
   no data for five seconds. The event is dated by the car's last packet. There is none for
-  a car in the box during the driver change window, none under a red flag, none for a car
+  a car in the box while its team changes drivers, none under a red flag, none for a car
   still waiting for its red flag restart and none for a car that took the flag.
   States: **suspected**, **dropout** (data came back), **confirmed** and **dismissed**.
   A race reset ends every silence still open: its event stays in the list, marked
