@@ -1640,6 +1640,11 @@ def t_the_stint_watch_hands_the_same_stints_whatever_row_is_on_air():
     Source.rows = []
     _watch(Relay(), Svc(), lambda: 9, lambda: False)
     assert calls == [], "an unread Schedule hands no stint count"
+    Source.rows = [("u", "A", "S1", 2)]
+    quali = Relay()
+    quali.mode = "qualifying"
+    _watch(quali, Svc(), lambda: 9, lambda: False)
+    assert calls == [], "qualifying hands the race no stints"
 
 
 def t_a_changed_final_lap_count_reaches_the_race_at_once():
@@ -1702,6 +1707,12 @@ def t_race_control_sets_a_stint_lap_count_that_the_race_shows_at_once():
                                    "class_laps": {}, "class_sync": {}}], race["stints"]
         assert race["stint_row"] == 2, "the row on air"
         assert ctl.saves.next_job() == (g.m.LAPS_TARGET, 3, {"laps": "11"}, 1), "the sheet gets the count after"
+        assert (srv.race_svc._stints, srv.race_svc._final_laps) == (2, 11), \
+            "the race gets the last row's count at once, before the next watch tick"
+        srv.relay.mode = "qualifying"
+        st, _t, _h = _post(port, f"/console/race-control/drivers/race/stint-laps?t={rc}", {"row": 3, "laps": 12})
+        assert st == 200 and srv.race_svc._final_laps == 11, "qualifying hands the race no stints"
+        srv.relay.mode = "race"
         st, text, _h = _post(port, f"/console/race-control/drivers/race/stint-laps?t={rc}", {"row": 3, "laps": 0})
         assert st == 400 and "1 to 999" in json.loads(text)["error"], (st, text)
         st, text, _h = _post(port, f"/console/race-control/drivers/race/stint-laps?t={rc}", {"row": 3})

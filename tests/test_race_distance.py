@@ -6300,6 +6300,18 @@ def t_the_field_lobby_and_each_teams_lobby_survive_a_rebuilt_race():
         f"a saved lobby past the stint count is capped: {capped.lobbies()}"
 
 
+def t_after_a_restore_the_lobby_lap_counts_only_the_field_lobbys_cars():
+    race = rd.Race(TRACE, formation=False, multi_lobby=True)
+    race.set_stints(3, None)
+    a, b = Car(race, "A", "a2", L - 15), Car(race, "B", "b1", L - 115)
+    t = _drive(race, [a, b], [30, 60], 0.0, 4 * L / 60)  # B's counter runs laps ahead of A's
+    race.restore_lobbies({"A": 2, "B": 1})
+    t = _drive(race, [a, b], [30, 60], t, 1)
+    st = race.standings(t)
+    assert b.lap() > a.lap(), (a.lap(), b.lap())
+    assert st["lobby"] == 2 and st["lobby_lap"] == a.lap(), \
+        f"lobby 2's lap is A's counter, not B's from lobby 1: {st['lobby_lap']} (A {a.lap()}, B {b.lap()})"
+
 def t_a_team_changing_more_often_than_there_are_stints_moves_no_other_team():
     race = rd.Race(TRACE, formation=False, multi_lobby=True, finish_mode="laps")
     race.set_stints(2, 2)

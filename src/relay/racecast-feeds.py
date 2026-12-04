@@ -16295,12 +16295,12 @@ def make_handler(relay, panel_path=None, hud_source=None, hud_path=None, assets_
                         driver_race_svc.log(who, "stint_laps", row=body["row"], laps=body.get("laps"), **extra)
                         if extra:
                             setup_ctl.schedule_class_laps(body["row"], cls, body.get("laps"))
-                            stints = schedule_stints(sched, driver_race_svc.event_lap_count) \
-                                if relay.mode == "race" else None
-                            if stints is not None:   # the desk sees it at once
-                                driver_race_svc.set_stints(*stints)
                         else:
                             setup_ctl.schedule_laps(body["row"], body.get("laps"))
+                        stints = schedule_stints(sched, driver_race_svc.event_lap_count) \
+                            if relay.mode == "race" else None
+                        if stints is not None:   # the race and the desk see it at once
+                            driver_race_svc.set_stints(*stints)
                         return self._send({"ok": True, "race": driver_race_svc.standings()})
                     if action in actions:
                         try:
