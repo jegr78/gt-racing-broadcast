@@ -430,18 +430,18 @@ def t_decided_silence_is_not_raised_again_while_quiet():
             h.close()
 
 
-def t_a_boxed_car_whose_team_changes_raises_nothing_but_one_on_track_does():
+def t_a_car_quiet_while_standing_in_its_box_raises_nothing_but_one_on_track_does():
     with tempfile.TemporaryDirectory() as d:
         h = _Rec(d)
         try:
-            rows = [_srow("1", quiet_s=9.0, in_box=True, changing=True), _srow("2", quiet_s=9.0, changing=True),
-                    _srow("3", quiet_s=9.0, in_box=True, changing=False)]
+            rows = [_srow("1", quiet_s=9.0, in_box=True, changing=False), _srow("2", quiet_s=9.0, changing=True),
+                    _srow("3", quiet_s=9.0, in_box=True, changing=True)]
             h.rec.observe(_st(rows=rows), {}, 1000.0)
-            assert sorted(e["entry"] for e in _events(h)) == ["2", "3"], \
-                f"only the boxed car of a running change is no disconnect: {_events(h)}"
-            rows[0]["changing"] = False
+            assert [e["entry"] for e in _events(h)] == ["2"], \
+                f"a driver leaving the old lobby after its stop is no disconnect, one quiet on track is: {_events(h)}"
+            rows[0]["in_box"] = False
             h.rec.observe(_st(rows=rows), {}, 1001.0)
-            assert sorted(e["entry"] for e in _events(h)) == ["1", "2", "3"], _events(h)
+            assert sorted(e["entry"] for e in _events(h)) == ["1", "2"], _events(h)
         finally:
             h.close()
 

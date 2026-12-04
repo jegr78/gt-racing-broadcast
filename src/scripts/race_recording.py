@@ -430,7 +430,7 @@ class Recorder:
                     and not row.get("finished") and not row.get("waiting")
                     and row.get("status") != "retired"
                     and (not flagged or row.get("status") == "no_data")
-                    and not (row.get("in_box") and row.get("changing"))):
+                    and not row.get("in_box")):
                 self._suspect(row, quiet, now)
 
     def _red_flag(self, red, now):
