@@ -5,7 +5,7 @@
 # self-check through the invite. Block B races lobby 1 with GT7 positions in the packets,
 # a race reset starts block D, whose three teams change drivers into lobby 2, block F holds
 # a red flag with a restart lobby, and block D's second change goes into lobby 3. The report
-# must find both changes of every team inside the change window with the anchor carried,
+# must find both changes of every team, each into the team's next lobby with the anchor carried,
 # the blocks, the restart lobby's session starts and no lap or distance step. One commentator link on all three
 # Schedule rows makes each stint switch (`/next`) a continuation that needs no feed: the
 # rehearsal measures the telemetry, not the program. Real lobbies, the real spectator slot
@@ -162,7 +162,7 @@ at = "after:box1"
 role = "api"
 do = "get"
 args = { path = "/next" }
-expect = ["race.change_window"]
+expect = ["race.lobby >= 1"]
 timeout = "20s"
 
 [[step]]
@@ -265,7 +265,7 @@ at = "after:box2"
 role = "api"
 do = "get"
 args = { path = "/next" }
-expect = ["race.change_window"]
+expect = ["race.lobby >= 1"]
 timeout = "20s"
 
 [[step]]
@@ -309,7 +309,7 @@ id = "report"
 at = "after:stop_spectator"
 role = "probe"
 do = "report"
-expect = ["result('report').changes == 6", "result('report').anchors_carried == 6", "result('report').changes_in_window == 6", "result('report').windows >= 2", "result('report').probe_senders == 1", "result('report').with_0x84 > 0", "result('report').laps_back == 0", "result('report').blocks == 4", "result('report').session_starts >= 3", "result('report').csv"]
+expect = ["result('report').changes == 6", "result('report').anchors_carried == 6", "result('report').changes_into_lobby == 6", "result('report').lobbies == 2", "result('report').probe_senders == 1", "result('report').with_0x84 > 0", "result('report').laps_back == 0", "result('report').blocks == 4", "result('report').session_starts >= 3", "result('report').csv"]
 timeout = "60s"
 
 [[step]]

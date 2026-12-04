@@ -1450,8 +1450,8 @@ timeout = "4m"
 caption = "The director waits until half the field is in the box"
 focus = ["program", "director"]
 
-# NEXT cuts the program to the stint and opens the relay's change window. A next-lobby car
-# that left on its go signal before it takes over when the window opens.
+# NEXT cuts the program to the stint. The relay changes each team on its own cars, NEXT
+# or not: a next-lobby car takes over when it leaves its box after its old car stood.
 [[step]]
 id = "next2"
 at = "after:half2"
@@ -2116,8 +2116,8 @@ timeout = "4m"
 caption = "The director waits until half the field is in the box"
 focus = ["program", "director"]
 
-# NEXT cuts the program to the stint and opens the relay's change window. A next-lobby car
-# that left on its go signal before it takes over when the window opens.
+# NEXT cuts the program to the stint. The relay changes each team on its own cars, NEXT
+# or not: a next-lobby car takes over when it leaves its box after its old car stood.
 [[step]]
 id = "next3"
 at = "after:half3"

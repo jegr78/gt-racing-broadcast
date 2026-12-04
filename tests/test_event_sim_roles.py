@@ -3037,7 +3037,7 @@ def t_the_full_scenario_splits_on_the_leaders_box_entry_and_each_team_changes_at
                 and "relay.status.feeds[relay.status.handover_next.feed].state == 'serving'" in s.expect]
         assert warm, f"{split.id}: the incoming feed serves before the splitscreen"
         change = [s for s in steps if s.at.ref == nxt.id and s.role == "drivers" and s.do == "change"]
-        assert change, f"the next drivers may leave their box only after {nxt.id}, inside the relay's change window"
+        assert change, f"the next drivers leave their box after {nxt.id}, each once its team's old car stands"
         changed = [s for s in steps if s.at.ref == change[0].id]
         assert changed and "page('drivers').next_waiting == 0" in changed[0].expect and changed[0].timeout == 300, \
             "every team changes at its own box stop, bounded to 5 minutes"
@@ -3307,7 +3307,7 @@ def t_the_probe_rehearsal_changes_drivers_twice_and_asserts_the_report():
     assert any(s.role == "probe" and s.do == "race_reset" for s in loaded.steps), "a block starts with a race reset"
     report = [s for s in loaded.steps if s.role == "probe" and s.do == "report"]
     checks = " ".join(report[0].expect) if report else ""
-    for fact in ("changes == 6", "anchors_carried == 6", "changes_in_window == 6", "probe_senders == 1"):
+    for fact in ("changes == 6", "anchors_carried == 6", "changes_into_lobby == 6", "probe_senders == 1"):
         assert fact in checks, f"the report step asserts {fact}: {checks}"
     with open(path, "rb") as fh:
         raw = tomllib.load(fh)
