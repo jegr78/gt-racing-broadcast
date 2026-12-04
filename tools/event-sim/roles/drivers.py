@@ -326,6 +326,7 @@ class DriversRole(Role):
                     last += UNGAPPED_STEP_S
                     delays[r.get("entry")] = last
         self._do(lambda: self._field().release(delays), "release")
+        return None
 
     def act_drop(self, args):
         entry = self._entry(args.get("entry"))
