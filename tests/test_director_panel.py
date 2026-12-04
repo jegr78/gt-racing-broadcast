@@ -668,6 +668,35 @@ def _run_js(src):
                           encoding="utf-8", errors="replace", check=True, timeout=30).stdout
 
 
+def t_a_parts_poll_in_flight_never_brings_back_live_after_the_final_part_ends():
+    html = _html()
+    funcs = "".join("async " + _func_src(html, n) + "\n}\n" for n in ("partsPoll", "submitPart")) \
+        + _func_src(html, "renderPartControl") + "\n}\n"
+    out = _run_js("""
+const els = {};
+const $ = s => els[s] || (els[s] = {hidden: false, textContent: "", className: "", classList: {contains: () => false},
+                                    value: "END", close() {}});
+let lastStreamActive = null, partsEnabled = false, partsState = null, partModalData = null, partsFinal = false;
+const normIntent = s => s, RC_API = p => p, log = () => {}, obsStatePoll = () => {};
+const live = {enabled: true, action: "end", index: 1, count: 1};
+let answerPoll;
+const fetch = (path) => path.startsWith("/parts/data")
+  ? new Promise(r => { answerPoll = () => r({json: async () => live}); })
+  : Promise.resolve({json: async () => ({ok: true, final: true})});
+""" + funcs + """
+(async () => {
+  const poll = partsPoll();
+  partModalData = {action: "end", index: 1};
+  await submitPart();
+  answerPoll(); await poll;
+  console.log(JSON.stringify([$("#partStatus").textContent, $("#partActionBtn").hidden]));
+})();""")
+    if out is not None:
+        status, hidden = json.loads(out)
+        assert status.startswith("Event ending") and hidden is True, \
+            f"a poll answered after the final Part ended must not show it live again: {status!r}, hidden={hidden}"
+
+
 def t_track_pill_treats_an_empty_candidate_list_as_no_track():
     html = _html()
     out = _run_js(_func_src(html, "trackOf") + "\n}\n" + _func_src(html, "trackLabel") + """
