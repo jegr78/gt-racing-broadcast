@@ -1669,7 +1669,7 @@ class Race:
         """A team's driver change from its own cars: its active car standing in the box,
         then another of its cars, or the same one after its counter dropped, leaving its
         box on a fresh lobby counter."""
-        lobby = self._capped(ent.lobby + 1)
+        lobby = self._capped(max(ent.lobby + 1, self._lobby))   # a rejoin joins the lobby racing now
         anchor = self._rejoin_anchor(ent, lobby) if ent.rejoin and car.left_box \
             and car.lap <= MAX_CHANGE_LAP else None
         if anchor is not None:
@@ -1690,7 +1690,7 @@ class Race:
                     self._changed(ent, t)
             elif car.left_box:
                 ent.change_anchor = ent.change_stop = None   # it drove on: a pit stop, not a change
-                ent.halted = ent.distance + ent.adjust
+                ent.halted = None if ent.distance is None else ent.distance + ent.adjust
             return
         if car.left_box and ent.change_anchor is None and car.lap <= MAX_CHANGE_LAP \
                 and ent.distance is not None and self._quiet(ent, t) \
