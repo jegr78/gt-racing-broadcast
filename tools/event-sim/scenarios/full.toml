@@ -21,11 +21,12 @@
 # Race Control approves it; each car boxes in its own second to last lobby lap, the
 # splitscreen goes on program once the leader stands in the box, and the director presses
 # NEXT; Race Control enters the new stint's compounds and every running team's driver swaps
-# in the new lobby; the DC team rejoins a lap down. A red flag in stint 2 ends in a
-# keep-gaps restart, then a pit stop with a compound change. In stint 3 Race Control calls
+# in the new lobby; Race Control enters the DC team's rejoin time before the change, and its
+# stint 2 driver leaves the box on that GO countdown, a lap down. A red flag in stint 2 ends in a
+# keep-gaps restart whose cars leave the box on Race Control's GO countdowns, then a pit stop with a compound change. In stint 3 Race Control calls
 # the final lap when the race timer runs out; after the outro the director ends Part 1,
 # the only Part, which stops the event.
-# Of its 56 screenshots, 51 carry deck image names (`<slide>-<n>`): the race-day subset of the
+# Of its 62 screenshots, 57 carry deck image names (`<slide>-<n>`): the race-day subset of the
 # deck, see tools/CLAUDE.md for the families it does not produce. Two show the live timing
 # page, and three show the program where the obs role checks that the live timing table and
 # the red flag's Standby Cover hide the feed below them. The captions, chapters, cards and
@@ -1396,12 +1397,13 @@ do = "go_time"
 args = { entry = "Falcon Engineering #66", seconds = 150 }
 expect = ["row(race.go.rows, 'entry', 'Falcon Engineering #66').state == 'pending'"]
 timeout = "10s"
+shot = { name = "go-rejoin-1", role = "race_control", element = ".ddgo" }
 caption = "Race Control enters the rejoin time of Falcon Engineering #66 before the change"
 focus = ["race_control"]
 
 [[step]]
 id = "go_rejoin_min"
-at = "after:go_rejoin+5s"
+at = "after:go_rejoin+6s"
 role = "race_control"
 do = "go_minimize"
 caption = "Race Control minimises the GO countdowns until the change"
@@ -1500,8 +1502,50 @@ do = "view"
 args = { area = "race" }
 
 [[step]]
-id = "cockpit1_away"
+id = "go_rejoin_open"
 at = "after:desk_stint2"
+role = "race_control"
+do = "go_open"
+shot = { name = "go-rejoin-2", role = "race_control", element = ".ddgo" }
+caption = "Since the race leader stood in the box, the rejoin countdown of Falcon Engineering #66 runs"
+focus = ["race_control", "program"]
+
+# The DC team's stint 2 driver waits in the new lobby's box and leaves on Race Control's GO.
+[[step]]
+id = "rejoin_dc"
+at = "after:go_rejoin_open"
+role = "drivers"
+do = "rejoin"
+args = { entry = "Falcon Engineering #66", go = true }
+caption = "The stint 2 driver of Falcon Engineering #66 waits in the box for the GO"
+focus = ["race_control", "program"]
+
+[[step]]
+id = "go_out"
+at = "after:rejoin_dc"
+role = "api"
+do = "get"
+args = { path = "/drivers/race" }
+expect = ["row(race.go.rows, 'entry', 'Falcon Engineering #66').state == 'out'",
+          "not row(race.go.rows, 'entry', 'Falcon Engineering #66').early"]
+timeout = "4m"
+shot = { name = "go-rejoin-3", role = "race_control", element = ".ddgo" }
+caption = "GO: Falcon Engineering #66 leaves the box as its countdown reaches zero"
+focus = ["race_control", "viewer"]
+
+[[step]]
+id = "go_closed"
+at = "after:go_out+12s"
+role = "race_control"
+do = "go_minimize"
+expect = ["'Falcon Engineering #66' not in pluck(race.go.rows, 'entry')"]
+timeout = "15s"
+caption = "The countdown has ended: Race Control closes the GO countdowns"
+focus = ["race_control"]
+
+[[step]]
+id = "cockpit1_away"
+at = "after:go_closed"
 role = "commentator:Comms 1"
 do = "close"
 
@@ -1523,26 +1567,18 @@ args = { path = "/status" }
 expect = ["relay.up"]
 shot = { name = "swaps-2", role = "page:overlay", element = "#drivers-map" }
 
-[[step]]
-id = "rejoin_dc"
-at = "after:shot_swaps_2"
-role = "drivers"
-do = "rejoin"
-args = { entry = "Falcon Engineering #66", seconds = 130 }
-chapter = "Stint 2 at the desk"
-caption = "Falcon Engineering #66 rejoins in the new lobby"
-focus = ["race_control", "viewer"]
-
 # The stint 2 driver of Harbor Lights #88 took over at the change like every other team.
 [[step]]
 id = "rejoin_est"
-at = "after:rejoin_dc"
+at = "after:shot_swaps_2"
 role = "api"
 do = "get"
 args = { path = "/drivers/race" }
 expect = ["row(race.entries, 'entry', 'Harbor Lights #88').driver == 'Driver 88-2'",
           "row(race.entries, 'entry', 'Harbor Lights #88').status == 'racing'"]
 timeout = "30s"
+shot = { name = "est-back-1", role = "page:overlay", element = "#drivers-tower" }
+chapter = "Stint 2 at the desk"
 caption = "The sender of Harbor Lights #88 is active again"
 focus = ["race_control", "viewer"]
 
@@ -1659,6 +1695,7 @@ id = "crash"
 at = "after:before_red"
 role = "drivers"
 do = "crash"
+chapter = "Red flag"
 caption = "The GT7 lobby crashes: every car stops sending"
 focus = ["race_control", "program"]
 
@@ -1746,12 +1783,13 @@ expect = ["page('drivers').standing == 13",
           "len(race.go.rows) == len(race.restart.places)",
           "sorted(pluck(race.go.rows, 'state'))[-1] == 'pending'"]
 timeout = "4m"
-caption = "The cars wait in the box at the end of lap 1"
+shot = { name = "go-restart-1", role = "race_control", element = ".ddgo" }
+caption = "The cars wait in the box at the end of lap 1: the GO countdowns hold each car's gap from before the flag"
 focus = ["race_control", "program"]
 
 [[step]]
 id = "restart_laps"
-at = "after:to_box"
+at = "after:to_box+6s"
 role = "race_control"
 do = "stint_laps"
 args = { laps = { "Stint 2" = 7 } }
@@ -1778,6 +1816,27 @@ at = "after:restart_released"
 role = "drivers"
 do = "release"
 args = { gaps = "${before_red.entries}" }
+caption = "The leader leaves the box first"
+focus = ["program", "race_control"]
+
+[[step]]
+id = "go_restart_run"
+at = "after:leave_box"
+role = "api"
+do = "get"
+args = { path = "/drivers/race" }
+expect = ["'running' in pluck(race.go.rows, 'state')"]
+timeout = "60s"
+shot = { name = "go-restart-2", role = "race_control", element = ".ddgo" }
+caption = "Each car's countdown runs from the leader's exit: Race Control gives every driver the GO"
+focus = ["race_control", "program"]
+
+[[step]]
+id = "left_box"
+at = "after:go_restart_run"
+role = "api"
+do = "get"
+args = { path = "/drivers/race" }
 expect = ["page('drivers').driving == 13"]
 timeout = "4m"
 caption = "The cars leave the box one by one with the gaps they had before the flag"
@@ -1790,7 +1849,7 @@ focus = ["program", "viewer"]
 
 [[step]]
 id = "kept"
-at = "after:leave_box+3s"
+at = "after:left_box+3s"
 role = "api"
 do = "get"
 args = { path = "/drivers/race" }

@@ -330,9 +330,25 @@ class DriversRole(Role):
         entry = self._entry(args.get("entry"))
         self._do(lambda: self._field().mute(entry), "mute")
 
+    def _go_left(self, entry):
+        """Seconds until Race Control's running GO countdown of `entry` reaches zero."""
+        try:
+            status, data = probes.http_json(self.ctx.url("relay"), "/drivers/race")
+        except (OSError, http.client.HTTPException) as exc:
+            raise StepError(f"the GO countdowns: {exc}") from None
+        go = data.get("go") if status == 200 and isinstance(data, dict) else None
+        row = next((r for r in (go or {}).get("rows") or [] if r.get("entry") == entry), None)
+        if row is None or row.get("state") != "running":
+            raise StepError(f"{entry} has no running GO countdown ({(row or {}).get('state', 'none')})")
+        return max(0.0, float(row.get("left_s") or 0.0))
+
     def act_rejoin(self, args):
+        """A dropped car rejoins from the box: it leaves after `seconds`, or with `go` on its
+        running GO countdown's zero."""
         entry = self._entry(args.get("entry"))
-        self._do(lambda: self._field().rejoin(entry, float(args.get("seconds", 5))), "rejoin")
+        seconds = self._go_left(entry) if args.get("go") else float(args.get("seconds", 5))
+        self._do(lambda: self._field().rejoin(entry, seconds), "rejoin")
+        return {"seconds": round(seconds, 1)}
 
     def act_stop(self, args):
         entries = [self._entry(e) for e in args["entries"]] if args.get("entries") else None

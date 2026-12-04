@@ -975,8 +975,18 @@ class RaceControlRole(LiveColumn, Surface):
         self.fill(self.sel("input", label=DESK["go_seconds"]), args.get("seconds", ""), "Seconds")
         return self._press(DESK["go_set"], "/drivers/race/go-time", "Countdown time set")
 
+    def act_go_open(self, args):
+        """Open the GO countdowns window from the Corrections area, as Race Control does when
+        a countdown starts."""
+        self.area("corrections")
+        if not self.count(self.sel("go_window")):
+            self.click(self.sel("button", label=DESK["go_open"]), "GO countdowns")
+            self.until(lambda: self.count(self.sel("go_window")), "the GO countdowns window open")
+        return {"open": True}
+
     def act_go_minimize(self, args):
-        """Minimise the open GO countdowns window, so it stops covering the desk."""
+        """Minimise the open GO countdowns window, so it stops covering the desk; with no
+        countdown left the same button closes it."""
         if not self.count(self.sel("go_window")):
             raise StepError("the GO countdowns window is not open")
         self.click(self.sel("button", label=DESK["go_minimize"]), "Minimize")
