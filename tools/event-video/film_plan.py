@@ -34,6 +34,7 @@ CHAPTER_CARD_S = 3.0
 OUTRO_S = 6.0
 CARD_FADE_S = 0.6
 SHOT_LEAD_S = 0.3        # a page's recording lags the engine clock a little,
+PAGE_PAINT_S = 0.2       # a page recording's first frames are blank until the page paints
 SHOT_SETTLE_S = 2.5      # and shows a tall element shot's grey frames up to this long after it
 SCENARIOS = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "event-sim", "scenarios")
 SCENARIO_NAME_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}")
@@ -745,6 +746,8 @@ class Plan:
                 return None
             s = max(start, end - 1.0 / self.fps)
         t = s - start
+        if self.recordings[n].get("kind") == "page":
+            t = max(t, PAGE_PAINT_S)
         dur = self.durations.get(self.recordings[n]["file"])
         if dur is not None:
             t = min(t, max(0.0, dur - 1.0 / self.fps))

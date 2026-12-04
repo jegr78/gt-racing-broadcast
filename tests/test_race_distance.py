@@ -900,6 +900,78 @@ def t_a_box_stop_in_the_window_and_a_later_override_count_one_pit_stop():
         f"one stint switch is at most one pit stop: {row}"
 
 
+def _quiet_sender(race, seconds=20.0):
+    """A leads, B runs 100 m behind; B's sender goes quiet while B drives on."""
+    a, b = Car(race, "A", "a1", L - 15, "Max"), Car(race, "B", "b1", L - 115, "Ann")
+    t = _drive(race, [a, b], [50, 50], 0.0, 30)
+    for _ in range(int(seconds * HZ)):            # b drives on but sends nothing
+        t += 1.0 / HZ
+        a.along += 50 / HZ
+        b.along += 50 / HZ
+        a.send(t)
+    return a, b, t
+
+
+def t_a_sender_registered_anew_counts_on_in_the_quiet_cars_place():
+    race = rd.Race(TRACE, formation=False, multi_lobby=True)
+    a, b, t = _quiet_sender(race)
+    race.estimate("B", "A", 2.0, t)
+    again = Car(race, "B", "b2", 0.0, "Ann")
+    again.along = b.along                         # the same car in the same session
+    t = _drive(race, [a, again], [50, 50], t, 5)
+    row = _row(race, "B", t)
+    assert row["conn"] == "b2" and row["status"] == "racing" and row["estimate"] is None, \
+        f"the new code takes the quiet car's place and ends the estimate: {row}"
+    assert abs(row["gap_s"] - 2.0) < 0.3, f"it counts from its own spot, 100 m behind at 50 m/s: {row}"
+    assert race.take_ended_estimates() == ["B"]
+
+
+def t_a_new_code_takes_no_team_over_while_its_car_still_sends_or_from_another_spot():
+    race = rd.Race(TRACE, formation=False, multi_lobby=True)
+    a, b = Car(race, "A", "a1", L - 15, "Max"), Car(race, "B", "b1", L - 115, "Ann")
+    t = _drive(race, [a, b], [50, 50], 0.0, 30)
+    twin = Car(race, "B", "b2", 0.0, "Ann")
+    twin.along = b.along
+    t = _drive(race, [a, b, twin], [50, 50, 50], t, 10)
+    assert _row(race, "B", t)["conn"] == "b1", "the sending car keeps its team"
+    race2 = rd.Race(TRACE, formation=False, multi_lobby=True)
+    a, b, t = _quiet_sender(race2)
+    elsewhere = Car(race2, "B", "b2", 0.0, "Ann")
+    elsewhere.along = b.along - 1300              # 300 m behind its last sample: another session
+    t = _drive(race2, [a, elsewhere], [50, 50], t, 5)
+    assert _row(race2, "B", t)["conn"] == "b1", "a spot the quiet car cannot be at takes nothing over"
+
+
+def _change_after_quiet(estimate):
+    race = rd.Race(TRACE, formation=False, multi_lobby=True)
+    a, b, t = _quiet_sender(race)
+    if estimate:
+        race.estimate("B", "A", 2.0, t)
+    race.open_change_window(t)
+    a.box = True
+    t = _drive(race, [a], [None], t, 3)
+    shown = _row(race, "B", t)["distance_m"]
+    na, nb = Car(race, "A", "a2", L - 15, "Lea"), Car(race, "B", "b2", L - 15, "Ben")
+    t = _drive(race, [na, nb], [40, 40], t, 2)    # lap 1 of the next lobby
+    na.box = nb.box = True
+    t = _drive(race, [na, nb], [None, None], t, 3)
+    na.box = nb.box = False
+    t = _drive(race, [na, nb], [40, 40], t, 5)
+    return _row(race, "B", t), shown
+
+
+def t_the_next_driver_of_a_quiet_car_takes_over_from_its_estimate():
+    row, shown = _change_after_quiet(estimate=True)
+    assert row["driver"] == "Ben" and row["estimate"] is None and row["pit_stops"] == 1, row
+    assert abs(row["distance_m"] - (shown + 200)) < 25, f"it counts on from the estimate: {row}, {shown}"
+
+
+def t_the_next_driver_of_a_quiet_car_without_an_estimate_takes_over_from_its_last_distance():
+    row, shown = _change_after_quiet(estimate=False)
+    assert row["driver"] == "Ben" and abs(row["distance_m"] - (shown + 200)) < 25, \
+        f"it counts on from where the team was last known: {row}, {shown}"
+
+
 def t_a_box_stop_outside_the_change_window_changes_nobody():
     race = rd.Race(TRACE, formation=False, multi_lobby=True)
     old = Car(race, "A", "a1", L - 15, "Max")

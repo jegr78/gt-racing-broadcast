@@ -1025,6 +1025,16 @@ then say "quota nearly used: viewers stay on Funnel". Only the next UTC day lift
   never holds it back: with an estimated car in the lead, the first real car past the
   count takes the flag, and the estimated car keeps its place in the classification.
   Estimates are not saved: a relay restart drops them.
+- **A sender that stops while its car drives on** is no disconnect. The relay takes the
+  sender back without a click on the desk. When the same sender sends again, the car
+  counts on from its real distance. When the driver restarted the sender and registered
+  anew, Race Control approves the new request as usual; the new code then takes the
+  team over by itself once the old one has been quiet for more than 5 seconds and its
+  car sends from where the team's car can be in the same lobby (on track, its lap
+  counter and spot continuing the old car's). At a stint switch in endurance the team's
+  next driver takes over when leaving the next lobby's box like every other team: from
+  the estimate when one is set, else from the team's last known distance, which Race
+  Control corrects. Each takeover ends the estimate.
 
 Corrections, rejoin marks, retirements and a red flag's crash survive a relay restart; a race reset and
 the next [new event](#new-event-or-continued-event) drop them. Driver name changes
@@ -1061,8 +1071,9 @@ The relay records the live race for Race Control to review after the fact.
   recording itself continues.
   The director or Race Control confirms or dismisses an event on the desk; the decision
   is logged in `driver-race-audit.jsonl`. A desk can play a sound on a new suspicion
-  (checkbox, per browser, off by default). The relay decides nothing about a rejoin;
-  that stays with Race Control.
+  (checkbox, per browser, off by default). The relay places no car after a disconnect:
+  without a rejoin mark the team's next driver counts on from the team's last known
+  distance, and Race Control corrects it or marks the rejoin.
 - **A disconnect ends the stint for that car.** In GT7 a car that dropped out of a lobby
   cannot rejoin it, so a confirmed DC stays on every screen until the stint ends. Data
   that comes back in the same lobby means only the sender dropped: dismiss the event. In

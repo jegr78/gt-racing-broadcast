@@ -278,6 +278,7 @@ class Car:
         self.fill = None             # on a next car: the litres it refuels to at the change
         self.stay = False            # its driver stays on into the open next lobby
         self.session = 0             # the GT7 lobby it drives in; 0x84 ranks each lobby on its own
+        self.muted = False           # its sender stopped while the car drives on in the lobby
 
     @property
     def sender(self):
@@ -512,6 +513,14 @@ class Field:
         if self.box_lead == entry:
             self.box_lead = None
 
+    def mute(self, entry):
+        """The driver's sender stops while the car drives on in the lobby; the team's next
+        driver sends again."""
+        car = self.car(entry)
+        if car.mode in ("dropped", "off") or car.muted:
+            raise DriveError(f"{entry!r} is not sending")
+        car.muted = True
+
     def rejoin(self, entry, seconds=5.0):
         """A dropped car's driver of the current stint joins a new session in the box and
         leaves after `seconds`."""
@@ -550,7 +559,7 @@ class Field:
 
     def snapshot(self):
         return [{"entry": c.entry, "mode": c.mode, "lap": c.lap, "driver": c.driver,
-                 "sending": c.mode not in ("dropped", "off") and c.sender.code is not None,
+                 "sending": c.mode not in ("dropped", "off") and not c.muted and c.sender.code is not None,
                  "next": c.next.mode if c.next is not None else None}
                 for c in self.cars]
 
@@ -717,7 +726,8 @@ class Field:
             return
         x, z = self.line.at(car.odo, car.lat)
         place = self._places.get(id(car), (None, None))
-        self._post(car.sender, car.lap, speed, x, z, car.fuel, place)
+        if not car.muted:
+            self._post(car.sender, car.lap, speed, x, z, car.fuel, place)
         car.flag_sent = car.flagged
         if car.extra is not None and car.mode == "stand":
             self._post(car.senders[car.extra], 0, 0.0, x, z, FUEL_CAP, place)

@@ -779,6 +779,67 @@ def t_a_drop_goes_silent_and_a_rejoin_starts_a_new_session_in_the_box():
         raise AssertionError("only a dropped car rejoins")
 
 
+def t_a_muted_sender_goes_silent_while_its_car_drives_on_and_the_next_driver_sends():
+    wire, f = _overlap(cars=2)
+    f.mute(TEAMS[0])
+    n, lap = wire.count("c0s0"), f.car(TEAMS[0]).lap
+    assert run(f, wire, 300.0, lambda: f.car(TEAMS[0]).lap > lap + 1), "the muted car laps on"
+    assert wire.count("c0s0") == n, "a muted sender sends nothing"
+    assert f.snapshot()[0]["sending"] is False and f.snapshot()[0]["mode"] == "drive", f.snapshot()[0]
+    try:
+        f.mute(TEAMS[0])
+    except drive.DriveError as exc:
+        assert "not sending" in str(exc)
+    else:
+        raise AssertionError("a muted sender cannot stop twice")
+    f.open_next(1)
+    assert run(f, wire, 600.0, lambda: all(c.next.mode == "stand" for c in f.cars))
+    f.box()
+    f.allow_change()
+    assert run(f, wire, 300.0, lambda: all(c.next is None and c.active == 1 for c in f.cars)), \
+        "the muted car boxes and its next driver takes over like any other"
+    run(f, wire, 5.0)
+    assert wire.last("c0s1")["speed_kmh"] > 0 and f.snapshot()[0]["sending"], "the next driver's sender sends"
+
+
+def t_the_relays_race_engine_hands_a_silent_car_to_its_next_driver():
+    wire, f = _overlap(cars=3)
+    race = race_distance.Race(f.line.trace, formation=False, multi_lobby=True)
+    race.set_roster(TEAMS[:3])
+    fed = {}
+
+    def go(seconds, until=None):
+        for _ in range(int(seconds / drive.TICK_S)):
+            wire.now += drive.TICK_S
+            f.step(wire.now, drive.TICK_S)
+            for k, entry in enumerate(TEAMS[:3]):
+                for st in range(2):
+                    code = f"c{k}s{st}"
+                    for smp in wire.samples.get(code, [])[fed.get(code, 0):]:
+                        race.update(entry, code, f"D{k}S{st}", smp)
+                    fed[code] = wire.count(code)
+            if until is not None and until():
+                return True
+        return until is None
+    go(30.0)
+    f.mute(TEAMS[1])
+    go(20.0)
+    row = {r["entry"]: r for r in race.standings(wire.now)["entries"]}[TEAMS[1]]
+    assert row["status"] == "no_data", f"the muted car reads no data: {row}"
+    f.open_next(1)
+    assert go(600.0, lambda: all(c.next.mode == "stand" for c in f.cars))
+    f.box()
+    race.open_change_window(wire.now)
+    f.allow_change()
+    assert go(300.0, lambda: all(c.next is None and c.active == 1 for c in f.cars))
+    go(10.0)
+    row = {r["entry"]: r for r in race.standings(wire.now)["entries"]}[TEAMS[1]]
+    rows = race.standings(wire.now)["entries"]
+    assert all(r["driver"].endswith("S1") for r in rows if r["entry"] != TEAMS[1]), rows
+    assert row["status"] == "racing" and row["driver"] == "D1S1", \
+        f"the next driver takes the silent car's team over and counts: {row}"
+
+
 def t_stop_ends_the_senders():
     wire = Wire()
     f = field(wire, cars=2)

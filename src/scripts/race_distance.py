@@ -40,12 +40,17 @@ prediction may move a sample a lap.
   standing in the box sets the team's anchor; another connection of the team that
   then leaves the box continues from it. One that left its box after the old car began
   standing but before the window opened takes over when it opens, from its box exit
-  (`Race._early_exit`). A driver who stays on for the next stint keeps
+  (`Race._early_exit`). A next car of a team whose active car went quiet takes over
+  at its box exit in the window from the team's shown distance (its estimate, else its
+  last distance). A driver who stays on for the next stint keeps
   the connection: its counter drops in the new lobby, and leaving that lobby's box
   continues from the anchor too. Lap 1 of the follow-up lobby, driven before that car
   leaves the box, never counts. Once both took over, a gap leaves out the stand of the
   car ahead from its stop to its box exit; until then laps down are at least those at
   that stop, while the car still stops for its change.
+- Quiet sender: outside the change window a new connection of a team whose active car
+  has been quiet for more than NO_DATA_S takes its place when it sends on track from a
+  spot that continues the quiet car's lobby counter (a sender registered anew).
 - Plausibility: every field comes from a driver's machine. A sample with a non-finite
   value, a position far off the line's area or a time before the car's last sample is
   dropped; one whose distance step is faster than MAX_SPEED_MPS only keeps the
@@ -1383,6 +1388,8 @@ class Race:
             car.t = t
             return
         _i, lateral, s = self._line.locate(x, z)
+        if conn != ent.active:
+            self._take_quiet(ent, car, t, lap, s, lateral)
         active = conn == ent.active
         prev_lap = car.lap
         seen = self._held_laps.get(entry) if prev_lap is None else prev_lap
@@ -1611,11 +1618,46 @@ class Race:
                 ent.change_anchor = ent.change_stop = None   # it drove on: a pit stop, not a change
                 ent.halted = ent.distance + ent.adjust
             return
+        if car.left_box and ent.change_anchor is None and window and car.lap <= MAX_CHANGE_LAP \
+                and not ent.changed and ent.distance is not None and self._quiet(ent, t):
+            # The old car's sender went quiet: it takes over where the team is shown.
+            old = self._cars.get(ent.active)
+            if old is not None:
+                old.counting = False
+            if self._start(ent, car, t, self._shown(ent) - ent.adjust, car.lap, car.s, from_line=False):
+                ent.active = car.conn
+                self._end_estimate(ent)
+                self._changed(ent, t)
+            return
         if car.left_box and ent.change_anchor is not None and window \
                 and car.lap <= MAX_CHANGE_LAP \
                 and self._start(ent, car, t, ent.change_anchor, car.lap, car.s, from_line=False):
             ent.active = car.conn
             self._changed(ent, t)
+
+    def _take_quiet(self, ent, car, t, lap, s, lateral):
+        """A new connection on track of a team whose counting car went quiet, such as a
+        sender registered anew, counts on in that car's place when its counter and spot
+        continue the quiet car's in the same GT7 session."""
+        old = self._cars.get(ent.active)
+        if old is None or not old.counting or old.t is None or t - old.t <= NO_DATA_S \
+                or ent.distance is None or lateral > BOX_LATERAL_M \
+                or ent.finished_at is not None or ent.held or ent.relobby or ent.waiting or self._out(ent) \
+                or self._red is not None or (self._window_until is not None and t <= self._window_until):
+            return
+        d = self._raw(old, lap, s) + old.lap_off * self.length
+        if not ent.distance - STEP_SLACK_M <= d <= ent.distance + MAX_SPEED_MPS * (t - old.t) + STEP_SLACK_M:
+            return                                # another session or another spot
+        car.counting = True
+        car.anchor, car.lap0, car.f0, car.line, car.provisional, car.from_line, car.lap_off, car.line_s = \
+            old.anchor, old.lap0, old.f0, old.line, old.provisional, old.from_line, old.lap_off, old.line_s
+        old.counting = False
+        ent.active = car.conn
+        self._end_estimate(ent)
+
+    def _end_estimate(self, ent):
+        if self._est.pop(ent.entry, None) is not None:
+            self._ended_est.append(ent.entry)
 
     def _early_exit(self, ent, t):
         """A team's next car that left its box once the old car stood, but before the window

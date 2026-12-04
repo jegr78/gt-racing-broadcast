@@ -361,7 +361,7 @@ def t_the_registry_has_every_party_and_its_actions():
             "commentator": {"open", "close", "hold", "submit_link", "chat", "fit", "view"},
             "viewer": {"open", "close", "hold", "read"},
             "driver": {"open", "close", "hold", "register"},
-            "drivers": {"register", "register_stint", "start", "pit", "box", "lobby", "release", "drop", "rejoin", "stop",
+            "drivers": {"register", "register_stint", "start", "pit", "box", "lobby", "release", "drop", "mute", "rejoin", "stop",
                         "chequer", "next_lobby", "change", "end_session", "crash", "restart_lobby"},
             "probe": {"watch", "mark", "kit", "race_reset", "spectator", "stop_spectator", "check", "report"},
             "sender": {"ps5", "session", "start", "sink", "check", "keys", "stop"},
@@ -2818,10 +2818,17 @@ def t_the_full_scenario_plays_qualifying_the_day_before_as_its_own_event():
     approve = beat("Race Control approving them", lambda s: s.do == "approve_all")
     drive_ = beat("the cars on track", lambda s: s.role == field.role and s.do == "start")
     laps = beat("Race Control at the qualifying desk", lambda s: s.do == "add_lap")
-    silent = [s for s in quali_steps if s.role == field.role and s.do == "drop"]
+    silent = [s for s in quali_steps if s.role == field.role and s.do == "mute"]
     assert [s.args["entry"] for s in silent] == [s.args["entry"] for s in quali_steps if s.do == "add_lap"] \
         and _after(by, laps.id, silent[0].id), \
         "telemetry times the qualifying; Race Control adds a lap only for the car whose sender sends nothing"
+    first = [s for s in quali_steps if "race.qualifying[4].best_ms > 0" in s.expect]
+    assert first and _after(by, laps.id, first[0].id) and _after(by, first[0].id, drive_.id), \
+        "Race Control adds the lap once the other cars' first laps are timed"
+    shown = [s for s in quali_steps if s.do == "live_timing"]
+    assert [s.args.get("on") for s in shown] == [True, False] and _after(by, quali_stop.id, shown[1].id) \
+        and "obs.shown('Stint', 'Live Timing')" in shown[0].expect and shown[0].caption, \
+        "the director shows the qualifying result on air and takes it off before the broadcast ends"
     stop = beat("the cars stopping", lambda s: s.role == field.role and s.do == "stop")
     assert _after(by, approve.id, field.id) and _after(by, drive_.id, approve.id) and _after(by, stop.id, drive_.id) \
         and _after(by, laps.id, drive_.id), "registered, approved, then driven; Race Control adds laps meanwhile"
