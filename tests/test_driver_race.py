@@ -2289,8 +2289,8 @@ def t_the_field_lobby_brings_its_stints_class_lap_counts():
     assert svc.standings()["class_laps"] == {"G": 40}, "lobby 1 runs the first stint's counts"
     svc._current().restore_lobbies({"A": 2})
     assert svc.standings()["class_laps"] == {"G": 30}, "once a team changed into lobby 2, its stint's counts"
-    svc.set_stints(1, None, [{"G": 40}])
-    assert svc.standings()["class_laps"] == {}, "a lobby past the Schedule's rows has no count"
+    svc.set_stints(2, None, [{"G": 40}])
+    assert svc.standings()["class_laps"] == {}, "a lobby past the rows handed over has no count"
     for bad in ({"G": 0}, {"G": 1000}, {"G": "5"}, {"G": True}, {"G": 5.0}, {"": 5}, {5: 5}, [("G", 5)], None):
         svc.set_stints(2, None, [{"G": 40}, bad])
         assert svc.standings()["class_laps"] == {}, f"{bad!r} is no count"
