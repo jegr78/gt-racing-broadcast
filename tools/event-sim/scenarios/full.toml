@@ -1838,7 +1838,7 @@ id = "leave_box"
 at = "after:go_restart_open"
 role = "drivers"
 do = "release"
-args = { gaps = "${before_red.entries}" }
+args = { go = true }
 caption = "The leader leaves the box first"
 focus = ["program", "race_control"]
 
@@ -1864,7 +1864,7 @@ shot = { name = "go-restart-2", role = "race_control", element = ".ddgo" }
 
 [[step]]
 id = "left_box"
-at = "after:go_restart_run"
+at = "after:shot_go_restart_2"
 role = "api"
 do = "get"
 args = { path = "/drivers/race" }

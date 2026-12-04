@@ -301,8 +301,13 @@ class DriversRole(Role):
     def act_release(self, args):
         """The held cars leave the box; with `gaps` (the rows of a race reading, such as
         race right before a red flag) each leaves its gap after the first; a car without
-        a gap, such as a lapped one, leaves after the last in the reading's order."""
+        a gap, such as a lapped one, leaves after the last in the reading's order; with `go`
+        each leaves on its restart GO countdown, which starts at the first car's exit."""
         delays = None
+        if args.get("go"):
+            delays = self._go_delays()
+            self._do(lambda: self._field().release(delays), "release")
+            return {"go": delays}
         if "gaps" in args:
             rows = args["gaps"]
             if not isinstance(rows, list) or not all(isinstance(r, dict) for r in rows):
@@ -330,14 +335,25 @@ class DriversRole(Role):
         entry = self._entry(args.get("entry"))
         self._do(lambda: self._field().mute(entry), "mute")
 
-    def _go_left(self, entry):
-        """Seconds until Race Control's running GO countdown of `entry` reaches zero."""
+    def _go_rows(self):
         try:
             status, data = probes.http_json(self.ctx.url("relay"), "/drivers/race")
         except (OSError, http.client.HTTPException) as exc:
             raise StepError(f"the GO countdowns: {exc}") from None
         go = data.get("go") if status == 200 and isinstance(data, dict) else None
-        row = next((r for r in (go or {}).get("rows") or [] if r.get("entry") == entry), None)
+        return (go or {}).get("rows") or []
+
+    def _go_delays(self):
+        """{entry: seconds} of Race Control's waiting restart GO countdowns."""
+        delays = {r["entry"]: float(r.get("seconds") or 0.0) for r in self._go_rows()
+                  if r.get("kind") == "restart" and r.get("state") == "pending"}
+        if not delays:
+            raise StepError("no restart GO countdown waits")
+        return delays
+
+    def _go_left(self, entry):
+        """Seconds until Race Control's running GO countdown of `entry` reaches zero."""
+        row = next((r for r in self._go_rows() if r.get("entry") == entry), None)
         if row is None or row.get("state") != "running":
             raise StepError(f"{entry} has no running GO countdown ({(row or {}).get('state', 'none')})")
         return max(0.0, float(row.get("left_s") or 0.0))

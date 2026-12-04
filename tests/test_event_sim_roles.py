@@ -161,8 +161,15 @@ class Locator:
     def get_attribute(self, name):
         return self._el().attrs.get(name)
 
-    def screenshot(self, path=None, mask=(), timeout=None):
+    def evaluate(self, script, arg=None):
+        assert script == roles.builtin.CLIPPED_SCRIPT, "an element measures only how much its column hides"
+        clipped = self.page.clipped.get(self.selector, 0)
+        return clipped(self.page.size) if callable(clipped) else clipped
+
+    def screenshot(self, path=None, mask=(), timeout=None, style=None):
         self.page.shots.append((path, self.selector, [m.selector for m in mask]))
+        self.page.shot_sizes.append(self.page.size)
+        self.page.shot_styles.append(style)
 
 
 class Page:
@@ -172,6 +179,8 @@ class Page:
         self.url = ""
         self.handlers, self.listening = {}, []
         self.fit = {}            # live column selector -> what FIT_SCRIPT measured there
+        self.clipped = {}        # element selector -> pixels its scrolling column hides
+        self.shot_sizes, self.shot_styles = [], []
         self.size = (1440, 900)
         self.focused = None
         self.closed = False
@@ -264,6 +273,10 @@ class Page:
 
     def set_viewport_size(self, size):
         self.size = (size["width"], size["height"])
+
+    @property
+    def viewport_size(self):
+        return {"width": self.size[0], "height": self.size[1]}
 
     def expect_response(self, pred, timeout=None):
         return Expect(self, pred, timeout)
@@ -881,6 +894,19 @@ def t_a_screenshot_notes_its_window_for_the_film():
     role.shot("page.png")
     assert shots == ["race_control"], \
         f"an element shot, which may resize the page, tells the recorder; a viewport shot does not: {shots}"
+
+
+def t_an_element_shot_grows_the_window_until_its_column_hides_nothing():
+    role, page, _ = make(party.RaceControlRole)
+    role.do("open", {})
+    page.clipped[".tbl"] = lambda size: max(0, 1035 - size[1])
+    role.shot("table.png", ".tbl")
+    assert page.shot_sizes[-1] == (1440, 1035), f"the whole table is in the window: {page.shot_sizes}"
+    assert page.size == (1440, 900), "the window is back to its size after the shot"
+    assert ".ddgo.min" in (page.shot_styles[-1] or ""), \
+        "the minimised GO countdowns stay out of another element's shot"
+    role.shot("go.png", ".ddgo")
+    assert page.shot_sizes[-1] == (1440, 900) and not page.shot_styles[-1], "a shot that fits keeps the window"
 
 
 def t_redact_hides_tokens_invites_and_timing_links():
@@ -2101,7 +2127,19 @@ def t_driver_actions_reach_the_field():
     assert role.field.car(teams[2]).pit["delay"] == 0.0, "a gap counts from the first car's"
     assert role.field.car(teams[0]).pit["delay"] == drivers.UNGAPPED_STEP_S, \
         "a lapped car without a gap leaves after the last, in the reading's order"
-    runner.run(60.0)
+    rows = []
+    drivers.probes.http_json = lambda base, path: (200, {"go": {"rows": rows}}) if path == "/drivers/race" else (404, {})
+    try:
+        fails(lambda: role.do("release", {"go": True}), "no restart GO countdown waits")
+        rows += [{"entry": teams[2], "kind": "restart", "state": "pending", "seconds": 0.0},
+                 {"entry": teams[0], "kind": "restart", "state": "pending", "seconds": 157.5},
+                 {"entry": teams[1], "kind": "rejoin", "state": "pending", "seconds": 30.0}]
+        assert role.do("release", {"go": True}) == {"go": {teams[2]: 0.0, teams[0]: 157.5}}
+    finally:
+        drivers.probes.http_json = saved
+    assert role.field.car(teams[0]).pit["delay"] == 157.5, "each car leaves on its own GO countdown, a lapped one too"
+    assert role.field.car(teams[2]).pit["delay"] == 0.0
+    runner.run(200.0)
     page = role.page()
     assert page["driving"] == 3 and {c["driver"] for c in page["cars"]} == \
         {"Driver 11-2", "Driver 22-2", "Driver 33-2"}, page
@@ -3331,7 +3369,7 @@ def t_the_full_scenarios_red_flag_is_a_lobby_crash_restarted_in_a_new_lobby():
     assert all(_after(by, b, a) for a, b in zip(order, order[1:], strict=False)), \
         "start, lap 1 into the box, Race Control's lap count, then the release one by one"
     assert by["restart_start"].role == "drivers" and by["restart_start"].do == "start", by["restart_start"]
-    assert by["leave_box"].args == {"gaps": "${before_red.entries}"}, "a staggered release by the gaps of before"
+    assert by["leave_box"].args == {"go": True}, "each car leaves the box on its restart GO countdown"
     assert not [s for s in steps if s.role == "drivers" and s.do in ("box", "end_session", "lobby")
                 and _after(by, s.id, "red_flag") and _after(by, "leave_box", s.id)], \
         "no car drives to the box of the crashed lobby and none waits in a box on lap 0"

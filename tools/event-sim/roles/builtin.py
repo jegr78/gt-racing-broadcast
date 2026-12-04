@@ -19,6 +19,20 @@ from stream_stub import channel_name
 from roles import Role, ShotUnavailable, StepError, Unavailable, register, selectors
 
 PAGE_TIMEOUT_MS = 15000
+# Pixels of the element that its scrolling ancestors or the window cut off.
+CLIPPED_SCRIPT = """el => {
+  const r = el.getBoundingClientRect();
+  let top = 0, bottom = window.innerHeight;
+  for (let p = el.parentElement; p; p = p.parentElement) {
+    if (/(auto|scroll|hidden)/.test(getComputedStyle(p).overflowY)) {
+      const q = p.getBoundingClientRect();
+      top = Math.max(top, q.top); bottom = Math.min(bottom, q.bottom);
+    }
+  }
+  return Math.max(0, Math.ceil(r.height - Math.max(0, bottom - top)));
+}"""
+SHOT_GROW_TRIES = 4
+HIDE_GO_PILL = ".ddgo.min{visibility:hidden!important}"   # the desk's minimised GO countdowns float over every area
 LOAD_FAILED = "Failed to load resource"
 CONNECTION = "net::ERR_CONNECTION_"
 _QUERY = re.compile(r"\?[^\s)]*")
@@ -576,10 +590,33 @@ class PageRole(Role):
 
     def _screenshot(self, element, path, mask, timeout):
         """The page or its `element` into `path`; a record run notes an element shot's window."""
-        target = self.pg.locator(element).first if element else self.pg
-        rec = getattr(self.ctx, "recorder", None) if element else None   # only an element shot may resize the page
+        if not element:
+            self.pg.screenshot(path=path, mask=mask, timeout=timeout)
+            return
+        target = self.pg.locator(element).first
+        rec = getattr(self.ctx, "recorder", None)
         with rec.shooting(self.name) if rec is not None else contextlib.nullcontext():
-            target.screenshot(path=path, mask=mask, timeout=timeout)
+            size = dict(self.pg.viewport_size or {})
+            grown = bool(size) and self._grow_for(target, size)
+            try:
+                style = None if element.startswith(".ddgo") else HIDE_GO_PILL
+                target.screenshot(path=path, mask=mask, timeout=timeout, style=style)
+            finally:
+                if grown:
+                    self.pg.set_viewport_size(size)
+
+    def _grow_for(self, target, size):
+        """Make the window tall enough that no scrolling column cuts `target` off; True
+        when it changed the window's size."""
+        height, grown = size["height"], False
+        for _ in range(SHOT_GROW_TRIES):
+            hidden = target.evaluate(CLIPPED_SCRIPT)
+            if not hidden:
+                break
+            height += hidden
+            self.pg.set_viewport_size({"width": size["width"], "height": height})
+            grown = True
+        return grown
 
     def fit_report(self, root):
         """FIT_SCRIPT's measure of the visible controls under `root`; None without `root`."""
