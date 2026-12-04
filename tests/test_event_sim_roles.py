@@ -2686,6 +2686,38 @@ def t_the_desks_race_table_shots_skip_the_tables_hidden_boxes_hold():
     assert loose == [], f"a bare .tbl takes the hidden restart or grid table first and times out: {loose}"
 
 
+def _desk_areas():
+    """The area each Race Control action opens before it acts, by action name."""
+    with open(os.path.join(SIM, "roles", "party.py"), encoding="utf-8") as fh:
+        src = fh.read()
+    out = {}
+    for name, body in re.findall(r"def act_(\w+)\(self, args\):(.*?)(?=\n    def |\Z)", src, re.S):
+        found = re.search(r'self\.area\("(\w+)"\)', body)
+        if found:
+            out[name] = found.group(1)
+    return out
+
+
+def t_each_desk_area_shot_follows_an_action_that_opened_that_area():
+    steps = _full().steps
+    by = {s.id: s for s in steps}
+    areas = _desk_areas()
+    wrong = []
+    for name, (sid, role, el) in FULL_SHOTS.items():
+        want = re.match(r'\.area\[data-area="(\w+)"\]', el)
+        if role != "race_control" or not want:
+            continue
+        for s in [by[sid], *_chain(by, sid)]:
+            if s.role != "race_control":
+                continue
+            area = s.args.get("area") if s.do == "view" else areas.get(s.do)
+            if area:
+                if area != want.group(1):
+                    wrong.append((name, s.id, area))
+                break
+    assert wrong == [], f"the desk shows another area at the shot, so the element is hidden: {wrong}"
+
+
 def t_the_full_scenario_closes_pages_while_the_film_does_not_need_them():
     steps = _full().steps
     by = {s.id: s for s in steps}

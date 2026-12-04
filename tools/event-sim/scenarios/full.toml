@@ -1544,8 +1544,15 @@ caption = "The countdown has ended: Race Control closes the GO countdowns"
 focus = ["race_control"]
 
 [[step]]
-id = "cockpit1_away"
+id = "desk_race2"
 at = "after:go_closed"
+role = "race_control"
+do = "view"
+args = { area = "race" }
+
+[[step]]
+id = "cockpit1_away"
+at = "after:desk_race2"
 role = "commentator:Comms 1"
 do = "close"
 
