@@ -711,9 +711,9 @@ class Service:
         self._race = None
         self._race_pick = object()
         self._line_tried = None
-        self._final_lobby_laps = None
-        self._lobby_counts = {}
-        self._final_on_air = False  # endurance: the last schedule row is on air
+        self._stints = None         # endurance: the Schedule's stint rows, one lobby each
+        self._final_laps = None     # endurance: the final lobby's lap count
+        self._stint_class_laps = []  # endurance: each stint lobby's class lap counts
         self._quali_seen = {}      # (pick, segment) -> {entry: (best ms, driver, last ms, changed at)}
         self._quali_written = None  # (pick, segment, ranking, deleted) last written to the qualifying result
         self._quali_refused_key = None  # the same key, last refused by the qualifying result
@@ -738,6 +738,7 @@ class Service:
         self._crash_question = None   # a press after the restart began, until Race Control answers
         self._crash_dirty = False     # a crash change not yet written
         self._crash_failing = False
+        self._lobbies_dirty = self._lobbies_failing = False
         self._go = go_countdown.Board(saved.get("countdown"))   # Race Control's GO countdowns (#1436)
 
     def use_requests(self, requests):
@@ -781,8 +782,9 @@ class Service:
         race = race_distance.Race(
             trace, formation=s["formation"], multi_lobby=multi, finish_mode=s["finish_mode"],
             lap_count=None if multi else s["lap_count"])
-        if multi and self._final_on_air:
-            race.final_lobby(self._final_lobby_laps, self._clock())
+        if multi:
+            race.set_stints(self._stints, self._final_laps)
+            race.restore_lobbies(_read_json(_actions_path_for(self._path)).get("lobbies"))
         corrections, rejoins = _saved_actions(_actions_path_for(self._path))
         for entry, (metres, pits) in corrections.items():
             race.correct(entry, metres, pits)
@@ -1130,6 +1132,10 @@ class Service:
                                     "points": [[round(x, 1), round(z, 1)] for x, z in pts[::step]]}
             return self._line_cache
 
+    def event_lap_count(self):
+        """The event setting's lap count, None without one."""
+        return self._settings()["lap_count"]
+
     def _settings(self):
         """read_settings, re-read only when the file changed."""
         try:
@@ -1405,6 +1411,28 @@ class Service:
             for entry in race.take_ended_estimates():
                 self._log("race", "estimate_end", entry=entry)
             self._keep_crash(race)
+            self._keep_lobbies(race)
+
+    def _keep_lobbies(self, race):
+        """Keep each team's lobby in the actions file once a change moved one (under the
+        lock), so a rebuilt race keeps the final lobby; a failed write is taken again at
+        the next check."""
+        if race.take_lobbies_changed():
+            self._lobbies_dirty = True
+        if not self._lobbies_dirty:
+            return
+        lobbies = race.lobbies()
+
+        def update(doc):
+            doc["lobbies"] = lobbies
+        try:
+            self._save_actions(update)
+        except OSError as exc:
+            if not self._lobbies_failing:
+                LOG.warning("driver change lobbies not saved: %s", exc)
+            self._lobbies_failing = True
+            return
+        self._lobbies_dirty = self._lobbies_failing = False
 
     def standings(self):
         ctx = self._context()
@@ -1996,11 +2024,13 @@ class Service:
     def override_change(self, who, entry, conn):
         entry = _entry_name(entry)
         with self._lock:
-            done = self._current().override_change(entry, conn, self._clock())
+            race = self._current()
+            done = race.override_change(entry, conn, self._clock())
             if not done:
                 raise ValueError("that connection is not a sender of this entry, "
                                  "or no finish line is known for it yet")
             self._log(who, "change", entry=entry, conn=conn)
+            self._keep_lobbies(race)
         return self.standings()
 
     def set_settings(self, changes, who="tailnet"):
@@ -2024,24 +2054,40 @@ class Service:
                 race.lap_count = saved["lap_count"]
         return saved
 
-    def lobby_class_laps(self, counts):
-        """The class lap counts of the stint lobby on air ({class: GT7 lap count}), from the
-        Schedule's `Laps <Class>` cells or a desk change; the relay passes them every tick."""
+    @staticmethod
+    def _clean_class_laps(counts):
         clean = {}
         for cls, laps in (counts.items() if isinstance(counts, dict) else ()):
             if isinstance(cls, str) and _text(cls.strip(), MAX_CLASS) and type(laps) is int \
                     and 0 < laps <= MAX_LAPS and len(clean) < MAX_CLASSES:
                 clean[cls.strip()] = laps
+        return clean
+
+    def set_stints(self, count, final_laps, class_laps=()):
+        """Endurance: the Schedule's `count` stint rows, one lobby each, whatever is on air:
+        the last lobby is the final lobby over `final_laps` laps (None: no count), and
+        `class_laps` holds each row's class lap counts ({class: GT7 lap count}). The relay
+        passes them every tick."""
+        rows = [self._clean_class_laps(c) for c in list(class_laps or ())[:race_distance.MAX_LOBBY]]
         with self._lock:
-            self._lobby_counts = clean
+            self._stints = count if type(count) is int and count > 0 else None
+            self._final_laps = final_laps if type(final_laps) is int and 0 < final_laps <= MAX_LAPS else None
+            self._stint_class_laps = rows
+            race = self._current()
+            if race.multi_lobby:
+                race.set_stints(self._stints, self._final_laps)
 
     def _class_counts(self, roster, race):
         """The class lap counts under the roster's class names, none outside class mode: in
-        endurance the stint lobby's on air, in a single lobby (and solo) the event setting's."""
+        endurance the field lobby's stint row's, in a single lobby (and solo) the event setting's."""
         named = {" ".join(c.split()).lower(): c for c in _named_classes(roster)}
         if len(named) < 2:
             return {}
-        counts = self._lobby_counts if race.multi_lobby else self._settings()["class_laps"]
+        if race.multi_lobby:
+            rows = self._stint_class_laps
+            counts = rows[race.lobby - 1] if race.lobby <= len(rows) else {}
+        else:
+            counts = self._settings()["class_laps"]
         return {named[k]: n for c, n in counts.items() for k in [" ".join(c.split()).lower()] if k in named}
 
     def known_class(self, cls):
@@ -2050,29 +2096,6 @@ class Service:
         named = {" ".join(c.split()).lower(): c for c in _named_classes(roster)} \
             if len(_named_classes(roster)) >= 2 else {}
         return named.get(" ".join(cls.split()).lower()) if isinstance(cls, str) else None
-
-    def stint_switch(self, final_laps=None, window=True, final_row=None):
-        """The broadcast switched stints: open the change window (unless `window` is
-        False, a relay start that finds the last row on air). `final_row` (default:
-        `final_laps` given) says the last row is on air; `final_laps` is its lobby's lap
-        count, None until a count is set."""
-        final_row = final_laps is not None if final_row is None else final_row
-        with self._lock:
-            race = self._current()
-            if window:
-                race.open_change_window(self._clock())
-            if final_row and race.multi_lobby:
-                self._final_on_air, self._final_lobby_laps = True, final_laps
-                race.final_lobby(final_laps, self._clock())
-            elif race.multi_lobby:
-                self._final_on_air, self._final_lobby_laps = False, None
-
-    def final_lobby_laps(self, laps):
-        """The final lobby's lap count changed while it runs: it applies at once."""
-        with self._lock:
-            race = self._current()
-            if self._final_on_air and race.multi_lobby:
-                self._final_lobby_laps = race.lap_count = laps
 
     def final_lap(self, who="tailnet"):
         with self._lock:
@@ -2112,7 +2135,6 @@ class Service:
             clear_actions(os.path.dirname(_actions_path_for(self._path)))
             self._go = go_countdown.Board()
             self._file_cache.clear()
-            self._final_lobby_laps, self._final_on_air = None, False
             self._race = self._build(self._pick()["id"] if self._pick() else None)
         if rec is not None:   # outside the locks: a flush can take seconds
             rec._writer.flush()
@@ -2122,8 +2144,8 @@ class Service:
     def reset(self, who="tailnet"):
         """Start the race over: its corrections, rejoin marks, retirements, fastest lap
         and open disconnects go with it; tyre compounds, driver names, qualifying
-        corrections, the recording and, in endurance, the final lobby on air with its
-        lap count stay. A pending Race start stays armed."""
+        corrections, the recording and, in endurance, each team's lobby stay. A pending
+        Race start stays armed."""
         self._restart(who, "reset")
 
     def race_start(self, who, locked=None):

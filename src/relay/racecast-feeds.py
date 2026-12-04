@@ -16295,8 +16295,10 @@ def make_handler(relay, panel_path=None, hud_source=None, hud_path=None, assets_
                         driver_race_svc.log(who, "stint_laps", row=body["row"], laps=body.get("laps"), **extra)
                         if extra:
                             setup_ctl.schedule_class_laps(body["row"], cls, body.get("laps"))
-                            if relay.mode == "race":   # the desk sees it at once
-                                driver_race_svc.lobby_class_laps(sched.class_laps_at(relay.on_air_row_idx()))
+                            stints = schedule_stints(sched, driver_race_svc.event_lap_count) \
+                                if relay.mode == "race" else None
+                            if stints is not None:   # the desk sees it at once
+                                driver_race_svc.set_stints(*stints)
                         else:
                             setup_ctl.schedule_laps(body["row"], body.get("laps"))
                         return self._send({"ok": True, "race": driver_race_svc.standings()})
@@ -17010,15 +17012,25 @@ def _on_air_watch_kwargs(runtime, invite_cache):
             "invite_active": lambda: invite_cache.get() is not None}
 
 
-def stint_switch_watch(relay, race_svc, stop_evt, settings_laps, interval=1.0, on_air_path=None,
-                       clock=time.time, invite_active=lambda: True):
-    """Tell the driver race when the broadcast switches stints: that opens the driver
-    change window, and the switch onto the last schedule row brings the final lobby's
-    lap count (the row's `Laps` cell, else the event setting). Every tick passes the row's
-    class lap counts (`Laps <Class>` cells or a desk change). Endurance only.
-    `on_air_path` keeps the race stint on air and a last-alive stamp, which a plain
-    `event start` resumes from, while `invite_active()` says an event is unstopped."""
-    last, sent = None, None
+def schedule_stints(source, settings_laps):
+    """The Schedule's stints for the driver race, whatever row is on air: (row count, the
+    final lobby's lap count, each row's class lap counts). The final count is the last
+    row's `Laps` cell, else the event setting. None while no row is read."""
+    rows = source.get_rows() if source else []
+    if not rows:
+        return None
+    return (len(rows), source.final_laps() or settings_laps(),
+            [source.class_laps_at(i) for i in range(len(rows))])
+
+
+def stint_watch(relay, race_svc, stop_evt, settings_laps, interval=1.0, on_air_path=None,
+                clock=time.time, invite_active=lambda: True):
+    """Hand the driver race the Schedule's stints (`schedule_stints`) in race mode whenever
+    they change; each team's driver change and the final lobby follow the cars, never the
+    row on air. Endurance only. `on_air_path` keeps the race stint on air and a
+    last-alive stamp, which a plain `event start` resumes from, while `invite_active()`
+    says an event is unstopped."""
+    sent = None
     record = {"stint": _read_on_air_stint(on_air_path) if on_air_path else None, "at": None}
     while not stop_evt.wait(interval):
         if on_air_path and invite_active():
@@ -17029,28 +17041,13 @@ def stint_switch_watch(relay, race_svc, stop_evt, settings_laps, interval=1.0, o
         if relay.solo:
             continue
         try:
-            idx = relay.on_air_row_idx()
-            rows = relay.race_source.get_rows() if relay.race_source else []
-            switched = last is not None and idx != last
-            if (switched or last is None) and relay.mode == "race":
-                final, last_row = None, bool(rows) and idx == len(rows) - 1
-                if last_row:
-                    final = relay.race_source.final_laps() or settings_laps()
-                sent = final
-                if switched or last_row:
-                    race_svc.stint_switch(final_laps=final, window=switched, final_row=last_row)
-                    LOG.info("driver race: %s row %d%s", "stint switch to" if switched
-                             else "on air at start:", idx + 1,
-                             f", final lobby over {final} laps" if final else "")
-            elif relay.mode == "race" and rows and idx == len(rows) - 1:
-                final = relay.race_source.final_laps() or settings_laps()
-                if final != sent:
-                    sent = final
-                    race_svc.final_lobby_laps(final)
-                    LOG.info("driver race: final lobby now over %s laps", final)
-            if relay.mode == "race" and hasattr(race_svc, "lobby_class_laps"):
-                race_svc.lobby_class_laps(relay.race_source.class_laps_at(idx) if rows else {})
-            last = idx
+            stints = schedule_stints(relay.race_source, settings_laps) if relay.mode == "race" else None
+            if stints is not None and stints != sent:
+                race_svc.set_stints(*stints)
+                if sent is None or stints[:2] != sent[:2]:
+                    LOG.info("driver race: %d stint lobbies, the final one %s", stints[0],
+                             f"over {stints[1]} laps" if stints[1] else "without a lap count")
+                sent = stints
             relay._tick_ok("driver race stint watch")
         except Exception as e:  # noqa: BLE001  a watcher error must never touch the broadcast
             relay._warn_tick_error("driver race stint watch", e)
@@ -18041,7 +18038,7 @@ def main():
                            league_live, relay.timer_autostart,
                            HudMessageAuto(setup_ctl, hud_source, race_svc)
                            if setup_ctl and hud_source is not None else None)).start()
-    threading.Thread(target=stint_switch_watch, daemon=True, args=(
+    threading.Thread(target=stint_watch, daemon=True, args=(
         relay, race_svc, stop_evt,
         lambda: driver_race.read_settings(driver_race.path_in(runtime))["lap_count"]),
         kwargs=_on_air_watch_kwargs(runtime, _hub_invite)).start()

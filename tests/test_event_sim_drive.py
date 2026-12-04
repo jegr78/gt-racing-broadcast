@@ -829,7 +829,6 @@ def t_the_relays_race_engine_hands_a_silent_car_to_its_next_driver():
     f.open_next(1)
     assert go(600.0, lambda: all(c.next.mode == "stand" for c in f.cars))
     f.box()
-    race.open_change_window(wire.now)
     f.allow_change()
     assert go(300.0, lambda: all(c.next is None and c.active == 1 for c in f.cars))
     go(10.0)
