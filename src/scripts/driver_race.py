@@ -1720,6 +1720,23 @@ class Service:
             self._keep_crash(race)
         return self.standings()
 
+    def restart_stint(self, who, next_stint, crash):
+        """Race Control's restart stint of crash `crash`: its own stint, or with
+        `next_stint` the next one, where each running team's next driver takes over at
+        the restart. ValueError, with nothing changed, when it does not apply."""
+        if not isinstance(next_stint, bool):
+            raise ValueError("next is true or false")
+        if type(crash) is not int:
+            raise ValueError("crash is a whole number")
+        with self._lock:
+            race = self._current()
+            if race.crash != crash:
+                raise ValueError("that crash is not the red flag on now")
+            race.set_restart_stint(next_stint)
+            self._log(who, "restart_stint", stint=race.restart_stint, crash=crash)
+            self._keep_crash(race)
+        return self.standings()
+
     def grid(self):
         """The starting grid: {source, order, quali}. The qualifying result of the
         race's layout orders the cars with a time, the other roster entries follow in

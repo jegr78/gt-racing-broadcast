@@ -3583,6 +3583,26 @@ def t_a_restart_order_on_an_old_revision_is_409_and_keeps_the_other_desks_order(
         srv.shutdown()
 
 
+def t_both_desks_choose_the_restart_stint_with_their_identity():
+    srv, post, _setup = _crash_desk()
+    route = "/drivers/race/restart-stint"
+    try:
+        crash = srv.race_svc.standings()["restart"]["crash"]
+        for bad in ({"next": "yes", "crash": crash}, {"next": True}, {"next": False, "crash": crash + 1}):
+            assert post("/console/race-control" + route, "dave", **bad)[0] == 400, bad
+        st, body = post("/console/race-control" + route, "dave", next=True, crash=crash)
+        assert (st, body.get("error")) == (400, "a single-lobby race restarts in its stint"), (st, body)
+        audit = _audit_of(srv)
+        st, body = post("/console" + route, "bob", next=False, crash=crash)
+        assert st == 200 and body["race"]["restart"]["next"] is False, body
+        assert (_audit_of(srv)[-1]["action"], _audit_of(srv)[-1]["who"]) == ("restart_stint", "director:bob")
+        assert len(_audit_of(srv)) == len(audit) + 1, "a refused choice is not audited"
+        st, _body = post("/console/race-control" + route, "dave", next=False, crash=crash)
+        assert st == 200 and _audit_of(srv)[-1]["who"] == "race_control:dave"
+    finally:
+        srv.shutdown()
+
+
 def t_both_desks_run_the_go_countdowns_with_their_identity():
     srv, post, _setup = _crash_desk()
     rc = "/console/race-control/drivers/race/"

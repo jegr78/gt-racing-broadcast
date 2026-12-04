@@ -398,7 +398,7 @@ def t_driver_telemetry_controls_for_directors_and_race_control():
 
 
 def t_race_control_reaches_the_restart_routes_and_nothing_else_new():
-    for x in ("red-flag-answer", "restart-point", "restart-order", "go-time", "go-start", "go-given"):
+    for x in ("red-flag-answer", "restart-point", "restart-order", "restart-stint", "go-time", "go-start", "go-given"):
         path = ["drivers", "race", x]
         assert cp.decide({"race_control"}, ["race-control"] + path, "POST") == cp.ALLOW, x
         assert cp.decide({"director"}, path, "POST") == cp.ALLOW, x
@@ -406,7 +406,7 @@ def t_race_control_reaches_the_restart_routes_and_nothing_else_new():
         assert cp.decide({"commentator"}, ["race-control"] + path, "POST") == cp.FORBIDDEN, x
         assert cp.decide({"race_control"}, ["race-control"] + path, "GET") == cp.NOT_FOUND, x
     assert cp._DRIVER_DESK_POST == _DESK_POST_BEFORE | {
-        ("race", x) for x in ("red-flag-answer", "restart-point", "restart-order",
+        ("race", x) for x in ("red-flag-answer", "restart-point", "restart-order", "restart-stint",
                               "go-time", "go-start", "go-given")}, \
         "no other new desk route"
     for path in (["drivers", "race", "reset"], ["drivers", "race", "new-event"], ["drivers", "data"]):

@@ -325,6 +325,9 @@ def _parse_crash_doc(doc, offset):
     point_by = g.get("point_by")
     if point_by is not None and not isinstance(point_by, str):
         bad("point_by")
+    stint = whole(g.get("stint"), "stint", none=True)
+    if stint is not None and not 1 <= stint <= MAX_LOBBY:
+        bad("stint")
     return {"crash": whole(doc.get("crash"), "crash"), "red_flags": whole(doc.get("red_flags"), "red flags"),
             "mode": doc["mode"], "red": red(doc.get("red"), "red"),
             "stopped": None if stopped is None else stopped - offset,
@@ -335,7 +338,8 @@ def _parse_crash_doc(doc, offset):
                      "open": flag(g.get("open"), "open"), "hold": flag(g.get("hold", False), "hold"),
                      "hand": flag(g.get("hand", False), "hand"), "unpicked": sorted(set(unpicked)),
                      "repeats": whole(g.get("repeats", 0), "repeats"),
-                     "lobby": None if lobby is None else lobby - offset}}
+                     "lobby": None if lobby is None else lobby - offset,
+                     "stint": stint, "next": flag(g.get("next", False), "next")}}
 
 
 class _Entry:
@@ -555,9 +559,24 @@ class Race:
         if self._stopped is not None:              # the first car out ends the stoppage
             self._close_stoppage(t)
             self._lobby_at = t
-        ent.ts.append(t)
-        ent.ds.append(ent.distance)
+        into = self._restart_into()
+        if into is not None and ent.lobby < into:
+            self._changed(ent, t, lobby=into)      # its next driver took over during the red flag
+        else:
+            ent.ts.append(t)
+            ent.ds.append(ent.distance)
         return True
+
+    def _restart_into(self):
+        """The lobby a restart in the next stint moves every restarting team into; None
+        for a restart in its own stint."""
+        grid = self._grid
+        return self._capped(grid["stint"] + 1) if grid is not None and grid["next"] else None
+
+    def _restart_car(self, ent, car):
+        """Whether `car` may restart the waiting team: a car of the restart lobby, or in a
+        restart in the next stint any car of the team but its old one."""
+        return car.restart_ready or (self._restart_into() is not None and car.conn != ent.active)
 
     def _close_grid(self):
         """Fix the restart point and order: each grid car's history after the point goes."""
@@ -705,7 +724,7 @@ class Race:
                           "order": sorted(rows, key=lambda n: (-(rows[n] + self._entries[n].adjust), n)),
                           "sent": {}, "rev": (grid["rev"] if grid is not None else 0) + 1,   # never a desk's old one
                           "open": True, "hold": False, "hand": False, "repeats": 0,
-                          "lobby": self._lobby_at}
+                          "lobby": self._lobby_at, "stint": self._lobby, "next": False}
             return True
         for ent in fresh:
             if ent.entry not in grid["rows"]:
@@ -844,6 +863,40 @@ class Race:
         grid["order"] = list(order) + [n for n in grid["order"] if n not in held]
         grid["hand"] = True
         grid["rev"] += 1
+
+    def set_restart_stint(self, next_stint):
+        """Race Control's restart stint for the latest crash: its own stint N, or with
+        `next_stint` stint N+1, where each team still running restarts with its next
+        driver at its box exit, one pit stop for the change. It may change until the first
+        car of the restart left its box. ValueError when it does not apply."""
+        grid = self._grid
+        if grid is None or (self._red is None and not self._holding()):
+            raise ValueError("no red flag is on")
+        if self._stint_fixed():
+            raise ValueError("the restart has begun, its stint is fixed")
+        if next_stint:
+            if not self.multi_lobby:
+                raise ValueError("a single-lobby race restarts in its stint")
+            if self._stints is None:
+                raise ValueError("the stint count is not known yet")
+            if grid["stint"] >= self._stints:
+                raise ValueError("the last stint restarts in itself")
+        grid["next"] = bool(next_stint)
+
+    @property
+    def restart_stint(self):
+        """The stint lobby the latest crash restarts in; None without a crash."""
+        if self._grid is None:
+            return None
+        return self._restart_into() or self._grid["stint"]
+
+    def _stint_fixed(self):
+        """A car of the crash's restart left its box: the restart's stint stays."""
+        return bool(self._grid["sent"]) or self._grid["repeats"] > 0
+
+    def _next_ok(self):
+        grid = self._grid
+        return self.multi_lobby and self._stints is not None and grid["stint"] < self._stints
 
     def _restart_order(self):
         """The grid's entries in Race Control's order, or by shown distance until it set one."""
@@ -986,7 +1039,8 @@ class Race:
                          "sent_wall": {n: wall(t) for n, t in grid["sent"].items()}, "rev": grid["rev"],
                          "open": grid["open"], "hold": grid["hold"], "hand": grid["hand"],
                          "repeats": grid["repeats"],
-                         "lobby_wall": wall(grid["lobby"]), "unpicked": list(grid.get("unpicked", ()))},
+                         "lobby_wall": wall(grid["lobby"]), "unpicked": list(grid.get("unpicked", ())),
+                         "stint": grid["stint"], "next": grid["next"]},
                 "waiting": held, "held_laps": laps}
 
     def restore_crash(self, doc, wall_offset):
@@ -997,6 +1051,8 @@ class Race:
         if self.length is None:
             raise ValueError("the crash needs the track's line")
         grid = c["grid"]
+        if grid["stint"] is None:
+            grid["stint"] = self._lobby            # an older state: the field lobby restored before it
         self.crash, self._red_flags, self._restart_mode = c["crash"], c["red_flags"], c["mode"]
         self._red, self._stopped, self._grid = c["red"], c["stopped"], grid
         self._silent_at = (c["red"] or grid["red"] or {}).get("silent_at")
@@ -1539,7 +1595,7 @@ class Race:
                 car.retired_exit = (t, lap, s)
             return
         if ent.waiting:
-            if car.restart_ready and car.left_box and lap <= MAX_CHANGE_LAP:
+            if self._restart_car(ent, car) and car.left_box and lap <= MAX_CHANGE_LAP:
                 self._restart(ent, car, t, lap, s)
             return
         if self.multi_lobby:
@@ -2504,8 +2560,8 @@ class Race:
         grid = self._grid
         if grid is None:
             return None
-        return dict({k: grid[k] for k in ("crash", "point", "point_by", "rev", "open", "hold")},
-                    places=self.restart_places())
+        return dict({k: grid[k] for k in ("crash", "point", "point_by", "rev", "open", "hold", "stint", "next")},
+                    next_ok=self._next_ok(), fixed=self._stint_fixed(), places=self.restart_places())
 
     def _road_order(self, ents, keys):
         """After the flag, cars still running on one ranked lap follow the road: each car
