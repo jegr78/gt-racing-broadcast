@@ -3604,7 +3604,8 @@ def t_both_desks_choose_the_restart_stint_with_their_identity():
 
 
 def t_both_desks_end_the_race_under_the_red_flag_with_their_identity():
-    srv, post, _setup = _crash_desk()
+    orig_obs, orig_min, g.m._obs_ws, g.m.RED_FLAG_MIN_S = g.m._obs_ws, g.m.RED_FLAG_MIN_S, None, 0.0
+    srv, post, setup = _crash_desk()
     route = "/drivers/race/red-flag-end"
     try:
         crash = srv.race_svc.standings()["restart"]["crash"]
@@ -3619,7 +3620,12 @@ def t_both_desks_end_the_race_under_the_red_flag_with_their_identity():
         assert (st, body.get("error")) == (400, "the race has finished"), (st, body)
         st, body = post("/console/drivers/race/red-flag", "bob")
         assert (st, body.get("error")) == (400, driver_race.RESULT_FROZEN), (st, body)
+        audit = _audit_of(srv)
+        st, body = post("/console/race-control/red-flag", "dave")
+        assert (st, body.get("error")) == (409, driver_race.RESULT_FROZEN), (st, body)
+        assert setup.banner == "" and _audit_of(srv) == audit, "the RC RED FLAG after the end raises no banner"
     finally:
+        g.m._obs_ws, g.m.RED_FLAG_MIN_S = orig_obs, orig_min
         srv.shutdown()
 
 

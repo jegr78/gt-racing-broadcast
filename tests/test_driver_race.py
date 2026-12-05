@@ -3986,7 +3986,8 @@ def t_race_control_ends_the_race_under_the_red_flag_audited_recorded_and_kept():
     assert _refusal(lambda: svc.end_red_flag("rc:Anna", 2)) == "that crash is not the red flag on now"
     assert all(r["action"] != "red_flag_end" for r in _audit(path)), "a refused end is not audited"
     st = svc.end_red_flag("rc:Anna", 1)
-    assert st["state"] == "finished" and not st["red_flag"], st["state"]
+    assert st["state"] == "finished" and not st["red_flag"] and st["result_frozen"] is True, st["state"]
+    assert svc.result_frozen(), "the RC route asks before it raises cover and banner"
     assert [{k: r[k] for k in _FROZEN} for r in st["entries"]] == [{k: r[k] for k in _FROZEN} for r in frozen["entries"]], \
         f"the result is the frozen standings: {st['entries']} {frozen['entries']}"
     assert all(r["finished"] and r["status"] == "racing" for r in st["entries"]), st["entries"]
@@ -4008,6 +4009,9 @@ def t_race_control_ends_the_race_under_the_red_flag_audited_recorded_and_kept():
         == [(r["entry"], r["gap_s"], r["status"], r["finished"]) for r in st["entries"]], src["entries"]
     assert _refusal(lambda: svc.end_red_flag("rc:Anna", 1)) == "the race has finished"
     assert _refusal(lambda: svc.estimate("rc:Anna", "B", "A", 2.0)), "no estimate after the end"
+    kept = dr._read_json(dr._actions_path_for(path))
+    assert _refusal(lambda: svc.rejoin("rc:Anna", "A", True)) == dr.RESULT_FROZEN
+    assert dr._read_json(dr._actions_path_for(path)) == kept, "a refused rejoin mark saves nothing"
     st = svc.retire("rc:Anna", "C", True)
     assert next(r for r in st["entries"] if r["entry"] == "C")["status"] == "retired", "a DNF after the end counts"
     st = svc.correct("rc:Anna", "B", 0.0, 1, "drive through")

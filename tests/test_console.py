@@ -1031,8 +1031,20 @@ def t_the_end_race_control_shows_only_while_the_relay_offers_it():
     assert 'button("End race: frozen result", "alarm", "red_end"' in src, "two clicks, like the other red flag actions"
     assert re.search(r'"/drivers/race/red-flag-end", \{crash: endCrash\}', src), "the end names the crash the desk shows"
     assert "endRace.hidden = !endShown(r);" in src and "endCrash = endRace.hidden ? null : r.restart.crash;" in src
-    assert "[redFlag, restart, release, endRace]" in src, "next to Restart released, on both desks"
+    assert "[redFlag, frozenNote, restart, release, endRace]" in src, "next to Restart released, on both desks"
     assert re.search(r'red_flag_end: "', src), "the last change names the end"
+
+
+def t_red_flag_is_off_on_both_desks_after_the_frozen_end():
+    cases = [{"result_frozen": True, "state": "finished"}, {"state": "finished"}, {"red_flag": {}}, None]
+    got = _desk_fn("redFlagShown", "[" + ",".join("redFlagShown(" + json.dumps(c) + ")" for c in cases) + "]")
+    if got is None:
+        return
+    assert got == [False, True, True, True], f"only the frozen end takes RED FLAG away: {got}"
+    src = _src("console", "driver-desk.js")
+    assert "redFlag.hidden = !redFlagShown(r);" in src and "frozenNote.hidden = redFlagShown(r);" in src, \
+        "the desk says why RED FLAG is gone"
+    assert "[redFlag, frozenNote, restart, release, endRace]" in src, "on both desks"
 
 
 def t_the_restart_stint_choice_names_both_stints_and_closes_at_the_first_box_exit():

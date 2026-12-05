@@ -343,6 +343,10 @@
   function endShown(r) {
     return !!(r && r.red_flag && r.restart && r.restart.end_ok === true);
   }
+  // After the frozen end nothing is held, so RED FLAG goes; after a plain finish it stays.
+  function redFlagShown(r) {
+    return !(r && r.result_frozen === true);
+  }
   // The restart's stint, its own or the next, while the next may be chosen; open until a car of the restart left its box.
   function stintChoice(restart) {
     if (!restart || typeof restart.stint !== "number" || !(restart.next_ok || restart.next)) return null;
@@ -748,6 +752,8 @@
       var note = redFlagNote(d, true);
       say(note.text, note.error, "live");
     });
+    var frozenNote = el("span", {cls: "muted", hidden: "",
+      text: "The race ended under the red flag: no RED FLAG any more."});
     // A RED FLAG after the restart began asks Race Control before the race changes.
     var askMeta = el("div", {cls: "muted"});
     var askBox = el("div", {cls: "ask", role: "alert", hidden: ""}, [
@@ -1569,7 +1575,7 @@
         el("div", {cls: "row finish"}, [mode, laps, finalLap, finish]),
         finishDue,
         classLapRow,
-        el("div", {cls: "row red"}, [redFlag, restart, release, endRace]),
+        el("div", {cls: "row red"}, [redFlag, frozenNote, restart, release, endRace]),
         askBox,
         hudRow,
         redBanner, msgs.live, lastChange],
@@ -1665,6 +1671,8 @@
       restart.hidden = !red && !(r.entries || []).some(function (e) { return e.status === "red_flag"; });
       release.hidden = !red;
       endRace.hidden = !endShown(r);
+      redFlag.hidden = !redFlagShown(r);
+      frozenNote.hidden = redFlagShown(r);
       endCrash = endRace.hidden ? null : r.restart.crash;
       redBanner.hidden = !red;
       redBanner.textContent = red ? "Red flag: each car continues from its anchor when it leaves the box of the restart lobby (" +

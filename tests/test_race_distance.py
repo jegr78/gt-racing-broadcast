@@ -6946,6 +6946,7 @@ def t_ending_under_the_red_flag_makes_the_frozen_standings_the_result():
             after = race.standings(now + 30)
             what = f"multi_lobby={multi} {mode}"
             assert after["state"] == "finished" and after["red_flag"] is None, f"{what}: the race reads finished"
+            assert after["result_frozen"] is True and "result_frozen" not in before, f"{what}: the desks see the end"
             assert _frozen(after["entries"]) == _frozen(before["entries"]), \
                 f"{what}: order, laps, gaps and intervals are the frozen ones: {after['entries']} {before['entries']}"
             assert {k: after[k] for k in _HEADER} == {k: before[k] for k in _HEADER}, f"{what}: the lap header too"
@@ -7135,6 +7136,47 @@ def t_after_the_end_nothing_of_the_restart_moves():
     race.finish(now + 5)
     assert race.crash_state(0.0) == before and race.standings(now + 5)["entries"] == result, \
         "a Finish after the end changes nothing"
+
+
+def t_a_car_reinstated_after_the_end_goes_back_to_its_grid_row_even_after_its_box_exit():
+    race, cars, _t0, t = _held()
+    race.retire("C", True, t)
+    t = _out(race, cars, t, 20, cars[2])
+    assert race.standings(t)["restart"]["end_ok"], "a retired car's exit begins no restart"
+    stopped = race._stopped
+    race.end_red_flag(t)
+    race.retire("C", False, t + 1)
+    twin, _cars, _t0, t2 = _held()
+    twin.retire("C", True, t2)
+    twin.retire("C", False, t2)
+    twin.end_red_flag(t2)
+    got, want = race.standings(t + 1)["entries"], twin.standings(t2)["entries"]
+    keys = _FROZEN + ("status", "finished")
+    assert [{k: r[k] for k in keys} for r in got] == [{k: r[k] for k in keys} for r in want], \
+        f"C is back on its grid row as if reinstated before its exit: {got} {want}"
+    assert not race.restart_begun() and race._stopped == stopped, "nothing restarts after the end"
+
+
+def t_an_estimate_cleared_or_a_rejoin_mark_after_the_end_is_refused():
+    race = rd.Race(TRACE, formation=False)
+    cars = [Car(race, e, e.lower(), g) for e, g in (("A", L - 15), ("B", L - 115), ("C", L - 400))]
+    t = _drive(race, cars, [50] * 3, 0.0, 40)
+    t = _drive(race, cars[:2], [50, 50], t, 20)
+    race.estimate("C", "B", 5.0, t)
+    t = _drive(race, cars[:2], [50, 50], t, 5)
+    race.red_flag(t + 10, "keep")
+    race.end_red_flag(t + 60)
+    result = race.standings(t + 60)["entries"]
+    assert next(r for r in result if r["entry"] == "C")["status"] == "est", result
+    for name, act in (("clearing the estimate", lambda: race.clear_estimate("C")),
+                      ("a rejoin mark", lambda: race.rejoin("A", True))):
+        try:
+            act()
+        except ValueError:
+            pass  # expected
+        else:
+            raise AssertionError(f"{name} is refused after the end")
+        assert race.standings(t + 60)["entries"] == result, f"{name} changes nothing"
 
 
 def t_an_estimate_after_the_end_is_refused_like_after_a_finish():

@@ -532,19 +532,8 @@ class Race:
                     self._insert(ent)
                 ent.frozen = ent.distance = row["d"]
                 ent.waiting = True
-                out = next((c for c in self._cars.values() if c.entry == entry
-                            and c.retired_exit is not None and self._restart_car(ent, c)), None)
-                car = self._cars.get(ent.active)
-                exit_ = None
-                if out is not None:
-                    exit_, out.retired_exit = out.retired_exit, None   # one exit restarts the car once
-                if exit_ is not None and self._restart(ent, out, *exit_):
-                    ent.distance = self._raw(out, out.lap, out.s)   # the metres since the box exit
-                    ent.ts.append(out.t)
-                    ent.ds.append(ent.distance)
-                elif car is not None and car.lap is not None and car.s is not None \
-                        and self._start(ent, car, car.t, ent.distance, car.lap, car.s, from_line=False):
-                    car.counting = False           # a release counts on from here
+                if self._ended is None:            # after the end it stays on its grid row
+                    self._restart_reinstated(ent)
             elif ent is not None and ent.distance is not None:
                 ent.resume = True
         if moved and (self._red is not None or self._holding()) \
@@ -552,6 +541,23 @@ class Race:
             self._regap([n for n in grid["rows"] if n in self._entries], keep=True)   # delays from the new leader
         self._settle_stoppage()
         return ended
+
+    def _restart_reinstated(self, ent):
+        """Count a reinstated car on: from the box exit it took while retired, else from
+        where its car is."""
+        out = next((c for c in self._cars.values() if c.entry == ent.entry
+                    and c.retired_exit is not None and self._restart_car(ent, c)), None)
+        car = self._cars.get(ent.active)
+        exit_ = None
+        if out is not None:
+            exit_, out.retired_exit = out.retired_exit, None   # one exit restarts the car once
+        if exit_ is not None and self._restart(ent, out, *exit_):
+            ent.distance = self._raw(out, out.lap, out.s)   # the metres since the box exit
+            ent.ts.append(out.t)
+            ent.ds.append(ent.distance)
+        elif car is not None and car.lap is not None and car.s is not None \
+                and self._start(ent, car, car.t, ent.distance, car.lap, car.s, from_line=False):
+            car.counting = False           # a release counts on from here
 
     def _out(self, ent):
         return ent.entry in self._retired
@@ -1250,6 +1256,7 @@ class Race:
         return used
 
     def rejoin(self, entry, on):
+        self._not_ended()
         ent = self._entries.get(entry) or self._parked.get(entry)
         if ent is None:
             self._preset.setdefault(entry, [0.0, 0, False])[2] = bool(on)
@@ -1316,7 +1323,10 @@ class Race:
         return ent
 
     def clear_estimate(self, entry):
-        """Remove an entry's estimate; False when it had none."""
+        """Remove an entry's estimate; False when it had none. ValueError after the end
+        under the red flag."""
+        if self._ended is not None:
+            raise ValueError("no estimate after the flag")
         return self._est.pop(entry, None) is not None
 
     def take_ended_estimates(self):
@@ -2493,7 +2503,8 @@ class Race:
                 r["driver"] = self.display_name(r["entry"], row["driver"])
             if r["entry"] in listed and r["distance_m"] is not None:
                 r["finished"], r["status"] = True, "est" if r["status"] == "est" else "racing"
-        return dict(st, red_flag=None, finish_due=False, restart=dict(st["restart"], open=False, hold=False))
+        return dict(st, red_flag=None, finish_due=False, result_frozen=True,
+                    restart=dict(st["restart"], open=False, hold=False))
 
     def standings(self, now):
         if self._ended is not None:

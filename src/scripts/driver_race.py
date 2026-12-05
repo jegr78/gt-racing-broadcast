@@ -1756,6 +1756,11 @@ class Service:
             self._keep_crash(race)
         return self.standings()
 
+    def result_frozen(self):
+        """Whether the race ended under the red flag."""
+        with self._lock:
+            return self._current().result_frozen
+
     def _unfrozen(self):
         """ValueError once the race ended under the red flag; under the lock."""
         if self._current().result_frozen:
@@ -1964,6 +1969,7 @@ class Service:
             (marks.add if on else marks.discard)(entry)
             doc["rejoin"] = sorted(marks)
         with self._lock:
+            self._unfrozen()
             self._save_actions(update)
             self._current().rejoin(entry, on)
             self._log(who, "rejoin", entry=entry, on=on)

@@ -984,8 +984,12 @@ then say "quota nearly used: viewers stay on Funnel". Only the next UTC day lift
     publishes the final one after it reviewed the incidents. Race Control may still
     retire or reinstate a car and correct a distance or pit stops. These follow the red
     flag rules: a new leader re-gaps every car from it, a distance correction re-gaps
-    that car, and a hand order keeps its places. An estimate or a new RED FLAG is
-    refused. A driver name set afterwards shows in the result.
+    that car, and a hand order keeps its places. A reinstated car goes back to its
+    place on the restart grid, even if it already left its restart box. Setting or
+    clearing an estimate and a rejoin mark are refused. A driver name set afterwards
+    shows in the result.
+  - Both desks hide RED FLAG and say the race ended under the red flag. The Race
+    Control desk's RED FLAG is refused before it raises the cover or the banner.
   - A relay restart brings back the finished race, never the red flag. It keeps each
     car's delay as it was saved. The relay no longer has the history a change re-gaps
     from, so after the restart a correction moves only the distance and a retirement

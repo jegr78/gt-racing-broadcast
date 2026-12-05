@@ -16369,6 +16369,9 @@ def make_handler(relay, panel_path=None, hud_source=None, hud_path=None, assets_
                     # The full RED FLAG from Race Control (#1114): the Standby Cover, the
                     # HUD banner and the race's red flag mode. Reached only under /console.
                     on = body.get("on") is not False
+                    if on and driver_race_svc is not None and driver_race_svc.result_frozen():
+                        # After the frozen end nothing is held: no cover or banner goes up.
+                        return self._send({"ok": False, "error": driver_race.RESULT_FROZEN}, 409)
                     now = time.monotonic()
                     cover, note, banner = False, "obs unavailable", {"error": "not raised here"}
                     hud = getattr(setup_ctl, "hud", None)
