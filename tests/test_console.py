@@ -1084,11 +1084,12 @@ def t_the_desks_ask_for_each_early_box_exit_and_send_the_change_anchor():
     assert 'var ANCHORS = [["exit", ' in src and "m.anchors.indexOf(a[0]) >= 0" in src and "i === 0" in src, \
         "the mark offers only the anchors that still place the car, the next car's box exit first"
     assert "from.hidden = change.hidden = !offered.length;" in src, "a mark without its car offers Keep old car only"
-    assert src.count("leave();") == 2, "each answer leaves the box, so the next refresh drops the decided row"
+    assert 'document.activeElement.tagName === "SELECT"' in src and "key === earlyKey || picking" in src, \
+        "only an open anchor select holds the box back, so a decided or a new mark shows at the next refresh"
     assert '{entry: v[0], conn: v[1]}, "Change applied"' in src and "changeSel, changeBtn" in src, \
         "the plain Change now in Corrections takes no anchor"
     assert "Hold gap" not in src and "/drivers/race/gap" not in src and \
-        '"Gap held as a correction: " + entry : "Estimate set"' in src, "Set estimate also holds a sending car's gap"
+        '"Gap held as a correction: " + entry : "Estimated: " + entry' in src, "Set estimate also holds a sending car's gap"
     assert "e.early_exit ? el(\"span\", {cls: \"pill bad\", text: \"Early box exit\"" in src, "the race table marks the team"
 
 def t_the_restart_stint_choice_names_both_stints_and_closes_at_the_first_box_exit():

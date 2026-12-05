@@ -797,14 +797,15 @@
       var marks = earlyMarks(r);
       earlyBox.hidden = !marks.length;
       var key = JSON.stringify(marks);
-      if (key === earlyKey || earlyBox.contains(document.activeElement)) return;
+      var picking = document.activeElement && document.activeElement.tagName === "SELECT" &&
+        earlyBox.contains(document.activeElement);
+      if (key === earlyKey || picking) return;   // only an open anchor select holds the box
       earlyKey = key;
       earlyList.replaceChildren.apply(earlyList, marks.map(function (m) {
         var offered = ANCHORS.filter(function (a) { return m.anchors.indexOf(a[0]) >= 0; });
         var from = el("select", {"aria-label": "Count the change of " + m.entry},
                       offered.map(function (a, i) { return opt(a[0], a[1], i === 0); }));
         var change = button("Change now", "warn big", "early_change\u0000" + m.entry, function () {
-          leave();
           act("/drivers/race/change", {entry: m.entry, conn: m.conn, anchor: from.value}, "Change applied: " + m.entry);
         });
         from.hidden = change.hidden = !offered.length;
@@ -812,14 +813,9 @@
           el("strong", {cls: "grow", text: m.entry + ": " + fitName(m.driver, NAME_MAX) + " left the box early"}),
           from, change,
           button("Keep old car", "big", "early_keep\u0000" + m.entry, function () {
-            leave();
             act("/drivers/race/early-exit-dismiss", {entry: m.entry}, "Early box exit dismissed: " + m.entry);
           })]);
       }));
-    }
-    // A decided row goes with the next refresh, which skips the box while it holds the focus.
-    function leave() {
-      if (earlyBox.contains(document.activeElement)) document.activeElement.blur();
     }
     var restart = el("select", {"aria-label": "Restart after the red flag"},
                      [opt("keep", "Restart: staggered release"), opt("neutralise", "Restart: release together")]);
@@ -1206,7 +1202,7 @@
       var entry = estEntry.value;
       var d = await act("/drivers/race/estimate", estimateBody(entry, estRef.value, n, estSide.value), function (d) {
         var row = ((d.race && d.race.entries) || []).filter(function (e) { return e.entry === entry; })[0];
-        return row && !row.estimate ? "Gap held as a correction: " + entry : "Estimate set";
+        return row && !row.estimate ? "Gap held as a correction: " + entry : "Estimated: " + entry;
       });
       if (d) estSec.value = "";
     });
