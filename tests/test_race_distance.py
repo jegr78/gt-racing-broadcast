@@ -7059,20 +7059,23 @@ def t_a_broken_end_time_is_ignored():
         assert not new.result_frozen and new._grid is None, "nothing changed"
 
 
-def _changed(change, after_end, hand=False):
-    """The result of `_end_crash` with `change(race, now)` made after the end or, as the
-    view under the flag would show it, just before it."""
+def _changed(change, after_end, hand=False, later=0.0):
+    """The result of `_end_crash` with `change(race, now)` made `later` seconds after the
+    end or, as the view under the flag would show it, just before it."""
     race, _cars, now = _end_crash(hand=hand)
     if not after_end:
         change(race, now)
     race.end_red_flag(now)
     if after_end:
-        change(race, now)
-    return race, race.standings(now)["entries"]
+        change(race, now + later)
+    return race, race.standings(now + later)["entries"]
 
 
 def _as_under_the_flag(change, what, hand=False):
     race, after = _changed(change, True, hand)
+    _late, later = _changed(change, True, hand, later=300.0)
+    assert [{k: v for k, v in r.items() if k != "quiet_s"} for r in later] == \
+        [{k: v for k, v in r.items() if k != "quiet_s"} for r in after], f"{what} later gives the same result"
     _race, before = _changed(change, False, hand)
     assert after == before, f"{what} after the end follows the red flag rules: {after} {before}"
     _plain, untouched = _changed(lambda r, n: None, True, hand)
@@ -7108,12 +7111,17 @@ def t_a_pit_correction_after_the_end_counts():
 
 
 def t_after_the_end_nothing_of_the_restart_moves():
-    race, _cars, now = _end_crash()
+    race, _cars, now = _end_crash(multi_lobby=True)
+    twin, _cars, _now = _end_crash(multi_lobby=True)
+    twin.restart_point(twin._red["silent_at"] - 20, {"A": (2000.0, None), "B": (1900.0, None), "C": (1800.0, None)},
+                       "rc:Anna")
+    assert race.standings(now)["restart"]["next_ok"], "the next stint is offered before the end"
     race.end_red_flag(now)
-    before = race.crash_state(0.0)
+    before, result = race.crash_state(0.0), race.standings(now)["entries"]
     rows = {"A": (2000.0, None), "B": (1900.0, None), "C": (1800.0, None)}
     for name, act in (("release", lambda: race.release(now)),
-                      ("restart point", lambda: race.restart_point(now - 30, rows, "rc:Anna")),
+                      ("restart mode", lambda: race.set_restart_mode("neutralise")),
+                      ("restart point", lambda: race.restart_point(race._red["silent_at"] - 20, rows, "rc:Anna")),
                       ("restart order", lambda: race.set_restart_order(["B", "A", "C"], race._grid["rev"])),
                       ("restart stint", lambda: race.set_restart_stint(True))):
         try:
@@ -7123,6 +7131,10 @@ def t_after_the_end_nothing_of_the_restart_moves():
         else:
             raise AssertionError(f"{name} is refused after the end")
         assert race.crash_state(0.0) == before, f"{name} changes nothing"
+    assert not race.override_change("A", "a", now + 5), "no driver change after the end"
+    race.finish(now + 5)
+    assert race.crash_state(0.0) == before and race.standings(now + 5)["entries"] == result, \
+        "a Finish after the end changes nothing"
 
 
 def t_an_estimate_after_the_end_is_refused_like_after_a_finish():
@@ -7148,6 +7160,10 @@ def t_a_change_after_the_end_survives_a_relay_restart():
     rows = new.standings(now + shift)["entries"]
     assert next(r for r in rows if r["entry"] == "A")["status"] == "retired", \
         f"a change after a relay restart applies from there, with the saved delays: {rows}"
+    new.correct("B", -200.0)
+    row = next(r for r in new.standings(now + shift)["entries"] if r["entry"] == "B")
+    assert row["distance_m"] == 2185.0 and row["finished"], \
+        f"a distance correction after a relay restart moves the distance, never the saved delay: {row}"
 
 
 def t_a_driver_name_set_after_the_end_reaches_the_result():

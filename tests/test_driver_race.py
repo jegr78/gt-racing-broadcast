@@ -4032,6 +4032,10 @@ def t_a_plain_finish_under_the_red_flag_is_the_same_end_and_saved():
     st = svc.standings()
     assert st["state"] == "finished" and not st["red_flag"] and \
         [(r["entry"], r["gap_s"]) for r in st["entries"]] == [(r["entry"], r["gap_s"]) for r in frozen["entries"]], st
+    _ticking(svc, wall, [], [], 5)
+    svc.finish("rc:Ben")
+    assert [(r["entry"], r["gap_s"], r["gap_time_s"]) for r in svc.standings()["entries"]] == \
+        [(r["entry"], r["gap_s"], r["gap_time_s"]) for r in st["entries"]], "a second Finish from the other desk moves nothing"
     again, _w, _d = _crash_service(d=d, offset=2000.0, wall=wall)
     assert again.standings()["state"] == "finished", "saved like the explicit end"
 

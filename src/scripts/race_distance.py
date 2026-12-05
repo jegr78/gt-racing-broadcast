@@ -1173,6 +1173,7 @@ class Race:
 
     def set_restart_mode(self, mode):
         """Override the restart for entries still waiting to resume."""
+        self._not_ended()
         self._restart_mode = mode
         if self._red is not None:
             self._red["mode"] = mode
@@ -1356,7 +1357,7 @@ class Race:
         when another connection runs a fresh lobby counter or one below the active car's;
         else it only counts on from here."""
         ent, car = self._entries.get(entry), self._cars.get(conn)
-        if ent is None or car is None or car.entry != entry or car.s is None \
+        if self._ended is not None or ent is None or car is None or car.entry != entry or car.s is None \
                 or ent.distance is None:
             return False
         old = self._cars.get(ent.active)
@@ -1394,7 +1395,10 @@ class Race:
 
     def finish(self, now):
         """Freeze the race; under a red flag before the restart began it is
-        `end_red_flag`, so the frozen standings are the result."""
+        `end_red_flag`, so the frozen standings are the result. After that end it
+        changes nothing."""
+        if self._ended is not None:
+            return
         if self._red is not None and not self.restart_begun() and not self._finished:
             self.end_red_flag(now)
             return

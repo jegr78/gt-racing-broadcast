@@ -987,8 +987,11 @@ then say "quota nearly used: viewers stay on Funnel". Only the next UTC day lift
     that car, and a hand order keeps its places. An estimate or a new RED FLAG is
     refused. A driver name set afterwards shows in the result.
   - A relay restart brings back the finished race, never the red flag. It keeps each
-    car's delay as it was saved, and a change after the restart starts from those
-    delays. A race reset or a new event starts over.
+    car's delay as it was saved. The relay no longer has the history a change re-gaps
+    from, so after the restart a correction moves only the distance and a retirement
+    of the leader does not shift the others' delays. A race reset or a new event
+    starts over.
+  - A later **Finish** changes nothing.
   - **Finish** under the red flag before the restart is the same end with the same
     result. After the leader's flag the held cars short of it show no gaps, so there
     both end the hold and classify them as **Finish** does without a red flag.
