@@ -12,8 +12,8 @@ Race Control actions (#1113): red flag, restart mode and release, rejoin marks,
 corrections (an estimate set for a car that still sends is one, its held gap, #1439),
 change overrides with their anchor, early box exit marks, estimates for quiet cars (in
 memory only), retirements, driver names for entries without a sender and class lap counts.
-Corrections, held gaps, early box exit marks, rejoin marks, retirements, driver names and
-class lap counts persist in
+Corrections, held gaps, early box exit marks and the early cars Race Control passed over,
+rejoin marks, retirements, driver names and class lap counts persist in
 `driver-race-actions.json` next to the settings and come back after a relay
 restart; every action appends a line with identity and time to
 `driver-race-audit.jsonl`. A red flag's crash (#1398) persists there too, with its
@@ -750,7 +750,7 @@ class Service:
         self._crash_dirty = False     # a crash change not yet written
         self._crash_failing = False
         self._lobbies_dirty = self._lobbies_failing = False
-        self._early_saved = {}
+        self._early_saved = ({}, {})
         self._go = go_countdown.Board(saved.get("countdown"))   # Race Control's GO countdowns (#1436)
 
     def use_requests(self, requests):
@@ -806,8 +806,10 @@ class Service:
             race.retire(entry, True, self._clock())
         for entry, driver, name in _saved_overrides(_actions_path_for(self._path)):
             race.set_driver_name(entry, driver, name)
-        race.restore_early(_read_json(_actions_path_for(self._path)).get("early"))
-        self._early_saved = race.early_marks()
+        actions = _read_json(_actions_path_for(self._path))
+        race.restore_early(actions.get("early"))
+        race.restore_passed(actions.get("passed"))
+        self._early_saved = (race.early_marks(), race.passed_marks())
         self._crash_question = None
         self._restore_crash(race, pick_id)
         race.set_classes(self._class_map)
@@ -1486,18 +1488,19 @@ class Service:
             self._keep_early(race)
 
     def _keep_early(self, race):
-        """Keep the open early box exits in the actions file once they changed (under the
-        lock), so a relay restart keeps each team waiting for Race Control; a failed write
-        is taken again at the next check."""
-        marks = race.early_marks()
+        """Keep the open early box exits and the early cars passed over for the old car in
+        the actions file once they changed (under the lock), so a relay restart keeps
+        each team waiting for Race Control; a failed write is taken again at the next check."""
+        marks = (race.early_marks(), race.passed_marks())
         if marks == self._early_saved:
             return
 
         def update(doc):
-            if marks:
-                doc["early"] = marks
-            else:
-                doc.pop("early", None)
+            for key, value in zip(("early", "passed"), marks):
+                if value:
+                    doc[key] = value
+                else:
+                    doc.pop(key, None)
         try:
             self._save_actions(update)
         except OSError as exc:
@@ -2354,7 +2357,7 @@ class Service:
     def _restart(self, who, action, arm=False, locked=None):
         def drop_race(doc):
             for key in ("corrections", "rejoin", "retired", "crash", "rc_claim", "race_counted", "countdown",
-                        "lobbies", "gaps", "early"):
+                        "lobbies", "gaps", "early", "passed"):
                 doc.pop(key, None)
         if self._recording_dir and self._rec is None and self._rec_allowed and self._enabled():
             self._guarded(self._recorder)

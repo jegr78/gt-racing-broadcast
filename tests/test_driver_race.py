@@ -4393,6 +4393,46 @@ def t_change_now_removes_the_held_gap_and_keeps_other_corrections():
         f"a read that fails comes before the change, so nothing is half done: {row}"
 
 
+def t_a_passed_over_early_car_survives_a_relay_restart_through_the_actions_file():
+    svc, feed, cars, path, league = _hiccup_service()
+    old, b, new = cars
+    svc.dismiss_early("rc:Anna", "A")
+    actions = dr._actions_path_for(path)
+    assert dr._read_json(actions)["passed"] == {"A": ["a2"]}, "Keep old car saves the passed-over car"
+    clock = [0.0]
+    again = dr.Service(path, pick=lambda: {"id": "good"}, trace_for=lambda _i: TRACE,
+                       multi_lobby=lambda: True, clock=lambda: clock[0], league_path=league)
+    again.set_stints(3, None)
+    feed = _ToService(again, clock)
+    old, b, lea = Car(feed, "A", "a1", 3 * L - 15, "Max"), Car(feed, "B", "b1", 3 * L - 65, "Ann"), \
+        Car(feed, "A", "a2", 3 * L - 15, "Lea")
+    t = _drive(feed, [old, b], [50, 50], 0.0, 20)
+    held = next(r for r in again.standings()["entries"] if r["entry"] == "A")["distance_m"]
+    lea.along = old.along
+    _drive(feed, [b, lea], [50, 50], t, dr.race_distance.NO_DATA_S + 5)
+    row = next(r for r in again.standings()["entries"] if r["entry"] == "A")
+    assert row["driver"] == "Max" and abs(row["distance_m"] - held) < 1, \
+        f"Keep old car, a relay restart, the old car quiet: the early car never takes over quietly: {row} {held}"
+    for clear in ("reset", "race_start", "new_event"):
+        svc, _feed, _cars, path, _league = _hiccup_service()
+        svc.dismiss_early("rc:Anna", "A")
+        if clear == "reset":
+            svc.reset("rc:Anna")
+        elif clear == "race_start":
+            svc.race_start("rc:Anna")
+        else:
+            svc.new_event()
+        assert "passed" not in dr._read_json(dr._actions_path_for(path)), f"{clear} clears it"
+    svc, _feed, _cars, path, _league = _hiccup_service()
+    actions = dr._actions_path_for(path)
+    for bad in ({"A": "a2"}, [1], {"A": [3]}):
+        dr._write_json(actions, dict(dr._read_json(actions), passed=bad))
+        again = dr.Service(path, pick=lambda: {"id": "good"}, trace_for=lambda _i: TRACE,
+                           multi_lobby=lambda: True, clock=lambda: 5.0, league_path=_league)
+        again.update({"entry": "A", "conn": "a1", "name": "Max"}, _sample(0.1, -20, 0))
+        assert again._current().passed_marks() == {}, bad
+
+
 def t_an_early_box_exit_survives_a_relay_restart_through_the_actions_file():
     svc, _feed, _cars, path, league = _hiccup_service()
     assert dr._read_json(dr._actions_path_for(path))["early"] == {

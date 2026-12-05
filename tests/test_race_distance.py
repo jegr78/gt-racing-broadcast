@@ -8227,6 +8227,44 @@ def t_an_early_car_found_by_its_name_is_passed_over_too():
         f"Keep old car passes over the early car found by its name: it never takes over quietly: {row} {held}"
 
 
+def t_a_passed_over_early_car_is_kept_over_a_relay_restart():
+    race, cars, t, _exit_t, _d = _hiccup()
+    assert race.passed_marks() == {} and race.dismiss_early("A")
+    marks = race.passed_marks()
+    assert marks == {"A": ["a2"]}, marks
+    old, b, new = cars
+    race = rd.Race(TRACE, formation=False, multi_lobby=True)
+    race.restore_passed(marks)
+    assert race.passed_marks() == marks, "kept before the team sends again"
+    old, b, new = (Car(race, e, c, 3 * L - g, n) for e, c, g, n in
+                   (("A", "a1", 15, "Max"), ("B", "b1", 10, "Ann"), ("A", "a2", 15, "Lea")))
+    t = _drive(race, [old, b], [50, 50], 0.0, 30)
+    held = _row(race, "A", t)["distance_m"]
+    new.along = old.along
+    t = _drive(race, [b, new], [50, 50], t, rd.NO_DATA_S + 5)
+    row = _row(race, "A", t)
+    assert row["conn"] == "a1" and abs(row["distance_m"] - held) < 1, \
+        f"after a restart the passed-over early car still never takes over quietly: {row} {held}"
+    race.red_flag(t, "keep")
+    assert race.passed_marks() == {}, "a red flag ends it"
+    for end in ("red_flag", "retire"):
+        for seen in (False, True):
+            race = rd.Race(TRACE, formation=False, multi_lobby=True)
+            race.restore_passed(marks)
+            b = Car(race, "B", "b1", 3 * L - 10, "Ann")
+            field = [b] + ([Car(race, "A", "a1", 3 * L - 15, "Max")] if seen else [])
+            t = _drive(race, field, [50] * len(field), 0.0, 5)
+            if end == "red_flag":
+                race.red_flag(t, "keep")
+            else:
+                race.retire("A", True, t)
+            assert race.passed_marks() == {}, f"{end} ends it, the team seen={seen}"
+    for bad in (None, ["A"], {"A": "a2"}, {"A": [2]}, {"A": [""]}, {"": ["a2"]}, {"A": []}):
+        race = rd.Race(TRACE, formation=False, multi_lobby=True)
+        race.restore_passed(bad)
+        assert race.passed_marks() == {}, bad
+
+
 def t_a_marked_team_changes_by_no_box_exit_rejoin_or_stand():
     race, cars, t, _exit_t, _d = _hiccup()
     old, b, new = cars

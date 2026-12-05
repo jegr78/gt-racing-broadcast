@@ -478,6 +478,7 @@ class Race:
         self._ended = None          # when the race ended under the red flag; its view stays held there
         self._new_early = []        # entries whose next car left its box early since the last report
         self._early_preset = {}     # entry -> {conn, old, driver, old_driver} of an early box exit kept over a relay restart
+        self._passed_preset = {}    # entry -> connections passed over for the old car, kept over a relay restart
 
     # -- commands ------------------------------------------------------------------
     def set_roster(self, entries):
@@ -536,11 +537,13 @@ class Race:
             self._retired.add(entry)
             self._est.pop(entry, None)
             self._early_preset.pop(entry, None)
+            self._passed_preset.pop(entry, None)
             ended = [e for e, est in self._est.items() if est["ref"] == entry and not est.get("dc")]
             for e in ended:
                 del self._est[e]
             if ent is not None:
                 ent.resume, ent.waiting, ent.frozen, ent.early = False, False, None, None
+                ent.passed = set()
                 car = self._cars.get(ent.active)
                 if car is not None:
                     car.counting, car.lap_ok, car.pending = False, False, None
@@ -775,8 +778,10 @@ class Race:
         self._red["silent_at"] = self._silent_at    # when the lobby went silent
         fresh = []
         self._early_preset.clear()
+        self._passed_preset.clear()
         for ent in self._entries.values():
             ent.change_anchor = ent.change_stop = ent.early = None   # the restart lobby begins anew
+            ent.passed = set()
             ent.relobby = False
             if ent.waiting or self._out(ent):
                 continue                           # a second red flag keeps the first anchor
@@ -1354,6 +1359,7 @@ class Race:
             kept = self._early_preset.pop(entry, None)
             if kept is not None:
                 ent.early = dict(kept, exit=None)
+            ent.passed = set(self._passed_preset.pop(entry, ()))
         return ent
 
     def clear_estimate(self, entry):
@@ -1621,6 +1627,21 @@ class Race:
         else:
             return False
         return named == [car]
+
+    def passed_marks(self):
+        """{entry: [connection]} of the early cars Race Control passed over for the old
+        car, to keep over a relay restart."""
+        marks = {e.entry: sorted(e.passed) for e in self._entries.values() if e.passed}
+        return dict({n: sorted(c) for n, c in self._passed_preset.items()}, **marks)
+
+    def restore_passed(self, doc):
+        """Take back `passed_marks()` in a rebuilt race, before any car sends. A malformed
+        doc restores nothing."""
+        if not isinstance(doc, dict) or not all(
+                isinstance(n, str) and n and isinstance(c, list) and c
+                and all(isinstance(x, str) and x for x in c) for n, c in doc.items()):
+            return
+        self._passed_preset.update({n: set(c) for n, c in doc.items()})
 
     def _by_name(self, ent):
         """The team's cars that may be the early car by its driver's name: the early
