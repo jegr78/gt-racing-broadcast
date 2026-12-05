@@ -6903,6 +6903,161 @@ def t_a_new_crash_during_a_next_stint_restart_leaves_the_waiting_team_in_its_own
         f"B's exit from the old restart lobby restarts nothing; it waits in its own lobby for the new crash's: {row}"
 
 
+# -- Race Control ends the race under the red flag (#1443) ----------------------------
+_FROZEN = ("entry", "distance_m", "laps", "gap_s", "interval_s", "gap_time_s", "interval_time_s", "lapped",
+           "pit_stops", "correction_m", "lobby", "class", "class_pos", "class_gap_s", "class_interval_s",
+           "class_lapped", "class_gap_time_s", "class_interval_time_s")
+_HEADER = ("lap", "lobby_lap", "classes", "class_lap", "class_counts", "class_count", "class_lobby_lap", "lobby")
+
+
+def _end_crash(mode="keep", multi_lobby=False, hand=True):
+    """A, B, C and D: D retired, C dropped 8 s before the lobby crash and Race Control
+    confirmed its DC; under the flag Race Control swaps B and C. The lobby stays silent."""
+    race = rd.Race(TRACE, formation=False, multi_lobby=multi_lobby)
+    if multi_lobby:
+        race.set_stints(3, None)
+    race.set_classes({"A": "GT3", "B": "GT4", "C": "GT3", "D": "GT4"})
+    cars = [Car(race, e, e.lower(), g) for e, g in (("A", L - 15), ("B", L - 115), ("C", L - 400), ("D", L - 600))]
+    t = _drive(race, cars, [50] * 4, 0.0, 40)
+    race.retire("D", True, t)
+    t = _drive(race, cars[:3], [50] * 3, t, 2)
+    t = _drive(race, cars[:2], [50, 50], t, 8)
+    race.red_flag(t + 10, mode, dc={"C"})
+    if hand:
+        race.set_restart_order(["A", "C", "B"], race._grid["rev"])
+    return race, cars, t + 60
+
+
+def _frozen(rows):
+    return [{k: r[k] for k in _FROZEN} for r in rows]
+
+
+def t_ending_under_the_red_flag_makes_the_frozen_standings_the_result():
+    for multi in (False, True):
+        for mode in ("keep", "neutralise"):
+            race, _cars, now = _end_crash(mode, multi)
+            before = race.standings(now)
+            assert before["restart"]["end_ok"], f"{mode}: offered under the flag before the restart"
+            race.end_red_flag(now)
+            after = race.standings(now + 30)
+            what = f"multi_lobby={multi} {mode}"
+            assert after["state"] == "finished" and after["red_flag"] is None, f"{what}: the race reads finished"
+            assert _frozen(after["entries"]) == _frozen(before["entries"]), \
+                f"{what}: order, laps, gaps and intervals are the frozen ones: {after['entries']} {before['entries']}"
+            assert {k: after[k] for k in _HEADER} == {k: before[k] for k in _HEADER}, f"{what}: the lap header too"
+            got = {r["entry"]: (r["status"], r["finished"], r["waiting"]) for r in after["entries"]}
+            assert got == {"A": ("racing", True, False), "C": ("racing", True, False), "B": ("racing", True, False),
+                           "D": ("retired", False, False)}, \
+                f"{what}: classified like a plain finish, the DC car C where the frozen standings put it, D DNF: {got}"
+            assert [r["entry"] for r in after["entries"]] == ["A", "C", "B", "D"], f"{what}: Race Control's order"
+            assert not after["restart"]["end_ok"] and not after["restart"]["open"] and not after["restart"]["hold"], \
+                f"{what}: nothing of the restart is open: {after['restart']}"
+
+
+def t_a_plain_finish_under_the_red_flag_gives_the_same_frozen_result():
+    for mode in ("keep", "neutralise"):
+        ended, _c, now = _end_crash(mode)
+        ended.end_red_flag(now)
+        plain, _c, now = _end_crash(mode)
+        before = plain.standings(now)
+        plain.finish(now)
+        assert plain.standings(now + 5) == ended.standings(now + 5), f"{mode}: Finish under the flag is the same end"
+        assert _frozen(plain.standings(now + 5)["entries"]) == _frozen(before["entries"]), mode
+
+
+def _flag_then_red(red):
+    """A takes the flag of a two-lap race, B and C stop short of it; RED FLAG with `red`."""
+    race = rd.Race(TRACE, formation=False, finish_mode="laps", lap_count=2)
+    cars = [Car(race, e, e.lower(), g) for e, g in (("A", L - 15), ("B", L - 400), ("C", L - 800))]
+    t = _drive(race, cars, [50] * 3, 0.0, (2 * L + 5) / 50 + 1)
+    if red:
+        race.red_flag(t + 1, "keep")
+    return race, t + 20
+
+
+def t_after_the_leaders_flag_the_end_classifies_by_the_flag():
+    plain, now = _flag_then_red(False)
+    plain.finish(now)
+    for end in ("end_red_flag", "finish"):
+        race, now = _flag_then_red(True)
+        assert race.standings(now)["state"] == "finishing" and race.red_flagged
+        getattr(race, end)(now)
+        st = race.standings(now)
+        assert st["state"] == "finished" and st["red_flag"] is None and not race.result_frozen, end
+        assert st["entries"] == plain.standings(now)["entries"], \
+            f"{end}: the held cars short of the flag are classified with their gaps as without the red flag: {st}"
+
+
+def t_ending_under_the_red_flag_is_refused_outside_the_flag_and_once_the_restart_began():
+    race, _c, now = _end_crash()
+    race.release(now)
+    _end_refused(race, now, "no red flag", "after Restart released")
+    race, cars, _t0, t = _held()
+    t = _out(race, cars, t, 5, cars[0])
+    _end_refused(race, t, "restart has begun", "a car left the restart box")
+    race.red_flag(t, "keep", crash="repeat")
+    assert race.standings(t)["restart"]["end_ok"], "the same restart again holds every car on its grid place"
+    race.end_red_flag(t)
+    _end_refused(race, t + 1, "finished", "a second end")
+    _end_refused(rd.Race(TRACE, formation=False), 1.0, "no red flag", "a race never held")
+
+
+def _end_refused(race, now, why, what):
+    before = race.standings(now)
+    try:
+        race.end_red_flag(now)
+    except ValueError as exc:
+        assert why in str(exc), f"{what}: the refusal says why: {exc}"
+    else:
+        raise AssertionError(f"{what}: the end is refused")
+    assert race.standings(now) == before, f"{what}: a refused end changes nothing"
+
+
+def t_after_the_end_no_sample_changes_the_result():
+    race, cars, _t0, t = _held()
+    race.end_red_flag(t)
+    result = race.standings(t)
+    t = _out(race, cars, t, 30, *cars)
+    assert race.standings(t)["entries"] == result["entries"], "cars leaving the restart box change nothing"
+    assert race.restart_go()["ended"], "the GO countdowns see the restart over"
+
+
+def t_an_ended_race_survives_a_relay_restart():
+    race, _cars, now = _end_crash()
+    race.end_red_flag(now)
+    result = race.standings(now)
+    new, _moved, shift = _relay_restart(race)
+    back = new.standings(now + shift)
+    assert back["state"] == "finished" and back["red_flag"] is None, "the end comes back, never the red flag"
+    assert back["entries"] == result["entries"], f"the result comes back whole: {back['entries']}"
+    assert not new.take_crash_changed(), "a restored end is already saved"
+    assert not new.red_flagged and new.result_frozen
+
+
+def t_a_broken_result_is_ignored():
+    race, _cars, now = _end_crash()
+    race.end_red_flag(now)
+    good = json.loads(json.dumps(race.crash_state(0.0)))
+    docs = []
+    for change in ({"rows": "x"}, {"rows": [{"entry": "A"}]}, {"rows": [7]}, {"header": {}},
+                   {"ended_wall": None}, {"rows": good["result"]["rows"] + good["result"]["rows"][:1]}):
+        doc = copy.deepcopy(good)
+        doc["result"].update(change)
+        docs.append(doc)
+    doc = copy.deepcopy(good)
+    doc["result"]["rows"][0]["gap_s"] = float("nan")
+    docs.append(doc)
+    for doc in docs:
+        new = rd.Race(TRACE, formation=False)
+        try:
+            new.restore_crash(doc, 0.0)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError(f"a malformed result raises: {doc['result']}")
+        assert not new.result_frozen and new._grid is None, "nothing changed"
+
+
 if __name__ == "__main__":
     for name, fn in sorted(globals().items()):
         if name.startswith("t_") and callable(fn):

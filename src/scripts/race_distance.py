@@ -108,6 +108,10 @@ prediction may move a sample a lap.
   lines and those of their corrections since the restart. Once one car on track counts
   on from elsewhere (an undone DNF keeps its restart), every car compares by race
   distance again; the flag latches that choice for the finish.
+  `end_red_flag` (#1443), until the first box exit of the restart, ends the race under
+  the flag: the standings shown then are the result, every listed car with a distance
+  classified, kept whole in `crash_state`. After the leader's flag the flag classifies
+  instead, as without the red flag. `finish` under such a flag is the same end.
 - Rejoin (endurance): a marked team's next car to leave the box on a fresh lobby
   counter joins the field lobby, or the next one when the team already races in it,
   and starts from the leader's distance where its car of the lobby before stopped
@@ -136,6 +140,7 @@ prediction may move a sample a lap.
   retired cars among themselves by distance; undoing it counts on from that distance.
 """
 import bisect
+import copy
 import math
 from array import array
 
@@ -241,6 +246,12 @@ def _across(values, keys, cvalues, ckeys, k):
 
 
 RESTART_MODES = ("keep", "neutralise")
+# The standings header a result ended under the red flag keeps; the rest is read live.
+RESULT_HEADER = ("line_length_m", "lobby", "lap", "lobby_lap", "classes", "class_lap", "class_counts",
+                 "class_count", "class_lobby_lap")
+_RESULT_ROW_KEYS = {"entry", "status", "finished", "waiting", "distance_m", "laps", "gap_s", "interval_s",
+                    "gap_time_s", "interval_time_s", "lapped", "class", "class_pos"}
+MAX_RESULT_ROWS = 500
 
 
 def _parse_crash(doc, offset):
@@ -250,6 +261,24 @@ def _parse_crash(doc, offset):
         return _parse_crash_doc(doc, offset)
     except (TypeError, OverflowError) as exc:
         raise ValueError(f"malformed crash state: {exc}") from None
+
+
+def _plain(v, depth=0):
+    """Whether `v` is JSON data a saved result may hold: finite numbers, short strings,
+    shallow lists and objects."""
+    if v is None or isinstance(v, (bool, int)):
+        return True
+    if isinstance(v, float):
+        return math.isfinite(v)
+    if isinstance(v, str):
+        return len(v) <= 200
+    if depth >= 4:
+        return False
+    if isinstance(v, list):
+        return all(_plain(x, depth + 1) for x in v)
+    if isinstance(v, dict):
+        return all(isinstance(k, str) and _plain(x, depth + 1) for k, x in v.items())
+    return False
 
 
 def _parse_crash_doc(doc, offset):
@@ -336,7 +365,20 @@ def _parse_crash_doc(doc, offset):
     stint = whole(g.get("stint"), "stint", none=True)
     if stint is not None and not 1 <= stint <= MAX_LOBBY:
         bad("stint")
-    return {"crash": whole(doc.get("crash"), "crash"), "red_flags": whole(doc.get("red_flags"), "red flags"),
+    result = doc.get("result")
+    if result is not None:
+        result = obj(result, "result")
+        rows_ = result.get("rows")
+        if not isinstance(rows_, list) or len(rows_) > MAX_RESULT_ROWS \
+                or not all(isinstance(r, dict) and _RESULT_ROW_KEYS <= set(r) and isinstance(r["entry"], str)
+                           for r in rows_) \
+                or len({r["entry"] for r in rows_}) != len(rows_):
+            bad("result rows")
+        header = obj(result.get("header"), "result header")
+        if set(header) != set(RESULT_HEADER) or not _plain(rows_) or not _plain(header):
+            bad("result values")
+        result = {"rows": rows_, "header": header, "ended": num(result.get("ended_wall"), "result end") - offset}
+    return {"result": result, "crash": whole(doc.get("crash"), "crash"), "red_flags": whole(doc.get("red_flags"), "red flags"),
             "mode": doc["mode"], "red": red(doc.get("red"), "red"),
             "stopped": None if stopped is None else stopped - offset,
             "waiting": set(waiting), "held_laps": laps,
@@ -446,6 +488,7 @@ class Race:
         self._lobby_at = None       # when the newest lobby began: its first change or its restart
         self._held_laps = {}        # restored held entry -> its counter in the session it raced in
         self._crash_seen = None     # the crash state `take_crash_changed` last reported
+        self._result = None         # {rows, header, ended}: the standings a race ended under the red flag
 
     # -- commands ------------------------------------------------------------------
     def set_roster(self, entries):
@@ -668,6 +711,50 @@ class Race:
     def restart_begun(self):
         """Whether a car left the restart box since the latest crash's grid was built."""
         return self._grid is not None and bool(self._grid["sent"])
+
+    def end_red_flag(self, now):
+        """Race Control ends the race under the red flag: the standings shown now are the
+        result, each listed car with a distance classified where they put it. ValueError,
+        with nothing changed, outside a red flag, once a car of the restart left its box
+        or after the finish."""
+        if self._finished:
+            raise ValueError("the race has finished")
+        if self._red is None:
+            raise ValueError("no red flag is on")
+        if self.restart_begun():
+            raise ValueError("the restart has begun: the race goes on from it")
+        if self._finishing_at is not None:
+            # After the leader's flag the held cars show no gaps: the flag classifies, as without the red flag.
+            self._end_hold()
+            self._finish(now)
+            return
+        st = self.standings(now)
+        listed = {e.entry for e in self._entries.values() if self._listed(e)}
+        rows = []
+        for r in st["entries"]:
+            r = dict(r, waiting=False)
+            if r["entry"] in listed and r["distance_m"] is not None:
+                # The status a plain finish gives a classified car; an estimate stays one.
+                r["finished"], r["status"] = True, "est" if r["status"] == "est" else "racing"
+            rows.append(r)
+        self._result = {"rows": rows, "header": {k: st[k] for k in RESULT_HEADER}, "ended": now}
+        self._settle_stoppage(max((c.t for c in self._cars.values() if c.t is not None), default=now))
+        for ent in self._entries.values():
+            if self._listed(ent) and ent.finished_at is None:
+                ent.finished_at = now
+        self._end_hold()
+        self._finished = True
+
+    def _end_hold(self):
+        self._red = None
+        for ent in self._entries.values():
+            ent.waiting = False
+        self._grid["open"] = self._grid["hold"] = False
+
+    @property
+    def result_frozen(self):
+        """Whether the race ended under the red flag: its result no longer changes."""
+        return self._result is not None
 
     def red_flag(self, now, mode, dc=frozenset(), crash=None):
         """Freeze every entry; each continues from its anchor in the restart lobby. `dc`
@@ -1072,7 +1159,10 @@ class Race:
                          "repeats": grid["repeats"],
                          "lobby_wall": wall(grid["lobby"]), "unpicked": list(grid.get("unpicked", ())),
                          "stint": grid["stint"], "next": grid["next"]},
-                "waiting": held, "held_laps": laps}
+                "waiting": held, "held_laps": laps,
+                "result": None if self._result is None else {
+                    "rows": copy.deepcopy(self._result["rows"]), "header": copy.deepcopy(self._result["header"]),
+                    "ended_wall": wall(self._result["ended"])}}
 
     def restore_crash(self, doc, wall_offset):
         """Take back a `crash_state` after a relay restart, its times on this race's clock
@@ -1097,6 +1187,12 @@ class Race:
                 ent.distance = row["d"]            # an undone retirement takes its grid row
         self._held_laps = dict(c["held_laps"])
         self._settle_hold()
+        if c["result"] is not None:
+            self._result, self._finished = c["result"], True
+            for row in c["result"]["rows"]:
+                ent = self._entries.get(row["entry"])
+                if row["finished"] is True and ent is not None and ent.finished_at is None:
+                    ent.finished_at = c["result"]["ended"]
         self._crash_seen = self._crash_key()
 
     def take_crash_changed(self):
@@ -1343,6 +1439,14 @@ class Race:
             self._final_lap_at = now
 
     def finish(self, now):
+        """Freeze the race; under a red flag before the restart began it is
+        `end_red_flag`, so the frozen standings are the result."""
+        if self._red is not None and not self.restart_begun() and not self._finished:
+            self.end_red_flag(now)
+            return
+        self._finish(now)
+
+    def _finish(self, now):
         self._advance(now)
         self._cut_quiet(now)
         for ent in self._entries.values():
@@ -2410,11 +2514,23 @@ class Race:
         cap = math.floor(self._shown(winner) / self.length) if winner is not None else self._flag_laps
         return min(laps, cap)
 
+    def _listed(self, e):
+        """Whether `e` ranks in the standings: a car racing, held or estimated."""
+        return not self._out(e) and (e.active is not None or self._estimated(e) or e.waiting)
+
+    def _ended_view(self):
+        res = self._result
+        return dict(copy.deepcopy(res["header"]), state=self._state(), red_flag=None,
+                    restart_mode=self._restart_mode, restart=self._restart_view(), fastest=self.fastest,
+                    finish_due=False, entries=copy.deepcopy(res["rows"]))
+
     def standings(self, now):
+        if self._result is not None:
+            return self._ended_view()
         self._advance(now)
         place = {n: i for i, n in enumerate(self._roster)}
         live = [e for e in self._entries.values() if not self._out(e)]
-        ents = [e for e in live if e.active is not None or self._estimated(e) or e.waiting]
+        ents = [e for e in live if self._listed(e)]
         idle = [e for e in live if e.active is None and not self._estimated(e) and not e.waiting] + \
             [self._ghost(n) for n in self._roster if n not in self._entries and n not in self._retired]
         idle.sort(key=lambda e: place.get(e.entry, len(place)))
@@ -2593,7 +2709,8 @@ class Race:
         if grid is None:
             return None
         return dict({k: grid[k] for k in ("crash", "point", "point_by", "rev", "open", "hold", "stint", "next")},
-                    next_ok=self._next_ok(), fixed=self._stint_fixed(), places=self.restart_places())
+                    next_ok=self._next_ok(), fixed=self._stint_fixed(), places=self.restart_places(),
+                    end_ok=self._red is not None and not self.restart_begun() and not self._finished)
 
     def _road_order(self, ents, keys):
         """After the flag, cars still running on one ranked lap follow the road: each car
