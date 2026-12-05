@@ -4398,7 +4398,7 @@ def t_a_passed_over_early_car_survives_a_relay_restart_through_the_actions_file(
     old, b, new = cars
     svc.dismiss_early("rc:Anna", "A")
     actions = dr._actions_path_for(path)
-    assert dr._read_json(actions)["passed"] == {"A": ["a2"]}, "Keep old car saves the passed-over car"
+    assert dr._read_json(actions)["passed"] == {"A": {"a2": None}}, "Keep old car saves the passed-over car"
     clock = [0.0]
     again = dr.Service(path, pick=lambda: {"id": "good"}, trace_for=lambda _i: TRACE,
                        multi_lobby=lambda: True, clock=lambda: clock[0], league_path=league)

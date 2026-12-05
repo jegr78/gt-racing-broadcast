@@ -8231,9 +8231,9 @@ def t_a_passed_over_early_car_is_kept_over_a_relay_restart():
     race, cars, t, _exit_t, _d = _hiccup()
     assert race.passed_marks() == {} and race.dismiss_early("A")
     marks = race.passed_marks()
-    assert marks == {"A": ["a2"]}, marks
+    assert marks == {"A": {"a2": None}}, marks
     old, b, new = cars
-    for passed in (marks, None):
+    for passed in (marks, {"A": ["a2"]}, None):
         race = rd.Race(TRACE, formation=False, multi_lobby=True)
         if passed is None:
             race.restore_early({"A": {"conn": "a2", "old": "a1", "driver": "Lea", "old_driver": "Max"}})
@@ -8264,10 +8264,38 @@ def t_a_passed_over_early_car_is_kept_over_a_relay_restart():
             else:
                 race.retire("A", True, t)
             assert race.passed_marks() == {}, f"{end} ends it, the team seen={seen}"
-    for bad in (None, ["A"], {"A": "a2"}, {"A": [2]}, {"A": [""]}, {"": ["a2"]}, {"A": []}):
+    for bad in (None, ["A"], {"A": "a2"}, {"A": [2]}, {"A": [""]}, {"": ["a2"]}, {"A": []}, {"A": {}},
+                {"A": {"a2": "1"}}, {"A": {"a2": True}}, {"A": {"a2": -1}}, {"A": {"": 1}}):
         race = rd.Race(TRACE, formation=False, multi_lobby=True)
         race.restore_passed(bad)
         assert race.passed_marks() == {}, bad
+
+
+def t_a_passed_over_early_car_forgotten_in_its_session_stays_passed_over():
+    race, cars, t, _exit_t, _d = _hiccup()
+    t, _stop_t, _stop_d = _stand_old(race, cars, t)
+    old, b, new = cars
+    _new_lobby(old, L - 15)
+    t = _drive(race, cars, [None, 50, 40], t, 3)
+    old.box = False
+    t = _drive(race, cars, [40, 50, 40], t, 5)
+    t = _drive(race, [b, new], [50, 40], t, 30)
+    assert race.dismiss_early("A")
+    t = _drive(race, [b, new], [50, 40], t, 10)
+    held = _row(race, "A", t)["distance_m"]
+    lap = new.lap()
+    kim = Car(race, "B", "b9", 0, "Kim")
+    kim.along = b.along - 200
+    t = _drive(race, [b, new, kim], [50, 40, 50], t, 1)
+    gap = rd.CAR_FORGET_S + rd.PRUNE_EVERY_S + 1
+    new.along += 40 * gap
+    t = _drive(race, [b], [50], t, gap)
+    assert "a2" not in race._cars and "b9" not in race._cars and race.passed_marks() == {"A": {"a2": lap}}, \
+        f"a forgotten car stays passed over with its last lap: {race.passed_marks()}"
+    t = _drive(race, [b, new], [50, 40], t, 10)
+    row = _row(race, "A", t)
+    assert row["conn"] == "a1" and abs(row["distance_m"] - held) < 1 and race.passed_marks() == {"A": {"a2": None}}, \
+        f"back in the same session it still never takes over quietly: {row} {held} {race.passed_marks()}"
 
 
 def t_a_passed_over_early_car_counts_again_in_a_later_session():
