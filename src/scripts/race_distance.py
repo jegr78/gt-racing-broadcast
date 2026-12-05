@@ -1998,7 +1998,8 @@ class Race:
         if entry in self._est and conn == ent.active and (car.t is None or t - car.t > NO_DATA_S):
             del self._est[entry]                           # the car is back: its own distance
             self._ended_est.append(entry)
-        if entry in self._est and conn == ent.active and car.t is not None and t - car.t <= SENDING_S:
+        if entry in self._est and not self._est[entry]["on"] and conn == ent.active and car.t is not None \
+                and t - car.t <= SENDING_S:
             del self._est[entry]                           # it sends again before it went quiet
             self._dropped_est.append(entry)
         if resumed is not None and resumed[0] == conn and resumed[1][0]:

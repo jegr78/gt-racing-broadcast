@@ -4339,7 +4339,7 @@ def t_an_estimate_armed_on_a_briefly_quiet_car_ends_when_it_sends_again():
     assert row["estimate"] is None, f"its car sends again: the armed estimate is gone: {row}"
     ends = [r for r in _audit(path) if r["action"] == "estimate_end"]
     assert [(r["who"], r["entry"], r["reason"]) for r in ends] == [("race", "A", "car_sending")], ends
-    t = _drive(feed, [b, new], [50, 40], t, dr.race_distance.NO_DATA_S + 2)
+    _drive(feed, [b, new], [50, 40], t, dr.race_distance.NO_DATA_S + 2)
     row = next(r for r in svc.standings()["entries"] if r["entry"] == "A")
     assert row["estimate"] is None and row["status"] == "no_data", f"a later dropout fires no old gap: {row}"
 

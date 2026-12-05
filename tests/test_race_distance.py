@@ -8061,7 +8061,7 @@ def t_a_name_only_mark_from_an_older_relay_is_kept():
     race, cars, t = _pair({"A": "Lea"}, ("x1", "x2"), ("Max", "Kim"), False)
     assert race._entries["A"].active is None, "no sender of the early driver's name: the team waits"
     cars.append(Car(race, "A", "x3", 2 * L - 30, "Lea"))
-    t = _drive(race, cars, [50, 50, 50, 40], t, 3)
+    _drive(race, cars, [50, 50, 50, 40], t, 3)
     assert race._entries["A"].active is None, "two senders of other names: the team waits"
 
 
