@@ -1133,6 +1133,19 @@ def t_tick_hands_the_viewer_classes_to_the_recorder():
     assert seen == [[{"name": "GT3"}]], seen
 
 
+def t_tick_records_each_timed_lap_in_wall_time():
+    d = tempfile.mkdtemp()
+    svc = dr.Service(os.path.join(d, "driver-race.json"), pick=lambda: {"id": "good"},
+                     trace_for=lambda i: TRACE, multi_lobby=lambda: False, clock=lambda: 50.0,
+                     wall=lambda: 1000.0, recording_dir=d)
+    svc.open_recording()
+    svc._current().take_laps = lambda: [{"entry": "A", "driver": "Max", "ms": 61234, "lap": 3, "t": 40.0}]
+    svc.tick()
+    _flush(svc)
+    laps = dr.race_recording.read_recording(svc._recorder()._store.path)["laps"]
+    assert laps == [{"entry": "A", "driver": "Max", "ms": 61234, "lap": 3, "t": 990.0}], laps
+
+
 def t_tick_records_in_race_mode_only():
     mode = ["race"]
     svc, wall, _d = _recording_service(enabled=lambda: mode[0] == "race")

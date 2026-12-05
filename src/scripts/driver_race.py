@@ -1186,6 +1186,8 @@ class Service:
                 self._save_start_state()
             recording = self._recording_dir and self._enabled()
             standings = self._current().standings(self._clock()) if recording else None
+            offset = self._wall() - self._clock()
+            laps = [dict(lap, t=round(lap["t"] + offset, 3)) for lap in self._current().take_laps()]
             rec = self._rec
             generation = rec.generation if rec is not None else None
             epoch = self._event_epoch
@@ -1194,7 +1196,7 @@ class Service:
         if recording:
             self._mark_dc(standings["entries"])
             self._wall_red(standings)
-            self._observe(standings, snap.get("classes"), generation=generation, epoch=epoch)
+            self._observe(standings, snap.get("classes"), generation=generation, epoch=epoch, laps=laps)
         self.save_fastest()
 
     def _keep_quali_result(self, snap, segment, epoch, deleted):
@@ -1254,9 +1256,9 @@ class Service:
         if grid:
             grid["point_wall"] = None if grid.get("point") is None else round(grid["point"] + offset, 1)
 
-    def _observe(self, standings, classes=None, generation=None, epoch=None):
-        """Feed the recorder; a recording failure never stops the tick. Standings read
-        before a new event (`epoch`) never reach its recorder."""
+    def _observe(self, standings, classes=None, generation=None, epoch=None, laps=()):
+        """Feed the recorder its standings and the timed `laps`; a recording failure never
+        stops the tick. Standings read before a new event (`epoch`) never reach its recorder."""
         if self._rec is None and (not self._rec_allowed or self._clock() < self._rec_retry):
             return
 
@@ -1264,6 +1266,7 @@ class Service:
             rec = self._recorder()
             if epoch is None or epoch == self._event_epoch:
                 rec.observe(standings, self._compound_codes, self._wall(), classes, generation)
+                rec.add_laps(laps)
         self._guarded(feed)
 
     def _guarded(self, fn):

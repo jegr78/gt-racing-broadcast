@@ -179,6 +179,7 @@ AREA_MARGIN_M = 300.0
 CAR_FORGET_S = 120.0        # a quiet connection that no entry follows is dropped
 LAP_TIME_TOLERANCE = (1.0, 0.03)   # GT7's lap time vs the relay's: 1 s or 3 %, the larger
 LAP_TIME_WAIT_S = 6.0       # GT7 reports a lap's time shortly after the line
+MAX_TIMED_LAPS = 2000       # timed laps kept for the recording between two drains
 PRUNE_EVERY_S = 10.0
 MAX_CHANGE_LAP = 2          # a car leaving a fresh lobby's box has driven at most lap 1
 MAX_LOBBY = 999
@@ -457,6 +458,7 @@ class Race:
         self._preset = {}           # entry -> [metres, pit stops, rejoin] for entries not seen yet
         self._parked = {}           # entries whose only car was moved to another entry
         self._used_rejoins = []     # entries whose rejoin mark a change consumed
+        self._lap_times = collections.deque(maxlen=MAX_TIMED_LAPS)   # laps timed since `take_laps`
         self.fastest = None         # {entry, driver, ms}
         self.fastest_by_class = {}  # class name -> {entry, driver, ms}
         self._classes = {}          # entry -> class name
@@ -1285,6 +1287,13 @@ class Race:
         if t > self._stopped:
             self._pauses.append((self._stopped, t))
         self._stopped = None
+
+    def take_laps(self):
+        """The laps timed since the last call: {entry, driver, ms, lap, t}, `t` the race
+        clock at the line."""
+        laps = list(self._lap_times)
+        self._lap_times.clear()
+        return laps
 
     def take_used_rejoins(self):
         """The entries whose rejoin mark was consumed since the last call."""
@@ -2225,6 +2234,10 @@ class Race:
                 car.pending = None                # faster than the line allows, or not this lap's time
                 return
             ent.last_lap_ms = car.pending[2] = last_ms
+            laps = self._ranked_laps(ent)
+            self._lap_times.append({"entry": ent.entry, "driver": self._driver(ent.entry, car.name),
+                                "ms": last_ms, "lap": None if laps is None else max(0, laps),
+                                "t": car.pending[1]})
         # GT7 keeps only a valid lap as best lap, so an invalid one never matches.
         if best_ms != car.pending[2]:
             return

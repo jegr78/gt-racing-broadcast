@@ -3448,6 +3448,20 @@ def t_lap_times_fuel_and_the_fastest_race_lap():
     assert ra["fuel_l"] == 50.0 and ra["stint_laps"] == ra["laps"] == 3, ra
 
 
+def t_every_timed_lap_is_handed_out_once_with_its_line_time():
+    race = rd.Race(TRACE, formation=True)
+    a = Car(race, "A", "a", L - 15, "Lena")
+    t = _drive(race, [a], [50], 0.0, 1.5 * L / 50)
+    assert race.take_laps() == [], "the formation lap is no race lap"
+    t = _drive(race, [a], [50], t, 0.5 * L / 50 + 2)
+    t = _drive(race, [a], [55], t, L / 55 + 4)
+    laps = race.take_laps()
+    assert [(x["entry"], x["driver"], x["lap"]) for x in laps] == [("A", "Lena", 1), ("A", "Lena", 2)], laps
+    assert all(x["t"] < t for x in laps) and abs(laps[0]["ms"] - L / 50 * 1000) < 150, laps
+    assert abs(laps[1]["t"] - laps[0]["t"] - laps[1]["ms"] / 1000) < 0.2, f"one lap apart: {laps}"
+    assert race.take_laps() == [], "each lap is handed out once"
+
+
 def t_a_lap_time_that_disagrees_with_the_relays_clock_is_ignored():
     race = rd.Race(TRACE, formation=False)
     a = Car(race, "A", "a", L - 15)
