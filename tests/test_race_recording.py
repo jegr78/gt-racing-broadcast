@@ -698,6 +698,101 @@ def t_open_suspicion_survives_a_restart():
             h.close()
 
 
+def t_a_hand_dc_is_a_confirmed_event_dated_by_race_control_and_survives_a_restart():
+    with tempfile.TemporaryDirectory() as d:
+        h = _Rec(d)
+        try:
+            ev = h.rec.record_dc("race_control:Anna", "7", "D7", 990.0)
+            assert h.rec.status()["running"] is False, "a hand DC needs no running recording"
+            assert (ev["state"], ev["hand"], ev["entry"], ev["driver"], ev["last_packet"], ev["decided_by"]) == \
+                ("confirmed", True, "7", "D7", 990.0, "race_control:Anna"), ev
+            assert ev["opened"] == 1.0 and ev["decided_at"] == 1.0, ev
+            assert h.rec.confirmed_silent() == {"7"}, "the hand DC marks the car like a confirmed suspicion"
+            rec2 = h.reopen()
+            assert rec2.confirmed_silent() == {"7"}, "a relay restart keeps the hand DC"
+            assert rec2.status()["events"][0]["hand"] is True, rec2.status()["events"]
+        finally:
+            h.close()
+
+
+def t_a_hand_dc_takes_over_the_open_suspicion_and_withdrawing_gives_it_back():
+    with tempfile.TemporaryDirectory() as d:
+        h = _Rec(d)
+        try:
+            h.rec.observe(_st(rows=[_srow("7", quiet_s=6.0)]), {}, 1000.0)
+            sid = _events(h)[0]["id"]
+            ev = h.rec.record_dc("race_control:Anna", "7", "D7", 991.0)
+            assert ev["id"] == sid and len(_events(h)) == 1, f"the suspicion becomes the hand DC: {_events(h)}"
+            assert (ev["state"], ev["last_packet"]) == ("confirmed", 991.0), ev
+            back = h.rec.decide("race_control:Bo", sid, "dismiss")
+            assert (back["state"], back["last_packet"], back["hand"]) == ("suspected", 994.0, False), \
+                f"withdrawing gives the suspicion back as it was: {back}"
+            assert back["withdrawn_by"] == "race_control:Bo", back
+            assert h.rec.confirmed_silent() == set() and h.rec._silent == {"7": sid}, h.rec._silent
+            rec2 = h.reopen()
+            assert rec2._silent == {"7": sid}, "the given-back suspicion stays open after a restart"
+        finally:
+            h.close()
+
+
+def t_a_hand_dc_on_a_confirmed_dc_is_refused():
+    with tempfile.TemporaryDirectory() as d:
+        h = _Rec(d)
+        try:
+            h.rec.observe(_st(rows=[_srow("7", quiet_s=6.0)]), {}, 1000.0)
+            h.rec.decide("rc", _events(h)[0]["id"], "confirm")
+            try:
+                h.rec.record_dc("rc", "7", "D7", 995.0)
+            except ValueError:
+                pass  # expected
+            else:
+                raise AssertionError("a second DC on a confirmed one must be refused")
+            assert len(_events(h)) == 1 and _events(h)[0].get("hand") is None, _events(h)
+        finally:
+            h.close()
+
+
+def t_a_hand_dc_on_a_sending_car_ends_only_when_data_returns_after_a_silence():
+    with tempfile.TemporaryDirectory() as d:
+        h = _Rec(d)
+        try:
+            h.rec.record_dc("rc", "7", "D7", 999.0, sending=True)
+            h.rec.observe(_st(rows=[_srow("7", quiet_s=0.3)]), {}, 1000.0)
+            assert _events(h)[0]["returned"] is None, "data still flowing at the DC does not end it"
+            rec2 = h.reopen()
+            rec2.observe(_st(rows=[_srow("7", quiet_s=0.3)]), {}, 1001.0)
+            assert rec2.confirmed_silent() == {"7"}, "nor after a relay restart"
+            rec2.observe(_st(rows=[_srow("7", quiet_s=6.0)]), {}, 1007.0)
+            rec2.observe(_st(rows=[_srow("7", quiet_s=0.2)]), {}, 1020.0)
+            ev = rec2.status()["events"][0]
+            assert ev["returned"] == 1020.0 and ev["state"] == "confirmed", f"the car came back: {ev}"
+        finally:
+            h.close()
+
+
+def t_withdrawing_a_hand_dc_closes_it_for_good():
+    with tempfile.TemporaryDirectory() as d:
+        h = _Rec(d)
+        try:
+            h.rec.start("pit")
+            eid = h.rec.record_dc("rc", "7", "D7", 990.0)["id"]
+            ev = h.rec.decide("rc:Bo", eid, "dismiss")
+            assert ev["state"] == "dismissed" and ev["withdrawn_by"] == "rc:Bo", ev
+            assert h.rec.confirmed_silent() == set() and "7" not in h.rec._silent, h.rec._silent
+            try:
+                h.rec.decide("rc", eid, "confirm")
+            except ValueError:
+                pass  # expected
+            else:
+                raise AssertionError("a withdrawn hand DC takes no decision")
+            assert h.reopen()._silent == {}, "a restart does not reopen it"
+            h.rec.observe(_st(rows=[_srow("7", quiet_s=6.0)]), {}, 1000.0)
+            assert [e["state"] for e in _events(h)] == ["suspected", "dismissed"], \
+                f"a later silence is a suspicion of its own: {_events(h)}"
+        finally:
+            h.close()
+
+
 def t_a_race_reset_ends_the_old_races_silences():
     with tempfile.TemporaryDirectory() as d:
         h = _Rec(d)

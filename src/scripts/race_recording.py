@@ -313,7 +313,7 @@ class Recorder:
         # The event of each entry whose silence has not ended yet.
         self._silent = {e.get("entry"): e["id"] for e in self._events.values()
                         if e.get("returned") is None and e.get("reset_at") is None
-                        and e.get("kind") != "red_flag"}
+                        and e.get("kind") != "red_flag" and not _withdrawn(e)}
         # A red flag still open: the first observe keeps it for the same crash, and ends it
         # as ended by the restart when the race came back without a red flag.
         self._red_id = next((i for i, e in self._events.items()
@@ -423,7 +423,11 @@ class Recorder:
                 continue
             eid = self._silent.get(entry)
             if eid is not None:
-                if quiet <= NO_DATA_S:
+                ev = self._events[eid]
+                if quiet > NO_DATA_S:
+                    if ev.get("sending"):
+                        self._update(ev, {"sending": False})
+                elif not ev.get("sending"):      # a hand DC of a car still sending waits for its silence
                     self._returned(eid, entry, now)
                 continue
             if (quiet > NO_DATA_S and may_suspect and row.get("distance_m") is not None
@@ -517,7 +521,9 @@ class Recorder:
         self._writer.put(lambda s: s.update_event(ev["id"], **fields))
 
     def decide(self, who, event_id, decision):
-        """Confirm or dismiss an event; ValueError for a bad decision, KeyError for an unknown id."""
+        """Confirm or dismiss an event; ValueError for a bad decision, KeyError for an unknown id.
+        Dismissing a hand DC withdraws it: a suspicion it took over is open again as it was,
+        any other hand DC ends for good."""
         if not isinstance(decision, str) or decision not in DECISIONS:
             raise ValueError("decision must be confirm or dismiss")
         with self._lock:
@@ -526,8 +532,45 @@ class Recorder:
                 raise KeyError(event_id)
             if ev.get("kind") == "red_flag":
                 raise ValueError("a red flag takes no decision")
-            self._update(ev, {"state": DECISIONS[decision], "decided_by": who,
-                              "decided_at": self._wall()})
+            if _withdrawn(ev):
+                raise ValueError("a withdrawn DC takes no decision: record it again")
+            now = self._wall()
+            if ev.get("hand") and ev["state"] == "confirmed" and decision == "dismiss":
+                gone = {"withdrawn_by": who, "withdrawn_at": now, "sending": False}
+                if ev.get("prev"):
+                    self._update(ev, {**ev["prev"], **gone, "hand": False, "prev": None})
+                else:
+                    self._update(ev, {**gone, "state": "dismissed", "decided_by": who, "decided_at": now})
+                    if self._silent.get(ev["entry"]) == ev["id"]:
+                        del self._silent[ev["entry"]]
+                return dict(ev)
+            self._update(ev, {"state": DECISIONS[decision], "decided_by": who, "decided_at": now})
+            return dict(ev)
+
+    def record_dc(self, who, entry, driver, at, sending=False):
+        """Race Control's disconnect of `entry` at wall time `at`, `sending` while its data
+        still flows: a confirmed event like a confirmed suspicion, dated `at`. It takes over
+        the car's open suspected or dismissed event; ValueError when its DC is already
+        confirmed."""
+        with self._lock:
+            now = self._wall()
+            fields = {"state": "confirmed", "hand": True, "last_packet": round(at, 3), "decided_by": who,
+                      "decided_at": now, "sending": bool(sending)}
+            eid = self._silent.get(entry)
+            if eid is not None:
+                ev = self._events[eid]
+                if ev["state"] == "confirmed":
+                    raise ValueError("that car's DC is already confirmed")
+                prev = {k: ev.get(k) for k in ("state", "last_packet", "decided_by", "decided_at")}
+                self._update(ev, {**fields, "prev": prev, "sending": False})
+                return dict(ev)
+            ev = {"id": self._next_id, "entry": entry, "driver": driver, "opened": now,
+                  "returned": None, "dropout_s": None, **fields}
+            self._next_id += 1
+            self._events[ev["id"]] = ev
+            self._silent[entry] = ev["id"]
+            snapshot = dict(ev)
+            self._writer.put(lambda s: s.add_event(snapshot))
             return dict(ev)
 
     def confirmed_silent(self):
@@ -563,6 +606,11 @@ class Recorder:
         out["dropped"] = self._writer.dropped
         out["failed"] = self._writer.failed
         return out
+
+
+def _withdrawn(ev):
+    """A hand DC Race Control withdrew that took over no suspicion: closed for good."""
+    return bool(ev.get("hand")) and ev.get("withdrawn_at") is not None
 
 
 def _sample(standings, compounds, classes=None):

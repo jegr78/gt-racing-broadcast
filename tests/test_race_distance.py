@@ -3970,6 +3970,41 @@ def _quiet_c(seconds=1.0, **kw):
     return race, (a, b, c, d), t
 
 
+def t_a_dc_stops_an_estimate_at_its_time_and_withdrawing_it_resumes_the_estimate():
+    race, (a, b, c, d), t = _quiet_c()
+    t = _drive(race, [a, b, d], [40, 40, 40], t, 10)
+    assert race.dc_estimate("C", t - 4.0, t) is True
+    rb, rc = _row(race, "B", t), _row(race, "C", t)
+    assert abs(rc["distance_m"] - (rb["distance_m"] - 200)) < 4, f"C stops where it was 4 s ago: {rb} {rc}"
+    assert rc["estimate"]["frozen"] is True and rc["gap_s"] is None, rc
+    held = rc["distance_m"]
+    t = _drive(race, [a, b, d], [40, 40, 40], t, 10)
+    assert _row(race, "C", t)["distance_m"] == held, "a disconnected car does not move on"
+    for act in (lambda: race.estimate("C", "A", 1.0, t), lambda: race.clear_estimate("C")):
+        try:
+            act()
+        except ValueError:
+            continue
+        raise AssertionError("the estimate of a disconnected car stays until the DC is withdrawn")
+    race.thaw_dc("C")
+    rb, rc = _row(race, "B", t), _row(race, "C", t)
+    assert abs(rc["distance_m"] - (rb["distance_m"] - 40)) < 4 and rc["estimate"]["frozen"] is False, \
+        f"withdrawing the DC restores the estimate: {rb} {rc}"
+
+
+def t_a_dc_estimate_outlives_its_reference_retiring_and_ends_when_the_car_returns():
+    race, (a, b, c, d), t = _quiet_c()
+    assert race.dc_estimate("A", t, t) is False, "a car without an estimate has none to stop"
+    race.dc_estimate("C", t, t)
+    held = _row(race, "C", t)["distance_m"]
+    assert race.retire("B", True, t) == [], "the frozen estimate needs its reference no more"
+    t = _drive(race, [a, d], [40, 40], t, 2)
+    assert _row(race, "C", t)["distance_m"] == held and _row(race, "C", t)["status"] == "est"
+    t = _drive(race, [a, c, d], [40, 40, 40], t, 1)
+    assert _row(race, "C", t)["estimate"] is None and race.take_ended_estimates() == ["C"], \
+        "the car's own data ends the estimate"
+
+
 def t_an_estimated_car_moves_on_the_map_with_its_reference():
     race, (a, b, c, d), t = _quiet_c()
     t = _drive(race, [a, b, d], [40, 40, 40], t, 30)
@@ -3993,7 +4028,7 @@ def t_an_estimate_moves_a_quiet_car_with_its_reference():
     rd_ = _row(race, "D", t)
     assert abs(rd_["interval_time_s"] - (rd_["gap_time_s"] - rc["gap_time_s"])) < 0.02, \
         f"the car behind takes its interval from the gaps: {rd_}"
-    assert rc["estimate"] == {"ref": "B", "seconds": 1.0, "ahead": False}, rc["estimate"]
+    assert rc["estimate"] == {"ref": "B", "seconds": 1.0, "ahead": False, "frozen": False}, rc["estimate"]
 
 
 def t_an_estimate_ends_when_the_car_sends_again():
@@ -4178,7 +4213,7 @@ def t_an_estimate_places_a_car_that_never_sent():
     rb, rx = _row(race, "B", t), _row(race, "X", t)
     assert rx["status"] == "est" and abs(rx["distance_m"] - (rb["distance_m"] - 40)) < 3, (rb, rx)
     assert abs(rx["gap_s"] - (rb["gap_s"] + 1.0)) < 0.02 and abs(rx["interval_s"] - 1.0) < 0.02, rx
-    assert rx["estimate"] == {"ref": "B", "seconds": 1.0, "ahead": False} and rx["quiet_s"] is None, rx
+    assert rx["estimate"] == {"ref": "B", "seconds": 1.0, "ahead": False, "frozen": False} and rx["quiet_s"] is None, rx
     assert _order(race, t) == ["A", "B", "X"], _order(race, t)
 
 
@@ -4977,7 +5012,7 @@ def t_an_estimate_ahead_puts_a_quiet_leader_in_front_of_its_reference():
     assert abs(rc["gap_s"] - 2.0) < 0.05 and abs(rc["gap_time_s"] - 2.0) < 0.05, \
         f"C's gap is its gap to B plus the seconds: {rc}"
     assert abs(rd_["gap_time_s"] - 4.0) < 0.05 and abs(rd_["interval_time_s"] - 2.0) < 0.05, rd_
-    assert ra["estimate"] == {"ref": "B", "seconds": 1.0, "ahead": True}, ra["estimate"]
+    assert ra["estimate"] == {"ref": "B", "seconds": 1.0, "ahead": True, "frozen": False}, ra["estimate"]
     assert snap["lap"]["leader"] == math.floor(ra["distance_m"] / L) + 1, snap["lap"]
 
 

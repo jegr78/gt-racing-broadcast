@@ -510,7 +510,7 @@ class Race:
         if on:
             self._retired.add(entry)
             self._est.pop(entry, None)
-            ended = [e for e, est in self._est.items() if est["ref"] == entry]
+            ended = [e for e, est in self._est.items() if est["ref"] == entry and not est.get("dc")]
             for e in ended:
                 del self._est[e]
             if ent is not None:
@@ -1291,6 +1291,7 @@ class Race:
         ent, other = self._entries.get(entry), self._entries.get(ref)
         if entry == ref:
             raise ValueError("an entry cannot follow itself")
+        self._not_dc(entry)
         if ent is None and entry not in self._roster and entry not in self._parked:
             raise ValueError("that entry is not in the race")
         if entry in self._retired or ref in self._retired:
@@ -1327,7 +1328,34 @@ class Race:
         under the red flag."""
         if self._ended is not None:
             raise ValueError("no estimate after the flag")
+        self._not_dc(entry)
         return self._est.pop(entry, None) is not None
+
+    def _not_dc(self, entry):
+        if (self._est.get(entry) or {}).get("dc"):
+            raise ValueError("that car is disconnected: withdraw its DC first")
+
+    def dc_estimate(self, entry, at, now):
+        """Stop the estimate of the disconnected `entry` where it had the car at time `at`;
+        False without an estimate on."""
+        self._advance(now)
+        est = self._est.get(entry)
+        if est is None or not est["on"]:
+            return False
+        ref = self._entries.get(est["ref"])
+        if ref is not None and at < now:
+            d = self._distance_at(ref, self._wall(self._racing(at) - est["seconds"]))
+            mid = self._distance_at(ref, at)
+            if d is not None and est["ahead"]:
+                d = None if mid is None else 2 * mid - d
+            if d is not None:
+                est["held"] = d + ref.adjust
+        est["dc"] = True
+        return True
+
+    def thaw_dc(self, entry):
+        """The withdrawn DC of `entry`: its estimate follows its reference again."""
+        (self._est.get(entry) or {}).pop("dc", None)
 
     def take_ended_estimates(self):
         """The entries whose estimate their returning data ended since the last call."""
@@ -1345,6 +1373,8 @@ class Race:
                 continue
             if ent is None or not self._quiet(ent, now):
                 est["on"] = False
+                continue
+            if est.get("dc"):
                 continue
             if ref is not None and ref.distance is not None and self._red is None \
                     and not self._finished and ent.finished_at is None \
@@ -2619,7 +2649,7 @@ class Race:
                 "gt7_position": car.position,
                 "position_mismatch": e.entry in mismatch,
                 "estimate": None if est is None else {"ref": est["ref"], "seconds": est["seconds"],
-                                                      "ahead": est["ahead"]},
+                                                      "ahead": est["ahead"], "frozen": bool(est.get("dc"))},
                 "class": None, "class_pos": None, "class_gap_s": None, "class_interval_s": None,
                 "class_lapped": None, "class_gap_time_s": None, "class_interval_time_s": None})
         self._estimate_gaps(ents, rows, now)
@@ -2735,7 +2765,8 @@ class Race:
                 est = self._est[e.entry]
                 ref = by_entry.get(est["ref"]) or {}
                 lag = -est["lag"] if est["ahead"] else est["lag"]
-                row.update({k: None if ref.get(k) is None else ref[k] + lag for k in keys})
+                # A disconnected car has no gap, like any quiet car.
+                row.update({k: None if ref.get(k) is None or est.get("dc") else ref[k] + lag for k in keys})
         led = bool(ents) and self._estimated(ents[0])
         lead = self._shown(ents[0]) if ents else None
         # A lapped reference has no gap_s; its time gap places the leader then.

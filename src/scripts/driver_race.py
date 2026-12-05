@@ -55,6 +55,7 @@ MAX_ENTRY = 120
 MAX_CORRECTION_M = 100_000.0
 MAX_PIT_CORRECTION = 50
 MAX_ESTIMATE_S = 3600.0
+MAX_DC_EARLIER_S = 120.0   # how far back Race Control may date a DC by hand
 DEFAULTS = {"formation": True, "finish_mode": "laps", "lap_count": None, "delay_s": 0,
             "visible": False, "show_compound": True, "show_fuel": True, "class_laps": {}}
 COMPOUNDS = ("RS", "RM", "RH", "I", "W")   # Racing Soft/Medium/Hard, Intermediate, Wet
@@ -997,7 +998,7 @@ class Service:
             row["compound"] = (compounds.get(r["entry"]) or {}).get("code")
             row["best_lap_ms"] = _best_lap(best, race.fastest, r["entry"])
             rows.append(row)
-        self._mark_dc(rows)
+        self._mark_dc(rows, {r["entry"] for r in st["entries"] if (r["estimate"] or {}).get("frozen")})
         out["grid"] = self._grid_open(st["state"])
         if out["grid"]:
             rows = self._grid_rows(rows, self._grid(roster), bool(st["classes"]))
@@ -1108,13 +1109,17 @@ class Service:
         except Exception:
             return set()
 
-    def _mark_dc(self, rows):
+    def _mark_dc(self, rows, frozen=None):
         """A quiet car whose disconnect Race Control confirmed reads "dc" instead of
-        "no_data" and leaves the track map until it sends again. A recorder failure only
-        costs the label, never the tick."""
+        "no_data" or "no_sender" and leaves the track map until it sends again, as does an
+        estimated car whose estimate its DC stopped (`frozen`, else read from the rows). A
+        recorder failure only costs the label, never the tick."""
+        if frozen is None:
+            frozen = {r.get("entry") for r in rows if (r.get("estimate") or {}).get("frozen")}
         dc = self._confirmed_dc()
         for row in rows:
-            if row.get("status") == "no_data" and row.get("entry") in dc:
+            status, entry = row.get("status"), row.get("entry")
+            if entry in dc and (status in ("no_data", "no_sender") or (status == "est" and entry in frozen)):
                 row["status"] = "dc"
                 row["x"] = row["z"] = None
 
@@ -1329,7 +1334,43 @@ class Service:
             raise KeyError(event_id)
         ev = rec.decide(who, event_id, decision)
         self._audit(who, "dc_" + decision, event=event_id, entry=ev.get("entry"))
+        if decision == "dismiss":
+            dc = self._confirmed_dc()
+            with self._lock:
+                if ev.get("entry") not in dc:
+                    self._current().thaw_dc(ev.get("entry"))
         return ev
+
+    def hand_dc(self, who, entry, seconds=0):
+        """Race Control's DC of `entry`, `seconds` before now: a confirmed recording event
+        like a confirmed suspicion, and an estimated car's distance stops there. Dismissing
+        the event withdraws it."""
+        entry = _entry_name(entry)
+        if isinstance(seconds, bool) or not isinstance(seconds, (int, float)) \
+                or not math.isfinite(seconds) or not 0 <= seconds <= MAX_DC_EARLIER_S:
+            raise ValueError(f"seconds is a number from 0 to {int(MAX_DC_EARLIER_S)}")
+        seconds = float(seconds)
+        rec = self._acting_recorder()
+        if rec is None:
+            raise RuntimeError("recording unavailable")
+        roster = self._context().get("roster") or {}
+        with self._lock:
+            self._unfrozen()
+            race = self._current()
+            self._set_roster(race, roster)
+            now = self._clock()
+            row = next((r for r in race.standings(now)["entries"] if r["entry"] == entry), None)
+            if row is None:
+                raise ValueError("that entry is not in the race")
+            if row["status"] == "retired":
+                raise ValueError("a retired car takes no DC")
+            if row["finished"]:
+                raise ValueError("a finished car takes no DC")
+            sending = row["quiet_s"] is not None and row["quiet_s"] <= race_distance.NO_DATA_S
+            ev = rec.record_dc(who, entry, row["driver"], self._wall() - seconds, sending=sending)
+            race.dc_estimate(entry, now - seconds, now)
+            self._log(who, "dc_hand", entry=entry, seconds=seconds, event=ev["id"])
+        return self.standings()
 
     def _audit(self, who, action, **fields):
         with self._lock:
