@@ -305,6 +305,11 @@ def _parse_crash_doc(doc, offset):
         rows[name(n, "row entry")] = {"d": num(r.get("d"), "row distance"),
                                       "gap": num(r.get("gap"), "row gap", none=True),
                                       "dc": flag(r.get("dc"), "row dc")}
+        for k in ("conn", "driver"):
+            if r.get(k) is not None:
+                if not isinstance(r[k], str) or len(r[k]) > 200:
+                    bad("row " + k)
+                rows[n][k] = r[k]
     order = g.get("order")
     if not isinstance(order, list) or not all(isinstance(n, str) for n in order) \
             or len(order) != len(rows) or set(order) != set(rows):
@@ -521,7 +526,7 @@ class Race:
                 ent.frozen = ent.distance = row["d"]
                 ent.waiting = True
                 out = next((c for c in self._cars.values() if c.entry == entry
-                            and c.restart_ready and c.retired_exit is not None), None)
+                            and c.retired_exit is not None and self._restart_car(ent, c)), None)
                 car = self._cars.get(ent.active)
                 exit_ = None
                 if out is not None:
@@ -547,7 +552,7 @@ class Race:
     def _restart(self, ent, car, t, lap, s):
         """Start a waiting entry from its anchor with `car` leaving the restart box at `t`."""
         old = self._cars.get(ent.active)
-        stays = old is not None and (old is car or (bool(car.name) and old.name == car.name))
+        stays = self._stays(ent, car)
         if old is not None and old is not car:
             old.counting = False
         if not self._start(ent, car, t, self._anchor_of(ent), lap, s, from_line=False):
@@ -579,8 +584,21 @@ class Race:
 
     def _restart_car(self, ent, car):
         """Whether `car` may restart the waiting team: a car of the restart lobby, or in a
-        restart in the next stint any car of the team but its old one."""
-        return car.restart_ready or (self._restart_into() is not None and car.conn != ent.active)
+        restart in the next stint any car of the team but the one it raced at the crash."""
+        if car.restart_ready:
+            return True
+        if self._restart_into() is None:
+            return False
+        row = self._grid["rows"].get(ent.entry) or {}
+        return car.conn != row.get("conn", ent.active) and car.conn != ent.active
+
+    def _stays(self, ent, car):
+        """Whether `car` carries the driver the team raced with at the crash."""
+        row = self._grid["rows"].get(ent.entry) if self._grid is not None else None
+        if row is not None and "conn" in row:
+            return car.conn == row["conn"] or (bool(car.name) and car.name == row.get("driver"))
+        old = self._cars.get(ent.active)
+        return old is not None and (old is car or (bool(car.name) and old.name == car.name))
 
     def _close_grid(self):
         """Fix the restart point and order: each grid car's history after the point goes."""
@@ -724,7 +742,8 @@ class Race:
             lead = self._grid_lead(rows, skip=())
             self._grid = {"crash": self.crash, "red": None, "point": None, "point_by": None,
                           "rows": {n: {"d": d, "gap": self._frozen_gap(self._entries[n], lead, d),
-                                       "dc": n in dc} for n, d in rows.items()},
+                                       "dc": n in dc, **self._crash_car(self._entries[n])}
+                                   for n, d in rows.items()},
                           "order": sorted(rows, key=lambda n: (-(rows[n] + self._entries[n].adjust), n)),
                           "sent": {}, "rev": (grid["rev"] if grid is not None else 0) + 1,   # never a desk's old one
                           "open": True, "hold": False, "hand": False, "repeats": 0,
@@ -759,11 +778,17 @@ class Race:
         still sent."""
         return min(red["silent_at"], red["at"])
 
+    def _crash_car(self, ent):
+        """The connection and driver the team raced with when the crash put it on the grid."""
+        car = self._cars.get(ent.active)
+        return {"conn": ent.active, "driver": car.name if car is not None and car.name else None}
+
     def _add_row(self, ent, d):
         """Put `ent` on the grid at raw distance `d`, in the order where its distance puts it."""
         grid = self._grid
         lead = self._grid_lead({n: r["d"] for n, r in grid["rows"].items()})
-        grid["rows"][ent.entry] = {"d": d, "gap": self._frozen_gap(ent, lead, d), "dc": False}
+        grid["rows"][ent.entry] = {"d": d, "gap": self._frozen_gap(ent, lead, d), "dc": False,
+                                   **self._crash_car(ent)}
         self._insert(ent)
         return grid["rows"][ent.entry]
 
@@ -1597,7 +1622,7 @@ class Race:
             ent.pit_stops += 1                    # standing twice in one pit lane visit is one stop
             ent.pit_at = ent.distance
         if self._out(ent):
-            if car.restart_ready and car.left_box and lap <= MAX_CHANGE_LAP and car.retired_exit is None:
+            if self._restart_car(ent, car) and car.left_box and lap <= MAX_CHANGE_LAP and car.retired_exit is None:
                 car.retired_exit = (t, lap, s)
             return
         if ent.waiting:
