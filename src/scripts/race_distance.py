@@ -41,7 +41,10 @@ prediction may move a sample a lap.
   then leaves the box on a fresh lobby counter continues from it, in the team's next
   lobby. The same car driving out of its box again is a pit stop. One that left its
   box in the moment the stand began takes over from its box exit (`Race._early_exit`);
-  one that left before the old car stood never does. A next car of a team whose active
+  one that left before the old car stood, while it still sends and is not standing,
+  never does: the team is marked (`early`, the row's `early_exit`) and that car takes
+  nothing over until Race Control decides with `override_change` or `dismiss_early`; a
+  red flag or a retirement ends the mark. A next car of a team whose active
   car went quiet takes over at its box exit from the team's shown distance (its
   estimate, else its last distance). A driver who stays on for the next stint keeps
   the connection: its counter drops in the new lobby, and leaving that lobby's box
@@ -125,7 +128,11 @@ prediction may move a sample a lap.
   only when `best_ms` equals its time within LAP_TIME_WAIT_S of the line. The fastest
   of those is the race's fastest lap.
 - Corrections add metres and pit stops per entry; `override_change` makes a team's
-  connection active at once, continuing from the current distance.
+  connection active at once, continuing from the current distance, or from the old
+  car's box stop or the car's box exit plus the metres it drove since (its way along
+  the line, kept every ODO_STEP_S for HISTORY_S), a driver change that rewrites the
+  team's history from that point. `gap_metres` measures the correction that puts a car
+  that still sends S seconds behind or ahead of a reference car now.
 - Estimate: Race Control puts a quiet car S seconds behind or ahead of a reference car.
   While it stays quiet it shows the reference's distance S seconds ago (behind) or the
   reference's distance plus what the reference covered in the last S seconds (ahead),
@@ -178,6 +185,8 @@ PIT_ROW_M = 400.0           # past where the car ahead stopped it drove past its
 PACE_S = 30.0               # a car's racing pace is its average over this long
 PIT_PACE = 0.6              # below this share of its racing pace a car runs the pit lane
 SYNC_S = 1.0                # cars' samples this far apart compare at the older one's time
+ODO_STEP_S = 0.5            # a car's way along the line is kept at this step for a backdated change
+CHANGE_ANCHORS = ("now", "stop", "exit")
 
 
 class _Car:
@@ -210,6 +219,10 @@ class _Car:
         self.lap_ok = False        # the running lap has been counted from its line
         self.pending = None        # [relay lap time, line time, GT7's lap time once it agrees] waiting for GT7
         self.last_ms = None        # the last last_ms seen
+        self.odo = 0.0             # metres along the line it drove, signed
+        self.odo_at = None         # (t, s) of its last located sample
+        self.odos = collections.deque()   # (t, odo) every ODO_STEP_S for HISTORY_S
+        self.odo_cut = False       # its oldest way was dropped
 
 
 _NO_CAR = _Car(None, "")      # stands in for the car of an entry that never sent
@@ -394,6 +407,7 @@ class _Entry:
         self.road = None           # its correction when a keep restart started it: the road then matches its race
         self.base_adjust = 0.0     # its correction when it last began counting
         self.cross_v = 0.0         # its speed at its last crossing
+        self.early = None          # {conn, exit, driver}: its next car left its box before the old car stood
 
     def restart(self):
         self.distance, self.ts, self.ds = None, [], []
@@ -457,6 +471,7 @@ class Race:
         self._held_laps = {}        # restored held entry -> its counter in the session it raced in
         self._crash_seen = None     # the crash state `take_crash_changed` last reported
         self._ended = None          # when the race ended under the red flag; its view stays held there
+        self._new_early = []        # entries whose next car left its box early since the last report
 
     # -- commands ------------------------------------------------------------------
     def set_roster(self, entries):
@@ -518,7 +533,7 @@ class Race:
             for e in ended:
                 del self._est[e]
             if ent is not None:
-                ent.resume, ent.waiting, ent.frozen = False, False, None
+                ent.resume, ent.waiting, ent.frozen, ent.early = False, False, None, None
                 car = self._cars.get(ent.active)
                 if car is not None:
                     car.counting, car.lap_ok, car.pending = False, False, None
@@ -753,7 +768,7 @@ class Race:
         self._red["silent_at"] = self._silent_at    # when the lobby went silent
         fresh = []
         for ent in self._entries.values():
-            ent.change_anchor = ent.change_stop = None   # the restart lobby begins anew
+            ent.change_anchor = ent.change_stop = ent.early = None   # the restart lobby begins anew
             ent.relobby = False
             if ent.waiting or self._out(ent):
                 continue                           # a second red flag keeps the first anchor
@@ -1461,41 +1476,159 @@ class Race:
             if ref is not None and ref.distance is not None and self._red is None \
                     and not self._finished and ent.finished_at is None \
                     and ref.finished_at is None and not ref.waiting and not self._quiet(ref, now):
-                then = self._wall(self._racing(now) - est["seconds"])
-                d, lag = self._distance_at(ref, then), est["seconds"]
-                first = self._first(ref)
-                if d is None and first is not None:   # its history starts later: hold there
-                    d, lag = first[1], now - first[0]
-                if d is not None and est["ahead"]:
-                    d = 2 * ref.distance - d
-                if d is not None:
-                    est["held"], est["lag"] = d + ref.adjust, lag
+                at = self._follow(ref, est["seconds"], est["ahead"], now)
+                if at is not None:
+                    est["held"], est["lag"] = at[0], at[1]
                     follow = True
             est["on"] = est["held"] is not None
             if est["on"]:
                 self._keep_trail(est, now, follow)
 
-    def override_change(self, entry, conn, now):
-        """Make `conn` the team's active connection now, from the current distance; False
-        (nothing changed) when it is no car of the team or has sent no position. It is a
-        driver change into the team's next lobby when the active car's counter dropped, or
-        when another connection runs a fresh lobby counter or one below the active car's;
-        else it only counts on from here."""
+    def _follow(self, ref, seconds, ahead, now):
+        """(shown distance, lag, whole) of a car `seconds` behind `ref`, or ahead of it,
+        now; before `ref`'s history covers `seconds` it holds at its first distance and
+        `whole` is False. None without a history."""
+        d = self._distance_at(ref, self._wall(self._racing(now) - seconds))
+        lag, whole = seconds, d is not None
+        first = self._first(ref)
+        if d is None and first is not None:
+            d, lag = first[1], now - first[0]
+        if d is None:
+            return None
+        if ahead:
+            d = 2 * ref.distance - d
+        return d + ref.adjust, lag, whole
+
+    def gap_metres(self, entry, ref, seconds, now, ahead=False):
+        """The distance correction that puts `entry`, a car that still sends, `seconds`
+        behind `ref` now, or ahead of it. It changes nothing; ValueError where an estimate
+        could not apply either."""
+        ent, other = self._entries.get(entry), self._entries.get(ref)
+        if entry == ref:
+            raise ValueError("an entry cannot follow itself")
+        if self._finished or (ent is not None and ent.finished_at is not None) \
+                or (other is not None and other.finished_at is not None):
+            raise ValueError("no estimate after the flag")
+        if self._red is not None:
+            raise ValueError("no estimate under a red flag")
+        if entry in self._retired or ref in self._retired:
+            raise ValueError("no estimate for or behind a retired car")
+        if ent is None or ent.distance is None or self._quiet(ent, now):
+            raise ValueError("that car sends no data: give it an estimate as a quiet car")
+        if other is None or other.distance is None or self._quiet(other, now):
+            raise ValueError("the reference needs a car with data")
+        at = self._follow(other, float(seconds), ahead, now)
+        if at is None or not at[2]:
+            raise ValueError("the reference's history does not reach that far back yet")
+        return at[0] - (ent.distance + ent.adjust)
+
+    def take_early_exits(self):
+        """The entries whose next car left its box before the old car stood, since the last call."""
+        new, self._new_early = self._new_early, []
+        return new
+
+    def dismiss_early(self, entry):
+        """Race Control keeps the team on its old car; False when it has no early box exit."""
+        ent = self._entries.get(entry)
+        if ent is None or ent.early is None:
+            return False
+        ent.early = None
+        return True
+
+    def override_change(self, entry, conn, now, anchor="now"):
+        """Make `conn` the team's active connection; False (nothing changed) when it is no
+        car of the team or has sent no position. `anchor` says from where it counts: "now"
+        from the current distance, "stop" from where the old car stood in its box and
+        "exit" from the team's distance at the car's box exit (the one its early exit
+        mark kept), each plus the metres the car drove since then. A backdated anchor is a
+        driver change and rewrites the team's history from there. Without one it is a
+        driver change into the team's next lobby when the active car's counter dropped,
+        when it is the car of an early box exit, or when another connection runs a fresh
+        lobby counter or one below the active car's; else it only counts on from here.
+        ValueError for an anchor it cannot place."""
+        if anchor not in CHANGE_ANCHORS:
+            raise ValueError("anchor is now, stop or exit")
         ent, car = self._entries.get(entry), self._cars.get(conn)
         if self._ended is not None or ent is None or car is None or car.entry != entry or car.s is None \
                 or ent.distance is None:
             return False
         old = self._cars.get(ent.active)
-        change = ent.relobby or ent.held or (conn != ent.active and car.lap is not None and (
+        marked = ent.early is not None and ent.early["conn"] == conn
+        change = ent.relobby or ent.held or marked or (conn != ent.active and car.lap is not None and (
             car.lap <= MAX_CHANGE_LAP or (old is not None and old.lap is not None and car.lap < old.lap)))
-        if not self._start(ent, car, now, ent.distance, car.lap, car.s, from_line=False):
+        base, since = ent.distance, None
+        if anchor != "now":
+            base, since, way = self._backdate(ent, car, anchor, marked)
+            change = True
+        if not self._start(ent, car, now, base, car.lap, car.s, from_line=False):
             return False
         if old is not None and old is not car:
             old.counting = False
         ent.active = conn
+        if since is not None:
+            self._cut_history(ent, since)
+            for t, d in way:
+                last = self._last(ent)
+                if (last is None or last[0] < t) and t < now:
+                    ent.ts.append(t)
+                    ent.ds.append(d)
         if change:
-            self._changed(ent, now)
+            out = car.box_exit[0] if anchor == "stop" and car.box_exit is not None \
+                and car.box_exit[0] > since else None
+            self._changed(ent, now, box_exit=out)
+            if since is not None and out is None:
+                ent.stall = None                   # no stand between the anchor and the car's way
         return True
+
+    def _backdate(self, ent, car, anchor, marked):
+        """(distance now, anchor time, [(time, distance)] since) of a change counted from
+        the old car's box stop or the car's box exit."""
+        if self._red is not None:
+            raise ValueError("no backdated change under a red flag")
+        if anchor == "stop":
+            if ent.change_anchor is None:
+                raise ValueError("the old car has not stood in its box")
+            since, base = ent.change_stop, ent.change_anchor
+        else:
+            exit_ = ent.early["exit"] if marked else car.box_exit
+            if exit_ is None:
+                raise ValueError("that car has not left its box")
+            since, base = exit_[0], self._distance_at(ent, exit_[0])
+            if base is None:
+                raise ValueError("the team has no distance at that box exit")
+        way = self._odo_since(car, since)
+        if way is None:
+            raise ValueError("that car's way back to that point is no longer kept")
+        return base + way[-1][1], since, [(t, base + m) for t, m in way]
+
+    def _odometer(self, car, t, s):
+        """Add the metres along the line since the car's last located sample; a jump no
+        car can drive, such as a session load, adds none."""
+        if car.odo_at is not None:
+            half = self.length / 2
+            step = (s - car.odo_at[1] + half) % self.length - half
+            if abs(step) <= MAX_SPEED_MPS * (t - car.odo_at[0]) + STEP_SLACK_M:
+                car.odo += step
+        car.odo_at = (t, s)
+        trail = car.odos
+        if not trail or t - trail[-1][0] >= ODO_STEP_S:
+            trail.append((t, car.odo))
+        while trail[0][0] < t - HISTORY_S:
+            trail.popleft()
+            car.odo_cut = True
+
+    @staticmethod
+    def _odo_since(car, since):
+        """[(time, metres driven since `since`)] up to the car's last sample; a car that
+        sent nothing before counts from its first sample. None once that way was dropped."""
+        way = list(car.odos)
+        if car.odo_at is not None and (not way or way[-1][0] < car.odo_at[0]):
+            way.append((car.odo_at[0], car.odo))
+        if not way or (car.odo_cut and since < way[0][0]):
+            return None
+        times = [p[0] for p in way]
+        at = _interpolate([p[1] for p in way], times, min(max(since, times[0]), times[-1]))
+        return [(since, 0.0)] + [(t, m - at) for t, m in way if t > since]
 
     def _anchor_of(self, ent):
         """Where an entry continues after the red flag, corrections included. Keep
@@ -1744,6 +1877,7 @@ class Race:
             car.t = t
             return
         _i, lateral, s = self._line.locate(x, z)
+        self._odometer(car, t, s)
         if conn != ent.active:
             self._take_quiet(ent, car, t, lap, s, lateral)
         active = conn == ent.active
@@ -1951,6 +2085,8 @@ class Race:
         """A team's driver change from its own cars: its active car standing in the box,
         then another of its cars, or the same one after its counter dropped, leaving its
         box on a fresh lobby counter."""
+        if ent.early is not None and car.conn == ent.early["conn"]:
+            return                                 # it waits for Race Control
         lobby = self._rejoin_lobby(ent)
         anchor = self._rejoin_anchor(ent, lobby) if ent.rejoin and car.left_box \
             and car.lap <= MAX_CHANGE_LAP else None
@@ -1985,6 +2121,13 @@ class Race:
                 ent.active = car.conn
                 self._end_estimate(ent)
                 self._changed(ent, t)
+            return
+        old = self._cars.get(ent.active)
+        if car.left_box and ent.change_anchor is None and car.lap <= MAX_CHANGE_LAP \
+                and ent.distance is not None and ent.finished_at is None and not ent.held \
+                and old is not None and old.still_since is None:
+            ent.early = {"conn": car.conn, "exit": car.box_exit, "driver": car.name}
+            self._new_early.append(ent.entry)
             return
         if car.left_box and ent.change_anchor is not None and car.lap <= MAX_CHANGE_LAP \
                 and self._start(ent, car, t, ent.change_anchor, car.lap, car.s, from_line=False):
@@ -2081,7 +2224,7 @@ class Race:
         ent.lobby = self._capped(ent.lobby + 1 if lobby is None else lobby)
         ent.ends[ent.lobby] = ent.distance + ent.adjust
         ent.stall = None if ent.change_stop is None else (ent.change_stop, out)
-        ent.change_anchor = ent.change_stop = ent.halted = None
+        ent.change_anchor = ent.change_stop = ent.halted = ent.early = None
         ent.held = ent.relobby = False
         ent.ts.append(t)
         ent.ds.append(ent.distance)
@@ -2735,6 +2878,8 @@ class Race:
                 "position_mismatch": e.entry in mismatch,
                 "estimate": None if est is None else {"ref": est["ref"], "seconds": est["seconds"],
                                                       "ahead": est["ahead"], "frozen": bool(est.get("dc"))},
+                "early_exit": None if e.early is None else {
+                    "conn": e.early["conn"], "driver": self.display_name(e.entry, e.early["driver"])},
                 "class": None, "class_pos": None, "class_gap_s": None, "class_interval_s": None,
                 "class_lapped": None, "class_gap_time_s": None, "class_interval_time_s": None})
         self._estimate_gaps(ents, rows, now)

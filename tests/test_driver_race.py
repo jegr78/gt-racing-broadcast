@@ -4193,6 +4193,11 @@ def t_race_control_ends_the_race_under_the_red_flag_audited_recorded_and_kept():
     assert dr._read_json(dr._actions_path_for(path)) == kept, "a refused rejoin mark saves nothing"
     assert _refusal(lambda: svc.hand_dc("rc:Anna", "A", 0)) == dr.RESULT_FROZEN
     assert not [e for e in svc.recording_status()["events"] if e.get("hand")], "a refused hand DC records nothing"
+    assert _refusal(lambda: svc.override_change("rc:Anna", "A", "a", "exit")) == dr.RESULT_FROZEN
+    assert _refusal(lambda: svc.dismiss_early("rc:Anna", "A")) == dr.RESULT_FROZEN
+    assert _refusal(lambda: svc.gap("rc:Anna", "B", "A", 2.0)) == "no estimate after the flag", \
+        "a gap for a sending car is refused like the estimate; a plain correction stays allowed"
+    assert dr._read_json(dr._actions_path_for(path)) == kept, "the refused hiccup actions save nothing"
     st = svc.retire("rc:Anna", "C", True)
     assert next(r for r in st["entries"] if r["entry"] == "C")["status"] == "retired", "a DNF after the end counts"
     st = svc.correct("rc:Anna", "B", 0.0, 1, "drive through")
@@ -4243,6 +4248,74 @@ def t_after_the_frozen_end_a_name_fix_reaches_the_result_and_a_red_flag_is_refus
     back = again.standings()
     assert not back["red_flag"] and next(r for r in back["entries"] if r["entry"] == "A")["driver"] == "Max Fix", \
         "a relay restart keeps the name fix and no red flag"
+
+
+
+def _hiccup_service():
+    """A's next car leaves its box while A's old car still races; B races 50 m behind A."""
+    svc, clock, path, league = _ctl(multi=True)
+    svc.set_stints(3, None)
+    feed = _ToService(svc, clock)
+    old, b = Car(feed, "A", "a1", L - 15, "Max"), Car(feed, "B", "b1", L - 65, "Ann")
+    t = _drive(feed, [old, b], [50, 50], 0.0, 60)
+    new = Car(feed, "A", "a2", L - 15, "Lea")
+    new.box = True
+    t = _drive(feed, [old, b, new], [50, 50, None], t, 3)
+    new.box = False
+    _drive(feed, [old, b, new], [50, 50, 40], t, 5)
+    return svc, feed, [old, b, new], path, league
+
+
+def t_an_early_box_exit_is_audited_and_race_control_decides_it():
+    svc, _feed, _cars, path, _league = _hiccup_service()
+    row = next(r for r in svc.standings()["entries"] if r["entry"] == "A")
+    assert row["early_exit"] == {"conn": "a2", "driver": "Lea"} and row["driver"] == "Max", row
+    marks = [r for r in _audit(path) if r["action"] == "early_exit"]
+    assert [(r["who"], r["entry"]) for r in marks] == [("race", "A")], f"the mark is audited once: {marks}"
+    assert _refusal(lambda: svc.dismiss_early("rc:Anna", "B")) == "that team has no early box exit to decide"
+    assert _refusal(lambda: svc.override_change("rc:Anna", "A", "a2", "later")) == "anchor is now, stop or exit"
+    assert _refusal(lambda: svc.override_change("rc:Anna", "A", "a2", "stop")) == "the old car has not stood in its box"
+    assert not [r for r in _audit(path) if r["action"] in ("change", "early_exit_dismiss")], "a refusal is not audited"
+    st = svc.override_change("rc:Anna", "A", "a2", "exit")
+    row = next(r for r in st["entries"] if r["entry"] == "A")
+    assert row["driver"] == "Lea" and row["early_exit"] is None and row["pit_stops"] == 1, row
+    last = _audit(path)[-1]
+    last.pop("ts")
+    assert last == {"who": "rc:Anna", "action": "change", "entry": "A", "conn": "a2", "anchor": "exit"}, last
+    svc, _feed, _cars, path, _league = _hiccup_service()
+    st = svc.dismiss_early("director:Ben", "A")
+    assert next(r for r in st["entries"] if r["entry"] == "A")["early_exit"] is None
+    last = _audit(path)[-1]
+    last.pop("ts")
+    assert last == {"who": "director:Ben", "action": "early_exit_dismiss", "entry": "A"}, last
+
+
+def t_a_gap_for_a_sending_car_is_a_correction_that_survives_a_relay_restart():
+    svc, feed, cars, path, league = _hiccup_service()
+    before = next(r for r in svc.standings()["entries"] if r["entry"] == "B")
+    for bad in ((-1.0, False), (float("nan"), False), (True, False), (2.0, "yes")):
+        assert _refusal(lambda bad=bad: svc.gap("rc:Anna", "B", "A", *bad)), bad
+    assert _refusal(lambda: svc.gap("rc:Anna", "B", "A", 3000.0)), "a gap past the history is refused"
+    race = svc._current()
+    race.gap_metres = lambda *_a, **_k: dr.MAX_CORRECTION_M + 1
+    assert _refusal(lambda: svc.gap("rc:Anna", "B", "A", 3.0)), "a gap past the correction limit is refused"
+    del race.gap_metres
+    assert not [r for r in _audit(path) if r["action"] == "correct"], "a refusal is not audited"
+    st = svc.gap("rc:Anna", "B", "A", 3.0)
+    row = next(r for r in st["entries"] if r["entry"] == "B")
+    assert abs(row["correction_m"] - -100.0) < 5 and abs(row["distance_m"] - before["distance_m"] - row["correction_m"]) < 6, \
+        f"B is put 3 s behind A, 2 s further back: {row} {before}"
+    last = _audit(path)[-1]
+    last.pop("ts")
+    metres = last.pop("metres")
+    assert metres == row["correction_m"] and last == {
+        "who": "rc:Anna", "action": "correct", "entry": "B", "pit_stops": 0, "reason": "3 s behind A",
+        "ref": "A", "seconds": 3.0, "ahead": False}, last
+    again = dr.Service(path, pick=lambda: {"id": "good"}, trace_for=lambda _i: TRACE,
+                       multi_lobby=lambda: True, clock=lambda: 5.0, league_path=league)
+    again.update({"entry": "B", "conn": "b", "name": "Ann"}, _sample(0.1, -20, 0))
+    back = next(r for r in again.standings()["entries"] if r["entry"] == "B")
+    assert back["correction_m"] == metres, f"it comes back like a correction: {back}"
 
 
 if __name__ == "__main__":

@@ -16174,7 +16174,7 @@ def make_handler(relay, panel_path=None, hud_source=None, hud_path=None, assets_
                     if action == "change" and self._rejected(body.get("conn")):
                         return self._send({"ok": False, "error": "this driver was rejected"}, 409)
                     if action in ("quali", "quali-lap", "fastest", "compound", "estimate", "retire",
-                                  "driver-name", "dc") and hud_source:
+                                  "driver-name", "dc", "gap", "early-exit-dismiss") and hud_source:
                         roster = hud_source.roster_names()
                         named = [body.get(k) for k in ("entry", "ref") if body.get(k) is not None]
                         if roster and any(n not in roster for n in named):
@@ -16248,7 +16248,9 @@ def make_handler(relay, panel_path=None, hud_source=None, hud_path=None, assets_
                         "rejoin": lambda: svc.rejoin(who, b.get("entry"), b.get("on", True)),
                         "correct": lambda: svc.correct(who, b.get("entry"), b.get("metres", 0.0),
                                                        b.get("pit_stops", 0), b.get("reason", "")),
-                        "change": lambda: svc.override_change(who, b.get("entry"), b.get("conn")),
+                        "change": lambda: svc.override_change(who, b.get("entry"), b.get("conn"),
+                                                              b.get("anchor", "now")),
+                        "early-exit-dismiss": lambda: svc.dismiss_early(who, b.get("entry")),
                         "fastest": lambda: svc.set_fastest(who, b.get("entry"), b.get("driver"),
                                                            b.get("ms"), b.get("class")),
                         "quali": lambda: svc.set_quali(who, b.get("entry"), b.get("ms"),
@@ -16257,6 +16259,8 @@ def make_handler(relay, panel_path=None, hud_source=None, hud_path=None, assets_
                         "compound": lambda: svc.set_compound(who, b.get("entry"), b.get("code")),
                         "estimate": lambda: svc.estimate(who, b.get("entry"), b.get("ref"), b.get("seconds"),
                                                          b.get("clear") is True, b.get("ahead", False)),
+                        "gap": lambda: svc.gap(who, b.get("entry"), b.get("ref"), b.get("seconds"),
+                                               b.get("ahead", False)),
                         "retire": lambda: svc.retire(who, b.get("entry"), b.get("on", True)),
                         "dc": lambda: svc.hand_dc(who, b.get("entry"), b.get("seconds", 0)),
                         "driver-name": lambda: svc.set_driver_name(who, b.get("entry"), b.get("name"),

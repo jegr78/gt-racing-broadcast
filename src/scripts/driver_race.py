@@ -9,7 +9,8 @@ again whenever one changes. `lap_count` is the fallback for an empty last row. A
 because distances along another line mean nothing.
 
 Race Control actions (#1113): red flag, restart mode and release, rejoin marks,
-corrections, change overrides, estimates for quiet cars (in memory only),
+corrections (a gap set for a car that still sends is one, #1439), change overrides with
+their anchor, early box exit marks and estimates for quiet cars (both in memory only),
 retirements, driver names for entries without a sender and class lap counts.
 Corrections, rejoin marks, retirements, driver names and class lap counts persist in
 `driver-race-actions.json` next to the settings and come back after a relay
@@ -1464,6 +1465,8 @@ class Service:
                     self._log("race", "rejoin_used", entry=entry)
             for entry in race.take_ended_estimates():
                 self._log("race", "estimate_end", entry=entry)
+            for entry in race.take_early_exits():
+                self._log("race", "early_exit", entry=entry)
             self._keep_crash(race)
             self._keep_lobbies(race)
 
@@ -2038,19 +2041,40 @@ class Service:
             raise ValueError(f"pit_stops is a whole number up to {MAX_PIT_CORRECTION} either way")
         if not isinstance(reason, str) or not reason.strip() or len(reason) > MAX_REASON:
             raise ValueError(f"a correction needs a reason of 1 to {MAX_REASON} characters")
-        metres = float(metres)
+        with self._lock:
+            self._correct(who, entry, float(metres), pit_stops, reason.strip())
+        return self.standings()
 
+    def _correct(self, who, entry, metres, pit_stops, reason, **fields):
+        """Save, apply and audit one correction; under the lock."""
         def update(doc):
             done = doc.setdefault("corrections", {})
             prev = done.get(entry, [0.0, 0])
             done[entry] = [prev[0] + metres, prev[1] + pit_stops]
+        self._save_actions(update)
+        race = self._current()
+        race.correct(entry, metres, pit_stops)
+        self._log(who, "correct", entry=entry, metres=metres, pit_stops=pit_stops, reason=reason, **fields)
+        self._keep_crash(race)
+
+    def gap(self, who, entry, ref, seconds, ahead=False):
+        """Put `entry`, a car that still sends, `seconds` behind `ref`, or `ahead` of
+        it: the metres that takes now become a distance correction, saved, audited and
+        undone like any other."""
+        entry, ref = _entry_name(entry), _entry_name(ref)
+        if isinstance(seconds, bool) or not isinstance(seconds, (int, float)) \
+                or not math.isfinite(seconds) or not 0 <= seconds <= MAX_ESTIMATE_S:
+            raise ValueError(f"seconds is a number from 0 to {int(MAX_ESTIMATE_S)}")
+        if not isinstance(ahead, bool):
+            raise ValueError("ahead is true or false")
+        seconds = float(seconds)
         with self._lock:
-            self._save_actions(update)
-            race = self._current()
-            race.correct(entry, metres, pit_stops)
-            self._log(who, "correct", entry=entry, metres=metres, pit_stops=pit_stops,
-                      reason=reason.strip())
-            self._keep_crash(race)
+            metres = round(self._current().gap_metres(entry, ref, seconds, self._clock(), ahead=ahead), 1)
+            if abs(metres) > MAX_CORRECTION_M:
+                raise ValueError(f"that gap moves the car more than {int(MAX_CORRECTION_M)} m")
+            side = "ahead of" if ahead else "behind"
+            self._correct(who, entry, metres, 0, f"{seconds:g} s {side} {ref}",
+                          ref=ref, seconds=seconds, ahead=ahead)
         return self.standings()
 
     def estimate(self, who, entry, ref=None, seconds=None, clear=False, ahead=False):
@@ -2121,16 +2145,29 @@ class Service:
             self._current().set_driver_name(entry, driver, name)
         return self.standings()
 
-    def override_change(self, who, entry, conn):
+    def override_change(self, who, entry, conn, anchor="now"):
+        """Race Control's Change now: `anchor` "now", "stop" (the old car's box stop) or
+        "exit" (the car's box exit) says from where the car counts."""
         entry = _entry_name(entry)
         with self._lock:
+            self._unfrozen()
             race = self._current()
-            done = race.override_change(entry, conn, self._clock())
+            done = race.override_change(entry, conn, self._clock(), anchor=anchor)
             if not done:
                 raise ValueError("that connection is not a sender of this entry, "
                                  "or no finish line is known for it yet")
-            self._log(who, "change", entry=entry, conn=conn)
+            self._log(who, "change", entry=entry, conn=conn, anchor=anchor)
             self._keep_lobbies(race)
+        return self.standings()
+
+    def dismiss_early(self, who, entry):
+        """Race Control keeps a team whose next car left its box early on its old car."""
+        entry = _entry_name(entry)
+        with self._lock:
+            self._unfrozen()
+            if not self._current().dismiss_early(entry):
+                raise ValueError("that team has no early box exit to decide")
+            self._log(who, "early_exit_dismiss", entry=entry)
         return self.standings()
 
     def set_settings(self, changes, who="tailnet"):

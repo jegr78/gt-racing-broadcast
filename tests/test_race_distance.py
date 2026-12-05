@@ -7579,6 +7579,360 @@ def t_a_red_flag_after_the_frozen_end_is_refused():
         "a refused red flag opens no crash"
 
 
+
+# -- driver change hiccups (#1439) ----------------------------------------------------
+def _hiccup(rival_behind=False):
+    """A's next car leaves its box while A's old car still races at 50 m/s; B races 5 m
+    ahead of A, C (with `rival_behind`) 400 m behind."""
+    race = rd.Race(TRACE, formation=False, multi_lobby=True)
+    old, b = Car(race, "A", "a1", L - 15, "Max"), Car(race, "B", "b1", L - 10, "Ann")
+    field = [old, b] + ([Car(race, "C", "c1", L - 415, "Kim")] if rival_behind else [])
+    t = _drive(race, field, [50] * len(field), 0.0, 60)
+    new = Car(race, "A", "a2", L - 15, "Lea")
+    new.box = True
+    t = _drive(race, field + [new], [50] * len(field) + [None], t, 3)
+    new.box = False
+    exit_t, at_exit = t + 0.1, _row(race, "A", t)["distance_m"] + 5.0
+    cars = field + [new]
+    t = _drive(race, cars, [50] * len(field) + [40], t, 5)
+    return race, cars, t, exit_t, at_exit
+
+
+def _speeds(cars, old=50, new=40):
+    return [old if c.conn == "a1" else new if c.conn == "a2" else 50 for c in cars]
+
+
+def _stand_old(race, cars, t, seconds=6):
+    """A's old car stands in its box; (time, A's distance) where its stand began."""
+    old = cars[0]
+    old.box = True
+    stop_t, stop_d = t + 0.1, _row(race, "A", t)["distance_m"]
+    return _drive(race, cars, _speeds(cars, old=None), t, seconds), stop_t, stop_d
+
+
+def t_a_next_car_that_left_its_box_before_the_old_car_stood_waits_for_race_control():
+    race, cars, t, _exit_t, _d = _hiccup()
+    row = _row(race, "A", t)
+    assert row["driver"] == "Max" and row["early_exit"] == {"conn": "a2", "driver": "Lea"}, \
+        f"the team stays on its old car, marked: {row}"
+    assert _row(race, "B", t)["early_exit"] is None
+    assert race.take_early_exits() == ["A"] and race.take_early_exits() == [], "each mark is reported once"
+    t, _stop_t, _stop_d = _stand_old(race, cars, t)
+    row = _row(race, "A", t)
+    assert row["driver"] == "Max" and row["early_exit"]["conn"] == "a2", f"the old car's stand takes nothing over: {row}"
+    new = cars[-1]
+    assert new.lap() <= rd.MAX_CHANGE_LAP
+    new.box = True
+    t = _drive(race, cars, _speeds(cars, old=None, new=None), t, 3)
+    new.box = False
+    t = _drive(race, cars, _speeds(cars, old=None), t, 5)
+    row = _row(race, "A", t)
+    assert row["driver"] == "Max" and row["early_exit"]["conn"] == "a2" and row["pit_stops"] == 0, \
+        f"a later box exit of the marked car after the old car stood takes nothing over either: {row}"
+    cars[0].on_track = False
+    t = _drive(race, cars[1:], _speeds(cars[1:]), t, rd.NO_DATA_S + 1)
+    row = _row(race, "A", t)
+    assert row["driver"] == "Max" and row["early_exit"]["conn"] == "a2", \
+        f"nor once the old car went quiet: {row}"
+
+
+def t_dismissing_an_early_box_exit_keeps_the_team_on_its_old_car():
+    race, cars, t, _exit_t, _d = _hiccup()
+    assert race.dismiss_early("A") and not race.dismiss_early("A"), "one mark, dismissed once"
+    assert not race.dismiss_early("B")
+    t = _drive(race, cars, _speeds(cars), t, 3)
+    row = _row(race, "A", t)
+    assert row["early_exit"] is None and row["driver"] == "Max", f"the next sample marks nothing again: {row}"
+    t, _stop_t, _stop_d = _stand_old(race, cars, t)
+    new = cars[-1]
+    new.box = True
+    t = _drive(race, cars, _speeds(cars, old=None, new=None), t, 3)
+    new.box = False
+    t = _drive(race, cars, _speeds(cars, old=None), t, 5)
+    row = _row(race, "A", t)
+    assert row["driver"] == "Lea" and row["pit_stops"] == 1, \
+        f"after the dismissal its next box exit is a normal change: {row}"
+    race, cars, t, _exit_t, _d = _hiccup()
+    race.dismiss_early("A")
+    new = cars[-1]
+    new.along += 2 * L                                    # on lap 3 of its lobby it stops again
+    new.box = True
+    t = _drive(race, cars, _speeds(cars, new=None), t, 3)
+    new.box = False
+    t = _drive(race, cars, _speeds(cars), t, 3)
+    assert new.lap() > rd.MAX_CHANGE_LAP and _row(race, "A", t)["early_exit"] is None, \
+        "a later pit stop past lap 2 is no early exit"
+
+
+def t_an_early_box_exit_whose_sender_was_dropped_can_still_be_dismissed():
+    race, cars, t, _exit_t, _d = _hiccup()
+    t = _drive(race, cars[:2], [50, 50], t, rd.CAR_FORGET_S + rd.PRUNE_EVERY_S + 1)
+    assert "a2" not in race._cars, "the quiet next car was forgotten"
+    assert _row(race, "A", t)["early_exit"] == {"conn": "a2", "driver": "Lea"}
+    assert race.dismiss_early("A") and _row(race, "A", t)["early_exit"] is None
+
+
+def t_a_red_flag_or_a_retirement_ends_an_early_box_exit_mark():
+    race, cars, t, _exit_t, _d = _hiccup()
+    race.red_flag(t, "keep")
+    assert _row(race, "A", t)["early_exit"] is None, "the restart puts every team anew"
+    race, cars, t, _exit_t, _d = _hiccup()
+    race.retire("A", True, t)
+    assert _row(race, "A", t)["early_exit"] is None, "a retired team has nothing to decide"
+
+
+def _leaves_box(race, cars, new, t, speeds=None):
+    speeds = speeds or [50] * len(cars)
+    new.box = True
+    t = _drive(race, cars + [new], speeds + [None], t, 3)
+    new.box = False
+    return _drive(race, cars + [new], speeds + [40], t, 3)
+
+
+def t_no_early_exit_before_the_team_counts_or_once_it_waits_for_a_rejoin_or_finished():
+    race = rd.Race(TRACE, formation=True, multi_lobby=True)
+    old, b = Car(race, "A", "a1", L - 15, "Max"), Car(race, "B", "b1", L - 10, "Ann")
+    t = _leaves_box(race, [old, b], Car(race, "A", "a2", L - 15, "Lea"), 0.0)
+    assert _row(race, "A", t)["distance_m"] is None and _row(race, "A", t)["early_exit"] is None, \
+        "a car leaving its box before the race counts is no early exit"
+    t = _drive(race, [old, b], [50, 50], t, 80)
+    try:
+        race.override_change("A", "a2", t, anchor="exit")
+    except ValueError as exc:
+        assert "no distance" in str(exc), exc
+    else:
+        raise AssertionError("a box exit before the team counted has no distance to count from")
+    race, cars, t, _exit_t, _d = _hiccup()
+    race.dismiss_early("A")
+    old = cars[0]
+    old.along = -5.0                                      # the old driver's counter drops on track
+    t = _drive(race, cars, _speeds(cars), t, 2)
+    assert race._entries["A"].held
+    t = _leaves_box(race, cars[:2], cars[-1], t)
+    assert _row(race, "A", t)["early_exit"] is None, "a team waiting for its rejoin is no early exit"
+    race = rd.Race(TRACE, formation=False, multi_lobby=True)
+    old, b = Car(race, "A", "a1", L - 15, "Max"), Car(race, "B", "b1", L - 10, "Ann")
+    t = _drive(race, [old, b], [50, 50], 0.0, 60)
+    race.finish(t)
+    t = _leaves_box(race, [old, b], Car(race, "A", "a2", L - 15, "Lea"), t)
+    assert _row(race, "A", t)["early_exit"] is None, "after the finish nothing is marked"
+
+
+def t_a_backdated_change_to_an_unmarked_car_is_a_driver_change():
+    race = rd.Race(TRACE, formation=False, multi_lobby=True)
+    old, b = Car(race, "A", "a1", L - 15, "Max"), Car(race, "B", "b1", L - 10, "Ann")
+    t = _drive(race, [old, b], [50, 50], 0.0, 60)
+    new = Car(race, "A", "a2", L - 15, "Lea")
+    new.along += 4 * L                                    # lap 4 of its lobby, past the old car's counter
+    old.box = True
+    t = _drive(race, [old, b], [None, 50], t, 6)
+    t = _leaves_box(race, [old, b], new, t, [None, 50])
+    assert _row(race, "A", t)["driver"] == "Max" and new.lap() > old.lap()
+    assert race.override_change("A", "a2", t, anchor="exit")
+    row = _row(race, "A", t)
+    assert row["driver"] == "Lea" and row["lobby"] == 2 and row["pit_stops"] == 1, \
+        f"a change counted from a box exit is a driver change: {row}"
+
+
+def t_a_backdated_change_needs_the_cars_way_since_that_point():
+    race, cars, t, _exit_t, _d = _hiccup()
+    t = _drive(race, cars, _speeds(cars), t, rd.HISTORY_S + 5)
+    try:
+        race.override_change("A", "a2", t, anchor="exit")
+    except ValueError as exc:
+        assert "no longer kept" in str(exc), exc
+    else:
+        raise AssertionError("a box exit older than the kept way is refused")
+
+
+def t_a_jump_no_car_can_drive_adds_nothing_to_its_way():
+    race = rd.Race(TRACE, formation=False, multi_lobby=True)
+    car = Car(race, "A", "a1", L - 15, "Max")
+    t = _drive(race, [car], [50], 0.0, 2)
+    before = race._cars["a1"].odo
+    car.along += L / 3
+    car.send(t + 0.1)
+    _drive(race, [car], [50], t + 0.1, 1)
+    assert abs(race._cars["a1"].odo - before - 50 - 5) < 6, \
+        f"a session load moves the car, not its way: {race._cars['a1'].odo - before}"
+
+
+def t_a_car_leaving_its_box_while_the_old_car_creeps_in_its_box_is_no_early_exit():
+    race = rd.Race(TRACE, formation=False, multi_lobby=True)
+    old, b = Car(race, "A", "a1", L - 15, "Max"), Car(race, "B", "b1", L - 10, "Ann")
+    t = _drive(race, [old, b], [50, 50], 0.0, 60)
+    new = Car(race, "A", "a2", L - 15, "Lea")
+    new.box = old.box = True
+    t = _drive(race, [old, b, new], [None, 50, None], t, 6)
+    t = _drive(race, [old, b, new], [1.5, 50, None], t, 1)          # the old car rolls in its box
+    new.box = False
+    t = _drive(race, [old, b, new], [1.5, 50, 40], t, 3)
+    row = _row(race, "A", t)
+    assert row["driver"] == "Lea" and row["early_exit"] is None, f"the stand set the anchor: a change: {row}"
+
+def t_a_car_leaving_its_box_while_the_old_car_begins_its_stand_is_no_early_exit():
+    race = rd.Race(TRACE, formation=False, multi_lobby=True)
+    old, b = Car(race, "A", "a1", L - 15, "Max"), Car(race, "B", "b1", L - 10, "Ann")
+    t = _drive(race, [old, b], [50, 50], 0.0, 60)
+    new = Car(race, "A", "a2", L - 15, "Lea")
+    new.box = True
+    t = _drive(race, [old, b, new], [50, 50, None], t, 3)
+    old.box = True
+    t = _drive(race, [old, b, new], [None, 50, None], t, 0.5)       # standing, not yet a stand
+    new.box = False
+    t = _drive(race, [old, b, new], [None, 50, 40], t, 5)
+    row = _row(race, "A", t)
+    assert row["driver"] == "Lea" and row["early_exit"] is None and race.take_early_exits() == [], \
+        f"it takes over from its box exit, unmarked: {row}"
+
+
+def t_change_now_counts_from_the_anchor_race_control_picks():
+    race, cars, t, exit_t, at_exit = _hiccup()
+    t, stop_t, stop_d = _stand_old(race, cars, t)
+    t = _drive(race, cars, _speeds(cars, old=None), t, 4)
+    want = {"now": stop_d, "stop": stop_d + 40 * (t - stop_t), "exit": at_exit + 40 * (t - exit_t)}
+    for anchor, at in want.items():
+        twin, tw_cars = copy.deepcopy((race, cars))
+        assert twin.override_change("A", "a2", t, anchor=anchor), anchor
+        row = _row(twin, "A", t)
+        assert row["driver"] == "Lea" and abs(row["distance_m"] - at) < 25, \
+            f"{anchor}: the metres the car drove since that point: {row['distance_m']} vs {at}"
+        assert row["pit_stops"] == 1 and row["lobby"] == 2 and row["early_exit"] is None, \
+            f"{anchor}: one pit stop for the change, the mark resolved: {row}"
+        stall = twin._entries["A"].stall
+        assert (stall is None) == (anchor != "now") and (stall is None or abs(stall[1] - t) < 0.2), \
+            f"{anchor}: a car on its way at the anchor had no stand: {stall}"
+        t2 = _drive(twin, tw_cars, _speeds(tw_cars, old=None), t, 2)
+        assert abs(_row(twin, "A", t2)["distance_m"] - (at + 80)) < 25, f"{anchor}: it counts on from there"
+
+
+def t_a_backdated_change_rewrites_the_teams_history_for_the_gaps_behind_it():
+    race, cars, t, exit_t, at_exit = _hiccup(rival_behind=True)
+    t = _drive(race, cars, _speeds(cars), t, 10)
+    assert race.override_change("A", "a2", t, anchor="exit")
+    a, c = _row(race, "A", t), _row(race, "C", t)
+    assert abs(a["distance_m"] - (at_exit + 40 * (t - exit_t))) < 25, a
+    passed = exit_t + (c["distance_m"] - at_exit) / 40
+    order = [r["entry"] for r in race.standings(t)["entries"]]
+    assert order == ["B", "A", "C"] and at_exit < c["distance_m"], (order, c, at_exit)
+    assert abs(c["interval_s"] - (t - passed)) < 0.5, \
+        f"C compares with the next car's way since its box exit: {c['interval_s']} vs {t - passed}"
+
+
+def t_change_now_refuses_an_anchor_it_cannot_place():
+    race, cars, t, _exit_t, _d = _hiccup()
+    for anchor, why in (("stop", "stood"), ("soon", "anchor")):
+        try:
+            race.override_change("A", "a2", t, anchor=anchor)
+        except ValueError as exc:
+            assert why in str(exc), exc
+        else:
+            raise AssertionError(f"{anchor} must be refused")
+    assert _row(race, "A", t)["driver"] == "Max" and _row(race, "A", t)["early_exit"] is not None, \
+        "a refused change changes nothing"
+    try:
+        race.override_change("A", "b1", t, anchor="exit")
+    except ValueError:
+        raise AssertionError("a car of another team is no sender of A: False, not an error") from None
+    plain = rd.Race(TRACE, formation=False, multi_lobby=True)
+    old = Car(plain, "A", "a1", L - 15, "Max")
+    t = _drive(plain, [old], [50], 0.0, 20)
+    new = Car(plain, "A", "a2", L - 15, "Lea")
+    t = _drive(plain, [old, new], [50, 40], t, 2)
+    try:
+        plain.override_change("A", "a2", t, anchor="exit")
+    except ValueError as exc:
+        assert "left its box" in str(exc), exc
+    else:
+        raise AssertionError("a car that never left its box has no box exit")
+    race, cars, t, _exit_t, _d = _hiccup()
+    race.red_flag(t, "keep")
+    try:
+        race.override_change("A", "a2", t, anchor="exit")
+    except ValueError as exc:
+        assert "red flag" in str(exc), exc
+    else:
+        raise AssertionError("no backdated change under a red flag")
+
+
+def t_change_now_with_the_marked_car_is_a_driver_change_whatever_its_counter():
+    race, cars, t, _exit_t, _d = _hiccup()
+    new = cars[-1]
+    new.along += 3 * L                                    # its counter passed the old car's
+    t = _drive(race, cars, _speeds(cars), t, 1)
+    assert new.lap() > cars[0].lap()
+    assert race.override_change("A", "a2", t)
+    row = _row(race, "A", t)
+    assert row["driver"] == "Lea" and row["lobby"] == 2 and row["pit_stops"] == 1, \
+        f"the marked car's change is a driver change into the next lobby: {row}"
+
+
+def t_a_gap_for_a_car_that_still_sends_holds_as_a_correction():
+    race = rd.Race(TRACE, formation=False)
+    a, b = Car(race, "A", "a", L - 15), Car(race, "B", "b", L - 65)       # B 1 s behind A
+    t = _drive(race, [a, b], [50, 50], 0.0, 40)
+    before = _row(race, "B", t)["distance_m"]
+    metres = race.gap_metres("B", "A", 3.0, t)
+    assert abs(metres - -100.0) < 5, f"2 s more at 50 m/s: {metres}"
+    assert _row(race, "B", t)["distance_m"] == before, "it only measures"
+    race.correct("B", metres)
+    t = _drive(race, [a, b], [50, 50], t, 10)
+    row = _row(race, "B", t)
+    assert abs(row["gap_s"] - 3.0) < 0.2 and abs(row["correction_m"] - metres) < 0.1, \
+        f"the gap holds as a fixed correction: {row}"
+    ahead = race.gap_metres("B", "A", 2.0, t, ahead=True)
+    assert abs(ahead - (150 + 100)) < 10, f"from 3 s behind to 2 s ahead: {ahead}"
+
+
+def t_a_gap_for_a_sending_car_is_refused_where_an_estimate_is():
+    race = rd.Race(TRACE, formation=False)
+    a, b, c = Car(race, "A", "a", L - 15), Car(race, "B", "b", L - 65), Car(race, "C", "c", L - 115)
+    t = _drive(race, [a, b, c], [50, 50, 50], 0.0, 20)
+    t = _drive(race, [a, b], [50, 50], t, rd.NO_DATA_S + 1)
+    for args, why in ((("B", "B", 1.0), "itself"), (("C", "A", 1.0), "sends"),
+                      (("B", "C", 1.0), "reference"), (("B", "A", 60.0), "history"),
+                      (("B", "Z", 1.0), "reference")):
+        try:
+            race.gap_metres(*args, t)
+        except ValueError as exc:
+            assert why in str(exc), (args, exc)
+        else:
+            raise AssertionError(f"{args} must be refused")
+    race.retire("A", True, t)
+    try:
+        race.gap_metres("B", "A", 1.0, t)
+    except ValueError as exc:
+        assert "retired" in str(exc), exc
+    else:
+        raise AssertionError("no gap behind a retired car")
+    race.retire("A", False, t)
+    race.red_flag(t, "keep")
+    try:
+        race.gap_metres("B", "A", 1.0, t)
+    except ValueError as exc:
+        assert "red flag" in str(exc), exc
+    else:
+        raise AssertionError("no gap under a red flag")
+    race, _cars, now = _end_crash()
+    race.end_red_flag(now)
+    try:
+        race.gap_metres("B", "A", 1.0, now)
+    except ValueError as exc:
+        assert "after the flag" in str(exc), exc
+    else:
+        raise AssertionError("no gap after the end")
+    race = rd.Race(TRACE, formation=False, lap_count=2)
+    a, b = Car(race, "A", "a", L - 15), Car(race, "B", "b", L - 115)
+    t = _drive(race, [a, b], [50, 50], 0.0, (2 * L + 15) / 50 + 0.5)
+    assert _row(race, "A", t)["finished"] and not _row(race, "B", t)["finished"]
+    for args in (("A", "B"), ("B", "A")):
+        try:
+            race.gap_metres(*args, 1.0, t)
+        except ValueError as exc:
+            assert "after the flag" in str(exc), exc
+        else:
+            raise AssertionError(f"{args}: no gap for or behind a car that took the flag")
+
 if __name__ == "__main__":
     for name, fn in sorted(globals().items()):
         if name.startswith("t_") and callable(fn):

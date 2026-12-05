@@ -3682,6 +3682,51 @@ def t_both_desks_record_and_withdraw_a_hand_dc_with_their_identity():
         srv.shutdown()
 
 
+def t_both_desks_resolve_a_driver_change_hiccup_with_their_identity():
+    import test_driver_race as tdr
+    svc, _feed, _cars, _path, _league = tdr._hiccup_service()
+    srv = g._serve(driver_race_svc=svc, setup_ctl=_Setup(), hud_source=None)
+    srv.race_svc = svc
+    port = srv.server_address[1]
+
+    def post(path, tok, **body):
+        st, text, _h = _req(port, f"{path}?t={g._tok(tok)}", json.dumps(body).encode(),
+                            {"Content-Type": "application/json"})
+        return st, json.loads(text)
+    rc = "/console/race-control/drivers/race/"
+    try:
+        st, body = post(rc + "gap", "dave", entry="B", ref="A", seconds=2.0)
+        assert st == 200 and next(r for r in body["race"]["entries"] if r["entry"] == "B")["correction_m"] < 0, \
+            (st, body)
+        last = _audit_of(srv)[-1]
+        assert (last["action"], last["who"], last["ref"], last["reason"]) == \
+            ("correct", "race_control:dave", "A", "2 s behind A"), last
+        for bad in ({"entry": "B", "ref": "A", "seconds": "2"}, {"entry": "B", "ref": "B", "seconds": 1}):
+            assert post(rc + "gap", "dave", **bad)[0] == 400, bad
+        assert post(rc + "change", "dave", entry="A", conn="a2", anchor="soon")[0] == 400
+        st, body = post("/console/drivers/race/early-exit-dismiss", "bob", entry="B")
+        assert (st, body.get("error")) == (400, "that team has no early box exit to decide"), (st, body)
+        st, body = post(rc + "change", "dave", entry="A", conn="a2", anchor="exit")
+        row = next(r for r in body["race"]["entries"] if r["entry"] == "A")
+        assert st == 200 and row["driver"] == "Lea" and row["early_exit"] is None, (st, body)
+        last = _audit_of(srv)[-1]
+        assert (last["action"], last["who"], last["anchor"]) == ("change", "race_control:dave", "exit"), last
+        assert post("/console/drivers/race/gap", "alice", entry="B", ref="A", seconds=1)[0] == 403, \
+            "a commentator sets no gap"
+        assert post("/console/drivers/race/early-exit-dismiss", "alice", entry="A")[0] == 403
+    finally:
+        srv.shutdown()
+    svc, _feed, _cars, _path, _league = tdr._hiccup_service()
+    srv = g._serve(driver_race_svc=svc, setup_ctl=_Setup(), hud_source=_Hud())
+    port = srv.server_address[1]
+    try:
+        for action, body in (("gap", {"entry": "B", "ref": "A", "seconds": 1.0}),
+                             ("early-exit-dismiss", {"entry": "A"})):
+            assert post(rc + action, "dave", **body)[1].get("error") == "unknown entry", \
+                f"{action} names roster entries only"
+    finally:
+        srv.shutdown()
+
 def t_a_recorder_failure_outside_the_pick_is_no_503():
     srv, post, _setup = _crash_desk()
 
