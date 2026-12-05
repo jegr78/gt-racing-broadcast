@@ -1183,7 +1183,7 @@ The relay records the live race for Race Control to review after the fact.
   more and place the car with the estimate's own seconds, then press Record DC with "now".
   An offset reaches no further back than the new estimate. On a car whose DC is already
   confirmed Record DC only stops the estimate, records no second event and says
-  "Estimate stopped".
+  "Estimate stopped". Once the estimate is stopped, Record DC on that car is refused.
 - **Show standings** opens the frozen standings page for a moment: 5, 10, 15, 20 or 30
   seconds before the event's last packet (default 10). Its slider covers the whole
   recording, and it follows a recording that still runs. It opens through the console,

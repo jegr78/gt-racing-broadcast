@@ -1375,6 +1375,8 @@ class Service:
                 raise ValueError("a retired car takes no DC")
             if row["finished"]:
                 raise ValueError("a finished car takes no DC")
+            if confirmed and row["estimate"] is not None and row["estimate"]["frozen"]:
+                raise ValueError("that car's DC is recorded and its estimate stopped")
             event = None
             if not (confirmed and row["estimate"] is not None and not row["estimate"]["frozen"]):
                 sending = row["quiet_s"] is not None and row["quiet_s"] <= race_distance.NO_DATA_S

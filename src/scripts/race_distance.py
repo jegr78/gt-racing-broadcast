@@ -140,6 +140,7 @@ prediction may move a sample a lap.
   retired cars among themselves by distance; undoing it counts on from that distance.
 """
 import bisect
+import collections
 import math
 from array import array
 
@@ -154,6 +155,8 @@ BOX_HOLD_S = 1.5
 BOX_LEAVE_MPS = 2.0
 HISTORY_S = 900.0
 TRAIL_S = 180.0             # how far back an estimate keeps what it showed, for a DC dated back
+TRAIL_NOTE_S = 0.5          # at most one such note per this many seconds
+TRAIL_STEP_S = 0.1          # how finely a DC dated back reads the reference's history
 MAX_HISTORY = 12000         # samples per entry, a hard cap next to HISTORY_S
 COARSE_STEP_S = 1.0         # history older than the fine one keeps one point per second
 MAX_COARSE = 86400          # 24 hours of coarse history per entry
@@ -1348,22 +1351,42 @@ class Race:
         est = self._est.get(entry)
         if est is None:
             return False
+        if est.get("dc"):
+            raise ValueError("that car's estimate is already stopped")
         if est["on"]:
             est["pre_dc"] = est["held"]                # a DC leaves the lag alone
-        trail, ref = est.get("trail"), self._entries.get(est["ref"])
-        if est["on"] and trail and at < now and self._red is None:
-            i = max(0, bisect.bisect_right([p[0] for p in trail], at) - 1)
-            _t, raw, follow = trail[i]
-            if follow and ref is not None:              # after a following note: the reference's history
-                d = self._distance_at(ref, self._wall(self._racing(at) - est["seconds"]))
-                mid = self._distance_at(ref, at)
-                if d is not None and est["ahead"]:
-                    d = None if mid is None else 2 * mid - d
-                if d is not None:
-                    raw = max(d, raw)
-            est["held"] = raw + self._ref_adjust(est)
+        if est["on"] and est.get("trail") and at < now and self._red is None:
+            est["held"] = self._least_shown(est, at, now) + self._ref_adjust(est)
         est["dc"] = True
         return True
+
+    def _least_shown(self, est, at, now):
+        """The least the estimate showed from `at` to `now`, less the reference's
+        corrections: between notes that follow the reference, its history on a fixed grid,
+        so an earlier `at` never gives more."""
+        trail, ref = list(est["trail"]), self._entries.get(est["ref"])
+        i = bisect.bisect_right([p[0] for p in trail], at) - 1
+        least = est["held"] - self._ref_adjust(est)          # what it shows now
+        for j in range(max(i, 0), len(trail)):
+            t0, raw, follow = trail[j]
+            if not (j == i and follow):                 # a following note before `at` was passed by then
+                least = min(least, raw)
+            if not follow or ref is None:
+                continue
+            end = trail[j + 1][0] if j + 1 < len(trail) else now
+            k = math.ceil(t0 / TRAIL_STEP_S)
+            if j == i:
+                k = max(k, math.floor(at / TRAIL_STEP_S))
+            while k * TRAIL_STEP_S <= end:
+                x = k * TRAIL_STEP_S
+                d = self._distance_at(ref, self._wall(self._racing(x) - est["seconds"]))
+                if d is not None and est["ahead"]:
+                    mid = self._distance_at(ref, x)
+                    d = None if mid is None else 2 * mid - d
+                if d is not None:
+                    least = min(least, d)
+                k += 1
+        return least
 
     def thaw_dc(self, entry):
         """The withdrawn DC of `entry`: its estimate shows what it showed at the DC, under
@@ -1390,11 +1413,17 @@ class Race:
         """Note what the estimate shows now, less the reference's corrections, and whether
         it follows the reference's history, for TRAIL_S."""
         raw = est["held"] - self._ref_adjust(est)
-        trail = est.setdefault("trail", [])
-        if not trail or trail[-1][1:] != (raw, follow):
+        trail = est.get("trail")
+        if trail is None:
+            trail = est["trail"] = self._new_trail()
+        if not trail or now - trail[-1][0] >= TRAIL_NOTE_S:
             trail.append((now, raw, follow))
         while len(trail) > 1 and trail[1][0] <= now - TRAIL_S:
-            trail.pop(0)
+            trail.popleft()
+
+    @staticmethod
+    def _new_trail():
+        return collections.deque()
 
     def _rebase_estimate(self, entry):
         """A red flag or restart point put the estimate of `entry` anew: a DC dated earlier
@@ -1402,7 +1431,8 @@ class Race:
         est = self._est[entry]
         est.pop("pre_dc", None)
         if est["held"] is not None:
-            est["trail"] = [(-math.inf, est["held"] - self._ref_adjust(est), False)]
+            est["trail"] = self._new_trail()
+            est["trail"].append((-math.inf, est["held"] - self._ref_adjust(est), False))
 
     def _dc_stopped(self, ent):
         """An estimated car whose DC stopped its estimate."""

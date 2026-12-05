@@ -4135,6 +4135,67 @@ def t_a_dc_dated_while_the_estimate_held_stops_where_it_held():
     assert abs(_row(race, "C", t)["distance_m"] - held) < 0.01, f"it stops where it held: {_row(race, 'C', t)} {held}"
 
 
+def t_a_dc_on_a_stopped_estimate_is_refused_and_moves_nothing():
+    race, (a, b, c, d), t = _quiet_c()
+    t = _drive(race, [a, b, d], [40, 40, 40], t, 10)
+    race.standings(t)
+    pre = _row(race, "C", t)["distance_m"]
+    race.dc_estimate("C", t, t)
+    saved = race._est["C"]["pre_dc"]
+    t = _drive(race, [a, b, d], [40, 40, 40], t, 20)
+    try:
+        race.dc_estimate("C", t - 10, t)
+    except ValueError as e:
+        assert str(e) == "that car's estimate is already stopped", e
+    else:
+        raise AssertionError("a second DC must not move a stopped car")
+    assert _row(race, "C", t)["distance_m"] == pre and race._est["C"]["pre_dc"] == saved, \
+        "the stop and the saved distance stay the first DC's"
+
+
+def t_a_dc_dated_earlier_never_stops_a_shrinking_ahead_estimate_higher():
+    race, (a, b, c, d), t = _quiet_c()
+    race.clear_estimate("C")
+    race.estimate("C", "B", 2.0, t, ahead=True)
+    for _ in range(30):
+        t = _drive(race, [a, b, d], [40, 40, 40], t, 5)
+        race.standings(t)
+    for _ in range(4):                                  # B stops sending: the ahead estimate shrinks, then holds
+        t = _drive(race, [a, d], [40, 40], t, 5)
+        race.standings(t)
+    for _ in range(4):
+        t = _drive(race, [a, b, d], [40, 40, 40], t, 5)
+        race.standings(t)
+    shown = []
+    for back in [x / 4 for x in range(0, 481)]:
+        race.thaw_dc("C")
+        race.dc_estimate("C", t - back, t)
+        shown.append((back, _row(race, "C", t)["distance_m"]))
+    worse = [(x, y) for x, y in zip(shown, shown[1:], strict=False) if y[1] > x[1] + 1e-6]
+    assert not worse, f"an earlier DC never stops higher: {worse[:3]}"
+
+
+def t_a_dc_without_the_references_history_stops_where_the_estimate_shows_now():
+    race, (a, b, c, d), t = _quiet_c()
+    t = _drive(race, [a, b, d], [40, 40, 40], t, 5)
+    shown = _row(race, "C", t)["distance_m"]
+    race._advance = lambda now: None
+    race._distance_at = lambda ent, when: None
+    race.dc_estimate("C", t + 0.1, t + 0.3)
+    assert abs(race._est["C"]["held"] - shown) < 0.01, f"it stops where it shows now: {race._est['C']}"
+
+
+def t_hammering_the_standings_keeps_the_trail_bounded():
+    race, (a, b, c, d), t = _quiet_c()
+    for _ in range(int(rd.TRAIL_S * 2 * HZ)):
+        t = _drive(race, [a, b, d], [40, 40, 40], t, 1.0 / HZ)
+        race.standings(t)
+        race.standings(t)
+    trail = race._est["C"]["trail"]
+    assert len(trail) <= rd.TRAIL_S / rd.TRAIL_NOTE_S + 2, f"one note per {rd.TRAIL_NOTE_S} s at most: {len(trail)}"
+    assert trail[1][0] <= t - rd.TRAIL_S + 1, "and still TRAIL_S of them"
+
+
 def t_a_dc_dated_back_follows_the_references_later_correction():
     race, (a, b, c, d), t = _quiet_c()
     start = _row(race, "C", t)["distance_m"]

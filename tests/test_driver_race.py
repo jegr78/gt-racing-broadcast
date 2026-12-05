@@ -1585,6 +1585,17 @@ def t_a_confirmed_dc_whose_estimate_was_stopped_is_not_dismissed_behind_a_retire
     assert _refusal(lambda: svc.recording_decide("rc:Bo", sid, "dismiss")) == "no estimate for or behind a retired car"
 
 
+def t_a_second_record_dc_on_a_stopped_car_is_refused():
+    svc, wall, _d = _recording_service()
+    _estimated_b(svc, wall)
+    stopped = _row_of(svc.hand_dc("rc:Anna", "B", 0)["entries"], "B")["distance_m"]
+    n = len(svc.recording_status()["events"])
+    _two_cars(svc, wall, wall[0] + 20, quiet_b=True)
+    assert _refusal(lambda: svc.hand_dc("rc:Anna", "B", 10)) == "that car's DC is recorded and its estimate stopped"
+    assert len(svc.recording_status()["events"]) == n, "no second event"
+    assert _row_of(svc.standings()["entries"], "B")["distance_m"] == stopped, "the stop stays"
+
+
 def t_a_hand_dc_behind_a_reference_retired_since_is_not_withdrawn():
     svc, wall, _d = _recording_service()
     sid = _estimated_b(svc, wall)
@@ -1670,7 +1681,7 @@ def t_a_hand_dc_validates_and_survives_a_relay_restart():
     assert b["status"] == "dc" and b["estimate"]["frozen"] and b["distance_m"] is not None, \
         f"Race Control enters the stopped distance again: {b}"
     assert len(again.recording_status()["events"]) == n, "the DC it already holds records no second event"
-    assert _refusal(lambda: again.hand_dc("rc:Cy", "B", 0)) == "that car's DC is already confirmed"
+    assert _refusal(lambda: again.hand_dc("rc:Cy", "B", 0)) == "that car's DC is recorded and its estimate stopped"
 
 
 def t_an_estimate_ahead_places_the_quiet_car_in_front_and_is_audited():
