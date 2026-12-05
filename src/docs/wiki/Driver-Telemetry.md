@@ -1168,15 +1168,15 @@ decides one by itself:
   the old car counts: the relay knows it by its sender, or by the old driver's name
   when one car of the team carries it. When the old car's sender goes quiet and the old
   driver registers anew, the new sender takes over silently from the old car's spot as
-  usual, and the mark stays open. A sender of the old driver's name that appears
-  anywhere else waits like any other. No car of a marked team changes the team by
-  itself: no box exit, rejoin or old driver moving on to the next lobby counts a driver
-  change until Race Control decides. An old driver who stays on into the next lobby
-  holds the team where his car stood; **Keep old car** and **Change now** on his car
-  then both count his change into the next lobby, with one pit stop, from there.
-  Once Race Control keeps the old car, the early car never takes the team over by
-  itself, even when the old car's sender goes quiet; only **Change now** on it does. Every other sender of the team waits, whatever its
-  name. When the old car cannot be told apart, the team waits with the mark open
+  usual, and the mark stays open. Every other sender of the team waits, whatever its
+  name, also one of the old driver's name that appears anywhere else. No car of a
+  marked team changes the team by itself: no box exit, rejoin or old driver moving on
+  to the next lobby counts a driver change until Race Control decides. An old driver
+  who stays on into the next lobby holds the team where his car stood; **Keep old car**
+  and **Change now** on his car then both count his change into the next lobby, with
+  one pit stop, from there. Once Race Control keeps the old car, the early car never
+  takes the team over by itself, even when the old car's sender goes quiet or the relay
+  restarts; only **Change now** on it does. When the old car cannot be told apart, the team waits with the mark open
   until Race Control picks the sender with the plain **Change now** in Corrections.
   Picking any car but the old one is the driver change into the next lobby with one pit
   stop; picking the old car keeps it, like **Keep old car**. When the old and the early
