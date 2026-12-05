@@ -1297,15 +1297,15 @@ like the post-event report, and skips it with `--no-report`. `racecast event rev
 [RECORDING]` makes it for any stored recording, older ones too; the Control Center's
 **Report** view lists the recordings with **Download** and **Make**. The file lands in
 `runtime/<profile>/reviews/race-review-<UTC stamp>.html`. A 3 h race of 30 cars is about
-2.4 MB. Nothing is sent or uploaded: the producer hands the file to the stewards. To make
-that automatic, set a **Race review folder** in the Control Center's Profile view
-(`racecast event review folder PATH`), for example in the sync folder of Google Drive for
-desktop, and every review is also copied there. The folder is a setting of this machine
-in `runtime/<profile>/race-review.json`: a profile export leaves it out and an import
-never sets it. A missing or unwritable folder gives a warning, and the file under
-`runtime/` stays. The file has no password: the shared folder controls who reads it.
+2.4 MB. Nothing is sent or uploaded. The producer hands the file to the stewards, or sets a
+**Race review folder** in the Control Center's Profile view, for example in the sync
+folder of Google Drive for desktop, and every review is also copied there. `racecast event
+review folder PATH` sets the same folder. It is a setting of this machine in
+`runtime/<profile>/race-review.json`, so a profile export leaves it out and an import never
+sets it. A missing or unwritable folder gives a warning, and the file under `runtime/`
+stays. The file has no password, and the shared folder controls who reads it.
 
-The review takes the audit lines of its own event: from the event's start, marked
+The review takes the audit lines of its own event, from the event's start, marked
 `new_event` in the log, up to the next event's start.
 
 The box detection and the lap counter in the pit lane are not yet confirmed against a

@@ -85,7 +85,8 @@ Center is open, whether or not the relay is running, the machine-resource histor
 in the [Health Monitor](Health-Monitor), by contrast, are recorded by the relay.
 
 > **CLI alternative:** `racecast status`, `racecast event start [--stint N]`, `racecast event stop`,
-> `racecast event track [ID|--clear|--list]`, `racecast event invite [--new]`.
+> `racecast event track [ID|--clear|--list]`, `racecast event invite [--new]`,
+> `racecast event review [make|folder]`.
 
 ### Profile
 
