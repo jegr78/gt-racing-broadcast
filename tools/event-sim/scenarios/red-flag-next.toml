@@ -98,13 +98,22 @@ timeout = "60s"
 
 # Late in stint 1, once every car has a gap.
 [[step]]
-id = "before_red"
+id = "late"
 at = "after:green"
 role = "api"
 do = "get"
 args = { path = "/drivers/race" }
-expect = ["race.lap.leader >= 4", "pluck(result('before_red').entries, 'gap_s')[3] > 0"]
+expect = ["race.lap.leader >= 4", "pluck(race.entries, 'gap_s')[3] > 0"]
 timeout = "4m"
+
+# The standings just before the crash, which the restart's gaps are measured against.
+[[step]]
+id = "before_red"
+at = "after:late"
+role = "api"
+do = "get"
+args = { path = "/drivers/race" }
+expect = ["pluck(result('before_red').entries, 'gap_s')[3] > 0"]
 
 [[step]]
 id = "crash"
