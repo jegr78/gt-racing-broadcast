@@ -796,6 +796,23 @@ class Service:
             self._replace_race(pick_id)           # the line may have been downloaded since
         return self._race
 
+    @staticmethod
+    def _wall_laps(laps, offset):
+        return [dict(lap, t=round(lap["t"] + offset, 3)) for lap in laps]
+
+    def recording_flush(self):
+        """Write every lap still waiting for GT7's verdict now, without it: the race review
+        at event stop reads the recording while the relay still runs."""
+        with self._lock:
+            rec, race = self._rec, self._race
+            if rec is None:
+                return
+            laps = self._orphan_laps + (race.take_laps() if race is not None else [])
+            self._orphan_laps = []
+            laps = self._wall_laps(laps, self._wall() - self._clock())
+        self._guarded(lambda: rec.add_laps(laps))
+        rec._writer.flush()
+
     def _replace_race(self, pick_id):
         """A new race; the old one's timed laps still go to the recording."""
         if self._race is not None:
@@ -1206,7 +1223,7 @@ class Service:
             offset = self._wall() - self._clock()
             race = self._current()
             laps, self._orphan_laps = self._orphan_laps + race.take_laps(self._clock()), []
-            laps = [dict(lap, t=round(lap["t"] + offset, 3)) for lap in laps]
+            laps = self._wall_laps(laps, offset)
             rec = self._rec
             generation = rec.generation if rec is not None else None
             epoch = self._event_epoch
@@ -2332,6 +2349,8 @@ class Service:
         opens a new file. A new `qualifying` event also clears the qualifying result."""
         with self._lock:
             self._log(who, "new_event", **({"qualifying": True} if qualifying else {}))
+            old_laps = self._orphan_laps + (self._race.take_laps() if self._race is not None else [])
+            old_laps, self._orphan_laps = self._wall_laps(old_laps, self._wall() - self._clock()), []
             with self._rec_lock:   # no recorder can reopen the old pointer in between
                 rec, self._rec = self._rec, None
                 if self._recording_dir:
@@ -2356,6 +2375,7 @@ class Service:
             self._file_cache.clear()
             self._race = self._build(self._pick()["id"] if self._pick() else None)
         if rec is not None:   # outside the locks: a flush can take seconds
+            rec.add_laps(old_laps)            # the old event's laps stay with its recording
             rec._writer.flush()
             rec._writer.stop()
             rec._store.close()

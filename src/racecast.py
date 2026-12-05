@@ -7990,6 +7990,11 @@ def _event_stop_review():
         path = race_recording.current_path(_runtime_dir())
         if not path or not os.path.isfile(path):
             return
+        try:   # the laps still waiting for GT7's verdict, so the review has every lap
+            _relay_post_json(f"http://127.0.0.1:{_relay_port()}/drivers/race/recording",
+                             {"action": "flush"}, timeout=10)
+        except Exception:  # noqa: BLE001  no relay: the recording is complete as it is
+            pass
         r = race_review_make_data()
         if r["ok"]:
             _print_review(r)

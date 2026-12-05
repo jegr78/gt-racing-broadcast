@@ -1163,6 +1163,37 @@ def t_laps_of_a_race_that_is_rebuilt_still_reach_the_recording():
     assert [x["ms"] for x in laps] == [61234], f"the old race's laps are drained before it is replaced: {laps}"
 
 
+def t_a_new_event_keeps_the_old_races_laps_out_of_the_new_recording():
+    svc, wall, d = _recording_service()
+    lap = {"entry": "A", "driver": "Max", "ms": 61234, "lap": 3, "t": 990.0}
+    svc._current().take_laps = lambda now=None: [dict(lap)]
+    svc.reset()
+    svc._current().take_laps = lambda now=None: [dict(lap, ms=62000)]
+    old = svc._recorder()._store.path
+    svc.new_event()
+    wall[0] += 5
+    svc.tick()
+    _flush(svc)
+    new = svc._recorder()._store.path
+    assert new != old, "the new event opened a new recording"
+    assert dr.race_recording.read_recording(new)["laps"] == [], "no lap of the old event lands in the new recording"
+    got = sorted(x["ms"] for x in dr.race_recording.read_recording(old)["laps"])
+    assert got == [61234, 62000], f"the old event's laps stay with its own recording: {got}"
+
+
+def t_recording_flush_writes_every_held_lap_now():
+    svc, _wall, _d = _recording_service()
+    held = [{"entry": "A", "driver": "Max", "ms": 61234, "lap": 3, "t": 990.0}]
+    svc._current().take_laps = lambda now=None: [dict(x) for x in held] if now is None else []
+    svc.tick()
+    _flush(svc)
+    path = svc._recorder()._store.path
+    assert dr.race_recording.read_recording(path)["laps"] == [], "the tick keeps a lap waiting for its verdict"
+    svc.recording_flush()
+    laps = dr.race_recording.read_recording(path)["laps"]
+    assert [x["ms"] for x in laps] == [61234], f"the flush writes the held lap without its verdict: {laps}"
+
+
 def t_tick_records_in_race_mode_only():
     mode = ["race"]
     svc, wall, _d = _recording_service(enabled=lambda: mode[0] == "race")

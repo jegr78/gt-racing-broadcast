@@ -2849,6 +2849,21 @@ def t_recording_routes_serve_both_desks_and_refuse_a_commentator():
         srv.shutdown()
 
 
+def t_recording_flush_is_tailnet_only():
+    import json as _json
+    hdr = {"Content-Type": "application/json"}
+    srv, port, _p, _hub = _serve(recording_dir=tempfile.mkdtemp())
+    try:
+        body = _json.dumps({"action": "flush"}).encode()
+        st, text, _h = _req(port, "/drivers/race/recording", body, hdr)
+        assert st == 200 and _json.loads(text)["ok"], (st, text)
+        for url in (f"/console/drivers/race/recording?t={g._tok('bob')}",
+                    f"/console/race-control/drivers/race/recording?t={g._tok('dave')}"):
+            assert _req(port, url, body, hdr)[0] == 403, f"a desk never writes held laps early: {url}"
+    finally:
+        srv.shutdown()
+
+
 def t_recording_routes_answer_503_without_a_recording_dir():
     srv, port, _p, _hub = _serve()
     try:

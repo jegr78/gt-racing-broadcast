@@ -7383,12 +7383,13 @@ def t_event_stop_reports_then_tears_down():
 
 def t_event_stop_makes_the_race_review_of_the_current_recording():
     import race_recording
-    saved = (m._runtime_dir, m._active_config, m._report_event_title)
+    saved = (m._runtime_dir, m._active_config, m._report_event_title, m._relay_post_json)
     with tempfile.TemporaryDirectory() as d:
         try:
             m._runtime_dir = lambda: d
             m._active_config = lambda: None
             m._report_event_title = lambda: "Spa 6h"
+            m._relay_post_json = lambda *_a, **_k: {"ok": True}
             buf = io.StringIO()
             with contextlib.redirect_stdout(buf):
                 m._event_stop_review()
@@ -7404,7 +7405,47 @@ def t_event_stop_makes_the_race_review_of_the_current_recording():
             with open(path, encoding="utf-8") as fh:
                 assert "Spa 6h" in fh.read(), "the current recording carries the event title"
         finally:
-            m._runtime_dir, m._active_config, m._report_event_title = saved
+            m._runtime_dir, m._active_config, m._report_event_title, m._relay_post_json = saved
+
+
+def t_event_stop_writes_the_held_laps_before_the_race_review():
+    import race_recording
+    import race_review
+    saved = (m._runtime_dir, m._active_config, m._report_event_title, m._relay_post_json)
+    with tempfile.TemporaryDirectory() as d:
+        try:
+            m._runtime_dir = lambda: d
+            m._active_config = lambda: None
+            m._report_event_title = lambda: ""
+            store = race_recording.open_current(d, 1796493600.0)
+            store.add_sample(1796493605.0, {"state": "racing", "red_flag": None, "rows": []})
+            store.close()
+            posted = []
+
+            def relay(url, payload, timeout=3):
+                posted.append((url, payload))
+                held = race_recording.open_current(d, 1796493600.0)
+                held.add_laps([{"entry": "7", "driver": "D", "ms": 90000, "lap": 9, "t": 1796493604.0}])
+                held.close()
+                return {"ok": True}
+            m._relay_post_json = relay
+            with contextlib.redirect_stdout(io.StringIO()):
+                m._event_stop_review()
+            assert [p for u, p in posted if u.endswith("/drivers/race/recording")] == [{"action": "flush"}], posted
+            with open(os.path.join(d, "reviews", "race-review-20261205-180000.html"), encoding="utf-8") as fh:
+                page = fh.read()
+            data = race_review.unpack(page.split('type="application/octet-stream">')[1].split("<")[0])
+            assert [x["ms"] for x in data["laps"]] == [90000], f"the held lap is in the review: {data['laps']}"
+
+            def down(url, payload, timeout=3):
+                raise OSError("relay down")
+            m._relay_post_json = down
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                m._event_stop_review()
+            assert "Race review written" in buf.getvalue(), "a relay that does not answer never blocks the review"
+        finally:
+            m._runtime_dir, m._active_config, m._report_event_title, m._relay_post_json = saved
 
 
 def t_event_stop_report_failure_still_tears_down():
