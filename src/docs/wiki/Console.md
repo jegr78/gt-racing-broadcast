@@ -90,7 +90,8 @@ so the race controls never scroll away:
   list, **Clear message**; **Final lap** also shows `Final Lap` on the HUD, `Formation
   Lap` leaves by itself when the race starts counting, and `Final Lap` turns into
   `Chequered Flag` once the leader has the flag), and while the red flag is out
-  the restart mode and **Restart released**. A RED FLAG after the first box exit of a restart asks **New crash** or
+  the restart mode, **Restart released** and, until a car of the restart left its box,
+  **End race: frozen result**. A RED FLAG after the first box exit of a restart asks **New crash** or
   **Same restart again** right below it. The lap line shows the field lobby, the newest one a team changed into, against its stint's lap count. The
   desk's status line and its last change sit below them.
 - **GO countdowns**: a window over the desk, opened by itself for a staggered restart or a
@@ -138,8 +139,10 @@ The relay saves which cover and banner this desk raised, so Restart released sti
 and clears them after a relay restart. From RED FLAG until the
 live gaps return after Restart released, the Race area shows the restart panel first:
 the restart point, the restart stint, the restart order with each car's data and **Swap**
-([Driver telemetry](Driver-Telemetry#red-flag-rejoin-and-corrections)). Every action is
-logged with the person's name.
+([Driver telemetry](Driver-Telemetry#red-flag-rejoin-and-corrections)). Until a car of the
+restart left its box, **End race: frozen result** ends the race instead: the standings
+shown under the flag become the result. It lowers no cover and clears no banner. Every
+action is logged with the person's name.
 
 The **Drivers** area's **Driver requests** lists the drivers who registered on the invite
 link and wait for approval. Compare each with the car in the GT7 lobby, correct the

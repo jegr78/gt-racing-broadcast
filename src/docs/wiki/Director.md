@@ -389,6 +389,9 @@ connection line sits under **Troubleshoot**. In short:
 - from RED FLAG until the live gaps return, the restart panel: the restart point, the restart
   stint, the restart order with each car's data and **Swap**
   ([Driver telemetry](Driver-Telemetry#red-flag-rejoin-and-corrections))
+- under the red flag, until a car of the restart left its box, **End race: frozen
+  result** next to **Restart released**: the standings shown under the flag become the
+  result. The Standby Cover and the banner stay until you lower them
 - while the race waits for its start, the **Starting grid** box with the grid order
   and each car's qualifying time, see
   [starting grid](Driver-Telemetry#starting-grid)

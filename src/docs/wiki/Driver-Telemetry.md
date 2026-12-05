@@ -968,6 +968,27 @@ then say "quota nearly used: viewers stay on Funnel". Only the next UTC day lift
     aborted restart stay; Race Control corrects them by hand with the corrections.
   - The first answer applies, a later one is refused. A press before any box exit asks
     nothing.
+- **End race under the red flag.** Race Control may decide that the race does not go
+  on, for example after a crash late in the last stint. Under the red flag, until a car
+  of the restart left its box, both desks offer **End race: frozen result** next to
+  **Restart released**, armed like the other red flag keys. It applies to a single-lobby
+  race too.
+  - The standings shown under the flag are the result: the order, Race Control's hand
+    order included, the laps, gaps and intervals. A retired car stays DNF, and a car
+    with a confirmed DC is classified where the frozen standings put it.
+  - The race reads finished: the hold ends and every classified car reads finished.
+    The recording takes its last sample and stops, and the red flag event ends with the
+    finish. The league result and the live timing table's race-end automatic see a
+    finish like any other.
+  - The result stays as it is: a later retirement, correction or estimate is refused,
+    and a relay restart brings back the finished race, never the red flag. A race
+    reset or a new event starts over.
+  - **Finish** under the red flag before the restart is the same end with the same
+    result. After the leader's flag the held cars short of it show no gaps, so there
+    both end the hold and classify them as **Finish** does without a red flag.
+  - The Standby Cover and the HUD banner stay. The director lowers them as after any
+    red flag.
+  - The end lands in the audit log with the person.
 - **After Restart released** the desks keep the grid's delays and Race Control's order
   until the last held car left its box or the first car sent completed its first lap
   after its box exit. Then the live gaps return.
