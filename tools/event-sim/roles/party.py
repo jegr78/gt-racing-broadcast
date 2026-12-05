@@ -736,7 +736,7 @@ class RaceControlRole(LiveColumn, Surface):
     `retire` (entry), `rejoin` (entry),
     `estimate` (entry, ref, seconds, ahead), `correction` (entry, metres, pits, reason),
     `set_time` and `add_lap` (entry, time; qualifying), `note` (text, target), `confirm_dc`
-    (entry), `class_laps` (class, stint, laps), `view` (area), `fit`. An
+    (entry), `hand_dc` (entry, seconds ago: 0 or an event list offset), `withdraw_dc` (entry), `class_laps` (class, stint, laps), `view` (area), `fit`. An
     action first opens the desk area that holds its controls; the race controls stay in
     the live column."""
     kind = "race_control"
@@ -1028,6 +1028,28 @@ class RaceControlRole(LiveColumn, Surface):
         self.answered(lambda: self.click(key, f"Confirm DC of {entry}"), self.base + "/drivers/race/recording/event",
                       f"Confirm DC of {entry}")
         return {"status": self._status("Confirm DC", "DC confirmed", before)}
+
+    def act_hand_dc(self, args):
+        """Record the DC of `entry` by hand, `seconds` ago (default now), in the Corrections area."""
+        self.area("corrections")
+        self.choose(self.sel("select", label=DESK["dc_entry"]), "Car that disconnected", value=args.get("entry"))
+        self.choose(self.sel("select", label=DESK["dc_when"]), "When the car disconnected",
+                    value=args.get("seconds", 0))
+        return self._press(DESK["dc"], "/drivers/race/dc", "DC recorded", armed=True)
+
+    def act_withdraw_dc(self, args):
+        """Withdraw the open hand DC of `entry` in the Race area's events list."""
+        entry = str(args.get("entry", ""))
+        self.area("race")
+        key = self.sel("dc_withdraw", entry=entry)
+        try:
+            self.control(key, f"Withdraw DC of {entry}")
+        except StepError:
+            raise StepError(f"no hand DC of {entry!r} to withdraw") from None
+        before = self._line()
+        self.answered(lambda: self.click(key, f"Withdraw DC of {entry}"), self.base + "/drivers/race/recording/event",
+                      f"Withdraw DC of {entry}")
+        return {"status": self._status("Withdraw DC", "DC withdrawn", before)}
 
     def act_class_laps(self, args):
         """Set the lap count of a class after the first one in one stint lobby (its column of

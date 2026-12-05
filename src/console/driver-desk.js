@@ -147,7 +147,7 @@
                  reassign: "reassign", disconnect: "disconnect", red_flag_cover_down: "cover down",
                  fastest: "fastest lap", quali: "qualifying time", quali_lap: "qualifying lap", compound: "tyre compound",
                  recording_start: "recording start", recording_stop: "recording stop",
-                 dc_confirm: "DC confirmed", dc_dismiss: "DC dismissed",
+                 dc_confirm: "DC confirmed", dc_dismiss: "DC dismissed", dc_hand: "DC recorded by hand",
                  estimate: "estimate", estimate_end: "estimate ended", retire: "retirement",
                  driver_name: "driver name", class_laps: "class lap count",
                  driver_approve: "driver approved", driver_correct: "driver corrected",
@@ -369,6 +369,10 @@
     if (d.race_error) miss.push("race not held: " + d.race_error);
     if (!miss.length) return {text: "RED FLAG: " + (asks ? "banner and cover up. " + ask : "banner, cover and race held"), error: false};
     return {text: "RED FLAG: " + miss.join("; ") + (asks ? ". " + ask : d.race_error ? "" : "; race held"), error: true};
+  }
+  // A hand DC Race Control may still withdraw: confirmed, its car not back, its race not reset.
+  function handOpen(ev) {
+    return !!(ev && ev.hand && ev.state === "confirmed" && ev.returned == null && !ev.reset_at);
   }
   // The snapshot page `offset` seconds before an event; a red flag's link names its crash for Use for restart.
   function snapshotLink(ev, offset) {
@@ -1071,14 +1075,17 @@
       var dismiss = button("Dismiss", "", null, function () {
         act("/drivers/race/recording/event", {id: id, decision: "dismiss"}, "DC dismissed");
       });
+      var withdraw = button("Withdraw DC", "", null, function () {
+        act("/drivers/race/recording/event", {id: id, decision: "dismiss"}, "DC withdrawn");
+      });
       var offset = el("select", {"aria-label": "Seconds before the last packet"},
                       OFFSETS.map(function (n) { return opt(String(n), n + " s before", n === 10); }));
       var showBtn = button("Show standings", "", null, function () {
         window.open(href(snapshotLink(evRows[id].ev, parseInt(offset.value, 10))), "_blank", "noopener");
       });
-      var tr = el("tr", {}, [who, what, el("td", {cls: "act"}, [el("div", {cls: "row"}, [confirm, dismiss]),
+      var tr = el("tr", {}, [who, what, el("td", {cls: "act"}, [el("div", {cls: "row"}, [confirm, dismiss, withdraw]),
         el("div", {cls: "row", style: "margin-top:4px"}, [offset, showBtn])])]);
-      return evRows[id] = {tr: tr, who: who, what: what, confirm: confirm, dismiss: dismiss, ev: ev};
+      return evRows[id] = {tr: tr, who: who, what: what, confirm: confirm, dismiss: dismiss, withdraw: withdraw, ev: ev};
     }
     // Returns true when the set of suspected entries changed, so the race table re-marks them.
     function renderRecording(rec, race) {
@@ -1117,12 +1124,13 @@
         r.who.replaceChildren(el("div", {text: flag ? "RED FLAG" : ev.entry}),
           el("div", {cls: "muted", text: flag ? "Lobby silent" : fitName(ev.driver, NAME_LIST_MAX)}));
         r.what.replaceChildren.apply(r.what, [el("span", {cls: "pill " + st[1], text: label}),
-          el("div", {cls: "muted", text: (flag ? "Silent since " : "Last packet ") +
+          el("div", {cls: "muted", text: (flag ? "Silent since " : ev.hand ? "DC by hand at " : "Last packet ") +
             (typeof ev.last_packet === "number" ? new Date(ev.last_packet * 1000).toLocaleTimeString() : "-")}),
           !flag && ev.red_flag_event != null ? el("div", {cls: "muted", text: "Part of the red flag"}) : null,
           ev.decided_by ? el("div", {cls: "muted", text: "by " + ev.decided_by}) : null,
           ev.reset_at ? el("div", {cls: "muted", text: "Before the race reset"}) : null].filter(Boolean));
         r.confirm.hidden = r.dismiss.hidden = !undecided || flag;
+        r.withdraw.hidden = !handOpen(ev);
         return ev.id;
       });
       evSeen = Object.create(null);
@@ -1168,6 +1176,15 @@
     });
     var retOff = button("Undo DNF", "", null, function () {
       act("/drivers/race/retire", {entry: retEntry.value, on: false}, "Retirement undone");
+    });
+    var dcEntry = el("select", {"aria-label": "Car that disconnected"});
+    var dcWhen = el("select", {"aria-label": "When the car disconnected"},
+                    [opt("0", "now", true)].concat(OFFSETS.map(function (n) { return opt(String(n), n + " s ago"); })));
+    var dcOn = button("Record DC", "alarm", "dc-hand", function () {
+      var entry = dcEntry.value;
+      act("/drivers/race/dc", {entry: entry, seconds: parseInt(dcWhen.value, 10)}, function (d) {
+        return (d.race.dc_event == null ? "Estimate stopped: " : "DC recorded: ") + entry;
+      });
     });
     // Shown names: one override per entry and registered driver ("" = no sender).
     var nameSrc = {race: [], ready: [], overrides: []};
@@ -1586,6 +1603,9 @@
         el("h3", {text: "Senders"}), sendTable],
       corrections: [el("h3", {text: "Retirement"}),
         el("div", {cls: "row"}, [retEntry, retOn, retOff]),
+        el("h3", {text: "Disconnect"}),
+        el("div", {cls: "row"}, [dcEntry, dcWhen, dcOn]),
+        el("div", {cls: "muted", text: "For a car Race Control saw leave the lobby. Withdraw it in the Race area's events."}),
         multiRow,
         el("h3", {text: "GO countdowns"}),
         el("div", {cls: "row"}, [goOpenBtn]),
@@ -1797,6 +1817,7 @@
       keepSelect(estEntry, entries.map(function (e) { return [e, e]; }));
       keepSelect(estRef, entries.map(function (e) { return [e, e]; }));
       keepSelect(retEntry, entries.map(function (e) { return [e, e]; }));
+      keepSelect(dcEntry, entries.map(function (e) { return [e, e]; }));
       keepSelect(nameEntry, entries.map(function (e) { return [e, e]; }));
       nameSrc.ready = rd.rows;
       keepSelect(nameDriver, nameDrivers());

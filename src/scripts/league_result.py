@@ -101,8 +101,8 @@ def _correction_detail(rec):
 
 def steward_events(records, disconnects, since, until):
     """The Result's events between `since` and `until`: each red flag once while it is
-    held, Race Control's distance and pit stop corrections, confirmed disconnects. Never
-    who acted."""
+    held, Race Control's distance and pit stop corrections, confirmed disconnects and those
+    Race Control recorded by hand. Never who acted."""
     out, held = [], False
     for rec in sorted(records, key=lambda r: r["ts"]):
         action = rec.get("action")
@@ -125,7 +125,7 @@ def steward_events(records, disconnects, since, until):
         at = ev.get("last_packet") if _num(ev.get("last_packet")) else ev.get("opened")
         if not _num(at) or not since <= at <= until or not isinstance(ev.get("entry"), str):
             continue
-        text = "confirmed disconnect"
+        text = "disconnect recorded by Race Control" if ev.get("hand") else "confirmed disconnect"
         if _num(ev.get("dropout_s")):
             text += f", no data for {ev['dropout_s']:.0f} s"
         out.append((at, {"kind": "disconnect", "at": iso(at), "entry": ev["entry"], "detail": text}))

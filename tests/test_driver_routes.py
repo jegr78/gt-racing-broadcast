@@ -1127,13 +1127,13 @@ def t_both_desks_set_and_clear_an_estimate_and_bad_input_is_refused():
         st, text, _h = _req(port, f"/console/race-control/drivers/race/estimate?t={rc}", body, hdr)
         race = json.loads(text)["race"] if st == 200 else {}
         assert st == 200 and race["last_action"]["who"] == "race_control:dave", (st, text[:300])
-        assert race["entries"][1]["estimate"] == {"ref": ENTRIES[0], "seconds": 1.5, "ahead": False}, \
+        assert race["entries"][1]["estimate"] == {"ref": ENTRIES[0], "seconds": 1.5, "ahead": False, "frozen": False}, \
             race["entries"][1]
         ahead = json.dumps({"entry": ENTRIES[1], "ref": ENTRIES[0], "seconds": 1.5, "ahead": True}).encode()
         st, text, _h = _req(port, f"/console/race-control/drivers/race/estimate?t={rc}", ahead, hdr)
         est = [e["estimate"] for e in json.loads(text)["race"]["entries"] if e["entry"] == ENTRIES[1]] \
             if st == 200 else None
-        assert est == [{"ref": ENTRIES[0], "seconds": 1.5, "ahead": True}], (st, text[:300])
+        assert est == [{"ref": ENTRIES[0], "seconds": 1.5, "ahead": True, "frozen": False}], (st, text[:300])
         st, text, _h = _req(port, f"/console/drivers/race/estimate?t={director}",
                             json.dumps({"entry": ENTRIES[1], "clear": True}).encode(), hdr)
         assert st == 200 and json.loads(text)["race"]["entries"][1]["estimate"] is None, (st, text[:300])
@@ -1775,6 +1775,9 @@ def t_race_control_times_an_entry_whose_driver_never_sent_in_qualifying():
         st, text, _h = _req(port, f"/console/race-control/drivers/race/quali-lap?t={rc}",
                             _json.dumps({"entry": "Invented Team", "ms": 91000}).encode(), hdr)
         assert st == 400 and "unknown entry" in text, "only roster entries get a lap"
+        st, text, _h = _req(port, f"/console/race-control/drivers/race/dc?t={rc}",
+                            _json.dumps({"entry": "Invented Team"}).encode(), hdr)
+        assert st == 400 and "unknown entry" in text, "only roster entries get a DC"
         st, text, _h = _req(port, f"/console/race-control/drivers/race/quali-lap?t={rc}",
                             _json.dumps({"entry": ENTRIES[0], "ms": "1:30"}).encode(), hdr)
         assert st == 400 and "milliseconds" in text, (st, text)
@@ -3649,6 +3652,35 @@ def t_both_desks_run_the_go_countdowns_with_their_identity():
                          ("go_given", "race_control:dave")], audit
     finally:
         srv.shutdown()
+
+def t_both_desks_record_and_withdraw_a_hand_dc_with_their_identity():
+    srv, post, _setup = _crash_desk()
+    rc = "/console/race-control/drivers/race/"
+    try:
+        for bad in ({"entry": "B", "seconds": "5"}, {"entry": "B", "seconds": -1}, {"seconds": 0},
+                    {"entry": "Nobody"}):
+            assert post(rc + "dc", "dave", **bad)[0] == 400, bad
+        st, body = post(rc + "dc", "dave", entry="B", seconds=5)
+        assert st == 200 and next(r for r in body["race"]["entries"] if r["entry"] == "B"), (st, body)
+        assert isinstance(body["race"]["dc_event"], int), f"the desk tells a recorded DC from a stopped estimate: {body}"
+        last = _audit_of(srv)[-1]
+        assert (last["action"], last["who"], last["entry"], last["seconds"]) == \
+            ("dc_hand", "race_control:dave", "B", 5.0), last
+        ev = next(e for e in srv.race_svc.recording_status()["events"] if e.get("hand"))
+        assert ev["decided_by"] == "race_control:dave" and ev["entry"] == "B", ev
+        st, body = post("/console/drivers/race/dc", "bob", entry="B")
+        assert (st, body.get("error")) == (400, "that car's DC is already confirmed"), (st, body)
+        st, body = post("/console/drivers/race/recording/event", "bob", id=ev["id"], decision="dismiss")
+        assert st == 200 and body["event"]["withdrawn_by"] == "director:bob", (st, body)
+        assert post("/console/drivers/race/dc", "alice", entry="B")[0] == 403, "a commentator records no DC"
+
+        def broken(*_a):
+            raise RuntimeError("recording unavailable")
+        srv.race_svc.hand_dc = broken
+        assert post(rc + "dc", "dave", entry="B")[0] == 503, "a missing recording is a 503"
+    finally:
+        srv.shutdown()
+
 
 def t_a_recorder_failure_outside_the_pick_is_no_503():
     srv, post, _setup = _crash_desk()

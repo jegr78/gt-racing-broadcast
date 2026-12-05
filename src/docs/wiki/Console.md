@@ -73,7 +73,7 @@ so the race controls never scroll away:
 
 - **Areas** (left): **Race** (**Race start**, the [starting grid](Driver-Telemetry#starting-grid) before the start, race order, gaps and disconnect events), **Drivers**
   (requests with Approve and Reject, approved drivers, readiness, senders with Move and
-  Disconnect), **Corrections** (DNF and Undo DNF, rejoin and driver change, estimates,
+  Disconnect), **Corrections** (DNF and Undo DNF, a DC recorded by hand, rejoin and driver change, estimates,
   corrections, driver names, fastest lap), **Qualifying** (Set time, Add lap, Delete
   time), **Dashboard** (delay and tyres), **Graphics** (flag graphic, graphics,
   schedule), **Note** (note to commentator), **Setup** (track layout, invite and timing
@@ -159,7 +159,10 @@ telemetry of a driver before the approval. Details are in
 **Setup** holds the **race recording** (start and stop, a CSV download) and **Race** its
 disconnect events: the event list with **Confirm DC** and **Dismiss**, and **Show
 standings** with a choice of 5 to 30 seconds before the last packet, which opens the frozen
-standings page. Race Control and the director can use all of it. Details:
+standings page. **Corrections** records a DC by hand for a car Race Control saw leave the
+lobby, now or 5 to 30 seconds ago, with **Record DC** and a second click; the event list
+shows it as **DC by hand at** its time and offers **Withdraw DC**. Race Control and the
+director can use all of it. Details:
 [Driver telemetry](Driver-Telemetry#race-recording-and-disconnect-events).
 
 ### On a phone

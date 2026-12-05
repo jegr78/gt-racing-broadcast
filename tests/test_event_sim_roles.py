@@ -368,7 +368,7 @@ def t_the_registry_has_every_party_and_its_actions():
             "race_control": {"open", "close", "hold", "approve_driver", "approve_drivers", "final_lap", "formation_lap",
                              "finish", "red_flag",
                              "release", "retire", "rejoin", "go_time", "go_open", "go_minimize", "estimate", "add_lap", "set_time", "correction",
-                             "note", "fit", "confirm_dc", "class_laps", "stint_laps", "view", "reject_driver",
+                             "note", "fit", "confirm_dc", "hand_dc", "withdraw_dc", "class_laps", "stint_laps", "view", "reject_driver",
                              "correct_driver", "compound", "compounds", "race_start", "approve_all",
                              "show_standings", "restart_stint", "end_race"},
             "commentator": {"open", "close", "hold", "submit_link", "chat", "fit", "view"},
@@ -1304,6 +1304,25 @@ def _desk_change(page, key, route, says, **kw):
         status = page.els['.dd .msg.cur[role="status"]']
         status.text, status.attrs["class"] = says, "msg"
     return page.add(key, on_change=change, **kw)
+
+
+def t_race_control_records_a_dc_by_hand_and_withdraws_it():
+    role, page, _ = desk()
+    page.add('.dd select[aria-label="Car that disconnected"]', options=["A #1", "B #2"])
+    page.add('.dd select[aria-label="When the car disconnected"]', options=["0", "5", "10"])
+    desk_button(page, "Record DC", "/drivers/race/dc", "DC recorded: B #2")
+    assert role.do("hand_dc", {"entry": "B #2", "seconds": 5}) == {"status": "DC recorded: B #2"}
+    assert page.els['.dd select[aria-label="Car that disconnected"]'].value == "B #2"
+    assert page.els['.dd select[aria-label="When the car disconnected"]'].value == "5"
+    assert role.do("hand_dc", {"entry": "A #1"}) == {"status": "DC recorded: B #2"}
+    assert page.els['.dd select[aria-label="When the car disconnected"]'].value == "0", "without seconds: now"
+    fails(lambda: role.do("hand_dc", {"entry": "B #2", "seconds": 7}), "When the car disconnected", "no option")
+    key = '.dd tr:has(div:text-is("B #2")) button[data-label="Withdraw DC"]:not([hidden])'
+    desk_button(page, "Withdraw DC", "/drivers/race/recording/event", "DC withdrawn", armed=False)
+    page.els[key] = page.els.pop('.dd button[data-label="Withdraw DC"]')
+    assert role.do("withdraw_dc", {"entry": "B #2"}) == {"status": "DC withdrawn"}
+    assert page.clicks[-2:] == ['.navbtn[data-area="race"]', key], "the events list is in the Race area"
+    fails(lambda: role.do("withdraw_dc", {"entry": "A #1"}), "no hand DC of 'A #1'")
 
 
 def t_race_control_confirms_a_dc_and_sets_a_class_lap_count():
@@ -2597,7 +2616,7 @@ def t_the_smoke_scenario_uses_every_party_once():
     assert loaded.steps[-1].do == "stop_event", "Stop event ends the relay, so it is the last step"
 
 
-EVENT_SCENARIOS = ("quick", "full", "multiclass", "late-link", "dc-rejoin", "relay-crash", "red-flag")
+EVENT_SCENARIOS = ("quick", "full", "multiclass", "late-link", "dc-rejoin", "hand-dc", "relay-crash", "red-flag")
 
 
 def t_the_bundled_events_run_three_lobbies_and_check_each_commentator_on_program():

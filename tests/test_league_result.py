@@ -284,6 +284,11 @@ def t_steward_events_carry_red_flags_corrections_and_confirmed_disconnects_of_th
         f"a release is no second red flag and a compound change no steward event: {events}"
     assert events[0]["detail"] == "red flag, restart neutralise" and events[2]["detail"] == "-1 pit stop"
     assert events[1]["at"] == lr.iso(130.0) and "12 s" in events[1]["detail"]
+    hand = lr.steward_events([], [{"entry": "C", "state": "confirmed", "hand": True, "last_packet": 125.0,
+                                   "decided_by": "race_control:Anna", "dropout_s": 30.0}], since, 200.0)
+    assert hand == [{"kind": "disconnect", "at": lr.iso(125.0), "entry": "C",
+                     "detail": "disconnect recorded by Race Control, no data for 30 s"}], \
+        f"a hand DC goes out at its time, never with who recorded it: {hand}"
     long = lr.steward_events([{"ts": 1.0, "action": "correct", "entry": "A", "metres": 1.0,
                                "reason": "x" * 400}], [], 0, 2)
     assert len(long[0]["detail"]) == lr.MAX_DETAIL, "a detail stays within the contract"

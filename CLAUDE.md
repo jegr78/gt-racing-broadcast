@@ -270,7 +270,10 @@ Security boundaries that apply everywhere:
   already raised them; it only holds the driver race like that press. The end under the
   flag `red-flag-end` (#1443), offered until a car of the restart left its box, makes
   the frozen standings the result and finishes the race; cover and banner stay, only the
-  live timing table's race-end automatic follows the finish.
+  live timing table's race-end automatic follows the finish. A disconnect Race Control
+  records by hand (`dc`, #1444) is race data the same way: a confirmed recording event
+  with the identity, withdrawn by dismissing it, and the league result names it without
+  the identity.
 - The optional league timing host (#1161) is an outbound fan-out: it sends
   only the delayed public timing body (`driver_race.public_view` and its league widget
   block) and the roster's brand logos to the league's own

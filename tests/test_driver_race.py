@@ -1484,7 +1484,7 @@ def t_an_estimated_car_reads_est_everywhere_and_is_audited():
     race = svc.estimate("rc:Cy", "B", "C", 2.0)
     row = race["entries"][1]
     assert row["entry"] == "B" and row["status"] == "est" and row["gap_s"] == 2.0, row
-    assert row["estimate"] == {"ref": "C", "seconds": 2.0, "ahead": False}, "the desks see the estimate"
+    assert row["estimate"] == {"ref": "C", "seconds": 2.0, "ahead": False, "frozen": False}, "the desks see the estimate"
     svc.tick()
     dash = svc.dashboard()["entries"][1]
     assert dash["status"] == "est" and dash["gap_s"] == 2.0, f"EST wins over DC on the tower: {dash}"
@@ -1506,6 +1506,184 @@ def t_an_estimated_car_reads_est_everywhere_and_is_audited():
                    ("race", "estimate_end", "B", None, None, None)], got
 
 
+def _row_of(rows, entry):
+    return next(r for r in rows if r["entry"] == entry)
+
+
+def _estimated_b(svc, wall):
+    """B goes quiet and drives on: Race Control dismisses its suspicion and puts it 2 s behind C."""
+    svc.set_settings({"formation": False})
+    svc.recording_start("pit")
+    _two_cars(svc, wall, 1010.0)
+    _two_cars(svc, wall, 1010.0 + dr.race_distance.NO_DATA_S + 1, quiet_b=True)
+    svc.tick()
+    sid = next(e["id"] for e in svc.recording_status()["events"] if e["entry"] == "B")
+    svc.recording_decide("rc:Cy", sid, "dismiss")
+    svc.estimate("rc:Cy", "B", "C", 2.0)
+    _two_cars(svc, wall, wall[0] + 5, quiet_b=True)
+    return sid
+
+
+def t_a_hand_dc_stops_an_estimated_cars_distance_reads_dc_and_is_recorded():
+    svc, wall, d = _recording_service()
+    sid = _estimated_b(svc, wall)
+    c = _row_of(svc.standings()["entries"], "C")["distance_m"]
+    packet = next(e for e in svc.recording_status()["events"] if e["entry"] == "B")["last_packet"]
+    st = svc.hand_dc("race_control:Anna", "B", 3)
+    b = _row_of(st["entries"], "B")
+    assert b["status"] == "dc" and (b["x"], b["z"]) == (None, None), f"the DC car leaves the map: {b}"
+    assert abs(b["distance_m"] - (c - 250)) < 5, f"its distance stops where the estimate had it 3 s ago: {c} {b}"
+    _two_cars(svc, wall, wall[0] + 5, quiet_b=True)
+    svc.tick()
+    for where, row in (("desks", _row_of(svc.standings()["entries"], "B")),
+                       ("dashboard", _row_of(svc.dashboard()["entries"], "B"))):
+        assert row["status"] == "dc" and row["distance_m"] == b["distance_m"] if where == "desks" else \
+            row["status"] == "dc", f"the {where} keep the DC and its distance: {row}"
+    ev = next(e for e in svc.recording_status()["events"] if e["entry"] == "B")
+    assert (ev["id"], ev["state"], ev["hand"], ev["last_packet"], ev["decided_by"]) == \
+        (sid, "confirmed", True, packet, "race_control:Anna"), f"the recording holds it with the identity: {ev}"
+    last = _audit(os.path.join(d, "driver-race.json"))[-1]
+    assert (last["who"], last["action"], last["entry"], last["seconds"]) == ("race_control:Anna", "dc_hand", "B", 3.0), last
+    _flush(svc)
+    assert _row_of(svc.recording_at(wall[0])["rows"], "B")["status"] == "dc", "the recording samples it as DC"
+    svc.recording_decide("rc:Bo", sid, "dismiss")
+    c = _row_of(svc.standings()["entries"], "C")["distance_m"]
+    b = _row_of(svc.standings()["entries"], "B")
+    assert b["status"] == "est" and abs(b["distance_m"] - (c - 100)) < 5, f"withdrawing restores the estimate: {c} {b}"
+    ev = next(e for e in svc.recording_status()["events"] if e["entry"] == "B")
+    assert ev["state"] == "dismissed" and not ev["hand"], f"the dismissed suspicion is back: {ev}"
+
+
+def t_a_hand_dc_under_a_red_flag_records_the_dc_and_moves_no_car():
+    svc, wall, _d = _recording_service()
+    sid = _estimated_b(svc, wall)
+    svc.red_flag("rc:Anna")
+    race = svc._current()
+    held, frozen, row = _row_of(svc.standings()["entries"], "B")["distance_m"], race._entries["B"].frozen, \
+        dict(race._grid["rows"]["B"])
+    b = _row_of(svc.hand_dc("race_control:Anna", "B", 30)["entries"], "B")
+    assert b["status"] == "dc" and b["distance_m"] == held, f"the DC reads, the distance stays: {held} {b}"
+    assert race._entries["B"].frozen == frozen and race._grid["rows"]["B"] == row, race._grid["rows"]["B"]
+    ev = next(e for e in svc.recording_status()["events"] if e["entry"] == "B")
+    assert (ev["id"], ev["state"], ev["hand"]) == (sid, "confirmed", True), ev
+
+
+def t_a_confirmed_dc_whose_estimate_was_stopped_is_not_dismissed_behind_a_retired_reference():
+    svc, wall, _d = _recording_service()
+    svc.set_settings({"formation": False})
+    svc.recording_start("pit")
+    _two_cars(svc, wall, 1010.0)
+    _two_cars(svc, wall, 1010.0 + dr.race_distance.NO_DATA_S + 1, quiet_b=True)
+    svc.tick()
+    sid = next(e["id"] for e in svc.recording_status()["events"] if e["entry"] == "B")
+    svc.recording_decide("rc:Cy", sid, "confirm")
+    svc.estimate("rc:Cy", "B", "C", 2.0)
+    _two_cars(svc, wall, wall[0] + 5, quiet_b=True)
+    st = svc.hand_dc("rc:Anna", "B", 0)
+    assert st["dc_event"] is None and _row_of(st["entries"], "B")["estimate"]["frozen"], "only the estimate stops"
+    svc.retire("rc", "C", True)
+    assert _refusal(lambda: svc.recording_decide("rc:Bo", sid, "dismiss")) == "no estimate for or behind a retired car"
+
+
+def t_a_second_record_dc_on_a_stopped_car_is_refused():
+    svc, wall, _d = _recording_service()
+    _estimated_b(svc, wall)
+    stopped = _row_of(svc.hand_dc("rc:Anna", "B", 0)["entries"], "B")["distance_m"]
+    n = len(svc.recording_status()["events"])
+    _two_cars(svc, wall, wall[0] + 20, quiet_b=True)
+    assert _refusal(lambda: svc.hand_dc("rc:Anna", "B", 10)) == "that car's DC is recorded and its estimate stopped"
+    assert len(svc.recording_status()["events"]) == n, "no second event"
+    assert _row_of(svc.standings()["entries"], "B")["distance_m"] == stopped, "the stop stays"
+
+
+def t_a_hand_dc_behind_a_reference_retired_since_is_not_withdrawn():
+    svc, wall, _d = _recording_service()
+    sid = _estimated_b(svc, wall)
+    svc.hand_dc("race_control:Anna", "B", 0)
+    svc.retire("race_control:Anna", "C", True)
+    assert _refusal(lambda: svc.recording_decide("rc:Bo", sid, "dismiss")) == "no estimate for or behind a retired car"
+    ev = next(e for e in svc.recording_status()["events"] if e["entry"] == "B")
+    assert ev["state"] == "confirmed" and ev["hand"], f"the refused withdrawal changes nothing: {ev}"
+    svc._recorder()._events[99] = {"id": 99, "entry": "B", "state": "dropout"}
+    assert svc.recording_decide("rc:Bo", 99, "dismiss")["state"] == "dismissed", "another event of the car is no withdrawal"
+    svc.retire("race_control:Anna", "C", False)
+    assert svc.recording_decide("rc:Bo", sid, "dismiss")["state"] == "dismissed"
+
+
+def t_a_hand_dc_on_a_sending_car_matches_a_confirmed_suspicion():
+    svc, wall, _d = _crash_service()
+    svc.recording_start("pit")
+    cars = _three(svc)
+    _ticking(svc, wall, cars, [50] * 3, 50)
+    st = svc.hand_dc("race_control:Anna", "A", 0)
+    assert _row_of(st["entries"], "A")["status"] != "dc", "a car still sending keeps its own label"
+    _ticking(svc, wall, cars[1:], [50, 50], 10)                    # A and its own suspicion would go quiet
+    events = [e for e in _events(svc) if e["entry"] == "A"]
+    assert len(events) == 1 and events[0]["state"] == "confirmed" and events[0]["returned"] is None, events
+    row = _row_of(svc.standings()["entries"], "A")
+    assert row["status"] == "dc" and row["gap_s"] is None and row["x"] is None, row
+    places = _places_of(svc.red_flag("rc:Anna"))
+    assert places["A"]["dc"] and not places["B"]["dc"], f"the red flag grid knows the hand DC: {places}"
+
+
+def t_a_hand_dc_car_rejoins_like_any_dc_car():
+    svc, wall, _d = _recording_service()
+    _estimated_b(svc, wall)
+    svc.hand_dc("race_control:Anna", "B", 0)
+    st = svc.rejoin("race_control:Anna", "B", True)
+    assert _row_of(st["entries"], "B")["rejoin"] is True, "the rejoin mark takes a hand DC car"
+    st = svc.go_time("race_control:Anna", "B", 20)
+    assert [r["kind"] for r in st["go"]["rows"] if r["entry"] == "B"] == ["rejoin"], st["go"]
+    _two_cars(svc, wall, wall[0] + 2)
+    svc.tick()
+    b = _row_of(svc.standings()["entries"], "B")
+    ev = next(e for e in svc.recording_status()["events"] if e["entry"] == "B")
+    assert b["status"] == "racing" and b["estimate"] is None and ev["returned"] is not None, \
+        f"its data back ends the DC and the estimate: {b} {ev}"
+
+
+def t_a_hand_dc_needs_the_recording():
+    svc, wall, _d = _recording_service(enabled=lambda: False)
+    try:
+        svc.hand_dc("rc", "A", 0)
+    except RuntimeError:
+        return
+    raise AssertionError("without a recording no hand DC is kept")
+
+
+def t_a_hand_dc_validates_and_survives_a_relay_restart():
+    svc, wall, d = _recording_service()
+    _estimated_b(svc, wall)
+    for bad in (-1, 121, "5", True, None, float("nan")):
+        assert _refusal(lambda bad=bad: svc.hand_dc("rc", "B", bad)), f"seconds {bad!r} must be refused"
+    assert _refusal(lambda: svc.hand_dc("rc", "Nobody", 0)) == "that entry is not in the race"
+    svc.retire("rc", "C", True)
+    assert _refusal(lambda: svc.hand_dc("rc", "C", 0)) == "a retired car takes no DC"
+    svc._current()._entries["A"].finished_at = wall[0]
+    assert _refusal(lambda: svc.hand_dc("rc", "A", 0)) == "a finished car takes no DC"
+    assert all(e.get("hand") is None for e in svc.recording_status()["events"]), "a refusal records nothing"
+    svc.hand_dc("rc", "B", 0)
+    _flush(svc)
+    again = dr.Service(os.path.join(d, "driver-race.json"), pick=lambda: {"id": "good"},
+                       trace_for=lambda i: TRACE, multi_lobby=lambda: False, clock=lambda: wall[0],
+                       enabled=lambda: True, wall=lambda: wall[0], recording_dir=d,
+                       context=lambda: {"roster": ROSTER, "mode": "race"})
+    again.open_recording()
+    _two_cars(again, wall, wall[0] + 2, quiet_b=True)
+    b = _row_of(again.standings()["entries"], "B")
+    assert b["status"] == "dc" and b["distance_m"] is None, f"a relay restart keeps the hand DC, not the stopped estimate: {b}"
+    n = len(again.recording_status()["events"])
+    assert _refusal(lambda: again.hand_dc("rc:Cy", "B", 0)) == "that car's DC is already confirmed", "no estimate to stop"
+    again.retire("rc", "C", False)
+    _two_cars(again, wall, wall[0] + 3, quiet_b=True)
+    again.estimate("rc:Cy", "B", "C", 2.0)
+    b = _row_of(again.hand_dc("rc:Cy", "B", 0)["entries"], "B")
+    assert b["status"] == "dc" and b["estimate"]["frozen"] and b["distance_m"] is not None, \
+        f"Race Control enters the stopped distance again: {b}"
+    assert len(again.recording_status()["events"]) == n, "the DC it already holds records no second event"
+    assert _refusal(lambda: again.hand_dc("rc:Cy", "B", 0)) == "that car's DC is recorded and its estimate stopped"
+
+
 def t_an_estimate_ahead_places_the_quiet_car_in_front_and_is_audited():
     svc, wall, d = _recording_service()
     svc.set_settings({"formation": False})
@@ -1520,7 +1698,7 @@ def t_an_estimate_ahead_places_the_quiet_car_in_front_and_is_audited():
     race = svc.estimate("rc:Cy", "B", "C", 2.0, ahead=True)
     rows = race["entries"]
     assert [r["entry"] for r in rows[:2]] == ["B", "C"] and rows[0]["status"] == "est", rows[:2]
-    assert rows[0]["estimate"] == {"ref": "C", "seconds": 2.0, "ahead": True}, rows[0]["estimate"]
+    assert rows[0]["estimate"] == {"ref": "C", "seconds": 2.0, "ahead": True, "frozen": False}, rows[0]["estimate"]
     assert rows[1]["gap_s"] == 2.0, f"the reference reads the seconds behind the estimated leader: {rows[1]}"
     svc.tick()
     assert svc.dashboard()["entries"][0]["status"] == "est", "the tower shows EST on the leader"
@@ -1812,7 +1990,7 @@ def t_an_estimate_places_a_roster_entry_that_never_sent():
     svc, clock, path, _ctx = _roster_service()
     st = svc.estimate("rc:Cy", "X", "A", 1.0)
     x = _rows(st)["X"]
-    assert x["status"] == "est" and x["estimate"] == {"ref": "A", "seconds": 1.0, "ahead": False}, x
+    assert x["status"] == "est" and x["estimate"] == {"ref": "A", "seconds": 1.0, "ahead": False, "frozen": False}, x
 
 
 def t_race_control_overrides_driver_names():
@@ -4013,6 +4191,8 @@ def t_race_control_ends_the_race_under_the_red_flag_audited_recorded_and_kept():
     kept = dr._read_json(dr._actions_path_for(path))
     assert _refusal(lambda: svc.rejoin("rc:Anna", "A", True)) == dr.RESULT_FROZEN
     assert dr._read_json(dr._actions_path_for(path)) == kept, "a refused rejoin mark saves nothing"
+    assert _refusal(lambda: svc.hand_dc("rc:Anna", "A", 0)) == dr.RESULT_FROZEN
+    assert not [e for e in svc.recording_status()["events"] if e.get("hand")], "a refused hand DC records nothing"
     st = svc.retire("rc:Anna", "C", True)
     assert next(r for r in st["entries"] if r["entry"] == "C")["status"] == "retired", "a DNF after the end counts"
     st = svc.correct("rc:Anna", "B", 0.0, 1, "drive through")

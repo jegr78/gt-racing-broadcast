@@ -3970,6 +3970,349 @@ def _quiet_c(seconds=1.0, **kw):
     return race, (a, b, c, d), t
 
 
+def t_a_dc_stops_an_estimate_at_its_time_and_withdrawing_it_resumes_the_estimate():
+    race, (a, b, c, d), t = _quiet_c()
+    t = _drive(race, [a, b, d], [40, 40, 40], t, 10)
+    assert race.dc_estimate("C", t - 4.0, t) is True
+    rb, rc = _row(race, "B", t), _row(race, "C", t)
+    assert abs(rc["distance_m"] - (rb["distance_m"] - 200)) < 4, f"C stops where it was 4 s ago: {rb} {rc}"
+    assert rc["estimate"]["frozen"] is True and rc["gap_s"] is None, rc
+    held = rc["distance_m"]
+    t = _drive(race, [a, b, d], [40, 40, 40], t, 10)
+    assert _row(race, "C", t)["distance_m"] == held, "a disconnected car does not move on"
+    for act in (lambda: race.estimate("C", "A", 1.0, t), lambda: race.clear_estimate("C")):
+        try:
+            act()
+        except ValueError:
+            continue
+        raise AssertionError("the estimate of a disconnected car stays until the DC is withdrawn")
+    race.thaw_dc("C")
+    rb, rc = _row(race, "B", t), _row(race, "C", t)
+    assert abs(rc["distance_m"] - (rb["distance_m"] - 40)) < 4 and rc["estimate"]["frozen"] is False, \
+        f"withdrawing the DC restores the estimate: {rb} {rc}"
+
+
+def t_a_dc_keeps_an_estimate_waiting_for_the_quiet_from_taking_over():
+    race = rd.Race(TRACE, formation=False)
+    a, b = Car(race, "A", "a", L - 10), Car(race, "B", "b", L - 50)
+    t = _drive(race, [a, b], [40, 40], 0.0, 5)
+    race.estimate("B", "A", 2.0, t)
+    assert race.dc_estimate("B", t - 1.0, t) is True
+    own = _row(race, "B", t)["distance_m"]
+    t = _drive(race, [a], [40], t, rd.NO_DATA_S + 5)
+    rb = _row(race, "B", t)
+    assert rb["status"] == "no_data" and rb["distance_m"] == own, f"the DC car keeps its own last distance: {rb}"
+    race.thaw_dc("B")
+    assert _row(race, "B", t)["status"] == "est", "withdrawing the DC lets the estimate take over"
+
+
+def t_the_car_behind_a_disconnected_estimate_measures_its_interval_to_the_car_ahead_of_it():
+    race, (a, b, c, d), t = _quiet_c()
+    race.set_classes({"A": "H", "B": "G", "C": "G", "D": "G"})
+    t = _drive(race, [a, b, d], [40, 40, 40], t, 2)
+    race.dc_estimate("C", t, t)
+    rows = {r["entry"]: r for r in race.standings(t)["entries"]}
+    rb, rc, rd_ = rows["B"], rows["C"], rows["D"]
+    assert rd_["interval_s"] == round(rd_["gap_s"] - rb["gap_s"], 2) and \
+        rd_["interval_time_s"] == round(rd_["gap_time_s"] - rb["gap_time_s"], 2), \
+        f"D measures to B, as behind any quiet DC car: {rb} {rd_}"
+    assert rc["class_gap_s"] is None and rc["class_interval_s"] is None, rc
+    assert rd_["class_interval_s"] == round(rd_["class_gap_s"] - rb["class_gap_s"], 2) and \
+        rd_["class_interval_time_s"] is not None, f"in its class too: {rb} {rd_}"
+
+
+def t_a_dc_under_a_red_flag_leaves_the_frozen_distance_and_the_grid_row():
+    race, (a, b, c, d), t = _quiet_c()
+    t = _drive(race, [a, b, d], [40, 40, 40], t, 20)
+    race.red_flag(t, "keep")
+    t = _drive(race, [a, b, d], [None] * 3, t, 2)
+    held, frozen = _row(race, "C", t)["distance_m"], race._entries["C"].frozen
+    row = dict(race._grid["rows"]["C"])
+    assert race.dc_estimate("C", t - 25.0, t) is True
+    assert _row(race, "C", t)["distance_m"] == held and race._entries["C"].frozen == frozen, \
+        "under the red flag the tool places no DC car"
+    assert race._grid["rows"]["C"] == row, race._grid["rows"]["C"]
+
+
+def _dc_back(race, t, back=4.0):
+    before = _row(race, "C", t)["distance_m"]
+    race.dc_estimate("C", t - back, t)
+    assert _row(race, "C", t)["distance_m"] < before - 50, "the DC moves the car back to its time"
+    return before
+
+
+def t_withdrawing_a_dc_while_the_estimate_holds_gives_back_its_distance():
+    race, (a, b, c, d), t = _quiet_c()
+    t = _drive(race, [a, b, d], [40, 40, 40], t, 10)
+    race.red_flag(t, "keep")
+    before = _row(race, "C", t)["distance_m"]
+    race.dc_estimate("C", t - 4.0, t)
+    race.thaw_dc("C")
+    assert _row(race, "C", t)["distance_m"] == before, "a DC under a red flag and its withdrawal move nothing"
+    race, (a, b, c, d), t = _quiet_c()
+    t = _drive(race, [a, b, d], [40, 40, 40], t, 10)
+    _dc_back(race, t)
+    race.red_flag(t, "keep")
+    race.thaw_dc("C")
+    grid = race._grid["rows"]["C"]["d"]
+    assert abs(_row(race, "C", t)["distance_m"] - grid) < 0.01 and race._entries["C"].frozen == grid, \
+        "withdrawn under the red flag that froze its DC distance, the car keeps its grid row"
+    race, (a, b, c, d), t = _quiet_c()
+    t = _drive(race, [a, b, d], [40, 40, 40], t, 10)
+    _dc_back(race, t)
+    race.red_flag(t, "keep")
+    grid = race._grid["rows"]["C"]["d"]
+    race.release(t)
+    t = _drive(race, [a, d], [None, None], t, rd.NO_DATA_S + 1)    # B, C's reference, goes quiet
+    race.thaw_dc("C")
+    assert abs(_row(race, "C", t)["distance_m"] - grid) < 0.01, "withdrawn after the red flag it starts from its grid row"
+    race, (a, b, c, d), t = _quiet_c()
+    t = _drive(race, [a, b, d], [40, 40, 40], t, 10)
+    race.red_flag(t, "keep")
+    t = _drive(race, [a, b, d], [None] * 3, t, 1)
+    race.dc_estimate("C", t, t)
+    point = {n: (race._grid["rows"][n]["d"] - 100, None) for n in race._grid["rows"]}
+    race.restart_point(race._racing(t) - 5, point, "rc:Anna")
+    race.release(t)
+    t = _drive(race, [a, d], [None, None], t, rd.NO_DATA_S + 1)    # B, C's reference, goes quiet
+    race.thaw_dc("C")
+    assert abs(_row(race, "C", t)["distance_m"] - race._grid["rows"]["C"]["d"]) < 0.01, \
+        "a restart point after the DC is what the withdrawn car shows"
+    race, (a, b, c, d), t = _quiet_c()
+    t = _drive(race, [a, b, d], [40, 40, 40], t, 10)
+    before = _dc_back(race, t)
+    t = _drive(race, [a, d], [40, 40], t, rd.NO_DATA_S + 1)          # B, C's reference, goes quiet
+    race.thaw_dc("C")
+    assert _row(race, "C", t)["distance_m"] == before, "while the reference is quiet"
+    race, (a, b, c, d), t = _quiet_c()
+    t = _drive(race, [a, b, d], [40, 40, 40], t, 10)
+    before = _dc_back(race, t)
+    race.finish(t)
+    race.thaw_dc("C")
+    assert _row(race, "C", t)["distance_m"] == before, "after the flag"
+
+
+def t_a_dc_after_a_restart_point_never_puts_the_car_ahead_of_where_it_was_shown():
+    race, (a, b, c, d), t = _quiet_c()
+    t = _drive(race, [a, b, d], [40, 40, 40], t, 10)
+    race.red_flag(t, "keep")
+    t = _drive(race, [a, b, d], [None] * 3, t, 1)
+    race.restart_point(race._racing(t) - 30, {n: (r["d"] - 1000, None) for n, r in race._grid["rows"].items()}, "rc")
+    race.release(t)
+    shown, ref = _row(race, "C", t)["distance_m"], _row(race, "B", t)["distance_m"]
+    t = _drive(race, [a, d], [None, None], t, 2)
+    for back in (1, 30, 120):
+        race.thaw_dc("C")
+        race.dc_estimate("C", t - back, t)
+        dc = _row(race, "C", t)["distance_m"]
+        assert dc <= shown + 0.01 and dc < ref, f"{back} s back: C stays where the restart showed it: {dc} {shown} {ref}"
+
+
+def t_an_estimate_keeps_what_it_showed_only_as_far_back_as_a_dc_can_reach():
+    race, (a, b, c, d), t = _quiet_c()
+    for _ in range(int(rd.TRAIL_S * 2 / 5)):
+        t = _drive(race, [a, b, d], [40, 40, 40], t, 5)
+        race.standings(t)
+    trail = race._est["C"]["trail"]
+    assert trail[1][0] > t - rd.TRAIL_S and len(trail) <= rd.TRAIL_S / 5 + 2, f"older notes go: {len(trail)} {trail[:2]}"
+    shown = _row(race, "B", t)["distance_m"] - 40 * 120 - 40
+    race.dc_estimate("C", t - 120, t)
+    assert abs(_row(race, "C", t)["distance_m"] - shown) < 2, "a DC 120 s back still stops where it was"
+
+
+def t_a_dc_dated_while_the_estimate_held_stops_where_it_held():
+    race, (a, b, c, d), t = _quiet_c()
+    t = _drive(race, [a, b, d], [40, 40, 40], t, 3)
+    race.standings(t)
+    for _ in range(4):                                  # B, C's reference, goes quiet and the estimate holds
+        t = _drive(race, [a, d], [40, 40], t, 3)
+        race.standings(t)
+    held, mid = _row(race, "C", t)["distance_m"], t - 3
+    for _ in range(3):
+        t = _drive(race, [a, b, d], [40, 40, 40], t, 2)
+        race.standings(t)
+    race.dc_estimate("C", mid, t)
+    assert abs(_row(race, "C", t)["distance_m"] - held) < 0.01, f"it stops where it held: {_row(race, 'C', t)} {held}"
+
+
+def t_a_dc_on_a_stopped_estimate_is_refused_and_moves_nothing():
+    race, (a, b, c, d), t = _quiet_c()
+    t = _drive(race, [a, b, d], [40, 40, 40], t, 10)
+    race.standings(t)
+    pre = _row(race, "C", t)["distance_m"]
+    race.dc_estimate("C", t, t)
+    saved = race._est["C"]["pre_dc"]
+    t = _drive(race, [a, b, d], [40, 40, 40], t, 20)
+    try:
+        race.dc_estimate("C", t - 10, t)
+    except ValueError as e:
+        assert str(e) == "that car's estimate is already stopped", e
+    else:
+        raise AssertionError("a second DC must not move a stopped car")
+    assert _row(race, "C", t)["distance_m"] == pre and race._est["C"]["pre_dc"] == saved, \
+        "the stop and the saved distance stay the first DC's"
+
+
+def t_a_dc_dated_earlier_never_stops_a_shrinking_ahead_estimate_higher():
+    race, (a, b, c, d), t = _quiet_c()
+    race.clear_estimate("C")
+    race.estimate("C", "B", 2.0, t, ahead=True)
+    for _ in range(30):
+        t = _drive(race, [a, b, d], [40, 40, 40], t, 5)
+        race.standings(t)
+    for _ in range(4):                                  # B stops sending: the ahead estimate shrinks, then holds
+        t = _drive(race, [a, d], [40, 40], t, 5)
+        race.standings(t)
+    for _ in range(4):
+        t = _drive(race, [a, b, d], [40, 40, 40], t, 5)
+        race.standings(t)
+    shown = []
+    for back in [x / 4 for x in range(0, 481)]:
+        race.thaw_dc("C")
+        race.dc_estimate("C", t - back, t)
+        shown.append((back, _row(race, "C", t)["distance_m"]))
+    worse = [(x, y) for x, y in zip(shown, shown[1:], strict=False) if y[1] > x[1] + 1e-6]
+    assert not worse, f"an earlier DC never stops higher: {worse[:3]}"
+
+
+def t_a_dc_without_the_references_history_stops_where_the_estimate_shows_now():
+    race, (a, b, c, d), t = _quiet_c()
+    t = _drive(race, [a, b, d], [40, 40, 40], t, 5)
+    shown = _row(race, "C", t)["distance_m"]
+    race._advance = lambda now: None
+    race._distance_at = lambda ent, when: None
+    race.dc_estimate("C", t + 0.1, t + 0.3)
+    assert abs(race._est["C"]["held"] - shown) < 0.01, f"it stops where it shows now: {race._est['C']}"
+
+
+def t_hammering_the_standings_keeps_the_trail_bounded():
+    race, (a, b, c, d), t = _quiet_c()
+    for _ in range(int(rd.TRAIL_S * 2 * HZ)):
+        t = _drive(race, [a, b, d], [40, 40, 40], t, 1.0 / HZ)
+        race.standings(t)
+        race.standings(t)
+    trail = race._est["C"]["trail"]
+    assert len(trail) <= rd.TRAIL_S / rd.TRAIL_NOTE_S + 2, f"one note per {rd.TRAIL_NOTE_S} s at most: {len(trail)}"
+    assert trail[1][0] <= t - rd.TRAIL_S + 1, "and still TRAIL_S of them"
+
+
+def t_a_dc_dated_back_follows_the_references_later_correction():
+    race, (a, b, c, d), t = _quiet_c()
+    start = _row(race, "C", t)["distance_m"]
+    t = _drive(race, [a, b, d], [40, 40, 40], t, 6)
+    race.correct("B", 500.0)
+    race.dc_estimate("C", t - 120, t)
+    assert abs(_row(race, "C", t)["distance_m"] - (start + 500)) < 1, \
+        f"the estimate's start moves with B's correction: {_row(race, 'C', t)['distance_m']} {start}"
+
+
+def t_a_second_red_flag_drops_the_distance_saved_at_a_dc_of_a_waiting_car():
+    race, (a, b, c, d), t = _quiet_c()
+    t = _drive(race, [a, b, d], [40, 40, 40], t, 10)
+    race.red_flag(t, "keep")
+    race.release(t)
+    t = _drive(race, [a, b, d], [40, 40, 40], t, 10)
+    assert race._entries["C"].waiting, "an estimated car never sends again, so it stays waiting"
+    race.dc_estimate("C", t - 4, t)
+    stopped = _row(race, "C", t)["distance_m"]
+    race.red_flag(t, "keep")
+    race.thaw_dc("C")
+    assert _row(race, "C", t)["distance_m"] == stopped, "withdrawn under the second red flag it stays where the flag found it"
+
+
+def t_a_dc_dated_before_the_estimate_stops_at_the_estimates_start():
+    race, (a, b, c, d), t = _quiet_c()
+    start = _row(race, "C", t)["distance_m"]
+    t = _drive(race, [a, b, d], [40, 40, 40], t, 6)
+    shown = []
+    for back in (0, 3, 6, 9, 30, 300):
+        race.thaw_dc("C")
+        race.dc_estimate("C", t - back, t)
+        shown.append(_row(race, "C", t)["distance_m"])
+    assert shown == sorted(shown, reverse=True), f"an earlier DC never shows a larger distance: {shown}"
+    assert abs(shown[-1] - start) < 1 and shown[-2] == shown[-1], f"it stops at the estimate's start: {shown} {start}"
+
+
+def _dc_sweep(race, entry, t, backs=(0, 2, 4, 6, 8, 12, 20, 60, 300)):
+    shown = []
+    for back in backs:
+        race.thaw_dc(entry)
+        race.dc_estimate(entry, t - back, t)
+        shown.append(_row(race, entry, t)["distance_m"])
+    return shown
+
+
+def t_a_dc_dated_before_a_waiting_estimate_took_over_stops_where_it_took_over():
+    race = rd.Race(TRACE, formation=False)
+    a, b = Car(race, "A", "a", L - 10), Car(race, "B", "b", L - 50)
+    t = _drive(race, [a, b], [40, 40], 0.0, 5)
+    race.estimate("B", "A", 1.0, t)
+    t = _drive(race, [a], [40], t, rd.NO_DATA_S + 1)
+    start = _row(race, "B", t)["distance_m"]
+    assert _row(race, "B", t)["status"] == "est", "the estimate takes over once B is quiet"
+    t = _drive(race, [a], [40], t, 4)
+    shown = _dc_sweep(race, "B", t)
+    assert shown == sorted(shown, reverse=True) and min(shown) >= start - 1, \
+        f"never below where the estimate took over: {shown} {start}"
+
+
+def t_a_dc_dated_before_the_references_history_stops_at_the_estimates_start():
+    race = rd.Race(TRACE, formation=False)
+    a, c = Car(race, "A", "a", L - 10), Car(race, "C", "c", L - 300)
+    t = _drive(race, [a, c], [40, 40], 0.0, 30)
+    b = Car(race, "B", "b", L - 50)
+    b.along = a.along - 100
+    t = _drive(race, [a, b, c], [40, 40, 40], t, 3)
+    t = _drive(race, [a, b], [40, 40], t, rd.NO_DATA_S + 1)
+    race.estimate("C", "B", 10.0, t)
+    start = _row(race, "C", t)["distance_m"]
+    t = _drive(race, [a, b], [40, 40], t, 4)
+    shown = _dc_sweep(race, "C", t)
+    assert shown == sorted(shown, reverse=True) and min(shown) >= start - 1, \
+        f"never below the estimate's start, also before B's history: {shown} {start}"
+
+
+def t_a_disconnected_leader_on_an_estimate_leaves_the_fields_gaps_alone():
+    race, _cars, t = _quiet_c()
+    race.clear_estimate("C")
+    race.estimate("C", "A", 2.0, t, ahead=True)
+    assert race.standings(t)["entries"][0]["entry"] == "C", "C leads on its estimate"
+    race.dc_estimate("C", t, t)
+    rows = {r["entry"]: r for r in race.standings(t)["entries"]}
+    assert rows["C"]["gap_s"] is None, rows["C"]
+    assert rows["A"]["gap_s"] == 0.0 and rows["B"]["gap_s"] is not None and rows["D"]["gap_s"] is not None, \
+        f"the field keeps its gaps behind a disconnected leader: {rows}"
+    assert rows["A"]["interval_s"] is None and rows["B"]["interval_s"] == round(rows["B"]["gap_s"], 2), \
+        f"A leads the measured field: {rows}"
+
+
+def t_two_disconnected_estimates_in_a_row_leave_the_interval_to_the_car_ahead_of_both():
+    race, (a, b, c, d), t = _quiet_c()
+    t = _drive(race, [a, d], [40, 40], t, rd.NO_DATA_S + 1)
+    race.estimate("B", "A", 1.0, t)
+    race.clear_estimate("C")
+    race.estimate("C", "A", 2.0, t)
+    race.dc_estimate("B", t, t)
+    race.dc_estimate("C", t, t)
+    rows = [r["entry"] for r in race.standings(t)["entries"]]
+    assert rows == ["A", "B", "C", "D"], rows
+    rd_ = _row(race, "D", t)
+    assert rd_["interval_s"] == rd_["gap_s"] and rd_["gap_s"] is not None, f"D measures to A: {rd_}"
+
+
+def t_a_dc_estimate_outlives_its_reference_retiring_and_ends_when_the_car_returns():
+    race, (a, b, c, d), t = _quiet_c()
+    assert race.dc_estimate("A", t, t) is False, "a car without an estimate has none to stop"
+    race.dc_estimate("C", t, t)
+    held = _row(race, "C", t)["distance_m"]
+    assert race.retire("B", True, t) == [], "the frozen estimate needs its reference no more"
+    t = _drive(race, [a, d], [40, 40], t, 2)
+    assert _row(race, "C", t)["distance_m"] == held and _row(race, "C", t)["status"] == "est"
+    t = _drive(race, [a, c, d], [40, 40, 40], t, 1)
+    assert _row(race, "C", t)["estimate"] is None and race.take_ended_estimates() == ["C"], \
+        "the car's own data ends the estimate"
+
+
 def t_an_estimated_car_moves_on_the_map_with_its_reference():
     race, (a, b, c, d), t = _quiet_c()
     t = _drive(race, [a, b, d], [40, 40, 40], t, 30)
@@ -3993,7 +4336,7 @@ def t_an_estimate_moves_a_quiet_car_with_its_reference():
     rd_ = _row(race, "D", t)
     assert abs(rd_["interval_time_s"] - (rd_["gap_time_s"] - rc["gap_time_s"])) < 0.02, \
         f"the car behind takes its interval from the gaps: {rd_}"
-    assert rc["estimate"] == {"ref": "B", "seconds": 1.0, "ahead": False}, rc["estimate"]
+    assert rc["estimate"] == {"ref": "B", "seconds": 1.0, "ahead": False, "frozen": False}, rc["estimate"]
 
 
 def t_an_estimate_ends_when_the_car_sends_again():
@@ -4178,7 +4521,7 @@ def t_an_estimate_places_a_car_that_never_sent():
     rb, rx = _row(race, "B", t), _row(race, "X", t)
     assert rx["status"] == "est" and abs(rx["distance_m"] - (rb["distance_m"] - 40)) < 3, (rb, rx)
     assert abs(rx["gap_s"] - (rb["gap_s"] + 1.0)) < 0.02 and abs(rx["interval_s"] - 1.0) < 0.02, rx
-    assert rx["estimate"] == {"ref": "B", "seconds": 1.0, "ahead": False} and rx["quiet_s"] is None, rx
+    assert rx["estimate"] == {"ref": "B", "seconds": 1.0, "ahead": False, "frozen": False} and rx["quiet_s"] is None, rx
     assert _order(race, t) == ["A", "B", "X"], _order(race, t)
 
 
@@ -4977,7 +5320,7 @@ def t_an_estimate_ahead_puts_a_quiet_leader_in_front_of_its_reference():
     assert abs(rc["gap_s"] - 2.0) < 0.05 and abs(rc["gap_time_s"] - 2.0) < 0.05, \
         f"C's gap is its gap to B plus the seconds: {rc}"
     assert abs(rd_["gap_time_s"] - 4.0) < 0.05 and abs(rd_["interval_time_s"] - 2.0) < 0.05, rd_
-    assert ra["estimate"] == {"ref": "B", "seconds": 1.0, "ahead": True}, ra["estimate"]
+    assert ra["estimate"] == {"ref": "B", "seconds": 1.0, "ahead": True, "frozen": False}, ra["estimate"]
     assert snap["lap"]["leader"] == math.floor(ra["distance_m"] / L) + 1, snap["lap"]
 
 

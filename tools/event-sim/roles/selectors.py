@@ -56,6 +56,7 @@ RACE_CONTROL = {
     "approved": '.dd .reqs-ok .req:has(strong[title="{name}"]) span.grow',   # "entry · stint"
     "compound": '.dd select[aria-label="Tyre compound of {entry}"]',
     "dc_confirm": '.dd tr:has(div:text-is("{entry}")) button[data-label="Confirm DC"]:not([hidden])',
+    "dc_withdraw": '.dd tr:has(div:text-is("{entry}")) button[data-label="Withdraw DC"]:not([hidden])',
     "dc_standings": '.dd tr:has(div:text-is("{entry}")) button[data-label="Show standings"]',
     "snapshot_rows": "#rows tr",   # the frozen standings Show standings opens in a new tab
     "tyre_entries": '.dd tr:has(select[aria-label^="Tyre compound of "]) > td:first-child',
@@ -108,6 +109,9 @@ DESK = {
     "restart_stint": "Restart stint",
     "retire_entry": "Entry to retire",
     "retire": "Retire (DNF)",
+    "dc_entry": "Car that disconnected",
+    "dc_when": "When the car disconnected",
+    "dc": "Record DC",
     "rejoin_entry": "Team to rejoin",
     "rejoin": "Mark rejoin",
     "go_open": "GO countdowns",
