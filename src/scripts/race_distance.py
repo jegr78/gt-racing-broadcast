@@ -1584,9 +1584,9 @@ class Race:
 
     def _is_old(self, ent, car):
         """Whether `car` is the old car of the team's open mark: the active car, else the
-        old connection, else, while no car counts or the counting one was quiet at the
-        car's last sample, the one other car carrying the old driver's name that is not
-        the early car. A name shared with the early driver tells only once
+        old connection, else, while no car counts, or while the counting one was quiet at
+        the car's last sample and the car's spot continues it, the one other car carrying
+        the old driver's name that is not the early car. A name shared with the early driver tells only once
         the early connection sends; a mark without the old name takes, once the early
         driver sends, the one other car."""
         e = ent.early
@@ -1595,7 +1595,9 @@ class Race:
         if e["old_driver"] is not None and e["old_driver"] == e["driver"] and e["conn"] not in self._cars:
             return False
         if ent.active is not None:
-            if car.t is None or e["old_driver"] is None or not self._quiet(ent, car.t):
+            old = self._cars.get(ent.active)
+            if car.t is None or car.s is None or e["old_driver"] is None or not self._quiet(ent, car.t) \
+                    or not self._continues(ent, old, car.t, car.lap, car.s):
                 return False
             return [c for c in self._team(ent) if c.conn != ent.active and c.name == e["old_driver"]
                     and not self._is_early(ent, c)] == [car]
@@ -2225,10 +2227,10 @@ class Race:
         """A team's driver change from its own cars: its active car standing in the box,
         then another of its cars, or the same one after its counter dropped, leaving its
         box on a fresh lobby counter."""
-        if self._waits(ent, car):
-            return                                 # it waits for Race Control
+        if ent.early is not None and car.conn != ent.active:
+            return                                 # only Race Control resolves the mark
         lobby = self._rejoin_lobby(ent)
-        anchor = self._rejoin_anchor(ent, lobby) if ent.rejoin and car.left_box \
+        anchor = self._rejoin_anchor(ent, lobby) if ent.rejoin and ent.early is None and car.left_box \
             and car.lap <= MAX_CHANGE_LAP else None
         if anchor is not None:
             old = self._cars.get(ent.active)
@@ -2243,7 +2245,7 @@ class Race:
             if car.in_box and ent.change_anchor is None and ent.distance is not None:
                 ent.change_anchor, ent.change_stop = ent.distance, car.box_since
                 self._early_exit(ent, t)
-            elif car.left_box and ent.relobby and car.lap <= MAX_CHANGE_LAP:
+            elif car.left_box and ent.relobby and ent.early is None and car.lap <= MAX_CHANGE_LAP:
                 if self._start(ent, car, t, ent.change_anchor, car.lap, car.s, from_line=False):
                     self._changed(ent, t)
             elif car.left_box:
@@ -2283,11 +2285,10 @@ class Race:
         if old is None or self._waits(ent, car) or not old.counting or old.t is None or t - old.t <= NO_DATA_S \
                 or ent.distance is None or lateral > BOX_LATERAL_M or old.lap is None or lap < old.lap \
                 or ent.finished_at is not None or self._short_of_flag(ent) or ent.held or ent.relobby or ent.waiting or self._out(ent) \
-                or self._red is not None or (lap <= MAX_CHANGE_LAP and ent.early is None and self._changing(ent, t, skip=car.conn)):
+                or self._red is not None \
+                or (lap <= MAX_CHANGE_LAP and self._changing(ent, t, skip=car.conn, fresh=ent.early is None)) \
+                or not self._continues(ent, old, t, lap, s):
             return
-        d = self._raw(old, lap, s) + old.lap_off * self.length
-        if not ent.distance - STEP_SLACK_M <= d <= ent.distance + MAX_SPEED_MPS * (t - old.t) + STEP_SLACK_M:
-            return                                # another session or another spot
         car.counting = True
         car.anchor, car.lap0, car.f0, car.line, car.provisional, car.from_line, car.lap_off, car.line_s = \
             old.anchor, old.lap0, old.f0, old.line, old.provisional, old.from_line, old.lap_off, old.line_s
@@ -2295,29 +2296,37 @@ class Race:
         ent.active = car.conn
         self._end_estimate(ent)
 
+    def _continues(self, ent, old, t, lap, s):
+        """Whether a car at `lap` and `s` at `t` continues the quiet counting car `old`'s
+        counter and spot in the same GT7 session."""
+        if old is None or old.t is None or old.lap is None or ent.distance is None or lap is None or lap < old.lap:
+            return False
+        d = self._raw(old, lap, s) + old.lap_off * self.length
+        return ent.distance - STEP_SLACK_M <= d <= ent.distance + MAX_SPEED_MPS * (t - old.t) + STEP_SLACK_M
+
     def _end_estimate(self, ent):
         if self._est.pop(ent.entry, None) is not None:
             self._ended_est.append(ent.entry)
 
-    def _changing(self, ent, now, skip=None):
+    def _changing(self, ent, now, skip=None, fresh=True):
         """Whether the team's driver change runs: its driver moved on to the next lobby,
-        the field changed into a lobby it has not, or another of its cars (not `skip`)
-        sends from a fresh lobby counter."""
+        the field changed into a lobby it has not, or, with `fresh`, another of its cars
+        (not `skip`) sends from a fresh lobby counter."""
         if not self.multi_lobby or self._out(ent):
             return False
         if ent.relobby or ent.lobby < self._lobby:
             return True
-        return any(c.entry == ent.entry and c.conn not in (ent.active, skip) and c.t is not None
+        return fresh and any(c.entry == ent.entry and c.conn not in (ent.active, skip) and c.t is not None
                    and now - c.t <= NO_DATA_S and c.lap is not None and c.lap <= MAX_CHANGE_LAP
                    for c in self._cars.values())
 
     def _early_exit(self, ent, t):
         """A team's next car that left its box once the old car's stand began, before the
         stand set the anchor, takes over from its box exit."""
-        if ent.change_stop is None:
+        if ent.change_stop is None or ent.early is not None:
             return
         left = [c for c in self._cars.values() if c.entry == ent.entry and c.conn != ent.active
-                and not self._waits(ent, c) and c.box_exit is not None and c.box_exit[0] >= ent.change_stop
+                and c.box_exit is not None and c.box_exit[0] >= ent.change_stop
                 and c.box_exit[1] <= MAX_CHANGE_LAP and c.s is not None]
         if not left:
             return

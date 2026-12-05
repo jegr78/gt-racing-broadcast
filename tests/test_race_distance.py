@@ -8113,8 +8113,8 @@ def t_an_old_driver_registered_anew_takes_over_while_the_mark_is_open():
     t = _drive(race, [b, new, a3], [50, 40, 50], t, 3)
     assert a3.lap() <= rd.MAX_CHANGE_LAP and _row(race, "A", t)["conn"] == "a1" and race.override_change("A", "a3", t)
     row = _row(race, "A", t)
-    assert row["conn"] == "a3" and row["early_exit"] is None and (row["lobby"], row["pit_stops"]) == (1, 0), \
-        f"one from another spot does not take over, and picking it is Keep old car: {row}"
+    assert row["conn"] == "a3" and row["early_exit"] is None and (row["lobby"], row["pit_stops"]) == (2, 1), \
+        f"one from another spot is no old car: it does not take over, and picking it is the driver change: {row}"
     race, cars, t, _d = _old_registers_anew(quiet=False)
     assert race.override_change("A", "a3", t)
     row = _row(race, "A", t)
@@ -8135,6 +8135,89 @@ def t_an_old_driver_registered_anew_takes_over_while_the_mark_is_open():
     row = _row(race, "A", t)
     assert row["conn"] == "a1" and row["early_exit"]["conn"] == "a2", \
         f"a new sender of another name still waits for Race Control: {row}"
+
+
+def t_no_car_books_a_driver_change_by_itself_while_a_mark_is_open():
+    race, cars, t, _exit_t, _d = _hiccup()
+    old, b, new = cars
+    t = _drive(race, [b, new], [50, 40], t, rd.NO_DATA_S + 2)
+    a3 = Car(race, "A", "a3", 0, "Max")
+    a3.along, a3.box = 200.0, True
+    t = _drive(race, [b, new, a3], [50, 40, None], t, 4)
+    a3.box = False
+    t = _drive(race, [b, new, a3], [50, 40, 40], t, 5)
+    row = _row(race, "A", t)
+    assert a3.lap() <= rd.MAX_CHANGE_LAP and row["conn"] == "a1" and (row["lobby"], row["pit_stops"]) == (1, 0) \
+        and row["early_exit"]["conn"] == "a2", f"a sender of the old name from another spot leaving a box waits: {row}"
+    race, cars, t, _exit_t, _d = _hiccup()
+    t, _stop_t, _stop_d = _stand_old(race, cars, t)
+    old, b, new = cars
+    _new_lobby(old, L - 15)
+    t = _drive(race, cars, [None, 50, 40], t, 3)
+    old.box = False
+    t = _drive(race, cars, [40, 50, 40], t, 5)
+    row = _row(race, "A", t)
+    assert old.lap() <= rd.MAX_CHANGE_LAP and (row["lobby"], row["pit_stops"]) == (1, 0) \
+        and row["early_exit"]["conn"] == "a2", f"nor does the old driver staying on into the next lobby: {row}"
+    assert race.override_change("A", "a1", t)
+    row = _row(race, "A", t)
+    assert row["early_exit"] is None and (row["lobby"], row["pit_stops"]) == (2, 1), \
+        f"Race Control keeps the old car, which moved on to the next lobby: {row}"
+
+
+def t_a_marked_team_changes_by_no_box_exit_rejoin_or_stand():
+    race, cars, t, _exit_t, _d = _hiccup()
+    old, b, new = cars
+    new.box = True
+    t = _drive(race, cars, [50, 50, None], t, 3)
+    old.box = True
+    t = _drive(race, cars, [None, 50, None], t, 0.5)
+    new.box = False
+    t = _drive(race, cars, [None, 50, 40], t, 5)
+    row = _row(race, "A", t)
+    assert row["driver"] == "Max" and row["early_exit"]["conn"] == "a2" and row["pit_stops"] == 0, \
+        f"the early car leaving its box again as the old car begins its stand takes nothing over: {row}"
+    race, cars, t, _exit_t, _d = _hiccup()
+    race.rejoin("A", True)
+    t, _stop_t, _stop_d = _stand_old(race, cars, t)
+    old = cars[0]
+    _new_lobby(old, L - 15)
+    t = _drive(race, cars, [None, 50, 40], t, 3)
+    old.box = False
+    t = _drive(race, cars, [40, 50, 40], t, 5)
+    row = _row(race, "A", t)
+    assert (row["lobby"], row["pit_stops"]) == (1, 0) and row["early_exit"]["conn"] == "a2", \
+        f"a rejoin waits for the mark too: {row}"
+    for pick in (False, True):
+        race, cars, t, _exit_t, _d = _hiccup()
+        old, b, new = cars
+        t = _drive(race, [b, new], [50, 40], t, rd.NO_DATA_S + 2)
+        a3 = Car(race, "A", "a3", 0, "Max")
+        a3.along, a3.box = old.along + 50 * (rd.NO_DATA_S + 2), True
+        t = _drive(race, [b, new, a3], [50, 40, None], t, 4)
+        if pick:
+            assert a3.lap() <= rd.MAX_CHANGE_LAP and race.override_change("A", "a3", t)
+            row = _row(race, "A", t)
+            assert row["conn"] == "a3" and row["early_exit"] is None and (row["lobby"], row["pit_stops"]) == (1, 0), \
+                f"picking the old driver's new sender in its box is Keep old car: {row}"
+            continue
+        a3.box = False
+        t = _drive(race, [b, new, a3], [50, 40, 40], t, 5)
+        row = _row(race, "A", t)
+        assert row["conn"] == "a3" and row["lobby"] == 1 and row["early_exit"]["conn"] == "a2", \
+            f"the old driver's new sender leaving its box takes over silently, no driver change booked: {row}"
+
+
+def t_a_team_behind_the_field_lobby_still_holds_a_fresh_counter_back_while_a_mark_is_open():
+    race, cars, t, _exit_t, _d = _hiccup()
+    old, b, new = cars
+    race.restore_lobbies({"A": 1, "B": 2})
+    t = _drive(race, [b, new], [50, 40], t, rd.NO_DATA_S + 2)
+    a3 = Car(race, "A", "a3", 0, "Max")
+    a3.along = old.along + 50 * (rd.NO_DATA_S + 2)
+    t = _drive(race, [b, new, a3], [50, 40, 50], t, 5)
+    assert a3.lap() <= rd.MAX_CHANGE_LAP and _row(race, "A", t)["conn"] == "a1", \
+        "the field changed into a lobby the team has not: a fresh counter waits for its box exit"
 
 
 def t_a_name_only_mark_from_an_older_relay_is_kept():
