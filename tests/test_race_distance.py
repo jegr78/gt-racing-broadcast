@@ -8294,7 +8294,6 @@ def t_a_passed_over_early_car_counts_again_in_a_later_session():
             and race.passed_marks() == {}, \
             f"old car {'quiet' if quiet else 'standing'}, Lea's sender off {parked} s: her next lobby is a change like any: {row}"
     race, cars, t, _exit_t, _d = _hiccup()
-    old, b, new = cars
     assert race.dismiss_early("A")
     t, _stop_t, _stop_d = _stand_old(race, cars, t)
     kim = Car(race, "A", "a3", L - 15, "Kim")
