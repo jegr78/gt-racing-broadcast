@@ -941,11 +941,14 @@ then say "quota nearly used: viewers stay on Funnel". Only the next UTC day lift
     crash and the default, and **Restart in stint N+1**. With N+1 the host's restart
     lobby seats the next stint's drivers: each running team's next driver takes over at
     its box exit from the restart anchor, the change counts one pit stop, and every
-    running team races in lobby N+1 from there. A retired team stays where it is. The
+    running team races in lobby N+1 from there. A driver who stays on for stint N+1
+    moves to lobby N+1 with no pit stop. A car still sending from lobby N restarts no
+    team. A retired team stays where it is. The
     restart itself is the same: restart point, order, release mode and GO countdowns.
     The final lobby, the lobby lap count and **Lobby lap / N** follow the new lobby.
-    Race Control may change the choice until the first car of the restart left its box
-    or the same restart runs again. In the last stint and in a single-lobby race the
+    Race Control may change the choice until the first car of the restart left its box.
+    When the same restart runs again, the choice opens again if the restart stayed in
+    stint N; after a restart into N+1 it stays. In the last stint and in a single-lobby race the
     panel offers no choice.
   - Every pick, every swap and every restart stint choice lands in the audit log with
     the person.

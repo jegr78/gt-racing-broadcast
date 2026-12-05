@@ -903,7 +903,7 @@
         if (document.activeElement !== stintSel) stintSel.value = choice.value;
         stintSel.disabled = !choice.open;
         stintFixed.textContent = !choice.open ? "The restart has begun: the stint is fixed."
-          : choice.value === "next" ? "Each running team's next driver restarts it, one pit stop each." : "";
+          : choice.value === "next" ? "Each running team's next driver restarts it, one pit stop per driver change." : "";
       }
       var together = r.restart_mode === "neutralise";
       restartHead.replaceChildren.apply(restartHead, ["Place", "Entry", "Laps", "Distance", together ? "" : "Delay", ""]

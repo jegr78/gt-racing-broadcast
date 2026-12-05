@@ -547,6 +547,7 @@ class Race:
     def _restart(self, ent, car, t, lap, s):
         """Start a waiting entry from its anchor with `car` leaving the restart box at `t`."""
         old = self._cars.get(ent.active)
+        stays = old is not None and (old is car or (bool(car.name) and old.name == car.name))
         if old is not None and old is not car:
             old.counting = False
         if not self._start(ent, car, t, self._anchor_of(ent), lap, s, from_line=False):
@@ -564,7 +565,7 @@ class Race:
             self._lobby_at = t
         into = self._restart_into()
         if into is not None and ent.lobby < into:
-            self._changed(ent, t, lobby=into)      # its next driver took over during the red flag
+            self._changed(ent, t, lobby=into, stop=not stays)   # its next driver took over during the red flag
         else:
             ent.ts.append(t)
             ent.ds.append(ent.distance)
@@ -870,8 +871,9 @@ class Race:
     def set_restart_stint(self, next_stint):
         """Race Control's restart stint for the latest crash: its own stint N, or with
         `next_stint` stint N+1, where each team still running restarts with its next
-        driver at its box exit, one pit stop for the change. It may change until the first
-        car of the restart left its box. ValueError when it does not apply."""
+        driver at its box exit, one pit stop for the change (none for a driver staying on).
+        It may change until the first car of the restart left its box, and again for a
+        repeat of a restart in its own stint. ValueError when it does not apply."""
         grid = self._grid
         if grid is None or (self._red is None and not self._holding()):
             raise ValueError("no red flag is on")
@@ -894,8 +896,9 @@ class Race:
         return self._restart_into() or self._grid["stint"]
 
     def _stint_fixed(self):
-        """A car of the crash's restart left its box: the restart's stint stays."""
-        return bool(self._grid["sent"]) or self._grid["repeats"] > 0
+        """A car of the crash's restart left its box, or a repeat follows a restart that
+        moved teams into the next stint: the restart's stint stays."""
+        return bool(self._grid["sent"]) or (self._grid["repeats"] > 0 and self._grid["next"])
 
     def _next_ok(self):
         grid = self._grid
@@ -1851,13 +1854,14 @@ class Race:
                     if e is not ent and e.distance is not None and not self._out(e)
                     and not self._estimated(e)), default=None)
 
-    def _changed(self, ent, t, box_exit=None, lobby=None):
+    def _changed(self, ent, t, box_exit=None, lobby=None, stop=True):
         """The team took over in its next lobby (`lobby`, when a rejoin joins the field's):
         one pit stop, unless a box exit within PIT_ROW_M of where the old car stood already
-        counted. `box_exit` is when the new car left its box, when that was before `t`."""
+        counted or `stop` is False. `box_exit` is when the new car left its box, when that
+        was before `t`."""
         out = t if box_exit is None else box_exit
         stood = ent.change_anchor
-        if stood is None or ent.pit_at is None or abs(stood - ent.pit_at) > PIT_ROW_M:
+        if stop and (stood is None or ent.pit_at is None or abs(stood - ent.pit_at) > PIT_ROW_M):
             ent.pit_stops += 1
         ent.pit_at = ent.distance
         ent.lobby = self._capped(ent.lobby + 1 if lobby is None else lobby)

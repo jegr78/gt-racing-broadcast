@@ -6615,6 +6615,43 @@ def t_the_same_restart_again_after_a_next_stint_restart_moves_no_team_twice():
         assert row["lobby"] == 2 and row["pit_stops"] == 1, f"the repeat restarts {e} in the same lobby: {row}"
 
 
+def t_a_driver_staying_on_into_the_next_stint_restart_makes_no_pit_stop():
+    for conn in ("a1", "a9"):                                 # the same sender, or the same driver registered anew
+        race = rd.Race(TRACE, formation=False, multi_lobby=True)
+        race.set_stints(3, 3)
+        a, b = Car(race, "A", "a1", L - 15, "Max"), Car(race, "B", "b1", L - 115, "Ann")
+        t = _drive(race, [a, b], [50, 50], 0.0, 60)
+        race.red_flag(t, "keep")
+        race.set_restart_stint(True)
+        cars = [a if conn == "a1" else Car(race, "A", conn, 0.0, "Max"), Car(race, "B", "b2", 0.0, "Ben")]
+        for i, car in enumerate(cars):
+            _new_lobby(car, L - 15 - 20 * i)
+        t = _drive(race, cars, [None, None], t, 3)
+        t = _out(race, cars, t, 10, *cars)
+        rows = {e: _row(race, e, t) for e in "AB"}
+        assert (rows["A"]["driver"], rows["A"]["lobby"], rows["A"]["pit_stops"]) == ("Max", 2, 0), \
+            f"{conn}: Max stays on into stint 2 with no pit stop: {rows['A']}"
+        assert (rows["B"]["driver"], rows["B"]["lobby"], rows["B"]["pit_stops"]) == ("Ben", 2, 1), \
+            f"{conn}: B's change counts its pit stop: {rows['B']}"
+
+
+def t_a_repeat_of_a_restart_in_its_own_stint_opens_the_stint_choice_again():
+    race, cars, t = _late_red_flag(False)
+    race.red_flag(t, "keep", crash="repeat")
+    assert race.standings(t)["restart"]["fixed"] is False, "no team changed stint, so the choice is open again"
+    race.set_restart_stint(True)
+    nxt = [Car(race, "A", "a2", 0.0, "Lea"), Car(race, "B", "b2", 0.0, "Ben")]
+    for i, car in enumerate(nxt):
+        _new_lobby(car, L - 15 - 20 * i)
+    t = _drive(race, nxt, [None, None], t, 3)
+    t = _out(race, nxt, t, 10, *nxt)
+    for e, name in (("A", "Lea"), ("B", "Ben")):
+        row = _row(race, e, t)
+        assert (row["driver"], row["lobby"], row["pit_stops"]) == (name, 2, 1), \
+            f"the repeat restarts {e} in stint 2 with its next driver: {row}"
+    assert _stint_refused(lambda: race.set_restart_stint(False)) == "the restart has begun, its stint is fixed"
+
+
 def t_a_team_a_lobby_behind_moves_to_the_restart_stint_too():
     race = rd.Race(TRACE, formation=False, multi_lobby=True)
     race.set_stints(3, 3)
