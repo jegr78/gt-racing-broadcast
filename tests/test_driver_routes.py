@@ -1117,7 +1117,8 @@ def t_both_desks_set_and_clear_an_estimate_and_bad_input_is_refused():
         codes = {e: _approved(port, path, invite, entry=e, name="N") for e in ENTRIES}
         for i in range(0, 600, 6):
             sim[0] = 100.0 + i / 60
-            for entry, behind in ((ENTRIES[0], 20.0), (ENTRIES[1], 60.0)):
+            quiet = i >= 600 - (driver_race.race_distance.NO_DATA_S + 1) * 60
+            for entry, behind in ((ENTRIES[0], 20.0),) + (() if quiet else ((ENTRIES[1], 60.0),)):
                 along = 50.0 * i / 60 - behind
                 _req(port, "/console/drive/ingest",
                      tp.encode_batch([_wire_at(i + 6, along, 1 if along >= 0 else 0)]),
@@ -3695,24 +3696,24 @@ def t_both_desks_resolve_a_driver_change_hiccup_with_their_identity():
         return st, json.loads(text)
     rc = "/console/race-control/drivers/race/"
     try:
-        st, body = post(rc + "gap", "dave", entry="B", ref="A", seconds=2.0)
-        assert st == 200 and next(r for r in body["race"]["entries"] if r["entry"] == "B")["correction_m"] < 0, \
+        st, body = post(rc + "estimate", "dave", entry="A", ref="B", seconds=2.0)
+        assert st == 200 and next(r for r in body["race"]["entries"] if r["entry"] == "A")["correction_m"] < 0, \
             (st, body)
         last = _audit_of(srv)[-1]
-        assert (last["action"], last["who"], last["ref"], last["reason"]) == \
-            ("correct", "race_control:dave", "A", "2 s behind A"), last
+        assert (last["action"], last["who"], last["ref"], last["reason"], last["held_gap"]) == \
+            ("correct", "race_control:dave", "B", "2 s behind B", True), last
         for bad in ({"entry": "B", "ref": "A", "seconds": "2"}, {"entry": "B", "ref": "B", "seconds": 1}):
-            assert post(rc + "gap", "dave", **bad)[0] == 400, bad
+            assert post(rc + "estimate", "dave", **bad)[0] == 400, bad
         assert post(rc + "change", "dave", entry="A", conn="a2", anchor="soon")[0] == 400
         st, body = post("/console/drivers/race/early-exit-dismiss", "bob", entry="B")
         assert (st, body.get("error")) == (400, "that team has no early box exit to decide"), (st, body)
         st, body = post(rc + "change", "dave", entry="A", conn="a2", anchor="exit")
         row = next(r for r in body["race"]["entries"] if r["entry"] == "A")
-        assert st == 200 and row["driver"] == "Lea" and row["early_exit"] is None, (st, body)
-        last = _audit_of(srv)[-1]
-        assert (last["action"], last["who"], last["anchor"]) == ("change", "race_control:dave", "exit"), last
-        assert post("/console/drivers/race/gap", "alice", entry="B", ref="A", seconds=1)[0] == 403, \
-            "a commentator sets no gap"
+        assert st == 200 and row["driver"] == "Lea" and row["early_exit"] is None and row["correction_m"] == 0, (st, body)
+        change, removed = _audit_of(srv)[-2:]
+        assert (change["action"], change["who"], change["anchor"]) == ("change", "race_control:dave", "exit"), change
+        assert (removed["action"], removed["who"], removed["held_gap"]) == ("correct", "race_control:dave", False), \
+            removed
         assert post("/console/drivers/race/early-exit-dismiss", "alice", entry="A")[0] == 403
     finally:
         srv.shutdown()
@@ -3720,7 +3721,7 @@ def t_both_desks_resolve_a_driver_change_hiccup_with_their_identity():
     srv = g._serve(driver_race_svc=svc, setup_ctl=_Setup(), hud_source=_Hud())
     port = srv.server_address[1]
     try:
-        for action, body in (("gap", {"entry": "B", "ref": "A", "seconds": 1.0}),
+        for action, body in (("estimate", {"entry": "B", "ref": "A", "seconds": 1.0}),
                              ("early-exit-dismiss", {"entry": "A"})):
             assert post(rc + action, "dave", **body)[1].get("error") == "unknown entry", \
                 f"{action} names roster entries only"
