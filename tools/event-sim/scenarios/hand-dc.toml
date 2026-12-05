@@ -2,8 +2,7 @@
 # Cedar Motorsport #33's sender stops while the car drives on: Race Control puts it 3 s
 # behind Apex Works #11. Then the car leaves the lobby, which only Race Control sees: it
 # records the DC by hand, 5 s ago, and the estimate stops there ("dc", no longer moving).
-# Race Control withdraws it once (the estimate moves again), records it again and marks the
-# rejoin. In stint 2 the team's next driver joins the new lobby late and counts again.
+# Race Control marks the rejoin. In stint 2 the team's next driver joins the new lobby late and counts again.
 description = "An estimated car disconnects in stint 1; Race Control records the DC by hand and marks the rejoin for stint 2."
 max_minutes = 14
 
@@ -167,28 +166,8 @@ args = { path = "/drivers/race" }
 expect = ["row(race.entries, 'entry', 'Cedar Motorsport #33').distance_m == row(result('dc_held').entries, 'entry', 'Cedar Motorsport #33').distance_m"]
 
 [[step]]
-id = "withdraw_dc"
-at = "after:dc_still"
-role = "race_control"
-do = "withdraw_dc"
-args = { entry = "Cedar Motorsport #33" }
-expect = ["row(race.entries, 'entry', 'Cedar Motorsport #33').status == 'est'",
-          "not row(race.entries, 'entry', 'Cedar Motorsport #33').estimate.frozen",
-          "row(race.entries, 'entry', 'Cedar Motorsport #33').distance_m > row(result('dc_held').entries, 'entry', 'Cedar Motorsport #33').distance_m"]
-timeout = "15s"
-
-[[step]]
-id = "hand_dc_again"
-at = "after:withdraw_dc"
-role = "race_control"
-do = "hand_dc"
-args = { entry = "Cedar Motorsport #33" }
-expect = ["row(race.entries, 'entry', 'Cedar Motorsport #33').status == 'dc'"]
-timeout = "15s"
-
-[[step]]
 id = "mark_rejoin"
-at = "after:hand_dc_again"
+at = "after:dc_still"
 role = "race_control"
 do = "rejoin"
 args = { entry = "Cedar Motorsport #33" }

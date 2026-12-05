@@ -1644,6 +1644,16 @@ def t_a_hand_dc_validates_and_survives_a_relay_restart():
     _two_cars(again, wall, wall[0] + 2, quiet_b=True)
     b = _row_of(again.standings()["entries"], "B")
     assert b["status"] == "dc" and b["distance_m"] is None, f"a relay restart keeps the hand DC, not the stopped estimate: {b}"
+    n = len(again.recording_status()["events"])
+    assert _refusal(lambda: again.hand_dc("rc:Cy", "B", 0)) == "that car's DC is already confirmed", "no estimate to stop"
+    again.retire("rc", "C", False)
+    _two_cars(again, wall, wall[0] + 3, quiet_b=True)
+    again.estimate("rc:Cy", "B", "C", 2.0)
+    b = _row_of(again.hand_dc("rc:Cy", "B", 0)["entries"], "B")
+    assert b["status"] == "dc" and b["estimate"]["frozen"] and b["distance_m"] is not None, \
+        f"Race Control enters the stopped distance again: {b}"
+    assert len(again.recording_status()["events"]) == n, "the DC it already holds records no second event"
+    assert _refusal(lambda: again.hand_dc("rc:Cy", "B", 0)) == "that car's DC is already confirmed"
 
 
 def t_an_estimate_ahead_places_the_quiet_car_in_front_and_is_audited():

@@ -1351,7 +1351,8 @@ class Service:
     def hand_dc(self, who, entry, seconds=0):
         """Race Control's DC of `entry`, `seconds` before now: a confirmed recording event
         like a confirmed suspicion, and an estimated car's distance stops there. Dismissing
-        the event withdraws it."""
+        the event withdraws it. On a car whose DC is already confirmed it only stops a
+        running estimate, as after a relay restart, which loses the stopped distance."""
         entry = _entry_name(entry)
         if isinstance(seconds, bool) or not isinstance(seconds, (int, float)) \
                 or not math.isfinite(seconds) or not 0 <= seconds <= MAX_DC_EARLIER_S:
@@ -1361,6 +1362,7 @@ class Service:
         if rec is None:
             raise RuntimeError("recording unavailable")
         roster = self._context().get("roster") or {}
+        confirmed = entry in self._confirmed_dc()
         with self._lock:
             self._unfrozen()
             race = self._current()
@@ -1373,10 +1375,12 @@ class Service:
                 raise ValueError("a retired car takes no DC")
             if row["finished"]:
                 raise ValueError("a finished car takes no DC")
-            sending = row["quiet_s"] is not None and row["quiet_s"] <= race_distance.NO_DATA_S
-            ev = rec.record_dc(who, entry, row["driver"], self._wall() - seconds, sending=sending)
+            event = None
+            if not (confirmed and row["estimate"] is not None and not row["estimate"]["frozen"]):
+                sending = row["quiet_s"] is not None and row["quiet_s"] <= race_distance.NO_DATA_S
+                event = rec.record_dc(who, entry, row["driver"], self._wall() - seconds, sending=sending)["id"]
             race.dc_estimate(entry, now - seconds, now)
-            self._log(who, "dc_hand", entry=entry, seconds=seconds, event=ev["id"])
+            self._log(who, "dc_hand", entry=entry, seconds=seconds, event=event)
         return self.standings()
 
     def _audit(self, who, action, **fields):

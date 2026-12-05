@@ -1177,8 +1177,10 @@ The relay records the live race for Race Control to review after the fact.
   reference again. A DC whose car came back or whose race was reset stays, and so does one
   whose estimate follows a car that retired since. The league result lists
   it as a disconnect recorded by Race Control, without the name. The DC survives a relay
-  restart; a stopped estimate does not, like every estimate, so the car then reads DC
-  without the estimated distance.
+  restart, the frozen distance of an estimated car does not. After a restart the car reads
+  DC without that distance, and Race Control has to enter it again: set the estimate once
+  more, then press Record DC. On a car whose DC is already confirmed that only stops the
+  estimate and records no second event.
 - **Show standings** opens the frozen standings page for a moment: 5, 10, 15, 20 or 30
   seconds before the event's last packet (default 10). Its slider covers the whole
   recording, and it follows a recording that still runs. It opens through the console,

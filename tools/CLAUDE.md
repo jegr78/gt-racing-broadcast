@@ -1012,8 +1012,8 @@ times on a maintainer machine, start and teardown included:
 - `hand-dc` (#1444): a sender stops in stint 1 while its car drives on, Race Control
   estimates it, then the car leaves the lobby and Race Control records the DC by hand 5 s
   ago (`hand_dc`); asserts `dc`, the estimate stopped and its distance unchanged 10 s later,
-  the estimate moving again after Withdraw DC (`withdraw_dc`), the DC recorded again, the
-  rejoin mark, and in stint 2 the team's new driver racing again. A muted car that drops
+  the rejoin mark, and in stint 2 the team's new driver racing again. Withdrawing the DC is
+  covered by the unit tests only. A muted car that drops
   and rejoins sends again.
 - `sender` (6 min): the Telemetry Sender film's story (#1404, #1409, the deck's chapters)
   with one driver on Grand Valley Highway 1 among five synthetic cars; asserts the status bar
