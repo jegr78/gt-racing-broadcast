@@ -1,0 +1,371 @@
+"""The race review (#1440): one self-contained HTML file per race recording for Race
+Control, the stewards, the director and the producer, readable without the relay.
+
+The page embeds the whole recording (every sample, timed lap and DC or red flag
+event) and the event's lines of `driver-race-audit.jsonl`, packed as JSON with
+delta-encoded samples, gzipped and base64-encoded; the browser unpacks it with
+`DecompressionStream`. Nothing is sent anywhere: the file lands under
+`runtime/<profile>/reviews/` and, when the producer set one, as a copy in a
+machine-local folder kept in `runtime/<profile>/race-review.json`. Stdlib only.
+"""
+import base64
+import datetime
+import gzip
+import html
+import json
+import math
+import os
+import re
+import tempfile
+
+import atomic_replace
+import race_recording
+import race_review_page
+
+REVIEWS = "reviews"
+SETTINGS = "race-review.json"
+AUDIT = "driver-race-audit.jsonl"
+_RECORDING_RE = re.compile(r"race-recording-(\d{8}-\d{6})(-\d+)?\.sqlite\Z")
+REVIEW_RE = re.compile(r"race-review-\d{8}-\d{6}(-\d+)?\.html\Z")
+FORMAT = 1
+T_SCALE = 1_000_000   # sample times go as microsecond steps
+_LITERAL, _DELTA, _ABSENT, _STEP = 0, 1, 2, 3   # a column change: index * 4 + kind
+
+
+# -- packing -------------------------------------------------------------------------
+def _scaled(v, scale=1000):
+    """v in 1/scale units as the page rounds it (JS Math.round), or None when v is no
+    plain number or does not come back exactly from that integer."""
+    if isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v):
+        return None
+    n = math.floor(v * scale + 0.5)
+    return n if abs(n) < 2 ** 53 and n / scale == v else None
+
+
+def _same(a, b):
+    return type(a) is type(b) and a == b if not isinstance(a, (dict, list)) else \
+        json.dumps(a, sort_keys=True) == json.dumps(b, sort_keys=True)
+
+
+def _row_keys(rows):
+    """(entry, occurrence) per row, so a duplicated entry still pairs with its own row."""
+    seen, keys = {}, []
+    for r in rows:
+        e = r.get("entry")
+        mark = json.dumps(e)
+        seen[mark] = seen.get(mark, 0) + 1
+        keys.append((mark, seen[mark]))
+    return keys
+
+
+def _valid_rows(doc):
+    rows = doc.get("rows")
+    return isinstance(rows, list) and all(isinstance(r, dict) for r in rows)
+
+
+def encode_samples(samples):
+    """Samples [(t, doc)] as {cols, keys, t, frames}: each frame lists the sample-level
+    changes against the previous sample and, per row, only the columns that changed;
+    a number that changed goes as its difference in thousandths when that is exact."""
+    cols, col_ix, keys, key_ix, times, frames = [], {}, [], {}, [], []
+    prev_t = prev_head = prev_rows = None
+    for t, doc in samples:
+        n, p = _scaled(t, T_SCALE), _scaled(prev_t, T_SCALE)
+        if n is not None and p is not None:
+            times.append(n - p)
+        else:
+            times.append([t])
+        prev_t = t
+        if not isinstance(doc, dict) or not _valid_rows(doc):
+            frames.append({"raw": doc})
+            prev_head = prev_rows = None
+            continue
+        head = {k: v for k, v in doc.items() if k != "rows"}
+        before = prev_head or {}
+        changed = {k: v for k, v in head.items() if k not in before or not _same(before[k], v)}
+        gone = [k for k in before if k not in head]
+        frame = [[changed, gone] if changed or gone or prev_head is None else 0]
+        old = prev_rows or {}
+        rows = {}
+        for key, row in zip(_row_keys(doc["rows"]), doc["rows"], strict=True):
+            if key not in key_ix:
+                key_ix[key] = len(keys)
+                keys.append([json.loads(key[0]), key[1]])
+            was = old.get(key, {})
+            out = [key_ix[key]]
+            for c in list(was) + [c for c in row if c not in was]:
+                if c not in col_ix:
+                    col_ix[c] = len(cols)
+                    cols.append(c)
+                if c not in row:
+                    out.append(col_ix[c] * 4 + _ABSENT)
+                    continue
+                v = row[c]
+                if c in was and _same(was[c], v):
+                    continue
+                a, b = (_scaled(was[c]) if c in was else None), _scaled(v)
+                if type(v) is int and type(was.get(c)) is int and abs(v - was[c]) < 2 ** 53:
+                    out += [col_ix[c] * 4 + _STEP, v - was[c]]
+                elif a is not None and b is not None and type(v) is float:
+                    out += [col_ix[c] * 4 + _DELTA, b - a]
+                else:
+                    out += [col_ix[c] * 4 + _LITERAL, v]
+            frame.append(out)
+            rows[key] = row
+        frames.append(frame)
+        prev_head, prev_rows = head, rows
+    return {"cols": cols, "keys": keys, "t": times, "frames": frames}
+
+
+def decode_samples(enc):
+    """encode_samples reversed; the page runs the same steps in JS."""
+    cols = enc["cols"]
+    out, t, head, rows = [], None, None, None
+    for dt, frame in zip(enc["t"], enc["frames"], strict=True):
+        t = dt[0] if isinstance(dt, list) else (math.floor(t * T_SCALE + 0.5) + dt) / T_SCALE
+        if isinstance(frame, dict):
+            out.append((t, frame["raw"]))
+            head = rows = None
+            continue
+        head = dict(head or {})
+        if frame[0]:
+            head.update(frame[0][0])
+            for k in frame[0][1]:
+                head.pop(k, None)
+        old, rows, ordered = rows or {}, {}, []
+        for item in frame[1:]:
+            ref = item[0]
+            row = dict(old.get(ref, {}))
+            i = 1
+            while i < len(item):
+                c, kind = divmod(item[i], 4)
+                name = cols[c]
+                if kind == _ABSENT:
+                    row.pop(name, None)
+                    i += 1
+                    continue
+                v = item[i + 1]
+                if kind == _DELTA:
+                    v = (math.floor(row[name] * 1000 + 0.5) + v) / 1000
+                elif kind == _STEP:
+                    v = row[name] + v
+                row[name] = v
+                i += 2
+            rows[ref] = row
+            ordered.append(row)
+        out.append((t, dict(head, rows=ordered)))
+    return out
+
+
+def pack(data):
+    """data as gzipped JSON in base64, the page's embedded payload."""
+    raw = json.dumps(data, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+    return base64.b64encode(gzip.compress(raw, compresslevel=9, mtime=0)).decode("ascii")
+
+
+def unpack(text):
+    return json.loads(gzip.decompress(base64.b64decode(text)).decode("utf-8"))
+
+
+# -- the event's audit lines -----------------------------------------------------------
+def recording_created(path):
+    """When the recording file was made: the UTC stamp in its name, or None."""
+    m = _RECORDING_RE.match(os.path.basename(path))
+    if not m:
+        return None
+    stamp = datetime.datetime.strptime(m.group(1), "%Y%m%d-%H%M%S")
+    return stamp.replace(tzinfo=datetime.timezone.utc).timestamp()
+
+
+def _audit_records(path):
+    out = []
+    try:
+        with open(path, encoding="utf-8", errors="replace") as fh:
+            for line in fh:
+                try:
+                    rec = json.loads(line)
+                except ValueError:
+                    continue
+                if isinstance(rec, dict) and isinstance(rec.get("ts"), (int, float)) \
+                        and not isinstance(rec.get("ts"), bool):
+                    out.append(rec)
+    except OSError:
+        pass  # no audit log yet
+    return out
+
+
+def _recordings(runtime):
+    try:
+        names = os.listdir(runtime)
+    except OSError:
+        return []
+    return sorted(n for n in names if _RECORDING_RE.match(n))
+
+
+def _start_of(path, data):
+    times = [recording_created(path)] + [t for t, _d in data["samples"][:1]] + \
+        [e.get("opened") for e in data["events"]]
+    times = [t for t in times if isinstance(t, (int, float)) and not isinstance(t, bool)]
+    return min(times) if times else None
+
+
+def audit_window(path, data, records):
+    """(from, to) of the audit lines that belong to this recording's event: from the
+    last `new_event` before the recording began, else the end of the recording before
+    it, up to the next `new_event`, else the start of the next recording."""
+    runtime = os.path.dirname(os.path.abspath(path))
+    start = _start_of(path, data)
+    if start is None:
+        return (-math.inf, math.inf)
+    events = sorted(r["ts"] for r in records if r.get("action") == "new_event")
+    names = _recordings(runtime)
+    me = os.path.basename(path)
+    before = [n for n in names if n < me]
+    after = [n for n in names if n > me]
+    lo = max((t for t in events if t <= start), default=None)
+    if lo is None and before:
+        try:
+            prev = race_recording.read_recording(os.path.join(runtime, before[-1]))["samples"]
+        except OSError:
+            prev = []
+        lo = prev[-1][0] if prev else recording_created(before[-1])
+    hi = min((t for t in events if t > start), default=None)
+    if hi is None and after:
+        hi = recording_created(after[0])
+    return (-math.inf if lo is None else lo, math.inf if hi is None else hi)
+
+
+# -- the page --------------------------------------------------------------------------
+def review_name(recording_path):
+    m = _RECORDING_RE.match(os.path.basename(recording_path))
+    if not m:
+        raise ValueError(f"not a race recording: {os.path.basename(recording_path)}")
+    return "race-review-%s%s.html" % (m.group(1), m.group(2) or "")
+
+
+def payload(recording_path, audit_path=None, title="", league="", made=None):
+    """Everything the page shows, unpacked."""
+    data = race_recording.read_recording(recording_path)
+    records = _audit_records(audit_path or os.path.join(os.path.dirname(os.path.abspath(
+        recording_path)), AUDIT))
+    lo, hi = audit_window(recording_path, data, records)
+    meta = data["meta"]
+    return {"format": FORMAT, "title": title, "league": league,
+            "recording": os.path.basename(recording_path),
+            "made": made if made is not None else datetime.datetime.now(datetime.timezone.utc).timestamp(),
+            "started_by": meta.get("started_by"),
+            "samples": encode_samples(data["samples"]),
+            "events": data["events"], "laps": data["laps"],
+            "audit": [r for r in records if lo <= r["ts"] < hi]}
+
+
+def render(doc):
+    heading = doc.get("title") or doc.get("league") or "Race review"
+    # The data first: base64 never holds the title marker, a title may hold the data marker.
+    return (race_review_page.PAGE
+            .replace("__DATA__", pack(doc))
+            .replace("__TITLE__", html.escape(str(heading))))
+
+
+# -- files -----------------------------------------------------------------------------
+def reviews_dir(runtime):
+    return os.path.join(runtime, REVIEWS)
+
+
+def folder(runtime):
+    """The machine-local copy folder of this profile, or ""."""
+    try:
+        with open(os.path.join(runtime, SETTINGS), encoding="utf-8") as fh:
+            value = json.load(fh).get("folder")
+    except (OSError, ValueError, AttributeError):
+        return ""
+    return value if isinstance(value, str) else ""
+
+
+def set_folder(runtime, path):
+    """Keep `path` as the copy folder ("" clears it); ValueError for a relative path.
+    A folder that is missing now is kept: it may be a drive that is not mounted."""
+    path = os.path.expanduser((path or "").strip())
+    if path and not os.path.isabs(path):
+        raise ValueError("the race review folder must be an absolute path")
+    if any(ord(c) < 0x20 for c in path):
+        raise ValueError("the race review folder contains a control character")
+    os.makedirs(runtime, exist_ok=True)
+    _write_text(os.path.join(runtime, SETTINGS), json.dumps({"folder": path}) + "\n", runtime)
+    return path
+
+
+def _write_text(path, text, where):
+    fd, tmp = tempfile.mkstemp(prefix=".race-review-", suffix=".tmp", dir=where)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as fh:
+            fh.write(text)
+        atomic_replace.replace(tmp, path)
+    except BaseException:
+        try:
+            os.remove(tmp)
+        except OSError:
+            pass  # already gone
+        raise
+
+
+def write(runtime, recording_path, title="", league="", audit_path=None, made=None):
+    """Write the review of `recording_path` under runtime/reviews/ and copy it into the
+    profile's folder when one is set: {path, size, copy, warning}. OSError when the
+    recording cannot be read or the runtime file not written; a failed copy is only a
+    warning."""
+    name = review_name(recording_path)
+    page = render(payload(recording_path, audit_path, title, league, made))
+    out = reviews_dir(runtime)
+    os.makedirs(out, exist_ok=True)
+    path = os.path.join(out, name)
+    _write_text(path, page, out)
+    result = {"path": path, "size": os.path.getsize(path), "copy": None, "warning": ""}
+    target = folder(runtime)
+    if not target:
+        return result
+    if not os.path.isdir(target):
+        result["warning"] = f"race review folder {target} is missing: the review stays at {path}"
+        return result
+    try:
+        _write_text(os.path.join(target, name), page, target)
+        result["copy"] = os.path.join(target, name)
+    except OSError as e:
+        result["warning"] = f"race review folder {target} is not writable ({e}): the review stays at {path}"
+    return result
+
+
+def listing(runtime):
+    """{folder, folder_ok, items}: every recording newest first with its review, then
+    reviews whose recording is gone; a review item has its name and size."""
+    try:
+        reviews = {n for n in os.listdir(reviews_dir(runtime)) if REVIEW_RE.match(n)}
+    except OSError:
+        reviews = set()
+    items = []
+    for name in reversed(_recordings(runtime)):
+        review = review_name(name)
+        items.append({"recording": name, "review": review if review in reviews else None})
+        reviews.discard(review)
+    items += [{"recording": None, "review": n} for n in sorted(reviews, reverse=True)]
+    for item in items:
+        if item["review"]:
+            try:
+                st = os.stat(os.path.join(reviews_dir(runtime), item["review"]))
+                item.update(size=st.st_size, made=st.st_mtime)
+            except OSError:
+                item["review"] = None
+    target = folder(runtime)
+    return {"folder": target, "folder_ok": bool(target) and os.path.isdir(target), "items": items}
+
+
+def review_path(runtime, name):
+    """The review file `name` in runtime/reviews/, or None: only a listed file name."""
+    if not isinstance(name, str) or not REVIEW_RE.match(name):
+        return None
+    try:
+        if name not in os.listdir(reviews_dir(runtime)):
+            return None
+    except OSError:
+        return None
+    return os.path.join(reviews_dir(runtime), name)
