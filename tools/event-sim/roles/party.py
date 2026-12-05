@@ -1109,7 +1109,7 @@ class RaceControlRole(LiveColumn, Surface):
                     label=DESK["side_ahead"] if args.get("ahead") else DESK["side_behind"])
         self.choose(self.sel("select", label=DESK["estimate_ref"]), "Reference entry", value=args.get("ref"))
         self.fill(self.sel("input", label=DESK["estimate_seconds"]), args.get("seconds", ""), "Seconds")
-        return self._press(DESK["estimate"], "/drivers/race/estimate", ("Estimate set", "Gap held as a correction"))
+        return self._press(DESK["estimate"], "/drivers/race/estimate", ("Estimated", "Gap held as a correction"))
 
     def _early(self, entry, key, label, route, done):
         """Answer the live column's early box exit question of `entry` with its armed button."""

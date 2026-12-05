@@ -1459,7 +1459,7 @@ def t_desk_forms_pick_the_entry_before_the_button():
                         ("Behind or ahead of the reference", ["behind", "ahead of"])):
         page.add(f'.dd select[aria-label="{label}"]', options=opts)
     page.add('.dd input[aria-label="Seconds from the reference"]')
-    desk_button(page, "Set estimate", "/drivers/race/estimate", "Estimate set", armed=False)
+    desk_button(page, "Set estimate", "/drivers/race/estimate", "Estimated: A #1", armed=False)
     role.do("estimate", {"entry": "A #1", "ref": "B #2", "seconds": 6, "ahead": True})
     assert page.els['.dd select[aria-label="Behind or ahead of the reference"]'].value == "ahead of"
     assert page.els['.dd input[aria-label="Seconds from the reference"]'].value == "6"
