@@ -398,7 +398,8 @@ def t_driver_telemetry_controls_for_directors_and_race_control():
 
 
 def t_race_control_reaches_the_restart_routes_and_nothing_else_new():
-    for x in ("red-flag-answer", "restart-point", "restart-order", "restart-stint", "go-time", "go-start", "go-given"):
+    for x in ("red-flag-answer", "restart-point", "restart-order", "restart-stint", "red-flag-end",
+              "go-time", "go-start", "go-given"):
         path = ["drivers", "race", x]
         assert cp.decide({"race_control"}, ["race-control"] + path, "POST") == cp.ALLOW, x
         assert cp.decide({"director"}, path, "POST") == cp.ALLOW, x
@@ -407,7 +408,7 @@ def t_race_control_reaches_the_restart_routes_and_nothing_else_new():
         assert cp.decide({"race_control"}, ["race-control"] + path, "GET") == cp.NOT_FOUND, x
     assert cp._DRIVER_DESK_POST == _DESK_POST_BEFORE | {
         ("race", x) for x in ("red-flag-answer", "restart-point", "restart-order", "restart-stint",
-                              "go-time", "go-start", "go-given")}, \
+                              "red-flag-end", "go-time", "go-start", "go-given")}, \
         "no other new desk route"
     for path in (["drivers", "race", "reset"], ["drivers", "race", "new-event"], ["drivers", "data"]):
         assert cp.decide({"producer", "race_control"}, ["race-control"] + path, "POST") == cp.NOT_FOUND, path
@@ -1015,6 +1016,23 @@ def t_the_restart_panel_shows_under_the_flag_and_through_the_hold():
         src = fh.read().split("function renderRestart(r) {", 1)[1].split("\n    }\n", 1)[0]
     assert "restartBox.hidden = !show.panel;" in src and "var open = show.swap;" in src \
         and "swapRow.hidden = !open;" in src, "the panel and its swap controls follow restartShown"
+
+
+def t_the_end_race_control_shows_only_while_the_relay_offers_it():
+    cases = [{"red_flag": {}, "restart": {"end_ok": True, "crash": 2}},
+             {"red_flag": {}, "restart": {"end_ok": False, "crash": 2}},
+             {"red_flag": None, "restart": {"end_ok": True, "crash": 2}},
+             {"red_flag": {}, "restart": None}, None]
+    got = _desk_fn("endShown", "[" + ",".join("endShown(" + json.dumps(c) + ")" for c in cases) + "]")
+    if got is None:
+        return
+    assert got == [True, False, False, False, False], f"only under the flag while the relay offers it: {got}"
+    src = _src("console", "driver-desk.js")
+    assert 'button("End race: frozen result", "alarm", "red_end"' in src, "two clicks, like the other red flag actions"
+    assert re.search(r'"/drivers/race/red-flag-end", \{crash: endCrash\}', src), "the end names the crash the desk shows"
+    assert "endRace.hidden = !endShown(r);" in src and "endCrash = endRace.hidden ? null : r.restart.crash;" in src
+    assert "[redFlag, restart, release, endRace]" in src, "next to Restart released, on both desks"
+    assert re.search(r'red_flag_end: "', src), "the last change names the end"
 
 
 def t_the_restart_stint_choice_names_both_stints_and_closes_at_the_first_box_exit():
