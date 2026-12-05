@@ -7053,7 +7053,7 @@ def t_a_broken_result_is_ignored():
         try:
             new.restore_crash(doc, 0.0)
         except ValueError:
-            pass
+            pass  # expected
         else:
             raise AssertionError(f"a malformed result raises: {doc['result']}")
         assert not new.result_frozen and new._grid is None, "nothing changed"
