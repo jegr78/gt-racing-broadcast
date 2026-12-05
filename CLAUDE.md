@@ -274,8 +274,8 @@ Security boundaries that apply everywhere:
   records by hand (`dc`, #1444) is race data the same way: a confirmed recording event
   with the identity, withdrawn by dismissing it, and the league result names it without
   the identity. So are the driver change hiccup decisions (#1439): `change` with its
-  `anchor`, `early-exit-dismiss` for an early box exit and `gap`, which turns a sending
-  car's gap into a correction.
+  `anchor`, `early-exit-dismiss` for an early box exit and `estimate` on a car that still
+  sends, which holds its gap as a correction.
 - The optional league timing host (#1161) is an outbound fan-out: it sends
   only the delayed public timing body (`driver_race.public_view` and its league widget
   block) and the roster's brand logos to the league's own

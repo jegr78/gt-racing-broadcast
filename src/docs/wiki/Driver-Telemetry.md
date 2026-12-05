@@ -1079,12 +1079,8 @@ then say "quota nearly used: viewers stay on Funnel". Only the next UTC day lift
 
   ![GO countdowns window: four held cars of a staggered restart with their grid delays, waiting for the first car's box exit, with Start all now and the Rejoin time form](images/console-go-countdowns.png)
 - **Corrections** add or remove metres and pit stops per entry, always with a reason.
-  A **change override** makes a team's other sender the active one at once. **Change
-  now** counts it from the point picked next to it: **from now** (the team's distance
-  now), **from the old car's box stop** or **from the next car's box exit**, each plus
-  the metres that car drove since, with one pit stop for the change. A backdated change
-  redraws the team's history from that point, so the gaps of the cars around it follow.
-  The relay keeps each car's way for 15 minutes; an older point is refused.
+  A **change override** makes a team's other sender the active one at once, from the
+  team's distance now. **Change now** also removes the team's held gap (see Estimate).
 - **Estimate** keeps a car without data in the order: pick the quiet entry, **behind**
   or **ahead of**, the reference car and the seconds, then **Set estimate**. Behind is
   the default. While the car stays quiet, behind shows it where the reference car was
@@ -1102,14 +1098,16 @@ then say "quota nearly used: viewers stay on Funnel". Only the next UTC day lift
   reference must send data. Set it
   again to change it, **Clear estimate** removes it, and the estimate ends by itself
   when the car sends data again; the car then continues from its real distance. An
-  estimate set on a car that still sends data waits until it goes quiet. For a car that
-  still sends, **Hold gap** (two clicks) puts it that many seconds behind or ahead of the
-  reference now: the relay turns the gap into metres at that moment and adds them as a
-  distance correction with the reason `3 s behind <car>`. It stays as a correction, is
-  saved, survives a relay restart and reaches the league result like any other; the
-  car's own data moves it on from there. Undo it with a correction of the opposite
-  metres. It is refused where an estimate is, so under a red flag and after the flag,
-  and when the reference has not driven that long yet. It holds still
+  For a car that still sends, **Set estimate** holds the gap instead: the relay puts
+  the car that many seconds behind or ahead of the reference now, turns that into
+  metres at that moment and adds them as a distance correction with the reason
+  `3 s behind <car>`, marked as the team's held gap. The car's own data moves it on
+  from there. The held gap is saved, survives a relay restart and reaches the league
+  result like any correction; setting it again replaces it, and **Change now** for that
+  team removes it, while every other correction stays. It is refused where an estimate
+  is, so under a red flag and after the flag, and when the reference has not driven
+  that long yet. With a lapped reference it counts in race distance like the estimate
+  of a quiet car, laps included. An estimate holds still
   under a red flag (the estimated distance counts as its frozen distance) and after the car or
   its reference took the flag. An estimated car never takes the flag by itself and
   never holds it back: with an estimated car in the lead, the first real car past the
@@ -1144,24 +1142,31 @@ decides one by itself:
   team changes later, at the stop where its old car stands. Nothing to do on the desk,
   unless the league wants the result adjusted with a correction.
 - **The next driver leaves the box before the old car stood**: the relay keeps the team
-  on its old car and marks it. The live column shows a red box with the team, the
-  driver and `left the box before its old car stood`, and the race table an
-  **Early box exit** pill, until Race Control decides. Meanwhile place the team with an
-  estimate once its old car is quiet, or with **Hold gap** while it still sends. Two
-  answers, each with a second click: **Change now** with the anchor picked next to it
-  (the next car's box exit first, the old car's box stop or now), or **Keep old car**,
-  which removes the mark and leaves the team on its old car. That car then changes at a
-  later stop as usual. A gap held as a correction stays after the change: remove it with
-  a correction of the opposite metres when the change made it obsolete.
-- A red flag or a retirement ends the mark: the restart places every team anew. The
-  mark lives in memory: after a relay restart Race Control decides with the plain
-  **Change now** in Corrections.
+  on its old car and marks it. The live column shows a red box, one line per team
+  (`<team>: <driver> left the box early`), and the race table an **Early box exit**
+  pill, until Race Control decides. Meanwhile place the team with **Set estimate**: a
+  held gap while the old car still sends, an estimate once it is quiet. Two answers,
+  each with a second click: **Change now** counts the next car from the point picked
+  next to it, the next car's box exit first, then the old car's box stop and now, each
+  plus the metres that car drove since, up to the team's flag, with one pit stop for
+  the change. A backdated change redraws the team's history from that point, so the
+  gaps of the cars around it follow. **Keep old car** removes the mark and leaves the
+  team on its old car, which then changes at a later stop as usual. Only the marked car
+  counts from a box stop or exit; the plain Change now in Corrections counts from now.
+- The box offers only the points that still work. The relay keeps each car's way for
+  15 minutes, and a relay restart loses it: the mark itself is saved and survives the
+  restart, the relay finds the early car again by its team and registered driver and
+  keeps it waiting, and then offers only **now**, or the old car's box stop once it
+  stood after the restart.
+- A red flag or a retirement ends the mark: the restart places every team anew. A
+  team marked for a rejoin and an early box exit rejoins only once the mark is decided.
 - After the race ended under the red flag, Change now and Keep old car are refused like
-  every action that moves cars, and so is Hold gap like an estimate. A plain correction
-  still applies there.
+  every action that moves cars, and so is a held gap like an estimate. A plain
+  correction still applies there.
 
 Each decision is logged with who made it: `change` with its anchor, `early_exit_dismiss`,
-and the gap as a `correct` line with its reference and seconds. The mark itself is
+and the held gap as a `correct` line with `held_gap` true, its reference and seconds;
+its removal by Change now is a `correct` line with `held_gap` false. The mark itself is
 logged as `early_exit` by `race`.
 
 ### Race recording and disconnect events
