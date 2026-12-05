@@ -128,7 +128,6 @@ DESK = {
     "estimate_ref": "Reference entry",
     "estimate_seconds": "Seconds from the reference",
     "estimate": "Set estimate",
-    "gap": "Hold gap",
     "correct_entry": "Entry to correct",
     "correct_metres": "Distance correction in metres",
     "correct_pits": "Pit stop correction",

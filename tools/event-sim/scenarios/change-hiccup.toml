@@ -1,6 +1,7 @@
 # Driver change hiccup: two stints in two lobbies. The stint 2 lobby opens while stint 1
 # still races, and every car boxes for its change. The next driver of Cedar Motorsport #33 leaves the box before the team's
-# stint 1 car stood: the desk marks the team and the old car keeps counting. Its old car
+# stint 1 car stood: the desk marks the team and the old car keeps counting. Set estimate on
+# the still sending old car holds its gap as a correction, which Change now removes. Its old car
 # then stands in the box and leaves the lobby, Race Control places the quiet team with an
 # estimate and answers the mark with Change now from the next car's box exit.
 description = "A next driver leaves the box early; Race Control estimates the team, then changes it from that box exit."
@@ -136,8 +137,18 @@ expect = ["row(race.entries, 'entry', 'Cedar Motorsport #33').early_exit.driver 
 timeout = "2m"
 
 [[step]]
-id = "mark_desk"
+id = "hold_gap"
 at = "after:marked"
+role = "race_control"
+do = "estimate"
+args = { entry = "Cedar Motorsport #33", ref = "Apex Works #11", seconds = 2 }
+expect = ["row(race.entries, 'entry', 'Cedar Motorsport #33').correction_m != 0",
+          "not row(race.entries, 'entry', 'Cedar Motorsport #33').estimate"]
+timeout = "15s"
+
+[[step]]
+id = "mark_desk"
+at = "after:hold_gap"
 role = "race_control"
 do = "view"
 args = { area = "race" }
@@ -187,7 +198,8 @@ args = { entry = "Cedar Motorsport #33", anchor = "exit" }
 expect = ["row(race.entries, 'entry', 'Cedar Motorsport #33').driver == 'Driver 33-2'",
           "not row(race.entries, 'entry', 'Cedar Motorsport #33').early_exit",
           "row(race.entries, 'entry', 'Cedar Motorsport #33').status == 'racing'",
-          "row(race.entries, 'entry', 'Cedar Motorsport #33').pit_stops == 1"]
+          "row(race.entries, 'entry', 'Cedar Motorsport #33').pit_stops == 1",
+          "row(race.entries, 'entry', 'Cedar Motorsport #33').correction_m == 0"]
 timeout = "15s"
 shot = { name = "early-exit-changed", role = "race_control" }
 

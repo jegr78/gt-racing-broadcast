@@ -737,7 +737,6 @@ class RaceControlRole(LiveColumn, Surface):
     `estimate` (entry, ref, seconds, ahead), `correction` (entry, metres, pits, reason),
     `set_time` and `add_lap` (entry, time; qualifying), `note` (text, target), `confirm_dc`
     (entry), `hand_dc` (entry, seconds ago: 0 or an event list offset), `withdraw_dc` (entry),
-    `gap` (entry, ref, seconds, ahead: a car that still sends, as a correction),
     `early_change` (entry, anchor: exit, stop or now) and `early_keep` (entry) for an early
     box exit, `class_laps` (class, stint, laps), `view` (area), `fit`. An
     action first opens the desk area that holds its controls; the race controls stay in
@@ -1103,23 +1102,14 @@ class RaceControlRole(LiveColumn, Surface):
         return {"set": changed, "kept": kept}
 
     def act_estimate(self, args):
-        self.area("corrections")
-        self.choose(self.sel("select", label=DESK["estimate_entry"]), "Quiet entry", value=args.get("entry"))
-        self.choose(self.sel("select", label=DESK["estimate_side"]), "Behind or ahead",
-                    label=DESK["side_ahead"] if args.get("ahead") else DESK["side_behind"])
-        self.choose(self.sel("select", label=DESK["estimate_ref"]), "Reference entry", value=args.get("ref"))
-        self.fill(self.sel("input", label=DESK["estimate_seconds"]), args.get("seconds", ""), "Seconds")
-        return self._press(DESK["estimate"], "/drivers/race/estimate", "Estimate set")
-
-    def act_gap(self, args):
-        """Hold a car that still sends `seconds` behind `ref`, or `ahead` of it, as a correction."""
+        """Set estimate: a quiet car follows `ref`, a car that still sends gets the gap as a correction."""
         self.area("corrections")
         self.choose(self.sel("select", label=DESK["estimate_entry"]), "Entry to estimate", value=args.get("entry"))
         self.choose(self.sel("select", label=DESK["estimate_side"]), "Behind or ahead",
                     label=DESK["side_ahead"] if args.get("ahead") else DESK["side_behind"])
         self.choose(self.sel("select", label=DESK["estimate_ref"]), "Reference entry", value=args.get("ref"))
         self.fill(self.sel("input", label=DESK["estimate_seconds"]), args.get("seconds", ""), "Seconds")
-        return self._press(DESK["gap"], "/drivers/race/gap", "Gap held as a correction", armed=True)
+        return self._press(DESK["estimate"], "/drivers/race/estimate", ("Estimate set", "Gap held as a correction"))
 
     def _early(self, entry, key, label, route, done):
         """Answer the live column's early box exit question of `entry` with its armed button."""

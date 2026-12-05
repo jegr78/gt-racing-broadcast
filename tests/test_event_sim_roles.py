@@ -368,7 +368,7 @@ def t_the_registry_has_every_party_and_its_actions():
             "race_control": {"open", "close", "hold", "approve_driver", "approve_drivers", "final_lap", "formation_lap",
                              "finish", "red_flag",
                              "release", "retire", "rejoin", "go_time", "go_open", "go_minimize", "estimate", "add_lap", "set_time", "correction",
-                             "note", "fit", "confirm_dc", "hand_dc", "withdraw_dc", "gap", "early_change", "early_keep", "class_laps", "stint_laps", "view", "reject_driver",
+                             "note", "fit", "confirm_dc", "hand_dc", "withdraw_dc", "early_change", "early_keep", "class_laps", "stint_laps", "view", "reject_driver",
                              "correct_driver", "compound", "compounds", "race_start", "approve_all",
                              "show_standings", "restart_stint", "end_race"},
             "commentator": {"open", "close", "hold", "submit_link", "chat", "fit", "view"},
@@ -1325,19 +1325,20 @@ def t_race_control_records_a_dc_by_hand_and_withdraws_it():
     fails(lambda: role.do("withdraw_dc", {"entry": "A #1"}), "no hand DC of 'A #1'")
 
 
-def t_race_control_holds_a_gap_and_decides_an_early_box_exit():
+def t_race_control_sets_an_estimate_on_a_sending_car_and_decides_an_early_box_exit():
     role, page, _ = desk()
     for label, opts in (("Entry to estimate", ["A #1", "B #2"]), ("Reference entry", ["A #1", "B #2"]),
                         ("Behind or ahead of the reference", ["behind", "ahead of"])):
         page.add(f'.dd select[aria-label="{label}"]', options=opts)
     page.add('.dd input[aria-label="Seconds from the reference"]')
-    desk_button(page, "Hold gap", "/drivers/race/gap", "Gap held as a correction: B #2")
-    assert role.do("gap", {"entry": "B #2", "ref": "A #1", "seconds": 2}) == {"status": "Gap held as a correction: B #2"}
+    desk_button(page, "Set estimate", "/drivers/race/estimate", "Gap held as a correction: B #2", armed=False)
+    assert role.do("estimate", {"entry": "B #2", "ref": "A #1", "seconds": 2}) == \
+        {"status": "Gap held as a correction: B #2"}, "a sending car's estimate is a held gap"
     assert page.els['.dd select[aria-label="Behind or ahead of the reference"]'].value == "behind"
     anchor = '.dd .early select[aria-label="Count the change of B #2"]'
     row = '.dd .early .row:has(select[aria-label="Count the change of B #2"]) '
     fails(lambda: role.do("early_change", {"entry": "B #2"}), "no early box exit of 'B #2'")
-    page.add(anchor, options=["now", "stop", "exit"])
+    page.add(anchor, options=["exit", "stop", "now"])
     desk_button(page, "Change now", "/drivers/race/change", "Change applied: B #2",
                 selector=row + 'button[data-label="Change now"]')
     desk_button(page, "Keep old car", "/drivers/race/early-exit-dismiss", "Early box exit dismissed: B #2",
