@@ -351,6 +351,7 @@ class Recorder:
         started_at = store.meta("started_at")
         self._started_at = float(started_at) if started_at else None
         self._auto_done = store.meta("auto_started") == "1"
+        self._race_marked = store.meta("race_marked") == "1"   # a reset marked the coming race
         self._span = store.span()
         self._last_sample = None
         self._last_state = None   # None until the first observe, which is a baseline
@@ -404,6 +405,8 @@ class Recorder:
         with self._lock:
             self.generation += 1
             self._writer.put(lambda s: s.add_race_start(now))
+            self._race_marked = True
+            self._meta("race_marked", "1")
             for eid in self._silent.values():
                 self._update(self._events[eid], {"reset_at": now})
             self._silent.clear()
@@ -425,7 +428,8 @@ class Recorder:
             if state in COUNTING_STATES and not self._auto_done:
                 self._auto_done = True
                 self._meta("auto_started", "1")
-                self._writer.put(lambda s: s.add_race_start(now_wall))
+                if not self._race_marked:
+                    self._writer.put(lambda s: s.add_race_start(now_wall))
                 if not self._running:
                     self._begin("auto", now_wall)
             final = (state == "finished" and self._last_state not in (None, "finished")
@@ -438,6 +442,9 @@ class Recorder:
                 self._end()
                 self._auto_done = False          # the next race starts recording again
                 self._meta("auto_started", "0")
+            if final or (state == "finished" and self._race_marked):
+                self._race_marked = False        # the next race marks its own start
+                self._meta("race_marked", "0")
             # Returns close first, so the fold and the release judge only cars still quiet.
             self._detect(standings, now_wall)
             self._red_flag(standings.get("red_flag"), now_wall, state == "finished")

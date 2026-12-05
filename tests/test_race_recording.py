@@ -1345,6 +1345,25 @@ def t_each_race_start_and_race_reset_is_kept_as_a_race_boundary():
         assert starts == [10.0, 500.0, 900.0], f"a race start or reset, never a pause: {starts}"
 
 
+def t_a_race_start_press_is_its_races_only_mark():
+    with tempfile.TemporaryDirectory() as d:
+        h = _Rec(d)
+        try:
+            h.rec.start("director")
+            h.rec.observe(_st("grid"), {}, 5.0)
+            h.rec.new_race(8.0)                         # Race start pressed on the grid
+            h.rec.observe(_st("grid"), {}, 9.0)
+            h.rec.observe(_st(), {}, 30.0)              # the first counting lap
+            h.rec.observe(_st("finished"), {}, 600.0)
+            h.rec.observe(_st(), {}, 900.0)             # the next race, without a press
+            h.flush()
+            path = h.store.path
+        finally:
+            h.close()
+        starts = json.loads(rr.read_recording(path)["meta"]["race_starts"])
+        assert starts == [8.0, 900.0], f"one mark per race, the press or else its first counting lap: {starts}"
+
+
 def t_an_old_recording_without_a_laps_table_reads_with_laps_none():
     import sqlite3
     with tempfile.TemporaryDirectory() as d:
