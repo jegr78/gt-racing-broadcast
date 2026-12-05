@@ -168,15 +168,6 @@ def unpack(text):
 
 
 # -- the event's audit lines -----------------------------------------------------------
-def recording_created(path):
-    """When the recording file was made: the UTC stamp in its name, or None."""
-    m = RECORDING_RE.match(os.path.basename(path))
-    if not m:
-        return None
-    stamp = datetime.datetime.strptime(m.group(1), "%Y%m%d-%H%M%S")
-    return stamp.replace(tzinfo=datetime.timezone.utc).timestamp()
-
-
 def _audit_records(path):
     out = []
     try:
@@ -199,40 +190,29 @@ def _recordings(runtime):
         names = os.listdir(runtime)
     except OSError:
         return []
-    return sorted(n for n in names if RECORDING_RE.match(n))
+    return sorted((n for n in names if RECORDING_RE.match(n)), key=_recording_order)
 
 
-def _start_of(path, data):
-    times = [recording_created(path)] + [t for t, _d in data["samples"][:1]] + \
-        [e.get("opened") for e in data["events"]]
+def _recording_order(name):
+    m = RECORDING_RE.match(name)
+    return (m.group(1), int(m.group(2)[1:]) if m.group(2) else 0)
+
+
+def audit_window(data, records):
+    """(from, to), both inclusive, of the audit lines that belong to this recording's event: from the last
+    `new_event` at or before its first sample up to the next `new_event`. Without a
+    `new_event` before it, only the lines inside its own time span."""
+    times = [t for t, _d in data["samples"]] or [e.get("opened") for e in data["events"]]
     times = [t for t in times if isinstance(t, (int, float)) and not isinstance(t, bool)]
-    return min(times) if times else None
-
-
-def audit_window(path, data, records):
-    """(from, to) of the audit lines that belong to this recording's event: from the
-    last `new_event` before the recording began, else the end of the recording before
-    it, up to the next `new_event`, else the start of the next recording."""
-    runtime = os.path.dirname(os.path.abspath(path))
-    start = _start_of(path, data)
-    if start is None:
-        return (-math.inf, math.inf)
-    events = sorted(r["ts"] for r in records if r.get("action") == "new_event")
-    names = _recordings(runtime)
-    me = os.path.basename(path)
-    before = [n for n in names if n < me]
-    after = [n for n in names if n > me]
-    lo = max((t for t in events if t <= start), default=None)
-    if lo is None and before:
-        try:
-            prev = race_recording.read_recording(os.path.join(runtime, before[-1]))["samples"]
-        except OSError:
-            prev = []
-        lo = prev[-1][0] if prev else recording_created(before[-1])
-    hi = min((t for t in events if t > start), default=None)
-    if hi is None and after:
-        hi = recording_created(after[0])
-    return (-math.inf if lo is None else lo, math.inf if hi is None else hi)
+    if not times:
+        return (math.inf, -math.inf)
+    first, last = min(times), max(times)
+    marks = sorted(r["ts"] for r in records if r.get("action") == "new_event")
+    lo = max((t for t in marks if t <= first), default=None)
+    nxt = min((t for t in marks if t > first), default=None)
+    if lo is None:
+        return (first, last if nxt is None else min(last, nxt))
+    return (lo, math.inf if nxt is None else math.nextafter(nxt, -math.inf))
 
 
 # -- the page --------------------------------------------------------------------------
@@ -248,7 +228,7 @@ def payload(recording_path, audit_path=None, title="", league="", made=None):
     data = race_recording.read_recording(recording_path)
     records = _audit_records(audit_path or os.path.join(os.path.dirname(os.path.abspath(
         recording_path)), AUDIT))
-    lo, hi = audit_window(recording_path, data, records)
+    lo, hi = audit_window(data, records)
     meta = data["meta"]
     return {"format": FORMAT, "title": title, "league": league,
             "recording": os.path.basename(recording_path),
@@ -256,7 +236,19 @@ def payload(recording_path, audit_path=None, title="", league="", made=None):
             "started_by": meta.get("started_by"),
             "samples": encode_samples(data["samples"]),
             "events": data["events"], "laps": data["laps"],
-            "audit": [r for r in records if lo <= r["ts"] < hi]}
+            "race_starts": _race_starts(meta),
+            "audit": [r for r in records if lo <= r["ts"] <= hi]}
+
+
+def _race_starts(meta):
+    """The wall times the recording marked as race starts, or None for an older one."""
+    try:
+        starts = json.loads(meta.get("race_starts") or "null")
+    except ValueError:
+        return None
+    if not isinstance(starts, list):
+        return None
+    return [t for t in starts if isinstance(t, (int, float)) and not isinstance(t, bool)]
 
 
 def _recording_label(name):

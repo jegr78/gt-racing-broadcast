@@ -308,16 +308,69 @@ def t_the_folder_never_travels_with_a_profile():
         assert rv.folder(runtime) == os.path.join(d, "here"), "an import over the profile keeps this machine's folder"
 
 
-def t_audit_window_without_new_event_lines_starts_after_the_recording_before():
+def t_without_new_event_lines_the_audit_is_the_recordings_own_time_span():
     with tempfile.TemporaryDirectory() as d:
         make_event(d, races=1, cars=2, seconds=60, start=START - 86400,
                    name="race-recording-20261204-180000.sqlite")
         path = make_event(d, races=1, cars=2, seconds=60)
         with open(os.path.join(d, rv.AUDIT), "w", encoding="utf-8") as fh:
-            for ts in (START - 86400 + 30, START - 3600, START + 30):
+            fh.write(json.dumps({"ts": START - 7 * 86400, "who": "rc:Anna", "action": "quali_lap",
+                                 "entry": "#7", "ms": 90000}) + "\n")
+            for ts in (START - 86400 + 30, START - 3600, START, START + 30, START + 59, START + 61):
                 fh.write(json.dumps({"ts": ts, "who": "rc", "action": "correct"}) + "\n")
         data = rv.payload(path)
-        assert [r["ts"] for r in data["audit"]] == [START - 3600, START + 30], data["audit"]
+        assert [r["ts"] for r in data["audit"]] == [START, START + 30, START + 59], \
+            f"only lines between the first and the last sample, never a week-old quali lap: {data['audit']}"
+
+
+def t_recordings_sort_by_their_stamp_then_their_number():
+    with tempfile.TemporaryDirectory() as d:
+        for n in ("race-recording-20261205-180000-2.sqlite", "race-recording-20261205-180000.sqlite",
+                  "race-recording-20261205-180000-10.sqlite", "race-recording-20261204-230000-3.sqlite"):
+            open(os.path.join(d, n), "w").close()
+        got = [i["recording"] for i in rv.listing(d)["items"]]
+        assert got == ["race-recording-20261205-180000-10.sqlite", "race-recording-20261205-180000-2.sqlite",
+                       "race-recording-20261205-180000.sqlite", "race-recording-20261204-230000-3.sqlite"], got
+
+
+def t_a_relay_pause_inside_a_race_keeps_one_race():
+    with tempfile.TemporaryDirectory() as d:
+        path = make_event(d, races=1, cars=3, seconds=40)
+        store = rr.Store(path)
+        try:
+            store.add_race_start(START)
+            last = store.span()[1]
+            store.add_sample(last + 180, {"state": "finished", "red_flag": None, "rows": []})
+        finally:
+            store.close()
+        old = make_event(d, races=1, cars=3, seconds=40, name="race-recording-20261205-190000.sqlite")
+        store = rr.Store(old)
+        try:
+            store.add_sample(store.span()[1] + 180, {"state": "finished", "red_flag": None, "rows": []})
+        finally:
+            store.close()
+        got = []
+        for p in (path, old):
+            b64 = rv.pack(rv.payload(p))
+            got.append(_node(_core() + "\n(async function () {\n" +
+                             "  const data = await ReviewCore.unpack(" + json.dumps(b64) + ");\n" +
+                             "  const s = new ReviewCore.Samples(data.samples, data.race_starts);\n" +
+                             "  process.stdout.write(JSON.stringify(s.races()));\n})();\n"))
+        if got[0] is None:
+            return
+        assert got[0] == [[0, 40]], f"the recording's race start rules, a 3 min pause is no new race: {got[0]}"
+        assert got[1] == [[0, 39], [40, 40]], f"an old recording splits at a pause over 2 min: {got[1]}"
+
+
+def t_the_best_lap_is_the_fastest_valid_one():
+    laps = [{"ms": 80000, "valid": False}, {"ms": 85000, "valid": True}, {"ms": 84000},
+            {"ms": 86000, "valid": True}]
+    got = _node(_core() + "\nprocess.stdout.write(JSON.stringify([" +
+                "ReviewCore.bestLap(" + json.dumps(laps) + "), ReviewCore.bestLap(" +
+                json.dumps([{"ms": 80000}, {"ms": 81000}]) + ")]));\n")
+    if got is None:
+        return
+    assert got == [85000, None], f"an invalid lap is never best, laps without a verdict mark none: {got}"
 
 
 if __name__ == "__main__":

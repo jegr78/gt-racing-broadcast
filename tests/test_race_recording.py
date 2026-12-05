@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Stdlib unit checks for the race recording store. Run: python3 tests/test_race_recording.py"""
+import json
 import os
 import sys
 import tempfile
@@ -1324,6 +1325,24 @@ def t_laps_are_kept_and_the_whole_recording_reads_back_read_only():
         assert [e["entry"] for e in got["events"]] == ["7"] and got["events"][0]["decided_by"] == "rc", got["events"]
         assert got["meta"]["started_by"] == "auto", got["meta"]
         assert not [ext for ext in ("-wal", "-shm") if os.path.exists(path + ext)], "the read writes nothing"
+
+
+def t_each_race_start_and_race_reset_is_kept_as_a_race_boundary():
+    with tempfile.TemporaryDirectory() as d:
+        h = _Rec(d)
+        try:
+            h.rec.observe(_st(), {}, 10.0)
+            h.rec.observe(_st(), {}, 400.0)            # a long pause in the same race
+            h.rec.new_race(500.0)
+            h.rec.observe(_st(), {}, 510.0)
+            h.rec.observe(_st("finished"), {}, 600.0)
+            h.rec.observe(_st(), {}, 900.0)            # the next race counts
+            h.flush()
+            path = h.store.path
+        finally:
+            h.close()
+        starts = json.loads(rr.read_recording(path)["meta"]["race_starts"])
+        assert starts == [10.0, 500.0, 900.0], f"a race start or reset, never a pause: {starts}"
 
 
 def t_an_old_recording_without_a_laps_table_reads_with_laps_none():

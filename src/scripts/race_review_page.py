@@ -49,6 +49,7 @@ PAGE = r"""<!doctype html>
   summary { cursor: pointer; padding: 6px 10px; }
   details table { margin: 0 0 6px; max-width: 720px; }
   tr.best td { font-weight: 600; }
+  tr.invalid td { color: var(--muted); }
   tr.gap td { color: var(--muted); font-style: italic; }
   .filter { display: flex; gap: 8px; align-items: center; margin-bottom: 6px; }
   .filter input { font: inherit; padding: 4px 8px; border: 1px solid var(--edge); border-radius: 6px; min-width: 16em; }
@@ -156,7 +157,8 @@ var ReviewCore = (function () {
     return Object.assign({}, state.head, {rows: state.order});
   }
 
-  function Samples(enc) {
+  // `starts`: the wall times the recording marked as race starts, null in an older one.
+  function Samples(enc, starts) {
     var n = enc.frames.length, t = new Float64Array(n), prev = null, keys = [], states = new Array(n);
     var track = {};   // entry -> [[index, pit_stops, compound]] at each change
     for (var i = 0; i < n; i++) {
@@ -178,6 +180,7 @@ var ReviewCore = (function () {
     this.keys = keys;
     this.states = states;
     this.track = track;
+    this.starts = Array.isArray(starts) ? starts : null;
   }
   Samples.prototype.at = function (i) {
     var k = Math.floor(i / KEY_EVERY), s = this.keys[k];
@@ -200,11 +203,18 @@ var ReviewCore = (function () {
     var i = this.nearest(time);
     return i < 0 ? null : this.at(i);
   };
-  // [first, last] sample index of each race: a new one after a finished sample or a long pause.
+  // [first, last] sample index of each race: a new one at a marked race start or after a
+  // finished sample; an older recording without marks also splits at a long pause.
   Samples.prototype.races = function () {
-    var out = [], start = 0;
+    var out = [], start = 0, marks = this.starts, m = 0, t = this.t;
+    if (marks) marks = marks.slice().sort(function (a, b) { return a - b; });
     for (var i = 1; i <= this.n; i++) {
-      if (i === this.n || this.t[i] - this.t[i - 1] > RACE_GAP_S ||
+      var marked = false;
+      if (marks && i < this.n) {
+        while (m < marks.length && marks[m] <= t[i - 1]) m++;
+        if (m < marks.length && marks[m] <= t[i]) { marked = true; m++; }
+      }
+      if (i === this.n || marked || (!marks && t[i] - t[i - 1] > RACE_GAP_S) ||
           (this.states[i - 1] === "finished" && this.states[i] !== "finished")) {
         out.push([start, i - 1]);
         start = i;
@@ -223,7 +233,13 @@ var ReviewCore = (function () {
     return pick && {pit_stops: pick[1], compound: pick[2]};
   };
 
-  return {unpack: unpack, Samples: Samples};
+  // The fastest lap GT7 took as valid, or null: a lap without a verdict is never best.
+  function bestLap(laps) {
+    var best = null;
+    laps.forEach(function (l) { if (l.valid === true && (best === null || l.ms < best)) best = l.ms; });
+    return best;
+  }
+  return {unpack: unpack, Samples: Samples, bestLap: bestLap};
 })();
 </script>
 <script>
@@ -284,8 +300,8 @@ var ReviewCore = (function () {
   function lapTime(ms) {
     return Math.floor(ms / 60000) + ":" + pad(Math.floor(ms / 1000) % 60, 2) + "." + pad(ms % 1000, 3);
   }
-  function zone() {
-    var m = -new Date().getTimezoneOffset();
+  function zone(t) {
+    var m = -new Date(t * 1000).getTimezoneOffset();
     return "UTC" + (m < 0 ? "-" : "+") + pad(Math.floor(Math.abs(m) / 60), 2) + ":" + pad(Math.abs(m) % 60, 2);
   }
   function text(v) { return v == null ? "" : String(v); }
@@ -429,8 +445,10 @@ var ReviewCore = (function () {
       var start = S.carAt(entry, l.t - l.ms / 1000), end = S.carAt(entry, l.t);
       var pit = !!(start && end && typeof start.pit_stops === "number" && typeof end.pit_stops === "number" &&
                    end.pit_stops > start.pit_stops);
-      var tr = el("tr", l.ms === best ? "best" : "");
-      tr.append(el("td", "num", text(l.lap)), el("td", "num", lapTime(l.ms)), el("td", "", text(l.driver)),
+      var tr = el("tr", l.valid === true && l.ms === best ? "best" : l.valid === false ? "invalid" : "");
+      var time = el("td", "num", lapTime(l.ms));
+      if (l.valid === false) time.prepend(el("span", "pill bad", "invalid"));
+      tr.append(el("td", "num", text(l.lap)), time, el("td", "", text(l.driver)),
                 el("td", "mono", text(start && start.compound)), el("td", "", pit ? "Pit stop" : ""));
       body.append(tr);
     });
@@ -460,11 +478,11 @@ var ReviewCore = (function () {
       entries.sort(function (a, b) { return (a in place ? place[a] : 1e9) - (b in place ? place[b] : 1e9) || (a < b ? -1 : 1); });
       entries.forEach(function (entry) {
         var laps = cars[entry].slice().sort(function (a, b) { return a.t - b.t; }), drivers = [];
-        var best = Math.min.apply(null, laps.map(function (l) { return l.ms; }));
+        var best = ReviewCore.bestLap(laps);
         laps.forEach(function (l) { if (l.driver != null && drivers.indexOf(String(l.driver)) < 0) drivers.push(String(l.driver)); });
         var det = el("details"), sum = el("summary");
         sum.append(el("b", "", entry), document.createTextNode("  " + drivers.join(", ") + "  ·  " + laps.length +
-          (laps.length === 1 ? " timed lap" : " timed laps") + "  ·  best " + lapTime(best)));
+          (laps.length === 1 ? " timed lap" : " timed laps") + (best === null ? "" : "  ·  best " + lapTime(best))));
         det.append(sum, lapTable(entry, laps, best));
         box.append(det);
       });
@@ -520,7 +538,7 @@ var ReviewCore = (function () {
     }
     try {
       data = await ReviewCore.unpack($("data").textContent);
-      S = new ReviewCore.Samples(data.samples);
+      S = new ReviewCore.Samples(data.samples, data.race_starts);
     } catch (e) {
       $("status").textContent = "The file is damaged and cannot be read.";
       $("status").className = "err";
@@ -530,7 +548,7 @@ var ReviewCore = (function () {
     var about = [];
     if (data.league && data.title) about.push(String(data.league));
     if (S.n) about.push(day(S.t[0]) + ", " + clock(S.t[0]) + " to " + clock(S.t[S.n - 1]));
-    about.push("times in your local time, " + zone());
+    about.push("times in your local time" + (S.n ? ", " + zone(S.t[0]) : ""));
     about.push("recording " + data.recording);
     $("about").textContent = about.join("  ·  ");
     var slider = $("slider");

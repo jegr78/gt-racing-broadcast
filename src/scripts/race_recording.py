@@ -217,6 +217,19 @@ class Store:
                                    [(lap["t"], json.dumps(lap)) for lap in laps])
             self._conn.commit()
 
+    def add_race_start(self, t):
+        """Note that a race began at wall time `t`: its start or a race reset."""
+        with self._lock:
+            row = self._conn.execute("SELECT value FROM meta WHERE key='race_starts'").fetchone()
+            try:
+                starts = json.loads(row[0]) if row else []
+            except ValueError:
+                starts = []
+            starts = (starts if isinstance(starts, list) else []) + [t]
+            self._conn.execute("INSERT OR REPLACE INTO meta (key, value) VALUES ('race_starts',?)",
+                               (json.dumps(starts),))
+            self._conn.commit()
+
     def set_meta(self, key, value):
         with self._lock:
             self._conn.execute("INSERT OR REPLACE INTO meta (key, value) VALUES (?,?)",
@@ -390,6 +403,7 @@ class Recorder:
         race's crash numbers never reopen."""
         with self._lock:
             self.generation += 1
+            self._writer.put(lambda s: s.add_race_start(now))
             for eid in self._silent.values():
                 self._update(self._events[eid], {"reset_at": now})
             self._silent.clear()
@@ -411,6 +425,7 @@ class Recorder:
             if state in COUNTING_STATES and not self._auto_done:
                 self._auto_done = True
                 self._meta("auto_started", "1")
+                self._writer.put(lambda s: s.add_race_start(now_wall))
                 if not self._running:
                     self._begin("auto", now_wall)
             final = (state == "finished" and self._last_state not in (None, "finished")
