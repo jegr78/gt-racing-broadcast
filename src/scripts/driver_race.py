@@ -1334,7 +1334,7 @@ class Service:
             raise KeyError(event_id)
         if decision == "dismiss":
             ev = rec.event(event_id)
-            if ev is not None and ev.get("hand") and ev.get("state") == "confirmed":
+            if ev is not None and ev.get("state") == "confirmed":     # it would let a stopped estimate go
                 with self._lock:
                     why = self._current().thaw_refusal(ev.get("entry"))
                 if why:
@@ -1381,7 +1381,7 @@ class Service:
                 event = rec.record_dc(who, entry, row["driver"], self._wall() - seconds, sending=sending)["id"]
             race.dc_estimate(entry, now - seconds, now)
             self._log(who, "dc_hand", entry=entry, seconds=seconds, event=event)
-        return self.standings()
+        return {**self.standings(), "dc_event": event}
 
     def _audit(self, who, action, **fields):
         with self._lock:

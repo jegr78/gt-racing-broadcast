@@ -1568,6 +1568,23 @@ def t_a_hand_dc_under_a_red_flag_records_the_dc_and_moves_no_car():
     assert (ev["id"], ev["state"], ev["hand"]) == (sid, "confirmed", True), ev
 
 
+def t_a_confirmed_dc_whose_estimate_was_stopped_is_not_dismissed_behind_a_retired_reference():
+    svc, wall, _d = _recording_service()
+    svc.set_settings({"formation": False})
+    svc.recording_start("pit")
+    _two_cars(svc, wall, 1010.0)
+    _two_cars(svc, wall, 1010.0 + dr.race_distance.NO_DATA_S + 1, quiet_b=True)
+    svc.tick()
+    sid = next(e["id"] for e in svc.recording_status()["events"] if e["entry"] == "B")
+    svc.recording_decide("rc:Cy", sid, "confirm")
+    svc.estimate("rc:Cy", "B", "C", 2.0)
+    _two_cars(svc, wall, wall[0] + 5, quiet_b=True)
+    st = svc.hand_dc("rc:Anna", "B", 0)
+    assert st["dc_event"] is None and _row_of(st["entries"], "B")["estimate"]["frozen"], "only the estimate stops"
+    svc.retire("rc", "C", True)
+    assert _refusal(lambda: svc.recording_decide("rc:Bo", sid, "dismiss")) == "no estimate for or behind a retired car"
+
+
 def t_a_hand_dc_behind_a_reference_retired_since_is_not_withdrawn():
     svc, wall, _d = _recording_service()
     sid = _estimated_b(svc, wall)

@@ -1167,7 +1167,8 @@ The relay records the live race for Race Control to review after the fact.
   finished car and after the [end under the red flag](#red-flag-rejoin-and-corrections).
   The row reads **DC**, the car leaves the track map and has no gap; the car behind it
   measures its interval to the car ahead. An estimated car's distance stops where the
-  estimate had it at that time, at the earliest where the estimate began; the estimate stays
+  estimate showed it at that time, at the earliest where the estimate began or a red flag
+  or restart point last put it; the estimate stays
   until the DC is withdrawn. Under a red flag the DC moves no car: its frozen distance and
   its restart row stay, and Race Control sorts the restart order by hand.
   A car that still sends keeps its own label until its data stops, and its DC ends when
@@ -1178,9 +1179,11 @@ The relay records the live race for Race Control to review after the fact.
   whose estimate follows a car that retired since. The league result lists
   it as a disconnect recorded by Race Control, without the name. The DC survives a relay
   restart, the frozen distance of an estimated car does not. After a restart the car reads
-  DC without that distance, and Race Control has to enter it again: set the estimate once
-  more, then press Record DC. On a car whose DC is already confirmed that only stops the
-  estimate and records no second event.
+  DC without that distance, and Race Control has to enter it again. Set the estimate once
+  more and place the car with the estimate's own seconds, then press Record DC with "now".
+  An offset reaches no further back than the new estimate. On a car whose DC is already
+  confirmed Record DC only stops the estimate, records no second event and says
+  "Estimate stopped".
 - **Show standings** opens the frozen standings page for a moment: 5, 10, 15, 20 or 30
   seconds before the event's last packet (default 10). Its slider covers the whole
   recording, and it follows a recording that still runs. It opens through the console,

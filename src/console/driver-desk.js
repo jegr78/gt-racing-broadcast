@@ -1181,7 +1181,10 @@
     var dcWhen = el("select", {"aria-label": "When the car disconnected"},
                     [opt("0", "now", true)].concat(OFFSETS.map(function (n) { return opt(String(n), n + " s ago"); })));
     var dcOn = button("Record DC", "alarm", "dc-hand", function () {
-      act("/drivers/race/dc", {entry: dcEntry.value, seconds: parseInt(dcWhen.value, 10)}, "DC recorded: " + dcEntry.value);
+      var entry = dcEntry.value;
+      act("/drivers/race/dc", {entry: entry, seconds: parseInt(dcWhen.value, 10)}, function (d) {
+        return (d.race.dc_event == null ? "Estimate stopped: " : "DC recorded: ") + entry;
+      });
     });
     // Shown names: one override per entry and registered driver ("" = no sender).
     var nameSrc = {race: [], ready: [], overrides: []};

@@ -3662,6 +3662,7 @@ def t_both_desks_record_and_withdraw_a_hand_dc_with_their_identity():
             assert post(rc + "dc", "dave", **bad)[0] == 400, bad
         st, body = post(rc + "dc", "dave", entry="B", seconds=5)
         assert st == 200 and next(r for r in body["race"]["entries"] if r["entry"] == "B"), (st, body)
+        assert isinstance(body["race"]["dc_event"], int), f"the desk tells a recorded DC from a stopped estimate: {body}"
         last = _audit_of(srv)[-1]
         assert (last["action"], last["who"], last["entry"], last["seconds"]) == \
             ("dc_hand", "race_control:dave", "B", 5.0), last

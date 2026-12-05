@@ -1057,7 +1057,9 @@ def t_race_control_records_a_hand_dc_and_withdraws_it_in_the_events():
     assert got == [True, False, False, False, False, False], f"only an open hand DC can be withdrawn: {got}"
     src = _src("console", "driver-desk.js")
     assert re.search(r'button\("Record DC", "alarm", "dc-hand"', src), "recording a DC takes an armed confirm"
-    assert '"/drivers/race/dc", {entry: dcEntry.value, seconds: parseInt(dcWhen.value, 10)}' in src, \
+    assert re.search(r'd\.race\.dc_event == null \? "Estimate stopped: " : "DC recorded: "', src), \
+        "a DC already confirmed only stops the estimate, and the desk says so"
+    assert '"/drivers/race/dc", {entry: entry, seconds: parseInt(dcWhen.value, 10)}' in src, \
         "it sends the car and how many seconds ago"
     assert '[opt("0", "now", true)].concat(OFFSETS.map(' in src, "now or the event list's offsets earlier"
     assert 'r.withdraw.hidden = !handOpen(ev);' in src and \

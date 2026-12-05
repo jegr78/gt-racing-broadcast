@@ -153,6 +153,7 @@ BOX_LATERAL_M = 12.0
 BOX_HOLD_S = 1.5
 BOX_LEAVE_MPS = 2.0
 HISTORY_S = 900.0
+TRAIL_S = 180.0             # how far back an estimate keeps what it showed, for a DC dated back
 MAX_HISTORY = 12000         # samples per entry, a hard cap next to HISTORY_S
 COARSE_STEP_S = 1.0         # history older than the fine one keeps one point per second
 MAX_COARSE = 86400          # 24 hours of coarse history per entry
@@ -757,7 +758,6 @@ class Race:
             est = self._est.get(ent.entry)
             if est is not None and est["on"] and ent.finished_at is None:
                 ent.frozen, ent.waiting = est["held"] - ent.adjust, True
-                est.pop("pre_dc", None)            # the frozen grid row is what a withdrawn DC shows
             elif ent.distance is not None and ent.finished_at is None:
                 ent.frozen, ent.waiting = ent.distance, True
             if ent.frozen is not None:
@@ -765,6 +765,8 @@ class Race:
             car = self._cars.get(ent.active)
             if car is not None:
                 car.counting = False
+        for entry in self._est:
+            self._rebase_estimate(entry)
         for car in self._cars.values():
             if car.conn not in boxed:
                 car.restart_ready, car.retired_exit = False, None
@@ -924,7 +926,7 @@ class Race:
             ent.frozen = d
             if self._estimated(ent):
                 self._est[n]["held"] = d + ent.adjust
-                self._est[n].pop("pre_dc", None)
+                self._rebase_estimate(n)
             else:
                 ent.distance = d
 
@@ -1338,8 +1340,9 @@ class Race:
             raise ValueError("that car is disconnected: withdraw its DC first")
 
     def dc_estimate(self, entry, at, now):
-        """Stop the estimate of the disconnected `entry` where it had the car at time `at`,
-        never below where the estimate took over; under a red flag where it holds. One still
+        """Stop the estimate of the disconnected `entry` where it showed the car at time
+        `at`, at the earliest where it took over or a red flag or restart point last put
+        it, with the reference's corrections as they are now; under a red flag where it holds. One still
         waiting for the car to go quiet stays off. False without an estimate."""
         self._advance(now)
         est = self._est.get(entry)
@@ -1347,14 +1350,18 @@ class Race:
             return False
         if est["on"]:
             est["pre_dc"] = est["held"]                # a DC leaves the lag alone
-        start = est.get("start")
-        ref = self._entries.get(est["ref"])
-        if est["on"] and start is not None and ref is not None and at < now and self._red is None:
-            d = self._distance_at(ref, self._wall(self._racing(at) - est["seconds"]))
-            mid = self._distance_at(ref, at)
-            if d is not None and est["ahead"]:
-                d = None if mid is None else 2 * mid - d
-            est["held"] = start[1] if d is None else max(d + ref.adjust, start[1])
+        trail, ref = est.get("trail"), self._entries.get(est["ref"])
+        if est["on"] and trail and at < now and self._red is None:
+            i = max(0, bisect.bisect_right([p[0] for p in trail], at) - 1)
+            _t, raw, follow = trail[i]
+            if follow and ref is not None:              # after a following note: the reference's history
+                d = self._distance_at(ref, self._wall(self._racing(at) - est["seconds"]))
+                mid = self._distance_at(ref, at)
+                if d is not None and est["ahead"]:
+                    d = None if mid is None else 2 * mid - d
+                if d is not None:
+                    raw = max(d, raw)
+            est["held"] = raw + self._ref_adjust(est)
         est["dc"] = True
         return True
 
@@ -1375,6 +1382,28 @@ class Race:
             return "no estimate for or behind a retired car"
         return None
 
+    def _ref_adjust(self, est):
+        ref = self._entries.get(est["ref"])
+        return ref.adjust if ref is not None else 0.0
+
+    def _keep_trail(self, est, now, follow):
+        """Note what the estimate shows now, less the reference's corrections, and whether
+        it follows the reference's history, for TRAIL_S."""
+        raw = est["held"] - self._ref_adjust(est)
+        trail = est.setdefault("trail", [])
+        if not trail or trail[-1][1:] != (raw, follow):
+            trail.append((now, raw, follow))
+        while len(trail) > 1 and trail[1][0] <= now - TRAIL_S:
+            trail.pop(0)
+
+    def _rebase_estimate(self, entry):
+        """A red flag or restart point put the estimate of `entry` anew: a DC dated earlier
+        stops it where it shows now, and a withdrawal no longer restores the old distance."""
+        est = self._est[entry]
+        est.pop("pre_dc", None)
+        if est["held"] is not None:
+            est["trail"] = [(-math.inf, est["held"] - self._ref_adjust(est), False)]
+
     def _dc_stopped(self, ent):
         """An estimated car whose DC stopped its estimate."""
         return self._estimated(ent) and bool(self._est[ent.entry].get("dc"))
@@ -1389,6 +1418,7 @@ class Race:
         flag, after the flag and while the reference is quiet or waiting to restart."""
         for entry, est in list(self._est.items()):
             ent, ref = self._entries.get(entry), self._entries.get(est["ref"])
+            follow = False
             if ent is not None and est["held"] is not None and not self._quiet(ent, now):
                 del self._est[entry]                   # its data returned, on any connection
                 self._ended_est.append(entry)
@@ -1410,9 +1440,10 @@ class Race:
                     d = 2 * ref.distance - d
                 if d is not None:
                     est["held"], est["lag"] = d + ref.adjust, lag
-            if est["held"] is not None:
-                est.setdefault("start", (now, est["held"]))   # the earliest a DC can stop it
+                    follow = True
             est["on"] = est["held"] is not None
+            if est["on"]:
+                self._keep_trail(est, now, follow)
 
     def override_change(self, entry, conn, now):
         """Make `conn` the team's active connection now, from the current distance; False
