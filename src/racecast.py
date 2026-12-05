@@ -7991,8 +7991,10 @@ def _event_stop_review():
         if not path or not os.path.isfile(path):
             return
         try:   # the laps still waiting for GT7's verdict, so the review has every lap
-            _relay_post_json(f"http://127.0.0.1:{_relay_port()}/drivers/race/recording",
-                             {"action": "flush"}, timeout=10)
+            reply = _relay_post_json(f"http://127.0.0.1:{_relay_port()}/drivers/race/recording",
+                                     {"action": "flush"}, timeout=10)
+            if not reply.get("ok"):
+                print(f"race review: the last laps may be missing ({reply.get('error') or 'flush refused'}).")
         except Exception:  # noqa: BLE001  no relay: the recording is complete as it is
             pass
         r = race_review_make_data()

@@ -321,7 +321,10 @@ class Writer:
             return False
 
     def flush(self, timeout=5.0):
-        """Wait until queued jobs are done; True when they finished in time."""
+        """Wait until queued jobs are done; True when they finished in time. A stopped
+        writer finishes nothing: False at once."""
+        if self._stopping.is_set() or not self._thread.is_alive():
+            return False
         done = threading.Event()
         threading.Thread(target=lambda: (self._q.join(), done.set()), daemon=True).start()
         return done.wait(timeout)
@@ -651,10 +654,10 @@ class Recorder:
 
     def add_laps(self, laps):
         """Keep timed laps {entry, driver, ms, lap, t} (`t` in wall time), also while the
-        recording is stopped: a lap is timed only in a counting race."""
+        recording is stopped: a lap is timed only in a counting race. False when the
+        writer dropped them."""
         laps = [dict(lap) for lap in laps]
-        if laps:
-            self._writer.put(lambda s: s.add_laps(laps))
+        return not laps or self._writer.put(lambda s: s.add_laps(laps))
 
     def store_result(self, doc):
         """Keep a finished race's league result {ref, race, finished_at, body}; False

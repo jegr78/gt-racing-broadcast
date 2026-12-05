@@ -1194,6 +1194,55 @@ def t_recording_flush_writes_every_held_lap_now():
     assert [x["ms"] for x in laps] == [61234], f"the flush writes the held lap without its verdict: {laps}"
 
 
+def t_laps_taken_before_a_new_event_reach_their_own_recording():
+    svc, wall, _d = _recording_service()
+    old = svc._recorder()._store.path
+    held = [[{"entry": "A", "driver": "Max", "ms": 61234, "lap": 3, "t": 990.0}]]
+    svc._current().take_laps = lambda now=None: held.pop() if held else []
+    observe = svc._observe
+
+    def late(*a, **kw):
+        svc.new_event()                    # lands between the take and the write
+        return observe(*a, **kw)
+    svc._observe = late
+    svc.tick()
+    svc._observe = observe
+    assert [x["ms"] for x in dr.race_recording.read_recording(old)["laps"]] == [61234], \
+        "the laps of the old event's tick stay with its recording"
+    _flush(svc)
+    assert dr.race_recording.read_recording(svc._recorder()._store.path)["laps"] == [], "and never reach the new one"
+
+
+def t_recording_flush_reports_what_it_could_not_write():
+    svc, _wall, _d = _recording_service()
+    assert svc.recording_flush() == {"ok": True}, "a flush that went through"
+    rec = svc._recorder()
+    lap = {"entry": "A", "driver": "Max", "ms": 61234, "lap": 3, "t": 990.0}
+    svc._current().take_laps = lambda now=None: [dict(lap)]
+    put, rec._writer.put = rec._writer.put, lambda fn: False
+    got = svc.recording_flush()
+    assert got["ok"] is False and "dropped" in got["error"], f"a dropped lap is no success: {got}"
+    rec._writer.put = put
+    flush, rec._writer.flush = rec._writer.flush, lambda timeout=5.0: False
+    got = svc.recording_flush()
+    assert got["ok"] is False and "in time" in got["error"], f"a flush that timed out says so: {got}"
+    rec._writer.flush = flush
+    rec._writer.stop()
+    assert svc.recording_flush()["ok"] is False, "a stopped writer is no success"
+
+
+def t_a_new_event_survives_a_recorder_that_cannot_take_the_old_laps():
+    svc, _wall, _d = _recording_service()
+    rec = svc._recorder()
+    svc._current().take_laps = lambda now=None: [{"entry": "A", "driver": "Max", "ms": 1, "lap": 1, "t": 990.0}]
+
+    def broken(_laps):
+        raise RuntimeError("disk gone")
+    rec.add_laps = broken
+    svc.new_event()
+    assert svc._rec is not rec, "the new event went through"
+
+
 def t_tick_records_in_race_mode_only():
     mode = ["race"]
     svc, wall, _d = _recording_service(enabled=lambda: mode[0] == "race")

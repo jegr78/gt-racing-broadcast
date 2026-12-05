@@ -2864,6 +2864,18 @@ def t_recording_flush_is_tailnet_only():
         srv.shutdown()
 
 
+def t_recording_flush_answers_the_real_result():
+    import json as _json
+    hdr = {"Content-Type": "application/json"}
+    srv, port, _p, _hub = _serve(recording_dir=tempfile.mkdtemp())
+    try:
+        srv.race_svc.recording_flush = lambda: {"ok": False, "error": "the recording did not finish writing in time"}
+        st, text, _h = _req(port, "/drivers/race/recording", _json.dumps({"action": "flush"}).encode(), hdr)
+        assert st == 200 and _json.loads(text) == {"ok": False, "error": "the recording did not finish writing in time"}, (st, text)
+    finally:
+        srv.shutdown()
+
+
 def t_recording_routes_answer_503_without_a_recording_dir():
     srv, port, _p, _hub = _serve()
     try:

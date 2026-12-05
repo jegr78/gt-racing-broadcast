@@ -1364,6 +1364,23 @@ def t_a_race_start_press_is_its_races_only_mark():
         assert starts == [8.0, 900.0], f"one mark per race, the press or else its first counting lap: {starts}"
 
 
+def t_a_stopped_writer_answers_a_flush_at_once():
+    import threading
+    import time
+    with tempfile.TemporaryDirectory() as d:
+        store = rr.Store(os.path.join(d, "r.sqlite"))
+        w = rr.Writer(store)
+        try:
+            assert w.flush() is True
+            w.stop()
+            before, t0 = threading.active_count(), time.monotonic()
+            assert w.flush() is False, "a stopped writer never finishes a flush"
+            assert time.monotonic() - t0 < 0.5 and threading.active_count() <= before, \
+                "the flush answers at once and leaves no thread behind"
+        finally:
+            store.close()
+
+
 def t_an_old_recording_without_a_laps_table_reads_with_laps_none():
     import sqlite3
     with tempfile.TemporaryDirectory() as d:

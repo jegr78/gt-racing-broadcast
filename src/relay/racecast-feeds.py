@@ -13340,8 +13340,7 @@ def make_handler(relay, panel_path=None, hud_source=None, hud_path=None, assets_
                         # Event stop writes the held laps before its race review; never a desk.
                         if who != "tailnet":
                             return self._send({"ok": False, "error": "event stop only"}, 403)
-                        svc.recording_flush()
-                        return self._send({"ok": True})
+                        return self._send(svc.recording_flush())   # {ok, error?}: event stop reads it
                     if action not in ("start", "stop"):
                         return self._send({"ok": False, "error": "action must be start or stop"}, 400)
                     out = svc.recording_start(who) if action == "start" else svc.recording_stop(who)

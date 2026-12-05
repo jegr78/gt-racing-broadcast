@@ -7437,6 +7437,14 @@ def t_event_stop_writes_the_held_laps_before_the_race_review():
             data = race_review.unpack(page.split('type="application/octet-stream">')[1].split("<")[0])
             assert [x["ms"] for x in data["laps"]] == [90000], f"the held lap is in the review: {data['laps']}"
 
+            m._relay_post_json = lambda *_a, **_k: {"ok": False, "error": "the recording dropped the held laps"}
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                m._event_stop_review()
+            out = buf.getvalue()
+            assert "the last laps may be missing (the recording dropped the held laps)" in out, out
+            assert "Race review written" in out, "a failed flush only says so, the review is still made"
+
             def down(url, payload, timeout=3):
                 raise OSError("relay down")
             m._relay_post_json = down
