@@ -1139,11 +1139,28 @@ def t_tick_records_each_timed_lap_in_wall_time():
                      trace_for=lambda i: TRACE, multi_lobby=lambda: False, clock=lambda: 50.0,
                      wall=lambda: 1000.0, recording_dir=d)
     svc.open_recording()
-    svc._current().take_laps = lambda: [{"entry": "A", "driver": "Max", "ms": 61234, "lap": 3, "t": 40.0}]
+    svc._current().take_laps = lambda now=None: [{"entry": "A", "driver": "Max", "ms": 61234, "lap": 3, "t": 40.0}]
     svc.tick()
     _flush(svc)
     laps = dr.race_recording.read_recording(svc._recorder()._store.path)["laps"]
     assert laps == [{"entry": "A", "driver": "Max", "ms": 61234, "lap": 3, "t": 990.0}], laps
+
+
+def t_laps_of_a_race_that_is_rebuilt_still_reach_the_recording():
+    d = tempfile.mkdtemp()
+    pick = [{"id": "good"}]
+    svc = dr.Service(os.path.join(d, "driver-race.json"), pick=lambda: pick[0],
+                     trace_for=lambda i: TRACE, multi_lobby=lambda: False, clock=lambda: 50.0,
+                     wall=lambda: 1000.0, recording_dir=d)
+    svc.open_recording()
+    old = svc._current()
+    old.take_laps = lambda now=None: [{"entry": "A", "driver": "Max", "ms": 61234, "lap": 3, "t": 40.0}]
+    pick[0] = {"id": "other"}
+    svc.tick()
+    _flush(svc)
+    assert svc._current() is not old, "the pick change rebuilt the race"
+    laps = dr.race_recording.read_recording(svc._recorder()._store.path)["laps"]
+    assert [x["ms"] for x in laps] == [61234], f"the old race's laps are drained before it is replaced: {laps}"
 
 
 def t_tick_records_in_race_mode_only():

@@ -1288,12 +1288,19 @@ class Race:
             self._pauses.append((self._stopped, t))
         self._stopped = None
 
-    def take_laps(self):
-        """The laps timed since the last call: {entry, driver, ms, lap, t}, `t` the race
-        clock at the line."""
-        laps = list(self._lap_times)
+    def take_laps(self, now=None):
+        """The timed laps not handed out yet: {entry, driver, ms, lap, t, valid?}, `t` the
+        race clock at the line. `valid` is True once GT7 took the lap as best lap, False
+        when GT7 kept a slower best lap or none, absent for a slower lap. A lap waits for
+        that verdict until LAP_TIME_WAIT_S after its line has passed at `now`; without
+        `now` every lap is handed out."""
+        laps, keep = [], []
+        for lap in self._lap_times:
+            ready = now is None or "valid" in lap or now - lap["t"] > LAP_TIME_WAIT_S + 1
+            (laps if ready else keep).append(lap)
         self._lap_times.clear()
-        return laps
+        self._lap_times.extend(keep)
+        return [dict(lap) for lap in laps]
 
     def take_used_rejoins(self):
         """The entries whose rejoin mark was consumed since the last call."""
@@ -2219,9 +2226,11 @@ class Race:
             if car.lap_ok:
                 ent.stint_laps += 1               # a lap counted from its own line
             if car.lap_ok and car.line_t is not None:
+                self._lap_unmatched(car, best_ms)
                 car.pending = [t - car.line_t, t, None]
             car.line_t, car.lap_ok = t, True
         if car.pending is not None and t - car.pending[1] > LAP_TIME_WAIT_S:
+            self._lap_unmatched(car, best_ms)
             car.pending = None
         if car.pending is None:
             return
@@ -2235,12 +2244,15 @@ class Race:
                 return
             ent.last_lap_ms = car.pending[2] = last_ms
             laps = self._ranked_laps(ent)
-            self._lap_times.append({"entry": ent.entry, "driver": self._driver(ent.entry, car.name),
-                                "ms": last_ms, "lap": None if laps is None else max(0, laps),
-                                "t": car.pending[1]})
+            timed = {"entry": ent.entry, "driver": self._driver(ent.entry, car.name),
+                     "ms": last_ms, "lap": None if laps is None else max(0, laps), "t": car.pending[1]}
+            self._lap_times.append(timed)
+            car.pending.append(timed)
         # GT7 keeps only a valid lap as best lap, so an invalid one never matches.
         if best_ms != car.pending[2]:
             return
+        if len(car.pending) > 3:
+            car.pending[3]["valid"] = True
         last_ms, car.pending = car.pending[2], None
         lap = {"entry": ent.entry, "driver": car.name, "ms": last_ms}
         ent.counted.append(dict(lap))
@@ -2249,6 +2261,15 @@ class Race:
         cls = self._classes.get(ent.entry, "")
         if cls not in self.fastest_by_class or last_ms < self.fastest_by_class[cls]["ms"]:
             self.fastest_by_class[cls] = lap
+
+    @staticmethod
+    def _lap_unmatched(car, best_ms):
+        """The timed lap of `car` that GT7 did not take as best lap: invalid when GT7 kept
+        a slower best lap or has none."""
+        if car.pending is None or len(car.pending) < 4 or "valid" in car.pending[3]:
+            return
+        if type(best_ms) is int and (best_ms <= 0 or car.pending[3]["ms"] < best_ms):
+            car.pending[3]["valid"] = False
 
     def best_laps(self):
         """{entry: ms} of each entry's fastest lap that counted for the fastest lap."""

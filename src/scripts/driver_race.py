@@ -730,6 +730,7 @@ class Service:
         self._rec_failing = False
         self._rec_allowed = False   # set by open_recording()
         self._race = None
+        self._orphan_laps = []
         self._race_pick = object()
         self._line_tried = None
         self._stints = None         # endurance: the Schedule's stint rows, one lobby each
@@ -789,11 +790,17 @@ class Service:
         pick = self._pick()
         pick_id = pick["id"] if pick else None
         if self._race is None or pick_id != self._race_pick:
-            self._race = self._build(pick_id)
+            self._replace_race(pick_id)
         elif pick_id and self._race.length is None \
                 and self._clock() - self._line_tried >= LINE_RETRY_S:
-            self._race = self._build(pick_id)     # the line may have been downloaded since
+            self._replace_race(pick_id)           # the line may have been downloaded since
         return self._race
+
+    def _replace_race(self, pick_id):
+        """A new race; the old one's timed laps still go to the recording."""
+        if self._race is not None:
+            self._orphan_laps.extend(self._race.take_laps())
+        self._race = self._build(pick_id)
 
     def _build(self, pick_id):
         s = read_settings(self._path)
@@ -1197,7 +1204,9 @@ class Service:
             recording = self._recording_dir and self._enabled()
             standings = self._current().standings(self._clock()) if recording else None
             offset = self._wall() - self._clock()
-            laps = [dict(lap, t=round(lap["t"] + offset, 3)) for lap in self._current().take_laps()]
+            race = self._current()
+            laps, self._orphan_laps = self._orphan_laps + race.take_laps(self._clock()), []
+            laps = [dict(lap, t=round(lap["t"] + offset, 3)) for lap in laps]
             rec = self._rec
             generation = rec.generation if rec is not None else None
             epoch = self._event_epoch
@@ -2392,7 +2401,7 @@ class Service:
                 atomic_replace.retry_windows_file_operation(lambda: os.remove(self._fastest_path()))
             except FileNotFoundError:
                 pass  # no fastest lap recorded
-            self._race = self._build(self._pick()["id"] if self._pick() else None)
+            self._replace_race(self._pick()["id"] if self._pick() else None)
             # Under the lock, so a tick reads the new race and the new generation together.
             rec = self._rec
             if rec is not None:
