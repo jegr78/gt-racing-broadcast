@@ -386,8 +386,8 @@ connection line sits under **Troubleshoot**. In short:
   held it keeps the restart mode Race Control chose. Pressed after the first box exit of
   a restart, any of them asks **New crash** or **Same restart again** below the red
   flag row, and a banner with **Open Race** stays up until someone answers.
-- from RED FLAG until the live gaps return, the restart panel: the restart point, the restart order with
-  each car's data and **Swap**
+- from RED FLAG until the live gaps return, the restart panel: the restart point, the restart
+  stint, the restart order with each car's data and **Swap**
   ([Driver telemetry](Driver-Telemetry#red-flag-rejoin-and-corrections))
 - while the race waits for its start, the **Starting grid** box with the grid order
   and each car's qualifying time, see

@@ -398,7 +398,7 @@ def t_driver_telemetry_controls_for_directors_and_race_control():
 
 
 def t_race_control_reaches_the_restart_routes_and_nothing_else_new():
-    for x in ("red-flag-answer", "restart-point", "restart-order", "go-time", "go-start", "go-given"):
+    for x in ("red-flag-answer", "restart-point", "restart-order", "restart-stint", "go-time", "go-start", "go-given"):
         path = ["drivers", "race", x]
         assert cp.decide({"race_control"}, ["race-control"] + path, "POST") == cp.ALLOW, x
         assert cp.decide({"director"}, path, "POST") == cp.ALLOW, x
@@ -406,7 +406,7 @@ def t_race_control_reaches_the_restart_routes_and_nothing_else_new():
         assert cp.decide({"commentator"}, ["race-control"] + path, "POST") == cp.FORBIDDEN, x
         assert cp.decide({"race_control"}, ["race-control"] + path, "GET") == cp.NOT_FOUND, x
     assert cp._DRIVER_DESK_POST == _DESK_POST_BEFORE | {
-        ("race", x) for x in ("red-flag-answer", "restart-point", "restart-order",
+        ("race", x) for x in ("red-flag-answer", "restart-point", "restart-order", "restart-stint",
                               "go-time", "go-start", "go-given")}, \
         "no other new desk route"
     for path in (["drivers", "race", "reset"], ["drivers", "race", "new-event"], ["drivers", "data"]):
@@ -1015,6 +1015,24 @@ def t_the_restart_panel_shows_under_the_flag_and_through_the_hold():
         src = fh.read().split("function renderRestart(r) {", 1)[1].split("\n    }\n", 1)[0]
     assert "restartBox.hidden = !show.panel;" in src and "var open = show.swap;" in src \
         and "swapRow.hidden = !open;" in src, "the panel and its swap controls follow restartShown"
+
+
+def t_the_restart_stint_choice_names_both_stints_and_closes_at_the_first_box_exit():
+    cases = [{"stint": 2, "next": False, "next_ok": True, "fixed": False},
+             {"stint": 2, "next": True, "next_ok": True, "fixed": True},
+             {"stint": 3, "next": False, "next_ok": False, "fixed": False},
+             None]
+    got = _desk_fn("stintChoice", "[" + ",".join("stintChoice(" + json.dumps(c) + ")" for c in cases) + "]")
+    if got is None:
+        return
+    items = [["same", "Restart in stint 2"], ["next", "Restart in stint 3"]]
+    assert got == [{"items": items, "value": "same", "open": True}, {"items": items, "value": "next", "open": False},
+                   None, None], f"no choice in the last stint or a solo race, fixed once a car left its box: {got}"
+    with open(os.path.join(ROOT, "src", "console", "driver-desk.js"), encoding="utf-8") as fh:
+        src = fh.read()
+    assert re.search(r'"/drivers/race/restart-stint", \{next: next, crash: restartNow\.crash\}', src), \
+        "the choice names the crash the desk shows"
+    assert re.search(r'restart_stint: "', src), "the last change names the restart stint"
 
 
 def t_the_restart_point_says_which_moment_holds():

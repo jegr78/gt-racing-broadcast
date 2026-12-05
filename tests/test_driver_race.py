@@ -2839,7 +2839,7 @@ def t_qualifying_has_no_race_state_and_never_starts_the_race():
 OFFSET = 500.0   # the race clock runs this far behind the wall
 
 
-def _crash_service(d=None, offset=OFFSET, wall=None, trace=lambda _i: TRACE, pick=None):
+def _crash_service(d=None, offset=OFFSET, wall=None, trace=lambda _i: TRACE, pick=None, multi=False):
     """A recorded race whose own clock runs `offset` seconds behind the wall."""
     d = d or tempfile.mkdtemp()
     wall = wall if wall is not None else [1000.0]
@@ -2847,9 +2847,11 @@ def _crash_service(d=None, offset=OFFSET, wall=None, trace=lambda _i: TRACE, pic
     path = os.path.join(d, "driver-race.json")
     if not os.path.exists(path):
         dr.write_settings(path, {"formation": False})
-    svc = dr.Service(path, pick=lambda: pick[0], trace_for=trace, multi_lobby=lambda: False,
+    svc = dr.Service(path, pick=lambda: pick[0], trace_for=trace, multi_lobby=lambda: multi,
                      clock=lambda: wall[0] - offset, wall=lambda: wall[0], recording_dir=d)
     svc.open_recording()
+    if multi:
+        svc.set_stints(3, 3)
     return svc, wall, d
 
 
@@ -3943,6 +3945,33 @@ def t_a_rejoin_countdown_starts_at_the_leaders_box_stop_and_ends_at_the_teams_bo
                       multi_lobby=lambda: True, clock=lambda: clock[0],
                       wall=lambda: 1000.0 + clock[0])._go.rows(1000.0 + clock[0])[0]["state"] == "out", \
         "the board survives a relay restart"
+
+
+def t_race_control_restarts_in_the_next_stint_audited_and_kept_through_a_relay_restart():
+    svc, wall, d = _crash_service(multi=True)
+    cars = _three(svc)
+    _ticking(svc, wall, cars, [50] * 3, 30)
+    wall[0] += 5.0
+    assert _refusal(lambda: svc.restart_stint("rc:Anna", True, 1)) == "that crash is not the red flag on now"
+    svc.red_flag("rc:Anna")
+    for bad in ((1, 1), (None, 1), (True, None), (True, True), (True, "1")):
+        assert _refusal(lambda bad=bad: svc.restart_stint("rc:Anna", *bad)), bad
+    assert _refusal(lambda: svc.restart_stint("rc:Anna", True, 2)) == "that crash is not the red flag on now"
+    assert all(r["action"] != "restart_stint" for r in _audit(os.path.join(d, "driver-race.json"))), \
+        "a refused choice is not audited"
+    st = svc.restart_stint("rc:Anna", True, 1)
+    assert (st["restart"]["stint"], st["restart"]["next"]) == (1, True), st["restart"]
+    last = _audit(os.path.join(d, "driver-race.json"))[-1]
+    last.pop("ts")
+    assert last == {"who": "rc:Anna", "action": "restart_stint", "stint": 2, "crash": 1}, last
+    assert dr._read_json(dr._actions_path_for(os.path.join(d, "driver-race.json")))["crash"]["grid"]["next"] is True, \
+        "the choice is saved with the crash"
+    again, _w, _d = _crash_service(d=d, offset=2000.0, wall=wall, multi=True)
+    assert again.standings()["restart"]["next"] is True, "a relay restart keeps the choice"
+    again.restart_stint("director:Ben", False, 1)
+    assert _audit(os.path.join(d, "driver-race.json"))[-1]["stint"] == 1
+    assert again.standings()["restart"]["next"] is False
+
 
 if __name__ == "__main__":
     for name, fn in sorted(globals().items()):

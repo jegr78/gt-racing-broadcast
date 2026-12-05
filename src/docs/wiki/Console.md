@@ -137,7 +137,7 @@ there was none); a cover or banner the director raised stays until the director 
 The relay saves which cover and banner this desk raised, so Restart released still lowers
 and clears them after a relay restart. From RED FLAG until the
 live gaps return after Restart released, the Race area shows the restart panel first:
-the restart point, the restart order with each car's data and **Swap**
+the restart point, the restart stint, the restart order with each car's data and **Swap**
 ([Driver telemetry](Driver-Telemetry#red-flag-rejoin-and-corrections)). Every action is
 logged with the person's name.
 

@@ -370,7 +370,7 @@ def t_the_registry_has_every_party_and_its_actions():
                              "release", "retire", "rejoin", "go_time", "go_open", "go_minimize", "estimate", "add_lap", "set_time", "correction",
                              "note", "fit", "confirm_dc", "class_laps", "stint_laps", "view", "reject_driver",
                              "correct_driver", "compound", "compounds", "race_start", "approve_all",
-                             "show_standings"},
+                             "show_standings", "restart_stint"},
             "commentator": {"open", "close", "hold", "submit_link", "chat", "fit", "view"},
             "viewer": {"open", "close", "hold", "read"},
             "driver": {"open", "close", "hold", "register"},
@@ -1337,6 +1337,18 @@ def t_race_control_sets_each_stints_lap_count_on_the_desk():
     fails(lambda: role.do("stint_laps", {"laps": {"Stint 3": 5}}), "Lap count of Stint 3")
     fails(lambda: role.do("stint_laps", {"laps": {"Stint 1": 0}}), "a whole number from 1")
     fails(lambda: role.do("stint_laps", {}), "stint_laps needs args.laps")
+
+
+def t_race_control_chooses_the_restart_stint_on_the_desk():
+    role, page, _ = desk()
+    sel = _desk_change(page, '.dd select[aria-label="Restart stint"]', "/drivers/race/restart-stint",
+                       "Restart in the next stint: its drivers take over", options=["same", "next"])
+    sel.value = "same"
+    assert role.do("restart_stint", {"next": True}) == {"status": "Restart in the next stint: its drivers take over"}
+    assert sel.value == "next" and page.clicks[0] == '.navbtn[data-area="race"]', "the choice sits in the Race area"
+    assert role.do("restart_stint", {"next": True}) == {"kept": True}, \
+        "a choice the select already holds sends no change, so the step keeps it without a request"
+    fails(lambda: role.do("restart_stint", {"next": "yes"}), "restart_stint needs args.next")
 
 
 def t_the_desk_and_the_panel_open_an_area_to_show_it():

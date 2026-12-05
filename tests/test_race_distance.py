@@ -6483,6 +6483,426 @@ def t_a_team_changing_more_often_than_there_are_stints_moves_no_other_team():
     assert _row(race, "C", t)["lobby"] == 1, "a team seen late starts in its own first lobby"
 
 
+
+def _late_red_flag(next_stint, stints=3, mode="keep", lapped=False, between=None):
+    """A and B race lobby 1 of `stints`, C retired before a lobby crash. The restart lobby
+    then seats each running team's stint 2 driver with `next_stint`, else its stint 1
+    driver; B, lapped with `lapped`, leaves the box 4 s after A. `between` gets the rows
+    while A is out and B still waits."""
+    race = rd.Race(TRACE, formation=False, multi_lobby=True, finish_mode="laps")
+    race.set_stints(stints, 3)
+    a, b = Car(race, "A", "a1", L - 15, "Max"), Car(race, "B", "b1", L - 115, "Ann")
+    c = Car(race, "C", "c1", L - 215, "Cid")
+    t = _drive(race, [a, b, c], [50, 40 if lapped else 50, 50], 0.0, (L + 200) / 10 if lapped else 60)
+    race.retire("C", True, t)
+    t = _drive(race, [a, b], [50, 50], t, 5)
+    race.red_flag(t, mode)
+    if next_stint:
+        race.set_restart_stint(True)
+        cars = [Car(race, "A", "a2", 0.0, "Lea"), Car(race, "B", "b2", 0.0, "Ben")]
+    else:
+        cars = [a, b]
+    for i, car in enumerate(cars):
+        _new_lobby(car, L - 15 - 20 * i)
+    t = _drive(race, cars, [None, None], t, 3)
+    t = _out(race, cars, t, 4, cars[0])
+    if between is not None:
+        between.append(race.standings(t)["entries"])
+    t = _out(race, cars, t, 20, cars[1])
+    return race, cars, t
+
+
+def t_a_restart_in_the_next_stint_hands_each_running_team_to_its_next_driver():
+    race, _cars, t = _late_red_flag(True)
+    rows = {r["entry"]: r for r in race.standings(t)["entries"]}
+    for e, name in (("A", "Lea"), ("B", "Ben")):
+        assert rows[e]["driver"] == name and rows[e]["lobby"] == 2 and rows[e]["pit_stops"] == 1, \
+            f"{e}'s stint 2 driver took over at the restart with one pit stop: {rows[e]}"
+    assert race.standings(t)["lobby"] == 2, "the field lobby is the restart's stint"
+    assert rows["C"]["lobby"] == 1 and rows["C"]["pit_stops"] == 0, f"a retired team does not move: {rows['C']}"
+    assert race.lobbies() == {"A": 2, "B": 2, "C": 1} and race.take_lobbies_changed(), \
+        "the moved lobbies are kept for a rebuilt race"
+
+
+def t_a_restart_in_the_next_stint_counts_distance_and_gaps_like_one_in_its_own_stint():
+    for mode in ("keep", "neutralise"):
+        mid = []
+        same, _c, t = _late_red_flag(False, mode=mode, lapped=True, between=mid)
+        nxt, _c, t2 = _late_red_flag(True, mode=mode, lapped=True, between=mid)
+        assert abs(t - t2) < 1e-9
+        for a, b in zip(*mid, strict=True):
+            for k in ("distance_m", "laps", "lapped", "gap_time_s", "interval_time_s"):
+                assert a[k] == b[k], f"{mode}: while only A is out, {a['entry']}'s {k} is the same in both: {a} {b}"
+        for e in "AB":
+            a, b = _row(same, e, t), _row(nxt, e, t)
+            for k in ("distance_m", "laps", "lapped", "gap_time_s", "interval_time_s"):
+                assert a[k] == b[k], f"{mode}: {e}'s {k} counts from the same anchor in both stints: {a[k]} {b[k]}"
+            assert (a["lobby"], a["pit_stops"], b["lobby"], b["pit_stops"]) == (1, 0, 2, 1), \
+                f"{mode}: only the lobby and the change's pit stop differ: {a} {b}"
+        assert _row(nxt, "B", t)["lapped"] == 1, "B stays a lap down through the change"
+
+
+def t_a_restart_into_the_last_stint_makes_it_the_final_lobby():
+    race, cars, t = _late_red_flag(True, stints=2)
+    assert all(race._final_car(race._entries[e]) for e in "AB"), "both restart in the final lobby"
+    assert not race._final_car(race._entries["C"]), "the retired team never reaches it"
+    t = _drive(race, cars, [40, 40], t, 3.3 * L / 40)
+    st = race.standings(t)
+    assert st["state"] in ("finishing", "finished") and _row(race, "A", t)["finished"], \
+        f"the final lobby's lap count on the restart counter takes the flag: {st['state']} {_row(race, 'A', t)}"
+
+
+def t_a_restart_in_its_own_stint_needs_no_choice_and_moves_no_lobby():
+    race, _cars, t = _late_red_flag(False)
+    assert race.standings(t)["restart"]["next"] is False
+    assert race.lobbies() == {"A": 1, "B": 1, "C": 1} and race.standings(t)["lobby"] == 1
+    assert [_row(race, e, t)["pit_stops"] for e in "AB"] == [0, 0], "a restart in its stint is no pit stop"
+
+
+def _stint_refused(fn):
+    try:
+        fn()
+    except ValueError as exc:
+        return str(exc)
+    return None
+
+
+def t_the_next_stint_is_refused_in_the_last_stint_a_solo_race_and_once_the_restart_began():
+    race = rd.Race(TRACE, formation=False, multi_lobby=True)
+    assert _stint_refused(lambda: race.set_restart_stint(True)) == "no red flag is on"
+    a, b = Car(race, "A", "a1", L - 15), Car(race, "B", "b1", L - 115)
+    t = _drive(race, [a, b], [50, 50], 0.0, 60)
+    race.red_flag(t, "keep")
+    assert _stint_refused(lambda: race.set_restart_stint(True)) == "the stint count is not known yet"
+    race.set_stints(1, 3)
+    assert _stint_refused(lambda: race.set_restart_stint(True)) == "the last stint restarts in itself"
+    assert race.standings(t)["restart"]["next_ok"] is False
+    race.set_stints(2, 3)
+    assert race.standings(t)["restart"]["next_ok"] is True
+    race.set_restart_stint(True)
+    race.set_restart_stint(False)
+    race.set_restart_stint(True)
+    for car in (a, b):
+        _new_lobby(car, L - 15)
+    t = _drive(race, [a, b], [None, None], t, 3)
+    race.release(t)
+    race.set_restart_stint(False)
+    race.set_restart_stint(True)
+    assert race.standings(t)["restart"]["next"] is True, "Restart released leaves the choice open until a box exit"
+    t = _out(race, [a, b], t, 4, a)
+    assert _stint_refused(lambda: race.set_restart_stint(False)) == "the restart has begun, its stint is fixed"
+    assert race.standings(t)["restart"]["fixed"] is True
+    solo = rd.Race(TRACE, formation=False)
+    solo.set_stints(2, 3)
+    c = Car(solo, "C", "c1", L - 15)
+    t = _drive(solo, [c], [50], 0.0, 60)
+    solo.red_flag(t, "keep")
+    assert _stint_refused(lambda: solo.set_restart_stint(True)) == "a single-lobby race restarts in its stint"
+    assert solo.standings(t)["restart"]["next_ok"] is False
+    solo.set_restart_stint(False)
+
+
+def t_the_same_restart_again_after_a_next_stint_restart_moves_no_team_twice():
+    race, cars, t = _late_red_flag(True)
+    race.red_flag(t, "keep", crash="repeat")
+    assert _stint_refused(lambda: race.set_restart_stint(False)) == "the restart has begun, its stint is fixed"
+    for i, car in enumerate(cars):
+        _new_lobby(car, L - 15 - 20 * i)
+    t = _drive(race, cars, [None, None], t, 3)
+    t = _out(race, cars, t, 10, *cars)
+    for e in "AB":
+        row = _row(race, e, t)
+        assert row["lobby"] == 2 and row["pit_stops"] == 1, f"the repeat restarts {e} in the same lobby: {row}"
+
+
+def t_a_driver_staying_on_into_the_next_stint_restart_makes_no_pit_stop():
+    for conn in ("a1", "a9"):                                 # the same sender, or the same driver registered anew
+        race = rd.Race(TRACE, formation=False, multi_lobby=True)
+        race.set_stints(3, 3)
+        a, b = Car(race, "A", "a1", L - 15, "Max"), Car(race, "B", "b1", L - 115, "Ann")
+        t = _drive(race, [a, b], [50, 50], 0.0, 60)
+        race.red_flag(t, "keep")
+        race.set_restart_stint(True)
+        cars = [a if conn == "a1" else Car(race, "A", conn, 0.0, "Max"), Car(race, "B", "b2", 0.0, "Ben")]
+        for i, car in enumerate(cars):
+            _new_lobby(car, L - 15 - 20 * i)
+        t = _drive(race, cars, [None, None], t, 3)
+        t = _out(race, cars, t, 10, *cars)
+        rows = {e: _row(race, e, t) for e in "AB"}
+        assert (rows["A"]["driver"], rows["A"]["lobby"], rows["A"]["pit_stops"]) == ("Max", 2, 0), \
+            f"{conn}: Max stays on into stint 2 with no pit stop: {rows['A']}"
+        assert (rows["B"]["driver"], rows["B"]["lobby"], rows["B"]["pit_stops"]) == ("Ben", 2, 1), \
+            f"{conn}: B's change counts its pit stop: {rows['B']}"
+
+
+def t_a_repeat_of_a_restart_in_its_own_stint_opens_the_stint_choice_again():
+    race, cars, t = _late_red_flag(False)
+    race.red_flag(t, "keep", crash="repeat")
+    assert race.standings(t)["restart"]["fixed"] is False, "no team changed stint, so the choice is open again"
+    race.set_restart_stint(True)
+    nxt = [Car(race, "A", "a2", 0.0, "Lea"), Car(race, "B", "b2", 0.0, "Ben")]
+    for i, car in enumerate(nxt):
+        _new_lobby(car, L - 15 - 20 * i)
+    t = _drive(race, nxt, [None, None], t, 3)
+    t = _out(race, nxt, t, 10, *nxt)
+    for e, name in (("A", "Lea"), ("B", "Ben")):
+        row = _row(race, e, t)
+        assert (row["driver"], row["lobby"], row["pit_stops"]) == (name, 2, 1), \
+            f"the repeat restarts {e} in stint 2 with its next driver: {row}"
+    assert _stint_refused(lambda: race.set_restart_stint(False)) == "the restart has begun, its stint is fixed"
+
+
+def t_the_next_driver_after_a_relay_restart_counts_its_pit_stop_whichever_sender_comes_first():
+    race = rd.Race(TRACE, formation=False, multi_lobby=True)
+    race.set_stints(3, 3)
+    a, b = Car(race, "A", "a1", L - 15, "Max"), Car(race, "B", "b1", L - 115, "Ann")
+    t = _drive(race, [a, b], [50, 50], 0.0, 60)
+    race.red_flag(t, "keep")
+    race.set_restart_stint(True)
+    doc, lobbies = json.loads(json.dumps(race.crash_state(0.0))), race.lobbies()
+    new = rd.Race(TRACE, formation=False, multi_lobby=True)
+    new.set_stints(3, 3)
+    new.restore_lobbies(lobbies)
+    new.restore_crash(doc, 0.0)
+    cars = [Car(new, "A", "a2", 0.0, "Lea"), Car(new, "B", "b2", 0.0, "Ben")]
+    for i, car in enumerate(cars):
+        _new_lobby(car, L - 15 - 20 * i)
+    t = _drive(new, cars, [None, None], t, 3)
+    t = _out(new, cars, t, 10, *cars)
+    for e, name in (("A", "Lea"), ("B", "Ben")):
+        row = _row(new, e, t)
+        assert (row["driver"], row["lobby"], row["pit_stops"]) == (name, 2, 1), \
+            f"the restored grid knows {e}'s old driver, so the change counts: {row}"
+
+
+def t_the_old_lobby_car_restarts_no_team_after_a_repeat_of_a_next_stint_restart():
+    race = rd.Race(TRACE, formation=False, multi_lobby=True)
+    race.set_stints(3, 3)
+    a, b = Car(race, "A", "a1", L - 15, "Max"), Car(race, "B", "b1", L - 115, "Ann")
+    t = _drive(race, [a, b], [50, 50], 0.0, 20)
+    race.red_flag(t, "keep")
+    race.set_restart_stint(True)
+    cars = [Car(race, "A", "a2", 0.0, "Lea"), Car(race, "B", "b2", 0.0, "Ben")]
+    for i, car in enumerate(cars):
+        _new_lobby(car, L - 15 - 20 * i)
+    t = _drive(race, [*cars, a], [None, None, 20], t, 3)
+    t = _out(race, cars, t, 10, *cars)
+    race.red_flag(t, "keep", crash="repeat")
+    for car in cars:
+        _new_lobby(car, L - 15)
+    a.box = True
+    t = _drive(race, [*cars, a], [None, None, None], t, 3)
+    t = _out(race, [*cars, a], t, 6, a)
+    row = _row(race, "A", t)
+    assert row["waiting"] and row["driver"] == "Lea", f"Max's car in its old lobby 1 session restarts nothing: {row}"
+
+
+def t_a_team_reinstated_under_the_flag_restarts_with_its_next_driver_seen_before_it():
+    race = rd.Race(TRACE, formation=False, multi_lobby=True)
+    race.set_stints(3, 3)
+    a, a2 = Car(race, "A", "a1", L - 15, "Max"), Car(race, "A", "a2", 0.0, "Lea")
+    b = Car(race, "B", "b1", L - 115, "Ann")
+    t = _drive(race, [a, b], [50, 50], 0.0, 60)
+    a2.loading = True
+    t = _drive(race, [a, b, a2], [50, 50, None], t, 2)
+    race.red_flag(t, "keep")
+    race.set_restart_stint(True)
+    race.retire("A", True, t)
+    a2.loading = False
+    _new_lobby(a2, L - 15)
+    t = _drive(race, [a2], [None], t, 3)
+    t = _out(race, [a2], t, 10, a2)
+    race.retire("A", False, t)
+    t = _drive(race, [a2], [40], t, 5)
+    row = _row(race, "A", t)
+    assert (row["driver"], row["lobby"], row["pit_stops"], row["waiting"]) == ("Lea", 2, 1, False), \
+        f"Lea's box exit while A was retired restarts A once it is reinstated: {row}"
+
+
+def t_a_team_a_lobby_behind_moves_to_the_restart_stint_too():
+    race = rd.Race(TRACE, formation=False, multi_lobby=True)
+    race.set_stints(3, 3)
+    a, b = Car(race, "A", "a1", L - 15), Car(race, "B", "b1", L - 1115)
+    t = _drive(race, [a, b], [50, 50], 0.0, 60)
+    _nxt, t, _ = _swap(race, [a], [b], t)
+    assert (_row(race, "A", t)["lobby"], _row(race, "B", t)["lobby"]) == (2, 1)
+    race.red_flag(t, "keep")
+    race.set_restart_stint(True)
+    cars = [Car(race, "A", "a3", 0.0, "Eva"), Car(race, "B", "b2", 0.0, "Ben")]
+    for car in cars:
+        _new_lobby(car, L - 15)
+    t = _drive(race, cars, [None, None], t, 3)
+    t = _out(race, cars, t, 10, *cars)
+    assert [(_row(race, e, t)["lobby"], _row(race, e, t)["pit_stops"]) for e in "AB"] == [(3, 2), (3, 1)], \
+        f"every running team restarts in stint N+1 with one pit stop: {race.standings(t)['entries']}"
+    assert race.lobbies()["A"] == 3 and race.lobby == 3, "nothing passes the stint count"
+
+
+def t_a_next_driver_waiting_in_its_box_before_the_flag_takes_over_at_the_restart():
+    race = rd.Race(TRACE, formation=False, multi_lobby=True)
+    race.set_stints(3, 3)
+    a, b = Car(race, "A", "a1", L - 15, "Max"), Car(race, "B", "b1", L - 115, "Ann")
+    a2, b2 = Car(race, "A", "a2", L - 15, "Lea"), Car(race, "B", "b2", L - 35, "Ben")
+    t = _drive(race, [a, b], [50, 50], 0.0, 60)
+    t = _drive(race, [a, b, a2, b2], [50, 50, 40, 40], t, 2)        # the next lobby opens early
+    a2.box = b2.box = True
+    t = _drive(race, [a, b, a2, b2], [50, 50, None, None], t, 3)
+    t = _drive(race, [a2, b2], [None, None], t, 3)                  # the old lobby crashes
+    race.red_flag(t, "keep")
+    race.set_restart_stint(True)
+    t = _out(race, [a2, b2], t, 10, a2, b2)
+    for e, name in (("A", "Lea"), ("B", "Ben")):
+        row = _row(race, e, t)
+        assert row["driver"] == name and row["lobby"] == 2 and row["pit_stops"] == 1 and not row["waiting"], \
+            f"{e}'s next driver, already in the stint 2 box, restarts the team: {row}"
+
+
+def t_a_next_driver_in_its_box_restarts_no_team_in_its_own_stint():
+    race = rd.Race(TRACE, formation=False, multi_lobby=True)
+    race.set_stints(3, 3)
+    a, a2 = Car(race, "A", "a1", L - 15, "Max"), Car(race, "A", "a2", L - 15, "Lea")
+    t = _drive(race, [a], [50], 0.0, 60)
+    t = _drive(race, [a, a2], [50, 40], t, 2)
+    a2.box = True
+    t = _drive(race, [a, a2], [50, None], t, 3)
+    t = _drive(race, [a2], [None], t, 3)
+    race.red_flag(t, "keep")
+    t = _out(race, [a2], t, 10, a2)
+    row = _row(race, "A", t)
+    assert row["waiting"] and row["driver"] == "Max", f"without the next stint the old session's next car waits: {row}"
+
+
+def t_the_restart_stint_survives_a_relay_restart():
+    race, cars, _t0, t = _held()
+    race.multi_lobby = True
+    race.set_stints(3, 3)
+    race.set_restart_stint(True)
+    doc = json.loads(json.dumps(race.crash_state(0.0)))
+    assert (doc["grid"]["stint"], doc["grid"]["next"]) == (1, True), doc["grid"]
+    new = rd.Race(TRACE, formation=False, multi_lobby=True)
+    new.set_stints(3, 3)
+    new.restore_crash(doc, 0.0)
+    view = new.standings(t)["restart"]
+    assert (view["stint"], view["next"], view["next_ok"], view["fixed"]) == (1, True, True, False), view
+    for key in ("stint", "next"):
+        old = copy.deepcopy(doc)
+        del old["grid"][key]
+        back = rd.Race(TRACE, formation=False, multi_lobby=True)
+        back.restore_crash(old, 0.0)
+        assert back.standings(t)["restart"]["next"] is (key != "next"), f"an older state without {key} restores"
+    for bad in ({"next": 1}, {"stint": 0}, {"stint": True}, {"stint": 1.5}):
+        broken = copy.deepcopy(doc)
+        broken["grid"].update(bad)
+        assert _stint_refused(lambda d=broken: rd.Race(TRACE, formation=False).restore_crash(d, 0.0)), bad
+
+
+
+def t_the_old_car_still_in_its_session_restarts_no_team_in_the_next_stint():
+    race = rd.Race(TRACE, formation=False, multi_lobby=True)
+    race.set_stints(3, 3)
+    a, b = Car(race, "A", "a1", L - 15, "Max"), Car(race, "B", "b1", L - 115, "Ann")
+    t = _drive(race, [a, b], [50, 50], 0.0, 30)
+    race.red_flag(t, "keep")                                   # every car keeps sending
+    race.set_restart_stint(True)
+    a.box = True
+    t = _drive(race, [a, b], [None, 30], t, 3)
+    t = _out(race, [a, b], t, 5, a)
+    row = _row(race, "A", t)
+    assert row["waiting"] and row["lobby"] == 1 and row["driver"] == "Max", \
+        f"the old driver's box exit in its old session is no restart in the next stint: {row}"
+
+
+def t_a_restart_stint_needs_a_red_flag_or_its_hold():
+    race = rd.Race(TRACE, formation=False, multi_lobby=True)
+    race.set_stints(3, 3)
+    a, b = Car(race, "A", "a1", L - 15), Car(race, "B", "b1", L - 115)
+    t = _drive(race, [a, b], [50, 50], 0.0, 30)
+    race.red_flag(t, "keep")
+    t = _drive(race, [a, b], [30, 30], t, 2)
+    race.release(t)                                            # a mis-press: every car counts on in its session
+    assert _stint_refused(lambda: race.set_restart_stint(True)) == "no red flag is on"
+
+
+def t_a_restart_into_the_next_stint_never_passes_a_shrunk_stint_count():
+    race = rd.Race(TRACE, formation=False, multi_lobby=True)
+    race.set_stints(2, 3)
+    a = Car(race, "A", "a1", L - 15, "Max")
+    t = _drive(race, [a], [50], 0.0, 60)
+    race.red_flag(t, "keep")
+    race.set_restart_stint(True)
+    race.set_stints(1, 3)                                      # the Schedule lost its last row
+    nxt = Car(race, "A", "a2", 0.0, "Lea")
+    _new_lobby(nxt, L - 15)
+    t = _drive(race, [nxt], [None], t, 3)
+    t = _out(race, [nxt], t, 5, nxt)
+    assert race.lobbies() == {"A": 1} and race.lobby == 1, f"nothing passes the stint count: {race.lobbies()}"
+    assert _row(race, "A", t)["pit_stops"] == 0, "a restart that changes no lobby counts no change"
+
+
+
+def t_a_retired_team_with_a_car_in_the_restart_box_does_not_move():
+    for before in (True, False):
+        race = rd.Race(TRACE, formation=False, multi_lobby=True)
+        race.set_stints(3, 3)
+        a, c = Car(race, "A", "a1", L - 15), Car(race, "C", "c1", L - 215)
+        t = _drive(race, [a, c], [50, 50], 0.0, 60)
+        if before:
+            race.retire("C", True, t)
+        race.red_flag(t, "keep")
+        if not before:
+            race.retire("C", True, t)
+        race.set_restart_stint(True)
+        cars = [Car(race, "A", "a2", 0.0), Car(race, "C", "c2", 0.0)]
+        for car in cars:
+            _new_lobby(car, L - 15)
+        t = _drive(race, cars, [None, None], t, 3)
+        t = _out(race, cars, t, 10, *cars)
+        row = _row(race, "C", t)
+        assert row["lobby"] == 1 and row["pit_stops"] == 0 and race.lobbies()["C"] == 1, \
+            f"a team retired {'before' if before else 'under'} the flag stays in its lobby: {row}"
+        assert _row(race, "A", t)["lobby"] == 2
+
+
+def t_a_next_driver_whose_sender_was_loading_before_the_flag_restarts_its_team():
+    race = rd.Race(TRACE, formation=False, multi_lobby=True)
+    race.set_stints(3, 3)
+    a, a2 = Car(race, "A", "a1", L - 15, "Max"), Car(race, "A", "a2", 0.0, "Lea")
+    t = _drive(race, [a], [50], 0.0, 60)
+    a2.loading = True
+    t = _drive(race, [a, a2], [50, None], t, 2)                 # the next driver's sender connects in a menu
+    race.red_flag(t, "keep")
+    race.set_restart_stint(True)
+    a2.loading = False
+    _new_lobby(a2, L - 15)
+    t = _drive(race, [a2], [None], t, 3)
+    assert not race._cars["a2"].restart_ready, "a car seen before the flag is no restart lobby car"
+    t = _out(race, [a2], t, 10, a2)
+    row = _row(race, "A", t)
+    assert row["driver"] == "Lea" and row["lobby"] == 2 and row["pit_stops"] == 1 and not row["waiting"], \
+        f"the next driver connected before the flag restarts the team in the next stint: {row}"
+
+
+def t_a_new_crash_during_a_next_stint_restart_leaves_the_waiting_team_in_its_own_lobby():
+    race = rd.Race(TRACE, formation=False, multi_lobby=True)
+    race.set_stints(3, 3)
+    a, b = Car(race, "A", "a1", L - 15), Car(race, "B", "b1", L - 115)
+    t = _drive(race, [a, b], [50, 50], 0.0, 60)
+    race.red_flag(t, "keep")
+    race.set_restart_stint(True)
+    cars = [Car(race, "A", "a2", 0.0), Car(race, "B", "b2", 0.0)]
+    for car in cars:
+        _new_lobby(car, L - 15)
+    t = _drive(race, cars, [None, None], t, 3)
+    t = _out(race, cars, t, 10, cars[0])
+    race.red_flag(t, "keep", crash="new")
+    view = race.standings(t)["restart"]
+    assert (view["stint"], view["next"]) == (2, False), f"the new crash's grid starts in the field lobby: {view}"
+    t = _out(race, cars, t, 10, cars[1])
+    row = _row(race, "B", t)
+    assert _row(race, "A", t)["lobby"] == 2 and row["waiting"] and row["lobby"] == 1 and row["pit_stops"] == 0, \
+        f"B's exit from the old restart lobby restarts nothing; it waits in its own lobby for the new crash's: {row}"
+
+
 if __name__ == "__main__":
     for name, fn in sorted(globals().items()):
         if name.startswith("t_") and callable(fn):

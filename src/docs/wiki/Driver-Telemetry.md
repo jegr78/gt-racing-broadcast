@@ -936,7 +936,22 @@ then say "quota nearly used: viewers stay on Funnel". Only the next UTC day lift
     current order. Under the red flag the tower and the desks' race table list the held
     cars in that order. A car's interval is then the difference to the delay of the car
     listed ahead of it, also when that car has the longer delay.
-  - Every pick and every swap lands in the audit log with the person.
+  - **Restart stint.** A red flag near the end of a stint may restart in the next
+    stint. The restart panel's select offers **Restart in stint N**, the stint of the
+    crash and the default, and **Restart in stint N+1**. With N+1 the host's restart
+    lobby seats the next stint's drivers: each running team's next driver takes over at
+    its box exit from the restart anchor, the change counts one pit stop, and every
+    running team races in lobby N+1 from there. A driver who stays on for stint N+1
+    moves to lobby N+1 with no pit stop. A car still sending from lobby N restarts no
+    team. A retired team stays where it is. The
+    restart itself is the same: restart point, order, release mode and GO countdowns.
+    The final lobby, the lobby lap count and **Lobby lap / N** follow the new lobby.
+    Race Control may change the choice until the first car of the restart left its box.
+    When the same restart runs again, the choice opens again if the restart stayed in
+    stint N; after a restart into N+1 it stays. In the last stint and in a single-lobby race the
+    panel offers no choice.
+  - Every pick, every swap and every restart stint choice lands in the audit log with
+    the person.
 - **The crash question.** RED FLAG pressed after the first car of a restart left its box
   does not hold the race by itself. The Race Control desk and the Director Panel ask
   **New crash** or **Same restart again**, wherever the key was pressed, and the panel
@@ -957,8 +972,8 @@ then say "quota nearly used: viewers stay on Funnel". Only the next UTC day lift
   until the last held car left its box or the first car sent completed its first lap
   after its box exit. Then the live gaps return.
 - **Relay restart under the red flag.** The relay saves the crash: its grid, the restart
-  point, the hand order, the delays, the cars already sent and the open red flag event.
-  A relay restart loads it, and the quiet cars of the crash stay part of it without a DC
+  point, the hand order, the restart stint, the delays, the cars already sent and the open
+  red flag event. A relay restart loads it, and the quiet cars of the crash stay part of it without a DC
   suspicion. An open crash question is not saved: press RED FLAG again. The desk's claim
   on the cover and the banner is saved too, so after a relay restart **Restart released**
   still lowers the cover and clears the banner this desk raised. While the saved crash

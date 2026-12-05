@@ -1,0 +1,316 @@
+# Red flag into the next stint: three stints in three lobbies, one commentator each. Late in
+# stint 1 the lobby crashes. Race Control chooses on its desk to restart in stint 2, so the
+# host opens the restart lobby with the stint 2 drivers: each team's next driver takes over
+# at its box exit from the restart anchor, with one pit stop for the change, and every team
+# races in lobby 2. Stint 3 then runs to the finish.
+description = "A late red flag in stint 1 that Race Control restarts in stint 2 with the stint 2 drivers."
+max_minutes = 15
+
+[event]
+stints = 3
+track = "6e378b"
+track_length_m = 1200
+cars = 4
+seed = 7
+
+[[event.commentators]]
+name = "Comms 1"
+channel = "comms1"
+scheduled = true
+
+[[event.commentators]]
+name = "Comms 2"
+channel = "comms2"
+scheduled = true
+
+[[event.commentators]]
+name = "Comms 3"
+channel = "comms3"
+scheduled = true
+
+[[step]]
+id = "relay_up"
+role = "api"
+do = "get"
+args = { path = "/status" }
+expect = ["relay.up"]
+
+[[step]]
+id = "track"
+at = "after:relay_up"
+role = "producer"
+do = "pick_track"
+
+[[step]]
+id = "race_settings"
+at = "after:track"
+role = "producer"
+do = "race_settings"
+args = { formation = false, finish_mode = "laps", laps = 2 }
+expect = ["race.settings.lap_count == 2"]
+
+[[step]]
+id = "start_event"
+at = "after:race_settings"
+role = "producer"
+do = "start_event"
+expect = ["obs.scene == 'Standby'", "relay.up"]
+
+[[step]]
+id = "warm_a"
+at = "after:start_event"
+role = "director"
+do = "view"
+args = { area = "handover" }
+expect = ["relay.status.feeds.A.state == 'serving'"]
+timeout = "90s"
+
+[[step]]
+id = "stint1_on_air"
+at = "after:warm_a"
+role = "director"
+do = "scene"
+args = { scene = "Stint" }
+expect = ["'comms1' in obs.program_channels"]
+timeout = "90s"
+
+[[step]]
+id = "register"
+at = "after:stint1_on_air"
+role = "drivers"
+do = "register"
+expect = ["result('register').registered == 12"]
+
+[[step]]
+id = "approve_drivers"
+at = "after:register"
+role = "race_control"
+do = "approve_drivers"
+expect = ["result('approve_drivers').approved == 12"]
+
+[[step]]
+id = "green"
+at = "after:approve_drivers"
+role = "drivers"
+do = "start"
+expect = ["race.state == 'racing'"]
+timeout = "60s"
+
+# Late in stint 1, once every car has a gap.
+[[step]]
+id = "late"
+at = "after:green"
+role = "api"
+do = "get"
+args = { path = "/drivers/race" }
+expect = ["race.lap.leader >= 4", "pluck(race.entries, 'gap_s')[3] > 0"]
+timeout = "4m"
+
+# The standings just before the crash, which the restart's gaps are measured against.
+[[step]]
+id = "before_red"
+at = "after:late"
+role = "api"
+do = "get"
+args = { path = "/drivers/race" }
+expect = ["pluck(result('before_red').entries, 'gap_s')[3] > 0"]
+
+[[step]]
+id = "crash"
+at = "after:before_red"
+role = "drivers"
+do = "crash"
+
+[[step]]
+id = "red_flag"
+at = "after:crash+3s"
+role = "race_control"
+do = "red_flag"
+expect = ["result('red_flag').status == 'RED FLAG: banner, cover and race held'", "race.red_flag",
+          "'comms1' not in obs.program_channels"]
+timeout = "20s"
+
+# The grid restarts in stint 1 until Race Control chooses: stint 2 may be chosen.
+[[step]]
+id = "frozen"
+at = "after:red_flag+3s"
+role = "api"
+do = "get"
+args = { path = "/drivers/race" }
+expect = ["result('frozen').restart.stint == 1", "not result('frozen').restart.next",
+          "result('frozen').restart.next_ok", "not result('frozen').restart.fixed",
+          "len(result('frozen').restart.places) == 4"]
+
+[[step]]
+id = "next_stint"
+at = "after:frozen"
+role = "race_control"
+do = "restart_stint"
+args = { next = true }
+expect = ["race.restart.next", "race.restart.stint == 1",
+          "row(relay.get('/drivers/race').entries, 'entry', 'Apex Works #11').lobby == 1"]
+timeout = "15s"
+shot = { name = "restart-stint", role = "race_control", element = ".dd .restart" }
+
+# The host opens the restart lobby with the stint 2 drivers on the grid of before the flag.
+[[step]]
+id = "restart_lobby"
+at = "after:next_stint"
+role = "drivers"
+do = "restart_lobby"
+args = { stint = 2, order = "${before_red.entries}" }
+
+[[step]]
+id = "restart_start"
+at = "after:restart_lobby+3s"
+role = "drivers"
+do = "start"
+expect = ["page('drivers').driving == 4"]
+timeout = "60s"
+
+[[step]]
+id = "to_box"
+at = "after:restart_start"
+role = "api"
+do = "get"
+args = { path = "/drivers/race" }
+expect = ["page('drivers').standing == 4", "len(race.go.rows) == 4",
+          "sorted(pluck(race.go.rows, 'state'))[-1] == 'pending'"]
+timeout = "90s"
+
+[[step]]
+id = "restart_released"
+at = "after:to_box+3s"
+role = "race_control"
+do = "release"
+expect = ["not race.red_flag", "relay.get('/setup/data').fields.racecontrol != 'Red Flag - Race Suspended'"]
+timeout = "15s"
+
+[[step]]
+id = "leave_box"
+at = "after:restart_released"
+role = "drivers"
+do = "release"
+args = { go = true }
+
+# Each team's stint 2 driver took over at its box exit: lobby 2, one pit stop for the change,
+# the choice fixed.
+[[step]]
+id = "restarted"
+at = "after:leave_box"
+role = "api"
+do = "get"
+args = { path = "/drivers/race" }
+expect = ["page('drivers').driving == 4",
+          "pluck(race.entries, 'lobby') == [2, 2, 2, 2]",
+          "pluck(race.entries, 'pit_stops') == [1, 1, 1, 1]",
+          "row(race.entries, 'entry', 'Apex Works #11').driver == 'Driver 11-2'",
+          "race.lobby == 2", "race.restart.fixed"]
+timeout = "90s"
+shot = { name = "restarted-next-stint", role = "race_control" }
+
+# The restart counts from the gaps of before the flag, as a restart in stint 1 would.
+[[step]]
+id = "kept"
+at = "after:restarted+10s"
+role = "api"
+do = "get"
+args = { path = "/drivers/race" }
+expect = ["drift(result('before_red').entries, race.entries, 'gap_s') <= 3"]
+soft = ["pluck(race.entries, 'entry') == pluck(result('before_red').entries, 'entry')"]
+timeout = "20s"
+
+# The broadcast follows: Comms 2 goes on air for stint 2.
+[[step]]
+id = "warm_b"
+at = "after:kept"
+role = "director"
+do = "view"
+args = { area = "handover" }
+expect = ["relay.status.handover_next.stint == 2",
+          "relay.status.feeds[relay.status.handover_next.feed].state == 'serving'"]
+timeout = "90s"
+
+[[step]]
+id = "next2"
+at = "after:warm_b"
+role = "director"
+do = "next"
+expect = ["'comms2' in obs.program_channels", "'comms1' not in obs.program_channels"]
+timeout = "90s"
+
+[[step]]
+id = "stint2_laps"
+at = "after:next2+20s"
+role = "api"
+do = "get"
+args = { path = "/drivers/race" }
+expect = ["race.lap.leader >= 2"]
+timeout = "3m"
+
+[[step]]
+id = "box2"
+at = "after:stint2_laps"
+role = "drivers"
+do = "box"
+expect = ["page('drivers').standing == 4"]
+timeout = "90s"
+
+[[step]]
+id = "warm3"
+at = "after:box2"
+role = "director"
+do = "view"
+args = { area = "handover" }
+expect = ["relay.status.handover_next.stint == 3",
+          "relay.status.feeds[relay.status.handover_next.feed].state == 'serving'"]
+timeout = "90s"
+
+[[step]]
+id = "next3"
+at = "after:warm3"
+role = "director"
+do = "next"
+expect = ["'comms3' in obs.program_channels", "'comms2' not in obs.program_channels"]
+timeout = "90s"
+
+[[step]]
+id = "lobby3"
+at = "after:next3"
+role = "drivers"
+do = "lobby"
+args = { stint = 3 }
+
+[[step]]
+id = "release3"
+at = "after:lobby3+5s"
+role = "drivers"
+do = "release"
+expect = ["page('drivers').driving == 4"]
+timeout = "60s"
+
+# Stint 3 is the final lobby: two pit stops each, the stint 3 driver takes the flag.
+[[step]]
+id = "finished"
+at = "after:release3"
+role = "api"
+do = "get"
+args = { path = "/drivers/race" }
+expect = ["race.state == 'finished'", "race.lobby == 3",
+          "row(race.entries, 'entry', 'Apex Works #11').driver == 'Driver 11-3'",
+          "pluck(race.entries, 'pit_stops') == [2, 2, 2, 2]"]
+timeout = "3m"
+
+[[step]]
+id = "chequered"
+at = "after:finished"
+role = "drivers"
+do = "stop"
+
+[[step]]
+id = "stop_event"
+at = "after:chequered"
+role = "producer"
+do = "stop_event"
+expect = ["not relay.up"]
+timeout = "30s"

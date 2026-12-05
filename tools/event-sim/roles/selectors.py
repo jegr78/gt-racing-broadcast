@@ -104,6 +104,7 @@ DESK = {
     "finish": "Finish",
     "red_flag": "RED FLAG",
     "release": "Restart released",
+    "restart_stint": "Restart stint",
     "retire_entry": "Entry to retire",
     "retire": "Retire (DNF)",
     "rejoin_entry": "Team to rejoin",
