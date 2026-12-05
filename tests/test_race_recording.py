@@ -723,7 +723,7 @@ def t_a_hand_dc_takes_over_the_open_suspicion_and_withdrawing_gives_it_back():
             sid = _events(h)[0]["id"]
             ev = h.rec.record_dc("race_control:Anna", "7", "D7", 991.0)
             assert ev["id"] == sid and len(_events(h)) == 1, f"the suspicion becomes the hand DC: {_events(h)}"
-            assert (ev["state"], ev["last_packet"]) == ("confirmed", 991.0), ev
+            assert (ev["state"], ev["last_packet"]) == ("confirmed", 994.0), f"the real last packet stays: {ev}"
             back = h.rec.decide("race_control:Bo", sid, "dismiss")
             assert (back["state"], back["last_packet"], back["hand"]) == ("suspected", 994.0, False), \
                 f"withdrawing gives the suspicion back as it was: {back}"
@@ -747,6 +747,25 @@ def t_a_hand_dc_recorded_again_after_its_withdrawal_holds_and_withdraws_again():
             rec2 = h.reopen()
             assert rec2.confirmed_silent() == {"7"}, f"a relay restart keeps the DC recorded again: {_events(h)}"
             assert rec2.decide("rc", sid, "dismiss")["state"] == "suspected", "and it can be withdrawn again"
+        finally:
+            h.close()
+
+
+def t_a_hand_dc_whose_car_came_back_or_whose_race_was_reset_is_not_withdrawn():
+    with tempfile.TemporaryDirectory() as d:
+        h = _Rec(d)
+        try:
+            back = h.rec.record_dc("rc", "7", "D7", 990.0)["id"]
+            h.rec.observe(_st(rows=[_srow("7", quiet_s=0.2)]), {}, 1000.0)
+            reset = h.rec.record_dc("rc", "8", "D8", 990.0)["id"]
+            h.rec.new_race(1001.0)
+            for eid, why in ((back, "came back"), (reset, "race reset")):
+                try:
+                    h.rec.decide("rc", eid, "dismiss")
+                except ValueError:
+                    continue
+                raise AssertionError(f"a hand DC whose {why} is history, not withdrawn")
+            assert all(e["state"] == "confirmed" for e in _events(h)), _events(h)
         finally:
             h.close()
 

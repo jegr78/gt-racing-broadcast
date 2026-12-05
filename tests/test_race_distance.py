@@ -4006,6 +4006,75 @@ def t_a_dc_keeps_an_estimate_waiting_for_the_quiet_from_taking_over():
     assert _row(race, "B", t)["status"] == "est", "withdrawing the DC lets the estimate take over"
 
 
+def t_the_car_behind_a_disconnected_estimate_measures_its_interval_to_the_car_ahead_of_it():
+    race, (a, b, c, d), t = _quiet_c()
+    race.set_classes({"A": "H", "B": "G", "C": "G", "D": "G"})
+    t = _drive(race, [a, b, d], [40, 40, 40], t, 2)
+    race.dc_estimate("C", t, t)
+    rows = {r["entry"]: r for r in race.standings(t)["entries"]}
+    rb, rc, rd_ = rows["B"], rows["C"], rows["D"]
+    assert rd_["interval_s"] == round(rd_["gap_s"] - rb["gap_s"], 2) and \
+        rd_["interval_time_s"] == round(rd_["gap_time_s"] - rb["gap_time_s"], 2), \
+        f"D measures to B, as behind any quiet DC car: {rb} {rd_}"
+    assert rc["class_gap_s"] is None and rc["class_interval_s"] is None, rc
+    assert rd_["class_interval_s"] == round(rd_["class_gap_s"] - rb["class_gap_s"], 2) and \
+        rd_["class_interval_time_s"] is not None, f"in its class too: {rb} {rd_}"
+
+
+def t_a_dc_under_a_red_flag_leaves_the_frozen_distance_and_the_grid_row():
+    race, (a, b, c, d), t = _quiet_c()
+    t = _drive(race, [a, b, d], [40, 40, 40], t, 20)
+    race.red_flag(t, "keep")
+    t = _drive(race, [a, b, d], [None] * 3, t, 2)
+    held, frozen = _row(race, "C", t)["distance_m"], race._entries["C"].frozen
+    row = dict(race._grid["rows"]["C"])
+    assert race.dc_estimate("C", t - 25.0, t) is True
+    assert _row(race, "C", t)["distance_m"] == held and race._entries["C"].frozen == frozen, \
+        "under the red flag the tool places no DC car"
+    assert race._grid["rows"]["C"] == row, race._grid["rows"]["C"]
+
+
+def _dc_then_withdraw(race, t, back=4.0):
+    before = _row(race, "C", t)["distance_m"]
+    race.dc_estimate("C", t - back, t)
+    assert _row(race, "C", t)["distance_m"] < before - 50, "the DC moves the car back to its time"
+    return before
+
+
+def t_withdrawing_a_dc_while_the_estimate_holds_gives_back_its_distance():
+    race, (a, b, c, d), t = _quiet_c()
+    t = _drive(race, [a, b, d], [40, 40, 40], t, 10)
+    before = _dc_then_withdraw(race, t)
+    race.red_flag(t, "keep")
+    race.thaw_dc("C")
+    assert _row(race, "C", t)["distance_m"] == before, "under a red flag"
+    race, (a, b, c, d), t = _quiet_c()
+    t = _drive(race, [a, b, d], [40, 40, 40], t, 10)
+    before = _dc_then_withdraw(race, t)
+    t = _drive(race, [a, d], [40, 40], t, rd.NO_DATA_S + 1)          # B, C's reference, goes quiet
+    race.thaw_dc("C")
+    assert _row(race, "C", t)["distance_m"] == before, "while the reference is quiet"
+    race, (a, b, c, d), t = _quiet_c()
+    t = _drive(race, [a, b, d], [40, 40, 40], t, 10)
+    before = _dc_then_withdraw(race, t)
+    race.finish(t)
+    race.thaw_dc("C")
+    assert _row(race, "C", t)["distance_m"] == before, "after the flag"
+
+
+def t_a_dc_dated_before_the_estimate_stops_at_the_estimates_start():
+    race, (a, b, c, d), t = _quiet_c()
+    start = _row(race, "C", t)["distance_m"]
+    t = _drive(race, [a, b, d], [40, 40, 40], t, 6)
+    shown = []
+    for back in (0, 3, 6, 9, 30, 300):
+        race.thaw_dc("C")
+        race.dc_estimate("C", t - back, t)
+        shown.append(_row(race, "C", t)["distance_m"])
+    assert shown == sorted(shown, reverse=True), f"an earlier DC never shows a larger distance: {shown}"
+    assert abs(shown[-1] - start) < 1 and shown[-2] == shown[-1], f"it stops at the estimate's start: {shown} {start}"
+
+
 def t_a_disconnected_leader_on_an_estimate_leaves_the_fields_gaps_alone():
     race, _cars, t = _quiet_c()
     race.clear_estimate("C")

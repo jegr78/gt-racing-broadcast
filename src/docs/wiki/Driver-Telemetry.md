@@ -1162,15 +1162,20 @@ The relay records the live race for Race Control to review after the fact.
   an estimate sends nothing, so it never raises one, and Race Control sees it leave the
   lobby. In **Corrections**, **Disconnect** takes the car and the time, now or 5 to 30
   seconds ago, and **Record DC** asks for a second click. The DC lands in the recording as
-  a confirmed event with that time and the person's name, takes over an open suspected or
-  dismissed event of the car, and is refused for a car with a confirmed DC, a retired or
+  a confirmed event with that time and the person's name. It takes over an open suspected
+  or dismissed event of the car, which keeps the car's real last packet, and is refused for a car with a confirmed DC, a retired or
   finished car and after the [end under the red flag](#red-flag-rejoin-and-corrections).
-  The row reads **DC** and the car leaves the track map. An estimated car's distance stops
-  where the estimate had it at that time; the estimate stays until the DC is withdrawn.
+  The row reads **DC**, the car leaves the track map and has no gap; the car behind it
+  measures its interval to the car ahead. An estimated car's distance stops where the
+  estimate had it at that time, at the earliest where the estimate began; the estimate stays
+  until the DC is withdrawn. Under a red flag the DC moves no car: its frozen distance and
+  its restart row stay, and Race Control sorts the restart order by hand.
   A car that still sends keeps its own label until its data stops, and its DC ends when
   its data comes back after that. The rejoin mark and the GO countdown work as for any DC
   car. **Withdraw DC** in the event list undoes it like a dismiss: a suspicion it took
-  over is open again, the estimate follows its reference again. The league result lists
+  over is open again, the estimate shows what it showed before the DC and follows its
+  reference again. A DC whose car came back or whose race was reset stays, and so does one
+  whose estimate follows a car that retired since. The league result lists
   it as a disconnect recorded by Race Control, without the name. The DC survives a relay
   restart; a stopped estimate does not, like every estimate, so the car then reads DC
   without the estimated distance.

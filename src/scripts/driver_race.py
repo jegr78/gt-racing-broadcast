@@ -1332,6 +1332,13 @@ class Service:
         rec = self._acting_recorder()
         if rec is None:
             raise KeyError(event_id)
+        if decision == "dismiss":
+            ev = rec.event(event_id)
+            if ev is not None and ev.get("hand") and ev.get("state") == "confirmed":
+                with self._lock:
+                    why = self._current().thaw_refusal(ev.get("entry"))
+                if why:
+                    raise ValueError(why)
         ev = rec.decide(who, event_id, decision)
         self._audit(who, "dc_" + decision, event=event_id, entry=ev.get("entry"))
         if decision == "dismiss":

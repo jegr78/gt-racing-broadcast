@@ -536,6 +536,8 @@ class Recorder:
                 raise ValueError("a withdrawn DC takes no decision: record it again")
             now = self._wall()
             if ev.get("hand") and ev["state"] == "confirmed" and decision == "dismiss":
+                if ev.get("returned") is not None or ev.get("reset_at") is not None:
+                    raise ValueError("this DC is over: its car came back or the race was reset")
                 gone = {"withdrawn_by": who, "withdrawn_at": now, "sending": False}
                 if ev.get("prev"):
                     self._update(ev, {**ev["prev"], **gone, "hand": False, "prev": None})
@@ -550,8 +552,8 @@ class Recorder:
     def record_dc(self, who, entry, driver, at, sending=False):
         """Race Control's disconnect of `entry` at wall time `at`, `sending` while its data
         still flows: a confirmed event like a confirmed suspicion, dated `at`. It takes over
-        the car's open suspected or dismissed event; ValueError when its DC is already
-        confirmed."""
+        the car's open suspected or dismissed event, which keeps its last packet; ValueError
+        when its DC is already confirmed."""
         with self._lock:
             now = self._wall()
             fields = {"state": "confirmed", "hand": True, "last_packet": round(at, 3), "decided_by": who,
@@ -562,6 +564,7 @@ class Recorder:
                 if ev["state"] == "confirmed":
                     raise ValueError("that car's DC is already confirmed")
                 prev = {k: ev.get(k) for k in ("state", "last_packet", "decided_by", "decided_at")}
+                fields.pop("last_packet")              # the suspicion's real last packet stays
                 self._update(ev, {**fields, "prev": prev, "sending": False, "withdrawn_by": None,
                                   "withdrawn_at": None})
                 return dict(ev)
@@ -573,6 +576,12 @@ class Recorder:
             snapshot = dict(ev)
             self._writer.put(lambda s: s.add_event(snapshot))
             return dict(ev)
+
+    def event(self, event_id):
+        """A copy of one event, None for an unknown id."""
+        with self._lock:
+            ev = self._events.get(event_id)
+            return None if ev is None else dict(ev)
 
     def confirmed_silent(self):
         """Entries still quiet whose silence Race Control confirmed as a disconnect."""

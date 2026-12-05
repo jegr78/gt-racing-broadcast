@@ -1306,7 +1306,7 @@ class Race:
         if ent is None:
             ent = self._adopt(entry)
         self._est[entry] = {"ref": ref, "seconds": float(seconds), "ahead": bool(ahead),
-                            "held": None, "lag": float(seconds), "on": False}
+                            "held": None, "lag": float(seconds), "on": False, "since": now}
         self._advance(now)
         if self._quiet(ent, now) and not self._est[entry]["on"]:
             del self._est[entry]
@@ -1336,14 +1336,18 @@ class Race:
             raise ValueError("that car is disconnected: withdraw its DC first")
 
     def dc_estimate(self, entry, at, now):
-        """Stop the estimate of the disconnected `entry` where it had the car at time `at`;
-        one still waiting for the car to go quiet stays off. False without an estimate."""
+        """Stop the estimate of the disconnected `entry` where it had the car at time `at`,
+        at the earliest where the estimate began; under a red flag where it holds. One still
+        waiting for the car to go quiet stays off. False without an estimate."""
         self._advance(now)
         est = self._est.get(entry)
         if est is None:
             return False
+        if est["on"]:
+            est["pre_dc"] = (est["held"], est["lag"])
+        at = max(at, est.get("since", at))
         ref = self._entries.get(est["ref"])
-        if est["on"] and ref is not None and at < now:
+        if est["on"] and ref is not None and at < now and self._red is None:
             d = self._distance_at(ref, self._wall(self._racing(at) - est["seconds"]))
             mid = self._distance_at(ref, at)
             if d is not None and est["ahead"]:
@@ -1354,8 +1358,23 @@ class Race:
         return True
 
     def thaw_dc(self, entry):
-        """The withdrawn DC of `entry`: its estimate follows its reference again."""
-        (self._est.get(entry) or {}).pop("dc", None)
+        """The withdrawn DC of `entry`: its estimate shows what it showed at the DC and
+        follows its reference again where it can."""
+        est = self._est.get(entry) or {}
+        est.pop("dc", None)
+        if "pre_dc" in est:
+            est["held"], est["lag"] = est.pop("pre_dc")
+
+    def thaw_refusal(self, entry):
+        """Why the DC of `entry` cannot be withdrawn, None when it can."""
+        est = self._est.get(entry)
+        if est is not None and est.get("dc") and est["ref"] in self._retired:
+            return "no estimate for or behind a retired car"
+        return None
+
+    def _dc_stopped(self, ent):
+        """An estimated car whose DC stopped its estimate."""
+        return self._estimated(ent) and bool(self._est[ent.entry].get("dc"))
 
     def take_ended_estimates(self):
         """The entries whose estimate their returning data ended since the last call."""
@@ -2766,13 +2785,13 @@ class Race:
                 ref = by_entry.get(est["ref"]) or {}
                 lag = -est["lag"] if est["ahead"] else est["lag"]
                 row.update({k: None if ref.get(k) is None else ref[k] + lag for k in keys})
-        led = bool(ents) and self._estimated(ents[0]) and not self._est[ents[0].entry].get("dc")
+        led = bool(ents) and self._estimated(ents[0]) and not self._dc_stopped(ents[0])
         lead = self._shown(ents[0]) if ents else None
         # A lapped reference has no gap_s; its time gap places the leader then.
         lead_gap = next((rows[0][k] for k in keys if rows[0][k] is not None), None) if led else 0.0
         shift = {k: rows[0][k] if led and rows[0][k] is not None else lead_gap for k in keys}
         for i, (e, row) in enumerate(zip(ents, rows, strict=True)):
-            if self._estimated(e) and self._est[e.entry].get("dc"):
+            if self._dc_stopped(e):
                 row.update({k: None for k in keys})     # a disconnected car has no gap, like any quiet car
             elif self._estimated(e) or (led and self._timed(e, now)):
                 for k in keys:
@@ -2786,7 +2805,11 @@ class Race:
             elif not (i and self._estimated(ents[i - 1])):
                 continue
             if i:
-                prev = rows[i - 1]
+                # Like behind a quiet DC car, the interval goes to the car ahead of a stopped estimate.
+                j = i - 1
+                while j > 0 and self._dc_stopped(ents[j]):
+                    j -= 1
+                prev = rows[j]
                 for key, by in (("interval_s", "gap_s"), ("interval_time_s", "gap_time_s")):
                     a, b = row[by], prev[by]
                     row[key] = None if a is None or b is None else round(max(0.0, a - b), 2)
@@ -2813,7 +2836,12 @@ class Race:
             members.setdefault(cls, []).append(i)
             rows[i].update({"class": cls, "class_pos": len(members[cls])})
         for idx in members.values():
-            refs = [i for i in idx if i < ranked]    # retired and no_sender rows rank behind
+            # Retired and no_sender rows rank behind; a stopped estimate is measured like a quiet DC car.
+            refs = [i for i in idx if i < ranked and not self._dc_stopped(ents[i])]
+            for i in idx:
+                if i < ranked and self._dc_stopped(ents[i]):
+                    rows[i].update(class_lapped=0, class_gap_s=None, class_gap_time_s=None, class_interval_s=None,
+                                   class_interval_time_s=None)
             for k, i in enumerate(refs):
                 lead, e, row = ents[refs[0]], ents[i], rows[i]
                 prev = ents[refs[k - 1]] if k else None

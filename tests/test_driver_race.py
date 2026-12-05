@@ -1528,7 +1528,7 @@ def t_a_hand_dc_stops_an_estimated_cars_distance_reads_dc_and_is_recorded():
     svc, wall, d = _recording_service()
     sid = _estimated_b(svc, wall)
     c = _row_of(svc.standings()["entries"], "C")["distance_m"]
-    at = wall[0]
+    packet = next(e for e in svc.recording_status()["events"] if e["entry"] == "B")["last_packet"]
     st = svc.hand_dc("race_control:Anna", "B", 3)
     b = _row_of(st["entries"], "B")
     assert b["status"] == "dc" and (b["x"], b["z"]) == (None, None), f"the DC car leaves the map: {b}"
@@ -1541,7 +1541,7 @@ def t_a_hand_dc_stops_an_estimated_cars_distance_reads_dc_and_is_recorded():
             row["status"] == "dc", f"the {where} keep the DC and its distance: {row}"
     ev = next(e for e in svc.recording_status()["events"] if e["entry"] == "B")
     assert (ev["id"], ev["state"], ev["hand"], ev["last_packet"], ev["decided_by"]) == \
-        (sid, "confirmed", True, at - 3, "race_control:Anna"), f"the recording holds it with the identity: {ev}"
+        (sid, "confirmed", True, packet, "race_control:Anna"), f"the recording holds it with the identity: {ev}"
     last = _audit(os.path.join(d, "driver-race.json"))[-1]
     assert (last["who"], last["action"], last["entry"], last["seconds"]) == ("race_control:Anna", "dc_hand", "B", 3.0), last
     _flush(svc)
@@ -1552,6 +1552,20 @@ def t_a_hand_dc_stops_an_estimated_cars_distance_reads_dc_and_is_recorded():
     assert b["status"] == "est" and abs(b["distance_m"] - (c - 100)) < 5, f"withdrawing restores the estimate: {c} {b}"
     ev = next(e for e in svc.recording_status()["events"] if e["entry"] == "B")
     assert ev["state"] == "dismissed" and not ev["hand"], f"the dismissed suspicion is back: {ev}"
+
+
+def t_a_hand_dc_behind_a_reference_retired_since_is_not_withdrawn():
+    svc, wall, _d = _recording_service()
+    sid = _estimated_b(svc, wall)
+    svc.hand_dc("race_control:Anna", "B", 0)
+    svc.retire("race_control:Anna", "C", True)
+    assert _refusal(lambda: svc.recording_decide("rc:Bo", sid, "dismiss")) == "no estimate for or behind a retired car"
+    ev = next(e for e in svc.recording_status()["events"] if e["entry"] == "B")
+    assert ev["state"] == "confirmed" and ev["hand"], f"the refused withdrawal changes nothing: {ev}"
+    svc._recorder()._events[99] = {"id": 99, "entry": "B", "state": "dropout"}
+    assert svc.recording_decide("rc:Bo", 99, "dismiss")["state"] == "dismissed", "another event of the car is no withdrawal"
+    svc.retire("race_control:Anna", "C", False)
+    assert svc.recording_decide("rc:Bo", sid, "dismiss")["state"] == "dismissed"
 
 
 def t_a_hand_dc_on_a_sending_car_matches_a_confirmed_suspicion():
