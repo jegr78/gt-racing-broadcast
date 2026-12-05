@@ -1067,6 +1067,28 @@ def t_race_control_records_a_hand_dc_and_withdraws_it_in_the_events():
         re.search(r'"Withdraw DC"[^;]*\{id: id, decision: "dismiss"\}', src, re.S), "withdrawing dismisses the event"
 
 
+def t_the_desks_ask_for_each_early_box_exit_and_send_the_change_anchor():
+    race = {"entries": [{"entry": "A", "early_exit": {"conn": "a2", "driver": "Lea"}}, {"entry": "B", "early_exit": None},
+                        {"entry": "C"}]}
+    got = _desk_fn("earlyMarks", "[earlyMarks(" + json.dumps(race) + "), earlyMarks({}), earlyMarks(null)]")
+    if got is None:
+        return
+    assert got == [[{"entry": "A", "conn": "a2", "driver": "Lea"}], [], []], got
+    src = _src("console", "driver-desk.js")
+    assert "left the box before its old car stood" in src and "earlyBox.hidden = !marks.length;" in src, \
+        "the mark stays on the desk until Race Control decides"
+    assert re.search(r'button\("Change now", "warn big", "early_change', src) and \
+        re.search(r'button\("Keep old car", "big", "early_keep', src), "both answers take an armed confirm"
+    assert '{entry: m.entry, conn: m.conn, anchor: from.value}' in src and \
+        '"/drivers/race/early-exit-dismiss", {entry: m.entry}' in src
+    assert 'a[0] === "exit"' in src and 'a[0] === "now"' in src, \
+        "the mark offers the next car's box exit first, the plain Change now keeps now"
+    assert '{entry: v[0], conn: v[1], anchor: changeFrom.value}' in src and \
+        "changeSel, changeFrom, changeBtn" in src, "the anchor select stands next to Change now"
+    assert re.search(r'button\("Hold gap", "warn", "gap"', src) and \
+        '"/drivers/race/gap", estimateBody(' in src, "a gap for a sending car takes an armed confirm"
+    assert "e.early_exit ? el(\"span\", {cls: \"pill bad\", text: \"Early box exit\"" in src, "the race table marks the team"
+
 def t_the_restart_stint_choice_names_both_stints_and_closes_at_the_first_box_exit():
     cases = [{"stint": 2, "next": False, "next_ok": True, "fixed": False},
              {"stint": 2, "next": True, "next_ok": True, "fixed": True},

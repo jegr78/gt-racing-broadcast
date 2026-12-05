@@ -1429,7 +1429,7 @@ def t_desk_forms_pick_the_entry_before_the_button():
     page.add('.dd select[aria-label="Team to rejoin"]', options=["A #1"])
     desk_button(page, "Mark rejoin", "/drivers/race/rejoin", "Rejoin marked", armed=False)
     assert role.do("rejoin", {"entry": "A #1"}) == {"status": "Rejoin marked"}
-    for label, opts in (("Quiet entry to estimate", ["A #1"]), ("Reference entry", ["B #2"]),
+    for label, opts in (("Entry to estimate", ["A #1"]), ("Reference entry", ["B #2"]),
                         ("Behind or ahead of the reference", ["behind", "ahead of"])):
         page.add(f'.dd select[aria-label="{label}"]', options=opts)
     page.add('.dd input[aria-label="Seconds from the reference"]')

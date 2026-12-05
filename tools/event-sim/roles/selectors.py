@@ -120,7 +120,7 @@ DESK = {
     "go_set": "Set time",
     "go_minimize": "Minimize",
     "class_laps": "Lap count of ",
-    "estimate_entry": "Quiet entry to estimate",
+    "estimate_entry": "Entry to estimate",
     "estimate_side": "Behind or ahead of the reference",
     "estimate_ref": "Reference entry",
     "estimate_seconds": "Seconds from the reference",
