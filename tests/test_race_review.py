@@ -164,6 +164,22 @@ def _core():
     return m.group(1)
 
 
+def t_every_page_script_parses():
+    node = shutil.which("node")
+    if not node:
+        print("  (node not installed, JS check skipped)")
+        return
+    scripts = re.findall(r"<script(?: id=\"review-core\")?>(.*?)</script>", race_review_page.PAGE, re.S)
+    assert len(scripts) == 2, len(scripts)
+    with tempfile.TemporaryDirectory() as d:
+        for i, js in enumerate(scripts):
+            path = os.path.join(d, f"s{i}.js")
+            with open(path, "w", encoding="utf-8") as fh:
+                fh.write(js)
+            out = subprocess.run([node, "--check", path], capture_output=True, text=True, errors="replace", timeout=60)
+            assert out.returncode == 0, out.stderr
+
+
 def t_the_page_shows_what_the_relay_shows_for_every_asked_time():
     with tempfile.TemporaryDirectory() as d:
         path = make_event(d, races=2, cars=6, seconds=200, classes=True)
