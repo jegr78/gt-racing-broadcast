@@ -73,7 +73,8 @@ so the race controls never scroll away:
 
 - **Areas** (left): **Race** (**Race start**, the [starting grid](Driver-Telemetry#starting-grid) before the start, race order, gaps and disconnect events), **Drivers**
   (requests with Approve and Reject, approved drivers, readiness, senders with Move and
-  Disconnect), **Corrections** (DNF and Undo DNF, a DC recorded by hand, rejoin and driver change, estimates,
+  Disconnect), **Corrections** (DNF and Undo DNF, a DC recorded by hand, rejoin and driver change with its anchor,
+  estimates and Hold gap,
   corrections, driver names, fastest lap), **Qualifying** (Set time, Add lap, Delete
   time), **Dashboard** (delay and tyres), **Graphics** (flag graphic, graphics,
   schedule), **Note** (note to commentator), **Setup** (track layout, invite and timing
@@ -92,7 +93,10 @@ so the race controls never scroll away:
   `Chequered Flag` once the leader has the flag), and while the red flag is out
   the restart mode, **Restart released** and, until a car of the restart left its box,
   **End race: frozen result**. A RED FLAG after the first box exit of a restart asks **New crash** or
-  **Same restart again** right below it. The lap line shows the field lobby, the newest one a team changed into, against its stint's lap count. The
+  **Same restart again** right below it. A team whose next driver left the box before
+  its old car stood gets a red box there too, with **Change now** from a picked point
+  and **Keep old car**, until Race Control decides
+  ([Driver telemetry](Driver-Telemetry#driver-change-hiccups)). The lap line shows the field lobby, the newest one a team changed into, against its stint's lap count. The
   desk's status line and its last change sit below them.
 - **GO countdowns**: a window over the desk, opened by itself for a staggered restart or a
   rejoin time, with one countdown per car until its GO. **GO countdowns** in the Fix area
