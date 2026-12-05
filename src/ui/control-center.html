@@ -1199,6 +1199,7 @@ async function reportSend() {
 
 // Race reviews (#1440): the list in the Report view, the copy folder in the Profile view.
 let raceReviews = null;
+let raceReviewBusy = false;   // one review at a time: every Make waits while one is made
 function raceReviewDate(name) {
   const m = /(\d{4})(\d{2})(\d{2})-(\d{2})(\d{2})(\d{2})/.exec(name || '');
   return m ? new Date(Date.UTC(+m[1], m[2] - 1, +m[3], +m[4], +m[5], +m[6])).toLocaleString([],
@@ -1234,6 +1235,8 @@ async function loadRaceReviews() {
     if (item.recording) {
       const b = document.createElement('button');
       b.textContent = item.review ? 'Make again' : 'Make';
+      b.className = 'rr-make';
+      b.disabled = raceReviewBusy;
       b.title = 'Write the race review of this recording';
       b.onclick = () => makeRaceReview(item.recording, b);
       row.append(b);
@@ -1242,19 +1245,25 @@ async function loadRaceReviews() {
   }));
 }
 async function makeRaceReview(recording, btn) {
+  if (raceReviewBusy) return;
   const err = $('rr-err');
   err.hidden = true;
-  if (btn) { btn.disabled = true; btn.textContent = 'Making…'; }
-  let job = await startJob('race-review-make', {recording}, raceReviews && raceReviews.profile);
-  if (job.error && job.job_id) job = {job_id: job.job_id};
-  const r = job.error ? job : await jobResult(job.job_id, 10);
+  raceReviewBusy = true;
+  document.querySelectorAll('#rr-list button.rr-make').forEach(b => { b.disabled = true; });
+  if (btn) btn.textContent = 'Making…';
+  let r;
+  try {
+    // A refusal is shown as it is: a job that already runs makes another recording's review.
+    const job = await startJob('race-review-make', {recording}, raceReviews && raceReviews.profile);
+    r = job.error ? {error: job.error} : await jobResult(job.job_id, 10);
+  } finally { raceReviewBusy = false; }
+  await loadRaceReviews();   // before the message: a reload clears the list's error line
   const lines = r.lines || [];
   const warn = lines.filter(l => /^warning: /.test(l)).pop();
   if (r.error || r.code !== 0) {
     err.hidden = false;
     err.textContent = 'Error: ' + (r.error || (lines.slice(-1)[0] || 'the review failed').replace(/^racecast: /, ''));
   } else if (warn) { err.hidden = false; err.textContent = warn.replace(/^warning: /, 'Warning: '); }
-  await loadRaceReviews();
 }
 async function saveRaceReviewFolder() {
   const err = $('rr-folder-err');
