@@ -389,6 +389,17 @@
         </section>
 
         <section>
+          <div class="viewhead"><h3>Race review folder</h3>
+            <span class="sub">a copy of each race review on this machine</span></div>
+          <div class="row"><span class="name">Folder</span>
+            <input id="rr-folder" class="grow" maxlength="1024" placeholder="e.g. the league's shared Google Drive folder"
+                   aria-label="Race review folder" onkeydown="if (event.key === 'Enter') saveRaceReviewFolder()">
+            <button id="rr-folder-save" onclick="saveRaceReviewFolder()" title="Copy every new race review into this folder">Save</button></div>
+          <div class="enverr" id="rr-folder-err" hidden></div>
+          <p class="envhint">A full path to a folder the stewards can reach, for example in the sync folder of Google Drive for desktop. Every race review lands in <b>runtime/&lt;profile&gt;/reviews/</b> and a copy goes here. A missing folder only gives a warning. The folder belongs to this machine: <b>Export</b> leaves it out and an import never sets it. Empty stops the copy. Same as <code>racecast event review folder PATH</code>.</p>
+        </section>
+
+        <section>
           <div class="viewhead"><h3>Crew</h3>
             <span class="sub">named roster for Director Panel access + /console roles</span>
             <span class="spacer"></span>
@@ -926,6 +937,15 @@
         <iframe id="report-frame" title="Report preview" sandbox=""
                 style="width:100%;height:70vh;border:1px solid #ddd;border-radius:8px;background:#fff"
                 hidden></iframe>
+        <section aria-labelledby="rr-head">
+          <div class="viewhead"><h3 id="rr-head">Race reviews</h3>
+            <span class="sub">one file per race recording for the stewards</span><span class="spacer"></span>
+            <button onclick="loadRaceReviews()">
+              <svg viewBox="0 0 24 24"><path d="M23 4v6h-6"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>Reload</button></div>
+          <div id="rr-list"></div>
+          <div class="enverr" id="rr-err" hidden></div>
+          <p class="envhint">The standings over the whole event, lap times, DC events and every decision with its name. The file opens in any browser without racecast. <b>Stop event</b> makes it, <b>Make</b> makes it for any race recording. <span id="rr-folder-note"></span> Same as <code>racecast event review</code>.</p>
+        </section>
       </div>
     </main>
 
@@ -1106,7 +1126,8 @@ function showView(name) {
   // Profile view: switcher/profile.env loaded once; graphics/media gallery
   // (the old 'assets' view's job) likewise re-uses fetchAssetFiles.
   if (name === 'profile' && !profilesLoaded) { profilesLoaded = true; loadProfiles(); }
-  if (name === 'profile' && !timingHostLoaded) { timingHostLoaded = true; loadTimingHost(); loadLeagueEvent(); }
+  if (name === 'profile' && !timingHostLoaded) { timingHostLoaded = true; loadTimingHost(); loadLeagueEvent(); loadRaceReviews(); }
+  if (name === 'report') loadRaceReviews();
   if (name === 'profile' && !assetsLoaded) { assetsLoaded = true; fetchAssetFiles(); }
   if (name === 'preflight' && !preflightRun) { preflightRun = true; runPreflight(); }
   if (name === 'preflight') loadSpeedtest();
@@ -1174,6 +1195,81 @@ async function reportSend() {
     const data = await r.json();
     msg.textContent = data.ok ? 'Sent to Discord.' : ('Error: ' + (data.error || 'failed'));
   } catch (e) { msg.textContent = 'Error: ' + e; }
+}
+
+// Race reviews (#1440): the list in the Report view, the copy folder in the Profile view.
+let raceReviews = null;
+function raceReviewDate(name) {
+  const m = /(\d{4})(\d{2})(\d{2})-(\d{2})(\d{2})(\d{2})/.exec(name || '');
+  return m ? new Date(Date.UTC(+m[1], m[2] - 1, +m[3], +m[4], +m[5], +m[6])).toLocaleString([],
+    {dateStyle: 'medium', timeStyle: 'short'}) : name;
+}
+function raceReviewSize(n) { return n >= 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB'; }
+async function loadRaceReviews() {
+  let d;
+  try { d = await (await fetch('/api/race-review', {cache: 'no-store'})).json(); }
+  catch (e) { d = {ok: false, error: 'Control Center not reachable.'}; }
+  const err = $('rr-err');
+  err.hidden = !!d.ok;
+  if (!d.ok) { err.textContent = d.error || 'could not list the race reviews'; return; }
+  raceReviews = d;
+  if ($('rr-folder') && document.activeElement !== $('rr-folder')) $('rr-folder').value = d.folder || '';
+  $('rr-folder-note').textContent = d.folder ? (d.folder_ok ? 'A copy goes to ' + d.folder + '.'
+    : 'The copy folder ' + d.folder + ' is missing: reviews stay under runtime.') : 'Profile sets a folder for a copy.';
+  const box = $('rr-list');
+  if (!d.items.length) { box.replaceChildren(Object.assign(document.createElement('p'), {className: 'muted', textContent: 'No race recordings yet.'})); return; }
+  box.replaceChildren(...d.items.map(item => {
+    const row = document.createElement('div'); row.className = 'row';
+    const name = document.createElement('span'); name.className = 'name'; name.style.width = 'auto'; name.style.minWidth = '11em';
+    name.textContent = raceReviewDate(item.recording || item.review);
+    const what = document.createElement('span'); what.className = 'dim grow';
+    what.textContent = item.review ? 'review ' + raceReviewSize(item.size) : (item.recording ? 'no review yet' : 'recording deleted');
+    row.append(name, what);
+    if (item.review) {
+      const a = document.createElement('a'); a.className = 'linkbtn';
+      a.href = '/api/race-review/file?name=' + encodeURIComponent(item.review);
+      a.download = item.review; a.textContent = 'Download';
+      row.append(a);
+    }
+    if (item.recording) {
+      const b = document.createElement('button');
+      b.textContent = item.review ? 'Make again' : 'Make';
+      b.title = 'Write the race review of this recording';
+      b.onclick = () => makeRaceReview(item.recording, b);
+      row.append(b);
+    }
+    return row;
+  }));
+}
+async function makeRaceReview(recording, btn) {
+  const err = $('rr-err');
+  err.hidden = true;
+  if (btn) { btn.disabled = true; btn.textContent = 'Making…'; }
+  let job = await startJob('race-review-make', {recording}, raceReviews && raceReviews.profile);
+  if (job.error && job.job_id) job = {job_id: job.job_id};
+  const r = job.error ? job : await jobResult(job.job_id, 10);
+  const lines = r.lines || [];
+  const warn = lines.filter(l => /^warning: /.test(l)).pop();
+  if (r.error || r.code !== 0) {
+    err.hidden = false;
+    err.textContent = 'Error: ' + (r.error || (lines.slice(-1)[0] || 'the review failed').replace(/^racecast: /, ''));
+  } else if (warn) { err.hidden = false; err.textContent = warn.replace(/^warning: /, 'Warning: '); }
+  await loadRaceReviews();
+}
+async function saveRaceReviewFolder() {
+  const err = $('rr-folder-err');
+  err.hidden = true;
+  if (!raceReviews) await loadRaceReviews();
+  const b = $('rr-folder-save'); b.disabled = true;
+  let d;
+  try {
+    d = await (await fetch('/api/race-review/folder', {method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({folder: $('rr-folder').value.trim(), expectedProfile: raceReviews && raceReviews.profile})})).json();
+  } catch (e) { d = {ok: false, error: 'Control Center not reachable.'}; }
+  b.disabled = false;
+  if (!d.ok || d.warning) { err.hidden = false; err.textContent = d.ok ? 'Saved. ' + d.warning : (d.error || 'saving failed'); }
+  await loadRaceReviews();
 }
 
 function toggleConsole(force) {

@@ -47,7 +47,7 @@ PAGE = r"""<!doctype html>
   .pill.ok { border-color: var(--ok); color: var(--ok); }
   details { border: 1px solid var(--edge); border-radius: 6px; margin: 6px 0; }
   summary { cursor: pointer; padding: 6px 10px; }
-  details table { margin: 0 0 6px; }
+  details table { margin: 0 0 6px; max-width: 720px; }
   tr.best td { font-weight: 600; }
   tr.gap td { color: var(--muted); font-style: italic; }
   .filter { display: flex; gap: 8px; align-items: center; margin-bottom: 6px; }
@@ -349,7 +349,7 @@ var ReviewCore = (function () {
     var s = S.at(i), k = raceOf(i);
     $("clock").textContent = clock(s.t);
     $("elapsed").textContent = (races.length > 1 ? "Race " + (k + 1) + ", " : "") +
-      span(s.t - S.t[races[k][0]]) + " after the first sample of this race";
+      span(s.t - S.t[races[k][0]]) + " elapsed";
     $("state").textContent = STATES[s.state] || "";
     $("red").hidden = !s.red_flag;
     var rows = [];
@@ -476,6 +476,7 @@ var ReviewCore = (function () {
       .map(function (k) {
         var v = rec[k];
         if (k === "time" && typeof v === "number") v = clock(v);
+        if (typeof v === "boolean") v = v ? "yes" : "no";
         return k.replace(/_/g, " ") + " " + (v !== null && typeof v === "object" ? JSON.stringify(v) : String(v));
       }).join("  ·  ");
   }

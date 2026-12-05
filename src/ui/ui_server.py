@@ -148,6 +148,8 @@ def make_handler(ctx):
     in; the routes pass build=False, so no request builds a lap index),
     report_read(name) -> dict (a report the report-generate job wrote; generating builds
     lap indexes, so it never runs in a request), report_send(path) -> dict,
+    race_review_list() -> dict, race_review_file(name) -> path or None (only a listed
+    review), race_review_folder(folder) -> dict (the race review, #1440),
     jobs (ui_jobs.JobManager), log_sources {name: {files, dir, archives, read}},
     favicon_path (the brand SVG served at /favicon.svg),
     shutdown() (installed by serve())."""
@@ -388,7 +390,7 @@ def make_handler(ctx):
             self.wfile.write(data)
             return None
 
-        def _download_file(self, full, filename, cleanup=False):
+        def _download_file(self, full, filename, cleanup=False, content_type="application/zip"):
             """Stream a file back as an attachment, deleting it afterwards when
             `cleanup`."""
             try:
@@ -397,7 +399,7 @@ def make_handler(ctx):
                 return self._not_found("bundle not found")
             try:
                 self.send_response(200)
-                self.send_header("Content-Type", "application/zip")
+                self.send_header("Content-Type", content_type)
                 self.send_header("Content-Disposition",
                                  f'attachment; filename="{filename}"')
                 self.send_header("Content-Length", str(size))
@@ -743,6 +745,15 @@ def make_handler(ctx):
                 return self._json(ctx["timing_host_status"]())
             if path == "/api/league-event":
                 return self._json(ctx["league_event"]())
+            if path == "/api/race-review":
+                return self._json(ctx["race_review_list"]())
+            if path == "/api/race-review/file":
+                q = parse_qs(urlparse(self.path).query or "", keep_blank_values=True)
+                name = (q.get("name") or [""])[0]
+                full = ctx["race_review_file"](name)
+                if not full:
+                    return self._not_found("no such race review")
+                return self._download_file(full, name, content_type="text/html; charset=utf-8")
             if path == "/api/gt7-data":
                 try:
                     return self._json(ctx["gt7_data_status"]())
@@ -1217,6 +1228,15 @@ def make_handler(ctx):
                     return self._json({"ok": False,
                                        "error": f"could not write streams config: {exc}"},
                                       code=500)
+                return self._json(result, code=200 if result.get("ok") else 400)
+            if path == "/api/race-review/folder":
+                body = self._body_json()
+                if body is None:
+                    return self._json({"ok": False, "error": self._body_error}, code=400)
+                if (body.get("expectedProfile") or None) != (ctx.get("active_profile", lambda: None)() or None):
+                    return self._json({"ok": False, "error": "Active league changed. Reload and try again"},
+                                      code=409)
+                result = ctx["race_review_folder"](body.get("folder"))
                 return self._json(result, code=200 if result.get("ok") else 400)
             if path == "/api/league-event/load":
                 body = self._body_json()

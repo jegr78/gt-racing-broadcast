@@ -218,5 +218,17 @@
   "event result refresh": {
     "handler": "refreshLeagueResult",
     "surface": "ui/control-center.html"
+  },
+  "event review list": {
+    "handler": "loadRaceReviews",
+    "surface": "ui/control-center.html"
+  },
+  "event review make": {
+    "handler": "makeRaceReview",
+    "surface": "ui/control-center.html"
+  },
+  "event review folder": {
+    "handler": "saveRaceReviewFolder",
+    "surface": "ui/control-center.html"
   }
 }

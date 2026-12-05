@@ -1777,6 +1777,37 @@ def t_api_league_event_routes():
         httpd.shutdown()
 
 
+def t_api_race_review_routes():
+    with tempfile.TemporaryDirectory() as d:
+        review = os.path.join(d, "race-review-20261205-180000.html")
+        with open(review, "w", encoding="utf-8") as fh:
+            fh.write("<!doctype html><p>review</p>")
+        folders = []
+        ctx = _ctx()
+        ctx["active_profile"] = lambda: "demo"
+        ctx["race_review_list"] = lambda: {"ok": True, "profile": "demo", "folder": "", "items": []}
+        ctx["race_review_file"] = lambda name: review if name == os.path.basename(review) else None
+        ctx["race_review_folder"] = lambda f: folders.append(f) or (
+            {"ok": True, "folder": f} if isinstance(f, str) else {"ok": False, "error": "folder must be text"})
+        httpd, port = _serve(ctx)
+        try:
+            code, body = _get(port, "/api/race-review")
+            assert code == 200 and json.loads(body)["profile"] == "demo", body
+            with _urlopen(f"http://127.0.0.1:{port}/api/race-review/file?name=race-review-20261205-180000.html",
+                          timeout=5) as r:
+                assert r.read() == b"<!doctype html><p>review</p>"
+                assert r.headers["Content-Type"].startswith("text/html"), r.headers
+                assert 'attachment; filename="race-review-20261205-180000.html"' == r.headers["Content-Disposition"]
+            assert _get(port, "/api/race-review/file?name=../profile.env")[0] == 404, "only a listed review"
+            code, body = _post_json(port, "/api/race-review/folder", {"folder": "/srv/x", "expectedProfile": "demo"})
+            assert code == 200 and json.loads(body)["folder"] == "/srv/x", body
+            assert _post_json(port, "/api/race-review/folder", {"folder": "/y", "expectedProfile": "other"})[0] == 409
+            assert _post_json(port, "/api/race-review/folder", {"folder": 5, "expectedProfile": "demo"})[0] == 400
+            assert folders == ["/srv/x", 5], folders
+        finally:
+            httpd.shutdown()
+
+
 def t_api_league_timing_switch_route():
     calls = []
     ctx = _ctx()

@@ -236,6 +236,16 @@ def _last_audited(path):
     return {k: record[k] for k in ("ts", "who", "action")}
 
 
+def append_audit(runtime_dir, who, action, now=None, **fields):
+    """Audit an action taken while no relay runs (best-effort)."""
+    record = dict({"ts": time.time() if now is None else now, "who": str(who)[:80], "action": action}, **fields)
+    try:
+        with open(os.path.join(runtime_dir, AUDIT), "a", encoding="utf-8") as fh:
+            fh.write(json.dumps(record, ensure_ascii=False) + "\n")
+    except OSError:
+        pass  # the audit log never blocks an event start
+
+
 def clear_actions(runtime_dir):
     """A fresh event: drop every action (corrections, rejoin marks, retirements, driver
     names, tyre compounds, qualifying corrections) and the fastest lap; the audit log stays."""

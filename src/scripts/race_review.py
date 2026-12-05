@@ -25,7 +25,7 @@ import race_review_page
 REVIEWS = "reviews"
 SETTINGS = "race-review.json"
 AUDIT = "driver-race-audit.jsonl"
-_RECORDING_RE = re.compile(r"race-recording-(\d{8}-\d{6})(-\d+)?\.sqlite\Z")
+RECORDING_RE = re.compile(r"race-recording-(\d{8}-\d{6})(-\d+)?\.sqlite\Z")
 REVIEW_RE = re.compile(r"race-review-\d{8}-\d{6}(-\d+)?\.html\Z")
 FORMAT = 1
 T_SCALE = 1_000_000   # sample times go as microsecond steps
@@ -170,7 +170,7 @@ def unpack(text):
 # -- the event's audit lines -----------------------------------------------------------
 def recording_created(path):
     """When the recording file was made: the UTC stamp in its name, or None."""
-    m = _RECORDING_RE.match(os.path.basename(path))
+    m = RECORDING_RE.match(os.path.basename(path))
     if not m:
         return None
     stamp = datetime.datetime.strptime(m.group(1), "%Y%m%d-%H%M%S")
@@ -199,7 +199,7 @@ def _recordings(runtime):
         names = os.listdir(runtime)
     except OSError:
         return []
-    return sorted(n for n in names if _RECORDING_RE.match(n))
+    return sorted(n for n in names if RECORDING_RE.match(n))
 
 
 def _start_of(path, data):
@@ -237,7 +237,7 @@ def audit_window(path, data, records):
 
 # -- the page --------------------------------------------------------------------------
 def review_name(recording_path):
-    m = _RECORDING_RE.match(os.path.basename(recording_path))
+    m = RECORDING_RE.match(os.path.basename(recording_path))
     if not m:
         raise ValueError(f"not a race recording: {os.path.basename(recording_path)}")
     return "race-review-%s%s.html" % (m.group(1), m.group(2) or "")
