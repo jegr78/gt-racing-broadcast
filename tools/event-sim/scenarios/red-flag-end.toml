@@ -177,8 +177,8 @@ at = "after:result"
 role = "api"
 do = "get"
 args = { path = "/drivers/race/recording" }
-expect = ["not result('recording').running",
-          "row(result('recording').events, 'kind', 'red_flag').ended_by == 'finish'"]
+expect = ["not relay.get('/drivers/race/recording').running",
+          "row(relay.get('/drivers/race/recording').events, 'kind', 'red_flag').ended_by == 'finish'"]
 timeout = "15s"
 
 [[step]]
