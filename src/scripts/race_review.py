@@ -259,8 +259,16 @@ def payload(recording_path, audit_path=None, title="", league="", made=None):
             "audit": [r for r in records if lo <= r["ts"] < hi]}
 
 
+def _recording_label(name):
+    m = RECORDING_RE.match(name)
+    if not m:
+        return "Race recording"
+    stamp = datetime.datetime.strptime(m.group(1), "%Y%m%d-%H%M%S")
+    return "Race recording of " + stamp.strftime("%Y-%m-%d %H:%M") + " UTC"
+
+
 def render(doc):
-    heading = doc.get("title") or doc.get("league") or "Race review"
+    heading = doc.get("title") or doc.get("league") or _recording_label(doc.get("recording") or "")
     # The data first: base64 never holds the title marker, a title may hold the data marker.
     return (race_review_page.PAGE
             .replace("__DATA__", pack(doc))

@@ -214,6 +214,8 @@ def t_an_old_recording_without_lap_times_still_gives_a_review():
         with open(got["path"], encoding="utf-8") as fh:
             data = _data_of(fh.read())
         assert data["laps"] is None and len(rv.decode_samples(data["samples"])) == 30, data["laps"]
+        with open(got["path"], encoding="utf-8") as fh:
+            assert "Race recording of 2026-12-05 18:00 UTC" in fh.read(), "without a title the page names its recording"
         assert "This recording was made before lap times were recorded." in race_review_page.PAGE
 
 
