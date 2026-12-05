@@ -4352,6 +4352,22 @@ def t_an_early_box_exit_survives_a_relay_restart_through_the_actions_file():
     assert len([r for r in _audit(path) if r["action"] == "early_exit"]) == 1, "the restored mark is no new one"
     again.dismiss_early("rc:Anna", "A")
     assert "early" not in dr._read_json(dr._actions_path_for(path)), "a decision removes it"
+    svc, _feed, _cars, path, league = _hiccup_service()
+    clock = [0.0]
+    again = dr.Service(path, pick=lambda: {"id": "good"}, trace_for=lambda _i: TRACE,
+                       multi_lobby=lambda: True, clock=lambda: clock[0], league_path=league)
+    again.set_stints(3, None)
+    feed = _ToService(again, clock)
+    lea, b = Car(feed, "A", "x2", 2 * L - 15, "Lea"), Car(feed, "B", "y1", 3 * L - 65, "Ann")
+    t = _drive(feed, [lea, b], [40, 50], 0.0, 20)
+    assert next(r for r in again.standings()["entries"] if r["entry"] == "A")["distance_m"] is None, \
+        "alone the early car waits"
+    again.override_change("rc:Anna", "A", "x2", "now")
+    _drive(feed, [lea, b], [40, 50], t, 5)
+    row = next(r for r in again.standings()["entries"] if r["entry"] == "A")
+    saved = dr._read_json(dr._actions_path_for(path))
+    assert row["driver"] == "Lea" and row["distance_m"] is not None and saved["lobbies"]["A"] == 2 \
+        and "early" not in saved, f"Change now lets it count in the next lobby: {row} {saved}"
     svc, _feed, _cars, path, _league = _hiccup_service()
     svc.red_flag("rc:Anna")
     assert "early" not in dr._read_json(dr._actions_path_for(path)), "a red flag ends it in the file too"

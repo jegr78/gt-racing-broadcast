@@ -1157,7 +1157,10 @@ decides one by itself:
   15 minutes, and a relay restart loses it: the mark itself is saved and survives the
   restart, the relay finds the early car again by its team and registered driver and
   keeps it waiting, and then offers only **now**, or the old car's box stop once it
-  stood after the restart.
+  stood after the restart; the box exit is never offered there. When only the early car
+  sends after the restart, Change now counts it in the team's next lobby from its own
+  lap counter, with one pit stop, like any car seen after a restart: correct its
+  distance when it is off.
 - A red flag or a retirement ends the mark: the restart places every team anew. A
   team marked for a rejoin and an early box exit rejoins only once the mark is decided.
 - After the race ended under the red flag, Change now and Keep old car are refused like

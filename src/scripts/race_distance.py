@@ -1604,6 +1604,8 @@ class Race:
             if not marked or ent.active is not None:
                 return False
             ent.active, ent.early = conn, None     # no distance to carry: it counts like a late sender
+            ent.lobby, ent.pit_stops = self._capped(ent.lobby + 1), ent.pit_stops + 1
+            self._lobbies_changed = True
             return True
         old = self._cars.get(ent.active)
         change = ent.relobby or ent.held or marked or (conn != ent.active and car.lap is not None and (

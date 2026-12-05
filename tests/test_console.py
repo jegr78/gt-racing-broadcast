@@ -1083,6 +1083,7 @@ def t_the_desks_ask_for_each_early_box_exit_and_send_the_change_anchor():
         '"/drivers/race/early-exit-dismiss", {entry: m.entry}' in src
     assert 'var ANCHORS = [["exit", ' in src and "m.anchors.indexOf(a[0]) >= 0" in src and "i === 0" in src, \
         "the mark offers only the anchors that still place the car, the next car's box exit first"
+    assert "from.hidden = change.hidden = !offered.length;" in src, "a mark without its car offers Keep old car only"
     assert src.count("leave();") == 2, "each answer leaves the box, so the next refresh drops the decided row"
     assert '{entry: v[0], conn: v[1]}, "Change applied"' in src and "changeSel, changeBtn" in src, \
         "the plain Change now in Corrections takes no anchor"

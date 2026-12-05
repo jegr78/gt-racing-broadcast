@@ -7888,7 +7888,13 @@ def t_an_early_box_exit_survives_a_relay_restart_and_its_driver_waits():
         f"alone it waits, marked, instead of counting: {row}"
     assert race.override_change("A", "x2", t)
     t = _drive(race, [lea, b], [40, 50], t, 5)
-    assert _row(race, "A", t)["driver"] == "Lea", "Change now lets it count like a late sender"
+    row = _row(race, "A", t)
+    t = _drive(race, [lea, b], [40, 50], t, 5)
+    later = _row(race, "A", t)
+    assert row["driver"] == "Lea" and row["distance_m"] is not None and later["distance_m"] > row["distance_m"] + 150, \
+        f"Change now lets it count like a late sender: {row} {later}"
+    assert (later["lobby"], later["pit_stops"]) == (2, 1), f"a driver change into the next lobby: {later}"
+    assert race.take_lobbies_changed(), "its lobby is kept"
 
 
 def t_a_restored_early_box_exit_ends_like_a_live_one():
