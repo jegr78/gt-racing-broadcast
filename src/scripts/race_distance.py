@@ -411,6 +411,7 @@ class _Entry:
         self.base_adjust = 0.0     # its correction when it last began counting
         self.cross_v = 0.0         # its speed at its last crossing
         self.early = None          # {conn, exit, driver, old, old_driver}: its next car left its box before the old car stood
+        self.passed = set()        # connections Race Control passed over for the old car: no quiet takeover
 
     def restart(self):
         self.distance, self.ts, self.ds = None, [], []
@@ -1556,11 +1557,17 @@ class Race:
         ent = self._entries.get(entry)
         if ent is None or ent.early is None:
             return self._early_preset.pop(entry, None) is not None
+        passed = self._early_conns(ent)
         ent.early = None
         car = self._cars.get(ent.active)
         if ent.relobby and car is not None and car.t is not None:
             self.override_change(entry, car.conn, car.t)
+        ent.passed = passed
         return True
+
+    def _early_conns(self, ent):
+        """The connections of the team's open mark's early car, as saved and as found."""
+        return {c for c in (ent.early["conn"], getattr(self._early_car(ent), "conn", None)) if c is not None}
 
     def early_marks(self):
         """{entry: {conn, old, driver, old_driver}} of every open early box exit, to keep
@@ -1679,6 +1686,7 @@ class Race:
             raise ValueError("only the car of an early box exit counts from a box stop or exit")
         keep = ent.early is not None and self._is_old(ent, car)
         marked = ent.early is not None and not keep
+        passed = self._early_conns(ent) if keep else set()
         if ent.distance is None:
             if ent.early is None or ent.active is not None:
                 return False
@@ -1714,6 +1722,7 @@ class Race:
             self._changed(ent, now, box_exit=out)
             if since is not None and out is None:
                 ent.stall = None                   # no stand between the anchor and the car's way
+        ent.passed = passed
         return True
 
     def _backdate(self, ent, car, anchor):
@@ -2259,7 +2268,7 @@ class Race:
                 ent.change_anchor = ent.change_stop = None   # it drove on: a pit stop, not a change
                 ent.halted = None if ent.distance is None else ent.distance + ent.adjust
             return
-        if car.left_box and ent.change_anchor is None and car.lap <= MAX_CHANGE_LAP \
+        if car.left_box and ent.change_anchor is None and car.lap <= MAX_CHANGE_LAP and car.conn not in ent.passed \
                 and ent.distance is not None and self._quiet(ent, t) \
                 and ent.finished_at is None and not self._short_of_flag(ent):
             # The old car's sender went quiet: it takes over where the team is shown.
@@ -2289,7 +2298,7 @@ class Race:
         sender registered anew, counts on in that car's place when its counter and spot
         continue the quiet car's in the same GT7 session."""
         old = self._cars.get(ent.active)
-        if old is None or self._waits(ent, car) or not old.counting or old.t is None or t - old.t <= NO_DATA_S \
+        if old is None or self._waits(ent, car) or car.conn in ent.passed or not old.counting or old.t is None or t - old.t <= NO_DATA_S \
                 or ent.distance is None or lateral > BOX_LATERAL_M or old.lap is None or lap < old.lap \
                 or ent.finished_at is not None or self._short_of_flag(ent) or ent.held or ent.relobby or ent.waiting or self._out(ent) \
                 or self._red is not None \

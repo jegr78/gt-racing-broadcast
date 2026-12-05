@@ -8182,6 +8182,51 @@ def t_no_car_books_a_driver_change_by_itself_while_a_mark_is_open():
                 assert (row["lobby"], row["pit_stops"]) == (lobby + 1, 2), f"{why}: a later stop is a pit stop: {row}"
 
 
+def t_the_early_car_never_takes_over_quietly_once_race_control_kept_the_old_car():
+    for stays in (True, False):
+        for button in ("keep", "change"):
+            race, cars, t, _exit_t, _d = _hiccup()
+            old, b, new = cars
+            if stays:
+                t, _stop_t, _stop_d = _stand_old(race, cars, t)
+                _new_lobby(old, L - 15)
+                t = _drive(race, cars, [None, 50, 40], t, 3)
+                old.box = False
+                t = _drive(race, cars, [40, 50, 40], t, 5)
+            held = _row(race, "A", t)["distance_m"]
+            t = _drive(race, [b, new], [50, 40], t, 30)
+            assert race.override_change("A", "a1", t) if button == "change" else race.dismiss_early("A")
+            t = _drive(race, [b, new], [50, 40], t, 10)
+            row = _row(race, "A", t)
+            why = f"{button}, the old driver {'stayed on' if stays else 'drove on'}, his sender quiet"
+            assert row["conn"] == "a1" and row["early_exit"] is None and abs(row["distance_m"] - held) < 1, \
+                f"{why}: the early car does not take over, the team stays where the old car was: {row} {held}"
+            new.box = True
+            t = _drive(race, [b, new], [50, None], t, 4)
+            new.box = False
+            t = _drive(race, [b, new], [50, 40], t, 3)
+            row = _row(race, "A", t)
+            assert new.lap() <= rd.MAX_CHANGE_LAP and row["conn"] == "a1" and abs(row["distance_m"] - held) < 1, \
+                f"{why}: nor at its next box exit: {row} {held}"
+            assert race.override_change("A", "a2", t)
+            t = _drive(race, [b, new], [50, 40], t, 5)
+            row = _row(race, "A", t)
+            assert row["conn"] == "a2" and row["distance_m"] > held + 150, f"{why}: a later Change now counts it: {row}"
+
+
+def t_an_early_car_found_by_its_name_is_passed_over_too():
+    marks = {"A": {"conn": "a2", "old": "a1", "driver": "Lea", "old_driver": "Max"}}
+    race, (old, b, lea), t = _pair(marks, ("a1", "x2"), ("Max", "Lea"), False)
+    assert _row(race, "A", t)["early_exit"]["conn"] == "x2" and race.dismiss_early("A")
+    held = _row(race, "A", t)["distance_m"]
+    lea.along = old.along
+    t = _drive(race, [old, b, lea], [50, 50, 50], t, 1)
+    t = _drive(race, [b, lea], [50, 50], t, rd.NO_DATA_S + 5)
+    row = _row(race, "A", t)
+    assert row["conn"] == "a1" and abs(row["distance_m"] - (held + 50)) < 5, \
+        f"Keep old car passes over the early car found by its name: it never takes over quietly: {row} {held}"
+
+
 def t_a_marked_team_changes_by_no_box_exit_rejoin_or_stand():
     race, cars, t, _exit_t, _d = _hiccup()
     old, b, new = cars
