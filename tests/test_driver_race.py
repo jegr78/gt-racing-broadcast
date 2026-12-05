@@ -4325,6 +4325,25 @@ def t_set_estimate_holds_a_gap_only_for_a_car_that_sent_within_a_second():
         assert ("B" in gaps) == held and (row["estimate"] is None) == held, \
             f"{after} s after its last sample: {'a held gap' if held else 'an estimate'}: {row} {gaps}"
 
+def t_an_estimate_armed_on_a_briefly_quiet_car_ends_when_it_sends_again():
+    svc, feed, cars, path, _league = _hiccup_service()
+    old, b, new = cars
+    t = _drive(feed, [b, new], [50, 40], feed.clock[0], 2)
+    row = next(r for r in svc.estimate("rc:Anna", "A", "B", 2.0)["entries"] if r["entry"] == "A")
+    assert row["estimate"] is not None and "A" not in dr._read_json(dr._actions_path_for(path)).get("gaps", {}), row
+    t = _drive(feed, [b, new], [50, 40], t, 1)
+    row = next(r for r in svc.standings()["entries"] if r["entry"] == "A")
+    assert row["estimate"] is not None, f"the team's other car sending drops nothing: {row}"
+    t = _drive(feed, [old, b, new], [50, 50, 40], t, 3)
+    row = next(r for r in svc.standings()["entries"] if r["entry"] == "A")
+    assert row["estimate"] is None, f"its car sends again: the armed estimate is gone: {row}"
+    ends = [r for r in _audit(path) if r["action"] == "estimate_end"]
+    assert [(r["who"], r["entry"], r["reason"]) for r in ends] == [("race", "A", "car_sending")], ends
+    t = _drive(feed, [b, new], [50, 40], t, dr.race_distance.NO_DATA_S + 2)
+    row = next(r for r in svc.standings()["entries"] if r["entry"] == "A")
+    assert row["estimate"] is None and row["status"] == "no_data", f"a later dropout fires no old gap: {row}"
+
+
 def t_change_now_removes_the_held_gap_and_keeps_other_corrections():
     svc, _feed, _cars, path, _league = _hiccup_service()
     svc.correct("rc:Anna", "A", -30.0, 0, "track limits")
@@ -4376,7 +4395,8 @@ def t_change_now_removes_the_held_gap_and_keeps_other_corrections():
 
 def t_an_early_box_exit_survives_a_relay_restart_through_the_actions_file():
     svc, _feed, _cars, path, league = _hiccup_service()
-    assert dr._read_json(dr._actions_path_for(path))["early"] == {"A": {"conn": "a2", "old": "a1", "driver": "Lea"}}, \
+    assert dr._read_json(dr._actions_path_for(path))["early"] == {
+        "A": {"conn": "a2", "old": "a1", "driver": "Lea", "old_driver": "Max"}}, \
         "the mark is saved with both cars' connections"
     clock = [0.0]
     again = dr.Service(path, pick=lambda: {"id": "good"}, trace_for=lambda _i: TRACE,

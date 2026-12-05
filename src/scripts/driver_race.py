@@ -1477,6 +1477,8 @@ class Service:
                     self._log("race", "rejoin_used", entry=entry)
             for entry in race.take_ended_estimates():
                 self._log("race", "estimate_end", entry=entry)
+            for entry in race.take_dropped_estimates():
+                self._log("race", "estimate_end", entry=entry, reason="car_sending")
             for entry in race.take_early_exits():
                 self._log("race", "early_exit", entry=entry)
             self._keep_crash(race)
