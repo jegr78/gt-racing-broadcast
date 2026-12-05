@@ -530,7 +530,7 @@ class Field:
         car.active = max(car.active, min(self.stint, len(car.senders) - 1))   # a car that took over keeps its driver
         car.extra = None
         car.sender.new_session()
-        car.lap, car.rejoined = 0, True
+        car.lap, car.rejoined, car.muted = 0, True, False
         lap_start = math.floor(car.odo / self.line.length) * self.line.length
         car.odo = lap_start + self.box_station
         car.lat, car.v, car.mode = BOX_LAT_M, 0.0, "stand"

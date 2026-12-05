@@ -21,6 +21,7 @@ on:
           - multiclass
           - late-link
           - dc-rejoin
+          - hand-dc
           - relay-crash
           - red-flag
           - red-flag-next

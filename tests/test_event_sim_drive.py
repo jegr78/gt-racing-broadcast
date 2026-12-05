@@ -779,6 +779,19 @@ def t_a_drop_goes_silent_and_a_rejoin_starts_a_new_session_in_the_box():
         raise AssertionError("only a dropped car rejoins")
 
 
+def t_a_muted_car_that_drops_and_rejoins_sends_again():
+    wire = Wire()
+    f = field(wire, cars=2)
+    f.start()
+    assert run(f, wire, 60.0, lambda: wire.last("c0s0")["lap"] == 2)
+    f.mute(TEAMS[0])
+    f.drop(TEAMS[0])
+    f.rejoin(TEAMS[0], seconds=3.0)
+    n = wire.count("c0s0")
+    run(f, wire, 1.0)
+    assert wire.count("c0s0") > n, "the rejoining driver's sender works in the new session"
+
+
 def t_a_muted_sender_goes_silent_while_its_car_drives_on_and_the_next_driver_sends():
     wire, f = _overlap(cars=2)
     f.mute(TEAMS[0])
