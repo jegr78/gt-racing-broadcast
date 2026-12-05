@@ -370,7 +370,7 @@ def t_the_registry_has_every_party_and_its_actions():
                              "release", "retire", "rejoin", "go_time", "go_open", "go_minimize", "estimate", "add_lap", "set_time", "correction",
                              "note", "fit", "confirm_dc", "class_laps", "stint_laps", "view", "reject_driver",
                              "correct_driver", "compound", "compounds", "race_start", "approve_all",
-                             "show_standings", "restart_stint"},
+                             "show_standings", "restart_stint", "end_race"},
             "commentator": {"open", "close", "hold", "submit_link", "chat", "fit", "view"},
             "viewer": {"open", "close", "hold", "read"},
             "driver": {"open", "close", "hold", "register"},
@@ -1263,6 +1263,10 @@ def t_final_lap_is_one_click_and_an_armed_button_two():
     desk_button(page, "Restart released", "/drivers/race/release", "Restart released")
     assert role.do("finish", {}) == {"status": "Race finished"}
     assert role.do("release", {}) == {"status": "Restart released"}
+    key = desk_button(page, "End race: frozen result", "/drivers/race/red-flag-end",
+                      "Race ended: the frozen standings are the result")
+    assert role.do("end_race", {}) == {"status": "Race ended: the frozen standings are the result"}
+    assert page.clicks[-2:] == [key, key], "End race arms like Finish: two clicks"
 
 
 def t_an_error_on_the_desks_status_line_fails_the_step():

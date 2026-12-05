@@ -104,6 +104,7 @@ DESK = {
     "finish": "Finish",
     "red_flag": "RED FLAG",
     "release": "Restart released",
+    "end_race": "End race: frozen result",
     "restart_stint": "Restart stint",
     "retire_entry": "Entry to retire",
     "retire": "Retire (DNF)",
