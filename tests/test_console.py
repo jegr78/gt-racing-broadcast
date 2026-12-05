@@ -1047,6 +1047,23 @@ def t_red_flag_is_off_on_both_desks_after_the_frozen_end():
     assert "[redFlag, frozenNote, restart, release, endRace]" in src, "on both desks"
 
 
+def t_race_control_records_a_hand_dc_and_withdraws_it_in_the_events():
+    cases = [{"hand": True, "state": "confirmed", "returned": None}, {"hand": True, "state": "dismissed"},
+             {"hand": True, "state": "confirmed", "returned": 5.0}, {"hand": True, "state": "confirmed", "reset_at": 9.0},
+             {"state": "confirmed", "returned": None}, None]
+    got = _desk_fn("handOpen", "[" + ",".join("handOpen(" + json.dumps(c) + ")" for c in cases) + "]")
+    if got is None:
+        return
+    assert got == [True, False, False, False, False, False], f"only an open hand DC can be withdrawn: {got}"
+    src = _src("console", "driver-desk.js")
+    assert re.search(r'button\("Record DC", "alarm", "dc-hand"', src), "recording a DC takes an armed confirm"
+    assert '"/drivers/race/dc", {entry: dcEntry.value, seconds: parseInt(dcWhen.value, 10)}' in src, \
+        "it sends the car and how many seconds ago"
+    assert '[opt("0", "now", true)].concat(OFFSETS.map(' in src, "now or the event list's offsets earlier"
+    assert 'r.withdraw.hidden = !handOpen(ev);' in src and \
+        re.search(r'"Withdraw DC"[^;]*\{id: id, decision: "dismiss"\}', src, re.S), "withdrawing dismisses the event"
+
+
 def t_the_restart_stint_choice_names_both_stints_and_closes_at_the_first_box_exit():
     cases = [{"stint": 2, "next": False, "next_ok": True, "fixed": False},
              {"stint": 2, "next": True, "next_ok": True, "fixed": True},
