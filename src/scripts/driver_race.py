@@ -518,7 +518,8 @@ def _saved_actions(path):
 
 def _saved_gap(path, entry):
     """The metres of `entry`'s open held gap in the actions file, 0.0 for none or a malformed one."""
-    value = (_read_json(path).get("gaps") or {}).get(entry)
+    gaps = _read_json(path).get("gaps")
+    value = gaps.get(entry) if isinstance(gaps, dict) else None
     ok = isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
     return float(value) if ok else 0.0
 
@@ -2085,12 +2086,19 @@ class Service:
             done = doc.setdefault("corrections", {})
             prev = done.get(entry, [0.0, 0])
             done[entry] = [prev[0] + metres, prev[1] + pit_stops]
-            if held is not None:
-                gaps = doc.get("gaps") if isinstance(doc.get("gaps"), dict) else {}
-                if held:
-                    gaps[entry] = round(_saved_gap(_actions_path_for(self._path), entry) + metres, 1)
+            gaps = doc.get("gaps") if isinstance(doc.get("gaps"), dict) else {}
+            open_gap = _saved_gap(_actions_path_for(self._path), entry)
+            if held:
+                gaps[entry] = round(open_gap + metres, 1)
+            elif held is False:
+                gaps.pop(entry, None)
+            elif open_gap and metres and (open_gap > 0) != (metres > 0):
+                left = round(open_gap + metres, 1)   # a hand correction against the held gap uses it up
+                if left and (left > 0) == (open_gap > 0):
+                    gaps[entry] = left
                 else:
                     gaps.pop(entry, None)
+            if gaps or "gaps" in doc:
                 doc["gaps"] = gaps
         self._save_actions(update)
         if held is not None:
@@ -2189,12 +2197,12 @@ class Service:
         with self._lock:
             self._unfrozen()
             race = self._current()
+            held = _saved_gap(_actions_path_for(self._path), entry)
             done = race.override_change(entry, conn, self._clock(), anchor=anchor)
             if not done:
                 raise ValueError("that connection is not a sender of this entry, "
                                  "or no finish line is known for it yet")
             self._log(who, "change", entry=entry, conn=conn, anchor=anchor)
-            held = _saved_gap(_actions_path_for(self._path), entry)
             if held:
                 self._correct(who, entry, -held, 0, "held gap removed by Change now", held=False)
             self._keep_lobbies(race)
