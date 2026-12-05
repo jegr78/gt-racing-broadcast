@@ -1098,13 +1098,17 @@ then say "quota nearly used: viewers stay on Funnel". Only the next UTC day lift
   reference must send data. Set it
   again to change it, **Clear estimate** removes it, and the estimate ends by itself
   when the car sends data again; the car then continues from its real distance. An
-  For a car that still sends, **Set estimate** holds the gap instead: the relay puts
+  For a car whose last data is at most a second old, **Set estimate** holds the gap
+  instead, and the desk says which of the two it did (`Gap held as a correction` or
+  `Estimated`): the relay puts
   the car that many seconds behind or ahead of the reference now, turns that into
   metres at that moment and adds them as a distance correction with the reason
   `3 s behind <car>`, marked as the team's held gap. The car's own data moves it on
   from there. The held gap is saved, survives a relay restart and reaches the league
   result like any correction; setting it again replaces it, and **Change now** for that
-  team removes it, while every other correction stays. It is refused where an estimate
+  team removes it, while every other correction stays. A hand correction against the
+  held gap uses it up, never past zero, so a gap undone by hand is not removed twice.
+  It is refused where an estimate
   is, so under a red flag and after the flag, and when the reference has not driven
   that long yet. With a lapped reference it counts in race distance like the estimate
   of a quiet car, laps included. An estimate holds still
@@ -1154,10 +1158,14 @@ decides one by itself:
   team on its old car, which then changes at a later stop as usual. Only the marked car
   counts from a box stop or exit; the plain Change now in Corrections counts from now.
 - The box offers only the points that still work. The relay keeps each car's way for
-  15 minutes, and a relay restart loses it: the mark itself is saved and survives the
-  restart, the relay finds the early car again by its team and registered driver and
-  keeps it waiting, and then offers only **now**, or the old car's box stop once it
-  stood after the restart; the box exit is never offered there. When only the early car
+  15 minutes, and a relay restart loses it: the mark itself is saved with the early
+  car's and the old car's senders and survives the restart. The relay finds the early
+  car again by its sender, or, when the driver registered anew, by its name while no
+  other car of the team but the old one carries that name. When the cars cannot be
+  told apart, the team waits with the mark open until Race Control picks the sender with
+  the plain **Change now** in Corrections. After a restart the box offers only **now**,
+  or the old car's box stop once it stood after the restart; the box exit is never
+  offered there. When only the early car
   sends after the restart, Change now counts it in the team's next lobby from its own
   lap counter, with one pit stop, like any car seen after a restart: correct its
   distance when it is off.
