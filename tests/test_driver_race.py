@@ -3973,6 +3973,98 @@ def t_race_control_restarts_in_the_next_stint_audited_and_kept_through_a_relay_r
     assert again.standings()["restart"]["next"] is False
 
 
+
+def t_race_control_ends_the_race_under_the_red_flag_audited_recorded_and_kept():
+    from test_race_distance import _FROZEN
+    svc, wall, d, _cars = _crash()
+    path = os.path.join(d, "driver-race.json")
+    _ticking(svc, wall, [], [], 3)
+    frozen = svc.standings()
+    assert frozen["red_flag"] and frozen["restart"]["end_ok"], frozen["restart"]
+    for bad in (None, "1", True, 1.0):
+        assert _refusal(lambda bad=bad: svc.end_red_flag("rc:Anna", bad)) == "crash is a whole number", bad
+    assert _refusal(lambda: svc.end_red_flag("rc:Anna", 2)) == "that crash is not the red flag on now"
+    assert all(r["action"] != "red_flag_end" for r in _audit(path)), "a refused end is not audited"
+    st = svc.end_red_flag("rc:Anna", 1)
+    assert st["state"] == "finished" and not st["red_flag"] and st["result_frozen"] is True, st["state"]
+    assert svc.result_frozen(), "the RC route asks before it raises cover and banner"
+    assert [{k: r[k] for k in _FROZEN} for r in st["entries"]] == [{k: r[k] for k in _FROZEN} for r in frozen["entries"]], \
+        f"the result is the frozen standings: {st['entries']} {frozen['entries']}"
+    assert all(r["finished"] and r["status"] == "racing" for r in st["entries"]), st["entries"]
+    last = _audit(path)[-1]
+    last.pop("ts")
+    assert last == {"who": "rc:Anna", "action": "red_flag_end", "crash": 1}, last
+    assert dr._read_json(dr._actions_path_for(path))["crash"]["ended_wall"] is not None, "the end is saved"
+    _ticking(svc, wall, [], [], 3)
+    assert svc.race_state() == "finished", "the exporter and the live timing see a finished race"
+    assert svc._recorder()._writer.flush(), "the recording's writes finished"
+    rec = svc.recording_status()
+    assert not rec["running"], "the recording took its final sample and stopped"
+    red = next(e for e in rec["events"] if e["kind"] == "red_flag")
+    assert red["ended_by"] == "finish" and red["released_at"] is not None, f"the red flag event ends with the race: {red}"
+    sample = svc.recording_at(rec["span"][1])
+    assert sample["state"] == "finished" and [r["entry"] for r in sample["rows"]] == [r["entry"] for r in st["entries"]], \
+        f"the final sample is the result: {sample}"
+    src = svc.result_source()
+    assert src["state"] == "finished" and [(r["entry"], r["gap_s"], r["status"], r["finished"]) for r in src["entries"]] \
+        == [(r["entry"], r["gap_s"], r["status"], r["finished"]) for r in st["entries"]], src["entries"]
+    assert _refusal(lambda: svc.end_red_flag("rc:Anna", 1)) == "the race has finished"
+    assert _refusal(lambda: svc.estimate("rc:Anna", "B", "A", 2.0)), "no estimate after the end"
+    kept = dr._read_json(dr._actions_path_for(path))
+    assert _refusal(lambda: svc.rejoin("rc:Anna", "A", True)) == dr.RESULT_FROZEN
+    assert dr._read_json(dr._actions_path_for(path)) == kept, "a refused rejoin mark saves nothing"
+    st = svc.retire("rc:Anna", "C", True)
+    assert next(r for r in st["entries"] if r["entry"] == "C")["status"] == "retired", "a DNF after the end counts"
+    st = svc.correct("rc:Anna", "B", 0.0, 1, "drive through")
+    assert next(r for r in st["entries"] if r["entry"] == "B")["pit_stops"] == 1, "so does a pit correction"
+    saved = dr._read_json(dr._actions_path_for(path))
+    assert saved["retired"] == ["C"] and saved["crash"]["ended_wall"] is not None, f"saved with the end: {saved}"
+    again, _w, _d = _crash_service(d=d, offset=2000.0, wall=wall)
+    back = again.standings()
+    assert back["state"] == "finished" and not back["red_flag"] and \
+        [(r["entry"], r["status"], r["gap_s"], r["pit_stops"]) for r in back["entries"]] == \
+        [(r["entry"], r["status"], r["gap_s"], r["pit_stops"]) for r in svc.standings()["entries"]], \
+        "a relay restart keeps the result with its changes"
+    again.tick()
+    assert again._recorder()._writer.flush(), "the restarted relay's writes finished"
+    assert not again.recording_status()["running"], "nor does it record again"
+
+
+def t_a_plain_finish_under_the_red_flag_is_the_same_end_and_saved():
+    svc, wall, d, _cars = _crash()
+    _ticking(svc, wall, [], [], 3)
+    frozen = svc.standings()
+    svc.finish("rc:Anna")
+    st = svc.standings()
+    assert st["state"] == "finished" and not st["red_flag"] and \
+        [(r["entry"], r["gap_s"]) for r in st["entries"]] == [(r["entry"], r["gap_s"]) for r in frozen["entries"]], st
+    _ticking(svc, wall, [], [], 5)
+    svc.finish("rc:Ben")
+    assert [(r["entry"], r["gap_s"], r["gap_time_s"]) for r in svc.standings()["entries"]] == \
+        [(r["entry"], r["gap_s"], r["gap_time_s"]) for r in st["entries"]], "a second Finish from the other desk moves nothing"
+    again, _w, _d = _crash_service(d=d, offset=2000.0, wall=wall)
+    assert again.standings()["state"] == "finished", "saved like the explicit end"
+
+
+
+def t_after_the_frozen_end_a_name_fix_reaches_the_result_and_a_red_flag_is_refused():
+    svc, wall, d, _cars = _crash()
+    path = os.path.join(d, "driver-race.json")
+    svc.end_red_flag("rc:Anna", 1)
+    svc.set_driver_name("rc:Anna", "A", "Max Fix", driver="Driver")
+    row = next(r for r in svc.standings()["entries"] if r["entry"] == "A")
+    assert row["driver"] == "Max Fix", row
+    assert next(r for r in svc.result_source()["entries"] if r["entry"] == "A")["driver"] == "Max Fix"
+    audit, saved = _audit(path), dr._read_json(dr._actions_path_for(path))["crash"]
+    assert _refusal(lambda: svc.red_flag("rc:Anna")) == dr.RESULT_FROZEN
+    assert _audit(path) == audit and dr._read_json(dr._actions_path_for(path))["crash"] == saved, \
+        "a refused red flag is neither audited nor saved"
+    again, _w, _d = _crash_service(d=d, offset=2000.0, wall=wall)
+    back = again.standings()
+    assert not back["red_flag"] and next(r for r in back["entries"] if r["entry"] == "A")["driver"] == "Max Fix", \
+        "a relay restart keeps the name fix and no red flag"
+
+
 if __name__ == "__main__":
     for name, fn in sorted(globals().items()):
         if name.startswith("t_") and callable(fn):

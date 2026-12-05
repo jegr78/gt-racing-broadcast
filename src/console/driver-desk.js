@@ -140,7 +140,7 @@
                  race_start_unlock: "Race start unlocked",
                  red_flag: "RED FLAG", restart_mode: "restart mode", release: "restart released",
                  red_flag_question: "RED FLAG (new crash or same restart?)", restart_point: "restart point",
-                 restart_stint: "restart stint",
+                 restart_stint: "restart stint", red_flag_end: "race ended under the red flag",
                  restart_order: "restart order", go_time: "GO countdown time", go_start: "GO countdown started",
                  go_given: "GO given", go_out: "box exit ending a GO countdown",
                  rejoin: "rejoin", change: "change override", settings: "settings",
@@ -338,6 +338,14 @@
   function restartShown(r) {
     var g = r && r.restart;
     return {panel: !!(g && (r.red_flag || g.hold)), swap: !!(g && r.red_flag && g.open)};
+  }
+  // Race Control may end the race under the red flag until a car of the restart left its box.
+  function endShown(r) {
+    return !!(r && r.red_flag && r.restart && r.restart.end_ok === true);
+  }
+  // After the frozen end nothing is held, so RED FLAG goes; after a plain finish it stays.
+  function redFlagShown(r) {
+    return !(r && r.result_frozen === true);
   }
   // The restart's stint, its own or the next, while the next may be chosen; open until a car of the restart left its box.
   function stintChoice(restart) {
@@ -744,6 +752,8 @@
       var note = redFlagNote(d, true);
       say(note.text, note.error, "live");
     });
+    var frozenNote = el("span", {cls: "muted", hidden: "",
+      text: "The race ended under the red flag: no RED FLAG any more."});
     // A RED FLAG after the restart began asks Race Control before the race changes.
     var askMeta = el("div", {cls: "muted"});
     var askBox = el("div", {cls: "ask", role: "alert", hidden: ""}, [
@@ -775,6 +785,13 @@
       if (fullRedFlag) call("/red-flag", {on: false});
       act("/drivers/race/release", {}, "Restart released");
     });
+    // The standings shown under the flag become the result; cover and banner stay as they are.
+    var endCrash = null;
+    var endRace = button("End race: frozen result", "alarm", "red_end", function () {
+      if (endCrash !== null) act("/drivers/race/red-flag-end", {crash: endCrash}, "Race ended: the frozen standings are the result");
+    });
+    endRace.title = "The standings shown under the red flag become the final result";
+    endRace.hidden = true;
     var redBanner = el("div", {cls: "banner", hidden: ""});
     // Each stint lobby's lap count, and one per class after the first: the relay uses a change at
     // once, the Sheet's Laps and Laps <Class> cells follow.
@@ -1558,7 +1575,7 @@
         el("div", {cls: "row finish"}, [mode, laps, finalLap, finish]),
         finishDue,
         classLapRow,
-        el("div", {cls: "row red"}, [redFlag, restart, release]),
+        el("div", {cls: "row red"}, [redFlag, frozenNote, restart, release, endRace]),
         askBox,
         hudRow,
         redBanner, msgs.live, lastChange],
@@ -1653,6 +1670,10 @@
       if (document.activeElement !== restart) restart.value = r.restart_mode || "keep";
       restart.hidden = !red && !(r.entries || []).some(function (e) { return e.status === "red_flag"; });
       release.hidden = !red;
+      endRace.hidden = !endShown(r);
+      redFlag.hidden = !redFlagShown(r);
+      frozenNote.hidden = redFlagShown(r);
+      endCrash = endRace.hidden ? null : r.restart.crash;
       redBanner.hidden = !red;
       redBanner.textContent = red ? "Red flag: each car continues from its anchor when it leaves the box of the restart lobby (" +
         (red.mode === "neutralise" ? "release together" : "staggered release") + ")." : "";

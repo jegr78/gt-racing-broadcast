@@ -267,7 +267,10 @@ Security boundaries that apply everywhere:
   and audited with the person's identity: the crash question's answer
   `red-flag-answer`, the restart point `restart-point`, the hand restart order
   `restart-order` and the restart stint `restart-stint`. The answer touches no cover and no banner, the press it answers
-  already raised them; it only holds the driver race like that press.
+  already raised them; it only holds the driver race like that press. The end under the
+  flag `red-flag-end` (#1443), offered until a car of the restart left its box, makes
+  the frozen standings the result and finishes the race; cover and banner stay, only the
+  live timing table's race-end automatic follows the finish.
 - The optional league timing host (#1161) is an outbound fan-out: it sends
   only the delayed public timing body (`driver_race.public_view` and its league widget
   block) and the roster's brand logos to the league's own

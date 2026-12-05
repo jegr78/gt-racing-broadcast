@@ -3603,6 +3603,32 @@ def t_both_desks_choose_the_restart_stint_with_their_identity():
         srv.shutdown()
 
 
+def t_both_desks_end_the_race_under_the_red_flag_with_their_identity():
+    orig_obs, orig_min, g.m._obs_ws, g.m.RED_FLAG_MIN_S = g.m._obs_ws, g.m.RED_FLAG_MIN_S, None, 0.0
+    srv, post, setup = _crash_desk()
+    route = "/drivers/race/red-flag-end"
+    try:
+        crash = srv.race_svc.standings()["restart"]["crash"]
+        for bad in ({}, {"crash": "1"}, {"crash": crash + 1}):
+            assert post("/console/race-control" + route, "dave", **bad)[0] == 400, bad
+        audit = _audit_of(srv)
+        st, body = post("/console/race-control" + route, "dave", crash=crash)
+        assert st == 200 and body["race"]["state"] == "finished" and not body["race"]["red_flag"], (st, body)
+        assert (_audit_of(srv)[-1]["action"], _audit_of(srv)[-1]["who"]) == ("red_flag_end", "race_control:dave")
+        assert len(_audit_of(srv)) == len(audit) + 1, "the refused ends are not audited"
+        st, body = post("/console" + route, "bob", crash=crash)
+        assert (st, body.get("error")) == (400, "the race has finished"), (st, body)
+        st, body = post("/console/drivers/race/red-flag", "bob")
+        assert (st, body.get("error")) == (400, driver_race.RESULT_FROZEN), (st, body)
+        audit = _audit_of(srv)
+        st, body = post("/console/race-control/red-flag", "dave")
+        assert (st, body.get("error")) == (409, driver_race.RESULT_FROZEN), (st, body)
+        assert setup.banner == "" and _audit_of(srv) == audit, "the RC RED FLAG after the end raises no banner"
+    finally:
+        g.m._obs_ws, g.m.RED_FLAG_MIN_S = orig_obs, orig_min
+        srv.shutdown()
+
+
 def t_both_desks_run_the_go_countdowns_with_their_identity():
     srv, post, _setup = _crash_desk()
     rc = "/console/race-control/drivers/race/"

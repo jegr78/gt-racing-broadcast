@@ -732,6 +732,7 @@ class RaceControlRole(LiveColumn, Surface):
     one), `approve_all` (Approve all waiting), `reject_driver` (name), `correct_driver`
     (name, entry, stint), `compound` (entry, code), `compounds` (code, skip), `race_start`,
     `show_standings` (entry), `final_lap`, `finish`, `red_flag`, `release`, `restart_stint` (next),
+    `end_race` (the frozen standings under the red flag are the result),
     `retire` (entry), `rejoin` (entry),
     `estimate` (entry, ref, seconds, ahead), `correction` (entry, metres, pits, reason),
     `set_time` and `add_lap` (entry, time; qualifying), `note` (text, target), `confirm_dc`
@@ -955,6 +956,10 @@ class RaceControlRole(LiveColumn, Surface):
 
     def act_release(self, args):
         return self._press(DESK["release"], "/drivers/race/release", "Restart released", armed=True)
+
+    def act_end_race(self, args):
+        return self._press(DESK["end_race"], "/drivers/race/red-flag-end",
+                           "Race ended: the frozen standings are the result", armed=True)
 
     def act_restart_stint(self, args):
         """Choose the red flag's restart stint in the Race area's restart panel: the next

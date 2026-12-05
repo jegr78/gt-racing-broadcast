@@ -392,7 +392,7 @@ class Recorder:
                 self._meta("auto_started", "0")
             # Returns close first, so the fold and the release judge only cars still quiet.
             self._detect(standings, now_wall)
-            self._red_flag(standings.get("red_flag"), now_wall)
+            self._red_flag(standings.get("red_flag"), now_wall, state == "finished")
 
     def _add_sample(self, standings, compounds, classes, now_wall):
         doc = _sample(standings, (compounds() if callable(compounds) else compounds) or {}, classes)
@@ -433,17 +433,19 @@ class Recorder:
                     and not row.get("change_stand")):
                 self._suspect(row, quiet, now)
 
-    def _red_flag(self, red, now):
+    def _red_flag(self, red, now, finished=False):
         """One event per crash, dated by when the lobby went silent; the same crash after
         its release reopens its event and counts `repeats`, like each step of the race's
         own count (`red_flag.repeats`, kept as `race_repeats`). Every open suspicion at the
         press points to it with `red_flag_event`; it stays a suspicion Race Control may
-        decide, and the desks count it as open only while no red flag is out."""
+        decide, and the desks count it as open only while no red flag is out. A race that
+        finishes under it ends it as `finish`."""
         restored, self._red_restored = self._red_restored, False
         if not red:
             if self._red_id is not None:
                 self._update(self._events[self._red_id],
-                             {"released_at": now, "ended_by": "relay restart" if restored else "release"})
+                             {"released_at": now, "ended_by": "relay restart" if restored else
+                              "finish" if finished else "release"})
             self._red_id = None
             return
         crash = red.get("crash")

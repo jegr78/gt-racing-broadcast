@@ -1,0 +1,199 @@
+# Red flag end (#1443): one stint, one lobby, one commentator. The lobby crashes, Race
+# Control presses RED FLAG and then ends the race on its desk: the frozen standings shown
+# under the flag are the result. Asserts the finished race with the frozen order, laps and
+# gaps, every car classified, the red flag event ended by the finish, the stopped recording
+# and the live timing table the race-end automatic puts on air.
+description = "A lobby crash that Race Control ends under the red flag: the frozen standings are the result."
+max_minutes = 8
+
+[event]
+stints = 1
+track = "6e378b"
+track_length_m = 1200
+cars = 4
+seed = 7
+
+[[event.commentators]]
+name = "Comms 1"
+channel = "comms1"
+scheduled = true
+
+[[step]]
+id = "relay_up"
+role = "api"
+do = "get"
+args = { path = "/status" }
+expect = ["relay.up"]
+
+[[step]]
+id = "track"
+at = "after:relay_up"
+role = "producer"
+do = "pick_track"
+
+[[step]]
+id = "race_settings"
+at = "after:track"
+role = "producer"
+do = "race_settings"
+args = { formation = false, finish_mode = "laps", laps = 20 }
+expect = ["race.settings.lap_count == 20"]
+
+[[step]]
+id = "start_event"
+at = "after:race_settings"
+role = "producer"
+do = "start_event"
+expect = ["obs.scene == 'Standby'", "relay.up"]
+
+[[step]]
+id = "warm_a"
+at = "after:start_event"
+role = "director"
+do = "view"
+args = { area = "handover" }
+expect = ["relay.status.feeds.A.state == 'serving'"]
+timeout = "90s"
+
+[[step]]
+id = "on_air"
+at = "after:warm_a"
+role = "director"
+do = "scene"
+args = { scene = "Stint" }
+expect = ["'comms1' in obs.program_channels"]
+timeout = "90s"
+
+[[step]]
+id = "register"
+at = "after:on_air"
+role = "drivers"
+do = "register"
+args = { stints = 1 }
+expect = ["result('register').registered == 4"]
+
+[[step]]
+id = "approve_drivers"
+at = "after:register"
+role = "race_control"
+do = "approve_drivers"
+expect = ["result('approve_drivers').approved == 4"]
+
+[[step]]
+id = "green"
+at = "after:approve_drivers"
+role = "drivers"
+do = "start"
+expect = ["race.state == 'racing'"]
+timeout = "60s"
+
+# Every car has a gap before the crash.
+[[step]]
+id = "gaps"
+at = "after:green"
+role = "api"
+do = "get"
+args = { path = "/drivers/race" }
+expect = ["race.lap.leader >= 3", "pluck(race.entries, 'gap_s')[3] > 0"]
+timeout = "3m"
+
+# The lobby crashes: every sender stops.
+[[step]]
+id = "crash_1"
+at = "after:gaps"
+role = "drivers"
+do = "drop"
+args = { entry = "${gaps.entries.0.entry}" }
+
+[[step]]
+id = "crash_2"
+at = "after:crash_1"
+role = "drivers"
+do = "drop"
+args = { entry = "${gaps.entries.1.entry}" }
+
+[[step]]
+id = "crash_3"
+at = "after:crash_2"
+role = "drivers"
+do = "drop"
+args = { entry = "${gaps.entries.2.entry}" }
+
+[[step]]
+id = "crash_4"
+at = "after:crash_3"
+role = "drivers"
+do = "drop"
+args = { entry = "${gaps.entries.3.entry}" }
+
+[[step]]
+id = "red_flag"
+at = "after:crash_4+2s"
+role = "race_control"
+do = "red_flag"
+expect = ["race.red_flag", "relay.get('/setup/data').fields.racecontrol == 'Red Flag - Race Suspended'"]
+timeout = "20s"
+
+# The standings Race Control sees under the flag, the ones that become the result.
+[[step]]
+id = "frozen"
+at = "after:red_flag+3s"
+role = "api"
+do = "get"
+args = { path = "/drivers/race" }
+expect = ["result('frozen').red_flag", "result('frozen').restart.end_ok",
+          "len(result('frozen').entries) == 4"]
+shot = { name = "red-flag-end-offered", role = "race_control" }
+
+[[step]]
+id = "end_race"
+at = "after:frozen"
+role = "race_control"
+do = "end_race"
+expect = ["race.state == 'finished'", "not race.red_flag"]
+timeout = "20s"
+
+# The result is the frozen standings; the cover and the banner stay until the director lowers them.
+[[step]]
+id = "result"
+at = "after:end_race"
+role = "api"
+do = "get"
+args = { path = "/drivers/race" }
+expect = ["pluck(race.entries, 'entry') == pluck(result('frozen').entries, 'entry')",
+          "pluck(race.entries, 'laps') == pluck(result('frozen').entries, 'laps')",
+          "pluck(race.entries, 'gap_s') == pluck(result('frozen').entries, 'gap_s')",
+          "pluck(race.entries, 'interval_s') == pluck(result('frozen').entries, 'interval_s')",
+          "pluck(race.entries, 'finished') == [True, True, True, True]",
+          "pluck(race.entries, 'status') == ['racing', 'racing', 'racing', 'racing']",
+          "relay.get('/setup/data').fields.racecontrol == 'Red Flag - Race Suspended'",
+          "obs.shown('Stint', 'Standby Cover')"]
+timeout = "10s"
+shot = { name = "red-flag-end-result", role = "race_control" }
+
+[[step]]
+id = "recording"
+at = "after:result"
+role = "api"
+do = "get"
+args = { path = "/drivers/race/recording" }
+expect = ["not relay.get('/drivers/race/recording').running",
+          "row(relay.get('/drivers/race/recording').events, 'kind', 'red_flag').ended_by == 'finish'"]
+timeout = "15s"
+
+[[step]]
+id = "timing_on_air"
+at = "after:recording"
+role = "api"
+do = "get"
+args = { path = "/status" }
+expect = ["obs.shown('Stint', 'Live Timing')"]
+timeout = "30s"
+
+[[step]]
+id = "stop_event"
+at = "after:timing_on_air"
+role = "producer"
+do = "stop_event"
+expect = ["not relay.up"]
+timeout = "30s"
