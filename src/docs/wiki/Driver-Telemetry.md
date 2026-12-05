@@ -1166,8 +1166,10 @@ decides one by itself:
   car again by its sender, or, when the driver registered anew, by its name while no
   other car of the team but the old one carries that name. While the mark is open only
   the old car counts: the relay knows it by its sender, or by the old driver's name
-  when one car of the team carries it. Every other sender of the team waits, whatever
-  its name. When the old car cannot be told apart, the team waits with the mark open
+  when one car of the team carries it. When the old car's sender goes quiet and the old
+  driver registers anew, the new sender takes over silently from the old car's spot as
+  usual, and the mark stays open. Every other sender of the team waits, whatever its
+  name. When the old car cannot be told apart, the team waits with the mark open
   until Race Control picks the sender with the plain **Change now** in Corrections.
   Picking any car but the old one is the driver change into the next lobby with one pit
   stop; picking the old car keeps it, like **Keep old car**. When the old and the early
