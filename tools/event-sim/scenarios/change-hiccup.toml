@@ -1,5 +1,5 @@
 # Driver change hiccup: two stints in two lobbies. The stint 2 lobby opens while stint 1
-# still races. The next driver of Cedar Motorsport #33 leaves the box before the team's
+# still races, and every car boxes for its change. The next driver of Cedar Motorsport #33 leaves the box before the team's
 # stint 1 car stood: the desk marks the team and the old car keeps counting. Its old car
 # then stands in the box and leaves the lobby, Race Control places the quiet team with an
 # estimate and answers the mark with Change now from the next car's box exit.
@@ -150,8 +150,14 @@ role = "drivers"
 do = "box"
 
 [[step]]
-id = "changed_others"
+id = "change1"
 at = "after:box1"
+role = "drivers"
+do = "change"
+
+[[step]]
+id = "changed_others"
+at = "after:change1"
 role = "api"
 do = "get"
 args = { path = "/drivers/race" }
