@@ -3997,6 +3997,7 @@ def t_race_control_ends_the_race_under_the_red_flag_audited_recorded_and_kept():
     assert dr._read_json(dr._actions_path_for(path))["crash"]["ended_wall"] is not None, "the end is saved"
     _ticking(svc, wall, [], [], 3)
     assert svc.race_state() == "finished", "the exporter and the live timing see a finished race"
+    assert svc._recorder()._writer.flush(), "the recording's writes finished"
     rec = svc.recording_status()
     assert not rec["running"], "the recording took its final sample and stopped"
     red = next(e for e in rec["events"] if e["kind"] == "red_flag")
@@ -4025,6 +4026,7 @@ def t_race_control_ends_the_race_under_the_red_flag_audited_recorded_and_kept():
         [(r["entry"], r["status"], r["gap_s"], r["pit_stops"]) for r in svc.standings()["entries"]], \
         "a relay restart keeps the result with its changes"
     again.tick()
+    assert again._recorder()._writer.flush(), "the restarted relay's writes finished"
     assert not again.recording_status()["running"], "nor does it record again"
 
 
