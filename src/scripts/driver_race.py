@@ -1496,7 +1496,7 @@ class Service:
             return
 
         def update(doc):
-            for key, value in zip(("early", "passed"), marks):
+            for key, value in zip(("early", "passed"), marks, strict=True):
                 if value:
                     doc[key] = value
                 else:
