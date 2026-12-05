@@ -1554,6 +1554,20 @@ def t_a_hand_dc_stops_an_estimated_cars_distance_reads_dc_and_is_recorded():
     assert ev["state"] == "dismissed" and not ev["hand"], f"the dismissed suspicion is back: {ev}"
 
 
+def t_a_hand_dc_under_a_red_flag_records_the_dc_and_moves_no_car():
+    svc, wall, _d = _recording_service()
+    sid = _estimated_b(svc, wall)
+    svc.red_flag("rc:Anna")
+    race = svc._current()
+    held, frozen, row = _row_of(svc.standings()["entries"], "B")["distance_m"], race._entries["B"].frozen, \
+        dict(race._grid["rows"]["B"])
+    b = _row_of(svc.hand_dc("race_control:Anna", "B", 30)["entries"], "B")
+    assert b["status"] == "dc" and b["distance_m"] == held, f"the DC reads, the distance stays: {held} {b}"
+    assert race._entries["B"].frozen == frozen and race._grid["rows"]["B"] == row, race._grid["rows"]["B"]
+    ev = next(e for e in svc.recording_status()["events"] if e["entry"] == "B")
+    assert (ev["id"], ev["state"], ev["hand"]) == (sid, "confirmed", True), ev
+
+
 def t_a_hand_dc_behind_a_reference_retired_since_is_not_withdrawn():
     svc, wall, _d = _recording_service()
     sid = _estimated_b(svc, wall)

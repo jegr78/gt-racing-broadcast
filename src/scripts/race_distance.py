@@ -757,6 +757,7 @@ class Race:
             est = self._est.get(ent.entry)
             if est is not None and est["on"] and ent.finished_at is None:
                 ent.frozen, ent.waiting = est["held"] - ent.adjust, True
+                est.pop("pre_dc", None)            # the frozen grid row is what a withdrawn DC shows
             elif ent.distance is not None and ent.finished_at is None:
                 ent.frozen, ent.waiting = ent.distance, True
             if ent.frozen is not None:
@@ -923,6 +924,7 @@ class Race:
             ent.frozen = d
             if self._estimated(ent):
                 self._est[n]["held"] = d + ent.adjust
+                self._est[n].pop("pre_dc", None)
             else:
                 ent.distance = d
 
@@ -1306,7 +1308,7 @@ class Race:
         if ent is None:
             ent = self._adopt(entry)
         self._est[entry] = {"ref": ref, "seconds": float(seconds), "ahead": bool(ahead),
-                            "held": None, "lag": float(seconds), "on": False, "since": now}
+                            "held": None, "lag": float(seconds), "on": False}
         self._advance(now)
         if self._quiet(ent, now) and not self._est[entry]["on"]:
             del self._est[entry]
@@ -1337,33 +1339,34 @@ class Race:
 
     def dc_estimate(self, entry, at, now):
         """Stop the estimate of the disconnected `entry` where it had the car at time `at`,
-        at the earliest where the estimate began; under a red flag where it holds. One still
+        never below where the estimate took over; under a red flag where it holds. One still
         waiting for the car to go quiet stays off. False without an estimate."""
         self._advance(now)
         est = self._est.get(entry)
         if est is None:
             return False
         if est["on"]:
-            est["pre_dc"] = (est["held"], est["lag"])
-        at = max(at, est.get("since", at))
+            est["pre_dc"] = est["held"]                # a DC leaves the lag alone
+        start = est.get("start")
         ref = self._entries.get(est["ref"])
-        if est["on"] and ref is not None and at < now and self._red is None:
+        if est["on"] and start is not None and ref is not None and at < now and self._red is None:
             d = self._distance_at(ref, self._wall(self._racing(at) - est["seconds"]))
             mid = self._distance_at(ref, at)
             if d is not None and est["ahead"]:
                 d = None if mid is None else 2 * mid - d
-            if d is not None:
-                est["held"] = d + ref.adjust
+            est["held"] = start[1] if d is None else max(d + ref.adjust, start[1])
         est["dc"] = True
         return True
 
     def thaw_dc(self, entry):
-        """The withdrawn DC of `entry`: its estimate shows what it showed at the DC and
-        follows its reference again where it can."""
+        """The withdrawn DC of `entry`: its estimate shows what it showed at the DC, under
+        a red flag or after one its frozen grid distance, and follows its reference again
+        where it can."""
         est = self._est.get(entry) or {}
         est.pop("dc", None)
-        if "pre_dc" in est:
-            est["held"], est["lag"] = est.pop("pre_dc")
+        pre = est.pop("pre_dc", None)
+        if pre is not None:
+            est["held"] = pre
 
     def thaw_refusal(self, entry):
         """Why the DC of `entry` cannot be withdrawn, None when it can."""
@@ -1407,6 +1410,8 @@ class Race:
                     d = 2 * ref.distance - d
                 if d is not None:
                     est["held"], est["lag"] = d + ref.adjust, lag
+            if est["held"] is not None:
+                est.setdefault("start", (now, est["held"]))   # the earliest a DC can stop it
             est["on"] = est["held"] is not None
 
     def override_change(self, entry, conn, now):
