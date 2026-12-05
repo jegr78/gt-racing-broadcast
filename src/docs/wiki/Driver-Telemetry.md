@@ -1171,7 +1171,9 @@ decides one by itself:
   usual, and the mark stays open. A sender of the old driver's name that appears
   anywhere else waits like any other. No car of a marked team changes the team by
   itself: no box exit, rejoin or old driver moving on to the next lobby counts a driver
-  change until Race Control decides. Every other sender of the team waits, whatever its
+  change until Race Control decides. An old driver who stays on into the next lobby
+  holds the team where his car stood; **Keep old car** and **Change now** on his car
+  then both count his change into the next lobby, with one pit stop, from there. Every other sender of the team waits, whatever its
   name. When the old car cannot be told apart, the team waits with the mark open
   until Race Control picks the sender with the plain **Change now** in Corrections.
   Picking any car but the old one is the driver change into the next lobby with one pit
