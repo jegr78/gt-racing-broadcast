@@ -654,6 +654,7 @@ _STORE_ERRORS = (OSError, sqlite3.Error)
 _RESULT_ROW = ("laps", "gap_s", "interval_s", "lapped", "status", "pit_stops", "last_lap_ms", "finished")
 
 
+RESULT_FROZEN = "the race ended under the red flag: its result is the frozen standings"
 RACE_UNDER_WAY = "a race is under way, a new event or the director's unlock opens Race start again"
 UNLOCK_TIMER = ("fresh", "keep")
 
@@ -1737,6 +1738,28 @@ class Service:
             self._keep_crash(race)
         return self.standings()
 
+    def end_red_flag(self, who, crash):
+        """Race Control ends the race under the red flag of crash `crash`: the standings
+        shown under the flag are the result. ValueError, with nothing changed, outside
+        that red flag or once its restart began."""
+        if type(crash) is not int:
+            raise ValueError("crash is a whole number")
+        with self._lock:
+            race = self._current()
+            if race.crash != crash or not race.red_flagged:
+                if race.result_frozen:
+                    raise ValueError("the race has finished")
+                raise ValueError("that crash is not the red flag on now")
+            race.end_red_flag(self._clock())
+            self._log(who, "red_flag_end", crash=crash)
+            self._keep_crash(race)
+        return self.standings()
+
+    def _unfrozen(self):
+        """ValueError once the race ended under the red flag; under the lock."""
+        if self._current().result_frozen:
+            raise ValueError(RESULT_FROZEN)
+
     def grid(self):
         """The starting grid: {source, order, quali}. The qualifying result of the
         race's layout orders the cars with a time, the other roster entries follow in
@@ -1961,6 +1984,7 @@ class Service:
             prev = done.get(entry, [0.0, 0])
             done[entry] = [prev[0] + metres, prev[1] + pit_stops]
         with self._lock:
+            self._unfrozen()
             self._save_actions(update)
             race = self._current()
             race.correct(entry, metres, pit_stops)
@@ -1988,6 +2012,7 @@ class Service:
         seconds = float(seconds)
         roster = self._context().get("roster") or {}
         with self._lock:
+            self._unfrozen()
             race = self._current()
             self._set_roster(race, roster)
             race.estimate(entry, ref, seconds, self._clock(), ahead=ahead)
@@ -2007,6 +2032,7 @@ class Service:
             (marks.add if on else marks.discard)(entry)
             doc["retired"] = sorted(marks)
         with self._lock:
+            self._unfrozen()
             self._log(who, "retire", entry=entry, on=on)
             self._save_actions(update)
             race = self._current()
@@ -2119,9 +2145,13 @@ class Service:
             self._log(who, "final_lap")
 
     def finish(self, who="tailnet"):
+        """Freeze the race; under a red flag before its restart it is the end with the
+        frozen standings as the result, saved like `end_red_flag`."""
         with self._lock:
-            self._current().finish(self._clock())
+            race = self._current()
+            race.finish(self._clock())
             self._log(who, "finish")
+            self._keep_crash(race)
 
     def new_event(self, who="tailnet", qualifying=False):
         """A new event while the relay runs: drop every action and the fastest lap like

@@ -3973,6 +3973,65 @@ def t_race_control_restarts_in_the_next_stint_audited_and_kept_through_a_relay_r
     assert again.standings()["restart"]["next"] is False
 
 
+
+def t_race_control_ends_the_race_under_the_red_flag_audited_recorded_and_kept():
+    from test_race_distance import _FROZEN
+    svc, wall, d, _cars = _crash()
+    path = os.path.join(d, "driver-race.json")
+    _ticking(svc, wall, [], [], 3)
+    frozen = svc.standings()
+    assert frozen["red_flag"] and frozen["restart"]["end_ok"], frozen["restart"]
+    for bad in (None, "1", True, 1.0):
+        assert _refusal(lambda bad=bad: svc.end_red_flag("rc:Anna", bad)) == "crash is a whole number", bad
+    assert _refusal(lambda: svc.end_red_flag("rc:Anna", 2)) == "that crash is not the red flag on now"
+    assert all(r["action"] != "red_flag_end" for r in _audit(path)), "a refused end is not audited"
+    st = svc.end_red_flag("rc:Anna", 1)
+    assert st["state"] == "finished" and not st["red_flag"], st["state"]
+    assert [{k: r[k] for k in _FROZEN} for r in st["entries"]] == [{k: r[k] for k in _FROZEN} for r in frozen["entries"]], \
+        f"the result is the frozen standings: {st['entries']} {frozen['entries']}"
+    assert all(r["finished"] and r["status"] == "racing" for r in st["entries"]), st["entries"]
+    last = _audit(path)[-1]
+    last.pop("ts")
+    assert last == {"who": "rc:Anna", "action": "red_flag_end", "crash": 1}, last
+    _ticking(svc, wall, [], [], 3)
+    assert svc.race_state() == "finished", "the exporter and the live timing see a finished race"
+    rec = svc.recording_status()
+    assert not rec["running"], "the recording took its final sample and stopped"
+    red = next(e for e in rec["events"] if e["kind"] == "red_flag")
+    assert red["ended_by"] == "finish" and red["released_at"] is not None, f"the red flag event ends with the race: {red}"
+    sample = svc.recording_at(rec["span"][1])
+    assert sample["state"] == "finished" and [r["entry"] for r in sample["rows"]] == [r["entry"] for r in st["entries"]], \
+        f"the final sample is the result: {sample}"
+    src = svc.result_source()
+    assert src["state"] == "finished" and [(r["entry"], r["gap_s"], r["status"], r["finished"]) for r in src["entries"]] \
+        == [(r["entry"], r["gap_s"], r["status"], r["finished"]) for r in st["entries"]], src["entries"]
+    assert _refusal(lambda: svc.end_red_flag("rc:Anna", 1)) == "the race has finished"
+    for act in (lambda: svc.retire("rc:Anna", "B", True), lambda: svc.correct("rc:Anna", "B", 10.0, 0, "late"),
+                lambda: svc.estimate("rc:Anna", "B", "A", 2.0)):
+        assert _refusal(act) == dr.RESULT_FROZEN, "the result stays the frozen standings"
+    saved = dr._read_json(dr._actions_path_for(path))
+    assert "retired" not in saved and "corrections" not in saved, f"a refused change saves nothing: {saved}"
+    assert saved["crash"]["red"] is None and saved["crash"]["result"] is not None, "the end is saved with the crash"
+    again, _w, _d = _crash_service(d=d, offset=2000.0, wall=wall)
+    back = again.standings()
+    assert back["state"] == "finished" and not back["red_flag"] and back["entries"] == svc.standings()["entries"], \
+        "a relay restart keeps the result"
+    again.tick()
+    assert not again.recording_status()["running"], "nor does it record again"
+
+
+def t_a_plain_finish_under_the_red_flag_is_the_same_end_and_saved():
+    svc, wall, d, _cars = _crash()
+    _ticking(svc, wall, [], [], 3)
+    frozen = svc.standings()
+    svc.finish("rc:Anna")
+    st = svc.standings()
+    assert st["state"] == "finished" and not st["red_flag"] and \
+        [(r["entry"], r["gap_s"]) for r in st["entries"]] == [(r["entry"], r["gap_s"]) for r in frozen["entries"]], st
+    again, _w, _d = _crash_service(d=d, offset=2000.0, wall=wall)
+    assert again.standings()["state"] == "finished", "saved like the explicit end"
+
+
 if __name__ == "__main__":
     for name, fn in sorted(globals().items()):
         if name.startswith("t_") and callable(fn):
