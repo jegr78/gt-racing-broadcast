@@ -1562,7 +1562,10 @@ class Race:
         `override_change` onto the old car."""
         ent = self._entries.get(entry)
         if ent is None or ent.early is None:
-            return self._early_preset.pop(entry, None) is not None
+            kept = self._early_preset.pop(entry, None)
+            if kept is not None and kept["conn"] is not None:
+                self._passed_preset[entry] = {kept["conn"]}
+            return kept is not None
         passed = self._early_conns(ent)
         ent.early = None
         car = self._cars.get(ent.active)
@@ -1874,7 +1877,9 @@ class Race:
         active = {e.active for e in self._entries.values()} | {keep}
         for conn in [c for c, car in self._cars.items()
                      if c not in active and car.t is not None and now - car.t > CAR_FORGET_S]:
-            del self._cars[conn]
+            ent = self._entries.get(self._cars.pop(conn).entry)
+            if ent is not None:
+                ent.passed.discard(conn)           # its session is over: it may count again
 
     def _circ(self, a, b):
         d = abs(a - b) % self.length
@@ -2066,6 +2071,8 @@ class Race:
             left_at=car.track_pos if car.left else None, on_track=sample.get("on_track") is not False,
             pos=(x, z))
         new = kind is not None
+        if new:
+            ent.passed.discard(conn)               # Race Control's decision held for that session only
         if best is not None:
             car.best = best
         if sample.get("on_track") is not False:
@@ -2413,6 +2420,7 @@ class Race:
         ent.stall = None if ent.change_stop is None else (ent.change_stop, out)
         ent.change_anchor = ent.change_stop = ent.halted = ent.early = None
         ent.held = ent.relobby = False
+        ent.passed = set()
         ent.ts.append(t)
         ent.ds.append(ent.distance)
         self._lobbies_changed = True

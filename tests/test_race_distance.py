@@ -8233,18 +8233,23 @@ def t_a_passed_over_early_car_is_kept_over_a_relay_restart():
     marks = race.passed_marks()
     assert marks == {"A": ["a2"]}, marks
     old, b, new = cars
-    race = rd.Race(TRACE, formation=False, multi_lobby=True)
-    race.restore_passed(marks)
-    assert race.passed_marks() == marks, "kept before the team sends again"
-    old, b, new = (Car(race, e, c, 3 * L - g, n) for e, c, g, n in
-                   (("A", "a1", 15, "Max"), ("B", "b1", 10, "Ann"), ("A", "a2", 15, "Lea")))
-    t = _drive(race, [old, b], [50, 50], 0.0, 30)
-    held = _row(race, "A", t)["distance_m"]
-    new.along = old.along
-    t = _drive(race, [b, new], [50, 50], t, rd.NO_DATA_S + 5)
-    row = _row(race, "A", t)
-    assert row["conn"] == "a1" and abs(row["distance_m"] - held) < 1, \
-        f"after a restart the passed-over early car still never takes over quietly: {row} {held}"
+    for passed in (marks, None):
+        race = rd.Race(TRACE, formation=False, multi_lobby=True)
+        if passed is None:
+            race.restore_early({"A": {"conn": "a2", "old": "a1", "driver": "Lea", "old_driver": "Max"}})
+            assert race.dismiss_early("A")
+        else:
+            race.restore_passed(passed)
+        assert race.passed_marks() == marks, f"kept before the team sends again, {'restored' if passed else 'kept by hand'}"
+        old, b, new = (Car(race, e, c, 3 * L - g, n) for e, c, g, n in
+                       (("A", "a1", 15, "Max"), ("B", "b1", 10, "Ann"), ("A", "a2", 15, "Lea")))
+        t = _drive(race, [old, b], [50, 50], 0.0, 30)
+        held = _row(race, "A", t)["distance_m"]
+        new.along = old.along
+        t = _drive(race, [b, new], [50, 50], t, rd.NO_DATA_S + 5)
+        row = _row(race, "A", t)
+        assert row["conn"] == "a1" and abs(row["distance_m"] - held) < 1, \
+            f"after a restart the passed-over early car still never takes over quietly: {row} {held}"
     race.red_flag(t, "keep")
     assert race.passed_marks() == {}, "a red flag ends it"
     for end in ("red_flag", "retire"):
@@ -8263,6 +8268,46 @@ def t_a_passed_over_early_car_is_kept_over_a_relay_restart():
         race = rd.Race(TRACE, formation=False, multi_lobby=True)
         race.restore_passed(bad)
         assert race.passed_marks() == {}, bad
+
+
+def t_a_passed_over_early_car_counts_again_in_a_later_session():
+    for quiet, parked in ((False, 120), (True, 120), (True, 30)):
+        race, cars, t, _exit_t, _d = _hiccup()
+        old, b, new = cars
+        assert race.dismiss_early("A")
+        new.box = True
+        t = _drive(race, cars, [50, 50, None], t, 3)
+        t = _drive(race, [old, b], [50, 50], t, parked)
+        if quiet:
+            t = _drive(race, [b], [50], t, rd.NO_DATA_S + 2)
+            live, speeds = [b, new], lambda v: [50, v]
+        else:
+            old.box = True
+            t = _drive(race, [old, b], [None, 50], t, 6)
+            live, speeds = [old, b, new], lambda v: [None, 50, v]
+        _new_lobby(new, L - 15)
+        t = _drive(race, live, speeds(None), t, 3)
+        new.box = False
+        t = _drive(race, live, speeds(40), t, 20)
+        row = _row(race, "A", t)
+        assert row["conn"] == "a2" and row["early_exit"] is None and (row["lobby"], row["pit_stops"]) == (2, 1) \
+            and race.passed_marks() == {}, \
+            f"old car {'quiet' if quiet else 'standing'}, Lea's sender off {parked} s: her next lobby is a change like any: {row}"
+    race, cars, t, _exit_t, _d = _hiccup()
+    old, b, new = cars
+    assert race.dismiss_early("A")
+    t, _stop_t, _stop_d = _stand_old(race, cars, t)
+    kim = Car(race, "A", "a3", L - 15, "Kim")
+    kim.box = True
+    t = _drive(race, cars + [kim], [None, 50, 40, None], t, 3)
+    kim.box = False
+    t = _drive(race, cars + [kim], [None, 50, 40, 40], t, 5)
+    row = _row(race, "A", t)
+    assert row["conn"] == "a3" and row["lobby"] == 2 and race.passed_marks() == {}, \
+        f"any change the team counts ends what Race Control decided before: {row} {race.passed_marks()}"
+    race = rd.Race(TRACE, formation=False, multi_lobby=True)
+    race.restore_early({"A": "Lea"})
+    assert race.dismiss_early("A") and race.passed_marks() == {}, "a mark without a connection passes none over"
 
 
 def t_a_marked_team_changes_by_no_box_exit_rejoin_or_stand():
