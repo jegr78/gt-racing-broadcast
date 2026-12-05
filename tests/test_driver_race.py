@@ -3993,6 +3993,7 @@ def t_race_control_ends_the_race_under_the_red_flag_audited_recorded_and_kept():
     last = _audit(path)[-1]
     last.pop("ts")
     assert last == {"who": "rc:Anna", "action": "red_flag_end", "crash": 1}, last
+    assert dr._read_json(dr._actions_path_for(path))["crash"]["ended_wall"] is not None, "the end is saved"
     _ticking(svc, wall, [], [], 3)
     assert svc.race_state() == "finished", "the exporter and the live timing see a finished race"
     rec = svc.recording_status()
@@ -4006,16 +4007,19 @@ def t_race_control_ends_the_race_under_the_red_flag_audited_recorded_and_kept():
     assert src["state"] == "finished" and [(r["entry"], r["gap_s"], r["status"], r["finished"]) for r in src["entries"]] \
         == [(r["entry"], r["gap_s"], r["status"], r["finished"]) for r in st["entries"]], src["entries"]
     assert _refusal(lambda: svc.end_red_flag("rc:Anna", 1)) == "the race has finished"
-    for act in (lambda: svc.retire("rc:Anna", "B", True), lambda: svc.correct("rc:Anna", "B", 10.0, 0, "late"),
-                lambda: svc.estimate("rc:Anna", "B", "A", 2.0)):
-        assert _refusal(act) == dr.RESULT_FROZEN, "the result stays the frozen standings"
+    assert _refusal(lambda: svc.estimate("rc:Anna", "B", "A", 2.0)), "no estimate after the end"
+    st = svc.retire("rc:Anna", "C", True)
+    assert next(r for r in st["entries"] if r["entry"] == "C")["status"] == "retired", "a DNF after the end counts"
+    st = svc.correct("rc:Anna", "B", 0.0, 1, "drive through")
+    assert next(r for r in st["entries"] if r["entry"] == "B")["pit_stops"] == 1, "so does a pit correction"
     saved = dr._read_json(dr._actions_path_for(path))
-    assert "retired" not in saved and "corrections" not in saved, f"a refused change saves nothing: {saved}"
-    assert saved["crash"]["red"] is None and saved["crash"]["result"] is not None, "the end is saved with the crash"
+    assert saved["retired"] == ["C"] and saved["crash"]["ended_wall"] is not None, f"saved with the end: {saved}"
     again, _w, _d = _crash_service(d=d, offset=2000.0, wall=wall)
     back = again.standings()
-    assert back["state"] == "finished" and not back["red_flag"] and back["entries"] == svc.standings()["entries"], \
-        "a relay restart keeps the result"
+    assert back["state"] == "finished" and not back["red_flag"] and \
+        [(r["entry"], r["status"], r["gap_s"], r["pit_stops"]) for r in back["entries"]] == \
+        [(r["entry"], r["status"], r["gap_s"], r["pit_stops"]) for r in svc.standings()["entries"]], \
+        "a relay restart keeps the result with its changes"
     again.tick()
     assert not again.recording_status()["running"], "nor does it record again"
 

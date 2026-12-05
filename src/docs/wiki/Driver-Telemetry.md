@@ -980,10 +980,15 @@ then say "quota nearly used: viewers stay on Funnel". Only the next UTC day lift
     The recording takes its last sample and stops, and the red flag event ends with the
     finish. The league result and the live timing table's race-end automatic see a
     finish like any other.
-  - The result stays as it is: a later retirement, correction, estimate or RED FLAG is
-    refused, and a relay restart brings back the finished race, never the red flag. A
-    driver name set afterwards shows in the result. A race
-    reset or a new event starts over.
+  - The result is provisional, like every result during the event: the league
+    publishes the final one after it reviewed the incidents. Race Control may still
+    retire or reinstate a car and correct a distance or pit stops. These follow the red
+    flag rules: a new leader re-gaps every car from it, a distance correction re-gaps
+    that car, and a hand order keeps its places. An estimate or a new RED FLAG is
+    refused. A driver name set afterwards shows in the result.
+  - A relay restart brings back the finished race, never the red flag. It keeps each
+    car's delay as it was saved, and a change after the restart starts from those
+    delays. A race reset or a new event starts over.
   - **Finish** under the red flag before the restart is the same end with the same
     result. After the leader's flag the held cars short of it show no gaps, so there
     both end the hold and classify them as **Finish** does without a red flag.

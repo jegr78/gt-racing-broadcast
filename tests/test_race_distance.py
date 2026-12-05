@@ -5524,15 +5524,19 @@ def t_a_gap_that_starts_on_the_line_carries_no_lap():
 
 
 
-def _relay_restart(race, cars=(), out=1000.0, back=2000.0, presets=None):
+def _relay_restart(race, cars=(), out=1000.0, back=2000.0, presets=None, retired=()):
     """The relay restarts: the crash state leaves at clock offset `out` through JSON and
-    comes back into a new race at `back`; each car's sender reconnects there. Returns the
+    comes back into a new race at `back`, with the saved corrections, retirements and
+    classes as the service applies them; each car's sender reconnects there. Returns the
     race, the reconnected cars and the clock shift."""
     doc = json.loads(json.dumps(race.crash_state(out)))
     new = rd.Race(TRACE, formation=False)
     for entry, metres in (presets or {}).items():
         new.correct(entry, metres)
+    for entry in retired:
+        new.retire(entry, True, 0.0)
     new.restore_crash(doc, back)
+    new.set_classes(dict(race._classes))
     moved = []
     for car in cars:
         c = Car(new, car.entry, car.conn + "2", 0.0)
@@ -7023,50 +7027,127 @@ def t_after_the_end_no_sample_changes_the_result():
     assert race.restart_go()["ended"], "the GO countdowns see the restart over"
 
 
+def _kept(rows):
+    return [{k: r[k] for k in _FROZEN + ("status", "finished", "driver")} for r in rows]
+
+
 def t_an_ended_race_survives_a_relay_restart():
     race, _cars, now = _end_crash()
     race.end_red_flag(now)
     result = race.standings(now)
-    new, _moved, shift = _relay_restart(race)
+    new, _moved, shift = _relay_restart(race, retired=("D",))
     back = new.standings(now + shift)
     assert back["state"] == "finished" and back["red_flag"] is None, "the end comes back, never the red flag"
-    assert back["entries"] == result["entries"], f"the result comes back whole: {back['entries']}"
+    assert _kept(back["entries"]) == _kept(result["entries"]), f"the result comes back: {back['entries']}"
     assert not new.take_crash_changed(), "a restored end is already saved"
     assert not new.red_flagged and new.result_frozen
 
 
-def t_a_broken_result_is_ignored():
+def t_a_broken_end_time_is_ignored():
     race, _cars, now = _end_crash()
     race.end_red_flag(now)
     good = json.loads(json.dumps(race.crash_state(0.0)))
-    docs = []
-    for change in ({"rows": "x"}, {"rows": [{"entry": "A"}]}, {"rows": [7]}, {"header": {}},
-                   {"ended_wall": None}, {"rows": good["result"]["rows"] + good["result"]["rows"][:1]}):
-        doc = copy.deepcopy(good)
-        doc["result"].update(change)
-        docs.append(doc)
-    for row in ({"gap_s": float("nan")}, {"drop": "fuel_l"}, {"drop": "driver"},
-                {"laps": "3"}, {"finished": 1}, {"driver": 5}, {"x": "east"}):
-        doc = copy.deepcopy(good)
-        target = doc["result"]["rows"][0]
-        target.pop(row.pop("drop", None), None)
-        target.update(row)
-        docs.append(doc)
-    for key in ("class_lap", "class_count", "class_lobby_lap", "class_counts"):
-        doc = copy.deepcopy(good)
-        assert "GT4" in doc["result"]["header"][key], doc["result"]["header"]
-        del doc["result"]["header"][key]["GT4"]
-        docs.append(doc)
-    for doc in docs:
+    for bad in ("x", float("nan"), True):
+        doc = dict(good, ended_wall=bad)
         new = rd.Race(TRACE, formation=False)
         try:
             new.restore_crash(doc, 0.0)
         except ValueError:
             pass  # expected
         else:
-            raise AssertionError(f"a malformed result raises: {doc['result']}")
+            raise AssertionError(f"a malformed end time raises: {bad!r}")
         assert not new.result_frozen and new._grid is None, "nothing changed"
 
+
+def _changed(change, after_end, hand=False):
+    """The result of `_end_crash` with `change(race, now)` made after the end or, as the
+    view under the flag would show it, just before it."""
+    race, _cars, now = _end_crash(hand=hand)
+    if not after_end:
+        change(race, now)
+    race.end_red_flag(now)
+    if after_end:
+        change(race, now)
+    return race, race.standings(now)["entries"]
+
+
+def _as_under_the_flag(change, what, hand=False):
+    race, after = _changed(change, True, hand)
+    _race, before = _changed(change, False, hand)
+    assert after == before, f"{what} after the end follows the red flag rules: {after} {before}"
+    _plain, untouched = _changed(lambda r, n: None, True, hand)
+    assert after != untouched, f"{what} changes the result"
+    return race, after
+
+
+def t_a_retirement_after_the_end_regaps_from_the_new_grid_leader():
+    _race, rows = _as_under_the_flag(lambda r, n: r.retire("A", True, n), "retiring the leader")
+    got = {r["entry"]: (r["status"], r["finished"]) for r in rows}
+    assert got["A"] == ("retired", False) and rows[-1]["entry"] in ("A", "D"), f"A is a DNF: {rows}"
+    assert rows[0]["entry"] == "B" and rows[0]["gap_time_s"] == 0.0, f"B leads, the delays follow it: {rows}"
+
+
+def t_a_reinstatement_after_the_end_undoes_the_dnf():
+    def undo(race, now):
+        race.retire("D", False, now)
+    race, rows = _as_under_the_flag(undo, "reinstating D")
+    row = next(r for r in rows if r["entry"] == "D")
+    assert row["status"] == "racing" and row["finished"], f"D is classified again: {row}"
+
+
+def t_a_distance_correction_after_the_end_regaps_that_car():
+    _race, rows = _as_under_the_flag(lambda r, n: r.correct("C", 700.0), "C +700 m")
+    assert [r["entry"] for r in rows][:3] == ["A", "C", "B"], f"C moves ahead of B: {rows}"
+    _race, rows = _as_under_the_flag(lambda r, n: r.correct("B", -800.0), "B -800 m with a hand order", hand=True)
+    assert [r["entry"] for r in rows][:3] == ["A", "C", "B"], f"the hand order keeps its slots: {rows}"
+
+
+def t_a_pit_correction_after_the_end_counts():
+    _race, rows = _as_under_the_flag(lambda r, n: r.correct("B", 0.0, 1), "a pit stop for B")
+    assert next(r for r in rows if r["entry"] == "B")["pit_stops"] == 1, rows
+
+
+def t_after_the_end_nothing_of_the_restart_moves():
+    race, _cars, now = _end_crash()
+    race.end_red_flag(now)
+    before = race.crash_state(0.0)
+    rows = {"A": (2000.0, None), "B": (1900.0, None), "C": (1800.0, None)}
+    for name, act in (("release", lambda: race.release(now)),
+                      ("restart point", lambda: race.restart_point(now - 30, rows, "rc:Anna")),
+                      ("restart order", lambda: race.set_restart_order(["B", "A", "C"], race._grid["rev"])),
+                      ("restart stint", lambda: race.set_restart_stint(True))):
+        try:
+            act()
+        except ValueError:
+            pass  # expected
+        else:
+            raise AssertionError(f"{name} is refused after the end")
+        assert race.crash_state(0.0) == before, f"{name} changes nothing"
+
+
+def t_an_estimate_after_the_end_is_refused_like_after_a_finish():
+    race, _cars, now = _end_crash()
+    race.end_red_flag(now)
+    try:
+        race.estimate("C", "B", 2.0, now)
+    except ValueError:
+        assert not race._est, "nothing is estimated"
+    else:
+        raise AssertionError("no estimate after the end")
+
+
+def t_a_change_after_the_end_survives_a_relay_restart():
+    race, _cars, now = _end_crash()
+    race.end_red_flag(now)
+    race.correct("C", 600.0)
+    result = race.standings(now)["entries"]
+    new, _moved, shift = _relay_restart(race, presets={"C": 600.0}, retired=("D",))
+    back = new.standings(now + shift)["entries"]
+    assert _kept(back) == _kept(result), f"the corrected result comes back: {back} {result}"
+    new.retire("A", True, now + shift)
+    rows = new.standings(now + shift)["entries"]
+    assert next(r for r in rows if r["entry"] == "A")["status"] == "retired", \
+        f"a change after a relay restart applies from there, with the saved delays: {rows}"
 
 
 def t_a_driver_name_set_after_the_end_reaches_the_result():
@@ -7074,7 +7155,6 @@ def t_a_driver_name_set_after_the_end_reaches_the_result():
     race.end_red_flag(now)
     race.set_driver_name("A", "Driver", "Max Fix")
     assert _row(race, "A", now)["driver"] == "Max Fix", "a name fix reaches the result as after a plain finish"
-    assert race._result["rows"][0]["driver_registered"] == "Driver", "the saved row keeps the registered name"
     doc = json.loads(json.dumps(race.crash_state(1000.0)))
     new = rd.Race(TRACE, formation=False)
     new.set_driver_name("A", "Driver", "Max Fix")

@@ -1985,7 +1985,6 @@ class Service:
             prev = done.get(entry, [0.0, 0])
             done[entry] = [prev[0] + metres, prev[1] + pit_stops]
         with self._lock:
-            self._unfrozen()
             self._save_actions(update)
             race = self._current()
             race.correct(entry, metres, pit_stops)
@@ -2013,7 +2012,6 @@ class Service:
         seconds = float(seconds)
         roster = self._context().get("roster") or {}
         with self._lock:
-            self._unfrozen()
             race = self._current()
             self._set_roster(race, roster)
             race.estimate(entry, ref, seconds, self._clock(), ahead=ahead)
@@ -2033,7 +2031,6 @@ class Service:
             (marks.add if on else marks.discard)(entry)
             doc["retired"] = sorted(marks)
         with self._lock:
-            self._unfrozen()
             self._log(who, "retire", entry=entry, on=on)
             self._save_actions(update)
             race = self._current()
