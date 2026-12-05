@@ -792,6 +792,38 @@ def t_a_muted_car_that_drops_and_rejoins_sends_again():
     assert wire.count("c0s0") > n, "the rejoining driver's sender works in the new session"
 
 
+def t_a_next_car_leaving_early_drives_on_and_its_old_car_stops_once_it_stood():
+    wire, f = _overlap(cars=2)
+    try:
+        f.leave_early(TEAMS[0])
+    except drive.DriveError as exc:
+        assert "no next car waiting" in str(exc)
+    else:
+        raise AssertionError("only a next car waiting in its box leaves early")
+    f.open_next(1)
+    try:
+        f.leave_early(TEAMS[0])
+    except drive.DriveError:
+        pass  # expected
+    else:
+        raise AssertionError("a next car still on its lap 1 has no box to leave")
+    assert run(f, wire, 600.0, lambda: all(c.next.mode == "stand" for c in f.cars))
+    old = f.car(TEAMS[0])
+    f.leave_early(TEAMS[0])
+    assert run(f, wire, 120.0, lambda: old.next.mode == "drive"), "it leaves without the go signal"
+    assert old.mode == "drive" and f.cars[1].next.mode == "stand", "the old car races on, the other team waits"
+    lap = old.next.lap
+    assert run(f, wire, 300.0, lambda: old.next.lap > lap), "the early car laps on in its lobby"
+    n = wire.count("c0s0")
+    f.box()
+    assert run(f, wire, 300.0, lambda: f.car(TEAMS[0]) is not old and old.mode == "off"), \
+        "the old car stops once it stood in its box"
+    assert f.car(TEAMS[0]).active == 1 and f.car(TEAMS[0]).mode == "drive"
+    assert wire.count("c0s0") > n
+    n = wire.count("c0s0")
+    run(f, wire, 5.0)
+    assert wire.count("c0s0") == n, "the old sender stops"
+
 def t_a_muted_sender_goes_silent_while_its_car_drives_on_and_the_next_driver_sends():
     wire, f = _overlap(cars=2)
     f.mute(TEAMS[0])

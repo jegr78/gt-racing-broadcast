@@ -4,8 +4,8 @@ driver. No page: the `driver` page role shows the registration form for one of t
 
 `register` only asks (with `now` only some stints; `register_stint` registers a later
 one before its lobby); Race Control approves on its desk. The other actions are what
-happens on track: `start`, `pit`, `box`, `lobby`, `next_lobby`, `change`, `release`, `drop`,
-`rejoin`, `stop`."""
+happens on track: `start`, `pit`, `box`, `lobby`, `next_lobby`, `leave_early`, `change`,
+`release`, `drop`, `rejoin`, `stop`."""
 import http.client
 
 import drive
@@ -24,7 +24,8 @@ class DriversRole(Role):
     `start`, `pit` (entry, seconds), `box` (order: "race",
     "grid" or a list of entries; leader_first), `lobby` (stint), `release` (gaps), `drop` (entry),
     `rejoin` (entry, seconds), `stop` (entries), `next_lobby` (stint: opens while the current
-    lobby still races), `change` (the broadcast switched stints: a driver staying on and a dropped team's next
+    lobby still races), `leave_early` (entry: its next car leaves its box before the old car
+    stood), `change` (the broadcast switched stints: a driver staying on and a dropped team's next
     car go, the stint moves on). An entry is its
     team label or its grid slot."""
     kind = "drivers"
@@ -292,6 +293,11 @@ class DriversRole(Role):
             raise StepError("next_lobby needs args.stint, counted from 1")
         self._registered_for(stint - 1)
         self._do(lambda: (self._seats_of(stint - 1), self._field().open_next(stint - 1)), "open the next lobby")
+
+    def act_leave_early(self, args):
+        """The next car of `entry` leaves its box before its team's old car stood."""
+        entry = self._entry(args.get("entry"))
+        self._do(lambda: self._field().leave_early(entry), "leave early")
 
     def act_change(self, args):
         """The broadcast switched stints. Each next car goes on its old car's change stop
