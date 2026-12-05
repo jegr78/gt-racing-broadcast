@@ -465,6 +465,7 @@ class Race:
         self._names = {}            # (entry, registered driver or "") -> the name Race Control set
         self._planned = {}          # entry -> the approved driver of the stint on air
         self._ended_est = []        # entries whose estimate their returning data ended
+        self._dropped_est = []      # entries whose armed estimate their car's data dropped
         self._shared_line = None    # the line station a quorum of counting cars agreed on
         self._red_flags = 0
         self.crash = 0              # the lobby crash the red flag holds; 0 before the first
@@ -1467,6 +1468,12 @@ class Race:
         ended, self._ended_est = self._ended_est, []
         return ended
 
+    def take_dropped_estimates(self):
+        """The entries whose armed estimate their car's data dropped since the last call:
+        the car sent again before it ever went quiet."""
+        dropped, self._dropped_est = self._dropped_est, []
+        return dropped
+
     def _advance(self, now):
         """Move each estimate of a quiet car with its reference; it holds under a red
         flag, after the flag and while the reference is quiet or waiting to restart."""
@@ -1551,23 +1558,51 @@ class Race:
         return True
 
     def early_marks(self):
-        """{entry: {conn, old, driver}} of every open early box exit, to keep over a relay
-        restart: the early car's and the old car's connections and the early driver's name."""
-        marks = {e.entry: {k: e.early[k] for k in ("conn", "old", "driver")}
+        """{entry: {conn, old, driver, old_driver}} of every open early box exit, to keep
+        over a relay restart: the early and the old car's connections and drivers' names."""
+        marks = {e.entry: {k: e.early[k] for k in ("conn", "old", "driver", "old_driver")}
                  for e in self._entries.values() if e.early is not None}
         return dict(self._early_preset, **marks)
 
     def restore_early(self, doc):
         """Take back `early_marks()` in a rebuilt race, before any car sends: the early car
-        stays inactive until Race Control decides. A malformed doc restores nothing."""
+        stays inactive until Race Control decides. A bare driver name, an older relay's
+        mark, has no connections. A malformed doc restores nothing."""
         def text(v, empty=False):
             return isinstance(v, str) and (bool(v) or empty) or (empty and v is None)
-        if not isinstance(doc, dict) or not all(
-                text(n) and isinstance(m, dict) and text(m.get("conn"), True) and text(m.get("old"), True)
-                and text(m.get("driver")) for n, m in doc.items()):
+        if not isinstance(doc, dict):
             return
-        self._early_preset.update({n: {"conn": m.get("conn"), "old": m.get("old"), "driver": m["driver"]}
+        doc = {n: {"driver": m} if isinstance(m, str) else m for n, m in doc.items()}
+        if not all(text(n) and isinstance(m, dict) and text(m.get("driver"))
+                   and all(text(m.get(k), True) for k in ("conn", "old", "old_driver")) for n, m in doc.items()):
+            return
+        self._early_preset.update({n: {k: m.get(k) for k in ("conn", "old", "driver", "old_driver")}
                                    for n, m in doc.items()})
+
+    def _team(self, ent):
+        return [c for c in self._cars.values() if c.entry == ent.entry]
+
+    def _is_old(self, ent, car):
+        """Whether `car` is the old car of the team's open mark: the active car, else the
+        old connection, else, while that is unseen, the one car carrying the old driver's
+        name. A name shared with the early driver tells only once the early connection
+        sends; a mark without the old name takes, once the early driver sends, the one
+        other car."""
+        e = ent.early
+        if car.conn in (e["old"], ent.active):
+            return True
+        if ent.active is not None:
+            return False
+        others = [c for c in self._team(ent) if c.conn != e["conn"]]
+        if e["old_driver"] is not None:
+            if e["old_driver"] == e["driver"] and e["conn"] not in self._cars:
+                return False
+            named = [c for c in others if c.name == e["old_driver"]]
+        elif any(c.name == e["driver"] for c in others):
+            named = [c for c in others if c.name != e["driver"]]
+        else:
+            return False
+        return named == [car]
 
     def _by_name(self, ent):
         """The team's cars that may be the early car by its driver's name: the early
@@ -1575,8 +1610,7 @@ class Race:
         e = ent.early
         if e["conn"] in self._cars:
             return []
-        return [c for c in self._cars.values() if c.entry == ent.entry and c.name == e["driver"]
-                and c.conn not in (e.get("old"), ent.active)]
+        return [c for c in self._team(ent) if c.name == e["driver"] and c.conn not in (e["old"], ent.active)]
 
     def _is_early(self, ent, car):
         """Whether `car` is the team's early car: its connection, else the one car of the
@@ -1590,9 +1624,9 @@ class Race:
         return len(named) == 1 and named[0] is car
 
     def _waits(self, ent, car):
-        """Whether `car` takes nothing over while the team's mark is open: the early car, or
-        a car that cannot be told apart from it."""
-        return ent.early is not None and (self._is_early(ent, car) or car in self._by_name(ent))
+        """Whether `car` takes nothing over while the team's mark is open: every car but
+        the old one, until Race Control decides."""
+        return ent.early is not None and not self._is_old(ent, car)
 
     def _early_car(self, ent):
         """The team's early car as `_is_early` knows it, None while it cannot be told."""
@@ -1622,15 +1656,18 @@ class Race:
         driver change into the team's next lobby when the active car's counter dropped,
         when it is the car of an early box exit, or when another connection runs a fresh
         lobby counter or one below the active car's; else it only counts on from here.
-        ValueError for an anchor it cannot place."""
+        While the team's mark is open any pick but the old car is the driver change and
+        the old car keeps the team as it is, the mark gone. ValueError for an anchor it
+        cannot place."""
         if anchor not in CHANGE_ANCHORS:
             raise ValueError("anchor is now, stop or exit")
         ent, car = self._entries.get(entry), self._cars.get(conn)
         if self._ended is not None or ent is None or car is None or car.entry != entry or car.s is None:
             return False
-        marked = self._is_early(ent, car)
-        if anchor != "now" and not marked:
+        if anchor != "now" and not self._is_early(ent, car):
             raise ValueError("only the car of an early box exit counts from a box stop or exit")
+        keep = ent.early is not None and self._is_old(ent, car)
+        marked = ent.early is not None and not keep
         if ent.distance is None:
             if ent.early is None or ent.active is not None:
                 return False
@@ -1651,6 +1688,8 @@ class Race:
         if old is not None and old is not car:
             old.counting = False
         ent.active = conn
+        if keep:
+            ent.early = None
         if since is not None:
             self._cut_history(ent, since)
             for t, d in way:
@@ -1959,6 +1998,9 @@ class Race:
         if entry in self._est and conn == ent.active and (car.t is None or t - car.t > NO_DATA_S):
             del self._est[entry]                           # the car is back: its own distance
             self._ended_est.append(entry)
+        if entry in self._est and conn == ent.active and car.t is not None and t - car.t <= SENDING_S:
+            del self._est[entry]                           # it sends again before it went quiet
+            self._dropped_est.append(entry)
         if resumed is not None and resumed[0] == conn and resumed[1][0]:
             car.counting = True                            # moved back: its own laps go on
             _, car.anchor, car.lap0, car.f0, car.line, car.provisional, car.from_line, \
@@ -2219,7 +2261,8 @@ class Race:
         if car.left_box and ent.change_anchor is None and car.lap <= MAX_CHANGE_LAP \
                 and ent.distance is not None and ent.finished_at is None and not ent.held \
                 and old is not None and old.still_since is None:
-            ent.early = {"conn": car.conn, "exit": car.box_exit, "driver": car.name, "old": ent.active}
+            ent.early = {"conn": car.conn, "exit": car.box_exit, "driver": car.name, "old": ent.active,
+                         "old_driver": old.name}
             self._new_early.append(ent.entry)
             return
         if car.left_box and ent.change_anchor is not None and car.lap <= MAX_CHANGE_LAP \

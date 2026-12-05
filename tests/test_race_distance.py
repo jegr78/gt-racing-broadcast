@@ -4354,17 +4354,33 @@ def t_an_estimate_ends_when_the_car_sends_again():
     assert _row(race, "C", t)["status"] == "no_data", "an ended estimate does not come back"
 
 
-def t_an_estimate_on_a_live_car_waits_until_it_goes_quiet():
+def t_an_armed_estimate_ends_once_its_car_sends_again():
+    for quiet, back in ((0.0, 0.0), (2.0, 0.5), (1.5, 2.5)):
+        race = rd.Race(TRACE, formation=False)
+        a, b = Car(race, "A", "a", L - 10), Car(race, "B", "b", L - 50)
+        t = _drive(race, [a, b], [40, 40], 0.0, 5)
+        t = _drive(race, [a], [40], t, quiet)
+        race.estimate("B", "A", 2.0, t)
+        t = _drive(race, [a], [40], t, back)
+        assert _row(race, "B", t)["estimate"] is not None, "armed until the car sends again"
+        t = _drive(race, [a, b], [40, 40], t, 0.2)
+        assert _row(race, "B", t)["estimate"] is None and race.take_dropped_estimates() == ["B"], \
+            f"quiet {quiet} s, back {back} s after the press: its data drops the armed estimate"
+        assert race.take_dropped_estimates() == [] and race.take_ended_estimates() == []
+        t = _drive(race, [a], [40], t, rd.NO_DATA_S + 1)
+        assert _row(race, "B", t)["status"] == "no_data", "a later dropout fires no old gap"
     race = rd.Race(TRACE, formation=False)
     a, b = Car(race, "A", "a", L - 10), Car(race, "B", "b", L - 50)
     t = _drive(race, [a, b], [40, 40], 0.0, 5)
+    t = _drive(race, [a], [40], t, 2.0)
     race.estimate("B", "A", 2.0, t)
-    t = _drive(race, [a, b], [40, 40], t, 5)
-    assert _row(race, "B", t)["status"] == "racing", "a car with data shows its own distance"
+    t = _drive(race, [a], [40], t, 2.0)
+    t = _drive(race, [a, b], [40, 40], t, 0.1)
+    assert _row(race, "B", t)["estimate"] is not None, "one sample after a gap is no car that sends again"
     t = _drive(race, [a], [40], t, rd.NO_DATA_S + 1)
     rb, ra = _row(race, "B", t), _row(race, "A", t)
     assert rb["status"] == "est" and abs(rb["distance_m"] - (ra["distance_m"] - 80)) < 4, (ra, rb)
-    assert rb["gap_s"] == 2.0, rb
+    assert rb["gap_s"] == 2.0 and race.take_dropped_estimates() == [], rb
 
 
 def t_an_estimate_holds_under_a_red_flag_and_after_the_flag():
@@ -7863,13 +7879,13 @@ def _restarted(marks, early_first=True):
 def t_an_early_box_exit_survives_a_relay_restart_and_its_driver_waits():
     race, _cars, _t, _e, _d = _hiccup()
     marks = race.early_marks()
-    assert marks == {"A": {"conn": "a2", "old": "a1", "driver": "Lea"}}, marks
+    assert marks == {"A": {"conn": "a2", "old": "a1", "driver": "Lea", "old_driver": "Max"}}, marks
     for early_first in (True, False):
         race, cars, t = _restarted(marks, early_first)
         row = _row(race, "A", t)
         assert row["driver"] == "Max" and row["early_exit"] == {"conn": "x2", "driver": "Lea", "anchors": ["now"]}, \
             f"the early car never counts by itself after a restart, whoever sends first: {row}"
-        assert race.early_marks() == {"A": {"conn": "a2", "old": "a1", "driver": "Lea"}}, \
+        assert race.early_marks() == marks, \
             "the saved mark keeps its senders; the only new car of that name is the early car"
         assert race.override_change("A", "x2", t, anchor="now")
         assert _row(race, "A", t)["driver"] == "Lea" and race.early_marks() == {}
@@ -7928,18 +7944,18 @@ def t_an_early_car_is_known_by_its_connection_before_its_name():
             f"two new connections of one name, early_first={early_first}: the team waits, no guess: {row}"
         t = _drive(race, cars, [40 if c.conn == "x2" else 50 for c in cars], t, 3)
         assert _row(race, "A", t)["early_exit"]["conn"] is None, "no car is taken for the early one by guess"
-        assert race.override_change("A", "x1", t)
+        assert race.override_change("A", "x2", t)
         t = _drive(race, cars, [40 if c.conn == "x2" else 50 for c in cars], t, 5)
         row = _row(race, "A", t)
-        assert row["conn"] == "x1" and row["distance_m"] is not None and row["early_exit"] is None \
-            and (row["lobby"], row["pit_stops"]) == (1, 0), \
-            f"Change now in Corrections picks the sender, no driver change guessed: {row}"
-    for conns, why in ((("x1", "a2"), "the early car known by its sender, another car of its name is no early car"),
-                       (("a1", "x2"), "the old car known by its sender, the other car of the name is the early one")):
+        assert row["conn"] == "x2" and row["distance_m"] is not None and row["early_exit"] is None \
+            and (row["lobby"], row["pit_stops"]) == (2, 1), \
+            f"Change now in Corrections picks the early car: the driver change: {row}"
+    for conns, active, why in ((("x1", "a2"), None, "the early car known by its sender, the other car of its name "
+                                                     "is no early car but not known as the old one either"),
+                               (("a1", "x2"), "a1", "the old car known by its sender, the other car of the name is the early one")):
         race, _cars, t = _pair(marks, conns, ("Lea", "Lea"), False)
         row = _row(race, "A", t)
-        assert row["conn"] == conns[0] and row["distance_m"] is not None and row["early_exit"]["conn"] == conns[1], \
-            f"{why}: {row}"
+        assert race._entries["A"].active == active and row["early_exit"]["conn"] == conns[1], f"{why}: {row}"
     race = rd.Race(TRACE, formation=False, multi_lobby=True)
     race.restore_early(marks)
     cars = [Car(race, "A", "a1", 3 * L - 15, "Max"), Car(race, "A", "x2", L - 15, "Lea"),
@@ -7961,13 +7977,101 @@ def t_an_early_car_is_known_by_its_connection_before_its_name():
     row = _row(race, "A", t)
     assert row["driver"] == "Max" and row["early_exit"]["conn"] == "a2", f"a live rename keeps it waiting: {row}"
 
+def t_change_now_on_a_marked_team_is_the_driver_change_unless_it_picks_the_old_car():
+    marks = {"A": {"conn": "a2", "old": "a1", "driver": "Lea", "old_driver": "Lea"}}
+    for early_first in (True, False):
+        race, cars, t = _pair(marks, ("x1", "x2"), ("Lea", "Lea"), early_first)
+        assert race._entries["A"].active is None
+        assert race.override_change("A", "x2", t)
+        t = _drive(race, cars, [40 if c.conn == "x2" else 50 for c in cars], t, 5)
+        row = _row(race, "A", t)
+        assert row["conn"] == "x2" and row["early_exit"] is None and (row["lobby"], row["pit_stops"]) == (2, 1), \
+            f"a waiting team: a pick other than the old car is the driver change, early_first={early_first}: {row}"
+    race = rd.Race(TRACE, formation=False, multi_lobby=True)
+    race.restore_early(marks)
+    cars = [Car(race, "A", "a1", 3 * L - 15, "Lea"), Car(race, "A", "x2", 3 * L - 60, "Lea"),
+            Car(race, "A", "x3", 3 * L - 80, "Lea"), Car(race, "B", "y1", 3 * L - 10, "Ann")]
+    t = _drive(race, cars, [50, 50, 50, 50], 0.0, 4)
+    old, x2 = cars[0], cars[1]
+    assert x2.lap() > rd.MAX_CHANGE_LAP and x2.lap() >= old.lap() and _row(race, "A", t)["conn"] == "a1"
+    assert race.override_change("A", "x2", t)
+    t = _drive(race, cars, [50, 50, 50, 50], t, 3)
+    row = _row(race, "A", t)
+    assert row["conn"] == "x2" and row["early_exit"] is None and (row["lobby"], row["pit_stops"]) == (2, 1), \
+        f"a counting team: a pick other than the old car is the driver change, whatever its lap: {row}"
+    named = {"A": dict(marks["A"], old_driver="Max")}
+    for marks_, conns, names, why in ((marks, ("a1", "x2"), ("Lea", "Lea"), "the old car known by its sender"),
+                                      (named, ("x1", "x2"), ("Max", "Lea"), "the old car known by its name")):
+        race, cars, t = _pair(marks_, conns, names, False)
+        d = _row(race, "A", t)["distance_m"]
+        assert race.override_change("A", conns[0], t)
+        t = _drive(race, cars, [40 if c.conn == "x2" else 50 for c in cars], t, 5)
+        row = _row(race, "A", t)
+        assert row["conn"] == conns[0] and row["early_exit"] is None and (row["lobby"], row["pit_stops"]) == (1, 0) \
+            and row["distance_m"] > d + 200, f"{why} after a restart: picking it keeps the old car: {row}"
+    race, cars, t, _exit_t, _d = _hiccup()
+    assert race.override_change("A", "a1", t)
+    t = _drive(race, cars, _speeds(cars), t, 3)
+    row = _row(race, "A", t)
+    assert row["driver"] == "Max" and row["early_exit"] is None and (row["lobby"], row["pit_stops"]) == (1, 0), \
+        f"picking the counting old car is Keep old car: {row}"
+
+
+def t_while_a_mark_is_open_only_the_old_car_counts():
+    bare = {"A": {"conn": "a2", "old": "a1", "driver": "Lea"}}
+    named = {"A": dict(bare["A"], old_driver="Max")}
+    shared = {"A": dict(bare["A"], old_driver="Lea")}
+    for early_first in (True, False):
+        for marks, conns, names, active, why in (
+                (bare, ("x1", "x2"), ("Max", "Lea R."), None, "no sender known and no old name: the team waits"),
+                (named, ("x1", "x2"), ("Max", "Lea R."), "x1", "the old car by its name, the renamed sender waits"),
+                (named, ("a1", "x2"), ("Kim", "Lea R."), "a1", "the old car by its sender"),
+                (shared, ("x1", "x2"), ("Lea", "Lea"), None, "old and early driver share a name: no first sample decides"),
+                (shared, ("x1", "a2"), ("Lea", "Lea"), "x1", "the early car by its sender, the other of the name is the old one")):
+            race, cars, t = _pair(marks, conns, names, early_first)
+            row = _row(race, "A", t)
+            assert race._entries["A"].active == active and (row["distance_m"] is None) == (active is None) \
+                and row["early_exit"] is not None, f"{why}, early_first={early_first}: {row}"
+    race, cars, t = _pair(named, ("x1", "x2"), ("Max", "Lea R."), False)
+    cars[0].name = "Max B."
+    cars.append(Car(race, "A", "x3", 0, "Max"))
+    cars[-1].along = cars[0].along - 20
+    t = _drive(race, cars, [50, 50, 40, 50], t, 3)
+    assert cars[-1].lap() > rd.MAX_CHANGE_LAP and cars[-1].lap() >= cars[0].lap()
+    assert race.override_change("A", "x3", t) and (_row(race, "A", t)["lobby"], _row(race, "A", t)["pit_stops"]) == (2, 1), \
+        "once the old car counts, only it is the old car, whatever names change"
+    race, cars, t, _exit_t, _d = _hiccup()
+    old, b, new = cars
+    kim = Car(race, "A", "a3", 0, "Kim")
+    kim.along = old.along
+    t = _drive(race, [old, b, new, kim], [50, 50, 40, 50], t, 2)
+    t = _drive(race, [b, new, kim], [50, 40, 50], t, rd.NO_DATA_S + 5)
+    row = _row(race, "A", t)
+    assert row["driver"] == "Max" and row["early_exit"]["conn"] == "a2", \
+        f"a third sender of the team does not take a quiet old car over while the mark is open: {row}"
+
+
+def t_a_name_only_mark_from_an_older_relay_is_kept():
+    for early_first in (True, False):
+        race, _cars, t = _pair({"A": "Lea"}, ("x1", "x2"), ("Max", "Lea"), early_first)
+        row = _row(race, "A", t)
+        assert row["conn"] == "x1" and row["early_exit"] == {"conn": "x2", "driver": "Lea", "anchors": ["now"]}, \
+            f"early_first={early_first}: the early driver waits, the one other sender counts: {row}"
+        assert race.early_marks() == {"A": {"conn": None, "old": None, "driver": "Lea", "old_driver": None}}
+    race, cars, t = _pair({"A": "Lea"}, ("x1", "x2"), ("Max", "Kim"), False)
+    assert race._entries["A"].active is None, "no sender of the early driver's name: the team waits"
+    cars.append(Car(race, "A", "x3", 2 * L - 30, "Lea"))
+    t = _drive(race, cars, [50, 50, 50, 40], t, 3)
+    assert race._entries["A"].active is None, "two senders of other names: the team waits"
+
+
 def t_a_restored_early_box_exit_ends_like_a_live_one():
     for end in ("dismiss", "red_flag", "retire"):
         race = rd.Race(TRACE, formation=False, multi_lobby=True)
         race.restore_early({"A": {"conn": "a2", "old": "a1", "driver": "Lea"}})
         b = Car(race, "B", "y1", 3 * L - 10, "Ann")
         t = _drive(race, [b], [50], 0.0, 5)
-        assert race.early_marks() == {"A": {"conn": "a2", "old": "a1", "driver": "Lea"}}, \
+        assert race.early_marks() == {"A": {"conn": "a2", "old": "a1", "driver": "Lea", "old_driver": None}}, \
             "kept before the team sends again"
         if end == "dismiss":
             assert race.dismiss_early("A")
@@ -7979,7 +8083,8 @@ def t_a_restored_early_box_exit_ends_like_a_live_one():
         lea = Car(race, "A", "x2", 2 * L - 15, "Lea")
         _drive(race, [b, lea], [50, 40], t, 2)
         assert race._entries["A"].early is None, f"{end}: nothing left to restore"
-    for bad in (None, ["A"], {"A": 3}, {"A": "Lea"}, {"": {"conn": "a2", "driver": "Lea"}},
+    for bad in (None, ["A"], {"A": 3}, {"A": ""}, {"": {"conn": "a2", "driver": "Lea"}},
+                {"A": {"conn": "a2", "driver": "Lea", "old_driver": 3}},
                 {"A": {"conn": "a2", "driver": ""}}, {"A": {"conn": 2, "driver": "Lea"}},
                 {"A": {"conn": "a2", "old": [], "driver": "Lea"}}):
         race = rd.Race(TRACE, formation=False, multi_lobby=True)
