@@ -3483,16 +3483,44 @@ def t_a_red_first_lap_is_marked_invalid():
     assert [x.get("valid") for x in race.take_laps(t)] == [False], "GT7 has no best lap after a red first lap"
 
 
-def t_a_timed_lap_waits_for_its_verdict_until_the_window_ends():
+def t_a_timed_lap_waits_for_its_verdict_on_the_senders_own_samples():
     race = rd.Race(TRACE, formation=False)
     a = Car(race, "A", "a", L - 15)
     t = _start(race, a)
     a.best_late = 10 ** 6                                   # GT7 never confirms the best lap
     t = _drive(race, [a], [50], t, L / 50 + 1)
     assert race.take_laps(t) == [], "a lap waits while GT7 may still take it as best lap"
-    laps = race.take_laps(t + rd.LAP_TIME_WAIT_S + 3)
-    assert len(laps) == 1 and laps[0].get("valid") is None, laps
+    assert race.take_laps(t + 9) == [], "a quiet sender has not closed the lap's window on its own samples"
+    t = _drive(race, [a], [50], t + 9, 0.5)
+    laps = race.take_laps(t)
+    assert [x.get("valid") for x in laps] == [False], f"the late sample still gives the verdict: {laps}"
     assert race.take_laps() == [], "each lap is handed out once"
+
+
+def t_a_slower_lap_leaves_as_soon_as_its_window_closed():
+    race = rd.Race(TRACE, formation=False)
+    a = Car(race, "A", "a", L - 15)
+    t = _start(race, a)
+    t, _times, _seen = _laps(race, a, [50, 45], t)
+    assert [x.get("valid") for x in race.take_laps(t)] == [True], "the first lap is GT7's best, the second waits"
+    line = t - 1
+    t = _drive(race, [a], [45], t, rd.LAP_TIME_WAIT_S + 1)
+    laps = race.take_laps(t)
+    assert t - line < rd.LAP_HOLD_MAX_S and len(laps) == 1 and "valid" not in laps[0], \
+        f"the slower lap's window closed on the car's samples, no need to wait for the bound: {laps}"
+
+
+def t_a_held_lap_is_released_after_the_hard_bound():
+    race = rd.Race(TRACE, formation=False)
+    a = Car(race, "A", "a", L - 15)
+    t = _start(race, a)
+    a.best_late = 10 ** 6
+    t = _drive(race, [a], [50], t, L / 50 + 1)
+    line = t - 1
+    assert race.take_laps(line + rd.LAP_HOLD_MAX_S - 0.5) == [], "held below the bound"
+    laps = race.take_laps(line + rd.LAP_HOLD_MAX_S + 0.5)
+    assert len(laps) == 1 and "valid" not in laps[0], f"a sender that never comes back loses only the verdict: {laps}"
+    assert set(laps[0]) == {"entry", "driver", "ms", "lap", "t"}, laps[0]
 
 
 def t_a_lap_time_that_disagrees_with_the_relays_clock_is_ignored():

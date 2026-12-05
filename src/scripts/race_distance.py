@@ -178,6 +178,7 @@ CROSSING_GAP_S = 1.0        # a counter step after a longer silence is no crossi
 AREA_MARGIN_M = 300.0
 CAR_FORGET_S = 120.0        # a quiet connection that no entry follows is dropped
 LAP_TIME_TOLERANCE = (1.0, 0.03)   # GT7's lap time vs the relay's: 1 s or 3 %, the larger
+LAP_HOLD_MAX_S = 15.0       # a timed lap waits at most this long for GT7's verdict
 LAP_TIME_WAIT_S = 6.0       # GT7 reports a lap's time shortly after the line
 MAX_TIMED_LAPS = 2000       # timed laps kept for the recording between two drains
 PRUNE_EVERY_S = 10.0
@@ -1292,15 +1293,15 @@ class Race:
         """The timed laps not handed out yet: {entry, driver, ms, lap, t, valid?}, `t` the
         race clock at the line. `valid` is True once GT7 took the lap as best lap, False
         when GT7 kept a slower best lap or none, absent for a slower lap. A lap waits for
-        that verdict until LAP_TIME_WAIT_S after its line has passed at `now`; without
-        `now` every lap is handed out."""
+        that verdict until the car's own samples closed its window, at most LAP_HOLD_MAX_S
+        after its line at `now`; without `now` every lap is handed out."""
         laps, keep = [], []
         for lap in self._lap_times:
-            ready = now is None or "valid" in lap or now - lap["t"] > LAP_TIME_WAIT_S + 1
+            ready = now is None or "valid" in lap or lap.get("_closed") or now - lap["t"] > LAP_HOLD_MAX_S
             (laps if ready else keep).append(lap)
         self._lap_times.clear()
         self._lap_times.extend(keep)
-        return [dict(lap) for lap in laps]
+        return [{k: v for k, v in lap.items() if k != "_closed"} for lap in laps]
 
     def take_used_rejoins(self):
         """The entries whose rejoin mark was consumed since the last call."""
@@ -2268,6 +2269,7 @@ class Race:
         a slower best lap or has none."""
         if car.pending is None or len(car.pending) < 4 or "valid" in car.pending[3]:
             return
+        car.pending[3]["_closed"] = True
         if type(best_ms) is int and (best_ms <= 0 or car.pending[3]["ms"] < best_ms):
             car.pending[3]["valid"] = False
 
