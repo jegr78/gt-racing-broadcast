@@ -1775,6 +1775,9 @@ def t_race_control_times_an_entry_whose_driver_never_sent_in_qualifying():
         st, text, _h = _req(port, f"/console/race-control/drivers/race/quali-lap?t={rc}",
                             _json.dumps({"entry": "Invented Team", "ms": 91000}).encode(), hdr)
         assert st == 400 and "unknown entry" in text, "only roster entries get a lap"
+        st, text, _h = _req(port, f"/console/race-control/drivers/race/dc?t={rc}",
+                            _json.dumps({"entry": "Invented Team"}).encode(), hdr)
+        assert st == 400 and "unknown entry" in text, "only roster entries get a DC"
         st, text, _h = _req(port, f"/console/race-control/drivers/race/quali-lap?t={rc}",
                             _json.dumps({"entry": ENTRIES[0], "ms": "1:30"}).encode(), hdr)
         assert st == 400 and "milliseconds" in text, (st, text)

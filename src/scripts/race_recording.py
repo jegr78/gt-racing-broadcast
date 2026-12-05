@@ -562,7 +562,8 @@ class Recorder:
                 if ev["state"] == "confirmed":
                     raise ValueError("that car's DC is already confirmed")
                 prev = {k: ev.get(k) for k in ("state", "last_packet", "decided_by", "decided_at")}
-                self._update(ev, {**fields, "prev": prev, "sending": False})
+                self._update(ev, {**fields, "prev": prev, "sending": False, "withdrawn_by": None,
+                                  "withdrawn_at": None})
                 return dict(ev)
             ev = {"id": self._next_id, "entry": entry, "driver": driver, "opened": now,
                   "returned": None, "dropout_s": None, **fields}

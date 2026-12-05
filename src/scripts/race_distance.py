@@ -1337,13 +1337,13 @@ class Race:
 
     def dc_estimate(self, entry, at, now):
         """Stop the estimate of the disconnected `entry` where it had the car at time `at`;
-        False without an estimate on."""
+        one still waiting for the car to go quiet stays off. False without an estimate."""
         self._advance(now)
         est = self._est.get(entry)
-        if est is None or not est["on"]:
+        if est is None:
             return False
         ref = self._entries.get(est["ref"])
-        if ref is not None and at < now:
+        if est["on"] and ref is not None and at < now:
             d = self._distance_at(ref, self._wall(self._racing(at) - est["seconds"]))
             mid = self._distance_at(ref, at)
             if d is not None and est["ahead"]:
@@ -2765,15 +2765,16 @@ class Race:
                 est = self._est[e.entry]
                 ref = by_entry.get(est["ref"]) or {}
                 lag = -est["lag"] if est["ahead"] else est["lag"]
-                # A disconnected car has no gap, like any quiet car.
-                row.update({k: None if ref.get(k) is None or est.get("dc") else ref[k] + lag for k in keys})
-        led = bool(ents) and self._estimated(ents[0])
+                row.update({k: None if ref.get(k) is None else ref[k] + lag for k in keys})
+        led = bool(ents) and self._estimated(ents[0]) and not self._est[ents[0].entry].get("dc")
         lead = self._shown(ents[0]) if ents else None
         # A lapped reference has no gap_s; its time gap places the leader then.
         lead_gap = next((rows[0][k] for k in keys if rows[0][k] is not None), None) if led else 0.0
         shift = {k: rows[0][k] if led and rows[0][k] is not None else lead_gap for k in keys}
         for i, (e, row) in enumerate(zip(ents, rows, strict=True)):
-            if self._estimated(e) or (led and self._timed(e, now)):
+            if self._estimated(e) and self._est[e.entry].get("dc"):
+                row.update({k: None for k in keys})     # a disconnected car has no gap, like any quiet car
+            elif self._estimated(e) or (led and self._timed(e, now)):
                 for k in keys:
                     row[k] = 0.0 if not i else None if row[k] is None or shift[k] is None \
                         else round(max(0.0, row[k] - shift[k]), 2)

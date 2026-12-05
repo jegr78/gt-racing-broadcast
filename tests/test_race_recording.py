@@ -735,6 +735,22 @@ def t_a_hand_dc_takes_over_the_open_suspicion_and_withdrawing_gives_it_back():
             h.close()
 
 
+def t_a_hand_dc_recorded_again_after_its_withdrawal_holds_and_withdraws_again():
+    with tempfile.TemporaryDirectory() as d:
+        h = _Rec(d)
+        try:
+            h.rec.observe(_st(rows=[_srow("7", quiet_s=6.0)]), {}, 1000.0)
+            sid = _events(h)[0]["id"]
+            h.rec.record_dc("rc", "7", "D7", 991.0)
+            h.rec.decide("rc", sid, "dismiss")
+            h.rec.record_dc("rc", "7", "D7", 992.0)
+            rec2 = h.reopen()
+            assert rec2.confirmed_silent() == {"7"}, f"a relay restart keeps the DC recorded again: {_events(h)}"
+            assert rec2.decide("rc", sid, "dismiss")["state"] == "suspected", "and it can be withdrawn again"
+        finally:
+            h.close()
+
+
 def t_a_hand_dc_on_a_confirmed_dc_is_refused():
     with tempfile.TemporaryDirectory() as d:
         h = _Rec(d)

@@ -1172,8 +1172,8 @@ The relay records the live race for Race Control to review after the fact.
   car. **Withdraw DC** in the event list undoes it like a dismiss: a suspicion it took
   over is open again, the estimate follows its reference again. The league result lists
   it as a disconnect recorded by Race Control, without the name. The DC survives a relay
-  restart; a stopped estimate does not, like every estimate, so the car then reads DC at
-  its own last distance.
+  restart; a stopped estimate does not, like every estimate, so the car then reads DC
+  without the estimated distance.
 - **Show standings** opens the frozen standings page for a moment: 5, 10, 15, 20 or 30
   seconds before the event's last packet (default 10). Its slider covers the whole
   recording, and it follows a recording that still runs. It opens through the console,

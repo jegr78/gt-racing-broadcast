@@ -3992,6 +3992,32 @@ def t_a_dc_stops_an_estimate_at_its_time_and_withdrawing_it_resumes_the_estimate
         f"withdrawing the DC restores the estimate: {rb} {rc}"
 
 
+def t_a_dc_keeps_an_estimate_waiting_for_the_quiet_from_taking_over():
+    race = rd.Race(TRACE, formation=False)
+    a, b = Car(race, "A", "a", L - 10), Car(race, "B", "b", L - 50)
+    t = _drive(race, [a, b], [40, 40], 0.0, 5)
+    race.estimate("B", "A", 2.0, t)
+    assert race.dc_estimate("B", t - 1.0, t) is True
+    own = _row(race, "B", t)["distance_m"]
+    t = _drive(race, [a], [40], t, rd.NO_DATA_S + 5)
+    rb = _row(race, "B", t)
+    assert rb["status"] == "no_data" and rb["distance_m"] == own, f"the DC car keeps its own last distance: {rb}"
+    race.thaw_dc("B")
+    assert _row(race, "B", t)["status"] == "est", "withdrawing the DC lets the estimate take over"
+
+
+def t_a_disconnected_leader_on_an_estimate_leaves_the_fields_gaps_alone():
+    race, _cars, t = _quiet_c()
+    race.clear_estimate("C")
+    race.estimate("C", "A", 2.0, t, ahead=True)
+    assert race.standings(t)["entries"][0]["entry"] == "C", "C leads on its estimate"
+    race.dc_estimate("C", t, t)
+    rows = {r["entry"]: r for r in race.standings(t)["entries"]}
+    assert rows["C"]["gap_s"] is None, rows["C"]
+    assert rows["A"]["gap_s"] == 0.0 and rows["B"]["gap_s"] is not None and rows["D"]["gap_s"] is not None, \
+        f"the field keeps its gaps behind a disconnected leader: {rows}"
+
+
 def t_a_dc_estimate_outlives_its_reference_retiring_and_ends_when_the_car_returns():
     race, (a, b, c, d), t = _quiet_c()
     assert race.dc_estimate("A", t, t) is False, "a car without an estimate has none to stop"

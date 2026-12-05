@@ -1586,6 +1586,15 @@ def t_a_hand_dc_car_rejoins_like_any_dc_car():
         f"its data back ends the DC and the estimate: {b} {ev}"
 
 
+def t_a_hand_dc_needs_the_recording():
+    svc, wall, _d = _recording_service(enabled=lambda: False)
+    try:
+        svc.hand_dc("rc", "A", 0)
+    except RuntimeError:
+        return
+    raise AssertionError("without a recording no hand DC is kept")
+
+
 def t_a_hand_dc_validates_and_survives_a_relay_restart():
     svc, wall, d = _recording_service()
     _estimated_b(svc, wall)
@@ -1605,7 +1614,8 @@ def t_a_hand_dc_validates_and_survives_a_relay_restart():
                        context=lambda: {"roster": ROSTER, "mode": "race"})
     again.open_recording()
     _two_cars(again, wall, wall[0] + 2, quiet_b=True)
-    assert _row_of(again.standings()["entries"], "B")["status"] == "dc", "a relay restart keeps the hand DC"
+    b = _row_of(again.standings()["entries"], "B")
+    assert b["status"] == "dc" and b["distance_m"] is None, f"a relay restart keeps the hand DC, not the stopped estimate: {b}"
 
 
 def t_an_estimate_ahead_places_the_quiet_car_in_front_and_is_audited():
