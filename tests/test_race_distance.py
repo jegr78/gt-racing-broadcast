@@ -8149,20 +8149,37 @@ def t_no_car_books_a_driver_change_by_itself_while_a_mark_is_open():
     row = _row(race, "A", t)
     assert a3.lap() <= rd.MAX_CHANGE_LAP and row["conn"] == "a1" and (row["lobby"], row["pit_stops"]) == (1, 0) \
         and row["early_exit"]["conn"] == "a2", f"a sender of the old name from another spot leaving a box waits: {row}"
-    race, cars, t, _exit_t, _d = _hiccup()
-    t, _stop_t, _stop_d = _stand_old(race, cars, t)
-    old, b, new = cars
-    _new_lobby(old, L - 15)
-    t = _drive(race, cars, [None, 50, 40], t, 3)
-    old.box = False
-    t = _drive(race, cars, [40, 50, 40], t, 5)
-    row = _row(race, "A", t)
-    assert old.lap() <= rd.MAX_CHANGE_LAP and (row["lobby"], row["pit_stops"]) == (1, 0) \
-        and row["early_exit"]["conn"] == "a2", f"nor does the old driver staying on into the next lobby: {row}"
-    assert race.override_change("A", "a1", t)
-    row = _row(race, "A", t)
-    assert row["early_exit"] is None and (row["lobby"], row["pit_stops"]) == (2, 1), \
-        f"Race Control keeps the old car, which moved on to the next lobby: {row}"
+    for lobby in (1, 2):
+        for button in ("change", "keep"):
+            for wait in (5, 120):
+                race, cars, t, _exit_t, _d = _hiccup()
+                if lobby == 2:
+                    race.restore_lobbies({"A": 2, "B": 2})
+                    race._entries["A"].ends[2] = 0.0
+                t, _stop_t, _stop_d = _stand_old(race, cars, t)
+                old, b, new = cars
+                held = _row(race, "A", t)["distance_m"]
+                _new_lobby(old, L - 15)
+                t = _drive(race, cars, [None, 50, 40], t, 3)
+                old.box = False
+                t = _drive(race, cars, [40, 50, 40], t, wait)
+                row = _row(race, "A", t)
+                why = f"lobby {lobby}, {button} {wait} s after the old driver stayed on"
+                assert (row["lobby"], row["pit_stops"]) == (lobby, 0) and row["early_exit"]["conn"] == "a2" \
+                    and row["distance_m"] == held, f"{why}: no change booked, the team held at its stand: {row} {held}"
+                assert race.override_change("A", "a1", t) if button == "change" else race.dismiss_early("A")
+                t = _drive(race, cars, [40, 50, 40], t, 10)
+                row = _row(race, "A", t)
+                assert row["early_exit"] is None and (row["lobby"], row["pit_stops"]) == (lobby + 1, 1) \
+                    and 300 < row["distance_m"] - held < 500 and not race._entries["A"].relobby, \
+                    f"{why}: Race Control books the stay-on from the stand, the car counts on: {row} {held}"
+                t = _drive(race, cars, [40, 50, 40], t, 20)
+                old.box = True
+                t = _drive(race, cars, [None, 50, 40], t, 6)
+                old.box = False
+                t = _drive(race, cars, [40, 50, 40], t, 5)
+                row = _row(race, "A", t)
+                assert (row["lobby"], row["pit_stops"]) == (lobby + 1, 2), f"{why}: a later stop is a pit stop: {row}"
 
 
 def t_a_marked_team_changes_by_no_box_exit_rejoin_or_stand():

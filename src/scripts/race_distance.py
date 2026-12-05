@@ -1550,11 +1550,16 @@ class Race:
         return new
 
     def dismiss_early(self, entry):
-        """Race Control keeps the team on its old car; False when it has no early box exit."""
+        """Race Control keeps the team on its old car; False when it has no early box exit.
+        An old driver who stayed on into the next lobby meanwhile changes there now, like
+        `override_change` onto the old car."""
         ent = self._entries.get(entry)
         if ent is None or ent.early is None:
             return self._early_preset.pop(entry, None) is not None
         ent.early = None
+        car = self._cars.get(ent.active)
+        if ent.relobby and car is not None and car.t is not None:
+            self.override_change(entry, car.conn, car.t)
         return True
 
     def early_marks(self):
@@ -2098,7 +2103,7 @@ class Race:
             self._change(ent, car, t)
             if conn != ent.active or not active:
                 return
-        if not active or ent.finished_at is not None or ent.held:
+        if not active or ent.finished_at is not None or ent.held or (ent.relobby and ent.early is not None):
             return
         before, before_t = ent.distance, ent.ts[-1] if ent.ts else None
         if not car.counting and ent.resume:
@@ -2245,7 +2250,9 @@ class Race:
             if car.in_box and ent.change_anchor is None and ent.distance is not None:
                 ent.change_anchor, ent.change_stop = ent.distance, car.box_since
                 self._early_exit(ent, t)
-            elif car.left_box and ent.relobby and ent.early is None and car.lap <= MAX_CHANGE_LAP:
+            elif car.left_box and ent.relobby and ent.early is not None:
+                pass                               # it stays on: Race Control decides the mark
+            elif car.left_box and ent.relobby and car.lap <= MAX_CHANGE_LAP:
                 if self._start(ent, car, t, ent.change_anchor, car.lap, car.s, from_line=False):
                     self._changed(ent, t)
             elif car.left_box:
