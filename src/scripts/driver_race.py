@@ -654,7 +654,7 @@ _STORE_ERRORS = (OSError, sqlite3.Error)
 _RESULT_ROW = ("laps", "gap_s", "interval_s", "lapped", "status", "pit_stops", "last_lap_ms", "finished")
 
 
-RESULT_FROZEN = "the race ended under the red flag: its result is the frozen standings"
+RESULT_FROZEN = race_distance.RESULT_FROZEN
 RACE_UNDER_WAY = "a race is under way, a new event or the director's unlock opens Race start again"
 UNLOCK_TIMER = ("fresh", "keep")
 
@@ -1635,6 +1635,7 @@ class Service:
         top = self._recorded_crash()
         with self._lock:
             race = self._current()
+            self._unfrozen()
             if race.crash_state(0.0) is None and self._saved_crash_waits():
                 raise ValueError("the red flag of the relay restart waits for the track's line; "
                                  "press RED FLAG again once it is back")

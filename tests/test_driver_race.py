@@ -4032,6 +4032,25 @@ def t_a_plain_finish_under_the_red_flag_is_the_same_end_and_saved():
     assert again.standings()["state"] == "finished", "saved like the explicit end"
 
 
+
+def t_after_the_frozen_end_a_name_fix_reaches_the_result_and_a_red_flag_is_refused():
+    svc, wall, d, _cars = _crash()
+    path = os.path.join(d, "driver-race.json")
+    svc.end_red_flag("rc:Anna", 1)
+    svc.set_driver_name("rc:Anna", "A", "Max Fix", driver="Driver")
+    row = next(r for r in svc.standings()["entries"] if r["entry"] == "A")
+    assert row["driver"] == "Max Fix", row
+    assert next(r for r in svc.result_source()["entries"] if r["entry"] == "A")["driver"] == "Max Fix"
+    audit, saved = _audit(path), dr._read_json(dr._actions_path_for(path))["crash"]
+    assert _refusal(lambda: svc.red_flag("rc:Anna")) == dr.RESULT_FROZEN
+    assert _audit(path) == audit and dr._read_json(dr._actions_path_for(path))["crash"] == saved, \
+        "a refused red flag is neither audited nor saved"
+    again, _w, _d = _crash_service(d=d, offset=2000.0, wall=wall)
+    back = again.standings()
+    assert not back["red_flag"] and next(r for r in back["entries"] if r["entry"] == "A")["driver"] == "Max Fix", \
+        "a relay restart keeps the name fix and no red flag"
+
+
 if __name__ == "__main__":
     for name, fn in sorted(globals().items()):
         if name.startswith("t_") and callable(fn):

@@ -249,8 +249,22 @@ RESTART_MODES = ("keep", "neutralise")
 # The standings header a result ended under the red flag keeps; the rest is read live.
 RESULT_HEADER = ("line_length_m", "lobby", "lap", "lobby_lap", "classes", "class_lap", "class_counts",
                  "class_count", "class_lobby_lap")
-_RESULT_ROW_KEYS = {"entry", "status", "finished", "waiting", "distance_m", "laps", "gap_s", "interval_s",
-                    "gap_time_s", "interval_time_s", "lapped", "class", "class_pos"}
+_NUM, _INT, _STR, _BOOL = "num", "int", "str", "bool"
+# Each key of a standings row a saved result must carry, with its type; True: None allowed.
+_RESULT_ROW = {"entry": (_STR, False), "conn": (_STR, True), "driver": (_STR, False),
+               "driver_registered": (_STR, True), "distance_m": (_NUM, True), "laps": (_INT, False),
+               "gap_s": (_NUM, True), "interval_s": (_NUM, True), "gap_time_s": (_NUM, True),
+               "interval_time_s": (_NUM, True), "quiet_s": (_NUM, True), "in_box": (_BOOL, False),
+               "lapped": (_INT, False), "status": (_STR, False), "finished": (_BOOL, False),
+               "waiting": (_BOOL, False), "pit_stops": (_INT, False), "correction_m": (_NUM, False),
+               "last_lap_ms": (_NUM, True), "stint_laps": (_INT, False), "fuel_l": (_NUM, True),
+               "x": (_NUM, True), "z": (_NUM, True), "rejoin": (_BOOL, False), "lobby": (_INT, False),
+               "changing": (_BOOL, False), "change_stand": (_BOOL, False), "gt7_position": (_NUM, True),
+               "position_mismatch": (_BOOL, False), "class": (_STR, True), "class_pos": (_INT, True),
+               "class_gap_s": (_NUM, True), "class_interval_s": (_NUM, True), "class_lapped": (_INT, True),
+               "class_gap_time_s": (_NUM, True), "class_interval_time_s": (_NUM, True)}
+_RESULT_CLASS_MAPS = ("class_lap", "class_counts", "class_count", "class_lobby_lap")
+RESULT_FROZEN = "the race ended under the red flag: its result is the frozen standings"
 MAX_RESULT_ROWS = 500
 
 
@@ -261,6 +275,33 @@ def _parse_crash(doc, offset):
         return _parse_crash_doc(doc, offset)
     except (TypeError, OverflowError) as exc:
         raise ValueError(f"malformed crash state: {exc}") from None
+
+
+def _typed(v, kind, none):
+    if v is None:
+        return none
+    if kind == _BOOL:
+        return isinstance(v, bool)
+    if isinstance(v, bool):
+        return False
+    if kind == _STR:
+        return isinstance(v, str)
+    if kind == _INT:
+        return type(v) is int
+    return isinstance(v, (int, float)) and math.isfinite(v)
+
+
+def _result_ok(rows, header):
+    """Whether a saved result carries every row key and header class the readers index,
+    each value of its type."""
+    if not all(isinstance(r, dict) and all(k in r and _typed(r[k], *t) for k, t in _RESULT_ROW.items())
+               and isinstance(r.get("estimate"), (dict, type(None))) for r in rows):
+        return False
+    classes = header.get("classes")
+    if not isinstance(classes, list) or not all(isinstance(c, str) for c in classes) \
+            or not isinstance(header.get("lap"), dict) or not _typed(header.get("lobby_lap"), _INT, True):
+        return False
+    return all(isinstance(header.get(m), dict) and all(c in header[m] for c in classes) for m in _RESULT_CLASS_MAPS)
 
 
 def _plain(v, depth=0):
@@ -370,12 +411,12 @@ def _parse_crash_doc(doc, offset):
         result = obj(result, "result")
         rows_ = result.get("rows")
         if not isinstance(rows_, list) or len(rows_) > MAX_RESULT_ROWS \
-                or not all(isinstance(r, dict) and _RESULT_ROW_KEYS <= set(r) and isinstance(r["entry"], str)
-                           for r in rows_) \
+                or not all(isinstance(r, dict) and isinstance(r.get("entry"), str) for r in rows_) \
                 or len({r["entry"] for r in rows_}) != len(rows_):
             bad("result rows")
         header = obj(result.get("header"), "result header")
-        if set(header) != set(RESULT_HEADER) or not _plain(rows_) or not _plain(header):
+        if set(header) != set(RESULT_HEADER) or not _plain(rows_) or not _plain(header) \
+                or not _result_ok(rows_, header):
             bad("result values")
         result = {"rows": rows_, "header": header, "ended": num(result.get("ended_wall"), "result end") - offset}
     return {"result": result, "crash": whole(doc.get("crash"), "crash"), "red_flags": whole(doc.get("red_flags"), "red flags"),
@@ -762,6 +803,8 @@ class Race:
         crash records them on its grid. Once the restart began, `crash` must be "new" (a
         new grid from the race as it is now) or "repeat" (every car back on the crash's
         grid), else CrashChoiceNeeded and nothing changes."""
+        if self._result is not None:
+            raise ValueError(RESULT_FROZEN)
         begun = self.restart_begun()
         if begun and crash not in ("new", "repeat"):
             raise CrashChoiceNeeded("the restart has begun: a new crash or the same restart again")
@@ -2520,9 +2563,16 @@ class Race:
 
     def _ended_view(self):
         res = self._result
+        rows = copy.deepcopy(res["rows"])
+        for row in rows:
+            # A name Race Control sets after the end reaches the result, as after a plain finish.
+            if row["driver_registered"]:
+                row["driver"] = self.display_name(row["entry"], row["driver_registered"])
+            elif (row["entry"], "") in self._names:
+                row["driver"] = self._names[(row["entry"], "")]
         return dict(copy.deepcopy(res["header"]), state=self._state(), red_flag=None,
                     restart_mode=self._restart_mode, restart=self._restart_view(), fastest=self.fastest,
-                    finish_due=False, entries=copy.deepcopy(res["rows"]))
+                    finish_due=False, entries=rows)
 
     def standings(self, now):
         if self._result is not None:

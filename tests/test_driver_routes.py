@@ -3617,6 +3617,8 @@ def t_both_desks_end_the_race_under_the_red_flag_with_their_identity():
         assert len(_audit_of(srv)) == len(audit) + 1, "the refused ends are not audited"
         st, body = post("/console" + route, "bob", crash=crash)
         assert (st, body.get("error")) == (400, "the race has finished"), (st, body)
+        st, body = post("/console/drivers/race/red-flag", "bob")
+        assert (st, body.get("error")) == (400, driver_race.RESULT_FROZEN), (st, body)
     finally:
         srv.shutdown()
 

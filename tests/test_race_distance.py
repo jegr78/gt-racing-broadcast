@@ -7045,9 +7045,18 @@ def t_a_broken_result_is_ignored():
         doc = copy.deepcopy(good)
         doc["result"].update(change)
         docs.append(doc)
-    doc = copy.deepcopy(good)
-    doc["result"]["rows"][0]["gap_s"] = float("nan")
-    docs.append(doc)
+    for row in ({"gap_s": float("nan")}, {"drop": "fuel_l"}, {"drop": "driver"},
+                {"laps": "3"}, {"finished": 1}, {"driver": 5}, {"x": "east"}):
+        doc = copy.deepcopy(good)
+        target = doc["result"]["rows"][0]
+        target.pop(row.pop("drop", None), None)
+        target.update(row)
+        docs.append(doc)
+    for key in ("class_lap", "class_count", "class_lobby_lap", "class_counts"):
+        doc = copy.deepcopy(good)
+        assert "GT4" in doc["result"]["header"][key], doc["result"]["header"]
+        del doc["result"]["header"][key]["GT4"]
+        docs.append(doc)
     for doc in docs:
         new = rd.Race(TRACE, formation=False)
         try:
@@ -7057,6 +7066,36 @@ def t_a_broken_result_is_ignored():
         else:
             raise AssertionError(f"a malformed result raises: {doc['result']}")
         assert not new.result_frozen and new._grid is None, "nothing changed"
+
+
+
+def t_a_driver_name_set_after_the_end_reaches_the_result():
+    race, _cars, now = _end_crash()
+    race.end_red_flag(now)
+    race.set_driver_name("A", "Driver", "Max Fix")
+    assert _row(race, "A", now)["driver"] == "Max Fix", "a name fix reaches the result as after a plain finish"
+    assert race._result["rows"][0]["driver_registered"] == "Driver", "the saved row keeps the registered name"
+    doc = json.loads(json.dumps(race.crash_state(1000.0)))
+    new = rd.Race(TRACE, formation=False)
+    new.set_driver_name("A", "Driver", "Max Fix")
+    new.restore_crash(doc, 2000.0)
+    assert _row(new, "A", now)["driver"] == "Max Fix", "also after a relay restart"
+    new.set_driver_name("A", "Driver", "")
+    assert _row(new, "A", now)["driver"] == "Driver", "a removed name shows the registered one again"
+
+
+def t_a_red_flag_after_the_frozen_end_is_refused():
+    race, _cars, now = _end_crash()
+    race.end_red_flag(now)
+    before, state = race.standings(now + 5), race.crash_state(0.0)
+    try:
+        race.red_flag(now + 5, "keep")
+    except ValueError as exc:
+        assert "ended under the red flag" in str(exc), exc
+    else:
+        raise AssertionError("a red flag over the frozen result is refused")
+    assert race.standings(now + 5) == before and race.crash_state(0.0) == state and race.crash == 1, \
+        "a refused red flag opens no crash"
 
 
 if __name__ == "__main__":
