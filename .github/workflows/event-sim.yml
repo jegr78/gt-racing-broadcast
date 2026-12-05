@@ -24,6 +24,7 @@ on:
           - relay-crash
           - red-flag
           - red-flag-next
+          - red-flag-end
           - probe-stage2
           - sender
           - obs-check
