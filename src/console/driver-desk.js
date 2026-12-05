@@ -158,7 +158,7 @@
                       confirmed: ["Confirmed DC", "bad"], dismissed: ["Dismissed", ""],
                       red_flag: ["Red flag", "bad"]};
   var OFFSETS = [5, 10, 15, 20, 30];
-  var ANCHORS = [["now", "from now"], ["stop", "from the old car's box stop"], ["exit", "from the next car's box exit"]];
+  var ANCHORS = [["exit", "from the next car's box exit"], ["stop", "from the old car's box stop"], ["now", "from now"]];
   var SOUND_KEY = "racecast.desk.dcSound";
   function loadSound() { try { return localStorage.getItem(SOUND_KEY) === "1"; } catch (e) { return false; } }
   function saveSound(on) { try { localStorage.setItem(SOUND_KEY, on ? "1" : "0"); } catch (e) { /* private mode */ } }
@@ -376,7 +376,7 @@
   // The teams whose next car left its box before the old car stood: Race Control decides each.
   function earlyMarks(r) {
     return ((r && r.entries) || []).filter(function (e) { return e.early_exit; }).map(function (e) {
-      return {entry: e.entry, conn: e.early_exit.conn, driver: e.early_exit.driver};
+      return {entry: e.entry, conn: e.early_exit.conn, driver: e.early_exit.driver, anchors: e.early_exit.anchors || []};
     });
   }
   // A hand DC Race Control may still withdraw: confirmed, its car not back, its race not reset.
@@ -791,10 +791,7 @@
     }
     // A team's next car left its box before the old car stood: it waits until Race Control decides.
     var earlyList = el("div", {cls: "early"});
-    var earlyBox = el("div", {cls: "ask", role: "alert", hidden: ""}, [
-      el("strong", {text: "Driver change: decide each early box exit"}), earlyList,
-      el("div", {cls: "muted", text: "The team counts on its old car until you decide. Meanwhile place it with an " +
-        "estimate. Change now counts the next car from the point you pick; Keep old car dismisses the mark."})]);
+    var earlyBox = el("div", {cls: "ask", role: "alert", hidden: ""}, [earlyList]);
     var earlyKey = null;
     function renderEarly(r) {
       var marks = earlyMarks(r);
@@ -803,19 +800,26 @@
       if (key === earlyKey || earlyBox.contains(document.activeElement)) return;
       earlyKey = key;
       earlyList.replaceChildren.apply(earlyList, marks.map(function (m) {
+        var offered = ANCHORS.filter(function (a) { return m.anchors.indexOf(a[0]) >= 0; });
         var from = el("select", {"aria-label": "Count the change of " + m.entry},
-                      ANCHORS.map(function (a) { return opt(a[0], a[1], a[0] === "exit"); }));
+                      offered.map(function (a, i) { return opt(a[0], a[1], i === 0); }));
+        var change = button("Change now", "warn big", "early_change\u0000" + m.entry, function () {
+          leave();
+          act("/drivers/race/change", {entry: m.entry, conn: m.conn, anchor: from.value}, "Change applied: " + m.entry);
+        });
+        from.hidden = change.hidden = !offered.length;
         return el("div", {cls: "row"}, [
-          el("span", {cls: "grow", text: m.entry + ": " + fitName(m.driver, NAME_MAX) +
-            " left the box before its old car stood"}),
-          from,
-          button("Change now", "warn big", "early_change\u0000" + m.entry, function () {
-            act("/drivers/race/change", {entry: m.entry, conn: m.conn, anchor: from.value}, "Change applied: " + m.entry);
-          }),
+          el("strong", {cls: "grow", text: m.entry + ": " + fitName(m.driver, NAME_MAX) + " left the box early"}),
+          from, change,
           button("Keep old car", "big", "early_keep\u0000" + m.entry, function () {
+            leave();
             act("/drivers/race/early-exit-dismiss", {entry: m.entry}, "Early box exit dismissed: " + m.entry);
           })]);
       }));
+    }
+    // A decided row goes with the next refresh, which skips the box while it holds the focus.
+    function leave() {
+      if (earlyBox.contains(document.activeElement)) document.activeElement.blur();
     }
     var restart = el("select", {"aria-label": "Restart after the red flag"},
                      [opt("keep", "Restart: staggered release"), opt("neutralise", "Restart: release together")]);
@@ -1199,18 +1203,14 @@
     var estSet = button("Set estimate", "", null, async function () {
       var n = parseFloat(estSec.value);
       if (!isFinite(n) || n < 0) return say("Seconds as a number, 0 or more", true);
-      var d = await act("/drivers/race/estimate", estimateBody(estEntry.value, estRef.value, n, estSide.value),
-                        "Estimate set");
+      var entry = estEntry.value;
+      var d = await act("/drivers/race/estimate", estimateBody(entry, estRef.value, n, estSide.value), function (d) {
+        var row = ((d.race && d.race.entries) || []).filter(function (e) { return e.entry === entry; })[0];
+        return row && !row.estimate ? "Gap held as a correction: " + entry : "Estimate set";
+      });
       if (d) estSec.value = "";
     });
-    var estGap = button("Hold gap", "warn", "gap", async function () {
-      var n = parseFloat(estSec.value);
-      if (!isFinite(n) || n < 0) return say("Seconds as a number, 0 or more", true);
-      var d = await act("/drivers/race/gap", estimateBody(estEntry.value, estRef.value, n, estSide.value),
-                        "Gap held as a correction: " + estEntry.value);
-      if (d) estSec.value = "";
-    });
-    estGap.title = "For a car that still sends: the distance to this gap now becomes a fixed correction";
+    estSet.title = "A quiet car follows the reference until its data returns; a car that still sends gets this gap now as a correction";
     var estClear = button("Clear estimate", "", null, function () {
       act("/drivers/race/estimate", {entry: estEntry.value, clear: true}, "Estimate cleared");
     });
@@ -1271,13 +1271,11 @@
       act("/drivers/race/rejoin", {entry: rejoinEntry.value, on: false}, "Rejoin cleared");
     });
     var changeSel = el("select", {"aria-label": "Sender to make active"});
-    var changeFrom = el("select", {"aria-label": "Count the change"},
-                        ANCHORS.map(function (a) { return opt(a[0], a[1], a[0] === "now"); }));
     var changeBtn = button("Change now", "warn", "change", function () {
       var v = changeSel.value.split("\u0000");
-      act("/drivers/race/change", {entry: v[0], conn: v[1], anchor: changeFrom.value}, "Change applied");
+      act("/drivers/race/change", {entry: v[0], conn: v[1]}, "Change applied");
     });
-    multiRow.append(rejoinEntry, rejoinOn, rejoinOff, changeSel, changeFrom, changeBtn);
+    multiRow.append(rejoinEntry, rejoinOn, rejoinOff, changeSel, changeBtn);
 
     // -- GO countdowns (#1436): a window over the desk ----------------------------------
     var go = {rows: [], at: 0, open: false, min: false, auto: false, active: {}, left: {}, els: {}, race: null};
@@ -1658,9 +1656,7 @@
         el("h3", {text: "GO countdowns"}),
         el("div", {cls: "row"}, [goOpenBtn]),
         el("h3", {text: "Estimate"}),
-        el("div", {cls: "row"}, [estEntry, estSide, estRef, estSec, estSet, estGap, estClear]),
-        el("div", {cls: "muted", text: "Set estimate places a quiet car until its data returns. Hold gap puts a car " +
-          "that still sends at that gap now, as a distance correction."}),
+        el("div", {cls: "row"}, [estEntry, estSide, estRef, estSec, estSet, estClear]),
         estList,
         el("h3", {text: "Correction"}),
         el("div", {cls: "row"}, [corrEntry, corrM, corrPit, corrWhy, corrBtn]),
