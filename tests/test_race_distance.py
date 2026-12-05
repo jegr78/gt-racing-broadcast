@@ -8051,6 +8051,92 @@ def t_while_a_mark_is_open_only_the_old_car_counts():
         f"a third sender of the team does not take a quiet old car over while the mark is open: {row}"
 
 
+def _old_registers_anew(names=("Max",), early="Lea", quiet=True):
+    """A's old car Max runs on lap 5 when Lea's car leaves its box early; then Max's
+    sender goes quiet, unless not `quiet`, and Max sends again on new connections with
+    `names` from his spot."""
+    race = rd.Race(TRACE, formation=False, multi_lobby=True)
+    old, b = Car(race, "A", "a1", L - 15, "Max"), Car(race, "B", "b1", L - 10, "Ann")
+    t = _drive(race, [old, b], [50, 50], 0.0, 4 * L / 50 + 20)
+    new = Car(race, "A", "a2", L - 15, early)
+    new.box = True
+    t = _drive(race, [old, b, new], [50, 50, None], t, 3)
+    new.box = False
+    t = _drive(race, [old, b, new], [50, 50, 40], t, 5)
+    assert race._entries["A"].early is not None and old.lap() > rd.MAX_CHANGE_LAP
+    d = _row(race, "A", t)["distance_m"]
+    field = [b, new] if quiet else [old, b, new]
+    if quiet:
+        old.along += 50 * (rd.NO_DATA_S + 2)
+    t = _drive(race, field, [50] * len(field), t, rd.NO_DATA_S + 2)
+    again = []
+    for i, name in enumerate(names):
+        car = Car(race, "A", f"a{3 + i}", 0, name)
+        car.along = old.along - 10 * i
+        again.append(car)
+    t = _drive(race, field + again, [50] * len(field + again), t, 10)
+    return race, field + again, t, d
+
+
+def t_an_old_driver_registered_anew_takes_over_while_the_mark_is_open():
+    race, cars, t, d = _old_registers_anew()
+    row = _row(race, "A", t)
+    assert row["conn"] == "a3" and row["distance_m"] > d + 500 and row["early_exit"]["conn"] == "a2", \
+        f"the old driver's new sender takes over silently and the mark stays: {row}"
+    assert race.override_change("A", "a3", t)
+    t = _drive(race, cars, [50, 40, 50], t, 3)
+    row = _row(race, "A", t)
+    assert row["conn"] == "a3" and row["early_exit"] is None and (row["lobby"], row["pit_stops"]) == (1, 0), \
+        f"picking it is Keep old car: {row}"
+    race, cars, t, _exit_t, _d = _hiccup()
+    old, b, new = cars
+    t = _drive(race, [b, new], [50, 40], t, rd.NO_DATA_S + 2)
+    a3 = Car(race, "A", "a3", 0, "Max")
+    a3.along = old.along + 50 * (rd.NO_DATA_S + 2)
+    t = _drive(race, [b, new, a3], [50, 40, 50], t, 5)
+    row = _row(race, "A", t)
+    assert a3.lap() <= rd.MAX_CHANGE_LAP and row["conn"] == "a3" and row["early_exit"]["conn"] == "a2", \
+        f"on a fresh lobby counter too it takes over silently: the early car's counter runs no change: {row}"
+    assert race.override_change("A", "a3", t)
+    row = _row(race, "A", t)
+    assert row["conn"] == "a3" and row["early_exit"] is None and (row["lobby"], row["pit_stops"]) == (1, 0), \
+        f"on a fresh lobby counter too, picking the old driver's new sender is Keep old car: {row}"
+    race, _cars, t, _d = _old_registers_anew(early="Max")
+    row = _row(race, "A", t)
+    assert row["conn"] == "a3" and row["early_exit"]["conn"] == "a2", \
+        f"the early car known by its sender is never taken for the old driver of the same name: {row}"
+    race, cars, t, _exit_t, _d = _hiccup()
+    old, b, new = cars
+    t = _drive(race, [b, new], [50, 40], t, rd.NO_DATA_S + 2)
+    a3 = Car(race, "A", "a3", 0, "Max")
+    a3.along = 200
+    t = _drive(race, [b, new, a3], [50, 40, 50], t, 3)
+    assert a3.lap() <= rd.MAX_CHANGE_LAP and _row(race, "A", t)["conn"] == "a1" and race.override_change("A", "a3", t)
+    row = _row(race, "A", t)
+    assert row["conn"] == "a3" and row["early_exit"] is None and (row["lobby"], row["pit_stops"]) == (1, 0), \
+        f"one from another spot does not take over, and picking it is Keep old car: {row}"
+    race, cars, t, _d = _old_registers_anew(quiet=False)
+    assert race.override_change("A", "a3", t)
+    row = _row(race, "A", t)
+    assert (row["lobby"], row["pit_stops"]) == (2, 1), \
+        f"while the old car still sends, another sender of its name is no old car: {row}"
+    race = rd.Race(TRACE, formation=False, multi_lobby=True)
+    race.restore_early({"A": {"conn": "a2", "old": "a1", "driver": "Lea", "old_driver": "Lea"}})
+    old, b = Car(race, "A", "a1", L - 15, "Lea"), Car(race, "B", "b1", L - 10, "Ann")
+    t = _drive(race, [old, b], [50, 50], 0.0, 4 * L / 50 + 20)
+    old.along += 50 * (rd.NO_DATA_S + 2)
+    t = _drive(race, [b], [50], t, rd.NO_DATA_S + 2)
+    x3 = Car(race, "A", "x3", 0, "Lea")
+    x3.along = old.along
+    t = _drive(race, [b, x3], [50, 50], t, 10)
+    assert _row(race, "A", t)["conn"] == "a1", \
+        "old and early driver share a name and the early sender is unseen: a new sender of it waits"
+    race, _cars, t, d = _old_registers_anew(("Kim",))
+    row = _row(race, "A", t)
+    assert row["conn"] == "a1" and row["early_exit"]["conn"] == "a2", \
+        f"a new sender of another name still waits for Race Control: {row}"
+
+
 def t_a_name_only_mark_from_an_older_relay_is_kept():
     for early_first in (True, False):
         race, _cars, t = _pair({"A": "Lea"}, ("x1", "x2"), ("Max", "Lea"), early_first)

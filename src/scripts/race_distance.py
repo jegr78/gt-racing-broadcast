@@ -410,7 +410,7 @@ class _Entry:
         self.road = None           # its correction when a keep restart started it: the road then matches its race
         self.base_adjust = 0.0     # its correction when it last began counting
         self.cross_v = 0.0         # its speed at its last crossing
-        self.early = None          # {conn, exit, driver}: its next car left its box before the old car stood
+        self.early = None          # {conn, exit, driver, old, old_driver}: its next car left its box before the old car stood
 
     def restart(self):
         self.distance, self.ts, self.ds = None, [], []
@@ -476,7 +476,7 @@ class Race:
         self._crash_seen = None     # the crash state `take_crash_changed` last reported
         self._ended = None          # when the race ended under the red flag; its view stays held there
         self._new_early = []        # entries whose next car left its box early since the last report
-        self._early_preset = {}     # entry -> {conn, old, driver} of an early box exit kept over a relay restart
+        self._early_preset = {}     # entry -> {conn, old, driver, old_driver} of an early box exit kept over a relay restart
 
     # -- commands ------------------------------------------------------------------
     def set_roster(self, entries):
@@ -1584,19 +1584,23 @@ class Race:
 
     def _is_old(self, ent, car):
         """Whether `car` is the old car of the team's open mark: the active car, else the
-        old connection, else, while that is unseen, the one car carrying the old driver's
-        name. A name shared with the early driver tells only once the early connection
-        sends; a mark without the old name takes, once the early driver sends, the one
-        other car."""
+        old connection, else, while no car counts or the counting one was quiet at the
+        car's last sample, the one other car carrying the old driver's name that is not
+        the early car. A name shared with the early driver tells only once
+        the early connection sends; a mark without the old name takes, once the early
+        driver sends, the one other car."""
         e = ent.early
         if car.conn in (e["old"], ent.active):
             return True
-        if ent.active is not None:
+        if e["old_driver"] is not None and e["old_driver"] == e["driver"] and e["conn"] not in self._cars:
             return False
+        if ent.active is not None:
+            if car.t is None or e["old_driver"] is None or not self._quiet(ent, car.t):
+                return False
+            return [c for c in self._team(ent) if c.conn != ent.active and c.name == e["old_driver"]
+                    and not self._is_early(ent, c)] == [car]
         others = [c for c in self._team(ent) if c.conn != e["conn"]]
         if e["old_driver"] is not None:
-            if e["old_driver"] == e["driver"] and e["conn"] not in self._cars:
-                return False
             named = [c for c in others if c.name == e["old_driver"]]
         elif any(c.name == e["driver"] for c in others):
             named = [c for c in others if c.name != e["driver"]]
@@ -1677,7 +1681,7 @@ class Race:
                 self._lobbies_changed = True
             return True
         old = self._cars.get(ent.active)
-        change = ent.relobby or ent.held or marked or (conn != ent.active and car.lap is not None and (
+        change = ent.relobby or ent.held or marked or (not keep and conn != ent.active and car.lap is not None and (
             car.lap <= MAX_CHANGE_LAP or (old is not None and old.lap is not None and car.lap < old.lap)))
         base, since = ent.distance, None
         if anchor != "now":
@@ -2279,7 +2283,7 @@ class Race:
         if old is None or self._waits(ent, car) or not old.counting or old.t is None or t - old.t <= NO_DATA_S \
                 or ent.distance is None or lateral > BOX_LATERAL_M or old.lap is None or lap < old.lap \
                 or ent.finished_at is not None or self._short_of_flag(ent) or ent.held or ent.relobby or ent.waiting or self._out(ent) \
-                or self._red is not None or (lap <= MAX_CHANGE_LAP and self._changing(ent, t, skip=car.conn)):
+                or self._red is not None or (lap <= MAX_CHANGE_LAP and ent.early is None and self._changing(ent, t, skip=car.conn)):
             return
         d = self._raw(old, lap, s) + old.lap_off * self.length
         if not ent.distance - STEP_SLACK_M <= d <= ent.distance + MAX_SPEED_MPS * (t - old.t) + STEP_SLACK_M:
