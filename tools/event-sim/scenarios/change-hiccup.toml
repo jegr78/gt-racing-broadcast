@@ -41,8 +41,8 @@ id = "race_settings"
 at = "after:track"
 role = "producer"
 do = "race_settings"
-args = { formation = false, finish_mode = "laps", laps = 2 }
-expect = ["race.settings.lap_count == 2"]
+args = { formation = false, finish_mode = "laps", laps = 8 }
+expect = ["race.settings.lap_count == 8"]
 
 [[step]]
 id = "start_event"
