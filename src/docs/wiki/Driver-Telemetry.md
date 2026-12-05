@@ -1098,6 +1098,9 @@ then say "quota nearly used: viewers stay on Funnel". Only the next UTC day lift
   reference must send data. Set it
   again to change it, **Clear estimate** removes it, and the estimate ends by itself
   when the car sends data again; the car then continues from its real distance. An
+  estimate set on a car quiet for less than five seconds waits for it to go quiet and
+  ends once the car sends again within a second, logged as `estimate_end` with the
+  reason `car_sending`, so a later dropout never brings back the old gap.
   For a car whose last data is at most a second old, **Set estimate** holds the gap
   instead, and the desk says which of the two it did (`Gap held as a correction` or
   `Estimated`): the relay puts
@@ -1161,9 +1164,17 @@ decides one by itself:
   15 minutes, and a relay restart loses it: the mark itself is saved with the early
   car's and the old car's senders and survives the restart. The relay finds the early
   car again by its sender, or, when the driver registered anew, by its name while no
-  other car of the team but the old one carries that name. When the cars cannot be
-  told apart, the team waits with the mark open until Race Control picks the sender with
-  the plain **Change now** in Corrections. After a restart the box offers only **now**,
+  other car of the team but the old one carries that name. While the mark is open only
+  the old car counts: the relay knows it by its sender, or by the old driver's name
+  when one car of the team carries it. Every other sender of the team waits, whatever
+  its name. When the old car cannot be told apart, the team waits with the mark open
+  until Race Control picks the sender with the plain **Change now** in Corrections.
+  Picking any car but the old one is the driver change into the next lobby with one pit
+  stop; picking the old car keeps it, like **Keep old car**. When the old and the early
+  driver share a name and both registered anew, the relay cannot tell the two apart and
+  either pick counts as the driver change. A mark saved by an older relay holds only the
+  early driver's name: once that driver sends, the one other sender of the team counts
+  as the old car. After a restart the box offers only **now**,
   or the old car's box stop once it stood after the restart; the box exit is never
   offered there. When only the early car
   sends after the restart, Change now counts it in the team's next lobby from its own
