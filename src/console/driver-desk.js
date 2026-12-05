@@ -880,8 +880,10 @@
     stintSel.addEventListener("change", function () {
       if (!restartNow) return;
       var next = stintSel.value === "next";
+      var held = stintChoice(restartNow);
       act("/drivers/race/restart-stint", {next: next, crash: restartNow.crash},
-          next ? "Restart in the next stint: its drivers take over" : "Restart in the same stint");
+          next ? "Restart in the next stint: its drivers take over" : "Restart in the same stint")
+        .then(function (d) { if (!d && held) stintSel.value = held.value; });
     });
     var stintFixed = el("span", {cls: "muted"});
     var stintRow = el("div", {cls: "row", hidden: ""}, [stintSel, stintFixed]);
