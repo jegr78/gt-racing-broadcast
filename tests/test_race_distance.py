@@ -6994,6 +6994,7 @@ def t_ending_under_the_red_flag_is_refused_outside_the_flag_and_once_the_restart
     _end_refused(race, now, "no red flag", "after Restart released")
     race, cars, _t0, t = _held()
     t = _out(race, cars, t, 5, cars[0])
+    assert not race.standings(t)["restart"]["end_ok"], "the desks no longer offer it once a car left the box"
     _end_refused(race, t, "restart has begun", "a car left the restart box")
     race.red_flag(t, "keep", crash="repeat")
     assert race.standings(t)["restart"]["end_ok"], "the same restart again holds every car on its grid place"
