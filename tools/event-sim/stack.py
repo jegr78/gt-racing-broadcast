@@ -608,11 +608,15 @@ class Stack:
         return data.get("id") if isinstance(data, dict) and isinstance(data.get("id"), str) else None
 
     def probes(self):
-        return {"relay": probes.RelayProbe(self.urls["relay"]),
-                "race": probes.RaceProbe(self.urls["relay"]),
-                "sheet": probes.SheetProbe(self.sheet),
-                "webhook": probes.WebhookProbe(self.sink),
-                "obs": probes.ObsProbe(self.obs, self.stub, stream_stub.decode_identity)}
+        found = {"relay": probes.RelayProbe(self.urls["relay"]),
+                 "race": probes.RaceProbe(self.urls["relay"]),
+                 "sheet": probes.SheetProbe(self.sheet),
+                 "webhook": probes.WebhookProbe(self.sink),
+                 "obs": probes.ObsProbe(self.obs, self.stub, stream_stub.decode_identity)}
+        if self.ctc is not None:
+            found["ctc"] = probes.CtcProbe(self.ctc.url, self.ctc.key)
+            found["standin"] = probes.StandinProbe(self.ctc.discord, self.ctc.guild.get("channels", {}))
+        return found
 
     def log_files(self):
         """(name, path) of every service log: the captured output and the relay's own logs."""

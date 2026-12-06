@@ -2236,6 +2236,83 @@ def t_obs_probe_tells_whether_a_source_shows_in_a_scene():
 
 
 
+class _Ctc(http.server.BaseHTTPRequestHandler):
+    seen = []
+    messages = {"700": [{"id": "2", "content": "second", "channel_id": "700", "webhook_id": "5"},
+                        {"id": "1", "content": "first", "channel_id": "700"}]}
+
+    def _answer(self, code, data):
+        raw = json.dumps(data).encode()
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(raw)))
+        self.end_headers()
+        self.wfile.write(raw)
+
+    def do_GET(self):
+        _Ctc.seen.append((self.path, self.headers.get("Authorization")))
+        if self.path.startswith("/racecast/v1/result?"):
+            return self._answer(200, {"v": 1, "status": "stored", "message": "Stored in CTC Manager"})
+        if self.path == "/sim/log":
+            return self._answer(200, [
+                {"method": "POST", "path": "/api/v10/channels/700/messages", "query": "", "body": {}},
+                {"method": "GET", "path": "/api/v10/channels/700/messages", "query": "", "body": None},
+                {"method": "POST", "path": "/api/webhooks/5/tok", "query": "", "body": {}},
+                {"method": "POST", "path": "/api/v10/webhooks/5/tok", "query": "wait=true&thread_id=901", "body": {}},
+                {"method": "POST", "path": "/api/webhooks/6/tok", "query": "", "body": {}}])
+        if self.path.startswith("/api/v10/channels/700/messages"):
+            return self._answer(200, _Ctc.messages["700"])
+        return self._answer(404, {"v": 1, "error": "unknown path"})
+
+    def log_message(self, *a):
+        pass  # quiet test output
+
+
+def t_ctc_and_standin_are_roots_and_refuse_writes():
+    go = {"role": "rec", "do": "go"}
+    _scn([dict(go, expect=["ctc.result('match-1', 'r1').status == 'stored'", "ctc.event('match-1').title",
+                           "len(standin.messages('announcements')) == 2", "standin.log"])])
+    _refused([dict(go, expect=["ctc.post('/racecast/v1/result')"])], "ctc")
+    _refused([dict(go, soft=["standin.reset()"])], "standin")
+    _refused([dict(go, expect=["standin.offsite == []"])], "standin")
+    srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), _Ctc)
+    th = threading.Thread(target=srv.serve_forever)
+    th.start()
+    try:
+        _Ctc.seen = []
+        base = f"http://127.0.0.1:{srv.server_address[1]}"
+        names = {"ctc": probes.CtcProbe(base, "k-1"), "standin": probes.StandinProbe(base, {"announcements": "700"})}
+        assert expect.truth("ctc.result('match-1', 'r1').status == 'stored'", names)[0]
+        assert _Ctc.seen == [("/racecast/v1/result?ref=match-1&race=r1", "Bearer k-1")], _Ctc.seen
+        assert expect.raw(expect.evaluate(expect.compile_expr("standin.log"), names)) == [
+            {"method": "POST", "path": "/api/v10/channels/700/messages", "channel_id": "700"},
+            {"method": "POST", "path": "/api/webhooks/5/tok", "channel_id": "700"},
+            {"method": "POST", "path": "/api/v10/webhooks/5/tok", "channel_id": "901"},
+            {"method": "POST", "path": "/api/webhooks/6/tok", "channel_id": None}], \
+            "each write names its channel: by path, by the thread it targets, or by its webhook's messages"
+        assert expect.truth("pluck(standin.messages('announcements'), 'content') == ['first', 'second']", names)[0], \
+            "messages read oldest first"
+        try:
+            expect.truth("standin.messages('nowhere')", names)
+            raise AssertionError("an unknown channel name stays unresolved")
+        except expect.Unresolved:
+            pass
+        try:
+            expect.truth("ctc.event('missing').title", names)
+            raise AssertionError("a CTC 404 stays unresolved")
+        except expect.Unresolved:
+            pass
+    finally:
+        srv.shutdown()
+        srv.server_close()
+        th.join()
+
+
+def t_relay_reads_the_league_widget_values():
+    assert probes.relay_read("/league-widgets/data") == "/league-widgets/data"
+    _scn([{"role": "rec", "do": "go", "expect": ["relay.get('/league-widgets/data').v == 1"]}])
+
+
 def t_a_window_under_a_second_is_never_starved():
     h = {"seconds": 0.05, "unit_io_stall_s": 0.04, "host_io_stall_s": 0.04}
     assert engine.classify(h) == ("", ""), "a stalled page-in in a 50 ms window is no starved host"

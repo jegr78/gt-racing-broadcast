@@ -297,7 +297,8 @@ def _run(scn, out, work, headed=False, no_skips=False, trace="off", load=None, r
                                 track_trace=st.track_trace,
                                 discord_members=ctc_session.members if ctc_session else None,
                                 discord_guild=ctc_session.guild if ctc_session else None,
-                                ctc_login=("admin", ctc_session.password) if ctc_session else None)
+                                ctc_login=("admin", ctc_session.password) if ctc_session else None,
+                                keep_on_machine=ctc_session is not None)
         eng = engine.Engine(scn, ctx, st.probes(), registry=roles.default_registry(),
                             shots_dir=os.path.join(out, "shots"), final_checks=[st.log_checks],
                             no_skips=no_skips, traces_dir=os.path.join(out, "traces"),

@@ -1,8 +1,8 @@
 """CTC's admin, acting through CTC's own pages as a person does.
 
 `ctc_admin` opens `ctx.url("ctc")` in a browser context that logs in with the run's admin
-credentials (never typed into a page) and aborts every request that leaves loopback, counted
-as `blocked`. Each action fills CTC's labelled controls, submits and reads the result from the
+credentials (never typed into a page); like every page role it aborts requests that leave the
+machine. Each action fills CTC's labelled controls, submits and reads the result from the
 page it lands on. A CTC error page, a field error or an error flash fails the step with its text."""
 import re
 from urllib.parse import urlsplit
@@ -11,7 +11,6 @@ from roles import Role, StepError, Unavailable, builtin, ctc_selectors, register
 from roles.party import CONTROL_MS, Surface
 
 LINKS_SCRIPT = "(sel) => Array.from(document.querySelectorAll(sel)).map(a => a.getAttribute('href') || '')"
-LOOPBACK = ("127.0.0.1", "localhost")
 SUBMIT_MS = 30000             # a form that calls Discord, such as Create Discord Channel, answers in seconds
 COMMANDS = ("picks", "lineup", "stats")
 WEBHOOKS = {"announcements": ("hook_announcements", None), "race-results": ("hook_results", "results_channel"),
@@ -35,7 +34,6 @@ class CtcAdminRole(Surface):
 
     def open(self):
         super().open()
-        self.blocked = 0
         self.seasons, self.teams, self.phases, self.matchdays = {}, {}, {}, {}
 
     def do(self, action, args):
@@ -48,19 +46,6 @@ class CtcAdminRole(Surface):
     def context_options(self):
         user, password = self.ctx.ctc_login
         return {"http_credentials": {"username": user, "password": password}}
-
-    def prepare_context(self, context):
-        context.route("**/*", self._guard)
-
-    def _guard(self, route):
-        if urlsplit(route.request.url).hostname in LOOPBACK:
-            route.continue_()
-        else:
-            self.blocked += 1
-            route.abort()
-
-    def facts(self):
-        return {"blocked": self.blocked}
 
     # -- pages ----------------------------------------------------------------
     def _go(self, path):
