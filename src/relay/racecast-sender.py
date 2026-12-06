@@ -29,9 +29,10 @@ read from the packets on this device only; nothing of it goes to the relay.
   --dashboard-port  another port for the page
   --no-dashboard    serve no page
   --no-browser      do not open the page in the browser at start
-Without --url and --code the sender runs the dashboard alone, for practice.
+Without --url and --code the sender runs the dashboard alone, for practice; pasting the
+invite page's command under Settings, Event joins the event without a restart.
 
-The page's settings (network dashboard, speed unit, apps to send to) are saved in
+The page's settings (network dashboard, speed unit, apps to send to, the joined event) are saved in
 racecast-sender-settings.json in this user's config directory; a switch on the command line
 wins for its run. The terminal prints a few plain lines, --verbose every message; the page's
 Log shows them all.
@@ -56,6 +57,7 @@ import os
 import math
 import re
 import secrets
+import shlex
 import shutil
 import signal
 import socket
@@ -117,8 +119,14 @@ UNITS = ("metric", "imperial")
 SPEED_UNITS = ("kmh", "mph")
 TEMP_UNITS = ("c", "f")
 UNIT_SETS = {"metric": ("kmh", "c"), "imperial": ("mph", "f")}   # --units sets speed and temperature
-SETTING_KEYS = ("speed_unit", "temp_unit", "lan", "forward")
+SETTING_KEYS = ("speed_unit", "temp_unit", "lan", "forward", "event")
 RC_STATES = ("pending", "approved", "receiving", "quiet", "rejected", "disconnected", "dropped")
+RC_ENDED = {"rejected": "Race Control rejected your registration",
+            "disconnected": "Race Control disconnected your code",
+            "dropped": "your registration is no longer valid"}
+DRIVER_CODE = re.compile(r"D1:[A-Za-z0-9_\-]+\.[A-Za-z0-9_\-]+\Z")   # the shape the relay mints
+MAX_CODE = 1024
+EVENT_MAX_AGE_S = 36 * 3600     # the relay never keeps an invite longer
 SWAP_TRIES = 20           # Windows frees an exclusive port once the last connection on it closes
 ROUTE_PROBE = "192.0.2.1"   # TEST-NET-1: picks the default-route interface, never contacted
 NAME = re.compile(r"[A-Za-z0-9 _.\-]{1,32}\Z")   # the relay accepts these names only
@@ -1237,6 +1245,10 @@ DASHBOARD_HTML = r'''<!doctype html>
   .fwd-add{display:flex;gap:8px}
   #fwd-input{flex:1;min-width:0;min-height:44px;padding:0 12px;font:15px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
     color:var(--ink);background:#1b1f26;border:1px solid var(--edge);border-radius:8px;-webkit-user-select:text;user-select:text}
+  #event-input{display:block;width:100%;min-height:88px;padding:10px 12px;margin:8px 0;resize:vertical;box-sizing:border-box;
+    font:14px/1.4 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;color:var(--ink);background:#1b1f26;
+    border:1px solid var(--edge);border-radius:8px;-webkit-user-select:text;user-select:text;word-break:break-all}
+  #event-where{color:var(--ink)}
   .btn{min-height:44px;padding:0 18px;border-radius:8px;background:#2b323d;font-weight:700}
   .btn.small{min-height:36px;padding:0 12px;font-weight:600;color:var(--dim)}
   button:disabled,input:disabled{opacity:.45;cursor:default}
@@ -1404,6 +1416,17 @@ DASHBOARD_HTML = r'''<!doctype html>
           </div>
         </div>
       </div>
+      <div class="card" id="event-card" hidden>
+        <h3>Event</h3>
+        <div id="event-out">
+          <p>On race day the invite page shows your command. Paste it here and press Join: the sender then sends your telemetry to the broadcast, with no restart.</p>
+          <textarea id="event-input" rows="3" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Paste the command from the invite page" aria-label="Paste the command from the invite page"></textarea>
+          <button type="button" class="btn" id="event-join">Join</button>
+        </div>
+        <p id="event-where"></p>
+        <button type="button" class="btn" id="event-leave" hidden>Leave event</button>
+        <p class="note" id="event-note"></p>
+      </div>
       <div class="card">
         <h3>Send to another app</h3>
         <p>For SimHub, GT Race Engineer or a similar app: the sender passes every packet on to the address that app receives on. Enter the same port in that app.</p>
@@ -1527,6 +1550,18 @@ DASHBOARD_HTML = r'''<!doctype html>
     var on = !!(st.lan && st.lan.on);
     if (on === wanted) return true;
     return at >= deadline ? false : null;
+  }
+
+  // The settings' Event block: only on the device that runs a sender started for practice.
+  function eventBlock(local, ev, st) {
+    if (!local || !ev || typeof ev !== "object") return {hidden: true};
+    if (ev.joined) {
+      var entry = st && st.race_control && st.race_control.entry ? String(st.race_control.entry) : "";
+      return {hidden: false, joined: true,
+        text: "Sending to the event at " + String(ev.host) + (entry ? " for " + entry : "") + "."};
+    }
+    return {hidden: false, joined: false, text: ev.ended
+      ? "The broadcast ended your code: " + String(ev.ended) + ". Get a new command on the invite page and paste it here." : ""};
   }
 
   // The speed and temperature units the sender is set to, which win over this screen's last
@@ -1783,7 +1818,7 @@ DASHBOARD_HTML = r'''<!doctype html>
     return null;
   }
 
-  root.SenderPage = {bar: bar, heartbeat: heartbeat, units: units, scannable: scannable, switched: switched, switchDeadline: switchDeadline, qr: qr, UPLOAD_AMBER_S: UPLOAD_AMBER_S,
+  root.SenderPage = {bar: bar, eventBlock: eventBlock, heartbeat: heartbeat, units: units, scannable: scannable, switched: switched, switchDeadline: switchDeadline, qr: qr, UPLOAD_AMBER_S: UPLOAD_AMBER_S,
     UPLOAD_RED_S: UPLOAD_RED_S};
 })(window);
 </script>
@@ -2011,7 +2046,9 @@ DASHBOARD_HTML = r'''<!doctype html>
         if (u.speed && u.speed !== prefs.speed) setPref("speed", u.speed);
         if (u.temp && u.temp !== prefs.temp) setPref("temp", u.temp);
       }
-      if (tab === "settings") drawSettings();
+      var ev = settings && settings.event;
+      if (tab === "settings" && ev && !posting && (st.mode === "event") !== !!ev.joined) readSettings();
+      else if (tab === "settings") drawSettings();
     }, function () {
       status = null;
       drawBar();
@@ -2148,6 +2185,13 @@ DASHBOARD_HTML = r'''<!doctype html>
     if (!targets.length) list.appendChild(el("li", "fwd-none", local ? "No app yet." : "None."));
     $("fwd-add").hidden = !local;
     if (!local) note("units-note", "");
+    var ev = P.eventBlock(local, settings && settings.event, status);
+    $("event-card").hidden = ev.hidden;
+    if (!ev.hidden) {
+      $("event-out").hidden = ev.joined;
+      $("event-leave").hidden = !ev.joined;
+      $("event-where").textContent = ev.text;
+    }
   }
 
   function send(doc, noteId, retried) {
@@ -2248,6 +2292,22 @@ DASHBOARD_HTML = r'''<!doctype html>
     });
   }
   $("fwd-button").addEventListener("click", addTarget);
+  $("event-join").addEventListener("click", function () {
+    var input = $("event-input"), text = input.value.trim();
+    if (!text) {
+      note("event-note", "Paste the command from the invite page first.", "bad");
+      return;
+    }
+    $("event-join").disabled = true;
+    send({join: text}, "event-note").then(function (ok) {
+      $("event-join").disabled = false;
+      if (ok) input.value = "";
+      if (ok && settings && settings.note) note("event-note", String(settings.note), "wait");
+    });
+  });
+  $("event-leave").addEventListener("click", function () {
+    send({leave: true}, "event-note");
+  });
   $("fwd-input").addEventListener("keydown", function (e) {
     if (e.key === "Enter") addTarget();
   });
@@ -2545,7 +2605,7 @@ class Uploader:
     """Posts queued packets to the relay at the rate it asks for. Thread-safe."""
 
     def __init__(self, url, key=None, name=None, rate_hz=20.0, opener=None, say=_say,
-                 clock=time.monotonic, code=None, tell=_quiet):
+                 clock=time.monotonic, code=None, tell=_quiet, again="Start the sender again with the new code"):
         if code:
             self.url, self._auth = url, {"X-Driver-Code": code}
         else:
@@ -2554,6 +2614,7 @@ class Uploader:
         self.rate_hz = rate_hz
         self._open = opener or Connection()
         self._say, self._tell = say, tell
+        self._again = again                      # what the driver does once the relay ends the code
         self._clock = clock
         self._lock = threading.Lock()
         self._queue = collections.deque()        # (sequence, packet)
@@ -2622,8 +2683,7 @@ class Uploader:
                 self.refused = True
             if exc.code == 410:              # this code never works again
                 self.ended = _reason(exc)
-                self._failed(f"the relay answered 410 ({self.ended}). Start the sender again "
-                             "with the new code", repeat=True)
+                self._failed(f"the relay answered 410 ({self.ended}). {self._again}", repeat=True)
                 self._tell("Stopped by the broadcast: " + self.ended)
                 return None
             if exc.code == 423:              # the relay takes nothing before the approval
@@ -2768,6 +2828,61 @@ def status_url(ingest_url):
     return urllib.parse.urlunsplit(parts._replace(path=parts.path[:-len("ingest")] + "status", query=""))
 
 
+def event_problem(url, code):
+    """None for an ingest link and a driver code to join with, else what is wrong in one sentence."""
+    try:
+        parts = urllib.parse.urlsplit(url)
+        ingest = status_url(url)
+    except (TypeError, ValueError, AttributeError):
+        parts = ingest = None
+    try:
+        port = parts.port if parts is not None else None
+    except ValueError:
+        parts = None
+    if (ingest is None or parts is None or parts.scheme not in ("http", "https") or not parts.hostname
+            or "@" in parts.netloc or not (port is None or 1 <= port <= 65535)
+            or not url.isascii() or not url.isprintable() or " " in url):
+        return "The link in the command is not the event's link: copy the whole command from the invite page again"
+    if not isinstance(code, str) or len(code) > MAX_CODE or not DRIVER_CODE.match(code):
+        return "The code in the command is not complete: copy the whole command from the invite page again"
+    return None
+
+
+def parse_join(text):
+    """(url, code) from the sender command the invite page shows; ValueError with one plain sentence."""
+    try:
+        tokens = shlex.split(text)
+    except ValueError:
+        tokens = text.split()
+    found = {"--url": [], "--code": []}
+    for i, token in enumerate(tokens):
+        for flag in found:
+            if token == flag and i + 1 < len(tokens):
+                found[flag].append(tokens[i + 1])
+            elif token.startswith(flag + "="):
+                found[flag].append(token[len(flag) + 1:])
+    if len(found["--url"]) > 1 or len(found["--code"]) > 1:
+        raise ValueError("Paste one command from the invite page: this text holds more than one link or code")
+    url, code = ((found[f] or [""])[0].strip("\"'\u201c\u201d\u2018\u2019") for f in ("--url", "--code"))
+    if not url or not code:
+        raise ValueError("Paste the whole command from the invite page: it holds --url and --code")
+    problem = event_problem(url, code)
+    if problem:
+        raise ValueError(problem)
+    return url, code
+
+
+def names_console(text):
+    """True when a pasted command passes --console, which a join does not take over."""
+    return any(t == "--console" or t.startswith("--console=") for t in text.split())
+
+
+def event_expired(event, now):
+    """True for a saved event older than EVENT_MAX_AGE_S, without its time, or from the future."""
+    at = event.get("saved_at")
+    return at is None or not -3600 <= now - at <= EVENT_MAX_AGE_S
+
+
 class RaceControlPoll:
     """Where the driver's registration stands at Race Control, read from the relay as the invite
     page reads it: one of RC_STATES, or unknown while no answer says."""
@@ -2813,6 +2928,124 @@ class RaceControlPoll:
     def view(self):
         with self._lock:
             return {"state": self._state, "entry": self._entry, "since_s": int(self._clock() - self._since)}
+
+
+class EventSwitch:
+    """The uploader of a run started for practice: a NullUploader until the driver joins an event
+    from the dashboard, then that event's Uploader with its poster and Race Control poll. The Sender,
+    the DashboardFeed and the Dashboard hold this one object; `put` reads one reference, no lock."""
+
+    def __init__(self, say=_say, tell=_tell, uploader=Uploader, poll=RaceControlPoll, on_end=None):
+        self._say, self._tell = say, tell
+        self._make_up, self._make_poll = uploader, poll
+        self.on_end = on_end                 # called once an event the broadcast ended is left
+        self._lock = threading.Lock()
+        self._target = NullUploader()
+        self._extra = lambda: {}
+        self.poll, self._stop, self._host, self._ended, self._poster = None, None, None, None, None
+
+    def put(self, packet):
+        self._target.put(packet)
+
+    def queued(self):
+        return self._target.queued()
+
+    def view(self):
+        return self._target.view()
+
+    @property
+    def stats(self):
+        return self._target.stats
+
+    @property
+    def uploads(self):
+        return getattr(self._target, "uploads", True)
+
+    @property
+    def extra_stats(self):
+        return self._extra
+
+    @extra_stats.setter
+    def extra_stats(self, fn):
+        self._extra = self._target.extra_stats = fn
+
+    def event_view(self):
+        """The joined event for the settings page: never the code."""
+        with self._lock:
+            return {"joined": self._stop is not None, "host": self._host, "ended": self._ended}
+
+    def join(self, url, code):
+        """Send to this event from now on, in place of practice or an event joined before."""
+        up = self._make_up(url, code=code, say=self._say, tell=self._tell,
+                           again="Paste the new command from the invite page in Settings")
+        up.extra_stats = self._extra
+        poll = self._make_poll(status_url(url), code, up)
+        stop, host = threading.Event(), urllib.parse.urlsplit(url).netloc
+        poster = threading.Thread(target=self._post, args=(up, stop), name="event-upload", daemon=True)
+        with self._lock:
+            if self._stop is not None:
+                self._stop.set()
+            self._target, self.poll, self._stop, self._host, self._ended = up, poll, stop, host, None
+            self._poster = poster
+        poster.start()
+        threading.Thread(target=self._watch, args=(poll, stop), name="event-race-control", daemon=True).start()
+        self._say("sending to %s" % url)
+        self._tell("joined the event at %s" % host)
+
+    def _practice(self):
+        if self._stop is not None:
+            self._stop.set()
+        self._target, self.poll, self._stop, self._host = NullUploader(), None, None, None
+        self._target.extra_stats = self._extra
+
+    def leave(self):
+        with self._lock:
+            joined = self._stop is not None
+            self._practice()
+            self._ended = None
+        if joined:
+            self._tell("left the event: practice, nothing goes to the broadcast")
+
+    def close(self):
+        with self._lock:
+            if self._stop is not None:
+                self._stop.set()
+
+    def flush(self, wait=10.0):
+        """Stop the joined event's poster and post what is still queued, as a command-line run does
+        at its stop; False while that poster does not end."""
+        with self._lock:
+            stop, poster, up = self._stop, self._poster, self._target
+        if stop is None:
+            return True
+        stop.set()
+        return flush(up, poster, wait)
+
+    def _post(self, up, stop):
+        up.run(stop)
+        if up.ended:
+            self._end(stop, up.ended)
+
+    def _watch(self, poll, stop):
+        while not stop.is_set():
+            poll.poll_once()
+            state = poll.view()["state"]
+            if state in RC_ENDED:
+                self._end(stop, RC_ENDED[state])
+                return
+            stop.wait(RC_POLL_S)
+
+    def _end(self, stop, reason):
+        """The broadcast ended the event `stop` belongs to: back to practice, unless it was replaced."""
+        with self._lock:
+            if stop is not self._stop:
+                return
+            self._practice()
+            self._ended = reason
+        self._tell("Nothing goes to the broadcast any more: %s. Get a new command on the invite page and "
+                   "paste it in Settings to join again" % reason)
+        if self.on_end is not None:
+            self.on_end()
 
 
 class DashboardFeed:
@@ -2940,14 +3173,37 @@ def load_settings(path):
         saved["lan"] = doc["lan"]
     if isinstance(doc.get("forward"), list):
         saved["forward"] = [v for v in doc["forward"] if isinstance(v, str)][:MAX_FORWARD]
+    event = doc.get("event")
+    if isinstance(event, dict) and event_problem(event.get("url"), event.get("code")) is None:
+        saved["event"] = {"url": event["url"], "code": event["code"]}
+        at = event.get("saved_at")
+        if isinstance(at, (int, float)) and not isinstance(at, bool) and math.isfinite(at):
+            saved["event"]["saved_at"] = at
+    elif event is not None:
+        _say("saved event in %s skipped: not a link and a code to join with" % path)
     return saved
 
 
+def forget_event(path, saved):
+    """Remove the joined event from `saved` and the settings file, so the next start is practice."""
+    saved.pop("event", None)
+    try:
+        save_settings(path, saved)
+    except (OSError, TypeError) as exc:
+        _say("settings not saved to %s: %s" % (path, exc))
+
+
 def save_settings(path, settings):
+    """Write the settings owner-only, since a joined event holds the driver's code."""
     if os.path.dirname(path):
-        os.makedirs(os.path.dirname(path), exist_ok=True)
+        os.makedirs(os.path.dirname(path), mode=0o700, exist_ok=True)
     part = path + ".part"
-    with open(part, "w", encoding="utf-8") as fh:
+    fd = os.open(part, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    try:
+        os.chmod(part, 0o600)   # a part file left from before keeps its old mode otherwise
+    except OSError:
+        pass  # a file system without modes keeps what it has
+    with os.fdopen(fd, "w", encoding="utf-8") as fh:
         json.dump({k: settings[k] for k in SETTING_KEYS if k in settings}, fh)
     os.replace(part, path)
 
@@ -3217,6 +3473,7 @@ class Dashboard:
         self._switching = threading.Lock()    # one network switch at a time
         self._wanted = False                  # the network state last asked for
         self._closed = False
+        self._event_touched = False           # the page joined or left an event in this run
         self._clock = clock
         self._started = clock()
 
@@ -3312,8 +3569,13 @@ class Dashboard:
     def log(self):
         return (self.out or _out).lines()
 
+    def _joins(self):
+        """True where the driver can join an event from the page: a practice start with the page."""
+        return isinstance(self.up, EventSwitch) and self.tui is None
+
     def status(self):
-        rc = self.poll.view() if self.poll is not None else {
+        poll = self.up.poll if isinstance(self.up, EventSwitch) else self.poll
+        rc = poll.view() if poll is not None else {
             "state": "unknown", "entry": "", "since_s": int(self._clock() - self._started)}
         url = self.lan_url()
         return {"mode": "event" if getattr(self.up, "uploads", True) else "practice", "race_control": rc,
@@ -3326,15 +3588,32 @@ class Dashboard:
         with self._lock:
             return {"speed_unit": self.settings["speed_unit"], "temp_unit": self.settings["temp_unit"],
                     "lan": self.settings["lan"],
-                    "forward": list(self.settings["forward"]), "token": self.run_token}
+                    "forward": list(self.settings["forward"]), "token": self.run_token,
+                    "event": self.up.event_view() if self._joins() else None}
 
-    def _save(self, changes):
+    def _save(self, changes, drop=()):
         self.saved.update(changes)
+        for key in drop:
+            self.saved.pop(key, None)
         try:
             save_settings(self.path, self.saved)
         except (OSError, TypeError) as exc:
             _say("settings not saved to %s: %s" % (self.path, exc))
             _tell("The settings apply to this run but could not be saved")
+
+    def rejoin(self, event):
+        """Join the saved event at start, unless the page joined or left one already; True when it did."""
+        with self._lock:
+            if self._event_touched:
+                return False
+            self.up.join(event["url"], event["code"])
+            return True
+
+    def forget_event(self):
+        """The broadcast ended the joined event: the next start is practice, unless the driver joined again."""
+        with self._lock:
+            if not self.up.event_view()["joined"]:
+                self._save({}, drop=("event",))
 
     def apply(self, doc):
         """Check and apply a settings change from the page: (status, answer, then), where `then`
@@ -3347,6 +3626,19 @@ class Dashboard:
             return 400, "the temperature unit is c or f", None
         if "lan" in doc and not isinstance(doc["lan"], bool):
             return 400, "lan is true or false", None
+        join = None
+        if ("join" in doc or "leave" in doc) and not self._joins():
+            return 400, ("this sender runs with --url and --code or with --tui: stop it and start it "
+                         "without them to join an event here"), None
+        if "join" in doc:
+            if not isinstance(doc["join"], str):
+                return 400, "Paste the command from the invite page", None
+            try:
+                join = parse_join(doc["join"])
+            except ValueError as exc:
+                return 400, str(exc), None
+        if "leave" in doc and doc["leave"] is not True:
+            return 400, "leave is true", None
         prepared = None
         if "forward" in doc:
             forward = doc["forward"]
@@ -3380,6 +3672,15 @@ class Dashboard:
             for key in ("speed_unit", "temp_unit"):
                 if key in doc:
                     self.settings[key] = changes[key] = doc[key]
+            drop = ()
+            if join is not None:
+                self.up.join(*join)
+                changes["event"] = {"url": join[0], "code": join[1], "saved_at": time.time()}
+            elif "leave" in doc:
+                self.up.leave()
+                drop = ("event",)
+            if join is not None or "leave" in doc:
+                self._event_touched = True
             if self.tui is not None:
                 self.tui.speed_unit, self.tui.temp_unit = self.settings["speed_unit"], self.settings["temp_unit"]
             then = None
@@ -3388,8 +3689,12 @@ class Dashboard:
                 if lan != (self.lan_url() is not None) or lan != self._wanted:
                     then = threading.Thread(target=self._switch, name="dashboard-switch", daemon=True).start
                 self.settings["lan"] = self._wanted = changes["lan"] = lan
-            self._save(changes)
-        return 200, self.settings_view(), then
+            self._save(changes, drop)
+        answer = self.settings_view()
+        if join is not None and names_console(doc["join"]):
+            answer["note"] = ("Joined. The PlayStation address in the command is not used while the sender runs: "
+                              "if it does not find the PlayStation, stop it and start it with --console and that address")
+        return 200, answer, then
 
 
 TUI_FRAME_S = 0.5
@@ -4408,7 +4713,7 @@ def _main(parser, args):
         if args.no_dashboard and not args.tui:
             parser.error("pass --url and --code from the invite page: without them the sender only "
                          "serves the dashboard, and --no-dashboard turns that off")
-        up = NullUploader()
+        up = EventSwitch(tell=tell)
     else:
         if not args.url:
             parser.error("pass --url from the invite page with --code, --key, --name or --check")
@@ -4448,13 +4753,28 @@ def _main(parser, args):
     poll = RaceControlPoll(ingest_status, args.code, up) if ingest_status else None
     settings = {"speed_unit": speed_unit, "temp_unit": temp_unit, "lan": lan, "forward": [_target(t) for t in sender.forward]}
     feed, dash = _start_dashboard(args, up, sender, settings, path, poll=poll, tui=tui, saved=saved)
+    if practice:
+        def forget():
+            forget_event(path, saved)
+        up.on_end = dash.forget_event if dash is not None else forget
+        if saved.get("event") and event_expired(saved["event"], time.time()):
+            up.on_end()
+            saved.pop("event", None)
+            _tell("The event you joined is older than 36 hours, so the sender forgot it")
     stop, closing = threading.Event(), threading.Event()   # closing ends the Race Control poll
     poster = None
     tui_stop, signals = threading.Event(), {}
     try:
         try:
             if practice:
-                _tell("practice: no upload, nothing goes to the broadcast. Press Ctrl+C to stop")
+                event = saved.get("event")
+                if event and dash is not None and dash._joins() and dash.rejoin(event):
+                    _tell("started: press Ctrl+C to stop")
+                else:
+                    _tell("practice: no upload, nothing goes to the broadcast. Press Ctrl+C to stop")
+                    if event:
+                        _tell("A joined event is saved: the dashboard's Settings show it when the sender runs "
+                              "without --tui and with its page")
                 if args.listen is not None:
                     _say("listening on UDP %d, no heartbeat" % args.listen)
             else:
@@ -4478,10 +4798,10 @@ def _main(parser, args):
         except KeyboardInterrupt:
             stop.set()
         try:
-            if poster is not None:
+            if poster is not None or (practice and up.event_view()["joined"]):
                 if tui is not None:
                     _tell("stopping: sending the last packets")
-                if not flush(up, poster):
+                if not (flush(up, poster) if poster is not None else up.flush()):
                     _say("the last upload still runs: packets still queued are not sent")
         except KeyboardInterrupt:
             pass  # a second Ctrl+C skips the flush
@@ -4491,6 +4811,8 @@ def _main(parser, args):
         stop.set()
         closing.set()
         tui_stop.set()
+        if practice:
+            up.close()
         if tui is not None:
             tui.stop()
             _say_sink = None

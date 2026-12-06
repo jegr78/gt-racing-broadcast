@@ -12,7 +12,8 @@ documentation address (192.0.2.10) for phones. GET /demo?KEY=VALUE changes what 
 state (pending, approved, receiving, quiet, rejected, disconnected, dropped, unknown,
 practice, down), ps (searching, receiving, quiet), last_ok (seconds), failing (seconds),
 lan (1 or 0), remote (1: Settings answers as on a phone), lanfail (1: the switch fails),
-say (adds a Log line).
+say (adds a Log line). In practice Settings offers Event: a pasted command with --url and
+--code joins it, Leave event goes back.
 
   python3 tools/sender-dashboard-demo.py --serve 33791 [--state receiving] [--lan] [--remote]
 """
@@ -87,6 +88,7 @@ STATES = {"pending", "approved", "receiving", "quiet", "rejected", "disconnected
           "practice", "down"}
 DEMO_RUN_TOKEN = "demo-run-token"
 DEMO_LAN_URL = "http://192.0.2.10:33780/?t=demo-view-token-4f2a9c"
+DEMO_EVENT_HOST = "league-host.example.ts.net"
 DEMO_LOG = (
     "dashboard: http://127.0.0.1:33780/",
     "started: press Ctrl+C to stop",
@@ -113,6 +115,7 @@ class Demo:
         self.conf = {"state": args.state, "ps": "receiving", "last_ok": 0.4, "failing": None,
                      "lan": args.lan, "remote": args.remote, "lanfail": False}
         self.settings = {"speed_unit": "kmh", "temp_unit": "c", "lan": args.lan, "forward": []}
+        self.joined = False       # a practice start joined an event from Settings
         self.log = [{"t": self.started - 60 + i * 5, "text": text} for i, text in enumerate(DEMO_LOG)]
 
     def drive(self):
@@ -143,9 +146,28 @@ class Demo:
                 "speed_unit": self.settings["speed_unit"], "temp_unit": self.settings["temp_unit"],
                 "version": "1"}
 
+    def event(self):
+        """What the sender's Settings show about an event: only a practice start can join one."""
+        if self.conf["state"] != "practice" and not self.joined:
+            return None
+        return {"joined": self.joined, "host": DEMO_EVENT_HOST, "ended": None}
+
+    def view(self):
+        return dict(self.settings, token=DEMO_RUN_TOKEN, event=self.event())
+
     def apply(self, doc):
         if not isinstance(doc, dict):
             return 400, "send the settings as a JSON object"
+        if "join" in doc:
+            if "--url" not in str(doc["join"]) or "--code" not in str(doc["join"]):
+                return 400, "paste the whole command from the invite page, with --url and --code"
+            self.joined, self.conf["state"] = True, "pending"
+            self.say("joined the event at " + DEMO_EVENT_HOST)
+            return 200, self.view()
+        if doc.get("leave"):
+            self.joined, self.conf["state"] = False, "practice"
+            self.say("left the event: practice")
+            return 200, self.view()
         speed = doc.get("speed_unit", self.settings["speed_unit"])
         temp = doc.get("temp_unit", self.settings["temp_unit"])
         forward = doc.get("forward", self.settings["forward"])
@@ -173,7 +195,7 @@ class Demo:
                     self.settings["lan"] = self.conf["lan"]
                     self.say("The dashboard cannot open for phones and tablets: another app uses port 33780")
             threading.Thread(target=switch, daemon=True).start()
-        return 200, dict(self.settings, token=DEMO_RUN_TOKEN)
+        return 200, self.view()
 
     def page(self):
         def read(rel):
@@ -230,7 +252,7 @@ def _handler(demo):
                 if demo.conf["remote"]:
                     self._send(403, "text/plain", "settings change only on the device that runs the sender")
                 else:
-                    self._json(dict(demo.settings, token=DEMO_RUN_TOKEN))
+                    self._json(demo.view())
             elif path == "/demo":
                 for key, value in urllib.parse.parse_qsl(query, keep_blank_values=True):
                     if key == "say":
