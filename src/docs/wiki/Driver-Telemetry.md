@@ -694,7 +694,7 @@ It never carries connection ids, corrections or who made them.
 
 - **OBS overlay** `http://127.0.0.1:8088/drivers`: the browser source **Driver
   Dashboard** in the Stint scene (Program in the solo collections); the Splitscreen scene
-  shows the same page without the track map (`/drivers?map=0`). It shows a timing
+  shows no dashboard, and NEXT cuts back to the Stint scene with tower and map. It shows a timing
   tower of up to 20 entries (see **Tower rows** below), the lap against the lap count (or the race timer's
   remaining time), the fastest lap and a track map with each car as a numbered dot in
   its entry colour. A car that has finished leaves the map, although GT7 keeps it driving; this holds for
