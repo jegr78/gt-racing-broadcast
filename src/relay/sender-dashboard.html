@@ -493,8 +493,6 @@
     return at >= deadline ? false : null;
   }
 
-  // The speed and temperature units the sender is set to, which win over this screen's last
-  // choice; a missing or unknown one is null.
   // The settings' Event block: only on the device that runs a sender started for practice.
   function eventBlock(local, ev, st) {
     if (!local || !ev || typeof ev !== "object") return {hidden: true};
@@ -507,6 +505,8 @@
       ? "The broadcast ended your code: " + String(ev.ended) + ". Get a new command on the invite page and paste it here." : ""};
   }
 
+  // The speed and temperature units the sender is set to, which win over this screen's last
+  // choice; a missing or unknown one is null.
   function units(st) {
     var sp = st && st.speed_unit, t = st && st.temp_unit;
     return {speed: sp === "kmh" || sp === "mph" ? sp : null, temp: t === "c" || t === "f" ? t : null};
@@ -1243,6 +1243,7 @@
     send({join: text}, "event-note").then(function (ok) {
       $("event-join").disabled = false;
       if (ok) input.value = "";
+      if (ok && settings && settings.note) note("event-note", String(settings.note), "wait");
     });
   });
   $("event-leave").addEventListener("click", function () {

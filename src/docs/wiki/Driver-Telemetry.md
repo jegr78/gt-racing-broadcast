@@ -233,12 +233,16 @@ settings but cannot change them.
   then sends to the event without a restart, and the status bar shows Race Control, the
   PlayStation and the upload as after a start with that command. Settings then names the
   event's address and your entry. **Leave event** returns to practice. The sender keeps
-  the joined event for the next start, so a restart joins it again by itself. When the
-  broadcast ends your code, because Race Control rejected or disconnected it or the
-  producer renewed the invite link, the sender returns to practice and forgets the event.
-  Settings says why: register again and paste the new command. Starting the sender with
-  the invite page's command works as before. Such a run, and a run with `--tui`, offer no
-  Event box and leave the joined event saved for the next practice start.
+  the joined event for the next start, so a restart with the dashboard joins it again by
+  itself. A start with `--tui` or without the dashboard page stays in practice, keeps the
+  event saved and says so in one line. After 36 hours the sender forgets a joined event at
+  its next start, because no invite lasts longer. When the broadcast ends your code,
+  because Race Control rejected or disconnected it or the producer renewed the invite
+  link, the sender returns to practice and forgets the event. Settings says why: register
+  again and paste the new command. A `--console` address in the pasted command is not
+  used by the running sender, and Settings says so. Starting the sender with the invite
+  page's command works as before. Such a run offers no Event box and leaves the joined
+  event saved for the next practice start.
 - **Send to another app.** For SimHub, GT Race Engineer or a similar app: type the
   address that app receives on, like `127.0.0.1:20777`, press **Add** and enter the same
   port in that app. **Remove** stops one. See [Which setup](#which-setup) for each app.

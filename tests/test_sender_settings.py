@@ -830,7 +830,16 @@ def t_a_pasted_command_gives_the_link_and_the_code():
            "--url /console/drive/ingest --code %s" % _CODE,
            "--url %s --code D2:abc.def" % url, "--url %s --code D1:abc" % url,
            "--url %s --code D1:a.b.c" % url, "--url %s --code D1:a<b>.c" % url,
-           "--url %s --code D1:%s.b" % (url, "a" * 1100), "--url 'unbalanced --code %s" % _CODE]
+           "--url %s --code D1:%s.b" % (url, "a" * 1100), "--url 'unbalanced --code %s" % _CODE,
+           "--url https://max:pw@race.example/console/drive/ingest --code %s" % _CODE,
+           "--url https://race@race.example/console/drive/ingest --code %s" % _CODE,
+           "--url https://race.example/con\x07sole/drive/ingest --code %s" % _CODE,
+           "--url https://race\x07.example/console/drive/ingest --code %s" % _CODE,
+           "--url \x01https://race.example/console/drive/ingest --code %s" % _CODE,
+           "--url https://race.example/console/drive/ingest\x00 --code %s" % _CODE,
+           "--url https://race.example:70000/console/drive/ingest --code %s" % _CODE,
+           "--url https://race.example:0/console/drive/ingest --code %s" % _CODE,
+           "--url https://race.example:x1/console/drive/ingest --code %s" % _CODE]
     for text in bad:
         try:
             got = snd.parse_join(text)
@@ -840,6 +849,16 @@ def t_a_pasted_command_gives_the_link_and_the_code():
                 "one plain sentence that never repeats the paste: %r" % msg
         else:
             raise AssertionError("%r is no command to join with, got %r" % (text, got))
+    for text in ("--url %s --code %s --url %s" % (url, _CODE, url), "--url %s --code %s --code D1:x.y" % (url, _CODE),
+                 "--url %s --code %s\npython3 racecast-sender.py --url %s --code %s" % (url, _CODE, url, _CODE)):
+        try:
+            snd.parse_join(text)
+        except ValueError as exc:
+            assert "one command" in str(exc), "two commands in one paste: %s" % exc
+        else:
+            raise AssertionError("two --url or --code are refused: %r" % text)
+    assert snd.parse_join("x --url https://race.example:8443/console/drive/ingest --code %s" % _CODE)[0] \
+        == "https://race.example:8443/console/drive/ingest", "a port in range works"
 
 
 def t_a_saved_event_comes_back_only_when_it_is_valid():
@@ -847,7 +866,10 @@ def t_a_saved_event_comes_back_only_when_it_is_valid():
     good = {"url": "https://h.example/console/drive/ingest", "code": _CODE}
     for doc, want in (({"event": good}, good), ({"event": dict(good, url="https://h.example/x")}, None),
                       ({"event": dict(good, code="nope")}, None), ({"event": "x"}, None),
-                      ({"event": {"url": good["url"]}}, None), ({"event": dict(good, extra=1)}, good)):
+                      ({"event": {"url": good["url"]}}, None), ({"event": dict(good, extra=1)}, good),
+                      ({"event": dict(good, saved_at=1.5e9)}, dict(good, saved_at=1.5e9)),
+                      ({"event": dict(good, saved_at="x")}, good), ({"event": dict(good, saved_at=True)}, good),
+                      ({"event": dict(good, saved_at=float("nan"))}, good)):
         with open(path, "w", encoding="utf-8") as fh:
             json.dump(doc, fh)
         assert snd.load_settings(path).get("event") == want, (doc, snd.load_settings(path))
@@ -878,8 +900,8 @@ class _FakeUp:
     """An event uploader that records its packets and ends when the test says."""
     made = []
 
-    def __init__(self, url, code=None, say=None, tell=None):
-        self.url, self.code, self.got, self.ended, self.refused = url, code, [], None, False
+    def __init__(self, url, code=None, say=None, tell=None, again=None):
+        self.url, self.code, self.got, self.ended, self.refused, self.again = url, code, [], None, False, again
         self.stats = dict.fromkeys(("posted", "dropped", "post_failed", "rejected"), 0)
         self.extra_stats, self.end = lambda: {}, threading.Event()
         _FakeUp.made.append(self)
@@ -959,6 +981,7 @@ def t_joining_points_the_running_senders_packets_at_the_event():
         sender.close()
 
 
+@_slow_poll
 def t_an_event_the_broadcast_ended_returns_to_practice_and_says_why():
     said, forgot = [], []
     sw = _switch(said)
@@ -1020,7 +1043,9 @@ def t_the_dashboard_joins_and_leaves_an_event_without_a_restart():
                                   for m, _p, h in relay.seen),
                   "the joined event's upload carries the code")
         with open(run.settings, encoding="utf-8") as fh:
-            assert json.load(fh)["event"] == {"url": relay.base + "/console/drive/ingest", "code": _CODE}
+            ev = json.load(fh)["event"]
+        assert {k: ev[k] for k in ("url", "code")} == {"url": relay.base + "/console/drive/ingest", "code": _CODE}, ev
+        assert abs(ev.get("saved_at", 0) - time.time()) < 30, "the join saves its wall time: %r" % ev
         relay.ingest = 200
         run.until(lambda: (run.status() or {}).get("upload", {}).get("last_ok_s") is not None, "a delivered upload")
         for path in ("/settings", "/status", "/log"):
@@ -1042,8 +1067,9 @@ def t_a_restart_rejoins_the_saved_event_until_the_broadcast_ends_it():
     relay, listen = _FakeRelay(state="pending", ingest=423), base._free_udp_port()
     path = _settings_file("rejoin.json")
     with open(path, "w", encoding="utf-8") as fh:
-        json.dump({"speed_unit": "mph", "event": {"url": relay.base + "/console/drive/ingest", "code": _CODE}}, fh)
-    run = _Run(["--listen", str(listen)], seconds=4.0, packets_to=listen, settings=path)
+        json.dump({"speed_unit": "mph", "event": {"url": relay.base + "/console/drive/ingest", "code": _CODE,
+                                                  "saved_at": time.time()}}, fh)
+    run = _Run(["--listen", str(listen), "--verbose"], seconds=4.0, packets_to=listen, settings=path)
     try:
         run.until(lambda: (lambda b: b and b["mode"] == "event" and b["race_control"]["state"] == "pending")(
             run.status()), "the saved event rejoins at start")
@@ -1058,6 +1084,7 @@ def t_a_restart_rejoins_the_saved_event_until_the_broadcast_ends_it():
     with open(path, encoding="utf-8") as fh:
         assert json.load(fh) == {"speed_unit": "mph"}, "an ended code is forgotten, the next start is practice"
     assert code == 0 and "Nothing goes to the broadcast any more" in out and _CODE not in out, out
+    assert "listening on UDP %d, no heartbeat" % listen in out, "a rejoined --listen run says it listens: %s" % out
 
 
 @_slow_poll
@@ -1096,6 +1123,181 @@ def t_the_terminal_dashboard_offers_no_join():
     finally:
         up.close()
         sender.close()
+
+
+def t_a_saved_event_older_than_36_hours_is_forgotten_at_start():
+    now = 2e9
+    url = "https://h.example/console/drive/ingest"
+    assert snd.EVENT_MAX_AGE_S == 36 * 3600, "no invite lives longer than the relay's event limit"
+    assert not snd.event_expired({"url": url, "code": _CODE, "saved_at": now - 35 * 3600}, now)
+    for ev in ({"url": url, "code": _CODE, "saved_at": now - 37 * 3600}, {"url": url, "code": _CODE},
+               {"url": url, "code": _CODE, "saved_at": now + 2 * 86400}):
+        assert snd.event_expired(ev, now), "too old, without a time, or from the future: %r" % ev
+    for saved in ({"url": url, "code": _CODE}, {"url": url, "code": _CODE, "saved_at": time.time() - 40 * 3600}):
+        path = _settings_file()
+        with open(path, "w", encoding="utf-8") as fh:
+            json.dump({"speed_unit": "mph", "event": saved}, fh)
+        run = _Run(["--listen", str(base._free_udp_port())], seconds=1.0, settings=path)
+        try:
+            assert run.until(run.status, "the status")["mode"] == "practice", "an expired event does not rejoin"
+        finally:
+            _code, out = run.finish()
+        with open(path, encoding="utf-8") as fh:
+            assert json.load(fh) == {"speed_unit": "mph"}, "the expired event is dropped from the file"
+        assert "older than 36 hours" in out and _CODE not in out, out
+
+
+class _FakeTui:
+    speed_unit, temp_unit = "kmh", "c"
+
+    def message(self, line):
+        return False
+
+    def start(self):
+        pass
+
+    def follow(self, *a, **kw):
+        pass
+
+    def stop(self):
+        pass
+
+
+def t_a_start_without_settings_keeps_the_saved_event_and_stays_in_practice():
+    url = "http://127.0.0.1:9/console/drive/ingest"
+    for argv, fake_tui in ((["--tui"], True), (["--tui", "--no-dashboard"], False)):
+        path = _settings_file()
+        saved = {"event": {"url": url, "code": _CODE, "saved_at": time.time()}}
+        with open(path, "w", encoding="utf-8") as fh:
+            json.dump(saved, fh)
+        real, joined = snd._open_tui, []
+        real_join = snd.EventSwitch.join
+        snd.EventSwitch.join = lambda self, *a, _j=joined: _j.append(a)
+        if fake_tui:
+            snd._open_tui = lambda *a: _FakeTui()
+        try:
+            run = _Run(["--listen", str(base._free_udp_port())] + argv, seconds=0.6, settings=path)
+            _code, out = run.finish()
+        finally:
+            snd._open_tui, snd.EventSwitch.join = real, real_join
+        assert joined == [], "%s has no Settings to leave from, so it stays in practice" % argv
+        assert "joined event is saved" in out and "Settings" in out and _CODE not in out, out
+        with open(path, encoding="utf-8") as fh:
+            assert json.load(fh) == saved, "the event stays saved for a start with the dashboard"
+
+
+def t_ctrl_c_on_a_joined_run_sends_what_is_still_queued():
+    posts = []
+
+    def opener(req, timeout):
+        posts.append(len(base.tp.decode_batch(req.data)))
+        return base._Reply(json.dumps({"ok": True, "rate_hz": 1}).encode())
+    sw = snd.EventSwitch(say=lambda line: None, tell=lambda line: None,
+                         uploader=lambda url, **kw: snd.Uploader(url, opener=opener, **kw), poll=_FakePoll)
+    sw.join("https://h.example/console/drive/ingest", _CODE)
+    sw.put(b"first")
+    _wait(lambda: posts, "the first post")
+    for i in range(3 * snd.MAX_BATCH):
+        sw.put(bytes([i % 256]))
+    assert sw.queued() > snd.MAX_BATCH, "the poster waits a second between posts"
+    assert sw.flush() is True and sw.queued() == 0, "the stop posts what is still queued"
+    assert sum(posts) == 3 * snd.MAX_BATCH + 1, posts
+    assert snd.EventSwitch(say=lambda line: None, tell=lambda line: None).flush() is True, "practice has nothing to send"
+    sw.close()
+
+
+def t_a_joined_run_flushes_at_its_end():
+    path = _settings_file()
+    with open(path, "w", encoding="utf-8") as fh:
+        json.dump({"event": {"url": "http://127.0.0.1:9/console/drive/ingest", "code": _CODE,
+                             "saved_at": time.time()}}, fh)
+    flushed, real = [], snd.EventSwitch.flush
+    snd.EventSwitch.flush = lambda self, wait=10.0: flushed.append(self.event_view()["joined"]) or True
+    try:
+        _Run(["--listen", str(base._free_udp_port())], seconds=0.6, settings=path).finish()
+    finally:
+        snd.EventSwitch.flush = real
+    assert flushed == [True], "a joined practice run sends its queue at the stop, as a command-line run does"
+
+
+def _join_dash(said, path=None):
+    sw = _switch(said)
+    sender = snd.Sender(sw, console="127.0.0.1", bind="127.0.0.1", receive_port=0, say=lambda line: None)
+    dash = snd.Dashboard(snd.DashboardFeed(sw), port=0, sender=sender, up=sw, path=path or _settings_file())
+    return sw, sender, dash
+
+
+def t_the_start_rejoin_never_replaces_a_join_from_the_page():
+    said = []
+    sw, sender, dash = _join_dash(said)
+    try:
+        st, _body, _then = dash.apply({"join": "--url https://a.example/console/drive/ingest --code " + _CODE})
+        assert st == 200
+        assert dash.rejoin({"url": "https://b.example/console/drive/ingest", "code": _CODE}) is False, \
+            "the start's rejoin comes after the page's join and must not replace it"
+        assert sw.event_view()["host"] == "a.example", "the page's join wins over the saved one"
+        sw2, sender2, dash2 = _join_dash(said)
+        try:
+            assert dash2.rejoin({"url": "https://b.example/console/drive/ingest", "code": _CODE}) is True
+            assert sw2.event_view()["host"] == "b.example"
+        finally:
+            sw2.close()
+            sender2.close()
+    finally:
+        sw.close()
+        sender.close()
+
+
+def t_an_ended_event_stays_saved_when_the_driver_joined_again():
+    said = []
+    path = _settings_file()
+    sw, sender, dash = _join_dash(said, path)
+    try:
+        dash.apply({"join": "--url https://a.example/console/drive/ingest --code " + _CODE})
+        dash.forget_event()
+        with open(path, encoding="utf-8") as fh:
+            assert "event" in json.load(fh), "a late end of an old event never forgets the joined one"
+        sw.leave()
+        dash.saved["event"] = {"url": "https://a.example/console/drive/ingest", "code": _CODE}
+        dash.forget_event()
+        with open(path, encoding="utf-8") as fh:
+            assert "event" not in json.load(fh), "with nothing joined the ended event is forgotten"
+    finally:
+        sw.close()
+        sender.close()
+
+
+def t_a_playstation_address_in_the_paste_is_named_not_used():
+    said = []
+    sw, sender, dash = _join_dash(said)
+    try:
+        st, body, _then = dash.apply({"join": ".\\\\racecast-sender-windows.exe --url https://a.example/console/drive/"
+                                              "ingest --code %s --console 192.168.1.20" % _CODE})
+        assert st == 200 and sender.console == "127.0.0.1", "the running sender keeps its PlayStation address"
+        assert "--console" in body.get("note", "") and "PlayStation" in body.get("note", ""), \
+            "the answer says the PlayStation address was not used: %r" % body
+        st, body, _then = dash.apply({"join": "--url https://a.example/console/drive/ingest --code " + _CODE})
+        assert "note" not in body, body
+    finally:
+        sw.close()
+        sender.close()
+
+
+def t_a_joined_event_ended_by_the_broadcast_says_to_paste_the_new_command():
+    import urllib.error
+    said = []
+
+    def opener(req, timeout):
+        raise urllib.error.HTTPError(req.full_url, 410, "Gone", {}, io.BytesIO(b'{"error": "rejected"}'))
+    up = snd.Uploader("https://h/console/drive/ingest", code=_CODE, opener=opener, say=said.append,
+                      again="Paste the new command in Settings")
+    up.put(b"p")
+    up.post_once()
+    assert any("Paste the new command in Settings" in line for line in said), said
+    sw = _switch([])
+    sw.join("https://h.example/console/drive/ingest", _CODE)
+    assert "Settings" in (_FakeUp.made[0].again or ""), "a joined event's uploader names Settings, not a restart"
+    sw.close()
 
 if __name__ == "__main__":
     for name, fn in sorted(globals().items()):

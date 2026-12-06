@@ -286,6 +286,8 @@ def t_the_event_block_pastes_the_command_and_hides_on_a_phone():
     assert "hidden" in src[src.index('id="event-card"'):src.index('id="event-card"') + 40], \
         "the block starts hidden, so a phone never shows it before the settings answer"
     assert 'send({join: ' in src and 'send({leave: true}' in src, "join and leave go through the settings POST"
+    assert 'note("event-note", String(settings.note), "wait")' in src, \
+        "the page shows the join's note, such as an unused PlayStation address"
     assert 'P.eventBlock(local, settings && settings.event, status)' in src, \
         "the block is drawn from the local settings answer only"
 
