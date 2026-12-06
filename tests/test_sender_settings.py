@@ -884,9 +884,13 @@ def t_the_settings_file_is_readable_only_by_its_owner():
     folder = os.path.join(_SETTINGS, "private-%d" % next(_RUNS), "racecast")
     path = os.path.join(folder, "racecast-sender-settings.json")
     os.makedirs(folder)
-    with open(path + ".part", "w", encoding="utf-8") as fh:
-        fh.write("{}")
-    os.chmod(path + ".part", 0o644)
+    old_umask = os.umask(0o022)   # a stale part file left by an older sender, readable by others
+    try:
+        with open(path + ".part", "w", encoding="utf-8") as fh:
+            fh.write("{}")
+    finally:
+        os.umask(old_umask)
+    assert os.stat(path + ".part").st_mode & 0o044, "the stale part file starts readable by others"
     snd.save_settings(path, {"event": {"url": "https://h.example/console/drive/ingest", "code": _CODE}})
     assert os.stat(path).st_mode & 0o077 == 0, \
         "the file holds the driver code, so others on the machine cannot read it: %o" % os.stat(path).st_mode
