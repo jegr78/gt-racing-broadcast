@@ -415,8 +415,8 @@ def t_selector_tokens_are_read_from_a_selector():
 
 def t_every_selector_names_something_the_shipped_page_has():
     for kind, cls in sorted(REG.items()):
-        if not issubclass(cls, party.Surface):
-            continue
+        if not issubclass(cls, party.Surface) or getattr(cls, "needs_ctc", False):
+            continue                  # a CTC page ships in ctc-manager: test_event_sim_ctc_roles checks it
         assert cls.sources, f"{kind} names no source files"
         text = ""
         for rel in cls.sources:

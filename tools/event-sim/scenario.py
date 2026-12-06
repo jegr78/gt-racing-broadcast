@@ -231,6 +231,33 @@ def _entries(event):
         seen.add(e["entry"])
 
 
+def _ctc_roles(ctc, steps, registry):
+    """A role that acts on CTC needs [ctc]; a member role names its member."""
+    for step in steps:
+        for role in (step.role, step.shot.role if step.shot else ""):
+            cls = registry.get(role_kind(role)) if role else None
+            if cls is None:
+                continue
+            if getattr(cls, "needs_ctc", False) and not ctc:
+                raise ScenarioError(f"{step.label}: {role!r} acts on CTC, which only a scenario with [ctc] runs")
+            if getattr(cls, "by_member", False) and ":" not in role:
+                raise ScenarioError(f"{step.label}: {role!r} is `{role_kind(role)}:<member>`, a member of "
+                                    "the stand-in's guild")
+
+
+def check_members(scn, registry, members):
+    """Refuse a member role (`discord:<member>`) whose member the stand-in's guild does not have."""
+    for step in scn.steps:
+        for role in (step.role, step.shot.role if step.shot else ""):
+            cls = registry.get(role_kind(role)) if role else None
+            if not getattr(cls, "by_member", False):
+                continue
+            name = role.split(":", 1)[1]
+            if name not in members:
+                raise ScenarioError(f"{step.label}: {name!r} is no member of the stand-in's guild "
+                                    f"(known: {', '.join(sorted(members))})")
+
+
 def _solo_steps(event, steps):
     if not stack_profile(event).solo:
         return
@@ -582,6 +609,7 @@ def from_dict(data, registry, name="scenario", path="", roots=expect.ROOTS):
         ids[step.id] = i
         steps.append(step)
     _solo_steps(event, steps)
+    _ctc_roles(ctc, steps, registry)
     _check_focus(steps, registry)
     _resolve_paths(event, steps, registry, path)
     _check_stint_labels(steps, registry, event, comms, tabs)

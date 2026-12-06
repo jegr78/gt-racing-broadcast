@@ -59,6 +59,9 @@ def _checkout():
     d = tempfile.mkdtemp(prefix="event-sim-ctc-checkout-")
     os.makedirs(os.path.join(d, "sim"))
     open(os.path.join(d, "sim", "ctc-sim.sh"), "w").close()
+    os.makedirs(os.path.join(d, "sim", "discord_standin"))
+    with open(os.path.join(d, "sim", "discord_standin", "guild.json"), "w", encoding="utf-8") as fh:
+        fh.write('{"members": [{"id": "100", "username": "admin"}]}')
     return d
 
 
@@ -105,8 +108,8 @@ def t_the_prelude_runs_reset_up_password_in_order_and_keeps_the_password_off_arg
     script = [a for a in run.argv if a[0].endswith("ctc-sim.sh")]
     assert [a[-1] for a in script] == ["reset", "up", "password"], script
     assert not any(PASSWORD in " ".join(a) for a in run.argv), "the password never reaches an argv"
-    assert (session.url, session.discord, session.password, session.key) == (
-        "http://127.0.0.1:9096", "http://127.0.0.1:8790", PASSWORD, KEY), session
+    assert (session.url, session.discord, session.password, session.key, session.members) == (
+        "http://127.0.0.1:9096", "http://127.0.0.1:8790", PASSWORD, KEY, {"admin": "100"}), session
     assert inst._browser.calls == [("http://127.0.0.1:9096", PASSWORD, __file__)]
 
 

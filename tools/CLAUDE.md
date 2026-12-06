@@ -457,6 +457,20 @@ run secrets. `ctc-sim.sh down` follows the run and keeps the data. `[ctc] teams`
 `tools/event-sim/ctc/probe.toml` loads a reference CTC does not know and expects
 "unknown reference".
 
+`discord:<member>` is a member of the checkout's `sim/discord_standin/guild.json` (checked at
+load once the checkout is known; the role needs `[ctc]`). Each member opens the stand-in's view
+at `/view?as=<id>` in a browser context of its own and acts as a person does there: `channel`
+(name), `command` (text such as `/stats`, options {name: value}, optional channel), `press`
+(button: a custom id prefix or a label, on the latest message that has it), `choose` (select:
+a custom id prefix, values), `modal` (fields {label: text}), `wait` (channel, contains,
+ephemeral, timeout in seconds), `read` (channel, last: `messages` as {author, content, embeds
+[{title, fields [{name, value}]}], attachments, ephemeral}) and `webhook` (channel, admin only:
+`url`, a run secret). An answer "This interaction failed" or a refused interaction fails the
+step with its text. The stand-in's selectors live in `roles/ctc_selectors.py`;
+`tests/test_event_sim_ctc_roles.py` checks them against the checkout's view when
+`RACECAST_SIM_CTC_CHECKOUT` names one. `tools/event-sim/ctc/setup.toml` makes CTC's three
+webhooks and reads a team channel.
+
 ## League widgets browser run (`tools/e2e-league-widgets.py`, #1255)
 
 Playwright Python, CI `visual` job. A synthetic profile loads the simulated league event;

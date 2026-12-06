@@ -1,0 +1,48 @@
+# A maintainer run on the Mac: the CTC simulation instance's Discord guild before CTC is set up.
+# The admin makes the webhooks CTC posts through; a team manager reads its team channel.
+# Needs a ctc-manager checkout (--ctc-checkout) and its catalog seed.
+name = "ctc-setup"
+description = "The admin makes CTC's webhooks in the stand-in's guild; a manager reads the team channel."
+max_minutes = 15
+
+[event]
+
+[ctc]
+
+[[ctc.teams]]
+name = "Test Alpha"
+short = "ALF"
+drivers = ["Test_Alpha_1", "Test_Alpha_2", "Test_Alpha_3", "Test_Alpha_4", "Test_Alpha_5", "Test_Alpha_6"]
+
+[[ctc.teams]]
+name = "Test Bravo"
+short = "BRV"
+drivers = ["Test_Bravo_1", "Test_Bravo_2", "Test_Bravo_3", "Test_Bravo_4", "Test_Bravo_5", "Test_Bravo_6"]
+
+[[step]]
+id = "hook_announcements"
+role = "discord:admin"
+do = "webhook"
+args = { channel = "announcements" }
+expect = ["'/api/webhooks/' in result('hook_announcements').url"]
+
+[[step]]
+id = "hook_results"
+role = "discord:admin"
+do = "webhook"
+args = { channel = "race-results" }
+expect = ["'/api/webhooks/' in result('hook_results').url"]
+
+[[step]]
+id = "hook_standings"
+role = "discord:admin"
+do = "webhook"
+args = { channel = "standings" }
+expect = ["'/api/webhooks/' in result('hook_standings').url"]
+
+[[step]]
+id = "team_channel"
+role = "discord:alpha-manager"
+do = "read"
+args = { channel = "team-alpha", last = 5 }
+expect = ["len(result('team_channel').messages) == 0"]
