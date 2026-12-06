@@ -6,6 +6,7 @@ temporary app home, so the relay.mode stamp, the auto-provisioned console secret
 every runtime file stay out of the checkout. Each child runs under
 `tools/e2e_child.py`, which stops its process tree when this process closes the pipe
 or dies. Every port is a free loopback port; 8088, 8089 and 53001-53003 are never used."""
+import base64
 import collections
 import http.client
 import json
@@ -586,8 +587,11 @@ class Stack:
 
     def run_secrets(self):
         """Every credential of the run for the report's redaction."""
-        return ([self.secret] + ([self.obs.password] if getattr(self.obs, "password", None) else [])
-                + ([self.ctc.password, self.ctc.key] if self.ctc else []))
+        ctc = []
+        if self.ctc:
+            basic = base64.b64encode(f"admin:{self.ctc.password}".encode()).decode()   # CTC's admin login header
+            ctc = [self.ctc.password, self.ctc.key, basic]
+        return [self.secret] + ([self.obs.password] if getattr(self.obs, "password", None) else []) + ctc
 
     def token(self, name):
         return console_auth.mint_token(self.secret, console_auth.streamer_key(name), version=1)

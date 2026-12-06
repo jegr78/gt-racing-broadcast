@@ -34,13 +34,25 @@ class CtcSession:
     password: str = dataclasses.field(repr=False)
     key: str = dataclasses.field(repr=False)
     members: dict = dataclasses.field(default_factory=dict)   # stand-in member name -> user id
+    guild: dict = dataclasses.field(default_factory=dict)     # guild_ids() of the stand-in's guild
+
+
+def _guild(checkout):
+    with open(os.path.join(checkout, "sim", "discord_standin", "guild.json"), encoding="utf-8") as fh:
+        return json.load(fh)
+
+
+def guild_ids(checkout):
+    """The stand-in guild's id, application_id, and its channels and roles {name: id}."""
+    guild = _guild(checkout)
+    return {"id": guild["id"], "application_id": guild["application_id"],
+            "channels": {c["name"]: c["id"] for c in guild.get("channels", [])},
+            "roles": {r["name"]: r["id"] for r in guild.get("roles", [])}}
 
 
 def guild_members(checkout):
     """{username: id} of the people in the checkout's stand-in guild; the bot is none of them."""
-    with open(os.path.join(checkout, "sim", "discord_standin", "guild.json"), encoding="utf-8") as fh:
-        guild = json.load(fh)
-    return {m["username"]: m["id"] for m in guild.get("members", []) if not m.get("bot")}
+    return {m["username"]: m["id"] for m in _guild(checkout).get("members", []) if not m.get("bot")}
 
 
 def admin_pages(url, password, catalog, headless=True):
@@ -121,7 +133,7 @@ class CtcInstance:
             raise CtcError(f"no sim/ctc-sim.sh in {self.checkout}")
         if not os.path.isfile(self.catalog):
             raise CtcError(f"no catalog seed at {self.catalog}: run sim/ctc-sim.sh seed-catalog once")
-        members = guild_members(self.checkout)
+        members, guild = guild_members(self.checkout), guild_ids(self.checkout)
         self.check()
         self._sh("reset")
         self._sh("up", timeout=UP_TIMEOUT_S)
@@ -129,7 +141,7 @@ class CtcInstance:
         if not password:
             raise CtcError("ctc-sim.sh password printed nothing")
         key = self._browser(URL, password, self.catalog)
-        return CtcSession(URL, DISCORD, password, key, members)
+        return CtcSession(URL, DISCORD, password, key, members, guild)
 
     def stop(self):
         """Stop the instance and keep its data for a look after the run."""

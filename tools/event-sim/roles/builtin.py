@@ -420,6 +420,13 @@ class PageRole(Role):
         self.context.tracing.stop_chunk(path=path)
         return True
 
+    def context_options(self):
+        """Extra options of the role's browser context, such as its credentials."""
+        return {}
+
+    def prepare_context(self, context):
+        """Set up a new browser context before its first page, such as its request guard."""
+
     def act_open(self, args):
         browser = self.ctx.browser()
         if browser is None:
@@ -437,7 +444,9 @@ class PageRole(Role):
             options = dict(rec.context_options(self.name, self.viewport)) if rec else {}
             if mobile:
                 options.update(is_mobile=True, has_touch=True)
+            options.update(self.context_options())
             self.context = browser.new_context(viewport=dict(self.viewport), **options)
+            self.prepare_context(self.context)
             self.context.add_init_script(LONG_TASK_OBSERVER)
             for script in rec.init_scripts() if rec else ():
                 self.context.add_init_script(script)
