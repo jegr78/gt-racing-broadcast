@@ -7,11 +7,13 @@ import io
 import json
 import os
 import queue
+import select
 import socket
 import subprocess
 import sys
 import tempfile
 import threading
+import time
 import urllib.error
 import urllib.request
 
@@ -470,6 +472,62 @@ def t_stop_interrupts_an_injected_delay_and_refuses_new_work():
     assert not worker.is_alive(), "stop() ends a handler inside an injected delay"
     assert answers.get_nowait() != 200 and sim.writes() == [], "a stopped fake runs no request"
     assert sim.active_handlers() == 0, "no handler outlives stop()"
+
+
+def t_stop_lets_a_woken_handler_finish_its_answer():
+    import loopback_http
+    original = loopback_http.LoopbackServer._write
+
+    def headers_then_wait_for_a_cut(req, status, ctype, payload, headers):
+        req.send_response(status)
+        req.send_header("Content-Length", str(len(payload)))
+        req.send_header("Connection", "close")
+        req.end_headers()
+        select.select([req.connection], [], [], 1.0)  # readable once stop() shuts the socket
+        req.wfile.write(payload)
+        req.close_connection = True
+
+    loopback_http.LoopbackServer._write = staticmethod(headers_then_wait_for_a_cut)
+    try:
+        sim = _sim()
+        sim.fail("push", delay=600)
+        answers = queue.Queue()
+
+        def post():
+            try:
+                answers.put(_status(sim.push_url, b'{"action": "pov"}', {"Content-Type": "application/json"}))
+            except Exception as exc:  # noqa: BLE001  the failure is what the assertion reports
+                answers.put(exc)
+        worker = threading.Thread(target=post, daemon=True)
+        worker.start()
+        for _ in range(500):
+            if sim.snapshot()["faults_hit"]:
+                break
+            threading.Event().wait(0.02)
+        sim.stop()
+        worker.join(timeout=30)
+        got = answers.get(timeout=1)
+    finally:
+        loopback_http.LoopbackServer._write = original
+    assert not isinstance(got, Exception) and got[0] == 503 and json.loads(got[1]) == {"error": "stopped"}, \
+        f"stop() cut a handler that was already answering: {got!r}"
+
+
+def t_stop_cuts_a_handler_stalled_reading_its_body():
+    import loopback_http
+    sim = _sim()
+    with socket.create_connection(("127.0.0.1", sim.port), timeout=5) as conn:
+        conn.sendall(f"POST /_sim/fail HTTP/1.1\r\nHost: 127.0.0.1:{sim.port}\r\n"
+                     "Content-Type: application/json\r\nContent-Length: 10\r\n\r\n".encode())
+        for _ in range(500):
+            if sim.active_handlers():
+                break
+            threading.Event().wait(0.02)
+        started = time.monotonic()
+        sim.stop()
+        took = time.monotonic() - started
+    assert took < loopback_http.STOP_JOIN_S, f"stop() waited {took:.1f}s for a stalled reader"
+    assert sim.active_handlers() == 0, "a handler stalled on its body ends with stop()"
 
 
 def t_crew_columns_follow_the_last_column_of_the_whole_tab():
