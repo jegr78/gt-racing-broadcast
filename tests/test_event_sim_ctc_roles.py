@@ -21,7 +21,7 @@ import roles  # noqa: E402
 import scenario  # noqa: E402
 
 roles.default_registry()
-ctc_selectors, discord_view = roles.ctc_selectors, roles.discord_view
+ctc_admin, ctc_selectors, discord_view = roles.ctc_admin, roles.ctc_selectors, roles.discord_view
 fake.Locator.last = property(lambda self: self)
 MEMBERS = {"admin": "900000000000000100", "alpha-manager": "900000000000000110"}
 SEL = ctc_selectors.STANDIN
@@ -252,6 +252,252 @@ def t_check_refuses_an_unknown_member_once_the_checkout_is_known():
         with contextlib.redirect_stderr(err), contextlib.redirect_stdout(io.StringIO()):
             assert event_sim.main(["--scenario", path, "--check", "--ctc-checkout", d]) == 2
         assert "ghost" in err.getvalue(), err.getvalue()
+
+
+# -- the CTC admin role ---------------------------------------------------------------------
+PASSWORD = "pw-" + "q" * 30
+CSEL = ctc_selectors.CTC
+GUILD = {"id": "900000000000000001", "application_id": "900000000000000099",
+         "channels": {"Matches": "900000000000000200", "announcements": "900000000000000201",
+                      "race-results": "900000000000000202", "standings": "900000000000000203",
+                      "team-alpha": "900000000000000206"},
+         "roles": {"Test-Alpha": "900000000000000013", "Test-Bravo": "900000000000000014"}}
+SEASON = "11111111-1111-1111-1111-111111111111"
+PHASE = "22222222-2222-2222-2222-222222222222"
+MATCHDAY = "33333333-3333-3333-3333-333333333333"
+MATCH = "44444444-4444-4444-4444-444444444444"
+RACES = ["55555555-5555-5555-5555-555555555555", "66666666-6666-6666-6666-666666666666"]
+TEAMS = {"ALF": "77777777-7777-7777-7777-777777777777", "BRV": "88888888-8888-8888-8888-888888888888"}
+
+
+class AdminPage(Page):
+    """A fake CTC page: `links` answers the role's link script, `routes` records the guard."""
+
+    def __init__(self, clock):
+        super().__init__(clock)
+        self.links, self.fills, self.navigations = [], [], []
+
+    @contextlib.contextmanager
+    def expect_navigation(self, timeout=None):
+        self.navigations.append(timeout)
+        yield
+
+    def evaluate(self, script, arg=None):
+        if script == ctc_admin.LINKS_SCRIPT:
+            return self.links
+        return super().evaluate(script, arg)
+
+
+def _click(self, timeout=None, no_wait_after=False):
+    self.page.clicks.append((self.selector, "no wait") if no_wait_after else self.selector)
+    if self._el().on_click:
+        self._el().on_click()
+
+
+fake.Locator.click = _click
+
+
+class AdminContext(fake.Context):
+    def __init__(self, page):
+        super().__init__(page)
+        self.guards = []
+
+    def route(self, pattern, handler):
+        self.guards.append((pattern, handler))
+
+
+class AdminBrowser(fake.Browser):
+    def __init__(self, page=None):
+        super().__init__(page)
+        self.options = []
+
+    def new_context(self, viewport=None, **options):
+        self.options.append(options)
+        self.contexts.append(AdminContext(self.page))
+        return self.contexts[-1]
+
+
+def admin(browser=True):
+    clock = fake.Clock()
+    page = AdminPage(clock)
+    br = AdminBrowser(page if browser else None)
+    ctx = engine.RunContext(urls={"ctc": fake.BASE}, browser=br, ctc_login=("admin", PASSWORD),
+                            discord_guild=GUILD, secrets=[PASSWORD])
+    role = ctc_admin.CtcAdminRole(ctx, "ctc_admin")
+    role.clock = clock
+    role.open()
+    return role, page, br
+
+
+def t_ctc_admin_logs_in_with_context_credentials_never_typed():
+    role, page, br = admin()
+    page.add(CSEL["register"].format(command="picks"))
+    page.add(CSEL["flash_success"], text="Private picks command registered for the configured server.")
+    assert role.do("register", {"command": "picks"}) == {"registered": "picks"}
+    assert br.options[0]["http_credentials"] == {"username": "admin", "password": PASSWORD}, br.options
+    assert not any(PASSWORD in str(el.value) for el in page.els.values()), "the password is never typed"
+    assert page.gotos == [fake.BASE + "/admin/discord-config/picks"], page.gotos
+
+
+def t_a_ctc_form_waits_for_its_answer_beyond_the_click_budget():
+    role, page, _ = admin()
+    page.add(CSEL["create_channel"])
+    page.add(CSEL["channel_id"], text="Channel 900000000000000999")
+    role.do("match_channel", {"match": MATCH})
+    assert page.clicks == [(CSEL["create_channel"], "no wait")], page.clicks
+    assert page.navigations and min(page.navigations) >= 30000, page.navigations
+
+
+def t_a_long_ctc_admin_page_is_no_finding():
+    role, page, _ = admin()
+    page.add(CSEL["register"].format(command="picks"), box={"x": 300, "y": 2400, "width": 200, "height": 30})
+    role.do("register", {"command": "picks"})
+    assert not [f for f in role.ctx.findings if "viewport" in f[1]], role.ctx.findings
+
+
+def t_a_non_loopback_request_is_blocked_and_counted():
+    role, page, br = admin()
+    page.add(CSEL["register"].format(command="stats"))
+    role.do("register", {"command": "stats"})
+    (_, guard), = br.contexts[0].guards
+    seen = []
+
+    class Request:
+        def __init__(self, url):
+            self.request = type("R", (), {"url": url})()
+
+        def abort(self):
+            seen.append(("abort", self.request.url))
+
+        def continue_(self):
+            seen.append(("go", self.request.url))
+    guard(Request("http://127.0.0.1:9096/admin/teams"))
+    guard(Request("https://fonts.example.com/x.woff"))
+    assert seen == [("go", "http://127.0.0.1:9096/admin/teams"), ("abort", "https://fonts.example.com/x.woff")]
+    assert role.page()["blocked"] == 1
+
+
+def t_a_ctc_validation_error_is_a_step_error_with_its_text():
+    role, page, _ = admin()
+    page.add(CSEL["register"].format(command="lineup"))
+    page.add(CSEL["field_error"], texts=["", "Guild ID must be a Discord ID"])
+    raises(lambda: role.do("register", {"command": "lineup"}), "Guild ID must be a Discord ID")
+    del page.els[CSEL["field_error"]]
+    page.add(CSEL["error_title"], text="Business Rule Violation")
+    page.add(CSEL["error_message"], text="Channel creation requires both team Discord roles")
+    raises(lambda: role.do("register", {"command": "lineup"}), "requires both team Discord roles")
+
+
+def t_without_a_browser_every_ctc_action_is_unavailable():
+    role, _, _ = admin(browser=False)
+    for name in ctc_admin.CtcAdminRole.action_names():
+        if name in ("open", "close", "hold"):
+            continue
+        try:
+            role.do(name, {})
+            raise AssertionError(name)
+        except roles.Unavailable:
+            pass
+
+
+def t_season_and_team_read_their_ids_and_the_team_joins_the_season_with_its_drivers():
+    role, page, _ = admin()
+    for key in ("season_name", "season_year", "season_number", "lineup_size", "save", "save_lobby",
+                "add_team_select", "add_team", "team_name", "team_short", "driver_psn", "driver_nickname",
+                "assign_season", "assign_team", "assign"):
+        page.add(CSEL[key], options=[SEASON, TEAMS["ALF"]])
+    page.add(CSEL["lobby_profile"], options=["CTC_2027"])
+    page.add(CSEL["season_link"].format(label="2027 | #1 | Test-Season 2027"), attrs={"href": "/admin/seasons/" + SEASON})
+    page.add(CSEL["team_link"].format(short="ALF"), attrs={"href": "/admin/teams/" + TEAMS["ALF"]})
+    for n in (1, 2):
+        page.add(CSEL["driver_link"].format(psn=f"Test_Alpha_{n}"), attrs={"href": f"/admin/drivers/d{n}"})
+    out = role.do("season", {"name": "Test-Season 2027", "year": 2027, "lineup_size": 2, "lobby_rules": "CTC_2027"})
+    assert out == {"season_id": SEASON}, out
+    assert page.els[CSEL["lineup_size"]].value == "2" and page.els[CSEL["lobby_profile"]].value == "CTC_2027"
+    out = role.do("team", {"season": "Test-Season 2027", "name": "Test Alpha", "short": "ALF",
+                           "drivers": ["Test_Alpha_1", "Test_Alpha_2"]})
+    assert out == {"team_id": TEAMS["ALF"], "driver_ids": ["d1", "d2"]}, out
+    assert page.els[CSEL["assign_team"]].value == TEAMS["ALF"] and page.els[CSEL["assign_season"]].value == SEASON
+    assert fake.BASE + "/admin/drivers/d2/edit" in page.gotos, page.gotos
+    raises(lambda: role.do("team", {"season": "Nope", "name": "X", "short": "X", "drivers": []}), "Nope")
+
+
+def t_match_makes_its_phase_matchday_and_match_and_reads_its_legs():
+    role, page, _ = admin()
+    role.seasons["Test-Season 2027"] = SEASON
+    role.teams.update(TEAMS)
+    page.add(CSEL["edit_phase"], attrs={"href": f"/admin/seasons/{SEASON}/phases/{PHASE}/edit"})
+    for key in ("phase_legs", "save_phase", "matchday_label", "matchday_sort",
+                "save_matchday", "home", "away", "create_match"):
+        page.add(CSEL[key], options=["LEAGUE", TEAMS["ALF"], TEAMS["BRV"]])
+    page.add(CSEL["matchday_link"].format(label="Matchday 1"), attrs={"href": "/admin/matchdays/" + MATCHDAY})
+    page.add(CSEL["match_link"].format(home="ALF", away="BRV"), attrs={"href": "/admin/matches/" + MATCH})
+    page.add(CSEL["match_link"].format(home="BRV", away="ALF"), attrs={"href": "/admin/matches/" + MATCH})
+    page.links = ["/admin/races/" + r for r in RACES]
+    page.goto = lambda url, timeout=None: (page.gotos.append(url), setattr(page, "url", url),
+                                           fake.Response(url))[2]
+    out = role.do("match", {"season": "Test-Season 2027", "home": "ALF", "away": "BRV", "legs": 2})
+    assert out == {"match_id": MATCH, "race_id": RACES[0], "race_ids": RACES, "ref": "match-" + MATCH,
+                   "matchday_id": MATCHDAY}, out
+    assert page.els[CSEL["phase_legs"]].value == "2"
+    assert page.els[CSEL["home"]].value == TEAMS["ALF"] and page.els[CSEL["away"]].value == TEAMS["BRV"]
+    assert f"{fake.BASE}/admin/seasons/{SEASON}/phases/{PHASE}/edit" in page.gotos, page.gotos
+    assert not any("/phases/new" in u for u in page.gotos), "CTC made the REGULAR phase with the season"
+    role.do("match", {"season": "Test-Season 2027", "home": "BRV", "away": "ALF"})
+    edits = [u for u in page.gotos if u.endswith("/edit") and "/phases/" in u]
+    assert len(edits) == 1, "the phase's legs are set once per season"
+
+
+def t_discord_resolves_channel_and_role_names_from_the_guild():
+    role, page, _ = admin()
+    role.seasons["Test-Season 2027"] = SEASON
+    role.teams.update(TEAMS)
+    for key in ("guild", "bot_app", "category", "hook_announcements", "hook_results", "results_channel",
+                "hook_standings", "standings_channel", "save", "team_role", "pick_season", "pick_team",
+                "pick_channel", "save_binding"):
+        page.add(CSEL[key], options=[SEASON, TEAMS["ALF"]])
+    out = role.do("discord", {"season": "Test-Season 2027",
+                              "webhooks": {"announcements": "http://127.0.0.1:8790/api/webhooks/1/a",
+                                           "race-results": "http://127.0.0.1:8790/api/webhooks/2/b",
+                                           "standings": "http://127.0.0.1:8790/api/webhooks/3/c"},
+                              "roles": {"ALF": "Test-Alpha"}, "picks_channels": {"ALF": "team-alpha"}})
+    assert out == {"saved": True}, out
+    value = lambda key: page.els[CSEL[key]].value  # noqa: E731
+    assert (value("guild"), value("bot_app"), value("category")) == (GUILD["id"], GUILD["application_id"],
+                                                                     "900000000000000200")
+    assert (value("results_channel"), value("standings_channel")) == ("900000000000000202", "900000000000000203")
+    assert value("team_role") == "900000000000000013" and value("pick_channel") == "900000000000000206"
+    raises(lambda: role.do("discord", {"season": "Test-Season 2027", "roles": {"ALF": "Nobody"}}), "Nobody")
+
+
+def t_match_channel_returns_the_channel_ctc_made():
+    role, page, _ = admin()
+    page.add(CSEL["create_channel"])
+    page.add(CSEL["channel_id"], text="Channel 900000000000000999")
+    assert role.do("match_channel", {"match": MATCH}) == {"channel": "900000000000000999"}
+    assert page.gotos == [f"{fake.BASE}/admin/matches/{MATCH}"], page.gotos
+
+
+def t_every_ctc_selector_names_something_the_checkouts_templates_have():
+    checkout = os.environ.get(ctc.CHECKOUT_ENV)
+    if not checkout:
+        print("skip: no", ctc.CHECKOUT_ENV)
+        return
+    text = ""
+    for root, _dirs, files in os.walk(os.path.join(checkout, "src", "main", "resources", "templates", "admin")):
+        for name in files:
+            with open(os.path.join(root, name), encoding="utf-8") as fh:
+                text += fh.read()
+    for key, selector in CSEL.items():
+        for token in re.findall(r"#([A-Za-z][\w-]*)", selector):
+            assert f'id="{token}"' in text or f"*{{{token}}}" in text, f"{key}: no element #{token}"
+        for word in re.findall(r':text-is\("([^"]*)"\)', selector):
+            stem = word.split("{")[0]
+            assert stem in text, f"{key}: no text {word!r}"
+        for testid in re.findall(r'data-testid="([^"]*)"', selector):
+            assert f'data-testid="{testid}"' in text, f"{key}: no test id {testid!r}"
+        for cls in re.findall(r"\.([a-z][a-z-]+)", selector):
+            assert re.search(r'class="[^"]*\b' + re.escape(cls) + r'\b', text), f"{key}: no class {cls!r}"
 
 
 if __name__ == "__main__":

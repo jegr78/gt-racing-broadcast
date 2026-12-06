@@ -468,8 +468,21 @@ ephemeral, timeout in seconds), `read` (channel, last: `messages` as {author, co
 `url`, a run secret). An answer "This interaction failed" or a refused interaction fails the
 step with its text. The stand-in's selectors live in `roles/ctc_selectors.py`;
 `tests/test_event_sim_ctc_roles.py` checks them against the checkout's view when
-`RACECAST_SIM_CTC_CHECKOUT` names one. `tools/event-sim/ctc/setup.toml` makes CTC's three
-webhooks and reads a team channel.
+`RACECAST_SIM_CTC_CHECKOUT` names one.
+
+`ctc_admin` acts on CTC's admin pages (the role needs `[ctc]`). Its browser context logs in with
+the run's admin password as HTTP credentials, never typed into a page, and aborts every request
+that leaves loopback (counted as `blocked`). Actions: `season` (name, year, number, lineup_size,
+lobby_rules: `season_id`), `team` (season, name, short, drivers: the team joins the season and
+each PSN ID becomes a driver assigned to it; `team_id`, `driver_ids`), `match` (season, home,
+away, legs, matchday: on the season's first match its REGULAR phase, which CTC makes with the
+season, gets `legs` races per match; `match_id`, `race_id`, `race_ids`, `ref`), `discord` (season,
+webhooks {channel: url}, roles {short: role}, picks_channels {short: channel}, category: names
+in the stand-in's guild), `register` (command: picks, lineup or stats) and `match_channel`
+(match: `channel`). A form waits up to 30 s for CTC's answer; a CTC error page, field error or
+error flash fails the step with its text. The admin pages scroll by design, so a control below
+the viewport is no finding (`page_scrolls`). `tools/event-sim/ctc/setup.toml` sets CTC up for a
+match through these pages and asks `/stats` as a team manager.
 
 ## League widgets browser run (`tools/e2e-league-widgets.py`, #1255)
 

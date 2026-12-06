@@ -3,6 +3,7 @@
 prelude's order, its secrets, the roster from `[ctc] teams` and the checkout's source. Nothing
 is started: `run`, the port lookup and the browser are fakes.
 Run: python3 tests/test_event_sim_ctc.py"""
+import base64
 import contextlib
 import io
 import os
@@ -61,7 +62,7 @@ def _checkout():
     open(os.path.join(d, "sim", "ctc-sim.sh"), "w").close()
     os.makedirs(os.path.join(d, "sim", "discord_standin"))
     with open(os.path.join(d, "sim", "discord_standin", "guild.json"), "w", encoding="utf-8") as fh:
-        fh.write('{"members": [{"id": "100", "username": "admin"}]}')
+        fh.write('{"id": "1", "application_id": "99", "members": [{"id": "100", "username": "admin"}]}')
     return d
 
 
@@ -131,8 +132,9 @@ def t_the_key_and_password_are_run_secrets():
     assert env["RACECAST_SIM_LEAGUE_SERVICE_KEY"] == KEY and env["RACECAST_SIMULATION"] == "1"
     st = stack.Stack(_load(_ctc_toml()), tempfile.mkdtemp(prefix="event-sim-ctc-"), ctc=session)
     ctx = engine.RunContext(secrets=st.run_secrets())
-    scrubbed = ctx.scrub(f"x {KEY} {PASSWORD}")
-    assert KEY not in scrubbed and PASSWORD not in scrubbed, scrubbed
+    basic = base64.b64encode(f"admin:{PASSWORD}".encode()).decode()
+    scrubbed = ctx.scrub(f"x {KEY} {PASSWORD} Authorization: Basic {basic}")
+    assert KEY not in scrubbed and PASSWORD not in scrubbed and basic not in scrubbed, scrubbed
 
 
 def t_a_ctc_scenario_derives_its_roster_from_the_teams_table():

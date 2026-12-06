@@ -1,8 +1,9 @@
-# A maintainer run on the Mac: the CTC simulation instance's Discord guild before CTC is set up.
-# The admin makes the webhooks CTC posts through; a team manager reads its team channel.
-# Needs a ctc-manager checkout (--ctc-checkout) and its catalog seed.
+# A maintainer run on the Mac: CTC set up for a match through its own pages. The guild's admin makes
+# the webhooks CTC posts through; CTC's admin makes the season, both teams with their drivers, a
+# match, the Discord configuration, the three commands and the match channel; a team manager asks
+# /stats. Needs a ctc-manager checkout (--ctc-checkout) and its catalog seed.
 name = "ctc-setup"
-description = "The admin makes CTC's webhooks in the stand-in's guild; a manager reads the team channel."
+description = "CTC set up for a match through its pages, with its Discord guild and commands."
 max_minutes = 15
 
 [event]
@@ -46,3 +47,79 @@ role = "discord:alpha-manager"
 do = "read"
 args = { channel = "team-alpha", last = 5 }
 expect = ["len(result('team_channel').messages) == 0"]
+
+[[step]]
+id = "season"
+role = "ctc_admin"
+do = "season"
+args = { name = "Test-Season 2027", year = 2027, number = 1, lineup_size = 6, lobby_rules = "CTC_2027" }
+
+[[step]]
+id = "alpha"
+role = "ctc_admin"
+do = "team"
+args = { season = "Test-Season 2027", name = "Test Alpha", short = "ALF", drivers = ["Test_Alpha_1", "Test_Alpha_2", "Test_Alpha_3", "Test_Alpha_4", "Test_Alpha_5", "Test_Alpha_6"] }
+expect = ["len(result('alpha').driver_ids) == 6"]
+
+[[step]]
+id = "bravo"
+role = "ctc_admin"
+do = "team"
+args = { season = "Test-Season 2027", name = "Test Bravo", short = "BRV", drivers = ["Test_Bravo_1", "Test_Bravo_2", "Test_Bravo_3", "Test_Bravo_4", "Test_Bravo_5", "Test_Bravo_6"] }
+expect = ["len(result('bravo').driver_ids) == 6"]
+
+[[step]]
+id = "match"
+role = "ctc_admin"
+do = "match"
+args = { season = "Test-Season 2027", home = "ALF", away = "BRV", legs = 2 }
+expect = ["len(result('match').race_ids) == 2"]
+
+[[step]]
+id = "discord"
+role = "ctc_admin"
+do = "discord"
+args = { season = "Test-Season 2027", webhooks = { announcements = "${hook_announcements.url}", race-results = "${hook_results.url}", standings = "${hook_standings.url}" }, roles = { ALF = "Test-Alpha", BRV = "Test-Bravo" }, picks_channels = { ALF = "team-alpha", BRV = "team-bravo" } }
+
+[[step]]
+id = "register_picks"
+role = "ctc_admin"
+do = "register"
+args = { command = "picks" }
+
+[[step]]
+id = "register_lineup"
+role = "ctc_admin"
+do = "register"
+args = { command = "lineup" }
+
+[[step]]
+id = "register_stats"
+role = "ctc_admin"
+do = "register"
+args = { command = "stats" }
+
+[[step]]
+id = "match_channel"
+role = "ctc_admin"
+do = "match_channel"
+args = { match = "${match.match_id}" }
+
+[[step]]
+id = "channel_category"
+role = "api"
+do = "get"
+args = { service = "discord", path = "/api/v10/channels/${match_channel.channel}" }
+expect = ["result('channel_category').parent_id == '900000000000000200'"]
+
+[[step]]
+id = "stats"
+role = "discord:alpha-manager"
+do = "command"
+args = { channel = "team-alpha", text = "/stats" }
+
+[[step]]
+id = "stats_answer"
+role = "discord:alpha-manager"
+do = "wait"
+args = { channel = "team-alpha", contains = "Choose /stats driver or /stats team", ephemeral = true, timeout = 30 }

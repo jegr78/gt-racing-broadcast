@@ -1,0 +1,253 @@
+"""CTC's admin, acting through CTC's own pages as a person does.
+
+`ctc_admin` opens `ctx.url("ctc")` in a browser context that logs in with the run's admin
+credentials (never typed into a page) and aborts every request that leaves loopback, counted
+as `blocked`. Each action fills CTC's labelled controls, submits and reads the result from the
+page it lands on. A CTC error page, a field error or an error flash fails the step with its text."""
+import re
+from urllib.parse import urlsplit
+
+from roles import Role, StepError, Unavailable, builtin, ctc_selectors, register
+from roles.party import CONTROL_MS, Surface
+
+LINKS_SCRIPT = "(sel) => Array.from(document.querySelectorAll(sel)).map(a => a.getAttribute('href') || '')"
+LOOPBACK = ("127.0.0.1", "localhost")
+SUBMIT_MS = 30000             # a form that calls Discord, such as Create Discord Channel, answers in seconds
+COMMANDS = ("picks", "lineup", "stats")
+WEBHOOKS = {"announcements": ("hook_announcements", None), "race-results": ("hook_results", "results_channel"),
+            "standings": ("hook_standings", "standings_channel")}
+
+
+def _last(href):
+    return urlsplit(href).path.rstrip("/").rsplit("/", 1)[-1]
+
+
+@register
+class CtcAdminRole(Surface):
+    """`season` (name, year, number, lineup_size, lobby_rules), `team` (season, name, short,
+    drivers), `match` (season, home, away, legs, matchday), `discord` (season, webhooks, roles,
+    picks_channels, category), `register` (command), `match_channel` (match)."""
+    kind = "ctc_admin"
+    needs_ctc = True
+    service = "ctc"
+    selectors = ctc_selectors.CTC
+    page_scrolls = True
+
+    def open(self):
+        super().open()
+        self.blocked = 0
+        self.seasons, self.teams, self.phases, self.matchdays = {}, {}, {}, {}
+
+    def do(self, action, args):
+        if self.ctx.browser() is None:
+            raise Unavailable(f"{self.kind} needs a browser: {self.ctx.browser_problem()}")
+        if not getattr(self.ctx, "ctc_login", None):
+            raise StepError("ctc_admin: the run has no CTC login (a scenario with [ctc] starts CTC)")
+        return Role.do(self, action, args)
+
+    def context_options(self):
+        user, password = self.ctx.ctc_login
+        return {"http_credentials": {"username": user, "password": password}}
+
+    def prepare_context(self, context):
+        context.route("**/*", self._guard)
+
+    def _guard(self, route):
+        if urlsplit(route.request.url).hostname in LOOPBACK:
+            route.continue_()
+        else:
+            self.blocked += 1
+            route.abort()
+
+    def facts(self):
+        return {"blocked": self.blocked}
+
+    # -- pages ----------------------------------------------------------------
+    def _go(self, path):
+        builtin.PageRole.act_open(self, {"service": self.service, "path": path})
+        self._errors(f"open {path.split('?')[0]}")
+
+    def _errors(self, what):
+        if self.shown(self.sel("error_title")):
+            raise StepError(f"{what}: {self.text(self.sel('error_title'))}: {self.text(self.sel('error_message'))}")
+        problems = [t for t in self.texts(self.sel("field_error")) if t]
+        if problems:
+            raise StepError(f"{what}: {'; '.join(problems)}")
+        if self.shown(self.sel("flash_error")):
+            raise StepError(f"{what}: {self.text(self.sel('flash_error'))}")
+
+    def _submit(self, key, what, **values):
+        loc = self.control(self.sel(key, **values), what)
+        with self.timed("request", what):
+            with self.pg.expect_navigation(timeout=SUBMIT_MS):
+                self.point(loc).click(timeout=CONTROL_MS, no_wait_after=True)
+        self._errors(what)
+
+    def _href(self, key, what, **values):
+        sel = self.sel(key, **values)
+        return self.until(lambda: self.attr(sel, "href"), what, slow=None)
+
+    def _season(self, season):
+        if season in self.seasons.values():
+            return season
+        if season not in self.seasons:
+            raise StepError(f"no season {season!r} made by this role (made: {', '.join(self.seasons) or 'none'})")
+        return self.seasons[season]
+
+    def _team(self, short):
+        if short not in self.teams:
+            raise StepError(f"no team {short!r} made by this role (made: {', '.join(self.teams) or 'none'})")
+        return self.teams[short]
+
+    @staticmethod
+    def _text(args, key, what):
+        value = args.get(key)
+        if not isinstance(value, str) or not value.strip():
+            raise StepError(f"{what}: {key} is required text, not {value!r}")
+        return value
+
+    # -- actions --------------------------------------------------------------
+    def act_season(self, args):
+        name = self._text(args, "name", "season")
+        year, number = args.get("year"), args.get("number", 1)
+        size, rules = args.get("lineup_size", 6), args.get("lobby_rules")
+        if type(year) is not int or type(number) is not int or type(size) is not int:
+            raise StepError(f"season: year, number and lineup_size are whole numbers, not {args!r}")
+        self._go("/admin/seasons/new")
+        self.fill(self.sel("season_name"), name, "Name")
+        self.fill(self.sel("season_year"), year, "Year")
+        self.fill(self.sel("season_number"), number, "Number")
+        self.fill(self.sel("lineup_size"), size, "Drivers per team")
+        self._submit("save", f"save season {name}")
+        sid = _last(self._href("season_link", f"season {name} in the list", label=f"{year} | #{number} | {name}"))
+        self.seasons[name] = sid
+        if rules:
+            self._go(f"/admin/seasons/{sid}/edit")
+            self.choose(self.sel("lobby_profile"), "Rules profile", value=rules)
+            self._submit("save_lobby", "Save lobby rules")
+        return {"season_id": sid}
+
+    def act_team(self, args):
+        sid = self._season(self._text(args, "season", "team"))
+        name, short = self._text(args, "name", "team"), self._text(args, "short", "team")
+        drivers = args.get("drivers", [])
+        if not isinstance(drivers, list) or not all(isinstance(d, str) and d.strip() for d in drivers):
+            raise StepError(f"team: drivers is a list of PSN IDs, not {drivers!r}")
+        self._go("/admin/teams/new")
+        self.fill(self.sel("team_name"), name, "Name")
+        self.fill(self.sel("team_short"), short, "Short Name")
+        self._submit("save", f"save team {short}")
+        tid = _last(self._href("team_link", f"team {short} in the list", short=short))
+        self.teams[short] = tid
+        self._go(f"/admin/seasons/{sid}/edit")
+        self.choose(self.sel("add_team_select"), "Team to add", value=tid)
+        self._submit("add_team", f"add {short} to the season")
+        ids = []
+        for psn in drivers:
+            self._go("/admin/drivers/new")
+            self.fill(self.sel("driver_psn"), psn, "PSN ID")
+            self.fill(self.sel("driver_nickname"), psn, "Nickname")
+            self._submit("save", f"save driver {psn}")
+            did = _last(self._href("driver_link", f"driver {psn} in the list", psn=psn))
+            self._go(f"/admin/drivers/{did}/edit")
+            self.choose(self.sel("assign_season"), "Season", value=sid)
+            self.choose(self.sel("assign_team"), "Team", value=tid)
+            self._submit("assign", f"assign {psn} to {short}")
+            ids.append(did)
+        return {"team_id": tid, "driver_ids": ids}
+
+    def act_match(self, args):
+        """On the season's first match its REGULAR phase, which CTC made with the season, gets
+        `legs` races per match; the matchday is made once; the match's legs come with it."""
+        sid = self._season(self._text(args, "season", "match"))
+        home, away = self._text(args, "home", "match"), self._text(args, "away", "match")
+        hid, aid = self._team(home), self._team(away)
+        legs, label = args.get("legs", 1), args.get("matchday", "Matchday 1")
+        if type(legs) is not int or not 1 <= legs <= 12:
+            raise StepError(f"match: legs is a whole number 1-12, not {legs!r}")
+        if sid not in self.phases:
+            self._go(f"/admin/seasons/{sid}")
+            edit = urlsplit(self._href("edit_phase", "the season's Edit Phase link")).path
+            self._go(edit)
+            self.fill(self.sel("phase_legs"), legs, "Races per match")
+            self._submit("save_phase", "Save Phase")
+            self.phases[sid] = edit.split("/phases/", 1)[1].split("/", 1)[0]
+        if (sid, label) not in self.matchdays:
+            self._go(f"/admin/matchdays/new?seasonId={sid}")
+            self.fill(self.sel("matchday_label"), label, "Label")
+            self.fill(self.sel("matchday_sort"), sum(1 for s, _ in self.matchdays if s == sid), "Sort order")
+            self._submit("save_matchday", f"save {label}")
+            self.matchdays[(sid, label)] = _last(self._href("matchday_link", f"{label} in the list", label=label))
+        mdid = self.matchdays[(sid, label)]
+        self._go(f"/admin/matches/new?matchdayId={mdid}")
+        self.choose(self.sel("home"), "Home team", value=hid)
+        self.choose(self.sel("away"), "Away team", value=aid)
+        self._submit("create_match", f"create {home} vs {away}")
+        mid = _last(self._href("match_link", f"{home} vs {away} on the matchday", home=home, away=away))
+        self._go(f"/admin/matches/{mid}")
+        races = [_last(h) for h in self.pg.evaluate(LINKS_SCRIPT, self.sel("leg_links")) or [] if h]
+        if not races:
+            raise StepError(f"match {home} vs {away}: CTC lists no legs")
+        return {"match_id": mid, "race_id": races[0], "race_ids": races, "ref": "match-" + mid,
+                "matchday_id": mdid}
+
+    def act_discord(self, args):
+        """The guild, bot, match category, webhooks and forum channels on /admin/discord-config,
+        each team's role on its team form and the private picks channel bindings. Channels and
+        roles are names in the stand-in's guild."""
+        guild = getattr(self.ctx, "discord_guild", None) or {}
+        channels, roles = guild.get("channels", {}), guild.get("roles", {})
+        hooks, team_roles = args.get("webhooks", {}), args.get("roles", {})
+        picks, category = args.get("picks_channels", {}), args.get("category", "Matches")
+        if not guild:
+            raise StepError("discord: the run knows no stand-in guild")
+        for what, table in (("webhooks", hooks), ("roles", team_roles), ("picks_channels", picks)):
+            if not isinstance(table, dict) or not all(isinstance(v, str) for v in table.values()):
+                raise StepError(f"discord: {what} is a table of names, not {table!r}")
+        unknown = ([f"webhook channel {k!r}" for k in hooks if k not in WEBHOOKS]
+                   + [f"category {category!r}"] * (category not in channels)
+                   + [f"role {r!r}" for r in team_roles.values() if r not in roles]
+                   + [f"channel {c!r}" for c in picks.values() if c not in channels])
+        if unknown:
+            raise StepError(f"discord: the stand-in's guild has no {', '.join(unknown)}")
+        targets = {short: self._team(short) for short in (*team_roles, *picks)}
+        sid = self._season(self._text(args, "season", "discord")) if picks else None
+        self._go("/admin/discord-config")
+        self.fill(self.sel("guild"), guild["id"], "Guild ID")
+        self.fill(self.sel("bot_app"), guild["application_id"], "Bot Application ID")
+        self.fill(self.sel("category"), channels[category], "Current Match Category ID")
+        for channel, url in hooks.items():
+            hook, channel_id = WEBHOOKS[channel]
+            self.fill(self.sel(hook), url, f"{channel} webhook")
+            if channel_id:
+                self.fill(self.sel(channel_id), channels[channel], f"{channel} channel ID")
+        self._submit("save", "save the Discord configuration")
+        for short, role in team_roles.items():
+            self._go(f"/admin/teams/{targets[short]}/edit")
+            if self.count("select" + self.sel("team_role")):
+                self.choose(self.sel("team_role"), "Discord role", value=roles[role])
+            else:
+                self.fill(self.sel("team_role"), roles[role], "Discord Role ID")
+            self._submit("save", f"save {short}'s role")
+        for short, channel in picks.items():
+            self._go("/admin/discord-config/picks")
+            self.choose(self.sel("pick_season"), "Season", value=sid)
+            self.choose(self.sel("pick_team"), "Team", value=targets[short])
+            self.fill(self.sel("pick_channel"), channels[channel], "Private text channel ID")
+            self._submit("save_binding", f"bind {short} to {channel}")
+        return {"saved": True}
+
+    def act_register(self, args):
+        command = args.get("command")
+        if command not in COMMANDS:
+            raise StepError(f"register: command is one of {', '.join(COMMANDS)}, not {command!r}")
+        self._go("/admin/discord-config/picks")
+        self._submit("register", f"Register /{command}", command=command)
+        return {"registered": command}
+
+    def act_match_channel(self, args):
+        match = self._text(args, "match", "match_channel").removeprefix("match-")
+        self._go(f"/admin/matches/{match}")
+        self._submit("create_channel", "Create Discord Channel")
+        shown = self.until(lambda: re.search(r"\d{5,}", self.text(self.sel("channel_id"))), "the channel ID")
+        return {"channel": shown.group(0)}

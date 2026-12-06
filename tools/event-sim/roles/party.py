@@ -41,6 +41,7 @@ def stint_label(value):
 class Surface(builtin.PageRole):
     """A party's page. Subclasses set `service`, `path`, `ready` (a selector visible once
     the page works), `crew` (whose console token opens it) and `selectors`."""
+    page_scrolls = False      # a page built to scroll, such as a long form, has no viewport finding
     service, path, ready, crew = "relay", "/", "body", ""
     sources = ()             # the shipped files `selectors` comes from (see the drift test)
     selectors = {}
@@ -110,6 +111,8 @@ class Surface(builtin.PageRole):
                 self.pg.wait_for_timeout(POLL_MS)
 
     def _note_outside(self, loc, what):
+        if self.page_scrolls:
+            return
         box, view = loc.bounding_box(), self.viewport
         if not box or what in self._noted:
             return

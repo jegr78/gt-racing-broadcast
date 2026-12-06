@@ -72,5 +72,5 @@ def register(cls):
 
 
 def default_registry():
-    from roles import builtin, discord_view, drivers, party, probe, sender  # noqa: F401  registers the roles
+    from roles import builtin, ctc_admin, discord_view, drivers, party, probe, sender  # noqa: F401  registers the roles
     return dict(REGISTRY)
