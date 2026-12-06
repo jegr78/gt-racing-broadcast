@@ -194,6 +194,21 @@ def t_ci_runs_the_film_stage_page_with_playwright_and_ffmpeg_required():
         f"Playwright and ffmpeg install in the same job before the stage step: {names[playwright:stage + 1]}"
 
 
+def t_the_release_carries_every_file_the_setup_page_downloads():
+    with open(os.path.join(WF_DIR, "release.yml"), encoding="utf-8") as fh:
+        release = fh.read()
+    with open(os.path.join(ROOT, "src", "docs", "slides", "sender-setup.html"), encoding="utf-8") as fh:
+        page = fh.read()
+    linked = set(re.findall(r"release \+ '([\w.-]+)'", page))
+    assert linked == {"racecast-sender.py", "racecast-sender-windows.exe", "racecast-sender-macos"}, linked
+    uploads = re.findall(r'gh release upload "\$\{\{ github.ref_name \}\}" src/relay/racecast-sender.py', release)
+    assert len(uploads) == 1, "one release step uploads the sender script"
+    step = release[release.rindex("- name:", 0, release.index(uploads[0])):release.index(uploads[0])]
+    assert "if: matrix.os == 'ubuntu-latest'" in step, f"only one matrix job uploads the script: {step}"
+    for asset in ("racecast-sender-windows.exe", "racecast-sender-macos"):
+        assert "sender_asset: " + asset in release, f"the release uploads {asset}"
+
+
 if __name__ == "__main__":
     for name, fn in sorted(globals().items()):
         if name.startswith("t_") and callable(fn):

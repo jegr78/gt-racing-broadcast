@@ -109,7 +109,7 @@ _DECK_ROLES = {
 
 def _decks():
     # The role decks plus the landing page, for the wiki-link and asset scans.
-    return [os.path.join(SLIDES, f) for f in (*_DECK_ROLES, "index.html")]
+    return [os.path.join(SLIDES, f) for f in (*_DECK_ROLES, "index.html", "sender-setup.html")]
 
 
 def t_all_decks_scaffolded():
@@ -154,10 +154,12 @@ def t_cheatsheet_present_and_linked():
 def t_favicon_present_and_linked():
     for f in ("favicon.svg", "apple-touch-icon.png"):
         assert os.path.isfile(os.path.join(SLIDES, f)), f"missing {f}"
-    for fname in (*_DECK_ROLES, "index.html"):
+    for fname in (*_DECK_ROLES, "index.html", "sender-setup.html"):
         with open(os.path.join(SLIDES, fname), encoding="utf-8") as fh:
             html = fh.read()
         assert 'href="favicon.svg"' in html, f"{fname} does not link the favicon"
+    with open(os.path.join(SLIDES, "index.html"), encoding="utf-8") as fh:
+        assert 'href="sender-setup.html"' in fh.read(), "the landing page links the sender setup"
 
 
 def t_outbound_wiki_links_resolve():
