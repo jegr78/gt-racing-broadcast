@@ -7,6 +7,15 @@ it does not change what the PlayStation or your other apps do.
 
 ![The invite page](images/driver-invite-page.png)
 
+## Set up before race day
+
+Set the sender up any day before the race with the
+[sender setup page](https://jegr78.github.io/gt-racing-broadcast/sender-setup.html). It
+needs no invite link: pick the device, download the sender from the latest release and
+start it without `--url` and `--code`. The sender then runs in practice mode and uploads
+nothing. Once its dashboard shows the PlayStation in green, the device is ready. On race
+day you only get your command from the invite page below.
+
 ## Get your command
 
 1. Open the invite link the producer shares for the event.
