@@ -18,6 +18,7 @@
   racecast event race [--formation on|off] [--laps N|--time] [--restart keep|neutralise] [--last-lap-seconds N]  # driver telemetry race
   racecast event league [REF]                # load the event REF from the league service (LEAGUE_SERVICE_URL), or show the loaded one; stop clears it
   racecast event result show|send|refresh [RACE] [--recording FILE] [--index N] [--ref REF]  # the race result for the league service: show, send again (replaces the draft), refresh a pending status
+  racecast event review list|make|folder [RECORDING|PATH] [--clear]  # race review file per race recording for the stewards (event stop makes it); folder: copy target on this machine
   racecast event takeover <A-ip> [--funnel] [--stint N]  # take over from another producer: read A's on-air stint+league, pull chat, bring up at that stint. --funnel <magicdns-host> pulls state over the public Funnel using the league CONSOLE_SECRET
   racecast tailscale up|down|status          # connect / disconnect / inspect Tailscale
   racecast obs refresh                       # force-reload the relay-served OBS browser sources (HUD incl. timer)
@@ -1170,7 +1171,8 @@ EXTRA_VERBS = {
 # Internal verbs: routed but never advertised (frozen feed children use run-feed).
 HIDDEN_VERBS = {"streams": ("run-feed",)}
 ONESHOTS = ("preflight", "speedtest", "cookies", "graphics", "media", "brands", "setup", "install-tools", "install-apps", "obs-browser", "update")
-EVENT_VERBS = ("status", "start", "stop", "takeover", "track", "invite", "timing", "race", "league", "result")
+EVENT_VERBS = ("status", "start", "stop", "takeover", "track", "invite", "timing", "race", "league", "result",
+               "review")
 TAILSCALE_VERBS = ("up", "down", "status", "logs")
 OBS_VERBS = ("refresh", "collection", "logs", "stream-target", "benchmark")
 SHEET_VERBS = ("url", "open")           # active league's Google Sheet (from SHEET_ID)
@@ -6549,6 +6551,7 @@ def _start_driver_invite(fresh, path=None, race_data=True):
     if fresh and race_data:
         driver_race.clear_actions(runtime)
         race_recording.rotate(runtime)
+        driver_race.append_audit(runtime, "producer", "new_event")   # the race review's audit window starts here
     if fresh or driver_invite.current(path) is None:
         driver_invite.create(path)
     timing = timing_link.path_in(runtime)
@@ -7072,6 +7075,129 @@ def event_result_cmd(rest):
             sys.exit(1)
     for line in _league_result_lines(league_event_data()):
         print(line)
+
+
+def _review_title(recording, runtime):
+    """The event title for the review of `recording`: only the current recording belongs
+    to the event in event.json."""
+    import race_recording
+    current = race_recording.current_path(runtime)
+    if current and os.path.basename(current) == os.path.basename(recording):
+        return _report_event_title()
+    return ""
+
+
+def race_review_make_data(recording=None, runtime=None, rc=None):
+    """Write the race review of a recording (default: the current one) under
+    runtime/<profile>/reviews/ and copy it into the profile's folder when set.
+    {ok, path, size, copy, warning} or {ok: false, error}."""
+    import race_review
+    runtime = runtime or _runtime_dir()
+    if recording is not None and (not isinstance(recording, str) or recording != os.path.basename(recording)
+                                  or not race_review.RECORDING_RE.match(recording)):
+        return {"ok": False, "error": "name a race-recording-*.sqlite file of this profile"}
+    path, problem = _league_recording_path(recording, runtime)
+    if path is None:
+        return {"ok": False, "error": problem}
+    try:
+        rc = _active_config() if rc is None else rc
+    except Exception:  # noqa: BLE001  the league name only labels the page
+        rc = None
+    try:
+        got = race_review.write(runtime, path, title=_review_title(path, runtime),
+                                league=(rc.name if rc is not None else "") or "")
+    except (OSError, ValueError) as exc:
+        return {"ok": False, "error": f"no race review: {exc}"}
+    return dict(got, ok=True)
+
+
+def race_review_list_data(runtime=None):
+    """The profile's race recordings and reviews and the copy folder, for the Control Center."""
+    import race_review
+    try:
+        return dict(race_review.listing(runtime or _runtime_dir()), ok=True, profile=_active_profile_name())
+    except OSError as exc:
+        return {"ok": False, "error": str(exc)}
+
+
+def race_review_folder_data(folder, runtime=None):
+    """Set the profile's race review folder on this machine ("" clears it)."""
+    import race_review
+    if not isinstance(folder, str):
+        return {"ok": False, "error": "folder must be text"}
+    runtime = runtime or _runtime_dir()
+    try:
+        kept = race_review.set_folder(runtime, folder)
+    except (OSError, ValueError) as exc:
+        return {"ok": False, "error": str(exc)}
+    return {"ok": True, "folder": kept, "folder_ok": bool(kept) and os.path.isdir(kept),
+            "warning": f"{kept} does not exist now: reviews stay under runtime until it does"
+            if kept and not os.path.isdir(kept) else ""}
+
+
+def race_review_file(name, runtime=None):
+    """The path of a review the Control Center may download, or None."""
+    import race_review
+    return race_review.review_path(runtime or _runtime_dir(), name)
+
+
+def _human_size(n):
+    return f"{n / 1048576:.1f} MB" if n >= 1048576 else f"{max(1, n // 1024)} KB"
+
+
+def _print_review(r):
+    print(f"Race review written -> {r['path']} ({_human_size(r['size'])})")
+    if r.get("copy"):
+        print(f"Copied -> {r['copy']}")
+    if r.get("warning"):
+        print(f"warning: {r['warning']}")
+
+
+def event_review_cmd(rest):
+    """racecast event review list|make|folder: the race review file (#1440)."""
+    import argparse
+    parser = argparse.ArgumentParser(
+        prog="racecast event review",
+        description="The race review: one HTML file per race recording with the standings over "
+                    "the whole event, lap times, DC events and the log of decisions, for the "
+                    "stewards. It opens in a browser without the relay. `event stop` makes it; "
+                    "`make` makes it for any recording. It lands under the profile's runtime "
+                    "folder and, when set, as a copy in the folder `folder PATH` sets on this "
+                    "machine. Nothing is sent anywhere.")
+    parser.add_argument("action", nargs="?", choices=("list", "make", "folder"), default="list")
+    parser.add_argument("target", nargs="?",
+                        help="make: a race-recording-*.sqlite name (default: the current one); "
+                             "folder: the folder to copy reviews into")
+    parser.add_argument("--clear", action="store_true", help="folder: stop copying reviews")
+    args = parser.parse_args(rest)
+    _apply_active_profile_env()
+    if args.action == "make":
+        r = race_review_make_data(args.target)
+        if not r["ok"]:
+            print(r["error"])
+            sys.exit(1)
+        _print_review(r)
+        return
+    if args.action == "folder" and (args.target is not None or args.clear):
+        r = race_review_folder_data("" if args.clear else args.target)
+        if not r["ok"]:
+            print(r["error"])
+            sys.exit(1)
+        if r.get("warning"):
+            print(f"warning: {r['warning']}")
+    d = race_review_list_data()
+    if not d["ok"]:
+        print(d["error"])
+        sys.exit(1)
+    print(f"Copy folder: {d['folder']}{'' if d['folder_ok'] else ' (missing)'}" if d["folder"]
+          else "Copy folder: none (`racecast event review folder PATH` sets one)")
+    if args.action == "folder":
+        return
+    if not d["items"]:
+        print("No race recordings.")
+    for item in d["items"]:
+        review = f"{item['review']} ({_human_size(item['size'])})" if item["review"] else "no review yet"
+        print(f"  {item['recording'] or '(recording gone)'}: {review}")
 
 
 def event_league_cmd(rest):
@@ -7835,6 +7961,7 @@ def event_stop(rest):
                 print(f"report: Discord send failed ({exc}).")
         except Exception as exc:  # noqa: BLE001  no health data etc.; still tear down
             print(f"report: skipped ({exc}).")
+        _event_stop_review()
     # Leave the Discord voice channel we auto-joined at event start (default on,
     # RACECAST_DISCORD_AUTOLEAVE=0 kills it). Best-effort, never blocks teardown.
     _discord_autoleave()
@@ -7853,6 +7980,30 @@ def event_stop(rest):
     _wait_timing_host_end()
     relay_stop([])
     print("OBS/Discord/Tailscale keep running: quit them manually if needed.")
+
+
+def _event_stop_review():
+    """The race review of the event's recording, before the teardown: on Windows a
+    panel-spawned stop dies with the relay. A qualifying event has no recording."""
+    import race_recording
+    try:
+        path = race_recording.current_path(_runtime_dir())
+        if not path or not os.path.isfile(path):
+            return
+        try:   # the laps still waiting for GT7's verdict, so the review has every lap
+            reply = _relay_post_json(f"http://127.0.0.1:{_relay_port()}/drivers/race/recording",
+                                     {"action": "flush"}, timeout=10)
+            if not reply.get("ok"):
+                print(f"race review: the last laps may be missing ({reply.get('error') or 'flush refused'}).")
+        except Exception:  # noqa: BLE001  no relay: the recording is complete as it is
+            pass
+        r = race_review_make_data()
+        if r["ok"]:
+            _print_review(r)
+        else:
+            print(f"race review: skipped ({r['error']}).")
+    except Exception as exc:  # noqa: BLE001  the review never blocks the teardown
+        print(f"race review: skipped ({exc}).")
 
 
 def _takeover_port(args):
@@ -8241,6 +8392,7 @@ DISPATCH = {
     ("event", "race"): event_race_cmd,
     ("event", "league"): event_league_cmd,
     ("event", "result"): event_result_cmd,
+    ("event", "review"): event_review_cmd,
     ("tailscale", "up"): tailscale_up_cmd, ("tailscale", "down"): tailscale_down_cmd,
     ("tailscale", "status"): tailscale_status_cmd,
     ("obs", "refresh"): obs_refresh_cmd, ("obs", "collection"): obs_collection_cmd,
@@ -11320,6 +11472,9 @@ def run_ui(rest, fail=sys.exit, open_browser=True, destination="/"):
         "gt7_data_status": gt7_data_status_data,
         "timing_host_status": timing_host_status_data,
         "league_event": league_event_data,
+        "race_review_list": race_review_list_data,
+        "race_review_file": race_review_file,
+        "race_review_folder": race_review_folder_data,
         "league_event_load": league_event_load_data,
         "league_timing_set": league_timing_data,
         "league_result_send": league_result_send_data,

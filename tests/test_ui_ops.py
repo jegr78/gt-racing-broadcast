@@ -1277,6 +1277,19 @@ def t_health_import_rejects_leading_dash():
             pass
 
 
+
+def t_race_review_make_takes_only_a_race_recording_name():
+    assert ui_ops.build_argv("race-review-make", {"recording": "race-recording-20261205-180000-2.sqlite"}) == \
+        ["event", "review", "make", "race-recording-20261205-180000-2.sqlite"]
+    assert ui_ops.build_argv("race-review-make") == ["event", "review", "make"]
+    assert "race-review-make" in ui_ops.PROFILE_OPS, "a review is written for the profile the page shows"
+    for bad in ("../race-recording-20261205-180000.sqlite", "--clear", "x.sqlite", "race-recording-1.sqlite"):
+        try:
+            ui_ops.build_argv("race-review-make", {"recording": bad})
+        except ValueError:
+            continue
+        raise AssertionError(f"accepted {bad!r}")
+
 if __name__ == "__main__":
     import inspect, tempfile
     with tempfile.TemporaryDirectory() as tmp:

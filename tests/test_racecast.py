@@ -7349,8 +7349,9 @@ def t_event_stop_reports_then_tears_down():
     calls = []
     saved = (m._build_report_file, m._send_report_core, m.relay_stop,
               m.companion_stop, m.streams_stop, m._streams_static_dir,
-              m._relay_is_alive)
+              m._relay_is_alive, m._event_stop_review)
     try:
+        m._event_stop_review = lambda: calls.append("review")
         m._build_report_file = lambda: (calls.append("build"),
                                          {"path": "/tmp/r.html", "summary": "s",
                                           "report": {"x": 1}})[1]
@@ -7368,22 +7369,99 @@ def t_event_stop_reports_then_tears_down():
         # the relay and relay_stop's `taskkill /T` would kill it mid-teardown, so
         # companion/streams cleanup must finish first.
         assert calls.index("companion_stop") < calls.index("relay_stop")
+        assert calls.index("review") < calls.index("relay_stop"), "the race review is made before the relay stops"
 
         calls.clear()
         m.event_stop(["--no-report"])
-        assert "build" not in calls and "send" not in calls
+        assert "build" not in calls and "send" not in calls and "review" not in calls
         assert "relay_stop" in calls
     finally:
         (m._build_report_file, m._send_report_core, m.relay_stop,
          m.companion_stop, m.streams_stop, m._streams_static_dir,
-         m._relay_is_alive) = saved
+         m._relay_is_alive, m._event_stop_review) = saved
+
+
+def t_event_stop_makes_the_race_review_of_the_current_recording():
+    import race_recording
+    saved = (m._runtime_dir, m._active_config, m._report_event_title, m._relay_post_json)
+    with tempfile.TemporaryDirectory() as d:
+        try:
+            m._runtime_dir = lambda: d
+            m._active_config = lambda: None
+            m._report_event_title = lambda: "Spa 6h"
+            m._relay_post_json = lambda *_a, **_k: {"ok": True}
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                m._event_stop_review()
+            assert buf.getvalue() == "", "a qualifying event has no recording and says nothing"
+            store = race_recording.open_current(d, 1796493600.0)
+            store.add_sample(1796493605.0, {"state": "racing", "red_flag": None, "rows": []})
+            store.close()
+            with contextlib.redirect_stdout(buf):
+                m._event_stop_review()
+            out = buf.getvalue()
+            path = os.path.join(d, "reviews", "race-review-20261205-180000.html")
+            assert os.path.isfile(path) and "Race review written -> " + path in out, out
+            with open(path, encoding="utf-8") as fh:
+                assert "Spa 6h" in fh.read(), "the current recording carries the event title"
+        finally:
+            m._runtime_dir, m._active_config, m._report_event_title, m._relay_post_json = saved
+
+
+def t_event_stop_writes_the_held_laps_before_the_race_review():
+    import race_recording
+    import race_review
+    saved = (m._runtime_dir, m._active_config, m._report_event_title, m._relay_post_json)
+    with tempfile.TemporaryDirectory() as d:
+        try:
+            m._runtime_dir = lambda: d
+            m._active_config = lambda: None
+            m._report_event_title = lambda: ""
+            store = race_recording.open_current(d, 1796493600.0)
+            store.add_sample(1796493605.0, {"state": "racing", "red_flag": None, "rows": []})
+            store.close()
+            posted = []
+
+            def relay(url, payload, timeout=3):
+                posted.append((url, payload))
+                held = race_recording.open_current(d, 1796493600.0)
+                held.add_laps([{"entry": "7", "driver": "D", "ms": 90000, "lap": 9, "t": 1796493604.0}])
+                held.close()
+                return {"ok": True}
+            m._relay_post_json = relay
+            with contextlib.redirect_stdout(io.StringIO()):
+                m._event_stop_review()
+            assert [p for u, p in posted if u.endswith("/drivers/race/recording")] == [{"action": "flush"}], posted
+            with open(os.path.join(d, "reviews", "race-review-20261205-180000.html"), encoding="utf-8") as fh:
+                page = fh.read()
+            data = race_review.unpack(page.split('type="application/octet-stream">')[1].split("<")[0])
+            assert [x["ms"] for x in data["laps"]] == [90000], f"the held lap is in the review: {data['laps']}"
+
+            m._relay_post_json = lambda *_a, **_k: {"ok": False, "error": "the recording dropped the held laps"}
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                m._event_stop_review()
+            out = buf.getvalue()
+            assert "the last laps may be missing (the recording dropped the held laps)" in out, out
+            assert "Race review written" in out, "a failed flush only says so, the review is still made"
+
+            def down(url, payload, timeout=3):
+                raise OSError("relay down")
+            m._relay_post_json = down
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                m._event_stop_review()
+            assert "Race review written" in buf.getvalue(), "a relay that does not answer never blocks the review"
+        finally:
+            m._runtime_dir, m._active_config, m._report_event_title, m._relay_post_json = saved
 
 
 def t_event_stop_report_failure_still_tears_down():
     calls = []
     saved = (m._build_report_file, m.relay_stop, m.companion_stop,
-              m.streams_stop, m._streams_static_dir, m._relay_is_alive)
+              m.streams_stop, m._streams_static_dir, m._relay_is_alive, m._event_stop_review)
     try:
+        m._event_stop_review = lambda: None
         def boom():
             raise RuntimeError("no health data")
         m._build_report_file = boom
@@ -7396,7 +7474,7 @@ def t_event_stop_report_failure_still_tears_down():
         assert "relay_stop" in calls
     finally:
         (m._build_report_file, m.relay_stop, m.companion_stop,
-         m.streams_stop, m._streams_static_dir, m._relay_is_alive) = saved
+         m.streams_stop, m._streams_static_dir, m._relay_is_alive, m._event_stop_review) = saved
 
 
 def t_discord_autoleave_gate():
@@ -7430,8 +7508,9 @@ def t_event_stop_calls_discord_autoleave():
     calls = []
     saved = (m._build_report_file, m._send_report_core, m.relay_stop,
              m.companion_stop, m.streams_stop, m._streams_static_dir,
-             m._discord_autoleave, m._relay_is_alive)
+             m._discord_autoleave, m._relay_is_alive, m._event_stop_review)
     try:
+        m._event_stop_review = lambda: None
         m._build_report_file = lambda: {"path": "/tmp/r.html", "summary": "s",
                                         "report": {}}
         m._send_report_core = lambda p, report=None, window=None: None
@@ -7446,7 +7525,7 @@ def t_event_stop_calls_discord_autoleave():
     finally:
         (m._build_report_file, m._send_report_core, m.relay_stop,
          m.companion_stop, m.streams_stop, m._streams_static_dir,
-         m._discord_autoleave, m._relay_is_alive) = saved
+         m._discord_autoleave, m._relay_is_alive, m._event_stop_review) = saved
 
 
 def t_event_stop_noop_when_already_stopped():
@@ -7974,6 +8053,9 @@ def t_driver_invite_follows_the_event_and_regenerates():
     m._start_driver_invite(True, path=path)
     assert not os.path.exists(actions), "a new event drops the last event's corrections"
     assert not os.path.exists(pointer), "a new event rotates the recording"
+    with open(os.path.join(d, "driver-race-audit.jsonl"), encoding="utf-8") as fh:
+        marks = [json.loads(line)["action"] for line in fh]
+    assert marks == ["new_event", "new_event"], f"each new event with the relay stopped marks the audit log: {marks}"
     assert m.event_invite_data(path=path, links=links)["funnel"] != first["funnel"], "a new event, a new link"
     renewed = m.event_invite_data(new=True, path=path, links=links)
     assert renewed["active"] and renewed["funnel"] != first["funnel"]

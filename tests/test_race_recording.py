@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Stdlib unit checks for the race recording store. Run: python3 tests/test_race_recording.py"""
+import json
 import os
 import sys
 import tempfile
@@ -1300,6 +1301,105 @@ def t_a_crash_a_relay_restart_brings_back_later_reopens_its_event():
         finally:
             h.close()
 
+
+
+def t_laps_are_kept_and_the_whole_recording_reads_back_read_only():
+    with tempfile.TemporaryDirectory() as d:
+        h = _Rec(d)
+        try:
+            h.rec.observe(_st(), {}, 10.0)
+            h.rec.add_laps([{"entry": "7", "driver": "D7", "ms": 91234, "lap": 1, "t": 12.5},
+                            {"entry": "8", "driver": "D8", "ms": 92000, "lap": 1, "t": 13.0}])
+            h.rec.record_dc("rc", "7", "D7", 11.0)
+            h.flush()
+            path = h.store.path
+        finally:
+            h.close()
+        for ext in ("-wal", "-shm"):
+            if os.path.exists(path + ext):
+                os.remove(path + ext)
+        got = rr.read_recording(path)
+        assert [t for t, _doc in got["samples"]] == [10.0], got["samples"]
+        assert got["samples"][0][1]["rows"][0]["entry"] == "7", got["samples"]
+        assert [(x["entry"], x["ms"], x["t"]) for x in got["laps"]] == [("7", 91234, 12.5), ("8", 92000, 13.0)], got["laps"]
+        assert [e["entry"] for e in got["events"]] == ["7"] and got["events"][0]["decided_by"] == "rc", got["events"]
+        assert got["meta"]["started_by"] == "auto", got["meta"]
+        assert not [ext for ext in ("-wal", "-shm") if os.path.exists(path + ext)], "the read writes nothing"
+
+
+def t_each_race_start_and_race_reset_is_kept_as_a_race_boundary():
+    with tempfile.TemporaryDirectory() as d:
+        h = _Rec(d)
+        try:
+            h.rec.observe(_st(), {}, 10.0)
+            h.rec.observe(_st(), {}, 400.0)            # a long pause in the same race
+            h.rec.new_race(500.0)
+            h.rec.observe(_st(), {}, 510.0)
+            h.rec.observe(_st("finished"), {}, 600.0)
+            h.rec.observe(_st(), {}, 900.0)            # the next race counts
+            h.flush()
+            path = h.store.path
+        finally:
+            h.close()
+        starts = json.loads(rr.read_recording(path)["meta"]["race_starts"])
+        assert starts == [10.0, 500.0, 900.0], f"a race start or reset, never a pause: {starts}"
+
+
+def t_a_race_start_press_is_its_races_only_mark():
+    with tempfile.TemporaryDirectory() as d:
+        h = _Rec(d)
+        try:
+            h.rec.start("director")
+            h.rec.observe(_st("grid"), {}, 5.0)
+            h.rec.new_race(8.0)                         # Race start pressed on the grid
+            h.rec.observe(_st("grid"), {}, 9.0)
+            h.rec.observe(_st(), {}, 30.0)              # the first counting lap
+            h.rec.observe(_st("finished"), {}, 600.0)
+            h.rec.observe(_st(), {}, 900.0)             # the next race, without a press
+            h.flush()
+            path = h.store.path
+        finally:
+            h.close()
+        starts = json.loads(rr.read_recording(path)["meta"]["race_starts"])
+        assert starts == [8.0, 900.0], f"one mark per race, the press or else its first counting lap: {starts}"
+
+
+def t_a_stopped_writer_answers_a_flush_at_once():
+    import threading
+    import time
+    with tempfile.TemporaryDirectory() as d:
+        store = rr.Store(os.path.join(d, "r.sqlite"))
+        w = rr.Writer(store)
+        try:
+            assert w.flush() is True
+            w.stop()
+            before, t0 = threading.active_count(), time.monotonic()
+            assert w.flush() is False, "a stopped writer never finishes a flush"
+            assert time.monotonic() - t0 < 0.5 and threading.active_count() <= before, \
+                "the flush answers at once and leaves no thread behind"
+        finally:
+            store.close()
+
+
+def t_an_old_recording_without_a_laps_table_reads_with_laps_none():
+    import sqlite3
+    with tempfile.TemporaryDirectory() as d:
+        path = os.path.join(d, "race-recording-20240101-120000.sqlite")
+        conn = sqlite3.connect(path)
+        conn.executescript("CREATE TABLE samples (t REAL PRIMARY KEY, doc TEXT NOT NULL);"
+                           "CREATE TABLE events (id INTEGER PRIMARY KEY, doc TEXT NOT NULL);"
+                           "CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT);")
+        conn.execute("INSERT INTO samples VALUES (?, ?)", (5.0, '{"state": "racing", "rows": []}'))
+        conn.commit()
+        conn.close()
+        got = rr.read_recording(path)
+        assert got["laps"] is None and len(got["samples"]) == 1 and got["events"] == [], got
+        try:
+            rr.read_recording(os.path.join(d, "missing.sqlite"))
+        except OSError:
+            pass  # expected
+        else:
+            raise AssertionError("a missing recording is an OSError")
 
 if __name__ == "__main__":
     for name, fn in sorted(globals().items()):

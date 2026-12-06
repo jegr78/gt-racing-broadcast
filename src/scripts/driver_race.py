@@ -236,6 +236,16 @@ def _last_audited(path):
     return {k: record[k] for k in ("ts", "who", "action")}
 
 
+def append_audit(runtime_dir, who, action, now=None, **fields):
+    """Audit an action taken while no relay runs (best-effort)."""
+    record = dict({"ts": time.time() if now is None else now, "who": str(who)[:80], "action": action}, **fields)
+    try:
+        with open(os.path.join(runtime_dir, AUDIT), "a", encoding="utf-8") as fh:
+            fh.write(json.dumps(record, ensure_ascii=False) + "\n")
+    except OSError:
+        pass  # the audit log never blocks an event start
+
+
 def clear_actions(runtime_dir):
     """A fresh event: drop every action (corrections, rejoin marks, retirements, driver
     names, tyre compounds, qualifying corrections) and the fastest lap; the audit log stays."""
@@ -720,6 +730,7 @@ class Service:
         self._rec_failing = False
         self._rec_allowed = False   # set by open_recording()
         self._race = None
+        self._orphan_laps = []
         self._race_pick = object()
         self._line_tried = None
         self._stints = None         # endurance: the Schedule's stint rows, one lobby each
@@ -779,11 +790,41 @@ class Service:
         pick = self._pick()
         pick_id = pick["id"] if pick else None
         if self._race is None or pick_id != self._race_pick:
-            self._race = self._build(pick_id)
+            self._replace_race(pick_id)
         elif pick_id and self._race.length is None \
                 and self._clock() - self._line_tried >= LINE_RETRY_S:
-            self._race = self._build(pick_id)     # the line may have been downloaded since
+            self._replace_race(pick_id)           # the line may have been downloaded since
         return self._race
+
+    @staticmethod
+    def _wall_laps(laps, offset):
+        return [dict(lap, t=round(lap["t"] + offset, 3)) for lap in laps]
+
+    def recording_flush(self):
+        """Write every lap still waiting for GT7's verdict now, without it: the race review
+        at event stop reads the recording while the relay still runs. {ok, error?}."""
+        with self._lock:
+            rec, race = self._rec, self._race
+            if rec is None:
+                return {"ok": True}
+            laps = self._orphan_laps + (race.take_laps() if race is not None else [])
+            self._orphan_laps = []
+            laps = self._wall_laps(laps, self._wall() - self._clock())
+            try:
+                queued = rec.add_laps(laps)
+            except Exception as e:  # noqa: BLE001  reported to the caller
+                return {"ok": False, "error": f"the held laps could not be queued: {e}"}
+        if not queued:
+            return {"ok": False, "error": "the recording dropped the held laps"}
+        if not rec._writer.flush():
+            return {"ok": False, "error": "the recording did not finish writing in time"}
+        return {"ok": True}
+
+    def _replace_race(self, pick_id):
+        """A new race; the old one's timed laps still go to the recording."""
+        if self._race is not None:
+            self._orphan_laps.extend(self._race.take_laps())
+        self._race = self._build(pick_id)
 
     def _build(self, pick_id):
         s = read_settings(self._path)
@@ -1186,7 +1227,15 @@ class Service:
                 self._save_start_state()
             recording = self._recording_dir and self._enabled()
             standings = self._current().standings(self._clock()) if recording else None
+            offset = self._wall() - self._clock()
+            race = self._current()
+            laps, self._orphan_laps = self._orphan_laps + race.take_laps(self._clock()), []
+            laps = self._wall_laps(laps, offset)
             rec = self._rec
+            if recording and rec is not None and laps:
+                # Queued under the lock: a new event closes this recorder only after them.
+                self._guarded(lambda: rec.add_laps(laps))
+                laps = []
             generation = rec.generation if rec is not None else None
             epoch = self._event_epoch
             deleted = self._quali_deleted
@@ -1194,7 +1243,7 @@ class Service:
         if recording:
             self._mark_dc(standings["entries"])
             self._wall_red(standings)
-            self._observe(standings, snap.get("classes"), generation=generation, epoch=epoch)
+            self._observe(standings, snap.get("classes"), generation=generation, epoch=epoch, laps=laps)
         self.save_fastest()
 
     def _keep_quali_result(self, snap, segment, epoch, deleted):
@@ -1254,9 +1303,9 @@ class Service:
         if grid:
             grid["point_wall"] = None if grid.get("point") is None else round(grid["point"] + offset, 1)
 
-    def _observe(self, standings, classes=None, generation=None, epoch=None):
-        """Feed the recorder; a recording failure never stops the tick. Standings read
-        before a new event (`epoch`) never reach its recorder."""
+    def _observe(self, standings, classes=None, generation=None, epoch=None, laps=()):
+        """Feed the recorder its standings and the timed `laps`; a recording failure never
+        stops the tick. Standings read before a new event (`epoch`) never reach its recorder."""
         if self._rec is None and (not self._rec_allowed or self._clock() < self._rec_retry):
             return
 
@@ -1264,6 +1313,7 @@ class Service:
             rec = self._recorder()
             if epoch is None or epoch == self._event_epoch:
                 rec.observe(standings, self._compound_codes, self._wall(), classes, generation)
+                rec.add_laps(laps)
         self._guarded(feed)
 
     def _guarded(self, fn):
@@ -2310,6 +2360,8 @@ class Service:
         opens a new file. A new `qualifying` event also clears the qualifying result."""
         with self._lock:
             self._log(who, "new_event", **({"qualifying": True} if qualifying else {}))
+            old_laps = self._orphan_laps + (self._race.take_laps() if self._race is not None else [])
+            old_laps, self._orphan_laps = self._wall_laps(old_laps, self._wall() - self._clock()), []
             with self._rec_lock:   # no recorder can reopen the old pointer in between
                 rec, self._rec = self._rec, None
                 if self._recording_dir:
@@ -2334,6 +2386,7 @@ class Service:
             self._file_cache.clear()
             self._race = self._build(self._pick()["id"] if self._pick() else None)
         if rec is not None:   # outside the locks: a flush can take seconds
+            self._guarded(lambda: rec.add_laps(old_laps))   # the old event's laps stay with its recording
             rec._writer.flush()
             rec._writer.stop()
             rec._store.close()
@@ -2379,7 +2432,7 @@ class Service:
                 atomic_replace.retry_windows_file_operation(lambda: os.remove(self._fastest_path()))
             except FileNotFoundError:
                 pass  # no fastest lap recorded
-            self._race = self._build(self._pick()["id"] if self._pick() else None)
+            self._replace_race(self._pick()["id"] if self._pick() else None)
             # Under the lock, so a tick reads the new race and the new generation together.
             rec = self._rec
             if rec is not None:

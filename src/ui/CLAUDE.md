@@ -66,7 +66,10 @@ Loaded when working under `src/ui/`.
   recording the job could not index. Set track shows "Indexing…" on its button while
   its job runs. The CLI and the event-stop report keep building; the Report view's
   Generate runs `racecast report generate` as the `report-generate` job and reads the
-  written file through `GET /api/report/read?name=`. A counted lap's trace closes at
+  written file through `GET /api/report/read?name=`. Its Race reviews list (#1440) reads
+  `GET /api/race-review`, downloads through `GET /api/race-review/file?name=` (listed names
+  only) and makes one with the `race-review-make` job; the Profile view's Race review folder
+  posts `POST /api/race-review/folder` with `expectedProfile`. A counted lap's trace closes at
   the full lap length with a common zero-based, lap-normalized receiver clock, so its
   sectors add up without a backwards closing point. Index version 10 binds sparse
   recording seek offsets to the original file and complete recording header, and separates capture

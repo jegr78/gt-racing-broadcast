@@ -378,7 +378,10 @@ role, but does not have to.
 When the interviews and the on-air wrap-up are done, the director presses **OUTRO**, the
 looping outro clip plays (with its own audio) and stays on air. After that you can **Stop
 Streaming** in OBS at any time, then wind everything down with **Stop event**
-(`racecast event stop`). (`Ctrl+C` only applies to the foreground `racecast relay run`
+(`racecast event stop`). Stop event also writes the post-event report and the
+[race review](Driver-Telemetry#race-review), the stewards' file with the standings, lap
+times and decisions of the whole event, and copies the review into the league's shared
+folder when the Profile view sets one. (`Ctrl+C` only applies to the foreground `racecast relay run`
 debug mode: the normal relay runs as a background service.)
 
 ---

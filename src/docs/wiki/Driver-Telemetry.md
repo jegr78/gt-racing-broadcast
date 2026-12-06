@@ -1268,6 +1268,51 @@ The relay records the live race for Race Control to review after the fact.
   seconds before the event's last packet (default 10). Its slider covers the whole
   recording, and it follows a recording that still runs. It opens through the console,
   for the director and Race Control.
+- **Lap times.** The recording also keeps every lap the relay timed with GT7's time:
+  the car, the driver, the lap number, when the car crossed the line and whether GT7 took
+  the lap as valid. A lap the relay
+  could not time has no exact time and is missing from the recording. A recording made
+  before this version has no lap times.
+
+### Race review
+
+The race review is one HTML file per race recording for Race Control, the league's
+stewards, the director and the producer, days or weeks after the event. It opens in any
+browser from the file itself, without racecast, a server or a network connection. Every
+race of the event is in it, complete:
+
+- the standings at any moment, with a slider over the whole event, as **Browse
+  recording** shows them: state, red flag, positions, gaps, intervals, laps down, pit
+  stops, tyre and corrections;
+- the disconnects and red flags with their decisions, each with **Show standings**;
+- the lap times per car and driver with the tyre and the pit stops. A lap GT7 kept out of
+  its best lap while it was faster is marked invalid, and the best lap is the fastest one
+  GT7 took as its best. A recording made before lap times were recorded shows no lap
+  tables;
+- every decision and correction of the event from `driver-race-audit.jsonl` with the
+  person's name, with a filter.
+
+Every result in it is provisional. The league publishes the final result in Discord after
+its stewards reviewed the incidents, and the file is their material.
+
+`racecast event stop` makes the review of the event's recording before it stops the relay,
+like the post-event report, and skips it with `--no-report`. `racecast event review make
+[RECORDING]` makes it for any stored recording, older ones too; the Control Center's
+**Report** view lists the recordings with **Download** and **Make**. The file lands in
+`runtime/<profile>/reviews/race-review-<UTC stamp>.html`. A 3 h race of 30 cars is about
+2.4 MB. Nothing is sent or uploaded. The producer hands the file to the stewards, or sets a
+**Race review folder** in the Control Center's Profile view, for example in the sync
+folder of Google Drive for desktop, and every review is also copied there. `racecast event
+review folder PATH` sets the same folder. It is a setting of this machine in
+`runtime/<profile>/race-review.json`, so a profile export leaves it out and an import never
+sets it. A missing or unwritable folder gives a warning, and the file under `runtime/`
+stays. The file has no password, and the shared folder controls who reads it.
+
+The review takes the audit lines of its own event, from the event's start, marked
+`new_event` in the log, up to the next event's start. For an older recording, the review
+shows only the audit lines from its own time span. After a takeover, each producer's
+machine makes its own review file for its part of the event, so the stewards receive one
+file per producer.
 
 The box detection and the lap counter in the pit lane are not yet confirmed against a
 recording of real pit stops. Apart from the saved parts above, the race lives in the

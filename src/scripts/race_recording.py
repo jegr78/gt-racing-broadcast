@@ -3,7 +3,8 @@
 Stdlib only. A pointer file names the current recording; `rotate` clears it so the
 next `open_current` starts a fresh file. Samples are one JSON document per second.
 The meta key `results` holds each finished race's league result (#1254), so a result
-can be sent again from the file after the event."""
+can be sent again from the file after the event. The `laps` table holds each lap the
+relay timed (#1440); a recording made before it has no such table."""
 import datetime
 import json
 import logging
@@ -36,6 +37,7 @@ _SCHEMA = """
 CREATE TABLE IF NOT EXISTS samples (t REAL PRIMARY KEY, doc TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS events (id INTEGER PRIMARY KEY, doc TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT);
+CREATE TABLE IF NOT EXISTS laps (id INTEGER PRIMARY KEY, t REAL NOT NULL, doc TEXT NOT NULL);
 """
 
 
@@ -60,9 +62,9 @@ def merged_results(raw, doc):
     return json.dumps(sorted(docs, key=lambda d: d.get("finished_at") or 0))
 
 
-def stored_results(path):
-    """The league results a recording file holds, oldest first. Opens the file read-only;
-    OSError when it cannot be read."""
+def _read_only(path, read):
+    """`read(conn)` on the recording file opened read-only, in one transaction; OSError
+    when it cannot be read."""
     if not os.path.isfile(path):
         raise OSError(f"no such recording: {path}")
     # A closed recording opens immutable, so the read leaves no -wal or -shm file behind.
@@ -70,12 +72,37 @@ def stored_results(path):
     try:
         conn = sqlite3.connect(pathlib.Path(path).resolve().as_uri() + mode, uri=True)
         try:
-            row = conn.execute("SELECT value FROM meta WHERE key=?", (RESULTS_KEY,)).fetchone()
+            conn.execute("BEGIN")
+            return read(conn)
         finally:
             conn.close()
-    except sqlite3.Error as e:
+    except (sqlite3.Error, ValueError) as e:
         raise OSError(f"cannot read the recording: {e}") from None
+
+
+def stored_results(path):
+    """The league results a recording file holds, oldest first. Opens the file read-only;
+    OSError when it cannot be read."""
+    row = _read_only(path, lambda c: c.execute("SELECT value FROM meta WHERE key=?",
+                                               (RESULTS_KEY,)).fetchone())
     return _results(row[0] if row else None)
+
+
+def read_recording(path):
+    """The whole recording, read-only: {samples: [(t, doc)] oldest first, events oldest
+    first, laps oldest first or None for a file without a laps table, meta: {key: value}}.
+    OSError when it cannot be read."""
+    def read(conn):
+        tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+        samples = [(t, json.loads(doc)) for t, doc in
+                   conn.execute("SELECT t, doc FROM samples ORDER BY t")] if "samples" in tables else []
+        events = [{**json.loads(doc), "id": i} for i, doc in
+                  conn.execute("SELECT id, doc FROM events ORDER BY id")] if "events" in tables else []
+        laps = [json.loads(doc) for (doc,) in
+                conn.execute("SELECT doc FROM laps ORDER BY t, id")] if "laps" in tables else None
+        meta = dict(conn.execute("SELECT key, value FROM meta")) if "meta" in tables else {}
+        return {"samples": samples, "events": events, "laps": laps, "meta": meta}
+    return _read_only(path, read)
 
 
 def rotate(runtime_dir):
@@ -184,6 +211,25 @@ class Store:
             rows = self._conn.execute("SELECT id, doc FROM events ORDER BY id DESC").fetchall()
         return [{**json.loads(doc), "id": i} for i, doc in rows]
 
+    def add_laps(self, laps):
+        with self._lock:
+            self._conn.executemany("INSERT INTO laps (t, doc) VALUES (?,?)",
+                                   [(lap["t"], json.dumps(lap)) for lap in laps])
+            self._conn.commit()
+
+    def add_race_start(self, t):
+        """Note that a race began at wall time `t`: its start or a race reset."""
+        with self._lock:
+            row = self._conn.execute("SELECT value FROM meta WHERE key='race_starts'").fetchone()
+            try:
+                starts = json.loads(row[0]) if row else []
+            except ValueError:
+                starts = []
+            starts = (starts if isinstance(starts, list) else []) + [t]
+            self._conn.execute("INSERT OR REPLACE INTO meta (key, value) VALUES ('race_starts',?)",
+                               (json.dumps(starts),))
+            self._conn.commit()
+
     def set_meta(self, key, value):
         with self._lock:
             self._conn.execute("INSERT OR REPLACE INTO meta (key, value) VALUES (?,?)",
@@ -275,7 +321,10 @@ class Writer:
             return False
 
     def flush(self, timeout=5.0):
-        """Wait until queued jobs are done; True when they finished in time."""
+        """Wait until queued jobs are done; True when they finished in time. A stopped
+        writer finishes nothing: False at once."""
+        if self._stopping.is_set() or not self._thread.is_alive():
+            return False
         done = threading.Event()
         threading.Thread(target=lambda: (self._q.join(), done.set()), daemon=True).start()
         return done.wait(timeout)
@@ -305,6 +354,7 @@ class Recorder:
         started_at = store.meta("started_at")
         self._started_at = float(started_at) if started_at else None
         self._auto_done = store.meta("auto_started") == "1"
+        self._race_marked = store.meta("race_marked") == "1"   # a reset marked the coming race
         self._span = store.span()
         self._last_sample = None
         self._last_state = None   # None until the first observe, which is a baseline
@@ -357,6 +407,9 @@ class Recorder:
         race's crash numbers never reopen."""
         with self._lock:
             self.generation += 1
+            self._writer.put(lambda s: s.add_race_start(now))
+            self._race_marked = True
+            self._meta("race_marked", "1")
             for eid in self._silent.values():
                 self._update(self._events[eid], {"reset_at": now})
             self._silent.clear()
@@ -378,6 +431,8 @@ class Recorder:
             if state in COUNTING_STATES and not self._auto_done:
                 self._auto_done = True
                 self._meta("auto_started", "1")
+                if not self._race_marked:
+                    self._writer.put(lambda s: s.add_race_start(now_wall))
                 if not self._running:
                     self._begin("auto", now_wall)
             final = (state == "finished" and self._last_state not in (None, "finished")
@@ -390,6 +445,9 @@ class Recorder:
                 self._end()
                 self._auto_done = False          # the next race starts recording again
                 self._meta("auto_started", "0")
+            if final or (state == "finished" and self._race_marked):
+                self._race_marked = False        # the next race marks its own start
+                self._meta("race_marked", "0")
             # Returns close first, so the fold and the release judge only cars still quiet.
             self._detect(standings, now_wall)
             self._red_flag(standings.get("red_flag"), now_wall, state == "finished")
@@ -593,6 +651,13 @@ class Recorder:
 
     def csv_rows(self):
         return self._store.csv_rows()
+
+    def add_laps(self, laps):
+        """Keep timed laps {entry, driver, ms, lap, t} (`t` in wall time), also while the
+        recording is stopped: a lap is timed only in a counting race. False when the
+        writer dropped them."""
+        laps = [dict(lap) for lap in laps]
+        return not laps or self._writer.put(lambda s: s.add_laps(laps))
 
     def store_result(self, doc):
         """Keep a finished race's league result {ref, race, finished_at, body}; False

@@ -85,7 +85,8 @@ Center is open, whether or not the relay is running, the machine-resource histor
 in the [Health Monitor](Health-Monitor), by contrast, are recorded by the relay.
 
 > **CLI alternative:** `racecast status`, `racecast event start [--stint N]`, `racecast event stop`,
-> `racecast event track [ID|--clear|--list]`, `racecast event invite [--new]`.
+> `racecast event track [ID|--clear|--list]`, `racecast event invite [--new]`,
+> `racecast event review [make|folder]`.
 
 ### Profile
 
@@ -119,6 +120,15 @@ Everything that belongs to a **league**, gathered in one view (the model behind 
   and replaces the draft on the service; **Recording** sends the result a race recording
   keeps, also after the event. Same as `racecast event result send` and
   `racecast event result refresh`.
+- **Race review folder** *(optional)*: a folder on this machine that gets a copy of every
+  [race review](Driver-Telemetry#race-review), for example in the sync folder of Google
+  Drive for desktop, so the file reaches the stewards without anyone sending it. A
+  missing folder gives a warning and the review stays under `runtime/<profile>/reviews/`.
+  The setting lives in `runtime/<profile>/race-review.json`: a profile export leaves it
+  out and an import never sets it. Empty stops the copy. Same as `racecast event review
+  folder PATH`.
+
+  ![Control Center. Profile view: the Race review folder section](images/cc-profile-race-review.png)
 - **Overlay CSS**: per-profile CSS for the relay-served **HUD** and **Timer** pages
   (`profiles/<active>/overlay/`; see [HUD overlays](HUD-Overlays)). **Save** writes the file;
   **Apply in OBS** reloads the browser sources (same as `obs refresh`). The first override on
@@ -318,6 +328,17 @@ downloadable attachment that recipients open in a browser.
 
 > **CLI alternative:** `racecast report` (generate into `runtime/<profile>/reports/`),
 > `racecast report send [FILE]` (send the newest or a given file to Discord).
+
+**Race reviews** lists every race recording of the active profile, newest first. A
+recording with a review has **Download** and **Make again**, one without has **Make**.
+The [race review](Driver-Telemetry#race-review) is a self-contained HTML file for the
+stewards with the standings over the whole event, the lap times, the disconnects and
+every decision. **Stop event** makes it on its own; **Make** is for an older recording or
+a second copy after a correction. The note under the list names the copy folder the
+Profile view sets.
+
+> **CLI alternative:** `racecast event review` (list), `racecast event review make
+> [RECORDING]`.
 
 ### Telemetry controls
 

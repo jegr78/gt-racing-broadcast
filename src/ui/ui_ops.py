@@ -84,6 +84,7 @@ OPS = {
     "telemetry-index": ["telemetry", "index"],
     "shift-reference-update": ["telemetry", "shift-update"],
     "report-generate": ["report", "generate"],   # builds lap indexes, so never in a request
+    "race-review-make": ["event", "review", "make"],
 }
 
 # Freeze the broadcast profile before starting operations that transfer or write
@@ -91,7 +92,7 @@ OPS = {
 PROFILE_OPS=frozenset({'chat-clear','chat-pull','chat-import','chat-export',
     'health-export','health-import','health-pull','console-pull-versions',
     'telemetry-record-start','telemetry-record-stop','telemetry-record-status',
-    'obs-benchmark','streams-restart','smoketest','timing-host-deploy'})
+    'obs-benchmark','streams-restart','smoketest','timing-host-deploy','race-review-make'})
 
 # Browsers get-cookies can export from (yt-dlp --cookies-from-browser names).
 BROWSERS = ("firefox", "chrome", "edge", "brave", "safari")
@@ -186,6 +187,16 @@ def _recording_arg(value):
     return _file_arg(name)
 
 
+_RACE_RECORDING_RE = re.compile(r"race-recording-\d{8}-\d{6}(-\d+)?\.sqlite\Z")
+
+
+def _race_recording_arg(value):
+    name = str(value)
+    if not _RACE_RECORDING_RE.match(name):
+        raise ValueError("Select a race recording")
+    return [name]
+
+
 def _number_arg(flag, value, minimum, maximum):
     number = float(value)
     if not math.isfinite(number) or number < minimum or number > maximum:
@@ -228,6 +239,7 @@ PARAMS = {
     "update": {"tag": _tag_arg},
     "radio-provision": {"whisper": _whisper_flag},
     "health-import": {"file": _file_arg},
+    "race-review-make": {"recording": _race_recording_arg},
 }
 
 # op name -> tuple of param names that must be present (non-empty). Params not

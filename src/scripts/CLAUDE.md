@@ -90,6 +90,20 @@ file) and a returned PNG (same scheme, host and port as the service,
   4 MB) under `league-graphics/`. `racecast event result [send|refresh]` sends through
   the running relay for the current event, else from a recording
   (`league_result_send_data`). Spec: `src/docs/design/league-service.md` ("Result").
+  `race_review.py` (#1440) writes the race review, one self-contained HTML page per race
+  recording (`race_review_page.PAGE`): `race_recording.read_recording` reads the file
+  read-only in one transaction, `encode_samples` delta-encodes the rows (per changed column:
+  a literal, an int step, an exact thousandths difference or absent; `decode_samples` is the
+  page's decoder in Python, tests compare them exactly), the payload goes in gzipped base64
+  and the page unpacks it with `DecompressionStream`, loading nothing. The audit lines are
+  the event's: from the last `new_event` before the recording up to the next one, without
+  a mark only those between its first and last sample. Races split at the recording's
+  `race_starts` meta (a race start or reset), an older recording at a pause over 2 min. Output
+  `runtime/<profile>/reviews/race-review-<stamp>.html`, a copy into the folder kept in
+  `runtime/<profile>/race-review.json` (never in a profile export; a missing folder is
+  never created, only warned about). `event stop` makes it before the teardown (skipped
+  with `--no-report`), `racecast event review make|list|folder` and the Report and Profile
+  views reach the rest.
   The shipped `profiles/example/` is a template, excluded from the usable-league list.
   One install hosts several leagues this way.
 
