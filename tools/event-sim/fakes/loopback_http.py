@@ -11,7 +11,9 @@ with a status (400-599) or an error answers `fault_reply()` in place of the requ
 rules behind it are not hit. `times` limits how many requests a rule hits. POST
 /_sim/fail sets rules (one or a list), an empty body clears them.
 
-stop() refuses new work, wakes handlers that wait in a delay and joins them, bounded."""
+stop() refuses new work, wakes handlers that wait in a delay, cuts the sockets of handlers
+still reading a request and joins them all, bounded. A handler that started its answer
+finishes it, so a client never sees a cut-off answer before the bound."""
 import json
 import os
 import socket
@@ -50,14 +52,18 @@ class _Server(NumericThreadingHTTPServer):
         thread = threading.Thread(target=self._run, args=(request, client_address), daemon=True)
         with self.owner._live_lock:
             self.owner._live[thread] = request
+            self.owner._reading.add(thread)
         thread.start()
 
     def _run(self, request, client_address):
         try:
             self.process_request_thread(request, client_address)
         finally:
+            thread = threading.current_thread()
             with self.owner._live_lock:
-                self.owner._live.pop(threading.current_thread(), None)
+                self.owner._live.pop(thread, None)
+                self.owner._reading.discard(thread)
+                self.owner._cut.discard(thread)
 
 
 class LoopbackServer:
@@ -74,6 +80,8 @@ class LoopbackServer:
         self.sleep = self._stopping.wait if sleep is None else sleep
         self._live_lock = threading.Lock()
         self._live = {}
+        self._reading = set()
+        self._cut = set()
         self._fault_lock = threading.Lock()
         self._faults = []
         self.faults_hit = 0
@@ -172,20 +180,27 @@ class LoopbackServer:
             return
         server.shutdown()
         server.server_close()
-        with self._live_lock:
-            live = dict(self._live)
-        for request in live.values():
-            try:
-                request.shutdown(socket.SHUT_RDWR)
-            except OSError:
-                pass  # already closed
         deadline = threading.Event()
         timer = threading.Timer(STOP_JOIN_S, deadline.set)
         timer.start()
+        with self._live_lock:
+            live = dict(self._live)
+            self._cut_sockets(t for t in live if t in self._reading)
         for thread in live:
             while thread.is_alive() and not deadline.is_set():
                 thread.join(0.05)
         timer.cancel()
+        with self._live_lock:
+            self._cut_sockets(t for t in live if t.is_alive())
+
+    def _cut_sockets(self, threads):
+        """Shut the sockets of these handlers; the caller holds _live_lock."""
+        for thread in threads:
+            self._cut.add(thread)
+            try:
+                self._live[thread].shutdown(socket.SHUT_RDWR)
+            except (KeyError, OSError):
+                pass  # the handler ended or its socket is closed
 
     def active_handlers(self):
         """How many request handlers are running."""
@@ -250,6 +265,8 @@ class LoopbackServer:
             return  # the client went away or stalled past the handler timeout
         if len(body) < length:
             return
+        with self._live_lock:
+            self._reading.discard(threading.current_thread())
         refused = self.refusal(method, req.headers)
         if refused is not None:
             self._send(req, *json_reply({"error": refused[1]}, refused[0]))
@@ -273,8 +290,12 @@ class LoopbackServer:
             reply = json_reply({"error": str(exc) or exc.__class__.__name__}, 400)
         self._send(req, *reply)
 
-    @staticmethod
-    def _send(req, status, ctype, payload, headers=None):
+    def _send(self, req, status, ctype, payload, headers=None):
+        with self._live_lock:
+            thread = threading.current_thread()
+            if thread in self._cut:
+                return  # stop() shut this socket
+            self._reading.discard(thread)
         try:
             LoopbackServer._write(req, status, ctype, payload, headers or {})
         except OSError:
