@@ -322,7 +322,7 @@ def admin(browser=True):
     page = AdminPage(clock)
     br = AdminBrowser(page if browser else None)
     ctx = engine.RunContext(urls={"ctc": fake.BASE}, browser=br, ctc_login=("admin", PASSWORD),
-                            discord_guild=GUILD, secrets=[PASSWORD])
+                            discord_guild=GUILD, secrets=[PASSWORD], keep_on_machine=True)
     role = ctc_admin.CtcAdminRole(ctx, "ctc_admin")
     role.clock = clock
     role.open()
@@ -374,7 +374,7 @@ def t_a_non_loopback_request_is_blocked_and_counted():
     guard(Request("http://127.0.0.1:9096/admin/teams"))
     guard(Request("https://fonts.example.com/x.woff"))
     assert seen == [("go", "http://127.0.0.1:9096/admin/teams"), ("abort", "https://fonts.example.com/x.woff")]
-    assert role.page()["blocked"] == 1
+    assert role.page()["blocked"] == {"fonts.example.com": 1}
 
 
 def t_a_ctc_validation_error_is_a_step_error_with_its_text():

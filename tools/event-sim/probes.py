@@ -1,9 +1,11 @@
-"""The named roots of `expect` checks: relay, obs, sheet, webhook, race (`page(role)` is
-the engine's). Each read is fresh; a service that does not answer is `Unresolved`."""
+"""The named roots of `expect` checks: relay, obs, sheet, webhook, race, and with CTC ctc
+and standin (`page(role)` is the engine's). Each read is fresh; a service that does not
+answer is `Unresolved`."""
 import ast
 import http.client
 import json
-from urllib.parse import urlsplit
+import re
+from urllib.parse import parse_qs, urlencode, urlsplit
 
 import expect
 
@@ -14,7 +16,9 @@ TIMEOUT_S = 3.0
 RELAY_READS = frozenset({
     "/status", "/drivers/race", "/drivers/race/recording", "/drivers/data", "/setup/data", "/hud/data",
     "/splitscreen/data", "/intermission/data", "/timer/data", "/chat/data", "/cues/data",
-    "/schedule/data", "/crew/data", "/qualifying/data", "/event-notes/data"})
+    "/schedule/data", "/crew/data", "/qualifying/data", "/event-notes/data", "/league-widgets/data"})
+READ_ONLY = {"ctc": ("result", "event"), "standin": ("log", "messages")}
+_WEBHOOK = re.compile(r"/webhooks/(\d+)/")
 
 
 def relay_read(path):
@@ -26,8 +30,11 @@ def relay_read(path):
 
 def check_relay_reads(tree):
     """ValueError unless every `relay.get(...)` in a compiled check names one of RELAY_READS
-    as a literal."""
+    as a literal and `ctc` and `standin` are used only through their READ_ONLY members."""
     for node in ast.walk(tree):
+        if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name) and node.value.id in READ_ONLY \
+                and node.attr not in READ_ONLY[node.value.id]:
+            raise ValueError(f"{node.value.id} offers only {', '.join(READ_ONLY[node.value.id])}, not {node.attr!r}")
         if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == "get" \
                 and isinstance(node.func.value, ast.Name) and node.func.value.id == "relay":
             if len(node.args) != 1 or not isinstance(node.args[0], ast.Constant):
@@ -57,9 +64,9 @@ def http_json(base, path, method="GET", body=None, timeout=TIMEOUT_S, headers=No
         return status, {"body": raw.decode("utf-8", "replace")[:2000]}
 
 
-def _get(base, path):
+def _get(base, path, headers=None):
     try:
-        status, data = http_json(base, path)
+        status, data = http_json(base, path, headers=headers)
     except (OSError, http.client.HTTPException) as exc:
         raise Unresolved(f"GET {path}: {exc}") from None
     if status != 200:
@@ -98,6 +105,68 @@ class RelayProbe(Probe):
             return _get(self.base, relay_read(path))
         except ValueError as exc:
             raise Unresolved(str(exc)) from None
+
+
+class CtcProbe(Probe):
+    """CTC's racecast league service, read with the run's key: `ctc.result(ref, race)`
+    (status, message, graphic_url) and `ctc.event(ref)`."""
+    calls = ("result", "event")
+
+    def __init__(self, base, key):
+        self.base, self._key = base, key
+
+    def _read(self, path, **query):
+        return View(_get(self.base, f"{path}?{urlencode(query)}", {"Authorization": f"Bearer {self._key}"}))
+
+    def result(self, ref, race):
+        return self._read("/racecast/v1/result", ref=ref, race=race)
+
+    def event(self, ref):
+        return self._read("/racecast/v1/event", ref=ref)
+
+
+class StandinProbe(Probe):
+    """The Discord stand-in: `standin.log` (every write CTC sent, {method, path, channel_id};
+    the channel is the one the path names, the thread a webhook post targets, or the channel
+    the webhook's messages landed in) and `standin.messages('announcements')` (a channel's
+    messages, oldest first)."""
+    fields = ("log",)
+    calls = ("messages",)
+
+    def __init__(self, base, channels):
+        self.base, self.channels = base, dict(channels)
+
+    @property
+    def log(self):
+        writes = [e for e in _get(self.base, "/sim/log") if e.get("method") != "GET"]
+        hooks = self._webhook_channels() if any(_WEBHOOK.search(e.get("path", "")) for e in writes) else {}
+        out = []
+        for entry in writes:
+            path = entry.get("path", "")
+            channel, hook = re.search(r"/channels/(\d+)", path), _WEBHOOK.search(path)
+            thread = parse_qs(entry.get("query") or "").get("thread_id", [None])[0]
+            if channel:
+                channel_id = channel.group(1)
+            elif hook:
+                channel_id = thread or hooks.get(hook.group(1))
+            else:
+                channel_id = None
+            out.append({"method": entry.get("method"), "path": path, "channel_id": channel_id})
+        return View(out)
+
+    def _webhook_channels(self):
+        """{webhook id: channel id} from the messages each webhook posted in a guild channel."""
+        found = {}
+        for channel_id in self.channels.values():
+            for message in _get(self.base, f"/api/v10/channels/{channel_id}/messages?limit=100"):
+                if message.get("webhook_id"):
+                    found.setdefault(message["webhook_id"], message.get("channel_id"))
+        return found
+
+    def messages(self, channel):
+        if channel not in self.channels:
+            raise Unresolved(f"no stand-in channel {channel!r}")
+        return View(list(reversed(_get(self.base, f"/api/v10/channels/{self.channels[channel]}/messages?limit=100"))))
 
 
 class RaceProbe(Probe):

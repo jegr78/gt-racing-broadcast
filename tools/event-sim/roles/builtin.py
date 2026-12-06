@@ -18,6 +18,9 @@ import scenario
 from stream_stub import channel_name
 from roles import Role, ShotUnavailable, StepError, Unavailable, register, selectors
 
+LOOPBACK = ("127.0.0.1", "localhost")
+_LOCATION = re.compile(r"\((\w+://[^)\s]+)\)$")
+
 PAGE_TIMEOUT_MS = 15000
 # Pixels of the element that its scrolling ancestors or the window cut off.
 CLIPPED_SCRIPT = """el => {
@@ -35,6 +38,7 @@ SHOT_GROW_TRIES = 4
 HIDE_GO_PILL = ".ddgo.min{visibility:hidden!important}"   # the desk's minimised GO countdowns float over every area
 LOAD_FAILED = "Failed to load resource"
 CONNECTION = "net::ERR_CONNECTION_"
+BLOCKED = "net::ERR_FAILED"          # what the page logs for a request the guard aborted
 _QUERY = re.compile(r"\?[^\s)]*")
 redact = redaction.redact
 
@@ -339,6 +343,12 @@ def service_url(base, path):
     return url
 
 
+def _host_of(error):
+    """The host of the URL a console error names at its end, or None."""
+    found = _LOCATION.search(error)
+    return urlsplit(found.group(1)).hostname if found else None
+
+
 @register
 class PageRole(Role):
     """A page in its own browser context: `open` (service, path, optional `as` for a
@@ -360,6 +370,7 @@ class PageRole(Role):
         self.network = collections.deque(maxlen=RECENT)
         self.tracing = self.chunk = False
         self.sandboxed = 0       # SANDBOX_BLOCKED lines: our scripts, not the page's
+        self.blocked = {}        # host -> requests the page tried to send off the machine
 
     # -- timing ---------------------------------------------------------------------
     @contextlib.contextmanager
@@ -425,7 +436,20 @@ class PageRole(Role):
         return {}
 
     def prepare_context(self, context):
-        """Set up a new browser context before its first page, such as its request guard."""
+        """Set up a new browser context before its first page: in a run that keeps pages on the
+        machine (`ctx.keep_on_machine`), every request that leaves it is aborted."""
+        if getattr(self.ctx, "keep_on_machine", False):
+            context.route("**/*", self._guard)
+
+    def _guard(self, route):
+        host = urlsplit(route.request.url).hostname
+        if host is None or host in LOOPBACK:
+            route.continue_()
+            return
+        route.abort()
+        if host not in self.blocked:
+            self.ctx.finding("soft", f"{self.name} tried to reach {host}, blocked")
+        self.blocked[host] = self.blocked.get(host, 0) + 1
 
     def act_open(self, args):
         browser = self.ctx.browser()
@@ -568,7 +592,7 @@ class PageRole(Role):
         if self.pg is None:
             return {"open": False, "console_errors": list(self.errors)}
         return {"open": True, "url": redact(self.pg.url), "title": self.pg.title(),
-                "console_errors": list(self.errors), **self._memory()}
+                "console_errors": list(self.errors), "blocked": dict(self.blocked), **self._memory()}
 
     def _metrics(self):
         """Chromium's Performance metrics of the page as {name: value}."""
@@ -641,6 +665,8 @@ class PageRole(Role):
         # every poll fails once its service stopped.
         counts, gone = {}, 0
         for e in self.errors:
+            if e.startswith(LOAD_FAILED) and BLOCKED in e and _host_of(e) in self.blocked:
+                continue
             if e.startswith(LOAD_FAILED) and CONNECTION in e:
                 gone += 1
                 continue

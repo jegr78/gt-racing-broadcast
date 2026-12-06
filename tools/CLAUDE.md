@@ -471,8 +471,7 @@ step with its text. The stand-in's selectors live in `roles/ctc_selectors.py`;
 `RACECAST_SIM_CTC_CHECKOUT` names one.
 
 `ctc_admin` acts on CTC's admin pages (the role needs `[ctc]`). Its browser context logs in with
-the run's admin password as HTTP credentials, never typed into a page, and aborts every request
-that leaves loopback (counted as `blocked`). Actions: `season` (name, year, number, lineup_size,
+the run's admin password as HTTP credentials, never typed into a page. Actions: `season` (name, year, number, lineup_size,
 lobby_rules: `season_id`), `team` (season, name, short, drivers: the team joins the season and
 each PSN ID becomes a driver assigned to it; `team_id`, `driver_ids`), `match` (season, home,
 away, legs, matchday: on the season's first match its REGULAR phase, which CTC makes with the
@@ -710,7 +709,12 @@ inside its action.
 program feeds show, `shown(scene, source)`: whether that scene's item of the source is
 visible, unresolved for a scene or source the collection lacks), `sheet` (`tab(name)` or `sheet.<tab>`: records, index 0 is the first row
 under the header; `writes`, `write_count(action)`), `webhook` (`count(text)`, `messages`,
-`rejected`), `race` (the relay's `/drivers/race`), `page(role)` and `result(step_id)`. While a check waits out its `timeout`, `race`, `relay.get(path)`, `page` and the other roots are read again on each try, but `result(step_id)` stays what the step's action returned once: a check that waits for state to change reads it from `race` or `relay.get(path)`. Keys
+`rejected`), `race` (the relay's `/drivers/race`), `page(role)` and `result(step_id)`; with
+`[ctc]` also `ctc` (`result(ref, race)`: status, message and graphic_url of the racecast
+result, `event(ref)`, both read with the run's key) and `standin` (`log`: every write CTC sent
+to the Discord stand-in as `{method, path, channel_id}`, the channel taken from the path, the
+targeted thread or the channel its webhook posts landed in; `messages(name)`: a guild channel's
+messages, oldest first). While a check waits out its `timeout`, `race`, `relay.get(path)`, `page` and the other roots are read again on each try, but `result(step_id)` stays what the step's action returned once: a check that waits for state to change reads it from `race` or `relay.get(path)`. Keys
 match without case, spaces as `_`. Only comparisons, `and`/`or`/`not`, `+` and `-` on numbers, literals, attribute
 and index access, probe methods, `len`, `sorted` and these helpers parse: `pluck(rows, key)` (the
 key of every row, in order), `row(rows, key, value)` (the first row with that value),
@@ -723,8 +727,14 @@ row); anything else, a `_` name or an unknown root is refused at load. A value t
 A probe, a method or a function is never a value or an argument. Checks are polled, so they
 must have no side effects: `relay.get` takes one literal path from `probes.RELAY_READS`
 (`/status`, `/drivers/race`, `/drivers/race/recording` and the read-only `.../data` routes
-such as `/setup/data`). Any other path, a control such as `/next` or `/setup/set/...`, is
-refused at load and again before a request is sent.
+such as `/setup/data` and `/league-widgets/data`). Any other path, a control such as `/next` or
+`/setup/set/...`, is refused at load and again before a request is sent; so is any member of
+`ctc` or `standin` beyond the reads above.
+
+In a run with `[ctc]` every page role aborts the requests that leave the machine (anything but
+`127.0.0.1` and `localhost`). `page(role).blocked` counts them per host, and the first request
+to each host is one soft finding; the page's own "Failed to load resource" line for it is not
+reported again. Runs without `[ctc]` load pages as before, external fonts included.
 
 Findings (the report's legend says the same): hard is an action error, an `expect` still
 false at its timeout, a trigger that never fires, a script error on a page, a traceback in a

@@ -96,11 +96,12 @@ class RunContext:
     def __init__(self, urls=None, token=None, stub=None, obs=None, browser=None, out_dir="",
                  event=None, event_link=None, secrets=(), clock=time.monotonic, kill_relay=None,
                  trace="off", recorder=None, track_trace=None, discord_members=None,
-                 discord_guild=None, ctc_login=None):
+                 discord_guild=None, ctc_login=None, keep_on_machine=False):
         self.urls = dict(urls or {})
         self.discord_members = dict(discord_members or {})   # stand-in member name -> user id
         self.discord_guild = dict(discord_guild or {})       # the stand-in guild's id, application_id, channels and roles by name
         self.ctc_login = ctc_login                           # (user, password) of CTC's admin pages, or None
+        self.keep_on_machine = keep_on_machine               # pages abort every request that leaves the machine
         self.track_trace = track_trace   # the line the relay reads (d/x/z), None: the drivers' synthetic lap
         self.recorder = recorder         # record.Recorder in a record run, else None
         self.trace = trace               # Playwright tracing: "off", "fail" (keep failed steps) or "all"

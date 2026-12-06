@@ -303,7 +303,10 @@ class PageWait:
 
 class Context:
     def __init__(self, page):
-        self.page, self.closed, self.opened = page, False, []
+        self.page, self.closed, self.opened, self.guards = page, False, [], []
+
+    def route(self, pattern, handler):
+        self.guards.append((pattern, handler))
 
     def expect_page(self, timeout=None):
         return PageWait(self)
@@ -1863,6 +1866,50 @@ def t_a_commentator_submits_a_link_and_gets_the_submission_id():
     fails(lambda: role.do("submit_link", {"url": "sim://x", "stint": "Stint 9"}), "Your stint", "no option")
     page.els["#tally"].attrs = {"class": "tally onair"}
     assert role.page()["on_air"] is True
+
+
+class Routed:
+    """A request a page's route handler sees: `go` or `abort` is what the guard did."""
+
+    def __init__(self, url):
+        self.request, self.did = type("R", (), {"url": url})(), None
+
+    def continue_(self):
+        self.did = "go"
+
+    def abort(self):
+        self.did = "abort"
+
+
+def t_an_offsite_request_is_aborted_and_counted_once_per_host():
+    role, page, ctx = make(builtin.PageRole)
+    ctx.keep_on_machine = True
+    role.do("open", {"service": "ui", "path": "/"})
+    (pattern, guard), = ctx.browser().contexts[0].guards
+    assert pattern == "**/*"
+    calls = [Routed(url) for url in ("http://127.0.0.1:8080/app.js", "https://discord.com/api/v10/x",
+                                     "https://discord.com/api/v10/y", "http://localhost:9/x")]
+    for call in calls:
+        guard(call)
+    assert [c.did for c in calls] == ["go", "abort", "abort", "go"], "only loopback leaves the page"
+    assert role.page()["blocked"] == {"discord.com": 2}
+    assert [f for f in ctx.findings if f[0] == "soft"] == [("soft", f"{role.name} tried to reach discord.com, blocked")], \
+        ctx.findings
+    assert not [f for f in ctx.findings if f[0] == "hard"]
+    for url in ("https://discord.com/api/v10/x", "http://127.0.0.1:8080/missing.css"):
+        role._console(type("M", (), {"type": "error", "text": "Failed to load resource: net::ERR_FAILED",
+                                     "location": {"url": url}})())
+    closing = role.close()
+    assert [text for _, text in closing if "console error" in text] == [
+        "console error: Failed to load resource: net::ERR_FAILED (http://127.0.0.1:8080/missing.css)"], \
+        "a blocked request is named once, by the guard; other load failures stay"
+
+
+def t_a_run_without_ctc_keeps_page_requests_as_they_are():
+    role, page, ctx = make(builtin.PageRole)
+    role.do("open", {"service": "ui", "path": "/"})
+    assert ctx.browser().contexts[0].guards == [], "only a CTC run keeps pages on the machine"
+    assert role.page()["blocked"] == {}
 
 
 def t_a_viewer_opens_the_timing_link_and_reads_the_page():
