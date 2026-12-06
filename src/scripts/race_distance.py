@@ -1663,7 +1663,7 @@ class Race:
             return set(c) if ok else None
         if not isinstance(doc, dict) or not all(isinstance(n, str) and n and conns(c) for n, c in doc.items()):
             return
-        self._passed_preset.update({n: (c["lobby"] if isinstance(c, dict) and "conns" in c else self._lobby, conns(c))
+        self._passed_preset.update({n: (min(c["lobby"], self._lobby) if isinstance(c, dict) and "conns" in c else self._lobby, conns(c))
                                     for n, c in doc.items()})
 
     def _by_name(self, ent):

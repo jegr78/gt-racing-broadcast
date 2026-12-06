@@ -8262,7 +8262,7 @@ def t_a_passed_over_early_car_is_kept_over_a_relay_restart():
                 race.retire("A", True, t)
             assert race.passed_marks() == {}, f"{end} ends it, the team seen={seen}"
     for lobby, doc, blocked in ((2, {"A": ["a2"]}, True), (2, {"A": {"lobby": 2, "conns": ["a2"]}}, True),
-                                (2, marks, False)):
+                                (2, {"A": {"lobby": 5, "conns": ["a2"]}}, True), (2, marks, False)):
         race = rd.Race(TRACE, formation=False, multi_lobby=True)
         race.restore_lobbies({"A": lobby, "B": lobby})
         race.restore_passed(doc)
