@@ -8205,13 +8205,10 @@ def t_the_early_car_never_takes_over_quietly_once_race_control_kept_the_old_car(
             t = _drive(race, [b, new], [50, None], t, 4)
             new.box = False
             t = _drive(race, [b, new], [50, 40], t, 3)
-            row = _row(race, "A", t)
-            assert new.lap() <= rd.MAX_CHANGE_LAP and row["conn"] == "a1" and abs(row["distance_m"] - held) < 1, \
-                f"{why}: nor at its next box exit: {row} {held}"
-            assert race.override_change("A", "a2", t)
-            t = _drive(race, [b, new], [50, 40], t, 5)
-            row = _row(race, "A", t)
-            assert row["conn"] == "a2" and row["distance_m"] > held + 150, f"{why}: a later Change now counts it: {row}"
+            row, lobby = _row(race, "A", t), 3 if stays else 2
+            assert new.lap() <= rd.MAX_CHANGE_LAP and row["conn"] == "a2" and (row["lobby"], row["pit_stops"]) == \
+                (lobby, lobby - 1) and row["distance_m"] > held + 100 and race.passed_marks() == {}, \
+                f"{why}: its real box exit is a driver change like any: {row} {held}"
 
 
 def t_an_early_car_found_by_its_name_is_passed_over_too():
@@ -8231,9 +8228,9 @@ def t_a_passed_over_early_car_is_kept_over_a_relay_restart():
     race, cars, t, _exit_t, _d = _hiccup()
     assert race.passed_marks() == {} and race.dismiss_early("A")
     marks = race.passed_marks()
-    assert marks == {"A": {"a2": None}}, marks
+    assert marks == {"A": {"lobby": 1, "conns": ["a2"]}}, marks
     old, b, new = cars
-    for passed in (marks, {"A": ["a2"]}, None):
+    for passed in (marks, {"A": ["a2"]}, {"A": {"a2": None}}, {"A": {"a2": 3}}, None):
         race = rd.Race(TRACE, formation=False, multi_lobby=True)
         if passed is None:
             race.restore_early({"A": {"conn": "a2", "old": "a1", "driver": "Lea", "old_driver": "Max"}})
@@ -8264,38 +8261,53 @@ def t_a_passed_over_early_car_is_kept_over_a_relay_restart():
             else:
                 race.retire("A", True, t)
             assert race.passed_marks() == {}, f"{end} ends it, the team seen={seen}"
+    for lobby, doc, blocked in ((2, {"A": ["a2"]}, True), (2, {"A": {"lobby": 2, "conns": ["a2"]}}, True),
+                                (2, marks, False)):
+        race = rd.Race(TRACE, formation=False, multi_lobby=True)
+        race.restore_lobbies({"A": lobby, "B": lobby})
+        race.restore_passed(doc)
+        assert race.passed_marks() == ({"A": {"lobby": lobby, "conns": ["a2"]}} if blocked else {}), \
+            f"restored in lobby {lobby} from {doc}: {race.passed_marks()}"
+        old, b, new = (Car(race, e, c, 3 * L - g, n) for e, c, g, n in
+                       (("A", "a1", 15, "Max"), ("B", "b1", 10, "Ann"), ("A", "a2", 15, "Lea")))
+        t = _drive(race, [old, b], [50, 50], 0.0, 30)
+        new.along = old.along
+        t = _drive(race, [b, new], [50, 50], t, rd.NO_DATA_S + 5)
+        assert _row(race, "A", t)["conn"] == ("a1" if blocked else "a2"), \
+            f"restored in lobby {lobby} from {doc}: blocked={blocked}, {_row(race, 'A', t)}"
     for bad in (None, ["A"], {"A": "a2"}, {"A": [2]}, {"A": [""]}, {"": ["a2"]}, {"A": []}, {"A": {}},
-                {"A": {"a2": "1"}}, {"A": {"a2": True}}, {"A": {"a2": -1}}, {"A": {"": 1}}):
+                {"A": {"a2": "1"}}, {"A": {"a2": True}}, {"A": {"a2": -1}}, {"A": {"": 1}},
+                {"A": {"lobby": 0, "conns": ["a2"]}}, {"A": {"lobby": True, "conns": ["a2"]}},
+                {"A": {"lobby": "1", "conns": ["a2"]}}, {"A": {"lobby": 1, "conns": []}},
+                {"A": {"lobby": 1, "conns": "a2"}}):
         race = rd.Race(TRACE, formation=False, multi_lobby=True)
         race.restore_passed(bad)
         assert race.passed_marks() == {}, bad
 
 
-def t_a_passed_over_early_car_forgotten_in_its_session_stays_passed_over():
+def t_a_passed_over_early_car_stays_passed_over_until_the_field_lobby_moves_on():
     race, cars, t, _exit_t, _d = _hiccup()
-    t, _stop_t, _stop_d = _stand_old(race, cars, t)
     old, b, new = cars
-    _new_lobby(old, L - 15)
-    t = _drive(race, cars, [None, 50, 40], t, 3)
-    old.box = False
-    t = _drive(race, cars, [40, 50, 40], t, 5)
-    t = _drive(race, [b, new], [50, 40], t, 30)
     assert race.dismiss_early("A")
-    t = _drive(race, [b, new], [50, 40], t, 10)
+    t = _drive(race, cars, [50, 50, 40], t, 5)
     held = _row(race, "A", t)["distance_m"]
-    lap = new.lap()
-    kim = Car(race, "B", "b9", 0, "Kim")
-    kim.along = b.along - 200
-    t = _drive(race, [b, new, kim], [50, 40, 50], t, 1)
-    gap = rd.CAR_FORGET_S + rd.PRUNE_EVERY_S + 1
-    new.along += 40 * gap
-    t = _drive(race, [b], [50], t, gap)
-    assert "a2" not in race._cars and "b9" not in race._cars and race.passed_marks() == {"A": {"a2": lap}}, \
-        f"a forgotten car stays passed over with its last lap: {race.passed_marks()}"
-    t = _drive(race, [b, new], [50, 40], t, 10)
+    new.along = old.along
+    t = _drive(race, [b, new], [50, 50], t, rd.NO_DATA_S + 5)
     row = _row(race, "A", t)
-    assert row["conn"] == "a1" and abs(row["distance_m"] - held) < 1 and race.passed_marks() == {"A": {"a2": None}}, \
-        f"back in the same session it still never takes over quietly: {row} {held} {race.passed_marks()}"
+    assert row["conn"] == "a1" and abs(row["distance_m"] - held) < 60, f"no quiet takeover: {row} {held}"
+    gap = rd.CAR_FORGET_S + rd.PRUNE_EVERY_S + 1
+    t = _drive(race, [b], [50], t, gap)
+    assert "a2" not in race._cars and race.passed_marks() == {"A": {"lobby": 1, "conns": ["a2"]}}, \
+        f"a forgotten car stays passed over in the same field lobby: {race.passed_marks()}"
+    b.box = True
+    t = _drive(race, [b], [None], t, 6)
+    b2 = Car(race, "B", "b2", L - 10, "Bob")
+    b2.box = True
+    t = _drive(race, [b, b2], [None, None], t, 3)
+    b2.box = False
+    t = _drive(race, [b, b2], [None, 50], t, 5)
+    assert _row(race, "B", t)["lobby"] == 2 and race.passed_marks() == {} and race._entries["A"].passed == set(), \
+        f"the field's next lobby ends what Race Control decided: {race.passed_marks()}"
 
 
 def t_a_passed_over_early_car_counts_again_in_a_later_session():

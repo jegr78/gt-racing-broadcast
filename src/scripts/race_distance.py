@@ -411,7 +411,8 @@ class _Entry:
         self.base_adjust = 0.0     # its correction when it last began counting
         self.cross_v = 0.0         # its speed at its last crossing
         self.early = None          # {conn, exit, driver, old, old_driver}: its next car left its box before the old car stood
-        self.passed = {}           # connection -> lap when forgotten, of cars Race Control passed over: no quiet takeover
+        self.passed = set()        # connections Race Control passed over for the old car: no quiet takeover
+        self.passed_in = None      # the field lobby in which Race Control passed them over
 
     def restart(self):
         self.distance, self.ts, self.ds = None, [], []
@@ -478,7 +479,7 @@ class Race:
         self._ended = None          # when the race ended under the red flag; its view stays held there
         self._new_early = []        # entries whose next car left its box early since the last report
         self._early_preset = {}     # entry -> {conn, old, driver, old_driver} of an early box exit kept over a relay restart
-        self._passed_preset = {}    # entry -> connections passed over for the old car, kept over a relay restart
+        self._passed_preset = {}    # entry -> (field lobby, connections) passed over for the old car, kept over a relay restart
 
     # -- commands ------------------------------------------------------------------
     def set_roster(self, entries):
@@ -543,7 +544,7 @@ class Race:
                 del self._est[e]
             if ent is not None:
                 ent.resume, ent.waiting, ent.frozen, ent.early = False, False, None, None
-                ent.passed = {}
+                ent.passed = set()
                 car = self._cars.get(ent.active)
                 if car is not None:
                     car.counting, car.lap_ok, car.pending = False, False, None
@@ -781,7 +782,7 @@ class Race:
         self._passed_preset.clear()
         for ent in self._entries.values():
             ent.change_anchor = ent.change_stop = ent.early = None   # the restart lobby begins anew
-            ent.passed = {}
+            ent.passed = set()
             ent.relobby = False
             if ent.waiting or self._out(ent):
                 continue                           # a second red flag keeps the first anchor
@@ -1359,7 +1360,8 @@ class Race:
             kept = self._early_preset.pop(entry, None)
             if kept is not None:
                 ent.early = dict(kept, exit=None)
-            ent.passed = dict(self._passed_preset.pop(entry, {}))
+            ent.passed_in, passed = self._passed_preset.pop(entry, (None, ()))
+            ent.passed = set(passed)
         return ent
 
     def clear_estimate(self, entry):
@@ -1564,19 +1566,26 @@ class Race:
         if ent is None or ent.early is None:
             kept = self._early_preset.pop(entry, None)
             if kept is not None and kept["conn"] is not None:
-                self._passed_preset[entry] = {kept["conn"]: None}
+                self._passed_preset[entry] = (self._lobby, {kept["conn"]})
             return kept is not None
         passed = self._early_conns(ent)
         ent.early = None
         car = self._cars.get(ent.active)
         if ent.relobby and car is not None and car.t is not None:
             self.override_change(entry, car.conn, car.t)
-        ent.passed = passed
+        ent.passed, ent.passed_in = passed, self._lobby
         return True
 
     def _early_conns(self, ent):
         """The connections of the team's open mark's early car, as saved and as found."""
-        return {c: None for c in (ent.early["conn"], getattr(self._early_car(ent), "conn", None)) if c is not None}
+        return {c for c in (ent.early["conn"], getattr(self._early_car(ent), "conn", None)) if c is not None}
+
+    def _passed_over(self, ent):
+        """The connections Race Control passed over for the team's old car, while the
+        field is still in the lobby it decided in; the next lobby drops them."""
+        if ent.passed and self._lobby > ent.passed_in:
+            ent.passed = set()
+        return ent.passed
 
     def early_marks(self):
         """{entry: {conn, old, driver, old_driver}} of every open early box exit, to keep
@@ -1632,22 +1641,30 @@ class Race:
         return named == [car]
 
     def passed_marks(self):
-        """{entry: {connection: lap counter when forgotten, or None}} of the early cars
-        Race Control passed over for the old car, to keep over a relay restart."""
-        marks = {e.entry: dict(e.passed) for e in self._entries.values() if e.passed}
-        return dict({n: dict(c) for n, c in self._passed_preset.items()}, **marks)
+        """{entry: {lobby, conns}} of the early cars Race Control passed over for the old
+        car in the field lobby `lobby`, while the field is still in it, to keep over a
+        relay restart."""
+        marks = {e.entry: {"lobby": e.passed_in, "conns": sorted(self._passed_over(e))}
+                 for e in self._entries.values() if self._passed_over(e)}
+        kept = {n: {"lobby": lobby, "conns": sorted(c)} for n, (lobby, c) in self._passed_preset.items()
+                if lobby >= self._lobby}
+        return dict(kept, **marks)
 
     def restore_passed(self, doc):
-        """Take back `passed_marks()` in a rebuilt race, before any car sends; a list of
-        connections, an older relay's, has no laps. A malformed doc restores nothing."""
-        if not isinstance(doc, dict):
+        """Take back `passed_marks()` in a rebuilt race after `restore_lobbies`, before any
+        car sends. An older relay's list of connections, or {connection: lap}, counts for
+        the current field lobby. A malformed doc restores nothing."""
+        def conns(c):
+            if isinstance(c, dict) and set(c) == {"lobby", "conns"}:
+                return conns(c["conns"]) if type(c["lobby"]) is int and c["lobby"] >= 1 else None
+            if isinstance(c, dict) and all(v is None or (type(v) is int and v >= 0) for v in c.values()):
+                c = list(c)
+            ok = isinstance(c, list) and c and all(isinstance(x, str) and x for x in c)
+            return set(c) if ok else None
+        if not isinstance(doc, dict) or not all(isinstance(n, str) and n and conns(c) for n, c in doc.items()):
             return
-        doc = {n: dict.fromkeys(c) if isinstance(c, list) else c for n, c in doc.items()}
-        if not all(isinstance(n, str) and n and isinstance(c, dict) and c and all(
-                isinstance(x, str) and x and (lap is None or (type(lap) is int and lap >= 0))
-                for x, lap in c.items()) for n, c in doc.items()):
-            return
-        self._passed_preset.update(doc)
+        self._passed_preset.update({n: (c["lobby"] if isinstance(c, dict) and "conns" in c else self._lobby, conns(c))
+                                    for n, c in doc.items()})
 
     def _by_name(self, ent):
         """The team's cars that may be the early car by its driver's name: the early
@@ -1713,7 +1730,7 @@ class Race:
             raise ValueError("only the car of an early box exit counts from a box stop or exit")
         keep = ent.early is not None and self._is_old(ent, car)
         marked = ent.early is not None and not keep
-        passed = self._early_conns(ent) if keep else {}
+        passed = self._early_conns(ent) if keep else set()
         if ent.distance is None:
             if ent.early is None or ent.active is not None:
                 return False
@@ -1749,7 +1766,7 @@ class Race:
             self._changed(ent, now, box_exit=out)
             if since is not None and out is None:
                 ent.stall = None                   # no stand between the anchor and the car's way
-        ent.passed = passed
+        ent.passed, ent.passed_in = passed, self._lobby
         return True
 
     def _backdate(self, ent, car, anchor):
@@ -1880,10 +1897,7 @@ class Race:
         active = {e.active for e in self._entries.values()} | {keep}
         for conn in [c for c, car in self._cars.items()
                      if c not in active and car.t is not None and now - car.t > CAR_FORGET_S]:
-            car = self._cars.pop(conn)
-            ent = self._entries.get(car.entry)
-            if ent is not None and conn in ent.passed:
-                ent.passed[conn] = car.lap         # back on a lower counter it is in a new session
+            del self._cars[conn]
 
     def _circ(self, a, b):
         d = abs(a - b) % self.length
@@ -2043,12 +2057,6 @@ class Race:
             car = self._cars[conn] = _Car(conn, name)
             car.entry = entry
             car.restart_ready = self._restarting(ent) and entry not in self._held_laps   # it joined the restart lobby
-        gone = ent.passed.get(conn)
-        if gone is not None and lap is not None:
-            if lap < gone:
-                del ent.passed[conn]               # back in a new session: it may count again
-            else:
-                ent.passed[conn] = None
         if ent.active is None and not self._waits(ent, car):
             ent.active, resumed, ent.parked = conn, ent.parked, None
         if entry in self._est and conn == ent.active and (car.t is None or t - car.t > NO_DATA_S):
@@ -2081,8 +2089,6 @@ class Race:
             left_at=car.track_pos if car.left else None, on_track=sample.get("on_track") is not False,
             pos=(x, z))
         new = kind is not None
-        if new:
-            ent.passed.pop(conn, None)             # Race Control's decision held for that session only
         if best is not None:
             car.best = best
         if sample.get("on_track") is not False:
@@ -2306,7 +2312,7 @@ class Race:
                 ent.change_anchor = ent.change_stop = None   # it drove on: a pit stop, not a change
                 ent.halted = None if ent.distance is None else ent.distance + ent.adjust
             return
-        if car.left_box and ent.change_anchor is None and car.lap <= MAX_CHANGE_LAP and car.conn not in ent.passed \
+        if car.left_box and ent.change_anchor is None and car.lap <= MAX_CHANGE_LAP \
                 and ent.distance is not None and self._quiet(ent, t) \
                 and ent.finished_at is None and not self._short_of_flag(ent):
             # The old car's sender went quiet: it takes over where the team is shown.
@@ -2336,7 +2342,7 @@ class Race:
         sender registered anew, counts on in that car's place when its counter and spot
         continue the quiet car's in the same GT7 session."""
         old = self._cars.get(ent.active)
-        if old is None or self._waits(ent, car) or car.conn in ent.passed or not old.counting or old.t is None or t - old.t <= NO_DATA_S \
+        if old is None or self._waits(ent, car) or car.conn in self._passed_over(ent) or not old.counting or old.t is None or t - old.t <= NO_DATA_S \
                 or ent.distance is None or lateral > BOX_LATERAL_M or old.lap is None or lap < old.lap \
                 or ent.finished_at is not None or self._short_of_flag(ent) or ent.held or ent.relobby or ent.waiting or self._out(ent) \
                 or self._red is not None \
@@ -2430,7 +2436,7 @@ class Race:
         ent.stall = None if ent.change_stop is None else (ent.change_stop, out)
         ent.change_anchor = ent.change_stop = ent.halted = ent.early = None
         ent.held = ent.relobby = False
-        ent.passed = {}
+        ent.passed = set()
         ent.ts.append(t)
         ent.ds.append(ent.distance)
         self._lobbies_changed = True

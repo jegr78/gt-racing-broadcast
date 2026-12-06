@@ -4398,7 +4398,8 @@ def t_a_passed_over_early_car_survives_a_relay_restart_through_the_actions_file(
     old, b, new = cars
     svc.dismiss_early("rc:Anna", "A")
     actions = dr._actions_path_for(path)
-    assert dr._read_json(actions)["passed"] == {"A": {"a2": None}}, "Keep old car saves the passed-over car"
+    assert dr._read_json(actions)["passed"] == {"A": {"lobby": 1, "conns": ["a2"]}}, \
+        "Keep old car saves the passed-over car with the field lobby"
     clock = [0.0]
     again = dr.Service(path, pick=lambda: {"id": "good"}, trace_for=lambda _i: TRACE,
                        multi_lobby=lambda: True, clock=lambda: clock[0], league_path=league)
@@ -4431,6 +4432,16 @@ def t_a_passed_over_early_car_survives_a_relay_restart_through_the_actions_file(
                            multi_lobby=lambda: True, clock=lambda: 5.0, league_path=_league)
         again.update({"entry": "A", "conn": "a1", "name": "Max"}, _sample(0.1, -20, 0))
         assert again._current().passed_marks() == {}, bad
+    svc, _feed, _cars, path, league = _hiccup_service()
+    svc.dismiss_early("rc:Anna", "A")
+    actions = dr._actions_path_for(path)
+    dr._write_json(actions, dict(dr._read_json(actions), lobbies={"A": 2, "B": 2}))
+    again = dr.Service(path, pick=lambda: {"id": "good"}, trace_for=lambda _i: TRACE,
+                       multi_lobby=lambda: True, clock=lambda: 5.0, league_path=league)
+    again.set_stints(3, None)
+    again.update({"entry": "A", "conn": "a1", "name": "Max"}, _sample(0.1, -20, 0))
+    assert "passed" not in dr._read_json(actions), \
+        "restarted in a later field lobby, the actions file drops the decision of an earlier one"
 
 
 def t_an_early_box_exit_survives_a_relay_restart_through_the_actions_file():

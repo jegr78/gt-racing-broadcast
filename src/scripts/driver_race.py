@@ -809,7 +809,7 @@ class Service:
         actions = _read_json(_actions_path_for(self._path))
         race.restore_early(actions.get("early"))
         race.restore_passed(actions.get("passed"))
-        self._early_saved = (race.early_marks(), race.passed_marks())
+        self._early_saved = (actions.get("early") or {}, actions.get("passed") or {})   # a stale or older entry is rewritten
         self._crash_question = None
         self._restore_crash(race, pick_id)
         race.set_classes(self._class_map)
