@@ -732,42 +732,6 @@ def t_an_unknown_tab_can_answer_with_the_first_tab():
         assert _rows(sim, "Crew") == CREW
 
 
-def t_00_diagnose_windows_socket_wakeups():
-    """Temporary: how each way of cutting a socket wakes a reader blocked in it."""
-    import _socket
-    def run(variant):
-        srv = socket.socket(); srv.bind(("127.0.0.1", 0)); srv.listen()
-        cli = socket.create_connection(srv.getsockname())
-        conn, _ = srv.accept()
-        conn.settimeout(None if variant.startswith("blocking") else 10)
-        rfile = conn.makefile("rb")
-        out = {}
-        def reader():
-            try:
-                out["got"] = rfile.read(10)
-            except Exception as exc:  # noqa: BLE001
-                out["got"] = repr(exc)
-        th = threading.Thread(target=reader, daemon=True); th.start()
-        threading.Event().wait(0.5)
-        started = time.monotonic()
-        try:
-            if "shutdown" in variant:
-                conn.shutdown(socket.SHUT_RDWR)
-            if "close" in variant and "real" not in variant:
-                conn.close()
-            if "realclose" in variant:
-                _socket.socket.close(conn)
-        except OSError as exc:
-            out["cut"] = repr(exc)
-        th.join(4)
-        took = time.monotonic() - started
-        print(f"DIAG {sys.platform} {variant}: woke={not th.is_alive()} took={took:.2f} {out}", flush=True)
-        cli.close(); srv.close()
-    for v in ("timeout-shutdown", "timeout-shutdown-close", "timeout-shutdown-realclose",
-              "timeout-realclose", "blocking-shutdown", "blocking-shutdown-realclose"):
-        run(v)
-
-
 if __name__ == "__main__":
     for name, fn in sorted(globals().items()):
         if name.startswith("t_") and callable(fn):
