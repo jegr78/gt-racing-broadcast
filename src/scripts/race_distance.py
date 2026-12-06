@@ -1656,7 +1656,7 @@ class Race:
         the current field lobby. A malformed doc restores nothing."""
         def conns(c):
             if isinstance(c, dict) and set(c) == {"lobby", "conns"}:
-                return conns(c["conns"]) if type(c["lobby"]) is int and c["lobby"] >= 1 else None
+                return conns(c["conns"]) if type(c["lobby"]) is int else None
             if isinstance(c, dict) and all(v is None or (type(v) is int and v >= 0) for v in c.values()):
                 c = list(c)
             ok = isinstance(c, list) and c and all(isinstance(x, str) and x for x in c)

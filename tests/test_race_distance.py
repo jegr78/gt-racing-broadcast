@@ -8275,6 +8275,11 @@ def t_a_passed_over_early_car_is_kept_over_a_relay_restart():
         t = _drive(race, [b, new], [50, 50], t, rd.NO_DATA_S + 5)
         assert _row(race, "A", t)["conn"] == ("a1" if blocked else "a2"), \
             f"restored in lobby {lobby} from {doc}: blocked={blocked}, {_row(race, 'A', t)}"
+    race = rd.Race(TRACE, formation=False, multi_lobby=True)
+    race.restore_lobbies({"A": 2, "B": 2})
+    race.restore_early({"A": {"conn": "a2", "old": "a1", "driver": "Lea", "old_driver": "Max"}})
+    assert race.dismiss_early("A") and race.passed_marks() == {"A": {"lobby": 2, "conns": ["a2"]}}, \
+        f"kept by hand after a restart in lobby 2: {race.passed_marks()}"
     for bad in (None, ["A"], {"A": "a2"}, {"A": [2]}, {"A": [""]}, {"": ["a2"]}, {"A": []}, {"A": {}},
                 {"A": {"a2": "1"}}, {"A": {"a2": True}}, {"A": {"a2": -1}}, {"A": {"": 1}},
                 {"A": {"lobby": 0, "conns": ["a2"]}}, {"A": {"lobby": True, "conns": ["a2"]}},
@@ -8333,17 +8338,20 @@ def t_a_passed_over_early_car_counts_again_in_a_later_session():
         assert row["conn"] == "a2" and row["early_exit"] is None and (row["lobby"], row["pit_stops"]) == (2, 1) \
             and race.passed_marks() == {}, \
             f"old car {'quiet' if quiet else 'standing'}, Lea's sender off {parked} s: her next lobby is a change like any: {row}"
-    race, cars, t, _exit_t, _d = _hiccup()
-    assert race.dismiss_early("A")
-    t, _stop_t, _stop_d = _stand_old(race, cars, t)
-    kim = Car(race, "A", "a3", L - 15, "Kim")
-    kim.box = True
-    t = _drive(race, cars + [kim], [None, 50, 40, None], t, 3)
-    kim.box = False
-    t = _drive(race, cars + [kim], [None, 50, 40, 40], t, 5)
-    row = _row(race, "A", t)
-    assert row["conn"] == "a3" and row["lobby"] == 2 and race.passed_marks() == {}, \
-        f"any change the team counts ends what Race Control decided before: {row} {race.passed_marks()}"
+    for field in (1, 2):
+        race, cars, t, _exit_t, _d = _hiccup()
+        if field == 2:
+            race.restore_lobbies({"A": 1, "B": 2})
+        assert race.dismiss_early("A")
+        t, _stop_t, _stop_d = _stand_old(race, cars, t)
+        kim = Car(race, "A", "a3", L - 15, "Kim")
+        kim.box = True
+        t = _drive(race, cars + [kim], [None, 50, 40, None], t, 3)
+        kim.box = False
+        t = _drive(race, cars + [kim], [None, 50, 40, 40], t, 5)
+        row = _row(race, "A", t)
+        assert row["conn"] == "a3" and row["lobby"] == 2 and race._lobby == 2 and race.passed_marks() == {}, \
+            f"field in lobby {field}: any change the team counts ends what Race Control decided: {row} {race.passed_marks()}"
     race = rd.Race(TRACE, formation=False, multi_lobby=True)
     race.restore_early({"A": "Lea"})
     assert race.dismiss_early("A") and race.passed_marks() == {}, "a mark without a connection passes none over"
