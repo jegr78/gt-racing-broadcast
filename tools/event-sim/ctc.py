@@ -6,6 +6,7 @@ catalog seed through `/admin/backup` and issues a racecast key on `/admin/raceca
 pages are driven by a short headless Chromium of its own, so the prelude is never recorded.
 The admin password is read from the script's stdout and never reaches an argv or a log."""
 import dataclasses
+import json
 import os
 import subprocess
 
@@ -32,6 +33,14 @@ class CtcSession:
     discord: str
     password: str = dataclasses.field(repr=False)
     key: str = dataclasses.field(repr=False)
+    members: dict = dataclasses.field(default_factory=dict)   # stand-in member name -> user id
+
+
+def guild_members(checkout):
+    """{username: id} of the people in the checkout's stand-in guild; the bot is none of them."""
+    with open(os.path.join(checkout, "sim", "discord_standin", "guild.json"), encoding="utf-8") as fh:
+        guild = json.load(fh)
+    return {m["username"]: m["id"] for m in guild.get("members", []) if not m.get("bot")}
 
 
 def admin_pages(url, password, catalog, headless=True):
@@ -112,6 +121,7 @@ class CtcInstance:
             raise CtcError(f"no sim/ctc-sim.sh in {self.checkout}")
         if not os.path.isfile(self.catalog):
             raise CtcError(f"no catalog seed at {self.catalog}: run sim/ctc-sim.sh seed-catalog once")
+        members = guild_members(self.checkout)
         self.check()
         self._sh("reset")
         self._sh("up", timeout=UP_TIMEOUT_S)
@@ -119,7 +129,7 @@ class CtcInstance:
         if not password:
             raise CtcError("ctc-sim.sh password printed nothing")
         key = self._browser(URL, password, self.catalog)
-        return CtcSession(URL, DISCORD, password, key)
+        return CtcSession(URL, DISCORD, password, key, members)
 
     def stop(self):
         """Stop the instance and keep its data for a look after the run."""

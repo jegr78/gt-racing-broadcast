@@ -294,7 +294,8 @@ def _run(scn, out, work, headed=False, no_skips=False, trace="off", load=None, r
         ctx = engine.RunContext(urls=st.urls, token=st.token, stub=st.stub, obs=st.obs,
                                 browser=br, out_dir=out, event=scn.event, event_link=st.event_link,
                                 secrets=st.run_secrets(), kill_relay=st.kill_relay, trace=trace, recorder=rec,
-                                track_trace=st.track_trace)
+                                track_trace=st.track_trace,
+                                discord_members=ctc_session.members if ctc_session else None)
         eng = engine.Engine(scn, ctx, st.probes(), registry=roles.default_registry(),
                             shots_dir=os.path.join(out, "shots"), final_checks=[st.log_checks],
                             no_skips=no_skips, traces_dir=os.path.join(out, "traces"),
@@ -376,6 +377,12 @@ def _run_argv(scn, out, args):
             + (["--load", args.load] if args.load else [])
             + (["--record", os.path.abspath(args.record)] if args.record else []) + ["--obs", args.obs]
             + (["--ctc-checkout", os.path.abspath(args.ctc_checkout)] if args.ctc_checkout else []))
+
+
+def check_ctc_members(scn, checkout):
+    """With a checkout known, refuse a Discord member its stand-in guild does not have."""
+    if scn.ctc and checkout:
+        scenario.check_members(scn, roles.default_registry(), ctc.guild_members(checkout))
 
 
 def ctc_checkout(flag, env):
@@ -462,14 +469,19 @@ def main(argv=None):
     except (scenario.ScenarioError, OSError, ValueError) as exc:
         print(f"event-sim: {exc}", file=sys.stderr)
         return 2
+    if scn.ctc:
+        args.ctc_checkout = ctc_checkout(args.ctc_checkout, os.environ)
+        try:
+            check_ctc_members(scn, args.ctc_checkout)
+        except (scenario.ScenarioError, OSError, ValueError, KeyError) as exc:
+            print(f"event-sim: {exc}", file=sys.stderr)
+            return 2
     if args.check:
         print(f"event-sim: {scn.name} is valid ({len(scn.steps)} steps)")
         return 0
-    if scn.ctc:
-        args.ctc_checkout = ctc_checkout(args.ctc_checkout, os.environ)
-        if not args.ctc_checkout:
-            print(f"event-sim: no ctc-manager checkout (--ctc-checkout or ${ctc.CHECKOUT_ENV})", file=sys.stderr)
-            return 2
+    if scn.ctc and not args.ctc_checkout:
+        print(f"event-sim: no ctc-manager checkout (--ctc-checkout or ${ctc.CHECKOUT_ENV})", file=sys.stderr)
+        return 2
     if not args.out:
         print("event-sim: --out DIR is required", file=sys.stderr)
         return 2
