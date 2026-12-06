@@ -20,7 +20,8 @@ From racecast's CLAUDE.md:
 - Tests are stdlib scripts (`def t_...()`, `python3 tests/test_x.py`) that run on any machine and in CI, including Windows. No real IPs, machine paths or environment-specific values.
 - Run `python3 tools/lint.py` after every Python change. `python3 tools/run-tests.py` is the full suite.
 - argparse help text stays ASCII. Every text-mode `subprocess` under `src/` passes `errors="replace"`.
-- "Never invent domain rules or crew conventions." Read `docs/crew-roles.md` before writing a step order. Qualifying is its own event (`start_event` with qualifying), and **Stop event clears the loaded league event**, so the race event loads the CTC reference again.
+- "Never invent domain rules or crew conventions." Read `docs/crew-roles.md` before writing a step order.
+- A CTC match is a **solo commentary** broadcast (profile kind `solo`, template `commentary`), not an endurance event. Qualifying and race run directly one after the other in **one** event: the event is not stopped and restarted in between, so the league reference is loaded once. (Owner, 2026-12-06. The endurance convention of a separate qualifying event does not apply.)
 - A changed UI surface refreshes its wiki screenshot in the same change.
 - Do not edit `tools/event-sim/` while a `--repeat` set runs.
 - PR titles are Conventional Commits (the `pr-title-lint` workflow checks them).
@@ -41,6 +42,10 @@ From the spec (verbatim where quoted):
 - **One name table.** `[ctc] teams` in the scenario is the only place driver names appear. The CTC setup steps and the racecast roster both derive from it, because CTC matches PSN IDs exactly and a mismatch silently withholds the graphic.
 - **Selectors.** The CTC and stand-in pages do not ship here, so their selectors live in `tools/event-sim/roles/ctc_selectors.py`. A test checks them against the ctc-manager checkout's templates when `RACECAST_SIM_CTC_CHECKOUT` names one and skips otherwise. The existing shipped-page selector test stays unchanged.
 - **Race start time.** The admin sets the race start to now plus 65 minutes in the race editor right before the lineup chapter, not at season creation, so lineups are open and before their deadline. The matchday opens picks without a pick deadline, so the pick step has no cutoff race.
+
+## Open question for the owner
+
+How a solo commentary event moves from qualifying to the race in racecast today: the Director Panel hides the mode switch and the qualifying editor in solo ("no qualifying in solo", `src/director/director-panel.html`). Which control does the crew press, and does the relay time the qualifying laps in that event? Tasks 3 and 7 follow the answer; if no control exists yet, the gap is a relay change planned as its own task before Task 3.
 
 ## Review Focus
 
@@ -118,11 +123,13 @@ From the spec (verbatim where quoted):
 
 **Files:**
 - Modify: `tools/event-sim/roles/drivers.py`, `tools/event-sim/drive.py` (`hold_gap`), `tools/event-sim/scenario.py` (`[[event.entries]]`)
+- Modify: `tools/event-sim/stack.py` and `tools/event-sim/scenario.py` (`[event] profile = "solo-commentary"`: the stack copies that committed profile into the app home instead of `demo`; without the key it stays `demo`)
 - Create: `tools/event-sim/scenarios/sprint.toml`; add `sprint` to `.github/workflows/event-sim.yml` options
 - Test: `tests/test_event_sim_drive.py`, `tests/test_event_sim_roles.py`
 
 **Interfaces:**
 - `[[event.entries]]` gives `{entry, driver}` per car, 1 to 15, entries unique. It replaces `drive.roster(cars)` and the per-stint `driver_name` for a one-stint event. `[ctc]` (Task 2) writes the same structure.
+- `[event] profile`: `demo` (default) or `solo-commentary`. A solo run has no A/B feeds, Schedule or Qualifying tab, so steps that need them are refused at load for a solo scenario.
 - `drivers.hold_gap` (args `entry`, `behind`, `seconds`): from now until `chequer`, the car keeps `seconds` behind `behind` on the relay's line and never overtakes it. Result `{entry, behind, seconds}`.
 - Already present and used as is: `register` with `segment = "Qualifying"` and `start = "flying"`, `pit` (entry, seconds), Race Control `compound` (entry, code), producer `start_event` with `qualifying`, the director's `end_part`.
 
@@ -131,8 +138,8 @@ From the spec (verbatim where quoted):
   - `t_entries_name_each_car_and_its_driver` (`test_event_sim_roles.py`): `register` posts `{"entry": "ALF 1", "name": "Test_Alpha_1"}`.
 - [ ] **Step 2:** Run both files. Expected: the new tests fail.
 - [ ] **Step 3: Implement**, then write `sprint.toml`: 12 entries, `stints = 1`, `qualifying_part = true`. The chapters, in order:
-  1. Qualifying event: register for `Qualifying`, flying laps, expect `len(relay.get('/qualifying/data').rows) == 12` with a time each, End Part of Q.
-  2. Race event: lobby, grid from the qualifying result (`relay.get('/drivers/race')` order equals the qualifying order).
+  1. One solo commentary event. Qualifying: twelve cars set timed laps from telemetry, expect a time for each of the 12 entries in the qualifying ranking.
+  2. Race in the same event, without Stop event: lobby, grid from the qualifying result (`relay.get('/drivers/race')` order equals the qualifying order).
   3. Two `pit` stops, each followed by Race Control `compound` to `RM`.
   4. `hold_gap` (entry `ALF 3`, behind `BRV 2`, 3.0 s) from lap 2.
   5. `chequer`. Expect `race.state == 'finished'` and the classification has `ALF 3` directly behind `BRV 2` with `0 < gap < 5`.
@@ -242,7 +249,7 @@ From the spec (verbatim where quoted):
 - `[ctc] teams`: `Test-Alpha` (`ALF`) with `Test_Alpha_1` to `_6`, and `Test-Bravo` (`BRV`) with `Test_Bravo_1` to `_6`. The stand-in members `alpha-manager` and `bravo-manager` act for the teams, `admin` for management and `steward-1` for the stewards. `max_minutes = 110`.
 - Steps 1 to 18 of the spec, in three chapters with `chapter`, `caption` and `card`:
   - **Before race day:** setup (Task 4), `match_channel`, `/picks` by `alpha-manager` through the dialogs, `approve_pick` and `publish`, `matchday_settings`, then `start_in 65`, `/lineup` by both managers, `apply_lineup` twice.
-  - **The match:** producer loads the CTC reference (`ls-ref`, **Load**), qualifying event with telemetry laps, End Part. Then the race event, loading the reference again (Stop event cleared it). Race Control approves twelve senders (`approve_all`) and assigns them. Race start, pits with `compound`, `hold_gap` (penalised `ALF 3` behind `BRV 2`, 3.0 s), `chequer`. The Director waits for the staged graphic (`page(director)` league block) and presses **USE AS RACE RESULTS**, then **RACE RESULTS**.
+  - **The match** (one solo commentary event, never stopped in between): producer loads the CTC reference once (`ls-ref`, **Load**), qualifying with telemetry laps, then the race in the same event. Race Control approves twelve senders (`approve_all`) and assigns them. Race start, pits with `compound`, `hold_gap` (penalised `ALF 3` behind `BRV 2`, 3.0 s), `chequer`. The Director waits for the staged graphic (`page(director)` league block) and presses **USE AS RACE RESULTS**, then **RACE RESULTS**.
   - **After the race:** `review_draft`, `save_draft`. Expect "Stored in CTC Manager" on the Control Center without a click (`ctc.result(...).status == 'stored'` and the Director Panel's league state text).
     - `publish_scores provisional`, `incident_window 4`, two `/incidents` reports (one per manager), `hold` until the deadline (the film compresses it).
     - Case 1 `no further action`. Case 2 `5-second time penalty` with the reason "forcing another driver off the track". Both rulings `publish`ed.
@@ -299,4 +306,4 @@ From the spec (verbatim where quoted):
 
 ## Execution order and PRs
 
-Order 1, 2, 3, 5, 4, 6, 7, 8, 9, one PR each: the Discord view role (Task 5) runs before the CTC admin role's live check, which needs its webhooks. Task 1 is product code and lands alone first. Tasks 2 to 8 change only `tools/` and `tests/`. Task 9 closes with the film.
+Order 1, 2, 3, 5, 4, 6, 7, 8, 9, one PR each: the Discord view role (Task 5) runs before the CTC admin role's live check, which needs its webhooks. Task 1 is product code and lands alone first. Tasks 2 to 8 change only `tools/` and `tests/`, unless the open question below needs a relay change. Task 9 closes with the film.
