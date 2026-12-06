@@ -22,6 +22,7 @@ From racecast's CLAUDE.md:
 - argparse help text stays ASCII. Every text-mode `subprocess` under `src/` passes `errors="replace"`.
 - "Never invent domain rules or crew conventions." Read `docs/crew-roles.md` before writing a step order.
 - A CTC match is a **solo commentary** broadcast (profile kind `solo`, template `commentary`), not an endurance event. Qualifying and race run directly one after the other in **one** event: the event is not stopped and restarted in between, so the league reference is loaded once. (Owner, 2026-12-06. The endurance convention of a separate qualifying event does not apply.)
+- The relay's qualifying mode is the only source of CTC's qualifying positions. In a solo event the Director switches it on for the GT7 qualifying session and back to race before the race session (Task 10).
 - A changed UI surface refreshes its wiki screenshot in the same change.
 - Do not edit `tools/event-sim/` while a `--repeat` set runs.
 - PR titles are Conventional Commits (the `pr-title-lint` workflow checks them).
@@ -43,9 +44,10 @@ From the spec (verbatim where quoted):
 - **Selectors.** The CTC and stand-in pages do not ship here, so their selectors live in `tools/event-sim/roles/ctc_selectors.py`. A test checks them against the ctc-manager checkout's templates when `RACECAST_SIM_CTC_CHECKOUT` names one and skips otherwise. The existing shipped-page selector test stays unchanged.
 - **Race start time.** The admin sets the race start to now plus 65 minutes in the race editor right before the lineup chapter, not at season creation, so lineups are open and before their deadline. The matchday opens picks without a pick deadline, so the pick step has no cutoff race.
 
-## Open question for the owner
+## Owner decisions after the first draft (2026-12-06)
 
-How a solo commentary event moves from qualifying to the race in racecast today: the Director Panel hides the mode switch and the qualifying editor in solo ("no qualifying in solo", `src/director/director-panel.html`). Which control does the crew press, and does the relay time the qualifying laps in that event? Tasks 3 and 7 follow the answer; if no control exists yet, the gap is a relay change planned as its own task before Task 3.
+- A CTC match is a solo commentary event. The GT7 lobby host runs the sessions in the order set in the lobby settings (Practice, Qualifying, Race). GT7 keeps the qualifying result and sets the grid at the race start; after a qualifying problem (a DC) the host enters the grid by hand in GT7 before the race. Race Control uses the standings to check that the grid is right.
+- CTC takes qualifying positions only from live calls in qualifying mode (`RacecastQualifyingMemory`), and its scoring awards qualifying points. So the crew switches racecast to **qualifying mode and back within the solo event** (owner's choice over "starting grid as qualifying order" and "admin enters them by hand"). The relay refuses that in solo today (`set_mode`: "not available in solo mode") and the Director Panel hides the switch in solo. Task 10 adds it before Task 3.
 
 ## Review Focus
 
@@ -130,6 +132,7 @@ How a solo commentary event moves from qualifying to the race in racecast today:
 **Interfaces:**
 - `[[event.entries]]` gives `{entry, driver}` per car, 1 to 15, entries unique. It replaces `drive.roster(cars)` and the per-stint `driver_name` for a one-stint event. `[ctc]` (Task 2) writes the same structure.
 - `[event] profile`: `demo` (default) or `solo-commentary`. A solo run has no A/B feeds, Schedule or Qualifying tab, so steps that need them are refused at load for a solo scenario.
+- `drivers.race_session` (order: a list of entries or `"qualifying"`): GT7 moves the same room from qualifying to its race session; every car stands on the grid in that order with lap 0 and waits for `start`. Result `{order}`.
 - `drivers.hold_gap` (args `entry`, `behind`, `seconds`): from now until `chequer`, the car keeps `seconds` behind `behind` on the relay's line and never overtakes it. Result `{entry, behind, seconds}`.
 - Already present and used as is: `register` with `segment = "Qualifying"` and `start = "flying"`, `pit` (entry, seconds), Race Control `compound` (entry, code), producer `start_event` with `qualifying`, the director's `end_part`.
 
@@ -138,8 +141,8 @@ How a solo commentary event moves from qualifying to the race in racecast today:
   - `t_entries_name_each_car_and_its_driver` (`test_event_sim_roles.py`): `register` posts `{"entry": "ALF 1", "name": "Test_Alpha_1"}`.
 - [ ] **Step 2:** Run both files. Expected: the new tests fail.
 - [ ] **Step 3: Implement**, then write `sprint.toml`: 12 entries, `stints = 1`, `qualifying_part = true`. The chapters, in order:
-  1. One solo commentary event. Qualifying: twelve cars set timed laps from telemetry, expect a time for each of the 12 entries in the qualifying ranking.
-  2. Race in the same event, without Stop event: lobby, grid from the qualifying result (`relay.get('/drivers/race')` order equals the qualifying order).
+  1. One solo commentary event with a picked track layout. Practice laps in the lobby. The director's `mode` switches to `qualifying`; the cars drive flying laps; expect `relay.get('/qualifying/data')` to hold a time for each of the 12 entries.
+  2. The director's `mode` switches back to `race`. `drivers.race_session` (order: the qualifying order) starts GT7's race session in the same room with the cars on the grid, lap counter at 0. Race Control's Starting grid box lists that order with source `Qualifying`; then Race Control's `race_start`.
   3. Two `pit` stops, each followed by Race Control `compound` to `RM`.
   4. `hold_gap` (entry `ALF 3`, behind `BRV 2`, 3.0 s) from lap 2.
   5. `chequer`. Expect `race.state == 'finished'` and the classification has `ALF 3` directly behind `BRV 2` with `0 < gap < 5`.
@@ -249,7 +252,7 @@ How a solo commentary event moves from qualifying to the race in racecast today:
 - `[ctc] teams`: `Test-Alpha` (`ALF`) with `Test_Alpha_1` to `_6`, and `Test-Bravo` (`BRV`) with `Test_Bravo_1` to `_6`. The stand-in members `alpha-manager` and `bravo-manager` act for the teams, `admin` for management and `steward-1` for the stewards. `max_minutes = 110`.
 - Steps 1 to 18 of the spec, in three chapters with `chapter`, `caption` and `card`:
   - **Before race day:** setup (Task 4), `match_channel`, `/picks` by `alpha-manager` through the dialogs, `approve_pick` and `publish`, `matchday_settings`, then `start_in 65`, `/lineup` by both managers, `apply_lineup` twice.
-  - **The match** (one solo commentary event, never stopped in between): producer loads the CTC reference once (`ls-ref`, **Load**), qualifying with telemetry laps, then the race in the same event. Race Control approves twelve senders (`approve_all`) and assigns them. Race start, pits with `compound`, `hold_gap` (penalised `ALF 3` behind `BRV 2`, 3.0 s), `chequer`. The Director waits for the staged graphic (`page(director)` league block) and presses **USE AS RACE RESULTS**, then **RACE RESULTS**.
+  - **The match** (one solo commentary event, never stopped in between): producer loads the CTC reference once (`ls-ref`, **Load**). Practice laps; the director's `mode qualifying`; flying laps (CTC's live calls now carry `mode: qualifying`); `mode race`; `drivers.race_session` in qualifying order; Race Control checks the Starting grid box, then `race_start`. Race Control approves twelve senders (`approve_all`) and assigns them. Race start, pits with `compound`, `hold_gap` (penalised `ALF 3` behind `BRV 2`, 3.0 s), `chequer`. The Director waits for the staged graphic (`page(director)` league block) and presses **USE AS RACE RESULTS**, then **RACE RESULTS**.
   - **After the race:** `review_draft`, `save_draft`. Expect "Stored in CTC Manager" on the Control Center without a click (`ctc.result(...).status == 'stored'` and the Director Panel's league state text).
     - `publish_scores provisional`, `incident_window 4`, two `/incidents` reports (one per manager), `hold` until the deadline (the film compresses it).
     - Case 1 `no further action`. Case 2 `5-second time penalty` with the reason "forcing another driver off the track". Both rulings `publish`ed.
@@ -304,6 +307,29 @@ How a solo commentary event moves from qualifying to the race in racecast today:
 - [ ] **Step 5:** Run `python3 tools/run-tests.py` and `python3 tools/lint.py`. Expected: pass.
 - [ ] **Step 6: Commit** `feat(tools): one command for the CTC matchday simulation and its film`.
 
+### Task 10: Qualifying mode in a solo event
+
+**Files:**
+- Modify: `src/relay/racecast-feeds.py` (`Relay.set_mode`), `src/director/director-panel.html` (the `#modeSwitch` in solo)
+- Modify: `src/docs/wiki/Director.md` (Solo mode), `src/docs/wiki/Driver-Telemetry.md` (Starting grid, "From qualifying"), `src/relay/CLAUDE.md` (Qualifying mode); refresh `src/docs/wiki/images/director-panel-solo.png`
+- Test: the relay's mode tests (`grep -ln "set_mode" tests/`), `tests/test_league_service.py` (live state)
+
+**Interfaces:**
+- In solo, `set_mode("qualifying" | "race")` switches `relay.mode` and nothing else: no schedule refresh, no feed re-pointing, no `_reflect`, since solo has no feeds. It needs no Qualifying tab. The answer is `status()`. Endurance keeps today's behaviour unchanged.
+- The Director Panel shows the mode chip and its switch in solo too, with the same confirm text minus the feed sentence. The qualifying row editor stays hidden in solo.
+- Everything downstream exists already and is only verified: the driver race ranks by best lap in qualifying mode, the qualifying result is saved per layout, `league_service.live_state` posts `mode: qualifying` rows, and the grid takes the qualifying order.
+
+- [ ] **Step 1: Write the failing tests:**
+  - `t_solo_switches_to_qualifying_without_touching_feeds`: a solo relay's `set_mode("qualifying")` sets `mode`, the feeds' indices are unchanged, and no source refresh happened.
+  - `t_solo_switches_back_to_race`.
+  - `t_endurance_set_mode_is_unchanged`: the existing behaviour, pinned.
+  - `t_a_solo_qualifying_live_state_posts_mode_qualifying_rows`: `league_service.live_state` of a solo snapshot in qualifying mode.
+- [ ] **Step 2:** Run. Expected: the solo tests fail with "not available in solo mode".
+- [ ] **Step 3: Implement** the relay branch and the panel change (`body.solo #modeSwitch` no longer hidden; `qualPoll` keeps its solo return for the row editor).
+- [ ] **Step 4:** Run the relay mode tests, `python3 tests/test_league_service.py`, `python3 tests/test_pov.py` and `python3 tools/lint.py`. Expected: pass.
+- [ ] **Step 5:** Refresh `director-panel-solo.png` with the `wiki-screenshots` skill and update the docs above.
+- [ ] **Step 6: Commit** `feat(relay): a solo event switches to qualifying mode and back`.
+
 ## Execution order and PRs
 
-Order 1, 2, 3, 5, 4, 6, 7, 8, 9, one PR each: the Discord view role (Task 5) runs before the CTC admin role's live check, which needs its webhooks. Task 1 is product code and lands alone first. Tasks 2 to 8 change only `tools/` and `tests/`, unless the open question below needs a relay change. Task 9 closes with the film.
+Order 1, 10, 2, 3, 5, 4, 6, 7, 8, 9, one PR each. Tasks 1 and 10 are the only product changes and land first. Tasks 2 to 8 change only `tools/` and `tests/`. The Discord view role (Task 5) comes before the CTC admin role (Task 4), whose live check needs its webhooks. Task 9 closes with the film.
