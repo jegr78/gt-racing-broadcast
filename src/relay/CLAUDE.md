@@ -39,7 +39,9 @@ the bind. Tests: `tests/test_bind.py`, `tests/test_racecast.py`, `tests/test_sim
 every path (status/next/reload/set_stint/handover) is mode-aware. Qualifying is a
 single stream → it lands on Feed A (B idles). Switch at launch (`--qualifying` /
 `racecast event start --qualifying`) or live via `/mode/race`|`/mode/qualifying`
-(`set_mode`, re-points feeds like a takeover); the panel has a Qualifying section
+(`set_mode`, re-points feeds like a takeover; a solo relay has no feeds or Qualifying
+tab, so there `set_mode` only switches `Relay.mode` for the timing, and `_solo_status`
+reports `qualifying.active`); the panel has a Qualifying section
 (mode toggle + a one-row editor writing the Qualifying tab via the `schedule`
 webhook action with `tab:"Qualifying"`). On switch the HUD Streamer/Stint follow
 the qualifying row (the issue #112 path); at launch `seed_launch_hud` writes the on-air row's, in race mode

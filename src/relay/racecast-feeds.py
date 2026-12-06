@@ -11741,6 +11741,7 @@ class Relay:
                           **self._backlog_status("POV", self.pov)}
         out["obs"] = {"reachable": self.obs_reachable, "note": self.obs_note}
         out["live"] = {"feed": None, "stint": None, "mode": "solo"}
+        out["qualifying"] = {"active": self.mode == "qualifying"}
         out["league"] = {"sheet_id": self.sheet_id, "name": self.league_name}
         out["producer"] = self.producer_name
         self._refresh_health(now)
@@ -12435,11 +12436,14 @@ class Relay:
         Feed A serves the one row and Feed B idles, and sets Feed-A visibility/
         audio (cut=False; the director picks the scene). Tears a running pull off
         its stream like set_stint: an explicit between-session action, not for
-        mid-program use. No-op-with-error when qualifying is unavailable."""
-        if self.solo:
-            return {"error": "not available in solo mode", "solo": True}
+        mid-program use. No-op-with-error when qualifying is unavailable. A solo relay
+        has no feeds or schedule, so there it only switches the mode the timing reads."""
         if mode not in ("race", "qualifying"):
             return {"error": f"unknown mode: {mode!r} (one of race, qualifying)"}
+        if self.solo:
+            self.mode = mode
+            LOG.info("mode -> %s", self.mode)
+            return self.status()
         if mode == "qualifying" and not self.qual_source:
             return {"error": "qualifying disabled (no Qualifying tab, or --no-qualifying)"}
         self.mode = mode

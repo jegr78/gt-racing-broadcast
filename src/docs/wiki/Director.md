@@ -216,7 +216,11 @@ For a **solo** profile (a single-race commentary or driver-POV broadcast: local
 capture + webcam, no A/B feeds) the panel adapts automatically: the Handover area,
 ARM and NEXT are hidden, Graphics is the default area, the PGM bus carries the solo
 macros (see [Scene macros](#scene-macros)), and the FEEDS bus, the emergency feed switch,
-the A/B feed pills, the stint schedule and the qualifying editor are hidden. The live
+the A/B feed pills, the stint schedule and the qualifying editor are hidden. The
+Schedule header keeps the mode chip and **switch → QUALIFYING** / **switch → RACE**:
+in solo it only switches the timing, for a GT7 lobby that runs its qualifying session
+before the race in the same event. Switch to qualifying when the lobby host starts
+qualifying and back to race before the race session. The live
 column previews `CAPTURE` and `WEBCAM` (a commentary profile also `TYRES`) next to
 `POV` instead of the A/B tiles, and the POV editor stands on its own card with its own POV
 RELOAD / POV STOP. The OBS control busses retarget to the solo scene collection.

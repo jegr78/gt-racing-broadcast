@@ -561,8 +561,8 @@ tower, the public timing page and the league timing host never carry it.
 While the race waits for its start, the tower, the public timing page, the desks and the
 [live timing table](Director#live-timing-on-air) list the cars in starting grid order.
 
-- **From qualifying.** While the relay runs in qualifying mode with a track layout
-  picked, it saves each car's best lap per layout in
+- **From qualifying.** While the relay runs in qualifying mode (in solo too, through
+  the Director's mode switch) with a track layout picked, it saves each car's best lap per layout in
   `runtime/<profile>/qualifying-result.json`. With several segments, such as Q1 and Q2,
   each car keeps its best time across them; a schedule without stint labels names every
   segment the same, so they share one set of times. Race Control's corrections count,

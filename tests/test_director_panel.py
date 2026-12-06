@@ -302,6 +302,15 @@ def t_next_step_and_schedule_dot_read_handover_next():
     assert "schedRows[of.index].url" not in src, "no client-side guess about the next link"
 
 
+def t_solo_shows_the_mode_switch():
+    h = _html()
+    hidden = h[h.index("body.solo #feedsSec"):h.index("{ display: none !important; }", h.index("body.solo #feedsSec"))]
+    assert "#modeSwitch" not in hidden and "#urlsBox > summary" not in hidden, "solo keeps the mode switch"
+    assert "#schedLabel" in hidden and "#qualSched" in hidden, "solo hides the schedule label and the qualifying row"
+    poll = _func_src(h, "relayPoll")
+    assert "applyMode(!!(d.qualifying && d.qualifying.active));" in poll, "solo reads the mode from /status"
+
+
 def t_solo_preview_tiles_follow_the_template():
     h = _html()
     assert 'const SOLO_TILES = {pov: [["capture", "CAPTURE"], ["webcam", "WEBCAM"]],' in h

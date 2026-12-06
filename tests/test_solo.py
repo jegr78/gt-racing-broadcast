@@ -49,10 +49,41 @@ def t_solo_feed_controls_are_guarded_not_crashing():
     assert r.on_air_row_idx() == 0
     assert r.live_row_map() == {}
     assert r.live_schedule_row() is None
-    for call in (r.next_auto, r.reload, lambda: r.set_stint(2),
-                 lambda: r.set_mode("qualifying")):
+    for call in (r.next_auto, r.reload, lambda: r.set_stint(2)):
         out = call()
         assert out.get("solo") is True and "error" in out
+
+
+def t_solo_switches_to_qualifying_without_touching_feeds():
+    r = _solo_relay()
+    out = r.set_mode("qualifying")
+    assert "error" not in out, out
+    assert r.mode == "qualifying" and r.feeds == {}
+    assert out["solo"] is True and out["qualifying"] == {"active": True}, out
+
+
+def t_solo_switches_back_to_race():
+    r = _solo_relay()
+    r.set_mode("qualifying")
+    out = r.set_mode("race")
+    assert r.mode == "race" and out["qualifying"] == {"active": False}, out
+    assert "error" in r.set_mode("bogus") and r.mode == "race"
+
+
+def t_endurance_set_mode_is_unchanged():
+    refreshed = []
+
+    class _Src:
+        def get(self): return ["u1", "u2"]
+        def get_rows(self): return [("u1", "", "", 1), ("u2", "", "", 2)]
+        def refresh(self, timeout=None): refreshed.append(timeout)
+        def health(self): return {"ok": True}
+    r = m.Relay(_Src(), [53001, 53002], LOGDIR)
+    assert "error" in r.set_mode("qualifying"), "endurance without a Qualifying tab still refuses"
+    r = m.Relay(_Src(), [53001, 53002], LOGDIR, qual_source=_Src())
+    out = r.set_mode("qualifying")
+    assert r.mode == "qualifying" and refreshed, "endurance still refreshes the qualifying schedule"
+    assert out["qualifying"]["active"] is True
 
 
 def t_solo_heartbeat_paths_never_crash():
