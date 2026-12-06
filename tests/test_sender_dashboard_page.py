@@ -256,6 +256,39 @@ def t_settings_go_only_with_the_run_token_and_status_keeps_the_view_token():
     assert "setInterval" not in src, "every poll waits for the last one"
 
 
+
+def t_the_event_block_shows_only_on_the_device_that_runs_a_practice_start():
+    ev = {"joined": False, "host": None, "ended": None}
+    joined = {"joined": True, "host": "race.example.ts.net", "ended": None}
+    ended = {"joined": False, "host": None, "ended": "Race Control rejected your registration"}
+    got = _run("[P.eventBlock(false, %s, null), P.eventBlock(true, null, null), P.eventBlock(true, %s, null),"
+               " P.eventBlock(true, %s, %s), P.eventBlock(true, %s, %s), P.eventBlock(true, %s, null)]" % (
+                   json.dumps(joined), json.dumps(ev), json.dumps(joined), json.dumps(_event(rc="pending")),
+                   json.dumps(joined), json.dumps(dict(_event(), race_control={"state": "unknown", "entry": ""})),
+                   json.dumps(ended)))
+    if got is None:
+        return
+    assert got[0] == {"hidden": True} and got[1] == {"hidden": True}, \
+        "a phone, or a run with --url and --code or --tui, shows no Event block: %r" % got[:2]
+    assert got[2] == {"hidden": False, "joined": False, "text": ""}, got[2]
+    assert got[3] == {"hidden": False, "joined": True,
+                      "text": "Sending to the event at race.example.ts.net for Team A #1."}, got[3]
+    assert got[4]["text"] == "Sending to the event at race.example.ts.net.", "no entry before the first answer: %r" % got[4]
+    assert got[5]["joined"] is False and "Race Control rejected your registration" in got[5]["text"] \
+        and "invite page" in got[5]["text"], "an ended code says why and what to do: %r" % got[5]
+
+
+def t_the_event_block_pastes_the_command_and_hides_on_a_phone():
+    src = _text(PAGE)
+    for needle in ('id="event-card"', 'id="event-input"', 'id="event-join"', 'id="event-leave"', 'id="event-note"',
+                   "Paste the command from the invite page", ">Join<", ">Leave event<"):
+        assert needle in src, "the Settings Event block has %s" % needle
+    assert "hidden" in src[src.index('id="event-card"'):src.index('id="event-card"') + 40], \
+        "the block starts hidden, so a phone never shows it before the settings answer"
+    assert 'send({join: ' in src and 'send({leave: true}' in src, "join and leave go through the settings POST"
+    assert 'P.eventBlock(local, settings && settings.event, status)' in src, \
+        "the block is drawn from the local settings answer only"
+
 if __name__ == "__main__":
     for name, fn in sorted(globals().items()):
         if name.startswith("t_") and callable(fn):

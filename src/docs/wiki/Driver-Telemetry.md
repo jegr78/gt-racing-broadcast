@@ -228,6 +228,17 @@ settings but cannot change them.
   that key the page refuses and shows "forbidden". Turning the switch off closes the page
   for the network at once. If another app uses the port, the settings say so and the Log
   names it.
+- **Event.** Set the sender up before race day in practice mode. On race day, copy the
+  command the invite page shows, paste it into the box and press **Join**. The sender
+  then sends to the event without a restart, and the status bar shows Race Control, the
+  PlayStation and the upload as after a start with that command. Settings then names the
+  event's address and your entry. **Leave event** returns to practice. The sender keeps
+  the joined event for the next start, so a restart joins it again by itself. When the
+  broadcast ends your code, because Race Control rejected or disconnected it or the
+  producer renewed the invite link, the sender returns to practice and forgets the event.
+  Settings says why: register again and paste the new command. Starting the sender with
+  the invite page's command works as before. Such a run, and a run with `--tui`, offer no
+  Event box and leave the joined event saved for the next practice start.
 - **Send to another app.** For SimHub, GT Race Engineer or a similar app: type the
   address that app receives on, like `127.0.0.1:20777`, press **Add** and enter the same
   port in that app. **Remove** stops one. See [Which setup](#which-setup) for each app.
@@ -269,7 +280,8 @@ phone sideways for Simple. After the race `termux-wake-unlock` releases the lock
 To try it without a race, start the sender without `--url` and `--code`, for example
 `python3 racecast-sender.py`. It then runs the dashboard alone, in practice mode, and
 uploads nothing. The numbers come from your PlayStation as usual, so a practice session
-in GT7 fills the page.
+in GT7 fills the page. To send to an event from there, paste the invite page's command under
+**Settings**, **Event**.
 
 The dashboard reads the packets on your device only. Nothing of it goes to the relay,
 and it does not slow the upload: the sender decrypts about every third packet for the

@@ -186,6 +186,10 @@
   .fwd-add{display:flex;gap:8px}
   #fwd-input{flex:1;min-width:0;min-height:44px;padding:0 12px;font:15px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
     color:var(--ink);background:#1b1f26;border:1px solid var(--edge);border-radius:8px;-webkit-user-select:text;user-select:text}
+  #event-input{display:block;width:100%;min-height:88px;padding:10px 12px;margin:8px 0;resize:vertical;box-sizing:border-box;
+    font:14px/1.4 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;color:var(--ink);background:#1b1f26;
+    border:1px solid var(--edge);border-radius:8px;-webkit-user-select:text;user-select:text;word-break:break-all}
+  #event-where{color:var(--ink)}
   .btn{min-height:44px;padding:0 18px;border-radius:8px;background:#2b323d;font-weight:700}
   .btn.small{min-height:36px;padding:0 12px;font-weight:600;color:var(--dim)}
   button:disabled,input:disabled{opacity:.45;cursor:default}
@@ -353,6 +357,17 @@
           </div>
         </div>
       </div>
+      <div class="card" id="event-card" hidden>
+        <h3>Event</h3>
+        <div id="event-out">
+          <p>On race day the invite page shows your command. Paste it here and press Join: the sender then sends your telemetry to the broadcast, with no restart.</p>
+          <textarea id="event-input" rows="3" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Paste the command from the invite page" aria-label="Paste the command from the invite page"></textarea>
+          <button type="button" class="btn" id="event-join">Join</button>
+        </div>
+        <p id="event-where"></p>
+        <button type="button" class="btn" id="event-leave" hidden>Leave event</button>
+        <p class="note" id="event-note"></p>
+      </div>
       <div class="card">
         <h3>Send to another app</h3>
         <p>For SimHub, GT Race Engineer or a similar app: the sender passes every packet on to the address that app receives on. Enter the same port in that app.</p>
@@ -480,6 +495,18 @@
 
   // The speed and temperature units the sender is set to, which win over this screen's last
   // choice; a missing or unknown one is null.
+  // The settings' Event block: only on the device that runs a sender started for practice.
+  function eventBlock(local, ev, st) {
+    if (!local || !ev || typeof ev !== "object") return {hidden: true};
+    if (ev.joined) {
+      var entry = st && st.race_control && st.race_control.entry ? String(st.race_control.entry) : "";
+      return {hidden: false, joined: true,
+        text: "Sending to the event at " + String(ev.host) + (entry ? " for " + entry : "") + "."};
+    }
+    return {hidden: false, joined: false, text: ev.ended
+      ? "The broadcast ended your code: " + String(ev.ended) + ". Get a new command on the invite page and paste it here." : ""};
+  }
+
   function units(st) {
     var sp = st && st.speed_unit, t = st && st.temp_unit;
     return {speed: sp === "kmh" || sp === "mph" ? sp : null, temp: t === "c" || t === "f" ? t : null};
@@ -732,7 +759,7 @@
     return null;
   }
 
-  root.SenderPage = {bar: bar, heartbeat: heartbeat, units: units, scannable: scannable, switched: switched, switchDeadline: switchDeadline, qr: qr, UPLOAD_AMBER_S: UPLOAD_AMBER_S,
+  root.SenderPage = {bar: bar, eventBlock: eventBlock, heartbeat: heartbeat, units: units, scannable: scannable, switched: switched, switchDeadline: switchDeadline, qr: qr, UPLOAD_AMBER_S: UPLOAD_AMBER_S,
     UPLOAD_RED_S: UPLOAD_RED_S};
 })(window);
 </script>
@@ -960,7 +987,9 @@
         if (u.speed && u.speed !== prefs.speed) setPref("speed", u.speed);
         if (u.temp && u.temp !== prefs.temp) setPref("temp", u.temp);
       }
-      if (tab === "settings") drawSettings();
+      var ev = settings && settings.event;
+      if (tab === "settings" && ev && !posting && (st.mode === "event") !== !!ev.joined) readSettings();
+      else if (tab === "settings") drawSettings();
     }, function () {
       status = null;
       drawBar();
@@ -1097,6 +1126,13 @@
     if (!targets.length) list.appendChild(el("li", "fwd-none", local ? "No app yet." : "None."));
     $("fwd-add").hidden = !local;
     if (!local) note("units-note", "");
+    var ev = P.eventBlock(local, settings && settings.event, status);
+    $("event-card").hidden = ev.hidden;
+    if (!ev.hidden) {
+      $("event-out").hidden = ev.joined;
+      $("event-leave").hidden = !ev.joined;
+      $("event-where").textContent = ev.text;
+    }
   }
 
   function send(doc, noteId, retried) {
@@ -1197,6 +1233,21 @@
     });
   }
   $("fwd-button").addEventListener("click", addTarget);
+  $("event-join").addEventListener("click", function () {
+    var input = $("event-input"), text = input.value.trim();
+    if (!text) {
+      note("event-note", "Paste the command from the invite page first.", "bad");
+      return;
+    }
+    $("event-join").disabled = true;
+    send({join: text}, "event-note").then(function (ok) {
+      $("event-join").disabled = false;
+      if (ok) input.value = "";
+    });
+  });
+  $("event-leave").addEventListener("click", function () {
+    send({leave: true}, "event-note");
+  });
   $("fwd-input").addEventListener("keydown", function (e) {
     if (e.key === "Enter") addTarget();
   });
