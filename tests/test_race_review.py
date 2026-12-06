@@ -3,6 +3,7 @@
 when it is installed. Run: python3 tests/test_race_review.py"""
 import json
 import os
+import html.parser
 import random
 import re
 import shutil
@@ -159,9 +160,36 @@ def _node(js):
     return json.loads(out.stdout)
 
 
+class _Scripts(html.parser.HTMLParser):
+    """Every inline script of a page, keyed by its id ("" without one)."""
+
+    def __init__(self):
+        super().__init__()
+        self.found, self._id = [], None
+
+    def handle_starttag(self, tag, attrs):
+        if tag == "script":
+            self._id = dict(attrs).get("id") or ""
+            self.found.append((self._id, ""))
+
+    def handle_endtag(self, tag):
+        if tag == "script":
+            self._id = None
+
+    def handle_data(self, data):
+        if self._id is not None:
+            key, text = self.found[-1]
+            self.found[-1] = (key, text + data)
+
+
+def _page_scripts():
+    parser = _Scripts()
+    parser.feed(race_review_page.PAGE)
+    return parser.found
+
+
 def _core():
-    m = re.search(r'<script id="review-core">(.*?)</script>', race_review_page.PAGE, re.S)
-    return m.group(1)
+    return next(js for key, js in _page_scripts() if key == "review-core")
 
 
 def t_every_page_script_parses():
@@ -169,7 +197,7 @@ def t_every_page_script_parses():
     if not node:
         print("  (node not installed, JS check skipped)")
         return
-    scripts = re.findall(r"<script(?: id=\"review-core\")?>(.*?)</script>", race_review_page.PAGE, re.S)
+    scripts = [js for key, js in _page_scripts() if key != "data"]
     assert len(scripts) == 2, len(scripts)
     with tempfile.TemporaryDirectory() as d:
         for i, js in enumerate(scripts):
