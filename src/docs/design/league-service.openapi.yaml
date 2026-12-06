@@ -212,4 +212,4 @@ components:
         status: { type: string, enum: [stored, pending] }
         message: { type: string, maxLength: 200 }
         link: { type: string, format: uri }
-        graphic_url: { type: string, format: uri, description: "PNG up to 4 MB on the service URL's own scheme, host and port" }
+        graphic_url: { type: string, format: uri, description: "PNG up to 4 MB on the service URL's own scheme, host and port. May be absent while the service renders; a later GET /v1/result may add it, and racecast asks again every 5 s while the status is pending or has no graphic_url, for at most 15 minutes." }

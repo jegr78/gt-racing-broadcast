@@ -37,6 +37,8 @@ MAX_DETAIL = 200
 MAX_STATUSES = 64
 RETRY_MIN_S = 2.0
 RETRY_MAX_S = 60.0
+FOLLOW_UP_S = 5.0          # a pending answer or one without a graphic is asked again this often
+FOLLOW_UP_MAX_S = 900.0    # for at most this long after the send
 COUNTING = ("racing", "final_lap", "finishing")
 RACE_START_ACTIONS = ("reset", "new_event", "race_start")
 EVENT_KINDS = ("red_flag", "disconnect", "correction")
@@ -332,17 +334,20 @@ def refresh(cfg, ref, race, runtime_dir, get=None, fetch=None):
 def _file_answer(cfg, ref, race, answer, runtime_dir, fetch, **fields):
     fields.update(status=answer["status"], message=answer["message"], link=answer["link"])
     graphic, problem = None, ""
-    if answer.get("graphic_url"):
+    old = status_of(results_path(runtime_dir), ref, race) or {}
+    source = old.get("graphic_src") or ""
+    url = answer.get("graphic_url")
+    if url and (url != source or not old.get("graphic")):
         try:
             dest = os.path.join(runtime_dir, GRAPHICS, graphic_name(ref, race))
-            (fetch or fetch_graphic)(cfg, answer["graphic_url"], dest)
-            graphic = os.path.basename(dest)
+            (fetch or fetch_graphic)(cfg, url, dest)
+            graphic, source = os.path.basename(dest), url
         except (GraphicError, ValueError) as e:
             problem = str(e)
-    old = status_of(results_path(runtime_dir), ref, race) or {}
     if graphic is None and not problem:
         graphic = old.get("graphic")
-    return record_status(results_path(runtime_dir), ref, race, graphic=graphic, graphic_error=problem, **fields)
+    return record_status(results_path(runtime_dir), ref, race, graphic=graphic, graphic_error=problem,
+                         graphic_src=source, **fields)
 
 
 # --- relay ------------------------------------------------------------------------
@@ -354,12 +359,13 @@ class Exporter:
     thread."""
 
     def __init__(self, runtime_dir, settings_fn, source, wall=time.time, clock=time.monotonic,
-                 log=LOG, post=None, fetch=None, armed=True):
+                 log=LOG, post=None, fetch=None, armed=True, get=None):
         self._dir = runtime_dir
         self._event_path = league_service.path_in(runtime_dir)
         self._settings_fn, self._source = settings_fn, source
         self._wall, self._clock, self._log = wall, clock, log
-        self._post, self._fetch = post, fetch
+        self._post, self._fetch, self._get = post, fetch, get
+        self._follow = {}              # (ref, race) -> {"next", "until"}: status asked again until final
         self._lock = threading.Lock()
         self._wake = threading.Event()
         self._jobs = {}                # (ref, race) -> {"doc", "next", "tries"}
@@ -457,6 +463,7 @@ class Exporter:
             return {"ok": False, "error": str(e)}
         if ev is None:
             return {"ok": False, "error": "no league event loaded"}
+        self._end_follow_ups()
         return {"ok": True, "current": ev["current"]}
 
     def status(self):
@@ -493,6 +500,7 @@ class Exporter:
 
     def _queue(self, doc):
         key = (doc["ref"], doc["race"])
+        self._end_follow_ups()
         with self._lock:
             self._jobs[key] = {"doc": doc, "next": 0.0, "tries": 0}
         record_status(results_path(self._dir), doc["ref"], doc["race"], state="sending", error="")
@@ -515,9 +523,51 @@ class Exporter:
             due = [(k, j) for k, j in self._jobs.items() if j["next"] <= now]
         for key, job in due:
             self._attempt(key, job)
+        self._follow_up(now)
         with self._lock:
             waits = [j["next"] - self._clock() for j in self._jobs.values()]
+            waits += [f["next"] - self._clock() for f in self._follow.values()]
         return max(0.1, min(waits)) if waits else RETRY_MAX_S
+
+    def _end_follow_ups(self):
+        with self._lock:
+            self._follow.clear()
+
+    def _keep_following(self, key, answer, now, until=None):
+        """Ask again while the answer is pending or names no graphic, within FOLLOW_UP_MAX_S."""
+        with self._lock:
+            until = until if until is not None else now + FOLLOW_UP_MAX_S
+            if (answer.get("status") == "stored" and answer.get("graphic")) or now + FOLLOW_UP_S > until:
+                self._follow.pop(key, None)
+            else:
+                self._follow[key] = {"next": now + FOLLOW_UP_S, "until": until}
+
+    def _follow_up(self, now):
+        with self._lock:
+            due = [(k, dict(f)) for k, f in self._follow.items() if f["next"] <= now]
+        if not due:
+            return
+        ev = league_service.read(self._event_path)
+        if ev is None:
+            self._end_follow_ups()
+            return
+        for key, follow in due:
+            if ev["ref"] != key[0]:
+                with self._lock:
+                    self._follow.pop(key, None)
+                continue
+            cfg, _problem = self._settings_fn()
+            try:
+                if cfg is None:
+                    raise league_service.ServiceError("no league service configured")
+                answer = refresh(cfg, key[0], key[1], self._dir, get=self._get, fetch=self._fetch)
+            except (league_service.ServiceError, OSError) as e:
+                self._log.info("league result %s: status not read yet (%s)", key[1], type(e).__name__)
+                answer = {}
+            with self._lock:
+                if key not in self._follow:
+                    continue
+            self._keep_following(key, answer, self._clock(), follow["until"])
 
     def _attempt(self, key, job):
         cfg, problem = self._settings_fn()
@@ -541,6 +591,7 @@ class Exporter:
                     job["next"] = self._clock() + min(RETRY_MAX_S, RETRY_MIN_S * 2 ** (job["tries"] - 1))
             self._log.warning("league result %s: %s (retrying)", key[1], e)
             return
+        self._keep_following(key, answer, self._clock())
         with self._lock:
             if self._jobs.get(key) is job:
                 del self._jobs[key]

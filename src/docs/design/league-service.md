@@ -81,7 +81,7 @@ Every request carries `Authorization: Bearer <LEAGUE_SERVICE_KEY>` and the racec
 | `GET /v1/event?ref=` | The producer loads the event in the Control Center. | The event's races and the widgets the service offers. |
 | `POST /v1/live` | Every two seconds and at once on a position change, in race and qualifying mode. | The current value of each widget. |
 | `POST /v1/result` | When the race state turns `finished`, and on the operator's request. | A status, optionally a link and a graphic. |
-| `GET /v1/result?ref=&race=` | The operator refreshes a pending result. | The same status. |
+| `GET /v1/result?ref=&race=` | The relay follows a pending result or a missing graphic up every 5 s for 15 minutes; the operator can refresh by hand. | The same status. |
 
 ### Live state
 
@@ -203,7 +203,11 @@ the service URL's own scheme, host and port, follows no redirect, accepts PNG on
 shows it, and the Director's **Use as Race Results** copies it over the `Race Results`
 graphic and has OBS reload that image; the existing RACE RESULTS key then puts it on
 air. A `racecast graphics` download brings back the Sheet's Race Results graphic. While
-the status is `pending`, a refresh action in the Control Center asks the service again.
+the status is `pending` or names no graphic, the relay asks the service again every 5 s
+(`GET /v1/result`), for at most 15 minutes after the send, and fetches each graphic URL
+once. A failed follow-up keeps the result sent. Another send, a race change or Stop event
+ends it, and a relay restart does not resume it. The refresh action in the Control Center
+stays for a later look.
 Nothing waits for the answer: the race, the next race and the event stop go on without
 it.
 

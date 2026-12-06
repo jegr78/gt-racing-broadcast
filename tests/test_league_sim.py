@@ -112,6 +112,15 @@ def t_cli_writes_a_ready_file_and_removes_it():
             assert not os.path.exists(ready), "the ready-file goes with the fake"
 
 
+def t_a_late_graphic_and_a_late_stored_status():
+    with league_sim.LeagueSim(key=KEY, graphic_after=1, stored_after=2) as sim:
+        result = {"v": 1, "ref": REF, "race": "leg-1", "entries": [{"pos": 1}]}
+        answers = [_req(sim, "POST", "/v1/result", result)[1]]
+        answers += [_req(sim, "GET", f"/v1/result?ref={REF}&race=leg-1")[1] for _ in range(2)]
+        assert [(a["status"], "graphic_url" in a) for a in answers] == [
+            ("pending", False), ("pending", True), ("stored", True)], answers
+
+
 if __name__ == "__main__":
     for name, fn in sorted(globals().items()):
         if name.startswith("t_") and callable(fn):

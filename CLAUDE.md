@@ -289,7 +289,8 @@ Security boundaries that apply everywhere:
   with a bearer `LEAGUE_SERVICE_KEY` that is never logged or in a status response, no
   redirect followed, and every answer bounded and typed against the contract. The service never calls the relay, and nothing new is funnelled.
   A result graphic is fetched only from the service URL's own scheme, host and port, PNG
-  up to 4 MB, and reaches OBS only through the Director's take (`/league/*`, director-only
+  up to 4 MB, once per URL; the relay asks the result status again every 5 s for at most
+  15 minutes until it reads stored with a graphic. It reaches OBS only through the Director's take (`/league/*`, director-only
   under `/console`). Widget values from the service reach the overlay pages only as text
   (`src/ui/league-widgets.js` builds elements, never parses markup) and only after the
   Director shows the widget.
