@@ -732,7 +732,7 @@ def t_an_unknown_tab_can_answer_with_the_first_tab():
         assert _rows(sim, "Crew") == CREW
 
 
-def t_zz_diagnose_windows_socket_wakeups():
+def t_00_diagnose_windows_socket_wakeups():
     """Temporary: how each way of cutting a socket wakes a reader blocked in it."""
     import _socket
     def run(variant):
