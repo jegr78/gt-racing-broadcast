@@ -297,15 +297,6 @@ def _click(self, timeout=None, no_wait_after=False):
 fake.Locator.click = _click
 
 
-class AdminContext(fake.Context):
-    def __init__(self, page):
-        super().__init__(page)
-        self.guards = []
-
-    def route(self, pattern, handler):
-        self.guards.append((pattern, handler))
-
-
 class AdminBrowser(fake.Browser):
     def __init__(self, page=None):
         super().__init__(page)
@@ -313,7 +304,7 @@ class AdminBrowser(fake.Browser):
 
     def new_context(self, viewport=None, **options):
         self.options.append(options)
-        self.contexts.append(AdminContext(self.page))
+        self.contexts.append(fake.Context(self.page))
         return self.contexts[-1]
 
 
