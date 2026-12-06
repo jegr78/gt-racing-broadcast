@@ -16,6 +16,7 @@ still reading a request and joins them all, bounded. A handler that started its 
 finishes it, so a client never sees a cut-off answer before the bound."""
 import json
 import os
+import _socket
 import socket
 import sys
 import threading
@@ -198,7 +199,10 @@ class LoopbackServer:
         for thread in threads:
             self._cut.add(thread)
             try:
-                self._live[thread].shutdown(socket.SHUT_RDWR)
+                sock = self._live[thread]
+                sock.shutdown(socket.SHUT_RDWR)
+                if os.name == "nt":
+                    _socket.socket.close(sock)  # Windows wakes a blocked reader only on a real close
             except (KeyError, OSError):
                 pass  # the handler ended or its socket is closed
 
