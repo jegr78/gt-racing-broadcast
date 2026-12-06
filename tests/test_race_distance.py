@@ -8225,11 +8225,10 @@ def t_an_early_car_found_by_its_name_is_passed_over_too():
 
 
 def t_a_passed_over_early_car_is_kept_over_a_relay_restart():
-    race, cars, t, _exit_t, _d = _hiccup()
+    race, _cars, _t, _exit_t, _d = _hiccup()
     assert race.passed_marks() == {} and race.dismiss_early("A")
     marks = race.passed_marks()
     assert marks == {"A": {"lobby": 1, "conns": ["a2"]}}, marks
-    old, b, new = cars
     for passed in (marks, {"A": ["a2"]}, {"A": {"a2": None}}, {"A": {"a2": 3}}, None):
         race = rd.Race(TRACE, formation=False, multi_lobby=True)
         if passed is None:
