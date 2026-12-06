@@ -7,6 +7,8 @@ src/docs/design/league-service.openapi.yaml.
     POST /racecast/v1/result            stores the draft, a resend replaces it
     GET  /racecast/v1/result?ref=&race= the stored draft's status
     GET  /racecast/v1/graphic/<race>.png the result graphic, with --graphic
+                                 (--graphic-after N, --stored-after M: the first N status answers
+                                 of a result name no graphic, the first M read pending)
 
 Every call needs `Authorization: Bearer <key>`; a wrong or missing key gets 401 and is
 counted in `unauthorized`, never logged. A body that breaks the contract gets 400 with
@@ -112,13 +114,16 @@ def widget_values(body):
 
 class LeagueSim(loopback_http.LoopbackServer):
     def __init__(self, port=0, key=DEFAULT_KEY, events=None, result_status="pending",
-                 clock=time.time, faults=None, sleep=None, graphic=False):
+                 clock=time.time, faults=None, sleep=None, graphic=False, graphic_after=None, stored_after=None):
         super().__init__(port, faults=faults, sleep=sleep)
         self.key = key
         self.graphic = graphic          # a result status names its graphic
         self.graphic_body = png_bytes()
         self.events = default_events() if events is None else events
         self.result_status = result_status
+        self.graphic_after = graphic_after      # status answers per result before its graphic shows
+        self.stored_after = stored_after        # status answers per result before it reads stored
+        self._answered = {}
         self.clock = clock
         self.lock = threading.Lock()
         self._calls = []
@@ -236,9 +241,13 @@ class LeagueSim(loopback_http.LoopbackServer):
         return (400, {"error": problem}) if problem else (200, widget_values(doc))
 
     def _status(self, ref, race):
-        out = {"v": 1, "status": self.result_status, "message": "Draft waits for a steward.",
+        with self.lock:
+            n = self._answered[(ref, race)] = self._answered.get((ref, race), 0) + 1
+        status = self.result_status if self.stored_after is None else (
+            "stored" if n > self.stored_after else "pending")
+        out = {"v": 1, "status": status, "message": "Draft waits for a steward.",
                "link": RESULT_LINK.format(ref=ref, race=race)}
-        if self.graphic:
+        if self.graphic if self.graphic_after is None else n > self.graphic_after:
             out["graphic_url"] = f"{self.url}/v1/graphic/{race}.png"
         return out
 
@@ -265,6 +274,8 @@ def build_parser():
     ap.add_argument("--result-status", choices=("pending", "stored"), default="pending",
                     help="the status every result gets (default pending)")
     ap.add_argument("--graphic", action="store_true", help="every result status names a PNG graphic")
+    ap.add_argument("--graphic-after", type=int, help="status answers per result before its graphic shows")
+    ap.add_argument("--stored-after", type=int, help="status answers per result before it reads stored")
     ap.add_argument("--ready-file", help="write {port, url, env} here once listening")
     return ap
 
@@ -273,7 +284,8 @@ def main(argv=None):
     logsetup.harden_stdio()
     args = build_parser().parse_args(argv)
     sim = LeagueSim(port=args.port, key=args.key, result_status=args.result_status,
-                    graphic=args.graphic).start()
+                    graphic=args.graphic, graphic_after=args.graphic_after,
+                    stored_after=args.stored_after).start()
     loopback_http.serve_cli(sim, args.ready_file, {"port": sim.port, "url": sim.url, "env": sim.env()},
                             f"league-sim: {sim.url} (ref {DEFAULT_REF})")
 

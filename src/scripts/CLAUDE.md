@@ -87,7 +87,11 @@ Config comes from **two layers** and one resolver:
 reason; 408, 429, 5xx and network failures retry 2 s doubling to 60 s), files every answer in
   `league-results.json` (both JSON files under `league_service.file_lock`, an O_EXCL lock
 file) and a returned PNG (same scheme, host and port as the service,
-  4 MB) under `league-graphics/`. `racecast event result [send|refresh]` sends through
+  4 MB) under `league-graphics/`, once per URL (`graphic_src`). While an answer is
+  `pending` or names no graphic the sender thread asks again (`refresh`) every
+  `FOLLOW_UP_S` (5 s) for at most `FOLLOW_UP_MAX_S` (15 min); a failed follow-up keeps
+  `state`, and another send, `set_race` or a cleared event ends it; a restart never
+  resumes it. `racecast event result [send|refresh]` sends through
   the running relay for the current event, else from a recording
   (`league_result_send_data`). Spec: `src/docs/design/league-service.md` ("Result").
   `race_review.py` (#1440) writes the race review, one self-contained HTML page per race

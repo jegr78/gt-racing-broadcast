@@ -646,6 +646,96 @@ def t_a_resend_from_the_recording_is_cut_to_the_allowlist():
         assert body["entries"][0]["driver_ref"] == "" and body["fastest"] == {"entry": "A", "ms": 60000}
 
 
+def _follow(exp, wall, seconds):
+    """Run the exporter's loop for `seconds` of clock time, one tick per second."""
+    for _ in range(int(seconds)):
+        wall.t += 1
+        exp.step()
+
+
+def t_a_pending_answer_is_asked_again_every_5_s_until_stored_with_a_graphic():
+    with tempfile.TemporaryDirectory() as d, league_sim.LeagueSim(key=KEY, graphic_after=2, stored_after=3) as sim:
+        exp, src, wall, _path = _setup(d, sim)
+        _run_race(exp, src, wall)
+        exp.step()
+        _follow(exp, wall, 15)
+        assert len(sim.calls(call="result-status")) == 3, sim.calls(call="result-status")
+        st = lr.status_of(lr.results_path(d), REF, "leg-1")
+        assert st["status"] == "stored" and st["graphic"], st
+        _follow(exp, wall, 60)
+        assert len(sim.calls(call="result-status")) == 3, "a stored result with its graphic ends the follow-up"
+
+
+def t_the_follow_up_downloads_one_graphic_per_url():
+    with tempfile.TemporaryDirectory() as d, league_sim.LeagueSim(key=KEY, graphic_after=0, stored_after=4) as sim:
+        exp, src, wall, _path = _setup(d, sim)
+        _run_race(exp, src, wall)
+        exp.step()
+        _follow(exp, wall, 30)
+        assert len(sim.calls(call="result-status")) == 4
+        assert len(sim.calls(call="graphic")) == 1, "an unchanged graphic URL is not fetched again"
+        st = lr.status_of(lr.results_path(d), REF, "leg-1")
+        assert st["graphic_src"] == f"{sim.url}/v1/graphic/leg-1.png", st
+
+
+def t_the_follow_up_ends_after_15_minutes():
+    with tempfile.TemporaryDirectory() as d, league_sim.LeagueSim(key=KEY) as sim:
+        exp, src, wall, _path = _setup(d, sim)
+        _run_race(exp, src, wall)
+        exp.step()
+        _follow(exp, wall, lr.FOLLOW_UP_MAX_S)
+        asked = len(sim.calls(call="result-status"))
+        assert asked >= lr.FOLLOW_UP_MAX_S // lr.FOLLOW_UP_S - 1, asked
+        _follow(exp, wall, 60)
+        assert len(sim.calls(call="result-status")) == asked, "no status call after 15 minutes"
+        assert lr.status_of(lr.results_path(d), REF, "leg-1")["state"] == "sent"
+
+
+def t_a_failed_follow_up_keeps_the_result_sent():
+    with tempfile.TemporaryDirectory() as d, league_sim.LeagueSim(key=KEY) as sim:
+        exp, src, wall, _path = _setup(d, sim)
+        _run_race(exp, src, wall)
+        exp.step()
+        sim.answer("result-status", status=503, body={"error": "down"})
+        _follow(exp, wall, 5)
+        st = lr.status_of(lr.results_path(d), REF, "leg-1")
+        assert st["state"] == "sent" and not st.get("error"), st
+        assert exp.status()["queued"] == [], "a failed status call never queues the result again"
+        sim.clear_answers()
+        _follow(exp, wall, 5)
+        assert len(sim.calls(call="result-status")) == 1, "the follow-up asks again 5 s later"
+
+
+def t_a_resend_or_race_change_ends_the_old_follow_up():
+    with tempfile.TemporaryDirectory() as d, league_sim.LeagueSim(key=KEY) as sim:
+        exp, src, wall, path = _setup(d, sim)
+        _run_race(exp, src, wall)
+        exp.step()
+        assert exp.set_race("leg-2")["ok"]
+        _follow(exp, wall, 20)
+        assert not sim.calls(call="result-status"), "a race change ends the old race's follow-up"
+        assert exp.resend("leg-1")["ok"]
+        exp.step()
+        _follow(exp, wall, 5)
+        assert len(sim.calls(call="result-status")) == 1, "a resend follows its own answer up once"
+        ls.clear(path)
+        _follow(exp, wall, 20)
+        assert len(sim.calls(call="result-status")) == 1, "Stop event ends every follow-up"
+
+
+def t_a_relay_restart_does_not_resume_a_follow_up():
+    with tempfile.TemporaryDirectory() as d, league_sim.LeagueSim(key=KEY) as sim:
+        exp, src, wall, _path = _setup(d, sim)
+        _run_race(exp, src, wall)
+        exp.step()
+        again = lr.Exporter(d, lambda: (_cfg(sim), ""), src, wall=wall, clock=wall)
+        again.arm()
+        for _ in range(20):
+            wall.t += 1
+            again.step()
+        assert not sim.calls(call="result-status")
+
+
 if __name__ == "__main__":
     for name, fn in sorted(globals().items()):
         if name.startswith("t_") and callable(fn):

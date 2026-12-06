@@ -422,7 +422,9 @@ Assets tab, the Discord payload builders, the relay's own `Relay._discord_post`,
 `table` widget), `POST /v1/live` (a stand-in league computation from the posted rows),
 `POST /v1/result` (stores the draft, a resend replaces it), `GET /v1/result?ref=&race=`
 and, with `graphic=True` (`--graphic`), a `graphic_url` in every status served as
-`GET /v1/graphic/<race>.png` (`graphic_body`, call `graphic`).
+`GET /v1/graphic/<race>.png` (`graphic_body`, call `graphic`). `graphic_after=N`
+(`--graphic-after`) and `stored_after=M` (`--stored-after`) count status answers per
+result: the first N name no graphic, the first M read `pending`, for the follow-up.
 A wrong or missing bearer key gets 401 and counts in `unauthorized`; a body off the
 contract gets 400 with the reason and counts in `rejected`. Accepted calls land in
 `calls(since, call)` with the User-Agent and the body, never the key. `answer(call,
