@@ -856,6 +856,24 @@ def t_a_saved_event_comes_back_only_when_it_is_valid():
         assert json.load(fh) == {"speed_unit": "mph", "event": good}, "the event is a saved setting"
 
 
+def t_the_settings_file_is_readable_only_by_its_owner():
+    if os.name == "nt":
+        return
+    folder = os.path.join(_SETTINGS, "private-%d" % next(_RUNS), "racecast")
+    path = os.path.join(folder, "racecast-sender-settings.json")
+    os.makedirs(folder)
+    with open(path + ".part", "w", encoding="utf-8") as fh:
+        fh.write("{}")
+    os.chmod(path + ".part", 0o644)
+    snd.save_settings(path, {"event": {"url": "https://h.example/console/drive/ingest", "code": _CODE}})
+    assert os.stat(path).st_mode & 0o077 == 0, \
+        "the file holds the driver code, so others on the machine cannot read it: %o" % os.stat(path).st_mode
+    fresh = os.path.join(_SETTINGS, "private-%d" % next(_RUNS), "racecast", "s.json")
+    snd.save_settings(fresh, {"speed_unit": "mph"})
+    assert os.stat(os.path.dirname(fresh)).st_mode & 0o077 == 0, "a folder the sender creates is the owner's only"
+    assert os.stat(fresh).st_mode & 0o077 == 0
+
+
 class _FakeUp:
     """An event uploader that records its packets and ends when the test says."""
     made = []
@@ -923,7 +941,7 @@ def t_joining_points_the_running_senders_packets_at_the_event():
         sender.up.put(b"event")
         assert up.got == [b"event"] and sw.queued() == 1, "the Sender's next packet goes to the event"
         sender.stats["received"] = 7
-        assert sw.stats is up.stats and up.extra_stats()["received"] == 7, \
+        assert sw.stats is up.stats and up.extra_stats().get("received") == 7, \
             "the upload carries the Sender's counters, as on a command-line start"
         assert sw.event_view() == {"joined": True, "host": "h.example", "ended": None}, sw.event_view()
         assert any("joined the event at h.example" in line for line in said), said

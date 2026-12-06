@@ -3158,10 +3158,16 @@ def forget_event(path, saved):
 
 
 def save_settings(path, settings):
+    """Write the settings owner-only, since a joined event holds the driver's code."""
     if os.path.dirname(path):
-        os.makedirs(os.path.dirname(path), exist_ok=True)
+        os.makedirs(os.path.dirname(path), mode=0o700, exist_ok=True)
     part = path + ".part"
-    with open(part, "w", encoding="utf-8") as fh:
+    fd = os.open(part, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    try:
+        os.chmod(part, 0o600)   # a part file left from before keeps its old mode otherwise
+    except OSError:
+        pass  # a file system without modes keeps what it has
+    with os.fdopen(fd, "w", encoding="utf-8") as fh:
         json.dump({k: settings[k] for k in SETTING_KEYS if k in settings}, fh)
     os.replace(part, path)
 

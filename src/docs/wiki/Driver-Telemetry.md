@@ -313,7 +313,8 @@ counts for that run only and never changes the saved settings.
 
 The sender keeps its settings in `racecast-sender-settings.json`: under `%APPDATA%\racecast`
 on Windows, `~/Library/Application Support/racecast` on macOS and `~/.config/racecast`
-elsewhere. A file it cannot read is skipped with a line in the terminal, and the sender
+elsewhere. It holds your code while you joined an event, so on macOS and Linux only your user can read
+it. A file it cannot read is skipped with a line in the terminal, and the sender
 starts with its defaults.
 
 ## While it runs
