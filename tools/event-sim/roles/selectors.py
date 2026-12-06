@@ -58,6 +58,9 @@ RACE_CONTROL = {
     "dc_confirm": '.dd tr:has(div:text-is("{entry}")) button[data-label="Confirm DC"]:not([hidden])',
     "dc_withdraw": '.dd tr:has(div:text-is("{entry}")) button[data-label="Withdraw DC"]:not([hidden])',
     "dc_standings": '.dd tr:has(div:text-is("{entry}")) button[data-label="Show standings"]',
+    "early_anchor": '.dd .early select[aria-label="Count the change of {entry}"]',
+    "early_change": '.dd .early .row:has(select[aria-label="Count the change of {entry}"]) button[data-label="Change now"]',
+    "early_keep": '.dd .early .row:has(select[aria-label="Count the change of {entry}"]) button[data-label="Keep old car"]',
     "snapshot_rows": "#rows tr",   # the frozen standings Show standings opens in a new tab
     "tyre_entries": '.dd tr:has(select[aria-label^="Tyre compound of "]) > td:first-child',
     "button": '.dd button[data-label="{label}"]',
@@ -120,7 +123,7 @@ DESK = {
     "go_set": "Set time",
     "go_minimize": "Minimize",
     "class_laps": "Lap count of ",
-    "estimate_entry": "Quiet entry to estimate",
+    "estimate_entry": "Entry to estimate",
     "estimate_side": "Behind or ahead of the reference",
     "estimate_ref": "Reference entry",
     "estimate_seconds": "Seconds from the reference",

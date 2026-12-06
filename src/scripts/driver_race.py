@@ -9,9 +9,11 @@ again whenever one changes. `lap_count` is the fallback for an empty last row. A
 because distances along another line mean nothing.
 
 Race Control actions (#1113): red flag, restart mode and release, rejoin marks,
-corrections, change overrides, estimates for quiet cars (in memory only),
-retirements, driver names for entries without a sender and class lap counts.
-Corrections, rejoin marks, retirements, driver names and class lap counts persist in
+corrections (an estimate set for a car that still sends is one, its held gap, #1439),
+change overrides with their anchor, early box exit marks, estimates for quiet cars (in
+memory only), retirements, driver names for entries without a sender and class lap counts.
+Corrections, held gaps, early box exit marks and the early cars Race Control passed over,
+rejoin marks, retirements, driver names and class lap counts persist in
 `driver-race-actions.json` next to the settings and come back after a relay
 restart; every action appends a line with identity and time to
 `driver-race-audit.jsonl`. A red flag's crash (#1398) persists there too, with its
@@ -514,6 +516,14 @@ def _saved_actions(path):
     return corrections, rejoins
 
 
+def _saved_gap(path, entry):
+    """The metres of `entry`'s open held gap in the actions file, 0.0 for none or a malformed one."""
+    gaps = _read_json(path).get("gaps")
+    value = gaps.get(entry) if isinstance(gaps, dict) else None
+    ok = isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
+    return float(value) if ok else 0.0
+
+
 def _file_key(path):
     """What changes when the file at `path` is replaced or rewritten; None without one."""
     try:
@@ -740,6 +750,7 @@ class Service:
         self._crash_dirty = False     # a crash change not yet written
         self._crash_failing = False
         self._lobbies_dirty = self._lobbies_failing = False
+        self._early_saved = ({}, {})
         self._go = go_countdown.Board(saved.get("countdown"))   # Race Control's GO countdowns (#1436)
 
     def use_requests(self, requests):
@@ -795,6 +806,10 @@ class Service:
             race.retire(entry, True, self._clock())
         for entry, driver, name in _saved_overrides(_actions_path_for(self._path)):
             race.set_driver_name(entry, driver, name)
+        actions = _read_json(_actions_path_for(self._path))
+        race.restore_early(actions.get("early"))
+        race.restore_passed(actions.get("passed"))
+        self._early_saved = (actions.get("early") or {}, actions.get("passed") or {})   # a stale or older entry is rewritten
         self._crash_question = None
         self._restore_crash(race, pick_id)
         race.set_classes(self._class_map)
@@ -1464,8 +1479,34 @@ class Service:
                     self._log("race", "rejoin_used", entry=entry)
             for entry in race.take_ended_estimates():
                 self._log("race", "estimate_end", entry=entry)
+            for entry in race.take_dropped_estimates():
+                self._log("race", "estimate_end", entry=entry, reason="car_sending")
+            for entry in race.take_early_exits():
+                self._log("race", "early_exit", entry=entry)
             self._keep_crash(race)
             self._keep_lobbies(race)
+            self._keep_early(race)
+
+    def _keep_early(self, race):
+        """Keep the open early box exits and the early cars passed over for the old car in
+        the actions file once they changed (under the lock), so a relay restart keeps
+        each team waiting for Race Control; a failed write is taken again at the next check."""
+        marks = (race.early_marks(), race.passed_marks())
+        if marks == self._early_saved:
+            return
+
+        def update(doc):
+            for key, value in zip(("early", "passed"), marks, strict=True):
+                if value:
+                    doc[key] = value
+                else:
+                    doc.pop(key, None)
+        try:
+            self._save_actions(update)
+        except OSError as exc:
+            LOG.warning("early box exits not saved: %s", exc)
+            return
+        self._early_saved = marks
 
     def _keep_lobbies(self, race):
         """Keep each team's lobby in the actions file once a change moved one (under the
@@ -1705,6 +1746,7 @@ class Service:
                 race.red_flag(self._clock(), mode, dc=frozenset(dc))
                 self._crash_question = None
                 self._keep_crash(race)
+                self._keep_early(race)
         return self.standings()
 
     def answer_crash(self, who, choice, crash):
@@ -2038,24 +2080,44 @@ class Service:
             raise ValueError(f"pit_stops is a whole number up to {MAX_PIT_CORRECTION} either way")
         if not isinstance(reason, str) or not reason.strip() or len(reason) > MAX_REASON:
             raise ValueError(f"a correction needs a reason of 1 to {MAX_REASON} characters")
-        metres = float(metres)
+        with self._lock:
+            self._correct(who, entry, float(metres), pit_stops, reason.strip())
+        return self.standings()
 
+    def _correct(self, who, entry, metres, pit_stops, reason, held=None, **fields):
+        """Save, apply and audit one correction; under the lock. `held` True adds it to the
+        entry's open held gap, False closes that gap."""
         def update(doc):
             done = doc.setdefault("corrections", {})
             prev = done.get(entry, [0.0, 0])
             done[entry] = [prev[0] + metres, prev[1] + pit_stops]
-        with self._lock:
-            self._save_actions(update)
-            race = self._current()
-            race.correct(entry, metres, pit_stops)
-            self._log(who, "correct", entry=entry, metres=metres, pit_stops=pit_stops,
-                      reason=reason.strip())
-            self._keep_crash(race)
-        return self.standings()
+            gaps = doc.get("gaps") if isinstance(doc.get("gaps"), dict) else {}
+            open_gap = _saved_gap(_actions_path_for(self._path), entry)
+            if held:
+                gaps[entry] = round(open_gap + metres, 1)
+            elif held is False:
+                gaps.pop(entry, None)
+            elif open_gap and metres and (open_gap > 0) != (metres > 0):
+                left = round(open_gap + metres, 1)   # a hand correction against the held gap uses it up
+                if left and (left > 0) == (open_gap > 0):
+                    gaps[entry] = left
+                else:
+                    gaps.pop(entry, None)
+            if gaps or "gaps" in doc:
+                doc["gaps"] = gaps
+        self._save_actions(update)
+        if held is not None:
+            fields["held_gap"] = held
+        race = self._current()
+        race.correct(entry, metres, pit_stops)
+        self._log(who, "correct", entry=entry, metres=metres, pit_stops=pit_stops, reason=reason, **fields)
+        self._keep_crash(race)
 
     def estimate(self, who, entry, ref=None, seconds=None, clear=False, ahead=False):
         """Show the quiet `entry` `seconds` behind `ref`, or `ahead` of it, until its
-        data returns, or `clear` it. Not persisted: a relay restart drops it."""
+        data returns, or `clear` it. Not persisted: a relay restart drops it. For a car
+        that still sends, the metres that gap takes now become its held gap: a distance
+        correction, saved and audited like any other, that Change now removes."""
         entry = _entry_name(entry)
         if clear:
             with self._lock:
@@ -2074,9 +2136,20 @@ class Service:
         with self._lock:
             race = self._current()
             self._set_roster(race, roster)
-            race.estimate(entry, ref, seconds, self._clock(), ahead=ahead)
-            self._log(who, "estimate", entry=entry, ref=ref, seconds=seconds, ahead=ahead)
+            if race.sending(entry, self._clock()):
+                self._hold_gap(who, race, entry, ref, seconds, ahead)
+            else:
+                race.estimate(entry, ref, seconds, self._clock(), ahead=ahead)
+                self._log(who, "estimate", entry=entry, ref=ref, seconds=seconds, ahead=ahead)
         return self.standings()
+
+    def _hold_gap(self, who, race, entry, ref, seconds, ahead):
+        metres = round(race.gap_metres(entry, ref, seconds, self._clock(), ahead=ahead), 1)
+        if abs(metres) > MAX_CORRECTION_M:
+            raise ValueError(f"that gap moves the car more than {int(MAX_CORRECTION_M)} m")
+        side = "ahead of" if ahead else "behind"
+        self._correct(who, entry, metres, 0, f"{seconds:g} s {side} {ref}", held=True,
+                      ref=ref, seconds=seconds, ahead=ahead)
 
     def retire(self, who, entry, on):
         """Mark a car retired (DNF) or undo it; persisted until a race reset."""
@@ -2098,6 +2171,7 @@ class Service:
             for other in ended:
                 self._log(who, "estimate_end", entry=other, reason="reference_retired")
             self._keep_crash(race)
+            self._keep_early(race)
         return self.standings()
 
     def set_driver_name(self, who, entry, name, driver=""):
@@ -2121,16 +2195,35 @@ class Service:
             self._current().set_driver_name(entry, driver, name)
         return self.standings()
 
-    def override_change(self, who, entry, conn):
+    def override_change(self, who, entry, conn, anchor="now"):
+        """Race Control's Change now: `anchor` "now", "stop" (the old car's box stop) or
+        "exit" (the car's box exit) says from where the car counts."""
         entry = _entry_name(entry)
         with self._lock:
+            self._unfrozen()
             race = self._current()
-            done = race.override_change(entry, conn, self._clock())
+            held = _saved_gap(_actions_path_for(self._path), entry)
+            done = race.override_change(entry, conn, self._clock(), anchor=anchor)
             if not done:
                 raise ValueError("that connection is not a sender of this entry, "
                                  "or no finish line is known for it yet")
-            self._log(who, "change", entry=entry, conn=conn)
+            self._log(who, "change", entry=entry, conn=conn, anchor=anchor)
+            if held:
+                self._correct(who, entry, -held, 0, "held gap removed by Change now", held=False)
             self._keep_lobbies(race)
+            self._keep_early(race)
+        return self.standings()
+
+    def dismiss_early(self, who, entry):
+        """Race Control keeps a team whose next car left its box early on its old car."""
+        entry = _entry_name(entry)
+        with self._lock:
+            self._unfrozen()
+            race = self._current()
+            if not race.dismiss_early(entry):
+                raise ValueError("that team has no early box exit to decide")
+            self._log(who, "early_exit_dismiss", entry=entry)
+            self._keep_early(race)
         return self.standings()
 
     def set_settings(self, changes, who="tailnet"):
@@ -2264,7 +2357,7 @@ class Service:
     def _restart(self, who, action, arm=False, locked=None):
         def drop_race(doc):
             for key in ("corrections", "rejoin", "retired", "crash", "rc_claim", "race_counted", "countdown",
-                        "lobbies"):
+                        "lobbies", "gaps", "early", "passed"):
                 doc.pop(key, None)
         if self._recording_dir and self._rec is None and self._rec_allowed and self._enabled():
             self._guarded(self._recorder)

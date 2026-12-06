@@ -46,6 +46,7 @@
     ".dd .ask{display:flex;flex-direction:column;gap:8px;border:2px solid #ff4d5e;border-radius:8px;padding:10px 12px;",
     "background:rgba(255,77,94,.12)}.dd .ask strong{color:#ff4d5e;font-size:15px}",
     ".dd .big{min-height:44px;font-size:14px}.dd .ask button.big{flex:1 1 12em}",
+    ".dd .ask .early{display:flex;flex-direction:column;gap:6px}.dd .ask .early button.big{flex:0 0 auto}",
     ".dd .restart{display:flex;flex-direction:column;gap:6px;border:1px solid #ff4d5e;border-radius:8px;padding:8px 10px}",
     ".dd .grid{display:flex;flex-direction:column;gap:6px;border:1px solid var(--edge,#2a2f37);border-radius:8px;padding:8px 10px}",
     ".dd .grid .swap select.big{min-width:0}.dd .grid th.num,.dd .restart th.num{text-align:right}.dd .swap select.big{flex:1 1 9em}.dd .swap button.big{flex:0 0 auto;min-width:7em}",
@@ -144,6 +145,7 @@
                  restart_order: "restart order", go_time: "GO countdown time", go_start: "GO countdown started",
                  go_given: "GO given", go_out: "box exit ending a GO countdown",
                  rejoin: "rejoin", change: "change override", settings: "settings",
+                 early_exit: "early box exit", early_exit_dismiss: "early box exit dismissed",
                  reassign: "reassign", disconnect: "disconnect", red_flag_cover_down: "cover down",
                  fastest: "fastest lap", quali: "qualifying time", quali_lap: "qualifying lap", compound: "tyre compound",
                  recording_start: "recording start", recording_stop: "recording stop",
@@ -156,6 +158,7 @@
                       confirmed: ["Confirmed DC", "bad"], dismissed: ["Dismissed", ""],
                       red_flag: ["Red flag", "bad"]};
   var OFFSETS = [5, 10, 15, 20, 30];
+  var ANCHORS = [["exit", "from the next car's box exit"], ["stop", "from the old car's box stop"], ["now", "from now"]];
   var SOUND_KEY = "racecast.desk.dcSound";
   function loadSound() { try { return localStorage.getItem(SOUND_KEY) === "1"; } catch (e) { return false; } }
   function saveSound(on) { try { localStorage.setItem(SOUND_KEY, on ? "1" : "0"); } catch (e) { /* private mode */ } }
@@ -369,6 +372,12 @@
     if (d.race_error) miss.push("race not held: " + d.race_error);
     if (!miss.length) return {text: "RED FLAG: " + (asks ? "banner and cover up. " + ask : "banner, cover and race held"), error: false};
     return {text: "RED FLAG: " + miss.join("; ") + (asks ? ". " + ask : d.race_error ? "" : "; race held"), error: true};
+  }
+  // The teams whose next car left its box before the old car stood: Race Control decides each.
+  function earlyMarks(r) {
+    return ((r && r.entries) || []).filter(function (e) { return e.early_exit; }).map(function (e) {
+      return {entry: e.entry, conn: e.early_exit.conn, driver: e.early_exit.driver, anchors: e.early_exit.anchors || []};
+    });
   }
   // A hand DC Race Control may still withdraw: confirmed, its car not back, its race not reset.
   function handOpen(ev) {
@@ -780,6 +789,34 @@
       askMeta.textContent = question ? "Pressed by " + question.by + " at " +
         new Date(question.at * 1000).toLocaleTimeString() + ". The race stays as it is until one answer is given." : "";
     }
+    // A team's next car left its box before the old car stood: it waits until Race Control decides.
+    var earlyList = el("div", {cls: "early"});
+    var earlyBox = el("div", {cls: "ask", role: "alert", hidden: ""}, [earlyList]);
+    var earlyKey = null;
+    function renderEarly(r) {
+      var marks = earlyMarks(r);
+      earlyBox.hidden = !marks.length;
+      var key = JSON.stringify(marks);
+      var picking = document.activeElement && document.activeElement.tagName === "SELECT" &&
+        earlyBox.contains(document.activeElement);
+      if (key === earlyKey || picking) return;   // only an open anchor select holds the box
+      earlyKey = key;
+      earlyList.replaceChildren.apply(earlyList, marks.map(function (m) {
+        var offered = ANCHORS.filter(function (a) { return m.anchors.indexOf(a[0]) >= 0; });
+        var from = el("select", {"aria-label": "Count the change of " + m.entry},
+                      offered.map(function (a, i) { return opt(a[0], a[1], i === 0); }));
+        var change = button("Change now", "warn big", "early_change\u0000" + m.entry, function () {
+          act("/drivers/race/change", {entry: m.entry, conn: m.conn, anchor: from.value}, "Change applied: " + m.entry);
+        });
+        from.hidden = change.hidden = !offered.length;
+        return el("div", {cls: "row"}, [
+          el("strong", {cls: "grow", text: m.entry + ": " + fitName(m.driver, NAME_MAX) + " left the box early"}),
+          from, change,
+          button("Keep old car", "big", "early_keep\u0000" + m.entry, function () {
+            act("/drivers/race/early-exit-dismiss", {entry: m.entry}, "Early box exit dismissed: " + m.entry);
+          })]);
+      }));
+    }
     var restart = el("select", {"aria-label": "Restart after the red flag"},
                      [opt("keep", "Restart: staggered release"), opt("neutralise", "Restart: release together")]);
     restart.addEventListener("change", function () {
@@ -1153,7 +1190,7 @@
                         pit_stops: isFinite(p) ? p : 0, reason: corrWhy.value}, "Correction applied");
       if (d) { corrM.value = ""; corrPit.value = ""; corrWhy.value = ""; }
     });
-    var estEntry = el("select", {"aria-label": "Quiet entry to estimate"});
+    var estEntry = el("select", {"aria-label": "Entry to estimate"});
     var estSide = el("select", {"aria-label": "Behind or ahead of the reference"},
                      [opt("behind", "behind", true), opt("ahead", "ahead of")]);
     var estRef = el("select", {"aria-label": "Reference entry"});
@@ -1162,10 +1199,14 @@
     var estSet = button("Set estimate", "", null, async function () {
       var n = parseFloat(estSec.value);
       if (!isFinite(n) || n < 0) return say("Seconds as a number, 0 or more", true);
-      var d = await act("/drivers/race/estimate", estimateBody(estEntry.value, estRef.value, n, estSide.value),
-                        "Estimate set");
+      var entry = estEntry.value;
+      var d = await act("/drivers/race/estimate", estimateBody(entry, estRef.value, n, estSide.value), function (d) {
+        var row = ((d.race && d.race.entries) || []).filter(function (e) { return e.entry === entry; })[0];
+        return row && !row.estimate ? "Gap held as a correction: " + entry : "Estimated: " + entry;
+      });
       if (d) estSec.value = "";
     });
+    estSet.title = "A quiet car follows the reference until its data returns; a car that still sends gets this gap now as a correction";
     var estClear = button("Clear estimate", "", null, function () {
       act("/drivers/race/estimate", {entry: estEntry.value, clear: true}, "Estimate cleared");
     });
@@ -1594,6 +1635,7 @@
         classLapRow,
         el("div", {cls: "row red"}, [redFlag, frozenNote, restart, release, endRace]),
         askBox,
+        earlyBox,
         hudRow,
         redBanner, msgs.live, lastChange],
       race: [restartBox, el("div", {cls: "row", style: "flex-wrap: nowrap"}, [raceStart, startNote]), unlockRow, gridBox, raceNote, raceTable, stintBox, evTitle,
@@ -1684,6 +1726,7 @@
       finishDue.hidden = r.finish_due !== true;
       renderStints(r);
       renderQuestion(r);
+      renderEarly(r);
       renderRestart(r);
       renderGrid(r);
       var red = r.red_flag;
@@ -1758,6 +1801,8 @@
                         st[0] ? el("span", stPill) : null,
                         e.finished ? el("span", {cls: "pill ok", text: "Finished"}) : null,
                         e.rejoin ? el("span", {cls: "pill amb", text: "Rejoin"}) : null,
+                        e.early_exit ? el("span", {cls: "pill bad", text: "Early box exit",
+                          title: fitName(e.early_exit.driver, NAME_MAX) + " left the box before its old car stood"}) : null,
                         e.position_mismatch ? el("span", {cls: "pill amb", text: "GT7 P" + e.gt7_position,
                                                            title: "GT7's position disagrees with the distance order"}) : null])]),
           el("td", {cls: "num", text: String(e.pit_stops), title: PIT_HINT}),

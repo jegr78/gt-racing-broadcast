@@ -22,6 +22,7 @@ on:
           - late-link
           - dc-rejoin
           - hand-dc
+          - change-hiccup
           - relay-crash
           - red-flag
           - red-flag-next

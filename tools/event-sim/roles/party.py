@@ -736,7 +736,9 @@ class RaceControlRole(LiveColumn, Surface):
     `retire` (entry), `rejoin` (entry),
     `estimate` (entry, ref, seconds, ahead), `correction` (entry, metres, pits, reason),
     `set_time` and `add_lap` (entry, time; qualifying), `note` (text, target), `confirm_dc`
-    (entry), `hand_dc` (entry, seconds ago: 0 or an event list offset), `withdraw_dc` (entry), `class_laps` (class, stint, laps), `view` (area), `fit`. An
+    (entry), `hand_dc` (entry, seconds ago: 0 or an event list offset), `withdraw_dc` (entry),
+    `early_change` (entry, anchor: exit, stop or now) and `early_keep` (entry) for an early
+    box exit, `class_laps` (class, stint, laps), `view` (area), `fit`. An
     action first opens the desk area that holds its controls; the race controls stay in
     the live column."""
     kind = "race_control"
@@ -1100,13 +1102,46 @@ class RaceControlRole(LiveColumn, Surface):
         return {"set": changed, "kept": kept}
 
     def act_estimate(self, args):
+        """Set estimate: a quiet car follows `ref`, a car that still sends gets the gap as a correction."""
         self.area("corrections")
-        self.choose(self.sel("select", label=DESK["estimate_entry"]), "Quiet entry", value=args.get("entry"))
+        self.choose(self.sel("select", label=DESK["estimate_entry"]), "Entry to estimate", value=args.get("entry"))
         self.choose(self.sel("select", label=DESK["estimate_side"]), "Behind or ahead",
                     label=DESK["side_ahead"] if args.get("ahead") else DESK["side_behind"])
         self.choose(self.sel("select", label=DESK["estimate_ref"]), "Reference entry", value=args.get("ref"))
         self.fill(self.sel("input", label=DESK["estimate_seconds"]), args.get("seconds", ""), "Seconds")
-        return self._press(DESK["estimate"], "/drivers/race/estimate", "Estimate set")
+        return self._press(DESK["estimate"], "/drivers/race/estimate", ("Estimated", "Gap held as a correction"))
+
+    def _early(self, entry, key, label, route, done):
+        """Answer the live column's early box exit question of `entry` with its armed button."""
+        button = self.sel(key, entry=entry)
+        try:
+            self.control(button, f"{label} of {entry}")
+        except StepError:
+            raise StepError(f"no early box exit of {entry!r} to decide") from None
+        before = self._line()
+        self.click(button, label)
+        self.until(lambda: self.text(button) == DESK["confirm_prefix"] + label, f"{label}: the confirm state")
+        self.answered(lambda: self.click(button, label), self.base + route, f"{label} of {entry}")
+        return {"status": self._status(label, done, before)}
+
+    def act_early_change(self, args):
+        """Change now for an early box exit, counted from `anchor` (default the next car's box exit)."""
+        entry = str(args.get("entry", ""))
+        anchor = args.get("anchor", "exit")
+        if anchor not in ("exit", "stop", "now"):
+            raise StepError(f"early_change: anchor is exit, stop or now, not {anchor!r}")
+        try:
+            self.control(self.sel("early_change", entry=entry), f"Change now of {entry}")
+        except StepError:
+            raise StepError(f"no early box exit of {entry!r} to decide") from None
+        self.choose(self.sel("early_anchor", entry=entry), "Count the change", value=anchor)
+        return self._early(entry, "early_change", "Change now", "/drivers/race/change", "Change applied")
+
+    def act_early_keep(self, args):
+        """Keep the team of an early box exit on its old car."""
+        entry = str(args.get("entry", ""))
+        return self._early(entry, "early_keep", "Keep old car", "/drivers/race/early-exit-dismiss",
+                           "Early box exit dismissed")
 
     def act_correction(self, args):
         """Correct an entry's distance (`metres`) or pit stop count (`pits`), with a reason."""

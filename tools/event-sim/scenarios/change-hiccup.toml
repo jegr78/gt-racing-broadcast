@@ -1,0 +1,235 @@
+# Driver change hiccup: two stints in two lobbies. The stint 2 lobby opens while stint 1
+# still races, and every car boxes for its change. The next driver of Cedar Motorsport #33 leaves the box before the team's
+# stint 1 car stood: the desk marks the team and the old car keeps counting. Set estimate on
+# the still sending old car holds its gap as a correction, which Change now removes. Its old car
+# then stands in the box and leaves the lobby, Race Control places the quiet team with an
+# estimate and answers the mark with Change now from the next car's box exit.
+description = "A next driver leaves the box early; Race Control estimates the team, then changes it from that box exit."
+max_minutes = 10
+
+[event]
+stints = 2
+track = "6e378b"
+track_length_m = 1200
+cars = 4
+seed = 7
+
+[[event.commentators]]
+name = "Comms 1"
+channel = "comms1"
+scheduled = true
+
+[[event.commentators]]
+name = "Comms 2"
+channel = "comms2"
+scheduled = true
+
+[[step]]
+id = "relay_up"
+role = "api"
+do = "get"
+args = { path = "/status" }
+expect = ["relay.up"]
+
+[[step]]
+id = "track"
+at = "after:relay_up"
+role = "producer"
+do = "pick_track"
+
+[[step]]
+id = "race_settings"
+at = "after:track"
+role = "producer"
+do = "race_settings"
+args = { formation = false, finish_mode = "laps", laps = 8 }
+expect = ["race.settings.lap_count == 8"]
+
+[[step]]
+id = "start_event"
+at = "after:race_settings"
+role = "producer"
+do = "start_event"
+expect = ["obs.scene == 'Standby'", "relay.up"]
+
+[[step]]
+id = "warm_a"
+at = "after:start_event"
+role = "director"
+do = "view"
+args = { area = "handover" }
+expect = ["relay.status.feeds.A.state == 'serving'"]
+timeout = "90s"
+
+[[step]]
+id = "stint1_on_air"
+at = "after:warm_a"
+role = "director"
+do = "scene"
+args = { scene = "Stint" }
+expect = ["'comms1' in obs.program_channels"]
+timeout = "90s"
+
+[[step]]
+id = "register"
+at = "after:stint1_on_air"
+role = "drivers"
+do = "register"
+expect = ["result('register').registered == 8"]
+
+[[step]]
+id = "approve_drivers"
+at = "after:register"
+role = "race_control"
+do = "approve_drivers"
+expect = ["result('approve_drivers').approved == 8"]
+
+[[step]]
+id = "green"
+at = "after:approve_drivers"
+role = "drivers"
+do = "start"
+expect = ["race.state == 'racing'"]
+timeout = "60s"
+
+[[step]]
+id = "lap2"
+at = "after:green"
+role = "api"
+do = "get"
+args = { path = "/drivers/race" }
+expect = ["race.lap.leader >= 2"]
+timeout = "3m"
+
+[[step]]
+id = "open2"
+at = "after:lap2"
+role = "drivers"
+do = "next_lobby"
+args = { stint = 2 }
+expect = ["page('drivers').next_waiting == 4"]
+
+[[step]]
+id = "next_boxed"
+at = "after:open2"
+role = "api"
+do = "get"
+args = { path = "/drivers/race" }
+expect = ["page('drivers').next_standing == 4"]
+timeout = "3m"
+
+[[step]]
+id = "leave_early"
+at = "after:next_boxed"
+role = "drivers"
+do = "leave_early"
+args = { entry = "Cedar Motorsport #33" }
+
+[[step]]
+id = "marked"
+at = "after:leave_early"
+role = "api"
+do = "get"
+args = { path = "/drivers/race" }
+expect = ["row(race.entries, 'entry', 'Cedar Motorsport #33').early_exit.driver == 'Driver 33-2'",
+          "row(race.entries, 'entry', 'Cedar Motorsport #33').driver == 'Driver 33-1'",
+          "row(race.entries, 'entry', 'Cedar Motorsport #33').status == 'racing'"]
+timeout = "2m"
+
+[[step]]
+id = "hold_gap"
+at = "after:marked"
+role = "race_control"
+do = "estimate"
+args = { entry = "Cedar Motorsport #33", ref = "Apex Works #11", seconds = 2 }
+expect = ["row(race.entries, 'entry', 'Cedar Motorsport #33').correction_m != 0",
+          "not row(race.entries, 'entry', 'Cedar Motorsport #33').estimate"]
+timeout = "15s"
+
+[[step]]
+id = "mark_desk"
+at = "after:hold_gap"
+role = "race_control"
+do = "view"
+args = { area = "race" }
+shot = { name = "early-exit-desk", role = "race_control" }
+
+[[step]]
+id = "box1"
+at = "after:mark_desk"
+role = "drivers"
+do = "box"
+
+[[step]]
+id = "change1"
+at = "after:box1"
+role = "drivers"
+do = "change"
+
+[[step]]
+id = "changed_others"
+at = "after:change1"
+role = "api"
+do = "get"
+args = { path = "/drivers/race" }
+expect = ["page('drivers').next_waiting == 0",
+          "row(race.entries, 'entry', 'Apex Works #11').driver == 'Driver 11-2'",
+          "row(race.entries, 'entry', 'Cedar Motorsport #33').status == 'no_data'",
+          "row(race.entries, 'entry', 'Cedar Motorsport #33').driver == 'Driver 33-1'",
+          "row(race.entries, 'entry', 'Cedar Motorsport #33').early_exit.driver == 'Driver 33-2'"]
+timeout = "5m"
+
+[[step]]
+id = "estimate"
+at = "after:changed_others"
+role = "race_control"
+do = "estimate"
+args = { entry = "Cedar Motorsport #33", ref = "Apex Works #11", seconds = 3 }
+expect = ["row(race.entries, 'entry', 'Cedar Motorsport #33').status == 'est'",
+          "row(race.entries, 'entry', 'Cedar Motorsport #33').early_exit.driver == 'Driver 33-2'"]
+timeout = "15s"
+
+[[step]]
+id = "change_now"
+at = "after:estimate+5s"
+role = "race_control"
+do = "early_change"
+args = { entry = "Cedar Motorsport #33", anchor = "exit" }
+expect = ["row(race.entries, 'entry', 'Cedar Motorsport #33').driver == 'Driver 33-2'",
+          "not row(race.entries, 'entry', 'Cedar Motorsport #33').early_exit",
+          "row(race.entries, 'entry', 'Cedar Motorsport #33').status == 'racing'",
+          "row(race.entries, 'entry', 'Cedar Motorsport #33').pit_stops == 1",
+          "row(race.entries, 'entry', 'Cedar Motorsport #33').correction_m == 0"]
+timeout = "15s"
+shot = { name = "early-exit-changed", role = "race_control" }
+
+[[step]]
+id = "changed"
+at = "after:change_now"
+role = "api"
+do = "get"
+args = { path = "/drivers/race" }
+expect = ["row(race.entries, 'entry', 'Cedar Motorsport #33').lobby == 2"]
+
+[[step]]
+id = "counts_on"
+at = "after:changed+10s"
+role = "api"
+do = "get"
+args = { path = "/drivers/race" }
+expect = ["row(race.entries, 'entry', 'Cedar Motorsport #33').distance_m > row(result('changed').entries, 'entry', 'Cedar Motorsport #33').distance_m + 100",
+          "row(race.entries, 'entry', 'Cedar Motorsport #33').status == 'racing'"]
+
+[[step]]
+id = "chequered"
+at = "after:counts_on"
+role = "drivers"
+do = "stop"
+
+[[step]]
+id = "stop_event"
+at = "after:chequered"
+role = "producer"
+do = "stop_event"
+expect = ["not relay.up"]
+timeout = "30s"

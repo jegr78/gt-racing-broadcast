@@ -399,7 +399,7 @@ def t_driver_telemetry_controls_for_directors_and_race_control():
 
 def t_race_control_reaches_the_restart_routes_and_nothing_else_new():
     for x in ("red-flag-answer", "restart-point", "restart-order", "restart-stint", "red-flag-end",
-              "go-time", "go-start", "go-given", "dc"):
+              "go-time", "go-start", "go-given", "dc", "early-exit-dismiss"):
         path = ["drivers", "race", x]
         assert cp.decide({"race_control"}, ["race-control"] + path, "POST") == cp.ALLOW, x
         assert cp.decide({"director"}, path, "POST") == cp.ALLOW, x
@@ -408,7 +408,8 @@ def t_race_control_reaches_the_restart_routes_and_nothing_else_new():
         assert cp.decide({"race_control"}, ["race-control"] + path, "GET") == cp.NOT_FOUND, x
     assert cp._DRIVER_DESK_POST == _DESK_POST_BEFORE | {
         ("race", x) for x in ("red-flag-answer", "restart-point", "restart-order", "restart-stint",
-                              "red-flag-end", "go-time", "go-start", "go-given", "dc")}, \
+                              "red-flag-end", "go-time", "go-start", "go-given", "dc",
+                              "early-exit-dismiss")}, \
         "no other new desk route"
     for path in (["drivers", "race", "reset"], ["drivers", "race", "new-event"], ["drivers", "data"]):
         assert cp.decide({"producer", "race_control"}, ["race-control"] + path, "POST") == cp.NOT_FOUND, path
@@ -1065,6 +1066,31 @@ def t_race_control_records_a_hand_dc_and_withdraws_it_in_the_events():
     assert 'r.withdraw.hidden = !handOpen(ev);' in src and \
         re.search(r'"Withdraw DC"[^;]*\{id: id, decision: "dismiss"\}', src, re.S), "withdrawing dismisses the event"
 
+
+def t_the_desks_ask_for_each_early_box_exit_and_send_the_change_anchor():
+    race = {"entries": [{"entry": "A", "early_exit": {"conn": "a2", "driver": "Lea", "anchors": ["exit", "now"]}},
+                        {"entry": "B", "early_exit": None}, {"entry": "C"}]}
+    got = _desk_fn("earlyMarks", "[earlyMarks(" + json.dumps(race) + "), earlyMarks({}), earlyMarks(null)]")
+    if got is None:
+        return
+    assert got == [[{"entry": "A", "conn": "a2", "driver": "Lea", "anchors": ["exit", "now"]}], [], []], got
+    src = _src("console", "driver-desk.js")
+    assert '" left the box early"' in src and "earlyBox.hidden = !marks.length;" in src, \
+        "one short line per mark, shown until Race Control decides"
+    assert re.search(r'button\("Change now", "warn big", "early_change', src) and \
+        re.search(r'button\("Keep old car", "big", "early_keep', src), "both answers take an armed confirm"
+    assert '{entry: m.entry, conn: m.conn, anchor: from.value}' in src and \
+        '"/drivers/race/early-exit-dismiss", {entry: m.entry}' in src
+    assert 'var ANCHORS = [["exit", ' in src and "m.anchors.indexOf(a[0]) >= 0" in src and "i === 0" in src, \
+        "the mark offers only the anchors that still place the car, the next car's box exit first"
+    assert "from.hidden = change.hidden = !offered.length;" in src, "a mark without its car offers Keep old car only"
+    assert 'document.activeElement.tagName === "SELECT"' in src and "key === earlyKey || picking" in src, \
+        "only an open anchor select holds the box back, so a decided or a new mark shows at the next refresh"
+    assert '{entry: v[0], conn: v[1]}, "Change applied"' in src and "changeSel, changeBtn" in src, \
+        "the plain Change now in Corrections takes no anchor"
+    assert "Hold gap" not in src and "/drivers/race/gap" not in src and \
+        '"Gap held as a correction: " + entry : "Estimated: " + entry' in src, "Set estimate also holds a sending car's gap"
+    assert "e.early_exit ? el(\"span\", {cls: \"pill bad\", text: \"Early box exit\"" in src, "the race table marks the team"
 
 def t_the_restart_stint_choice_names_both_stints_and_closes_at_the_first_box_exit():
     cases = [{"stint": 2, "next": False, "next_ok": True, "fixed": False},

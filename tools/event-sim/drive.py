@@ -279,6 +279,7 @@ class Car:
         self.stay = False            # its driver stays on into the open next lobby
         self.session = 0             # the GT7 lobby it drives in; 0x84 ranks each lobby on its own
         self.muted = False           # its sender stopped while the car drives on in the lobby
+        self.early = False           # on a next car: it leaves its box without waiting for the go signal
 
     @property
     def sender(self):
@@ -425,6 +426,14 @@ class Field:
             twin.requests = [{"hold": True, "change": True, "stall": 0, "lap": 1}]
             twin.sender.new_session()
             c.next = twin
+
+    def leave_early(self, entry):
+        """The next car of `entry` waiting in its box leaves now, before its team's old car
+        stood: it drives on in the next lobby, and the old car stops once it stands in its box."""
+        twin = self.car(entry).next
+        if twin is None or twin.mode != "stand" or not (twin.pit or {}).get("change"):
+            raise DriveError(f"{entry!r} has no next car waiting in its box")
+        twin.early = True
 
     def allow_change(self):
         """The broadcast switched stints: a driver staying on starts its new session, and the
@@ -614,6 +623,9 @@ class Field:
         p = car.pit
         if p["stood"] is None:
             p["stood"] = now
+        if car.next is not None and car.next.early and car.next.mode != "stand":
+            self._take_over(car.next)
+            return False
         if car.stay and self.change_allowed and p.get("hold"):
             if "restart" not in p:
                 p["restart"] = now
@@ -623,7 +635,9 @@ class Field:
         if p.get("change"):
             if "go" not in p:
                 old = car.owner
-                if old.mode == "stand" and old.pit.get("hold") and old.pit.get("stood") is not None:
+                if car.early:
+                    p["go"] = now
+                elif old.mode == "stand" and old.pit.get("hold") and old.pit.get("stood") is not None:
                     p["go"] = old.pit["stood"]        # the old driver stopped for the change: the go signal
                 elif old.mode in ("off", "dropped") and self.change_allowed:
                     p["go"] = now                     # nobody to give it: the stint switch does
@@ -700,7 +714,7 @@ class Field:
                     car.lap = 0
                 car.fuel = car.fill if car.owner is not None else FUEL_CAP
                 car.mode, car.pit["q"], car.left_at = "pit_out", 0.0, now
-                if car.owner is not None:
+                if car.owner is not None and not car.early:
                     self._take_over(car)
                 elif car.stay and "restart" in car.pit:
                     car.stay = False
