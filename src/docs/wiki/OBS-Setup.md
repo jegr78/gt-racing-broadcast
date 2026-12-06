@@ -132,11 +132,10 @@ needed.
 
 The browser source **Driver Dashboard** (`http://127.0.0.1:8088/drivers`) sits right
 under the HUD group in the Stint scene (Program in the solo collections). The Splitscreen
-scene has its own source **Driver Dashboard Splitscreen** (`/drivers?map=0`) at the same
-place, so the tower stays on air during a driver swap without the track map. In the
-Splitscreen the CURRENT/NEXT labels draw over it. A collection imported before this source existed keeps
-the shared source in the Splitscreen and so the map; re-import it (`racecast setup`, then
-import in OBS) to pick it up. It stays empty until the director switches the dashboard on; see [Driver Telemetry](Driver-Telemetry#on-air-and-in-the-cockpit).
+scene shows no dashboard: tower and track map leave the program during a driver swap and
+come back with the Stint scene when the director presses NEXT. A collection imported
+before this change still shows the dashboard in the Splitscreen, map included; re-import
+it (`racecast setup`, then import in OBS). The dashboard stays empty until the director switches the dashboard on; see [Driver Telemetry](Driver-Telemetry#on-air-and-in-the-cockpit).
 
 ### The live timing table
 
