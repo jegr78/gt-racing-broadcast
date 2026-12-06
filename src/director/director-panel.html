@@ -501,10 +501,9 @@
   body.solo #stAir,
   body.solo .pvtile[data-feed="A"],
   body.solo .pvtile[data-feed="B"],
-  body.solo #urlsBox > summary,
+  body.solo #schedLabel,
   body.solo #raceSched,
   body.solo #qualSched,
-  body.solo #modeSwitch,
   body.solo #subsBox,
   body.solo #handoverCtl,
   body.solo #emergencySec,
@@ -995,7 +994,7 @@
       </div>
       <div class="area" data-area="schedule">
         <details class="bus urls" id="urlsBox" open>
-          <summary>Schedule <span class="modechip" id="modeChip">RACE</span><button class="modeswitch" id="modeSwitch" hidden>switch → QUALIFYING</button></summary>
+          <summary><span id="schedLabel">Schedule </span><span class="modechip" id="modeChip">RACE</span><button class="modeswitch" id="modeSwitch" hidden>switch → QUALIFYING</button></summary>
           <div class="body">
 
             <!-- Race schedule (shown in race mode) -->
@@ -2581,6 +2580,10 @@ async function relayPoll(){
     relayLed(true); clearBanner("relay");
     const solo = d.solo === true;         // feed-less solo relay (#302)
     applySolo(solo, d.template);
+    if (solo){                            // solo: the mode only switches the timing
+      $("#modeSwitch").hidden = false;
+      applyMode(!!(d.qualifying && d.qualifying.active));
+    }
     renderEventTitle(d.event_title);          // header subtitle + tab title (#207)
     renderTrackPick(d.track_pick);
     // On-air feed = the lower stint index (mirrors the relay's live_feed()).
@@ -3346,6 +3349,9 @@ async function schedPoll(){
   }catch(e){}
 }
 $("#urlsBox").addEventListener("toggle", ()=>{ schedPoll(); qualPoll(); });
+$("#urlsBox > summary").addEventListener("click", (e)=>{   // solo: the box holds the POV card
+  if (document.body.classList.contains("solo")) e.preventDefault();
+});
 
 /* Qualifying (#124): a separate tab, one stream on Feed A */
 /* Mode (race or qualifying): one block, one switch. relay.mode is one value with
@@ -3414,11 +3420,14 @@ $("#qualRow").querySelectorAll("input,select").forEach(el=>{
 });
 $("#modeSwitch").addEventListener("click", async (e)=>{
   e.preventDefault(); e.stopPropagation();   // it lives in the <summary>, so do not toggle the details
+  const solo = document.body.classList.contains("solo");
   if (relayMode === "qualifying"){
-    if (!confirm("Switch the relay back to RACE MODE? Feeds re-point to the race schedule (interrupts a running pull).")) return;
+    if (!confirm(solo ? "Switch the relay back to RACE MODE? Timing counts the race again."
+                      : "Switch the relay back to RACE MODE? Feeds re-point to the race schedule (interrupts a running pull).")) return;
     await relayCall("mode/race");
   } else {
-    if (!confirm("Switch the relay to QUALIFYING MODE? Feed A serves the Qualifying tab — this interrupts a running race pull (use between sessions).")) return;
+    if (!confirm(solo ? "Switch the relay to QUALIFYING MODE? Timing ranks the best laps until you switch back."
+                      : "Switch the relay to QUALIFYING MODE? Feed A serves the Qualifying tab — this interrupts a running race pull (use between sessions).")) return;
     await relayCall("mode/qualifying");
   }
   qualPoll();
