@@ -10148,7 +10148,7 @@ class Relay:
         # exists. self.source (property below) returns whichever is active, so
         # every existing call site (status/next/reload/set_stint/handler) becomes
         # mode-aware for free.
-        self.mode = "qualifying" if (mode == "qualifying" and qual_source) else "race"
+        self.mode = "qualifying" if (mode == "qualifying" and (qual_source or solo)) else "race"
         self.cookies = cookies
         self.cookie_dir = cookie_dir
         # 0-based DISPLAY row currently on air (drives the HUD stint label + the
@@ -17013,7 +17013,7 @@ def _on_air_tick(relay, path, state, clock):
     is due. The mode is what a restart of a relay that no longer answers resumes."""
     now = clock()
     stint = state["stint"]
-    mode = "qualifying" if not relay.solo and relay.mode == "qualifying" else None
+    mode = "qualifying" if relay.mode == "qualifying" else None
     if (not relay.solo and relay.mode == "race" and relay.race_source
             and relay.race_source.get_rows()):   # an empty cache would read as stint 1
         stint = relay.on_air_row_idx() + 1

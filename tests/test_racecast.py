@@ -2554,6 +2554,15 @@ def t_relay_restart_comes_back_in_qualifying_mode():
         ("start", ["--stint", "4"])
 
 
+def t_a_solo_relay_restart_comes_back_in_qualifying_mode():
+    solo = {"solo": True, "mode": "solo", "live": {"feed": None, "stint": None, "mode": "solo"},
+            "qualifying": {"active": True}}
+    assert _restart_calls([], True, solo)[0][-1] == ("start", ["--qualifying"]), \
+        "a solo relay in qualifying mode restarts in it"
+    solo["qualifying"]["active"] = False
+    assert _restart_calls([], True, solo)[0][-1] == ("start", []), "a solo relay in race mode takes no flag"
+
+
 def t_relay_restart_with_an_empty_schedule_takes_the_stint_from_the_record():
     empty = {"schedule_len": 0, "live": {"feed": "A", "stint": 1, "mode": "race"}}
     assert _restart_calls([], True, empty, continues=True, recorded=4)[0][-1] == ("start", ["--stint", "4"]), \

@@ -5659,6 +5659,8 @@ def _restart_resume_args(rest):
     if status is not None:
         live = status.get("live") if isinstance(status.get("live"), dict) else {}
         mode = live.get("mode")
+        if status.get("solo") is True:
+            mode = "qualifying" if (status.get("qualifying") or {}).get("active") is True else "race"
         stint = recorded if status.get("schedule_len") == 0 else live.get("stint")
     elif continues:
         mode = ("qualifying" if _read_on_air(_on_air_record_path()).get("mode") == "qualifying"

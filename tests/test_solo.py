@@ -62,6 +62,28 @@ def t_solo_switches_to_qualifying_without_touching_feeds():
     assert out["solo"] is True and out["qualifying"] == {"active": True}, out
 
 
+def t_a_solo_relay_starts_in_qualifying_mode_when_asked():
+    r = m.Relay(None, [], LOGDIR, solo=True, sheet_id="abc", league_name="Solo", mode="qualifying")
+    assert r.mode == "qualifying", "a solo relay has no Qualifying tab and still resumes qualifying"
+
+
+def t_a_solo_relay_records_qualifying_mode_for_a_restart():
+    import json
+    import tempfile
+    r = _solo_relay()
+    with tempfile.TemporaryDirectory() as tmp:
+        path = os.path.join(tmp, "on-air.json")
+        state = {"stint": None, "at": None}
+        r.set_mode("qualifying")
+        m._on_air_tick(r, path, state, lambda: 100.0)
+        with open(path, encoding="utf-8") as fh:
+            assert json.load(fh).get("mode") == "qualifying", "a silent solo relay resumes from the record"
+        r.set_mode("race")
+        m._on_air_tick(r, path, state, lambda: 101.0)
+        with open(path, encoding="utf-8") as fh:
+            assert "mode" not in json.load(fh)
+
+
 def t_solo_switches_back_to_race():
     r = _solo_relay()
     r.set_mode("qualifying")
