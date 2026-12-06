@@ -18,154 +18,125 @@
 # Driver telemetry
 Send your car's GT7 telemetry to the broadcast. The race order, gaps and track map come from it.
 
-- A small program, the **sender**, runs on a device next to your PlayStation.
-- It passes the console's telemetry to the producer's relay and sends nothing else.
+- A small program, the **sender**, runs on a device on the same network as your PlayStation.
+- It passes the console's telemetry to the broadcast and sends nothing else.
 - It changes nothing in GT7 or in your other apps.
 
-Note: Welcome to the driver onboarding. As a league driver you can send your own GT7 telemetry to the broadcast. The relay builds the race order, the gaps and the track map from it. A small program called the sender runs on a device on the same network as your PlayStation. It passes the console's telemetry to the producer's relay and sends nothing else. It does not change what GT7 or your other apps do.
+Note: Welcome to the driver onboarding. As a league driver you can send your own GT7 telemetry to the broadcast. The race order, the gaps and the track map come from it. A small program called the sender runs on a device on the same network as your PlayStation. It passes the console's telemetry to the broadcast and sends nothing else. It does not change what GT7 or your other apps do.
 </script></section>
 
 <section data-markdown><script type="text/template">
-## Get your command
-<div style="display:flex;gap:36px;align-items:flex-start">
-<img src="assets/img/driver-invite-page.png" alt="The invite page" style="flex:none;width:430px;height:430px;max-height:430px;object-fit:cover;object-position:top;border-radius:8px">
-<div>
+## 1 · Set it up once, any day
+<div style="font-size:26px">
 
-1. Open the **invite link** the producer shares for the event.
-2. Pick your **entry** and, in an endurance race, your **stint** or qualifying segment.
-3. Type your name and press **Get my sender command**.
+Do this days before the race, not on race day. You need no invite link.
 
-The command carries your **personal code**. Race Control **approves** your registration first. Until then the sender says *Waiting for Race Control to approve you*. After a renewed invite link, register again.
+1. Open the [sender setup page](sender-setup.html) on the computer, phone or tablet that will run the sender.
+2. Download the sender and start it as the page shows.
+3. Drive out in GT7. When the sender's dashboard shows the **PlayStation** in green, you are ready.
 
-</div></div>
+Nothing goes to the broadcast while you practise. Keep the sender: you use the same one on race day.
 
-[Driver telemetry](https://github.com/jegr78/gt-racing-broadcast/wiki/Driver-Telemetry#get-your-command)
-
-Note: To get your command, open the invite link the producer shares for the event. Pick your entry and, in an endurance race, your stint or your qualifying segment. Type your name and press Get my sender command. The page then shows a command with your personal code. Your registration is a request. Race Control compares it with your car in the G T 7 lobby and approves it, and may fix your name, team or stint. Start the sender right away. Until the approval it says Waiting for Race Control to approve you and asks again every ten seconds, then it starts sending. The code works for the whole event. If the producer renews the invite link, open the new link and register again.
-</script></section>
-
-<section data-markdown><script type="text/template">
-## Which setup
-<div style="font-size:23px">
-
-On one device only one program can receive GT7 telemetry. Pick the line that matches what you already run:
-
-- **Nothing else receives it:** run the command as shown, on a PC, laptop, tablet or phone.
-- **A dashboard app on your phone:** run the sender on a **second device** on the same network, unless the app takes forwarded packets like those below.
-- **SimHub on the same PC:** in the dashboard's **Settings, Send to another app**, add `127.0.0.1:PORT`, move SimHub's game telemetry port there and restart SimHub.
-- **GT Race Engineer, Coach Dave Delta or Sim-to-Motec on the same device:** add `127.0.0.1:PORT` the same way and enter the same port in the app.
-- **Several of those apps:** add one address per app.
-
-On every device the sender finds the PlayStation on the network by itself. Only if it finds none, type the PlayStation's IP into the invite page, and the command ends with `--console <PlayStation IP>`. An iPad was not tested.
+<img src="assets/img/sender/sender-practice.png" alt="The sender's terminal in practice" style="width:760px;border-radius:6px">
 
 </div>
 
-Note: GT7 sends telemetry to every device that asks, but on one device only one program can receive it. So pick the line that matches what you already run. If nothing else receives your telemetry, run the command as shown, on a PC, a laptop, a tablet or a phone. If you use a dashboard app on your phone, run the sender on a second device on the same network, because it cannot share the phone with the app. An app that takes forwarded packets, like GT Race Engineer, is the exception. With SimHub on the same PC, open the dashboard's settings and add an address under Send to another app, 127.0.0.1 and a port. Move SimHub's game telemetry port to that port and restart SimHub. GT Race Engineer's forwarding setting, labelled Telemetrie Forwarding in the German app, receives telemetry. So you add its address the same way and enter the same port in the app. Coach Dave Delta with its custom port and Sim-to-Motec on a port other than 33740 work the same way. For several of these apps on one device, add one address per app, and every app gets every packet. On every device, the iPhone included, the sender finds the PlayStation on the network by itself. An iPad was not tested. Only if the sender finds no console, type the PlayStation's IP address into the invite page, and the command includes it.
+Note: Set the sender up once, days before the race and not on race day. You need no invite link for it. Open the sender setup page on the computer, phone or tablet that will run the sender. It shows what to download for that device and how to start it. Then drive out in GT7. When the sender's dashboard shows the PlayStation in green, you are ready for race day. Nothing goes to the broadcast while you practise, and you keep the same sender for the race.
 </script></section>
 
 <section data-markdown><script type="text/template">
-## One command per platform
-Each command ends in `--url … --code …` with your link and code. The invite page shows them ready to copy.
+## 2 · On race day: join the event
+<div style="display:flex;gap:36px;align-items:flex-start">
+<img src="assets/img/sender/sender-signup.png" alt="The invite page after Get my sender command" style="flex:none;width:320px;border-radius:8px">
+<div style="font-size:24px">
 
-| Device | Run |
-|---|---|
-| Windows, with Python | `py racecast-sender.py …` |
-| Windows, no Python | `.\racecast-sender-windows.exe …` |
-| macOS, Linux | `python3 racecast-sender.py …` |
-| macOS program | `chmod +x racecast-sender-macos` once, then `./racecast-sender-macos …` |
-| Android (Termux), iPhone/iPad (a-Shell) | download the script with `curl`, then `python3 racecast-sender.py …` |
+1. Open the **invite link** the producer shares.
+2. Pick your **entry** and, in an endurance race, your **stint**. Type your name.
+3. Press **Get my sender command** and copy the command.
+4. In the sender's dashboard open **Settings**, paste it under **Event** and press **Join**. Or close the sender and run the command.
 
-[Your platform](https://github.com/jegr78/gt-racing-broadcast/wiki/Driver-Telemetry#your-platform)
-
-Note: Every platform runs the same sender with your link and your code, and the invite page shows each command ready to copy. On Windows with Python, download the script and run it with py. Without Python, download the Windows program and run it in its folder. On macOS and Linux, run the script with python3, or on macOS make the macOS program executable once and run it. On Android in Termux and on an iPhone or iPad in a-Shell, download the script with curl from the link on the invite page, then run the Python command.
-</script></section>
-
-<section data-markdown><script type="text/template">
-## Firewall and first start
-- The console answers from a port of its own, so a firewall that filters inbound UDP drops it.
-- **Windows:** SmartScreen blocks the unsigned program. Choose **More info**, then **Run anyway**. Windows asks when the sender first listens: allow **private networks**.
-- **macOS:** the first start is refused. Open **System Settings, Privacy & Security** and choose **Open Anyway**. Only a switched-on firewall asks.
-- **Linux:** only an active firewall needs a rule, with ufw `sudo ufw allow 33740/udp`
-- **Android:** run `termux-wake-lock` first. **iPhone:** allow Local Network for a-Shell. Keep a-Shell in front and the device charging. It keeps the screen on.
-
-Note: The console sends from a port of its own, so its packets do not count as an answer, and a firewall that filters inbound UDP drops them. Windows asks when the sender first listens, and you allow private networks. On Windows the program is not signed. SmartScreen shows a warning, so choose More info and then Run anyway. On macOS the first start is refused. Open Privacy and Security in the System Settings and choose Open Anyway. The macOS firewall asks only when it is switched on. On Linux only an active firewall needs a rule, one ufw command. On Android, run termux-wake-lock first so Android does not pause Termux. On an iPhone, allow a-Shell to use the local network when iOS asks, so the sender finds the PlayStation. a-Shell only runs in the foreground, so keep it in front and keep the device charging. a-Shell keeps the screen on by itself.
-</script></section>
-
-<section data-markdown><script type="text/template">
-## Your own dashboard
-
-<div style="display:flex;gap:32px;align-items:flex-start;font-size:24px">
-<img src="assets/img/sender-dashboard.png" alt="The sender dashboard, Full view" style="flex:none;width:480px;margin:0;border-radius:8px">
-<div>
-
-- It opens in the browser by itself. The **status bar** shows Race Control, the PlayStation and the upload.
-- **Full** and **Simple** view: tabs or swipe. On a phone, Simple reads best.
-- **Settings:** speed and temperature units, phone or tablet with a QR code, other apps.
-- The **Log** tab lists the sender's recent messages.
-- No race? Start without `--url` and `--code`.
+Race Control **approves** you, then your telemetry goes to the broadcast.
 
 </div></div>
 
-[Your own dashboard](https://github.com/jegr78/gt-racing-broadcast/wiki/Driver-Telemetry#your-own-dashboard) · every option step by step: [Telemetry Sender deck](telemetry-sender.html)
-
-Note: The sender also shows your own telemetry as a dashboard. It opens in the browser by itself, and its status bar shows what Race Control sees, the link to the PlayStation and the last upload. Full shows everything, Simple only the numbers you need while driving, and on a phone Simple reads best. Switch with the tabs or by swiping. The settings hold the speed and temperature units, the switch for a phone or tablet with a QR code to scan, and the other apps that get your telemetry too. The Log tab lists the sender's recent messages when something is wrong. Without a URL and a code the sender runs the dashboard alone, so you can practise. Nothing of the dashboard goes to the relay. The Telemetry Sender deck shows every step with pictures.
+Note: On race day, open the invite link the producer shares for the event. Pick your entry and, in an endurance race, your stint, and type your name. Press Get my sender command and copy the command the page shows. Then open Settings in the sender's dashboard, paste the command under Event and press Join. The sender switches to the event without a restart. You can also close the sender and run the copied command instead. Your registration is a request. Race Control compares it with your car in the lobby and approves it. Then your telemetry goes to the broadcast. The sender keeps the event, also after a restart.
 </script></section>
 
 <section data-markdown><script type="text/template">
-## While it runs
-- The terminal shows a few plain lines: PlayStation found, approved, sending, and problems in plain words.
-- It says when the console goes quiet, for example in menus, and catches up after a short outage. **Ctrl+C** stops it.
-- The relay takes **one sender per entry**, in an endurance race **two per team**: the driver on track and the one waiting for the next stint.
-- The sender says someone else sends for your entry? Ask the producer.
+## 3 · Waiting for Race Control
+<div style="display:flex;gap:36px;align-items:flex-start">
+<div style="flex:none;width:520px">
+<img src="assets/img/sender/sender-settings-event.png" alt="Settings: Event with a pasted command" style="width:520px;border-radius:8px">
+<img src="assets/img/sender/sender-approve.png" alt="The approved driver on the Race Control desk" style="width:520px;border-radius:6px">
+</div>
+<div style="font-size:24px">
 
-**It stops?** After five seconds your entry shows **No data** and stays at its last distance, so the running cars pass it. Your race in GT7 goes on as before. Start the command again.
+- The status bar shows **Waiting** until Race Control approves you, then **Live**.
+- Race Control may correct your name, entry or stint.
+- **Rejected** or **Disconnected**? Register again on the invite page and paste the new command.
 
-Note: While it runs, the terminal shows a few plain lines: when the sender found the PlayStation, when Race Control approved you and when your telemetry goes to the broadcast, and any problem in plain words. It tells you when the console goes quiet, for example in menus or replays, and it catches up after a short outage. Stop it with Control C. The relay accepts one sender per entry in a single lobby race, and two per team in an endurance race, the driver on track and the one waiting for the next stint. If the sender says that someone else sends for your entry, ask the producer. If the sender stops, your entry shows No data after five seconds and stays at its last distance, so the running cars pass it. The sender only reads telemetry, so your race in GT7 is not affected. Run the command again to continue.
+</div></div>
+
+[Get your command](https://github.com/jegr78/gt-racing-broadcast/wiki/Driver-Telemetry#get-your-command)
+
+Note: After Join the dashboard's status bar shows Waiting until Race Control approves you. Then it shows Approved, and Live once your telemetry arrives at the broadcast. Race Control may correct your name, your entry or your stint when it approves. If the status bar says Rejected or Disconnected, open the invite page again, register and paste the new command.
 </script></section>
 
 <section data-markdown><script type="text/template">
-## What the broadcast shows
+## 4 · Other telemetry apps
+<div style="font-size:26px">
 
-![Driver dashboard overlay with timing tower, fastest lap and track map](assets/img/driver-dashboard.png)
+- On one device only one program receives GT7 telemetry.
+- **SimHub, GT Race Engineer and similar on the same device:** the sender passes every packet on. Add the app in the dashboard's **Settings, Send to another app**.
+- **A dashboard app on your phone:** run the sender on a second device on the same network.
 
-Timing tower, lap count, fastest lap and a track map with every car as a numbered dot. It is on air only when the **director** shows it.
+</div>
 
-[On air and in the cockpit](https://github.com/jegr78/gt-racing-broadcast/wiki/Driver-Telemetry#on-air-and-in-the-cockpit)
+[Which setup](https://github.com/jegr78/gt-racing-broadcast/wiki/Driver-Telemetry#which-setup) lists every app and its port.
 
-Note: This is what your telemetry turns into on the broadcast. The driver dashboard shows a timing tower, the lap count, the fastest lap and a track map with every car as a numbered dot in its entry colour. It goes on air only when the director shows it. The commentators see the same data in their cockpit.
+Note: On one device only one program can receive GT7 telemetry. If you use SimHub, GT Race Engineer or a similar app on the same device, the sender passes every packet on to it. Add the app's address in the dashboard's settings under Send to another app. If you use a dashboard app on your phone, run the sender on a second device on the same network instead. The wiki page Which setup lists every app and the port it needs.
 </script></section>
 
 <section data-markdown><script type="text/template">
-## Public live timing
+## 5 · What the broadcast shows
 <div style="display:flex;gap:40px;align-items:flex-start">
-<img src="assets/img/public-timing.png" alt="The public live timing page on a phone" style="flex:none;width:260px;height:440px;max-height:440px;object-fit:cover;object-position:top;border-radius:8px">
-<div>
+<img src="assets/img/sender/sender-tower.png" alt="The timing tower on the broadcast" style="flex:none;width:400px;border-radius:8px">
+<img src="assets/img/sender/sender-timing.png" alt="The public live timing page" style="flex:none;width:640px;border-radius:8px">
+</div>
+<div style="font-size:22px">
 
-Team mates and viewers follow the race in a browser, **without the stream** and without a login.
+The **timing tower** and the track map go on air when the director shows them. Team mates follow the **public live timing** in a browser, without the stream.
 
-- Each event has a public **timing link**, separate from your invite. The producer's Control Center and the race desks show it.
-- It shows order, gaps, last lap, pit stops and the fastest lap, with the same delay as the broadcast dashboard.
-- Readers switch columns on and off.
+</div>
 
-</div></div>
+Note: This is what your telemetry turns into. On the broadcast the timing tower shows the order, the gaps and the fastest lap, and the track map shows every car as a numbered dot. It goes on air when the director shows it. Team mates and viewers follow the public live timing in a browser, without the stream and without a login. Its link is separate from your invite link.
+</script></section>
 
-[Public live timing](https://github.com/jegr78/gt-racing-broadcast/wiki/Driver-Telemetry#public-live-timing)
+<section data-markdown><script type="text/template">
+## 6 · If it stops
+<div style="font-size:26px">
 
-Note: Your team mates and the viewers can follow the race in a browser, without the stream and without a login. Each event has a public timing link, separate from your invite link. It shows in the producer's Control Center and on the race desks. The page shows the order, the gaps, the last lap, the pit stops and the fastest lap, with the same delay as the broadcast dashboard. Readers can switch columns on and off.
+- After five seconds your entry shows **No data** and keeps its place. Your race in GT7 goes on.
+- Start the sender again. It rejoins the event by itself.
+- The status bar and the **Log** tab say what is wrong. Send the Log lines to the producer when you ask for help.
+
+</div>
+
+[Driver telemetry](https://github.com/jegr78/gt-racing-broadcast/wiki/Driver-Telemetry)
+
+Note: If the sender stops, your entry shows No data after five seconds and keeps its place, and your race in GT7 goes on as before. Start the sender again. It remembers the event and joins it by itself. The status bar and the Log tab of the dashboard say what is wrong. When you ask the producer for help, send the Log lines along.
 </script></section>
 
 <section data-markdown><script type="text/template">
 ## Recap
-- Invite link, pick entry and stint, **Get my sender command**. Race Control approves it.
-- Pick the setup: nothing else, a second device, or other apps in the dashboard's **Settings**.
-- Allow **inbound UDP 33740** once.
-- One sender per entry, two per team in endurance.
-- It stops? **No data**, your place stays, the race goes on. Run it again.
+- Any day before the race: the [sender setup page](sender-setup.html), PlayStation green.
+- Race day: invite link, **Get my sender command**, paste it in **Settings, Event**, **Join**.
+- Race Control approves you. **Live** means the broadcast has your data.
+- It stops? Start it again.
 
-Go deeper:
-[Driver telemetry](https://github.com/jegr78/gt-racing-broadcast/wiki/Driver-Telemetry)
+Dashboard in detail: [Telemetry Sender deck](telemetry-sender.html) · [Driver telemetry](https://github.com/jegr78/gt-racing-broadcast/wiki/Driver-Telemetry)
 
-Note: To recap. Open the invite link, pick your entry and stint, and press Get my sender command. Race Control approves your registration before the relay uses your telemetry. Pick the setup that matches what you already run: nothing else, a second device, or SimHub and other apps through the dashboard's settings. Allow inbound UDP on port 33740 once. The relay takes one sender per entry, and two per team in an endurance race. If the sender stops, your entry shows No data and keeps its place, and your race goes on. Just run the command again.
+Note: To recap. Any day before the race, set the sender up with the setup page until the PlayStation shows green. On race day, open the invite link, get your command, paste it in the dashboard's settings under Event and press Join. Race Control approves you, and Live means the broadcast has your data. If the sender stops, start it again. The Telemetry Sender deck shows the dashboard in detail.
 </script></section>
 
 </div></div>

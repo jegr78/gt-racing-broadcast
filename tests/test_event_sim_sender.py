@@ -183,6 +183,7 @@ SCENARIO_CHAPTERS = ["Get your command", "Run it", "The dashboard opens", "Full 
                      "Speed and temperature", "Phone or tablet", "Send to another app", "The Log",
                      "Only an iPhone", "Android", "Practice", "On the broadcast"]
 DECK = os.path.join(ROOT, "src", "docs", "slides", "telemetry-sender.html")
+DRIVER_DECK = os.path.join(ROOT, "src", "docs", "slides", "driver.html")
 CAPTION_WORDS = 12
 
 
@@ -253,10 +254,12 @@ def t_the_tower_opens_only_once_the_practice_chapter_has_ended():
 
 
 def t_every_sender_shot_is_an_image_of_the_deck():
-    with open(DECK, encoding="utf-8") as fh:
-        deck = set(re.findall(r'src="assets/img/(?:sender/)?([\w-]+)\.png"', fh.read()))
+    deck = set()
+    for path in (DECK, DRIVER_DECK):
+        with open(path, encoding="utf-8") as fh:
+            deck |= set(re.findall(r'src="assets/img/(?:sender/)?([\w-]+)\.png"', fh.read()))
     shots = {s.shot.name for s in _sender_scenario().steps if s.shot}
-    assert shots and shots <= deck, f"shots the deck does not use: {sorted(shots - deck)}"
+    assert shots and shots <= deck, f"shots neither driver deck uses: {sorted(shots - deck)}"
 
 
 def t_the_sender_status_bar_goes_from_waiting_through_approved_to_live():
