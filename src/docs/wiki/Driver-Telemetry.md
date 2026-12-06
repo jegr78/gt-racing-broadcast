@@ -1175,10 +1175,11 @@ decides one by itself:
   who stays on into the next lobby holds the team where his car stood; **Keep old car**
   and **Change now** on his car then both count his change into the next lobby, with
   one pit stop, from there. Once Race Control keeps the old car, the early car never
-  takes the team over by itself, even when the old car's sender goes quiet or the relay
-  restarts; only **Change now** on it does. That holds for the lobby in which Race
-  Control decided: once that car starts a new GT7 session or the team changes, its
-  driver change counts as usual again. When the old car cannot be told apart, the team waits with the mark open
+  takes the team over silently when the old car's sender goes quiet, also after a relay
+  restart. A real box exit of that car still counts as the driver change, and **Change
+  now** on it does too. That holds while the field stays in the lobby in which Race
+  Control decided: once the field moves on to its next lobby or the team changes, the
+  early car can take over silently again. When the old car cannot be told apart, the team waits with the mark open
   until Race Control picks the sender with the plain **Change now** in Corrections.
   Picking any car but the old one is the driver change into the next lobby with one pit
   stop; picking the old car keeps it, like **Keep old car**. When the old and the early
