@@ -249,6 +249,8 @@ settings but cannot change them.
 
 ![Settings: Send to another app with one app address](images/sender-settings-forward.png)
 
+![Settings: Event in practice mode, with a pasted command before Join](images/sender-settings-event.png)
+
 ### Log
 
 The **Log** tab lists the sender's last 200 messages with their time, newest at the
