@@ -198,7 +198,10 @@ class LoopbackServer:
         for thread in threads:
             self._cut.add(thread)
             try:
-                self._live[thread].shutdown(socket.SHUT_RDWR)
+                sock = self._live[thread]
+                sock.shutdown(socket.SHUT_RDWR)
+                if os.name == "nt":
+                    sock.close()  # Windows wakes a blocked reader only on close
             except (KeyError, OSError):
                 pass  # the handler ended or its socket is closed
 
