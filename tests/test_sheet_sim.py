@@ -523,6 +523,7 @@ def t_stop_cuts_a_handler_stalled_reading_its_body():
             if sim.active_handlers():
                 break
             threading.Event().wait(0.02)
+        threading.Event().wait(0.5)  # the handler blocks in its read before stop() cuts it
         started = time.monotonic()
         sim.stop()
         took = time.monotonic() - started
