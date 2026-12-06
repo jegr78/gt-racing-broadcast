@@ -364,8 +364,7 @@ def review_path(runtime, name):
     if not isinstance(name, str) or not REVIEW_RE.match(name):
         return None
     try:
-        if name not in os.listdir(reviews_dir(runtime)):
-            return None
+        listed = next((n for n in os.listdir(reviews_dir(runtime)) if n == name), None)
     except OSError:
         return None
-    return os.path.join(reviews_dir(runtime), name)
+    return None if listed is None else os.path.join(reviews_dir(runtime), listed)

@@ -753,7 +753,7 @@ def make_handler(ctx):
                 full = ctx["race_review_file"](name)
                 if not full:
                     return self._not_found("no such race review")
-                return self._download_file(full, name, content_type="text/html; charset=utf-8")
+                return self._download_file(full, os.path.basename(full), content_type="text/html; charset=utf-8")
             if path == "/api/gt7-data":
                 try:
                     return self._json(ctx["gt7_data_status"]())
