@@ -1,0 +1,33 @@
+# A maintainer probe on the Mac: CTC runs as the league service and answers a reference it
+# does not know. Needs a ctc-manager checkout (--ctc-checkout) and its catalog seed.
+name = "ctc-probe"
+description = "The relay reaches the CTC simulation instance as its league service."
+max_minutes = 10
+
+[event]
+
+[ctc]
+
+[[ctc.teams]]
+name = "Test Alpha"
+short = "ALF"
+drivers = ["Test_Alpha_1", "Test_Alpha_2", "Test_Alpha_3", "Test_Alpha_4", "Test_Alpha_5", "Test_Alpha_6"]
+
+[[ctc.teams]]
+name = "Test Bravo"
+short = "BRV"
+drivers = ["Test_Bravo_1", "Test_Bravo_2", "Test_Bravo_3", "Test_Bravo_4", "Test_Bravo_5", "Test_Bravo_6"]
+
+[[step]]
+id = "up"
+role = "api"
+do = "get"
+args = { path = "/status" }
+expect = ["relay.up"]
+
+[[step]]
+id = "unknown_ref"
+role = "api"
+do = "post"
+args = { service = "ui", path = "/api/league-event/load", status = 400, json = { ref = "match-00000000-0000-0000-0000-000000000001", expectedProfile = "demo" } }
+expect = ["'unknown reference' in result('unknown_ref').error"]
