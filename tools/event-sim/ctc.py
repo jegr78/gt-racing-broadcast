@@ -1,0 +1,126 @@
+"""The CTC Manager simulation instance as the run's league service.
+
+`CtcInstance` drives ctc-manager's `sim/ctc-sim.sh`: it resets and starts Compose project
+`ctc-sim` (CTC on 127.0.0.1:9096, its Discord stand-in on 127.0.0.1:8790), restores the GT7
+catalog seed through `/admin/backup` and issues a racecast key on `/admin/racecast`. Both
+pages are driven by a short headless Chromium of its own, so the prelude is never recorded.
+The admin password is read from the script's stdout and never reaches an argv or a log."""
+import dataclasses
+import os
+import subprocess
+
+import ports
+
+CHECKOUT_ENV = "RACECAST_SIM_CTC_CHECKOUT"
+PROJECT = "ctc-sim"
+URL = "http://127.0.0.1:9096"
+DISCORD = "http://127.0.0.1:8790"
+PORTS = (9096, 8790)
+DEFAULT_CATALOG = "~/.ctc-sim/catalog-seed.zip"
+KEY_LABEL = "Test-Profile Simulation"
+UP_TIMEOUT_S = 900          # the first `up` builds the image
+PAGE_TIMEOUT_MS = 120000    # a catalog restore copies every car and track image
+
+
+class CtcError(RuntimeError):
+    pass
+
+
+@dataclasses.dataclass(frozen=True)
+class CtcSession:
+    url: str
+    discord: str
+    password: str = dataclasses.field(repr=False)
+    key: str = dataclasses.field(repr=False)
+
+
+def admin_pages(url, password, catalog, headless=True):
+    """Restore `catalog` through /admin/backup, then issue a racecast key; returns the key."""
+    try:
+        from playwright.sync_api import sync_playwright
+    except ImportError:
+        raise CtcError("Playwright is not installed (see tools/CLAUDE.md, e2e visual run)") from None
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch(headless=headless)
+        try:
+            page = browser.new_context(http_credentials={"username": "admin", "password": password}).new_page()
+            page.set_default_timeout(PAGE_TIMEOUT_MS)
+            page.goto(url + "/admin/backup")
+            page.set_input_files("#backupZip", catalog)
+            page.get_by_role("button", name="Import Backup").click()
+            page.get_by_role("button", name="Proceed to Confirm").click()
+            page.check("#acknowledged")
+            page.once("dialog", lambda dialog: dialog.accept())   # "Replace all operational data?"
+            with page.expect_navigation():
+                page.get_by_role("button", name="Execute Import").click()
+            if "Import completed." not in page.inner_text("body"):
+                raise CtcError("the catalog restore did not complete: " + _flash(page))
+            page.goto(url + "/admin/racecast")
+            page.fill("#racecast-label", KEY_LABEL)
+            page.get_by_role("button", name="Issue key").click()
+            key = page.input_value("#racecast-issued-key")
+            if not key:
+                raise CtcError("CTC showed no racecast key: " + _flash(page))
+            return key
+        finally:
+            browser.close()
+
+
+def _flash(page):
+    texts = page.locator(".alert, .field-error").all_inner_texts()
+    return " / ".join(t.strip() for t in texts if t.strip())[:300] or "no message on the page"
+
+
+class CtcInstance:
+    def __init__(self, checkout, run=subprocess.run, ports=ports.pids_on_port, browser_factory=admin_pages,
+                 catalog=DEFAULT_CATALOG):
+        self.checkout = os.path.abspath(checkout)
+        self.script = os.path.join(self.checkout, "sim", "ctc-sim.sh")
+        self.catalog = os.path.expanduser(catalog)
+        self._run, self._ports, self._browser = run, ports, browser_factory
+
+    def _sh(self, command, timeout=120):
+        done = self._run([self.script, command], capture_output=True, text=True, errors="replace",
+                         timeout=timeout, cwd=self.checkout)
+        if done.returncode != 0:
+            raise CtcError(f"ctc-sim.sh {command} failed ({done.returncode}): {(done.stderr or '').strip()[-300:]}")
+        return done.stdout or ""
+
+    def _project(self, port):
+        try:
+            done = self._run(["docker", "ps", "--filter", f"publish={port}", "--format",
+                              '{{.Label "com.docker.compose.project"}}'],
+                             capture_output=True, text=True, errors="replace", timeout=30)
+        except (OSError, subprocess.SubprocessError):
+            return ""
+        return (done.stdout or "").strip().splitlines()[0] if (done.stdout or "").strip() else ""
+
+    def check(self):
+        """Refuse when 9096 or 8790 is held by anything but Compose project ctc-sim."""
+        for port in PORTS:
+            holders = self._ports(port)
+            if not holders:
+                continue
+            project = self._project(port)
+            if project != PROJECT:
+                raise CtcError(f"port {port} is held by PID(s) {', '.join(map(str, holders))}"
+                               f" ({'Compose project ' + project if project else 'not Compose project ' + PROJECT});"
+                               " the simulation never starts next to it")
+
+    def prelude(self):
+        if not os.path.isfile(self.script):
+            raise CtcError(f"no sim/ctc-sim.sh in {self.checkout}")
+        if not os.path.isfile(self.catalog):
+            raise CtcError(f"no catalog seed at {self.catalog}: run sim/ctc-sim.sh seed-catalog once")
+        self.check()
+        self._sh("reset")
+        self._sh("up", timeout=UP_TIMEOUT_S)
+        password = self._sh("password").strip()
+        if not password:
+            raise CtcError("ctc-sim.sh password printed nothing")
+        key = self._browser(URL, password, self.catalog)
+        return CtcSession(URL, DISCORD, password, key)
+
+    def stop(self):
+        """Stop the instance and keep its data for a look after the run."""
+        self._sh("down")

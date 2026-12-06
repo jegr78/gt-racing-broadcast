@@ -221,7 +221,9 @@ def placeholder_png():
 
 
 def event_roster(event):
-    """The team labels of `[event] cars` (none without it)."""
+    """The team labels of `[event] cars` or the entries of `[ctc]` (none without either)."""
+    if event.get("entries"):
+        return [e["entry"] for e in event["entries"]]
     cars = event.get("cars")
     try:
         return drive.roster(cars) if cars is not None else []
@@ -264,6 +266,12 @@ def event_track(event):
 
 # Auto-arm pinned, so a maintainer's environment cannot switch the scenarios to manual arm.
 STACK_ENV = {"RACECAST_UPDATE_CHECK": "0", "RACECAST_MANUAL_FEED_ARM": "0"}
+
+
+def ctc_env(session):
+    """The relay's league service settings for a CTC session, in place of the simulated service."""
+    return {league_sim.FLAG_ENV: "1", league_sim.URL_ENV: session.url + league_sim.BASE,
+            league_sim.KEY_ENV: session.key}
 
 
 def child_env(base, extra):
@@ -441,10 +449,11 @@ def log_findings(text, name):
 
 class Stack:
     def __init__(self, scn, work_dir, python=sys.executable, ready_timeout=READY_TIMEOUT_S, record=False,
-                 obs="sim", record_dir=None, evidence_dir=None):
+                 obs="sim", record_dir=None, evidence_dir=None, ctc=None):
         if obs == "real" and not record_dir:
             raise ValueError("a real OBS records into the record dir: --obs real needs --record")
         self.scn = scn
+        self.ctc = ctc                   # a ctc.CtcSession: CTC is the league service, no simulated one
         self.record = record             # a record run: the card look and the generated clips
         self.obs_kind, self.record_dir = obs, record_dir
         self.evidence_dir = evidence_dir     # where a real OBS leaves its state, HUD picture and log
@@ -480,7 +489,8 @@ class Stack:
         self.sheet = sheet_sim.SheetSim(tabs=tabs, stream_keys=keys).start()
         self.chat = chat_sim.ChatSim().start()
         self.sink = webhook_sink.WebhookSink().start()
-        self.league = league_sim.LeagueSim(key=secrets.token_hex(16)).start()
+        if self.ctc is None:
+            self.league = league_sim.LeagueSim(key=secrets.token_hex(16)).start()
         self.stub = stream_stub.StreamStub(os.path.join(self.work, "streams"),
                                            look="card" if self.record else "pattern").install()
         for c in self.scn.commentators:
@@ -504,7 +514,10 @@ class Stack:
 
         fakes = {}
         for fake in (self.sheet, self.sink, self.stub, self.obs, self.league, self.chat):
-            fakes.update(fake.env())
+            if fake is not None:
+                fakes.update(fake.env())
+        if self.ctc is not None:
+            fakes.update(ctc_env(self.ctc))
         env = child_env(os.environ, {**fakes, **port_env((feed_a, feed_b, pov), http_port, ui_port),
                                      "RACECAST_PROFILE": PROFILE,
                                      **STACK_ENV,
@@ -518,7 +531,9 @@ class Stack:
                                       "--gt7-bind", "127.0.0.1", "--gt7-port", "0",
                                       "--gt7-ps-ip", "127.0.0.1"], env, home)
         self.urls = {"relay": f"http://127.0.0.1:{http_port}", "ui": f"http://127.0.0.1:{ui_port}",
-                     "sheet": self.sheet.http_url, "sink": self.sink.http_url, "league": self.league.http_url,
+                     "sheet": self.sheet.http_url, "sink": self.sink.http_url,
+                     **({"league": self.league.http_url} if self.league else
+                        {"ctc": self.ctc.url, "discord": self.ctc.discord}),
                      **({"obs": self.obs.http_url} if hasattr(self.obs, "http_url") else {})}
         wait_http(self.urls["relay"], "/status", relay, self.ready_timeout)
         holders = ports.pids_on_port(http_port)
@@ -550,7 +565,8 @@ class Stack:
 
     def run_secrets(self):
         """Every credential of the run for the report's redaction."""
-        return [self.secret] + ([self.obs.password] if getattr(self.obs, "password", None) else [])
+        return ([self.secret] + ([self.obs.password] if getattr(self.obs, "password", None) else [])
+                + ([self.ctc.password, self.ctc.key] if self.ctc else []))
 
     def token(self, name):
         return console_auth.mint_token(self.secret, console_auth.streamer_key(name), version=1)

@@ -1,0 +1,190 @@
+#!/usr/bin/env python3
+"""The CTC simulation instance as the event simulation's league service: the port check, the
+prelude's order, its secrets, the roster from `[ctc] teams` and the checkout's source. Nothing
+is started: `run`, the port lookup and the browser are fakes.
+Run: python3 tests/test_event_sim_ctc.py"""
+import contextlib
+import io
+import os
+import subprocess
+import sys
+import tempfile
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(HERE)
+SIM = os.path.join(ROOT, "tools", "event-sim")
+for _p in (SIM, os.path.join(SIM, "fakes"), os.path.join(ROOT, "src", "scripts")):
+    sys.path.insert(0, _p)
+import ctc  # noqa: E402
+import engine  # noqa: E402
+import event_sim  # noqa: E402
+import roles  # noqa: E402
+import scenario  # noqa: E402
+import stack  # noqa: E402
+
+PASSWORD = "pw-" + "x" * 30
+KEY = "rc_" + "k" * 40
+TEAMS = [{"name": "Test Alpha", "short": "ALF", "drivers": [f"Test_Alpha_{n}" for n in range(1, 7)]},
+         {"name": "Test Bravo", "short": "BRV", "drivers": [f"Test_Bravo_{n}" for n in range(1, 7)]}]
+STEP = {"role": "api", "do": "get", "args": {"service": "relay", "path": "/status"}}
+
+
+class _Run:
+    """subprocess.run stand-in: records argv, answers `password` and `docker ps`."""
+
+    def __init__(self, project="ctc-sim"):
+        self.argv = []
+        self.project = project
+
+    def __call__(self, argv, **kw):
+        self.argv.append(list(argv))
+        out = ""
+        if argv[-1] == "password":
+            out = PASSWORD + "\n"
+        elif argv[:2] == ["docker", "ps"]:
+            out = self.project + "\n" if self.project else ""
+        return subprocess.CompletedProcess(argv, 0, stdout=out, stderr="")
+
+
+class _Browser:
+    def __init__(self):
+        self.calls = []
+
+    def __call__(self, url, password, catalog):
+        self.calls.append((url, password, catalog))
+        return KEY
+
+
+def _checkout():
+    d = tempfile.mkdtemp(prefix="event-sim-ctc-checkout-")
+    os.makedirs(os.path.join(d, "sim"))
+    open(os.path.join(d, "sim", "ctc-sim.sh"), "w").close()
+    return d
+
+
+def _instance(run=None, holders=None, catalog=None):
+    holders = holders or {}
+    return ctc.CtcInstance(_checkout(), run=run or _Run(), ports=lambda port: holders.get(port, []),
+                           browser_factory=_Browser(), catalog=catalog or __file__)
+
+
+def _load(data):
+    with tempfile.TemporaryDirectory() as d:
+        path = os.path.join(d, "s.toml")
+        with open(path, "w", encoding="utf-8") as fh:
+            fh.write(data)
+        return scenario.load(path, roles.default_registry())
+
+
+def _ctc_toml(extra_event=""):
+    teams = "\n".join(f'[[ctc.teams]]\nname = "{t["name"]}"\nshort = "{t["short"]}"\n'
+                      f'drivers = {t["drivers"]!r}'.replace("'", '"') for t in TEAMS)
+    return (f'[event]\n{extra_event}\n[ctc]\n{teams}\n'
+            '[[step]]\nrole = "api"\ndo = "get"\nargs = { service = "relay", path = "/status" }\n')
+
+
+def t_a_foreign_holder_of_9096_is_refused_before_any_reset():
+    run = _Run(project="")
+    inst = _instance(run=run, holders={9096: [4242]})
+    try:
+        inst.check()
+        raise AssertionError("a foreign holder must be refused")
+    except ctc.CtcError as exc:
+        assert "4242" in str(exc) and "9096" in str(exc), exc
+    assert not any(a[-1] == "reset" for a in run.argv), run.argv
+
+
+def t_the_ctc_sim_project_may_hold_its_own_ports():
+    _instance(holders={9096: [11], 8790: [12]}).check()
+
+
+def t_the_prelude_runs_reset_up_password_in_order_and_keeps_the_password_off_argv():
+    run = _Run()
+    inst = _instance(run=run)
+    session = inst.prelude()
+    script = [a for a in run.argv if a[0].endswith("ctc-sim.sh")]
+    assert [a[-1] for a in script] == ["reset", "up", "password"], script
+    assert not any(PASSWORD in " ".join(a) for a in run.argv), "the password never reaches an argv"
+    assert (session.url, session.discord, session.password, session.key) == (
+        "http://127.0.0.1:9096", "http://127.0.0.1:8790", PASSWORD, KEY), session
+    assert inst._browser.calls == [("http://127.0.0.1:9096", PASSWORD, __file__)]
+
+
+def t_a_missing_catalog_seed_stops_before_the_reset():
+    run = _Run()
+    inst = _instance(run=run, catalog="/no/such/catalog-seed.zip")
+    try:
+        inst.prelude()
+        raise AssertionError("no catalog, no run")
+    except ctc.CtcError as exc:
+        assert "seed-catalog" in str(exc), exc
+    assert not any(a[-1] == "reset" for a in run.argv), run.argv
+
+
+def t_the_key_and_password_are_run_secrets():
+    session = ctc.CtcSession("http://127.0.0.1:9096", "http://127.0.0.1:8790", PASSWORD, KEY)
+    env = stack.ctc_env(session)
+    assert env["RACECAST_SIM_LEAGUE_SERVICE_URL"] == "http://127.0.0.1:9096/racecast", env
+    assert env["RACECAST_SIM_LEAGUE_SERVICE_KEY"] == KEY and env["RACECAST_SIMULATION"] == "1"
+    st = stack.Stack(_load(_ctc_toml()), tempfile.mkdtemp(prefix="event-sim-ctc-"), ctc=session)
+    ctx = engine.RunContext(secrets=st.run_secrets())
+    scrubbed = ctx.scrub(f"x {KEY} {PASSWORD}")
+    assert KEY not in scrubbed and PASSWORD not in scrubbed, scrubbed
+
+
+def t_a_ctc_scenario_derives_its_roster_from_the_teams_table():
+    scn = _load(_ctc_toml())
+    entries = scn.event["entries"]
+    assert len(entries) == 12, entries
+    assert entries[0] == {"entry": "ALF 1", "driver": "Test_Alpha_1"}, entries[0]
+    assert entries[11] == {"entry": "BRV 6", "driver": "Test_Bravo_6"}, entries[11]
+    assert scn.ctc["teams"][1]["short"] == "BRV"
+    assert stack.event_roster(scn.event) == [e["entry"] for e in entries]
+
+
+def t_cars_beside_ctc_is_refused_at_load():
+    try:
+        _load(_ctc_toml("cars = 4"))
+        raise AssertionError("cars beside [ctc] must be refused")
+    except scenario.ScenarioError as exc:
+        assert "cars" in str(exc), exc
+
+
+def t_the_teams_table_is_checked_at_load():
+    one = _ctc_toml().split("[[ctc.teams]]")
+    for broken, needle in ((one[0] + "[[ctc.teams]]" + one[1], "two teams"),
+                           (_ctc_toml().replace('"Test_Alpha_6"]', '"Test_Alpha_6", "Test_Bravo_1"]'), "twice"),
+                           (_ctc_toml().replace('short = "BRV"', 'short = "BRV"\ncolour = "red"'), "colour")):
+        try:
+            _load(broken)
+            raise AssertionError(needle)
+        except scenario.ScenarioError as exc:
+            assert needle in str(exc), (needle, str(exc))
+
+
+def t_the_checkout_comes_from_the_flag_or_env_only():
+    with tempfile.TemporaryDirectory() as d:
+        path = os.path.join(d, "s.toml")
+        with open(path, "w", encoding="utf-8") as fh:
+            fh.write(_ctc_toml())
+        old = os.environ.pop(ctc.CHECKOUT_ENV, None)
+        try:
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                assert event_sim.main(["--scenario", path, "--check"]) == 0
+            err = io.StringIO()
+            with contextlib.redirect_stderr(err):
+                assert event_sim.main(["--scenario", path, "--out", os.path.join(d, "out")]) == 2
+            assert "no ctc-manager checkout" in err.getvalue(), err.getvalue()
+            assert event_sim.ctc_checkout(None, {ctc.CHECKOUT_ENV: "/x/ctc-manager"}) == "/x/ctc-manager"
+            assert event_sim.ctc_checkout("/flag", {ctc.CHECKOUT_ENV: "/env"}) == "/flag"
+        finally:
+            if old is not None:
+                os.environ[ctc.CHECKOUT_ENV] = old
+
+
+if __name__ == "__main__":
+    for name, fn in sorted(globals().items()):
+        if name.startswith("t_") and callable(fn):
+            fn(); print("ok", name)
+    print("ALL PASS")

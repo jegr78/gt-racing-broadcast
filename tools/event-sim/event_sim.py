@@ -30,6 +30,7 @@ for _p in (HERE, os.path.join(HERE, "fakes"), os.path.join(ROOT, "src", "scripts
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
+import ctc  # noqa: E402
 import e2e_safety  # noqa: E402
 import flake  # noqa: E402
 import logsetup  # noqa: E402
@@ -71,6 +72,8 @@ def build_parser():
     ap.add_argument("--scenario", help="a bundled scenario name or a path to a .toml file (required)")
     ap.add_argument("--out", help="report directory (required unless --check)")
     ap.add_argument("--check", action="store_true", help="only load and validate the scenario")
+    ap.add_argument("--ctc-checkout", metavar="DIR",
+                    help=f"the ctc-manager checkout a [ctc] scenario starts (default: ${ctc.CHECKOUT_ENV})")
     ap.add_argument("--keep-work", action="store_true",
                     help="keep the temporary app home and fake state after the run")
     ap.add_argument("--headed", action="store_true", help="show the browser (local only)")
@@ -198,11 +201,11 @@ def owned_work(out, keep=False):
 
 
 def run(scn, out, keep_work=False, headed=False, no_skips=False, trace="off", load=None, record_dir=None,
-        obs="sim"):
+        obs="sim", ctc_checkout=None):
     stop_fd = 0 if os.environ.get(e2e_safety.STOP_PIPE_ENV) == "1" else None
     with stop_signals(stop_fd) as stopper, owned_work(out, keep=keep_work) as work:
         return _run(scn, out, work, no_skips=no_skips, headed=headed, trace=trace, load=load,
-                    record_dir=record_dir, obs=obs, stopper=stopper)
+                    record_dir=record_dir, obs=obs, stopper=stopper, ctc_checkout=ctc_checkout)
 
 
 def _unchanged(value):
@@ -247,15 +250,28 @@ def write_timeline(rec, eng, scrub):
     return rec.write(scrub(rec.timeline(eng.scenario, steps, eng.start)))
 
 
+def start_ctc(scn, checkout, instance=ctc.CtcInstance):
+    """The CTC prelude of a [ctc] scenario: (instance, session), or (None, None) without one."""
+    if not scn.ctc:
+        return None, None
+    inst = instance(checkout, catalog=scn.ctc["catalog"])
+    return inst, inst.prelude()
+
+
 def _run(scn, out, work, headed=False, no_skips=False, trace="off", load=None, record_dir=None, obs="sim",
-         stopper=None):
+         stopper=None, ctc_checkout=None):
     import browser
     import engine
     import report
+    try:
+        ctc_inst, ctc_session = start_ctc(scn, ctc_checkout)
+    except (ctc.CtcError, OSError, subprocess.SubprocessError) as exc:
+        _say(f"event-sim: CTC did not start: {exc}", err=True)
+        return 2
     rec = record.Recorder(record_dir) if record_dir else None
     dog = record.Watchdog(record.LIMITS.memory).start() if rec and not record.in_unit() else None
     st = stack.Stack(scn, work, record=rec is not None, obs=obs, record_dir=record_dir,
-                     evidence_dir=os.path.join(out, "logs"))
+                     evidence_dir=os.path.join(out, "logs"), ctc=ctc_session)
     eng = None
     br = browser.Browser(headless=not headed)
     busy = flake.Load(flake.parse_load(load)[1]) if load else None
@@ -318,6 +334,11 @@ def _run(scn, out, work, headed=False, no_skips=False, trace="off", load=None, r
             except Exception as exc:  # noqa: BLE001  the stack still stops and the report is still written
                 problems.append(f"load workers: {type(exc).__name__}: {exc}")
             problems += st.stop(logs_to=os.path.join(out, "logs"))
+            if ctc_inst is not None:
+                try:
+                    ctc_inst.stop()
+                except (ctc.CtcError, OSError, subprocess.SubprocessError) as exc:
+                    problems.append(f"CTC stop: {exc}")
             if held and stopped is None and data is not None:
                 data["ok"] = False
                 data["findings"].insert(0, {"severity": "hard", "role": "", "step": "", "message":
@@ -353,7 +374,13 @@ def _run_argv(scn, out, args):
     return (["--scenario", scn.path, "--out", out] + ["--keep-work"] * args.keep_work
             + ["--headed"] * args.headed + ["--no-skips"] * args.no_skips + ["--trace", args.trace]
             + (["--load", args.load] if args.load else [])
-            + (["--record", os.path.abspath(args.record)] if args.record else []) + ["--obs", args.obs])
+            + (["--record", os.path.abspath(args.record)] if args.record else []) + ["--obs", args.obs]
+            + (["--ctc-checkout", os.path.abspath(args.ctc_checkout)] if args.ctc_checkout else []))
+
+
+def ctc_checkout(flag, env):
+    """The ctc-manager checkout: the flag, else the environment variable; never the scenario file."""
+    return flag or env.get(ctc.CHECKOUT_ENV) or None
 
 
 def _sha():
@@ -438,6 +465,11 @@ def main(argv=None):
     if args.check:
         print(f"event-sim: {scn.name} is valid ({len(scn.steps)} steps)")
         return 0
+    if scn.ctc:
+        args.ctc_checkout = ctc_checkout(args.ctc_checkout, os.environ)
+        if not args.ctc_checkout:
+            print(f"event-sim: no ctc-manager checkout (--ctc-checkout or ${ctc.CHECKOUT_ENV})", file=sys.stderr)
+            return 2
     if not args.out:
         print("event-sim: --out DIR is required", file=sys.stderr)
         return 2
@@ -483,7 +515,8 @@ def _start(scn, out, args):
     try:
         return run(scn, out, keep_work=args.keep_work, headed=args.headed, no_skips=args.no_skips,
                    trace=args.trace, load=args.load,
-                   record_dir=os.path.abspath(args.record) if args.record else None, obs=args.obs)
+                   record_dir=os.path.abspath(args.record) if args.record else None, obs=args.obs,
+                   ctc_checkout=args.ctc_checkout)
     except RuntimeError as exc:          # the out dir names an earlier run's work dir
         print(f"event-sim: not started: {exc}", file=sys.stderr)
         return 2

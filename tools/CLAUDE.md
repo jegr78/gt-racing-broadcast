@@ -439,6 +439,24 @@ profile's service. The event simulation's stack starts one with a random key. Te
 python3 tools/event-sim/fakes/league_sim.py --port 0 --ready-file league.json [--result-status stored]
 ```
 
+## CTC simulation instance (`tools/event-sim/ctc.py`)
+
+A scenario with a `[ctc]` table runs against a real CTC Manager instead of `league_sim`. It
+needs a ctc-manager checkout (`--ctc-checkout DIR` or `RACECAST_SIM_CTC_CHECKOUT`, never the
+scenario file; without one only `--check` runs) and its catalog seed (`ctc.catalog`, default
+`~/.ctc-sim/catalog-seed.zip`, made once by `sim/ctc-sim.sh seed-catalog`). `CtcInstance`
+refuses when 9096 or 8790 belongs to anything but Compose project `ctc-sim`, then runs
+`ctc-sim.sh reset`, `up` and `password` (stdout only), restores the seed through
+`/admin/backup` and issues a key labelled `Test-Profile Simulation` on `/admin/racecast`, in a
+headless Chromium of its own that is never recorded. The relay gets
+`RACECAST_SIM_LEAGUE_SERVICE_URL=http://127.0.0.1:9096/racecast` and the key; `ctx.url("ctc")`
+and `ctx.url("discord")` (the stand-in on 8790) replace `league`, and the password and key are
+run secrets. `ctc-sim.sh down` follows the run and keeps the data. `[ctc] teams` (two teams,
+6-12 PSN IDs each) is the run's only name table: it becomes `event.entries`
+(`{"entry": "<short> <n>", "driver": <PSN ID>}`), and `cars` or `entries` beside it are refused.
+`tools/event-sim/ctc/probe.toml` loads a reference CTC does not know and expects
+"unknown reference".
+
 ## League widgets browser run (`tools/e2e-league-widgets.py`, #1255)
 
 Playwright Python, CI `visual` job. A synthetic profile loads the simulated league event;

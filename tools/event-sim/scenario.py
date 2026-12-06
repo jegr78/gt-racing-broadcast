@@ -37,7 +37,11 @@ STEP_KEYS = {"id", "at", "role", "do", "args", "expect", "soft", "timeout", "wai
 PROGRAM_VIEW = "program"           # OBS's own recording, a view in every run
 FOCUS_SIZES = (1, 2, 4)            # four views are the quarters of a driver swap
 CARD_KEYS = {"title", "subtitle"}
-TOP_KEYS = {"name", "description", "max_minutes", "wait", "event", "sheet", "tolerances", "step", "intro", "outro"}
+TOP_KEYS = {"name", "description", "max_minutes", "wait", "event", "sheet", "tolerances", "step", "intro", "outro",
+            "ctc"}
+CTC_KEYS = {"catalog", "teams"}
+CTC_TEAM_KEYS = {"name", "short", "drivers"}
+CTC_DRIVERS = (6, 12)              # a CTC lineup holds 6 to 12 drivers
 EVENT_KEYS = {"stints", "stint_laps", "track", "track_length_m", "cars", "classes", "parts", "qualifying_part",
               "seed", "commentators", "probe", "replay"}
 COMMENTATOR_KEYS = {"name", "channel", "stint", "scheduled"}
@@ -140,6 +144,7 @@ class Scenario:
     path: str = ""
     intro: dict = None                 # the film's opening and closing title cards
     outro: dict = None
+    ctc: dict = None                   # the CTC simulation instance as league service, None without it
 
     @property
     def run_seconds(self):
@@ -195,6 +200,53 @@ def _event(event):
         stack.event_track(event)
     except ValueError as exc:
         raise ScenarioError(str(exc)) from None
+
+
+def _ctc(raw, event):
+    """`[ctc]`: two teams whose PSN IDs are the run's only driver names. -> (table, entries)."""
+    if raw is None:
+        return None, None
+    if not isinstance(raw, dict):
+        raise ScenarioError("ctc must be a table")
+    unknown = set(raw) - CTC_KEYS
+    if unknown:
+        raise ScenarioError(f"ctc: unknown key(s) {', '.join(sorted(unknown))} (known: {', '.join(sorted(CTC_KEYS))})")
+    for key in ("cars", "entries"):
+        if key in event:
+            raise ScenarioError(f"event.{key} beside [ctc]: the roster comes from ctc.teams")
+    catalog = raw.get("catalog", "~/.ctc-sim/catalog-seed.zip")
+    if not isinstance(catalog, str) or not catalog.strip():
+        raise ScenarioError("ctc.catalog is the path of the catalog seed archive")
+    teams = raw.get("teams")
+    if not isinstance(teams, list) or len(teams) != 2:
+        raise ScenarioError("ctc.teams holds exactly two teams")
+    entries, seen = [], set()
+    for i, team in enumerate(teams):
+        where = f"ctc.teams[{i}]"
+        if not isinstance(team, dict):
+            raise ScenarioError(f"{where} must be a table")
+        if set(team) - CTC_TEAM_KEYS:
+            raise ScenarioError(f"{where}: unknown key(s) {', '.join(sorted(set(team) - CTC_TEAM_KEYS))}")
+        for key in ("name", "short"):
+            if not isinstance(team.get(key), str) or not team[key].strip():
+                raise ScenarioError(f"{where}.{key} must be a non-empty string")
+        drivers = team.get("drivers")
+        if not (isinstance(drivers, list) and CTC_DRIVERS[0] <= len(drivers) <= CTC_DRIVERS[1]
+                and all(isinstance(d, str) and d.strip() for d in drivers)):
+            raise ScenarioError(f"{where}.drivers lists {CTC_DRIVERS[0]}-{CTC_DRIVERS[1]} PSN IDs")
+        for n, driver in enumerate(drivers, 1):
+            if driver in seen:
+                raise ScenarioError(f"{where}: driver {driver!r} appears twice")
+            seen.add(driver)
+            entries.append({"entry": f"{team['short']} {n}", "driver": driver})
+    if len(entries) > stack_max_cars():
+        raise ScenarioError(f"ctc.teams hold {len(entries)} drivers, more than {stack_max_cars()} cars")
+    return {"catalog": catalog, "teams": [dict(t, drivers=list(t["drivers"])) for t in teams]}, entries
+
+
+def stack_max_cars():
+    import drive  # the simulated field's limit; importing it starts nothing
+    return drive.MAX_CARS
 
 
 def _scenario_path(value, path, where):
@@ -455,6 +507,9 @@ def from_dict(data, registry, name="scenario", path="", roots=expect.ROOTS):
         raise ScenarioError("event must be a table")
     _event(event)
     event = dict(event)
+    ctc, entries = _ctc(data.get("ctc"), event)
+    if entries is not None:
+        event["entries"] = entries
     max_minutes = data.get("max_minutes", DEFAULT_MAX_MINUTES)
     if type(max_minutes) is not int or not 1 <= max_minutes <= MAX_MAX_MINUTES:
         raise ScenarioError(f"max_minutes must be a whole number 1-{MAX_MAX_MINUTES}, not {max_minutes!r}")
@@ -494,7 +549,7 @@ def from_dict(data, registry, name="scenario", path="", roots=expect.ROOTS):
         raise ScenarioError("tolerances.state_s must be a non-negative number")
     return Scenario(name, str(data.get("description") or ""), max_minutes, event,
                     comms, tabs, {"state_s": float(slow)},
-                    steps, path, _card(data, "intro", ""), _card(data, "outro", ""))
+                    steps, path, _card(data, "intro", ""), _card(data, "outro", ""), ctc)
 
 
 def load(path, registry):
