@@ -43,7 +43,14 @@ CTC_KEYS = {"catalog", "teams"}
 CTC_TEAM_KEYS = {"name", "short", "drivers"}
 CTC_DRIVERS = (6, 12)              # a CTC lineup holds 6 to 12 drivers
 EVENT_KEYS = {"stints", "stint_laps", "track", "track_length_m", "cars", "classes", "parts", "qualifying_part",
-              "seed", "commentators", "probe", "replay"}
+              "seed", "commentators", "probe", "replay", "profile", "entries"}
+ENTRY_KEYS = {"entry", "driver"}
+# Steps a solo relay cannot serve: it has no A/B feeds, no Schedule and one lobby.
+SOLO_REFUSED = {("director", "next"), ("director", "approve_link"), ("commentator", "submit_link"),
+                ("race_control", "restart_stint"), ("race_control", "stint_laps"),
+                ("race_control", "early_change"), ("race_control", "early_keep"),
+                ("drivers", "next_lobby"), ("drivers", "leave_early"), ("drivers", "change"),
+                ("drivers", "register_stint")}
 COMMENTATOR_KEYS = {"name", "channel", "stint", "scheduled"}
 
 
@@ -194,12 +201,48 @@ def _event(event):
         raise ScenarioError(f"event.replay is the path of a .gt7rec recording, not {event['replay']!r}")
     if not isinstance(event.get("qualifying_part", False), bool):
         raise ScenarioError(f"event.qualifying_part is true or false, not {event['qualifying_part']!r}")
+    if "entries" in event:
+        _entries(event)
     try:
+        if stack.PROFILES[stack.event_profile(event)].solo and stints != 1:
+            raise ScenarioError(f"a solo event has one stint, not event.stints {stints}")
         stack.event_classes(event, stack.event_roster(event))
         stack.event_parts(event)
         stack.event_track(event)
     except ValueError as exc:
         raise ScenarioError(str(exc)) from None
+
+
+def _entries(event):
+    """`[[event.entries]]`: one {entry, driver} per car, 1 to MAX_CARS, every entry once."""
+    import drive  # the simulated field's limit; importing it starts nothing
+    entries = event["entries"]
+    if "cars" in event:
+        raise ScenarioError("event.entries and event.cars both name the roster: keep one")
+    if not (isinstance(entries, list) and 1 <= len(entries) <= drive.MAX_CARS):
+        raise ScenarioError(f"event.entries lists 1-{drive.MAX_CARS} cars, not {entries!r}"[:200])
+    seen = set()
+    for i, e in enumerate(entries):
+        if not (isinstance(e, dict) and set(e) == ENTRY_KEYS
+                and all(isinstance(e[k], str) and e[k].strip() for k in ENTRY_KEYS)):
+            raise ScenarioError(f"event.entries[{i}] is {{entry, driver}} with non-empty strings, not {e!r}")
+        if e["entry"] in seen:
+            raise ScenarioError(f"event.entries[{i}]: entry {e['entry']!r} appears twice")
+        seen.add(e["entry"])
+
+
+def _solo_steps(event, steps):
+    if not stack_profile(event).solo:
+        return
+    for step in steps:
+        if (role_kind(step.role), step.do) in SOLO_REFUSED:
+            raise ScenarioError(f"{step.label}: {step.role}.{step.do} needs A/B feeds or stints, "
+                                "which a solo profile has none of")
+
+
+def stack_profile(event):
+    import stack  # its profile table; importing it starts nothing
+    return stack.PROFILES[stack.event_profile(event)]
 
 
 def _ctc(raw, event):
@@ -538,6 +581,7 @@ def from_dict(data, registry, name="scenario", path="", roots=expect.ROOTS):
                                     "earlier step")
         ids[step.id] = i
         steps.append(step)
+    _solo_steps(event, steps)
     _check_focus(steps, registry)
     _resolve_paths(event, steps, registry, path)
     _check_stint_labels(steps, registry, event, comms, tabs)

@@ -1,0 +1,233 @@
+# Sprint: one solo commentary event of twelve one-driver cars in one GT7 room. The director
+# switches to qualifying mode, the cars drive flying laps, then GT7 moves the room to its race
+# session with the cars on the qualifying grid and the director switches back to race mode.
+# Race Control starts a ten-lap race with two pit stops and a held three-second gap, then the
+# chequered flag.
+description = "Solo event: qualifying mode, flying laps, the race session on the qualifying grid, pits, a held gap, finish."
+max_minutes = 15
+
+[event]
+profile = "solo-commentary"
+stints = 1
+track = "6e378b"
+track_length_m = 1200
+seed = 7
+
+[[event.entries]]
+entry = "ALF 1"
+driver = "Test_Alpha_1"
+
+[[event.entries]]
+entry = "ALF 2"
+driver = "Test_Alpha_2"
+
+[[event.entries]]
+entry = "ALF 3"
+driver = "Test_Alpha_3"
+
+[[event.entries]]
+entry = "ALF 4"
+driver = "Test_Alpha_4"
+
+[[event.entries]]
+entry = "ALF 5"
+driver = "Test_Alpha_5"
+
+[[event.entries]]
+entry = "ALF 6"
+driver = "Test_Alpha_6"
+
+[[event.entries]]
+entry = "BRV 1"
+driver = "Test_Bravo_1"
+
+[[event.entries]]
+entry = "BRV 2"
+driver = "Test_Bravo_2"
+
+[[event.entries]]
+entry = "BRV 3"
+driver = "Test_Bravo_3"
+
+[[event.entries]]
+entry = "BRV 4"
+driver = "Test_Bravo_4"
+
+[[event.entries]]
+entry = "BRV 5"
+driver = "Test_Bravo_5"
+
+[[event.entries]]
+entry = "BRV 6"
+driver = "Test_Bravo_6"
+
+[[step]]
+id = "relay_up"
+role = "api"
+do = "get"
+args = { path = "/status" }
+expect = ["relay.up", "relay.status.solo"]
+chapter = "Qualifying"
+
+[[step]]
+id = "track"
+at = "after:relay_up"
+role = "producer"
+do = "pick_track"
+
+[[step]]
+id = "race_settings"
+at = "after:track"
+role = "producer"
+do = "race_settings"
+args = { formation = false, finish_mode = "laps", laps = 10 }
+expect = ["race.settings.lap_count == 10"]
+
+[[step]]
+id = "start_event"
+at = "after:race_settings"
+role = "producer"
+do = "start_event"
+expect = ["relay.up"]
+
+[[step]]
+id = "quali_mode"
+at = "after:start_event"
+role = "director"
+do = "mode"
+args = { mode = "qualifying" }
+expect = ["relay.status.qualifying.active"]
+timeout = "20s"
+caption = "The director switches the solo event to qualifying mode before the cars leave the pits"
+
+[[step]]
+id = "register"
+at = "after:quali_mode"
+role = "drivers"
+do = "register"
+args = { stints = 1, start = "flying" }
+expect = ["result('register').registered == 12"]
+
+[[step]]
+id = "approve"
+at = "after:register"
+role = "race_control"
+do = "approve_drivers"
+expect = ["result('approve').approved == 12"]
+timeout = "30s"
+
+[[step]]
+id = "flying_laps"
+at = "after:approve"
+role = "drivers"
+do = "start"
+
+[[step]]
+id = "quali_session"
+at = "after:flying_laps"
+role = "director"
+do = "hold"
+args = { seconds = 90 }
+caption = "Twelve cars drive flying laps"
+
+[[step]]
+id = "quali_times"
+at = "after:quali_session"
+role = "api"
+do = "get"
+args = { path = "/drivers/race" }
+expect = ["len(race.qualifying) == 12", "None not in pluck(race.qualifying, 'best_ms')"]
+timeout = "60s"
+
+[[step]]
+id = "race_session"
+at = "after:quali_times"
+role = "drivers"
+do = "race_session"
+args = { order = "qualifying" }
+chapter = "The race"
+caption = "GT7 moves the room to its race session: the cars stand on the grid in qualifying order"
+
+[[step]]
+id = "race_mode"
+at = "after:race_session"
+role = "director"
+do = "mode"
+args = { mode = "race" }
+expect = ["not relay.status.qualifying.active", "race.state == 'waiting'",
+          "race.grid.source == 'qualifying'", "race.grid.order == result('race_session').order"]
+timeout = "20s"
+
+[[step]]
+id = "race_start"
+at = "after:race_mode"
+role = "race_control"
+do = "race_start"
+expect = ["race.start_armed", "race.grid.source == 'qualifying'"]
+timeout = "15s"
+caption = "Race Control checks the Starting grid and presses Race start"
+
+[[step]]
+id = "green"
+at = "after:race_start"
+role = "drivers"
+do = "start"
+
+[[step]]
+id = "hold_gap"
+at = "lap:leader=2"
+role = "drivers"
+do = "hold_gap"
+args = { entry = "ALF 3", behind = "BRV 2", seconds = 3.0 }
+caption = "ALF 3 runs three seconds behind BRV 2"
+
+[[step]]
+id = "pit1"
+at = "lap:leader=3"
+role = "drivers"
+do = "pit"
+args = { entry = "ALF 1", seconds = 8 }
+chapter = "Pit stops"
+
+[[step]]
+id = "compound1"
+at = "after:pit1"
+role = "race_control"
+do = "compound"
+args = { entry = "ALF 1", code = "RM" }
+expect = ["race.compounds['ALF 1'].code == 'RM'"]
+timeout = "15s"
+
+[[step]]
+id = "pit2"
+at = "lap:leader=4"
+role = "drivers"
+do = "pit"
+args = { entry = "BRV 4", seconds = 8 }
+
+[[step]]
+id = "compound2"
+at = "after:pit2"
+role = "race_control"
+do = "compound"
+args = { entry = "BRV 4", code = "RM" }
+expect = ["race.compounds['BRV 4'].code == 'RM'"]
+timeout = "15s"
+
+[[step]]
+id = "chequer"
+at = "state:finishing"
+role = "drivers"
+do = "chequer"
+chapter = "The finish"
+
+[[step]]
+id = "finished"
+at = "state:finished"
+role = "api"
+do = "get"
+args = { path = "/drivers/race" }
+expect = ["row(race.entries, 'entry', 'ALF 3').gap_s > row(race.entries, 'entry', 'BRV 2').gap_s",
+          "row(race.entries, 'entry', 'ALF 3').gap_s - row(race.entries, 'entry', 'BRV 2').gap_s < 5"]
+timeout = "10s"
+caption = "ALF 3 finishes behind BRV 2, inside five seconds"

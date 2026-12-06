@@ -904,10 +904,10 @@ def _mac(home, running=False, ditto=None):
 
 def t_a_real_obs_stack_needs_a_record_dir_and_the_program_file_lands_on_the_timeline():
     import stack
-    st = stack.Stack(SimpleNamespace(), _tmp(), record=True, obs="real", record_dir="/rec", evidence_dir="/out/logs")
+    st = stack.Stack(SimpleNamespace(event={}), _tmp(), record=True, obs="real", record_dir="/rec", evidence_dir="/out/logs")
     assert st.evidence_dir == "/out/logs", "the real OBS's evidence goes to the run's logs"
     try:
-        stack.Stack(SimpleNamespace(), _tmp(), obs="real")
+        stack.Stack(SimpleNamespace(event={}), _tmp(), obs="real")
     except ValueError as exc:
         assert "--record" in str(exc), exc
     else:
@@ -939,7 +939,7 @@ def t_the_rtmp_sink_listens_on_loopback_again_after_every_part():
 def t_the_sink_stops_after_the_obs_that_streams_to_it():
     import stack
     order = []
-    st = stack.Stack(SimpleNamespace(), _tmp(), record=True, obs="real", record_dir=_tmp())
+    st = stack.Stack(SimpleNamespace(event={}), _tmp(), record=True, obs="real", record_dir=_tmp())
     st.obs = SimpleNamespace(stop=lambda: order.append("obs") or ["OBS note"])
     st.rtmp = SimpleNamespace(stop=lambda: order.append("sink") or "", name="rtmp-sink", log_path="x")
     problems = st.stop()

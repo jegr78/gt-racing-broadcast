@@ -30,6 +30,7 @@ on:
           - probe-stage2
           - sender
           - obs-check
+          - sprint
       profile:
         description: "Time budget: quick = 30 min, full = 120 min (the full scenario always gets 120)"
         type: choice

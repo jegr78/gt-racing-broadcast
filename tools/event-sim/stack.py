@@ -6,6 +6,7 @@ temporary app home, so the relay.mode stamp, the auto-provisioned console secret
 every runtime file stay out of the checkout. Each child runs under
 `tools/e2e_child.py`, which stops its process tree when this process closes the pipe
 or dies. Every port is a free loopback port; 8088, 8089 and 53001-53003 are never used."""
+import collections
 import http.client
 import json
 import os
@@ -87,13 +88,13 @@ def port_env(feeds, control, ui):
             "RACECAST_SIM_FEED_PORTS": ",".join(str(p) for p in feeds)}
 
 
-def stamp_relay(home, pid):
+def stamp_relay(home, pid, profile=PROFILE):
     """Write the PID file, the profile and mode stamps and the start marker `relay start`
     would, so the Control Center in this app home sees the relay that `relay run` started."""
     runtime = os.path.join(home, "runtime")
     os.makedirs(runtime, exist_ok=True)
     marker = simulation.process_started(pid)
-    stamps = [("relay.pid", str(pid)), ("relay.profile", PROFILE), ("relay.mode", "simulation")]
+    stamps = [("relay.pid", str(pid)), ("relay.profile", profile), ("relay.mode", "simulation")]
     for name, text in stamps + ([("relay.started", marker)] if marker else []):
         with open(os.path.join(runtime, name), "w", encoding="utf-8") as fh:
             fh.write(text)
@@ -283,22 +284,39 @@ def child_env(base, extra):
 
 SRC = os.path.join(ROOT, "src")
 PROFILE_DIR = os.path.join(ROOT, "profiles", PROFILE)
+Profile = collections.namedtuple("Profile", "directory collection solo")
+PROFILES = {
+    PROFILE: Profile(PROFILE_DIR, COLLECTION, False),
+    "solo-commentary": Profile(os.path.join(ROOT, "profiles", "solo-commentary"),
+                               os.path.join(ROOT, "src", "obs", "GT_Racing_Solo_Commentary.json"), True),
+}
+
+
+def event_profile(event):
+    """`[event] profile`: the committed profile the run's app home copies, demo by default."""
+    name = event.get("profile", PROFILE)
+    if name not in PROFILES:
+        raise ValueError(f"event.profile is one of {', '.join(PROFILES)}, not {name!r}")
+    return name
 HOST_RUNTIME = os.path.join(ROOT, "runtime")     # its gt7/signatures.json is downloaded, never committed
 SIM_HUD_SLOTS = {"chat": {"left": 1620, "top": 860, "width": 290, "height": 220}}   # off the timing tower
 
 
-def make_home(home, src=SRC, profile=PROFILE_DIR, track=None, host=None):
-    """A throwaway app home: src/, profiles/demo, an empty YouTube cookie jar, one
+def make_home(home, src=SRC, profile=None, track=None, host=None, name=PROFILE):
+    """A throwaway app home: src/, profiles/<name>, an empty YouTube cookie jar, one
     placeholder graphic and, for `track` (id, length), that layout's line: the `host`
     runtime's downloaded one when it fits (`drive.write_track_data`), else a simulated lap."""
     shutil.copytree(src, os.path.join(home, "src"), ignore=shutil.ignore_patterns("__pycache__"))
-    shutil.copytree(profile, os.path.join(home, "profiles", PROFILE))
-    place_hud_slots(os.path.join(home, "profiles", PROFILE, "overlay"), os.path.join(src, "obs", "hud.html"))
+    shutil.copytree(profile or PROFILES[name].directory, os.path.join(home, "profiles", name))
+    if name != PROFILE:
+        with open(os.path.join(home, "profiles", name, "profile.env"), "a", encoding="utf-8") as fh:
+            fh.write("\nSIMULATION=1\n")   # the relay's simulation mode takes demo or a profile marked so
+    place_hud_slots(os.path.join(home, "profiles", name, "overlay"), os.path.join(src, "obs", "hud.html"))
     runtime = os.path.join(home, "runtime")
     os.makedirs(runtime, exist_ok=True)
     with open(os.path.join(runtime, "yt-cookies.txt"), "w", encoding="utf-8") as fh:
         fh.write("# Netscape HTTP Cookie File\n")
-    graphics = os.path.join(runtime, PROFILE, "graphics")
+    graphics = os.path.join(runtime, name, "graphics")
     os.makedirs(graphics, exist_ok=True)
     with open(os.path.join(graphics, "sim-placeholder.png"), "wb") as fh:
         fh.write(placeholder_png())
@@ -337,23 +355,23 @@ def profile_value(key, profile=PROFILE_DIR):
     return ""
 
 
-def media_dir(home):
-    return os.path.join(home, "runtime", PROFILE, "media")
+def media_dir(home, profile=PROFILE):
+    return os.path.join(home, "runtime", profile, "media")
 
 
-def prepare_record(home, stub_dir, channels, render=record.render_pngs, make=record.make_clips):
+def prepare_record(home, stub_dir, channels, render=record.render_pngs, make=record.make_clips, profile=PROFILE):
     """A record run's pictures: the card look's images for `channels` in the stub dir, the
     collection's graphics as demo stand-ins in the app home's graphics dir and the intro,
     trailer and outro clips in its media dir, every image rendered in one browser session."""
     titles = os.path.join(home, "runtime", "record-titles")
-    league = profile_value("NAME") or PROFILE
+    league = profile_value("NAME", PROFILES[profile].directory) or profile
     images, jobs = record.clip_jobs(titles, league)
-    with open(COLLECTION, encoding="utf-8") as fh:
+    with open(PROFILES[profile].collection, encoding="utf-8") as fh:
         labels = record.collection_graphics(json.load(fh))
-    graphics = record.graphic_jobs(os.path.join(home, "runtime", PROFILE, "graphics"), labels, league)
+    graphics = record.graphic_jobs(os.path.join(home, "runtime", profile, "graphics"), labels, league)
     try:
         render(record.card_jobs(stub_dir, channels) + graphics + jobs)
-        return make(media_dir(home), images)
+        return make(media_dir(home, profile), images)
     finally:
         shutil.rmtree(titles, ignore_errors=True)
 
@@ -453,6 +471,7 @@ class Stack:
         if obs == "real" and not record_dir:
             raise ValueError("a real OBS records into the record dir: --obs real needs --record")
         self.scn = scn
+        self.profile = event_profile(scn.event)
         self.ctc = ctc                   # a ctc.CtcSession: CTC is the league service, no simulated one
         self.record = record             # a record run: the card look and the generated clips
         self.obs_kind, self.record_dir = obs, record_dir
@@ -472,7 +491,7 @@ class Stack:
         os.makedirs(self.work, exist_ok=True)
         os.chmod(self.work, 0o700)
         track = event_track(self.scn.event)
-        racecast = make_home(os.path.join(self.work, "app"), track=track, host=HOST_RUNTIME)
+        racecast = make_home(os.path.join(self.work, "app"), track=track, host=HOST_RUNTIME, name=self.profile)
         if track:
             self.track_trace = drive.home_trace(os.path.join(self.work, "app", "runtime"), track[0])
             self.track_line = drive.line_note(os.path.join(self.work, "app", "runtime"), track[0])
@@ -498,12 +517,14 @@ class Stack:
         for name in broadcast_channels(tabs):
             self.stub.channel(name)
         if self.record:
-            prepare_record(os.path.dirname(os.path.dirname(racecast)), self.stub.directory, self.scn.commentators)
-        collection = run_collection((feed_a, feed_b, pov), http_port)
+            prepare_record(os.path.dirname(os.path.dirname(racecast)), self.stub.directory, self.scn.commentators,
+                           profile=self.profile)
+        collection = run_collection((feed_a, feed_b, pov), http_port, PROFILES[self.profile].collection)
         grabber = obs_grab.FeedGrabber(ports=(feed_a, feed_b, pov), interval=2.0)
         if self.obs_kind == "real":
             home = os.path.dirname(os.path.dirname(racecast))
-            localized = obs_real.localize(collection, home, profile_value("OBS_COLLECTION"), PROFILE_DIR)
+            pdir = PROFILES[self.profile].directory
+            localized = obs_real.localize(collection, home, profile_value("OBS_COLLECTION", pdir), pdir)
             self.rtmp = self._sink(port())
             # Started once the relay answers (below): its env goes to the relay now.
             self.obs = obs_real.RealObs(self.work, self.record_dir, localized, grabber=grabber,
@@ -519,7 +540,7 @@ class Stack:
         if self.ctc is not None:
             fakes.update(ctc_env(self.ctc))
         env = child_env(os.environ, {**fakes, **port_env((feed_a, feed_b, pov), http_port, ui_port),
-                                     "RACECAST_PROFILE": PROFILE,
+                                     "RACECAST_PROFILE": self.profile,
                                      **STACK_ENV,
                                      "RACECAST_CONSOLE_SECRET": self.secret,
                                      **({"RACECAST_TELEMETRY_PROBE": "1"} if self.scn.event.get("probe") else {}),
@@ -539,7 +560,7 @@ class Stack:
         holders = ports.pids_on_port(http_port)
         if len(holders) != 1:
             raise RuntimeError(f"expected one relay on port {http_port}, found PIDs {holders}")
-        stamp_relay(home, holders[0])
+        stamp_relay(home, holders[0], self.profile)
         if self.obs_kind == "real":
             self.obs.start()
         ui = self._child("ui", [self.python, racecast, "--simulation", "ui", "--no-browser"], env, home)
@@ -574,7 +595,7 @@ class Stack:
     def event_link(self, kind):
         """The id of the event's driver invite ("invite") or public timing link ("timing"),
         which Start event creates in the app home; None before that."""
-        path = os.path.join(self.work, "app", "runtime", PROFILE, EVENT_FILES[kind])
+        path = os.path.join(self.work, "app", "runtime", self.profile, EVENT_FILES[kind])
         try:
             with open(path, encoding="utf-8") as fh:
                 data = json.load(fh)
@@ -592,7 +613,7 @@ class Stack:
     def log_files(self):
         """(name, path) of every service log: the captured output and the relay's own logs."""
         out = [(c.name, c.log_path) for c in self.children + ([self.rtmp] if self.rtmp else [])]
-        logs = os.path.join(self.work, "app", "runtime", PROFILE, "logs")
+        logs = os.path.join(self.work, "app", "runtime", self.profile, "logs")
         if os.path.isdir(logs):
             out += [("relay-" + n[:-4], os.path.join(logs, n)) for n in sorted(os.listdir(logs))
                     if n.endswith(".log")]

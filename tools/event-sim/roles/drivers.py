@@ -51,6 +51,13 @@ class DriversRole(Role):
             raise StepError(f"no car {value!r} (the grid: {', '.join(c.entry for c in cars)})")
         return value
 
+    def _name(self, entry, stint):
+        """The driver of `entry`: its `[[event.entries]]` driver, else the simulated name of the stint."""
+        for e in self.ctx.event.get("entries") or ():
+            if e["entry"] == entry:
+                return e["driver"]
+        return drive.driver_name(entry, stint)
+
     def _do(self, act, what="act"):
         """One instruction to the field, between two of the runner's ticks."""
         try:
@@ -101,7 +108,7 @@ class DriversRole(Role):
                                 seed=int(event.get("seed", 7)), positions=bool(args.get("positions")),
                                 start=start)
             for k, entry in enumerate(entries):
-                field.add(entry, [drive.driver_name(entry, s) for s in range(stints)])
+                field.add(entry, [self._name(entry, s) for s in range(stints)])
                 for s in range(stints):
                     segment = segments[s] if s < len(segments) else None
                     if (entry, s) in skip:
@@ -111,7 +118,7 @@ class DriversRole(Role):
                         self.later[(entry, s)] = (k, segment)
                         continue
                     field.set_code(entry, s, self.client.register(
-                        invite, entry, drive.driver_name(entry, s), segment, drive.device_address(k, s)))
+                        invite, entry, self._name(entry, s), segment, drive.device_address(k, s)))
                     self.registered += 1
         except (drive.DriveError, ValueError, OSError, http.client.HTTPException) as exc:
             made, self.registered = self.registered, 0
@@ -134,7 +141,7 @@ class DriversRole(Role):
         made = 0
         try:
             for (entry, s), (k, segment) in seats:
-                code = self.client.register(self.ctx.event_link("invite"), entry, drive.driver_name(entry, s), segment,
+                code = self.client.register(self.ctx.event_link("invite"), entry, self._name(entry, s), segment,
                                             drive.device_address(k, s))
                 self._do(lambda e=entry, s=s, c=code: field.set_code(e, s, c), "register")
                 del self.later[(entry, s)]
@@ -254,6 +261,40 @@ class DriversRole(Role):
             raise StepError("end_session order is 'race', 'grid' or a list of entries")
         self._do(lambda: self._field().end_session(entries), "end the session")
         return {"order": entries or [c.entry for c in self._field().cars]}
+
+    def act_race_session(self, args):
+        """GT7 moves the room from qualifying to its race session: every car stands on lap 0
+        on a new grid in `order`, 'qualifying' (the relay's qualifying ranking, which GT7 keeps
+        as its own result; the relay must still be in qualifying mode, else the moving cars
+        would start its race) or a list of entries, and waits for `start`, which is standing."""
+        order = args.get("order", "qualifying")
+        if order == "qualifying":
+            try:
+                status, data = probes.http_json(self.ctx.url("relay"), "/drivers/race")
+            except (OSError, http.client.HTTPException) as exc:
+                raise StepError(f"the qualifying ranking: {exc}") from None
+            data = data if status == 200 and isinstance(data, dict) else {}
+            if data.get("mode") != "qualifying":
+                raise StepError(f"the relay is not in qualifying mode (HTTP {status}): switch race mode after this")
+            known = {c.entry for c in self._field().cars}
+            rows = sorted(data.get("qualifying") or (), key=lambda r: r.get("pos") or 0)
+            timed = [r["entry"] for r in rows if r.get("best_ms") and r.get("entry") in known]
+            entries = timed + [c.entry for c in self._field().cars if c.entry not in timed]
+        elif isinstance(order, list):
+            entries = [self._entry(e) for e in order]
+        else:
+            raise StepError("race_session order is 'qualifying' or a list of entries")
+        self._do(lambda: self._field().race_session(entries), "the race session")
+        return {"order": [c.entry for c in self._field().cars]}
+
+    def act_hold_gap(self, args):
+        """From now until the flag `entry` keeps `seconds` behind `behind` and never passes it."""
+        seconds = args.get("seconds")
+        if type(seconds) not in (int, float):
+            raise StepError(f"hold_gap: seconds is a number, not {seconds!r}")
+        entry, behind = self._entry(args.get("entry")), self._entry(args.get("behind"))
+        self._do(lambda: self._field().hold_gap(entry, behind, seconds), "hold the gap")
+        return {"entry": entry, "behind": behind, "seconds": float(seconds)}
 
     def act_crash(self, args):
         """The GT7 lobby crashes: every sending car goes quiet at once."""
