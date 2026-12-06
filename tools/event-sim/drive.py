@@ -52,6 +52,8 @@ TYRE_CHANGE_S = 4.5         # the change stop's tyres, from the old car's stop (
 REFUEL_LPS = 3.0            # then refuelling until the next car leaves
 DEFAULT_TRACK_M = 1200.0
 STARTS = ("standing", "flying")
+FINISH_TAIL_S = 3.0            # a car runs on past the line after its flag, sending, as GT7 does
+HOLD_GAIN = 0.5                # 1/s: how fast a held car closes on its wanted gap
 
 TEAMS = ("Apex Works #11", "Blue Harbor Racing #22", "Cedar Motorsport #33", "Delta Sim Team #44",
          "Echo Racing #55", "Falcon Engineering #66", "Granite GP #77", "Harbor Lights #88",
@@ -272,7 +274,7 @@ class Car:
         self.left_at = None
         self.rejoined = False        # joined a new session in this lobby: its lap no longer counts the lobby's
         self.flagged = False         # crossed the line after the chequered flag
-        self.flag_sent = False       # ... and that crossing went out: the sender stops
+        self.flag_sent_at = None     # ... and when that crossing went out: FINISH_TAIL_S later the sender stops
         self.next = None             # the next lobby's car while this one still races
         self.owner = None            # on a next car: the old lobby's car it takes over from
         self.fill = None             # on a next car: the litres it refuels to at the change
@@ -280,6 +282,7 @@ class Car:
         self.session = 0             # the GT7 lobby it drives in; 0x84 ranks each lobby on its own
         self.muted = False           # its sender stopped while the car drives on in the lobby
         self.early = False           # on a next car: it leaves its box without waiting for the go signal
+        self.hold = None             # (entry, seconds): it keeps that far behind that car until the flag
 
     @property
     def sender(self):
@@ -364,6 +367,32 @@ class Field:
                 if self.flying:
                     c.v = c.pace
                     c.sender.lap_1_valid = True
+
+    def race_session(self, entries=None):
+        """GT7 moves the room from qualifying to its race session: every running car stands on
+        a new grid in `entries` order (the others behind, in their order), on lap 0 with its
+        driver and cleared lap times, and waits for `start`, which is standing."""
+        order = self._pick(entries)
+        order += [c for c in self.cars if c not in order]
+        running = [c for c in order if c.mode not in ("dropped", "off")]
+        base = (max((math.floor(c.odo / self.line.length) for c in running), default=0) + 2) * self.line.length
+        self.flying, self.chequered, self._finish_order = False, False, []
+        self.released_at, self._release, self.box_lead, self.boxed = None, False, None, 0
+        for i, c in enumerate(running):
+            c.requests, c.pit, c.rejoined, c.extra, c.hold = [], None, False, None, None
+            c.lap, c.session = 0, c.session + 1
+            c.sender.new_session()
+            c.odo, c.lat, c.v, c.mode = base - 15.0 - self.gap_m * i, 0.0, 0.0, "grid"
+        self.cars = order
+
+    def hold_gap(self, entry, behind, seconds):
+        """From now until the flag `entry` keeps `seconds` behind `behind` and never passes it."""
+        if entry == behind:
+            raise DriveError("a car cannot hold a gap to itself")
+        if not 0 < float(seconds) <= 60:
+            raise DriveError(f"a held gap is 0-60 s, not {seconds!r}")
+        self.car(behind)
+        self.car(entry).hold = (behind, float(seconds))
 
     def pit(self, entry, seconds=10.0):
         """The car stops at its box the next time it reaches the pit entry."""
@@ -547,15 +576,23 @@ class Field:
                    "start_odo": car.odo - PIT_IN_M, "stood": None}
 
     def chequer(self, done=()):
-        """The chequered flag is out: the cars in `done` have finished and stop sending,
-        every other car stops once it next crosses the line."""
+        """The chequered flag is out: the cars in `done` have finished and stop sending, and
+        so has every car that crossed the line after the first of them took the flag, as in
+        GT7; every other car stops once it next crosses the line."""
         self.chequered = True
         for c in self.cars:
-            c.next, c.stay = None, False         # no team changes after the flag
+            c.next, c.stay, c.hold = None, False, None         # no team changes after the flag
         self.next_stint = None
-        for car in self._pick(list(done)):
+        finished = self._pick(list(done))
+        flags = [c.sender.line_t for c in finished if c.sender.line_t is not None]
+        after = sorted((c for c in self.cars if flags and c not in finished and not c.flagged
+                        and c.mode not in ("dropped", "off") and c.sender.line_t is not None
+                        and c.sender.line_t > min(flags)), key=lambda c: c.sender.line_t)
+        for car in finished + after:
             if car not in self._finish_order:
                 self._finish_order.append(car)
+        for car in after:                        # it runs out from its own crossing
+            car.flagged, car.flag_sent_at = True, car.sender.line_t
         self.stop(list(done))
 
     def stop(self, entries=None):
@@ -668,15 +705,26 @@ class Field:
             self.box_lead = None
         self._advance()
 
+    def _target_speed(self, car):
+        """The car's pace, or under `hold_gap` the speed that closes on its gap to the car ahead."""
+        if car.hold is None:
+            return car.pace
+        lead = self.car(car.hold[0])
+        if lead.mode != "drive":
+            return car.pace
+        want_m = car.hold[1] * max(lead.v, 1.0)
+        target = lead.v + (lead.odo - car.odo - want_m) * HOLD_GAIN
+        return max(0.3 * lead.v, min(1.25 * max(lead.v, car.pace), target))
+
     def _step(self, car, now, dt, post=True):
-        if car.flag_sent and car.mode != "off":
+        if car.flag_sent_at is not None and now - car.flag_sent_at >= FINISH_TAIL_S and car.mode != "off":
             car.mode, car.v, car.requests = "off", 0.0, []
         if car.mode in ("dropped", "off"):
             return
         length = self.line.length
         before, speed = car.odo, 0.0
         if car.mode == "drive":
-            car.v += max(-3.0, min(2.0, car.pace - car.v)) * dt * 2
+            car.v += max(-3.0, min(2.0, self._target_speed(car) - car.v)) * dt * 2
             speed = car.v
             car.odo += speed * dt
             car.lat = 0.0
@@ -742,7 +790,8 @@ class Field:
         place = self._places.get(id(car), (None, None))
         if not car.muted:
             self._post(car.sender, car.lap, speed, x, z, car.fuel, place)
-        car.flag_sent = car.flagged
+        if car.flagged and car.flag_sent_at is None:
+            car.flag_sent_at = now
         if car.extra is not None and car.mode == "stand":
             self._post(car.senders[car.extra], 0, 0.0, x, z, FUEL_CAP, place)
 

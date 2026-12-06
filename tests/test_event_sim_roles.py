@@ -375,7 +375,7 @@ def t_the_registry_has_every_party_and_its_actions():
             "viewer": {"open", "close", "hold", "read"},
             "driver": {"open", "close", "hold", "register"},
             "drivers": {"register", "register_stint", "start", "pit", "box", "lobby", "release", "drop", "mute", "rejoin", "stop",
-                        "chequer", "next_lobby", "leave_early", "change", "end_session", "crash", "restart_lobby"},
+                        "chequer", "next_lobby", "leave_early", "change", "end_session", "race_session", "hold_gap", "crash", "restart_lobby"},
             "probe": {"watch", "mark", "kit", "race_reset", "spectator", "stop_spectator", "check", "report"},
             "sender": {"ps5", "session", "start", "sink", "check", "keys", "stop"},
             "terminal": {"open", "close", "hold"}, "dashboard": {"open", "close", "hold", "view", "settings"}}
@@ -1089,6 +1089,7 @@ def t_next_needs_a_serving_feed_and_shows_the_new_stint():
     msg = fails(lambda: role.do("next", {}), "NEXT is not ready", "arm stint 2 first")
     assert "#nextBtn" not in page.clicks, f"NEXT is never pressed while it is not ready: {msg}"
     page.add("#nextBtn.ready")
+    page.add("#nextBtn")
 
     def go():
         page.respond("/next")
@@ -1982,6 +1983,16 @@ def t_drivers_register_each_stint_as_its_own_device_and_keep_the_codes():
     assert "code" not in json.dumps(role.page())
 
 
+def t_entries_name_each_car_and_its_driver():
+    teams = drive.roster(3)
+    names = ["Test_Alpha_1", "Test_Bravo_1", "Test_Alpha_2"]
+    role = drivers_role(event={"track": "6e378b", "track_length_m": 1200, "seed": 7,
+                               "entries": [{"entry": t, "driver": n} for t, n in zip(teams, names, strict=True)]})
+    role.do("register", {"stints": 1})
+    got = [(r[1], r[2]) for r in Relay.made[-1].registered]
+    assert got == list(zip(teams, names, strict=True)), f"each car registers its entry's driver: {got}"
+
+
 def t_drivers_take_a_standing_or_a_flying_start():
     role = drivers_role()
     role.do("register", {"start": "flying"})
@@ -2227,6 +2238,40 @@ def t_the_chequered_flag_stops_the_finished_cars_now_and_the_rest_at_the_line():
     assert out == {"finished": [teams[0]]}, out
     assert role.field.chequered and role.field.car(teams[0]).mode == "off", "the winner stops at once"
     assert role.field.car(teams[1]).mode != "off", "a car still on its last lap drives on to the line"
+
+
+def t_race_session_puts_the_cars_on_the_grid_of_the_relays_qualifying_ranking():
+    role = drivers_role()
+    role.do("register", {"stints": 1, "start": "flying"})
+    role.do("start", {})
+    teams = drive.roster(3)
+    race = {"mode": "qualifying", "qualifying": [
+        {"entry": teams[2], "pos": 1, "best_ms": 61000}, {"entry": teams[0], "pos": 2, "best_ms": 61500},
+        {"entry": "Gone #9", "pos": 3, "best_ms": 62000}, {"entry": teams[1], "pos": 4, "best_ms": None}]}
+    saved = drivers.probes.http_json
+    drivers.probes.http_json = lambda base, path: (200, race) if path == "/drivers/race" else (404, {})
+    try:
+        out = role.do("race_session", {"order": "qualifying"})
+        race["mode"] = None
+        fails(lambda: role.do("race_session", {"order": "qualifying"}), "not in qualifying mode")
+    finally:
+        drivers.probes.http_json = saved
+    assert out == {"order": [teams[2], teams[0], teams[1]]}, out
+    assert [c.entry for c in role.field.cars] == out["order"] and all(c.mode == "grid" for c in role.field.cars)
+    assert not role.field.flying, "GT7's race session starts standing"
+    assert role.do("race_session", {"order": [teams[0], teams[1], teams[2]]})["order"] == [teams[0], teams[1], teams[2]]
+    fails(lambda: role.do("race_session", {"order": "race"}), "'qualifying' or a list")
+
+
+def t_hold_gap_names_two_cars_and_a_gap():
+    role = drivers_role()
+    role.do("register", {"stints": 1})
+    teams = drive.roster(3)
+    out = role.do("hold_gap", {"entry": teams[2], "behind": teams[0], "seconds": 3.0})
+    assert out == {"entry": teams[2], "behind": teams[0], "seconds": 3.0}, out
+    assert role.field.car(teams[2]).hold == (teams[0], 3.0)
+    fails(lambda: role.do("hold_gap", {"entry": teams[2], "behind": teams[2], "seconds": 3}), "itself")
+    fails(lambda: role.do("hold_gap", {"entry": teams[2], "behind": teams[0], "seconds": "3"}), "seconds")
 
 
 def t_the_drivers_thread_sends_and_ends_with_the_role():

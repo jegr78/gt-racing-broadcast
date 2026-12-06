@@ -158,7 +158,8 @@ LIVE_REQUIRED = {"DIRECTOR": ("NEXT", "CUT", "FADE", "STINGER"),
 LINKS = ("#evt-invite-text", "#evt-timing-text", ".dd .mono.grow", "#runSec code")
 
 # Visible once the page works.
-READY = {"PRODUCER": "#evt-track", "DIRECTOR": "#nextBtn", "RACE_CONTROL": "#liveCol",
+# The solo panel hides the Next step, so it is ready once its live column shows.
+READY = {"PRODUCER": "#evt-track", "DIRECTOR": "body:not(.solo) #nextBtn, body.solo #liveCol", "RACE_CONTROL": "#liveCol",
          "COMMENTATOR": "#tally", "VIEWER": "#timing", "DRIVER": "#register",
          "DASHBOARD": "#status", "TERMINAL": "#screen"}
 

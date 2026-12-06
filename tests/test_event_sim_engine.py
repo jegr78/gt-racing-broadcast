@@ -197,6 +197,48 @@ def t_scenario_checks_the_event_keys_and_values_at_load():
     assert scn.event["parts"] == 2
 
 
+def t_a_solo_profile_is_checked_at_load_and_refuses_feed_steps():
+    go = [{"role": "rec", "do": "go"}]
+    for bad in ("solo-pov", "", 3):
+        _refused(go, "event.profile", event={"profile": bad})
+    _refused(go, "one stint", event={"profile": "solo-commentary", "stints": 2})
+    _refused([{"role": "director", "do": "next"}], "solo", event={"profile": "solo-commentary"})
+    _refused([{"role": "drivers", "do": "change"}], "solo", event={"profile": "solo-commentary"})
+    scn = _scn([{"role": "director", "do": "mode", "args": {"mode": "qualifying"}}],
+               event={"profile": "solo-commentary"})
+    assert stack.event_profile(scn.event) == "solo-commentary" and stack.event_profile({}) == "demo"
+
+
+def t_entries_are_checked_at_load():
+    go = [{"role": "rec", "do": "go"}]
+    one = {"entry": "ALF 1", "driver": "Test_Alpha_1"}
+    for bad in ([], [one, one], [{"entry": "ALF 1"}], [dict(one, colour="red")],
+                [{"entry": f"E{n}", "driver": f"D{n}"} for n in range(16)], "ALF 1"):
+        _refused(go, "event.entries", event={"entries": bad})
+    _refused(go, "event.entries", event={"entries": [one], "cars": 1})
+    scn = _scn(go, event={"entries": [one, {"entry": "BRV 1", "driver": "Test_Bravo_1"}]})
+    assert stack.event_roster(scn.event) == ["ALF 1", "BRV 1"]
+
+
+def t_a_solo_home_holds_the_solo_profile_and_its_collection():
+    with tempfile.TemporaryDirectory() as tmp:
+        home = os.path.join(tmp, "home")
+        stack.make_home(home, name="solo-commentary")
+        assert os.path.isfile(os.path.join(home, "profiles", "solo-commentary", "profile.env"))
+        assert not os.path.exists(os.path.join(home, "profiles", "demo"))
+        with open(os.path.join(home, "profiles", "solo-commentary", "profile.env"), encoding="utf-8") as fh:
+            assert "SIMULATION=1" in fh.read().splitlines(), "the copy is a simulation profile for the relay"
+    with open(os.path.join(stack.PROFILES["solo-commentary"].directory, "profile.env"), encoding="utf-8") as fh:
+        assert "SIMULATION=1" not in fh.read(), "the committed profile stays as it is"
+    with tempfile.TemporaryDirectory() as tmp:
+        home = os.path.join(tmp, "home")
+        stack.stamp_relay(home, 4242, profile="solo-commentary")
+        with open(os.path.join(home, "runtime", "relay.profile"), encoding="utf-8") as fh:
+            assert fh.read() == "solo-commentary"
+    assert stack.PROFILES["solo-commentary"].collection.endswith("GT_Racing_Solo_Commentary.json")
+    assert stack.PROFILES["demo"].collection == stack.COLLECTION
+
+
 def t_a_relative_replay_names_a_file_beside_the_scenario():
     _refused([{"role": "rec", "do": "go"}], "relative path", event={"replay": "grand-valley.gt7rec"})
     reg = roles.default_registry()

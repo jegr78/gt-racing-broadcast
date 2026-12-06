@@ -231,6 +231,54 @@ def t_after_a_flying_start_lap_1_is_a_valid_best_lap():
     assert fails is not None and "standing or flying" in str(fails), fails
 
 
+def t_race_session_puts_the_cars_on_a_new_grid_in_the_given_order_on_lap_0():
+    wire = Wire()
+    f = drive.Field(drive.trace(drive.synthetic_path(LENGTH)), wire, seed=7, start="flying")
+    for k, entry in enumerate(TEAMS[:3]):
+        f.add(entry, [f"D{k}"])
+        f.set_code(entry, 0, f"c{k}")
+    f.start()
+    assert run(f, wire, 120.0, lambda: all(wire.last(f"c{k}")["lap"] >= 2 for k in range(3))), "qualifying laps"
+    order = [TEAMS[2], TEAMS[0], TEAMS[1]]
+    f.race_session(order)
+    run(f, wire, 2.0)
+    assert [c.entry for c in f.cars] == order, "the grid is the given order"
+    grid = {e: f.car(e) for e in order}
+    assert all(wire.last(f"c{k}")["lap"] == 0 and wire.last(f"c{k}")["speed_kmh"] == 0 for k in range(3)), \
+        "every car stands on lap 0"
+    assert all(wire.last(f"c{k}")["best_ms"] == -1 for k in range(3)), "GT7 clears the lap times in a new session"
+    assert grid[order[0]].odo > grid[order[1]].odo > grid[order[2]].odo, "pole stands furthest forward"
+    f.start()
+    run(f, wire, 1.0)
+    assert all(c.v < c.pace for c in f.cars), "the race session starts standing"
+    assert run(f, wire, 30.0, lambda: wire.last("c2")["lap"] == 1), "the first crossing starts lap 1 again"
+
+
+def t_hold_gap_keeps_the_car_behind_within_half_a_second():
+    wire = Wire()
+    f = field(wire, cars=3, stints=1)
+    ahead, held = TEAMS[1], TEAMS[0]
+    f.start()
+    f.hold_gap(held, ahead, 3.0)
+    crossings = {}
+    for _ in range(int(400 / drive.TICK_S)):
+        laps = {e: f.car(e).lap for e in (ahead, held)}
+        wire.now += drive.TICK_S
+        f.step(wire.now, drive.TICK_S)
+        for e in (ahead, held):
+            if f.car(e).lap > laps[e]:
+                crossings.setdefault(e, {})[f.car(e).lap] = wire.now
+        if f.car(held).lap >= 3:
+            assert f.car(held).odo < f.car(ahead).odo, "the held car never overtakes"
+        if len(crossings.get(held, {})) >= 6:
+            break
+    late = [lap for lap in crossings[held] if lap >= 4 and lap in crossings[ahead]]
+    assert len(late) >= 3, crossings
+    for lap in late:
+        gap = crossings[held][lap] - crossings[ahead][lap]
+        assert abs(gap - 3.0) <= 0.5, f"lap {lap}: {gap:.2f} s behind, not 3.0 s"
+
+
 def t_gt7_positions_are_opt_in_and_follow_the_running_order():
     wire = Wire()
     plain = field(wire, cars=2)
@@ -423,6 +471,46 @@ def t_after_the_chequered_flag_each_car_stops_sending_once_it_crosses_the_line()
     sent = {k: wire.count(f"c{k}s0") for k in range(3)}
     run(f, wire, 5.0)
     assert {k: wire.count(f"c{k}s0") for k in range(3)} == sent, "the senders stay quiet"
+
+
+def t_a_car_that_crossed_the_line_after_the_leaders_flag_has_finished_too():
+    wire = Wire()
+    f = field(wire, cars=3, stints=1)
+    f.start()
+    lead, second = f.car(TEAMS[0]), f.car(TEAMS[1])
+    assert run(f, wire, 600.0, lambda: lead.lap >= 3)
+    flag_lap = lead.lap
+    assert run(f, wire, 60.0, lambda: second.lap == flag_lap), "the second car crosses after the leader's flag"
+    third = f.car(TEAMS[2])
+    assert third.lap < flag_lap, "the third car is still short of the line"
+    f.chequer()
+    f.chequer(done=[TEAMS[0]])
+    assert second in f._finish_order, "a car that crossed after the leader's flag finished there, as in GT7"
+    assert run(f, wire, drive.FINISH_TAIL_S + 1.0, lambda: second.mode == "off"), "it stops after its run-out"
+    assert second.lap == flag_lap, "it starts no further lap"
+    assert third.mode != "off", "a car short of the line drives on to it"
+    assert run(f, wire, 120.0, lambda: third.mode == "off")
+    assert [c.entry for c in f._finish_order] == [TEAMS[0], TEAMS[1], TEAMS[2]], f._finish_order
+
+
+def t_a_flagged_car_drives_on_past_the_line_before_it_stops_sending():
+    wire = Wire()
+    f = field(wire, cars=2, stints=1)
+    f.start()
+    car = f.car(TEAMS[1])
+    assert run(f, wire, 600.0, lambda: car.lap >= 2)
+    at = car.lap
+    f.chequer()
+    assert run(f, wire, 120.0, lambda: car.lap > at), "the car crosses the line after the flag"
+    crossed = wire.now
+    assert run(f, wire, drive.FINISH_TAIL_S + 1.0, lambda: car.mode == "off")
+    tail = [x for x in wire.samples["c1s0"] if x["t"] > crossed]
+    assert tail and all(x["lap"] == at + 1 and x["speed_kmh"] > 0 for x in tail), \
+        "GT7 keeps sending while the car runs on past the line, so one lost sample never hides the finish"
+    assert tail[-1]["t"] - crossed >= drive.FINISH_TAIL_S - drive.TICK_S, tail[-1]["t"] - crossed
+    sent = wire.count("c1s0")
+    run(f, wire, 5.0)
+    assert wire.count("c1s0") == sent, "then the sender stays quiet"
 
 
 def t_a_crossing_in_a_catch_up_step_is_still_sent_before_the_car_stops():
