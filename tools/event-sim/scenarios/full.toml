@@ -1807,10 +1807,10 @@ id = "restart_laps"
 at = "after:go_restart_min"
 role = "race_control"
 do = "stint_laps"
-args = { laps = { "Stint 2" = 7 } }
-expect = ["row(race.stints, 'stint', 'Stint 2').laps == 7"]
+args = { laps = { "Stint 2" = 6 } }
+expect = ["row(race.stints, 'stint', 'Stint 2').laps == 6"]
 timeout = "30s"
-caption = "Race Control sets the restart lobby to the host's 7 laps"
+caption = "Race Control sets the restart lobby to the host's 6 laps: lap 1 to the box, then the 5 laps left"
 focus = ["race_control"]
 
 [[step]]
@@ -1994,7 +1994,7 @@ at = "after:desk_race_back2"
 role = "api"
 do = "get"
 args = { path = "/drivers/race" }
-expect = ["race.lobby_lap >= 5"]
+expect = ["race.lobby_lap >= 4"]
 timeout = "12m"
 
 [[step]]
@@ -2062,10 +2062,10 @@ id = "laps3"
 at = "after:open3"
 role = "race_control"
 do = "stint_laps"
-args = { laps = { "Stint 3" = 5 } }
-expect = ["row(race.stints, 'stint', 'Stint 3').laps == 5"]
+args = { laps = { "Stint 3" = 6 } }
+expect = ["row(race.stints, 'stint', 'Stint 3').laps == 6"]
 timeout = "30s"
-caption = "Race Control sets the final lobby to the host's 5 laps"
+caption = "Race Control sets the final lobby to the host's 6 laps"
 focus = ["race_control"]
 
 [[step]]
@@ -2073,7 +2073,7 @@ id = "box3"
 at = "after:laps3"
 role = "drivers"
 do = "box"
-args = { laps = 7 }
+args = { laps = 6 }
 caption = "The cars come into the box at the end of the restart lobby's second to last lap"
 focus = ["race_control", "program"]
 
@@ -2201,14 +2201,14 @@ expect = ["row(race.entries, 'entry', 'Apex Works #11').driver == 'Driver 11-3'"
           "relay.status.timer.remaining_s > 0"]
 timeout = "60s"
 
-# The final lobby runs its 5 laps: Race Control calls the final lap as the leader starts it.
+# The final lobby runs its 6 laps: Race Control calls the final lap as the leader starts it.
 [[step]]
 id = "last_lap"
 at = "after:stint3"
 role = "api"
 do = "get"
 args = { path = "/drivers/race" }
-expect = ["race.lobby_lap >= 5"]
+expect = ["race.lobby_lap >= 6"]
 timeout = "15m"
 
 [[step]]
