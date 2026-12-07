@@ -114,15 +114,54 @@ def t_the_prelude_runs_reset_up_password_in_order_and_keeps_the_password_off_arg
     assert inst._browser.calls == [("http://127.0.0.1:9096", PASSWORD, __file__)]
 
 
-def t_a_missing_catalog_seed_stops_before_the_reset():
-    run = _Run()
-    inst = _instance(run=run, catalog="/no/such/catalog-seed.zip")
+class _Seeding(_Run):
+    """Writes the catalog seed when `seed-catalog` runs, unless `writes` is False."""
+
+    def __init__(self, writes=True):
+        super().__init__()
+        self.writes, self.calls = writes, []
+
+    def __call__(self, argv, **kw):
+        if argv[-1] == "seed-catalog":
+            self.calls.append(kw)
+            if self.writes:
+                with open(os.path.join(kw["env"]["CTC_SIM_HOME"], "catalog-seed.zip"), "wb") as fh:
+                    fh.write(b"zip")
+        return super().__call__(argv, **kw)
+
+
+def t_a_missing_catalog_seed_is_built_before_the_reset():
+    run = _Seeding()
+    catalog = os.path.join(tempfile.mkdtemp(prefix="event-sim-ctc-home-"), "catalog-seed.zip")
+    inst = _instance(run=run, catalog=catalog)
+    inst.prelude()
+    script = [a[-1] for a in run.argv if a[0].endswith("ctc-sim.sh")]
+    assert script == ["seed-catalog", "reset", "up", "password"], script
+    assert run.calls[0]["timeout"] >= ctc.SEED_TIMEOUT_S, run.calls[0]["timeout"]
+    assert run.calls[0]["stdin"] is subprocess.DEVNULL, "an older interactive seed-catalog ends instead of waiting"
+    assert inst._browser.calls[0][2] == catalog, "the new seed is restored"
+
+
+def t_a_seed_run_that_writes_no_seed_stops_before_the_reset():
+    run = _Seeding(writes=False)
+    inst = _instance(run=run, catalog=os.path.join(tempfile.mkdtemp(), "catalog-seed.zip"))
     try:
         inst.prelude()
         raise AssertionError("no catalog, no run")
     except ctc.CtcError as exc:
         assert "seed-catalog" in str(exc), exc
     assert not any(a[-1] == "reset" for a in run.argv), run.argv
+
+
+def t_a_missing_seed_under_another_name_is_not_built():
+    run = _Seeding()
+    inst = _instance(run=run, catalog="/no/such/other.zip")
+    try:
+        inst.prelude()
+        raise AssertionError("no catalog, no run")
+    except ctc.CtcError as exc:
+        assert "other.zip" in str(exc), exc
+    assert not run.calls and not any(a[-1] == "reset" for a in run.argv), run.argv
 
 
 def t_the_key_and_password_are_run_secrets():
