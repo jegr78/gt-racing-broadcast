@@ -2379,11 +2379,11 @@ def t_driver_actions_reach_the_field():
         fails(lambda: role.do("rejoin", {"entry": 2, "go": True}), "no running GO countdown (none)")
         rows.append({"entry": drive.roster(3)[1], "state": "pending"})
         fails(lambda: role.do("rejoin", {"entry": 2, "go": True}), "no running GO countdown (pending)")
-        rows[0].update(state="running", left_s=2.04)
-        assert role.do("rejoin", {"entry": 2, "go": True}) == {"seconds": 2.0}, "the car leaves on its GO"
+        rows[0].update(state="running", left_s=12.04)
+        assert role.do("rejoin", {"entry": 2, "go": True}) == {"seconds": 12.0}, "the car leaves on its GO"
     finally:
         drivers.probes.http_json = saved
-    assert role.field.car(drive.roster(3)[1]).pit["seconds"] == 2.04
+    assert role.field.car(drive.roster(3)[1]).pit["seconds"] == 12.04
     fails(lambda: role.do("release", {"gaps": [{"entry": drive.roster(3)[0], "gap_s": None}]}),
           "no gap to release by")
     fails(lambda: role.do("release", {"gaps": "race"}), "rows of a race reading")

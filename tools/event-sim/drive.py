@@ -46,6 +46,7 @@ MAX_CARS = 15
 PATH_STEP_M = 20.0
 FUEL_CAP = 100.0
 CHANGE_STOP_S = 6.0         # a driver staying on leaves the new session's box this long after the change
+REJOIN_STAND_S = 3.0        # a rejoining driver spawns in the box and stands at least this long
 NEXT_START_FUEL = 5.0       # a next lobby's driver starts low and refuels at the change
 NEXT_FILL_L = (70.0, 100.0)  # each fills to its own amount in this range
 TYRE_CHANGE_S = 4.5         # the change stop's tyres, from the old car's stop (the go signal)
@@ -568,7 +569,7 @@ class Field:
 
     def rejoin(self, entry, seconds=5.0):
         """A dropped car's driver of the current stint joins a new session in the box and
-        leaves after `seconds`."""
+        leaves after `seconds`, at least REJOIN_STAND_S."""
         car = self.car(entry)
         if car.mode != "dropped":
             raise DriveError(f"{entry!r} is not dropped")
@@ -579,7 +580,7 @@ class Field:
         lap_start = math.floor(car.odo / self.line.length) * self.line.length
         car.odo = lap_start + self.box_station
         car.lat, car.v, car.mode = BOX_LAT_M, 0.0, "stand"
-        car.pit = {"seconds": float(seconds), "stall": 0, "stop": PIT_IN_M,
+        car.pit = {"seconds": max(float(seconds), REJOIN_STAND_S), "stall": 0, "stop": PIT_IN_M,
                    "start_odo": car.odo - PIT_IN_M, "stood": None}
 
     def chequer(self, done=()):
