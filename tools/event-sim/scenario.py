@@ -33,7 +33,7 @@ DEFAULT_CHECK_TIMEOUT = 5.0
 DEFAULT_MAX_MINUTES = 12
 MAX_MAX_MINUTES = 120              # the spec's CI timeout for the longest scenario, `full`
 STEP_KEYS = {"id", "at", "role", "do", "args", "expect", "soft", "timeout", "wait", "shot",
-             "caption", "chapter", "focus", "card"}
+             "caption", "chapter", "focus", "card", "league_only"}
 PROGRAM_VIEW = "program"           # OBS's own recording, a view in every run
 FOCUS_SIZES = (1, 2, 4)            # four views are the quarters of a driver swap
 CARD_KEYS = {"title", "subtitle"}
@@ -125,6 +125,7 @@ class Step:
     chapter: str = None
     focus: list = None
     card: dict = None                  # a title card shown before the chapter this step opens
+    league_only: bool = False          # from this caption on, the film's stage holds only CTC and Discord
 
     @property
     def label(self):
@@ -570,9 +571,14 @@ def _step(i, raw, registry, roots, default_wait=None, commentators=None):
     chapter, card = _text(raw, "chapter", where), _card(raw, "card", where + ": ")
     if card and not (chapter and raw.get("caption")):
         raise ScenarioError(f"{where}: a card opens a chapter: the step needs a chapter and a caption")
+    league_only = raw.get("league_only", False)
+    if not isinstance(league_only, bool):
+        raise ScenarioError(f"{where}: league_only must be true or false")
+    if league_only and not raw.get("caption"):
+        raise ScenarioError(f"{where}: league_only needs a caption")
     return Step(i, sid, role, do, at, args, _checks(raw.get("expect"), where, "expect", roots),
                 _checks(raw.get("soft"), where, "soft", roots), timeout, wait, shot,
-                _text(raw, "caption", where), chapter, _focus(raw, where), card)
+                _text(raw, "caption", where), chapter, _focus(raw, where), card, league_only)
 
 
 def from_dict(data, registry, name="scenario", path="", roots=expect.ROOTS):

@@ -69,6 +69,11 @@ DEVICE_KINDS = frozenset({"coreaudio_input_capture", "coreaudio_output_capture",
                           "pipewire-desktop-capture-source", "xshm_input", "xcomposite_input",
                           "wasapi_input_capture", "wasapi_output_capture", "wasapi_process_output_capture",
                           "dshow_input", "window_capture", "game_capture", "monitor_capture"})
+VIDEO_DEVICE_KINDS = frozenset({"screen_capture", "av_capture_input", "av_capture_input_v2", "macos_avcapture",
+                                "v4l2_input", "pipewire-screen-capture-source", "pipewire-desktop-capture-source",
+                                "xshm_input", "xcomposite_input", "dshow_input", "window_capture", "game_capture",
+                                "monitor_capture"})
+CAPTURE_PLACEHOLDER = os.path.join(os.path.dirname(os.path.abspath(__file__)), "assets", "commentator-capture.png")
 PROGRAM_DIR = "program"
 HUD_SOURCE = "HUD Overlay"
 STINT_SCENE = "Stint"
@@ -98,10 +103,14 @@ def mac_backup_mark(home):
 
 
 def neutralize_devices(collection):
-    """`collection` with every DEVICE_KINDS input turned into an empty media input of
-    the same name, so the relay's requests to it still find it and nothing is captured."""
+    """`collection` with every DEVICE_KINDS input turned into an input of the same name that
+    captures nothing, so the relay's requests to it still find it: a video capture shows
+    CAPTURE_PLACEHOLDER, any other device becomes an empty media input."""
     for src in collection.get("sources") or []:
-        if isinstance(src, dict) and src.get("id") in DEVICE_KINDS:
+        if isinstance(src, dict) and src.get("id") in VIDEO_DEVICE_KINDS:
+            src["id"] = src["versioned_id"] = "image_source"
+            src["settings"] = {"file": CAPTURE_PLACEHOLDER}
+        elif isinstance(src, dict) and src.get("id") in DEVICE_KINDS:
             src["id"] = src["versioned_id"] = "ffmpeg_source"
             src["settings"] = {"is_local_file": True, "local_file": ""}
     return collection

@@ -5,30 +5,32 @@
 name = "ctc-matchday"
 description = "A CTC matchday through CTC, the Discord stand-in and racecast."
 max_minutes = 110
+cut_waits = true
 
 [event]
 profile = "solo-commentary"
 stints = 1
 track = "6e378b"
-track_length_m = 1200
+track_length_m = 5800
 seed = 7
 
 [ctc]
 [[ctc.teams]]
 name = "Test Alpha"
 short = "ALF"
+color = "#c8102e"
+brand = "Audi"
 drivers = ["Test_Alpha_1", "Test_Alpha_2", "Test_Alpha_3", "Test_Alpha_4", "Test_Alpha_5", "Test_Alpha_6"]
 
 [[ctc.teams]]
 name = "Test Bravo"
 short = "BRV"
+color = "#1c69d4"
+brand = "Audi"
 drivers = ["Test_Bravo_1", "Test_Bravo_2", "Test_Bravo_3", "Test_Bravo_4", "Test_Bravo_5", "Test_Bravo_6"]
 
 [[step]]
 id = "hook_announcements"
-chapter = "Before race day"
-card = { title = "Before race day", subtitle = "The match is set up, picked and published in CTC" }
-caption = "The guild admin makes the webhooks CTC posts through"
 role = "discord:admin"
 do = "webhook"
 args = { channel = "announcements" }
@@ -63,6 +65,8 @@ id = "season"
 at = "after:team_channel"
 role = "ctc_admin"
 do = "season"
+chapter = "Before race day"
+card = { title = "Before race day", subtitle = "The match is set up, picked and published in CTC" }
 args = { name = "Test-Season 2027", year = 2027, number = 1, lineup_size = 6, lobby_rules = "CTC_2027", tracks = ["Suzuka Circuit", "Autodromo Nazionale Monza"], pool = [{ label = "Gr.3", category = "GR_3" }] }
 caption = "CTC's admin makes the season with its track pool and a frozen Gr.3 car pool"
 
@@ -71,15 +75,16 @@ id = "alpha"
 at = "after:season"
 role = "ctc_admin"
 do = "team"
-args = { season = "Test-Season 2027", name = "Test Alpha", short = "ALF", drivers = ["Test_Alpha_1", "Test_Alpha_2", "Test_Alpha_3", "Test_Alpha_4", "Test_Alpha_5", "Test_Alpha_6"] }
+args = { season = "Test-Season 2027", name = "Test Alpha", short = "ALF", drivers = ["Test_Alpha_1", "Test_Alpha_2", "Test_Alpha_3", "Test_Alpha_4", "Test_Alpha_5", "Test_Alpha_6"], colors = { primary = "#c8102e", secondary = "#1a1a1a", accent = "#ffffff" }, logo = "logos/alpha.png" }
 expect = ["len(result('alpha').driver_ids) == 6"]
+caption = "Each team gets its logo, its brand colours and its six drivers"
 
 [[step]]
 id = "bravo"
 at = "after:alpha"
 role = "ctc_admin"
 do = "team"
-args = { season = "Test-Season 2027", name = "Test Bravo", short = "BRV", drivers = ["Test_Bravo_1", "Test_Bravo_2", "Test_Bravo_3", "Test_Bravo_4", "Test_Bravo_5", "Test_Bravo_6"] }
+args = { season = "Test-Season 2027", name = "Test Bravo", short = "BRV", drivers = ["Test_Bravo_1", "Test_Bravo_2", "Test_Bravo_3", "Test_Bravo_4", "Test_Bravo_5", "Test_Bravo_6"], colors = { primary = "#1c69d4", secondary = "#0b1f3a", accent = "#ffffff" }, logo = "logos/bravo.png" }
 expect = ["len(result('bravo').driver_ids) == 6"]
 
 [[step]]
@@ -323,6 +328,7 @@ do = "read"
 args = { channel = "md1-rs-alf-vs-brv", last = 2 }
 expect = ["'settings-race-1.png' in result('pick_posts').attachments",
           "'lobby-settings-race-1.png' in result('pick_posts').attachments"]
+caption = "Both graphics arrive in the match channel"
 
 [[step]]
 id = "start_in"
@@ -461,8 +467,25 @@ args = { race = "${match.race_id}", team = "BRV" }
 expect = ["len(result('apply_brv').drivers) == 6"]
 
 [[step]]
-id = "preview"
+id = "post_lineups"
 at = "after:apply_brv"
+role = "ctc_admin"
+do = "publish"
+args = { match = "${match.match_id}", outputs = ["lineups"] }
+caption = "The admin posts the lineups"
+
+[[step]]
+id = "lineup_posts"
+at = "after:post_lineups"
+role = "discord:admin"
+do = "read"
+args = { channel = "md1-rs-alf-vs-brv", last = 1 }
+expect = ["'lineups-race-1.png' in result('lineup_posts').attachments"]
+caption = "The lineups graphic arrives in the match channel"
+
+[[step]]
+id = "preview"
+at = "after:lineup_posts"
 role = "ctc_admin"
 do = "publish"
 args = { match = "${match.match_id}", outputs = ["match preview"], teaser = "Alpha and Bravo open the 2027 season at Suzuka." }
@@ -482,8 +505,8 @@ id = "race_settings"
 at = "after:track"
 role = "producer"
 do = "race_settings"
-args = { formation = false, finish_mode = "laps", laps = 10 }
-expect = ["race.settings.lap_count == 10"]
+args = { formation = false, finish_mode = "laps", laps = 5 }
+expect = ["race.settings.lap_count == 5"]
 
 [[step]]
 id = "start_event"
@@ -497,8 +520,9 @@ id = "league"
 at = "after:start_event"
 role = "producer"
 do = "league"
-args = { ref = "${match.ref}" }
-caption = "The producer loads the CTC match once: its leg and its live-score widget"
+args = { ref = "${match.ref}", timing_page = true }
+expect = ["result('league').timing_page"]
+caption = "The producer loads the CTC match once and puts its widgets on the public live timing page"
 
 [[step]]
 id = "quali_mode"
@@ -519,12 +543,20 @@ args = { title = "Live score", on = true }
 caption = "The director puts CTC's live-score widget on air"
 
 [[step]]
-id = "register"
+id = "timing_open"
 at = "after:widget_on"
+role = "viewer"
+do = "open"
+
+[[step]]
+id = "register"
+at = "after:timing_open"
 role = "drivers"
 do = "register"
 args = { stints = 1, start = "flying" }
 expect = ["result('register').registered == 12"]
+caption = "Twelve drivers register their telemetry senders through the invite link"
+focus = ["race_control", "program"]
 
 [[step]]
 id = "approve"
@@ -534,6 +566,7 @@ do = "approve_all"
 expect = ["result('approve').approved == 12"]
 timeout = "30s"
 caption = "Race Control approves the twelve senders and assigns them to their drivers"
+focus = ["race_control", "program"]
 
 [[step]]
 id = "flying_laps"
@@ -542,11 +575,22 @@ role = "drivers"
 do = "start"
 
 [[step]]
-id = "quali_session"
+id = "timing_quali"
 at = "after:flying_laps"
+role = "viewer"
+do = "read"
+args = { cars = 12, league = true }
+expect = ["len(result('timing_quali').league) > 0"]
+timeout = "60s"
+caption = "The public live timing shows CTC's live score above the qualifying order"
+focus = ["viewer", "program"]
+
+[[step]]
+id = "quali_session"
+at = "after:timing_quali"
 role = "director"
 do = "hold"
-args = { seconds = 90 }
+args = { seconds = 240 }
 caption = "Twelve cars drive flying laps; CTC's live score counts the qualifying order"
 
 [[step]]
@@ -674,6 +718,7 @@ expect = ["len(result('review_draft').rows) == 12", "len(result('review_draft').
           "row(result('review_draft').rows, 'driver', 'Test_Alpha_3').position == 10",
           "row(result('review_draft').rows, 'driver', 'Test_Bravo_2').position == 11"]
 chapter = "After the race"
+league_only = true
 caption = "The admin reviews racecast's result draft in CTC: every row matches a lineup driver"
 card = { title = "After the race", subtitle = "The result is stored, the incidents are judged, the scores are final" }
 
@@ -741,7 +786,6 @@ at = "after:register_incidents"
 role = "discord:alpha-manager"
 do = "command"
 args = { channel = "md1-rs-alf-vs-brv", text = "/incidents" }
-caption = "Each team files an incident report with /incidents in the match channel"
 
 [[step]]
 id = "report_alf_new"
@@ -784,6 +828,7 @@ at = "after:report_alf_saved"
 role = "discord:bravo-manager"
 do = "command"
 args = { channel = "md1-rs-alf-vs-brv", text = "/incidents" }
+caption = "Bravo's manager files an incident report with /incidents in the match channel"
 
 [[step]]
 id = "report_brv_new"
@@ -827,7 +872,6 @@ role = "ctc_admin"
 do = "rule"
 args = { match = "${match.match_id}", party = "Test Alpha", text = "No further action.", timeout = 480 }
 expect = ["result('rule_alf').ruling == 'Published version 1'"]
-caption = "After the deadline the stewards decide each case on its page and publish the ruling to the incident thread"
 
 [[step]]
 id = "check_case1"
@@ -837,7 +881,6 @@ do = "results"
 args = { race = "${match.race_id}" }
 expect = ["len(unchanged(result('review_draft').rows, result('check_case1').rows, 'position', 'driver')) == 12",
           "result('check_case1').home == result('review_draft').home", "result('check_case1').away == result('review_draft').away"]
-caption = "Case 1 changes nothing"
 
 [[step]]
 id = "rule_brv"
@@ -845,6 +888,7 @@ at = "after:rule_alf"
 role = "ctc_admin"
 do = "rule"
 args = { match = "${match.match_id}", party = "Test Bravo", text = "5-second time penalty for forcing another driver off the track." }
+caption = "After the deadline the stewards decide the case on its page and publish the ruling to the incident thread"
 expect = ["result('rule_brv').ruling == 'Published version 1'"]
 
 [[step]]
@@ -888,4 +932,3 @@ args = { path = "/status" }
 expect = ["len(page('ctc_admin').blocked) == 0", "len(page('discord:admin').blocked) == 0",
           "len(page('discord:alpha-manager').blocked) == 0", "len(page('discord:bravo-manager').blocked) == 0",
           "outside(pluck(standin.log, 'place'), ['announcements', 'stewards', 'md1-rs-alf-vs-brv', None]) == []"]
-caption = "Every Discord write went to an expected channel, and no page reached past the machine"

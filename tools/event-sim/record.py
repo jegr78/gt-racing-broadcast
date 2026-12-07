@@ -40,7 +40,7 @@ CLOCK_SIDE = 128
 FILTERS = ("gradients", "color", "sine", "anullsrc", "overlay", "scale", "format", "rotate", "fade", "drawbox",
            "null")
 PAGES = "pages"
-STEP_KEYS = ("caption", "chapter", "focus", "card")    # the film's step keys, when the scenario has them
+STEP_KEYS = ("caption", "chapter", "focus", "card", "league_only")    # the film's step keys, when the scenario has them
 FILM_KEYS = ("intro", "outro", "cut_waits")
 
 # Drawn only in record mode, in the top frame, above everything and never hit by a click.
@@ -179,7 +179,7 @@ class Recorder:
             src = by_id.get(s["id"])
             for key in STEP_KEYS:
                 value = getattr(src, key, None)
-                if value is not None:
+                if value not in (None, False):
                     row[key] = value
             out.append(row)
         recordings = [{"view": r["view"], "kind": r["kind"], "file": r["file"], "size": r["size"],

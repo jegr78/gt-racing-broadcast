@@ -204,6 +204,17 @@ def t_every_driver_of_a_ctc_team_carries_the_team_colour_and_brand_in_the_sheet(
             assert needle in str(exc), (needle, str(exc))
 
 
+def t_the_matchday_drives_its_track_at_the_length_of_the_hosts_line():
+    import tomllib
+    with open(os.path.join(SIM, "ctc", "matchday.toml"), "rb") as fh:
+        ctc_event = tomllib.load(fh)["event"]
+    with open(os.path.join(SIM, "scenarios", "full.toml"), "rb") as fh:
+        full_event = tomllib.load(fh)["event"]
+    assert ctc_event["track"] == full_event["track"], "the CTC match and racecast's film share Suzuka"
+    assert ctc_event["track_length_m"] == full_event["track_length_m"], \
+        "the match drives Suzuka's own line, so the track map shows Suzuka instead of a simulated lap"
+
+
 def t_cars_beside_ctc_is_refused_at_load():
     try:
         _load(_ctc_toml("cars = 4"))

@@ -17,7 +17,8 @@ LOCAL_TIME_SCRIPT = ("(m) => { const d = new Date(Date.now() + m * 60000); const
                      " return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`; }")
 SUBMIT_MS = 30000             # a form that calls Discord, such as Create Discord Channel, answers in seconds
 COMMANDS = ("picks", "lineup", "stats")
-POSTS = (("post_settings", "settings"), ("post_lobby", "lobby settings"), ("post_preview", "match preview"))
+POSTS = (("post_settings", "settings"), ("post_lobby", "lobby settings"), ("post_preview", "match preview"),
+         ("post_lineups", "lineups"))
 WEBHOOKS = {"announcements": ("hook_announcements", None), "race-results": ("hook_results", "results_channel"),
             "standings": ("hook_standings", "standings_channel")}
 RESULT_ROWS_SCRIPT = """(sel) => Array.from(document.querySelectorAll(sel)).map(r => ({

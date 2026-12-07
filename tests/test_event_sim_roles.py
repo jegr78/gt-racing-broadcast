@@ -1126,6 +1126,25 @@ def t_league_loads_the_reference_and_reads_the_loaded_event():
     fails(lambda: role.do("league", {}), "ref")
 
 
+def t_league_puts_the_widgets_on_the_public_timing_page_when_asked():
+    role, page, _ = producer()
+    page.add('.navitem[data-nav="profile"]')
+    page.add("#ls-ref")
+    event = page.add("#ls-event", visible=False)
+    page.add("#ls-title", text="Matchday 1 | ALF vs BRV")
+    page.add("#ls-races", text="1 race")
+    page.add("#ls-load", on_click=lambda: (page.respond("/api/league-event/load", body={"ok": True}),
+                                           setattr(event, "visible", True)))
+    box = page.add("#ls-timing", checked=False,
+                   on_change=lambda: page.respond("/api/league-event/timing", body={"ok": True}))
+    out = role.do("league", {"ref": "match-1", "timing_page": True})
+    assert box.checked is True and out["timing_page"] is True, "the league widgets go on the public timing page"
+    box.on_change = lambda: page.respond("/api/league-event/timing", body={"ok": False, "error": "no event"})
+    box.checked = False
+    fails(lambda: role.do("league", {"ref": "match-1", "timing_page": True}), "no event")
+    fails(lambda: role.do("league", {"ref": "match-1", "timing_page": "yes"}), "timing_page")
+
+
 def t_race_settings_change_only_what_is_asked():
     role, page, _ = producer()
     sent = []
@@ -2103,8 +2122,12 @@ def t_a_viewer_opens_the_timing_link_and_reads_the_page():
     out = role.do("read", {})
     assert page.gotos == [BASE + "/console/timing?l=LINK%20id%2F1"], page.gotos
     assert out == {"session": "Lap 2 Stint 1", "state": "", "fastest": "Fastest lap 0:21.6",
-                   "rows": ["1 11 Driver 11-1", "2 22 Driver 22-1"], "cars": 2}, out
+                   "rows": ["1 11 Driver 11-1", "2 22 Driver 22-1"], "cars": 2, "league": ""}, out
     assert "LINK" not in json.dumps(role.page()), "the timing link never reaches a result"
+    league = page.add("#league", text="", visible=False)
+    page.after(1.0, lambda: (setattr(league, "text", "Live score\nALF 12 BRV 9"), setattr(league, "visible", True)))
+    assert role.do("read", {"league": True})["league"] == "Live score ALF 12 BRV 9", \
+        "read waits for the league widgets above the timing"
     late, _, _ = make(party.ViewerRole)
     fails(lambda: late.do("read", {}), "no timing link yet")
 

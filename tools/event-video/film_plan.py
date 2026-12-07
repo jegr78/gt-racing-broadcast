@@ -575,7 +575,8 @@ class Plan:
         leaves with the next caption; one named
         again later comes back with that chapter. A cockpit no caption names stays, and so
         does the one on air at the end. A tab a page opened, an overlay page standing in for the
-        program, CTC's admin and a Discord view are placed only by the captions that name them."""
+        program, CTC's admin and a Discord view are placed only by the captions that name them;
+        from a `league_only` caption on, they are the only views on the stage."""
         caps = [s for s in self.steps if s.get("caption")]
         chapter_start, start, pending = [], 0, False
         for s in self.steps:
@@ -609,9 +610,13 @@ class Plan:
                 stays = not after or any(n in incoming.get(v, ()) for n in group)
                 spans.setdefault(v, []).append((chapter_start[group[0]], len(caps) if stays else group[-1]))
 
+        league_only = next((n for n, s in enumerate(caps) if s.get("league_only")), len(caps))
+
         def on(v, n):
             if _tab_of(v) or v.startswith(("page:", DISCORD)) or v == CTC:
                 return v in (caps[n].get("focus") or []) + [caps[n]["role"]]
+            if n >= league_only:
+                return False
             if v not in spans:
                 return True
             return any(a <= n <= b for a, b in spans[v])

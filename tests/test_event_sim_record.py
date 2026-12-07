@@ -8,6 +8,7 @@ import base64
 import copy
 import json
 import os
+import subprocess
 import re
 import shutil
 import struct
@@ -226,8 +227,9 @@ def t_the_timeline_lists_steps_and_recording_offsets_since_the_engine_start():
     title = {"title": "GT Racing Broadcast", "subtitle": "An endurance event"}
     scn = SimpleNamespace(name="t", intro=title, outro=None, cut_waits=True,
                           steps=[SimpleNamespace(id="a", caption="Producer starts the event",
-                                                 chapter="Start the event", focus=["producer"], card=card),
-                                 SimpleNamespace(id="b")])
+                                                 chapter="Start the event", focus=["producer"], card=card,
+                                                 league_only=True),
+                                 SimpleNamespace(id="b", league_only=False)])
     steps = [{"id": "a", "role": "producer", "do": "start_event", "status": "ok", "started": 1.0, "duration": 2.5,
               "acted": 1.25},
              {"id": "b", "role": "drivers", "do": "start", "status": "failed", "started": 4.0, "duration": 0.25},
@@ -235,7 +237,7 @@ def t_the_timeline_lists_steps_and_recording_offsets_since_the_engine_start():
     tl = rec.timeline(scn, steps, start=20.0)
     assert tl["steps"][0] == {"id": "a", "role": "producer", "action": "start_event", "status": "ok", "start": 1.0,
                               "acted": 1.25, "end": 3.5, "caption": "Producer starts the event", "chapter": "Start the event",
-                              "focus": ["producer"], "card": card}, tl["steps"][0]
+                              "focus": ["producer"], "card": card, "league_only": True}, tl["steps"][0]
     assert tl["intro"] == title and "outro" not in tl, "the film-wide cards the scenario has reach the timeline"
     assert tl["cut_waits"] is True, "a film that cuts its waits says so in the timeline"
     assert set(tl["steps"][1]) == {"id", "role", "action", "status", "start", "acted", "end"}, \
@@ -896,6 +898,23 @@ def t_the_localized_collection_points_into_the_app_home_and_captures_nothing():
     assert {"Commentary Mic Device", "Discord Audio Capture"} <= names, "the relay still finds the inputs by name"
     assert out["name"] == DEMO, "the collection carries the profile's OBS_COLLECTION, the one Start event expects"
     assert os.listdir(os.path.join(home, "runtime", "demo", "graphics")), "missing graphics get placeholders"
+
+
+def t_the_commentator_capture_shows_a_labelled_placeholder_in_the_program():
+    home = _tmp()
+    with open(os.path.join(ROOT, "src", "obs", "GT_Racing_Solo_Commentary.json"), encoding="utf-8") as fh:
+        raw = json.load(fh)
+    out = obs_real.localize(raw, home, DEMO, os.path.join(ROOT, "profiles", "demo"))
+    by_name = {s["name"]: s for s in out["sources"]}
+    device = by_name["Solo Capture Device"]
+    assert device["id"] == "image_source" and os.path.isfile(device["settings"].get("file") or ""), \
+        f"the commentator's capture shows a placeholder picture: {device}"
+    frame = subprocess.run(["ffmpeg", "-hide_banner", "-i", device["settings"]["file"], "-vf",
+                            "signalstats,metadata=print:key=lavfi.signalstats.YAVG", "-f", "null", "-"],
+                           capture_output=True, text=True).stderr
+    yavg = float(frame.split("lavfi.signalstats.YAVG=", 1)[1].split()[0])
+    assert yavg > 20, f"the placeholder is visible on the program, not black: YAVG {yavg}"
+    assert by_name["Commentary Mic Device"]["settings"].get("local_file") == "", "a microphone stays silent"
 
 
 def _mac(home, running=False, ditto=None):

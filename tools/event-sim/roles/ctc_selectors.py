@@ -117,6 +117,7 @@ CTC = {
     "post_settings": '[data-testid="post-settings"]',
     "post_lobby": '[data-testid="post-lobby-settings"]',
     "post_preview": '[data-testid="post-match-preview"]',
+    "post_lineups": '[data-testid="post-lineups"]',
     "post_schedule": '[data-testid="post-matchday-schedule"]',
     "post_provisional": '[data-testid="post-provisional"]',
     "post_match_results": '[data-testid="post-match-results"]',

@@ -66,6 +66,25 @@ def t_record_builds_the_film_after_a_passing_run_only():
         assert m.main(["--ctc-checkout", checkout, "--record", rec], run=run) == 3, "a failed film fails the command"
 
 
+def t_a_recorded_run_uses_the_real_obs_and_its_film_takes_the_music():
+    with tempfile.TemporaryDirectory() as d:
+        checkout, rec = _checkout(os.path.join(d, "ctc-manager")), os.path.join(d, "rec")
+        run = Run([0, 0])
+        m.main(["--ctc-checkout", checkout, "--record", rec, "--music", "a.mp3", "--music", "b.mp3"], run=run)
+        assert run.calls[0][run.calls[0].index("--obs") + 1] == "real", "a film shows the real program view"
+        assert run.calls[1][-4:] == ["--music", os.path.abspath("a.mp3"), "--music", os.path.abspath("b.mp3")], \
+            run.calls[1]
+        run = Run([0, 0])
+        m.main(["--ctc-checkout", checkout, "--record", rec, "--obs", "sim"], run=run)
+        assert run.calls[0][run.calls[0].index("--obs") + 1] == "sim", "--obs sim still records with the simulated OBS"
+        assert "--music" not in run.calls[1], "without music the film is silent"
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err), contextlib.suppress(SystemExit):
+            m.main(["--ctc-checkout", checkout, "--music", "a.mp3"], run=Run([]))
+            raise AssertionError("music without a film is refused")
+        assert "--record" in err.getvalue(), err.getvalue()
+
+
 if __name__ == "__main__":
     for name, fn in sorted(globals().items()):
         if name.startswith("t_") and callable(fn):

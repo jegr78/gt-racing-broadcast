@@ -593,6 +593,22 @@ def t_ctc_and_discord_pages_stand_on_the_stage_only_around_their_steps():
     assert not _present(third, "ctc_admin") and not _present(third, "discord:alpha-manager"), \
         f"on race day the league pages leave the stage to the broadcast: {third['rects']}"
 
+def t_after_the_broadcast_only_the_league_pages_stand_on_the_stage():
+    p = fp.Plan({"scenario": "league", "steps": [
+        _step("quali", "director", 0.0, 1.0, 2.0, chapter="The match", caption="The director starts qualifying"),
+        _step("results", "ctc_admin", 2.0, 3.0, 4.0, chapter="After the race", caption="The admin saves the result",
+              league_only=True),
+        _step("posted", "discord:admin", 4.0, 5.0, 6.0, caption="The result is posted"),
+        _step("end", "api", 6.0, 6.1, 8.0),
+    ], "recordings": [_rec("director", 0.0), _rec("program", 0.0), _rec("ctc_admin", 0.0), _rec("discord:admin", 0.0)]})
+    assert _present(_at(p, 1.0), "director"), "during the broadcast the director stands on the stage"
+    for t in (3.0, 5.0):
+        f = _at(p, t)
+        gone = [v for v in ("director", "program") if _present(f, v)]
+        assert not gone, f"after the broadcast {gone} leave the stage: {f['rects']}"
+    assert _present(_at(p, 5.0), "discord:admin") and not _present(_at(p, 5.0), "ctc_admin")
+
+
 def t_the_stage_is_never_empty_while_the_next_league_page_opens():
     p = fp.Plan({"scenario": "league", "steps": [
         _step("hook", "discord:admin", 0.0, 1.0, 2.0, chapter="Before race day", caption="The admin makes a webhook"),

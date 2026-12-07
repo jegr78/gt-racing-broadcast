@@ -692,6 +692,9 @@ def t_publish_posts_the_named_outputs_and_saves_the_teaser_before_the_preview():
     assert f"{fake.BASE}/admin/matches/{MATCH}/edit" in page.gotos, page.gotos
     raises(lambda: role.do("publish", {"match": MATCH, "outputs": ["match preview"]}), "teaser")
     raises(lambda: role.do("publish", {"match": MATCH, "outputs": ["poster"]}), "poster")
+    page.add(CSEL["post_lineups"])
+    assert role.do("publish", {"match": MATCH, "outputs": ["lineups"]}) == {"posted": ["lineups"]}
+    assert (CSEL["post_lineups"], "no wait") in page.clicks, "Post Lineups is pressed on the match page"
 
 
 def t_matchday_settings_posts_the_matchday_schedule_graphic_and_announcement():
