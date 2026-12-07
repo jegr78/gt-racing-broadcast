@@ -2923,7 +2923,7 @@ DECK_MOMENT_SHOTS = {   # the deck's images `deck-moments` takes: name -> (step 
     'tower-nofuel-tyres-off-int': ('nofuel_tyres_off_int', 'page:overlay', '#drivers-tower'),
     'public-columns-public-live-timing-same-moment': ('public_columns', 'viewer', ''),
     'style-result-default': ('style_default', 'page:overlay', ''),
-    'style-result-league-restyle': ('restyled', 'page:restyled', ''),
+    'style-result-league-restyle': ('restyled_shot', 'page:restyled', ''),
     'dnf-undo-wrong-car': ('wrong_dnf_desk', 'race_control', DESK_ROWS),
     'dnf-undo-undo-dnf': ('undo_dnf_desk', 'race_control', DESK_ROWS),
     'est-ahead-quiet': ('quiet_desk', 'race_control', DESK_ROWS),
@@ -3057,6 +3057,8 @@ def t_the_deck_moments_scenario_takes_the_decks_24_images():
     assert loaded.steps[-1].do == "stop_event", "Stop event ends the relay, so it is the last step"
     kinds = {s.role.split(":")[0] for s in loaded.steps}
     assert not kinds & {"obs", "stream"}, "every still is a page: neither --record nor --obs real is needed"
+    starts = [s.id for s in loaded.steps if s.at.kind == "race"]
+    assert len(starts) >= 7, f"each moment starts on its own lap, so one failure skips only its own shots: {starts}"
 
 
 def t_the_deck_moments_league_look_is_what_the_overlay_builder_compiles():

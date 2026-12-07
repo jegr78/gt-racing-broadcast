@@ -1056,7 +1056,7 @@ times on a maintainer machine, start and teardown included:
   151. `deck-moments` and `multiclass` take further deck images, see below. Not produced
   anywhere: qualifying details (`quali-addlap-*`,
   `quali-flash-*`, `quali-director`, `quali-drivers`, `quali-tower-int`), the tyre table
-  (`tyres`), the overlay builder itself (`style-builder-*`), lap flashes
+  (`tyres`), the overlay builder itself (`style-builder-*`), `classes-everywhere-*`, lap flashes
   (`new-lap-flash`), `new-public-timing`, tower gap and
   interval (`new-tower-gap`, `new-tower-int`), the recording browser (`browse`,
   `new-snapshot`), approval variants (`approval-readiness`, `-correct`, `-dup`,
@@ -1139,7 +1139,8 @@ network for the font library). Race Control retires the wrong car and presses Un
 (`dnf-undo-*`). The leader's sender goes quiet, Race Control sets it 1.8 s ahead of P2,
 the tower shows EST, and the estimate ends when the sender is back (`est-ahead-*`; the
 image names keep the deck's `-of-11` whichever car runs P2). The images show this race's
-names, so deck captions that quote the old race's need new text.
+names, so deck captions that quote the old race's need new text. Each moment starts on
+its own leader lap and its shots hang off its actions, so a failed shot skips only itself.
 
 `sprint` (about 8 min) is one solo commentary event of twelve one-driver cars in one GT7
 room: qualifying mode before the cars leave, 90 s of flying laps with a time for every car,

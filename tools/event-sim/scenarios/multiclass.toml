@@ -144,7 +144,8 @@ expect = ["page('viewer').cars >= 6"]
 timeout = "20s"
 shot = "classes-public-timing"
 
-# The overlay with both classes: one tower, map dots ringed in their class colour.
+# The overlay with both classes: one tower, map dots ringed in their class colour. These
+# steps come before box1 in the file, so they run first; a failed one leaves the lobbies alone.
 [[step]]
 id = "mc_dashboard"
 at = "after:timing"
@@ -171,7 +172,7 @@ shot = { name = "classes-one-tower-two-categories", element = "#drivers-tower" }
 
 [[step]]
 id = "mc_map"
-at = "after:mc_one_tower"
+at = "after:mc_overlay"
 role = "page:overlay"
 do = "wait"
 args = { selector = "#drivers-map .dot" }
@@ -180,7 +181,7 @@ shot = { name = "classes-map-obs-overlay", role = "page:overlay" }
 # A set tower height, saved as the overlay builder saves it: one class per tower page.
 [[step]]
 id = "mc_height"
-at = "after:mc_map"
+at = "after:mc_overlay"
 role = "api"
 do = "post"
 args = { service = "ui", path = "/api/overlay/layout", json = { page = "drivers", expectedProfile = "demo", layout = { slots = { drivers-tower = { height = 260 } }, fonts = [], customCss = "" } } }
@@ -203,13 +204,13 @@ shot = { name = "classes-a-tower-with-a-set-height", element = "#drivers-tower" 
 
 [[step]]
 id = "mc_paged_close"
-at = "after:mc_paged_gt3"
+at = "after:mc_paged"
 role = "page:paged"
 do = "close"
 
 [[step]]
 id = "mc_public_gt3"
-at = "after:mc_paged_close"
+at = "after:mc_dashboard"
 role = "viewer"
 do = "class_filter"
 args = { class = "GT3" }
@@ -224,7 +225,7 @@ args = { class = "" }
 
 [[step]]
 id = "box1"
-at = "after:mc_public_all"
+at = "after:timing"
 role = "drivers"
 do = "box"
 expect = ["page('drivers').standing == 6"]
