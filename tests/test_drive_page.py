@@ -57,6 +57,13 @@ def t_the_iphone_command_carries_the_terminal_dashboard():
     assert not any("--tui" in c for c in got[1:]), f"only the iPhone draws in the terminal: {got[1:]}"
 
 
+def t_the_android_command_keeps_termux_awake():
+    got = _call("senderCommand('android', 'ARGS')")
+    if got is not None:
+        assert got == "termux-wake-lock; python3 racecast-sender.py ARGS", \
+            f"Android pauses Termux without the wake lock, as the setup page runs it: {got}"
+
+
 def t_a_non_lan_address_says_why_it_is_refused():
     got = _call("[consoleProblem('127.0.0.1'), consoleProblem('224.0.0.1'), "
                 "consoleProblem('192.168.1'), consoleProblem('192.168.1.20')]")
