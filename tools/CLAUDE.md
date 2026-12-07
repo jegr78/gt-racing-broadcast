@@ -1066,8 +1066,8 @@ times on a maintainer machine, start and teardown included:
   countdown before swap 1 and its stint 2 driver leaving the box on its zero (`rejoin` with `go`),
   a red flag as a lobby crash (`crash`): the host grids a new lobby in the order of before the
   flag (`restart_lobby`), every car drives lap 1 into the box, Race Control sets the lobby's
-  lap count and releases them one by one on its GO countdowns,
-  a pit stop with a compound change, the final lobby finishing by laps with the final lap
+  lap count to the stint's time left after the stoppage and releases them one by one on its
+  GO countdowns, a pit stop with a compound change in stint 3, the final lobby finishing by laps with the final lap
   called as the leader starts its last, the live timing table on air by itself at the finish
   until the director takes it off, the outro and the end of Part 1, its only Part, which
   stops the event. Its steps carry

@@ -1011,6 +1011,36 @@ def t_a_car_muted_on_the_grid_reads_no_sender_until_unmute_ranks_it_by_distance(
         raise AssertionError("only a muted car is unmuted")
 
 
+def t_a_rejoin_with_no_time_left_still_stands_long_enough_for_the_relay_to_see_its_box_exit():
+    wire = Wire()
+    f = field(wire, cars=3, stints=1)
+    race = race_distance.Race(f.line.trace, formation=False)
+    race.set_roster(TEAMS[:3])
+    fed = {}
+
+    def go(seconds, until=None):
+        for _ in range(int(seconds / drive.TICK_S)):
+            wire.now += drive.TICK_S
+            f.step(wire.now, drive.TICK_S)
+            for k, entry in enumerate(TEAMS[:3]):
+                code = f"c{k}s0"
+                for smp in wire.samples.get(code, [])[fed.get(code, 0):]:
+                    race.update(entry, code, f"D{k}S0", smp)
+                fed[code] = wire.count(code)
+            if until is not None and until():
+                return True
+        return until is None
+    f.start()
+    assert go(300.0, lambda: f.car(TEAMS[0]).lap >= 2)
+    f.drop(TEAMS[0])
+    go(10.0)
+    f.rejoin(TEAMS[0], seconds=0.0)
+    assert go(60.0, lambda: f.car(TEAMS[0]).mode == "drive")
+    go(2.0)
+    assert TEAMS[0] in race.change_go(wire.now)["out"], \
+        "a rejoin whose GO already ran out still stands in its box before it leaves"
+
+
 def t_stop_ends_the_senders():
     wire = Wire()
     f = field(wire, cars=2)
