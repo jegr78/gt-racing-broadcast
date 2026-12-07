@@ -467,7 +467,7 @@ load once the checkout is known; the role needs `[ctc]`). Each member opens the 
 at `/view?as=<id>` in a browser context of its own and acts as a person does there: `channel`
 (name), `command` (text such as `/stats`, options {name: value}, optional channel), `press`
 (button: a custom id prefix or a label, on the latest message that has it), `choose` (select:
-a custom id prefix, values), `modal` (fields {label: text}), `wait` (channel, contains,
+a custom id prefix, values), `modal` (fields {label: text, or a list of option values for a multi-select}), `wait` (channel, contains,
 ephemeral, timeout in seconds), `read` (channel, last: `messages` as {author, content, embeds
 [{title, fields [{name, value}]}], attachments, ephemeral}) and `webhook` (channel, admin only:
 `url`, a run secret). An answer "This interaction failed" or a refused interaction fails the

@@ -157,11 +157,15 @@ class DiscordViewRole(Surface):
             raise StepError(f"modal: fields is {{label: text}}, not {fields!r}")
         self.until(self.pg.locator(self.sel("modal")).first.is_visible, "the dialog", slow=None)
         for label, value in fields.items():
+            if isinstance(value, list) and not (value and all(isinstance(v, str) for v in value)):
+                raise StepError(f"modal: field {label!r} takes text or a list of option values, not {value!r}")
             if not self.count(self.sel("modal_label", label=label)):
                 raise StepError(f"modal: the dialog has no field {label!r}")
             target = self.sel("modal_field", id=self.attr(self.sel("modal_label", label=label), "for"))
             if self.attr(target, "data-field-type") == "select":
                 self.choose(target, f"field {label}", value=value)
+            elif isinstance(value, list):
+                raise StepError(f"modal: field {label!r} is text, not a list")
             else:
                 self.fill(target, value, f"field {label}")
         return self._interact(lambda: self.click(self.sel("modal_submit"), "Submit"), "modal submit")

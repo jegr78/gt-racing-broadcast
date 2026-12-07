@@ -138,7 +138,7 @@ class Locator:
 
     def select_option(self, label=None, value=None, timeout=None):
         want = label if label is not None else value
-        if want not in self._el().options:
+        if any(w not in self._el().options for w in (want if isinstance(want, list) else [want])):
             raise TimeoutError(f"no option {want}")
         self._el().value = want
         if self._el().on_change:

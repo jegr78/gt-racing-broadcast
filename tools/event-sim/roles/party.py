@@ -145,7 +145,8 @@ class Surface(builtin.PageRole):
                 if label is not None:
                     loc.select_option(label=str(label), timeout=CONTROL_MS)
                 else:
-                    loc.select_option(value=str(value), timeout=CONTROL_MS)
+                    loc.select_option(value=[str(v) for v in value] if isinstance(value, list) else str(value),
+                                      timeout=CONTROL_MS)
             except Exception:
                 raise StepError(f"{what}: no option {label if label is not None else value!r}") from None
 

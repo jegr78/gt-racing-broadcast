@@ -129,6 +129,18 @@ def t_press_choose_and_modal_act_on_the_latest_message_and_the_dialog():
     raises(lambda: role.do("modal", {"fields": {"Missing": "x"}}), "Missing")
 
 
+def t_a_modal_list_selects_every_option_of_a_multi_select():
+    role, page, _ = make()
+    page.add(SEL["modal"])
+    page.add(SEL["modal_label"].format(label="Available dry tyres"), attrs={"for": "field-available"})
+    tyres = page.add(SEL["modal_field"].format(id="field-available"), options=["RS", "RM", "RH"],
+                     attrs={"data-field-type": "select"})
+    page.add(SEL["modal_submit"], on_click=lambda: page.respond(INTERACT, 200, {"type": "private"}))
+    assert role.do("modal", {"fields": {"Available dry tyres": ["RS", "RM"]}}) == {"reply": "private"}
+    assert tyres.value == ["RS", "RM"], tyres.value
+    raises(lambda: role.do("modal", {"fields": {"Available dry tyres": ["RS", 2]}}), "Available dry tyres")
+
+
 def t_read_returns_embeds_and_marks_ephemeral_replies():
     role, page, _ = make()
     on_channel(page, "team-alpha")
