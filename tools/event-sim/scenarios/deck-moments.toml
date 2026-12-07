@@ -471,7 +471,7 @@ shot = { name = "est-ahead-quiet", element = ".area[data-area=\"race\"] .dd > .t
 
 [[step]]
 id = "estimate_ahead"
-at = "after:leader_quiet"
+at = "after:leader_quiet+20s"
 role = "race_control"
 do = "estimate"
 args = { entry = "${lead.entries.0.entry}", ref = "${lead.entries.1.entry}", seconds = 1.8, ahead = true }
@@ -498,7 +498,7 @@ shot = { name = "est-ahead-obs-tower", element = "#drivers-tower" }
 
 [[step]]
 id = "sender_back"
-at = "after:leader_quiet"
+at = "after:estimate_ahead+75s"
 role = "drivers"
 do = "unmute"
 args = { entry = "${lead.entries.0.entry}" }
