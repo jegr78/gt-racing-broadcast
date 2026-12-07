@@ -149,7 +149,7 @@
                  early_exit: "early box exit", early_exit_dismiss: "early box exit dismissed",
                  reassign: "reassign", disconnect: "disconnect", red_flag_cover_down: "cover down",
                  fastest: "fastest lap", quali: "qualifying time", quali_lap: "qualifying lap", compound: "tyre compound",
-                 restart_tyres: "restart tyres", tyre_stop: "pit stop tyres",
+                 restart_tyres: "restart tyres", tyre_set: "tyre set",
                  recording_start: "recording start", recording_stop: "recording stop",
                  dc_confirm: "DC confirmed", dc_dismiss: "DC dismissed", dc_hand: "DC recorded by hand",
                  estimate: "estimate", estimate_end: "estimate ended", retire: "retirement",
@@ -1504,16 +1504,24 @@
     // Each set still open: a pit stop waits for "tyres changed" or "no change", another set for its compound.
     function pendingControls(entry, s, sel) {
       return (s ? s.pending : []).map(function (p) {
-        if (p.kind !== "stop") return el("span", {cls: "pill amb", text: "Compound?",
-                                                   title: "Pick the compound of this " + p.kind + " set"});
+        if (p.kind !== "stop") {
+          var name = el("select", {"aria-label": "Compound of the " + p.kind + " set of " + entry},
+                        [opt("", p.kind[0].toUpperCase() + p.kind.slice(1) + " set: compound?")].concat(
+                          COMPOUNDS.slice(1).map(function (c) { return opt(c[0], c[1]); })));
+          name.addEventListener("change", function () {
+            if (name.value) act("/drivers/race/tyre-set", {entry: entry, index: p.index, change: true, code: name.value},
+                                "Tyre set named: " + entry);
+          });
+          return name;
+        }
         var changed = button("Tyres changed", "", "tyre_changed\u0000" + entry + p.index, function () {
-          act("/drivers/race/tyre-stop", {entry: entry, index: p.index, change: true, code: sel.value},
+          act("/drivers/race/tyre-set", {entry: entry, index: p.index, change: true, code: sel.value},
               "Tyre change counted: " + entry);
         });
         changed.disabled = !sel.value;
         return el("span", {cls: "pills", style: "align-items: center"}, [el("span", {cls: "pill amb", text: "Pit stop: tyres?"}), changed,
           button("No change", "", "tyre_kept\u0000" + entry + p.index, function () {
-            act("/drivers/race/tyre-stop", {entry: entry, index: p.index, change: false}, "No tyre change: " + entry);
+            act("/drivers/race/tyre-set", {entry: entry, index: p.index, change: false}, "No tyre change: " + entry);
           })]);
       });
     }

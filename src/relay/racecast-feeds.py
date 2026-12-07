@@ -16183,7 +16183,7 @@ def make_handler(relay, panel_path=None, hud_source=None, hud_path=None, assets_
                     if action == "change" and self._rejected(body.get("conn")):
                         return self._send({"ok": False, "error": "this driver was rejected"}, 409)
                     if action in ("quali", "quali-lap", "fastest", "compound", "estimate", "retire",
-                                  "driver-name", "dc", "early-exit-dismiss", "tyre-stop") and hud_source:
+                                  "driver-name", "dc", "early-exit-dismiss", "tyre-set") and hud_source:
                         roster = hud_source.roster_names()
                         named = [body.get(k) for k in ("entry", "ref") if body.get(k) is not None]
                         if roster and any(n not in roster for n in named):
@@ -16248,7 +16248,7 @@ def make_handler(relay, panel_path=None, hud_source=None, hud_path=None, assets_
                         "restart-order": lambda: svc.restart_order(who, b.get("order"), b.get("rev"), b.get("crash")),
                         "restart-stint": lambda: svc.restart_stint(who, b.get("next"), b.get("crash")),
                         "restart-tyres": lambda: svc.set_restart_tyres(who, b.get("new"), b.get("crash")),
-                        "tyre-stop": lambda: svc.decide_tyres(who, b.get("entry"), b.get("index"),
+                        "tyre-set": lambda: svc.decide_tyres(who, b.get("entry"), b.get("index"),
                                                               b.get("change"), b.get("code")),
                         "red-flag-end": lambda: svc.end_red_flag(who, b.get("crash")),
                         "restart-mode": lambda: svc.set_restart_mode(who, b.get("mode")),

@@ -51,7 +51,7 @@ def t_a_stop_without_a_tyre_change_counts_nothing_and_rs_to_rs_counts_one():
     led.decide("A", 2, True, "RS")
     s = led.summary("A")
     assert s["sets"] == {"RS": 2} and s["pending"] == [], f"no change counts nothing, RS to RS one set: {s}"
-    for bad in ((0, True, "RS"), (2, True, "XX"), (7, False, None)):
+    for bad in ((0, False, None), (2, True, "XX"), (7, False, None)):
         try:
             led.decide("A", *bad)
         except ValueError:
@@ -93,6 +93,44 @@ def t_the_ledger_survives_a_rebuilt_race_without_counting_again():
     s = again.summary("A")
     assert [p["kind"] for p in s["pending"]] == ["stop", "stop"] and s["sets"] == {"RM": 1}, \
         f"a restored ledger keeps its sets and counts only stops after the restore: {s}"
+
+
+def t_an_older_set_without_a_compound_is_named_by_its_index():
+    led = _ledger(_row("A"))
+    _ledger(_row("A", ["change"]), ledger=led)
+    led.set_compound("A", "RM")
+    assert led.summary("A")["pending"] == [{"index": 0, "kind": "start", "code": None}], \
+        "the desk compound names the newest set only"
+    led.decide("A", 0, True, "RS")
+    assert led.summary("A") == {"sets": {"RS": 1, "RM": 1}, "text": "RS 1 · RM 1", "pending": []}, led.summary("A")
+    for bad in ((0, False, None), (0, True, "XX"), (2, True, "RM"), ("0", True, "RM")):
+        try:
+            led.decide("A", *bad)
+        except ValueError:
+            continue
+        raise AssertionError(f"refused: {bad}")
+
+
+def t_a_compound_edit_after_no_change_names_the_set_on_the_car():
+    led = _ledger(_row("A"), compounds={"A": "RM"})
+    _ledger(_row("A", ["box"]), ledger=led)
+    led.decide("A", 1, False)
+    led.set_compound("A", "RH")
+    assert led.summary("A") == {"sets": {"RH": 1}, "text": "RH 1", "pending": []}, \
+        f"no change stays no change, the edit corrects the set on the car: {led.summary('A')}"
+
+
+def t_the_restart_switch_is_asked_only_for_a_restart():
+    asked = []
+
+    def switch():
+        asked.append(1)
+        return False
+    led = _ledger(_row("A"), compounds={"A": "RM"})
+    _ledger(_row("A", ["box"]), ledger=led, restart_new=switch)
+    assert not asked, "no restart, no question"
+    _ledger(_row("A", ["box", "restart"]), ledger=led, restart_new=switch)
+    assert asked == [1] and led.summary("A")["sets"] == {"RM": 1}, (asked, led.summary("A"))
 
 
 def t_a_malformed_doc_is_skipped():

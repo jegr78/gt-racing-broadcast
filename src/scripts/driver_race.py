@@ -1994,13 +1994,16 @@ class Service:
             self._log(who, "compound", entry=entry, code=code)
             self._current()
             if self._tyres.set_compound(entry, code):
+                self._tyres_unsaved = True         # a failed write is taken again at the next tick
                 self._save_tyres()
+                self._tyres_unsaved = False
         return self.standings()
 
     def _take_tyres(self, race, st, compounds):
         """Count the tyre sets of the race's new tyre events into the ledger."""
         codes = {e: v["code"] for e, v in compounds.items()}
-        if self._tyres.observe(st["entries"], st["state"] in COUNTING, codes, self._tyre_restart(race)["new"]):
+        if self._tyres.observe(st["entries"], st["state"] in COUNTING, codes,
+                               lambda: self._tyre_restart(race)["new"]):
             self._tyres_unsaved = True
         if not self._tyres_unsaved:
             return
@@ -2039,14 +2042,16 @@ class Service:
         return self.standings()
 
     def decide_tyres(self, who, entry, index, change, code=None):
-        """Race Control's decision on a pit stop of `entry`: a tyre change to `code` or no
-        change. ValueError, with nothing changed, for an unknown stop."""
+        """Race Control's decision on tyre set `index` of `entry`: a stop's tyre change to
+        `code` or no change, another set's compound. ValueError, with nothing changed, otherwise."""
         entry = _entry_name(entry)
         with self._lock:
             self._current()
             self._tyres.decide(entry, index, change, code)
+            self._tyres_unsaved = True
             self._save_tyres()
-            self._log(who, "tyre_stop", entry=entry, index=index, change=change, code=code)
+            self._tyres_unsaved = False
+            self._log(who, "tyre_set", entry=entry, index=index, change=change, code=code)
         return self.standings()
 
     def set_quali(self, who, entry, ms=None, clear=False):

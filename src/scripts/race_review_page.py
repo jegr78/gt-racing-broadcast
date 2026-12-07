@@ -257,7 +257,7 @@ var ReviewCore = (function () {
                  restart_point: "Restart point", restart_order: "Restart order", restart_stint: "Restart stint",
                  restart_mode: "Restart mode", release: "Release", retire: "Retirement", estimate: "Estimate",
                  estimate_end: "Estimate ended", rejoin: "Rejoin mark", rejoin_used: "Rejoin used",
-                 compound: "Tyre", restart_tyres: "Restart tyres", tyre_stop: "Pit stop tyres", fastest: "Fastest lap", change: "Driver change override",
+                 compound: "Tyre", restart_tyres: "Restart tyres", tyre_set: "Tyre set", fastest: "Fastest lap", change: "Driver change override",
                  early_exit: "Early box exit", early_exit_dismiss: "Early box exit dismissed",
                  driver_name: "Driver name", recording_start: "Recording started", recording_stop: "Recording stopped",
                  new_event: "New event", finish: "Finish", final_lap: "Final lap", reset: "Race reset",

@@ -51,7 +51,8 @@ class Ledger:
     def observe(self, rows, counting, compounds, restart_new):
         """Take the race rows' new tyre events. `counting` is whether the race counts,
         `compounds` {entry: code} the desk's compounds, `restart_new` whether a restart
-        counts a new set. True when a set was added or changed."""
+        counts a new set, or a callable asked only when a restart comes. True when a set
+        was added or changed."""
         changed = False
         for row in rows:
             entry, log = row.get("entry"), row.get("tyre_log")
@@ -70,6 +71,8 @@ class Ledger:
             changed |= self._convert(entry, log, compounds)
             for index in range(seen, len(log)):
                 kind = _EVENT_KIND.get(log[index])
+                if kind == "restart" and callable(restart_new):
+                    restart_new = restart_new()
                 if kind is None or len(items) >= MAX_ITEMS or (kind == "restart" and not restart_new):
                     continue
                 code = None if kind == "stop" else compounds.get(entry)
@@ -91,24 +94,23 @@ class Ledger:
         return changed
 
     def set_compound(self, entry, code):
-        """Race Control entered `code` for `entry`: it confirms a tyre change at the
-        newest stop, or names the compound of the newest set. False without a set."""
-        items = self._items.get(entry)
+        """Race Control entered `code` for `entry`: it confirms a tyre change at an
+        undecided newest stop, or names the compound of the set on the car. False
+        without a set."""
+        items = [i for i in self._items.get(entry) or () if i["kind"] != "stop" or i["change"] is not False]
         if not items or code not in CODES:
             return False
-        newest = items[-1]
-        if newest["kind"] == "stop":
-            newest.update(change=True, code=code)
-        else:
-            newest["code"] = code
+        items[-1].update(code=code, change=True if items[-1]["kind"] == "stop" else None)
         return True
 
     def decide(self, entry, index, change, code=None):
-        """Race Control's decision on stop `index` of `entry`: a tyre change to `code`, or
-        no change. ValueError for anything else."""
+        """Race Control's decision on set `index` of `entry`: a stop's tyre change to
+        `code` or no change, another set's compound `code`. ValueError for anything else."""
         items = self._items.get(entry) or []
-        if type(index) is not int or not 0 <= index < len(items) or items[index]["kind"] != "stop":
-            raise ValueError("no pit stop of that entry at that index")
+        if type(index) is not int or not 0 <= index < len(items):
+            raise ValueError("no tyre set of that entry at that index")
+        if items[index]["kind"] != "stop" and change is not True:
+            raise ValueError("a start, lobby or restart set counts: name its compound")
         if change is True:
             if code not in CODES:
                 raise ValueError("a tyre change names its compound: " + ", ".join(CODES))

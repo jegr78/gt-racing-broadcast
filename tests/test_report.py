@@ -42,6 +42,27 @@ def _seed_db(path):
     conn.close()
 
 
+def t_the_report_reads_the_tyre_sets_of_the_race():
+    import json
+    import driver_race
+    orig = rc._runtime_dir
+    with tempfile.TemporaryDirectory() as d:
+        rc._runtime_dir = lambda: d
+        try:
+            assert rc._report_tyre_sets() is None, "no actions file, no section"
+            with open(os.path.join(d, driver_race.ACTIONS), "w", encoding="utf-8") as fh:
+                json.dump({"tyre_sets": {"entries": {"B": [{"kind": "start", "code": "RS"}],
+                                                     "A": [{"kind": "start", "code": "RM"},
+                                                           {"kind": "stop", "code": None, "change": None}]}}}, fh)
+            assert rc._report_tyre_sets() == [{"entry": "A", "text": "RM 1", "open": 1},
+                                               {"entry": "B", "text": "RS 1", "open": 0}], rc._report_tyre_sets()
+            with open(os.path.join(d, driver_race.ACTIONS), "w", encoding="utf-8") as fh:
+                fh.write("{broken")
+            assert rc._report_tyre_sets() is None, "a broken file leaves the section out"
+        finally:
+            rc._runtime_dir = orig
+
+
 def t_generate_writes_file(monkeypatch=None):
     with tempfile.TemporaryDirectory() as d:
         db = os.path.join(d, "health-history.db")

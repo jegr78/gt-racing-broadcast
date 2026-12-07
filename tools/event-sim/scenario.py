@@ -47,7 +47,7 @@ EVENT_KEYS = {"stints", "stint_laps", "track", "track_length_m", "cars", "classe
 ENTRY_KEYS = {"entry", "driver"}
 # Steps a solo relay cannot serve: it has no A/B feeds, no Schedule and one lobby.
 SOLO_REFUSED = {("director", "next"), ("director", "approve_link"), ("commentator", "submit_link"),
-                ("race_control", "restart_stint"), ("race_control", "stint_laps"),
+                ("race_control", "restart_stint"), ("race_control", "stint_laps"), ("race_control", "restart_tyres"),
                 ("race_control", "early_change"), ("race_control", "early_keep"),
                 ("drivers", "next_lobby"), ("drivers", "leave_early"), ("drivers", "change"),
                 ("drivers", "register_stint")}

@@ -1051,7 +1051,7 @@ def t_tyre_sets_count_for_the_crew_and_survive_a_relay_restart_but_not_a_race_re
     assert svc.dashboard()["entries"][0]["tyre_sets"] == "RM 1 · RH 1", svc.dashboard()["entries"][0]
     assert "tyre_sets" not in dr.public_view(svc.dashboard())["entries"][0], "the public timing carries no sets"
     with open(dr.audit_path_for(path), encoding="utf-8") as fh:
-        assert any(json.loads(line)["action"] == "tyre_stop" for line in fh), "the decision is audited"
+        assert any(json.loads(line)["action"] == "tyre_set" for line in fh), "the decision is audited"
     again, _c, _p = _dash_service(ctx, path)
     assert again.standings()["tyre_sets"]["A"]["text"] == "RM 1 · RH 1", "the sets survive a relay restart"
     again.reset("rc:Anna")

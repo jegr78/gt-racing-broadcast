@@ -399,7 +399,7 @@ def t_driver_telemetry_controls_for_directors_and_race_control():
 
 def t_race_control_reaches_the_restart_routes_and_nothing_else_new():
     for x in ("red-flag-answer", "restart-point", "restart-order", "restart-stint", "red-flag-end",
-              "go-time", "go-start", "go-given", "dc", "early-exit-dismiss", "restart-tyres", "tyre-stop"):
+              "go-time", "go-start", "go-given", "dc", "early-exit-dismiss", "restart-tyres", "tyre-set"):
         path = ["drivers", "race", x]
         assert cp.decide({"race_control"}, ["race-control"] + path, "POST") == cp.ALLOW, x
         assert cp.decide({"director"}, path, "POST") == cp.ALLOW, x
@@ -409,7 +409,7 @@ def t_race_control_reaches_the_restart_routes_and_nothing_else_new():
     assert cp._DRIVER_DESK_POST == _DESK_POST_BEFORE | {
         ("race", x) for x in ("red-flag-answer", "restart-point", "restart-order", "restart-stint",
                               "red-flag-end", "go-time", "go-start", "go-given", "dc",
-                              "early-exit-dismiss", "restart-tyres", "tyre-stop")}, \
+                              "early-exit-dismiss", "restart-tyres", "tyre-set")}, \
         "no other new desk route"
     for path in (["drivers", "race", "reset"], ["drivers", "race", "new-event"], ["drivers", "data"]):
         assert cp.decide({"producer", "race_control"}, ["race-control"] + path, "POST") == cp.NOT_FOUND, path

@@ -52,7 +52,7 @@ _DRIVER_DESK_POST = {("reassign",), ("disconnect",), ("race", "recording"),
                           "release", "rejoin", "correct", "change", "fastest", "quali", "quali-lap", "compound",
                           "estimate", "retire", "driver-name", "stint-laps",
                           "formation-lap", "hud-message", "red-flag-answer", "restart-point", "restart-order", "restart-stint",
-                          "red-flag-end", "restart-tyres", "tyre-stop",
+                          "red-flag-end", "restart-tyres", "tyre-set",
                           "go-time", "go-start", "go-given", "dc", "early-exit-dismiss")}
 
 
