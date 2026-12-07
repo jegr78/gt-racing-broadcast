@@ -401,7 +401,7 @@ racecast setup --out runtime/<profile>/GT_Racing_Endurance.import.json
 > lands at `runtime/<profile>/GT_Racing_Endurance.import.json`: that's where the next step
 > picks it up.
 
-> **In the Control Center:** **Assets → Download** fetches the graphics and media;
+> **In the Control Center:** **Profile → Assets → Graphics / Media → Download** fetches the graphics and media;
 > the **Setup** view's `setup` step builds the import collection.
 
 Then in OBS: **Scene Collection → Import →** pick that file, and switch to it. The

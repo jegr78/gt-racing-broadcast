@@ -381,9 +381,9 @@ role, but does not have to.
 When the interviews and the on-air wrap-up are done, the director presses **OUTRO**, the
 looping outro clip plays (with its own audio) and stays on air. After that you can **Stop
 Streaming** in OBS at any time, then wind everything down with **Stop event**
-(`racecast event stop`). With a Producer tab, the director's final **End Part** stops the stream and runs Stop event
-for you. Stop event also writes the post-event report, sends it to the league's Discord
-channel (skip with `--no-report`), and writes the
+(`racecast event stop`). With a Producer tab, the director's final **End Part** stops the
+stream and runs Stop event for you. Stop event also writes the post-event report and
+sends it to the league's Discord channel, `--no-report` skips that. It also writes the
 [race review](Driver-Telemetry#race-review), the stewards' file with the standings, lap
 times and decisions of the whole event, and copies the review into the league's shared
 folder when the Profile view sets one. (`Ctrl+C` only applies to the foreground `racecast relay run`

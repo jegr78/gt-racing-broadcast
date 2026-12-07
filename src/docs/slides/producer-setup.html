@@ -42,11 +42,11 @@ This station **pulls in** as much as it **pushes out**. On the same line, at the
 - **POV** (optional driver picture-in-picture): ~3–6 Mbps
 - **Program out** to the league channel: ~6–9 Mbps
 
-Feed A, Feed B and POV come **down** while the program goes **up**, for most of the race. **Wired only**. Wi-Fi jitter at a driver change is the classic failure.
+With auto-arm, the default, Feed A and Feed B come **down** for most of the race while the program goes **up**, plus POV when it runs. **Wired only**. Wi-Fi jitter at a driver change is the classic failure.
 
 Details: [Set up the broadcast PC](https://github.com/jegr78/gt-racing-broadcast/wiki/Set-up-the-broadcast-PC)
 
-Note: Download matters as much as upload, because this station pulls in as much as it pushes out, on the same line at the same time. Feed A, the on-air pull, takes about five to six megabits, and Feed B, the next commentator pulled ahead, takes the same. The optional POV picture-in-picture takes about three to six, and the program going out to the league channel takes about six to nine. For most of the race, Feed A, B and POV come down while the program goes up. So use wired only. Wi-Fi jitter at a driver change is the classic failure.
+Note: Download matters as much as upload, because this station pulls in as much as it pushes out, on the same line at the same time. Feed A, the on-air pull, takes about five to six megabits, and Feed B, the next commentator pulled ahead, takes the same. The optional POV picture-in-picture takes about three to six, and the program going out to the league channel takes about six to nine. With auto-arm, the default, Feed A and B come down for most of the race while the program goes up, plus POV when it runs. So use wired only. Wi-Fi jitter at a driver change is the classic failure.
 </script></section>
 
 <section data-markdown><script type="text/template">
@@ -94,13 +94,13 @@ Your **station** still needs Tailscale (it provides the MagicDNS host + Funnel).
 - **macOS / Windows:** open the Tailscale app and sign in (free account).
 - **Linux:** `sudo tailscale up` (open the printed login URL), then `sudo tailscale set --operator=$USER`.
 
-Once: **Crew Console → Check prerequisites**, then **Apply missing prerequisites**. Turn on HTTPS certificates in the Tailscale admin console.
+Once: put a Tailscale API access token into **General Settings** as `RACECAST_TS_API_KEY`. Then **Crew Console → Check prerequisites** and **Apply missing prerequisites**. Turn on HTTPS certificates in the Tailscale admin console.
 
 After that, **Start event** opens `/console` to the internet. Crew need **no Tailscale account**. Inviting directors onto your tailnet is the fallback.
 
 Details: [Set up the broadcast PC](https://github.com/jegr78/gt-racing-broadcast/wiki/Set-up-the-broadcast-PC) · [Director Setup](https://github.com/jegr78/gt-racing-broadcast/wiki/Director-Setup)
 
-Note: To connect remote directors, your station still needs Tailscale, because it provides the MagicDNS host and the Funnel. Sign in just once. On macOS or Windows, open the Tailscale app and sign in with a free account. On Linux, run sudo tailscale up, open the printed login URL, then set yourself as the operator. Once, in the Crew Console view, press Check prerequisites, then Apply missing prerequisites, and turn on HTTPS certificates in the Tailscale admin console. After that, Start event opens slash console to the internet, and your crew need no Tailscale account. Inviting directors onto your own tailnet is the fallback.
+Note: To connect remote directors, your station still needs Tailscale, because it provides the MagicDNS host and the Funnel. Sign in just once. On macOS or Windows, open the Tailscale app and sign in with a free account. On Linux, run sudo tailscale up, open the printed login URL, then set yourself as the operator. Once, put a Tailscale API access token into General Settings as RACECAST TS API KEY. Then, in the Crew Console view, press Check prerequisites, then Apply missing prerequisites, and turn on HTTPS certificates in the Tailscale admin console. After that, Start event opens slash console to the internet, and your crew need no Tailscale account. Inviting directors onto your own tailnet is the fallback.
 </script></section>
 
 <section data-markdown><script type="text/template">

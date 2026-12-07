@@ -465,7 +465,7 @@ while the condition holds and disappear on their own when it is resolved:
 | **TIMER SHEET SYNC FAILED** (red) | the race timer's state is not reaching the sheet, a producer handover would not pick up the correct remaining time | tell the producer; details in [Race Timer](Race-Timer) |
 | **FEED A / B / POV DOWN** (red) | that feed lost its live stream | press **RELOAD** for it, or cut to the other feed or Standby |
 | **PING-PONG DESYNC** (red) | the on-air feed is not delivering while the other feed serves stint N | press **Resync to stint N** in the banner |
-| **OBS NOT REACHABLE** (amber) | the relay cannot reach OBS, so NEXT cannot cut by itself | use the manual feed and scene buttons; tell the producer |
+| **OBS NOT REACHABLE** (amber) | the relay cannot reach OBS, so NEXT cannot cut by itself | cut with the Companion buttons (see the break-glass fallback below); tell the producer |
 | **COOKIES N H OLD** (amber) | the producer's YouTube cookies are stale while a Schedule, Qualifying or POV source is on YouTube, so the **next handover may fail** (no banner when no feed uses YouTube) | tell the producer: `racecast cookies firefox` on the producer machine |
 
 One-off action failures (a button press that didn't take) show as short
