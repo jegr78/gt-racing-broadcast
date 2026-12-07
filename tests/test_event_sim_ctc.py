@@ -216,6 +216,14 @@ def t_the_matchday_scenario_loads_and_every_party_step_is_chained():
     assert chapters[0] == "Before race day", chapters
 
 
+def t_every_chain_check_of_the_spec_is_in_the_scenario():
+    path = os.path.join(os.path.dirname(ctc.__file__), "ctc", "matchday.toml")
+    steps = {s.id: s for s in scenario.load(path, roles.default_registry()).steps}
+    for name in ("check_pick", "check_lineups", "check_score", "check_final", "check_case1", "check_machine"):
+        assert name in steps, f"the scenario lacks the chain check {name}"
+        assert steps[name].expect, f"{name} checks nothing"
+
+
 def t_the_checkout_comes_from_the_flag_or_env_only():
     with tempfile.TemporaryDirectory() as d:
         path = os.path.join(d, "s.toml")

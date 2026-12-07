@@ -104,6 +104,8 @@ CTC = {
     "pick_action": "#pick-action",
     "pick_revision": "#pick-revision",
     "pick_reason": "#pick-reason",
+    "pick_comparison": "#pick-comparison tbody tr", "pick_publication": "#pick-publication > p",
+    "pick_published_fields": "#pick-publication li",
     "save_decision": 'button:text-is("Save review decision")',
     "teaser": "#discordTeaser",
     "save_match": '[data-testid="match-edit-save"]',

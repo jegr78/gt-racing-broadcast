@@ -19,6 +19,7 @@ RELAY_READS = frozenset({
     "/schedule/data", "/crew/data", "/qualifying/data", "/event-notes/data", "/league-widgets/data"})
 READ_ONLY = {"ctc": ("result", "event"), "standin": ("log", "messages")}
 _WEBHOOK = re.compile(r"/webhooks/(\d+)/")
+THREADS = (10, 11, 12)          # Discord's announcement, public and private thread types
 
 
 def relay_read(path):
@@ -126,9 +127,9 @@ class CtcProbe(Probe):
 
 
 class StandinProbe(Probe):
-    """The Discord stand-in: `standin.log` (every write CTC sent, {method, path, channel_id};
+    """The Discord stand-in: `standin.log` (every write CTC sent, {method, path, channel_id, place};
     the channel is the one the path names, the thread a webhook post targets, or the channel
-    the webhook's messages landed in) and `standin.messages('announcements')` (a channel's
+    the webhook's messages landed in; `place` is its name, a thread's that of its parent) and `standin.messages('announcements')` (a channel's
     messages, oldest first)."""
     fields = ("log",)
     calls = ("messages",)
@@ -152,7 +153,20 @@ class StandinProbe(Probe):
             else:
                 channel_id = None
             out.append({"method": entry.get("method"), "path": path, "channel_id": channel_id})
+        places = {}
+        for entry in out:
+            cid = entry["channel_id"]
+            if cid is not None and cid not in places:
+                places[cid] = self._place(cid)
+            entry["place"] = places.get(cid)
         return View(out)
+
+    def _place(self, channel_id):
+        """The channel's name, or for a thread the name of its parent channel."""
+        channel = _get(self.base, f"/api/v10/channels/{channel_id}")
+        if channel.get("type") in THREADS and channel.get("parent_id"):
+            channel = _get(self.base, f"/api/v10/channels/{channel['parent_id']}")
+        return channel.get("name")
 
     def _webhook_channels(self):
         """{webhook id: channel id} from the messages each webhook posted in a guild channel."""

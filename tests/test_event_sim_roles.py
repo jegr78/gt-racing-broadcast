@@ -375,7 +375,8 @@ def t_the_registry_has_every_party_and_its_actions():
     want = {"producer": {"open", "close", "hold", "pick_track", "race_settings", "start_event", "stop_event", "relay_restart", "league"},
             "director": {"open", "close", "hold", "approve_link", "next", "scene", "red_flag",
                          "show_dashboard", "cue", "chat", "graphic", "pov", "hud", "mode", "start_part",
-                         "end_part", "fit", "view", "play", "timer", "timer_key", "live_timing", "league_take"},
+                         "end_part", "fit", "view", "play", "timer", "timer_key", "live_timing", "league_take",
+                         "league_widget"},
             "race_control": {"open", "close", "hold", "approve_driver", "approve_drivers", "final_lap", "formation_lap",
                              "finish", "red_flag",
                              "release", "retire", "rejoin", "go_time", "go_open", "go_minimize", "estimate", "add_lap", "set_time", "correction",
@@ -795,6 +796,25 @@ def t_league_take_waits_for_the_graphic_and_copies_it_over_race_results():
     page.els["#leagueTake"].on_click = lambda: page.respond("/league/graphic/take",
                                                             body={"ok": False, "error": "no graphic"})
     fails(lambda: role.do("league_take", {}), "no graphic")
+
+
+def t_league_widget_shows_or_hides_the_named_widget_and_keeps_its_state():
+    role, page, _ = make(party.DirectorRole)
+    page.add('.navbtn[data-area="race"]')
+    key = '#leagueWidgets .lwrow:has(.lwname:has-text("Live score (")) button'
+    button = page.add(key, text="SHOW")
+
+    def show():
+        page.respond("/league/widget/live-score/show", body={"ok": True})
+        button.text = "HIDE"
+    button.on_click = show
+    assert role.do("league_widget", {"title": "Live score", "on": True}) == {"on": True}
+    assert page.clicks.count(key) == 1, page.clicks
+    assert role.do("league_widget", {"title": "Live score", "on": True}) == {"on": True}
+    assert page.clicks.count(key) == 1, "a widget already on air is kept"
+    button.on_click = lambda: page.respond("/league/widget/live-score/hide", body={"ok": False, "error": "gone"})
+    fails(lambda: role.do("league_widget", {"title": "Live score", "on": False}), "gone")
+    fails(lambda: role.do("league_widget", {"on": True}), "title")
 
 
 def t_live_timing_presses_the_program_bus_key_from_the_light_the_panel_polled():

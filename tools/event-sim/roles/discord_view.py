@@ -232,7 +232,8 @@ class DiscordViewRole(Surface):
         if type(last) is not int or not 1 <= last <= 50:
             raise StepError(f"read: last is a whole number 1-50, not {last!r}")
         self._channel(args.get("channel"))
-        return {"messages": self._rows(last)}
+        messages = self._rows(last)
+        return {"messages": messages, "attachments": [a for m in messages for a in m["attachments"]]}
 
     def act_webhook(self, args):
         self._channel(args.get("channel"))
