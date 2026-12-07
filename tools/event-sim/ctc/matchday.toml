@@ -7,6 +7,11 @@ description = "A CTC matchday through CTC, the Discord stand-in and racecast."
 max_minutes = 110
 
 [event]
+profile = "solo-commentary"
+stints = 1
+track = "6e378b"
+track_length_m = 1200
+seed = 7
 
 [ctc]
 [[ctc.teams]]
@@ -427,3 +432,188 @@ role = "ctc_admin"
 do = "publish"
 args = { match = "${match.match_id}", outputs = ["match preview"], teaser = "Alpha and Bravo open the 2027 season at Suzuka." }
 caption = "The admin posts the match preview with its teaser"
+
+[[step]]
+id = "track"
+at = "after:preview"
+role = "producer"
+do = "pick_track"
+chapter = "The match"
+caption = "The producer picks Suzuka, the CTC match's track"
+card = { title = "The match", subtitle = "Qualifying and race in one solo commentary event, live with CTC" }
+
+[[step]]
+id = "race_settings"
+at = "after:track"
+role = "producer"
+do = "race_settings"
+args = { formation = false, finish_mode = "laps", laps = 10 }
+expect = ["race.settings.lap_count == 10"]
+
+[[step]]
+id = "start_event"
+at = "after:race_settings"
+role = "producer"
+do = "start_event"
+expect = ["relay.up"]
+
+[[step]]
+id = "league"
+at = "after:start_event"
+role = "producer"
+do = "league"
+args = { ref = "${match.ref}" }
+caption = "The producer loads the CTC match once: its leg and its live-score widget"
+
+[[step]]
+id = "quali_mode"
+at = "after:league"
+role = "director"
+do = "mode"
+args = { mode = "qualifying" }
+expect = ["relay.status.qualifying.active"]
+timeout = "20s"
+caption = "The director switches to qualifying mode before the cars leave the pits"
+
+[[step]]
+id = "register"
+at = "after:quali_mode"
+role = "drivers"
+do = "register"
+args = { stints = 1, start = "flying" }
+expect = ["result('register').registered == 12"]
+
+[[step]]
+id = "approve"
+at = "after:register"
+role = "race_control"
+do = "approve_all"
+expect = ["result('approve').approved == 12"]
+timeout = "30s"
+caption = "Race Control approves the twelve senders and assigns them to their drivers"
+
+[[step]]
+id = "flying_laps"
+at = "after:approve"
+role = "drivers"
+do = "start"
+
+[[step]]
+id = "quali_session"
+at = "after:flying_laps"
+role = "director"
+do = "hold"
+args = { seconds = 90 }
+caption = "Twelve cars drive flying laps; CTC's live score counts the qualifying order"
+
+[[step]]
+id = "quali_times"
+at = "after:quali_session"
+role = "api"
+do = "get"
+args = { path = "/drivers/race" }
+expect = ["len(race.qualifying) == 12", "None not in pluck(race.qualifying, 'best_ms')"]
+timeout = "60s"
+
+[[step]]
+id = "race_session"
+at = "after:quali_times"
+role = "drivers"
+do = "race_session"
+args = { order = "qualifying" }
+caption = "GT7 moves the room to its race session: the cars stand on the grid in qualifying order"
+
+[[step]]
+id = "race_mode"
+at = "after:race_session"
+role = "director"
+do = "mode"
+args = { mode = "race" }
+expect = ["not relay.status.qualifying.active", "race.state == 'waiting'",
+          "race.grid.source == 'qualifying'", "race.grid.order == result('race_session').order"]
+timeout = "20s"
+
+[[step]]
+id = "race_start"
+at = "after:race_mode"
+role = "race_control"
+do = "race_start"
+expect = ["race.start_armed", "race.grid.source == 'qualifying'"]
+timeout = "15s"
+caption = "Race Control checks the Starting grid and presses Race start"
+
+[[step]]
+id = "green"
+at = "after:race_start"
+role = "drivers"
+do = "start"
+
+[[step]]
+id = "hold_gap"
+at = "lap:leader=2"
+role = "drivers"
+do = "hold_gap"
+args = { entry = "ALF 3", behind = "BRV 2", seconds = 3.0 }
+caption = "ALF 3 runs three seconds behind BRV 2"
+
+[[step]]
+id = "pit1"
+at = "lap:leader=3"
+role = "drivers"
+do = "pit"
+args = { entry = "ALF 1", seconds = 8 }
+
+[[step]]
+id = "compound1"
+at = "after:pit1"
+role = "race_control"
+do = "compound"
+args = { entry = "ALF 1", code = "RM" }
+expect = ["race.compounds['ALF 1'].code == 'RM'"]
+timeout = "15s"
+
+[[step]]
+id = "pit2"
+at = "lap:leader=4"
+role = "drivers"
+do = "pit"
+args = { entry = "BRV 4", seconds = 8 }
+
+[[step]]
+id = "compound2"
+at = "after:pit2"
+role = "race_control"
+do = "compound"
+args = { entry = "BRV 4", code = "RM" }
+expect = ["race.compounds['BRV 4'].code == 'RM'"]
+timeout = "15s"
+
+[[step]]
+id = "chequer"
+at = "state:finishing"
+role = "drivers"
+do = "chequer"
+
+[[step]]
+id = "finished"
+at = "state:finished"
+role = "api"
+do = "get"
+args = { path = "/drivers/race" }
+expect = ["row(race.entries, 'entry', 'ALF 3').gap_s > row(race.entries, 'entry', 'BRV 2').gap_s"]
+timeout = "10s"
+
+[[step]]
+id = "league_take"
+at = "after:finished"
+role = "director"
+do = "league_take"
+caption = "CTC's provisional scores graphic arrives; the director takes it as the race results"
+
+[[step]]
+id = "race_results"
+at = "after:league_take"
+role = "director"
+do = "graphic"
+args = { name = "RACE RESULTS", on = true }
+caption = "RACE RESULTS puts CTC's graphic on air"
