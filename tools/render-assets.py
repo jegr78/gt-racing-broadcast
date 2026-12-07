@@ -60,7 +60,7 @@ def _page(pw_browser, kit_path, page_name, texts):
     page = pw_browser.new_page(viewport={"width": 1920, "height": 1080},
                                device_scale_factor=1)
     page.goto("file://" + target.replace(os.sep, "/"))
-    page.wait_for_function("document.fonts.status === 'loaded'")
+    page.wait_for_function("() => document.fonts.status === 'loaded'")
     if texts:
         has_apply = page.evaluate("typeof window.applyText === 'function'")
         if not has_apply:

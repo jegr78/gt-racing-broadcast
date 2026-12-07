@@ -48,11 +48,11 @@ def check(browser,outdir,shots=None):
             assert not f.practice.service.snapshot(PROFILE)['active'],'Opening the desk started training'
             a.locator('#coach-objective').select_option('consistency')
             a.locator('#coach-start').click()
-            page.wait_for_function("window.radioView.coach.state?.pending")
+            page.wait_for_function("() => window.radioView.coach.state?.pending")
             f.practice.service.step()
             for n,seconds in ((2,88.8),(3,88.4),(4,88.5)):
                 f.practice.complete(n,seconds);f.practice.service.step()
-            page.wait_for_function("window.radioView.coach.state?.focus?.focus")
+            page.wait_for_function("() => window.radioView.coach.state?.focus?.focus")
             assert a.locator('#coach-focus').inner_text()
             assert a.locator('#coach-review').inner_text()
             sync(page,f);apply(page,a,'#coach-keep',f)
@@ -86,11 +86,11 @@ def check(browser,outdir,shots=None):
                     a.locator('#coach-use-reference').click()
                     assert entered.wait(2),'Reference lookup did not begin'
                     page.evaluate('clearTimeout(window.radioView.coach.timer);void window.radioView.coach.poll()')
-                    page.wait_for_function('window.__heldCoachGets.length>0',timeout=2000)
+                    page.wait_for_function('() => window.__heldCoachGets.length>0',timeout=2000)
                     f.practice.complete(5,88.3);f.practice.service.step()
                     assert a.locator('#coach-stop').is_enabled(),'A pending reference disabled Stop'
                     a.locator('#coach-stop').click()
-                    page.wait_for_function("!window.radioView.coach.sending")
+                    page.wait_for_function("() => !window.radioView.coach.sending")
                     assert not f.practice.service.snapshot(PROFILE)['active'],'Stale display revision prevented Stop during reference I/O'
             finally:
                 release.set();page.evaluate('window.__coachReleased=true;window.__heldCoachGets.forEach(resolve=>resolve());window.fetch=window.__coachFetch')
@@ -100,39 +100,39 @@ def check(browser,outdir,shots=None):
             a.locator('#coach-objective').select_option('consistency');apply(page,a,'#coach-start',f)
             for n,seconds in ((6,88.6),(7,88.7),(8,88.3),(9,88.4)):
                 f.practice.complete(n,seconds);f.practice.service.step()
-            sync(page,f);page.wait_for_function("window.radioView.coach.state?.focus?.focus")
+            sync(page,f);page.wait_for_function("() => window.radioView.coach.state?.focus?.focus")
             page.evaluate("""window.__draftFetch=window.fetch;window.fetch=async(...args)=>{
                 const response=await window.__draftFetch(...args);
                 if(String(args[0]).endsWith('/coach')&&args[1]?.method==='POST'&&JSON.parse(args[1].body).action==='objective')
                     await new Promise(resolve=>window.__releaseCoachDraft=resolve);
                 return response;};""")
             a.locator('#coach-objective').select_option('pace');a.locator('#coach-goal').click()
-            page.wait_for_function("typeof window.__releaseCoachDraft==='function'")
+            page.wait_for_function("() => typeof window.__releaseCoachDraft==='function'")
             a.locator('#coach-objective').select_option('balanced')
             page.evaluate('window.__releaseCoachDraft();window.fetch=window.__draftFetch')
-            page.wait_for_function("window.radioView.coach.state?.pending");f.practice.service.step();sync(page,f)
+            page.wait_for_function("() => window.radioView.coach.state?.pending");f.practice.service.step();sync(page,f)
             assert a.locator('#coach-objective').input_value()=='balanced','Control acknowledgement discarded newer edits'
             a.locator('#coach-goal').click();a.locator('#coach-reload').wait_for(state='visible')
             page.wait_for_timeout(1200)
             assert 'changed' in a.locator('#coach-error').inner_text(),'A background poll cleared the actionable conflict'
             assert f.practice.service.snapshot(PROFILE)['calibration']['objective']=='pace'
             a.locator('#coach-reload').click()
-            page.wait_for_function("document.getElementById('driver-radio').shadowRoot.getElementById('coach-objective').value==='pace'")
+            page.wait_for_function("() => document.getElementById('driver-radio').shadowRoot.getElementById('coach-objective').value==='pace'")
             a.locator('#coach-skill').select_option('consistency');apply(page,a,'#coach-set-skill',f)
             for n,seconds in ((10,88.5),(11,88.2),(12,88.3),(13,88.05),(14,88.15),(15,88.05)):
                 f.practice.complete(n,seconds);f.practice.service.step()
                 if n==12:
                     sync(page,f);apply(page,a,'#coach-keep',f)
-            sync(page,f);page.wait_for_function("window.radioView.coach.state?.focus?.focus")
+            sync(page,f);page.wait_for_function("() => window.radioView.coach.state?.focus?.focus")
             # Current facts render as text even when a definition label looks hostile.
             def hostile(route):
                 response=route.fetch();data=response.json()
                 if (data.get('focus') or {}).get('focus'):data['focus']['focus']['label']='<img src=x onerror=window.__coachInjected=true>'
                 route.fulfill(response=response,json=data)
             page.route('**/driver-radio/coach',hostile)
-            page.wait_for_function("document.getElementById('driver-radio').shadowRoot.getElementById('coach-label').textContent.includes('<img')")
+            page.wait_for_function("() => document.getElementById('driver-radio').shadowRoot.getElementById('coach-label').textContent.includes('<img')")
             assert page.evaluate('window.__coachInjected===undefined')
-            page.unroute('**/driver-radio/coach');page.wait_for_function("!document.getElementById('driver-radio').shadowRoot.getElementById('coach-label').textContent.includes('<img')")
+            page.unroute('**/driver-radio/coach');page.wait_for_function("() => !document.getElementById('driver-radio').shadowRoot.getElementById('coach-label').textContent.includes('<img')")
             a.locator('#coach-show-evidence').click()
             a.locator('#coach-history').evaluate('(node)=>node.open=true')
             a.locator('#coach-history-entries details').first.evaluate('(node)=>node.open=true')
@@ -146,11 +146,11 @@ def check(browser,outdir,shots=None):
             apply(page,a,'#coach-stop',f)
             cc=context.new_page();cc.goto(f.cc_url);cc.evaluate("showView('telemetry')")
             c=cc.locator('#driver-radio-admin');c.locator('#coach-start').wait_for(state='visible')
-            cc.wait_for_function("document.getElementById('ver-note').textContent==='dev build'")
+            cc.wait_for_function("() => document.getElementById('ver-note').textContent==='dev build'")
             sync(cc,f,'radioAdmin');c.locator('#coach-mode').select_option('time_trial');c.locator('#coach-objective').select_option('consistency');apply(cc,c,'#coach-start',f,'radioAdmin')
             for n,seconds in ((16,88.4),(17,88.3),(18,88.2),(19,88.3)):
                 f.practice.complete(n,seconds);f.practice.service.step()
-            sync(cc,f,'radioAdmin');cc.wait_for_function("window.radioAdmin.coach.state?.focus?.focus")
+            sync(cc,f,'radioAdmin');cc.wait_for_function("() => window.radioAdmin.coach.state?.focus?.focus")
             assert f.practice.service.snapshot(PROFILE)['calibration']['mode']=='time_trial'
             page.wait_for_function("([epoch])=>window.radioView.coach.state?.active&&window.radioView.coach.state.epoch===epoch",arg=[f.practice.service.snapshot(PROFILE)['epoch']])
             c.locator('#coach-history').evaluate('(node)=>node.open=true')
@@ -194,13 +194,13 @@ def optional_ai_visibility(browser):
             config=f.f.access.read();f.f.access.update(dict(expected=config['revision'],features=features(True,True,'fixture'),providers=dict(speech=False)))
             page=context.new_page();page.goto(f.url+'/console/driver-radio?t='+f.token)
             host=page.locator('#driver-radio');host.locator('#coach-ai').check();host.locator('#coach-start').click()
-            page.wait_for_function('window.radioView.coach.state?.pending');f.practice.service.step()
+            page.wait_for_function('() => window.radioView.coach.state?.pending');f.practice.service.step()
             for n in (2,3):f.practice.complete(n);f.practice.service.step()
             f.enricher.ai=AI();assert f.enricher.step('ai')
-            page.wait_for_function("document.getElementById('driver-radio').shadowRoot.getElementById('coach-review').textContent.includes('AI interpretation:')")
+            page.wait_for_function("() => document.getElementById('driver-radio').shadowRoot.getElementById('coach-review').textContent.includes('AI interpretation:')")
             assert providers.COACH_EXPLANATIONS[1] in host.locator('#coach-review').inner_text()
             f.practice.complete(4);f.practice.service.step()
-            page.wait_for_function("window.radioView.coach.state?.latest?.lap_id==='lap-4'")
+            page.wait_for_function("() => window.radioView.coach.state?.latest?.lap_id==='lap-4'")
             assert 'AI interpretation:' not in host.locator('#coach-review').inner_text(),'Previous-lap AI survived the current review'
             page.close()
     finally:context.close()
@@ -215,7 +215,7 @@ def ordering_and_identity(browser):
         with RadioFixture(coaching=True) as f:
             page=context.new_page();page.goto(f.url+'/console/driver-radio?t='+f.token)
             a=page.locator('#driver-radio');a.locator('#coach-start').click()
-            page.wait_for_function('window.radioView.coach.state?.pending');f.practice.service.step()
+            page.wait_for_function('() => window.radioView.coach.state?.pending');f.practice.service.step()
             for n in (2,3):f.practice.complete(n);f.practice.service.step()
             revision=f.practice.service.snapshot(PROFILE)['revision']
             page.wait_for_function('(rev)=>window.radioView.coach.state?.revision===rev',arg=revision)
@@ -224,12 +224,12 @@ def ordering_and_identity(browser):
                 if(String(args[0]).endsWith('/coach')&&args[1]?.method!=='POST'&&!window.__releaseOldCoach)
                     await new Promise(resolve=>window.__releaseOldCoach=resolve);
                 return response;};""")
-            page.wait_for_function('typeof window.__releaseOldCoach==="function"')
+            page.wait_for_function('() => typeof window.__releaseOldCoach==="function"')
             a.locator('#coach-objective').select_option('pace');a.locator('#coach-goal').click()
-            page.wait_for_function('window.radioView.coach.state?.pending')
+            page.wait_for_function('() => window.radioView.coach.state?.pending')
             accepted=page.evaluate('window.radioView.coach.state.revision')
             page.evaluate('window.__releaseOldCoach();window.fetch=window.__orderFetch')
-            page.wait_for_function('!window.radioView.coach.polling')
+            page.wait_for_function('() => !window.radioView.coach.polling')
             assert page.evaluate('window.radioView.coach.state.revision')>=accepted,'Late GET replaced a newer command acknowledgement'
             f.practice.service.step()
             # A new coordinator has a lower counter but a different lifetime.
@@ -248,15 +248,15 @@ def ordering_and_identity(browser):
             with RadioFixture(coaching=True) as f:
                 page=context.new_page();page.goto(f.url+'/console/driver-radio?t='+f.token)
                 a=page.locator('#driver-radio');a.locator('#coach-start').click()
-                page.wait_for_function('window.radioView.coach.state?.pending');f.practice.service.step()
+                page.wait_for_function('() => window.radioView.coach.state?.pending');f.practice.service.step()
                 for n in (2,3):f.practice.complete(n);f.practice.service.step()
-                page.wait_for_function('window.radioView.coach.state?.focus?.focus')
+                page.wait_for_function('() => window.radioView.coach.state?.focus?.focus')
                 page.evaluate("""window.__scopeFetch=fetch;window.fetch=async(...args)=>{
                     const response=await window.__scopeFetch(...args);
                     if(String(args[0]).endsWith('/coach')&&args[1]?.method!=='POST'&&!window.__releasePrivateCoach)
                         await new Promise(resolve=>window.__releasePrivateCoach=resolve);
                     return response;};""")
-                page.wait_for_function('typeof window.__releasePrivateCoach==="function"')
+                page.wait_for_function('() => typeof window.__releasePrivateCoach==="function"')
                 page.evaluate("""const coach=window.radioView.coach,adopt=coach.adopt;
                     coach.adopt=function(state,...args){const accepted=adopt.call(this,state,...args);
                         if(accepted&&state.viewer==='console:driver'&&state.focus?.focus)window.__privateCoachRevived=true;
@@ -267,16 +267,16 @@ def ordering_and_identity(browser):
                 else:
                     switch(f,engineer=True);f.practice.service.step()  # The producer switches the AI Coach off.
                 page.evaluate('window.__releasePrivateCoach();window.fetch=window.__scopeFetch')
-                page.wait_for_function('!window.radioView.coach.polling')
+                page.wait_for_function('() => !window.radioView.coach.polling')
                 assert not page.evaluate('window.__privateCoachRevived'),'A delayed private reply rendered before the next current-identity poll'
                 assert not a.locator('#coach-evidence').inner_text(),'A delayed private reply rendered before the next current-identity poll'
                 if change=='identity':
                     # One driver per profile: the new identity sees the same training,
                     # served fresh for its own verified viewer, never the delayed old reply.
-                    page.wait_for_function("window.radioView.coach.state?.viewer==='console:other'&&window.radioView.coach.state.focus?.focus")
+                    page.wait_for_function("() => window.radioView.coach.state?.viewer==='console:other'&&window.radioView.coach.state.focus?.focus")
                     assert page.evaluate('window.radioView.coach.state.epoch')==f.practice.service.snapshot(PROFILE)['epoch']
                     page.close();continue
-                page.wait_for_function('window.radioView.coach.state===null')
+                page.wait_for_function('() => window.radioView.coach.state===null')
                 assert not a.locator('#coach-review').inner_text(),'Private review survived identity or permission change'
                 assert not a.locator('#coach-evidence').inner_text(),'Private evidence remained in the DOM'
                 assert not a.locator('#coach-history-entries').inner_text(),'Private history remained in the DOM'
@@ -307,25 +307,25 @@ def history_lifecycle(browser, reverse=False):
                     host.locator(selector).click()
                 data=response.value.json()
                 assert response.value.status==200,data
-                page.wait_for_function('window.radioView.coach.state?.pending')
+                page.wait_for_function('() => window.radioView.coach.state?.pending')
                 f.practice.service.step();settle()
             host.locator('#coach-history').wait_for(state='visible',timeout=5000)
             command('#coach-start')
             for n in (2,3,4):f.practice.complete(n,settings_confirmed=True);f.practice.service.step()
             settle()
-            page.wait_for_function("window.radioView.coach.state?.history?.entries.some(r=>r.latest?.lap_id==='lap-4')")
+            page.wait_for_function("() => window.radioView.coach.state?.history?.entries.some(r=>r.latest?.lap_id==='lap-4')")
             host.locator('#coach-history').evaluate('(node)=>node.open=true')
             host.locator('#coach-history-entries details').first.evaluate('(node)=>node.open=true')
             assert 'Completed lap' in host.locator('#coach-history-entries').inner_text()
             command('#coach-stop')
-            page.wait_for_function("window.radioView.coach.state?.history?.entries.some(r=>r.status==='stopped')")
+            page.wait_for_function("() => window.radioView.coach.state?.history?.entries.some(r=>r.status==='stopped')")
             assert 'fresh' in host.locator('#coach-debrief').inner_text().lower()
             ended=page.evaluate("window.radioView.coach.state.history.entries.find(r=>r.status==='stopped').id")
             command('#coach-start')
             assert not f.practice.service.view(PROFILE)['calibration']['calibration_ids']
             for n in (6,7,8):f.practice.complete(n,settings_confirmed=True);f.practice.service.step()
             settle()
-            page.wait_for_function('window.radioView.coach.state?.history_suggestion')
+            page.wait_for_function('() => window.radioView.coach.state?.history_suggestion')
             hint=page.evaluate('window.radioView.coach.state.history_suggestion.skill')
             command('#coach-apply-history')
             page.wait_for_function('(skill)=>window.radioView.coach.state?.focus?.skill===skill&&!window.radioView.coach.state.pending',arg=hint)
@@ -335,7 +335,7 @@ def history_lifecycle(browser, reverse=False):
             # Drive this ordering explicitly; a scheduled poll must not become the
             # held GET before the DELETE has entered its journal operation.
             page.evaluate('clearTimeout(window.radioView.coach.timer);window.radioView.coach.schedule=()=>{};void 0')
-            page.wait_for_function('!window.radioView.coach.polling')
+            page.wait_for_function('() => !window.radioView.coach.polling')
             host.locator('#coach-objective').select_option('pace')
             host.locator('[data-history-id="'+ended+'"]').evaluate('(node)=>node.open=true')
             store=f.practice.service.journal;original=store.delete;entered=threading.Event();release=threading.Event()
@@ -355,27 +355,27 @@ def history_lifecycle(browser, reverse=False):
                         host.locator('[data-history-id="'+ended+'"] button').click()
                         assert entered.wait(2)
                         page.evaluate('clearTimeout(window.radioView.coach.timer);void window.radioView.coach.poll()')
-                        page.wait_for_function('typeof window.__releaseHistoryReply==="function"')
+                        page.wait_for_function('() => typeof window.__releaseHistoryReply==="function"')
                         release.set()
                     assert response.value.status==200,response.value.json()
                     if reverse:
-                        page.wait_for_function('typeof window.__releaseDeleteReply==="function"')
+                        page.wait_for_function('() => typeof window.__releaseDeleteReply==="function"')
                         page.evaluate('window.__releaseHistoryReply()')
-                        page.wait_for_function('!window.radioView.coach.polling')
+                        page.wait_for_function('() => !window.radioView.coach.polling')
                         page.evaluate('window.__releaseDeleteReply()')
-                        page.wait_for_function('!window.radioView.coach.sending')
+                        page.wait_for_function('() => !window.radioView.coach.sending')
                         assert not page.evaluate('(id)=>window.radioView.coach.state.history.entries.some(r=>r.id===id)',ended),'A newer old-history GET suppressed the successful deletion acknowledgement'
                     page.wait_for_function('(id)=>!window.radioView.coach.sending&&!window.radioView.coach.state.history.entries.some(r=>r.id===id)',arg=ended)
                     deleted_revision=page.evaluate('window.radioView.coach.state.history.revision')
                     page.evaluate('window.__releaseHistoryReply();window.fetch=window.__historyFetch')
-                    page.wait_for_function('!window.radioView.coach.polling')
+                    page.wait_for_function('() => !window.radioView.coach.polling')
                     assert not host.locator('[data-history-id="'+ended+'"]').count(),'An older history reply restored a deleted summary'
                     assert page.evaluate('window.radioView.coach.state.history.revision')>=deleted_revision
                     assert host.locator('#coach-objective').input_value()=='pace','History deletion discarded an unsaved objective'
             finally:
                 release.set();page.evaluate('window.__releaseHistoryReply?.();window.__releaseDeleteReply?.();window.fetch=window.__historyFetch')
             host.locator('#coach-history-delete-all').click()
-            page.wait_for_function('window.radioView.coach.state?.history?.entries.length===0')
+            page.wait_for_function('() => window.radioView.coach.state?.history?.entries.length===0')
             assert not host.locator('#coach-debrief').inner_text()
             f.practice.complete(9,settings_confirmed=True);f.practice.service.step()
             assert not store.read(PROFILE,f.practice.service._generation)['entries']
@@ -394,22 +394,22 @@ def history_source_ordering(browser):
             page.goto(f.url + '/console/driver-radio?t=' + f.token)
             host = page.locator('#driver-radio')
             host.locator('#coach-start').click()
-            page.wait_for_function('window.radioView.coach.state?.pending')
+            page.wait_for_function('() => window.radioView.coach.state?.pending')
             f.practice.service.step()
             for n in (2, 3, 4):
                 f.practice.complete(n)
                 f.practice.service.step()
-            page.wait_for_function('window.radioView.coach.state?.focus?.focus&&window.radioView.coach.state.history?.entries.length')
+            page.wait_for_function('() => window.radioView.coach.state?.focus?.focus&&window.radioView.coach.state.history?.entries.length')
             host.locator('#coach-history').evaluate('(node)=>node.open=true')
             previous = page.evaluate('window.radioView.coach.state.revision')
             page.evaluate("window.__sourceFetch=fetch;window.fetch=async(...args)=>{\n    const response=await window.__sourceFetch(...args);\n    if(String(args[0]).endsWith('/coach')&&args[1]?.method!=='POST'&&!window.__releaseSourceReply&&(await response.clone().json()).focus?.focus)\n      await new Promise(resolve=>window.__releaseSourceReply=resolve);\n    return response;};")
-            page.wait_for_function('typeof window.__releaseSourceReply==="function"')
+            page.wait_for_function('() => typeof window.__releaseSourceReply==="function"')
             f.practice.snap['current']['car_id'] = 99
             host.locator('#coach-history-delete-all').click()
-            page.wait_for_function('window.radioView.coach.state?.phase==="paused"&&!window.radioView.coach.sending')
+            page.wait_for_function('() => window.radioView.coach.state?.phase==="paused"&&!window.radioView.coach.sending')
             assert page.evaluate('window.radioView.coach.state.revision') == previous, 'Fixture unexpectedly changed actor revision'
             page.evaluate('window.__releaseSourceReply();window.fetch=window.__sourceFetch')
-            page.wait_for_function('!window.radioView.coach.polling')
+            page.wait_for_function('() => !window.radioView.coach.polling')
             assert not page.evaluate('window.radioView.coach.state?.focus?.focus'), 'An old equal-revision GET revived live facts after a newer context-aware acknowledgement'
             page.close()
     finally:
