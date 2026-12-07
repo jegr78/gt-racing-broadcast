@@ -119,6 +119,20 @@ def t_a_deferred_reply_waits_until_the_view_shows_the_answer():
     raises(lambda: role.do("press", {"button": "Review lineup"}), "the answer")
 
 
+def t_read_waits_until_the_view_shows_the_standins_messages():
+    role, page, _ = make()
+    on_channel(page, "team-alpha")
+    page.rows = [row("old")]
+    page.settled = False
+
+    def arrive():
+        page.rows = [row("old"), row("", attachments=["provisional-race-1.png"])]
+        page.settled = True
+    page.after(3.0, arrive)
+    out = role.do("read", {"channel": "team-alpha", "last": 1})
+    assert out["attachments"] == ["provisional-race-1.png"], "read waits for the view's next refresh, it never reads a stale page"
+
+
 def t_a_failed_interaction_fails_the_step():
     role, page, _ = make()
     box = page.add(SEL["command_input"])
@@ -182,7 +196,8 @@ def t_read_returns_embeds_and_marks_ephemeral_replies():
         {"author": "alpha-manager", "content": "Hello world", "embeds": [], "attachments": [], "ephemeral": False},
         {"author": "CTC Manager", "content": "", "ephemeral": True, "attachments": ["card.png"],
          "embeds": [{"title": "Test_Alpha_1", "fields": [{"name": "Races", "value": "4"},
-                                                          {"name": "Wins", "value": "1"}]}]}]}, out
+                                                          {"name": "Wins", "value": "1"}]}]}],
+                   "attachments": ["card.png"]}, out
     arg = page.read_args[-1]
     assert arg["message"] == SEL["message"] and arg["embed"] == SEL["embed"], \
         "the script reads the stand-in's own test ids"
@@ -329,6 +344,8 @@ class AdminPage(Page):
             return self.links
         if script == ctc_admin.RESULT_ROWS_SCRIPT:
             return self.result_rows
+        if script == ctc_admin.PICK_COMPARISON_SCRIPT:
+            return self.pick_comparison
         if script == ctc_admin.LOCAL_TIME_SCRIPT:
             self.local_minutes = arg
             return "2027-03-06T21:05"
@@ -517,7 +534,7 @@ def t_race_scoring_enters_each_position_through_the_points_editor():
             page.add(CSEL["points_position"].format(kind=kind, n=i))
     out = role.do("race_scoring", {"name": "CTC Standard", "race": [20, 17, 14], "quali": [3, 2, 1],
                                    "fastest_lap": 2})
-    assert out == {"name": "CTC Standard"}, out
+    assert out == {"name": "CTC Standard", "race": [20, 17, 14], "quali": [3, 2, 1], "fastest_lap": 2}, out
     assert page.gotos == [f"{fake.BASE}/admin/race-scorings/new"], page.gotos
     assert page.els[CSEL["scoring_name"]].value == "CTC Standard"
     assert [page.els[CSEL["points_position"].format(kind="racePoints", n=i)].value for i in (1, 2, 3)] == ["20", "17", "14"]
@@ -625,6 +642,21 @@ def t_approve_pick_approves_the_current_revision_with_a_reason():
     assert role.do("approve_pick", {"race": RACES[0]}) == {"approved": 1}
     assert action.value == "APPROVE" and reason.value, "a decision always carries a reason"
     assert page.gotos == [f"{fake.BASE}/admin/matchday-picks/{RACES[0]}"], page.gotos
+
+
+def t_pick_review_reads_the_settings_comparison_and_the_confirmed_publication():
+    role, page, _ = admin()
+    page.pick_comparison = [{"field": "Track", "existing": "Tokyo", "submitted": "Tokyo", "same": "Same"},
+                            {"field": "Car", "existing": "", "submitted": "GR86", "same": "Different"}]
+    page.add(CSEL["pick_publication"], texts=["Published", "Confirmed content version: 2"])
+    page.add(CSEL["pick_published_fields"], texts=["Track", "Car"])
+    out = role.do("pick_review", {"race": RACES[0]})
+    assert out == {"comparison": [{"field": "Track", "existing": "Tokyo", "submitted": "Tokyo", "same": True},
+                                  {"field": "Car", "existing": "", "submitted": "GR86", "same": False}],
+                   "state": "Published", "version": 2, "published": ["Track", "Car"]}, out
+    assert page.gotos == [f"{fake.BASE}/admin/matchday-picks/{RACES[0]}"], page.gotos
+    page.add(CSEL["pick_publication"], texts=["Not published"])
+    assert role.do("pick_review", {"race": RACES[0]})["version"] is None, "no confirmed version yet"
 
 
 def t_publish_posts_the_named_outputs_and_saves_the_teaser_before_the_preview():
@@ -754,6 +786,7 @@ def t_move_back_swaps_the_driver_with_the_one_behind_and_saves():
     assert (alpha.value, bravo.value) == ("11", "10"), (alpha.value, bravo.value)
     assert page.gotos[0] == f"{fake.BASE}/admin/races/{RACES[0]}/results", page.gotos
     assert out["totals"] == "ALF 40 : 38 BRV" and len(out["rows"]) == 3, out
+    assert (out["home"], out["away"]) == (40, 38), "the totals as numbers, home first"
     raises(lambda: role.do("move_back", {"race": RACES[0], "driver": "Test_Bravo_4", "places": 1}), "behind")
     raises(lambda: role.do("move_back", {"race": RACES[0], "driver": "Nobody", "places": 1}), "Nobody")
 
@@ -773,7 +806,8 @@ def t_review_draft_opens_the_racecast_draft_of_the_race_and_reads_its_rows():
     numbers = [{"team": "ALF", "driver": "Test_Alpha_1", "position": 1, "quali": 2},
                {"team": "BRV", "driver": "Test_Bravo_1", "position": 2, "quali": None}]
     assert out == {"rows": numbers, "teams": {"ALF": ["Test_Alpha_1"], "BRV": ["Test_Bravo_1"]},
-                   "notes": ["Test_Bravo_7 is not in the lineup"], "totals": "ALF 40 : 38 BRV"}, out
+                   "notes": ["Test_Bravo_7 is not in the lineup"], "totals": "ALF 40 : 38 BRV",
+                   "home": 40, "away": 38}, out
     assert page.gotos == [f"{fake.BASE}/admin/racecast", fake.BASE + href], page.gotos
     raises(lambda: role.do("review_draft", {}), "race")
 

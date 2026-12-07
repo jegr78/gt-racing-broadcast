@@ -87,12 +87,30 @@ def having(items, *texts):
     return [t for t in items if isinstance(t, str) and all(str(w) in t for w in texts)]
 
 
+def number(text):
+    """The whole number a text such as a widget value shows."""
+    value = raw(text)
+    if isinstance(value, int) and not isinstance(value, bool):
+        return value
+    if isinstance(value, str) and value.strip().lstrip("-").isdigit():
+        return int(value)
+    raise Unresolved(f"{short(value)} is no whole number")
+
+
+def outside(items, allowed):
+    """The items that are not in `allowed`, in order."""
+    items, allowed = raw(items), raw(allowed)
+    if not isinstance(items, list) or not isinstance(allowed, list):
+        raise Unresolved(f"outside() takes two lists, not {short(items)} and {short(allowed)}")
+    return [i for i in items if i not in allowed]
+
+
 def _number(value):
     return isinstance(value, (int, float)) and not isinstance(value, bool)
 
 
 BUILTINS = {"len": len, "sorted": sorted, "pluck": pluck, "row": row, "drift": drift, "swaps": swaps,
-            "unchanged": unchanged, "having": having}
+            "unchanged": unchanged, "having": having, "number": number, "outside": outside}
 ROOTS = ("obs", "relay", "sheet", "webhook", "race", "page", "result", "ctc", "standin")
 MAX_LENGTH = 500
 

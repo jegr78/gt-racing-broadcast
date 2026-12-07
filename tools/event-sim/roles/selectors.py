@@ -40,6 +40,7 @@ DIRECTOR = {
     "pov": '#scnVisBus button.k:has-text("POV")',
     "hud_field": 'select[data-setup="{field}"]',
     "league_graphic": "#leagueGfx", "league_take": "#leagueTake",
+    "league_widget": '#leagueWidgets .lwrow:has(.lwname:has-text("{title} (")) button',
     "mode_switch": "#modeSwitch", "mode_chip": "#modeChip",
     "part_button": "#partActionBtn", "part_status": "#partStatus", "part_phrase": "#partModalPhrase",
     "part_input": "#partModalInput", "part_confirm": "#partModalConfirm",

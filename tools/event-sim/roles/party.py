@@ -635,6 +635,24 @@ class DirectorRole(LiveColumn, CrewChat, Surface):
             raise StepError(f"league_take: {body.get('error') or 'refused'}")
         return {"taken": True}
 
+    def act_league_widget(self, args):
+        """SHOW or HIDE of the league widget `title` in the Race area; one already in that state is kept."""
+        title = str(args.get("title") or "")
+        if not title:
+            raise StepError("league_widget: name the widget's title")
+        want = bool(args.get("on", True))
+        self.area("race")
+        key = self.sel("league_widget", title=title)
+        if (self.text(key) == "HIDE") == want:
+            return {"on": want}
+        action = "show" if want else "hide"
+        resp = self.answered(lambda: self.click(key, f"{action.upper()} {title}"), f"/{action}", f"{action} {title}")
+        body = resp.json() or {}
+        if not body.get("ok"):
+            raise StepError(f"league_widget: {body.get('error') or 'refused'}")
+        self.until(lambda: (self.text(key) == "HIDE") == want, f"the {title} widget's {action.upper()} state")
+        return {"on": want}
+
     def act_live_timing(self, args):
         """Press LIVE TIMING on the program bus, a toggle from the light the panel polled."""
         return self.toggle(self._one(self.sel("live_timing"), "LIVE TIMING"), "LIVE TIMING", "/obs/live-timing",

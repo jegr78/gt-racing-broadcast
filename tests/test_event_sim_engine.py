@@ -2262,6 +2262,11 @@ class _Ctc(http.server.BaseHTTPRequestHandler):
                 {"method": "POST", "path": "/api/webhooks/6/tok", "query": "", "body": {}}])
         if self.path.startswith("/api/v10/channels/700/messages"):
             return self._answer(200, _Ctc.messages["700"])
+        channels = {"700": {"id": "700", "name": "announcements", "type": 0},
+                    "901": {"id": "901", "name": "INC-1", "type": 12, "parent_id": "800"},
+                    "800": {"id": "800", "name": "stewards", "type": 0}}
+        if self.path.startswith("/api/v10/channels/") and self.path.rsplit("/", 1)[1] in channels:
+            return self._answer(200, channels[self.path.rsplit("/", 1)[1]])
         return self._answer(404, {"v": 1, "error": "unknown path"})
 
     def log_message(self, *a):
@@ -2285,11 +2290,12 @@ def t_ctc_and_standin_are_roots_and_refuse_writes():
         assert expect.truth("ctc.result('match-1', 'r1').status == 'stored'", names)[0]
         assert _Ctc.seen == [("/racecast/v1/result?ref=match-1&race=r1", "Bearer k-1")], _Ctc.seen
         assert expect.raw(expect.evaluate(expect.compile_expr("standin.log"), names)) == [
-            {"method": "POST", "path": "/api/v10/channels/700/messages", "channel_id": "700"},
-            {"method": "POST", "path": "/api/webhooks/5/tok", "channel_id": "700"},
-            {"method": "POST", "path": "/api/v10/webhooks/5/tok", "channel_id": "901"},
-            {"method": "POST", "path": "/api/webhooks/6/tok", "channel_id": None}], \
-            "each write names its channel: by path, by the thread it targets, or by its webhook's messages"
+            {"method": "POST", "path": "/api/v10/channels/700/messages", "channel_id": "700", "place": "announcements"},
+            {"method": "POST", "path": "/api/webhooks/5/tok", "channel_id": "700", "place": "announcements"},
+            {"method": "POST", "path": "/api/v10/webhooks/5/tok", "channel_id": "901", "place": "stewards"},
+            {"method": "POST", "path": "/api/webhooks/6/tok", "channel_id": None, "place": None}], \
+            "each write names its channel: by path, by the thread it targets, or by its webhook's messages; " \
+            "its place is the channel's name, a thread's that of its parent"
         assert expect.truth("pluck(standin.messages('announcements'), 'content') == ['first', 'second']", names)[0], \
             "messages read oldest first"
         try:
@@ -2306,6 +2312,18 @@ def t_ctc_and_standin_are_roots_and_refuse_writes():
         srv.shutdown()
         srv.server_close()
         th.join()
+
+
+def t_number_reads_a_whole_number_and_outside_lists_what_is_not_allowed():
+    names = {"w": expect.View({"values": [{"label": "ALF", "value": "83"}, {"label": "BRV", "value": "x"}]}),
+             "log": expect.View([{"place": "announcements"}, {"place": None}, {"place": "general"}])}
+    assert expect.truth("number(row(w['values'], 'label', 'ALF').value) == 83", names)[0]
+    try:
+        expect.truth("number(row(w['values'], 'label', 'BRV').value) == 0", names)
+        raise AssertionError("a value that is no whole number stays unresolved")
+    except expect.Unresolved:
+        pass
+    assert expect.truth("outside(pluck(log, 'place'), ['announcements', None]) == ['general']", names)[0]
 
 
 def t_relay_reads_the_league_widget_values():

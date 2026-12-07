@@ -131,10 +131,13 @@ class DiscordViewRole(Surface):
         if body.get("type") == "failed":
             raise StepError(f"{what}: {FAILED}")
         if body.get("type") in ("deferred", "private"):
-            arg = {"message": self.sel("message"), "title": self.sel("channel_title"), "placeholder": THINKING}
-            self.until(lambda: self.pg.evaluate(SETTLED_SCRIPT, arg), f"{what}: the answer",
-                       timeout=INTERACT_MS / 1000, slow=None)
+            self._settled(f"{what}: the answer")
         return {"reply": str(body.get("type", ""))}
+
+    def _settled(self, what):
+        """Wait until the view shows exactly the stand-in's messages of the open channel."""
+        arg = {"message": self.sel("message"), "title": self.sel("channel_title"), "placeholder": THINKING}
+        self.until(lambda: self.pg.evaluate(SETTLED_SCRIPT, arg), what, timeout=INTERACT_MS / 1000, slow=None)
 
     def _rows(self, last=None):
         rows = self.pg.evaluate(READ_SCRIPT, {"message": self.sel("message"), "embed": self.sel("embed")}) or []
@@ -232,7 +235,9 @@ class DiscordViewRole(Surface):
         if type(last) is not int or not 1 <= last <= 50:
             raise StepError(f"read: last is a whole number 1-50, not {last!r}")
         self._channel(args.get("channel"))
-        return {"messages": self._rows(last)}
+        self._settled(f"read: channel {args.get('channel')} as the stand-in holds it")
+        messages = self._rows(last)
+        return {"messages": messages, "attachments": [a for m in messages for a in m["attachments"]]}
 
     def act_webhook(self, args):
         self._channel(args.get("channel"))

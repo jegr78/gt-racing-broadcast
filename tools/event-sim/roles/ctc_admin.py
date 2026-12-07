@@ -24,7 +24,13 @@ RESULT_ROWS_SCRIPT = """(sel) => Array.from(document.querySelectorAll(sel)).map(
   team: r.querySelector('.results-team-name').textContent.trim(),
   driver: r.querySelector('.results-driver-name').textContent.trim(),
   position: r.querySelector('.pos-input').value, quali: r.querySelector('.quali-input').value}))"""
+PICK_COMPARISON_SCRIPT = """(sel) => Array.from(document.querySelectorAll(sel)).map(r => {
+  const cells = Array.from(r.querySelectorAll('td')).map(c => c.textContent.trim());
+  return {field: r.querySelector('th').textContent.trim(), existing: cells[0], submitted: cells[1], same: cells[2]};
+})"""
 SCORES = {"provisional": "post_provisional", "final": "post_match_results"}
+TOTALS = re.compile(r"(\d+)\s*:\s*(\d+)")
+VERSION = re.compile(r"^Confirmed content version: (\d+)$")
 
 
 CET, CEST = datetime.timezone(datetime.timedelta(hours=1)), datetime.timezone(datetime.timedelta(hours=2))
@@ -220,7 +226,7 @@ class CtcAdminRole(Surface):
                 self.fill(self.sel("points_position", kind=kind, n=n), value, f"{kind}: Position {n}")
         self.fill(self.sel("fastest_lap"), fastest, "Fastest lap bonus points")
         self._submit("save_scoring", f"save race scoring {name}")
-        return {"name": name}
+        return {"name": name, "race": points["racePoints"], "quali": points["qualiPoints"], "fastest_lap": fastest}
 
     def act_match_scoring(self, args):
         name = self._text(args, "name", "match_scoring")
@@ -361,6 +367,17 @@ class CtcAdminRole(Surface):
         self._submit("save_decision", "Save review decision")
         return {"approved": int(revision) if revision and revision.isdigit() else revision}
 
+    def act_pick_review(self, args):
+        """The race's pick review: each field's stored and approved value and the confirmed publication."""
+        race = self._text(args, "race", "pick_review")
+        self._go(f"/admin/matchday-picks/{race}")
+        rows = [dict(r, same=r["same"] == "Same")
+                for r in self.pg.evaluate(PICK_COMPARISON_SCRIPT, self.sel("pick_comparison")) or []]
+        lines = self.texts(self.sel("pick_publication"))
+        versions = [int(m.group(1)) for m in map(VERSION.match, lines) if m]
+        return {"comparison": rows, "state": lines[0] if lines else None,
+                "version": versions[0] if versions else None, "published": self.texts(self.sel("pick_published_fields"))}
+
     def act_publish(self, args):
         """The named `outputs` of the match page; the match preview saves its `teaser` first."""
         match = self._text(args, "match", "publish").removeprefix("match-")
@@ -389,8 +406,16 @@ class CtcAdminRole(Surface):
         teams = {}
         for r in rows:
             teams.setdefault(r["team"], []).append(r["driver"])
-        return {"rows": rows, "teams": {t: sorted(d) for t, d in teams.items()},
-                "notes": self.texts(self.sel("draft_notes")), "totals": self.text(self.sel("team_totals"))}
+        return dict({"rows": rows, "teams": {t: sorted(d) for t, d in teams.items()},
+                     "notes": self.texts(self.sel("draft_notes"))}, **self._totals())
+
+    def _totals(self):
+        """The editor's team totals as shown and as numbers, home first."""
+        text = self.text(self.sel("team_totals"))
+        found = TOTALS.search(text or "")
+        if not found:
+            raise StepError(f"the results editor shows no team totals: {text!r}")
+        return {"totals": text, "home": int(found.group(1)), "away": int(found.group(2))}
 
     def act_save_draft(self, args):
         self._draft(self._text(args, "race", "save_draft"))
@@ -493,7 +518,7 @@ class CtcAdminRole(Surface):
         self._go(f"/admin/races/{self._text(args, 'race', 'results')}/results")
         rows = [dict(r, position=_number(r["position"]), quali=_number(r["quali"]))
                 for r in self.pg.evaluate(RESULT_ROWS_SCRIPT, self.sel("result_rows")) or []]
-        return {"rows": rows, "totals": self.text(self.sel("team_totals"))}
+        return dict({"rows": rows}, **self._totals())
 
     def act_apply_lineup(self, args):
         race = self._text(args, "race", "apply_lineup")
