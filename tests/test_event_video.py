@@ -1316,6 +1316,10 @@ def t_a_seek_that_lands_late_still_lands():
             page.evaluate("""() => {
                 const time = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, 'currentTime');
                 window.heldSeeks = [];
+                window.releaseSeeks = () => {
+                    Object.defineProperty(HTMLMediaElement.prototype, 'currentTime', time);
+                    window.heldSeeks.forEach(go => go());
+                };
                 Object.defineProperty(HTMLMediaElement.prototype, 'currentTime', {configurable: true,
                     get() { return time.get.call(this); },
                     set(t) { window.heldSeeks.push(() => time.set.call(this, t)); }});
@@ -1323,7 +1327,7 @@ def t_a_seek_that_lands_late_still_lands():
             page.evaluate("s => { window.frameDone = setFrame(s); }", state)
             assert page.evaluate("() => window.heldSeeks.length") == 1, "the frame seeks its video"
             page.clock.run_for(10 * 60 * 1000)
-            page.evaluate("() => window.heldSeeks.forEach(go => go())")
+            page.evaluate("() => window.releaseSeeks()")
             done = page.evaluate("() => window.frameDone")
             assert done["ok"], f"a seek that lands after any fixed wait has landed: {done}"
         finally:
@@ -1359,7 +1363,72 @@ def t_the_stage_server_answers_every_recording_all_workers_open_at_once():
             httpd.shutdown()
             httpd.server_close()
 
-# render
+
+def t_a_video_that_never_presents_the_seeked_frame_is_reported():
+    sync_playwright = _playwright()
+    if sync_playwright is None or not _has_ffmpeg():
+        return
+    p = fp.Plan(_one_view_timeline(), available={0})
+    state = _at(p, 1.0)
+    with _served_video() as url, sync_playwright() as pw:
+        browser, page, errors = _stage(pw, url + "/stage/stage.html")
+        try:
+            page.evaluate("cfg => setup(cfg)", p.stage_config({0: url + "/media/0.webm"}))
+            page.evaluate("""() => {
+                window.pending = [];
+                window.seekedCount = 0;
+                document.querySelector('.view video').addEventListener('seeked', () => window.seekedCount++);
+                HTMLVideoElement.prototype.requestVideoFrameCallback = cb => window.pending.push(cb);
+                HTMLVideoElement.prototype.cancelVideoFrameCallback = () => {};
+                window.present = mediaTime => window.pending.splice(0).forEach(cb => cb(0, {mediaTime}));
+            }""")
+            page.evaluate("s => { window.done = null; setFrame(s).then(d => { window.done = d; }); }", state)
+            for seen in range(1, 5):
+                page.wait_for_function(f"() => window.seekedCount >= {seen} || window.done !== null")
+                page.evaluate("() => window.present(0)")
+            page.wait_for_function("() => window.done !== null")
+            done = page.evaluate("() => window.done")
+            assert not done["ok"] and any("did not land" in x for x in done["problems"]), \
+                f"a video that keeps presenting another frame fails the frame instead of looping: {done}"
+            assert not errors, errors
+        finally:
+            browser.close()
+
+
+def t_a_frame_waits_until_its_video_presents_the_seeked_frame():
+    sync_playwright = _playwright()
+    if sync_playwright is None or not _has_ffmpeg():
+        return
+    p = fp.Plan(_one_view_timeline(), available={0})
+    state = _at(p, 1.0)
+    with _served_video() as url, sync_playwright() as pw:
+        browser, page, errors = _stage(pw, url + "/stage/stage.html")
+        try:
+            page.evaluate("cfg => setup(cfg)", p.stage_config({0: url + "/media/0.webm"}))
+            t = state["sources"]["director"][1]
+            page.evaluate("""() => {
+                window.pending = [];
+                window.seekedCount = 0;
+                document.querySelector('.view video').addEventListener('seeked', () => window.seekedCount++);
+                HTMLVideoElement.prototype.requestVideoFrameCallback = cb => window.pending.push(cb);
+                HTMLVideoElement.prototype.cancelVideoFrameCallback = () => {};
+                window.present = mediaTime => window.pending.splice(0).forEach(cb => cb(0, {mediaTime}));
+            }""")
+            page.evaluate("s => { window.done = null; setFrame(s).then(d => { window.done = d; }); }", state)
+            page.wait_for_function("() => window.seekedCount >= 1 || window.done !== null")
+            page.evaluate("() => window.present(0)")
+            assert page.evaluate("() => window.done") is None, \
+                "a frame whose video still presents an older picture is not captured"
+            page.wait_for_function("() => window.seekedCount >= 2 || window.done !== null")
+            assert page.evaluate("() => window.done") is None, \
+                "a seek whose video presents another frame is repeated, not captured"
+            page.evaluate("t => window.present(t)", t)
+            page.wait_for_function("() => window.done !== null")
+            done = page.evaluate("() => window.done")
+            assert done["ok"], f"the frame is captured once the sought picture is presented: {done}"
+            assert not errors, errors
+        finally:
+            browser.close()
 
 
 class _Page:

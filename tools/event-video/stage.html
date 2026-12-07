@@ -124,14 +124,52 @@ async function setup(cfg) {
   await document.fonts.ready;
 }
 
-/* Resolves true once the video shows time t, false on an error. */
+/* How far the presented frame's media time may lie before the time sought: a frame starts
+   before the times it covers, and recordings run at 10 fps or more. */
+const FRAME_SLACK = 0.1;
+/* How often a seek is repeated while the video keeps presenting another frame. */
+const MAX_SEEKS = 3;
+
+/* Resolves true once the seek to t has finished and the video presents the frame at t, false on an
+   error or when it keeps presenting another frame. 'seeked' alone is not enough: under load Chrome
+   can finish a seek and keep presenting an older frame. */
 function seek(video, t) {
   if (Number.isFinite(video.duration)) t = Math.min(t, Math.max(0, video.duration - 0.001));
-  if (Math.abs(video.currentTime - t) < 0.0005 && video.readyState >= 2) return Promise.resolve(true);
+  const at = media => media !== undefined && media <= t + 0.001 && t - media <= FRAME_SLACK;
+  if (at(video.shownAt) && Math.abs(video.currentTime - t) < 0.0005 && video.readyState >= 2) {
+    return Promise.resolve(true);
+  }
   return new Promise(res => {
-    video.addEventListener('seeked', () => res(true), {once: true});
-    video.addEventListener('error', () => res(false), {once: true});
-    video.currentTime = t;
+    let seeks = 0;
+    let sought = false;
+    let watch = null;
+    const settle = ok => {
+      video.cancelVideoFrameCallback(watch);
+      video.removeEventListener('seeked', landed);
+      video.removeEventListener('error', failed);
+      res(ok);
+    };
+    const go = () => {
+      if (seeks++ === MAX_SEEKS) return settle(false);
+      sought = false;
+      video.currentTime = t;
+    };
+    const presented = (now, frame) => {
+      watch = video.requestVideoFrameCallback(presented);
+      video.shownAt = frame.mediaTime;
+      if (!sought) return;
+      if (at(video.shownAt)) settle(true);
+      else go();
+    };
+    const landed = () => {
+      sought = true;
+      if (at(video.shownAt)) settle(true);
+    };
+    const failed = () => settle(false);
+    video.addEventListener('seeked', landed);
+    video.addEventListener('error', failed);
+    watch = video.requestVideoFrameCallback(presented);
+    go();
   });
 }
 
