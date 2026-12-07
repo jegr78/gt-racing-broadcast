@@ -821,7 +821,7 @@ next to the invite. From the command line, `racecast event timing` prints it and
 
 The page needs no login and shows timing only: order, brand logo, number and colour,
 driver and team, gaps, last lap, pit stops, the fastest lap, the remaining time, and compound and
-fuel as the display switches set them. In qualifying it shows best lap, gap to P1,
+fuel. The display switches hide those two on the broadcast only. In qualifying it shows best lap, gap to P1,
 interval and last lap, grouped by class with the class filter as in the race; the best
 lap column always shows and P1 reads `Pole`. Neither the page nor its activity list
 shows a fastest lap in qualifying. A [timing host](#hosted-live-timing-optional) deployed before

@@ -27,8 +27,9 @@ while OBS sends one clean program out. **Download matters as much as upload.**
 **Download: the relay pulling feeds in**
 
 - **Feed A** (on-air commentator pull, 1080p): ~5–6 Mbps
-- **Feed B** (pre-rolled during a handover): ~5–6 Mbps, both feeds run together around
-  each driver change, which is the worst case
+- **Feed B** (the next commentator, pulled ahead): ~5–6 Mbps. With auto-arm, the default,
+  both feeds pull for most of the race; only manual arm limits this to the time around
+  each driver change
 - **POV** (optional driver picture-in-picture pull): ~3–6 Mbps
 - Discord interview audio in + Sheet / Tailscale control: < 0.5 Mbps (negligible)
 - **Buffer-ahead bursts:** a fresh pull (e.g. Feed B just before **NEXT**) can momentarily

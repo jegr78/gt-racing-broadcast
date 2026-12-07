@@ -26,11 +26,11 @@ Note: Welcome to producer setup. This is a one-time job per machine. Plan about 
 - A modern PC. **MacOS, Windows, or Linux**. 16 GB RAM is tight (reboot before events); 32 GB is comfortable.
 - A **wired** internet connection. At least **25 Mbps down / 10 Mbps up** (50 / 20 recommended).
 - A **YouTube login** (always required for cookies); a **Twitch login** too if any stint uses a gated Twitch feed.
-- Your league **profile**: its `SHEET_ID` rides along, so open the Sheet straight from the Control Center (**Open Sheet ↗**); no link to keep around.
+- Your league **profile**. **Open Sheet ↗** in the Profile view opens the league's Sheet.
 
 Details: [Set up the broadcast PC](https://github.com/jegr78/gt-racing-broadcast/wiki/Set-up-the-broadcast-PC) · Linux: [Linux producer](https://github.com/jegr78/gt-racing-broadcast/wiki/Linux-Producer), [Arch Linux](https://github.com/jegr78/gt-racing-broadcast/wiki/Arch-Linux)
 
-Note: Here's what you need. A modern PC running macOS, Windows or Linux. Sixteen gigabytes of RAM is tight, so reboot before events, while thirty-two is comfortable. A wired internet connection of at least twenty-five megabits down and ten up, with fifty and twenty recommended. A YouTube login is always required for cookies, plus a Twitch login if any stint uses a gated Twitch feed. And your league profile, which carries its own Sheet ID, so you can open the Sheet straight from the Control Center with Open Sheet, no link to keep around. On Linux, the wiki has a page with the required packages, and an Arch Linux page tested on CachyOS.
+Note: Here's what you need. A modern PC running macOS, Windows or Linux. Sixteen gigabytes of RAM is tight, so reboot before events, while thirty-two is comfortable. A wired internet connection of at least twenty-five megabits down and ten up, with fifty and twenty recommended. A YouTube login is always required for cookies, plus a Twitch login if any stint uses a gated Twitch feed. And your league profile. Open Sheet in the Profile view opens the league's Sheet. On Linux, the wiki has a page with the required packages, and an Arch Linux page tested on CachyOS.
 </script></section>
 
 <section data-markdown><script type="text/template">
@@ -38,15 +38,15 @@ Note: Here's what you need. A modern PC running macOS, Windows or Linux. Sixteen
 This station **pulls in** as much as it **pushes out**. On the same line, at the same time.
 
 - **Feed A** (on-air pull): ~5–6 Mbps
-- **Feed B** (pre-rolling during a handover): ~5–6 Mbps
+- **Feed B** (the next commentator, pulled ahead): ~5–6 Mbps
 - **POV** (optional driver picture-in-picture): ~3–6 Mbps
 - **Program out** to the league channel: ~6–9 Mbps
 
-The handover worst case is Feed A + B + POV **down** and program **up** at once. **Wired only**. A Wi-Fi jitter spike at a driver change is the classic failure.
+Feed A, Feed B and POV come **down** while the program goes **up**, for most of the race. **Wired only**. Wi-Fi jitter at a driver change is the classic failure.
 
 Details: [Set up the broadcast PC](https://github.com/jegr78/gt-racing-broadcast/wiki/Set-up-the-broadcast-PC)
 
-Note: Download matters as much as upload, because this station pulls in as much as it pushes out, on the same line at the same time. Feed A, the on-air pull, takes about five to six megabits, and Feed B, pre-rolling during a handover, takes the same. The optional POV picture-in-picture takes about three to six, and the program going out to the league channel takes about six to nine. The worst case is a handover where Feed A, B and POV come down while the program goes up all at once. So use wired only. A Wi-Fi jitter spike at a driver change is the classic failure.
+Note: Download matters as much as upload, because this station pulls in as much as it pushes out, on the same line at the same time. Feed A, the on-air pull, takes about five to six megabits, and Feed B, the next commentator pulled ahead, takes the same. The optional POV picture-in-picture takes about three to six, and the program going out to the league channel takes about six to nine. For most of the race, Feed A, B and POV come down while the program goes up. So use wired only. Wi-Fi jitter at a driver change is the classic failure.
 </script></section>
 
 <section data-markdown><script type="text/template">
@@ -61,32 +61,30 @@ Note: The easy way is the Setup wizard. Just double-click racecast U I. It opens
 </script></section>
 
 <section data-markdown><script type="text/template">
-## The steps in the Setup view
-Run them in the Control Center **Setup** view (CLI equivalents italic):
-
-1. **Get the tool**: download your OS's archive, extract into its own folder, double-click `racecast-ui`.
-2. **Install tools + apps**: yt-dlp / streamlink / ffmpeg / **deno** and OBS / Companion / Tailscale / Discord. *CLI: `racecast install-tools`, `install-apps`.*
-3. **Import your league profile**: **Profile → Import profile** (carries `SHEET_ID` + secrets); creating one is the exception. *CLI: `racecast profile import <file>`.*
-4. **Build the OBS + Companion configs**: Setup generates them; import into OBS + Companion. *CLI: `racecast setup`, `export companion`.*
+## The steps
+1. **Get the tool**: download your OS's archive, extract it into its own folder, double-click `racecast-ui`.
+2. **Import your league profile**: **Profile → Import profile**.
+3. Open **Setup** and work down the list: tools, apps, cookies, graphics, media, the OBS collection and the Companion buttons. Finished steps are skipped.
+4. Import the OBS collection and the Companion buttons as the closing checklist says.
 
 Details: [Set up the broadcast PC](https://github.com/jegr78/gt-racing-broadcast/wiki/Set-up-the-broadcast-PC)
 
-Note: Here are the steps, run from the Control Center Setup view. First, get the tool. Download your operating system's archive, extract it into its own folder, and double-click racecast U I. Second, install the tools and apps: yt-dlp, streamlink, ffmpeg and deno, along with O B S, Companion, Tailscale and Discord. Third, import your league profile from the Profile view. It carries the Sheet ID and secrets, and creating one from scratch is the exception. Fourth, build the O B S and Companion configs, which Setup generates for you to import into each app.
+Note: Here are the steps. First, get the tool. Download your operating system's archive, extract it into its own folder, and double-click racecast U I. Second, import your league profile in the Profile view. Third, open the Setup view and work down its list: the tools, the apps, the cookies, the graphics and media, the O B S collection and the Companion buttons. Steps that are already done are skipped. Fourth, import the O B S collection and the Companion buttons as the closing checklist says.
 </script></section>
 
 <section data-markdown><script type="text/template">
 ## Let Companion control OBS
 In OBS: **Tools → WebSocket Server Settings**. Enable it (port `4455`), turn on authentication, set a password.
 
-Enter that **same** password in **two** places:
-- **Companion** → Connections → the OBS connection.
-- **racecast** → Control Center **General Settings** (`RACECAST_OBS_WS_PASSWORD`), so the Director Panel's relay-mediated OBS control works.
+Enter the **same** password in **Companion → Connections** on the OBS connection. racecast reads it from OBS itself.
+
+Only if the Director Panel shows *OBS not reachable*, also enter it in **General Settings** as `RACECAST_OBS_WS_PASSWORD`.
 
 **You should see:** the OBS connection **green** under Companion → Connections.
 
 Details: [Set up the broadcast PC](https://github.com/jegr78/gt-racing-broadcast/wiki/Set-up-the-broadcast-PC)
 
-Note: Now let Companion control O B S. In O B S, open Tools, WebSocket Server Settings, enable it on port four four five five, turn on authentication, and set a password. Then enter that same password in two places: in Companion, under Connections, on the O B S connection; and in racecast, under the Control Center General Settings, so the Director Panel's relay-mediated O B S control works. You should see the O B S connection turn green under Companion, Connections.
+Note: Now let Companion control O B S. In O B S, open Tools, WebSocket Server Settings, enable it on port four four five five, turn on authentication, and set a password. Then enter the same password in Companion, under Connections, on the O B S connection. racecast reads the password from O B S itself. Only if the Director Panel shows O B S not reachable, also enter it in General Settings. You should see the O B S connection turn green under Companion, Connections.
 </script></section>
 
 <section data-markdown><script type="text/template">
@@ -96,11 +94,13 @@ Your **station** still needs Tailscale (it provides the MagicDNS host + Funnel).
 - **macOS / Windows:** open the Tailscale app and sign in (free account).
 - **Linux:** `sudo tailscale up` (open the printed login URL), then `sudo tailscale set --operator=$USER`.
 
-With the **public Funnel** on, crew reach `/console` over the internet. **No Tailscale account needed on their side**. Inviting directors onto your tailnet (free, up to 6) is now only the **fallback**.
+Once: **Crew Console → Check prerequisites**, then **Apply missing prerequisites**. Turn on HTTPS certificates in the Tailscale admin console.
+
+After that, **Start event** opens `/console` to the internet. Crew need **no Tailscale account**. Inviting directors onto your tailnet is the fallback.
 
 Details: [Set up the broadcast PC](https://github.com/jegr78/gt-racing-broadcast/wiki/Set-up-the-broadcast-PC) · [Director Setup](https://github.com/jegr78/gt-racing-broadcast/wiki/Director-Setup)
 
-Note: To connect remote directors, your station still needs Tailscale, because it provides the MagicDNS host and the Funnel. Sign in just once. On macOS or Windows, open the Tailscale app and sign in with a free account. On Linux, run sudo tailscale up, open the printed login URL, then set yourself as the operator. With the public Funnel on, crew reach slash console over the internet with no Tailscale account needed on their side. Inviting directors onto your own tailnet, which is free for up to six, is now only the fallback.
+Note: To connect remote directors, your station still needs Tailscale, because it provides the MagicDNS host and the Funnel. Sign in just once. On macOS or Windows, open the Tailscale app and sign in with a free account. On Linux, run sudo tailscale up, open the printed login URL, then set yourself as the operator. Once, in the Crew Console view, press Check prerequisites, then Apply missing prerequisites, and turn on HTTPS certificates in the Tailscale admin console. After that, Start event opens slash console to the internet, and your crew need no Tailscale account. Inviting directors onto your own tailnet is the fallback.
 </script></section>
 
 <section data-markdown><script type="text/template">
@@ -108,7 +108,7 @@ Note: To connect remote directors, your station still needs Tailscale, because i
 YouTube cookies age. For long events, let the relay refresh them from your browser:
 
 - In **General Settings**, add `RACECAST_COOKIES_BROWSER=firefox` to the `.env` (or your browser).
-- While a YouTube source runs, the relay re-exports `yt-cookies.txt` once it is an hour old; the Twitch jar too, if it exists.
+- While a YouTube source runs, the relay renews the YouTube cookies once they are an hour old, and the Twitch cookies too if you exported them.
 - Stay logged in to YouTube (and Twitch) in that browser. A failed export keeps the old jar and retries an hour later.
 
 Details: [Configuration](https://github.com/jegr78/gt-racing-broadcast/wiki/Configuration)
@@ -118,16 +118,14 @@ Note: YouTube cookies age, and a stale jar can make the next handover fail. For 
 
 <section data-markdown><script type="text/template">
 ## Preflight + recap
-Before your first event, run the hardware + tool check in the Control Center: **Preflight → Run**. *(CLI: `racecast preflight`.)*
-
-Fix anything flagged. Once everything is green, you're ready.
+Before your first event, run **Preflight → Run**. Fix anything it flags. When everything is green, you're ready.
 
 **Go deeper:**
 [Set up the broadcast PC](https://github.com/jegr78/gt-racing-broadcast/wiki/Set-up-the-broadcast-PC) ·
 [Control Center](https://github.com/jegr78/gt-racing-broadcast/wiki/Control-Center) ·
 [Run an event](https://github.com/jegr78/gt-racing-broadcast/wiki/Run-an-event)
 
-Note: Finally, preflight and recap. Before your first event, run the hardware and tool check in the Control Center under Preflight, Run, or racecast preflight on the command line. Fix anything it flags, and once everything is green, you're ready.
+Note: Finally, preflight and recap. Before your first event, run the check under Preflight, Run. Fix anything it flags. When everything is green, you're ready.
 </script></section>
 
 </div></div>

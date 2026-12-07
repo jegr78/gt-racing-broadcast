@@ -18,9 +18,7 @@
 # Race Engineer
 A crew desk for live telemetry analysis of a **solo POV** broadcast.
 
-- You read the one GT7 source of the producer's solo POV profile: live values, lap compare, shared references.
-- It is a **human crew role**. The AI Race Engineer of the driver radio is a different thing.
-- The desk has **no broadcast controls**.
+A human crew role, not the AI Race Engineer of the driver radio. The desk has **no broadcast controls**.
 
 Note: Welcome to the Race Engineer onboarding. The Race Engineer is a crew desk for live telemetry analysis of a solo POV broadcast. You read the one GT7 source of the producer's solo POV profile, with live values, lap comparison and references the producer shares. This is a human crew role. The AI Race Engineer of the driver radio is a different feature. And the desk has no broadcast controls at all.
 </script></section>
@@ -37,11 +35,11 @@ Note: Welcome to the Race Engineer onboarding. The Race Engineer is a crew desk 
 
 </div></div>
 
-Access is checked on every request. Without role or opt-in the desk clears on its next poll.
+If the producer turns access off, your desk clears.
 
 [Console: Race Engineer access](https://github.com/jegr78/gt-racing-broadcast/wiki/Console#race-engineer-access)
 
-Note: Getting in takes two switches and your usual Console link. First, the producer or the league admin ticks the Race Engineer column for you on the Sheet's Crew tab. Producers have the role already. Directors, commentators and Race Control need the explicit tick. Second, the producer switches on Allow Race Engineer in the Control Center for the solo POV profile. That switch starts off. Then open your Console link and tap Race Engineer. The relay checks your role and the producer's switch on every request. If either goes away, the open desk clears on its next poll.
+Note: Getting in takes two switches and your usual Console link. First, the producer or the league admin ticks the Race Engineer column for you on the Sheet's Crew tab. Producers have the role already. Directors, commentators and Race Control need the explicit tick. Second, the producer switches on Allow Race Engineer in the Control Center for the solo POV profile. That switch starts off. Then open your Console link and tap Race Engineer. If either goes away, the open desk clears.
 </script></section>
 
 <section>
@@ -49,8 +47,8 @@ Note: Getting in takes two switches and your usual Console link. First, the prod
 ## The desk
 <img src="assets/img/console-race-engineer-desktop.png" alt="Race Engineer analysis desk" style="width:1000px;height:330px;max-height:330px;object-fit:cover;object-position:top;border-radius:8px">
 
-- Current lap with **Predicted** time, live delta with a trend arrow, best lap, race position, average fuel with laps and time left.
-- Speed, gear, RPM, throttle, brake, steering, tyre temperatures. **Track map** and a still of the **OBS program**.
+- Top: current lap with **Predicted**, live delta, best lap, position, fuel.
+- Below: the live channels, the **track map** and a still of the program.
 
 Note: This is the desk. Across the top you see the current lap with a predicted lap time, the live delta with an arrow for the trend, the same numbers the HUD shows, the best completed lap, the race position and the average fuel use with the laps and the time it still lasts. Below them come speed, gear, RPM, throttle, brake, steering and tyre temperatures. On the right sit the track map with the live car and a still of the running OBS program. Values refresh about twice per second. A value the desk does not have reads N A, and five seconds without packets dims the values.
 </script></section>
@@ -69,15 +67,14 @@ Note: The desk also works on a tablet and on a phone. On a tablet the charts sta
 
 <section data-markdown><script type="text/template">
 ## Compare laps
-- **Lap B** is the lap you inspect, **Lap A** the reference. **Follow live** makes every new live lap B.
-- Lap A comes from, highest first: a producer-shared **Reference source**, your own pick, the shared pin, the best lap.
-- **Pin lap A** shares your lap A with every Engineer. The last pin wins.
-- Charts: **A blue, B orange**, delta is B minus A. A loss carries a **+**.
-- Pick a channel and a distance range. **Full distance** resets the zoom.
+- **Lap B** is the lap you inspect, **Lap A** the reference. **Follow live** makes every new lap B.
+- A reference the producer shares wins over your pick. **Pin lap A** shares your pick with every Engineer.
+- Blue is A, orange is B. A loss shows with **+**.
+- **Full distance** resets the zoom.
 
 [Race Engineer](https://github.com/jegr78/gt-racing-broadcast/wiki/Race-Engineer#live-values-and-analysis)
 
-Note: To compare laps, choose a session and Lap B, the lap you inspect. Lap A is the reference. With Follow live on, every new live lap becomes B. Lap A comes from the highest of these: a reference source the producer shared, then your own pick, then the shared pin, then the best lap. The live delta at the top follows Lap A once someone picks, pins or shares it; until then it measures against the fastest clean lap, like the HUD. Pin lap A shares your lap A with every Engineer on the desk, and the last pin wins. In the charts A is blue, B is orange, and the delta is B minus A, so a loss carries a plus sign. Choose the chart channel and the distance range, and Full distance resets the zoom. Your selection and zoom are your own and do not change anyone else's desk.
+Note: To compare laps, choose a session and Lap B, the lap you inspect. Lap A is the reference. With Follow live on, every new live lap becomes B. A reference the producer shared wins over your own pick, and your pick wins over the shared pin. Without any of them the best lap is A. Pin lap A shares your lap A with every Engineer on the desk, and the last pin wins. In the charts A is blue, B is orange, and the delta is B minus A, so a loss carries a plus sign. Choose the chart channel and the distance range, and Full distance resets the zoom. Your selection and zoom are your own and do not change anyone else's desk.
 </script></section>
 
 <section data-markdown><script type="text/template">

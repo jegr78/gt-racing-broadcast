@@ -101,8 +101,8 @@ data. See [Driver telemetry](Driver-Telemetry).
 
 Each stint's commentator streams the race on **their own channel**. Hand them this:
 
-- **Platform:** your own YouTube (or Twitch), set to **Unlisted**, the **same channel**
-  every event.
+- **Platform:** your own YouTube channel set to **Unlisted**, or your Twitch channel, the
+  **same channel** every event.
 - **Latency:** **Low** (not Ultra-low): buffering protection lives on the producer side.
 - **Resolution:** **1080p** target; if your upload can't hold ~6 Mbps drop to **720p, never
   below**.
@@ -122,10 +122,10 @@ Each stint's commentator streams the race on **their own channel**. Hand them th
 
 You can broadcast directly from the console, the relay pulls it the same way:
 
-- **PS5:** 1080p60 to YouTube or Twitch, and you can pick **Unlisted** right on the
+- **PS5:** 1080p60 to YouTube or Twitch. For YouTube pick **Unlisted** right on the
   console. This meets the targets above on its own.
 - **PS4:** **PS4 Pro** can reach 1080p; the **base PS4** tops out at **720p**: still fine
-  (never below 720p). Unlisted works here too.
+  (never below 720p). Unlisted on YouTube works here too.
 - **Latency: set it up once, beforehand.** The console has **no latency control**, so the
   PS default (Normal, 15–60 s) is too slow for handover. Fix it ahead of the event on the
   channel itself, *not* at stream time:

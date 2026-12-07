@@ -140,20 +140,20 @@ the Control Center; the CLI alternative is in italics.
 4. **Tools → Update all.** Outdated tools are the #1 cause of a feed not starting.
    *CLI: `racecast install-tools --update`* (manual: `brew upgrade streamlink yt-dlp` on
    macOS/Linux · `winget upgrade yt-dlp.yt-dlp Streamlink.Streamlink` on Windows).
-5. **Assets → Cookies → Refresh** (pick the browser; log into YouTube in it first).
+5. **General Settings → Cookies → Refresh**. Pick the browser and log in to YouTube in it first.
    If any stint uses a gated Twitch feed, also refresh the Twitch login:
    *CLI: `racecast cookies firefox` (YouTube, required) and
    `racecast cookies twitch firefox` (Twitch, if needed).*
-6. **Refresh the intro/outro clips** (only if their URLs changed): **Assets →
-   Media → Download**: pulls the URLs from the Sheet **Assets** tab into the active
+6. **Refresh the intro/outro clips** (only if their URLs changed): **Profile →
+   Assets → Media → Download**: pulls the URLs from the Sheet **Assets** tab into the active
    profile's `runtime/<profile>/media/intro.mp4` / `outro.mp4`. *CLI: `racecast media`.*
-7. **Refresh the graphics:** **Assets → Graphics → Download**: pulls every graphic
+7. **Refresh the graphics:** **Profile → Assets → Graphics → Download**: pulls every graphic
    from the Sheet **Assets** tab into the active profile's `runtime/<profile>/graphics/`
    (Standings, Schedule, Race/Quali Results, the three weather overlays, Standby, …). Run
    it whenever the sheet graphics changed. The **weather** graphics are then available as
    full-screen toggles during the race (see [Director guide](Director)). *CLI: `racecast graphics`.*
 8. **Refresh the brand logos** (only if the league uses per-team logo overrides):
-   **Assets → Brands → Download**: pulls the per-league logo overrides from the Sheet
+   **Profile → Assets → Brands → Download**: pulls the per-league logo overrides from the Sheet
    **Brands** tab into the active profile's `runtime/<profile>/brands/`, where they win
    over the bundled defaults on the HUD. Run it whenever the Brands tab changed. *CLI:
    `racecast brands`.*
@@ -166,11 +166,14 @@ the Control Center; the CLI alternative is in italics.
 11. On the **Home** dashboard, make sure **Companion** is connected and a director
    can reach the Web Buttons page (`http://<producer-tailscale-ip>:8000/tablet`) (first-time directors:
    [Director setup](Director-Setup)).
-12. **Enter the league's stream key** in OBS (**Settings → Stream**).
+12. **Enter the league's stream key** in OBS (**Settings → Stream**). Only without a
+   Producer tab: with one, the director's **Start Part** sets the key and starts the
+   stream (see [Broadcast Parts](#broadcast-parts-director-panel)).
 
 ## Go live
 
-Start OBS on the **Standby** scene, then click **Start Streaming**. From here the
+Start OBS on the **Standby** scene, then click **Start Streaming**, or leave that to the
+director's **Start Part** when the league has a Producer tab. From here the
 **director runs the show**: you just keep an eye on the machine. The director opens with
 the **Intro**: pressing **INTRO** (Companion) plays the looping intro clip with its own
 audio. When the field is ready they cut into the race look (**STINT A** / **Splitscreen**).
@@ -378,7 +381,9 @@ role, but does not have to.
 When the interviews and the on-air wrap-up are done, the director presses **OUTRO**, the
 looping outro clip plays (with its own audio) and stays on air. After that you can **Stop
 Streaming** in OBS at any time, then wind everything down with **Stop event**
-(`racecast event stop`). Stop event also writes the post-event report and the
+(`racecast event stop`). With a Producer tab, the director's final **End Part** stops the stream and runs Stop event
+for you. Stop event also writes the post-event report, sends it to the league's Discord
+channel (skip with `--no-report`), and writes the
 [race review](Driver-Telemetry#race-review), the stewards' file with the standings, lap
 times and decisions of the whole event, and copies the review into the league's shared
 folder when the Profile view sets one. (`Ctrl+C` only applies to the foreground `racecast relay run`

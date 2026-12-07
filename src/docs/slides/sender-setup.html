@@ -60,11 +60,9 @@ The sender only shows your own data while you practise. Nothing goes to the broa
 <div class="step">
   <h2>4. Check it</h2>
   <p>Start GT7 and drive onto a track or into the pits.
-  <span id="seen"></span> When the <b>PlayStation</b> part of its status bar turns green, you are
-  <span class="ok">ready for race day</span>.</p>
-  <p class="note">Not green after a minute? The <a href="https://github.com/jegr78/gt-racing-broadcast/wiki/Driver-Telemetry#your-platform" target="_blank" rel="noopener">driver guide</a>
-  explains what to check, network settings included. SimHub or another telemetry app on the same
-  device? See <a href="https://github.com/jegr78/gt-racing-broadcast/wiki/Driver-Telemetry#which-setup" target="_blank" rel="noopener">Which setup</a>.</p>
+  <span id="seen"></span> Then you are <span class="ok">ready for race day</span>.</p>
+  <p class="note">Nothing after a minute? See the <a href="https://github.com/jegr78/gt-racing-broadcast/wiki/Driver-Telemetry#your-platform" target="_blank" rel="noopener">driver guide</a>.
+  It also covers <a href="https://github.com/jegr78/gt-racing-broadcast/wiki/Driver-Telemetry#which-setup" target="_blank" rel="noopener">SimHub and other telemetry apps</a> on the same device.</p>
 </div>
 
 <div class="step">
@@ -93,7 +91,7 @@ The sender only shows your own data while you practise. Nothing goes to the broa
       cmd: '.\\racecast-sender-windows.exe',
       first: ['Windows warns about an unknown program the first time. Choose More info, then Run anyway.',
               'When Windows asks about networks, allow private networks.'],
-      seen: 'The dashboard opens in your browser by itself.',
+      seen: 'The dashboard opens in your browser by itself. Wait until the PlayStation chip in its status bar turns green.',
       join: 'In the dashboard choose Settings, paste the command under Event and press Join. Or close the sender and run the copied command.'
     },
     mac: {
@@ -101,7 +99,7 @@ The sender only shows your own data while you practise. Nothing goes to the broa
       where: 'Open Terminal and run:',
       cmd: 'cd ~/Downloads; chmod +x racecast-sender-macos; ./racecast-sender-macos',
       first: ['macOS refuses the first start. Open System Settings, Privacy & Security, choose Open Anyway and run the command again.'],
-      seen: 'The dashboard opens in your browser by itself.',
+      seen: 'The dashboard opens in your browser by itself. Wait until the PlayStation chip in its status bar turns green.',
       join: 'In the dashboard choose Settings, paste the command under Event and press Join. Or close the sender and run the copied command.'
     },
     linux: {
@@ -109,7 +107,7 @@ The sender only shows your own data while you practise. Nothing goes to the broa
       where: 'In the same terminal run:',
       cmd: 'python3 racecast-sender.py',
       first: [],
-      seen: 'The dashboard opens in your browser by itself.',
+      seen: 'The dashboard opens in your browser by itself. Wait until the PlayStation chip in its status bar turns green.',
       join: 'In the dashboard choose Settings, paste the command under Event and press Join. Or close the sender and run the copied command.'
     },
     android: {
@@ -118,8 +116,8 @@ The sender only shows your own data while you practise. Nothing goes to the broa
       where: 'Still in Termux, run:',
       cmd: 'termux-wake-lock; python3 racecast-sender.py',
       first: ['Keep the phone charging. termux-wake-lock stops Android from pausing the sender.'],
-      seen: 'The dashboard opens in the phone\'s browser.',
-      join: 'In the dashboard choose Settings, paste the command under Event and press Join. Or close the sender and run the copied command.'
+      seen: 'The dashboard opens in the phone\'s browser. Wait until the PlayStation chip in its status bar turns green.',
+      join: 'In the dashboard choose Settings, paste the command under Event and press Join.'
     },
     ios: {
       get: [['Install ', ['a-Shell from the App Store', 'https://apps.apple.com/app/a-shell/id1473805438'], '.'],
@@ -128,8 +126,8 @@ The sender only shows your own data while you practise. Nothing goes to the broa
       cmd: 'python3 racecast-sender.py --tui',
       first: ['Allow Local Network when the iPhone asks.',
               'Keep a-Shell in front and the phone charging. iOS pauses it in the background.'],
-      seen: 'The sender draws its dashboard in a-Shell.',
-      join: 'Close the sender (tap ctrl, then c) and run the copied command in a-Shell.'
+      seen: 'The sender draws its dashboard in a-Shell. Wait until it says PlayStation found, telemetry arrives, and the numbers move.',
+      join: 'Stop the sender with ctrl, then c. Run the copied command in a-Shell.'
     }
   };
   function part(p) {

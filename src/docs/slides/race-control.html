@@ -24,14 +24,14 @@ Note: Welcome to the Race Control onboarding. Race Control is the race desk of t
 <section data-markdown><script type="text/template">
 ## What the desk can change
 - Raise the full **RED FLAG**.
-- Maintain the race data: Final lap and Finish, corrections, estimates, DNF, driver names, tyres.
-- Put graphics and flag graphics on air, if the league's `GRAPHICS_TAKE` allows it.
+- Maintain the race data: **Race start**, Final lap and Finish, corrections, estimates, DNF, driver names, tyres.
+- Put graphics and flag graphics on air, if the league allows it.
 - The **HUD's Race Control message** is yours too: **Formation Lap**, **Final lap** and any message of the league's list.
 - The **director keeps every other program control**, including the dashboard on-air switch.
 
 [Console](https://github.com/jegr78/gt-racing-broadcast/wiki/Console)
 
-Note: The desk is more than a monitoring page. You can raise the full red flag. You maintain the race data, which means the final lap and the finish, corrections, estimates, retirements, driver names and tyres. If the league setting called graphics take allows it, you can also put graphics and flag graphics on air. You set the Race Control message on the HUD: Formation Lap with one click, Final Lap together with the final lap call, or any message of the league's list. Formation Lap goes by itself when the race starts, and Final Lap turns into Chequered Flag when the leader takes the flag. The director keeps every other program control. That includes the switch that puts the driver dashboard on air.
+Note: The desk is more than a monitoring page. You can raise the full red flag. You maintain the race data, which means Race start, the final lap and the finish, corrections, estimates, retirements, driver names and tyres. Race start, pressed with the cars on the grid, clears the lobby laps and arms the race timer for the first race lap. If the league allows it, you can also put graphics and flag graphics on air. You set the Race Control message on the HUD: Formation Lap with one click, Final Lap together with the final lap call, or any message of the league's list. Formation Lap goes by itself when the race starts, and Final Lap turns into Chequered Flag when the leader takes the flag. The director keeps every other program control. That includes the switch that puts the driver dashboard on air.
 </script></section>
 
 <section data-markdown><script type="text/template">
@@ -39,50 +39,49 @@ Note: The desk is more than a monitoring page. You can raise the full red flag. 
 
 ![Race Control desk](assets/img/console-race-control.png)
 
-**Areas** (Race, Drivers, Corrections, Qualifying, Dashboard, Graphics, Note, Setup, Troubleshoot) · **live column** with preview, on air and the race controls · the selected area · **chats**.
+Left: the areas. Then the live column with the program, what is on air and the race controls. In the middle the area you picked. Right: the track map and the chats.
 
-Note: This is the desk. It is a fixed frame of four columns, like the Director Panel. On the left, the areas: Race, Drivers, Corrections, Qualifying, Dashboard, Graphics, Note, Setup and Troubleshoot. A dot marks an area that needs you, for example three drivers waiting. Next to it, the live column always shows a small program preview, what is on air, and the race controls: the finish mode, Final lap, Finish and the RED FLAG. The middle shows the area you picked, and on the right sit the crew chat and the broadcast chat. The schedule under Graphics is redacted, so stream links never leave the tailnet.
+Note: This is the desk. It is a fixed frame of four columns, like the Director Panel. On the left, the areas: Race, Drivers, Corrections, Qualifying, Dashboard, Graphics, Note, Setup and Troubleshoot. A dot marks an area that needs you, for example three drivers waiting. Next to it, the live column always shows a small program preview, what is on air, and the race controls: the finish mode, Final lap, Finish and the RED FLAG. The middle shows the area you picked, and on the right sit the crew chat and the broadcast chat.
 </script></section>
 
 <section data-markdown><script type="text/template">
 ## Approve the drivers
-- Each registration on the invite link waits under **Driver requests**.
-- Compare name, team and stint with the car in the GT7 lobby. The request shows no telemetry.
-- Fix a typo or a wrong team in its fields, then **Approve**. **Reject** revokes the code, **Reject all waiting** every waiting one.
-- **Approve all waiting** approves the waiting requests on screen as **Approve** on each would, your edits included. A newer request or one **Approve** would refuse stays waiting.
-- **Correct** under **Approved drivers** changes name, team or stint later.
-- Nothing of a waiting driver reaches the race. Every decision is logged with your name.
+- Registrations wait under **Driver requests**. Compare name, team and stint with the car in the GT7 lobby.
+- Fix a typo, then **Approve**, or **Reject**.
+- **Approve all waiting** and **Reject all waiting** act on the whole list.
+- **Correct** changes an approved driver later.
+- A waiting driver reaches nothing in the race.
 
 [Driver telemetry: approving drivers](https://github.com/jegr78/gt-racing-broadcast/wiki/Driver-Telemetry#approving-drivers)
 
-Note: Every driver who registers on the invite link lands as a request under Driver requests, in the Drivers area. The request shows only what the driver typed, the name, the team and the stint. It shows no telemetry, so you match it by eye with the car you see in the G T 7 lobby. Fix a typo or a wrong team in its fields, then press Approve. Reject revokes the driver's code, and it takes a second press. If the invite link leaked and strangers register, Reject all waiting clears every waiting request at once. Approve all waiting approves the waiting requests on screen exactly as Approve on each would, including your edits, and it takes a second press too. It checks no more than Approve does, so look for duplicates first. A request that arrived after the list was shown stays waiting. So does one that Approve would refuse, for example one whose team left the roster, and the status line names it with the reason. Approved drivers fold away under Approved drivers, where Correct changes the name, the team or the stint later. Until you approve a driver, the relay uses nothing of that driver's telemetry. It reaches no race order, no recording and no dashboard. The relay logs every decision with your name and the time.
+Note: Every driver who registers on the invite link lands under Driver requests, in the Drivers area. The request shows only what the driver typed, so you match it by eye with the car in the G T 7 lobby. Fix a typo or a wrong team, then press Approve, or Reject. If the invite link leaked, Reject all waiting clears every waiting request. Approve all waiting checks no more than Approve does, so look for duplicates first. Correct, under Approved drivers, changes a driver later. Until you approve a driver, nothing of that driver reaches the race. Every decision is logged with your name.
 </script></section>
 
 <section data-markdown><script type="text/template">
 ## Red flag and restart
-- **RED FLAG** raises the Standby Cover, sets the HUD banner *Red Flag - Race Suspended* and holds the race. The desk says if the cover or banner failed.
-- **Restart released** lowers the cover and clears the banner your RED FLAG raised.
-- A red flag is a lobby crash or your call. Its event's **Show standings** opens the frozen standings.
-- **Staggered release** or **Release together** follows the league rule, switchable for one restart. Staggered: each GO comes its gap after the leader.
-- Endurance: type the restart lobby's laps under **Stint laps**, as the host set them in GT7.
-- Every action is logged with your name.
+- **RED FLAG** raises the Standby Cover and the HUD banner and holds the race.
+- **Restart released** lowers both and ends the hold.
+- The restart is **staggered release** or **release together** by league rule, switchable for one restart.
+- Endurance: type the restart lobby's laps under **Stint laps**.
+- **End race: frozen result** makes the frozen standings the result, until a car of the restart left its box.
 
 [Driver telemetry: red flag](https://github.com/jegr78/gt-racing-broadcast/wiki/Driver-Telemetry#red-flag-rejoin-and-corrections)
 
-Note: The red flag button raises the Standby Cover, sets the H U D banner that reads Red Flag, Race Suspended, and holds the race. If the cover or the banner could not be set, the desk tells you. Restart released lowers the cover and clears the banner again, as long as your red flag raised them. A red flag follows a lobby crash, or you raise it while every car keeps sending. The red flag shows up in the event list, and its Show standings opens the frozen standings from just before the lobby went silent or the press. The league rule says how you release the cars, staggered by their gaps or all together, and you can switch it for one restart. With a staggered release, give each driver the GO their gap after the leader. Every car starts from the leader's distance, so its later release becomes its gap. In an endurance event, type the restart lobby's lap count under Stint laps, as the host set it in GT7. The relay logs every action with your name. Buttons that change the race for everyone ask for a second press within four seconds.
+Note: The red flag button raises the Standby Cover, sets the H U D banner that reads Red Flag, Race Suspended, and holds the race. Restart released lowers the cover and clears the banner again. The red flag shows up in the event list, and its Show standings opens the frozen standings. The league rule says how you release the cars, staggered or all together, and you can switch it for one restart. In an endurance event, type the restart lobby's lap count under Stint laps, as the host set it in G T 7. If the race does not go on, End race, frozen result, makes the frozen standings the result. It is offered until a car of the restart left its box. Buttons that change the race for everyone ask for a second press.
 </script></section>
 
 <section data-markdown><script type="text/template">
 ## Restart point and order
 - **Use for restart** in the red flag's Show standings moves every held car back to that moment.
-- The restart panel lists the restart order with laps, distance and delay. A **DC** pill marks a DC you confirmed before the flag.
-- **Swap** exchanges two cars. No rule places a DC car: its place is the league's rejoin call.
+- The restart panel lists the order with laps, distance and delay. **Swap** exchanges two cars.
+- No rule places a **DC** car. Its place is the league's rejoin call.
+- Near a stint end, choose **Restart in stint N** or **N+1**.
+- Staggered: **GO countdowns** count each car down to its GO, its delay after the first car of its class in the restart order.
 - RED FLAG after the first box exit asks: **New crash** or **Same restart again**.
-- A relay restart keeps the crash, its point and its order.
 
 [Driver telemetry: red flag](https://github.com/jegr78/gt-racing-broadcast/wiki/Driver-Telemetry#red-flag-rejoin-and-corrections)
 
-Note: While the red flag is out, the Race area starts with the restart panel. Open the red flag's Show standings, move the slider to the moment you want and press Use for restart, then Confirm. Every held car goes back to its distance and laps at that moment, and the panel names the point and who set it. You can pick again until Restart released or the first car leaves its box. The panel lists the restart order with each car's laps, distance and delay. A D C pill marks a car whose disconnect you confirmed before the flag. It stands where it ran, and the tool places it nowhere else: where it rejoins is the league's own calculation. Swap exchanges any two cars, and the tower follows your order. If you press RED FLAG again after the first car left its box, the desk asks: New crash, or Same restart again. New crash freezes the field where it is now. Same restart again puts every car back on its grid place. A relay restart keeps the crash, its restart point and its order.
+Note: While the red flag is out, the Race area starts with the restart panel. Open the red flag's Show standings, pick the moment and press Use for restart, then Confirm. Every held car goes back to that moment. The panel lists the restart order with each car's laps, distance and delay, and Swap exchanges any two cars. A D C pill marks a car whose disconnect you confirmed before the flag. The tool places it nowhere else, where it rejoins is the league's call. Near the end of a stint you can restart in the next stint instead. Under a staggered release the GO countdowns window counts each car down to its GO. Each car's delay counts from the box exit of the first car of its class in the restart order. If you press RED FLAG again after the first car left its box, the desk asks: New crash, or Same restart again. New crash freezes the field where it is now. Same restart again puts every car back on its grid place.
 </script></section>
 
 <section data-markdown><script type="text/template">
@@ -94,10 +93,11 @@ The desk ranks the cars from the drivers' telemetry, with gap, interval and pit 
 - **Box** means the car stands off the racing line.
 - **DC** means you confirmed the silence as a disconnect.
 - **EST** marks a car placed with an estimate, **DNF** a retired car.
+- A car that left its box before its teammate stopped waits for you: **Change now** or **Keep old car**.
 
 [Race order and gaps](https://github.com/jegr78/gt-racing-broadcast/wiki/Driver-Telemetry#race-order-and-gaps)
 
-Note: The desk ranks the cars from the drivers' own telemetry, with the gap to the leader, the interval to the car ahead and the pit stops. A few status words matter. No sender means the driver of that entry never ran a sender. No data means its sender has been quiet for five seconds. The car stays at its last distance, so the running cars pass it until you place it with an estimate. Box means the car stands off the racing line. D C appears on every screen once you confirm the silence as a disconnect. E S T marks a car you placed with an estimate, and it replaces both No data and D C. D N F marks a retired car.
+Note: The desk ranks the cars from the drivers' own telemetry, with the gap to the leader, the interval to the car ahead and the pit stops. A few status words matter. No sender means the driver of that entry never ran a sender. No data means its sender has been quiet for five seconds. The car stays at its last distance, so the running cars pass it until you place it with an estimate. Box means the car stands off the racing line. D C appears on every screen once you confirm the silence as a disconnect. E S T marks a car you placed with an estimate, and it replaces both No data and D C. D N F marks a retired car. When a team's next car leaves its box before the old car stopped, the live column asks you: Change now, or Keep old car.
 </script></section>
 
 <section data-markdown><script type="text/template">
@@ -112,46 +112,44 @@ Note: Corrections add or remove metres and pit stops for one entry, and each one
 
 <section data-markdown><script type="text/template">
 ## Disconnects and the recording
-- The relay records the race once a second, in race mode. **Start** / **Stop** by hand, **Download CSV**.
-- A car with no data for five seconds opens a **suspected** event. Data back makes it a **dropout**.
-- **Confirm DC** or **Dismiss** it. A sound on a new suspicion is optional.
-- **Show standings** opens the frozen standings 5 to 30 seconds before the last packet.
-- A DC car cannot rejoin its lobby. Its last gap from **Show standings** feeds the rejoin in the next stint.
+- The relay records the race. You can start and stop it and download it.
+- A car silent for five seconds opens a **suspected** event. **Confirm DC** or **Dismiss** it.
+- **Record DC** in Corrections records a car you saw leave the lobby. **Withdraw DC** takes it back.
+- **Show standings** shows the order just before the car went quiet.
+- For a rejoin, enter its time in **GO countdowns**.
 
 [Race recording](https://github.com/jegr78/gt-racing-broadcast/wiki/Driver-Telemetry#race-recording-and-disconnect-events)
 
-Note: The relay records the live race once a second while it runs in race mode. You can start and stop the recording by hand and download it as a C S V file. When a car sends no data for five seconds, the recording opens a suspected disconnect event. If data comes back, the event turns into a dropout. You confirm the disconnect or dismiss the event, and the decision is logged. The desk can play a sound on a new suspicion, off by default. Show standings opens the frozen standings from five to thirty seconds before the car's last packet. In G T 7 a disconnected car cannot rejoin the lobby it raced in, so a confirmed disconnect holds until the stint ends. Data that comes back in the same lobby means only the sender dropped, so you dismiss the event. In endurance you take the car's last gap from the frozen standings for its rejoin in the next stint. The relay decides nothing about a rejoin. That stays with you.
+Note: The relay records the live race. You can start and stop the recording and download it. When a car sends no data for five seconds, a suspected disconnect opens. You confirm or dismiss it. If you saw a car leave the lobby, Record DC in the Corrections area records it by hand, and Withdraw DC takes it back. Show standings shows the order just before the car went quiet. In G T 7 a disconnected car cannot rejoin the lobby it raced in. For its rejoin in the next stint, enter a time in the GO countdowns window. The relay decides nothing about a rejoin. That stays with you.
 </script></section>
 
 <section data-markdown><script type="text/template">
 ## Classes
-With two or more named classes, every screen ranks the cars within their class.
+With two or more classes every screen ranks the cars within their class.
 
-- The desk groups the order under a **class header** per class.
-- **Stint laps** has a column per class: each stint lobby's class count, 1 to 999.
-- The fastest lap is kept per class. A class picked in the selector narrows **Clear fastest lap** and **Set fastest lap**.
+- The desk groups the order under a header per class.
+- **Stint laps** has a column per class.
+- The fastest lap is kept per class.
 
 [Classes](https://github.com/jegr78/gt-racing-broadcast/wiki/Driver-Telemetry#classes)
 
-Note: A league can run several car classes in one lobby. With at least two named classes, every screen ranks the cars within their class, and the desk groups the order under a header per class. The first class takes the normal lap count. Every other class has its own lap count in every stint lobby. You set it in its column of the stint laps table, from one to nine hundred ninety nine, and the desk shows each class's lobby lap against it. The relay keeps a fastest lap per class next to the overall one, and a class picked in the selector narrows the fastest lap controls to that class.
+Note: A league can run several car classes in one lobby. With at least two named classes, every screen ranks the cars within their class, and the desk groups the order under a header per class. The first class takes the normal lap count. Every other class has its own lap count in every stint lobby. You set it in its column of the stint laps table. The relay keeps a fastest lap per class next to the overall one.
 </script></section>
 
 <section data-markdown><script type="text/template">
 ## Dashboard data and tyres
-- The dashboard **delay**, up to 120 s, and the fastest lap with **Clear** / **Set fastest lap**.
-- Qualifying times with **Set time**, **Add lap** and **Delete time**. **GT7 time** undoes them.
-- **Tyres** sets the compound per entry: RS, RM, RH, I or W.
-- **Show compound** and **Show fuel** switch those columns on the on-air dashboard.
+- **Dashboard**: the delay, the tyre compound per entry, **Show compound**, **Show fuel**.
+- The fastest lap is in **Corrections**, the qualifying times in **Qualifying**.
 - The director alone puts the dashboard on air.
 
 [On air and in the cockpit](https://github.com/jegr78/gt-racing-broadcast/wiki/Driver-Telemetry#on-air-and-in-the-cockpit)
 
-Note: The desk also feeds the driver dashboard. You set its delay, up to one hundred twenty seconds, so it matches the commentator feed on air. You can clear or set the fastest lap, and in qualifying set or delete an entry's time, for example after a track limits penalty. Add lap enters one completed lap, also for a driver whose telemetry does not send. GT7 time undoes the correction and the added laps. GT7 sends no tyre compound, so you set it per entry: racing soft, medium or hard, intermediate or wet. Show compound and Show fuel switch those two columns on the on-air dashboard. Putting the dashboard itself on air stays with the director, because it is a program change.
+Note: The desk also feeds the driver dashboard. In the Dashboard area you set its delay, so it matches the commentator feed on air. G T 7 sends no tyre compound, so you set it per entry. Show compound and Show fuel switch those two columns on the on-air dashboard. You clear or set the fastest lap in Corrections, and set, add or delete qualifying times in Qualifying. Putting the dashboard itself on air stays with the director.
 </script></section>
 
 <section data-markdown><script type="text/template">
 ## Graphics and flag graphics
-The league sets `GRAPHICS_TAKE`. The director can change it per role during the event.
+The league decides whether you may put graphics on air. The director can change it during the event.
 
 - In **direct** mode you get **Put on air** / **Take off air**. One crew graphic is on air at a time.
 - In **request** mode **Request** goes to the director, who takes or declines it.
@@ -160,7 +158,7 @@ The league sets `GRAPHICS_TAKE`. The director can change it per role during the 
 
 [Console: graphics](https://github.com/jegr78/gt-racing-broadcast/wiki/Console#graphics)
 
-Note: Whether you may put graphics on air is a league setting called graphics take, and the director can change it per role during the event. In direct mode each graphic gets Put on air and Take off air, and a new crew graphic replaces the previous one. In request mode you ask the director, who takes or declines it, and a request expires after sixty seconds. Graphics the director put on air are never touched. Flag graphics, such as green, yellow, safety car or chequered, sit in the Graphics area and belong to Race Control alone. They go on air directly, also in request mode, and only one shows at a time. Every take posts a line in the crew chat.
+Note: Whether you may put graphics on air is a league setting, and the director can change it per role during the event. In direct mode each graphic gets Put on air and Take off air, and a new crew graphic replaces the previous one. In request mode you ask the director, who takes or declines it, and a request expires after sixty seconds. Graphics the director put on air are never touched. Flag graphics, such as green, yellow, safety car or chequered, sit in the Graphics area and belong to Race Control alone. They go on air directly, also in request mode, and only one shows at a time. Every take posts a line in the crew chat.
 </script></section>
 
 <section data-markdown><script type="text/template">
@@ -174,7 +172,7 @@ Note: The note to commentator sends a short heads-up to one commentator. Pick th
 
 <section data-markdown><script type="text/template">
 ## On a phone
-At 820 px wide or less, a tab bar shows one part of the desk at a time:
+On a phone a tab bar shows one part of the desk at a time:
 
 - **Live**: program and race controls.
 - One tab per area: **Race**, **Drivers**, **Fix**, **Quali**, **Tyres**, **Gfx**, **Note**, **Setup**, **!**, and **Chat**.
@@ -227,21 +225,20 @@ Note: This is how the crew fits together. The Race Control role is additive, whi
    (or a personal sign-in link if your league has no Discord login).
 2. On the launcher, **tap the Race Control card**. It appears if you are flagged for it
    (the producer/admin sets this in the Sheet's Crew tab **Race Control** column).
-3. Over the public Funnel you need **no Tailscale account**; if the producer only runs
-   the tailnet, you'll need the Tailscale app.
+3. The link works over the internet. You need no Tailscale account unless the producer tells you otherwise.
 
 [Console](https://github.com/jegr78/gt-racing-broadcast/wiki/Console) ·
 [Who does what](https://github.com/jegr78/gt-racing-broadcast/wiki/Who-does-what)
 
-Note: To get in, open the Console link the producer sends you and sign in with Discord, or use a personal sign-in link if your league has no Discord login. On the launcher, tap the Race Control card. It appears if you are flagged for the role, which the producer or admin sets in the Sheet's Crew tab, in the Race Control column. Over the public Funnel you need no Tailscale account. If the producer only runs the tailnet, you'll need the Tailscale app.
+Note: To get in, open the Console link the producer sends you and sign in with Discord, or use a personal sign-in link if your league has no Discord login. On the launcher, tap the Race Control card. It appears if you are flagged for the role, which the producer or admin sets in the Sheet's Crew tab, in the Race Control column. The link works over the internet, so you need no Tailscale account unless the producer tells you otherwise.
 </script></section>
 
 <section data-markdown><script type="text/template">
 ## Recap
-- You can raise **RED FLAG**, press **Restart released** and set the HUD message. The director keeps every other program control.
+- **Race start**, **RED FLAG**, **Restart released**, **End race** and the HUD message are yours. The director keeps every other program control.
 - Keep the race data right: corrections, estimates, DNF, names, tyres, class laps.
 - Confirm or dismiss disconnects; **Show standings** to review.
-- Graphics and flag graphics follow the league's `GRAPHICS_TAKE`.
+- Graphics and flag graphics follow the league's setting.
 - Post race-control info in the crew chat. The role is additive.
 
 Go deeper:
@@ -249,7 +246,7 @@ Go deeper:
 [Driver telemetry](https://github.com/jegr78/gt-racing-broadcast/wiki/Driver-Telemetry) ·
 [Who does what](https://github.com/jegr78/gt-racing-broadcast/wiki/Who-does-what)
 
-Note: To recap. You can raise the red flag, release the restart and set the HUD message, and the director keeps every other program control. You keep the race data right with corrections, estimates, retirements, driver names, tyres and class laps. You confirm or dismiss disconnects and review them with Show standings. Graphics and flag graphics follow the league's graphics take setting. You post race-control information and direct the commentators in the crew chat. And the role is additive, so one person can hold several roles at once.
+Note: To recap. Race start, the red flag, Restart released, End race and the HUD message are yours, and the director keeps every other program control. You keep the race data right with corrections, estimates, retirements, driver names, tyres and class laps. You confirm or dismiss disconnects and review them with Show standings. Graphics and flag graphics follow the league's setting. You post race-control information and direct the commentators in the crew chat. And the role is additive, so one person can hold several roles at once.
 </script></section>
 
 </div></div>

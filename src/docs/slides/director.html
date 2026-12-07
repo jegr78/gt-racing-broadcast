@@ -33,14 +33,12 @@ Note: Here is your job in one sentence. You choose what the viewers see, and at 
 
 <section data-markdown><script type="text/template">
 ## Before the event
-- Open the **Console** link the producer sends you. It works over the internet, with
-  **no Tailscale account, IP or password** needed. Sign in with **Discord** (or a personal
-  sign-in link if your league has no Discord login). It opens the Console launcher. Tap
-  the **Director Panel** card.
-- Use a desktop browser; have Discord ready for the interview segment.
+- Open the **Console** link the producer sends you. You need no Tailscale account.
+- Sign in with Discord or your personal sign-in link, then tap **Director Panel**.
+- Use a desktop browser.
 - First time? Walk through [Director setup](https://github.com/jegr78/gt-racing-broadcast/wiki/Director-Setup).
 
-Note: Before the event, open the Console link the producer sends you. It works over the internet, with no Tailscale account, I P or password needed. Sign in with Discord, or with a personal sign-in link if your league has no Discord login. That opens the Console launcher. Just tap the Director Panel card. Use a desktop browser, and have Discord ready for the interview segment. If it is your first time, walk through the Director setup guide.
+Note: Before the event, open the Console link the producer sends you. You need no Tailscale account. Sign in with Discord or your personal sign-in link, then tap the Director Panel card. Use a desktop browser. If it is your first time, walk through the Director setup guide.
 </script></section>
 
 <section data-markdown><script type="text/template">
@@ -48,10 +46,10 @@ Note: Before the event, open the Console link the producer sends you. It works o
 
 ![Director Panel](assets/img/director-panel.png)
 
-**Navigation** (Handover, Graphics, HUD, Intermission, Cues, Audio; Race, Broadcast, Schedule, Setup, Troubleshoot) · **live column** with preview, PGM keys, **NEXT** (and **ARM** with manual arm) · **workspace** · **chat rail**.
+Left: the areas. Then the live column with preview, scene keys and **NEXT**. In the middle the area you picked. Right: the chats.
 [Director guide](https://github.com/jegr78/gt-racing-broadcast/wiki/Director#the-director-panel)
 
-Note: This is the Director Panel. It is a fixed frame of four columns. On the left, the navigation lists the areas. Handover, Graphics, H U D, Cues and Audio are the on-air areas. Race, Broadcast, Schedule, Setup and Troubleshoot are the operations areas. Each one carries a status dot and a short reason. The live column holds the program preview, the scene keys and the handover keys Arm and Next. The middle shows the area you picked, with a next step line above it. On the right, the chat rail shows the crew chat and the broadcast chat. On a phone the page becomes one column.
+Note: This is the Director Panel. On the left you pick an area, each with a status dot. The live column holds the program preview, the scene keys and Next, plus Arm when the producer runs manual arm. The middle shows the area you picked, with a next step line above it. On the right sit the crew chat and the broadcast chat.
 </script></section>
 
 <section data-markdown><script type="text/template">
@@ -83,15 +81,14 @@ Note: Step one is Standby to go live. Start on the Standby cover. When the produ
 
 <section data-markdown><script type="text/template">
 ### 2 · Each driver change
-1. **Enter the next link early** in the **Schedule** area. With auto-arm (the default) the off-air feed starts pulling it.
-2. Manual arm only: **ARM** the off-air feed a few minutes ahead.
-3. Wait until it is **serving** and **NEXT** turns green. Cut to **Splitscreen** with **SPLIT**.
-4. Press **NEXT** once. The relay cuts to Stint on the new feed; with manual arm it stops the old one.
+1. Get the next link into the **Schedule** area early. **Approve** the commentator's submission or type it.
+2. Manual arm only: press **ARM**.
+3. When **NEXT** turns green, press **SPLIT**.
+4. Press **NEXT** once. It cuts to Stint on the new feed.
 
-On the Companion buttons: **SPLIT**, **Feeds Next**. NEXT before serving cuts nothing.
 [At a driver change](https://github.com/jegr78/gt-racing-broadcast/wiki/Director#at-a-driver-change)
 
-Note: Step two happens at each driver change. First, enter the next link early in the Schedule area. With auto-arm, the default, the off-air feed starts pulling it right away, which takes ten to thirty seconds, and the Handover area shows it warming up, then running warm. If the producer runs manual arm, nothing pulls yet: a few minutes before the swap, press Arm. It always targets the off-air feed, and the key turns amber while the feed starts and green once it is serving. Either way, wait until Next turns green. Then cut to the splitscreen with Split. Finally press Next once. The relay cuts the program back to Stint on the new commentator, switches the audio and sets the H U D. With manual arm it also stops the outgoing feed. On the Companion buttons the same steps are Split, then Feeds Next. If you press Next before the feed is serving, nothing is cut and the current program stays on air.
+Note: Step two happens at each driver change. First get the next link into the Schedule area early. A commentator's submitted link waits there under pending stream submissions until you approve it, or you type the link yourself. With auto-arm, the default, the off-air feed starts pulling it right away. If the producer runs manual arm, press Arm a few minutes before the swap. When Next turns green, the feed is serving. Cut to the splitscreen with Split, then press Next once. The relay cuts back to Stint on the new commentator and switches the audio. Next before the feed serves cuts nothing.
 </script></section>
 
 <section data-markdown><script type="text/template">
@@ -104,17 +101,16 @@ Note: Step three is talking to your commentators. Send cues from the panel. Thes
 
 <section data-markdown><script type="text/template">
 ### 4 · Interview + end
-On the final stint, cut to the **Interview** scene and unmute Discord on the **AUDIO**
-bus (the producer must be joined to the Discord "Interviews" voice channel), then roll
-the **Outro**.
+Press **INTERVIEW**. It brings in Discord and mutes the feeds.
+The producer must be in the Discord "Interviews" voice channel first. Then press **OUTRO**.
 
-Note: Step four is the interview and the end. On the final stint, cut to the Interview scene and unmute Discord on the Audio bus. The producer must be joined to the Discord Interviews voice channel. Then roll the Outro.
+Note: Step four is the interview and the end. Press Interview. It cuts to the Interview scene, brings in Discord and mutes the feeds. The producer must be in the Discord Interviews voice channel first. Then press Outro.
 </script></section>
 
 <section data-markdown><script type="text/template">
 ## Graphic requests and take modes
 - **CREW GRAPHIC TAKES** in the Graphics area sets **OFF**, **REQUEST** or **DIRECT** per role.
-- It starts from the league's `GRAPHICS_TAKE` and returns to it on a relay restart.
+- It starts from the league setting. A relay restart resets it.
 - A request shows in the live column with **TAKE** and **DECLINE**. It expires after 60 s.
 - Race Control flag graphics never queue.
 
@@ -135,28 +131,21 @@ Note: The red flag has its own key on the program bus. The first press shows the
 </script></section>
 
 <section data-markdown><script type="text/template">
-## Driver telemetry in the panel
+## The Race area
+<div style="display:flex;gap:36px;align-items:flex-start">
+<img src="assets/img/director-panel-drivers.png" alt="Director Panel Race area" style="flex:none;width:420px;max-height:520px;object-fit:cover;object-position:top;border-radius:8px">
+<div>
 
-![Director Panel Race area](assets/img/director-panel-drivers.png)
+- Top: finish mode, **Final lap**, **Finish**, **Hold race (red flag)**, restart mode, **Restart released**.
+- Race tab: **Race start**, the order with gaps and status.
+- Drivers, Corrections, Qualifying, Dashboard and Links work as on the Race Control desk.
+- Race-wide buttons ask for a second press.
 
-The **Race** area holds the race from the drivers' own telemetry, with the same controls as the Race Control desk.
+</div></div>
 
-Note: The Race area holds the race computed from the drivers' own telemetry, with the same controls as the Race Control desk, plus the switch that puts the dashboard on air. The next slide lists what it holds.
-</script></section>
-
-<section data-markdown><script type="text/template">
-## What the Race area holds
-- On top: finish mode, **Final lap**, **Finish**, **Hold race (red flag)**, restart mode.
-- Race order with gaps and status, corrections with a reason, class laps.
-- Dashboard **Show** / **Hide** and delay, fastest lap and qualifying corrections.
-- Tyre compound per entry, **Show compound**, **Show fuel**.
-- Readiness per entry, every sender with **Move** and **Disconnect**.
-- Tabs: Race, Drivers, Corrections, Qualifying, Dashboard, Links (invite link, recording).
-
-Race-wide buttons ask for a second press within four seconds.
 [Driver telemetry](https://github.com/jegr78/gt-racing-broadcast/wiki/Director#driver-telemetry)
 
-Note: On top the Race area holds the finish mode with Final lap and Finish, Hold race for a red flag, and the restart mode. Below, tabs split the rest the way the Race Control desk's areas do, and Links holds the invite link with a copy button. Race shows the race order with gaps, status and pit stops. Corrections need a reason, and with several classes you set the lap count for each class after the first. The dashboard has Show and Hide and a delay, plus the fastest lap and qualifying corrections. You set the tyre compound per entry and switch the compound and fuel columns. At the bottom you see the readiness per entry and every sender, with Move and Disconnect. Buttons that change the race for everyone ask for a second press within four seconds.
+Note: The Race area holds the race from the drivers' own telemetry. On top sit the finish mode with Final lap and Finish, Hold race for a red flag, the restart mode and Restart released. The Race tab starts with Race start and shows the order with gaps and status. The other tabs work as on the Race Control desk, and Links holds the invite and timing links and the recording. Buttons that change the race for everyone ask for a second press.
 </script></section>
 
 <section data-markdown><script type="text/template">
@@ -164,20 +153,21 @@ Note: On top the Race area holds the finish mode with Final lap and Finish, Hold
 
 ![Driver dashboard overlay](assets/img/driver-dashboard.png)
 
-Only the director puts it on air, with **Show dashboard**. It runs behind by the set delay.
+Only you put it on air, with **Show dashboard**. It runs behind by the set delay.
+**LIVE TIMING** on the PGM bus puts the full-screen timing table on air. The relay also shows it at the race end.
 
-Note: This is the driver dashboard. It shows a timing tower, the lap count or remaining time, the fastest lap and a track map. Only the director puts it on air, with Show dashboard. Race Control cannot, because it is a program change. The dashboard runs behind the live race by the set delay, up to one hundred twenty seconds, to match the commentator feed on air. Show, Hide and the display switches act at once.
+Note: This is the driver dashboard. It shows a timing tower, the lap count or remaining time, the fastest lap and a track map. Only you put it on air, with Show dashboard. It runs behind the live race by the set delay, to match the commentator feed on air. The Live Timing key puts the full-screen timing table on air. The relay shows it by itself at the race end and hides it when a new race counts.
 </script></section>
 
 <section data-markdown><script type="text/template">
 ## Recording and disconnects
-- The relay records the race in race mode. You and Race Control can start and stop it.
-- Five seconds without data opens a **suspected** disconnect event.
-- **Confirm DC** or **Dismiss** it. **Show standings** opens the frozen standings 5 to 30 s before the last packet.
+- The relay records the race. You and Race Control can start and stop it.
+- A car silent for five seconds opens a **suspected** disconnect. **Confirm DC** or **Dismiss** it.
+- **Show standings** shows the order just before the car went quiet.
 
 [Race recording](https://github.com/jegr78/gt-racing-broadcast/wiki/Driver-Telemetry#race-recording-and-disconnect-events)
 
-Note: The relay records the live race once a second while it runs in race mode. You and Race Control can start and stop the recording by hand and download a C S V file. When a car sends no data for five seconds, the recording opens a suspected disconnect event. You confirm or dismiss it. Show standings opens the frozen standings from five to thirty seconds before the car's last packet.
+Note: The relay records the live race. You and Race Control can start and stop the recording. When a car sends no data for five seconds, a suspected disconnect opens. You confirm or dismiss it. Show standings shows the order just before the car went quiet.
 </script></section>
 
 <section data-markdown><script type="text/template">
@@ -204,15 +194,14 @@ Note: For a solo profile the panel adapts by itself. The handover area, Arm, Nex
 
 <section data-markdown><script type="text/template">
 ## Warning banners
-- **RELAY UNREACHABLE** means the panel cannot reach the relay.
-- **SHEET SYNC FAILED** means a HUD or team write did not reach the Sheet.
-- **TIMER SHEET SYNC FAILED** means the race timer does not reach the Sheet.
-- **COOKIES N H OLD** means the next YouTube handover may fail.
+- **FEED … DOWN**: the live stream was lost. Reload it or cut to the other feed or Standby.
+- **OBS NOT REACHABLE**: NEXT cannot cut. Use the scene keys.
+- **RELAY UNREACHABLE**, **SHEET SYNC FAILED**, **COOKIES … H OLD** and the others: tell the producer.
 
-Each one clears itself. Tell the producer while it stays.
+Each banner clears itself.
 [Warning banners](https://github.com/jegr78/gt-racing-broadcast/wiki/Director#warning-banners)
 
-Note: Ongoing problems show as banners under the header. Relay unreachable means the panel cannot reach the producer's relay. Sheet sync failed means a H U D or team change did not reach the Sheet. Timer sheet sync failed means the race timer's state does not reach the Sheet. Cookies old means the producer's YouTube cookies are stale, so the next handover may fail. Each banner disappears once the problem is solved. While it stays, tell the producer.
+Note: Ongoing problems show as banners under the header. Feed down means a feed lost its live stream. Reload it, or cut to the other feed or to Standby. O B S not reachable means Next cannot cut the program, so use the scene keys. For the other banners, such as relay unreachable, sheet sync failed or old cookies, tell the producer. Each banner disappears once the problem is solved.
 </script></section>
 
 <section data-markdown><script type="text/template">
@@ -229,13 +218,13 @@ Note: When things go wrong, for example a black feed or an unresponsive panel, w
 - At every driver change: link early, wait for serving (**ARM** first with manual arm), **SPLIT**, **NEXT**.
 - Dress the scene; take or decline crew graphic requests.
 - **RED FLAG** holds the race; **Restart released** ends the hold.
-- Only you put the driver dashboard on air.
+- Only you put the driver dashboard and the live timing table on air.
 - Cue commentators; cut to the interview at the end.
 
 Go deeper: [Who does what](https://github.com/jegr78/gt-racing-broadcast/wiki/Who-does-what) ·
 [Director guide](https://github.com/jegr78/gt-racing-broadcast/wiki/Director)
 
-Note: To recap. At every driver change, enter the link early, arm the off-air feed if the producer runs manual arm, wait until it serves, cut to the splitscreen and press Next. Dress the scene, and take or decline the crew's graphic requests. The red flag holds the race, and Restart released ends the hold. Only you put the driver dashboard on air. Cue your commentators, and cut to the interview at the end. To go deeper, see the Who does what page and the Director guide.
+Note: To recap. At every driver change, get the link in early, arm the off-air feed if the producer runs manual arm, wait until it serves, cut to the splitscreen and press Next. Dress the scene, and take or decline the crew's graphic requests. The red flag holds the race, and Restart released ends the hold. Only you put the driver dashboard and the live timing table on air. Cue your commentators, and cut to the interview at the end. To go deeper, see the Who does what page and the Director guide.
 </script></section>
 
 </div></div>

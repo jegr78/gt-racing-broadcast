@@ -18,12 +18,12 @@
 # Driver radio
 Two AI helpers for the driver of a **solo POV** broadcast:
 
-- **AI Race Engineer:** answers on fuel, pace, tyre temperatures and status, plus fuel warnings and pace notices. It runs whenever it is on and telemetry arrives.
-- **AI Coach:** personal training, one exercise at a time. Only **Start training** starts it.
+- **AI Race Engineer:** answers on fuel, pace, tyres and status, and warns on its own while it is on.
+- **AI Coach:** personal training, one exercise at a time, started with **Start training**.
 
-Neither is a crew role, and neither is the human **Race Engineer** desk.
+Both are separate from the human **Race Engineer** desk.
 
-Note: Welcome to the driver radio onboarding. A solo POV broadcast has two AI helpers for its driver. The AI Race Engineer answers questions about fuel, pace, tyre temperatures and your status, and it warns you about fuel and tells you about your pace on its own. It runs whenever it is switched on and live telemetry arrives. There is no start button. The AI Coach is personal training with one exercise at a time, and only Start training starts it. Neither of them is a crew role, and neither is the human Race Engineer desk, which is a separate crew role.
+Note: Welcome to the driver radio onboarding. A solo POV broadcast has two AI helpers for its driver. The AI Race Engineer answers questions about fuel, pace, tyres and your status, and it warns you on its own while it is switched on and telemetry arrives. There is no start button. The AI Coach is personal training with one exercise at a time, and only Start training starts it. Both are separate from the human Race Engineer desk.
 </script></section>
 
 <section data-markdown><script type="text/template">
@@ -34,13 +34,13 @@ Note: Welcome to the driver radio onboarding. A solo POV broadcast has two AI he
 
 - The **producer** switches each feature on in the Control Center.
 - Then every signed-in Console shows **Driver radio** and **Radio messages**.
-- There is no driver list: anyone signed in to the profile's Console can use an enabled feature.
+- There is no driver list. Anyone signed in to this league's Console can use an enabled feature.
 
 </div></div>
 
 [Driver radio](https://github.com/jegr78/gt-racing-broadcast/wiki/Driver-Radio#enable-the-features)
 
-Note: The producer switches each feature on in the Control Center, in the Telemetry view of the solo POV profile. While either feature is on, every signed-in Console shows the Driver radio card, which opens the driver desk, and the Radio messages card. There is no driver list. Anyone signed in to this profile's Console can use an enabled feature, whatever their crew role, but the Console sign-in is always required.
+Note: The producer switches each feature on in the Control Center, in the Telemetry view of the solo POV profile. While either feature is on, every signed-in Console shows the Driver radio card, which opens the driver desk, and the Radio messages card. There is no driver list. Anyone signed in to this league's Console can use an enabled feature, whatever their crew role. The Console sign-in is always required.
 </script></section>
 
 <section data-markdown><script type="text/template">
@@ -48,9 +48,9 @@ Note: The producer switches each feature on in the Control Center, in the Teleme
 <img src="assets/img/console-driver-radio-access.png" alt="AI Race Engineer switched off, AI Coach section still shown" style="width:820px;height:360px;max-height:360px;object-fit:cover;object-position:top;border-radius:8px">
 
 - **Voice** row: pause listening, mute replies, volume, input language.
-- A switched-off feature reads **Off · enable it in the Control Center**. Here the AI Race Engineer is off, the AI Coach still works.
+- A switched-off feature reads **Off · enable it in the Control Center**. The other feature's section stays. Here the AI Race Engineer is off.
 
-Note: This is the driver desk. At the top sits the Voice row with pause listening, mute replies, the volume and the input language. Below it come the AI Race Engineer section and the AI Coach section. A feature the producer switched off reads Off, enable it in the Control Center. In this picture the AI Race Engineer is off, and the AI Coach section still works.
+Note: This is the driver desk. At the top sits the Voice row with pause listening, mute replies, the volume and the input language. Below it come the AI Race Engineer section and the AI Coach section. A feature the producer switched off reads Off, enable it in the Control Center. The other feature's section stays. In this picture the AI Race Engineer is off, and the AI Coach section is still shown.
 </script></section>
 
 <section data-markdown><script type="text/template">
@@ -61,22 +61,21 @@ Note: This is the driver desk. At the top sits the Voice row with pause listenin
 
 - Four presets: **Fuel status**, **Pace**, **Tyre temperatures**, **Short status**.
 - By voice, once the producer enabled it: say the **wake phrase**, then the question. Each question needs the phrase.
-- Answers come in English as text. With native voice on, the **relay PC** speaks them.
+- Answers come in English as text. With speech on, the **relay PC** also speaks them.
 - **Optional race setup** sharpens finish and strategy answers.
 
 </div></div>
 
-Note: Ask the AI Race Engineer with one of four presets: fuel status, pace, tyre temperatures or short status. When the producer has enabled native voice, you can also ask by voice. Say the wake phrase the producer set up, then your question, and say the wake phrase again for every new question. A short follow up works too. The microphone and the speaker are on the relay PC. The answer is always shown as text in English on the desk, and with native voice on it is also spoken there. The optional race setup on the desk, with the race length, starting compound, fuel reserve and mandatory stops, makes the finish and strategy answers more precise. Without it the measured status answers still work.
+Note: Ask the AI Race Engineer with one of four presets: fuel status, pace, tyre temperatures or short status. When the producer has enabled native voice, you can also ask by voice. Say the wake phrase the producer set up, then your question, and say the wake phrase again for every new question. A short follow up works too. The microphone and the speaker are on the relay PC. The answer is always shown as text in English on the desk. With speech on, the relay PC also speaks it, unless you mute replies. The optional race setup on the desk, with the race length, starting compound, fuel reserve and mandatory stops, makes the finish and strategy answers more precise. Without it the measured status answers still work.
 </script></section>
 
 <section data-markdown><script type="text/template">
 ## Train with the AI Coach
-1. Pick **Practice** or **Time trial**, and **Balanced**, **Consistency** or **Pace**.
-2. Press **Start training**. Calibration counts suitable laps after Start.
-3. Work on one exercise. **View measured evidence** shows the reasons behind each review.
-4. **Skip exercise** or **Keep exercise** on purpose. **Stop training** ends it.
+1. Pick a mode and an objective, then press **Start training**.
+2. Drive suitable laps. The coach calibrates, then gives one exercise.
+3. **View measured evidence** shows why. **Skip** or **Keep** an exercise. **Stop training** ends it.
 
-Closing the browser does not stop training. The **private history** keeps short summaries, not audio or traces.
+Closing the browser does not stop training.
 
 [Train with the AI Coach](https://github.com/jegr78/gt-racing-broadcast/wiki/Driver-Radio#train-with-the-ai-coach)
 
@@ -107,14 +106,13 @@ Note: The driver desk itself also runs on a tablet or a phone, with the same Voi
 
 <section data-markdown><script type="text/template">
 ## On the broadcast: HUD slots
-- **Race engineer** slot: the current AI Race Engineer message. Never the spoken question.
-- **Coach** slot: the latest lap review of the running training, as one line.
-- Both start **hidden**. The producer switches **Visible** on per slot in the overlay builder.
-- An empty slot hides itself and clears when its message expires or becomes invalid.
+- The broadcast can show the current AI Race Engineer message and the latest coach review, one line each.
+- The producer decides whether they are shown. They start hidden.
+- Your spoken question never goes on air.
 
 [HUD slots](https://github.com/jegr78/gt-racing-broadcast/wiki/Driver-Radio#hud-slots)
 
-Note: The broadcast picture has two text slots. The Race engineer slot shows the current AI Race Engineer message, never the spoken question. The Coach slot shows the latest lap review of the running training as one line. Both start hidden, and nothing reaches the stream until the producer switches Visible on for that slot in the overlay builder. A slot with nothing to show hides itself, and it clears when its message expires or no longer fits the session.
+Note: The broadcast picture has two text slots. One shows the current AI Race Engineer message, the other the latest lap review of the running training, one line each. Both start hidden, and nothing reaches the stream until the producer shows them. Your spoken question never goes on air.
 </script></section>
 
 <section data-markdown><script type="text/template">

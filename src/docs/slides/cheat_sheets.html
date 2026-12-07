@@ -174,31 +174,28 @@
           <li>Brand logos changed in the Sheet? <code>racecast brands</code>.</li>
           <li>Check the machine: <code>racecast preflight</code>. Fix anything it flags.</li>
           <li>Bring everything up: <span class="k">racecast event start</span>. Tailscale, Discord, relay, OBS, Companion.</li>
-          <li>Driver telemetry: pick the <span class="k">Track layout</span> on Home (<code>racecast event track</code>). Home shows the <span class="k">Driver invite</span> and the <span class="k">Public timing</span> link with Copy (<code>racecast event invite</code> / <code>timing</code>). Event start creates both.</li>
-          <li>Public crew access: <span class="k">racecast funnel on</span> (one-time first: <code>racecast console setup-funnel --apply</code>). Then share each person's <span class="k">Console link</span>. <code>racecast links --post</code> drops them into crew chat, or copy them from the Control Center <span class="k">Crew Console</span>.</li>
+          <li>Driver telemetry: pick the <span class="k">Track layout</span> on Home. Event start creates the <span class="k">Driver invite</span> and <span class="k">Public timing</span> links. <span class="k">Copy</span> hands them out.</li>
+          <li>Crew access: event start opens the Funnel. One-time setup: Crew Console, <span class="k">Apply missing prerequisites</span>. Hand out the console link from <span class="k">Crew Console</span>.</li>
           <li>Companion green; a Director confirms access. Test the Discord audio source.</li>
-          <li>Enter the <span class="k">league's stream key</span> in OBS.</li>
+          <li>No Producer tab? Enter the <span class="k">league's stream key</span> in OBS. With one, the director's <span class="k">Start Part</span> sets it.</li>
         </ol>
 
         <h3>Run</h3>
         <p class="big">▶ Start Streaming</p>
         <ul>
           <li>Hand the show to the Director. You don't touch scenes.</li>
-          <li>Guest feed needed? <code>yt-dlp -g "URL"</code> → give the link to the Director.</li>
         </ul>
 
         <h3>Interviews (Discord) — last part only</h3>
         <ul>
-          <li>Interviews run <span class="k">at the end</span> of the broadcast over Discord voice.</li>
-          <li>Only the <span class="k">producer of the LAST part</span> does this. <span class="warn">8 h event = 1 part = always the last part → that producer always joins.</span> 12 h / 24 h: only the final-part producer; earlier producers skip Discord entirely.</li>
-          <li>The capture taps <span class="k">your local Discord app</span>, so <span class="warn">you must join the "Interviews" voice channel yourself</span>: the Director can't do this remotely.</li>
-          <li>Join <span class="k">before race end</span> (you stay muted in OBS until the Director fires <code>→ INTERVIEW</code>). Keep <span class="warn">Discord windowed, not fullscreen</span>.</li>
+          <li>Only the producer of the <span class="k">last part</span> joins the Discord <span class="k">Interviews</span> voice channel, before race end. OBS takes the audio from <span class="warn">your local Discord</span>, so nobody can join for you.</li>
+          <li>You stay muted until the director cuts to Interview. Keep <span class="warn">Discord windowed</span>.</li>
         </ul>
 
         <h3>End</h3>
         <ul>
-          <li>■ Stop Streaming.</li>
-          <li>Shut down services: <code>racecast event stop</code>.</li>
+          <li>No Producer tab: ■ Stop Streaming, then <span class="k">Stop event</span>.</li>
+          <li>With one, the director's final <span class="k">End Part</span> does both and sends the report.</li>
         </ul>
       </div>
     </section>
@@ -233,7 +230,7 @@
         <h3>Driver POV (optional)</h3>
         <ul>
           <li><span class="warn">Needs lead time (~5 min)</span>: driver goes live + sends URL well before you want it on air.</li>
-          <li>URL in Sheet tab <span class="k">POV</span> (row 2; the <code>name</code> column = on-screen label, &le;20, also settable in the panel POV row) → <code>POV Reload</code> → wait until the panel health line (or <code>/status</code>) shows <span class="k">serving</span> → <code>POV Toggle</code> (relay action; PiP bottom-right).</li>
+          <li>Driver's URL in the panel's <span class="k">POV</span> row → <code>POV Reload</code> → wait for <span class="k">serving</span> → <code>POV Toggle</code>.</li>
           <li>Muted by default; <code>MUTE POV</code> / <code>VOL POV UP/DOWN</code> for sound. Done → <span class="warn">POV Toggle (hide) + POV Stop</span>.</li>
         </ul>
 
@@ -244,7 +241,7 @@
 
         <h3>Interview</h3>
         <ul>
-          <li>Fire <code>→ INTERVIEW</code> (scene <span class="k">Interview</span> + Discord audio up, feeds down).</li>
+          <li>Press <code>INTERVIEW</code>: scene <span class="k">Interview</span>, Discord audio up, feeds down.</li>
           <li><span class="warn">Producer must be joined to the Discord "Interviews" voice channel</span> for audio. Confirm with them before you cut.</li>
         </ul>
 
@@ -264,13 +261,13 @@
         <h3>On the desk</h3>
         <ul>
           <li><span class="k">RED FLAG</span> (two presses): Standby Cover, HUD banner, race held. <span class="k">Restart released</span> lowers them again if your RED FLAG raised them. Logged with your name.</li>
-          <li><span class="k">Race data</span> in Driver telemetry: Final lap / Finish, corrections, estimate (<span class="k">EST</span>), <span class="k">Retire (DNF)</span>, driver names, tyres, recording and disconnects (<span class="k">Confirm DC</span> / <span class="k">Dismiss</span>).</li>
+          <li><span class="k">Race data</span> in Driver telemetry: <span class="k">Race start</span>, <span class="k">Formation lap</span> and <span class="k">Final lap</span> for the HUD message, corrections, estimate (<span class="k">EST</span>), <span class="k">Retire (DNF)</span>, driver names, tyres, disconnects (<span class="k">Confirm DC</span> / <span class="k">Dismiss</span>), <span class="k">Finish</span>.</li>
           <li>Also <span class="k">Track layout</span>, <span class="k">Note to commentator</span>, program preview, schedule without stream URLs, race timer.</li>
         </ul>
 
         <h3>Graphics (league setting)</h3>
         <ul>
-          <li><code>GRAPHICS_TAKE=direct</code>: <span class="k">Put on air</span> / <span class="k">Take off air</span>. <code>request</code>: <span class="k">Request</span>, the director takes or declines.</li>
+          <li>League setting <span class="k">Direct</span>: <span class="k">Put on air</span> / <span class="k">Take off air</span>. <span class="k">Request</span>: <span class="k">Request</span>, the director takes or declines.</li>
           <li>In both modes the <span class="k">flag graphics</span> (Graphics area) are yours alone and go on air directly.</li>
         </ul>
 
@@ -298,12 +295,11 @@
         <div><span class="vn">Static Streams</span>: public-channel fallback</div>
         <div><span class="vn">Apps</span>: OBS/Companion/Tailscale/Discord</div>
         <div><span class="vn">Tools</span>: yt-dlp/streamlink/ffmpeg/deno</div>
-        <div><span class="vn">Assets</span>: graphics, media, cookies</div>
-        <div><span class="vn">Profile</span>: leagues, overlay builder, crew editor</div>
+        <div><span class="vn">Profile</span>: leagues, assets, overlay builder, crew editor</div>
         <div><span class="vn">Crew Console</span>: share/revoke <code>/console</code> links</div>
-        <div><span class="vn">Settings</span>: the <code>.env</code> (masked)</div>
+        <div><span class="vn">General Settings</span>: machine settings, cookies, fonts</div>
         <div><span class="vn">Logs</span>: live service logs</div>
-        <div><span class="vn">Post-Event Report</span>: generate, download, send to Discord</div>
+        <div><span class="vn">Report</span>: post-event report and race reviews</div>
         <div><span class="vn">Telemetry</span> (solo POV): recording, replay, Race Engineer access, driver radio</div>
         <div><span class="vn">Help &amp; Docs</span>: onboarding decks &amp; guides</div>
       </div>
@@ -312,8 +308,7 @@
 
   <div class="foot">
     <span class="k">Quality floor:</span> 1080p preferred, never below 720p. &nbsp;·&nbsp;
-    <span class="k">Latency:</span> streamers on <span class="k">Low</span>; if used, Producer sets Streamlink <code>--hls-live-edge 6</code> to keep the buffer cushion. &nbsp;·&nbsp;
-    <span class="k">Buffering protection</span> lives on the Producer side (Streamlink ring buffer + OBS network buffer).
+    <span class="k">Latency:</span> streamers on <span class="k">Low</span>. The relay buffers the feeds and steps down to a safer profile by itself.
   </div>
 
 </div>
