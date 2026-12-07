@@ -83,11 +83,25 @@ args = { season = "Test-Season 2027", name = "Test Bravo", short = "BRV", driver
 expect = ["len(result('bravo').driver_ids) == 6"]
 
 [[step]]
-id = "match"
+id = "race_scoring"
 at = "after:bravo"
 role = "ctc_admin"
+do = "race_scoring"
+args = { name = "CTC Standard", race = [20, 17, 14, 12, 10, 8, 7, 6, 5, 4, 3, 2], quali = [3, 2, 1], fastest_lap = 2 }
+
+[[step]]
+id = "match_scoring"
+at = "after:race_scoring"
+role = "ctc_admin"
+do = "match_scoring"
+args = { name = "Standard 3-1-0", win = 3, draw = 1, loss = 0 }
+
+[[step]]
+id = "match"
+at = "after:match_scoring"
+role = "ctc_admin"
 do = "match"
-args = { season = "Test-Season 2027", home = "ALF", away = "BRV", legs = 1 }
+args = { season = "Test-Season 2027", home = "ALF", away = "BRV", legs = 1, race_scoring = "CTC Standard", match_scoring = "Standard 3-1-0" }
 expect = ["len(result('match').race_ids) == 1"]
 
 [[step]]
@@ -617,3 +631,55 @@ role = "director"
 do = "graphic"
 args = { name = "RACE RESULTS", on = true }
 caption = "RACE RESULTS puts CTC's graphic on air"
+
+[[step]]
+id = "review_draft"
+at = "after:race_results"
+role = "ctc_admin"
+do = "review_draft"
+args = { race = "${match.race_id}" }
+expect = ["len(result('review_draft').rows) == 12", "len(result('review_draft').notes) == 0",
+          "result('review_draft').teams['ALF'] == sorted(result('apply_alf').drivers)",
+          "result('review_draft').teams['BRV'] == sorted(result('apply_brv').drivers)"]
+chapter = "After the race"
+caption = "The admin reviews racecast's result draft in CTC: every row matches a lineup driver"
+card = { title = "After the race", subtitle = "The result is stored, the incidents are judged, the scores are final" }
+
+[[step]]
+id = "save_draft"
+at = "after:review_draft"
+role = "ctc_admin"
+do = "save_draft"
+args = { race = "${match.race_id}" }
+expect = ["ctc.result(result('match').ref, result('match').race_id).status == 'stored'"]
+timeout = "30s"
+caption = "Saved: racecast reads the result back as stored in CTC Manager"
+
+[[step]]
+id = "provisional"
+at = "after:save_draft"
+role = "ctc_admin"
+do = "publish_scores"
+args = { match = "${match.match_id}", kind = "provisional" }
+caption = "The admin posts the provisional scores to Discord"
+
+[[step]]
+id = "explore_hold_1"
+at = "after:provisional"
+role = "director"
+do = "hold"
+args = { seconds = 300 }
+
+[[step]]
+id = "explore_hold_2"
+at = "after:explore_hold_1"
+role = "director"
+do = "hold"
+args = { seconds = 300 }
+
+[[step]]
+id = "explore_hold_3"
+at = "after:explore_hold_2"
+role = "director"
+do = "hold"
+args = { seconds = 300 }

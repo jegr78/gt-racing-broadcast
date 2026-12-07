@@ -20,6 +20,11 @@ COMMANDS = ("picks", "lineup", "stats")
 POSTS = (("post_settings", "settings"), ("post_lobby", "lobby settings"), ("post_preview", "match preview"))
 WEBHOOKS = {"announcements": ("hook_announcements", None), "race-results": ("hook_results", "results_channel"),
             "standings": ("hook_standings", "standings_channel")}
+RESULT_ROWS_SCRIPT = """(sel) => Array.from(document.querySelectorAll(sel)).map(r => ({
+  team: r.querySelector('.results-team-name').textContent.trim(),
+  driver: r.querySelector('.results-driver-name').textContent.trim(),
+  position: r.querySelector('.pos-input').value, quali: r.querySelector('.quali-input').value}))"""
+SCORES = {"provisional": "post_provisional", "final": "post_match_results"}
 
 
 def now():
@@ -174,6 +179,39 @@ class CtcAdminRole(Surface):
             ids.append(did)
         return {"team_id": tid, "driver_ids": ids}
 
+    def act_race_scoring(self, args):
+        """A race scoring as an admin enters it: each position through the points editor."""
+        name = self._text(args, "name", "race_scoring")
+        points = {"racePoints": args.get("race"), "qualiPoints": args.get("quali", [])}
+        fastest = args.get("fastest_lap", 0)
+        for arg, values in (("race", points["racePoints"]), ("quali", points["qualiPoints"]),
+                            ("fastest_lap", [fastest])):
+            if not isinstance(values, list) or not all(type(v) is int and v >= 0 for v in values):
+                raise StepError(f"race_scoring: {arg} takes whole numbers from 0, not {values!r}")
+        if not points["racePoints"]:
+            raise StepError("race_scoring: race needs at least one position")
+        self._go("/admin/race-scorings/new")
+        self.fill(self.sel("scoring_name"), name, "Name")
+        for kind, values in points.items():
+            for n, value in enumerate(values, 1):
+                self.click(self.sel("points_add", kind=kind), f"{kind}: + Add position")
+                self.fill(self.sel("points_position", kind=kind, n=n), value, f"{kind}: Position {n}")
+        self.fill(self.sel("fastest_lap"), fastest, "Fastest lap bonus points")
+        self._submit("save_scoring", f"save race scoring {name}")
+        return {"name": name}
+
+    def act_match_scoring(self, args):
+        name = self._text(args, "name", "match_scoring")
+        values = {k: args.get(k) for k in ("win", "draw", "loss")}
+        if not all(type(v) is int and v >= 0 for v in values.values()):
+            raise StepError(f"match_scoring: win, draw and loss are whole numbers from 0, not {values!r}")
+        self._go("/admin/match-scorings/new")
+        self.fill(self.sel("scoring_name"), name, "Name")
+        for key, value in values.items():
+            self.fill(self.sel("points_" + key), value, key.capitalize())
+        self._submit("save_scoring", f"save match scoring {name}")
+        return {"name": name}
+
     def act_match(self, args):
         """On the season's first match its REGULAR phase, which CTC made with the season, gets
         `legs` races per match; the matchday is made once; the match's legs come with it."""
@@ -188,6 +226,10 @@ class CtcAdminRole(Surface):
             edit = urlsplit(self._href("edit_phase", "the season's Edit Phase link")).path
             self._go(edit)
             self.fill(self.sel("phase_legs"), legs, "Races per match")
+            for key, arg, what in (("phase_race_scoring", "race_scoring", "Race scoring"),
+                                   ("phase_match_scoring", "match_scoring", "Match scoring")):
+                if args.get(arg) is not None:
+                    self.choose(self.sel(key), what, label=self._text(args, arg, "match"))
             self._submit("save_phase", "Save Phase")
             self.phases[sid] = edit.split("/phases/", 1)[1].split("/", 1)[0]
         if (sid, label) not in self.matchdays:
@@ -301,6 +343,35 @@ class CtcAdminRole(Surface):
             self._go(f"/admin/matches/{match}")
             self._submit(known[what], f"Post {what}")
         return {"posted": list(outputs)}
+
+    def _draft(self, race):
+        self._go("/admin/racecast")
+        self._go(self._href("draft_review", f"the racecast draft of race {race}", race=race))
+
+    def act_review_draft(self, args):
+        """The race's racecast draft in CTC's results editor: the prefilled rows and CTC's notes."""
+        self._draft(self._text(args, "race", "review_draft"))
+        rows = self.pg.evaluate(RESULT_ROWS_SCRIPT, self.sel("result_rows")) or []
+        teams = {}
+        for r in rows:
+            teams.setdefault(r["team"], []).append(r["driver"])
+        return {"rows": rows, "teams": {t: sorted(d) for t, d in teams.items()},
+                "notes": self.texts(self.sel("draft_notes")), "totals": self.text(self.sel("team_totals"))}
+
+    def act_save_draft(self, args):
+        self._draft(self._text(args, "race", "save_draft"))
+        self._submit("save_results", "Save Results")
+        return {"saved": True}
+
+    def act_publish_scores(self, args):
+        """The match page's Post Provisional Scores or Post Match Results (`kind` final)."""
+        match = self._text(args, "match", "publish_scores").removeprefix("match-")
+        kind = args.get("kind")
+        if kind not in SCORES:
+            raise StepError(f"publish_scores: kind is provisional or final, not {kind!r}")
+        self._go(f"/admin/matches/{match}")
+        self._submit(SCORES[kind], f"Post {kind} scores")
+        return {"posted": kind}
 
     def act_matchday_settings(self, args):
         """The matchday page's Post Matchday Schedule: the graphic and announcement with every start."""

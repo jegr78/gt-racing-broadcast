@@ -305,7 +305,7 @@ class AdminPage(Page):
 
     def __init__(self, clock):
         super().__init__(clock)
-        self.links, self.fills, self.navigations = [], [], []
+        self.links, self.fills, self.navigations, self.result_rows = [], [], [], []
 
     @contextlib.contextmanager
     def expect_navigation(self, timeout=None):
@@ -315,6 +315,8 @@ class AdminPage(Page):
     def evaluate(self, script, arg=None):
         if script == ctc_admin.LINKS_SCRIPT:
             return self.links
+        if script == ctc_admin.RESULT_ROWS_SCRIPT:
+            return self.result_rows
         if script == ctc_admin.LOCAL_TIME_SCRIPT:
             self.local_minutes = arg
             return "2027-03-06T21:05"
@@ -493,6 +495,65 @@ def t_match_makes_its_phase_matchday_and_match_and_reads_its_legs():
     assert len(edits) == 1, "the phase's legs are set once per season"
 
 
+def t_race_scoring_enters_each_position_through_the_points_editor():
+    role, page, _ = admin()
+    for key in ("scoring_name", "fastest_lap", "save_scoring"):
+        page.add(CSEL[key])
+    for kind in ("racePoints", "qualiPoints"):
+        page.add(CSEL["points_add"].format(kind=kind))
+        for i in (1, 2, 3):
+            page.add(CSEL["points_position"].format(kind=kind, n=i))
+    out = role.do("race_scoring", {"name": "CTC Standard", "race": [20, 17, 14], "quali": [3, 2, 1],
+                                   "fastest_lap": 2})
+    assert out == {"name": "CTC Standard"}, out
+    assert page.gotos == [f"{fake.BASE}/admin/race-scorings/new"], page.gotos
+    assert page.els[CSEL["scoring_name"]].value == "CTC Standard"
+    assert [page.els[CSEL["points_position"].format(kind="racePoints", n=i)].value for i in (1, 2, 3)] == ["20", "17", "14"]
+    assert [page.els[CSEL["points_position"].format(kind="qualiPoints", n=i)].value for i in (1, 2, 3)] == ["3", "2", "1"]
+    assert page.clicks.count(CSEL["points_add"].format(kind="racePoints")) == 3, page.clicks
+    assert page.els[CSEL["fastest_lap"]].value == "2"
+
+
+def t_race_scoring_refuses_points_that_are_not_whole_numbers():
+    role, page, _ = admin()
+    try:
+        role.do("race_scoring", {"name": "x", "race": ["20"], "fastest_lap": 0})
+    except roles.StepError as e:
+        assert "race" in str(e), e
+    else:
+        raise AssertionError("text points are refused")
+    assert page.gotos == [], "nothing is opened for a bad step"
+
+
+def t_match_scoring_fills_win_draw_and_loss():
+    role, page, _ = admin()
+    for key in ("scoring_name", "points_win", "points_draw", "points_loss", "save_scoring"):
+        page.add(CSEL[key])
+    out = role.do("match_scoring", {"name": "Standard 3-1-0", "win": 3, "draw": 1, "loss": 0})
+    assert out == {"name": "Standard 3-1-0"}, out
+    assert page.gotos == [f"{fake.BASE}/admin/match-scorings/new"], page.gotos
+    assert [page.els[CSEL[k]].value for k in ("points_win", "points_draw", "points_loss")] == ["3", "1", "0"]
+
+
+def t_match_sets_the_phase_scorings_by_name():
+    role, page, _ = admin()
+    role.seasons["Test-Season 2027"] = SEASON
+    role.teams.update(TEAMS)
+    page.add(CSEL["edit_phase"], attrs={"href": f"/admin/seasons/{SEASON}/phases/{PHASE}/edit"})
+    for key in ("phase_legs", "save_phase", "matchday_label", "matchday_sort",
+                "save_matchday", "home", "away", "create_match"):
+        page.add(CSEL[key], options=["LEAGUE", TEAMS["ALF"], TEAMS["BRV"]])
+    page.add(CSEL["phase_race_scoring"], options=["No race scoring", "CTC Standard"])
+    page.add(CSEL["phase_match_scoring"], options=["No match scoring", "Standard 3-1-0"])
+    page.add(CSEL["matchday_link"].format(label="Matchday 1"), attrs={"href": "/admin/matchdays/" + MATCHDAY})
+    page.add(CSEL["match_link"].format(home="ALF", away="BRV"), attrs={"href": "/admin/matches/" + MATCH})
+    page.links = ["/admin/races/" + r for r in RACES]
+    role.do("match", {"season": "Test-Season 2027", "home": "ALF", "away": "BRV",
+                      "race_scoring": "CTC Standard", "match_scoring": "Standard 3-1-0"})
+    assert page.els[CSEL["phase_race_scoring"]].value == "CTC Standard"
+    assert page.els[CSEL["phase_match_scoring"]].value == "Standard 3-1-0"
+
+
 def t_discord_resolves_channel_and_role_names_from_the_guild():
     role, page, _ = admin()
     role.seasons["Test-Season 2027"] = SEASON
@@ -587,6 +648,45 @@ def t_apply_lineup_applies_the_teams_current_revision_and_returns_its_drivers():
     out = role.do("apply_lineup", {"race": RACES[0], "team": "ALF"})
     assert out == {"status": "APPLIED", "drivers": ["Test_Alpha_1", "Test_Alpha_2"]}, out
     assert page.gotos[0] == f"{fake.BASE}/admin/matchday-lineups/{RACES[0]}/{TEAMS['ALF']}", page.gotos
+
+
+DRAFT_ROWS = [{"team": "ALF", "driver": "Test_Alpha_1", "position": "1", "quali": "2"},
+              {"team": "BRV", "driver": "Test_Bravo_1", "position": "2", "quali": "1"}]
+
+
+def t_review_draft_opens_the_racecast_draft_of_the_race_and_reads_its_rows():
+    role, page, _ = admin()
+    href = f"/admin/races/{RACES[0]}/results?draft=99"
+    page.add(CSEL["draft_review"].format(race=RACES[0]), attrs={"href": href})
+    page.add(CSEL["draft_notes"], texts=["Test_Bravo_7 is not in the lineup"])
+    page.add(CSEL["team_totals"], text="ALF 40 : 38 BRV")
+    page.result_rows = DRAFT_ROWS
+    out = role.do("review_draft", {"race": RACES[0]})
+    assert out == {"rows": DRAFT_ROWS, "teams": {"ALF": ["Test_Alpha_1"], "BRV": ["Test_Bravo_1"]},
+                   "notes": ["Test_Bravo_7 is not in the lineup"], "totals": "ALF 40 : 38 BRV"}, out
+    assert page.gotos == [f"{fake.BASE}/admin/racecast", fake.BASE + href], page.gotos
+    raises(lambda: role.do("review_draft", {}), "race")
+
+
+def t_save_draft_saves_the_reviewed_draft_through_save_results():
+    role, page, _ = admin()
+    href = f"/admin/races/{RACES[0]}/results?draft=99"
+    page.add(CSEL["draft_review"].format(race=RACES[0]), attrs={"href": href})
+    page.add(CSEL["save_results"])
+    assert role.do("save_draft", {"race": RACES[0]}) == {"saved": True}
+    assert page.clicks[-1] == (CSEL["save_results"], "no wait"), page.clicks
+
+
+def t_publish_scores_posts_provisional_or_final_scores_of_the_match():
+    role, page, _ = admin()
+    page.add(CSEL["post_provisional"])
+    page.add(CSEL["post_match_results"])
+    assert role.do("publish_scores", {"match": MATCH, "kind": "provisional"}) == {"posted": "provisional"}
+    assert page.clicks[-1] == (CSEL["post_provisional"], "no wait"), page.clicks
+    assert role.do("publish_scores", {"match": "match-" + MATCH, "kind": "final"}) == {"posted": "final"}
+    assert page.clicks[-1] == (CSEL["post_match_results"], "no wait"), page.clicks
+    assert page.gotos[-1] == f"{fake.BASE}/admin/matches/{MATCH}", page.gotos
+    raises(lambda: role.do("publish_scores", {"match": MATCH, "kind": "maybe"}), "kind")
 
 
 def t_every_ctc_selector_names_something_the_checkouts_templates_have():
