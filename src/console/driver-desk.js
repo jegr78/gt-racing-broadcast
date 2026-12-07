@@ -1527,6 +1527,14 @@
           })]);
       });
     }
+    // A row's Sets cell, rebuilt only when its sets change and none of its controls has the focus.
+    function fillSets(t, entry) {
+      var s = tyreSets[entry], key = JSON.stringify(s || null) + t.sel.value;
+      if (key === t.key || t.sets.contains(document.activeElement)) return;
+      t.key = key;
+      t.sets.replaceChildren(el("div", {cls: "pills"}, [el("span", {cls: "mono nowrap", text: s ? s.text : ""})]
+        .concat(pendingControls(entry, s, t.sel))));
+    }
     function tyreRow(entry) {
       var sel = el("select", {"aria-label": "Tyre compound of " + entry},
                    COMPOUNDS.map(function (c) { return opt(c[0], c[1]); }));
@@ -1544,12 +1552,7 @@
         var c = Object.prototype.hasOwnProperty.call(compounds, e) ? compounds[e] : null;
         if (document.activeElement !== t.sel) t.sel.value = c ? c.code : "";
         t.by.textContent = c ? c.who + " at " + new Date(c.ts * 1000).toLocaleTimeString() : "";
-        var s = tyreSets[e], key = JSON.stringify(s || null) + t.sel.value;
-        if (key !== t.key && !t.sets.contains(document.activeElement)) {   // keep a focused button
-          t.key = key;
-          t.sets.replaceChildren(el("div", {cls: "pills"}, [el("span", {cls: "mono nowrap", text: s ? s.text : ""})]
-            .concat(pendingControls(e, s, t.sel))));
-        }
+        fillSets(t, e);
         return t.tr;
       });
       placeRows(tyreBody, rows.length ? rows : [tyreEmpty]);
