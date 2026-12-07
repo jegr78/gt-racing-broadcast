@@ -262,9 +262,8 @@ def t_no_redirect_is_followed():
 
 
 def t_an_answer_off_the_contract_raises():
-    deep = "[" * 100000 + "]" * 100000
     with _sim() as sim:
-        for raw, needle in (("x" * (ls.MAX_BODY + 1), "KiB"), ("not json", "JSON"), (deep, "JSON"),
+        for raw, needle in (("x" * (ls.MAX_BODY + 1), "KiB"), ("not json", "JSON"),
                             (json.dumps({"v": 1, "races": []}), "contract")):
             sim.answer("event", raw=raw)
             try:
@@ -273,6 +272,24 @@ def t_an_answer_off_the_contract_raises():
             except ls.ServiceError as e:
                 assert needle in str(e), (needle, str(e))
 
+
+def t_a_deeply_nested_answer_raises_a_service_error_on_every_call():
+    deep = "[" * 100000 + "]" * 100000
+    race = {"v": 1, "ref": league_sim.DEFAULT_REF, "race": "leg-1", "entries": []}
+    calls = (("event", lambda cfg: ls.fetch_event(cfg, league_sim.DEFAULT_REF)),
+             ("live", lambda cfg: ls.post_live(cfg, ls.live_state(league_sim.DEFAULT_REF, "leg-1", SNAP))),
+             ("result", lambda cfg: ls.post_result(cfg, race)),
+             ("result-status", lambda cfg: ls.fetch_result(cfg, league_sim.DEFAULT_REF, "leg-1")))
+    with _sim() as sim:
+        for call, fn in calls:
+            for raw in (deep, '{"v": 1, "races": %s, "widgets": {"w": %s}, "status": %s, "message": %s}'
+                        % (deep, deep, deep, deep)):
+                sim.answer(call, raw=raw)
+                try:
+                    fn(_cfg(sim))
+                    raise AssertionError(f"{call}: a nested answer must not parse")
+                except ls.ServiceError as e:
+                    assert KEY not in str(e), str(e)
 
 def t_a_broken_http_answer_raises_a_service_error():
     import socket
