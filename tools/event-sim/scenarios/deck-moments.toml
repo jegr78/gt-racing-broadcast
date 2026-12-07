@@ -269,7 +269,8 @@ role = "page:standings"
 do = "close"
 
 # tower-notyre, tower-nofuel, public-columns: the dashboard's Show compound and Show fuel.
-# Each phase is shot as it begins: the tower turns GAP and INT over every 15 s.
+# Each phase is shot as it begins: the tower turns GAP and INT over every 15 s, so each
+# switch waits 50 s for both shots of the one before.
 [[step]]
 id = "tyres_off"
 at = "lap:leader=8"
@@ -297,7 +298,7 @@ shot = { name = "tower-notyre-int", element = "#drivers-tower" }
 
 [[step]]
 id = "fuel_off"
-at = "after:tyres_off"
+at = "after:tyres_off+50s"
 role = "race_control"
 do = "display"
 args = { compound = true, fuel = false }
@@ -322,7 +323,7 @@ shot = { name = "tower-nofuel-tyres-on-int", element = "#drivers-tower" }
 
 [[step]]
 id = "both_off"
-at = "after:fuel_off"
+at = "after:fuel_off+50s"
 role = "race_control"
 do = "display"
 args = { compound = false, fuel = false }
@@ -356,7 +357,7 @@ shot = { name = "tower-nofuel-tyres-off-int", element = "#drivers-tower" }
 
 [[step]]
 id = "both_on"
-at = "after:tyres_off"
+at = "after:both_off+50s"
 role = "race_control"
 do = "display"
 args = { compound = true, fuel = true }
@@ -398,7 +399,7 @@ shot = { name = "style-result-league-restyle", role = "page:restyled" }
 
 [[step]]
 id = "restyled_close"
-at = "after:league_look"
+at = "after:restyled_shot"
 role = "page:restyled"
 do = "close"
 
