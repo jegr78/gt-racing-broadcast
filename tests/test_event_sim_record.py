@@ -224,7 +224,7 @@ def t_the_timeline_lists_steps_and_recording_offsets_since_the_engine_start():
     rec._add("director", "page", os.path.join(rec.dir, "pages", "director", "v.webm"), {"width": 1440, "height": 900})
     card = {"title": "Race day", "subtitle": "Three stints"}
     title = {"title": "GT Racing Broadcast", "subtitle": "An endurance event"}
-    scn = SimpleNamespace(name="t", intro=title, outro=None,
+    scn = SimpleNamespace(name="t", intro=title, outro=None, cut_waits=True,
                           steps=[SimpleNamespace(id="a", caption="Producer starts the event",
                                                  chapter="Start the event", focus=["producer"], card=card),
                                  SimpleNamespace(id="b")])
@@ -237,6 +237,7 @@ def t_the_timeline_lists_steps_and_recording_offsets_since_the_engine_start():
                               "acted": 1.25, "end": 3.5, "caption": "Producer starts the event", "chapter": "Start the event",
                               "focus": ["producer"], "card": card}, tl["steps"][0]
     assert tl["intro"] == title and "outro" not in tl, "the film-wide cards the scenario has reach the timeline"
+    assert tl["cut_waits"] is True, "a film that cuts its waits says so in the timeline"
     assert set(tl["steps"][1]) == {"id", "role", "action", "status", "start", "acted", "end"}, \
         "a step without caption, chapter, focus or card carries none of them"
     assert tl["steps"][1]["acted"] == tl["steps"][1]["start"], "a step that never noted its action counts as acted at once"

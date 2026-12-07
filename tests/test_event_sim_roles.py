@@ -132,6 +132,9 @@ class Locator:
     def fill(self, text, timeout=None):
         self._el().value = text
 
+    def set_input_files(self, files, timeout=None):
+        self._el().value = files
+
     def press(self, key, timeout=None):
         if self._el().on_change:
             self._el().on_change()

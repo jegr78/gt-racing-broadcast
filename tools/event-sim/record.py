@@ -41,7 +41,7 @@ FILTERS = ("gradients", "color", "sine", "anullsrc", "overlay", "scale", "format
            "null")
 PAGES = "pages"
 STEP_KEYS = ("caption", "chapter", "focus", "card")    # the film's step keys, when the scenario has them
-FILM_KEYS = ("intro", "outro")
+FILM_KEYS = ("intro", "outro", "cut_waits")
 
 # Drawn only in record mode, in the top frame, above everything and never hit by a click.
 POINTER_SCRIPT = """(() => {
@@ -186,7 +186,7 @@ class Recorder:
                        "start": round(r["at"] - start, 3),
                        **({"end": round(r["end"] - start, 3)} if r.get("end") is not None else {})}
                       for r in self.recordings]
-        film = {key: getattr(scenario, key) for key in FILM_KEYS if getattr(scenario, key, None) is not None}
+        film = {key: getattr(scenario, key) for key in FILM_KEYS if getattr(scenario, key, None) not in (None, False)}
         shots = [{"view": x["view"], "start": round(x["start"] - start, 3), "end": round(x["end"] - start, 3)}
                  for x in self.shots]
         return {"scenario": getattr(scenario, "name", ""), **film, "steps": out, "recordings": recordings,

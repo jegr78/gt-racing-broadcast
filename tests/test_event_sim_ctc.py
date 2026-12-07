@@ -186,6 +186,24 @@ def t_a_ctc_scenario_derives_its_roster_from_the_teams_table():
     assert stack.event_roster(scn.event) == [e["entry"] for e in entries]
 
 
+def t_every_driver_of_a_ctc_team_carries_the_team_colour_and_brand_in_the_sheet():
+    looks = _ctc_toml().replace('short = "ALF"', 'short = "ALF"\ncolor = "#c8102e"\nbrand = "Audi"') \
+        .replace('short = "BRV"', 'short = "BRV"\ncolor = "#1c69d4"\nbrand = "Audi"')
+    scn = _load(looks)
+    roster = scenario._relay().parse_config_roster(scenario._csv(stack.sheet_tabs(scn)["Configuration"]))
+    for short, colour in (("ALF", "#c8102e"), ("BRV", "#1c69d4")):
+        mine = {e: i for e, i in roster.items() if e.startswith(short + " ")}
+        assert len(mine) == 6 and {i["bgColor"].lower() for i in mine.values()} == {colour}, \
+            f"all six {short} drivers share the team colour on the map and the timing: {mine}"
+        assert {i["brandKey"] for i in mine.values()} == {"audi"}, f"{short} drives the team's brand: {mine}"
+    for bad, needle in (('color = "red"', "color"), ('brand = "Nobody"', "brand")):
+        try:
+            _load(_ctc_toml().replace('short = "ALF"', 'short = "ALF"\n' + bad))
+            raise AssertionError(needle)
+        except scenario.ScenarioError as exc:
+            assert needle in str(exc), (needle, str(exc))
+
+
 def t_cars_beside_ctc_is_refused_at_load():
     try:
         _load(_ctc_toml("cars = 4"))

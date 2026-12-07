@@ -59,6 +59,10 @@ def _number(text):
     return int(text) if str(text).strip().isdigit() else None
 
 
+TEAM_COLORS = ("primary", "secondary", "accent")
+COLOR_RE = re.compile(r"#[0-9a-fA-F]{6}")
+
+
 def _last(href):
     return urlsplit(href).path.rstrip("/").rsplit("/", 1)[-1]
 
@@ -66,7 +70,7 @@ def _last(href):
 @register
 class CtcAdminRole(Surface):
     """`season` (name, year, number, lineup_size, lobby_rules, tracks, pool [{label, category}]), `team` (season, name, short,
-    drivers), `match` (season, home, away, legs, matchday), `discord` (season, webhooks, roles,
+    drivers, colors {primary, secondary, accent}, logo), `match` (season, home, away, legs, matchday), `discord` (season, webhooks, roles,
     picks_channels, category), `register` (command), `match_channel` (match), `open_picks`
     (matchday), `approve_pick` (race), `publish` (match, outputs, teaser), `start_in` (race,
     minutes), `apply_lineup` (race, team)."""
@@ -75,6 +79,7 @@ class CtcAdminRole(Surface):
     service = "ctc"
     selectors = ctc_selectors.CTC
     page_scrolls = True
+    path_args = {"team": ("logo",)}   # the loader resolves these against the scenario's folder
 
     def open(self):
         super().open()
@@ -184,12 +189,26 @@ class CtcAdminRole(Surface):
         drivers = args.get("drivers", [])
         if not isinstance(drivers, list) or not all(isinstance(d, str) and d.strip() for d in drivers):
             raise StepError(f"team: drivers is a list of PSN IDs, not {drivers!r}")
+        colors, logo = args.get("colors") or {}, args.get("logo")
+        if not (isinstance(colors, dict) and set(colors) <= set(TEAM_COLORS)
+                and all(isinstance(v, str) and COLOR_RE.fullmatch(v) for v in colors.values())):
+            raise StepError(f"team: colors maps {', '.join(TEAM_COLORS)} to #rrggbb, not {colors!r}")
         self._go("/admin/teams/new")
         self.fill(self.sel("team_name"), name, "Name")
         self.fill(self.sel("team_short"), short, "Short Name")
         self._submit("save", f"save team {short}")
         tid = _last(self._href("team_link", f"team {short} in the list", short=short))
         self.teams[short] = tid
+        if colors:
+            self._go(f"/admin/teams/{tid}/edit")
+            for key, value in colors.items():
+                self.fill(self.sel("team_" + key), value, f"{key.title()} color")
+            self._submit("save", f"save the colours of {short}")
+        if logo:
+            self._go(f"/admin/teams/{tid}/edit")
+            with self.timed("fill", "Logo file"):
+                self.point(self.control(self.sel("team_logo"), "Logo file")).set_input_files(logo, timeout=CONTROL_MS)
+            self._submit("upload_logo", f"upload the logo of {short}")
         self._go(f"/admin/seasons/{sid}/edit")
         self.choose(self.sel("add_team_select"), "Team to add", value=tid)
         self._submit("add_team", f"add {short} to the season")

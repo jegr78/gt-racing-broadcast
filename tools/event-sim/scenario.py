@@ -38,9 +38,10 @@ PROGRAM_VIEW = "program"           # OBS's own recording, a view in every run
 FOCUS_SIZES = (1, 2, 4)            # four views are the quarters of a driver swap
 CARD_KEYS = {"title", "subtitle"}
 TOP_KEYS = {"name", "description", "max_minutes", "wait", "event", "sheet", "tolerances", "step", "intro", "outro",
-            "ctc"}
+            "ctc", "cut_waits"}
 CTC_KEYS = {"catalog", "teams"}
-CTC_TEAM_KEYS = {"name", "short", "drivers"}
+CTC_TEAM_KEYS = {"name", "short", "drivers", "color", "brand"}
+COLOR_RE = re.compile(r"#[0-9a-fA-F]{6}")
 CTC_DRIVERS = (6, 12)              # a CTC lineup holds 6 to 12 drivers
 EVENT_KEYS = {"stints", "stint_laps", "track", "track_length_m", "cars", "classes", "parts", "qualifying_part",
               "seed", "commentators", "probe", "replay", "profile", "entries"}
@@ -152,6 +153,7 @@ class Scenario:
     intro: dict = None                 # the film's opening and closing title cards
     outro: dict = None
     ctc: dict = None                   # the CTC simulation instance as league service, None without it
+    cut_waits: bool = False            # the film cuts what no caption explains instead of speeding it up
 
     @property
     def run_seconds(self):
@@ -300,6 +302,16 @@ def _ctc(raw, event):
         for key in ("name", "short"):
             if not isinstance(team.get(key), str) or not team[key].strip():
                 raise ScenarioError(f"{where}.{key} must be a non-empty string")
+        looks = {}
+        import stack  # its brand table; importing it starts nothing
+        if "color" in team:
+            if not (isinstance(team["color"], str) and COLOR_RE.fullmatch(team["color"])):
+                raise ScenarioError(f"{where}.color is a #rrggbb colour, not {team['color']!r}")
+            looks["color"] = team["color"]
+        if "brand" in team:
+            if not (isinstance(team["brand"], str) and os.path.isfile(stack.brand_logo(team["brand"]))):
+                raise ScenarioError(f"{where}.brand names a brand of src/assets/brands, not {team['brand']!r}")
+            looks["brand"] = team["brand"]
         drivers = team.get("drivers")
         if not (isinstance(drivers, list) and CTC_DRIVERS[0] <= len(drivers) <= CTC_DRIVERS[1]
                 and all(isinstance(d, str) and d.strip() for d in drivers)):
@@ -308,7 +320,7 @@ def _ctc(raw, event):
             if driver in seen:
                 raise ScenarioError(f"{where}: driver {driver!r} appears twice")
             seen.add(driver)
-            entries.append({"entry": f"{team['short']} {n}", "driver": driver})
+            entries.append({"entry": f"{team['short']} {n}", "driver": driver, **looks})
     if len(entries) > stack_max_cars():
         raise ScenarioError(f"ctc.teams hold {len(entries)} drivers, more than {stack_max_cars()} cars")
     return {"catalog": catalog, "teams": [dict(t, drivers=list(t["drivers"])) for t in teams]}, entries
@@ -613,6 +625,9 @@ def from_dict(data, registry, name="scenario", path="", roots=expect.ROOTS):
     _check_focus(steps, registry)
     _resolve_paths(event, steps, registry, path)
     _check_stint_labels(steps, registry, event, comms, tabs)
+    cut_waits = data.get("cut_waits", False)
+    if not isinstance(cut_waits, bool):
+        raise ScenarioError("cut_waits must be true or false")
     tolerances = data.get("tolerances") or {}
     if not isinstance(tolerances, dict):
         raise ScenarioError("tolerances must be a table")
@@ -621,7 +636,7 @@ def from_dict(data, registry, name="scenario", path="", roots=expect.ROOTS):
         raise ScenarioError("tolerances.state_s must be a non-negative number")
     return Scenario(name, str(data.get("description") or ""), max_minutes, event,
                     comms, tabs, {"state_s": float(slow)},
-                    steps, path, _card(data, "intro", ""), _card(data, "outro", ""), ctc)
+                    steps, path, _card(data, "intro", ""), _card(data, "outro", ""), ctc, cut_waits)
 
 
 def load(path, registry):
