@@ -420,9 +420,10 @@ class Recorder:
                 if ev.get("kind") == "red_flag" and ev.get("reset_at") is None:
                     self._update(ev, {"reset_at": now})
 
-    def observe(self, standings, compounds, now_wall, classes=None, generation=None):
+    def observe(self, standings, compounds, now_wall, classes=None, generation=None, sets=None):
         """`compounds` is {entry: code} or a callable giving it, read only when a sample is due.
         `classes` is the viewer's [{name, color, lap, laps}], kept only in class mode.
+        `sets` is {entry: tyre set text}, for the crew's race review.
         Standings read under an older `generation` than the current one are ignored."""
         with self._lock:
             if generation is not None and generation != self.generation:
@@ -440,7 +441,7 @@ class Recorder:
             self._last_state = state
             # The final classification is sampled off the grid, then the recording stops.
             if self._running and (final or self._sample_due(now_wall)):
-                self._add_sample(standings, compounds, classes, now_wall)
+                self._add_sample(standings, compounds, classes, now_wall, sets)
             if final:
                 self._end()
                 self._auto_done = False          # the next race starts recording again
@@ -452,8 +453,8 @@ class Recorder:
             self._detect(standings, now_wall)
             self._red_flag(standings.get("red_flag"), now_wall, state == "finished")
 
-    def _add_sample(self, standings, compounds, classes, now_wall):
-        doc = _sample(standings, (compounds() if callable(compounds) else compounds) or {}, classes)
+    def _add_sample(self, standings, compounds, classes, now_wall, sets=None):
+        doc = _sample(standings, (compounds() if callable(compounds) else compounds) or {}, classes, sets)
         if self._writer.put(lambda s: s.add_sample(now_wall, doc)):
             lo, hi = self._span or (now_wall, now_wall)
             self._span = (min(lo, now_wall), max(hi, now_wall))
@@ -688,12 +689,14 @@ def _withdrawn(ev):
     return bool(ev.get("hand")) and ev.get("withdrawn_at") is not None
 
 
-def _sample(standings, compounds, classes=None):
+def _sample(standings, compounds, classes=None, sets=None):
     in_classes = bool(standings.get("classes"))
     rows = []
     for i, r in enumerate(standings.get("entries") or []):
         row = {"pos": i + 1, **{k: r.get(k) for k in SAMPLE_FIELDS}}
         row["compound"] = compounds.get(r.get("entry"))
+        if sets:
+            row["tyre_sets"] = sets.get(r.get("entry")) or ""
         if in_classes:
             row["class"] = r.get("class")
             for k in ("class_pos", "class_gap_s", "class_interval_s", "class_lapped", "class_gap_time_s",

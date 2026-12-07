@@ -82,7 +82,7 @@ PAGE = r"""<!doctype html>
       <div class="banner" id="red" hidden>Red flag</div>
       <div class="tbl"><table>
         <thead><tr><th class="num">Pos</th><th>Car</th><th class="num">Laps</th><th class="num">Gap</th>
-          <th class="num">Int.</th><th>Status</th><th class="num">Pits</th><th class="num">Corr.</th><th>Tyre</th></tr></thead>
+          <th class="num">Int.</th><th>Status</th><th class="num">Pits</th><th class="num">Corr.</th><th>Tyre</th><th>Sets</th></tr></thead>
         <tbody id="rows"></tbody>
       </table></div>
     </section>
@@ -257,7 +257,7 @@ var ReviewCore = (function () {
                  restart_point: "Restart point", restart_order: "Restart order", restart_stint: "Restart stint",
                  restart_mode: "Restart mode", release: "Release", retire: "Retirement", estimate: "Estimate",
                  estimate_end: "Estimate ended", rejoin: "Rejoin mark", rejoin_used: "Rejoin used",
-                 compound: "Tyre", fastest: "Fastest lap", change: "Driver change override",
+                 compound: "Tyre", restart_tyres: "Restart tyres", tyre_stop: "Pit stop tyres", fastest: "Fastest lap", change: "Driver change override",
                  early_exit: "Early box exit", early_exit_dismiss: "Early box exit dismissed",
                  driver_name: "Driver name", recording_start: "Recording started", recording_stop: "Recording stopped",
                  new_event: "New event", finish: "Finish", final_lap: "Final lap", reset: "Race reset",
@@ -354,7 +354,7 @@ var ReviewCore = (function () {
               el("td", "num", first ? "" : secs(grouped ? classInterval : e.interval_time_s)), status,
               el("td", "num", text(e.pit_stops)),
               el("td", "num", e.correction_m ? (e.correction_m > 0 ? "+" : "") + e.correction_m + " m" : ""),
-              el("td", "mono", text(e.compound)));
+              el("td", "mono", text(e.compound)), el("td", "mono", text(e.tyre_sets)));
     return tr;
   }
 

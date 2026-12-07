@@ -2008,6 +2008,20 @@ def _report_telemetry(frm, to):
         return None
 
 
+def _report_tyre_sets():
+    """[{entry, text, open}] of the race's tyre sets, None when there are none or they cannot be read."""
+    try:
+        import driver_race
+        import tyre_sets
+        with open(os.path.join(_runtime_dir(), driver_race.ACTIONS), encoding="utf-8") as fh:
+            doc = json.load(fh)
+        ledger = tyre_sets.Ledger(doc.get("tyre_sets") if isinstance(doc, dict) else None)
+    except (OSError, ValueError):
+        return None
+    return [{"entry": e, "text": s["text"], "open": len(s["pending"])}
+            for e, s in sorted(ledger.summaries().items())] or None
+
+
 def _build_report_file(frm=None, to=None, gap=None, out=None):
     """Core generator. Returns {'path','html','summary'}. Raises ValueError when the
     selected window has no samples."""
@@ -2055,7 +2069,7 @@ def _build_report_file(frm=None, to=None, gap=None, out=None):
     report = rbuild.build_report(bucketed, events, _report_name_map(), title,
                                  (frm, to), time.time(), host=_report_host(),
                                  telemetry=_report_telemetry(frm, to),
-                                 solo=_profile_is_solo(),
+                                 solo=_profile_is_solo(), tyre_sets=_report_tyre_sets(),
                                  **_report_backlog_thresholds())
     html = rbuild.render_html(report)
     os.makedirs(_reports_dir(), exist_ok=True)

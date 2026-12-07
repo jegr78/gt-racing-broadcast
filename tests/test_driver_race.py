@@ -1918,6 +1918,16 @@ def t_the_recording_carries_the_compound_code():
     assert svc.recording_at(1000.0)["rows"][0]["compound"] == "RS", svc.recording_at(1000.0)
 
 
+def t_the_recording_carries_the_tyre_sets_for_the_race_review():
+    svc, wall, _d = _recording_service()
+    svc.set_compound("pit", "A", "RS")
+    svc.recording_start("pit")
+    svc._tyres.observe([{"entry": "A", "tyre_log": [], "distance_m": 1.0}], True, {"A": "RS"}, True)
+    svc.tick()
+    _flush(svc)
+    assert svc.recording_at(1000.0)["rows"][0]["tyre_sets"] == "RS 1", svc.recording_at(1000.0)
+
+
 def t_voiding_the_fastest_lap_removes_it_from_its_class():
     ctx = {"roster": ROSTER, "stint": None, "remaining": None, "mode": "race"}
     svc, _clock, _path = _dash_service(ctx)

@@ -1246,11 +1246,12 @@ class Service:
             generation = rec.generation if rec is not None else None
             epoch = self._event_epoch
             deleted = self._quali_deleted
+            sets = {e: s["text"] for e, s in self._tyres.summaries().items()} if recording else None
         self._keep_quali_result(snap, ctx.get("segment"), quali_epoch, deleted)
         if recording:
             self._mark_dc(standings["entries"])
             self._wall_red(standings)
-            self._observe(standings, snap.get("classes"), generation=generation, epoch=epoch, laps=laps)
+            self._observe(standings, snap.get("classes"), generation=generation, epoch=epoch, laps=laps, sets=sets)
         self.save_fastest()
 
     def _keep_quali_result(self, snap, segment, epoch, deleted):
@@ -1310,7 +1311,7 @@ class Service:
         if grid:
             grid["point_wall"] = None if grid.get("point") is None else round(grid["point"] + offset, 1)
 
-    def _observe(self, standings, classes=None, generation=None, epoch=None, laps=()):
+    def _observe(self, standings, classes=None, generation=None, epoch=None, laps=(), sets=None):
         """Feed the recorder its standings and the timed `laps`; a recording failure never
         stops the tick. Standings read before a new event (`epoch`) never reach its recorder."""
         if self._rec is None and (not self._rec_allowed or self._clock() < self._rec_retry):
@@ -1319,7 +1320,7 @@ class Service:
         def feed():
             rec = self._recorder()
             if epoch is None or epoch == self._event_epoch:
-                rec.observe(standings, self._compound_codes, self._wall(), classes, generation)
+                rec.observe(standings, self._compound_codes, self._wall(), classes, generation, sets)
                 rec.add_laps(laps)
         self._guarded(feed)
 

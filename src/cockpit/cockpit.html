@@ -1075,7 +1075,7 @@ async function pollTiming() {
   if (d.red_flag) { const s = document.createElement('span'); s.className = 'flag'; s.textContent = 'RED FLAG'; head.appendChild(s); }
   const quali = d.mode === 'qualifying';
   const cols = quali ? ['Pos', '', '#', 'Driver', 'Tyre', 'Best', 'Gap', 'Int.', 'Last']
-                     : ['Pos', '', '#', 'Driver', 'Tyre', 'Laps', 'Gap', 'Int.', 'Last', 'Fuel', 'Pits'];
+                     : ['Pos', '', '#', 'Driver', 'Tyre', 'Laps', 'Gap', 'Int.', 'Last', 'Fuel', 'Pits', 'Sets'];
   const thead = $('timing').tHead;
   thead.textContent = '';
   const htr = document.createElement('tr');
@@ -1119,7 +1119,7 @@ async function pollTiming() {
                          typeof v.interval_s === 'number' && i ? '+' + v.interval_s.toFixed(1) : '',
                          {node: last}, typeof e.fuel_l === 'number' && TIMING_QUIET.indexOf(e.status) < 0
                            ? e.fuel_l.toFixed(1) + ' L' : '',
-                         e.pit_stops || 0]);
+                         e.pit_stops || 0, typeof e.tyre_sets === 'string' ? e.tyre_sets : '']);
       }
       body.appendChild(tr);
     });
