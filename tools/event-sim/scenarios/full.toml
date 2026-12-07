@@ -23,7 +23,7 @@
 # NEXT; Race Control enters the new stint's compounds and every running team's driver swaps
 # in the new lobby; Race Control enters the DC team's rejoin time before the change, and its
 # stint 2 driver leaves the box on that GO countdown, a lap down. A red flag in stint 2 ends in a
-# keep-gaps restart whose cars leave the box on Race Control's GO countdowns, then a pit stop with a compound change. In stint 3 Race Control calls
+# keep-gaps restart whose cars leave the box on Race Control's GO countdowns. In stint 3 a pit stop with a compound change; Race Control calls
 # the final lap when the race timer runs out; after the outro the director ends Part 1,
 # the only Part, which stops the event.
 # Of its 64 screenshots, 59 carry deck image names (`<slide>-<n>`): the race-day subset of the
@@ -1807,10 +1807,10 @@ id = "restart_laps"
 at = "after:go_restart_min"
 role = "race_control"
 do = "stint_laps"
-args = { laps = { "Stint 2" = 6 } }
-expect = ["row(race.stints, 'stint', 'Stint 2').laps == 6"]
+args = { laps = { "Stint 2" = 4 } }
+expect = ["row(race.stints, 'stint', 'Stint 2').laps == 4"]
 timeout = "30s"
-caption = "Race Control sets the restart lobby to the host's 6 laps: lap 1 to the box, then the 5 laps left"
+caption = "Race Control sets the restart lobby to the host's 4 laps: the stint's time left after the stoppage"
 focus = ["race_control"]
 
 [[step]]
@@ -1945,56 +1945,12 @@ expect = ["relay.up"]
 shot = { name = "restart-tower-1", role = "page:overlay", element = "#drivers-tower" }
 
 [[step]]
-id = "pit2"
-at = "after:shot_restart_tower_1"
-role = "drivers"
-do = "pit"
-args = { entry = "Blue Harbor Racing #22", seconds = 20 }
-caption = "Blue Harbor Racing #22 comes in for a pit stop"
-focus = ["race_control", "viewer"]
-
-[[step]]
-id = "in_pits2"
-at = "after:pit2"
-role = "api"
-do = "get"
-args = { path = "/drivers/race" }
-expect = ["row(race.entries, 'entry', 'Blue Harbor Racing #22').status == 'box'"]
-timeout = "5m"
-
-[[step]]
-id = "out_of_pits2"
-at = "after:in_pits2"
-role = "api"
-do = "get"
-args = { path = "/drivers/race" }
-expect = ["row(race.entries, 'entry', 'Blue Harbor Racing #22').status == 'racing'"]
-timeout = "2m"
-
-[[step]]
-id = "compound2"
-at = "after:out_of_pits2"
-role = "race_control"
-do = "compound"
-args = { entry = "Blue Harbor Racing #22", code = "RH" }
-expect = ["race.compounds['Blue Harbor Racing #22'].code == 'RH'"]
-timeout = "15s"
-caption = "Race Control sets the new tyre compound of Blue Harbor Racing #22"
-
-[[step]]
-id = "desk_race_back2"
-at = "after:compound2"
-role = "race_control"
-do = "view"
-args = { area = "race" }
-
-[[step]]
 id = "late2"
-at = "after:desk_race_back2"
+at = "after:shot_restart_tower_1"
 role = "api"
 do = "get"
 args = { path = "/drivers/race" }
-expect = ["race.lobby_lap >= 4"]
+expect = ["race.lobby_lap >= 2"]
 timeout = "12m"
 
 [[step]]
@@ -2062,10 +2018,10 @@ id = "laps3"
 at = "after:open3"
 role = "race_control"
 do = "stint_laps"
-args = { laps = { "Stint 3" = 6 } }
-expect = ["row(race.stints, 'stint', 'Stint 3').laps == 6"]
+args = { laps = { "Stint 3" = 7 } }
+expect = ["row(race.stints, 'stint', 'Stint 3').laps == 7"]
 timeout = "30s"
-caption = "Race Control sets the final lobby to the host's 6 laps"
+caption = "Race Control sets the final lobby to the host's 7 laps"
 focus = ["race_control"]
 
 [[step]]
@@ -2073,7 +2029,7 @@ id = "box3"
 at = "after:laps3"
 role = "drivers"
 do = "box"
-args = { laps = 6 }
+args = { laps = 4 }
 caption = "The cars come into the box at the end of the restart lobby's second to last lap"
 focus = ["race_control", "program"]
 
@@ -2201,14 +2157,58 @@ expect = ["row(race.entries, 'entry', 'Apex Works #11').driver == 'Driver 11-3'"
           "relay.status.timer.remaining_s > 0"]
 timeout = "60s"
 
-# The final lobby runs its 6 laps: Race Control calls the final lap as the leader starts it.
 [[step]]
-id = "last_lap"
+id = "pit2"
 at = "after:stint3"
+role = "drivers"
+do = "pit"
+args = { entry = "Blue Harbor Racing #22", seconds = 20 }
+caption = "Blue Harbor Racing #22 comes in for a pit stop"
+focus = ["race_control", "viewer"]
+
+[[step]]
+id = "in_pits2"
+at = "after:pit2"
 role = "api"
 do = "get"
 args = { path = "/drivers/race" }
-expect = ["race.lobby_lap >= 6"]
+expect = ["row(race.entries, 'entry', 'Blue Harbor Racing #22').status == 'box'"]
+timeout = "5m"
+
+[[step]]
+id = "out_of_pits2"
+at = "after:in_pits2"
+role = "api"
+do = "get"
+args = { path = "/drivers/race" }
+expect = ["row(race.entries, 'entry', 'Blue Harbor Racing #22').status == 'racing'"]
+timeout = "2m"
+
+[[step]]
+id = "compound2"
+at = "after:out_of_pits2"
+role = "race_control"
+do = "compound"
+args = { entry = "Blue Harbor Racing #22", code = "RH" }
+expect = ["race.compounds['Blue Harbor Racing #22'].code == 'RH'"]
+timeout = "15s"
+caption = "Race Control sets the new tyre compound of Blue Harbor Racing #22"
+
+[[step]]
+id = "desk_race_back2"
+at = "after:compound2"
+role = "race_control"
+do = "view"
+args = { area = "race" }
+
+# The final lobby runs its 7 laps: Race Control calls the final lap as the leader starts it.
+[[step]]
+id = "last_lap"
+at = "after:desk_race_back2"
+role = "api"
+do = "get"
+args = { path = "/drivers/race" }
+expect = ["race.lobby_lap >= 7"]
 timeout = "15m"
 
 [[step]]

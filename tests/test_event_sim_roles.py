@@ -3208,10 +3208,10 @@ def t_the_full_scenario_plays_the_thirteen_chapters_of_the_storyboard():
     pits = [s for s in steps if s.role == "drivers" and s.do == "pit"]
     codes = [s for s in steps if s.do == "compound"]
     assert len(pits) == len(codes) == 2, (pits, codes)
-    for pit, code, (lo, hi) in zip(pits, codes, (("racing", "next2"), ("next2", "next3")), strict=True):
+    for pit, code, (lo, hi) in zip(pits, codes, (("racing", "next2"), ("next3", "final_lap")), strict=True):
         assert at[lo] < pit.index < code.index < at[hi], f"a pit stop and its compound between {lo} and {hi}"
     assert codes[0].args["entry"] == codes[1].args["entry"] and codes[0].args["code"] != codes[1].args["code"], \
-        f"stint 2's stop changes the compound: {[c.args for c in codes]}"
+        f"stint 3's stop changes the compound: {[c.args for c in codes]}"
     for box, nxt, (out, inn) in (("box2", "next2", ("comms1", "comms2")), ("box3", "next3", ("comms2", "comms3"))):
         split = [s for s in steps if at[box] < s.index < at[nxt] and s.do == "scene" and s.args.get("scene") == "Split"]
         assert split, f"the splitscreen is on program while the cars box, before {nxt}"
@@ -3572,10 +3572,10 @@ def t_the_full_scenario_runs_each_stint_lobby_to_its_lap_count():
     assert restart.role == "race_control" and list(restart.args["laps"]) == ["Stint 2"], restart.args
     assert _after(by, "restart_laps", "to_box") and _after(by, "restart_released", "restart_laps"), \
         "Race Control sets the restart lobby's count while the cars wait in its box, before the release"
-    final["Stint 2"] = restart.args["laps"]["Stint 2"]
-    assert all(abs(n - default) <= 2 for n in final.values()), f"each lobby stays within 2 laps of the default: {final}"
+    assert restart.args["laps"]["Stint 2"] < final["Stint 2"], \
+        f"the restart lobby runs only the stint's time left after the stoppage: {restart.args['laps']}"
     boxes = [s for s in steps if s.role == "drivers" and s.do == "box" and s.args.get("laps")]
-    assert [b.args.get("laps") for b in boxes] == [final["Stint 1"], final["Stint 2"]], \
+    assert [b.args.get("laps") for b in boxes] == [final["Stint 1"], restart.args["laps"]["Stint 2"]], \
         f"the swaps come at the end of the lobby's second to last lap: {[b.args for b in boxes]}"
     sheet = [s for s in by["stint_laps"].soft if "sheet.tab('Schedule')" in s]
     records = [{"URL": "", "Streamer": "", "Stint": f"Stint {n}", "Laps": str(counts[f"Stint {n}"])} for n in (1, 2, 3)]
@@ -3588,7 +3588,7 @@ def t_the_full_scenario_runs_each_stint_lobby_to_its_lap_count():
     assert sheet and all(expect.truth(s, {"sheet": Sheet()})[0] for s in sheet), \
         f"the Sheet check finds the Schedule row by its header: {sheet}"
     late = by[by["swap2_driver"].at.ref]
-    assert f"race.lobby_lap >= {final['Stint 2'] - 2}" in late.expect, \
+    assert f"race.lobby_lap >= {restart.args['laps']['Stint 2'] - 2}" in late.expect, \
         f"the swap after the restart waits for the restart lobby's laps, not the race's: {late.expect}"
     assert f"race.lobby_lap >= {final['Stint 3']}" in by[by["final_lap"].at.ref].expect, \
         "Race Control calls the final lap as the leader starts the final lobby's last lap"
