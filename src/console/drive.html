@@ -124,7 +124,7 @@ button.link{background:none;border:0;padding:0;color:#8ac6ff;text-decoration:und
   function senderCommand(platform, args) {
     const run = {win: '.\\racecast-sender-windows.exe ',
       mac: 'chmod +x racecast-sender-macos; ./racecast-sender-macos ',
-      linux: 'python3 racecast-sender.py ', android: 'python3 racecast-sender.py ',
+      linux: 'python3 racecast-sender.py ', android: 'termux-wake-lock; python3 racecast-sender.py ',
       ios: 'python3 racecast-sender.py '}[platform];
     return run + args + (platform === 'ios' ? ' --tui' : '');
   }
