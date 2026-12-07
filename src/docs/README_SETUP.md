@@ -45,5 +45,5 @@ anything missing.
 The visual **onboarding decks** (one short walkthrough per role) and the printable
 **role cheat sheet** are the central reference, one place for every role:
 <https://jegr78.github.io/gt-racing-broadcast/>. A local copy of the cheat
-sheet also ships at `docs/slides/cheat_sheets.html` (open it in a browser and print).
+sheet also ships at `docs/slides/cheat_sheets.html`, one page per role (open yours in a browser and print it).
 In the Control Center, **Help & Docs → Onboarding decks** opens the same hub.
