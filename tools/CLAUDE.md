@@ -506,6 +506,33 @@ both rulings, the penalty in the results editor and the final scores. Its `check
 compare the numbers across CTC, racecast and Discord; nothing chains after them, so one run
 reports every broken check.
 
+## CTC matchday simulation (`tools/ctc-matchday.py`)
+
+One command plays a whole CTC matchday against the local CTC simulation instance and its
+Discord stand-in, and with `--record` films it:
+
+```bash
+~/.venvs/racecast-e2e/bin/python tools/ctc-matchday.py --ctc-checkout ../ctc-manager [--record DIR] [--out DIR]
+```
+
+It refuses a directory without `sim/ctc-sim.sh` (exit 2), runs `event_sim.py --scenario
+tools/event-sim/ctc/matchday.toml --no-skips` with that checkout and returns its exit code. With
+`--record` a passing run then goes through `build-event-video.py DIR`, and the film lands under
+`runtime/event-video/`. The report goes to `--out`, by default `runtime/ctc-matchday/`.
+
+Prerequisites: a ctc-manager checkout with Docker, the catalog seed (`ctc-sim.sh seed-catalog`
+once, or the prelude builds it on the first run), Playwright with Chromium in the Python that
+runs the command, and ffmpeg for the film. The prelude (see "CTC simulation instance") resets
+and starts `ctc-sim`, restores the seed and issues the run's key, unrecorded.
+
+The roles: `ctc_admin` (CTC's admin pages), `discord:admin`, `discord:alpha-manager` and
+`discord:bravo-manager` (the stand-in's view), `drivers`, `race_control`, `director`, `producer`
+and `api`. The film has three chapters: before race day (pools, picks, approval, lineups,
+schedule and preview), the match (qualifying, the race with pit stops, the live-score widget
+and CTC's provisional graphic on air) and after the race (draft review, provisional scores,
+two incident reports, both rulings, the penalty and the final scores). A run takes about
+15 minutes.
+
 ## League widgets browser run (`tools/e2e-league-widgets.py`, #1255)
 
 Playwright Python, CI `visual` job. A synthetic profile loads the simulated league event;
@@ -760,7 +787,9 @@ such as `/setup/data` and `/league-widgets/data`). Any other path, a control suc
 In a run with `[ctc]` every page role aborts the requests that leave the machine (anything but
 `127.0.0.1` and `localhost`). `page(role).blocked` counts them per host, and the first request
 to each host is one soft finding; the page's own "Failed to load resource" line for it is not
-reported again. Runs without `[ctc]` load pages as before, external fonts included.
+reported again. Only those requests are routed: Playwright holds a routed request until Python
+next calls into it, so routed loopback polls stalled every page while the engine waited.
+Runs without `[ctc]` load pages as before, external fonts included.
 
 Findings (the report's legend says the same): hard is an action error, an `expect` still
 false at its timeout, a trigger that never fires, a script error on a page, a traceback in a

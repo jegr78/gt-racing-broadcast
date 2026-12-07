@@ -316,6 +316,10 @@ class Context:
     def route(self, pattern, handler):
         self.guards.append((pattern, handler))
 
+    def unroute_all(self, behavior=None):
+        assert not self.closed, "routes go before the context closes"
+        self.guards, self.unrouted = [], behavior
+
     def expect_page(self, timeout=None):
         return PageWait(self)
 
@@ -2032,7 +2036,13 @@ def t_an_offsite_request_is_aborted_and_counted_once_per_host():
     ctx.keep_on_machine = True
     role.do("open", {"service": "ui", "path": "/"})
     (pattern, guard), = ctx.browser().contexts[0].guards
-    assert pattern == "**/*"
+    routed = [url for url in ("http://127.0.0.1:8080/app.js", "http://localhost/", "http://localhost:9/x",
+                              "https://discord.com/api/v10/x", "http://localhost.example.com/x",
+                              "http://127.0.0.1.example.com/x", "https://fonts.googleapis.com/css")
+              if pattern.search(url)]
+    assert routed == ["https://discord.com/api/v10/x", "http://localhost.example.com/x",
+                      "http://127.0.0.1.example.com/x", "https://fonts.googleapis.com/css"], \
+        "loopback requests stay in the browser: a routed one waits until Python next calls Playwright"
     calls = [Routed(url) for url in ("http://127.0.0.1:8080/app.js", "https://discord.com/api/v10/x",
                                      "https://discord.com/api/v10/y", "http://localhost:9/x")]
     for call in calls:
@@ -2046,6 +2056,8 @@ def t_an_offsite_request_is_aborted_and_counted_once_per_host():
         role._console(type("M", (), {"type": "error", "text": "Failed to load resource: net::ERR_FAILED",
                                      "location": {"url": url}})())
     closing = role.close()
+    assert ctx.browser().contexts[0].unrouted == "ignoreErrors", \
+        "a request still routed when the page closes must not raise in Playwright's callback"
     assert [text for _, text in closing if "console error" in text] == [
         "console error: Failed to load resource: net::ERR_FAILED (http://127.0.0.1:8080/missing.css)"], \
         "a blocked request is named once, by the guard; other load failures stay"
