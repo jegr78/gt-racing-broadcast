@@ -157,25 +157,25 @@ def main():
                             page.locator('[data-intermission=chat]').wait_for()
                             assert page.locator('[data-intermission]').count() == (3 if solo else 1)
                             page.click('[data-intermission=chat]')
-                            page.wait_for_function("document.querySelector('[data-intermission=chat]').textContent.includes('shown')")
+                            page.wait_for_function("() => document.querySelector('[data-intermission=chat]').textContent.includes('shown')")
                             overlay = browser.new_page(viewport={'width': 1920, 'height': 1080})
                             overlay.on('pageerror', lambda error: errors.append(error.stack))
                             overlay.goto(base + '/intermission')
-                            overlay.wait_for_function("document.body.dataset.liveReady === 'true'")
+                            overlay.wait_for_function("() => document.body.dataset.liveReady === 'true'")
                             assert overlay.locator('#ichat').is_visible(), 'Live show must override hidden design CSS'
                             page.click('[data-intermission=chat]')
-                            overlay.wait_for_function("getComputedStyle(document.getElementById('ichat')).display === 'none'")
+                            overlay.wait_for_function("() => getComputedStyle(document.getElementById('ichat')).display === 'none'")
                             overlay.reload()
-                            overlay.wait_for_function("document.body.dataset.liveReady === 'true'")
+                            overlay.wait_for_function("() => document.body.dataset.liveReady === 'true'")
                             assert not overlay.locator('#ichat').is_visible()
                             if solo:
                                 page.click('[data-intermission=webcam]')
-                                page.wait_for_function("document.querySelector('[data-intermission=webcam]').textContent.includes('shown')")
+                                page.wait_for_function("() => document.querySelector('[data-intermission=webcam]').textContent.includes('shown')")
                                 assert obs.items['Solo Webcam'] is True
                                 page.click('[data-intermission=webcam]')
-                                page.wait_for_function("document.querySelector('[data-intermission=webcam]').textContent.includes('hidden')")
+                                page.wait_for_function("() => document.querySelector('[data-intermission=webcam]').textContent.includes('hidden')")
                                 assert obs.items['Solo Webcam'] is False
-                                page.wait_for_function('!intermissionPending')
+                                page.wait_for_function('() => !intermissionPending')
                                 status, raw = gate._get(port, '/obs/intermission/data')
                                 assert status == 200
                                 held = []
@@ -186,20 +186,20 @@ def main():
                                     page.wait_for_timeout(20)
                                 assert held, 'The stale-state scenario needs an in-flight snapshot'
                                 page.click('[data-intermission=webcam]')
-                                page.wait_for_function("document.querySelector('[data-intermission=webcam]').textContent.includes('shown')")
+                                page.wait_for_function("() => document.querySelector('[data-intermission=webcam]').textContent.includes('shown')")
                                 held[0].fulfill(status=200, content_type='application/json', body=raw)
                                 page.wait_for_timeout(100)
                                 assert 'shown' in page.locator('[data-intermission=webcam]').inner_text(), 'Old poll overwrote action result'
                                 page.unroute('**/obs/intermission/data')
                                 page.click('[data-intermission=webcam]')
-                                page.wait_for_function("document.querySelector('[data-intermission=webcam]').textContent.includes('hidden')")
+                                page.wait_for_function("() => document.querySelector('[data-intermission=webcam]').textContent.includes('hidden')")
                                 obs.items['Solo Webcam'] = True
-                                page.wait_for_function("document.querySelector('[data-intermission=webcam]').textContent.includes('shown')")
-                                overlay.wait_for_function("getComputedStyle(document.getElementById('intermission-webcam')).display === 'block'")
+                                page.wait_for_function("() => document.querySelector('[data-intermission=webcam]').textContent.includes('shown')")
+                                overlay.wait_for_function("() => getComputedStyle(document.getElementById('intermission-webcam')).display === 'block'")
                                 if args.shots:
                                     shot(page, 'director-intermission.png')
                                 del obs.items['Solo Webcam']
-                                page.wait_for_function("document.querySelector('[data-intermission=webcam]').disabled")
+                                page.wait_for_function("() => document.querySelector('[data-intermission=webcam]').disabled")
                                 obs.items['Solo Webcam'] = False
                                 if args.companion:
                                     companion_test(pw, args.companion.rstrip('/'), port, obs, directory, args.shots)
@@ -207,7 +207,7 @@ def main():
                                 page.click('.navbtn[data-area=handover]')
                                 shot(page, 'director-panel.png')
                             obs.note = 'OBS disconnected'
-                            page.wait_for_function("document.querySelector('[data-intermission=chat]').textContent.includes('unknown')")
+                            page.wait_for_function("() => document.querySelector('[data-intermission=chat]').textContent.includes('unknown')")
                             assert page.locator('#intermissionRestore').is_disabled()
                             assert all(call[0] == 'Intermission' for call in obs.calls), obs.calls
                             overlay.close()

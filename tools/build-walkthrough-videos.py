@@ -220,7 +220,7 @@ def make_synth(args):
 def _capture_slides(page, deck_path, work):
     """Walk the deck, write one PNG per slide, return [(png, note), ...]."""
     page.goto("file://" + deck_path)
-    page.wait_for_function("window.Reveal && Reveal.isReady()")
+    page.wait_for_function("() => window.Reveal && Reveal.isReady()")
     page.add_style_tag(content=_HIDE_CHROME)
     page.evaluate("Reveal.configure({transition:'none',autoSlide:0})")
     page.evaluate("Reveal.slide(0,0)")

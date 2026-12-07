@@ -74,7 +74,7 @@ def check(slides_dir, deck_files, shots_dir=None):              # pragma: no cov
                 stem = os.path.splitext(deck)[0]
                 page = browser.new_page(viewport={"width": SLIDE_W, "height": SLIDE_H})
                 page.goto("file://" + os.path.join(slides_dir, deck))
-                page.wait_for_function("window.Reveal && Reveal.isReady()")
+                page.wait_for_function("() => window.Reveal && Reveal.isReady()")
                 total = page.evaluate("Reveal.getTotalSlides()")
                 measures = []
                 for _ in range(total):

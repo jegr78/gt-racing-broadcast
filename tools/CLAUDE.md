@@ -73,6 +73,8 @@ the `check_*` callables, `SYNTHETIC_CHECKS`/`REAL_LEAGUE_CHECKS`), unit-tested i
 `tests/test_e2e.py`; `tools/e2e.py` owns process lifecycle (spawn, readiness-poll,
 guaranteed `finally` teardown, no leaked relays/UI even on failure). Three modes:
 
+Browser scripts pass `wait_for_function` a function (`'() => ...'`), never a bare expression: Playwright polls an expression with `eval`, which every page whose Content-Security-Policy lacks `unsafe-eval` (the Control Center) refuses once the first check is false. `tests/test_browser_waits.py` fails on any expression under `tools/` and `tests/`.
+
 Local Linux runs automatically enter a single transient user service before
 starting tools: two CPU cores, 512 tasks, 2 GiB RAM, fifteen minutes, and whole-cgroup
 cleanup. Missing containment fails closed. Do not bypass it or run heavy local

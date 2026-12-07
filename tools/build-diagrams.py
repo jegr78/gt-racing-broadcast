@@ -65,7 +65,7 @@ def render_all(slides_dir=SLIDES, page_factory=None):
             browser = pw.chromium.launch()
             page = browser.new_page()
             page.set_content(html, wait_until="networkidle")
-            page.wait_for_function("window.__svg !== undefined || window.__err !== undefined",
+            page.wait_for_function("() => window.__svg !== undefined || window.__err !== undefined",
                                    timeout=60000)
             err = page.evaluate("window.__err")
             svg = page.evaluate("window.__svg")

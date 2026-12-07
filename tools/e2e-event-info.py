@@ -155,7 +155,7 @@ async def main():
                     # Document-only Sheets keep the same button and open Documents directly.
                     notes.rows = []; documents.rows = DOCUMENTS[:1]
                     await page.clock.fast_forward(31000)
-                    await page.wait_for_function('document.querySelectorAll("#documentsBody a").length === 1')
+                    await page.wait_for_function('() => document.querySelectorAll("#documentsBody a").length === 1')
                     await page.locator('#notesBtn').click()
                     assert await page.locator('#eventDocumentsTab').get_attribute('aria-selected') == 'true'
                     await page.keyboard.press('Escape')
@@ -163,7 +163,7 @@ async def main():
                     documents.rows = [{'title':'<img src=x onerror="window.documentInjected=true">', 'url':DOCUMENTS[0]['url']},
                                       {'title':'Unsafe', 'url':'javascript:window.documentInjected=true'}]
                     await page.clock.fast_forward(31000)
-                    await page.wait_for_function('document.querySelector("#documentsBody a")?.textContent.startsWith("<img")')
+                    await page.wait_for_function('() => document.querySelector("#documentsBody a")?.textContent.startsWith("<img")')
                     assert await page.locator('#documentsBody a').count() == 1
                     assert not await page.locator('#documentsBody img').count()
                     assert not await page.evaluate('!!window.documentInjected')
@@ -208,7 +208,7 @@ async def main():
                     await page.clock.fast_forward(61000)
                     assert len(calls) == 1
                     await page.evaluate('dispatchEvent(new PageTransitionEvent("pageshow", {persisted:true}))')
-                    await page.wait_for_function('document.querySelector("#documentsBody a")?.textContent === "Current document"')
+                    await page.wait_for_function('() => document.querySelector("#documentsBody a")?.textContent === "Current document"')
                     release.set(); await page.wait_for_timeout(50)
                     assert await page.locator('#documentsBody a').inner_text() == 'Current document'
                     await page.clock.fast_forward(31000)
