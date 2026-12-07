@@ -425,6 +425,27 @@ def t_season_and_team_read_their_ids_and_the_team_joins_the_season_with_its_driv
     raises(lambda: role.do("team", {"season": "Nope", "name": "X", "short": "X", "drivers": []}), "Nope")
 
 
+def t_a_season_adds_its_tracks_and_freezes_its_category_pool():
+    role, page, _ = admin()
+    for key in ("season_name", "season_year", "season_number", "lineup_size", "save", "add_tracks",
+                "pool_mode", "save_pool_mode", "pool_label", "pool_category", "save_pool_entry", "freeze_pool"):
+        page.add(CSEL[key], options=["CATEGORY_POOL", "GR_3"])
+    page.add(CSEL["season_link"].format(label="2027 | #1 | S"), attrs={"href": "/admin/seasons/" + SEASON})
+    boxes = {n: page.add(CSEL["track_box"].format(name=n)) for n in ("Suzuka Circuit", "Monza")}
+    page.add(CSEL["flash_success"], text="Pool frozen.")
+    out = role.do("season", {"name": "S", "year": 2027, "tracks": ["Suzuka Circuit", "Monza"],
+                             "pool": [{"label": "Gr.3", "category": "GR_3"}]})
+    assert out == {"season_id": SEASON}, out
+    assert all(b.checked for b in boxes.values()), "every named track is ticked"
+    assert page.els[CSEL["pool_mode"]].value == "CATEGORY_POOL"
+    assert (page.els[CSEL["pool_label"]].value, page.els[CSEL["pool_category"]].value) == ("Gr.3", "GR_3")
+    order = [c[0] for c in page.clicks if isinstance(c, tuple)]
+    assert order.index(CSEL["freeze_pool"]) > order.index(CSEL["save_pool_entry"]), order
+    page.add(CSEL["season_link"].format(label="2027 | #1 | T"), attrs={"href": "/admin/seasons/" + SEASON})
+    raises(lambda: role.do("season", {"name": "T", "year": 2027, "tracks": ["Nowhere"]}), "Nowhere")
+    raises(lambda: role.do("season", {"name": "U", "year": 2027, "pool": [{"label": "X"}]}), "category")
+
+
 def t_match_makes_its_phase_matchday_and_match_and_reads_its_legs():
     role, page, _ = admin()
     role.seasons["Test-Season 2027"] = SEASON
@@ -479,6 +500,41 @@ def t_match_channel_returns_the_channel_ctc_made():
     page.add(CSEL["channel_id"], text="Channel 900000000000000999")
     assert role.do("match_channel", {"match": MATCH}) == {"channel": "900000000000000999"}
     assert page.gotos == [f"{fake.BASE}/admin/matches/{MATCH}"], page.gotos
+
+
+def t_open_picks_opens_the_matchdays_pick_collection():
+    role, page, _ = admin()
+    box = page.add(CSEL["picks_open"])
+    page.add(CSEL["save_pairings"])
+    page.add(CSEL["picks_state"], text="Open")
+    assert role.do("open_picks", {"matchday": MATCHDAY}) == {"open": True}
+    assert box.checked and page.gotos[0] == f"{fake.BASE}/admin/matchdays/{MATCHDAY}/edit-pairings", page.gotos
+
+
+def t_approve_pick_approves_the_current_revision_with_a_reason():
+    role, page, _ = admin()
+    action = page.add(CSEL["pick_action"], options=["APPROVE", "RETURN"])
+    reason = page.add(CSEL["pick_reason"])
+    page.add(CSEL["pick_revision"], attrs={"value": "1"})
+    page.add(CSEL["save_decision"])
+    assert role.do("approve_pick", {"race": RACES[0]}) == {"approved": 1}
+    assert action.value == "APPROVE" and reason.value, "a decision always carries a reason"
+    assert page.gotos == [f"{fake.BASE}/admin/matchday-picks/{RACES[0]}"], page.gotos
+
+
+def t_publish_posts_the_named_outputs_and_saves_the_teaser_before_the_preview():
+    role, page, _ = admin()
+    teaser = page.add(CSEL["teaser"])
+    for key in ("save_match", "post_settings", "post_lobby", "post_preview"):
+        page.add(CSEL[key])
+    out = role.do("publish", {"match": "match-" + MATCH, "outputs": ["settings", "lobby settings"]})
+    assert out == {"posted": ["settings", "lobby settings"]}, out
+    assert not any("/edit" in u for u in page.gotos), "no teaser without the preview"
+    out = role.do("publish", {"match": MATCH, "outputs": ["match preview"], "teaser": "Alpha hosts Bravo."})
+    assert out == {"posted": ["match preview"]} and teaser.value == "Alpha hosts Bravo.", out
+    assert f"{fake.BASE}/admin/matches/{MATCH}/edit" in page.gotos, page.gotos
+    raises(lambda: role.do("publish", {"match": MATCH, "outputs": ["match preview"]}), "teaser")
+    raises(lambda: role.do("publish", {"match": MATCH, "outputs": ["poster"]}), "poster")
 
 
 def t_every_ctc_selector_names_something_the_checkouts_templates_have():

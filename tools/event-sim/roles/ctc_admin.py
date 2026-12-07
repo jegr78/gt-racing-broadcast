@@ -13,6 +13,7 @@ from roles.party import CONTROL_MS, Surface
 LINKS_SCRIPT = "(sel) => Array.from(document.querySelectorAll(sel)).map(a => a.getAttribute('href') || '')"
 SUBMIT_MS = 30000             # a form that calls Discord, such as Create Discord Channel, answers in seconds
 COMMANDS = ("picks", "lineup", "stats")
+POSTS = (("post_settings", "settings"), ("post_lobby", "lobby settings"), ("post_preview", "match preview"))
 WEBHOOKS = {"announcements": ("hook_announcements", None), "race-results": ("hook_results", "results_channel"),
             "standings": ("hook_standings", "standings_channel")}
 
@@ -23,9 +24,10 @@ def _last(href):
 
 @register
 class CtcAdminRole(Surface):
-    """`season` (name, year, number, lineup_size, lobby_rules), `team` (season, name, short,
+    """`season` (name, year, number, lineup_size, lobby_rules, tracks, pool [{label, category}]), `team` (season, name, short,
     drivers), `match` (season, home, away, legs, matchday), `discord` (season, webhooks, roles,
-    picks_channels, category), `register` (command), `match_channel` (match)."""
+    picks_channels, category), `register` (command), `match_channel` (match), `open_picks`
+    (matchday), `approve_pick` (race), `publish` (match, outputs, teaser)."""
     kind = "ctc_admin"
     needs_ctc = True
     service = "ctc"
@@ -96,8 +98,14 @@ class CtcAdminRole(Surface):
         name = self._text(args, "name", "season")
         year, number = args.get("year"), args.get("number", 1)
         size, rules = args.get("lineup_size", 6), args.get("lobby_rules")
+        tracks, pool = args.get("tracks", []), args.get("pool", [])
         if type(year) is not int or type(number) is not int or type(size) is not int:
             raise StepError(f"season: year, number and lineup_size are whole numbers, not {args!r}")
+        if not isinstance(tracks, list) or not all(isinstance(t, str) and t.strip() for t in tracks):
+            raise StepError(f"season: tracks is a list of track names, not {tracks!r}")
+        if not isinstance(pool, list) or not all(isinstance(e, dict) and isinstance(e.get("label"), str)
+                                                 and isinstance(e.get("category"), str) for e in pool):
+            raise StepError(f"season: pool is a list of {{label, category}}, not {pool!r}")
         self._go("/admin/seasons/new")
         self.fill(self.sel("season_name"), name, "Name")
         self.fill(self.sel("season_year"), year, "Year")
@@ -110,6 +118,22 @@ class CtcAdminRole(Surface):
             self._go(f"/admin/seasons/{sid}/edit")
             self.choose(self.sel("lobby_profile"), "Rules profile", value=rules)
             self._submit("save_lobby", "Save lobby rules")
+        if tracks:
+            self._go(f"/admin/seasons/{sid}/edit")
+            for name in tracks:
+                if not self.count(self.sel("track_box", name=name)):
+                    raise StepError(f"season: the catalog has no track {name!r}")
+                self.control(self.sel("track_box", name=name), f"track {name}").set_checked(True, timeout=CONTROL_MS)
+            self._submit("add_tracks", "add the tracks to the season")
+        if pool:
+            self._go(f"/admin/seasons/{sid}/edit")
+            self.choose(self.sel("pool_mode"), "Car pool mode", value="CATEGORY_POOL")
+            self._submit("save_pool_mode", "Save pool mode")
+            for entry in pool:
+                self.fill(self.sel("pool_label"), entry["label"], "Entry label")
+                self.choose(self.sel("pool_category"), "Required category", value=entry["category"])
+                self._submit("save_pool_entry", f"save pool entry {entry['label']}")
+            self._submit("freeze_pool", "Freeze complete pool")
         return {"season_id": sid}
 
     def act_team(self, args):
@@ -236,3 +260,35 @@ class CtcAdminRole(Surface):
         self._submit("create_channel", "Create Discord Channel")
         shown = self.until(lambda: re.search(r"\d{5,}", self.text(self.sel("channel_id"))), "the channel ID")
         return {"channel": shown.group(0)}
+
+    def act_open_picks(self, args):
+        matchday = self._text(args, "matchday", "open_picks")
+        self._go(f"/admin/matchdays/{matchday}/edit-pairings")
+        self.control(self.sel("picks_open"), "Open picks for this matchday").set_checked(True, timeout=CONTROL_MS)
+        self._submit("save_pairings", "Save picks settings and event window")
+        return {"open": self.text(self.sel("picks_state")) == "Open"}
+
+    def act_approve_pick(self, args):
+        race = self._text(args, "race", "approve_pick")
+        self._go(f"/admin/matchday-picks/{race}")
+        self.choose(self.sel("pick_action"), "Decision", value="APPROVE")
+        self.fill(self.sel("pick_reason"), args.get("reason") or "Approved.", "Decision reason")
+        revision = self.attr(self.sel("pick_revision"), "value")
+        self._submit("save_decision", "Save review decision")
+        return {"approved": int(revision) if revision and revision.isdigit() else revision}
+
+    def act_publish(self, args):
+        """The named `outputs` of the match page; the match preview saves its `teaser` first."""
+        match = self._text(args, "match", "publish").removeprefix("match-")
+        outputs, known = args.get("outputs"), dict((what, key) for key, what in POSTS)
+        if not isinstance(outputs, list) or not outputs or any(o not in known for o in outputs):
+            raise StepError(f"publish: outputs is a list of {', '.join(known)}, not {outputs!r}")
+        if "match preview" in outputs:
+            teaser = self._text(args, "teaser", "publish")
+            self._go(f"/admin/matches/{match}/edit")
+            self.fill(self.sel("teaser"), teaser, "Discord teaser")
+            self._submit("save_match", "save the match")
+        for what in outputs:
+            self._go(f"/admin/matches/{match}")
+            self._submit(known[what], f"Post {what}")
+        return {"posted": list(outputs)}

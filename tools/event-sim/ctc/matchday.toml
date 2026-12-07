@@ -1,0 +1,292 @@
+# The CTC matchday, end to end on the Mac: a match is set up, picked, published, raced on air with
+# racecast and its result stored, penalised and published, all through CTC's pages, the Discord
+# stand-in's view and racecast's own desks. Needs a ctc-manager checkout (--ctc-checkout); a missing
+# catalog seed is built first.
+name = "ctc-matchday"
+description = "A CTC matchday through CTC, the Discord stand-in and racecast."
+max_minutes = 110
+
+[event]
+
+[ctc]
+[[ctc.teams]]
+name = "Test Alpha"
+short = "ALF"
+drivers = ["Test_Alpha_1", "Test_Alpha_2", "Test_Alpha_3", "Test_Alpha_4", "Test_Alpha_5", "Test_Alpha_6"]
+
+[[ctc.teams]]
+name = "Test Bravo"
+short = "BRV"
+drivers = ["Test_Bravo_1", "Test_Bravo_2", "Test_Bravo_3", "Test_Bravo_4", "Test_Bravo_5", "Test_Bravo_6"]
+
+[[step]]
+id = "hook_announcements"
+chapter = "Before race day"
+card = { title = "Before race day", subtitle = "The match is set up, picked and published in CTC" }
+caption = "The guild admin makes the webhooks CTC posts through"
+role = "discord:admin"
+do = "webhook"
+args = { channel = "announcements" }
+expect = ["'/api/webhooks/' in result('hook_announcements').url"]
+
+[[step]]
+id = "hook_results"
+at = "after:hook_announcements"
+role = "discord:admin"
+do = "webhook"
+args = { channel = "race-results" }
+expect = ["'/api/webhooks/' in result('hook_results').url"]
+
+[[step]]
+id = "hook_standings"
+at = "after:hook_results"
+role = "discord:admin"
+do = "webhook"
+args = { channel = "standings" }
+expect = ["'/api/webhooks/' in result('hook_standings').url"]
+
+[[step]]
+id = "team_channel"
+at = "after:hook_standings"
+role = "discord:alpha-manager"
+do = "read"
+args = { channel = "team-alpha", last = 5 }
+expect = ["len(result('team_channel').messages) == 0"]
+
+[[step]]
+id = "season"
+at = "after:team_channel"
+role = "ctc_admin"
+do = "season"
+args = { name = "Test-Season 2027", year = 2027, number = 1, lineup_size = 6, lobby_rules = "CTC_2027", tracks = ["Suzuka Circuit", "Autodromo Nazionale Monza"], pool = [{ label = "Gr.3", category = "GR_3" }] }
+caption = "CTC's admin makes the season with its track pool and a frozen Gr.3 car pool"
+
+[[step]]
+id = "alpha"
+at = "after:season"
+role = "ctc_admin"
+do = "team"
+args = { season = "Test-Season 2027", name = "Test Alpha", short = "ALF", drivers = ["Test_Alpha_1", "Test_Alpha_2", "Test_Alpha_3", "Test_Alpha_4", "Test_Alpha_5", "Test_Alpha_6"] }
+expect = ["len(result('alpha').driver_ids) == 6"]
+
+[[step]]
+id = "bravo"
+at = "after:alpha"
+role = "ctc_admin"
+do = "team"
+args = { season = "Test-Season 2027", name = "Test Bravo", short = "BRV", drivers = ["Test_Bravo_1", "Test_Bravo_2", "Test_Bravo_3", "Test_Bravo_4", "Test_Bravo_5", "Test_Bravo_6"] }
+expect = ["len(result('bravo').driver_ids) == 6"]
+
+[[step]]
+id = "match"
+at = "after:bravo"
+role = "ctc_admin"
+do = "match"
+args = { season = "Test-Season 2027", home = "ALF", away = "BRV", legs = 1 }
+expect = ["len(result('match').race_ids) == 1"]
+
+[[step]]
+id = "discord"
+at = "after:match"
+role = "ctc_admin"
+do = "discord"
+args = { season = "Test-Season 2027", webhooks = { announcements = "${hook_announcements.url}", race-results = "${hook_results.url}", standings = "${hook_standings.url}" }, roles = { ALF = "Test-Alpha", BRV = "Test-Bravo" }, picks_channels = { ALF = "team-alpha", BRV = "team-bravo" } }
+
+[[step]]
+id = "register_picks"
+at = "after:discord"
+role = "ctc_admin"
+do = "register"
+args = { command = "picks" }
+
+[[step]]
+id = "register_lineup"
+at = "after:register_picks"
+role = "ctc_admin"
+do = "register"
+args = { command = "lineup" }
+
+[[step]]
+id = "register_stats"
+at = "after:register_lineup"
+role = "ctc_admin"
+do = "register"
+args = { command = "stats" }
+
+[[step]]
+id = "match_channel"
+at = "after:register_stats"
+role = "ctc_admin"
+do = "match_channel"
+args = { match = "${match.match_id}" }
+
+[[step]]
+id = "channel_category"
+at = "after:match_channel"
+role = "api"
+do = "get"
+args = { service = "discord", path = "/api/v10/channels/${match_channel.channel}" }
+expect = ["result('channel_category').parent_id == '900000000000000200'"]
+
+[[step]]
+id = "open_picks"
+at = "after:match_channel"
+role = "ctc_admin"
+do = "open_picks"
+args = { matchday = "${match.matchday_id}" }
+expect = ["result('open_picks').open"]
+caption = "The admin opens pick collection for the matchday"
+
+[[step]]
+id = "picks"
+at = "after:open_picks"
+role = "discord:alpha-manager"
+do = "command"
+args = { channel = "team-alpha", text = "/picks" }
+caption = "The home team's manager opens /picks in the private team channel"
+
+[[step]]
+id = "pick_race"
+at = "after:picks"
+role = "discord:alpha-manager"
+do = "choose"
+args = { select = "ctc-picks:", values = ["2027 | #1 | Test-Season 2027 | REGULAR | Matchday 1 | ALF vs BRV | Leg 1"] }
+
+[[step]]
+id = "pick_enter"
+at = "after:pick_race"
+role = "discord:alpha-manager"
+do = "press"
+args = { button = "Enter picks" }
+
+[[step]]
+id = "pick_track"
+at = "after:pick_enter"
+role = "discord:alpha-manager"
+do = "choose"
+args = { select = "ctc-picks:", values = ["Suzuka Circuit"] }
+caption = "Track, car category and car come from the season's pools"
+
+[[step]]
+id = "pick_category"
+at = "after:pick_track"
+role = "discord:alpha-manager"
+do = "choose"
+args = { select = "ctc-picks:", values = ["Category: Gr.3"] }
+
+[[step]]
+id = "pick_car"
+at = "after:pick_category"
+role = "discord:alpha-manager"
+do = "choose"
+args = { select = "ctc-picks:", values = ["Audi — R8 LMS Evo '19"] }
+
+[[step]]
+id = "pick_rules_open"
+at = "after:pick_car"
+role = "discord:alpha-manager"
+do = "press"
+args = { button = "Open rules form" }
+
+[[step]]
+id = "pick_rules"
+at = "after:pick_rules_open"
+role = "discord:alpha-manager"
+do = "modal"
+args = { fields = { "Laps, positive integer" = "8", "Tyre wear" = "2", "Fuel consumption" = "2", "Refuelling speed" = "3" } }
+caption = "The race values go in through Discord's dialogs"
+
+[[step]]
+id = "pick_strategy_open"
+at = "after:pick_rules"
+role = "discord:alpha-manager"
+do = "press"
+args = { button = "Open race strategy form" }
+
+[[step]]
+id = "pick_strategy"
+at = "after:pick_strategy_open"
+role = "discord:alpha-manager"
+do = "modal"
+args = { fields = { "Initial fuel" = "DEFAULT", "Required pit stops" = "1", "Available dry tyres" = ["RS", "RM"] } }
+
+[[step]]
+id = "pick_mandatory_open"
+at = "after:pick_strategy"
+role = "discord:alpha-manager"
+do = "press"
+args = { button = "Open mandatory form" }
+
+[[step]]
+id = "pick_mandatory"
+at = "after:pick_mandatory_open"
+role = "discord:alpha-manager"
+do = "modal"
+args = { fields = { "Mandatory dry tyres" = ["RM"] } }
+
+[[step]]
+id = "pick_time_open"
+at = "after:pick_mandatory"
+role = "discord:alpha-manager"
+do = "press"
+args = { button = "Open time form" }
+
+[[step]]
+id = "pick_time"
+at = "after:pick_time_open"
+role = "discord:alpha-manager"
+do = "modal"
+args = { fields = { "Time progression" = "1", "Time of day (unverified; enter manually)" = "14:00", "Start type" = "GRID_FALSE_START", "Race slipstream" = "REAL" } }
+
+[[step]]
+id = "pick_weather_mode"
+at = "after:pick_time"
+role = "discord:alpha-manager"
+do = "choose"
+args = { select = "ctc-picks:", values = ["PRESET"] }
+
+[[step]]
+id = "pick_weather"
+at = "after:pick_weather_mode"
+role = "discord:alpha-manager"
+do = "choose"
+args = { select = "ctc-picks:", values = ["S02"] }
+
+[[step]]
+id = "pick_confirm"
+at = "after:pick_weather"
+role = "discord:alpha-manager"
+do = "press"
+args = { button = "Confirm submission" }
+caption = "The manager reviews every value and confirms the pick"
+
+[[step]]
+id = "pick_saved"
+at = "after:pick_confirm"
+role = "discord:alpha-manager"
+do = "wait"
+args = { channel = "team-alpha", contains = "Saved revision 1", ephemeral = true }
+
+[[step]]
+id = "approve_pick"
+at = "after:pick_saved"
+role = "ctc_admin"
+do = "approve_pick"
+args = { race = "${match.race_id}", reason = "Approved for the simulated matchday." }
+expect = ["result('approve_pick').approved == 1"]
+caption = "The admin approves the pick on the picks review page"
+
+[[step]]
+id = "publish"
+at = "after:approve_pick"
+role = "ctc_admin"
+do = "publish"
+args = { match = "${match.match_id}", outputs = ["settings", "lobby settings"] }
+caption = "The admin publishes the approved settings and lobby settings"
+
+[[step]]
+id = "explore_hold"
+at = "after:publish"
+role = "director"
+do = "hold"
+args = { seconds = 1500 }

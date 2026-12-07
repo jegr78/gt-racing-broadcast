@@ -206,6 +206,16 @@ def t_the_teams_table_is_checked_at_load():
             assert needle in str(exc), (needle, str(exc))
 
 
+def t_the_matchday_scenario_loads_and_every_party_step_is_chained():
+    path = os.path.join(os.path.dirname(ctc.__file__), "ctc", "matchday.toml")
+    loaded = scenario.load(path, roles.default_registry())
+    assert loaded.max_minutes == 110, loaded.max_minutes
+    unchained = [s.id for s in loaded.steps[1:] if s.at.kind != "after"]
+    assert not unchained, f"every step waits for the one before it: {unchained}"
+    chapters = [s.chapter for s in loaded.steps if s.chapter]
+    assert chapters[0] == "Before race day", chapters
+
+
 def t_the_checkout_comes_from_the_flag_or_env_only():
     with tempfile.TemporaryDirectory() as d:
         path = os.path.join(d, "s.toml")
