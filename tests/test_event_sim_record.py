@@ -192,6 +192,13 @@ def t_the_pointer_never_takes_a_click_and_stays_in_the_top_frame():
     assert "window.top !== window" in record.POINTER_SCRIPT, "frames draw no second pointer"
 
 
+def t_the_stills_hide_the_pointer_the_record_script_draws():
+    names = re.findall(r"#[\w-]+|\.[\w-]+(?=,|\{)", roles.builtin.HIDE_POINTER)
+    assert len(names) == 2, f"the pointer and its click ring: {names}"
+    for name in names:
+        assert name.lstrip("#.") in record.POINTER_SCRIPT, f"{name} is no element of the record pointer"
+
+
 def t_a_record_click_moves_the_pointer_to_the_control_first():
     rec = record.Recorder(_tmp())
     role, page, _ = _role(party.ViewerRole, recorder=rec)

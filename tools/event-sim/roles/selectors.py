@@ -81,7 +81,7 @@ COMMENTATOR = {
 }
 
 VIEWER = {"rows": "#timing tbody tr", "session": "#session", "state": "#state",
-             "fastest": "#fastest"}
+             "fastest": "#fastest", "class_filter": "#class-filter"}
 
 DRIVER = {"entry": "#entry", "entry_option": '#entry option[value="{entry}"]', "segment": "#segment",
           "segments": '#segment option:not([value=""])',
@@ -112,6 +112,13 @@ DESK = {
     "restart_stint": "Restart stint",
     "retire_entry": "Entry to retire",
     "retire": "Retire (DNF)",
+    "undo_retire": "Undo DNF",
+    "name_entry": "Entry whose driver name to change",
+    "name_driver": "Driver whose name to change",
+    "name_text": "Shown driver name",
+    "set_name": "Set name",
+    "show_compound": "Show compound",
+    "show_fuel": "Show fuel",
     "dc_entry": "Car that disconnected",
     "dc_when": "When the car disconnected",
     "dc": "Record DC",

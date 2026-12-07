@@ -22,6 +22,8 @@ LOOPBACK = ("127.0.0.1", "localhost")
 _LOCATION = re.compile(r"\((\w+://[^)\s]+)\)$")
 
 PAGE_TIMEOUT_MS = 15000
+WAIT_MAX_S = 120
+WAIT_POLL_MS = 200
 # Pixels of the element that its scrolling ancestors or the window cut off.
 CLIPPED_SCRIPT = """el => {
   const r = el.getBoundingClientRect();
@@ -36,6 +38,7 @@ CLIPPED_SCRIPT = """el => {
 }"""
 SHOT_GROW_TRIES = 4
 HIDE_GO_PILL = ".ddgo.min{visibility:hidden!important}"   # the desk's minimised GO countdowns float over every area
+HIDE_POINTER = "#__simPointer,.__simClick{visibility:hidden!important}"   # a record run's pointer belongs in the film only
 LOAD_FAILED = "Failed to load resource"
 CONNECTION = "net::ERR_CONNECTION_"
 BLOCKED = "net::ERR_FAILED"          # what the page logs for a request the guard aborted
@@ -354,7 +357,8 @@ class PageRole(Role):
     """A page in its own browser context: `open` (service, path, optional `as` for a
     console token, `wait_for` a selector, `viewport` [width, height] and `mobile` (a phone's
     touch browser, without a desktop scrollbar) on the first open),
-    `close` (ends the page and its recording until the next `open`). A script error on the page is a hard finding
+    `close` (ends the page and its recording until the next `open`), `wait` (selector, seconds,
+    fresh). A script error on the page is a hard finding
     when the role closes, a failed resource load a soft one. Without Playwright, `open`
     is skipped. A screenshot blacks out the invite and timing links of any page."""
     kind = "page"
@@ -506,6 +510,29 @@ class PageRole(Role):
                     raise StepError(f"{args['wait_for']} not visible: {redact(exc)}") from None
         return {"url": redact(self.pg.url), "title": self.pg.title()}
 
+    def act_wait(self, args):
+        """Wait until `selector` shows, up to `seconds` (default 30); with `fresh`, first until
+        it does not, so a state the page cycles on its clock is caught at its start."""
+        selector, seconds, fresh = args.get("selector"), args.get("seconds", 30), args.get("fresh", False)
+        if not isinstance(selector, str) or not selector:
+            raise StepError("wait needs args.selector")
+        if type(seconds) not in (int, float) or not 0 < seconds <= WAIT_MAX_S:
+            raise StepError(f"wait: seconds is a number above 0 and up to {WAIT_MAX_S}, not {seconds!r}")
+        if type(fresh) is not bool:
+            raise StepError(f"wait: fresh is true or false, not {fresh!r}")
+        if self.pg is None:
+            if self.ctx.browser() is None:
+                raise Unavailable(f"a page needs a browser: {self.ctx.browser_problem()}")
+            raise StepError("wait: the page is not open")
+        begin = self.clock()
+        with self.timed("wait", f"wait for {selector}", budget=None):
+            for want in ((False, True) if fresh else (True,)):
+                while self.pg.locator(selector).first.is_visible() != want:
+                    if self.clock() - begin >= seconds:
+                        raise StepError(f"wait: {selector} {'not shown' if want else 'still shown'} within {seconds:g}s")
+                    self.pg.wait_for_timeout(WAIT_POLL_MS)
+        return {"waited_s": round(self.clock() - begin, 1)}
+
     def act_close(self, args):
         """The page closes, which ends its recording; a later `open` starts both anew. Its
         script errors so far are still reported when the role closes."""
@@ -624,7 +651,7 @@ class PageRole(Role):
     def _screenshot(self, element, path, mask, timeout):
         """The page or its `element` into `path`; a record run notes an element shot's window."""
         if not element:
-            self.pg.screenshot(path=path, mask=mask, timeout=timeout)
+            self.pg.screenshot(path=path, mask=mask, timeout=timeout, style=HIDE_POINTER)
             return
         target = self.pg.locator(element).first
         rec = getattr(self.ctx, "recorder", None)
@@ -632,7 +659,7 @@ class PageRole(Role):
             size = dict(self.pg.viewport_size or {})
             grown = bool(size) and self._grow_for(target, size)
             try:
-                style = None if element.startswith(".ddgo") else HIDE_GO_PILL
+                style = HIDE_POINTER if element.startswith(".ddgo") else HIDE_POINTER + HIDE_GO_PILL
                 target.screenshot(path=path, mask=mask, timeout=timeout, style=style)
             finally:
                 if grown:
