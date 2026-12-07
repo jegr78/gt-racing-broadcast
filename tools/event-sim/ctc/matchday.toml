@@ -525,8 +525,19 @@ expect = ["result('league').timing_page"]
 caption = "The producer loads the CTC match once and puts its widgets on the public live timing page"
 
 [[step]]
-id = "quali_mode"
+id = "on_air"
 at = "after:league"
+role = "director"
+do = "scene"
+args = { scene = "Program" }
+expect = ["obs.scene == 'Program'"]
+timeout = "30s"
+caption = "PROGRAM puts the commentator's capture with racecast's HUD on air"
+focus = ["program", "director"]
+
+[[step]]
+id = "quali_mode"
+at = "after:on_air"
 role = "director"
 do = "mode"
 args = { mode = "qualifying" }
