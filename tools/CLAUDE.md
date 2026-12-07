@@ -512,13 +512,17 @@ One command plays a whole CTC matchday against the local CTC simulation instance
 Discord stand-in, and with `--record` films it:
 
 ```bash
-~/.venvs/racecast-e2e/bin/python tools/ctc-matchday.py --ctc-checkout ../ctc-manager [--record DIR] [--out DIR]
+~/.venvs/racecast-e2e/bin/python tools/ctc-matchday.py --ctc-checkout ../ctc-manager [--record DIR] [--obs sim|real] [--out DIR]
 ```
 
 It refuses a directory without `sim/ctc-sim.sh` (exit 2), runs `event_sim.py --scenario
 tools/event-sim/ctc/matchday.toml --no-skips` with that checkout and returns its exit code. With
 `--record` a passing run then goes through `build-event-video.py DIR`, and the film lands under
 `runtime/event-video/`. The report goes to `--out`, by default `runtime/ctc-matchday/`.
+On the stage CTC's admin pages and each Discord view stand only around the captions of their
+own steps, the racecast pages throughout. `--obs real` (passed to `event_sim.py`) lets the Mac's
+OBS record the program view, the broadcast with CTC's graphic on air; without it the film has
+no program view.
 
 Prerequisites: a ctc-manager checkout with Docker, the catalog seed (`ctc-sim.sh seed-catalog`
 once, or the prelude builds it on the first run), Playwright with Chromium in the Python that
