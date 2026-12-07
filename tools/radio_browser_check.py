@@ -32,8 +32,8 @@ def check(browser,outdir,shots=None):
             a=first.locator('#driver-radio');b=second.locator('#driver-radio')
             a.locator('[data-preset=fuel]').wait_for(state='visible')
             a.locator('[data-preset=fuel]').click();b.locator('[data-preset=fuel]').click()
-            first.wait_for_function("document.getElementById('driver-radio').shadowRoot.getElementById('latest').textContent.includes('Fuel')")
-            second.wait_for_function("document.getElementById('driver-radio').shadowRoot.getElementById('latest').textContent.includes('Fuel')")
+            first.wait_for_function("() => document.getElementById('driver-radio').shadowRoot.getElementById('latest').textContent.includes('Fuel')")
+            second.wait_for_function("() => document.getElementById('driver-radio').shadowRoot.getElementById('latest').textContent.includes('Fuel')")
             assert len(f.f.service.history()['messages'])==1,'views multiplied shared radio requests'
             f.enricher.step('audio')
             a.locator('#race-mode').select_option('laps');a.locator('#race-length').fill('37')
@@ -47,7 +47,7 @@ def check(browser,outdir,shots=None):
                 return response;
             };""")
             a.locator('#setup-form button').click()
-            first.wait_for_function("typeof window.__releaseRadioSave==='function'")
+            first.wait_for_function("() => typeof window.__releaseRadioSave==='function'")
             a.locator('#race-length').fill('38')
             first.evaluate('window.__releaseRadioSave();window.fetch=window.__realRadioFetch')
             first.wait_for_timeout(1100)
@@ -80,7 +80,7 @@ def check(browser,outdir,shots=None):
             a.locator('#reload').wait_for(state='visible')
             assert 'changed' in a.locator('#problem').inner_text()
             a.locator('#reload').click()
-            first.wait_for_function("document.getElementById('driver-radio').shadowRoot.getElementById('race-length').value==='24'")
+            first.wait_for_function("() => document.getElementById('driver-radio').shadowRoot.getElementById('race-length').value==='24'")
             b.locator('#service-compound').select_option('RM');b.locator('#service-form button').click()
             first.wait_for_timeout(1200)
             assert f.f.session.read(f.f.service.refresh()['binding'])['service']['compound']=='RM'
@@ -93,7 +93,7 @@ def check(browser,outdir,shots=None):
             # Provider text is rendered as text, including a hostile-looking transcript.
             f.f.at+=3
             f.f.service.question('<img src=x onerror=window.__injected=true> fuel?',f.f.service.refresh()['binding'])
-            first.wait_for_function("document.getElementById('driver-radio').shadowRoot.getElementById('question').textContent.includes('<img')")
+            first.wait_for_function("() => document.getElementById('driver-radio').shadowRoot.getElementById('question').textContent.includes('<img')")
             assert first.evaluate('window.__injected===undefined')
             # Keep hostile transcript checks out of operator wiki screenshots.
             f.f.snap['context_revision']+=1;f.f.snap['revision']+=1;f.f.poll()
@@ -101,7 +101,7 @@ def check(browser,outdir,shots=None):
             f.f.session.update(binding,dict(binding=binding,expected=declared['revision'],setup={'laps':24,'starting_compound':'RM','fuel_reserve_l':2}))
             f.f.poll();f.native.step();f.f.service.request('pace',binding);f.f.service.request('tyres',binding)
             f.f.service.question('Will the fuel last at this pace?',binding);f.enricher.step('audio')
-            first.wait_for_function("document.getElementById('driver-radio').shadowRoot.getElementById('question').textContent.includes('Will the fuel')")
+            first.wait_for_function("() => document.getElementById('driver-radio').shadowRoot.getElementById('question').textContent.includes('Will the fuel')")
             a.locator('summary').filter(has_text='Measurement evidence').click()
             # Two labelled sections: engineer answers stay in the AI Race Engineer section.
             assert a.locator('#engineer-section h3').first.inner_text()=='AI Race Engineer'
@@ -141,15 +141,15 @@ def check(browser,outdir,shots=None):
             landing.get_by_text('Director Panel',exact=True).wait_for()
             shot(landing,'driver-radio-director-console',wiki='console-landing.png')
             cc=context.new_page();cc.goto(f.cc_url)
-            cc.wait_for_function("document.body.classList.contains('tpl-pov')")
+            cc.wait_for_function("() => document.body.classList.contains('tpl-pov')")
             cc.evaluate("showView('telemetry')")
             cc.locator('#driver-radio-admin').locator('#ai-engineer-enabled').wait_for(state='visible')
-            cc.wait_for_function("document.getElementById('ver-note').textContent==='dev build'")
+            cc.wait_for_function("() => document.getElementById('ver-note').textContent==='dev build'")
             assert cc.locator('#driver-radio-admin').locator('#voice-enabled').is_checked()
             cc.locator('#driver-radio-admin').scroll_into_view_if_needed()
             shot(cc,'driver-radio-control-center',wiki='cc-telemetry.png')
             f.f.service.question('Fuel range?',f.f.service.refresh()['binding'])
-            first.wait_for_function("document.getElementById('driver-radio').shadowRoot.getElementById('question').textContent.includes('Fuel range?')")
+            first.wait_for_function("() => document.getElementById('driver-radio').shadowRoot.getElementById('question').textContent.includes('Fuel range?')")
             # Hold an already-authorized poll while a later request observes revocation.
             first.evaluate("""window.__realRadioFetch=window.fetch;window.__radioReplies=0;
                 window.fetch=async(...args)=>{
@@ -160,11 +160,11 @@ def check(browser,outdir,shots=None):
                     }
                     return response;
                 };""")
-            first.wait_for_function("window.__radioReplies===4&&typeof window.__releaseRadioPoll==='function'")
+            first.wait_for_function("() => window.__radioReplies===4&&typeof window.__releaseRadioPoll==='function'")
             switch(f,coach=True)  # The producer switches the AI Race Engineer off.
             a.locator('[data-preset=fuel]').click()
             # Only the AI Race Engineer section switches off; the AI Coach section stays.
-            first.wait_for_function("document.getElementById('driver-radio').shadowRoot.getElementById('engineer-body').hidden")
+            first.wait_for_function("() => document.getElementById('driver-radio').shadowRoot.getElementById('engineer-body').hidden")
             first.evaluate('window.__releaseRadioPoll();window.fetch=window.__realRadioFetch')
             first.wait_for_timeout(200)
             assert first.evaluate("document.getElementById('driver-radio').shadowRoot.getElementById('engineer-body').hidden"),'late authorized poll revived a revoked section'

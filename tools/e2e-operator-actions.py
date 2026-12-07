@@ -77,12 +77,14 @@ def main():
                         try:
                             with page.expect_response(lambda response:'/api/op/' in response.url and not response.url.endswith('/telemetry-replay-status')) as response:
                                 if with_replay_probe:
-                                    page.wait_for_function('!tmReplayBusy')
+                                    page.wait_for_function('() => !tmReplayBusy')
                                     page.evaluate('tmReplayPoll()')
-                                    page.wait_for_function('!tmReplayBusy')
+                                    page.wait_for_function('() => !tmReplayBusy')
                                 (page.locator(selector) if isinstance(selector,str) else selector).click()
                         except PlaywrightTimeout as exc:
-                            raise AssertionError(('no /api/op response',selector,page.evaluate('alerts'),traffic[seen:][-20:])) from exc
+                            raise AssertionError(('no /api/op response',selector,page.evaluate('alerts'),
+                                [t for t in traffic[seen:] if t[0]=='failed' or '/api/op/' in (t[2] if t[0]=='sent' else t[1])],
+                                traffic[seen:][-10:])) from exc
                         result=response.value.json();assert result['ok'],result
                         page.wait_for_function("id=>jobId===id && !document.getElementById('jobchip').hidden && document.getElementById('jobchip').textContent==='done'",arg=result['job_id'])
                         # Replay status polls are read-only background work, not operator submissions.

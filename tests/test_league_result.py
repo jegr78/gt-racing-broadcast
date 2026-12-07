@@ -452,7 +452,7 @@ def t_the_exporter_with_the_real_race_service_and_recording():
         second = sim.calls(call="result")[-1]["body"]
         assert [r["entry"] for r in second["entries"]] == ["B", "A"], "the correction moved B ahead"
         assert [e["kind"] for e in second["events"]] == ["correction"], second["events"]
-        svc._recorder()._writer.flush()
+        assert svc._recorder()._writer.flush(60.0), "the recording writer finished its queue"
         kept = race_recording.stored_results(svc._recorder()._store.path)
         assert kept[-1]["body"] == second and kept[-1]["race"] == "leg-1"
 
