@@ -1041,9 +1041,11 @@ then say "quota nearly used: viewers stay on Funnel". Only the next UTC day lift
   still lowers the cover and clears the banner this desk raised. While the saved crash
   waits for the track's line, RED FLAG raises cover and banner but does not hold the race
   and says so; press it again once the line is back.
-- **Restart lobby laps** (endurance): the host gives the restart lobby the laps still left
-  plus lap 1 to the box, so the race keeps its total. Race Control types that count, as the
-  host set it in GT7, under **Stint laps** before **Restart released**.
+- **Restart lobby laps** (endurance): the stoppage costs time, so the host sizes the restart
+  lobby to the stint's time left: the lobby's planned laps minus the laps driven and minus
+  the laps the stoppage cost, the slower in-lap included. Race Control types that count, as
+  the host set it in GT7, under **Stint laps** before **Restart released**. racecast takes
+  any count from 1 to 999.
   - **Staggered release** (`keep`): Race Control releases each car from
     the restart lobby's box its frozen gap after the leader. Every car starts from
     the leader's frozen distance (an estimated leader's too), a car laps down that many whole laps behind it, so
