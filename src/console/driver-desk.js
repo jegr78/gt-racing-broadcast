@@ -38,6 +38,7 @@
     ".dd td.num{font-family:var(--mono,ui-monospace,monospace);text-align:right;white-space:nowrap}",
     ".dd .tbl{overflow-x:auto}",
     ".dd .race th,.dd .race td{padding:4px}.dd .pills{display:flex;flex-wrap:wrap;gap:3px}",
+    ".dd td.sets{padding-left:14px}.dd td.sets .pills{align-items:center;gap:6px}",
     ".dd .pill{display:inline-block;white-space:nowrap;border-radius:9px;padding:1px 7px;font-size:11px;border:1px solid var(--edge,#2a2f37)}",
     ".dd .pill.ok{border-color:#3ecf6e;color:#3ecf6e}",
     ".dd .pill.bad{border-color:#ff4d5e;color:#ff4d5e}",
@@ -1497,8 +1498,8 @@
     var tyreSets = Object.create(null);   // entry -> {sets, text, pending} of the race
     function setsCell(s) {
       var open = s && s.pending.length;
-      return el("td", {cls: "nowrap", title: SETS_HINT}, [el("span", {text: s ? s.text : ""}),
-        open ? el("span", {cls: "pill amb", text: "?", title: "A set waits for Race Control in Tyres"}) : null]);
+      return el("td", {cls: "sets", title: SETS_HINT}, [el("div", {cls: "pills"}, [el("span", {cls: "mono nowrap", text: s ? s.text : ""}),
+        open ? el("span", {cls: "pill amb", text: "?", title: "A set waits for Race Control in Tyres"}) : null])]);
     }
     // Each set still open: a pit stop waits for "tyres changed" or "no change", another set for its compound.
     function pendingControls(entry, s, sel) {
@@ -1510,7 +1511,7 @@
               "Tyre change counted: " + entry);
         });
         changed.disabled = !sel.value;
-        return el("span", {cls: "pills"}, [el("span", {cls: "pill amb", text: "Pit stop: tyres?"}), changed,
+        return el("span", {cls: "pills", style: "align-items: center"}, [el("span", {cls: "pill amb", text: "Pit stop: tyres?"}), changed,
           button("No change", "", "tyre_kept\u0000" + entry + p.index, function () {
             act("/drivers/race/tyre-stop", {entry: entry, index: p.index, change: false}, "No tyre change: " + entry);
           })]);
@@ -1523,7 +1524,7 @@
         act("/drivers/race/compound", {entry: entry, code: sel.value || null}, "Compound set");
       });
       var by = el("td", {cls: "muted"});
-      var sets = el("td");
+      var sets = el("td", {cls: "sets"});
       var tr = el("tr", {}, [el("td", {text: entry}), el("td", {}, [sel]), sets, by]);
       return tyreRows[entry] = {tr: tr, sel: sel, by: by, sets: sets, key: null};
     }
@@ -1536,7 +1537,8 @@
         var s = tyreSets[e], key = JSON.stringify(s || null) + t.sel.value;
         if (key !== t.key && !t.sets.contains(document.activeElement)) {   // keep a focused button
           t.key = key;
-          t.sets.replaceChildren.apply(t.sets, [el("span", {text: s ? s.text : ""})].concat(pendingControls(e, s, t.sel)));
+          t.sets.replaceChildren(el("div", {cls: "pills"}, [el("span", {cls: "mono nowrap", text: s ? s.text : ""})]
+            .concat(pendingControls(e, s, t.sel))));
         }
         return t.tr;
       });
