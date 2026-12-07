@@ -1245,6 +1245,63 @@ def t_the_stage_page_seeks_a_real_video_and_reports_a_broken_one():
             browser.close()
 
 
+
+def t_a_recording_that_loads_late_still_loads():
+    sync_playwright = _playwright()
+    if sync_playwright is None or not _has_ffmpeg():
+        return
+    p = fp.Plan(_one_view_timeline(), available={0})
+    state = _at(p, 1.0)
+    with _served_video() as url, sync_playwright() as pw:
+        browser = pw.chromium.launch()
+        try:
+            page = browser.new_page(viewport={"width": fp.CANVAS[0], "height": fp.CANVAS[1]})
+            page.clock.install()
+            held = []
+            page.route("**/media/0.webm", lambda route: held.append(route))
+            page.goto(url + "/stage/stage.html")
+            page.evaluate("cfg => { window.setupDone = setup(cfg); }", p.stage_config({0: url + "/media/0.webm"}))
+            page.wait_for_function("() => document.querySelector('.view video') !== null")
+            page.clock.run_for(10 * 60 * 1000)
+            page.unroute("**/media/0.webm")
+            for route in held:
+                route.fallback()
+            page.evaluate("() => window.setupDone")
+            done = page.evaluate("s => setFrame(s)", state)
+            assert done["ok"], f"a recording that loads after any fixed wait is a loaded recording: {done}"
+        finally:
+            browser.close()
+
+
+def t_a_seek_that_lands_late_still_lands():
+    sync_playwright = _playwright()
+    if sync_playwright is None or not _has_ffmpeg():
+        return
+    p = fp.Plan(_one_view_timeline(), available={0})
+    state = _at(p, 1.0)
+    with _served_video() as url, sync_playwright() as pw:
+        browser = pw.chromium.launch()
+        try:
+            page = browser.new_page(viewport={"width": fp.CANVAS[0], "height": fp.CANVAS[1]})
+            page.clock.install()
+            page.goto(url + "/stage/stage.html")
+            page.evaluate("cfg => setup(cfg)", p.stage_config({0: url + "/media/0.webm"}))
+            page.evaluate("""() => {
+                const time = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, 'currentTime');
+                window.heldSeeks = [];
+                Object.defineProperty(HTMLMediaElement.prototype, 'currentTime', {configurable: true,
+                    get() { return time.get.call(this); },
+                    set(t) { window.heldSeeks.push(() => time.set.call(this, t)); }});
+            }""")
+            page.evaluate("s => { window.frameDone = setFrame(s); }", state)
+            assert page.evaluate("() => window.heldSeeks.length") == 1, "the frame seeks its video"
+            page.clock.run_for(10 * 60 * 1000)
+            page.evaluate("() => window.heldSeeks.forEach(go => go())")
+            done = page.evaluate("() => window.frameDone")
+            assert done["ok"], f"a seek that lands after any fixed wait has landed: {done}"
+        finally:
+            browser.close()
+
 # render
 
 

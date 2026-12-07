@@ -63,16 +63,12 @@ html,body{background:#05080c;overflow:hidden}
 const views = {};
 const box = (el, r) => { el.style.left = r[0] + 'px'; el.style.top = r[1] + 'px'; el.style.width = r[2] + 'px'; el.style.height = r[3] + 'px'; };
 
-const READY_MS = 20000;
-const SEEK_MS = 10000;
-
-/* Resolves true once the video knows its duration, false on an error or a timeout. */
+/* Resolves true once the video knows its duration, false on an error. */
 function ready(v) {
   return new Promise(res => {
     if (v.readyState >= 1) return res(true);
-    const t = setTimeout(() => res(false), READY_MS);
-    v.addEventListener('loadedmetadata', () => { clearTimeout(t); res(true); }, {once: true});
-    v.addEventListener('error', () => { clearTimeout(t); res(false); }, {once: true});
+    v.addEventListener('loadedmetadata', () => res(true), {once: true});
+    v.addEventListener('error', () => res(false), {once: true});
   });
 }
 
@@ -128,13 +124,13 @@ async function setup(cfg) {
   await document.fonts.ready;
 }
 
-/* Resolves true once the video shows time t, false when the seek does not land. */
+/* Resolves true once the video shows time t, false on an error. */
 function seek(video, t) {
   if (Number.isFinite(video.duration)) t = Math.min(t, Math.max(0, video.duration - 0.001));
   if (Math.abs(video.currentTime - t) < 0.0005 && video.readyState >= 2) return Promise.resolve(true);
   return new Promise(res => {
-    const done = setTimeout(() => res(false), SEEK_MS);
-    video.addEventListener('seeked', () => { clearTimeout(done); res(true); }, {once: true});
+    video.addEventListener('seeked', () => res(true), {once: true});
+    video.addEventListener('error', () => res(false), {once: true});
     video.currentTime = t;
   });
 }
