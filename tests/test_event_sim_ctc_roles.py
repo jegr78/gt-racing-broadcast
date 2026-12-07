@@ -4,6 +4,7 @@ the stand-in's test ids, its load checks, and the stand-in selectors against the
 checkout's view when RACECAST_SIM_CTC_CHECKOUT names one.
 Run: python3 tests/test_event_sim_ctc_roles.py"""
 import contextlib
+import datetime
 import io
 import json
 import os
@@ -33,9 +34,12 @@ class Page(fake.Page):
 
     def __init__(self, clock):
         super().__init__(clock)
-        self.rows, self.read_args = [], []
+        self.rows, self.read_args, self.settled, self.settle_args = [], [], True, []
 
     def evaluate(self, script, arg=None):
+        if script == discord_view.SETTLED_SCRIPT:
+            self.settle_args.append(arg)
+            return self.settled
         if script == discord_view.READ_SCRIPT:
             self.read_args.append(arg)
             return self.rows(self) if callable(self.rows) else self.rows
@@ -101,6 +105,20 @@ def t_a_command_types_its_text_and_options_and_returns_the_reply():
     assert out == {"reply": "deferred"}, out
 
 
+def t_a_deferred_reply_waits_until_the_view_shows_the_answer():
+    role, page, _ = make()
+    page.add(SEL["button"].format(label="Review lineup"),
+             on_click=lambda: page.respond(INTERACT, 200, {"type": "deferred"}))
+    page.settled = False
+    page.after(2.0, lambda: setattr(page, "settled", True))
+    begin = page.clock.t
+    assert role.do("press", {"button": "Review lineup"}) == {"reply": "deferred"}
+    assert page.clock.t - begin >= 2.0, "the next step must not act on the components the answer replaces"
+    assert page.settle_args[-1] == {"message": SEL["message"], "title": SEL["channel_title"], "placeholder": discord_view.THINKING}, page.settle_args
+    page.settled = False
+    raises(lambda: role.do("press", {"button": "Review lineup"}), "the answer")
+
+
 def t_a_failed_interaction_fails_the_step():
     role, page, _ = make()
     box = page.add(SEL["command_input"])
@@ -127,6 +145,29 @@ def t_press_choose_and_modal_act_on_the_latest_message_and_the_dialog():
     assert role.do("modal", {"fields": {"Time": "20:30"}}) == {"reply": "private"}
     assert field.value == "20:30"
     raises(lambda: role.do("modal", {"fields": {"Missing": "x"}}), "Missing")
+
+
+def t_a_modal_list_selects_every_option_of_a_multi_select():
+    role, page, _ = make()
+    page.add(SEL["modal"])
+    page.add(SEL["modal_label"].format(label="Available dry tyres"), attrs={"for": "field-available"})
+    tyres = page.add(SEL["modal_field"].format(id="field-available"), options=["RS", "RM", "RH"],
+                     attrs={"data-field-type": "select"})
+    page.add(SEL["modal_submit"], on_click=lambda: page.respond(INTERACT, 200, {"type": "private"}))
+    assert role.do("modal", {"fields": {"Available dry tyres": ["RS", "RM"]}}) == {"reply": "private"}
+    assert tyres.value == ["RS", "RM"], tyres.value
+    raises(lambda: role.do("modal", {"fields": {"Available dry tyres": ["RS", 2]}}), "Available dry tyres")
+
+
+def t_a_modal_select_takes_option_labels_like_choose():
+    role, page, _ = make()
+    page.add(SEL["modal"])
+    page.add(SEL["modal_label"].format(label="Involved drivers"), attrs={"for": "field-drivers"})
+    drivers = page.add(SEL["modal_field"].format(id="field-drivers"), attrs={"data-field-type": "select"},
+                       options=[("6f1c", "Test_Alpha_3 · ALF"), ("8a2d", "Test_Bravo_2 · BRV")])
+    page.add(SEL["modal_submit"], on_click=lambda: page.respond(INTERACT, 200, {"type": "private"}))
+    role.do("modal", {"fields": {"Involved drivers": ["Test_Alpha_3 · ALF", "Test_Bravo_2 · BRV"]}})
+    assert drivers.value == ["6f1c", "8a2d"], drivers.value
 
 
 def t_read_returns_embeds_and_marks_ephemeral_replies():
@@ -260,8 +301,9 @@ CSEL = ctc_selectors.CTC
 GUILD = {"id": "900000000000000001", "application_id": "900000000000000099",
          "channels": {"Matches": "900000000000000200", "announcements": "900000000000000201",
                       "race-results": "900000000000000202", "standings": "900000000000000203",
-                      "team-alpha": "900000000000000206"},
-         "roles": {"Test-Alpha": "900000000000000013", "Test-Bravo": "900000000000000014"}}
+                      "team-alpha": "900000000000000206", "stewards": "900000000000000204"},
+         "roles": {"Test-Alpha": "900000000000000013", "Test-Bravo": "900000000000000014",
+                   "Stewards": "900000000000000012", "Admin": "900000000000000011"}}
 SEASON = "11111111-1111-1111-1111-111111111111"
 PHASE = "22222222-2222-2222-2222-222222222222"
 MATCHDAY = "33333333-3333-3333-3333-333333333333"
@@ -275,7 +317,7 @@ class AdminPage(Page):
 
     def __init__(self, clock):
         super().__init__(clock)
-        self.links, self.fills, self.navigations = [], [], []
+        self.links, self.fills, self.navigations, self.result_rows = [], [], [], []
 
     @contextlib.contextmanager
     def expect_navigation(self, timeout=None):
@@ -285,6 +327,11 @@ class AdminPage(Page):
     def evaluate(self, script, arg=None):
         if script == ctc_admin.LINKS_SCRIPT:
             return self.links
+        if script == ctc_admin.RESULT_ROWS_SCRIPT:
+            return self.result_rows
+        if script == ctc_admin.LOCAL_TIME_SCRIPT:
+            self.local_minutes = arg
+            return "2027-03-06T21:05"
         return super().evaluate(script, arg)
 
 
@@ -413,6 +460,27 @@ def t_season_and_team_read_their_ids_and_the_team_joins_the_season_with_its_driv
     raises(lambda: role.do("team", {"season": "Nope", "name": "X", "short": "X", "drivers": []}), "Nope")
 
 
+def t_a_season_adds_its_tracks_and_freezes_its_category_pool():
+    role, page, _ = admin()
+    for key in ("season_name", "season_year", "season_number", "lineup_size", "save", "add_tracks",
+                "pool_mode", "save_pool_mode", "pool_label", "pool_category", "save_pool_entry", "freeze_pool"):
+        page.add(CSEL[key], options=["CATEGORY_POOL", "GR_3"])
+    page.add(CSEL["season_link"].format(label="2027 | #1 | S"), attrs={"href": "/admin/seasons/" + SEASON})
+    boxes = {n: page.add(CSEL["track_box"].format(name=n)) for n in ("Suzuka Circuit", "Monza")}
+    page.add(CSEL["flash_success"], text="Pool frozen.")
+    out = role.do("season", {"name": "S", "year": 2027, "tracks": ["Suzuka Circuit", "Monza"],
+                             "pool": [{"label": "Gr.3", "category": "GR_3"}]})
+    assert out == {"season_id": SEASON}, out
+    assert all(b.checked for b in boxes.values()), "every named track is ticked"
+    assert page.els[CSEL["pool_mode"]].value == "CATEGORY_POOL"
+    assert (page.els[CSEL["pool_label"]].value, page.els[CSEL["pool_category"]].value) == ("Gr.3", "GR_3")
+    order = [c[0] for c in page.clicks if isinstance(c, tuple)]
+    assert order.index(CSEL["freeze_pool"]) > order.index(CSEL["save_pool_entry"]), order
+    page.add(CSEL["season_link"].format(label="2027 | #1 | T"), attrs={"href": "/admin/seasons/" + SEASON})
+    raises(lambda: role.do("season", {"name": "T", "year": 2027, "tracks": ["Nowhere"]}), "Nowhere")
+    raises(lambda: role.do("season", {"name": "U", "year": 2027, "pool": [{"label": "X"}]}), "category")
+
+
 def t_match_makes_its_phase_matchday_and_match_and_reads_its_legs():
     role, page, _ = admin()
     role.seasons["Test-Season 2027"] = SEASON
@@ -439,6 +507,65 @@ def t_match_makes_its_phase_matchday_and_match_and_reads_its_legs():
     assert len(edits) == 1, "the phase's legs are set once per season"
 
 
+def t_race_scoring_enters_each_position_through_the_points_editor():
+    role, page, _ = admin()
+    for key in ("scoring_name", "fastest_lap", "save_scoring"):
+        page.add(CSEL[key])
+    for kind in ("racePoints", "qualiPoints"):
+        page.add(CSEL["points_add"].format(kind=kind))
+        for i in (1, 2, 3):
+            page.add(CSEL["points_position"].format(kind=kind, n=i))
+    out = role.do("race_scoring", {"name": "CTC Standard", "race": [20, 17, 14], "quali": [3, 2, 1],
+                                   "fastest_lap": 2})
+    assert out == {"name": "CTC Standard"}, out
+    assert page.gotos == [f"{fake.BASE}/admin/race-scorings/new"], page.gotos
+    assert page.els[CSEL["scoring_name"]].value == "CTC Standard"
+    assert [page.els[CSEL["points_position"].format(kind="racePoints", n=i)].value for i in (1, 2, 3)] == ["20", "17", "14"]
+    assert [page.els[CSEL["points_position"].format(kind="qualiPoints", n=i)].value for i in (1, 2, 3)] == ["3", "2", "1"]
+    assert page.clicks.count(CSEL["points_add"].format(kind="racePoints")) == 3, page.clicks
+    assert page.els[CSEL["fastest_lap"]].value == "2"
+
+
+def t_race_scoring_refuses_points_that_are_not_whole_numbers():
+    role, page, _ = admin()
+    try:
+        role.do("race_scoring", {"name": "x", "race": ["20"], "fastest_lap": 0})
+    except roles.StepError as e:
+        assert "race" in str(e), e
+    else:
+        raise AssertionError("text points are refused")
+    assert page.gotos == [], "nothing is opened for a bad step"
+
+
+def t_match_scoring_fills_win_draw_and_loss():
+    role, page, _ = admin()
+    for key in ("scoring_name", "points_win", "points_draw", "points_loss", "save_scoring"):
+        page.add(CSEL[key])
+    out = role.do("match_scoring", {"name": "Standard 3-1-0", "win": 3, "draw": 1, "loss": 0})
+    assert out == {"name": "Standard 3-1-0"}, out
+    assert page.gotos == [f"{fake.BASE}/admin/match-scorings/new"], page.gotos
+    assert [page.els[CSEL[k]].value for k in ("points_win", "points_draw", "points_loss")] == ["3", "1", "0"]
+
+
+def t_match_sets_the_phase_scorings_by_name():
+    role, page, _ = admin()
+    role.seasons["Test-Season 2027"] = SEASON
+    role.teams.update(TEAMS)
+    page.add(CSEL["edit_phase"], attrs={"href": f"/admin/seasons/{SEASON}/phases/{PHASE}/edit"})
+    for key in ("phase_legs", "save_phase", "matchday_label", "matchday_sort",
+                "save_matchday", "home", "away", "create_match"):
+        page.add(CSEL[key], options=["LEAGUE", TEAMS["ALF"], TEAMS["BRV"]])
+    page.add(CSEL["phase_race_scoring"], options=["No race scoring", "CTC Standard"])
+    page.add(CSEL["phase_match_scoring"], options=["No match scoring", "Standard 3-1-0"])
+    page.add(CSEL["matchday_link"].format(label="Matchday 1"), attrs={"href": "/admin/matchdays/" + MATCHDAY})
+    page.add(CSEL["match_link"].format(home="ALF", away="BRV"), attrs={"href": "/admin/matches/" + MATCH})
+    page.links = ["/admin/races/" + r for r in RACES]
+    role.do("match", {"season": "Test-Season 2027", "home": "ALF", "away": "BRV",
+                      "race_scoring": "CTC Standard", "match_scoring": "Standard 3-1-0"})
+    assert page.els[CSEL["phase_race_scoring"]].value == "CTC Standard"
+    assert page.els[CSEL["phase_match_scoring"]].value == "Standard 3-1-0"
+
+
 def t_discord_resolves_channel_and_role_names_from_the_guild():
     role, page, _ = admin()
     role.seasons["Test-Season 2027"] = SEASON
@@ -461,12 +588,215 @@ def t_discord_resolves_channel_and_role_names_from_the_guild():
     raises(lambda: role.do("discord", {"season": "Test-Season 2027", "roles": {"ALF": "Nobody"}}), "Nobody")
 
 
+def t_discord_sets_the_private_stewards_channel_and_the_staff_roles():
+    role, page, _ = admin()
+    for key in ("guild", "bot_app", "category", "save", "stewards_channel", "staff_roles"):
+        page.add(CSEL[key])
+    role.do("discord", {"stewards": {"channel": "stewards", "roles": ["Stewards", "Admin"]}})
+    assert page.els[CSEL["stewards_channel"]].value == "900000000000000204"
+    assert page.els[CSEL["staff_roles"]].value == "900000000000000012,900000000000000011"
+    raises(lambda: role.do("discord", {"stewards": {"channel": "stewards", "roles": ["Nobody"]}}), "Nobody")
+    raises(lambda: role.do("discord", {"stewards": {"channel": "stewards"}}), "stewards")
+
+
 def t_match_channel_returns_the_channel_ctc_made():
     role, page, _ = admin()
     page.add(CSEL["create_channel"])
     page.add(CSEL["channel_id"], text="Channel 900000000000000999")
     assert role.do("match_channel", {"match": MATCH}) == {"channel": "900000000000000999"}
     assert page.gotos == [f"{fake.BASE}/admin/matches/{MATCH}"], page.gotos
+
+
+def t_open_picks_opens_the_matchdays_pick_collection():
+    role, page, _ = admin()
+    box = page.add(CSEL["picks_open"])
+    page.add(CSEL["save_pairings"])
+    page.add(CSEL["picks_state"], text="Open")
+    assert role.do("open_picks", {"matchday": MATCHDAY}) == {"open": True}
+    assert box.checked and page.gotos[0] == f"{fake.BASE}/admin/matchdays/{MATCHDAY}/edit-pairings", page.gotos
+
+
+def t_approve_pick_approves_the_current_revision_with_a_reason():
+    role, page, _ = admin()
+    action = page.add(CSEL["pick_action"], options=["APPROVE", "RETURN"])
+    reason = page.add(CSEL["pick_reason"])
+    page.add(CSEL["pick_revision"], attrs={"value": "1"})
+    page.add(CSEL["save_decision"])
+    assert role.do("approve_pick", {"race": RACES[0]}) == {"approved": 1}
+    assert action.value == "APPROVE" and reason.value, "a decision always carries a reason"
+    assert page.gotos == [f"{fake.BASE}/admin/matchday-picks/{RACES[0]}"], page.gotos
+
+
+def t_publish_posts_the_named_outputs_and_saves_the_teaser_before_the_preview():
+    role, page, _ = admin()
+    teaser = page.add(CSEL["teaser"])
+    for key in ("save_match", "post_settings", "post_lobby", "post_preview"):
+        page.add(CSEL[key])
+    out = role.do("publish", {"match": "match-" + MATCH, "outputs": ["settings", "lobby settings"]})
+    assert out == {"posted": ["settings", "lobby settings"]}, out
+    assert not any("/edit" in u for u in page.gotos), "no teaser without the preview"
+    out = role.do("publish", {"match": MATCH, "outputs": ["match preview"], "teaser": "Alpha hosts Bravo."})
+    assert out == {"posted": ["match preview"]} and teaser.value == "Alpha hosts Bravo.", out
+    assert f"{fake.BASE}/admin/matches/{MATCH}/edit" in page.gotos, page.gotos
+    raises(lambda: role.do("publish", {"match": MATCH, "outputs": ["match preview"]}), "teaser")
+    raises(lambda: role.do("publish", {"match": MATCH, "outputs": ["poster"]}), "poster")
+
+
+def t_matchday_settings_posts_the_matchday_schedule_graphic_and_announcement():
+    role, page, _ = admin()
+    page.add(CSEL["post_schedule"])
+    out = role.do("matchday_settings", {"matchday": MATCHDAY})
+    assert out == {"posted": "matchday schedule"}, out
+    assert page.gotos[-1] == f"{fake.BASE}/admin/matchdays/{MATCHDAY}", page.gotos
+    raises(lambda: role.do("matchday_settings", {}), "matchday")
+
+
+def t_start_in_sets_the_start_in_the_browsers_time_and_reads_back_what_ctc_stored():
+    role, page, _ = admin()
+    field = page.add(CSEL["race_start"], attrs={"data-utc-time": "2027-07-06T20:05:00Z"})
+    page.add(CSEL["save_race"])
+    ctc_admin.now = lambda: datetime.datetime(2027, 7, 6, 19, 0, tzinfo=datetime.timezone.utc)
+    out = role.do("start_in", {"race": RACES[0], "minutes": 65})
+    assert page.local_minutes == 65 and field.value == "2027-03-06T21:05", "typed in the browser's own time"
+    assert out == {"start": "2027-07-06T20:05:00+00:00", "minutes_ahead": 65.0}, out
+    raises(lambda: role.do("start_in", {"race": RACES[0], "minutes": 0}), "minutes")
+
+
+def t_apply_lineup_applies_the_teams_current_revision_and_returns_its_drivers():
+    role, page, _ = admin()
+    role.teams.update(TEAMS)
+    page.add(CSEL["apply_revision"])
+    page.add(CSEL["lineup_status"], text="APPLIED")
+    page.add(CSEL["applied_lines"], texts=["Test_Alpha_1", "Test_Alpha_2"])
+    out = role.do("apply_lineup", {"race": RACES[0], "team": "ALF"})
+    assert out == {"status": "APPLIED", "drivers": ["Test_Alpha_1", "Test_Alpha_2"]}, out
+    assert page.gotos[0] == f"{fake.BASE}/admin/matchday-lineups/{RACES[0]}/{TEAMS['ALF']}", page.gotos
+
+
+def t_berlin_time_follows_the_eu_summer_time_rule_without_time_zone_data():
+    utc = datetime.timezone.utc
+    cases = [(datetime.datetime(2027, 3, 28, 0, 59, tzinfo=utc), "2027-03-28T01:59+0100"),
+             (datetime.datetime(2027, 3, 28, 1, 0, tzinfo=utc), "2027-03-28T03:00+0200"),
+             (datetime.datetime(2027, 10, 31, 0, 59, tzinfo=utc), "2027-10-31T02:59+0200"),
+             (datetime.datetime(2027, 10, 31, 1, 0, tzinfo=utc), "2027-10-31T02:00+0100")]
+    for instant, want in cases:
+        assert ctc_admin.berlin(instant).strftime("%Y-%m-%dT%H:%M%z") == want, (instant, want)
+
+
+def t_incident_window_binds_the_pairing_and_opens_reporting_until_a_whole_berlin_minute():
+    role, page, _ = admin()
+    page.add(CSEL["incident_bind"])
+    deadline, offset = page.add(CSEL["incident_deadline"]), page.add(CSEL["incident_offset"])
+    page.add(CSEL["incident_open"])
+    page.add(CSEL["incident_state"], text="Open")
+    ctc_admin.now = lambda: datetime.datetime(2027, 7, 6, 19, 0, 20, tzinfo=datetime.timezone.utc)
+    out = role.do("incident_window", {"match": MATCH, "minutes": 4})
+    assert out == {"deadline": "2027-07-06T19:05:00+00:00", "state": "Open"}, out
+    assert (deadline.value, offset.value) == ("2027-07-06T21:05", "+02:00"), "Berlin summer time"
+    assert page.clicks == [(CSEL["incident_bind"], "no wait"), (CSEL["incident_open"], "no wait")], page.clicks
+    assert page.gotos[0] == f"{fake.BASE}/admin/matches/{MATCH}/incidents", page.gotos
+    raises(lambda: role.do("incident_window", {"match": MATCH, "minutes": 0}), "minutes")
+
+
+def t_incident_window_skips_binding_a_pairing_that_is_bound():
+    role, page, _ = admin()
+    deadline, offset = page.add(CSEL["incident_deadline"]), page.add(CSEL["incident_offset"])
+    page.add(CSEL["incident_open"])
+    page.add(CSEL["incident_state"], text="Open")
+    ctc_admin.now = lambda: datetime.datetime(2027, 1, 6, 19, 0, tzinfo=datetime.timezone.utc)
+    out = role.do("incident_window", {"match": MATCH, "minutes": 4})
+    assert out["deadline"] == "2027-01-06T19:04:00+00:00", out
+    assert (deadline.value, offset.value) == ("2027-01-06T20:04", "+01:00"), "Berlin winter time"
+    assert page.clicks == [(CSEL["incident_open"], "no wait")], page.clicks
+
+
+CASE = "99999999-9999-9999-9999-999999999999"
+
+
+def t_rule_waits_for_the_case_thread_then_saves_and_publishes_the_ruling():
+    role, page, _ = admin()
+    page.add(CSEL["case_link"].format(party="Test Bravo"), attrs={"href": f"/admin/incidents/{CASE}"})
+    page.add(CSEL["case_reference"], text="INC-4DE0C711")
+    thread = page.add(CSEL["thread_state"], text="PENDING")
+    ruling = page.add(CSEL["ruling_state"], text="No ruling published")
+    text = page.add(CSEL["ruling_text"])
+    page.add(CSEL["save_ruling"])
+    page.add(CSEL["publish_ruling"], on_click=lambda: setattr(ruling, "text", "Published version 1"))
+    visits = []
+
+    def goto(url, timeout=None):
+        visits.append(url)
+        if url.endswith(CASE) and visits.count(url) == 3:
+            thread.text = "SENT"
+        page.gotos.append(url)
+        return fake.Response(url)
+    page.goto = goto
+    out = role.do("rule", {"match": MATCH, "party": "Test Bravo",
+                           "text": "5-second time penalty for forcing another driver off the track."})
+    assert out == {"case": "INC-4DE0C711", "ruling": "Published version 1"}, out
+    assert text.value == "5-second time penalty for forcing another driver off the track."
+    assert page.clicks == [(CSEL["save_ruling"], "no wait"), (CSEL["publish_ruling"], "no wait")], page.clicks
+    assert visits[0] == f"{fake.BASE}/admin/matches/{MATCH}/incidents", visits
+    raises(lambda: role.do("rule", {"match": MATCH, "party": "Test Bravo", "text": ""}), "text")
+
+
+def t_move_back_swaps_the_driver_with_the_one_behind_and_saves():
+    role, page, _ = admin()
+    rows = [{"team": "ALF", "driver": "Test_Alpha_3", "position": "10", "quali": "3"},
+            {"team": "BRV", "driver": "Test_Bravo_2", "position": "11", "quali": "9"},
+            {"team": "BRV", "driver": "Test_Bravo_4", "position": "12", "quali": "12"}]
+    page.result_rows = rows
+    alpha = page.add(CSEL["result_position"].format(driver="Test_Alpha_3"))
+    bravo = page.add(CSEL["result_position"].format(driver="Test_Bravo_2"))
+    page.add(CSEL["save_results"])
+    page.add(CSEL["team_totals"], text="ALF 40 : 38 BRV")
+    out = role.do("move_back", {"race": RACES[0], "driver": "Test_Alpha_3", "places": 1})
+    assert (alpha.value, bravo.value) == ("11", "10"), (alpha.value, bravo.value)
+    assert page.gotos[0] == f"{fake.BASE}/admin/races/{RACES[0]}/results", page.gotos
+    assert out["totals"] == "ALF 40 : 38 BRV" and len(out["rows"]) == 3, out
+    raises(lambda: role.do("move_back", {"race": RACES[0], "driver": "Test_Bravo_4", "places": 1}), "behind")
+    raises(lambda: role.do("move_back", {"race": RACES[0], "driver": "Nobody", "places": 1}), "Nobody")
+
+
+DRAFT_ROWS = [{"team": "ALF", "driver": "Test_Alpha_1", "position": "1", "quali": "2"},
+              {"team": "BRV", "driver": "Test_Bravo_1", "position": "2", "quali": ""}]
+
+
+def t_review_draft_opens_the_racecast_draft_of_the_race_and_reads_its_rows():
+    role, page, _ = admin()
+    href = f"/admin/races/{RACES[0]}/results?draft=99"
+    page.add(CSEL["draft_review"].format(race=RACES[0]), attrs={"href": href})
+    page.add(CSEL["draft_notes"], texts=["Test_Bravo_7 is not in the lineup"])
+    page.add(CSEL["team_totals"], text="ALF 40 : 38 BRV")
+    page.result_rows = DRAFT_ROWS
+    out = role.do("review_draft", {"race": RACES[0]})
+    numbers = [{"team": "ALF", "driver": "Test_Alpha_1", "position": 1, "quali": 2},
+               {"team": "BRV", "driver": "Test_Bravo_1", "position": 2, "quali": None}]
+    assert out == {"rows": numbers, "teams": {"ALF": ["Test_Alpha_1"], "BRV": ["Test_Bravo_1"]},
+                   "notes": ["Test_Bravo_7 is not in the lineup"], "totals": "ALF 40 : 38 BRV"}, out
+    assert page.gotos == [f"{fake.BASE}/admin/racecast", fake.BASE + href], page.gotos
+    raises(lambda: role.do("review_draft", {}), "race")
+
+
+def t_save_draft_saves_the_reviewed_draft_through_save_results():
+    role, page, _ = admin()
+    href = f"/admin/races/{RACES[0]}/results?draft=99"
+    page.add(CSEL["draft_review"].format(race=RACES[0]), attrs={"href": href})
+    page.add(CSEL["save_results"])
+    assert role.do("save_draft", {"race": RACES[0]}) == {"saved": True}
+    assert page.clicks[-1] == (CSEL["save_results"], "no wait"), page.clicks
+
+
+def t_publish_scores_posts_provisional_or_final_scores_of_the_match():
+    role, page, _ = admin()
+    page.add(CSEL["post_provisional"])
+    page.add(CSEL["post_match_results"])
+    assert role.do("publish_scores", {"match": MATCH, "kind": "provisional"}) == {"posted": "provisional"}
+    assert page.clicks[-1] == (CSEL["post_provisional"], "no wait"), page.clicks
+    assert role.do("publish_scores", {"match": "match-" + MATCH, "kind": "final"}) == {"posted": "final"}
+    assert page.clicks[-1] == (CSEL["post_match_results"], "no wait"), page.clicks
+    assert page.gotos[-1] == f"{fake.BASE}/admin/matches/{MATCH}", page.gotos
+    raises(lambda: role.do("publish_scores", {"match": MATCH, "kind": "maybe"}), "kind")
 
 
 def t_every_ctc_selector_names_something_the_checkouts_templates_have():

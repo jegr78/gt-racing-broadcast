@@ -14,6 +14,7 @@ from roles import ShotUnavailable, StepError, Unavailable, builtin, register, se
 
 CONTROL_MS = 8000
 CONFIRM_S = 10.0
+LEAGUE_GRAPHIC_S = 120.0  # CTC renders the graphic after the draft; the relay asks again every 5 s
 SLOW_S = 2.0             # the spec's soft threshold for a page showing a new state
 JOB_S = 240.0
 FEED_S = 120.0
@@ -145,7 +146,8 @@ class Surface(builtin.PageRole):
                 if label is not None:
                     loc.select_option(label=str(label), timeout=CONTROL_MS)
                 else:
-                    loc.select_option(value=str(value), timeout=CONTROL_MS)
+                    loc.select_option(value=[str(v) for v in value] if isinstance(value, list) else str(value),
+                                      timeout=CONTROL_MS)
             except Exception:
                 raise StepError(f"{what}: no option {label if label is not None else value!r}") from None
 
@@ -474,6 +476,24 @@ class ProducerRole(Surface):
         self.view("services")
         return self._job("relay_restart", "relay-restart", "Restart relay")
 
+    def act_league(self, args):
+        """Load the league service's event for `ref` on the Event Profile view."""
+        ref = args.get("ref")
+        if not isinstance(ref, str) or not ref.strip():
+            raise StepError(f"league: ref is the league service's reference, not {ref!r}")
+        self.view("profile")
+        self.fill(self.sel("league_ref"), ref, "League service event reference")
+        try:
+            resp = self.answered(lambda: self.click(self.sel("league_load"), "Load"), "/api/league-event/load", "Load")
+        except StepError:
+            self._no_error("league_error", "league")
+            raise
+        body = resp.json() or {}
+        if not body.get("ok"):
+            raise StepError(f"league: {body.get('error') or 'loading failed'}")
+        self.until(self.pg.locator(self.sel("league_event")).first.is_visible, "the loaded event")
+        return {"ref": ref, "title": self.text(self.sel("league_title")), "races": self.text(self.sel("league_races"))}
+
     def act_start_event(self, args):
         self.view("home")
         if args.get("stint"):
@@ -602,6 +622,18 @@ class DirectorRole(LiveColumn, CrewChat, Surface):
         except StepError:
             raise StepError(f"{what}: {self.count(key)} matching keys ({key})") from None
         return key
+
+    def act_league_take(self, args):
+        """Wait for the league service's staged result graphic and press USE AS RACE RESULTS."""
+        self.area("race")
+        self.until(self.pg.locator(self.sel("league_graphic")).first.is_visible,
+                   "the league result graphic", timeout=float(args.get("timeout", LEAGUE_GRAPHIC_S)), slow=None)
+        resp = self.answered(lambda: self.click(self.sel("league_take"), "USE AS RACE RESULTS"),
+                             "/league/graphic/take", "USE AS RACE RESULTS")
+        body = resp.json() or {}
+        if not body.get("ok"):
+            raise StepError(f"league_take: {body.get('error') or 'refused'}")
+        return {"taken": True}
 
     def act_live_timing(self, args):
         """Press LIVE TIMING on the program bus, a toggle from the light the panel polled."""

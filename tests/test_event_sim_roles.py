@@ -136,11 +136,17 @@ class Locator:
         if self._el().on_change:
             self._el().on_change()
 
-    def select_option(self, label=None, value=None, timeout=None):
+    def select_option(self, value=None, label=None, timeout=None):
+        """Options are strings or (value, label) pairs; `value` matches a value or a label, as Playwright's does."""
         want = label if label is not None else value
-        if want not in self._el().options:
-            raise TimeoutError(f"no option {want}")
-        self._el().value = want
+        pairs = [(o, o) if isinstance(o, str) else tuple(o) for o in self._el().options]
+        picked = []
+        for w in (want if isinstance(want, list) else [want]):
+            hit = next((v for v, l in pairs if l == w or (label is None and v == w)), None)
+            if hit is None:
+                raise TimeoutError(f"no option {want}")
+            picked.append(hit)
+        self._el().value = picked if isinstance(want, list) else picked[0]
         if self._el().on_change:
             self._el().on_change()
 
@@ -366,10 +372,10 @@ def fails(fn, *needles):
 
 # -- every role, every selector ---------------------------------------------------
 def t_the_registry_has_every_party_and_its_actions():
-    want = {"producer": {"open", "close", "hold", "pick_track", "race_settings", "start_event", "stop_event", "relay_restart"},
+    want = {"producer": {"open", "close", "hold", "pick_track", "race_settings", "start_event", "stop_event", "relay_restart", "league"},
             "director": {"open", "close", "hold", "approve_link", "next", "scene", "red_flag",
                          "show_dashboard", "cue", "chat", "graphic", "pov", "hud", "mode", "start_part",
-                         "end_part", "fit", "view", "play", "timer", "timer_key", "live_timing"},
+                         "end_part", "fit", "view", "play", "timer", "timer_key", "live_timing", "league_take"},
             "race_control": {"open", "close", "hold", "approve_driver", "approve_drivers", "final_lap", "formation_lap",
                              "finish", "red_flag",
                              "release", "retire", "rejoin", "go_time", "go_open", "go_minimize", "estimate", "add_lap", "set_time", "correction",
@@ -777,6 +783,20 @@ def t_a_graphic_key_is_told_apart_by_its_scene_and_toggled():
     assert role.do("pov", {"on": True}) == {"on": True}, "the relay keeps the POV state: no poll to wait for"
 
 
+def t_league_take_waits_for_the_graphic_and_copies_it_over_race_results():
+    role, page, _ = make(party.DirectorRole)
+    page.add('.navbtn[data-area="race"]')
+    gfx = page.add("#leagueGfx", visible=False)
+    page.add("#leagueTake", on_click=lambda: page.respond("/league/graphic/take", body={"ok": True}))
+    page.after(5.0, lambda: setattr(gfx, "visible", True))
+    begin = page.clock.t
+    assert role.do("league_take", {}) == {"taken": True}
+    assert page.clock.t - begin >= 5.0, "the key is pressed only once the staged graphic shows"
+    page.els["#leagueTake"].on_click = lambda: page.respond("/league/graphic/take",
+                                                            body={"ok": False, "error": "no graphic"})
+    fails(lambda: role.do("league_take", {}), "no graphic")
+
+
 def t_live_timing_presses_the_program_bus_key_from_the_light_the_panel_polled():
     role, page, _ = make(party.DirectorRole)
     key = page.add('#pgmBus button.k:has-text("LIVE TIMING")', attrs={"class": "k"})
@@ -1053,6 +1073,30 @@ def t_pick_track_selects_the_layout_and_reads_an_error():
     page.add("#evt-track-err", text="unknown layout")
     fails(lambda: role.do("pick_track", {"track": "6e378b"}), "unknown layout")
     fails(lambda: role.do("pick_track", {"track": "ffffff"}), "ffffff", "not shown")
+
+
+def t_league_loads_the_reference_and_reads_the_loaded_event():
+    role, page, _ = producer()
+    page.add('.navitem[data-nav="profile"]')
+    box = page.add("#ls-ref")
+    event = page.add("#ls-event", visible=False)
+    page.add("#ls-title", text="Matchday 1 | ALF vs BRV")
+    page.add("#ls-races", text="1 race")
+
+    def load():
+        page.respond("/api/league-event/load", body={"ok": True})
+        event.visible = True
+    page.add("#ls-load", on_click=load)
+    out = role.do("league", {"ref": "match-1"})
+    assert box.value == "match-1" and out == {"ref": "match-1", "title": "Matchday 1 | ALF vs BRV",
+                                               "races": "1 race"}, out
+    event.visible = False
+    err = page.add("#ls-err", visible=False, text="unknown reference")
+    page.els["#ls-load"].on_click = lambda: (page.respond("/api/league-event/load", status=400,
+                                                          body={"ok": False, "error": "unknown reference"}),
+                                             setattr(err, "visible", True))
+    fails(lambda: role.do("league", {"ref": "match-2"}), "unknown reference")
+    fails(lambda: role.do("league", {}), "ref")
 
 
 def t_race_settings_change_only_what_is_asked():

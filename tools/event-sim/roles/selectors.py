@@ -14,6 +14,8 @@ PRODUCER = {
     "view": '.navitem[data-nav="{view}"]',
     "relay_restart": """[data-view="services"] button[onclick="op('relay-restart', true)"]""",
     "invite": "#evt-invite-text", "timing": "#evt-timing-text",
+    "league_ref": "#ls-ref", "league_load": "#ls-load", "league_event": "#ls-event",
+    "league_title": "#ls-title", "league_error": "#ls-err", "league_races": "#ls-races",
 }
 
 DIRECTOR = {
@@ -37,6 +39,7 @@ DIRECTOR = {
                   'button.k:has(.tag:text-is("{scene}")):has-text("{name}")',
     "pov": '#scnVisBus button.k:has-text("POV")',
     "hud_field": 'select[data-setup="{field}"]',
+    "league_graphic": "#leagueGfx", "league_take": "#leagueTake",
     "mode_switch": "#modeSwitch", "mode_chip": "#modeChip",
     "part_button": "#partActionBtn", "part_status": "#partStatus", "part_phrase": "#partModalPhrase",
     "part_input": "#partModalInput", "part_confirm": "#partModalConfirm",
