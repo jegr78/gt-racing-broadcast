@@ -399,6 +399,7 @@ class _Entry:
         self.adjust = 0.0          # corrections in metres
         self.pit_adjust = 0
         self.pit_stops = 0
+        self.tyre_log = []         # "box", "change" or "restart" per tyre event, in order (#1476)
         self.pit_at = None         # its distance at the box exit its last pit stop counted
         self.finished_at = None
         self.cut_at = None          # its last data, when GT7 ended the session short of its flag
@@ -420,6 +421,7 @@ class _Entry:
         self.distance, self.ts, self.ds = None, [], []
         self.cts, self.cds = array("d"), array("d")
         self.pit_stops, self.finished_at, self.since, self.pit_at = 0, None, None, None
+        self.tyre_log = []
         self.resumed = self.road = None
 
 
@@ -615,8 +617,9 @@ class Race:
             self._close_stoppage(t)
             self._lobby_at = t
         into = self._restart_into()
+        ent.tyre_log.append("restart")
         if into is not None and ent.lobby < into:
-            self._changed(ent, t, lobby=into, stop=not stays)   # its next driver took over during the red flag
+            self._changed(ent, t, lobby=into, stop=not stays, tyres=False)   # its next driver took over during the red flag
         else:
             ent.ts.append(t)
             ent.ds.append(ent.distance)
@@ -1754,6 +1757,7 @@ class Race:
             ent.active, ent.early = conn, None     # no distance to carry: it counts like a late sender
             if marked:
                 ent.lobby, ent.pit_stops = self._capped(ent.lobby + 1), ent.pit_stops + 1
+                ent.tyre_log.append("change")
                 self._lobbies_changed = True
             return True
         old = self._cars.get(ent.active)
@@ -2160,6 +2164,7 @@ class Race:
         if active and car.left_box and car.counting and (
                 ent.pit_at is None or abs(ent.distance - ent.pit_at) > PIT_ROW_M):
             ent.pit_stops += 1                    # standing twice in one pit lane visit is one stop
+            ent.tyre_log.append("box")
             ent.pit_at = ent.distance
         if self._out(ent):
             if self._restart_car(ent, car) and car.left_box and lap <= MAX_CHANGE_LAP and car.retired_exit is None:
@@ -2457,15 +2462,21 @@ class Race:
                     if e is not ent and e.distance is not None and not self._out(e)
                     and not self._estimated(e)), default=None)
 
-    def _changed(self, ent, t, box_exit=None, lobby=None, stop=True):
+    def _changed(self, ent, t, box_exit=None, lobby=None, stop=True, tyres=True):
         """The team took over in its next lobby (`lobby`, when a rejoin joins the field's):
         one pit stop, unless a box exit within PIT_ROW_M of where the old car stood already
         counted or `stop` is False. `box_exit` is when the new car left its box, when that
-        was before `t`."""
+        was before `t`. Without `tyres` the change logs no tyre event (a restart logs its own)."""
         out = t if box_exit is None else box_exit
         stood = ent.change_anchor
         if stop and (stood is None or ent.pit_at is None or abs(stood - ent.pit_at) > PIT_ROW_M):
             ent.pit_stops += 1
+            if tyres:
+                ent.tyre_log.append("change")
+        elif tyres and ent.tyre_log and ent.tyre_log[-1] == "box":
+            ent.tyre_log[-1] = "change"           # the counted box exit was this change's stop
+        elif tyres:
+            ent.tyre_log.append("change")
         ent.pit_at = ent.distance
         ent.lobby = self._capped(ent.lobby + 1 if lobby is None else lobby)
         ent.ends[ent.lobby] = ent.distance + ent.adjust
@@ -3112,6 +3123,7 @@ class Race:
                 "finished": e.finished_at is not None and not retired,
                 "waiting": e.waiting,
                 "pit_stops": max(0, e.pit_stops + e.pit_adjust),
+                "tyre_log": list(e.tyre_log),
                 "correction_m": round(e.adjust, 1),
                 "last_lap_ms": e.last_lap_ms, "stint_laps": e.stint_laps,
                 "fuel_l": None if car.fuel is None or retired else round(car.fuel, 1),
