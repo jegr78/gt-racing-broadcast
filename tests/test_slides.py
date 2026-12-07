@@ -149,6 +149,16 @@ def t_cheatsheet_present_and_linked():
         "src/docs/cheat_sheets.html should be removed. The slides copy is canonical"
     with open(os.path.join(SLIDES, "index.html"), encoding="utf-8") as fh:
         assert 'href="cheat_sheets.html"' in fh.read(), "landing page does not link the cheat sheet"
+    with open(os.path.join(SLIDES, "cheat_sheets.html"), encoding="utf-8") as fh:
+        overview = fh.read()
+    for role in ("producer", "director", "commentator", "race-control", "driver",
+                 "race-engineer", "driver-radio"):
+        page = f"cheat-{role}.html"
+        assert f'href="{page}"' in overview, f"the cheat sheet overview does not link {page}"
+        with open(os.path.join(SLIDES, page), encoding="utf-8") as fh:
+            html = fh.read()
+        assert 'href="assets/cheat-sheet.css"' in html and 'href="cheat_sheets.html"' in html, \
+            f"{page} needs the shared stylesheet and a link back to the overview"
 
 
 def t_favicon_present_and_linked():

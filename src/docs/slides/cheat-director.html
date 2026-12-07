@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<!-- favicon paths resolve when this page is served from the slides/ Pages root -->
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<title>GT Racing Broadcast — Director Cheat Sheet</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Saira+Condensed:wght@600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="assets/cheat-sheet.css">
+</head>
+<body>
+<div class="sheet one">
+
+  <div class="top">
+    <h1>Director — Cheat Sheet</h1>
+    <span>Print &amp; pin for event day</span>
+    <a class="back" href="cheat_sheets.html">← All roles</a>
+  </div>
+
+    <section class="card d">
+      <div class="bar"></div>
+      <div class="body">
+        <p class="role">Director</p>
+        <p class="sub">Run the show from your browser.</p>
+    
+        <h3>Connect</h3>
+        <ol>
+          <li><span class="k">Standard:</span> open the personal <span class="k">Console link</span> your producer sends (e.g. <code>https://&lt;host&gt;.ts.net/console?t=…</code>). Works over the internet, <span class="warn">no Tailscale account, IP or password needed</span>. It opens your <span class="k">Director Panel</span>; the Console launcher also has a <span class="k">Web Buttons</span> card.</li>
+          <li>Scene / source / audio control runs <span class="k">through the relay</span>: the panel needs no OBS IP, port or WebSocket password.</li>
+          <li><span class="k">On the tailnet (fallback):</span> Panel <code>http://&lt;producer-tailscale-ip&gt;:8088/panel</code>, Web Buttons <code>http://&lt;producer-tailscale-ip&gt;:8000/tablet</code>.</li>
+        </ol>
+    
+        <h3>During a stint</h3>
+        <ul>
+          <li>Scene <span class="k">Stint</span>, correct feed up, <span class="k">HUD</span> on.</li>
+          <li>Toggle graphics &amp; volumes as needed.</li>
+          <li>Weather: <code>Weather Race (1) Toggle</code> / <code>Weather Race (2) Toggle</code> / <code>Weather Quali Toggle</code>: full-screen overlays, each an independent toggle.</li>
+        </ul>
+    
+        <h3>Handover (every 2 h)</h3>
+        <ol>
+          <li>Next link in the panel's <span class="k">Schedule</span>. Auto-arm (default): the off-air feed pulls it. Manual arm: <span class="k">ARM</span> the off-air feed a few minutes ahead.</li>
+          <li>Wait for <span class="k">serving</span>: NEXT turns green. Then <span class="k">SPLIT</span>.</li>
+          <li><span class="k">NEXT</span> cuts back to <span class="k">Stint</span> on the new feed. <span class="warn">Before serving it does nothing.</span></li>
+        </ol>
+    
+        <h3>Driver POV (optional)</h3>
+        <ul>
+          <li><span class="warn">Needs lead time (~5 min)</span>: driver goes live + sends URL well before you want it on air.</li>
+          <li>Driver's URL in the panel's <span class="k">POV</span> row → <code>POV Reload</code> → wait for <span class="k">serving</span> → <code>POV Toggle</code>.</li>
+          <li>Muted by default; <code>MUTE POV</code> / <code>VOL POV UP/DOWN</code> for sound. Done → <span class="warn">POV Toggle (hide) + POV Stop</span>.</li>
+        </ul>
+    
+        <h3>Intro / Outro</h3>
+        <ul>
+          <li><code>INTRO</code> / <code>OUTRO</code> (Page 1, top row). Plays the looping intro/outro clip with audio; press another scene button to leave.</li>
+        </ul>
+    
+        <h3>Interview</h3>
+        <ul>
+          <li>Press <code>INTERVIEW</code>: scene <span class="k">Interview</span>, Discord audio up, feeds down.</li>
+          <li><span class="warn">Producer must be joined to the Discord "Interviews" voice channel</span> for audio. Confirm with them before you cut.</li>
+        </ul>
+    
+        <h3>If a feed stalls</h3>
+        <ul>
+          <li>Cut to another feed/Standby, tell the Producer, check that streamer is still live.</li>
+        </ul>
+      </div>
+    </section>
+
+
+</div>
+</body>
+</html>

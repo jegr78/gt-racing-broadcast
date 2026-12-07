@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<!-- favicon paths resolve when this page is served from the slides/ Pages root -->
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<title>GT Racing Broadcast — Producer Cheat Sheet</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Saira+Condensed:wght@600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="assets/cheat-sheet.css">
+</head>
+<body>
+<div class="sheet one">
+
+  <div class="top">
+    <h1>Producer — Cheat Sheet</h1>
+    <span>Print &amp; pin for event day</span>
+    <a class="back" href="cheat_sheets.html">← All roles</a>
+  </div>
+
+    <section class="card p">
+      <div class="bar"></div>
+      <div class="body">
+        <p class="role">Producer</p>
+        <p class="sub">Set up, then only start &amp; stop the broadcast.</p>
+    
+        <h3>Before the event</h3>
+        <p class="sub" style="margin:0 0 8px">Easiest in the <span class="k">Control Center</span> (double-click <code>racecast-ui</code>); CLI shown below.</p>
+        <ol>
+          <li>Update: <code>racecast update</code>, then <code>racecast install-tools --update</code>.</li>
+          <li>Update GPU driver; <span class="k">reboot</span> the PC.</li>
+          <li>Refresh cookies: <code>racecast cookies firefox</code> (log into YouTube in Firefox first). If any stint uses a gated Twitch feed, also run <code>racecast cookies twitch firefox</code>.</li>
+          <li>Brand logos changed in the Sheet? <code>racecast brands</code>.</li>
+          <li>Check the machine: <code>racecast preflight</code>. Fix anything it flags.</li>
+          <li>Bring everything up: <span class="k">racecast event start</span>. Tailscale, Discord, relay, OBS, Companion.</li>
+          <li>Driver telemetry: pick the <span class="k">Track layout</span> on Home. Event start creates the <span class="k">Driver invite</span> and <span class="k">Public timing</span> links. <span class="k">Copy</span> hands them out.</li>
+          <li>Crew access: event start opens the Funnel. One-time setup: Crew Console, <span class="k">Apply missing prerequisites</span>. Hand out the console link from <span class="k">Crew Console</span>.</li>
+          <li>Companion green; a Director confirms access. Test the Discord audio source.</li>
+          <li>No Producer tab? Enter the <span class="k">league's stream key</span> in OBS. With one, the director's <span class="k">Start Part</span> sets it.</li>
+        </ol>
+    
+        <h3>Run</h3>
+        <p class="big">▶ Start Streaming</p>
+        <ul>
+          <li>Hand the show to the Director. You don't touch scenes.</li>
+        </ul>
+    
+        <h3>Interviews (Discord) — last part only</h3>
+        <ul>
+          <li>Only the producer of the <span class="k">last part</span> joins the Discord <span class="k">Interviews</span> voice channel, before race end. OBS takes the audio from <span class="warn">your local Discord</span>, so nobody can join for you.</li>
+          <li>You stay muted until the director cuts to Interview. Keep <span class="warn">Discord windowed</span>.</li>
+        </ul>
+    
+        <h3>End</h3>
+        <ul>
+          <li>No Producer tab: ■ Stop Streaming, then <span class="k">Stop event</span>.</li>
+          <li>With one, the director's final <span class="k">End Part</span> does both and sends the report.</li>
+        </ul>
+      </div>
+    </section>
+
+  <section class="ccband">
+    <div class="bar" style="height:9px"></div>
+    <div class="body">
+      <p class="role">Control Center <span class="num">racecast-ui</span></p>
+      <p class="sub" style="margin:3px 0 0">Run the whole station from your browser. <span class="k">Launch:</span> double-click <code>racecast-ui</code> (Linux <code>./racecast-ui</code>) → <code>http://127.0.0.1:8089</code>. Every action is also a <code>racecast …</code> command.</p>
+      <div class="vmap">
+        <div><span class="vn">Home</span>: status; Start/Stop event</div>
+        <div><span class="vn">Setup</span>: first-time wizard</div>
+        <div><span class="vn">Preflight</span>: machine &amp; tool check</div>
+        <div><span class="vn">Relay</span>: start/stop the feeds; Health Monitor history</div>
+        <div><span class="vn">Static Streams</span>: public-channel fallback</div>
+        <div><span class="vn">Apps</span>: OBS/Companion/Tailscale/Discord</div>
+        <div><span class="vn">Tools</span>: yt-dlp/streamlink/ffmpeg/deno</div>
+        <div><span class="vn">Profile</span>: leagues, assets, overlay builder, crew editor</div>
+        <div><span class="vn">Crew Console</span>: share/revoke <code>/console</code> links</div>
+        <div><span class="vn">General Settings</span>: machine settings, cookies, fonts</div>
+        <div><span class="vn">Logs</span>: live service logs</div>
+        <div><span class="vn">Report</span>: post-event report and race reviews</div>
+        <div><span class="vn">Telemetry</span> (solo POV): recording, replay, Race Engineer access, driver radio</div>
+        <div><span class="vn">Help &amp; Docs</span>: onboarding decks &amp; guides</div>
+      </div>
+    </div>
+  </section>
+
+</div>
+</body>
+</html>
