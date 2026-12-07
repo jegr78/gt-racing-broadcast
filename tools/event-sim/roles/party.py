@@ -736,7 +736,8 @@ class RaceControlRole(LiveColumn, Surface):
     (name, entry, stint), `compound` (entry, code), `compounds` (code, skip), `race_start`,
     `show_standings` (entry), `final_lap`, `finish`, `red_flag`, `release`, `restart_stint` (next),
     `end_race` (the frozen standings under the red flag are the result),
-    `retire` (entry), `rejoin` (entry),
+    `retire` (entry), `undo_retire` (entry), `rejoin` (entry), `set_name` (entry, name, driver),
+    `display` (compound, fuel: the dashboard's Show compound and Show fuel),
     `estimate` (entry, ref, seconds, ahead), `correction` (entry, metres, pits, reason),
     `set_time` and `add_lap` (entry, time; qualifying), `note` (text, target), `confirm_dc`
     (entry), `hand_dc` (entry, seconds ago: 0 or an event list offset), `withdraw_dc` (entry),
@@ -987,6 +988,46 @@ class RaceControlRole(LiveColumn, Surface):
         self.choose(self.sel("select", label=DESK["retire_entry"]), "Entry to retire", value=args.get("entry"))
         return self._press(DESK["retire"], "/drivers/race/retire", "Retired", armed=True)
 
+    def act_undo_retire(self, args):
+        """Undo DNF of `entry`: it counts on from the distance it had."""
+        self.area("corrections")
+        self.choose(self.sel("select", label=DESK["retire_entry"]), "Entry to retire", value=args.get("entry"))
+        return self._press(DESK["undo_retire"], "/drivers/race/retire", "Retirement undone")
+
+    def act_set_name(self, args):
+        """Set name: the shown `name` of `entry`'s driver (`driver`: the registered name, default
+        the first the desk offers) in the Corrections area."""
+        entry, name = str(args.get("entry") or ""), str(args.get("name") or "")
+        if not entry or not name:
+            raise StepError("set_name needs args.entry and args.name")
+        self.area("corrections")
+        self.choose(self.sel("select", label=DESK["name_entry"]), "Entry whose driver name to change", value=entry)
+        if args.get("driver"):
+            self.choose(self.sel("select", label=DESK["name_driver"]), "Driver whose name to change",
+                        value=args["driver"])
+        self.fill(self.sel("input", label=DESK["name_text"]), name, "Shown driver name")
+        return self._press(DESK["set_name"], "/drivers/race/driver-name", "Name set")
+
+    def act_display(self, args):
+        """The dashboard's Show compound and Show fuel switches (`compound`, `fuel`: true or
+        false); a switch already in that state is kept, since a click would turn it over."""
+        want = {k: args[k] for k in ("compound", "fuel") if k in args}
+        if not want or not all(isinstance(v, bool) for v in want.values()):
+            raise StepError("display needs args.compound or args.fuel, true or false")
+        self.area("dashboard")
+        out = {}
+        for key, on in want.items():
+            label = DESK["show_" + key]
+            box = self.sel("input", label=label)
+            if self.control(box, label).is_checked() == on:
+                out[key] = "kept"
+                continue
+            before = self._line()
+            self.answered(lambda box=box, label=label: self.click(box, label), self.base + "/drivers/race/settings",
+                          label)
+            out[key] = self._status(label, f"{label} {'on' if on else 'off'}", before)
+        return out
+
     def act_rejoin(self, args):
         self.area("corrections")
         self.choose(self.sel("select", label=DESK["rejoin_entry"]), "Team to rejoin", value=args.get("entry"))
@@ -1232,7 +1273,8 @@ class CommentatorRole(LiveColumn, CrewChat, Surface):
 
 @register
 class ViewerRole(Surface):
-    """A viewer on the public timing page: `read` (cars) returns what the page shows."""
+    """A viewer on the public timing page: `read` (cars) returns what the page shows,
+    `class_filter` (class) picks a class."""
     kind = "viewer"
     ready = selectors.READY["VIEWER"]
     sources = selectors.SOURCES["VIEWER"]
@@ -1253,6 +1295,12 @@ class ViewerRole(Surface):
         cars = int(args.get("cars", 1))
         self.until(lambda: self.count(self.sel("rows")) >= cars, f"{cars} cars in the timing")
         return self.facts()
+
+    def act_class_filter(self, args):
+        """Pick a class in the page's class filter (`class`; "" for All classes)."""
+        label = str(args.get("class") or "") or "All classes"
+        self.choose(self.sel("class_filter"), "Class", label=label)
+        return {"class": label}
 
 
 @register

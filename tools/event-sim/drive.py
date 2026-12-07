@@ -559,6 +559,13 @@ class Field:
             raise DriveError(f"{entry!r} is not sending")
         car.muted = True
 
+    def unmute(self, entry):
+        """The quiet car's sender starts again where the car drives."""
+        car = self.car(entry)
+        if car.mode in ("dropped", "off") or not car.muted:
+            raise DriveError(f"{entry!r} is no quiet car that drives on")
+        car.muted = False
+
     def rejoin(self, entry, seconds=5.0):
         """A dropped car's driver of the current stint joins a new session in the box and
         leaves after `seconds`."""

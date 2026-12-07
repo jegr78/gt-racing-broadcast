@@ -5,7 +5,7 @@ driver. No page: the `driver` page role shows the registration form for one of t
 `register` only asks (with `now` only some stints; `register_stint` registers a later
 one before its lobby); Race Control approves on its desk. The other actions are what
 happens on track: `start`, `pit`, `box`, `lobby`, `next_lobby`, `leave_early`, `change`,
-`release`, `drop`, `rejoin`, `stop`."""
+`release`, `drop`, `mute`, `unmute`, `rejoin`, `stop`."""
 import http.client
 
 import drive
@@ -23,6 +23,7 @@ class DriversRole(Role):
     page registers, now: the stints that register at once), `register_stint` (stint),
     `start`, `pit` (entry, seconds), `box` (order: "race",
     "grid" or a list of entries; leader_first), `lobby` (stint), `release` (gaps), `drop` (entry),
+    `mute` (entry: its sender stops while the car drives on, also on the grid), `unmute` (entry: it sends again),
     `rejoin` (entry, seconds), `stop` (entries), `next_lobby` (stint: opens while the current
     lobby still races), `leave_early` (entry: its next car leaves its box before the old car
     stood), `change` (the broadcast switched stints: a driver staying on and a dropped team's next
@@ -382,6 +383,10 @@ class DriversRole(Role):
     def act_mute(self, args):
         entry = self._entry(args.get("entry"))
         self._do(lambda: self._field().mute(entry), "mute")
+
+    def act_unmute(self, args):
+        entry = self._entry(args.get("entry"))
+        self._do(lambda: self._field().unmute(entry), "unmute")
 
     def _go_rows(self):
         try:

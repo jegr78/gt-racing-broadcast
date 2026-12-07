@@ -1604,7 +1604,7 @@ class _FakePage:
     def locator(self, selector):
         return selector
 
-    def screenshot(self, path, mask=(), timeout=None):
+    def screenshot(self, path, mask=(), timeout=None, style=None):
         if os.path.basename(path) in self.fail_shots:
             raise TimeoutError(f"Timeout {timeout}ms exceeded.")
         self.shots.append(path)

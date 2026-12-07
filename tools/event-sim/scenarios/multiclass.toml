@@ -3,8 +3,11 @@
 # gap and lap count also count per class. The GT3 leader runs P2 overall but P1 in its
 # class with no class gap; the public timing lists both classes. In the final lobby Race
 # Control sets the GT3 lap count on its desk, and the race finishes on the overall count.
+# In stint 1 the overlay shows both classes on one tower and ringed map dots, a tower height
+# saved through the overlay builder's route pages one class at a time, and a viewer filters
+# the public timing to GT3: the deck's `classes-*` images.
 description = "Hypercar and GT3 in one lobby: class positions, class gaps and a GT3 lap count."
-max_minutes = 15
+max_minutes = 18
 
 [event]
 stints = 3
@@ -141,9 +144,87 @@ expect = ["page('viewer').cars >= 6"]
 timeout = "20s"
 shot = "classes-public-timing"
 
+# The overlay with both classes: one tower, map dots ringed in their class colour.
+[[step]]
+id = "mc_dashboard"
+at = "after:timing"
+role = "director"
+do = "show_dashboard"
+args = { on = true }
+expect = ["race.settings.visible"]
+timeout = "10s"
+
+[[step]]
+id = "mc_overlay"
+at = "after:mc_dashboard"
+role = "page:overlay"
+do = "open"
+args = { service = "relay", path = "/drivers", wait_for = "#drivers-tower", viewport = [1920, 1080] }
+
+[[step]]
+id = "mc_one_tower"
+at = "after:mc_overlay"
+role = "page:overlay"
+do = "wait"
+args = { selector = "#dd-rows:has(.dd-class:has-text(\"Hypercar\")):has(.dd-class:has-text(\"GT3\"))", seconds = 30 }
+shot = { name = "classes-one-tower-two-categories", element = "#drivers-tower" }
+
+[[step]]
+id = "mc_map"
+at = "after:mc_one_tower"
+role = "page:overlay"
+do = "wait"
+args = { selector = "#drivers-map .dot" }
+shot = { name = "classes-map-obs-overlay", role = "page:overlay" }
+
+# A set tower height, saved as the overlay builder saves it: one class per tower page.
+[[step]]
+id = "mc_height"
+at = "after:mc_map"
+role = "api"
+do = "post"
+args = { service = "ui", path = "/api/overlay/layout", json = { page = "drivers", expectedProfile = "demo", layout = { slots = { drivers-tower = { height = 260 } }, fonts = [], customCss = "" } } }
+expect = ["result('mc_height').ok"]
+
+[[step]]
+id = "mc_paged"
+at = "after:mc_height"
+role = "page:paged"
+do = "open"
+args = { service = "relay", path = "/drivers", wait_for = "#drivers-tower .dd-row", viewport = [1920, 1080] }
+
+[[step]]
+id = "mc_paged_gt3"
+at = "after:mc_paged"
+role = "page:paged"
+do = "wait"
+args = { selector = "#dd-rows .dd-class:has-text(\"GT3\")", seconds = 45 }
+shot = { name = "classes-a-tower-with-a-set-height", element = "#drivers-tower" }
+
+[[step]]
+id = "mc_paged_close"
+at = "after:mc_paged_gt3"
+role = "page:paged"
+do = "close"
+
+[[step]]
+id = "mc_public_gt3"
+at = "after:mc_paged_close"
+role = "viewer"
+do = "class_filter"
+args = { class = "GT3" }
+shot = "classes-map-public-live-timing"
+
+[[step]]
+id = "mc_public_all"
+at = "after:mc_public_gt3"
+role = "viewer"
+do = "class_filter"
+args = { class = "" }
+
 [[step]]
 id = "box1"
-at = "after:timing"
+at = "after:mc_public_all"
 role = "drivers"
 do = "box"
 expect = ["page('drivers').standing == 6"]

@@ -1,0 +1,514 @@
+# Deck moments: one stint of `full`'s race day (14 cars on a Suzuka-length lap) that plays the
+# race-day deck's moments `full` does not, each a demonstration of an existing desk or page
+# control. Kestrel Sim Racing #12 starts without a sender and its sender connects on lap 4.
+# Race Control sets a shown driver name and a 24 character one, switches the tower's tyre and
+# fuel columns off and on, retires the wrong car and undoes it, and estimates the quiet leader
+# ahead of P2 until its sender is back. The producer's league look is saved through the overlay
+# builder's own route and shown on a second overlay page beside the default one. The shots
+# carry the deck's image names (`<slide>-<what>`); none needs `--record` or `--obs real`.
+description = "The race-day deck's moments full does not play: no sender, names, tyre and fuel columns, DNF undo, an estimate ahead, a league look."
+max_minutes = 45
+
+[event]
+stints = 1
+track = "6e378b"
+track_length_m = 5800
+cars = 14
+seed = 7
+
+[[event.commentators]]
+name = "Comms 1"
+channel = "comms1"
+scheduled = true
+
+[[step]]
+id = "relay_up"
+role = "api"
+do = "get"
+args = { path = "/status" }
+expect = ["relay.up"]
+
+[[step]]
+id = "track"
+at = "after:relay_up"
+role = "producer"
+do = "pick_track"
+
+[[step]]
+id = "race_settings"
+at = "after:track"
+role = "producer"
+do = "race_settings"
+args = { formation = false, finish_mode = "laps", laps = 30 }
+expect = ["race.settings.lap_count == 30"]
+
+[[step]]
+id = "start_event"
+at = "after:race_settings"
+role = "producer"
+do = "start_event"
+expect = ["obs.scene == 'Standby'", "relay.up"]
+timeout = "30s"
+
+[[step]]
+id = "warm_a"
+at = "after:start_event"
+role = "director"
+do = "view"
+args = { area = "handover" }
+expect = ["relay.status.feeds.A.state == 'serving'"]
+timeout = "90s"
+
+[[step]]
+id = "on_air"
+at = "after:warm_a"
+role = "director"
+do = "scene"
+args = { scene = "Stint" }
+expect = ["'comms1' in obs.program_channels"]
+timeout = "90s"
+
+[[step]]
+id = "dashboard"
+at = "after:on_air"
+role = "director"
+do = "show_dashboard"
+args = { on = true }
+expect = ["race.settings.visible"]
+timeout = "10s"
+
+[[step]]
+id = "overlay"
+at = "after:dashboard"
+role = "page:overlay"
+do = "open"
+args = { service = "relay", path = "/drivers", wait_for = "#drivers-tower", viewport = [1920, 1080] }
+
+[[step]]
+id = "register"
+at = "after:overlay"
+role = "drivers"
+do = "register"
+args = { stints = 1 }
+expect = ["result('register').registered == 14"]
+
+[[step]]
+id = "approve_all"
+at = "after:register"
+role = "race_control"
+do = "approve_all"
+expect = ["result('approve_all').approved == 14"]
+timeout = "15s"
+
+# Its driver has not started the sender: the car drives, the relay hears nothing from it.
+[[step]]
+id = "no_sender_grid"
+at = "after:approve_all"
+role = "drivers"
+do = "mute"
+args = { entry = "Kestrel Sim Racing #12" }
+
+[[step]]
+id = "compounds"
+at = "after:no_sender_grid"
+role = "race_control"
+do = "compounds"
+args = { code = "RM", skip = ["Apex Works #11", "Cedar Motorsport #33"] }
+
+[[step]]
+id = "compound_rs_1"
+at = "after:compounds"
+role = "race_control"
+do = "compound"
+args = { entry = "Apex Works #11", code = "RS" }
+
+[[step]]
+id = "compound_rs_2"
+at = "after:compound_rs_1"
+role = "race_control"
+do = "compound"
+args = { entry = "Cedar Motorsport #33", code = "RS" }
+
+[[step]]
+id = "green"
+at = "after:compound_rs_2"
+role = "drivers"
+do = "start"
+expect = ["race.state == 'racing'"]
+timeout = "60s"
+
+[[step]]
+id = "viewer"
+at = "after:green"
+role = "viewer"
+do = "read"
+args = { cars = 14 }
+timeout = "60s"
+
+# no-sender: last with No sender on the desk, then ranked by distance once its sender connects.
+[[step]]
+id = "no_sender_desk"
+at = "after:viewer"
+role = "race_control"
+do = "view"
+args = { area = "race" }
+expect = ["race.lap.leader >= 1",
+          "row(race.entries, 'entry', 'Kestrel Sim Racing #12').status == 'no_sender'",
+          "pluck(race.entries, 'entry')[13] == 'Kestrel Sim Racing #12'"]
+timeout = "3m"
+shot = { name = "no-sender-no-sender", element = ".area[data-area=\"race\"] .dd > .tbl" }
+
+[[step]]
+id = "sender_connects"
+at = "lap:leader=4"
+role = "drivers"
+do = "unmute"
+args = { entry = "Kestrel Sim Racing #12" }
+expect = ["row(race.entries, 'entry', 'Kestrel Sim Racing #12').status == 'racing'"]
+timeout = "20s"
+
+[[step]]
+id = "sender_connects_desk"
+at = "after:sender_connects"
+role = "race_control"
+do = "view"
+args = { area = "race" }
+soft = ["pluck(race.entries, 'entry')[13] != 'Kestrel Sim Racing #12'"]
+shot = { name = "no-sender-sender-connects", element = ".area[data-area=\"race\"] .dd > .tbl" }
+
+[[step]]
+id = "sender_takes_over"
+at = "after:sender_connects_desk"
+role = "page:overlay"
+do = "wait"
+args = { selector = "#dd-rows .dd-row:not(.off):has(.dd-team:has-text(\"Kestrel\"))", seconds = 60 }
+shot = { name = "no-sender-takes-over", element = "#drivers-tower" }
+
+# names: Race Control replaces the shown name of one driver.
+[[step]]
+id = "names_desk_before"
+at = "after:sender_takes_over"
+role = "race_control"
+do = "view"
+args = { area = "race" }
+shot = { name = "names-desk-before", element = ".area[data-area=\"race\"] .dd > .tbl" }
+
+[[step]]
+id = "names_tower_before"
+at = "after:names_desk_before"
+role = "page:overlay"
+do = "wait"
+args = { selector = "#drivers-tower .dd-row" }
+shot = { name = "names-tower-before", element = "#drivers-tower" }
+
+[[step]]
+id = "set_name"
+at = "after:names_tower_before"
+role = "race_control"
+do = "set_name"
+args = { entry = "Apex Works #11", name = "Sam Okafor" }
+expect = ["row(race.entries, 'entry', 'Apex Works #11').driver == 'Sam Okafor'"]
+timeout = "10s"
+
+[[step]]
+id = "names_desk_after"
+at = "after:set_name"
+role = "race_control"
+do = "view"
+args = { area = "race" }
+shot = { name = "names-desk-after", element = ".area[data-area=\"race\"] .dd > .tbl" }
+
+[[step]]
+id = "names_tower_after"
+at = "after:names_desk_after"
+role = "page:overlay"
+do = "wait"
+args = { selector = "#dd-rows .dd-driver:text-is(\"OKAFOR\")", seconds = 60 }
+shot = { name = "names-tower-after", element = "#drivers-tower" }
+
+# long-names: 24 characters, shortened on the public timing, with room on the standings page.
+[[step]]
+id = "long_name"
+at = "after:names_tower_after"
+role = "race_control"
+do = "set_name"
+args = { entry = "Granite GP #77", name = "Alexandra Montgomery-Fox" }
+expect = ["row(race.entries, 'entry', 'Granite GP #77').driver == 'Alexandra Montgomery-Fox'"]
+timeout = "10s"
+
+# The public timing runs behind the race by its delay.
+[[step]]
+id = "long_name_public"
+at = "after:long_name"
+role = "viewer"
+do = "wait"
+args = { selector = "#timing tbody tr:has-text(\"Montgomery\")", seconds = 90 }
+shot = { name = "long-names-public-live-timing", role = "viewer" }
+
+[[step]]
+id = "standings_page"
+at = "after:long_name_public"
+role = "page:standings"
+do = "open"
+args = { service = "relay", path = "/console/race-control/drivers/snapshot", as = "Sim Race Control", wait_for = "#rows tr", viewport = [1600, 900] }
+expect = ["relay.get('/drivers/race/recording').running"]
+timeout = "10s"
+
+[[step]]
+id = "standings_long_name"
+at = "after:standings_page"
+role = "page:standings"
+do = "wait"
+args = { selector = "#rows tr:has-text(\"Montgomery-Fox\")", seconds = 20 }
+shot = { name = "long-names-standings-page", role = "page:standings" }
+
+[[step]]
+id = "standings_close"
+at = "after:standings_long_name"
+role = "page:standings"
+do = "close"
+
+# tower-notyre, tower-nofuel, public-columns: the dashboard's Show compound and Show fuel.
+# Each phase is shot as it begins: the tower turns GAP and INT over every 15 s.
+[[step]]
+id = "tyres_off"
+at = "after:standings_close"
+role = "race_control"
+do = "display"
+args = { compound = false, fuel = true }
+expect = ["not race.settings.show_compound", "race.settings.show_fuel"]
+timeout = "10s"
+
+[[step]]
+id = "notyre_gap"
+at = "after:tyres_off"
+role = "page:overlay"
+do = "wait"
+args = { selector = "#drivers-header:has(#dd-phase[data-phase=\"gap\"]) ~ #drivers-tower.no-tyre:not(.no-fuel)", seconds = 45, fresh = true }
+shot = { name = "tower-notyre-gap", element = "#drivers-tower" }
+
+[[step]]
+id = "notyre_int"
+at = "after:notyre_gap"
+role = "page:overlay"
+do = "wait"
+args = { selector = "#drivers-header:has(#dd-phase[data-phase=\"interval\"]) ~ #drivers-tower.no-tyre:not(.no-fuel)", seconds = 45, fresh = true }
+shot = { name = "tower-notyre-int", element = "#drivers-tower" }
+
+[[step]]
+id = "fuel_off"
+at = "after:notyre_int"
+role = "race_control"
+do = "display"
+args = { compound = true, fuel = false }
+expect = ["race.settings.show_compound", "not race.settings.show_fuel"]
+timeout = "10s"
+
+[[step]]
+id = "nofuel_tyres_on_gap"
+at = "after:fuel_off"
+role = "page:overlay"
+do = "wait"
+args = { selector = "#drivers-header:has(#dd-phase[data-phase=\"gap\"]) ~ #drivers-tower.no-fuel:not(.no-tyre)", seconds = 45, fresh = true }
+shot = { name = "tower-nofuel-tyres-on-gap", element = "#drivers-tower" }
+
+[[step]]
+id = "nofuel_tyres_on_int"
+at = "after:nofuel_tyres_on_gap"
+role = "page:overlay"
+do = "wait"
+args = { selector = "#drivers-header:has(#dd-phase[data-phase=\"interval\"]) ~ #drivers-tower.no-fuel:not(.no-tyre)", seconds = 45, fresh = true }
+shot = { name = "tower-nofuel-tyres-on-int", element = "#drivers-tower" }
+
+[[step]]
+id = "both_off"
+at = "after:nofuel_tyres_on_int"
+role = "race_control"
+do = "display"
+args = { compound = false, fuel = false }
+expect = ["not race.settings.show_compound", "not race.settings.show_fuel"]
+timeout = "10s"
+
+[[step]]
+id = "nofuel_tyres_off_gap"
+at = "after:both_off"
+role = "page:overlay"
+do = "wait"
+args = { selector = "#drivers-header:has(#dd-phase[data-phase=\"gap\"]) ~ #drivers-tower.no-fuel.no-tyre", seconds = 45, fresh = true }
+shot = { name = "tower-nofuel-tyres-off-gap", element = "#drivers-tower" }
+
+# The public timing keeps its Tyre and Fuel columns.
+[[step]]
+id = "public_columns"
+at = "after:nofuel_tyres_off_gap"
+role = "viewer"
+do = "read"
+args = { cars = 14 }
+shot = { name = "public-columns-public-live-timing-same-moment", role = "viewer" }
+
+[[step]]
+id = "nofuel_tyres_off_int"
+at = "after:public_columns"
+role = "page:overlay"
+do = "wait"
+args = { selector = "#drivers-header:has(#dd-phase[data-phase=\"interval\"]) ~ #drivers-tower.no-fuel.no-tyre", seconds = 45, fresh = true }
+shot = { name = "tower-nofuel-tyres-off-int", element = "#drivers-tower" }
+
+[[step]]
+id = "both_on"
+at = "after:nofuel_tyres_off_int"
+role = "race_control"
+do = "display"
+args = { compound = true, fuel = true }
+expect = ["race.settings.show_compound", "race.settings.show_fuel"]
+timeout = "10s"
+
+# style-result: the default look, then the league look saved as the overlay builder saves it,
+# on a second page opened after the save; the first keeps the stylesheet it loaded.
+[[step]]
+id = "style_default"
+at = "after:both_on"
+role = "page:overlay"
+do = "wait"
+args = { selector = "#drivers-tower:not(.no-tyre):not(.no-fuel) .dd-row", seconds = 20 }
+shot = { name = "style-result-default", role = "page:overlay" }
+
+[[step]]
+id = "league_look"
+at = "after:style_default"
+role = "api"
+do = "post"
+args = { service = "ui", path = "/api/overlay/layout", json = { page = "drivers", expectedProfile = "demo", layout = { slots = { drivers-header = { left = 1352, top = 64, width = 520, height = 64 }, drivers-tower = { left = 1352, top = 136, width = 520 }, drivers-fastest = { left = 1352, top = 760, width = 520 }, drivers-map = { left = 48, top = 552, width = 480, height = 480 } }, fonts = [], customCss = ":root { --dd-accent: #22d3ee; --dd-bg: rgba(12, 27, 51, 0.92); --dd-row: rgba(34, 211, 238, 0.06); --dd-purple: #f5b301; }" } } }
+expect = ["result('league_look').ok"]
+
+[[step]]
+id = "restyled"
+at = "after:league_look"
+role = "page:restyled"
+do = "open"
+args = { service = "relay", path = "/drivers", wait_for = "#drivers-tower .dd-row", viewport = [1920, 1080] }
+shot = { name = "style-result-league-restyle", role = "page:restyled" }
+
+[[step]]
+id = "restyled_close"
+at = "after:restyled"
+role = "page:restyled"
+do = "close"
+
+# dnf-undo: the wrong car retired, then Undo DNF.
+[[step]]
+id = "wrong_dnf"
+at = "after:restyled_close"
+role = "race_control"
+do = "retire"
+args = { entry = "Delta Sim Team #44" }
+expect = ["row(race.entries, 'entry', 'Delta Sim Team #44').status == 'retired'"]
+timeout = "10s"
+
+[[step]]
+id = "wrong_dnf_desk"
+at = "after:wrong_dnf"
+role = "race_control"
+do = "view"
+args = { area = "race" }
+shot = { name = "dnf-undo-wrong-car", element = ".area[data-area=\"race\"] .dd > .tbl" }
+
+[[step]]
+id = "undo_dnf"
+at = "after:wrong_dnf_desk"
+role = "race_control"
+do = "undo_retire"
+args = { entry = "Delta Sim Team #44" }
+expect = ["row(race.entries, 'entry', 'Delta Sim Team #44').status == 'racing'"]
+timeout = "10s"
+
+[[step]]
+id = "undo_dnf_desk"
+at = "after:undo_dnf"
+role = "race_control"
+do = "view"
+args = { area = "race" }
+shot = { name = "dnf-undo-undo-dnf", element = ".area[data-area=\"race\"] .dd > .tbl" }
+
+# est-ahead: the leader's sender goes quiet, Race Control puts it ahead of P2, its sender comes back.
+[[step]]
+id = "lead"
+at = "after:undo_dnf_desk"
+role = "api"
+do = "get"
+args = { path = "/drivers/race" }
+expect = ["pluck(race.entries, 'status')[0] == 'racing'", "pluck(race.entries, 'status')[1] == 'racing'"]
+timeout = "30s"
+
+[[step]]
+id = "leader_quiet"
+at = "after:lead"
+role = "drivers"
+do = "mute"
+args = { entry = "${lead.entries.0.entry}" }
+expect = ["row(race.entries, 'entry', result('lead').entries[0].entry).status == 'no_data'"]
+timeout = "20s"
+
+[[step]]
+id = "quiet_desk"
+at = "after:leader_quiet"
+role = "race_control"
+do = "view"
+args = { area = "race" }
+timeout = "60s"
+soft = ["pluck(race.entries, 'entry')[0] != result('lead').entries[0].entry",
+          "pluck(race.entries, 'entry')[1] != result('lead').entries[0].entry",
+          "pluck(race.entries, 'entry')[2] != result('lead').entries[0].entry"]
+shot = { name = "est-ahead-quiet", element = ".area[data-area=\"race\"] .dd > .tbl" }
+
+[[step]]
+id = "estimate_ahead"
+at = "after:quiet_desk"
+role = "race_control"
+do = "estimate"
+args = { entry = "${lead.entries.0.entry}", ref = "${lead.entries.1.entry}", seconds = 1.8, ahead = true }
+expect = ["row(race.entries, 'entry', result('lead').entries[0].entry).status == 'est'"]
+timeout = "15s"
+
+[[step]]
+id = "ahead_desk"
+at = "after:estimate_ahead"
+role = "race_control"
+do = "view"
+args = { area = "race" }
+timeout = "10s"
+soft = ["pluck(race.entries, 'entry')[0] == result('lead').entries[0].entry"]
+shot = { name = "est-ahead-ahead-of-11", element = ".area[data-area=\"race\"] .dd > .tbl" }
+
+[[step]]
+id = "ahead_tower"
+at = "after:ahead_desk"
+role = "page:overlay"
+do = "wait"
+args = { selector = "#drivers-tower .dd-est", seconds = 60 }
+shot = { name = "est-ahead-obs-tower", element = "#drivers-tower" }
+
+[[step]]
+id = "sender_back"
+at = "after:ahead_tower"
+role = "drivers"
+do = "unmute"
+args = { entry = "${lead.entries.0.entry}" }
+expect = ["row(race.entries, 'entry', result('lead').entries[0].entry).status == 'racing'"]
+timeout = "20s"
+
+[[step]]
+id = "back_desk"
+at = "after:sender_back"
+role = "race_control"
+do = "view"
+args = { area = "race" }
+shot = { name = "est-ahead-sender-back", element = ".area[data-area=\"race\"] .dd > .tbl" }
+
+[[step]]
+id = "stop_event"
+at = "after:back_desk"
+role = "producer"
+do = "stop_event"
+expect = ["not relay.up"]
+timeout = "30s"

@@ -22,6 +22,7 @@ import drive  # noqa: E402
 import expect  # noqa: E402
 import engine  # noqa: E402
 import gt7_tracks  # noqa: E402
+import overlay_build  # noqa: E402
 import roles  # noqa: E402
 import scenario  # noqa: E402
 import stack  # noqa: E402
@@ -374,17 +375,19 @@ def t_the_registry_has_every_party_and_its_actions():
                              "release", "retire", "rejoin", "go_time", "go_open", "go_minimize", "estimate", "add_lap", "set_time", "correction",
                              "note", "fit", "confirm_dc", "hand_dc", "withdraw_dc", "early_change", "early_keep", "class_laps", "stint_laps", "view", "reject_driver",
                              "correct_driver", "compound", "compounds", "race_start", "approve_all",
-                             "show_standings", "restart_stint", "end_race"},
+                             "show_standings", "restart_stint", "end_race", "undo_retire", "set_name", "display"},
             "commentator": {"open", "close", "hold", "submit_link", "chat", "fit", "view"},
-            "viewer": {"open", "close", "hold", "read"},
+            "viewer": {"open", "close", "hold", "read", "class_filter"},
             "driver": {"open", "close", "hold", "register"},
-            "drivers": {"register", "register_stint", "start", "pit", "box", "lobby", "release", "drop", "mute", "rejoin", "stop",
+            "drivers": {"register", "register_stint", "start", "pit", "box", "lobby", "release", "drop", "mute", "unmute", "rejoin", "stop",
                         "chequer", "next_lobby", "leave_early", "change", "end_session", "race_session", "hold_gap", "crash", "restart_lobby"},
             "probe": {"watch", "mark", "kit", "race_reset", "spectator", "stop_spectator", "check", "report"},
             "sender": {"ps5", "session", "start", "sink", "check", "keys", "stop"},
             "terminal": {"open", "close", "hold"}, "dashboard": {"open", "close", "hold", "view", "settings"}}
     for kind, actions in want.items():
         assert kind in REG, f"role {kind} is not registered"
+        if "open" in actions:
+            actions = actions | {"wait"}   # every page waits for a state it shows
         assert set(REG[kind].action_names()) == actions, f"{kind}: {sorted(REG[kind].action_names())}"
 
 
@@ -1367,6 +1370,72 @@ def t_race_control_sets_an_estimate_on_a_sending_car_and_decides_an_early_box_ex
     assert page.els[anchor].value == "stop"
     assert role.do("early_keep", {"entry": "B #2"}) == {"status": "Early box exit dismissed: B #2"}
     fails(lambda: role.do("early_keep", {"entry": "A #1"}), "no early box exit of 'A #1'")
+
+def t_race_control_sets_a_shown_name_and_undoes_a_dnf():
+    role, page, _ = desk()
+    page.add('.dd select[aria-label="Entry whose driver name to change"]', options=["A #1", "B #2"])
+    page.add('.dd select[aria-label="Driver whose name to change"]', options=["Driver 1-1", "Driver 1-2"])
+    name = page.add('.dd input[aria-label="Shown driver name"]')
+    desk_button(page, "Set name", "/drivers/race/driver-name", "Name set", armed=False)
+    assert role.do("set_name", {"entry": "B #2", "name": "Sam Okafor"}) == {"status": "Name set"}
+    assert page.els['.dd select[aria-label="Entry whose driver name to change"]'].value == "B #2"
+    assert name.value == "Sam Okafor" and page.clicks[0] == '.navbtn[data-area="corrections"]', \
+        "the name form sits in the Corrections area"
+    role.do("set_name", {"entry": "A #1", "name": "X", "driver": "Driver 1-2"})
+    assert page.els['.dd select[aria-label="Driver whose name to change"]'].value == "Driver 1-2"
+    fails(lambda: role.do("set_name", {"entry": "A #1"}), "needs args.entry and args.name")
+    page.add('.dd select[aria-label="Entry to retire"]', options=["A #1", "B #2"])
+    key = desk_button(page, "Undo DNF", "/drivers/race/retire", "Retirement undone", armed=False)
+    assert role.do("undo_retire", {"entry": "B #2"}) == {"status": "Retirement undone"}
+    assert page.clicks[-1] == key, "Undo DNF is one click"
+
+
+def t_race_control_switches_the_towers_compound_and_fuel_columns():
+    role, page, _ = desk()
+    boxes = {}
+    for label in ("Show compound", "Show fuel"):
+        def flip(label=label):
+            box = boxes[label]
+            box.checked = not box.checked
+            page.respond("/console/race-control/drivers/race/settings")
+            status = page.els['.dd .msg.cur[role="status"]']
+            status.text, status.attrs["class"] = label + (" on" if box.checked else " off"), "msg"
+        boxes[label] = page.add(f'.dd input[aria-label="{label}"]', checked=True, on_click=flip)
+    out = role.do("display", {"compound": False, "fuel": True})
+    assert out == {"compound": "Show compound off", "fuel": "kept"}, out
+    assert not boxes["Show compound"].checked and boxes["Show fuel"].checked
+    assert page.clicks[0] == '.navbtn[data-area="dashboard"]', "the switches sit in the Dashboard area"
+    assert role.do("display", {"compound": True, "fuel": False}) == {"compound": "Show compound on",
+                                                                     "fuel": "Show fuel off"}
+    fails(lambda: role.do("display", {}), "needs args.compound or args.fuel")
+    fails(lambda: role.do("display", {"fuel": "off"}), "true or false")
+
+
+def t_a_viewer_picks_a_class_in_the_public_timing():
+    role, page, _ = make(party.ViewerRole, links={"timing": "L"})
+    pick = page.add("#class-filter", options=["All classes", "Hypercar", "GT3"])
+    assert role.do("class_filter", {"class": "GT3"}) == {"class": "GT3"} and pick.value == "GT3"
+    assert role.do("class_filter", {"class": ""}) == {"class": "All classes"} and pick.value == "All classes"
+    fails(lambda: role.do("class_filter", {"class": "GT4"}), "no option 'GT4'")
+
+
+def t_a_page_waits_for_a_state_and_with_fresh_for_its_start():
+    role, page, _ = make(builtin.PageRole, "page:overlay")
+    fails(lambda: role.do("wait", {"selector": "#x"}), "the page is not open")
+    role.do("open", {"path": "/drivers"})
+    phase = page.add('#dd-phase[data-phase="gap"]')
+    start = page.clock.t
+    page.after(4.0, lambda: setattr(phase, "visible", False))
+    page.after(19.0, lambda: setattr(phase, "visible", True))
+    out = role.do("wait", {"selector": '#dd-phase[data-phase="gap"]', "fresh": True})
+    assert 19.0 <= page.clock.t - start < 19.5 and out["waited_s"] >= 19.0, \
+        f"a state already shown is waited out, then caught as it begins again: {out}"
+    assert role.do("wait", {"selector": '#dd-phase[data-phase="gap"]'})["waited_s"] == 0, "shown now: no wait"
+    phase.visible = False
+    fails(lambda: role.do("wait", {"selector": '#dd-phase[data-phase="gap"]', "seconds": 3}), "not shown within 3s")
+    fails(lambda: role.do("wait", {"selector": "#x", "seconds": 600}), "up to 120")
+    fails(lambda: role.do("wait", {}), "needs args.selector")
+
 
 def t_race_control_confirms_a_dc_and_sets_a_class_lap_count():
     role, page, _ = desk()
@@ -2835,6 +2904,39 @@ FULL_SHOTS = {   # the deck's images as `full` takes them: name -> (step id, rol
     'finished-2': ('shot_finished_2', 'viewer', ''),
     'new-cockpit-finished': ('shot_new_cockpit_finished', 'commentator:Comms 3', '#timingCard'),
 }
+DESK_ROWS = '.area[data-area="race"] .dd > .tbl'
+DECK_MOMENT_SHOTS = {   # the deck's images `deck-moments` takes: name -> (step id, role, element)
+    'no-sender-no-sender': ('no_sender_desk', 'race_control', DESK_ROWS),
+    'no-sender-sender-connects': ('sender_connects_desk', 'race_control', DESK_ROWS),
+    'no-sender-takes-over': ('sender_takes_over', 'page:overlay', '#drivers-tower'),
+    'names-desk-before': ('names_desk_before', 'race_control', DESK_ROWS),
+    'names-tower-before': ('names_tower_before', 'page:overlay', '#drivers-tower'),
+    'names-desk-after': ('names_desk_after', 'race_control', DESK_ROWS),
+    'names-tower-after': ('names_tower_after', 'page:overlay', '#drivers-tower'),
+    'long-names-public-live-timing': ('long_name_public', 'viewer', ''),
+    'long-names-standings-page': ('standings_long_name', 'page:standings', ''),
+    'tower-notyre-gap': ('notyre_gap', 'page:overlay', '#drivers-tower'),
+    'tower-notyre-int': ('notyre_int', 'page:overlay', '#drivers-tower'),
+    'tower-nofuel-tyres-on-gap': ('nofuel_tyres_on_gap', 'page:overlay', '#drivers-tower'),
+    'tower-nofuel-tyres-on-int': ('nofuel_tyres_on_int', 'page:overlay', '#drivers-tower'),
+    'tower-nofuel-tyres-off-gap': ('nofuel_tyres_off_gap', 'page:overlay', '#drivers-tower'),
+    'tower-nofuel-tyres-off-int': ('nofuel_tyres_off_int', 'page:overlay', '#drivers-tower'),
+    'public-columns-public-live-timing-same-moment': ('public_columns', 'viewer', ''),
+    'style-result-default': ('style_default', 'page:overlay', ''),
+    'style-result-league-restyle': ('restyled', 'page:restyled', ''),
+    'dnf-undo-wrong-car': ('wrong_dnf_desk', 'race_control', DESK_ROWS),
+    'dnf-undo-undo-dnf': ('undo_dnf_desk', 'race_control', DESK_ROWS),
+    'est-ahead-quiet': ('quiet_desk', 'race_control', DESK_ROWS),
+    'est-ahead-ahead-of-11': ('ahead_desk', 'race_control', DESK_ROWS),
+    'est-ahead-obs-tower': ('ahead_tower', 'page:overlay', '#drivers-tower'),
+    'est-ahead-sender-back': ('back_desk', 'race_control', DESK_ROWS),
+}
+MULTICLASS_DECK_SHOTS = {
+    'classes-one-tower-two-categories': ('mc_one_tower', 'page:overlay', '#drivers-tower'),
+    'classes-map-obs-overlay': ('mc_map', 'page:overlay', ''),
+    'classes-a-tower-with-a-set-height': ('mc_paged_gt3', 'page:paged', '#drivers-tower'),
+    'classes-map-public-live-timing': ('mc_public_gt3', 'viewer', ''),
+}
 LIVE_TIMING_SHOTS = {   # no deck image yet: the live timing table at the grid and at the finish
     'live-timing-grid-1': ('shot_live_timing_grid_1', 'page:live-timing', ''),
     'live-timing-finish-1': ('shot_live_timing_finish_1', 'page:live-timing', ''),
@@ -2939,6 +3041,48 @@ def t_no_desk_area_shot_is_taken_while_the_go_window_covers_the_desk():
                 covered.append((name, s.id))
                 break
     assert covered == [], f"the GO window opened by these steps covers the shot's table: {covered}"
+
+
+def _shots_of(name):
+    loaded = scenario.load(os.path.join(SIM, "scenarios", name + ".toml"), REG)
+    return loaded, {s.shot.name: (s.id, s.shot.role or s.role, s.shot.element) for s in loaded.steps if s.shot}
+
+
+def t_the_deck_moments_scenario_takes_the_decks_24_images():
+    loaded, shots = _shots_of("deck-moments")
+    assert shots == DECK_MOMENT_SHOTS, \
+        f"each deck image comes from its step, role and element: {set(shots) ^ set(DECK_MOMENT_SHOTS)}"
+    assert loaded.event["cars"] == 14 and loaded.event["track_length_m"] == _full().event["track_length_m"], \
+        "the deck's race: full's 14 cars on its lap"
+    assert loaded.steps[-1].do == "stop_event", "Stop event ends the relay, so it is the last step"
+    kinds = {s.role.split(":")[0] for s in loaded.steps}
+    assert not kinds & {"obs", "stream"}, "every still is a page: neither --record nor --obs real is needed"
+
+
+def t_the_deck_moments_league_look_is_what_the_overlay_builder_compiles():
+    with open(os.path.join(SIM, "scenarios", "deck-moments.toml"), "rb") as fh:
+        steps = {s["id"]: s for s in tomllib.load(fh)["step"]}
+    body = steps["league_look"]["args"]["json"]
+    assert steps["league_look"]["args"]["path"] == "/api/overlay/layout" and body["page"] == "drivers"
+    with open(os.path.join(ROOT, "src", "obs", "drivers.html"), encoding="utf-8") as fh:
+        slots = overlay_build.extract_slots(fh.read())
+    css = overlay_build.compile_overlay_css(body["layout"], slots)
+    for slot, props in body["layout"]["slots"].items():
+        for prop, value in props.items():
+            assert f"{prop}: {value}px" in css.split(f"#{slot} {{", 1)[1].split("}", 1)[0], \
+                f"the builder keeps {slot}.{prop}: {css}"
+    assert "--dd-accent: #22d3ee" in css, "the league accent reaches the page's colour variables"
+
+
+def t_the_multiclass_scenario_takes_the_decks_class_images():
+    loaded, shots = _shots_of("multiclass")
+    assert {k: shots.get(k) for k in MULTICLASS_DECK_SHOTS} == MULTICLASS_DECK_SHOTS, shots
+    with open(os.path.join(SIM, "scenarios", "multiclass.toml"), "rb") as fh:
+        steps = {s["id"]: s for s in tomllib.load(fh)["step"]}
+    height = steps["mc_height"]["args"]["json"]["layout"]["slots"]["drivers-tower"]["height"]
+    rows = (height - 8) // 40   # drivers.html: 4 px padding top and bottom, 40 px rows
+    assert loaded.event["cars"] + len(loaded.event["classes"]) > rows >= loaded.event["cars"] // 2 + 1, \
+        f"a {height} px tower holds one class with its header but not both: {rows} rows"
 
 
 def t_the_full_scenario_closes_pages_while_the_film_does_not_need_them():
