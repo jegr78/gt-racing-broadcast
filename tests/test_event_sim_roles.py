@@ -2929,7 +2929,7 @@ DECK_MOMENT_SHOTS = {   # the deck's images `deck-moments` takes: name -> (step 
     'est-ahead-quiet': ('quiet_desk', 'race_control', DESK_ROWS),
     'est-ahead-ahead-of-11': ('ahead_desk', 'race_control', DESK_ROWS),
     'est-ahead-obs-tower': ('ahead_tower', 'page:overlay', '#drivers-tower'),
-    'est-ahead-sender-back': ('back_desk', 'race_control', DESK_ROWS),
+    'est-ahead-sender-back': ('back_desk_shot', 'race_control', DESK_ROWS),
 }
 MULTICLASS_DECK_SHOTS = {
     'classes-one-tower-two-categories': ('mc_one_tower', 'page:overlay', '#drivers-tower'),

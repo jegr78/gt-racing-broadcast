@@ -511,6 +511,14 @@ at = "after:sender_back"
 role = "race_control"
 do = "view"
 args = { area = "race" }
+
+# The desk drops the estimate on its next poll after the sender is back.
+[[step]]
+id = "back_desk_shot"
+at = "after:back_desk"
+role = "race_control"
+do = "wait"
+args = { selector = ".area[data-area=\"race\"] .dd > .tbl tr:has-text(\"${lead.entries.0.entry}\"):not(:has-text(\"EST\"))", seconds = 30 }
 shot = { name = "est-ahead-sender-back", element = ".area[data-area=\"race\"] .dd > .tbl" }
 
 [[step]]
