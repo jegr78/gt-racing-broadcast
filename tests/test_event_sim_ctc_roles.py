@@ -4,6 +4,7 @@ the stand-in's test ids, its load checks, and the stand-in selectors against the
 checkout's view when RACECAST_SIM_CTC_CHECKOUT names one.
 Run: python3 tests/test_event_sim_ctc_roles.py"""
 import contextlib
+import datetime
 import io
 import json
 import os
@@ -33,9 +34,12 @@ class Page(fake.Page):
 
     def __init__(self, clock):
         super().__init__(clock)
-        self.rows, self.read_args = [], []
+        self.rows, self.read_args, self.settled, self.settle_args = [], [], True, []
 
     def evaluate(self, script, arg=None):
+        if script == discord_view.SETTLED_SCRIPT:
+            self.settle_args.append(arg)
+            return self.settled
         if script == discord_view.READ_SCRIPT:
             self.read_args.append(arg)
             return self.rows(self) if callable(self.rows) else self.rows
@@ -99,6 +103,20 @@ def t_a_command_types_its_text_and_options_and_returns_the_reply():
     out = role.do("command", {"text": "/stats driver", "options": {"name": "Test Alpha 1"}})
     assert box.value == "/stats driver 'name:Test Alpha 1'", box.value
     assert out == {"reply": "deferred"}, out
+
+
+def t_a_deferred_reply_waits_until_the_view_shows_the_answer():
+    role, page, _ = make()
+    page.add(SEL["button"].format(label="Review lineup"),
+             on_click=lambda: page.respond(INTERACT, 200, {"type": "deferred"}))
+    page.settled = False
+    page.after(2.0, lambda: setattr(page, "settled", True))
+    begin = page.clock.t
+    assert role.do("press", {"button": "Review lineup"}) == {"reply": "deferred"}
+    assert page.clock.t - begin >= 2.0, "the next step must not act on the components the answer replaces"
+    assert page.settle_args[-1] == {"message": SEL["message"], "title": SEL["channel_title"], "placeholder": discord_view.THINKING}, page.settle_args
+    page.settled = False
+    raises(lambda: role.do("press", {"button": "Review lineup"}), "the answer")
 
 
 def t_a_failed_interaction_fails_the_step():
@@ -297,6 +315,9 @@ class AdminPage(Page):
     def evaluate(self, script, arg=None):
         if script == ctc_admin.LINKS_SCRIPT:
             return self.links
+        if script == ctc_admin.LOCAL_TIME_SCRIPT:
+            self.local_minutes = arg
+            return "2027-03-06T21:05"
         return super().evaluate(script, arg)
 
 
@@ -535,6 +556,37 @@ def t_publish_posts_the_named_outputs_and_saves_the_teaser_before_the_preview():
     assert f"{fake.BASE}/admin/matches/{MATCH}/edit" in page.gotos, page.gotos
     raises(lambda: role.do("publish", {"match": MATCH, "outputs": ["match preview"]}), "teaser")
     raises(lambda: role.do("publish", {"match": MATCH, "outputs": ["poster"]}), "poster")
+
+
+def t_matchday_settings_posts_the_matchday_schedule_graphic_and_announcement():
+    role, page, _ = admin()
+    page.add(CSEL["post_schedule"])
+    out = role.do("matchday_settings", {"matchday": MATCHDAY})
+    assert out == {"posted": "matchday schedule"}, out
+    assert page.gotos[-1] == f"{fake.BASE}/admin/matchdays/{MATCHDAY}", page.gotos
+    raises(lambda: role.do("matchday_settings", {}), "matchday")
+
+
+def t_start_in_sets_the_start_in_the_browsers_time_and_reads_back_what_ctc_stored():
+    role, page, _ = admin()
+    field = page.add(CSEL["race_start"], attrs={"data-utc-time": "2027-07-06T20:05:00Z"})
+    page.add(CSEL["save_race"])
+    ctc_admin.now = lambda: datetime.datetime(2027, 7, 6, 19, 0, tzinfo=datetime.timezone.utc)
+    out = role.do("start_in", {"race": RACES[0], "minutes": 65})
+    assert page.local_minutes == 65 and field.value == "2027-03-06T21:05", "typed in the browser's own time"
+    assert out == {"start": "2027-07-06T20:05:00+00:00", "minutes_ahead": 65.0}, out
+    raises(lambda: role.do("start_in", {"race": RACES[0], "minutes": 0}), "minutes")
+
+
+def t_apply_lineup_applies_the_teams_current_revision_and_returns_its_drivers():
+    role, page, _ = admin()
+    role.teams.update(TEAMS)
+    page.add(CSEL["apply_revision"])
+    page.add(CSEL["lineup_status"], text="APPLIED")
+    page.add(CSEL["applied_lines"], texts=["Test_Alpha_1", "Test_Alpha_2"])
+    out = role.do("apply_lineup", {"race": RACES[0], "team": "ALF"})
+    assert out == {"status": "APPLIED", "drivers": ["Test_Alpha_1", "Test_Alpha_2"]}, out
+    assert page.gotos[0] == f"{fake.BASE}/admin/matchday-lineups/{RACES[0]}/{TEAMS['ALF']}", page.gotos
 
 
 def t_every_ctc_selector_names_something_the_checkouts_templates_have():

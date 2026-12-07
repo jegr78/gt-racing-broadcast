@@ -14,6 +14,7 @@ from roles.party import CONFIRM_S, Surface
 INTERACT = "/sim/view/interact"
 INTERACT_MS = 15000           # CTC answers within three seconds, the stand-in forwards for ten
 FAILED = "This interaction failed"
+THINKING = "CTC Manager is thinking..."   # the stand-in's placeholder until the first follow-up
 WAIT_MAX_S = 600
 CHANNEL_RE = re.compile(r"[a-z0-9][a-z0-9_-]{0,99}")
 OPTION_RE = re.compile(r"[a-z][a-z0-9_]{0,31}")
@@ -26,6 +27,29 @@ READ_SCRIPT = """(s) => Array.from(document.querySelectorAll(s.message)).map(m =
     attachments: Array.from(m.querySelectorAll('.attachment')).map(a => {
       const img = a.querySelector('img'); return img ? img.getAttribute('alt') || '' : t(a, 'a'); })};
 })"""
+
+# True once the stand-in holds the answer to a deferred interaction and the view shows exactly the
+# stand-in's messages and components of the open channel. The view skips its refresh while a
+# component has the focus, so the script takes the focus away.
+SETTLED_SCRIPT = """async (s) => {
+  const me = new URLSearchParams(location.search).get('as');
+  const r = await fetch('/sim/view/state?as=' + encodeURIComponent(me));
+  if (!r.ok) return false;
+  const state = await r.json();
+  const title = document.querySelector(s.title).textContent;
+  const channel = state.channels.find(c => c.name === title);
+  if (!channel) return false;
+  const messages = state.messages[channel.id] || [];
+  if (messages.some(m => m.content === s.placeholder)) return false;
+  const focus = document.activeElement;
+  if (focus && focus.closest('.components')) focus.blur();
+  const shown = Array.from(document.querySelectorAll(s.message)).map(m => [m.getAttribute('data-message-id'),
+    (m.querySelector('.content') || {textContent: ''}).textContent,
+    Array.from(m.querySelectorAll('[data-testid^="component-"]')).map(c => c.getAttribute('data-testid'))]);
+  const held = messages.map(m => [m.id, m.content || '', (m.components || []).flatMap(row => row.components || [])
+    .filter(c => c.type === 2 || c.type === 3).map(c => 'component-' + c.custom_id)]);
+  return JSON.stringify(shown) === JSON.stringify(held);
+}"""
 
 
 def _line(text):
@@ -106,6 +130,10 @@ class DiscordViewRole(Surface):
             raise StepError(f"{what}: {body.get('message') or f'HTTP {resp.status}'}")
         if body.get("type") == "failed":
             raise StepError(f"{what}: {FAILED}")
+        if body.get("type") in ("deferred", "private"):
+            arg = {"message": self.sel("message"), "title": self.sel("channel_title"), "placeholder": THINKING}
+            self.until(lambda: self.pg.evaluate(SETTLED_SCRIPT, arg), f"{what}: the answer",
+                       timeout=INTERACT_MS / 1000, slow=None)
         return {"reply": str(body.get("type", ""))}
 
     def _rows(self, last=None):

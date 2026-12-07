@@ -4,6 +4,7 @@
 credentials (never typed into a page); like every page role it aborts requests that leave the
 machine. Each action fills CTC's labelled controls, submits and reads the result from the
 page it lands on. A CTC error page, a field error or an error flash fails the step with its text."""
+import datetime
 import re
 from urllib.parse import urlsplit
 
@@ -11,11 +12,18 @@ from roles import Role, StepError, Unavailable, builtin, ctc_selectors, register
 from roles.party import CONTROL_MS, Surface
 
 LINKS_SCRIPT = "(sel) => Array.from(document.querySelectorAll(sel)).map(a => a.getAttribute('href') || '')"
+# The browser's own local time `minutes` from now, as a datetime-local input takes it.
+LOCAL_TIME_SCRIPT = ("(m) => { const d = new Date(Date.now() + m * 60000); const p = n => String(n).padStart(2, '0');"
+                     " return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`; }")
 SUBMIT_MS = 30000             # a form that calls Discord, such as Create Discord Channel, answers in seconds
 COMMANDS = ("picks", "lineup", "stats")
 POSTS = (("post_settings", "settings"), ("post_lobby", "lobby settings"), ("post_preview", "match preview"))
 WEBHOOKS = {"announcements": ("hook_announcements", None), "race-results": ("hook_results", "results_channel"),
             "standings": ("hook_standings", "standings_channel")}
+
+
+def now():
+    return datetime.datetime.now(datetime.timezone.utc)
 
 
 def _last(href):
@@ -27,7 +35,8 @@ class CtcAdminRole(Surface):
     """`season` (name, year, number, lineup_size, lobby_rules, tracks, pool [{label, category}]), `team` (season, name, short,
     drivers), `match` (season, home, away, legs, matchday), `discord` (season, webhooks, roles,
     picks_channels, category), `register` (command), `match_channel` (match), `open_picks`
-    (matchday), `approve_pick` (race), `publish` (match, outputs, teaser)."""
+    (matchday), `approve_pick` (race), `publish` (match, outputs, teaser), `start_in` (race,
+    minutes), `apply_lineup` (race, team)."""
     kind = "ctc_admin"
     needs_ctc = True
     service = "ctc"
@@ -292,3 +301,33 @@ class CtcAdminRole(Surface):
             self._go(f"/admin/matches/{match}")
             self._submit(known[what], f"Post {what}")
         return {"posted": list(outputs)}
+
+    def act_matchday_settings(self, args):
+        """The matchday page's Post Matchday Schedule: the graphic and announcement with every start."""
+        matchday = self._text(args, "matchday", "matchday_settings")
+        self._go(f"/admin/matchdays/{matchday}")
+        self._submit("post_schedule", "Post Matchday Schedule")
+        return {"posted": "matchday schedule"}
+
+    def act_start_in(self, args):
+        """The race starts `minutes` from now. The form converts the browser's local time to the
+        UTC instant CTC stores; the result is that stored start, read back."""
+        race, minutes = self._text(args, "race", "start_in"), args.get("minutes")
+        if type(minutes) not in (int, float) or minutes <= 0:
+            raise StepError(f"start_in: minutes is a number above 0, not {minutes!r}")
+        self._go(f"/admin/races/{race}/edit")
+        self.fill(self.sel("race_start"), self.pg.evaluate(LOCAL_TIME_SCRIPT, minutes), "Date & Time")
+        self._submit("save_race", "Save Race")
+        self._go(f"/admin/races/{race}/edit")
+        stored = self.attr(self.sel("race_start"), "data-utc-time")
+        if not stored:
+            raise StepError("start_in: CTC shows no start for the race")
+        start = datetime.datetime.fromisoformat(stored).astimezone(datetime.timezone.utc)
+        return {"start": start.isoformat(), "minutes_ahead": round((start - now()).total_seconds() / 60, 1)}
+
+    def act_apply_lineup(self, args):
+        race = self._text(args, "race", "apply_lineup")
+        team = self._team(self._text(args, "team", "apply_lineup"))
+        self._go(f"/admin/matchday-lineups/{race}/{team}")
+        self._submit("apply_revision", f"apply {args['team']}'s lineup")
+        return {"status": self.text(self.sel("lineup_status")), "drivers": self.texts(self.sel("applied_lines"))}

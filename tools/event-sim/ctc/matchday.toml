@@ -285,8 +285,145 @@ args = { match = "${match.match_id}", outputs = ["settings", "lobby settings"] }
 caption = "The admin publishes the approved settings and lobby settings"
 
 [[step]]
-id = "explore_hold"
+id = "start_in"
 at = "after:publish"
-role = "director"
-do = "hold"
-args = { seconds = 1500 }
+role = "ctc_admin"
+do = "start_in"
+args = { race = "${match.race_id}", minutes = 65 }
+expect = ["60 < result('start_in').minutes_ahead < 70"]
+caption = "Race day: the leg starts in 65 minutes, so lineups close in five"
+
+[[step]]
+id = "matchday_settings"
+at = "after:start_in"
+role = "ctc_admin"
+do = "matchday_settings"
+args = { matchday = "${match.matchday_id}" }
+caption = "The admin posts the matchday schedule: graphic and announcement"
+
+[[step]]
+id = "lineup_alf"
+at = "after:matchday_settings"
+role = "discord:alpha-manager"
+do = "command"
+args = { channel = "team-alpha", text = "/lineup" }
+caption = "Lineups are open until one hour before the start: the home team's manager opens /lineup"
+
+[[step]]
+id = "lineup_alf_leg"
+at = "after:lineup_alf"
+role = "discord:alpha-manager"
+do = "choose"
+args = { select = "ctc-lineup:", values = ["${match.race_id}:${alpha.team_id}"] }
+
+[[step]]
+id = "lineup_alf_enter"
+at = "after:lineup_alf_leg"
+role = "discord:alpha-manager"
+do = "press"
+args = { button = "Enter lineup" }
+
+[[step]]
+id = "lineup_alf_drivers"
+at = "after:lineup_alf_enter"
+role = "discord:alpha-manager"
+do = "choose"
+args = { select = "ctc-lineup:", values = ["Test_Alpha_1 · ALF", "Test_Alpha_2 · ALF", "Test_Alpha_3 · ALF", "Test_Alpha_4 · ALF", "Test_Alpha_5 · ALF", "Test_Alpha_6 · ALF"] }
+caption = "Six drivers from the team's registered drivers"
+
+[[step]]
+id = "lineup_alf_review"
+at = "after:lineup_alf_drivers"
+role = "discord:alpha-manager"
+do = "press"
+args = { button = "Review lineup" }
+
+[[step]]
+id = "lineup_alf_confirm"
+at = "after:lineup_alf_review"
+role = "discord:alpha-manager"
+do = "press"
+args = { button = "Confirm lineup" }
+
+[[step]]
+id = "lineup_alf_saved"
+at = "after:lineup_alf_confirm"
+role = "discord:alpha-manager"
+do = "wait"
+args = { channel = "team-alpha", contains = "Saved revision 1", ephemeral = true }
+
+[[step]]
+id = "lineup_brv"
+at = "after:lineup_alf_saved"
+role = "discord:bravo-manager"
+do = "command"
+args = { channel = "team-bravo", text = "/lineup" }
+caption = "The away team's manager opens /lineup"
+
+[[step]]
+id = "lineup_brv_leg"
+at = "after:lineup_brv"
+role = "discord:bravo-manager"
+do = "choose"
+args = { select = "ctc-lineup:", values = ["${match.race_id}:${bravo.team_id}"] }
+
+[[step]]
+id = "lineup_brv_enter"
+at = "after:lineup_brv_leg"
+role = "discord:bravo-manager"
+do = "press"
+args = { button = "Enter lineup" }
+
+[[step]]
+id = "lineup_brv_drivers"
+at = "after:lineup_brv_enter"
+role = "discord:bravo-manager"
+do = "choose"
+args = { select = "ctc-lineup:", values = ["Test_Bravo_1 · BRV", "Test_Bravo_2 · BRV", "Test_Bravo_3 · BRV", "Test_Bravo_4 · BRV", "Test_Bravo_5 · BRV", "Test_Bravo_6 · BRV"] }
+caption = "Six drivers from the team's registered drivers"
+
+[[step]]
+id = "lineup_brv_review"
+at = "after:lineup_brv_drivers"
+role = "discord:bravo-manager"
+do = "press"
+args = { button = "Review lineup" }
+
+[[step]]
+id = "lineup_brv_confirm"
+at = "after:lineup_brv_review"
+role = "discord:bravo-manager"
+do = "press"
+args = { button = "Confirm lineup" }
+
+[[step]]
+id = "lineup_brv_saved"
+at = "after:lineup_brv_confirm"
+role = "discord:bravo-manager"
+do = "wait"
+args = { channel = "team-bravo", contains = "Saved revision 1", ephemeral = true }
+
+[[step]]
+id = "apply_alf"
+at = "after:lineup_brv_saved"
+role = "ctc_admin"
+do = "apply_lineup"
+args = { race = "${match.race_id}", team = "ALF" }
+expect = ["len(result('apply_alf').drivers) == 6"]
+caption = "The admin applies both submitted lineups to the race"
+
+[[step]]
+id = "apply_brv"
+at = "after:apply_alf"
+role = "ctc_admin"
+do = "apply_lineup"
+args = { race = "${match.race_id}", team = "BRV" }
+expect = ["len(result('apply_brv').drivers) == 6"]
+
+[[step]]
+id = "preview"
+at = "after:apply_brv"
+role = "ctc_admin"
+do = "publish"
+args = { match = "${match.match_id}", outputs = ["match preview"], teaser = "Alpha and Bravo open the 2027 season at Suzuka." }
+caption = "The admin posts the match preview with its teaser"
