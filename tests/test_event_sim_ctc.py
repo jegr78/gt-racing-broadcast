@@ -210,8 +210,8 @@ def t_the_matchday_scenario_loads_and_every_party_step_is_chained():
     path = os.path.join(os.path.dirname(ctc.__file__), "ctc", "matchday.toml")
     loaded = scenario.load(path, roles.default_registry())
     assert loaded.max_minutes == 110, loaded.max_minutes
-    unchained = [s.id for s in loaded.steps[1:] if s.at.kind != "after"]
-    assert not unchained, f"every step waits for the one before it: {unchained}"
+    unchained = [s.id for s in loaded.steps[1:] if s.at.kind not in ("after", "race")]
+    assert not unchained, f"every step waits for the one before it or for the race: {unchained}"
     chapters = [s.chapter for s in loaded.steps if s.chapter]
     assert chapters[0] == "Before race day", chapters
 

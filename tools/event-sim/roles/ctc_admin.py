@@ -5,6 +5,7 @@ credentials (never typed into a page); like every page role it aborts requests t
 machine. Each action fills CTC's labelled controls, submits and reads the result from the
 page it lands on. A CTC error page, a field error or an error flash fails the step with its text."""
 import datetime
+import zoneinfo
 import re
 from urllib.parse import urlsplit
 
@@ -27,8 +28,16 @@ RESULT_ROWS_SCRIPT = """(sel) => Array.from(document.querySelectorAll(sel)).map(
 SCORES = {"provisional": "post_provisional", "final": "post_match_results"}
 
 
+BERLIN = zoneinfo.ZoneInfo("Europe/Berlin")
+RULING_WAIT_S = 120
+
+
 def now():
     return datetime.datetime.now(datetime.timezone.utc)
+
+
+def _number(text):
+    return int(text) if str(text).strip().isdigit() else None
 
 
 def _last(href):
@@ -259,6 +268,11 @@ class CtcAdminRole(Surface):
         channels, roles = guild.get("channels", {}), guild.get("roles", {})
         hooks, team_roles = args.get("webhooks", {}), args.get("roles", {})
         picks, category = args.get("picks_channels", {}), args.get("category", "Matches")
+        stewards = args.get("stewards")
+        if stewards is not None and not (isinstance(stewards, dict) and isinstance(stewards.get("channel"), str)
+                                         and isinstance(stewards.get("roles"), list) and stewards["roles"]
+                                         and all(isinstance(r, str) for r in stewards["roles"])):
+            raise StepError(f"discord: stewards is {{channel, roles}} by name, not {stewards!r}")
         if not guild:
             raise StepError("discord: the run knows no stand-in guild")
         for what, table in (("webhooks", hooks), ("roles", team_roles), ("picks_channels", picks)):
@@ -267,7 +281,9 @@ class CtcAdminRole(Surface):
         unknown = ([f"webhook channel {k!r}" for k in hooks if k not in WEBHOOKS]
                    + [f"category {category!r}"] * (category not in channels)
                    + [f"role {r!r}" for r in team_roles.values() if r not in roles]
-                   + [f"channel {c!r}" for c in picks.values() if c not in channels])
+                   + [f"channel {c!r}" for c in picks.values() if c not in channels]
+                   + ([f"channel {stewards['channel']!r}"] * (stewards["channel"] not in channels)
+                      + [f"role {r!r}" for r in stewards["roles"] if r not in roles] if stewards else []))
         if unknown:
             raise StepError(f"discord: the stand-in's guild has no {', '.join(unknown)}")
         targets = {short: self._team(short) for short in (*team_roles, *picks)}
@@ -281,6 +297,10 @@ class CtcAdminRole(Surface):
             self.fill(self.sel(hook), url, f"{channel} webhook")
             if channel_id:
                 self.fill(self.sel(channel_id), channels[channel], f"{channel} channel ID")
+        if stewards:
+            self.fill(self.sel("stewards_channel"), channels[stewards["channel"]], "Stewards parent channel ID")
+            self.fill(self.sel("staff_roles"), ",".join(roles[r] for r in stewards["roles"]),
+                      "Stewards and management role IDs")
         self._submit("save", "save the Discord configuration")
         for short, role in team_roles.items():
             self._go(f"/admin/teams/{targets[short]}/edit")
@@ -351,7 +371,8 @@ class CtcAdminRole(Surface):
     def act_review_draft(self, args):
         """The race's racecast draft in CTC's results editor: the prefilled rows and CTC's notes."""
         self._draft(self._text(args, "race", "review_draft"))
-        rows = self.pg.evaluate(RESULT_ROWS_SCRIPT, self.sel("result_rows")) or []
+        rows = [dict(r, position=_number(r["position"]), quali=_number(r["quali"]))
+                for r in self.pg.evaluate(RESULT_ROWS_SCRIPT, self.sel("result_rows")) or []]
         teams = {}
         for r in rows:
             teams.setdefault(r["team"], []).append(r["driver"])
@@ -395,6 +416,71 @@ class CtcAdminRole(Surface):
             raise StepError("start_in: CTC shows no start for the race")
         start = datetime.datetime.fromisoformat(stored).astimezone(datetime.timezone.utc)
         return {"start": start.isoformat(), "minutes_ahead": round((start - now()).total_seconds() / 60, 1)}
+
+    def act_incident_window(self, args):
+        """Reporting for the match opens until the first whole minute `minutes` from now; the
+        form takes that deadline in Berlin time with its UTC offset."""
+        match, minutes = self._text(args, "match", "incident_window"), args.get("minutes")
+        if type(minutes) not in (int, float) or minutes <= 0:
+            raise StepError(f"incident_window: minutes is a number above 0, not {minutes!r}")
+        due = now() + datetime.timedelta(minutes=minutes)
+        due = due.replace(second=0, microsecond=0) + (datetime.timedelta(minutes=1) if due.second or due.microsecond
+                                                      else datetime.timedelta())
+        berlin = due.astimezone(BERLIN)
+        self._go(f"/admin/matches/{match}/incidents")
+        if self.count(self.sel("incident_bind")):
+            self._submit("incident_bind", "Bind pairing")
+        self.fill(self.sel("incident_deadline"), berlin.strftime("%Y-%m-%dT%H:%M"), "Reporting deadline")
+        offset = berlin.strftime("%z")
+        self.fill(self.sel("incident_offset"), f"{offset[:3]}:{offset[3:]}", "Berlin UTC offset")
+        self._submit("incident_open", "Open reporting")
+        return {"deadline": due.isoformat(), "state": self.text(self.sel("incident_state"))}
+
+    def act_rule(self, args):
+        """The stewards' ruling on the case `party` reported for the match: once the case's
+        thread is delivered, the text is saved as a draft version and published."""
+        match, party = self._text(args, "match", "rule"), self._text(args, "party", "rule")
+        text, timeout = self._text(args, "text", "rule"), args.get("timeout", RULING_WAIT_S)
+        self._go(f"/admin/matches/{match}/incidents")
+        case = urlsplit(self._href("case_link", f"the case {party} reported", party=party)).path
+
+        def shows(key, want):
+            self._go(case)
+            return self.text(self.sel(key)).startswith(want)
+        self.until(lambda: shows("thread_state", "SENT"), f"the case thread of {party}'s report", timeout=timeout,
+                   slow=None)
+        self.fill(self.sel("ruling_text"), text, "Public ruling text")
+        self._submit("save_ruling", "Save draft version")
+        self._submit("publish_ruling", "Publish saved ruling version")
+        self.until(lambda: shows("ruling_state", "Published version"), f"the ruling on {party}'s report",
+                   timeout=timeout, slow=None)
+        return {"case": self.text(self.sel("case_reference")), "ruling": self.text(self.sel("ruling_state"))}
+
+    def act_move_back(self, args):
+        """The race's results editor moves `driver` back by `places`; the drivers it passes move up one."""
+        race, driver, places = self._text(args, "race", "move_back"), self._text(args, "driver", "move_back"), args.get("places", 1)
+        if type(places) is not int or places < 1:
+            raise StepError(f"move_back: places is a whole number from 1, not {places!r}")
+        self._go(f"/admin/races/{race}/results")
+        rows = {r["driver"]: _number(r["position"]) for r in self.pg.evaluate(RESULT_ROWS_SCRIPT, self.sel("result_rows")) or []}
+        if rows.get(driver) is None:
+            raise StepError(f"move_back: the results show no position for {driver}")
+        start = rows[driver]
+        passed = sorted((p, d) for d, p in rows.items() if p is not None and start < p <= start + places)
+        if len(passed) != places:
+            raise StepError(f"move_back: {driver} has fewer than {places} placed drivers behind")
+        for p, d in passed:
+            self.fill(self.sel("result_position", driver=d), p - 1, f"{d}'s position")
+        self.fill(self.sel("result_position", driver=driver), start + places, f"{driver}'s position")
+        self._submit("save_results", "Save Results")
+        return self.act_results({"race": race})
+
+    def act_results(self, args):
+        """The race's stored results as the results editor shows them."""
+        self._go(f"/admin/races/{self._text(args, 'race', 'results')}/results")
+        rows = [dict(r, position=_number(r["position"]), quali=_number(r["quali"]))
+                for r in self.pg.evaluate(RESULT_ROWS_SCRIPT, self.sel("result_rows")) or []]
+        return {"rows": rows, "totals": self.text(self.sel("team_totals"))}
 
     def act_apply_lineup(self, args):
         race = self._text(args, "race", "apply_lineup")

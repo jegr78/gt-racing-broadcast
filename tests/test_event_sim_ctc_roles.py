@@ -159,6 +159,17 @@ def t_a_modal_list_selects_every_option_of_a_multi_select():
     raises(lambda: role.do("modal", {"fields": {"Available dry tyres": ["RS", 2]}}), "Available dry tyres")
 
 
+def t_a_modal_select_takes_option_labels_like_choose():
+    role, page, _ = make()
+    page.add(SEL["modal"])
+    page.add(SEL["modal_label"].format(label="Involved drivers"), attrs={"for": "field-drivers"})
+    drivers = page.add(SEL["modal_field"].format(id="field-drivers"), attrs={"data-field-type": "select"},
+                       options=[("6f1c", "Test_Alpha_3 · ALF"), ("8a2d", "Test_Bravo_2 · BRV")])
+    page.add(SEL["modal_submit"], on_click=lambda: page.respond(INTERACT, 200, {"type": "private"}))
+    role.do("modal", {"fields": {"Involved drivers": ["Test_Alpha_3 · ALF", "Test_Bravo_2 · BRV"]}})
+    assert drivers.value == ["6f1c", "8a2d"], drivers.value
+
+
 def t_read_returns_embeds_and_marks_ephemeral_replies():
     role, page, _ = make()
     on_channel(page, "team-alpha")
@@ -290,8 +301,9 @@ CSEL = ctc_selectors.CTC
 GUILD = {"id": "900000000000000001", "application_id": "900000000000000099",
          "channels": {"Matches": "900000000000000200", "announcements": "900000000000000201",
                       "race-results": "900000000000000202", "standings": "900000000000000203",
-                      "team-alpha": "900000000000000206"},
-         "roles": {"Test-Alpha": "900000000000000013", "Test-Bravo": "900000000000000014"}}
+                      "team-alpha": "900000000000000206", "stewards": "900000000000000204"},
+         "roles": {"Test-Alpha": "900000000000000013", "Test-Bravo": "900000000000000014",
+                   "Stewards": "900000000000000012", "Admin": "900000000000000011"}}
 SEASON = "11111111-1111-1111-1111-111111111111"
 PHASE = "22222222-2222-2222-2222-222222222222"
 MATCHDAY = "33333333-3333-3333-3333-333333333333"
@@ -576,6 +588,17 @@ def t_discord_resolves_channel_and_role_names_from_the_guild():
     raises(lambda: role.do("discord", {"season": "Test-Season 2027", "roles": {"ALF": "Nobody"}}), "Nobody")
 
 
+def t_discord_sets_the_private_stewards_channel_and_the_staff_roles():
+    role, page, _ = admin()
+    for key in ("guild", "bot_app", "category", "save", "stewards_channel", "staff_roles"):
+        page.add(CSEL[key])
+    role.do("discord", {"stewards": {"channel": "stewards", "roles": ["Stewards", "Admin"]}})
+    assert page.els[CSEL["stewards_channel"]].value == "900000000000000204"
+    assert page.els[CSEL["staff_roles"]].value == "900000000000000012,900000000000000011"
+    raises(lambda: role.do("discord", {"stewards": {"channel": "stewards", "roles": ["Nobody"]}}), "Nobody")
+    raises(lambda: role.do("discord", {"stewards": {"channel": "stewards"}}), "stewards")
+
+
 def t_match_channel_returns_the_channel_ctc_made():
     role, page, _ = admin()
     page.add(CSEL["create_channel"])
@@ -650,8 +673,83 @@ def t_apply_lineup_applies_the_teams_current_revision_and_returns_its_drivers():
     assert page.gotos[0] == f"{fake.BASE}/admin/matchday-lineups/{RACES[0]}/{TEAMS['ALF']}", page.gotos
 
 
+def t_incident_window_binds_the_pairing_and_opens_reporting_until_a_whole_berlin_minute():
+    role, page, _ = admin()
+    page.add(CSEL["incident_bind"])
+    deadline, offset = page.add(CSEL["incident_deadline"]), page.add(CSEL["incident_offset"])
+    page.add(CSEL["incident_open"])
+    page.add(CSEL["incident_state"], text="Open")
+    ctc_admin.now = lambda: datetime.datetime(2027, 7, 6, 19, 0, 20, tzinfo=datetime.timezone.utc)
+    out = role.do("incident_window", {"match": MATCH, "minutes": 4})
+    assert out == {"deadline": "2027-07-06T19:05:00+00:00", "state": "Open"}, out
+    assert (deadline.value, offset.value) == ("2027-07-06T21:05", "+02:00"), "Berlin summer time"
+    assert page.clicks == [(CSEL["incident_bind"], "no wait"), (CSEL["incident_open"], "no wait")], page.clicks
+    assert page.gotos[0] == f"{fake.BASE}/admin/matches/{MATCH}/incidents", page.gotos
+    raises(lambda: role.do("incident_window", {"match": MATCH, "minutes": 0}), "minutes")
+
+
+def t_incident_window_skips_binding_a_pairing_that_is_bound():
+    role, page, _ = admin()
+    deadline, offset = page.add(CSEL["incident_deadline"]), page.add(CSEL["incident_offset"])
+    page.add(CSEL["incident_open"])
+    page.add(CSEL["incident_state"], text="Open")
+    ctc_admin.now = lambda: datetime.datetime(2027, 1, 6, 19, 0, tzinfo=datetime.timezone.utc)
+    out = role.do("incident_window", {"match": MATCH, "minutes": 4})
+    assert out["deadline"] == "2027-01-06T19:04:00+00:00", out
+    assert (deadline.value, offset.value) == ("2027-01-06T20:04", "+01:00"), "Berlin winter time"
+    assert page.clicks == [(CSEL["incident_open"], "no wait")], page.clicks
+
+
+CASE = "99999999-9999-9999-9999-999999999999"
+
+
+def t_rule_waits_for_the_case_thread_then_saves_and_publishes_the_ruling():
+    role, page, _ = admin()
+    page.add(CSEL["case_link"].format(party="Test Bravo"), attrs={"href": f"/admin/incidents/{CASE}"})
+    page.add(CSEL["case_reference"], text="INC-4DE0C711")
+    thread = page.add(CSEL["thread_state"], text="PENDING")
+    ruling = page.add(CSEL["ruling_state"], text="No ruling published")
+    text = page.add(CSEL["ruling_text"])
+    page.add(CSEL["save_ruling"])
+    page.add(CSEL["publish_ruling"], on_click=lambda: setattr(ruling, "text", "Published version 1"))
+    visits = []
+
+    def goto(url, timeout=None):
+        visits.append(url)
+        if url.endswith(CASE) and visits.count(url) == 3:
+            thread.text = "SENT"
+        page.gotos.append(url)
+        return fake.Response(url)
+    page.goto = goto
+    out = role.do("rule", {"match": MATCH, "party": "Test Bravo",
+                           "text": "5-second time penalty for forcing another driver off the track."})
+    assert out == {"case": "INC-4DE0C711", "ruling": "Published version 1"}, out
+    assert text.value == "5-second time penalty for forcing another driver off the track."
+    assert page.clicks == [(CSEL["save_ruling"], "no wait"), (CSEL["publish_ruling"], "no wait")], page.clicks
+    assert visits[0] == f"{fake.BASE}/admin/matches/{MATCH}/incidents", visits
+    raises(lambda: role.do("rule", {"match": MATCH, "party": "Test Bravo", "text": ""}), "text")
+
+
+def t_move_back_swaps_the_driver_with_the_one_behind_and_saves():
+    role, page, _ = admin()
+    rows = [{"team": "ALF", "driver": "Test_Alpha_3", "position": "10", "quali": "3"},
+            {"team": "BRV", "driver": "Test_Bravo_2", "position": "11", "quali": "9"},
+            {"team": "BRV", "driver": "Test_Bravo_4", "position": "12", "quali": "12"}]
+    page.result_rows = rows
+    alpha = page.add(CSEL["result_position"].format(driver="Test_Alpha_3"))
+    bravo = page.add(CSEL["result_position"].format(driver="Test_Bravo_2"))
+    page.add(CSEL["save_results"])
+    page.add(CSEL["team_totals"], text="ALF 40 : 38 BRV")
+    out = role.do("move_back", {"race": RACES[0], "driver": "Test_Alpha_3", "places": 1})
+    assert (alpha.value, bravo.value) == ("11", "10"), (alpha.value, bravo.value)
+    assert page.gotos[0] == f"{fake.BASE}/admin/races/{RACES[0]}/results", page.gotos
+    assert out["totals"] == "ALF 40 : 38 BRV" and len(out["rows"]) == 3, out
+    raises(lambda: role.do("move_back", {"race": RACES[0], "driver": "Test_Bravo_4", "places": 1}), "behind")
+    raises(lambda: role.do("move_back", {"race": RACES[0], "driver": "Nobody", "places": 1}), "Nobody")
+
+
 DRAFT_ROWS = [{"team": "ALF", "driver": "Test_Alpha_1", "position": "1", "quali": "2"},
-              {"team": "BRV", "driver": "Test_Bravo_1", "position": "2", "quali": "1"}]
+              {"team": "BRV", "driver": "Test_Bravo_1", "position": "2", "quali": ""}]
 
 
 def t_review_draft_opens_the_racecast_draft_of_the_race_and_reads_its_rows():
@@ -662,7 +760,9 @@ def t_review_draft_opens_the_racecast_draft_of_the_race_and_reads_its_rows():
     page.add(CSEL["team_totals"], text="ALF 40 : 38 BRV")
     page.result_rows = DRAFT_ROWS
     out = role.do("review_draft", {"race": RACES[0]})
-    assert out == {"rows": DRAFT_ROWS, "teams": {"ALF": ["Test_Alpha_1"], "BRV": ["Test_Bravo_1"]},
+    numbers = [{"team": "ALF", "driver": "Test_Alpha_1", "position": 1, "quali": 2},
+               {"team": "BRV", "driver": "Test_Bravo_1", "position": 2, "quali": None}]
+    assert out == {"rows": numbers, "teams": {"ALF": ["Test_Alpha_1"], "BRV": ["Test_Bravo_1"]},
                    "notes": ["Test_Bravo_7 is not in the lineup"], "totals": "ALF 40 : 38 BRV"}, out
     assert page.gotos == [f"{fake.BASE}/admin/racecast", fake.BASE + href], page.gotos
     raises(lambda: role.do("review_draft", {}), "race")

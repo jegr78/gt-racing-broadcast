@@ -136,11 +136,17 @@ class Locator:
         if self._el().on_change:
             self._el().on_change()
 
-    def select_option(self, label=None, value=None, timeout=None):
+    def select_option(self, value=None, label=None, timeout=None):
+        """Options are strings or (value, label) pairs; `value` matches a value or a label, as Playwright's does."""
         want = label if label is not None else value
-        if any(w not in self._el().options for w in (want if isinstance(want, list) else [want])):
-            raise TimeoutError(f"no option {want}")
-        self._el().value = want
+        pairs = [(o, o) if isinstance(o, str) else tuple(o) for o in self._el().options]
+        picked = []
+        for w in (want if isinstance(want, list) else [want]):
+            hit = next((v for v, l in pairs if l == w or (label is None and v == w)), None)
+            if hit is None:
+                raise TimeoutError(f"no option {want}")
+            picked.append(hit)
+        self._el().value = picked if isinstance(want, list) else picked[0]
         if self._el().on_change:
             self._el().on_change()
 

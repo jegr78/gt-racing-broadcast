@@ -467,7 +467,7 @@ load once the checkout is known; the role needs `[ctc]`). Each member opens the 
 at `/view?as=<id>` in a browser context of its own and acts as a person does there: `channel`
 (name), `command` (text such as `/stats`, options {name: value}, optional channel), `press`
 (button: a custom id prefix or a label, on the latest message that has it), `choose` (select:
-a custom id prefix, values), `modal` (fields {label: text, or a list of option values for a multi-select}), `wait` (channel, contains,
+a custom id prefix, values), `modal` (fields {label: text, or a list of option values or labels for a select}), `wait` (channel, contains,
 ephemeral, timeout in seconds), `read` (channel, last: `messages` as {author, content, embeds
 [{title, fields [{name, value}]}], attachments, ephemeral}) and `webhook` (channel, admin only:
 `url`, a run secret). An answer "This interaction failed" or a refused interaction fails the
@@ -480,13 +480,26 @@ the run's admin password as HTTP credentials, never typed into a page. Actions: 
 lobby_rules: `season_id`), `team` (season, name, short, drivers: the team joins the season and
 each PSN ID becomes a driver assigned to it; `team_id`, `driver_ids`), `match` (season, home,
 away, legs, matchday: on the season's first match its REGULAR phase, which CTC makes with the
-season, gets `legs` races per match; `match_id`, `race_id`, `race_ids`, `ref`), `discord` (season,
-webhooks {channel: url}, roles {short: role}, picks_channels {short: channel}, category: names
-in the stand-in's guild), `register` (command: picks, lineup or stats) and `match_channel`
-(match: `channel`). A form waits up to 30 s for CTC's answer; a CTC error page, field error or
+season, gets `legs` races per match, and the phase gets `race_scoring` and `match_scoring` by
+name; `match_id`, `race_id`, `race_ids`, `ref`, `matchday_id`), `race_scoring` (name, race and
+quali point lists, fastest_lap, entered position by position through the points editor),
+`match_scoring` (name, win, draw, loss), `discord` (season, webhooks {channel: url}, roles {short:
+role}, picks_channels {short: channel}, stewards {channel, roles}, category: names in the
+stand-in's guild), `register` (command: picks, lineup or stats), `match_channel` (match:
+`channel`), `open_picks` (matchday), `approve_pick` (race, reason), `publish` (match, outputs,
+teaser), `matchday_settings` (matchday: Post Matchday Schedule), `start_in` (race, minutes: the
+stored UTC `start`), `apply_lineup` (race, team: `status`, `drivers`), `review_draft` (race:
+racecast's draft as `rows` {team, driver, position, quali}, `teams` {short: drivers}, `notes`,
+`totals`), `save_draft` (race), `publish_scores` (match, kind: provisional or final),
+`incident_window` (match, minutes: binds the pairing and opens reporting until the next whole
+minute, entered in Berlin time; `deadline`, `state`), `rule` (match, party, text, timeout: waits
+for the case thread, then saves and publishes the ruling; `case`, `ruling`), `move_back` (race,
+driver, places) and `results` (race), both answering like `review_draft`. A form waits up to 30 s for CTC's answer; a CTC error page, field error or
 error flash fails the step with its text. The admin pages scroll by design, so a control below
 the viewport is no finding (`page_scrolls`). `tools/event-sim/ctc/setup.toml` sets CTC up for a
-match through these pages and asks `/stats` as a team manager.
+match through these pages and asks `/stats` as a team manager. `tools/event-sim/ctc/matchday.toml`
+plays a whole matchday: picks, lineups, the race on air, the racecast draft, two incident reports,
+both rulings, the penalty in the results editor and the final scores.
 
 ## League widgets browser run (`tools/e2e-league-widgets.py`, #1255)
 
