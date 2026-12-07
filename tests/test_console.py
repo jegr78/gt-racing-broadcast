@@ -1032,7 +1032,7 @@ def t_the_end_race_control_shows_only_while_the_relay_offers_it():
     assert 'button("End race: frozen result", "alarm", "red_end"' in src, "two clicks, like the other red flag actions"
     assert re.search(r'"/drivers/race/red-flag-end", \{crash: endCrash\}', src), "the end names the crash the desk shows"
     assert "endRace.hidden = !endShown(r);" in src and "endCrash = endRace.hidden ? null : r.restart.crash;" in src
-    assert "[redFlag, frozenNote, restart, release, endRace]" in src, "next to Restart released, on both desks"
+    assert "[redFlag, frozenNote, restart, restartTyres, release, endRace]" in src, "next to Restart released, on both desks"
     assert re.search(r'red_flag_end: "', src), "the last change names the end"
 
 
@@ -1045,7 +1045,7 @@ def t_red_flag_is_off_on_both_desks_after_the_frozen_end():
     src = _src("console", "driver-desk.js")
     assert "redFlag.hidden = !redFlagShown(r);" in src and "frozenNote.hidden = redFlagShown(r);" in src, \
         "the desk says why RED FLAG is gone"
-    assert "[redFlag, frozenNote, restart, release, endRace]" in src, "on both desks"
+    assert "[redFlag, frozenNote, restart, restartTyres, release, endRace]" in src, "on both desks"
 
 
 def t_race_control_records_a_hand_dc_and_withdraws_it_in_the_events():

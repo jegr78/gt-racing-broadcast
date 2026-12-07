@@ -791,7 +791,7 @@ It never carries connection ids, corrections or who made them.
   the public timing page always show both, without fuel for a car that sends no live
   data (`EST`, `No data`, `DC`, `DNF`); both mark a finished car with a chequered
   flag next to its final gap, which stays when the car parks or its sender goes quiet.
-- <a id="tyre-sets"></a>**Tyre sets**: the desks count each team's sets per compound, for
+- **Tyre sets**: the desks count each team's sets per compound, for
   example `RM 2 · RH 1`, in the **Sets** column of the race table and the Tyres section;
   the cockpit shows the same column. The start set counts under the compound set for
   the start, each driver change in a new lobby counts one set of the compound set there,

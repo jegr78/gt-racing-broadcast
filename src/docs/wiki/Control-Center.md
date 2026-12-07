@@ -314,7 +314,7 @@ the Google Sheet and both feeds bound, with the HUD and Director-panel URLs list
 
 A summary of the last broadcast session: commentators per stint, Feed A / Feed B
 activity, incidents and quality metrics: generated from the relay's health history.
-After a race it also lists each team's [tyre sets](Driver-Telemetry#tyre-sets) per compound.
+After a race it also lists each team's [tyre sets](Driver-Telemetry#on-air-and-in-the-cockpit) per compound.
 The artifact is a **self-contained HTML file** (all assets inline) that opens in any
 browser without a server.
 
