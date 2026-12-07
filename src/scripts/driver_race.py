@@ -45,6 +45,7 @@ import go_countdown
 import qualifying_result
 import race_distance
 import race_recording
+import tyre_sets
 
 FILENAME = "driver-race.json"
 ACTIONS = "driver-race-actions.json"
@@ -60,7 +61,7 @@ MAX_ESTIMATE_S = 3600.0
 MAX_DC_EARLIER_S = 120.0   # how far back Race Control may date a DC by hand
 DEFAULTS = {"formation": True, "finish_mode": "laps", "lap_count": None, "delay_s": 0,
             "visible": False, "show_compound": True, "show_fuel": True, "class_laps": {}}
-COMPOUNDS = ("RS", "RM", "RH", "I", "W")   # Racing Soft/Medium/Hard, Intermediate, Wet
+COMPOUNDS = tyre_sets.CODES
 MAX_DELAY_S = 120
 COUNTING = ("racing", "final_lap", "finishing")
 GRID_STATES = ("waiting", "no_line")   # the race has not started counting: the starting grid shows
@@ -730,6 +731,8 @@ class Service:
         self._rec_failing = False
         self._rec_allowed = False   # set by open_recording()
         self._race = None
+        self._tyres = tyre_sets.Ledger()
+        self._tyres_unsaved = self._tyres_failing = False
         self._orphan_laps = []
         self._race_pick = object()
         self._line_tried = None
@@ -848,6 +851,8 @@ class Service:
         for entry, driver, name in _saved_overrides(_actions_path_for(self._path)):
             race.set_driver_name(entry, driver, name)
         actions = _read_json(_actions_path_for(self._path))
+        self._tyres = tyre_sets.Ledger(actions.get("tyre_sets"))
+        self._tyres_unsaved = False
         race.restore_early(actions.get("early"))
         race.restore_passed(actions.get("passed"))
         self._early_saved = (actions.get("early") or {}, actions.get("passed") or {})   # a stale or older entry is rewritten
@@ -1039,6 +1044,7 @@ class Service:
             return out
         race.set_class_laps(self._class_counts(roster, race))
         st = race.standings(self._clock())
+        self._take_tyres(race, st, compounds)
         colors = _class_colors(roster)
         best = race.best_laps()
         rows = []
@@ -1052,6 +1058,7 @@ class Service:
                 row["class_color"] = colors.get(r["class"], "")
             row["pos"] = i + 1
             row["compound"] = (compounds.get(r["entry"]) or {}).get("code")
+            row["tyre_sets"] = self._tyres.summary(r["entry"])["text"]   # crew only, never public
             row["best_lap_ms"] = _best_lap(best, race.fastest, r["entry"])
             rows.append(row)
         self._mark_dc(rows, {r["entry"] for r in st["entries"] if (r["estimate"] or {}).get("frozen")})
@@ -1619,6 +1626,7 @@ class Service:
         out["crash_question"] = None if question is None else {k: question[k] for k in ("crash", "by", "at", "mode")}
         out.update(settings=read_settings(self._path), track=pick_id,
                    compounds=_saved_compounds(_actions_path_for(self._path)),
+                   tyre_sets=self._tyres.summaries(), tyre_restart=self._tyre_restart(race),
                    driver_overrides=_override_list(_saved_overrides(_actions_path_for(self._path))),
                    quali_overrides=_saved_quali(_actions_path_for(self._path), ctx.get("segment")),
                    quali_laps=_saved_quali_laps(_actions_path_for(self._path), ctx.get("segment")),
@@ -1983,6 +1991,61 @@ class Service:
         with self._lock:
             self._save_actions(update)
             self._log(who, "compound", entry=entry, code=code)
+            self._current()
+            if self._tyres.set_compound(entry, code):
+                self._save_tyres()
+        return self.standings()
+
+    def _take_tyres(self, race, st, compounds):
+        """Count the tyre sets of the race's new tyre events into the ledger."""
+        codes = {e: v["code"] for e, v in compounds.items()}
+        if self._tyres.observe(st["entries"], st["state"] in COUNTING, codes, self._tyre_restart(race)["new"]):
+            self._tyres_unsaved = True
+        if not self._tyres_unsaved:
+            return
+        try:
+            self._save_tyres()
+        except OSError as exc:
+            if not self._tyres_failing:
+                self._tyres_failing = True
+                LOG.warning("tyre sets not saved: %s", exc)
+            return                                 # taken again at the next tick
+        self._tyres_unsaved = self._tyres_failing = False
+
+    def _save_tyres(self):
+        doc = self._tyres.doc()
+        self._save_actions(lambda d: d.__setitem__("tyre_sets", doc))
+
+    def _tyre_restart(self, race):
+        """{crash, new}: whether the red flag restart on now counts a new tyre set (the default)."""
+        saved = _read_json(_actions_path_for(self._path)).get("tyre_restart")
+        same = isinstance(saved, dict) and saved.get("crash") == race.crash and saved.get("new") is False
+        return {"crash": race.crash, "new": not same}
+
+    def set_restart_tyres(self, who, new, crash):
+        """Race Control's tyre choice for the restart of crash `crash`: a new set (the
+        default) or the same set. ValueError, with nothing changed, when it does not apply."""
+        if not isinstance(new, bool):
+            raise ValueError("new is true or false")
+        if type(crash) is not int:
+            raise ValueError("crash is a whole number")
+        with self._lock:
+            race = self._current()
+            if race.crash != crash:
+                raise ValueError("that crash is not the red flag on now")
+            self._save_actions(lambda d: d.__setitem__("tyre_restart", {"crash": crash, "new": new}))
+            self._log(who, "restart_tyres", new=new, crash=crash)
+        return self.standings()
+
+    def decide_tyres(self, who, entry, index, change, code=None):
+        """Race Control's decision on a pit stop of `entry`: a tyre change to `code` or no
+        change. ValueError, with nothing changed, for an unknown stop."""
+        entry = _entry_name(entry)
+        with self._lock:
+            self._current()
+            self._tyres.decide(entry, index, change, code)
+            self._save_tyres()
+            self._log(who, "tyre_stop", entry=entry, index=index, change=change, code=code)
         return self.standings()
 
     def set_quali(self, who, entry, ms=None, clear=False):
@@ -2410,7 +2473,7 @@ class Service:
     def _restart(self, who, action, arm=False, locked=None):
         def drop_race(doc):
             for key in ("corrections", "rejoin", "retired", "crash", "rc_claim", "race_counted", "countdown",
-                        "lobbies", "gaps", "early", "passed"):
+                        "lobbies", "gaps", "early", "passed", "tyre_sets", "tyre_restart"):
                 doc.pop(key, None)
         if self._recording_dir and self._rec is None and self._rec_allowed and self._enabled():
             self._guarded(self._recorder)

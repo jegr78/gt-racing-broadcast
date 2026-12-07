@@ -1035,6 +1035,50 @@ def t_the_crew_sets_a_tyre_compound_that_outlives_a_driver_change():
     assert again.standings()["compounds"] == {}, "the next event starts without compounds"
 
 
+def t_tyre_sets_count_for_the_crew_and_survive_a_relay_restart_but_not_a_race_reset():
+    ctx = {"roster": ROSTER, "stint": "Stint 1", "remaining": None, "mode": "race"}
+    svc, clock, path = _dash_service(ctx)
+    svc.set_compound("rc:Anna", "A", "RM")
+    _feed(svc, clock, "A", "a", -20.0, 3.0)
+    svc.tick()
+    assert svc.standings()["tyre_sets"]["A"]["text"] == "RM 1", svc.standings()["tyre_sets"]
+    svc._current()._entries["A"].tyre_log.append("box")
+    svc.tick()
+    pending = svc.standings()["tyre_sets"]["A"]["pending"]
+    assert pending == [{"index": 1, "kind": "stop", "code": None}], f"the stop waits for Race Control: {pending}"
+    svc.decide_tyres("rc:Anna", "A", 1, True, "RH")
+    svc.tick()
+    assert svc.dashboard()["entries"][0]["tyre_sets"] == "RM 1 · RH 1", svc.dashboard()["entries"][0]
+    assert "tyre_sets" not in dr.public_view(svc.dashboard())["entries"][0], "the public timing carries no sets"
+    with open(dr.audit_path_for(path), encoding="utf-8") as fh:
+        assert any(json.loads(line)["action"] == "tyre_stop" for line in fh), "the decision is audited"
+    again, _c, _p = _dash_service(ctx, path)
+    assert again.standings()["tyre_sets"]["A"]["text"] == "RM 1 · RH 1", "the sets survive a relay restart"
+    again.reset("rc:Anna")
+    assert again.standings()["tyre_sets"] == {}, "a race reset starts the sets over"
+
+
+def t_a_restart_set_to_same_set_counts_none():
+    ctx = {"roster": ROSTER, "stint": "Stint 1", "remaining": None, "mode": "race"}
+    svc, clock, _path = _dash_service(ctx)
+    svc.set_compound("rc:Anna", "A", "RM")
+    _feed(svc, clock, "A", "a", -20.0, 3.0)
+    svc.tick()
+    svc.red_flag("rc:Anna")
+    crash = svc._current().crash
+    assert svc.standings()["tyre_restart"] == {"crash": crash, "new": True}, "a new set is the default"
+    svc.set_restart_tyres("rc:Anna", False, crash)
+    for bad in ((None, crash), (False, crash + 1)):
+        try:
+            svc.set_restart_tyres("rc:Anna", *bad)
+        except ValueError:
+            continue
+        raise AssertionError(f"{bad} is refused")
+    svc._current()._entries["A"].tyre_log.append("restart")
+    svc.tick()
+    assert svc.standings()["tyre_sets"]["A"]["text"] == "RM 1", "the same set counts no set at the restart"
+
+
 def t_the_public_view_is_timing_only_and_ignores_the_obs_switches():
     snap = {"v": 1, "mode": "race", "stint": "Stint 2", "remaining": 600, "track": "good",
             "track_name": "Suzuka", "visible": False, "show": {"compound": False, "fuel": True},
@@ -3541,7 +3585,9 @@ def t_the_crash_state_is_written_only_when_it_changes():
             if fail[0]:
                 fail[0] = False
                 raise OSError("disk full")
-            writes.append(json.loads(json.dumps(doc.get("crash"))))
+            before = dr._read_json(path)
+            if doc.get("crash") != before.get("crash") or doc.get("tyre_sets") == before.get("tyre_sets"):
+                writes.append(json.loads(json.dumps(doc.get("crash"))))   # a tyre set write is no crash write
         real(path, doc)
     dr._write_json = counting
     try:
