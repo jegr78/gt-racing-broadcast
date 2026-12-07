@@ -19,6 +19,8 @@ from stream_stub import channel_name
 from roles import Role, ShotUnavailable, StepError, Unavailable, register, selectors
 
 LOOPBACK = ("127.0.0.1", "localhost")
+# Playwright holds a routed request until Python next calls into it, so loopback is never routed.
+OFFSITE = re.compile(r"^(?!https?://(?:%s)(?:[:/]|$))" % "|".join(re.escape(h) for h in LOOPBACK))
 _LOCATION = re.compile(r"\((\w+://[^)\s]+)\)$")
 
 PAGE_TIMEOUT_MS = 15000
@@ -443,7 +445,8 @@ class PageRole(Role):
         """Set up a new browser context before its first page: in a run that keeps pages on the
         machine (`ctx.keep_on_machine`), every request that leaves it is aborted."""
         if getattr(self.ctx, "keep_on_machine", False):
-            context.route("**/*", self._guard)
+            context.route(OFFSITE, self._guard)
+            self.routed = True
 
     def _guard(self, route):
         host = urlsplit(route.request.url).hostname
@@ -545,7 +548,7 @@ class PageRole(Role):
                 self.context.tracing.stop()
             except Exception:  # noqa: BLE001  a browser that went away keeps no trace
                 pass
-        self.context.close()
+        self._close_context()
         rec = getattr(self.ctx, "recorder", None)
         if rec:
             rec.page_closed(self.name)
@@ -712,5 +715,11 @@ class PageRole(Role):
             except Exception:  # noqa: BLE001  a browser that went away keeps no trace
                 pass
         if self.context is not None:
-            self.context.close()
+            self._close_context()
         return out
+
+    def _close_context(self):
+        if getattr(self, "routed", False):
+            self.context.unroute_all(behavior="ignoreErrors")
+            self.routed = False
+        self.context.close()

@@ -50,18 +50,22 @@ CAPTION_RECT = (MARGIN, CANVAS[1] - MARGIN - CAPTION_H, CANVAS[0] - 2 * MARGIN, 
 
 PROGRAM = "program"
 COMMENTATOR = "commentator:"
+CTC = "ctc_admin"
+DISCORD = "discord:"
 # `page:tower` is the drivers overlay a film without a program recording shows on the stage.
 STAGE_ORDER = ("program", "director", "race_control", COMMENTATOR, "viewer", "driver", "producer",
-               "terminal", "dashboard", "page:tower")
+               CTC, DISCORD, "terminal", "dashboard", "page:tower")
 LABELS = {"program": "Program", "director": "Director Panel", "race_control": "Race Control",
           "viewer": "Public timing", "driver": "Driver", "producer": "Control Center", "drivers": "Drivers",
-          "terminal": "Terminal", "dashboard": "Dashboard", "page:tower": "Broadcast tower"}
+          "terminal": "Terminal", "dashboard": "Dashboard", "page:tower": "Broadcast tower", CTC: "CTC Admin"}
 
 
 def label(role):
     """The name a role has on the stage, None for a role nobody sees (api)."""
     if role.startswith(COMMENTATOR):
         return "Cockpit " + role[len(COMMENTATOR):]
+    if role.startswith(DISCORD):
+        return "Discord: " + role[len(DISCORD):]
     if _tab_of(role):
         return f"{LABELS[_tab_of(role)]}: {role.split(':', 1)[1]}"
     return LABELS.get(role)
@@ -75,7 +79,7 @@ def _tab_of(view):
 
 def _stage_rank(view):
     for n, key in enumerate(STAGE_ORDER):
-        if view == key or (key == COMMENTATOR and view.startswith(COMMENTATOR)) or _tab_of(view) == key:
+        if view == key or (key in (COMMENTATOR, DISCORD) and view.startswith(key)) or _tab_of(view) == key:
             return (n, view)
     return None
 
@@ -567,8 +571,8 @@ class Plan:
         the cockpit on air before it (at the first switch: the one named first) hands over and
         leaves with the next caption; one named
         again later comes back with that chapter. A cockpit no caption names stays, and so
-        does the one on air at the end. A tab a page opened, and an overlay page standing in
-        for the program, is placed only by the captions that name it."""
+        does the one on air at the end. A tab a page opened, an overlay page standing in for the
+        program, CTC's admin and a Discord view are placed only by the captions that name them."""
         caps = [s for s in self.steps if s.get("caption")]
         chapter_start, start, pending = [], 0, False
         for s in self.steps:
@@ -603,7 +607,7 @@ class Plan:
                 spans.setdefault(v, []).append((chapter_start[group[0]], len(caps) if stays else group[-1]))
 
         def on(v, n):
-            if _tab_of(v) or v.startswith("page:"):
+            if _tab_of(v) or v.startswith(("page:", DISCORD)) or v == CTC:
                 return v in (caps[n].get("focus") or []) + [caps[n]["role"]]
             if v not in spans:
                 return True

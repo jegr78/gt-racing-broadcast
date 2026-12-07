@@ -176,6 +176,7 @@ def slices(segs, workers):
 class _Server(socketserver.ThreadingMixIn, http.server.HTTPServer):
     daemon_threads = True
     allow_reuse_address = True
+    request_queue_size = 128    # every worker opens all its recordings at once; past the queue the kernel resets
 
 
 def served_files(mounts):

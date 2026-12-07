@@ -570,6 +570,29 @@ def t_a_tab_is_on_the_stage_only_around_its_step():
         f"once open, the tab stands large beside the program, covering nothing: {f['large']}"
 
 
+
+def _league_timeline():
+    """A CTC matchday in small: CTC's admin, then a team manager in the Discord view, then the
+    director, each acting under its own caption."""
+    return {"scenario": "league", "steps": [
+        _step("season", "ctc_admin", 0.0, 1.0, 2.0, chapter="Before race day", caption="CTC's admin makes the season"),
+        _step("picks", "discord:alpha-manager", 2.0, 3.0, 4.0, caption="The ALF manager picks the setup"),
+        _step("quali", "director", 4.0, 5.0, 6.0, chapter="The match", caption="The director starts qualifying"),
+        _step("end", "api", 6.0, 6.1, 8.0),
+    ], "recordings": [_rec("ctc_admin", 0.0), _rec("discord:alpha-manager", 0.0), _rec("director", 0.0)]}
+
+
+def t_ctc_and_discord_pages_stand_on_the_stage_only_around_their_steps():
+    p = fp.Plan(_league_timeline())
+    assert fp.label("ctc_admin") == "CTC Admin" and fp.label("discord:alpha-manager") == "Discord: alpha-manager"
+    assert set(fp.stage_views(_league_timeline()["recordings"])) == {"ctc_admin", "discord:alpha-manager", "director"}, \
+        "CTC's admin pages and the Discord view are views like the Director Panel"
+    first, second, third = _at(p, 1.0), _at(p, 3.0), _at(p, 5.0)
+    assert _present(first, "ctc_admin") and not _present(first, "discord:alpha-manager"), first["rects"]
+    assert _present(second, "discord:alpha-manager") and not _present(second, "ctc_admin"), second["rects"]
+    assert not _present(third, "ctc_admin") and not _present(third, "discord:alpha-manager"), \
+        f"on race day the league pages leave the stage to the broadcast: {third['rects']}"
+
 def _late_view_timeline(late):
     """A practice chapter whose dashboard closes during its caption's hold; `late` opens just
     before, and the next chapter's card and caption name it."""
@@ -1239,13 +1262,173 @@ def t_the_stage_page_seeks_a_real_video_and_reports_a_broken_one():
             page2.goto(url + "/stage/stage.html")
             page2.evaluate("cfg => setup(cfg)", p.stage_config({0: url + "/media/missing.webm"}))
             bad = page2.evaluate("s => setFrame(s)", state)
-            assert not bad["ok"] and any("director" in x for x in bad["problems"]), bad
+            assert not bad["ok"] and any("director" in x and "media error 4" in x for x in bad["problems"]), \
+                f"the problem names the browser's media error: {bad}"
             assert not errors, errors
         finally:
             browser.close()
 
 
-# render
+
+def t_a_recording_that_loads_late_still_loads():
+    sync_playwright = _playwright()
+    if sync_playwright is None or not _has_ffmpeg():
+        return
+    p = fp.Plan(_one_view_timeline(), available={0})
+    state = _at(p, 1.0)
+    with _served_video() as url, sync_playwright() as pw:
+        browser = pw.chromium.launch()
+        try:
+            page = browser.new_page(viewport={"width": fp.CANVAS[0], "height": fp.CANVAS[1]})
+            page.clock.install()
+            held = []
+
+            def hold(route):
+                held.append(route)
+            page.route("**/media/0.webm", hold)
+            page.goto(url + "/stage/stage.html")
+            page.evaluate("cfg => { window.setupDone = setup(cfg); }", p.stage_config({0: url + "/media/0.webm"}))
+            page.wait_for_function("() => document.querySelector('.view video') !== null")
+            page.clock.run_for(10 * 60 * 1000)
+            page.unroute("**/media/0.webm")
+            for route in held:
+                route.fallback()
+            page.evaluate("() => window.setupDone")
+            done = page.evaluate("s => setFrame(s)", state)
+            assert done["ok"], f"a recording that loads after any fixed wait is a loaded recording: {done}"
+        finally:
+            browser.close()
+
+
+def t_a_seek_that_lands_late_still_lands():
+    sync_playwright = _playwright()
+    if sync_playwright is None or not _has_ffmpeg():
+        return
+    p = fp.Plan(_one_view_timeline(), available={0})
+    state = _at(p, 1.0)
+    with _served_video() as url, sync_playwright() as pw:
+        browser = pw.chromium.launch()
+        try:
+            page = browser.new_page(viewport={"width": fp.CANVAS[0], "height": fp.CANVAS[1]})
+            page.clock.install()
+            page.goto(url + "/stage/stage.html")
+            page.evaluate("cfg => setup(cfg)", p.stage_config({0: url + "/media/0.webm"}))
+            page.evaluate("""() => {
+                const time = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, 'currentTime');
+                window.heldSeeks = [];
+                window.releaseSeeks = () => {
+                    Object.defineProperty(HTMLMediaElement.prototype, 'currentTime', time);
+                    window.heldSeeks.forEach(go => go());
+                };
+                Object.defineProperty(HTMLMediaElement.prototype, 'currentTime', {configurable: true,
+                    get() { return time.get.call(this); },
+                    set(t) { window.heldSeeks.push(() => time.set.call(this, t)); }});
+            }""")
+            page.evaluate("s => { window.frameDone = setFrame(s); }", state)
+            assert page.evaluate("() => window.heldSeeks.length") == 1, "the frame seeks its video"
+            page.clock.run_for(10 * 60 * 1000)
+            page.evaluate("() => window.releaseSeeks()")
+            done = page.evaluate("() => window.frameDone")
+            assert done["ok"], f"a seek that lands after any fixed wait has landed: {done}"
+        finally:
+            browser.close()
+
+
+def t_the_stage_server_answers_every_recording_all_workers_open_at_once():
+    import socket
+    import threading
+    opened = 4 * 3    # four capture workers, three recordings each, as in the CTC matchday film
+    with tempfile.TemporaryDirectory() as tmp:
+        with open(os.path.join(tmp, "0.webm"), "wb") as fh:
+            fh.write(b"x" * 1000)
+        httpd = fr._Server(("127.0.0.1", 0), fr._handler({"/media/": tmp}))
+        clients = []
+        try:
+            for _ in range(opened):
+                c = socket.create_connection(httpd.server_address)
+                c.sendall(b"GET /media/0.webm HTTP/1.0\r\nRange: bytes=0-\r\n\r\n")
+                clients.append(c)
+            threading.Thread(target=httpd.serve_forever, daemon=True).start()
+            answers = []
+            for c in clients:
+                try:
+                    answers.append(c.recv(12))
+                except OSError as exc:
+                    answers.append(exc.errno)
+            assert answers == [b"HTTP/1.0 206"] * opened, \
+                f"connects queued before the server accepts are answered, not reset: {answers}"
+        finally:
+            for c in clients:
+                c.close()
+            httpd.shutdown()
+            httpd.server_close()
+
+
+def t_a_video_that_never_presents_the_seeked_frame_is_reported():
+    sync_playwright = _playwright()
+    if sync_playwright is None or not _has_ffmpeg():
+        return
+    p = fp.Plan(_one_view_timeline(), available={0})
+    state = _at(p, 1.0)
+    with _served_video() as url, sync_playwright() as pw:
+        browser, page, errors = _stage(pw, url + "/stage/stage.html")
+        try:
+            page.evaluate("cfg => setup(cfg)", p.stage_config({0: url + "/media/0.webm"}))
+            page.evaluate("""() => {
+                window.pending = [];
+                window.seekedCount = 0;
+                document.querySelector('.view video').addEventListener('seeked', () => window.seekedCount++);
+                HTMLVideoElement.prototype.requestVideoFrameCallback = cb => window.pending.push(cb);
+                HTMLVideoElement.prototype.cancelVideoFrameCallback = () => {};
+                window.present = mediaTime => window.pending.splice(0).forEach(cb => cb(0, {mediaTime}));
+            }""")
+            page.evaluate("s => { window.done = null; setFrame(s).then(d => { window.done = d; }); }", state)
+            for seen in range(1, 5):
+                page.wait_for_function(f"() => window.seekedCount >= {seen} || window.done !== null")
+                page.evaluate("() => window.present(0)")
+            page.wait_for_function("() => window.done !== null")
+            done = page.evaluate("() => window.done")
+            assert not done["ok"] and any("did not land" in x for x in done["problems"]), \
+                f"a video that keeps presenting another frame fails the frame instead of looping: {done}"
+            assert not errors, errors
+        finally:
+            browser.close()
+
+
+def t_a_frame_waits_until_its_video_presents_the_seeked_frame():
+    sync_playwright = _playwright()
+    if sync_playwright is None or not _has_ffmpeg():
+        return
+    p = fp.Plan(_one_view_timeline(), available={0})
+    state = _at(p, 1.0)
+    with _served_video() as url, sync_playwright() as pw:
+        browser, page, errors = _stage(pw, url + "/stage/stage.html")
+        try:
+            page.evaluate("cfg => setup(cfg)", p.stage_config({0: url + "/media/0.webm"}))
+            t = state["sources"]["director"][1]
+            page.evaluate("""() => {
+                window.pending = [];
+                window.seekedCount = 0;
+                document.querySelector('.view video').addEventListener('seeked', () => window.seekedCount++);
+                HTMLVideoElement.prototype.requestVideoFrameCallback = cb => window.pending.push(cb);
+                HTMLVideoElement.prototype.cancelVideoFrameCallback = () => {};
+                window.present = mediaTime => window.pending.splice(0).forEach(cb => cb(0, {mediaTime}));
+            }""")
+            page.evaluate("s => { window.done = null; setFrame(s).then(d => { window.done = d; }); }", state)
+            page.wait_for_function("() => window.seekedCount >= 1 || window.done !== null")
+            page.evaluate("() => window.present(0)")
+            assert page.evaluate("() => window.done") is None, \
+                "a frame whose video still presents an older picture is not captured"
+            page.wait_for_function("() => window.seekedCount >= 2 || window.done !== null")
+            assert page.evaluate("() => window.done") is None, \
+                "a seek whose video presents another frame is repeated, not captured"
+            page.evaluate("t => window.present(t)", t)
+            page.wait_for_function("() => window.done !== null")
+            done = page.evaluate("() => window.done")
+            assert done["ok"], f"the frame is captured once the sought picture is presented: {done}"
+            assert not errors, errors
+        finally:
+            browser.close()
 
 
 class _Page:
