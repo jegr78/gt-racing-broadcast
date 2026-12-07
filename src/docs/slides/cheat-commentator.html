@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<!-- favicon paths resolve when this page is served from the slides/ Pages root -->
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<title>GT Racing Broadcast — Commentator Cheat Sheet</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Saira+Condensed:wght@600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="assets/cheat-sheet.css">
+</head>
+<body>
+<div class="sheet one">
+
+  <div class="top">
+    <h1>Commentator — Cheat Sheet</h1>
+    <span>Print &amp; pin for event day</span>
+    <a class="back" href="cheat_sheets.html">← All roles</a>
+  </div>
+
+    <section class="card c">
+      <div class="bar"></div>
+      <div class="body">
+        <p class="role">Commentator</p>
+        <p class="sub">You stream your stint. That's it.</p>
+    
+        <h3>Settings (set once)</h3>
+        <ul>
+          <li>Stream to <span class="k">your own fixed channel</span>, same one every event, set to <span class="k">Unlisted</span> (the league tells you which channel).</li>
+          <li>Latency: <span class="k">Low</span>, <span class="warn">not Ultra-low</span> (unless your line is rock-solid).</li>
+          <li>Resolution: <span class="k">1080p target, never below 720p</span>.</li>
+          <li>Encoder: <span class="k">hardware</span> (NVENC / QuickSync / AMF). CBR, keyframe <span class="k">2 s</span>.</li>
+          <li>Audio: 128–160 kbps AAC, 48 kHz, stereo.</li>
+          <li><span class="k">No</span> personal overlays/graphics. Added centrally.</li>
+          <li><span class="k">PlayStation direct</span> works (PS5 1080p / base PS4 720p, Unlisted on-console). The console <span class="warn">can't set latency</span>: set <span class="k">Low</span> beforehand in YouTube Studio / Twitch dashboard.</li>
+        </ul>
+    
+        <h3>Bitrate</h3>
+        <table>
+          <tr><td>1080p60</td><td>8000 kbps</td></tr>
+          <tr><td>1080p30</td><td>6000 kbps</td></tr>
+          <tr><td>720p60</td><td>4500 kbps</td></tr>
+          <tr><td>720p30</td><td>3000 kbps</td></tr>
+        </table>
+    
+        <h3>On the day</h3>
+        <ol>
+          <li>Go live <span class="k">~5 min before</span> your stint.</li>
+          <li>Tell the Director you're live.</li>
+          <li>Stay live through the ~10 min handover, then you can stop.</li>
+        </ol>
+    
+        <h3>In your cockpit</h3>
+        <ul>
+          <li>Live column: tally, program with audio, race timer, message the director, Race Control notes.</li>
+          <li><span class="k">Timing</span> (opens first): the delayed driver dashboard, every car.</li>
+          <li><span class="k">My stint</span>: submit your stream link, stint plan. A dot: a link is missing or waits for approval.</li>
+          <li><span class="k">Graphics</span>: <span class="k">Put on air</span> or <span class="k">Request</span> if the league allows it. <span class="k">Notes</span>: event notes and documents.</li>
+        </ul>
+      </div>
+    </section>
+
+  <div class="foot">
+    <span class="k">Quality floor:</span> 1080p preferred, never below 720p. &nbsp;·&nbsp;
+    <span class="k">Latency:</span> streamers on <span class="k">Low</span>. The relay buffers the feeds and steps down to a safer profile by itself.
+  </div>
+
+</div>
+</body>
+</html>
