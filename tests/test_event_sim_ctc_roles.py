@@ -673,6 +673,16 @@ def t_apply_lineup_applies_the_teams_current_revision_and_returns_its_drivers():
     assert page.gotos[0] == f"{fake.BASE}/admin/matchday-lineups/{RACES[0]}/{TEAMS['ALF']}", page.gotos
 
 
+def t_berlin_time_follows_the_eu_summer_time_rule_without_time_zone_data():
+    utc = datetime.timezone.utc
+    cases = [(datetime.datetime(2027, 3, 28, 0, 59, tzinfo=utc), "2027-03-28T01:59+0100"),
+             (datetime.datetime(2027, 3, 28, 1, 0, tzinfo=utc), "2027-03-28T03:00+0200"),
+             (datetime.datetime(2027, 10, 31, 0, 59, tzinfo=utc), "2027-10-31T02:59+0200"),
+             (datetime.datetime(2027, 10, 31, 1, 0, tzinfo=utc), "2027-10-31T02:00+0100")]
+    for instant, want in cases:
+        assert ctc_admin.berlin(instant).strftime("%Y-%m-%dT%H:%M%z") == want, (instant, want)
+
+
 def t_incident_window_binds_the_pairing_and_opens_reporting_until_a_whole_berlin_minute():
     role, page, _ = admin()
     page.add(CSEL["incident_bind"])

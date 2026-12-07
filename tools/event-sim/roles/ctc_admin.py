@@ -5,7 +5,6 @@ credentials (never typed into a page); like every page role it aborts requests t
 machine. Each action fills CTC's labelled controls, submits and reads the result from the
 page it lands on. A CTC error page, a field error or an error flash fails the step with its text."""
 import datetime
-import zoneinfo
 import re
 from urllib.parse import urlsplit
 
@@ -28,7 +27,21 @@ RESULT_ROWS_SCRIPT = """(sel) => Array.from(document.querySelectorAll(sel)).map(
 SCORES = {"provisional": "post_provisional", "final": "post_match_results"}
 
 
-BERLIN = zoneinfo.ZoneInfo("Europe/Berlin")
+CET, CEST = datetime.timezone(datetime.timedelta(hours=1)), datetime.timezone(datetime.timedelta(hours=2))
+
+
+def _last_sunday(year, month):
+    day = datetime.date(year, month + 1, 1) - datetime.timedelta(days=1)
+    return day - datetime.timedelta(days=(day.weekday() + 1) % 7)
+
+
+def berlin(instant):
+    """`instant` in Berlin time by the EU rule (summer time from the last Sunday of March to the
+    last Sunday of October, 01:00 UTC each), so no host needs time zone data."""
+    utc = instant.astimezone(datetime.timezone.utc)
+    start, end = (datetime.datetime.combine(_last_sunday(utc.year, m), datetime.time(1), datetime.timezone.utc)
+                  for m in (3, 10))
+    return utc.astimezone(CEST if start <= utc < end else CET)
 RULING_WAIT_S = 120
 
 
@@ -426,12 +439,12 @@ class CtcAdminRole(Surface):
         due = now() + datetime.timedelta(minutes=minutes)
         due = due.replace(second=0, microsecond=0) + (datetime.timedelta(minutes=1) if due.second or due.microsecond
                                                       else datetime.timedelta())
-        berlin = due.astimezone(BERLIN)
+        berlin_due = berlin(due)
         self._go(f"/admin/matches/{match}/incidents")
         if self.count(self.sel("incident_bind")):
             self._submit("incident_bind", "Bind pairing")
-        self.fill(self.sel("incident_deadline"), berlin.strftime("%Y-%m-%dT%H:%M"), "Reporting deadline")
-        offset = berlin.strftime("%z")
+        self.fill(self.sel("incident_deadline"), berlin_due.strftime("%Y-%m-%dT%H:%M"), "Reporting deadline")
+        offset = berlin_due.strftime("%z")
         self.fill(self.sel("incident_offset"), f"{offset[:3]}:{offset[3:]}", "Berlin UTC offset")
         self._submit("incident_open", "Open reporting")
         return {"deadline": due.isoformat(), "state": self.text(self.sel("incident_state"))}
