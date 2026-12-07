@@ -59,6 +59,8 @@ RACE_CONTROL = {
     "request_reject": '.dd .req.waiting:has(strong[title="{name}"]) button[data-label="Reject"]',
     "approved": '.dd .reqs-ok .req:has(strong[title="{name}"]) span.grow',   # "entry · stint"
     "compound": '.dd select[aria-label="Tyre compound of {entry}"]',
+    "tyre_changed": '.dd tr:has(select[aria-label="Tyre compound of {entry}"]) button[data-label="Tyres changed"]',
+    "tyre_kept": '.dd tr:has(select[aria-label="Tyre compound of {entry}"]) button[data-label="No change"]',
     "dc_confirm": '.dd tr:has(div:text-is("{entry}")) button[data-label="Confirm DC"]:not([hidden])',
     "dc_withdraw": '.dd tr:has(div:text-is("{entry}")) button[data-label="Withdraw DC"]:not([hidden])',
     "dc_standings": '.dd tr:has(div:text-is("{entry}")) button[data-label="Show standings"]',
@@ -114,6 +116,7 @@ DESK = {
     "release": "Restart released",
     "end_race": "End race: frozen result",
     "restart_stint": "Restart stint",
+    "restart_tyres": "Tyres at the restart",
     "retire_entry": "Entry to retire",
     "retire": "Retire (DNF)",
     "undo_retire": "Undo DNF",

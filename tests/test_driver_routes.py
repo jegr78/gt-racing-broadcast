@@ -3634,6 +3634,33 @@ def t_both_desks_choose_the_restart_stint_with_their_identity():
         srv.shutdown()
 
 
+def t_both_desks_set_the_restart_tyres_and_decide_a_stop_with_their_identity():
+    srv, post, _setup = _crash_desk()
+    route = "/drivers/race/restart-tyres"
+    try:
+        crash = srv.race_svc.standings()["restart"]["crash"]
+        for bad in ({"new": "no", "crash": crash}, {"new": False}, {"new": False, "crash": crash + 1}):
+            assert post("/console/race-control" + route, "dave", **bad)[0] == 400, bad
+        st, body = post("/console/race-control" + route, "dave", new=False, crash=crash)
+        assert st == 200 and body["race"]["tyre_restart"] == {"crash": crash, "new": False}, (st, body)
+        assert (_audit_of(srv)[-1]["action"], _audit_of(srv)[-1]["who"]) == ("restart_tyres", "race_control:dave")
+        st, body = post("/console/drivers/race/tyre-set", "bob", entry="A", index=99, change=False)
+        assert (st, body.get("error")) == (400, "no tyre set of that entry at that index"), (st, body)
+        svc = srv.race_svc
+        svc._tyres.observe([{"entry": "A", "tyre_log": [], "distance_m": 1.0}], True, {"A": "RM"}, True)
+        st, body = post("/console/drivers/race/tyre-set", "bob", entry="A", index=0, change=False)
+        assert (st, body.get("error")) == (400, "a start, lobby or restart set counts: name its compound"), (st, body)
+        svc.set_compound("pit", "A", "RM")
+        svc._tyres.observe([{"entry": "A", "tyre_log": ["box"], "distance_m": 1.0}], True, {"A": "RM"}, True)
+        (stop,) = [p for p in svc.standings()["tyre_sets"]["A"]["pending"] if p["kind"] == "stop"]
+        st, body = post("/console/race-control/drivers/race/tyre-set", "dave", entry="A", index=stop["index"],
+                        change=True, code="RH")
+        assert st == 200 and body["race"]["tyre_sets"]["A"]["text"] == "RM 1 · RH 1", (st, body)
+        assert (_audit_of(srv)[-1]["action"], _audit_of(srv)[-1]["who"]) == ("tyre_set", "race_control:dave")
+    finally:
+        srv.shutdown()
+
+
 def t_both_desks_end_the_race_under_the_red_flag_with_their_identity():
     orig_obs, orig_min, g.m._obs_ws, g.m.RED_FLAG_MIN_S = g.m._obs_ws, g.m.RED_FLAG_MIN_S, None, 0.0
     srv, post, setup = _crash_desk()

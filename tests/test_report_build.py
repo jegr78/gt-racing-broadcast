@@ -1092,5 +1092,16 @@ def t_driver_radio_section_lists_questions_and_messages():
     assert "Driver radio" not in rb.render_html(_solo_report())
 
 
+def t_the_report_lists_each_teams_tyre_sets():
+    samples = [_sample(0.0), _sample(30.0)]
+    rep = rb.build_report(samples, [], {}, "E", (0.0, 30.0), now=1.0,
+                          tyre_sets=[{"entry": "A <1>", "text": "RM 2 · RH 1", "open": 1}])
+    html = rb.render_html(rep)
+    assert "<h2>Tyre sets</h2>" in html and "RM 2 · RH 1" in html and "A &lt;1&gt;" in html, \
+        "the tyre sets show per team, escaped"
+    assert "<h2>Tyre sets</h2>" not in rb.render_html(rb.build_report(samples, [], {}, "E", (0.0, 30.0), now=1.0)), \
+        "no race, no section"
+
+
 if __name__ == "__main__":
     run()

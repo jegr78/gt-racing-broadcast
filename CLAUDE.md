@@ -261,8 +261,8 @@ Security boundaries that apply everywhere:
   cuts to Intermission on a lost on-air feed (`RACECAST_AUTO_FAILOVER`), and the live
   timing table's race-end automatic shows the table at the delayed finish and hides it
   when a new race counts. Race data
-  the desks maintain (corrections, tyre compound, the dashboard's compound and fuel
-  columns) is not a program change. The red flag restart
+  the desks maintain (corrections, tyre compound, the tyre set decisions `tyre-set` and
+  `restart-tyres`, the dashboard's compound and fuel columns) is not a program change. The red flag restart
   data is race data too, reached by both desks under `.../drivers/race/` with no step-up
   and audited with the person's identity: the crash question's answer
   `red-flag-answer`, the restart point `restart-point`, the hand restart order

@@ -503,14 +503,15 @@ def broadcast_timeline(events):
 
 def build_report(samples, events, name_for_stint, event_title, window, now,
                  host=None, prebuffer_s=hs.DEFAULT_FEED_PREBUFFER_S,
-                 backlog_warn_s=hs.FEED_BACKLOG_WARN_S, telemetry=None, solo=False):
+                 backlog_warn_s=hs.FEED_BACKLOG_WARN_S, telemetry=None, solo=False, tyre_sets=None):
     """Aggregate ONE session (already bucket-deduplicated) into the report dict.
     `window` = (from_ts, to_ts). `samples` is assumed non-empty (the caller guards).
     `host` is the producer machine's name, surfaced in the report so it is clear
     which box produced it. `prebuffer_s`/`backlog_warn_s` are the relay's fan-out
     reserve and backlog threshold, which decide when the output counts as behind live.
     `telemetry` is the solo POV block from report_telemetry.telemetry_block, or None.
-    `solo` drops the stint, commentator and A/B feed content a solo profile never has."""
+    `solo` drops the stint, commentator and A/B feed content a solo profile never has.
+    `tyre_sets` is [{entry, text, open}] of the event's race, or None."""
     frm, to = window
     duration_s = max(0.0, (to or 0) - (frm or 0))
     windows = on_air_windows(events, to)
@@ -608,6 +609,7 @@ def build_report(samples, events, name_for_stint, event_title, window, now,
         "broadcast_timeline": broadcast_timeline(events),
         "health_bands": health_bands,
         "telemetry": telemetry,
+        "tyre_sets": tyre_sets or [],
     }
 
 
@@ -911,6 +913,13 @@ def render_html(report):
                      f"{_esc(_fmt_dur(oa['desync_seconds']))} of this event, so "
                      f"per-commentator attribution during those windows may be "
                      f"unreliable.</p>")
+
+    if report.get("tyre_sets"):
+        parts.append("<h2>Tyre sets</h2><p class='note'>Per team and compound: the start, each lobby "
+                     "change, a restart set to a new set and each pit stop Race Control confirmed as a "
+                     "tyre change.</p>")
+        parts.append(_table(["Team", "Sets", "Not yet decided"],
+                            [(s["entry"], s["text"] or "none", s["open"] or "") for s in report["tyre_sets"]]))
 
     if report.get("telemetry"):
         try:

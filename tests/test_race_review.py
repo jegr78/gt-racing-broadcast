@@ -149,6 +149,15 @@ def t_odd_samples_round_trip_exactly():
     assert _strict(rv.decode_samples(again)) == _strict(samples), rv.decode_samples(again)
 
 
+def t_the_tyre_sets_reach_the_review_table():
+    samples = [(1.0, {"state": "racing", "rows": [{"entry": "A", "compound": "RM", "tyre_sets": "RM 1"}]}),
+               (2.0, {"state": "racing", "rows": [{"entry": "A", "compound": "RH", "tyre_sets": "RM 1 · RH 1"}]})]
+    again = rv.decode_samples(rv.unpack(rv.pack(rv.encode_samples(samples))))
+    assert again[-1][1]["rows"][0]["tyre_sets"] == "RM 1 · RH 1", again
+    assert "<th>Sets</th>" in race_review_page.PAGE and "text(e.tyre_sets)" in race_review_page.PAGE, \
+        "the standings table has a Sets column from the sample's tyre_sets"
+
+
 def _node(js):
     node = shutil.which("node")
     if not node:

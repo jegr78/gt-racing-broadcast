@@ -85,7 +85,7 @@ def build_target(launcher, workdir, version_file, sep, entry, name, windowed):
            # Guarded by tests/test_racecast.py::t_function_local_peer_imports_are_frozen.
            "--paths", os.path.join(SRC, "scripts"),
            "--hidden-import", "services", "--hidden-import", "companion_common",
-           "--hidden-import", "companion_linux",
+           "--hidden-import", "companion_linux", "--hidden-import", "tyre_sets",
            "--hidden-import", "event", "--hidden-import", "preflight",
            "--hidden-import", "speedtest", "--hidden-import", "smoketest",
            "--hidden-import", "obs_benchmark",

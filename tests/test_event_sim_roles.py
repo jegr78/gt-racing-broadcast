@@ -386,7 +386,7 @@ def t_the_registry_has_every_party_and_its_actions():
                              "release", "retire", "rejoin", "go_time", "go_open", "go_minimize", "estimate", "add_lap", "set_time", "correction",
                              "note", "fit", "confirm_dc", "hand_dc", "withdraw_dc", "early_change", "early_keep", "class_laps", "stint_laps", "view", "reject_driver",
                              "correct_driver", "compound", "compounds", "race_start", "approve_all",
-                             "show_standings", "restart_stint", "end_race", "undo_retire", "set_name", "display"},
+                             "show_standings", "restart_stint", "restart_tyres", "tyre_stop", "end_race", "undo_retire", "set_name", "display"},
             "commentator": {"open", "close", "hold", "submit_link", "chat", "fit", "view"},
             "viewer": {"open", "close", "hold", "read", "class_filter"},
             "driver": {"open", "close", "hold", "register"},
@@ -1552,6 +1552,27 @@ def t_race_control_chooses_the_restart_stint_on_the_desk():
     assert role.do("restart_stint", {"next": True}) == {"kept": True}, \
         "a choice the select already holds sends no change, so the step keeps it without a request"
     fails(lambda: role.do("restart_stint", {"next": "yes"}), "restart_stint needs args.next")
+
+
+def t_race_control_sets_the_restart_tyres_and_decides_a_pit_stop_on_the_desk():
+    role, page, _ = desk()
+    sel = _desk_change(page, '.dd select[aria-label="Tyres at the restart"]', "/drivers/race/restart-tyres",
+                       "Restart tyres set", options=["new", "same"])
+    sel.value = "new"
+    assert role.do("restart_tyres", {"new": False}) == {"status": "Restart tyres set"}
+    assert sel.value == "same" and not page.clicks, "the switch sits in the live column, next to the restart mode"
+    assert role.do("restart_tyres", {"new": False}) == {"kept": True}
+    fails(lambda: role.do("restart_tyres", {"new": "no"}), "restart_tyres needs args.new")
+    row = '.dd tr:has(select[aria-label="Tyre compound of B #2"]) '
+    fails(lambda: role.do("tyre_stop", {"entry": "B #2", "change": False}), "no open pit stop of 'B #2'")
+    desk_button(page, "No change", "/drivers/race/tyre-set", "No tyre change: B #2",
+                selector=row + 'button[data-label="No change"]')
+    desk_button(page, "Tyres changed", "/drivers/race/tyre-set", "Tyre change counted: B #2",
+                selector=row + 'button[data-label="Tyres changed"]')
+    assert role.do("tyre_stop", {"entry": "B #2", "change": False}) == {"status": "No tyre change: B #2"}
+    assert page.clicks[-3] == '.navbtn[data-area="dashboard"]', "the tyre table is in the Dashboard area"
+    assert role.do("tyre_stop", {"entry": "B #2", "change": True}) == {"status": "Tyre change counted: B #2"}
+    fails(lambda: role.do("tyre_stop", {"entry": "B #2"}), "tyre_stop needs args.change")
 
 
 def t_the_desk_and_the_panel_open_an_area_to_show_it():

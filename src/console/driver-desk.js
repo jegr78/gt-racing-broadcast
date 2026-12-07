@@ -38,6 +38,7 @@
     ".dd td.num{font-family:var(--mono,ui-monospace,monospace);text-align:right;white-space:nowrap}",
     ".dd .tbl{overflow-x:auto}",
     ".dd .race th,.dd .race td{padding:4px}.dd .pills{display:flex;flex-wrap:wrap;gap:3px}",
+    ".dd td.sets{padding-left:8px}.dd td.sets .pills{align-items:center;gap:2px 6px}",
     ".dd .pill{display:inline-block;white-space:nowrap;border-radius:9px;padding:1px 7px;font-size:11px;border:1px solid var(--edge,#2a2f37)}",
     ".dd .pill.ok{border-color:#3ecf6e;color:#3ecf6e}",
     ".dd .pill.bad{border-color:#ff4d5e;color:#ff4d5e}",
@@ -148,6 +149,7 @@
                  early_exit: "early box exit", early_exit_dismiss: "early box exit dismissed",
                  reassign: "reassign", disconnect: "disconnect", red_flag_cover_down: "cover down",
                  fastest: "fastest lap", quali: "qualifying time", quali_lap: "qualifying lap", compound: "tyre compound",
+                 restart_tyres: "restart tyres", tyre_set: "tyre set",
                  recording_start: "recording start", recording_stop: "recording stop",
                  dc_confirm: "DC confirmed", dc_dismiss: "DC dismissed", dc_hand: "DC recorded by hand",
                  estimate: "estimate", estimate_end: "estimate ended", retire: "retirement",
@@ -625,6 +627,8 @@
     var STALE_POLLS = 3;
     var PIT_HINT = "Estimated: a stop counts when the car stands off the racing line, so a beached car " +
       "or a red flag stop beside the track counts too. Correct it with the pit correction.";
+    var SETS_HINT = "Tyre sets per compound: the start, each lobby change, a restart set to a new set and " +
+      "each pit stop Race Control confirmed as a tyre change.";
     function say(text, err, where) {
       var to = msgs[where || part];
       SLOTS.forEach(function (name) { if (msgs[name] !== to) { msgs[name].classList.remove("cur"); msgs[name].textContent = ""; } });
@@ -822,6 +826,14 @@
     restart.addEventListener("change", function () {
       act("/drivers/race/restart-mode", {mode: restart.value}, "Restart mode set");
     });
+    // A red flag restart counts a new tyre set for every car, or none (#1476).
+    var tyreCrash = null;
+    var restartTyres = el("select", {"aria-label": "Tyres at the restart"},
+                          [opt("new", "Restart tyres: new set"), opt("same", "Restart tyres: same set")]);
+    restartTyres.addEventListener("change", function () {
+      if (tyreCrash !== null) act("/drivers/race/restart-tyres", {new: restartTyres.value === "new", crash: tyreCrash},
+                                  "Restart tyres set");
+    });
     var release = button("Restart released", "", "release", function () {
       if (fullRedFlag) call("/red-flag", {on: false});
       act("/drivers/race/release", {}, "Restart released");
@@ -900,8 +912,9 @@
     // -- race table -----------------------------------------------------------------
     var raceBody = el("tbody");
     var raceTable = el("div", {cls: "tbl"}, [el("table", {cls: "race"}, [el("thead", {}, [el("tr", {}, [
-      "Pos", "", "Entry", "Laps", "Gap", "Int.", "Status", "Pits", "Corr."].map(function (h) {
-        return el("th", h === "Pits" ? {text: h, title: PIT_HINT} : {text: h}); }))]), raceBody])]);
+      "Pos", "", "Entry", "Laps", "Gap", "Int.", "Status", "Pits", "Sets", "Corr."].map(function (h) {
+        return el("th", h === "Pits" ? {text: h, title: PIT_HINT} : h === "Sets" ? {text: h, title: SETS_HINT} : {text: h}); }))]),
+      raceBody])]);
     var qualiBody = el("tbody");
     var qualiTable = el("div", {cls: "tbl", hidden: ""}, [el("table", {cls: "race"}, [el("thead", {}, [el("tr", {}, [
       "Pos", "", "Entry", "Best", "Gap", "Int.", "Last"].map(function (h) { return el("th", {text: h}); }))]),
@@ -1478,9 +1491,50 @@
     var showFuel = toggle("Show fuel", "show_fuel");
     var tyreBody = el("tbody");
     var tyreTable = el("div", {cls: "tbl"}, [el("table", {}, [el("thead", {}, [el("tr", {}, [
-      "Entry", "Compound", "Set by"].map(function (h) { return el("th", {text: h}); }))]), tyreBody])]);
+      "Entry", "Compound", "Sets", "Set by"].map(function (h) {
+        return el("th", h === "Sets" ? {text: h, title: SETS_HINT} : {text: h}); }))]), tyreBody])]);
     var tyreRows = Object.create(null);   // keyed by entry name: no inherited keys
-    var tyreEmpty = el("tr", {}, [el("td", {colspan: "3", cls: "muted", text: "No entries yet."})]);
+    var tyreEmpty = el("tr", {}, [el("td", {colspan: "4", cls: "muted", text: "No entries yet."})]);
+    var tyreSets = Object.create(null);   // entry -> {sets, text, pending} of the race
+    function setsCell(s) {
+      var open = s && s.pending.length;
+      // One part per compound, so a narrow desk wraps between compounds, never inside one.
+      var parts = s ? Object.keys(s.sets).map(function (c) { return el("span", {cls: "mono nowrap", text: c + " " + s.sets[c]}); }) : [];
+      return el("td", {cls: "sets", title: SETS_HINT}, [el("div", {cls: "pills"}, parts.concat(
+        open ? [el("span", {cls: "pill amb", text: "?", title: "A set waits for Race Control in Tyres"})] : []))]);
+    }
+    // Each set still open: a pit stop waits for "tyres changed" or "no change", another set for its compound.
+    function pendingControls(entry, s, sel) {
+      return (s ? s.pending : []).map(function (p) {
+        if (p.kind !== "stop") {
+          var name = el("select", {"aria-label": "Compound of the " + p.kind + " set of " + entry},
+                        [opt("", p.kind[0].toUpperCase() + p.kind.slice(1) + " set: compound?")].concat(
+                          COMPOUNDS.slice(1).map(function (c) { return opt(c[0], c[1]); })));
+          name.addEventListener("change", function () {
+            if (name.value) act("/drivers/race/tyre-set", {entry: entry, index: p.index, change: true, code: name.value},
+                                "Tyre set named: " + entry);
+          });
+          return name;
+        }
+        var changed = button("Tyres changed", "", "tyre_changed\u0000" + entry + p.index, function () {
+          act("/drivers/race/tyre-set", {entry: entry, index: p.index, change: true, code: sel.value},
+              "Tyre change counted: " + entry);
+        });
+        changed.disabled = !sel.value;
+        return el("span", {cls: "pills", style: "align-items: center"}, [el("span", {cls: "pill amb", text: "Pit stop: tyres?"}), changed,
+          button("No change", "", "tyre_kept\u0000" + entry + p.index, function () {
+            act("/drivers/race/tyre-set", {entry: entry, index: p.index, change: false}, "No tyre change: " + entry);
+          })]);
+      });
+    }
+    // A row's Sets cell, rebuilt only when its sets change and none of its controls has the focus.
+    function fillSets(t, entry) {
+      var s = tyreSets[entry], key = JSON.stringify(s || null) + t.sel.value;
+      if (key === t.key || t.sets.contains(document.activeElement)) return;
+      t.key = key;
+      t.sets.replaceChildren(el("div", {cls: "pills"}, [el("span", {cls: "mono nowrap", text: s ? s.text : ""})]
+        .concat(pendingControls(entry, s, t.sel))));
+    }
     function tyreRow(entry) {
       var sel = el("select", {"aria-label": "Tyre compound of " + entry},
                    COMPOUNDS.map(function (c) { return opt(c[0], c[1]); }));
@@ -1488,8 +1542,9 @@
         act("/drivers/race/compound", {entry: entry, code: sel.value || null}, "Compound set");
       });
       var by = el("td", {cls: "muted"});
-      var tr = el("tr", {}, [el("td", {text: entry}), el("td", {}, [sel]), by]);
-      return tyreRows[entry] = {tr: tr, sel: sel, by: by};
+      var sets = el("td", {cls: "sets"});
+      var tr = el("tr", {}, [el("td", {text: entry}), el("td", {}, [sel]), sets, by]);
+      return tyreRows[entry] = {tr: tr, sel: sel, by: by, sets: sets, key: null};
     }
     function renderTyres(entries, compounds) {
       var rows = entries.map(function (e) {
@@ -1497,6 +1552,7 @@
         var c = Object.prototype.hasOwnProperty.call(compounds, e) ? compounds[e] : null;
         if (document.activeElement !== t.sel) t.sel.value = c ? c.code : "";
         t.by.textContent = c ? c.who + " at " + new Date(c.ts * 1000).toLocaleTimeString() : "";
+        fillSets(t, e);
         return t.tr;
       });
       placeRows(tyreBody, rows.length ? rows : [tyreEmpty]);
@@ -1633,7 +1689,7 @@
         el("div", {cls: "row finish"}, [mode, laps, finalLap, finish]),
         finishDue,
         classLapRow,
-        el("div", {cls: "row red"}, [redFlag, frozenNote, restart, release, endRace]),
+        el("div", {cls: "row red"}, [redFlag, frozenNote, restart, restartTyres, release, endRace]),
         askBox,
         earlyBox,
         hudRow,
@@ -1715,6 +1771,7 @@
       showFuel.box.checked = s.show_fuel !== false;
       tyreSrc.race = (r.entries || []).map(function (e) { return e.entry; });
       tyreSrc.compounds = r.compounds || {};
+      tyreSets = r.tyre_sets || Object.create(null);
       syncTyres();
       renderFastest(r);
       qList.textContent = qualiNote(r.quali_overrides, r.quali_laps);
@@ -1732,6 +1789,10 @@
       var red = r.red_flag;
       if (document.activeElement !== restart) restart.value = r.restart_mode || "keep";
       restart.hidden = !red && !(r.entries || []).some(function (e) { return e.status === "red_flag"; });
+      var tr = r.tyre_restart || {};
+      tyreCrash = typeof tr.crash === "number" ? tr.crash : null;
+      if (document.activeElement !== restartTyres) restartTyres.value = tr.new === false ? "same" : "new";
+      restartTyres.hidden = restart.hidden || tyreCrash === null;
       release.hidden = !red;
       endRace.hidden = !endShown(r);
       redFlag.hidden = !redFlagShown(r);
@@ -1806,6 +1867,7 @@
                         e.position_mismatch ? el("span", {cls: "pill amb", text: "GT7 P" + e.gt7_position,
                                                            title: "GT7's position disagrees with the distance order"}) : null])]),
           el("td", {cls: "num", text: String(e.pit_stops), title: PIT_HINT}),
+          setsCell(tyreSets[e.entry]),
           el("td", {cls: "num", text: e.correction_m ? (e.correction_m > 0 ? "+" : "") + e.correction_m + " m" : ""})];
         return el("tr", {}, cells);
       }
@@ -1814,14 +1876,14 @@
         if (g.name !== null) {
           var name = el("span", {text: g.name || "Unclassed"});
           if (g.color) name.style.color = g.color;
-          rows.push(el("tr", {cls: "cls"}, [el("td", {colspan: "9"}, [name,
+          rows.push(el("tr", {cls: "cls"}, [el("td", {colspan: "10"}, [name,
             g.lap !== null ? el("span", {cls: "lap", text: "Lap " + g.lap + (g.laps !== null ? " / " + g.laps : "")}) : null,
             g.lobby !== null ? el("span", {cls: "lap", text: "Lobby lap " + g.lobby +
                                                              (g.lobbyLaps !== null ? " / " + g.lobbyLaps : "")}) : null])]));
         }
         g.rows.forEach(function (e, k) { rows.push(raceRow(e, g.name !== null, k)); });
       });
-      if (!rows.length) rows = [el("tr", {}, [el("td", {colspan: "9", cls: "muted", text: "No driver data yet."})])];
+      if (!rows.length) rows = [el("tr", {}, [el("td", {colspan: "10", cls: "muted", text: "No driver data yet."})])];
       raceBody.replaceChildren.apply(raceBody, rows);
       var quali = r.mode === "qualifying";
       raceTable.hidden = quali;

@@ -784,7 +784,7 @@ class RaceControlRole(LiveColumn, Surface):
     """Race Control on its desk: `approve_driver` (name, entry), `approve_drivers` (one by
     one), `approve_all` (Approve all waiting), `reject_driver` (name), `correct_driver`
     (name, entry, stint), `compound` (entry, code), `compounds` (code, skip), `race_start`,
-    `show_standings` (entry), `final_lap`, `finish`, `red_flag`, `release`, `restart_stint` (next),
+    `show_standings` (entry), `final_lap`, `finish`, `red_flag`, `release`, `restart_stint` (next), `restart_tyres` (new), `tyre_stop` (entry, change),
     `end_race` (the frozen standings under the red flag are the result),
     `retire` (entry), `undo_retire` (entry), `rejoin` (entry), `set_name` (entry, name, driver),
     `display` (compound, fuel: the dashboard's Show compound and Show fuel),
@@ -1032,6 +1032,40 @@ class RaceControlRole(LiveColumn, Surface):
         self.answered(lambda: self.choose(field, "Restart stint", value=value), self.base + "/drivers/race/restart-stint",
                       "Restart stint")
         return {"status": self._status("Restart stint", "Restart in the", before)}
+
+    def act_restart_tyres(self, args):
+        """Choose whether the red flag restart counts a new tyre set (`new`) in the live
+        column's restart controls; a choice the select already holds is kept, since it would
+        send nothing."""
+        new = args.get("new")
+        if not isinstance(new, bool):
+            raise StepError("restart_tyres needs args.new, true or false")
+        field, value = self.sel("select", label=DESK["restart_tyres"]), "new" if new else "same"
+        if self.control(field, "Tyres at the restart").input_value() == value:
+            return {"kept": True}
+        before = self._line()
+        self.answered(lambda: self.choose(field, "Tyres at the restart", value=value),
+                      self.base + "/drivers/race/restart-tyres", "Tyres at the restart")
+        return {"status": self._status("Tyres at the restart", "Restart tyres set", before)}
+
+    def act_tyre_stop(self, args):
+        """Decide the open pit stop of `entry` in the tyre table: `change` true is Tyres
+        changed (the compound on its select), false is No change; both armed."""
+        entry, change = str(args.get("entry", "")), args.get("change")
+        if not isinstance(change, bool):
+            raise StepError("tyre_stop needs args.change, true or false")
+        self.area("dashboard")
+        key, label = ("tyre_changed", "Tyres changed") if change else ("tyre_kept", "No change")
+        button = self.sel(key, entry=entry)
+        try:
+            self.control(button, f"{label} of {entry}")
+        except StepError:
+            raise StepError(f"no open pit stop of {entry!r} to decide") from None
+        before = self._line()
+        self.click(button, label)
+        self.until(lambda: self.text(button) == DESK["confirm_prefix"] + label, f"{label}: the confirm state")
+        self.answered(lambda: self.click(button, label), self.base + "/drivers/race/tyre-set", f"{label} of {entry}")
+        return {"status": self._status(label, "Tyre change counted" if change else "No tyre change", before)}
 
     def act_retire(self, args):
         self.area("corrections")

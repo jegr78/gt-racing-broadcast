@@ -399,7 +399,7 @@ def t_driver_telemetry_controls_for_directors_and_race_control():
 
 def t_race_control_reaches_the_restart_routes_and_nothing_else_new():
     for x in ("red-flag-answer", "restart-point", "restart-order", "restart-stint", "red-flag-end",
-              "go-time", "go-start", "go-given", "dc", "early-exit-dismiss"):
+              "go-time", "go-start", "go-given", "dc", "early-exit-dismiss", "restart-tyres", "tyre-set"):
         path = ["drivers", "race", x]
         assert cp.decide({"race_control"}, ["race-control"] + path, "POST") == cp.ALLOW, x
         assert cp.decide({"director"}, path, "POST") == cp.ALLOW, x
@@ -409,7 +409,7 @@ def t_race_control_reaches_the_restart_routes_and_nothing_else_new():
     assert cp._DRIVER_DESK_POST == _DESK_POST_BEFORE | {
         ("race", x) for x in ("red-flag-answer", "restart-point", "restart-order", "restart-stint",
                               "red-flag-end", "go-time", "go-start", "go-given", "dc",
-                              "early-exit-dismiss")}, \
+                              "early-exit-dismiss", "restart-tyres", "tyre-set")}, \
         "no other new desk route"
     for path in (["drivers", "race", "reset"], ["drivers", "race", "new-event"], ["drivers", "data"]):
         assert cp.decide({"producer", "race_control"}, ["race-control"] + path, "POST") == cp.NOT_FOUND, path
@@ -1032,7 +1032,7 @@ def t_the_end_race_control_shows_only_while_the_relay_offers_it():
     assert 'button("End race: frozen result", "alarm", "red_end"' in src, "two clicks, like the other red flag actions"
     assert re.search(r'"/drivers/race/red-flag-end", \{crash: endCrash\}', src), "the end names the crash the desk shows"
     assert "endRace.hidden = !endShown(r);" in src and "endCrash = endRace.hidden ? null : r.restart.crash;" in src
-    assert "[redFlag, frozenNote, restart, release, endRace]" in src, "next to Restart released, on both desks"
+    assert "[redFlag, frozenNote, restart, restartTyres, release, endRace]" in src, "next to Restart released, on both desks"
     assert re.search(r'red_flag_end: "', src), "the last change names the end"
 
 
@@ -1045,7 +1045,7 @@ def t_red_flag_is_off_on_both_desks_after_the_frozen_end():
     src = _src("console", "driver-desk.js")
     assert "redFlag.hidden = !redFlagShown(r);" in src and "frozenNote.hidden = redFlagShown(r);" in src, \
         "the desk says why RED FLAG is gone"
-    assert "[redFlag, frozenNote, restart, release, endRace]" in src, "on both desks"
+    assert "[redFlag, frozenNote, restart, restartTyres, release, endRace]" in src, "on both desks"
 
 
 def t_race_control_records_a_hand_dc_and_withdraws_it_in_the_events():

@@ -764,6 +764,7 @@ def t_a_driver_staying_on_counts_one_pit_stop():
     row = _row(race, "A", t)
     assert row["driver"] == "Max" and row["pit_stops"] == 1, \
         f"staying on through a stint switch is one pit stop: {row}"
+    assert row["tyre_log"] == ["change"], f"the stint switch is one tyre event, a change: {row['tyre_log']}"
 
 
 def t_a_rejoined_team_counts_one_pit_stop():
@@ -796,6 +797,7 @@ def t_two_changes_count_two_pit_stops():
         t = _drive(race, [car, rival], [50, 50], t, 60)
         row = _row(race, "A", t)
         assert row["driver"] == "Driver " + conn and row["pit_stops"] == n, (n, row)
+        assert row["tyre_log"] == ["change"] * n, f"each change is one tyre change event: {row['tyre_log']}"
 
 
 def t_a_restart_lobby_after_a_change_adds_no_pit_stop():
@@ -821,6 +823,8 @@ def t_a_restart_lobby_after_a_change_adds_no_pit_stop():
     assert all(r["driver"] == "Restart " + e for e, r in rows.items()), rows
     assert [rows[e]["pit_stops"] for e in "ABC"] == [1, 0, 0], \
         f"only the driver change counts, not the restart lobby's box exit: {rows}"
+    assert [rows[e]["tyre_log"] for e in "ABC"] == [["change", "restart"], ["restart"], ["restart"]], \
+        f"each restart box exit is one tyre event: {[rows[e]['tyre_log'] for e in 'ABC']}"
 
 def t_a_single_lobby_box_exit_counts_once():
     race = rd.Race(TRACE, formation=False)
@@ -828,6 +832,7 @@ def t_a_single_lobby_box_exit_counts_once():
     t = _drive(race, [car], [50], 0.0, 30)
     t = _take_over(race, car, [], [], t)
     assert _row(race, "A", t)["pit_stops"] == 1, "a single lobby counts the plain box stop only"
+    assert _row(race, "A", t)["tyre_log"] == ["box"], "a plain box stop is a box tyre event"
 
 
 def t_a_box_exit_that_is_also_a_rejoin_counts_once():
@@ -881,6 +886,7 @@ def t_a_box_stop_and_a_later_override_count_a_pit_stop_each():
     old.box = False
     t = _drive(race, [old, rival], [40, 50], t, 5)                      # drives on: a plain stop
     assert _row(race, "A", t)["pit_stops"] == 1, _row(race, "A", t)
+    assert _row(race, "A", t)["tyre_log"] == ["box"], "the stop the old car drove out of is a box stop"
     new = Car(race, "A", "a2", L - 15, "Lea")
     t = _drive(race, [old, new, rival], [50, 40, 50], t, 25)
     assert race.override_change("A", "a2", t)
@@ -904,6 +910,8 @@ def t_a_stand_twice_in_one_pit_lane_visit_and_the_change_count_one_pit_stop():
     row = _row(race, "A", t)
     assert row["driver"] == "Lea" and row["pit_stops"] == 1 and abs(row["distance_m"] - (stood + 200)) < 25, \
         f"standing again in the same pit lane visit and changing there is one pit stop: {row} {stood}"
+    assert row["tyre_log"] == ["change"], \
+        f"the box exit counted in that visit becomes the change's tyre event: {row['tyre_log']}"
 
 
 def _quiet_sender(race, seconds=20.0):
@@ -6956,6 +6964,8 @@ def t_a_restart_in_the_next_stint_hands_each_running_team_to_its_next_driver():
     for e, name in (("A", "Lea"), ("B", "Ben")):
         assert rows[e]["driver"] == name and rows[e]["lobby"] == 2 and rows[e]["pit_stops"] == 1, \
             f"{e}'s stint 2 driver took over at the restart with one pit stop: {rows[e]}"
+        assert rows[e]["tyre_log"] == ["restart"], \
+            f"a restart into the next stint is one restart tyre event, no extra change: {rows[e]['tyre_log']}"
     assert race.standings(t)["lobby"] == 2, "the field lobby is the restart's stint"
     assert rows["C"]["lobby"] == 1 and rows["C"]["pit_stops"] == 0, f"a retired team does not move: {rows['C']}"
     assert race.lobbies() == {"A": 2, "B": 2, "C": 1} and race.take_lobbies_changed(), \
