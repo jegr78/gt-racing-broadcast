@@ -281,8 +281,9 @@ class Page:
     def expect_response(self, pred, timeout=None):
         return Expect(self, pred, timeout)
 
-    def screenshot(self, path=None, mask=(), timeout=None, full_page=False):
+    def screenshot(self, path=None, mask=(), timeout=None, full_page=False, style=None):
         self.shots.append((path, "", [m.selector for m in mask]))
+        self.shot_styles.append(style)
 
 
 class PageWait:
@@ -909,7 +910,19 @@ def t_an_element_shot_grows_the_window_until_its_column_hides_nothing():
     assert ".ddgo.min" in (page.shot_styles[-1] or ""), \
         "the minimised GO countdowns stay out of another element's shot"
     role.shot("go.png", ".ddgo")
-    assert page.shot_sizes[-1] == (1440, 900) and not page.shot_styles[-1], "a shot that fits keeps the window"
+    assert page.shot_sizes[-1] == (1440, 900) and ".ddgo.min" not in page.shot_styles[-1], \
+        "a shot that fits keeps the window"
+
+
+def t_no_screenshot_shows_the_record_pointer_or_its_click_mark():
+    role, page, _ = make(party.RaceControlRole)
+    role.do("open", {})
+    role.shot("desk.png")
+    role.shot("table.png", ".tbl")
+    role.shot("go.png", ".ddgo")
+    for style in page.shot_styles:
+        assert "#__simPointer" in style and ".__simClick" in style and "visibility:hidden" in style, \
+            f"every still hides the film's pointer and click ring: {style!r}"
 
 
 def t_redact_hides_tokens_invites_and_timing_links():

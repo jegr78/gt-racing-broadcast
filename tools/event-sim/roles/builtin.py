@@ -36,6 +36,7 @@ CLIPPED_SCRIPT = """el => {
 }"""
 SHOT_GROW_TRIES = 4
 HIDE_GO_PILL = ".ddgo.min{visibility:hidden!important}"   # the desk's minimised GO countdowns float over every area
+HIDE_POINTER = "#__simPointer,.__simClick{visibility:hidden!important}"   # a record run's pointer belongs in the film only
 LOAD_FAILED = "Failed to load resource"
 CONNECTION = "net::ERR_CONNECTION_"
 BLOCKED = "net::ERR_FAILED"          # what the page logs for a request the guard aborted
@@ -624,7 +625,7 @@ class PageRole(Role):
     def _screenshot(self, element, path, mask, timeout):
         """The page or its `element` into `path`; a record run notes an element shot's window."""
         if not element:
-            self.pg.screenshot(path=path, mask=mask, timeout=timeout)
+            self.pg.screenshot(path=path, mask=mask, timeout=timeout, style=HIDE_POINTER)
             return
         target = self.pg.locator(element).first
         rec = getattr(self.ctx, "recorder", None)
@@ -632,7 +633,7 @@ class PageRole(Role):
             size = dict(self.pg.viewport_size or {})
             grown = bool(size) and self._grow_for(target, size)
             try:
-                style = None if element.startswith(".ddgo") else HIDE_GO_PILL
+                style = HIDE_POINTER if element.startswith(".ddgo") else HIDE_POINTER + HIDE_GO_PILL
                 target.screenshot(path=path, mask=mask, timeout=timeout, style=style)
             finally:
                 if grown:

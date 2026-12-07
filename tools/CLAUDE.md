@@ -1148,6 +1148,8 @@ python3 tools/event-sim/event_sim.py --restore-obs   # macOS: put back the OBS c
   and a stylesheet, adopted before the first paint, that paints every `selectors.LINKS`
   match black. The mask changes paint only, so the roles still read the masked text. A
   click, fill or choice first moves the mouse to the control in `POINTER_STEPS` moves.
+  A `shot` hides the pointer and its click mark (`builtin.HIDE_POINTER`): they belong in
+  the page videos, never in a still.
 - `DIR/timeline.json`: `steps` (each step that ran: `id`, `role`, `action`, `status`,
   `start`, `acted`, `end`, plus `caption`, `chapter`, `focus` and `card` when the scenario
   step has them), the scenario's `intro` and `outro` when it has them and `recordings` (`view`, `kind` page or program, `file` relative to DIR, `size`,
