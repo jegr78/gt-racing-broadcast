@@ -38,7 +38,7 @@
     ".dd td.num{font-family:var(--mono,ui-monospace,monospace);text-align:right;white-space:nowrap}",
     ".dd .tbl{overflow-x:auto}",
     ".dd .race th,.dd .race td{padding:4px}.dd .pills{display:flex;flex-wrap:wrap;gap:3px}",
-    ".dd td.sets{padding-left:14px}.dd td.sets .pills{align-items:center;gap:6px}",
+    ".dd td.sets{padding-left:8px}.dd td.sets .pills{align-items:center;gap:2px 6px}",
     ".dd .pill{display:inline-block;white-space:nowrap;border-radius:9px;padding:1px 7px;font-size:11px;border:1px solid var(--edge,#2a2f37)}",
     ".dd .pill.ok{border-color:#3ecf6e;color:#3ecf6e}",
     ".dd .pill.bad{border-color:#ff4d5e;color:#ff4d5e}",
@@ -1498,8 +1498,10 @@
     var tyreSets = Object.create(null);   // entry -> {sets, text, pending} of the race
     function setsCell(s) {
       var open = s && s.pending.length;
-      return el("td", {cls: "sets", title: SETS_HINT}, [el("div", {cls: "pills"}, [el("span", {cls: "mono nowrap", text: s ? s.text : ""}),
-        open ? el("span", {cls: "pill amb", text: "?", title: "A set waits for Race Control in Tyres"}) : null])]);
+      // One part per compound, so a narrow desk wraps between compounds, never inside one.
+      var parts = s ? Object.keys(s.sets).map(function (c) { return el("span", {cls: "mono nowrap", text: c + " " + s.sets[c]}); }) : [];
+      return el("td", {cls: "sets", title: SETS_HINT}, [el("div", {cls: "pills"}, parts.concat(
+        open ? [el("span", {cls: "pill amb", text: "?", title: "A set waits for Race Control in Tyres"})] : []))]);
     }
     // Each set still open: a pit stop waits for "tyres changed" or "no change", another set for its compound.
     function pendingControls(entry, s, sel) {

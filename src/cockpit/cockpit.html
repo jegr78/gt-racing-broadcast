@@ -112,6 +112,7 @@
   /* The driver column takes what the other columns leave of the area. */
   #timing td.drv { min-width: 96px; max-width: max(150px, 100vw - 1290px); overflow: hidden; text-overflow: ellipsis; }
   #timing td.logo { width: 28px; padding-right: 0; }
+  #timing span.set { display: block; }
   #timing td.logo img { display: block; width: 26px; height: 18px; box-sizing: border-box; padding: 1px;
                         border-radius: 3px; background: #f2f4f7; object-fit: contain; }
   #timing td.drv small { display: block; opacity: .6; overflow: hidden; text-overflow: ellipsis; }
@@ -911,6 +912,17 @@ function timingCells(tr, cells) {
     tr.appendChild(td);
   });
 }
+// One line per compound, so the column stays as narrow as "RM 2".
+function timingSets(text) {
+  const box = document.createElement('span');
+  (typeof text === 'string' && text ? text.split(' · ') : []).forEach(function (part) {
+    const line = document.createElement('span');
+    line.className = 'set';
+    line.textContent = part;
+    box.appendChild(line);
+  });
+  return {node: box};
+}
 function timingNum(e) {
   const s = document.createElement('span');
   s.textContent = e.number || String(e.entry || '').slice(0, 3);
@@ -1119,7 +1131,7 @@ async function pollTiming() {
                          typeof v.interval_s === 'number' && i ? '+' + v.interval_s.toFixed(1) : '',
                          {node: last}, typeof e.fuel_l === 'number' && TIMING_QUIET.indexOf(e.status) < 0
                            ? e.fuel_l.toFixed(1) + ' L' : '',
-                         e.pit_stops || 0, typeof e.tyre_sets === 'string' ? e.tyre_sets : '']);
+                         e.pit_stops || 0, timingSets(e.tyre_sets)]);
       }
       body.appendChild(tr);
     });
