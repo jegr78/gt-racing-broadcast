@@ -365,7 +365,7 @@ SNAP = {"v": 1, "mode": "race", "stint": 2, "remaining": 1200, "track_name": "Sp
         "fastest": {"entry": "e1", "driver": "Ann", "team": "A", "ms": 138000, "pick": "x"},
         "entries": [{"pos": 1, "entry": "e1", "number": "7", "driver": "Ann", "team": "A", "laps": 7,
                      "gap_s": 0, "interval_s": None, "lapped": 0, "status": "racing", "pit_stops": 1,
-                     "last_lap_ms": 139000, "finished": False, "fuel_l": 40.1, "compound": "RM",
+                     "last_lap_ms": 139000, "finished": False, "fuel_l": 40.1, "compound": "RM", "tyre_sets": "RM 1",
                      "x": 1.0, "z": 2.0, "color": "#fff", "stream_url": "https://yt/x"}]}
 
 
@@ -375,7 +375,7 @@ def t_live_state_is_an_allowlist():
     assert (body["stint"], body["lap"], body["remaining"], body["track_name"]) == (2, 7, 1200, "Spa")
     assert body["fastest"] == {"entry": "e1", "driver": "Ann", "team": "A", "ms": 138000}
     (row,) = body["entries"]
-    for banned in ("fuel_l", "compound", "x", "z", "color", "stream_url"):
+    for banned in ("fuel_l", "compound", "tyre_sets", "x", "z", "color", "stream_url"):
         assert banned not in row, f"{banned} must never leave the machine"
     assert row["driver_ref"] == "" and row["pit_stops"] == 1 and row["number"] == "7"
     for banned in ("delay_s", "visible", "lobby_lap"):

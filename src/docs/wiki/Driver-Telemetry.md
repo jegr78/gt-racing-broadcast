@@ -791,6 +791,19 @@ It never carries connection ids, corrections or who made them.
   the public timing page always show both, without fuel for a car that sends no live
   data (`EST`, `No data`, `DC`, `DNF`); both mark a finished car with a chequered
   flag next to its final gap, which stays when the car parks or its sender goes quiet.
+- <a id="tyre-sets"></a>**Tyre sets**: the desks count each team's sets per compound, for
+  example `RM 2 · RH 1`, in the **Sets** column of the race table and the Tyres section;
+  the cockpit shows the same column. The start set counts under the compound set for
+  the start, each driver change in a new lobby counts one set of the compound set there,
+  and a red flag restart counts one set for every car when Race Control leaves
+  **Restart tyres: new set** next to the restart mode, none for **same set**; a restart
+  straight into the next stint counts no extra set for the lobby change. A pit stop
+  counts only once a desk confirms it: setting the compound after the stop, or
+  **Tyres changed**, counts one set, also for the same compound again (`RS` to `RS`);
+  **No change** counts none. Until then the stop shows **Pit stop: tyres?** in its
+  row and a `?` next to the count. The counts survive a relay restart, a race reset
+  clears them, and they show in the race review and the post-event report, never on
+  the public timing page, the league timing host or the league service.
 - **Corrections** from both desks: clear or set the fastest lap, and in qualifying set
   or delete an entry's time or add a lap (**GT7 time** undoes both, see
   [Qualifying without a sender](#dashboard)). Corrections and
@@ -1314,7 +1327,7 @@ race of the event is in it, complete:
 
 - the standings at any moment, with a slider over the whole event, as **Browse
   recording** shows them: state, red flag, positions, gaps, intervals, laps down, pit
-  stops, tyre and corrections;
+  stops, tyre, tyre sets and corrections;
 - the disconnects and red flags with their decisions, each with **Show standings**;
 - the lap times per car and driver with the tyre and the pit stops. A lap GT7 kept out of
   its best lap while it was faster is marked invalid, and the best lap is the fastest one
