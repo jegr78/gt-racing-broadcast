@@ -446,9 +446,12 @@ python3 tools/event-sim/fakes/league_sim.py --port 0 --ready-file league.json [-
 A scenario with a `[ctc]` table runs against a real CTC Manager instead of `league_sim`. It
 needs a ctc-manager checkout (`--ctc-checkout DIR` or `RACECAST_SIM_CTC_CHECKOUT`, never the
 scenario file; without one only `--check` runs) and its catalog seed (`ctc.catalog`, default
-`~/.ctc-sim/catalog-seed.zip`, made once by `sim/ctc-sim.sh seed-catalog`). `CtcInstance`
-refuses when 9096 or 8790 belongs to anything but Compose project `ctc-sim`, then runs
-`ctc-sim.sh reset`, `up` and `password` (stdout only), restores the seed through
+`~/.ctc-sim/catalog-seed.zip`). `CtcInstance` refuses when 9096 or 8790 belongs to anything
+but Compose project `ctc-sim`. A missing `catalog-seed.zip` it builds first with
+`ctc-sim.sh seed-catalog` (`CTC_SIM_HOME` = the seed's folder, up to an hour: CTC's demo
+profile imports every GT7 car and track from GT7), so the run needs no hand step; delete the
+file to take a newer GT7 catalog. A missing seed under another name stops the run. It then runs
+`ctc-sim.sh reset`, `up` and `password` (stdout only, stdin closed), restores the seed through
 `/admin/backup` and issues a key labelled `Test-Profile Simulation` on `/admin/racecast`, in a
 headless Chromium of its own that is never recorded. The relay gets
 `RACECAST_SIM_LEAGUE_SERVICE_URL=http://127.0.0.1:9096/racecast` and the key; `ctx.url("ctc")`

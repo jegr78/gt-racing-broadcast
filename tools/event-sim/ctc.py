@@ -20,6 +20,8 @@ PORTS = (9096, 8790)
 DEFAULT_CATALOG = "~/.ctc-sim/catalog-seed.zip"
 KEY_LABEL = "Test-Profile Simulation"
 UP_TIMEOUT_S = 900          # the first `up` builds the image
+SEED_TIMEOUT_S = 3600       # seed-catalog builds the image and imports every GT7 car and track
+SEED_NAME = "catalog-seed.zip"
 PAGE_TIMEOUT_MS = 120000    # a catalog restore copies every car and track image
 
 
@@ -100,9 +102,9 @@ class CtcInstance:
         self.catalog = os.path.expanduser(catalog)
         self._run, self._ports, self._browser = run, ports, browser_factory
 
-    def _sh(self, command, timeout=120):
+    def _sh(self, command, timeout=120, env=None):
         done = self._run([self.script, command], capture_output=True, text=True, errors="replace",
-                         timeout=timeout, cwd=self.checkout)
+                         timeout=timeout, cwd=self.checkout, env=env, stdin=subprocess.DEVNULL)
         if done.returncode != 0:
             raise CtcError(f"ctc-sim.sh {command} failed ({done.returncode}): {(done.stderr or '').strip()[-300:]}")
         return done.stdout or ""
@@ -131,10 +133,10 @@ class CtcInstance:
     def prelude(self):
         if not os.path.isfile(self.script):
             raise CtcError(f"no sim/ctc-sim.sh in {self.checkout}")
-        if not os.path.isfile(self.catalog):
-            raise CtcError(f"no catalog seed at {self.catalog}: run sim/ctc-sim.sh seed-catalog once")
         members, guild = guild_members(self.checkout), guild_ids(self.checkout)
         self.check()
+        if not os.path.isfile(self.catalog):
+            self._seed()
         self._sh("reset")
         self._sh("up", timeout=UP_TIMEOUT_S)
         password = self._sh("password").strip()
@@ -142,6 +144,17 @@ class CtcInstance:
             raise CtcError("ctc-sim.sh password printed nothing")
         key = self._browser(URL, password, self.catalog)
         return CtcSession(URL, DISCORD, password, key, members, guild)
+
+    def _seed(self):
+        """Build the missing catalog seed with `ctc-sim.sh seed-catalog`, which writes
+        catalog-seed.zip into CTC_SIM_HOME."""
+        if os.path.basename(self.catalog) != SEED_NAME:
+            raise CtcError(f"no catalog seed at {self.catalog}; only {SEED_NAME} is built by sim/ctc-sim.sh seed-catalog")
+        os.makedirs(os.path.dirname(self.catalog), exist_ok=True)
+        self._sh("seed-catalog", timeout=SEED_TIMEOUT_S,
+                 env=dict(os.environ, CTC_SIM_HOME=os.path.dirname(self.catalog)))
+        if not os.path.isfile(self.catalog):
+            raise CtcError(f"sim/ctc-sim.sh seed-catalog wrote no seed at {self.catalog}")
 
     def stop(self):
         """Stop the instance and keep its data for a look after the run."""
