@@ -570,6 +570,29 @@ def t_a_tab_is_on_the_stage_only_around_its_step():
         f"once open, the tab stands large beside the program, covering nothing: {f['large']}"
 
 
+
+def _league_timeline():
+    """A CTC matchday in small: CTC's admin, then a team manager in the Discord view, then the
+    director, each acting under its own caption."""
+    return {"scenario": "league", "steps": [
+        _step("season", "ctc_admin", 0.0, 1.0, 2.0, chapter="Before race day", caption="CTC's admin makes the season"),
+        _step("picks", "discord:alpha-manager", 2.0, 3.0, 4.0, caption="The ALF manager picks the setup"),
+        _step("quali", "director", 4.0, 5.0, 6.0, chapter="The match", caption="The director starts qualifying"),
+        _step("end", "api", 6.0, 6.1, 8.0),
+    ], "recordings": [_rec("ctc_admin", 0.0), _rec("discord:alpha-manager", 0.0), _rec("director", 0.0)]}
+
+
+def t_ctc_and_discord_pages_stand_on_the_stage_only_around_their_steps():
+    p = fp.Plan(_league_timeline())
+    assert fp.label("ctc_admin") == "CTC Admin" and fp.label("discord:alpha-manager") == "Discord: alpha-manager"
+    assert set(fp.stage_views(_league_timeline()["recordings"])) == {"ctc_admin", "discord:alpha-manager", "director"}, \
+        "CTC's admin pages and the Discord view are views like the Director Panel"
+    first, second, third = _at(p, 1.0), _at(p, 3.0), _at(p, 5.0)
+    assert _present(first, "ctc_admin") and not _present(first, "discord:alpha-manager"), first["rects"]
+    assert _present(second, "discord:alpha-manager") and not _present(second, "ctc_admin"), second["rects"]
+    assert not _present(third, "ctc_admin") and not _present(third, "discord:alpha-manager"), \
+        f"on race day the league pages leave the stage to the broadcast: {third['rects']}"
+
 def _late_view_timeline(late):
     """A practice chapter whose dashboard closes during its caption's hold; `late` opens just
     before, and the next chapter's card and caption name it."""
