@@ -119,6 +119,20 @@ def t_a_deferred_reply_waits_until_the_view_shows_the_answer():
     raises(lambda: role.do("press", {"button": "Review lineup"}), "the answer")
 
 
+def t_read_waits_until_the_view_shows_the_standins_messages():
+    role, page, _ = make()
+    on_channel(page, "team-alpha")
+    page.rows = [row("old")]
+    page.settled = False
+
+    def arrive():
+        page.rows = [row("old"), row("", attachments=["provisional-race-1.png"])]
+        page.settled = True
+    page.after(3.0, arrive)
+    out = role.do("read", {"channel": "team-alpha", "last": 1})
+    assert out["attachments"] == ["provisional-race-1.png"], "read waits for the view's next refresh, it never reads a stale page"
+
+
 def t_a_failed_interaction_fails_the_step():
     role, page, _ = make()
     box = page.add(SEL["command_input"])

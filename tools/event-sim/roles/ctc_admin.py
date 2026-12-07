@@ -6,7 +6,6 @@ machine. Each action fills CTC's labelled controls, submits and reads the result
 page it lands on. A CTC error page, a field error or an error flash fails the step with its text."""
 import datetime
 import re
-import zoneinfo
 from urllib.parse import urlsplit
 
 from roles import Role, StepError, Unavailable, builtin, ctc_selectors, register
