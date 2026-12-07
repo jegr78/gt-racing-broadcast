@@ -821,7 +821,7 @@ next to the invite. From the command line, `racecast event timing` prints it and
 
 The page needs no login and shows timing only: order, brand logo, number and colour,
 driver and team, gaps, last lap, pit stops, the fastest lap, the remaining time, and compound and
-fuel as the display switches set them. In qualifying it shows best lap, gap to P1,
+fuel. The display switches hide those two on the broadcast only. In qualifying it shows best lap, gap to P1,
 interval and last lap, grouped by class with the class filter as in the race; the best
 lap column always shows and P1 reads `Pole`. Neither the page nor its activity list
 shows a fastest lap in qualifying. A [timing host](#hosted-live-timing-optional) deployed before
@@ -1041,8 +1041,9 @@ then say "quota nearly used: viewers stay on Funnel". Only the next UTC day lift
   still lowers the cover and clears the banner this desk raised. While the saved crash
   waits for the track's line, RED FLAG raises cover and banner but does not hold the race
   and says so; press it again once the line is back.
-- **Restart lobby laps** (endurance): Race Control types the restart lobby's lap count,
-  as the host set it in GT7, under **Stint laps** before **Restart released**.
+- **Restart lobby laps** (endurance): the host gives the restart lobby the laps still left
+  plus lap 1 to the box, so the race keeps its total. Race Control types that count, as the
+  host set it in GT7, under **Stint laps** before **Restart released**.
   - **Staggered release** (`keep`): Race Control releases each car from
     the restart lobby's box its frozen gap after the leader. Every car starts from
     the leader's frozen distance (an estimated leader's too), a car laps down that many whole laps behind it, so

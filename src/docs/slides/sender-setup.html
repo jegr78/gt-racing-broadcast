@@ -16,10 +16,11 @@
   .lead{color:var(--soft)}
   .step{border:1px solid var(--line);border-radius:12px;background:#fbfaf6;padding:14px 18px;margin:14px 0}
   .step ol,.step ul{margin:.3em 0 .3em 1.2em;padding:0}
-  label{font-weight:600;display:block;margin-bottom:6px}
+  .step h2:first-child{margin-top:0}
+  .step p{margin:.5em 0}
   select{font:inherit;padding:6px 10px;border:1px solid var(--line);border-radius:8px;background:#fff;color:var(--ink)}
   .cmd{display:flex;gap:8px;align-items:stretch;margin:8px 0}
-  .cmd code{flex:1;background:#16181c;color:#f4f1ea;border-radius:8px;padding:10px 12px;overflow-x:auto;white-space:pre}
+  .cmd code{flex:1;min-width:0;background:#16181c;color:#f4f1ea;border-radius:8px;padding:10px 12px;white-space:pre-wrap;overflow-wrap:anywhere}
   button{font:inherit;border:1px solid var(--driver);background:var(--driver);color:#fff;border-radius:8px;padding:6px 14px;cursor:pointer}
   a{color:var(--driver);font-weight:600}
   .ok{color:var(--driver);font-weight:700}
@@ -34,7 +35,7 @@
 The sender only shows your own data while you practise. Nothing goes to the broadcast.</p>
 
 <div class="step">
-  <label for="platform">1. The sender runs on</label>
+  <h2><label for="platform">1. The sender runs on</label></h2>
   <select id="platform">
     <option value="win">Windows PC</option>
     <option value="mac">Mac</option>
@@ -47,24 +48,22 @@ The sender only shows your own data while you practise. Nothing goes to the broa
 
 <div class="step">
   <h2>2. Get the sender</h2>
-  <ol id="get"></ol>
+  <div id="get"></div>
 </div>
 
 <div class="step">
   <h2>3. Start it</h2>
   <p id="where"></p>
-  <div class="cmd"><code id="cmd"></code><button type="button" id="copy">Copy</button></div>
+  <div class="cmd"><code id="cmd"></code><button type="button" class="copy">Copy</button></div>
   <ul id="first"></ul>
 </div>
 
 <div class="step">
   <h2>4. Check it</h2>
   <p>Start GT7 and drive onto a track or into the pits.
-  <span id="seen"></span> When the <b>PlayStation</b> part of its status bar turns green, you are
-  <span class="ok">ready for race day</span>.</p>
-  <p class="note">Not green after a minute? The <a href="https://github.com/jegr78/gt-racing-broadcast/wiki/Driver-Telemetry#your-platform" target="_blank" rel="noopener">driver guide</a>
-  explains what to check, network settings included. SimHub or another telemetry app on the same
-  device? See <a href="https://github.com/jegr78/gt-racing-broadcast/wiki/Driver-Telemetry#which-setup" target="_blank" rel="noopener">Which setup</a>.</p>
+  <span id="seen"></span> Then you are <span class="ok">ready for race day</span>.</p>
+  <p class="note">Nothing after a minute? See the <a href="https://github.com/jegr78/gt-racing-broadcast/wiki/Driver-Telemetry#your-platform" target="_blank" rel="noopener">driver guide</a>.
+  It also covers <a href="https://github.com/jegr78/gt-racing-broadcast/wiki/Driver-Telemetry#which-setup" target="_blank" rel="noopener">SimHub and other telemetry apps</a> on the same device.</p>
 </div>
 
 <div class="step">
@@ -93,7 +92,7 @@ The sender only shows your own data while you practise. Nothing goes to the broa
       cmd: '.\\racecast-sender-windows.exe',
       first: ['Windows warns about an unknown program the first time. Choose More info, then Run anyway.',
               'When Windows asks about networks, allow private networks.'],
-      seen: 'The dashboard opens in your browser by itself.',
+      seen: 'The dashboard opens in your browser by itself. Wait until the PlayStation chip in its status bar turns green.',
       join: 'In the dashboard choose Settings, paste the command under Event and press Join. Or close the sender and run the copied command.'
     },
     mac: {
@@ -101,7 +100,7 @@ The sender only shows your own data while you practise. Nothing goes to the broa
       where: 'Open Terminal and run:',
       cmd: 'cd ~/Downloads; chmod +x racecast-sender-macos; ./racecast-sender-macos',
       first: ['macOS refuses the first start. Open System Settings, Privacy & Security, choose Open Anyway and run the command again.'],
-      seen: 'The dashboard opens in your browser by itself.',
+      seen: 'The dashboard opens in your browser by itself. Wait until the PlayStation chip in its status bar turns green.',
       join: 'In the dashboard choose Settings, paste the command under Event and press Join. Or close the sender and run the copied command.'
     },
     linux: {
@@ -109,7 +108,7 @@ The sender only shows your own data while you practise. Nothing goes to the broa
       where: 'In the same terminal run:',
       cmd: 'python3 racecast-sender.py',
       first: [],
-      seen: 'The dashboard opens in your browser by itself.',
+      seen: 'The dashboard opens in your browser by itself. Wait until the PlayStation chip in its status bar turns green.',
       join: 'In the dashboard choose Settings, paste the command under Event and press Join. Or close the sender and run the copied command.'
     },
     android: {
@@ -118,8 +117,8 @@ The sender only shows your own data while you practise. Nothing goes to the broa
       where: 'Still in Termux, run:',
       cmd: 'termux-wake-lock; python3 racecast-sender.py',
       first: ['Keep the phone charging. termux-wake-lock stops Android from pausing the sender.'],
-      seen: 'The dashboard opens in the phone\'s browser.',
-      join: 'In the dashboard choose Settings, paste the command under Event and press Join. Or close the sender and run the copied command.'
+      seen: 'The dashboard opens in the phone\'s browser. Wait until the PlayStation chip in its status bar turns green.',
+      join: 'In the dashboard choose Settings, paste the command under Event and press Join.'
     },
     ios: {
       get: [['Install ', ['a-Shell from the App Store', 'https://apps.apple.com/app/a-shell/id1473805438'], '.'],
@@ -128,8 +127,8 @@ The sender only shows your own data while you practise. Nothing goes to the broa
       cmd: 'python3 racecast-sender.py --tui',
       first: ['Allow Local Network when the iPhone asks.',
               'Keep a-Shell in front and the phone charging. iOS pauses it in the background.'],
-      seen: 'The sender draws its dashboard in a-Shell.',
-      join: 'Close the sender (tap ctrl, then c) and run the copied command in a-Shell.'
+      seen: 'The sender draws its dashboard in a-Shell. Wait until it says PlayStation found, telemetry arrives, and the numbers move.',
+      join: 'Stop the sender with ctrl, then c. Run the copied command in a-Shell.'
     }
   };
   function part(p) {
@@ -140,22 +139,27 @@ The sender only shows your own data while you practise. Nothing goes to the broa
   }
   function line(parts) {
     const li = document.createElement('li');
+    li.append(...parts.map(part));
+    return li;
+  }
+  function getLine(parts) {
     if (parts[0] === '' && parts.length === 2) {
       const box = document.createElement('div');
       box.className = 'cmd';
       const code = document.createElement('code');
       code.textContent = parts[1];
-      box.append(code);
-      li.append(box);
-      li.style.listStyle = 'none';
-    } else {
-      li.append(...parts.map(part));
+      const btn = document.createElement('button');
+      btn.type = 'button'; btn.className = 'copy'; btn.textContent = 'Copy';
+      box.append(code, btn);
+      return box;
     }
-    return li;
+    const p = document.createElement('p');
+    p.append(...parts.map(part));
+    return p;
   }
   function show() {
     const p = PLATFORMS[$('platform').value];
-    $('get').replaceChildren(...p.get.map(line));
+    $('get').replaceChildren(...p.get.map(getLine));
     $('where').textContent = p.where;
     $('cmd').textContent = p.cmd;
     $('first').replaceChildren(...p.first.map(t => line([t])));
@@ -171,8 +175,10 @@ The sender only shows your own data while you practise. Nothing goes to the broa
     if (/Macintosh/.test(ua)) return 'mac';
     return 'linux';
   }
-  $('copy').addEventListener('click', () => {
-    if (navigator.clipboard) navigator.clipboard.writeText($('cmd').textContent).catch(() => {});
+  document.addEventListener('click', e => {
+    const btn = e.target.closest('button.copy');
+    if (!btn || !navigator.clipboard) return;
+    navigator.clipboard.writeText(btn.previousElementSibling.textContent).catch(() => {});
   });
   $('platform').addEventListener('change', show);
   $('platform').value = guess();

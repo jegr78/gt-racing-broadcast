@@ -1,16 +1,22 @@
 flowchart LR
-  subgraph P["At the PC: Producer"]
+  subgraph P[" "]
+    P0["AT THE PC: PRODUCER"]
     P1["Set up and start the PC"]
     P2["Start and stop the broadcast"]
     P3["Join Discord for interviews"]
   end
-  subgraph D["Remote: Director"]
+  subgraph D[" "]
+    D0["REMOTE: DIRECTOR"]
     D1["Choose scenes and graphics"]
     D2["SPLIT, NEXT at driver changes (ARM if manual arm)"]
     D3["Cut to interviews + broadcast audio"]
   end
-  subgraph RC["Remote: Race Control"]
+  subgraph RC[" "]
+    RC0["REMOTE: RACE CONTROL"]
     RC1["Red flag and race data"]
     RC2["Corrections, DNF, estimates"]
     RC3["Crew chat and notes"]
   end
+  style P0 fill:#ece6da
+  style D0 fill:#ece6da
+  style RC0 fill:#ece6da

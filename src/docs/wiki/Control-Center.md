@@ -131,9 +131,7 @@ Everything that belongs to a **league**, gathered in one view (the model behind 
   ![Control Center. Profile view: the Race review folder section](images/cc-profile-race-review.png)
 - **Overlay CSS**: per-profile CSS for the relay-served **HUD** and **Timer** pages
   (`profiles/<active>/overlay/`; see [HUD overlays](HUD-Overlays)). **Save** writes the file;
-  **Apply in OBS** reloads the browser sources (same as `obs refresh`). The first override on
-  a profile that had no `overlay/` yet needs one `racecast relay restart` to activate; later
-  edits apply live.
+  **Apply in OBS** reloads the browser sources (same as `obs refresh`). Edits apply live.
 - **Crew editor**: reads the league Sheet's `Crew` tab
   (`Name | Commentator | Director | Producer | Race Control | Discord | Race Engineer`) via the relay and
   lets the producer set the per-person role flags; changes are written back to the Sheet

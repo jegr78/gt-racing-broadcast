@@ -56,7 +56,7 @@ league's CSS at fixed paths:
 
 Each base page links its override **last** in `<head>`, so any rule in the league CSS
 **wins the cascade** over the page's own styles. The CSS is read **per request**, so editor
-saves apply without restarting the relay (with one first-time caveat below).
+saves apply without restarting the relay.
 
 Custom fonts are served at **`/overlay/fonts/<file>`** from `profiles/<name>/overlay/fonts/`.
 Reference them with a normal `@font-face`:

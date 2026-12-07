@@ -1,12 +1,12 @@
 flowchart LR
   A["Standby cover"] --> B["Go live"]
   B --> C["Driver change?"]
-  C -->|link early| K["Off-air feed warm (ARM if manual arm)"]
-  K -->|serving| S["SPLIT, then NEXT"]
+  C --> K["Link in early, off-air feed warm (ARM if manual arm)"]
+  K --> S["Feed serving: SPLIT, then NEXT"]
   S --> E["Scene + graphics"]
   E --> F["Cue commentators"]
   F --> C
-  C -->|final stint| G["Interview + audio"]
+  C --> G["Final stint: interview + audio"]
   G --> H["Outro + end"]
-  E -.-> R["RED FLAG"]
-  R -.->|Restart released| E
+  E -.-> R["RED FLAG until Restart released"]
+  R -.-> E

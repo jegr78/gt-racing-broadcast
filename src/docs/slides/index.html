@@ -8,13 +8,13 @@
 <title>Crew Onboarding · GT Racing Broadcast</title>
 <link rel="stylesheet" href="assets/deck.css">
 <style>
-  body{background:var(--paper);color:var(--ink);font-family:var(--mono);margin:0;padding:40px}
+  body{background:var(--paper);color:var(--ink);font-family:var(--mono);margin:0;padding:40px max(40px,calc((100% - 1100px) / 2))}
   h1{font-family:var(--head);text-transform:uppercase;letter-spacing:.08em}
   .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:18px;max-width:1100px}
   .card{border:1px solid var(--line);border-radius:14px;overflow:hidden;background:#fbfaf6}
   .card .bar{height:10px;background:var(--c)}
   .card .body{padding:16px 18px}
-  .card h2{font-family:var(--head);text-transform:uppercase;margin:.2em 0;color:var(--c)}
+  .card h2{font-family:var(--head);text-transform:uppercase;line-height:1.1;margin:.2em 0 .4em;color:var(--c)}
   .card a{color:var(--c);font-weight:600}
   .card .sub{color:var(--soft);font-size:13px;display:block;margin-top:2px}
   .soon{color:var(--soft);font-size:13px}
@@ -41,16 +41,16 @@
     <span class="sub">Drivers: once, any day before the race</span></div></div>
   <div class="card" style="--c:var(--driver)"><div class="bar"></div><div class="body">
     <h2>Driver</h2><a href="driver.html">Open walkthrough →</a>
-    <span class="sub">Send your GT7 telemetry</span></div></div>
+    <span class="sub">Join the event and send your telemetry</span></div></div>
   <div class="card" style="--c:var(--driver)"><div class="bar"></div><div class="body">
     <h2>Telemetry Sender</h2><a href="telemetry-sender.html">Open walkthrough →</a>
-    <span class="sub">Your own GT7 data, on every screen</span></div></div>
+    <span class="sub">The sender's dashboard, phone and other apps</span></div></div>
   <div class="card" style="--c:var(--driver-radio)"><div class="bar"></div><div class="body">
     <h2>Driver Radio</h2><a href="driver-radio.html">Open walkthrough →</a>
     <span class="sub">AI Race Engineer and AI Coach</span></div></div>
   <div class="card" style="--c:var(--producer)"><div class="bar"></div><div class="body">
     <h2>Producer (event)</h2><a href="producer.html">Open walkthrough →</a>
-    <span class="sub">Start &amp; stop the broadcast on the day</span></div></div>
+    <span class="sub">Bring the station up and down on event day</span></div></div>
   <div class="card" style="--c:var(--producer)"><div class="bar"></div><div class="body">
     <h2>Producer setup</h2><a href="producer-setup.html">Open walkthrough →</a>
     <span class="sub">One-time machine setup</span></div></div>
@@ -61,8 +61,8 @@
     <h2>Overlay Package Designer</h2><a href="overlay-designer.html">Open walkthrough →</a>
     <span class="sub">Part of league setup. The on-screen look</span></div></div>
   <div class="card" style="--c:var(--race-day)"><div class="bar"></div><div class="body">
-    <h2>One Timing Source for the League</h2><a href="race-day.html">Open walkthrough →</a>
-    <span class="sub">A race day, made tangible</span></div></div>
+    <h2>One timing source</h2><a href="race-day.html">Open walkthrough →</a>
+    <span class="sub">A race day, start to finish</span></div></div>
   <div class="card" style="--c:var(--soft)"><div class="bar"></div><div class="body">
     <h2>Cheat sheet</h2><a href="cheat_sheets.html">Open printable ↗</a>
     <span class="sub">One-page quick reference</span></div></div>

@@ -74,8 +74,8 @@ shares and **sign in with Discord**; the cockpit appears as one of its role-gate
 Directors can send short text cues from the panel directly to your cockpit, a
 text-only stand-in for an earpiece. Two levels:
 
-- **Info**: appears as a brief auto-fading toast at the top of the cockpit and
-  disappears after 30 seconds on its own.
+- **Info**: appears as a short toast in the bottom-right corner of the cockpit and
+  fades on its own.
 - **Critical**, a large sticky banner that stays on screen until you click
   **Acknowledge**. Once you do, the director's panel shows a **✓ seen** stamp with
   the time.
@@ -97,7 +97,7 @@ sign-in, so nobody can send under another name.
 
 When the league runs a [Race Control desk](Console#race-control-desk), its **Note to
 commentator** messages land in the cockpit's **Race Control** card. They stay in the card
-as a list with their time, and a new note also flashes briefly at the top of the page.
+as a list with their time, and a new note also shows briefly in the bottom-right corner.
 
 ## Submit your stream link
 

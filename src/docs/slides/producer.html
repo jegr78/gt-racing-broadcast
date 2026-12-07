@@ -16,11 +16,11 @@
 <section data-markdown><script type="text/template">
 <span class="role-tag">Producer · Onboarding</span>
 # Producer (event day)
-You start and stop the show and keep the machine healthy.
+You bring the station up and down and keep the machine healthy.
 The director runs everything in between.
 [Who does what](https://github.com/jegr78/gt-racing-broadcast/wiki/Who-does-what)
 
-Note: Welcome to the producer onboarding. As producer, your role is simple but vital. You start and stop the show, and you keep the technical machine healthy throughout. Everything in between. The actual broadcast. Is run by the director.
+Note: Welcome to the producer onboarding. You bring the station up and down, and you keep the machine healthy. The director runs the broadcast in between.
 </script></section>
 
 <section data-markdown><script type="text/template">
@@ -56,28 +56,28 @@ Note: Bringing everything up is essentially one click. Open the Control Center, 
 Plan about 30 minutes for these steps, all from the Control Center:
 
 1. Confirm the active league profile.
-2. Apply any available tool update; then **reboot** the PC.
+2. Apply the racecast update if Home shows the **Update** banner, then **reboot**.
 3. **Tools → Update all**: outdated tools are the #1 cause of feed failures.
-4. **Assets → Cookies → Refresh** (log into YouTube in that browser first).
-5. **Assets → Media / Graphics → Download** if they changed.
-6. **Assets → Brands → Download** if the league's Brands tab changed.
+4. **General Settings → Cookies → Refresh**. Log in to YouTube in that browser first.
+5. **Profile → Assets → Graphics / Media → Download** if they changed.
+6. **Profile → Assets → Brands → Download** if the Brands tab changed.
 
 [Run an event](https://github.com/jegr78/gt-racing-broadcast/wiki/Run-an-event#before-you-go-live)
 
-Note: Plan about thirty minutes before you go live, all from the Control Center. Confirm the active league profile. Apply any available tool update, then reboot the PC. Run Tools, Update all. Outdated tools are the number one cause of feed failures. Refresh your cookies after logging into YouTube in that browser. Download the media and graphics again if they changed. And if the league keeps its own brand logos in the Brands tab of the Sheet, download them too when that tab changed. They show on the HUD and next to every entry in the timing.
+Note: Plan about thirty minutes before you go live, all from the Control Center. Confirm the active league profile. Apply the racecast update if Home shows the Update banner, then reboot the PC. Run Tools, Update all. Outdated tools are the number one cause of feed failures. In General Settings, refresh the cookies after you log in to YouTube in that browser. In the Profile view, under Assets, download the graphics and media again if they changed, and the brand logos when the Brands tab changed.
 </script></section>
 
 <section data-markdown><script type="text/template">
 ## ~30 min before you go live (2/2)
-7. Confirm OBS is on **your league's scene collection** (`GT Racing Endurance — <league>`).
+7. Confirm OBS shows **your league's scene collection**.
 8. **Preflight → Run**: fix anything it flags.
 9. **Home → Start event**: confirm each feed shows up in OBS.
 10. On **Home**, check that **Companion** is connected.
-11. Enter the league's **stream key** in OBS (**Settings → Stream**).
+11. No Producer tab in the Sheet? Enter the league's **stream key** in OBS (**Settings → Stream**). With one, **Start Part** in the Director Panel sets it.
 
 [Run an event](https://github.com/jegr78/gt-racing-broadcast/wiki/Run-an-event#before-you-go-live)
 
-Note: Then confirm OBS is on your league's scene collection. Run Preflight, and fix anything it flags. Press Start event on the Home view and confirm each feed shows up in OBS. Check on Home that Companion is connected, so the director can reach the buttons. Finally, enter the league's stream key in OBS, under Settings, Stream.
+Note: Then confirm OBS shows your league's scene collection. Run Preflight, and fix anything it flags. Press Start event on the Home view and confirm each feed shows up in OBS. Check on Home that Companion is connected, so the director can reach the buttons. If the league's Sheet has no Producer tab, enter the league's stream key in OBS, under Settings, Stream. With a Producer tab, the director's Start Part sets the key.
 </script></section>
 
 <section data-markdown><script type="text/template">
@@ -98,11 +98,11 @@ Note: When drivers send telemetry, the Home view holds the event settings for it
 - **Driver invite**: the link drivers open to send their telemetry.
 - **Public timing**: a page for viewers and team mates. No login, timing only, same delay as the on-air dashboard.
 - **Copy** copies a link. **New link** replaces it and the old one stops working. A new invite means every driver registers again.
-- People outside the tailnet reach both pages over the Funnel (`racecast funnel on`).
+- People outside the tailnet reach both pages over the Funnel. Start event switches it on.
 
 [Driver telemetry: Public live timing](https://github.com/jegr78/gt-racing-broadcast/wiki/Driver-Telemetry#public-live-timing)
 
-Note: Start event also creates two links on the Home view, and Stop event ends them. The driver invite is the link drivers open to send their telemetry. The public timing link is a page for viewers and team mates. It needs no login, shows timing only, and runs with the same delay as the on-air dashboard. Copy copies a link. New link replaces it, the old link stops working, and after a new driver invite every driver registers again. People outside your tailnet reach both pages over the public Funnel, which racecast funnel on switches on.
+Note: Start event also creates two links on the Home view, and Stop event ends them. The driver invite is the link drivers open to send their telemetry. The public timing link is a page for viewers and team mates. It needs no login, shows timing only, and runs with the same delay as the on-air dashboard. Copy copies a link. New link replaces it, the old link stops working, and after a new driver invite every driver registers again. People outside your tailnet reach both pages over the public Funnel, which Start event switches on.
 </script></section>
 
 <section data-markdown><script type="text/template">
@@ -122,13 +122,13 @@ Note: A league can hand the public timing page to a Cloudflare Worker. The relay
 
 <section data-markdown><script type="text/template">
 ## Go live
-- In OBS, switch to the **Standby** scene, then click **Start Streaming**.
-- From here the **director runs the show**. You just watch the machine.
-- The director opens with **Intro**, then cuts into the race look.
+- No Producer tab: switch OBS to **Standby**, then click **Start Streaming**.
+- With a Producer tab, the director's **Start Part** sets the stream key and starts the stream.
+- From here the **director runs the show**. You watch the machine.
 
-You should see: OBS on Standby with **Stop Streaming** showing. Confirming the stream is running.
+You should see: OBS on Standby with **Stop Streaming** showing.
 
-Note: To go live, switch OBS to the Standby scene, then click Start Streaming. From here the director runs the show. You just watch the machine. The director opens with the Intro and then cuts into the race look. You should see OBS on Standby with a Stop Streaming button showing, which confirms the stream is running.
+Note: How the stream starts depends on the Sheet. Without a Producer tab, switch OBS to the Standby scene and click Start Streaming. With a Producer tab, the director's Start Part in the panel sets the stream key and starts the stream. From here the director runs the show, and you watch the machine. You should see OBS on Standby with a Stop Streaming button showing.
 </script></section>
 
 <section data-markdown><script type="text/template">
@@ -136,29 +136,24 @@ Note: To go live, switch OBS to the Standby scene, then click Start Streaming. F
 
 ![Who does what](assets/img/diagrams/who-does-what.svg)
 
-At each driver change the director **arms** the incoming feed and hands over with **NEXT**.
-The producer monitors the machine.
+At each driver change the director hands over with **NEXT**.
+The producer watches the machine.
 [Who does what](https://github.com/jegr78/gt-racing-broadcast/wiki/Who-does-what)
 
-Note: Here is who does what during the race. At each driver change the director arms the incoming feed and hands over with NEXT. You, the producer, monitor the machine and step in only if something breaks.
+Note: Here is who does what during the race. At each driver change the director hands over with NEXT. You, the producer, watch the machine and step in only if something breaks.
 </script></section>
 
 <section data-markdown><script type="text/template">
 ## Producer handover (12h / 24h events)
-Each part has its own producer + stream key; viewers follow the channel redirect.
+Each part has its own producer and stream key. Viewers follow the channel redirect.
 
-On the incoming machine's Control Center **Home**, use **Take over**. Point it at producer A. It pulls A's on-air stint, chat and revocations and brings your station up there.
+On your Control Center **Home**, pick producer A under **take over from…**. Not on A's tailnet? Tick **Funnel** and type A's MagicDNS host. Press **Take over**. It pulls A's on-air stint, chat and revoked links and starts your station there.
 
-- **Standard:** over the public **Funnel** (no shared Tailscale account needed).
-- **Alternative:** the same **tailnet** (A's `100.x` address).
-
-*CLI: `racecast event takeover <A-host> --funnel` (or `<A-tailscale-ip>`).*
-
-Then verify Feed A, start your OBS stream. The redirect carries viewers over.
+Check Feed A, then go live.
 
 [Run an event](https://github.com/jegr78/gt-racing-broadcast/wiki/Run-an-event) · [Remote access](https://github.com/jegr78/gt-racing-broadcast/wiki/Remote-access)
 
-Note: On twelve and twenty-four hour events, each part has its own producer and stream key, and viewers follow the channel redirect between them. On the incoming machine's Control Center Home, use Take over and point it at the previous producer. It pulls their on-air stint, chat and revocations, and brings your station up at the same point. The standard route is over the public Funnel, which needs no shared Tailscale account; the alternative is the same tailnet. Then verify Feed A, start your OBS stream, and the redirect carries the viewers over.
+Note: On twelve and twenty-four hour events, each part has its own producer and stream key, and viewers follow the channel redirect. On your Control Center Home, pick the previous producer under take over from. If you are not on their tailnet, tick Funnel and type their MagicDNS host. Then press Take over. It pulls their on-air stint, chat and revoked links, and starts your station at the same point. Check Feed A, then go live.
 </script></section>
 
 <section data-markdown><script type="text/template">
@@ -166,22 +161,21 @@ Note: On twelve and twenty-four hour events, each part has its own producer and 
 - **Final-part producer only:** join the Discord **"Interviews"** voice channel personally, before race end. OBS captures audio from your local Discord.
 - Stay muted until the director cuts to the Interview scene; joining early is harmless.
 - When the director is done, they press **OUTRO**. The outro clip plays.
-- After the on-air wrap-up you can **Stop Streaming** in OBS at any time.
+- No Producer tab: stop streaming in OBS after the wrap-up. With one, the director's final **End Part** stops the stream and the event.
 
 [Run an event](https://github.com/jegr78/gt-racing-broadcast/wiki/Run-an-event)
 
-Note: For the interviews and outro: only the final-part producer joins the Discord Interviews voice channel personally, before the race ends. OBS captures the audio from your local Discord. Stay muted until the director cuts to the Interview scene; joining early is harmless. When the director is done, they press Outro and the outro clip plays. After the on-air wrap-up, you can Stop Streaming in OBS at any time.
+Note: For the interviews and outro: only the final-part producer joins the Discord Interviews voice channel personally, before the race ends. OBS captures the audio from your local Discord. Stay muted until the director cuts to the Interview scene; joining early is harmless. When the director is done, they press Outro and the outro clip plays. Without a Producer tab, you stop streaming in OBS after the wrap-up. With one, the director's final End Part stops the stream and the event.
 </script></section>
 
 <section data-markdown><script type="text/template">
 ## The machine during a long event
-- **Sleep**: while the relay runs it keeps the PC from sleeping when idle. Home shows "idle sleep blocked". `RACECAST_KEEP_AWAKE=0` in `.env` turns it off.
-- **Cookies**: set `RACECAST_COOKIES_BROWSER=firefox` in `.env` (General Settings) and the relay re-exports the YouTube and Twitch jars hourly while such a source runs. The 12 h "cookies stale" warning stays away.
-- Stay logged in to YouTube and Twitch in that browser.
+- **Sleep**: while the relay runs, the PC does not go to sleep. Home shows "idle sleep blocked".
+- **Cookies**: the Producer setup deck sets up the automatic refresh. With it, the relay renews the YouTube and Twitch cookies every hour. Stay logged in to both in that browser.
 
 [Relay mode](https://github.com/jegr78/gt-racing-broadcast/wiki/Relay-Mode) · [Configuration](https://github.com/jegr78/gt-racing-broadcast/wiki/Configuration)
 
-Note: Two things keep the machine going through a long event. While the relay runs, it keeps the PC from going to sleep when idle. The Relay row on Home says idle sleep blocked. Setting RACECAST KEEP AWAKE to zero in the machine dot env turns that off. And if you set RACECAST COOKIES BROWSER, for example to firefox, in the dot env through General Settings, the relay re-exports the cookie jars from that browser once they are an hour old, while a YouTube or Twitch source runs. The twelve hour cookies stale warning then stays away. Stay logged in to YouTube and Twitch in that browser. A failed export keeps the old jar and is retried an hour later.
+Note: Two things keep the machine going through a long event. While the relay runs, the PC does not go to sleep, and the Relay row on Home says idle sleep blocked. And with automatic cookie refresh set up, as the producer setup deck shows, the relay renews the YouTube and Twitch cookies every hour. Stay logged in to both in that browser.
 </script></section>
 
 <section data-markdown><script type="text/template">
@@ -209,46 +203,46 @@ Note: One pointer for telemetry. In a solo POV profile, the Control Center shows
 
 <section data-markdown><script type="text/template">
 ## When things go wrong
-Run `racecast preflight` first. It names the exact fix command for anything missing.
+Run **Preflight → Run** first. It names the fix for anything missing.
 
 Common live fixes:
-- **Feed won't start** → refresh cookies; confirm `deno` is installed.
-- **HUD blank** → check the relay is running (Home dashboard).
-- **Port in use** → run `racecast freeport` (or the free-ports action in the Control Center).
+- **Feed won't start** → refresh the cookies, confirm `deno` is installed.
+- **HUD blank** → check on Home that the relay runs.
+- **Port in use** → **Relay → Free feed ports**.
 
 [If something goes wrong](https://github.com/jegr78/gt-racing-broadcast/wiki/If-something-goes-wrong)
 
-Note: When things go wrong, run racecast preflight first. It names the exact fix command for anything missing. The common live fixes are these. If a feed won't start, refresh your cookies and confirm deno is installed. If the HUD is blank, check that the relay is running from the Home dashboard. And if a port is in use, run racecast freeport, or use the free-ports action in the Control Center.
+Note: When things go wrong, run Preflight first. It names the fix for anything missing. If a feed won't start, refresh your cookies and confirm deno is installed. If the HUD is blank, check on Home that the relay runs. And if a port is in use, press Free feed ports in the Relay view.
 </script></section>
 
 <section data-markdown><script type="text/template">
 ## Post-Event Report
-**Report** view: **Generate** builds a self-contained HTML summary of the last session. Commentators per stint, Feed A / B activity, incidents and quality metrics.
+**Stop event** builds the post-event report and sends it to the league's Discord channel. It also writes the race review for the stewards, listed in the **Report** view.
 
 <img src="assets/img/cc-report.png" alt="Post-Event Report" style="max-height:300px">
 
-**Download .html** saves it. **Send to Discord** posts it to the league's webhook channel. *CLI: `racecast report`, `racecast report send`.*
+**Generate report** builds a report from the health history, **Download .html** saves it, **Send to Discord** posts it.
 
 [Control Center: Post-Event Report](https://github.com/jegr78/gt-racing-broadcast/wiki/Control-Center#post-event-report)
 
-Note: After the broadcast, the Report view builds a post-event report from the relay's health history. Press Generate. The result is one self-contained HTML file with the commentators per stint, the Feed A and Feed B activity, the incidents and the quality metrics. Download saves the file, and Send to Discord posts it as an attachment to the league's webhook channel.
+Note: Stop event builds the post-event report from the relay's health history and sends it to the league's Discord channel. It holds the commentators per stint, the Feed A and Feed B activity, the incidents and the quality metrics. Stop event also writes the race review for the stewards, and the Report view lists it. Generate report builds a report from the health history, Download saves it, and Send to Discord posts it.
 </script></section>
 
 <section data-markdown><script type="text/template">
 ## Stop + recap
-Press **Stop event**. Stops the relay and Companion and ends the driver invite and timing link; OBS, Discord and Tailscale keep running.
+**Stop event** sends the report, stops the relay and Companion and ends the driver invite and timing link. OBS, Discord and Tailscale keep running.
 
 Three producer beats:
 1. **Before**: update, reboot, cookies, graphics, brands, preflight, start.
-2. **During**: watch the machine (Health Monitor); run `racecast preflight` at the first sign of trouble.
-3. **After**: Stop Streaming in OBS, then Stop event. The Report view builds the summary.
+2. **During**: watch the Health Monitor. Run Preflight at the first sign of trouble.
+3. **After**: stop the stream, then **Stop event**. With a Producer tab, the director's final **End Part** does both.
 
 Go deeper:
 [Run an event](https://github.com/jegr78/gt-racing-broadcast/wiki/Run-an-event) ·
 [Control Center](https://github.com/jegr78/gt-racing-broadcast/wiki/Control-Center) ·
 [Who does what](https://github.com/jegr78/gt-racing-broadcast/wiki/Who-does-what)
 
-Note: To finish, press Stop event. It stops the relay and Companion and ends the driver invite and the public timing link, while OBS, Discord and Tailscale keep running. Remember the three producer beats. Before: update, reboot, cookies, graphics, brand logos, preflight, start. During: watch the machine, for example in the Health Monitor, and run preflight at the first sign of trouble. After: Stop Streaming in OBS, then Stop event. The Report view builds the post-event summary. That is the whole job.
+Note: To finish, press Stop event. It sends the report, stops the relay and Companion and ends the driver invite and the public timing link. OBS, Discord and Tailscale keep running. Remember the three producer beats. Before: update, reboot, cookies, graphics, brand logos, preflight, start. During: watch the Health Monitor, and run Preflight at the first sign of trouble. After: stop the stream, then Stop event. With a Producer tab, the director's final End Part does both. That is the whole job.
 </script></section>
 
 </div></div>

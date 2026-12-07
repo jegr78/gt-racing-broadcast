@@ -46,42 +46,24 @@ Note: This deck walks through the sender's dashboard. Start the sender, and the 
 
 
 <section data-markdown><script type="text/template">
-## 1 · Start it
-<div class="ts"><div class="col">
-<div><img src="assets/img/sender/sender-running.png" alt="The sender's lines in a terminal" style="width:516px"><p class="cap">The terminal during a race</p></div>
-</div>
-<div class="txt">
-
-- Start the sender the way the [setup page](sender-setup.html) shows for your device.
-- It writes a few plain lines: PlayStation found, approved, sending.
-- Leave the window open. Closing it stops the sender.
-- **Ctrl+C** stops it after the race.
-
-</div></div>
-
-Note: Start the sender the way the setup page shows for your device. It writes only a few plain lines: when it found the PlayStation, when Race Control approved you, and when your telemetry goes to the broadcast. Problems show up here in plain words too. Leave the window open for the whole session, because closing it stops the sender. After the race, Control C stops it.
-</script></section>
-
-
-<section data-markdown><script type="text/template">
-## 2 · The dashboard opens
+## 1 · The dashboard opens
 <div class="ts"><div class="col">
 <img src="assets/img/sender-dashboard.png" alt="The dashboard, Full view, with the status bar at the top right" style="width:720px">
 </div>
 <div class="txt" style="font-size:20px">
 
-- The sender opens its dashboard in the browser by itself.
-- No browser came up? Type the address from the first line, `http://127.0.0.1:33780/`, into a browser on the same device.
-- **Full** shows everything. The tabs at the top left: Full, Simple, Log, Settings.
-- The **status bar** at the top right tells you how everything runs.
+- Start the sender the way the [setup page](sender-setup.html) shows. Its dashboard opens in the browser by itself.
+- No browser came up? Type the address from the sender's first line into a browser on the same device.
+- The tabs at the top left: Full, Simple, Log, Settings. The **status bar** at the top right tells you how everything runs.
+- Leave the sender's window open. Closing it or **Ctrl+C** stops the sender.
 
 </div></div>
 
-Note: When the sender starts, it opens its dashboard in the browser by itself. If no browser comes up, type the address from the first line into a browser on the same device. Full shows everything: speed, gear, rpm, the pedals, your position, the tyres, the fuel with the laps left, the lap times, the delta to your best clean lap and a trace of throttle and brake. The tabs at the top left switch between Full, Simple, Log and Settings. The status bar at the top right tells you how everything runs, and the next two slides explain it.
+Note: Start the sender the way the setup page shows for your device. It opens its dashboard in the browser by itself. If no browser comes up, type the address from the sender's first line into a browser on the same device. Full shows everything: speed, gear, rpm, the pedals, your position, the tyres, the fuel with the laps left, the lap times, the delta to your best clean lap and a trace of throttle and brake. The tabs at the top left switch between Full, Simple, Log and Settings. The status bar at the top right tells you how everything runs, and the next two slides explain it. Leave the sender's window open for the whole session. Closing it or Control C stops the sender.
 </script></section>
 
 <section data-markdown><script type="text/template">
-## 3 · Status bar: Race Control
+## 2 · Status bar: Race Control
 <div class="ts"><div class="txt">
 <table class="st">
 <tr><td><img src="assets/img/sender/status/rc-pending.png" alt="Race Control: Waiting"></td><td>Race Control has your request. Leave the sender running.</td></tr>
@@ -89,53 +71,50 @@ Note: When the sender starts, it opens its dashboard in the browser by itself. I
 <tr><td><img src="assets/img/sender/status/hint-gt7.png" alt="Start a session in GT7"></td><td>Shows beside Approved. Drive out in GT7, on track or in the pits.</td></tr>
 <tr><td><img src="assets/img/sender/status/rc-live.png" alt="Race Control: Live"></td><td>The broadcast receives your telemetry from GT7. All good.</td></tr>
 <tr><td><img src="assets/img/sender/status/rc-quiet.png" alt="Race Control: No data"></td><td>No data for a while. Look at the PlayStation chip and the Log.</td></tr>
-<tr><td><img src="assets/img/sender/status/rc-rejected.png" alt="Race Control: Rejected"></td><td>Check your entry and stint, then register again.</td></tr>
-<tr><td><img src="assets/img/sender/status/rc-disconnected.png" alt="Race Control: Disconnected"></td><td>Race Control disconnected this code. Register again.</td></tr>
-<tr><td><img src="assets/img/sender/status/rc-dropped.png" alt="Race Control: Dropped"></td><td>The registration is no longer valid. Register again.</td></tr>
+<tr><td><img src="assets/img/sender/status/rc-rejected.png" alt="Race Control: Rejected"><br><img src="assets/img/sender/status/rc-disconnected.png" alt="Race Control: Disconnected"><br><img src="assets/img/sender/status/rc-dropped.png" alt="Race Control: Dropped"></td><td>This code no longer works. Check your entry and stint, then register again on the invite page.</td></tr>
 <tr><td><img src="assets/img/sender/status/rc-unknown.png" alt="Race Control: checking"></td><td>Not read yet. The sender works on regardless.</td></tr>
 </table>
 </div></div>
 
-Note: The first chip shows what Race Control sees, with the same words as the invite page. Waiting in amber means Race Control has your request, so leave the sender running. Approved in blue means you are approved and the broadcast has no data from GT7 yet. Beside it an amber chip says Start a session in GT7, so drive out, on track or in the pits. Live in green means the broadcast receives your telemetry from GT7, and all is well. No data in amber means nothing arrived for a while: look at the PlayStation chip and the Log tab. Rejected, Disconnected and Dropped in red mean this code no longer works, and the sender sends no more. A red chip beside it says what to do. Check your entry and stint on the invite page and register again. The page stays open until you press Control C in the sender's window. Checking in grey means the sender has not read the answer yet, and it works on regardless.
+Note: The first chip shows what Race Control sees, with the same words as the invite page. Waiting in amber means Race Control has your request, so leave the sender running. Approved in blue means you are approved and the broadcast has no data from GT7 yet. Beside it an amber chip says Start a session in GT7, so drive out, on track or in the pits. Live in green means the broadcast receives your telemetry from GT7, and all is well. No data in amber means nothing arrived for a while: look at the PlayStation chip and the Log tab. Rejected, Disconnected and Dropped in red mean this code no longer works, and the sender sends no more. Check your entry and stint and register again on the invite page. Checking in grey means the sender has not read the answer yet, and it works on regardless.
 </script></section>
 
 <section data-markdown><script type="text/template">
-## 4 · Status bar: PlayStation and upload
+## 3 · Status bar: PlayStation and upload
 <div class="ts"><div class="txt">
 <table class="st">
-<tr><td><img src="assets/img/sender/status/ps-ok.png" alt="PlayStation 60/s"></td><td>Telemetry arrives, 60 packets a second.</td></tr>
+<tr><td><img src="assets/img/sender/status/ps-ok.png" alt="PlayStation 60/s"></td><td>Telemetry arrives.</td></tr>
 <tr><td><img src="assets/img/sender/status/ps-searching.png" alt="PlayStation: searching"></td><td>Start a session in GT7, on track or in the pits. Still searching? Enter the PlayStation's IP on the invite page.</td></tr>
 <tr><td><img src="assets/img/sender/status/ps-quiet.png" alt="PlayStation: no data"></td><td>Menus and replays send nothing. Back on track it comes back.</td></tr>
-<tr><td><img src="assets/img/sender/status/up-ok.png" alt="Last upload 1 s ago"></td><td>Uploads go through. Amber from 10 s, red from 30 s.</td></tr>
+<tr><td><img src="assets/img/sender/status/up-ok.png" alt="Last upload 1 s ago"></td><td>Uploads go through. The chip turns amber, then red, when they stop.</td></tr>
 <tr><td><img src="assets/img/sender/status/up-problem.png" alt="Upload problem"></td><td>Uploads fail. Check the internet connection, the Log says why.</td></tr>
 <tr><td><img src="assets/img/sender/status/up-none.png" alt="No upload yet"></td><td>Nothing sent yet, for example while you wait for the approval.</td></tr>
 <tr><td><img src="assets/img/sender/status/none-down.png" alt="Status not available"></td><td>The page lost the sender. Is its window still open? Run the command again.</td></tr>
 </table>
 </div></div>
 
-Note: The second chip is the link to your PlayStation. Sixty per second in green means telemetry arrives. Searching in amber means the sender has not found the console yet. Start a session in GT7, on track or in the pits. If it keeps searching, open the invite page, enter the PlayStation's IP address and use the new command. No data in red means the console went quiet. Menus and replays send nothing, and it comes back on track. The third chip is the upload. Last upload with a few seconds in green means the uploads go through. It turns amber from ten seconds and red from thirty. Upload problem means the uploads fail: check the internet connection, and the Log tab names the reason. No upload yet in grey shows before the first upload, for example while you wait for the approval. When the whole bar shows only Status not available, the page lost the sender. Check that its window is still open, and run the command again if it is not.
+Note: The second chip is the link to your PlayStation. Green means telemetry arrives. Searching in amber means the sender has not found the console yet. Start a session in GT7, on track or in the pits. If it keeps searching, open the invite page, enter the PlayStation's IP address and use the new command. No data in red means the console went quiet. Menus and replays send nothing, and it comes back on track. The third chip is the upload. Last upload in green means the uploads go through. It turns amber, then red, when they stop. Upload problem means the uploads fail: check the internet connection, and the Log tab names the reason. No upload yet in grey shows before the first upload, for example while you wait for the approval. When the whole bar shows only Status not available, the page lost the sender. Check that its window is still open, and run the command again if it is not.
 </script></section>
 
 <section data-markdown><script type="text/template">
-## 5 · Full and Simple
+## 4 · Full and Simple
 <div class="ts"><div class="col">
 <div><img src="assets/img/sender/sender-tablet.png" alt="The dashboard, Simple view, on a tablet" style="width:600px"><p class="cap">Simple on a tablet</p></div>
 </div>
 <div class="txt" style="font-size:20px">
 
-- **Simple** shows the few numbers you need while driving: tyres, fuel, average lap, gear.
+- **Simple** shows tyres, fuel, average lap and gear.
 - Switch with the tabs or by swiping.
-- A tap on the tyres cycles between both, the average and now.
-- **Settings, This screen:** hide the widgets you do not need. Each screen keeps its own choice.
-- No packet for 2 seconds? The page shows *waiting for GT7*.
+- Tap the tyres to switch between average and current.
+- **Settings, This screen** hides widgets, per screen.
 
 </div></div>
 
-Note: Simple shows the few numbers you need while driving: the tyres, the fuel with the laps left, the average lap and the gear. Switch between Full and Simple with the tabs or by swiping. A tap on the tyres cycles between both, the thirty second average and the current temperature. Under This screen in the settings you hide the widgets you do not need, and each screen keeps its own choice. When no packet arrived for two seconds, the page shows waiting for GT7.
+Note: Simple shows the few numbers you need while driving: the tyres, the fuel with the laps left, the average lap and the gear. Switch between Full and Simple with the tabs or by swiping. A tap on the tyres cycles between both, the thirty second average and the current temperature. Under This screen in the settings you hide the widgets you do not need, and each screen keeps its own choice.
 </script></section>
 
 <section data-markdown><script type="text/template">
-## 6 · Speed and temperature
+## 5 · Speed and temperature
 <div class="ts"><div class="col">
 <img src="assets/img/sender/sender-settings-units.png" alt="Settings: Speed in mph, Temperature in degrees C" style="width:652px">
 </div>
@@ -153,7 +132,7 @@ Note: Open the settings. Speed takes kilometres or miles per hour, and temperatu
 </script></section>
 
 <section data-markdown><script type="text/template">
-## 7 · Phone or tablet
+## 6 · Phone or tablet
 <div class="ts"><div class="col">
 <img src="assets/img/sender/sender-settings-switching.png" alt="Settings: Switching on for phones and tablets" style="width:560px">
 <img src="assets/img/sender/sender-settings-qr.png" alt="Settings: the phone or tablet switch with a QR code" style="width:560px">
@@ -172,7 +151,7 @@ Note: To read the dashboard on a phone or a tablet beside the wheel, open the se
 </script></section>
 
 <section data-markdown><script type="text/template">
-## 8 · On the phone or tablet
+## 7 · On the phone or tablet
 <div class="ts"><div class="row">
 <div><img src="assets/img/sender/sender-phone.png" alt="The dashboard, Simple view, on a phone in landscape" style="width:620px"><p class="cap">A phone in landscape, Simple</p></div>
 <div><img src="assets/img/sender/sender-portrait.png" alt="The dashboard, Full view, on a phone in portrait" style="width:200px"><p class="cap">Upright, Full scrolls</p></div>
@@ -188,7 +167,7 @@ Note: On a phone, turn it sideways. Simple then fits the whole screen. Held upri
 </script></section>
 
 <section data-markdown><script type="text/template">
-## 9 · Send to another app
+## 8 · Send to another app
 <div class="ts"><div class="col">
 <img src="assets/img/sender/sender-settings-forward.png" alt="Settings: Send to another app with one app address" style="width:652px">
 </div>
@@ -205,7 +184,7 @@ Note: On one device only one program can receive GT7 telemetry. The sender passe
 </script></section>
 
 <section data-markdown><script type="text/template">
-## 10 · Something is wrong? The Log
+## 9 · Something is wrong? The Log
 <div class="ts"><div class="col">
 <img src="assets/img/sender/sender-log.png" alt="The Log tab with the sender's recent messages" style="width:1000px">
 </div></div>
@@ -221,7 +200,7 @@ Note: When a chip turns amber or red, open the Log tab. It lists the sender's re
 </script></section>
 
 <section data-markdown><script type="text/template">
-## 11 · Only an iPhone
+## 10 · Only an iPhone
 <div class="ts"><div class="col">
 <img src="assets/img/sender/sender-iphone.png" alt="The full-screen terminal dashboard in a-Shell" style="width:640px">
 </div>
@@ -239,7 +218,7 @@ Note: With only an iPhone, the sender runs in a-Shell. iOS pauses a-Shell as soo
 </script></section>
 
 <section data-markdown><script type="text/template">
-## 12 · Android
+## 11 · Android
 <div class="ts"><div class="col">
 <div><img src="assets/img/sender/sender-android.png" alt="The dashboard in the phone's browser, in landscape" style="width:540px"><p class="cap">The browser, in front</p></div>
 <div><img src="assets/img/sender/sender-termux.png" alt="The sender in Termux" style="width:480px"><p class="cap">Termux, in the background</p></div>
@@ -258,7 +237,7 @@ Note: On Android the sender runs in Termux. Start it in Termux as the setup page
 </script></section>
 
 <section data-markdown><script type="text/template">
-## 13 · Practice and race day
+## 12 · Practice and race day
 <div class="ts"><div class="col">
 <img src="assets/img/sender/sender-practice-dash.png" alt="The dashboard in practice, with Practice: nothing is uploaded in the status bar" style="width:500px">
 <img src="assets/img/sender/sender-settings-event.png" alt="Settings: Event with a pasted command before Join" style="width:500px">
@@ -268,10 +247,11 @@ Note: On Android the sender runs in Termux. Start it in Termux as the setup page
 - Started on its own, the sender practises: **Practice: nothing is uploaded**.
 - On race day copy the command from the invite page, paste it in **Settings, Event** and press **Join**. No restart.
 - The sender keeps the event for its next start. **Leave event** goes back to practice.
+- Started with the invite command, the sender does not save the event. Run that command again after a restart.
 
 </div></div>
 
-Note: Started on its own, the sender practises. The dashboard works as usual and the status bar says Practice: nothing is uploaded. On race day, copy your command from the invite page, open the settings, paste it under Event and press Join. The sender switches to the event without a restart, and the status bar then shows Race Control. It keeps the event for its next start. Leave event goes back to practice. When Race Control rejects or disconnects your code, the sender goes back to practice by itself and Settings says why.
+Note: Started on its own, the sender practises. The dashboard works as usual and the status bar says Practice: nothing is uploaded. On race day, copy your command from the invite page, open the settings, paste it under Event and press Join. The sender switches to the event without a restart, and the status bar then shows Race Control. It keeps the event for its next start. Leave event goes back to practice. A sender started with the invite command does not save the event, so run that command again after a restart. When Race Control rejects or disconnects your code, the sender goes back to practice by itself and Settings says why.
 </script></section>
 
 
