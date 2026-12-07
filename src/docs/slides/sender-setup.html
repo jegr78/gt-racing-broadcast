@@ -16,10 +16,11 @@
   .lead{color:var(--soft)}
   .step{border:1px solid var(--line);border-radius:12px;background:#fbfaf6;padding:14px 18px;margin:14px 0}
   .step ol,.step ul{margin:.3em 0 .3em 1.2em;padding:0}
-  label{font-weight:600;display:block;margin-bottom:6px}
+  .step h2:first-child{margin-top:0}
+  .step p{margin:.5em 0}
   select{font:inherit;padding:6px 10px;border:1px solid var(--line);border-radius:8px;background:#fff;color:var(--ink)}
   .cmd{display:flex;gap:8px;align-items:stretch;margin:8px 0}
-  .cmd code{flex:1;background:#16181c;color:#f4f1ea;border-radius:8px;padding:10px 12px;overflow-x:auto;white-space:pre}
+  .cmd code{flex:1;min-width:0;background:#16181c;color:#f4f1ea;border-radius:8px;padding:10px 12px;white-space:pre-wrap;overflow-wrap:anywhere}
   button{font:inherit;border:1px solid var(--driver);background:var(--driver);color:#fff;border-radius:8px;padding:6px 14px;cursor:pointer}
   a{color:var(--driver);font-weight:600}
   .ok{color:var(--driver);font-weight:700}
@@ -34,7 +35,7 @@
 The sender only shows your own data while you practise. Nothing goes to the broadcast.</p>
 
 <div class="step">
-  <label for="platform">1. The sender runs on</label>
+  <h2><label for="platform">1. The sender runs on</label></h2>
   <select id="platform">
     <option value="win">Windows PC</option>
     <option value="mac">Mac</option>
@@ -47,13 +48,13 @@ The sender only shows your own data while you practise. Nothing goes to the broa
 
 <div class="step">
   <h2>2. Get the sender</h2>
-  <ol id="get"></ol>
+  <div id="get"></div>
 </div>
 
 <div class="step">
   <h2>3. Start it</h2>
   <p id="where"></p>
-  <div class="cmd"><code id="cmd"></code><button type="button" id="copy">Copy</button></div>
+  <div class="cmd"><code id="cmd"></code><button type="button" class="copy">Copy</button></div>
   <ul id="first"></ul>
 </div>
 
@@ -138,22 +139,27 @@ The sender only shows your own data while you practise. Nothing goes to the broa
   }
   function line(parts) {
     const li = document.createElement('li');
+    li.append(...parts.map(part));
+    return li;
+  }
+  function getLine(parts) {
     if (parts[0] === '' && parts.length === 2) {
       const box = document.createElement('div');
       box.className = 'cmd';
       const code = document.createElement('code');
       code.textContent = parts[1];
-      box.append(code);
-      li.append(box);
-      li.style.listStyle = 'none';
-    } else {
-      li.append(...parts.map(part));
+      const btn = document.createElement('button');
+      btn.type = 'button'; btn.className = 'copy'; btn.textContent = 'Copy';
+      box.append(code, btn);
+      return box;
     }
-    return li;
+    const p = document.createElement('p');
+    p.append(...parts.map(part));
+    return p;
   }
   function show() {
     const p = PLATFORMS[$('platform').value];
-    $('get').replaceChildren(...p.get.map(line));
+    $('get').replaceChildren(...p.get.map(getLine));
     $('where').textContent = p.where;
     $('cmd').textContent = p.cmd;
     $('first').replaceChildren(...p.first.map(t => line([t])));
@@ -169,8 +175,10 @@ The sender only shows your own data while you practise. Nothing goes to the broa
     if (/Macintosh/.test(ua)) return 'mac';
     return 'linux';
   }
-  $('copy').addEventListener('click', () => {
-    if (navigator.clipboard) navigator.clipboard.writeText($('cmd').textContent).catch(() => {});
+  document.addEventListener('click', e => {
+    const btn = e.target.closest('button.copy');
+    if (!btn || !navigator.clipboard) return;
+    navigator.clipboard.writeText(btn.previousElementSibling.textContent).catch(() => {});
   });
   $('platform').addEventListener('change', show);
   $('platform').value = guess();
