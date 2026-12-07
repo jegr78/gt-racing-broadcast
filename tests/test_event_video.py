@@ -1239,7 +1239,8 @@ def t_the_stage_page_seeks_a_real_video_and_reports_a_broken_one():
             page2.goto(url + "/stage/stage.html")
             page2.evaluate("cfg => setup(cfg)", p.stage_config({0: url + "/media/missing.webm"}))
             bad = page2.evaluate("s => setFrame(s)", state)
-            assert not bad["ok"] and any("director" in x for x in bad["problems"]), bad
+            assert not bad["ok"] and any("director" in x and "media error 4" in x for x in bad["problems"]), \
+                f"the problem names the browser's media error: {bad}"
             assert not errors, errors
         finally:
             browser.close()
@@ -1258,7 +1259,10 @@ def t_a_recording_that_loads_late_still_loads():
             page = browser.new_page(viewport={"width": fp.CANVAS[0], "height": fp.CANVAS[1]})
             page.clock.install()
             held = []
-            page.route("**/media/0.webm", lambda route: held.append(route))
+
+            def hold(route):
+                held.append(route)
+            page.route("**/media/0.webm", hold)
             page.goto(url + "/stage/stage.html")
             page.evaluate("cfg => { window.setupDone = setup(cfg); }", p.stage_config({0: url + "/media/0.webm"}))
             page.wait_for_function("() => document.querySelector('.view video') !== null")
@@ -1301,6 +1305,36 @@ def t_a_seek_that_lands_late_still_lands():
             assert done["ok"], f"a seek that lands after any fixed wait has landed: {done}"
         finally:
             browser.close()
+
+
+def t_the_stage_server_answers_every_recording_all_workers_open_at_once():
+    import socket
+    import threading
+    opened = 4 * 3    # four capture workers, three recordings each, as in the CTC matchday film
+    with tempfile.TemporaryDirectory() as tmp:
+        with open(os.path.join(tmp, "0.webm"), "wb") as fh:
+            fh.write(b"x" * 1000)
+        httpd = fr._Server(("127.0.0.1", 0), fr._handler({"/media/": tmp}))
+        clients = []
+        try:
+            for _ in range(opened):
+                c = socket.create_connection(httpd.server_address)
+                c.sendall(b"GET /media/0.webm HTTP/1.0\r\nRange: bytes=0-\r\n\r\n")
+                clients.append(c)
+            threading.Thread(target=httpd.serve_forever, daemon=True).start()
+            answers = []
+            for c in clients:
+                try:
+                    answers.append(c.recv(12))
+                except OSError as exc:
+                    answers.append(exc.errno)
+            assert answers == [b"HTTP/1.0 206"] * opened, \
+                f"connects queued before the server accepts are answered, not reset: {answers}"
+        finally:
+            for c in clients:
+                c.close()
+            httpd.shutdown()
+            httpd.server_close()
 
 # render
 

@@ -164,7 +164,8 @@ async function setFrame(s) {
     const broken = !!video && (!!video.error || video.dataset.bad === '1' || video.readyState < 1);
     if (!src || r[4] <= 0) continue;
     if (!video) problems.push(`${id}: recording ${src[0]} is not on the stage`);
-    else if (broken) problems.push(`${id}: recording ${src[0]} did not load`);
+    else if (broken) problems.push(`${id}: recording ${src[0]} did not load` +
+      (video.error ? ` (media error ${video.error.code}: ${video.error.message})` : ''));
     else seeks.push(seek(video, src[1]).then(ok => {
       if (!ok) problems.push(`${id}: the seek to ${src[1]} s did not land`);
       else if (video.readyState < 2) problems.push(`${id}: no picture at ${src[1]} s`);
