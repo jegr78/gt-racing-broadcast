@@ -582,7 +582,7 @@ class DirectorRole(LiveColumn, CrewChat, Surface):
 
     def act_scene(self, args):
         scene = str(args.get("scene", "")).strip()
-        key = self.sel("scene", scene=scene.upper())
+        key = self.sel("scene", scene=selectors.regex_literal(scene.upper()))
         try:
             self.until(lambda: scene and self.count(key) == 1, "the scene keys")
         except StepError:

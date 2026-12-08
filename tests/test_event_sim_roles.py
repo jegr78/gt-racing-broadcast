@@ -3810,22 +3810,31 @@ def t_the_full_scenarios_red_flag_is_a_lobby_crash_restarted_in_a_new_lobby():
         "no car drives to the box of the crashed lobby and none waits in a box on lap 0"
 
 
+def _scene_hits(label, keys):
+    selector = roles.selectors.DIRECTOR["scene"].format(scene=roles.selectors.regex_literal(label))
+    found = re.search(r'text-matches\((".*")\)', selector)
+    assert found, f"the scene key is matched on its whole text, not a substring that the bus tag also holds: {selector}"
+    pattern = re.compile(json.loads(found.group(1)))
+    return [k for k in keys if pattern.search(k)]
+
+
 def t_a_scene_key_is_found_by_its_label_and_not_by_its_bus_tag():
     with open(os.path.join(ROOT, "src", "director", "director-panel.html"), encoding="utf-8") as fh:
         panel = fh.read()
     crew = set(re.findall(r'\{label:"([^"]+)",\s*scene:', panel))
     solo = set(re.findall(r'soloMacro\("([^"]+)"', panel))
     assert {"STINT", "FEED A ON AIR"} <= crew and "PROGRAM" in solo, (sorted(crew), sorted(solo))
-    selector = roles.selectors.DIRECTOR["scene"]
-    found = re.search(r'text-matches\("(.*)"\)', selector)
-    assert found, f"the scene key is matched on its whole text, not a substring that the bus tag also holds: {selector}"
     for labels in (crew, solo):
         keys = ["program" + label for label in labels]
         for label in labels:
-            pattern = re.compile(found.group(1).format(scene=label), re.IGNORECASE)
-            hits = [k for k in keys if pattern.search(k)]
-            assert hits == ["program" + label], f"scene {label!r} matches {hits}"
+            assert _scene_hits(label, keys) == ["program" + label], f"scene {label!r} matches {_scene_hits(label, keys)}"
 
+
+def t_a_scene_label_is_matched_literally_and_whole():
+    keys = ["programFEED A ON AIR", "programFEED B ON AIR", "programPIT (POV)", "programPIT POV", 'programSAY "HI"']
+    assert _scene_hits("B ON AIR", keys) == [], "a label's tail is not another key's label"
+    assert _scene_hits("PIT (POV)", keys) == ["programPIT (POV)"], "regex characters in a label are literal"
+    assert _scene_hits('SAY "HI"', keys) == ['programSAY "HI"'], "a quote in a label keeps the selector whole"
 
 if __name__ == "__main__":
     for name, fn in sorted(globals().items()):
