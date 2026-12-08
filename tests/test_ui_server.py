@@ -222,6 +222,15 @@ def _ctx(jobs=None, init_plan=None, init_step=None, profile_logo=None,
                                            "url": "https://x.example.workers.dev", "relay": None},
             "league_event": lambda: {"ok": True, "configured": False},
             "league_event_load": lambda ref: {"ok": False, "error": "no league service"},
+            "league_timing_set": lambda on: {"ok": True, "on": on},
+            "race_review_list": lambda: {"ok": True, "folder": "", "folder_ok": False, "items": []},
+            "race_review_file": lambda name: None,
+            "race_review_folder": lambda folder: {"ok": True, "folder": folder},
+            "audience_read": lambda: {"ok": False, "error": "no audience widgets in tests"},
+            "audience_write": lambda body: {"ok": False, "error": "no audience widgets in tests"},
+            "obs_stream_target": lambda part: {"ok": False, "error": "no OBS in tests"},
+            "overlay_apply": lambda page: {"ok": False, "error": "no overlay in tests"},
+            "overlay_asset_serve": lambda kind, name: None,
             "overlay_font_upload": lambda name, data: {"ok": bool(name),
                                                        "name": name,
                                                        "_len": len(data)},
@@ -634,6 +643,13 @@ def t_job_stream_unknown_id_is_404():
         assert code == 404
     finally:
         httpd.shutdown()
+
+
+def t_the_test_context_carries_every_key_the_server_reads():
+    with open(os.path.join(ROOT, "src", "ui", "ui_server.py"), encoding="utf-8") as fh:
+        read = set(re.findall(r'ctx\["(\w+)"\]', fh.read()))
+    missing = sorted(read - set(_ctx()) - {"shutdown"})    # _serve sets shutdown itself
+    assert missing == [], f"a page or tool built on _ctx() hits a KeyError on: {missing}"
 
 
 def _ctx_with_sources(tmp):
