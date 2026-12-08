@@ -2002,8 +2002,11 @@ class Service:
     def _take_tyres(self, race, st, compounds):
         """Count the tyre sets of the race's new tyre events into the ledger."""
         codes = {e: v["code"] for e, v in compounds.items()}
+        rows = [{"entry": r["entry"], "status": r["status"], "estimate": r.get("estimate")} for r in st["entries"]]
+        self._mark_dc(rows)
         if self._tyres.observe(st["entries"], st["state"] in COUNTING, codes,
-                               lambda: self._tyre_restart(race)["new"]):
+                               lambda: self._tyre_restart(race)["new"],
+                               {r["entry"] for r in rows if r["status"] == "dc"}):
             self._tyres_unsaved = True
         if not self._tyres_unsaved:
             return

@@ -68,6 +68,19 @@ def t_a_lobby_change_counts_a_set_of_the_compound_confirmed_there():
         "the compound Race Control enters for the new driver relabels that set"
 
 
+def t_a_dc_uses_up_the_set_and_its_rejoin_gets_the_compound_entered_meanwhile():
+    led = _ledger(_row("A"), compounds={"A": "RH"})
+    led.observe([_row("A")], True, {"A": "RH"}, True, dc={"A"})
+    led.set_compound("A", "RM")
+    assert led.summary("A")["text"] == "RH 1", \
+        f"a compound entered during the DC leaves the used set alone: {led.summary('A')}"
+    led.observe([_row("A", ["change"])], True, {"A": "RM"}, True)
+    assert led.summary("A")["sets"] == {"RH": 1, "RM": 1}, \
+        f"the rejoin is a new set under the compound entered meanwhile: {led.summary('A')}"
+    led.set_compound("A", "RS")
+    assert led.summary("A")["sets"] == {"RH": 1, "RS": 1}, "back in the race, an entry names the set on the car"
+
+
 def t_a_box_stop_that_turns_out_to_be_the_change_is_one_set():
     led = _ledger(_row("A"), compounds={"A": "RM"})
     led.observe([_row("A", ["box"])], True, {"A": "RM"}, True)
