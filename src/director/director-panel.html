@@ -962,6 +962,7 @@
               <div class="hint" id="leagueHeldText"></div>
               <button class="k" id="leagueHeldAgain" title="Send this finish as the current race's result; it replaces that race's draft">SEND AGAIN</button>
               <button class="k" id="leagueHeldNext" title="Send this finish as the next race's result and make that race current">SEND AS NEXT</button>
+              <button class="k" id="leagueHeldDiscard" title="Send nothing: the current race keeps its result">DISCARD</button>
             </div>
             <div id="leagueGfx" hidden>
               <img id="leagueGfxImg" alt="Result graphic from the league service">
@@ -2523,6 +2524,7 @@ function renderLeague(d){
   if (ev.held){
     $("#leagueHeldText").textContent = title(ev.current) + " already has a result. Which race did the lobby just finish?";
     $("#leagueHeldAgain").textContent = "SEND AGAIN FOR " + title(ev.current).toUpperCase();
+    $("#leagueHeldAgain").dataset.race = ev.current;
     $("#leagueHeldNext").hidden = !next;
     $("#leagueHeldNext").dataset.race = next || "";
     if (next) $("#leagueHeldNext").textContent = "SEND AS " + title(next).toUpperCase();
@@ -2596,7 +2598,8 @@ $("#leagueRace").addEventListener("change", async e => {
   box.hidden = !lines.length;
   (d.warnings || []).forEach(w => log(w, "err"));
 });
-$("#leagueHeldAgain").addEventListener("click", () => leaguePost("/league/result/send", {race: $("#leagueRace").value}, "League result sent again"));
+$("#leagueHeldAgain").addEventListener("click", () => leaguePost("/league/result/send", {race: $("#leagueHeldAgain").dataset.race}, "League result sent again"));
+$("#leagueHeldDiscard").addEventListener("click", () => leaguePost("/league/result/discard", {}, "Held finish discarded"));
 $("#leagueHeldNext").addEventListener("click", e => leaguePost("/league/result/assign", {race: e.target.dataset.race}, "League result sent as " + e.target.dataset.race));
 $("#leagueSend").addEventListener("click", () => leaguePost("/league/result/send", {race: $("#leagueRace").value}, "League result sent again"));
 $("#leagueTake").addEventListener("click", () => leaguePost("/league/graphic/take", {race: leagueGfxRace}, "League graphic is the Race Results graphic"));

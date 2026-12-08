@@ -13318,7 +13318,7 @@ def make_handler(relay, panel_path=None, hud_source=None, hud_path=None, assets_
                 else (False, "OBS control unavailable")
 
         def _league_post(self, sub, body):
-            """Director actions: set the current race, send a result again or as another race, take a graphic."""
+            """Director actions: set the current race, send a result again or as another race, discard a held finish, take a graphic."""
             if league_exporter is None:
                 return self._send({"ok": False, "error": "league result export unavailable"}, 404)
             race = body.get("race")
@@ -13334,6 +13334,8 @@ def make_handler(relay, panel_path=None, hud_source=None, hud_path=None, assets_
                 out = league_exporter.resend(race or None)
             elif sub == ["result", "assign"]:
                 out = league_exporter.assign_finished(race)
+            elif sub == ["result", "discard"]:
+                out = league_exporter.discard_held()
             elif sub == ["graphic", "take"]:
                 staged = league_exporter.staged_graphic(race)
                 if staged is None:

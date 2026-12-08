@@ -134,6 +134,34 @@ def t_the_old_overlay_mark_becomes_a_slot_mark():
     assert not os.path.exists(os.path.join(d, ".league-overlay.json")), "the old mark is read once"
 
 
+def t_an_alias_row_that_is_no_safe_file_name_or_a_media_row_is_skipped():
+    d = _dir({"../outside": "Lineups", "/abs/x": "Lineups", "Intermission Music": "Schedule", "Weekend Info.": "Matchups"})
+    r = _install(d, {"Lineups": URL + "l.png", "Schedule": URL + "s.png", "Matchups": URL + "m.png"})
+    assert "Lineups" not in r["installed"], r
+    assert "Lineups: the Sheet row '../outside' is no safe file name" in r["warnings"], r
+    assert r["installed"]["Matchups"] == "Weekend Info", "the trailing dot goes, as in a Sheet download"
+    assert r["installed"]["Schedule"] == "Schedule", "a media row never names a graphic slot"
+    assert not os.path.exists(os.path.join(os.path.dirname(d), "outside.png")), "nothing is written outside graphics/"
+    assert not os.path.exists(os.path.join(d, "Intermission Music.png"))
+
+
+def t_a_second_name_for_a_filled_slot_is_refused():
+    d = _dir({"Overlay": "Lineups"})
+    r = _install(d, {"Overlay": URL + "overlay.png", "Lineups": URL + "lineups.png"})
+    assert r["installed"] == {"Overlay": "Overlay"}, r
+    assert "Lineups: Overlay already shows the Overlay" in r["warnings"], r
+    assert _read(d, "Overlay").endswith(b"overlay.png"), "the first graphic keeps its slot"
+
+
+def t_obs_down_is_asked_only_once():
+    d = _dir()
+    obs = _Obs(ok=False)
+    r = _install(d, {"Schedule": URL + "schedule.png", "Race Results": URL + "results.png"}, obs=obs)
+    assert len(obs.calls) == 1, f"an unreachable OBS is not waited for per graphic: {obs.calls}"
+    assert r["installed"] == {"Schedule": "Schedule", "Race Results": "Race Results"} and r["obs"] is False, r
+    assert any(w.startswith("Race Results: saved, but OBS did not read it again") for w in r["warnings"]), r
+
+
 if __name__ == "__main__":
     for name, fn in sorted(globals().items()):
         if name.startswith("t_") and callable(fn):

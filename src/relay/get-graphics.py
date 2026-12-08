@@ -112,10 +112,8 @@ def drive_confirm_url(url, data):
 def safe_filename(label):
     """'<trimmed label>.png', or None if the label is empty or contains a path
     separator / control char. Spaces are allowed (OBS already uses them)."""
-    name = (label or "").strip().strip(".")
-    if not name or "/" in name or "\\" in name or any(ord(c) < 32 for c in name):
-        return None
-    return f"{name}.png"
+    stem = league_graphics.safe_stem(label)
+    return f"{stem}.png" if stem else None
 
 
 # Asset labels owned by get-media.py, skipped here even when their value cell is a

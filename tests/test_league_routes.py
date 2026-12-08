@@ -207,6 +207,9 @@ def t_the_director_sends_a_held_finish_as_the_next_leg():
             assert [c["race"] for c in sim.calls(call="result")] == ["leg-1", "leg-2"]
             code, body = g._post(port, "/league/result/assign", body={})
             assert code == 400 and "does not list" in json.loads(body)["error"], body
+            _run_race(exp, src, wall, ("waiting", "racing", "finished"))
+            code, body = g._post(port, "/league/result/discard", body={})
+            assert code == 200 and json.loads(body)["ok"], body
         finally:
             srv.shutdown()
 
@@ -216,6 +219,8 @@ def t_the_panel_offers_both_answers_to_a_held_finish():
         html = fh.read()
     assert 'id="leagueHeld"' in html and 'id="leagueHeldAgain"' in html and 'id="leagueHeldNext"' in html
     assert 'leaguePost("/league/result/assign"' in html, "Send as leg N+1 assigns the held finish"
+    assert 'leaguePost("/league/result/discard"' in html and 'id="leagueHeldDiscard"' in html
+    assert '$("#leagueHeldAgain").dataset.race' in html, "SEND AGAIN names the event's current race, not the dropdown"
     assert "ev.held" in html, "the choice shows only while a finish is held"
 
 

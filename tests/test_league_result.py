@@ -245,6 +245,42 @@ def t_send_again_for_the_same_leg_replaces_its_draft():
         assert ls.read(path)["held"] is False
 
 
+def t_a_held_finish_is_no_result_of_the_current_race_in_the_recording():
+    with tempfile.TemporaryDirectory() as d, league_sim.LeagueSim(key=KEY) as sim:
+        exp, src, wall, path = _held(d, sim)
+        assert src.stored[-1]["race"] is None, "until the Director decides, the held finish belongs to no race"
+        _run_race(exp, src, wall, ("waiting", "racing"))
+        exp.resend("leg-1")
+        exp.step()
+        assert sim.calls(call="result")[-1]["body"]["entries"][0]["laps"] != 12, "SEND AGAIN later sends race 1's own result"
+
+
+def t_send_as_needs_a_held_finish_and_another_race():
+    with tempfile.TemporaryDirectory() as d, league_sim.LeagueSim(key=KEY) as sim:
+        exp, src, wall, path = _setup(d, sim)
+        _run_race(exp, src, wall)
+        assert exp.assign_finished("leg-2") == {"ok": False, "error": "no held finish to send"}
+        _run_race(exp, src, wall, ("waiting", "racing", "finished"))
+        assert exp.assign_finished("leg-1")["error"] == "leg-1 is the race that already has a result"
+
+
+def t_the_director_can_discard_a_held_finish():
+    with tempfile.TemporaryDirectory() as d, league_sim.LeagueSim(key=KEY) as sim:
+        exp, src, wall, path = _held(d, sim)
+        assert exp.discard_held() == {"ok": True}
+        ev = ls.read(path)
+        assert not ev["held"] and ev["finished"] and ev["current"] == "leg-1", ev
+        assert exp.discard_held() == {"ok": False, "error": "no held finish to discard"}
+
+
+def t_a_race_pick_while_a_finish_is_held_is_refused():
+    with tempfile.TemporaryDirectory() as d, league_sim.LeagueSim(key=KEY) as sim:
+        exp, src, wall, path = _held(d, sim)
+        r = exp.set_race("leg-2")
+        assert r["ok"] is False and "SEND AS" in r["error"], r
+        assert ls.read(path)["held"], "the held finish is not lost by the dropdown"
+
+
 def t_a_relay_restart_keeps_a_held_finish_and_sends_nothing():
     with tempfile.TemporaryDirectory() as d, league_sim.LeagueSim(key=KEY) as sim:
         exp, src, wall, path = _held(d, sim)

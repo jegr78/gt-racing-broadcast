@@ -5,6 +5,7 @@ row whose alias equals the name, else to the OBS-referenced graphic whose file s
 it; the HUD overlay always goes to Overlay.png. A mark per slot in MARK records which
 event, race and name the slot shows, so a later load can say what is left over.
 """
+import contextlib
 import json
 import os
 import tempfile
@@ -19,24 +20,37 @@ LEGACY_MARK = ".league-overlay.json"
 OVERLAY = "Overlay"
 
 
+def safe_stem(label):
+    """The graphic file stem a Sheet label names: trimmed of spaces and dots, or None when it
+    is empty or holds a path separator or a control character. get-graphics uses the same rule."""
+    name = (label or "").strip().strip(".")
+    if not name or "/" in name or "\\" in name or any(ord(c) < 32 for c in name):
+        return None
+    return name
+
+
 def _alias_rows(name, data):
     aliases = data.get("aliases")
     if not isinstance(aliases, dict):
         return []
     key = asset_metadata.norm(name)
     return [row for row, alias in aliases.items()
-            if isinstance(row, str) and isinstance(alias, str) and asset_metadata.norm(alias) == key]
+            if isinstance(row, str) and isinstance(alias, str) and asset_metadata.norm(alias) == key
+            and asset_metadata.norm(row) not in asset_metadata.MEDIA]
 
 
 def _slot(name, data, expected):
+    """(slot or None, other aliased rows, unsafe rows)."""
     if asset_metadata.norm(name) == asset_metadata.norm(OVERLAY):
-        return OVERLAY, []
+        return OVERLAY, [], []
     rows = _alias_rows(name, data)
-    if rows:
-        return rows[0], rows[1:]
+    safe = [safe_stem(row) for row in rows if safe_stem(row)]
+    unsafe = [row for row in rows if not safe_stem(row)]
+    if safe:
+        return safe[0], safe[1:], unsafe
     key = asset_metadata.norm(name)
     stem = next((os.path.splitext(f)[0] for f in expected if asset_metadata.norm(os.path.splitext(f)[0]) == key), None)
-    return stem, []
+    return stem, [], unsafe
 
 
 def slot_for(name, graphics_dir, expected):
@@ -77,7 +91,8 @@ def marks(graphics_dir):
         if isinstance(ref, str) and OVERLAY not in out:
             out[OVERLAY] = {"ref": ref, "race": None, "name": OVERLAY}
             _write_marks(graphics_dir, out)
-        os.remove(legacy)
+        with contextlib.suppress(FileNotFoundError):
+            os.remove(legacy)
     return out
 
 
@@ -115,17 +130,23 @@ def install(cfg, ref, race, graphics, graphics_dir, expected, fetch=None, reload
     os.makedirs(graphics_dir, exist_ok=True)
     data = asset_metadata.read(graphics_dir)
     current = marks(graphics_dir)
-    installed, warnings, obs_ok = {}, [], True
+    installed, warnings, obs_ok, obs_note = {}, [], True, ""
     for name in league_service.GRAPHIC_NAMES:
         url = graphics.get(name)
         if not url:
             continue
-        slot, others = _slot(name, data, expected)
+        slot, others, unsafe = _slot(name, data, expected)
+        warnings.extend(f"{name}: the Sheet row {row!r} is no safe file name" for row in unsafe)
         if slot is None:
-            warnings.append(f"{name}: no Sheet row is named or aliased so")
+            if not unsafe:
+                warnings.append(f"{name}: no Sheet row is named or aliased so")
             continue
         if others:
             warnings.append(f"{name}: aliased on {slot} and {', '.join(others)}, the first row is used")
+        taken = next((n for n, s in installed.items() if s == slot), None)
+        if taken:
+            warnings.append(f"{name}: {slot} already shows the {taken}")
+            continue
         dest = os.path.join(graphics_dir, slot + ".png")
         fd, staged = tempfile.mkstemp(dir=graphics_dir, prefix=".league-graphic-", suffix=".tmp")
         os.close(fd)
@@ -140,10 +161,11 @@ def install(cfg, ref, race, graphics, graphics_dir, expected, fetch=None, reload
                 os.remove(staged)
         installed[name] = slot
         current[slot] = {"ref": ref, "race": race, "name": name}
-        ok, note = reload_obs(slot, dest)
-        if not ok:
-            obs_ok = False
-            warnings.append(f"{name}: saved, but OBS did not read it again: {note}")
+        if obs_ok:
+            ok, obs_note = reload_obs(slot, dest)
+            obs_ok = bool(ok)
+        if not obs_ok:
+            warnings.append(f"{name}: saved, but OBS did not read it again: {obs_note}")
     if installed:
         _write_marks(graphics_dir, current)
     for slot, mark in current.items():

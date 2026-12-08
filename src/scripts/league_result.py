@@ -402,13 +402,15 @@ class Exporter:
     def _finished(self):
         now = self._wall()
         ev = league_service.read(self._event_path)
+        held = ev is not None and ev["finished"]
         ref, race = (ev["ref"], ev["current"]) if ev is not None else (None, None)
-        doc, stored = build(self._source.result_source(), ref, race, now, now)
+        # Until the Director decides, a held finish belongs to no race of the event.
+        doc, stored = build(self._source.result_source(), ref, None if held else race, now, now)
         if not self._source.store_result(stored):
             self._log.warning("league result: the race recording could not keep the result")
         if ev is None:
             return
-        if ev["finished"]:
+        if held:
             league_service.update(self._event_path, held=True, finished_at=now)
             self._log.info("league result: %s already has a result, the new finish waits for the Director",
                            race)
@@ -450,7 +452,11 @@ class Exporter:
             return {"ok": False, "error": "no league event loaded"}
         if race not in [r["race"] for r in ev["races"]]:
             return {"ok": False, "error": f"the event does not list race {race}"}
-        if not ev["finished"] or self._source.race_state() != "finished":
+        if not ev["held"]:
+            return {"ok": False, "error": "no held finish to send"}
+        if race == ev["current"]:
+            return {"ok": False, "error": f"{race} is the race that already has a result"}
+        if self._source.race_state() != "finished":
             return {"ok": False, "error": "no finished race to send"}
         at = ev["finished_at"] if ev["finished_at"] is not None else self._wall()
         doc, stored = build(self._source.result_source(), ev["ref"], race, at, self._wall())
@@ -460,8 +466,20 @@ class Exporter:
         self._queue(doc)
         return {"ok": True, "ref": ev["ref"], "race": race}
 
+    def discard_held(self):
+        """Drop a held finish: the current race keeps its result and nothing is sent."""
+        ev = league_service.read(self._event_path)
+        if ev is None or not ev["held"]:
+            return {"ok": False, "error": "no held finish to discard"}
+        league_service.update(self._event_path, held=False)
+        return {"ok": True}
+
     def set_race(self, race):
-        """The Director sets the current race; it counts as not finished yet."""
+        """The Director sets the current race; it counts as not finished yet. Refused while a
+        finish is held, which the Director sends or discards first."""
+        ev = league_service.read(self._event_path)
+        if ev is not None and ev["held"]:
+            return {"ok": False, "error": "a finish waits for your choice: SEND AGAIN, SEND AS or DISCARD first"}
         try:
             ev = league_service.update(self._event_path, current=race, finished=False, done=False,
                                        held=False, finished_at=None)
