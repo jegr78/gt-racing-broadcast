@@ -224,6 +224,16 @@ LIVE_SCORE = {"id": "live-score", "title": "Live score", "form": "score",
               "left": 1452, "top": 590, "width": 420, "height": 130}
 
 
+def t_a_recording_refuses_to_film_a_simulated_lap_instead_of_the_tracks_line():
+    simulated, real = "simulated lap (5800 m)", "host signatures.json (Suzuka Circuit, 5807 m)"
+    problem = stack.line_problem(simulated, ("6e378b", 5800), record=True)
+    assert problem and "6e378b" in problem and "gt7-data" in problem, \
+        f"a film never shows the test oval for a named circuit: {problem}"
+    assert stack.line_problem(simulated, ("6e378b", 5800), record=False) is None, "a plain run keeps its soft finding"
+    assert stack.line_problem(real, ("6e378b", 5800), record=True) is None
+    assert stack.line_problem("none", None, record=True) is None, "a scenario without a track draws no map"
+
+
 def t_league_widgets_are_checked_at_load():
     go = [{"role": "rec", "do": "go"}]
     for bad in ("live-score", [dict(LIVE_SCORE, id="Not An Id")], [dict(LIVE_SCORE, form="chart")],

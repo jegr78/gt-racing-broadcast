@@ -316,7 +316,29 @@ def event_profile(event):
         raise ValueError(f"event.profile is one of {', '.join(PROFILES)}, not {name!r}")
     return name
 HOST_RUNTIME = os.path.join(ROOT, "runtime")     # its gt7/signatures.json is downloaded, never committed
+
+
+def host_runtimes(root=ROOT):
+    """The runtimes whose downloaded track lines a run may copy: this checkout's, then the main
+    checkout's of the same repository, since a fresh worktree has none of its own."""
+    own = os.path.join(root, "runtime")
+    try:
+        common = subprocess.run(["git", "-C", root, "rev-parse", "--path-format=absolute", "--git-common-dir"],
+                                capture_output=True, text=True, timeout=10, check=True).stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        return [own]
+    main = os.path.join(os.path.dirname(common), "runtime")
+    return [own] if os.path.realpath(main) == os.path.realpath(own) else [own, main]
 SIM_HUD_SLOTS = {"chat": {"left": 1620, "top": 860, "width": 290, "height": 220}}   # off the timing tower
+
+
+def line_problem(note, track, record):
+    """Why a recording must not start: its drivers would drive the simulated lap, so the film
+    would show the test oval instead of the named circuit; None otherwise."""
+    if not record or not track:
+        return None
+    finding = drive.line_finding(note, *track)
+    return f"{finding}; run `racecast gt7-data update` in the main checkout first" if finding else None
 
 
 def make_home(home, src=SRC, profile=None, track=None, host=None, name=PROFILE):
@@ -568,12 +590,15 @@ class Stack:
         os.makedirs(self.work, exist_ok=True)
         os.chmod(self.work, 0o700)
         track = event_track(self.scn.event)
-        racecast = make_home(os.path.join(self.work, "app"), track=track, host=HOST_RUNTIME, name=self.profile)
+        racecast = make_home(os.path.join(self.work, "app"), track=track, host=host_runtimes(), name=self.profile)
         place_league_widgets(os.path.join(self.work, "app", "profiles", self.profile),
                              os.path.join(SRC, "obs", "hud.html"), event_league_widgets(self.scn.event))
         if track:
             self.track_trace = drive.home_trace(os.path.join(self.work, "app", "runtime"), track[0])
             self.track_line = drive.line_note(os.path.join(self.work, "app", "runtime"), track[0])
+        problem = line_problem(self.track_line, track, self.record)
+        if problem:
+            raise RuntimeError(problem)
         taken = set()
 
         def port():
