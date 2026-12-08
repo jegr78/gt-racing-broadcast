@@ -330,4 +330,7 @@ jobs:
           RESULTS: ${{ join(needs.*.result, ' ') }}
         run: |
           echo "results: $RESULTS"
-          case " $RESULTS " in *" failure "*|*" cancelled "*) exit 1;; esac
+          [ -n "$RESULTS" ] || exit 1
+          for r in $RESULTS; do
+            case "$r" in success|skipped) ;; *) echo "a needed job ended $r"; exit 1;; esac
+          done
