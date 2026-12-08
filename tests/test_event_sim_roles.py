@@ -1231,7 +1231,7 @@ def t_every_control_action_is_timed_with_what_it_pressed():
 def t_scene_names_its_key():
     role, page, _ = make(party.DirectorRole)
     fails(lambda: role.do("scene", {"scene": "Nowhere"}), "0 matching scene keys")
-    key = '#pgmBus button.k:has-text("STINT")'
+    key = roles.selectors.DIRECTOR["scene"].format(scene="STINT")
 
     def cut():
         page.respond("/obs/scene")
@@ -2159,7 +2159,7 @@ def t_a_freshly_opened_page_is_read_once_it_has_rendered():
     assert rc.do("approve_driver", {"name": "Bo"}) == {"name": "Bo"}
 
     director, page, _ = make(party.DirectorRole)
-    key = '#pgmBus button.k:has-text("STINT")'
+    key = roles.selectors.DIRECTOR["scene"].format(scene="STINT")
 
     def cut():
         page.respond("/obs/scene")

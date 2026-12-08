@@ -26,7 +26,7 @@ DIRECTOR = {
     "submission_approve": '#subsBody tr:has(td.rn:text-is("{stint}")) button.approve',
     "up_next": "#hoNext .hk", "next": "#nextBtn", "next_ready": "#nextBtn.ready", "next_sub": "#nextSub",
     "on_air": "#liveOnAir", "next_step": "#nextStepText",
-    "scene": '#pgmBus button.k:has-text("{scene}")',
+    "scene": '#pgmBus button.k:text-matches("{scene}$")',
     "media": '#pgmBus button.k[title="{source}"]',   # the caption is the asset's label, the title its source
     "red_flag": "#pgmBus button.redflag", "live": "#liveCol",
     "live_timing": '#pgmBus button.k:has-text("LIVE TIMING")',
