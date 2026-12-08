@@ -35,6 +35,17 @@ def _order(html, *needles):
         last = i
 
 
+
+def t_the_panel_loads_nothing_from_another_host():
+    h = _html()
+    loads = re.findall(r'<link[^>]+href="(https?://[^"]+)"|<script[^>]+src="(https?://[^"]+)"|@import[^;]*?(https?://\S+)', h)
+    assert not loads, f"the panel loads only from the relay: {loads}"
+    assert "<!--__RC_PANEL_FONTS__-->" in h, "the relay puts the vendored fonts here"
+    fonts = os.path.join(ROOT, "src", "director", "fonts")
+    for family in ("IBMPlexMono", "SairaCondensed"):
+        assert os.path.isfile(os.path.join(fonts, f"OFL-{family}.txt")), f"{family} ships with its licence"
+
+
 def t_tabs_removed():
     # The PROGRAM/SETUP tab shell is gone; there is one content area.
     h = _html()

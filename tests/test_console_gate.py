@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Live-server integration checks for the /console auth gate (#216 phase 3a).
 Run: python3 tests/test_console_gate.py"""
-import importlib.util, os, tempfile, threading, json, types
+import importlib.util, os, re, tempfile, threading, json, types
 import urllib.request, urllib.error
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -339,6 +339,24 @@ def t_console_race_control_reuses_any_cockpit_endpoints():
     try:
         assert _get(port, "/console/cockpit/timer", _tok("dave"))[0] in (200, 404)
         assert _get(port, "/console/cockpit/chat/data", _tok("dave"))[0] == 200
+    finally:
+        srv.shutdown()
+
+
+def t_the_served_panel_carries_its_fonts_inline():
+    import base64
+    srv = _serve(); port = srv.server_address[1]
+    try:
+        for path, token in (("/panel", None), ("/console/panel", _tok("bob"))):
+            status, body = _get(port, path, token)
+            assert status == 200, (path, status)
+            assert "__RC_PANEL_FONTS__" not in body and "fonts.googleapis" not in body, path
+            faces = re.findall(r"@font-face\{font-family:'([^']+)';font-weight:(\d+);.*?"
+                               r"src:url\(data:font/woff2;base64,([A-Za-z0-9+/=]+)\)", body)
+            cuts = {(f, w) for f, w, _ in faces}
+            assert cuts == {("Saira Condensed", "500"), ("Saira Condensed", "700"), ("IBM Plex Mono", "400"),
+                            ("IBM Plex Mono", "500"), ("IBM Plex Mono", "600")}, f"{path}: {sorted(cuts)}"
+            assert all(base64.b64decode(data)[:4] == b"wOF2" for _f, _w, data in faces), path
     finally:
         srv.shutdown()
 

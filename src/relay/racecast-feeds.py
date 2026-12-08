@@ -66,7 +66,7 @@ Controls (HTTP, for Companion Generic-HTTP / browser / curl):
   Stop: Ctrl+C
 """
 
-import argparse, collections, csv, datetime, hashlib, hmac, html, io, ipaddress, json, logging, math, os, random, re, secrets, select, shutil, signal, socket, ssl, subprocess, sys, threading, time
+import argparse, base64, collections, csv, datetime, functools, hashlib, hmac, html, io, ipaddress, json, logging, math, os, random, re, secrets, select, shutil, signal, socket, ssl, subprocess, sys, threading, time
 from http.server import BaseHTTPRequestHandler
 from urllib.parse import urlparse, quote, unquote, parse_qs, parse_qsl, urlencode, urljoin
 from urllib.request import Request, urlopen
@@ -735,6 +735,29 @@ RED_FLAG_MIN_S = 2.0                            # one Race Control red flag chan
 
 
 TIMING_BUDGET_KBPS = timing_feed.budget_kbps(os.environ.get("RACECAST_TIMING_BUDGET_KBPS"))
+_FONT_URL = re.compile(rb"url\('([A-Za-z0-9-]+\.woff2)'\)")
+
+
+@functools.lru_cache(maxsize=4)
+def inline_fonts_css(css_path):
+    """The stylesheet at `css_path` with each url('NAME.woff2') beside it as a data URI, so a
+    page carries its fonts and loads nothing from another host; empty when unreadable."""
+    try:
+        with open(css_path, "rb") as fh:
+            css = fh.read()
+    except OSError:
+        return b""
+    base = os.path.dirname(css_path)
+
+    def data_uri(m):
+        with open(os.path.join(base, m.group(1).decode()), "rb") as fh:
+            return b"url(data:font/woff2;base64," + base64.b64encode(fh.read()) + b")"
+    try:
+        return _FONT_URL.sub(data_uri, css)
+    except OSError:
+        return b""
+
+
 PAGE_CSP = ("img-src 'self' data: https://static-cdn.jtvnw.net "
             "https://yt3.ggpht.com https://yt4.ggpht.com")
 TIMING_ABUSE_RPS = 300                    # far above honest load, which the budget paces
@@ -13703,6 +13726,9 @@ def make_handler(relay, panel_path=None, hud_source=None, hud_path=None, assets_
                     body = fh.read()
             except OSError:
                 return None
+            if b"<!--__RC_PANEL_FONTS__-->" in body:
+                css = inline_fonts_css(os.path.join(os.path.dirname(path), "fonts", "fonts.css"))
+                body = body.replace(b"<!--__RC_PANEL_FONTS__-->", b"<style>" + css + b"</style>")
             body = body.replace(b"__RC_API_BASE__", (api_base or "").encode())
             oauth_flag = b"1" if (discord_client_id and discord_client_secret) else b""
             body = body.replace(b"__RC_OAUTH__", oauth_flag)
