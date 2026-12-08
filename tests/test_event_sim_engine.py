@@ -220,6 +220,41 @@ def t_entries_are_checked_at_load():
     assert stack.event_roster(scn.event) == ["ALF 1", "BRV 1"]
 
 
+LIVE_SCORE = {"id": "live-score", "title": "Live score", "form": "score",
+              "left": 1452, "top": 590, "width": 420, "height": 130}
+
+
+def t_league_widgets_are_checked_at_load():
+    go = [{"role": "rec", "do": "go"}]
+    for bad in ("live-score", [dict(LIVE_SCORE, id="Not An Id")], [dict(LIVE_SCORE, form="chart")],
+                [dict(LIVE_SCORE, title="")], [dict(LIVE_SCORE, left="1452")], [LIVE_SCORE, LIVE_SCORE],
+                [{k: v for k, v in LIVE_SCORE.items() if k != "height"}]):
+        _refused(go, "event.league_widgets", event={"league_widgets": bad})
+    scn = _scn(go, event={"league_widgets": [LIVE_SCORE]})
+    assert stack.event_league_widgets(scn.event) == [LIVE_SCORE]
+
+
+def t_a_placed_league_widget_is_on_the_hud_from_its_first_load_and_keeps_the_hand_css():
+    import league_widgets
+    with tempfile.TemporaryDirectory() as tmp:
+        home = os.path.join(tmp, "home")
+        stack.make_home(home, name="solo-commentary")
+        profile = os.path.join(home, "profiles", "solo-commentary")
+        overlay = os.path.join(profile, "overlay")
+        with open(os.path.join(overlay, "hud.css"), encoding="utf-8") as fh:
+            hand = fh.read()
+        stack.place_league_widgets(profile, os.path.join(stack.SRC, "obs", "hud.html"), [LIVE_SCORE])
+        assert [w["id"] for w in league_widgets.read(league_widgets.path_in(profile))] == ["live-score"]
+        with open(os.path.join(stack.SRC, "obs", "hud.html"), encoding="utf-8") as fh:
+            page = league_widgets.live_html(fh.read(), overlay, "hud")
+        assert 'id="league-widget-live-score"' in page, "the HUD page carries the widget before any league step"
+        with open(os.path.join(overlay, "hud.css"), encoding="utf-8") as fh:
+            css = fh.read()
+        rule = css[css.index("#league-widget-live-score {"):].split("}", 1)[0]
+        assert "left: 1452px" in rule and "top: 590px" in rule and "width: 420px" in rule, rule
+        assert hand in css, "the profile's own hud.css stays, as the builder keeps it in customCss"
+
+
 def t_a_solo_home_holds_the_solo_profile_and_its_collection():
     with tempfile.TemporaryDirectory() as tmp:
         home = os.path.join(tmp, "home")

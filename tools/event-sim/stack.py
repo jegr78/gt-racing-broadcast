@@ -35,6 +35,7 @@ import drive  # noqa: E402
 import obs_real  # noqa: E402
 import e2e_safety  # noqa: E402
 import gt7_tracks  # noqa: E402
+import league_widgets  # noqa: E402
 import obs_grab  # noqa: E402
 import obs_sim  # noqa: E402
 import overlay_build  # noqa: E402
@@ -357,6 +358,60 @@ def place_hud_slots(overlay_dir, hud_page, slots=SIM_HUD_SLOTS):
         fh.write(overlay_build.compile_overlay_css(layout, page_slots))
 
 
+LEAGUE_WIDGET_BOX = ("left", "top", "width", "height")
+
+
+def event_league_widgets(event):
+    """The `[event] league_widgets`: [{id, title, form, left, top, width, height}], each a
+    league service widget placed in the HUD; ValueError on a malformed one."""
+    widgets = event.get("league_widgets") or []
+    if not isinstance(widgets, list):
+        raise ValueError(f"event.league_widgets is a list of widgets, not {widgets!r}")
+    ids = set()
+    for w in widgets:
+        if not (isinstance(w, dict) and set(w) == {"id", "title", "form", *LEAGUE_WIDGET_BOX}):
+            raise ValueError(f"event.league_widgets: a widget has id, title, form and {', '.join(LEAGUE_WIDGET_BOX)}, "
+                             f"not {w!r}")
+        try:
+            league_widgets.markup(w)
+        except ValueError:
+            raise ValueError(f"event.league_widgets: {w['id']!r} needs a widget id and a form "
+                             f"of the league service") from None
+        if not (isinstance(w["title"], str) and w["title"].strip()) or w["id"] in ids \
+                or any(type(w[k]) is not int or w[k] < 0 for k in LEAGUE_WIDGET_BOX):
+            raise ValueError(f"event.league_widgets: {w['id']!r} needs a title, a unique id and whole-pixel "
+                             f"{', '.join(LEAGUE_WIDGET_BOX)}")
+        ids.add(w["id"])
+    return widgets
+
+
+def place_league_widgets(profile_dir, hud_page, widgets):
+    """Store the league `widgets` in a copied profile and place each in its HUD as the overlay
+    builder does: the slot in layout-hud.json (a hand-written hud.css moves into customCss)
+    and hud.css compiled against the page with the widget slots, so /hud carries them from
+    its first load."""
+    if not widgets:
+        return
+    definitions = [{k: w[k] for k in ("id", "title", "form")} for w in widgets]
+    league_widgets.remember(league_widgets.path_in(profile_dir), definitions)
+    overlay_dir = os.path.join(profile_dir, "overlay")
+    layout_path, css_path = os.path.join(overlay_dir, "layout-hud.json"), os.path.join(overlay_dir, "hud.css")
+    if os.path.isfile(layout_path):
+        with open(layout_path, encoding="utf-8") as fh:
+            layout = json.load(fh)
+    else:
+        with open(css_path, encoding="utf-8") as fh:
+            layout = overlay_build.migrate_layout("hud", fh.read())
+    layout.setdefault("slots", {}).update(
+        {league_widgets.slot_id(w["id"]): {k: w[k] for k in LEAGUE_WIDGET_BOX} for w in widgets})
+    with open(hud_page, encoding="utf-8") as fh:
+        page = league_widgets.enhance_html(fh.read(), definitions, layout["slots"])
+    with open(layout_path, "w", encoding="utf-8") as fh:
+        json.dump(layout, fh, indent=2)
+    with open(css_path, "w", encoding="utf-8") as fh:
+        fh.write(overlay_build.compile_overlay_css(layout, overlay_build.extract_slots(page)))
+
+
 def profile_value(key, profile=PROFILE_DIR):
     """`key` of the demo profile's profile.env, "" when it has none."""
     try:
@@ -507,6 +562,8 @@ class Stack:
         os.chmod(self.work, 0o700)
         track = event_track(self.scn.event)
         racecast = make_home(os.path.join(self.work, "app"), track=track, host=HOST_RUNTIME, name=self.profile)
+        place_league_widgets(os.path.join(self.work, "app", "profiles", self.profile),
+                             os.path.join(SRC, "obs", "hud.html"), event_league_widgets(self.scn.event))
         if track:
             self.track_trace = drive.home_trace(os.path.join(self.work, "app", "runtime"), track[0])
             self.track_line = drive.line_note(os.path.join(self.work, "app", "runtime"), track[0])

@@ -1725,6 +1725,43 @@ def t_cc_save_keeps_the_variable_reference_of_an_unedited_colour():
         f"an unedited variable colour saves as its reference, an edit as its value: {out}"
 
 
+SOLO_OVERLAY = os.path.join(ROOT, "profiles", "solo-commentary", "overlay")
+SOLO_TOWER = {"left": 48, "top": 64, "width": 500, "height": 620}   # header, 12 tower rows and the fastest lap
+
+
+def _solo(name):
+    with open(os.path.join(SOLO_OVERLAY, name), encoding="utf-8") as fh:
+        return fh.read()
+
+
+def _overlaps(a, b):
+    return a["left"] < b["left"] + b["width"] and b["left"] < a["left"] + a["width"] \
+        and a["top"] < b["top"] + b["height"] and b["top"] < a["top"] + a["height"]
+
+
+def t_the_solo_commentary_program_boxes_do_not_overlap():
+    with open(os.path.join(ROOT, "src", "obs", "hud.html"), encoding="utf-8") as fh:
+        css = ob.base_style(fh.read()) + _solo("hud.css")
+    boxes = {slot: ob.box_from_css(css, slot)
+             for slot in ("league-logo", "round-top", "chat", "tyres-capture", "race-control", "webcam")}
+    drivers = ob.box_from_css(_solo("drivers.css"), "drivers-map")
+    boxes["drivers-map"] = dict(drivers, left=1920 - 48 - 420, width=420, height=420)
+    boxes["tower"] = SOLO_TOWER
+    for name, box in boxes.items():
+        assert set(box) == {"left", "top", "width", "height"}, (name, box)
+    names = sorted(boxes)
+    for i, a in enumerate(names):
+        for b in names[i + 1:]:
+            assert not _overlaps(boxes[a], boxes[b]), f"{a} {boxes[a]} overlaps {b} {boxes[b]}"
+
+
+def t_the_solo_commentary_hud_hides_the_endurance_slots():
+    hidden = " ".join(sel for sel, body in re.findall(r"([^{}]+)\{([^}]*)\}", _solo("hud.css"))
+                      if re.search(r"display:\s*none", body))
+    for selector in ("#stint", "#streamer", "#round-flag", "#round-country", '[id^="team"]'):
+        assert selector in hidden, f"{selector} is hidden in the solo HUD: {hidden!r}"
+
+
 if __name__ == "__main__":
     for n, fn in sorted(globals().items()):
         if n.startswith("t_") and callable(fn):
