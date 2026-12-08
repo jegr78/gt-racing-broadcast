@@ -3810,6 +3810,24 @@ def t_the_full_scenarios_red_flag_is_a_lobby_crash_restarted_in_a_new_lobby():
         "no car drives to the box of the crashed lobby and none waits in a box on lap 0"
 
 
+def t_a_scene_key_is_found_by_its_label_and_not_by_its_bus_tag():
+    import re
+    with open(os.path.join(ROOT, "src", "director", "director-panel.html"), encoding="utf-8") as fh:
+        panel = fh.read()
+    crew = set(re.findall(r'\{label:"([^"]+)",\s*scene:', panel))
+    solo = set(re.findall(r'soloMacro\("([^"]+)"', panel))
+    assert {"STINT", "FEED A ON AIR"} <= crew and "PROGRAM" in solo, (sorted(crew), sorted(solo))
+    selector = roles.selectors.DIRECTOR["scene"]
+    found = re.search(r'text-matches\("(.*)"\)', selector)
+    assert found, f"the scene key is matched on its whole text, not a substring that the bus tag also holds: {selector}"
+    for labels in (crew, solo):
+        keys = ["program" + label for label in labels]
+        for label in labels:
+            pattern = re.compile(found.group(1).format(scene=label), re.IGNORECASE)
+            hits = [k for k in keys if pattern.search(k)]
+            assert hits == ["program" + label], f"scene {label!r} matches {hits}"
+
+
 if __name__ == "__main__":
     for name, fn in sorted(globals().items()):
         if name.startswith("t_") and callable(fn):
