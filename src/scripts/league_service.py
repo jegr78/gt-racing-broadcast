@@ -34,6 +34,8 @@ MAX_BODY = 256 * 1024
 SOCKET_TIMEOUT_S = 5.0
 READ_DEADLINE_S = 10.0          # one whole request, so a dripping answer cannot hold a call
 READ_CHUNK = 16384
+MAX_GRAPHIC = 4 * 1024 * 1024
+PNG_MAGIC = b"\x89PNG\r\n\x1a\n"
 TICK_S = 2.0
 BACKOFF_MIN_S = 2.0
 BACKOFF_MAX_S = 30.0
@@ -266,6 +268,41 @@ def event_overlays(doc, service_url):
     return out
 
 
+GRAPHIC_NAMES = ("Overlay", "Lineups", "Race Info", "Lobby Settings", "Matchups", "Schedule",
+                 "Power Rankings", "Standings", "Race Results")
+_GRAPHIC_KEYS = {name.casefold(): name for name in GRAPHIC_NAMES}
+
+
+def graphic_name(name):
+    """The canonical spelling of a league graphic name, ignoring case and surrounding spaces, or None."""
+    return _GRAPHIC_KEYS.get(name.strip().casefold()) if isinstance(name, str) else None
+
+
+def event_graphics(doc, service_url):
+    """{race: {name: url}} of the graphics an EventInfo's races list on the service's own origin.
+    A race without a `graphics` list that names an `overlay_url` gets it as its Overlay."""
+    out = {}
+    for item in doc.get("races") if isinstance(doc, dict) and isinstance(doc.get("races"), list) else ():
+        if not isinstance(item, dict):
+            continue
+        race = item.get("race")
+        if not (isinstance(race, str) and RACE_RE.fullmatch(race)) or race in out:
+            continue
+        found = {}
+        for entry in item.get("graphics") if isinstance(item.get("graphics"), list) else ():
+            if not isinstance(entry, dict):
+                continue
+            name, url = graphic_name(entry.get("name")), same_origin(entry.get("url"), service_url)
+            if name and url and name not in found:
+                found[name] = url
+        overlay = same_origin(item.get("overlay_url"), service_url)
+        if overlay and "Overlay" not in found:
+            found["Overlay"] = overlay
+        if found:
+            out[race] = found
+    return out
+
+
 def parse_widget_values(doc, forms=None):
     """WidgetValues as {id: value}, or None when it does not parse. `forms` ({id: form})
     keeps only the widgets the event listed, each cut to its form."""
@@ -389,7 +426,8 @@ def call(cfg, method, path, query=None, body=None, opener=None, timeout=SOCKET_T
 
 
 def fetch_event(cfg, ref, **kw):
-    """GET /v1/event?ref=: the parsed EventInfo with `overlays` ({race: url}). Raises ServiceError."""
+    """GET /v1/event?ref=: the parsed EventInfo with `overlays` ({race: url}) and `graphics`
+    ({race: {name: url}}). Raises ServiceError."""
     problem = ref_problem(ref)
     if problem:
         raise ServiceError(problem)
@@ -397,7 +435,7 @@ def fetch_event(cfg, ref, **kw):
     event = parse_event(doc)
     if event is None:
         raise ServiceError("the league service's event does not match the contract (v1, at least one race)")
-    return dict(event, overlays=event_overlays(doc, cfg.url))
+    return dict(event, overlays=event_overlays(doc, cfg.url), graphics=event_graphics(doc, cfg.url))
 
 
 def post_live(cfg, body, forms=None, **kw):
@@ -649,7 +687,8 @@ def file_lock(path):
 def _stored(doc):
     """A league-event.json document checked again, or None. `finished` says the current
     race has finished and waits for the next one to start counting, `done` that the
-    event's last race lay behind it then."""
+    event's last race lay behind it then, `held` that a further finish on the current race
+    waits for the Director to say which race it is."""
     if not isinstance(doc, dict) or ref_problem(doc.get("ref")):
         return None
     event = parse_event(dict(doc, v=V))
@@ -660,12 +699,13 @@ def _stored(doc):
     return dict(event, ref=doc["ref"], current=doc["current"],
                 loaded_at=loaded if isinstance(loaded, str) and len(loaded) <= 40 else "",
                 finished=doc.get("finished") is True, done=doc.get("done") is True,
+                held=doc.get("held") is True,
                 finished_at=at if isinstance(at, (int, float)) and not isinstance(at, bool) else None)
 
 
 def read(path):
     """The loaded event {ref, title, races, widgets, current, loaded_at, finished, done,
-    finished_at}, or None."""
+    held, finished_at}, or None."""
     try:
         with open(path, encoding="utf-8") as fh:
             return _stored(json.load(fh))
@@ -687,6 +727,40 @@ def _write(path, doc):
     return _stored(doc)
 
 
+GRAPHICS_FILENAME = "league-graphics.json"
+
+
+def graphics_path_in(runtime_dir):
+    return os.path.join(runtime_dir, GRAPHICS_FILENAME)
+
+
+def store_graphics(path, ref, graphics):
+    """Write the loaded event's graphics {race: {name: url}} for the Director's leg switch."""
+    folder = os.path.dirname(os.path.abspath(path))
+    os.makedirs(folder, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(dir=folder, prefix=".league-graphics-", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            json.dump({"ref": ref, "races": graphics}, fh, indent=1)
+        atomic_replace.replace(tmp, path)
+    finally:
+        if os.path.exists(tmp):
+            os.remove(tmp)
+
+
+def read_graphics(path, ref):
+    """{name: url} per race of the event `ref`, or {} when the file names another event."""
+    try:
+        with open(path, encoding="utf-8") as fh:
+            doc = json.load(fh)
+    except (OSError, ValueError, RecursionError):
+        return {}
+    if not isinstance(doc, dict) or doc.get("ref") != ref or not isinstance(doc.get("races"), dict):
+        return {}
+    return {race: {name: url for name, url in names.items() if graphic_name(name) == name and isinstance(url, str)}
+            for race, names in doc["races"].items() if isinstance(race, str) and isinstance(names, dict)}
+
+
 def store(path, ref, event, now=None):
     """Write the loaded event. The current race and its finished and done marks stay
     when the reloaded event still lists it, else it is the first race. Returns what was
@@ -699,12 +773,12 @@ def store(path, ref, event, now=None):
         doc = dict(event, ref=ref, current=old["current"] if keep else races[0],
                    loaded_at=stamp.strftime("%Y-%m-%dT%H:%M:%SZ"))
         if keep:
-            doc.update({k: old[k] for k in ("finished", "done", "finished_at")})
+            doc.update({k: old[k] for k in ("finished", "done", "held", "finished_at")})
         return _write(path, doc)
 
 
 def update(path, **fields):
-    """Change the loaded event's `current`, `finished`, `done` or `finished_at`; the
+    """Change the loaded event's `current`, `finished`, `done`, `held` or `finished_at`; the
     stored event, or None without one. ValueError for a race the event does not list."""
     with file_lock(path):
         old = read(path)
@@ -738,3 +812,49 @@ def clear(path):
         atomic_replace.retry_windows_file_operation(lambda: os.remove(path))
     except FileNotFoundError:
         pass  # no event loaded
+
+
+class GraphicError(Exception):
+    """A refused or failed graphic fetch, worded for the producer."""
+
+
+def fetch_graphic(cfg, url, dest, opener=None, deadline_s=READ_DEADLINE_S):
+    """Fetch the result graphic at `url` into `dest`: only from the service's own scheme,
+    host and port, no redirect, PNG only, at most MAX_GRAPHIC bytes. Raises GraphicError."""
+    if same_origin(url, cfg.url) is None:
+        raise GraphicError("the graphic is not on the league service's own host and port")
+    opener = opener or http_util.open_url
+    deadline = time.monotonic() + deadline_s
+    raw = bytearray()
+    try:
+        with opener(url, headers={"Authorization": f"Bearer {cfg.key}", "Accept": "image/png"},
+                    timeout=min(SOCKET_TIMEOUT_S, deadline_s), allow_redirects=False) as r:
+            ctype = (r.headers.get("Content-Type") or "").split(";")[0].strip().lower()
+            while len(raw) <= MAX_GRAPHIC:
+                if time.monotonic() > deadline:
+                    raise GraphicError("the graphic took too long")
+                chunk = r.read1(READ_CHUNK) if hasattr(r, "read1") else \
+                    r.read(READ_CHUNK)
+                if not chunk:
+                    break
+                raw += chunk
+    except http_util.HTTPError as e:
+        e.close()
+        raise GraphicError(f"the graphic answered HTTP {e.code}") from None
+    except (http_util.URLError, OSError, ValueError, http.client.HTTPException) as e:
+        raise GraphicError(f"cannot fetch the graphic: {type(e).__name__}") from None
+    if len(raw) > MAX_GRAPHIC:
+        raise GraphicError(f"the graphic is larger than {MAX_GRAPHIC // (1024 * 1024)} MB")
+    if ctype != "image/png" or not raw.startswith(PNG_MAGIC):
+        raise GraphicError("the graphic is not a PNG")
+    folder = os.path.dirname(os.path.abspath(dest))
+    os.makedirs(folder, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(dir=folder, prefix=".graphic-", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "wb") as fh:
+            fh.write(raw)
+        atomic_replace.replace(tmp, dest)
+    finally:
+        if os.path.exists(tmp):
+            os.remove(tmp)
+    return dest

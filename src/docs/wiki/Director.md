@@ -433,10 +433,12 @@ it only signals the last lap, the last GT7 lobby decides when the race ends.
 With a league event loaded from the league service, the **Race** area shows a **League
 service** card under the race desk. The relay sends the race's result when it finishes;
 the card shows what the service answered and **SEND AGAIN** sends it once more after a
-correction (it replaces the draft). The select is the current race: the next race
-becomes current when a new race starts counting after the finish. Picking a race by hand
-names the next race to send. After the event's last listed race the card says that no further
-result is sent. When the service returns a result graphic, the card shows it;
+correction (it replaces the draft). The select is the current race, and only you change
+it: picking a race puts that race's league graphics in their slots and names the next race
+to send. When the lobby finishes again on a race that already has a result, nothing is sent
+until you choose: **SEND AGAIN FOR** the current race replaces its draft, **SEND AS** the
+next race sends the finish there and makes it current, **DISCARD** sends nothing. The race
+select waits for that choice. When the service returns a result graphic, the card shows it;
 **USE AS RACE RESULTS** copies it over the Race Results graphic and the **RACE RESULTS**
 key then puts it on air. The graphic never goes on air by itself.
 

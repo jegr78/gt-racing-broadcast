@@ -6,15 +6,14 @@ with roster team and number, each car's best counted lap, the confirmed fastest 
 the steward events of the audit log and the recording, keeps it in the race recording
 and sends it on its own thread with retries. Nothing waits for the answer.
 
-The loaded event (league-event.json) names the reference and the current race. The
-current race moves on when a new race starts counting after a finished one; after the
-last listed race no result is sent. Each send's answer lands in
+The loaded event (league-event.json) names the reference and the current race. Only the
+Director moves the current race; a further finish on a race that already has a result
+waits for the Director to send it again or as another race. Each send's answer lands in
 runtime/<profile>/league-results.json, a returned graphic (same scheme, host and port as
 the service, PNG only, up to 4 MiB) in runtime/<profile>/league-graphics/. Stdlib only.
 """
 import datetime
 import hashlib
-import http.client
 import json
 import logging
 import os
@@ -25,14 +24,12 @@ import threading
 import time
 
 import atomic_replace
-import http_util
+import league_graphics
 import league_service
 
 RESULTS = "league-results.json"
 GRAPHICS = "league-graphics"
 GRAPHIC_TARGET = "Race Results"        # the OBS source and Sheet graphic a take replaces
-MAX_GRAPHIC = 4 * 1024 * 1024
-PNG_MAGIC = b"\x89PNG\r\n\x1a\n"
 MAX_DETAIL = 200
 MAX_STATUSES = 64
 RETRY_MIN_S = 2.0
@@ -235,57 +232,11 @@ def graphic_name(ref, race):
     return f"{slug}-{hashlib.sha256(ref.encode('utf-8')).hexdigest()[:8]}-{race}.png"
 
 
-class GraphicError(Exception):
-    """A refused or failed graphic fetch, worded for the producer."""
-
-
-def fetch_graphic(cfg, url, dest, opener=None, deadline_s=league_service.READ_DEADLINE_S):
-    """Fetch the result graphic at `url` into `dest`: only from the service's own scheme,
-    host and port, no redirect, PNG only, at most MAX_GRAPHIC bytes. Raises GraphicError."""
-    if league_service.same_origin(url, cfg.url) is None:
-        raise GraphicError("the graphic is not on the league service's own host and port")
-    opener = opener or http_util.open_url
-    deadline = time.monotonic() + deadline_s
-    raw = bytearray()
-    try:
-        with opener(url, headers={"Authorization": f"Bearer {cfg.key}", "Accept": "image/png"},
-                    timeout=min(league_service.SOCKET_TIMEOUT_S, deadline_s), allow_redirects=False) as r:
-            ctype = (r.headers.get("Content-Type") or "").split(";")[0].strip().lower()
-            while len(raw) <= MAX_GRAPHIC:
-                if time.monotonic() > deadline:
-                    raise GraphicError("the graphic took too long")
-                chunk = r.read1(league_service.READ_CHUNK) if hasattr(r, "read1") else \
-                    r.read(league_service.READ_CHUNK)
-                if not chunk:
-                    break
-                raw += chunk
-    except http_util.HTTPError as e:
-        e.close()
-        raise GraphicError(f"the graphic answered HTTP {e.code}") from None
-    except (http_util.URLError, OSError, ValueError, http.client.HTTPException) as e:
-        raise GraphicError(f"cannot fetch the graphic: {type(e).__name__}") from None
-    if len(raw) > MAX_GRAPHIC:
-        raise GraphicError(f"the graphic is larger than {MAX_GRAPHIC // (1024 * 1024)} MB")
-    if ctype != "image/png" or not raw.startswith(PNG_MAGIC):
-        raise GraphicError("the graphic is not a PNG")
-    folder = os.path.dirname(os.path.abspath(dest))
-    os.makedirs(folder, exist_ok=True)
-    fd, tmp = tempfile.mkstemp(dir=folder, prefix=".graphic-", suffix=".tmp")
-    try:
-        with os.fdopen(fd, "wb") as fh:
-            fh.write(raw)
-        atomic_replace.replace(tmp, dest)
-    finally:
-        if os.path.exists(tmp):
-            os.remove(tmp)
-    return dest
-
-
-def install_graphic(staged, graphics_dir):
-    """Copy a staged result graphic over the Race Results graphic; its path."""
+def install_graphic(staged, graphics_dir, slot=GRAPHIC_TARGET):
+    """Copy a staged result graphic over the graphic `slot` (a file stem); its path."""
     if not os.path.isfile(staged):
         raise FileNotFoundError(staged)
-    dest = os.path.join(graphics_dir, GRAPHIC_TARGET + ".png")
+    dest = os.path.join(graphics_dir, slot + ".png")
     os.makedirs(graphics_dir, exist_ok=True)
     # A plain new file gets the user's umask, like the Sheet download it replaces.
     tmp = os.path.join(graphics_dir, f".race-results-{os.getpid()}-{threading.get_ident()}.tmp")
@@ -340,9 +291,9 @@ def _file_answer(cfg, ref, race, answer, runtime_dir, fetch, **fields):
     if url and (url != source or not old.get("graphic")):
         try:
             dest = os.path.join(runtime_dir, GRAPHICS, graphic_name(ref, race))
-            (fetch or fetch_graphic)(cfg, url, dest)
+            (fetch or league_service.fetch_graphic)(cfg, url, dest)
             graphic, source = os.path.basename(dest), url
-        except (GraphicError, ValueError) as e:
+        except (league_service.GraphicError, ValueError) as e:
             problem = str(e)
     if graphic is None and not problem:
         graphic = old.get("graphic")
@@ -387,48 +338,36 @@ class Exporter:
     # The tick ---------------------------------------------------------------------
 
     def observe(self, state):
-        """Act on the race state of one tick: a finish exports, a race that starts
-        counting after a finish moves the event to its next race. The first state seen
-        is the baseline, so a relay restart never sends again."""
+        """Act on the race state of one tick: a finish exports. Only the Director moves the
+        event to another race. The first state seen is the baseline, so a relay restart
+        never sends again."""
         if state is None or not self._armed:
             return
         last = self._last
         if state in COUNTING and last not in COUNTING and last is not None:
             self._source.mark_race_start()
-            self._advance()
-        elif state in COUNTING and last is None:
-            self._advance()
         elif state == "finished" and last not in (None, "finished"):
             self._finished()
         self._last = state      # only after the action, so a failed one runs again next tick
 
-    def _advance(self):
-        ev = league_service.read(self._event_path)
-        if ev is None or not ev["finished"]:
-            return
-        races = [r["race"] for r in ev["races"]]
-        i = races.index(ev["current"])
-        if i + 1 < len(races):
-            league_service.update(self._event_path, current=races[i + 1], finished=False, finished_at=None)
-            self._log.info("league result: the next race is %s", races[i + 1])
-        else:
-            league_service.update(self._event_path, finished=False, done=True)
-            self._log.info("league result: the event's last race is over, no further result is sent")
-
     def _finished(self):
         now = self._wall()
         ev = league_service.read(self._event_path)
-        target = ev is not None and not ev["done"]
-        ref, race = (ev["ref"], ev["current"]) if target else (None, None)
-        doc, stored = build(self._source.result_source(), ref, race, now, now)
+        held = ev is not None and ev["finished"]
+        ref, race = (ev["ref"], ev["current"]) if ev is not None else (None, None)
+        # Until the Director decides, a held finish belongs to no race of the event.
+        doc, stored = build(self._source.result_source(), ref, None if held else race, now, now)
         if not self._source.store_result(stored):
             self._log.warning("league result: the race recording could not keep the result")
-        if not target:
-            if ev is not None:
-                self._log.info("league result: past the event's last race, nothing is sent")
+        if ev is None:
+            return
+        if held:
+            league_service.update(self._event_path, held=True, finished_at=now)
+            self._log.info("league result: %s already has a result, the new finish waits for the Director",
+                           race)
             return
         self._queue(doc)
-        league_service.update(self._event_path, finished=True, finished_at=now)
+        league_service.update(self._event_path, finished=True, held=False, finished_at=now)
 
     # Operator actions -------------------------------------------------------------
 
@@ -446,6 +385,7 @@ class Exporter:
             at = ev["finished_at"] if ev["finished_at"] is not None else self._wall()
             doc, stored = build(self._source.result_source(), ev["ref"], race, at, self._wall())
             self._source.store_result(stored)
+            league_service.update(self._event_path, held=False)
         else:
             kept = [r for r in self._source.recording_results() if (r.get("ref"), r.get("race")) == (ev["ref"], race)]
             if not kept:
@@ -455,17 +395,66 @@ class Exporter:
         self._queue(doc)
         return {"ok": True, "ref": ev["ref"], "race": race, "rebuilt": live}
 
+    def assign_finished(self, race):
+        """Send the live finished race as the result of `race` and make it current: the
+        Director's answer to a finish on a race that already had a result."""
+        ev = league_service.read(self._event_path)
+        if ev is None:
+            return {"ok": False, "error": "no league event loaded"}
+        if race not in [r["race"] for r in ev["races"]]:
+            return {"ok": False, "error": f"the event does not list race {race}"}
+        if not ev["held"]:
+            return {"ok": False, "error": "no held finish to send"}
+        if race == ev["current"]:
+            return {"ok": False, "error": f"{race} is the race that already has a result"}
+        if self._source.race_state() != "finished":
+            return {"ok": False, "error": "no finished race to send"}
+        at = ev["finished_at"] if ev["finished_at"] is not None else self._wall()
+        doc, stored = build(self._source.result_source(), ev["ref"], race, at, self._wall())
+        self._source.store_result(stored)
+        league_service.update(self._event_path, current=race, finished=True, held=False, done=False,
+                              finished_at=at)
+        self._queue(doc)
+        return {"ok": True, "ref": ev["ref"], "race": race}
+
+    def discard_held(self):
+        """Drop a held finish: the current race keeps its result and nothing is sent."""
+        ev = league_service.read(self._event_path)
+        if ev is None or not ev["held"]:
+            return {"ok": False, "error": "no held finish to discard"}
+        league_service.update(self._event_path, held=False)
+        return {"ok": True}
+
     def set_race(self, race):
-        """The Director sets the current race; it counts as not finished yet."""
+        """The Director sets the current race; it counts as not finished yet. Refused while a
+        finish is held, which the Director sends or discards first."""
+        ev = league_service.read(self._event_path)
+        if ev is not None and ev["held"]:
+            return {"ok": False, "error": "a finish waits for your choice: SEND AGAIN, SEND AS or DISCARD first"}
         try:
             ev = league_service.update(self._event_path, current=race, finished=False, done=False,
-                                       finished_at=None)
+                                       held=False, finished_at=None)
         except ValueError as e:
             return {"ok": False, "error": str(e)}
         if ev is None:
             return {"ok": False, "error": "no league event loaded"}
         self._end_follow_ups()
         return {"ok": True, "current": ev["current"]}
+
+    def install_leg_graphics(self, graphics_dir, expected, reload_obs):
+        """Put the current race's league graphics in their slots, as the event load does.
+        {installed, warnings, obs}."""
+        ev = league_service.read(self._event_path)
+        if ev is None:
+            return {"installed": {}, "warnings": [], "obs": True}
+        graphics = league_service.read_graphics(league_service.graphics_path_in(self._dir), ev["ref"])
+        current = graphics.get(ev["current"], {})
+        cfg, problem = self._settings_fn()
+        if cfg is None and current:
+            return {"installed": {}, "warnings": [f"league graphics not loaded: {problem or 'no league service'}"],
+                    "obs": True}
+        return league_graphics.install(cfg, ev["ref"], ev["current"], current, graphics_dir, expected,
+                                       fetch=self._fetch or league_service.fetch_graphic, reload_obs=reload_obs)
 
     def status(self):
         """The panel's view: the event, where it stands, the result statuses and the
@@ -476,7 +465,7 @@ class Exporter:
                "queued": [], "note": "", "watching": self._armed and self._last is not None}
         if ev is None:
             return out
-        out["event"] = {k: ev[k] for k in ("ref", "title", "races", "current", "finished", "done")}
+        out["event"] = {k: ev[k] for k in ("ref", "title", "races", "current", "finished", "done", "held")}
         out["results"] = [i for i in read_statuses(results_path(self._dir)) if i.get("ref") == ev["ref"]]
         with self._lock:
             unsaved = {race: a for (ref, race), a in self._unsaved.items() if ref == ev["ref"]}
@@ -484,9 +473,6 @@ class Exporter:
         with self._lock:
             out["queued"] = [{"race": race, "tries": job["tries"]} for (ref, race), job in self._jobs.items()
                              if ref == ev["ref"]]
-        if ev["done"]:
-            out["note"] = (f"The event's {len(ev['races'])} listed races are over: "
-                           "a further race sends no result.")
         return out
 
     def staged_graphic(self, race):

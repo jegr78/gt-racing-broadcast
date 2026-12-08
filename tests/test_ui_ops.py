@@ -670,6 +670,23 @@ def t_assets_files_data_lists(tmp):
     assert [f["name"] for f in d["media"]] == ["intro.mp4"]
 
 
+def t_assets_files_data_marks_the_loaded_events_league_graphics(tmp):
+    import league_graphics, league_service
+    g = os.path.join(tmp, "graphics-ctc")
+    os.makedirs(g)
+    for f in ("Overlay.png", "Starting Grid.png", "Standings.png"):
+        open(os.path.join(g, f), "w").close()
+    league_service.store(league_service.path_in(tmp), "match-1",
+                         league_service.parse_event({"v": 1, "races": [{"race": "leg-1"}], "widgets": []}))
+    with open(os.path.join(g, league_graphics.MARK), "w", encoding="utf-8") as fh:
+        json.dump({"Starting Grid": {"ref": "match-1", "race": "leg-1", "name": "Lineups"},
+                   "Standings": {"ref": "match-old", "race": "leg-1", "name": "Standings"}}, fh)
+    d = rc.assets_files_data(roots={"graphics": g, "media": os.path.join(tmp, "m-ctc")}, profile="alpha")
+    source = {f["name"]: f.get("source") for f in d["graphics"]}
+    assert source == {"Overlay.png": None, "Standings.png": None, "Starting Grid.png": "ctc"}, \
+        f"only a slot the loaded event fills is marked: {source}"
+
+
 def t_assets_files_data_media_includes_audio(tmp):
     # The Intermission Music mp3 lands in runtime/<profile>/media/, so the gallery
     # lists audio as well as video and tags each item kind=audio|video, which is

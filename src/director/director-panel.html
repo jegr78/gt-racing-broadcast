@@ -957,12 +957,19 @@
             <button class="k" id="leagueSend" title="Send this race's result to the league service again; it replaces the draft">SEND AGAIN</button></div>
             <div class="hint" id="leagueState"></div>
             <div class="hint" id="leagueNote" hidden></div>
+            <div class="hint" id="leagueSwitch" hidden></div>
+            <div id="leagueHeld" hidden>
+              <div class="hint" id="leagueHeldText"></div>
+              <button class="k" id="leagueHeldAgain" title="Send this finish as the current race's result; it replaces that race's draft">SEND AGAIN</button>
+              <button class="k" id="leagueHeldNext" title="Send this finish as the next race's result and make that race current">SEND AS NEXT</button>
+              <button class="k" id="leagueHeldDiscard" title="Send nothing: the current race keeps its result">DISCARD</button>
+            </div>
             <div id="leagueGfx" hidden>
               <img id="leagueGfxImg" alt="Result graphic from the league service">
               <button class="k" id="leagueTake" title="Copy this graphic over the Race Results graphic; RACE RESULTS then puts it on air">USE AS RACE RESULTS</button>
             </div>
             <div id="leagueWidgets" hidden></div>
-            <div class="hint">The relay sends each race's result when it finishes. The next race becomes current when a new race starts counting after the finish. A graphic from the league service never goes on air by itself. A widget goes on air only when you show it, is placed in the scene and has a value from the last 30 s.</div>
+            <div class="hint">The relay sends each race's result when it finishes. Only you move to the next race; a further finish on a race with a result waits for your choice. A graphic from the league service never goes on air by itself. A widget goes on air only when you show it, is placed in the scene and has a value from the last 30 s.</div>
           </div>
         </section>
       </div>
@@ -2510,6 +2517,18 @@ function renderLeague(d){
     $("#leagueGfxImg").dataset.at = res.updated_at;
   }
   leagueGfxRace = gfx;
+  const ids = ev.races.map(r => r.race);
+  const title = race => (ev.races.find(r => r.race === race) || {}).title || race;
+  const next = ids[ids.indexOf(ev.current) + 1];
+  $("#leagueHeld").hidden = !ev.held;
+  if (ev.held){
+    $("#leagueHeldText").textContent = title(ev.current) + " already has a result. Which race did the lobby just finish?";
+    $("#leagueHeldAgain").textContent = "SEND AGAIN FOR " + title(ev.current).toUpperCase();
+    $("#leagueHeldAgain").dataset.race = ev.current;
+    $("#leagueHeldNext").hidden = !next;
+    $("#leagueHeldNext").dataset.race = next || "";
+    if (next) $("#leagueHeldNext").textContent = "SEND AS " + title(next).toUpperCase();
+  }
 }
 function leagueWidgetState(w){
   if (w.reason) return {text: (w.shown ? "Shown, but hidden: " : "Hidden · ") + w.reason, cls: "warn"};
@@ -2565,9 +2584,23 @@ async function leaguePost(path, body, what){
     if (!d.ok){ log(what + ": " + (d.error || "refused"), "err"); toast(what + ": " + (d.error || "refused")); return; }
     log(what + " ok");
     leaguePoll();
+    return d;
   }catch(err){ log(what + " failed (relay reachable?): " + err, "err"); toast(what + " failed: relay unreachable"); }
 }
-$("#leagueRace").addEventListener("change", e => leaguePost("/league/race", {race: e.target.value}, "League race → " + e.target.value));
+$("#leagueRace").addEventListener("change", async e => {
+  const d = await leaguePost("/league/race", {race: e.target.value}, "League race → " + e.target.value);
+  const box = $("#leagueSwitch");
+  if (!d){ box.hidden = true; return; }
+  const placed = Object.entries(d.installed || {}).map(([name, slot]) => name + " → " + slot);
+  const lines = (placed.length ? ["League graphics: " + placed.join(", ")] : []).concat(d.warnings || []);
+  box.textContent = lines.join("\n");
+  box.style.whiteSpace = "pre-line";
+  box.hidden = !lines.length;
+  (d.warnings || []).forEach(w => log(w, "err"));
+});
+$("#leagueHeldAgain").addEventListener("click", () => leaguePost("/league/result/send", {race: $("#leagueHeldAgain").dataset.race}, "League result sent again"));
+$("#leagueHeldDiscard").addEventListener("click", () => leaguePost("/league/result/discard", {}, "Held finish discarded"));
+$("#leagueHeldNext").addEventListener("click", e => leaguePost("/league/result/assign", {race: e.target.dataset.race}, "League result sent as " + e.target.dataset.race));
 $("#leagueSend").addEventListener("click", () => leaguePost("/league/result/send", {race: $("#leagueRace").value}, "League result sent again"));
 $("#leagueTake").addEventListener("click", () => leaguePost("/league/graphic/take", {race: leagueGfxRace}, "League graphic is the Race Results graphic"));
 

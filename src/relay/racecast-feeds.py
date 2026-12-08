@@ -75,6 +75,7 @@ from urllib.request import Request, urlopen
 # bundled tree (frozen). A missing client just disables reflection; it must
 # never break the relay.
 _REL_HERE = os.path.dirname(os.path.abspath(__file__))
+
 for _cand in (os.path.join(_REL_HERE, "..", "scripts"),
               os.path.join(getattr(sys, "_MEIPASS", _REL_HERE), "src", "scripts")):
     if os.path.isdir(_cand) and _cand not in sys.path:
@@ -209,6 +210,7 @@ import timing_link      # the event's public live timing link (#1128)
 import timing_feed      # its shared body and upload budget
 import timing_host      # optional external fan-out of the public timing (#1161)
 import timing_publish
+import league_graphics
 import league_result
 import league_service
 import league_widgets
@@ -217,6 +219,19 @@ import driver_race      # race distance, gaps and finish from driver telemetry (
 import live_timing      # the on-air live timing table's data (#1416)
 import brand_logos      # the timing pages' brand logos
 from services import external_tool_env  # de-PyInstaller the env for spawned external tools
+
+
+def _league_expected_graphics():
+    """The '<name>.png' graphics the bundled OBS collection references, or [] without one."""
+    tpl = placeholders.find_obs_template(os.path.join(os.path.dirname(_REL_HERE), "obs"))
+    if not tpl:
+        return []
+    try:
+        with open(tpl, encoding="utf-8") as fh:
+            return placeholders.expected_graphics_from_template(fh.read())
+    except OSError:
+        return []
+
 
 # Module-level relay logger. main() attaches the file/console handlers via
 # logsetup.configure_logging("racecast.relay", …); logging.getLogger returns the
@@ -13298,8 +13313,12 @@ def make_handler(relay, panel_path=None, hud_source=None, hud_path=None, assets_
                 return self._send_file(path, "image/png")
             return self._send({"error": "unknown", "path": self.path}, 404)
 
+        def _league_reload(self, source, path):
+            return relay._obs.set_input_file(source, path) if relay._obs is not None \
+                else (False, "OBS control unavailable")
+
         def _league_post(self, sub, body):
-            """Director actions: set the current race, send a result again, take a graphic."""
+            """Director actions: set the current race, send a result again or as another race, discard a held finish, take a graphic."""
             if league_exporter is None:
                 return self._send({"ok": False, "error": "league result export unavailable"}, 404)
             race = body.get("race")
@@ -13307,19 +13326,31 @@ def make_handler(relay, panel_path=None, hud_source=None, hud_path=None, assets_
                 return self._send({"ok": False, "error": "race must be text"}, 400)
             if sub == ["race"]:
                 out = league_exporter.set_race(race)
+                if out.get("ok") and graphics_dir:
+                    out.update(league_exporter.install_leg_graphics(
+                        graphics_dir, getattr(relay, "league_expected_graphics", _league_expected_graphics)(),
+                        self._league_reload))
             elif sub == ["result", "send"]:
                 out = league_exporter.resend(race or None)
+            elif sub == ["result", "assign"]:
+                out = league_exporter.assign_finished(race)
+            elif sub == ["result", "discard"]:
+                out = league_exporter.discard_held()
             elif sub == ["graphic", "take"]:
                 staged = league_exporter.staged_graphic(race)
                 if staged is None:
                     return self._send({"ok": False, "error": "no graphic for that race"}, 404)
                 if not graphics_dir:
                     return self._send({"ok": False, "error": "no graphics folder"}, 503)
-                dest = league_result.install_graphic(staged, graphics_dir)
-                ok, note = (relay._obs.set_input_file(league_result.GRAPHIC_TARGET, dest)
-                            if relay._obs is not None else (False, "OBS control unavailable"))
+                slot = league_graphics.slot_for(league_result.GRAPHIC_TARGET, graphics_dir, getattr(
+                    relay, "league_expected_graphics", _league_expected_graphics)())
+                if slot is None:
+                    return self._send({"ok": False, "error": "no Sheet row is named or aliased "
+                                       + league_result.GRAPHIC_TARGET}, 409)
+                dest = league_result.install_graphic(staged, graphics_dir, slot)
+                ok, note = self._league_reload(slot, dest)
                 LOG.info("league result graphic of %s is the %s graphic now",
-                         race.replace("\r", "").replace("\n", ""), league_result.GRAPHIC_TARGET)
+                         race.replace("\r", "").replace("\n", ""), slot)
                 out = {"ok": True, "obs": bool(ok), "note": "" if ok else str(note or "")}
             else:
                 return self._send({"ok": False, "error": "unknown", "path": self.path}, 404)

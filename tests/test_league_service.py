@@ -206,6 +206,36 @@ def t_event_overlays_keeps_each_listed_races_overlay_on_the_services_own_origin(
     assert ls.parse_event(doc)["races"][0] == {"race": "leg-1", "title": ""}, "the stored event keeps its shape"
 
 
+def t_event_graphics_keeps_known_names_on_the_service():
+    url = "http://league.example:8080/racecast"
+    base = "http://league.example:8080/racecast/v1/graphics/leg-1/"
+    doc = _event(races=[{"race": "leg-1", "graphics": [
+        {"name": "lineups", "url": base + "lineups.png"},
+        {"name": "Matchups", "url": "https://evil.example/racecast/v1/graphics/leg-1/matchups.png"},
+        {"name": "Bracket", "url": base + "bracket.png"},
+        {"name": "Lineups", "url": base + "second.png"},
+        {"name": " Race Info ", "url": base + "race-info.png"},
+        "junk", {"name": 5, "url": base + "x.png"}]},
+        {"race": "bad race", "graphics": [{"name": "Lineups", "url": base + "lineups.png"}]}])
+    assert ls.event_graphics(doc, url) == {"leg-1": {"Lineups": base + "lineups.png", "Race Info": base + "race-info.png"}}, \
+        "a foreign host, an unknown name, a second entry per name and a race off the contract are dropped; names take the canonical spelling"
+    assert ls.event_graphics({"races": "x"}, url) == {}
+    assert ls.GRAPHIC_NAMES == ("Overlay", "Lineups", "Race Info", "Lobby Settings", "Matchups", "Schedule",
+                                "Power Rankings", "Standings", "Race Results")
+
+
+def t_event_graphics_reads_a_legacy_overlay_url():
+    url = "http://league.example:8080/racecast"
+    overlay = "http://league.example:8080/racecast/v1/overlay/leg-1.png"
+    doc = _event(races=[{"race": "leg-1", "overlay_url": overlay}, {"race": "leg-2"}])
+    assert ls.event_graphics(doc, url) == {"leg-1": {"Overlay": overlay}}, \
+        "a service without a graphics list still delivers its overlay as the Overlay graphic"
+    listed = _event(races=[{"race": "leg-1", "overlay_url": overlay,
+                            "graphics": [{"name": "Overlay", "url": url + "/v1/graphics/leg-1/overlay.png"}]}])
+    assert ls.event_graphics(listed, url) == {"leg-1": {"Overlay": url + "/v1/graphics/leg-1/overlay.png"}}, \
+        "a listed Overlay wins over the legacy field"
+
+
 def t_fetch_event_sends_key_and_user_agent():
     with _sim() as sim:
         try:

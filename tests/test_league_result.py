@@ -190,31 +190,104 @@ def t_a_missing_service_keeps_the_result_queued():
         assert exp.status()["queued"][0]["race"] == "leg-1"
 
 
-def t_two_races_in_one_event_each_get_their_result_and_then_none():
+def t_a_race_starting_after_a_finish_leaves_the_current_leg_alone():
     with tempfile.TemporaryDirectory() as d, league_sim.LeagueSim(key=KEY) as sim:
         exp, src, wall, path = _setup(d, sim)
         _run_race(exp, src, wall)
         exp.step()
-        exp.observe("waiting")
-        assert ls.read(path)["current"] == "leg-1", "a reset alone is no new race"
-        src.entries[0]["laps"] = 12
-        _run_race(exp, src, wall, ("racing", "finished"))
-        assert ls.read(path)["current"] == "leg-2"
-        exp.step()
-        bodies = {c["race"]: c["body"] for c in sim.calls(call="result")}
-        assert set(bodies) == {"leg-1", "leg-2"} and bodies["leg-2"]["entries"][0]["laps"] == 12, bodies
         _run_race(exp, src, wall, ("waiting", "racing"))
         ev = ls.read(path)
-        assert ev["done"] and ev["current"] == "leg-2", ev
-        assert "races are over" in exp.status()["note"]
-        _run_race(exp, src, wall, ("finished",))
-        exp.step()
-        assert len(sim.calls(call="result")) == 2, "after the last listed race no result is sent"
-        assert src.stored[-1]["race"] is None, "the recording still keeps that race's classification"
-        assert exp.set_race("leg-1") == {"ok": True, "current": "leg-1"}
+        assert ev["current"] == "leg-1" and not ev["done"], f"only the Director moves the leg: {ev}"
+        assert exp.set_race("leg-2") == {"ok": True, "current": "leg-2"}
         ev = ls.read(path)
-        assert not ev["done"] and not ev["finished"], "the Director's pick starts that race afresh"
+        assert not ev["finished"] and not ev["held"], "the Director's pick starts that race afresh"
         assert exp.set_race("leg-9")["ok"] is False
+
+
+def _held(d, sim):
+    exp, src, wall, path = _setup(d, sim)
+    _run_race(exp, src, wall)
+    exp.step()
+    src.entries[0]["laps"] = 12
+    _run_race(exp, src, wall, ("waiting", "racing", "finished"))
+    return exp, src, wall, path
+
+
+def t_a_second_finish_on_a_leg_with_a_result_waits_for_the_director():
+    with tempfile.TemporaryDirectory() as d, league_sim.LeagueSim(key=KEY) as sim:
+        exp, src, wall, path = _held(d, sim)
+        exp.step()
+        assert len(sim.calls(call="result")) == 1, "a restarted lobby's finish is not sent over leg 1 by itself"
+        assert ls.read(path)["held"] is True and exp.status()["event"]["held"] is True
+        assert src.stored[-1]["body"]["entries"][0]["laps"] == 12, "the recording keeps the new classification"
+
+
+def t_send_as_the_next_leg_sends_the_live_result_there():
+    with tempfile.TemporaryDirectory() as d, league_sim.LeagueSim(key=KEY) as sim:
+        exp, src, wall, path = _held(d, sim)
+        r = exp.assign_finished("leg-2")
+        assert r == {"ok": True, "ref": REF, "race": "leg-2"}, r
+        exp.step()
+        last = sim.calls(call="result")[-1]["body"]
+        assert (last["race"], last["entries"][0]["laps"]) == ("leg-2", 12), last
+        ev = ls.read(path)
+        assert ev["current"] == "leg-2" and ev["finished"] and not ev["held"], ev
+        assert exp.assign_finished("leg-9")["ok"] is False
+
+
+def t_send_again_for_the_same_leg_replaces_its_draft():
+    with tempfile.TemporaryDirectory() as d, league_sim.LeagueSim(key=KEY) as sim:
+        exp, src, wall, path = _held(d, sim)
+        assert exp.resend()["rebuilt"] is True
+        exp.step()
+        last = sim.calls(call="result")[-1]["body"]
+        assert (last["race"], last["entries"][0]["laps"]) == ("leg-1", 12), last
+        assert ls.read(path)["held"] is False
+
+
+def t_a_held_finish_is_no_result_of_the_current_race_in_the_recording():
+    with tempfile.TemporaryDirectory() as d, league_sim.LeagueSim(key=KEY) as sim:
+        exp, src, wall, path = _held(d, sim)
+        assert src.stored[-1]["race"] is None, "until the Director decides, the held finish belongs to no race"
+        _run_race(exp, src, wall, ("waiting", "racing"))
+        exp.resend("leg-1")
+        exp.step()
+        assert sim.calls(call="result")[-1]["body"]["entries"][0]["laps"] != 12, "SEND AGAIN later sends race 1's own result"
+
+
+def t_send_as_needs_a_held_finish_and_another_race():
+    with tempfile.TemporaryDirectory() as d, league_sim.LeagueSim(key=KEY) as sim:
+        exp, src, wall, path = _setup(d, sim)
+        _run_race(exp, src, wall)
+        assert exp.assign_finished("leg-2") == {"ok": False, "error": "no held finish to send"}
+        _run_race(exp, src, wall, ("waiting", "racing", "finished"))
+        assert exp.assign_finished("leg-1")["error"] == "leg-1 is the race that already has a result"
+
+
+def t_the_director_can_discard_a_held_finish():
+    with tempfile.TemporaryDirectory() as d, league_sim.LeagueSim(key=KEY) as sim:
+        exp, src, wall, path = _held(d, sim)
+        assert exp.discard_held() == {"ok": True}
+        ev = ls.read(path)
+        assert not ev["held"] and ev["finished"] and ev["current"] == "leg-1", ev
+        assert exp.discard_held() == {"ok": False, "error": "no held finish to discard"}
+
+
+def t_a_race_pick_while_a_finish_is_held_is_refused():
+    with tempfile.TemporaryDirectory() as d, league_sim.LeagueSim(key=KEY) as sim:
+        exp, src, wall, path = _held(d, sim)
+        r = exp.set_race("leg-2")
+        assert r["ok"] is False and "SEND AS" in r["error"], r
+        assert ls.read(path)["held"], "the held finish is not lost by the dropdown"
+
+
+def t_a_relay_restart_keeps_a_held_finish_and_sends_nothing():
+    with tempfile.TemporaryDirectory() as d, league_sim.LeagueSim(key=KEY) as sim:
+        exp, src, wall, path = _held(d, sim)
+        again = lr.Exporter(d, lambda: (_cfg(sim), ""), src, wall=wall, clock=wall)
+        again.observe("finished")
+        again.step()
+        assert len(sim.calls(call="result")) == 1 and again.status()["event"]["held"] is True
 
 
 def t_a_resend_rebuilds_the_finished_race_and_replaces_the_draft():
@@ -324,7 +397,7 @@ def t_a_refused_graphic_is_named_and_the_result_still_counts():
     for kind, payload, ctype, words in cases:
         with tempfile.TemporaryDirectory() as d, league_sim.LeagueSim(key=KEY, graphic=True) as sim:
             if kind == "big":
-                sim.graphic_body = lr.PNG_MAGIC + b"\0" * lr.MAX_GRAPHIC
+                sim.graphic_body = ls.PNG_MAGIC + b"\0" * ls.MAX_GRAPHIC
             else:
                 sim.graphic_body = payload
             orig = sim.route
@@ -353,8 +426,8 @@ def t_a_graphic_on_another_port_is_never_fetched():
         assert st["state"] == "sent" and st["graphic"] is None, st
         assert not other.calls(call="graphic"), "the other port's service never hears from the relay"
         try:
-            lr.fetch_graphic(_cfg(sim), other.url + "/v1/graphic/leg-1.png", os.path.join(d, "x.png"))
-        except lr.GraphicError as e:
+            ls.fetch_graphic(_cfg(sim), other.url + "/v1/graphic/leg-1.png", os.path.join(d, "x.png"))
+        except ls.GraphicError as e:
             assert "own host and port" in str(e)
         else:
             raise AssertionError("fetch_graphic itself refuses another origin")
@@ -364,7 +437,7 @@ class _PngAnswer:
     headers = {"Content-Type": "image/png"}
 
     def __init__(self):
-        self._body = [lr.PNG_MAGIC + b"x"]
+        self._body = [ls.PNG_MAGIC + b"x"]
 
     def __enter__(self):
         return self
@@ -387,15 +460,15 @@ def t_an_http_service_gets_its_graphic_over_http_only():
 
     with tempfile.TemporaryDirectory() as d:
         dest = os.path.join(d, "g.png")
-        assert lr.fetch_graphic(cfg, "http://league.example:8080/g/1.png", dest, opener=opener) == dest
+        assert ls.fetch_graphic(cfg, "http://league.example:8080/g/1.png", dest, opener=opener) == dest
         assert [u for u, _ in asked] == ["http://league.example:8080/g/1.png"], asked
         assert asked[0][1]["allow_redirects"] is False, "no redirect is followed over http either"
         for other in ("https://league.example:8080/g/1.png", "http://league.example/g/1.png",
                       "http://evil.example:8080/g/1.png"):
             try:
-                lr.fetch_graphic(cfg, other, dest, opener=opener)
+                ls.fetch_graphic(cfg, other, dest, opener=opener)
                 refused = False
-            except lr.GraphicError:
+            except ls.GraphicError:
                 refused = True
             assert refused, f"{other} is not the http service's own scheme, host and port"
         assert len(asked) == 1, "a refused graphic URL never reaches the network"
@@ -528,6 +601,7 @@ def t_an_earlier_races_steward_events_stay_out_after_a_track_change_and_a_restar
             wall.t = t
             src.state = state
             exp.observe(state)
+        assert exp.assign_finished("leg-2")["ok"], "the Director sends the second finish as leg 2"
         exp.step()
         bodies = {c["race"]: c["body"] for c in sim.calls(call="result")}
         assert [e["kind"] for e in bodies["leg-1"]["events"]] == ["red_flag"], bodies["leg-1"]["events"]

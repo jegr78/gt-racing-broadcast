@@ -97,17 +97,38 @@ def t_unlinked_targets_scoped_to_only():
     assert m.unlinked_graphic_targets(expected, linked, {"Standings"}) == ["Standings.png"]
 
 
-def t_a_downloaded_overlay_ends_the_league_overlay_mark():
+def _marked(d, slot, ref):
+    import league_graphics
+    with open(os.path.join(d, league_graphics.MARK), "w", encoding="utf-8") as fh:
+        fh.write('{"%s": {"ref": "%s", "race": "leg-1", "name": "Lineups"}}' % (slot, ref))
+
+
+def t_a_download_leaves_a_slot_ctc_fills_for_the_loaded_event():
     import tempfile
+    import league_service as ls
+    with tempfile.TemporaryDirectory() as runtime:
+        d = os.path.join(runtime, "graphics")
+        os.makedirs(d)
+        assert m.loaded_event_ref(d) is None and m.league_owned(d, None) == set(), "no event loaded owns nothing"
+        ls.store(ls.path_in(runtime), "match-1", ls.parse_event({"v": 1, "races": [{"race": "leg-1"}], "widgets": []}))
+        _marked(d, "Starting Grid", "match-1")
+        assert m.loaded_event_ref(d) == "match-1", "the loaded event lies beside the graphics folder"
+        assert m.league_owned(d, "match-1") == {"Starting Grid.png"}
+        assert m.league_owned(d, "match-2") == set(), "another event's mark owns nothing"
+        expected = ["Overlay.png", "Starting Grid.png", "Standings.png"]
+        assert m.unlinked_graphic_targets(expected, {"Overlay": "u"}, None, owned={"Starting Grid.png"}) == \
+            ["Standings.png"], "the reset leaves a slot the loaded event fills"
+
+
+def t_a_download_takes_back_a_slot_of_another_event():
+    import tempfile
+    import league_graphics
     with tempfile.TemporaryDirectory() as d:
-        mark = os.path.join(d, ".league-overlay.json")
-        with open(mark, "w", encoding="utf-8") as fh:
-            fh.write('{"ref": "match-1"}')
-        m.forget_league_overlay(d, "Standings.png")
-        assert os.path.exists(mark), "another graphic leaves the league's overlay in place"
-        m.forget_league_overlay(d, "Overlay.png")
-        assert not os.path.exists(mark), "the Sheet's own Overlay.png replaced the league's"
-        m.forget_league_overlay(d, "Overlay.png")
+        _marked(d, "Starting Grid", "match-old")
+        m.take_back(d, "Standings.png")
+        assert "Starting Grid" in league_graphics.marks(d), "another slot keeps its mark"
+        m.take_back(d, "Starting Grid.png")
+        assert league_graphics.marks(d) == {}, "the Sheet's own file replaced the league's"
 
 
 def t_graphics_dir_repo():

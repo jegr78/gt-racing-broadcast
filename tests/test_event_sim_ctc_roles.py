@@ -11,6 +11,7 @@ import os
 import re
 import sys
 import tempfile
+import types
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -355,12 +356,17 @@ class AdminPage(Page):
 
     def __init__(self, clock):
         super().__init__(clock)
-        self.links, self.fills, self.navigations, self.result_rows = [], [], [], []
+        self.links, self.fills, self.navigations, self.result_rows, self.downloads = [], [], [], [], []
 
     @contextlib.contextmanager
     def expect_navigation(self, timeout=None):
         self.navigations.append(timeout)
         yield
+
+    @contextlib.contextmanager
+    def expect_download(self, timeout=None):
+        self.downloads.append(timeout)
+        yield types.SimpleNamespace(value=types.SimpleNamespace(suggested_filename="Power Rankings.png"))
 
     def evaluate(self, script, arg=None):
         if script == ctc_admin.LINKS_SCRIPT:
@@ -730,6 +736,25 @@ def t_matchday_settings_posts_the_matchday_schedule_graphic_and_announcement():
     assert out == {"posted": "matchday schedule"}, out
     assert page.gotos[-1] == f"{fake.BASE}/admin/matchdays/{MATCHDAY}", page.gotos
     raises(lambda: role.do("matchday_settings", {}), "matchday")
+
+
+def t_pairings_posts_the_matchdays_pairings_graphic():
+    role, page, _ = admin()
+    page.add(CSEL["post_pairings"])
+    assert role.do("pairings", {"matchday": MATCHDAY}) == {"posted": "matchday pairings"}
+    assert page.gotos[-1] == f"{fake.BASE}/admin/matchdays/{MATCHDAY}", page.gotos
+    assert (CSEL["post_pairings"], "no wait") in page.clicks, "Post Matchday Pairings is pressed"
+    raises(lambda: role.do("pairings", {}), "matchday")
+
+
+def t_power_rankings_downloads_the_seasons_rankings_graphic():
+    role, page, _ = admin()
+    page.add(CSEL["download_rankings"])
+    out = role.do("power_rankings", {"year": 2027, "number": 1})
+    assert out == {"downloaded": "Power Rankings.png"}, out
+    assert page.gotos[-1] == f"{fake.BASE}/admin/tools/power-rankings?year=2027&number=1", page.gotos
+    assert page.downloads and CSEL["download_rankings"] in [c if isinstance(c, str) else c[0] for c in page.clicks]
+    raises(lambda: role.do("power_rankings", {"year": "2027"}), "year")
 
 
 def t_overlay_generates_the_races_hud_overlay_graphic_on_the_race_page():

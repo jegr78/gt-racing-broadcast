@@ -480,6 +480,26 @@ class CtcAdminRole(Surface):
         self._submit("post_schedule", "Post Matchday Schedule")
         return {"posted": "matchday schedule"}
 
+    def act_pairings(self, args):
+        """The matchday page's Post Matchday Pairings: the Matchups graphic racecast loads with the event."""
+        matchday = self._text(args, "matchday", "pairings")
+        self._go(f"/admin/matchdays/{matchday}")
+        self._submit("post_pairings", "Post Matchday Pairings")
+        return {"posted": "matchday pairings"}
+
+    def act_power_rankings(self, args):
+        """Power Rankings' Download PNG for the season `year` and `number`, in the initial rating order:
+        CTC keeps the graphic for racecast."""
+        year, number = args.get("year"), args.get("number", 1)
+        if type(year) is not int or type(number) is not int:
+            raise StepError(f"power_rankings: year and number are whole numbers, not {args!r}")
+        self._go(f"/admin/tools/power-rankings?year={year}&number={number}")
+        loc = self.control(self.sel("download_rankings"), "Download PNG")
+        with self.timed("request", "Download PNG"):
+            with self.pg.expect_download(timeout=SUBMIT_MS) as download:
+                self.point(loc).click(timeout=CONTROL_MS)
+        return {"downloaded": download.value.suggested_filename}
+
     def act_overlay(self, args):
         """The race page's Generate Overlay Graphic: the HUD overlay racecast loads with the event."""
         race = self._text(args, "race", "overlay")

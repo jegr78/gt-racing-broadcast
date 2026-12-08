@@ -29,6 +29,8 @@ height = 130
 [sheet.tabs]
 Setup = [["Stint", "Streamer", "Session", "Race Control", "Flag", "Team 1", "Team 2", "Team 3"],
          ["", "", "Race", "", "", "", "", ""]]
+# No Drive links: CTC supplies the graphics, the aliases say which row each fills.
+Assets = [["Name", "Link", "Alias"], ["Starting Grid", "", "Lineups"], ["Next Event", "", "Power Rankings"]]
 
 [ctc]
 [[ctc.teams]]
@@ -364,8 +366,17 @@ args = { matchday = "${match.matchday_id}" }
 caption = "The admin posts the matchday schedule: graphic and announcement"
 
 [[step]]
-id = "lineup_alf"
+id = "power_rankings"
 at = "after:matchday_settings"
+role = "ctc_admin"
+do = "power_rankings"
+args = { year = 2027, number = 1 }
+expect = ["result('power_rankings').downloaded == 'Power Rankings.png'"]
+caption = "The admin renders the season's power rankings"
+
+[[step]]
+id = "lineup_alf"
+at = "after:power_rankings"
 role = "discord:alpha-manager"
 do = "command"
 args = { channel = "team-alpha", text = "/lineup" }
@@ -540,13 +551,23 @@ do = "start_event"
 expect = ["relay.up"]
 
 [[step]]
-id = "league"
+id = "labels"
 at = "after:start_event"
+role = "producer"
+do = "graphics_labels"
+caption = "The producer reads the Sheet's aliases: Starting Grid takes CTC's lineups, Next Event its power rankings"
+
+[[step]]
+id = "league"
+at = "after:labels"
 role = "producer"
 do = "league"
 args = { ref = "${match.ref}", timing_page = true }
-expect = ["result('league').timing_page", "result('league').overlay == 'Overlay.png'", "'warning' not in result('league')"]
-caption = "The producer loads the CTC match once: its HUD overlay goes on air and its widgets on the public live timing page"
+expect = ["result('league').timing_page", "result('league').installed['Overlay'] == 'Overlay'",
+          "result('league').installed['Lineups'] == 'Starting Grid'",
+          "result('league').installed['Power Rankings'] == 'Next Event'",
+          "result('league').installed['Schedule'] == 'Schedule'"]
+caption = "The producer loads the CTC match once: its overlay, lineups, schedule and power rankings take their Sheet slots, its widgets go on the public live timing page"
 
 [[step]]
 id = "timer_off"
@@ -570,8 +591,25 @@ caption = "PROGRAM puts the commentator's capture with racecast's HUD on air"
 focus = ["program", "director"]
 
 [[step]]
-id = "dashboard_on"
+id = "grid_on"
 at = "after:on_air"
+role = "director"
+do = "graphic"
+args = { name = "Lineups", on = true }
+expect = ["obs.covers('Program', 'Starting Grid')"]
+caption = "The Lineups button, the Sheet alias of Starting Grid, shows the lineups CTC generated, no Drive link involved"
+
+[[step]]
+id = "grid_off"
+at = "after:grid_on"
+role = "director"
+do = "graphic"
+args = { name = "Lineups", on = false }
+expect = ["not obs.shown('Program', 'Starting Grid')"]
+
+[[step]]
+id = "dashboard_on"
+at = "after:grid_off"
 role = "director"
 do = "show_dashboard"
 args = { on = true }

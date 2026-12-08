@@ -380,7 +380,7 @@ def fails(fn, *needles):
 
 # -- every role, every selector ---------------------------------------------------
 def t_the_registry_has_every_party_and_its_actions():
-    want = {"producer": {"open", "close", "hold", "pick_track", "race_settings", "start_event", "stop_event", "relay_restart", "league"},
+    want = {"producer": {"open", "close", "hold", "pick_track", "race_settings", "start_event", "stop_event", "relay_restart", "league", "graphics_labels"},
             "director": {"open", "close", "hold", "approve_link", "next", "scene", "red_flag",
                          "show_dashboard", "cue", "chat", "graphic", "pov", "hud", "mode", "start_part",
                          "end_part", "fit", "view", "play", "timer", "timer_key", "live_timing", "league_take",
@@ -1038,6 +1038,25 @@ def t_start_event_confirms_and_waits_for_the_job():
     assert page.clicks[-3] == '.navitem[data-nav="services"]', "Restart lives in the Relay view"
 
 
+def t_graphics_labels_refreshes_the_sheet_aliases_without_a_confirmation():
+    role, page, ctx = producer()
+    page.add('.navitem[data-nav="profile"]')
+
+    def labels():
+        page.ops.append("graphics-metadata")
+        page.respond("/api/op/graphics-metadata", body={"ok": True, "job_id": "jl"})
+        page.after(0.2, lambda: page.add("#jobchip", visible=False))
+        page.after(1.2, labels_done)
+
+    def labels_done():
+        page.add("#jobchip", text="done")
+        stream_ended(page, "jl")
+    page.add("""button[onclick="op('graphics-metadata')"]""", on_click=labels)
+    assert role.do("graphics_labels", {}) == {"job": "done"} and page.ops == ["graphics-metadata"]
+    assert "#cmodal-ok" not in page.clicks, "Refresh labels asks nothing"
+    assert page.clicks[0] == '.navitem[data-nav="profile"]', "the Assets section lives in the Event Profile view"
+
+
 def t_an_earlier_jobs_chip_is_not_this_jobs_result():
     role, _, _ = producer(job="failed (exit 1)", stale="done")
     fails(lambda: role.do("stop_event", {}), "failed (exit 1)")
@@ -1127,11 +1146,12 @@ def t_league_loads_the_reference_and_reads_the_loaded_event():
     fails(lambda: role.do("league", {}), "ref")
     event.visible = False
     page.els["#ls-load"].on_click = lambda: (page.respond("/api/league-event/load", body={
-        "ok": True, "overlay": "Overlay.png", "warning": "the overlay is saved, but OBS did not read it again"}),
+        "ok": True, "installed": {"Overlay": "Overlay"},
+        "warnings": ["Overlay: saved, but OBS did not read it again: no OBS"]}),
         setattr(event, "visible", True))
     out = role.do("league", {"ref": "match-1"})
-    assert out["overlay"] == "Overlay.png" and "OBS did not read" in out["warning"], \
-        "the step shows what the load did with the league's overlay"
+    assert out["installed"] == {"Overlay": "Overlay"} and "OBS did not read" in out["warnings"][0], \
+        "the step shows what the load did with the league's graphics"
 
 
 def t_league_puts_the_widgets_on_the_public_timing_page_when_asked():

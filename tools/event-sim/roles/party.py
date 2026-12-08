@@ -375,7 +375,7 @@ class CrewChat:
 class ProducerRole(Surface):
     """The producer in the Control Center: `pick_track` (track), `race_settings`
     (formation, finish_mode, laps), `start_event` (qualifying, stint), `stop_event`,
-    `relay_restart`."""
+    `relay_restart`, `league` (ref, timing_page), `graphics_labels`."""
     kind = "producer"
     service, ready = "ui", selectors.READY["PRODUCER"]
     sources = selectors.SOURCES["PRODUCER"]
@@ -448,14 +448,18 @@ class ProducerRole(Surface):
         self._no_error("race_error", "Driver race")
         return done
 
-    def _job(self, button, op, what):
+    def _job(self, button, op, what, confirm=True):
         """Run the job behind `button` and wait for this job's result: once the page's
         event stream of this job (its id from the start answer) has ended, the chip shows
         it. The page hides the chip only while a job runs, which a quick job ends between
         two looks, so that is no sign of this job."""
         chip = self.sel("job")
-        self.click(self.sel(button), what)
-        resp = self.answered(lambda: self.click(self.sel("confirm"), f"{what}: confirm"), "/api/op/" + op, what)
+        if confirm:
+            self.click(self.sel(button), what)
+        if confirm:
+            resp = self.answered(lambda: self.click(self.sel("confirm"), f"{what}: confirm"), "/api/op/" + op, what)
+        else:
+            resp = self.answered(lambda: self.click(self.sel(button), what), "/api/op/" + op, what)
         try:
             job = resp.json().get("job_id")
         except Exception:  # noqa: BLE001  an answer without a job is checked below
@@ -476,10 +480,15 @@ class ProducerRole(Surface):
         self.view("services")
         return self._job("relay_restart", "relay-restart", "Restart relay")
 
+    def act_graphics_labels(self, args):
+        """Event Profile, Assets, Refresh labels: the Sheet's aliases without downloading files."""
+        self.view("profile")
+        return self._job("graphics_labels", "graphics-metadata", "Refresh labels", confirm=False)
+
     def act_league(self, args):
         """Load the league service's event for `ref` on the Event Profile view; with `timing_page`,
-        its widgets also go on the public live timing page. The result names the race's HUD overlay
-        the load put on air and the load's warning, when there are."""
+        its widgets also go on the public live timing page. The result names the league graphics
+        the load put in their slots ({name: slot}) and the load's warnings, when there are."""
         ref = args.get("ref")
         if not isinstance(ref, str) or not ref.strip():
             raise StepError(f"league: ref is the league service's reference, not {ref!r}")
@@ -498,7 +507,7 @@ class ProducerRole(Surface):
             raise StepError(f"league: {body.get('error') or 'loading failed'}")
         self.until(self.pg.locator(self.sel("league_event")).first.is_visible, "the loaded event")
         out = {"ref": ref, "title": self.text(self.sel("league_title")), "races": self.text(self.sel("league_races"))}
-        out.update({k: body[k] for k in ("overlay", "warning") if body.get(k)})
+        out.update({k: body[k] for k in ("installed", "warnings") if body.get(k)})
         if timing:
             what = "League widgets on the public live timing page"
             box = self.control(self.sel("league_timing"), what)

@@ -367,6 +367,7 @@
                    aria-label="League service event reference" onkeydown="if (event.key === 'Enter') loadLeagueEventRef()">
             <button id="ls-load" onclick="loadLeagueEventRef()" title="Ask the league service for this event's races and widgets">Load</button></div>
           <div class="enverr" id="ls-err" hidden></div>
+          <div class="envhint" id="ls-installed" data-testid="league-installed" hidden></div>
           <div class="row"><span class="name">Timing page</span>
             <label class="grow" title="Shows every widget of the loaded event above the public live timing table, with the timing's delay. Independent of what the Director puts on air.">
               <input type="checkbox" id="ls-timing" onchange="setLeagueTiming()"> League widgets on the public live timing page</label></div>
@@ -2552,6 +2553,14 @@ function renderGallery(containerId, kind, items, isVideo) {
     cap.className = 'cap';
     cap.textContent = displayName;
     cap.title = cap.textContent + ' (' + name + ')';   // keep full human and canonical labels
+    if (typeof item === 'object' && item.source === 'ctc') {
+      const src = document.createElement('span');
+      src.className = 'srcbadge';
+      src.dataset.testid = 'league-source';
+      src.textContent = 'CTC';
+      src.title = 'From the loaded league event; a Sheet download leaves it in place';
+      cap.prepend(src);
+    }
     t.appendChild(cap);
     c.appendChild(t);
   });
@@ -3394,6 +3403,7 @@ async function setLeagueTiming() {
 async function loadLeagueEventRef() {
   const ref = $('ls-ref').value.trim();
   $('ls-err').hidden = true;
+  $('ls-installed').hidden = true;
   if (!ref) { $('ls-err').hidden = false; $('ls-err').textContent = 'Enter the reference first.'; return; }
   const b = $('ls-load'); b.disabled = true;
   let d;
@@ -3405,7 +3415,9 @@ async function loadLeagueEventRef() {
   b.disabled = false;
   if (!d.ok) { $('ls-err').hidden = false; $('ls-err').textContent = d.error || 'loading failed'; return; }
   await loadLeagueEvent();
-  if (d.warning) { $('ls-err').hidden = false; $('ls-err').textContent = d.warning; }
+  const placed = Object.entries(d.installed || {}).map(([name, slot]) => name + ' \u2192 ' + slot);
+  if (placed.length) { $('ls-installed').hidden = false; $('ls-installed').textContent = 'League graphics: ' + placed.join(', '); }
+  if ((d.warnings || []).length) { $('ls-err').hidden = false; $('ls-err').textContent = d.warnings.join('\n'); }
 }
 
 async function loadProfiles(force) {
