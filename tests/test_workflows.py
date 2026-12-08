@@ -4,7 +4,7 @@ commit SHA and that gitleaks is pinned to a version plus checksum rather than
 'latest'. A moving tag can be repointed upstream and would then run in CI with
 the job's token. (#100)
 Run: python3 tests/test_workflows.py"""
-import glob, os, re, subprocess
+import glob, os, re, shutil, subprocess
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -223,11 +223,27 @@ def _ci_ok_script():
     return "\n".join(body)
 
 
+def _bash():
+    """Git's bash on Windows, where a bare `bash` can be the WSL launcher in System32."""
+    if os.name != "nt":
+        return "bash"
+    git = shutil.which("git")
+    assert git, "Git for Windows is on PATH in CI"
+    folder = os.path.dirname(git)
+    for _ in range(3):
+        folder = os.path.dirname(folder)
+        bash = os.path.join(folder, "bin", "bash.exe")
+        if os.path.isfile(bash):
+            return bash
+    raise AssertionError(f"no Git bash above {git}")
+
+
 def t_ci_ok_passes_only_when_every_job_succeeded_or_was_skipped():
     script = _ci_ok_script()
+    bash = _bash()
 
     def passes(results):
-        return subprocess.run(["bash", "-e", "-c", script], env=dict(os.environ, RESULTS=results),
+        return subprocess.run([bash, "-e", "-c", script], env=dict(os.environ, RESULTS=results),
                               capture_output=True).returncode == 0
     assert passes("success skipped success"), "a job skipped on purpose keeps ci-ok green"
     assert not passes(""), "no job result is no evidence"
