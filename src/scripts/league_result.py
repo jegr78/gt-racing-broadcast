@@ -14,7 +14,6 @@ the service, PNG only, up to 4 MiB) in runtime/<profile>/league-graphics/. Stdli
 """
 import datetime
 import hashlib
-import http.client
 import json
 import logging
 import os
@@ -25,14 +24,12 @@ import threading
 import time
 
 import atomic_replace
-import http_util
+import league_graphics
 import league_service
 
 RESULTS = "league-results.json"
 GRAPHICS = "league-graphics"
 GRAPHIC_TARGET = "Race Results"        # the OBS source and Sheet graphic a take replaces
-MAX_GRAPHIC = 4 * 1024 * 1024
-PNG_MAGIC = b"\x89PNG\r\n\x1a\n"
 MAX_DETAIL = 200
 MAX_STATUSES = 64
 RETRY_MIN_S = 2.0
@@ -235,52 +232,6 @@ def graphic_name(ref, race):
     return f"{slug}-{hashlib.sha256(ref.encode('utf-8')).hexdigest()[:8]}-{race}.png"
 
 
-class GraphicError(Exception):
-    """A refused or failed graphic fetch, worded for the producer."""
-
-
-def fetch_graphic(cfg, url, dest, opener=None, deadline_s=league_service.READ_DEADLINE_S):
-    """Fetch the result graphic at `url` into `dest`: only from the service's own scheme,
-    host and port, no redirect, PNG only, at most MAX_GRAPHIC bytes. Raises GraphicError."""
-    if league_service.same_origin(url, cfg.url) is None:
-        raise GraphicError("the graphic is not on the league service's own host and port")
-    opener = opener or http_util.open_url
-    deadline = time.monotonic() + deadline_s
-    raw = bytearray()
-    try:
-        with opener(url, headers={"Authorization": f"Bearer {cfg.key}", "Accept": "image/png"},
-                    timeout=min(league_service.SOCKET_TIMEOUT_S, deadline_s), allow_redirects=False) as r:
-            ctype = (r.headers.get("Content-Type") or "").split(";")[0].strip().lower()
-            while len(raw) <= MAX_GRAPHIC:
-                if time.monotonic() > deadline:
-                    raise GraphicError("the graphic took too long")
-                chunk = r.read1(league_service.READ_CHUNK) if hasattr(r, "read1") else \
-                    r.read(league_service.READ_CHUNK)
-                if not chunk:
-                    break
-                raw += chunk
-    except http_util.HTTPError as e:
-        e.close()
-        raise GraphicError(f"the graphic answered HTTP {e.code}") from None
-    except (http_util.URLError, OSError, ValueError, http.client.HTTPException) as e:
-        raise GraphicError(f"cannot fetch the graphic: {type(e).__name__}") from None
-    if len(raw) > MAX_GRAPHIC:
-        raise GraphicError(f"the graphic is larger than {MAX_GRAPHIC // (1024 * 1024)} MB")
-    if ctype != "image/png" or not raw.startswith(PNG_MAGIC):
-        raise GraphicError("the graphic is not a PNG")
-    folder = os.path.dirname(os.path.abspath(dest))
-    os.makedirs(folder, exist_ok=True)
-    fd, tmp = tempfile.mkstemp(dir=folder, prefix=".graphic-", suffix=".tmp")
-    try:
-        with os.fdopen(fd, "wb") as fh:
-            fh.write(raw)
-        atomic_replace.replace(tmp, dest)
-    finally:
-        if os.path.exists(tmp):
-            os.remove(tmp)
-    return dest
-
-
 def install_graphic(staged, graphics_dir, slot=GRAPHIC_TARGET):
     """Copy a staged result graphic over the graphic `slot` (a file stem); its path."""
     if not os.path.isfile(staged):
@@ -340,9 +291,9 @@ def _file_answer(cfg, ref, race, answer, runtime_dir, fetch, **fields):
     if url and (url != source or not old.get("graphic")):
         try:
             dest = os.path.join(runtime_dir, GRAPHICS, graphic_name(ref, race))
-            (fetch or fetch_graphic)(cfg, url, dest)
+            (fetch or league_service.fetch_graphic)(cfg, url, dest)
             graphic, source = os.path.basename(dest), url
-        except (GraphicError, ValueError) as e:
+        except (league_service.GraphicError, ValueError) as e:
             problem = str(e)
     if graphic is None and not problem:
         graphic = old.get("graphic")
@@ -493,7 +444,6 @@ class Exporter:
     def install_leg_graphics(self, graphics_dir, expected, reload_obs):
         """Put the current race's league graphics in their slots, as the event load does.
         {installed, warnings, obs}."""
-        import league_graphics
         ev = league_service.read(self._event_path)
         if ev is None:
             return {"installed": {}, "warnings": [], "obs": True}
@@ -504,7 +454,7 @@ class Exporter:
             return {"installed": {}, "warnings": [f"league graphics not loaded: {problem or 'no league service'}"],
                     "obs": True}
         return league_graphics.install(cfg, ev["ref"], ev["current"], current, graphics_dir, expected,
-                                       fetch=self._fetch or fetch_graphic, reload_obs=reload_obs)
+                                       fetch=self._fetch or league_service.fetch_graphic, reload_obs=reload_obs)
 
     def status(self):
         """The panel's view: the event, where it stands, the result statuses and the

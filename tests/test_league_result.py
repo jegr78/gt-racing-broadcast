@@ -397,7 +397,7 @@ def t_a_refused_graphic_is_named_and_the_result_still_counts():
     for kind, payload, ctype, words in cases:
         with tempfile.TemporaryDirectory() as d, league_sim.LeagueSim(key=KEY, graphic=True) as sim:
             if kind == "big":
-                sim.graphic_body = lr.PNG_MAGIC + b"\0" * lr.MAX_GRAPHIC
+                sim.graphic_body = ls.PNG_MAGIC + b"\0" * ls.MAX_GRAPHIC
             else:
                 sim.graphic_body = payload
             orig = sim.route
@@ -426,8 +426,8 @@ def t_a_graphic_on_another_port_is_never_fetched():
         assert st["state"] == "sent" and st["graphic"] is None, st
         assert not other.calls(call="graphic"), "the other port's service never hears from the relay"
         try:
-            lr.fetch_graphic(_cfg(sim), other.url + "/v1/graphic/leg-1.png", os.path.join(d, "x.png"))
-        except lr.GraphicError as e:
+            ls.fetch_graphic(_cfg(sim), other.url + "/v1/graphic/leg-1.png", os.path.join(d, "x.png"))
+        except ls.GraphicError as e:
             assert "own host and port" in str(e)
         else:
             raise AssertionError("fetch_graphic itself refuses another origin")
@@ -437,7 +437,7 @@ class _PngAnswer:
     headers = {"Content-Type": "image/png"}
 
     def __init__(self):
-        self._body = [lr.PNG_MAGIC + b"x"]
+        self._body = [ls.PNG_MAGIC + b"x"]
 
     def __enter__(self):
         return self
@@ -460,15 +460,15 @@ def t_an_http_service_gets_its_graphic_over_http_only():
 
     with tempfile.TemporaryDirectory() as d:
         dest = os.path.join(d, "g.png")
-        assert lr.fetch_graphic(cfg, "http://league.example:8080/g/1.png", dest, opener=opener) == dest
+        assert ls.fetch_graphic(cfg, "http://league.example:8080/g/1.png", dest, opener=opener) == dest
         assert [u for u, _ in asked] == ["http://league.example:8080/g/1.png"], asked
         assert asked[0][1]["allow_redirects"] is False, "no redirect is followed over http either"
         for other in ("https://league.example:8080/g/1.png", "http://league.example/g/1.png",
                       "http://evil.example:8080/g/1.png"):
             try:
-                lr.fetch_graphic(cfg, other, dest, opener=opener)
+                ls.fetch_graphic(cfg, other, dest, opener=opener)
                 refused = False
-            except lr.GraphicError:
+            except ls.GraphicError:
                 refused = True
             assert refused, f"{other} is not the http service's own scheme, host and port"
         assert len(asked) == 1, "a refused graphic URL never reaches the network"

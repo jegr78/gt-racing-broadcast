@@ -34,6 +34,8 @@ MAX_BODY = 256 * 1024
 SOCKET_TIMEOUT_S = 5.0
 READ_DEADLINE_S = 10.0          # one whole request, so a dripping answer cannot hold a call
 READ_CHUNK = 16384
+MAX_GRAPHIC = 4 * 1024 * 1024
+PNG_MAGIC = b"\x89PNG\r\n\x1a\n"
 TICK_S = 2.0
 BACKOFF_MIN_S = 2.0
 BACKOFF_MAX_S = 30.0
@@ -810,3 +812,49 @@ def clear(path):
         atomic_replace.retry_windows_file_operation(lambda: os.remove(path))
     except FileNotFoundError:
         pass  # no event loaded
+
+
+class GraphicError(Exception):
+    """A refused or failed graphic fetch, worded for the producer."""
+
+
+def fetch_graphic(cfg, url, dest, opener=None, deadline_s=READ_DEADLINE_S):
+    """Fetch the result graphic at `url` into `dest`: only from the service's own scheme,
+    host and port, no redirect, PNG only, at most MAX_GRAPHIC bytes. Raises GraphicError."""
+    if same_origin(url, cfg.url) is None:
+        raise GraphicError("the graphic is not on the league service's own host and port")
+    opener = opener or http_util.open_url
+    deadline = time.monotonic() + deadline_s
+    raw = bytearray()
+    try:
+        with opener(url, headers={"Authorization": f"Bearer {cfg.key}", "Accept": "image/png"},
+                    timeout=min(SOCKET_TIMEOUT_S, deadline_s), allow_redirects=False) as r:
+            ctype = (r.headers.get("Content-Type") or "").split(";")[0].strip().lower()
+            while len(raw) <= MAX_GRAPHIC:
+                if time.monotonic() > deadline:
+                    raise GraphicError("the graphic took too long")
+                chunk = r.read1(READ_CHUNK) if hasattr(r, "read1") else \
+                    r.read(READ_CHUNK)
+                if not chunk:
+                    break
+                raw += chunk
+    except http_util.HTTPError as e:
+        e.close()
+        raise GraphicError(f"the graphic answered HTTP {e.code}") from None
+    except (http_util.URLError, OSError, ValueError, http.client.HTTPException) as e:
+        raise GraphicError(f"cannot fetch the graphic: {type(e).__name__}") from None
+    if len(raw) > MAX_GRAPHIC:
+        raise GraphicError(f"the graphic is larger than {MAX_GRAPHIC // (1024 * 1024)} MB")
+    if ctype != "image/png" or not raw.startswith(PNG_MAGIC):
+        raise GraphicError("the graphic is not a PNG")
+    folder = os.path.dirname(os.path.abspath(dest))
+    os.makedirs(folder, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(dir=folder, prefix=".graphic-", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "wb") as fh:
+            fh.write(raw)
+        atomic_replace.replace(tmp, dest)
+    finally:
+        if os.path.exists(tmp):
+            os.remove(tmp)
+    return dest

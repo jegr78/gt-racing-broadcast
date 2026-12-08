@@ -100,10 +100,9 @@ def t_load_installs_the_current_legs_graphics_in_their_aliased_slots():
 
 
 def t_a_refused_graphic_is_a_warning_and_the_event_still_loads():
-    import league_result
     with tempfile.TemporaryDirectory() as d:
         def refuse(cfg, url, dest):
-            raise league_result.GraphicError("not a PNG")
+            raise ls.GraphicError("not a PNG")
         r = _load("REF", d, {"leg-1": {"Overlay": BASE + "leg-1/overlay.png"}}, fetch_graphic=refuse)
         assert r["ok"] and r["installed"] == {} and r["warnings"] == ["Overlay: not loaded, not a PNG"], r
         assert not os.path.exists(os.path.join(d, "graphics", "Overlay.png")), "a refused graphic replaces nothing"

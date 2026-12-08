@@ -12,7 +12,6 @@ import tempfile
 
 import asset_metadata
 import atomic_replace
-import league_result
 import league_service
 
 MARK = ".league-graphics.json"
@@ -123,7 +122,7 @@ def install(cfg, ref, race, graphics, graphics_dir, expected, fetch=None, reload
     """Install the league graphics of one race ({name: url}) in their slots. Returns
     {installed: {name: slot}, warnings: [str], obs: bool}; a refused graphic keeps the
     previous file and mark. `fetch` and `reload_obs` are test seams."""
-    fetch = fetch or league_result.fetch_graphic
+    fetch = fetch or league_service.fetch_graphic
     if reload_obs is None:
         import obs_ws
         reload_obs = obs_ws.set_input_file
@@ -153,7 +152,7 @@ def install(cfg, ref, race, graphics, graphics_dir, expected, fetch=None, reload
         try:
             fetch(cfg, url, staged)
             atomic_replace.replace(staged, dest)
-        except (league_result.GraphicError, ValueError, OSError) as exc:
+        except (league_service.GraphicError, ValueError, OSError) as exc:
             warnings.append(f"{name}: not loaded, {exc}")
             continue
         finally:

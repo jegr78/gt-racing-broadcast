@@ -8,7 +8,7 @@ ROOT = os.path.dirname(HERE)
 sys.path.insert(0, os.path.join(ROOT, "src", "scripts"))
 import asset_metadata  # noqa: E402
 import league_graphics as lg  # noqa: E402
-import league_result  # noqa: E402
+import league_service  # noqa: E402
 
 PNG = b"\x89PNG\r\n\x1a\nleague graphic"
 EXPECTED = ["Overlay.png", "Race Results.png", "Schedule.png", "Starting Grid.png", "Weekend Info.png"]
@@ -94,7 +94,7 @@ def t_a_refused_fetch_keeps_the_previous_graphic_and_its_mark():
     _install(d, {"Lineups": URL + "lineups.png"}, ref="match-1")
 
     def refuse(cfg, url, dest):
-        raise league_result.GraphicError("not a PNG")
+        raise league_service.GraphicError("not a PNG")
     r = _install(d, {"Lineups": URL + "other.png"}, ref="match-2", fetch=refuse)
     assert r["installed"] == {} and r["warnings"][0] == "Lineups: not loaded, not a PNG", r
     assert _read(d, "Starting Grid").endswith(b"lineups.png"), "a refused fetch replaces nothing"
