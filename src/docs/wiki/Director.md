@@ -437,7 +437,8 @@ correction (it replaces the draft). The select is the current race, and only you
 it: picking a race puts that race's league graphics in their slots and names the next race
 to send. When the lobby finishes again on a race that already has a result, nothing is sent
 until you choose: **SEND AGAIN FOR** the current race replaces its draft, **SEND AS** the
-next race sends the finish there and makes it current. When the service returns a result graphic, the card shows it;
+next race sends the finish there and makes it current, **DISCARD** sends nothing. The race
+select waits for that choice. When the service returns a result graphic, the card shows it;
 **USE AS RACE RESULTS** copies it over the Race Results graphic and the **RACE RESULTS**
 key then puts it on air. The graphic never goes on air by itself.
 

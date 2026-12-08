@@ -57,7 +57,9 @@ the same to the race state. A finish on a race that has no result yet sends it. 
 finish on a race that already has one is held: `league-event.json` marks it `held` with the
 new finish time and nothing is sent until the Director chooses **SEND AGAIN FOR** the
 current race (the draft is replaced) or **SEND AS** the next race (the finish goes out as
-that race, which becomes current). The race recording keeps every finish. The first race
+that race, which becomes current) or **DISCARD** (nothing is sent). The race picker waits
+for that choice. The race recording keeps every finish; a held one carries no race until the
+Director sends it. The first race
 state a relay sees is its baseline: a restart inside a finished race sends nothing again
 and keeps a held finish held. The Director's pick names the next race to send: it clears
 the `finished` and `held` marks, so a resend of the picked race comes from the recording,
@@ -143,7 +145,8 @@ Director's leg switch fetch the current race's graphics with the key (PNG, at mo
 redirect) into the active profile's runtime graphics folder (`runtime/<profile>/graphics`, not
 the committed profile) and ask OBS to read each image source again. A name goes to the Sheet row
 whose alias equals it, else to the OBS graphic of that name; `Overlay` always goes to
-`Overlay.png`. A name no row or graphic matches, a second alias for one name, a refused fetch
+`Overlay.png`. A row becomes a file only under the Sheet download's file name rule, a media row
+never, and one slot takes one graphic per install. A name no row or graphic matches, a second alias for one name, a refused fetch
 (the previous file stays) and an OBS that did not read the file again are warnings in the
 answer, as is a slot that still shows another event's or race's graphic.
 `graphics/.league-graphics.json` records per slot which event, race and name it shows. A
@@ -297,7 +300,8 @@ The tick hands it the standings and never waits for it.
   (`racecast event result refresh`). The Director Panel shows the current race, lets the
   Director set it (which installs that race's league graphics), send again, send a held
   finish as the next race and take the graphic. Its routes (`/league/status`, `/league/race`,
-  `/league/result/send`, `/league/result/assign`, `/league/graphic`, `/league/graphic/take`)
+  `/league/result/send`, `/league/result/assign`, `/league/result/discard`, `/league/graphic`,
+  `/league/graphic/take`)
   are director-only under `/console`.
 
 ## Security
