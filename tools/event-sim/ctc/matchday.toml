@@ -30,8 +30,7 @@ height = 130
 Setup = [["Stint", "Streamer", "Session", "Race Control", "Flag", "Team 1", "Team 2", "Team 3"],
          ["", "", "Race", "", "", "", "", ""]]
 # No Drive links: CTC supplies the graphics, the aliases say which row each fills.
-Assets = [["Name", "Link", "Alias"], ["Starting Grid", "", "Lineups"], ["Weekend Info", "", "Matchups"],
-          ["Next Event", "", "Power Rankings"]]
+Assets = [["Name", "Link", "Alias"], ["Starting Grid", "", "Lineups"], ["Next Event", "", "Power Rankings"]]
 
 [ctc]
 [[ctc.teams]]
@@ -367,16 +366,8 @@ args = { matchday = "${match.matchday_id}" }
 caption = "The admin posts the matchday schedule: graphic and announcement"
 
 [[step]]
-id = "pairings"
-at = "after:matchday_settings"
-role = "ctc_admin"
-do = "pairings"
-args = { matchday = "${match.matchday_id}" }
-caption = "The admin posts the matchday pairings, which racecast shows as Matchups"
-
-[[step]]
 id = "power_rankings"
-at = "after:pairings"
+at = "after:matchday_settings"
 role = "ctc_admin"
 do = "power_rankings"
 args = { year = 2027, number = 1 }
@@ -564,7 +555,7 @@ id = "labels"
 at = "after:start_event"
 role = "producer"
 do = "graphics_labels"
-caption = "The producer reads the Sheet's aliases: Starting Grid takes CTC's lineups, Weekend Info its matchups"
+caption = "The producer reads the Sheet's aliases: Starting Grid takes CTC's lineups, Next Event its power rankings"
 
 [[step]]
 id = "league"
@@ -574,10 +565,9 @@ do = "league"
 args = { ref = "${match.ref}", timing_page = true }
 expect = ["result('league').timing_page", "result('league').installed['Overlay'] == 'Overlay'",
           "result('league').installed['Lineups'] == 'Starting Grid'",
-          "result('league').installed['Matchups'] == 'Weekend Info'",
           "result('league').installed['Power Rankings'] == 'Next Event'",
           "result('league').installed['Schedule'] == 'Schedule'"]
-caption = "The producer loads the CTC match once: its overlay, lineups, matchups, schedule and power rankings take their Sheet slots, its widgets go on the public live timing page"
+caption = "The producer loads the CTC match once: its overlay, lineups, schedule and power rankings take their Sheet slots, its widgets go on the public live timing page"
 
 [[step]]
 id = "timer_off"
