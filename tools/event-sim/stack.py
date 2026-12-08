@@ -414,6 +414,22 @@ def event_league_widgets(event):
     return widgets
 
 
+def app_profile(home, name):
+    """The run's copy of profile `name` in the app home: what racecast and OBS read."""
+    return os.path.join(home, "profiles", name)
+
+
+def add_hud_css(profile_dir, path):
+    """Append the scenario's HUD css (`[event] hud_css`) to a copied profile's hud.css, so
+    its rules follow the profile's own and the league widget placement keeps them."""
+    if not path:
+        return
+    with open(path, encoding="utf-8") as fh:
+        extra = fh.read()
+    with open(os.path.join(profile_dir, "overlay", "hud.css"), "a", encoding="utf-8") as fh:
+        fh.write("\n" + extra)
+
+
 def place_league_widgets(profile_dir, hud_page, widgets):
     """Store the league `widgets` in a copied profile and place each in its HUD as the overlay
     builder does: the slot in layout-hud.json (a hand-written hud.css moves into customCss)
@@ -591,7 +607,8 @@ class Stack:
         os.chmod(self.work, 0o700)
         track = event_track(self.scn.event)
         racecast = make_home(os.path.join(self.work, "app"), track=track, host=host_runtimes(), name=self.profile)
-        place_league_widgets(os.path.join(self.work, "app", "profiles", self.profile),
+        add_hud_css(app_profile(os.path.join(self.work, "app"), self.profile), self.scn.event.get("hud_css"))
+        place_league_widgets(app_profile(os.path.join(self.work, "app"), self.profile),
                              os.path.join(SRC, "obs", "hud.html"), event_league_widgets(self.scn.event))
         if track:
             self.track_trace = drive.home_trace(os.path.join(self.work, "app", "runtime"), track[0])
@@ -627,7 +644,7 @@ class Stack:
         grabber = obs_grab.FeedGrabber(ports=(feed_a, feed_b, pov), interval=2.0)
         if self.obs_kind == "real":
             home = os.path.dirname(os.path.dirname(racecast))
-            pdir = PROFILES[self.profile].directory
+            pdir = app_profile(home, self.profile)
             localized = obs_real.localize(collection, home, profile_value("OBS_COLLECTION", pdir), pdir)
             self.rtmp = self._sink(port())
             # Started once the relay answers (below): its env goes to the relay now.

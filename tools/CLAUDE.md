@@ -1010,11 +1010,14 @@ collection; a solo scenario has one stint and refuses steps that need A/B feeds,
 stints, `scenario.SOLO_REFUSED`), `seed`, `parts` (0-9), `qualifying_part`, `probe` (the relay's
 telemetry probe ingest on) and `[[event.league_widgets]]` (`id`, `title`, `form`, `left`, `top`, `width`,
 `height`: league service widgets stored in the copied profile and placed in its HUD as the overlay
-builder does, a hand-written `hud.css` kept in `customCss`, so `/hud` carries them from its first load). The stack then gives the temporary app home a racing
+builder does, a hand-written `hud.css` kept in `customCss`, so `/hud` carries them from its first load) and
+`hud_css` (a CSS file beside the scenario, appended to the copied profile's `hud.css` before the widgets
+are placed; OBS takes its boxes and `display: none` from that copy too). The stack then gives the temporary app home a racing
 line (`drive.write_track_data`, since the relay's race needs a downloaded line and the
-network guard blocks `gt7-data update`): a copy of the checkout's own `runtime/gt7/signatures.json`
-when it holds the layout's line within 3 % of `track_length_m` (never committed), else a
-stadium-shaped lap as the layout's row; the drivers drive the same line (`ctx.track_trace`).
+network guard blocks `gt7-data update`): a copy of the checkout's own `runtime/gt7/signatures.json`,
+else the repository's main checkout's (a fresh worktree has none), when it holds the layout's line within
+3 % of `track_length_m` (never committed), else a stadium-shaped lap as the layout's row, which a
+`--record` run refuses before it starts; the drivers drive the same line (`ctx.track_trace`).
 It also gives one placeholder graphic (Start event refuses a machine without any), the RED
 FLAG banner in the Race Control vocabulary, each team a brand of `src/assets/brands` and a
 tile colour (`drive.TEAM_LOOKS`), the Setup tab's Team 1-3 and the Overlay tab's round

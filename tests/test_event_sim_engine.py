@@ -267,6 +267,39 @@ def t_a_placed_league_widget_is_on_the_hud_from_its_first_load_and_keeps_the_han
         assert hand in css, "the profile's own hud.css stays, as the builder keeps it in customCss"
 
 
+def t_a_scenario_hud_css_restyles_the_copied_profile_and_survives_the_widget_placement():
+    go = [{"role": "rec", "do": "go"}]
+    _refused(go, "relative path", event={"hud_css": "ctc-hud.css"})
+    _refused(go, "event.hud_css", event={"hud_css": 5})
+    with tempfile.TemporaryDirectory() as tmp:
+        scn_path = os.path.join(tmp, "film.toml")
+        with open(scn_path, "w", encoding="utf-8") as fh:
+            fh.write('[event]\nhud_css = "look.css"\n\n[[step]]\nrole = "rec"\ndo = "go"\n')
+        try:
+            scenario.load(scn_path, _reg())
+            raise AssertionError("a hud_css that names no file must be refused")
+        except scenario.ScenarioError as exc:
+            assert "event.hud_css" in str(exc) and "look.css" in str(exc), exc
+        look = ":root { --league-widget-accent: #ffdd00; }\n#webcam { display: none; }\n"
+        with open(os.path.join(tmp, "look.css"), "w", encoding="utf-8") as fh:
+            fh.write(look)
+        scn = scenario.load(scn_path, _reg())
+        assert scn.event["hud_css"] == os.path.join(tmp, "look.css"), scn.event
+        home = os.path.join(tmp, "home")
+        stack.make_home(home, name="solo-commentary")
+        profile = os.path.join(home, "profiles", "solo-commentary")
+        stack.add_hud_css(profile, scn.event["hud_css"])
+        stack.place_league_widgets(profile, os.path.join(stack.SRC, "obs", "hud.html"), [LIVE_SCORE])
+        with open(os.path.join(profile, "overlay", "hud.css"), encoding="utf-8") as fh:
+            css = fh.read()
+        assert "--league-widget-accent: #ffdd00" in css and "#webcam { display: none; }" in css, \
+            "the scenario's look stays in the compiled HUD css, after the profile's own rules"
+        assert css.index("#webcam { display: none; }") > css.index("#chat {"), "the scenario's rules come last"
+        with open(os.path.join(stack.PROFILES["solo-commentary"].directory, "overlay", "hud.css"),
+                  encoding="utf-8") as fh:
+            assert "--league-widget-accent" not in fh.read(), "the committed profile stays as it is"
+
+
 def t_a_solo_home_holds_the_solo_profile_and_its_collection():
     with tempfile.TemporaryDirectory() as tmp:
         home = os.path.join(tmp, "home")

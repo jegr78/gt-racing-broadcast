@@ -13,6 +13,7 @@ stints = 1
 track = "6e378b"
 track_length_m = 5800
 seed = 7
+hud_css = "hud.css"
 
 # CTC's live score in the HUD's right column, between the track map and the chat.
 [[event.league_widgets]]

@@ -24,6 +24,7 @@ for _p in (HERE, SIM, os.path.join(SIM, "fakes"), os.path.join(ROOT, "src", "scr
 import engine  # noqa: E402
 import event_sim  # noqa: E402
 import obs_real  # noqa: E402
+import stack  # noqa: E402
 import obs_sim  # noqa: E402
 import obs_ws  # noqa: E402
 import probes  # noqa: E402
@@ -913,6 +914,21 @@ def t_the_localized_collection_points_into_the_app_home_and_captures_nothing():
     assert {"Commentary Mic Device", "Discord Audio Capture"} <= names, "the relay still finds the inputs by name"
     assert out["name"] == DEMO, "the collection carries the profile's OBS_COLLECTION, the one Start event expects"
     assert os.listdir(os.path.join(home, "runtime", "demo", "graphics")), "missing graphics get placeholders"
+
+
+def t_obs_takes_the_boxes_and_visibility_of_the_run_s_own_profile_copy():
+    home = _tmp()
+    stack.make_home(os.path.join(home, "app"), name="solo-commentary")
+    copied = stack.app_profile(os.path.join(home, "app"), "solo-commentary")
+    assert copied == os.path.join(home, "app", "profiles", "solo-commentary"), copied
+    with open(os.path.join(copied, "overlay", "hud.css"), "a", encoding="utf-8") as fh:
+        fh.write("\n#webcam { display: none; }\n")
+    with open(os.path.join(ROOT, "src", "obs", "GT_Racing_Solo_Commentary.json"), encoding="utf-8") as fh:
+        raw = json.load(fh)
+    out = obs_real.localize(raw, os.path.join(home, "app"), DEMO, copied)
+    program = next(s for s in out["sources"] if s["name"] == "Program")
+    webcam = next(i for i in program["settings"]["items"] if i["name"] == "Solo Webcam")
+    assert webcam["visible"] is False, "a scenario's look in the copied profile reaches OBS"
 
 
 def t_the_commentator_capture_shows_a_labelled_placeholder_in_the_program():
