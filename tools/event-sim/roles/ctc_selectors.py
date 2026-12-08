@@ -5,6 +5,7 @@ checks them against the ctc-manager checkout that RACECAST_SIM_CTC_CHECKOUT name
 STANDIN = {
     "ready": '[data-testid="channel-list"] button',
     "channel": '[data-testid="channel-{name}"]',
+    "channel_id": '[data-channel-id="{id}"]',
     "channel_title": '[data-testid="channel-title"]',
     "command_input": '[data-testid="command-input"]',
     "command_error": '[data-testid="command-error"]',

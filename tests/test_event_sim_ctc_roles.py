@@ -225,9 +225,11 @@ def t_wait_finds_a_private_reply_and_stops_on_a_failed_interaction():
 def t_wait_opens_the_thread_whose_messages_hold_the_text():
     role, page, _ = make("admin")
     name = "Incident INC-7Q2M · MD1 ALF vs BRV"
-    on_channel(page, name)
+    title = page.add(SEL["channel_title"], text="")
+    page.add(SEL["channel"].format(name=name), on_click=lambda: setattr(title, "text", "the staff thread"))
+    page.add(SEL["channel_id"].format(id="777"), on_click=lambda: setattr(title, "text", name))
     page.rows = [row(embeds=[{"title": "Ruling", "description": "5-second time penalty", "fields": []}])]
-    page.after(2.0, lambda: setattr(page, "thread", name))
+    page.after(2.0, lambda: setattr(page, "thread", {"id": "777", "name": name}))
     out = role.do("wait", {"thread": True, "contains": "5-second time penalty", "timeout": 30})
     assert out["message"]["embeds"][0]["description"] == "5-second time penalty" and out["channel"] == name, \
         "the wait reads an embed's description, as the thread search does"
@@ -308,6 +310,8 @@ def t_every_standin_test_id_exists_in_the_checkouts_view():
         for testid in re.findall(r'data-testid\^?="([^"]*)"', selector):
             stem = testid.split("{")[0]
             assert f'"{stem}' in text, f"{key}: the stand-in's view has no test id {testid!r}"
+        for attribute in re.findall(r'\[(data-(?!testid)[a-z-]+)=', selector):
+            assert f'"{attribute}"' in text, f"{key}: the stand-in's view sets no {attribute}"
     for name in ctc_selectors.STANDIN_CLASSES:
         assert re.search(r'class(?:=|: )"' + re.escape(name) + '"', text), f"the view has no class {name!r}"
     assert set(ctc.guild_members(checkout)) >= set(MEMBERS), "the scenarios' members are in the guild"

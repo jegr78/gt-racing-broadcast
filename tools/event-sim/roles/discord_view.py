@@ -52,8 +52,8 @@ SETTLED_SCRIPT = """async (s) => {
 }"""
 
 
-# The name of the newest thread whose messages hold the text, from the stand-in's state; a thread's
-# name carries a case reference no scenario can know in advance.
+# The id and name of the newest thread whose messages hold the text, from the stand-in's state; a
+# thread's name carries a case reference no scenario knows, and a staff thread may share it.
 THREAD_SCRIPT = """async (s) => {
   const me = new URLSearchParams(location.search).get('as');
   const r = await fetch('/sim/view/state?as=' + encodeURIComponent(me));
@@ -63,7 +63,7 @@ THREAD_SCRIPT = """async (s) => {
     .concat((e.fields || []).map(f => f.value || '')))).some(t => t.includes(s.contains));
   const thread = state.channels.filter(c => [10, 11, 12].includes(c.type)).reverse()
     .find(c => (state.messages[c.id] || []).some(holds));
-  return thread ? thread.name : null;
+  return thread ? {id: thread.id, name: thread.name} : null;
 }"""
 
 
@@ -231,9 +231,10 @@ class DiscordViewRole(Surface):
         if thread and args.get("channel"):
             raise StepError("wait: name a thread or a channel, not both")
         if thread:
-            name = self.until(lambda: self.pg.evaluate(THREAD_SCRIPT, {"contains": contains}),
-                              f"no thread with {contains!r}", timeout=timeout, slow=None)
-            self.click(self.sel("channel", name=name), f"thread {name}")
+            found = self.until(lambda: self.pg.evaluate(THREAD_SCRIPT, {"contains": contains}),
+                               f"no thread with {contains!r}", timeout=timeout, slow=None)
+            name = found["name"]
+            self.click(self.sel("channel_id", id=found["id"]), f"thread {name}")
             self.until(lambda: self.text(self.sel("channel_title")) == name, f"thread {name} open")
             args = dict(args, channel=name)
         else:
