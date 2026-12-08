@@ -957,6 +957,7 @@
             <button class="k" id="leagueSend" title="Send this race's result to the league service again; it replaces the draft">SEND AGAIN</button></div>
             <div class="hint" id="leagueState"></div>
             <div class="hint" id="leagueNote" hidden></div>
+            <div class="hint" id="leagueSwitch" hidden></div>
             <div id="leagueGfx" hidden>
               <img id="leagueGfxImg" alt="Result graphic from the league service">
               <button class="k" id="leagueTake" title="Copy this graphic over the Race Results graphic; RACE RESULTS then puts it on air">USE AS RACE RESULTS</button>
@@ -2565,9 +2566,20 @@ async function leaguePost(path, body, what){
     if (!d.ok){ log(what + ": " + (d.error || "refused"), "err"); toast(what + ": " + (d.error || "refused")); return; }
     log(what + " ok");
     leaguePoll();
+    return d;
   }catch(err){ log(what + " failed (relay reachable?): " + err, "err"); toast(what + " failed: relay unreachable"); }
 }
-$("#leagueRace").addEventListener("change", e => leaguePost("/league/race", {race: e.target.value}, "League race → " + e.target.value));
+$("#leagueRace").addEventListener("change", async e => {
+  const d = await leaguePost("/league/race", {race: e.target.value}, "League race → " + e.target.value);
+  const box = $("#leagueSwitch");
+  if (!d){ box.hidden = true; return; }
+  const placed = Object.entries(d.installed || {}).map(([name, slot]) => name + " → " + slot);
+  const lines = (placed.length ? ["League graphics: " + placed.join(", ")] : []).concat(d.warnings || []);
+  box.textContent = lines.join("\n");
+  box.style.whiteSpace = "pre-line";
+  box.hidden = !lines.length;
+  (d.warnings || []).forEach(w => log(w, "err"));
+});
 $("#leagueSend").addEventListener("click", () => leaguePost("/league/result/send", {race: $("#leagueRace").value}, "League result sent again"));
 $("#leagueTake").addEventListener("click", () => leaguePost("/league/graphic/take", {race: leagueGfxRace}, "League graphic is the Race Results graphic"));
 

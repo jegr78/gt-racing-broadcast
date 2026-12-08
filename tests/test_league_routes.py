@@ -103,6 +103,96 @@ def t_a_graphic_is_shown_and_taken_only_by_the_directors_action():
             srv.shutdown()
 
 
+def _graphics_stack(d, sim, obs_ok=True):
+    import asset_metadata
+    ls.store(ls.path_in(d), REF, ls.fetch_event(_cfg(sim), REF))
+    base = _cfg(sim).url + "/v1/graphics/"
+    ls.store_graphics(ls.graphics_path_in(d), REF, {
+        "leg-1": {"Lineups": base + "leg-1/lineups.png"},
+        "leg-2": {"Lineups": base + "leg-2/lineups.png", "Overlay": base + "leg-2/overlay.png"}})
+    fetched = []
+
+    def fetch(cfg, url, dest):
+        fetched.append(url)
+        with open(dest, "wb") as fh:
+            fh.write(b"\x89PNG\r\n\x1a\n" + url.encode())
+    src, wall = _Source(), _Clock()
+    exp = lr.Exporter(d, lambda: (_cfg(sim), ""), src, wall=wall, clock=wall, fetch=fetch)
+    gfx = os.path.join(d, "graphics")
+    asset_metadata.write(gfx, {"aliases": {"Starting Grid": "Lineups", "Weekend Info": "Race Results"}})
+    srv = g._serve(graphics_dir=gfx, league_exporter=exp)
+    obs = _Obs()
+    if not obs_ok:
+        obs.set_input_file = lambda name, path: (obs.files.append((name, path)), (False, "OBS is not running"))[1]
+    srv.relay._obs = obs
+    return srv, srv.server_address[1], exp, obs, gfx, fetched
+
+
+def t_the_directors_leg_switch_puts_that_legs_graphics_on_air():
+    with tempfile.TemporaryDirectory() as d, league_sim.LeagueSim(key=KEY) as sim:
+        srv, port, exp, obs, gfx, fetched = _graphics_stack(d, sim)
+        try:
+            code, body = g._post(port, "/league/race", body={"race": "leg-2"})
+            out = json.loads(body)
+            assert code == 200 and out["current"] == "leg-2", body
+            assert out["installed"] == {"Overlay": "Overlay", "Lineups": "Starting Grid"}, out
+            assert out["obs"] is True and out["warnings"] == [], out
+            assert [u.rsplit("/", 2)[-2] for u in fetched] == ["leg-2", "leg-2"], "only the chosen leg is fetched"
+            assert sorted(n for n, _p in obs.files) == ["Overlay", "Starting Grid"], "OBS reads each slot once"
+            with open(os.path.join(gfx, "Starting Grid.png"), "rb") as fh:
+                assert fh.read().endswith(b"leg-2/lineups.png")
+            code, body = g._post(port, "/league/race", body={"race": "leg-1"})
+            out = json.loads(body)
+            assert out["installed"] == {"Lineups": "Starting Grid"}, out
+            assert out["warnings"] == ["Overlay still shows the Overlay of leg-2"], out
+        finally:
+            srv.shutdown()
+
+
+def t_a_leg_switch_without_obs_still_installs_the_files():
+    with tempfile.TemporaryDirectory() as d, league_sim.LeagueSim(key=KEY) as sim:
+        srv, port, exp, obs, gfx, _f = _graphics_stack(d, sim, obs_ok=False)
+        try:
+            code, body = g._post(port, "/league/race", body={"race": "leg-2"})
+            out = json.loads(body)
+            assert code == 200 and out["obs"] is False and out["installed"]["Lineups"] == "Starting Grid", body
+            assert os.path.exists(os.path.join(gfx, "Starting Grid.png")), "the file is there for OBS's next read"
+        finally:
+            srv.shutdown()
+
+
+def t_the_take_fills_the_row_aliased_race_results():
+    with tempfile.TemporaryDirectory() as d, league_sim.LeagueSim(key=KEY, graphic=True) as sim:
+        srv, port, exp, obs, gfx, _f = _graphics_stack(d, sim)
+        try:
+            exp._fetch = None
+            src = exp._source
+            _run_race(exp, src, exp._wall)
+            exp.step()
+            code, body = g._post(port, "/league/graphic/take", body={"race": "leg-1"})
+            assert code == 200, body
+            assert obs.files[-1] == ("Weekend Info", os.path.join(gfx, "Weekend Info.png")), obs.files
+            assert not os.path.exists(os.path.join(gfx, "Race Results.png")), "the alias decides the slot"
+        finally:
+            srv.shutdown()
+
+
+def t_the_take_without_a_race_results_slot_is_refused():
+    import asset_metadata
+    with tempfile.TemporaryDirectory() as d, league_sim.LeagueSim(key=KEY, graphic=True) as sim:
+        srv, port, exp, src, wall, obs, gfx = _stack(d, sim)
+        try:
+            _run_race(exp, src, wall)
+            exp.step()
+            srv.relay.league_expected_graphics = lambda: ["Overlay.png"]
+            asset_metadata.write(gfx, {"aliases": {}})
+            code, body = g._post(port, "/league/graphic/take", body={"race": "leg-1"})
+            assert code == 409 and json.loads(body)["error"] == "no Sheet row is named or aliased Race Results", body
+            assert obs.files == []
+        finally:
+            srv.shutdown()
+
+
 def t_the_panel_loads_the_graphic_through_the_console_mount():
     with open(os.path.join(ROOT, "src", "director", "director-panel.html"), encoding="utf-8") as fh:
         html = fh.read()

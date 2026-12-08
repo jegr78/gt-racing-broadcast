@@ -281,11 +281,11 @@ def fetch_graphic(cfg, url, dest, opener=None, deadline_s=league_service.READ_DE
     return dest
 
 
-def install_graphic(staged, graphics_dir):
-    """Copy a staged result graphic over the Race Results graphic; its path."""
+def install_graphic(staged, graphics_dir, slot=GRAPHIC_TARGET):
+    """Copy a staged result graphic over the graphic `slot` (a file stem); its path."""
     if not os.path.isfile(staged):
         raise FileNotFoundError(staged)
-    dest = os.path.join(graphics_dir, GRAPHIC_TARGET + ".png")
+    dest = os.path.join(graphics_dir, slot + ".png")
     os.makedirs(graphics_dir, exist_ok=True)
     # A plain new file gets the user's umask, like the Sheet download it replaces.
     tmp = os.path.join(graphics_dir, f".race-results-{os.getpid()}-{threading.get_ident()}.tmp")
@@ -466,6 +466,22 @@ class Exporter:
             return {"ok": False, "error": "no league event loaded"}
         self._end_follow_ups()
         return {"ok": True, "current": ev["current"]}
+
+    def install_leg_graphics(self, graphics_dir, expected, reload_obs):
+        """Put the current race's league graphics in their slots, as the event load does.
+        {installed, warnings, obs}."""
+        import league_graphics
+        ev = league_service.read(self._event_path)
+        if ev is None:
+            return {"installed": {}, "warnings": [], "obs": True}
+        graphics = league_service.read_graphics(league_service.graphics_path_in(self._dir), ev["ref"])
+        current = graphics.get(ev["current"], {})
+        cfg, problem = self._settings_fn()
+        if cfg is None and current:
+            return {"installed": {}, "warnings": [f"league graphics not loaded: {problem or 'no league service'}"],
+                    "obs": True}
+        return league_graphics.install(cfg, ev["ref"], ev["current"], current, graphics_dir, expected,
+                                       fetch=self._fetch or fetch_graphic, reload_obs=reload_obs)
 
     def status(self):
         """The panel's view: the event, where it stands, the result statuses and the
