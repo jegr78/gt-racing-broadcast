@@ -75,7 +75,7 @@ so the race controls never scroll away:
   (requests with Approve and Reject, approved drivers, readiness, senders with Move and
   Disconnect), **Corrections** (DNF and Undo DNF, a DC recorded by hand, rejoin and driver change, estimates,
   corrections, driver names, fastest lap), **Qualifying** (Set time, Add lap, Delete
-  time), **Dashboard** (delay and tyres), **Graphics** (flag graphic, graphics,
+  time), **Dashboard** (tower and public delay, tyres), **Graphics** (flag graphic, graphics,
   schedule), **Note** (note to commentator), **Setup** (track layout, invite and timing
   links, race recording, race timer) and **Troubleshoot** (the relay connection). A dot
   marks an area that needs attention, e.g. `3 waiting` on Drivers or an open disconnect

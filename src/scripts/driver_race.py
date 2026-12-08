@@ -60,9 +60,10 @@ MAX_PIT_CORRECTION = 50
 MAX_ESTIMATE_S = 3600.0
 MAX_DC_EARLIER_S = 120.0   # how far back Race Control may date a DC by hand
 DEFAULTS = {"formation": True, "finish_mode": "laps", "lap_count": None, "delay_s": 0,
-            "visible": False, "show_compound": True, "show_fuel": True, "class_laps": {}}
+            "public_delay_s": 30, "visible": False, "show_compound": True, "show_fuel": True, "class_laps": {}}
 COMPOUNDS = tyre_sets.CODES
 MAX_DELAY_S = 120
+AUDIENCE_DELAY = {"live": None, "tower": "delay_s", "public": "public_delay_s"}
 COUNTING = ("racing", "final_lap", "finishing")
 GRID_STATES = ("waiting", "no_line")   # the race has not started counting: the starting grid shows
 FASTEST = "driver-race-fastest.json"
@@ -118,11 +119,12 @@ def validate(changes):
         if not isinstance(changes["visible"], bool):
             raise ValueError("visible is true or false")
         out["visible"] = changes["visible"]
-    if "delay_s" in changes:
-        n = changes["delay_s"]
-        if type(n) is not int or not 0 <= n <= MAX_DELAY_S:
-            raise ValueError(f"delay_s is 0 to {MAX_DELAY_S} seconds")
-        out["delay_s"] = n
+    for key in ("delay_s", "public_delay_s"):
+        if key in changes:
+            n = changes[key]
+            if type(n) is not int or not 0 <= n <= MAX_DELAY_S:
+                raise ValueError(f"{key} is 0 to {MAX_DELAY_S} seconds")
+            out[key] = n
     if "lap_count" in changes:
         n = changes["lap_count"]
         if n is not None and (type(n) is not int or not 1 <= n <= MAX_LAPS):
@@ -1477,11 +1479,15 @@ class Service:
         except _STORE_ERRORS as e:
             raise RuntimeError("recording unavailable") from e
 
-    def dashboard(self):
-        """The newest snapshot at least the delay setting old; the oldest one while the
-        delay has not passed yet. The display settings are the current ones."""
+    def dashboard(self, audience="tower"):
+        """The newest snapshot at least the audience's delay old: none for the cockpit
+        (`live`), `delay_s` for the tower and the on-air pages, `public_delay_s` for the
+        public timing; the oldest one while the delay has not passed yet. The display
+        settings are the current ones."""
+        if audience not in AUDIENCE_DELAY:
+            raise ValueError("audience is live, tower or public")
         settings = self._settings()
-        delay = settings["delay_s"]
+        delay = settings[AUDIENCE_DELAY[audience]] if AUDIENCE_DELAY[audience] else 0
         with self._lock:
             if not self._snapshots:
                 return None

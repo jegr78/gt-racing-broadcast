@@ -20,13 +20,14 @@ def _sample(t, along, lap, speed=50.0):
 def t_settings_validate_persist_and_fall_back():
     path = os.path.join(tempfile.mkdtemp(), "driver-race.json")
     assert dr.read_settings(path) == {"formation": True, "finish_mode": "laps", "lap_count": None,
-                                      "delay_s": 0, "visible": False,
+                                      "delay_s": 0, "public_delay_s": 30, "visible": False,
                                       "show_compound": True, "show_fuel": True, "class_laps": {}}
     saved = dr.write_settings(path, {"formation": False, "lap_count": 12})
     assert saved == {"formation": False, "finish_mode": "laps", "lap_count": 12, "delay_s": 0,
-                     "visible": False, "show_compound": True, "show_fuel": True, "class_laps": {}} == dr.read_settings(path)
+                     "public_delay_s": 30, "visible": False, "show_compound": True, "show_fuel": True, "class_laps": {}} == dr.read_settings(path)
     for bad in ({"formation": "no"}, {"finish_mode": "sprint"}, {"lap_count": 0},
-                {"lap_count": 2.5}, {"lap_count": True}):
+                {"lap_count": 2.5}, {"lap_count": True}, {"public_delay_s": -1},
+                {"public_delay_s": dr.MAX_DELAY_S + 1}, {"public_delay_s": 1.5}):
         try:
             dr.write_settings(path, bad)
         except ValueError:
@@ -518,6 +519,35 @@ def t_the_delay_holds_the_dashboard_back():
     svc.tick()
     assert svc.dashboard()["stint"] == "Stint 2" and first == 0
     assert dr.read_settings(svc._path)["delay_s"] == 5
+
+
+def t_each_audience_reads_the_dashboard_with_its_own_delay():
+    ctx = {"roster": ROSTER, "stint": "Stint 1", "remaining": None, "mode": "race"}
+    svc, clock, _path = _dash_service(ctx)
+    svc.set_settings({"delay_s": 5, "public_delay_s": 20})
+    _feed(svc, clock, "A", "a", -20.0, 1.0)
+    svc.tick()
+    ctx["stint"] = "Stint 2"
+    clock[0] = 3.0
+    svc.tick()
+    clock[0] = 10.0
+    svc.tick()
+    live, tower, public = svc.dashboard("live"), svc.dashboard(), svc.dashboard("public")
+    assert live["stint"] == "Stint 2" and live["delay_s"] == 0, f"the cockpit reads the race live: {live}"
+    assert tower["stint"] == "Stint 2" and tower["delay_s"] == 5, f"the tower 5 s back: {tower}"
+    assert public["stint"] == "Stint 1" and public["delay_s"] == 20, f"the public timing 20 s back: {public}"
+    assert dr.public_view(public)["delay_s"] == 20, "the public page names its own delay"
+    clock[0] = 22.5
+    svc.tick()
+    assert svc.dashboard("public")["stint"] == "Stint 1", "a switch at 3 s waits 20 s for the public timing"
+    clock[0] = 23.5
+    svc.tick()
+    assert svc.dashboard("public")["stint"] == "Stint 2", "and shows at 23 s"
+    try:
+        svc.dashboard("viewers")
+    except ValueError:
+        return
+    raise AssertionError("an unknown audience is refused")
 
 
 def t_the_display_switches_skip_the_delay():

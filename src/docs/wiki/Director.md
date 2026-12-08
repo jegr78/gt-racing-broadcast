@@ -408,8 +408,8 @@ connection line sits under **Troubleshoot**. In short:
 - with [classes](Driver-Telemetry#classes), the order grouped by class with each class's
   lobby lap, and a lap count per class (in endurance per stint under **Stint laps**)
 - the [driver dashboard](Driver-Telemetry#on-air-and-in-the-cockpit): **Show
-  dashboard** / **Hide dashboard** puts it on air (Director Panel only), the delay in
-  seconds, the fastest lap with **Clear fastest lap** and a form to set it (with
+  dashboard** / **Hide dashboard** puts it on air (Director Panel only), the **Tower
+  delay** and the **Public delay** in seconds, the fastest lap with **Clear fastest lap** and a form to set it (with
   classes, a class selector narrows both to one class's lap), and
   qualifying corrections per entry: **Set time**, **Add lap** (one completed lap, as
   GT7 would send it, also for an entry whose driver does not send), **Delete time** (for

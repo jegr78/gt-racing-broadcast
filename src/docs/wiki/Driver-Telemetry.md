@@ -689,10 +689,13 @@ It never carries connection ids, corrections or who made them.
   track layout; the next [new event](#new-event-or-continued-event) or a race reset clears it. A lap faster than the
   line allows at 120 m/s never counts. Race Control and the director can clear or set it
   (`POST /drivers/race/fastest`, with an optional `class` for one class's lap).
-- **Delay**: the event setting holds the dashboard, and the stint it shows, back by up to
-  120 seconds to match the commentator feed on air. Race Control and the director keep
-  the live race. **Show dashboard**, **Hide dashboard** and the display switches act at
-  once, never after the delay.
+- **Delay**: each audience gets its own. **Tower delay** holds the on-air dashboard, the
+  stint it shows and the on-air live timing table back by up to 120 seconds to match the
+  commentator feed on air. **Public delay** does the same for the public timing page, a
+  timing host and the league widgets there; it defaults to 30 seconds so the page never
+  shows a pass before the stream does. Race Control, the director and the Commentator
+  Cockpit keep the live race. **Show dashboard**, **Hide dashboard** and the display
+  switches act at once, never after a delay.
 - **Qualifying**: in qualifying mode the dashboard ranks the running segment by GT7's
   best lap. Each row carries the best lap, the gap to P1, the interval to the car
   ahead (both from the best laps) and the last lap GT7 reported. A best or last lap set
@@ -815,13 +818,13 @@ It never carries connection ids, corrections or who made them.
   until the next [new event](#new-event-or-continued-event).
 - **Style** it like the HUD: pick **Driver dashboard** in the overlay builder's scene
   selector ([HUD Overlays](HUD-Overlays#driver-dashboard-layout)).
-- **Commentator Cockpit**: the **Timing** area, its default, shows the same delayed data
-  with every column at once, logos included; in qualifying best lap, gap, interval and last lap,
-  per class with classes. The desks show the same columns live, without the delay.
+- **Commentator Cockpit**: the **Timing** area, its default, shows the race live, like the
+  desks, since the commentators spectate the lobby live; every column at once, logos
+  included; in qualifying best lap, gap, interval and last lap, per class with classes.
 - **Track map on the desks**: the Race Control desk shows the overlay's track map as the
   first card of the right column, above the crew chat, from its race table's live data
   without the delay. In the cockpit, **Map** in the crew chat's header lays it over the
-  crew chat, from the same delayed data as its timing; it starts hidden. Both show the
+  crew chat, from the same live data as its timing; it starts hidden. Both show the
   qualifying's cars with a live sender too, as the overlay does, and stay hidden until the layout's racing line
   is there.
 
@@ -842,7 +845,7 @@ interval and last lap, grouped by class with the class filter as in the race; th
 lap column always shows and P1 reads `Pole`. Neither the page nor its activity list
 shows a fastest lap in qualifying. A [timing host](#hosted-live-timing-optional) deployed before
 these columns existed shows them only after a redeploy. It has the
-same delay as the broadcast dashboard. Readers can switch columns on and off, and an
+public delay (30 s by default, see **Delay** above). Readers can switch columns on and off, and an
 activity list notes new fastest laps, red flags and the chequered flag.
 
 The remaining time of the [race timer](Race-Timer) shows as a clock at the right of the

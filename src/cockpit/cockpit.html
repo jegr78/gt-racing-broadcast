@@ -902,7 +902,7 @@ async function pollCues() {
   setTimeout(pollCues, 3000);
 }
 
-// Driver timing (#1115): the delayed dashboard payload, every column at once.
+// Driver timing (#1115): the dashboard payload live, every column at once.
 function lapTime(ms) {
   if (typeof ms !== 'number' || ms <= 0) return '';
   const m = Math.floor(ms / 60000), s = (ms % 60000) / 1000;
@@ -1041,7 +1041,7 @@ function timingPos(pos, e) {
   s.title = e.compound;
   return {node: s};
 }
-// The track map from the same delayed answer as the table, in qualifying the rows by best lap.
+// The track map from the same answer as the table, in qualifying the rows by best lap.
 let timingMapView = null, mapRed = false;
 function drawTimingMap(d) {
   if (!window.TrackMap) return;
@@ -1071,7 +1071,7 @@ $('mapToggle').addEventListener('click', () => {
 });
 async function pollTiming() {
   let d;
-  try { d = await j('/drivers/dashboard'); } catch (e) { setTimeout(pollTiming, 5000); return; }
+  try { d = await j('/drivers/dashboard/live'); } catch (e) { setTimeout(pollTiming, 5000); return; }
   const rows = d.mode === 'qualifying' ? (d.qualifying || []) : (d.entries || []);
   // A roster of entries that never sent data shows the empty state; a car that sent some shows the table.
   const shown = rows.some(function (e) {

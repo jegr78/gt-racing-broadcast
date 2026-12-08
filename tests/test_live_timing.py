@@ -183,7 +183,7 @@ def t_live_timing_data_serves_the_delayed_view():
     import test_driver_routes as dr
     srv, port, _path, _hub = dr._serve()
     calls = []
-    srv.race_svc.dashboard = lambda: calls.append(1) or json.loads(json.dumps(RACE_SNAP))
+    srv.race_svc.dashboard = lambda audience="tower": calls.append(1) or json.loads(json.dumps(RACE_SNAP))
     srv.race_svc.live = lambda: dict(RACE_SNAP, state="finished")
     try:
         st, body, h = dr._req(port, "/live-timing/data")
@@ -582,7 +582,7 @@ class _AutoRace:
     def race_state(self):
         return self.live
 
-    def dashboard(self):
+    def dashboard(self, audience="tower"):
         s = self.states.pop(0) if len(self.states) > 1 else self.states[0]
         return {"state": s, "grid": s in driver_race.GRID_STATES}
 

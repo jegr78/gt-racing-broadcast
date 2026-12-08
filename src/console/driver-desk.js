@@ -1432,10 +1432,16 @@
     });
     onAir.hidden = !dashboardToggle;
     var delay = el("input", {type: "number", min: "0", max: "120", step: "1", placeholder: "delay s",
-                             "aria-label": "Dashboard delay in seconds"});
+                             "aria-label": "Tower delay in seconds"});
     delay.addEventListener("change", function () {
       var n = parseInt(delay.value || "0", 10);
-      act("/drivers/race/settings", {delay_s: isFinite(n) ? n : 0}, "Delay saved");
+      act("/drivers/race/settings", {delay_s: isFinite(n) ? n : 0}, "Tower delay saved");
+    });
+    var publicDelay = el("input", {type: "number", min: "0", max: "120", step: "1", placeholder: "delay s",
+                                   "aria-label": "Public timing delay in seconds"});
+    publicDelay.addEventListener("change", function () {
+      var n = parseInt(publicDelay.value || "0", 10);
+      act("/drivers/race/settings", {public_delay_s: isFinite(n) ? n : 0}, "Public delay saved");
     });
     var flText = el("span", {cls: "grow"});
     var flClass = el("select", {"aria-label": "Fastest lap class", hidden: ""});
@@ -1721,7 +1727,8 @@
       qualifying: [el("div", {cls: "row"}, [qEntry, qTime, qSet, qLap, qDelete, qRestore]),
         qList, qualiTable],
       dashboard: [el("h3", {text: "Dashboard"}),
-        el("div", {cls: "row"}, [onAir, el("label", {cls: "muted", text: "Delay (s)"}), delay]),
+        el("div", {cls: "row"}, [onAir, el("label", {cls: "muted", text: "Tower delay (s)"}), delay,
+                                 el("label", {cls: "muted", text: "Public delay (s)"}), publicDelay]),
         el("h3", {text: "Tyres"}),
         el("div", {cls: "row"}, [showTyre.label, showFuel.label]),
         tyreTable],
@@ -1767,6 +1774,7 @@
       onAir.textContent = s.visible ? "Hide dashboard" : "Show dashboard";
       onAir.className = s.visible ? "warn" : "";
       if (document.activeElement !== delay) delay.value = s.delay_s || 0;
+      if (document.activeElement !== publicDelay) publicDelay.value = typeof s.public_delay_s === "number" ? s.public_delay_s : 30;
       showTyre.box.checked = s.show_compound !== false;
       showFuel.box.checked = s.show_fuel !== false;
       tyreSrc.race = (r.entries || []).map(function (e) { return e.entry; });

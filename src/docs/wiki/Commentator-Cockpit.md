@@ -21,7 +21,7 @@ The cockpit uses the frame of the [Race Control desk](Console#race-control-desk)
 - **The chats** sit on the right: the crew chat, and the broadcast chat below it. Once
   the relay has the racing line for the picked layout, **Map** in the crew chat's header
   lays the **track map** over the crew chat: each car as a numbered dot on the line, from
-  the same delayed data as the timing, without the cars that have finished; in qualifying
+  the same live data as the timing, without the cars that have finished; in qualifying
   each car with a live sender. **Hide map** brings
   the crew chat back. The broadcast chat never moves. The map starts hidden, and the
   browser remembers your choice. On a phone the same button sits in the **Chat** tab.
@@ -51,8 +51,8 @@ What each part does:
   `Need 2 min`, `Come to me`, `Wrap me up?`) or as free text (see below).
 - **Race Control** card: notes Race Control sends to the commentators (see below).
 - **Race timer**, the live remaining-time clock.
-- **Timing**, the driver race when drivers send telemetry: the same delayed data as the
-  on-air driver dashboard, with every column at once and the brand logos. The position sits
+- **Timing**, the driver race when drivers send telemetry: the race live, without the
+  on-air driver dashboard's delay, with every column at once and the brand logos. The position sits
   in a ring in the colour of the tyre compound on the car, as on the tower; the **Sets**
   column shows one ring per compound with the team's set count inside. Until a car sends
   telemetry the area says so: the entries of the Configuration tab alone do not fill the

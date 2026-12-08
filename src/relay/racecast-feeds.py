@@ -13201,7 +13201,7 @@ def make_handler(relay, panel_path=None, hud_source=None, hud_path=None, assets_
 
     def _timing_public():
         view = driver_race.public_brands(driver_race.public_view(
-            driver_race_svc.dashboard() if driver_race_svc is not None else None),
+            driver_race_svc.dashboard("public") if driver_race_svc is not None else None),
             lambda key: _brand_png(key) is not None)
         league = _league_block(view)
         if league:
@@ -15471,8 +15471,12 @@ def make_handler(relay, panel_path=None, hud_source=None, hud_path=None, assets_
                 if len(p) == 3 and p[:2] == ["drivers", "brand"]:
                     return self._send_brand(p[2])
                 if p == ["drivers", "dashboard"] and driver_race_svc is not None:
-                    # The viewer payload, delayed (#1115): overlay, cockpit, public page.
+                    # The viewer payload with the tower's delay (#1115): the overlay pages.
                     return self._send(driver_race_svc.dashboard() or {"v": 1, "entries": []},
+                                      no_store=True)
+                if p == ["drivers", "dashboard", "live"] and driver_race_svc is not None:
+                    # The same payload undelayed for the cockpit, whose commentators spectate live (#1456).
+                    return self._send(driver_race_svc.dashboard("live") or {"v": 1, "entries": []},
                                       no_store=True)
                 if p == ["drivers", "line"] and driver_race_svc is not None:
                     line = driver_race_svc.line()

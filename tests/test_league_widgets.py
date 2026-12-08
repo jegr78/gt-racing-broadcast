@@ -691,7 +691,7 @@ def _timing_data(live, delay_s, publisher=None):
     pub = dr._FakePublisher() if publisher else None
     srv, port, _lp, link, _hub = dr._timing_server(league_live=live, **(
         {"timing_publisher": pub.make, "funnel_host": dr.FUNNEL_HOST} if pub else {}))
-    srv.race_svc.dashboard = lambda: {"v": 1, "mode": "race", "delay_s": delay_s, "entries": []}
+    srv.race_svc.dashboard = lambda audience="tower": {"v": 1, "mode": "race", "delay_s": delay_s, "entries": []}
     try:
         st, body, _h = dr._req(port, f"/console/timing/data?l={link}")
         assert st == 200, (st, body)
