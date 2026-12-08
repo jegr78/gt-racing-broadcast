@@ -1191,7 +1191,7 @@ def t_the_public_page_and_the_cockpit_show_no_fuel_for_a_quiet_car():
         return
     cockpit = _cockpit({"mode": "race", "entries": cars})
     assert public == ["56.4 L", "", "", "", "", ""], f"public page: a quiet car's last fuel reading is stale: {public}"
-    assert [r[9] for r in cockpit] == ["56.4 L", "", "", "", "", ""], \
+    assert [r[8] for r in cockpit] == ["56.4 L", "", "", "", "", ""], \
         f"cockpit: a quiet car's last fuel reading is stale: {cockpit}"
 
 
@@ -1297,8 +1297,8 @@ def t_the_cockpit_shows_class_position_and_gap():
         f"one header per class in its colour: {got}"
     cars = [r for r in got if isinstance(r, list)]
     assert [r[0] for r in cars] == ["1", "2", "1", "2"], f"class positions: {cars}"
-    assert [r[6] for r in cars] == ["", "+1.0", "", "+2.0"], f"class gaps, not +1 L: {cars}"
-    assert [r[7] for r in cars] == ["", "+1.0", "", "+2.0"], f"class intervals: {cars}"
+    assert [r[5] for r in cars] == ["", "+1.0", "", "+2.0"], f"class gaps, not +1 L: {cars}"
+    assert [r[6] for r in cars] == ["", "+1.0", "", "+2.0"], f"class intervals: {cars}"
 
 
 def t_the_cockpit_flags_a_finished_row_with_its_final_gap():
@@ -1306,15 +1306,38 @@ def t_the_cockpit_flags_a_finished_row_with_its_final_gap():
             dict(CAR, finished=True, status="no_data"), dict(CAR, entry="C #3", pos=3, finished=True, status="dc"),
             dict(CAR, entry="D #4", pos=4, gap_s=3.0, finished=True, status="est")]
     got = _cockpit({"mode": "race", "entries": cars}, probe="""els.timing.tBodies[0].children.map(r => ({
-        row: r.className, gap: text(r.children[6]),
-        flag: flat(r.children[6]).some(c => /chequer/.test(c.className)),
-        est: flat(r.children[6]).some(c => c.className === "est")}))""")
+        row: r.className, gap: text(r.children[5]),
+        flag: flat(r.children[5]).some(c => /chequer/.test(c.className)),
+        est: flat(r.children[5]).some(c => c.className === "est")}))""")
     if got is None:
         return
     assert [g["gap"] for g in got] == ["", "+1.4", "+1.4", "+3.0EST"], f"the final gap, not the status: {got}"
     assert [g["flag"] for g in got] == [True, True, True, False], f"a finish shows the flag, an estimate its tag: {got}"
     assert got[3]["est"], f"an estimate keeps its EST tag: {got}"
     assert got[0]["row"] == "", f"a finished car in the box is not marked as boxed: {got}"
+
+
+def t_the_cockpit_rings_the_position_in_the_tyre_colour_and_counts_sets_in_rings():
+    cars = [dict(CAR, entry="A #1", pos=1, compound="RM", tyre_sets="RS 1 · RM 2 · RH 1"),
+            dict(CAR, entry="B #2", pos=12, compound=None, tyre_sets=""),
+            dict(CAR, entry="C #3", pos=3, compound="XX", tyre_sets="W 1")]
+    got = _cockpit({"mode": "race", "entries": cars}, probe="""({
+        head: els.timing.tHead.children[0].children.map(th => th.textContent),
+        rows: els.timing.tBodies[0].children.map(r => ({
+          pos: text(r.children[0]), ring: flat(r.children[0]).map(c => c.className).filter(c => /ring/.test(c)),
+          sets: flat(r.children[r.children.length - 1]).filter(c => /ring/.test(c.className))
+                .map(c => [c.className, c.textContent])}))})""")
+    if got is None:
+        return
+    assert got["head"] == ["Pos", "", "#", "Driver", "Laps", "Gap", "Int.", "Last", "Fuel", "Pits", "Sets"], \
+        f"the compound moved into the position ring, no Tyre column: {got['head']}"
+    a, b, c = got["rows"]
+    assert a["pos"] == "1" and a["ring"] == ["ring pos RM"], f"P1 sits in a medium ring: {a}"
+    assert b["pos"] == "12" and b["ring"] == [] and c["ring"] == [], \
+        f"without a known compound the position is a plain number: {b} {c}"
+    assert a["sets"] == [["ring RS", "1"], ["ring RM", "2"], ["ring RH", "1"]], \
+        f"one ring per compound with its count inside: {a['sets']}"
+    assert b["sets"] == [] and c["sets"] == [["ring W", "1"]], f"no sets, no rings: {b} {c}"
 
 
 def t_the_cockpit_shows_an_empty_state_until_a_car_has_data():
@@ -1351,7 +1374,7 @@ def t_the_cockpit_renders_one_class_as_today():
         return
     assert _cockpit({"mode": "race", "entries": flat_rows, "classes": []}) == got, "an empty class list is as before"
     assert all(isinstance(r, list) for r in got), f"no class header outside class mode: {got}"
-    assert [r[0] for r in got] == ["1", "2", "3", "4"] and [r[6] for r in got] == ["", "+1.0", "+1 L", "+1 L"], got
+    assert [r[0] for r in got] == ["1", "2", "3", "4"] and [r[5] for r in got] == ["", "+1.0", "+1 L", "+1 L"], got
 
 
 # Renders a qualifying payload at clock t and reads each row: a header's name, or a car's
@@ -1499,7 +1522,7 @@ def t_the_public_page_shows_qualifying_per_class_with_every_column():
 def t_the_cockpit_shows_every_qualifying_column_per_class():
     with open(os.path.join(ROOT, "src", "cockpit", "cockpit.html"), encoding="utf-8") as fh:
         page = fh.read()
-    assert "['Pos', '', '#', 'Driver', 'Tyre', 'Best', 'Gap', 'Int.', 'Last']" in page, \
+    assert "['Pos', '', '#', 'Driver', 'Best', 'Gap', 'Int.', 'Last']" in page, \
         "the cockpit's qualifying table has best lap, gap, interval and last lap"
     assert "const classes = Array.isArray(d.classes)" in page, "qualifying groups by class like the race"
     assert "gap_ms: e.class_gap_ms, interval_ms: e.class_interval_ms" in page, \

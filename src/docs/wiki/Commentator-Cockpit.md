@@ -52,7 +52,9 @@ What each part does:
 - **Race Control** card: notes Race Control sends to the commentators (see below).
 - **Race timer**, the live remaining-time clock.
 - **Timing**, the driver race when drivers send telemetry: the same delayed data as the
-  on-air driver dashboard, with every column at once and the brand logos. Until a car sends
+  on-air driver dashboard, with every column at once and the brand logos. The position sits
+  in a ring in the colour of the tyre compound on the car, as on the tower; the **Sets**
+  column shows one ring per compound with the team's set count inside. Until a car sends
   telemetry the area says so: the entries of the Configuration tab alone do not fill the
   table. See
   [Driver telemetry](Driver-Telemetry#on-air-and-in-the-cockpit).
