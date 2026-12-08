@@ -240,7 +240,7 @@ def t_the_race_control_map_shows_the_desks_undelayed_rows():
     assert "data-track-map" not in _src("director", "director-panel.html"), "the Director Panel has no map"
 
 
-def t_the_cockpit_map_follows_the_delayed_dashboard():
+def t_the_cockpit_map_follows_the_live_dashboard():
     page = _src("cockpit", "cockpit.html")
     got = _node(_DOM + _src("ui", "track-map.js") + "\nconst svg = node('svg'); const $ = () => svg;\n"
                 + "let timingMapView = null; function applyMap() {}\n" + _fn(page, "drawTimingMap") + r"""
@@ -259,8 +259,8 @@ def t_the_cockpit_map_follows_the_delayed_dashboard():
     assert got["race"] == ["3"] and got["asked"] == ["/drivers/line"], f"the dashboard's cars on its track: {got}"
     assert got["quali"] == ["7"], f"qualifying shows its own rows' cars, not the race entries: {got}"
     poll = _fn(page, "pollTiming")
-    assert "drawTimingMap(d);" in poll and "j('/drivers/dashboard')" in poll, \
-        "the map draws from the same delayed answer as the timing table"
+    assert "drawTimingMap(d);" in poll and "j('/drivers/dashboard/live')" in poll, \
+        "the map draws from the same live answer as the timing table"
 
 
 def t_the_chat_input_yields_so_send_stays_in_its_card():
