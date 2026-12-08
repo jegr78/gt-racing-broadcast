@@ -61,7 +61,7 @@ LINUX_BINARY = "obs"
 MAC_BINARY = "/Applications/OBS.app/Contents/MacOS/OBS"
 MAC_SUPPORT = "/Library/Application Support"
 GRAPHICS_TOKEN, MEDIA_TOKEN = "__RACECAST_GRAPHICS__", "__RACECAST_MEDIA__"
-# Capture inputs that would open a device or ask for a permission; they become empty media inputs.
+# Capture inputs that would open a device or ask for a permission; neutralize_devices replaces them.
 DEVICE_KINDS = frozenset({"coreaudio_input_capture", "coreaudio_output_capture", "sck_audio_capture",
                           "screen_capture", "av_capture_input", "av_capture_input_v2", "macos_avcapture",
                           "pulse_input_capture", "pulse_output_capture", "alsa_input_capture",
@@ -74,6 +74,7 @@ VIDEO_DEVICE_KINDS = frozenset({"screen_capture", "av_capture_input", "av_captur
                                 "xshm_input", "xcomposite_input", "dshow_input", "window_capture", "game_capture",
                                 "monitor_capture"})
 CAPTURE_PLACEHOLDER = os.path.join(os.path.dirname(os.path.abspath(__file__)), "assets", "commentator-capture.png")
+WEBCAM_PLACEHOLDER = os.path.join(os.path.dirname(os.path.abspath(__file__)), "assets", "commentator-webcam.png")
 PROGRAM_DIR = "program"
 HUD_SOURCE = "HUD Overlay"
 STINT_SCENE = "Stint"
@@ -104,12 +105,14 @@ def mac_backup_mark(home):
 
 def neutralize_devices(collection):
     """`collection` with every DEVICE_KINDS input turned into an input of the same name that
-    captures nothing, so the relay's requests to it still find it: a video capture shows
-    CAPTURE_PLACEHOLDER, any other device becomes an empty media input."""
+    captures nothing, so the relay's requests to it still find it: a webcam shows
+    WEBCAM_PLACEHOLDER, any other video capture CAPTURE_PLACEHOLDER, and any other device
+    becomes an empty media input."""
     for src in collection.get("sources") or []:
         if isinstance(src, dict) and src.get("id") in VIDEO_DEVICE_KINDS:
             src["id"] = src["versioned_id"] = "image_source"
-            src["settings"] = {"file": CAPTURE_PLACEHOLDER}
+            webcam = "webcam" in str(src.get("name", "")).lower()
+            src["settings"] = {"file": WEBCAM_PLACEHOLDER if webcam else CAPTURE_PLACEHOLDER}
         elif isinstance(src, dict) and src.get("id") in DEVICE_KINDS:
             src["id"] = src["versioned_id"] = "ffmpeg_source"
             src["settings"] = {"is_local_file": True, "local_file": ""}

@@ -5,6 +5,7 @@ credentials (never typed into a page); like every page role it aborts requests t
 machine. Each action fills CTC's labelled controls, submits and reads the result from the
 page it lands on. A CTC error page, a field error or an error flash fails the step with its text."""
 import datetime
+import os
 import re
 from urllib.parse import urlsplit
 
@@ -81,6 +82,24 @@ class CtcAdminRole(Surface):
     selectors = ctc_selectors.CTC
     page_scrolls = True
     path_args = {"team": ("logo",)}   # the loader resolves these against the scenario's folder
+
+    @staticmethod
+    def check_args(do, args, ctc):
+        """The problem with a step's args that the scenario can show before the run, or None."""
+        if do != "team":
+            return None
+        colors = args.get("colors") or {}
+        if not (isinstance(colors, dict) and set(colors) <= set(TEAM_COLORS)
+                and all(isinstance(v, str) and COLOR_RE.fullmatch(v) for v in colors.values())):
+            return f"team: colors maps {', '.join(TEAM_COLORS)} to #rrggbb, not {colors!r}"
+        team = next((t for t in (ctc or {}).get("teams", []) if t.get("short") == args.get("short")), {})
+        if colors.get("primary") and team.get("color") and colors["primary"].lower() != team["color"].lower():
+            return (f"team: colors.primary {colors['primary']} is not the colour of {team['short']} in [ctc] teams "
+                    f"({team['color']}), which the sheet shows")
+        logo = args.get("logo")
+        if logo is not None and not os.path.isfile(logo):
+            return f"team: logo {logo} is no file"
+        return None
 
     def open(self):
         super().open()
@@ -191,9 +210,9 @@ class CtcAdminRole(Surface):
         if not isinstance(drivers, list) or not all(isinstance(d, str) and d.strip() for d in drivers):
             raise StepError(f"team: drivers is a list of PSN IDs, not {drivers!r}")
         colors, logo = args.get("colors") or {}, args.get("logo")
-        if not (isinstance(colors, dict) and set(colors) <= set(TEAM_COLORS)
-                and all(isinstance(v, str) and COLOR_RE.fullmatch(v) for v in colors.values())):
-            raise StepError(f"team: colors maps {', '.join(TEAM_COLORS)} to #rrggbb, not {colors!r}")
+        problem = self.check_args("team", args, None)
+        if problem:
+            raise StepError(problem)
         self._go("/admin/teams/new")
         self.fill(self.sel("team_name"), name, "Name")
         self.fill(self.sel("team_short"), short, "Short Name")
@@ -333,6 +352,7 @@ class CtcAdminRole(Surface):
         self.fill(self.sel("category"), channels[category], "Current Match Category ID")
         for channel, url in hooks.items():
             hook, channel_id = WEBHOOKS[channel]
+            self.ctx.secrets.add(url)
             self.fill(self.sel(hook), url, f"{channel} webhook")
             if channel_id:
                 self.fill(self.sel(channel_id), channels[channel], f"{channel} channel ID")

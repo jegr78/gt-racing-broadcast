@@ -649,6 +649,10 @@ def t_a_film_that_cuts_waits_shows_no_uncaptioned_stretch():
     assert not shown & set(range(8, 55)), f"the uncaptioned stretch is cut: {sorted(shown & set(range(8, 55)))[:5]}"
     assert not any(p.frame(i)["ff"] for i in range(p.frames)), "a cut film shows no fast-forward"
     assert p.duration < sped.duration, (p.duration, sped.duration)
+    assert all(math.isfinite(seg.speed) for seg in p.segments), "a cut is left out, not played at infinite speed"
+    resumes = p.out_time(55.0)
+    assert p.out_time(30.0) == resumes and p.out_time(8.5) <= resumes, \
+        "a source time inside a cut maps to where the film resumes"
 
 
 def _late_view_timeline(late):

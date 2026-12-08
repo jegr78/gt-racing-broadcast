@@ -17,7 +17,7 @@ import time
 
 import e2e_safety
 import stream_stub
-from roles import selectors
+from roles import ctc_selectors, selectors
 
 TIMELINE = "timeline.json"
 # The record run's own limits, checked before the stack starts: the unit's on Linux, the
@@ -73,7 +73,12 @@ POINTER_SCRIPT = """(() => {
 })()"""
 
 
-def mask_script(masked=selectors.LINKS):
+# the links, and the webhook URL fields, whose URL carries its token
+MASKED = (*selectors.LINKS, ctc_selectors.STANDIN["webhook_url"],
+          *(ctc_selectors.CTC[k] for k in ("hook_announcements", "hook_results", "hook_standings")))
+
+
+def mask_script(masked=MASKED):
     """An init script that paints every match of `masked` (and its children) black. It
     changes paint only, so a role still finds and reads the element, and it is adopted
     before the first paint."""

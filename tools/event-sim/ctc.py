@@ -9,6 +9,7 @@ import dataclasses
 import json
 import os
 import subprocess
+from urllib.parse import urlsplit
 
 import ports
 
@@ -17,6 +18,7 @@ PROJECT = "ctc-sim"
 URL = "http://127.0.0.1:9096"
 DISCORD = "http://127.0.0.1:8790"
 PORTS = (9096, 8790)
+LOCAL_DOCKER = ("unix://", "npipe://")
 DEFAULT_CATALOG = "~/.ctc-sim/catalog-seed.zip"
 KEY_LABEL = "Test-Profile Simulation"
 UP_TIMEOUT_S = 900          # the first `up` builds the image
@@ -58,15 +60,28 @@ def guild_members(checkout):
 
 
 def admin_pages(url, password, catalog, headless=True):
-    """Restore `catalog` through /admin/backup, then issue a racecast key; returns the key."""
+    """Restore `catalog` through /admin/backup, then issue a racecast key; returns the key.
+    Every request that leaves the machine is aborted and fails the prelude."""
     try:
         from playwright.sync_api import sync_playwright
     except ImportError:
         raise CtcError("Playwright is not installed (see tools/CLAUDE.md, e2e visual run)") from None
+    from roles.builtin import LOOPBACK, OFFSITE
+    blocked = set()
+
+    def keep_on_machine(route):
+        host = urlsplit(route.request.url).hostname
+        if host is None or host in LOOPBACK:
+            route.continue_()
+            return
+        blocked.add(host)
+        route.abort()
     with sync_playwright() as pw:
         browser = pw.chromium.launch(headless=headless)
         try:
-            page = browser.new_context(http_credentials={"username": "admin", "password": password}).new_page()
+            context = browser.new_context(http_credentials={"username": "admin", "password": password})
+            context.route(OFFSITE, keep_on_machine)
+            page = context.new_page()
             page.set_default_timeout(PAGE_TIMEOUT_MS)
             page.goto(url + "/admin/backup")
             page.set_input_files("#backupZip", catalog)
@@ -84,6 +99,8 @@ def admin_pages(url, password, catalog, headless=True):
             key = page.input_value("#racecast-issued-key")
             if not key:
                 raise CtcError("CTC showed no racecast key: " + _flash(page))
+            if blocked:
+                raise CtcError(f"CTC's admin pages tried to reach {', '.join(sorted(blocked))}, blocked")
             return key
         finally:
             browser.close()
@@ -96,11 +113,12 @@ def _flash(page):
 
 class CtcInstance:
     def __init__(self, checkout, run=subprocess.run, ports=ports.pids_on_port, browser_factory=admin_pages,
-                 catalog=DEFAULT_CATALOG):
+                 catalog=DEFAULT_CATALOG, environ=os.environ):
         self.checkout = os.path.abspath(checkout)
         self.script = os.path.join(self.checkout, "sim", "ctc-sim.sh")
         self.catalog = os.path.expanduser(catalog)
         self._run, self._ports, self._browser = run, ports, browser_factory
+        self._environ = environ
 
     def _sh(self, command, timeout=120, env=None):
         done = self._run([self.script, command], capture_output=True, text=True, errors="replace",
@@ -118,8 +136,23 @@ class CtcInstance:
             return ""
         return (done.stdout or "").strip().splitlines()[0] if (done.stdout or "").strip() else ""
 
+    def _docker_host(self):
+        if self._environ.get("DOCKER_HOST"):
+            return self._environ["DOCKER_HOST"]
+        try:
+            done = self._run(["docker", "context", "inspect", "--format", "{{.Endpoints.docker.Host}}"],
+                             capture_output=True, text=True, errors="replace", timeout=30)
+        except (OSError, subprocess.SubprocessError) as exc:
+            raise CtcError(f"the Docker endpoint is unknown: {exc}") from None
+        return (done.stdout or "").strip()
+
     def check(self):
-        """Refuse when 9096 or 8790 is held by anything but Compose project ctc-sim."""
+        """Refuse a Docker endpoint that is not on this machine, and 9096 or 8790 held by
+        anything but Compose project ctc-sim."""
+        host = self._docker_host()
+        if not host.startswith(LOCAL_DOCKER):
+            raise CtcError(f"Docker points to {host or 'nothing'}, not to this machine; "
+                           "the simulation runs only on a local Docker socket")
         for port in PORTS:
             holders = self._ports(port)
             if not holders:
@@ -135,14 +168,22 @@ class CtcInstance:
             raise CtcError(f"no sim/ctc-sim.sh in {self.checkout}")
         members, guild = guild_members(self.checkout), guild_ids(self.checkout)
         self.check()
-        if not os.path.isfile(self.catalog):
-            self._seed()
-        self._sh("reset")
-        self._sh("up", timeout=UP_TIMEOUT_S)
-        password = self._sh("password").strip()
-        if not password:
-            raise CtcError("ctc-sim.sh password printed nothing")
-        key = self._browser(URL, password, self.catalog)
+        try:
+            if not os.path.isfile(self.catalog):
+                self._seed()
+            self._sh("reset")
+            self._sh("up", timeout=UP_TIMEOUT_S)
+            password = self._sh("password").strip()
+            if not password:
+                raise CtcError("ctc-sim.sh password printed nothing")
+            key = self._browser(URL, password, self.catalog)
+        except Exception as exc:   # noqa: BLE001  a half-started instance is stopped whatever broke
+            problem = str(exc) if isinstance(exc, CtcError) else f"{type(exc).__name__}: {exc}"
+            try:
+                self.stop()
+            except (CtcError, OSError, subprocess.SubprocessError) as stop_exc:
+                problem += f"; stopping it failed too: {stop_exc}"
+            raise CtcError(problem) from exc
         return CtcSession(URL, DISCORD, password, key, members, guild)
 
     def _seed(self):

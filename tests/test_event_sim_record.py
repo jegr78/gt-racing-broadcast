@@ -185,6 +185,9 @@ def t_the_mask_covers_every_link_selector_and_only_changes_paint():
     for prop in ("display", "visibility", "opacity", "content-visibility"):
         assert prop not in script, f"the mask must not use {prop}: the roles still read the masked element"
     assert "adoptedStyleSheets" in script, "the mask is adopted before the first paint"
+    for sel in (roles.ctc_selectors.STANDIN["webhook_url"], *(roles.ctc_selectors.CTC[k] for k in
+                                                    ("hook_announcements", "hook_results", "hook_standings"))):
+        assert json.dumps(f"{sel} *")[1:-1] in script, f"the recording hides the webhook URL field {sel}, which carries its token"
 
 
 def t_the_pointer_never_takes_a_click_and_stays_in_the_top_frame():
@@ -910,6 +913,10 @@ def t_the_commentator_capture_shows_a_labelled_placeholder_in_the_program():
     assert device["id"] == "image_source" and os.path.isfile(device["settings"].get("file") or ""), \
         f"the commentator's capture shows a placeholder picture: {device}"
     assert by_name["Commentary Mic Device"]["settings"].get("local_file") == "", "a microphone stays silent"
+    webcam = by_name["Solo Webcam Device"]
+    assert webcam["id"] == "image_source" and os.path.basename(webcam["settings"]["file"]) == "commentator-webcam.png" \
+        and os.path.isfile(webcam["settings"]["file"]), f"the webcam shows its own placeholder: {webcam}"
+    assert os.path.basename(device["settings"]["file"]) == "commentator-capture.png", device
     if not shutil.which("ffmpeg"):
         print("skip: the placeholder's brightness needs ffmpeg")
         return

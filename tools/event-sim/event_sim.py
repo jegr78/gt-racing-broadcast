@@ -251,11 +251,17 @@ def write_timeline(rec, eng, scrub):
 
 
 def start_ctc(scn, checkout, instance=ctc.CtcInstance):
-    """The CTC prelude of a [ctc] scenario: (instance, session), or (None, None) without one."""
+    """The CTC prelude of a [ctc] scenario: (instance, session), or (None, None) without one.
+    A prelude that fails raises CtcError."""
     if not scn.ctc:
         return None, None
     inst = instance(checkout, catalog=scn.ctc["catalog"])
-    return inst, inst.prelude()
+    try:
+        return inst, inst.prelude()
+    except ctc.CtcError:
+        raise
+    except Exception as exc:   # noqa: BLE001  any prelude failure ends the run with a CTC error
+        raise ctc.CtcError(f"{type(exc).__name__}: {exc}") from exc
 
 
 def _run(scn, out, work, headed=False, no_skips=False, trace="off", load=None, record_dir=None, obs="sim",

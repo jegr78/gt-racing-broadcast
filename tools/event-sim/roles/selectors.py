@@ -2,6 +2,15 @@
 file only. `{name}` parts are filled in by the role. `tests/test_event_sim_roles.py` checks
 each id, class, label and button text against the shipped files in `SOURCES`."""
 
+import re
+
+
+def regex_literal(text):
+    """`text` as a literal inside a quoted `text-matches("...")` selector."""
+    pattern = re.sub(r"([.*+?^${}()|\[\]\\])", r"\\\1", text)
+    return pattern.replace("\\", "\\\\").replace('"', '\\"')
+
+
 PRODUCER = {
     "track": "#evt-track", "track_option": '#evt-track option[value="{track}"]',
     "track_error": "#evt-track-err",
@@ -26,7 +35,7 @@ DIRECTOR = {
     "submission_approve": '#subsBody tr:has(td.rn:text-is("{stint}")) button.approve',
     "up_next": "#hoNext .hk", "next": "#nextBtn", "next_ready": "#nextBtn.ready", "next_sub": "#nextSub",
     "on_air": "#liveOnAir", "next_step": "#nextStepText",
-    "scene": '#pgmBus button.k:text-matches("{scene}$")',
+    "scene": '#pgmBus button.k:text-matches("(^|[a-z]){scene}$")',
     "media": '#pgmBus button.k[title="{source}"]',   # the caption is the asset's label, the title its source
     "red_flag": "#pgmBus button.redflag", "live": "#liveCol",
     "live_timing": '#pgmBus button.k:has-text("LIVE TIMING")',

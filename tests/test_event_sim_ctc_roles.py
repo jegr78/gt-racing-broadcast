@@ -622,6 +622,9 @@ def t_discord_resolves_channel_and_role_names_from_the_guild():
                                                                      "900000000000000200")
     assert (value("results_channel"), value("standings_channel")) == ("900000000000000202", "900000000000000203")
     assert value("team_role") == "900000000000000013" and value("pick_channel") == "900000000000000206"
+    assert all(u in role.ctx.secrets for u in ("http://127.0.0.1:8790/api/webhooks/1/a",
+                                               "http://127.0.0.1:8790/api/webhooks/3/c")), \
+        "a webhook URL carries its token: the run scrubs it from timeline and report"
     raises(lambda: role.do("discord", {"season": "Test-Season 2027", "roles": {"ALF": "Nobody"}}), "Nobody")
 
 

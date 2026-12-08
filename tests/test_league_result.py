@@ -723,6 +723,30 @@ def t_a_resend_or_race_change_ends_the_old_follow_up():
         assert len(sim.calls(call="result-status")) == 1, "Stop event ends every follow-up"
 
 
+def t_a_race_change_while_a_post_or_status_call_runs_ends_that_follow_up():
+    for patched in ("send", "refresh"):
+        with tempfile.TemporaryDirectory() as d, league_sim.LeagueSim(key=KEY) as sim:
+            exp, src, wall, _path = _setup(d, sim)
+            _run_race(exp, src, wall)
+            real = getattr(lr, patched)
+
+            def racing(*a, real=real, exp=exp, **k):
+                answer = real(*a, **k)
+                assert exp.set_race("leg-2")["ok"]
+                return answer
+            setattr(lr, patched, racing)
+            try:
+                exp.step()
+                _follow(exp, wall, 5)
+            finally:
+                setattr(lr, patched, real)
+            asked = len(sim.calls(call="result-status"))
+            _follow(exp, wall, 30)
+            assert len(sim.calls(call="result-status")) == asked, \
+                f"a race change during {patched} ends the old race's follow-up: {asked} then " \
+                f"{len(sim.calls(call='result-status'))} status calls"
+
+
 def t_a_relay_restart_does_not_resume_a_follow_up():
     with tempfile.TemporaryDirectory() as d, league_sim.LeagueSim(key=KEY) as sim:
         exp, src, wall, _path = _setup(d, sim)

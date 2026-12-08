@@ -10,6 +10,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import types
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -33,9 +34,10 @@ STEP = {"role": "api", "do": "get", "args": {"service": "relay", "path": "/statu
 class _Run:
     """subprocess.run stand-in: records argv, answers `password` and `docker ps`."""
 
-    def __init__(self, project="ctc-sim"):
+    def __init__(self, project="ctc-sim", docker_host="unix:///var/run/docker.sock"):
         self.argv = []
         self.project = project
+        self.docker_host = docker_host
 
     def __call__(self, argv, **kw):
         self.argv.append(list(argv))
@@ -44,6 +46,8 @@ class _Run:
             out = PASSWORD + "\n"
         elif argv[:2] == ["docker", "ps"]:
             out = self.project + "\n" if self.project else ""
+        elif argv[:3] == ["docker", "context", "inspect"]:
+            out = self.docker_host + "\n"
         return subprocess.CompletedProcess(argv, 0, stdout=out, stderr="")
 
 
@@ -66,10 +70,10 @@ def _checkout():
     return d
 
 
-def _instance(run=None, holders=None, catalog=None):
+def _instance(run=None, holders=None, catalog=None, environ=None):
     holders = holders or {}
     return ctc.CtcInstance(_checkout(), run=run or _Run(), ports=lambda port: holders.get(port, []),
-                           browser_factory=_Browser(), catalog=catalog or __file__)
+                           browser_factory=_Browser(), catalog=catalog or __file__, environ=environ or {})
 
 
 def _load(data):
@@ -87,6 +91,138 @@ def _ctc_toml(extra_event=""):
             '[[step]]\nrole = "api"\ndo = "get"\nargs = { service = "relay", path = "/status" }\n')
 
 
+def t_league_only_belongs_to_a_caption_that_places_a_league_view():
+    step = '[[step]]\nrole = "{role}"\ndo = "{do}"\nargs = {args}\ncaption = "After the race"\nleague_only = true\n'
+    ctc_step = step.format(role="ctc_admin", do="results", args='{ match = "m" }')
+    assert _load(_ctc_toml() + ctc_step).steps[-1].league_only is True, "a caption on CTC's admin may start it"
+    try:
+        _load(_ctc_toml() + step.format(role="director", do="view", args='{ area = "race" }'))
+        raise AssertionError("a league_only caption on the Director Panel must be refused")
+    except scenario.ScenarioError as exc:
+        assert "league_only needs a caption on CTC's admin or a Discord view" in str(exc), exc
+
+
+def t_a_team_brand_is_keyed_as_the_relay_keys_it():
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("feeds", os.path.join(ROOT, "src", "relay", "racecast-feeds.py"))
+    feeds = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(feeds)
+    for brand in ("Audi", " Aston  Martin ", "Alfa.", "../brands/audi", "Mercedes-AMG"):
+        stem = os.path.splitext(os.path.basename(stack.brand_logo(brand)))[0]
+        assert stem == feeds.asset_key(brand), f"{brand!r}: the sim checks {stem!r}, the relay shows {feeds.asset_key(brand)!r}"
+    assert os.path.dirname(stack.brand_logo("../brands/audi")) == os.path.join(ROOT, "src", "assets", "brands")
+
+
+def t_a_team_steps_colours_and_logo_are_checked_when_the_scenario_loads():
+    with tempfile.TemporaryDirectory() as d:
+        with open(os.path.join(d, "alpha.png"), "wb") as fh:
+            fh.write(b"png")
+        top = _ctc_toml().replace('short = "ALF"', 'short = "ALF"\ncolor = "#c8102e"')
+
+        def load(args):
+            path = os.path.join(d, "s.toml")
+            with open(path, "w", encoding="utf-8") as fh:
+                fh.write(top + f'[[step]]\nrole = "ctc_admin"\ndo = "team"\nargs = {{ season = "S", name = "Test Alpha", '
+                               f'short = "ALF", drivers = ["Test_Alpha_1"], {args} }}\n')
+            return scenario.load(path, roles.default_registry())
+
+        assert load('colors = { primary = "#c8102e" }, logo = "alpha.png"').steps[-1].args["logo"] == \
+            os.path.join(d, "alpha.png"), "matching colours and a logo beside the scenario load"
+        for args, needle in (('colors = { primary = "red" }', "colors maps primary"),
+                             ('colors = { primary = "#1c69d4" }', "the colour of ALF in [ctc] teams"),
+                             ('logo = "missing.png"', "no file")):
+            try:
+                load(args)
+                raise AssertionError(f"{args} must be refused at load")
+            except scenario.ScenarioError as exc:
+                assert needle in str(exc), (args, str(exc))
+
+
+def t_a_prelude_that_breaks_after_the_check_stops_the_instance_and_reports_a_ctc_error():
+    class KeyErrorBrowser:
+        def __call__(self, url, password, catalog):
+            raise KeyError("application_id")
+    run = _Run()
+    inst = ctc.CtcInstance(_checkout(), run=run, ports=lambda port: [], browser_factory=KeyErrorBrowser(),
+                           catalog=__file__, environ={})
+    scn = type("S", (), {"ctc": {"catalog": __file__}})()
+    try:
+        event_sim.start_ctc(scn, inst.checkout, instance=lambda checkout, catalog: inst)
+        raise AssertionError("a broken prelude must raise")
+    except ctc.CtcError as exc:
+        assert "KeyError" in str(exc) and "application_id" in str(exc), str(exc)
+    assert [a[-1] for a in run.argv if a[0].endswith("ctc-sim.sh")][-1] == "down", "the half-started instance is stopped"
+
+
+def t_a_refused_docker_endpoint_runs_no_ctc_sim_command_at_all():
+    run = _Run(docker_host="tcp://10.0.0.5:2376")
+    inst = ctc.CtcInstance(_checkout(), run=run, ports=lambda port: [], browser_factory=_Browser(),
+                           catalog=__file__, environ={})
+    scn = type("S", (), {"ctc": {"catalog": __file__}})()
+    try:
+        event_sim.start_ctc(scn, inst.checkout, instance=lambda checkout, catalog: inst)
+        raise AssertionError("a remote Docker must be refused")
+    except ctc.CtcError:
+        pass
+    assert not [a for a in run.argv if a[0].endswith("ctc-sim.sh")], f"no down against a remote Docker: {run.argv}"
+
+
+def t_the_admin_pages_browser_keeps_every_request_on_the_machine():
+    routes, aborted, continued = [], [], []
+
+    class Stop(Exception):
+        pass
+
+    class Context:
+        def route(self, pattern, handler):
+            routes.append((pattern, handler))
+
+        def new_page(self):
+            raise Stop
+
+    class Browser:
+        def new_context(self, **_kw):
+            return Context()
+
+        def close(self):
+            pass
+
+    class Pw:
+        chromium = type("C", (), {"launch": staticmethod(lambda **_kw: Browser())})()
+
+    class Route:
+        def __init__(self, url):
+            self.request = type("R", (), {"url": url})()
+
+        def abort(self):
+            aborted.append(self.request.url)
+
+        def continue_(self):
+            continued.append(self.request.url)
+    sync_api = types.ModuleType("playwright.sync_api")
+    sync_api.sync_playwright = lambda: contextlib.nullcontext(Pw())
+    fakes = {"playwright": types.ModuleType("playwright"), "playwright.sync_api": sync_api}
+    real = {name: sys.modules.get(name) for name in fakes}
+    sys.modules.update(fakes)
+    try:
+        ctc.admin_pages(ctc.URL, PASSWORD, __file__)
+        raise AssertionError("the fake page stops the flow")
+    except Stop:
+        pass
+    finally:
+        for name, module in real.items():
+            if module is None:
+                sys.modules.pop(name, None)
+            else:
+                sys.modules[name] = module
+    assert [p for p, _h in routes] == [roles.builtin.OFFSITE], f"the context routes every offsite request: {routes}"
+    handler = routes[0][1]
+    for url in ("https://fonts.googleapis.com/css", "http://127.0.0.1:9096/admin"):
+        handler(Route(url))
+    assert aborted == ["https://fonts.googleapis.com/css"] and continued == ["http://127.0.0.1:9096/admin"], \
+        (aborted, continued)
+
+
 def t_a_foreign_holder_of_9096_is_refused_before_any_reset():
     run = _Run(project="")
     inst = _instance(run=run, holders={9096: [4242]})
@@ -96,6 +232,18 @@ def t_a_foreign_holder_of_9096_is_refused_before_any_reset():
     except ctc.CtcError as exc:
         assert "4242" in str(exc) and "9096" in str(exc), exc
     assert not any(a[-1] == "reset" for a in run.argv), run.argv
+
+
+def t_a_docker_that_is_not_on_this_machine_is_refused_before_any_reset():
+    for run, environ, host in ((_Run(docker_host="tcp://10.0.0.5:2376"), {}, "tcp://10.0.0.5:2376"),
+                               (_Run(), {"DOCKER_HOST": "ssh://box"}, "ssh://box")):
+        try:
+            _instance(run=run, environ=environ).prelude()
+            raise AssertionError(f"{host} must be refused")
+        except ctc.CtcError as exc:
+            assert host in str(exc) and "this machine" in str(exc), str(exc)
+        assert not any(a[-1] == "reset" for a in run.argv), run.argv
+    _instance(environ={"DOCKER_HOST": "unix:///run/user/501/docker.sock"}).check()
 
 
 def t_the_ctc_sim_project_may_hold_its_own_ports():

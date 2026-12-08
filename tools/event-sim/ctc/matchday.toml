@@ -942,4 +942,6 @@ do = "get"
 args = { path = "/status" }
 expect = ["len(page('ctc_admin').blocked) == 0", "len(page('discord:admin').blocked) == 0",
           "len(page('discord:alpha-manager').blocked) == 0", "len(page('discord:bravo-manager').blocked) == 0",
+          "len(page('director').blocked) == 0", "len(page('producer').blocked) == 0",
+          "len(page('race_control').blocked) == 0", "len(page('viewer').blocked) == 0",
           "outside(pluck(standin.log, 'place'), ['announcements', 'stewards', 'md1-rs-alf-vs-brv', None]) == []"]
