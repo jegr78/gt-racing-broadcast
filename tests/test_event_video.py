@@ -593,6 +593,64 @@ def t_ctc_and_discord_pages_stand_on_the_stage_only_around_their_steps():
     assert not _present(third, "ctc_admin") and not _present(third, "discord:alpha-manager"), \
         f"on race day the league pages leave the stage to the broadcast: {third['rects']}"
 
+def t_after_the_broadcast_only_the_league_pages_stand_on_the_stage():
+    p = fp.Plan({"scenario": "league", "steps": [
+        _step("quali", "director", 0.0, 1.0, 2.0, chapter="The match", caption="The director starts qualifying"),
+        _step("results", "ctc_admin", 2.0, 3.0, 4.0, chapter="After the race", caption="The admin saves the result",
+              league_only=True),
+        _step("posted", "discord:admin", 4.0, 5.0, 6.0, caption="The result is posted"),
+        _step("end", "api", 6.0, 6.1, 8.0),
+    ], "recordings": [_rec("director", 0.0), _rec("program", 0.0), _rec("ctc_admin", 0.0), _rec("discord:admin", 0.0)]})
+    assert _present(_at(p, 1.0), "director"), "during the broadcast the director stands on the stage"
+    for t in (3.0, 5.0):
+        f = _at(p, t)
+        gone = [v for v in ("director", "program") if _present(f, v)]
+        assert not gone, f"after the broadcast {gone} leave the stage: {f['rects']}"
+    assert _present(_at(p, 5.0), "discord:admin") and not _present(_at(p, 5.0), "ctc_admin")
+
+
+def t_the_program_comes_on_with_the_caption_that_first_names_it():
+    p = fp.Plan({"scenario": "league", "steps": [
+        _step("season", "ctc_admin", 0.0, 1.0, 2.0, chapter="Before race day", caption="The admin makes the season"),
+        _step("lineup", "discord:admin", 2.0, 3.0, 4.0, caption="The manager opens /lineup"),
+        _step("track", "director", 4.0, 5.0, 6.0, chapter="The match", caption="The director picks the track"),
+        _step("on_air", "director", 6.0, 7.0, 8.0, caption="PROGRAM goes on air", focus=["program", "director"]),
+        _step("end", "api", 8.0, 8.1, 10.0),
+    ], "recordings": [_rec("program", 0.0), _rec("ctc_admin", 0.0), _rec("discord:admin", 2.5),
+                      _rec("director", 0.0)]})
+    for t in (1.0, 2.2, 3.0, 5.0):
+        assert not _present(_at(p, t), "program"), f"before it is on air the program does not stand at {t}"
+    assert _present(_at(p, 7.0), "program"), "the program stands from the caption that names it"
+
+
+def t_the_stage_is_never_empty_while_the_next_league_page_opens():
+    p = fp.Plan({"scenario": "league", "steps": [
+        _step("hook", "discord:admin", 0.0, 1.0, 2.0, chapter="Before race day", caption="The admin makes a webhook"),
+        _step("season", "ctc_admin", 6.0, 7.0, 8.0, caption="CTC's admin makes the season"),
+        _step("end", "api", 8.0, 8.1, 10.0),
+    ], "recordings": [_rec("discord:admin", 0.0), _rec("ctc_admin", 6.0)]})
+    empty = [i for i in range(p.frames) if not p.frame(i).get("card")
+             and not any(r[4] > 0 for r in p.frame(i)["rects"].values())]
+    assert not empty, f"a league page stays until the next one can stand: empty frames {empty[:3]}...{empty[-3:]}"
+
+
+def _gap_timeline(**film):
+    return {"scenario": "league", **film, "steps": [
+        _step("season", "ctc_admin", 0.0, 1.0, 2.0, chapter="Before race day", caption="CTC's admin makes the season"),
+        _step("teams", "ctc_admin", 2.0, 30.0, 60.0),
+        _step("picks", "ctc_admin", 60.0, 61.0, 62.0, caption="The admin opens picks"),
+        _step("end", "api", 62.0, 62.1, 64.0),
+    ], "recordings": [_rec("ctc_admin", 0.0)]}
+
+
+def t_a_film_that_cuts_waits_shows_no_uncaptioned_stretch():
+    p, sped = fp.Plan(_gap_timeline(cut_waits=True)), fp.Plan(_gap_timeline())
+    shown = {round(p.src_time(i / p.fps)) for i in range(p.frames)}
+    assert not shown & set(range(8, 55)), f"the uncaptioned stretch is cut: {sorted(shown & set(range(8, 55)))[:5]}"
+    assert not any(p.frame(i)["ff"] for i in range(p.frames)), "a cut film shows no fast-forward"
+    assert p.duration < sped.duration, (p.duration, sped.duration)
+
+
 def _late_view_timeline(late):
     """A practice chapter whose dashboard closes during its caption's hold; `late` opens just
     before, and the next chapter's card and caption name it."""

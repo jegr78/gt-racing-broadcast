@@ -14,7 +14,7 @@ PRODUCER = {
     "view": '.navitem[data-nav="{view}"]',
     "relay_restart": """[data-view="services"] button[onclick="op('relay-restart', true)"]""",
     "invite": "#evt-invite-text", "timing": "#evt-timing-text",
-    "league_ref": "#ls-ref", "league_load": "#ls-load", "league_event": "#ls-event",
+    "league_ref": "#ls-ref", "league_load": "#ls-load", "league_event": "#ls-event", "league_timing": "#ls-timing",
     "league_title": "#ls-title", "league_error": "#ls-err", "league_races": "#ls-races",
 }
 
@@ -26,7 +26,7 @@ DIRECTOR = {
     "submission_approve": '#subsBody tr:has(td.rn:text-is("{stint}")) button.approve',
     "up_next": "#hoNext .hk", "next": "#nextBtn", "next_ready": "#nextBtn.ready", "next_sub": "#nextSub",
     "on_air": "#liveOnAir", "next_step": "#nextStepText",
-    "scene": '#pgmBus button.k:has-text("{scene}")',
+    "scene": '#pgmBus button.k:text-matches("{scene}$")',
     "media": '#pgmBus button.k[title="{source}"]',   # the caption is the asset's label, the title its source
     "red_flag": "#pgmBus button.redflag", "live": "#liveCol",
     "live_timing": '#pgmBus button.k:has-text("LIVE TIMING")',
@@ -87,7 +87,7 @@ COMMENTATOR = {
 }
 
 VIEWER = {"rows": "#timing tbody tr", "session": "#session", "state": "#state",
-             "fastest": "#fastest", "class_filter": "#class-filter"}
+             "fastest": "#fastest", "class_filter": "#class-filter", "league": "#league"}
 
 DRIVER = {"entry": "#entry", "entry_option": '#entry option[value="{entry}"]', "segment": "#segment",
           "segments": '#segment option:not([value=""])',

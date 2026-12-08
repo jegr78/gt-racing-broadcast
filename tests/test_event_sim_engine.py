@@ -316,6 +316,13 @@ def t_film_cards_are_checked_at_load():
     assert scn.steps[0].card == card and scn.steps[1].card is None, "the card reaches its step, and only that one"
     assert (scn.intro, scn.outro) == (title, title), "intro and outro reach the scenario"
     assert (_scn([view]).intro, _scn([view]).outro) == (None, None), "a scenario without them has none"
+    assert _scn([view], cut_waits=True).cut_waits is True and _scn([view]).cut_waits is False, \
+        "cut_waits reaches the scenario, off by default"
+    _refused([view], "cut_waits must be true or false", cut_waits="yes")
+    assert _scn([dict(view, league_only=True)]).steps[0].league_only is True and _scn([view]).steps[0].league_only \
+        is False, "league_only reaches its step, off by default"
+    _refused([dict(view, league_only="yes")], "league_only must be true or false")
+    _refused([{"role": "director", "do": "view", "league_only": True}], "league_only needs a caption")
     for bad in ("Race day", {"title": "Race day"}, {"title": "", "subtitle": "x"}, {"title": "x", "subtitle": 3},
                 dict(card, colour="red")):
         _refused([dict(view, card=bad)], "card must be a table with a non-empty title and subtitle")

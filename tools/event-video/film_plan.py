@@ -175,12 +175,13 @@ def beats(steps, lead_in=LEAD_IN_S, hold=HOLD_S):
 
 
 def pace(steps, t0, t1, lead_in=LEAD_IN_S, hold=HOLD_S, speed=WAIT_SPEED, min_wait=MIN_WAIT_S,
-         intro=None, outro=None):
+         intro=None, outro=None, cut=False):
     """(segments, marks): contiguous segments from t0 to t1 and, per captioned step, the
     output times its caption starts (shown), its action starts (act) and its caption ends. A captioned step plays its lead-in, action
     and hold in real time; where the source has no time for them (the next step follows at
     once), the picture stands still. Every other stretch is sped up by `speed`, or by the
-    least whole factor that fits it into MAX_WAIT_S, unless it is shorter than `min_wait`. The intro, a step's `card` (before the chapter it opens,
+    least whole factor that fits it into MAX_WAIT_S, unless it is shorter than `min_wait`; with `cut`
+    it takes no film time at all. The intro, a step's `card` (before the chapter it opens,
     marked `card`) and the outro are stills of their own."""
     captioned = [s for s in steps if s.get("caption")]
     params = beats(steps, lead_in, hold)
@@ -210,6 +211,8 @@ def pace(steps, t0, t1, lead_in=LEAD_IN_S, hold=HOLD_S, speed=WAIT_SPEED, min_wa
             merged.append([a, b])
 
     def wait(a, b):
+        if cut:
+            return math.inf
         return 1.0 if b - a < min_wait else max(speed, float(math.ceil((b - a) / MAX_WAIT_S)))
 
     parts, at = [], t0
@@ -470,7 +473,7 @@ class Plan:
         if self.t1 <= self.t0:
             raise ValueError("the timeline's steps last no time")
         self.segments, self._marks = pace(self.steps, self.t0, self.t1, lead_in, hold, wait_speed, min_wait,
-                                          intro, outro)
+                                          intro, outro, bool(timeline.get("cut_waits")))
         self._seg_ends = [s.b for s in self.segments]
         self._seg_outs = [s.out for s in self.segments]
         self._moving = [s for s in self.segments if s.speed]
@@ -572,7 +575,9 @@ class Plan:
         leaves with the next caption; one named
         again later comes back with that chapter. A cockpit no caption names stays, and so
         does the one on air at the end. A tab a page opened, an overlay page standing in for the
-        program, CTC's admin and a Discord view are placed only by the captions that name them."""
+        program, CTC's admin and a Discord view are placed only by the captions that name them;
+        from a `league_only` caption on, they are the only views on the stage. The program comes
+        on with the first caption that names it."""
         caps = [s for s in self.steps if s.get("caption")]
         chapter_start, start, pending = [], 0, False
         for s in self.steps:
@@ -606,9 +611,15 @@ class Plan:
                 stays = not after or any(n in incoming.get(v, ()) for n in group)
                 spans.setdefault(v, []).append((chapter_start[group[0]], len(caps) if stays else group[-1]))
 
+        league_only = next((n for n, s in enumerate(caps) if s.get("league_only")), len(caps))
+        named = [n for n, s in enumerate(caps) if PROGRAM in (s.get("focus") or []) + [s["role"]]]
+        program_from = named[0] if named else 0
+
         def on(v, n):
             if _tab_of(v) or v.startswith(("page:", DISCORD)) or v == CTC:
                 return v in (caps[n].get("focus") or []) + [caps[n]["role"]]
+            if n >= league_only or (v == PROGRAM and n < program_from):
+                return False
             if v not in spans:
                 return True
             return any(a <= n <= b for a, b in spans[v])
@@ -629,6 +640,9 @@ class Plan:
             s = self.src_time(t)
             placed = self._present[n] if caps else list(self.views)
             now = [v for v in placed if self._open_at(v, s, t)]
+            if not now and present:
+                # the views on the stage stay until a placed view's page is open
+                now = [v for v in present if self._open_at(v, s, t)]
             new = focus_layout(caps[n], layout, now) if caps else Layout(())
             if not new.large and now:
                 new = Layout((now[0],))

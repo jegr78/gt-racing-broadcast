@@ -477,6 +477,26 @@ def t_season_and_team_read_their_ids_and_the_team_joins_the_season_with_its_driv
     raises(lambda: role.do("team", {"season": "Nope", "name": "X", "short": "X", "drivers": []}), "Nope")
 
 
+def t_a_team_gets_its_brand_colours_and_logo_in_the_team_editor():
+    role, page, _ = admin()
+    for key in ("add_team_select", "add_team", "team_name", "team_short", "save", "team_primary", "team_secondary",
+                "team_accent", "team_logo", "upload_logo"):
+        page.add(CSEL[key], options=[TEAMS["ALF"]])
+    page.add(CSEL["team_link"].format(short="ALF"), attrs={"href": "/admin/teams/" + TEAMS["ALF"]})
+    role.seasons["Test-Season 2027"] = SEASON
+    logo = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "tools", "event-sim", "ctc",
+                        "logos", "alpha.png")
+    role.do("team", {"season": "Test-Season 2027", "name": "Test Alpha", "short": "ALF", "drivers": [],
+                     "colors": {"primary": "#c8102e", "secondary": "#1a1a1a", "accent": "#ffffff"}, "logo": logo})
+    assert [page.els[CSEL[k]].value for k in ("team_primary", "team_secondary", "team_accent")] == \
+        ["#c8102e", "#1a1a1a", "#ffffff"], "the editor takes the team's colours"
+    assert page.els[CSEL["team_logo"]].value == logo and (CSEL["upload_logo"], "no wait") in page.clicks, \
+        "the logo is uploaded"
+    assert fake.BASE + "/admin/teams/" + TEAMS["ALF"] + "/edit" in page.gotos, page.gotos
+    raises(lambda: role.do("team", {"season": "Test-Season 2027", "name": "X", "short": "ALF", "drivers": [],
+                                    "colors": {"primary": "red"}}), "colors")
+
+
 def t_a_season_adds_its_tracks_and_freezes_its_category_pool():
     role, page, _ = admin()
     for key in ("season_name", "season_year", "season_number", "lineup_size", "save", "add_tracks",
@@ -672,6 +692,9 @@ def t_publish_posts_the_named_outputs_and_saves_the_teaser_before_the_preview():
     assert f"{fake.BASE}/admin/matches/{MATCH}/edit" in page.gotos, page.gotos
     raises(lambda: role.do("publish", {"match": MATCH, "outputs": ["match preview"]}), "teaser")
     raises(lambda: role.do("publish", {"match": MATCH, "outputs": ["poster"]}), "poster")
+    page.add(CSEL["post_lineups"])
+    assert role.do("publish", {"match": MATCH, "outputs": ["lineups"]}) == {"posted": ["lineups"]}
+    assert (CSEL["post_lineups"], "no wait") in page.clicks, "Post Lineups is pressed on the match page"
 
 
 def t_matchday_settings_posts_the_matchday_schedule_graphic_and_announcement():

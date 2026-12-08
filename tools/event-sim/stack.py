@@ -161,10 +161,11 @@ def sheet_tabs(scn):
             labels.append(label)
     vocab_rows = max(len(labels), len(names), len(teams), len(RACE_CONTROL))
     classes = event_classes(scn.event, teams)
+    looks = event_looks(scn.event, len(teams))
     config = [["Teams", "Stints", "Streamers", "Session", "Race Control", "Flag"] + (["Class"] if classes else [])
               + ["Brand", "BG Color", "Text Color"]]
     for i in range(vocab_rows):
-        brand, bg = drive.TEAM_LOOKS[i] if i < len(teams) else ("", "")
+        brand, bg = looks[i] if i < len(teams) else ("", "")
         config.append([teams[i] if i < len(teams) else "",
                        labels[i] if i < len(labels) else "", names[i] if i < len(names) else "",
                        "Race" if i == 0 else "", RACE_CONTROL[i] if i < len(RACE_CONTROL) else "",
@@ -231,6 +232,19 @@ def event_roster(event):
         return drive.roster(cars) if cars is not None else []
     except ValueError as exc:
         raise ValueError(f"event.{exc}") from None
+
+
+def brand_logo(brand):
+    """The bundled logo of a brand name, as the relay keys it."""
+    return os.path.join(ROOT, "src", "assets", "brands", brand.strip().lower().replace(" ", "-") + ".png")
+
+
+def event_looks(event, count):
+    """(brand, tile colour) per car: an entry's own, else the simulated roster's."""
+    entries = event.get("entries") or []
+    return [(entries[i].get("brand", drive.TEAM_LOOKS[i][0]) if i < len(entries) else drive.TEAM_LOOKS[i][0],
+             entries[i].get("color", drive.TEAM_LOOKS[i][1]) if i < len(entries) else drive.TEAM_LOOKS[i][1])
+            for i in range(count)]
 
 
 def event_classes(event, teams):

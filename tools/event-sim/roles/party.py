@@ -477,10 +477,14 @@ class ProducerRole(Surface):
         return self._job("relay_restart", "relay-restart", "Restart relay")
 
     def act_league(self, args):
-        """Load the league service's event for `ref` on the Event Profile view."""
+        """Load the league service's event for `ref` on the Event Profile view; with `timing_page`,
+        its widgets also go on the public live timing page."""
         ref = args.get("ref")
         if not isinstance(ref, str) or not ref.strip():
             raise StepError(f"league: ref is the league service's reference, not {ref!r}")
+        timing = args.get("timing_page", False)
+        if not isinstance(timing, bool):
+            raise StepError(f"league: timing_page is true or false, not {timing!r}")
         self.view("profile")
         self.fill(self.sel("league_ref"), ref, "League service event reference")
         try:
@@ -492,7 +496,16 @@ class ProducerRole(Surface):
         if not body.get("ok"):
             raise StepError(f"league: {body.get('error') or 'loading failed'}")
         self.until(self.pg.locator(self.sel("league_event")).first.is_visible, "the loaded event")
-        return {"ref": ref, "title": self.text(self.sel("league_title")), "races": self.text(self.sel("league_races"))}
+        out = {"ref": ref, "title": self.text(self.sel("league_title")), "races": self.text(self.sel("league_races"))}
+        if timing:
+            what = "League widgets on the public live timing page"
+            box = self.control(self.sel("league_timing"), what)
+            body = self.answered(lambda: box.set_checked(True, timeout=CONTROL_MS), "/api/league-event/timing",
+                                 what).json() or {}
+            if not body.get("ok"):
+                raise StepError(f"league: {what}: {body.get('error') or 'switching failed'}")
+            out["timing_page"] = True
+        return out
 
     def act_start_event(self, args):
         self.view("home")
@@ -1372,12 +1385,15 @@ class ViewerRole(Surface):
         rows = self.texts(self.sel("rows"))[:self.MAX_ROWS]
         return {"session": self.text(self.sel("session")),
                 "state": self.shown(self.sel("state")), "fastest": self.shown(self.sel("fastest")),
-                "rows": rows, "cars": len(rows)}
+                "rows": rows, "cars": len(rows), "league": self.shown(self.sel("league"))}
 
     def act_read(self, args):
-        """What the page shows once it lists `cars` rows (default 1; 0 reads at once)."""
+        """What the page shows once it lists `cars` rows (default 1; 0 reads at once) and, with
+        `league`, the league widgets above the timing."""
         cars = int(args.get("cars", 1))
         self.until(lambda: self.count(self.sel("rows")) >= cars, f"{cars} cars in the timing")
+        if args.get("league"):
+            self.until(lambda: self.shown(self.sel("league")), "the league widgets above the timing")
         return self.facts()
 
     def act_class_filter(self, args):

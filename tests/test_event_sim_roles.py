@@ -132,6 +132,9 @@ class Locator:
     def fill(self, text, timeout=None):
         self._el().value = text
 
+    def set_input_files(self, files, timeout=None):
+        self._el().value = files
+
     def press(self, key, timeout=None):
         if self._el().on_change:
             self._el().on_change()
@@ -1123,6 +1126,25 @@ def t_league_loads_the_reference_and_reads_the_loaded_event():
     fails(lambda: role.do("league", {}), "ref")
 
 
+def t_league_puts_the_widgets_on_the_public_timing_page_when_asked():
+    role, page, _ = producer()
+    page.add('.navitem[data-nav="profile"]')
+    page.add("#ls-ref")
+    event = page.add("#ls-event", visible=False)
+    page.add("#ls-title", text="Matchday 1 | ALF vs BRV")
+    page.add("#ls-races", text="1 race")
+    page.add("#ls-load", on_click=lambda: (page.respond("/api/league-event/load", body={"ok": True}),
+                                           setattr(event, "visible", True)))
+    box = page.add("#ls-timing", checked=False,
+                   on_change=lambda: page.respond("/api/league-event/timing", body={"ok": True}))
+    out = role.do("league", {"ref": "match-1", "timing_page": True})
+    assert box.checked is True and out["timing_page"] is True, "the league widgets go on the public timing page"
+    box.on_change = lambda: page.respond("/api/league-event/timing", body={"ok": False, "error": "no event"})
+    box.checked = False
+    fails(lambda: role.do("league", {"ref": "match-1", "timing_page": True}), "no event")
+    fails(lambda: role.do("league", {"ref": "match-1", "timing_page": "yes"}), "timing_page")
+
+
 def t_race_settings_change_only_what_is_asked():
     role, page, _ = producer()
     sent = []
@@ -1209,7 +1231,7 @@ def t_every_control_action_is_timed_with_what_it_pressed():
 def t_scene_names_its_key():
     role, page, _ = make(party.DirectorRole)
     fails(lambda: role.do("scene", {"scene": "Nowhere"}), "0 matching scene keys")
-    key = '#pgmBus button.k:has-text("STINT")'
+    key = roles.selectors.DIRECTOR["scene"].format(scene="STINT")
 
     def cut():
         page.respond("/obs/scene")
@@ -2100,8 +2122,12 @@ def t_a_viewer_opens_the_timing_link_and_reads_the_page():
     out = role.do("read", {})
     assert page.gotos == [BASE + "/console/timing?l=LINK%20id%2F1"], page.gotos
     assert out == {"session": "Lap 2 Stint 1", "state": "", "fastest": "Fastest lap 0:21.6",
-                   "rows": ["1 11 Driver 11-1", "2 22 Driver 22-1"], "cars": 2}, out
+                   "rows": ["1 11 Driver 11-1", "2 22 Driver 22-1"], "cars": 2, "league": ""}, out
     assert "LINK" not in json.dumps(role.page()), "the timing link never reaches a result"
+    league = page.add("#league", text="", visible=False)
+    page.after(1.0, lambda: (setattr(league, "text", "Live score\nALF 12 BRV 9"), setattr(league, "visible", True)))
+    assert role.do("read", {"league": True})["league"] == "Live score ALF 12 BRV 9", \
+        "read waits for the league widgets above the timing"
     late, _, _ = make(party.ViewerRole)
     fails(lambda: late.do("read", {}), "no timing link yet")
 
@@ -2133,7 +2159,7 @@ def t_a_freshly_opened_page_is_read_once_it_has_rendered():
     assert rc.do("approve_driver", {"name": "Bo"}) == {"name": "Bo"}
 
     director, page, _ = make(party.DirectorRole)
-    key = '#pgmBus button.k:has-text("STINT")'
+    key = roles.selectors.DIRECTOR["scene"].format(scene="STINT")
 
     def cut():
         page.respond("/obs/scene")
@@ -3782,6 +3808,23 @@ def t_the_full_scenarios_red_flag_is_a_lobby_crash_restarted_in_a_new_lobby():
     assert not [s for s in steps if s.role == "drivers" and s.do in ("box", "end_session", "lobby")
                 and _after(by, s.id, "red_flag") and _after(by, "leave_box", s.id)], \
         "no car drives to the box of the crashed lobby and none waits in a box on lap 0"
+
+
+def t_a_scene_key_is_found_by_its_label_and_not_by_its_bus_tag():
+    with open(os.path.join(ROOT, "src", "director", "director-panel.html"), encoding="utf-8") as fh:
+        panel = fh.read()
+    crew = set(re.findall(r'\{label:"([^"]+)",\s*scene:', panel))
+    solo = set(re.findall(r'soloMacro\("([^"]+)"', panel))
+    assert {"STINT", "FEED A ON AIR"} <= crew and "PROGRAM" in solo, (sorted(crew), sorted(solo))
+    selector = roles.selectors.DIRECTOR["scene"]
+    found = re.search(r'text-matches\("(.*)"\)', selector)
+    assert found, f"the scene key is matched on its whole text, not a substring that the bus tag also holds: {selector}"
+    for labels in (crew, solo):
+        keys = ["program" + label for label in labels]
+        for label in labels:
+            pattern = re.compile(found.group(1).format(scene=label), re.IGNORECASE)
+            hits = [k for k in keys if pattern.search(k)]
+            assert hits == ["program" + label], f"scene {label!r} matches {hits}"
 
 
 if __name__ == "__main__":
