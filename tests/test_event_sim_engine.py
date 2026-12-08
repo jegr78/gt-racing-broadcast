@@ -2297,7 +2297,7 @@ def t_obs_probe_tells_whether_a_graphic_covers_the_program_once_its_fade_is_over
     assert expect.truth("obs.covers('Program', 'Race Results')", names)[0], \
         "an OBS without pictures (the simulated one) answers whether the item is shown"
     graphic, hud = bytes([200, 180, 20]) * 16, bytes([10, 10, 10]) * 16
-    blend = bytes((a + b) // 2 for a, b in zip(graphic, hud))
+    blend = bytes((a + b) // 2 for a, b in zip(graphic, hud, strict=True))
     frames, asked = {"Race Results": (graphic, 4, 4), "Program": (blend, 4, 4)}, []
 
     def source_frame(source, fresh=False):

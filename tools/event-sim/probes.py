@@ -304,7 +304,7 @@ class ObsProbe(Probe):
         mine, theirs = frame(scene, fresh=True), frame(source, fresh=True)
         if mine is None or theirs is None or mine[1:] != theirs[1:] or not mine[0]:
             return False
-        return sum(abs(a - b) for a, b in zip(mine[0], theirs[0])) / len(mine[0]) <= COVER_TOLERANCE
+        return sum(abs(a - b) for a, b in zip(mine[0], theirs[0], strict=True)) / len(mine[0]) <= COVER_TOLERANCE
 
     def _identity(self, feed):
         """The (code, stint) a feed's picture carries: a real OBS's own picture of the feed
