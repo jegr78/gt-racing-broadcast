@@ -106,6 +106,7 @@ def main():
         cp(f"docs/{f}", f)
     cp("docs/slides", "docs/slides")   # onboarding decks and cheat sheet, vendored Reveal
     cp("director/director-panel.html", "director-panel.html")
+    cp("director/fonts", "fonts")   # the panel's vendored fonts, inlined by the relay
     cp("obs/hud.html", "hud.html")
     cp("obs/hud-preview.html", "hud-preview.html")
     cp("obs/splitscreen.html", "splitscreen.html")

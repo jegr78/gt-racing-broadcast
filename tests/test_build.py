@@ -85,6 +85,13 @@ def t_every_served_html_page_is_shipped():
         f"(they would 404 in the distributed package): {missing}")
 
 
+def t_the_panel_ships_with_its_fonts_beside_it():
+    build_src = _build_src()
+    assert 'cp("director/director-panel.html", "director-panel.html")' in build_src, "the panel's package path moved"
+    assert 'cp("director/fonts", "fonts")' in build_src, \
+        "the relay inlines fonts/ beside the panel; without it the package panel has no fonts"
+
+
 def t_console_pages_are_shipped():
     # Explicit pins for the two pages a release test found missing. (#244)
     build_src = _build_src()
