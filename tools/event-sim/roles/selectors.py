@@ -22,6 +22,7 @@ PRODUCER = {
     "job": "#jobchip", "job_log": "#joblog", "summary": "#home-summary", "relay": "#h-relay",
     "view": '.navitem[data-nav="{view}"]',
     "relay_restart": """[data-view="services"] button[onclick="op('relay-restart', true)"]""",
+    "graphics_labels": """button[onclick="op('graphics-metadata')"]""",
     "invite": "#evt-invite-text", "timing": "#evt-timing-text",
     "league_ref": "#ls-ref", "league_load": "#ls-load", "league_event": "#ls-event", "league_timing": "#ls-timing",
     "league_title": "#ls-title", "league_error": "#ls-err", "league_races": "#ls-races",

@@ -92,7 +92,17 @@ components:
             properties:
               race: { type: string, pattern: "^[A-Za-z0-9_-]{1,64}$" }
               title: { type: string, maxLength: 60 }
-              overlay_url: { type: string, format: uri, description: "The race's HUD overlay graphic: a 1920x1080 PNG up to 4 MB on the service URL's own scheme, host and port, fetched with the key. Loading the event puts the current race's overlay over the profile's Overlay graphic. Absent while the service has none." }
+              overlay_url: { type: string, format: uri, description: "The race's HUD overlay graphic: a 1920x1080 PNG up to 4 MB on the service URL's own scheme, host and port, fetched with the key. The same as a graphics entry named Overlay, which wins when both are present. Absent while the service has none." }
+              graphics:
+                type: array
+                maxItems: 16
+                description: "The race's pre-match graphics. racecast installs those of the current race in the graphic slot whose Sheet alias equals the name, else in the OBS graphic of that name; Overlay always goes to Overlay.png. Loading the event and the Director's leg switch install them. Absent or empty while the service has none."
+                items:
+                  type: object
+                  required: [name, url]
+                  properties:
+                    name: { type: string, enum: [Overlay, Lineups, Race Info, Lobby Settings, Matchups, Schedule, Power Rankings, Standings, Race Results], description: "Matched ignoring case. An unknown name, a second entry with the same name or a URL on another origin is skipped." }
+                    url: { type: string, format: uri, description: "PNG up to 4 MB on the service URL's own scheme, host and port, fetched with the key." }
         widgets:
           type: array
           maxItems: 8

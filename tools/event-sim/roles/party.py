@@ -375,7 +375,7 @@ class CrewChat:
 class ProducerRole(Surface):
     """The producer in the Control Center: `pick_track` (track), `race_settings`
     (formation, finish_mode, laps), `start_event` (qualifying, stint), `stop_event`,
-    `relay_restart`."""
+    `relay_restart`, `league` (ref, timing_page), `graphics_labels`."""
     kind = "producer"
     service, ready = "ui", selectors.READY["PRODUCER"]
     sources = selectors.SOURCES["PRODUCER"]
@@ -448,14 +448,18 @@ class ProducerRole(Surface):
         self._no_error("race_error", "Driver race")
         return done
 
-    def _job(self, button, op, what):
+    def _job(self, button, op, what, confirm=True):
         """Run the job behind `button` and wait for this job's result: once the page's
         event stream of this job (its id from the start answer) has ended, the chip shows
         it. The page hides the chip only while a job runs, which a quick job ends between
         two looks, so that is no sign of this job."""
         chip = self.sel("job")
-        self.click(self.sel(button), what)
-        resp = self.answered(lambda: self.click(self.sel("confirm"), f"{what}: confirm"), "/api/op/" + op, what)
+        if confirm:
+            self.click(self.sel(button), what)
+        if confirm:
+            resp = self.answered(lambda: self.click(self.sel("confirm"), f"{what}: confirm"), "/api/op/" + op, what)
+        else:
+            resp = self.answered(lambda: self.click(self.sel(button), what), "/api/op/" + op, what)
         try:
             job = resp.json().get("job_id")
         except Exception:  # noqa: BLE001  an answer without a job is checked below
@@ -475,6 +479,11 @@ class ProducerRole(Surface):
         """Relay view, Restart: the relay comes back as a new process."""
         self.view("services")
         return self._job("relay_restart", "relay-restart", "Restart relay")
+
+    def act_graphics_labels(self, args):
+        """Event Profile, Assets, Refresh labels: the Sheet's aliases without downloading files."""
+        self.view("profile")
+        return self._job("graphics_labels", "graphics-metadata", "Refresh labels", confirm=False)
 
     def act_league(self, args):
         """Load the league service's event for `ref` on the Event Profile view; with `timing_page`,

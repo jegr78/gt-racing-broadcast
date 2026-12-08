@@ -51,16 +51,17 @@ The relay keeps the reference, the race list and the current race in
 reference and the current race. The service never guesses the race from date or
 drivers.
 
-The current race starts at the first one. It moves to the next when a new race starts
-counting after a finished one, the moment the recording re-arms. Until then a resend
-still belongs to the finished race. The Director can set the current race by hand.
-After the last listed race the relay keeps sending live state but exports no further
-result, and the Director Panel says so. `league-event.json` keeps the `finished` mark,
-the finish time and the `done` mark next to the current race, so a relay restart between
-the finish and the next start still moves on. The first race state a relay sees is its
-baseline: a restart inside a finished race sends nothing again. The Director's pick
-names the next race to send: it clears the `finished` and `done` marks, so a resend of
-the picked race comes from the recording, never from the live race just run.
+The current race starts at the first one. Only the Director moves it, from the Director
+Panel; the relay never moves on by itself, because a restarted lobby and the next leg look
+the same to the race state. A finish on a race that has no result yet sends it. A further
+finish on a race that already has one is held: `league-event.json` marks it `held` with the
+new finish time and nothing is sent until the Director chooses **SEND AGAIN FOR** the
+current race (the draft is replaced) or **SEND AS** the next race (the finish goes out as
+that race, which becomes current). The race recording keeps every finish. The first race
+state a relay sees is its baseline: a restart inside a finished race sends nothing again
+and keeps a held finish held. The Director's pick names the next race to send: it clears
+the `finished` and `held` marks, so a resend of the picked race comes from the recording,
+never from the live race just run. A `done` mark from an older version is ignored.
 
 Whether the widgets appear on the public timing page is a separate profile switch,
 `LEAGUE_WIDGETS_TIMING` in `profile.env`, default off, also a checkbox in the Control
@@ -136,14 +137,20 @@ dashboard) and work offline with the sample values. A widget the service no long
 stays in the profile file marked unlisted: it stays placed with its style, the builder
 shows it dimmed, and on air it stays hidden because the loaded event does not name it.
 
-A race may carry `overlay_url`, its HUD overlay graphic on the service's own origin. Loading
-the event fetches the current race's overlay with the key (PNG, at most 4 MB, no redirect),
-replaces the downloaded `Overlay.png` in the active profile's runtime graphics folder
-(`runtime/<profile>/graphics`, not the committed profile) and asks OBS to read the `Overlay` image
-source again. A refused fetch keeps the previous graphic and the load answers with a warning. An
-event without an overlay leaves the graphic alone, and warns when it still shows another event's
-overlay; downloading the league's graphics again restores the Sheet's own. Moving to the next race
-does not swap the overlay; load the event again for that.
+A race may carry `graphics`, its pre-match graphics as `{name, url}` on the service's own
+origin (a legacy `overlay_url` counts as the graphic `Overlay`). Loading the event and the
+Director's leg switch fetch the current race's graphics with the key (PNG, at most 4 MB, no
+redirect) into the active profile's runtime graphics folder (`runtime/<profile>/graphics`, not
+the committed profile) and ask OBS to read each image source again. A name goes to the Sheet row
+whose alias equals it, else to the OBS graphic of that name; `Overlay` always goes to
+`Overlay.png`. A name no row or graphic matches, a second alias for one name, a refused fetch
+(the previous file stays) and an OBS that did not read the file again are warnings in the
+answer, as is a slot that still shows another event's or race's graphic.
+`graphics/.league-graphics.json` records per slot which event, race and name it shows. A
+Sheet download (`get-graphics`) leaves the slots of the loaded event alone and takes back
+every other one it writes; the Control Center marks the loaded event's graphics "CTC". The
+Director's **USE AS RACE RESULTS** writes the slot `Race Results` resolves to the same way,
+and is refused when no row or graphic matches.
 
 A placed widget reaches a live page as a hidden element; the page polls
 `/league-widgets/data` once a second and fills it from elements and text only. The
@@ -288,9 +295,10 @@ The tick hands it the standings and never waits for it.
   sends the copy in the recording. The Control Center shows the service's status,
   message and link, and a refresh while the status is `pending`
   (`racecast event result refresh`). The Director Panel shows the current race, lets the
-  Director set it, send again and take the graphic, and says when the event's races are
-  over. Its routes (`/league/status`, `/league/race`, `/league/result/send`,
-  `/league/graphic`, `/league/graphic/take`) are director-only under `/console`.
+  Director set it (which installs that race's league graphics), send again, send a held
+  finish as the next race and take the graphic. Its routes (`/league/status`, `/league/race`,
+  `/league/result/send`, `/league/result/assign`, `/league/graphic`, `/league/graphic/take`)
+  are director-only under `/console`.
 
 ## Security
 

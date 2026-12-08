@@ -380,7 +380,7 @@ def fails(fn, *needles):
 
 # -- every role, every selector ---------------------------------------------------
 def t_the_registry_has_every_party_and_its_actions():
-    want = {"producer": {"open", "close", "hold", "pick_track", "race_settings", "start_event", "stop_event", "relay_restart", "league"},
+    want = {"producer": {"open", "close", "hold", "pick_track", "race_settings", "start_event", "stop_event", "relay_restart", "league", "graphics_labels"},
             "director": {"open", "close", "hold", "approve_link", "next", "scene", "red_flag",
                          "show_dashboard", "cue", "chat", "graphic", "pov", "hud", "mode", "start_part",
                          "end_part", "fit", "view", "play", "timer", "timer_key", "live_timing", "league_take",
@@ -1036,6 +1036,25 @@ def t_start_event_confirms_and_waits_for_the_job():
     page.add("""[data-view="services"] button[onclick="op('relay-restart', true)"]""")
     assert role.do("relay_restart", {}) == {"job": "done"} and page.ops[-1] == "relay-restart"
     assert page.clicks[-3] == '.navitem[data-nav="services"]', "Restart lives in the Relay view"
+
+
+def t_graphics_labels_refreshes_the_sheet_aliases_without_a_confirmation():
+    role, page, ctx = producer()
+    page.add('.navitem[data-nav="profile"]')
+
+    def labels():
+        page.ops.append("graphics-metadata")
+        page.respond("/api/op/graphics-metadata", body={"ok": True, "job_id": "jl"})
+        page.after(0.2, lambda: page.add("#jobchip", visible=False))
+        page.after(1.2, labels_done)
+
+    def labels_done():
+        page.add("#jobchip", text="done")
+        stream_ended(page, "jl")
+    page.add("""button[onclick="op('graphics-metadata')"]""", on_click=labels)
+    assert role.do("graphics_labels", {}) == {"job": "done"} and page.ops == ["graphics-metadata"]
+    assert "#cmodal-ok" not in page.clicks, "Refresh labels asks nothing"
+    assert page.clicks[0] == '.navitem[data-nav="profile"]', "the Assets section lives in the Event Profile view"
 
 
 def t_an_earlier_jobs_chip_is_not_this_jobs_result():
