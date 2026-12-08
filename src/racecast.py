@@ -9027,6 +9027,8 @@ def assets_files_data(roots=None, profile=None):
         def listing(d, exts, media=False):
             if not os.path.isdir(d):
                 return []
+            import league_graphics
+            league_files = set() if media else league_graphics.loaded_files(d)
             out = []
             for f in sorted(os.listdir(d)):
                 full = os.path.join(d, f)
@@ -9041,6 +9043,8 @@ def assets_files_data(roots=None, profile=None):
                     label = asset_metadata.display_name(d, canonical, os.path.splitext(f)[0])
                     if label != os.path.splitext(f)[0]:
                         item["displayName"] = label
+                    if f in league_files:
+                        item["source"] = "ctc"
                     out.append(item)
             return out
         return {"ok": True,

@@ -24,7 +24,6 @@ for _cand in (os.path.join(_HERE, "..", "scripts"),
         sys.path.insert(0, _cand)
 import asset_metadata  # noqa: E402
 import league_graphics  # noqa: E402
-import league_service  # noqa: E402
 import placeholders  # noqa: E402
 import simulation  # noqa: E402
 
@@ -212,8 +211,7 @@ def fetch_assets_csv(sheet_id, tab, timeout=15):
 def loaded_event_ref(out_dir):
     """The reference of the league event loaded in this profile, or None. The event file
     lies in the runtime folder that holds the graphics folder."""
-    event = league_service.read(league_service.path_in(os.path.dirname(os.path.abspath(out_dir))))
-    return event["ref"] if event else None
+    return league_graphics.loaded_ref(out_dir)
 
 
 def league_owned(out_dir, event_ref):

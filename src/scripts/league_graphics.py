@@ -81,6 +81,21 @@ def marks(graphics_dir):
     return out
 
 
+def loaded_ref(graphics_dir):
+    """The reference of the league event loaded in the runtime folder that holds
+    `graphics_dir`, or None."""
+    event = league_service.read(league_service.path_in(os.path.dirname(os.path.abspath(graphics_dir))))
+    return event["ref"] if event else None
+
+
+def loaded_files(graphics_dir):
+    """The graphic file names the loaded league event fills."""
+    ref = loaded_ref(graphics_dir)
+    if not ref:
+        return set()
+    return {slot + ".png" for slot, mark in marks(graphics_dir).items() if mark["ref"] == ref}
+
+
 def forget(graphics_dir, slots):
     """Drop the marks of `slots` (file stems), for example after a Sheet download replaced them."""
     current = marks(graphics_dir)

@@ -2553,6 +2553,14 @@ function renderGallery(containerId, kind, items, isVideo) {
     cap.className = 'cap';
     cap.textContent = displayName;
     cap.title = cap.textContent + ' (' + name + ')';   // keep full human and canonical labels
+    if (typeof item === 'object' && item.source === 'ctc') {
+      const src = document.createElement('span');
+      src.className = 'srcbadge';
+      src.dataset.testid = 'league-source';
+      src.textContent = 'CTC';
+      src.title = 'From the loaded league event; a Sheet download leaves it in place';
+      cap.prepend(src);
+    }
     t.appendChild(cap);
     c.appendChild(t);
   });
