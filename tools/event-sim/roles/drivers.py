@@ -415,7 +415,9 @@ class DriversRole(Role):
         row = next((r for r in self._go_rows() if r.get("entry") == entry), None)
         if row is None or row.get("state") != "running":
             raise StepError(f"{entry} has no running GO countdown ({(row or {}).get('state', 'none')})")
-        return max(0.0, float(row.get("left_s") or 0.0))
+        if not isinstance(row.get("left_s"), (int, float)):
+            raise StepError(f"{entry}'s GO countdown waits for its reference")
+        return max(0.0, float(row["left_s"]))
 
     def act_rejoin(self, args):
         """A dropped car rejoins from the box: it leaves after `seconds`, or with `go` on its

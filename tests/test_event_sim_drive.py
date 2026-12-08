@@ -1082,6 +1082,25 @@ def t_a_rejoin_with_no_time_left_still_stands_long_enough_for_the_relay_to_see_i
         "a rejoin whose GO already ran out still stands in its box before it leaves"
 
 
+def t_a_rejoin_stand_counts_from_its_first_posted_batch_so_a_catch_up_cannot_hide_it():
+    wire = Wire()
+    f = field(wire, cars=2, stints=1)
+    f.start()
+    assert run(f, wire, 300.0, lambda: f.car(TEAMS[0]).lap >= 2)
+    f.drop(TEAMS[0])
+    run(f, wire, 10.0)
+    f.rejoin(TEAMS[0], seconds=0.0)
+    steps = int(drive.MAX_CATCH_UP_S / drive.TICK_S)
+    for k in range(steps, 0, -1):        # a stalled runner catches up and posts only the last step
+        wire.now += drive.TICK_S
+        f.step(wire.now, drive.TICK_S, post=k == 1)
+    posted = wire.now
+    assert f.car(TEAMS[0]).mode == "stand", "a stand no batch carried has not been seen: the car still stands"
+    assert run(f, wire, 30.0, lambda: f.car(TEAMS[0]).mode != "stand")
+    assert wire.now - posted >= drive.REJOIN_STAND_S - drive.TICK_S, \
+        f"it leaves {wire.now - posted:.1f} s after its first posted stand, not before {drive.REJOIN_STAND_S} s"
+
+
 def t_stop_ends_the_senders():
     wire = Wire()
     f = field(wire, cars=2)

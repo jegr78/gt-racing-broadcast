@@ -598,7 +598,7 @@ class Field:
         car.odo = lap_start + self.box_station
         car.lat, car.v, car.mode = BOX_LAT_M, 0.0, "stand"
         car.pit = {"seconds": max(float(seconds), REJOIN_STAND_S), "stall": 0, "stop": PIT_IN_M,
-                   "start_odo": car.odo - PIT_IN_M, "stood": None}
+                   "start_odo": car.odo - PIT_IN_M, "stood": None, "rejoin": True, "posted": None}
 
     def chequer(self, done=()):
         """The chequered flag is out: the cars in `done` have finished and stop sending, and
@@ -712,6 +712,8 @@ class Field:
             return car.fuel >= car.fill
         if p.get("hold"):
             return self.released_at is not None and "delay" in p and now >= self.released_at + p["delay"]
+        if p.get("rejoin") and (p["posted"] is None or now - p["posted"] < REJOIN_STAND_S):
+            return False      # the relay must see it stand: a catch-up step posts no batch
         return now - p["stood"] >= p["seconds"]
 
     def _box_lap_reached(self, lap):
@@ -781,6 +783,8 @@ class Field:
                 if p.get("hold") and not p.get("change"):
                     self.boxed += 1
         elif car.mode == "stand":
+            if post and car.pit.get("rejoin") and car.pit["posted"] is None:
+                car.pit["posted"] = now
             if self._stand_done(car, now):
                 if car.extra is not None:
                     car.active, car.extra = car.extra, None

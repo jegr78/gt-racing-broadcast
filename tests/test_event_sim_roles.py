@@ -2439,6 +2439,8 @@ def t_driver_actions_reach_the_field():
         fails(lambda: role.do("rejoin", {"entry": 2, "go": True}), "no running GO countdown (none)")
         rows.append({"entry": drive.roster(3)[1], "state": "pending"})
         fails(lambda: role.do("rejoin", {"entry": 2, "go": True}), "no running GO countdown (pending)")
+        rows[0].update(state="running", left_s=None)
+        fails(lambda: role.do("rejoin", {"entry": 2, "go": True}), "waits for its reference")
         rows[0].update(state="running", left_s=12.04)
         assert role.do("rejoin", {"entry": 2, "go": True}) == {"seconds": 12.0}, "the car leaves on its GO"
     finally:
