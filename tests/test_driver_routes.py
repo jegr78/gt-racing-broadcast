@@ -3083,10 +3083,12 @@ def t_the_desk_links_the_whole_recording():
         "the slider over the whole recording is reachable from the desk"
 
 
-def t_the_desk_lapped_gap_stays_on_one_line():
+def t_the_desk_lapped_gap_wraps_only_between_laps_and_time():
     desk = _console_src("driver-desk.js")
-    assert '"\\u00a0L" + (typeof time === "number" ? "\\u00a0\\u00b7\\u00a0" + secs(time)' in desk \
-        and "td.num.lap{white-space:normal}" not in desk, "+1 L, dot and time are joined by NBSPs and never wrap"
+    assert '"\\u00a0L" + (typeof time === "number" ? " \\u00b7\\u00a0" + secs(time)' in desk, \
+        "+1 L and the dot with its time are each joined by NBSPs, one plain space between them"
+    assert '".dd td.num.lap{white-space:normal}"' in desk and 'cls: "num" + (gap.lap ? " lap" : "")' in desk, \
+        "the lapped Gap cell wraps there, or the race table with its Sets overflows the desk's 526 px column"
 
 
 def t_the_desk_pills_do_not_wrap_inside():
