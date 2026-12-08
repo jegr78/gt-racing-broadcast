@@ -14,6 +14,22 @@ track = "6e378b"
 track_length_m = 5800
 seed = 7
 
+# CTC's live score in the HUD's right column, between the track map and the chat.
+[[event.league_widgets]]
+id = "live-score"
+title = "Live score"
+form = "score"
+left = 1452
+top = 590
+width = 420
+height = 130
+
+# A solo race on laps: no stint label, no team row and no race clock on air.
+[sheet.tabs]
+Setup = [["Stint", "Streamer", "Session", "Race Control", "Flag", "Team 1", "Team 2", "Team 3"],
+         ["", "", "Race", "", "", "", "", ""]]
+Timer = [["Visible", "FALSE"]]
+
 [ctc]
 [[ctc.teams]]
 name = "Test Alpha"
@@ -536,8 +552,18 @@ caption = "PROGRAM puts the commentator's capture with racecast's HUD on air"
 focus = ["program", "director"]
 
 [[step]]
-id = "quali_mode"
+id = "dashboard_on"
 at = "after:on_air"
+role = "director"
+do = "show_dashboard"
+args = { on = true }
+expect = ["race.settings.visible"]
+timeout = "20s"
+caption = "The director shows the timing tower and the track map over the program"
+
+[[step]]
+id = "quali_mode"
+at = "after:dashboard_on"
 role = "director"
 do = "mode"
 args = { mode = "qualifying" }
@@ -710,11 +736,32 @@ do = "league_take"
 caption = "CTC's provisional scores graphic arrives; the director takes it as the race results"
 
 [[step]]
-id = "race_results"
+id = "table_up"
 at = "after:league_take"
+role = "api"
+do = "get"
+args = { path = "/drivers/race" }
+expect = ["obs.shown('Program', 'Live Timing')"]
+timeout = "60s"
+caption = "At the finish racecast puts the provisional classification on air"
+
+[[step]]
+id = "table_off"
+at = "after:table_up"
+role = "director"
+do = "live_timing"
+args = { on = false }
+expect = ["not obs.shown('Program', 'Live Timing')"]
+timeout = "20s"
+caption = "The director takes the classification table down; it covers every graphic"
+
+[[step]]
+id = "race_results"
+at = "after:table_off"
 role = "director"
 do = "graphic"
 args = { name = "RACE RESULTS", on = true }
+expect = ["obs.shown('Program', 'Race Results')", "not obs.shown('Program', 'Live Timing')"]
 caption = "RACE RESULTS puts CTC's graphic on air"
 
 [[step]]
