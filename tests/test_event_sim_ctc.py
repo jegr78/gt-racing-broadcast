@@ -87,6 +87,17 @@ def _ctc_toml(extra_event=""):
             '[[step]]\nrole = "api"\ndo = "get"\nargs = { service = "relay", path = "/status" }\n')
 
 
+def t_league_only_belongs_to_a_caption_that_places_a_league_view():
+    step = '[[step]]\nrole = "{role}"\ndo = "{do}"\nargs = {args}\ncaption = "After the race"\nleague_only = true\n'
+    ctc_step = step.format(role="ctc_admin", do="results", args='{ match = "m" }')
+    assert _load(_ctc_toml() + ctc_step).steps[-1].league_only is True, "a caption on CTC's admin may start it"
+    try:
+        _load(_ctc_toml() + step.format(role="director", do="view", args='{ area = "race" }'))
+        raise AssertionError("a league_only caption on the Director Panel must be refused")
+    except scenario.ScenarioError as exc:
+        assert "league_only needs a caption on CTC's admin or a Discord view" in str(exc), exc
+
+
 def t_a_foreign_holder_of_9096_is_refused_before_any_reset():
     run = _Run(project="")
     inst = _instance(run=run, holders={9096: [4242]})

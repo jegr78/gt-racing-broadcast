@@ -576,6 +576,9 @@ def _step(i, raw, registry, roots, default_wait=None, commentators=None):
         raise ScenarioError(f"{where}: league_only must be true or false")
     if league_only and not raw.get("caption"):
         raise ScenarioError(f"{where}: league_only needs a caption")
+    if league_only and not any(v == "ctc_admin" or role_kind(v) == "discord"
+                               for v in [role, *(raw.get("focus") or [])]):
+        raise ScenarioError(f"{where}: league_only needs a caption on CTC's admin or a Discord view")
     return Step(i, sid, role, do, at, args, _checks(raw.get("expect"), where, "expect", roots),
                 _checks(raw.get("soft"), where, "soft", roots), timeout, wait, shot,
                 _text(raw, "caption", where), chapter, _focus(raw, where), card, league_only)

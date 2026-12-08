@@ -319,10 +319,10 @@ def t_film_cards_are_checked_at_load():
     assert _scn([view], cut_waits=True).cut_waits is True and _scn([view]).cut_waits is False, \
         "cut_waits reaches the scenario, off by default"
     _refused([view], "cut_waits must be true or false", cut_waits="yes")
-    assert _scn([dict(view, league_only=True)]).steps[0].league_only is True and _scn([view]).steps[0].league_only \
-        is False, "league_only reaches its step, off by default"
+    assert _scn([view]).steps[0].league_only is False, "league_only is off by default"
     _refused([dict(view, league_only="yes")], "league_only must be true or false")
     _refused([{"role": "director", "do": "view", "league_only": True}], "league_only needs a caption")
+    _refused([dict(view, league_only=True)], "league_only needs a caption on CTC's admin or a Discord view")
     for bad in ("Race day", {"title": "Race day"}, {"title": "", "subtitle": "x"}, {"title": "x", "subtitle": 3},
                 dict(card, colour="red")):
         _refused([dict(view, card=bad)], "card must be a table with a non-empty title and subtitle")
