@@ -633,6 +633,11 @@ def from_dict(data, registry, name="scenario", path="", roots=expect.ROOTS):
     _ctc_roles(ctc, steps, registry)
     _check_focus(steps, registry)
     _resolve_paths(event, steps, registry, path)
+    for step in steps:
+        check = getattr(registry[role_kind(step.role)], "check_args", None)
+        problem = check(step.do, step.args, ctc) if check else None
+        if problem:
+            raise ScenarioError(f"{step.label}: {problem}")
     _check_stint_labels(steps, registry, event, comms, tabs)
     cut_waits = data.get("cut_waits", False)
     if not isinstance(cut_waits, bool):

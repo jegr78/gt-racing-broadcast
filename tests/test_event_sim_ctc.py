@@ -109,6 +109,31 @@ def t_a_team_brand_is_keyed_as_the_relay_keys_it():
     assert os.path.dirname(stack.brand_logo("../brands/audi")) == os.path.join(ROOT, "src", "assets", "brands")
 
 
+def t_a_team_steps_colours_and_logo_are_checked_when_the_scenario_loads():
+    with tempfile.TemporaryDirectory() as d:
+        with open(os.path.join(d, "alpha.png"), "wb") as fh:
+            fh.write(b"png")
+        top = _ctc_toml().replace('short = "ALF"', 'short = "ALF"\ncolor = "#c8102e"')
+
+        def load(args):
+            path = os.path.join(d, "s.toml")
+            with open(path, "w", encoding="utf-8") as fh:
+                fh.write(top + f'[[step]]\nrole = "ctc_admin"\ndo = "team"\nargs = {{ season = "S", name = "Test Alpha", '
+                               f'short = "ALF", drivers = ["Test_Alpha_1"], {args} }}\n')
+            return scenario.load(path, roles.default_registry())
+
+        assert load('colors = { primary = "#c8102e" }, logo = "alpha.png"').steps[-1].args["logo"] == \
+            os.path.join(d, "alpha.png"), "matching colours and a logo beside the scenario load"
+        for args, needle in (('colors = { primary = "red" }', "colors maps primary"),
+                             ('colors = { primary = "#1c69d4" }', "the colour of ALF in [ctc] teams"),
+                             ('logo = "missing.png"', "no file")):
+            try:
+                load(args)
+                raise AssertionError(f"{args} must be refused at load")
+            except scenario.ScenarioError as exc:
+                assert needle in str(exc), (args, str(exc))
+
+
 def t_a_foreign_holder_of_9096_is_refused_before_any_reset():
     run = _Run(project="")
     inst = _instance(run=run, holders={9096: [4242]})
