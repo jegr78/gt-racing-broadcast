@@ -253,6 +253,19 @@ def t_every_chain_check_of_the_spec_is_in_the_scenario():
         assert steps[name].expect, f"{name} checks nothing"
 
 
+def t_a_ctc_run_refuses_playwright_traces_that_would_carry_the_admin_login():
+    with tempfile.TemporaryDirectory() as d:
+        path = os.path.join(d, "s.toml")
+        with open(path, "w", encoding="utf-8") as fh:
+            fh.write(_ctc_toml())
+        for trace in ("fail", "all"):
+            err = io.StringIO()
+            with contextlib.redirect_stderr(err):
+                code = event_sim.main(["--scenario", path, "--trace", trace, "--out", os.path.join(d, "out")])
+            assert code == 2 and "--trace" in err.getvalue(), \
+                f"a CTC run with --trace {trace} is refused before anything starts: {code} {err.getvalue()!r}"
+
+
 def t_the_checkout_comes_from_the_flag_or_env_only():
     with tempfile.TemporaryDirectory() as d:
         path = os.path.join(d, "s.toml")

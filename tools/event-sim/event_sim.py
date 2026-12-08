@@ -476,6 +476,10 @@ def main(argv=None):
     except (scenario.ScenarioError, OSError, ValueError) as exc:
         print(f"event-sim: {exc}", file=sys.stderr)
         return 2
+    if scn.ctc and args.trace != "off":
+        print("event-sim: a CTC run takes no --trace: Playwright traces record the admin's Basic login",
+              file=sys.stderr)
+        return 2
     if scn.ctc:
         args.ctc_checkout = ctc_checkout(args.ctc_checkout, os.environ)
         try:
