@@ -609,6 +609,20 @@ def t_after_the_broadcast_only_the_league_pages_stand_on_the_stage():
     assert _present(_at(p, 5.0), "discord:admin") and not _present(_at(p, 5.0), "ctc_admin")
 
 
+def t_the_program_comes_on_with_the_caption_that_first_names_it():
+    p = fp.Plan({"scenario": "league", "steps": [
+        _step("season", "ctc_admin", 0.0, 1.0, 2.0, chapter="Before race day", caption="The admin makes the season"),
+        _step("lineup", "discord:admin", 2.0, 3.0, 4.0, caption="The manager opens /lineup"),
+        _step("track", "director", 4.0, 5.0, 6.0, chapter="The match", caption="The director picks the track"),
+        _step("on_air", "director", 6.0, 7.0, 8.0, caption="PROGRAM goes on air", focus=["program", "director"]),
+        _step("end", "api", 8.0, 8.1, 10.0),
+    ], "recordings": [_rec("program", 0.0), _rec("ctc_admin", 0.0), _rec("discord:admin", 2.5),
+                      _rec("director", 0.0)]})
+    for t in (1.0, 2.2, 3.0, 5.0):
+        assert not _present(_at(p, t), "program"), f"before it is on air the program does not stand at {t}"
+    assert _present(_at(p, 7.0), "program"), "the program stands from the caption that names it"
+
+
 def t_the_stage_is_never_empty_while_the_next_league_page_opens():
     p = fp.Plan({"scenario": "league", "steps": [
         _step("hook", "discord:admin", 0.0, 1.0, 2.0, chapter="Before race day", caption="The admin makes a webhook"),
