@@ -3811,7 +3811,6 @@ def t_the_full_scenarios_red_flag_is_a_lobby_crash_restarted_in_a_new_lobby():
 
 
 def t_a_scene_key_is_found_by_its_label_and_not_by_its_bus_tag():
-    import re
     with open(os.path.join(ROOT, "src", "director", "director-panel.html"), encoding="utf-8") as fh:
         panel = fh.read()
     crew = set(re.findall(r'\{label:"([^"]+)",\s*scene:', panel))
