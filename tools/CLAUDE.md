@@ -1116,13 +1116,13 @@ times on a maintainer machine, start and teardown included:
   until the director takes it off, the outro and the end of Part 1, its only Part, which
   stops the event. Its steps carry
   the walkthrough film's thirteen chapters, captions and focus; `tests/test_event_sim_roles.py`
-  holds the 64 shot names to their steps, roles and elements, not to their content. It
+  holds the 65 shot names to their steps, roles and elements, not to their content. It
   runs in the workflow; locally it exceeds the 2 GiB E2E unit. Two of its screenshots show
   the live timing page (`live-timing-grid-1`, `live-timing-finish-1`) and have no deck image
   yet. Three show the program where the `obs` role's `opaque` checks the live timing table
   at the grid and the finish and the red flag's Standby Cover (`program-live-timing-grid-1`,
   `program-redflag-1`, `program-live-timing-finish-1`), each a leaf that nothing waits for,
-  so a false alarm fails the run but cuts no recording short. The other 59 carry deck image names (`<slide>-<n>`, e.g. `dc-tower-1`), the race-day subset of the deck's
+  so a false alarm fails the run but cuts no recording short. The other 60 carry deck image names (`<slide>-<n>`, e.g. `dc-tower-1`), the race-day subset of the deck's
   151. `deck-moments` and `multiclass` take further deck images, see below. Not produced
   anywhere: qualifying details (`quali-addlap-*`,
   `quali-flash-*`, `quali-director`, `quali-drivers`, `quali-tower-int`), the tyre table
@@ -1140,7 +1140,9 @@ times on a maintainer machine, start and teardown included:
   (`classes-map-obs-overlay`), a 260 px tower height saved through the overlay builder's
   route (`POST /api/overlay/layout` on the Control Center) on a second overlay page, which
   pages one class at a time (`classes-a-tower-with-a-set-height`, the GT3 page), and the
-  public timing filtered to GT3 (`classes-map-public-live-timing`). Six cars, where the
+  public timing filtered to GT3 (`classes-map-public-live-timing`). After the GT3 lap
+  count it takes the race table and the cockpit with both classes
+  (`classes-everywhere-race-control`, `classes-everywhere-cockpit`). Six cars, where the
   deck's old images show fourteen.
 - `late-link` (4 min): Comms 2 submits the stream link during stint 1; asserts it stays
   pending (empty Schedule row, no handover link), the approval writes the row and the

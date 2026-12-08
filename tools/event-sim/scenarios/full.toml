@@ -1177,6 +1177,14 @@ shot = { name = "est-desk-1", role = "race_control", element = ".area[data-area=
 caption = "Race Control places Harbor Lights #88 3 s behind Granite GP #77"
 
 [[step]]
+id = "shot_est_desk_2"
+at = "after:estimate+2s"
+role = "race_control"
+do = "view"
+args = { area = "race" }
+shot = { name = "est-desk-2", role = "race_control", element = ".area[data-area=\"race\"] .dd > .tbl" }
+
+[[step]]
 id = "shot_est_onair_2"
 at = "after:estimate+3s"
 role = "api"
