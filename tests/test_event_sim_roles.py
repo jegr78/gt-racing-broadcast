@@ -3128,7 +3128,7 @@ MULTICLASS_DECK_SHOTS = {
     'classes-a-tower-with-a-set-height': ('mc_paged_gt3', 'page:paged', '#drivers-tower'),
     'classes-map-public-live-timing': ('mc_public_gt3', 'viewer', ''),
     'classes-everywhere-race-control': ('mc_desk_table', 'race_control', '.area[data-area="race"] .dd > .tbl'),
-    'classes-everywhere-cockpit': ('mc_cockpit', 'commentator:Comms 3', '#timingCard'),
+    'classes-everywhere-cockpit': ('mc_cockpit', 'commentator:Comms 2', '#timingCard'),
 }
 LIVE_TIMING_SHOTS = {   # no deck image yet: the live timing table at the grid and at the finish
     'live-timing-grid-1': ('shot_live_timing_grid_1', 'page:live-timing', ''),
@@ -3163,6 +3163,20 @@ def t_no_captioned_action_follows_an_element_shot_of_its_page_at_once():
             if float(off.rstrip("s") or 0) < 6:
                 close.append(s["id"])
     assert close == [], f"an element shot disturbs its page's recording for a moment; leave 6 s: {close}"
+
+
+def t_every_commentator_shot_finds_a_page_its_scenario_opened():
+    missing = []
+    for name in sorted(os.listdir(os.path.join(SIM, "scenarios"))):
+        if not name.endswith(".toml"):
+            continue
+        opened = set()
+        for s in scenario.load(os.path.join(SIM, "scenarios", name), REG).steps:
+            if s.do == "open":
+                opened.add(s.role)
+            if s.shot and s.shot.role.startswith("commentator:") and s.shot.role not in opened:
+                missing.append((name, s.shot.name, s.shot.role))
+    assert missing == [], f"a commentator without an open cockpit has no page to shoot: {missing}"
 
 
 def t_the_full_scenario_keeps_the_decks_60_shots():
