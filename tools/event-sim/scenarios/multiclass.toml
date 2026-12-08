@@ -326,6 +326,25 @@ expect = ["race.class_laps.gt3 == 1"]
 timeout = "10s"
 shot = "classes-desk"
 
+# Both classes on the race table and in the cockpit, each class under its header.
+[[step]]
+id = "mc_desk_table"
+at = "after:gt3_laps"
+role = "api"
+do = "get"
+args = { path = "/status" }
+expect = ["relay.up"]
+shot = { name = "classes-everywhere-race-control", role = "race_control", element = ".area[data-area=\"race\"] .dd > .tbl" }
+
+[[step]]
+id = "mc_cockpit"
+at = "after:mc_desk_table"
+role = "api"
+do = "get"
+args = { path = "/status" }
+expect = ["relay.up"]
+shot = { name = "classes-everywhere-cockpit", role = "commentator:Comms 3", element = "#timingCard" }
+
 [[step]]
 id = "finished"
 at = "after:gt3_laps"

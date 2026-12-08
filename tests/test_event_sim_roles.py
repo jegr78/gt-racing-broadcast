@@ -3036,6 +3036,7 @@ FULL_SHOTS = {   # the deck's images as `full` takes them: name -> (step id, rol
     'dc-onair-3': ('dc_public', '', ''),
     'est-onair-1': ('shot_est_onair_1', 'page:overlay', '#drivers-tower'),
     'est-desk-1': ('estimate', 'race_control', '.area[data-area="corrections"]'),
+    'est-desk-2': ('shot_est_desk_2', 'race_control', '.area[data-area="race"] .dd > .tbl'),
     'est-onair-2': ('shot_est_onair_2', 'page:overlay', '#drivers-tower'),
     'est-onair-3': ('shot_est_onair_3', 'viewer', ''),
     'est-onair-4': ('shot_est_onair_4', 'page:overlay', '#drivers-map'),
@@ -3106,6 +3107,8 @@ MULTICLASS_DECK_SHOTS = {
     'classes-map-obs-overlay': ('mc_map', 'page:overlay', ''),
     'classes-a-tower-with-a-set-height': ('mc_paged_gt3', 'page:paged', '#drivers-tower'),
     'classes-map-public-live-timing': ('mc_public_gt3', 'viewer', ''),
+    'classes-everywhere-race-control': ('mc_desk_table', 'race_control', '.area[data-area="race"] .dd > .tbl'),
+    'classes-everywhere-cockpit': ('mc_cockpit', 'commentator:Comms 3', '#timingCard'),
 }
 LIVE_TIMING_SHOTS = {   # no deck image yet: the live timing table at the grid and at the finish
     'live-timing-grid-1': ('shot_live_timing_grid_1', 'page:live-timing', ''),
@@ -3142,11 +3145,11 @@ def t_no_captioned_action_follows_an_element_shot_of_its_page_at_once():
     assert close == [], f"an element shot disturbs its page's recording for a moment; leave 6 s: {close}"
 
 
-def t_the_full_scenario_keeps_the_decks_59_shots():
+def t_the_full_scenario_keeps_the_decks_60_shots():
     shots = {s.shot.name: (s.id, s.shot.role, s.shot.element) for s in _full().steps if s.shot}
-    assert len(FULL_SHOTS) == 59, "the deck's race-day subset"
+    assert len(FULL_SHOTS) == 60, "the deck's race-day subset"
     want = FULL_SHOTS | LIVE_TIMING_SHOTS | PROGRAM_SHOTS
-    assert len(shots) == 64 and shots == want, \
+    assert len(shots) == 65 and shots == want, \
         f"each name stays at its step, role and element: {sorted(set(shots.items()) ^ set(want.items()))}"
 
 
