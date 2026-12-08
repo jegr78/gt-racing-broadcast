@@ -36,6 +36,7 @@
     "color:var(--ink,#e8eaed)}",
     ".dd th{color:var(--muted,#9aa0a6);font-weight:500;font-size:12px}",
     ".dd td.num{font-family:var(--mono,ui-monospace,monospace);text-align:right;white-space:nowrap}",
+    ".dd td.num.lap{white-space:normal}",
     ".dd .tbl{overflow-x:auto}",
     ".dd .race th,.dd .race td{padding:4px}.dd .pills{display:flex;flex-wrap:wrap;gap:3px}",
     ".dd td.sets{padding-left:8px}.dd td.sets .pills{align-items:center;gap:2px 6px}",
@@ -202,10 +203,9 @@
       .map(function (e) { return e.entry; });
   }
   function fastestBody(cls, body) { return cls ? Object.assign({class: cls}, body) : body; }
-  // "+N L" and the exact time when there is one; no-break spaces let a narrow desk wrap
-  // only between the lap count and the time.
+  // "+N L" and the exact time when there is one; a narrow desk wraps only between the two.
   function lappedText(laps, time) {
-    return "+" + laps + "\u00a0L" + (typeof time === "number" ? "\u00a0\u00b7\u00a0" + secs(time) : "");
+    return "+" + laps + "\u00a0L" + (typeof time === "number" ? " \u00b7\u00a0" + secs(time) : "");
   }
   // The estimate route's body; `side` is the row's "behind" or "ahead" choice.
   function estimateBody(entry, ref, seconds, side) {
