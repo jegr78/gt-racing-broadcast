@@ -723,6 +723,40 @@ def _write(path, doc):
     return _stored(doc)
 
 
+GRAPHICS_FILENAME = "league-graphics.json"
+
+
+def graphics_path_in(runtime_dir):
+    return os.path.join(runtime_dir, GRAPHICS_FILENAME)
+
+
+def store_graphics(path, ref, graphics):
+    """Write the loaded event's graphics {race: {name: url}} for the Director's leg switch."""
+    folder = os.path.dirname(os.path.abspath(path))
+    os.makedirs(folder, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(dir=folder, prefix=".league-graphics-", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            json.dump({"ref": ref, "races": graphics}, fh, indent=1)
+        atomic_replace.replace(tmp, path)
+    finally:
+        if os.path.exists(tmp):
+            os.remove(tmp)
+
+
+def read_graphics(path, ref):
+    """{name: url} per race of the event `ref`, or {} when the file names another event."""
+    try:
+        with open(path, encoding="utf-8") as fh:
+            doc = json.load(fh)
+    except (OSError, ValueError, RecursionError):
+        return {}
+    if not isinstance(doc, dict) or doc.get("ref") != ref or not isinstance(doc.get("races"), dict):
+        return {}
+    return {race: {name: url for name, url in names.items() if graphic_name(name) == name and isinstance(url, str)}
+            for race, names in doc["races"].items() if isinstance(race, str) and isinstance(names, dict)}
+
+
 def store(path, ref, event, now=None):
     """Write the loaded event. The current race and its finished and done marks stay
     when the reloaded event still lists it, else it is the first race. Returns what was

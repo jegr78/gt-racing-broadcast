@@ -545,7 +545,7 @@ at = "after:start_event"
 role = "producer"
 do = "league"
 args = { ref = "${match.ref}", timing_page = true }
-expect = ["result('league').timing_page", "result('league').overlay == 'Overlay.png'", "'warning' not in result('league')"]
+expect = ["result('league').timing_page", "result('league').installed['Overlay'] == 'Overlay'", "'warnings' not in result('league')"]
 caption = "The producer loads the CTC match once: its HUD overlay goes on air and its widgets on the public live timing page"
 
 [[step]]

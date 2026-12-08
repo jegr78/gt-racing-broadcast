@@ -6974,54 +6974,27 @@ def league_result_refresh_data(race=None, ref=None, rc=None, runtime=None, get=N
     return {"ok": True, "status": status}
 
 
-LEAGUE_OVERLAY_SOURCE = "Overlay"     # the OBS image source and Sheet graphic a league overlay replaces
-LEAGUE_OVERLAY_MARK = ".league-overlay.json"   # beside it: the event whose overlay Overlay.png shows
-
-
-def _league_overlay_mark(graphics_dir, ref=None):
-    """The reference whose league overlay Overlay.png shows; with `ref`, record it."""
-    path = os.path.join(graphics_dir, LEAGUE_OVERLAY_MARK)
-    if ref is not None:
-        with open(path, "w", encoding="utf-8") as fh:
-            json.dump({"ref": ref}, fh)
-        return ref
+def _obs_expected_graphics():
+    """The '<name>.png' graphics the bundled OBS collection references, or [] without one."""
+    import placeholders
+    tpl = placeholders.find_obs_template(os.path.join(HERE, "obs"))
+    if not tpl:
+        return []
     try:
-        with open(path, encoding="utf-8") as fh:
-            got = json.load(fh).get("ref")
-    except (OSError, ValueError, AttributeError):
-        return None
-    return got if isinstance(got, str) else None
-
-
-def _league_overlay(cfg, ref, url, graphics_dir, fetch_overlay, reload_obs):
-    """Fetch a league HUD overlay over the Overlay graphic and have OBS read it again;
-    a warning, or "" when both worked."""
-    import atomic_replace
-    import league_result
-    import obs_ws
-    os.makedirs(graphics_dir, exist_ok=True)
-    dest = os.path.join(graphics_dir, LEAGUE_OVERLAY_SOURCE + ".png")
-    fd, staged = tempfile.mkstemp(dir=graphics_dir, prefix=".league-overlay-", suffix=".tmp")
-    os.close(fd)
-    try:
-        (fetch_overlay or league_result.fetch_graphic)(cfg, url, staged)
-        atomic_replace.replace(staged, dest)
-        _league_overlay_mark(graphics_dir, ref)
-    except (league_result.GraphicError, ValueError, OSError) as exc:
-        return f"loaded the event, but not its overlay: {exc}"
-    finally:
-        if os.path.exists(staged):
-            os.remove(staged)
-    ok, note = (reload_obs or obs_ws.set_input_file)(LEAGUE_OVERLAY_SOURCE, dest)
-    return "" if ok else f"the overlay is saved, but OBS did not read it again: {note}"
+        with open(tpl, encoding="utf-8") as fh:
+            return placeholders.expected_graphics_from_template(fh.read())
+    except OSError:
+        return []
 
 
 def league_event_load_data(ref, rc=None, path=None, fetch=None, widgets_path=None, graphics_dir=None,
-                           fetch_overlay=None, reload_obs=None):
+                           graphics_path=None, expected=None, fetch_graphic=None, reload_obs=None):
     """Load the event behind `ref` from the league service into league-event.json, its
-    widget list into the profile's league-widgets.json for the scene builders, and the
-    current race's HUD overlay over the Overlay graphic. {ok, event, overlay?, warning?}
-    or {ok: false, error}. Every argument after `ref` is a test seam."""
+    widget list into the profile's league-widgets.json for the scene builders, every
+    leg's graphics into league-graphics.json, and the current leg's graphics into the
+    Sheet slots their names match. {ok, event, installed, warnings} or {ok: false, error}.
+    Every argument after `ref` is a test seam."""
+    import league_graphics
     import league_service
     import league_widgets
     rc = _active_config() if rc is None else rc
@@ -7038,6 +7011,8 @@ def league_event_load_data(ref, rc=None, path=None, fetch=None, widgets_path=Non
         return {"ok": False, "error": str(exc)}
     try:
         doc = league_service.store(path or league_service.path_in(_runtime_dir()), ref, event)
+        league_service.store_graphics(graphics_path or league_service.graphics_path_in(_runtime_dir()),
+                                      ref, event.get("graphics") or {})
     except OSError as exc:
         return {"ok": False, "error": f"could not save the league event: {exc}"}
     widgets_path = widgets_path or (league_widgets.path_in(rc.profile_dir) if rc.profile_dir else None)
@@ -7047,19 +7022,18 @@ def league_event_load_data(ref, rc=None, path=None, fetch=None, widgets_path=Non
     except OSError as exc:
         return {"ok": False, "event": doc, "error": "loaded the event, but could not save its widget list "
                 f"for the scene builders: {exc}"}
-    out = {"ok": True, "event": doc}
-    url = (event.get("overlays") or {}).get(doc["current"]) if doc else None
-    graphics = graphics_dir or os.path.join(_runtime_dir(), "graphics")
-    if url:
-        warning = _league_overlay(cfg, ref.strip(), url, graphics, fetch_overlay, reload_obs)
-        if warning:
-            out["warning"] = warning
-        if not warning.startswith("loaded the event, but not"):
-            out["overlay"] = LEAGUE_OVERLAY_SOURCE + ".png"
-    elif (shown := _league_overlay_mark(graphics)) not in (None, ref.strip()):
-        out["warning"] = (f"{ref.strip()} has no overlay: the Overlay graphic still shows the one of {shown}; "
-                          "download the league's graphics again to restore its own")
-    return out
+    current = (event.get("graphics") or {}).get(doc["current"], {}) if doc else {}
+    result = league_graphics.install(cfg, ref, doc["current"] if doc else None, current,
+                                     graphics_dir or os.path.join(_runtime_dir(), "graphics"),
+                                     _obs_expected_graphics() if expected is None else expected,
+                                     fetch=fetch_graphic, reload_obs=reload_obs)
+    return {"ok": True, "event": doc, "installed": result["installed"], "warnings": result["warnings"]}
+
+
+def _league_load_lines(r):
+    """The CLI lines of a load result after the event itself: what went where, and each warning."""
+    lines = [f"{name} -> {slot}.png" for name, slot in r.get("installed", {}).items()]
+    return lines + list(r.get("warnings", []))
 
 
 def _league_event_lines(d):
@@ -7289,8 +7263,8 @@ def event_league_cmd(rest):
         if not r["ok"]:
             print(r["error"])
             sys.exit(1)
-        if r.get("warning"):
-            print(r["warning"])
+        for line in _league_load_lines(r):
+            print(line)
     for line in _league_event_lines(league_event_data()):
         print(line)
 

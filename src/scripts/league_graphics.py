@@ -66,7 +66,7 @@ def marks(graphics_dir):
             out = {slot: mark for slot, mark in got.items()
                    if isinstance(slot, str) and isinstance(mark, dict) and isinstance(mark.get("ref"), str)}
     except (OSError, ValueError):
-        pass
+        pass  # no readable mark file means no slot is marked
     legacy = os.path.join(graphics_dir, LEGACY_MARK)
     if os.path.exists(legacy):
         try:
