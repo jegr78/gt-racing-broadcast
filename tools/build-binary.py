@@ -88,7 +88,7 @@ def build_target(launcher, workdir, version_file, sep, entry, name, windowed):
            "--hidden-import", "companion_linux", "--hidden-import", "tyre_sets",
            "--hidden-import", "event", "--hidden-import", "preflight",
            "--hidden-import", "speedtest", "--hidden-import", "smoketest",
-           "--hidden-import", "obs_benchmark",
+           "--hidden-import", "obs_benchmark", "--hidden-import", "league_graphics",
            "--hidden-import", "install_apps", "--hidden-import", "obs_ws",
            "--hidden-import", "overlay_build",
            "--hidden-import", "audience_widgets",
