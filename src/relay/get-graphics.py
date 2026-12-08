@@ -10,7 +10,7 @@ those are handled by get-media.py. Never stored under src/, never committed.
 Usage: python3 get-graphics.py [--out DIR] [--sheet-id ID] [--assets-tab NAME]
        [--only "Label[,Label...]"]
 """
-import argparse, contextlib, csv, io, os, re, sys
+import argparse, csv, io, os, re, sys
 from urllib.parse import urlencode, urlparse
 from urllib.request import Request, urlopen
 
@@ -23,6 +23,8 @@ for _cand in (os.path.join(_HERE, "..", "scripts"),
     if os.path.isdir(_cand) and _cand not in sys.path:
         sys.path.insert(0, _cand)
 import asset_metadata  # noqa: E402
+import league_graphics  # noqa: E402
+import league_service  # noqa: E402
 import placeholders  # noqa: E402
 import simulation  # noqa: E402
 
@@ -149,7 +151,7 @@ def obs_template_dir(here):
     return os.path.join(os.path.dirname(here), "obs")
 
 
-def unlinked_graphic_targets(expected, linked, only_labels=None):
+def unlinked_graphic_targets(expected, linked, only_labels=None, owned=()):
     """The OBS-referenced graphics the Sheet has no link for, reset to the
     placeholder (#387). `expected` is the '<name>.png' list from the OBS collection;
     `linked` is the Sheet's {label: url} for linked graphics, and a graphic counts
@@ -157,7 +159,7 @@ def unlinked_graphic_targets(expected, linked, only_labels=None):
     run), the reset is scoped to those labels. Returns the sorted target names."""
     linked_names = {safe_filename(lbl) for lbl in linked}
     linked_names.discard(None)
-    targets = [n for n in expected if n not in linked_names]
+    targets = [n for n in expected if n not in linked_names and n not in owned]
     if only_labels is not None:
         only_names = {safe_filename(lbl) for lbl in only_labels}
         only_names.discard(None)
@@ -165,7 +167,7 @@ def unlinked_graphic_targets(expected, linked, only_labels=None):
     return sorted(targets)
 
 
-def reset_unlinked_graphics(out_dir, here, linked, only_labels=None):
+def reset_unlinked_graphics(out_dir, here, linked, only_labels=None, owned=()):
     """Overwrite the transparent placeholder onto every OBS-referenced graphic the
     Sheet has no link for, so a removed link reverts a stale real graphic (#387).
     Best-effort; returns the sorted names written."""
@@ -178,7 +180,7 @@ def reset_unlinked_graphics(out_dir, here, linked, only_labels=None):
     except OSError:
         return []
     targets = unlinked_graphic_targets(
-        placeholders.expected_graphics_from_template(text), linked, only_labels)
+        placeholders.expected_graphics_from_template(text), linked, only_labels, owned)
     return placeholders.reset_placeholders(
         targets, out_dir, placeholders.graphic_placeholder_path())
 
@@ -207,14 +209,23 @@ def fetch_assets_csv(sheet_id, tab, timeout=15):
         return resp.read().decode("utf-8", "replace")
 
 
-LEAGUE_OVERLAY_MARK = ".league-overlay.json"   # racecast.py: the event whose league overlay Overlay.png shows
+def loaded_event_ref(out_dir):
+    """The reference of the league event loaded in this profile, or None. The event file
+    lies in the runtime folder that holds the graphics folder."""
+    event = league_service.read(league_service.path_in(os.path.dirname(os.path.abspath(out_dir))))
+    return event["ref"] if event else None
 
 
-def forget_league_overlay(out_dir, fname):
-    """A downloaded Overlay.png is the Sheet's own again: drop the league overlay mark."""
-    if fname == "Overlay.png":
-        with contextlib.suppress(FileNotFoundError):
-            os.remove(os.path.join(out_dir, LEAGUE_OVERLAY_MARK))
+def league_owned(out_dir, event_ref):
+    """The graphic file names the loaded league event fills; a Sheet download leaves them."""
+    if not event_ref:
+        return set()
+    return {slot + ".png" for slot, mark in league_graphics.marks(out_dir).items() if mark["ref"] == event_ref}
+
+
+def take_back(out_dir, fname):
+    """A Sheet download wrote `fname`: it no longer shows a league graphic."""
+    league_graphics.forget(out_dir, [os.path.splitext(fname)[0]])
 
 
 def download(url, out_path, timeout=60):
@@ -287,6 +298,8 @@ def main():
         graphics = {k: v for k, v in all_graphics.items() if k in wanted}
 
     os.makedirs(a.out, exist_ok=True)
+    event_ref = loaded_event_ref(a.out)
+    owned = league_owned(a.out, event_ref)
     failed = []
     for label in sorted(graphics):
         fname = safe_filename(label)
@@ -294,11 +307,14 @@ def main():
             print(f"WARNING: skipping unsafe label {label!r}")
             failed.append(label)
             continue
+        if fname in owned:
+            print(f"Kept {label}: the league event {event_ref} fills {fname}")
+            continue
         out_path = os.path.join(a.out, fname)
         print(f"Downloading {label}: {fname}")
         try:
             download(to_download_url(drive_id(graphics[label])), out_path)
-            forget_league_overlay(a.out, fname)
+            take_back(a.out, fname)
             print(f"OK -> {out_path}")
         except Exception as e:
             print(f"WARNING: download failed for {label}: {e}")
@@ -307,7 +323,9 @@ def main():
     # Reset any OBS-referenced graphic the Sheet no longer links to its placeholder
     # (#387). Download failures stay in `all_graphics` because they are linked, so a
     # transient error never clobbers a good file.
-    reset = reset_unlinked_graphics(a.out, here, all_graphics, wanted)
+    reset = reset_unlinked_graphics(a.out, here, all_graphics, wanted, owned)
+    for fname in reset:
+        take_back(a.out, fname)
     if reset:
         print(f"Reset {len(reset)} graphic(s) with no Sheet link to the placeholder: "
               f"{', '.join(reset)}")
