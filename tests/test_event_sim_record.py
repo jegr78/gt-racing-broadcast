@@ -388,7 +388,6 @@ def t_a_channel_created_during_the_run_gets_its_card_before_the_stub_serves_it()
 
 
 def t_a_record_stack_renders_its_titles_once_and_makes_its_clips_in_the_app_home():
-    import stack
     home, stub = _tmp(), _tmp()
     rendered, made = [], []
     channels = [SimpleNamespace(channel="Comms1", stint=1, name="Anna"),
@@ -969,7 +968,6 @@ def _mac(home, running=False, ditto=None):
 
 
 def t_a_real_obs_stack_needs_a_record_dir_and_the_program_file_lands_on_the_timeline():
-    import stack
     st = stack.Stack(SimpleNamespace(event={}), _tmp(), record=True, obs="real", record_dir="/rec", evidence_dir="/out/logs")
     assert st.evidence_dir == "/out/logs", "the real OBS's evidence goes to the run's logs"
     try:
@@ -1003,7 +1001,6 @@ def t_the_rtmp_sink_listens_on_loopback_again_after_every_part():
 
 
 def t_the_sink_stops_after_the_obs_that_streams_to_it():
-    import stack
     order = []
     st = stack.Stack(SimpleNamespace(event={}), _tmp(), record=True, obs="real", record_dir=_tmp())
     st.obs = SimpleNamespace(stop=lambda: order.append("obs") or ["OBS note"])
@@ -1043,7 +1040,6 @@ def _urls(value):
 
 
 def t_the_real_obs_collection_reaches_the_run_s_relay_and_never_8088():
-    import stack
     from urllib.parse import urlsplit
     out = obs_real.localize(stack.run_collection((50001, 50002, 50003), 50088), _tmp(), DEMO,
                             os.path.join(ROOT, "profiles", "demo"))
@@ -1140,7 +1136,6 @@ def t_the_real_obs_launches_only_once_the_relay_answers_and_reloads_its_pages_on
 
 
 def t_the_stack_probes_the_relay_before_it_starts_obs():
-    import stack
     assert stack.relay_answers(f"http://127.0.0.1:{stack.free_port()}") is False, \
         "a port without a relay is no relay: OBS waits"
 
