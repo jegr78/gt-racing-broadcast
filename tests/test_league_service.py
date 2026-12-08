@@ -194,6 +194,18 @@ def t_result_status_keeps_the_graphic_only_on_the_service_host():
     assert ls.parse_result_status({"v": 1, "status": "done"}, url) is None
 
 
+def t_event_overlays_keeps_each_listed_races_overlay_on_the_services_own_origin():
+    url = "http://league.example:8080/racecast"
+    doc = _event(races=[{"race": "leg-1", "overlay_url": "http://league.example:8080/racecast/v1/overlay/leg-1.png"},
+                        {"race": "leg-2", "overlay_url": "https://league.example:8080/racecast/v1/overlay/leg-2.png"},
+                        {"race": "leg-3", "overlay_url": 5}, {"race": "leg-4"},
+                        {"race": "bad race", "overlay_url": "http://league.example:8080/x.png"}])
+    assert ls.event_overlays(doc, url) == {"leg-1": "http://league.example:8080/racecast/v1/overlay/leg-1.png"}, \
+        "another origin, a non-text value, no overlay and a race off the contract give no overlay"
+    assert ls.event_overlays({"races": "x"}, url) == {}
+    assert ls.parse_event(doc)["races"][0] == {"race": "leg-1", "title": ""}, "the stored event keeps its shape"
+
+
 def t_fetch_event_sends_key_and_user_agent():
     with _sim() as sim:
         try:

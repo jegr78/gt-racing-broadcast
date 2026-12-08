@@ -235,11 +235,13 @@ def _host_signatures(host, track_id, length_m):
 
 
 def write_track_data(runtime_base, track_id, length_m, host=None):
-    """Give `runtime_base`/gt7 a line of `track_id`: a copy of the `host` runtime's
-    downloaded signatures.json when it fits (`_host_signatures`), else the simulated lap."""
+    """Give `runtime_base`/gt7 a line of `track_id`: a copy of the first `host` runtime's
+    downloaded signatures.json that fits (`_host_signatures`), else the simulated lap. `host`
+    is one runtime or a sequence of them."""
     target = gt7_data.data_dir(runtime_base)
     os.makedirs(target, exist_ok=True)
-    source = _host_signatures(host, track_id, length_m)
+    hosts = (host,) if host is None or isinstance(host, str) else tuple(host)
+    source = next((p for p in (_host_signatures(h, track_id, length_m) for h in hosts) if p), None)
     if source:
         shutil.copyfile(source, os.path.join(target, "signatures.json"))
         return

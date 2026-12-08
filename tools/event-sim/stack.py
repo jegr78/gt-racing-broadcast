@@ -316,7 +316,29 @@ def event_profile(event):
         raise ValueError(f"event.profile is one of {', '.join(PROFILES)}, not {name!r}")
     return name
 HOST_RUNTIME = os.path.join(ROOT, "runtime")     # its gt7/signatures.json is downloaded, never committed
+
+
+def host_runtimes(root=ROOT):
+    """The runtimes whose downloaded track lines a run may copy: this checkout's, then the main
+    checkout's of the same repository, since a fresh worktree has none of its own."""
+    own = os.path.join(root, "runtime")
+    try:
+        common = subprocess.run(["git", "-C", root, "rev-parse", "--path-format=absolute", "--git-common-dir"],
+                                capture_output=True, text=True, timeout=10, check=True).stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        return [own]
+    main = os.path.join(os.path.dirname(common), "runtime")
+    return [own] if os.path.realpath(main) == os.path.realpath(own) else [own, main]
 SIM_HUD_SLOTS = {"chat": {"left": 1620, "top": 860, "width": 290, "height": 220}}   # off the timing tower
+
+
+def line_problem(note, track, record):
+    """Why a recording must not start: its drivers would drive the simulated lap, so the film
+    would show the test oval instead of the named circuit; None otherwise."""
+    if not record or not track:
+        return None
+    finding = drive.line_finding(note, *track)
+    return f"{finding}; run `racecast gt7-data update` in the main checkout first" if finding else None
 
 
 def make_home(home, src=SRC, profile=None, track=None, host=None, name=PROFILE):
@@ -390,6 +412,22 @@ def event_league_widgets(event):
                              f"{', '.join(LEAGUE_WIDGET_BOX)} inside the {HUD_CANVAS[0]}x{HUD_CANVAS[1]} HUD")
         ids.add(w["id"])
     return widgets
+
+
+def app_profile(home, name):
+    """The run's copy of profile `name` in the app home: what racecast and OBS read."""
+    return os.path.join(home, "profiles", name)
+
+
+def add_hud_css(profile_dir, path):
+    """Append the scenario's HUD css (`[event] hud_css`) to a copied profile's hud.css, so
+    its rules follow the profile's own and the league widget placement keeps them."""
+    if not path:
+        return
+    with open(path, encoding="utf-8") as fh:
+        extra = fh.read()
+    with open(os.path.join(profile_dir, "overlay", "hud.css"), "a", encoding="utf-8") as fh:
+        fh.write("\n" + extra)
 
 
 def place_league_widgets(profile_dir, hud_page, widgets):
@@ -568,12 +606,16 @@ class Stack:
         os.makedirs(self.work, exist_ok=True)
         os.chmod(self.work, 0o700)
         track = event_track(self.scn.event)
-        racecast = make_home(os.path.join(self.work, "app"), track=track, host=HOST_RUNTIME, name=self.profile)
-        place_league_widgets(os.path.join(self.work, "app", "profiles", self.profile),
+        racecast = make_home(os.path.join(self.work, "app"), track=track, host=host_runtimes(), name=self.profile)
+        add_hud_css(app_profile(os.path.join(self.work, "app"), self.profile), self.scn.event.get("hud_css"))
+        place_league_widgets(app_profile(os.path.join(self.work, "app"), self.profile),
                              os.path.join(SRC, "obs", "hud.html"), event_league_widgets(self.scn.event))
         if track:
             self.track_trace = drive.home_trace(os.path.join(self.work, "app", "runtime"), track[0])
             self.track_line = drive.line_note(os.path.join(self.work, "app", "runtime"), track[0])
+        problem = line_problem(self.track_line, track, self.record)
+        if problem:
+            raise RuntimeError(problem)
         taken = set()
 
         def port():
@@ -602,7 +644,7 @@ class Stack:
         grabber = obs_grab.FeedGrabber(ports=(feed_a, feed_b, pov), interval=2.0)
         if self.obs_kind == "real":
             home = os.path.dirname(os.path.dirname(racecast))
-            pdir = PROFILES[self.profile].directory
+            pdir = app_profile(home, self.profile)
             localized = obs_real.localize(collection, home, profile_value("OBS_COLLECTION", pdir), pdir)
             self.rtmp = self._sink(port())
             # Started once the relay answers (below): its env goes to the relay now.

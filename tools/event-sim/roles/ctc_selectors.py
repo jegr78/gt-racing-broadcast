@@ -5,6 +5,7 @@ checks them against the ctc-manager checkout that RACECAST_SIM_CTC_CHECKOUT name
 STANDIN = {
     "ready": '[data-testid="channel-list"] button',
     "channel": '[data-testid="channel-{name}"]',
+    "channel_id": '[data-channel-id="{id}"]',
     "channel_title": '[data-testid="channel-title"]',
     "command_input": '[data-testid="command-input"]',
     "command_error": '[data-testid="command-error"]',
@@ -119,6 +120,7 @@ CTC = {
     "post_preview": '[data-testid="post-match-preview"]',
     "post_lineups": '[data-testid="post-lineups"]',
     "post_schedule": '[data-testid="post-matchday-schedule"]',
+    "generate_overlay": '[data-testid="generate-overlay"]',
     "post_provisional": '[data-testid="post-provisional"]',
     "post_match_results": '[data-testid="post-match-results"]',
     "draft_review": '#racecastDraftTable a[href*="/admin/races/{race}/results?draft="]',

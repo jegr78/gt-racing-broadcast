@@ -3405,6 +3405,7 @@ async function loadLeagueEventRef() {
   b.disabled = false;
   if (!d.ok) { $('ls-err').hidden = false; $('ls-err').textContent = d.error || 'loading failed'; return; }
   await loadLeagueEvent();
+  if (d.warning) { $('ls-err').hidden = false; $('ls-err').textContent = d.warning; }
 }
 
 async function loadProfiles(force) {

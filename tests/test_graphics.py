@@ -97,6 +97,19 @@ def t_unlinked_targets_scoped_to_only():
     assert m.unlinked_graphic_targets(expected, linked, {"Standings"}) == ["Standings.png"]
 
 
+def t_a_downloaded_overlay_ends_the_league_overlay_mark():
+    import tempfile
+    with tempfile.TemporaryDirectory() as d:
+        mark = os.path.join(d, ".league-overlay.json")
+        with open(mark, "w", encoding="utf-8") as fh:
+            fh.write('{"ref": "match-1"}')
+        m.forget_league_overlay(d, "Standings.png")
+        assert os.path.exists(mark), "another graphic leaves the league's overlay in place"
+        m.forget_league_overlay(d, "Overlay.png")
+        assert not os.path.exists(mark), "the Sheet's own Overlay.png replaced the league's"
+        m.forget_league_overlay(d, "Overlay.png")
+
+
 def t_graphics_dir_repo():
     # Built with os.path.join because the separator differs on Windows.
     got = m.graphics_dir(os.path.join("/x", "src", "relay"))

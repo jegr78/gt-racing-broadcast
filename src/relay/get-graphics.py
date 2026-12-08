@@ -10,7 +10,7 @@ those are handled by get-media.py. Never stored under src/, never committed.
 Usage: python3 get-graphics.py [--out DIR] [--sheet-id ID] [--assets-tab NAME]
        [--only "Label[,Label...]"]
 """
-import argparse, csv, io, os, re, sys
+import argparse, contextlib, csv, io, os, re, sys
 from urllib.parse import urlencode, urlparse
 from urllib.request import Request, urlopen
 
@@ -207,6 +207,16 @@ def fetch_assets_csv(sheet_id, tab, timeout=15):
         return resp.read().decode("utf-8", "replace")
 
 
+LEAGUE_OVERLAY_MARK = ".league-overlay.json"   # racecast.py: the event whose league overlay Overlay.png shows
+
+
+def forget_league_overlay(out_dir, fname):
+    """A downloaded Overlay.png is the Sheet's own again: drop the league overlay mark."""
+    if fname == "Overlay.png":
+        with contextlib.suppress(FileNotFoundError):
+            os.remove(os.path.join(out_dir, LEAGUE_OVERLAY_MARK))
+
+
 def download(url, out_path, timeout=60):
     """GET a Drive file to out_path as a PNG. Handles the large-file confirm
     interstitial. Writes atomically; verifies the PNG signature before committing."""
@@ -288,6 +298,7 @@ def main():
         print(f"Downloading {label}: {fname}")
         try:
             download(to_download_url(drive_id(graphics[label])), out_path)
+            forget_league_overlay(a.out, fname)
             print(f"OK -> {out_path}")
         except Exception as e:
             print(f"WARNING: download failed for {label}: {e}")

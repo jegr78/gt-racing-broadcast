@@ -8,6 +8,7 @@ import json
 import os
 import re
 import shutil
+import subprocess
 import sys
 import tempfile
 import threading
@@ -1124,6 +1125,13 @@ def t_league_loads_the_reference_and_reads_the_loaded_event():
                                              setattr(err, "visible", True))
     fails(lambda: role.do("league", {"ref": "match-2"}), "unknown reference")
     fails(lambda: role.do("league", {}), "ref")
+    event.visible = False
+    page.els["#ls-load"].on_click = lambda: (page.respond("/api/league-event/load", body={
+        "ok": True, "overlay": "Overlay.png", "warning": "the overlay is saved, but OBS did not read it again"}),
+        setattr(event, "visible", True))
+    out = role.do("league", {"ref": "match-1"})
+    assert out["overlay"] == "Overlay.png" and "OBS did not read" in out["warning"], \
+        "the step shows what the load did with the league's overlay"
 
 
 def t_league_puts_the_widgets_on_the_public_timing_page_when_asked():
@@ -2724,10 +2732,35 @@ def t_the_app_home_has_a_graphic_and_the_tracks_line():
         with open(os.path.join(host, "gt7", "signatures.json"), "rb") as a, \
                 open(os.path.join(hosted, "runtime", "gt7", "signatures.json"), "rb") as b:
             assert a.read() == b.read(), "the stack hands the host's line to the app home"
-        assert stack.HOST_RUNTIME == os.path.join(ROOT, "runtime"), "the host's line comes from the checkout's runtime"
+        twice = os.path.join(tmp, "twice")
+        stack.make_home(twice, src=src, profile=profile, track=("6e378b", 2000.0),
+                        host=(os.path.join(tmp, "empty"), host))
+        with open(os.path.join(host, "gt7", "signatures.json"), "rb") as a, \
+                open(os.path.join(twice, "runtime", "gt7", "signatures.json"), "rb") as b:
+            assert a.read() == b.read(), "a runtime without the line is passed over for the next one"
         bare = os.path.join(tmp, "bare")
         stack.make_home(bare, src=src, profile=profile)
         assert not os.path.exists(os.path.join(bare, "runtime", "gt7")), "no track, no track data"
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+def t_the_host_line_is_looked_up_in_the_checkout_and_then_in_the_repositorys_main_checkout():
+    tmp = tempfile.mkdtemp(prefix="racecast-roles-test-")
+    try:
+        main = os.path.join(tmp, "main")
+        os.makedirs(main)
+        git = ["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid"]
+        subprocess.run(git + ["init", "-q", main], check=True)
+        subprocess.run(git + ["-C", main, "commit", "-q", "--allow-empty", "-m", "x"], check=True)
+        other = os.path.join(tmp, "other")
+        subprocess.run(git + ["-C", main, "worktree", "add", "-q", other], check=True)
+        real = os.path.realpath
+        assert [real(p) for p in stack.host_runtimes(other)] == [real(os.path.join(other, "runtime")),
+                                                                  real(os.path.join(main, "runtime"))], \
+            "a fresh worktree reads the downloaded line of the main checkout"
+        assert [real(p) for p in stack.host_runtimes(main)] == [real(os.path.join(main, "runtime"))]
+        assert stack.host_runtimes(os.path.join(tmp, "nogit")) == [os.path.join(tmp, "nogit", "runtime")]
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
 

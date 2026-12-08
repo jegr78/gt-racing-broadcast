@@ -22,7 +22,7 @@ OPTION_RE = re.compile(r"[a-z][a-z0-9_]{0,31}")
 READ_SCRIPT = """(s) => Array.from(document.querySelectorAll(s.message)).map(m => {
   const t = (n, sel) => { const e = n.querySelector(sel); return e ? e.textContent : ''; };
   return {author: t(m, '.author'), content: t(m, '.content'), marker: t(m, '.ephemeral'),
-    embeds: Array.from(m.querySelectorAll(s.embed)).map(e => ({title: t(e, '.title'),
+    embeds: Array.from(m.querySelectorAll(s.embed)).map(e => ({title: t(e, '.title'), description: t(e, '.description'),
       fields: Array.from(e.querySelectorAll('.field')).map(f => [t(f, '.field-name'), t(f, '.field-value')])})),
     attachments: Array.from(m.querySelectorAll('.attachment')).map(a => {
       const img = a.querySelector('img'); return img ? img.getAttribute('alt') || '' : t(a, 'a'); })};
@@ -52,13 +52,28 @@ SETTLED_SCRIPT = """async (s) => {
 }"""
 
 
+# The id and name of the newest thread whose messages hold the text, from the stand-in's state; a
+# thread's name carries a case reference no scenario knows, and a staff thread may share it.
+THREAD_SCRIPT = """async (s) => {
+  const me = new URLSearchParams(location.search).get('as');
+  const r = await fetch('/sim/view/state?as=' + encodeURIComponent(me));
+  if (!r.ok) return null;
+  const state = await r.json();
+  const holds = m => [m.content || ''].concat((m.embeds || []).flatMap(e => [e.title || '', e.description || '']
+    .concat((e.fields || []).map(f => f.value || '')))).some(t => t.includes(s.contains));
+  const thread = state.channels.filter(c => [10, 11, 12].includes(c.type)).reverse()
+    .find(c => (state.messages[c.id] || []).some(holds));
+  return thread ? {id: thread.id, name: thread.name} : null;
+}"""
+
+
 def _line(text):
     return " ".join(str(text or "").split())
 
 
 def _message(raw):
     return {"author": _line(raw.get("author")), "content": _line(raw.get("content")),
-            "embeds": [{"title": _line(e.get("title")),
+            "embeds": [{"title": _line(e.get("title")), "description": _line(e.get("description")),
                         "fields": [{"name": _line(n), "value": _line(v)} for n, v in e.get("fields") or []]}
                        for e in raw.get("embeds") or []],
             "attachments": [_line(a) for a in raw.get("attachments") or []],
@@ -69,7 +84,7 @@ def _message(raw):
 class DiscordViewRole(Surface):
     """`channel` (name), `command` (text, options, channel), `press` (button: a custom id prefix
     or a label), `choose` (select: a custom id prefix, values), `modal` (fields {label: text}),
-    `wait` (channel, contains, ephemeral, timeout), `read` (channel, last), `webhook` (channel,
+    `wait` (channel or thread, contains, ephemeral, timeout), `read` (channel, last), `webhook` (channel,
     admin only; returns `url`). A reply "This interaction failed" fails the step."""
     kind = "discord"
     needs_ctc = True
@@ -210,7 +225,20 @@ class DiscordViewRole(Surface):
             raise StepError(f"wait: ephemeral is true or false, not {ephemeral!r}")
         if type(timeout) not in (int, float) or not 0 < timeout <= WAIT_MAX_S:
             raise StepError(f"wait: timeout is seconds above 0 and up to {WAIT_MAX_S}, not {timeout!r}")
-        self._channel(args.get("channel"))
+        thread = args.get("thread")
+        if thread is not None and type(thread) is not bool:
+            raise StepError(f"wait: thread is true or false, not {thread!r}")
+        if thread and args.get("channel"):
+            raise StepError("wait: name a thread or a channel, not both")
+        if thread:
+            found = self.until(lambda: self.pg.evaluate(THREAD_SCRIPT, {"contains": contains}),
+                               f"no thread with {contains!r}", timeout=timeout, slow=None)
+            name = found["name"]
+            self.click(self.sel("channel_id", id=found["id"]), f"thread {name}")
+            self.until(lambda: self.text(self.sel("channel_title")) == name, f"thread {name} open")
+            args = dict(args, channel=name)
+        else:
+            self._channel(args.get("channel"))
 
         def failed(rows):
             return sum(1 for r in rows if r["ephemeral"] and r["content"] == FAILED)
@@ -221,14 +249,14 @@ class DiscordViewRole(Surface):
             if failed(rows) > before:
                 return {"failed": True}
             hit = next((r for r in reversed(rows) if contains in " ".join(
-                [r["content"]] + [e["title"] for e in r["embeds"]]
+                [r["content"]] + [e["title"] for e in r["embeds"]] + [e["description"] for e in r["embeds"]]
                 + [f["value"] for e in r["embeds"] for f in e["fields"]])
                 and (ephemeral is None or r["ephemeral"] == ephemeral)), None)
             return {"message": hit} if hit else None
         found = self.until(seen, f"a message with {contains!r} in {args['channel']}", timeout=timeout, slow=None)
         if found.get("failed"):
             raise StepError(f"wait: {FAILED}")
-        return found
+        return dict(found, channel=args["channel"]) if thread else found
 
     def act_read(self, args):
         last = args.get("last", 10)

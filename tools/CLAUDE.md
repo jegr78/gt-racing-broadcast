@@ -467,9 +467,9 @@ load once the checkout is known; the role needs `[ctc]`). Each member opens the 
 at `/view?as=<id>` in a browser context of its own and acts as a person does there: `channel`
 (name), `command` (text such as `/stats`, options {name: value}, optional channel), `press`
 (button: a custom id prefix or a label, on the latest message that has it), `choose` (select:
-a custom id prefix, values), `modal` (fields {label: text, or a list of option values or labels for a select}), `wait` (channel, contains,
-ephemeral, timeout in seconds), `read` (channel, last: `messages` as {author, content, embeds
-[{title, fields [{name, value}]}], attachments, ephemeral}, and `attachments` of them all, read once the view shows exactly the stand-in's messages) and `webhook` (channel, admin only:
+a custom id prefix, values), `modal` (fields {label: text, or a list of option values or labels for a select}), `wait` (channel, or `thread = true` for the
+newest thread whose messages hold the text, contains, ephemeral, timeout in seconds), `read` (channel, last: `messages` as {author, content, embeds
+[{title, description, fields [{name, value}]}], attachments, ephemeral}, and `attachments` of them all, read once the view shows exactly the stand-in's messages) and `webhook` (channel, admin only:
 `url`, a run secret). An answer "This interaction failed" or a refused interaction fails the
 step with its text. The stand-in's selectors live in `roles/ctc_selectors.py`;
 `tests/test_event_sim_ctc_roles.py` checks them against the checkout's view when
@@ -490,7 +490,8 @@ stand-in's guild), `register` (command: picks, lineup or stats), `match_channel`
 `channel`), `open_picks` (matchday), `approve_pick` (race, reason), `pick_review` (race: the review page's
 `comparison` rows {field, existing, submitted, same}, publication `state`, confirmed `version` and
 `published` fields), `publish` (match, outputs,
-teaser), `matchday_settings` (matchday: Post Matchday Schedule), `start_in` (race, minutes: the
+teaser), `matchday_settings` (matchday: Post Matchday Schedule), `overlay` (race: Generate Overlay
+Graphic, the HUD overlay a league event load puts on air), `start_in` (race, minutes: the
 stored UTC `start`), `apply_lineup` (race, team: `status`, `drivers`), `review_draft` (race:
 racecast's draft as `rows` {team, driver, position, quali}, `teams` {short: drivers}, `notes`,
 `totals` and as numbers `home` and `away`), `save_draft` (race), `publish_scores` (match, kind: provisional or final),
@@ -764,7 +765,9 @@ inside its action.
 `port`, `get(path)`), `obs` (`scene`, `preview`, `streaming`, `recording`, `state`,
 `program_feeds`, `program_channels`: the stub channels whose identity strip the visible
 program feeds show, `shown(scene, source)`: whether that scene's item of the source is
-visible, unresolved for a scene or source the collection lacks), `sheet` (`tab(name)` or `sheet.<tab>`: records, index 0 is the first row
+visible, unresolved for a scene or source the collection lacks, `covers(scene, source)`: the item is
+shown and, under a real OBS, the scene's picture is the source's own, so an opaque full-frame
+graphic's show fade is over), `sheet` (`tab(name)` or `sheet.<tab>`: records, index 0 is the first row
 under the header; `writes`, `write_count(action)`), `webhook` (`count(text)`, `messages`,
 `rejected`), `race` (the relay's `/drivers/race`), `page(role)` and `result(step_id)`; with
 `[ctc]` also `ctc` (`result(ref, race)`: status, message and graphic_url of the racecast
@@ -1007,11 +1010,14 @@ collection; a solo scenario has one stint and refuses steps that need A/B feeds,
 stints, `scenario.SOLO_REFUSED`), `seed`, `parts` (0-9), `qualifying_part`, `probe` (the relay's
 telemetry probe ingest on) and `[[event.league_widgets]]` (`id`, `title`, `form`, `left`, `top`, `width`,
 `height`: league service widgets stored in the copied profile and placed in its HUD as the overlay
-builder does, a hand-written `hud.css` kept in `customCss`, so `/hud` carries them from its first load). The stack then gives the temporary app home a racing
+builder does, a hand-written `hud.css` kept in `customCss`, so `/hud` carries them from its first load) and
+`hud_css` (a CSS file beside the scenario, appended to the copied profile's `hud.css` before the widgets
+are placed; OBS takes its boxes and `display: none` from that copy too). The stack then gives the temporary app home a racing
 line (`drive.write_track_data`, since the relay's race needs a downloaded line and the
-network guard blocks `gt7-data update`): a copy of the checkout's own `runtime/gt7/signatures.json`
-when it holds the layout's line within 3 % of `track_length_m` (never committed), else a
-stadium-shaped lap as the layout's row; the drivers drive the same line (`ctx.track_trace`).
+network guard blocks `gt7-data update`): a copy of the checkout's own `runtime/gt7/signatures.json`,
+else the repository's main checkout's (a fresh worktree has none), when it holds the layout's line within
+3 % of `track_length_m` (never committed), else a stadium-shaped lap as the layout's row, which a
+`--record` run refuses before it starts; the drivers drive the same line (`ctx.track_trace`).
 It also gives one placeholder graphic (Start event refuses a machine without any), the RED
 FLAG banner in the Race Control vocabulary, each team a brand of `src/assets/brands` and a
 tile colour (`drive.TEAM_LOOKS`), the Setup tab's Team 1-3 and the Overlay tab's round

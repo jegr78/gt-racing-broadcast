@@ -40,6 +40,9 @@ class Page(fake.Page):
         if script == discord_view.SETTLED_SCRIPT:
             self.settle_args.append(arg)
             return self.settled
+        if script == discord_view.THREAD_SCRIPT:
+            self.thread_args = getattr(self, "thread_args", []) + [arg]
+            return getattr(self, "thread", None)
         if script == discord_view.READ_SCRIPT:
             self.read_args.append(arg)
             return self.rows(self) if callable(self.rows) else self.rows
@@ -195,7 +198,7 @@ def t_read_returns_embeds_and_marks_ephemeral_replies():
     assert out == {"messages": [
         {"author": "alpha-manager", "content": "Hello world", "embeds": [], "attachments": [], "ephemeral": False},
         {"author": "CTC Manager", "content": "", "ephemeral": True, "attachments": ["card.png"],
-         "embeds": [{"title": "Test_Alpha_1", "fields": [{"name": "Races", "value": "4"},
+         "embeds": [{"title": "Test_Alpha_1", "description": "", "fields": [{"name": "Races", "value": "4"},
                                                           {"name": "Wins", "value": "1"}]}]}],
                    "attachments": ["card.png"]}, out
     arg = page.read_args[-1]
@@ -217,6 +220,24 @@ def t_wait_finds_a_private_reply_and_stops_on_a_failed_interaction():
     page.after(1.0, lambda: setattr(page, "rows", [row("This interaction failed", marker="Only you can see this")]))
     raises(lambda: role.do("wait", {"channel": "team-alpha", "contains": "stats", "timeout": 30}),
            "This interaction failed")
+
+
+def t_wait_opens_the_thread_whose_messages_hold_the_text():
+    role, page, _ = make("admin")
+    name = "Incident INC-7Q2M · MD1 ALF vs BRV"
+    title = page.add(SEL["channel_title"], text="")
+    page.add(SEL["channel"].format(name=name), on_click=lambda: setattr(title, "text", "the staff thread"))
+    page.add(SEL["channel_id"].format(id="777"), on_click=lambda: setattr(title, "text", name))
+    page.rows = [row(embeds=[{"title": "Ruling", "description": "5-second time penalty", "fields": []}])]
+    page.after(2.0, lambda: setattr(page, "thread", {"id": "777", "name": name}))
+    out = role.do("wait", {"thread": True, "contains": "5-second time penalty", "timeout": 30})
+    assert out["message"]["embeds"][0]["description"] == "5-second time penalty" and out["channel"] == name, \
+        "the wait reads an embed's description, as the thread search does"
+    assert page.thread_args[-1] == {"contains": "5-second time penalty"}, page.thread_args
+    page.thread = None
+    raises(lambda: role.do("wait", {"thread": True, "contains": "acquitted", "timeout": 5}), "no thread")
+    raises(lambda: role.do("wait", {"thread": True, "channel": "stewards", "contains": "x"}), "thread or a channel")
+    raises(lambda: role.do("wait", {"thread": "yes", "contains": "x"}), "thread")
 
 
 def t_a_webhook_is_made_by_an_admin_and_is_a_secret():
@@ -289,6 +310,8 @@ def t_every_standin_test_id_exists_in_the_checkouts_view():
         for testid in re.findall(r'data-testid\^?="([^"]*)"', selector):
             stem = testid.split("{")[0]
             assert f'"{stem}' in text, f"{key}: the stand-in's view has no test id {testid!r}"
+        for attribute in re.findall(r'\[(data-(?!testid)[a-z-]+)=', selector):
+            assert f'"{attribute}"' in text, f"{key}: the stand-in's view sets no {attribute}"
     for name in ctc_selectors.STANDIN_CLASSES:
         assert re.search(r'class(?:=|: )"' + re.escape(name) + '"', text), f"the view has no class {name!r}"
     assert set(ctc.guild_members(checkout)) >= set(MEMBERS), "the scenarios' members are in the guild"
@@ -709,6 +732,16 @@ def t_matchday_settings_posts_the_matchday_schedule_graphic_and_announcement():
     raises(lambda: role.do("matchday_settings", {}), "matchday")
 
 
+def t_overlay_generates_the_races_hud_overlay_graphic_on_the_race_page():
+    role, page, _ = admin()
+    page.add(CSEL["generate_overlay"])
+    out = role.do("overlay", {"race": RACES[0]})
+    assert out == {"generated": "overlay"}, out
+    assert page.gotos[-1] == f"{fake.BASE}/admin/races/{RACES[0]}", page.gotos
+    assert (CSEL["generate_overlay"], "no wait") in page.clicks, "Generate Overlay Graphic is pressed"
+    raises(lambda: role.do("overlay", {}), "race")
+
+
 def t_start_in_sets_the_start_in_the_browsers_time_and_reads_back_what_ctc_stored():
     role, page, _ = admin()
     field = page.add(CSEL["race_start"], attrs={"data-utc-time": "2027-07-06T20:05:00Z"})
@@ -889,7 +922,8 @@ def t_every_ctc_selector_names_something_the_checkouts_templates_have():
         for testid in re.findall(r'data-testid="([^"]*)"', selector):
             assert f'data-testid="{testid}"' in text, f"{key}: no test id {testid!r}"
         for cls in re.findall(r"\.([a-z][a-z-]+)", selector):
-            assert re.search(r'class="[^"]*\b' + re.escape(cls) + r'\b', text), f"{key}: no class {cls!r}"
+            assert re.search(r'class="[^"]*\b' + re.escape(cls) + r'\b', text) or \
+                re.search(r"classList\.add\(.*['\"]" + re.escape(cls) + r"['\"]", text), f"{key}: no class {cls!r}"
 
 
 if __name__ == "__main__":

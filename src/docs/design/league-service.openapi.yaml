@@ -92,6 +92,7 @@ components:
             properties:
               race: { type: string, pattern: "^[A-Za-z0-9_-]{1,64}$" }
               title: { type: string, maxLength: 60 }
+              overlay_url: { type: string, format: uri, description: "The race's HUD overlay graphic: a 1920x1080 PNG up to 4 MB on the service URL's own scheme, host and port, fetched with the key. Loading the event puts the current race's overlay over the profile's Overlay graphic. Absent while the service has none." }
         widgets:
           type: array
           maxItems: 8

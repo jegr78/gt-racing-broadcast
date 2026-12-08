@@ -478,7 +478,8 @@ class ProducerRole(Surface):
 
     def act_league(self, args):
         """Load the league service's event for `ref` on the Event Profile view; with `timing_page`,
-        its widgets also go on the public live timing page."""
+        its widgets also go on the public live timing page. The result names the race's HUD overlay
+        the load put on air and the load's warning, when there are."""
         ref = args.get("ref")
         if not isinstance(ref, str) or not ref.strip():
             raise StepError(f"league: ref is the league service's reference, not {ref!r}")
@@ -497,6 +498,7 @@ class ProducerRole(Surface):
             raise StepError(f"league: {body.get('error') or 'loading failed'}")
         self.until(self.pg.locator(self.sel("league_event")).first.is_visible, "the loaded event")
         out = {"ref": ref, "title": self.text(self.sel("league_title")), "races": self.text(self.sel("league_races"))}
+        out.update({k: body[k] for k in ("overlay", "warning") if body.get(k)})
         if timing:
             what = "League widgets on the public live timing page"
             box = self.control(self.sel("league_timing"), what)

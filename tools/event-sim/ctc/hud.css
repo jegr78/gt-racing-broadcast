@@ -1,0 +1,10 @@
+/* The CTC matchday's look on the solo HUD. CTC's HUD overlay graphic brings the match banner,
+   the CTC logo and the bottom bar, so racecast's own banner and logo stay off, and the tyres
+   capture and the chat end above the bar (y 924). */
+:root { --league-widget-text: #ffffff; --league-widget-bg: rgba(12,12,14,.86); --league-widget-accent: #ffdd00; }
+#round-top { display: none; }
+#session { display: none; }
+#league-logo { display: none; }
+#webcam { display: none; }
+#tyres-capture { left: 48px; top: 830px; }
+#chat { top: 740px; height: 170px; background: rgba(12,12,14,.78); }

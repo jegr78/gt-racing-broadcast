@@ -44,7 +44,7 @@ CTC_TEAM_KEYS = {"name", "short", "drivers", "color", "brand"}
 COLOR_RE = re.compile(r"#[0-9a-fA-F]{6}")
 CTC_DRIVERS = (6, 12)              # a CTC lineup holds 6 to 12 drivers
 EVENT_KEYS = {"league_widgets", "stints", "stint_laps", "track", "track_length_m", "cars", "classes", "parts", "qualifying_part",
-              "seed", "commentators", "probe", "replay", "profile", "entries"}
+              "seed", "commentators", "probe", "replay", "profile", "entries", "hud_css"}
 ENTRY_KEYS = {"entry", "driver"}
 # Steps a solo relay cannot serve: it has no A/B feeds, no Schedule and one lobby.
 SOLO_REFUSED = {("director", "next"), ("director", "approve_link"), ("commentator", "submit_link"),
@@ -202,6 +202,8 @@ def _event(event):
         raise ScenarioError(f"event.probe is true or false, not {event['probe']!r}")
     if "replay" in event and not (isinstance(event["replay"], str) and event["replay"].strip()):
         raise ScenarioError(f"event.replay is the path of a .gt7rec recording, not {event['replay']!r}")
+    if "hud_css" in event and not (isinstance(event["hud_css"], str) and event["hud_css"].strip()):
+        raise ScenarioError(f"event.hud_css is the path of a CSS file, not {event['hud_css']!r}")
     if not isinstance(event.get("qualifying_part", False), bool):
         raise ScenarioError(f"event.qualifying_part is true or false, not {event['qualifying_part']!r}")
     if "entries" in event:
@@ -344,9 +346,13 @@ def _scenario_path(value, path, where):
 
 
 def _resolve_paths(event, steps, registry, path):
-    """Make the replay paths of the event and of the steps' path args absolute."""
+    """Make the replay and HUD css paths of the event and the steps' path args absolute."""
     if "replay" in event:
         event["replay"] = _scenario_path(event["replay"], path, "event.replay")
+    if "hud_css" in event:
+        event["hud_css"] = _scenario_path(event["hud_css"], path, "event.hud_css")
+        if not os.path.isfile(event["hud_css"]):
+            raise ScenarioError(f"event.hud_css names no file: {event['hud_css']}")
     for step in steps:
         for key in getattr(registry[role_kind(step.role)], "path_args", {}).get(step.do, ()):
             if key not in step.args:

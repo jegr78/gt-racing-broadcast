@@ -224,6 +224,16 @@ LIVE_SCORE = {"id": "live-score", "title": "Live score", "form": "score",
               "left": 1452, "top": 590, "width": 420, "height": 130}
 
 
+def t_a_recording_refuses_to_film_a_simulated_lap_instead_of_the_tracks_line():
+    simulated, real = "simulated lap (5800 m)", "host signatures.json (Suzuka Circuit, 5807 m)"
+    problem = stack.line_problem(simulated, ("6e378b", 5800), record=True)
+    assert problem and "6e378b" in problem and "gt7-data" in problem, \
+        f"a film never shows the test oval for a named circuit: {problem}"
+    assert stack.line_problem(simulated, ("6e378b", 5800), record=False) is None, "a plain run keeps its soft finding"
+    assert stack.line_problem(real, ("6e378b", 5800), record=True) is None
+    assert stack.line_problem("none", None, record=True) is None, "a scenario without a track draws no map"
+
+
 def t_league_widgets_are_checked_at_load():
     go = [{"role": "rec", "do": "go"}]
     for bad in ("live-score", [dict(LIVE_SCORE, id="Not An Id")], [dict(LIVE_SCORE, form="chart")],
@@ -255,6 +265,39 @@ def t_a_placed_league_widget_is_on_the_hud_from_its_first_load_and_keeps_the_han
         rule = css[css.index("#league-widget-live-score {"):].split("}", 1)[0]
         assert "left: 1452px" in rule and "top: 590px" in rule and "width: 420px" in rule, rule
         assert hand in css, "the profile's own hud.css stays, as the builder keeps it in customCss"
+
+
+def t_a_scenario_hud_css_restyles_the_copied_profile_and_survives_the_widget_placement():
+    go = [{"role": "rec", "do": "go"}]
+    _refused(go, "relative path", event={"hud_css": "ctc-hud.css"})
+    _refused(go, "event.hud_css", event={"hud_css": 5})
+    with tempfile.TemporaryDirectory() as tmp:
+        scn_path = os.path.join(tmp, "film.toml")
+        with open(scn_path, "w", encoding="utf-8") as fh:
+            fh.write('[event]\nhud_css = "look.css"\n\n[[step]]\nrole = "rec"\ndo = "go"\n')
+        try:
+            scenario.load(scn_path, _reg())
+            raise AssertionError("a hud_css that names no file must be refused")
+        except scenario.ScenarioError as exc:
+            assert "event.hud_css" in str(exc) and "look.css" in str(exc), exc
+        look = ":root { --league-widget-accent: #ffdd00; }\n#webcam { display: none; }\n"
+        with open(os.path.join(tmp, "look.css"), "w", encoding="utf-8") as fh:
+            fh.write(look)
+        scn = scenario.load(scn_path, _reg())
+        assert scn.event["hud_css"] == os.path.join(tmp, "look.css"), scn.event
+        home = os.path.join(tmp, "home")
+        stack.make_home(home, name="solo-commentary")
+        profile = os.path.join(home, "profiles", "solo-commentary")
+        stack.add_hud_css(profile, scn.event["hud_css"])
+        stack.place_league_widgets(profile, os.path.join(stack.SRC, "obs", "hud.html"), [LIVE_SCORE])
+        with open(os.path.join(profile, "overlay", "hud.css"), encoding="utf-8") as fh:
+            css = fh.read()
+        assert "--league-widget-accent: #ffdd00" in css and "#webcam { display: none; }" in css, \
+            "the scenario's look stays in the compiled HUD css, after the profile's own rules"
+        assert css.index("#webcam { display: none; }") > css.index("#chat {"), "the scenario's rules come last"
+        with open(os.path.join(stack.PROFILES["solo-commentary"].directory, "overlay", "hud.css"),
+                  encoding="utf-8") as fh:
+            assert "--league-widget-accent" not in fh.read(), "the committed profile stays as it is"
 
 
 def t_a_solo_home_holds_the_solo_profile_and_its_collection():
@@ -2278,6 +2321,31 @@ def t_obs_probe_tells_whether_a_source_shows_in_a_scene():
             continue
         raise AssertionError(f"a misspelt scene or source stays unresolved, never false: {check}")
 
+
+
+def t_obs_probe_tells_whether_a_graphic_covers_the_program_once_its_fade_is_over():
+    sim = _Sim()
+    sim.state.snap["scenes"] = {"Program": [{"id": 20, "source": "Race Results", "enabled": True}]}
+    names = {"obs": probes.ObsProbe(sim, _Stub(), lambda *a: (1, 1))}
+    assert expect.truth("obs.covers('Program', 'Race Results')", names)[0], \
+        "an OBS without pictures (the simulated one) answers whether the item is shown"
+    graphic, hud = bytes([200, 180, 20]) * 16, bytes([10, 10, 10]) * 16
+    blend = bytes((a + b) // 2 for a, b in zip(graphic, hud, strict=True))
+    frames, asked = {"Race Results": (graphic, 4, 4), "Program": (blend, 4, 4)}, []
+
+    def source_frame(source, fresh=False):
+        asked.append((source, fresh))
+        return frames[source]
+    sim.state.source_frame = source_frame
+    assert not expect.truth("obs.covers('Program', 'Race Results')", names)[0], "mid-fade the HUD shows through"
+    assert asked and all(fresh for _, fresh in asked), "a poll reads OBS's current pictures, never a cached one"
+    frames["Program"] = (bytes(min(255, v + 1) for v in graphic), 4, 4)
+    assert expect.truth("obs.covers('Program', 'Race Results')", names)[0], "the program is the graphic's picture"
+    sim.state.snap["scenes"]["Program"][0]["enabled"] = False
+    assert not expect.truth("obs.covers('Program', 'Race Results')", names)[0], "a hidden item covers nothing"
+    frames["Program"] = None
+    sim.state.snap["scenes"]["Program"][0]["enabled"] = True
+    assert not expect.truth("obs.covers('Program', 'Race Results')", names)[0], "no picture is no proof"
 
 
 class _Ctc(http.server.BaseHTTPRequestHandler):
