@@ -681,6 +681,42 @@ args = { entry = "BRV 2", behind = "ALF 3", seconds = 3.0 }
 caption = "BRV 2 runs three seconds behind ALF 3"
 
 [[step]]
+id = "score_before"
+at = "lap:leader=2"
+role = "api"
+do = "get"
+args = { path = "/league-widgets/data" }
+expect = ["len(row(result('score_before').widgets, 'id', 'live-score').value['values']) == 2"]
+timeout = "20s"
+
+[[step]]
+id = "push_brv1"
+at = "after:score_before"
+role = "drivers"
+do = "push"
+args = { entry = "BRV 1", mps = 1.5 }
+caption = "BRV 1 finds pace and starts passing Alpha's cars"
+
+[[step]]
+id = "push_brv3"
+at = "after:push_brv1"
+role = "drivers"
+do = "push"
+args = { entry = "BRV 3", mps = 1.0 }
+caption = "BRV 3 follows through the field"
+
+[[step]]
+id = "score_moved"
+at = "lap:leader=4"
+role = "api"
+do = "get"
+args = { path = "/league-widgets/data" }
+expect = ["number(row(row(relay.get('/league-widgets/data').widgets, 'id', 'live-score').value['values'], 'label', 'BRV').value) > number(row(row(result('score_before').widgets, 'id', 'live-score').value['values'], 'label', 'BRV').value)"]
+timeout = "60s"
+caption = "Bravo's passes move CTC's live score on air"
+focus = ["program"]
+
+[[step]]
 id = "pit1"
 at = "lap:leader=3"
 role = "drivers"
