@@ -352,6 +352,7 @@ class CtcAdminRole(Surface):
         self.fill(self.sel("category"), channels[category], "Current Match Category ID")
         for channel, url in hooks.items():
             hook, channel_id = WEBHOOKS[channel]
+            self.ctx.secrets.add(url)
             self.fill(self.sel(hook), url, f"{channel} webhook")
             if channel_id:
                 self.fill(self.sel(channel_id), channels[channel], f"{channel} channel ID")
