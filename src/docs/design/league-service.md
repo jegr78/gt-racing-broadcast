@@ -136,6 +136,12 @@ dashboard) and work offline with the sample values. A widget the service no long
 stays in the profile file marked unlisted: it stays placed with its style, the builder
 shows it dimmed, and on air it stays hidden because the loaded event does not name it.
 
+A race may carry `overlay_url`, its HUD overlay graphic on the service's own origin. Loading
+the event fetches the current race's overlay with the key (PNG, at most 4 MB, no redirect),
+replaces the profile's `graphics/Overlay.png` with it and asks OBS to read the `Overlay` image
+source again. A refused fetch keeps the previous graphic and the load answers with a warning.
+Moving to the next race does not swap the overlay; load the event again for that.
+
 A placed widget reaches a live page as a hidden element; the page polls
 `/league-widgets/data` once a second and fills it from elements and text only. The
 league look comes from the profile's overlay CSS: the widget inherits the page font, and

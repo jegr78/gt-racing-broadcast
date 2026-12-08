@@ -6974,11 +6974,37 @@ def league_result_refresh_data(race=None, ref=None, rc=None, runtime=None, get=N
     return {"ok": True, "status": status}
 
 
-def league_event_load_data(ref, rc=None, path=None, fetch=None, widgets_path=None):
-    """Load the event behind `ref` from the league service into league-event.json, and its
-    widget list into the profile's league-widgets.json for the scene builders.
-    {ok, event} or {ok: false, error}. `rc`, `path`, `fetch` and `widgets_path` are test
-    seams."""
+LEAGUE_OVERLAY_SOURCE = "Overlay"     # the OBS image source and Sheet graphic a league overlay replaces
+
+
+def _league_overlay(cfg, url, graphics_dir, fetch_overlay, reload_obs):
+    """Fetch a league HUD overlay over the Overlay graphic and have OBS read it again;
+    a warning, or "" when both worked."""
+    import atomic_replace
+    import league_result
+    import obs_ws
+    os.makedirs(graphics_dir, exist_ok=True)
+    dest = os.path.join(graphics_dir, LEAGUE_OVERLAY_SOURCE + ".png")
+    fd, staged = tempfile.mkstemp(dir=graphics_dir, prefix=".league-overlay-", suffix=".png")
+    os.close(fd)
+    try:
+        (fetch_overlay or league_result.fetch_graphic)(cfg, url, staged)
+        atomic_replace.replace(staged, dest)
+    except (league_result.GraphicError, ValueError, OSError) as exc:
+        return f"loaded the event, but not its overlay: {exc}"
+    finally:
+        if os.path.exists(staged):
+            os.remove(staged)
+    ok, note = (reload_obs or obs_ws.set_input_file)(LEAGUE_OVERLAY_SOURCE, dest)
+    return "" if ok else f"the overlay is saved, but OBS did not read it again: {note}"
+
+
+def league_event_load_data(ref, rc=None, path=None, fetch=None, widgets_path=None, graphics_dir=None,
+                           fetch_overlay=None, reload_obs=None):
+    """Load the event behind `ref` from the league service into league-event.json, its
+    widget list into the profile's league-widgets.json for the scene builders, and the
+    current race's HUD overlay over the Overlay graphic. {ok, event, overlay?, warning?}
+    or {ok: false, error}. Every argument after `ref` is a test seam."""
     import league_service
     import league_widgets
     rc = _active_config() if rc is None else rc
@@ -7004,7 +7030,16 @@ def league_event_load_data(ref, rc=None, path=None, fetch=None, widgets_path=Non
     except OSError as exc:
         return {"ok": False, "event": doc, "error": "loaded the event, but could not save its widget list "
                 f"for the scene builders: {exc}"}
-    return {"ok": True, "event": doc}
+    out = {"ok": True, "event": doc}
+    url = (event.get("overlays") or {}).get(doc["current"]) if doc else None
+    if url:
+        warning = _league_overlay(cfg, url, graphics_dir or os.path.join(_runtime_dir(), "graphics"),
+                                  fetch_overlay, reload_obs)
+        if warning:
+            out["warning"] = warning
+        if not warning.startswith("loaded the event, but not"):
+            out["overlay"] = LEAGUE_OVERLAY_SOURCE + ".png"
+    return out
 
 
 def _league_event_lines(d):
@@ -7234,6 +7269,8 @@ def event_league_cmd(rest):
         if not r["ok"]:
             print(r["error"])
             sys.exit(1)
+        if r.get("warning"):
+            print(r["warning"])
     for line in _league_event_lines(league_event_data()):
         print(line)
 

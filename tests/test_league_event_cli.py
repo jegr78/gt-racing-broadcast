@@ -50,6 +50,54 @@ def t_load_stores_the_event_and_the_status_never_names_the_key():
         assert "leg-1" in lines and "<- current" in lines and KEY not in lines
 
 
+PNG = b"\x89PNG\r\n\x1a\nCTC overlay"
+OVERLAY = "http://league.example/racecast/v1/overlay/leg-1.png"
+
+
+def _overlay_event(overlays):
+    def fetch(cfg, ref):
+        return dict(ls.parse_event({"v": 1, "races": [{"race": "leg-1"}, {"race": "leg-2"}], "widgets": []}),
+                    overlays=overlays)
+    return fetch
+
+
+def t_load_puts_the_current_races_overlay_on_the_overlay_graphic_and_reloads_it_in_obs():
+    import league_result
+    with tempfile.TemporaryDirectory() as d:
+        graphics, fetched, reloaded = os.path.join(d, "graphics"), [], []
+
+        def fetch_png(cfg, url, dest):
+            fetched.append(url)
+            with open(dest, "wb") as fh:
+                fh.write(PNG)
+
+        r = m.league_event_load_data("REF", rc=_rc("http://league.example/racecast"), path=ls.path_in(d),
+                                     fetch=_overlay_event({"leg-1": OVERLAY, "leg-2": OVERLAY + "2"}),
+                                     graphics_dir=graphics, fetch_overlay=fetch_png,
+                                     reload_obs=lambda name, path: reloaded.append((name, path)) or (True, ""))
+        assert r["ok"] and r.get("overlay") == "Overlay.png", r
+        assert fetched == [OVERLAY], "only the current race's overlay is fetched"
+        with open(os.path.join(graphics, "Overlay.png"), "rb") as fh:
+            assert fh.read() == PNG, "the league's overlay is the Overlay graphic OBS shows"
+        assert reloaded == [("Overlay", os.path.join(graphics, "Overlay.png"))], "OBS reads the new file at once"
+        assert not [f for f in os.listdir(graphics) if f != "Overlay.png"], "no staging file stays behind"
+
+        def refuse(cfg, url, dest):
+            raise league_result.GraphicError("the graphic is not a PNG")
+        os.remove(os.path.join(graphics, "Overlay.png"))
+        r = m.league_event_load_data("REF", rc=_rc("http://league.example/racecast"), path=ls.path_in(d),
+                                     fetch=_overlay_event({"leg-1": OVERLAY}), graphics_dir=graphics,
+                                     fetch_overlay=refuse, reload_obs=lambda *a: (True, ""))
+        assert r["ok"] and "overlay" in r["warning"] and "not a PNG" in r["warning"], r
+        assert not os.path.exists(os.path.join(graphics, "Overlay.png")), "a refused overlay replaces nothing"
+
+        r = m.league_event_load_data("REF", rc=_rc("http://league.example/racecast"), path=ls.path_in(d),
+                                     fetch=_overlay_event({}), graphics_dir=graphics,
+                                     fetch_overlay=lambda *a: fetched.append("again"), reload_obs=lambda *a: (True, ""))
+        assert r["ok"] and "overlay" not in r and "warning" not in r and fetched == [OVERLAY], \
+            "an event without an overlay leaves the Overlay graphic alone"
+
+
 def t_load_errors_leave_no_file():
     with tempfile.TemporaryDirectory() as d, _simulation(), league_sim.LeagueSim(key=KEY) as sim:
         path = ls.path_in(d)

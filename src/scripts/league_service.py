@@ -253,6 +253,19 @@ def parse_event(doc):
             "widgets": widgets[:MAX_WIDGETS]}
 
 
+def event_overlays(doc, service_url):
+    """{race: overlay_url} of an EventInfo's races whose HUD overlay graphic lies on the
+    service's own scheme, host and port."""
+    out = {}
+    for item in doc.get("races") if isinstance(doc, dict) and isinstance(doc.get("races"), list) else ():
+        if not isinstance(item, dict):
+            continue
+        race, url = item.get("race"), same_origin(item.get("overlay_url"), service_url)
+        if isinstance(race, str) and RACE_RE.fullmatch(race) and url and race not in out:
+            out[race] = url
+    return out
+
+
 def parse_widget_values(doc, forms=None):
     """WidgetValues as {id: value}, or None when it does not parse. `forms` ({id: form})
     keeps only the widgets the event listed, each cut to its form."""
@@ -376,14 +389,15 @@ def call(cfg, method, path, query=None, body=None, opener=None, timeout=SOCKET_T
 
 
 def fetch_event(cfg, ref, **kw):
-    """GET /v1/event?ref=: the parsed EventInfo. Raises ServiceError."""
+    """GET /v1/event?ref=: the parsed EventInfo with `overlays` ({race: url}). Raises ServiceError."""
     problem = ref_problem(ref)
     if problem:
         raise ServiceError(problem)
-    event = parse_event(call(cfg, "GET", "/v1/event", {"ref": ref.strip()}, **kw))
+    doc = call(cfg, "GET", "/v1/event", {"ref": ref.strip()}, **kw)
+    event = parse_event(doc)
     if event is None:
         raise ServiceError("the league service's event does not match the contract (v1, at least one race)")
-    return event
+    return dict(event, overlays=event_overlays(doc, cfg.url))
 
 
 def post_live(cfg, body, forms=None, **kw):
