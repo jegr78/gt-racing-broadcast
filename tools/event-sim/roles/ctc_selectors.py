@@ -119,6 +119,7 @@ CTC = {
     "post_preview": '[data-testid="post-match-preview"]',
     "post_lineups": '[data-testid="post-lineups"]',
     "post_schedule": '[data-testid="post-matchday-schedule"]',
+    "generate_overlay": '[data-testid="generate-overlay"]',
     "post_provisional": '[data-testid="post-provisional"]',
     "post_match_results": '[data-testid="post-match-results"]',
     "draft_review": '#racecastDraftTable a[href*="/admin/races/{race}/results?draft="]',

@@ -1125,6 +1125,13 @@ def t_league_loads_the_reference_and_reads_the_loaded_event():
                                              setattr(err, "visible", True))
     fails(lambda: role.do("league", {"ref": "match-2"}), "unknown reference")
     fails(lambda: role.do("league", {}), "ref")
+    event.visible = False
+    page.els["#ls-load"].on_click = lambda: (page.respond("/api/league-event/load", body={
+        "ok": True, "overlay": "Overlay.png", "warning": "the overlay is saved, but OBS did not read it again"}),
+        setattr(event, "visible", True))
+    out = role.do("league", {"ref": "match-1"})
+    assert out["overlay"] == "Overlay.png" and "OBS did not read" in out["warning"], \
+        "the step shows what the load did with the league's overlay"
 
 
 def t_league_puts_the_widgets_on_the_public_timing_page_when_asked():

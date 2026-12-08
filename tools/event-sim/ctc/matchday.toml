@@ -507,8 +507,16 @@ args = { match = "${match.match_id}", outputs = ["match preview"], teaser = "Alp
 caption = "The admin posts the match preview with its teaser"
 
 [[step]]
-id = "track"
+id = "overlay"
 at = "after:preview"
+role = "ctc_admin"
+do = "overlay"
+args = { race = "${match.race_id}" }
+caption = "The admin generates the match's HUD overlay, which racecast puts on air with the event"
+
+[[step]]
+id = "track"
+at = "after:overlay"
 role = "producer"
 do = "pick_track"
 chapter = "The match"
@@ -536,12 +544,22 @@ at = "after:start_event"
 role = "producer"
 do = "league"
 args = { ref = "${match.ref}", timing_page = true }
-expect = ["result('league').timing_page"]
-caption = "The producer loads the CTC match once and puts its widgets on the public live timing page"
+expect = ["result('league').timing_page", "result('league').overlay == 'Overlay.png'", "'warning' not in result('league')"]
+caption = "The producer loads the CTC match once: its HUD overlay goes on air and its widgets on the public live timing page"
+
+[[step]]
+id = "timer_off"
+at = "after:league"
+role = "director"
+do = "timer_key"
+args = { key = "HIDE" }
+expect = ["relay.get('/timer/data').mode == 'hidden'"]
+timeout = "10s"
+caption = "A race on laps needs no clock: the director hides the race timer before going on air"
 
 [[step]]
 id = "on_air"
-at = "after:league"
+at = "after:timer_off"
 role = "director"
 do = "scene"
 args = { scene = "Program" }
@@ -561,18 +579,8 @@ timeout = "20s"
 caption = "The director shows the timing tower and the track map over the program"
 
 [[step]]
-id = "timer_off"
-at = "after:dashboard_on"
-role = "director"
-do = "timer_key"
-args = { key = "HIDE" }
-expect = ["relay.get('/timer/data').mode == 'hidden'"]
-timeout = "10s"
-caption = "A race on laps needs no clock: the director hides the race timer"
-
-[[step]]
 id = "quali_mode"
-at = "after:timer_off"
+at = "after:dashboard_on"
 role = "director"
 do = "mode"
 args = { mode = "qualifying" }
@@ -1002,6 +1010,14 @@ do = "rule"
 args = { match = "${match.match_id}", party = "Test Bravo", text = "5-second time penalty for forcing another driver off the track." }
 caption = "After the deadline the stewards decide the case on its page and publish the ruling to the incident thread"
 expect = ["result('rule_brv').ruling == 'Published version 1'"]
+
+[[step]]
+id = "ruling_thread"
+at = "after:rule_brv"
+role = "discord:admin"
+do = "wait"
+args = { thread = true, contains = "5-second time penalty" }
+caption = "The ruling appears in the case's incident thread"
 
 [[step]]
 id = "move_back"

@@ -74,7 +74,7 @@ class CtcAdminRole(Surface):
     """`season` (name, year, number, lineup_size, lobby_rules, tracks, pool [{label, category}]), `team` (season, name, short,
     drivers, colors {primary, secondary, accent}, logo), `match` (season, home, away, legs, matchday), `discord` (season, webhooks, roles,
     picks_channels, category), `register` (command), `match_channel` (match), `open_picks`
-    (matchday), `approve_pick` (race), `publish` (match, outputs, teaser), `start_in` (race,
+    (matchday), `approve_pick` (race), `publish` (match, outputs, teaser), `overlay` (race), `start_in` (race,
     minutes), `apply_lineup` (race, team)."""
     kind = "ctc_admin"
     needs_ctc = True
@@ -479,6 +479,13 @@ class CtcAdminRole(Surface):
         self._go(f"/admin/matchdays/{matchday}")
         self._submit("post_schedule", "Post Matchday Schedule")
         return {"posted": "matchday schedule"}
+
+    def act_overlay(self, args):
+        """The race page's Generate Overlay Graphic: the HUD overlay racecast loads with the event."""
+        race = self._text(args, "race", "overlay")
+        self._go(f"/admin/races/{race}")
+        self._submit("generate_overlay", "Generate Overlay Graphic")
+        return {"generated": "overlay"}
 
     def act_start_in(self, args):
         """The race starts `minutes` from now. The form converts the browser's local time to the
