@@ -33,9 +33,10 @@ STEP = {"role": "api", "do": "get", "args": {"service": "relay", "path": "/statu
 class _Run:
     """subprocess.run stand-in: records argv, answers `password` and `docker ps`."""
 
-    def __init__(self, project="ctc-sim"):
+    def __init__(self, project="ctc-sim", docker_host="unix:///var/run/docker.sock"):
         self.argv = []
         self.project = project
+        self.docker_host = docker_host
 
     def __call__(self, argv, **kw):
         self.argv.append(list(argv))
@@ -44,6 +45,8 @@ class _Run:
             out = PASSWORD + "\n"
         elif argv[:2] == ["docker", "ps"]:
             out = self.project + "\n" if self.project else ""
+        elif argv[:3] == ["docker", "context", "inspect"]:
+            out = self.docker_host + "\n"
         return subprocess.CompletedProcess(argv, 0, stdout=out, stderr="")
 
 
@@ -66,10 +69,10 @@ def _checkout():
     return d
 
 
-def _instance(run=None, holders=None, catalog=None):
+def _instance(run=None, holders=None, catalog=None, environ=None):
     holders = holders or {}
     return ctc.CtcInstance(_checkout(), run=run or _Run(), ports=lambda port: holders.get(port, []),
-                           browser_factory=_Browser(), catalog=catalog or __file__)
+                           browser_factory=_Browser(), catalog=catalog or __file__, environ=environ or {})
 
 
 def _load(data):
@@ -215,6 +218,18 @@ def t_a_foreign_holder_of_9096_is_refused_before_any_reset():
     except ctc.CtcError as exc:
         assert "4242" in str(exc) and "9096" in str(exc), exc
     assert not any(a[-1] == "reset" for a in run.argv), run.argv
+
+
+def t_a_docker_that_is_not_on_this_machine_is_refused_before_any_reset():
+    for run, environ, host in ((_Run(docker_host="tcp://10.0.0.5:2376"), {}, "tcp://10.0.0.5:2376"),
+                               (_Run(), {"DOCKER_HOST": "ssh://box"}, "ssh://box")):
+        try:
+            _instance(run=run, environ=environ).prelude()
+            raise AssertionError(f"{host} must be refused")
+        except ctc.CtcError as exc:
+            assert host in str(exc) and "this machine" in str(exc), str(exc)
+        assert not any(a[-1] == "reset" for a in run.argv), run.argv
+    _instance(environ={"DOCKER_HOST": "unix:///run/user/501/docker.sock"}).check()
 
 
 def t_the_ctc_sim_project_may_hold_its_own_ports():

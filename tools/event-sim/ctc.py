@@ -18,6 +18,7 @@ PROJECT = "ctc-sim"
 URL = "http://127.0.0.1:9096"
 DISCORD = "http://127.0.0.1:8790"
 PORTS = (9096, 8790)
+LOCAL_DOCKER = ("unix://", "npipe://")
 DEFAULT_CATALOG = "~/.ctc-sim/catalog-seed.zip"
 KEY_LABEL = "Test-Profile Simulation"
 UP_TIMEOUT_S = 900          # the first `up` builds the image
@@ -112,11 +113,12 @@ def _flash(page):
 
 class CtcInstance:
     def __init__(self, checkout, run=subprocess.run, ports=ports.pids_on_port, browser_factory=admin_pages,
-                 catalog=DEFAULT_CATALOG):
+                 catalog=DEFAULT_CATALOG, environ=os.environ):
         self.checkout = os.path.abspath(checkout)
         self.script = os.path.join(self.checkout, "sim", "ctc-sim.sh")
         self.catalog = os.path.expanduser(catalog)
         self._run, self._ports, self._browser = run, ports, browser_factory
+        self._environ = environ
 
     def _sh(self, command, timeout=120, env=None):
         done = self._run([self.script, command], capture_output=True, text=True, errors="replace",
@@ -134,8 +136,23 @@ class CtcInstance:
             return ""
         return (done.stdout or "").strip().splitlines()[0] if (done.stdout or "").strip() else ""
 
+    def _docker_host(self):
+        if self._environ.get("DOCKER_HOST"):
+            return self._environ["DOCKER_HOST"]
+        try:
+            done = self._run(["docker", "context", "inspect", "--format", "{{.Endpoints.docker.Host}}"],
+                             capture_output=True, text=True, errors="replace", timeout=30)
+        except (OSError, subprocess.SubprocessError) as exc:
+            raise CtcError(f"the Docker endpoint is unknown: {exc}") from None
+        return (done.stdout or "").strip()
+
     def check(self):
-        """Refuse when 9096 or 8790 is held by anything but Compose project ctc-sim."""
+        """Refuse a Docker endpoint that is not on this machine, and 9096 or 8790 held by
+        anything but Compose project ctc-sim."""
+        host = self._docker_host()
+        if not host.startswith(LOCAL_DOCKER):
+            raise CtcError(f"Docker points to {host or 'nothing'}, not to this machine; "
+                           "the simulation runs only on a local Docker socket")
         for port in PORTS:
             holders = self._ports(port)
             if not holders:
