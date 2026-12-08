@@ -505,14 +505,24 @@ args = { entry = "${lead.entries.0.entry}" }
 expect = ["row(race.entries, 'entry', result('lead').entries[0].entry).status == 'racing'"]
 timeout = "20s"
 
+# The relay ends the estimate once the car's data is back; a hidden desk area can still
+# show its last render without the tag, so the desk shot waits for the relay first.
+[[step]]
+id = "estimate_gone"
+at = "after:sender_back"
+role = "api"
+do = "get"
+args = { path = "/drivers/race" }
+expect = ["not row(race.entries, 'entry', result('lead').entries[0].entry).estimate"]
+timeout = "60s"
+
 [[step]]
 id = "back_desk"
-at = "after:sender_back"
+at = "after:estimate_gone"
 role = "race_control"
 do = "view"
 args = { area = "race" }
 
-# The desk drops the estimate on its next poll after the sender is back.
 [[step]]
 id = "back_desk_shot"
 at = "after:back_desk"

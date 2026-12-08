@@ -3047,7 +3047,7 @@ FULL_SHOTS = {   # the deck's images as `full` takes them: name -> (step id, rol
     'new-cockpit-timing-1': ('shot_new_cockpit_timing_1', 'commentator:Comms 1', '#timingCard'),
     'pits-1': ('shot_pits_1', 'race_control', '.area[data-area="race"] .dd > .tbl'),
     'pits-2': ('shot_pits_2', 'page:overlay', ''),
-    'tower-full-1': ('shot_tower_full_1', 'page:overlay', '#drivers-tower'),
+    'tower-full-1': ('shot_tower_full_1', '', '#drivers-tower'),
     'dc-suspected-1': ('shot_dc_suspected_1', 'race_control', '.area[data-area="race"] .dd > .tbl'),
     'dc-suspected-2': ('shot_dc_suspected_2', 'race_control', '.area[data-area="race"] .dd > .tbl >> nth=1'),
     'dc-tower-1': ('shot_dc_tower_1', 'page:overlay', '#drivers-tower'),
@@ -3177,6 +3177,21 @@ def t_every_commentator_shot_finds_a_page_its_scenario_opened():
             if s.shot and s.shot.role.startswith("commentator:") and s.shot.role not in opened:
                 missing.append((name, s.shot.name, s.shot.role))
     assert missing == [], f"a commentator without an open cockpit has no page to shoot: {missing}"
+
+
+def t_the_gap_tower_shot_waits_for_the_gap_phase():
+    step = {s.id: s for s in _full().steps}["shot_tower_full_1"]
+    assert step.do == "wait" and 'data-phase="gap"' in step.args.get("selector", ""), \
+        f"the tower cycles gap and interval, so a timed shot catches either: {step.args}"
+    assert step.args.get("fresh") is True, "fresh catches the phase at its start, not as it flips"
+
+
+def t_the_sender_back_shot_waits_for_the_relay_to_end_the_estimate():
+    steps = scenario.load(os.path.join(SIM, "scenarios", "deck-moments.toml"), REG).steps
+    by = {s.id: s for s in steps}
+    chain = [by["back_desk_shot"], *_chain(by, "back_desk_shot")]
+    assert any(s.role == "api" and any(".estimate" in e and e.startswith("not ") for e in s.expect)
+               for s in chain), "a hidden desk area keeps its last render, so the shot needs the relay's word"
 
 
 def t_the_full_scenario_keeps_the_decks_60_shots():
