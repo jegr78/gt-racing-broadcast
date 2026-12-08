@@ -168,7 +168,6 @@ def t_a_refused_docker_endpoint_runs_no_ctc_sim_command_at_all():
 
 def t_the_admin_pages_browser_keeps_every_request_on_the_machine():
     import playwright.sync_api as sync_api
-    from roles import builtin
     routes, aborted, continued = [], [], []
 
     class Stop(Exception):
@@ -209,7 +208,7 @@ def t_the_admin_pages_browser_keeps_every_request_on_the_machine():
         pass
     finally:
         sync_api.sync_playwright = real
-    assert [p for p, _h in routes] == [builtin.OFFSITE], f"the context routes every offsite request: {routes}"
+    assert [p for p, _h in routes] == [roles.builtin.OFFSITE], f"the context routes every offsite request: {routes}"
     handler = routes[0][1]
     for url in ("https://fonts.googleapis.com/css", "http://127.0.0.1:9096/admin"):
         handler(Route(url))

@@ -185,8 +185,7 @@ def t_the_mask_covers_every_link_selector_and_only_changes_paint():
     for prop in ("display", "visibility", "opacity", "content-visibility"):
         assert prop not in script, f"the mask must not use {prop}: the roles still read the masked element"
     assert "adoptedStyleSheets" in script, "the mask is adopted before the first paint"
-    from roles import ctc_selectors
-    for sel in (ctc_selectors.STANDIN["webhook_url"], *(ctc_selectors.CTC[k] for k in
+    for sel in (roles.ctc_selectors.STANDIN["webhook_url"], *(roles.ctc_selectors.CTC[k] for k in
                                                     ("hook_announcements", "hook_results", "hook_standings"))):
         assert json.dumps(f"{sel} *")[1:-1] in script, f"the recording hides the webhook URL field {sel}, which carries its token"
 
