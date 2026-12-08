@@ -168,14 +168,22 @@ class CtcInstance:
             raise CtcError(f"no sim/ctc-sim.sh in {self.checkout}")
         members, guild = guild_members(self.checkout), guild_ids(self.checkout)
         self.check()
-        if not os.path.isfile(self.catalog):
-            self._seed()
-        self._sh("reset")
-        self._sh("up", timeout=UP_TIMEOUT_S)
-        password = self._sh("password").strip()
-        if not password:
-            raise CtcError("ctc-sim.sh password printed nothing")
-        key = self._browser(URL, password, self.catalog)
+        try:
+            if not os.path.isfile(self.catalog):
+                self._seed()
+            self._sh("reset")
+            self._sh("up", timeout=UP_TIMEOUT_S)
+            password = self._sh("password").strip()
+            if not password:
+                raise CtcError("ctc-sim.sh password printed nothing")
+            key = self._browser(URL, password, self.catalog)
+        except Exception as exc:   # noqa: BLE001  a half-started instance is stopped whatever broke
+            problem = str(exc) if isinstance(exc, CtcError) else f"{type(exc).__name__}: {exc}"
+            try:
+                self.stop()
+            except (CtcError, OSError, subprocess.SubprocessError) as stop_exc:
+                problem += f"; stopping it failed too: {stop_exc}"
+            raise CtcError(problem) from exc
         return CtcSession(URL, DISCORD, password, key, members, guild)
 
     def _seed(self):

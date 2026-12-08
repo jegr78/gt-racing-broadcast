@@ -252,19 +252,15 @@ def write_timeline(rec, eng, scrub):
 
 def start_ctc(scn, checkout, instance=ctc.CtcInstance):
     """The CTC prelude of a [ctc] scenario: (instance, session), or (None, None) without one.
-    A prelude that fails stops the instance and raises CtcError."""
+    A prelude that fails raises CtcError."""
     if not scn.ctc:
         return None, None
     inst = instance(checkout, catalog=scn.ctc["catalog"])
     try:
         return inst, inst.prelude()
-    except Exception as exc:   # noqa: BLE001  a half-started instance is stopped whatever broke
-        try:
-            inst.stop()
-        except (ctc.CtcError, OSError, subprocess.SubprocessError) as stop_exc:
-            exc.add_note(f"stopping it failed too: {stop_exc}")
-        if isinstance(exc, ctc.CtcError):
-            raise
+    except ctc.CtcError:
+        raise
+    except Exception as exc:   # noqa: BLE001  any prelude failure ends the run with a CTC error
         raise ctc.CtcError(f"{type(exc).__name__}: {exc}") from exc
 
 

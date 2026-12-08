@@ -137,25 +137,33 @@ def t_a_team_steps_colours_and_logo_are_checked_when_the_scenario_loads():
                 assert needle in str(exc), (args, str(exc))
 
 
-def t_a_prelude_that_breaks_unexpectedly_stops_the_instance_and_reports_a_ctc_error():
-    class Breaking:
-        stopped = 0
-
-        def __init__(self, checkout, catalog):
-            self.checkout = checkout
-
-        def prelude(self):
+def t_a_prelude_that_breaks_after_the_check_stops_the_instance_and_reports_a_ctc_error():
+    class KeyErrorBrowser:
+        def __call__(self, url, password, catalog):
             raise KeyError("application_id")
-
-        def stop(self):
-            Breaking.stopped += 1
-    scn = type("S", (), {"ctc": {"catalog": "seed.zip"}})()
+    run = _Run()
+    inst = ctc.CtcInstance(_checkout(), run=run, ports=lambda port: [], browser_factory=KeyErrorBrowser(),
+                           catalog=__file__, environ={})
+    scn = type("S", (), {"ctc": {"catalog": __file__}})()
     try:
-        event_sim.start_ctc(scn, "/x", instance=Breaking)
+        event_sim.start_ctc(scn, inst.checkout, instance=lambda checkout, catalog: inst)
         raise AssertionError("a broken prelude must raise")
     except ctc.CtcError as exc:
         assert "KeyError" in str(exc) and "application_id" in str(exc), str(exc)
-    assert Breaking.stopped == 1, "the half-started instance is stopped"
+    assert [a[-1] for a in run.argv if a[0].endswith("ctc-sim.sh")][-1] == "down", "the half-started instance is stopped"
+
+
+def t_a_refused_docker_endpoint_runs_no_ctc_sim_command_at_all():
+    run = _Run(docker_host="tcp://10.0.0.5:2376")
+    inst = ctc.CtcInstance(_checkout(), run=run, ports=lambda port: [], browser_factory=_Browser(),
+                           catalog=__file__, environ={})
+    scn = type("S", (), {"ctc": {"catalog": __file__}})()
+    try:
+        event_sim.start_ctc(scn, inst.checkout, instance=lambda checkout, catalog: inst)
+        raise AssertionError("a remote Docker must be refused")
+    except ctc.CtcError:
+        pass
+    assert not [a for a in run.argv if a[0].endswith("ctc-sim.sh")], f"no down against a remote Docker: {run.argv}"
 
 
 def t_the_admin_pages_browser_keeps_every_request_on_the_machine():
