@@ -2,7 +2,8 @@
 commentators; never on the public timing.
 
 A set counts for the car's start, for every lobby change, for a red flag restart set to
-"new set" and for a pit stop Race Control confirmed as a tyre change. The race's tyre
+"new set" and for a pit stop Race Control confirmed as a tyre change. A DC uses up the set
+on the car: its rejoin is a lobby change, so a new set. The race's tyre
 log (`race_distance`, row `tyre_log`) names the events; the ledger keeps the sets in the
 actions file, so they survive a relay restart."""
 
@@ -41,6 +42,7 @@ class Ledger:
                 self._items[entry] = kept
         self._seen = {}        # entry -> tyre log length already taken
         self._from_log = {}    # entry -> {log index: item index}
+        self._dc = set()       # entries out with a DC at the last observe
 
     def doc(self):
         return {"entries": {e: [dict(i) for i in items] for e, items in self._items.items()}}
@@ -48,11 +50,12 @@ class Ledger:
     def entries(self):
         return sorted(self._items)
 
-    def observe(self, rows, counting, compounds, restart_new):
+    def observe(self, rows, counting, compounds, restart_new, dc=()):
         """Take the race rows' new tyre events. `counting` is whether the race counts,
         `compounds` {entry: code} the desk's compounds, `restart_new` whether a restart
-        counts a new set, or a callable asked only when a restart comes. True when a set
-        was added or changed."""
+        counts a new set, or a callable asked only when a restart comes, `dc` the entries
+        out with a confirmed DC. True when a set was added or changed."""
+        self._dc = set(dc)
         changed = False
         for row in rows:
             entry, log = row.get("entry"), row.get("tyre_log")
@@ -96,7 +99,10 @@ class Ledger:
     def set_compound(self, entry, code):
         """Race Control entered `code` for `entry`: it confirms a tyre change at an
         undecided newest stop, or names the compound of the set on the car. False
-        without a set."""
+        without a set, and during a DC, whose set is used up: the rejoin's set takes the
+        desk's compound."""
+        if entry in self._dc:
+            return False
         items = [i for i in self._items.get(entry) or () if i["kind"] != "stop" or i["change"] is not False]
         if not items or code not in CODES:
             return False

@@ -1058,6 +1058,27 @@ def t_tyre_sets_count_for_the_crew_and_survive_a_relay_restart_but_not_a_race_re
     assert again.standings()["tyre_sets"] == {}, "a race reset starts the sets over"
 
 
+def t_a_compound_entered_during_a_dc_waits_for_the_rejoin_set():
+    svc, wall, _d = _recording_service()
+    svc.set_settings({"formation": False})
+    svc.recording_start("pit")
+    svc.set_compound("rc:Anna", "B", "RH")
+    _two_cars(svc, wall, 1010.0)
+    _two_cars(svc, wall, 1010.0 + dr.race_distance.NO_DATA_S + 1, quiet_b=True)
+    svc.tick()
+    sid = next(e["id"] for e in svc.recording_status()["events"] if e["entry"] == "B")
+    svc.recording_decide("rc:Cy", sid, "confirm")
+    svc.tick()
+    assert _row_of(svc.standings()["entries"], "B")["status"] == "dc", svc.standings()["entries"]
+    svc.set_compound("rc:Anna", "B", "RM")
+    assert svc.standings()["tyre_sets"]["B"]["text"] == "RH 1", \
+        f"the DC used up the RH set: {svc.standings()['tyre_sets']['B']}"
+    svc._current()._entries["B"].tyre_log.append("change")
+    svc.tick()
+    assert svc.standings()["tyre_sets"]["B"]["sets"] == {"RM": 1, "RH": 1}, \
+        f"the rejoin is a new set under RM: {svc.standings()['tyre_sets']['B']}"
+
+
 def t_a_restart_set_to_same_set_counts_none():
     ctx = {"roster": ROSTER, "stint": "Stint 1", "remaining": None, "mode": "race"}
     svc, clock, _path = _dash_service(ctx)
