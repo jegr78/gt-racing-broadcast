@@ -211,6 +211,15 @@ def line_note(runtime_base, track_id):
     return f"host signatures.json ({name}, {line[-1]['d']:.0f} m)"
 
 
+def line_finding(note, track_id, length_m):
+    """The soft finding for a run whose drivers drive a simulated lap of `track_id`: the host
+    runtime had no line of that layout within the length tolerance, so no real circuit is drawn."""
+    if not note.startswith("simulated lap"):
+        return None
+    return (f"track line: a simulated lap, not the line of {track_id}: the host runtime has no downloaded "
+            f"line of it within {gt7_tracks.LENGTH_TOL:.0%} of {length_m:.0f} m")
+
+
 def _host_signatures(host, track_id, length_m):
     """The host's downloaded signatures.json when it holds a line of `track_id` within the
     relay's length tolerance of `length_m` (a scenario times its laps by that length), else None."""

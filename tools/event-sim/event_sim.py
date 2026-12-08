@@ -299,6 +299,10 @@ def _run(scn, out, work, headed=False, no_skips=False, trace="off", load=None, r
                                 discord_guild=ctc_session.guild if ctc_session else None,
                                 ctc_login=("admin", ctc_session.password) if ctc_session else None,
                                 keep_on_machine=ctc_session is not None)
+        track = stack.event_track(scn.event)
+        missing_line = stack.drive.line_finding(st.track_line, *track) if track else None
+        if missing_line:
+            ctx.finding("soft", missing_line)
         eng = engine.Engine(scn, ctx, st.probes(), registry=roles.default_registry(),
                             shots_dir=os.path.join(out, "shots"), final_checks=[st.log_checks],
                             no_skips=no_skips, traces_dir=os.path.join(out, "traces"),

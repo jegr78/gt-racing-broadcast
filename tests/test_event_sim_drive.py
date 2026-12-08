@@ -153,6 +153,13 @@ def t_the_line_note_says_where_the_line_came_from():
         shutil.rmtree(tmp, ignore_errors=True)
 
 
+def t_a_simulated_lap_instead_of_the_tracks_own_line_is_a_finding():
+    msg = drive.line_finding("simulated lap (5800 m)", TRACK, 5800)
+    assert msg and TRACK in msg and "5800" in msg, f"the run says the map shows no real circuit: {msg}"
+    assert drive.line_finding("host signatures.json (Suzuka, 5807 m)", TRACK, 5800) is None
+    assert drive.line_finding("none", TRACK, 5800) is None, "a run without a line draws no map to report"
+
+
 def t_a_track_must_be_long_enough_for_its_pit_lane():
     try:
         drive.synthetic_path(300.0)
