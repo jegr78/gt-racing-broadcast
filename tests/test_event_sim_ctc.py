@@ -134,6 +134,27 @@ def t_a_team_steps_colours_and_logo_are_checked_when_the_scenario_loads():
                 assert needle in str(exc), (args, str(exc))
 
 
+def t_a_prelude_that_breaks_unexpectedly_stops_the_instance_and_reports_a_ctc_error():
+    class Breaking:
+        stopped = 0
+
+        def __init__(self, checkout, catalog):
+            self.checkout = checkout
+
+        def prelude(self):
+            raise KeyError("application_id")
+
+        def stop(self):
+            Breaking.stopped += 1
+    scn = type("S", (), {"ctc": {"catalog": "seed.zip"}})()
+    try:
+        event_sim.start_ctc(scn, "/x", instance=Breaking)
+        raise AssertionError("a broken prelude must raise")
+    except ctc.CtcError as exc:
+        assert "KeyError" in str(exc) and "application_id" in str(exc), str(exc)
+    assert Breaking.stopped == 1, "the half-started instance is stopped"
+
+
 def t_a_foreign_holder_of_9096_is_refused_before_any_reset():
     run = _Run(project="")
     inst = _instance(run=run, holders={9096: [4242]})
