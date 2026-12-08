@@ -266,6 +266,41 @@ def event_overlays(doc, service_url):
     return out
 
 
+GRAPHIC_NAMES = ("Overlay", "Lineups", "Race Info", "Lobby Settings", "Matchups", "Schedule",
+                 "Power Rankings", "Standings", "Race Results")
+_GRAPHIC_KEYS = {name.casefold(): name for name in GRAPHIC_NAMES}
+
+
+def graphic_name(name):
+    """The canonical spelling of a league graphic name, ignoring case and surrounding spaces, or None."""
+    return _GRAPHIC_KEYS.get(name.strip().casefold()) if isinstance(name, str) else None
+
+
+def event_graphics(doc, service_url):
+    """{race: {name: url}} of the graphics an EventInfo's races list on the service's own origin.
+    A race without a `graphics` list that names an `overlay_url` gets it as its Overlay."""
+    out = {}
+    for item in doc.get("races") if isinstance(doc, dict) and isinstance(doc.get("races"), list) else ():
+        if not isinstance(item, dict):
+            continue
+        race = item.get("race")
+        if not (isinstance(race, str) and RACE_RE.fullmatch(race)) or race in out:
+            continue
+        found = {}
+        for entry in item.get("graphics") if isinstance(item.get("graphics"), list) else ():
+            if not isinstance(entry, dict):
+                continue
+            name, url = graphic_name(entry.get("name")), same_origin(entry.get("url"), service_url)
+            if name and url and name not in found:
+                found[name] = url
+        overlay = same_origin(item.get("overlay_url"), service_url)
+        if overlay and "Overlay" not in found:
+            found["Overlay"] = overlay
+        if found:
+            out[race] = found
+    return out
+
+
 def parse_widget_values(doc, forms=None):
     """WidgetValues as {id: value}, or None when it does not parse. `forms` ({id: form})
     keeps only the widgets the event listed, each cut to its form."""
@@ -389,7 +424,8 @@ def call(cfg, method, path, query=None, body=None, opener=None, timeout=SOCKET_T
 
 
 def fetch_event(cfg, ref, **kw):
-    """GET /v1/event?ref=: the parsed EventInfo with `overlays` ({race: url}). Raises ServiceError."""
+    """GET /v1/event?ref=: the parsed EventInfo with `overlays` ({race: url}) and `graphics`
+    ({race: {name: url}}). Raises ServiceError."""
     problem = ref_problem(ref)
     if problem:
         raise ServiceError(problem)
@@ -397,7 +433,7 @@ def fetch_event(cfg, ref, **kw):
     event = parse_event(doc)
     if event is None:
         raise ServiceError("the league service's event does not match the contract (v1, at least one race)")
-    return dict(event, overlays=event_overlays(doc, cfg.url))
+    return dict(event, overlays=event_overlays(doc, cfg.url), graphics=event_graphics(doc, cfg.url))
 
 
 def post_live(cfg, body, forms=None, **kw):
