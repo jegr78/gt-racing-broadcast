@@ -439,13 +439,13 @@ class ObsMirror:
         data = got.get("imageData") or ""
         return base64.b64decode(data.split(",", 1)[1] if "," in data else data), fmt
 
-    def source_frame(self, source):
+    def source_frame(self, source, fresh=False):
         """(rgb, width, height) of the picture OBS renders for `source` alone, None when OBS
         gives none. The program check reads a feed here: on program the Overlay covers the
         identity strip, and the relay's own port shows what it serves, not what OBS plays."""
         now = self.clock()
         asked = self._frames.get(source)
-        if asked is not None and now - asked[0] < SNAPSHOT_S:
+        if not fresh and asked is not None and now - asked[0] < SNAPSHOT_S:
             return asked[1]
         try:
             frame = bmp_rgb(self.screenshot(source, FEED_SHOT_WIDTH, "bmp")[0])

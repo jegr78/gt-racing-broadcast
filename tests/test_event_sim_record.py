@@ -764,6 +764,18 @@ def t_the_program_check_under_a_real_obs_reads_obs_s_own_picture_of_each_feed():
     assert probe.program_channels == [], "a source OBS cannot picture shows no commentator"
 
 
+def t_a_covers_check_asks_obs_for_its_current_pictures_on_every_poll():
+    w, h = 64, 36
+    clock = fake.Clock()
+    picture = _bmp(_strip(w, h, 1, 1), w, h)
+    session = _ShotSession({"Program": picture, "Race Results": picture})
+    mirror = obs_real.ObsMirror(_collection(), session, clock=clock)
+    assert mirror.source_frame("Program") == mirror.source_frame("Program") and len(session.shots) == 1, \
+        "the feed check shares one picture per poll"
+    mirror.source_frame("Program", fresh=True)
+    assert len(session.shots) == 2, "a fade check reads the picture OBS renders now"
+
+
 def t_a_bmp_from_obs_reads_as_rgb_rows_top_down():
     w, h = 7, 3
     rgb = bytes(v for y in range(h) for x in range(w) for v in (x * 30, y * 80, x + y))

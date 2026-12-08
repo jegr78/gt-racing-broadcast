@@ -2290,6 +2290,31 @@ def t_obs_probe_tells_whether_a_source_shows_in_a_scene():
 
 
 
+def t_obs_probe_tells_whether_a_graphic_covers_the_program_once_its_fade_is_over():
+    sim = _Sim()
+    sim.state.snap["scenes"] = {"Program": [{"id": 20, "source": "Race Results", "enabled": True}]}
+    names = {"obs": probes.ObsProbe(sim, _Stub(), lambda *a: (1, 1))}
+    assert expect.truth("obs.covers('Program', 'Race Results')", names)[0], \
+        "an OBS without pictures (the simulated one) answers whether the item is shown"
+    graphic, hud = bytes([200, 180, 20]) * 16, bytes([10, 10, 10]) * 16
+    blend = bytes((a + b) // 2 for a, b in zip(graphic, hud))
+    frames, asked = {"Race Results": (graphic, 4, 4), "Program": (blend, 4, 4)}, []
+
+    def source_frame(source, fresh=False):
+        asked.append((source, fresh))
+        return frames[source]
+    sim.state.source_frame = source_frame
+    assert not expect.truth("obs.covers('Program', 'Race Results')", names)[0], "mid-fade the HUD shows through"
+    assert asked and all(fresh for _, fresh in asked), "a poll reads OBS's current pictures, never a cached one"
+    frames["Program"] = (bytes(min(255, v + 1) for v in graphic), 4, 4)
+    assert expect.truth("obs.covers('Program', 'Race Results')", names)[0], "the program is the graphic's picture"
+    sim.state.snap["scenes"]["Program"][0]["enabled"] = False
+    assert not expect.truth("obs.covers('Program', 'Race Results')", names)[0], "a hidden item covers nothing"
+    frames["Program"] = None
+    sim.state.snap["scenes"]["Program"][0]["enabled"] = True
+    assert not expect.truth("obs.covers('Program', 'Race Results')", names)[0], "no picture is no proof"
+
+
 class _Ctc(http.server.BaseHTTPRequestHandler):
     seen = []
     messages = {"700": [{"id": "2", "content": "second", "channel_id": "700", "webhook_id": "5"},

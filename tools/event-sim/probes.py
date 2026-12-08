@@ -243,14 +243,19 @@ class WebhookProbe(Probe):
         return self.sink.count(needle)
 
 
+COVER_TOLERANCE = 2.0      # mean difference per colour value between a covered program and its graphic
+
+
 class ObsProbe(Probe):
     """`obs.scene`, `obs.preview`, `obs.streaming`, `obs.recording`, `obs.state` (the
     whole snapshot), `obs.program_feeds` (each visible feed on program with the
     channel and stint its picture carries), `obs.program_channels` (their names),
-    `obs.shown('Stint', 'Live Timing')` (whether a scene's item of that source is visible)."""
+    `obs.shown('Stint', 'Live Timing')` (whether a scene's item of that source is visible),
+    `obs.covers('Program', 'Race Results')` (whether an opaque full-frame graphic's item is
+    shown and its show transition is over)."""
     fields = ("scene", "preview", "streaming", "recording", "state", "program_feeds",
               "program_channels")
-    calls = ("shown",)
+    calls = ("shown", "covers")
 
     def __init__(self, sim, stub=None, decode=None):
         self.sim = sim
@@ -287,6 +292,19 @@ class ObsProbe(Probe):
         if not mine:
             raise Unresolved(f"scene {scene!r} has no {source!r}")
         return any(i["enabled"] for i in mine)
+
+    def covers(self, scene, source):
+        """Whether `scene`'s picture is `source`'s own picture, so a show transition no
+        longer blends what lies below. An OBS without pictures answers `shown`."""
+        if not self.shown(scene, source):
+            return False
+        frame = getattr(self.sim.state, "source_frame", None)
+        if frame is None:
+            return True
+        mine, theirs = frame(scene, fresh=True), frame(source, fresh=True)
+        if mine is None or theirs is None or mine[1:] != theirs[1:] or not mine[0]:
+            return False
+        return sum(abs(a - b) for a, b in zip(mine[0], theirs[0])) / len(mine[0]) <= COVER_TOLERANCE
 
     def _identity(self, feed):
         """The (code, stint) a feed's picture carries: a real OBS's own picture of the feed

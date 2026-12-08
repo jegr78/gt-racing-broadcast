@@ -823,7 +823,7 @@ at = "after:table_off"
 role = "director"
 do = "graphic"
 args = { name = "RACE RESULTS", on = true }
-expect = ["obs.shown('Program', 'Race Results')", "not obs.shown('Program', 'Live Timing')"]
+expect = ["obs.covers('Program', 'Race Results')", "not obs.shown('Program', 'Live Timing')"]
 caption = "RACE RESULTS puts CTC's graphic on air"
 
 [[step]]
