@@ -21,7 +21,7 @@ class DriversRole(Role):
     GT7's 0x84 position from the road order, start: standing (default, lap 1 is no valid lap) or
     flying (lap 1 counts), skip: [{entry, stint}] seats the `driver`
     page registers, now: the stints that register at once), `register_stint` (stint),
-    `start`, `pit` (entry, seconds), `box` (order: "race",
+    `start`, `pit` (entry, seconds), `push` (entry, mps), `box` (order: "race",
     "grid" or a list of entries; leader_first), `lobby` (stint), `release` (gaps), `drop` (entry),
     `mute` (entry: its sender stops while the car drives on, also on the grid), `unmute` (entry: it sends again),
     `rejoin` (entry, seconds), `stop` (entries), `next_lobby` (stint: opens while the current
@@ -296,6 +296,12 @@ class DriversRole(Role):
         entry, behind = self._entry(args.get("entry")), self._entry(args.get("behind"))
         self._do(lambda: self._field().hold_gap(entry, behind, seconds), "hold the gap")
         return {"entry": entry, "behind": behind, "seconds": float(seconds)}
+
+    def act_push(self, args):
+        """From now until the flag `entry` drives `mps` metres per second faster (slower when negative)."""
+        entry, mps = self._entry(args.get("entry")), args.get("mps")
+        self._do(lambda: self._field().push(entry, mps), "push")
+        return {"entry": entry, "mps": mps}
 
     def act_crash(self, args):
         """The GT7 lobby crashes: every sending car goes quiet at once."""

@@ -14,6 +14,21 @@ track = "6e378b"
 track_length_m = 5800
 seed = 7
 
+# CTC's live score in the HUD's right column, between the track map and the chat.
+[[event.league_widgets]]
+id = "live-score"
+title = "Live score"
+form = "score"
+left = 1452
+top = 590
+width = 420
+height = 130
+
+# A solo race on laps: no stint label and no team row on air.
+[sheet.tabs]
+Setup = [["Stint", "Streamer", "Session", "Race Control", "Flag", "Team 1", "Team 2", "Team 3"],
+         ["", "", "Race", "", "", "", "", ""]]
+
 [ctc]
 [[ctc.teams]]
 name = "Test Alpha"
@@ -536,8 +551,28 @@ caption = "PROGRAM puts the commentator's capture with racecast's HUD on air"
 focus = ["program", "director"]
 
 [[step]]
-id = "quali_mode"
+id = "dashboard_on"
 at = "after:on_air"
+role = "director"
+do = "show_dashboard"
+args = { on = true }
+expect = ["race.settings.visible"]
+timeout = "20s"
+caption = "The director shows the timing tower and the track map over the program"
+
+[[step]]
+id = "timer_off"
+at = "after:dashboard_on"
+role = "director"
+do = "timer_key"
+args = { key = "HIDE" }
+expect = ["relay.get('/timer/data').mode == 'hidden'"]
+timeout = "10s"
+caption = "A race on laps needs no clock: the director hides the race timer"
+
+[[step]]
+id = "quali_mode"
+at = "after:timer_off"
 role = "director"
 do = "mode"
 args = { mode = "qualifying" }
@@ -655,6 +690,51 @@ args = { entry = "BRV 2", behind = "ALF 3", seconds = 3.0 }
 caption = "BRV 2 runs three seconds behind ALF 3"
 
 [[step]]
+id = "score_live"
+at = "lap:leader=2"
+role = "api"
+do = "get"
+args = { path = "/league-widgets/data" }
+expect = ["len(row(relay.get('/league-widgets/data').widgets, 'id', 'live-score').value['values']) == 2"]
+timeout = "20s"
+
+[[step]]
+id = "score_before"
+at = "after:score_live"
+role = "api"
+do = "get"
+args = { path = "/league-widgets/data" }
+expect = ["len(row(result('score_before').widgets, 'id', 'live-score').value['values']) == 2"]
+timeout = "20s"
+
+[[step]]
+id = "push_brv1"
+at = "after:score_before"
+role = "drivers"
+do = "push"
+args = { entry = "BRV 1", mps = 1.5 }
+caption = "BRV 1 finds pace and starts passing Alpha's cars"
+
+[[step]]
+id = "push_brv3"
+at = "after:push_brv1"
+role = "drivers"
+do = "push"
+args = { entry = "BRV 3", mps = 1.0 }
+caption = "BRV 3 follows through the field"
+
+[[step]]
+id = "score_moved"
+at = "lap:leader=4"
+role = "api"
+do = "get"
+args = { path = "/league-widgets/data" }
+expect = ["number(row(row(relay.get('/league-widgets/data').widgets, 'id', 'live-score').value['values'], 'label', 'BRV').value) > number(row(row(result('score_before').widgets, 'id', 'live-score').value['values'], 'label', 'BRV').value)"]
+timeout = "60s"
+caption = "Bravo's passes move CTC's live score on air"
+focus = ["program"]
+
+[[step]]
 id = "pit1"
 at = "lap:leader=3"
 role = "drivers"
@@ -710,11 +790,32 @@ do = "league_take"
 caption = "CTC's provisional scores graphic arrives; the director takes it as the race results"
 
 [[step]]
-id = "race_results"
+id = "table_up"
 at = "after:league_take"
+role = "api"
+do = "get"
+args = { path = "/drivers/race" }
+expect = ["obs.shown('Program', 'Live Timing')"]
+timeout = "60s"
+caption = "At the finish racecast puts the provisional classification on air"
+
+[[step]]
+id = "table_off"
+at = "after:table_up"
+role = "director"
+do = "live_timing"
+args = { on = false }
+expect = ["not obs.shown('Program', 'Live Timing')"]
+timeout = "20s"
+caption = "The director takes the classification table down; it covers every graphic"
+
+[[step]]
+id = "race_results"
+at = "after:table_off"
 role = "director"
 do = "graphic"
 args = { name = "RACE RESULTS", on = true }
+expect = ["obs.shown('Program', 'Race Results')", "not obs.shown('Program', 'Live Timing')"]
 caption = "RACE RESULTS puts CTC's graphic on air"
 
 [[step]]

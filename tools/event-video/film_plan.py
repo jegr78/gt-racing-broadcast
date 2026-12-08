@@ -225,8 +225,8 @@ def pace(steps, t0, t1, lead_in=LEAD_IN_S, hold=HOLD_S, speed=WAIT_SPEED, min_wa
         parts.append((at, t1, wait(at, t1)))
 
     def film(a, b):
-        """The film seconds source time a to b takes, stills aside."""
-        return sum((min(b, y) - max(a, x)) / v for x, y, v in parts if min(b, y) > max(a, x))
+        """The film seconds source time a to b takes, stills aside; a cut takes none."""
+        return sum((min(b, y) - max(a, x)) / v for x, y, v in parts if v and min(b, y) > max(a, x))
 
     events, index = [], {s["id"]: n for n, s in enumerate(captioned)}
     if intro:

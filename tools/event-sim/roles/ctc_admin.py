@@ -31,7 +31,7 @@ PICK_COMPARISON_SCRIPT = """(sel) => Array.from(document.querySelectorAll(sel)).
   return {field: r.querySelector('th').textContent.trim(), existing: cells[0], submitted: cells[1], same: cells[2]};
 })"""
 SCORES = {"provisional": "post_provisional", "final": "post_match_results"}
-TOTALS = re.compile(r"(\d+)\s*:\s*(\d+)")
+TOTAL = re.compile(r"\d+")
 VERSION = re.compile(r"^Confirmed content version: (\d+)$")
 
 
@@ -450,12 +450,13 @@ class CtcAdminRole(Surface):
                      "notes": self.texts(self.sel("draft_notes"))}, **self._totals())
 
     def _totals(self):
-        """The editor's team totals as shown and as numbers, home first."""
+        """The editor's team totals as shown, and home and away by the editor's marks: it
+        lists the teams in the order their first row appears, not home first."""
         text = self.text(self.sel("team_totals"))
-        found = TOTALS.search(text or "")
-        if not found:
-            raise StepError(f"the results editor shows no team totals: {text!r}")
-        return {"totals": text, "home": int(found.group(1)), "away": int(found.group(2))}
+        home, away = self.text(self.sel("total_home")), self.text(self.sel("total_away"))
+        if not (TOTAL.fullmatch(home or "") and TOTAL.fullmatch(away or "")):
+            raise StepError(f"the results editor shows no home and away totals: {text!r}")
+        return {"totals": text, "home": int(home), "away": int(away)}
 
     def act_save_draft(self, args):
         self._draft(self._text(args, "race", "save_draft"))
