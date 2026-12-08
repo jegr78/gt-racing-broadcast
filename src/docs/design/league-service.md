@@ -138,9 +138,12 @@ shows it dimmed, and on air it stays hidden because the loaded event does not na
 
 A race may carry `overlay_url`, its HUD overlay graphic on the service's own origin. Loading
 the event fetches the current race's overlay with the key (PNG, at most 4 MB, no redirect),
-replaces the profile's `graphics/Overlay.png` with it and asks OBS to read the `Overlay` image
-source again. A refused fetch keeps the previous graphic and the load answers with a warning.
-Moving to the next race does not swap the overlay; load the event again for that.
+replaces the downloaded `Overlay.png` in the active profile's runtime graphics folder
+(`runtime/<profile>/graphics`, not the committed profile) and asks OBS to read the `Overlay` image
+source again. A refused fetch keeps the previous graphic and the load answers with a warning. An
+event without an overlay leaves the graphic alone, and warns when it still shows another event's
+overlay; downloading the league's graphics again restores the Sheet's own. Moving to the next race
+does not swap the overlay; load the event again for that.
 
 A placed widget reaches a live page as a hidden element; the page polls
 `/league-widgets/data` once a second and fills it from elements and text only. The

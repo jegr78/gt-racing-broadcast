@@ -80,7 +80,7 @@ def t_load_puts_the_current_races_overlay_on_the_overlay_graphic_and_reloads_it_
         with open(os.path.join(graphics, "Overlay.png"), "rb") as fh:
             assert fh.read() == PNG, "the league's overlay is the Overlay graphic OBS shows"
         assert reloaded == [("Overlay", os.path.join(graphics, "Overlay.png"))], "OBS reads the new file at once"
-        assert not [f for f in os.listdir(graphics) if f != "Overlay.png"], "no staging file stays behind"
+        assert set(os.listdir(graphics)) == {"Overlay.png", m.LEAGUE_OVERLAY_MARK}, "no staging file stays behind"
 
         def refuse(cfg, url, dest):
             raise league_result.GraphicError("the graphic is not a PNG")
@@ -96,6 +96,18 @@ def t_load_puts_the_current_races_overlay_on_the_overlay_graphic_and_reloads_it_
                                      fetch_overlay=lambda *a: fetched.append("again"), reload_obs=lambda *a: (True, ""))
         assert r["ok"] and "overlay" not in r and "warning" not in r and fetched == [OVERLAY], \
             "an event without an overlay leaves the Overlay graphic alone"
+
+        r = m.league_event_load_data("REF", rc=_rc("http://league.example/racecast"), path=ls.path_in(d),
+                                     fetch=_overlay_event({"leg-1": OVERLAY}), graphics_dir=graphics,
+                                     fetch_overlay=fetch_png, reload_obs=lambda *a: (True, ""))
+        assert r["ok"] and "warning" not in r, r
+        r = m.league_event_load_data("OTHER", rc=_rc("http://league.example/racecast"), path=ls.path_in(d),
+                                     fetch=_overlay_event({}), graphics_dir=graphics,
+                                     fetch_overlay=fetch_png, reload_obs=lambda *a: (True, ""))
+        assert r["ok"] and "REF" in r.get("warning", "") and "OTHER" in r["warning"], \
+            f"another event without an overlay says the Overlay graphic still shows the last one: {r}"
+        assert not [f for f in os.listdir(graphics) if f.endswith(".png") and f != "Overlay.png"], \
+            "no other PNG shows up in the graphics gallery"
 
 
 def t_load_errors_leave_no_file():

@@ -6975,9 +6975,25 @@ def league_result_refresh_data(race=None, ref=None, rc=None, runtime=None, get=N
 
 
 LEAGUE_OVERLAY_SOURCE = "Overlay"     # the OBS image source and Sheet graphic a league overlay replaces
+LEAGUE_OVERLAY_MARK = ".league-overlay.json"   # beside it: the event whose overlay Overlay.png shows
 
 
-def _league_overlay(cfg, url, graphics_dir, fetch_overlay, reload_obs):
+def _league_overlay_mark(graphics_dir, ref=None):
+    """The reference whose league overlay Overlay.png shows; with `ref`, record it."""
+    path = os.path.join(graphics_dir, LEAGUE_OVERLAY_MARK)
+    if ref is not None:
+        with open(path, "w", encoding="utf-8") as fh:
+            json.dump({"ref": ref}, fh)
+        return ref
+    try:
+        with open(path, encoding="utf-8") as fh:
+            got = json.load(fh).get("ref")
+    except (OSError, ValueError, AttributeError):
+        return None
+    return got if isinstance(got, str) else None
+
+
+def _league_overlay(cfg, ref, url, graphics_dir, fetch_overlay, reload_obs):
     """Fetch a league HUD overlay over the Overlay graphic and have OBS read it again;
     a warning, or "" when both worked."""
     import atomic_replace
@@ -6985,11 +7001,12 @@ def _league_overlay(cfg, url, graphics_dir, fetch_overlay, reload_obs):
     import obs_ws
     os.makedirs(graphics_dir, exist_ok=True)
     dest = os.path.join(graphics_dir, LEAGUE_OVERLAY_SOURCE + ".png")
-    fd, staged = tempfile.mkstemp(dir=graphics_dir, prefix=".league-overlay-", suffix=".png")
+    fd, staged = tempfile.mkstemp(dir=graphics_dir, prefix=".league-overlay-", suffix=".tmp")
     os.close(fd)
     try:
         (fetch_overlay or league_result.fetch_graphic)(cfg, url, staged)
         atomic_replace.replace(staged, dest)
+        _league_overlay_mark(graphics_dir, ref)
     except (league_result.GraphicError, ValueError, OSError) as exc:
         return f"loaded the event, but not its overlay: {exc}"
     finally:
@@ -7032,13 +7049,16 @@ def league_event_load_data(ref, rc=None, path=None, fetch=None, widgets_path=Non
                 f"for the scene builders: {exc}"}
     out = {"ok": True, "event": doc}
     url = (event.get("overlays") or {}).get(doc["current"]) if doc else None
+    graphics = graphics_dir or os.path.join(_runtime_dir(), "graphics")
     if url:
-        warning = _league_overlay(cfg, url, graphics_dir or os.path.join(_runtime_dir(), "graphics"),
-                                  fetch_overlay, reload_obs)
+        warning = _league_overlay(cfg, ref.strip(), url, graphics, fetch_overlay, reload_obs)
         if warning:
             out["warning"] = warning
         if not warning.startswith("loaded the event, but not"):
             out["overlay"] = LEAGUE_OVERLAY_SOURCE + ".png"
+    elif (shown := _league_overlay_mark(graphics)) not in (None, ref.strip()):
+        out["warning"] = (f"{ref.strip()} has no overlay: the Overlay graphic still shows the one of {shown}; "
+                          "download the league's graphics again to restore its own")
     return out
 
 
