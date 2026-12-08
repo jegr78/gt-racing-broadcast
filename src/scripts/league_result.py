@@ -6,9 +6,9 @@ with roster team and number, each car's best counted lap, the confirmed fastest 
 the steward events of the audit log and the recording, keeps it in the race recording
 and sends it on its own thread with retries. Nothing waits for the answer.
 
-The loaded event (league-event.json) names the reference and the current race. The
-current race moves on when a new race starts counting after a finished one; after the
-last listed race no result is sent. Each send's answer lands in
+The loaded event (league-event.json) names the reference and the current race. Only the
+Director moves the current race; a further finish on a race that already has a result
+waits for the Director to send it again or as another race. Each send's answer lands in
 runtime/<profile>/league-results.json, a returned graphic (same scheme, host and port as
 the service, PNG only, up to 4 MiB) in runtime/<profile>/league-graphics/. Stdlib only.
 """
@@ -387,48 +387,34 @@ class Exporter:
     # The tick ---------------------------------------------------------------------
 
     def observe(self, state):
-        """Act on the race state of one tick: a finish exports, a race that starts
-        counting after a finish moves the event to its next race. The first state seen
-        is the baseline, so a relay restart never sends again."""
+        """Act on the race state of one tick: a finish exports. Only the Director moves the
+        event to another race. The first state seen is the baseline, so a relay restart
+        never sends again."""
         if state is None or not self._armed:
             return
         last = self._last
         if state in COUNTING and last not in COUNTING and last is not None:
             self._source.mark_race_start()
-            self._advance()
-        elif state in COUNTING and last is None:
-            self._advance()
         elif state == "finished" and last not in (None, "finished"):
             self._finished()
         self._last = state      # only after the action, so a failed one runs again next tick
 
-    def _advance(self):
-        ev = league_service.read(self._event_path)
-        if ev is None or not ev["finished"]:
-            return
-        races = [r["race"] for r in ev["races"]]
-        i = races.index(ev["current"])
-        if i + 1 < len(races):
-            league_service.update(self._event_path, current=races[i + 1], finished=False, finished_at=None)
-            self._log.info("league result: the next race is %s", races[i + 1])
-        else:
-            league_service.update(self._event_path, finished=False, done=True)
-            self._log.info("league result: the event's last race is over, no further result is sent")
-
     def _finished(self):
         now = self._wall()
         ev = league_service.read(self._event_path)
-        target = ev is not None and not ev["done"]
-        ref, race = (ev["ref"], ev["current"]) if target else (None, None)
+        ref, race = (ev["ref"], ev["current"]) if ev is not None else (None, None)
         doc, stored = build(self._source.result_source(), ref, race, now, now)
         if not self._source.store_result(stored):
             self._log.warning("league result: the race recording could not keep the result")
-        if not target:
-            if ev is not None:
-                self._log.info("league result: past the event's last race, nothing is sent")
+        if ev is None:
+            return
+        if ev["finished"]:
+            league_service.update(self._event_path, held=True, finished_at=now)
+            self._log.info("league result: %s already has a result, the new finish waits for the Director",
+                           race)
             return
         self._queue(doc)
-        league_service.update(self._event_path, finished=True, finished_at=now)
+        league_service.update(self._event_path, finished=True, held=False, finished_at=now)
 
     # Operator actions -------------------------------------------------------------
 
@@ -446,6 +432,7 @@ class Exporter:
             at = ev["finished_at"] if ev["finished_at"] is not None else self._wall()
             doc, stored = build(self._source.result_source(), ev["ref"], race, at, self._wall())
             self._source.store_result(stored)
+            league_service.update(self._event_path, held=False)
         else:
             kept = [r for r in self._source.recording_results() if (r.get("ref"), r.get("race")) == (ev["ref"], race)]
             if not kept:
@@ -455,11 +442,29 @@ class Exporter:
         self._queue(doc)
         return {"ok": True, "ref": ev["ref"], "race": race, "rebuilt": live}
 
+    def assign_finished(self, race):
+        """Send the live finished race as the result of `race` and make it current: the
+        Director's answer to a finish on a race that already had a result."""
+        ev = league_service.read(self._event_path)
+        if ev is None:
+            return {"ok": False, "error": "no league event loaded"}
+        if race not in [r["race"] for r in ev["races"]]:
+            return {"ok": False, "error": f"the event does not list race {race}"}
+        if not ev["finished"] or self._source.race_state() != "finished":
+            return {"ok": False, "error": "no finished race to send"}
+        at = ev["finished_at"] if ev["finished_at"] is not None else self._wall()
+        doc, stored = build(self._source.result_source(), ev["ref"], race, at, self._wall())
+        self._source.store_result(stored)
+        league_service.update(self._event_path, current=race, finished=True, held=False, done=False,
+                              finished_at=at)
+        self._queue(doc)
+        return {"ok": True, "ref": ev["ref"], "race": race}
+
     def set_race(self, race):
         """The Director sets the current race; it counts as not finished yet."""
         try:
             ev = league_service.update(self._event_path, current=race, finished=False, done=False,
-                                       finished_at=None)
+                                       held=False, finished_at=None)
         except ValueError as e:
             return {"ok": False, "error": str(e)}
         if ev is None:
@@ -492,7 +497,7 @@ class Exporter:
                "queued": [], "note": "", "watching": self._armed and self._last is not None}
         if ev is None:
             return out
-        out["event"] = {k: ev[k] for k in ("ref", "title", "races", "current", "finished", "done")}
+        out["event"] = {k: ev[k] for k in ("ref", "title", "races", "current", "finished", "done", "held")}
         out["results"] = [i for i in read_statuses(results_path(self._dir)) if i.get("ref") == ev["ref"]]
         with self._lock:
             unsaved = {race: a for (ref, race), a in self._unsaved.items() if ref == ev["ref"]}
@@ -500,9 +505,6 @@ class Exporter:
         with self._lock:
             out["queued"] = [{"race": race, "tries": job["tries"]} for (ref, race), job in self._jobs.items()
                              if ref == ev["ref"]]
-        if ev["done"]:
-            out["note"] = (f"The event's {len(ev['races'])} listed races are over: "
-                           "a further race sends no result.")
         return out
 
     def staged_graphic(self, race):

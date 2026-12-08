@@ -685,7 +685,8 @@ def file_lock(path):
 def _stored(doc):
     """A league-event.json document checked again, or None. `finished` says the current
     race has finished and waits for the next one to start counting, `done` that the
-    event's last race lay behind it then."""
+    event's last race lay behind it then, `held` that a further finish on the current race
+    waits for the Director to say which race it is."""
     if not isinstance(doc, dict) or ref_problem(doc.get("ref")):
         return None
     event = parse_event(dict(doc, v=V))
@@ -696,12 +697,13 @@ def _stored(doc):
     return dict(event, ref=doc["ref"], current=doc["current"],
                 loaded_at=loaded if isinstance(loaded, str) and len(loaded) <= 40 else "",
                 finished=doc.get("finished") is True, done=doc.get("done") is True,
+                held=doc.get("held") is True,
                 finished_at=at if isinstance(at, (int, float)) and not isinstance(at, bool) else None)
 
 
 def read(path):
     """The loaded event {ref, title, races, widgets, current, loaded_at, finished, done,
-    finished_at}, or None."""
+    held, finished_at}, or None."""
     try:
         with open(path, encoding="utf-8") as fh:
             return _stored(json.load(fh))
@@ -769,12 +771,12 @@ def store(path, ref, event, now=None):
         doc = dict(event, ref=ref, current=old["current"] if keep else races[0],
                    loaded_at=stamp.strftime("%Y-%m-%dT%H:%M:%SZ"))
         if keep:
-            doc.update({k: old[k] for k in ("finished", "done", "finished_at")})
+            doc.update({k: old[k] for k in ("finished", "done", "held", "finished_at")})
         return _write(path, doc)
 
 
 def update(path, **fields):
-    """Change the loaded event's `current`, `finished`, `done` or `finished_at`; the
+    """Change the loaded event's `current`, `finished`, `done`, `held` or `finished_at`; the
     stored event, or None without one. ValueError for a race the event does not list."""
     with file_lock(path):
         old = read(path)

@@ -193,6 +193,32 @@ def t_the_take_without_a_race_results_slot_is_refused():
             srv.shutdown()
 
 
+def t_the_director_sends_a_held_finish_as_the_next_leg():
+    with tempfile.TemporaryDirectory() as d, league_sim.LeagueSim(key=KEY) as sim:
+        srv, port, exp, src, wall, _obs, _gfx = _stack(d, sim)
+        try:
+            _run_race(exp, src, wall)
+            _run_race(exp, src, wall, ("waiting", "racing", "finished"))
+            code, body = g._get(port, "/league/status")
+            assert json.loads(body)["event"]["held"] is True, body
+            code, body = g._post(port, "/league/result/assign", body={"race": "leg-2"})
+            assert code == 200 and json.loads(body)["race"] == "leg-2", body
+            exp.step()
+            assert [c["race"] for c in sim.calls(call="result")] == ["leg-1", "leg-2"]
+            code, body = g._post(port, "/league/result/assign", body={})
+            assert code == 400 and "does not list" in json.loads(body)["error"], body
+        finally:
+            srv.shutdown()
+
+
+def t_the_panel_offers_both_answers_to_a_held_finish():
+    with open(os.path.join(ROOT, "src", "director", "director-panel.html"), encoding="utf-8") as fh:
+        html = fh.read()
+    assert 'id="leagueHeld"' in html and 'id="leagueHeldAgain"' in html and 'id="leagueHeldNext"' in html
+    assert 'leaguePost("/league/result/assign"' in html, "Send as leg N+1 assigns the held finish"
+    assert "ev.held" in html, "the choice shows only while a finish is held"
+
+
 def t_the_panel_loads_the_graphic_through_the_console_mount():
     with open(os.path.join(ROOT, "src", "director", "director-panel.html"), encoding="utf-8") as fh:
         html = fh.read()

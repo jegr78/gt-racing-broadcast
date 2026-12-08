@@ -190,31 +190,68 @@ def t_a_missing_service_keeps_the_result_queued():
         assert exp.status()["queued"][0]["race"] == "leg-1"
 
 
-def t_two_races_in_one_event_each_get_their_result_and_then_none():
+def t_a_race_starting_after_a_finish_leaves_the_current_leg_alone():
     with tempfile.TemporaryDirectory() as d, league_sim.LeagueSim(key=KEY) as sim:
         exp, src, wall, path = _setup(d, sim)
         _run_race(exp, src, wall)
         exp.step()
-        exp.observe("waiting")
-        assert ls.read(path)["current"] == "leg-1", "a reset alone is no new race"
-        src.entries[0]["laps"] = 12
-        _run_race(exp, src, wall, ("racing", "finished"))
-        assert ls.read(path)["current"] == "leg-2"
-        exp.step()
-        bodies = {c["race"]: c["body"] for c in sim.calls(call="result")}
-        assert set(bodies) == {"leg-1", "leg-2"} and bodies["leg-2"]["entries"][0]["laps"] == 12, bodies
         _run_race(exp, src, wall, ("waiting", "racing"))
         ev = ls.read(path)
-        assert ev["done"] and ev["current"] == "leg-2", ev
-        assert "races are over" in exp.status()["note"]
-        _run_race(exp, src, wall, ("finished",))
-        exp.step()
-        assert len(sim.calls(call="result")) == 2, "after the last listed race no result is sent"
-        assert src.stored[-1]["race"] is None, "the recording still keeps that race's classification"
-        assert exp.set_race("leg-1") == {"ok": True, "current": "leg-1"}
+        assert ev["current"] == "leg-1" and not ev["done"], f"only the Director moves the leg: {ev}"
+        assert exp.set_race("leg-2") == {"ok": True, "current": "leg-2"}
         ev = ls.read(path)
-        assert not ev["done"] and not ev["finished"], "the Director's pick starts that race afresh"
+        assert not ev["finished"] and not ev["held"], "the Director's pick starts that race afresh"
         assert exp.set_race("leg-9")["ok"] is False
+
+
+def _held(d, sim):
+    exp, src, wall, path = _setup(d, sim)
+    _run_race(exp, src, wall)
+    exp.step()
+    src.entries[0]["laps"] = 12
+    _run_race(exp, src, wall, ("waiting", "racing", "finished"))
+    return exp, src, wall, path
+
+
+def t_a_second_finish_on_a_leg_with_a_result_waits_for_the_director():
+    with tempfile.TemporaryDirectory() as d, league_sim.LeagueSim(key=KEY) as sim:
+        exp, src, wall, path = _held(d, sim)
+        exp.step()
+        assert len(sim.calls(call="result")) == 1, "a restarted lobby's finish is not sent over leg 1 by itself"
+        assert ls.read(path)["held"] is True and exp.status()["event"]["held"] is True
+        assert src.stored[-1]["body"]["entries"][0]["laps"] == 12, "the recording keeps the new classification"
+
+
+def t_send_as_the_next_leg_sends_the_live_result_there():
+    with tempfile.TemporaryDirectory() as d, league_sim.LeagueSim(key=KEY) as sim:
+        exp, src, wall, path = _held(d, sim)
+        r = exp.assign_finished("leg-2")
+        assert r == {"ok": True, "ref": REF, "race": "leg-2"}, r
+        exp.step()
+        last = sim.calls(call="result")[-1]["body"]
+        assert (last["race"], last["entries"][0]["laps"]) == ("leg-2", 12), last
+        ev = ls.read(path)
+        assert ev["current"] == "leg-2" and ev["finished"] and not ev["held"], ev
+        assert exp.assign_finished("leg-9")["ok"] is False
+
+
+def t_send_again_for_the_same_leg_replaces_its_draft():
+    with tempfile.TemporaryDirectory() as d, league_sim.LeagueSim(key=KEY) as sim:
+        exp, src, wall, path = _held(d, sim)
+        assert exp.resend()["rebuilt"] is True
+        exp.step()
+        last = sim.calls(call="result")[-1]["body"]
+        assert (last["race"], last["entries"][0]["laps"]) == ("leg-1", 12), last
+        assert ls.read(path)["held"] is False
+
+
+def t_a_relay_restart_keeps_a_held_finish_and_sends_nothing():
+    with tempfile.TemporaryDirectory() as d, league_sim.LeagueSim(key=KEY) as sim:
+        exp, src, wall, path = _held(d, sim)
+        again = lr.Exporter(d, lambda: (_cfg(sim), ""), src, wall=wall, clock=wall)
+        again.observe("finished")
+        again.step()
+        assert len(sim.calls(call="result")) == 1 and again.status()["event"]["held"] is True
 
 
 def t_a_resend_rebuilds_the_finished_race_and_replaces_the_draft():
@@ -528,6 +565,7 @@ def t_an_earlier_races_steward_events_stay_out_after_a_track_change_and_a_restar
             wall.t = t
             src.state = state
             exp.observe(state)
+        assert exp.assign_finished("leg-2")["ok"], "the Director sends the second finish as leg 2"
         exp.step()
         bodies = {c["race"]: c["body"] for c in sim.calls(call="result")}
         assert [e["kind"] for e in bodies["leg-1"]["events"]] == ["red_flag"], bodies["leg-1"]["events"]
