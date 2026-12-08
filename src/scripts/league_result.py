@@ -366,6 +366,7 @@ class Exporter:
         self._wall, self._clock, self._log = wall, clock, log
         self._post, self._fetch, self._get = post, fetch, get
         self._follow = {}              # (ref, race) -> {"next", "until"}: status asked again until final
+        self._follow_gen = 0           # raised when follow-ups end, so an answer in flight adds none
         self._lock = threading.Lock()
         self._wake = threading.Event()
         self._jobs = {}                # (ref, race) -> {"doc", "next", "tries"}
@@ -532,10 +533,14 @@ class Exporter:
     def _end_follow_ups(self):
         with self._lock:
             self._follow.clear()
+            self._follow_gen += 1
 
-    def _keep_following(self, key, answer, now, until=None):
-        """Ask again while the answer is pending or names no graphic, within FOLLOW_UP_MAX_S."""
+    def _keep_following(self, key, answer, now, gen, until=None):
+        """Ask again while the answer is pending or names no graphic, within FOLLOW_UP_MAX_S,
+        unless the follow-ups ended (generation `gen`) or this one did while its answer ran."""
         with self._lock:
+            if gen != self._follow_gen or (until is not None and key not in self._follow):
+                return
             until = until if until is not None else now + FOLLOW_UP_MAX_S
             if (answer.get("status") == "stored" and answer.get("graphic")) or now + FOLLOW_UP_S > until:
                 self._follow.pop(key, None)
@@ -545,6 +550,7 @@ class Exporter:
     def _follow_up(self, now):
         with self._lock:
             due = [(k, dict(f)) for k, f in self._follow.items() if f["next"] <= now]
+            gen = self._follow_gen
         if not due:
             return
         ev = league_service.read(self._event_path)
@@ -564,12 +570,11 @@ class Exporter:
             except (league_service.ServiceError, OSError) as e:
                 self._log.info("league result %s: status not read yet (%s)", key[1], type(e).__name__)
                 answer = {}
-            with self._lock:
-                if key not in self._follow:
-                    continue
-            self._keep_following(key, answer, self._clock(), follow["until"])
+            self._keep_following(key, answer, self._clock(), gen, follow["until"])
 
     def _attempt(self, key, job):
+        with self._lock:
+            gen = self._follow_gen
         cfg, problem = self._settings_fn()
         try:
             if cfg is None:
@@ -591,7 +596,7 @@ class Exporter:
                     job["next"] = self._clock() + min(RETRY_MAX_S, RETRY_MIN_S * 2 ** (job["tries"] - 1))
             self._log.warning("league result %s: %s (retrying)", key[1], e)
             return
-        self._keep_following(key, answer, self._clock())
+        self._keep_following(key, answer, self._clock(), gen)
         with self._lock:
             if self._jobs.get(key) is job:
                 del self._jobs[key]
