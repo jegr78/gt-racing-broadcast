@@ -690,8 +690,17 @@ args = { entry = "BRV 2", behind = "ALF 3", seconds = 3.0 }
 caption = "BRV 2 runs three seconds behind ALF 3"
 
 [[step]]
-id = "score_before"
+id = "score_live"
 at = "lap:leader=2"
+role = "api"
+do = "get"
+args = { path = "/league-widgets/data" }
+expect = ["len(row(relay.get('/league-widgets/data').widgets, 'id', 'live-score').value['values']) == 2"]
+timeout = "20s"
+
+[[step]]
+id = "score_before"
+at = "after:score_live"
 role = "api"
 do = "get"
 args = { path = "/league-widgets/data" }
