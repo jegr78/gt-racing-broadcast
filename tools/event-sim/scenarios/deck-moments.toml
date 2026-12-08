@@ -226,6 +226,31 @@ do = "wait"
 args = { selector = "#dd-rows .dd-driver:text-is(\"OKAFOR\")", seconds = 60 }
 shot = { name = "names-tower-after", element = "#drivers-tower" }
 
+# The wiki's full-page Commentator Cockpit and Race Control desk during the race.
+[[step]]
+id = "wiki_cockpit_open"
+at = "lap:leader=3"
+role = "commentator:Comms 1"
+do = "open"
+timeout = "30s"
+
+[[step]]
+id = "wiki_desk"
+at = "after:names_tower_after"
+role = "race_control"
+do = "view"
+args = { area = "race" }
+shot = { name = "wiki-console-race-control" }
+
+[[step]]
+id = "wiki_cockpit"
+at = "after:names_tower_after"
+role = "api"
+do = "get"
+args = { path = "/status" }
+expect = ["relay.up"]
+shot = { name = "wiki-console-cockpit", role = "commentator:Comms 1" }
+
 # long-names: 24 characters, shortened on the public timing, with room on the standings page.
 [[step]]
 id = "long_name"

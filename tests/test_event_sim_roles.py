@@ -3096,6 +3096,10 @@ FULL_SHOTS = {   # the deck's images as `full` takes them: name -> (step id, rol
     'new-cockpit-finished': ('shot_new_cockpit_finished', 'commentator:Comms 3', '#timingCard'),
 }
 DESK_ROWS = '.area[data-area="race"] .dd > .tbl'
+WIKI_MOMENT_SHOTS = {   # the wiki's full-page images `deck-moments` takes
+    'wiki-console-race-control': ('wiki_desk', 'race_control', ''),
+    'wiki-console-cockpit': ('wiki_cockpit', 'commentator:Comms 1', ''),
+}
 DECK_MOMENT_SHOTS = {   # the deck's images `deck-moments` takes: name -> (step id, role, element)
     'no-sender-no-sender': ('no_sender_desk', 'race_control', DESK_ROWS),
     'no-sender-sender-connects': ('sender_connects_desk', 'race_control', DESK_ROWS),
@@ -3270,10 +3274,11 @@ def _shots_of(name):
     return loaded, {s.shot.name: (s.id, s.shot.role or s.role, s.shot.element) for s in loaded.steps if s.shot}
 
 
-def t_the_deck_moments_scenario_takes_the_decks_24_images():
+def t_the_deck_moments_scenario_takes_the_decks_24_images_and_the_wikis_two():
     loaded, shots = _shots_of("deck-moments")
-    assert shots == DECK_MOMENT_SHOTS, \
-        f"each deck image comes from its step, role and element: {set(shots) ^ set(DECK_MOMENT_SHOTS)}"
+    want = DECK_MOMENT_SHOTS | WIKI_MOMENT_SHOTS
+    assert len(DECK_MOMENT_SHOTS) == 24 and shots == want, \
+        f"each image comes from its step, role and element: {set(shots.items()) ^ set(want.items())}"
     assert loaded.event["cars"] == 14 and loaded.event["track_length_m"] == _full().event["track_length_m"], \
         "the deck's race: full's 14 cars on its lap"
     assert loaded.steps[-1].do == "stop_event", "Stop event ends the relay, so it is the last step"
