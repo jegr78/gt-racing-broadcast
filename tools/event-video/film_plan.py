@@ -212,7 +212,7 @@ def pace(steps, t0, t1, lead_in=LEAD_IN_S, hold=HOLD_S, speed=WAIT_SPEED, min_wa
 
     def wait(a, b):
         if cut:
-            return math.inf
+            return None
         return 1.0 if b - a < min_wait else max(speed, float(math.ceil((b - a) / MAX_WAIT_S)))
 
     parts, at = [], t0
@@ -254,8 +254,9 @@ def pace(steps, t0, t1, lead_in=LEAD_IN_S, hold=HOLD_S, speed=WAIT_SPEED, min_wa
             p, (n, _), kind, dur, extra = events[k]
             k += 1
             if p > cur:
-                segs.append(Segment(cur, p, v, out, (p - cur) / v))
-                out += (p - cur) / v
+                if v:
+                    segs.append(Segment(cur, p, v, out, (p - cur) / v))
+                    out += (p - cur) / v
                 cur = p
             if kind == "card":
                 if extra[0] is not None:
@@ -267,7 +268,7 @@ def pace(steps, t0, t1, lead_in=LEAD_IN_S, hold=HOLD_S, speed=WAIT_SPEED, min_wa
                 out += dur
             elif kind != "still":
                 marks.setdefault(captioned[n]["id"], {})[kind] = out
-        if b > cur:
+        if b > cur and v:
             segs.append(Segment(cur, b, v, out, (b - cur) / v))
             out += (b - cur) / v
     if outro:
@@ -549,7 +550,7 @@ class Plan:
         """The first output time that shows source time s."""
         s = min(max(s, self.t0), self.t1)
         seg = self.segments[min(len(self.segments) - 1, bisect.bisect_left(self._seg_ends, s))]
-        return seg.out + ((s - seg.a) / seg.speed if seg.speed else 0.0)
+        return seg.out + (max(0.0, s - seg.a) / seg.speed if seg.speed else 0.0)  # a cut time: where the film resumes
 
     def _out_seg(self, t):
         return self.segments[max(0, bisect.bisect_right(self._seg_outs, t) - 1)]
