@@ -793,7 +793,7 @@ It never carries connection ids, corrections or who made them.
   flag next to its final gap, which stays when the car parks or its sender goes quiet.
 - **Tyre sets**: the desks count each team's sets per compound, for
   example `RM 2 · RH 1`, in the **Sets** column of the race table and the Tyres section;
-  the cockpit shows the same column. The start set counts under the compound set for
+  the cockpit shows the counts as rings in the compound colours. The start set counts under the compound set for
   the start, each driver change in a new lobby counts one set of the compound set there,
   and a red flag restart counts one set for every car when Race Control leaves
   **Restart tyres: new set** next to the restart mode, none for **same set**; a restart
