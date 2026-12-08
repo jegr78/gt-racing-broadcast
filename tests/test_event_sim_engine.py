@@ -1189,6 +1189,33 @@ def t_results_feed_later_args_and_a_failed_source_skips_its_users():
         "only the root cause is a hard finding"
 
 
+def t_race_triggers_are_skipped_once_a_failure_leaves_the_race_standing():
+    data, _, _ = _run([{"id": "start", "role": "rec", "do": "fail"},
+                       {"id": "lap", "role": "rec", "do": "go", "at": "lap:leader=2"},
+                       {"id": "end", "role": "rec", "do": "go", "at": "state:finished"},
+                       {"id": "after_end", "role": "rec", "do": "go", "at": "after:end"}],
+                      max_minutes=110, race=_race_box())
+    s = _by_id(data)
+    assert s["lap"]["status"] == "skipped" and "start did not succeed" in s["lap"]["error"], s["lap"]
+    assert s["lap"]["started"] <= engine.STALL_S + 1, f"a standing race is not waited for until the run ends: {s['lap']}"
+    assert s["after_end"]["status"] == "skipped", s["after_end"]
+
+
+def t_a_moving_race_keeps_its_triggers_after_an_unrelated_failure():
+    race = Box(0)
+    race.resolve = lambda name: {"lap": expect.View({"leader": race.value}), "state": "racing"}[name]
+    clock = Clock()
+
+    def sleep(sec):
+        clock.sleep(sec)
+        race.value = int(clock.t - 1000) // 100
+    eng = engine.Engine(_scn([{"id": "broken", "role": "rec", "do": "fail"},
+                              {"id": "late", "role": "rec", "do": "go", "at": "lap:leader=5"}], max_minutes=30),
+                        engine.RunContext(), {"race": race}, registry=_reg(), clock=clock, sleep=sleep)
+    s = _by_id(eng.run())
+    assert s["late"]["status"] == "ok", f"laps that still move keep their steps: {s['late']}"
+
+
 def _race_box():
     race = Box(0)
     race.resolve = lambda name: {"lap": expect.View({"leader": 0}), "state": "racing"}[name]

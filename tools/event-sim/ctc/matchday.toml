@@ -595,16 +595,16 @@ id = "grid_on"
 at = "after:on_air"
 role = "director"
 do = "graphic"
-args = { name = "STARTING GRID", on = true }
+args = { name = "Lineups", on = true }
 expect = ["obs.covers('Program', 'Starting Grid')"]
-caption = "STARTING GRID shows the lineups CTC generated, no Drive link involved"
+caption = "The Lineups button, the Sheet alias of Starting Grid, shows the lineups CTC generated, no Drive link involved"
 
 [[step]]
 id = "grid_off"
 at = "after:grid_on"
 role = "director"
 do = "graphic"
-args = { name = "STARTING GRID", on = false }
+args = { name = "Lineups", on = false }
 expect = ["not obs.shown('Program', 'Starting Grid')"]
 
 [[step]]

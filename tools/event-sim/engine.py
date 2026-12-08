@@ -20,6 +20,7 @@ EVENT_LINKS = ("invite", "timing")
 LEARN_EVERY_S = 1.0
 scrub = redaction.scrub
 POLL_S = 0.25
+STALL_S = 120.0           # after a failure, a race that moves no lap for this long never will
 # A failure whose window the unit spent this share or more waiting on IO or memory gets
 # a class: still a hard failure, the report says why. "host starved" needs the host's own
 # stall over the same share; memory.max or memory.high events of the unit make it the
@@ -331,6 +332,29 @@ class Engine:
             return "fail", f"trigger {what!r} did not fire within {step.wait:g}s of {origin}"
         return "wait", ""
 
+    def _race_position(self):
+        out = []
+        for text in ("race.lap.leader", "race.state"):
+            try:
+                out.append(expect.raw(expect.evaluate(expect.compile_expr(text), self._names())))
+            except Exception:  # no race probe or no race yet
+                out.append(None)
+        return tuple(out)
+
+    def _settle_standing_race(self, pending):
+        """Skip the race-triggered steps once a step failed and neither a step nor the race
+        moved for STALL_S: nothing left can start the race."""
+        failed = sorted(r.id for r in self.results.values() if r.status != "ok")
+        waiting = {s.id for s in pending}
+        if not failed or any(s.at.kind != "race" and not (s.at.kind == "after" and s.at.ref in waiting)
+                             for s in pending):
+            return []
+        why = f"skipped: the race stood still for {STALL_S:g}s after {', '.join(failed)} did not succeed"
+        settled = [self._settle(s, "skipped", why) for s in list(pending) if s.at.kind == "race"]
+        for s in [s for s in pending if s.at.kind == "race"]:
+            pending.remove(s)
+        return settled
+
     def _settle(self, step, status, why):
         res = StepResult(step.id, step.role, step.do, status=status, error=why,
                          started=round(self.now(), 3))
@@ -549,6 +573,7 @@ class Engine:
         fired, settles the ones that can no longer run, and otherwise waits a poll."""
         self.start = self.clock()
         pending, out = list(self.scenario.steps), []
+        moved, race = self.now(), self._race_position()
         try:
             while pending:
                 self.interrupted()
@@ -561,8 +586,16 @@ class Engine:
                         out.append(self.run_step(step))
                     else:
                         out.append(self._settle(step, "skipped" if state == "skip" else "failed", why))
+                    moved = self.now()
                     break
                 else:
+                    position = self._race_position()
+                    if position != race:
+                        moved, race = self.now(), position
+                    elif self.now() - moved >= STALL_S:
+                        out.extend(self._settle_standing_race(pending))
+                        moved = self.now()
+                        continue
                     self.sleep(self.poll)
         finally:
             self.unit_processes = self._unit_processes()
