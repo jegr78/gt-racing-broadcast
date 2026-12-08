@@ -1306,10 +1306,11 @@ def t_the_director_sets_the_race_duration_through_the_set_prompt():
     page.add('#timerBus button.k:has-text("SET…")', on_click=lambda: page.respond("/timer/set/" + page.prompt()))
     fails(lambda: role.do("timer", {"duration": "0:45:00"}), "duration 0:45:00")
 
-def t_the_director_presses_the_timer_keys_start_and_reset():
+def t_the_director_presses_the_timer_keys():
     role, page, _ = make(party.DirectorRole)
     page.add('.navbtn[data-area="hud"]')
-    for key, path in (("START", "/timer/start"), ("RESET", "/timer/reset")):
+    for key, path in (("START", "/timer/start"), ("RESET", "/timer/reset"), ("HIDE", "/timer/hide"),
+                      ("SHOW", "/timer/show")):
         page.add(f'#timerBus button.k:has-text("{key}")', on_click=lambda path=path: page.respond(path))
         assert role.do("timer_key", {"key": key}) == {"key": key}
         assert f'#timerBus button.k:has-text("{key}")' in page.clicks, f"{key} is the panel's own key"

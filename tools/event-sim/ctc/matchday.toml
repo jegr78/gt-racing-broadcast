@@ -24,11 +24,10 @@ top = 590
 width = 420
 height = 130
 
-# A solo race on laps: no stint label, no team row and no race clock on air.
+# A solo race on laps: no stint label and no team row on air.
 [sheet.tabs]
 Setup = [["Stint", "Streamer", "Session", "Race Control", "Flag", "Team 1", "Team 2", "Team 3"],
          ["", "", "Race", "", "", "", "", ""]]
-Timer = [["Visible", "FALSE"]]
 
 [ctc]
 [[ctc.teams]]
@@ -562,8 +561,18 @@ timeout = "20s"
 caption = "The director shows the timing tower and the track map over the program"
 
 [[step]]
-id = "quali_mode"
+id = "timer_off"
 at = "after:dashboard_on"
+role = "director"
+do = "timer_key"
+args = { key = "HIDE" }
+expect = ["relay.get('/timer/data').mode == 'hidden'"]
+timeout = "10s"
+caption = "A race on laps needs no clock: the director hides the race timer"
+
+[[step]]
+id = "quali_mode"
+at = "after:timer_off"
 role = "director"
 do = "mode"
 args = { mode = "qualifying" }
