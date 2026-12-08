@@ -909,12 +909,16 @@ def t_the_commentator_capture_shows_a_labelled_placeholder_in_the_program():
     device = by_name["Solo Capture Device"]
     assert device["id"] == "image_source" and os.path.isfile(device["settings"].get("file") or ""), \
         f"the commentator's capture shows a placeholder picture: {device}"
+    assert by_name["Commentary Mic Device"]["settings"].get("local_file") == "", "a microphone stays silent"
+    if not shutil.which("ffmpeg"):
+        print("skip: the placeholder's brightness needs ffmpeg")
+        return
     frame = subprocess.run(["ffmpeg", "-hide_banner", "-i", device["settings"]["file"], "-vf",
                             "signalstats,metadata=print:key=lavfi.signalstats.YAVG", "-f", "null", "-"],
                            capture_output=True, text=True).stderr
+    assert "lavfi.signalstats.YAVG=" in frame, f"ffmpeg measured the placeholder: {frame[-300:]}"
     yavg = float(frame.split("lavfi.signalstats.YAVG=", 1)[1].split()[0])
     assert yavg > 20, f"the placeholder is visible on the program, not black: YAVG {yavg}"
-    assert by_name["Commentary Mic Device"]["settings"].get("local_file") == "", "a microphone stays silent"
 
 
 def _mac(home, running=False, ditto=None):
