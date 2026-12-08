@@ -655,6 +655,18 @@ def t_a_film_that_cuts_waits_shows_no_uncaptioned_stretch():
         "a source time inside a cut maps to where the film resumes"
 
 
+def t_a_cut_inside_a_captioned_step_counts_no_film_time():
+    tl = {"scenario": "league", "cut_waits": True, "steps": [
+        _step("season", "ctc_admin", 0.0, 1.0, 2.0, chapter="Before race day", caption="CTC's admin makes the season"),
+        _step("score", "api", 2.0, 50.0, 51.0, caption="The live score moves by lap four"),
+        _step("end", "api", 51.0, 51.1, 53.0),
+    ], "recordings": [_rec("ctc_admin", 0.0)]}
+    p = fp.Plan(tl)
+    shown = {round(p.src_time(i / p.fps)) for i in range(p.frames)}
+    assert not shown & set(range(15, 45)), f"the step's own wait is cut: {sorted(shown & set(range(15, 45)))[:5]}"
+    assert p.out_time(50.0) - p.out_time(2.0) < 20, "the cut wait takes no film time"
+
+
 def _late_view_timeline(late):
     """A practice chapter whose dashboard closes during its caption's hold; `late` opens just
     before, and the next chapter's card and caption name it."""
