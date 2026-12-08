@@ -3,7 +3,7 @@
  * Styles the DYNAMIC HUD slots for a solo commentary broadcast in the shared
  * demo colour scheme (slate + light text: #eef0f2 / muted #9aa6b2 / dark chip
  * rgba(18,22,28) / banner #243039), laid out after the D-GT7-M reference: league
- * logo top-right, a round banner top-centre, stream chat flush to the left edge,
+ * logo top-right, a round banner top-centre, stream chat in the right column,
  * and the tyres/fuel capture bottom-left. The static leaderboard / lower-third
  * branding is the league's own Overlay.png (an OBS image source), NOT this CSS.
  */
@@ -23,14 +23,17 @@
   color: #9aa6b2; letter-spacing: .08em; text-transform: uppercase;
   justify-content: center; z-index: 3; }
 
-/* Stream chat: flush to the left edge, demo-dark rounded box. */
-#chat { left: 6px; top: 690px; width: 300px; height: 220px;
+/* Stream chat: right column under the track map, demo-dark rounded box. */
+#chat { left: 1452px; top: 740px; width: 420px; height: 220px;
   background: rgba(18,22,28,.72); border-radius: 10px; }
 
 /* Tyres/fuel capture box: bottom-left, flush (invisible; positions the OBS crop). */
 #tyres-capture { left: 7px; top: 926px; width: 245px; height: 84px; }
 
-/* Race-control banner: demo palette, above the lower third (shown when active). */
-#race-control { left: 264px; top: 796px; width: 1392px; height: 55px; padding: 14px;
+/* Race-control banner: demo palette, above the lower third between webcam and chat. */
+#race-control { left: 380px; top: 830px; width: 1040px; height: 55px; padding: 14px;
   font-size: 34px; border-radius: 8px; color: #eef0f2; background: #243039;
   justify-content: flex-start; }
+
+/* A solo broadcast has no stints, streamer row, round flag or team row; they would sit on the lower third. */
+#stint, #streamer, #round-flag, #round-country, [id^="team"] { display: none !important; }

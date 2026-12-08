@@ -124,6 +124,8 @@ CTC = {
     "draft_review": '#racecastDraftTable a[href*="/admin/races/{race}/results?draft="]',
     "draft_notes": '[data-testid="racecast-review"] li',
     "team_totals": "#teamTotals",
+    "total_home": "#teamTotals .results-total-value--home",
+    "total_away": "#teamTotals .results-total-value--away",
     "result_rows": "#resultsForm tr.result-row",
     "save_results": '#resultsForm button:has-text("Save Results")',
     "race_start": "#dateTime",

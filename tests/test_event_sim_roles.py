@@ -394,7 +394,7 @@ def t_the_registry_has_every_party_and_its_actions():
             "viewer": {"open", "close", "hold", "read", "class_filter"},
             "driver": {"open", "close", "hold", "register"},
             "drivers": {"register", "register_stint", "start", "pit", "box", "lobby", "release", "drop", "mute", "unmute", "rejoin", "stop",
-                        "chequer", "next_lobby", "leave_early", "change", "end_session", "race_session", "hold_gap", "crash", "restart_lobby"},
+                        "chequer", "next_lobby", "leave_early", "change", "end_session", "race_session", "hold_gap", "push", "crash", "restart_lobby"},
             "probe": {"watch", "mark", "kit", "race_reset", "spectator", "stop_spectator", "check", "report"},
             "sender": {"ps5", "session", "start", "sink", "check", "keys", "stop"},
             "terminal": {"open", "close", "hold"}, "dashboard": {"open", "close", "hold", "view", "settings"}}
@@ -1306,10 +1306,11 @@ def t_the_director_sets_the_race_duration_through_the_set_prompt():
     page.add('#timerBus button.k:has-text("SET…")', on_click=lambda: page.respond("/timer/set/" + page.prompt()))
     fails(lambda: role.do("timer", {"duration": "0:45:00"}), "duration 0:45:00")
 
-def t_the_director_presses_the_timer_keys_start_and_reset():
+def t_the_director_presses_the_timer_keys():
     role, page, _ = make(party.DirectorRole)
     page.add('.navbtn[data-area="hud"]')
-    for key, path in (("START", "/timer/start"), ("RESET", "/timer/reset")):
+    for key, path in (("START", "/timer/start"), ("RESET", "/timer/reset"), ("HIDE", "/timer/hide"),
+                      ("SHOW", "/timer/show")):
         page.add(f'#timerBus button.k:has-text("{key}")', on_click=lambda path=path: page.respond(path))
         assert role.do("timer_key", {"key": key}) == {"key": key}
         assert f'#timerBus button.k:has-text("{key}")' in page.clicks, f"{key} is the panel's own key"
@@ -2524,6 +2525,17 @@ def t_hold_gap_names_two_cars_and_a_gap():
     assert role.field.car(teams[2]).hold == (teams[0], 3.0)
     fails(lambda: role.do("hold_gap", {"entry": teams[2], "behind": teams[2], "seconds": 3}), "itself")
     fails(lambda: role.do("hold_gap", {"entry": teams[2], "behind": teams[0], "seconds": "3"}), "seconds")
+
+
+def t_push_names_a_car_and_a_speed_change():
+    role = drivers_role()
+    role.do("register", {"stints": 1})
+    teams = drive.roster(3)
+    base = role.field.car(teams[2]).base
+    assert role.do("push", {"entry": teams[2], "mps": 1.5}) == {"entry": teams[2], "mps": 1.5}
+    assert role.field.car(teams[2]).base == base + 1.5
+    fails(lambda: role.do("push", {"entry": teams[2], "mps": "1.5"}), "0.1-5")
+    fails(lambda: role.do("push", {"entry": teams[2]}), "0.1-5")
 
 
 def t_the_drivers_thread_sends_and_ends_with_the_role():

@@ -286,6 +286,40 @@ def t_hold_gap_keeps_the_car_behind_within_half_a_second():
         assert abs(gap - 3.0) <= 0.5, f"lap {lap}: {gap:.2f} s behind, not 3.0 s"
 
 
+def _laps_driven(f, wire, laps, entry):
+    """Step `f` until `entry` drove `laps` more laps; the running order by odometer then."""
+    start = f.car(entry).lap
+    while f.car(entry).lap < start + laps:
+        wire.now += drive.TICK_S
+        f.step(wire.now, drive.TICK_S)
+    return [c.entry for c in sorted(f.cars, key=lambda c: -c.odo)]
+
+
+def t_a_pushed_car_passes_the_cars_ahead_and_keeps_its_pace_per_lap():
+    wire = Wire()
+    f = field(wire, cars=3, stints=1)
+    f.start()
+    last = TEAMS[2]
+    assert _laps_driven(f, wire, 2, last)[-1] == last, "without a push the grid order holds"
+    base = f.car(last).base
+    f.push(last, 2.0)
+    order = _laps_driven(f, wire, 4, last)
+    assert order[0] == last, f"the pushed car leads after four laps: {order}"
+    assert f.car(last).pace >= base + 2.0 - 0.45, "the push lasts across each lap's pace draw"
+
+
+def t_a_push_is_a_bounded_number_for_a_known_car():
+    wire = Wire()
+    f = field(wire, cars=2, stints=1)
+    for entry, mps, needle in ((TEAMS[0], 0, "0.1-5"), (TEAMS[0], 9, "0.1-5"), (TEAMS[0], "2", "0.1-5"),
+                               ("nobody", 1.0, "nobody")):
+        try:
+            f.push(entry, mps)
+            raise AssertionError(f"push({entry!r}, {mps!r}) must be refused")
+        except drive.DriveError as exc:
+            assert needle in str(exc), str(exc)
+
+
 def t_gt7_positions_are_opt_in_and_follow_the_running_order():
     wire = Wire()
     plain = field(wire, cars=2)

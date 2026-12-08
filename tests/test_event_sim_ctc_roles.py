@@ -807,12 +807,14 @@ def t_move_back_swaps_the_driver_with_the_one_behind_and_saves():
     alpha = page.add(CSEL["result_position"].format(driver="Test_Alpha_3"))
     bravo = page.add(CSEL["result_position"].format(driver="Test_Bravo_2"))
     page.add(CSEL["save_results"])
-    page.add(CSEL["team_totals"], text="ALF 40 : 38 BRV")
+    page.add(CSEL["team_totals"], text="38 : 40")
+    page.add(CSEL["total_home"], text="40")
+    page.add(CSEL["total_away"], text="38")
     out = role.do("move_back", {"race": RACES[0], "driver": "Test_Alpha_3", "places": 1})
     assert (alpha.value, bravo.value) == ("11", "10"), (alpha.value, bravo.value)
     assert page.gotos[0] == f"{fake.BASE}/admin/races/{RACES[0]}/results", page.gotos
-    assert out["totals"] == "ALF 40 : 38 BRV" and len(out["rows"]) == 3, out
-    assert (out["home"], out["away"]) == (40, 38), "the totals as numbers, home first"
+    assert out["totals"] == "38 : 40" and len(out["rows"]) == 3, out
+    assert (out["home"], out["away"]) == (40, 38), "home and away by CTC's marks, not by their order on the page"
     raises(lambda: role.do("move_back", {"race": RACES[0], "driver": "Test_Bravo_4", "places": 1}), "behind")
     raises(lambda: role.do("move_back", {"race": RACES[0], "driver": "Nobody", "places": 1}), "Nobody")
 
@@ -821,12 +823,21 @@ DRAFT_ROWS = [{"team": "ALF", "driver": "Test_Alpha_1", "position": "1", "quali"
               {"team": "BRV", "driver": "Test_Bravo_1", "position": "2", "quali": ""}]
 
 
+def t_results_without_home_and_away_marks_are_refused():
+    role, page, _ = admin()
+    page.add(CSEL["team_totals"], text="40 : 38")
+    page.result_rows = DRAFT_ROWS
+    raises(lambda: role.do("results", {"race": RACES[0]}), "no home and away totals")
+
+
 def t_review_draft_opens_the_racecast_draft_of_the_race_and_reads_its_rows():
     role, page, _ = admin()
     href = f"/admin/races/{RACES[0]}/results?draft=99"
     page.add(CSEL["draft_review"].format(race=RACES[0]), attrs={"href": href})
     page.add(CSEL["draft_notes"], texts=["Test_Bravo_7 is not in the lineup"])
     page.add(CSEL["team_totals"], text="ALF 40 : 38 BRV")
+    page.add(CSEL["total_home"], text="40")
+    page.add(CSEL["total_away"], text="38")
     page.result_rows = DRAFT_ROWS
     out = role.do("review_draft", {"race": RACES[0]})
     numbers = [{"team": "ALF", "driver": "Test_Alpha_1", "position": 1, "quali": 2},

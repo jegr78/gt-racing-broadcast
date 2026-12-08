@@ -531,7 +531,7 @@ class DirectorRole(LiveColumn, CrewChat, Surface):
     (scene: a program key such as Stint, Split, Standby, Intermission), `graphic` (name, scene, on), `pov` (on), `hud` (field, value), `mode`
     (mode), `start_part`, `end_part`, `red_flag` (on), `show_dashboard` (on), `cue` (text,
     target, level), `chat` (text, name), `play` (media: intro, trailer or outro), `timer`
-    (duration as H:MM:SS), `timer_key` (key: START or RESET), `live_timing` (on), `view`
+    (duration as H:MM:SS), `timer_key` (key: START, RESET, HIDE or SHOW), `live_timing` (on), `view`
     (area), `fit`."""
     kind = "director"
     vocab_stint_actions = ("approve_link",)   # their `stint` is a label of the Configuration Stints column
@@ -738,10 +738,10 @@ class DirectorRole(LiveColumn, CrewChat, Surface):
         self.until(lambda: f"duration {duration}" in self.text(self.sel("timer_info")), f"the timer's duration {duration}")
         return {"duration": duration}
 
-    TIMER_KEYS = {"START": "/timer/start", "RESET": "/timer/reset"}
+    TIMER_KEYS = {"START": "/timer/start", "RESET": "/timer/reset", "HIDE": "/timer/hide", "SHOW": "/timer/show"}
 
     def act_timer_key(self, args):
-        """START or RESET in the HUD area's Timer keys."""
+        """START, RESET, HIDE or SHOW in the HUD area's Timer keys."""
         key = args.get("key")
         if key not in self.TIMER_KEYS:
             raise StepError(f"timer_key: key is {' or '.join(self.TIMER_KEYS)}, not {key!r}")

@@ -43,7 +43,7 @@ CTC_KEYS = {"catalog", "teams"}
 CTC_TEAM_KEYS = {"name", "short", "drivers", "color", "brand"}
 COLOR_RE = re.compile(r"#[0-9a-fA-F]{6}")
 CTC_DRIVERS = (6, 12)              # a CTC lineup holds 6 to 12 drivers
-EVENT_KEYS = {"stints", "stint_laps", "track", "track_length_m", "cars", "classes", "parts", "qualifying_part",
+EVENT_KEYS = {"league_widgets", "stints", "stint_laps", "track", "track_length_m", "cars", "classes", "parts", "qualifying_part",
               "seed", "commentators", "probe", "replay", "profile", "entries"}
 ENTRY_KEYS = {"entry", "driver"}
 # Steps a solo relay cannot serve: it has no A/B feeds, no Schedule and one lobby.
@@ -212,6 +212,7 @@ def _event(event):
         stack.event_classes(event, stack.event_roster(event))
         stack.event_parts(event)
         stack.event_track(event)
+        stack.event_league_widgets(event)
     except ValueError as exc:
         raise ScenarioError(str(exc)) from None
 

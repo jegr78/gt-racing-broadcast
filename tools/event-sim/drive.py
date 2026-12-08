@@ -404,6 +404,14 @@ class Field:
         self.car(behind)
         self.car(entry).hold = (behind, float(seconds))
 
+    def push(self, entry, mps):
+        """From now on `entry` drives `mps` metres per second faster (slower when negative)."""
+        if type(mps) not in (int, float) or not 0.1 <= abs(mps) <= 5:
+            raise DriveError(f"a push is 0.1-5 m/s either way, not {mps!r}")
+        car = self.car(entry)
+        car.base += mps
+        car.pace += mps
+
     def pit(self, entry, seconds=10.0):
         """The car stops at its box the next time it reaches the pit entry."""
         self.car(entry).requests.append({"seconds": float(seconds), "stall": 0})
