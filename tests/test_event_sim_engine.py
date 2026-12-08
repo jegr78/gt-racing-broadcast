@@ -228,7 +228,9 @@ def t_league_widgets_are_checked_at_load():
     go = [{"role": "rec", "do": "go"}]
     for bad in ("live-score", [dict(LIVE_SCORE, id="Not An Id")], [dict(LIVE_SCORE, form="chart")],
                 [dict(LIVE_SCORE, title="")], [dict(LIVE_SCORE, left="1452")], [LIVE_SCORE, LIVE_SCORE],
-                [{k: v for k, v in LIVE_SCORE.items() if k != "height"}]):
+                [{k: v for k, v in LIVE_SCORE.items() if k != "height"}], "", {}, 0,
+                [dict(LIVE_SCORE, id=5)], [dict(LIVE_SCORE, title=5)], [dict(LIVE_SCORE, form=["score"])],
+                [dict(LIVE_SCORE, title="x" * 61)], [dict(LIVE_SCORE, left=1600)], [dict(LIVE_SCORE, top=1000)]):
         _refused(go, "event.league_widgets", event={"league_widgets": bad})
     scn = _scn(go, event={"league_widgets": [LIVE_SCORE]})
     assert stack.event_league_widgets(scn.event) == [LIVE_SCORE]

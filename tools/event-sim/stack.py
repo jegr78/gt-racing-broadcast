@@ -35,6 +35,7 @@ import drive  # noqa: E402
 import obs_real  # noqa: E402
 import e2e_safety  # noqa: E402
 import gt7_tracks  # noqa: E402
+import league_service  # noqa: E402
 import league_widgets  # noqa: E402
 import obs_grab  # noqa: E402
 import obs_sim  # noqa: E402
@@ -359,12 +360,13 @@ def place_hud_slots(overlay_dir, hud_page, slots=SIM_HUD_SLOTS):
 
 
 LEAGUE_WIDGET_BOX = ("left", "top", "width", "height")
+HUD_CANVAS = (1920, 1080)
 
 
 def event_league_widgets(event):
     """The `[event] league_widgets`: [{id, title, form, left, top, width, height}], each a
     league service widget placed in the HUD; ValueError on a malformed one."""
-    widgets = event.get("league_widgets") or []
+    widgets = event.get("league_widgets", [])
     if not isinstance(widgets, list):
         raise ValueError(f"event.league_widgets is a list of widgets, not {widgets!r}")
     ids = set()
@@ -372,15 +374,20 @@ def event_league_widgets(event):
         if not (isinstance(w, dict) and set(w) == {"id", "title", "form", *LEAGUE_WIDGET_BOX}):
             raise ValueError(f"event.league_widgets: a widget has id, title, form and {', '.join(LEAGUE_WIDGET_BOX)}, "
                              f"not {w!r}")
+        if not all(isinstance(w[k], str) for k in ("id", "title", "form")):
+            raise ValueError(f"event.league_widgets: id, title and form are text, not {w!r}")
         try:
             league_widgets.markup(w)
         except ValueError:
             raise ValueError(f"event.league_widgets: {w['id']!r} needs a widget id and a form "
                              f"of the league service") from None
-        if not (isinstance(w["title"], str) and w["title"].strip()) or w["id"] in ids \
-                or any(type(w[k]) is not int or w[k] < 0 for k in LEAGUE_WIDGET_BOX):
-            raise ValueError(f"event.league_widgets: {w['id']!r} needs a title, a unique id and whole-pixel "
-                             f"{', '.join(LEAGUE_WIDGET_BOX)}")
+        box = [w[k] for k in LEAGUE_WIDGET_BOX]
+        if not (w["title"].strip() and len(w["title"]) <= league_service.MAX_TITLE) or w["id"] in ids \
+                or any(type(v) is not int or v < 0 for v in box) \
+                or box[0] + box[2] > HUD_CANVAS[0] or box[1] + box[3] > HUD_CANVAS[1]:
+            raise ValueError(f"event.league_widgets: {w['id']!r} needs a title of at most "
+                             f"{league_service.MAX_TITLE} characters, a unique id and whole-pixel "
+                             f"{', '.join(LEAGUE_WIDGET_BOX)} inside the {HUD_CANVAS[0]}x{HUD_CANVAS[1]} HUD")
         ids.add(w["id"])
     return widgets
 
