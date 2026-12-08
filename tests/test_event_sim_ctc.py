@@ -98,6 +98,17 @@ def t_league_only_belongs_to_a_caption_that_places_a_league_view():
         assert "league_only needs a caption on CTC's admin or a Discord view" in str(exc), exc
 
 
+def t_a_team_brand_is_keyed_as_the_relay_keys_it():
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("feeds", os.path.join(ROOT, "src", "relay", "racecast-feeds.py"))
+    feeds = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(feeds)
+    for brand in ("Audi", " Aston  Martin ", "Alfa.", "../brands/audi", "Mercedes-AMG"):
+        stem = os.path.splitext(os.path.basename(stack.brand_logo(brand)))[0]
+        assert stem == feeds.asset_key(brand), f"{brand!r}: the sim checks {stem!r}, the relay shows {feeds.asset_key(brand)!r}"
+    assert os.path.dirname(stack.brand_logo("../brands/audi")) == os.path.join(ROOT, "src", "assets", "brands")
+
+
 def t_a_foreign_holder_of_9096_is_refused_before_any_reset():
     run = _Run(project="")
     inst = _instance(run=run, holders={9096: [4242]})

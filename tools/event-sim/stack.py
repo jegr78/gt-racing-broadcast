@@ -236,7 +236,7 @@ def event_roster(event):
 
 def brand_logo(brand):
     """The bundled logo of a brand name, as the relay keys it."""
-    return os.path.join(ROOT, "src", "assets", "brands", brand.strip().lower().replace(" ", "-") + ".png")
+    return os.path.join(ROOT, "src", "assets", "brands", console_auth.streamer_key(brand) + ".png")
 
 
 def event_looks(event, count):
