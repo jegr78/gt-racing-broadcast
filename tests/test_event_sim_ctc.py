@@ -155,6 +155,57 @@ def t_a_prelude_that_breaks_unexpectedly_stops_the_instance_and_reports_a_ctc_er
     assert Breaking.stopped == 1, "the half-started instance is stopped"
 
 
+def t_the_admin_pages_browser_keeps_every_request_on_the_machine():
+    import playwright.sync_api as sync_api
+    from roles import builtin
+    routes, aborted, continued = [], [], []
+
+    class Stop(Exception):
+        pass
+
+    class Context:
+        def route(self, pattern, handler):
+            routes.append((pattern, handler))
+
+        def new_page(self):
+            raise Stop
+
+    class Browser:
+        def new_context(self, **_kw):
+            return Context()
+
+        def close(self):
+            pass
+
+    class Pw:
+        chromium = type("C", (), {"launch": staticmethod(lambda **_kw: Browser())})()
+
+    class Route:
+        def __init__(self, url):
+            self.request = type("R", (), {"url": url})()
+
+        def abort(self):
+            aborted.append(self.request.url)
+
+        def continue_(self):
+            continued.append(self.request.url)
+    real = sync_api.sync_playwright
+    sync_api.sync_playwright = lambda: contextlib.nullcontext(Pw())
+    try:
+        ctc.admin_pages(ctc.URL, PASSWORD, __file__)
+        raise AssertionError("the fake page stops the flow")
+    except Stop:
+        pass
+    finally:
+        sync_api.sync_playwright = real
+    assert [p for p, _h in routes] == [builtin.OFFSITE], f"the context routes every offsite request: {routes}"
+    handler = routes[0][1]
+    for url in ("https://fonts.googleapis.com/css", "http://127.0.0.1:9096/admin"):
+        handler(Route(url))
+    assert aborted == ["https://fonts.googleapis.com/css"] and continued == ["http://127.0.0.1:9096/admin"], \
+        (aborted, continued)
+
+
 def t_a_foreign_holder_of_9096_is_refused_before_any_reset():
     run = _Run(project="")
     inst = _instance(run=run, holders={9096: [4242]})

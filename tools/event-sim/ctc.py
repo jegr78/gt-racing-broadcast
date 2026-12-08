@@ -9,6 +9,7 @@ import dataclasses
 import json
 import os
 import subprocess
+from urllib.parse import urlsplit
 
 import ports
 
@@ -58,15 +59,28 @@ def guild_members(checkout):
 
 
 def admin_pages(url, password, catalog, headless=True):
-    """Restore `catalog` through /admin/backup, then issue a racecast key; returns the key."""
+    """Restore `catalog` through /admin/backup, then issue a racecast key; returns the key.
+    Every request that leaves the machine is aborted and fails the prelude."""
     try:
         from playwright.sync_api import sync_playwright
     except ImportError:
         raise CtcError("Playwright is not installed (see tools/CLAUDE.md, e2e visual run)") from None
+    from roles.builtin import LOOPBACK, OFFSITE
+    blocked = set()
+
+    def keep_on_machine(route):
+        host = urlsplit(route.request.url).hostname
+        if host is None or host in LOOPBACK:
+            route.continue_()
+            return
+        blocked.add(host)
+        route.abort()
     with sync_playwright() as pw:
         browser = pw.chromium.launch(headless=headless)
         try:
-            page = browser.new_context(http_credentials={"username": "admin", "password": password}).new_page()
+            context = browser.new_context(http_credentials={"username": "admin", "password": password})
+            context.route(OFFSITE, keep_on_machine)
+            page = context.new_page()
             page.set_default_timeout(PAGE_TIMEOUT_MS)
             page.goto(url + "/admin/backup")
             page.set_input_files("#backupZip", catalog)
@@ -84,6 +98,8 @@ def admin_pages(url, password, catalog, headless=True):
             key = page.input_value("#racecast-issued-key")
             if not key:
                 raise CtcError("CTC showed no racecast key: " + _flash(page))
+            if blocked:
+                raise CtcError(f"CTC's admin pages tried to reach {', '.join(sorted(blocked))}, blocked")
             return key
         finally:
             browser.close()
