@@ -10,6 +10,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import types
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -167,7 +168,6 @@ def t_a_refused_docker_endpoint_runs_no_ctc_sim_command_at_all():
 
 
 def t_the_admin_pages_browser_keeps_every_request_on_the_machine():
-    import playwright.sync_api as sync_api
     routes, aborted, continued = [], [], []
 
     class Stop(Exception):
@@ -199,15 +199,22 @@ def t_the_admin_pages_browser_keeps_every_request_on_the_machine():
 
         def continue_(self):
             continued.append(self.request.url)
-    real = sync_api.sync_playwright
+    sync_api = types.ModuleType("playwright.sync_api")
     sync_api.sync_playwright = lambda: contextlib.nullcontext(Pw())
+    fakes = {"playwright": types.ModuleType("playwright"), "playwright.sync_api": sync_api}
+    real = {name: sys.modules.get(name) for name in fakes}
+    sys.modules.update(fakes)
     try:
         ctc.admin_pages(ctc.URL, PASSWORD, __file__)
         raise AssertionError("the fake page stops the flow")
     except Stop:
         pass
     finally:
-        sync_api.sync_playwright = real
+        for name, module in real.items():
+            if module is None:
+                sys.modules.pop(name, None)
+            else:
+                sys.modules[name] = module
     assert [p for p, _h in routes] == [roles.builtin.OFFSITE], f"the context routes every offsite request: {routes}"
     handler = routes[0][1]
     for url in ("https://fonts.googleapis.com/css", "http://127.0.0.1:9096/admin"):
