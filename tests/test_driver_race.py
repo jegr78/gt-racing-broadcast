@@ -5091,6 +5091,14 @@ def t_the_qualifying_snapshot_carries_the_result_pages_and_the_flag():
     assert snap["result_pages"][0]["rows"][1]["gap_ms"] == 600, snap["result_pages"][0]["rows"]
 
 
+def t_the_service_knows_whether_a_result_can_show():
+    ctx = {"roster": ROSTER, "stint": "Q", "mode": "qualifying", "segment": "Q", "connections": []}
+    empty, _path = _quali_service(ctx)
+    assert empty.has_result_pages() is False, "no lap stored yet: nothing to show"
+    svc, _ctx = _result_service()
+    assert svc.has_result_pages() is True, "a stored lap gives the result page"
+
+
 def t_the_result_flag_is_audited_and_only_a_change_counts():
     svc, _ctx = _result_service()
     assert svc.set_quali_result("director:bob", True) is True and svc.quali_result_shown() is True

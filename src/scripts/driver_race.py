@@ -1415,6 +1415,15 @@ class Service:
     def quali_result_shown(self):
         return self._quali_result_on
 
+    def has_result_pages(self):
+        """Whether the picked layout has a qualifying result to show."""
+        with self._lock:
+            pick = self._pick_id()
+            if not pick:
+                return False
+            path = self._quali_result_path()
+            return bool(self._cached(path, ("pages", pick), lambda: qualifying_result.pages(path, pick)))
+
     def _result_pages(self, roster):
         """The result pages of the picked layout with each row's roster fields; under the lock."""
         pick = self._pick_id()

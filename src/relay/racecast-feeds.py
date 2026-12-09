@@ -6041,6 +6041,9 @@ def set_live_timing(relay, obs_ws, on, expect=None, who="tailnet", race_svc=None
             notes.append(f"{cut_note or 'cut refused'}; the program audio was switched while "
                          f"{program} stays on program")
     changed = bool(on) != bool(enabled) or switched
+    shown = getattr(race_svc, "quali_result_shown", None)
+    if not on and shown is not None and shown():
+        race_svc.set_quali_result(who, False)   # the next QUALI RESULT press puts it on air again
     if changed:
         LOG.warning("LIVE TIMING %s by %s (program %s)", "ON" if on else "OFF", who, program)
         if race_svc is not None:
@@ -6067,6 +6070,8 @@ def set_quali_result(relay, obs_ws, on, expect=None, who="tailnet", race_svc=Non
     if on is None and isinstance(expect, bool) and expect != shown:
         return {"ok": True, "shown": shown, "changed": False}, 200
     on = (not shown) if on is None else bool(on)
+    if on and not race_svc.has_result_pages():
+        return {"ok": False, "error": "no qualifying result on the picked layout yet"}, 409
     changed = race_svc.set_quali_result(who, on)
     if changed:
         LOG.warning("QUALI RESULT %s by %s", "ON" if on else "OFF", who)

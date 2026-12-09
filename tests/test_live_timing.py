@@ -556,8 +556,11 @@ def t_only_the_director_reaches_it_under_console():
 # --- set_quali_result: the Director's QUALI RESULT key (#1515) ------------------------------------
 
 class _ResultRace:
-    def __init__(self, shown=False):
-        self.shown, self.logged = shown, []
+    def __init__(self, shown=False, pages=True):
+        self.shown, self.logged, self.pages = shown, [], pages
+
+    def has_result_pages(self):
+        return self.pages
 
     def quali_result_shown(self):
         return self.shown
@@ -589,6 +592,21 @@ def t_quali_result_off_leaves_the_table_on_air():
                                                  race_svc=race)
     assert status == 200 and payload["shown"] is False and race.shown is False, payload
     assert fake.calls == [], f"off only goes back to the live ranking: {fake.calls}"
+
+
+def t_quali_result_without_a_result_shows_nothing():
+    race, fake = _ResultRace(pages=False), _fakes().FakeObs()
+    payload, status = _gate().m.set_quali_result(_qrelay(), fake, True, race_svc=race)
+    assert status == 409 and "no qualifying result" in payload.get("error", ""), payload
+    assert race.shown is False and fake.calls == [], "a key without pages neither lights nor cuts"
+
+
+def t_live_timing_off_also_ends_the_quali_result():
+    race = _ResultRace(shown=True)
+    fake = _fakes().FakeObs(program="Stint", items={("Stint", "Live Timing"): True})
+    payload, status = _gate().m.set_live_timing(_qrelay(), fake, False, who="director:bob", race_svc=race)
+    assert status == 200 and race.shown is False, \
+        f"hiding the table ends the result, so the next QUALI RESULT press puts it on air again: {payload}"
 
 
 def t_quali_result_with_a_stale_from_changes_nothing():
