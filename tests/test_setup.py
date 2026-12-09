@@ -344,6 +344,28 @@ def t_a_retried_older_field_push_never_lands_after_a_newer_one():
     assert ctl.push_status != "failed", "a dropped push is no failed push"
 
 
+def t_a_push_that_raises_never_stops_the_fields_later_pushes():
+    import threading
+    ctl = m.SetupControl("http://push", _hs_stub())
+    ctl.hud.vocab = lambda: {"racecontrol": ["RED FLAG"]}
+    pushed, orig = [], ctl._push_setup
+    def push(header, value, superseded=None):
+        if not pushed:
+            pushed.append("boom")
+            raise RuntimeError("unexpected")
+        pushed.append(value)
+    ctl._push_setup = push
+    before = set(threading.enumerate())
+    assert ctl.set_field("racecontrol", "RED FLAG").get("ok")
+    for t in set(threading.enumerate()) - before:
+        t.join(5)
+    assert ctl.set_field("racecontrol", "").get("ok")
+    for t in set(threading.enumerate()) - before:
+        t.join(5)
+    ctl._push_setup = orig
+    assert pushed == ["boom", ""], f"the field pushes again after a push raised: {pushed}"
+
+
 def t_a_superseded_push_stops_before_its_next_attempt():
     posts = []
     def post(url, payload, timeout=10):
