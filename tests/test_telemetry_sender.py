@@ -2249,7 +2249,7 @@ def t_a_hung_fetch_ends_in_no_data():
     src = _text(DASH_PAGE)
     assert "DATA_TIMEOUT_MS = 2000;" in src and "ctl.abort()" in src, "a /data fetch is aborted after 2 s"
     assert 'typeof AbortController === "function"' in src, "the page still polls where AbortController is missing"
-    assert ".then(show, lost).then(next, next)" in src, "the next poll is scheduled whatever happened"
+    assert ".then(show, lost).then(later, later)" in src, "the next poll is scheduled whatever happened"
     assert "console.error" in src, "a render error is logged, not shown as no data"
 
 
