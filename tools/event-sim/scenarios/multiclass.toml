@@ -343,7 +343,7 @@ role = "api"
 do = "get"
 args = { path = "/status" }
 expect = ["relay.up"]
-shot = { name = "classes-everywhere-cockpit", role = "commentator:Comms 3", element = "#timingCard" }
+shot = { name = "classes-everywhere-cockpit", role = "commentator:Comms 2", element = "#timingCard" }
 
 [[step]]
 id = "finished"

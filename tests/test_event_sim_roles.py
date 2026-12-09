@@ -3047,7 +3047,7 @@ FULL_SHOTS = {   # the deck's images as `full` takes them: name -> (step id, rol
     'new-cockpit-timing-1': ('shot_new_cockpit_timing_1', 'commentator:Comms 1', '#timingCard'),
     'pits-1': ('shot_pits_1', 'race_control', '.area[data-area="race"] .dd > .tbl'),
     'pits-2': ('shot_pits_2', 'page:overlay', ''),
-    'tower-full-1': ('shot_tower_full_1', 'page:overlay', '#drivers-tower'),
+    'tower-full-1': ('shot_tower_full_1', '', '#drivers-tower'),
     'dc-suspected-1': ('shot_dc_suspected_1', 'race_control', '.area[data-area="race"] .dd > .tbl'),
     'dc-suspected-2': ('shot_dc_suspected_2', 'race_control', '.area[data-area="race"] .dd > .tbl >> nth=1'),
     'dc-tower-1': ('shot_dc_tower_1', 'page:overlay', '#drivers-tower'),
@@ -3096,6 +3096,10 @@ FULL_SHOTS = {   # the deck's images as `full` takes them: name -> (step id, rol
     'new-cockpit-finished': ('shot_new_cockpit_finished', 'commentator:Comms 3', '#timingCard'),
 }
 DESK_ROWS = '.area[data-area="race"] .dd > .tbl'
+WIKI_MOMENT_SHOTS = {   # the wiki's full-page images `deck-moments` takes
+    'wiki-console-race-control': ('wiki_desk', 'race_control', ''),
+    'wiki-console-cockpit': ('wiki_cockpit', 'commentator:Comms 1', ''),
+}
 DECK_MOMENT_SHOTS = {   # the deck's images `deck-moments` takes: name -> (step id, role, element)
     'no-sender-no-sender': ('no_sender_desk', 'race_control', DESK_ROWS),
     'no-sender-sender-connects': ('sender_connects_desk', 'race_control', DESK_ROWS),
@@ -3128,7 +3132,7 @@ MULTICLASS_DECK_SHOTS = {
     'classes-a-tower-with-a-set-height': ('mc_paged_gt3', 'page:paged', '#drivers-tower'),
     'classes-map-public-live-timing': ('mc_public_gt3', 'viewer', ''),
     'classes-everywhere-race-control': ('mc_desk_table', 'race_control', '.area[data-area="race"] .dd > .tbl'),
-    'classes-everywhere-cockpit': ('mc_cockpit', 'commentator:Comms 3', '#timingCard'),
+    'classes-everywhere-cockpit': ('mc_cockpit', 'commentator:Comms 2', '#timingCard'),
 }
 LIVE_TIMING_SHOTS = {   # no deck image yet: the live timing table at the grid and at the finish
     'live-timing-grid-1': ('shot_live_timing_grid_1', 'page:live-timing', ''),
@@ -3163,6 +3167,35 @@ def t_no_captioned_action_follows_an_element_shot_of_its_page_at_once():
             if float(off.rstrip("s") or 0) < 6:
                 close.append(s["id"])
     assert close == [], f"an element shot disturbs its page's recording for a moment; leave 6 s: {close}"
+
+
+def t_every_commentator_shot_finds_a_page_its_scenario_opened():
+    missing = []
+    for name in sorted(os.listdir(os.path.join(SIM, "scenarios"))):
+        if not name.endswith(".toml"):
+            continue
+        opened = set()
+        for s in scenario.load(os.path.join(SIM, "scenarios", name), REG).steps:
+            if s.do == "open":
+                opened.add(s.role)
+            if s.shot and s.shot.role.startswith("commentator:") and s.shot.role not in opened:
+                missing.append((name, s.shot.name, s.shot.role))
+    assert missing == [], f"a commentator without an open cockpit has no page to shoot: {missing}"
+
+
+def t_the_gap_tower_shot_waits_for_the_gap_phase():
+    step = {s.id: s for s in _full().steps}["shot_tower_full_1"]
+    assert step.do == "wait" and 'data-phase="gap"' in step.args.get("selector", ""), \
+        f"the tower cycles gap and interval, so a timed shot catches either: {step.args}"
+    assert step.args.get("fresh") is True, "fresh catches the phase at its start, not as it flips"
+
+
+def t_the_sender_back_shot_waits_for_the_relay_to_end_the_estimate():
+    steps = scenario.load(os.path.join(SIM, "scenarios", "deck-moments.toml"), REG).steps
+    by = {s.id: s for s in steps}
+    chain = [by["back_desk_shot"], *_chain(by, "back_desk_shot")]
+    assert any(s.role == "api" and any(".estimate" in e and e.startswith("not ") for e in s.expect)
+               for s in chain), "a hidden desk area keeps its last render, so the shot needs the relay's word"
 
 
 def t_the_full_scenario_keeps_the_decks_60_shots():
@@ -3241,10 +3274,11 @@ def _shots_of(name):
     return loaded, {s.shot.name: (s.id, s.shot.role or s.role, s.shot.element) for s in loaded.steps if s.shot}
 
 
-def t_the_deck_moments_scenario_takes_the_decks_24_images():
+def t_the_deck_moments_scenario_takes_the_decks_24_images_and_the_wikis_two():
     loaded, shots = _shots_of("deck-moments")
-    assert shots == DECK_MOMENT_SHOTS, \
-        f"each deck image comes from its step, role and element: {set(shots) ^ set(DECK_MOMENT_SHOTS)}"
+    want = DECK_MOMENT_SHOTS | WIKI_MOMENT_SHOTS
+    assert len(DECK_MOMENT_SHOTS) == 24 and shots == want, \
+        f"each image comes from its step, role and element: {set(shots.items()) ^ set(want.items())}"
     assert loaded.event["cars"] == 14 and loaded.event["track_length_m"] == _full().event["track_length_m"], \
         "the deck's race: full's 14 cars on its lap"
     assert loaded.steps[-1].do == "stop_event", "Stop event ends the relay, so it is the last step"

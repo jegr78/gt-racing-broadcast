@@ -985,11 +985,11 @@ timeout = "2m"
 [[step]]
 id = "shot_tower_full_1"
 at = "after:out_of_pits+3s"
-role = "api"
-do = "get"
-args = { path = "/status" }
-expect = ["relay.up"]
-shot = { name = "tower-full-1", role = "page:overlay", element = "#drivers-tower" }
+role = "page:overlay"
+do = "wait"
+args = { selector = "#dd-phase[data-phase=\"gap\"]", seconds = 45, fresh = true }
+shot = { name = "tower-full-1", element = "#drivers-tower" }
+caption = "The timing tower shows the gap to the leader"
 
 [[step]]
 id = "compound"
