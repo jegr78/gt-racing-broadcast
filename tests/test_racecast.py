@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Stdlib checks for the racecast dispatcher routing. Run: python3 tests/test_racecast.py"""
-import contextlib, importlib.util, io, json, os, sys, tempfile, time
+import contextlib, importlib.util, io, json, os, re, sys, tempfile, time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -120,7 +120,16 @@ def t_usage_for_topic_shows_only_that_command():
     assert "racecast --help" in text, "topic help must point at the full reference"
     assert "racecast <svc> logs" in m.usage_for("relay"), "services share the <svc> lines"
     assert m.usage_for(None) == m.USAGE
-    assert m.usage_for("health") == m.USAGE, "a command without usage lines gets the full text"
+    assert m.usage_for("no-such-verb") == m.USAGE, "a command without usage lines gets the full text"
+
+
+def t_every_routed_verb_has_usage_lines():
+    for verb in ("console", "funnel", "links", "health"):
+        assert m.usage_for(verb) != m.USAGE, f"`racecast {verb} --help` must show its own lines"
+    console = m.usage_for("console")
+    for sub in m.CONSOLE_VERBS:
+        assert re.search(rf"console\s+{sub}\b", console), f"`racecast console --help` must list {sub}"
+    assert m.USAGE.isascii(), "the usage text is printed on cp1252 consoles"
 
 
 def _no_bootstrap():
