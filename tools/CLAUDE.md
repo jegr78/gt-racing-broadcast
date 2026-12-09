@@ -40,7 +40,9 @@ three OSes for every PR. A PR whose diff touches only `CHANGELOG.md`, `version.t
 `lint`: the `scope` job decides from the diff, never the branch name, which a fork can
 choose. CodeQL always runs.
 A skipped matrix job reports no check names, so `ci-ok` (`needs` every job, `if:
-always()`, red on a failed or cancelled job) is the fixed-name result the ruleset requires.
+always()`, green only when every needed job ended `success` or `skipped`) is the fixed-name
+result the ruleset requires. Any other result is red, including `abandoned`, which a matrix
+reports when one of its jobs never got a runner.
 `rerun-unacquired.py` ignores `ci-ok` when it judges a run, since it fails with the jobs
 it needs. Under macOS arm64 capacity constraints GitHub cancels a job
 after about 15 minutes with "The job was not acquired by Runner of type hosted even

@@ -4,7 +4,7 @@ commit SHA and that gitleaks is pinned to a version plus checksum rather than
 'latest'. A moving tag can be repointed upstream and would then run in CI with
 the job's token. (#100)
 Run: python3 tests/test_workflows.py"""
-import glob, os, re
+import glob, os, re, shutil, subprocess
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -207,6 +207,49 @@ def t_the_release_carries_every_file_the_setup_page_downloads():
     assert "if: matrix.os == 'ubuntu-latest'" in step, f"only one matrix job uploads the script: {step}"
     for asset in ("racecast-sender-windows.exe", "racecast-sender-macos"):
         assert "sender_asset: " + asset in release, f"the release uploads {asset}"
+
+
+def _ci_ok_script():
+    with open(os.path.join(WF_DIR, "ci.yml"), encoding="utf-8") as fh:
+        lines = fh.read().split("\n")
+    job = lines.index("  ci-ok:")
+    start = next(i for i in range(job, len(lines)) if lines[i].strip() == "run: |") + 1
+    indent = len(lines[start]) - len(lines[start].lstrip())
+    body = []
+    for line in lines[start:]:
+        if line.strip() and len(line) - len(line.lstrip()) < indent:
+            break
+        body.append(line[indent:])
+    return "\n".join(body)
+
+
+def _bash():
+    """Git's bash on Windows, where a bare `bash` can be the WSL launcher in System32."""
+    if os.name != "nt":
+        return "bash"
+    git = shutil.which("git")
+    assert git, "Git for Windows is on PATH in CI"
+    folder = os.path.dirname(git)
+    for _ in range(3):
+        folder = os.path.dirname(folder)
+        bash = os.path.join(folder, "bin", "bash.exe")
+        if os.path.isfile(bash):
+            return bash
+    raise AssertionError(f"no Git bash above {git}")
+
+
+def t_ci_ok_passes_only_when_every_job_succeeded_or_was_skipped():
+    script = _ci_ok_script()
+    bash = _bash()
+
+    def passes(results):
+        return subprocess.run([bash, "-e", "-c", script], env=dict(os.environ, RESULTS=results),
+                              capture_output=True).returncode == 0
+    assert passes("success skipped success"), "a job skipped on purpose keeps ci-ok green"
+    assert not passes(""), "no job result is no evidence"
+    for bad in ("failure", "cancelled", "abandoned", "neutral"):
+        assert not passes(f"success {bad} success"), \
+            f"ci-ok must fail on a needed job whose result is {bad!r}, not only on failure and cancelled"
 
 
 if __name__ == "__main__":
