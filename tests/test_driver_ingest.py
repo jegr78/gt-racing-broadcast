@@ -165,6 +165,19 @@ def t_a_non_finite_reading_reaches_the_race_as_none():
         raise AssertionError(f"the sample must be valid JSON for the desks: {exc}") from None
 
 
+def t_a_backlog_after_an_outage_reaches_the_race_dated_from_before_it():
+    got = []
+    clock = _Clock()
+    hub = ing.Hub(multi_lobby=lambda: False, clock=clock, on_sample=lambda reg, sample: got.append(sample))
+    hub.ingest(_reg("c1"), _batch(*range(1, 7)), None)
+    anchor = clock.t
+    clock.t += 10.05                                       # an upload outage, then the oldest 2 s of it
+    got.clear()
+    hub.ingest(_reg("c1"), _batch(*range(7, 7 + tp.MAX_BATCH)), None)
+    off = [round(s["mono"] - (anchor + (s["pid"] - 6) / tp.PACKET_HZ), 6) for s in got]
+    assert got and off == [0.0] * len(got), f"the backlog continues from the last live sample: {off}"
+
+
 def t_a_failing_race_hook_never_fails_the_upload():
     def boom(_reg, _sample):
         raise ValueError("bad sample")
