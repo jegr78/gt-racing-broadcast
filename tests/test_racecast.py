@@ -77,7 +77,7 @@ def t_help_when_empty():
 def _routed_commands():
     """Every command literal route() dispatches on, read from its source, so a new
     subcommand is covered by the help guard without editing this test."""
-    import inspect, re
+    import inspect
     src = inspect.getsource(m.route)
     cmds = set(re.findall(r'cmd == "([a-z0-9-]+)"', src))
     return cmds | set(m.SERVICES)
@@ -6180,7 +6180,7 @@ def t_frozen_modules_do_not_load_siblings_by_file_path():
     """A --hidden-import module is frozen into the binary's archive, where its
     __file__ has no sibling .py next to it, so loading a peer by a __file__-relative
     path fails there and only there (gt7-discover rejected every console, #680)."""
-    import ast, re
+    import ast
     with open(os.path.join(ROOT, "tools", "build-binary.py"), encoding="utf-8") as fh:
         hidden = set(re.findall(r'"--hidden-import", "([a-z0-9_]+)"', fh.read()))
     # Reached only from the script's main(), which the binary runs by path.
