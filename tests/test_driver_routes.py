@@ -3566,6 +3566,26 @@ def t_the_hud_message_follow_up_reads_and_writes_under_the_desks_lock():
         f"the deciding read and the write hold the lock the desk routes write under: {held}"
 
 
+def t_a_held_race_control_lock_defers_the_hud_message_to_the_next_tick():
+    import threading, time as _t
+    hud = _MsgHud()
+    ctl, race = _MsgCtl(hud), _States()
+    lock = threading.Lock()
+    auto = g.m.HudMessageAuto(ctl, hud, race, lock=lock)
+    hud.msg, race.state = "Formation Lap", "waiting"
+    auto.observe()
+    race.state = "racing"
+    with lock:                                 # a red flag press is in its OBS calls
+        t0 = _t.monotonic()
+        auto.observe()
+        took = _t.monotonic() - t0
+    assert took < 0.5 and ctl.calls == [] and hud.msg == "Formation Lap", \
+        f"a busy lock makes the tick return at once without writing: {took:.2f} s {ctl.calls}"
+    auto.observe()
+    assert hud.msg == "" and ctl.calls == [("racecontrol", "")], \
+        f"the next tick writes the deferred change: {hud.msg!r} {ctl.calls}"
+
+
 def t_a_hud_message_change_the_sheet_refused_runs_again_on_the_next_tick():
     hud = _MsgHud()
     ctl, race = _MsgCtl(hud), _States()

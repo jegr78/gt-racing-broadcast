@@ -17268,15 +17268,19 @@ class HudMessageAuto:
 
     def _replace(self, expect, text):
         """Write `text` while `expect` is on air, under the desks' lock; False when the
-        write failed."""
+        write failed or a desk holds the lock, so the next tick tries again."""
         if not getattr(self._ctl, "push_url", None):
             return True            # no webhook, no change: nothing to log
-        with self._lock:
+        if not self._lock.acquire(blocking=False):
+            return False           # never wait behind a red flag press's OBS calls
+        try:
             if (self._hud.data().get("raceControl") or "") != expect:
                 return True
             if self._ctl.set_field("racecontrol", text).get("error"):
                 return False
             self._race.log("race", "hud_message", text=text)
+        finally:
+            self._lock.release()
         return True
 
 
