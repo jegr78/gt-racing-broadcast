@@ -256,8 +256,8 @@ def t_a_damaged_plan_or_set_time_is_no_result():
                 segs(seg, dict(top, entrants={"top": 0, "of": ["Q1"]})),
                 segs(seg, dict(top, entrants={"top": True, "of": ["Q1"]})),
                 segs(seg, dict(top, entrants={"top": 2, "of": []})),
-                segs(seg, dict(top, entrants={"top": 2, "of": ["SP"]})),
                 segs(seg, dict(top, entrants={"top": 2, "of": ["Later"]})),
+                segs(seg, dict(top, entrants={"top": 2, "of": ["SP"]})),
                 segs(*[dict(seg, label=f"S{i}") for i in range(qr.MAX_SEGMENTS + 1)]),
                 segs(seg, top, advanced={"Q1": ["A"]}), segs(seg, top, advanced={"SP": ["A", "A"]}),
                 segs(seg, top, advanced={"SP": [""]}), segs(seg, top, advanced={"SP": "A"}),
@@ -273,6 +273,7 @@ def t_a_damaged_plan_or_set_time_is_no_result():
         assert qr.read(path) is None, f"a damaged plan or set time is no result: {str(bad)[:100]}"
     for given, advanced, cause in (
             (_plan(("x" * (qr.MAX_ENTRY + 1), "", "A")), None, "plan"),
+            (_plan(*[(f"S{i}", "", "") for i in range(qr.MAX_SEGMENTS + 1)]), None, "plan"),
             (plan, {"SP": ["A", "A"]}, "advance list"),
             (plan, {"Q1": ["A"]}, "advance list")):
         try:
@@ -281,6 +282,15 @@ def t_a_damaged_plan_or_set_time_is_no_result():
             assert cause in str(exc), f"{cause!r} in {exc}"
         else:
             raise AssertionError(f"refused: {given!r} {advanced!r}")
+
+
+def t_the_oldest_layout_takes_its_plan_along():
+    path = _path()
+    plan = _plan(("Q1", "", "A"), ("SP", "", "top 2 of Q1"))
+    for p in range(qr.MAX_PICKS + 1):
+        _write(path, f"pick{p}", "Q1", ROWS, plan=plan)
+    kept = [p for p in range(qr.MAX_PICKS + 1) if "plan" in (qr.read(path, f"pick{p}") or {})]
+    assert kept == list(range(1, qr.MAX_PICKS + 1)), f"the layout that makes room drops its plan too: {kept}"
 
 
 def t_clear_removes_the_file_and_tolerates_none():

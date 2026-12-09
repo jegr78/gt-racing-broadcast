@@ -3871,9 +3871,10 @@ def t_the_saved_result_keeps_the_segment_plan():
     got = [(r["entry"], r["best_ms"], r["segment"]) for r in qr.read(path)["rows"]]
     assert got == [("A", None, None), ("B", 90700, "Q1")], \
         f"the stored plan ranks: B was out in Q1, so its Super Pole lap does not count: {got}"
-    ctx["quali_segments"] = []
+    ctx["quali_segments"] = quali_plan.build([("u", "n", "Q1", 2), ("u", "n", "SP", 3)], {})
     svc.tick()
-    assert "plan" not in qr.read(path), "a plan edit with an unchanged ranking is stored too"
+    assert "plan" not in qr.read(path), \
+        "a plan edit with an unchanged ranking is stored too, and rows without Class and Entrants are no plan"
 
 
 def t_a_race_tick_writes_no_qualifying_result():

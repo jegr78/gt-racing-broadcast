@@ -104,7 +104,7 @@ def _plan(raw):
     """A stored plan {segments: quali_ranking.snapshot, advanced: {label: [entries]}}
     validated, or None."""
     if not isinstance(raw, dict) or not isinstance(raw.get("segments"), list) \
-            or not isinstance(raw.get("advanced"), dict) or not 1 <= len(raw["segments"]) <= MAX_SEGMENTS:
+            or not 1 <= len(raw["segments"]) <= MAX_SEGMENTS:
         return None
     seen, tops = set(), set()
     for seg in raw["segments"]:
@@ -180,7 +180,8 @@ def write(path, pick_id, segment, rows, now=None, deleted=(), plan=None, advance
     if plan:
         stored_plan = _plan({"segments": quali_ranking.snapshot(plan), "advanced": {}})
         if stored_plan is None:
-            raise Refused(f"the segment plan would not read back: labels of 1 to {MAX_ENTRY} characters")
+            raise Refused(f"the segment plan would not read back: at most {MAX_SEGMENTS} segments, "
+                          f"labels, classes and groups of 1 to {MAX_ENTRY} characters")
         tops = {quali_ranking.label_key(s["label"]) for s in stored_plan["segments"]
                 if s["entrants"] and "top" in s["entrants"]}
         stored_plan["advanced"] = _advanced(advanced or {}, tops)
