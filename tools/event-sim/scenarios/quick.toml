@@ -180,14 +180,23 @@ role = "race_control"
 do = "confirm_dc"
 args = { entry = "Cedar Motorsport #33" }
 expect = ["row(race.entries, 'entry', 'Cedar Motorsport #33').status == 'dc'",
-          "row(relay.get('/drivers/race/recording').events, 'entry', 'Cedar Motorsport #33').state == 'confirmed'",
-          "len(having(page('viewer').rows, 'Cedar', 'DC')) == 1"]
+          "row(relay.get('/drivers/race/recording').events, 'entry', 'Cedar Motorsport #33').state == 'confirmed'"]
 timeout = "15s"
 shot = "dc-confirmed-desk"
 
+# The public timing shows the DC after its 30 s delay.
+[[step]]
+id = "dc_public"
+at = "after:confirm_dc"
+role = "viewer"
+do = "read"
+args = { cars = 0 }
+expect = ["len(having(page('viewer').rows, 'Cedar', 'DC')) == 1"]
+timeout = "45s"
+
 [[step]]
 id = "mark_rejoin"
-at = "after:confirm_dc"
+at = "after:dc_public"
 role = "race_control"
 do = "rejoin"
 args = { entry = "Cedar Motorsport #33" }
