@@ -94,6 +94,14 @@ def t_every_dispatch_records_smoke_with_the_obs_stand_in_and_renders_a_few_secon
     assert "*.mp4" in upload.group(1) and "retention-days: 14" in upload.group(1), upload and upload.group(1)
 
 
+def t_playwright_installs_its_packages_before_apt_install_pins_a_mirror():
+    jobs = re.split(r"^  (?=[\w-]+:\n    runs-on:)", _text(), flags=re.M)[1:]
+    assert len(jobs) == 2, "expected the event-sim and event-video jobs, found %d" % len(jobs)
+    for job in jobs:
+        pw, apt = job.find("playwright install --with-deps"), job.find("uses: ./.github/actions/apt-install")
+        assert 0 <= pw < apt, "job %s installs Playwright's packages after apt-install pinned its mirror" % job.split(":")[0]
+
+
 if __name__ == "__main__":
     tests = [f for n, f in sorted(globals().items()) if n.startswith("t_") and callable(f)]
     for fn in tests:
