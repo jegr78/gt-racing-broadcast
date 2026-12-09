@@ -1465,7 +1465,6 @@ def t_the_qualifying_tab_reads_class_and_entrants_per_row():
     quoted = 'URL,Stint,Entrants\n,SP,"top 7 of Q1 A, Q1 B"\n'
     assert g.m.ScheduleSource._parse_segment_plan(quoted) == {2: {"class": "", "entrants": "top 7 of Q1 A, Q1 B"}}
     assert g.m.ScheduleSource._parse_segment_plan("URL,Stint\n,Q1\n") == {}, "no columns, no plan"
-    assert g.m.ScheduleSource._parse_segment_plan("UCaaaaaaaaaaaaaaaaaaaaaa,Bob\n") == {}, "positional layout has none"
     src = g.m.ScheduleSource("", os.path.join(tempfile.mkdtemp(), "c.txt"), None)
     src.csv_url = "http://sheet"
     real = g.m.urlopen

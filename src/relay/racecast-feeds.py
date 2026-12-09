@@ -8232,8 +8232,6 @@ class ScheduleSource:
         columns of the Qualifying tab (#1512); rows with both empty are left out."""
         rows = list(csv.reader(io.StringIO(text)))
         header = [(h or "").strip().lower() for h in rows[0]] if rows else []
-        if not any(h in header for h in SCHEDULE_URL_HEADERS):
-            return {}
         ci = next((header.index(h) for h in QUALI_CLASS_HEADERS if h in header), None)
         ei = next((header.index(h) for h in QUALI_ENTRANTS_HEADERS if h in header), None)
         out = {}
