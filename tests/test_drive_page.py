@@ -116,6 +116,41 @@ def t_an_answer_the_page_cannot_read_never_shows_as_waiting():
         assert got["error"] and got["label"] == "Unknown" and not got["stop"], (code, body, got)
 
 
+def _segments(data, entry):
+    """segmentsFor(data, entry) from the page; None where node is missing."""
+    node = shutil.which("node")
+    if not node:
+        print("  (node not installed, JS check skipped)")
+        return None
+    with open(PAGE, encoding="utf-8") as fh:
+        html = fh.read()
+    i = html.index("function segmentsFor(")
+    src = html[i:html.index("\n  }\n", i) + 4]
+    out = subprocess.run([node, "-"], input=f"{src}\nconsole.log(JSON.stringify(segmentsFor({json.dumps(data)}, "
+                                             f"{json.dumps(entry)})));",
+                         capture_output=True, text=True, encoding="utf-8", errors="replace",
+                         check=True, timeout=30).stdout
+    return json.loads(out)
+
+
+def t_a_qualifying_plan_lists_only_the_entrys_segments():
+    data = {"segments": ["Q1 A", "Q1 B", "SP"], "entry_segments": {"Team A #1": ["Q1 A"], "Team B #2": []}}
+    got = _segments(data, "Team A #1")
+    if got is None:
+        return
+    assert got == ["Q1 A"], f"the select offers the team's own segments: {got}"
+    assert _segments(data, "Team B #2") == [], "a team without a segment gets none"
+    assert _segments(data, "Unknown") == [], "an entry the plan does not name gets none"
+    assert _segments({"segments": ["Stint 1", "Stint 2"]}, "Team A #1") == ["Stint 1", "Stint 2"], \
+        "without a plan every listed label stays on offer"
+
+
+def t_an_entry_without_segments_shows_a_message_instead_of_the_select():
+    with open(PAGE, encoding="utf-8") as fh:
+        html = fh.read()
+    assert 'id="segNone"' in html, "the page names why an entry cannot sign up"
+
+
 if __name__ == "__main__":
     for name, fn in sorted(globals().items()):
         if name.startswith("t_") and callable(fn):

@@ -56,6 +56,8 @@ button.link{background:none;border:0;padding:0;color:#8ac6ff;text-decoration:und
       <label for="segment" id="segLabel">Stint</label>
       <select id="segment"><option value="">Pick one</option></select>
     </div>
+    <p id="segNone" class="note" hidden>Your team has no qualifying segment to sign up for right now.
+      Ask Race Control if that looks wrong, or reload this page later.</p>
     <label for="name">Your name</label>
     <input id="name" maxlength="24" autocomplete="nickname" placeholder="Letters, digits, spaces, _ . -">
     <button id="register" class="primary">Get my sender command</button>
@@ -107,6 +109,7 @@ button.link{background:none;border:0;padding:0;color:#8ac6ff;text-decoration:und
   // A release build links its own programs; dev and preview builds the latest release.
   const release = /^v\d+\.\d+\.\d+$/.test(version) ? repo + 'download/' + version + '/' : repo + 'latest/download/';
   let multi = false;
+  let data = {};
   let registered = null;
   let polling = null;
   const KEY = 'racecast.drive.' + invite;
@@ -221,6 +224,19 @@ button.link{background:none;border:0;padding:0;color:#8ac6ff;text-decoration:und
     pollMs = POLL_MS;
     pollStatus();
   }
+  // A qualifying plan names each entry's own segments; without one every label is offered.
+  function segmentsFor(d, entry) {
+    if (!d.entry_segments) return d.segments || [];
+    return d.entry_segments[entry] || [];
+  }
+  function showSegments() {
+    const list = segmentsFor(data, $('entry').value);
+    const none = multi && !!data.entry_segments && !!$('entry').value && !list.length;
+    $('segment').replaceChildren(new Option('Pick one', ''));
+    fill($('segment'), list);
+    $('segBox').hidden = !multi || none;
+    $('segNone').hidden = !none;
+  }
   function fail(text) { $('err').textContent = text; $('err').hidden = !text; }
   function fill(select, values) {
     for (const v of values) select.appendChild(new Option(v, v));
@@ -232,10 +248,10 @@ button.link{background:none;border:0;padding:0;color:#8ac6ff;text-decoration:und
       d = await r.json();
       if (!r.ok) { fail(d.error || 'This invite link does not work.'); $('register').disabled = true; return; }
     } catch (e) { fail('The broadcast is not reachable.'); return; }
+    data = d;
     multi = !!d.multi_lobby && (d.segments || []).length > 0;
     fill($('entry'), d.entries || []);
-    $('segBox').hidden = !multi;
-    if (multi) fill($('segment'), d.segments);
+    showSegments();
     if (d.mode === 'qualifying') $('segLabel').textContent = 'Qualifying segment';
     if (!(d.entries || []).length) {
       fail(d.roster === false ? 'The broadcast has no entry list: ask the producer.'
@@ -248,6 +264,7 @@ button.link{background:none;border:0;padding:0;color:#8ac6ff;text-decoration:und
     const body = {entry: $('entry').value, name: $('name').value.trim()};
     if (multi) body.segment = $('segment').value;
     if (!body.entry) return fail('Pick your entry.');
+    if (!$('segNone').hidden) return fail('Your team has no qualifying segment to sign up for right now.');
     if (multi && !body.segment) return fail($('segLabel').textContent === 'Stint' ? 'Pick your stint.' : 'Pick your segment.');
     if (!/^[A-Za-z0-9 _.\-]{1,24}$/.test(body.name)) return fail('Use up to 24 letters, digits, spaces, _ . - for your name.');
     let d, r;
@@ -263,6 +280,7 @@ button.link{background:none;border:0;padding:0;color:#8ac6ff;text-decoration:und
     showRun();
     $('runSec').scrollIntoView({behavior: 'smooth', block: 'start'});
   });
+  $('entry').addEventListener('change', () => { if (data.entry_segments) { fail(''); showSegments(); } });
   $('console').addEventListener('input', showCommands);
   $('platform').addEventListener('change', () => {
     showCommands();
