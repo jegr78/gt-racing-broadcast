@@ -39,7 +39,7 @@ DIRECTOR = {
     "scene": '#pgmBus button.k:text-matches("(^|[a-z]){scene}$")',
     "media": '#pgmBus button.k[title="{source}"]',   # the caption is the asset's label, the title its source
     "red_flag": "#pgmBus button.redflag", "live": "#liveCol",
-    "live_timing": '#pgmBus button.k:has-text("LIVE TIMING")',
+    "live_timing": '#scnVisBus button.k:has-text("LIVE TIMING")',
     "desk_tab": '#deskTabs button[data-sub="{sub}"]', "links": "#driverBox .mono.grow",
     "dashboard": '#driverBox button[data-label="Show dashboard"]',   # data-label keeps the first text
     "cue_target": "#cueTarget", "cue_level": "#cueLevel", "cue_text": "#cueText", "cue_send": "#cueSend",

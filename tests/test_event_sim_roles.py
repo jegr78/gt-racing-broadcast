@@ -827,14 +827,14 @@ def t_league_widget_shows_or_hides_the_named_widget_and_keeps_its_state():
 
 def t_live_timing_presses_the_program_bus_key_from_the_light_the_panel_polled():
     role, page, _ = make(party.DirectorRole)
-    key = page.add('#pgmBus button.k:has-text("LIVE TIMING")', attrs={"class": "k"})
+    key = page.add('#scnVisBus button.k:has-text("LIVE TIMING")', attrs={"class": "k"})
 
     def press():
         page.respond("/obs/live-timing")
         key.attrs["class"] = "k" if "on" in key.attrs["class"].split() else "k on"
     key.on_click = press
     assert role.do("live_timing", {}) == {"on": True}, "a press without `on` toggles"
-    assert page.clicks == ['#pgmBus button.k:has-text("LIVE TIMING")']
+    assert page.clicks == ['#scnVisBus button.k:has-text("LIVE TIMING")']
     page.after(0.3, lambda: page.respond("/obs/state"))
     assert role.do("live_timing", {"on": False}) == {"on": False}
     page.after(0.3, lambda: page.respond("/obs/state"))
