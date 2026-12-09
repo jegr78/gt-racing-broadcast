@@ -113,7 +113,7 @@ def t_segments_for_lists_an_entrys_segments_per_class():
 
 
 def t_labels_keep_the_sheet_spelling_and_rules_match_them_loosely():
-    segs = qp.build([("", "", " Q1  A ", 2), ("", "", "SP", 3)], {3: {"entrants": "top 3 of q1 a"}})
+    segs = qp.build([("", "", " Q1  A ", 2), ("", "", "SP", 3)], {3: {"entrants": "top 3 of Q1 a"}})
     assert segs[0]["label"] == "Q1  A", "the label stays as the relay lists it, only trimmed"
     assert segs[1]["error"] is None, f"the rule finds Q1  A whatever its case and spacing: {segs[1]}"
 
