@@ -4651,7 +4651,9 @@ def playlist_edge_time(text):
                 total += float(line[len("#EXTINF:"):].split(",", 1)[0])
             except ValueError:
                 return None
-    return None if edge is None else edge + total
+    if edge is None or not math.isfinite(edge + total):
+        return None
+    return edge + total
 
 
 def feed_offset_s(lags, relay_s):

@@ -38,6 +38,8 @@ def t_a_playlist_without_a_date_time_has_no_edge():
     assert m.playlist_edge_time("") is None
     bad = YOUTUBE.replace("2026-12-09T06:00:00.000+00:00", "yesterday")
     assert m.playlist_edge_time(bad) is None, "an unreadable date-time gives no edge, not a wrong one"
+    assert m.playlist_edge_time(YOUTUBE.replace("#EXTINF:4.99,", "#EXTINF:-inf,")) is None, \
+        "an endless duration would reach /status as Infinity and break the panel's JSON"
     late_bad = TWITCH.replace("2026-12-09T05:59:58.000Z", "soon")
     assert m.playlist_edge_time(late_bad) is None, "an older date-time would put the edge too early"
 
