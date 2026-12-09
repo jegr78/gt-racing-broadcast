@@ -5095,7 +5095,8 @@ def t_the_result_flag_is_audited_and_only_a_change_counts():
     svc, _ctx = _result_service()
     assert svc.set_quali_result("director:bob", True) is True and svc.quali_result_shown() is True
     assert svc.set_quali_result("director:bob", True) is False, "showing it again changes nothing"
-    with open(dr.audit_path_for(svc._path), encoding="utf-8") as fh:
+    audit = dr.audit_path_for(svc._path)
+    with open(audit, encoding="utf-8") if os.path.exists(audit) else open(os.devnull, encoding="utf-8") as fh:
         logged = [json.loads(line) for line in fh if '"quali_result"' in line]
     assert [(r["who"], r["on"]) for r in logged] == [("director:bob", True)], logged
     svc.tick()
@@ -5138,10 +5139,11 @@ def t_the_public_result_takes_the_public_delay():
     clock = [0.0]
     svc._clock = lambda: clock[0]
     svc.set_quali_result("director:bob", True)
-    clock[0] = 1.0
+    clock[0] = 30.5
     svc.tick()
-    assert "result_pages" not in dr.public_view(svc.dashboard("public")), "the public page sees it 30 s later"
-    clock[0] = 31.5
+    assert svc.dashboard("public")["result_pages"], "the delayed snapshot holds the pages"
+    assert "result_pages" not in dr.public_view(svc.dashboard("public")), "the public page sees the switch 30 s later"
+    clock[0] = 61.0
     svc.tick()
     assert "result_pages" in dr.public_view(svc.dashboard("public")), "after the public delay it shows"
 

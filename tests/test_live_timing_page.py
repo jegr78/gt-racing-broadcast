@@ -463,7 +463,7 @@ def t_the_result_pages_cycle_with_their_title_and_count():
     got = _run(_ROWS + f"""
       const v = {json.dumps(_result_view(("Q1", 3), ("Qualifying result", 2)))};
       return [0, 15000, 30000].map(function (t) {{
-        Date.now = () => 7000 + t;
+        Date.now = () => 22000 + t;   // mid-cycle by the wall clock
         take(v);
         return [$("lt-stint").textContent, $("lt-page").textContent, $("lt-page").hidden, rowsOf().length];
       }});""")
@@ -511,6 +511,18 @@ def t_the_result_off_brings_the_live_ranking_back():
     if got is None:
         return
     assert got == ["Q1", "Super Pole", 1, True], f"without the result the live ranking is back: {got}"
+
+
+def t_the_result_starts_at_its_first_page_each_time_it_comes_on():
+    got = _run(_ROWS + f"""
+      const v = {json.dumps(_result_view(("Q1", 3), ("Qualifying result", 2)))};
+      Date.now = () => 1000; take(v);
+      Date.now = () => 2000; take({json.dumps(live_timing.view({"mode": "qualifying", "qualifying": []}))});
+      Date.now = () => 16000; take(v);
+      return $("lt-stint").textContent;""")
+    if got is None:
+        return
+    assert got == "Q1", f"shown again, the result starts over at its first page: {got}"
 
 
 if __name__ == "__main__":

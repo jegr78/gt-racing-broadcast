@@ -379,6 +379,8 @@ def t_the_result_pages_stay_within_their_row_cap():
     for n, label in enumerate(labels):
         rows = [{"entry": f"{label}-{i}", "best_ms": 90000 + i} for i in range(10)]
         _write(path, "6e378b", label, rows, now=float(n), plan=plan)
+    finalists = [{"entry": f"{label}-{i}", "best_ms": 89000 + i} for label in labels for i in range(5)]
+    _write(path, "6e378b", "SP", finalists, now=99.0, plan=plan)
     pages = qr.pages(path, "6e378b")
     assert sum(len(p["rows"]) for p in pages) <= qr.MAX_PAGE_ROWS, "the pages hold at most MAX_PAGE_ROWS rows"
     assert pages[-1]["kind"] == "result" and len(pages[-1]["rows"]) == 190, \
