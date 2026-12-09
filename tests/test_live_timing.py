@@ -689,6 +689,37 @@ def t_a_press_during_the_automatics_scene_read_wins():
         f"a press that dropped the edge mid-tick is not undone: {fake.calls}"
 
 
+def t_a_director_press_during_the_automatics_switch_read_is_not_overruled():
+    auto, fake = make_auto(program="Splitscreen", states=["racing", "finished", "finished"])
+    auto.run_ticks(1)
+    real = fake.read_obs_state
+
+    def read(items, *a, **kw):
+        if items:                  # the read set_live_timing makes before it switches
+            auto.human_press()
+        return real(items, *a, **kw)
+    fake.read_obs_state = read
+    auto.run_ticks(2)
+    assert fake.calls_of("enable") == [] and fake.calls_of("scene") == [], \
+        f"a press between the automatic's check and its switch wins: {fake.calls}"
+    assert auto._race.logged == [], f"a superseded automatic logs nothing: {auto._race.logged}"
+
+
+def t_a_director_press_during_the_automatics_switch_skips_its_cut():
+    auto, fake = make_auto(program="Splitscreen", states=["racing", "finished", "finished"])
+    auto.run_ticks(1)
+    real = fake.set_scene_item_enabled
+
+    def enable(*a, **kw):
+        auto.human_press()
+        return real(*a, **kw)
+    fake.set_scene_item_enabled = enable
+    auto.run_ticks(2)
+    assert fake.calls_of("scene") == [] and fake.program == "Splitscreen", \
+        f"a press after the switch leaves the program to the Director: {fake.calls}"
+    assert auto.pending is None and not auto._cut_only, (auto.pending, auto._cut_only)
+
+
 def t_a_refused_switch_keeps_the_edge_for_the_next_tick():
     auto, fake = make_auto(program="Splitscreen", states=["racing", "finished", "finished"])
     real = fake.set_scene_item_enabled

@@ -5959,7 +5959,10 @@ def _solo_program_audio():
             (_OBS_WS_MODULE.SPLIT_DISCORD_INPUT, True))
 
 
-def set_live_timing(relay, obs_ws, on, expect=None, who="tailnet", race_svc=None):
+LIVE_TIMING_SUPERSEDED = "a press superseded the automatic"
+
+
+def set_live_timing(relay, obs_ws, on, expect=None, who="tailnet", race_svc=None, guard=None):
     """POST /obs/live-timing and GET /obs/live-timing/<on|off|toggle> (#1416): put the
     full-screen live timing table on air or hide it. On enables the item and, unless its
     scene already is the program, sets the stint state and cuts to Stint (solo: Program
@@ -5967,7 +5970,9 @@ def set_live_timing(relay, obs_ws, on, expect=None, who="tailnet", race_svc=None
     the table is on air (item enabled and its scene on program); with `expect`, the
     on-air state the caller shows, nothing changes once OBS reports another. Never
     touches a stream or the Race Control message. OBS unreachable -> 503, no item -> 409.
-    Any press but the automatic's own hands the automatic the Director's intent first."""
+    Any press but the automatic's own hands the automatic the Director's intent first.
+    A `guard` that reads False under _ITEM_SWITCH_LOCK changes nothing (409,
+    LIVE_TIMING_SUPERSEDED); read False before the cut, it leaves the program alone."""
     auto = getattr(relay, "live_timing_auto", None) if who != "auto" else None
     if auto is not None:
         auto.human_press()
@@ -5992,11 +5997,13 @@ def set_live_timing(relay, obs_ws, on, expect=None, who="tailnet", race_svc=None
                     "scene": program, "switched": False}, 200
         if on is None:
             on = not on_air
+        if guard is not None and not guard():
+            return {"ok": False, "error": LIVE_TIMING_SUPERSEDED}, 409
         ok, note = obs_ws.set_scene_item_enabled(scene, source, on)
     if not ok:
         return {"ok": False, "error": note or "obs refused the switch"}, 503
     notes, switched = [], False
-    if on and program != scene:
+    if on and program != scene and (guard is None or guard()):
         if solo:
             cut, cut_note = obs_ws.set_current_program_scene(scene)
             for name, muted in _solo_program_audio():
@@ -6043,33 +6050,56 @@ class LiveTimingAuto:
         self._skip_finish = False   # a press at the live finish consumes the delayed finish edge
         self._warned = None         # the pending edge whose failure was logged
         self._cut_only = False      # the table and the stint state are set, only the cut failed
+        # Guards the fields above against a press on an HTTP thread; the guard takes it
+        # inside _ITEM_SWITCH_LOCK, and it is never held across an OBS call.
+        self._lock = threading.Lock()
+        self._gen = 0               # bumped by every press
 
     def human_press(self):
         """A Director press drops a pending edge; while the live race already reads
         finished and the delayed one does not, it also consumes that finish edge."""
-        self.pending, self._cut_only = None, False
-        if self._race.race_state() == "finished" and self._edges.last != "finished":
-            self._skip_finish = True
+        live = self._race.race_state()
+        with self._lock:
+            self._gen += 1
+            self.pending, self._cut_only = None, False
+            if live == "finished" and self._edges.last != "finished":
+                self._skip_finish = True
+
+    def _still(self, edge, gen):
+        """Whether no press came since `gen` and `edge` is still pending."""
+        with self._lock:
+            return self._gen == gen and self.pending == edge
+
+    def _settle(self, edge, gen, **fields):
+        """Set fields (e.g. pending=None) only while no press came since `gen`."""
+        with self._lock:
+            if self._gen == gen and self.pending == edge:
+                for k, v in fields.items():
+                    setattr(self, k, v)
+                return True
+            return False
 
     def tick(self):
         snap = self._race.dashboard() or {}
         state = snap.get("state")
         if state in driver_race.GRID_STATES and not snap.get("grid"):
             state = None           # a counted race read fresh after a relay restart is no new race
-        edge = self._edges.observe(state)
-        if edge:
-            skip, self._skip_finish = edge == "finish" and self._skip_finish, False
-            if not skip:
-                self.pending, self._warned, self._cut_only = edge, None, False
-        if (self.pending == "finish" and state != "finished") or \
-                (self.pending == "start" and state not in driver_race.COUNTING):
-            self.pending = None
-        if self.pending == "finish":
-            self._finish()
-        elif self.pending == "start":
-            self._start()
+        with self._lock:
+            edge = self._edges.observe(state)
+            if edge:
+                skip, self._skip_finish = edge == "finish" and self._skip_finish, False
+                if not skip:
+                    self.pending, self._warned, self._cut_only = edge, None, False
+            if (self.pending == "finish" and state != "finished") or \
+                    (self.pending == "start" and state not in driver_race.COUNTING):
+                self.pending = None
+            pending, gen, cut_only = self.pending, self._gen, self._cut_only
+        if pending == "finish":
+            self._finish(gen, cut_only)
+        elif pending == "start":
+            self._start(gen)
 
-    def _finish(self):
+    def _finish(self, gen, cut_only):
         solo = bool(getattr(self._relay, "solo", False))
         obs_state, note = self._obs.read_obs_state([], [])
         if obs_state is None:
@@ -6077,16 +6107,16 @@ class LiveTimingAuto:
             return
         program = obs_state.get("scene")
         if not live_timing.finish_action(program, solo):
-            LOG.info("live timing: the race finished while %s is the program, the table stays off", program)
-            self.pending = None
+            if self._settle("finish", gen, pending=None):
+                LOG.info("live timing: the race finished while %s is the program, the table stays off", program)
             return
-        if self._cut_only:
-            self._cut(_OBS_WS_MODULE.graphic_scene(solo))
+        if cut_only:
+            self._cut(_OBS_WS_MODULE.graphic_scene(solo), gen)
         else:
-            self._set(True)
+            self._set(True, gen)
 
-    def _cut(self, scene):
-        if self.pending != "finish":
+    def _cut(self, scene, gen):
+        if not self._still("finish", gen):
             return                 # a Director press dropped it meanwhile
         ok, note = self._obs.set_current_program_scene(scene)
         if not ok:
@@ -6094,9 +6124,9 @@ class LiveTimingAuto:
             return
         LOG.warning("LIVE TIMING ON by auto (program %s)", scene)
         self._race.log("auto", "live_timing", on=True, switched=True)
-        self.pending, self._cut_only = None, False
+        self._settle("finish", gen, pending=None, _cut_only=False)
 
-    def _start(self):
+    def _start(self, gen):
         mod = _OBS_WS_MODULE
         scene = mod.graphic_scene(bool(getattr(self._relay, "solo", False)))
         obs_state, note = self._obs.read_obs_state([(scene, mod.LIVE_TIMING_SOURCE)], [])
@@ -6104,34 +6134,40 @@ class LiveTimingAuto:
             self._fail(note or "obs unreachable")
             return
         if not (obs_state.get("sources") or [{}])[0].get("enabled"):
-            self.pending = None
+            self._settle("start", gen, pending=None)
             return
-        self._set(False)
+        self._set(False, gen)
 
-    def _set(self, on):
+    def _set(self, on, gen):
         edge = "finish" if on else "start"
-        if self.pending != edge:
+        if not self._still(edge, gen):
             return                 # a Director press dropped it meanwhile
-        payload, status = set_live_timing(self._relay, self._obs, on, who="auto", race_svc=self._race)
+        payload, status = set_live_timing(self._relay, self._obs, on, who="auto", race_svc=self._race,
+                                          guard=functools.partial(self._still, edge, gen))
+        if payload.get("error") == LIVE_TIMING_SUPERSEDED:
+            return
         if status == 503:
             self._fail(payload.get("error") or "obs refused")
             return
         scene = _OBS_WS_MODULE.graphic_scene(bool(getattr(self._relay, "solo", False)))
         if status == 200 and on and payload.get("scene") != scene:
-            self._cut_only = True
-            self._fail(payload.get("note") or f"the cut to {scene} was refused")
+            if self._settle(edge, gen, _cut_only=True):
+                self._fail(payload.get("note") or f"the cut to {scene} was refused")
             return
         if status != 200:
             LOG.warning("live timing automatic %s refused: %s", "on" if on else "off", payload.get("error"))
-        self.pending = None
+        self._settle(edge, gen, pending=None)
 
     def _fail(self, note):
         """Keep the edge for the next tick; warn once per edge."""
-        if self._warned != self.pending:
-            self._warned = self.pending
-            LOG.warning("live timing automatic %s: %s, retrying while the race reads %s",
-                        "on" if self.pending == "finish" else "off", note,
-                        "finished" if self.pending == "finish" else "counting")
+        with self._lock:
+            pending = self.pending
+            if pending is None or self._warned == pending:
+                return
+            self._warned = pending
+        LOG.warning("live timing automatic %s: %s, retrying while the race reads %s",
+                    "on" if pending == "finish" else "off", note,
+                    "finished" if pending == "finish" else "counting")
 
 
 def live_timing_auto_loop(relay, auto, stop_evt, every=LIVE_TIMING_POLL_S):
