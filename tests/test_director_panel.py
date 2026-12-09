@@ -156,7 +156,7 @@ def t_pov_editor_shared_across_modes():
     # never nested inside the race-only or qualifying-only region.
     h = _html()
     assert h.index('id="povUrl"') > h.index('id="schedBody"')   # after race region content
-    assert h.index('id="povUrl"') > h.index('id="qualRow"')     # after qualifying region content
+    assert h.index('id="povUrl"') > h.index('id="qualBody"')    # after qualifying region content
 
 
 def t_old_mode_buttons_removed():
@@ -657,8 +657,8 @@ OLD_IDS = (
     "partModalConfirm", "partModalInput", "partModalPhrase", "partModalTitle", "partStatus",
     "pgmAudio", "pgmAudioBar", "pgmAudioBtn", "pgmAudioVol", "pgmBus", "povActionsBus",
     "povName", "povSave", "povUrl", "previewSec", "pvBody", "pvProgram", "pvProgramFrame",
-    "pvProgramLabel", "pvToggle", "qualClear", "qualInfo", "qualLive", "qualNm", "qualRow",
-    "qualSave", "qualSched", "qualSt", "qualUrl", "raceSched", "rebuildRearm", "schedAdd",
+    "pvProgramLabel", "pvToggle", "qualAdd", "qualBody", "qualInfo",
+    "qualSched", "raceSched", "rebuildRearm", "schedAdd",
     "schedBody", "scnBus", "scnVisBus", "setupInfo", "setupRow", "stA", "stAir", "stB",
     "stBehind", "stCar", "stHealth", "stPov", "stTimer", "subInfo", "subReason", "subSave",
     "subSec", "subsBody", "subsBox", "subsCount", "subsEmpty", "teamRow", "timerBus",
@@ -1514,6 +1514,87 @@ def t_save_clears_a_stale_syncing_state():
     # the next poll turns a rejected correction into SAVED (review of #async-saves).
     html = _html()
     assert html.count('btn.classList.remove("ok", "syncing")') == 3
+
+
+def t_the_qualifying_editor_is_a_table_of_every_row():
+    h = _html()
+    region = _block(h, 'id="qualSched"', "<!-- POV")
+    assert 'id="qualBody"' in region and 'id="qualAdd"' in region, "one tr per Qualifying-tab row plus ADD ROW"
+    assert 'id="qualRow"' not in h, "the single-row editor is gone"
+    row = _func_src(h, "qualRow")
+    assert 'tr.dataset.sheetRow = sheetRow' in row and 'data-sheet-row=' in row, \
+        "rows are keyed by their physical sheet row, never by position"
+    assert 'class="plan qcls"' in row and 'class="plan qent"' in row, "Class and Entrants show read-only"
+    assert "<input" not in row.split('class="plan qcls"')[1].split('class="act"')[0], "plan cells are not editable"
+    assert "edit them in the" in region and "Sheet" in region, "the hint says where the plan is edited"
+    save = _func_src(h, "qualSave")
+    assert '"/qualifying/set"' in save and "Number(tr.dataset.sheetRow)" in save, save
+
+
+def t_the_qualifying_poll_shows_class_entrants_and_the_plan_error():
+    out = _run_js(_qual_dom_js() + """
+qualPoll().then(() => {
+  const rows = [...document.querySelectorAll("#qualBody tr")];
+  console.log(JSON.stringify(rows.map(tr => [String(tr.dataset.sheetRow), tr.querySelector(".qn").textContent,
+    tr.querySelector(".qcls").textContent, tr.querySelector(".qent").textContent,
+    (tr.querySelector(".planerr") || {}).textContent || "", tr.querySelector(".u").value])));
+});
+""")
+    if out is None:
+        return
+    got = json.loads(out)
+    assert got == [["2", "Q1", "GT3", "A", "", "u1"],
+                   ["4", "Q2", "", "top 7 of Q9", "an advance rule names only earlier segments: Q9", "u2"]], \
+        f"each Qualifying-tab row shows its number, Class, Entrants and plan error: {got}"
+
+
+def _qual_dom_js():
+    """qualRow, qualName, qualSave and qualPoll over a minimal DOM and one /qualifying/data answer."""
+    h = _html()
+    funcs = "".join(("async " if n in ("qualSave", "qualPoll") else "") + _func_src(h, n) + "\n}\n"
+                    for n in ("qualRow", "qualName", "qualSave", "qualPoll"))
+    funcs = funcs.replace("function qualName(tr){ return tr.querySelector(\".qn\").textContent || \"row \" + tr.dataset.sheetRow; }\n}\n",
+                          "function qualName(tr){ return tr.querySelector(\".qn\").textContent || \"row \" + tr.dataset.sheetRow; }\n")
+    return """
+class El {
+  constructor(tag){ this.tag = tag; this.children = []; this.dataset = {}; this.textContent = ""; this.value = "";
+    this.classList = {add(){}, remove(){}, toggle(){}, contains(){ return false; }}; this.hidden = false; this.parent = null; }
+  set innerHTML(html){
+    this.children = [];
+    for (const m of html.matchAll(/<(td|span|select|input|button)[^>]*class="([^"]*)"/g)){
+      const c = new El(m[1]); c.className = m[2]; c.parent = this; this.children.push(c);
+    }
+  }
+  appendChild(c){ c.parent = this; this.children.push(c); return c; }
+  remove(){ const p = this.parent; if (p) p.children = p.children.filter(x => x !== this); }
+  addEventListener(){}
+  all(){ return this.children.flatMap(c => [c, ...c.all()]); }
+  querySelector(sel){ return this.querySelectorAll(sel)[0] || null; }
+  querySelectorAll(sel){
+    if (sel === "input,select" || sel === "input,select,button")
+      return this.all().filter(c => sel.split(",").includes(c.tag));
+    const cls = sel.slice(1);
+    return this.all().filter(c => (c.className || "").split(" ").includes(cls));
+  }
+  contains(){ return false; }
+}
+const body = new El("tbody"), add = new El("button"), info = new El("div"), sw = new El("button"), box = {open: true};
+const document = {
+  body: {classList: {contains: () => false}}, activeElement: null,
+  createElement: t => new El(t),
+  querySelector(sel){ const m = sel.match(/data-sheet-row="(\\d+)"/); return m ? body.children.find(t => t.dataset.sheetRow == m[1]) || null : null; },
+  querySelectorAll(sel){ return sel === "#qualBody tr" ? [...body.children] : []; },
+};
+const $ = s => ({"#qualBody": body, "#qualAdd": add, "#qualInfo": info, "#modeSwitch": sw, "#urlsBox": box})[s];
+let qualAvailable = false;
+const schedOptions = {streamer: [], stint: []}, SAVE_GUARD_MS = 2500;
+const fillSchedSelect = () => {}, applySync = () => {}, log = () => {}, toast = () => {}, syncNow = () => {};
+const rowBusy = tr => !!tr.dataset.dirty;
+const fetch = async () => ({json: async () => ({available: true, rows: [
+  {sheetRow: 2, url: "u1", name: "", stint: "Q1", class: "GT3", entrants: "A", error: null},
+  {sheetRow: 4, url: "u2", name: "", stint: "SP", class: "", entrants: "top 7 of Q9",
+   error: "an advance rule names only earlier segments: Q9"}], sync_rows: {}})});
+""" + funcs
 
 
 def t_sync_state_reads_sync_rows_and_skips_race_rows_in_qualifying():
