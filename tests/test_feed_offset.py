@@ -163,6 +163,66 @@ def t_a_twitch_resolve_without_a_url_waits_before_the_next():
     assert src() == TWITCH and len(runs) == 2
 
 
+def t_a_new_serve_between_two_polls_starts_a_fresh_window():
+    f = _feed()
+    f.offset_source = lambda: YOUTUBE
+    f.poll_offset(T0 + 25.0)
+    f.offset_source = lambda: YOUTUBE     # a quick re-serve, no poll saw the gap
+    assert list(f.offset_lags) == [], f"the old stint's lags leave with its source: {list(f.offset_lags)}"
+    f.poll_offset(T0 + 17.0)
+    assert list(f.offset_lags) == [2.0], f"only the new serve's lag counts: {list(f.offset_lags)}"
+
+
+def t_a_twitch_url_that_never_reads_waits_before_the_next_resolve():
+    now, runs = [100.0], []
+    def resolve(cmd):
+        runs.append(cmd)
+        return "https://usher/p.m3u8\n"
+    def get(url):
+        raise OSError("403")
+    src = m.twitch_offset_source("https://www.twitch.tv/x", None, "full", resolve=resolve,
+                                 get=get, clock=lambda: now[0])
+    for _ in range(12):                  # one minute of 5 s polls
+        try:
+            src()
+        except OSError:
+            pass  # poll_offset skips a failed read
+        now[0] += 5.0
+    assert len(runs) <= 2, f"a playlist that never reads starts streamlink at most once a minute: {len(runs)}"
+
+
+def _redirect_to(location):
+    import http.server, threading
+    class H(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            self.send_response(302)
+            self.send_header("Location", location)
+            self.end_headers()
+        def log_message(self, *a):
+            pass
+    srv = http.server.HTTPServer(("127.0.0.1", 0), H)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    return srv
+
+
+def t_a_playlist_read_never_follows_a_redirect_to_http():
+    import urllib.error
+    target = _redirect_to("http://127.0.0.1:9/sq.m3u8")
+    url = f"http://127.0.0.1:{target.server_port}/p.m3u8"
+    try:
+        for read in (m._read_playlist, m._get_manifest):
+            try:
+                read(url)
+                raise AssertionError(f"{read.__name__} followed a redirect to http")
+            except urllib.error.URLError as e:
+                assert "non-https redirect" in str(e), f"{read.__name__} must refuse the http hop: {e}"
+    finally:
+        target.shutdown()
+    req = m.Request("https://h/p.m3u8")
+    nxt = m._HttpsOnlyRedirect().redirect_request(req, None, 302, "Found", {}, "https://h2/p.m3u8")
+    assert nxt is not None and nxt.full_url == "https://h2/p.m3u8", "an https redirect is still followed"
+
+
 def t_the_status_reports_the_feed_offset_of_a_serving_feed():
     f = _feed()
     f.phase = "serving"

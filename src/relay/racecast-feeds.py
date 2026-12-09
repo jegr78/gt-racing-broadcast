@@ -70,6 +70,7 @@ import argparse, base64, collections, csv, datetime, functools, hashlib, hmac, h
 from http.server import BaseHTTPRequestHandler
 from urllib.parse import urlparse, quote, unquote, parse_qs, parse_qsl, urlencode, urljoin
 from urllib.request import Request, urlopen
+import urllib.error, urllib.request
 
 # OBS reflection (best effort). obs_ws lives in src/scripts (repo) or the
 # bundled tree (frozen). A missing client just disables reflection; it must
@@ -2898,8 +2899,11 @@ def _mask_webhook(text, url):
     return text
 
 
+WEBHOOK_SUPERSEDED = "superseded by a newer value"
+
+
 def push_webhook_retrying(url, payload, expected_action=None, *,
-                          post=None, sleep=None, rand=None, now=None,
+                          post=None, sleep=None, rand=None, now=None, superseded=None,
                           attempts=WEBHOOK_RETRY_ATTEMPTS,
                           base_delay=WEBHOOK_RETRY_BASE_S,
                           budget_s=WEBHOOK_RETRY_BUDGET_S,
@@ -2913,7 +2917,8 @@ def push_webhook_retrying(url, payload, expected_action=None, *,
     m.post_webhook monkeypatch seam keeps working; injectable for deterministic
     tests. Every failed attempt and the final failure are logged as WARNING, a
     success that needed a retry or took WEBHOOK_SLOW_S as INFO (#767); the URL and
-    its key never reach the log or *err*."""
+    its key never reach the log or *err*. A `superseded` callable that turns True
+    stops before the next attempt with WEBHOOK_SUPERSEDED."""
     post = post or post_webhook
     sleep = sleep or time.sleep
     rand = rand or random.random
@@ -2927,6 +2932,9 @@ def push_webhook_retrying(url, payload, expected_action=None, *,
     for i in range(max(1, attempts)):
         if i > 0 and (now() - start) >= budget_s:
             break
+        if superseded is not None and superseded():
+            LOG.info("sheet push %s dropped after %d attempt(s): a newer value is queued", label, tried)
+            return False, WEBHOOK_SUPERSEDED, body
         tried = i + 1
         t0 = now()
         try:
@@ -2947,6 +2955,8 @@ def push_webhook_retrying(url, payload, expected_action=None, *,
                     label, tried, attempts, now() - t0, err)
         if webhook_error_permanent(err) or i + 1 >= attempts:
             break                            # permanent config error -> no retry
+        if superseded is not None and superseded():
+            continue                         # dropped at the loop's top, without the backoff
         delay = base_delay * (2 ** i) + rand() * base_delay
         if (now() - start) + delay >= budget_s:
             break
@@ -4589,18 +4599,31 @@ def latency_status_fields(target_s):
     return {"target_duration_s": target_s, "ultra_low_latency": is_ultra_low_latency(target_s)}
 
 
-def _get_manifest(url, cookies=None):
-    """GET a manifest the way streamlink does: the browser User-Agent and the cookie
-    jar. Without them YouTube answers 403 (measured 2026-10-18)."""
+class _HttpsOnlyRedirect(urllib.request.HTTPRedirectHandler):
+    """Follows a redirect only to https, so the cookie jar never goes out in clear text."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        if urlparse(newurl).scheme != "https":
+            raise urllib.error.URLError(f"refusing a non-https redirect ({code})")
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+def _hls_opener(cookies=None):
+    """The opener for a manifest or playlist read: the cookie jar, https-only redirects."""
     import http.cookiejar
-    import urllib.request
-    handlers = []
+    handlers = [_HttpsOnlyRedirect()]
     if cookies:
         jar = http.cookiejar.MozillaCookieJar(cookies)
         jar.load(ignore_discard=True, ignore_expires=True)
         handlers.append(urllib.request.HTTPCookieProcessor(jar))
+    return urllib.request.build_opener(*handlers)
+
+
+def _get_manifest(url, cookies=None):
+    """GET a manifest the way streamlink does: the browser User-Agent and the cookie
+    jar. Without them YouTube answers 403 (measured 2026-10-18)."""
     req = Request(url, headers={"User-Agent": STREAMLINK_YT_UA})
-    with urllib.request.build_opener(*handlers).open(req, timeout=10) as r:   # noqa: S310  https HLS only
+    with _hls_opener(cookies).open(req, timeout=10) as r:   # noqa: S310  https HLS only
         return r.read(65536).decode("utf-8", errors="replace")
 
 
@@ -4694,15 +4717,8 @@ def complete_playlist(raw, cap):
 
 def _read_playlist(url, cookies=None):
     """GET a media playlist like _get_manifest, read up to OFFSET_PLAYLIST_CAP."""
-    import http.cookiejar
-    import urllib.request
-    handlers = []
-    if cookies:
-        jar = http.cookiejar.MozillaCookieJar(cookies)
-        jar.load(ignore_discard=True, ignore_expires=True)
-        handlers.append(urllib.request.HTTPCookieProcessor(jar))
     req = Request(url, headers={"User-Agent": STREAMLINK_YT_UA})
-    with urllib.request.build_opener(*handlers).open(req, timeout=10) as r:   # noqa: S310  https HLS only
+    with _hls_opener(cookies).open(req, timeout=10) as r:   # noqa: S310  https HLS only
         return complete_playlist(r.read(OFFSET_PLAYLIST_CAP), OFFSET_PLAYLIST_CAP)
 
 
@@ -4738,12 +4754,13 @@ TWITCH_RESOLVE_RETRY_S = 60.0
 def twitch_offset_source(url, twitch_token, tier, resolve=None, get=None, clock=time.monotonic):
     """A callable returning the Twitch media playlist text. The playlist URL is resolved
     through streamlink and again after a failed read, since its token expires; a resolve
-    that found no URL waits TWITCH_RESOLVE_RETRY_S before the next one."""
+    that found no URL, or whose URL failed before any read, waits TWITCH_RESOLVE_RETRY_S
+    before the next one."""
     get = get or _read_playlist
     resolve = resolve or (lambda cmd: subprocess.run(
         cmd, capture_output=True, text=True, encoding="utf-8", errors="replace",
         timeout=30, env=external_tool_env(), **_no_window_kwargs()).stdout)
-    resolved, retry_at = [], [0.0]
+    resolved, retry_at, read_ok = [], [0.0], [False]
     def read():
         if not resolved:
             if clock() < retry_at[0]:
@@ -4753,11 +4770,16 @@ def twitch_offset_source(url, twitch_token, tier, resolve=None, get=None, clock=
                 retry_at[0] = clock() + TWITCH_RESOLVE_RETRY_S
                 return None
             resolved.append(out[-1].strip())
+            read_ok[0] = False
         try:
-            return get(resolved[0])
+            body = get(resolved[0])
         except Exception:
             resolved.clear()
+            if not read_ok[0]:
+                retry_at[0] = clock() + TWITCH_RESOLVE_RETRY_S
             raise
+        read_ok[0] = True
+        return body
     return read
 
 
@@ -5846,6 +5868,7 @@ def apply_split_audio(relay, obs_ws):
 
 
 _ITEM_SWITCH_LOCK = threading.Lock()   # one read-then-switch of a scene item or a mute at a time
+_RACECONTROL_LOCK = threading.Lock()   # one read-then-write of the HUD's Race Control message at a time
 
 
 def switch_scene_item(obs_ws, scene, source, on=None, expect=None):
@@ -5936,7 +5959,10 @@ def _solo_program_audio():
             (_OBS_WS_MODULE.SPLIT_DISCORD_INPUT, True))
 
 
-def set_live_timing(relay, obs_ws, on, expect=None, who="tailnet", race_svc=None):
+LIVE_TIMING_SUPERSEDED = "a press superseded the automatic"
+
+
+def set_live_timing(relay, obs_ws, on, expect=None, who="tailnet", race_svc=None, guard=None):
     """POST /obs/live-timing and GET /obs/live-timing/<on|off|toggle> (#1416): put the
     full-screen live timing table on air or hide it. On enables the item and, unless its
     scene already is the program, sets the stint state and cuts to Stint (solo: Program
@@ -5944,7 +5970,9 @@ def set_live_timing(relay, obs_ws, on, expect=None, who="tailnet", race_svc=None
     the table is on air (item enabled and its scene on program); with `expect`, the
     on-air state the caller shows, nothing changes once OBS reports another. Never
     touches a stream or the Race Control message. OBS unreachable -> 503, no item -> 409.
-    Any press but the automatic's own hands the automatic the Director's intent first."""
+    Any press but the automatic's own hands the automatic the Director's intent first.
+    A `guard` that reads False under _ITEM_SWITCH_LOCK changes nothing (409,
+    LIVE_TIMING_SUPERSEDED); read False before the cut, it leaves the program alone."""
     auto = getattr(relay, "live_timing_auto", None) if who != "auto" else None
     if auto is not None:
         auto.human_press()
@@ -5969,11 +5997,13 @@ def set_live_timing(relay, obs_ws, on, expect=None, who="tailnet", race_svc=None
                     "scene": program, "switched": False}, 200
         if on is None:
             on = not on_air
+        if guard is not None and not guard():
+            return {"ok": False, "error": LIVE_TIMING_SUPERSEDED}, 409
         ok, note = obs_ws.set_scene_item_enabled(scene, source, on)
     if not ok:
         return {"ok": False, "error": note or "obs refused the switch"}, 503
     notes, switched = [], False
-    if on and program != scene:
+    if on and program != scene and (guard is None or guard()):
         if solo:
             cut, cut_note = obs_ws.set_current_program_scene(scene)
             for name, muted in _solo_program_audio():
@@ -6020,33 +6050,56 @@ class LiveTimingAuto:
         self._skip_finish = False   # a press at the live finish consumes the delayed finish edge
         self._warned = None         # the pending edge whose failure was logged
         self._cut_only = False      # the table and the stint state are set, only the cut failed
+        # Guards the fields above against a press on an HTTP thread; the guard takes it
+        # inside _ITEM_SWITCH_LOCK, and it is never held across an OBS call.
+        self._lock = threading.Lock()
+        self._gen = 0               # bumped by every press
 
     def human_press(self):
         """A Director press drops a pending edge; while the live race already reads
         finished and the delayed one does not, it also consumes that finish edge."""
-        self.pending, self._cut_only = None, False
-        if self._race.race_state() == "finished" and self._edges.last != "finished":
-            self._skip_finish = True
+        live = self._race.race_state()
+        with self._lock:
+            self._gen += 1
+            self.pending, self._cut_only = None, False
+            if live == "finished" and self._edges.last != "finished":
+                self._skip_finish = True
+
+    def _still(self, edge, gen):
+        """Whether no press came since `gen` and `edge` is still pending."""
+        with self._lock:
+            return self._gen == gen and self.pending == edge
+
+    def _settle(self, edge, gen, **fields):
+        """Set fields (e.g. pending=None) only while no press came since `gen`."""
+        with self._lock:
+            if self._gen == gen and self.pending == edge:
+                for k, v in fields.items():
+                    setattr(self, k, v)
+                return True
+            return False
 
     def tick(self):
         snap = self._race.dashboard() or {}
         state = snap.get("state")
         if state in driver_race.GRID_STATES and not snap.get("grid"):
             state = None           # a counted race read fresh after a relay restart is no new race
-        edge = self._edges.observe(state)
-        if edge:
-            skip, self._skip_finish = edge == "finish" and self._skip_finish, False
-            if not skip:
-                self.pending, self._warned, self._cut_only = edge, None, False
-        if (self.pending == "finish" and state != "finished") or \
-                (self.pending == "start" and state not in driver_race.COUNTING):
-            self.pending = None
-        if self.pending == "finish":
-            self._finish()
-        elif self.pending == "start":
-            self._start()
+        with self._lock:
+            edge = self._edges.observe(state)
+            if edge:
+                skip, self._skip_finish = edge == "finish" and self._skip_finish, False
+                if not skip:
+                    self.pending, self._warned, self._cut_only = edge, None, False
+            if (self.pending == "finish" and state != "finished") or \
+                    (self.pending == "start" and state not in driver_race.COUNTING):
+                self.pending = None
+            pending, gen, cut_only = self.pending, self._gen, self._cut_only
+        if pending == "finish":
+            self._finish(gen, cut_only)
+        elif pending == "start":
+            self._start(gen)
 
-    def _finish(self):
+    def _finish(self, gen, cut_only):
         solo = bool(getattr(self._relay, "solo", False))
         obs_state, note = self._obs.read_obs_state([], [])
         if obs_state is None:
@@ -6054,16 +6107,16 @@ class LiveTimingAuto:
             return
         program = obs_state.get("scene")
         if not live_timing.finish_action(program, solo):
-            LOG.info("live timing: the race finished while %s is the program, the table stays off", program)
-            self.pending = None
+            if self._settle("finish", gen, pending=None):
+                LOG.info("live timing: the race finished while %s is the program, the table stays off", program)
             return
-        if self._cut_only:
-            self._cut(_OBS_WS_MODULE.graphic_scene(solo))
+        if cut_only:
+            self._cut(_OBS_WS_MODULE.graphic_scene(solo), gen)
         else:
-            self._set(True)
+            self._set(True, gen)
 
-    def _cut(self, scene):
-        if self.pending != "finish":
+    def _cut(self, scene, gen):
+        if not self._still("finish", gen):
             return                 # a Director press dropped it meanwhile
         ok, note = self._obs.set_current_program_scene(scene)
         if not ok:
@@ -6071,9 +6124,9 @@ class LiveTimingAuto:
             return
         LOG.warning("LIVE TIMING ON by auto (program %s)", scene)
         self._race.log("auto", "live_timing", on=True, switched=True)
-        self.pending, self._cut_only = None, False
+        self._settle("finish", gen, pending=None, _cut_only=False)
 
-    def _start(self):
+    def _start(self, gen):
         mod = _OBS_WS_MODULE
         scene = mod.graphic_scene(bool(getattr(self._relay, "solo", False)))
         obs_state, note = self._obs.read_obs_state([(scene, mod.LIVE_TIMING_SOURCE)], [])
@@ -6081,34 +6134,40 @@ class LiveTimingAuto:
             self._fail(note or "obs unreachable")
             return
         if not (obs_state.get("sources") or [{}])[0].get("enabled"):
-            self.pending = None
+            self._settle("start", gen, pending=None)
             return
-        self._set(False)
+        self._set(False, gen)
 
-    def _set(self, on):
+    def _set(self, on, gen):
         edge = "finish" if on else "start"
-        if self.pending != edge:
+        if not self._still(edge, gen):
             return                 # a Director press dropped it meanwhile
-        payload, status = set_live_timing(self._relay, self._obs, on, who="auto", race_svc=self._race)
+        payload, status = set_live_timing(self._relay, self._obs, on, who="auto", race_svc=self._race,
+                                          guard=functools.partial(self._still, edge, gen))
+        if payload.get("error") == LIVE_TIMING_SUPERSEDED:
+            return
         if status == 503:
             self._fail(payload.get("error") or "obs refused")
             return
         scene = _OBS_WS_MODULE.graphic_scene(bool(getattr(self._relay, "solo", False)))
         if status == 200 and on and payload.get("scene") != scene:
-            self._cut_only = True
-            self._fail(payload.get("note") or f"the cut to {scene} was refused")
+            if self._settle(edge, gen, _cut_only=True):
+                self._fail(payload.get("note") or f"the cut to {scene} was refused")
             return
         if status != 200:
             LOG.warning("live timing automatic %s refused: %s", "on" if on else "off", payload.get("error"))
-        self.pending = None
+        self._settle(edge, gen, pending=None)
 
     def _fail(self, note):
         """Keep the edge for the next tick; warn once per edge."""
-        if self._warned != self.pending:
-            self._warned = self.pending
-            LOG.warning("live timing automatic %s: %s, retrying while the race reads %s",
-                        "on" if self.pending == "finish" else "off", note,
-                        "finished" if self.pending == "finish" else "counting")
+        with self._lock:
+            pending = self.pending
+            if pending is None or self._warned == pending:
+                return
+            self._warned = pending
+        LOG.warning("live timing automatic %s: %s, retrying while the race reads %s",
+                    "on" if pending == "finish" else "off", note,
+                    "finished" if pending == "finish" else "counting")
 
 
 def live_timing_auto_loop(relay, auto, stop_evt, every=LIVE_TIMING_POLL_S):
@@ -8909,6 +8968,10 @@ class SetupControl(PushHealth):
         # saved at once competed at the script and slowed each other into a
         # timeout (#780). Background HUD/team pushes do not take this lock.
         self._sync_lock = threading.Lock()
+        # Setup fields: one pusher per header sends only its newest value, so an older
+        # value's retry never lands after a newer one. Never held across a push.
+        self._field_lock = threading.Lock()
+        self._field_seq, self._field_next, self._field_busy = {}, {}, set()
         # Schedule/Qualifying/POV saves answer at once and are pushed by one
         # background worker, in order (spec 2026-10-06-async-panel-sheet-saves).
         self.saves = pending_saves.PendingSaves()
@@ -8929,6 +8992,8 @@ class SetupControl(PushHealth):
     def _push(self, payload, expected_action, **retry):
         ok, err, _body = push_webhook_retrying(self.push_url, payload, expected_action,
                                                **retry)
+        if err == WEBHOOK_SUPERSEDED:
+            return ok, err
         # diagnostics: single ref assignments, no lock needed
         if ok:
             self.push_status, self.last_error = "ok", None
@@ -9096,14 +9161,33 @@ class SetupControl(PushHealth):
         if value and value not in self.hud.vocab().get(key, []):
             return {"error": f"not in the Configuration vocabulary: {value!r} "
                              "(add it to the Configuration tab first)"}
-        self.hud.set_override(hud_key, value, now)
-        threading.Thread(target=self._push_setup, args=(header, value),
-                         daemon=True).start()
+        with self._field_lock:
+            self._field_seq[header] = self._field_seq.get(header, 0) + 1
+            self._field_next[header] = value
+            self.hud.set_override(hud_key, value, now)
+            start = header not in self._field_busy
+            self._field_busy.add(header)
+        if start:
+            threading.Thread(target=self._drain_field, args=(header,), daemon=True).start()
         return {"ok": True, "field": key, "value": value, "pending": True}
 
-    def _push_setup(self, header, value):
+    def _drain_field(self, header):
+        """Push the header's newest value until no newer one is queued."""
+        while True:
+            with self._field_lock:
+                if header not in self._field_next:
+                    self._field_busy.discard(header)
+                    return
+                value, seq = self._field_next.pop(header), self._field_seq[header]
+            self._push_setup(header, value, superseded=functools.partial(self._field_superseded, header, seq))
+
+    def _field_superseded(self, header, seq):
+        with self._field_lock:
+            return self._field_seq.get(header) != seq
+
+    def _push_setup(self, header, value, superseded=None):
         ok, _err = self._push({"action": "setup", "fields": {header: value}},
-                              "setup")
+                              "setup", superseded=superseded)
         if ok:
             self.hud.refresh()   # confirm now, not at the next poll tick
 
@@ -9532,9 +9616,10 @@ class Feed:
         self.on_step_down = None          # relay-set callback(feed, stint, from_tier, to_tier)
         self.quality = None               # last streamlink-selected quality (e.g. "720p")
         self.target_duration_s = None     # HLS #EXT-X-TARGETDURATION of the current serve (spec 2026-10-17)
+        self._offset_lock = threading.Lock()
+        self.offset_lags = collections.deque(maxlen=FEED_OFFSET_SAMPLES)
         self.offset_source = None         # #1456: callable -> the serve's media playlist text
         self.offset_platform = None
-        self.offset_lags = collections.deque(maxlen=FEED_OFFSET_SAMPLES)
         self.ring = None              # set by the relay when fan-out is enabled (#358); None → direct-serve
         self.fanout_server = None     # its FeedFanoutServer (fan-out on); the freeze detector reads its snap count (#488)
         self.cover_tap = None         # FeedCoverTap writing this feed's cover still (spec 2026-10-17)
@@ -9550,19 +9635,32 @@ class Feed:
         self.source_state = None      # #495: "not_live_yet"/"ended"/None (why the feed isn't serving)
         self.offline_since = None     # #495: epoch the source first became classified-offline (else None)
 
+    @property
+    def offset_source(self):
+        return self._offset_source
+
+    @offset_source.setter
+    def offset_source(self, src):
+        """Each serve's source starts a fresh lag window."""
+        with self._offset_lock:
+            self._offset_source = src
+            self.offset_lags.clear()
+
     def poll_offset(self, now=None):
-        """Read the serve's playlist once and keep how far its edge lags `now` (#1456).
-        Without a source the window empties, so a new serve starts fresh."""
+        """Read the serve's playlist once and keep how far its edge lags `now` (#1456);
+        a read that outlasts its source adds nothing."""
         src = self.offset_source
         if src is None:
-            self.offset_lags.clear()
             return
         try:
             edge = playlist_edge_time(src())
         except Exception:       # noqa: BLE001  the estimate is a bonus; a read never fails the feed
             return
-        if edge is not None and self.offset_source is src:
-            self.offset_lags.append(max(0.0, (time.time() if now is None else now) - edge))
+        if edge is None:
+            return
+        with self._offset_lock:
+            if self._offset_source is src:
+                self.offset_lags.append(max(0.0, (time.time() if now is None else now) - edge))
 
     def _offset_loop(self):
         while not self.stop:
@@ -9997,6 +10095,7 @@ class Feed:
                                            f"retry ({LOCAL_DEVICE_BUSY})")
                         while not self.stop and not self.advance.is_set():
                             self.advance.wait(1.0)
+                        self.advance.clear()
                         continue
                     time.sleep(dead_serve_backoff(self.dead_serves))
                     continue
@@ -10157,7 +10256,8 @@ class Feed:
                     # the 1 s timeout bounds the stop-check latency.
                     while not self.stop and not self.advance.is_set():
                         self.advance.wait(1.0)
-                    continue                       # top of loop re-evaluates; advance/stop handled there
+                    self.advance.clear()           # else the next serve exits at once on the stale wake
+                    continue
                 time.sleep(dead_serve_backoff(self.dead_serves))
                 continue
             time.sleep(RETRY_SLEEP)                 # served_ok serve that simply ended normally
@@ -13286,7 +13386,7 @@ def make_handler(relay, panel_path=None, hud_source=None, hud_path=None, assets_
     _drive_authfail_rl = console_auth.RateLimiter(limit=120, window_s=60)
     _timing_authfail_rl = console_auth.RateLimiter(limit=120, window_s=60)   # public scans spare the drivers
     _drive_register_rl = console_auth.RateLimiter(limit=DRIVE_REGISTER_PER_MIN, window_s=60)
-    _red_flag_lock, _red_flag_last = threading.Lock(), {}   # Race Control's RED FLAG (#1114)
+    _red_flag_lock, _red_flag_last = _RACECONTROL_LOCK, {}   # Race Control's RED FLAG (#1114)
     _hud_msg_last = {}                                      # the desks' HUD message (#1384)
 
     def hud_message_error(text):
@@ -16070,11 +16170,12 @@ def make_handler(relay, panel_path=None, hud_source=None, hud_path=None, assets_
                 segment = body.get("segment") or None
                 if body.get("entry") not in entries:
                     return self._send({"error": "pick an entry from the list"}, 400)
-                segments = driver_segments() if (driver_segments and not relay.solo) else []
-                if segments and segment not in segments:
+                listed = driver_mode_segments or driver_segments
+                offered = listed() if (listed and not relay.solo) else []
+                if not offered:
+                    segment = None   # the page offered no label: register by entry only
+                elif segment not in offered:
                     return self._send({"error": "pick your stint or segment from the list"}, 400)
-                if not segments:
-                    segment = None   # a league without stint labels registers by entry only
                 if hub.entry_full(body["entry"]):
                     return self._send({"error": "this entry already has its live senders: "
                                        "ask the producer or try again once one stops"}, 409)
@@ -17147,27 +17248,40 @@ class HudMessageAuto:
     the race starts counting, Final Lap becomes Chequered Flag when the leader takes the
     flag. Any other message is left alone; each change is audited as the race's."""
 
-    def __init__(self, setup_ctl, hud, race_svc):
-        self._ctl, self._hud, self._race = setup_ctl, hud, race_svc
+    def __init__(self, setup_ctl, hud, race_svc, lock=_RACECONTROL_LOCK):
+        self._ctl, self._hud, self._race, self._lock = setup_ctl, hud, race_svc, lock
         self._prev = None
 
     def observe(self):
         state, prev = self._race.race_state(), self._prev
         if state == prev or state is None:
             return
-        msg = self._hud.data().get("raceControl") or ""
+        done = True
+        msg = self._hud.data().get("raceControl") or ""     # the lock only when a change is due
         if state in driver_race.COUNTING and prev not in driver_race.COUNTING and msg == FORMATION_MESSAGE:
-            self._set("")
+            done = self._replace(FORMATION_MESSAGE, "")
         elif state in ("finishing", "finished") and prev not in ("finishing", "finished") \
                 and msg == FINAL_LAP_MESSAGE and CHEQUERED_MESSAGE in self._hud.vocab().get("racecontrol", []):
-            self._set(CHEQUERED_MESSAGE)
-        self._prev = state     # after the change: a failed one runs again on the next tick
+            done = self._replace(FINAL_LAP_MESSAGE, CHEQUERED_MESSAGE)
+        if done:
+            self._prev = state     # a failed change runs again on the next tick
 
-    def _set(self, text):
+    def _replace(self, expect, text):
+        """Write `text` while `expect` is on air, under the desks' lock; False when the
+        write failed or a desk holds the lock, so the next tick tries again."""
         if not getattr(self._ctl, "push_url", None):
-            return             # no webhook, no change: nothing to log
-        self._race.log("race", "hud_message", text=text)
-        self._ctl.set_field("racecontrol", text)
+            return True            # no webhook, no change: nothing to log
+        if not self._lock.acquire(blocking=False):
+            return False           # never wait behind a red flag press's OBS calls
+        try:
+            if (self._hud.data().get("raceControl") or "") != expect:
+                return True
+            if self._ctl.set_field("racecontrol", text).get("error"):
+                return False
+            self._race.log("race", "hud_message", text=text)
+        finally:
+            self._lock.release()
+        return True
 
 
 def dashboard_ticks(relay, race_svc, stop_evt, every, league=None, live=None, timer_autostart=None,

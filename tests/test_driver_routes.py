@@ -359,6 +359,31 @@ def t_the_invite_data_lists_the_segments_of_the_event_mode_only():
         srv.shutdown()
 
 
+def t_a_mode_without_labels_registers_by_entry_although_the_other_mode_has_some():
+    srv, port, path, _hub = _serve(solo=False, segments=["Q1", "Q2"], driver_mode_segments=lambda: [])
+    try:
+        invite = driver_invite.create(path)["id"]
+        data = json.loads(_req(port, f"/console/drive/data?i={invite}")[1])
+        assert data["segments"] == [], data
+        code, text, _h = _register(port, invite, entry="Team A #1", name="Max")
+        assert code == 200 and json.loads(text).get("pending"), \
+            f"the page offered no segment, so the registration needs none: {code} {text}"
+    finally:
+        srv.shutdown()
+
+
+def t_a_registration_names_a_segment_the_page_offered():
+    srv, port, path, _hub = _serve(solo=False, segments=["Stint 1", "Q1"], driver_mode_segments=lambda: ["Q1"])
+    try:
+        invite = driver_invite.create(path)["id"]
+        code, text, _h = _register(port, invite, entry="Team A #1", name="Max")
+        assert code == 400 and "segment" in text, f"a listed segment is still required: {code} {text}"
+        code, text, _h = _register(port, invite, entry="Team A #1", name="Max", segment="Q1")
+        assert code == 200, (code, text)
+    finally:
+        srv.shutdown()
+
+
 def t_the_invite_lists_each_label_of_the_mode_source_once_in_sheet_order():
     class Source:
         def get_rows(self):
@@ -3520,6 +3545,66 @@ def t_a_failed_hud_message_change_runs_again_on_the_next_tick():
     auto.observe()
     assert hud.msg == "Final Lap" and race.logged[-1][2] == "", "without a webhook nothing changes or is logged"
 
+
+
+def t_the_hud_message_follow_up_reads_and_writes_under_the_desks_lock():
+    hud = _MsgHud()
+    ctl, race = _MsgCtl(hud), _States()
+    lock = g.m._RACECONTROL_LOCK
+    held = []
+    real_data, real_set = hud.data, ctl.set_field
+    hud.data = lambda: (held.append(("read", lock.locked())), real_data())[1]
+    ctl.set_field = lambda k, v, now=None: (held.append(("write", lock.locked())), real_set(k, v))[1]
+    auto = g.m.HudMessageAuto(ctl, hud, race)
+    hud.msg, race.state = "Formation Lap", "waiting"
+    auto.observe()
+    race.state = "racing"
+    auto.observe()
+    assert hud.msg == "", hud.msg
+    i = [k for k, _l in held].index("write")
+    assert held[i - 1:i + 1] == [("read", True), ("write", True)], \
+        f"the deciding read and the write hold the lock the desk routes write under: {held}"
+
+
+def t_a_held_race_control_lock_defers_the_hud_message_to_the_next_tick():
+    import threading, time as _t
+    hud = _MsgHud()
+    ctl, race = _MsgCtl(hud), _States()
+    lock = threading.Lock()
+    auto = g.m.HudMessageAuto(ctl, hud, race, lock=lock)
+    hud.msg, race.state = "Formation Lap", "waiting"
+    auto.observe()
+    race.state = "racing"
+    with lock:                                 # a red flag press is in its OBS calls
+        t0 = _t.monotonic()
+        auto.observe()
+        took = _t.monotonic() - t0
+    assert took < 0.5 and ctl.calls == [] and hud.msg == "Formation Lap", \
+        f"a busy lock makes the tick return at once without writing: {took:.2f} s {ctl.calls}"
+    auto.observe()
+    assert hud.msg == "" and ctl.calls == [("racecontrol", "")], \
+        f"the next tick writes the deferred change: {hud.msg!r} {ctl.calls}"
+
+
+def t_a_hud_message_change_the_sheet_refused_runs_again_on_the_next_tick():
+    hud = _MsgHud()
+    ctl, race = _MsgCtl(hud), _States()
+    auto = g.m.HudMessageAuto(ctl, hud, race)
+    hud.msg, race.state = "Formation Lap", "waiting"
+    auto.observe()
+    real, fails = ctl.set_field, [1]
+    def refused(k, v, now=None):
+        if fails:
+            fails.pop()
+            return {"error": "not in the Configuration vocabulary"}
+        return real(k, v)
+    ctl.set_field = refused
+    race.state = "racing"
+    auto.observe()
+    assert hud.msg == "Formation Lap" and not race.logged, f"a refused change is not logged: {race.logged}"
+    auto.observe()
+    assert hud.msg == "", "the refused change runs again on the next tick"
+    assert race.logged == [("race", "hud_message", "")], race.logged
 
 
 def _crash_desk(box_exit=False):

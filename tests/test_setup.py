@@ -315,6 +315,46 @@ def t_set_field_sets_override_and_pushes():
         m.post_webhook = orig
 
 
+def t_a_retried_older_field_push_never_lands_after_a_newer_one():
+    import threading
+    landed, raise_failed, lower_queued = [], threading.Event(), threading.Event()
+    ctl = m.SetupControl("http://push", _hs_stub())
+    def post(url, payload, timeout=10):
+        value = payload["fields"]["Race Control"]
+        if value == "RED FLAG" and not raise_failed.is_set():
+            raise_failed.set()
+            lower_queued.wait(5)
+            raise OSError("transient")
+        landed.append(value)
+        return b'{"ok": true, "action": "setup", "v": 2}'
+    orig, m.post_webhook = m.post_webhook, post
+    before = set(threading.enumerate())
+    try:
+        ctl.hud.vocab = lambda: {"racecontrol": ["RED FLAG"]}
+        assert ctl.set_field("racecontrol", "RED FLAG").get("ok")
+        assert raise_failed.wait(5), "the raise push started"
+        assert ctl.set_field("racecontrol", "").get("ok")
+        lower_queued.set()
+        for t in set(threading.enumerate()) - before:
+            t.join(5)
+    finally:
+        m.post_webhook = orig
+    assert landed and landed[-1] == "", f"the lower is the last value the Sheet gets: {landed}"
+    assert "RED FLAG" not in landed, f"the superseded raise is dropped, not retried: {landed}"
+    assert ctl.push_status != "failed", "a dropped push is no failed push"
+
+
+def t_a_superseded_push_stops_before_its_next_attempt():
+    posts = []
+    def post(url, payload, timeout=10):
+        posts.append(payload)
+        raise OSError("down")
+    ok, err, _b = m.push_webhook_retrying("http://push", {"action": "setup"}, "setup",
+                                         post=post, sleep=lambda s: None, rand=lambda: 0.0,
+                                         superseded=lambda: len(posts) >= 1)
+    assert (ok, err, len(posts)) == (False, m.WEBHOOK_SUPERSEDED, 1), (ok, err, posts)
+
+
 def t_clear_racecontrol_allowed():
     pushes = []
     ctl, hs, orig = _ctl(pushes)
