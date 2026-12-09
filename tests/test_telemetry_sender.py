@@ -380,6 +380,43 @@ def t_cli_takes_forward_more_than_once():
     assert code == 2 and seen["forward"] == [("127.0.0.1", 20777), ("192.0.2.9", 33740)], seen
 
 
+def t_cli_resolves_console_once_and_refuses_a_name_that_does_not_resolve():
+    seen = {}
+
+    class Refuse(snd.Sender):
+        def __init__(self, *_a, console=None, **_k):
+            seen["console"] = console
+            raise OSError("stop here")
+    names = {"ps5.lan": "192.0.2.20", "192.0.2.020": "192.0.2.16"}
+    real_lookup = snd.socket.getaddrinfo
+
+    def lookup(host, port, family=0, *rest):
+        if host in names:
+            return [(snd.socket.AF_INET, snd.socket.SOCK_DGRAM, 17, "", (names[host], port or 0))]
+        if host == "nowhere.invalid":
+            raise snd.socket.gaierror(-2, "Name or service not known")
+        return real_lookup(host, port, family, *rest)
+    real, snd.Sender, snd.socket.getaddrinfo = snd.Sender, Refuse, lookup
+    err, old = io.StringIO(), sys.stderr
+    try:
+        for given, want in (("ps5.lan", "192.0.2.20"), ("192.0.2.020", "192.0.2.16")):
+            code = snd.main(["--url", "u", "--key", "k", "--name", "n", "--console", given])
+            assert code == 2 and seen["console"] == want, \
+                f"--console {given} reaches the sender as the address packets come from: {seen}"
+        sys.stderr = err
+        try:
+            snd.main(["--url", "u", "--key", "k", "--name", "n", "--console", "nowhere.invalid"])
+        except SystemExit as exc:
+            assert exc.code == 2, exc.code
+        else:
+            raise AssertionError("a --console that does not resolve must be refused at start")
+    finally:
+        snd.Sender, snd.socket.getaddrinfo, sys.stderr = real, real_lookup, old
+    text = err.getvalue()
+    assert "--console" in text and "nowhere.invalid" in text and text.isascii(), \
+        f"the refusal names the option and the value: {text}"
+
+
 def t_cli_refuses_listen_with_forward_and_bad_names():
     out = io.StringIO()
     old = sys.stderr

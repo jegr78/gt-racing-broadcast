@@ -4536,6 +4536,15 @@ def _resolve(host, port):
     return socket.getaddrinfo(host, port, socket.AF_INET, socket.SOCK_DGRAM)[0][4]
 
 
+def _console_address(value):
+    """--console as the dotted IPv4 address the console's packets come from."""
+    try:
+        return socket.getaddrinfo(value, None, socket.AF_INET, socket.SOCK_DGRAM)[0][4][0]
+    except (OSError, ValueError):
+        raise argparse.ArgumentTypeError(
+            "%r is no address this device can reach: use the PlayStation's IP address" % value) from None
+
+
 def _hostport(value):
     host, _, port = value.rpartition(":")
     try:
@@ -4642,7 +4651,7 @@ def main(argv=None):
     parser.add_argument("--key", help="maintainer probe only: the probe key")
     parser.add_argument("--name", help="maintainer probe only: up to 32 ASCII letters, "
                                        "digits, spaces, _ . -")
-    parser.add_argument("--console", help="PlayStation IP, only when the sender does not find "
+    parser.add_argument("--console", type=_console_address, help="PlayStation IP, only when the sender does not find "
                                           "it by itself")
     parser.add_argument("--forward", type=_hostport, metavar="HOST:PORT", action="append",
                         help="also pass every packet to this app (SimHub, GT Race Engineer, "
