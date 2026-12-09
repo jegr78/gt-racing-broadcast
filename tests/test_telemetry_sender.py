@@ -540,6 +540,48 @@ def t_refused_posts_drop_or_wait_instead_of_retrying_forever():
     assert up.post_once() == 0.05 and up.pending() == 0
 
 
+def t_a_refused_keepalive_keeps_a_packet_queued_during_its_post():
+    import urllib.error
+    clock, up = [0.0], None
+
+    def opener(req, timeout):
+        up.put(b"late")
+        raise urllib.error.HTTPError(req.full_url, 400, "x", {}, None)
+    up = snd.Uploader("http://x/ingest", "K", "L", opener=opener, say=lambda line: None,
+                      clock=lambda: clock[0])
+    clock[0] = snd.KEEPALIVE_S + 1
+    try:
+        up.post_once()
+    except TypeError as exc:
+        raise AssertionError(f"a refused empty keepalive must not touch the queue: {exc!r}") from None
+    assert up.pending() == 1 and up.stats["rejected"] == 0, \
+        f"the packet queued during a refused keepalive stays queued: {up.pending()} {up.stats}"
+
+
+def t_an_unexpected_post_error_does_not_end_the_poster():
+    said, calls, waits = [], [], []
+
+    class Stop:
+        def is_set(self):
+            return len(calls) >= 4
+
+        def wait(self, s):
+            waits.append(s)
+
+    up = snd.Uploader("http://x/ingest", "K", "L", opener=lambda r, timeout: _Reply(b"{}"), say=said.append)
+
+    def post_once():
+        calls.append(1)
+        if len(calls) <= 2:
+            raise RuntimeError("boom")
+        return 0.05
+    up.post_once = post_once
+    up.run(Stop())
+    assert len(calls) == 4, f"the poster keeps posting after an unexpected error: {calls}"
+    assert sum("boom" in line for line in said) == 1, f"the error is reported once: {said}"
+    assert waits[0] > 0.05, f"the poster backs off after an unexpected error: {waits}"
+
+
 def t_a_pending_code_waits_quietly_and_announces_the_approval():
     import io
     import urllib.error

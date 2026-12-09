@@ -2675,7 +2675,8 @@ class Uploader:
         except urllib.error.HTTPError as exc:
             if exc.code == 400:              # this batch can never be accepted: drop it
                 self._settle(delivered=True)     # counted as rejected below, not as dropped
-                self._remove_through(last)
+                if last is not None:
+                    self._remove_through(last)
                 self.stats["rejected"] += len(batch)
                 return self._failed("the relay refused a batch (400)", wait=1.0 / self.rate_hz,
                                     plain="the broadcast refused some data")
@@ -2794,7 +2795,10 @@ class Uploader:
 
     def run(self, stop):
         while not stop.is_set():
-            wait = self.post_once()
+            try:
+                wait = self.post_once()
+            except Exception as exc:  # noqa: BLE001  a bug in one post must not end the uploads
+                wait = self._failed("unexpected error (%r)" % exc)
             if wait is None:
                 stop.set()                   # the relay dropped this code for good
                 return
