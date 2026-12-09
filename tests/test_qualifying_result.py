@@ -7,6 +7,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(os.path.dirname(HERE), "src", "scripts"))
 import driver_race  # noqa: E402
 import qualifying_result as qr  # noqa: E402
+import quali_plan  # noqa: E402
 
 ROWS = [{"entry": "Red Bulls", "best_ms": 90100}, {"entry": "Blue Cats", "best_ms": 90500},
         {"entry": "Grey Team", "best_ms": None}]
@@ -173,6 +174,113 @@ def t_write_keeps_at_most_max_quali_rows_and_only_entry_and_best_lap():
     got = qr.read(path)["rows"]
     assert len(got) == driver_race.MAX_QUALI and "NEW" not in {r["entry"] for r in got}, \
         "the result never holds more than MAX_QUALI cars"
+
+
+def _write(*args, **kwargs):
+    written = qr.write(*args, **kwargs)
+    assert written, "the qualifying result is stored"
+
+def _plan(*rows):
+    """quali_plan.build over (label, class, entrants) rows."""
+    sched = [("u", "n", label, i + 2) for i, (label, _c, _e) in enumerate(rows)]
+    return quali_plan.build(sched, {i + 2: {"class": c, "entrants": e} for i, (_l, c, e) in enumerate(rows)})
+
+
+def t_an_old_file_without_a_plan_reads_as_before():
+    path = _path()
+    with open(path, "w", encoding="utf-8") as fh:
+        json.dump({"v": 1, "pick": "6e378b", "segment": "Q2", "at": 5.0,
+                   "picks": {"6e378b": {"Q1": {"A": 90100, "B": 90500}, "Q2": {"B": 90200, "C": None}}}}, fh)
+    assert qr.read(path) == {
+        "v": 1, "pick": "6e378b", "segment": "Q2", "at": 5.0,
+        "segments": {"Q1": {"A": 90100, "B": 90500}, "Q2": {"B": 90200, "C": None}},
+        "rows": [{"entry": "A", "best_ms": 90100, "segment": "Q1"}, {"entry": "B", "best_ms": 90200, "segment": "Q2"},
+                 {"entry": "C", "best_ms": None, "segment": None}]}, \
+        "a result written before the segment plan reads exactly as before"
+
+
+def t_the_stored_plan_ranks_the_knockout_after_the_sheet_changed():
+    path = _path()
+    plan = _plan(("Q1", "", "A"), ("SP", "", "top 2 of Q1"))
+    q1 = [{"entry": e, "best_ms": 90000 + i * 100} for i, e in enumerate("ABCD")]
+    _write(path, "6e378b", "Q1", q1, now=10.0, plan=plan)
+    _write(path, "6e378b", "SP", [{"entry": "B", "best_ms": 89000}, {"entry": "A", "best_ms": 89500},
+                                           {"entry": "C", "best_ms": 80000}], now=20.0, plan=plan)
+    plan[1]["entrants"], plan[1]["label"] = {"top": 4, "of": ["Q1"]}, "Final"
+    doc = qr.read(path)
+    assert [(r["entry"], r["best_ms"], r["segment"]) for r in doc["rows"]] == [
+        ("B", 89000, "SP"), ("A", 89500, "SP"), ("C", 90200, "Q1"), ("D", 90300, "Q1")], \
+        f"the stored plan ranks the Super Pole over Q1, whatever the Sheet says now: {doc['rows']}"
+    assert doc["plan"]["segments"][1] == {"label": "SP", "class": "", "entrants": {"top": 2, "of": ["Q1"]},
+                                          "error": False}, doc["plan"]
+    _write(path, "6e378b", "SP", [{"entry": "A", "best_ms": 89400}], now=30.0)
+    assert "plan" not in qr.read(path) and qr.read(path)["rows"][0]["entry"] == "C", \
+        "a write without a plan drops the stored one: the flat best lap again"
+
+
+def t_equal_times_rank_the_time_set_first():
+    path = _path()
+    _write(path, "6e378b", "Q", [{"entry": "Zulu", "best_ms": 90000}], now=10.0)
+    _write(path, "6e378b", "Q", [{"entry": "Alpha", "best_ms": 90000}, {"entry": "Zulu", "best_ms": 90000}],
+                    now=20.0)
+    _write(path, "6e378b", "Q", [{"entry": "Alpha", "best_ms": 90000}, {"entry": "Zulu", "best_ms": 90000}],
+                    now=30.0)
+    assert [r["entry"] for r in qr.read(path)["rows"]] == ["Zulu", "Alpha"], \
+        "equal times: the time set first wins, a later write of the same time keeps its moment"
+    _write(path, "6e378b", "Q", [{"entry": "Zulu", "best_ms": 89000}], now=40.0)
+    _write(path, "6e378b", "Q", [{"entry": "Zulu", "best_ms": 90000}], now=50.0, deleted=("Zulu",))
+    assert [r["entry"] for r in qr.read(path)["rows"]] == ["Alpha", "Zulu"], \
+        "a changed time counts from the write that changed it"
+
+
+def t_a_damaged_plan_or_set_time_is_no_result():
+    path = _path()
+    plan = _plan(("Q1", "", "A"), ("SP", "", "top 2 of Q1"))
+    _write(path, "6e378b", "Q1", ROWS, now=10.0, plan=plan, advanced={"SP": ["Red Bulls"]})
+    assert qr.read(path)["plan"]["advanced"] == {"SP": ["Red Bulls"]}
+    with open(path, encoding="utf-8") as fh:
+        good = json.load(fh)
+    seg = {"label": "Q1", "class": "", "entrants": None, "error": False}
+    top = {"label": "SP", "class": "", "entrants": {"top": 2, "of": ["Q1"]}, "error": False}
+
+    def plans(value):
+        return {"plans": {"6e378b": value}}
+
+    def segs(*items, advanced=None):
+        return plans({"segments": list(items), "advanced": advanced or {}})
+    for bad in (plans(None), plans({"segments": []}), plans({"segments": [seg], "advanced": None}),
+                {"plans": {"absent": {"segments": [seg], "advanced": {}}}}, {"plans": []},
+                segs(dict(seg, label="")), segs(dict(seg, label="x" * (qr.MAX_ENTRY + 1))), segs(seg, seg),
+                segs(dict(seg, **{"class": 3})), segs(dict(seg, error="no")), segs(dict(seg, entrants="A")),
+                segs(dict(seg, entrants={"group": ""})), segs(dict(seg, entrants={"group": "A", "top": 1})),
+                segs(seg, dict(top, entrants={"top": 0, "of": ["Q1"]})),
+                segs(seg, dict(top, entrants={"top": True, "of": ["Q1"]})),
+                segs(seg, dict(top, entrants={"top": 2, "of": []})),
+                segs(seg, dict(top, entrants={"top": 2, "of": ["SP"]})),
+                segs(seg, dict(top, entrants={"top": 2, "of": ["Later"]})),
+                segs(*[dict(seg, label=f"S{i}") for i in range(qr.MAX_SEGMENTS + 1)]),
+                segs(seg, top, advanced={"Q1": ["A"]}), segs(seg, top, advanced={"SP": ["A", "A"]}),
+                segs(seg, top, advanced={"SP": [""]}), segs(seg, top, advanced={"SP": "A"}),
+                segs(seg, top, advanced={"SP": [f"E{i}" for i in range(qr.MAX_QUALI + 1)]}),
+                {"picks": {"6e378b": {"Q1": {"A": [90000, "now"]}}}},
+                {"picks": {"6e378b": {"Q1": {"A": [90000, float("inf")]}}}},
+                {"picks": {"6e378b": {"Q1": {"A": [None, 1.0]}}}},
+                {"picks": {"6e378b": {"Q1": {"A": [90000, 1.0, 2]}}}},
+                {"picks": {"6e378b": {"Q1": {"A": [90000, True]}}}}):
+        with open(path, "w", encoding="utf-8") as fh:
+            json.dump(good, fh)
+        _corrupt(path, **bad)
+        assert qr.read(path) is None, f"a damaged plan or set time is no result: {str(bad)[:100]}"
+    for given, advanced, cause in (
+            (_plan(("x" * (qr.MAX_ENTRY + 1), "", "A")), None, "plan"),
+            (plan, {"SP": ["A", "A"]}, "advance list"),
+            (plan, {"Q1": ["A"]}, "advance list")):
+        try:
+            qr.write(path, "6e378b", "Q1", ROWS, plan=given, advanced=advanced)
+        except qr.Refused as exc:
+            assert cause in str(exc), f"{cause!r} in {exc}"
+        else:
+            raise AssertionError(f"refused: {given!r} {advanced!r}")
 
 
 def t_clear_removes_the_file_and_tolerates_none():

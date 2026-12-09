@@ -4,7 +4,8 @@ while it runs in qualifying mode; the result outlives the qualifying event's sto
 the race event's fresh start, so the race can take its grid from the times on its
 layout. A fresh qualifying event and the race event's stop clear it. A schedule without
 stint labels gives every segment the same name, so its segments share one set of
-times. Stdlib only."""
+times. With a segment plan (#1513) the result stores the plan it ranks with, and the
+ranking follows its knockouts (quali_ranking). Stdlib only."""
 import json
 import math
 import os
@@ -12,6 +13,8 @@ import tempfile
 import time
 
 import atomic_replace
+import quali_plan
+import quali_ranking
 
 FILENAME = "qualifying-result.json"
 MAX_QUALI = 200
@@ -19,7 +22,7 @@ MAX_ENTRY = 120
 MAX_LAP_MS = 3_600_000
 MAX_SEGMENTS = 20
 MAX_PICKS = 5
-MAX_BYTES = 4_000_000   # the largest result in plain ASCII stays under 3 MB
+MAX_BYTES = 4_000_000   # the largest result without a plan, in plain ASCII, stays under 3.5 MB
 
 
 class Refused(ValueError):
@@ -64,17 +67,83 @@ def _rows(rows):
     return out
 
 
+def _set_at(value):
+    return (type(value) is float or type(value) is int) and math.isfinite(value) and value >= 0
+
+
+def _time(value):
+    """A stored time -> (ms or None, wall time it was set or None), or None when invalid.
+    A time with its moment is stored as [ms, at], one from before #1513 as the bare ms."""
+    if isinstance(value, list):
+        if len(value) == 2 and value[0] is not None and _lap(value[0]) and _set_at(value[1]):
+            return value[0], value[1]
+        return None
+    return (value, None) if _lap(value) else None
+
+
+def _stored(ms, at):
+    return ms if ms is None or at is None else [ms, at]
+
+
 def _segments(raw):
-    """{segment key: {entry: best ms or None}} validated, or None."""
+    """{segment key: {entry: (best ms or None, set at or None)}} validated, or None."""
     if not isinstance(raw, dict) or len(raw) > MAX_SEGMENTS:
         return None
     out = {}
     for key, times in raw.items():
         if not (key == "" or _text(key)) or not isinstance(times, dict) or len(times) > MAX_QUALI:
             return None
-        if not all(_text(e) and _lap(ms) for e, ms in times.items()):
+        got = {e: _time(v) for e, v in times.items() if _text(e)}
+        if len(got) != len(times) or None in got.values():
             return None
-        out[key] = dict(times)
+        out[key] = got
+    return out
+
+
+def _plan(raw):
+    """A stored plan {segments: quali_ranking.snapshot, advanced: {label: [entries]}}
+    validated, or None."""
+    if not isinstance(raw, dict) or not isinstance(raw.get("segments"), list) \
+            or not isinstance(raw.get("advanced"), dict) or not 1 <= len(raw["segments"]) <= MAX_SEGMENTS:
+        return None
+    seen, tops = set(), set()
+    for seg in raw["segments"]:
+        if not isinstance(seg, dict) or not _text(seg.get("label")) or quali_ranking.label_key(seg["label"]) in seen:
+            return None
+        if not (seg.get("class") == "" or _text(seg.get("class"))) or type(seg.get("error")) is not bool:
+            return None
+        rule = seg.get("entrants")
+        if rule is None:
+            pass
+        elif isinstance(rule, dict) and set(rule) == {"group"}:
+            if not _text(rule["group"]):
+                return None
+        elif isinstance(rule, dict) and set(rule) == {"top", "of"} and not seg["error"]:
+            if type(rule["top"]) is not int or not 1 <= rule["top"] <= quali_plan.MAX_TOP \
+                    or not isinstance(rule["of"], list) or not 1 <= len(rule["of"]) <= MAX_SEGMENTS \
+                    or not all(_text(n) and quali_ranking.label_key(n) in seen for n in rule["of"]):
+                return None
+            tops.add(quali_ranking.label_key(seg["label"]))
+        else:
+            return None
+        seen.add(quali_ranking.label_key(seg["label"]))
+    advanced = _advanced(raw["advanced"], tops)
+    if advanced is None:
+        return None
+    return {"segments": raw["segments"], "advanced": advanced}
+
+
+def _advanced(raw, tops):
+    """{label of an advance segment: [entries]} validated against the plan's `tops`, or None."""
+    if not isinstance(raw, dict):
+        return None
+    out = {}
+    for label, entries in raw.items():
+        if not _text(label) or quali_ranking.label_key(label) not in tops or not isinstance(entries, list) \
+                or len(entries) > MAX_QUALI or not all(_text(e) for e in entries) \
+                or len(set(entries)) != len(entries):
+            return None
+        out[label] = list(entries)
     return out
 
 
@@ -82,21 +151,24 @@ def _merged(segments):
     """[{entry, best_ms, segment}] in ranking order: each entry's best over all segments."""
     best = {}
     for key, times in segments.items():
-        for entry, ms in times.items():
+        for entry, (ms, at) in times.items():
             cur = best.get(entry)
-            if cur is None or (ms is not None and (cur[0] is None or ms < cur[0])):
-                best[entry] = (ms, (key or None) if ms is not None else None)
-    order = sorted(best.items(), key=lambda kv: (kv[1][0] is None, kv[1][0] or 0, kv[0]))
-    return [{"entry": e, "best_ms": ms, "segment": seg} for e, (ms, seg) in order]
+            if cur is None or quali_ranking.tie_key(ms, at, "") < quali_ranking.tie_key(cur[0], cur[2], ""):
+                best[entry] = (ms, (key or None) if ms is not None else None, at)
+    order = sorted(best.items(), key=lambda kv: quali_ranking.tie_key(kv[1][0], kv[1][2], kv[0]))
+    return [{"entry": e, "best_ms": ms, "segment": seg} for e, (ms, seg, _at) in order]
 
 
-def write(path, pick_id, segment, rows, now=None, deleted=()):
+def write(path, pick_id, segment, rows, now=None, deleted=(), plan=None, advanced=None):
     """Merge one segment's ranking `rows` into the result of layout `pick_id`. A row
     with a time replaces that entry's time in the segment; a row without one keeps a
     saved time unless the entry is in `deleted`; an entry the rows lack keeps what it
-    had. Other layouts keep their times; beyond MAX_PICKS the one written longest ago
-    goes. True once written; Refused, writing nothing, when the pick, the segment or a
-    row would not read back, or the result would outgrow its caps."""
+    had. A changed time is stamped with `now`, the moment that breaks a tie. `plan`, the
+    quali_plan segments, and `advanced` {label: [entries]}, Race Control's confirmed
+    lists, replace the layout's stored plan; None drops it. Other layouts keep their
+    times; beyond MAX_PICKS the one written longest ago goes. True once written;
+    Refused, writing nothing, when the pick, the segment, the plan or a row would not
+    read back, or the result would outgrow its caps."""
     rows = _rows(rows[:MAX_QUALI]) if isinstance(rows, list) else None
     if rows is None:
         raise Refused("an entry or lap time would not read back")
@@ -104,11 +176,27 @@ def write(path, pick_id, segment, rows, now=None, deleted=()):
         raise Refused("the layout id would not read back")
     if not (segment is None or _text(segment)):
         raise Refused(f"the segment name is not text of 1 to {MAX_ENTRY} characters")
+    stored_plan = None
+    if plan:
+        stored_plan = _plan({"segments": quali_ranking.snapshot(plan), "advanced": {}})
+        if stored_plan is None:
+            raise Refused(f"the segment plan would not read back: labels of 1 to {MAX_ENTRY} characters")
+        tops = {quali_ranking.label_key(s["label"]) for s in stored_plan["segments"]
+                if s["entrants"] and "top" in s["entrants"]}
+        stored_plan["advanced"] = _advanced(advanced or {}, tops)
+        if stored_plan["advanced"] is None:
+            raise Refused("an advance list names a segment without an advance rule or repeats an entry")
+    now = time.time() if now is None else now
     saved = _load(path)
     picks = saved[3] if saved else {}
+    plans = saved[4] if saved else {}
     segments = picks.pop(pick_id, {})
     picks[pick_id] = segments                  # the layout written last goes last
+    plans.pop(pick_id, None)
+    if stored_plan:
+        plans[pick_id] = stored_plan
     while len(picks) > MAX_PICKS:
+        plans.pop(next(iter(picks)), None)
         picks.pop(next(iter(picks)))
     key = _segment(segment)
     if key not in segments and len(segments) >= MAX_SEGMENTS:
@@ -120,9 +208,14 @@ def write(path, pick_id, segment, rows, now=None, deleted=()):
             continue
         known.add(entry)
         if ms is not None or entry in deleted or entry not in times:
-            times[entry] = ms
-    data = json.dumps({"v": 1, "pick": pick_id, "segment": segment,
-                       "at": time.time() if now is None else now, "picks": picks}).encode("utf-8")
+            old = times.get(entry, (None, None))
+            times[entry] = old if old[0] == ms else (ms, None if ms is None else round(now, 3))
+    doc = {"v": 1, "pick": pick_id, "segment": segment, "at": now,
+           "picks": {p: {k: {e: _stored(*t) for e, t in seg.items()} for k, seg in segs.items()}
+                     for p, segs in picks.items()}}
+    if plans:
+        doc["plans"] = plans
+    data = json.dumps(doc).encode("utf-8")
     if len(data) > MAX_BYTES:
         raise Refused(f"the result would be over {MAX_BYTES} bytes")
     folder = os.path.dirname(os.path.abspath(path))
@@ -139,7 +232,7 @@ def write(path, pick_id, segment, rows, now=None, deleted=()):
 
 
 def _load(path):
-    """(pick written last, its segment, at, {pick: segments}) validated, or None."""
+    """(pick written last, its segment, at, {pick: segments}, {pick: plan}) validated, or None."""
     try:
         if os.path.getsize(path) > MAX_BYTES:
             return None
@@ -167,24 +260,36 @@ def _checked(doc):
         if segments is None or len(_merged(segments)) > MAX_QUALI:
             return None
         picks[pick] = segments
-    return doc["pick"], segment, at, picks
+    raw = doc.get("plans", {})
+    if not isinstance(raw, dict) or not set(raw) <= set(picks):
+        return None
+    plans = {pick: _plan(plan) for pick, plan in raw.items()}
+    if None in plans.values():
+        return None
+    return doc["pick"], segment, at, picks, plans
 
 
 def read(path, pick_id=None):
     """The validated result of layout `pick_id`, by default the layout written last:
     {v, pick, segment, at, segments, rows}. `rows` is [{entry, best_ms, segment}] in
     ranking order, each entry's best over the segments, `segment` the one it was driven
-    in; the top `segment` is the one last written, None for another layout. None for a
-    missing or invalid file or a layout without times."""
+    in; the top `segment` is the one last written, None for another layout. With a
+    stored plan the result also holds `plan` and `rows` follow quali_ranking.rank, each
+    with its `stage`. None for a missing or invalid file or a layout without times."""
     saved = _load(path)
     if saved is None:
         return None
-    last, segment, at, picks = saved
+    last, segment, at, picks, plans = saved
     pick = last if pick_id is None else pick_id
     if pick not in picks:
         return None
-    return {"v": 1, "pick": pick, "segment": segment if pick == last else None, "at": at,
-            "segments": picks[pick], "rows": _merged(picks[pick])}
+    out = {"v": 1, "pick": pick, "segment": segment if pick == last else None, "at": at,
+           "segments": {k: {e: t[0] for e, t in seg.items()} for k, seg in picks[pick].items()},
+           "rows": _merged(picks[pick])}
+    if pick in plans:
+        out["plan"] = plans[pick]
+        out["rows"] = quali_ranking.rank(plans[pick]["segments"], picks[pick], plans[pick]["advanced"])
+    return out
 
 
 def clear(path):

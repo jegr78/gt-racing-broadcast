@@ -42,6 +42,7 @@ import time
 import atomic_replace
 import driver_invite
 import go_countdown
+import quali_plan
 import qualifying_result
 import race_distance
 import race_recording
@@ -1258,21 +1259,23 @@ class Service:
             epoch = self._event_epoch
             deleted = self._quali_deleted
             sets = {e: s["text"] for e, s in self._tyres.summaries().items()} if recording else None
-        self._keep_quali_result(snap, ctx.get("segment"), quali_epoch, deleted)
+        self._keep_quali_result(snap, ctx.get("segment"), quali_epoch, deleted, ctx.get("quali_segments"))
         if recording:
             self._mark_dc(standings["entries"])
             self._wall_red(standings)
             self._observe(standings, snap.get("classes"), generation=generation, epoch=epoch, laps=laps, sets=sets)
         self.save_fastest()
 
-    def _keep_quali_result(self, snap, segment, epoch, deleted):
+    def _keep_quali_result(self, snap, segment, epoch, deleted, segments=None):
         """Merge the qualifying ranking of `snap` into the qualifying result when it
-        changed, with Race Control's `deleted` times; a snapshot from before a new event
-        (`epoch`) changes nothing. Without a layout pick nothing is stored."""
+        changed, with Race Control's `deleted` times and the segment plan `segments`
+        (quali_plan.build); a snapshot from before a new event (`epoch`) changes
+        nothing. Without a layout pick nothing is stored."""
         segment = segment if isinstance(segment, str) and segment else None
         rows = [{"entry": r["entry"], "best_ms": r["best_ms"]} for r in snap.get("qualifying") or []]
+        plan = segments if segments and quali_plan.has_plan(segments) else None
         pick = snap.get("track")
-        key = (pick, segment, rows, deleted)
+        key = (pick, segment, rows, deleted, json.dumps(plan, sort_keys=True))
         path = qualifying_result.path_in(os.path.dirname(os.path.abspath(self._path)))
         with self._quali_file_lock:
             if epoch != self._event_epoch:
@@ -1290,7 +1293,7 @@ class Service:
             if key in (self._quali_written, self._quali_refused_key) or not rows:
                 return
             try:
-                qualifying_result.write(path, pick, segment, rows, now=self._wall(), deleted=deleted)
+                qualifying_result.write(path, pick, segment, rows, now=self._wall(), deleted=deleted, plan=plan)
             except qualifying_result.Refused as e:
                 self._quali_refused_key = key        # an unchanged ranking would be refused again
                 if not self._quali_refused:
@@ -1939,8 +1942,9 @@ class Service:
 
     def grid(self):
         """The starting grid: {source, order, quali}. The qualifying result of the
-        race's layout orders the cars with a time, the other roster entries follow in
-        roster order."""
+        race's layout orders the cars with a time and the finalists without one, the
+        other roster entries follow in roster order. `quali` is the time that placed
+        each car."""
         roster = self._context().get("roster") or {}
         with self._lock:
             self._current()
@@ -1966,10 +1970,13 @@ class Service:
         quali_path = qualifying_result.path_in(os.path.dirname(os.path.abspath(self._path)))
         result = self._cached(quali_path, pick_id, lambda: qualifying_result.read(quali_path, pick_id)) \
             if pick_id else None
-        quali = {r["entry"]: r["best_ms"] for r in (result or {}).get("rows") or ()
-                 if r["best_ms"] is not None and r["entry"] in roster}
-        order = list(quali) + [e for e in roster if e not in quali]
-        return {"source": "qualifying" if quali else "none", "order": order, "quali": quali}
+        # A finalist without a time keeps its place; a car without any time follows in roster order.
+        placed = [r for r in (result or {}).get("rows") or ()
+                  if r["entry"] in roster and (r["best_ms"] is not None or (r.get("stage") or 1) > 1)]
+        quali = {r["entry"]: r["best_ms"] for r in placed if r["best_ms"] is not None}
+        head = [r["entry"] for r in placed]
+        order = head + [e for e in roster if e not in head]
+        return {"source": "qualifying" if head else "none", "order": order, "quali": quali}
 
     def set_restart_mode(self, who, mode):
         mode = _mode(mode)

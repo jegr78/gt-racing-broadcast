@@ -18487,7 +18487,8 @@ def main():
                 "remaining_running": running,
                 "timer_shown": bool(hud_source and timer and timer.get("visible")),
                 "mode": relay.mode, "segment": cur["stint"] if cur and relay.mode == "qualifying" else None,
-                "connections": driver_hub.connections() if relay.mode == "qualifying" else []}
+                "connections": driver_hub.connections() if relay.mode == "qualifying" else [],
+                "quali_segments": quali_segments(relay.qual_source) if relay.mode == "qualifying" else []}
 
     race_svc = driver_race.Service(
         driver_race.path_in(runtime), pick=track_pick.store.current,

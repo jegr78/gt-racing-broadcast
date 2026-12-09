@@ -9,6 +9,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(HERE), "src", "scripts"))
 import driver_race as dr  # noqa: E402
 import live_timing  # noqa: E402
 import qualifying_result as qr  # noqa: E402
+import quali_plan  # noqa: E402
 from test_race_distance import TRACE, L, Car, _drive, _new_lobby, _pos  # noqa: E402
 
 
@@ -3847,6 +3848,34 @@ def t_the_saved_result_merges_the_segments():
     assert got == [("A", 90500, "Q1"), ("B", 90700, "Q2")], f"each car keeps its best across segments: {got}"
 
 
+def _write(*args, **kwargs):
+    written = qr.write(*args, **kwargs)
+    assert written, "the qualifying result is stored"
+
+def _knockout_plan():
+    return quali_plan.build([("u", "n", "Q1", 2), ("u", "n", "SP", 3)],
+                            {2: {"class": "", "entrants": ""}, 3: {"class": "", "entrants": "top 1 of Q1"}})
+
+
+def t_the_saved_result_keeps_the_segment_plan():
+    conns = [{"entry": "A", "segment": "Q1", "name": "Max", "latest": {"best_ms": 90500}},
+             {"entry": "B", "segment": "Q1", "name": "Ann", "latest": {"best_ms": 90700}}]
+    ctx = {"roster": ROSTER, "stint": "Q1", "mode": "qualifying", "segment": "Q1", "connections": conns,
+           "quali_segments": _knockout_plan()}
+    svc, path = _quali_service(ctx)
+    svc.tick()
+    assert [s["label"] for s in qr.read(path)["plan"]["segments"]] == ["Q1", "SP"], qr.read(path)
+    ctx["stint"] = ctx["segment"] = "SP"
+    conns[:] = [{"entry": "B", "segment": "SP", "name": "Ann", "latest": {"best_ms": 89000}}]
+    svc.tick()
+    got = [(r["entry"], r["best_ms"], r["segment"]) for r in qr.read(path)["rows"]]
+    assert got == [("A", None, None), ("B", 90700, "Q1")], \
+        f"the stored plan ranks: B was out in Q1, so its Super Pole lap does not count: {got}"
+    ctx["quali_segments"] = []
+    svc.tick()
+    assert "plan" not in qr.read(path), "a plan edit with an unchanged ranking is stored too"
+
+
 def t_a_race_tick_writes_no_qualifying_result():
     svc, path = _quali_service({"roster": ROSTER, "stint": 1, "mode": "race"})
     svc.tick()
@@ -4093,6 +4122,26 @@ def t_the_qualifying_result_sets_the_grid():
     g = svc.grid()
     assert g["order"] == ["B", "A", "C", "D"] and g["source"] == "qualifying", g
     assert g["quali"] == {"B": 118412, "A": 119000}, g
+
+
+def t_a_knockout_result_orders_the_grid_with_the_time_that_placed_each_car():
+    path = os.path.join(tempfile.mkdtemp(), "driver-race.json")
+    plan = quali_plan.build([("u", "n", "Q1", 2), ("u", "n", "SP", 3)],
+                            {2: {"class": "", "entrants": ""}, 3: {"class": "", "entrants": "top 3 of Q1"}})
+    result = qr.path_in(os.path.dirname(path))
+    _write(result, "good", "Q1", [{"entry": e, "best_ms": 90000 + i * 100} for i, e in enumerate("ABCD")],
+                    plan=plan)
+    _write(result, "good", "SP", [{"entry": "C", "best_ms": 89000}, {"entry": "B", "best_ms": 89500}],
+                    plan=plan)
+    svc, _clock, _path, _ctx = _grid_service(result_pick=None, path=path)
+    g = svc.grid()
+    assert g["order"] == ["C", "B", "A", "D"], \
+        f"a finalist without a Super Pole time stays ahead of every Q1 knockout: {g}"
+    assert g["quali"] == {"C": 89000, "B": 89500, "D": 90300} and g["source"] == "qualifying", g
+    svc.tick()
+    rows = svc.newest()["entries"]
+    assert [(r["entry"], r["quali_ms"]) for r in rows] == [("C", 89000), ("B", 89500), ("A", None), ("D", 90300)], \
+        f"the grid's quali_ms is the time that placed each car: {rows}"
 
 
 def t_a_result_from_another_layout_sets_no_grid():
