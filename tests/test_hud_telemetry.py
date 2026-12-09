@@ -318,6 +318,16 @@ def t_the_relay_serves_the_shared_widgets_to_the_hud():
     assert '<script src="/telemetry-widgets.js"></script>' in _hud(), "the HUD loads the shared widgets"
 
 
+def t_the_hud_says_once_when_the_shared_widgets_did_not_load():
+    hud = _hud()
+    block = hud[hud.index("const TW = window.TelemetryWidgets;"):hud.index("function renderShared(")]
+    assert "else if (!twMissing)" in block and "twMissing = true;" in block and "console.warn(" in block, \
+        f"tyres, delta and fuel freezing without the widgets is logged, once: {block}"
+    poll = hud[hud.index("async function pollData()"):]
+    assert "let twMissing = false;" in hud[:hud.index("async function pollData()")] and "let twMissing" not in poll, \
+        "the once-flag lives outside the poll"
+
+
 def t_the_trace_route_sends_the_whole_window():
     import test_telemetry_endpoints as ep
     st = tm.TelemetryStore(dash=de)
@@ -373,7 +383,23 @@ def t_the_hud_values_without_the_shared_widgets_keep_updating():
 
 def t_a_shown_negative_delta_is_green():
     poll = _hud()
-    assert 'dVal.textContent.charAt(0) === "-"' in poll, "the colour follows the shown sign"
+    assert 'const sign = TW.deltaSign(s.delta_s);' in poll and \
+        'sign === "faster" ? "#3ce07f" : sign === "slower" ? "#ff5d5d" : ""' in poll, \
+        "the colour follows the sign the shown text has, an even 0.00 keeps the plain colour"
+
+
+def t_the_delta_text_and_its_sign_agree():
+    import test_telemetry_sender as ts
+    vals = [0.004, -0.004, 0.005, -0.005, 0.3, -0.3, 0.0, None]
+    got = ts._node("var window = {};\n" + ts._text(ts.WIDGETS_JS) + "\nvar W = window.TelemetryWidgets;"
+                   "\nconsole.log(JSON.stringify(" + json.dumps(vals) + ".map(v => [W.delta(v), W.deltaSign(v)])));")
+    if got is None:
+        return
+    assert got == [["0.00", "even"], ["0.00", "even"], ["+0.01", "slower"], ["-0.01", "faster"],
+                   ["+0.30", "slower"], ["-0.30", "faster"], ["0.00", "even"], ["-", None]], \
+        f"the sign comes from the shown text, so 0.00 is even and +0.01 is slower: {got}"
+    src = ts._text(ts.WIDGETS_JS)
+    assert 'attr(w.v.parentNode, "data-sign", deltaSign(d));' in src, "the widget's data-sign uses the same sign"
 
 
 def t_the_hud_keeps_its_overlay_hooks():

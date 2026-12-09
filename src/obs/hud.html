@@ -469,6 +469,7 @@
     const tele = document.getElementById("tele");
     const ctx = document.getElementById("tele-trace").getContext("2d");
     let alive = false;
+    let twMissing = false;
     async function pollData() {
       try {
         const r = await fetch("/telemetry/data", { cache: "no-store" });
@@ -510,6 +511,10 @@
         // The shared dashboard engine's values (d.dash), formatted by the shared widgets.
         const TW = window.TelemetryWidgets;
         if (TW) renderShared(TW, d);
+        else if (!twMissing) {
+          twMissing = true;
+          console.warn("HUD: /telemetry-widgets.js did not load; tyres, delta and fuel stay empty");
+        }
       } catch (e) { /* transient; keep polling */ }
     }
     function renderShared(TW, d) {
@@ -532,7 +537,8 @@
         if (num(s.delta_s)) {
           delta.style.display = ""; pred.style.display = "";
           dVal.textContent = TW.delta(s.delta_s) + "s";
-          dVal.style.color = dVal.textContent.charAt(0) === "-" ? "#3ce07f" : "#ff5d5d";   // shown sign
+          const sign = TW.deltaSign(s.delta_s);
+          dVal.style.color = sign === "faster" ? "#3ce07f" : sign === "slower" ? "#ff5d5d" : "";
           if (s.delta_trend === "up") {
             dArrow.textContent = "▲ ";        // gap growing -> losing now
             dArrow.style.color = "#ff5d5d";

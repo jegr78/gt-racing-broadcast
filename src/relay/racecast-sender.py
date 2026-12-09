@@ -777,6 +777,12 @@ TELEMETRY_WIDGETS_JS = r'''(function () {
     return (s > 0 ? "+" : "-") + Math.abs(s).toFixed(2);
   }
 
+  // The sign the shown delta text has, so its colour never disagrees with it.
+  function deltaSign(s) {
+    var t = delta(s);
+    return t === DASH ? null : t.charAt(0) === "+" ? "slower" : t.charAt(0) === "-" ? "faster" : "even";
+  }
+
   function fixed(v, digits) {
     return num(v) ? v.toFixed(digits) : DASH;
   }
@@ -984,7 +990,7 @@ TELEMETRY_WIDGETS_JS = r'''(function () {
       set(w.v, delta(d));
       set(w.t, s.delta_trend === "up" ? "\u25b2" : s.delta_trend === "down" ? "\u25bc" : "");
       set(w.ref, num(s.ref_s) && s.ref_s > 0 ? "vs " + lapTime(s.ref_s) : "");
-      attr(w.v.parentNode, "data-sign", num(d) ? (d > 0.005 ? "slower" : d < -0.005 ? "faster" : "even") : null);
+      attr(w.v.parentNode, "data-sign", deltaSign(d));
       var part = num(d) ? Math.min(1, Math.abs(d) / 2) * 50 : 0;
       w.fill.style.left = (num(d) && d < 0 ? 50 - part : 50).toFixed(1) + "%";
       w.fill.style.width = part.toFixed(1) + "%";
@@ -1051,7 +1057,7 @@ TELEMETRY_WIDGETS_JS = r'''(function () {
   }
 
   window.TelemetryWidgets = {WIDGETS: WIDGETS, LABELS: LABELS, render: render, speed: speed, temp: temp, band: band, clock: clock,
-    lapTime: lapTime, delta: delta};
+    lapTime: lapTime, delta: delta, deltaSign: deltaSign};
 })();
 '''
 
