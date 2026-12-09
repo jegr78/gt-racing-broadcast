@@ -103,13 +103,13 @@ role = "race_control"
 do = "add_lap"
 args = { entry = "Apex Works #11", time = "1:44.208" }
 
-# The public timing shows it after its 30 s delay.
+# The public timing shows it after its 30 s delay, so the read and the step wait 45 s.
 [[step]]
 id = "quali_timing"
 at = "after:quali_lap2"
 role = "viewer"
 do = "read"
-args = { cars = 2 }
+args = { cars = 2, timeout = 45 }
 expect = ["page('viewer').cars >= 2", "'Apex Works' in page('viewer').rows[0]",
           "'Blue Harbor' in page('viewer').rows[1]"]
 timeout = "45s"
@@ -191,7 +191,7 @@ id = "dc_public"
 at = "after:confirm_dc"
 role = "viewer"
 do = "read"
-args = { cars = 0 }
+args = { cars = 0, timeout = 45 }
 expect = ["len(having(page('viewer').rows, 'Cedar', 'DC')) == 1"]
 timeout = "45s"
 

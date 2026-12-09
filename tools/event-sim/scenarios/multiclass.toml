@@ -134,13 +134,13 @@ expect = ["race.classes == ['Hypercar', 'GT3']",
           "row(race.entries, 'entry', 'Delta Sim Team #44').class_pos == 2",
           "row(race.entries, 'entry', 'Delta Sim Team #44').class_gap_s > 0"]
 
-# The public timing shows it after its 30 s delay.
+# The public timing shows it after its 30 s delay, so the read and the step wait 45 s.
 [[step]]
 id = "timing"
 at = "after:classes"
 role = "viewer"
 do = "read"
-args = { cars = 6 }
+args = { cars = 6, timeout = 45 }
 expect = ["page('viewer').cars >= 6"]
 timeout = "45s"
 shot = "classes-public-timing"
@@ -357,12 +357,13 @@ expect = ["race.state == 'finished'", "row(race.entries, 'entry', 'Apex Works #1
           "row(race.entries, 'entry', 'Apex Works #11').class_pos == 1"]
 timeout = "3m"
 
-# The public timing shows it after its 30 s delay.
+# The public timing shows it after its 30 s delay, so the read and the step wait 45 s.
 [[step]]
 id = "class_fastest_public"
 at = "after:finished"
 role = "viewer"
 do = "read"
+args = { timeout = 45 }
 expect = ["'Hypercar' in page('viewer').fastest", "'GT3' in page('viewer').fastest"]
 timeout = "45s"
 
