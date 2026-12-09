@@ -4977,6 +4977,193 @@ def t_every_button_icon_is_styled():
     assert "ResizeObserver" in fill, "a name filled while the canvas is hidden must be fitted once it is laid out"
     assert ".cplinks .cprow { display:contents; }" in style, "crew link rows must share their columns"
 
+
+def _cc_node(names, body, extra=""):
+    """stdout of `body` run against the named Control Center functions with a fake DOM and fetch."""
+    page = _cc_page()
+    return _run_js(_JOB_HARNESS + "".join(_page_fn(page, n) for n in names) + extra
+                   + "\n(async () => {\n" + body + "\n})();", attempts=1)
+
+
+def t_profile_sections_follow_the_active_league():
+    page = _cc_page()
+    sections = _page_fn(page, "loadProfileSections")
+    for call in ("loadTimingHost()", "loadLeagueEvent()", "loadRaceReviews()", "$('ls-ref').value = ''",
+                 "$('ls-installed').hidden = true", "profileSectionsFor = activeProfile"):
+        assert call in sections, f"a league switch reloads its Profile sections: {call} missing"
+    load = _page_fn(page, "loadProfiles")
+    assert "if (timingHostLoaded && (force || profileSectionsFor !== activeProfile)) loadProfileSections();" in load, \
+        "loadProfiles reloads the sections when the league changed or on Reload"
+    assert load.index("activeProfile = d.active") < load.index("loadProfileSections()"), \
+        "the sections reload after the new league is known"
+    assert "loadProfileSections();" in page[page.index("function showView("):page.index("function raceReviewDate(")] \
+        or "timingHostLoaded = true; loadProfileSections();" in page, "the first Profile view loads them too"
+
+
+def t_a_link_poll_never_supersedes_a_pending_new_link():
+    out = _cc_node(["fetchEventInvite"], """
+const reg = fetchEventInvite(true);
+await tick();
+fetchEventInvite(false);
+await tick();
+const during = calls.length;
+answer('/api/event-invite', {ok: false, error: 'renew refused'});
+await reg; await tick();
+console.log(JSON.stringify([during, $('evt-invite-err').textContent, $('evt-invite-err').hidden]));""",
+                   "const linkSeq = {invite: 0, timing: 0}, linkPosting = {invite: 0, timing: 0};"
+                   "const activeProfile = 'demo'; const navigator = {clipboard: {}};")
+    if out is not None:
+        assert json.loads(out) == [1, "renew refused", False], \
+            f"a poll during New link sends nothing and the POST's error stays visible: {out}"
+
+
+def t_a_race_poll_neither_overtakes_nor_outlives_a_save():
+    out = _cc_node(["fetchEventRace", "saveEventRace"], """
+fetchEventRace();
+await tick();
+const save = saveEventRace({restart: 'keep'});
+await tick();
+fetchEventRace();
+await tick();
+const sent = calls.length;
+pending.shift().res({json: async () => ({ok: true, settings: {restart: 'old'}})});
+pending.shift().res({json: async () => ({ok: true, settings: {restart: 'keep'}})});
+await save; await tick();
+console.log(JSON.stringify([sent, shown]));""",
+                   "let raceSeq = 0, raceSaving = 0; const activeProfile = 'demo'; const shown = [];"
+                   "function renderEventRace(s) { shown.push(s.restart); }")
+    if out is not None:
+        sent, shown = json.loads(out)
+        assert sent == 2, f"no poll goes out while a save is pending: {out}"
+        assert shown == ["keep"], f"the poll answer older than the save is dropped, the save's own shows: {out}"
+
+
+def t_a_refused_review_folder_keeps_the_typed_path():
+    out = _cc_node(["saveRaceReviewFolder"], """
+$('rr-folder').value = '/typed/path';
+const run = saveRaceReviewFolder();
+await tick();
+answer('/api/race-review/folder', {ok: false, error: 'not a folder'});
+await run;
+console.log(JSON.stringify([$('rr-folder').value, $('rr-folder-err').textContent]));""",
+                   "let raceReviews = {profile: 'demo'};"
+                   "async function loadRaceReviews() { $('rr-folder').value = '/saved'; }")
+    if out is not None:
+        assert json.loads(out) == ["/typed/path", "not a folder"], f"a refusal keeps what was typed: {out}"
+
+
+def t_a_settings_save_keeps_unsaved_env_edits():
+    out = _cc_node(["loadSettings"], """
+let run = loadSettings();
+await tick(); answer('/api/env', env); await run;
+rows.push({key: 'NEW', value: 'typed'});
+run = loadSettings(false, true);
+await tick(); answer('/api/env', env); await run;
+const kept = rows.map(r => r.key);
+run = loadSettings();
+await tick(); answer('/api/env', env); await run;
+console.log(JSON.stringify([kept, rows.map(r => r.key)]));""",
+                   """
+let envShown = null; const rows = [];
+const env = {ok: true, path: '/x/.env', entries: [{key: 'A', value: '1'}]};
+const GT7_FORWARD_ENV = 'RACECAST_GT7_FORWARD';
+function loadFontLibrary() {} function loadDevices() {} function loadGt7Data() {}
+function showEnvErr() {} function feedArmMode() { return 'auto'; } function feedArmFromTemplate() { return false; }
+$('envrows').appendChild = r => rows.push(r);
+Object.defineProperty($('envrows'), 'textContent', {set() { rows.length = 0; }, get() { return ''; }});
+$('feed-arm').dataset = {}; $('gt7-fwd').dataset = {};
+function settingsRow(key, value) { return {key, value}; }
+function collectSettings() { return rows.map(r => ({key: r.key, value: r.value})); }""")
+    if out is not None:
+        assert json.loads(out) == [["A", "NEW"], ["A"]], \
+            f"a save elsewhere keeps an unsaved .env row, a plain reload rebuilds: {out}"
+    page = _cc_page()
+    for fn in ("savePsIp", "saveGt7Forward", "saveFeedArm"):
+        assert "loadSettings(false, true)" in _page_fn(page, fn), f"{fn} must keep unsaved .env edits"
+
+
+def t_the_track_list_follows_new_layouts():
+    out = _cc_node(["renderEventTrack"], """
+renderEventTrack({layouts: [{id: 'a', track: 'A', line: true}], pick: {id: 'a'}});
+renderEventTrack({layouts: [{id: 'a', track: 'A', line: true}, {id: 'b', track: 'B', line: true}], pick: {id: 'a'}});
+console.log(JSON.stringify([sel.options.map(o => o.value), sel.value]));""",
+                   """
+class Option { constructor(t, v) { this.textContent = t; this.value = v; } }
+const sel = $('evt-track'); sel.options = [new Option('none', '')]; sel.value = '';
+sel.appendChild = o => sel.options.push(o); sel.remove = i => sel.options.splice(i, 1);
+const document = {activeElement: null};
+function trackLabel(t) { return t.track; }""")
+    if out is not None:
+        assert json.loads(out) == [["", "a", "b"], "a"], f"a changed layout list replaces the options: {out}"
+    fetch_src = _page_fn(_cc_page(), "fetchEventTrack")
+    assert "EVT_TRACK_LAYOUTS_MS" in fetch_src, "the poll asks for the layout list again after a while"
+
+
+def t_a_loaded_league_event_reaches_the_builder():
+    out = _cc_node(["ovRefreshSharedWidgets"], """
+const run = ovRefreshSharedWidgets();
+await tick();
+answer('/api/overlay/slots?page=hud', {ok: true, slots: [{id: 'league-widget-w1'}], body: '<b>', css: 'x',
+  audience: {ok: true, active: 'demo', widgets: []}, league: {widgets: [{id: 'w1'}]}});
+await run;
+console.log(JSON.stringify([ovState.league.widgets.length, ovState.allSlots.length, ovState.layout.draft, redrawn]));""",
+                   """
+let ovLoadSequence = 3, redrawn = 0;
+const ovState = {page: 'hud', active: 'demo', layout: {draft: true, slots: {}}, league: {widgets: []}};
+function ovShadowCss(c) { return c; } function ovReloadCanvasFromLayout() { redrawn++; }""")
+    if out is not None:
+        assert json.loads(out) == [1, 1, True, 1], f"Load refreshes the builder's widgets and keeps the draft: {out}"
+    assert "ovRefreshSharedWidgets();" in _page_fn(_cc_page(), "loadLeagueEventRef"), \
+        "a successful league load refreshes the builder"
+
+
+def t_league_widgets_open_before_the_builder_loaded():
+    page = _cc_page()
+    state = page[page.index("const ovState = {"):page.index("zoom: 'fit'};")]
+    assert "league: {widgets: []}" in state and "audience: {widgets: []}" in state, \
+        "the widget dialogs open before the builder read its slots"
+    assert "!!ovState.layout &&" in _page_fn(page, "leagueWidgetsList"), "a list without a layout places nothing"
+
+
+def t_league_results_poll_while_the_relay_still_changes_them():
+    out = _cc_node(["showLeagueResults"], """
+const states = [];
+for (const r of [{state: 'sending'}, {state: 'failed', final: false}, {status: 'pending'},
+                 {state: 'failed', final: true}, {state: 'sent', status: 'stored'}]) {
+  showLeagueResults({configured: true, results: [r], recordings: []});
+  states.push(leagueResultsOpen);
+}
+console.log(JSON.stringify(states));""",
+                   """
+let leagueResultsOpen = false;
+const document = {createElement: () => new El()};
+El.prototype.append = function () {}; El.prototype.appendChild = function () {}; $('ls-rec').options = [];
+function leagueResultText() { return ''; }""")
+    if out is not None:
+        assert json.loads(out) == [True, True, True, False, False], \
+            f"only a sending, retrying or pending result keeps the poll on: {out}"
+    tick = _page_fn(_cc_page(), "refresh")
+    assert "if (currentView === 'profile' && leagueResultsOpen) pollOnce('league', loadLeagueEvent);" in tick
+
+
+def t_home_polls_one_request_at_a_time():
+    out = _cc_node(["pollOnce"], """
+let started = 0, release;
+const slow = () => { started++; return new Promise(r => { release = r; }); };
+pollOnce('k', slow); await tick(); pollOnce('k', slow); await tick();
+const before = started; release(); await tick(); pollOnce('k', slow); await tick();
+console.log(JSON.stringify([before, started]));""", "const pollsInFlight = new Set();")
+    if out is not None:
+        assert json.loads(out) == [1, 2], f"a poll waits for its previous answer: {out}"
+    tick = _page_fn(_cc_page(), "refresh")
+    for key in ("'track'", "'invite'", "'timing'", "'race'"):
+        assert "pollOnce(" + key in tick, f"the Home poll {key} has an in-flight guard"
+    timing = _page_fn(_cc_page(), "fetchEventTiming")
+    serve = timing[timing.index("$('evt-timing-serve').onclick"):]
+    assert "catch (e) { r = {ok: false, error: 'Control Center not reachable.'}; }" in serve, \
+        "a lost server shows an error on Serve instead of throwing"
+
+
 if __name__ == "__main__":
     for name, fn in sorted(globals().items()):
         if name.startswith("t_") and callable(fn):

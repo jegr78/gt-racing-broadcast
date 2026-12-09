@@ -1127,7 +1127,7 @@ function showView(name) {
   // Profile view: switcher/profile.env loaded once; graphics/media gallery
   // (the old 'assets' view's job) likewise re-uses fetchAssetFiles.
   if (name === 'profile' && !profilesLoaded) { profilesLoaded = true; loadProfiles(); }
-  if (name === 'profile' && !timingHostLoaded) { timingHostLoaded = true; loadTimingHost(); loadLeagueEvent(); loadRaceReviews(); }
+  if (name === 'profile' && !timingHostLoaded) { timingHostLoaded = true; loadProfileSections(); }
   if (name === 'report') loadRaceReviews();
   if (name === 'profile' && !assetsLoaded) { assetsLoaded = true; fetchAssetFiles(); }
   if (name === 'preflight' && !preflightRun) { preflightRun = true; runPreflight(); }
@@ -1200,6 +1200,13 @@ async function reportSend() {
 
 // Race reviews (#1440): the list in the Report view, the copy folder in the Profile view.
 let raceReviews = null;
+let profileSectionsFor;   // the league the timing host, league service and race review sections show
+function loadProfileSections() {
+  profileSectionsFor = activeProfile;
+  $('ls-ref').value = '';
+  $('ls-installed').hidden = true;
+  loadTimingHost(); loadLeagueEvent(); loadRaceReviews();
+}
 let raceReviewBusy = false;   // one review at a time: every Make waits while one is made
 function raceReviewDate(name) {
   const m = /(\d{4})(\d{2})(\d{2})-(\d{2})(\d{2})(\d{2})/.exec(name || '');
@@ -1279,7 +1286,9 @@ async function saveRaceReviewFolder() {
   } catch (e) { d = {ok: false, error: 'Control Center not reachable.'}; }
   b.disabled = false;
   if (!d.ok || d.warning) { err.hidden = false; err.textContent = d.ok ? 'Saved. ' + d.warning : (d.error || 'saving failed'); }
+  const typed = $('rr-folder').value;
   await loadRaceReviews();
+  if (!d.ok) $('rr-folder').value = typed;
 }
 
 function toggleConsole(force) {
@@ -1483,15 +1492,20 @@ $('evt-title-input').addEventListener('keydown', async (e) => {
 $('evt-title-input').addEventListener('blur', () => { if (evtEditing) stopEditEventTitle(); });
 
 // The event's GT7 track layout (Home; #1129)
-let evtTrackLoaded = false;
+let evtTrackLoaded = false, evtTrackLayoutsAt = 0;
+const EVT_TRACK_LAYOUTS_MS = 60000;   // how often the poll asks for the layout list again
 function trackLabel(t) {
   return [t.track, t.layout].filter(Boolean).join(' ') + (t.reverse ? ' (reverse)' : '');
 }
 function renderEventTrack(d) {
   const sel = $('evt-track');
-  if (d.layouts && d.layouts.length && sel.options.length <= 1) {
+  const ids = [...sel.options].slice(1).map(o => o.value).join(',');
+  if (d.layouts && d.layouts.length && d.layouts.map(t => t.id).join(',') !== ids) {
+    const keep = sel.value;
+    while (sel.options.length > 1) sel.remove(1);
     for (const t of d.layouts)
       sel.appendChild(new Option(trackLabel(t) + (t.line ? '' : ' · no line'), t.id));
+    sel.value = keep;
   }
   if (document.activeElement !== sel) sel.value = d.pick ? d.pick.id : '';
   const notes = [];
@@ -1503,10 +1517,15 @@ function renderEventTrack(d) {
 }
 async function fetchEventTrack() {
   let d;
-  const url = '/api/event-track' + (evtTrackLoaded ? '' : '?layouts=1');
+  const layouts = !evtTrackLoaded || Date.now() - evtTrackLayoutsAt >= EVT_TRACK_LAYOUTS_MS;
+  const url = '/api/event-track' + (layouts ? '?layouts=1' : '');
   try { d = await (await fetch(url, {cache: 'no-store'})).json(); }
   catch (e) { return; }                    // server gone, keep last state
-  if (d && d.ok) { evtTrackLoaded = true; $('evt-track-err').hidden = true; renderEventTrack(d); }
+  if (d && d.ok) {
+    evtTrackLoaded = true;
+    if (layouts) evtTrackLayoutsAt = Date.now();
+    $('evt-track-err').hidden = true; renderEventTrack(d);
+  }
   else if (d) { $('evt-track-err').textContent = d.error || 'could not read the track layouts'; $('evt-track-err').hidden = false; }
 }
 $('evt-track').addEventListener('change', async (e) => {
@@ -1532,19 +1551,24 @@ function renderEventRace(s) {
   if (document.activeElement !== $('evt-race-restart')) $('evt-race-restart').value = s.restart || 'keep';
   if (document.activeElement !== $('evt-race-lastlap')) $('evt-race-lastlap').value = s.last_lap_s || 5;
 }
+let raceSeq = 0, raceSaving = 0;   // a poll neither overtakes nor outlives a save
 async function fetchEventRace() {
+  if (raceSaving) return;
+  const seq = ++raceSeq;
   let d;
   try { d = await (await fetch('/api/event-race', {cache: 'no-store'})).json(); }
   catch (e) { return; }                    // server gone, keep last state
-  if (d && d.ok) renderEventRace(d.settings);
+  if (seq === raceSeq && d && d.ok) renderEventRace(d.settings);
 }
 async function saveEventRace(changes) {
+  ++raceSeq; raceSaving++;
   let d;
   try {
     d = await (await fetch('/api/event-race', {method: 'POST',
         headers: {'Content-Type': 'application/json'},
         body: JSON.stringify(Object.assign({expectedProfile: activeProfile}, changes))})).json();
   } catch (e) { d = {ok: false, error: 'Control Center not reachable.'}; }
+  finally { raceSaving--; }
   $('evt-race-err').hidden = !!d.ok;
   if (!d.ok) { $('evt-race-err').textContent = d.error || 'could not save the race settings'; fetchEventRace(); return; }
   renderEventRace(d.settings);
@@ -1563,9 +1587,11 @@ $('evt-race-laps').addEventListener('change', e => {
 
 // The event's driver telemetry invite link (Home; #1111)
 // A reply older than the newest request (a poll sent before "New link") is dropped.
-const linkSeq = {invite: 0, timing: 0};
+const linkSeq = {invite: 0, timing: 0}, linkPosting = {invite: 0, timing: 0};
 async function fetchEventInvite(regenerate) {
+  if (!regenerate && linkPosting.invite) return;
   const seq = ++linkSeq.invite;
+  if (regenerate) linkPosting.invite++;
   let d;
   try {
     d = await (await fetch('/api/event-invite', regenerate
@@ -1573,6 +1599,7 @@ async function fetchEventInvite(regenerate) {
          body: JSON.stringify({new: true, expectedProfile: activeProfile})}
       : {cache: 'no-store'})).json();
   } catch (e) { return; }                  // server gone, keep last state
+  finally { if (regenerate) linkPosting.invite--; }
   if (seq !== linkSeq.invite) return;
   $('evt-invite-err').hidden = !!(d && d.ok);
   if (!d || !d.ok) { $('evt-invite-err').textContent = (d && d.error) || 'could not read the invite'; return; }
@@ -1585,7 +1612,9 @@ async function fetchEventInvite(regenerate) {
 }
 // The event's public live timing link (Home; #1128)
 async function fetchEventTiming(regenerate) {
+  if (!regenerate && linkPosting.timing) return;
   const seq = ++linkSeq.timing;
+  if (regenerate) linkPosting.timing++;
   let d;
   try {
     d = await (await fetch('/api/event-timing', regenerate
@@ -1593,6 +1622,7 @@ async function fetchEventTiming(regenerate) {
          body: JSON.stringify({new: true, expectedProfile: activeProfile})}
       : {cache: 'no-store'})).json();
   } catch (e) { return; }
+  finally { if (regenerate) linkPosting.timing--; }
   if (seq !== linkSeq.timing) return;
   $('evt-timing-err').hidden = !!(d && d.ok);
   if (!d || !d.ok) { $('evt-timing-err').textContent = (d && d.error) || 'could not read the timing link'; return; }
@@ -1622,8 +1652,11 @@ async function fetchEventTiming(regenerate) {
     if (!(await confirmModal(to === 'funnel'
         ? 'Hand out the Funnel link? Viewers on the hosted page are moved to the Funnel page.'
         : 'Hand out the hosted link? Viewers on the Funnel page are moved to the hosted page.'))) return;
-    const r = await (await fetch('/api/event-timing', {method: 'POST',
-      headers: {'Content-Type': 'application/json'}, body: JSON.stringify({serve: to, expectedProfile: activeProfile})})).json();
+    let r;
+    try {
+      r = await (await fetch('/api/event-timing', {method: 'POST',
+        headers: {'Content-Type': 'application/json'}, body: JSON.stringify({serve: to, expectedProfile: activeProfile})})).json();
+    } catch (e) { r = {ok: false, error: 'Control Center not reachable.'}; }
     if (!r.ok) { $('evt-timing-err').hidden = false; $('evt-timing-err').textContent = r.error; return; }
     fetchEventTiming(false);
   };
@@ -1891,9 +1924,20 @@ async function refresh() {
   if (currentView === 'home' && relayUp && s.relay.http_ok) fetchRelayLive();
   if (currentView === 'home') fetchEventTitle();
   // The layout list is a local file read while the relay is down: load it once then.
-  if (currentView === 'home' && ((relayUp && s.relay.http_ok) || !evtTrackLoaded)) fetchEventTrack();
-  if (currentView === 'home') { fetchEventInvite(); fetchEventTiming(); fetchEventRace(); }
+  if (currentView === 'home' && ((relayUp && s.relay.http_ok) || !evtTrackLoaded)) pollOnce('track', fetchEventTrack);
+  if (currentView === 'home') {
+    pollOnce('invite', () => fetchEventInvite()); pollOnce('timing', () => fetchEventTiming());
+    pollOnce('race', fetchEventRace);
+  }
   if (currentView === 'profile') fetchAssetFiles();
+  if (currentView === 'profile' && leagueResultsOpen) pollOnce('league', loadLeagueEvent);
+}
+// One request per poll at a time: a slow answer is not stacked by the next tick.
+const pollsInFlight = new Set();
+function pollOnce(key, fn) {
+  if (pollsInFlight.has(key)) return;
+  pollsInFlight.add(key);
+  Promise.resolve().then(fn).catch(() => {}).finally(() => pollsInFlight.delete(key));
 }
 
 // Setup wizard (on-demand /api/init/plan)
@@ -2771,7 +2815,9 @@ function addSettingsRow() { addEnvEditorRow('envrows'); }
 function collectSettings() { return collectEnvEditor('envrows'); }
 
 const GT7_FORWARD_ENV = 'RACECAST_GT7_FORWARD';
-async function loadSettings(force) {
+let envShown = null;   // the .env rows as last read, to tell unsaved edits apart
+// keepEdits: a save elsewhere on the page refreshes the rows only when they hold no unsaved edit.
+async function loadSettings(force, keepEdits) {
   if (force && !(await confirmModal('Reload from disk and discard any unsaved edits?'))) return;
   $('env-err').hidden = true;
   loadFontLibrary();
@@ -2782,9 +2828,12 @@ async function loadSettings(force) {
   catch (e) { showEnvErr('Control Center not reachable.'); return; }
   if (!d.ok) { showEnvErr(d.error || 'could not read .env'); return; }
   $('env-path').textContent = d.path;
-  const c = $('envrows');
-  c.textContent = '';
-  d.entries.forEach(e => c.appendChild(settingsRow(e.key, e.value)));
+  if (!(keepEdits && envShown !== null && JSON.stringify(collectSettings()) !== envShown)) {
+    const c = $('envrows');
+    c.textContent = '';
+    d.entries.forEach(e => c.appendChild(settingsRow(e.key, e.value)));
+    envShown = JSON.stringify(collectSettings());
+  }
   const arm = $('feed-arm');
   if (arm.value === (arm.dataset.saved || 'auto')) arm.value = feedArmMode(d.entries);  // keeps an unsaved pick
   arm.dataset.saved = feedArmMode(d.entries);
@@ -2911,7 +2960,7 @@ async function savePsIp(){
     hint.textContent = d.ok
       ? 'Saved RACECAST_GT7_PS_IP — restart the relay to apply.'
       : ('Could not save: ' + (d.error || 'unknown error'));
-    if(d.ok && typeof loadSettings === 'function'){ loadSettings(); }  // refresh the .env editor (no force = no discard-edits confirm)
+    if(d.ok && typeof loadSettings === 'function'){ loadSettings(false, true); }
   }catch(e){ hint.textContent = 'Save failed: ' + e; }
 }
 
@@ -2926,7 +2975,7 @@ async function saveGt7Forward(){
       $('gt7-fwd').dataset.saved = d.value;
       hint.textContent = d.value ? 'Saved RACECAST_GT7_FORWARD, restart the relay to apply.'
                                  : 'Forwarding off, restart the relay to apply.';
-      loadSettings();
+      loadSettings(false, true);
     } else { hint.textContent = 'Could not save: ' + (d.error || 'unknown error'); }
   }catch(e){ hint.textContent = 'Save failed: ' + e; }
 }
@@ -2953,7 +3002,7 @@ async function saveFeedArm(){
     if(d.ok){
       $('feed-arm').dataset.saved = d.mode;
       status.textContent = (d.mode === 'manual' ? 'Saved manual arm' : 'Saved auto-arm') + ', restart the relay to apply.';
-      loadSettings();
+      loadSettings(false, true);
     } else { status.textContent = 'Could not save: ' + (d.error || 'unknown error'); }
   }catch(e){ status.textContent = 'Save failed: ' + e; }
 }
@@ -3316,7 +3365,10 @@ function leagueResultText(r) {
   else if (r.graphic_error) t += ' · graphic refused: ' + r.graphic_error;
   return t;
 }
+let leagueResultsOpen = false;   // a result the relay still sends or asks about
 function showLeagueResults(d) {
+  leagueResultsOpen = !!d.configured && (d.results || []).some(r => r.state === 'sending'
+    || (r.state === 'failed' && !r.final) || r.status === 'pending');
   const box = $('ls-results');
   box.textContent = '';
   (d.results || []).forEach(r => {
@@ -3418,6 +3470,7 @@ async function loadLeagueEventRef() {
   b.disabled = false;
   if (!d.ok) { $('ls-err').hidden = false; $('ls-err').textContent = d.error || 'loading failed'; return; }
   await loadLeagueEvent();
+  ovRefreshSharedWidgets();
   const placed = Object.entries(d.installed || {}).map(([name, slot]) => name + ' \u2192 ' + slot);
   if (placed.length) { $('ls-installed').hidden = false; $('ls-installed').textContent = 'League graphics: ' + placed.join(', '); }
   if ((d.warnings || []).length) { $('ls-err').hidden = false; $('ls-err').textContent = d.warnings.join('\n'); }
@@ -3452,6 +3505,7 @@ async function loadProfiles(force) {
     from.appendChild(o);
   });
   activeProfile = d.active || null;
+  if (timingHostLoaded && (force || profileSectionsFor !== activeProfile)) loadProfileSections();
   const label = d.active || 'no profile';
   $('profile-active-sub').textContent = label;
   const nameEl = $('active-profile-name');
@@ -3534,7 +3588,6 @@ async function useProfile(name) {
   tmReset();                              // the recordings belong to the profile
   loadProfiles();
   loadProfileEnv();
-  loadLeagueEvent();
   refresh();
   offerRestart();                         // running services still serve the old league
 }
@@ -3717,6 +3770,7 @@ const OV_CANVAS_W = 1920, OV_CANVAS_H = 1080;
 // (50/100/150/200%) are a subset, so keep them in sync with this ladder.
 const OV_ZOOM_LADDER = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 2];
 const ovState = {page: 'hud', active: '', slots: [], sample: {}, flagPresets: [], preview: null,
+                 audience: {widgets: []}, league: {widgets: []},
                  baseCss: '', body: '',
                  layout: null, fonts: [], library: [], scale: 1, sel: null,
                  shadow: null, selBox: null, fields: {}, undo: [], redo: [],
@@ -3873,6 +3927,22 @@ function ovPopulateSlotPicker() {
 function ovSharedWidget(id) {
   return id.startsWith('audience-') || id.startsWith('league-widget-');
 }
+// Rereads the slot list after the league event changed, keeping the scene draft.
+async function ovRefreshSharedWidgets() {
+  if (!ovState.layout) return;             // the builder reads the slots when it opens
+  const sequence = ovLoadSequence, page = ovState.page, profile = ovState.active;
+  let slots;
+  try { slots = await (await fetch('/api/overlay/slots?page=' + page, {cache: 'no-store'})).json(); }
+  catch (e) { return; }
+  if (sequence !== ovLoadSequence || page !== ovState.page || profile !== ovState.active || !slots.ok) return;
+  if (slots.audience?.ok && slots.audience.active !== profile) return;
+  ovState.allSlots = slots.slots || [];
+  ovState.audience = slots.audience || {widgets: []};
+  ovState.league = slots.league || {widgets: []};
+  ovState.body = slots.body || '';
+  ovState.baseCss = ovShadowCss(slots.css || '');
+  ovReloadCanvasFromLayout();
+}
 function leagueWidgetsOpen() {
   leagueWidgetsList();
   $('league-dialog').showModal();
@@ -3892,7 +3962,7 @@ function leagueWidgetsList() {
     const title = document.createElement('span');
     title.textContent = w.title + ' · ' + w.form + (w.listed ? '' : ' · no longer listed by the league service, stays hidden on air') + ' ';
     row.appendChild(title);
-    const placed = Object.prototype.hasOwnProperty.call(ovState.layout.slots, id);
+    const placed = !!ovState.layout && Object.prototype.hasOwnProperty.call(ovState.layout.slots, id);
     const b = document.createElement('button'); b.type = 'button';
     b.textContent = placed ? 'Remove from this scene' : 'Place in this scene';
     b.onclick = () => leagueWidgetPlace(id, !placed);
