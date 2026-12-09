@@ -1768,6 +1768,95 @@ var document = {querySelector: function (sel) {
     assert got == [["dot-alarm"], []], f"the Live tab, where the question sits, carries an alarm dot until the answer: {got}"
 
 
+def t_a_clicked_button_never_freezes_the_senders_or_a_sets_cell():
+    got = _js_fn(os.path.join(ROOT, "src", "console", "driver-desk.js"), "editing", """(function () {
+      var inside = true;
+      var box = {contains: function () { return inside; }};
+      var out = [];
+      [["BUTTON", true], ["SELECT", true], ["INPUT", true], ["SELECT", false]].forEach(function (c) {
+        document.activeElement = {tagName: c[0]}; inside = c[1]; out.push(editing(box));
+      });
+      document.activeElement = null; out.push(editing(box));
+      return out;
+    })()""", prelude="var document = {activeElement: null};\n")
+    if got is None:
+        return
+    assert got == [False, True, True, False, False], \
+        f"only an open select or a typed input holds a part, a focused button never does: {got}"
+    src = _src("console", "driver-desk.js")
+    senders = src[src.index("function renderSenders("):src.index("function markStale(")]
+    sets = src[src.index("function fillSets("):src.index("function tyreRow(")]
+    for name, fn, box in (("senders", senders, "sendBody"), ("Sets cell", sets, "t.sets")):
+        assert "contains(document.activeElement)" not in fn and f"editing({box})" in fn, \
+            f"the {name} hold only for a select or an input: {fn}"
+    assert "key === sendKey" in senders, "an unchanged senders table is not rebuilt under the pointer"
+    pending = src[src.index("function pendingControls("):src.index("function fillSets(")]
+    assert "name.blur()" in pending, "a named set's compound select gives up the focus so its Sets cell updates"
+
+
+def t_the_desk_polls_one_round_at_a_time_and_renders_the_state_after_an_action():
+    desk = os.path.join(ROOT, "src", "console", "driver-desk.js")
+    got = tower._run("var console_ = console;\n" + tower._function(desk, "serial") + """
+;(async function () {
+  var rounds = [], gates = [];
+  var refresh = serial(function () {
+    var n = gates.length;
+    rounds.push("start " + n);
+    return new Promise(function (ok) { gates.push(function () { rounds.push("render " + n); ok(); }); });
+  });
+  refresh();                 // the 2 s tick
+  refresh(); refresh();      // two actions while it runs
+  var busy = refresh.busy();
+  await new Promise(function (ok) { setTimeout(ok, 0); });
+  gates[0]();
+  await new Promise(function (ok) { setTimeout(ok, 0); });
+  gates[1] && gates[1]();
+  await new Promise(function (ok) { setTimeout(ok, 0); });
+  var boom = serial(function () { throw new Error("render"); });
+  console.error = function () {};
+  await boom();
+  console_.log(JSON.stringify({rounds: rounds, busy: busy, after: refresh.busy(), boomFree: !boom.busy()}));
+})();""")
+    if got is None:
+        return
+    assert got["rounds"] == ["start 0", "render 0", "start 1", "render 1"], \
+        f"calls during a round queue exactly one later round, which renders last: {got}"
+    assert got["busy"] and not got["after"], got
+    assert got["boomFree"], "a round that throws still frees the poll"
+    due = _js_fn(desk, "pollDue", "[pollDue(false, false, 1), pollDue(true, false, 3), pollDue(false, true, 1),"
+                 " pollDue(false, true, 3)]")
+    assert due == [True, False, False, True], f"a tick skips while a round runs and polls every 6 s once stale: {due}"
+    src = _src("console", "driver-desk.js")
+    call = src[src.index("async function call("):src.index("async function act(")]
+    assert "new AbortController()" in call and "POLL_TIMEOUT_MS" in call and "clearTimeout(" in call, \
+        f"a stalled poll is given up: {call}"
+    assert "body === undefined ? new AbortController()" in call, "only a GET poll is aborted, never an action"
+    assert "var POLL_TIMEOUT_MS = 4000;" in src
+    assert "var refresh = serial(poll);" in src and "setInterval(refresh, 2000)" not in src and \
+        "pollDue(refresh.busy(), state.fails >= STALE_POLLS, ++ticks)" in src, "the 2 s tick goes through the guard"
+
+
+def t_restart_released_says_when_the_cover_or_banner_stayed():
+    cases = [{"cover": True, "note": None, "banner": "ok"},
+             {"cover": False, "note": "not raised from this desk", "banner": "not raised here"},
+             {"cover": False, "note": "cover not changed", "banner": "ok"},
+             {"cover": True, "note": None, "banner": "no Setup tab control"},
+             None]
+    got = _desk_fn("releaseNote", "[" + ",".join("releaseNote(" + json.dumps(c) + ")" for c in cases) + "]")
+    if got is None:
+        return
+    assert got[0] == {"text": "Restart released", "error": False}, got[0]
+    assert got[1] == {"text": "Restart released; cover: not raised from this desk, left as it is", "error": False}, \
+        f"a cover this desk did not raise is named, not an error: {got[1]}"
+    assert got[2] == {"text": "Restart released; cover: cover not changed", "error": True}, got[2]
+    assert got[3] == {"text": "Restart released; banner: no Setup tab control", "error": True}, got[3]
+    assert got[4]["error"] and got[4]["text"].startswith("Restart released; cover and banner"), got[4]
+    src = _src("console", "driver-desk.js")
+    rel = src[src.index('var release = button("Restart released"'):src.index("var endCrash")]
+    assert 'call("/red-flag", {on: false}, true)' in rel and "releaseNote(await lower)" in rel, \
+        f"the desk waits for the cover's answer before it says the restart is released: {rel}"
+
+
 if __name__ == "__main__":
     for name, fn in sorted(globals().items()):
         if name.startswith("t_") and callable(fn):

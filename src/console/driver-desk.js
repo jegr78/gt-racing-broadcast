@@ -375,6 +375,38 @@
     if (!miss.length) return {text: "RED FLAG: " + (asks ? "banner and cover up. " + ask : "banner, cover and race held"), error: false};
     return {text: "RED FLAG: " + miss.join("; ") + (asks ? ". " + ask : d.race_error ? "" : "; race held"), error: true};
   }
+  // What Restart released says on the Race Control desk once the relay answered the cover's lowering.
+  function releaseNote(d) {
+    if (!d) return {text: "Restart released; cover and banner unchanged: the relay refused or did not answer", error: true};
+    var miss = [], error = false;
+    if (!d.cover && d.note === "not raised from this desk") miss.push("cover: not raised from this desk, left as it is");
+    else if (!d.cover) { miss.push("cover: " + (d.note || "not lowered")); error = true; }
+    if (d.banner !== "ok" && d.banner !== "not raised here") { miss.push("banner: " + d.banner); error = true; }
+    return {text: "Restart released" + (miss.length ? "; " + miss.join("; ") : ""), error: error};
+  }
+  // True while a select or an input inside `box` has the focus; a button keeps the focus after a click and holds nothing.
+  function editing(box) {
+    var a = document.activeElement;
+    return !!a && (a.tagName === "SELECT" || a.tagName === "INPUT") && box.contains(a);
+  }
+  // Runs `fn` one round at a time; calls during a round queue exactly one more round after it.
+  function serial(fn) {
+    var running = null, again = false;
+    function run() {
+      if (running) { again = true; return running; }
+      running = Promise.resolve().then(fn).catch(function (e) { console.error(e); }).then(function () {
+        running = null;
+        if (again) { again = false; run(); }
+      });
+      return running;
+    }
+    run.busy = function () { return !!running; };
+    return run;
+  }
+  // Whether a 2 s tick polls: never over a running round, every third tick while the relay stays away.
+  function pollDue(busy, stale, tick) {
+    return !busy && (!stale || tick % 3 === 0);
+  }
   // The teams whose next car left its box before the old car stood: Race Control decides each.
   function earlyMarks(r) {
     return ((r && r.entries) || []).filter(function (e) { return e.early_exit; }).map(function (e) {
@@ -636,12 +668,18 @@
       to.className = "msg cur" + (to === msgs.live ? "" : " part") + (err ? " err" : "");
     }
 
+    // A GET poll gives up after this; an action waits for its answer, since a slow one may still succeed.
+    var POLL_TIMEOUT_MS = 4000;
     async function call(path, body, quiet, where, conflict) {
+      var abort = body === undefined ? new AbortController() : null;
+      var timer = abort ? setTimeout(function () { abort.abort(); }, POLL_TIMEOUT_MS) : 0;
       try {
         var r = await fetch(base + path, {method: body === undefined ? "GET" : "POST",
           headers: body === undefined ? {} : {"Content-Type": "application/json"},
-          body: body === undefined ? undefined : JSON.stringify(body), cache: "no-store"});
+          body: body === undefined ? undefined : JSON.stringify(body), cache: "no-store",
+          signal: abort ? abort.signal : undefined});
         var d = await r.json().catch(function () { return {}; });
+        clearTimeout(timer);
         if (r.status === 409 && conflict) {
           say(conflict, true, where);
           refresh();
@@ -652,7 +690,7 @@
           return null;
         }
         return d;
-      } catch (e) { if (!quiet) say("relay not reachable", true, where); return null; }
+      } catch (e) { clearTimeout(timer); if (!quiet) say("relay not reachable", true, where); return null; }
     }
     async function act(path, body, done, conflict) {
       var where = part;
@@ -834,9 +872,13 @@
       if (tyreCrash !== null) act("/drivers/race/restart-tyres", {new: restartTyres.value === "new", crash: tyreCrash},
                                   "Restart tyres set");
     });
-    var release = button("Restart released", "", "release", function () {
-      if (fullRedFlag) call("/red-flag", {on: false});
-      act("/drivers/race/release", {}, "Restart released");
+    var release = button("Restart released", "", "release", async function () {
+      var where = part;
+      var lower = fullRedFlag ? call("/red-flag", {on: false}, true) : null;
+      var d = await act("/drivers/race/release", {}, "Restart released");
+      if (!lower) return;
+      var note = releaseNote(await lower);
+      if (d) say(note.text, note.error, where);
     });
     // The standings shown under the flag become the result; cover and banner stay as they are.
     var endCrash = null;
@@ -1517,6 +1559,7 @@
                         [opt("", p.kind[0].toUpperCase() + p.kind.slice(1) + " set: compound?")].concat(
                           COMPOUNDS.slice(1).map(function (c) { return opt(c[0], c[1]); })));
           name.addEventListener("change", function () {
+            name.blur();
             if (name.value) act("/drivers/race/tyre-set", {entry: entry, index: p.index, change: true, code: name.value},
                                 "Tyre set named: " + entry);
           });
@@ -1536,7 +1579,7 @@
     // A row's Sets cell, rebuilt only when its sets change and none of its controls has the focus.
     function fillSets(t, entry) {
       var s = tyreSets[entry], key = JSON.stringify(s || null) + t.sel.value;
-      if (key === t.key || t.sets.contains(document.activeElement)) return;
+      if (key === t.key || editing(t.sets)) return;
       t.key = key;
       t.sets.replaceChildren(el("div", {cls: "pills"}, [el("span", {cls: "mono nowrap", text: s ? s.text : ""})]
         .concat(pendingControls(entry, s, t.sel))));
@@ -1923,6 +1966,7 @@
       qualiBody.replaceChildren.apply(qualiBody, rows);
     }
 
+    var sendKey = null;
     function renderSenders(rd) {
       var multi = !!rd.multi_lobby;
       var entries = Array.from(new Set(rd.rows.map(function (r) { return r.entry; })));
@@ -1964,7 +2008,9 @@
       if (!ready.length) ready = [el("tr", {}, [el("td", {cls: "muted", text: "No entries known yet."})])];
       readyBody.replaceChildren.apply(readyBody, ready);
 
-      if (sendBody.contains(document.activeElement)) return;   // keep an open choice
+      var key = JSON.stringify([entries, rd.rows]);
+      if (key === sendKey || editing(sendBody)) return;   // keep an open choice
+      sendKey = key;
       var rows = [];
       rd.rows.forEach(function (r) {
         r.senders.forEach(function (s) {
@@ -2006,7 +2052,7 @@
         t.classList.toggle("stale", stale);
       });
     }
-    async function refresh() {
+    async function poll() {
       // Both start at once; a slow recording call never holds back the race table.
       var raceCall = call("/drivers/race", undefined, true);
       var recCall = call("/drivers/race/recording", undefined, true);
@@ -2051,8 +2097,10 @@
       timingText.textContent = state.timing ? state.timing + note : "No timing link: it starts with the event.";
       timingCopy.disabled = !state.timing;
     }
+    var refresh = serial(poll);
+    var ticks = 0;
     refresh(); refreshInvite();
-    setInterval(refresh, 2000);
+    setInterval(function () { if (pollDue(refresh.busy(), state.fails >= STALE_POLLS, ++ticks)) refresh(); }, 2000);
     setInterval(refreshInvite, 15000);
     return {refresh: refresh};
   }
