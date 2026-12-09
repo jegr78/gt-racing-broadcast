@@ -1831,6 +1831,9 @@ def t_the_desk_polls_one_round_at_a_time_and_renders_the_state_after_an_action()
     assert "new AbortController()" in call and "POLL_TIMEOUT_MS" in call and "clearTimeout(" in call, \
         f"a stalled poll is given up: {call}"
     assert "body === undefined ? new AbortController()" in call, "only a GET poll is aborted, never an action"
+    cut = call.find("if (abort && abort.signal.aborted) throw")
+    assert cut > call.index("r.json()"), \
+        "a poll aborted during its body read is a failed poll, not an empty answer"
     assert "var POLL_TIMEOUT_MS = 4000;" in src
     assert "var refresh = serial(poll);" in src and "setInterval(refresh, 2000)" not in src and \
         "pollDue(refresh.busy(), state.fails >= STALE_POLLS, ++ticks)" in src, "the 2 s tick goes through the guard"

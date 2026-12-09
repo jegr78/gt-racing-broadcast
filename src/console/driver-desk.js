@@ -680,6 +680,7 @@
           signal: abort ? abort.signal : undefined});
         var d = await r.json().catch(function () { return {}; });
         clearTimeout(timer);
+        if (abort && abort.signal.aborted) throw new Error("poll timed out");   // a body cut off mid-read is no answer
         if (r.status === 409 && conflict) {
           say(conflict, true, where);
           refresh();
