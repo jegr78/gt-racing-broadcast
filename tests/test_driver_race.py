@@ -4711,6 +4711,112 @@ def t_an_early_box_exit_survives_a_relay_restart_through_the_actions_file():
         "gaps" not in dr._read_json(dr._actions_path_for(path)), "a race reset drops both"
 
 
+
+def t_an_answered_crash_question_drops_the_early_box_exit_from_the_actions_file():
+    svc, _feed, _cars, path, league = _hiccup_service()
+    assert "early" in dr._read_json(dr._actions_path_for(path))
+    crash = svc._current().crash
+    svc._crash_question = {"crash": crash, "by": "rc:Anna", "at": 0.0, "mode": "keep", "dc": []}
+    svc.answer_crash("rc:Anna", "new", crash)
+    assert "early" not in dr._read_json(dr._actions_path_for(path)), \
+        "the answered red flag ends the early box exit in the file too"
+    again = dr.Service(path, pick=lambda: {"id": "good"}, trace_for=lambda _i: TRACE,
+                       multi_lobby=lambda: True, clock=lambda: 0.0, league_path=league)
+    again.set_stints(3, None)
+    assert again._current().early_marks() == {}, "a relay restart brings back no dropped mark"
+
+
+def t_a_failed_go_board_write_is_taken_again_at_the_next_check():
+    svc, clock, race, cars = _go_restart()
+    real, fails = svc._save_actions, [2]   # go_time's write and its standings' retry
+
+    def flaky(update):
+        probe = {}
+        update(probe)
+        if fails[0] and probe.get("countdown", {}).get("restart", {}).get("edits") == {"C": 7.5}:
+            fails[0] -= 1
+            raise OSError("disk full")
+        real(update)
+    svc._save_actions = flaky
+    svc.go_time("rc:Anna", "C", 7.5)
+    doc = dr._read_json(dr._actions_path_for(svc._path))
+    assert fails[0] == 0 and doc.get("countdown", {}).get("restart", {}).get("edits") != {"C": 7.5}, \
+        f"both writes failed without failing the route: {fails} {doc}"
+    svc.tick()
+    doc = dr._read_json(dr._actions_path_for(svc._path))
+    assert doc["countdown"]["restart"]["edits"] == {"C": 7.5}, f"the next check writes the board: {doc}"
+
+
+def t_two_driver_renames_at_once_both_reach_the_actions_file():
+    import threading
+    svc, _clock = _service([{"id": "good"}])
+    actions = dr._actions_path_for(svc._path)
+    real_read, other = dr._read_json, []
+
+    def read(path):
+        doc = real_read(path)
+        if path == actions and threading.current_thread() is main and not other:
+            t = threading.Thread(target=svc.set_driver_name, args=("rc:Bo", "B", "Ann B"))
+            other.append(t)
+            t.start()
+            t.join(0.3)   # the rename racing this one, done before this one writes unless the lock holds it
+        return doc
+    main = threading.current_thread()
+    dr._read_json = read
+    try:
+        svc.set_driver_name("rc:Anna", "A", "Max A")
+    finally:
+        dr._read_json = real_read
+    other[0].join()
+    names = sorted(map(tuple, dr._read_json(actions)["driver_names"]))
+    assert names == [("A", "", "Max A"), ("B", "", "Ann B")], f"neither rename is lost: {names}"
+
+
+def t_a_failed_fastest_lap_write_is_taken_again():
+    ctx = {"roster": ROSTER, "stint": None, "remaining": None, "mode": "race"}
+    svc, _clock, _path = _dash_service(ctx)
+    svc._current().fastest = {"entry": "A", "driver": "Max A", "ms": 61234}
+    real, fails = dr._write_json, [1]
+
+    def flaky(path, doc):
+        if path == svc._fastest_path() and fails[0]:
+            fails[0] -= 1
+            raise OSError("disk full")
+        real(path, doc)
+    dr._write_json = flaky
+    try:
+        svc.save_fastest()
+        assert not os.path.exists(svc._fastest_path())
+        svc.save_fastest()
+    finally:
+        dr._write_json = real
+    assert dr._read_json(svc._fastest_path()).get("ms") == 61234, "the next save writes the lap the failed one lost"
+
+
+def t_the_newest_fastest_lap_is_the_one_written_last():
+    import threading
+    ctx = {"roster": ROSTER, "stint": None, "remaining": None, "mode": "race"}
+    svc, _clock, _path = _dash_service(ctx)
+    race = svc._current()
+    race.fastest = {"entry": "A", "driver": "Max A", "ms": 61234}
+    real, other = dr._write_json, []
+
+    def write(path, doc):
+        if path == svc._fastest_path() and not other:
+            race.fastest = {"entry": "B", "driver": "Ann B", "ms": 60999}
+            t = threading.Thread(target=svc.save_fastest)
+            other.append(t)
+            t.start()
+            t.join(0.3)   # the newer save, done before this older one writes unless it waits
+        real(path, doc)
+    dr._write_json = write
+    try:
+        svc.save_fastest()
+        other[0].join()
+    finally:
+        dr._write_json = real
+    assert dr._read_json(svc._fastest_path()).get("ms") == 60999, "an older snapshot never overwrites a newer one"
+
 if __name__ == "__main__":
     for name, fn in sorted(globals().items()):
         if name.startswith("t_") and callable(fn):

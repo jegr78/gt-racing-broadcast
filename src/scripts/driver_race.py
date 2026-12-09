@@ -561,7 +561,12 @@ def _valid_name(name, empty=False, rule=driver_invite.NAME):
 def _saved_overrides(path):
     """[[entry, registered driver or "", shown name]] from the actions file; anything
     malformed is dropped."""
-    raw = _read_json(path).get("driver_names")
+    return _overrides_of(_read_json(path))
+
+
+def _overrides_of(doc):
+    """The driver names of the actions document `doc`, as _saved_overrides."""
+    raw = doc.get("driver_names")
     out = []
     for item in (raw if isinstance(raw, list) else ()):
         if isinstance(item, list) and len(item) == 3 and _text(item[0], MAX_ENTRY) \
@@ -718,6 +723,7 @@ class Service:
         self._snapshots = collections.deque(maxlen=int(MAX_DELAY_S / SNAPSHOT_EVERY_S) + 4)
         self._saved_fastest = None
         self._saved_by_class = {}
+        self._fastest_lock = threading.Lock()   # one fastest lap write at a time, newest snapshot last
         self._class_map = {}       # entry -> class, from the last roster seen
         self._line_cache = None
         self._settings_cache = None
@@ -766,6 +772,7 @@ class Service:
         self._crash_dirty = False     # a crash change not yet written
         self._crash_failing = False
         self._lobbies_dirty = self._lobbies_failing = False
+        self._go_dirty = self._go_failing = False
         self._early_saved = ({}, {})
         self._go = go_countdown.Board(saved.get("countdown"))   # Race Control's GO countdowns (#1436)
 
@@ -965,24 +972,26 @@ class Service:
     def save_fastest(self):
         """Persist the race's fastest lap and each class's with its layout when they
         changed (they survive a relay restart); none at all removes the file. Runs
-        outside the race lock."""
-        with self._lock:
-            race = self._race
-            fastest = race.fastest if race is not None else None
-            by_class = {c: dict(f) for c, f in race.fastest_by_class.items()} if race is not None else {}
-            track = self._race_pick
+        outside the race lock; a failed write is taken again at the next call."""
+        with self._fastest_lock:
+            with self._lock:
+                race = self._race
+                fastest = None if race is None or race.fastest is None else dict(race.fastest)
+                by_class = {c: dict(f) for c, f in race.fastest_by_class.items()} if race is not None else {}
+                track = self._race_pick
             if fastest == self._saved_fastest and by_class == self._saved_by_class:
                 return
-            self._saved_fastest = None if fastest is None else dict(fastest)
-            self._saved_by_class = by_class
-        try:
-            if fastest is None and not by_class:
-                os.remove(self._fastest_path())
-            else:
-                _write_json(self._fastest_path(), dict(fastest or {}, track=track,
-                                                       **({"by_class": by_class} if by_class else {})))
-        except OSError:
-            pass  # the race keeps it in memory; the next change writes it again
+            try:
+                if fastest is None and not by_class:
+                    os.remove(self._fastest_path())
+                else:
+                    _write_json(self._fastest_path(), dict(fastest or {}, track=track,
+                                                           **({"by_class": by_class} if by_class else {})))
+            except FileNotFoundError:
+                pass  # nothing to remove is the state wanted
+            except OSError:
+                return
+            self._saved_fastest, self._saved_by_class = fastest, by_class
 
     def set_fastest(self, who, entry=None, driver=None, ms=None, cls=None):
         """Race Control's correction: clear the fastest lap (no entry) or set it; with
@@ -1831,6 +1840,7 @@ class Service:
             race.red_flag(self._clock(), question["mode"], dc=frozenset(question["dc"]), crash=choice)
             self._crash_question = None
             self._keep_crash(race)
+            self._keep_early(race)
         return self.standings()
 
     def restart_point(self, who, t_wall, crash):
@@ -2121,7 +2131,8 @@ class Service:
 
     def _go_sync(self, race):
         """Follow the race on the GO countdowns (under the lock): audit each box exit that
-        ends one, and keep the board in the actions file when it changed."""
+        ends one, and keep the board in the actions file when it changed; a failed write
+        is taken again at the next check."""
         wall = self._wall()
         off = wall - self._clock()
         restart = race.restart_go()
@@ -2133,14 +2144,24 @@ class Service:
         for entry, early in self._go.sync(wall, restart, change):
             self._log("race", "go_out", entry=entry, early=early)
         if self._go.take_changed():
-            state = self._go.state()
+            self._go_dirty = True
+        if not self._go_dirty:
+            return
+        state = self._go.state()
 
-            def update(doc):
-                if state:
-                    doc["countdown"] = state
-                else:
-                    doc.pop("countdown", None)
+        def update(doc):
+            if state:
+                doc["countdown"] = state
+            else:
+                doc.pop("countdown", None)
+        try:
             self._save_actions(update)
+        except OSError as exc:
+            if not self._go_failing:
+                LOG.warning("GO countdowns not saved: %s", exc)
+            self._go_failing = True
+            return
+        self._go_dirty = self._go_failing = False
 
     def go_time(self, who, entry, seconds):
         """Race Control's GO countdown time for `entry`: a held car's own seconds under a
@@ -2311,14 +2332,14 @@ class Service:
         name = name.strip() if isinstance(name, str) else name
         if not _valid_name(name, empty=True):
             raise ValueError("name is up to 24 letters, digits, spaces, _ . or -")
-        saved = [o for o in _saved_overrides(_actions_path_for(self._path)) if o[:2] != [entry, driver]]
-        if name and len(saved) >= MAX_QUALI:
-            raise ValueError(f"at most {MAX_QUALI} driver names")
 
         def update(doc):
+            saved = [o for o in _overrides_of(doc) if o[:2] != [entry, driver]]
+            if name and len(saved) >= MAX_QUALI:
+                raise ValueError(f"at most {MAX_QUALI} driver names")
+            self._log(who, "driver_name", entry=entry, driver=driver, name=name)
             doc["driver_names"] = saved + ([[entry, driver, name]] if name else [])
         with self._lock:
-            self._log(who, "driver_name", entry=entry, driver=driver, name=name)
             self._save_actions(update)
             self._current().set_driver_name(entry, driver, name)
         return self.standings()
