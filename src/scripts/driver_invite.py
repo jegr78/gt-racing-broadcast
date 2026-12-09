@@ -113,13 +113,16 @@ def _problem(entry, name, segment, rule=NAME):
 
 def issue(invite, entry, name, segment=None):
     """A signed code for one registration of `invite` (from `current`). Raises
-    ValueError on a bad name, entry or segment."""
+    ValueError on a bad name, entry or segment, or a code longer than MAX_CODE."""
     problem = _problem(entry, name, segment)
     if problem:
         raise ValueError(problem)
     doc = {"e": entry, "s": segment, "n": name, "c": secrets.token_urlsafe(9)}
     payload = _b64(json.dumps(doc, separators=(",", ":")).encode("utf-8"))
-    return PREFIX + payload + "." + _sign(invite["key"], payload)
+    code = PREFIX + payload + "." + _sign(invite["key"], payload)
+    if len(code) > MAX_CODE:             # each non-ASCII character takes six in the code
+        raise ValueError("the entry and stint names are too long for a driver code: ask the producer")
+    return code
 
 
 def verify(invite, code):
