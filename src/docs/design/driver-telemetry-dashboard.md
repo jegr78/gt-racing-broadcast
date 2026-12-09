@@ -1,7 +1,8 @@
 # Driver telemetry dashboard
 
-Confirmed product scope, 2026-11-10. Implementation has not started. A probe in
-real league lobbies comes first (see "Probe"); its results may change this design.
+Confirmed product scope, 2026-11-10. The sender, the relay's ingest, the driver race
+and the dashboards are built. The probe in real league lobbies (see "Probe") has not
+run yet; its results may change this design.
 
 Open blocker for league use, 2026-11-12: most drivers run a dashboard app on the
 phone they would also send from, and the sender cannot run next to it (see
@@ -92,9 +93,13 @@ standing are open.
 - It finds the console on the LAN with a broadcast heartbeat and takes its address
   with `--console` when discovery fails. On an iPhone in probe stage 1 the broadcast
   to 255.255.255.255 failed with "No route to host", also with Local Network access
-  granted. An iPad was not tested. The sender's first such error therefore names
-  `--console`, and the invite page asks for the PlayStation's IP address and puts it
-  into every command. The sender reports an interruption to the driver.
+  granted. An iPad was not tested. A round whose broadcast fails therefore sends one
+  heartbeat to every other address of the bound interface's /24; every round tries the
+  broadcast first. Only when no address takes a heartbeat, or the sender is bound to no
+  network address, does it name `--console`, once. The invite page offers the
+  PlayStation's IP address as a fallback and puts it into the command. While searching,
+  the sender takes the console's address from the first datagram that decrypts as a GT7
+  packet. The sender reports an interruption to the driver.
 - A firewall matters only where it filters inbound UDP. Windows asks when the sender
   first listens, macOS only with its firewall on, and only Linux with an active
   firewall needs a rule. A listener that takes packets from another device needs

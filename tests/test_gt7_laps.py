@@ -80,11 +80,12 @@ def _pkt(lap, speed, angle, last_ms=-1, pid=0, slip=(1.0, 1.0, 1.0, 1.0), brake=
 
 
 def write_circle_recording(rec_dir, lap_secs=(20.0, 20.0, 16.0, 20.0), t0=1_700_000_000.0,
-                           n=400, ns=None, lost=(), slip=None, pause=None, stall=None):
+                           n=400, ns=None, lost=(), slip=None, pause=None, stall=None, late=()):
     """One lap per entry of lap_secs around the circle, `n` packets each (or ns[i] for
     lap i); lap 1 is the engine's partial first lap. From the 6th packet of a lap GT7's
     last_ms reports the previous timed lap; 10 packets of one more lap close the last one.
-    Packets are numbered from 1; the numbers in `lost` never reach the recording.
+    Packets are numbered from 1; the numbers in `lost` never reach the recording, those in
+    `late` arrive right after the next packet.
     `slip(lap, k)` returns (per-wheel slip, brake byte) for packet k of a lap, or None.
     `pause` maps a packet number to seconds of silence before it. `stall=(pid, d)` blocks the
     real writer on packet pid until its queue is full and `d` more packets were dropped."""
@@ -110,7 +111,7 @@ def write_circle_recording(rec_dir, lap_secs=(20.0, 20.0, 16.0, 20.0), t0=1_700_
                 gate.set()
                 while not w._q.empty():
                     time.sleep(0.005)
-    t, last_ms, pid = t0, -1, 0
+    t, last_ms, pid, held = t0, -1, 0, []
     for li, secs in enumerate(list(lap_secs) + [lap_secs[-1]]):
         n = ns[li] if ns and li < len(ns) else n
         dt, speed = secs / n, 1000.0 / secs
@@ -120,9 +121,14 @@ def write_circle_recording(rec_dir, lap_secs=(20.0, 20.0, 16.0, 20.0), t0=1_700_
             pid += 1
             t += (pause or {}).get(pid, 0.0)
             extra = slip(li + 1, k) if slip else None
-            if pid not in lost:
-                put(t, "~", _pkt(li + 1, speed, 2 * math.pi * k / n, last_ms, pid,
-                                   *(extra or ())))
+            packet = _pkt(li + 1, speed, 2 * math.pi * k / n, last_ms, pid, *(extra or ()))
+            if pid in late:
+                held.append(packet)
+            elif pid not in lost:
+                put(t, "~", packet)
+                for packet in held:
+                    put(t, "~", packet)
+                held = []
             if stall and pid == stall[0]:
                 assert entered.wait(10), "the writer must block on the stall packet"
             t += dt
@@ -586,6 +592,13 @@ def t_a_resumed_index_keeps_an_open_wheel_event():
             "a resume point inside a wheel event keeps it open"
         assert [(e["kind"], e["wheel"]) for e in _lap(cold, 4)["wheel_events"]] == [("wheelspin", "RL")], \
             _lap(cold, 4)["wheel_events"]
+
+
+def t_a_late_packet_is_no_lost_packet():
+    with tempfile.TemporaryDirectory() as d:
+        idx = _index(write_circle_recording(d, late={900, 901}, lost={1300}))
+        assert [_lap(idx, n)["packets_lost"] for n in (3, 4)] == [0, 1], \
+            f"ids that arrive late are not lost, a missing one still is: {[(lap['lap'], lap['packets_lost']) for lap in idx['laps']]}"
 
 
 def t_a_resumed_index_counts_lost_packets_like_a_cold_build():

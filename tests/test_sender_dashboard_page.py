@@ -234,6 +234,19 @@ def t_the_page_sends_one_request_at_a_time():
         and "setTimeout(pollLog" not in src, "no second poll chain, so a phone stays within two connections"
 
 
+def t_a_failing_data_poll_backs_off_and_an_answer_resets_it():
+    got = _run("[100, 200, 400, 800, 1600, 2000].map(P.retryDelay)")
+    if got is not None:
+        assert got == [200, 400, 800, 1600, 2000, 2000], f"each failure doubles the wait up to 2 s: {got}"
+    src = _text(PAGE)
+    assert "fetchData().then(show, lost).then(later, later)" in src and "setTimeout(poll, dataWait)" in src, \
+        "a /data poll waits the backoff before the next one"
+    show = re.search(r"function show\(data\) \{(.*?)\n  \}", src, re.S).group(1)
+    lost = re.search(r"function lost\(\) \{(.*?)\n  \}", src, re.S).group(1)
+    assert "dataWait = P.retryDelay(dataWait);" in lost and "dataWait = DATA_POLL_MS;" in show, \
+        "a failure grows the wait and any answer of the sender resets it"
+
+
 def t_only_a_refusal_makes_the_settings_read_only():
     src = _text(PAGE)
     assert "remote = r.status === 403;" in src, "a 403 from /settings means another device"

@@ -50,6 +50,8 @@ def t_batch_format_matches_the_relay():
     packets = [b"\x01" * 296, b"\x02" * 344]
     assert snd.encode_batch(packets) == tp.encode_batch(packets)
     assert snd.MAX_BATCH <= tp.MAX_BATCH, "the sender must never post more than the relay accepts"
+    assert snd.MAX_BATCH == tp.MAX_BATCH, "the relay reads a full batch as a backlog"
+    assert snd.BACKLOG <= tp.SENDER_BACKLOG, "the relay dates no backlog older than it knows of"
 
 
 def t_uploader_follows_the_rate_and_reports_outages_once():
@@ -378,6 +380,43 @@ def t_cli_takes_forward_more_than_once():
     assert code == 2 and seen["forward"] == [("127.0.0.1", 20777), ("192.0.2.9", 33740)], seen
 
 
+def t_cli_resolves_console_once_and_refuses_a_name_that_does_not_resolve():
+    seen = {}
+
+    class Refuse(snd.Sender):
+        def __init__(self, *_a, console=None, **_k):
+            seen["console"] = console
+            raise OSError("stop here")
+    names = {"ps5.lan": "192.0.2.20", "192.0.2.020": "192.0.2.16"}
+    real_lookup = snd.socket.getaddrinfo
+
+    def lookup(host, port, family=0, *rest):
+        if host in names:
+            return [(snd.socket.AF_INET, snd.socket.SOCK_DGRAM, 17, "", (names[host], port or 0))]
+        if host == "nowhere.invalid":
+            raise snd.socket.gaierror(-2, "Name or service not known")
+        return real_lookup(host, port, family, *rest)
+    real, snd.Sender, snd.socket.getaddrinfo = snd.Sender, Refuse, lookup
+    err, old = io.StringIO(), sys.stderr
+    try:
+        for given, want in (("ps5.lan", "192.0.2.20"), ("192.0.2.020", "192.0.2.16")):
+            code = snd.main(["--url", "u", "--key", "k", "--name", "n", "--console", given])
+            assert code == 2 and seen["console"] == want, \
+                f"--console {given} reaches the sender as the address packets come from: {seen}"
+        sys.stderr = err
+        try:
+            snd.main(["--url", "u", "--key", "k", "--name", "n", "--console", "nowhere.invalid"])
+        except SystemExit as exc:
+            assert exc.code == 2, exc.code
+        else:
+            raise AssertionError("a --console that does not resolve must be refused at start")
+    finally:
+        snd.Sender, snd.socket.getaddrinfo, sys.stderr = real, real_lookup, old
+    text = err.getvalue()
+    assert "--console" in text and "nowhere.invalid" in text and text.isascii(), \
+        f"the refusal names the option and the value: {text}"
+
+
 def t_cli_refuses_listen_with_forward_and_bad_names():
     out = io.StringIO()
     old = sys.stderr
@@ -538,6 +577,48 @@ def t_refused_posts_drop_or_wait_instead_of_retrying_forever():
         "a refused key waits a minute between tries"
     assert sum("Register again on the invite page" in line for line in said) == 2, said
     assert up.post_once() == 0.05 and up.pending() == 0
+
+
+def t_a_refused_keepalive_keeps_a_packet_queued_during_its_post():
+    import urllib.error
+    clock, up = [0.0], None
+
+    def opener(req, timeout):
+        up.put(b"late")
+        raise urllib.error.HTTPError(req.full_url, 400, "x", {}, None)
+    up = snd.Uploader("http://x/ingest", "K", "L", opener=opener, say=lambda line: None,
+                      clock=lambda: clock[0])
+    clock[0] = snd.KEEPALIVE_S + 1
+    try:
+        up.post_once()
+    except TypeError as exc:
+        raise AssertionError(f"a refused empty keepalive must not touch the queue: {exc!r}") from None
+    assert up.pending() == 1 and up.stats["rejected"] == 0, \
+        f"the packet queued during a refused keepalive stays queued: {up.pending()} {up.stats}"
+
+
+def t_an_unexpected_post_error_does_not_end_the_poster():
+    said, calls, waits = [], [], []
+
+    class Stop:
+        def is_set(self):
+            return len(calls) >= 4
+
+        def wait(self, s):
+            waits.append(s)
+
+    up = snd.Uploader("http://x/ingest", "K", "L", opener=lambda r, timeout: _Reply(b"{}"), say=said.append)
+
+    def post_once():
+        calls.append(1)
+        if len(calls) <= 2:
+            raise RuntimeError("boom")
+        return 0.05
+    up.post_once = post_once
+    up.run(Stop())
+    assert len(calls) == 4, f"the poster keeps posting after an unexpected error: {calls}"
+    assert sum("boom" in line for line in said) == 1, f"the error is reported once: {said}"
+    assert waits[0] > 0.05, f"the poster backs off after an unexpected error: {waits}"
 
 
 def t_a_pending_code_waits_quietly_and_announces_the_approval():
@@ -704,12 +785,29 @@ def t_a_search_that_reaches_no_address_names_the_console_option_once():
     assert sum("--console <PlayStation IP>" in line for line in said) == 1, f"the fix is named once: {said}"
 
 
+def t_a_searching_sender_latches_only_on_a_gt7_packet():
+    said = []
+    up = snd.Uploader("http://x/ingest", "K", "L", opener=lambda r, timeout: _Reply(b"{}"))
+    sender = snd.Sender(up, bind="127.0.0.1", receive_port=0, say=said.append)
+    peer = _udp()
+    try:
+        port = sender.sock.getsockname()[1]
+        peer.sendto(b"\0" * 296, ("127.0.0.1", port))
+        assert sender.receive_once() is False and sender.console is None and up.pending() == 0, \
+            f"a datagram that is no GT7 packet neither latches nor uploads: {sender.console} {said}"
+        peer.sendto(_wire_a(1), ("127.0.0.1", port))
+        assert sender.receive_once() and sender.console == "127.0.0.1", "a GT7 packet latches the console"
+    finally:
+        peer.close()
+        sender.sock.close()
+
+
 def t_a_discovered_console_is_searched_again_after_silence():
     said, clock = [], [0.0]
     up = snd.Uploader("http://x/ingest", "K", "L", opener=lambda r, timeout: _Reply(b"{}"))
     sender = snd.Sender(up, bind="127.0.0.1", receive_port=0, say=said.append, clock=lambda: clock[0])
     peer = _udp()
-    peer.sendto(b"\0" * 296, ("127.0.0.1", sender.sock.getsockname()[1]))
+    peer.sendto(_wire_a(1), ("127.0.0.1", sender.sock.getsockname()[1]))
     assert sender.receive_once() and sender.console == "127.0.0.1"
     clock[0] = snd.RELATCH_S
     sender.check_relatch()
@@ -2151,7 +2249,7 @@ def t_a_hung_fetch_ends_in_no_data():
     src = _text(DASH_PAGE)
     assert "DATA_TIMEOUT_MS = 2000;" in src and "ctl.abort()" in src, "a /data fetch is aborted after 2 s"
     assert 'typeof AbortController === "function"' in src, "the page still polls where AbortController is missing"
-    assert ".then(show, lost).then(next, next)" in src, "the next poll is scheduled whatever happened"
+    assert ".then(show, lost).then(later, later)" in src, "the next poll is scheduled whatever happened"
     assert "console.error" in src, "a render error is logged, not shown as no data"
 
 

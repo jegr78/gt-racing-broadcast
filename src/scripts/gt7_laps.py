@@ -22,7 +22,7 @@ STEP_M = 5.0
 SECTOR_M = 200.0
 MAX_TRACE_M = gt7_telemetry.MAX_SAMPLES * gt7_telemetry.SAMPLE_MIN_DIST
 COUNTED = ("reference", "counted")
-INDEX_VERSION = 14
+INDEX_VERSION = 15
 MAX_WHEEL_EVENTS = 100        # stored per lap; the lock-up and wheelspin counts cover all
 CACHE_SUFFIX = ".laps.json"
 DECIMATE_M = 2.0              # finer samples add nothing to a 5 m trace
@@ -350,6 +350,7 @@ class _Replay:
         self.raw_seek = []
         self.start, self.dropped, self.point = None, 0, None
         self.last_pid, self.lap_lost = None, 0    # packet ids missing from the open lap
+        self.missing = set()     # the open lap's missing ids that may still arrive late
         self.drop_credit = 0     # recorder drops whose id gap has not been read yet
         self.unclaimed = 0       # ids missing since the last meta record
         self.slip = gt7_telemetry.SlipEvents()
@@ -366,6 +367,7 @@ class _Replay:
             self.raw_seek = [tuple(p) for p in point.get("raw_seek", [])]
             self.start, self.dropped = point["offset"], point["dropped"]
             self.last_pid, self.lap_lost = point["last_pid"], point["lap_lost"]
+            self.missing = set(point.get("missing", ()))
             self.drop_credit, self.unclaimed = point["drop_credit"], point["unclaimed"]
             self.slip.restore(point["slip"])
             self.point = {k: v for k, v in point.items()
@@ -393,7 +395,7 @@ class _Replay:
                     "tail": self.tail, "tyre": list(self.tyre), "cur_events": list(self.cur_events),
                     "first": self.first, "raw_seek": list(self.raw_seek),
                     "last": self.last, "dropped": rec.dropped,
-                    "last_pid": self.last_pid, "lap_lost": self.lap_lost,
+                    "last_pid": self.last_pid, "lap_lost": self.lap_lost, "missing": sorted(self.missing),
                     "drop_credit": self.drop_credit, "unclaimed": self.unclaimed,
                     "slip": self.slip.state()}
         if rec.meta_records != seen_meta:
@@ -415,14 +417,25 @@ class _Replay:
             return
         if self.last is not None and wall_ts - self.last >= gt7_packet_stats.STREAM_IDLE_S:
             self.last_pid, self.drop_credit = None, 0
+            self.missing.clear()
+        if pid in self.missing:          # a late packet, counted as lost when its gap was read
+            self.missing.discard(pid)
+            if self.lap_lost:
+                self.lap_lost -= 1
+                self.unclaimed = max(0, self.unclaimed - 1)
+            return
         last = self.last_pid
         missing = gt7_packet_stats.gap(last, pid)
+        if missing:
+            self.missing.update(range(pid - missing, pid))
         credited = min(missing, self.drop_credit)
         self.drop_credit -= credited
         self.lap_lost += missing - credited
         self.unclaimed += missing - credited
         if last is None or pid > last or pid < last - gt7_packet_stats.REORDER_WINDOW:
             self.last_pid = pid
+        if self.missing:
+            self.missing = {m for m in self.missing if m >= self.last_pid - gt7_packet_stats.REORDER_WINDOW}
 
     def _feed(self, wall_ts, pkt):
         self.first = wall_ts if self.first is None else self.first
@@ -435,6 +448,7 @@ class _Replay:
             lap['service_events'] = list(self.cur_events)
             self.cur_events = []
             lap['packets_lost'], self.lap_lost = self.lap_lost, 0
+            self.missing.clear()
             lap['wheel_events'] = _relative(self.slip.close(wall_ts), lap["start"])
             times.lap_closed(lap, wall_ts)
             samples = self.cur if self.tail is None else self.cur + [self.tail]

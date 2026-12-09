@@ -1466,6 +1466,12 @@ DASHBOARD_HTML = r'''<!doctype html>
   var UPLOAD_AMBER_S = 10;
   var UPLOAD_RED_S = 30;
   var STATUS_STALE_S = 5;
+  var DATA_RETRY_MAX_MS = 2000;
+
+  // The wait before the next /data poll after a failed one: doubles up to 2 s.
+  function retryDelay(prev) {
+    return Math.min(DATA_RETRY_MAX_MS, prev * 2);
+  }
 
   function num(v) {
     return typeof v === "number" && isFinite(v);
@@ -1818,7 +1824,7 @@ DASHBOARD_HTML = r'''<!doctype html>
     return null;
   }
 
-  root.SenderPage = {bar: bar, eventBlock: eventBlock, heartbeat: heartbeat, units: units, scannable: scannable, switched: switched, switchDeadline: switchDeadline, qr: qr, UPLOAD_AMBER_S: UPLOAD_AMBER_S,
+  root.SenderPage = {bar: bar, eventBlock: eventBlock, heartbeat: heartbeat, units: units, scannable: scannable, switched: switched, switchDeadline: switchDeadline, qr: qr, retryDelay: retryDelay, UPLOAD_AMBER_S: UPLOAD_AMBER_S,
     UPLOAD_RED_S: UPLOAD_RED_S};
 })(window);
 </script>
@@ -2355,13 +2361,17 @@ DASHBOARD_HTML = r'''<!doctype html>
     }
   }
 
+  var DATA_POLL_MS = 100, dataWait = DATA_POLL_MS;
+
   function show(data) {
+    dataWait = DATA_POLL_MS;
     snap = data && data.ok ? data : null;
     setState(snap ? "live" : "waiting");
     safeDraw();
   }
 
   function lost() {
+    dataWait = P.retryDelay(dataWait);
     snap = null;
     setState("off");
     safeDraw();
@@ -2369,6 +2379,10 @@ DASHBOARD_HTML = r'''<!doctype html>
 
   function next() {
     setTimeout(poll, 100);
+  }
+
+  function later() {
+    setTimeout(poll, dataWait);
   }
 
   var statusTried = 0, logTried = 0;
@@ -2383,7 +2397,7 @@ DASHBOARD_HTML = r'''<!doctype html>
       logTried = now;
       pollLog().then(next, next);
     } else {
-      fetchData().then(show, lost).then(next, next);
+      fetchData().then(show, lost).then(later, later);
     }
   }
 
@@ -2675,7 +2689,8 @@ class Uploader:
         except urllib.error.HTTPError as exc:
             if exc.code == 400:              # this batch can never be accepted: drop it
                 self._settle(delivered=True)     # counted as rejected below, not as dropped
-                self._remove_through(last)
+                if last is not None:
+                    self._remove_through(last)
                 self.stats["rejected"] += len(batch)
                 return self._failed("the relay refused a batch (400)", wait=1.0 / self.rate_hz,
                                     plain="the broadcast refused some data")
@@ -2794,7 +2809,10 @@ class Uploader:
 
     def run(self, stop):
         while not stop.is_set():
-            wait = self.post_once()
+            try:
+                wait = self.post_once()
+            except Exception as exc:  # noqa: BLE001  a bug in one post must not end the uploads
+                wait = self._failed("unexpected error (%r)" % exc)
             if wait is None:
                 stop.set()                   # the relay dropped this code for good
                 return
@@ -4283,6 +4301,8 @@ class Sender:
             return False
         if self.listen is None:
             if self.console is None:
+                if gt7_crypto.decrypt_head(data, 4)[0] is None:
+                    return False         # only a GT7 packet names the console
                 self.console = addr[0]
                 self.say(f"found the console at {addr[0]}")
             elif addr[0] != self.console:
@@ -4530,6 +4550,15 @@ def _resolve(host, port):
     return socket.getaddrinfo(host, port, socket.AF_INET, socket.SOCK_DGRAM)[0][4]
 
 
+def _console_address(value):
+    """--console as the dotted IPv4 address the console's packets come from."""
+    try:
+        return socket.getaddrinfo(value, None, socket.AF_INET, socket.SOCK_DGRAM)[0][4][0]
+    except (OSError, ValueError):
+        raise argparse.ArgumentTypeError(
+            "%r is no address this device can reach: use the PlayStation's IP address" % value) from None
+
+
 def _hostport(value):
     host, _, port = value.rpartition(":")
     try:
@@ -4636,7 +4665,7 @@ def main(argv=None):
     parser.add_argument("--key", help="maintainer probe only: the probe key")
     parser.add_argument("--name", help="maintainer probe only: up to 32 ASCII letters, "
                                        "digits, spaces, _ . -")
-    parser.add_argument("--console", help="PlayStation IP, only when the sender does not find "
+    parser.add_argument("--console", type=_console_address, help="PlayStation IP, only when the sender does not find "
                                           "it by itself")
     parser.add_argument("--forward", type=_hostport, metavar="HOST:PORT", action="append",
                         help="also pass every packet to this app (SimHub, GT Race Engineer, "

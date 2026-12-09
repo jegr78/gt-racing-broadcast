@@ -523,6 +523,18 @@ def t_concurrent_learn_keeps_every_assignment():
         assert got == ["aaa001"] * 8, f"a concurrent learn must not drop another's assignment: {got}"
 
 
+
+def t_a_point_on_a_degenerate_line_or_at_no_station_is_none():
+    line = gt._Line([[20.0 * i, 0.0] for i in range(20)])
+    for station in (float("nan"), float("inf")):
+        assert line.point_at(station) == (None, None), f"no point for station {station}"
+    flat = gt._Line([[5.0, 5.0], [5.0, 5.0]])
+    try:
+        got = flat.point_at(10.0)
+    except ZeroDivisionError:
+        raise AssertionError("a line of zero length must not raise") from None
+    assert got == (None, None), f"a line of zero length has no point: {got}"
+
 if __name__ == "__main__":
     for name, fn in sorted(globals().items()):
         if name.startswith("t_") and callable(fn):

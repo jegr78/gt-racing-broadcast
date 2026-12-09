@@ -106,6 +106,16 @@ def t_names_and_entries_are_bounded():
             raise AssertionError(f"entry {bad!r} must be refused")
 
 
+def t_a_code_too_long_to_verify_is_never_issued():
+    invite = di.create(os.path.join(tempfile.mkdtemp(), "i.json"))
+    long_name = "\u00c9quipe " + "\u00e9" * (di.MAX_ENTRY - 7)       # within MAX_ENTRY characters
+    try:
+        code = di.issue(invite, entry=long_name, segment=long_name, name="N")
+    except ValueError:
+        return  # refused at issue: the register route answers 400
+    assert di.verify(invite, code) is not None, f"an issued code must verify ({len(code)} characters)"
+
+
 def t_a_name_registered_before_the_cap_still_verifies():
     invite = di.create(os.path.join(tempfile.mkdtemp(), "i.json"))
     assert di.verify(invite, di.issue(invite, entry="E", name="x" * 24))["name"] == "x" * 24

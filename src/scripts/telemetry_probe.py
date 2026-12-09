@@ -10,6 +10,7 @@ length and the packet bytes exactly as the console sent them.
 """
 import collections
 import hmac
+import math
 import re
 import struct
 import threading
@@ -26,6 +27,8 @@ MAX_BODY = len(MAGIC) + MAX_BATCH * (2 + MAX_PACKET)
 RATE_HZ = 20              # how often a sender posts; the reply tells the sender
 SAMPLE_EVERY = 6          # decrypt every 6th packet whole: 10 Hz samples at 60 Hz
 PACKET_HZ = 60.0          # GT7's send rate: back-dates a sample within its batch
+SENDER_BACKLOG = 600      # the sender's queue (racecast-sender BACKLOG): ten seconds of packets
+MAX_LAG_S = SENDER_BACKLOG / PACKET_HZ + 2.0   # no backlog packet is older than this
 SENDER_STAT_KEYS = ("received", "forwarded", "posted", "dropped", "post_failed",
                     "interruptions", "heartbeats", "post_ms_p50", "post_ms_p95")
 LATENCY_KEYS = ("post_ms_p50", "post_ms_p95")
@@ -65,14 +68,21 @@ def decode_batch(body):
     return packets
 
 
+def _finite(v, digits=None):
+    """`v` rounded to `digits`, or None for NaN and infinity, which JSON cannot carry."""
+    if not math.isfinite(v):
+        return None
+    return v if digits is None else round(v, digits)
+
+
 def _sample(kind, pid, plain, wall):
     pkt = gt7_telemetry.parse_packet(plain)
     return {"t": round(wall, 3), "pid": pid, "kind": kind, "lap": pkt.lap,
-            "speed_kmh": round(pkt.speed_mps * 3.6, 1), "on_track": pkt.on_track,
+            "speed_kmh": _finite(pkt.speed_mps * 3.6, 1), "on_track": pkt.on_track,
             "paused": pkt.paused, "loading": pkt.loading, "best_ms": pkt.best_ms,
             "last_ms": pkt.last_ms, "race_position": pkt.race_position,
-            "car_count": pkt.car_count, "fuel_l": round(pkt.fuel_level, 2),
-            "x": pkt.pos_x, "z": pkt.pos_z}
+            "car_count": pkt.car_count, "fuel_l": _finite(pkt.fuel_level, 2),
+            "x": _finite(pkt.pos_x), "z": _finite(pkt.pos_z)}
 
 
 class _Sender:
@@ -90,6 +100,19 @@ class _Sender:
         self.recent_set = set()
         self.duplicates = 0
         self.sampled = None                         # (stream, newest packet id) it was sampled at
+        self.dated = None                           # (packet id, mono) of the last sample
+
+    def date(self, pid, latest, now, full):
+        """The relay time of a sample. A full batch may hold a backlog, so its packets
+        continue from the last sample by packet id; a batch that emptied the sender's
+        queue, a lower id or a continuation older than any backlog take `latest`."""
+        mono = latest
+        if full and self.dated is not None and pid > self.dated[0]:
+            held = self.dated[1] + (pid - self.dated[0]) / PACKET_HZ
+            if held >= now - MAX_LAG_S:
+                mono = min(held, latest)
+        self.dated = (pid, mono)
+        return mono
 
     def seen(self, raw):
         """True for a packet this sender already posted: a batch whose reply it lost."""
@@ -173,7 +196,8 @@ class Probe:
                         sender.stats.on_parse_failure(now)
                         continue
                     # Every packet of a batch arrives at once: date each by its id.
-                    sample["mono"] = now - min(MAX_BATCH, max(0, newest - pid)) / PACKET_HZ
+                    latest = now - min(MAX_BATCH, max(0, newest - pid)) / PACKET_HZ
+                    sample["mono"] = sender.date(pid, latest, now, len(packets) >= MAX_BATCH)
                     sender.samples.append(sample)
                     fresh.append(sample)
         if self._on_sample is not None:

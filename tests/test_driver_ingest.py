@@ -146,6 +146,38 @@ def t_every_sample_reaches_the_race_dated_by_its_packet_id():
     assert age <= tp.MAX_BATCH / tp.PACKET_HZ + 1e-9, f"back-dating stays within one batch: {age}"
 
 
+def t_a_non_finite_reading_reaches_the_race_as_none():
+    import json
+    got = []
+    hub = ing.Hub(multi_lobby=lambda: False, clock=_Clock(), on_sample=lambda reg, sample: got.append(sample))
+    plain = bytearray(_packet(lap=2))
+    struct.pack_into("<i", plain, 0x70, 1)
+    struct.pack_into("<f", plain, 0x4C, float("nan"))          # speed
+    struct.pack_into("<f", plain, 0x44, float("inf"))          # fuel
+    struct.pack_into("<3f", plain, 0x04, float("-inf"), 0.0, float("nan"))   # x, y, z
+    hub.ingest(_reg("c1"), tp.encode_batch([gt7_crypto.encrypt(bytes(plain), "A", iv=1)]), None)
+    assert got, "the sample arrives"
+    fields = {k: got[0][k] for k in ("speed_kmh", "fuel_l", "x", "z")}
+    assert fields == dict.fromkeys(fields), f"non-finite readings become None: {fields}"
+    try:
+        json.dumps(got[0], allow_nan=False)
+    except ValueError as exc:
+        raise AssertionError(f"the sample must be valid JSON for the desks: {exc}") from None
+
+
+def t_a_backlog_after_an_outage_reaches_the_race_dated_from_before_it():
+    got = []
+    clock = _Clock()
+    hub = ing.Hub(multi_lobby=lambda: False, clock=clock, on_sample=lambda reg, sample: got.append(sample))
+    hub.ingest(_reg("c1"), _batch(*range(1, 7)), None)
+    anchor = clock.t
+    clock.t += 10.05                                       # an upload outage, then the oldest 2 s of it
+    got.clear()
+    hub.ingest(_reg("c1"), _batch(*range(7, 7 + tp.MAX_BATCH)), None)
+    off = [round(s["mono"] - (anchor + (s["pid"] - 6) / tp.PACKET_HZ), 6) for s in got]
+    assert got and off == [0.0] * len(got), f"the backlog continues from the last live sample: {off}"
+
+
 def t_a_failing_race_hook_never_fails_the_upload():
     def boom(_reg, _sample):
         raise ValueError("bad sample")
