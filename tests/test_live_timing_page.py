@@ -163,6 +163,21 @@ def t_pages_flip_on_their_own_tick():
     assert got == ["21", 1], f"the page tick flips pages without waiting for the data: {got}"
 
 
+def t_a_failing_tick_still_schedules_the_next():
+    got = _run(_ROWS + f"""
+      Date.now = () => 1;
+      take({json.dumps(_race(3))});
+      const timers = [];
+      setTimeout = (f, ms) => {{ timers.push([f, ms]); }};
+      Date.now = () => {{ throw new Error("render"); }};
+      let threw = false;
+      try {{ tick(); }} catch (e) {{ threw = true; }}
+      return [threw, timers.filter(t => t[0] === tick && t[1] === 1000).length];""")
+    if got is None:
+        return
+    assert got[1] == 1, f"a tick whose render throws still schedules exactly one next tick: {got}"
+
+
 def t_a_stale_clock_leaves_the_air():
     got = _run(_ROWS + f"""
       const v = {json.dumps(_race(3))};

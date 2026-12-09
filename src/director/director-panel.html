@@ -2255,6 +2255,10 @@ function qualityHeight(q){
 // Only open a real https youtube or twitch stream URL in a new tab. Like bchatUrlOk
 // but without a platform argument: the button does not know the feed's platform up
 // front, so it accepts either family. (#493)
+// A submitted link opens only as an absolute http(s) URL; the relay allow-lists its host.
+function httpLink(u){
+  try{ return ["http:", "https:"].includes(new URL(u).protocol); }catch(e){ return false; }
+}
 function previewUrlOk(u){
   try{
     const url = new URL(u);
@@ -2514,9 +2518,11 @@ function renderLeague(d){
   $("#leagueNote").hidden = !$("#leagueNote").textContent;
   const gfx = res && res.graphic ? ev.current : null;
   $("#leagueGfx").hidden = !gfx;
-  if (gfx && (gfx !== leagueGfxRace || res.updated_at !== $("#leagueGfxImg").dataset.at)){
+  // dataset holds strings, so the result's float time is compared as one.
+  const at = String(res && res.updated_at);
+  if (gfx && (gfx !== leagueGfxRace || at !== $("#leagueGfxImg").dataset.at)){
     $("#leagueGfxImg").src = RC_API("/league/graphic") + "?race=" + encodeURIComponent(gfx) + "&t=" + (res.updated_at || 0);
-    $("#leagueGfxImg").dataset.at = res.updated_at;
+    $("#leagueGfxImg").dataset.at = at;
   }
   leagueGfxRace = gfx;
   const ids = ev.races.map(r => r.race);
@@ -3509,8 +3515,9 @@ function subRow(e){
     <td>${qtag}<b>${escapeHtml(e.streamer_name||e.streamer_key||"?")}</b><br>
         <span class="hint" style="word-break:break-all">${prev} → <b>${escapeHtml(e.proposed_url||"")}</b></span></td>
     <td class="act"><button class="clear prev">PREVIEW</button><button class="save approve">APPROVE</button><button class="clear rej">REJECT</button></td>`;
+  tr.querySelector(".prev").disabled = !httpLink(e.proposed_url);
   tr.querySelector(".prev").addEventListener("click", ()=>{
-    if (e.proposed_url) window.open(e.proposed_url, "_blank", "noopener");
+    if (httpLink(e.proposed_url)) window.open(e.proposed_url, "_blank", "noopener");
   });
   tr.querySelector(".approve").addEventListener("click", ()=>subAct(e.id, "approve"));
   tr.querySelector(".rej").addEventListener("click", ()=>subAct(e.id, "reject"));

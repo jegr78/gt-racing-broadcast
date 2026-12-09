@@ -138,6 +138,7 @@ Standby Cover, sets the HUD banner *Red Flag - Race Suspended* and holds the rac
 it says when the cover or the banner could not be set. **Restart released** lowers the
 cover when this desk raised it and puts back the banner its RED FLAG replaced (empty if
 there was none); a cover or banner the director raised stays until the director lowers it.
+Its message names a cover this desk did not raise, and in red a cover or banner it could not lower.
 The relay saves which cover and banner this desk raised, so Restart released still lowers
 and clears them after a relay restart. From RED FLAG until the
 live gaps return after Restart released, the Race area shows the restart panel first:

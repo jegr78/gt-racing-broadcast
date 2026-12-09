@@ -1280,6 +1280,25 @@ def _cockpit(payload, head=False, probe=None):
     return _run(js)
 
 
+def t_a_timing_render_error_never_stops_the_cockpit_poll():
+    with open(COCKPIT, encoding="utf-8") as fh:
+        html = fh.read()
+    start = html.index("// Driver timing (#1115)")
+    block = html[start:html.index("\npollTiming();", start)]
+    js = (_PUBLIC_DOM.replace("STORE", "{}") + "window.RC_API = p => p; const $ = id => document.getElementById(id);\n"
+          + "const j = async () => ({mode: 'race', entries: 5});\nconst later = [];\n"
+          + "globalThis.setTimeout = (fn, ms) => { later.push(ms); return 0; };\nconsole.error = () => {};\n" + block
+          + """\n;(async function () {
+      let threw = false;
+      try { await pollTiming(); } catch (e) { threw = true; }
+      return {threw: threw, later: later};
+    })().then(r => console.log(JSON.stringify(r)));""")
+    got = _run(js)
+    if got is None:
+        return
+    assert got == {"threw": False, "later": [2000]}, f"a payload the table cannot draw still schedules the next poll once: {got}"
+
+
 def t_the_cockpit_names_a_qualifying_segment_once():
     got = [_cockpit({"mode": "qualifying", "qualifying": [], "track_name": "Suzuka Circuit", "stint": s}, head=True)
            for s in ("Qualifying", "qualifying 2", "Q1")]

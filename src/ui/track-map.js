@@ -81,7 +81,7 @@
       svg.appendChild(cars);
     }
     function draw(entries, opts) {
-      if (!cars || !view) return;
+      if (!cars || !view || !line) return;   // a new track's line is still loading
       // A car past the chequered flag has finished; GT7 keeps it driving, the map does not.
       let placedCars = entries.filter(function (e) {
         return !(e.finished === true && e.status !== "est") && typeof e.x === "number" && typeof e.z === "number";
