@@ -4287,6 +4287,8 @@ class Sender:
             return False
         if self.listen is None:
             if self.console is None:
+                if gt7_crypto.decrypt_head(data, 4)[0] is None:
+                    return False         # only a GT7 packet names the console
                 self.console = addr[0]
                 self.say(f"found the console at {addr[0]}")
             elif addr[0] != self.console:

@@ -748,12 +748,29 @@ def t_a_search_that_reaches_no_address_names_the_console_option_once():
     assert sum("--console <PlayStation IP>" in line for line in said) == 1, f"the fix is named once: {said}"
 
 
+def t_a_searching_sender_latches_only_on_a_gt7_packet():
+    said = []
+    up = snd.Uploader("http://x/ingest", "K", "L", opener=lambda r, timeout: _Reply(b"{}"))
+    sender = snd.Sender(up, bind="127.0.0.1", receive_port=0, say=said.append)
+    peer = _udp()
+    try:
+        port = sender.sock.getsockname()[1]
+        peer.sendto(b"\0" * 296, ("127.0.0.1", port))
+        assert sender.receive_once() is False and sender.console is None and up.pending() == 0, \
+            f"a datagram that is no GT7 packet neither latches nor uploads: {sender.console} {said}"
+        peer.sendto(_wire_a(1), ("127.0.0.1", port))
+        assert sender.receive_once() and sender.console == "127.0.0.1", "a GT7 packet latches the console"
+    finally:
+        peer.close()
+        sender.sock.close()
+
+
 def t_a_discovered_console_is_searched_again_after_silence():
     said, clock = [], [0.0]
     up = snd.Uploader("http://x/ingest", "K", "L", opener=lambda r, timeout: _Reply(b"{}"))
     sender = snd.Sender(up, bind="127.0.0.1", receive_port=0, say=said.append, clock=lambda: clock[0])
     peer = _udp()
-    peer.sendto(b"\0" * 296, ("127.0.0.1", sender.sock.getsockname()[1]))
+    peer.sendto(_wire_a(1), ("127.0.0.1", sender.sock.getsockname()[1]))
     assert sender.receive_once() and sender.console == "127.0.0.1"
     clock[0] = snd.RELATCH_S
     sender.check_relatch()
