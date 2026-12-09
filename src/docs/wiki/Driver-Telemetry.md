@@ -20,7 +20,8 @@ day you only get your command from the invite page below.
 
 1. Open the invite link the producer shares for the event.
 2. Pick your entry and, in an endurance race, your stint. In qualifying the list offers
-   the qualifying segments, in the race only the stints.
+   the qualifying segments, in the race only the stints. With a
+   [segment plan](#qualifying-segments) it offers only your entry's segments.
 3. Type your name (up to 24 letters, digits, spaces, `_ . -`; your PSN Online ID fits) and
    press **Get my sender command**.
 4. Pick the device the sender runs on. The page preselects the one you opened it on and
@@ -44,6 +45,30 @@ code and tell Race Control.
 The code works for the whole event once approved, also after a relay restart. When the
 producer renews the invite link, open the new link and register again. Every approval
 starts over.
+
+
+## Qualifying segments
+
+A qualifying event can run in several segments one after another, such as two Q1
+groups and a Super Pole. The league lists them as rows of the Sheet's
+[Qualifying tab](Sheet-Template#qualifying-tab), and each row's optional `Class` and
+`Entrants` cells say who drives it. In an endurance event in qualifying mode the invite
+page then offers each entry only its own segments:
+
+- a segment without `Class` and `Entrants` is open to every entry;
+- a `Class` limits it to the entries of that class;
+- a group name such as `A` limits it to the entries whose Configuration `Quali Group`
+  is `A`;
+- an advance rule such as `top 7 of Q1 A, Q1 B` opens it only to the entries confirmed
+  as advancing from those segments. Until then nobody can sign up for it.
+
+An entry without a segment sees a note in place of the segment list. A registration for
+a segment the entry does not drive is refused with `your team does not drive <segment>`.
+When the Configuration's `Quali Driver Change` says `no`, a team keeps the driver of its
+first segment: a later segment refuses another name with `your league keeps one driver
+per team through qualifying: <name> drove <segment>`. The names are compared ignoring
+case and extra spaces, and a rejected registration does not count. In the race, and in
+qualifying without the two columns, sign-up works as before.
 
 ## New event or continued event
 

@@ -32,6 +32,11 @@ relay runs without the HUD and so has no entry list. `multi_lobby` is true for
 endurance; `segments` then lists the labels of the event mode on air (`mode`): the
 `Schedule` tab's stints in a race, the `Qualifying` tab's segments in qualifying.
 Registration needs a label of either tab, so a desk correction can still move it.
+In qualifying, when the `Qualifying` tab carries a segment plan (`Class`/`Entrants`,
+#1512), the answer adds `entry_segments` `{entry: [labels]}`: the segments each entry
+may drive. Registration then answers 400 for another segment and, when the league's
+`Quali Driver Change` is off, 409 for a name other than the one of the entry's pending
+or approved registration in an earlier segment.
 
 `GET /console/drive/status?i=<invite>` with the code in `X-Driver-Code` answers where
 the code's registration stands, for the invite page: `{"state", "entry", "segment",

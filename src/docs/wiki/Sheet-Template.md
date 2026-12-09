@@ -109,6 +109,8 @@ A header row (row 1) plus one row per team. Columns are located **by header text
 | `Cup Team` | optional | Team-vs-team leagues: the team a driver's entry races for. The [driver dashboard](Driver-Telemetry#dashboard) shows it with the row's `BG Color`, so give every driver of a team the same colour |
 | `Class` | optional | Car class of the entry (e.g. `GT3`, `GT4`). With at least two named classes the [driver telemetry](Driver-Telemetry#classes) ranks each car within its class; an empty cell joins a group without a name at the end |
 | `Class Color` *(or `Class Colour`)* | optional | Colour of the entry's class on the timing screens, same rules as `BG Color`; the first entry of a class with a colour sets it |
+| `Quali Group` *(or `Qualifying Group`)* | optional | The entry's qualifying group (up to 24 characters), e.g. `A`. A [Qualifying tab](#qualifying-tab) row with this name in `Entrants` is driven by the entries of the group; case and extra spaces do not matter |
+| `Quali Driver Change` | optional | One setting for the league: the first non-empty cell counts. `no`, `off`, `false` or `0` means a team keeps the driver of its first qualifying segment in every later one; anything else, or no such column, lets a team send another driver. The [sign-up page](Driver-Telemetry#qualifying-segments) refuses a second driver |
 
 Sample:
 
@@ -185,15 +187,35 @@ the next `/next` or `/reload`: a running stint is never cut mid-feed.
 
 ## Qualifying tab
 
-**Identical structure** to the Schedule tab (`URL` / `Streamer` / `Stint`). Qualifying
-is a single stream, so it lands on Feed A (Feed B idles). Switch with
+**Same structure** as the Schedule tab (`URL` / `Streamer` / `Stint`), one row per
+qualifying segment in running order. Qualifying is a single stream, so the segment on
+air lands on Feed A (Feed B idles) and **NEXT** moves to the next row. Switch with
 `racecast event start --qualifying` or live via the panel's Qualifying section. Keep at
-least one sample row so the tab parses.
+least one sample row so the tab parses. The `Stint` label names the segment.
+
+Two optional columns (header mode only) make the rows a **segment plan**:
+
+| Column header | Meaning |
+|---|---|
+| `Class` | The class that drives this segment, matched against the Configuration `Class` column whatever its case. Empty: the whole field |
+| `Entrants` | Who drives this segment. Empty: every entry. A group name such as `A`: the entries whose `Quali Group` is `A`. An advance rule such as `top 7 of Q1 A, Q1 B`: the entries that advance from those segments, which must be rows **above** this one. Advance rules take `top N of` with N from 1 to 99 and the segment labels separated by commas |
+
+The [sign-up page](Driver-Telemetry#qualifying-segments) offers each driver only the
+segments of their entry. A segment with an advance rule stays closed until the teams
+that advance are confirmed. A broken rule, a rule that names a later or unknown
+segment, or a label used by two rows shows as an error in the Director Panel's
+qualifying editor, and nobody can sign up for that row. Without both columns, or with
+them empty, qualifying works as before: every entry may drive every segment.
 
 ```
-URL                                          | Streamer           | Stint
-https://www.youtube.com/watch?v=SAMPLE0QUAL  | Sample Commentator | Qualifying
+URL                                          | Streamer           | Stint | Class | Entrants
+https://www.youtube.com/watch?v=SAMPLE0QUAL  | Sample Commentator | Q1 A  |       | A
+https://www.youtube.com/watch?v=SAMPLE0QUAL  | Sample Commentator | Q1 B  |       | B
+https://www.youtube.com/watch?v=SAMPLE0QUAL  | Sample Commentator | SP    |       | top 7 of Q1 A, Q1 B
 ```
+
+Per class, give each segment its `Class`, e.g. `Q1 GT3` with `Class` `GT3` and `SP GT3`
+with `top 5 of Q1 GT3`.
 
 ---
 
