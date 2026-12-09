@@ -419,15 +419,23 @@ def app_profile(home, name):
     return os.path.join(home, "profiles", name)
 
 
-def add_hud_css(profile_dir, path):
-    """Append the scenario's HUD css (`[event] hud_css`) to a copied profile's hud.css, so
-    its rules follow the profile's own and the league widget placement keeps them."""
+def add_overlay_css(profile_dir, page, path):
+    """Append a scenario css file to a copied profile's overlay/<page>.css, so its rules follow
+    the profile's own; for the HUD the league widget placement keeps them."""
     if not path:
         return
     with open(path, encoding="utf-8") as fh:
         extra = fh.read()
-    with open(os.path.join(profile_dir, "overlay", "hud.css"), "a", encoding="utf-8") as fh:
+    with open(os.path.join(profile_dir, "overlay", f"{page}.css"), "a", encoding="utf-8") as fh:
         fh.write("\n" + extra)
+
+
+def add_event_css(profile_dir, event):
+    """Append each `<page>_css` file of the scenario's event (hud_css, drivers_css, checked by the
+    loader) to the copied profile's overlay/<page>.css."""
+    for key, path in event.items():
+        if key.endswith("_css"):
+            add_overlay_css(profile_dir, key[:-len("_css")], path)
 
 
 def place_league_widgets(profile_dir, hud_page, widgets):
@@ -607,7 +615,7 @@ class Stack:
         os.chmod(self.work, 0o700)
         track = event_track(self.scn.event)
         racecast = make_home(os.path.join(self.work, "app"), track=track, host=host_runtimes(), name=self.profile)
-        add_hud_css(app_profile(os.path.join(self.work, "app"), self.profile), self.scn.event.get("hud_css"))
+        add_event_css(app_profile(os.path.join(self.work, "app"), self.profile), self.scn.event)
         place_league_widgets(app_profile(os.path.join(self.work, "app"), self.profile),
                              os.path.join(SRC, "obs", "hud.html"), event_league_widgets(self.scn.event))
         if track:

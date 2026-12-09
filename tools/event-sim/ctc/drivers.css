@@ -1,0 +1,4 @@
+/* CTC's HUD overlay graphic covers x 500-1419 down to y 119 with its match banner, so the timing
+   tower starts below it. */
+#drivers-header { top: 132px; }
+#drivers-tower { top: 204px; }

@@ -1016,7 +1016,8 @@ telemetry probe ingest on) and `[[event.league_widgets]]` (`id`, `title`, `form`
 `height`: league service widgets stored in the copied profile and placed in its HUD as the overlay
 builder does, a hand-written `hud.css` kept in `customCss`, so `/hud` carries them from its first load) and
 `hud_css` (a CSS file beside the scenario, appended to the copied profile's `hud.css` before the widgets
-are placed; OBS takes its boxes and `display: none` from that copy too). The stack then gives the temporary app home a racing
+are placed; OBS takes its boxes and `display: none` from that copy too) and `drivers_css` (the same for the
+driver dashboard's `drivers.css`, the timing tower and track map). The stack then gives the temporary app home a racing
 line (`drive.write_track_data`, since the relay's race needs a downloaded line and the
 network guard blocks `gt7-data update`): a copy of the checkout's own `runtime/gt7/signatures.json`,
 else the repository's main checkout's (a fresh worktree has none), when it holds the layout's line within
