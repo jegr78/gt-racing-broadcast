@@ -4145,6 +4145,19 @@ def t_a_knockout_result_orders_the_grid_with_the_time_that_placed_each_car():
         f"the grid's quali_ms is the time that placed each car: {rows}"
 
 
+def t_a_car_without_a_time_starts_at_the_end_of_its_own_class():
+    path = os.path.join(tempfile.mkdtemp(), "driver-race.json")
+    plan = quali_plan.build([("u", "n", "Q GT3", 2), ("u", "n", "Q GT4", 3)],
+                            {2: {"class": "GT3", "entrants": ""}, 3: {"class": "GT4", "entrants": ""}})
+    result = qr.path_in(os.path.dirname(path))
+    _write(result, "good", "Q GT3", [{"entry": "A", "best_ms": 90000}, {"entry": "B", "best_ms": 90100}], plan=plan)
+    _write(result, "good", "Q GT4", [{"entry": "D", "best_ms": 95000}], plan=plan)
+    roster = {e: dict(GRID_ROSTER[e], carClass=c) for e, c in zip("ABCD", ("GT3", "GT3", "GT3", "GT4"), strict=True)}
+    svc, _clock, _path, _ctx = _grid_service(result_pick=None, path=path, roster=roster)
+    assert svc.grid()["order"] == ["A", "B", "C", "D"], \
+        f"a GT3 car without a time starts behind the GT3 cars, ahead of the next class: {svc.grid()}"
+
+
 def t_a_result_from_another_layout_sets_no_grid():
     svc, _clock, _path, _ctx = _grid_service(result_pick="other")
     assert svc.grid()["source"] == "none" and svc.grid()["order"] == ["A", "B", "C", "D"], svc.grid()

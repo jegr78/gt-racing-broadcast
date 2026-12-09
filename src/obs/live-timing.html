@@ -210,7 +210,7 @@
     const ms = ph === "grid" ? e.quali_ms : e.best_lap_ms;
     return typeof ms === "number" && ms > 0 ? ms : null;
   }
-  function row(e, i, ph, classes, fastest, pole) {
+  function row(e, i, ph, classes, fastest, pole, poleAt) {
     const quali = ph === "qualifying", grid = ph === "grid";
     const done = flagged(e);
     const r = el("div", "lt-row lt-grid" + (done || grid ? "" : e.status === "box" ? " box" :
@@ -233,7 +233,7 @@
     const bestCell = el("span", "lt-best lt-r" + (best !== null && best === fastest ? " fl" : ""), lapTime(best));
     if (grid) {   // a pre-race board: the qualifying time and its gap to pole, no race columns
       r.appendChild(bestCell);
-      r.appendChild(el("span", "lt-gap lt-r", best === null ? "" : best === pole ? "Pole" : plus((best - pole) / 1000, 3)));
+      r.appendChild(el("span", "lt-gap lt-r", best === null ? "" : i === poleAt ? "Pole" : best < pole ? "" : plus((best - pole) / 1000, 3)));
       return r;
     }
     if (!quali) r.appendChild(el("span", "lt-laps lt-r", count(e.laps)));
@@ -303,12 +303,14 @@
     marker.textContent = fit.pages > 1 ? at + 1 + "/" + fit.pages : "";
     marker.hidden = fit.pages < 2;
     const fastest = fastestBy(rows, ph);
-    const pole = Math.min(...rows.map(function (e) { return bestOf(e, ph); }).filter(function (ms) { return ms !== null; }));
+    // A knockout grid is not ordered by time: pole is the first timed car on it.
+    const poleAt = rows.findIndex(function (e) { return bestOf(e, ph) !== null; });
+    const pole = poleAt < 0 ? null : bestOf(rows[poleAt], ph);
     const list = $("lt-rows");
     list.style.fontSize = $("lt-cols").style.fontSize = Math.round(Math.min(24, fit.rowH * 0.56)) + "px";
     list.replaceChildren(...rows.slice(at * fit.per, (at + 1) * fit.per).map(function (e, k) {
       const i = at * fit.per + k;
-      const r = row(e, i, ph, classes, fastest[e.class || ""], pole);
+      const r = row(e, i, ph, classes, fastest[e.class || ""], pole, poleAt);
       r.style.top = ROWS_TOP + k * fit.rowH + "px";
       r.style.height = fit.rowH + "px";
       return r;

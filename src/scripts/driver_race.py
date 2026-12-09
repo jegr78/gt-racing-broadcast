@@ -1975,7 +1975,15 @@ class Service:
                   if r["entry"] in roster and (r["best_ms"] is not None or (r.get("stage") or 1) > 1)]
         quali = {r["entry"]: r["best_ms"] for r in placed if r["best_ms"] is not None}
         head = [r["entry"] for r in placed]
-        order = head + [e for e in roster if e not in head]
+        order = list(head)
+        knockout = any(r.get("stage") for r in placed)
+        for e in roster:
+            if e in head:
+                continue
+            cls = (roster[e] or {}).get("carClass") if knockout else None
+            # A knockout grid ranks each class on its own, so a car without a time closes its class.
+            at = max((i for i, o in enumerate(order) if cls and (roster[o] or {}).get("carClass") == cls), default=None)
+            order.insert(len(order) if at is None else at + 1, e)
         return {"source": "qualifying" if head else "none", "order": order, "quali": quali}
 
     def set_restart_mode(self, who, mode):

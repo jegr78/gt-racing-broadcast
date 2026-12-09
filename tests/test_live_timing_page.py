@@ -332,6 +332,19 @@ def t_the_grid_is_a_pre_race_board():
     assert heads == "POSDRIVERQUALIGAP", f"the grid's headings: {heads}"
 
 
+def t_the_grid_pole_is_its_first_car_after_a_knockout():
+    view = _race(3, state="waiting", grid=True)
+    for r, ms in zip(view["rows"], (95500, 95600, 95300), strict=True):
+        r.update(quali_ms=ms)
+    got = _run(_ROWS + f"""
+      take({json.dumps(view)});
+      return rowsOf().map(cells);""")
+    if got is None:
+        return
+    assert [r[3] for r in got] == ["Pole", "+0.100", ""], \
+        f"pole is the first car on the grid; a knockout faster than pole shows no gap: {got}"
+
+
 def t_the_stint_reads_stint_n():
     got = _run(f"""
       return [3, "4", "Stint 5", null, ""].map(function (st) {{

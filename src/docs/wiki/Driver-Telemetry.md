@@ -601,7 +601,7 @@ While the race waits for its start, the tower, the public timing page, the desks
   clear it.
 - **The grid** takes the timed cars of the race's layout in qualifying order, and with a
   segment plan a finalist without a time in its place, then every other roster entry in
-  roster order. Without a qualifying result on that layout
+  roster order; with a plan each of those closes its own class. Without a qualifying result on that layout
   the grid is the roster order. A car retired before the start keeps its grid place.
 - **On the desks.** The **Starting grid** box in the Race area of both desks lists the
   grid with each car's qualifying time and a pill for its source: `Qualifying` or `No
@@ -616,7 +616,8 @@ While the race waits for its start, the tower, the public timing page, the desks
   shows the grid order without times. The public page then reads `Starting grid` and
   adds a `Quali` column; a [timing host](#hosted-live-timing-optional) deployed before
   this shows the column only after a redeploy. The live timing table's gap reads `Pole`
-  for the fastest qualifying time and counts the others from it. Under a red flag the
+  for the first car on the grid with a time and counts the others from it; after a
+  knockout a car faster than pole shows no gap. Under a red flag the
   times hide like the gaps.
 
 ### Qualifying knockouts
