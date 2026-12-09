@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Stdlib checks for the racecast dispatcher routing. Run: python3 tests/test_racecast.py"""
-import contextlib, importlib.util, io, json, os, sys, tempfile, time
+import contextlib, importlib.util, io, json, os, re, sys, tempfile, time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -77,7 +77,7 @@ def t_help_when_empty():
 def _routed_commands():
     """Every command literal route() dispatches on, read from its source, so a new
     subcommand is covered by the help guard without editing this test."""
-    import inspect, re
+    import inspect
     src = inspect.getsource(m.route)
     cmds = set(re.findall(r'cmd == "([a-z0-9-]+)"', src))
     return cmds | set(m.SERVICES)
@@ -120,7 +120,16 @@ def t_usage_for_topic_shows_only_that_command():
     assert "racecast --help" in text, "topic help must point at the full reference"
     assert "racecast <svc> logs" in m.usage_for("relay"), "services share the <svc> lines"
     assert m.usage_for(None) == m.USAGE
-    assert m.usage_for("health") == m.USAGE, "a command without usage lines gets the full text"
+    assert m.usage_for("no-such-verb") == m.USAGE, "a command without usage lines gets the full text"
+
+
+def t_every_routed_verb_has_usage_lines():
+    for verb in ("console", "funnel", "links", "health"):
+        assert m.usage_for(verb) != m.USAGE, f"`racecast {verb} --help` must show its own lines"
+    console = m.usage_for("console")
+    for sub in m.CONSOLE_VERBS:
+        assert re.search(rf"console\s+{sub}\b", console), f"`racecast console --help` must list {sub}"
+    assert m.USAGE.isascii(), "the usage text is printed on cp1252 consoles"
 
 
 def _no_bootstrap():
@@ -6171,7 +6180,7 @@ def t_frozen_modules_do_not_load_siblings_by_file_path():
     """A --hidden-import module is frozen into the binary's archive, where its
     __file__ has no sibling .py next to it, so loading a peer by a __file__-relative
     path fails there and only there (gt7-discover rejected every console, #680)."""
-    import ast, re
+    import ast
     with open(os.path.join(ROOT, "tools", "build-binary.py"), encoding="utf-8") as fh:
         hidden = set(re.findall(r'"--hidden-import", "([a-z0-9_]+)"', fh.read()))
     # Reached only from the script's main(), which the binary runs by path.

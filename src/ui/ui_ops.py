@@ -263,8 +263,10 @@ def build_argv(name, params=None):
         raise ValueError(f"unknown operation: {name}")
     argv = list(OPS[name])
     if name == "kill-relay":
-        import simulation   # src/scripts; the relay control port moves in simulation
-        argv = [str(simulation.relay_port()) if a == "8088" else a for a in argv]
+        import simulation   # src/scripts; the relay control and feed ports move in simulation
+        ports = dict(zip(("8088",) + tuple(str(p) for p in simulation.LIVE_FEED_PORTS),
+                         (simulation.relay_port(),) + simulation.feed_ports(), strict=True))
+        argv = [str(ports.get(a, a)) for a in argv]
     spec = PARAMS.get(name, {})
     if params is None:
         params = {}

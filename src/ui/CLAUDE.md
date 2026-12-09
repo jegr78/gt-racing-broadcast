@@ -24,7 +24,12 @@ Loaded when working under `src/ui/`.
   `POST /api/league-result/send` and `/refresh` (#1254, `league_result_send_data`/
   `league_result_refresh_data`, both guarded by `expectedProfile`), and
   `POST /api/league-event/timing` (#1256, `{on: bool}`, `league_timing_data`, guarded by
-  `expectedProfile`), the section's **Timing page** checkbox.
+  `expectedProfile`), the section's **Timing page** checkbox. The League service, Timing
+  host and Race review sections reload when `loadProfiles` sees another active league
+  (`loadProfileSections`), and while a result is sending, retrying or pending the section
+  polls its rows (`pollLeagueResults`). Home's event writes (`POST /api/event-race`,
+  `/api/event-track`, `/api/event-invite`, `/api/event-timing`) are guarded by
+  `expectedProfile` too.
 - **General Settings**, machine-wide knobs: the `.env` editor (`RACECAST_*` vars),
   cookie refresh, **Feeds → Feed arming** (endurance only, `POST /api/feed-arm`
   `{mode: auto|manual}` writes `RACECAST_MANUAL_FEED_ARM`, #1325; the relay reads it at start), and the **overlay font library** (`runtime/fonts/`, shared across

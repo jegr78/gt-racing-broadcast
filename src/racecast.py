@@ -50,6 +50,12 @@
   racecast --profile <name> <command>        # run one command against a non-active profile
   racecast --simulation [--force] <command>  # rehearse against simulated parties (RACECAST_SIM_*): no OBS, Discord, Companion, Tailscale or Funnel
   racecast chat      clear | pull <ip> [--port N] | import <file> | export [--out PATH]
+  racecast health    export [--from TS] [--out PATH] | import <file.jsonl> | pull <tailscale-ip> [--port N] [--from TS]   # move the health history between events and machines
+  racecast funnel    on|off [--force]        # public Tailscale Funnel for /console only
+  racecast links     [--post]                # one /console launcher link per crew member; --post drops them into crew chat
+  racecast console   setup-funnel [--apply] [--target T]   # one-time Funnel prerequisites via the Tailscale Admin API (RACECAST_TS_API_KEY); dry run without --apply
+  racecast console   token revoke <streamer-name>          # invalidate one person's console link; re-issue with links
+  racecast console   pull-versions <A-tailscale-ip> [--port N]   # takeover: adopt producer A's console link versions
   racecast report                            # generate the post-event report (last session) -> runtime/<profile>/reports/
   racecast report send [FILE]                # send the newest (or given) report to the league Discord as an attachment
   racecast backup    {create|list|restore|delete} <label>   # named look snapshots (overlay+graphics+media)

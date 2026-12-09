@@ -38,6 +38,8 @@ flowchart LR
   time), then the [Director guide](Director)
 - **You run the league (Sheet + Discord)?** → [League owner setup](League-Owner-Setup)
 - **Driving a Solo POV race?** → [Driver radio](Driver-Radio)
+- **Driving in a league race with telemetry?** → [Driver telemetry](Driver-Telemetry)
+  (set the sender up before race day with the [sender setup page ↗](https://jegr78.github.io/gt-racing-broadcast/sender-setup.html))
 - **Running the Race Control desk?** → [Console → Race Control desk](Console#race-control-desk)
 - **Helping over the internet without a Tailscale account?** → [Remote access & the Funnel](Remote-access)
 - **Not sure who does what?** → [Who does what](Who-does-what)
@@ -65,6 +67,7 @@ flowchart LR
 | **Cookies** | the exported YouTube login the relay needs to pass YouTube's bot check (required); optionally also Twitch for gated feeds. [Relay-Mode](Relay-Mode) |
 | **Preflight** | `racecast preflight`, the machine check that names the exact fix for anything missing. [Set up the broadcast PC](Set-up-the-broadcast-PC) |
 | **POV** | the optional driver picture-in-picture feed. [Director guide](Director) |
+| **Live timing** | the event's public, delayed timing page the producer shares as a link, and the live timing table the director can put on air. [Driver telemetry](Driver-Telemetry), [Director guide](Director#live-timing-on-air) |
 
 ---
 

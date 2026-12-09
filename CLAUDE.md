@@ -93,7 +93,7 @@ python3 tools/lint.py                # ruff lint (= the CI lint job); --fix auto
                                      # Rules mirror the CodeQL alert classes: see ruff.toml.
                                      # Run it after changing any Python file.
 # Run ONE test function:
-python3 -c "import sys; sys.path.insert(0,'tests'); import test_pov as t; t.t_pov_format_constant()"
+python3 -c "import sys; sys.path.insert(0,'tests'); import test_pov as t; t.t_parse_one_url()"
 
 # Build the distributable (assembles + self-verifies dist/)
 python3 tools/build.py               # -> dist/GT_Racecast_Package/ + .zip
@@ -332,7 +332,7 @@ load only when you work in the matching directory, read them before changing tha
   GitHub: edit these pages, then `python3 tools/sync-wiki.py` mirrors them to the
   `<origin>.wiki.git` repo (clones into `runtime/wiki/`, commits, pushes). First push
   per repo needs a one-time bootstrap: create+save any page via the GitHub Wiki UI so
-  GitHub creates the wiki repo. See `src/docs/wiki/Maintaining-this-Wiki.md`.
+  GitHub creates the wiki repo. See `src/docs/wiki/Build-and-maintenance.md`.
 - `docs/superpowers/{specs,plans}/`: design specs and implementation plans for
   features (POV PiP, repo structure, preflight). Read the matching spec before
   extending one of those features.
