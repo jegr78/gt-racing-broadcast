@@ -678,7 +678,7 @@ class DirectorRole(LiveColumn, CrewChat, Surface):
         return {"on": want}
 
     def act_live_timing(self, args):
-        """Press LIVE TIMING on the program bus, a toggle from the light the panel polled."""
+        """Press LIVE TIMING in the Overlays card, a toggle from the light the panel polled."""
         return self.toggle(self._one(self.sel("live_timing"), "LIVE TIMING"), "LIVE TIMING", "/obs/live-timing",
                            args, poll="/obs/state")
 

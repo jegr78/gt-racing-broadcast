@@ -583,6 +583,7 @@
   #liveCol>#txBar{grid-column:2}
   body.solo #liveCol>#overlaySec,body.solo #liveCol>#txBar{grid-column:1 / -1}
   body:not(.solo) #liveCol #overlaySec .keys{grid-template-columns:minmax(0,1fr)}
+  body:not(.solo) #liveCol #overlaySec button.k{white-space:nowrap;letter-spacing:0;padding-inline:4px}  /* LIVE TIMING on one line */
   #liveCol #gfxReqList button.k{min-height:0;padding:5px 8px;font-size:11px}
   #liveCol>.bus:not(.preview)>.cap{font-size:10px;letter-spacing:.18em;padding:0;border:0;color:var(--muted)}
   #liveCol>.bus:not(.preview)>.cap::before{height:10px}
@@ -1476,9 +1477,6 @@ function buildControls(cfg){
   if (cfg.redFlag){ redFlagItem.scene = cfg.redFlag.scene; redFlagItem.source = cfg.redFlag.source; }
   toggleKeys.push(redFlagBtn);
   $("#pgmBus").appendChild(redFlagBtn);
-  liveTimingItem.scene = cfg.liveTiming.scene; liveTimingItem.source = cfg.liveTiming.source;
-  toggleKeys.push(liveTimingBtn);
-  $("#pgmBus").appendChild(liveTimingBtn);
 
   $("#emergencyBus").replaceChildren();
   cfg.emergency.forEach(m=>{
@@ -1506,6 +1504,9 @@ function buildControls(cfg){
     if (item.relay === "telemetry/record") teleRecBtn = b;
     if (item.relay === "telemetry/replay-marker") teleMarkerBtn = b;
   });
+  liveTimingItem.scene = cfg.liveTiming.scene; liveTimingItem.source = cfg.liveTiming.source;
+  toggleKeys.push(liveTimingBtn);
+  $("#scnVisBus").appendChild(liveTimingBtn);
 
   buildGraphicBuses();
 

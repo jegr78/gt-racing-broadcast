@@ -962,15 +962,16 @@ def t_red_flag_without_the_cover_still_sets_banner_and_race():
             f"an answer without a direction changes nothing and says so: {d['lost']}"
 
 
-def t_live_timing_key_follows_red_flag_on_the_program_bus():
+def t_live_timing_key_follows_the_overlay_toggles():
     h = _html()
     assert 'liveTiming: {scene:"Stint", source:"Live Timing"}' in _config_block(h, "CONFIG"), \
         "the endurance table sits on Stint"
     assert 'liveTiming: {scene:"Program", source:"Live Timing"}' in _config_block(h, "CONFIG_SOLO"), \
         "the solo table sits on Program"
     build = _func_src(h, "buildControls")
-    _order(build, '$("#pgmBus").appendChild(redFlagBtn);', "toggleKeys.push(liveTimingBtn);",
-           '$("#pgmBus").appendChild(liveTimingBtn);')
+    _order(build, "cfg.vis.forEach(", "toggleKeys.push(liveTimingBtn);",
+           '$("#scnVisBus").appendChild(liveTimingBtn);', "buildGraphicBuses();")
+    assert '$("#pgmBus").appendChild(liveTimingBtn);' not in build, "the table key left the Scenes bus"
     assert "liveTimingItem.scene = cfg.liveTiming.scene;" in build, "a solo build retargets the key to Program"
     assert 'mkKey("LIVE TIMING", ' in h and "liveTimingBtn._item = liveTimingItem;" in h
 
