@@ -25,11 +25,12 @@ from urllib.parse import urlencode, urlsplit
 
 import atomic_replace
 import http_util
+import league_slots
 import simulation
 import timing_host
 
 V = 1
-FILENAME = "league-event.json"
+FILENAME = league_slots.EVENT_FILE
 MAX_BODY = 256 * 1024
 SOCKET_TIMEOUT_S = 5.0
 READ_DEADLINE_S = 10.0          # one whole request, so a dripping answer cannot hold a call
@@ -43,8 +44,8 @@ HOLD_S = 30.0                   # a widget value outlives its last good answer t
 MIN_GAP_S = 1.0                 # a wake on a position change sends no sooner after the last send
 HISTORY_S = 150.0               # the public timing page's longest delay (120 s) plus HOLD_S
 
-MAX_REF = 128
-MAX_RACES = 16
+MAX_REF = league_slots.MAX_REF
+MAX_RACES = league_slots.MAX_RACES
 MAX_WIDGETS = 8
 MAX_VALUES = 8
 MAX_ROWS = 64
@@ -54,7 +55,7 @@ MAX_LABEL = 40
 MAX_VALUE = 16
 MAX_RANK = 999
 MAX_MESSAGE = 200
-RACE_RE = re.compile(r"[A-Za-z0-9_-]{1,64}")
+RACE_RE = league_slots.RACE_RE
 WIDGET_ID_RE = re.compile(r"[a-z0-9-]{1,32}")
 FORMS = ("score", "table")
 STATUSES = ("stored", "pending")
@@ -132,9 +133,8 @@ def settings(url, key):
     return Settings(url.rstrip("/"), key), ""
 
 
-def _has_control(s):
-    """Whether `s` holds a C0 or C1 control character or DEL."""
-    return any(ord(c) < 32 or 127 <= ord(c) <= 159 for c in s)
+_has_control = league_slots.has_control
+ref_problem = league_slots.ref_problem
 
 
 def _text(v, limit, allow_empty=False):
@@ -333,7 +333,7 @@ def _origin(url):
 
 
 def _https_link(v):
-    if not isinstance(v, str) or len(v) > 2048:
+    if not isinstance(v, str) or len(v) > 2048 or _has_control(v):
         return None
     origin = _origin(v)
     return v if origin is not None and origin[0] == "https" else None
@@ -358,17 +358,6 @@ def parse_result_status(doc, service_url):
     return {"status": doc["status"], "message": message,
             "link": _https_link(doc.get("link")),
             "graphic_url": same_origin(doc.get("graphic_url"), service_url)}
-
-
-def ref_problem(ref):
-    """Why `ref` cannot name an event, or ""."""
-    if not isinstance(ref, str) or not ref.strip():
-        return "the reference is empty"
-    if len(ref) > MAX_REF:
-        return f"the reference is longer than {MAX_REF} characters"
-    if _has_control(ref):
-        return "the reference holds control characters"
-    return ""
 
 
 def _explain_http(code):
@@ -688,24 +677,30 @@ def _stored(doc):
     """A league-event.json document checked again, or None. `finished` says the current
     race has finished and waits for the next one to start counting, `done` that the
     event's last race lay behind it then, `held` that a further finish on the current race
-    waits for the Director to say which race it is."""
+    waits for the Director to say which race it is. `held_at` is the time of that further
+    finish; it stays after a discard, so the live race is then no source for the current
+    race's result."""
     if not isinstance(doc, dict) or ref_problem(doc.get("ref")):
         return None
     event = parse_event(dict(doc, v=V))
     if event is None or doc.get("current") not in [r["race"] for r in event["races"]]:
         return None
     loaded = doc.get("loaded_at")
-    at = doc.get("finished_at")
+    at, held_at = doc.get("finished_at"), doc.get("held_at")
     return dict(event, ref=doc["ref"], current=doc["current"],
                 loaded_at=loaded if isinstance(loaded, str) and len(loaded) <= 40 else "",
                 finished=doc.get("finished") is True, done=doc.get("done") is True,
                 held=doc.get("held") is True,
-                finished_at=at if isinstance(at, (int, float)) and not isinstance(at, bool) else None)
+                finished_at=at if _num(at) else None, held_at=held_at if _num(held_at) else None)
+
+
+def _num(v):
+    return isinstance(v, (int, float)) and not isinstance(v, bool)
 
 
 def read(path):
     """The loaded event {ref, title, races, widgets, current, loaded_at, finished, done,
-    held, finished_at}, or None."""
+    held, finished_at, held_at}, or None."""
     try:
         with open(path, encoding="utf-8") as fh:
             return _stored(json.load(fh))
@@ -773,13 +768,13 @@ def store(path, ref, event, now=None):
         doc = dict(event, ref=ref, current=old["current"] if keep else races[0],
                    loaded_at=stamp.strftime("%Y-%m-%dT%H:%M:%SZ"))
         if keep:
-            doc.update({k: old[k] for k in ("finished", "done", "held", "finished_at")})
+            doc.update({k: old[k] for k in ("finished", "done", "held", "finished_at", "held_at")})
         return _write(path, doc)
 
 
 def update(path, **fields):
-    """Change the loaded event's `current`, `finished`, `done`, `held` or `finished_at`; the
-    stored event, or None without one. ValueError for a race the event does not list."""
+    """Change the loaded event's `current`, `finished`, `done`, `held`, `finished_at` or
+    `held_at`; the stored event, or None without one. ValueError for a race the event does not list."""
     with file_lock(path):
         old = read(path)
         if old is None:

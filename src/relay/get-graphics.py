@@ -23,7 +23,7 @@ for _cand in (os.path.join(_HERE, "..", "scripts"),
     if os.path.isdir(_cand) and _cand not in sys.path:
         sys.path.insert(0, _cand)
 import asset_metadata  # noqa: E402
-import league_graphics  # noqa: E402
+import league_slots  # noqa: E402
 import placeholders  # noqa: E402
 import simulation  # noqa: E402
 
@@ -112,7 +112,7 @@ def drive_confirm_url(url, data):
 def safe_filename(label):
     """'<trimmed label>.png', or None if the label is empty or contains a path
     separator / control char. Spaces are allowed (OBS already uses them)."""
-    stem = league_graphics.safe_stem(label)
+    stem = league_slots.safe_stem(label)
     return f"{stem}.png" if stem else None
 
 
@@ -209,19 +209,19 @@ def fetch_assets_csv(sheet_id, tab, timeout=15):
 def loaded_event_ref(out_dir):
     """The reference of the league event loaded in this profile, or None. The event file
     lies in the runtime folder that holds the graphics folder."""
-    return league_graphics.loaded_ref(out_dir)
+    return league_slots.loaded_ref(out_dir)
 
 
 def league_owned(out_dir, event_ref):
     """The graphic file names the loaded league event fills; a Sheet download leaves them."""
     if not event_ref:
         return set()
-    return {slot + ".png" for slot, mark in league_graphics.marks(out_dir).items() if mark["ref"] == event_ref}
+    return {slot + ".png" for slot, mark in league_slots.marks(out_dir).items() if mark["ref"] == event_ref}
 
 
 def take_back(out_dir, fname):
     """A Sheet download wrote `fname`: it no longer shows a league graphic."""
-    league_graphics.forget(out_dir, [os.path.splitext(fname)[0]])
+    league_slots.forget(out_dir, [os.path.splitext(fname)[0]])
 
 
 def download(url, out_path, timeout=60):

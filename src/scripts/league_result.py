@@ -272,8 +272,9 @@ def send(cfg, doc, runtime_dir, post=None, fetch=None):
 
 
 def is_final(error):
-    """Whether a failed send is a refusal that a retry cannot change."""
-    return getattr(error, "code", None) in league_service.FINAL_CODES
+    """Whether a failed send is a refusal or a redirect, which a retry cannot change."""
+    code = getattr(error, "code", None)
+    return code in league_service.FINAL_CODES or (isinstance(code, int) and 300 <= code < 400)
 
 
 def refresh(cfg, ref, race, runtime_dir, get=None, fetch=None):
@@ -302,6 +303,12 @@ def _file_answer(cfg, ref, race, answer, runtime_dir, fetch, **fields):
 
 
 # --- relay ------------------------------------------------------------------------
+
+def _finish_time(ev, wall):
+    """When the live finished race ended: the held finish while one is held."""
+    at = ev["held_at"] if ev["held"] and ev["held_at"] is not None else ev["finished_at"]
+    return at if at is not None else wall()
+
 
 class Exporter:
     """The relay's result export. `source` is the race service (race_state,
@@ -362,30 +369,32 @@ class Exporter:
         if ev is None:
             return
         if held:
-            league_service.update(self._event_path, held=True, finished_at=now)
+            league_service.update(self._event_path, held=True, held_at=now)
             self._log.info("league result: %s already has a result, the new finish waits for the Director",
                            race)
             return
         self._queue(doc)
-        league_service.update(self._event_path, finished=True, held=False, finished_at=now)
+        league_service.update(self._event_path, finished=True, held=False, finished_at=now, held_at=None)
 
     # Operator actions -------------------------------------------------------------
 
     def resend(self, race=None):
         """Send the result of `race` (default the current one) again: rebuilt from the
-        live race while it still stands finished, else the copy in the recording."""
+        live race while it still stands finished and was not discarded, else the copy in
+        the recording."""
         ev = league_service.read(self._event_path)
         if ev is None:
             return {"ok": False, "error": "no league event loaded"}
         race = race or ev["current"]
         if race not in [r["race"] for r in ev["races"]]:
             return {"ok": False, "error": f"the event does not list race {race}"}
-        live = race == ev["current"] and ev["finished"] and self._source.race_state() == "finished"
+        live = race == ev["current"] and ev["finished"] and self._source.race_state() == "finished" \
+            and (ev["held"] or ev["held_at"] is None)
         if live:
-            at = ev["finished_at"] if ev["finished_at"] is not None else self._wall()
+            at = _finish_time(ev, self._wall)
             doc, stored = build(self._source.result_source(), ev["ref"], race, at, self._wall())
             self._source.store_result(stored)
-            league_service.update(self._event_path, held=False)
+            league_service.update(self._event_path, held=False, finished_at=at, held_at=None)
         else:
             kept = [r for r in self._source.recording_results() if (r.get("ref"), r.get("race")) == (ev["ref"], race)]
             if not kept:
@@ -409,16 +418,17 @@ class Exporter:
             return {"ok": False, "error": f"{race} is the race that already has a result"}
         if self._source.race_state() != "finished":
             return {"ok": False, "error": "no finished race to send"}
-        at = ev["finished_at"] if ev["finished_at"] is not None else self._wall()
+        at = _finish_time(ev, self._wall)
         doc, stored = build(self._source.result_source(), ev["ref"], race, at, self._wall())
         self._source.store_result(stored)
         league_service.update(self._event_path, current=race, finished=True, held=False, done=False,
-                              finished_at=at)
+                              finished_at=at, held_at=None)
         self._queue(doc)
         return {"ok": True, "ref": ev["ref"], "race": race}
 
     def discard_held(self):
-        """Drop a held finish: the current race keeps its result and nothing is sent."""
+        """Drop a held finish: the current race keeps its result and nothing is sent.
+        `held_at` stays, so SEND AGAIN takes the recording's copy, not the live race."""
         ev = league_service.read(self._event_path)
         if ev is None or not ev["held"]:
             return {"ok": False, "error": "no held finish to discard"}
@@ -433,7 +443,7 @@ class Exporter:
             return {"ok": False, "error": "a finish waits for your choice: SEND AGAIN, SEND AS or DISCARD first"}
         try:
             ev = league_service.update(self._event_path, current=race, finished=False, done=False,
-                                       held=False, finished_at=None)
+                                       held=False, finished_at=None, held_at=None)
         except ValueError as e:
             return {"ok": False, "error": str(e)}
         if ev is None:

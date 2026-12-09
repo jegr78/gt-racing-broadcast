@@ -55,9 +55,11 @@ The current race starts at the first one. Only the Director moves it, from the D
 Panel; the relay never moves on by itself, because a restarted lobby and the next leg look
 the same to the race state. A finish on a race that has no result yet sends it. A further
 finish on a race that already has one is held: `league-event.json` marks it `held` with the
-new finish time and nothing is sent until the Director chooses **SEND AGAIN FOR** the
+new finish time in `held_at` and nothing is sent until the Director chooses **SEND AGAIN FOR** the
 current race (the draft is replaced) or **SEND AS** the next race (the finish goes out as
-that race, which becomes current) or **DISCARD** (nothing is sent). The race picker waits
+that race, which becomes current) or **DISCARD** (nothing is sent; a later SEND AGAIN
+for the current race sends its copy from the recording, never the discarded finish). The
+race picker waits
 for that choice. The race recording keeps every finish; a held one carries no race until the
 Director sends it. The first race
 state a relay sees is its baseline: a restart inside a finished race sends nothing again
@@ -238,7 +240,8 @@ and shows the answer as sent with the local error. `league-event.json` and
 lose each other's change. A refusal a retry cannot change (HTTP 400, 401, 403,
 404, 409, 422) is final: the result stands `failed` with the service's own reason (its
 `error` or `message`, bounded and typed like every answer) in the Control Center and the
-Director Panel, and nothing retries it. A timeout, an overload (408, 429), a server error
+Director Panel, and nothing retries it. A redirect (3xx) is final too, because racecast
+follows none: the result stands `failed` with that explanation. A timeout, an overload (408, 429), a server error
 (5xx) or a network failure is retried after 2 s, doubling up to 60 s, as long as the
 relay runs. A manual resend is always possible. A newer result for the same reference
 and race replaces a queued one.

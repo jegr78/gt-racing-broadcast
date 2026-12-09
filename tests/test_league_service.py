@@ -156,6 +156,14 @@ def t_a_row_ranked_beyond_max_rank_is_dropped_whole():
     assert [r["name"] for r in v["rows"]] == ["Last"], f"a rank over {ls.MAX_RANK} drops its row: {v}"
 
 
+def t_result_status_drops_a_link_with_control_characters():
+    url = "https://league.example/racecast"
+    for bad in ("https://league.example/r/1\x1b[2J", "https://league.example/r/1\nfake line",
+                "https://league.example/r\x9b1"):
+        s = ls.parse_result_status({"v": 1, "status": "stored", "link": bad}, url)
+        assert s["link"] is None, f"a link with control characters is dropped: {bad!r} -> {s['link']!r}"
+
+
 def t_result_status_keeps_the_graphic_only_on_the_service_host():
     url = "https://league.example/racecast"
     s = ls.parse_result_status({"v": 1, "status": "stored", "message": "ok",

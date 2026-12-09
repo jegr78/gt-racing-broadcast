@@ -143,6 +143,20 @@ def t_a_failed_send_is_retried_with_backoff_until_it_lands():
         assert exp.status()["queued"] == [] and len(sim.calls(call="result")) == 1
 
 
+def t_a_redirect_is_final_and_says_racecast_follows_none():
+    for code in (301, 302, 307, 308):
+        with tempfile.TemporaryDirectory() as d, league_sim.LeagueSim(key=KEY) as sim:
+            exp, src, wall, _path = _setup(d, sim)
+            sim.answer("result", status=code, body={}, location="https://league.example/elsewhere")
+            _run_race(exp, src, wall)
+            exp.step()
+            st = lr.status_of(lr.results_path(d), REF, "leg-1")
+            assert st["state"] == "failed" and st["final"] is True, f"HTTP {code} is final: {st}"
+            assert "redirect" in st["error"] and "follows none" in st["error"], \
+                f"the operator learns why HTTP {code} failed: {st['error']}"
+            assert exp.status()["queued"] == [], f"HTTP {code} is not retried"
+
+
 def t_a_refusal_is_final_and_names_the_services_reason():
     for code in (400, 401, 403, 404, 409, 422):
         with tempfile.TemporaryDirectory() as d, league_sim.LeagueSim(key=KEY) as sim:
@@ -271,6 +285,21 @@ def t_the_director_can_discard_a_held_finish():
         ev = ls.read(path)
         assert not ev["held"] and ev["finished"] and ev["current"] == "leg-1", ev
         assert exp.discard_held() == {"ok": False, "error": "no held finish to discard"}
+
+
+def t_send_again_after_a_discard_sends_the_result_that_was_sent():
+    with tempfile.TemporaryDirectory() as d, league_sim.LeagueSim(key=KEY) as sim:
+        exp, src, wall, path = _held(d, sim)
+        first = sim.calls(call="result")[0]["body"]
+        assert lr.iso(ls.read(path)["finished_at"]) == first["finished_at"], "a held finish keeps leg-1's finish time"
+        assert exp.discard_held() == {"ok": True}
+        r = exp.resend()
+        assert r["ok"] and r["rebuilt"] is False, f"a discarded finish is no source for SEND AGAIN: {r}"
+        exp.step()
+        last = sim.calls(call="result")[-1]["body"]
+        assert (last["race"], last["entries"][0]["laps"]) == ("leg-1", 10), \
+            f"SEND AGAIN after DISCARD sends leg-1's own result, not the discarded finish: {last}"
+        assert last["finished_at"] == first["finished_at"], "SEND AGAIN keeps leg-1's finish time"
 
 
 def t_a_race_pick_while_a_finish_is_held_is_refused():

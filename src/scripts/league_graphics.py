@@ -5,27 +5,16 @@ row whose alias equals the name, else to the OBS-referenced graphic whose file s
 it; the HUD overlay always goes to Overlay.png. A mark per slot in MARK records which
 event, race and name the slot shows, so a later load can say what is left over.
 """
-import contextlib
-import json
 import os
 import tempfile
 
 import asset_metadata
 import atomic_replace
 import league_service
+from league_slots import LEGACY_MARK, MARK, OVERLAY, _write_marks, forget, loaded_ref, marks, safe_stem
 
-MARK = ".league-graphics.json"
-LEGACY_MARK = ".league-overlay.json"
-OVERLAY = "Overlay"
-
-
-def safe_stem(label):
-    """The graphic file stem a Sheet label names: trimmed of spaces and dots, or None when it
-    is empty or holds a path separator or a control character. get-graphics uses the same rule."""
-    name = (label or "").strip().strip(".")
-    if not name or "/" in name or "\\" in name or any(ord(c) < 32 for c in name):
-        return None
-    return name
+__all__ = ["LEGACY_MARK", "MARK", "OVERLAY", "forget", "install", "loaded_files", "loaded_ref", "marks",
+           "safe_stem", "slot_for"]
 
 
 def _alias_rows(name, data):
@@ -57,65 +46,12 @@ def slot_for(name, graphics_dir, expected):
     return _slot(name, asset_metadata.read(graphics_dir), expected)[0]
 
 
-def _write_marks(graphics_dir, data):
-    fd, tmp = tempfile.mkstemp(dir=graphics_dir, prefix=".league-graphics-", suffix=".tmp")
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8") as fh:
-            json.dump(data, fh)
-        atomic_replace.replace(tmp, os.path.join(graphics_dir, MARK))
-    finally:
-        if os.path.exists(tmp):
-            os.remove(tmp)
-
-
-def marks(graphics_dir):
-    """{slot: {ref, race, name}} of the slots a league graphic fills. A mark of the former
-    overlay-only format is taken over once."""
-    out = {}
-    try:
-        with open(os.path.join(graphics_dir, MARK), encoding="utf-8") as fh:
-            got = json.load(fh)
-        if isinstance(got, dict):
-            out = {slot: mark for slot, mark in got.items()
-                   if isinstance(slot, str) and isinstance(mark, dict) and isinstance(mark.get("ref"), str)}
-    except (OSError, ValueError):
-        pass  # no readable mark file means no slot is marked
-    legacy = os.path.join(graphics_dir, LEGACY_MARK)
-    if os.path.exists(legacy):
-        try:
-            with open(legacy, encoding="utf-8") as fh:
-                ref = json.load(fh).get("ref")
-        except (OSError, ValueError, AttributeError):
-            ref = None
-        if isinstance(ref, str) and OVERLAY not in out:
-            out[OVERLAY] = {"ref": ref, "race": None, "name": OVERLAY}
-            _write_marks(graphics_dir, out)
-        with contextlib.suppress(FileNotFoundError):
-            os.remove(legacy)
-    return out
-
-
-def loaded_ref(graphics_dir):
-    """The reference of the league event loaded in the runtime folder that holds
-    `graphics_dir`, or None."""
-    event = league_service.read(league_service.path_in(os.path.dirname(os.path.abspath(graphics_dir))))
-    return event["ref"] if event else None
-
-
 def loaded_files(graphics_dir):
     """The graphic file names the loaded league event fills."""
     ref = loaded_ref(graphics_dir)
     if not ref:
         return set()
     return {slot + ".png" for slot, mark in marks(graphics_dir).items() if mark["ref"] == ref}
-
-
-def forget(graphics_dir, slots):
-    """Drop the marks of `slots` (file stems), for example after a Sheet download replaced them."""
-    current = marks(graphics_dir)
-    kept = {slot: mark for slot, mark in current.items() if slot not in set(slots)}
-    if kept != current:
-        _write_marks(graphics_dir, kept)
 
 
 def install(cfg, ref, race, graphics, graphics_dir, expected, fetch=None, reload_obs=None):
