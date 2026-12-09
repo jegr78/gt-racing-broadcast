@@ -199,7 +199,7 @@ Two optional columns (header mode only) make the rows a **segment plan**:
 | Column header | Meaning |
 |---|---|
 | `Class` | The class that drives this segment, matched against the Configuration `Class` column whatever its case. Empty: the whole field |
-| `Entrants` | Who drives this segment. Empty: every entry. A group name such as `A`: the entries whose `Quali Group` is `A`. An advance rule such as `top 7 of Q1 A, Q1 B`: the entries that advance from those segments, which must be rows **above** this one. Advance rules take `top N of` with N from 1 to 99 and the segment labels separated by commas |
+| `Entrants` | Who drives this segment. Empty: every entry. A group name such as `A`: the entries whose `Quali Group` is `A`. An advance rule such as `top 7 of Q1 A, Q1 B`: the entries that advance from those segments, which must be rows **above** this one. Advance rules take `top N of` with N from 1 to 99 and the segment labels separated by commas, so a group name never starts with `top` |
 
 The [sign-up page](Driver-Telemetry#qualifying-segments) offers each driver only the
 segments of their entry. A segment with an advance rule stays closed until the teams
