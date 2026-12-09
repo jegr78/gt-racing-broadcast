@@ -280,6 +280,14 @@ been connecting for more than ~30 seconds the line turns amber and warns
 the exact error from the producer's machine is appended when there is one.
 The POV feed joins the line while it is connecting or serving.
 
+A serving YouTube or Twitch feed's line also shows its **feed offset**, e.g.
+`A · serving stint 3 (since 1:32:08) · feed offset ~7.9 s`: how far the program picture
+of that feed runs behind the moment the platform received it. The relay reads the time
+the platform stamps in the stream's playlist every few seconds and adds the delay OBS
+plays the feed with. The commentator's own capture, encoding and upload come on top and
+are not in the number, so the picture is later than the race by at least this much.
+Local stints show no offset.
+
 A feed pill turns amber with **`ULL`** (`A S3 · LIVE · ULL`) when the commentator's
 YouTube stream runs in *ultra-low latency*: its HLS segments are 1 s long, and such
 streams drop and stall more often (hover the pill for the details). It shows as soon as

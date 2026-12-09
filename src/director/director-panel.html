@@ -2279,6 +2279,8 @@ function healthLine(name, f){
     const h = qualityHeight(f.quality);               // FULL serving below 1080 means the source caps here
     if (f.profile === "full" && h && h < 1080)
       s += ` · source max ${h}p — no 1080p`;
+    // #1456: playlist time to program picture, without the commentator's capture and upload.
+    if (typeof f.feed_offset_s === "number") s += ` · feed offset ~${f.feed_offset_s.toFixed(1)} s`;
     // A local feed serving picture only, because no game-audio device was found,
     // must be visible on air rather than only in the feed log. (#592)
     if (f.platform === "local" && f.last_error)
