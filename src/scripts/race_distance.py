@@ -2484,7 +2484,7 @@ class Race:
         ent.change_anchor = ent.change_stop = ent.halted = ent.early = None
         ent.held = ent.relobby = False
         ent.passed = set()
-        ent.ts.append(t)
+        ent.ts.append(max(t, ent.ts[-1]) if ent.ts else t)   # the new car's clock may run behind the old one's
         ent.ds.append(ent.distance)
         self._lobbies_changed = True
         if ent.lobby > self._lobby:
