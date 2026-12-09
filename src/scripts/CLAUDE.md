@@ -84,7 +84,7 @@ Config comes from **two layers** and one resolver:
   after a finish moves `league-event.json` to the next race or marks it `done`), keeps the
   Result in the race recording's `meta` `results` (`race_recording.stored_results`), sends
   on its own thread (a refusal, `league_service.FINAL_CODES`, is final with the service's
-reason; 408, 429, 5xx and network failures retry 2 s doubling to 60 s), files every answer in
+reason, a 3xx is final as racecast follows no redirect; 408, 429, 5xx and network failures retry 2 s doubling to 60 s), files every answer in
   `league-results.json` (both JSON files under `league_service.file_lock`, an O_EXCL lock
 file) and a returned PNG (same scheme, host and port as the service,
   4 MB) under `league-graphics/`, once per URL (`graphic_src`). While an answer is

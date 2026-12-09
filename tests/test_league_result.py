@@ -143,6 +143,20 @@ def t_a_failed_send_is_retried_with_backoff_until_it_lands():
         assert exp.status()["queued"] == [] and len(sim.calls(call="result")) == 1
 
 
+def t_a_redirect_is_final_and_says_racecast_follows_none():
+    for code in (301, 302, 307, 308):
+        with tempfile.TemporaryDirectory() as d, league_sim.LeagueSim(key=KEY) as sim:
+            exp, src, wall, _path = _setup(d, sim)
+            sim.answer("result", status=code, body={}, location="https://league.example/elsewhere")
+            _run_race(exp, src, wall)
+            exp.step()
+            st = lr.status_of(lr.results_path(d), REF, "leg-1")
+            assert st["state"] == "failed" and st["final"] is True, f"HTTP {code} is final: {st}"
+            assert "redirect" in st["error"] and "follows none" in st["error"], \
+                f"the operator learns why HTTP {code} failed: {st['error']}"
+            assert exp.status()["queued"] == [], f"HTTP {code} is not retried"
+
+
 def t_a_refusal_is_final_and_names_the_services_reason():
     for code in (400, 401, 403, 404, 409, 422):
         with tempfile.TemporaryDirectory() as d, league_sim.LeagueSim(key=KEY) as sim:

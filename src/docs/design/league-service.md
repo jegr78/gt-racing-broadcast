@@ -240,7 +240,8 @@ and shows the answer as sent with the local error. `league-event.json` and
 lose each other's change. A refusal a retry cannot change (HTTP 400, 401, 403,
 404, 409, 422) is final: the result stands `failed` with the service's own reason (its
 `error` or `message`, bounded and typed like every answer) in the Control Center and the
-Director Panel, and nothing retries it. A timeout, an overload (408, 429), a server error
+Director Panel, and nothing retries it. A redirect (3xx) is final too, because racecast
+follows none: the result stands `failed` with that explanation. A timeout, an overload (408, 429), a server error
 (5xx) or a network failure is retried after 2 s, doubling up to 60 s, as long as the
 relay runs. A manual resend is always possible. A newer result for the same reference
 and race replaces a queued one.

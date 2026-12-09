@@ -272,8 +272,9 @@ def send(cfg, doc, runtime_dir, post=None, fetch=None):
 
 
 def is_final(error):
-    """Whether a failed send is a refusal that a retry cannot change."""
-    return getattr(error, "code", None) in league_service.FINAL_CODES
+    """Whether a failed send is a refusal or a redirect, which a retry cannot change."""
+    code = getattr(error, "code", None)
+    return code in league_service.FINAL_CODES or (isinstance(code, int) and 300 <= code < 400)
 
 
 def refresh(cfg, ref, race, runtime_dir, get=None, fetch=None):
