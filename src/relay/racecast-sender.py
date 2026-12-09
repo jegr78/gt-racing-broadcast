@@ -1466,6 +1466,12 @@ DASHBOARD_HTML = r'''<!doctype html>
   var UPLOAD_AMBER_S = 10;
   var UPLOAD_RED_S = 30;
   var STATUS_STALE_S = 5;
+  var DATA_RETRY_MAX_MS = 2000;
+
+  // The wait before the next /data poll after a failed one: doubles up to 2 s.
+  function retryDelay(prev) {
+    return Math.min(DATA_RETRY_MAX_MS, prev * 2);
+  }
 
   function num(v) {
     return typeof v === "number" && isFinite(v);
@@ -1818,7 +1824,7 @@ DASHBOARD_HTML = r'''<!doctype html>
     return null;
   }
 
-  root.SenderPage = {bar: bar, eventBlock: eventBlock, heartbeat: heartbeat, units: units, scannable: scannable, switched: switched, switchDeadline: switchDeadline, qr: qr, UPLOAD_AMBER_S: UPLOAD_AMBER_S,
+  root.SenderPage = {bar: bar, eventBlock: eventBlock, heartbeat: heartbeat, units: units, scannable: scannable, switched: switched, switchDeadline: switchDeadline, qr: qr, retryDelay: retryDelay, UPLOAD_AMBER_S: UPLOAD_AMBER_S,
     UPLOAD_RED_S: UPLOAD_RED_S};
 })(window);
 </script>
@@ -2355,13 +2361,17 @@ DASHBOARD_HTML = r'''<!doctype html>
     }
   }
 
+  var DATA_POLL_MS = 100, dataWait = DATA_POLL_MS;
+
   function show(data) {
+    dataWait = DATA_POLL_MS;
     snap = data && data.ok ? data : null;
     setState(snap ? "live" : "waiting");
     safeDraw();
   }
 
   function lost() {
+    dataWait = P.retryDelay(dataWait);
     snap = null;
     setState("off");
     safeDraw();
@@ -2369,6 +2379,10 @@ DASHBOARD_HTML = r'''<!doctype html>
 
   function next() {
     setTimeout(poll, 100);
+  }
+
+  function later() {
+    setTimeout(poll, dataWait);
   }
 
   var statusTried = 0, logTried = 0;
@@ -2383,7 +2397,7 @@ DASHBOARD_HTML = r'''<!doctype html>
       logTried = now;
       pollLog().then(next, next);
     } else {
-      fetchData().then(show, lost).then(next, next);
+      fetchData().then(show, lost).then(later, later);
     }
   }
 
