@@ -278,8 +278,9 @@
   .urls select:focus{border-color:var(--blue);box-shadow:0 0 0 3px rgba(58,160,255,.18)}
   .urls select:disabled{opacity:.45}
   .urls td.act{width:130px;white-space:nowrap;text-align:right}
-  .urls td.plan{width:11%;font-size:10px;overflow-wrap:anywhere}
-  .urls td.plan:empty::before{content:"—"}
+  .urls .qplan{display:block;margin-top:4px;font-size:10px;line-height:1.35;color:var(--muted)}
+  .urls .qplan[hidden]{display:none}
+  .urls .qcls:not(:empty)+.qent:not(:empty)::before{content:" · "}
   .urls .planerr{display:block;color:#ffb0b0}
   .urls .save,.urls .clear,.urls .syncnow{display:inline-block;width:auto;font-family:var(--mono);font-size:9px;
     padding:4px 7px;margin:0 0 0 4px;border-radius:6px;border:1px solid var(--edge);background:#141a21;cursor:pointer}
@@ -1028,8 +1029,8 @@
               <div class="hint" id="qualInfo">Qualifying: one row per segment, in running order. The
                 segment on air plays on <b>Feed A</b> and NEXT moves to the next row. Edits write the
                 <b>Qualifying</b> tab in the Sheet. The feed picks them up on RELOAD A / NEXT (or on
-                the mode switch), and the HUD STREAMER/STINT follow the row on air. The
-                <b>Class</b> and <b>Entrants</b> cells show the segment plan: edit them in the
+                the mode switch), and the HUD STREAMER/STINT follow the row on air. The line
+                under a URL shows the segment plan, <b>Class</b> · <b>Entrants</b>: edit them in the
                 Sheet. <b>CLEAR URL</b> removes only the stream link.</div>
             </div>
 
@@ -3429,11 +3430,9 @@ function qualRow(sheetRow){
   if (tr) return tr;
   tr = document.createElement("tr"); tr.dataset.sheetRow = sheetRow;
   tr.innerHTML = `<td class="rn"><span class="qn"></span><span class="livebadge"></span><span class="syncbadge">IN RELAY</span></td>
-    <td style="width:18%"><select class="nm" title="Streamer (Configuration vocab)"></select></td>
-    <td style="width:14%"><select class="st" title="Segment label (Configuration Stints vocab)"></select></td>
-    <td><input class="u" placeholder="youtube.com/watch?v=… · twitch.tv/<channel> · UC…"></td>
-    <td class="plan qcls" title="Class (Qualifying tab, edit in the Sheet)"></td>
-    <td class="plan qent" title="Entrants (Qualifying tab, edit in the Sheet)"></td>
+    <td style="width:22%"><select class="nm" title="Streamer (Configuration vocab)"></select></td>
+    <td style="width:18%"><select class="st" title="Segment label (Configuration Stints vocab)"></select></td>
+    <td><input class="u" placeholder="youtube.com/watch?v=… · twitch.tv/<channel> · UC…"><span class="qplan" hidden><span class="qcls" title="Class (Qualifying tab, edit in the Sheet)"></span><span class="qent" title="Entrants (Qualifying tab, edit in the Sheet)"></span></span></td>
     <td class="act"><button class="save">SAVE</button><button class="syncnow" hidden>SYNC NOW</button><button class="clear">CLEAR URL</button></td>`;
   fillSchedSelect(tr.querySelector(".nm"), schedOptions.streamer, "");
   fillSchedSelect(tr.querySelector(".st"), schedOptions.stint, "");
@@ -3518,6 +3517,7 @@ async function qualPoll(){
       shown.add(String(row.sheetRow));
       tr.querySelector(".qn").textContent = "Q" + (i + 1);
       tr.querySelector(".livebadge").textContent = row.live || "";
+      tr.querySelector(".qplan").hidden = !(row.class || row.entrants || row.error);
       tr.querySelector(".qcls").textContent = row.class || "";
       const ent = tr.querySelector(".qent");
       ent.textContent = row.entrants || "";

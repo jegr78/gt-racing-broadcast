@@ -1524,8 +1524,8 @@ def t_the_qualifying_editor_is_a_table_of_every_row():
     row = _func_src(h, "qualRow")
     assert 'tr.dataset.sheetRow = sheetRow' in row and 'data-sheet-row=' in row, \
         "rows are keyed by their physical sheet row, never by position"
-    assert 'class="plan qcls"' in row and 'class="plan qent"' in row, "Class and Entrants show read-only"
-    assert "<input" not in row.split('class="plan qcls"')[1].split('class="act"')[0], "plan cells are not editable"
+    assert 'class="qcls"' in row and 'class="qent"' in row, "Class and Entrants show read-only"
+    assert "<input" not in row.split('class="qplan"')[1].split('class="act"')[0], "the plan line is not editable"
     assert "edit them in the" in region and "Sheet" in region, "the hint says where the plan is edited"
     save = _func_src(h, "qualSave")
     assert '"/qualifying/set"' in save and "Number(tr.dataset.sheetRow)" in save, save
