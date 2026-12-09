@@ -8640,6 +8640,27 @@ def t_a_gap_for_a_sending_car_is_refused_where_an_estimate_is():
         else:
             raise AssertionError(f"{args}: no gap for or behind a car that took the flag")
 
+
+def t_a_takeover_sample_older_than_the_history_keeps_the_history_in_time_order():
+    class LateCar(Car):
+        def send(self, t, position=None):
+            super().send(t - 2.0, position)   # its sender's samples arrive stamped 2 s behind
+    race = rd.Race(TRACE, formation=False, multi_lobby=True)
+    old, rival = Car(race, "A", "a1", L - 15, "Max"), Car(race, "B", "b1", L - 10, "Ann")
+    t = _drive(race, [old, rival], [50, 50], 0.0, 60)
+    old.box = True
+    t = _drive(race, [old, rival], [None, 50], t, 3)
+    new = LateCar(race, "A", "a2", L - 15, "Lea")
+    t = _drive(race, [old, new, rival], [None, 40, 50], t, 4)
+    new.box = True
+    t = _drive(race, [old, new, rival], [None, None, 50], t, 3)
+    new.box = False
+    t = _drive(race, [old, new, rival], [None, 40, 50], t, 10)
+    ent = race._entries["A"]
+    assert _row(race, "A", t)["driver"] == "Lea", "the new car took over"
+    back = [(a, b) for a, b in zip(ent.ts, ent.ts[1:], strict=False) if a > b]
+    assert not back, f"the history never runs backwards across the change: {back}"
+
 if __name__ == "__main__":
     for name, fn in sorted(globals().items()):
         if name.startswith("t_") and callable(fn):
