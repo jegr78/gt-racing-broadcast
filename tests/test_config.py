@@ -469,10 +469,12 @@ def t_shipped_demo_profile_env_is_complete_and_secret_free():
     assert env.get("NAME"), env
     assert env.get("SHEET_ID"), env
     assert env.get("OBS_COLLECTION"), env
-    # No write credential or secret is ever committed.
-    assert env.get("SHEET_PUSH_URL", "") == "", env
-    assert env.get("CONSOLE_SECRET", "") == "", env
-    assert env.get("DISCORD_WEBHOOK_URL", "") == "", env
+    # No write credential or secret is ever committed, in the demo or the template.
+    for prof in ("demo", "example"):
+        shipped = m.parse_profile(ROOT, prof)
+        for key in ("SHEET_PUSH_URL", "CONSOLE_SECRET", "DISCORD_WEBHOOK_URL", "DISCORD_CLIENT_SECRET",
+                    "TIMING_HOST_API_TOKEN", "TIMING_HOST_PUBLISH_KEY", "LEAGUE_SERVICE_KEY"):
+            assert shipped.get(key, "") == "", f"profiles/{prof} must not carry {key}"
 
 
 def t_shipped_demo_profile_resolves_as_active():

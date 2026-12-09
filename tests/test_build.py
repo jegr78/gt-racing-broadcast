@@ -256,6 +256,22 @@ def t_solo_template_with_drive_or_sheet_url_fails_verify():
         "a raw sheet URL in a solo template must fail the verify"
 
 
+def t_profile_secret_check_covers_every_league_credential():
+    for key in ("SHEET_PUSH_URL", "CONSOLE_SECRET", "DISCORD_WEBHOOK_URL", "DISCORD_CLIENT_SECRET",
+                "TIMING_HOST_API_TOKEN", "TIMING_HOST_PUBLISH_KEY", "LEAGUE_SERVICE_KEY"):
+        assert b.profile_env_has_secret(f"NAME=x\n{key}=abc\n"), f"a filled {key} must fail the verify"
+        assert not b.profile_env_has_secret(f"{key}=\n# {key}=abc\n"), \
+            f"a blank or commented {key} is secret-free"
+
+
+def t_shipped_profiles_pass_the_secret_check():
+    for prof in ("demo", "example"):
+        with open(os.path.join(ROOT, "profiles", prof, "profile.env"), encoding="utf-8") as fh:
+            assert not b.profile_env_has_secret(fh.read()), f"profiles/{prof} carries a credential"
+    src = _build_src()
+    assert '"example profile secret-free"' in src, "the build verifies the shipped example profile too"
+
+
 if __name__ == "__main__":
     for name, fn in sorted(globals().items()):
         if name.startswith("t_") and callable(fn):

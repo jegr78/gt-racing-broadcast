@@ -28,6 +28,17 @@ def _is_placeholder(path, ph_path):
 _APPSCRIPT_SECRET_RE = re.compile(r"/macros/|/exec\b|[?&]key=", re.IGNORECASE)
 
 
+PROFILE_SECRET_KEYS = ("SHEET_PUSH_URL", "CONSOLE_SECRET", "DISCORD_WEBHOOK_URL", "DISCORD_CLIENT_SECRET",
+                       "TIMING_HOST_API_TOKEN", "TIMING_HOST_PUBLISH_KEY", "LEAGUE_SERVICE_KEY")
+_PROFILE_SECRET_RE = re.compile(
+    r"^[ \t]*(" + "|".join(PROFILE_SECRET_KEYS) + r")[ \t]*=[ \t]*\S", re.MULTILINE)
+
+
+def profile_env_has_secret(text):
+    """True when a shipped profile.env sets a league credential (comments may document the format)."""
+    return bool(_PROFILE_SECRET_RE.search(text))
+
+
 def has_appscript_secret(text):
     """True when `text` contains an Apps Script webhook URL pattern: a /macros/
     or /exec endpoint, or a ?key= query."""
@@ -232,6 +243,8 @@ def main():
         hud = fh.read()
     with open(os.path.join(PKG, "profiles", "demo", "profile.env"), encoding="utf-8") as fh:
         demo_env = fh.read()
+    with open(os.path.join(PKG, "profiles", "example", "profile.env"), encoding="utf-8") as fh:
+        example_env = fh.read()
     checks = {
         "companion pov buttons": "pov/reload" in blob,
         "companion password empty": not has_pw(written),
@@ -263,11 +276,8 @@ def main():
             os.path.join(PKG, "profiles", "example", "profile.env")),
         "demo profile shipped": os.path.isfile(
             os.path.join(PKG, "profiles", "demo", "profile.env")),
-        # The public demo league must never carry a write credential, so those
-        # key= lines stay blank. Comments may still document the URL format.
-        "demo profile secret-free": not re.search(
-            r"^[ \t]*(SHEET_PUSH_URL|CONSOLE_SECRET|DISCORD_WEBHOOK_URL)[ \t]*=[ \t]*\S",
-            demo_env, re.MULTILINE),
+        "demo profile secret-free": not profile_env_has_secret(demo_env),
+        "example profile secret-free": not profile_env_has_secret(example_env),
         "no sheet url in relay": not _RAW_SHEET_URL_RE.search(relay),
         "racecast cli shipped": os.path.isfile(os.path.join(PKG, "racecast.py")),
         "racecast-ui launcher shipped": os.path.isfile(os.path.join(PKG, "racecast_ui.py")),
