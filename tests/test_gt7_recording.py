@@ -115,6 +115,23 @@ def t_packet_counters_are_stored_in_meta_records():
         assert r.dropped == 0
 
 
+def t_received_packets_alone_write_no_meta_record():
+    stats = {"stream": 1, "received": 0, "lost": 0, "reordered": 0, "decrypt_failed": 0, "parse_failed": 0}
+    with tempfile.TemporaryDirectory() as d:
+        w = rec.RecordingWriter(d, "Demo", "dev", flush_s=0.02, packet_stats=lambda: dict(stats))
+        for i in range(5):
+            stats["received"] += 60
+            w.put(1.0 + i, "A", _plain())
+            time.sleep(0.06)
+        stats["lost"] = 3
+        w.put(9.0, "A", _plain())
+        w.close()
+        r = rec.Recording(w.path)
+        list(r.packets())
+        assert r.meta_records == 2 and r.packet_stats["lost"] == 3, \
+            f"a meta record marks a loss or failure, not every flush of received packets: {r.meta_records}"
+
+
 def t_a_writer_without_packet_counters_keeps_the_old_meta():
     with tempfile.TemporaryDirectory() as d:
         w = rec.RecordingWriter(d, "Demo", "dev", flush_s=0.05)

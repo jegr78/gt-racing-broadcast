@@ -4,7 +4,8 @@
 Stdlib only and no relay imports, so the CLI reads recordings without a relay.
 File: one JSON header line, then records of float64 wall ts, uint8 kind, uint16
 length and the payload. Kind 0x00 is a meta record carrying {"dropped": n} and, from a
-relay that counts them, the GT7 packet counters of the current stream as "packets".
+relay that counts them, the GT7 packet counters of the current stream as "packets". A
+flush writes one only when the drops or a counter other than "received" changed.
 """
 import datetime
 from functools import lru_cache
@@ -249,7 +250,7 @@ class RecordingWriter:
 
     def _run(self):
         fh = None
-        written_meta = {"dropped": 0}
+        written_key = _meta_key({"dropped": 0})
         last_flush = time.monotonic()
         try:
             while True:
@@ -269,8 +270,8 @@ class RecordingWriter:
                 now = time.monotonic()
                 if fh is not None and (done or now - last_flush >= self._flush_s):
                     meta = self._meta()
-                    if meta != written_meta:
-                        written_meta = meta
+                    if _meta_key(meta) != written_key:
+                        written_key = _meta_key(meta)
                         self._write(fh, _encode(time.time(), _META, json.dumps(meta).encode("utf-8")))
                     fh.flush()
                     last_flush = now
@@ -287,6 +288,14 @@ class RecordingWriter:
                     self.error = self.error or _sanitize_error(e)
                 if self.error is None:
                     self._rename()
+
+
+def _meta_key(meta):
+    """What a new meta record must differ in: a received count alone writes none, because
+    a reader takes every meta record as the place of the recorder's queue drops."""
+    packets = meta.get("packets")
+    rest = {k: v for k, v in packets.items() if k != "received"} if isinstance(packets, dict) else packets
+    return meta["dropped"], rest
 
 
 class Recording:
