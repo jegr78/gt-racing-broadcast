@@ -30,10 +30,12 @@ import loopback_http  # noqa: E402
 TAB = 8
 KILL_AFTER_S = 3.0
 READ_POLL_S = 0.1
-# Makes the pty the command's controlling terminal, so a sent Ctrl+C reaches it.
-_CTTY = ("import fcntl, os, sys, termios\n"
+# Makes the pty the command's controlling terminal, so a sent Ctrl+C reaches it; a SIGINT the
+# host ignores (a backgrounded run) is reset, because a fresh terminal never hands that down.
+_CTTY = ("import fcntl, os, signal, sys, termios\n"
          "if hasattr(termios, 'TIOCSCTTY'):\n"
          "    fcntl.ioctl(0, termios.TIOCSCTTY, 0)\n"
+         "signal.signal(signal.SIGINT, signal.SIG_DFL)\n"
          "os.execvp(sys.argv[1], sys.argv[1:])\n")
 
 

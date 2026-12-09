@@ -183,6 +183,30 @@ def t_the_command_runs_in_a_utf8_locale_whatever_the_host_session_has():
     finally:
         page.close()
 
+
+def t_ctrl_c_ends_the_command_also_when_the_host_ignores_sigint():
+    if os.name == "nt":
+        print("skip: no pty on Windows")
+        return
+    import signal
+    waits = "import time\nprint('ready', flush=True)\ntime.sleep(30)"
+    old = signal.signal(signal.SIGINT, signal.SIG_IGN)   # what `cmd &` in a script hands down
+    try:
+        page = terminal.TerminalPage([sys.executable, "-c", waits], "T", 20, 3)
+        page.start()
+    finally:
+        signal.signal(signal.SIGINT, old)
+    try:
+        deadline = time.monotonic() + 5
+        while "ready" not in page.screen.text()[0] and time.monotonic() < deadline:
+            time.sleep(0.05)
+        assert "ready" in page.screen.text()[0], page.screen.text()
+        page.send(b"\x03")
+        assert page.wait(5) is not None, "Ctrl+C in the terminal ends the command like in a fresh terminal"
+    finally:
+        page.close()
+
+
 def t_close_ends_a_command_that_ignores_sigterm():
     if os.name == "nt":
         print("skip: no pty on Windows")
