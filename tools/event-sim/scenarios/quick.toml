@@ -103,6 +103,7 @@ role = "race_control"
 do = "add_lap"
 args = { entry = "Apex Works #11", time = "1:44.208" }
 
+# The public timing shows it after its 30 s delay.
 [[step]]
 id = "quali_timing"
 at = "after:quali_lap2"
@@ -111,7 +112,7 @@ do = "read"
 args = { cars = 2 }
 expect = ["page('viewer').cars >= 2", "'Apex Works' in page('viewer').rows[0]",
           "'Blue Harbor' in page('viewer').rows[1]"]
-timeout = "20s"
+timeout = "45s"
 shot = "quick-quali-timing"
 
 [[step]]

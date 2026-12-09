@@ -134,6 +134,7 @@ expect = ["race.classes == ['Hypercar', 'GT3']",
           "row(race.entries, 'entry', 'Delta Sim Team #44').class_pos == 2",
           "row(race.entries, 'entry', 'Delta Sim Team #44').class_gap_s > 0"]
 
+# The public timing shows it after its 30 s delay.
 [[step]]
 id = "timing"
 at = "after:classes"
@@ -141,7 +142,7 @@ role = "viewer"
 do = "read"
 args = { cars = 6 }
 expect = ["page('viewer').cars >= 6"]
-timeout = "20s"
+timeout = "45s"
 shot = "classes-public-timing"
 
 # The overlay with both classes: one tower, map dots ringed in their class colour. These
@@ -356,13 +357,14 @@ expect = ["race.state == 'finished'", "row(race.entries, 'entry', 'Apex Works #1
           "row(race.entries, 'entry', 'Apex Works #11').class_pos == 1"]
 timeout = "3m"
 
+# The public timing shows it after its 30 s delay.
 [[step]]
 id = "class_fastest_public"
 at = "after:finished"
 role = "viewer"
 do = "read"
 expect = ["'Hypercar' in page('viewer').fastest", "'GT3' in page('viewer').fastest"]
-timeout = "20s"
+timeout = "45s"
 
 [[step]]
 id = "chequered"

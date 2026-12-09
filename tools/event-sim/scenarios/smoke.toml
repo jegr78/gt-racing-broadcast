@@ -229,6 +229,7 @@ do = "fit"
 args = { rows = 4 }
 expect = ["result('cockpit_fit_racing').rows == 4"]
 
+# The public timing shows it after its 30 s delay.
 [[step]]
 id = "timing"
 at = "after:cockpit_fit_racing"
@@ -236,7 +237,7 @@ role = "viewer"
 do = "read"
 args = { cars = 4 }
 expect = ["result('timing').cars == 4", "page('viewer').cars == 4"]
-timeout = "20s"
+timeout = "45s"
 shot = "public-timing"
 
 [[step]]

@@ -326,6 +326,7 @@ do = "view"
 args = { area = "qualifying" }
 shot = { name = "quali-desk-1", role = "race_control", element = ".area[data-area=\"qualifying\"]" }
 
+# The public timing shows it after its 30 s delay.
 [[step]]
 id = "quali_timing"
 at = "after:quali_desk"
@@ -333,7 +334,7 @@ role = "viewer"
 do = "read"
 args = { cars = 1 }
 expect = ["len(having(page('viewer').rows, 'Northwind', '1:44.870')) == 1"]
-timeout = "20s"
+timeout = "45s"
 shot = "quali-public-1"
 caption = "The public timing ranks the qualifying laps"
 focus = ["viewer", "race_control"]
@@ -374,6 +375,7 @@ args = { path = "/status" }
 expect = ["relay.up"]
 shot = { name = "quali-tower-gap-1", role = "page:overlay", element = "#drivers-tower" }
 
+# The public timing shows it after its 30 s delay.
 [[step]]
 id = "quali_field"
 at = "after:shot_quali_tower_gap_1"
@@ -381,7 +383,7 @@ role = "viewer"
 do = "read"
 args = { cars = 14 }
 expect = ["page('viewer').cars >= 14"]
-timeout = "20s"
+timeout = "45s"
 caption = "The public timing ranks every car by its best qualifying lap"
 focus = ["viewer", "program"]
 
@@ -1111,6 +1113,7 @@ args = { path = "/status" }
 expect = ["relay.up"]
 shot = { name = "dc-tower-2", role = "page:overlay", element = "#drivers-tower" }
 
+# The public timing shows it after its 30 s delay.
 [[step]]
 id = "dc_public"
 at = "after:shot_dc_tower_2"
@@ -1119,7 +1122,7 @@ do = "read"
 args = { cars = 14 }
 expect = ["page('viewer').cars >= 14",
           "len(having(page('viewer').rows, 'Falcon', 'DC')) == 1"]
-timeout = "30s"
+timeout = "45s"
 shot = "dc-onair-3"
 caption = "The public timing shows Falcon Engineering #66 as DC"
 focus = ["viewer", "race_control"]
@@ -2404,13 +2407,14 @@ args = { path = "/status" }
 expect = ["relay.up"]
 shot = { name = "finished-2", role = "viewer" }
 
+# The public timing shows it after its 30 s delay.
 [[step]]
 id = "fastest_public"
 at = "after:shot_finished_2"
 role = "viewer"
 do = "read"
 expect = ["'Fastest lap' in page('viewer').fastest"]
-timeout = "20s"
+timeout = "45s"
 caption = "The public timing shows the result and the fastest lap"
 focus = ["viewer", "program"]
 
