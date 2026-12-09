@@ -8661,6 +8661,50 @@ def t_a_takeover_sample_older_than_the_history_keeps_the_history_in_time_order()
     back = [(a, b) for a, b in zip(ent.ts, ent.ts[1:], strict=False) if a > b]
     assert not back, f"the history never runs backwards across the change: {back}"
 
+
+def t_a_backlog_after_an_upload_outage_keeps_the_order_and_the_gap():
+    import struct
+    sys.path.insert(0, HERE)
+    import gt7_crypto
+    import telemetry_probe as tp
+    from test_gt7_telemetry import _packet
+    v = 50.0
+    race = rd.Race(TRACE, formation=False, lap_count=3)
+    a = Car(race, "A", "ca", grid_s=L - 20)
+    b = Car(race, "B", "cb", grid_s=L - 20 - v)       # one second behind A
+    for c in (a, b):
+        c.forge = 60000
+    t = _drive(race, [a, b], [v, v], 0.0, (3 * L + 20) / v - 13.0)
+    clock = [t]
+    probe = tp.Probe("k", clock=lambda: clock[0], on_sample=lambda name, s: race.update(
+        "A", "ca", "Driver", dict(s, t=s["mono"])))
+    taken = []
+    a.race = type("Take", (), {"update": lambda self, *args: taken.append(args[3])})()
+    queue, pid = [], 0
+    for tick in range(int(40 * 60)):                  # A's samples go through the probe at 60 Hz
+        t += 1 / 60
+        clock[0] = t
+        pid += 1
+        a.along += v / 60
+        a.speed = v
+        a.send(t)
+        s = taken.pop()
+        plain = bytearray(_packet(lap=s["lap"], speed_mps=v, pos=(s["x"], 0.0, s["z"]),
+                                  last_ms=s["last_ms"], best_ms=s["best_ms"]))
+        struct.pack_into("<i", plain, 0x70, pid)
+        queue = (queue + [gt7_crypto.encrypt(bytes(plain), "A", iv=pid)])[-600:]
+        b.along += v / 60
+        b.speed = v
+        b.send(t)
+        outage = 2 * 60 <= tick < 12 * 60               # a 10 s upload outage ending 1 s before A's flag
+        if tick % 3 == 2 and not outage:
+            probe.ingest("A", tp.encode_batch(queue[:tp.MAX_BATCH]), None)
+            del queue[:tp.MAX_BATCH]
+    rows = race.standings(t)["entries"]
+    assert [r["entry"] for r in rows] == ["A", "B"] and all(r["finished"] for r in rows), \
+        f"the car that took the flag first wins after its backlog: {[(r['entry'], r['finished']) for r in rows]}"
+    assert abs(rows[1]["gap_time_s"] - 1.0) < 0.2, f"the gap stays one second: {rows[1]['gap_time_s']}"
+
 if __name__ == "__main__":
     for name, fn in sorted(globals().items()):
         if name.startswith("t_") and callable(fn):

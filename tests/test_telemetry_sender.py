@@ -50,6 +50,8 @@ def t_batch_format_matches_the_relay():
     packets = [b"\x01" * 296, b"\x02" * 344]
     assert snd.encode_batch(packets) == tp.encode_batch(packets)
     assert snd.MAX_BATCH <= tp.MAX_BATCH, "the sender must never post more than the relay accepts"
+    assert snd.MAX_BATCH == tp.MAX_BATCH, "the relay reads a full batch as a backlog"
+    assert snd.BACKLOG <= tp.SENDER_BACKLOG, "the relay dates no backlog older than it knows of"
 
 
 def t_uploader_follows_the_rate_and_reports_outages_once():

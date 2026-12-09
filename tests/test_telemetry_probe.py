@@ -183,6 +183,42 @@ def t_a_restarted_console_samples_again_from_its_new_ids():
     assert got == [(6, 1), (12, 1), (18, 1)], f"a new stream with lower ids is sampled: {got}"
 
 
+
+def _dated(probe, clock, at, pids, lap=2):
+    got = []
+    probe._on_sample = lambda name, s: got.append((s["pid"], s["mono"]))
+    clock.t = at
+    probe.ingest("Car 7", tp.encode_batch([_wire(p, lap=lap) for p in pids]), None)
+    return got
+
+
+def t_a_backlog_after_an_outage_is_dated_from_the_packets_before_it():
+    probe, clock = _probe()
+    assert _dated(probe, clock, 100.0, range(1, 7))[-1] == (6, 100.0)
+    full = tp.MAX_BATCH
+    first = _dated(probe, clock, 110.05, range(7, 7 + full))             # the oldest 2 s of a 10 s backlog
+    second = _dated(probe, clock, 110.10, range(7 + full, 7 + 2 * full))
+    for pid, mono in first + second:
+        assert abs(mono - (100.0 + (pid - 6) / tp.PACKET_HZ)) < 1e-6, \
+            f"a backlog packet is dated by its id from the last live one: {pid} {mono}"
+    live = _dated(probe, clock, 110.15, range(7 + 2 * full, 13 + 2 * full))
+    assert live[-1][1] == 110.15, f"a batch that empties the queue dates its newest packet now: {live}"
+    monos = [m for _p, m in first + second + live]
+    assert monos == sorted(set(monos)), f"times rise strictly within a stream: {monos}"
+
+
+def t_backlog_dating_re_anchors_when_it_cannot_continue():
+    full = tp.MAX_BATCH
+    probe, clock = _probe()
+    _dated(probe, clock, 100.0, range(1, 7))
+    late = _dated(probe, clock, 100.0 + tp.MAX_LAG_S + 5, range(7, 7 + full))
+    assert abs(late[-1][1] - clock.t) < 1e-6, f"a continuation older than any backlog dates by the batch: {late}"
+    back = _dated(probe, clock, clock.t + 0.05, range(1, 1 + full), lap=5)    # a restarted console
+    assert abs(back[-1][1] - clock.t) < 1e-6, f"an id that went back dates by the batch: {back}"
+    ahead = _dated(probe, clock, clock.t + 0.01, range(1 + full, 1 + 2 * full), lap=5)
+    assert all(m <= clock.t for _p, m in ahead) and abs(ahead[-1][1] - clock.t) < 1e-6, \
+        f"a sender ahead of the relay clock is never dated in the future: {ahead}"
+
 if __name__ == "__main__":
     for name, fn in sorted(globals().items()):
         if name.startswith("t_") and callable(fn):
