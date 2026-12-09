@@ -333,7 +333,7 @@ def _origin(url):
 
 
 def _https_link(v):
-    if not isinstance(v, str) or len(v) > 2048:
+    if not isinstance(v, str) or len(v) > 2048 or _has_control(v):
         return None
     origin = _origin(v)
     return v if origin is not None and origin[0] == "https" else None
