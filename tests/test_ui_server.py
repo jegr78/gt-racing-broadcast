@@ -1780,13 +1780,16 @@ def t_event_writes_refuse_a_league_switched_since_the_tab_loaded():
         httpd.shutdown()
 
 
-def t_api_event_timing_serve_refusal_is_400():
+def t_api_event_link_refusals_are_400():
     ctx = _ctx()
-    ctx["event_timing"] = lambda new=False, serve=None: {"ok": False, "error": "serve must be one of funnel, hosted"}
+    ctx["event_timing"] = lambda new=False, serve=None: {"ok": False, "error": "No event is running"}
+    ctx["event_invite"] = lambda new=False: {"ok": False, "error": "No event is running"}
     httpd, port = _serve(ctx)
     try:
-        code, body = _post_json(port, "/api/event-timing", {"serve": "x"})
-        assert code == 400 and "serve must be" in json.loads(body)["error"], f"a refused switch answers 400: {code} {body}"
+        for path, body in (("/api/event-timing", {"serve": "x"}), ("/api/event-timing", {"new": True}),
+                           ("/api/event-invite", {"new": True})):
+            code, text = _post_json(port, path, body)
+            assert code == 400 and "No event" in json.loads(text)["error"], f"{path} {body}: a refusal answers 400: {code}"
     finally:
         httpd.shutdown()
 
@@ -4982,7 +4985,7 @@ def _cc_node(names, body, extra=""):
     """stdout of `body` run against the named Control Center functions with a fake DOM and fetch."""
     page = _cc_page()
     return _run_js(_JOB_HARNESS + "".join(_page_fn(page, n) for n in names) + extra
-                   + "\n(async () => {\n" + body + "\n})();", attempts=1)
+                   + "\n(async () => {\n" + body + "\n})();")
 
 
 def t_profile_sections_follow_the_active_league():
@@ -5054,39 +5057,51 @@ console.log(JSON.stringify([$('rr-folder').value, $('rr-folder-err').textContent
 
 def t_a_settings_save_keeps_unsaved_env_edits():
     out = _cc_node(["loadSettings"], """
+const keys = () => collectSettings().map(r => r.key + '=' + r.value);
 let run = loadSettings();
-await tick(); answer('/api/env', env); await run;
-rows.push({key: 'NEW', value: 'typed'});
-run = loadSettings(false, true);
-await tick(); answer('/api/env', env); await run;
-const kept = rows.map(r => r.key);
+await tick(); answer('/api/env', env([['A', '1'], ['IP', 'old']])); await run;
+rows.push(settingsRow('NEW', 'typed'));
+run = loadSettings(false, 'IP');
+await tick(); answer('/api/env', env([['A', '1'], ['IP', '10.0.0.2'], ['FWD', 'x']])); await run;
+const kept = keys();
+run = loadSettings(false, 'FWD');
+await tick(); answer('/api/env', env([['A', '1'], ['IP', '10.0.0.2'], ['FWD', 'x']])); await run;
+const added = keys();
 run = loadSettings();
-await tick(); answer('/api/env', env); await run;
-console.log(JSON.stringify([kept, rows.map(r => r.key)]));""",
+await tick(); answer('/api/env', env([['A', '1']])); await run;
+console.log(JSON.stringify([kept, added, keys()]));""",
                    """
 let envShown = null; const rows = [];
-const env = {ok: true, path: '/x/.env', entries: [{key: 'A', value: '1'}]};
+const env = pairs => ({ok: true, path: '/x/.env', entries: pairs.map(([key, value]) => ({key, value}))});
 const GT7_FORWARD_ENV = 'RACECAST_GT7_FORWARD';
 function loadFontLibrary() {} function loadDevices() {} function loadGt7Data() {}
 function showEnvErr() {} function feedArmMode() { return 'auto'; } function feedArmFromTemplate() { return false; }
 $('envrows').appendChild = r => rows.push(r);
+$('envrows').querySelectorAll = () => rows.slice();
 Object.defineProperty($('envrows'), 'textContent', {set() { rows.length = 0; }, get() { return ''; }});
 $('feed-arm').dataset = {}; $('gt7-fwd').dataset = {};
-function settingsRow(key, value) { return {key, value}; }
-function collectSettings() { return rows.map(r => ({key: r.key, value: r.value})); }""")
+function settingsRow(key, value) {
+  const row = {k: {value: key}, v: {value}, querySelector: sel => sel === '.k' ? row.k : row.v,
+               remove: () => rows.splice(rows.indexOf(row), 1)};
+  return row;
+}
+function collectSettings() { return rows.map(r => ({key: r.k.value, value: r.v.value})); }""")
     if out is not None:
-        assert json.loads(out) == [["A", "NEW"], ["A"]], \
-            f"a save elsewhere keeps an unsaved .env row, a plain reload rebuilds: {out}"
+        assert json.loads(out) == [["A=1", "IP=10.0.0.2", "NEW=typed"], ["A=1", "IP=10.0.0.2", "NEW=typed", "FWD=x"],
+                                   ["A=1"]], \
+            f"a save elsewhere keeps unsaved .env rows and updates only its own key; a reload rebuilds: {out}"
     page = _cc_page()
-    for fn in ("savePsIp", "saveGt7Forward", "saveFeedArm"):
-        assert "loadSettings(false, true)" in _page_fn(page, fn), f"{fn} must keep unsaved .env edits"
+    for fn, key in (("savePsIp", "'RACECAST_GT7_PS_IP'"), ("saveGt7Forward", "GT7_FORWARD_ENV"),
+                    ("saveFeedArm", "'RACECAST_MANUAL_FEED_ARM'")):
+        assert f"loadSettings(false, {key})" in _page_fn(page, fn), f"{fn} must name the key it saved"
 
 
 def t_the_track_list_follows_new_layouts():
     out = _cc_node(["renderEventTrack"], """
 renderEventTrack({layouts: [{id: 'a', track: 'A', line: true}], pick: {id: 'a'}});
+renderEventTrack({layouts: [{id: 'a', track: 'A', line: true}, {id: 'b', track: 'B', line: false}], pick: {id: 'a'}});
 renderEventTrack({layouts: [{id: 'a', track: 'A', line: true}, {id: 'b', track: 'B', line: true}], pick: {id: 'a'}});
-console.log(JSON.stringify([sel.options.map(o => o.value), sel.value]));""",
+console.log(JSON.stringify([sel.options.map(o => o.value), sel.options.map(o => o.textContent), sel.value]));""",
                    """
 class Option { constructor(t, v) { this.textContent = t; this.value = v; } }
 const sel = $('evt-track'); sel.options = [new Option('none', '')]; sel.value = '';
@@ -5094,9 +5109,12 @@ sel.appendChild = o => sel.options.push(o); sel.remove = i => sel.options.splice
 const document = {activeElement: null};
 function trackLabel(t) { return t.track; }""")
     if out is not None:
-        assert json.loads(out) == [["", "a", "b"], "a"], f"a changed layout list replaces the options: {out}"
+        assert json.loads(out) == [["", "a", "b"], ["none", "A", "B"], "a"], \
+            f"a new layout or a newly downloaded line replaces the options: {out}"
     fetch_src = _page_fn(_cc_page(), "fetchEventTrack")
     assert "EVT_TRACK_LAYOUTS_MS" in fetch_src, "the poll asks for the layout list again after a while"
+    assert "evtTrackLoaded = false;" in _page_fn(_cc_page(), "updateGt7Data"), \
+        "a GT7 data update makes Home read the layout list again"
 
 
 def t_a_loaded_league_event_reaches_the_builder():
@@ -5143,7 +5161,25 @@ function leagueResultText() { return ''; }""")
         assert json.loads(out) == [True, True, True, False, False], \
             f"only a sending, retrying or pending result keeps the poll on: {out}"
     tick = _page_fn(_cc_page(), "refresh")
-    assert "if (currentView === 'profile' && leagueResultsOpen) pollOnce('league', loadLeagueEvent);" in tick
+    assert "if (currentView === 'profile' && leagueResultsOpen) pollOnce('league', pollLeagueResults);" in tick
+
+
+def t_the_league_result_poll_leaves_an_action_alone():
+    out = _cc_node(["pollLeagueResults", "leagueResultAction"], """
+const act = leagueResultAction('/api/league-result/send', {race: 'r1'}, $('ls-send'));
+await tick();
+pollLeagueResults(); await tick();
+const during = [calls.length, shown];
+answer('/api/league-result/send', {ok: true, status: {}});
+await act; await tick();
+const after = calls.length;
+const poll = pollLeagueResults(); await tick();
+answer('/api/league-event', {configured: true, results: []}); await poll;
+console.log(JSON.stringify([during, after, shown]));""",
+                   "let leagueResultBusy = 0, shown = 0; const activeProfile = 'demo';"
+                   "function showLeagueResults() { shown++; } async function loadLeagueEvent() {}")
+    if out is not None:
+        assert json.loads(out) == [[1, 0], 1, 1], f"no status poll runs while a result action is pending: {out}"
 
 
 def t_home_polls_one_request_at_a_time():
@@ -5152,9 +5188,15 @@ let started = 0, release;
 const slow = () => { started++; return new Promise(r => { release = r; }); };
 pollOnce('k', slow); await tick(); pollOnce('k', slow); await tick();
 const before = started; release(); await tick(); pollOnce('k', slow); await tick();
-console.log(JSON.stringify([before, started]));""", "const pollsInFlight = new Set();")
+const hung = () => { started++; return new Promise(() => {}); };
+pollOnce('h', hung); await tick(); pollOnce('h', hung); await tick();
+const blocked = started; stale.splice(0).forEach(f => f()); pollOnce('h', hung); await tick();
+console.log(JSON.stringify([before, started - 2, blocked - 2, started - blocked]));""",
+                   "const pollsInFlight = new Map(), POLL_STALE_MS = 15000, stale = [];"
+                   "const setTimeout = (f, ms) => ms === POLL_STALE_MS ? stale.push(f) : globalThis.setTimeout(f, ms);")
     if out is not None:
-        assert json.loads(out) == [1, 2], f"a poll waits for its previous answer: {out}"
+        assert json.loads(out) == [1, 2, 1, 1], \
+            f"a poll waits for its previous answer, but not longer than POLL_STALE_MS: {out}"
     tick = _page_fn(_cc_page(), "refresh")
     for key in ("'track'", "'invite'", "'timing'", "'race'"):
         assert "pollOnce(" + key in tick, f"the Home poll {key} has an in-flight guard"

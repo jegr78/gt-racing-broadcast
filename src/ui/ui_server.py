@@ -1163,7 +1163,8 @@ def make_handler(ctx):
                     return self._json({"ok": False, "error": f"could not switch the timing link: {exc}"},
                                       code=500)
                 try:
-                    return self._json(ctx["event_timing"](new=body.get("new") is True))
+                    result = ctx["event_timing"](new=body.get("new") is True)
+                    return self._json(result, code=200 if result.get("ok") else 400)
                 except Exception as exc:
                     return self._json({"ok": False, "error": f"could not renew the timing link: {exc}"},
                                       code=500)
@@ -1176,7 +1177,8 @@ def make_handler(ctx):
                     return self._json({"ok": False, "error": "Active league changed. Reload and try again"},
                                       code=409)
                 try:
-                    return self._json(ctx["event_invite"](new=body.get("new") is True))
+                    result = ctx["event_invite"](new=body.get("new") is True)
+                    return self._json(result, code=200 if result.get("ok") else 400)
                 except Exception as exc:
                     return self._json({"ok": False,
                                        "error": f"could not renew the invite: {exc}"},

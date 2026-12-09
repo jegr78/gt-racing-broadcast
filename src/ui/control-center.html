@@ -1499,12 +1499,12 @@ function trackLabel(t) {
 }
 function renderEventTrack(d) {
   const sel = $('evt-track');
-  const ids = [...sel.options].slice(1).map(o => o.value).join(',');
-  if (d.layouts && d.layouts.length && d.layouts.map(t => t.id).join(',') !== ids) {
+  const shown = [...sel.options].slice(1).map(o => o.value + '|' + o.textContent).join('\n');
+  const label = t => trackLabel(t) + (t.line ? '' : ' · no line');
+  if (d.layouts && d.layouts.length && d.layouts.map(t => t.id + '|' + label(t)).join('\n') !== shown) {
     const keep = sel.value;
     while (sel.options.length > 1) sel.remove(1);
-    for (const t of d.layouts)
-      sel.appendChild(new Option(trackLabel(t) + (t.line ? '' : ' · no line'), t.id));
+    for (const t of d.layouts) sel.appendChild(new Option(label(t), t.id));
     sel.value = keep;
   }
   if (document.activeElement !== sel) sel.value = d.pick ? d.pick.id : '';
@@ -1930,14 +1930,18 @@ async function refresh() {
     pollOnce('race', fetchEventRace);
   }
   if (currentView === 'profile') fetchAssetFiles();
-  if (currentView === 'profile' && leagueResultsOpen) pollOnce('league', loadLeagueEvent);
+  if (currentView === 'profile' && leagueResultsOpen) pollOnce('league', pollLeagueResults);
 }
-// One request per poll at a time: a slow answer is not stacked by the next tick.
-const pollsInFlight = new Set();
+// One request per poll at a time: a slow answer is not stacked by the next tick, and one
+// that never answers frees its poll after POLL_STALE_MS.
+const pollsInFlight = new Map(), POLL_STALE_MS = 15000;
 function pollOnce(key, fn) {
   if (pollsInFlight.has(key)) return;
-  pollsInFlight.add(key);
-  Promise.resolve().then(fn).catch(() => {}).finally(() => pollsInFlight.delete(key));
+  const token = {};
+  pollsInFlight.set(key, token);
+  const done = () => { if (pollsInFlight.get(key) === token) pollsInFlight.delete(key); };
+  setTimeout(done, POLL_STALE_MS);
+  Promise.resolve().then(fn).catch(() => {}).finally(done);
 }
 
 // Setup wizard (on-demand /api/init/plan)
@@ -2816,8 +2820,9 @@ function collectSettings() { return collectEnvEditor('envrows'); }
 
 const GT7_FORWARD_ENV = 'RACECAST_GT7_FORWARD';
 let envShown = null;   // the .env rows as last read, to tell unsaved edits apart
-// keepEdits: a save elsewhere on the page refreshes the rows only when they hold no unsaved edit.
-async function loadSettings(force, keepEdits) {
+// savedKey: a save elsewhere on the page wrote this key; rows with unsaved edits stay and only
+// that key's row follows the file, so the next .env Save does not revert it.
+async function loadSettings(force, savedKey) {
   if (force && !(await confirmModal('Reload from disk and discard any unsaved edits?'))) return;
   $('env-err').hidden = true;
   loadFontLibrary();
@@ -2828,7 +2833,13 @@ async function loadSettings(force, keepEdits) {
   catch (e) { showEnvErr('Control Center not reachable.'); return; }
   if (!d.ok) { showEnvErr(d.error || 'could not read .env'); return; }
   $('env-path').textContent = d.path;
-  if (!(keepEdits && envShown !== null && JSON.stringify(collectSettings()) !== envShown)) {
+  if (savedKey && envShown !== null && JSON.stringify(collectSettings()) !== envShown) {
+    const saved = d.entries.find(e => e.key === savedKey);
+    const row = [...$('envrows').querySelectorAll('.envrow')].find(r => r.querySelector('.k').value === savedKey);
+    if (row && saved) row.querySelector('.v').value = saved.value;
+    else if (row) row.remove();
+    else if (saved) $('envrows').appendChild(settingsRow(saved.key, saved.value));
+  } else {
     const c = $('envrows');
     c.textContent = '';
     d.entries.forEach(e => c.appendChild(settingsRow(e.key, e.value)));
@@ -2960,7 +2971,7 @@ async function savePsIp(){
     hint.textContent = d.ok
       ? 'Saved RACECAST_GT7_PS_IP — restart the relay to apply.'
       : ('Could not save: ' + (d.error || 'unknown error'));
-    if(d.ok && typeof loadSettings === 'function'){ loadSettings(false, true); }
+    if(d.ok && typeof loadSettings === 'function'){ loadSettings(false, 'RACECAST_GT7_PS_IP'); }
   }catch(e){ hint.textContent = 'Save failed: ' + e; }
 }
 
@@ -2975,7 +2986,7 @@ async function saveGt7Forward(){
       $('gt7-fwd').dataset.saved = d.value;
       hint.textContent = d.value ? 'Saved RACECAST_GT7_FORWARD, restart the relay to apply.'
                                  : 'Forwarding off, restart the relay to apply.';
-      loadSettings(false, true);
+      loadSettings(false, GT7_FORWARD_ENV);
     } else { hint.textContent = 'Could not save: ' + (d.error || 'unknown error'); }
   }catch(e){ hint.textContent = 'Save failed: ' + e; }
 }
@@ -3002,7 +3013,7 @@ async function saveFeedArm(){
     if(d.ok){
       $('feed-arm').dataset.saved = d.mode;
       status.textContent = (d.mode === 'manual' ? 'Saved manual arm' : 'Saved auto-arm') + ', restart the relay to apply.';
-      loadSettings(false, true);
+      loadSettings(false, 'RACECAST_MANUAL_FEED_ARM');
     } else { status.textContent = 'Could not save: ' + (d.error || 'unknown error'); }
   }catch(e){ status.textContent = 'Save failed: ' + e; }
 }
@@ -3116,6 +3127,7 @@ async function updateGt7Data() {
   const r = job.error ? job : await jobResult(job.job_id, 20);
   b.disabled = false;
   loadGt7Data();
+  evtTrackLoaded = false;                  // Home reads the new layout list
   const errs = (r.lines || []).filter(l => l.includes(': error'));
   if (r.error || r.code !== 0 || errs.length) {
     await alertModal(r.error || (errs.length ? errs : r.lines).join('\n') || 'GT7 data update failed',
@@ -3399,6 +3411,7 @@ function showLeagueResults(d) {
   const recs = d.recordings || [];
   $('ls-rec-row').hidden = !recs.length || !d.configured;
   const sel = $('ls-rec'), keep = sel.value;
+  if (document.activeElement === sel) return;   // an open pick is not rebuilt under the pointer
   sel.textContent = '';
   recs.forEach(f => f.results.forEach(r => {
     const o = document.createElement('option');
@@ -3410,14 +3423,25 @@ function showLeagueResults(d) {
   }));
   if ([...sel.options].some(o => o.value === keep)) sel.value = keep;
 }
+let leagueResultBusy = 0;
+// The status poll: only the result rows, never while a result action runs.
+async function pollLeagueResults() {
+  if (leagueResultBusy) return;
+  let d;
+  try { d = await (await fetch('/api/league-event', {cache: 'no-store'})).json(); }
+  catch (e) { return; }
+  if (!leagueResultBusy) showLeagueResults(d);
+}
 async function leagueResultAction(path, payload, button) {
   $('ls-result-err').hidden = true;
   if (button) button.disabled = true;
+  leagueResultBusy++;
   let d;
   try {
     d = await (await fetch(path, {method: 'POST', headers: {'Content-Type': 'application/json'},
         body: JSON.stringify(Object.assign({expectedProfile: activeProfile}, payload))})).json();
   } catch (e) { d = {ok: false, error: 'Control Center not reachable.'}; }
+  finally { leagueResultBusy--; }
   if (button) button.disabled = false;
   const note = d.ok ? (d.status || {}).local_error : (d.error || 'failed');
   if (note) { $('ls-result-err').hidden = false; $('ls-result-err').textContent = note; }

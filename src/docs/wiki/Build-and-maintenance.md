@@ -18,8 +18,9 @@ python3 tools/build.py      # assembles dist/GT_Racecast_Package/ + .zip and sel
 ```
 
 The verify step checks: tokens are in place (no raw sheet/timer URLs or machine paths),
-the Companion password is blanked, the relay POV endpoint is present, no shell scripts are
-shipped, and preflight + `.env.example` are included.
+the Companion password is blanked, the shipped `demo` and `example` profiles set no league
+credential, the relay POV endpoint is present, no shell scripts are shipped, and
+preflight + `.env.example` are included.
 
 ## Releases (standalone binaries)
 
