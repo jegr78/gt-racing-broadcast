@@ -2927,6 +2927,20 @@ def t_the_funnel_and_the_host_carry_the_shown_qualifying_result():
             srv.shutdown()
 
 
+def t_the_crew_dashboards_leave_the_result_pages_to_the_switch():
+    srv, port, _path, _hub = _serve()
+    snap = {"v": 1, "mode": "qualifying", "qualifying": [], "result_shown": False,
+            "result_pages": [{"title": "Qualifying result", "kind": "result", "class": "", "rows": []}]}
+    srv.race_svc.dashboard = lambda audience="tower": dict(snap)
+    try:
+        for path in ("/drivers/dashboard", "/drivers/dashboard/live"):
+            body = json.loads(_req(port, path)[1])
+            assert body["mode"] == "qualifying" and "result_pages" not in body, \
+                f"the result pages reach the table and the public page only through the Director's switch: {body}"
+    finally:
+        srv.shutdown()
+
+
 def t_the_publisher_gets_the_same_logos_as_the_funnel_page():
     pub = _FakePublisher()
     assets, brands = _brand_dirs()

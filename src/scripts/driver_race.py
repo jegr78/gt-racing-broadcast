@@ -329,6 +329,14 @@ def _viewer_entry(row, roster):
             "brand": brand, "brand_name": brand_name}
 
 
+def crew_view(snap):
+    """The dashboard payload for the overlay pages and the cockpit: the snapshot
+    without the result pages, which reach a page only through the Director's switch."""
+    if not snap:
+        return {"v": 1, "entries": []}
+    return {k: v for k, v in snap.items() if k != "result_pages"}
+
+
 def public_brands(view, has_logo):
     """A copy of the public view whose rows name a brand only when `has_logo(key)`:
     a viewer's page asks for every named logo, and a missing one again later."""

@@ -227,6 +227,17 @@ def t_a_result_without_a_plan_is_one_page():
     assert _page_rows(page) == [(1, "B", 90000, 0), (2, "A", 90250, 250), (3, "C", None, None)], page
 
 
+def t_untimed_finalists_read_the_same_order_on_every_page():
+    q1 = _timed(list(reversed(T14)))                    # T14 fastest: names and places disagree
+    sp = {"T05": (89000, None)}
+    advanced = {"SP": ["T03", "T05", "T07"]}
+    pages = qk.pages(SP14, {"Q1": q1, "SP": sp}, advanced)
+    sp_page, final = pages[1]["rows"], pages[2]["rows"]
+    assert [r["entry"] for r in sp_page] == ["T05", "T07", "T03"], \
+        f"finalists without a time follow by their Q1 place, as on the grid: {sp_page}"
+    assert [r["entry"] for r in final[:3]] == ["T05", "T07", "T03"], final[:3]
+
+
 if __name__ == "__main__":
     for name, fn in sorted(globals().items()):
         if name.startswith("t_") and callable(fn):

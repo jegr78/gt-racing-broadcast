@@ -608,7 +608,15 @@ def t_quali_result_needs_qualifying_mode():
 def t_quali_result_without_obs_still_shows_and_says_so():
     race = _ResultRace()
     payload, status = _gate().m.set_quali_result(_qrelay(), None, True, race_svc=race)
-    assert status == 200 and race.shown is True and "not on air" in payload["note"], payload
+    assert status == 200 and race.shown is True and "not on air" in payload.get("note", ""), payload
+
+
+def t_quali_result_passes_the_tables_note_on():
+    race, fake = _ResultRace(), _fakes().FakeObs()
+    fake.set_current_program_scene = lambda scene, **_kw: (False, "cut refused")
+    payload, status = _gate().m.set_quali_result(_qrelay(), fake, True, race_svc=race)
+    assert status == 200 and "cut refused" in payload.get("note", ""), \
+        f"the panel toasts why the table did not reach the program: {payload}"
 
 
 def _qroute(fire, serve=None):
@@ -658,7 +666,7 @@ def t_the_table_data_and_the_status_follow_the_result_switch():
         assert json.loads(dr._req(port, "/status")[1])["quali_result"] is False
         srv.race_svc.set_quali_result("director:bob", True)
         got = json.loads(dr._req(port, "/live-timing/data")[1])
-        assert got["result"]["pages"][0]["title"] == "Qualifying result", \
+        assert [p["title"] for p in (got.get("result") or {}).get("pages", [])] == ["Qualifying result"], \
             f"the table follows the switch at once, the pages come from the delayed snapshot: {got}"
         assert json.loads(dr._req(port, "/status")[1])["quali_result"] is True, "the panel lights its key from it"
     finally:

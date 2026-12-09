@@ -188,13 +188,15 @@ def pages(segments, times, advanced=None):
     for seg in plan.segs:
         classes.setdefault(label_key(seg["class"]), []).append(label_key(seg["label"]))
     final = {r["entry"]: r for r in rank(segments, times, advanced)}
+    place = {e: i for i, e in enumerate(final)}
     out, placed = [], set()
 
     def ranked(keys):
-        reached = [e for k in keys for e in plan.members(k)]
+        reached = {e for k in keys for e in plan.members(k)}
         best = plan.best(keys)
         timed = sorted(best, key=lambda e: tie_key(best[e][0], best[e][1], e))
-        rest = list(dict.fromkeys(e for e in reached if e not in best))
+        # A team without a time follows by its place in the result, as on the grid.
+        rest = sorted((e for e in reached if e not in best), key=lambda e: (place.get(e, len(place)), e))
         return [{"entry": e, "best_ms": best[e][0]} for e in timed] + [{"entry": e, "best_ms": None} for e in rest]
     for n, keys in enumerate(classes.values()):
         cls = plan.by_key[keys[0]]["class"]
