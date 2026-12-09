@@ -287,7 +287,7 @@ def t_a_scenario_drivers_css_restyles_the_copied_profiles_driver_dashboard():
         home = os.path.join(tmp, "home")
         stack.make_home(home, name="solo-commentary")
         profile = os.path.join(home, "profiles", "solo-commentary")
-        stack.add_overlay_css(profile, "drivers", scn.event["drivers_css"])
+        stack.add_event_css(profile, scn.event)
         with open(os.path.join(profile, "overlay", "drivers.css"), encoding="utf-8") as fh:
             css = fh.read()
         assert "#drivers-header { top: 132px; }" in css, "the scenario's tower rules reach drivers.css"

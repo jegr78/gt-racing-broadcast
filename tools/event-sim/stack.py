@@ -43,7 +43,6 @@ import overlay_build  # noqa: E402
 import ports  # noqa: E402
 import probes  # noqa: E402
 import record  # noqa: E402
-import scenario  # noqa: E402
 import rtmp_sink  # noqa: E402
 import simulation  # noqa: E402
 import chat_sim  # noqa: E402
@@ -431,6 +430,14 @@ def add_overlay_css(profile_dir, page, path):
         fh.write("\n" + extra)
 
 
+def add_event_css(profile_dir, event):
+    """Append each `<page>_css` file of the scenario's event (hud_css, drivers_css, checked by the
+    loader) to the copied profile's overlay/<page>.css."""
+    for key, path in event.items():
+        if key.endswith("_css"):
+            add_overlay_css(profile_dir, key[:-len("_css")], path)
+
+
 def place_league_widgets(profile_dir, hud_page, widgets):
     """Store the league `widgets` in a copied profile and place each in its HUD as the overlay
     builder does: the slot in layout-hud.json (a hand-written hud.css moves into customCss)
@@ -608,8 +615,7 @@ class Stack:
         os.chmod(self.work, 0o700)
         track = event_track(self.scn.event)
         racecast = make_home(os.path.join(self.work, "app"), track=track, host=host_runtimes(), name=self.profile)
-        for key, page in scenario.OVERLAY_CSS.items():
-            add_overlay_css(app_profile(os.path.join(self.work, "app"), self.profile), page, self.scn.event.get(key))
+        add_event_css(app_profile(os.path.join(self.work, "app"), self.profile), self.scn.event)
         place_league_widgets(app_profile(os.path.join(self.work, "app"), self.profile),
                              os.path.join(SRC, "obs", "hud.html"), event_league_widgets(self.scn.event))
         if track:
