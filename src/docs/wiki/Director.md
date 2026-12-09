@@ -80,7 +80,7 @@ Where each bus lives:
 | **FEEDS** (Troubleshoot) | **`ARM A/B` / `STOP A/B`** per feed (manual arm only), per-feed reloads, `RESET A/B → LIVE` (reconnect OBS to one feed, see [Dropping a backlog](#dropping-a-backlog)), POV reload/stop, `FEEDS → STINT…` |
 | **HUD** (HUD area) | the Stint label, Streamer, Session and Race Control dropdowns, they update the HUD live and write back to the Setup tab |
 | **Intermission** | live Chat visibility in Endurance and Solo, Webcam/Capture in Solo, and **Restore saved defaults**. Reads actual OBS item state and targets Intermission even while another scene is on air. Audio and Program PiP stay unchanged |
-| **Overlays** (live column) | picture-in-picture toggles: `POV`; in solo also `WEBCAM` and, for a POV profile, `TELEMETRY`, plus the `REC` recording key (solo POV); then `LIVE TIMING`, see [Live timing on air](#live-timing-on-air) |
+| **Overlays** (live column) | picture-in-picture toggles: `POV`; in solo also `WEBCAM` and, for a POV profile, `TELEMETRY`, plus the `REC` recording key (solo POV); then `LIVE TIMING` and, in qualifying mode, `QUALI RESULT`, see [Live timing on air](#live-timing-on-air) |
 | **Raw scenes** (Troubleshoot) | scene switches without audio (the audio stays as it is) |
 | **TRANS** (live column) | transition selector for the next scene switch. **Cut**, **Fade** (default), or **Stinger** |
 | **GFX** (Graphics area) | graphics toggles (HUD, standings, schedule, results, weather, covers) |
@@ -197,6 +197,31 @@ it back on air. While another scene is the program the key stays unlit, and a pr
 back with the table. A collection imported before the table existed answers with
 re-import advice, see [OBS setup](OBS-Setup#the-live-timing-table). The Companion button
 `LIVE TIMING` on page 3 does the same as the key.
+
+**The qualifying result.** In qualifying mode a **QUALI RESULT** key sits under LIVE
+TIMING. It turns the table from the live segment ranking to the qualifying result, and
+one press also puts the table on air the way LIVE TIMING does. The table then shows one
+result page at a time and turns to the next every 15 seconds, starting with the first.
+Each class follows the order of its first segment, and its pages come in this order:
+
+1. one page per segment that has times, ranked by that segment's best laps;
+2. one page per stage that ran several groups side by side, titled by their labels, for
+   example `Q1 A + Q1 B`;
+3. `Qualifying result`: the knockout ranking that also orders the
+   [starting grid](Driver-Telemetry#starting-grid).
+
+With several classes each title starts with the class name. Without a segment plan
+there is one page, the best lap of each team across the segments. A page names the team,
+its time and the gap to the page's P1. On the result page a car knocked out earlier keeps
+the time that placed it and shows no gap when that time beats P1's. A page longer than
+the frame splits as above, and the header shows the page title and `n/m`.
+Pressing the key again goes back to the live ranking and leaves the table on air;
+LIVE TIMING hides the table as always. The relay keeps the switch, so a reloaded panel
+or a second director sees the lit key. It ends when the relay leaves qualifying mode or
+a new event starts. Nothing shows the result by itself: you decide when qualifying has
+ended. The [public live timing](Driver-Telemetry#public-live-timing) page offers the same
+pages while the key is on. Race Control and the commentators cannot press it; the press
+is logged with your name. There is no Companion button for it.
 
 **At the race end the relay shows it by itself.** The delayed race reaches `finished`
 when every car is through or a desk pressed **Finish**. If **Stint** or **Splitscreen** is
