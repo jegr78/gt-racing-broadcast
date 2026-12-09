@@ -359,6 +359,31 @@ def t_the_invite_data_lists_the_segments_of_the_event_mode_only():
         srv.shutdown()
 
 
+def t_a_mode_without_labels_registers_by_entry_although_the_other_mode_has_some():
+    srv, port, path, _hub = _serve(solo=False, segments=["Q1", "Q2"], driver_mode_segments=lambda: [])
+    try:
+        invite = driver_invite.create(path)["id"]
+        data = json.loads(_req(port, f"/console/drive/data?i={invite}")[1])
+        assert data["segments"] == [], data
+        code, text, _h = _register(port, invite, entry="Team A #1", name="Max")
+        assert code == 200 and json.loads(text).get("pending"), \
+            f"the page offered no segment, so the registration needs none: {code} {text}"
+    finally:
+        srv.shutdown()
+
+
+def t_a_registration_names_a_segment_the_page_offered():
+    srv, port, path, _hub = _serve(solo=False, segments=["Stint 1", "Q1"], driver_mode_segments=lambda: ["Q1"])
+    try:
+        invite = driver_invite.create(path)["id"]
+        code, text, _h = _register(port, invite, entry="Team A #1", name="Max")
+        assert code == 400 and "segment" in text, f"a listed segment is still required: {code} {text}"
+        code, text, _h = _register(port, invite, entry="Team A #1", name="Max", segment="Q1")
+        assert code == 200, (code, text)
+    finally:
+        srv.shutdown()
+
+
 def t_the_invite_lists_each_label_of_the_mode_source_once_in_sheet_order():
     class Source:
         def get_rows(self):

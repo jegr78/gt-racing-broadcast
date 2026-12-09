@@ -16170,11 +16170,12 @@ def make_handler(relay, panel_path=None, hud_source=None, hud_path=None, assets_
                 segment = body.get("segment") or None
                 if body.get("entry") not in entries:
                     return self._send({"error": "pick an entry from the list"}, 400)
-                segments = driver_segments() if (driver_segments and not relay.solo) else []
-                if segments and segment not in segments:
+                listed = driver_mode_segments or driver_segments
+                offered = listed() if (listed and not relay.solo) else []
+                if not offered:
+                    segment = None   # the page offered no label: register by entry only
+                elif segment not in offered and segment not in (driver_segments() if driver_segments else []):
                     return self._send({"error": "pick your stint or segment from the list"}, 400)
-                if not segments:
-                    segment = None   # a league without stint labels registers by entry only
                 if hub.entry_full(body["entry"]):
                     return self._send({"error": "this entry already has its live senders: "
                                        "ask the producer or try again once one stops"}, 409)
