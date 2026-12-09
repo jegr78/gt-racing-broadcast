@@ -229,9 +229,12 @@ button.link{background:none;border:0;padding:0;color:#8ac6ff;text-decoration:und
     if (!d.entry_segments) return d.segments || [];
     return d.entry_segments[entry] || [];
   }
+  function noSegments(d, multiLobby, entry) {
+    return multiLobby && !!d.entry_segments && !!entry && !segmentsFor(d, entry).length;
+  }
   function showSegments() {
     const list = segmentsFor(data, $('entry').value);
-    const none = multi && !!data.entry_segments && !!$('entry').value && !list.length;
+    const none = noSegments(data, multi, $('entry').value);
     $('segment').replaceChildren(new Option('Pick one', ''));
     fill($('segment'), list);
     $('segBox').hidden = !multi || none;

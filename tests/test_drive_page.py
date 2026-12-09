@@ -145,10 +145,36 @@ def t_a_qualifying_plan_lists_only_the_entrys_segments():
         "without a plan every listed label stays on offer"
 
 
+def _js(fns, expr):
+    """Evaluate `expr` beside the page's functions `fns`; None where node is missing."""
+    node = shutil.which("node")
+    if not node:
+        print("  (node not installed, JS check skipped)")
+        return None
+    with open(PAGE, encoding="utf-8") as fh:
+        html = fh.read()
+    src = ""
+    for fn in fns:
+        i = html.index(f"function {fn}(")
+        src += html[i:html.index("\n  }\n", i) + 4]
+    out = subprocess.run([node, "-"], input=f"{src}\nconsole.log(JSON.stringify({expr}));",
+                         capture_output=True, text=True, encoding="utf-8", errors="replace",
+                         check=True, timeout=30).stdout
+    return json.loads(out)
+
+
 def t_an_entry_without_segments_shows_a_message_instead_of_the_select():
     with open(PAGE, encoding="utf-8") as fh:
         html = fh.read()
     assert 'id="segNone"' in html, "the page names why an entry cannot sign up"
+    plan = {"entry_segments": {"A": ["Q1"], "B": []}}
+    got = _js(("segmentsFor", "noSegments"), f"[noSegments({json.dumps(plan)}, true, 'B'), noSegments({json.dumps(plan)}, true, 'A'),"
+                            f" noSegments({json.dumps(plan)}, true, ''), noSegments({{}}, true, 'B'),"
+                            f" noSegments({json.dumps(plan)}, false, 'B')]")
+    if got is None:
+        return
+    assert got == [True, False, False, False, False], \
+        f"only a picked entry without segments under a plan gets the note: {got}"
 
 
 if __name__ == "__main__":

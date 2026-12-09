@@ -112,6 +112,12 @@ def t_segments_for_lists_an_entrys_segments_per_class():
     assert qp.segments_for("Nobody", segs, ROSTER, adv) == []
 
 
+def t_labels_keep_the_sheet_spelling_and_rules_match_them_loosely():
+    segs = qp.build([("", "", " Q1  A ", 2), ("", "", "SP", 3)], {3: {"entrants": "top 3 of q1 a"}})
+    assert segs[0]["label"] == "Q1  A", "the label stays as the relay lists it, only trimmed"
+    assert segs[1]["error"] is None, f"the rule finds Q1  A whatever its case and spacing: {segs[1]}"
+
+
 def t_two_groups_and_a_super_pole():
     segs = qp.build(_rows("Q1 A", "Q1 B", "SP"),
                     {2: {"entrants": "A"}, 3: {"entrants": "B"}, 4: {"entrants": "top 7 of Q1 A, Q1 B"}})

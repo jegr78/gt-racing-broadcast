@@ -473,6 +473,8 @@ def t_a_league_without_driver_change_keeps_the_first_segments_driver():
         assert code == 200, f"the same driver, spelled loosely, goes on: {code} {text}"
         assert _register(port, invite, entry="Team B #2", name="Ann", segment="SP")[0] == 200, \
             "a team without an earlier registration picks its driver freely"
+        assert _register(port, invite, entry="Team A #1", name="Lea", segment="Q1 A")[0] == 200, \
+            "the rule binds later segments only, never a second sender of the same one"
     finally:
         srv.shutdown()
 

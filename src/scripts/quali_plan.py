@@ -47,7 +47,7 @@ def build(rows, plan):
     line to its {"class", "entrants"} cells. `rule` is the raw Entrants text."""
     out, seen = [], []
     for _url, _name, stint, line in rows:
-        label = _norm(stint)
+        label = (stint or "").strip()
         if not label:
             continue
         cells = (plan or {}).get(line) or {}
@@ -57,13 +57,13 @@ def build(rows, plan):
             seg["entrants"] = parse_entrants(seg["rule"])
         except ValueError as exc:
             seg["error"] = str(exc)
-        if label in seen:
+        if _key(label) in seen:
             seg["error"] = f"the label {label} is already used by an earlier row"
         elif seg["entrants"] and "top" in seg["entrants"]:
-            unknown = [s for s in seg["entrants"]["of"] if s not in seen]
+            unknown = [s for s in seg["entrants"]["of"] if _key(s) not in seen]
             if unknown:
                 seg["error"] = "an advance rule names only earlier segments: " + ", ".join(unknown)
-        seen.append(label)
+        seen.append(_key(label))
         out.append(seg)
     return out
 
