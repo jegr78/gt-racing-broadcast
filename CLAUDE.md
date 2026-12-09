@@ -266,7 +266,9 @@ Security boundaries that apply everywhere:
   data is race data too, reached by both desks under `.../drivers/race/` with no step-up
   and audited with the person's identity: the crash question's answer
   `red-flag-answer`, the restart point `restart-point`, the hand restart order
-  `restart-order` and the restart stint `restart-stint`. The answer touches no cover and no banner, the press it answers
+  `restart-order` and the restart stint `restart-stint`. So is the qualifying advance
+  list `quali-advance` (#1514): the teams Race Control confirms for a knockout segment,
+  which opens that segment's sign-up and never moves the stream. The answer touches no cover and no banner, the press it answers
   already raised them; it only holds the driver race like that press. The end under the
   flag `red-flag-end` (#1443), offered until a car of the restart left its box, makes
   the frozen standings the result and finishes the race; cover and banner stay, only the
