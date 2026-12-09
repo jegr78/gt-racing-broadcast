@@ -1072,6 +1072,10 @@ $('mapToggle').addEventListener('click', () => {
 async function pollTiming() {
   let d;
   try { d = await j('/drivers/dashboard/live'); } catch (e) { setTimeout(pollTiming, 5000); return; }
+  try { renderTiming(d); } catch (e) { console.error('timing render failed', e); }   // the next poll still runs
+  setTimeout(pollTiming, 2000);
+}
+function renderTiming(d) {
   const rows = d.mode === 'qualifying' ? (d.qualifying || []) : (d.entries || []);
   // A roster of entries that never sent data shows the empty state; a car that sent some shows the table.
   const shown = rows.some(function (e) {
@@ -1170,7 +1174,6 @@ async function pollTiming() {
   } else if (fl && !quali) {
     flLine(flBox, fl);
   }
-  setTimeout(pollTiming, 2000);
 }
 pollTiming();
 

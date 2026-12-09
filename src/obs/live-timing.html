@@ -328,8 +328,7 @@
   }
   // Page flips and the stale clock run on their own tick, so a stalled poll never freezes them.
   function tick() {
-    take(null);
-    setTimeout(tick, 1000);
+    try { take(null); } finally { setTimeout(tick, 1000); }
   }
   async function poll() {
     const abort = new AbortController();

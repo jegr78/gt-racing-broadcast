@@ -258,7 +258,7 @@ def t_the_cockpit_map_follows_the_live_dashboard():
         return
     assert got["race"] == ["3"] and got["asked"] == ["/drivers/line"], f"the dashboard's cars on its track: {got}"
     assert got["quali"] == ["7"], f"qualifying shows its own rows' cars, not the race entries: {got}"
-    poll = _fn(page, "pollTiming")
+    poll = _fn(page, "pollTiming") + _fn(page, "renderTiming")
     assert "drawTimingMap(d);" in poll and "j('/drivers/dashboard/live')" in poll, \
         "the map draws from the same live answer as the timing table"
 
