@@ -3522,6 +3522,46 @@ def t_a_failed_hud_message_change_runs_again_on_the_next_tick():
 
 
 
+def t_the_hud_message_follow_up_reads_and_writes_under_the_desks_lock():
+    hud = _MsgHud()
+    ctl, race = _MsgCtl(hud), _States()
+    lock = g.m._RACECONTROL_LOCK
+    held = []
+    real_data, real_set = hud.data, ctl.set_field
+    hud.data = lambda: (held.append(("read", lock.locked())), real_data())[1]
+    ctl.set_field = lambda k, v, now=None: (held.append(("write", lock.locked())), real_set(k, v))[1]
+    auto = g.m.HudMessageAuto(ctl, hud, race)
+    hud.msg, race.state = "Formation Lap", "waiting"
+    auto.observe()
+    race.state = "racing"
+    auto.observe()
+    assert hud.msg == "", hud.msg
+    i = [k for k, _l in held].index("write")
+    assert held[i - 1:i + 1] == [("read", True), ("write", True)], \
+        f"the deciding read and the write hold the lock the desk routes write under: {held}"
+
+
+def t_a_hud_message_change_the_sheet_refused_runs_again_on_the_next_tick():
+    hud = _MsgHud()
+    ctl, race = _MsgCtl(hud), _States()
+    auto = g.m.HudMessageAuto(ctl, hud, race)
+    hud.msg, race.state = "Formation Lap", "waiting"
+    auto.observe()
+    real, fails = ctl.set_field, [1]
+    def refused(k, v, now=None):
+        if fails:
+            fails.pop()
+            return {"error": "not in the Configuration vocabulary"}
+        return real(k, v)
+    ctl.set_field = refused
+    race.state = "racing"
+    auto.observe()
+    assert hud.msg == "Formation Lap" and not race.logged, f"a refused change is not logged: {race.logged}"
+    auto.observe()
+    assert hud.msg == "", "the refused change runs again on the next tick"
+    assert race.logged == [("race", "hud_message", "")], race.logged
+
+
 def _crash_desk(box_exit=False):
     """A relay over a recorded crash (A, B, C held under crash 1); with `box_exit`
     Restart released went out and A left the restart lobby's box."""

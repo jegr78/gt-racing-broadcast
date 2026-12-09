@@ -5868,6 +5868,7 @@ def apply_split_audio(relay, obs_ws):
 
 
 _ITEM_SWITCH_LOCK = threading.Lock()   # one read-then-switch of a scene item or a mute at a time
+_RACECONTROL_LOCK = threading.Lock()   # one read-then-write of the HUD's Race Control message at a time
 
 
 def switch_scene_item(obs_ws, scene, source, on=None, expect=None):
@@ -13347,7 +13348,7 @@ def make_handler(relay, panel_path=None, hud_source=None, hud_path=None, assets_
     _drive_authfail_rl = console_auth.RateLimiter(limit=120, window_s=60)
     _timing_authfail_rl = console_auth.RateLimiter(limit=120, window_s=60)   # public scans spare the drivers
     _drive_register_rl = console_auth.RateLimiter(limit=DRIVE_REGISTER_PER_MIN, window_s=60)
-    _red_flag_lock, _red_flag_last = threading.Lock(), {}   # Race Control's RED FLAG (#1114)
+    _red_flag_lock, _red_flag_last = _RACECONTROL_LOCK, {}   # Race Control's RED FLAG (#1114)
     _hud_msg_last = {}                                      # the desks' HUD message (#1384)
 
     def hud_message_error(text):
@@ -17208,27 +17209,35 @@ class HudMessageAuto:
     the race starts counting, Final Lap becomes Chequered Flag when the leader takes the
     flag. Any other message is left alone; each change is audited as the race's."""
 
-    def __init__(self, setup_ctl, hud, race_svc):
-        self._ctl, self._hud, self._race = setup_ctl, hud, race_svc
+    def __init__(self, setup_ctl, hud, race_svc, lock=_RACECONTROL_LOCK):
+        self._ctl, self._hud, self._race, self._lock = setup_ctl, hud, race_svc, lock
         self._prev = None
 
     def observe(self):
         state, prev = self._race.race_state(), self._prev
         if state == prev or state is None:
             return
-        msg = self._hud.data().get("raceControl") or ""
-        if state in driver_race.COUNTING and prev not in driver_race.COUNTING and msg == FORMATION_MESSAGE:
-            self._set("")
+        done = True
+        if state in driver_race.COUNTING and prev not in driver_race.COUNTING:
+            done = self._replace(FORMATION_MESSAGE, "")
         elif state in ("finishing", "finished") and prev not in ("finishing", "finished") \
-                and msg == FINAL_LAP_MESSAGE and CHEQUERED_MESSAGE in self._hud.vocab().get("racecontrol", []):
-            self._set(CHEQUERED_MESSAGE)
-        self._prev = state     # after the change: a failed one runs again on the next tick
+                and CHEQUERED_MESSAGE in self._hud.vocab().get("racecontrol", []):
+            done = self._replace(FINAL_LAP_MESSAGE, CHEQUERED_MESSAGE)
+        if done:
+            self._prev = state     # a failed change runs again on the next tick
 
-    def _set(self, text):
+    def _replace(self, expect, text):
+        """Write `text` while `expect` is on air, under the desks' lock; False when the
+        write failed."""
         if not getattr(self._ctl, "push_url", None):
-            return             # no webhook, no change: nothing to log
-        self._race.log("race", "hud_message", text=text)
-        self._ctl.set_field("racecontrol", text)
+            return True            # no webhook, no change: nothing to log
+        with self._lock:
+            if (self._hud.data().get("raceControl") or "") != expect:
+                return True
+            if self._ctl.set_field("racecontrol", text).get("error"):
+                return False
+            self._race.log("race", "hud_message", text=text)
+        return True
 
 
 def dashboard_ticks(relay, race_svc, stop_evt, every, league=None, live=None, timer_autostart=None,
