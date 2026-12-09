@@ -37,7 +37,7 @@ the bind. Tests: `tests/test_bind.py`, `tests/test_racecast.py`, `tests/test_sim
 `Qualifying` tab (same URL/Streamer/Stint structure); `Relay.mode` ∈
 {race, qualifying} and `self.source` is a property returning the active one, so
 every path (status/next/reload/set_stint/handover) is mode-aware. Qualifying is a
-single stream → it lands on Feed A (B idles). Switch at launch (`--qualifying` /
+one row per segment, played over Feed A/B like stints (a single row lands on Feed A, B idles). Switch at launch (`--qualifying` /
 `racecast event start --qualifying`) or live via `/mode/race`|`/mode/qualifying`
 (`set_mode`, re-points feeds like a takeover; a solo relay has no feeds or Qualifying
 tab, so there `set_mode` only switches `Relay.mode` for the timing, and `_solo_status`

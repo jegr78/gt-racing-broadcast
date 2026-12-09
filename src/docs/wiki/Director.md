@@ -610,8 +610,9 @@ block, not a separate one:
 
 - The Schedule header's single **switch → QUALIFYING** / **switch → RACE** button
   switches the relay's *active schedule*. In qualifying mode the relay serves the
-  **Qualifying** sheet tab on **Feed A** (Feed B idles: there is only one
-  stream), so OBS needs no scene change, and the mode chip turns **QUALIFYING**.
+  **Qualifying** sheet tab like the race schedule: the first segment on **Feed A**,
+  the next one waiting on **Feed B** (with a single row Feed B idles), so OBS needs
+  no scene change, and the mode chip turns **QUALIFYING**.
   The switch re-points the feeds (it interrupts a running pull, so it is a
   between-session action, like the FEEDS → STINT takeover, and asks for
   confirmation) and, on switch, the HUD's Streamer + Stint label follow the

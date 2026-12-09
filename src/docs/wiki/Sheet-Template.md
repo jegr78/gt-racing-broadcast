@@ -188,8 +188,9 @@ the next `/next` or `/reload`: a running stint is never cut mid-feed.
 ## Qualifying tab
 
 **Same structure** as the Schedule tab (`URL` / `Streamer` / `Stint`), one row per
-qualifying segment in running order. Qualifying is a single stream, so the segment on
-air lands on Feed A (Feed B idles) and **NEXT** moves to the next row. Switch with
+qualifying segment in running order. The segments alternate Feed A and Feed B like
+stints: the next row waits on the off-air feed and **NEXT** puts it on air. With a single
+row Feed A serves it and Feed B idles. Switch with
 `racecast event start --qualifying` or live via the panel's Qualifying section. Keep at
 least one sample row so the tab parses. The `Stint` label names the segment.
 
