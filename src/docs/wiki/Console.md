@@ -124,7 +124,7 @@ so the race controls never scroll away:
   Details: [Race Timer](Race-Timer).
 - **Selected area** (middle) and the **chats** (right): crew chat above the broadcast chat.
 
-![Race Control desk: area navigation, the live column with program preview, on-air line and race controls, the race order in the Race area, and the crew and broadcast chats](images/console-race-control.png)
+![Race Control desk: area navigation, the live column with program preview, on-air line and race controls, the race order in the Race area, and the track map above the crew and broadcast chats](images/console-race-control.png)
 
 The schedule marks the stint on air with **ON AIR** and the stint already loaded on the
 other feed with **NEXT**, each with its feed letter. The **Track layout** card shows the
