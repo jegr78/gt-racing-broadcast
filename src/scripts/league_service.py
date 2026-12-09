@@ -688,24 +688,30 @@ def _stored(doc):
     """A league-event.json document checked again, or None. `finished` says the current
     race has finished and waits for the next one to start counting, `done` that the
     event's last race lay behind it then, `held` that a further finish on the current race
-    waits for the Director to say which race it is."""
+    waits for the Director to say which race it is. `held_at` is the time of that further
+    finish; it stays after a discard, so the live race is then no source for the current
+    race's result."""
     if not isinstance(doc, dict) or ref_problem(doc.get("ref")):
         return None
     event = parse_event(dict(doc, v=V))
     if event is None or doc.get("current") not in [r["race"] for r in event["races"]]:
         return None
     loaded = doc.get("loaded_at")
-    at = doc.get("finished_at")
+    at, held_at = doc.get("finished_at"), doc.get("held_at")
     return dict(event, ref=doc["ref"], current=doc["current"],
                 loaded_at=loaded if isinstance(loaded, str) and len(loaded) <= 40 else "",
                 finished=doc.get("finished") is True, done=doc.get("done") is True,
                 held=doc.get("held") is True,
-                finished_at=at if isinstance(at, (int, float)) and not isinstance(at, bool) else None)
+                finished_at=at if _num(at) else None, held_at=held_at if _num(held_at) else None)
+
+
+def _num(v):
+    return isinstance(v, (int, float)) and not isinstance(v, bool)
 
 
 def read(path):
     """The loaded event {ref, title, races, widgets, current, loaded_at, finished, done,
-    held, finished_at}, or None."""
+    held, finished_at, held_at}, or None."""
     try:
         with open(path, encoding="utf-8") as fh:
             return _stored(json.load(fh))
@@ -773,13 +779,13 @@ def store(path, ref, event, now=None):
         doc = dict(event, ref=ref, current=old["current"] if keep else races[0],
                    loaded_at=stamp.strftime("%Y-%m-%dT%H:%M:%SZ"))
         if keep:
-            doc.update({k: old[k] for k in ("finished", "done", "held", "finished_at")})
+            doc.update({k: old[k] for k in ("finished", "done", "held", "finished_at", "held_at")})
         return _write(path, doc)
 
 
 def update(path, **fields):
-    """Change the loaded event's `current`, `finished`, `done`, `held` or `finished_at`; the
-    stored event, or None without one. ValueError for a race the event does not list."""
+    """Change the loaded event's `current`, `finished`, `done`, `held`, `finished_at` or
+    `held_at`; the stored event, or None without one. ValueError for a race the event does not list."""
     with file_lock(path):
         old = read(path)
         if old is None:

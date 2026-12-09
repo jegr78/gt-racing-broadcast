@@ -55,9 +55,11 @@ The current race starts at the first one. Only the Director moves it, from the D
 Panel; the relay never moves on by itself, because a restarted lobby and the next leg look
 the same to the race state. A finish on a race that has no result yet sends it. A further
 finish on a race that already has one is held: `league-event.json` marks it `held` with the
-new finish time and nothing is sent until the Director chooses **SEND AGAIN FOR** the
+new finish time in `held_at` and nothing is sent until the Director chooses **SEND AGAIN FOR** the
 current race (the draft is replaced) or **SEND AS** the next race (the finish goes out as
-that race, which becomes current) or **DISCARD** (nothing is sent). The race picker waits
+that race, which becomes current) or **DISCARD** (nothing is sent; a later SEND AGAIN
+for the current race sends its copy from the recording, never the discarded finish). The
+race picker waits
 for that choice. The race recording keeps every finish; a held one carries no race until the
 Director sends it. The first race
 state a relay sees is its baseline: a restart inside a finished race sends nothing again
