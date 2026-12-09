@@ -1918,6 +1918,11 @@ def t_compounds_enters_every_entrys_compound_and_keeps_one_already_set():
     assert out == {"code": "RM", "changed": ["A #1", "C #3"], "kept": ["B #2"]}, out
     assert [b.value for b in boxes.values()] == ["RM", "RM", "RM", ""], "a skipped entry is left as it was"
     assert '.navbtn[data-area="dashboard"]' in page.clicks, "the tyre table is in the Dashboard area"
+    boxes["A #1"].value = boxes["C #3"].value = ""
+    out = role.do("compounds", {"code": "RH", "by_entry": {"A #1": "RS", "B #2": "RM"}, "skip": ["D #4"]})
+    assert out == {"code": "RH", "changed": ["A #1", "C #3"], "kept": ["B #2"]}, out
+    assert [b.value for b in boxes.values()] == ["RS", "RM", "RH", ""], "by_entry sets its own compound per entry"
+    fails(lambda: role.do("compounds", {"code": "RM", "by_entry": {"Z #9": "RS"}}), "by_entry: no entry 'Z #9'")
     fails(lambda: role.do("compounds", {"code": "RM", "skip": ["Z #9"]}), "skip: no entry 'Z #9'")
     fails(lambda: role.do("compounds", {"code": "XX"}), "no option")
     page.els['.dd tr:has(select[aria-label^="Tyre compound of "]) > td:first-child'].texts = []
@@ -3798,7 +3803,10 @@ def t_the_full_scenario_shows_the_dc_snapshot_the_stint_compounds_crew_chat_and_
             and after[0].args.get("area") == "race", \
             f"{step.id} leaves the desk on Dashboard: the race area comes back before its next shot"
     codes = [s.args["code"] for s in sets]
-    assert len(set(codes)) == len(codes), f"each stint starts on its own compound: {codes}"
+    assert len(set(codes)) == len(codes), f"each stint has its own main compound: {codes}"
+    for step in sets:
+        mix = {step.args["code"], *step.args.get("by_entry", {}).values()}
+        assert len(mix) >= 2, f"{step.id}: the teams start the stint on different compounds, not all on {mix}"
     assert by["approve_drivers"].do == "approve_all" and \
         "result('approve_drivers').approved == 14" in by["approve_drivers"].expect, by["approve_drivers"]
     chats = [s for s in steps if s.do == "chat"]

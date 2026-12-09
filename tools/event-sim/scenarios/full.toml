@@ -820,8 +820,9 @@ id = "compounds1"
 at = "after:race_start"
 role = "race_control"
 do = "compounds"
-args = { code = "RH" }
-expect = ["race.compounds['Apex Works #11'].code == 'RH'"]
+# The teams split their strategies: most start on hard, four on medium.
+args = { code = "RH", by_entry = { "Cedar Motorsport #33" = "RM", "Falcon Engineering #66" = "RM", "Juniper Motorsport #10" = "RM", "Meridian Team #16" = "RM" } }
+expect = ["race.compounds['Apex Works #11'].code == 'RH'", "race.compounds['Cedar Motorsport #33'].code == 'RM'"]
 soft = ["len(result('compounds1').changed) == 14"]
 timeout = "15s"
 caption = "Race Control enters every car's starting tyre compound"
@@ -1498,10 +1499,10 @@ id = "compounds2"
 at = "after:changed2"
 role = "race_control"
 do = "compounds"
-args = { code = "RM", skip = ["Ion Racing #9"] }
-expect = ["race.compounds['Apex Works #11'].code == 'RM'"]
-soft = ["len(result('compounds2').changed) == 12",
-        "result('compounds2').kept == ['Blue Harbor Racing #22']"]
+args = { code = "RM", skip = ["Ion Racing #9"], by_entry = { "Apex Works #11" = "RS", "Delta Sim Team #44" = "RS", "Echo Racing #55" = "RH", "Kestrel Sim Racing #12" = "RH", "Meridian Team #16" = "RH" } }
+expect = ["race.compounds['Apex Works #11'].code == 'RS'", "race.compounds['Granite GP #77'].code == 'RM'",
+          "race.compounds['Meridian Team #16'].code == 'RH'"]
+soft = ["len(result('compounds2').changed) == 7", "len(result('compounds2').kept) == 6"]
 timeout = "15s"
 caption = "Race Control enters the compounds the stint 2 drivers start on"
 
@@ -2120,9 +2121,9 @@ id = "compounds3"
 at = "after:changed3"
 role = "race_control"
 do = "compounds"
-args = { code = "RS", skip = ["Ion Racing #9"] }
-expect = ["race.compounds['Apex Works #11'].code == 'RS'"]
-soft = ["len(result('compounds3').changed) == 13"]
+args = { code = "RS", skip = ["Ion Racing #9"], by_entry = { "Blue Harbor Racing #22" = "RM", "Granite GP #77" = "RM", "Lakeside Racing #14" = "RH" } }
+expect = ["race.compounds['Cedar Motorsport #33'].code == 'RS'", "race.compounds['Lakeside Racing #14'].code == 'RH'"]
+soft = ["len(result('compounds3').changed) == 9", "len(result('compounds3').kept) == 4"]
 timeout = "15s"
 caption = "Race Control enters the compounds the stint 3 drivers start on"
 
