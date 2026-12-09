@@ -1138,8 +1138,11 @@ def make_handler(ctx):
                 if body is None:
                     return self._json({"ok": False, "error": self._body_error},
                                       code=400)
+                if (body.get("expectedProfile") or None) != (ctx.get("active_profile", lambda: None)() or None):
+                    return self._json({"ok": False, "error": "Active league changed. Reload and try again"},
+                                      code=409)
                 try:
-                    result = ctx["event_race_write"](body)
+                    result = ctx["event_race_write"]({k: v for k, v in body.items() if k != "expectedProfile"})
                 except Exception as exc:
                     return self._json({"ok": False,
                                        "error": f"could not save the race settings: {exc}"},
@@ -1149,9 +1152,13 @@ def make_handler(ctx):
                 body = self._body_json()
                 if body is None:
                     return self._json({"ok": False, "error": self._body_error}, code=400)
+                if (body.get("expectedProfile") or None) != (ctx.get("active_profile", lambda: None)() or None):
+                    return self._json({"ok": False, "error": "Active league changed. Reload and try again"},
+                                      code=409)
                 try:
                     if body.get("serve") is not None:
-                        return self._json(ctx["event_timing"](serve=str(body["serve"])))
+                        result = ctx["event_timing"](serve=str(body["serve"]))
+                        return self._json(result, code=200 if result.get("ok") else 400)
                 except Exception as exc:
                     return self._json({"ok": False, "error": f"could not switch the timing link: {exc}"},
                                       code=500)
@@ -1165,6 +1172,9 @@ def make_handler(ctx):
                 if body is None:
                     return self._json({"ok": False, "error": self._body_error},
                                       code=400)
+                if (body.get("expectedProfile") or None) != (ctx.get("active_profile", lambda: None)() or None):
+                    return self._json({"ok": False, "error": "Active league changed. Reload and try again"},
+                                      code=409)
                 try:
                     return self._json(ctx["event_invite"](new=body.get("new") is True))
                 except Exception as exc:
@@ -1176,6 +1186,9 @@ def make_handler(ctx):
                 if body is None:
                     return self._json({"ok": False, "error": self._body_error},
                                       code=400)
+                if (body.get("expectedProfile") or None) != (ctx.get("active_profile", lambda: None)() or None):
+                    return self._json({"ok": False, "error": "Active league changed. Reload and try again"},
+                                      code=409)
                 try:
                     result = ctx["event_track_write"](body.get("id"))
                 except Exception as exc:

@@ -1514,7 +1514,7 @@ $('evt-track').addEventListener('change', async (e) => {
   try {
     d = await (await fetch('/api/event-track', {method: 'POST',
         headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify({id: e.target.value || null})})).json();
+        body: JSON.stringify({id: e.target.value || null, expectedProfile: activeProfile})})).json();
   } catch (err) { d = {ok: false, error: 'Control Center not reachable.'}; }
   if (!d.ok) {
     $('evt-track-err').textContent = d.error || 'could not set the track layout';
@@ -1542,7 +1542,8 @@ async function saveEventRace(changes) {
   let d;
   try {
     d = await (await fetch('/api/event-race', {method: 'POST',
-        headers: {'Content-Type': 'application/json'}, body: JSON.stringify(changes)})).json();
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify(Object.assign({expectedProfile: activeProfile}, changes))})).json();
   } catch (e) { d = {ok: false, error: 'Control Center not reachable.'}; }
   $('evt-race-err').hidden = !!d.ok;
   if (!d.ok) { $('evt-race-err').textContent = d.error || 'could not save the race settings'; fetchEventRace(); return; }
@@ -1568,7 +1569,8 @@ async function fetchEventInvite(regenerate) {
   let d;
   try {
     d = await (await fetch('/api/event-invite', regenerate
-      ? {method: 'POST', headers: {'Content-Type': 'application/json'}, body: '{"new":true}'}
+      ? {method: 'POST', headers: {'Content-Type': 'application/json'},
+         body: JSON.stringify({new: true, expectedProfile: activeProfile})}
       : {cache: 'no-store'})).json();
   } catch (e) { return; }                  // server gone, keep last state
   if (seq !== linkSeq.invite) return;
@@ -1587,7 +1589,8 @@ async function fetchEventTiming(regenerate) {
   let d;
   try {
     d = await (await fetch('/api/event-timing', regenerate
-      ? {method: 'POST', headers: {'Content-Type': 'application/json'}, body: '{"new":true}'}
+      ? {method: 'POST', headers: {'Content-Type': 'application/json'},
+         body: JSON.stringify({new: true, expectedProfile: activeProfile})}
       : {cache: 'no-store'})).json();
   } catch (e) { return; }
   if (seq !== linkSeq.timing) return;
@@ -1620,7 +1623,7 @@ async function fetchEventTiming(regenerate) {
         ? 'Hand out the Funnel link? Viewers on the hosted page are moved to the Funnel page.'
         : 'Hand out the hosted link? Viewers on the Funnel page are moved to the hosted page.'))) return;
     const r = await (await fetch('/api/event-timing', {method: 'POST',
-      headers: {'Content-Type': 'application/json'}, body: JSON.stringify({serve: to})})).json();
+      headers: {'Content-Type': 'application/json'}, body: JSON.stringify({serve: to, expectedProfile: activeProfile})})).json();
     if (!r.ok) { $('evt-timing-err').hidden = false; $('evt-timing-err').textContent = r.error; return; }
     fetchEventTiming(false);
   };

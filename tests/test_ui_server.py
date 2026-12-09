@@ -1756,6 +1756,54 @@ def t_api_event_timing_serve_failure_names_the_switch():
         httpd.shutdown()
 
 
+def t_event_writes_refuse_a_league_switched_since_the_tab_loaded():
+    seen = []
+    ctx = _ctx()
+    ctx["active_profile"] = lambda: "beta"
+    ctx["event_race_write"] = lambda changes: seen.append("race") or {"ok": True, "settings": changes}
+    ctx["event_track_write"] = lambda value: seen.append("track") or {"ok": True, "pick": None}
+    ctx["event_invite"] = lambda new=False: seen.append("invite") or {"ok": True, "renewed": new}
+    ctx["event_timing"] = lambda new=False, serve=None: seen.append("timing") or {"ok": True, "serve": serve}
+    httpd, port = _serve(ctx)
+    try:
+        for path, body in (("/api/event-race", {"restart": "keep"}),
+                           ("/api/event-track", {"id": "aaa001"}),
+                           ("/api/event-invite", {"new": True}),
+                           ("/api/event-timing", {"new": True}),
+                           ("/api/event-timing", {"serve": "funnel"})):
+            code, text = _post_json(port, path, dict(body, expectedProfile="alpha"))
+            assert code == 409 and "league changed" in json.loads(text)["error"], (path, code, text)
+            assert _post_json(port, path, body)[0] == 409, f"{path}: a write without the tab's league is refused"
+            assert _post_json(port, path, dict(body, expectedProfile="beta"))[0] == 200, path
+        assert seen == ["race", "track", "invite", "timing", "timing"], f"only the matching league is written: {seen}"
+    finally:
+        httpd.shutdown()
+
+
+def t_api_event_timing_serve_refusal_is_400():
+    ctx = _ctx()
+    ctx["event_timing"] = lambda new=False, serve=None: {"ok": False, "error": "serve must be one of funnel, hosted"}
+    httpd, port = _serve(ctx)
+    try:
+        code, body = _post_json(port, "/api/event-timing", {"serve": "x"})
+        assert code == 400 and "serve must be" in json.loads(body)["error"], f"a refused switch answers 400: {code} {body}"
+    finally:
+        httpd.shutdown()
+
+
+def t_event_writes_send_the_tab_league():
+    with open(os.path.join(ROOT, "src", "ui", "control-center.html"), encoding="utf-8") as fh:
+        html = fh.read()
+    race = html[html.index("async function saveEventRace("):html.index("$('evt-race-formation').addEventListener")]
+    assert "expectedProfile: activeProfile" in race, "the race settings save names the tab's league"
+    track = html[html.index("$('evt-track').addEventListener('change'"):html.index("// The driver telemetry race settings")]
+    assert "expectedProfile: activeProfile" in track, "the track pick names the tab's league"
+    invite = html[html.index("async function fetchEventInvite("):html.index("async function fetchEventTiming(")]
+    assert "expectedProfile: activeProfile" in invite, "a new invite link names the tab's league"
+    timing = html[html.index("async function fetchEventTiming("):html.index("$('evt-timing-new').addEventListener")]
+    assert timing.count("expectedProfile: activeProfile") == 2, "a new timing link and the serve switch name the tab's league"
+
+
 def t_api_timing_host_routes():
     httpd, port = _serve(_ctx())
     try:
