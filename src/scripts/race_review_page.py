@@ -265,7 +265,8 @@ var ReviewCore = (function () {
                  go_time: "GO countdown set", go_start: "GO countdown started", go_given: "GO given",
                  go_out: "GO countdown ended", hud_message: "HUD message", live_timing: "Live timing",
                  disconnect: "Sender disconnected", reassign: "Sender moved", stint_laps: "Stint laps",
-                 quali: "Qualifying time", quali_lap: "Qualifying lap", driver_approve: "Driver approved",
+                 quali: "Qualifying time", quali_lap: "Qualifying lap", quali_advance: "Segment entrants confirmed",
+                 quali_advance_clear: "Segment entrants withdrawn", driver_approve: "Driver approved",
                  driver_reject_pending: "Drivers rejected"};
   var EVENT_END = {release: "released", "relay restart": "ended by a relay restart", finish: "ended at the finish",
                    "new crash": "ended by a new crash", "race reset": "ended by a race reset"};

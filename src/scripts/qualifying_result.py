@@ -225,7 +225,31 @@ def write(path, pick_id, segment, rows, now=None, deleted=(), plan=None, advance
             times[entry] = old if old[0] == ms else (ms, None if ms is None else at)
     if stored_plan and classes is not None:
         stored_plan["classes"] = {e: c for e, c in classes.items() if e in known and _text(c)}
-    doc = {"v": 1, "pick": pick_id, "segment": segment, "at": now,
+    _save(path, pick_id, segment, now, picks, plans)
+    return True
+
+
+def set_advanced(path, pick_id, advanced):
+    """Replace Race Control's confirmed advance lists {label: [entries]} of layout
+    `pick_id`'s stored plan; times and the layout written last stay. True once
+    written; Refused, writing nothing, without a stored plan or for a list the plan
+    does not take."""
+    saved = _load(path)
+    if saved is None or pick_id not in saved[4]:
+        raise Refused("the layout has no stored segment plan")
+    last, segment, at, picks, plans = saved
+    tops = {quali_ranking.label_key(s["label"]) for s in plans[pick_id]["segments"]
+            if s["entrants"] and "top" in s["entrants"]}
+    checked = _advanced(advanced, tops)
+    if checked is None:
+        raise Refused("an advance list names a segment without an advance rule or repeats an entry")
+    plans[pick_id] = dict(plans[pick_id], advanced=checked)
+    _save(path, last, segment, at, picks, plans)
+    return True
+
+
+def _save(path, pick_id, segment, at, picks, plans):
+    doc = {"v": 1, "pick": pick_id, "segment": segment, "at": at,
            "picks": {p: {k: {e: _stored(*t) for e, t in seg.items()} for k, seg in segs.items()}
                      for p, segs in picks.items()}}
     if plans:
@@ -243,7 +267,6 @@ def write(path, pick_id, segment, rows, now=None, deleted=(), plan=None, advance
     finally:
         if os.path.exists(tmp):
             os.remove(tmp)
-    return True
 
 
 def _load(path):
@@ -306,6 +329,15 @@ def read(path, pick_id=None):
         out["rows"] = quali_ranking.rank(plans[pick]["segments"], picks[pick], plans[pick]["advanced"],
                                          plans[pick].get("classes"))
     return out
+
+
+def times(path, pick_id):
+    """{segment key: {entry: (best ms or None, wall time it was set or None)}} of
+    layout `pick_id`, the tie data quali_ranking ranks with; {} without one."""
+    saved = _load(path)
+    if saved is None or pick_id not in saved[3]:
+        return {}
+    return {k: dict(seg) for k, seg in saved[3][pick_id].items()}
 
 
 def clear(path):

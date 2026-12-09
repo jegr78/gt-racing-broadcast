@@ -150,6 +150,7 @@
                  early_exit: "early box exit", early_exit_dismiss: "early box exit dismissed",
                  reassign: "reassign", disconnect: "disconnect", red_flag_cover_down: "cover down",
                  fastest: "fastest lap", quali: "qualifying time", quali_lap: "qualifying lap", compound: "tyre compound",
+                 quali_advance: "segment entrants confirmed", quali_advance_clear: "segment entrants withdrawn",
                  restart_tyres: "restart tyres", tyre_set: "tyre set",
                  recording_start: "recording start", recording_stop: "recording stop",
                  dc_confirm: "DC confirmed", dc_dismiss: "DC dismissed", dc_hand: "DC recorded by hand",
@@ -451,6 +452,28 @@
     return parts.join(" \u00b7 ");
   }
   function plusMs(ms) { return typeof ms === "number" ? "+" + (ms / 1000).toFixed(3) : ""; }
+  // Whether an advance list differs from the proposal, in its teams or their order.
+  function advanceDiffers(list, proposal) {
+    var a = list || [], b = proposal || [];
+    return a.length !== b.length || a.some(function (e, i) { return e !== b[i]; });
+  }
+  // Race Control's draft of an advance list: the confirmed list, else the proposal, each team
+  // checked. An untouched draft follows a new proposal; an edited one stays until it is confirmed.
+  function advanceDraft(item, old) {
+    var base = JSON.stringify([item.proposal || [], item.confirmed || null]);
+    if (old && (old.base === base || old.dirty)) return old;
+    var list = (item.confirmed || item.proposal || []).slice();
+    return {base: base, list: list, off: [], dirty: false, editing: false};
+  }
+  // What the box shows: the draft's teams in order, the teams of the class left to add, the
+  // checked list it would confirm and whether that differs from the proposal.
+  function advanceView(item, draft) {
+    var picked = draft.list.filter(function (e) { return draft.off.indexOf(e) < 0; });
+    return {rows: draft.list.map(function (e) { return {entry: e, on: draft.off.indexOf(e) < 0}; }),
+            add: (item.entries || []).filter(function (e) { return draft.list.indexOf(e) < 0; }),
+            picked: picked, differs: advanceDiffers(picked, item.proposal),
+            editing: !item.confirmed || draft.editing};
+  }
   // The qualifying rows under their class, as classGroups does for the race.
   function qualiGroups(r) {
     var rows = r.qualifying || [], list = Array.isArray(r.quali_classes) ? r.quali_classes : [];
@@ -1525,6 +1548,73 @@
       act("/drivers/race/quali", {entry: qEntry.value, clear: true}, "GT7's time restored");
     });
     var qList = el("div", {cls: "muted"});
+    // The entrants of the next advance segment, shown only between the segments (#1514).
+    var advBox = el("div", {cls: "adv-list", hidden: ""});
+    var advDrafts = {}, advSig = "", advLast = [], advUnsaved = false;
+    function advAgain() { advSig = ""; renderAdvance(null); }
+    function advanceBox(item) {
+      var d = advDrafts[item.segment], v = advanceView(item, d), seg = item.segment;
+      var head = el("div", {cls: "row"}, [el("strong", {text: seg + " entrants"}),
+        el("span", {cls: "muted", text: "top " + item.top + " of " + item.of.join(", ") + (item["class"] ? " \u00b7 " + item["class"] : "")}),
+        v.differs ? el("span", {cls: "pill amb", text: "differs from proposal"}) : null]);
+      var kids = [head];
+      if (!v.editing) {
+        kids.push(el("div", {text: item.confirmed.map(function (e, i) { return (i + 1) + ". " + e; }).join("  ")}));
+        kids.push(el("div", {cls: "row"}, [
+          el("span", {cls: "pill ok", text: item.by ? "Confirmed by " + item.by : "Confirmed"}),
+          button("Change " + seg + " entrants", "", null, function () { d.editing = true; advAgain(); }),
+          button("Undo " + seg + " confirmation", "warn", "adv-undo-" + seg, function () {
+            act("/drivers/race/quali-advance", {segment: seg, clear: true}, seg + " entrants withdrawn");
+          })]));
+        return el("div", {cls: "grid adv"}, kids);
+      }
+      var list = el("div", {cls: "pills"});
+      v.rows.forEach(function (row, i) {
+        var box = el("input", {type: "checkbox", "aria-label": row.entry + " advances to " + seg});
+        box.checked = row.on;
+        box.addEventListener("change", function () {
+          d.off = d.off.filter(function (e) { return e !== row.entry; });
+          if (!box.checked) d.off.push(row.entry);
+          d.dirty = true;
+          advAgain();
+        });
+        list.appendChild(el("label", {cls: "check pill"}, [box, el("span", {text: (i + 1) + ". " + row.entry})]));
+      });
+      if (!v.rows.length) list.appendChild(el("span", {cls: "muted", text: "No times yet: add the teams by hand."}));
+      kids.push(list);
+      var add = el("select", {"aria-label": "Add a team to " + seg},
+                   [opt("", "Add a team")].concat(v.add.map(function (e) { return opt(e, e); })));
+      kids.push(el("div", {cls: "row"}, [add,
+        button("Add to " + seg, "", null, function () {
+          if (!add.value) return;
+          d.list.push(add.value);
+          d.dirty = true;
+          advAgain();
+        }),
+        button("Confirm " + seg + " entrants", "big", null, async function () {
+          var r = await act("/drivers/race/quali-advance", {segment: seg, entries: v.picked}, seg + " entrants confirmed");
+          if (r) delete advDrafts[seg];
+        }),
+        item.confirmed ? button("Keep confirmed", "", null, function () {
+          delete advDrafts[seg]; advAgain();
+        }) : null]));
+      if (advUnsaved) kids.push(el("div", {cls: "muted", text: "Not saved: pick the track layout, or a relay restart loses it."}));
+      return el("div", {cls: "grid adv"}, kids);
+    }
+    function renderAdvance(r) {
+      if (r) {
+        advLast = Array.isArray(r.quali_advance) ? r.quali_advance : [];
+        advUnsaved = r.quali_result_unsaved === "no_layout";
+      }
+      var keep = {};
+      advLast.forEach(function (item) { keep[item.segment] = advDrafts[item.segment] = advanceDraft(item, advDrafts[item.segment]); });
+      advDrafts = keep;
+      var sig = JSON.stringify([advLast, advDrafts, advUnsaved]);
+      if (sig === advSig) return;   // a poll that changed nothing keeps an open select
+      advSig = sig;
+      advBox.hidden = !advLast.length;
+      advBox.replaceChildren.apply(advBox, advLast.map(advanceBox));
+    }
 
     // -- tyres: compound per entry and the two display switches ----------------------
     function toggle(label, key) {
@@ -1768,7 +1858,7 @@
         el("h3", {text: "Fastest lap"}),
         el("div", {cls: "row"}, [flClass, flText, flClear]),
         el("div", {cls: "row"}, [flEntry, flDriver, flTime, flSet])],
-      qualifying: [el("div", {cls: "row"}, [qEntry, qTime, qSet, qLap, qDelete, qRestore]),
+      qualifying: [advBox, el("div", {cls: "row"}, [qEntry, qTime, qSet, qLap, qDelete, qRestore]),
         qList, qualiTable],
       dashboard: [el("h3", {text: "Dashboard"}),
         el("div", {cls: "row"}, [onAir, el("label", {cls: "muted", text: "Tower delay (s)"}), delay,
@@ -1827,6 +1917,7 @@
       syncTyres();
       renderFastest(r);
       qList.textContent = qualiNote(r.quali_overrides, r.quali_laps);
+      renderAdvance(r);
       if (document.activeElement !== mode) mode.value = s.finish_mode || "laps";
       if (document.activeElement !== laps) laps.value = s.lap_count || "";
       laps.hidden = mode.value !== "laps" || Array.isArray(r.stints);

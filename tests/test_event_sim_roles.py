@@ -390,7 +390,8 @@ def t_the_registry_has_every_party_and_its_actions():
                              "release", "retire", "rejoin", "go_time", "go_open", "go_minimize", "estimate", "add_lap", "set_time", "correction",
                              "note", "fit", "confirm_dc", "hand_dc", "withdraw_dc", "early_change", "early_keep", "class_laps", "stint_laps", "view", "reject_driver",
                              "correct_driver", "compound", "compounds", "race_start", "approve_all",
-                             "show_standings", "restart_stint", "restart_tyres", "tyre_stop", "end_race", "undo_retire", "set_name", "display"},
+                             "show_standings", "restart_stint", "restart_tyres", "tyre_stop", "end_race", "undo_retire", "set_name", "display",
+                             "confirm_advance"},
             "commentator": {"open", "close", "hold", "submit_link", "chat", "fit", "view"},
             "viewer": {"open", "close", "hold", "read", "class_filter"},
             "driver": {"open", "close", "hold", "register"},
@@ -457,7 +458,8 @@ def t_desk_labels_the_actions_press_exist_in_the_desk():
     with open(os.path.join(ROOT, "src", "console", "driver-desk.js"), encoding="utf-8") as fh:
         desk = fh.read()
     for key, label in roles.selectors.DESK.items():
-        assert f'"{label}"' in desk, f"the driver desk has no {label!r} ({key}) any more"
+        for part in filter(None, re.split(r"\{\w+\}", label)):
+            assert f'"{part}"' in desk, f"the driver desk has no {part!r} of {label!r} ({key}) any more"
     with open(os.path.join(SIM, "roles", "party.py"), encoding="utf-8") as fh:
         code = fh.read()
     assert not re.search(r"""['"]#[A-Za-z]|data-label|aria-label""", code), \
@@ -1693,6 +1695,31 @@ def t_desk_forms_pick_the_entry_before_the_button():
     page.add('.dd input[aria-label="Qualifying time"]')
     desk_button(page, "Add lap", "/drivers/race/quali-lap", "Qualifying lap added", armed=False)
     assert role.do("add_lap", {"entry": "A #1", "time": "1:45.312"}) == {"status": "Qualifying lap added"}
+
+
+def t_confirm_advance_works_the_entrants_box_like_a_person():
+    role, page, _ = desk()
+    for entry in ("T01", "T02", "T03"):
+        page.add(f'.dd input[aria-label="{entry} advances to SP"]', checked=True)
+    page.add('.dd select[aria-label="Add a team to SP"]', options=["", "T04", "T05"])
+    add = page.add('.dd button[data-label="Add to SP"]', text="Add to SP")
+    added = []
+    add.on_click = lambda: added.append(page.els['.dd select[aria-label="Add a team to SP"]'].value)
+    key = desk_button(page, "Confirm SP entrants", "/drivers/race/quali-advance", "SP entrants confirmed", armed=False)
+    real = page.els[key].on_click
+
+    def confirmed():
+        real()
+        page.responses[-1].body = {"ok": True, "race": {"quali_advance": [
+            {"segment": "SP", "confirmed": ["T01", "T03", "T04"], "differs": True}]}}
+    page.els[key].on_click = confirmed
+    got = role.do("confirm_advance", {"segment": "SP", "remove": ["T02"], "add": ["T04"]})
+    assert got == {"segment": "SP", "entries": ["T01", "T03", "T04"], "differs": True}, got
+    assert not page.els['.dd input[aria-label="T02 advances to SP"]'].checked, "the removed team is unchecked"
+    assert page.els['.dd input[aria-label="T01 advances to SP"]'].checked and added == ["T04"], added
+    assert page.clicks[-1] == key and '.navbtn[data-area="qualifying"]' in page.clicks, page.clicks
+    fails(lambda: role.do("confirm_advance", {"segment": "SP", "remove": ["T09"]}), "T09 in SP")
+    fails(lambda: role.do("confirm_advance", {}), "segment")
 
 
 def t_corrections_times_and_notes_go_through_their_forms():

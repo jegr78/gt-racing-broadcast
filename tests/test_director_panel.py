@@ -1548,8 +1548,52 @@ qualPoll().then(() => {
         f"each Qualifying-tab row shows its number, Class, Entrants and plan error: {got}"
 
 
-def _qual_dom_js():
-    """qualRow, qualName, qualSave and qualPoll over a minimal DOM and one /qualifying/data answer."""
+def t_the_qualifying_editor_badges_an_advance_row_confirmed_or_awaiting_rc():
+    out = _run_js(_qual_dom_js(advance=True) + """
+qualPoll().then(() => {
+  const rows = [...document.querySelectorAll("#qualBody tr")];
+  console.log(JSON.stringify(rows.map(tr => { const b = tr.querySelector(".advbadge");
+    return [b.textContent, b.hidden, b.className]; })));
+});
+""")
+    if out is None:
+        return
+    got = json.loads(out)
+    assert got[0][:2] == ["", True], f"a segment without an advance rule has no badge: {got[0]}"
+    assert got[1][:2] == ["AWAITING RC", False] and "wait" in got[1][2], got[1]
+    assert got[2][:2] == ["CONFIRMED 7", False] and "ok" in got[2][2], got[2]
+    assert 'class="advbadge"' in _func_src(_html(), "qualRow"), "the badge sits beside the live badge"
+
+
+def t_next_asks_before_an_advance_segment_race_control_has_not_confirmed():
+    h = _html()
+    gate = _func_src(h, "qualNextOk")
+    out = _run_js("""
+let relayMode = "qualifying", liveFeed = "A", asked = [], answer = false;
+const confirm = q => { asked.push(q); return answer; };
+let qualRows = [{stint: "Q1", live: "A"}, {stint: "SP", live: "B", advance: {confirmed: false, count: 0}}];
+""" + gate + """
+}
+const out = [qualNextOk()];
+answer = true; out.push(qualNextOk());
+qualRows[1].advance.confirmed = true; out.push(qualNextOk());
+qualRows[1].advance.confirmed = false; relayMode = "race"; out.push(qualNextOk());
+console.log(JSON.stringify([out, asked]));
+""")
+    if out is None:
+        return
+    got, asked = json.loads(out)
+    assert got == [False, True, True, True], f"only an unconfirmed advance row on the off-air feed asks: {got}"
+    assert asked == ["Race Control has not confirmed the SP entrants yet. Go on air anyway?"] * 2, asked
+    click = h.split('$("#nextBtn").addEventListener("click", () => {', 1)[1].split("});", 1)[0]
+    assert click.index("if (!qualNextOk()) return;") < click.index("b.disabled = true"), \
+        "the question comes before the handover, a No sends nothing"
+    assert '$("#nextBtn").hidden = qual && end;' in h, "NEXT shows in qualifying while a next row exists"
+
+
+def _qual_dom_js(advance=False):
+    """qualRow, qualName, qualSave and qualPoll over a minimal DOM and one /qualifying/data answer;
+    with `advance` three rows, the last two of them advance segments."""
     h = _html()
     funcs = "".join(("async " if n in ("qualSave", "qualPoll") else "") + _func_src(h, n) + "\n}\n"
                     for n in ("qualRow", "qualName", "qualSave", "qualPoll"))
@@ -1590,10 +1634,16 @@ let qualAvailable = false;
 const schedOptions = {streamer: [], stint: []}, SAVE_GUARD_MS = 2500;
 const fillSchedSelect = () => {}, applySync = () => {}, log = () => {}, toast = () => {}, syncNow = () => {};
 const rowBusy = tr => !!tr.dataset.dirty;
-const fetch = async () => ({json: async () => ({available: true, rows: [
+const fetch = async () => ({json: async () => ({available: true, rows: """ + (
+        """[{sheetRow: 2, url: "u1", name: "", stint: "Q1", class: "", entrants: "", error: null},
+  {sheetRow: 3, url: "u2", name: "", stint: "Q2", class: "", entrants: "top 9 of Q1", error: null,
+   advance: {confirmed: false, count: 0}},
+  {sheetRow: 4, url: "u3", name: "", stint: "SP", class: "", entrants: "top 7 of Q2", error: null,
+   advance: {confirmed: true, count: 7}}]""" if advance else """[
   {sheetRow: 2, url: "u1", name: "", stint: "Q1", class: "GT3", entrants: "A", error: null},
   {sheetRow: 4, url: "u2", name: "", stint: "SP", class: "", entrants: "top 7 of Q9",
-   error: "an advance rule names only earlier segments: Q9"}], sync_rows: {}})});
+   error: "an advance rule names only earlier segments: Q9"}]""") + """, sync_rows: {}})});
+let qualRows = [];
 """ + funcs
 
 

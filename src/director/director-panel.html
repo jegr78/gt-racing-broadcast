@@ -269,6 +269,10 @@
   .urls .livebadge{display:inline-block;margin-left:5px;padding:1px 6px;border-radius:6px;
     font-size:10px;font-weight:600;color:var(--air);border:1px solid var(--air)}
   .urls .livebadge:empty{display:none}
+  .urls .advbadge{display:inline-block;margin-left:5px;padding:1px 6px;border-radius:6px;font-size:10px;
+    font-weight:600;letter-spacing:.04em;color:var(--amber);border:1px solid var(--amber)}
+  .urls .advbadge.ok{color:var(--live);border-color:var(--live)}
+  .urls .advbadge[hidden]{display:none}
   .urls input{width:100%;background:#0c0f13;border:1px solid var(--edge);color:var(--ink);
     font-family:var(--mono);font-size:11px;padding:5px 6px;border-radius:6px;outline:none}
   .urls input:focus{border-color:var(--blue)}
@@ -3396,6 +3400,7 @@ $("#urlsBox > summary").addEventListener("click", (e)=>{   // solo: the box hold
    renders that value and the switch calls /mode/*. POV is a separate feed and stays
    visible in both modes. */
 let qualAvailable = false;
+let qualRows = [];   // the last /qualifying/data rows, for NEXT's advance check
 let relayMode = "race";
 function applyMode(qualifying){
   relayMode = qualifying ? "qualifying" : "race";
@@ -3429,7 +3434,7 @@ function qualRow(sheetRow){
   let tr = document.querySelector(`#qualBody tr[data-sheet-row="${sheetRow}"]`);
   if (tr) return tr;
   tr = document.createElement("tr"); tr.dataset.sheetRow = sheetRow;
-  tr.innerHTML = `<td class="rn"><span class="qn"></span><span class="livebadge"></span><span class="syncbadge">IN RELAY</span></td>
+  tr.innerHTML = `<td class="rn"><span class="qn"></span><span class="livebadge"></span><span class="advbadge" hidden title="Race Control confirms who drives this segment"></span><span class="syncbadge">IN RELAY</span></td>
     <td style="width:22%"><select class="nm" title="Streamer (Configuration vocab)"></select></td>
     <td style="width:18%"><select class="st" title="Segment label (Configuration Stints vocab)"></select></td>
     <td><input class="u" placeholder="youtube.com/watch?v=… · twitch.tv/<channel> · UC…"><span class="qplan" hidden><span class="qcls" title="Class (Qualifying tab, edit in the Sheet)"></span><span class="qent" title="Entrants (Qualifying tab, edit in the Sheet)"></span></span></td>
@@ -3512,11 +3517,16 @@ async function qualPoll(){
       return;
     }
     const shown = new Set();
+    qualRows = d.rows || [];
     (d.rows || []).forEach((row, i)=>{
       const tr = qualRow(row.sheetRow);
       shown.add(String(row.sheetRow));
       tr.querySelector(".qn").textContent = "Q" + (i + 1);
       tr.querySelector(".livebadge").textContent = row.live || "";
+      const adv = tr.querySelector(".advbadge");
+      adv.hidden = !row.advance;
+      adv.textContent = !row.advance ? "" : row.advance.confirmed ? "CONFIRMED " + row.advance.count : "AWAITING RC";
+      adv.className = "advbadge" + (row.advance && row.advance.confirmed ? " ok" : " wait");
       tr.querySelector(".qplan").hidden = !(row.class || row.entrants || row.error);
       tr.querySelector(".qcls").textContent = row.class || "";
       const ent = tr.querySelector(".qent");
@@ -4170,8 +4180,18 @@ $("#armBtn").addEventListener("click", () => {
   const b = $("#armBtn");
   if (b.dataset.feed) feedArm(b.dataset.feed, b.dataset.on === "1");
 });
+// NEXT in qualifying puts the off-air feed's row on air: an advance segment Race Control
+// has not confirmed asks first. The relay never blocks NEXT.
+function qualNextOk(){
+  if (relayMode !== "qualifying" || !liveFeed) return true;
+  const off = liveFeed === "A" ? "B" : "A";
+  const row = qualRows.find(r => r.live === off);
+  if (!row || !row.advance || row.advance.confirmed) return true;
+  return confirm(`Race Control has not confirmed the ${row.stint} entrants yet. Go on air anyway?`);
+}
 $("#nextBtn").addEventListener("click", () => {
   const b = $("#nextBtn");
+  if (!qualNextOk()) return;
   b.disabled = true;                    // double-press guard: two presses = two handovers
   setTimeout(() => { b.disabled = false; }, 3000);
   // The handover cut uses the transition armed in the live column (#730).
@@ -4286,7 +4306,7 @@ function renderLive(d){
   arm.textContent = serving ? `FEED ${off} SERVING · STOP`
                   : armed ? `STARTING FEED ${off} … STOP`
                   : `ARM → STINT ${of.stint} (FEED ${off})`;
-  $("#nextBtn").hidden = qual;
+  $("#nextBtn").hidden = qual && end;
   $("#nextBtn").classList.toggle("ready", serving && !end);
   $("#nextSub").textContent = end ? "end of the schedule"
                             : serving ? `→ stint ${of.stint}`

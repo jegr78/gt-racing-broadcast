@@ -412,7 +412,9 @@ connection line sits under **Troubleshoot**. In short:
 - in endurance, rejoin marks and a change override per team
 - in qualifying, the segment's ranking in place of the race order: best lap, gap to P1,
   interval to the car ahead and last lap, grouped by class with
-  [classes](Driver-Telemetry#classes)
+  [classes](Driver-Telemetry#classes); between two segments of a plan the entrants box
+  of the next advance segment, the same as on the Race Control desk
+  ([confirming who advances](Driver-Telemetry#confirming-who-advances))
 - with [classes](Driver-Telemetry#classes), the order grouped by class with each class's
   lobby lap, and a lap count per class (in endurance per stint under **Stint laps**)
 - the [driver dashboard](Driver-Telemetry#on-air-and-in-the-cockpit): **Show
@@ -625,8 +627,13 @@ block, not a separate one:
   **CLEAR URL** removes only the stream link. Two read-only cells show the row's
   **Class** and **Entrants** from the Sheet, with the error of a broken
   [segment plan](Sheet-Template#qualifying-tab) below them; edit them in the
-  Sheet. NEXT moves Feed A to the next segment. The POV row stays available in
-  both modes.
+  Sheet. An advance segment's row adds **AWAITING RC** until Race Control
+  [confirms its entrants](Driver-Telemetry#confirming-who-advances), then
+  **CONFIRMED** with the number of teams.
+- **NEXT** shows in qualifying while a next segment exists and puts it on air. When
+  that segment is an advance segment Race Control has not confirmed yet, NEXT first asks
+  `Race Control has not confirmed the <segment> entrants yet. Go on air anyway?`; the
+  relay itself never holds NEXT back. The POV row stays available in both modes.
 
 The relay can also be brought up directly in qualifying mode with
 `racecast event start --qualifying` (or `racecast relay start --qualifying`).
