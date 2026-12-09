@@ -267,6 +267,37 @@ def t_a_placed_league_widget_is_on_the_hud_from_its_first_load_and_keeps_the_han
         assert hand in css, "the profile's own hud.css stays, as the builder keeps it in customCss"
 
 
+def t_a_scenario_drivers_css_restyles_the_copied_profiles_driver_dashboard():
+    go = [{"role": "rec", "do": "go"}]
+    _refused(go, "relative path", event={"drivers_css": "ctc-drivers.css"})
+    _refused(go, "event.drivers_css", event={"drivers_css": ""})
+    with tempfile.TemporaryDirectory() as tmp:
+        scn_path = os.path.join(tmp, "film.toml")
+        with open(scn_path, "w", encoding="utf-8") as fh:
+            fh.write('[event]\ndrivers_css = "tower.css"\n\n[[step]]\nrole = "rec"\ndo = "go"\n')
+        try:
+            scenario.load(scn_path, _reg())
+            raise AssertionError("a drivers_css that names no file must be refused")
+        except scenario.ScenarioError as exc:
+            assert "event.drivers_css" in str(exc) and "tower.css" in str(exc), exc
+        with open(os.path.join(tmp, "tower.css"), "w", encoding="utf-8") as fh:
+            fh.write("#drivers-header { top: 132px; }\n")
+        scn = scenario.load(scn_path, _reg())
+        assert scn.event["drivers_css"] == os.path.join(tmp, "tower.css"), scn.event
+        home = os.path.join(tmp, "home")
+        stack.make_home(home, name="solo-commentary")
+        profile = os.path.join(home, "profiles", "solo-commentary")
+        stack.add_overlay_css(profile, "drivers", scn.event["drivers_css"])
+        with open(os.path.join(profile, "overlay", "drivers.css"), encoding="utf-8") as fh:
+            css = fh.read()
+        assert "#drivers-header { top: 132px; }" in css, "the scenario's tower rules reach drivers.css"
+        assert css.index("#drivers-header { top: 132px; }") > css.index("#drivers-map"), \
+            "the scenario's tower rules follow the profile's own driver dashboard rules"
+        with open(os.path.join(stack.PROFILES["solo-commentary"].directory, "overlay", "drivers.css"),
+                  encoding="utf-8") as fh:
+            assert "#drivers-header" not in fh.read(), "the committed profile stays as it is"
+
+
 def t_a_scenario_hud_css_restyles_the_copied_profile_and_survives_the_widget_placement():
     go = [{"role": "rec", "do": "go"}]
     _refused(go, "relative path", event={"hud_css": "ctc-hud.css"})
@@ -288,7 +319,7 @@ def t_a_scenario_hud_css_restyles_the_copied_profile_and_survives_the_widget_pla
         home = os.path.join(tmp, "home")
         stack.make_home(home, name="solo-commentary")
         profile = os.path.join(home, "profiles", "solo-commentary")
-        stack.add_hud_css(profile, scn.event["hud_css"])
+        stack.add_overlay_css(profile, "hud", scn.event["hud_css"])
         stack.place_league_widgets(profile, os.path.join(stack.SRC, "obs", "hud.html"), [LIVE_SCORE])
         with open(os.path.join(profile, "overlay", "hud.css"), encoding="utf-8") as fh:
             css = fh.read()
