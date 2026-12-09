@@ -215,10 +215,12 @@ there is one page, the best lap of each team across the segments. A page names t
 its time and the gap to the page's P1. On the result page a car knocked out earlier keeps
 the time that placed it and shows no gap when that time beats P1's. A page longer than
 the frame splits as above, and the header shows the page title and `n/m`.
-Pressing the key again goes back to the live ranking and leaves the table on air;
-LIVE TIMING hides the table as always. The relay keeps the switch, so a reloaded panel
-or a second director sees the lit key. It ends when the relay leaves qualifying mode or
-a new event starts. Nothing shows the result by itself: you decide when qualifying has
+Pressing the key again goes back to the live ranking and leaves the table on air.
+LIVE TIMING off hides the table and ends the result too, so the next QUALI RESULT press
+puts the result on air again. Before the picked layout has a stored qualifying lap the
+key refuses with a toast and stays dark. The relay keeps the switch, so a reloaded panel
+or a second director sees the lit key. It ends when the relay leaves qualifying mode, a
+new event starts or the relay restarts. Nothing shows the result by itself: you decide when qualifying has
 ended. The [public live timing](Driver-Telemetry#public-live-timing) page offers the same
 pages while the key is on. Race Control and the commentators cannot press it; the press
 is logged with your name. There is no Companion button for it.
