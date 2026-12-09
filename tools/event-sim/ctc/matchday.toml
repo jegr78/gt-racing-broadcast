@@ -673,9 +673,10 @@ id = "timing_quali"
 at = "after:flying_laps"
 role = "viewer"
 do = "read"
-args = { cars = 12, league = true }
+# The public timing runs 30 s behind the live data, the league widgets with it.
+args = { cars = 12, league = true, timeout = 60 }
 expect = ["len(result('timing_quali').league) > 0"]
-timeout = "60s"
+timeout = "75s"
 caption = "The public live timing shows CTC's live score above the qualifying order"
 focus = ["viewer", "program"]
 
