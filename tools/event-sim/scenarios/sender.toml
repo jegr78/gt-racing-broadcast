@@ -760,22 +760,24 @@ at = "after:tower_shown"
 role = "viewer"
 do = "open"
 
+# The public timing runs 30 s behind, so the read waits up to 45 s.
 [[step]]
 id = "timing_rows"
 at = "after:timing_open"
 role = "viewer"
 do = "read"
-args = { cars = 6 }
+args = { cars = 6, timeout = 45 }
 expect = ["len(having(page('viewer').rows, 'Falcon Engineering')) == 1"]
 timeout = "90s"
 
+# The public timing runs 30 s behind, so the read waits up to 45 s.
 [[step]]
 id = "timing_shown"
 shot = "sender-timing"
 at = "after:timing_rows+3s"
 role = "viewer"
 do = "read"
-args = { cars = 6 }
+args = { cars = 6, timeout = 45 }
 expect = ["len(having(page('viewer').rows, 'Falcon Engineering')) == 1"]
 caption = "The league's public timing lists the driver too, a little delayed"
 focus = ["viewer", "page:tower"]

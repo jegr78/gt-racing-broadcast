@@ -364,12 +364,13 @@ args = { selector = "#drivers-header:has(#dd-phase[data-phase=\"gap\"]) ~ #drive
 shot = { name = "tower-nofuel-tyres-off-gap", element = "#drivers-tower" }
 
 # The public timing keeps its Tyre and Fuel columns.
+# The public timing runs 30 s behind, so the read waits up to 45 s.
 [[step]]
 id = "public_columns"
 at = "after:both_off"
 role = "viewer"
 do = "read"
-args = { cars = 14 }
+args = { cars = 14, timeout = 45 }
 shot = { name = "public-columns-public-live-timing-same-moment", role = "viewer" }
 
 [[step]]

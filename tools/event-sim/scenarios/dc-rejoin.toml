@@ -123,12 +123,13 @@ args = { entry = "Cedar Motorsport #33" }
 expect = ["row(race.entries, 'entry', 'Cedar Motorsport #33').status == 'no_data'"]
 timeout = "20s"
 
+# The public timing runs 30 s behind, so the read waits up to 45 s.
 [[step]]
 id = "viewer_open"
 at = "after:drop"
 role = "viewer"
 do = "read"
-args = { cars = 4 }
+args = { cars = 4, timeout = 45 }
 
 [[step]]
 id = "confirm_dc"
