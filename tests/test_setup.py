@@ -805,7 +805,8 @@ def t_endpoints_qualifying_data():
         assert d["available"] is True and d["mode"] == "race"
         assert d["rows"][0] == {"row": 1, "sheetRow": 2,
                                 "url": "https://www.youtube.com/watch?v=q",
-                                "name": "GT45", "stint": "Stint 2", "live": None}
+                                "name": "GT45", "stint": "Stint 2", "live": None,
+                                "class": "", "entrants": "", "error": None}
     finally:
         srv.shutdown()
 
@@ -1006,6 +1007,21 @@ def t_qualifying_set_targets_qualifying_tab_and_injects_qual_source():
         # The optimistic echo lands in the qualifying source, not the race schedule.
         assert qsrc.get() == ["https://www.youtube.com/watch?v=q"]
         assert ssrc.get() == []
+    finally:
+        m.post_webhook = orig
+
+
+def t_a_qualifying_row_added_below_the_last_joins_the_plan():
+    pushes = []
+    ctl, qsrc, ssrc, orig = _qctl(pushes)
+    try:
+        qsrc.rows = [("https://www.youtube.com/watch?v=q", "GT45", "Stint 2", 2)]
+        r = ctl.qualifying_set(3, url="", name="GT45", stint="Stint 2")
+        assert r.get("ok"), r
+        assert [l for _u, _n, _s, l in qsrc.get_rows()] == [2, 3], \
+            f"ADD ROW appends a qualifying row like the race editor's: {qsrc.get_rows()}"
+        ctl.drain_saves()
+        assert pushes[-1]["row"] == 3 and pushes[-1]["tab"] == "Qualifying", pushes[-1]
     finally:
         m.post_webhook = orig
 

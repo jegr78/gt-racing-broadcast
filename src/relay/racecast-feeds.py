@@ -207,6 +207,7 @@ import gt7_track_pick  # the event's picked GT7 layout (#1129)
 import telemetry_probe  # the driver telemetry probe ingest (#1110)
 import driver_invite    # event invite link and driver codes (#1111)
 import driver_requests  # registrations waiting for Race Control's approval
+import quali_plan       # the qualifying segment plan (#1512)
 import timing_link      # the event's public live timing link (#1128)
 import timing_feed      # its shared body and upload budget
 import timing_host      # optional external fan-out of the public timing (#1161)
@@ -2339,6 +2340,8 @@ SCHEDULE_URL_HEADERS = ("url",)
 SCHEDULE_STREAMER_HEADERS = ("streamer", "name")  # "name" = the POV tab's column
 SCHEDULE_STINT_HEADERS = ("stint",)
 SCHEDULE_LAPS_HEADERS = ("laps",)   # optional: a stint lobby's lap count (#1112)
+QUALI_CLASS_HEADERS = ("class",)         # Qualifying tab: the segment's class (#1512)
+QUALI_ENTRANTS_HEADERS = ("entrants",)   # Qualifying tab: a group or an advance rule
 # Crew tab headers (matched case-insensitively). The Crew tab carries
 # Name | Director | Producer boolean columns; commentator capability is NOT
 # listed here -- it is implied by presence in the live Schedule roster
@@ -2371,6 +2374,7 @@ TEAM_TEXT_COLOR_HEADERS = ("text color", "text colour", "fg color", "fg colour")
 CUP_TEAM_HEADERS = ("cup team",)   # team-vs-team leagues: the driver's team (#1115)
 CLASS_HEADERS = ("class",)         # multiclass events: the car's class
 CLASS_COLOR_HEADERS = ("class color", "class colour")
+QUALI_GROUP_HEADERS = ("quali group", "qualifying group")   # the team's qualifying group (#1512)
 
 # A plausible CSS colour token: #rgb/#rgba/#rrggbb/#rrggbbaa, an
 # rgb()/rgba()/hsl()/hsla() function, or a bare keyword. Anything else -> "". This
@@ -2486,6 +2490,7 @@ def parse_config_roster(text):
     ui = next((header.index(h) for h in CUP_TEAM_HEADERS if h in header), None)
     ki = next((header.index(h) for h in CLASS_HEADERS if h in header), None)
     kci = next((header.index(h) for h in CLASS_COLOR_HEADERS if h in header), None)
+    qi = next((header.index(h) for h in QUALI_GROUP_HEADERS if h in header), None)
     out = {}
     for row in rows[1:]:
         if len(row) <= ti:
@@ -2511,6 +2516,8 @@ def parse_config_roster(text):
             out[label]["carClass"] = row[ki].strip()[:24] if len(row) > ki else ""
             out[label]["classColor"] = sanitize_css_color(
                 row[kci] if kci is not None and len(row) > kci else "")
+        if qi is not None:
+            out[label]["qualiGroup"] = " ".join(row[qi].split())[:24] if len(row) > qi else ""
     return out
 
 
@@ -2601,6 +2608,18 @@ def parse_signal_hold_text(text):
     """Configuration tab CSV -> the Signal Hold notice text, or None."""
     presets = _parse_preset_column(text, SIGNAL_HOLD_HEADERS)
     return presets[0] if presets else None
+
+
+# Configuration column: may a team change its driver between qualifying segments (#1512)?
+QUALI_DRIVER_CHANGE_HEADERS = ("quali driver change",)
+QUALI_DRIVER_CHANGE_OFF = frozenset({"no", "off", "false", "0"})
+
+
+def parse_quali_driver_change(text):
+    """Configuration tab CSV -> False when its first Quali Driver Change cell says
+    no/off/false/0, else True."""
+    presets = _parse_preset_column(text, QUALI_DRIVER_CHANGE_HEADERS)
+    return not (presets and presets[0].lower() in QUALI_DRIVER_CHANGE_OFF)
 
 
 def apply_signal_hold_notice(data, notice):
@@ -8106,6 +8125,7 @@ class ScheduleSource:
         self.laps = {}
         self.class_laps = {}
         self.class_headers = []
+        self._segment_plan = {}
         self.last_ok = None
         self.last_error = None
         # Pending panel saves (spec 2026-10-06): applied after every refresh so a
@@ -8207,6 +8227,29 @@ class ScheduleSource:
         return out
 
     @staticmethod
+    def _parse_segment_plan(text):
+        """{line: {"class", "entrants"}} from the optional `Class`/`Entrants` header
+        columns of the Qualifying tab (#1512); rows with both empty are left out."""
+        rows = list(csv.reader(io.StringIO(text)))
+        header = [(h or "").strip().lower() for h in rows[0]] if rows else []
+        if not any(h in header for h in SCHEDULE_URL_HEADERS):
+            return {}
+        ci = next((header.index(h) for h in QUALI_CLASS_HEADERS if h in header), None)
+        ei = next((header.index(h) for h in QUALI_ENTRANTS_HEADERS if h in header), None)
+        out = {}
+        for line, r in enumerate(rows[1:], 2):
+            cls = " ".join(r[ci].split()) if ci is not None and len(r) > ci else ""
+            ent = " ".join(r[ei].split()) if ei is not None and len(r) > ei else ""
+            if cls or ent:
+                out[line] = {"class": cls, "entrants": ent}
+        return out
+
+    def segment_plan(self):
+        """The Qualifying tab's {line: {"class", "entrants"}} cells, {} without them."""
+        with self.lock:
+            return {line: dict(cells) for line, cells in self._segment_plan.items()}
+
+    @staticmethod
     def _parse_class_headers(text):
         """The class names of the `Laps <Class>` header columns, in sheet order."""
         rows = list(csv.reader(io.StringIO(text)))
@@ -8272,6 +8315,7 @@ class ScheduleSource:
             self._fetched_laps = self._parse_laps(text)
             self._fetched_class_laps = self._parse_class_laps(text)
             self._fetched_class_headers = self._parse_class_headers(text)
+            self._fetched_segment_plan = self._parse_segment_plan(text)
             if not rows:
                 self.last_error = ("Sheet reachable, but no channel IDs found "
                                    "(correct tab name? a column with UC… IDs / watch URLs? sharing?)")
@@ -8289,6 +8333,7 @@ class ScheduleSource:
                 self.laps = getattr(self, "_fetched_laps", {})
                 self.class_laps = {line: dict(cl) for line, cl in getattr(self, "_fetched_class_laps", {}).items()}
                 self.class_headers = list(getattr(self, "_fetched_class_headers", []))
+                self._segment_plan = getattr(self, "_fetched_segment_plan", {})
                 self.items = [u for u, _n, _s, _l in rows]
                 self.last_ok = time.time()
                 self.last_error = None
@@ -8705,6 +8750,7 @@ class HudSource:
         self._cue_presets = []
         self._rc_note_presets = []
         self._signal_hold_text = None    # Configuration "Signal Hold" (spec 2026-10-17)
+        self._quali_driver_change = True
         self._roster = {}
         self._roster_full = {}   # stripped team name -> verbatim Configuration label
         self._quali = {}
@@ -8779,6 +8825,7 @@ class HudSource:
             cue_presets = parse_cue_presets(config_text)
             rc_note_presets = parse_rc_note_presets(config_text)
             signal_hold_text = parse_signal_hold_text(config_text)
+            quali_driver_change = parse_quali_driver_change(config_text)
             data = build_hud_data(overlay, roster, quali)
         except Exception as e:
             self.last_error = f"{type(e).__name__}: {e}"
@@ -8791,6 +8838,7 @@ class HudSource:
             self._cue_presets = cue_presets
             self._rc_note_presets = rc_note_presets
             self._signal_hold_text = signal_hold_text
+            self._quali_driver_change = quali_driver_change
             self._roster = roster
             self._roster_full = roster_full
             # a sheet poll that already shows the pushed value = confirmation
@@ -8859,6 +8907,11 @@ class HudSource:
     def signal_hold_text(self):
         with self.lock:
             return self._signal_hold_text
+
+    def quali_driver_change(self):
+        """False when the league keeps one driver per team through qualifying."""
+        with self.lock:
+            return self._quali_driver_change
 
     def roster_names(self):
         """Team names from the Configuration roster, in sheet order (panel vocab)."""
@@ -13305,6 +13358,18 @@ def segment_labels(source):
     return out
 
 
+def quali_segments(source):
+    """The qualifying segment plan of a Qualifying ScheduleSource (quali_plan.build)."""
+    if not source:
+        return []
+    plan = source.segment_plan() if hasattr(source, "segment_plan") else {}
+    return quali_plan.build(source.get_rows(), plan)
+
+
+def _driver_key(name):
+    return " ".join(str(name or "").split()).casefold()
+
+
 def make_handler(relay, panel_path=None, hud_source=None, hud_path=None, assets_dir=None,
                  timer_store=None, setup_ctl=None, overlay_dir=None,
                  chat_store=None, cue_store=None, preview_path=None, graphics_dir=None,
@@ -13325,7 +13390,7 @@ def make_handler(relay, panel_path=None, hud_source=None, hud_path=None, assets_
                  intermission_runtime_path=None, audience_runtime=None, youtube_service=None, twitch_service=None, radio_service=None, radio_native=None,
                  event_documents_source=None, browser_hosts=(), track_pick=None,
                  telemetry_probe_obj=None, driver_hub=None, driver_invite_path=None,
-                 drive_page_path=None, sender_script_path=None, driver_segments=None, driver_mode_segments=None,
+                 drive_page_path=None, sender_script_path=None, driver_segments=None, driver_mode_segments=None, quali_advanced=None,
                  driver_desk_path=None, race_snapshot_page_path=None,
                  driver_race_svc=None, timing_link_path=None, timing_page_path=None,
                  timing_publisher=None, funnel_host=None, league_exporter=None,
@@ -15816,10 +15881,17 @@ def make_handler(relay, panel_path=None, hud_source=None, hud_path=None, assets_
                                            "rows": []})
                     qrows = qs.get_rows()
                     live = {f.idx: k for k, f in relay.feeds.items()} if relay.mode == "qualifying" else {}
+                    cells = qs.segment_plan() if hasattr(qs, "segment_plan") else {}
+                    segments = quali_segments(qs)
+                    errors = ({s["line"]: s["error"] for s in segments}
+                              if quali_plan.has_plan(segments) else {})
                     return self._send({"available": True, "mode": relay.mode,
                                        "rows": [{"row": i + 1, "sheetRow": line,
                                                  "url": u, "name": n, "stint": st,
                                                  "live": live.get(i),
+                                                 "class": (cells.get(line) or {}).get("class", ""),
+                                                 "entrants": (cells.get(line) or {}).get("entrants", ""),
+                                                 "error": errors.get(line),
                                                  **sync_fields(qs, line)}
                                                 for i, (u, n, st, line) in enumerate(qrows)],
                                        "sync_rows": sync_rows(qs),
@@ -16088,6 +16160,37 @@ def make_handler(relay, panel_path=None, hud_source=None, hud_path=None, assets_
                 self.wfile.write(body)
             return len(body)
 
+        def _quali_signup(self):
+            """(segments, roster) while a qualifying plan governs sign-up, else None."""
+            if relay.mode != "qualifying" or relay.solo or hud_source is None:
+                return None
+            segments = quali_segments(relay.qual_source)
+            if not quali_plan.has_plan(segments):
+                return None
+            return segments, hud_source.roster_details()
+
+        def _quali_refusal(self, entry, segment, name):
+            """(status, error) when the qualifying plan refuses this sign-up, else None."""
+            plan = self._quali_signup()
+            if plan is None or segment is None:
+                return None
+            segments, roster = plan
+            if segment not in quali_plan.segments_for(entry, segments, roster, quali_advanced):
+                return 400, f"your team does not drive {segment}"
+            change = getattr(hud_source, "quali_driver_change", None)
+            if change is None or change():
+                return None
+            labels = [s["label"] for s in segments]
+            earlier = labels[:labels.index(segment)]
+            held = sorted((r for r in _requests.all()
+                           if r["entry"] == entry and r["status"] in ("pending", "approved")
+                           and r.get("segment") in earlier and _driver_key(r["name"]) != _driver_key(name)),
+                          key=lambda r: earlier.index(r["segment"]))
+            if held:
+                return 409, (f"your league keeps one driver per team through qualifying: "
+                             f"{held[0]['name']} drove {held[0]['segment']}")
+            return None
+
         def _drive(self, rest, method):
             hub, invite = driver_hub, self._drive_invite()
             if hub is None or not driver_invite_path:
@@ -16147,12 +16250,17 @@ def make_handler(relay, panel_path=None, hud_source=None, hud_path=None, assets_
             if rest == ["data"] and method == "GET":
                 multi = not relay.solo
                 listed = driver_mode_segments or driver_segments
-                return self._send({
-                    "v": driver_ingest.CONTRACT, "multi_lobby": multi,
-                    "roster": hud_source is not None,
-                    "entries": hud_source.roster_names() if hud_source else [],
-                    "segments": (listed() if listed else []) if multi else [],
-                    "rate_hz": hub.rate_hz, "mode": relay.mode}, no_store=True)
+                out = {"v": driver_ingest.CONTRACT, "multi_lobby": multi,
+                       "roster": hud_source is not None,
+                       "entries": hud_source.roster_names() if hud_source else [],
+                       "segments": (listed() if listed else []) if multi else [],
+                       "rate_hz": hub.rate_hz, "mode": relay.mode}
+                plan = self._quali_signup()
+                if plan is not None:
+                    segments, roster = plan
+                    out["entry_segments"] = {e: quali_plan.segments_for(e, segments, roster, quali_advanced)
+                                             for e in out["entries"]}
+                return self._send(out, no_store=True)
             if rest == ["status"] and method == "GET":
                 return self._drive_status(invite, hub)
             if rest == ["sender.py"] and method == "GET":
@@ -16184,6 +16292,9 @@ def make_handler(relay, panel_path=None, hud_source=None, hud_path=None, assets_
                     segment = None   # the page offered no label: register by entry only
                 elif segment not in offered:
                     return self._send({"error": "pick your stint or segment from the list"}, 400)
+                refused = self._quali_refusal(body["entry"], segment, body.get("name"))
+                if refused:
+                    return self._send({"error": refused[1]}, refused[0])
                 if hub.entry_full(body["entry"]):
                     return self._send({"error": "this entry already has its live senders: "
                                        "ask the producer or try again once one stops"}, 409)

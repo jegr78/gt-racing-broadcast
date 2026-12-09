@@ -384,6 +384,149 @@ def t_a_registration_names_a_segment_the_page_offered():
         srv.shutdown()
 
 
+QROSTER = {"Team A #1": {"carClass": "GT3", "qualiGroup": "A"},
+           "Team B #2": {"carClass": "GT3", "qualiGroup": "B"},
+           "Team C #3": {"carClass": "Hyper", "qualiGroup": "A"}}
+
+
+class _PlanHud:
+    def __init__(self, change=True):
+        self.change = change
+
+    def roster_names(self):
+        return list(QROSTER)
+
+    def roster_details(self):
+        return {k: dict(v) for k, v in QROSTER.items()}
+
+    def quali_driver_change(self):
+        return self.change
+
+
+def _quali_serve(plan, labels, mode="qualifying", change=True, advanced=None):
+    """A multi-lobby relay whose Qualifying tab has `labels` rows with `plan` cells."""
+    qs = g.m.ScheduleSource("", os.path.join(tempfile.mkdtemp(), "q.txt"), None)
+    qs.rows = [("", "", label, line) for line, label in enumerate(labels, 2)]
+    qs._segment_plan = plan
+    extra = {"quali_advanced": advanced} if advanced else {}
+    srv, port, path, hub = _serve(solo=False, hud_source=_PlanHud(change),
+                                  driver_mode_segments=lambda: g.m.segment_labels(srv.relay.source), **extra)
+    srv.relay.qual_source = qs
+    srv.relay.mode = mode
+    return srv, port, path, hub
+
+
+GROUPS = {2: {"class": "", "entrants": "A"}, 3: {"class": "", "entrants": "B"},
+          4: {"class": "", "entrants": "top 2 of Q1 A, Q1 B"}}
+
+
+def t_the_invite_offers_each_entry_its_own_qualifying_segments():
+    srv, port, path, _hub = _quali_serve(GROUPS, ["Q1 A", "Q1 B", "SP"])
+    try:
+        invite = driver_invite.create(path)["id"]
+        data = json.loads(_req(port, f"/console/drive/data?i={invite}")[1])
+        assert data["segments"] == ["Q1 A", "Q1 B", "SP"], data
+        assert data["entry_segments"] == {"Team A #1": ["Q1 A"], "Team B #2": ["Q1 B"], "Team C #3": ["Q1 A"]}, \
+            f"each team sees its group, and SP only once it advanced: {data}"
+    finally:
+        srv.shutdown()
+
+
+def t_the_invite_offers_per_class_segments_and_the_confirmed_advance():
+    plan = {2: {"class": "GT3", "entrants": ""}, 3: {"class": "Hyper", "entrants": ""},
+            4: {"class": "GT3", "entrants": "top 1 of Q1 GT3"}}
+    srv, port, path, _hub = _quali_serve(plan, ["Q1 GT3", "Q1 Hyper", "SP GT3"],
+                                         advanced={"SP GT3": ["Team B #2"]}.get)
+    try:
+        invite = driver_invite.create(path)["id"]
+        data = json.loads(_req(port, f"/console/drive/data?i={invite}")[1])
+        assert data["entry_segments"] == {"Team A #1": ["Q1 GT3"], "Team B #2": ["Q1 GT3", "SP GT3"],
+                                          "Team C #3": ["Q1 Hyper"]}, data
+        code, text, _h = _register(port, invite, entry="Team B #2", name="Max", segment="SP GT3")
+        assert code == 200, f"an advanced team signs up for the next segment: {code} {text}"
+    finally:
+        srv.shutdown()
+
+
+def t_a_team_cannot_sign_up_for_a_segment_it_does_not_drive():
+    srv, port, path, _hub = _quali_serve(GROUPS, ["Q1 A", "Q1 B", "SP"])
+    try:
+        invite = driver_invite.create(path)["id"]
+        code, text, _h = _register(port, invite, entry="Team A #1", name="Max", segment="Q1 B")
+        assert code == 400 and "your team does not drive Q1 B" in text, (code, text)
+        code, text, _h = _register(port, invite, entry="Team A #1", name="Max", segment="SP")
+        assert code == 400 and "does not drive SP" in text, f"SP waits for the advance: {code} {text}"
+        assert _register(port, invite, entry="Team A #1", name="Max", segment="Q1 A")[0] == 200
+    finally:
+        srv.shutdown()
+
+
+def t_a_league_without_driver_change_keeps_the_first_segments_driver():
+    srv, port, path, _hub = _quali_serve(GROUPS, ["Q1 A", "Q1 B", "SP"], change=False,
+                                         advanced=lambda _l: ["Team A #1", "Team B #2"])
+    try:
+        invite = driver_invite.create(path)["id"]
+        assert _register(port, invite, entry="Team A #1", name="Max  Power", segment="Q1 A")[0] == 200
+        code, text, _h = _register(port, invite, entry="Team A #1", name="Ann", segment="SP")
+        assert code == 409 and "one driver per team through qualifying: Max  Power drove Q1 A" in text, (code, text)
+        code, text, _h = _register(port, invite, entry="Team A #1", name="max power", segment="SP")
+        assert code == 200, f"the same driver, spelled loosely, goes on: {code} {text}"
+        assert _register(port, invite, entry="Team B #2", name="Ann", segment="SP")[0] == 200, \
+            "a team without an earlier registration picks its driver freely"
+    finally:
+        srv.shutdown()
+
+
+def t_a_rejected_earlier_registration_binds_nobody():
+    srv, port, path, _hub = _quali_serve(GROUPS, ["Q1 A", "Q1 B", "SP"], change=False,
+                                         advanced=lambda _l: ["Team A #1"])
+    try:
+        invite = driver_invite.create(path)["id"]
+        issued = json.loads(_register(port, invite, entry="Team A #1", name="Max", segment="Q1 A")[1])["code"]
+        st, text, _h = _req(port, "/drivers/requests/reject", json.dumps({"conn": _conn_of(path, issued)}).encode(),
+                            {"Content-Type": "application/json"})
+        assert st == 200, (st, text)
+        assert _register(port, invite, entry="Team A #1", name="Ann", segment="SP")[0] == 200
+    finally:
+        srv.shutdown()
+
+
+def t_a_league_with_driver_change_takes_any_driver_later():
+    srv, port, path, _hub = _quali_serve(GROUPS, ["Q1 A", "Q1 B", "SP"], advanced=lambda _l: ["Team A #1"])
+    try:
+        invite = driver_invite.create(path)["id"]
+        assert _register(port, invite, entry="Team A #1", name="Max", segment="Q1 A")[0] == 200
+        assert _register(port, invite, entry="Team A #1", name="Ann", segment="SP")[0] == 200
+    finally:
+        srv.shutdown()
+
+
+def t_race_mode_and_a_plain_qualifying_tab_sign_up_as_before():
+    for plan, mode in ((GROUPS, "race"), ({}, "qualifying")):
+        srv, port, path, _hub = _quali_serve(plan, ["Q1 A", "Q1 B", "SP"], mode=mode, change=False)
+        try:
+            invite = driver_invite.create(path)["id"]
+            data = json.loads(_req(port, f"/console/drive/data?i={invite}")[1])
+            assert "entry_segments" not in data, (mode, data)
+            if mode == "qualifying":
+                assert _register(port, invite, entry="Team A #1", name="Max", segment="Q1 B")[0] == 200
+                assert _register(port, invite, entry="Team A #1", name="Ann", segment="SP")[0] == 200, \
+                    "without a plan the driver rule never applies"
+        finally:
+            srv.shutdown()
+
+
+def t_the_qualifying_editor_data_carries_class_entrants_and_the_plan_error():
+    plan = {2: {"class": "GT3", "entrants": "A"}, 3: {"class": "", "entrants": "top 3 of SP"}}
+    srv, port, _path, _hub = _quali_serve(plan, ["Q1", "Q2", "SP"])
+    try:
+        rows = json.loads(_req(port, "/qualifying/data")[1])["rows"]
+        got = [(r["stint"], r["class"], r["entrants"], bool(r["error"])) for r in rows]
+        assert got == [("Q1", "GT3", "A", False), ("Q2", "", "top 3 of SP", True), ("SP", "", "", False)], rows
+    finally:
+        srv.shutdown()
+
+
 def t_the_invite_lists_each_label_of_the_mode_source_once_in_sheet_order():
     class Source:
         def get_rows(self):
@@ -1308,6 +1451,36 @@ def t_schedule_laps_columns_per_class_are_parsed():
     src.rows = g.m.ScheduleSource._parse_rows(text)
     src.class_laps = g.m.ScheduleSource._parse_class_laps(text)
     assert [src.class_laps_at(i) for i in (0, 1, 2, 3)] == [{"GT3": 54}, {}, {"GT3": 12}, {}]
+
+
+def t_the_qualifying_tab_reads_class_and_entrants_per_row():
+    text = ("URL,Stint,Class,Entrants\n"
+            "UCaaaaaaaaaaaaaaaaaaaaaa,Q1 A,,A\n"
+            ",Q1 B, , b \n"
+            ",SP,GT3,top 7 of Q1 A, Q1 B\n")
+    assert g.m.ScheduleSource._parse_segment_plan(text) == {
+        2: {"class": "", "entrants": "A"}, 3: {"class": "", "entrants": "b"},
+        4: {"class": "GT3", "entrants": "top 7 of Q1 A"}}, \
+        "an unquoted comma splits the cell, the Sheet's CSV export quotes it"
+    quoted = 'URL,Stint,Entrants\n,SP,"top 7 of Q1 A, Q1 B"\n'
+    assert g.m.ScheduleSource._parse_segment_plan(quoted) == {2: {"class": "", "entrants": "top 7 of Q1 A, Q1 B"}}
+    assert g.m.ScheduleSource._parse_segment_plan("URL,Stint\n,Q1\n") == {}, "no columns, no plan"
+    assert g.m.ScheduleSource._parse_segment_plan("UCaaaaaaaaaaaaaaaaaaaaaa,Bob\n") == {}, "positional layout has none"
+    src = g.m.ScheduleSource("", os.path.join(tempfile.mkdtemp(), "c.txt"), None)
+    src.csv_url = "http://sheet"
+    real = g.m.urlopen
+
+    class _Resp:
+        def __init__(self, body): self.body = body
+        def read(self): return self.body
+        def __enter__(self): return self
+        def __exit__(self, *a): return False
+    g.m.urlopen = lambda req, timeout=15: _Resp(quoted.encode())
+    try:
+        assert src.refresh() is True
+    finally:
+        g.m.urlopen = real
+    assert src.segment_plan() == {2: {"class": "", "entrants": "top 7 of Q1 A, Q1 B"}}, src.segment_plan()
 
 
 def t_the_stint_watch_hands_every_rows_class_counts_whatever_row_is_on_air():
