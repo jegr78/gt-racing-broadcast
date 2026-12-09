@@ -127,7 +127,7 @@ def _plan(raw):
         else:
             return None
         seen.add(quali_ranking.label_key(seg["label"]))
-    advanced = _advanced(raw["advanced"], tops)
+    advanced = _advanced(raw.get("advanced"), tops)
     if advanced is None:
         return None
     return {"segments": raw["segments"], "advanced": advanced}

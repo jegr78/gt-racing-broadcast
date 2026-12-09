@@ -249,6 +249,7 @@ def t_a_damaged_plan_or_set_time_is_no_result():
     def segs(*items, advanced=None):
         return plans({"segments": list(items), "advanced": advanced or {}})
     for bad in (plans(None), plans({"segments": []}), plans({"segments": [seg], "advanced": None}),
+                plans({"segments": [seg]}),
                 {"plans": {"absent": {"segments": [seg], "advanced": {}}}}, {"plans": []},
                 segs(dict(seg, label="")), segs(dict(seg, label="x" * (qr.MAX_ENTRY + 1))), segs(seg, seg),
                 segs(dict(seg, **{"class": 3})), segs(dict(seg, error="no")), segs(dict(seg, entrants="A")),
