@@ -745,18 +745,18 @@ console.log(JSON.stringify([first, loads]));""")
         assert json.loads(out) == [1, 2], f"the graphic reloads only when the result's time changes: {out}"
 
 
-def t_a_submitted_link_opens_only_as_a_stream_url():
+def t_a_submitted_link_opens_only_as_an_http_url():
     html = _html()
     row = _func_src(html, "subRow")
-    assert 'if (previewUrlOk(e.proposed_url)) window.open(e.proposed_url, "_blank", "noopener");' in row and \
-        'tr.querySelector(".prev").disabled = !previewUrlOk(e.proposed_url);' in row, \
-        f"PREVIEW opens a commentator's link only when it is an https stream URL: {row}"
-    out = _run_js(_func_src(html, "previewUrlOk") + "\n}\nconsole.log(JSON.stringify(" + json.dumps(
-        ["https://www.youtube.com/watch?v=abc", "javascript:alert(1)", "UCabcdefghijklmnopqrstuv",
-         "data:text/html,x", "https://evil.example/"]) + ".map(previewUrlOk)));")
+    assert 'if (httpLink(e.proposed_url)) window.open(e.proposed_url, "_blank", "noopener");' in row and \
+        'tr.querySelector(".prev").disabled = !httpLink(e.proposed_url);' in row, \
+        f"PREVIEW opens a commentator's link only as an http(s) URL: {row}"
+    out = _run_js(_func_src(html, "httpLink") + "\n}\nconsole.log(JSON.stringify(" + json.dumps(
+        ["https://www.youtube.com/watch?v=abc", "http://youtube.com/watch?v=abc", "javascript:alert(1)",
+         "UCabcdefghijklmnopqrstuv", "data:text/html,x", "/relative"]) + ".map(httpLink)));")
     if out is not None:
-        assert json.loads(out) == [True, False, False, False, False], out
-
+        assert json.loads(out) == [True, True, False, False, False, False], \
+            f"http and https open, a script, data, bare channel id or relative link does not: {out}"
 
 def t_track_pill_treats_an_empty_candidate_list_as_no_track():
     html = _html()
