@@ -1,0 +1,186 @@
+#!/usr/bin/env python3
+"""Feed offset estimate from the HLS playlist time (#1456).
+Run: python3 tests/test_feed_offset.py"""
+import datetime, importlib.util, json, logging, os, shutil, subprocess, tempfile
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(HERE)
+spec = importlib.util.spec_from_file_location(
+    "irofeeds_offset", os.path.join(ROOT, "src", "relay", "racecast-feeds.py"))
+m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
+logging.disable(logging.CRITICAL)
+
+T0 = datetime.datetime(2026, 12, 9, 6, 0, 0, tzinfo=datetime.timezone.utc).timestamp()
+
+# YouTube: one date-time at the window start, the edge is it plus every #EXTINF after it.
+YOUTUBE = ("#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:5\n#EXT-X-MEDIA-SEQUENCE:100\n"
+           "#EXT-X-PROGRAM-DATE-TIME:2026-12-09T06:00:00.000+00:00\n"
+           "#EXTINF:5.005,\nhttps://h/sq/100/seg.ts\n#EXTINF:5.005,\nhttps://h/sq/101/seg.ts\n"
+           "#EXTINF:4.99,\nhttps://h/sq/102/seg.ts\n")
+# Twitch: a date-time on every segment, plus prefetch hints that are not segments yet.
+TWITCH = ("#EXTM3U\n#EXT-X-TARGETDURATION:6\n"
+          "#EXT-X-PROGRAM-DATE-TIME:2026-12-09T05:59:56.000Z\n#EXTINF:2.000,live\nhttps://t/a.ts\n"
+          "#EXT-X-PROGRAM-DATE-TIME:2026-12-09T05:59:58.000Z\n#EXTINF:2.000,live\nhttps://t/b.ts\n"
+          "#EXT-X-TWITCH-PREFETCH:https://t/c.ts\n")
+NO_TIME = "#EXTM3U\n#EXT-X-TARGETDURATION:5\n#EXTINF:5.0,\nseg.ts\n"
+
+
+def t_the_youtube_edge_is_the_date_time_plus_every_segment_after_it():
+    assert m.playlist_edge_time(YOUTUBE) == T0 + 15.0, m.playlist_edge_time(YOUTUBE)
+
+
+def t_the_twitch_edge_is_the_last_date_time_plus_its_segment():
+    assert m.playlist_edge_time(TWITCH) == T0, "prefetch hints are no segment yet"
+
+
+def t_a_playlist_without_a_date_time_has_no_edge():
+    assert m.playlist_edge_time(NO_TIME) is None
+    assert m.playlist_edge_time("") is None
+    bad = YOUTUBE.replace("2026-12-09T06:00:00.000+00:00", "yesterday")
+    assert m.playlist_edge_time(bad) is None, "an unreadable date-time gives no edge, not a wrong one"
+
+
+def t_the_offset_is_the_mean_platform_lag_plus_the_relay_lag():
+    assert m.feed_offset_s([2.4, 5.0, 2.6, 5.2], 3.0) == 6.8, \
+        "the playlist refreshes per segment, so its lag is a sawtooth and the mean is the lag"
+    assert m.feed_offset_s([], 3.0) is None, "no playlist read yet: no estimate"
+
+
+def t_the_relay_lag_is_the_obs_backlog_else_the_prebuffer_else_the_streamlink_hold():
+    assert m.feed_relay_lag_s(4.2, fanout=True, prebuffer_s=3.0, hold_s=10.0) == 4.2, \
+        "OBS's backlog already holds the prebuffer and streamlink's live-edge hold"
+    assert m.feed_relay_lag_s(None, fanout=True, prebuffer_s=3.0, hold_s=10.0) == 3.0, \
+        "no consumer attached yet: OBS joins prebuffer seconds behind the live edge"
+    assert m.feed_relay_lag_s(None, fanout=False, prebuffer_s=3.0, hold_s=10.0) == 10.0, \
+        "direct serve: OBS plays from streamlink's live-edge hold"
+
+
+def _feed():
+    return m.Feed("A", 53001, 0, lambda: ["https://youtu.be/x"], tempfile.mkdtemp())
+
+
+def t_the_feed_keeps_a_window_of_playlist_lags_while_it_serves():
+    f = _feed()
+    f.offset_source = lambda: YOUTUBE
+    for k in range(m.FEED_OFFSET_SAMPLES + 2):
+        f.poll_offset(T0 + 15.0 + k)
+    assert list(f.offset_lags) == [float(k) for k in range(2, m.FEED_OFFSET_SAMPLES + 2)], \
+        f"the newest {m.FEED_OFFSET_SAMPLES} lags: {list(f.offset_lags)}"
+    f.offset_source = None
+    f.poll_offset(T0 + 30.0)
+    assert list(f.offset_lags) == [], "the serve ended: the next one starts a fresh window"
+
+
+def t_a_failed_or_dateless_read_adds_no_lag():
+    f = _feed()
+    def boom():
+        raise OSError("403")
+    f.offset_source = boom
+    f.poll_offset(T0 + 20.0)
+    f.offset_source = lambda: NO_TIME
+    f.poll_offset(T0 + 20.0)
+    assert list(f.offset_lags) == [], list(f.offset_lags)
+
+
+def t_a_truncated_playlist_adds_no_lag():
+    f = _feed()
+    f.offset_source = lambda: None
+    f.poll_offset(T0 + 20.0)
+    assert list(f.offset_lags) == [], "a body cut at the read cap would put the edge too early"
+
+
+def t_the_youtube_source_follows_the_master_to_its_media_playlist():
+    master = "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1\nv/index.m3u8\n"
+    seen = []
+    def get(url):
+        seen.append(url)
+        return master if url.endswith("master.m3u8") else YOUTUBE
+    src = m.offset_playlist_source("https://h/a/master.m3u8", get)
+    assert src() == YOUTUBE and src() == YOUTUBE
+    assert seen == ["https://h/a/master.m3u8", "https://h/a/v/index.m3u8", "https://h/a/v/index.m3u8"], \
+        f"the master is read once, then only the media playlist: {seen}"
+
+
+def t_a_body_at_the_read_cap_counts_as_truncated():
+    assert m.complete_playlist(b"x" * m.OFFSET_PLAYLIST_CAP, m.OFFSET_PLAYLIST_CAP) is None
+    assert m.complete_playlist(b"#EXTM3U\n", m.OFFSET_PLAYLIST_CAP) == "#EXTM3U\n"
+
+
+def t_the_twitch_playlist_url_comes_from_streamlink_with_the_viewer_token():
+    cmd = m.twitch_stream_url_cmd("https://www.twitch.tv/x", "tok", "full")
+    assert cmd[1] == "--stream-url" and cmd[-3:] == ["--", "https://www.twitch.tv/x", m.quality_twitch_selector("full")], cmd
+    assert "Authorization=OAuth tok" in cmd, cmd
+    assert "Authorization=OAuth" not in " ".join(m.twitch_stream_url_cmd("https://www.twitch.tv/x", None, "full"))
+
+
+def t_the_twitch_source_resolves_again_after_a_failed_read():
+    runs, gets = [], []
+    def run(cmd):
+        runs.append(cmd)
+        return "[cli][info] Found matching plugin twitch\nhttps://usher/p%d.m3u8\n" % len(runs)
+    def get(url):
+        gets.append(url)
+        if url.endswith("p1.m3u8") and len(gets) == 2:
+            raise OSError("403 token expired")
+        return TWITCH
+    src = m.twitch_offset_source("https://www.twitch.tv/x", None, "full", resolve=run, get=get)
+    assert src() == TWITCH
+    try:
+        src()
+        raise AssertionError("a failed read reaches poll_offset, which skips the sample")
+    except OSError:
+        pass
+    assert src() == TWITCH
+    assert gets == ["https://usher/p1.m3u8", "https://usher/p1.m3u8", "https://usher/p2.m3u8"], gets
+    assert len(runs) == 2, "the expired playlist URL is resolved once more"
+
+
+def t_a_twitch_resolve_without_a_url_gives_no_playlist():
+    src = m.twitch_offset_source("https://www.twitch.tv/x", None, "full",
+                                 resolve=lambda cmd: "error: No playable streams found\n",
+                                 get=lambda url: TWITCH)
+    assert src() is None
+
+
+def t_the_status_reports_the_feed_offset_of_a_serving_feed():
+    f = _feed()
+    f.phase = "serving"
+    f.offset_lags.extend([3.0, 5.0])
+    assert m.feed_offset_status(f, backlog_s=4.0, prebuffer_s=3.0) == {"feed_offset_s": 8.0}
+    f.phase = "connecting"
+    assert m.feed_offset_status(f, backlog_s=4.0, prebuffer_s=3.0) == {"feed_offset_s": None}, \
+        "a feed that does not serve has no picture to be late"
+
+
+
+def _health_line(feed):
+    node = shutil.which("node")
+    if not node:
+        print("  (node not installed, JS check skipped)")
+        return None
+    with open(os.path.join(ROOT, "src", "director", "director-panel.html"), encoding="utf-8") as fh:
+        page = fh.read()
+    i = page.index("\nfunction healthLine(") + 1
+    j = page.index("\n}\n", i) + 3
+    js = ("const FEED_PLATFORM_TAG = {youtube: 'YT'}; const fmtDur = s => s + 's';"
+          "const qualityHeight = () => null; const escapeHtml = s => s;\n" + page[i:j]
+          + f"\nprocess.stdout.write(healthLine('Feed A', {json.dumps(feed)}));")
+    return subprocess.run([node, "-"], input=js, capture_output=True, text=True,
+                          encoding="utf-8", errors="replace", check=True, timeout=30).stdout
+
+
+def t_the_panel_shows_the_offset_of_a_serving_feed():
+    serving = {"state": "serving", "stint": 2, "state_age_s": 60, "platform": "youtube",
+               "feed_offset_s": 7.94}
+    line = _health_line(serving)
+    if line is None:
+        return
+    assert "feed offset ~7.9 s" in line, line
+    assert "feed offset" not in _health_line(dict(serving, feed_offset_s=None)), \
+        "no estimate yet: nothing to show"
+
+if __name__ == "__main__":
+    for name, fn in sorted(globals().items()):
+        if name.startswith("t_") and callable(fn):
+            fn(); print("ok", name)
+    print("ALL PASS")

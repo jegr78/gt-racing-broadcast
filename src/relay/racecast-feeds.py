@@ -4627,6 +4627,131 @@ def probe_manifest(hls_url, logger, get=None, cookies=None):
     return warning, target
 
 
+# --- Feed offset estimate (#1456): how far the program picture runs behind the lobby ---
+FEED_OFFSET_POLL_S = 5.0      # playlist read cadence per serving feed
+FEED_OFFSET_SAMPLES = 6       # lags averaged: the playlist refreshes per segment, a sawtooth
+OFFSET_PLAYLIST_CAP = 1 << 20
+
+
+def playlist_edge_time(text):
+    """Wall time (epoch s) at the end of the newest segment of an HLS media playlist: its
+    last #EXT-X-PROGRAM-DATE-TIME plus the #EXTINF durations from there on. None without
+    a readable date-time. Pure."""
+    edge, total = None, 0.0
+    for line in (text or "").splitlines():
+        line = line.strip()
+        if line.startswith("#EXT-X-PROGRAM-DATE-TIME:"):
+            try:
+                edge = datetime.datetime.fromisoformat(line.split(":", 1)[1]).timestamp()
+            except ValueError:
+                return None
+            total = 0.0
+        elif line.startswith("#EXTINF:") and edge is not None:
+            try:
+                total += float(line[len("#EXTINF:"):].split(",", 1)[0])
+            except ValueError:
+                return None
+    return None if edge is None else edge + total
+
+
+def feed_offset_s(lags, relay_s):
+    """The feed offset: the mean platform lag of the playlist reads plus the relay's own
+    lag, or None before the first read. Pure."""
+    if not lags:
+        return None
+    return round(sum(lags) / len(lags) + relay_s, 1)
+
+
+def feed_relay_lag_s(backlog_s, fanout, prebuffer_s, hold_s):
+    """Seconds the relay adds between a segment's arrival and OBS showing it. OBS's
+    measured backlog when it reads the fan-out (it holds the prebuffer and streamlink's
+    live-edge hold), the prebuffer before it joins, and streamlink's hold on a direct
+    serve. Pure."""
+    if backlog_s is not None:
+        return backlog_s
+    return prebuffer_s if fanout else hold_s
+
+
+def feed_offset_status(feed, backlog_s, prebuffer_s):
+    """The /status field for one feed: its offset while it serves, else None."""
+    if feed.phase != "serving":
+        return {"feed_offset_s": None}
+    target = feed.target_duration_s or 0.0
+    hold = live_edge_segments(serve_flags(feed.offset_platform or "youtube", feed.quality_tier)) * target
+    relay = feed_relay_lag_s(backlog_s, feed.ring is not None, prebuffer_s, hold)
+    return {"feed_offset_s": feed_offset_s(list(feed.offset_lags), relay)}
+
+
+def complete_playlist(raw, cap):
+    """The playlist text, or None when the read stopped at the cap: a cut YouTube window
+    would put the edge too early. Pure."""
+    if len(raw) >= cap:
+        return None
+    return raw.decode("utf-8", errors="replace")
+
+
+def _read_playlist(url, cookies=None):
+    """GET a media playlist like _get_manifest, read up to OFFSET_PLAYLIST_CAP."""
+    import http.cookiejar
+    import urllib.request
+    handlers = []
+    if cookies:
+        jar = http.cookiejar.MozillaCookieJar(cookies)
+        jar.load(ignore_discard=True, ignore_expires=True)
+        handlers.append(urllib.request.HTTPCookieProcessor(jar))
+    req = Request(url, headers={"User-Agent": STREAMLINK_YT_UA})
+    with urllib.request.build_opener(*handlers).open(req, timeout=10) as r:   # noqa: S310  https HLS only
+        return complete_playlist(r.read(OFFSET_PLAYLIST_CAP), OFFSET_PLAYLIST_CAP)
+
+
+def offset_playlist_source(url, get):
+    """A callable returning the current media playlist text behind `url`, following one
+    master hop on the first call and reading only the media playlist after that."""
+    media = []
+    def read():
+        if media:
+            return get(media[0])
+        body = get(url)
+        _target, variant = parse_target_duration(body, url)
+        if variant:
+            media.append(variant)
+            return get(variant)
+        media.append(url)
+        return body
+    return read
+
+
+def twitch_stream_url_cmd(url, twitch_token, tier):
+    """Argv printing the Twitch HLS playlist URL streamlink would play, for the offset
+    read. `--` guards the positional URL."""
+    cmd = [simulation.tool("streamlink"), "--stream-url"]
+    if twitch_token:
+        cmd += ["--twitch-api-header", f"Authorization=OAuth {twitch_token}"]
+    return cmd + ["--", url, quality_twitch_selector(tier)]
+
+
+def twitch_offset_source(url, twitch_token, tier, resolve=None, get=None):
+    """A callable returning the Twitch media playlist text. The playlist URL is resolved
+    through streamlink and again after a failed read, since its token expires."""
+    get = get or _read_playlist
+    resolve = resolve or (lambda cmd: subprocess.run(
+        cmd, capture_output=True, text=True, encoding="utf-8", errors="replace",
+        timeout=30, env=external_tool_env(), **_no_window_kwargs()).stdout)
+    resolved = []
+    def read():
+        if not resolved:
+            out = (resolve(twitch_stream_url_cmd(url, twitch_token, tier)) or "").strip().splitlines()
+            if not out or not out[-1].startswith("https://"):
+                return None
+            resolved.append(out[-1].strip())
+        try:
+            return get(resolved[0])
+        except Exception:
+            resolved.clear()
+            raise
+    return read
+
+
 # --- Per-platform cookie / ad-detection helpers (used by the Feed pull loop) ---
 def cookies_for(platform, cookie_dir):
     """Resolve the cookie file for a platform inside the shared cookie dir.
@@ -9398,6 +9523,9 @@ class Feed:
         self.on_step_down = None          # relay-set callback(feed, stint, from_tier, to_tier)
         self.quality = None               # last streamlink-selected quality (e.g. "720p")
         self.target_duration_s = None     # HLS #EXT-X-TARGETDURATION of the current serve (spec 2026-10-17)
+        self.offset_source = None         # #1456: callable -> the serve's media playlist text
+        self.offset_platform = None
+        self.offset_lags = collections.deque(maxlen=FEED_OFFSET_SAMPLES)
         self.ring = None              # set by the relay when fan-out is enabled (#358); None → direct-serve
         self.fanout_server = None     # its FeedFanoutServer (fan-out on); the freeze detector reads its snap count (#488)
         self.cover_tap = None         # FeedCoverTap writing this feed's cover still (spec 2026-10-17)
@@ -9412,6 +9540,25 @@ class Feed:
         self.on_recovery = None       # relay-set callback(feed, stint, downtime_s, source_state) on a drop-recovery
         self.source_state = None      # #495: "not_live_yet"/"ended"/None (why the feed isn't serving)
         self.offline_since = None     # #495: epoch the source first became classified-offline (else None)
+
+    def poll_offset(self, now=None):
+        """Read the serve's playlist once and keep how far its edge lags `now` (#1456).
+        Without a source the window empties, so a new serve starts fresh."""
+        src = self.offset_source
+        if src is None:
+            self.offset_lags.clear()
+            return
+        try:
+            edge = playlist_edge_time(src())
+        except Exception:       # noqa: BLE001  the estimate is a bonus; a read never fails the feed
+            return
+        if edge is not None:
+            self.offset_lags.append(max(0.0, (time.time() if now is None else now) - edge))
+
+    def _offset_loop(self):
+        while not self.stop:
+            self.poll_offset()
+            time.sleep(FEED_OFFSET_POLL_S)
 
     def _set_source_state(self, st):
         """Set source_state and maintain offline_since (#495): stamp the epoch on the
@@ -9798,6 +9945,7 @@ class Feed:
         return time.monotonic() - serve_started, (self.proc.returncode or 0)
 
     def run(self):
+        threading.Thread(target=self._offset_loop, daemon=True).start()
         while not self.stop:
             ch, i = self.current_channel()
             if not ch:
@@ -9805,6 +9953,7 @@ class Feed:
                 time.sleep(3); continue
             self._note_serve_url(ch)
             self._set_phase("connecting")
+            self.offset_source = None
             url = feed_url(ch)
             plat = feed_platform(url)
             self.log.info("stint %d (%s) -> %s", i + 1, plat, url)
@@ -9862,6 +10011,7 @@ class Feed:
                 token = twitch_oauth_from_cookies(
                     cookies_for("twitch", self.cookie_dir))      # None for public Twitch (no auth file)
                 target, serve_platform = url, "twitch"           # no yt-dlp hop
+                self.offset_source = twitch_offset_source(url, token, self.quality_tier)
             else:
                 hls, err, ytq = resolve_hls(url, self.cookies, self.log,
                                             quality_ytdlp_fmt(self.quality_tier))
@@ -9875,10 +10025,13 @@ class Feed:
                 self.last_error, self.target_duration_s = probe_manifest(  # warn, never block
                     hls, self.log, cookies=self.cookies)
                 token, target, serve_platform = None, hls, "youtube"
+                self.offset_source = offset_playlist_source(
+                    hls, lambda u, c=self.cookies: _read_playlist(u, c))
                 # The actually-served resolution comes from yt-dlp (streamlink only reports the
                 # single-variant HLS name "live"); _observe_streamlink_line won't overwrite it.
                 self.quality = ytq
 
+            self.offset_platform = serve_platform
             self.log.info("serving stint %d (%s)", i + 1, serve_platform)
             # This re-serve follows an unexpected DROP (not the first serve, not a handover):
             # record it as a discrete recovery event (report/health/log + churn Discord),
@@ -9938,6 +10091,7 @@ class Feed:
                     self.proc = None
                     time.sleep(RETRY_SLEEP); continue
             self._set_phase("connecting")
+            self.offset_source = None
             # The just-ended serve "earned" served_ok if it lasted long enough, because
             # only then can a future drop be classified a genuine live-picture loss
             # (issue #278). A near-instant exit (demo/startup) leaves served_ok False.
@@ -11714,6 +11868,8 @@ class Relay:
                                "signal_hold": self.signal_hold_status(k),
                                "quality": getattr(f, "quality", None),
                                **self._backlog_status(k, f)}
+            out["feeds"][k].update(feed_offset_status(
+                f, out["feeds"][k]["backlog_s"], self._prebuffer_of(f)))
         if self.pov:
             raw = (self.pov_source.get()[:1] or [None])[0] if self.pov_source else None
             out["pov"] = {"port": self.pov.port, "url": raw,
