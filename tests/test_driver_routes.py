@@ -2900,6 +2900,33 @@ def t_timing_link_route_reports_host():
         srv.shutdown()
 
 
+def t_the_funnel_and_the_host_carry_the_shown_qualifying_result():
+    assets, brands = _brand_dirs()
+    page = {"title": "Qualifying result", "kind": "result", "class": "", "rows": [
+        {"pos": 1, "entry": "Team A #1", "number": "1", "team": "Team A", "color": "", "text_color": "",
+         "brand": "bmw", "brand_name": "BMW", "best_ms": 90000, "gap_ms": 0},
+        {"pos": 2, "entry": "Team B #2", "number": "2", "team": "Team B", "color": "", "text_color": "",
+         "brand": "ghost", "brand_name": "Ghost", "best_ms": 90500, "gap_ms": 500}]}
+    for shown in (False, True):
+        pub = _FakePublisher()
+        srv, port, _lp, link, _hub = _timing_server(timing_publisher=pub.make, funnel_host=FUNNEL_HOST,
+                                                    assets_dir=assets, brands_dir=brands)
+        srv.race_svc.dashboard = lambda audience="tower", shown=shown: {
+            "v": 1, "mode": "qualifying", "qualifying": [], "result_shown": shown, "result_pages": [page]}
+        try:
+            funnel = json.loads(_req(port, f"/console/timing/data?l={link}")[1])
+            hosted = json.loads(pub.fns["body_fn"]()[0])
+            for body in (funnel, hosted):
+                if not shown:
+                    assert "result_pages" not in body, f"the result stays off the public page until shown: {body}"
+                    continue
+                rows = body["result_pages"][0]["rows"]
+                assert [r["brand"] for r in rows] == ["bmw", ""], f"only logos that load: {rows}"
+                assert "class" not in body["result_pages"][0], body["result_pages"][0]
+        finally:
+            srv.shutdown()
+
+
 def t_the_publisher_gets_the_same_logos_as_the_funnel_page():
     pub = _FakePublisher()
     assets, brands = _brand_dirs()

@@ -107,6 +107,7 @@
   const STALE_MS = 10000;   // without fresh data for this long the clock leaves the air
   let last = null;          // the last ready view: a gap in the data keeps it on air
   let shownPage = -1;
+  let resultSince = null;   // when the qualifying result pages came on: they start at their first page
   let freshAt = -Infinity;
 
   function el(tag, cls, text) {
@@ -222,7 +223,7 @@
     });
   }
   function row(e, i, ph, classes, fastest, ref, poleAt) {
-    const quali = ph === "qualifying", grid = ph === "grid";
+    const quali = ph === "qualifying", result = ph === "result", grid = ph === "grid" || result;
     const done = flagged(e);
     const r = el("div", "lt-row lt-grid" + (done || grid ? "" : e.status === "box" ? " box" :
                                              e.status === "retired" ? " off dnf" :
@@ -237,15 +238,15 @@
     id.appendChild(num);
     r.appendChild(id);
     const name = el("span", "lt-name");
-    name.appendChild(el("span", "lt-driver", e.driver || ""));
-    name.appendChild(el("span", "lt-team", e.team || ""));
+    name.appendChild(el("span", "lt-driver", (result ? e.team : e.driver) || ""));
+    name.appendChild(el("span", "lt-team", result ? "" : e.team || ""));
     r.appendChild(name);
     const best = bestOf(e, ph);
     const bestCell = el("span", "lt-best lt-r" + (best !== null && best === fastest ? " fl" : ""), lapTime(best));
     if (grid) {   // a pre-race board: the qualifying time and its gap to pole, no race columns
       r.appendChild(bestCell);
-      r.appendChild(el("span", "lt-gap lt-r", best === null ? "" : i === poleAt ? "Pole" :
-                                               ref === null || best < ref ? "" : plus((best - ref) / 1000, 3)));
+      r.appendChild(el("span", "lt-gap lt-r", result ? (e.gap_s > 0 ? plus(e.gap_s, 3) : "")
+        : best === null ? "" : i === poleAt ? "Pole" : ref === null || best < ref ? "" : plus((best - ref) / 1000, 3)));
       return r;
     }
     if (!quali) r.appendChild(el("span", "lt-laps lt-r", count(e.laps)));
@@ -276,11 +277,30 @@
     const per = Math.max(1, Math.ceil(n / pages));
     return {pages: pages, per: per, rowH: Math.max(ROW_MIN, Math.min(ROW_MAX, Math.floor(space / per)))};
   }
-  function pageOf(fit) { return fit.pages > 1 ? Math.floor(Date.now() / PAGE_MS) % fit.pages : 0; }
+  function hasResult(d) { return !!(d.result && Array.isArray(d.result.pages) && d.result.pages.length); }
+  // The screens a view cycles through: the live rows' pages, or each result page split into its own row pages.
+  function screensOf(d) {
+    const pages = hasResult(d) ? d.result.pages : null;
+    const out = [];
+    (pages || [{rows: d.rows}]).forEach(function (p, n) {
+      const rows = Array.isArray(p.rows) ? p.rows : [];
+      const fit = layout(rows.length);
+      for (let k = 0; k < fit.pages; k++) {
+        out.push({rows: rows, fit: fit, part: k, page: n, pages: pages ? pages.length : 0,
+                  title: pages ? String(p.title || "") : null});
+      }
+    });
+    return out;
+  }
+  function screenAt(d, list) {
+    const since = hasResult(d) && resultSince !== null ? resultSince : 0;
+    return list.length > 1 ? Math.floor((Date.now() - since) / PAGE_MS) % list.length : 0;
+  }
   function headings(ph, classes) {
     const quali = ph === "qualifying";
-    if (ph === "grid") {
-      const head = [["POS", true]].concat(classes ? [["CLASS"]] : [], [[""], ["DRIVER"], ["QUALI", true], ["GAP", true]]);
+    if (ph === "grid" || ph === "result") {
+      const names = ph === "grid" ? [["DRIVER"], ["QUALI", true]] : [["TEAM"], ["TIME", true]];
+      const head = [["POS", true]].concat(classes ? [["CLASS"]] : [], [[""]], names, [["GAP", true]]);
       $("lt-cols").replaceChildren(...head.map(function (c) { return el("span", c[1] ? "lt-r" : "", c[0]); }));
       return;
     }
@@ -290,38 +310,44 @@
     $("lt-cols").replaceChildren(...cols.map(function (c) { return el("span", c[1] ? "lt-r" : "", c[0]); }));
   }
   function render(d) {
-    const ph = d.phase;
-    const rows = Array.isArray(d.rows) ? d.rows : [];
+    const screens = screensOf(d);
+    const at = screenAt(d, screens);
+    const s = screens[at];
+    const result = s.title !== null;
+    const ph = result ? "result" : d.phase;
+    const rows = s.rows;
     const classes = rows.some(function (e) { return e && "class" in e; });
     const table = $("lt-table");
     table.classList.toggle("no-class", !classes);
     table.classList.toggle("quali", ph === "qualifying");
-    table.classList.toggle("grid", ph === "grid");
+    table.classList.toggle("grid", ph === "grid" || result);
     const badge = $("lt-phase");
     badge.textContent = d.label || "";
     badge.hidden = !d.label;
     $("lt-track").textContent = d.track || "";
-    $("lt-stint").textContent = stintText(d.stint);
+    $("lt-stint").textContent = result ? s.title : stintText(d.stint);
     $("lt-flag").textContent = d.red_flag ? "RED FLAG" : "";
     $("lt-flag").hidden = !d.red_flag;
     $("lt-header").classList.toggle("flag", !!d.red_flag);
     $("lt-lap").textContent = typeof d.lap === "number" && d.lap > 0 ? "LAP " + d.lap : "";
     showClock(d);
     headings(ph, classes);
-    const fit = layout(rows.length);
-    const at = pageOf(fit);
+    const fit = s.fit;
     shownPage = at;
     const marker = $("lt-page");
-    marker.textContent = fit.pages > 1 ? at + 1 + "/" + fit.pages : "";
-    marker.hidden = fit.pages < 2;
-    const fastest = fastestBy(rows, ph);
+    const count = [];
+    if (s.pages > 1) count.push(s.page + 1 + "/" + s.pages);
+    if (fit.pages > 1) count.push(s.part + 1 + "/" + fit.pages);
+    marker.textContent = count.join(" · ");
+    marker.hidden = !count.length;
+    const fastest = result ? {} : fastestBy(rows, ph);
     // A knockout grid is not ordered by time: pole is the first timed car on it.
     const poleAt = rows.findIndex(function (e) { return bestOf(e, ph) !== null; });
     const refs = gapRefs(rows, ph);
     const list = $("lt-rows");
     list.style.fontSize = $("lt-cols").style.fontSize = Math.round(Math.min(24, fit.rowH * 0.56)) + "px";
-    list.replaceChildren(...rows.slice(at * fit.per, (at + 1) * fit.per).map(function (e, k) {
-      const i = at * fit.per + k;
+    list.replaceChildren(...rows.slice(s.part * fit.per, (s.part + 1) * fit.per).map(function (e, k) {
+      const i = s.part * fit.per + k;
       const r = row(e, i, ph, classes, fastest[e.class || ""], refs[i], poleAt);
       r.style.top = ROWS_TOP + k * fit.rowH + "px";
       r.style.height = fit.rowH + "px";
@@ -335,9 +361,13 @@
   // A ready view replaces the last one; anything else keeps it on air, rebuilt only for a page flip.
   function take(d) {
     const fresh = !!(d && d.ready === true);
-    if (fresh) { last = d; freshAt = Date.now(); }
+    if (fresh) {
+      if (!hasResult(d)) resultSince = null;
+      else if (resultSince === null) resultSince = Date.now();
+      last = d; freshAt = Date.now();
+    }
     if (!last) return;
-    if (fresh || pageOf(layout((last.rows || []).length)) !== shownPage) render(last);
+    if (fresh || screenAt(last, screensOf(last)) !== shownPage) render(last);
     else showClock(last);
   }
   // Page flips and the stale clock run on their own tick, so a stalled poll never freezes them.

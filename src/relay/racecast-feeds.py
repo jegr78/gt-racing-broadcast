@@ -6052,6 +6052,35 @@ def set_live_timing(relay, obs_ws, on, expect=None, who="tailnet", race_svc=None
     return payload, 200
 
 
+def set_quali_result(relay, obs_ws, on, expect=None, who="tailnet", race_svc=None):
+    """POST /obs/quali-result (#1515): show the qualifying result pages on the live
+    timing table instead of the live ranking, or go back to it. On also puts the table
+    on air through set_live_timing; off leaves the table where it is. `on` None flips
+    the shown state; with `expect`, the state the caller shows, nothing changes once
+    the relay holds another. Only in qualifying mode (409); without the driver race
+    service 503. A change is logged and audited (`quali_result`)."""
+    if race_svc is None:
+        return {"ok": False, "error": "driver telemetry is off"}, 503
+    if getattr(relay, "mode", None) != "qualifying":
+        return {"ok": False, "error": "the qualifying result shows only in qualifying mode"}, 409
+    shown = race_svc.quali_result_shown()
+    if on is None and isinstance(expect, bool) and expect != shown:
+        return {"ok": True, "shown": shown, "changed": False}, 200
+    on = (not shown) if on is None else bool(on)
+    changed = race_svc.set_quali_result(who, on)
+    if changed:
+        LOG.warning("QUALI RESULT %s by %s", "ON" if on else "OFF", who)
+    payload = {"ok": True, "shown": on, "changed": changed}
+    if on:
+        table, status = set_live_timing(relay, obs_ws, True, who=who, race_svc=race_svc)
+        payload["live_timing"] = table
+        if status != 200:
+            payload["note"] = f"the result is set, but the table is not on air: {table.get('error')}"
+        elif table.get("note"):
+            payload["note"] = table["note"]
+    return payload, 200
+
+
 LIVE_TIMING_POLL_S = 1.0      # how often the race-end automatic reads the delayed race state
 
 
@@ -14891,7 +14920,7 @@ def make_handler(relay, panel_path=None, hud_source=None, hud_path=None, assets_
                     return ["cockpit", "submit"]
                 if sub and sub[0] == "drivers":
                     self._race_who = f"director:{subject}"
-                if sub[:2] == ["obs", "live-timing"]:
+                if sub[:2] in (["obs", "live-timing"], ["obs", "quali-result"]):
                     self._race_who = f"director:{subject}"
                 # NB: /console/takeover/* is handled earlier (step-up-secret only,
                 # no token) and never reaches this role-gated branch.
@@ -15024,6 +15053,7 @@ def make_handler(relay, panel_path=None, hud_source=None, hud_path=None, assets_
             if timer_store:
                 base["timer"] = timer_store.summary()
             base["event_title"] = event_store.get() if event_store else ""
+            base["quali_result"] = driver_race_svc is not None and driver_race_svc.quali_result_shown()
             base["part_live"] = bool(part_store.get().get("live")) if part_store is not None else None
             feeds = base.get("feeds") or {}
             if feeds.get("A") and feeds.get("B") and base.get("mode") != "qualifying":
@@ -15337,7 +15367,8 @@ def make_handler(relay, panel_path=None, hud_source=None, hud_path=None, assets_
                     return self._send_file(live_timing_path, "text/html; charset=utf-8")
                 if p == ["live-timing", "data"]:
                     return self._send(live_timing.view(
-                        driver_race_svc.dashboard() if driver_race_svc is not None else None), no_store=True)
+                        driver_race_svc.dashboard() if driver_race_svc is not None else None,
+                        result=driver_race_svc is not None and driver_race_svc.quali_result_shown()), no_store=True)
                 if p == ["intermission", "override.css"]:
                     return self._send_css(read_overlay_css(overlay_dir, "intermission"))
                 if p == ["intermission", "data"]:
@@ -17043,6 +17074,18 @@ def make_handler(relay, panel_path=None, hud_source=None, hud_path=None, assets_
                         relay, relay._obs if _obs_ws is not None else None, on, expect=expect,
                         who=getattr(self, "_race_who", None) or "tailnet",
                         race_svc=driver_race_svc)
+                    return self._send(payload, status)
+                if p == ["obs", "quali-result"]:
+                    if body.get("toggle") is True and isinstance(body.get("from", False), bool):
+                        on, expect = None, body.get("from")
+                    elif isinstance(body.get("on"), bool) and "toggle" not in body:
+                        on, expect = body["on"], None
+                    else:
+                        return self._send({"ok": False, "error": "the qualifying result needs on, or toggle "
+                                                                 "with from true or false"}, 400)
+                    payload, status = set_quali_result(
+                        relay, relay._obs if _obs_ws is not None else None, on, expect=expect,
+                        who=getattr(self, "_race_who", None) or "tailnet", race_svc=driver_race_svc)
                     return self._send(payload, status)
                 if p == ["obs", "stint"]:
                     payload, status = apply_stint_state(relay, relay._obs, body.get("feed"),

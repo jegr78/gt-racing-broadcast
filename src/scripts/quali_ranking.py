@@ -11,6 +11,8 @@ rest of that class. Pure functions, stdlib only.
 """
 import json
 
+RESULT_TITLE = "Qualifying result"
+
 
 def label_key(text):
     return " ".join(str(text or "").split()).casefold()
@@ -162,4 +164,51 @@ def rank(segments, times, advanced=None, classes=None):
                 rest[entry] = (ms, at, (key or None) if ms is not None else None)
     for entry in sorted(rest, key=lambda e: tie_key(rest[e][0], rest[e][1], e)):
         out.append({"entry": entry, "best_ms": rest[entry][0], "segment": rest[entry][2], "stage": None})
+    return out
+
+
+def result_page(rows, title=RESULT_TITLE, kind="result", cls=""):
+    """A result page {title, kind, class, rows: [{pos, entry, best_ms, gap_ms}]} of
+    `rows` [{entry, best_ms}] in their order. The gap is to the page's first time; a
+    time faster than that one (a knockout's earlier stage) shows none."""
+    p1 = next((r["best_ms"] for r in rows if r["best_ms"] is not None), None)
+    return {"title": title, "kind": kind, "class": cls,
+            "rows": [{"pos": i + 1, "entry": r["entry"], "best_ms": r["best_ms"],
+                      "gap_ms": None if r["best_ms"] is None or p1 is None or r["best_ms"] < p1
+                      else r["best_ms"] - p1} for i, r in enumerate(rows)]}
+
+
+def pages(segments, times, advanced=None):
+    """The result pages of a plan, per class in the order of its first segment: each
+    segment with a time, each stage of more than one segment combined (titled by its
+    labels joined with " + "), then the class's knockout result. With several classes
+    each title starts with the class name."""
+    plan = _Plan(segments, times, advanced)
+    classes = {}
+    for seg in plan.segs:
+        classes.setdefault(label_key(seg["class"]), []).append(label_key(seg["label"]))
+    final = {r["entry"]: r for r in rank(segments, times, advanced)}
+    out, placed = [], set()
+
+    def ranked(keys):
+        reached = [e for k in keys for e in plan.members(k)]
+        best = plan.best(keys)
+        timed = sorted(best, key=lambda e: tie_key(best[e][0], best[e][1], e))
+        rest = list(dict.fromkeys(e for e in reached if e not in best))
+        return [{"entry": e, "best_ms": best[e][0]} for e in timed] + [{"entry": e, "best_ms": None} for e in rest]
+    for n, keys in enumerate(classes.values()):
+        cls = plan.by_key[keys[0]]["class"]
+        prefix = f"{cls} · " if len(classes) > 1 and cls else ""
+        for stage in sorted({plan.stage[k] for k in keys}):
+            segs = [k for k in keys if plan.stage[k] == stage and plan.best([k])]
+            for k in segs:
+                out.append(result_page(ranked([k]), prefix + plan.by_key[k]["label"], "segment", cls))
+            if len(segs) > 1:
+                title = " + ".join(plan.by_key[k]["label"] for k in segs)
+                out.append(result_page(ranked(segs), prefix + title, "stage", cls))
+        rows = [final[e] for e, *_ in plan.rank_class(keys) if e in final and e not in placed]
+        if n == len(classes) - 1:
+            rows += [r for r in final.values() if r["stage"] is None]
+        placed.update(r["entry"] for r in rows)
+        out.append(result_page(rows, prefix + RESULT_TITLE, "result", cls))
     return out

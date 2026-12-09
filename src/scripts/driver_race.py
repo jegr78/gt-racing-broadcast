@@ -332,11 +332,14 @@ def _viewer_entry(row, roster):
 def public_brands(view, has_logo):
     """A copy of the public view whose rows name a brand only when `has_logo(key)`:
     a viewer's page asks for every named logo, and a missing one again later."""
+    def rows(items):
+        return [r if not r.get("brand") or has_logo(r["brand"]) else dict(r, brand="") for r in items or ()]
     out = dict(view)
     for key in ("entries", "qualifying"):
         if key in out:
-            out[key] = [r if not r.get("brand") or has_logo(r["brand"]) else dict(r, brand="")
-                        for r in out[key] or ()]
+            out[key] = rows(out[key])
+    if "result_pages" in out:
+        out["result_pages"] = [dict(p, rows=rows(p.get("rows"))) for p in out["result_pages"] or ()]
     return out
 
 
@@ -359,6 +362,8 @@ _PUBLIC_ROW = ("pos", "entry", "number", "driver", "team", "color", "text_color"
                "class_interval_ms", "compound", "fuel_l", "brand", "brand_name", "class_color",
                "quali_ms") + _CLASS_ROW
 _PUBLIC_LAP = ("entry", "driver", "team", "ms")
+_PUBLIC_RESULT_ROW = ("pos", "entry", "number", "team", "color", "text_color", "brand", "brand_name", "best_ms", "gap_ms",
+               "class", "class_color")
 _RED_FLAG_HIDDEN = ("gap_s", "interval_s", "last_lap_ms", "best_lap_ms", "quali_ms", "fuel_l", "compound", "x", "z",
                     "class_gap_s", "class_interval_s", "class_lapped")
 
@@ -379,7 +384,8 @@ def _class_colors(roster):
 
 def public_view(snap):
     """The public live timing page's data (#1128): a dashboard snapshot cut to an
-    allowlist. The display switches hide compound and fuel on OBS only."""
+    allowlist. The display switches hide compound and fuel on OBS only. The qualifying
+    result pages come only while the snapshot says the Director shows them."""
     if not snap:
         return {"v": 1, "mode": "race", "entries": []}
 
@@ -401,6 +407,10 @@ def public_view(snap):
                           for c in snap["classes"]]
     if "qualifying" in snap:
         out["qualifying"] = rows(snap["qualifying"])
+        if snap.get("result_shown") and snap.get("result_pages"):
+            out["result_pages"] = [{"title": p["title"], "kind": p["kind"],
+                                    "rows": [{k: r[k] for k in _PUBLIC_RESULT_ROW if k in r} for r in p["rows"]]}
+                                   for p in snap["result_pages"]]
     else:
         out["entries"] = rows(snap.get("entries"))
     return out
@@ -646,6 +656,18 @@ def _saved_quali_gt7(path, segment):
     return out
 
 
+def _result_row(row, roster, colors):
+    """A result page row with the entry's number, team, colours and brand; with the
+    roster's `colors` of several classes also its class."""
+    out = {k: v for k, v in _viewer_entry(dict(row, driver=""), roster).items() if k != "driver"}
+    out.update(pos=row["pos"], best_ms=row["best_ms"], gap_ms=row["gap_ms"])
+    if colors is not None:
+        cls = (roster.get(row["entry"]) or {}).get("carClass")
+        cls = cls if isinstance(cls, str) else ""
+        out.update({"class": cls, "class_color": colors.get(cls, "")})
+    return out
+
+
 def _named_classes(roster):
     return {info.get("carClass") for info in roster.values()
             if isinstance(info, dict) and isinstance(info.get("carClass"), str) and info.get("carClass")}
@@ -796,6 +818,8 @@ class Service:
         self._quali_deleted = frozenset()   # Race Control's deleted times in the segment on air
         self._quali_file_lock = threading.Lock()   # orders result writes against a new event's clear
         self._quali_advanced = {}   # pick -> Race Control's confirmed advance lists {label: [entries]}
+        self._quali_result_on = False   # the Director shows the qualifying result pages (#1515)
+        self._pages_cache = None        # (raw pages, roster json, pages with the roster's fields)
         self._quali_advanced_by = {}   # (pick, label key) -> who confirmed it, until a relay restart
         self._requests = lambda: ()
         self._start_armed = False   # Race start pressed, the first counting snapshot not yet seen
@@ -1093,7 +1117,10 @@ class Service:
         compounds = _saved_compounds(_actions_path_for(self._path))
         if out["mode"] == "qualifying":
             out["qualifying"], out["classes"] = self._quali(ctx, race, roster, compounds)
+            out["result_shown"] = self._quali_result_on
+            out["result_pages"] = self._result_pages(roster)
             return out
+        self._quali_result_on = False
         race.set_class_laps(self._class_counts(roster, race))
         st = race.standings(self._clock())
         self._take_tyres(race, st, compounds)
@@ -1366,6 +1393,35 @@ class Service:
 
     def _quali_result_path(self):
         return qualifying_result.path_in(os.path.dirname(os.path.abspath(self._path)))
+
+    def set_quali_result(self, who, on):
+        """Show or hide the qualifying result pages on the live timing table; audited.
+        True when it changed. Leaving qualifying mode and a new event hide them."""
+        with self._lock:
+            changed = bool(on) != self._quali_result_on
+            self._quali_result_on = bool(on)
+            if changed:
+                self._log(who, "quali_result", on=bool(on))
+        return changed
+
+    def quali_result_shown(self):
+        return self._quali_result_on
+
+    def _result_pages(self, roster):
+        """The result pages of the picked layout with each row's roster fields; under the lock."""
+        pick = self._pick_id()
+        if not pick:
+            return []
+        path = self._quali_result_path()
+        raw = self._cached(path, ("pages", pick), lambda: qualifying_result.pages(path, pick))
+        key = json.dumps(roster, sort_keys=True, default=str)
+        if self._pages_cache is None or self._pages_cache[0] is not raw or self._pages_cache[1] != key:
+            classes = len(_named_classes(roster)) >= 2
+            colors = _class_colors(roster) if classes else {}
+            pages = [dict(p, rows=[_result_row(r, roster, colors if classes else None) for r in p["rows"]])
+                     for p in raw]
+            self._pages_cache = (raw, key, pages)
+        return self._pages_cache[2]
 
     def _advance_lists(self, pick):
         """The confirmed advance lists of layout `pick` (None: no layout), read from the
@@ -2679,6 +2735,7 @@ class Service:
                 self._quali_set_at = {}
                 if qualifying:
                     self._quali_advanced, self._quali_advanced_by = {}, {}
+            self._quali_result_on = False
             self._snapshots.clear()
             self._start_armed, self._start_due, self._race_started = False, False, False
             self._race_counted = self._counted_unsaved = False

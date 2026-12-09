@@ -449,6 +449,70 @@ def t_names_and_numbers_are_text():
     assert got[1] == "#39414d", f"an unsafe colour falls back: {got}"
 
 
+def _result_view(*pages):
+    """A qualifying view with the Director's result pages: (title, n rows) each."""
+    snap = {"mode": "qualifying", "track_name": "Suzuka", "stint": "Super Pole", "qualifying": [_entry(1, best_ms=95000)],
+            "result_pages": [{"title": title, "kind": "segment", "class": "", "rows": [
+                {"pos": i + 1, "entry": f"T{i + 1}", "number": str(i + 1), "team": f"Team {i + 1}", "color": "#c00000",
+                 "text_color": "#fff", "brand": "", "brand_name": "", "best_ms": 90000 + 400 * i if i < n - 1 else None,
+                 "gap_ms": 400 * i if i < n - 1 else None} for i in range(n)]} for title, n in pages]}
+    return live_timing.view(snap, result=True)
+
+
+def t_the_result_pages_cycle_with_their_title_and_count():
+    got = _run(_ROWS + f"""
+      const v = {json.dumps(_result_view(("Q1", 3), ("Qualifying result", 2)))};
+      return [0, 15000, 30000].map(function (t) {{
+        Date.now = () => 7000 + t;
+        take(v);
+        return [$("lt-stint").textContent, $("lt-page").textContent, $("lt-page").hidden, rowsOf().length];
+      }});""")
+    if got is None:
+        return
+    assert got == [["Q1", "1/2", False, 3], ["Qualifying result", "2/2", False, 2], ["Q1", "1/2", False, 3]], \
+        f"the result starts at its first page and turns every 15 s, the header names it: {got}"
+
+
+def t_a_long_result_page_pages_its_own_rows():
+    got = _run(_ROWS + f"""
+      const v = {json.dumps(_result_view(("Q1", 40), ("Qualifying result", 2)))};
+      return [0, 15000, 30000].map(function (t) {{
+        Date.now = () => 5 + t;
+        if (t === 0) take(v); else tick();
+        return [$("lt-stint").textContent, $("lt-page").textContent, text(cell(rowsOf()[0], "lt-pos"))];
+      }});""")
+    if got is None:
+        return
+    assert got == [["Q1", "1/2 · 1/2", "1"], ["Q1", "1/2 · 2/2", "21"], ["Qualifying result", "2/2", "1"]], \
+        f"a page over the frame splits, the tick flips without new data: {got}"
+
+
+def t_a_result_row_reads_team_time_and_gap():
+    got = _run(_ROWS + f"""
+      take({json.dumps(_result_view(("Qualifying result", 3)))});
+      return [rowsOf().map(r => [text(cell(r, "lt-driver")), text(cell(r, "lt-best")), text(cell(r, "lt-gap"))]),
+              text($("lt-cols")), $("lt-page").hidden];""")
+    if got is None:
+        return
+    rows, heads, hidden = got
+    assert rows == [["Team 1", "1:30.000", ""], ["Team 2", "1:30.400", "+0.400"], ["Team 3", "", ""]], \
+        f"the team names the row, its time and the gap to P1 follow: {rows}"
+    assert "TIME" in heads and "INT" not in heads and hidden, (heads, hidden)
+
+
+def t_the_result_off_brings_the_live_ranking_back():
+    got = _run(_ROWS + f"""
+      Date.now = () => 1;
+      take({json.dumps(_result_view(("Q1", 3)))});
+      const on = $("lt-stint").textContent;
+      take({json.dumps(live_timing.view({"mode": "qualifying", "stint": "Super Pole",
+                                         "qualifying": [_entry(1, best_ms=95000)]}))});
+      return [on, $("lt-stint").textContent, rowsOf().length, text($("lt-cols")).indexOf("INT") >= 0];""")
+    if got is None:
+        return
+    assert got == ["Q1", "Super Pole", 1, True], f"without the result the live ranking is back: {got}"
+
+
 if __name__ == "__main__":
     for name, fn in sorted(globals().items()):
         if name.startswith("t_") and callable(fn):

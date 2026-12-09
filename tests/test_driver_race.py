@@ -5066,6 +5066,94 @@ def t_the_newest_fastest_lap_is_the_one_written_last():
         dr._write_json = real
     assert dr._read_json(svc._fastest_path()).get("ms") == 60999, "an older snapshot never overwrites a newer one"
 
+RESULT_ROW_KEYS = {"pos", "entry", "number", "team", "color", "text_color", "brand", "brand_name", "best_ms",
+                   "gap_ms"}
+
+
+def _result_service():
+    conns = [{"entry": "A", "segment": "Q", "name": "Max", "latest": {"best_ms": 90500}},
+             {"entry": "B", "segment": "Q", "name": "Ann", "latest": {"best_ms": 91100}}]
+    ctx = {"roster": ROSTER, "stint": "Q", "mode": "qualifying", "segment": "Q", "connections": conns}
+    svc, _path = _quali_service(ctx)
+    svc.tick()
+    svc.tick()                                     # the second snapshot reads the written result
+    return svc, ctx
+
+
+def t_the_qualifying_snapshot_carries_the_result_pages_and_the_flag():
+    svc, _ctx = _result_service()
+    snap = svc.dashboard()
+    assert snap["result_shown"] is False, snap
+    assert [p["title"] for p in snap["result_pages"]] == ["Qualifying result"], snap["result_pages"]
+    row = snap["result_pages"][0]["rows"][0]
+    assert row == {"pos": 1, "entry": "A", "number": "1", "team": "Red Bulls", "color": "#c00",
+                   "text_color": "#fff", "brand": "", "brand_name": "", "best_ms": 90500, "gap_ms": 0}, row
+    assert snap["result_pages"][0]["rows"][1]["gap_ms"] == 600, snap["result_pages"][0]["rows"]
+
+
+def t_the_result_flag_is_audited_and_only_a_change_counts():
+    svc, _ctx = _result_service()
+    assert svc.set_quali_result("director:bob", True) is True and svc.quali_result_shown() is True
+    assert svc.set_quali_result("director:bob", True) is False, "showing it again changes nothing"
+    with open(dr.audit_path_for(svc._path), encoding="utf-8") as fh:
+        logged = [json.loads(line) for line in fh if '"quali_result"' in line]
+    assert [(r["who"], r["on"]) for r in logged] == [("director:bob", True)], logged
+    svc.tick()
+    assert svc.dashboard()["result_shown"] is True, "the snapshot carries the flag, so viewers see it delayed"
+
+
+def t_the_result_flag_ends_with_qualifying_and_with_a_new_event():
+    svc, ctx = _result_service()
+    svc.set_quali_result("director:bob", True)
+    ctx["mode"] = "race"
+    svc.tick()
+    assert svc.quali_result_shown() is False, "leaving qualifying mode takes the result off"
+    assert "result_pages" not in svc.dashboard(), "a race snapshot carries no result pages"
+    ctx["mode"] = "qualifying"
+    svc.set_quali_result("director:bob", True)
+    svc.new_event("tailnet")
+    assert svc.quali_result_shown() is False, "a new event starts without the result"
+
+
+def t_the_public_view_carries_the_result_pages_only_while_shown():
+    svc, _ctx = _result_service()
+    assert "result_pages" not in dr.public_view(svc.dashboard("public")), "not shown: no result pages"
+    svc.set_quali_result("director:bob", True)
+    svc.tick()
+    snap = svc.dashboard("live")
+    pub = dr.public_view(dict(snap, result_pages=[dict(p, extra="x", rows=[dict(r, driver="Max", conn="leak",
+                                                                                  compound="RS")
+                                                                             for r in p["rows"]])
+                                                  for p in snap["result_pages"]]))
+    assert [set(p) for p in pub["result_pages"]] == [{"title", "kind", "rows"}], pub["result_pages"]
+    assert {frozenset(r) for r in pub["result_pages"][0]["rows"]} == {frozenset(RESULT_ROW_KEYS)}, \
+        f"a result row carries exactly the allowlisted fields: {pub['result_pages'][0]['rows']}"
+    assert set(pub) - set(dr.public_view(dict(snap, result_shown=False))) == {"result_pages"}, \
+        "the result adds no other public field"
+
+
+def t_the_public_result_takes_the_public_delay():
+    svc, _ctx = _result_service()
+    dr.write_settings(svc._path, {"formation": False, "public_delay_s": 30})
+    clock = [0.0]
+    svc._clock = lambda: clock[0]
+    svc.set_quali_result("director:bob", True)
+    clock[0] = 1.0
+    svc.tick()
+    assert "result_pages" not in dr.public_view(svc.dashboard("public")), "the public page sees it 30 s later"
+    clock[0] = 31.5
+    svc.tick()
+    assert "result_pages" in dr.public_view(svc.dashboard("public")), "after the public delay it shows"
+
+
+def t_result_rows_name_a_brand_only_with_a_logo():
+    view = {"v": 1, "qualifying": [], "result_pages": [{"title": "Q", "kind": "result", "rows": [
+        {"entry": "A", "brand": "bmw"}, {"entry": "B", "brand": "ghost"}]}]}
+    out = dr.public_brands(view, lambda k: k == "bmw")
+    assert [r["brand"] for r in out["result_pages"][0]["rows"]] == ["bmw", ""], out
+    assert view["result_pages"][0]["rows"][1]["brand"] == "ghost", "the snapshot stays untouched"
+
+
 if __name__ == "__main__":
     for name, fn in sorted(globals().items()):
         if name.startswith("t_") and callable(fn):

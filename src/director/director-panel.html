@@ -1441,6 +1441,32 @@ async function liveTimingPress(){
 const liveTimingBtn = mkKey("LIVE TIMING", "table", liveTimingPress);
 liveTimingBtn._item = liveTimingItem;
 
+/* QUALI RESULT (qualifying mode only) turns the table from the live ranking to the
+   qualifying result pages; on also puts the table on air. The relay holds the switch,
+   the status poll lights the key. */
+async function qualiResultPress(){
+  await keyOnce(qualiResultBtn, async ()=>{
+    let d;
+    try{ d = await obsPost("quali-result", {toggle: true, from: qualiResultBtn.classList.contains("on")}); }
+    catch(e){ d = {ok: false, error: e.message || e}; }
+    if (!d.ok){
+      const note = "QUALI RESULT not switched: " + (d.error || "no answer");
+      log(note, "err"); toast(note);
+    } else {
+      qualiResultBtn.classList.toggle("on", !!d.shown);
+      const table = d.live_timing || {};
+      if (table.ok) liveTimingBtn.classList.toggle("on", !!table.enabled && table.scene === liveTimingItem.scene);
+      if (table.switched) log("QUALI RESULT on, program cut to " + table.scene);
+      else if (d.changed) log("QUALI RESULT " + (d.shown ? "on" : "off"));
+      else log("QUALI RESULT: the result is already " + (d.shown ? "shown" : "off"), "warn");
+      if (d.note){ log("QUALI RESULT: " + d.note, "err"); toast("QUALI RESULT: " + d.note); }
+    }
+    obsStatePoll();
+  });
+}
+const qualiResultBtn = mkKey("QUALI RESULT", "table", qualiResultPress);
+qualiResultBtn.hidden = true;
+
 /* Builds the Scn/Vis (#scnBus), Gfx (#gfxBus, pre-race, grid) and Audio (#audio)
    busses plus the Program-bus (#pgmBus) macros from cfg. Each target bus is cleared
    first and the module-level arrays it populates are reset, so a rebuild never
@@ -1510,6 +1536,7 @@ function buildControls(cfg){
   liveTimingItem.scene = cfg.liveTiming.scene; liveTimingItem.source = cfg.liveTiming.source;
   toggleKeys.push(liveTimingBtn);
   $("#scnVisBus").appendChild(liveTimingBtn);
+  $("#scnVisBus").appendChild(qualiResultBtn);
 
   buildGraphicBuses();
 
@@ -2628,6 +2655,7 @@ async function relayPoll(){
       applyMode(!!(d.qualifying && d.qualifying.active));
     }
     renderEventTitle(d.event_title);          // header subtitle + tab title (#207)
+    if (!qualiResultBtn._busy) qualiResultBtn.classList.toggle("on", d.quali_result === true);
     renderTrackPick(d.track_pick);
     // On-air feed = the lower stint index (mirrors the relay's live_feed()).
     pvMarkOnAir(!solo && d.feeds && d.feeds.A
@@ -3409,6 +3437,7 @@ function applyMode(qualifying){
   $("#modeChip").textContent = qualifying ? "QUALIFYING" : "RACE";
   $("#modeChip").classList.toggle("qual", qualifying);
   $("#modeSwitch").textContent = qualifying ? "switch → RACE" : "switch → QUALIFYING";
+  qualiResultBtn.hidden = !qualifying;
 }
 // Kind-conditional cut (#307): a feed-less solo relay reports {solo:true}. Hide the
 // A/B feed, schedule and submission affordances and reveal the POV editor as its own

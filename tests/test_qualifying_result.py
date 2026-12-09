@@ -350,6 +350,41 @@ def t_the_bounds_match_the_race_service():
         "the result keeps what the qualifying ranking can hold"
 
 
+def t_the_result_pages_follow_the_stored_plan():
+    path = _path()
+    assert qr.pages(path, "6e378b") == [], "no result: no pages"
+    plan = _plan(("Q1", "", "A"), ("SP", "", "top 2 of Q1"))
+    _write(path, "6e378b", "Q1", [{"entry": e, "best_ms": 90000 + i * 100} for i, e in enumerate("ABCD")],
+           now=10.0, plan=plan)
+    _write(path, "6e378b", "SP", [{"entry": "B", "best_ms": 89000}, {"entry": "A", "best_ms": 89500}],
+           now=20.0, plan=plan)
+    pages = qr.pages(path, "6e378b")
+    assert [p["title"] for p in pages] == ["Q1", "SP", "Qualifying result"], pages
+    assert [r["entry"] for r in pages[2]["rows"]] == ["B", "A", "C", "D"], pages[2]
+    assert qr.pages(path, "other") == [], "another layout has no pages"
+
+
+def t_a_result_without_a_plan_is_one_page_of_the_merged_ranking():
+    path = _path()
+    _write(path, "6e378b", "Q", ROWS, now=1.0)
+    pages = qr.pages(path, "6e378b")
+    assert [(p["title"], p["kind"]) for p in pages] == [("Qualifying result", "result")], pages
+    assert [r["entry"] for r in pages[0]["rows"]] == [r["entry"] for r in ROWS], pages
+
+
+def t_the_result_pages_stay_within_their_row_cap():
+    path = _path()
+    labels = [f"Q{i}" for i in range(1, qr.MAX_SEGMENTS)]
+    plan = _plan(*[(label, "", "") for label in labels], ("SP", "", "top 99 of " + ", ".join(labels)))
+    for n, label in enumerate(labels):
+        rows = [{"entry": f"{label}-{i}", "best_ms": 90000 + i} for i in range(10)]
+        _write(path, "6e378b", label, rows, now=float(n), plan=plan)
+    pages = qr.pages(path, "6e378b")
+    assert sum(len(p["rows"]) for p in pages) <= qr.MAX_PAGE_ROWS, "the pages hold at most MAX_PAGE_ROWS rows"
+    assert pages[-1]["kind"] == "result" and len(pages[-1]["rows"]) == 190, \
+        "the cap drops segment pages, never the result"
+
+
 if __name__ == "__main__":
     for name, fn in sorted(globals().items()):
         if name.startswith("t_") and callable(fn):
