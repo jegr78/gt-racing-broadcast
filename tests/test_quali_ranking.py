@@ -117,8 +117,8 @@ def t_a_confirmed_advance_list_replaces_the_proposal():
 
 
 def t_labels_match_in_any_case_and_renamed_segments_keep_their_cars():
-    plan = _plan(("Q1", "", "A"), ("SP", "", "top 1 of q1"))
-    times = {"q1": {"A": (91000, None), "B": (90000, None)}, "SP": {"B": (95000, None)},
+    plan = _plan(("q1", "", "A"), ("SP", "", "top 1 of Q1"))
+    times = {"Q1": {"A": (91000, None), "B": (90000, None)}, "SP": {"B": (95000, None)},
              "Old": {"C": (80000, None)}}
     rows = qk.rank(plan, times)
     assert [r["entry"] for r in rows] == ["B", "A", "C"], \
