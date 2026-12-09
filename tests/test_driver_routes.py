@@ -3104,7 +3104,7 @@ def _console_src(name):
 
 def t_the_desk_never_waits_for_the_recording_before_the_race_table():
     desk = _console_src("driver-desk.js")
-    body = desk[desk.index("async function refresh()"):desk.index("async function refreshInvite()")]
+    body = desk[desk.index("async function poll()"):desk.index("async function refreshInvite()")]
     assert "await call(\"/drivers/race/recording\"" not in body, "a slow recording call delays the race table"
     assert body.index("call(\"/drivers/race\"") < body.index("await"), \
         "the race fetch starts before the desk awaits anything"
