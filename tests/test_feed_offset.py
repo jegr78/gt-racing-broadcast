@@ -147,11 +147,18 @@ def t_the_twitch_source_resolves_again_after_a_failed_read():
     assert len(runs) == 2, "the expired playlist URL is resolved once more"
 
 
-def t_a_twitch_resolve_without_a_url_gives_no_playlist():
-    src = m.twitch_offset_source("https://www.twitch.tv/x", None, "full",
-                                 resolve=lambda cmd: "error: No playable streams found\n",
-                                 get=lambda url: TWITCH)
+def t_a_twitch_resolve_without_a_url_waits_before_the_next():
+    now, runs = [100.0], []
+    def resolve(cmd):
+        runs.append(cmd)
+        return "error: No playable streams found\n" if len(runs) == 1 else "https://usher/p.m3u8\n"
+    src = m.twitch_offset_source("https://www.twitch.tv/x", None, "full", resolve=resolve,
+                                 get=lambda url: TWITCH, clock=lambda: now[0])
     assert src() is None
+    now[0] += m.TWITCH_RESOLVE_RETRY_S - 1
+    assert src() is None and len(runs) == 1, "no streamlink start every 5 s for a channel that is not live"
+    now[0] += 1
+    assert src() == TWITCH and len(runs) == 2
 
 
 def t_the_status_reports_the_feed_offset_of_a_serving_feed():

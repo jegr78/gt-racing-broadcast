@@ -4730,18 +4730,25 @@ def twitch_stream_url_cmd(url, twitch_token, tier):
     return cmd + ["--", url, quality_twitch_selector(tier)]
 
 
-def twitch_offset_source(url, twitch_token, tier, resolve=None, get=None):
+TWITCH_RESOLVE_RETRY_S = 60.0
+
+
+def twitch_offset_source(url, twitch_token, tier, resolve=None, get=None, clock=time.monotonic):
     """A callable returning the Twitch media playlist text. The playlist URL is resolved
-    through streamlink and again after a failed read, since its token expires."""
+    through streamlink and again after a failed read, since its token expires; a resolve
+    that found no URL waits TWITCH_RESOLVE_RETRY_S before the next one."""
     get = get or _read_playlist
     resolve = resolve or (lambda cmd: subprocess.run(
         cmd, capture_output=True, text=True, encoding="utf-8", errors="replace",
         timeout=30, env=external_tool_env(), **_no_window_kwargs()).stdout)
-    resolved = []
+    resolved, retry_at = [], [0.0]
     def read():
         if not resolved:
+            if clock() < retry_at[0]:
+                return None
             out = (resolve(twitch_stream_url_cmd(url, twitch_token, tier)) or "").strip().splitlines()
             if not out or not out[-1].startswith("https://"):
+                retry_at[0] = clock() + TWITCH_RESOLVE_RETRY_S
                 return None
             resolved.append(out[-1].strip())
         try:
