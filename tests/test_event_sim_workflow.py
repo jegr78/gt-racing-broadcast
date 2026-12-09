@@ -75,31 +75,15 @@ def _job(text, name):
     return m.group(1)
 
 
-def t_every_dispatch_records_smoke_with_the_obs_stand_in_and_renders_a_few_seconds():
-    job = _job(_text(), "event-video")
-    assert "if:" not in job.split("steps:")[0], "the film pipeline check runs on every dispatch"
-    rec = re.search(r"run: python tools/event-sim/event_sim\.py (.*)\n", job)
-    assert rec, "the job records a scenario"
-    argv = rec.group(1).split()
-    assert argv[argv.index("--scenario") + 1] == "smoke", "it records the short smoke scenario: %s" % argv
-    assert "--record" in argv and argv[argv.index("--obs") + 1] == "sim", "record mode with the OBS stand-in: %s" % argv
-    render = re.search(r"run: python tools/build-event-video\.py (.*)\n", job)
-    assert render, "the job renders the recording"
-    rargv = render.group(1).split()
-    assert rargv[0] == argv[argv.index("--record") + 1], "it renders the dir it recorded: %s" % rargv
-    assert "--to" in rargv and float(rargv[rargv.index("--to") + 1]) <= 10, "a partial film of a few seconds: %s" % rargv
-    assert re.search(r"timeout-minutes: \d+", job.split("steps:")[0]), "the job has its own time limit"
-    upload = re.search(r"uses: actions/upload-artifact@[0-9a-f]{40}.*\n((?:\s{8,}.*\n)+)", job)
-    assert upload and "if: ${{ always() }}" in job, "the film and the report are uploaded even after a failure"
-    assert "*.mp4" in upload.group(1) and "retention-days: 14" in upload.group(1), upload and upload.group(1)
-
-
 def t_playwright_installs_its_packages_before_apt_install_pins_a_mirror():
-    jobs = re.split(r"^  (?=[\w-]+:\n    runs-on:)", _text(), flags=re.M)[1:]
-    assert len(jobs) == 2, "expected the event-sim and event-video jobs, found %d" % len(jobs)
-    for job in jobs:
-        pw, apt = job.find("playwright install --with-deps"), job.find("uses: ./.github/actions/apt-install")
-        assert 0 <= pw < apt, "job %s installs Playwright's packages after apt-install pinned its mirror" % job.split(":")[0]
+    job = _job(_text(), "event-sim")
+    pw, apt = job.find("playwright install --with-deps"), job.find("uses: ./.github/actions/apt-install")
+    assert 0 <= pw < apt, "Playwright's packages are installed after apt-install pinned its mirror"
+
+
+def t_it_runs_only_the_scenario_job():
+    jobs = re.findall(r"^  ([\w-]+):\n    runs-on:", _text(), re.M)
+    assert jobs == ["event-sim"], "jobs %s" % jobs
 
 
 if __name__ == "__main__":
