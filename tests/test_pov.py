@@ -3088,6 +3088,78 @@ def t_local_feed_idles_with_the_device_hint():
     assert m.LOCAL_DEVICE_BUSY in f.last_error, f.last_error
 
 
+class _LiveProc(_FakeProc):
+    """A capture that keeps its stdout open after the first bytes until it is killed."""
+    def __init__(self, cmd):
+        super().__init__(cmd, payload=b"")
+        r, self._w = os.pipe()
+        os.write(self._w, b"\x47" * 188 * 4)
+        self.stdout = os.fdopen(r, "rb")
+        self.returncode = None
+
+    def kill(self):
+        if self.returncode is None:
+            self.returncode = -9
+            os.close(self._w)
+    terminate = kill
+
+
+def _spawns_after_a_reload_of_an_idle_local_feed(make_idle):
+    """Captures spawned after a /reload wakes an idled local feed, up to its first byte."""
+    f = _local_feed(["local:"])
+    f.ring = m.FeedRing(m.FANOUT_RING_BYTES)
+    reloaded, after = [False], []
+
+    def popen(cmd, **k):
+        if not reloaded[0]:
+            p = _FakeProc(cmd, payload=b"")
+            p.returncode = 1
+            return p
+        after.append(cmd)
+        return _LiveProc(cmd)
+    orig = (m.subprocess.Popen, m.dead_serve_backoff, m._LOCAL_ENCODER, m.local_capture_setup, dict(os.environ))
+    m.subprocess.Popen, m.dead_serve_backoff, m._LOCAL_ENCODER = popen, (lambda n: 0), "x264"
+    orig_scan, m.scan_capture_audio = m.scan_capture_audio, (lambda platform, video: (None, None))
+    os.environ["RACECAST_CAPTURE"] = "/dev/video9"
+    make_idle(reloaded)
+    t = threading.Thread(target=f.run, daemon=True)
+    try:
+        t.start()
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline and not (f.phase == "idle" and "paused" in (f.last_error or "")):
+            time.sleep(0.02)
+        assert f.phase == "idle", (f.phase, f.last_error)
+        reloaded[0] = True
+        f.reload()
+        while time.monotonic() < deadline + 5 and f.ring.live_offset() == 0:
+            time.sleep(0.02)
+        return list(after), f.ring.live_offset()
+    finally:
+        f.stop = True
+        f.advance.set()
+        f._kill_proc()
+        t.join(timeout=3)
+        m.subprocess.Popen, m.dead_serve_backoff, m._LOCAL_ENCODER, m.local_capture_setup = orig[:4]
+        m.scan_capture_audio = orig_scan
+        os.environ.clear(); os.environ.update(orig[4])
+
+
+def t_a_reload_of_a_local_feed_idled_by_dead_serves_spawns_one_capture():
+    after, served = _spawns_after_a_reload_of_an_idle_local_feed(lambda reloaded: None)
+    assert served > 0 and len(after) == 1, \
+        f"the reload's capture serves; none is spawned only to be abandoned: {len(after)} spawned"
+
+
+def t_a_reload_of_a_local_feed_idled_by_a_busy_card_spawns_one_capture():
+    real = m.local_capture_setup
+
+    def make_idle(reloaded):
+        m.local_capture_setup = lambda *a, **k: real(*a, **k) if reloaded[0] else (None, m.LOCAL_DEVICE_BUSY, None)
+    after, served = _spawns_after_a_reload_of_an_idle_local_feed(make_idle)
+    assert served > 0 and len(after) == 1, \
+        f"the reload's capture serves; none is spawned only to be abandoned: {len(after)} spawned"
+
+
 # The commentary mic follows the on-air local slot. (#593)
 MIC = "Commentary Mic Device"
 

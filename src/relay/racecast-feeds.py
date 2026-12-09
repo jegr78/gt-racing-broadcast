@@ -10095,6 +10095,7 @@ class Feed:
                                            f"retry ({LOCAL_DEVICE_BUSY})")
                         while not self.stop and not self.advance.is_set():
                             self.advance.wait(1.0)
+                        self.advance.clear()
                         continue
                     time.sleep(dead_serve_backoff(self.dead_serves))
                     continue
@@ -10255,7 +10256,8 @@ class Feed:
                     # the 1 s timeout bounds the stop-check latency.
                     while not self.stop and not self.advance.is_set():
                         self.advance.wait(1.0)
-                    continue                       # top of loop re-evaluates; advance/stop handled there
+                    self.advance.clear()           # else the next serve exits at once on the stale wake
+                    continue
                 time.sleep(dead_serve_backoff(self.dead_serves))
                 continue
             time.sleep(RETRY_SLEEP)                 # served_ok serve that simply ended normally
