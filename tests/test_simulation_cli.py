@@ -829,7 +829,8 @@ def t_simulated_cli_and_control_center_use_the_simulated_relay_port():
         m._fetch_relay_page("/hud")
         data = m.relay_status_data(read_pid=lambda p: None, alive=lambda p: False)
         assert data["port"] == 41234, data
-        assert ui_ops.build_argv("kill-relay")[2] == "41234", "Kill relay frees the simulated port"
+        assert ui_ops.build_argv("kill-relay")[2:] == ["41234", "41001", "41002", "41003"], \
+            "Kill relay frees the simulated control and feed ports, never a live relay's"
         assert preflight.relay_status_url() == "http://127.0.0.1:41234/status"
         assert 41234 in preflight.relay_ports() and 8088 not in preflight.relay_ports()
     assert urls == ["http://127.0.0.1:41234/hud"], urls
