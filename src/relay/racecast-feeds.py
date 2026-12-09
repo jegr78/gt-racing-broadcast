@@ -70,6 +70,7 @@ import argparse, base64, collections, csv, datetime, functools, hashlib, hmac, h
 from http.server import BaseHTTPRequestHandler
 from urllib.parse import urlparse, quote, unquote, parse_qs, parse_qsl, urlencode, urljoin
 from urllib.request import Request, urlopen
+import urllib.error, urllib.request
 
 # OBS reflection (best effort). obs_ws lives in src/scripts (repo) or the
 # bundled tree (frozen). A missing client just disables reflection; it must
@@ -4589,18 +4590,31 @@ def latency_status_fields(target_s):
     return {"target_duration_s": target_s, "ultra_low_latency": is_ultra_low_latency(target_s)}
 
 
-def _get_manifest(url, cookies=None):
-    """GET a manifest the way streamlink does: the browser User-Agent and the cookie
-    jar. Without them YouTube answers 403 (measured 2026-10-18)."""
+class _HttpsOnlyRedirect(urllib.request.HTTPRedirectHandler):
+    """Follows a redirect only to https, so the cookie jar never goes out in clear text."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        if urlparse(newurl).scheme != "https":
+            raise urllib.error.URLError(f"refusing a non-https redirect ({code})")
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+def _hls_opener(cookies=None):
+    """The opener for a manifest or playlist read: the cookie jar, https-only redirects."""
     import http.cookiejar
-    import urllib.request
-    handlers = []
+    handlers = [_HttpsOnlyRedirect()]
     if cookies:
         jar = http.cookiejar.MozillaCookieJar(cookies)
         jar.load(ignore_discard=True, ignore_expires=True)
         handlers.append(urllib.request.HTTPCookieProcessor(jar))
+    return urllib.request.build_opener(*handlers)
+
+
+def _get_manifest(url, cookies=None):
+    """GET a manifest the way streamlink does: the browser User-Agent and the cookie
+    jar. Without them YouTube answers 403 (measured 2026-10-18)."""
     req = Request(url, headers={"User-Agent": STREAMLINK_YT_UA})
-    with urllib.request.build_opener(*handlers).open(req, timeout=10) as r:   # noqa: S310  https HLS only
+    with _hls_opener(cookies).open(req, timeout=10) as r:   # noqa: S310  https HLS only
         return r.read(65536).decode("utf-8", errors="replace")
 
 
@@ -4694,15 +4708,8 @@ def complete_playlist(raw, cap):
 
 def _read_playlist(url, cookies=None):
     """GET a media playlist like _get_manifest, read up to OFFSET_PLAYLIST_CAP."""
-    import http.cookiejar
-    import urllib.request
-    handlers = []
-    if cookies:
-        jar = http.cookiejar.MozillaCookieJar(cookies)
-        jar.load(ignore_discard=True, ignore_expires=True)
-        handlers.append(urllib.request.HTTPCookieProcessor(jar))
     req = Request(url, headers={"User-Agent": STREAMLINK_YT_UA})
-    with urllib.request.build_opener(*handlers).open(req, timeout=10) as r:   # noqa: S310  https HLS only
+    with _hls_opener(cookies).open(req, timeout=10) as r:   # noqa: S310  https HLS only
         return complete_playlist(r.read(OFFSET_PLAYLIST_CAP), OFFSET_PLAYLIST_CAP)
 
 
@@ -4738,12 +4745,13 @@ TWITCH_RESOLVE_RETRY_S = 60.0
 def twitch_offset_source(url, twitch_token, tier, resolve=None, get=None, clock=time.monotonic):
     """A callable returning the Twitch media playlist text. The playlist URL is resolved
     through streamlink and again after a failed read, since its token expires; a resolve
-    that found no URL waits TWITCH_RESOLVE_RETRY_S before the next one."""
+    that found no URL, or whose URL failed before any read, waits TWITCH_RESOLVE_RETRY_S
+    before the next one."""
     get = get or _read_playlist
     resolve = resolve or (lambda cmd: subprocess.run(
         cmd, capture_output=True, text=True, encoding="utf-8", errors="replace",
         timeout=30, env=external_tool_env(), **_no_window_kwargs()).stdout)
-    resolved, retry_at = [], [0.0]
+    resolved, retry_at, read_ok = [], [0.0], [False]
     def read():
         if not resolved:
             if clock() < retry_at[0]:
@@ -4753,11 +4761,16 @@ def twitch_offset_source(url, twitch_token, tier, resolve=None, get=None, clock=
                 retry_at[0] = clock() + TWITCH_RESOLVE_RETRY_S
                 return None
             resolved.append(out[-1].strip())
+            read_ok[0] = False
         try:
-            return get(resolved[0])
+            body = get(resolved[0])
         except Exception:
             resolved.clear()
+            if not read_ok[0]:
+                retry_at[0] = clock() + TWITCH_RESOLVE_RETRY_S
             raise
+        read_ok[0] = True
+        return body
     return read
 
 
@@ -9532,9 +9545,10 @@ class Feed:
         self.on_step_down = None          # relay-set callback(feed, stint, from_tier, to_tier)
         self.quality = None               # last streamlink-selected quality (e.g. "720p")
         self.target_duration_s = None     # HLS #EXT-X-TARGETDURATION of the current serve (spec 2026-10-17)
+        self._offset_lock = threading.Lock()
+        self.offset_lags = collections.deque(maxlen=FEED_OFFSET_SAMPLES)
         self.offset_source = None         # #1456: callable -> the serve's media playlist text
         self.offset_platform = None
-        self.offset_lags = collections.deque(maxlen=FEED_OFFSET_SAMPLES)
         self.ring = None              # set by the relay when fan-out is enabled (#358); None → direct-serve
         self.fanout_server = None     # its FeedFanoutServer (fan-out on); the freeze detector reads its snap count (#488)
         self.cover_tap = None         # FeedCoverTap writing this feed's cover still (spec 2026-10-17)
@@ -9550,19 +9564,32 @@ class Feed:
         self.source_state = None      # #495: "not_live_yet"/"ended"/None (why the feed isn't serving)
         self.offline_since = None     # #495: epoch the source first became classified-offline (else None)
 
+    @property
+    def offset_source(self):
+        return self._offset_source
+
+    @offset_source.setter
+    def offset_source(self, src):
+        """Each serve's source starts a fresh lag window."""
+        with self._offset_lock:
+            self._offset_source = src
+            self.offset_lags.clear()
+
     def poll_offset(self, now=None):
-        """Read the serve's playlist once and keep how far its edge lags `now` (#1456).
-        Without a source the window empties, so a new serve starts fresh."""
+        """Read the serve's playlist once and keep how far its edge lags `now` (#1456);
+        a read that outlasts its source adds nothing."""
         src = self.offset_source
         if src is None:
-            self.offset_lags.clear()
             return
         try:
             edge = playlist_edge_time(src())
         except Exception:       # noqa: BLE001  the estimate is a bonus; a read never fails the feed
             return
-        if edge is not None and self.offset_source is src:
-            self.offset_lags.append(max(0.0, (time.time() if now is None else now) - edge))
+        if edge is None:
+            return
+        with self._offset_lock:
+            if self._offset_source is src:
+                self.offset_lags.append(max(0.0, (time.time() if now is None else now) - edge))
 
     def _offset_loop(self):
         while not self.stop:
