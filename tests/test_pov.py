@@ -3088,14 +3088,19 @@ def t_local_feed_idles_with_the_device_hint():
     assert m.LOCAL_DEVICE_BUSY in f.last_error, f.last_error
 
 
-class _LiveProc(_FakeProc):
+class _LiveProc:
     """A capture that keeps its stdout open after the first bytes until it is killed."""
     def __init__(self, cmd):
-        super().__init__(cmd, payload=b"")
+        import io as _io
+        self.cmd = cmd
         r, self._w = os.pipe()
         os.write(self._w, b"\x47" * 188 * 4)
         self.stdout = os.fdopen(r, "rb")
+        self.stderr = _io.BytesIO(b"")
         self.returncode = None
+
+    def poll(self): return self.returncode
+    def wait(self, timeout=None): return self.returncode
 
     def kill(self):
         if self.returncode is None:
