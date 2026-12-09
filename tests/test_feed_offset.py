@@ -38,6 +38,8 @@ def t_a_playlist_without_a_date_time_has_no_edge():
     assert m.playlist_edge_time("") is None
     bad = YOUTUBE.replace("2026-12-09T06:00:00.000+00:00", "yesterday")
     assert m.playlist_edge_time(bad) is None, "an unreadable date-time gives no edge, not a wrong one"
+    late_bad = TWITCH.replace("2026-12-09T05:59:58.000Z", "soon")
+    assert m.playlist_edge_time(late_bad) is None, "an older date-time would put the edge too early"
 
 
 def t_the_offset_is_the_mean_platform_lag_plus_the_relay_lag():
@@ -165,8 +167,10 @@ def _health_line(feed):
     js = ("const FEED_PLATFORM_TAG = {youtube: 'YT'}; const fmtDur = s => s + 's';"
           "const qualityHeight = () => null; const escapeHtml = s => s;\n" + page[i:j]
           + f"\nprocess.stdout.write(healthLine('Feed A', {json.dumps(feed)}));")
-    return subprocess.run([node, "-"], input=js, capture_output=True, text=True,
-                          encoding="utf-8", errors="replace", check=True, timeout=30).stdout
+    proc = subprocess.run([node, "-"], input=js, capture_output=True, text=True,
+                          encoding="utf-8", errors="replace", timeout=30)
+    assert proc.returncode == 0, f"the health line must render for {feed}: {proc.stderr[-300:]}"
+    return proc.stdout
 
 
 def t_the_panel_shows_the_offset_of_a_serving_feed():
