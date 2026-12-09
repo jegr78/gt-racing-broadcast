@@ -1381,7 +1381,7 @@ class CommentatorRole(LiveColumn, CrewChat, Surface):
 
 @register
 class ViewerRole(Surface):
-    """A viewer on the public timing page: `read` (cars) returns what the page shows,
+    """A viewer on the public timing page: `read` (cars, league, timeout) returns what the page shows,
     `class_filter` (class) picks a class."""
     kind = "viewer"
     ready = selectors.READY["VIEWER"]
@@ -1400,11 +1400,16 @@ class ViewerRole(Surface):
 
     def act_read(self, args):
         """What the page shows once it lists `cars` rows (default 1; 0 reads at once) and, with
-        `league`, the league widgets above the timing."""
+        `league`, the league widgets above the timing. `timeout` (seconds, default CONFIRM_S)
+        bounds each wait: the public page runs the relay's public delay behind."""
         cars = int(args.get("cars", 1))
-        self.until(lambda: self.count(self.sel("rows")) >= cars, f"{cars} cars in the timing")
+        timeout = args.get("timeout", CONFIRM_S)
+        if type(timeout) not in (int, float) or not 1 <= timeout <= 120:
+            raise StepError(f"read: timeout is 1-120 seconds, not {timeout!r}")
+        self.until(lambda: self.count(self.sel("rows")) >= cars, f"{cars} cars in the timing", timeout=timeout)
         if args.get("league"):
-            self.until(lambda: self.shown(self.sel("league")), "the league widgets above the timing")
+            self.until(lambda: self.shown(self.sel("league")), "the league widgets above the timing",
+                       timeout=timeout, slow=None)
         return self.facts()
 
     def act_class_filter(self, args):

@@ -2161,6 +2161,24 @@ def t_a_viewer_opens_the_timing_link_and_reads_the_page():
     fails(lambda: late.do("read", {}), "no timing link yet")
 
 
+def t_a_viewer_read_waits_as_long_as_its_timeout_for_the_delayed_league_block():
+    role, page, _ = make(party.ViewerRole, links={"timing": "L"})
+    page.add("#timing tbody tr", count=2, texts=["1", "2"])
+    page.add("#state", text="", visible=False)
+    page.add("#fastest", text="", visible=False)
+    page.after(32.0, lambda: page.add("#league", text="LIVE SCORE ALF 0 BRV 0"))
+    fails(lambda: role.do("read", {"cars": 2, "league": True}), "the league widgets above the timing")
+    start = page.clock.t
+    try:
+        out = role.do("read", {"cars": 2, "league": True, "timeout": 45})
+    except roles.StepError as exc:
+        raise AssertionError(f"a read with timeout 45 waits out the public page's 30 s delay: {exc}") from None
+    assert out["league"] == "LIVE SCORE ALF 0 BRV 0" and page.clock.t - start < 45, \
+        f"the public page's 30 s delay fits in the read's own timeout: {out}"
+    fails(lambda: role.do("read", {"timeout": 0}), "timeout is 1-120 seconds")
+    fails(lambda: role.do("read", {"timeout": "45"}), "timeout is 1-120 seconds")
+
+
 def t_a_freshly_opened_page_is_read_once_it_has_rendered():
     role, page, _ = make(party.ViewerRole, links={"timing": "L"})
     page.add("#session", text="")
