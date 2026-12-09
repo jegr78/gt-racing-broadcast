@@ -50,7 +50,10 @@ class _Line:
             self.grid.setdefault((int(x // GRID_M), int(z // GRID_M)), []).append(i)
 
     def point_at(self, station):
-        """(x, z) at a station along the closed line."""
+        """(x, z) at a station along the closed line; (None, None) for a non-finite
+        station or a line of zero length."""
+        if not self.length > 0 or not math.isfinite(station):
+            return None, None
         st = station % self.length
         i = bisect.bisect_right(self.cum, st)
         (x0, z0) = self.pts[i - 1]
