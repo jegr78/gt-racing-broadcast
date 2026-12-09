@@ -717,6 +717,47 @@ const fetch = (path) => path.startsWith("/parts/data")
             f"a poll answered after the final Part ended must not show it live again: {status!r}, hidden={hidden}"
 
 
+def t_an_unchanged_league_graphic_is_not_reloaded_every_poll():
+    html = _html()
+    funcs = _func_src(html, "leagueResultLine") + "\n}\n" + _func_src(html, "renderLeague") + "\n}\n"
+    out = _run_js("""
+let loads = 0;
+const els = {};
+function mk(s) {
+  const n = {hidden: false, textContent: "", value: "", classList: {toggle() {}}, appendChild() {},
+             dataset: new Proxy({}, {set(t, k, v) { t[k] = String(v); return true; }})};
+  if (s === "#leagueGfxImg") Object.defineProperty(n, "src", {set() { loads++; }, get() { return ""; }});
+  return n;
+}
+const $ = s => els[s] || (els[s] = mk(s));
+const document = {activeElement: null};
+function Option() { return {}; }
+const RC_API = p => p;
+let leagueGfxRace = null;
+""" + funcs + """
+const d = {configured: true, event: {ref: "E1", current: "R1", races: [{race: "R1"}]},
+           results: [{race: "R1", state: "stored", graphic: true, updated_at: 1733750000.25}]};
+renderLeague(d); renderLeague(d); renderLeague(d);
+const first = loads;
+d.results[0].updated_at = 1733750009.5; renderLeague(d);
+console.log(JSON.stringify([first, loads]));""")
+    if out is not None:
+        assert json.loads(out) == [1, 2], f"the graphic reloads only when the result's time changes: {out}"
+
+
+def t_a_submitted_link_opens_only_as_a_stream_url():
+    html = _html()
+    row = _func_src(html, "subRow")
+    assert 'if (previewUrlOk(e.proposed_url)) window.open(e.proposed_url, "_blank", "noopener");' in row and \
+        'tr.querySelector(".prev").disabled = !previewUrlOk(e.proposed_url);' in row, \
+        f"PREVIEW opens a commentator's link only when it is an https stream URL: {row}"
+    out = _run_js(_func_src(html, "previewUrlOk") + "\n}\nconsole.log(JSON.stringify(" + json.dumps(
+        ["https://www.youtube.com/watch?v=abc", "javascript:alert(1)", "UCabcdefghijklmnopqrstuv",
+         "data:text/html,x", "https://evil.example/"]) + ".map(previewUrlOk)));")
+    if out is not None:
+        assert json.loads(out) == [True, False, False, False, False], out
+
+
 def t_track_pill_treats_an_empty_candidate_list_as_no_track():
     html = _html()
     out = _run_js(_func_src(html, "trackOf") + "\n}\n" + _func_src(html, "trackLabel") + """
