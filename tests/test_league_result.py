@@ -290,6 +290,8 @@ def t_the_director_can_discard_a_held_finish():
 def t_send_again_after_a_discard_sends_the_result_that_was_sent():
     with tempfile.TemporaryDirectory() as d, league_sim.LeagueSim(key=KEY) as sim:
         exp, src, wall, path = _held(d, sim)
+        first = sim.calls(call="result")[0]["body"]
+        assert lr.iso(ls.read(path)["finished_at"]) == first["finished_at"], "a held finish keeps leg-1's finish time"
         assert exp.discard_held() == {"ok": True}
         r = exp.resend()
         assert r["ok"] and r["rebuilt"] is False, f"a discarded finish is no source for SEND AGAIN: {r}"
@@ -297,8 +299,7 @@ def t_send_again_after_a_discard_sends_the_result_that_was_sent():
         last = sim.calls(call="result")[-1]["body"]
         assert (last["race"], last["entries"][0]["laps"]) == ("leg-1", 10), \
             f"SEND AGAIN after DISCARD sends leg-1's own result, not the discarded finish: {last}"
-        first = sim.calls(call="result")[0]["body"]
-        assert last["finished_at"] == first["finished_at"], "the discard keeps leg-1's finish time"
+        assert last["finished_at"] == first["finished_at"], "SEND AGAIN keeps leg-1's finish time"
 
 
 def t_a_race_pick_while_a_finish_is_held_is_refused():
