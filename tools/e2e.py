@@ -820,6 +820,10 @@ def _check_league_timing(base, home, until):
         assert status == 200, (status, d)
         return d
     assert "league" not in timing(), "default off: the timing body carries no league block"
+    st, body, _h = E.http_request(base + "/drivers/race/settings", method="POST",
+                                  headers={"Content-Type": "application/json"},
+                                  data=json.dumps({"public_delay_s": 0}).encode())
+    assert st == 200, (st, body)    # the public delay (default 30 s) would hold the widgets back
     with open(os.path.join(home, "profiles", "demo", "profile.env"), "a", encoding="utf-8") as fh:
         fh.write(f"\n{league_widgets.TIMING_KEY}=1\n")
     until("the timing page never carried the league widgets",

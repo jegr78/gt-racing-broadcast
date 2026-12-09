@@ -147,7 +147,7 @@ def t_the_public_timing_link_serves_roster_brand_logos_and_nothing_else():
 def t_the_public_data_names_only_brands_with_a_logo():
     assets, brands = _brand_dirs()
     srv, port, _lp, link, _hub = _timing_server(assets_dir=assets, brands_dir=brands)
-    srv.race_svc.dashboard = lambda: {"v": 1, "mode": "race", "entries": [
+    srv.race_svc.dashboard = lambda audience="tower": {"v": 1, "mode": "race", "entries": [
         {"pos": 1, "entry": "Team A #1", "brand": "bmw", "brand_name": "BMW"},
         {"pos": 2, "entry": "Team B #2", "brand": "ghost", "brand_name": "Ghost"}]}
     try:
@@ -229,12 +229,14 @@ def t_the_public_timing_link_reaches_timing_data_and_nothing_else():
         assert _req(port, f"/console/timing?l={invite_like}")[0] == 403, "the drivers' invite is no timing link"
         st, text, h = _req(port, f"/console/timing?l={link}")
         assert st == 200 and "Live timing" in text and "Set-Cookie" not in h, (st, h)
+        race.set_settings({"delay_s": 5, "public_delay_s": 45})
         race.tick()
         st, text, _h = _req(port, f"/console/timing/data?l={link}")
         data = json.loads(text)
         assert st == 200 and data["v"] == 1 and "entries" in data, text[:200]
         for leak in ("conn", "https://", "visible", '"x"'):
             assert leak not in text, f"{leak} must not reach the public page"
+        assert data["delay_s"] == 45, f"the public timing follows its own delay, not the tower's: {data['delay_s']}"
         assert _req(port, f"/console/timing/data?l={link}", b"{}", {"Content-Type": "application/json"})[0] == 404
         assert _req(port, f"/console/race-control/drivers/timing-link?t={g._tok('dave')}")[0] == 200
         assert _req(port, "/console/drivers/race?l=" + link)[0] in (401, 403), "the link opens nothing else"
@@ -1886,6 +1888,12 @@ def t_both_desks_act_with_their_identity():
         st, text, _h = _req(port, f"/console/drivers/dashboard?t={alice}")
         dash = _json.loads(text)
         assert st == 200 and dash["v"] == 1 and "conn" not in text, (st, text[:200])
+        srv.race_svc.set_settings({"delay_s": 7, "public_delay_s": 40})
+        st, text, _h = _req(port, f"/console/drivers/dashboard/live?t={alice}")
+        assert st == 200 and _json.loads(text)["delay_s"] == 0, f"the cockpit reads the race live: {st} {text[:120]}"
+        assert _json.loads(_req(port, f"/console/drivers/dashboard?t={alice}")[1])["delay_s"] == 7, \
+            "the dashboard route keeps the tower's delay"
+        assert _req(port, "/console/drivers/dashboard/live")[0] in (401, 403), "the live timing needs a console identity"
         st, text, _h = _req(port, f"/console/drivers/line?t={alice}")
         assert st == 200 and len(_json.loads(text)["points"]) > 100, text[:120]
         assert _req(port, f"/console/drivers/readiness?t={alice}")[0] == 403, "controls stay crew-only"
@@ -2396,7 +2404,7 @@ def t_timing_revalidation_handles_lists_weak_tags_and_encodings():
 
 def t_a_failing_timing_build_answers_503_with_a_pace():
     srv, port, _lp, link, _hub = _timing_server()
-    srv.race_svc.dashboard = lambda: 1 / 0
+    srv.race_svc.dashboard = lambda audience="tower": 1 / 0
     try:
         st, _b, h = _req_raw(port, f"/console/timing/data?l={link}")
         assert st == 503 and float(h["X-Poll-After"]) >= 2.0, (st, h)

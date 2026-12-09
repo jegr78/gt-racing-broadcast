@@ -7903,7 +7903,8 @@ def t_driver_race_settings_go_to_the_relay_or_the_file():
     path = os.path.join(d, "driver-race.json")
     league = os.path.join(d, "profile", "driver-race.json")
     assert m.event_race_read_data(path=path, league_path=league)["settings"] == {
-        "formation": True, "finish_mode": "laps", "lap_count": None, "delay_s": 0, "visible": False,
+        "formation": True, "finish_mode": "laps", "lap_count": None, "delay_s": 0, "public_delay_s": 30,
+        "visible": False,
         "show_compound": True, "show_fuel": True, "class_laps": {}, "restart": "keep", "last_lap_s": 5}
     off = m.event_race_write_data({"formation": False, "lap_count": 20}, alive=lambda: False, path=path, league_path=league)
     assert off["ok"] and off["applied"] == "file" and off["settings"]["lap_count"] == 20, off
