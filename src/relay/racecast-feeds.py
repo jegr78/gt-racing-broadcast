@@ -16174,7 +16174,7 @@ def make_handler(relay, panel_path=None, hud_source=None, hud_path=None, assets_
                 offered = listed() if (listed and not relay.solo) else []
                 if not offered:
                     segment = None   # the page offered no label: register by entry only
-                elif segment not in offered and segment not in (driver_segments() if driver_segments else []):
+                elif segment not in offered:
                     return self._send({"error": "pick your stint or segment from the list"}, 400)
                 if hub.entry_full(body["entry"]):
                     return self._send({"error": "this entry already has its live senders: "
@@ -17257,10 +17257,11 @@ class HudMessageAuto:
         if state == prev or state is None:
             return
         done = True
-        if state in driver_race.COUNTING and prev not in driver_race.COUNTING:
+        msg = self._hud.data().get("raceControl") or ""     # the lock only when a change is due
+        if state in driver_race.COUNTING and prev not in driver_race.COUNTING and msg == FORMATION_MESSAGE:
             done = self._replace(FORMATION_MESSAGE, "")
         elif state in ("finishing", "finished") and prev not in ("finishing", "finished") \
-                and CHEQUERED_MESSAGE in self._hud.vocab().get("racecontrol", []):
+                and msg == FINAL_LAP_MESSAGE and CHEQUERED_MESSAGE in self._hud.vocab().get("racecontrol", []):
             done = self._replace(FINAL_LAP_MESSAGE, CHEQUERED_MESSAGE)
         if done:
             self._prev = state     # a failed change runs again on the next tick
