@@ -171,6 +171,21 @@ def t_the_line_fetch_goes_through_the_pages_fetch_at_call_time():
         assert got == ["/console/drivers/line"], f"the Funnel prefix shim applies to the line fetch: {got}"
 
 
+def t_a_draw_while_the_next_track_loads_leaves_the_old_map():
+    got = _node(_DOM + _src("ui", "track-map.js") + r"""
+      (async function () {
+        const svg = node("svg"), map = TrackMap.create(svg);
+        await map.sync("suzuka");
+        fetch = () => new Promise(() => {});      // the new track's line is still on its way
+        map.sync("spa");
+        try { map.draw([{entry: "a", number: "7", pos: 1, x: 10, z: 0}]); return "drawn"; }
+        catch (e) { return String(e); }
+      })().then(r => console.log(JSON.stringify(r)));""")
+    if got is None:
+        return
+    assert got == "drawn", f"a poll during a track change draws nothing new instead of throwing: {got}"
+
+
 def t_race_control_shows_the_map_on_top_of_the_chats():
     page = _src("racecontrol", "race-control.html")
     rail = page[page.index('<aside class="rail"'):page.index("</aside>")]
