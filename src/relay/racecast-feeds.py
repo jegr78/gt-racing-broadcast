@@ -2899,8 +2899,11 @@ def _mask_webhook(text, url):
     return text
 
 
+WEBHOOK_SUPERSEDED = "superseded by a newer value"
+
+
 def push_webhook_retrying(url, payload, expected_action=None, *,
-                          post=None, sleep=None, rand=None, now=None,
+                          post=None, sleep=None, rand=None, now=None, superseded=None,
                           attempts=WEBHOOK_RETRY_ATTEMPTS,
                           base_delay=WEBHOOK_RETRY_BASE_S,
                           budget_s=WEBHOOK_RETRY_BUDGET_S,
@@ -2914,7 +2917,8 @@ def push_webhook_retrying(url, payload, expected_action=None, *,
     m.post_webhook monkeypatch seam keeps working; injectable for deterministic
     tests. Every failed attempt and the final failure are logged as WARNING, a
     success that needed a retry or took WEBHOOK_SLOW_S as INFO (#767); the URL and
-    its key never reach the log or *err*."""
+    its key never reach the log or *err*. A `superseded` callable that turns True
+    stops before the next attempt with WEBHOOK_SUPERSEDED."""
     post = post or post_webhook
     sleep = sleep or time.sleep
     rand = rand or random.random
@@ -2928,6 +2932,9 @@ def push_webhook_retrying(url, payload, expected_action=None, *,
     for i in range(max(1, attempts)):
         if i > 0 and (now() - start) >= budget_s:
             break
+        if superseded is not None and superseded():
+            LOG.info("sheet push %s dropped after %d attempt(s): a newer value is queued", label, tried)
+            return False, WEBHOOK_SUPERSEDED, body
         tried = i + 1
         t0 = now()
         try:
@@ -2948,6 +2955,8 @@ def push_webhook_retrying(url, payload, expected_action=None, *,
                     label, tried, attempts, now() - t0, err)
         if webhook_error_permanent(err) or i + 1 >= attempts:
             break                            # permanent config error -> no retry
+        if superseded is not None and superseded():
+            continue                         # dropped at the loop's top, without the backoff
         delay = base_delay * (2 ** i) + rand() * base_delay
         if (now() - start) + delay >= budget_s:
             break
@@ -8922,6 +8931,10 @@ class SetupControl(PushHealth):
         # saved at once competed at the script and slowed each other into a
         # timeout (#780). Background HUD/team pushes do not take this lock.
         self._sync_lock = threading.Lock()
+        # Setup fields: one pusher per header sends only its newest value, so an older
+        # value's retry never lands after a newer one. Never held across a push.
+        self._field_lock = threading.Lock()
+        self._field_seq, self._field_next, self._field_busy = {}, {}, set()
         # Schedule/Qualifying/POV saves answer at once and are pushed by one
         # background worker, in order (spec 2026-10-06-async-panel-sheet-saves).
         self.saves = pending_saves.PendingSaves()
@@ -8942,6 +8955,8 @@ class SetupControl(PushHealth):
     def _push(self, payload, expected_action, **retry):
         ok, err, _body = push_webhook_retrying(self.push_url, payload, expected_action,
                                                **retry)
+        if err == WEBHOOK_SUPERSEDED:
+            return ok, err
         # diagnostics: single ref assignments, no lock needed
         if ok:
             self.push_status, self.last_error = "ok", None
@@ -9109,14 +9124,33 @@ class SetupControl(PushHealth):
         if value and value not in self.hud.vocab().get(key, []):
             return {"error": f"not in the Configuration vocabulary: {value!r} "
                              "(add it to the Configuration tab first)"}
-        self.hud.set_override(hud_key, value, now)
-        threading.Thread(target=self._push_setup, args=(header, value),
-                         daemon=True).start()
+        with self._field_lock:
+            self._field_seq[header] = self._field_seq.get(header, 0) + 1
+            self._field_next[header] = value
+            self.hud.set_override(hud_key, value, now)
+            start = header not in self._field_busy
+            self._field_busy.add(header)
+        if start:
+            threading.Thread(target=self._drain_field, args=(header,), daemon=True).start()
         return {"ok": True, "field": key, "value": value, "pending": True}
 
-    def _push_setup(self, header, value):
+    def _drain_field(self, header):
+        """Push the header's newest value until no newer one is queued."""
+        while True:
+            with self._field_lock:
+                if header not in self._field_next:
+                    self._field_busy.discard(header)
+                    return
+                value, seq = self._field_next.pop(header), self._field_seq[header]
+            self._push_setup(header, value, superseded=functools.partial(self._field_superseded, header, seq))
+
+    def _field_superseded(self, header, seq):
+        with self._field_lock:
+            return self._field_seq.get(header) != seq
+
+    def _push_setup(self, header, value, superseded=None):
         ok, _err = self._push({"action": "setup", "fields": {header: value}},
-                              "setup")
+                              "setup", superseded=superseded)
         if ok:
             self.hud.refresh()   # confirm now, not at the next poll tick
 
