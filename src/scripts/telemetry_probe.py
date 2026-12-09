@@ -10,6 +10,7 @@ length and the packet bytes exactly as the console sent them.
 """
 import collections
 import hmac
+import math
 import re
 import struct
 import threading
@@ -65,14 +66,21 @@ def decode_batch(body):
     return packets
 
 
+def _finite(v, digits=None):
+    """`v` rounded to `digits`, or None for NaN and infinity, which JSON cannot carry."""
+    if not math.isfinite(v):
+        return None
+    return v if digits is None else round(v, digits)
+
+
 def _sample(kind, pid, plain, wall):
     pkt = gt7_telemetry.parse_packet(plain)
     return {"t": round(wall, 3), "pid": pid, "kind": kind, "lap": pkt.lap,
-            "speed_kmh": round(pkt.speed_mps * 3.6, 1), "on_track": pkt.on_track,
+            "speed_kmh": _finite(pkt.speed_mps * 3.6, 1), "on_track": pkt.on_track,
             "paused": pkt.paused, "loading": pkt.loading, "best_ms": pkt.best_ms,
             "last_ms": pkt.last_ms, "race_position": pkt.race_position,
-            "car_count": pkt.car_count, "fuel_l": round(pkt.fuel_level, 2),
-            "x": pkt.pos_x, "z": pkt.pos_z}
+            "car_count": pkt.car_count, "fuel_l": _finite(pkt.fuel_level, 2),
+            "x": _finite(pkt.pos_x), "z": _finite(pkt.pos_z)}
 
 
 class _Sender:
