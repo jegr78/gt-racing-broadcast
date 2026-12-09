@@ -9168,7 +9168,12 @@ class SetupControl(PushHealth):
             start = header not in self._field_busy
             self._field_busy.add(header)
         if start:
-            threading.Thread(target=self._drain_field, args=(header,), daemon=True).start()
+            try:
+                threading.Thread(target=self._drain_field, args=(header,), daemon=True).start()
+            except RuntimeError as e:
+                with self._field_lock:
+                    self._field_busy.discard(header)
+                return {"error": f"push not started: {e}"}
         return {"ok": True, "field": key, "value": value, "pending": True}
 
     def _drain_field(self, header):
@@ -9179,7 +9184,10 @@ class SetupControl(PushHealth):
                     self._field_busy.discard(header)
                     return
                 value, seq = self._field_next.pop(header), self._field_seq[header]
-            self._push_setup(header, value, superseded=functools.partial(self._field_superseded, header, seq))
+            try:
+                self._push_setup(header, value, superseded=functools.partial(self._field_superseded, header, seq))
+            except Exception:   # the header must stay pushable
+                LOG.exception("sheet push setup %s raised", header)
 
     def _field_superseded(self, header, seq):
         with self._field_lock:
