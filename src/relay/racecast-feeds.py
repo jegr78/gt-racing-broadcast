@@ -9552,7 +9552,7 @@ class Feed:
             edge = playlist_edge_time(src())
         except Exception:       # noqa: BLE001  the estimate is a bonus; a read never fails the feed
             return
-        if edge is not None:
+        if edge is not None and self.offset_source is src:
             self.offset_lags.append(max(0.0, (time.time() if now is None else now) - edge))
 
     def _offset_loop(self):
@@ -9945,7 +9945,8 @@ class Feed:
         return time.monotonic() - serve_started, (self.proc.returncode or 0)
 
     def run(self):
-        threading.Thread(target=self._offset_loop, daemon=True).start()
+        if self.name != "POV":
+            threading.Thread(target=self._offset_loop, daemon=True).start()
         while not self.stop:
             ch, i = self.current_channel()
             if not ch:

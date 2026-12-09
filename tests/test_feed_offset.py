@@ -84,6 +84,16 @@ def t_a_failed_or_dateless_read_adds_no_lag():
     assert list(f.offset_lags) == [], list(f.offset_lags)
 
 
+def t_a_read_that_outlasts_its_serve_adds_no_lag():
+    f = _feed()
+    def slow():
+        f.offset_source = lambda: YOUTUBE     # the next serve started during the read
+        return YOUTUBE
+    f.offset_source = slow
+    f.poll_offset(T0 + 20.0)
+    assert list(f.offset_lags) == [], "the old serve's lag would open the new serve's window"
+
+
 def t_a_truncated_playlist_adds_no_lag():
     f = _feed()
     f.offset_source = lambda: None
