@@ -25,11 +25,12 @@ from urllib.parse import urlencode, urlsplit
 
 import atomic_replace
 import http_util
+import league_slots
 import simulation
 import timing_host
 
 V = 1
-FILENAME = "league-event.json"
+FILENAME = league_slots.EVENT_FILE
 MAX_BODY = 256 * 1024
 SOCKET_TIMEOUT_S = 5.0
 READ_DEADLINE_S = 10.0          # one whole request, so a dripping answer cannot hold a call
@@ -43,8 +44,8 @@ HOLD_S = 30.0                   # a widget value outlives its last good answer t
 MIN_GAP_S = 1.0                 # a wake on a position change sends no sooner after the last send
 HISTORY_S = 150.0               # the public timing page's longest delay (120 s) plus HOLD_S
 
-MAX_REF = 128
-MAX_RACES = 16
+MAX_REF = league_slots.MAX_REF
+MAX_RACES = league_slots.MAX_RACES
 MAX_WIDGETS = 8
 MAX_VALUES = 8
 MAX_ROWS = 64
@@ -54,7 +55,7 @@ MAX_LABEL = 40
 MAX_VALUE = 16
 MAX_RANK = 999
 MAX_MESSAGE = 200
-RACE_RE = re.compile(r"[A-Za-z0-9_-]{1,64}")
+RACE_RE = league_slots.RACE_RE
 WIDGET_ID_RE = re.compile(r"[a-z0-9-]{1,32}")
 FORMS = ("score", "table")
 STATUSES = ("stored", "pending")
@@ -132,9 +133,8 @@ def settings(url, key):
     return Settings(url.rstrip("/"), key), ""
 
 
-def _has_control(s):
-    """Whether `s` holds a C0 or C1 control character or DEL."""
-    return any(ord(c) < 32 or 127 <= ord(c) <= 159 for c in s)
+_has_control = league_slots.has_control
+ref_problem = league_slots.ref_problem
 
 
 def _text(v, limit, allow_empty=False):
@@ -358,17 +358,6 @@ def parse_result_status(doc, service_url):
     return {"status": doc["status"], "message": message,
             "link": _https_link(doc.get("link")),
             "graphic_url": same_origin(doc.get("graphic_url"), service_url)}
-
-
-def ref_problem(ref):
-    """Why `ref` cannot name an event, or ""."""
-    if not isinstance(ref, str) or not ref.strip():
-        return "the reference is empty"
-    if len(ref) > MAX_REF:
-        return f"the reference is longer than {MAX_REF} characters"
-    if _has_control(ref):
-        return "the reference holds control characters"
-    return ""
 
 
 def _explain_http(code):

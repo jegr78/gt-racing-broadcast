@@ -162,6 +162,62 @@ def t_obs_down_is_asked_only_once():
     assert any(w.startswith("Race Results: saved, but OBS did not read it again") for w in r["warnings"]), r
 
 
+def t_get_graphics_league_helpers_load_neither_http_util_nor_config():
+    import subprocess
+    probe = r"""
+import importlib.util, json, os, sys, tempfile
+root = sys.argv[1]
+sys.path.insert(0, os.path.join(root, "src", "scripts"))
+spec = importlib.util.spec_from_file_location("get_graphics", os.path.join(root, "src", "relay", "get-graphics.py"))
+gg = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(gg)
+run = tempfile.mkdtemp()
+out = os.path.join(run, "graphics")
+os.makedirs(out)
+with open(os.path.join(run, "league-event.json"), "w", encoding="utf-8") as fh:
+    json.dump({"ref": "M-1", "current": "leg-1", "races": [{"race": "leg-1"}]}, fh)
+with open(os.path.join(out, ".league-graphics.json"), "w", encoding="utf-8") as fh:
+    json.dump({"Schedule": {"ref": "M-1", "race": "leg-1", "name": "Schedule"}}, fh)
+ref = gg.loaded_event_ref(out)
+owned = gg.league_owned(out, ref)
+gg.take_back(out, "Schedule.png")
+print(json.dumps({"ref": ref, "owned": sorted(owned), "left": sorted(gg.league_owned(out, ref)),
+                  "loaded": sorted(m for m in ("http_util", "config", "league_service") if m in sys.modules)}))
+"""
+    r = subprocess.run([sys.executable, "-c", probe, ROOT], capture_output=True, text=True, errors="replace",
+                       timeout=60)
+    assert r.returncode == 0, r.stderr
+    got = json.loads(r.stdout.strip().splitlines()[-1])
+    assert got["loaded"] == [], f"get-graphics' league helpers stay stdlib-only, loaded: {got['loaded']}"
+    assert (got["ref"], got["owned"], got["left"]) == ("M-1", ["Schedule.png"], []), got
+
+
+def t_the_light_event_ref_matches_league_service_read():
+    import league_slots
+    cases = {
+        "valid": {"ref": "M-1", "current": "leg-2", "races": [{"race": "leg-1"}, {"race": "leg-2"}]},
+        "current not listed": {"ref": "M-1", "current": "leg-9", "races": [{"race": "leg-1"}]},
+        "empty ref": {"ref": " ", "current": "leg-1", "races": [{"race": "leg-1"}]},
+        "control ref": {"ref": "M\x1b1", "current": "leg-1", "races": [{"race": "leg-1"}]},
+        "long ref": {"ref": "M" * 200, "current": "leg-1", "races": [{"race": "leg-1"}]},
+        "bad race id": {"ref": "M-1", "current": "leg 1", "races": [{"race": "leg 1"}]},
+        "no races": {"ref": "M-1", "current": "leg-1", "races": []},
+        "not a dict": ["M-1"],
+    }
+    for name, doc in list(cases.items()) + [("not json", None), ("missing", ...)]:
+        d = tempfile.mkdtemp()
+        path = league_service.path_in(d)
+        if doc is None:
+            with open(path, "w", encoding="utf-8") as fh:
+                fh.write("{not json")
+        elif doc is not ...:
+            with open(path, "w", encoding="utf-8") as fh:
+                json.dump(doc, fh)
+        full = league_service.read(path)
+        assert league_slots.loaded_ref(os.path.join(d, "graphics")) == (full["ref"] if full else None), \
+            f"{name}: the light reader agrees with league_service.read"
+
+
 if __name__ == "__main__":
     for name, fn in sorted(globals().items()):
         if name.startswith("t_") and callable(fn):
