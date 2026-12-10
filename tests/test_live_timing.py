@@ -175,6 +175,44 @@ def t_no_snapshot_is_not_ready():
     assert lt.view(None) == {"v": 1, "ready": False, "phase": None, "label": "", "rows": []}
 
 
+def _result_page(title, kind, rows, **row):
+    return {"title": title, "kind": kind, "class": "", "rows": [
+        dict({"pos": i + 1, "entry": e, "number": str(i + 1), "team": f"Team {e}", "color": "#112233",
+              "text_color": "#fff", "brand": "bmw", "brand_name": "BMW", "best_ms": ms, "gap_ms": gap}, **row)
+        for i, (e, ms, gap) in enumerate(rows)]}
+
+
+RESULT_PAGES = [_result_page("Q1", "segment", [("A", 90000, 0), ("B", 90400, 400)]),
+                _result_page("Qualifying result", "result", [("B", 89000, 0), ("A", 90000, None)])]
+
+
+def t_the_shown_result_replaces_the_live_ranking():
+    snap = dict(QUALI_SNAP, result_shown=False, result_pages=RESULT_PAGES)
+    assert "result" not in lt.view(snap), "the snapshot's pages stay off the table until the Director shows them"
+    v = lt.view(snap, result=True)
+    assert [p["title"] for p in v["result"]["pages"]] == ["Q1", "Qualifying result"], v
+    row = v["result"]["pages"][0]["rows"][1]
+    assert row == {"pos": 2, "number": "2", "team": "Team B", "color": "#112233", "text_color": "#fff",
+                   "brand": "bmw", "brand_name": "BMW", "best_lap_ms": 90400, "gap_s": 0.4}, row
+    assert v["result"]["pages"][1]["rows"][1]["gap_s"] is None, v["result"]["pages"][1]
+    assert v["phase"] == "qualifying" and len(v["rows"]) == 2, "the live rows stay beside the result"
+
+
+def t_a_result_page_of_mixed_classes_carries_the_class():
+    page = _result_page("Qualifying result", "result", [("A", 90000, 0), ("B", 95000, 5000)])
+    page["rows"][0].update({"class": "GT3", "class_color": "#f00"})
+    page["rows"][1].update({"class": "GT4", "class_color": "#0f0"})
+    one = _result_page("GT3 · Q1", "segment", [("A", 90000, 0)], **{"class": "GT3", "class_color": "#f00"})
+    v = lt.view(dict(QUALI_SNAP, result_pages=[one, page]), result=True)
+    assert "class" not in v["result"]["pages"][0]["rows"][0], "a one-class page names its class in the title"
+    assert [r["class"] for r in v["result"]["pages"][1]["rows"]] == ["GT3", "GT4"], v["result"]["pages"][1]
+
+
+def t_the_result_needs_qualifying_and_pages():
+    assert "result" not in lt.view(RACE_SNAP, result=True), "no result over a race"
+    assert "result" not in lt.view(dict(QUALI_SNAP, result_pages=[]), result=True), "no pages: the live ranking"
+
+
 def _feeds():
     spec = importlib.util.spec_from_file_location("feeds_lt", os.path.join(ROOT, "src", "relay", "racecast-feeds.py"))
     mod = importlib.util.module_from_spec(spec)
@@ -512,6 +550,145 @@ def t_only_the_director_reaches_it_under_console():
     for h in ({"Sec-Fetch-Site": "cross-site"}, {"Referer": "https://foreign.example.test/x"}):
         code, _b, got = _route(lambda p, h=h: g._get(p, "/console/obs/live-timing/on", g._tok("bob"), headers=h))
         assert code == 403 and got == [], f"a cross-site GET never switches, even with a director token: {h}"
+
+
+
+# --- set_quali_result: the Director's QUALI RESULT key (#1515) ------------------------------------
+
+class _ResultRace:
+    def __init__(self, shown=False, pages=True):
+        self.shown, self.logged, self.pages = shown, [], pages
+
+    def has_result_pages(self):
+        return self.pages
+
+    def quali_result_shown(self):
+        return self.shown
+
+    def set_quali_result(self, who, on):
+        changed, self.shown = on != self.shown, on
+        return changed
+
+    def log(self, who, action, **fields):
+        self.logged.append((who, action, fields))
+
+
+def _qrelay(mode="qualifying"):
+    import types
+    return types.SimpleNamespace(solo=False, live_feed=lambda: "A", mode=mode)
+
+
+def t_quali_result_on_shows_the_pages_and_puts_the_table_on_air():
+    race, fake = _ResultRace(), _fakes().FakeObs()
+    payload, status = _gate().m.set_quali_result(_qrelay(), fake, True, who="director:bob", race_svc=race)
+    assert status == 200 and payload["shown"] is True and payload["changed"] is True, payload
+    assert race.shown is True and ("enable", "Stint", "Live Timing", True) in fake.calls, fake.calls
+    assert payload["live_timing"]["switched"] is True, "one press puts the result on air"
+
+
+def t_quali_result_off_leaves_the_table_on_air():
+    race, fake = _ResultRace(shown=True), _fakes().FakeObs(program="Stint", items={("Stint", "Live Timing"): True})
+    payload, status = _gate().m.set_quali_result(_qrelay(), fake, None, expect=True, who="director:bob",
+                                                 race_svc=race)
+    assert status == 200 and payload["shown"] is False and race.shown is False, payload
+    assert fake.calls == [], f"off only goes back to the live ranking: {fake.calls}"
+
+
+def t_quali_result_without_a_result_shows_nothing():
+    race, fake = _ResultRace(pages=False), _fakes().FakeObs()
+    payload, status = _gate().m.set_quali_result(_qrelay(), fake, True, race_svc=race)
+    assert status == 409 and "no qualifying result" in payload.get("error", ""), payload
+    assert race.shown is False and fake.calls == [], "a key without pages neither lights nor cuts"
+
+
+def t_live_timing_off_also_ends_the_quali_result():
+    race = _ResultRace(shown=True)
+    fake = _fakes().FakeObs(program="Stint", items={("Stint", "Live Timing"): True})
+    payload, status = _gate().m.set_live_timing(_qrelay(), fake, False, who="director:bob", race_svc=race)
+    assert status == 200 and race.shown is False, \
+        f"hiding the table ends the result, so the next QUALI RESULT press puts it on air again: {payload}"
+
+
+def t_quali_result_with_a_stale_from_changes_nothing():
+    race, fake = _ResultRace(shown=True), _fakes().FakeObs()
+    payload, status = _gate().m.set_quali_result(_qrelay(), fake, None, expect=False, race_svc=race)
+    assert status == 200 and payload == {"ok": True, "shown": True, "changed": False}, payload
+    assert race.shown is True and fake.calls == [], fake.calls
+
+
+def t_quali_result_needs_qualifying_mode():
+    race = _ResultRace()
+    payload, status = _gate().m.set_quali_result(_qrelay("race"), _fakes().FakeObs(), True, race_svc=race)
+    assert status == 409 and race.shown is False, payload
+    assert _gate().m.set_quali_result(_qrelay(), _fakes().FakeObs(), True, race_svc=None)[1] == 503
+
+
+def t_quali_result_without_obs_still_shows_and_says_so():
+    race = _ResultRace()
+    payload, status = _gate().m.set_quali_result(_qrelay(), None, True, race_svc=race)
+    assert status == 200 and race.shown is True and "not on air" in payload.get("note", ""), payload
+
+
+def t_quali_result_passes_the_tables_note_on():
+    race, fake = _ResultRace(), _fakes().FakeObs()
+    fake.set_current_program_scene = lambda scene, **_kw: (False, "cut refused")
+    payload, status = _gate().m.set_quali_result(_qrelay(), fake, True, race_svc=race)
+    assert status == 200 and "cut refused" in payload.get("note", ""), \
+        f"the panel toasts why the table did not reach the program: {payload}"
+
+
+def _qroute(fire, serve=None):
+    g = _gate()
+    srv = (serve or g._serve)()
+    got = []
+    orig = g.m.set_quali_result
+    g.m.set_quali_result = lambda relay, obs, on, expect=None, who="tailnet", race_svc=None: (
+        got.append({"on": on, "expect": expect, "who": who}), ({"ok": True}, 200))[1]
+    try:
+        code, body = fire(srv.server_address[1])
+        return code, body, got
+    finally:
+        g.m.set_quali_result = orig
+        srv.shutdown()
+
+
+def t_the_quali_result_post_forms():
+    g = _gate()
+    for body, want in (({"on": True}, (True, None)), ({"on": False}, (False, None)),
+                       ({"toggle": True, "from": True}, (None, True))):
+        code, _b, got = _qroute(lambda p, body=body: g._post(p, "/obs/quali-result", body=body))
+        assert code == 200 and [(c["on"], c["expect"], c["who"]) for c in got] == [(*want, "tailnet")], (body, got)
+    for body in ({}, {"on": "yes"}, {"toggle": True, "from": 1}):
+        code, _b, got = _qroute(lambda p, body=body: g._post(p, "/obs/quali-result", body=body))
+        assert code == 400 and got == [], (body, code, got)
+
+
+def t_only_the_director_shows_the_quali_result():
+    g = _gate()
+    for key in ("alice", "dave"):
+        code, _b, got = _qroute(lambda p, key=key: g._post(p, "/console/obs/quali-result", g._tok(key),
+                                                            body={"on": True}))
+        assert code == 403 and got == [], f"{key} is no director: {code} {got}"
+    code, _b, got = _qroute(lambda p: g._post(p, "/console/obs/quali-result", g._tok("bob"), body={"on": True}))
+    assert code == 200 and got[0]["who"] == "director:bob", f"a director press is audited by name: {got}"
+
+
+def t_the_table_data_and_the_status_follow_the_result_switch():
+    import test_driver_routes as dr
+    srv, port, _path, _hub = dr._serve()
+    snap = dict(QUALI_SNAP, result_shown=False, result_pages=[
+        {"title": "Qualifying result", "kind": "result", "class": "", "rows": []}])
+    srv.race_svc.dashboard = lambda audience="tower": json.loads(json.dumps(snap))
+    try:
+        assert "result" not in json.loads(dr._req(port, "/live-timing/data")[1])
+        assert json.loads(dr._req(port, "/status")[1])["quali_result"] is False
+        srv.race_svc.set_quali_result("director:bob", True)
+        got = json.loads(dr._req(port, "/live-timing/data")[1])
+        assert [p["title"] for p in (got.get("result") or {}).get("pages", [])] == ["Qualifying result"], \
+            f"the table follows the switch at once, the pages come from the delayed snapshot: {got}"
+        assert json.loads(dr._req(port, "/status")[1])["quali_result"] is True, "the panel lights its key from it"
+    finally:
+        srv.shutdown()
 
 
 class _SetupCtl:

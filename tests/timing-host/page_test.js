@@ -199,3 +199,16 @@ Deno.test("the race timer counts down by the data age and blanks at zero", () =>
   eq(L.timerText(300, false, 50), "5:00", "a paused clock stands");
   eq(L.timerText(0, false, 0), "0:00", "a clock paused at zero still shows");
 });
+
+Deno.test("the qualifying result pages keep only well-formed pages and default to the result", () => {
+  const rows = [{ pos: 1, entry: "A", best_ms: 90000, gap_ms: 0 }];
+  const d = { result_pages: [{ title: "Q1", kind: "segment", rows }, null, { title: 7, rows },
+                             { title: "Qualifying result", kind: "result", rows }] };
+  const pages = L.resultPages(d);
+  eq(pages.map((p) => p.title), ["Q1", "Qualifying result"], "only pages with a title and rows");
+  eq(L.resultPick(pages, null), 1, "the final result first");
+  eq(L.resultPick(pages, "Q1"), 0, "the reader's page stays picked");
+  eq(L.resultPick(pages, "gone"), 1, "a page that left falls back to the result");
+  eq(L.resultPick([{ title: "Q1", kind: "segment", rows }], null), 0, "no result page: the first one");
+  eq(L.resultPages({}), [], "no result shown: no pages");
+});

@@ -22,6 +22,7 @@ MAX_ENTRY = 120
 MAX_LAP_MS = 3_600_000
 MAX_SEGMENTS = 20
 MAX_PICKS = 5
+MAX_PAGE_ROWS = 3 * MAX_QUALI   # the rows of all result pages together
 MAX_BYTES = 4_000_000   # the largest result without a plan, in plain ASCII, stays under 3.5 MB
 
 
@@ -328,6 +329,27 @@ def read(path, pick_id=None):
         out["plan"] = plans[pick]
         out["rows"] = quali_ranking.rank(plans[pick]["segments"], picks[pick], plans[pick]["advanced"],
                                          plans[pick].get("classes"))
+    return out
+
+
+def pages(path, pick_id):
+    """The result pages of layout `pick_id` (quali_ranking.pages), one page of the
+    merged ranking without a stored plan; [] without times. Beyond MAX_PAGE_ROWS rows
+    the last segment and stage pages go, the result pages stay."""
+    saved = _load(path)
+    if saved is None or pick_id not in saved[3]:
+        return []
+    picks, plans = saved[3], saved[4]
+    if pick_id in plans:
+        out = quali_ranking.pages(plans[pick_id]["segments"], picks[pick_id], plans[pick_id]["advanced"],
+                                  plans[pick_id].get("classes"))
+    else:
+        out = [quali_ranking.result_page(_merged(picks[pick_id]))]
+    while sum(len(p["rows"]) for p in out) > MAX_PAGE_ROWS:
+        extra = [i for i, p in enumerate(out) if p["kind"] != "result"]
+        if not extra:
+            break
+        del out[extra[-1]]
     return out
 
 

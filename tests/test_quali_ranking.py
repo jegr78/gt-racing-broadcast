@@ -157,6 +157,112 @@ def t_a_broken_segment_ranks_nobody():
     assert _order(plan, times) == ["B", "A"], "a broken segment's times decide nothing"
 
 
+def _titles(pages):
+    return [p["title"] for p in pages]
+
+
+def _page_rows(page):
+    return [(r["pos"], r["entry"], r["best_ms"], r["gap_ms"]) for r in page["rows"]]
+
+
+def t_result_pages_of_q1_and_a_super_pole():
+    q1 = _timed(T14)
+    sp = _timed(list(reversed(T14[:7])), base=91000)   # a slower track than in Q1
+    pages = qk.pages(SP14, {"Q1": q1, "SP": sp})
+    assert _titles(pages) == ["Q1", "SP", "Qualifying result"], _titles(pages)
+    assert [p["kind"] for p in pages] == ["segment", "segment", "result"], pages
+    assert _page_rows(pages[0])[:2] == [(1, "T01", 90000, 0), (2, "T02", 90100, 100)], \
+        f"a segment page ranks its own times with the gap to its P1: {pages[0]['rows'][:2]}"
+    assert [r["entry"] for r in pages[1]["rows"]] == list(reversed(T14[:7])), "the Super Pole page holds its finalists"
+    final = pages[2]["rows"]
+    assert [r["entry"] for r in final] == list(reversed(T14[:7])) + T14[7:], "the result page is the knockout ranking"
+    assert final[0]["gap_ms"] == 0 and final[6]["gap_ms"] == 600, final[:7]
+    assert final[7]["best_ms"] == 90700 and final[7]["gap_ms"] is None, \
+        f"a Q1 time faster than the Super Pole's P1 shows no gap: {final[7]}"
+
+
+def t_the_result_page_counts_each_gap_within_its_own_stage():
+    q1 = _timed(T14)
+    sp = _timed(list(reversed(T14[:7])), base=89000)
+    final = qk.pages(SP14, {"Q1": q1, "SP": sp, "Old": {"X": (80000, None)}})[-1]["rows"]
+    assert [r["gap_ms"] for r in final[:9]] == [0, 100, 200, 300, 400, 500, 600, None, 100], \
+        f"the Super Pole counts from its P1, the Q1 knockouts from the best of them, who shows none: {final[:9]}"
+    assert final[-1]["entry"] == "X" and final[-1]["gap_ms"] is None, \
+        f"a car the plan did not place shows no gap: {final[-1]}"
+
+
+def t_result_pages_of_two_q1_groups_and_a_super_pole():
+    a, b = _teams("A", 14), _teams("B", 14)
+    plan = _plan(("Q1 A", "", "A"), ("Q1 B", "", "B"), ("Super Pole", "", "top 7 of Q1 A, Q1 B"))
+    times = {"Q1 A": {e: (90200 + 200 * i, None) for i, e in enumerate(a)},
+             "Q1 B": {e: (90300 + 200 * i, None) for i, e in enumerate(b)}}
+    combined = [x for pair in zip(a, b, strict=True) for x in pair]
+    times["Super Pole"] = _timed(list(reversed(combined[:7])), base=89000)
+    pages = qk.pages(plan, times)
+    assert _titles(pages) == ["Q1 A", "Q1 B", "Q1 A + Q1 B", "Super Pole", "Qualifying result"], _titles(pages)
+    assert [p["kind"] for p in pages] == ["segment", "segment", "stage", "segment", "result"], pages
+    assert [r["entry"] for r in pages[2]["rows"]] == combined, "the combined page ranks both groups by time"
+    assert pages[2]["rows"][1]["gap_ms"] == 100, pages[2]["rows"][:2]
+    assert len(pages[4]["rows"]) == 28, "the result page holds the whole field"
+
+
+def t_result_pages_follow_the_class_order_with_class_titles():
+    g, h = _teams("G", 4), _teams("H", 4)
+    plan = _plan(("Q1 HY", "Hypercar", ""), ("Q1 GT3", "GT3", ""),
+                 ("SP GT3", "GT3", "top 2 of Q1 GT3"), ("SP HY", "Hypercar", "top 2 of Q1 HY"))
+    times = {"Q1 GT3": _timed(g, base=95000), "Q1 HY": _timed(h, base=85000),
+             "SP GT3": _timed(["G02", "G01"], base=94000), "SP HY": _timed(["H02", "H01"], base=84000)}
+    pages = qk.pages(plan, times)
+    assert _titles(pages) == ["Hypercar · Q1 HY", "Hypercar · SP HY", "Hypercar · Qualifying result",
+                              "GT3 · Q1 GT3", "GT3 · SP GT3", "GT3 · Qualifying result"], _titles(pages)
+    assert [r["entry"] for r in pages[2]["rows"]] == ["H02", "H01", "H03", "H04"], "each class has its own result"
+    assert [p["class"] for p in pages] == ["Hypercar"] * 3 + ["GT3"] * 3, pages
+
+
+def t_result_pages_of_class_super_poles_after_a_shared_q1():
+    g, h = _teams("G", 3), _teams("H", 3)
+    plan = _plan(("Q1", "", ""), ("SP GT3", "GT3", "top 2 of Q1"), ("SP HY", "HY", "top 2 of Q1"))
+    times = {"Q1": dict(_timed(h, base=85000), **_timed(g, base=95000)),
+             "SP GT3": _timed(["G02", "G01"], base=94000), "SP HY": _timed(["H02", "H01"], base=84000)}
+    classes = dict({e: "GT3" for e in g}, **{e: "HY" for e in h})
+    pages = qk.pages(plan, times, classes=classes)
+    assert _titles(pages) == ["Q1", "GT3 · SP GT3", "GT3 · Qualifying result", "HY · SP HY",
+                              "HY · Qualifying result"], _titles(pages)
+    assert [r["entry"] for r in pages[2]["rows"]] == ["G02", "G01", "G03"], \
+        f"the GT3 result holds only GT3 cars, its Super Pole first: {pages[2]['rows']}"
+    assert [r["entry"] for r in pages[4]["rows"]] == ["H02", "H01", "H03"], pages[4]["rows"]
+    assert [r["entry"] for r in pages[0]["rows"]] == h + g, "the shared Q1 page holds the whole field"
+
+
+def t_a_segment_without_times_has_no_page():
+    pages = qk.pages(SP14, {"Q1": _timed(T14)})
+    assert _titles(pages) == ["Q1", "Qualifying result"], f"the Super Pole has not run yet: {_titles(pages)}"
+
+
+def t_a_team_without_a_time_closes_its_page_without_a_gap():
+    times = {"Q1": dict(_timed(["A", "B"]), C=(None, None))}
+    rows = qk.pages(_plan(("Q1", "", "")), times)[0]["rows"]
+    assert _page_rows({"rows": rows}) == [(1, "A", 90000, 0), (2, "B", 90100, 100), (3, "C", None, None)], rows
+
+
+def t_a_result_without_a_plan_is_one_page():
+    page = qk.result_page([{"entry": "B", "best_ms": 90000}, {"entry": "A", "best_ms": 90250},
+                           {"entry": "C", "best_ms": None}])
+    assert page["title"] == "Qualifying result" and page["kind"] == "result", page
+    assert _page_rows(page) == [(1, "B", 90000, 0), (2, "A", 90250, 250), (3, "C", None, None)], page
+
+
+def t_untimed_finalists_read_the_same_order_on_every_page():
+    q1 = _timed(list(reversed(T14)))                    # T14 fastest: names and places disagree
+    sp = {"T05": (89000, None)}
+    advanced = {"SP": ["T03", "T05", "T07"]}
+    pages = qk.pages(SP14, {"Q1": q1, "SP": sp}, advanced)
+    sp_page, final = pages[1]["rows"], pages[2]["rows"]
+    assert [r["entry"] for r in sp_page] == ["T05", "T07", "T03"], \
+        f"finalists without a time follow by their Q1 place, as on the grid: {sp_page}"
+    assert [r["entry"] for r in final[:3]] == ["T05", "T07", "T03"], final[:3]
+
+
 if __name__ == "__main__":
     for name, fn in sorted(globals().items()):
         if name.startswith("t_") and callable(fn):

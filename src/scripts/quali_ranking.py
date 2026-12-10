@@ -11,6 +11,8 @@ rest of that class. Pure functions, stdlib only.
 """
 import json
 
+RESULT_TITLE = "Qualifying result"
+
 
 def label_key(text):
     return " ".join(str(text or "").split()).casefold()
@@ -162,4 +164,71 @@ def rank(segments, times, advanced=None, classes=None):
                 rest[entry] = (ms, at, (key or None) if ms is not None else None)
     for entry in sorted(rest, key=lambda e: tie_key(rest[e][0], rest[e][1], e)):
         out.append({"entry": entry, "best_ms": rest[entry][0], "segment": rest[entry][2], "stage": None})
+    return out
+
+
+def result_page(rows, title=RESULT_TITLE, kind="result", cls=""):
+    """A result page {title, kind, class, rows: [{pos, entry, best_ms, gap_ms}]} of
+    `rows` [{entry, best_ms, stage?}] in their order. The gap is to the first time of
+    the row's own stage, rows without a `stage` sharing one; the first time of a later
+    stage and a row of stage None (the plan did not place it) show none."""
+    first, out = {}, []
+    for i, r in enumerate(rows):
+        ms, stage, gap = r["best_ms"], r.get("stage", 0), None
+        if ms is not None and stage is not None:
+            if stage in first:
+                gap = ms - first[stage] if ms >= first[stage] else None
+            else:
+                gap = None if first else 0
+                first[stage] = ms
+        out.append({"pos": i + 1, "entry": r["entry"], "best_ms": ms, "gap_ms": gap})
+    return {"title": title, "kind": kind, "class": cls, "rows": out}
+
+
+def pages(segments, times, advanced=None, classes=None):
+    """The result pages of a plan, per class in the order of its first segment: each
+    segment with a time, each stage of more than one segment combined (titled by its
+    labels joined with " + "), then the class's knockout result. With several classes
+    each title starts with the class name. `classes` {entry: class} splits segments
+    without a Class among the classes as `rank` does; such a segment has one page."""
+    plan = _Plan(segments, times, advanced, classes)
+    blocks = _blocks(plan)
+    final = {r["entry"]: r for r in rank(segments, times, advanced, classes)}
+    place = {e: i for i, e in enumerate(final)}
+    out, placed, shown = [], set(), set()
+
+    def ranked(keys, cls):
+        reached = {e for k in keys for e in plan.members(k, cls)}
+        best = plan.best(keys, cls)
+        timed = sorted(best, key=lambda e: tie_key(best[e][0], best[e][1], e))
+        # A team without a time follows by its place in the result, as on the grid.
+        rest = sorted((e for e in reached if e not in best), key=lambda e: (place.get(e, len(place)), e))
+        return [{"entry": e, "best_ms": best[e][0]} for e in timed] + [{"entry": e, "best_ms": None} for e in rest]
+    named = len([1 for keys, _c in blocks if any(plan.by_key[k]["class"] for k in keys)]) > 1
+    for n, (keys, cls) in enumerate(blocks):
+        name = next((plan.by_key[k]["class"] for k in keys if plan.by_key[k]["class"]), "")
+        prefix = f"{name} · " if named and name else ""
+        for stage in sorted({plan.stage[k] for k in keys}):
+            segs = [k for k in keys if plan.stage[k] == stage and plan.best([k])]
+            for k in segs:
+                if k in shown:
+                    continue
+                shown.add(k)
+                shared = not plan.by_key[k]["class"]
+                out.append(result_page(ranked([k], None if shared else cls),
+                                       ("" if shared else prefix) + plan.by_key[k]["label"], "segment",
+                                       plan.by_key[k]["class"]))
+            shared = not any(plan.by_key[k]["class"] for k in segs)
+            if len(segs) > 1 and tuple(segs) not in shown:
+                shown.add(tuple(segs) if shared else None)
+                title = " + ".join(plan.by_key[k]["label"] for k in segs)
+                out.append(result_page(ranked(segs, None if shared else cls), ("" if shared else prefix) + title,
+                                       "stage", "" if shared else name))
+        rows = [final[e] for e, *_ in plan.rank_class(keys, cls) if e in final and e not in placed]
+        if n == len(blocks) - 1:
+            rows += [r for r in final.values() if r["stage"] is None and r["entry"] not in placed]
+        if not rows and n:
+            continue
+        placed.update(r["entry"] for r in rows)
+        out.append(result_page(rows, prefix + RESULT_TITLE, "result", name))
     return out

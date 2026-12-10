@@ -871,7 +871,8 @@ It never carries connection ids, corrections or who made them.
 - **Live timing table**: beside the tower the director can put a full-screen table of
   the same delayed data on air, which the relay also shows by itself at the finish, see
   [Live timing on air](Director#live-timing-on-air). It shows every car with the best
-  lap column, on the grid each car's qualifying time and gap to pole.
+  lap column, on the grid each car's qualifying time and gap to pole. At the end of
+  qualifying the director's **QUALI RESULT** key turns it to the qualifying result pages.
 - **On air only when switched on.** The page stays empty until the race settings say
   `visible`; a new install starts off air. The director puts it on air with **Show
   dashboard** in the panel's **Race** area (Dashboard tab); Race Control cannot, because it
@@ -934,7 +935,11 @@ driver and team, gaps, last lap, pit stops, the fastest lap, the remaining time,
 fuel. The display switches hide those two on the broadcast only. In qualifying it shows best lap, gap to P1,
 interval and last lap, grouped by class with the class filter as in the race; the best
 lap column always shows and P1 reads `Pole`. Neither the page nor its activity list
-shows a fastest lap in qualifying. A [timing host](#hosted-live-timing-optional) deployed before
+shows a fastest lap in qualifying. While the director shows the
+[qualifying result](Director#live-timing-on-air), a **Result** selector above the table
+offers the same pages as the on-air table, with the public delay. It starts at the final
+`Qualifying result`, and each page lists team, time and gap. A timing host deployed
+before this needs a redeploy to show them. A [timing host](#hosted-live-timing-optional) deployed before
 these columns existed shows them only after a redeploy. It has the
 public delay (30 s by default, see **Delay** above). Readers can switch columns on and off, and an
 activity list notes new fastest laps, red flags and the chequered flag.

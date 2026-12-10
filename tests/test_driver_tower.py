@@ -1195,6 +1195,19 @@ def t_the_public_page_and_the_cockpit_show_no_fuel_for_a_quiet_car():
         f"cockpit: a quiet car's last fuel reading is stale: {cockpit}"
 
 
+def t_a_result_page_marks_no_fastest_best_lap():
+    rows = [{"pos": 1, "entry": "SP pole", "best_ms": 91000, "gap_ms": 0},
+            {"pos": 2, "entry": "Q1 out", "best_ms": 90000, "gap_ms": None}]
+    got = _public(f"""
+      render({{mode: "qualifying", qualifying: [], result_pages: [{{title: "Qualifying result", kind: "result",
+              "class": "", rows: {json.dumps(rows)}}}]}});
+      return els.timing.tBodies[0].children.map(r => r.children.filter(td => td.dataset.col === "best")
+                                                          .map(td => td.className)[0]);""")
+    if got is None:
+        return
+    assert got == ["", ""], f"a result page mixes stages, so no best time reads as the fastest: {got}"
+
+
 def t_the_public_page_shows_the_qualifying_time_on_the_starting_grid():
     grid = [dict(CAR, entry=f"E #{i}", pos=i + 1, status="waiting", gap_s=None, last_lap_ms=None, quali_ms=ms)
             for i, ms in enumerate([118412, None])]

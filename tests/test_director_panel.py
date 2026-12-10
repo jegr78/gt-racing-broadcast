@@ -847,12 +847,14 @@ const key = cls => {
   return k;
 };
 const btn = key('on'), redFlagBtn = key('on'), muteBtn = key('muted'), liveTimingBtn = key('on');
+const qualiResultBtn = key('on');
 const item = {scene: 'Stint', source: 'Standings'};
 """
 
 
 def _toggle_js(html, body):
-    names = ("keyOnce", "obsToggle", "redFlagPress", "toggleSource", "muteToggle", "liveTimingPress")
+    names = ("keyOnce", "obsToggle", "redFlagPress", "toggleSource", "muteToggle", "liveTimingPress",
+             "qualiResultPress")
     return _run_js(_TOGGLE_HARNESS + "".join("async " + _func_src(html, n) + "\n}\n" for n in names)
                    + "(async () => {" + body + "})();")
 
@@ -1040,6 +1042,46 @@ def t_a_double_tap_on_live_timing_sends_one_request():
         d = json.loads(out)
         assert d == {"sent": ['live-timing {"toggle":true,"from":false}'], "lit": True}, \
             f"the key holds while its request runs: {d}"
+
+
+def t_quali_result_key_sits_beside_live_timing_in_qualifying_only():
+    h = _html()
+    build = _func_src(h, "buildControls")
+    _order(build, '$("#scnVisBus").appendChild(liveTimingBtn);', '$("#scnVisBus").appendChild(qualiResultBtn);',
+           "buildGraphicBuses();")
+    assert "toggleKeys.push(qualiResultBtn)" not in build, "the key follows the relay's switch, not an OBS item"
+    assert 'mkKey("QUALI RESULT", ' in h, h.count("QUALI RESULT")
+    assert "qualiResultBtn.hidden = !qualifying;" in _func_src(h, "applyMode"), "the key shows in qualifying only"
+    assert 'qualiResultBtn.classList.toggle("on", d.quali_result === true)' in h, \
+        "the status poll lights the key from the relay's switch, so a reload or a second director sees it"
+
+
+def t_quali_result_press_toggles_from_the_lit_state_and_says_what_happened():
+    out = _toggle_js(_html(), """
+  answers.push({ok: true, shown: true, changed: true,
+                live_timing: {ok: true, enabled: true, changed: true, scene: 'Stint', switched: true}},
+               {ok: true, shown: false, changed: true},
+               {ok: true, shown: true, changed: true, note: 'the result is set, but the table is not on air: x',
+                live_timing: {ok: false, error: 'x'}},
+               {ok: false, error: 'the qualifying result shows only in qualifying mode'});
+  const step = async () => { await qualiResultPress();
+    return {lit: qualiResultBtn.lit(), table: liveTimingBtn.lit(), logs: logs.splice(0)}; };
+  const on = await step(), off = await step(), noObs = await step(), refused = await step();
+  console.log(JSON.stringify({on, off, noObs, refused, sent}));""")
+    if out is not None:
+        d = json.loads(out)
+        body = 'quali-result {"toggle":true,"from":%s}'
+        assert d["sent"] == [body % f for f in ("false", "true", "false", "true")], \
+            f"each press names the state the key shows: {d['sent']}"
+        assert d["on"]["lit"] and d["on"]["table"] and "info: QUALI RESULT on, program cut to Stint" in d["on"]["logs"], \
+            f"one press shows the result and lights LIVE TIMING with the table on air: {d['on']}"
+        assert not d["off"]["lit"] and d["off"]["table"] and "info: QUALI RESULT off" in d["off"]["logs"], \
+            f"off goes back to the live ranking and leaves the table on air: {d['off']}"
+        assert d["noObs"]["lit"] and any(x.startswith("toast: ") and "not on air" in x for x in d["noObs"]["logs"]), \
+            d["noObs"]
+        assert d["refused"]["lit"] and any(x.startswith("toast: ") and "qualifying mode" in x
+                                           for x in d["refused"]["logs"]), \
+            f"a refusal leaves the key as it was and toasts why: {d['refused']}"
 
 
 def t_mute_key_toggles_from_the_state_it_shows():

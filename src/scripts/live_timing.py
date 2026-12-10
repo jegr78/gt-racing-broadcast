@@ -52,8 +52,26 @@ def _race_row(r, classes, grid):
     return row
 
 
-def view(snap):
-    """The table's payload for a dashboard snapshot; `ready` False without one."""
+_RESULT = ("pos", "number", "color", "text_color", "brand", "brand_name", "team")
+
+
+def _result_page(page):
+    """A result page for the table: its title and rows, the class only on a page of several classes."""
+    mixed = len({r.get("class") for r in page["rows"]}) > 1
+    rows = []
+    for r in page["rows"]:
+        row = {k: r.get(k) for k in _RESULT}
+        row.update(best_lap_ms=r.get("best_ms"), gap_s=_ms_to_s(r.get("gap_ms")))
+        if mixed:
+            row.update({"class": r.get("class"), "class_color": r.get("class_color")})
+        rows.append(row)
+    return {"title": page["title"], "rows": rows}
+
+
+def view(snap, result=False):
+    """The table's payload for a dashboard snapshot; `ready` False without one. With
+    `result`, the Director's qualifying result switch, a qualifying view also carries
+    the snapshot's result pages."""
     ph = phase(snap)
     if ph is None:
         return {"v": 1, "ready": False, "phase": None, "label": "", "rows": []}
@@ -68,6 +86,8 @@ def view(snap):
            "red_flag": bool(snap.get("red_flag"))}
     if ph == "qualifying":
         out["rows"] = [_quali_row(r, classes) for r in snap.get("qualifying") or ()]
+        if result and snap.get("result_pages"):
+            out["result"] = {"pages": [_result_page(p) for p in snap["result_pages"]]}
     else:
         out["rows"] = [_race_row(r, classes, ph == "grid") for r in snap.get("entries") or ()]
     return out

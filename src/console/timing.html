@@ -21,9 +21,9 @@
   main { padding: 12px 16px 24px; max-width: 1100px; margin: 0 auto; }
   .tools { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 10px; }
   .cols { display: flex; flex-wrap: wrap; gap: 6px; }
-  #classpick { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); }
-  #classpick[hidden] { display: none; }
-  #classpick select { background: var(--panel); color: var(--ink); border: 1px solid var(--edge); border-radius: 999px;
+  #classpick, #resultpick { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); }
+  #classpick[hidden], #resultpick[hidden] { display: none; }
+  #classpick select, #resultpick select { background: var(--panel); color: var(--ink); border: 1px solid var(--edge); border-radius: 999px;
                       padding: 3px 8px; font: inherit; font-size: 13px; }
   .cols label { display: inline-flex; align-items: center; gap: 5px; font-size: 13px; color: var(--muted);
                 border: 1px solid var(--edge); border-radius: 999px; padding: 3px 10px; cursor: pointer; }
@@ -100,6 +100,7 @@
 <main>
   <section id="league" hidden></section>
   <div class="tools">
+    <label id="resultpick" hidden><span>Result</span><select id="result-page"></select></label>
     <label id="classpick" hidden><span>Class</span><select id="class-filter"></select></label>
     <div class="cols" id="cols"></div>
   </div>
@@ -205,6 +206,19 @@
         out.push(one);
       });
       return out;
+    },
+    // The qualifying result pages (#1515) with a title and rows; [] while the Director does not show them.
+    resultPages: function (d) {
+      if (!d || !Array.isArray(d.result_pages)) return [];
+      return d.result_pages.filter(function (p) {
+        return p && typeof p.title === "string" && Array.isArray(p.rows);
+      }).slice(0, 64);
+    },
+    // The page to show: the reader's pick while it is there, else the first final result.
+    resultPick: function (pages, title) {
+      const picked = pages.findIndex(function (p) { return p.title === title; });
+      if (picked >= 0) return picked;
+      return Math.max(0, pages.findIndex(function (p) { return p.kind === "result"; }));
     },
     // One card per widget, built from elements; every string is set as text.
     leagueBlock: function (doc, widgets) {
@@ -347,6 +361,29 @@
     try { localStorage.setItem("timing-class", JSON.stringify(classPick)); } catch (e) { /* session only */ }
     if (last) render(last);
   });
+  // The result page selector: rebuilt only when the page titles change.
+  let resultTitles = [], resultChoice = null;
+  function resultPicker(pages) {
+    const sel = $("result-page");
+    const titles = pages.map(function (p) { return p.title; });
+    $("resultpick").hidden = !pages.length;
+    if (JSON.stringify(titles) !== JSON.stringify(resultTitles)) {
+      resultTitles = titles;
+      sel.replaceChildren(...titles.map(function (t, i) {
+        const o = el("option", "", t);
+        o.value = String(i);
+        return o;
+      }));
+    }
+    const at = LOGIC.resultPick(pages, resultChoice);
+    sel.value = String(at);
+    return pages.length ? pages[at] : null;
+  }
+  $("result-page").addEventListener("change", function () {
+    resultChoice = resultTitles[parseInt($("result-page").value, 10)] || null;
+    if (last) render(last);
+  });
+  const RESULT = [["pos", "Pos"], ["brand", ""], ["num", "#"], ["drv", "Team"], ["best", "Time"], ["gap", "Gap"]];
   function classHead(c, span) {
     const name = el("span", "", c.name || "Unclassed");
     if (shade(c.color)) name.style.color = shade(c.color);
@@ -465,16 +502,18 @@
   function render(d) {
     last = d;
     leagueCards(LOGIC.leagueWidgets(d));
-    const quali = d.mode === "qualifying";
+    const page = resultPicker(LOGIC.resultPages(d));
+    const quali = d.mode === "qualifying" && !page;
     const allowed = function (key) { return !hidden.has(key); };
-    const rows = quali ? (d.qualifying || []) : (d.entries || []);
+    const rows = page ? page.rows : quali ? (d.qualifying || []) : (d.entries || []);
     // The relay's grid gate names the starting grid; the Quali column needs a time to show.
     const grid = !quali && d.grid === true;
     const timed = grid && rows.some(function (e) { return typeof e.quali_ms === "number"; });
-    const base = timed ? RACE.slice(0, 5).concat([["quali", "Quali"]], RACE.slice(5)) : quali ? QUALI : RACE;
+    const base = page ? RESULT : timed ? RACE.slice(0, 5).concat([["quali", "Quali"]], RACE.slice(5)) : quali ? QUALI : RACE;
     const cols = base.filter(function (c) { return allowed(c[0]); });
     const parts = [];
-    if (quali) parts.push("Qualifying");
+    if (page) parts.push(page.title);
+    else if (quali) parts.push("Qualifying");
     else if (grid) parts.push("Starting grid");
     else if (d.lap && d.lap.leader) parts.push("Lap " + d.lap.leader + (d.lap.count ? " / " + d.lap.count : ""));
     if (d.track_name) parts.push(d.track_name);
@@ -488,7 +527,8 @@
     cols.forEach(function (c) { $("timing").tHead.rows[0].appendChild(el("th", "", c[1])); });
     const fl = d.fastest;
     // Class mode: each class under its header with positions and gaps within the class.
-    const classes = Array.isArray(d.classes)
+    // A result page is one class or the whole field in its own order.
+    const classes = Array.isArray(d.classes) && !page
       ? d.classes.filter(function (c) { return c && typeof c.name === "string"; }) : [];
     const shown = picker(classes);
     const groups = classes.length ? classes.filter(function (c) { return shown === null || c.name === shown; })
@@ -506,9 +546,11 @@
         const tr = el("tr", done ? "" : e.status === "box" ? "box" : e.status === "retired" ? "off dnf"
                       : ["no_data", "dc", "no_sender"].indexOf(e.status) >= 0 ? "off" : "");
         const all = {
-          pos: cell("pos", v.pos, "pos"), brand: brandCell(e), num: numCell(e), drv: driverCell(e), tyre: tyreCell(e),
+          pos: cell("pos", v.pos, "pos"), brand: brandCell(e), num: numCell(e), tyre: tyreCell(e),
+          drv: page ? cell("drv", el("div", "", e.team || e.entry || ""), "drv") : driverCell(e),
           laps: cell("laps", e.laps), pits: cell("pits", e.pit_stops || 0), quali: cell("quali", lapTime(e.quali_ms)),
-          gap: cell("gap", quali ? (i ? plusMs(v.gap_ms) : typeof e.best_ms === "number" ? "Pole" : "")
+          gap: cell("gap", page ? (e.gap_ms > 0 ? plusMs(e.gap_ms) : "")
+                    : quali ? (i ? plusMs(v.gap_ms) : typeof e.best_ms === "number" ? "Pole" : "")
                     : e.status === "est" ? estGap(v, i)
                     : e.finished ? finishedGap(v, i)
                     : STATUS[e.status] || (i === 0 ? "" : v.lapped ? "+" + v.lapped + " L"
@@ -519,7 +561,8 @@
                      : flg && flg.entry === e.entry && flg.ms === e.last_lap_ms ? "fl" : ""),
           fuel: cell("fuel", typeof e.fuel_l === "number" && QUIET.indexOf(e.status) < 0
                      ? e.fuel_l.toFixed(1) + " L" : ""),
-          best: cell("best", lapTime(e.best_ms), i === 0 && typeof e.best_ms === "number" ? "fl" : ""),
+          // A result page mixes stages: its first row need not hold the fastest time.
+          best: cell("best", lapTime(e.best_ms), !page && i === 0 && typeof e.best_ms === "number" ? "fl" : ""),
         };
         cols.forEach(function (c) { tr.appendChild(all[c[0]]); });
         body.push(tr);
