@@ -1,14 +1,20 @@
 # Full: qualifying the day before and the race day of the slide deck, in real time, over
 # three stints in three lobbies with one commentator each. 14 cars on a Suzuka-length lap
-# (about 1:45). The day before: Start event with the Qualifying option; Comms 1 submits
-# the qualifying link, the director approves it and feed A runs warm with it (auto-arm).
-# The director sets a 10 minute timer, starts the Q Part and puts Comms 1 on air. One driver
-# registers for qualifying on the invite page, the others over the API, and Race Control
-# approves them all. The director starts the timer as the session starts in the lobby;
-# telemetry times the laps, and once the first times are in Race Control adds one by hand
-# for the car whose sender sends nothing. Once the timer has run out the cars come in, the
-# director puts the result on air and takes it off again, and ends the Q Part, which stops
-# the event. The next day: Start event in race mode.
+# (about 1:45). The day before, a knockout qualifying: Q1 for all 14 cars over 7 minutes,
+# then a Super Pole of 5 minutes for the top 7 of Q1, every car on Racing Soft. Start event
+# with the Qualifying option; Comms 1 submits the Q1 link, the director approves it and
+# feed A runs warm with it. The director sets the 7 minute timer, starts the Q Part and puts
+# Comms 1 on air. One driver registers for Q1 on the invite page, the others over the API,
+# Race Control approves them all and enters Racing Soft for every car. The director starts
+# the timer as Q1 starts in the lobby; telemetry times the laps, and Race Control adds one by
+# hand for the car whose sender sends nothing. While Q1 runs, Comms 1 submits the same link
+# for the Super Pole row, which warms on feed B. Once the timer has run out the cars come in
+# and Race Control confirms the proposed top 7 with one click. The 7 finalists register,
+# Race Control approves them, the director resets the timer, sets 5 minutes and presses NEXT.
+# After the Super Pole the director presses QUALI RESULT, a viewer reads the result pages,
+# the director takes the table off air and ends the Q Part, which stops the event. Per-car
+# pace makes the knockout fixed: the 7 finalists and Q1's pole, and a Super Pole won by
+# Q1's slowest finalist, which then starts the race from pole. The next day: Start event in race mode.
 # One driver registers on the invite page, the others over the API; Race Control corrects
 # one request, rejects one and approves the rest with Approve all. The director starts
 # Part 1, plays intro and trailer, puts Comms 1 on program, resets the qualifying timer and
@@ -31,7 +37,7 @@
 # page, and three show the program where the obs role checks that the live timing table and
 # the red flag's Standby Cover hide the feed below them. The captions, chapters, cards and
 # focus are the walkthrough film's storyboard (spec 2026-11-24-event-walkthrough-video-design).
-# It runs in the workflow (about 36 min there plus the qualifying's 14); it exceeds the
+# It runs in the workflow (about 36 min there plus the qualifying's 19); it exceeds the
 # local 2 GiB E2E unit.
 description = "Qualifying the day before, then the deck's race day in real time: approval, three stints, DC, estimate, DNF, red flag, finish."
 max_minutes = 75
@@ -62,8 +68,11 @@ channel = "comms3"
 scheduled = true
 
 [sheet.tabs]
-# Empty until Comms 1 submits it in the cockpit and the director approves it.
-Qualifying = [["URL", "Streamer", "Stint"], ["", "Comms 1", "Qualifying"]]
+# Q1 drives every team, the Super Pole the top 7 of Q1. The links stay empty until Comms 1
+# submits them in the cockpit and the director approves them.
+Qualifying = [["URL", "Streamer", "Stint", "Entrants"],
+              ["", "Comms 1", "Q1", ""],
+              ["", "Comms 1", "Super Pole", "top 7 of Q1"]]
 
 [[step]]
 id = "relay_up"
@@ -105,11 +114,11 @@ id = "submit_first"
 at = "after:quali_event"
 role = "commentator:Comms 1"
 do = "submit_link"
-args = { url = "sim://comms1", stint = "Qualifying" }
+args = { url = "sim://comms1", stint = "Q1" }
 expect = ["webhook.count('submission') == 1",
           "sheet.qualifying[0].url == ''"]
 timeout = "15s"
-caption = "Comms 1 submits the qualifying stream link in the cockpit"
+caption = "Comms 1 submits the stream link for Q1 in the cockpit"
 focus = ["commentator:Comms 1"]
 
 [[step]]
@@ -117,11 +126,11 @@ id = "approve_first"
 at = "after:submit_first"
 role = "director"
 do = "approve_link"
-args = { stint = "Qualifying", area = "schedule" }
+args = { stint = "Q1", area = "schedule" }
 expect = ["sheet.qualifying[0].url == 'sim://comms1'",
           "webhook.count('stream link approved') == 1"]
 timeout = "40s"
-caption = "The director approves the link of Comms 1"
+caption = "The director approves the Q1 link of Comms 1"
 focus = ["director", "commentator:Comms 1"]
 
 # The cockpit keeps the area it shows; back to Timing for the cockpit shots.
@@ -140,18 +149,18 @@ do = "view"
 args = { area = "handover" }
 expect = ["relay.status.feeds.A.state == 'serving'"]
 timeout = "90s"
-caption = "Feed A runs warm with the qualifying stream as soon as the link is approved"
+caption = "Feed A runs warm with the Q1 stream as soon as the link is approved"
 
 [[step]]
 id = "quali_timer"
 at = "after:warm_a"
 role = "director"
 do = "timer"
-args = { duration = "0:10:00" }
+args = { duration = "0:07:00" }
 expect = ["relay.get('/timer/data').mode == 'prestart'",
-          "relay.get('/timer/data').duration_s == 600"]
+          "relay.get('/timer/data').duration_s == 420"]
 timeout = "10s"
-caption = "The director sets the qualifying timer to 10 minutes before going on air"
+caption = "The director sets the timer to the 7 minutes of Q1 before going on air"
 focus = ["director", "program"]
 
 [[step]]
@@ -160,7 +169,7 @@ at = "after:quali_timer"
 role = "director"
 do = "start_part"
 expect = ["obs.streaming"]
-chapter = "On air: qualifying (the day before)"
+chapter = "On air: Q1 (the day before)"
 caption = "The director starts the qualifying broadcast"
 focus = ["director", "program"]
 
@@ -172,7 +181,7 @@ do = "scene"
 args = { scene = "Stint" }
 expect = ["'comms1' in obs.program_channels"]
 timeout = "90s"
-caption = "The director puts Comms 1 on program for qualifying"
+caption = "The director puts Comms 1 on program for Q1"
 focus = ["program", "director"]
 
 [[step]]
@@ -200,7 +209,7 @@ role = "commentator:Comms 1"
 do = "open"
 expect = ["page('commentator:Comms 1').on_air"]
 timeout = "20s"
-caption = "Comms 1 is on air: the cockpit shows the qualifying on program"
+caption = "Comms 1 is on air: the cockpit shows Q1 on program"
 focus = ["commentator:Comms 1", "program"]
 
 [[step]]
@@ -232,20 +241,22 @@ id = "quali_signup"
 at = "after:chat_mic_reply"
 role = "driver"
 do = "register"
-args = { entry = "Juniper Motorsport #10", name = "Driver 10-Q", stint = "Qualifying" }
+args = { entry = "Juniper Motorsport #10", name = "Driver 10-Q", stint = "Q1" }
 expect = ["page('driver').registered"]
 timeout = "20s"
-caption = "A driver registers for qualifying on the invite page"
+caption = "A driver registers for Q1 on the invite page"
 focus = ["driver"]
 
+# The 7 finalists drive 3 m/s above their own pace and Apex 4.5, so the top 7 and the pole
+# stand clear of the lap to lap spread: at least 2 s between P7 and P8 on either line.
 [[step]]
 id = "quali_register"
 at = "after:quali_signup"
 role = "drivers:quali"
 do = "register"
-args = { segment = "Qualifying", skip = [{ entry = "Juniper Motorsport #10" }] }
+args = { segment = "Q1", skip = [{ entry = "Juniper Motorsport #10" }], pace = { "Apex Works #11" = 4.5, "Cedar Motorsport #33" = 3.0, "Echo Racing #55" = 3.0, "Granite GP #77" = 3.0, "Ion Racing #9" = 3.0, "Lakeside Racing #14" = 3.0, "Meridian Team #16" = 3.0 } }
 expect = ["result('quali_register').registered == 13"]
-caption = "The other drivers register for qualifying"
+caption = "The other drivers register for Q1: every team drives it"
 focus = ["driver"]
 
 [[step]]
@@ -264,17 +275,31 @@ do = "approve_all"
 expect = ["result('quali_approve').approved == 14",
           "page('race_control').waiting == 0"]
 timeout = "20s"
-caption = "Race Control approves the 14 qualifying requests with Approve all"
+caption = "Race Control approves the 14 Q1 requests with Approve all"
 focus = ["race_control", "driver"]
+
+# The compound holds per car, so Racing Soft carries into the Super Pole.
+[[step]]
+id = "quali_tyres"
+at = "after:quali_approve"
+role = "race_control"
+do = "compounds"
+args = { code = "RS" }
+expect = ["race.compounds['Apex Works #11'].code == 'RS'",
+          "race.compounds['Northwind Racing #18'].code == 'RS'"]
+soft = ["len(result('quali_tyres').changed) == 14"]
+timeout = "20s"
+caption = "Every car qualifies on Racing Soft: Race Control enters it for each car"
+focus = ["race_control"]
 
 [[step]]
 id = "quali_drive"
-at = "after:quali_approve"
+at = "after:quali_tyres"
 role = "drivers:quali"
 do = "start"
 expect = ["page('drivers:quali').driving == 14"]
 timeout = "60s"
-caption = "The session starts in the lobby: the cars go out for their qualifying laps"
+caption = "Q1 starts in the lobby: the cars go out for their laps"
 focus = ["program", "viewer"]
 
 [[step]]
@@ -285,7 +310,7 @@ do = "timer_key"
 args = { key = "START" }
 expect = ["relay.get('/timer/data').mode == 'running'"]
 timeout = "10s"
-caption = "The director starts the qualifying timer by hand"
+caption = "The director starts the Q1 timer by hand"
 focus = ["director", "program"]
 
 [[step]]
@@ -306,7 +331,7 @@ do = "get"
 args = { path = "/drivers/race" }
 expect = ["race.qualifying[4].best_ms > 0"]
 timeout = "6m"
-caption = "Telemetry times the first qualifying laps"
+caption = "Telemetry times the first Q1 laps"
 focus = ["viewer", "race_control"]
 
 [[step]]
@@ -336,7 +361,7 @@ args = { cars = 1, timeout = 45 }
 expect = ["len(having(page('viewer').rows, 'Northwind', '1:44.870')) == 1"]
 timeout = "45s"
 shot = "quali-public-1"
-caption = "The public timing ranks the qualifying laps"
+caption = "The public timing ranks the Q1 laps"
 focus = ["viewer", "race_control"]
 
 [[step]]
@@ -346,7 +371,7 @@ role = "api"
 do = "get"
 args = { path = "/drivers/race" }
 expect = ["race.qualifying[13].best_ms > 0"]
-timeout = "10m"
+timeout = "6m"
 
 [[step]]
 id = "quali_watch"
@@ -354,7 +379,7 @@ at = "after:quali_laps_in"
 role = "race_control"
 do = "hold"
 args = { seconds = 20 }
-caption = "Race Control follows the qualifying laps at its desk"
+caption = "Race Control follows the Q1 laps at its desk"
 focus = ["race_control", "viewer"]
 
 [[step]]
@@ -384,24 +409,67 @@ do = "read"
 args = { cars = 14, timeout = 45 }
 expect = ["page('viewer').cars >= 14"]
 timeout = "45s"
-caption = "The public timing ranks every car by its best qualifying lap"
+caption = "The public timing ranks every car by its best Q1 lap"
 focus = ["viewer", "program"]
+
+# The Super Pole row waits on Feed B, so its link is approved while Q1 runs.
+[[step]]
+id = "sp_submit"
+at = "after:quali_field"
+role = "commentator:Comms 1"
+do = "submit_link"
+args = { url = "sim://comms1", stint = "Super Pole" }
+expect = ["webhook.count('submission') == 2",
+          "sheet.qualifying[1].url == ''"]
+timeout = "15s"
+caption = "While Q1 runs, Comms 1 submits the same stream link for the Super Pole"
+focus = ["commentator:Comms 1"]
+
+[[step]]
+id = "sp_approve_link"
+at = "after:sp_submit"
+role = "director"
+do = "approve_link"
+args = { stint = "Super Pole", area = "schedule" }
+expect = ["sheet.qualifying[1].url == 'sim://comms1'",
+          "webhook.count('stream link approved') == 2"]
+timeout = "40s"
+caption = "The director approves it for the Super Pole"
+focus = ["director", "commentator:Comms 1"]
+
+[[step]]
+id = "sp_cockpit_timing"
+at = "after:sp_approve_link"
+role = "commentator:Comms 1"
+do = "view"
+args = { area = "timing" }
+
+[[step]]
+id = "warm_b"
+at = "after:sp_cockpit_timing"
+role = "director"
+do = "view"
+args = { area = "handover" }
+expect = ["relay.status.feeds.B.state == 'serving'"]
+timeout = "90s"
+caption = "Feed B runs warm with the Super Pole stream while Feed A stays on air"
+focus = ["director", "program"]
 
 [[step]]
 id = "quali_over"
-at = "after:quali_field"
+at = "after:warm_b"
 role = "api"
 do = "get"
 args = { path = "/status" }
 expect = ["relay.status.timer.remaining_s == 0"]
-timeout = "11m"
+timeout = "8m"
 
 [[step]]
 id = "quali_in"
 at = "after:quali_over"
 role = "drivers:quali"
 do = "stop"
-caption = "The qualifying timer has run out: the cars come in"
+caption = "The Q1 timer has run out: the cars come in"
 focus = ["program", "viewer"]
 
 [[step]]
@@ -410,27 +478,194 @@ at = "after:quali_in"
 role = "viewer"
 do = "hold"
 args = { seconds = 8 }
-caption = "The qualifying result on the public timing"
+caption = "Q1 is over: the public timing shows its ranking by best lap"
 focus = ["viewer", "program"]
 
 [[step]]
-id = "quali_result_on_air"
+id = "advance_proposal"
 at = "after:quali_result"
+role = "race_control"
+do = "view"
+args = { area = "qualifying" }
+chapter = "Super Pole (the day before)"
+caption = "The desk proposes the 7 fastest cars of Q1 by best lap for the Super Pole"
+focus = ["race_control"]
+
+# The pace of quali_register makes these 7 the top of Q1, so the proposal stands.
+[[step]]
+id = "quali_advance"
+at = "after:advance_proposal+3s"
+role = "race_control"
+do = "confirm_advance"
+args = { segment = "Super Pole" }
+expect = ["sorted(result('quali_advance').entries) == ['Apex Works #11', 'Cedar Motorsport #33', 'Echo Racing #55', 'Granite GP #77', 'Ion Racing #9', 'Lakeside Racing #14', 'Meridian Team #16']",
+          "not result('quali_advance').differs"]
+timeout = "20s"
+caption = "Race Control confirms them with one click. Places 8 to 14 stay as Q1 ranked them"
+focus = ["race_control", "director"]
+
+# Meridian finds 5 m/s in the Super Pole and the others 2, so it takes pole from Apex.
+[[step]]
+id = "sp_register"
+at = "after:quali_advance"
+role = "drivers:sp"
+do = "register"
+args = { segment = "Super Pole", pace = { "Apex Works #11" = 2.0, "Cedar Motorsport #33" = 2.0, "Echo Racing #55" = 2.0, "Granite GP #77" = 2.0, "Ion Racing #9" = 2.0, "Lakeside Racing #14" = 2.0, "Meridian Team #16" = 5.0 } }
+expect = ["result('sp_register').registered == 7",
+          "sorted(result('sp_register').entries) == sorted(result('quali_advance').entries)"]
+caption = "Only the 7 finalists can sign up for the Super Pole, and they do"
+focus = ["race_control", "driver"]
+
+[[step]]
+id = "sp_waiting"
+at = "after:sp_register"
+role = "api"
+do = "get"
+args = { path = "/status" }
+expect = ["page('race_control').waiting == 7"]
+timeout = "20s"
+
+[[step]]
+id = "sp_approve"
+at = "after:sp_waiting"
+role = "race_control"
+do = "approve_all"
+expect = ["result('sp_approve').approved == 7",
+          "page('race_control').waiting == 0"]
+timeout = "20s"
+caption = "Race Control approves the 7 Super Pole requests with Approve all"
+focus = ["race_control"]
+
+# The Q1 timer stands finished: only a reset timer takes a new length and starts again.
+[[step]]
+id = "sp_timer_reset"
+at = "after:sp_approve"
 role = "director"
-do = "live_timing"
-args = { on = true }
-expect = ["obs.scene == 'Stint'", "obs.shown('Stint', 'Live Timing')"]
-timeout = "15s"
-caption = "The director puts the qualifying result on air"
+do = "timer_key"
+args = { key = "RESET" }
+expect = ["relay.get('/timer/data').mode == 'prestart'"]
+timeout = "10s"
+caption = "The director resets the finished Q1 timer"
 focus = ["director", "program"]
 
 [[step]]
-id = "quali_result_held"
+id = "sp_timer"
+at = "after:sp_timer_reset"
+role = "director"
+do = "timer"
+args = { duration = "0:05:00" }
+expect = ["relay.get('/timer/data').mode == 'prestart'",
+          "relay.get('/timer/data').duration_s == 300"]
+timeout = "10s"
+caption = "The director sets the timer to the 5 minutes of the Super Pole"
+focus = ["director", "program"]
+
+[[step]]
+id = "sp_next"
+at = "after:sp_timer"
+role = "director"
+do = "next"
+expect = ["race.segment == 'Super Pole'",
+          "'comms1' in obs.program_channels"]
+timeout = "60s"
+caption = "The director presses NEXT: the Super Pole goes on air from Feed B"
+focus = ["director", "program"]
+
+[[step]]
+id = "sp_drive"
+at = "after:sp_next"
+role = "drivers:sp"
+do = "start"
+expect = ["page('drivers:sp').driving == 7",
+          "pluck(race.qualifying, 'compound') == ['RS', 'RS', 'RS', 'RS', 'RS', 'RS', 'RS']"]
+timeout = "60s"
+caption = "The Super Pole starts: the 7 finalists go out, still on Racing Soft"
+focus = ["program", "viewer"]
+
+[[step]]
+id = "sp_clock"
+at = "after:sp_drive"
+role = "director"
+do = "timer_key"
+args = { key = "START" }
+expect = ["relay.get('/timer/data').mode == 'running'"]
+timeout = "10s"
+caption = "The director starts the Super Pole timer by hand"
+focus = ["director", "program"]
+
+[[step]]
+id = "sp_laps_in"
+at = "after:sp_clock"
+role = "api"
+do = "get"
+args = { path = "/drivers/race" }
+expect = ["race.qualifying[6].best_ms > 0"]
+timeout = "5m"
+caption = "Each finalist sets its Super Pole lap"
+focus = ["race_control", "viewer"]
+
+# The public timing shows it after its 30 s delay, so the read and the step wait 45 s.
+[[step]]
+id = "sp_field"
+at = "after:sp_laps_in"
+role = "viewer"
+do = "read"
+args = { cars = 7, timeout = 45 }
+expect = ["page('viewer').cars == 7"]
+timeout = "45s"
+caption = "The public timing ranks the Super Pole by best lap"
+focus = ["viewer", "program"]
+
+[[step]]
+id = "sp_over"
+at = "after:sp_field"
+role = "api"
+do = "get"
+args = { path = "/status" }
+expect = ["relay.status.timer.remaining_s == 0"]
+timeout = "6m"
+
+[[step]]
+id = "sp_in"
+at = "after:sp_over"
+role = "drivers:sp"
+do = "stop"
+caption = "The Super Pole timer has run out: the cars come in"
+focus = ["program", "viewer"]
+
+[[step]]
+id = "quali_result_on_air"
+at = "after:sp_in"
+role = "director"
+do = "quali_result"
+args = { on = true }
+expect = ["relay.status.quali_result", "obs.scene == 'Stint'", "obs.shown('Stint', 'Live Timing')"]
+timeout = "15s"
+chapter = "Qualifying result (the day before)"
+caption = "The director presses QUALI RESULT: the result goes on air"
+focus = ["director", "program"]
+
+# The public timing shows it after its 30 s delay, so the read and the step wait 45 s.
+[[step]]
+id = "quali_result_public"
 at = "after:quali_result_on_air"
+role = "viewer"
+do = "read"
+args = { cars = 14, timeout = 45 }
+expect = ["page('viewer').cars == 14",
+          "'Qualifying result' in page('viewer').session",
+          "len(having([page('viewer').rows[0]], 'Meridian')) == 1"]
+timeout = "45s"
+caption = "The Super Pole sets places 1 to 7 and Q1 places 8 to 14"
+focus = ["viewer", "program"]
+
+[[step]]
+id = "quali_result_held"
+at = "after:quali_result_public"
 role = "director"
 do = "hold"
-args = { seconds = 12 }
-caption = "The qualifying result on program before the broadcast ends"
+args = { seconds = 30 }
+caption = "On air the table turns through the Q1, Super Pole and final result pages"
 focus = ["program", "director"]
 
 # Off air before the end, so the race day's Stint scene starts without the table.
@@ -440,7 +675,7 @@ at = "after:quali_result_held"
 role = "director"
 do = "live_timing"
 args = { on = false }
-expect = ["not obs.shown('Stint', 'Live Timing')"]
+expect = ["not obs.shown('Stint', 'Live Timing')", "not relay.status.quali_result"]
 timeout = "15s"
 caption = "The director takes the qualifying result off air"
 focus = ["director", "program"]
@@ -728,14 +963,17 @@ timeout = "10s"
 caption = "The director sets the race timer to the race length"
 focus = ["director", "program"]
 
-# The qualifying of the day before set the starting grid; the lobby host sets it in GT7.
+# The knockout of the day before set the starting grid: the Super Pole's 7 first, with
+# its pole sitter on pole, then Q1's other 7. The lobby host sets it in GT7.
 [[step]]
 id = "grid_quali"
 at = "after:timer_set"
 role = "api"
 do = "get"
 args = { path = "/drivers/race" }
-expect = ["race.grid.source == 'qualifying'", "len(race.grid.order) == 14"]
+expect = ["race.grid.source == 'qualifying'", "len(race.grid.order) == 14",
+          "sorted([race.grid.order[0], race.grid.order[1], race.grid.order[2], race.grid.order[3], race.grid.order[4], race.grid.order[5], race.grid.order[6]]) == sorted(result('quali_advance').entries)",
+          "race.grid.order[0] == 'Meridian Team #16'"]
 timeout = "30s"
 
 [[step]]
@@ -1268,7 +1506,7 @@ at = "after:shot_new_dnf_tower_1"
 role = "commentator:Comms 2"
 do = "submit_link"
 args = { url = "sim://comms2", stint = 2 }
-expect = ["webhook.count('submission') == 2",
+expect = ["webhook.count('submission') == 3",
           "sheet.schedule[1].url == ''"]
 timeout = "15s"
 chapter = "Next commentator"
@@ -1282,7 +1520,7 @@ role = "director"
 do = "approve_link"
 args = { stint = 2 }
 expect = ["sheet.schedule[1].url == 'sim://comms2'",
-          "webhook.count('stream link approved') == 2"]
+          "webhook.count('stream link approved') == 3"]
 timeout = "40s"
 caption = "The director approves the link of Comms 2"
 focus = ["director", "commentator:Comms 2"]
