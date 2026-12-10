@@ -160,6 +160,26 @@ def t_a_simulated_lap_instead_of_the_tracks_own_line_is_a_finding():
     assert drive.line_finding("none", TRACK, 5800) is None, "a run without a line draws no map to report"
 
 
+def t_the_spread_bounds_each_laps_pace_around_the_cars_own():
+    def paces(spread):
+        f = drive.Field(drive.trace(drive.synthetic_path(LENGTH)), lambda c, b: None, seed=3, spread=spread)
+        f.add(TEAMS[0], ["D0"])
+        car, out = f.cars[0], []
+        for n in range(200):
+            f._crossed(car, float(n))
+            out.append(car.pace - car.base)
+        return out
+    wide, tight = paces(drive.LAP_SPREAD_MPS), paces(0.1)
+    assert max(map(abs, tight)) <= 0.1 < max(map(abs, wide)) <= drive.LAP_SPREAD_MPS, (max(tight), max(wide))
+    for bad in (-0.1, 2.0, "x"):
+        try:
+            drive.Field(drive.trace(drive.synthetic_path(LENGTH)), lambda c, b: None, spread=bad)
+        except ValueError as exc:
+            assert "spread" in str(exc), exc
+        else:
+            raise AssertionError(f"a spread of {bad!r} is refused")
+
+
 def t_a_track_must_be_long_enough_for_its_pit_lane():
     try:
         drive.synthetic_path(300.0)

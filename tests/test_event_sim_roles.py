@@ -384,7 +384,7 @@ def t_the_registry_has_every_party_and_its_actions():
             "director": {"open", "close", "hold", "approve_link", "next", "scene", "red_flag",
                          "show_dashboard", "cue", "chat", "graphic", "pov", "hud", "mode", "start_part",
                          "end_part", "fit", "view", "play", "timer", "timer_key", "live_timing", "league_take",
-                         "league_widget"},
+                         "league_widget", "quali_result"},
             "race_control": {"open", "close", "hold", "approve_driver", "approve_drivers", "final_lap", "formation_lap",
                              "finish", "red_flag",
                              "release", "retire", "rejoin", "go_time", "go_open", "go_minimize", "estimate", "add_lap", "set_time", "correction",
@@ -792,6 +792,27 @@ def t_a_graphic_key_is_told_apart_by_its_scene_and_toggled():
     pov = page.add('#scnVisBus button.k:has-text("POV")', attrs={"class": "k"})
     pov.on_click = lambda: (page.respond("/pov/toggle"), pov.attrs.update({"class": "k on"}))
     assert role.do("pov", {"on": True}) == {"on": True}, "the relay keeps the POV state: no poll to wait for"
+
+
+def t_quali_result_presses_its_key_from_the_light_the_status_poll_lit():
+    role, page, _ = make(party.DirectorRole)
+    key = page.add('#scnVisBus button.k:has-text("QUALI RESULT")', attrs={"class": "k"})
+
+    def press():
+        page.respond("/obs/quali-result")
+        key.attrs["class"] = "k" if "on" in key.attrs["class"].split() else "k on"
+    key.on_click = press
+    page.after(0.3, lambda: page.respond("/status"))
+    assert role.do("quali_result", {"on": True}) == {"on": True}
+    assert page.clicks == ['#scnVisBus button.k:has-text("QUALI RESULT")'], page.clicks
+    fails(lambda: role.do("quali_result", {"on": False}), "QUALI RESULT: the page's next poll")
+    assert len(page.clicks) == 1, "the key waits for the status poll that lights it"
+    page.after(0.3, lambda: page.respond("/status"))
+    fails(lambda: role.do("quali_result", {"on": True}), "QUALI RESULT reading off before the press")
+    assert len(page.clicks) == 1, "a result already shown is not toggled back to the live ranking"
+    key.on_click = lambda: page.respond("/obs/quali-result", status=409, body={"ok": False})
+    page.after(0.3, lambda: page.respond("/status"))
+    fails(lambda: role.do("quali_result", {"on": False}), "/obs/quali-result")
 
 
 def t_league_take_waits_for_the_graphic_and_copies_it_over_race_results():
@@ -2424,6 +2445,45 @@ def t_drivers_register_for_one_named_segment_such_as_qualifying():
     fails(lambda: drivers_role().do("register", {"segment": "Stint 1", "stints": 2}), "segment", "one")
 
 
+class PlanRelay(Relay):
+    def data(self, invite):
+        a, b, c = drive.roster(3)
+        return {"entries": drive.roster(3), "segments": ["Q1", "SP"],
+                "entry_segments": {a: ["Q1", "SP"], b: ["Q1"], c: ["Q1", "SP"]}}
+
+
+def t_drivers_register_only_the_entries_the_plan_lets_into_the_segment():
+    role = drivers_role()
+    role.client_factory = PlanRelay
+    a, b, c = drive.roster(3)
+    out = role.do("register", {"segment": "SP"})
+    assert (out["registered"], out["entries"]) == (2, [a, c]), f"the invite offers {b} no SP: {out}"
+    assert [r[1] for r in Relay.made[-1].registered] == [a, c], Relay.made[-1].registered
+    assert [car.entry for car in role.field.cars] == [a, c], "only the entrants take the grid"
+    every = drivers_role()
+    every.client_factory = PlanRelay
+    assert every.do("register", {"segment": "Q1"})["entries"] == [a, b, c], "every team drives Q1"
+    fails(lambda: drivers_role().do("register", {"segment": "SP", "skip": [{"entry": b}]}), "no segment 'SP'")
+    planned = drivers_role()
+    planned.client_factory = PlanRelay
+    fails(lambda: planned.do("register", {"segment": "SP", "skip": [{"entry": b}]}), "no entry", b)
+
+
+def t_drivers_take_a_pace_per_car_on_top_of_their_grid_pace():
+    a, b, _ = drive.roster(3)
+    plain, quick = drivers_role(), drivers_role()
+    plain.do("register", {})
+    quick.do("register", {"pace": {a: 3.0, b: -1.5}})
+    bases = [(p.base, q.base) for p, q in zip(plain.field.cars, quick.field.cars, strict=True)]
+    assert [round(q - p, 6) for p, q in bases] == [3.0, -1.5, 0.0], f"the pace adds to each car's own: {bases}"
+    for bad, needle in (({a: 9}, "0.1-5"), ({"Z #9": 1.0}, "Z #9"), ([a], "pace is a table"), ({a: "x"}, "0.1-5")):
+        fails(lambda bad=bad: drivers_role().do("register", {"pace": bad}), needle)
+    tight = drivers_role()
+    tight.do("register", {"spread": 0.1})
+    assert tight.field.spread == 0.1, "the spread reaches the field"
+    fails(lambda: drivers_role().do("register", {"spread": 1.0}), "spread")
+
+
 def t_drivers_drive_the_line_the_stack_gave_the_relay():
     line = drive.trace([[x + 500.0, z] for x, z in drive.synthetic_path(2000.0)])
     role = drivers_role()
@@ -2593,7 +2653,26 @@ def t_race_session_puts_the_cars_on_the_grid_of_the_relays_qualifying_ranking():
     assert [c.entry for c in role.field.cars] == out["order"] and all(c.mode == "grid" for c in role.field.cars)
     assert not role.field.flying, "GT7's race session starts standing"
     assert role.do("race_session", {"order": [teams[0], teams[1], teams[2]]})["order"] == [teams[0], teams[1], teams[2]]
-    fails(lambda: role.do("race_session", {"order": "race"}), "'qualifying' or a list")
+    fails(lambda: role.do("race_session", {"order": "race"}), "'qualifying', 'grid' or a list")
+
+
+def t_race_session_lines_the_cars_up_on_the_relays_starting_grid():
+    role = drivers_role()
+    role.do("register", {"stints": 1})
+    a, b, c = drive.roster(3)
+    race = {"mode": "race", "grid": {"source": "qualifying", "order": [c, a]}}
+    saved = drivers.probes.http_json
+    drivers.probes.http_json = lambda base, path: (200, race) if path == "/drivers/race" else (404, {})
+    try:
+        out = role.do("race_session", {"order": "grid"})
+        assert out == {"order": [c, a, b]}, f"the grid first, a car it lacks behind: {out}"
+        assert [car.entry for car in role.field.cars] == out["order"] and all(car.mode == "grid" for car in role.field.cars)
+        race["grid"] = {"source": "none", "order": [a, b, c]}
+        fails(lambda: role.do("race_session", {"order": "grid"}), "no starting grid from qualifying", "'none'")
+        race["grid"] = {"source": "qualifying", "order": [c, "Gone #9", a]}
+        fails(lambda: role.do("race_session", {"order": "grid"}), "lacks", "Gone #9")
+    finally:
+        drivers.probes.http_json = saved
 
 
 def t_hold_gap_names_two_cars_and_a_gap():
@@ -3193,7 +3272,14 @@ PROGRAM_SHOTS = {   # OBS's program where the obs role checks that a full-screen
     'program-redflag-1': ('opaque_redflag', '', ''),
     'program-live-timing-finish-1': ('opaque_finish', '', ''),
 }
-FULL_CHAPTERS = ["Qualifying (the day before)", "On air: qualifying (the day before)", "Race day: start the event",
+QUALI_SHOTS = {   # no deck image yet: the knockout's advance box, editor badge and result pages
+    'quali-advance-1': ('advance_proposal', 'race_control', '.area[data-area="qualifying"] .adv-list'),
+    'quali-advance-director-1': ('shot_advance_director', 'director', '#qualSched'),
+    'quali-result-program-1': ('quali_result_on_air', 'obs', ''),
+    'quali-result-public-1': ('quali_result_public', '', ''),
+}
+FULL_CHAPTERS = ["Qualifying (the day before)", "On air: Q1 (the day before)", "Super Pole (the day before)",
+                 "Qualifying result (the day before)", "Race day: start the event",
                  "Drivers sign up", "Race start", "Stint 1 at the desk", "Next commentator", "Driver swap 1",
                  "Stint 2 at the desk", "Red flag", "Driver swap 2", "The finish", "Off air"]
 
@@ -3251,8 +3337,8 @@ def t_the_sender_back_shot_waits_for_the_relay_to_end_the_estimate():
 def t_the_full_scenario_keeps_the_decks_60_shots():
     shots = {s.shot.name: (s.id, s.shot.role, s.shot.element) for s in _full().steps if s.shot}
     assert len(FULL_SHOTS) == 60, "the deck's race-day subset"
-    want = FULL_SHOTS | LIVE_TIMING_SHOTS | PROGRAM_SHOTS
-    assert len(shots) == 65 and shots == want, \
+    want = FULL_SHOTS | LIVE_TIMING_SHOTS | PROGRAM_SHOTS | QUALI_SHOTS
+    assert len(shots) == 69 and shots == want, \
         f"each name stays at its step, role and element: {sorted(set(shots.items()) ^ set(want.items()))}"
 
 
@@ -3383,7 +3469,7 @@ def t_the_full_scenario_closes_pages_while_the_film_does_not_need_them():
     assert _after(by, "next3", "cockpit3_back"), "Comms 3 is open again before NEXT puts it on air"
 
 
-def t_the_full_scenario_plays_the_thirteen_chapters_of_the_storyboard():
+def t_the_full_scenario_plays_the_fifteen_chapters_of_the_storyboard():
     steps = _full().steps
     at = {s.id: s.index for s in steps}
     assert [s.chapter for s in steps if s.chapter] == FULL_CHAPTERS, [s.chapter for s in steps if s.chapter]
@@ -3541,9 +3627,9 @@ def t_the_full_scenario_plays_qualifying_the_day_before_as_its_own_event():
     beat("the cockpit on air", lambda s: s.role == "commentator:Comms 1" and
          "page('commentator:Comms 1').on_air" in s.expect)
     page = beat("a driver on the invite page", lambda s: s.role == "driver" and s.do == "register")
-    assert page.args.get("stint") == "Qualifying", page.args
+    assert page.args.get("stint") == "Q1", page.args
     field = beat("the drivers registering", lambda s: scenario.role_kind(s.role) == "drivers" and s.do == "register")
-    assert field.role != "drivers" and field.args.get("segment") == "Qualifying" and \
+    assert field.role != "drivers" and field.args.get("segment") == "Q1" and \
         field.args.get("skip") == [{"entry": page.args["entry"]}], \
         f"{field.role}: its own field, registered for the qualifying segment, the page's seat left out"
     approve = beat("Race Control approving them", lambda s: s.do == "approve_all")
@@ -3556,8 +3642,9 @@ def t_the_full_scenario_plays_qualifying_the_day_before_as_its_own_event():
     first = [s for s in quali_steps if "race.qualifying[4].best_ms > 0" in s.expect]
     assert first and _after(by, laps.id, first[0].id) and _after(by, first[0].id, drive_.id), \
         "Race Control adds the lap once the other cars' first laps are timed"
-    shown = [s for s in quali_steps if s.do == "live_timing"]
-    assert [s.args.get("on") for s in shown] == [True, False] and _after(by, quali_stop.id, shown[1].id) \
+    shown = [s for s in quali_steps if s.do in ("quali_result", "live_timing")]
+    assert [(s.do, s.args.get("on")) for s in shown] == [("quali_result", True), ("live_timing", False)] \
+        and _after(by, quali_stop.id, shown[1].id) \
         and "obs.shown('Stint', 'Live Timing')" in shown[0].expect and shown[0].caption, \
         "the director shows the qualifying result on air and takes it off before the broadcast ends"
     stop = beat("the cars stopping", lambda s: s.role == field.role and s.do == "stop")
@@ -3566,14 +3653,14 @@ def t_the_full_scenario_plays_qualifying_the_day_before_as_its_own_event():
     timed = [s for s in quali_steps if any("race.qualifying" in e and "best_ms" in e for e in s.expect)]
     assert timed and _after(by, stop.id, timed[0].id), "the cars stop once the qualifying lists their laps"
     clock = beat("the director setting the qualifying timer", lambda s: s.do == "timer")
-    assert clock.args["duration"] == "0:10:00" and "relay.get('/timer/data').duration_s == 600" in clock.expect \
-        and _after(by, drive_.id, clock.id), "the 10 minute qualifying timer is set before the session starts"
+    assert clock.args["duration"] == "0:07:00" and "relay.get('/timer/data').duration_s == 420" in clock.expect \
+        and _after(by, drive_.id, clock.id), "the 7 minute Q1 timer is set before the session starts"
     go = beat("the timer started by hand", lambda s: s.do == "timer_key" and s.args.get("key") == "START")
     assert go.at.ref == drive_.id and "relay.get('/timer/data').mode == 'running'" in go.expect, \
         f"{go.id}: the director starts the timer as the session starts in the lobby ({drive_.id})"
     over = [s for s in quali_steps if "relay.status.timer.remaining_s == 0" in s.expect]
     assert over and _after(by, over[0].id, timed[0].id) and stop.at.ref == over[0].id \
-        and over[0].timeout > 600, "the cars come in once the qualifying timer ran out, the laps inside it"
+        and over[0].timeout > 420, "the cars come in once the Q1 timer ran out, the laps inside it"
     assert quali_stop.role == "director" and quali_stop.do == "end_part" and quali_stop.caption \
         and "not relay.up" in quali_stop.expect, \
         f"{quali_stop.id}: the director's end of the Q Part ends the qualifying event on camera"
@@ -3596,11 +3683,93 @@ def t_the_full_scenario_plays_qualifying_the_day_before_as_its_own_event():
                           and _after(by, s.id, race.id)), "the race event's new timing link opens again"
 
 
+def _quali_plan(tab):
+    """quali_plan.build over a scenario's Qualifying tab, as the relay reads it."""
+    import quali_plan
+    head = [h.strip().lower() for h in tab[0]]
+    stint, ent = head.index("stint"), head.index("entrants") if "entrants" in head else None
+    rows = [(r[head.index("url")], r[head.index("streamer")], r[stint], line) for line, r in enumerate(tab[1:], 2)]
+    cells = {line: {"class": "", "entrants": r[ent] if ent is not None else ""} for line, r in enumerate(tab[1:], 2)}
+    return quali_plan, quali_plan.build(rows, cells)
+
+
+def t_the_full_scenario_qualifies_with_q1_and_a_super_pole_of_seven_on_racing_soft():
+    scn = _full()
+    steps = scn.steps
+    by = {s.id: s for s in steps}
+    quali, quali_stop, race = _events(by, steps)
+    plan, segments = _quali_plan(scn.tabs["Qualifying"])
+    roster = {e: {} for e in drive.roster(14)}
+    assert [s["label"] for s in segments] == ["Q1", "Super Pole"] and not any(s["error"] for s in segments), segments
+    assert plan.entrants(segments[0], roster) == list(roster), "every team drives Q1"
+    assert segments[1]["entrants"] == {"top": 7, "of": ["Q1"]}, segments[1]
+    q = [s for s in steps if _after(by, s.id, quali.id) and _after(by, quali_stop.id, s.id)]
+    fields = [s for s in q if scenario.role_kind(s.role) == "drivers" and s.do == "register"]
+    assert [s.args.get("segment") for s in fields] == ["Q1", "Super Pole"] and fields[0].role != fields[1].role, \
+        f"each segment has its own field: {[(s.role, s.args.get('segment')) for s in fields]}"
+    q1, sp = fields
+    starts = {f.role: next(s for s in q if s.role == f.role and s.do == "start") for f in fields}
+    stops = {f.role: next(s for s in q if s.role == f.role and s.do == "stop") for f in fields}
+    confirm = [s for s in q if s.do == "confirm_advance"]
+    assert len(confirm) == 1 and confirm[0].role == "race_control" and confirm[0].args == {"segment": "Super Pole"}, \
+        "Race Control confirms the proposed top 7 with one click, nothing added or removed"
+    confirm = confirm[0]
+    assert _after(by, confirm.id, stops[q1.role].id) and _after(by, sp.id, confirm.id) and confirm.caption, \
+        "the confirmation follows the end of Q1 and comes before the finalists sign up"
+    finalists = re.search(r"== (\[.*\])", next(e for e in confirm.expect if "entries" in e)).group(1)
+    finalists = json.loads(finalists.replace("'", '"'))
+    roster_order = drive.roster(14)
+
+    def edge(field, slots):
+        """Each car's pace above the first grid slot's: its push less its own slot's slower start."""
+        return {e: round(m - drive.SLOT_STEP_MPS * slots.index(e), 3) for e, m in field.args["pace"].items()}
+    q1_edge = edge(q1, roster_order)
+    assert sorted(q1.args["pace"]) == finalists and max(q1_edge.values()) - min(q1_edge.values()) < 0.01, \
+        f"the Q1 pace puts the 7 confirmed teams level on top: {q1_edge}"
+    assert sorted(sp.args["pace"]) == finalists, "the Super Pole field paces the finalists"
+    sp_slots = [e for e in roster_order if e in finalists]
+    sp_edge = edge(sp, sp_slots)
+    sp_pole = max(sp_edge, key=sp_edge.get)
+    rest = sorted(v for e, v in sp_edge.items() if e != sp_pole)
+    assert sp_edge[sp_pole] - rest[-1] >= 0.3 and rest[-1] - rest[0] < 0.01, \
+        f"one finalist finds the Super Pole's pole, the others stay level: {sp_edge}"
+    assert all(sp_edge[e] > q1_edge[e] for e in finalists), "every finalist is quicker in the Super Pole"
+    nxt = [s for s in q if s.do == "next"]
+    assert len(nxt) == 1 and _after(by, nxt[0].id, confirm.id) and _after(by, starts[sp.role].id, nxt[0].id) \
+        and "race.segment == 'Super Pole'" in nxt[0].expect, "NEXT puts the Super Pole on air before its cars go out"
+    timers = [s for s in q if s.do == "timer"]
+    assert [(t.args["duration"]) for t in timers] == ["0:07:00", "0:05:00"], [t.args for t in timers]
+    reset = by[timers[1].at.ref]
+    assert reset.do == "timer_key" and reset.args.get("key") == "RESET" and _after(by, reset.id, stops[q1.role].id), \
+        "the finished Q1 timer is reset before the Super Pole's length is set"
+    assert _after(by, starts[sp.role].id, timers[1].id), "the Super Pole's 5 minutes are set before its cars go out"
+    tyres = [s for s in q if s.do == "compounds"]
+    assert len(tyres) == 1 and tyres[0].args.get("code") == "RS" and _after(by, starts[q1.role].id, tyres[0].id), \
+        "Race Control enters Racing Soft for every car before Q1"
+    assert "pluck(race.qualifying, 'compound') == ['RS', 'RS', 'RS', 'RS', 'RS', 'RS', 'RS']" in \
+        starts[sp.role].expect, "the 7 finalists run the Super Pole on Racing Soft"
+    press = [s for s in q if s.do == "quali_result"]
+    assert len(press) == 1 and press[0].args.get("on") is True and _after(by, press[0].id, stops[sp.role].id) \
+        and _after(by, quali_stop.id, press[0].id) and press[0].chapter and press[0].caption, \
+        "the director presses QUALI RESULT after the Super Pole, before End Part"
+    read = [s for s in q if s.role == "viewer" and s.do == "read" and _after(by, s.id, press[0].id)]
+    assert read and read[0].args.get("timeout") == 45 and read[0].timeout == 45 \
+        and "'Qualifying result' in page('viewer').session" in read[0].expect, \
+        "a viewer reads the result pages through the public timing's 30 s delay"
+    grid = by["grid_quali"]
+    assert _after(by, grid.id, race.id) and f"race.grid.order[0] == '{sp_pole}'" in grid.expect and any(
+        "race.grid.order[6]" in e and "result('quali_advance').entries" in e for e in grid.expect), \
+        "the race grid puts the Super Pole's 7 first, its pole sitter on pole"
+    chapters = [s.chapter for s in q if s.chapter]
+    assert any("Super Pole" in c for c in chapters) and any("result" in c for c in chapters), chapters
+
+
 def t_the_full_scenario_splits_on_the_leaders_box_entry_and_each_team_changes_at_its_box_stop():
     steps = _full().steps
     by = {s.id: s for s in steps}
     swaps = ((2, ("comms1", "comms2")), (3, ("comms2", "comms3")))
-    nexts = [s for s in steps if s.do == "next"]
+    _, _, race = _events(by, steps)
+    nexts = [s for s in steps if s.do == "next" and _after(by, s.id, race.id)]
     assert len(nexts) == 2, [s.id for s in nexts]
     for (stint, (out, inn)), nxt, prev in zip(swaps, nexts, [None, *nexts], strict=False):
         box = [s for s in steps if s.role == "drivers" and s.do == "box" and _after(by, nxt.id, s.id)][-1]
@@ -3820,7 +3989,8 @@ def t_the_full_scenario_shows_the_dc_snapshot_the_stint_compounds_crew_chat_and_
     suspected = [by[i] for i in reversed(between[:between.index("dc_event")]) if by[i].caption]
     assert suspected and suspected[0].do == "hold" and suspected[0].role == "race_control", \
         f"the suspected phase plays in real time under a caption: {[s.id for s in suspected]}"
-    sets = [s for s in steps if s.do == "compounds"]
+    _, _, race = _events(by, steps)
+    sets = [s for s in steps if s.do == "compounds" and _after(by, s.id, race.id)]
     bounds = (("race_start", "formation"), ("changed2", "rejoin_est"), ("changed3", "last_lap"))
     assert len(sets) == len(bounds), [s.id for s in sets]
     for step, (lo, hi) in zip(sets, bounds, strict=True):

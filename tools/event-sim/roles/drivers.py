@@ -17,7 +17,9 @@ UNGAPPED_STEP_S = 1.0    # cars without a gap (lapped) leave after the last, thi
 
 @register
 class DriversRole(Role):
-    """`register` (cars, stints or segment: one invite label such as Qualifying, positions:
+    """`register` (cars, stints or segment: one invite label such as Qualifying, whose
+    qualifying plan registers only the entries the invite offers it, pace: {entry: m/s} on
+    top of each car's own, spread: m/s each lap's pace lies around it, at most the default 0.45, positions:
     GT7's 0x84 position from the road order, start: standing (default, lap 1 is no valid lap) or
     flying (lap 1 counts), skip: [{entry, stint}] seats the `driver`
     page registers, now: the stints that register at once), `register_stint` (stint),
@@ -93,6 +95,12 @@ class DriversRole(Role):
                     raise StepError(f"the invite has no segment {args['segment']!r} "
                                     f"(it offers {', '.join(segments) or 'none'})")
                 segments = [args["segment"]]
+                planned = data.get("entry_segments")
+                if isinstance(planned, dict):
+                    # A qualifying plan offers each entry only its own segments, as the invite page does.
+                    entries = [e for e in entries if args["segment"] in (planned.get(e) or ())]
+                    if not entries:
+                        raise StepError(f"the invite offers {args['segment']} to no entry yet")
             if not entries:
                 raise StepError("the invite lists no entries: the roster ([event] cars) is empty")
             stints = int(args.get("stints") or len(segments) or 1)
@@ -107,9 +115,11 @@ class DriversRole(Role):
             line = self.ctx.track_trace or drive.trace(drive.synthetic_path(length))
             field = drive.Field(line, self.client.ingest,
                                 seed=int(event.get("seed", 7)), positions=bool(args.get("positions")),
-                                start=start)
-            for k, entry in enumerate(entries):
+                                start=start, spread=args.get("spread", drive.LAP_SPREAD_MPS))
+            for entry in entries:
                 field.add(entry, [self._name(entry, s) for s in range(stints)])
+            self._pace(field, args.get("pace", {}))
+            for k, entry in enumerate(entries):
                 for s in range(stints):
                     segment = segments[s] if s < len(segments) else None
                     if (entry, s) in skip:
@@ -129,6 +139,14 @@ class DriversRole(Role):
             raise StepError(why + "." + left + " No driver of this role is registered.") from None
         self.field = field
         return {"registered": self.registered, "skipped": len(self.waiting), "entries": entries, "stints": stints}
+
+    @staticmethod
+    def _pace(field, pace):
+        """Add `pace` {entry: m/s, 0.1-5 either way} to those cars' own pace before they drive."""
+        if not isinstance(pace, dict):
+            raise StepError(f"register: pace is a table of entry = m/s, not {pace!r}")
+        for entry, mps in pace.items():
+            field.push(entry, mps)
 
     def act_register_stint(self, args):
         """The drivers of 1-based `stint` that `register` left for later register now."""
@@ -267,7 +285,8 @@ class DriversRole(Role):
         """GT7 moves the room from qualifying to its race session: every car stands on lap 0
         on a new grid in `order`, 'qualifying' (the relay's qualifying ranking, which GT7 keeps
         as its own result; the relay must still be in qualifying mode, else the moving cars
-        would start its race) or a list of entries, and waits for `start`, which is standing."""
+        would start its race), 'grid' (the relay's starting grid from the qualifying result)
+        or a list of entries, and waits for `start`, which is standing."""
         order = args.get("order", "qualifying")
         if order == "qualifying":
             try:
@@ -281,12 +300,31 @@ class DriversRole(Role):
             rows = sorted(data.get("qualifying") or (), key=lambda r: r.get("pos") or 0)
             timed = [r["entry"] for r in rows if r.get("best_ms") and r.get("entry") in known]
             entries = timed + [c.entry for c in self._field().cars if c.entry not in timed]
+        elif order == "grid":
+            entries = self._grid_order()
         elif isinstance(order, list):
             entries = [self._entry(e) for e in order]
         else:
-            raise StepError("race_session order is 'qualifying' or a list of entries")
+            raise StepError("race_session order is 'qualifying', 'grid' or a list of entries")
         self._do(lambda: self._field().race_session(entries), "the race session")
         return {"order": [c.entry for c in self._field().cars]}
+
+    def _grid_order(self):
+        """The relay's starting grid from the qualifying result, each of its cars in this field."""
+        try:
+            status, data = probes.http_json(self.ctx.url("relay"), "/drivers/race")
+        except (OSError, http.client.HTTPException) as exc:
+            raise StepError(f"the starting grid: {exc}") from None
+        grid = (data.get("grid") if status == 200 and isinstance(data, dict) else None) or {}
+        if grid.get("source") != "qualifying":
+            raise StepError(f"the relay has no starting grid from qualifying (HTTP {status}, "
+                            f"source {grid.get('source')!r})")
+        known = [c.entry for c in self._field().cars]
+        order = grid.get("order") or []
+        unknown = [e for e in order if e not in known]
+        if unknown:
+            raise StepError("the starting grid names cars this field lacks: " + ", ".join(map(str, unknown)))
+        return list(order)   # race_session lines up the cars the grid lacks behind it
 
     def act_hold_gap(self, args):
         """From now until the flag `entry` keeps `seconds` behind `behind` and never passes it."""
