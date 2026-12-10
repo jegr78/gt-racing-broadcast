@@ -115,6 +115,13 @@ def t_the_grid_phase_carries_the_qualifying_times():
     assert lt.view(closed)["rows"][0]["quali_ms"] is None, "a row without a grid time has none"
 
 
+def t_a_knockout_grid_row_carries_its_stage():
+    snap = dict(RACE_SNAP, state="waiting", grid=True,
+                entries=[dict(r, quali_stage=2 - i) for i, r in enumerate(RACE_SNAP["entries"][:2])])
+    assert [r["quali_stage"] for r in lt.view(snap)["rows"]] == [2, 1], lt.view(snap)["rows"]
+    assert "quali_stage" not in lt.view(dict(snap, grid=False))["rows"][0], "the stage belongs to the grid only"
+
+
 def t_the_grid_label_follows_the_services_grid_gate():
     import test_driver_race as tdr
     fresh, _clock, _path, _ctx = tdr._grid_service()

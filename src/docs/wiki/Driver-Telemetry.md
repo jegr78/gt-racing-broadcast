@@ -616,8 +616,10 @@ While the race waits for its start, the tower, the public timing page, the desks
   shows the grid order without times. The public page then reads `Starting grid` and
   adds a `Quali` column; a [timing host](#hosted-live-timing-optional) deployed before
   this shows the column only after a redeploy. The live timing table's gap reads `Pole`
-  for the first car on the grid with a time and counts the others from it; after a
-  knockout a car faster than pole shows no gap. Under a red flag the
+  for the first car on the grid with a time and counts the others from it. After a
+  knockout each car's gap counts from the fastest time of its own stage and class: the
+  Q1 knockouts count from the best of them, who shows no gap, and a car the plan did not
+  place shows none either. Under a red flag the
   times hide like the gaps.
 
 ### Qualifying knockouts

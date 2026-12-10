@@ -345,6 +345,19 @@ def t_the_grid_pole_is_its_first_car_after_a_knockout():
         f"pole is the first car on the grid; a knockout faster than pole shows no gap: {got}"
 
 
+def t_a_knockout_grid_counts_each_gap_within_its_own_stage():
+    view = _race(5, state="waiting", grid=True)
+    for r, ms, stage in zip(view["rows"], (89000, 89500, 90000, 90300, 88000), (2, 2, 1, 1, None), strict=True):
+        r.update(quali_ms=ms, quali_stage=stage)
+    got = _run(_ROWS + f"""
+      take({json.dumps(view)});
+      return rowsOf().map(cells);""")
+    if got is None:
+        return
+    assert [r[3] for r in got] == ["Pole", "+0.500", "", "+0.300", ""], \
+        f"a gap counts from the first time of its own stage; a car the plan did not place has none: {got}"
+
+
 def t_the_stint_reads_stint_n():
     got = _run(f"""
       return [3, "4", "Stint 5", null, ""].map(function (st) {{

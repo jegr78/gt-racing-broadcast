@@ -4181,6 +4181,8 @@ def t_a_knockout_result_orders_the_grid_with_the_time_that_placed_each_car():
     rows = svc.newest()["entries"]
     assert [(r["entry"], r["quali_ms"]) for r in rows] == [("C", 89000), ("B", 89500), ("A", None), ("D", 90300)], \
         f"the grid's quali_ms is the time that placed each car: {rows}"
+    assert [r["quali_stage"] for r in rows] == [2, 2, 2, 1], \
+        f"a knockout grid row names the stage its time is from, so its gap counts within it: {rows}"
 
 
 def t_a_car_without_a_time_starts_at_the_end_of_its_own_class():

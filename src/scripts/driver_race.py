@@ -1107,14 +1107,17 @@ class Service:
 
     @staticmethod
     def _grid_rows(rows, grid, classes):
-        """The rows in starting grid order, each with its qualifying time; rows outside
-        the grid keep their order behind it."""
+        """The rows in starting grid order, each with its qualifying time and on a
+        knockout grid the stage of that time; rows outside the grid keep their order
+        behind it."""
         rank = {e: i for i, e in enumerate(grid["order"])}
         rows = sorted(rows, key=lambda r: rank.get(r["entry"], len(rank)))
         seen = {}
         for i, row in enumerate(rows):
             row["pos"] = i + 1
             row["quali_ms"] = grid["quali"].get(row["entry"])
+            if "stage" in grid:
+                row["quali_stage"] = grid["stage"].get(row["entry"])
             if classes:
                 seen[row["class"]] = row["class_pos"] = seen.get(row["class"], 0) + 1
         return rows
@@ -1998,7 +2001,10 @@ class Service:
             # A knockout grid ranks each class on its own, so a car without a time closes its class.
             at = max((i for i, o in enumerate(order) if cls and (roster[o] or {}).get("carClass") == cls), default=None)
             order.insert(len(order) if at is None else at + 1, e)
-        return {"source": "qualifying" if head else "none", "order": order, "quali": quali}
+        out = {"source": "qualifying" if head else "none", "order": order, "quali": quali}
+        if knockout:
+            out["stage"] = {r["entry"]: r.get("stage") for r in placed}
+        return out
 
     def set_restart_mode(self, who, mode):
         mode = _mode(mode)
