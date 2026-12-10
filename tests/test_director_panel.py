@@ -1591,6 +1591,25 @@ console.log(JSON.stringify([out, asked]));
     assert '$("#nextBtn").hidden = qual && end;' in h, "NEXT shows in qualifying while a next row exists"
 
 
+def t_the_on_air_label_names_the_qualifying_segment():
+    out = _run_js("""
+let schedRows = [{name: "Opening"}, {name: "Middle"}];
+let qualRows = [{stint: "Q1", live: "A"}, {stint: "Super Pole", live: null}];
+""" + _func_src(_html(), "stintName") + "\n" + _func_src(_html(), "onAirLabel") + """
+}
+console.log(JSON.stringify([onAirLabel(true, {index: 0, stint: 1}, "A"), onAirLabel(true, {index: 1, stint: 2}, "A"),
+                            onAirLabel(true, {index: 5, stint: 6}, "B"), onAirLabel(false, {index: 1, stint: 2}, "B")]));
+""")
+    if out is None:
+        return
+    got = json.loads(out)
+    assert got[:2] == ["Qualifying · Q1 · Feed A", "Qualifying · Super Pole · Feed A"], \
+        f"a segment that continues on the same feed still changes the label: {got}"
+    assert got[2] == "Qualifying · Feed B", f"no row, no segment name and no race stint name: {got}"
+    assert got[3] == "Stint 2 · Feed B · Middle", f"race mode keeps its label: {got}"
+    assert '$("#liveOnAir b").textContent = onAirLabel(qual, lf, live);' in _html()
+
+
 def _qual_dom_js(advance=False):
     """qualRow, qualName, qualSave and qualPoll over a minimal DOM and one /qualifying/data answer;
     with `advance` three rows, the last two of them advance segments."""

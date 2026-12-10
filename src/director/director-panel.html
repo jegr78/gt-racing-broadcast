@@ -4242,6 +4242,12 @@ function hoCard(el, cls, key, value, sub){
   }
 }
 function stintName(i){ const r = schedRows[i]; return r && r.name ? " · " + r.name : ""; }
+// In qualifying the label names the segment, so a segment that continues on the same feed shows.
+function onAirLabel(qual, lf, live){
+  if (!qual) return "Stint " + lf.stint + " · Feed " + live + stintName(lf.index);
+  const row = qualRows[lf.index];
+  return "Qualifying" + (row && row.stint ? " · " + row.stint : "") + " · Feed " + live;
+}
 function renderHandover(lf, live, of, off, manual, noLink, end){
   const serving = of.state === "serving";
   hoCard($("#hoOnAir"), "air", "On air", `Stint ${lf.stint}${stintName(lf.index)}`, "Feed " + live);
@@ -4295,8 +4301,7 @@ function renderLive(d){
   const qual = d.mode === "qualifying";
   const end = typeof d.schedule_len === "number" && of.index >= d.schedule_len;
   const serving = of.state === "serving", armed = !!of.armed, manual = !!d.manual_feed_arm;
-  $("#liveOnAir b").textContent = (qual ? "Qualifying" : "Stint " + lf.stint) + " · Feed " + live
-                                  + stintName(lf.index);
+  $("#liveOnAir b").textContent = onAirLabel(qual, lf, live);
   const arm = $("#armBtn");
   arm.hidden = !manual || qual || end;
   arm.dataset.feed = off;
