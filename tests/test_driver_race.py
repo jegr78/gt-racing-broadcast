@@ -3896,6 +3896,25 @@ def t_class_super_poles_after_a_shared_q1_set_each_class_on_the_grid():
         f"each class's Super Pole orders its cars from the shared Q1: {grid.grid()}"
 
 
+def t_equal_times_written_after_a_late_layout_pick_keep_the_moment_each_was_set():
+    conns = [{"entry": "Bravo", "segment": "Q", "name": "Ann", "latest": {"best_ms": 90000, "last_ms": 90000}}]
+    ctx = {"roster": ROSTER, "stint": "Q", "mode": "qualifying", "segment": "Q", "connections": conns}
+    path = os.path.join(tempfile.mkdtemp(), "driver-race.json")
+    dr.write_settings(path, {"formation": False})
+    pick, wall = [None], [1_800_000_000.0]
+    svc = dr.Service(path, pick=lambda: pick[0], trace_for=lambda _i: TRACE, multi_lobby=lambda: False,
+                     clock=lambda: 0.0, context=lambda: ctx, wall=lambda: wall[0])
+    svc.tick()
+    wall[0] += 60
+    conns.append({"entry": "Alpha", "segment": "Q", "name": "Max", "latest": {"best_ms": 90000, "last_ms": 90000}})
+    svc.tick()
+    wall[0] += 60
+    pick[0] = {"id": "6e378b"}
+    svc.tick()
+    got = [r["entry"] for r in qr.read(qr.path_in(os.path.dirname(path)))["rows"]]
+    assert got == ["Bravo", "Alpha"], f"Bravo set the equal time first, before the layout was picked: {got}"
+
+
 def t_a_race_tick_writes_no_qualifying_result():
     svc, path = _quali_service({"roster": ROSTER, "stint": 1, "mode": "race"})
     svc.tick()

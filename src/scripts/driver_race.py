@@ -749,6 +749,7 @@ class Service:
         self._final_laps = None     # endurance: the final lobby's lap count
         self._stint_class_laps = []  # endurance: each stint lobby's class lap counts
         self._quali_seen = {}      # (pick, segment) -> {entry: (best ms, driver, last ms, changed at)}
+        self._quali_set_at = {}    # (segment, entry) -> (best ms, wall time it was set), across picks
         self._quali_written = None  # (pick, segment, ranking, deleted) last written to the qualifying result
         self._quali_refused_key = None  # the same key, last refused by the qualifying result
         self._quali_failing = False
@@ -1135,8 +1136,14 @@ class Service:
         self._keep_gt7_laps(seen, known, _segment_key(ctx.get("segment")))
         named = self._request_names(ctx.get("segment"))
         window = read_league(self._league)["last_lap_s"]
+        segment = _segment_key(ctx.get("segment"))
         for row in rows:
             at = row.pop("last_lap_at")
+            held = self._quali_set_at.get((segment, row["entry"]))
+            if row["best_ms"] is not None and (held is None or held[0] != row["best_ms"]):
+                # A best lap that is the last lap was set when that lap was driven; 0.0 means unknown.
+                own = at if at and row["last_lap_ms"] == row["best_ms"] else self._wall()
+                self._quali_set_at[(segment, row["entry"])] = (row["best_ms"], own)
             # The tower flashes a row it has not seen before only for a lap driven just now.
             row["lap_fresh"] = row["last_lap_ms"] is not None and self._wall() - at <= window
             row["compound"] = (compounds.get(row["entry"]) or {}).get("code")
@@ -1258,20 +1265,23 @@ class Service:
             generation = rec.generation if rec is not None else None
             epoch = self._event_epoch
             deleted = self._quali_deleted
+            segment = _segment_key(ctx.get("segment"))
+            set_at = {e: at for (s, e), (_ms, at) in self._quali_set_at.items() if s == segment}
             sets = {e: s["text"] for e, s in self._tyres.summaries().items()} if recording else None
         self._keep_quali_result(snap, ctx.get("segment"), quali_epoch, deleted, ctx.get("quali_segments"),
-                                ctx.get("roster"))
+                                ctx.get("roster"), set_at)
         if recording:
             self._mark_dc(standings["entries"])
             self._wall_red(standings)
             self._observe(standings, snap.get("classes"), generation=generation, epoch=epoch, laps=laps, sets=sets)
         self.save_fastest()
 
-    def _keep_quali_result(self, snap, segment, epoch, deleted, segments=None, roster=None):
+    def _keep_quali_result(self, snap, segment, epoch, deleted, segments=None, roster=None, set_at=None):
         """Merge the qualifying ranking of `snap` into the qualifying result when it
         changed, with Race Control's `deleted` times, the segment plan `segments`
-        (quali_plan.build) and the `roster`'s classes; a snapshot from before a new
-        event (`epoch`) changes nothing. Without a layout pick nothing is stored."""
+        (quali_plan.build), the `roster`'s classes and `set_at` {entry: wall time its
+        best lap was set}; a snapshot from before a new event (`epoch`) changes
+        nothing. Without a layout pick nothing is stored."""
         segment = segment if isinstance(segment, str) and segment else None
         rows = [{"entry": r["entry"], "best_ms": r["best_ms"]} for r in snap.get("qualifying") or []]
         plan = segments if segments and quali_plan.has_plan(segments) else None
@@ -1297,7 +1307,7 @@ class Service:
                 return
             try:
                 qualifying_result.write(path, pick, segment, rows, now=self._wall(), deleted=deleted, plan=plan,
-                                        classes=classes)
+                                        classes=classes, set_at=set_at)
             except qualifying_result.Refused as e:
                 self._quali_refused_key = key        # an unchanged ranking would be refused again
                 if not self._quali_refused:
@@ -2494,6 +2504,7 @@ class Service:
                         LOG.warning("qualifying result not cleared: %s", e)
                 self._quali_written, self._quali_refused, self._quali_refused_key = None, False, None
                 self._quali_seen, self._quali_no_layout_logged = {}, False
+                self._quali_set_at = {}
             self._snapshots.clear()
             self._start_armed, self._start_due, self._race_started = False, False, False
             self._race_counted = self._counted_unsaved = False

@@ -166,11 +166,13 @@ def _merged(segments):
     return [{"entry": e, "best_ms": ms, "segment": seg} for e, (ms, seg, _at) in order]
 
 
-def write(path, pick_id, segment, rows, now=None, deleted=(), plan=None, advanced=None, classes=None):
+def write(path, pick_id, segment, rows, now=None, deleted=(), plan=None, advanced=None, classes=None,
+          set_at=None):
     """Merge one segment's ranking `rows` into the result of layout `pick_id`. A row
     with a time replaces that entry's time in the segment; a row without one keeps a
     saved time unless the entry is in `deleted`; an entry the rows lack keeps what it
-    had. A changed time is stamped with `now`, the moment that breaks a tie. `plan`, the
+    had. A changed time is stamped with the moment it was set, `set_at` {entry: wall
+    time}, else `now`; that moment breaks a tie. `plan`, the
     quali_plan segments, and `advanced` {label: [entries]}, Race Control's confirmed
     lists, replace the layout's stored plan; None drops it. `classes` {entry: class},
     the roster's, go with the plan for the entries with times. Other layouts keep their
@@ -218,7 +220,9 @@ def write(path, pick_id, segment, rows, now=None, deleted=(), plan=None, advance
         known.add(entry)
         if ms is not None or entry in deleted or entry not in times:
             old = times.get(entry, (None, None))
-            times[entry] = old if old[0] == ms else (ms, None if ms is None else round(now, 3))
+            at = (set_at or {}).get(entry)
+            at = round(at if _set_at(at) else now, 3)
+            times[entry] = old if old[0] == ms else (ms, None if ms is None else at)
     if stored_plan and classes is not None:
         stored_plan["classes"] = {e: c for e, c in classes.items() if e in known and _text(c)}
     doc = {"v": 1, "pick": pick_id, "segment": segment, "at": now,

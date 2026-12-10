@@ -638,8 +638,9 @@ segment is one stage after the deepest segment it names.
 - A team that reached a segment and set no time there ranks last of that segment's
   teams. Several such teams keep their order from the stage before.
 - Equal times: the time set first wins. This is the tool's default for leagues. The
-  relay records when each saved time changed, to within half a second; two times with
-  the same moment fall back to the entry name.
+  relay records when each time was set: the moment its lap was driven when that lap is
+  the best, else when the relay first saw the time, also before a late layout pick. Two
+  times with the same moment fall back to the entry name.
 - Each class ranks within its own segments, so a class's advance rule names segments of
   that class. The grid lists the classes in the order of their first segment in the
   Qualifying tab. That order is the tool's choice; the league sets it by the row order.

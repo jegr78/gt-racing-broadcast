@@ -233,6 +233,14 @@ def t_equal_times_rank_the_time_set_first():
         "a changed time counts from the write that changed it"
 
 
+def t_equal_times_in_one_write_rank_by_the_moment_each_lap_was_set():
+    path = _path()
+    _write(path, "6e378b", "Q", [{"entry": "Alpha", "best_ms": 90000}, {"entry": "Zulu", "best_ms": 90000}],
+           now=30.0, set_at={"Zulu": 10.0, "Alpha": 20.0})
+    assert [r["entry"] for r in qr.read(path)["rows"]] == ["Zulu", "Alpha"], \
+        "one write stamps each time with the moment its lap was set, not the write's"
+
+
 def t_a_damaged_plan_or_set_time_is_no_result():
     path = _path()
     plan = _plan(("Q1", "", "A"), ("SP", "", "top 2 of Q1"))
