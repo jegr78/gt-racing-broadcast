@@ -1362,6 +1362,18 @@ def t_check_in_listen_mode_skips_the_heartbeat():
     assert up.pending() == 0, "packets of a check are counted, never queued for upload"
 
 
+class _RefusedSocket:
+    """A forward socket to a closed port whose ICMP error has arrived."""
+    def send(self, data):
+        raise ConnectionRefusedError(61, "Connection refused")
+
+    def recv(self, size):
+        raise BlockingIOError
+
+    def close(self):
+        pass
+
+
 def t_check_reports_each_forward_target_and_fails_on_a_dead_one():
     up = snd.Uploader("http://x/ingest", "K", "L", say=lambda line: None,
                       opener=lambda req, timeout: _Reply(b'{"ok": true}'))
@@ -1375,6 +1387,10 @@ def t_check_reports_each_forward_target_and_fails_on_a_dead_one():
     for _ in range(60):
         other.sendto(b"\0" * 296, ("127.0.0.1", sender.sock.getsockname()[1]))
     real = sender.receive_once
+    # Whether a closed port answers with ICMP depends on the host (it did not once on a macOS
+    # runner); the kernel path is covered above, here the check's report is the point.
+    sender._fwd[dead].close()
+    sender._fwd[dead] = _RefusedSocket()
 
     def receive_once():
         got = real()
