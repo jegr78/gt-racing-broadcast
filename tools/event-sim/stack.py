@@ -45,6 +45,7 @@ import probes  # noqa: E402
 import record  # noqa: E402
 import rtmp_sink  # noqa: E402
 import simulation  # noqa: E402
+import chapters  # noqa: E402
 import chat_sim  # noqa: E402
 import league_sim  # noqa: E402
 import sheet_sim  # noqa: E402
@@ -590,7 +591,7 @@ def log_findings(text, name):
 
 class Stack:
     def __init__(self, scn, work_dir, python=sys.executable, ready_timeout=READY_TIMEOUT_S, record=False,
-                 obs="sim", record_dir=None, evidence_dir=None, ctc=None):
+                 obs="sim", record_dir=None, evidence_dir=None, ctc=None, restore=None):
         if obs == "real" and not record_dir:
             raise ValueError("a real OBS records into the record dir: --obs real needs --record")
         self.scn = scn
@@ -609,6 +610,9 @@ class Stack:
         self.racecast = self.env = self.home = None
         self.track_trace = None
         self.track_line = "none"       # where the drivers' line came from, for the run's output
+        self.restore = restore           # (folder, state.json) of a chapter state this run resumes (#1427)
+        if restore is not None:
+            self.secret = restore[1]["secret"]
 
     def start(self):
         os.makedirs(self.work, exist_ok=True)
@@ -618,6 +622,8 @@ class Stack:
         add_event_css(app_profile(os.path.join(self.work, "app"), self.profile), self.scn.event)
         place_league_widgets(app_profile(os.path.join(self.work, "app"), self.profile),
                              os.path.join(SRC, "obs", "hud.html"), event_league_widgets(self.scn.event))
+        if self.restore is not None:
+            chapters.restore_home(os.path.join(self.restore[0], "home"), os.path.join(self.work, "app"))
         if track:
             self.track_trace = drive.home_trace(os.path.join(self.work, "app", "runtime"), track[0])
             self.track_line = drive.line_note(os.path.join(self.work, "app", "runtime"), track[0])
@@ -645,6 +651,13 @@ class Stack:
             self.stub.channel(c.channel, stint=c.stint, commentator=c.name)
         for name in broadcast_channels(tabs):
             self.stub.channel(name)
+        saved = self.restore[1] if self.restore is not None else None
+        if saved is not None:
+            fakes_doc = saved["fakes"]
+            for fake, key in ((self.sheet, "sheet"), (self.sink, "sink"), (self.league, "league"), (self.chat, "chat")):
+                if fake is not None and fakes_doc.get(key) is not None:
+                    fake.load_state(fakes_doc[key])
+            chapters.copy_channels(os.path.join(self.restore[0], "streams"), self.stub.directory)
         if self.record:
             prepare_record(os.path.dirname(os.path.dirname(racecast)), self.stub.directory, self.scn.commentators,
                            profile=self.profile)
@@ -656,9 +669,10 @@ class Stack:
             localized = obs_real.localize(collection, home, profile_value("OBS_COLLECTION", pdir), pdir)
             self.rtmp = self._sink(port())
             # Started once the relay answers (below): its env goes to the relay now.
+            relay_ready = (lambda: relay_answers(f"http://127.0.0.1:{http_port}")) if self.relay_starts() else None
             self.obs = obs_real.RealObs(self.work, self.record_dir, localized, grabber=grabber,
                                         rtmp=rtmp_sink.url(self.rtmp.port), evidence=self.evidence_dir,
-                                        relay_ready=lambda: relay_answers(f"http://127.0.0.1:{http_port}"))
+                                        relay_ready=relay_ready)
         else:
             self.obs = obs_sim.ObsSim(collection=collection, grabber=grabber).start()
 
@@ -676,26 +690,54 @@ class Stack:
                                      "PYTHONDONTWRITEBYTECODE": "1"})
         home = os.path.dirname(os.path.dirname(racecast))
         self.racecast, self.env, self.home = racecast, env, home
-        relay = self._child("relay", [self.python, racecast, "--simulation", "relay", "run",
-                                      "--bind", "127.0.0.1", "--http-port", str(http_port),
-                                      "--gt7-bind", "127.0.0.1", "--gt7-port", "0",
-                                      "--gt7-ps-ip", "127.0.0.1"], env, home)
         self.urls = {"relay": f"http://127.0.0.1:{http_port}", "ui": f"http://127.0.0.1:{ui_port}",
                      "sheet": self.sheet.http_url, "sink": self.sink.http_url,
                      **({"league": self.league.http_url} if self.league else
                         {"ctc": self.ctc.url, "discord": self.ctc.discord}),
                      **({"obs": self.obs.http_url} if hasattr(self.obs, "http_url") else {})}
-        wait_http(self.urls["relay"], "/status", relay, self.ready_timeout)
-        holders = ports.pids_on_port(http_port)
-        if len(holders) != 1:
-            raise RuntimeError(f"expected one relay on port {http_port}, found PIDs {holders}")
-        stamp_relay(home, holders[0], self.profile)
+        if self.relay_starts():
+            resume = chapters.resume_args(os.path.join(home, "runtime", self.profile)) if saved is not None else []
+            relay = self._child("relay", [self.python, racecast, "--simulation", "relay", "run",
+                                          "--bind", "127.0.0.1", "--http-port", str(http_port),
+                                          "--gt7-bind", "127.0.0.1", "--gt7-port", "0",
+                                          "--gt7-ps-ip", "127.0.0.1", *resume], env, home)
+            wait_http(self.urls["relay"], "/status", relay, self.ready_timeout)
+            holders = ports.pids_on_port(http_port)
+            if len(holders) != 1:
+                raise RuntimeError(f"expected one relay on port {http_port}, found PIDs {holders}")
+            stamp_relay(home, holders[0], self.profile)
         if self.obs_kind == "real":
             self.obs.start()
+        if saved is not None:
+            self.restore_obs(saved["obs"])
         ui = self._child("ui", [self.python, racecast, "--simulation", "ui", "--no-browser"], env, home)
         wait_http(self.urls["ui"], "/api/ping", ui, self.ready_timeout)
         self.feed_ports = (feed_a, feed_b, pov)
         return self
+
+    def relay_starts(self):
+        """Whether the run starts a relay: always, but in a run that resumes a chapter
+        state saved while the event was stopped."""
+        return self.restore is None or self.restore[1].get("relay_up", True)
+
+    def restore_obs(self, doc):
+        """Put OBS back as a chapter state saw it; a request OBS refuses is a StateError."""
+        for kind, data in chapters.obs_requests(doc, self.obs.state.snapshot()):
+            try:
+                self.obs.state.request(kind, data)
+            except Exception as exc:  # noqa: BLE001  either OBS's error type
+                raise chapters.StateError(f"OBS refused {kind} {data}: {exc}") from None
+
+    def save_state(self, folder):
+        """Everything of the stack a chapter state keeps (#1427): the app home's profile and
+        runtime, the stream stub's channels, the fakes and OBS. Returns the state's part."""
+        chapters.copy_home(os.path.join(self.work, "app"), os.path.join(folder, "home"))
+        chapters.copy_channels(self.stub.directory, os.path.join(folder, "streams"))
+        fakes = {key: fake.state() for fake, key in ((self.sheet, "sheet"), (self.sink, "sink"),
+                                                     (self.league, "league"), (self.chat, "chat"))
+                 if fake is not None}
+        return {"secret": self.secret, "relay_up": relay_answers(self.urls["relay"]), "fakes": fakes,
+                "obs": chapters.obs_doc(self.obs.state.snapshot())}
 
     def _sink(self, port):
         """The RTMP sink a real OBS streams to: owned like the services, stopped after OBS."""

@@ -47,6 +47,16 @@ class ChatSim(loopback_http.LoopbackServer):
         with self.lock:
             return {"polls": self.polls, "served": self.served}
 
+    def state(self):
+        """How far the chat is, for a chapter state (#1427): the next run releases on from there."""
+        with self.lock:
+            return {"elapsed": max(0.0, self.clock() - self.started), "polls": self.polls, "served": self.served}
+
+    def load_state(self, doc):
+        with self.lock:
+            self.started = self.clock() - float(doc["elapsed"])
+            self.polls, self.served = int(doc["polls"]), int(doc["served"])
+
     def released(self):
         """How many messages are out by now."""
         return min(len(self.messages), 1 + int(max(0.0, self.clock() - self.started) // self.interval))

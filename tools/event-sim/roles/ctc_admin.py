@@ -9,7 +9,7 @@ import os
 import re
 from urllib.parse import urlsplit
 
-from roles import Role, StepError, Unavailable, builtin, ctc_selectors, register
+from roles import NotSaveable, Role, StepError, Unavailable, builtin, ctc_selectors, register
 from roles.party import CONTROL_MS, Surface
 
 LINKS_SCRIPT = "(sel) => Array.from(document.querySelectorAll(sel)).map(a => a.getAttribute('href') || '')"
@@ -104,6 +104,9 @@ class CtcAdminRole(Surface):
     def open(self):
         super().open()
         self.seasons, self.teams, self.phases, self.matchdays = {}, {}, {}, {}
+
+    def saved(self):
+        raise NotSaveable("CTC's state lives in its own instance")
 
     def do(self, action, args):
         if self.ctx.browser() is None:

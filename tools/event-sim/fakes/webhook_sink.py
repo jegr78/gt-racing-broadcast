@@ -141,6 +141,16 @@ class WebhookSink(loopback_http.LoopbackServer):
                                             rule["status"] or 400)
         return super().fault_reply(rule)
 
+    def state(self):
+        """The messages and counters, for a chapter state (#1427)."""
+        with self.lock:
+            return json.loads(json.dumps({"messages": self._messages, "seq": self.seq, "rejected": self.rejected}))
+
+    def load_state(self, doc):
+        with self.lock:
+            self._messages = list(doc["messages"])
+            self.seq, self.rejected = int(doc["seq"]), int(doc["rejected"])
+
     def messages(self, since=0):
         with self.lock:
             return [json.loads(json.dumps(m)) for m in self._messages if m["seq"] > since]

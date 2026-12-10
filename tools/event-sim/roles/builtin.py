@@ -369,6 +369,7 @@ class PageRole(Role):
     clock = staticmethod(time.monotonic)
 
     def open(self):
+        self.opened_with = None
         self.context = self.pg = self.cdp = None
         self.errors = []
         self.actions, self._open_actions = [], []
@@ -489,6 +490,7 @@ class PageRole(Role):
             self.pg.on("pageerror", self._pageerror)
             self.pg.on("requestfailed", self._requestfailed)
             self.pg.on("response", self._response)
+        self.opened_with = dict(args)
         path = args.get("path", "/")
         if not isinstance(path, str) or not path.startswith("/") or path.startswith("//") \
                 or any(c in path for c in "\\\r\n\t"):
@@ -512,6 +514,21 @@ class PageRole(Role):
                 except Exception as exc:
                     raise StepError(f"{args['wait_for']} not visible: {redact(exc)}") from None
         return {"url": redact(self.pg.url), "title": self.pg.title()}
+
+    def saved(self):
+        """An open page is opened again where the next run resumes."""
+        return {"page": self.opened_with} if self.pg is not None else None
+
+    def restore(self, doc):
+        self.reopen = doc.get("page") if isinstance(doc, dict) else None
+
+    def reopen_page(self):
+        """Open the page a chapter state had open; False when it had none."""
+        spec = getattr(self, "reopen", None)
+        if spec is None:
+            return False
+        self.act_open(spec)
+        return True
 
     def act_wait(self, args):
         """Wait until `selector` shows, up to `seconds` (default 30); with `fresh`, first until

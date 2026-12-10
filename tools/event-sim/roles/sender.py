@@ -35,7 +35,7 @@ import time
 import urllib.parse
 
 import terminal
-from roles import Role, StepError, builtin, party, probe, register, selectors
+from roles import NotSaveable, Role, StepError, builtin, party, probe, register, selectors
 
 import gt7_telemetry  # noqa: E402  src/scripts, on the path once `probe` imported `drive`
 import race_distance  # noqa: E402
@@ -322,6 +322,9 @@ class SenderRole(Role):
         self.terms = {}
         self.early = []     # hard findings of terminals replaced after an unasked exit
         self.settings = tempfile.mkdtemp(prefix="sender-settings-")   # never this machine's saved settings
+
+    def saved(self):
+        raise NotSaveable("its simulated PS5 and terminals belong to this run")
 
     # -- checks before anything runs ------------------------------------------------
     def _name(self, args):

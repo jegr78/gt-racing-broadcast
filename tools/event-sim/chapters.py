@@ -1,0 +1,219 @@
+"""Chapter states of a record run (#1427): what a run saves before each chapter of its film
+and what a later run restores to record from that chapter on.
+
+A state lives in `DIR/states/NN/` (NN the chapter's number, from 1): `state.json` with the
+engine's results and time, the run's secret, the fakes and the roles, plus copies of the app
+home's profile and runtime and of the stream stub's channels. It holds the run's
+credentials, so the folder is private to the user and never leaves the recording machine."""
+import json
+import math
+import os
+import shutil
+import sqlite3
+import stat
+
+STATES = "states"
+STATE_FILE = "state.json"
+VERSION = 1
+HOME_PARTS = ("profiles", "runtime")      # the app home folders a state keeps
+RUNTIME_SKIP = ("graphics", "media", "logs")          # rebuilt by every run, or its own
+TOP_SKIP = ("relay.pid", "relay.profile", "relay.mode", "relay.started")   # the stack stamps its own relay
+SQLITE = (".sqlite", ".db")
+SQLITE_SIDE = ("-wal", "-shm", "-journal")
+
+
+class StateError(Exception):
+    """A state that cannot be saved or restored, with the reason."""
+
+
+def chapters(scenario):
+    """[(number, step id, title)] of the scenario's chapters in file order, from 1."""
+    return [(n, s.id, s.chapter) for n, s in enumerate((s for s in scenario.steps if s.chapter), start=1)]
+
+
+def chapter_of(scenario, step_id):
+    """The number of the chapter `step_id` opens, or None."""
+    for n, sid, _ in chapters(scenario):
+        if sid == step_id:
+            return n
+    return None
+
+
+def state_dir(record_dir, number):
+    return os.path.join(record_dir, STATES, f"{number:02d}")
+
+
+def private_dir(path):
+    """`path` as a folder only the user can enter, its parent `states` folder too."""
+    os.makedirs(path, mode=stat.S_IRWXU, exist_ok=True)
+    os.chmod(path, stat.S_IRWXU)
+    if os.path.basename(os.path.dirname(path)) == STATES:
+        os.chmod(os.path.dirname(path), stat.S_IRWXU)
+
+
+def _skip(rel_parts):
+    """Whether a path under the app home (as its parts) stays out of a state."""
+    if rel_parts[0] != "runtime":
+        return False
+    if len(rel_parts) == 2 and rel_parts[1] in TOP_SKIP:
+        return True
+    if len(rel_parts) >= 3 and rel_parts[2] in RUNTIME_SKIP:
+        return True
+    return rel_parts[-1].endswith(SQLITE_SIDE)
+
+
+def copy_sqlite(src, dst):
+    """A consistent copy of a database another process may be writing, through SQLite's backup."""
+    source = sqlite3.connect(f"file:{src}?mode=ro", uri=True)
+    try:
+        target = sqlite3.connect(dst)
+        try:
+            source.backup(target)
+        finally:
+            target.close()
+    finally:
+        source.close()
+
+
+def copy_home(home, dst):
+    """Copy the app home's profiles and runtime into `dst`, without what `_skip` names.
+    A file that vanished while it was copied is left out."""
+    for part in HOME_PARTS:
+        top = os.path.join(home, part)
+        for root, dirs, files in os.walk(top):
+            rel = os.path.relpath(root, home).split(os.sep)
+            dirs[:] = [d for d in dirs if not _skip(rel + [d])]
+            out = os.path.join(dst, *rel)
+            os.makedirs(out, exist_ok=True)
+            for name in files:
+                if _skip(rel + [name]):
+                    continue
+                src = os.path.join(root, name)
+                try:
+                    if name.endswith(SQLITE):
+                        copy_sqlite(src, os.path.join(out, name))
+                    else:
+                        shutil.copy2(src, os.path.join(out, name))
+                except (FileNotFoundError, sqlite3.Error):
+                    continue
+
+
+def restore_home(src, home):
+    """Put a state's copy back into a fresh app home, over what the stack made."""
+    for part in HOME_PARTS:
+        top = os.path.join(src, part)
+        if os.path.isdir(top):
+            shutil.copytree(top, os.path.join(home, part), dirs_exist_ok=True)
+
+
+def copy_channels(stub_dir, dst):
+    """The stream stub's channel files and rendered cards."""
+    for part in ("channels", "cards"):
+        top = os.path.join(stub_dir, part)
+        if os.path.isdir(top):
+            shutil.copytree(top, os.path.join(dst, part), dirs_exist_ok=True,
+                            ignore=shutil.ignore_patterns(".lock*", "*.tmp"))
+
+
+def write_state(folder, doc):
+    """`doc` as the state's state.json, readable only by the user."""
+    private_dir(folder)
+    path = os.path.join(folder, STATE_FILE)
+    fd = os.open(path + ".tmp", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as fh:
+        json.dump(dict(doc, version=VERSION), fh)
+    os.replace(path + ".tmp", path)
+    return path
+
+
+def read_state(folder):
+    """The state.json of `folder`; StateError when it is missing or of another version."""
+    try:
+        with open(os.path.join(folder, STATE_FILE), encoding="utf-8") as fh:
+            doc = json.load(fh)
+    except (OSError, ValueError) as exc:
+        raise StateError(f"no chapter state in {folder}: {exc}") from None
+    if not isinstance(doc, dict) or doc.get("version") != VERSION:
+        raise StateError(f"the chapter state in {folder} is of another version")
+    return doc
+
+
+def merge_timeline(old, new, seam, kept_steps):
+    """One timeline from the run that recorded up to the seam (`old`) and the run that
+    recorded from it (`new`), both in the old run's time base. From `old` it keeps the steps
+    in `kept_steps` (those that ran before the seam), the recordings and shots that started
+    before `seam`, each recording ended at the seam at the latest; everything of `new`
+    follows. Intro, outro and scenario come from `new`."""
+    def cut(r):
+        end = r.get("end")
+        return dict(r, end=round(seam if end is None else min(end, seam), 3))
+    steps = [s for s in old.get("steps", []) if s["id"] in kept_steps] + list(new.get("steps", []))
+    recordings = [cut(r) for r in old.get("recordings", []) if r["start"] < seam] + list(new.get("recordings", []))
+    shots = [s for s in old.get("shots", []) if s["start"] < seam] + list(new.get("shots", []))
+    out = {k: v for k, v in new.items() if k not in ("steps", "recordings", "shots")}
+    out.update(steps=sorted(steps, key=lambda s: s["start"]), recordings=recordings)
+    if shots:
+        out["shots"] = shots
+    return out
+
+
+def resume_args(runtime_dir):
+    """The relay flags that bring a restored relay back where it was, from the on-air record
+    an event relay keeps (`on-air.json`): --qualifying, --stint N or none."""
+    try:
+        with open(os.path.join(runtime_dir, "on-air.json"), encoding="utf-8") as fh:
+            doc = json.load(fh)
+    except (OSError, ValueError):
+        return []
+    if not isinstance(doc, dict):
+        return []
+    if doc.get("mode") == "qualifying":
+        return ["--qualifying"]
+    stint = doc.get("stint")
+    if isinstance(stint, int) and not isinstance(stint, bool) and stint >= 1:
+        return ["--stint", str(stint)]
+    return []
+
+
+def obs_doc(snapshot):
+    """What a state keeps of OBS from its `snapshot()`: the program and preview scene, every
+    scene item's visibility, each input's mute and volume, and whether it streams. Input
+    settings stay out: they name this run's ports."""
+    return {"program": snapshot["scene"], "preview": snapshot.get("preview"),
+            "studio_mode": bool(snapshot.get("studio_mode")),
+            "items": [[scene, i["id"], bool(i["enabled"])] for scene, items in snapshot["scenes"].items()
+                      for i in items],
+            "inputs": {n: {"muted": bool(i["muted"]), "volume_db": i["volume_db"]}
+                       for n, i in snapshot["inputs"].items()},
+            "streaming": bool(snapshot["stream"]["active"])}
+
+
+def obs_requests(doc, snapshot):
+    """The obs-websocket requests that turn an OBS showing `snapshot` into the saved `doc`.
+    Scenes and inputs the running collection lacks are left out."""
+    out = []
+    scenes = {scene: {i["id"]: bool(i["enabled"]) for i in items} for scene, items in snapshot["scenes"].items()}
+    for scene, item, enabled in doc["items"]:
+        if item in scenes.get(scene, {}) and scenes[scene][item] != enabled:
+            out.append(("SetSceneItemEnabled", {"sceneName": scene, "sceneItemId": item, "sceneItemEnabled": enabled}))
+    for name, inp in doc["inputs"].items():
+        now = snapshot["inputs"].get(name)
+        if now is None:
+            continue
+        if bool(now["muted"]) != inp["muted"]:
+            out.append(("SetInputMute", {"inputName": name, "inputMuted": inp["muted"]}))
+        if finite(inp["volume_db"]) and now["volume_db"] != inp["volume_db"]:
+            out.append(("SetInputVolume", {"inputName": name, "inputVolumeDb": inp["volume_db"]}))
+    if doc["studio_mode"] != bool(snapshot.get("studio_mode")):
+        out.append(("SetStudioModeEnabled", {"studioModeEnabled": doc["studio_mode"]}))
+    if doc["studio_mode"] and doc["preview"] in scenes and doc["preview"] != snapshot.get("preview"):
+        out.append(("SetCurrentPreviewScene", {"sceneName": doc["preview"]}))
+    if doc["program"] in scenes and doc["program"] != snapshot["scene"]:
+        out.append(("SetCurrentProgramScene", {"sceneName": doc["program"]}))
+    if doc["streaming"] and not snapshot["stream"]["active"]:
+        out.append(("StartStream", {}))
+    return out
+
+
+def finite(value):
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
