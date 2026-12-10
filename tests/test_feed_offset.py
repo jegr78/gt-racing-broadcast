@@ -234,6 +234,25 @@ def t_the_status_reports_the_feed_offset_of_a_serving_feed():
 
 
 
+def t_the_tower_reads_the_offset_of_the_feed_on_air():
+    import types
+    a, b = _feed(), _feed()
+    a.phase = b.phase = "serving"
+    a.offset_lags.extend([5.0])
+    b.offset_lags.extend([1.0])
+    live = ["B"]
+    relay = types.SimpleNamespace(A=a, B=b, live_feed=lambda: live[0],
+                                  _backlog_status=lambda k, f: {"backlog_s": 2.0},
+                                  _prebuffer_of=lambda f: 3.0)
+    assert m.Relay.tower_offset(relay) == {"feed": "B", "offset_s": 3.0, "serving": True}, m.Relay.tower_offset(relay)
+    live[0] = None
+    assert m.Relay.tower_offset(relay) is None, "solo has no feed change to follow"
+    live[0] = "A"
+    a.phase = "connecting"
+    assert m.Relay.tower_offset(relay) == {"feed": "A", "offset_s": None, "serving": False}, \
+        "a feed that does not serve gives no offset and says so"
+
+
 def _health_line(feed):
     node = shutil.which("node")
     if not node:

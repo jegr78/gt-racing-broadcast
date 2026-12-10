@@ -475,6 +475,22 @@ def t_the_desk_warns_that_the_qualifying_result_waits_for_a_layout():
     assert "not saved" not in got[1] and "Qualifying" in got[1], got[1]
 
 
+
+def t_the_desk_says_which_delay_the_tower_serves():
+    got = _desk_fn("towerDelayText", """[
+      towerDelayText({served_s: 6.2, target_s: 6.2, feed: "A"}),
+      towerDelayText({served_s: 5, target_s: 2, feed: "B"}),
+      towerDelayText({served_s: 3, target_s: 3, feed: null}),
+      towerDelayText({served_s: null, target_s: null, feed: null}),
+      towerDelayText(undefined)]""")
+    if got is None:
+        return
+    assert got[0] == "Tower follows Feed A: 6.2 s", got[0]
+    assert got[1] == "Tower follows Feed B: 5.0 s, gliding to 2.0 s", got[1]
+    assert got[2] == "Tower uses the set delay: 3.0 s", got[2]
+    assert got[3] == "" and got[4] == "", f"nothing before the first tick: {got[3:]}"
+
+
 ADVANCE = {"segment": "SP", "top": 3, "of": ["Q1"], "class": "", "proposal": ["A", "B", "C"],
            "confirmed": None, "differs": False, "by": None, "entries": ["A", "B", "C", "D", "E"]}
 

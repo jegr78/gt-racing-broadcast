@@ -551,6 +551,98 @@ def t_each_audience_reads_the_dashboard_with_its_own_delay():
     raise AssertionError("an unknown audience is refused")
 
 
+def t_the_tower_delay_glides_at_a_quarter_second_per_second():
+    assert dr.glide(None, 3.0, 0.0) == 3.0, "the first delay is served at once"
+    assert dr.glide(5.0, 1.0, 1.0) == 4.75, "a shorter delay runs the tower at 125 %"
+    assert dr.glide(1.0, 5.0, 4.0) == 2.0, "a longer delay replays it at 75 %"
+    assert dr.glide(4.9, 5.0, 1.0) == 5.0, "the glide stops at the target"
+    assert dr.glide(1.0, 8.5, 1.0) == 1.25, "a gap of 7.5 s glides, it takes 30 s"
+    assert dr.glide(1.0, 9.0, 1.0) == 9.0, "a gap above 7.5 s jumps"
+    assert dr.glide(9.0, 1.0, 1.0) == 1.0, "also when the delay shrinks"
+
+
+def t_the_tower_follows_the_on_air_feeds_offset():
+    ctx = {"roster": ROSTER, "stint": "Stint 1", "remaining": None, "mode": "race"}
+    svc, clock, _path = _dash_service(ctx)
+    svc.set_settings({"delay_s": 3})
+    offset = [{"feed": "A", "offset_s": 6.0}]
+    svc.use_tower_offset(lambda: offset[0])
+    _feed(svc, clock, "A", "a", -20.0, 1.0)
+    svc.tick()
+    assert svc.dashboard()["delay_s"] == 6.0, f"the tower takes the feed offset, not the setting: {svc.dashboard()['delay_s']}"
+    assert svc.standings()["tower_delay"] == {"served_s": 6.0, "target_s": 6.0, "feed": "A"}, svc.standings()["tower_delay"]
+    offset[0] = {"feed": "B", "offset_s": 2.0}
+    for t in (2.0, 3.0, 4.0, 5.0):
+        clock[0] = t
+        svc.tick()
+    assert svc.dashboard()["delay_s"] == 5.0, f"four seconds after the feed change the tower is 1 s nearer: {svc.dashboard()['delay_s']}"
+    assert svc.standings()["tower_delay"] == {"served_s": 5.0, "target_s": 2.0, "feed": "B"}, svc.standings()["tower_delay"]
+    offset[0] = None
+    clock[0] = 9.0
+    svc.tick()
+    assert svc.dashboard()["delay_s"] == 4.0, "without an offset the tower glides to the set delay"
+    assert svc.standings()["tower_delay"]["feed"] is None, "and names no feed"
+    assert svc.dashboard("public")["delay_s"] == 30, "the public timing keeps its own delay"
+    assert svc.dashboard("live")["delay_s"] == 0, "the cockpit stays live"
+
+
+def t_a_broken_or_out_of_range_offset_never_breaks_the_tower():
+    ctx = {"roster": ROSTER, "stint": "Stint 1", "remaining": None, "mode": "race"}
+    svc, clock, _path = _dash_service(ctx)
+    svc.set_settings({"delay_s": 4})
+    def broken():
+        raise RuntimeError("feed gone")
+    svc.use_tower_offset(broken)
+    _feed(svc, clock, "A", "a", -20.0, 1.0)
+    svc.tick()
+    assert svc.dashboard()["delay_s"] == 4.0, "a failing offset read falls back to the set delay"
+    svc.use_tower_offset(lambda: {"feed": "A", "offset_s": 500.0})
+    clock[0] = 2.0
+    svc.tick()
+    assert svc.dashboard()["delay_s"] == dr.MAX_DELAY_S, "an offset above the maximum is capped"
+    svc.use_tower_offset(lambda: {"feed": "A", "offset_s": float("nan")})
+    clock[0] = 3.0
+    svc.tick()
+    assert svc.standings()["tower_delay"]["target_s"] == 4.0, "a non-finite offset counts as none"
+
+
+def t_a_hand_set_tower_delay_applies_at_once():
+    ctx = {"roster": ROSTER, "stint": "Stint 1", "remaining": None, "mode": "race"}
+    svc, clock, _path = _dash_service(ctx)
+    svc.set_settings({"delay_s": 0})
+    _feed(svc, clock, "A", "a", -20.0, 1.0)
+    svc.tick()
+    svc.set_settings({"delay_s": 7})
+    assert svc.dashboard()["delay_s"] == 7, "without a feed offset the set delay holds at once, before the next tick"
+    clock[0] = 1.5
+    svc.tick()
+    assert svc.standings()["tower_delay"] == {"served_s": 7.0, "target_s": 7.0, "feed": None}, \
+        f"a hand change does not glide: {svc.standings()['tower_delay']}"
+
+
+def t_a_reconnecting_feed_keeps_its_last_offset():
+    ctx = {"roster": ROSTER, "stint": "Stint 1", "remaining": None, "mode": "race"}
+    svc, clock, _path = _dash_service(ctx)
+    svc.set_settings({"delay_s": 0})
+    offset = [{"feed": "A", "offset_s": 9.0, "serving": True}]
+    svc.use_tower_offset(lambda: offset[0])
+    _feed(svc, clock, "A", "a", -20.0, 1.0)
+    svc.tick()
+    offset[0] = {"feed": "A", "offset_s": None, "serving": False}
+    clock[0] = 2.0
+    svc.tick()
+    assert svc.standings()["tower_delay"] == {"served_s": 9.0, "target_s": 9.0, "feed": "A"}, \
+        f"a reconnect of the feed on air holds its offset: {svc.standings()['tower_delay']}"
+    offset[0] = {"feed": "B", "offset_s": None, "serving": False}
+    clock[0] = 3.0
+    svc.tick()
+    assert svc.standings()["tower_delay"]["target_s"] == 0.0, "another feed without an offset takes the setting"
+    offset[0] = {"feed": "A", "offset_s": None, "serving": True}
+    clock[0] = 4.0
+    svc.tick()
+    assert svc.standings()["tower_delay"]["target_s"] == 0.0, "a serving feed without an offset, a local stint, takes the setting"
+
+
 def t_the_display_switches_skip_the_delay():
     ctx = {"roster": ROSTER, "stint": "Stint 1", "remaining": None, "mode": "race"}
     svc, clock, _path = _dash_service(ctx)

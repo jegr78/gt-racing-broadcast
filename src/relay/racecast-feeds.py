@@ -12153,6 +12153,16 @@ class Relay:
             return None
         return "A" if self.A.idx <= self.B.idx else "B"
 
+    def tower_offset(self):
+        """The on-air feed, its offset estimate and whether it serves, `{feed, offset_s,
+        serving}` (#1456), or None in solo. The timing tower follows it."""
+        k = self.live_feed()
+        if k is None:
+            return None
+        f = getattr(self, k)
+        off = feed_offset_status(f, self._backlog_status(k, f)["backlog_s"], self._prebuffer_of(f))["feed_offset_s"]
+        return {"feed": k, "offset_s": off, "serving": f.phase == "serving"}
+
     def on_air_row_idx(self):
         """0-based schedule row currently ON SCREEN. Drives the HUD stint label
         and the ON-AIR marker on the cockpit / stint-plan / Race Control views.
@@ -18553,6 +18563,7 @@ def main():
         trace_for=lambda pick_id: track_pick.store.tracks.reference_trace(pick_id)
         if track_pick.store.tracks else None,
         multi_lobby=lambda: not relay.solo, recording_dir=runtime)
+    race_svc.use_tower_offset(relay.tower_offset)
     _hub_invite = driver_invite.Cache(driver_invite.path_in(runtime))
     driver_hub = driver_ingest.Hub(multi_lobby=lambda: not relay.solo, on_sample=race_svc.update,
                                    invite_id=lambda: (_hub_invite.get() or {}).get("id"))

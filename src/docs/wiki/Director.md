@@ -315,7 +315,9 @@ of that feed runs behind the moment the platform received it. The relay reads th
 the platform stamps in the stream's playlist every few seconds and adds the delay OBS
 plays the feed with. The commentator's own capture, encoding and upload come on top and
 are not in the number, so the picture is later than the race by at least this much.
-Local stints show no offset.
+Local stints show no offset. The timing tower on air follows the offset of the feed on
+air, so its rows match the picture; on a change to a feed with another offset it moves
+by at most a quarter second per second, a gap above 7.5 s it jumps.
 
 A feed pill turns amber with **`ULL`** (`A S3 · LIVE · ULL`) when the commentator's
 YouTube stream runs in *ultra-low latency*: its HLS segments are 1 s long, and such

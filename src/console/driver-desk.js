@@ -263,6 +263,14 @@
   }
   var GO_SOUND_KEY = "racecast.desk.goSound";
 
+  function towerDelayText(td) {
+    if (!td || typeof td.served_s !== "number") return "";
+    var text = (td.feed ? "Tower follows Feed " + td.feed + ": " : "Tower uses the set delay: ") +
+      td.served_s.toFixed(1) + " s";
+    if (typeof td.target_s === "number" && td.target_s !== td.served_s) text += ", gliding to " + td.target_s.toFixed(1) + " s";
+    return text;
+  }
+
   function qualiRaceNote(r) {
     var note = "Qualifying: the times are under Qualifying.";
     if (r.quali_result_unsaved === "no_layout") note += " Qualifying result not saved: pick the track layout to save it.";
@@ -1503,6 +1511,7 @@
       var n = parseInt(delay.value || "0", 10);
       act("/drivers/race/settings", {delay_s: isFinite(n) ? n : 0}, "Tower delay saved");
     });
+    var towerNote = el("span", {cls: "muted"});
     var publicDelay = el("input", {type: "number", min: "0", max: "120", step: "1", placeholder: "delay s",
                                    "aria-label": "Public timing delay in seconds"});
     publicDelay.addEventListener("change", function () {
@@ -1863,6 +1872,7 @@
       dashboard: [el("h3", {text: "Dashboard"}),
         el("div", {cls: "row"}, [onAir, el("label", {cls: "muted", text: "Tower delay (s)"}), delay,
                                  el("label", {cls: "muted", text: "Public delay (s)"}), publicDelay]),
+        el("div", {cls: "row"}, [towerNote]),
         el("h3", {text: "Tyres"}),
         el("div", {cls: "row"}, [showTyre.label, showFuel.label]),
         tyreTable],
@@ -1908,6 +1918,7 @@
       onAir.textContent = s.visible ? "Hide dashboard" : "Show dashboard";
       onAir.className = s.visible ? "warn" : "";
       if (document.activeElement !== delay) delay.value = s.delay_s || 0;
+      towerNote.textContent = towerDelayText(r.tower_delay);
       if (document.activeElement !== publicDelay) publicDelay.value = typeof s.public_delay_s === "number" ? s.public_delay_s : 30;
       showTyre.box.checked = s.show_compound !== false;
       showFuel.box.checked = s.show_fuel !== false;
