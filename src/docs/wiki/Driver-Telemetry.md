@@ -791,7 +791,7 @@ It never carries connection ids, corrections or who made them.
   moment that car crosses the line in the program picture. The relay knows when it saw
   that crossing, so the time since then is the feed's whole offset; the difference to the
   estimate is kept for the stint row on air and the tower follows the estimate plus it.
-  It belongs to that row's stream link and is dropped when the row gets another one;
+  It belongs to that row's stream link and is dropped when the row gets another one or a new event starts;
   **Clear sync** drops it by hand. Race Control sees the sync but cannot press it. **Public delay** does the same for the public timing page, a
   timing host and the league widgets there; it defaults to 30 seconds so the page never
   shows a pass before the stream does. Race Control, the director and the Commentator

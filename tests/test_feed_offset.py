@@ -266,6 +266,9 @@ def t_a_sync_correction_belongs_to_its_row_and_url():
     assert m.TowerSync(path).get(2, "https://y/1") == 1.4, "it survives a relay restart"
     store.clear(2)
     assert store.get(2, "https://y/1") is None and m.TowerSync(path).get(2, "https://y/1") is None
+    store.put(1, "https://twitch.tv/a", 0.8, "director:ann")
+    store.clear_all()
+    assert m.TowerSync(path).get(1, "https://twitch.tv/a") is None, "a fresh event drops every correction"
     with open(path, "w", encoding="utf-8") as fh:
         fh.write("{broken")
     assert m.TowerSync(path).get(2, "https://y/1") is None, "a broken file reads as no correction"
@@ -296,6 +299,9 @@ def t_the_tower_offset_adds_the_rows_sync_correction():
     assert got["offset_s"] == 7.5 and got["correction_s"] == 2.5, f"the sync shifts the estimate: {got}"
     store.put(1, "https://y/1", -9.0, "director:ann")
     assert m.Relay.tower_offset(relay)["offset_s"] == 0.0, "a correction never makes the delay negative"
+    store.put(1, "https://y/1", 2.5, "director:ann")
+    assert m.Relay.tower_offset(_sync_relay(store=store, row=-1))["correction_s"] is None, \
+        "a negative row never reads a row from the end"
 
 
 def t_the_director_sync_stores_the_difference_to_the_estimate():

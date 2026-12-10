@@ -4759,6 +4759,12 @@ class TowerSync:
             self._rows.pop(str(row), None)
             self._save()
 
+    def clear_all(self):
+        """A fresh event starts without corrections, even on a channel link that stays."""
+        with self._lock:
+            self._rows = {}
+            self._save()
+
     def _save(self):
         tmp = self._path + ".tmp"
         try:
@@ -4781,7 +4787,7 @@ def tower_sync_post(relay, race, body, who):
     if store is None or off is None:
         return 409, {"ok": False, "error": "no feed on air to sync"}
     row, rows = relay.on_air_row_idx(), relay.source.get()
-    url = rows[row] if row < len(rows) else None
+    url = rows[row] if 0 <= row < len(rows) else None
     if body.get("clear") is True:
         store.clear(row)
         race.log(who, "tower_sync_clear", feed=off["feed"], row=row)
@@ -12244,7 +12250,7 @@ class Relay:
         store = getattr(self, "tower_sync", None)
         if store is not None:
             row, rows = self.on_air_row_idx(), self.source.get()
-            corr = store.get(row, rows[row] if row < len(rows) else None)
+            corr = store.get(row, rows[row] if 0 <= row < len(rows) else None)
         off = None if est is None else max(0.0, round(est + (corr or 0.0), 1))
         return {"feed": k, "offset_s": off, "estimate_s": est, "correction_s": corr,
                 "serving": f.phase == "serving"}
@@ -16803,10 +16809,13 @@ def make_handler(relay, panel_path=None, hud_source=None, hud_path=None, assets_
                         if res.get("error"):
                             return self._send({"ok": False, "error": res["error"]}, 400)
                         return self._send({"ok": True, "race": driver_race_svc.standings()})
+                    def _new_race_event(w):
+                        if getattr(relay, "tower_sync", None) is not None:
+                            relay.tower_sync.clear_all()
+                        driver_race_svc.new_event(w, qualifying=body.get("qualifying") is True)
                     commands = {"final-lap": driver_race_svc.final_lap,
                                 "finish": driver_race_svc.finish, "reset": driver_race_svc.reset,
-                                "new-event": lambda w: driver_race_svc.new_event(
-                                    w, qualifying=body.get("qualifying") is True)}
+                                "new-event": _new_race_event}
                     if action in commands:
                         before = driver_race_svc.standings()["state"] if action == "final-lap" else None
                         commands[action](who)
