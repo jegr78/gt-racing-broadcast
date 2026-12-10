@@ -1287,6 +1287,9 @@ python3 tools/event-sim/event_sim.py --restore-obs   # macOS: put back the OBS c
   - A state that cannot be written is a soft finding.
 
   `--from-chapter N` (needs `--record DIR`) starts a fresh stack from chapter N's state.
+  - It moves the state's wall-clock stamps by the time since the save (`chapters.move_to_now`:
+    the race timer, the invite's age, the on-air record and the Sheet's Timer tab), so a
+    resume days later finds the timer and the event as they were at the seam.
   - It runs with the same secret and fakes, puts OBS back, and starts the relay with
     `--stint N` or `--qualifying` from `on-air.json`. When the event was stopped at the
     seam, it starts no relay.
