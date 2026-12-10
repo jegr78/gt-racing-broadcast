@@ -68,6 +68,9 @@ class Check:
     detail: str = ""
 
 
+SAVED_RESULT_KEYS = ("id", "role", "do", "status", "started", "duration", "acted", "error", "result")
+
+
 @dataclass
 class StepResult:
     id: str
@@ -217,8 +220,10 @@ def resolve_args(value, results):
 class Engine:
     def __init__(self, scenario, ctx, probes, registry=None, clock=time.monotonic,
                  sleep=time.sleep, poll=POLL_S, shots_dir=None, final_checks=(), no_skips=False,
-                 traces_dir=None, host=hoststate.sample, processes=hoststate.processes, interrupted=None):
+                 traces_dir=None, host=hoststate.sample, processes=hoststate.processes, interrupted=None,
+                 on_chapter=None):
         self.scenario = scenario
+        self.on_chapter = on_chapter     # called with a step that opens a film chapter, before it runs
         self.ctx = ctx
         self.probes = dict(probes)
         self.registry = registry if registry is not None else roles.default_registry()
@@ -568,11 +573,24 @@ class Engine:
         return res
 
     # -- the run ------------------------------------------------------------
-    def run(self):
+    def saved_results(self):
+        """The results so far, as a chapter state keeps them: what triggers, `${...}` and
+        `result(...)` read later."""
+        return [{k: getattr(r, k) for k in SAVED_RESULT_KEYS} for r in self.results.values()]
+
+    def run(self, resume=None, prepare=None):
         """One executor: each tick runs the first pending step (file order) whose trigger
-        fired, settles the ones that can no longer run, and otherwise waits a poll."""
+        fired, settles the ones that can no longer run, and otherwise waits a poll.
+        `resume` ({"t", "results"} of a chapter state) continues a saved run: its steps count
+        as run and the run's clock goes on from `t`. `prepare()` runs once the clock is set,
+        before the first step."""
         self.start = self.clock()
-        pending, out = list(self.scenario.steps), []
+        if resume is not None:
+            self.start -= float(resume["t"])
+            self.results = {d["id"]: StepResult(**d) for d in resume["results"]}
+        if prepare is not None:
+            prepare()
+        pending, out = [s for s in self.scenario.steps if s.id not in self.results], []
         moved, race = self.now(), self._race_position()
         try:
             while pending:
@@ -583,6 +601,8 @@ class Engine:
                         continue
                     pending.remove(step)
                     if state == "run":
+                        if step.chapter and self.on_chapter is not None:
+                            self.on_chapter(step)
                         out.append(self.run_step(step))
                     else:
                         out.append(self._settle(step, "skipped" if state == "skip" else "failed", why))

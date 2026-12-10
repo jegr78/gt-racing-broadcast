@@ -155,6 +155,21 @@ class LeagueSim(loopback_http.LoopbackServer):
         with self.lock:
             self._answers = {}
 
+    def state(self):
+        """Calls, stored results and counters, for a chapter state (#1427)."""
+        with self.lock:
+            return json.loads(json.dumps({
+                "calls": self._calls, "results": [[list(k), v] for k, v in self.results.items()],
+                "answered": [[list(k), n] for k, n in self._answered.items()], "seq": self.seq,
+                "unauthorized": self.unauthorized, "rejected": self.rejected}))
+
+    def load_state(self, doc):
+        with self.lock:
+            self._calls = list(doc["calls"])
+            self.results = {tuple(k): v for k, v in doc["results"]}
+            self._answered = {tuple(k): int(n) for k, n in doc["answered"]}
+            self.seq, self.unauthorized, self.rejected = int(doc["seq"]), int(doc["unauthorized"]), int(doc["rejected"])
+
     def calls(self, since=0, call=None):
         with self.lock:
             return [json.loads(json.dumps(c)) for c in self._calls

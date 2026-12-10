@@ -22,7 +22,7 @@ import threading
 
 import drive
 import probes
-from roles import Role, StepError, register
+from roles import NotSaveable, Role, StepError, register
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 SENDER = os.path.join(ROOT, "src", "relay", "racecast-sender.py")
@@ -130,6 +130,9 @@ class ProbeRole(Role):
         self.spectator = None        # (ps5, process, log handle)
         self.tmp = tempfile.mkdtemp(prefix="probe-stage2-")
         self.out = os.path.join(self.ctx.out_dir or self.tmp, RESULTS)
+
+    def saved(self):
+        raise NotSaveable("its watch and sender processes belong to this run")
 
     def _sender_env(self):
         """The sender reads a settings file of this run, never this machine's saved one."""

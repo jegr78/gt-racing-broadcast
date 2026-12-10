@@ -234,6 +234,20 @@ class Sheet:
         csv.writer(out, quoting=csv.QUOTE_ALL, lineterminator="\n").writerows(rows)
         return out.getvalue()
 
+    def state(self):
+        """Tabs, writes, counters and stream keys, for a chapter state (#1427)."""
+        with self.lock:
+            return json.loads(json.dumps({"tabs": self._tabs, "writes": self._writes, "write_seq": self.write_seq,
+                                          "key_reads": self.key_reads, "stream_keys": self.stream_keys}))
+
+    def load_state(self, doc):
+        """Take back a `state()`."""
+        with self.lock:
+            self._tabs = {name: [[cell(c) for c in r] for r in rows] for name, rows in doc["tabs"].items()}
+            self._writes = list(doc["writes"])
+            self.write_seq, self.key_reads = int(doc["write_seq"]), int(doc["key_reads"])
+            self.stream_keys = dict(doc["stream_keys"])
+
     def writes(self, since=0):
         with self.lock:
             return [json.loads(json.dumps(w)) for w in self._writes if w["seq"] > since]
@@ -474,6 +488,7 @@ class SheetSim(loopback_http.LoopbackServer):
         self._echo_seq = 0
         self.set_tab, self.tab, self.records = self.sheet.set_tab, self.sheet.tab, self.sheet.records
         self.writes = self.sheet.writes
+        self.state, self.load_state = self.sheet.state, self.sheet.load_state
 
     @property
     def url(self):

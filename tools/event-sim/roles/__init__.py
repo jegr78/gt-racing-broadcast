@@ -24,6 +24,10 @@ class Unavailable(Exception):  # noqa: N818  a soft outcome, not a bug
     a soft finding and runs none of its checks."""
 
 
+class NotSaveable(Exception):  # noqa: N818  a state a chapter restore cannot take
+    """The role's state at this moment cannot go into a chapter state (#1427)."""
+
+
 class Role:
     kind = ""
     by_commentator = False   # each instance is a commentator's crew name, checked at load
@@ -59,6 +63,14 @@ class Role:
     def close(self):
         """Release the role's pages and connections; returns a list of (severity, text)."""
         return []
+
+    def saved(self):
+        """The role's state for a chapter state (#1427), as JSON, or None when there is
+        nothing to keep. NotSaveable when a later run could not take it back."""
+        return None
+
+    def restore(self, doc):
+        """Take back a `saved()` state in a new run, after `open` and before any action."""
 
 
 REGISTRY = {}

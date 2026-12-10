@@ -10,7 +10,7 @@ import http.client
 
 import drive
 import probes
-from roles import Role, StepError, register
+from roles import NotSaveable, Role, StepError, register
 
 UNGAPPED_STEP_S = 1.0    # cars without a gap (lapped) leave after the last, this far apart
 
@@ -40,6 +40,19 @@ class DriversRole(Role):
         self.registered = 0
         self.waiting = {}        # (entry, 0-based stint) -> its key in ctx.driver_codes
         self.later = {}          # (entry, 0-based stint) -> (grid slot, segment): registers before its lobby
+
+    def saved(self):
+        """Drivers that wait or register later; a field that drives cannot be kept yet."""
+        if self.field is not None:
+            raise NotSaveable("its cars are on track")
+        return {"registered": self.registered,
+                "waiting": [[e, s, list(k)] for (e, s), k in self.waiting.items()],
+                "later": [[e, s, list(v)] for (e, s), v in self.later.items()]}
+
+    def restore(self, doc):
+        self.registered = int(doc["registered"])
+        self.waiting = {(e, s): tuple(k) for e, s, k in doc["waiting"]}
+        self.later = {(e, s): tuple(v) for e, s, v in doc["later"]}
 
     def _field(self):
         if self.field is None:

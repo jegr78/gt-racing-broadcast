@@ -14,6 +14,7 @@ DIR/summary.html and DIR/summary.json over DIR/run-NN/ (tools/CLAUDE.md, hunting
 import argparse
 import contextlib
 import dataclasses
+import functools
 import json
 import os
 import shutil
@@ -22,6 +23,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 import traceback
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -30,6 +32,7 @@ for _p in (HERE, os.path.join(HERE, "fakes"), os.path.join(ROOT, "src", "scripts
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
+import chapters  # noqa: E402
 import ctc  # noqa: E402
 import e2e_safety  # noqa: E402
 import flake  # noqa: E402
@@ -90,6 +93,9 @@ def build_parser():
     ap.add_argument("--obs", choices=("sim", "real"), default="sim",
                     help="sim: the simulated OBS (default); real: a separate OBS instance that records "
                          "the program into DIR (needs --record)")
+    ap.add_argument("--from-chapter", type=_repeat_count, metavar="N",
+                    help="record from chapter N on, from the state an earlier record run saved into the "
+                         "--record DIR; the film keeps the chapters before N")
     ap.add_argument("--restore-obs", action="store_true",
                     help="macOS: restore the OBS configuration from the backup a killed --obs real run left")
     return ap
@@ -201,11 +207,12 @@ def owned_work(out, keep=False):
 
 
 def run(scn, out, keep_work=False, headed=False, no_skips=False, trace="off", load=None, record_dir=None,
-        obs="sim", ctc_checkout=None):
+        obs="sim", ctc_checkout=None, from_chapter=None):
     stop_fd = 0 if os.environ.get(e2e_safety.STOP_PIPE_ENV) == "1" else None
     with stop_signals(stop_fd) as stopper, owned_work(out, keep=keep_work) as work:
         return _run(scn, out, work, no_skips=no_skips, headed=headed, trace=trace, load=load,
-                    record_dir=record_dir, obs=obs, stopper=stopper, ctc_checkout=ctc_checkout)
+                    record_dir=record_dir, obs=obs, stopper=stopper, ctc_checkout=ctc_checkout,
+                    from_chapter=from_chapter)
 
 
 def _unchanged(value):
@@ -242,12 +249,97 @@ def _interrupted(data, exc, dog):
     return data, stop
 
 
-def write_timeline(rec, eng, scrub):
-    """DIR/timeline.json of a record run whose engine started; its path, or None."""
+def write_timeline(rec, eng, scrub, resumed=None):
+    """DIR/timeline.json of a record run whose engine started; its path, or None. A run that
+    `resumed` a chapter state ({"t", "results", "chapter"}) keeps the earlier timeline up to its
+    seam and leaves that one beside it as timeline-before-chapter-NN.json."""
     if rec is None or eng is None or eng.start is None:
         return None
-    steps = [dataclasses.asdict(r) for r in eng.results.values()]
-    return rec.write(scrub(rec.timeline(eng.scenario, steps, eng.start)))
+    if resumed is None:
+        steps = [dataclasses.asdict(r) for r in eng.results.values()]
+        return rec.write(scrub(rec.timeline(eng.scenario, steps, eng.start)))
+    kept = {d["id"] for d in resumed["results"]}
+    steps = [dataclasses.asdict(r) for r in eng.results.values() if r.id not in kept]
+    new = rec.timeline(eng.scenario, steps, eng.start)
+    path = os.path.join(rec.dir, record.TIMELINE)
+    with open(path, encoding="utf-8") as fh:
+        old = json.load(fh)
+    shutil.copyfile(path, os.path.join(rec.dir, f"timeline-before-chapter-{resumed['chapter']:02d}.json"))
+    return rec.write(scrub(chapters.merge_timeline(old, new, float(resumed["t"]), kept)))
+
+
+def load_chapter(scn, record_dir, number):
+    """(folder, state) of chapter `number` saved in `record_dir` for this scenario. StateError
+    when there is none, it was saved for another scenario, or a step from the chapter on needs
+    a role whose state it could not keep."""
+    found = {n: sid for n, sid, _ in chapters.chapters(scn)}
+    if number not in found:
+        raise chapters.StateError(f"{scn.name} has {len(found)} chapters, no chapter {number}")
+    folder = chapters.state_dir(record_dir, number)
+    doc = chapters.read_state(folder)
+    if doc.get("scenario") != scn.name or doc.get("step") != found[number]:
+        raise chapters.StateError(f"the state in {folder} belongs to another scenario or chapter")
+    if not os.path.isfile(os.path.join(record_dir, record.TIMELINE)):
+        raise chapters.StateError(f"{record_dir} has no timeline of the run that saved the state")
+    ran = {d["id"] for d in doc["results"]}
+    later = {s.role for s in scn.steps if s.id not in ran}
+    blocked = sorted(f"{n} ({r['unsaveable']})" for n, r in doc["roles"].items() if n in later and "unsaveable" in r)
+    if blocked:
+        raise chapters.StateError(f"chapter {number} needs roles the state could not keep: {', '.join(blocked)}")
+    return folder, doc
+
+
+def chapter_saver(scn, record_dir, st, ctx, skip=None, clock=time.time):
+    """The engine's on_chapter hook of a record run, as save(engine, step): before each
+    chapter's first step, the run's state into DIR/states/NN. A state that cannot be written
+    is a soft finding."""
+    def save(eng, step):
+        number = chapters.chapter_of(scn, step.id)
+        if number is None or number == skip:
+            return
+        folder = chapters.state_dir(record_dir, number)
+        tmp = folder + ".tmp"
+        shutil.rmtree(tmp, ignore_errors=True)
+        try:
+            doc = {"scenario": scn.name, "chapter": number, "step": step.id, "t": round(eng.now(), 3),
+                   "wall": clock(), "results": eng.saved_results(), "roles": role_states(eng),
+                   "driver_codes": [[k[0], k[1], code] for k, code in ctx.driver_codes.items()],
+                   **st.save_state(tmp)}
+            chapters.write_state(tmp, doc)
+            shutil.rmtree(folder, ignore_errors=True)
+            os.replace(tmp, folder)
+        except Exception as exc:  # noqa: BLE001  a state never decides the run
+            shutil.rmtree(tmp, ignore_errors=True)
+            ctx.finding("soft", f"chapter {number} state not saved: {type(exc).__name__}: {exc}")
+    return save
+
+
+def role_states(eng):
+    """{role: {"state": saved} or {"unsaveable": why}} of every role the run opened."""
+    out = {}
+    for name, role in eng.roles.items():
+        try:
+            out[name] = {"state": role.saved()}
+        except roles.NotSaveable as exc:
+            out[name] = {"unsaveable": str(exc)}
+    return out
+
+
+def restore_roles(eng, ctx, doc):
+    """Open the roles a chapter state kept, take back their states and reopen their pages."""
+    ctx.driver_codes.update({(e, s): code for e, s, code in doc.get("driver_codes", [])})
+    for name, saved in doc["roles"].items():
+        if saved.get("state") is None:
+            continue
+        eng._role(name).restore(saved["state"])
+    for name, role in list(eng.roles.items()):
+        reopen = getattr(role, "reopen_page", None)
+        if reopen is None:
+            continue
+        try:
+            reopen()
+        except roles.StepError as exc:   # the relay was down at the seam: the page shows that, as it did
+            ctx.finding("soft", f"{name} reopened on an error: {exc}")
 
 
 def start_ctc(scn, checkout, instance=ctc.CtcInstance):
@@ -265,7 +357,7 @@ def start_ctc(scn, checkout, instance=ctc.CtcInstance):
 
 
 def _run(scn, out, work, headed=False, no_skips=False, trace="off", load=None, record_dir=None, obs="sim",
-         stopper=None, ctc_checkout=None):
+         stopper=None, ctc_checkout=None, from_chapter=None):
     import browser
     import engine
     import report
@@ -274,10 +366,16 @@ def _run(scn, out, work, headed=False, no_skips=False, trace="off", load=None, r
     except (ctc.CtcError, OSError, subprocess.SubprocessError) as exc:
         _say(f"event-sim: CTC did not start: {exc}", err=True)
         return 2
+    try:
+        restore = load_chapter(scn, record_dir, from_chapter) if from_chapter else None
+    except chapters.StateError as exc:
+        _say(f"event-sim: {exc}", err=True)
+        return 2
+    resumed = dict(t=restore[1]["t"], results=restore[1]["results"], chapter=from_chapter) if restore else None
     rec = record.Recorder(record_dir) if record_dir else None
     dog = record.Watchdog(record.LIMITS.memory).start() if rec and not record.in_unit() else None
     st = stack.Stack(scn, work, record=rec is not None, obs=obs, record_dir=record_dir,
-                     evidence_dir=os.path.join(out, "logs"), ctc=ctc_session)
+                     evidence_dir=os.path.join(out, "logs"), ctc=ctc_session, restore=restore)
     eng = None
     br = browser.Browser(headless=not headed)
     busy = flake.Load(flake.parse_load(load)[1]) if load else None
@@ -313,9 +411,15 @@ def _run(scn, out, work, headed=False, no_skips=False, trace="off", load=None, r
                             shots_dir=os.path.join(out, "shots"), final_checks=[st.log_checks],
                             no_skips=no_skips, traces_dir=os.path.join(out, "traces"),
                             interrupted=stopper.check if stopper else None)
+        if rec is not None:
+            save = chapter_saver(scn, record_dir, st, ctx, skip=from_chapter)
+            eng.on_chapter = functools.partial(save, eng)
         try:
             with stopper.deferred() if stopper else contextlib.nullcontext():
-                data = eng.run()
+                if restore is None:
+                    data = eng.run()
+                else:
+                    data = eng.run(resume=resumed, prepare=functools.partial(restore_roles, eng, ctx, restore[1]))
             if stopper:
                 stopper.check()     # a stop after the engine's last look
         except KeyboardInterrupt as exc:
@@ -340,7 +444,7 @@ def _run(scn, out, work, headed=False, no_skips=False, trace="off", load=None, r
                 except Exception as exc:  # noqa: BLE001  OBS still quits with the stack
                     problems.append(f"OBS recording stop: {type(exc).__name__}: {exc}")
             try:
-                write_timeline(rec, eng, ctx.scrub if eng is not None else _unchanged)
+                write_timeline(rec, eng, ctx.scrub if eng is not None else _unchanged, resumed=resumed)
             except Exception as exc:  # noqa: BLE001  the stack still stops and the report is still written
                 problems.append(f"timeline: {type(exc).__name__}: {exc}")
             try:
@@ -389,7 +493,8 @@ def _run_argv(scn, out, args):
             + ["--headed"] * args.headed + ["--no-skips"] * args.no_skips + ["--trace", args.trace]
             + (["--load", args.load] if args.load else [])
             + (["--record", os.path.abspath(args.record)] if args.record else []) + ["--obs", args.obs]
-            + (["--ctc-checkout", os.path.abspath(args.ctc_checkout)] if args.ctc_checkout else []))
+            + (["--ctc-checkout", os.path.abspath(args.ctc_checkout)] if args.ctc_checkout else [])
+            + (["--from-chapter", str(args.from_chapter)] if args.from_chapter else []))
 
 
 def check_ctc_members(scn, checkout):
@@ -509,6 +614,14 @@ def main(argv=None):
     if args.repeat and args.record:
         print("event-sim: --record makes one recording, not --repeat runs", file=sys.stderr)
         return 2
+    if args.from_chapter and not args.record:
+        print("event-sim: --from-chapter records into the --record DIR that holds the chapter states",
+              file=sys.stderr)
+        return 2
+    if args.from_chapter and scn.ctc:
+        print("event-sim: a CTC run cannot resume a chapter: CTC keeps its state in its own instance",
+              file=sys.stderr)
+        return 2
     try:
         return _start(scn, out, args)
     except KeyboardInterrupt as exc:
@@ -545,7 +658,7 @@ def _start(scn, out, args):
         return run(scn, out, keep_work=args.keep_work, headed=args.headed, no_skips=args.no_skips,
                    trace=args.trace, load=args.load,
                    record_dir=os.path.abspath(args.record) if args.record else None, obs=args.obs,
-                   ctc_checkout=args.ctc_checkout)
+                   ctc_checkout=args.ctc_checkout, from_chapter=args.from_chapter)
     except RuntimeError as exc:          # the out dir names an earlier run's work dir
         print(f"event-sim: not started: {exc}", file=sys.stderr)
         return 2
