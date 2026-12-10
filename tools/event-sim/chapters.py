@@ -40,6 +40,17 @@ def chapter_of(scenario, step_id):
     return None
 
 
+def chapter_holding(scn, step_id):
+    """The number of the chapter `step_id` lies in by file order, 0 before the first."""
+    number = 0
+    for s in scn.steps:
+        if s.chapter:
+            number += 1
+        if s.id == step_id:
+            return number
+    return None
+
+
 def state_dir(record_dir, number):
     return os.path.join(record_dir, STATES, f"{number:02d}")
 

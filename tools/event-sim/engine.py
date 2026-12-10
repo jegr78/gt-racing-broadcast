@@ -224,6 +224,8 @@ class Engine:
                  on_chapter=None):
         self.scenario = scenario
         self.on_chapter = on_chapter     # called with a step that opens a film chapter, before it runs
+        self.stop_before = None          # a chapter's opening step: saved, then the run ends before it
+        self.stopped_before = None
         self.ctx = ctx
         self.probes = dict(probes)
         self.registry = registry if registry is not None else roles.default_registry()
@@ -603,6 +605,10 @@ class Engine:
                     if state == "run":
                         if step.chapter and self.on_chapter is not None:
                             self.on_chapter(step)
+                        if step.id == self.stop_before:
+                            self.stopped_before = step.id
+                            pending = []
+                            break
                         out.append(self.run_step(step))
                     else:
                         out.append(self._settle(step, "skipped" if state == "skip" else "failed", why))
@@ -644,5 +650,5 @@ class Engine:
             "scenario": self.scenario.name, "description": self.scenario.description,
             "ok": not hard and not failed, "duration": round(self.now(), 3),
             "steps": [asdict(s) for s in steps], "pages": dict(self.pages),
-            "unit_processes": self.unit_processes,
+            "unit_processes": self.unit_processes, "stopped_before": self.stopped_before,
             "findings": [asdict(f) for f in sorted(findings, key=lambda f: f.severity != HARD)]})

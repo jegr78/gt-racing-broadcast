@@ -125,6 +125,19 @@ def t_the_engine_saves_before_each_chapter_with_the_steps_that_ran():
     assert seen[0][2] >= 2.0, f"b's state is taken once its trigger fired, 2 s after a: {seen[0]}"
 
 
+def t_an_engine_told_to_stop_before_a_chapter_saves_it_and_stops():
+    eng = _engine()
+    eng.stop_before = "d"
+    seen = []
+    eng.on_chapter = lambda step: seen.append(step.id)
+    Rec.log = []
+    data = eng.run()
+    assert seen == ["b", "d"], f"d's state is still saved, for the next run to start from: {seen}"
+    assert [s["id"] for s in data["steps"]] == ["a", "b", "c"], data["steps"]
+    assert data["stopped_before"] == "d", data.get("stopped_before")
+    assert _engine().run().get("stopped_before") is None, "a run to the end names no stop"
+
+
 def t_a_resumed_engine_runs_only_the_steps_after_the_seam_on_the_old_clock():
     first = _engine()
     states = {}
@@ -437,7 +450,7 @@ def _state_doc(scn_name="t", step="b", roles_doc=None, results=()):
 def _save(record_dir, doc, number=1):
     chapters.write_state(chapters.state_dir(record_dir, number), doc)
     with open(os.path.join(record_dir, "timeline.json"), "w", encoding="utf-8") as fh:
-        json.dump({"steps": [], "recordings": []}, fh)
+        json.dump({"steps": [{"id": r["id"]} for r in doc.get("results", ())], "recordings": []}, fh)
 
 
 def t_a_state_is_private_to_the_user():
@@ -469,6 +482,22 @@ def t_a_chapter_loads_only_for_its_own_scenario_and_step():
     _save(d, _state_doc())
     folder, doc = event_sim.load_chapter(scn, d, 1)
     assert folder == chapters.state_dir(d, 1) and doc["step"] == "b"
+
+
+def t_a_state_from_past_the_timeline_is_refused():
+    d = _tmp()
+    scn = _scn(STEPS)
+    ran = [{"id": i, "role": "rec", "do": "x", "status": "ok", "started": 0.0, "duration": 0.0, "acted": 0.0,
+            "error": "", "result": None} for i in ("a", "b", "c")]
+    _save(d, _state_doc(step="d", results=ran), number=2)
+    event_sim.load_chapter(scn, d, 2)
+    with open(os.path.join(d, "timeline.json"), "w", encoding="utf-8") as fh:
+        json.dump({"steps": [{"id": "a"}, {"id": "b"}], "recordings": []}, fh)
+    try:
+        event_sim.load_chapter(scn, d, 2)
+        raise AssertionError("a state whose steps the timeline lacks must be refused")
+    except chapters.StateError as exc:
+        assert "record chapter 1 first" in str(exc) and "c" in str(exc), exc
 
 
 def t_a_chapter_that_needs_a_role_the_state_could_not_keep_is_refused():
@@ -580,12 +609,22 @@ def t_the_saver_replaces_a_chapter_and_a_failure_is_soft():
 
 
 def t_from_chapter_needs_a_record_dir():
-    for argv, needle in ((["--scenario", "smoke", "--out", _tmp(), "--from-chapter", "2"], "--record DIR"),):
+    rec = _tmp()
+    for argv, needle in ((["--scenario", "smoke", "--out", _tmp(), "--from-chapter", "2"], "--record DIR"),
+                         (["--scenario", "smoke", "--out", _tmp(), "--to-chapter", "2"], "--record DIR"),
+                         (["--scenario", "full", "--out", _tmp(), "--record", rec, "--to-chapter", "99"],
+                          "full has 15 chapters"),
+                         (["--scenario", "full", "--out", _tmp(), "--record", rec, "--from-chapter", "3",
+                           "--to-chapter", "2"], "--to-chapter 2 ends before --from-chapter 3"),
+                         (["--scenario", "full", "--out", _tmp(), "--from-chapter", "0"], "a chapter number from 1")):
         import contextlib
         import io
         err = io.StringIO()
         with contextlib.redirect_stderr(err):
-            code = event_sim.main(argv)
+            try:
+                code = event_sim.main(argv)
+            except SystemExit as exc:      # argparse refuses a bad value itself
+                code = exc.code
         assert code == 2 and needle in err.getvalue(), (code, err.getvalue())
 
 
