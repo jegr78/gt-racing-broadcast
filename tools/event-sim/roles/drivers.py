@@ -285,7 +285,8 @@ class DriversRole(Role):
         """GT7 moves the room from qualifying to its race session: every car stands on lap 0
         on a new grid in `order`, 'qualifying' (the relay's qualifying ranking, which GT7 keeps
         as its own result; the relay must still be in qualifying mode, else the moving cars
-        would start its race) or a list of entries, and waits for `start`, which is standing."""
+        would start its race), 'grid' (the relay's starting grid from the qualifying result)
+        or a list of entries, and waits for `start`, which is standing."""
         order = args.get("order", "qualifying")
         if order == "qualifying":
             try:
@@ -299,12 +300,31 @@ class DriversRole(Role):
             rows = sorted(data.get("qualifying") or (), key=lambda r: r.get("pos") or 0)
             timed = [r["entry"] for r in rows if r.get("best_ms") and r.get("entry") in known]
             entries = timed + [c.entry for c in self._field().cars if c.entry not in timed]
+        elif order == "grid":
+            entries = self._grid_order()
         elif isinstance(order, list):
             entries = [self._entry(e) for e in order]
         else:
-            raise StepError("race_session order is 'qualifying' or a list of entries")
+            raise StepError("race_session order is 'qualifying', 'grid' or a list of entries")
         self._do(lambda: self._field().race_session(entries), "the race session")
         return {"order": [c.entry for c in self._field().cars]}
+
+    def _grid_order(self):
+        """The relay's starting grid from the qualifying result, each of its cars in this field."""
+        try:
+            status, data = probes.http_json(self.ctx.url("relay"), "/drivers/race")
+        except (OSError, http.client.HTTPException) as exc:
+            raise StepError(f"the starting grid: {exc}") from None
+        grid = (data.get("grid") if status == 200 and isinstance(data, dict) else None) or {}
+        if grid.get("source") != "qualifying":
+            raise StepError(f"the relay has no starting grid from qualifying (HTTP {status}, "
+                            f"source {grid.get('source')!r})")
+        known = [c.entry for c in self._field().cars]
+        order = grid.get("order") or []
+        unknown = [e for e in order if e not in known]
+        if unknown:
+            raise StepError("the starting grid names cars this field lacks: " + ", ".join(map(str, unknown)))
+        return list(order)   # race_session lines up the cars the grid lacks behind it
 
     def act_hold_gap(self, args):
         """From now until the flag `entry` keeps `seconds` behind `behind` and never passes it."""

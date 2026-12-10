@@ -976,9 +976,21 @@ expect = ["race.grid.source == 'qualifying'", "len(race.grid.order) == 14",
           "race.grid.order[0] == 'Meridian Team #16'"]
 timeout = "30s"
 
+# The race-day cars joined on the grid in roster order; the host lines them up as the grid says.
+[[step]]
+id = "grid_cars"
+at = "after:grid_quali"
+role = "drivers"
+do = "race_session"
+args = { order = "grid" }
+expect = ["result('grid_cars').order == race.grid.order"]
+timeout = "15s"
+caption = "The lobby host sets the starting grid in GT7 from the knockout result"
+focus = ["program", "race_control"]
+
 [[step]]
 id = "grid_on_air"
-at = "after:grid_quali"
+at = "after:grid_cars"
 role = "director"
 do = "live_timing"
 args = { on = true }

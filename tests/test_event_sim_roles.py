@@ -2649,7 +2649,26 @@ def t_race_session_puts_the_cars_on_the_grid_of_the_relays_qualifying_ranking():
     assert [c.entry for c in role.field.cars] == out["order"] and all(c.mode == "grid" for c in role.field.cars)
     assert not role.field.flying, "GT7's race session starts standing"
     assert role.do("race_session", {"order": [teams[0], teams[1], teams[2]]})["order"] == [teams[0], teams[1], teams[2]]
-    fails(lambda: role.do("race_session", {"order": "race"}), "'qualifying' or a list")
+    fails(lambda: role.do("race_session", {"order": "race"}), "'qualifying', 'grid' or a list")
+
+
+def t_race_session_lines_the_cars_up_on_the_relays_starting_grid():
+    role = drivers_role()
+    role.do("register", {"stints": 1})
+    a, b, c = drive.roster(3)
+    race = {"mode": "race", "grid": {"source": "qualifying", "order": [c, a]}}
+    saved = drivers.probes.http_json
+    drivers.probes.http_json = lambda base, path: (200, race) if path == "/drivers/race" else (404, {})
+    try:
+        out = role.do("race_session", {"order": "grid"})
+        assert out == {"order": [c, a, b]}, f"the grid first, a car it lacks behind: {out}"
+        assert [car.entry for car in role.field.cars] == out["order"] and all(car.mode == "grid" for car in role.field.cars)
+        race["grid"] = {"source": "none", "order": [a, b, c]}
+        fails(lambda: role.do("race_session", {"order": "grid"}), "no starting grid from qualifying", "'none'")
+        race["grid"] = {"source": "qualifying", "order": [c, "Gone #9", a]}
+        fails(lambda: role.do("race_session", {"order": "grid"}), "lacks", "Gone #9")
+    finally:
+        drivers.probes.http_json = saved
 
 
 def t_hold_gap_names_two_cars_and_a_gap():
