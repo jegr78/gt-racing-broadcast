@@ -4181,18 +4181,24 @@ $("#armBtn").addEventListener("click", () => {
   if (b.dataset.feed) feedArm(b.dataset.feed, b.dataset.on === "1");
 });
 // NEXT in qualifying puts the off-air feed's row on air: an advance segment Race Control
-// has not confirmed asks first. The relay never blocks NEXT.
-function qualNextOk(){
+// has not confirmed asks first. The relay never blocks NEXT. The rows are read fresh, since
+// qualPoll only runs while the stream links section is open.
+async function qualNextOk(){
   if (relayMode !== "qualifying" || !liveFeed) return true;
+  try{
+    const d = await (await fetch("/qualifying/data", {cache:"no-store"})).json();
+    if (!d.error && Array.isArray(d.rows)) qualRows = d.rows;
+  }catch(e){ /* the last polled rows decide */ }
   const off = liveFeed === "A" ? "B" : "A";
   const row = qualRows.find(r => r.live === off);
   if (!row || !row.advance || row.advance.confirmed) return true;
   return confirm(`Race Control has not confirmed the ${row.stint} entrants yet. Go on air anyway?`);
 }
-$("#nextBtn").addEventListener("click", () => {
+$("#nextBtn").addEventListener("click", async () => {
   const b = $("#nextBtn");
-  if (!qualNextOk()) return;
+  if (b.disabled) return;
   b.disabled = true;                    // double-press guard: two presses = two handovers
+  if (!await qualNextOk()){ b.disabled = false; return; }
   setTimeout(() => { b.disabled = false; }, 3000);
   // The handover cut uses the transition armed in the live column (#730).
   relayCall(`next?transition=${activeTransition}&duration=${activeTransition === "cut" ? 0 : activeDuration}`);

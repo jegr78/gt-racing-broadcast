@@ -1567,27 +1567,32 @@ qualPoll().then(() => {
 
 def t_next_asks_before_an_advance_segment_race_control_has_not_confirmed():
     h = _html()
-    gate = _func_src(h, "qualNextOk")
+    gate = "async " + _func_src(h, "qualNextOk")
     out = _run_js("""
-let relayMode = "qualifying", liveFeed = "A", asked = [], answer = false;
+let relayMode = "qualifying", liveFeed = "A", asked = [], answer = false, served = null, fetched = 0;
 const confirm = q => { asked.push(q); return answer; };
-let qualRows = [{stint: "Q1", live: "A"}, {stint: "SP", live: "B", advance: {confirmed: false, count: 0}}];
+const fetch = async () => { fetched++; if (!served) throw new Error("offline"); return {json: async () => served}; };
+const sp = (confirmed) => ({stint: "SP", live: "B", advance: {confirmed, count: confirmed ? 7 : 0}});
+let qualRows = [{stint: "Q1", live: "A"}, sp(false)];
 """ + gate + """
 }
-const out = [qualNextOk()];
-answer = true; out.push(qualNextOk());
-qualRows[1].advance.confirmed = true; out.push(qualNextOk());
-qualRows[1].advance.confirmed = false; relayMode = "race"; out.push(qualNextOk());
-console.log(JSON.stringify([out, asked]));
+(async () => {
+  const out = [await qualNextOk()];
+  answer = true; out.push(await qualNextOk());
+  served = {rows: [{stint: "Q1", live: "A"}, sp(true)]}; answer = false; out.push(await qualNextOk());
+  served = {rows: [{stint: "Q1", live: "A"}, sp(false)]}; relayMode = "race"; out.push(await qualNextOk());
+  console.log(JSON.stringify([out, asked, fetched]));
+})();
 """)
     if out is None:
         return
-    got, asked = json.loads(out)
+    got, asked, fetched = json.loads(out)
     assert got == [False, True, True, True], f"only an unconfirmed advance row on the off-air feed asks: {got}"
     assert asked == ["Race Control has not confirmed the SP entrants yet. Go on air anyway?"] * 2, asked
-    click = h.split('$("#nextBtn").addEventListener("click", () => {', 1)[1].split("});", 1)[0]
-    assert click.index("if (!qualNextOk()) return;") < click.index("b.disabled = true"), \
-        "the question comes before the handover, a No sends nothing"
+    assert fetched == 3, f"each qualifying NEXT reads the rows fresh, race mode reads nothing: {fetched}"
+    click = h.split('$("#nextBtn").addEventListener("click", async () => {', 1)[1].split("});", 1)[0]
+    assert click.index("b.disabled = true") < click.index("if (!await qualNextOk()){ b.disabled = false; return; }") \
+        < click.index("relayCall("), "the question comes before the handover, a No sends nothing"
     assert '$("#nextBtn").hidden = qual && end;' in h, "NEXT shows in qualifying while a next row exists"
 
 
