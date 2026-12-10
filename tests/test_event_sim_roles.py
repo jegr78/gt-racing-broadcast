@@ -3187,10 +3187,10 @@ FULL_SHOTS = {   # the deck's images as `full` takes them: name -> (step id, rol
     'est-desk-1': ('estimate', 'race_control', '.area[data-area="corrections"]'),
     'est-desk-2': ('shot_est_desk_2', 'race_control', '.area[data-area="race"] .dd > .tbl'),
     'est-onair-2': ('shot_est_onair_2', 'page:overlay', '#drivers-tower'),
-    'est-onair-3': ('shot_est_onair_3', 'viewer', ''),
+    'est-onair-3': ('shot_est_onair_3_public', 'viewer', ''),
     'est-onair-4': ('shot_est_onair_4', 'page:overlay', '#drivers-map'),
     'new-dnf-1': ('desk_dnf', 'race_control', '.area[data-area="race"] .dd > .tbl'),
-    'new-dnf-6': ('shot_new_dnf_6', 'viewer', ''),
+    'new-dnf-6': ('shot_new_dnf_6_public', 'viewer', ''),
     'new-dnf-tower-1': ('shot_new_dnf_tower_1', 'page:overlay', '#drivers-tower'),
     'swaps-1': ('shot_swaps_1', 'race_control', '.area[data-area="race"] .dd > .tbl'),
     'swaps-2': ('shot_swaps_2', 'page:overlay', '#drivers-map'),
@@ -3207,7 +3207,7 @@ FULL_SHOTS = {   # the deck's images as `full` takes them: name -> (step id, rol
     'lapped-1': ('shot_lapped_1', 'race_control', '.area[data-area="race"] .dd > .tbl'),
     'restart-1': ('red_flag', 'race_control', '.area[data-area="race"] .dd > .tbl'),
     'redflag-1': ('shot_redflag_1', 'page:overlay', ''),
-    'redflag-2': ('shot_redflag_2', 'viewer', ''),
+    'redflag-2': ('shot_redflag_2_public', 'viewer', ''),
     'go-restart-1': ('to_box', 'race_control', '.ddgo'),
     'go-restart-2': ('shot_go_restart_2', 'race_control', '.ddgo'),
     'restart-2': ('restart_released', 'race_control', '.area[data-area="race"] .dd > .tbl'),
@@ -3218,10 +3218,10 @@ FULL_SHOTS = {   # the deck's images as `full` takes them: name -> (step id, rol
     'finallap-2': ('shot_finallap_2', 'page:overlay', ''),
     'finallap-1': ('desk_final', 'race_control', '.area[data-area="race"] .dd > .tbl'),
     'chequered-1': ('shot_chequered_1', 'page:overlay', ''),
-    'chequered-2': ('shot_chequered_2', 'viewer', ''),
+    'chequered-2': ('shot_chequered_2_public', 'viewer', ''),
     'finish-due-1': ('desk_finish_due', 'race_control', ''),
     'finished-1': ('shot_finished_1', 'page:overlay', ''),
-    'finished-2': ('shot_finished_2', 'viewer', ''),
+    'finished-2': ('shot_finished_2_public', 'viewer', ''),
     'new-cockpit-finished': ('shot_new_cockpit_finished', 'commentator:Comms 3', '#timingCard'),
 }
 DESK_ROWS = '.area[data-area="race"] .dd > .tbl'
@@ -3332,6 +3332,19 @@ def t_the_sender_back_shot_waits_for_the_relay_to_end_the_estimate():
     chain = [by["back_desk_shot"], *_chain(by, "back_desk_shot")]
     assert any(s.role == "api" and any(".estimate" in e and e.startswith("not ") for e in s.expect)
                for s in chain), "a hidden desk area keeps its last render, so the shot needs the relay's word"
+
+
+PUBLIC_SAME_MOMENT = ("est-onair-3", "new-dnf-6", "redflag-2", "chequered-2", "finished-2")
+
+
+def t_the_public_timing_shots_wait_out_its_delay():
+    with open(os.path.join(SIM, "scenarios", "full.toml"), "rb") as fh:
+        steps = {st["id"]: st for st in tomllib.load(fh)["step"]}
+    for name in PUBLIC_SAME_MOMENT:
+        at = steps[FULL_SHOTS[name][0]]["at"]
+        assert at.endswith("+33s"), f"{name} waits out the public timing's 30 s delay: {at}"
+    assert steps["fastest_public"]["at"] == "after:shot_finished_2_public", \
+        "the finish waits for the public shot, so the event is not stopped before it"
 
 
 def t_the_full_scenario_keeps_the_decks_60_shots():

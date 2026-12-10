@@ -1476,6 +1476,15 @@ role = "api"
 do = "get"
 args = { path = "/status" }
 expect = ["relay.up"]
+
+# The public timing runs 30 s behind, so its shot of this moment waits 33 s.
+[[step]]
+id = "shot_est_onair_3_public"
+at = "after:shot_est_onair_2+33s"
+role = "api"
+do = "get"
+args = { path = "/status" }
+expect = ["relay.up"]
 shot = { name = "est-onair-3", role = "viewer" }
 
 [[step]]
@@ -1519,6 +1528,15 @@ shot = { name = "new-dnf-1", role = "race_control", element = ".area[data-area=\
 [[step]]
 id = "shot_new_dnf_6"
 at = "after:desk_dnf+3s"
+role = "api"
+do = "get"
+args = { path = "/status" }
+expect = ["relay.up"]
+
+# The public timing runs 30 s behind, so its shot of this moment waits 33 s.
+[[step]]
+id = "shot_new_dnf_6_public"
+at = "after:desk_dnf+33s"
 role = "api"
 do = "get"
 args = { path = "/status" }
@@ -2039,6 +2057,15 @@ shot = { name = "redflag-1", role = "page:overlay" }
 [[step]]
 id = "shot_redflag_2"
 at = "after:shot_redflag_1+3s"
+role = "api"
+do = "get"
+args = { path = "/status" }
+expect = ["relay.up"]
+
+# The public timing runs 30 s behind, so its shot of this moment waits 33 s.
+[[step]]
+id = "shot_redflag_2_public"
+at = "after:shot_redflag_1+33s"
 role = "api"
 do = "get"
 args = { path = "/status" }
@@ -2570,6 +2597,15 @@ role = "api"
 do = "get"
 args = { path = "/status" }
 expect = ["relay.up"]
+
+# The public timing runs 30 s behind, so its shot of this moment waits 33 s.
+[[step]]
+id = "shot_chequered_2_public"
+at = "after:shot_chequered_1+33s"
+role = "api"
+do = "get"
+args = { path = "/status" }
+expect = ["relay.up"]
 shot = { name = "chequered-2", role = "viewer" }
 
 [[step]]
@@ -2678,12 +2714,21 @@ role = "api"
 do = "get"
 args = { path = "/status" }
 expect = ["relay.up"]
+
+# The public timing runs 30 s behind, so its shot of this moment waits 33 s.
+[[step]]
+id = "shot_finished_2_public"
+at = "after:shot_finished_1+33s"
+role = "api"
+do = "get"
+args = { path = "/status" }
+expect = ["relay.up"]
 shot = { name = "finished-2", role = "viewer" }
 
 # The public timing shows it after its 30 s delay, so the read and the step wait 45 s.
 [[step]]
 id = "fastest_public"
-at = "after:shot_finished_2"
+at = "after:shot_finished_2_public"
 role = "viewer"
 do = "read"
 args = { timeout = 45 }
