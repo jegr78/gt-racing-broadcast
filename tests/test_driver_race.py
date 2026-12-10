@@ -3945,6 +3945,16 @@ def t_race_control_sees_the_top_seven_of_fourteen_as_the_proposal():
                     "confirmed": None, "differs": False, "by": None, "entries": TEAMS}], got
 
 
+def t_a_class_super_pole_after_a_shared_q1_proposes_only_its_class():
+    roster = {t: {"carClass": c} for t, c in zip(TEAMS[:4], ("GT3", "GT3", "HY", "HY"), strict=True)}
+    rows = [("Q1", "", ""), ("SP GT3", "GT3", "top 2 of Q1"), ("SP HY", "HY", "top 2 of Q1")]
+    svc, result, ctx = _advance_service(rows, roster=roster)
+    _times(result, "Q1", [("T03", 85000), ("T04", 85100), ("T01", 95000), ("T02", 95100)], ctx)
+    got = {a["segment"]: a["proposal"] for a in _advance(svc)}
+    assert got == {"SP GT3": ["T01", "T02"], "SP HY": ["T03", "T04"]}, \
+        f"each class's Super Pole proposes its own class's top 2 from the shared Q1: {got}"
+
+
 def t_two_groups_combine_and_a_tie_goes_to_the_time_set_first():
     rows = [("Q1 A", "", ""), ("Q1 B", "", ""), ("SP", "", "top 3 of Q1 A, Q1 B")]
     svc, result, ctx = _advance_service(rows, ctx={"segment": "Q1 B", "stint": "Q1 B"})
