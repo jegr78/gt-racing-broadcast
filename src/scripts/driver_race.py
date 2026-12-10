@@ -66,6 +66,9 @@ DEFAULTS = {"formation": True, "finish_mode": "laps", "lap_count": None, "delay_
 COMPOUNDS = tyre_sets.CODES
 MAX_DELAY_S = 120
 AUDIENCE_DELAY = {"live": None, "tower": "delay_s", "public": "public_delay_s"}
+GLIDE_RATE = 0.25           # seconds of tower delay per second: replay at 75 %, run at 125 %
+GLIDE_MAX_S = 30.0
+GLIDE_JUMP_S = GLIDE_RATE * GLIDE_MAX_S
 COUNTING = ("racing", "final_lap", "finishing")
 GRID_STATES = ("waiting", "no_line")   # the race has not started counting: the starting grid shows
 FASTEST = "driver-race-fastest.json"
@@ -771,6 +774,17 @@ class NotRaceMode(Exception):
     """A manual recording start while the relay is not in race mode."""
 
 
+def glide(served, target, dt):
+    """The tower delay `dt` seconds on from `served` toward `target`: at most GLIDE_RATE
+    per second, at once when nothing was served yet or the gap is above GLIDE_JUMP_S. Pure."""
+    if served is None or abs(target - served) > GLIDE_JUMP_S:
+        return target
+    step = GLIDE_RATE * max(0.0, dt)
+    if abs(target - served) <= step:
+        return target
+    return served + step if target > served else served - step
+
+
 class Service:
     """Thread-safe holder of the live race."""
 
@@ -789,6 +803,10 @@ class Service:
         self._wall = wall
         self._context = context or (lambda: {})
         self._snapshots = collections.deque(maxlen=int(MAX_DELAY_S / SNAPSHOT_EVERY_S) + 4)
+        self._tower_offset = lambda: None
+        self._tower = None          # the tower delay served now, gliding toward _tower_goal
+        self._tower_at = None
+        self._tower_goal, self._tower_feed = None, None
         self._saved_fastest = None
         self._saved_by_class = {}
         self._fastest_lock = threading.Lock()   # one fastest lap write at a time, newest snapshot last
@@ -848,6 +866,21 @@ class Service:
         self._go_dirty = self._go_failing = False
         self._early_saved = ({}, {})
         self._go = go_countdown.Board(saved.get("countdown"))   # Race Control's GO countdowns (#1436)
+
+    def use_tower_offset(self, offset):
+        """`offset()` names the on-air feed and its offset estimate, `{feed, offset_s}`, or
+        None; the tower follows it and takes the `delay_s` setting while there is none."""
+        self._tower_offset = offset
+
+    def _tower_target(self, settings):
+        try:
+            off = self._tower_offset()
+        except Exception:   # noqa: BLE001  a feed read never stops the dashboard
+            off = None
+        value = off.get("offset_s") if isinstance(off, dict) else None
+        if type(value) in (int, float) and math.isfinite(value):
+            return min(float(MAX_DELAY_S), max(0.0, float(value))), off.get("feed")
+        return float(settings["delay_s"]), None
 
     def use_requests(self, requests):
         """`requests()` lists the driver requests (`driver_requests.Store.all`); in
@@ -1314,8 +1347,12 @@ class Service:
         """Take a dashboard snapshot (the relay calls this every SNAPSHOT_EVERY_S)."""
         quali_epoch = self._event_epoch    # the connections read next may predate a new event
         ctx = self._context()
-        self._settings()
+        goal, feed = self._tower_target(self._settings())
         with self._lock:
+            now = self._clock()
+            dt = 0.0 if self._tower_at is None else now - self._tower_at
+            self._tower, self._tower_at = glide(self._tower, goal, dt), now
+            self._tower_goal, self._tower_feed = goal, feed
             snap = self._viewer(ctx)
             self._snapshots.append((self._clock(), snap))
             if ctx.get("mode") != "qualifying":
@@ -1754,6 +1791,8 @@ class Service:
         settings = self._settings()
         delay = settings[AUDIENCE_DELAY[audience]] if AUDIENCE_DELAY[audience] else 0
         with self._lock:
+            if audience == "tower" and self._tower is not None:
+                delay = round(self._tower, 1)
             if not self._snapshots:
                 return None
             cutoff = self._clock() - delay
@@ -1898,6 +1937,9 @@ class Service:
                             row[gap] = row[frozen]
         self._wall_red(out)
         out["crash_question"] = None if question is None else {k: question[k] for k in ("crash", "by", "at", "mode")}
+        out["tower_delay"] = {"served_s": None if self._tower is None else round(self._tower, 1),
+                              "target_s": None if self._tower_goal is None else round(self._tower_goal, 1),
+                              "feed": self._tower_feed}
         out.update(settings=read_settings(self._path), track=pick_id,
                    compounds=_saved_compounds(_actions_path_for(self._path)),
                    tyre_sets=self._tyres.summaries(), tyre_restart=self._tyre_restart(race),
