@@ -229,17 +229,43 @@ def t_a_later_resume_moves_the_sheets_timer_too():
     assert chapters.shift_timer_tab([["Race End (UTC)", ""]], 5.0) == [["Race End (UTC)", ""]]
 
 
-def t_a_resume_moves_runtime_and_timer_tab_by_the_time_since_the_save():
-    d = _tmp()
+class _Sheet:
+    def __init__(self, tabs):
+        self.tabs = tabs
+
+    def tab(self, name):
+        return self.tabs.get(name)
+
+    def set_tab(self, name, rows):
+        self.tabs[name] = rows
+
+
+def t_a_resume_moves_runtime_channels_and_timer_tab_by_the_time_since_the_save():
+    d, ch = _tmp(), _tmp()
     _write(os.path.join(d, "on-air.json"), json.dumps({"stint": 1, "alive": 100.0}))
-    doc = {"wall": 100.0, "fakes": {"sheet": {"tabs": {"Timer": [["Updated (UTC)", "1970-01-01T00:01:40Z"]]}}}}
-    assert chapters.move_to_now(doc, d, 160.0) == 60.0
+    _write(os.path.join(ch, "comms1.json"), json.dumps({"status": "live", "cuts": [90.0],
+                                                         "stall": {"at": 90.0, "until": 130.0}, "freeze": None}))
+    sheet = _Sheet({"Timer": [["Updated (UTC)", "1970-01-01T00:01:40Z"]]})
+    assert chapters.move_to_now(100.0, 160.0, d, ch, sheet) == 60.0
     with open(os.path.join(d, "on-air.json"), encoding="utf-8") as fh:
         assert json.load(fh)["alive"] == 160.0
-    assert doc["fakes"]["sheet"]["tabs"]["Timer"] == [["Updated (UTC)", "1970-01-01T00:02:40Z"]], doc
-    assert chapters.move_to_now({"wall": 200.0}, d, 160.0) == 0.0, "a clock behind the save moves nothing"
+    with open(os.path.join(ch, "comms1.json"), encoding="utf-8") as fh:
+        got = json.load(fh)
+    assert got["stall"] == {"at": 150.0, "until": 190.0}, f"a stall running at the seam runs on: {got}"
+    assert got["cuts"] == [90.0] and got["freeze"] is None, got
+    assert sheet.tabs["Timer"] == [["Updated (UTC)", "1970-01-01T00:02:40Z"]], sheet.tabs
+    assert chapters.move_to_now(200.0, 160.0, d, ch, sheet) == 0.0, "a clock behind the save moves nothing"
     with open(os.path.join(d, "on-air.json"), encoding="utf-8") as fh:
         assert json.load(fh)["alive"] == 160.0
+
+
+def t_the_stack_moves_the_stamps_just_before_the_relay_starts():
+    import inspect
+    import stack
+    src = inspect.getsource(stack.Stack.start)
+    moved, relay = src.find("chapters.move_to_now("), src.find('"relay", "run"')
+    assert 0 < moved < relay, "the stack shifts the restored stamps right before it starts the relay"
+    assert src.count("chapters.move_to_now(") == 1, "the stamps move once"
 
 
 def t_the_relay_comes_back_in_the_mode_and_stint_it_had():

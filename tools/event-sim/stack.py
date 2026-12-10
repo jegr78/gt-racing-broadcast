@@ -624,7 +624,6 @@ class Stack:
                              os.path.join(SRC, "obs", "hud.html"), event_league_widgets(self.scn.event))
         if self.restore is not None:
             chapters.restore_home(os.path.join(self.restore[0], "home"), os.path.join(self.work, "app"))
-            chapters.move_to_now(self.restore[1], os.path.join(self.work, "app", "runtime", self.profile), time.time())
         if track:
             self.track_trace = drive.home_trace(os.path.join(self.work, "app", "runtime"), track[0])
             self.track_line = drive.line_note(os.path.join(self.work, "app", "runtime"), track[0])
@@ -696,6 +695,9 @@ class Stack:
                      **({"league": self.league.http_url} if self.league else
                         {"ctc": self.ctc.url, "discord": self.ctc.discord}),
                      **({"obs": self.obs.http_url} if hasattr(self.obs, "http_url") else {})}
+        if saved is not None:
+            chapters.move_to_now(saved.get("wall"), time.time(), os.path.join(home, "runtime", self.profile),
+                                 os.path.join(self.stub.directory, "channels"), self.sheet)
         if self.relay_starts():
             resume = chapters.resume_args(os.path.join(home, "runtime", self.profile)) if saved is not None else []
             relay = self._child("relay", [self.python, racecast, "--simulation", "relay", "run",

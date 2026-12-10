@@ -151,17 +151,43 @@ def shift_timer_tab(rows, seconds):
     return out
 
 
-def move_to_now(doc, runtime_dir, now):
-    """Move a restored state's wall-clock stamps (the runtime files and the Sheet's Timer
-    tab in `doc`) by the time since it was saved; returns those seconds."""
-    gap = now - doc["wall"] if finite(doc.get("wall")) else 0.0
+def move_to_now(wall, now, runtime_dir, channels_dir=None, sheet=None):
+    """Move a restored state's wall-clock stamps by the time since it was saved at `wall`:
+    the runtime files, the stub channels' stall and freeze windows and the Sheet's Timer tab.
+    Returns those seconds. The race recording and the health history keep their times."""
+    gap = now - wall if finite(wall) else 0.0
     if gap <= 0:
         return 0.0
     shift_stamps(runtime_dir, gap)
-    tabs = ((doc.get("fakes") or {}).get("sheet") or {}).get("tabs") or {}
-    if "Timer" in tabs:
-        tabs["Timer"] = shift_timer_tab(tabs["Timer"], gap)
+    if channels_dir:
+        shift_channels(channels_dir, gap)
+    rows = sheet.tab("Timer") if sheet is not None else None
+    if rows is not None:
+        sheet.set_tab("Timer", shift_timer_tab(rows, gap))
     return gap
+
+
+def shift_channels(channels_dir, seconds):
+    """Move the stall and freeze windows of the stub's channel files by `seconds`."""
+    try:
+        names = sorted(n for n in os.listdir(channels_dir) if n.endswith(".json"))
+    except OSError:
+        return
+    for name in names:
+        path = os.path.join(channels_dir, name)
+        try:
+            with open(path, encoding="utf-8") as fh:
+                doc = json.load(fh)
+        except (OSError, ValueError):
+            continue
+        for key in ("stall", "freeze"):
+            window = doc.get(key) if isinstance(doc, dict) else None
+            if isinstance(window, dict):
+                for edge in ("at", "until"):
+                    if finite(window.get(edge)):
+                        window[edge] += seconds
+        with open(path, "w", encoding="utf-8") as fh:
+            json.dump(doc, fh)
 
 
 def copy_channels(stub_dir, dst):
