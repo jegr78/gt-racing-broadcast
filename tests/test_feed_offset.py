@@ -425,6 +425,14 @@ def t_a_failed_broadcast_read_resolves_again_and_never_raises():
     pl["https://hls/vid1.m3u8"] = _media(edge.isoformat())
     fl.poll(now=edge.timestamp() + 5.0)
     assert resolves == ["vid1"] * 3 and fl.floor_s() == 3.0, (resolves, fl.floor_s())
+    fl.poll(now=edge.timestamp() + 5.0)
+    assert resolves == ["vid1"] * 3, "a good playlist is read again without a resolve"
+    pl["https://hls/vid1.m3u8"] = OSError("expired")
+    fl.poll(now=edge.timestamp() + 5.0)
+    assert fl.floor_s() is None, "a read that fails drops the old floor"
+    pl["https://hls/vid1.m3u8"] = _media(edge.isoformat())
+    fl.poll(now=edge.timestamp() + 5.0)
+    assert resolves == ["vid1"] * 4, "an expired playlist is resolved again"
 
 
 def t_a_twitch_broadcast_reads_its_playlist_too():

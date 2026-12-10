@@ -794,7 +794,11 @@ It never carries connection ids, corrections or who made them.
   It belongs to that row's stream link and is dropped when the row gets another one or a new event starts;
   **Clear sync** drops it by hand. Race Control sees the sync but cannot press it. **Public delay** does the same for the public timing page, a
   timing host and the league widgets there; it defaults to 30 seconds so the page never
-  shows a pass before the stream does. Race Control, the director and the Commentator
+  shows a pass before the stream does. While the league's own broadcast from the Channel
+  tab is live, the relay reads its playlist every 30 seconds and the Dashboard area names
+  its latency under the delays: the public delay should be at least the tower's delay
+  plus that latency plus 5 seconds of buffer, and the line turns amber when it is lower.
+  It only advises; the public delay stays what you set. Race Control, the director and the Commentator
   Cockpit keep the live race. **Show dashboard**, **Hide dashboard** and the display
   switches act at once, never after a delay.
 - **Qualifying**: in qualifying mode the dashboard ranks the running segment by GT7's
