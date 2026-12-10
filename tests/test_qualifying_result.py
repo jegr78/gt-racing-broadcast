@@ -364,6 +364,20 @@ def t_the_result_pages_follow_the_stored_plan():
     assert qr.pages(path, "other") == [], "another layout has no pages"
 
 
+def t_the_result_pages_split_a_shared_q1_by_the_stored_classes():
+    path = _path()
+    plan = _plan(("Q1", "", ""), ("SP GT3", "GT3", "top 1 of Q1"), ("SP HY", "HY", "top 1 of Q1"))
+    classes = {"A": "HY", "B": "HY", "C": "GT3", "D": "GT3"}
+    for seg, rows in (("Q1", [("A", 85000), ("B", 85100), ("C", 95000), ("D", 95100)]),
+                      ("SP GT3", [("C", 94000)]), ("SP HY", [("A", 84000)])):
+        _write(path, "6e378b", seg, [{"entry": e, "best_ms": ms} for e, ms in rows], now=10.0, plan=plan,
+               classes=classes)
+    pages = qr.pages(path, "6e378b")
+    assert [(p["title"], [r["entry"] for r in p["rows"]]) for p in pages if p["kind"] == "result"] == \
+        [("GT3 · Qualifying result", ["C", "D"]), ("HY · Qualifying result", ["A", "B"])], \
+        f"each class's result holds its own cars after a shared Q1: {pages}"
+
+
 def t_a_result_without_a_plan_is_one_page_of_the_merged_ranking():
     path = _path()
     _write(path, "6e378b", "Q", ROWS, now=1.0)

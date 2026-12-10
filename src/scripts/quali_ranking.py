@@ -185,39 +185,50 @@ def result_page(rows, title=RESULT_TITLE, kind="result", cls=""):
     return {"title": title, "kind": kind, "class": cls, "rows": out}
 
 
-def pages(segments, times, advanced=None):
+def pages(segments, times, advanced=None, classes=None):
     """The result pages of a plan, per class in the order of its first segment: each
     segment with a time, each stage of more than one segment combined (titled by its
     labels joined with " + "), then the class's knockout result. With several classes
-    each title starts with the class name."""
-    plan = _Plan(segments, times, advanced)
-    classes = {}
-    for seg in plan.segs:
-        classes.setdefault(label_key(seg["class"]), []).append(label_key(seg["label"]))
-    final = {r["entry"]: r for r in rank(segments, times, advanced)}
+    each title starts with the class name. `classes` {entry: class} splits segments
+    without a Class among the classes as `rank` does; such a segment has one page."""
+    plan = _Plan(segments, times, advanced, classes)
+    blocks = _blocks(plan)
+    final = {r["entry"]: r for r in rank(segments, times, advanced, classes)}
     place = {e: i for i, e in enumerate(final)}
-    out, placed = [], set()
+    out, placed, shown = [], set(), set()
 
-    def ranked(keys):
-        reached = {e for k in keys for e in plan.members(k)}
-        best = plan.best(keys)
+    def ranked(keys, cls):
+        reached = {e for k in keys for e in plan.members(k, cls)}
+        best = plan.best(keys, cls)
         timed = sorted(best, key=lambda e: tie_key(best[e][0], best[e][1], e))
         # A team without a time follows by its place in the result, as on the grid.
         rest = sorted((e for e in reached if e not in best), key=lambda e: (place.get(e, len(place)), e))
         return [{"entry": e, "best_ms": best[e][0]} for e in timed] + [{"entry": e, "best_ms": None} for e in rest]
-    for n, keys in enumerate(classes.values()):
-        cls = plan.by_key[keys[0]]["class"]
-        prefix = f"{cls} · " if len(classes) > 1 and cls else ""
+    named = len([1 for keys, _c in blocks if any(plan.by_key[k]["class"] for k in keys)]) > 1
+    for n, (keys, cls) in enumerate(blocks):
+        name = next((plan.by_key[k]["class"] for k in keys if plan.by_key[k]["class"]), "")
+        prefix = f"{name} · " if named and name else ""
         for stage in sorted({plan.stage[k] for k in keys}):
             segs = [k for k in keys if plan.stage[k] == stage and plan.best([k])]
             for k in segs:
-                out.append(result_page(ranked([k]), prefix + plan.by_key[k]["label"], "segment", cls))
-            if len(segs) > 1:
+                if k in shown:
+                    continue
+                shown.add(k)
+                shared = not plan.by_key[k]["class"]
+                out.append(result_page(ranked([k], None if shared else cls),
+                                       ("" if shared else prefix) + plan.by_key[k]["label"], "segment",
+                                       plan.by_key[k]["class"]))
+            shared = not any(plan.by_key[k]["class"] for k in segs)
+            if len(segs) > 1 and tuple(segs) not in shown:
+                shown.add(tuple(segs) if shared else None)
                 title = " + ".join(plan.by_key[k]["label"] for k in segs)
-                out.append(result_page(ranked(segs), prefix + title, "stage", cls))
-        rows = [final[e] for e, *_ in plan.rank_class(keys) if e in final and e not in placed]
-        if n == len(classes) - 1:
-            rows += [r for r in final.values() if r["stage"] is None]
+                out.append(result_page(ranked(segs, None if shared else cls), ("" if shared else prefix) + title,
+                                       "stage", "" if shared else name))
+        rows = [final[e] for e, *_ in plan.rank_class(keys, cls) if e in final and e not in placed]
+        if n == len(blocks) - 1:
+            rows += [r for r in final.values() if r["stage"] is None and r["entry"] not in placed]
+        if not rows and n:
+            continue
         placed.update(r["entry"] for r in rows)
-        out.append(result_page(rows, prefix + RESULT_TITLE, "result", cls))
+        out.append(result_page(rows, prefix + RESULT_TITLE, "result", name))
     return out

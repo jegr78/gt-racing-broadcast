@@ -219,6 +219,21 @@ def t_result_pages_follow_the_class_order_with_class_titles():
     assert [p["class"] for p in pages] == ["Hypercar"] * 3 + ["GT3"] * 3, pages
 
 
+def t_result_pages_of_class_super_poles_after_a_shared_q1():
+    g, h = _teams("G", 3), _teams("H", 3)
+    plan = _plan(("Q1", "", ""), ("SP GT3", "GT3", "top 2 of Q1"), ("SP HY", "HY", "top 2 of Q1"))
+    times = {"Q1": dict(_timed(h, base=85000), **_timed(g, base=95000)),
+             "SP GT3": _timed(["G02", "G01"], base=94000), "SP HY": _timed(["H02", "H01"], base=84000)}
+    classes = dict({e: "GT3" for e in g}, **{e: "HY" for e in h})
+    pages = qk.pages(plan, times, classes=classes)
+    assert _titles(pages) == ["Q1", "GT3 · SP GT3", "GT3 · Qualifying result", "HY · SP HY",
+                              "HY · Qualifying result"], _titles(pages)
+    assert [r["entry"] for r in pages[2]["rows"]] == ["G02", "G01", "G03"], \
+        f"the GT3 result holds only GT3 cars, its Super Pole first: {pages[2]['rows']}"
+    assert [r["entry"] for r in pages[4]["rows"]] == ["H02", "H01", "H03"], pages[4]["rows"]
+    assert [r["entry"] for r in pages[0]["rows"]] == h + g, "the shared Q1 page holds the whole field"
+
+
 def t_a_segment_without_times_has_no_page():
     pages = qk.pages(SP14, {"Q1": _timed(T14)})
     assert _titles(pages) == ["Q1", "Qualifying result"], f"the Super Pole has not run yet: {_titles(pages)}"

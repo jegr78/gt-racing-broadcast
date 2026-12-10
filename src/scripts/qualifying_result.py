@@ -341,7 +341,8 @@ def pages(path, pick_id):
         return []
     picks, plans = saved[3], saved[4]
     if pick_id in plans:
-        out = quali_ranking.pages(plans[pick_id]["segments"], picks[pick_id], plans[pick_id]["advanced"])
+        out = quali_ranking.pages(plans[pick_id]["segments"], picks[pick_id], plans[pick_id]["advanced"],
+                                  plans[pick_id].get("classes"))
     else:
         out = [quali_ranking.result_page(_merged(picks[pick_id]))]
     while sum(len(p["rows"]) for p in out) > MAX_PAGE_ROWS:
