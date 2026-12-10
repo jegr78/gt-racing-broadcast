@@ -1297,7 +1297,7 @@ python3 tools/event-sim/event_sim.py --restore-obs   # macOS: put back the OBS c
     - a `drivers` field on track, since its cars move on real time;
     - the sender and probe roles;
     - CTC.
-  - A seam after the finish needs the relay to keep a finished race over a restart; today it starts the race over.
+  - A seam after the finish needs the relay to keep a finished race over a restart (#1538); today the restarted relay has no standings.
 - Feeds and clips: the stream stub runs the `card` look, and before the relay starts the
   run renders every title in one Chromium session (the cards of the scenario's
   commentators, the clip titles and a demo stand-in for every graphic the collection reads,
