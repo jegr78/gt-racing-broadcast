@@ -3976,6 +3976,19 @@ def t_race_control_overrides_the_proposal_and_each_change_is_audited():
     assert qr.read(result)["plan"]["advanced"] == {}, "the withdrawal is stored too"
 
 
+def t_an_advance_list_confirmed_before_the_layout_pick_survives_the_pick():
+    svc, result, ctx = _advance_service([("Q1", "", ""), ("SP", "", "top 2 of Q1")], pick_id=None)
+    svc.quali_advance("race_control:anna", "SP", ["T03", "T01"])
+    assert svc.quali_advanced("SP") == ["T03", "T01"], "without a layout the list is held in memory"
+    svc._pick = lambda: {"id": "6e378b"}
+    ctx["connections"] = [{"entry": "T01", "segment": "Q1", "name": "Max", "latest": {"best_ms": 90500}}]
+    svc.tick()
+    assert svc.quali_advanced("SP") == ["T03", "T01"], "sign-up to SP stays open after the layout pick"
+    assert qr.read(result)["plan"]["advanced"] == {"SP": ["T03", "T01"]}, \
+        f"the first result write on the picked layout stores the list: {qr.read(result)}"
+    assert _advance(svc)[0]["by"] == "race_control:anna", "the confirmation keeps its author"
+
+
 def t_an_advance_list_outside_the_plan_or_the_roster_is_refused():
     roster = dict({t: {"carClass": "GT3"} for t in TEAMS[:4]}, T05={"carClass": "GT4"})
     svc, result, ctx = _advance_service([("Q1", "GT3", ""), ("SP", "GT3", "top 2 of Q1")], roster=roster)

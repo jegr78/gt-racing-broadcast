@@ -677,7 +677,8 @@ that segment is on air.
 - Every confirmation and withdrawal is audited with the person's identity.
 - The list is stored with the layout's qualifying result, so it survives a relay restart
   and ranks the result. Without a picked layout the relay keeps it in memory only and
-  the box says so. A new qualifying event clears it.
+  the box says so; once the layout is picked, the list moves to that layout's result
+  if it has none of its own. A new qualifying event clears it.
 
 The confirmation never moves the stream: the Director puts the segment on air with NEXT.
 

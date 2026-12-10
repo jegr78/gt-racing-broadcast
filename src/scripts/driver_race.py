@@ -1369,10 +1369,15 @@ class Service:
 
     def _advance_lists(self, pick):
         """The confirmed advance lists of layout `pick` (None: no layout), read from the
-        qualifying result once per pick; under _quali_file_lock."""
+        qualifying result once per pick; a layout without stored lists takes the ones
+        confirmed before any layout was picked. Under _quali_file_lock."""
         if pick not in self._quali_advanced:
             stored = qualifying_result.read(self._quali_result_path(), pick) if pick else None
             lists = ((stored or {}).get("plan") or {}).get("advanced") or {}
+            if pick and not lists and self._quali_advanced.get(None):
+                lists = self._quali_advanced.pop(None)
+                for (p, label) in [k for k in self._quali_advanced_by if k[0] is None]:
+                    self._quali_advanced_by[(pick, label)] = self._quali_advanced_by.pop((p, label))
             self._quali_advanced[pick] = {k: list(v) for k, v in lists.items()}
         return self._quali_advanced[pick]
 
