@@ -570,13 +570,13 @@ def t_the_tower_follows_the_on_air_feeds_offset():
     _feed(svc, clock, "A", "a", -20.0, 1.0)
     svc.tick()
     assert svc.dashboard()["delay_s"] == 6.0, f"the tower takes the feed offset, not the setting: {svc.dashboard()['delay_s']}"
-    assert svc.standings()["tower_delay"] == {"served_s": 6.0, "target_s": 6.0, "feed": "A"}, svc.standings()["tower_delay"]
+    assert svc.standings()["tower_delay"] == {"served_s": 6.0, "target_s": 6.0, "feed": "A", "correction_s": None}, svc.standings()["tower_delay"]
     offset[0] = {"feed": "B", "offset_s": 2.0}
     for t in (2.0, 3.0, 4.0, 5.0):
         clock[0] = t
         svc.tick()
     assert svc.dashboard()["delay_s"] == 5.0, f"four seconds after the feed change the tower is 1 s nearer: {svc.dashboard()['delay_s']}"
-    assert svc.standings()["tower_delay"] == {"served_s": 5.0, "target_s": 2.0, "feed": "B"}, svc.standings()["tower_delay"]
+    assert svc.standings()["tower_delay"] == {"served_s": 5.0, "target_s": 2.0, "feed": "B", "correction_s": None}, svc.standings()["tower_delay"]
     offset[0] = None
     clock[0] = 9.0
     svc.tick()
@@ -584,6 +584,10 @@ def t_the_tower_follows_the_on_air_feeds_offset():
     assert svc.standings()["tower_delay"]["feed"] is None, "and names no feed"
     assert svc.dashboard("public")["delay_s"] == 30, "the public timing keeps its own delay"
     assert svc.dashboard("live")["delay_s"] == 0, "the cockpit stays live"
+    offset[0] = {"feed": "B", "offset_s": 7.0, "correction_s": 2.5}
+    clock[0] = 10.0
+    svc.tick()
+    assert svc.standings()["tower_delay"]["correction_s"] == 2.5, "the desk sees the Director's sync"
 
 
 def t_a_broken_or_out_of_range_offset_never_breaks_the_tower():
@@ -616,7 +620,7 @@ def t_a_hand_set_tower_delay_applies_at_once():
     assert svc.dashboard()["delay_s"] == 7, "without a feed offset the set delay holds at once, before the next tick"
     clock[0] = 1.5
     svc.tick()
-    assert svc.standings()["tower_delay"] == {"served_s": 7.0, "target_s": 7.0, "feed": None}, \
+    assert svc.standings()["tower_delay"] == {"served_s": 7.0, "target_s": 7.0, "feed": None, "correction_s": None}, \
         f"a hand change does not glide: {svc.standings()['tower_delay']}"
 
 
@@ -631,7 +635,7 @@ def t_a_reconnecting_feed_keeps_its_last_offset():
     offset[0] = {"feed": "A", "offset_s": None, "serving": False}
     clock[0] = 2.0
     svc.tick()
-    assert svc.standings()["tower_delay"] == {"served_s": 9.0, "target_s": 9.0, "feed": "A"}, \
+    assert svc.standings()["tower_delay"] == {"served_s": 9.0, "target_s": 9.0, "feed": "A", "correction_s": None}, \
         f"a reconnect of the feed on air holds its offset: {svc.standings()['tower_delay']}"
     offset[0] = {"feed": "B", "offset_s": None, "serving": False}
     clock[0] = 3.0
@@ -641,6 +645,19 @@ def t_a_reconnecting_feed_keeps_its_last_offset():
     clock[0] = 4.0
     svc.tick()
     assert svc.standings()["tower_delay"]["target_s"] == 0.0, "a serving feed without an offset, a local stint, takes the setting"
+
+
+def t_the_service_says_how_long_ago_a_car_crossed_the_line():
+    ctx = {"roster": ROSTER, "stint": "Stint 1", "remaining": None, "mode": "race"}
+    svc, clock, _path = _dash_service(ctx)
+    assert svc.since_line("A") is None, "no crossing yet"
+    along = _feed(svc, clock, "A", "a", -20.0, 1.0)
+    _feed(svc, clock, "A", "a", along, 1.0 + L / 50.0 + 1.0)    # one lap on
+    crossed = svc._current()._entries["A"].crossed
+    assert crossed is not None, "the feed crossed the line"
+    clock[0] = crossed[0] + 6.5
+    assert abs(svc.since_line("A") - 6.5) < 1e-9, svc.since_line("A")
+    assert svc.since_line("nobody") is None, "an unknown entry has no crossing"
 
 
 def t_the_display_switches_skip_the_delay():

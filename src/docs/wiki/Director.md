@@ -317,7 +317,9 @@ plays the feed with. The commentator's own capture, encoding and upload come on 
 are not in the number, so the picture is later than the race by at least this much.
 Local stints show no offset. The timing tower on air follows the offset of the feed on
 air, so its rows match the picture; on a change to a feed with another offset it moves
-by at most a quarter second per second, a gap above 7.5 s it jumps.
+by at most a quarter second per second, a gap above 7.5 s it jumps. **Sync tower** in
+the Dashboard area adds the part the estimate cannot see, see
+[Driver Telemetry](Driver-Telemetry).
 
 A feed pill turns amber with **`ULL`** (`A S3 · LIVE · ULL`) when the commentator's
 YouTube stream runs in *ultra-low latency*: its HLS segments are 1 s long, and such

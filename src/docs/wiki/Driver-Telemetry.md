@@ -786,7 +786,13 @@ It never carries connection ids, corrections or who made them.
   at most a quarter second per second toward the new offset, a gap above 7.5 seconds
   jumps. **Tower delay** (up to 120 seconds) is used while the feed on air has no offset:
   a local stint, a solo event or a feed that does not serve yet. The Dashboard area says
-  which one the tower uses. **Public delay** does the same for the public timing page, a
+  which one the tower uses. The estimate leaves out the commentator's own capture and
+  upload, so the director can sync it: pick a car under **Sync tower** and press it the
+  moment that car crosses the line in the program picture. The relay knows when it saw
+  that crossing, so the time since then is the feed's whole offset; the difference to the
+  estimate is kept for the stint row on air and the tower follows the estimate plus it.
+  It belongs to that row's stream link and is dropped when the row gets another one or a new event starts;
+  **Clear sync** drops it by hand. Race Control sees the sync but cannot press it. **Public delay** does the same for the public timing page, a
   timing host and the league widgets there; it defaults to 30 seconds so the page never
   shows a pass before the stream does. Race Control, the director and the Commentator
   Cockpit keep the live race. **Show dashboard**, **Hide dashboard** and the display

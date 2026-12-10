@@ -2057,6 +2057,19 @@ def t_race_control_times_an_entry_whose_driver_never_sent_in_qualifying():
         srv.shutdown()
 
 
+def t_a_fresh_event_drops_every_tower_sync():
+    srv, port, _path, _hub = _serve()
+    try:
+        store = g.m.TowerSync(os.path.join(tempfile.mkdtemp(), "tower-sync.json"))
+        store.put(0, "https://twitch.tv/a", 1.2, "director:bob")
+        srv.relay.tower_sync = store
+        st, text, _h = _req(port, "/drivers/race/new-event", b"{}", {"Content-Type": "application/json"})
+        assert st == 200, text
+        assert store.get(0, "https://twitch.tv/a") is None, "a new event starts without the old corrections"
+    finally:
+        srv.shutdown()
+
+
 def t_both_desks_act_with_their_identity():
     import json as _json
     srv, port, path, hub = _serve()

@@ -400,7 +400,7 @@ def t_driver_telemetry_controls_for_directors_and_race_control():
 def t_race_control_reaches_the_restart_routes_and_nothing_else_new():
     for x in ("red-flag-answer", "restart-point", "restart-order", "restart-stint", "red-flag-end",
               "go-time", "go-start", "go-given", "dc", "early-exit-dismiss", "restart-tyres", "tyre-set",
-              "quali-advance"):
+              "quali-advance", "tower-sync"):
         path = ["drivers", "race", x]
         assert cp.decide({"race_control"}, ["race-control"] + path, "POST") == cp.ALLOW, x
         assert cp.decide({"director"}, path, "POST") == cp.ALLOW, x
@@ -410,7 +410,8 @@ def t_race_control_reaches_the_restart_routes_and_nothing_else_new():
     assert cp._DRIVER_DESK_POST == _DESK_POST_BEFORE | {
         ("race", x) for x in ("red-flag-answer", "restart-point", "restart-order", "restart-stint",
                               "red-flag-end", "go-time", "go-start", "go-given", "dc",
-                              "early-exit-dismiss", "restart-tyres", "tyre-set", "quali-advance")}, \
+                              "early-exit-dismiss", "restart-tyres", "tyre-set", "quali-advance",
+                              "tower-sync")}, \
         "no other new desk route"
     for path in (["drivers", "race", "reset"], ["drivers", "race", "new-event"], ["drivers", "data"]):
         assert cp.decide({"producer", "race_control"}, ["race-control"] + path, "POST") == cp.NOT_FOUND, path
@@ -481,6 +482,8 @@ def t_the_desk_says_which_delay_the_tower_serves():
       towerDelayText({served_s: 6.2, target_s: 6.2, feed: "A"}),
       towerDelayText({served_s: 5, target_s: 2, feed: "B"}),
       towerDelayText({served_s: 3, target_s: 3, feed: null}),
+      towerDelayText({served_s: 7.5, target_s: 7.5, feed: "A", correction_s: 2.5}),
+      towerDelayText({served_s: 3, target_s: 3, feed: "A", correction_s: -1}),
       towerDelayText({served_s: null, target_s: null, feed: null}),
       towerDelayText(undefined)]""")
     if got is None:
@@ -488,7 +491,17 @@ def t_the_desk_says_which_delay_the_tower_serves():
     assert got[0] == "Tower follows Feed A: 6.2 s", got[0]
     assert got[1] == "Tower follows Feed B: 5.0 s, gliding to 2.0 s", got[1]
     assert got[2] == "Tower uses the set delay: 3.0 s", got[2]
-    assert got[3] == "" and got[4] == "", f"nothing before the first tick: {got[3:]}"
+    assert got[3] == "Tower follows Feed A: 7.5 s (synced +2.5 s)", got[3]
+    assert got[4] == "Tower follows Feed A: 3.0 s (synced -1.0 s)", got[4]
+    assert got[5] == "" and got[6] == "", f"nothing before the first tick: {got[5:]}"
+
+
+def t_the_tower_sync_is_a_desk_route_the_relay_keeps_for_the_director():
+    path = ["drivers", "race", "tower-sync"]
+    assert cp.decide({"director"}, path, "POST") == cp.ALLOW
+    assert cp.decide({"race_control"}, ["race-control"] + path, "POST") == cp.ALLOW, \
+        "the desk route reaches the relay, which refuses Race Control itself"
+    assert cp.decide({"commentator"}, path, "POST") == cp.FORBIDDEN
 
 
 ADVANCE = {"segment": "SP", "top": 3, "of": ["Q1"], "class": "", "proposal": ["A", "B", "C"],
