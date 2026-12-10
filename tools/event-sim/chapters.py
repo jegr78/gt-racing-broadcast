@@ -43,9 +43,12 @@ def state_dir(record_dir, number):
     return os.path.join(record_dir, STATES, f"{number:02d}")
 
 
-def _private_dir(path):
-    os.makedirs(path, exist_ok=True)
+def private_dir(path):
+    """`path` as a folder only the user can enter, its parent `states` folder too."""
+    os.makedirs(path, mode=stat.S_IRWXU, exist_ok=True)
     os.chmod(path, stat.S_IRWXU)
+    if os.path.basename(os.path.dirname(path)) == STATES:
+        os.chmod(os.path.dirname(path), stat.S_IRWXU)
 
 
 def _skip(rel_parts):
@@ -114,7 +117,7 @@ def copy_channels(stub_dir, dst):
 
 def write_state(folder, doc):
     """`doc` as the state's state.json, readable only by the user."""
-    _private_dir(folder)
+    private_dir(folder)
     path = os.path.join(folder, STATE_FILE)
     fd = os.open(path + ".tmp", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     with os.fdopen(fd, "w", encoding="utf-8") as fh:

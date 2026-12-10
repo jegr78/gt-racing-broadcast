@@ -301,6 +301,7 @@ def chapter_saver(scn, record_dir, st, ctx, skip=None, clock=time.time):
         tmp = folder + ".tmp"
         shutil.rmtree(tmp, ignore_errors=True)
         try:
+            chapters.private_dir(tmp)
             doc = {"scenario": scn.name, "chapter": number, "step": step.id, "t": round(eng.now(), 3),
                    "wall": clock(), "results": eng.saved_results(), "roles": role_states(eng),
                    "driver_codes": [[k[0], k[1], code] for k, code in ctx.driver_codes.items()],
