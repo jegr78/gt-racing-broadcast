@@ -313,6 +313,24 @@ def t_the_film_keeps_the_old_recording_up_to_the_seam_and_the_new_one_after():
     assert got["intro"] == {"title": "x"}, "the film's texts come from the current scenario"
 
 
+def t_a_view_open_at_the_seam_plays_on_until_its_new_recording_starts():
+    old = {"steps": [], "recordings": [
+        {"view": "director", "kind": "page", "file": "p/a.webm", "start": 0.0},
+        {"view": "producer", "kind": "page", "file": "p/b.webm", "start": 0.0, "end": 50.1},
+        {"view": "program", "kind": "program", "file": "program/a.mkv", "start": 0.0},
+        {"view": "viewer", "kind": "page", "file": "p/c.webm", "start": 0.0}]}
+    new = {"steps": [], "recordings": [
+        {"view": "director", "kind": "page", "file": "p/d.webm", "start": 50.3},
+        {"view": "producer", "kind": "page", "file": "p/e.webm", "start": 50.4},
+        {"view": "program", "kind": "program", "file": "program/b.mkv", "start": 51.0},
+        {"view": "viewer", "kind": "page", "file": "p/f.webm", "start": 50.0 + chapters.SEAM_BRIDGE_S + 1}]}
+    ends = {r["file"]: r.get("end") for r in chapters.merge_timeline(old, new, 50.0, set())["recordings"]}
+    assert ends["p/a.webm"] == 50.3, f"no gap on the stage while the page reopens: {ends}"
+    assert ends["program/a.mkv"] == 51.0, ends
+    assert ends["p/b.webm"] == 50.1, "a page that closed in the gap keeps its own end"
+    assert ends["p/c.webm"] == 50.0, "a view that comes back much later is off the stage meanwhile"
+
+
 def t_a_resumed_run_writes_the_merged_timeline_and_keeps_the_old_one():
     d = _tmp()
     old = {"scenario": "t", "steps": [{"id": "a", "role": "rec", "action": "go", "status": "ok",
