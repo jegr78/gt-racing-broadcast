@@ -624,6 +624,7 @@ class Stack:
                              os.path.join(SRC, "obs", "hud.html"), event_league_widgets(self.scn.event))
         if self.restore is not None:
             chapters.restore_home(os.path.join(self.restore[0], "home"), os.path.join(self.work, "app"))
+            chapters.move_to_now(self.restore[1], os.path.join(self.work, "app", "runtime", self.profile), time.time())
         if track:
             self.track_trace = drive.home_trace(os.path.join(self.work, "app", "runtime"), track[0])
             self.track_line = drive.line_note(os.path.join(self.work, "app", "runtime"), track[0])

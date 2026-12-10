@@ -196,6 +196,52 @@ def t_a_restored_home_overlays_the_fresh_one():
     assert os.path.isfile(os.path.join(home, "runtime", "demo", "graphics", "g.png")), "the run's own graphics stay"
 
 
+def t_a_later_resume_moves_the_wall_clock_stamps_by_the_time_since_the_save():
+    d = _tmp()
+    _write(os.path.join(d, "timer.json"), json.dumps({"end": 1000.0, "duration": 600, "remaining": None,
+                                                      "visible": True, "updated": 400.0}))
+    _write(os.path.join(d, "driver-invite.json"), json.dumps({"id": "i", "created": 300.0, "key": "k"}))
+    _write(os.path.join(d, "on-air.json"), json.dumps({"stint": 2, "alive": 450.0}))
+    chapters.shift_stamps(d, 86400.0)
+    with open(os.path.join(d, "timer.json"), encoding="utf-8") as fh:
+        timer = json.load(fh)
+    assert (timer["end"], timer["updated"], timer["duration"]) == (87400.0, 86800.0, 600), \
+        f"a running race timer shows the time it had left at the seam: {timer}"
+    with open(os.path.join(d, "driver-invite.json"), encoding="utf-8") as fh:
+        assert json.load(fh)["created"] == 86700.0, "the event is as old as it was at the seam"
+    with open(os.path.join(d, "on-air.json"), encoding="utf-8") as fh:
+        assert json.load(fh) == {"stint": 2, "alive": 86850.0}
+    _write(os.path.join(d, "timer.json"), json.dumps({"end": None, "remaining": 300, "updated": 400.0}))
+    chapters.shift_stamps(d, 10.0)
+    with open(os.path.join(d, "timer.json"), encoding="utf-8") as fh:
+        assert json.load(fh) == {"end": None, "remaining": 300, "updated": 410.0}, "no end stays no end"
+    chapters.shift_stamps(_tmp(), 10.0)     # a runtime without these files
+
+
+def t_a_later_resume_moves_the_sheets_timer_too():
+    rows = [["Field", "Value"], ["Race End (UTC)", "2026-12-10T21:00:00.000Z"], ["Duration", "1:00:00"],
+            ["Visible", "TRUE"], ["Updated (UTC)", "2026-12-10T20:00:00Z"], ["Remaining", ""]]
+    got = chapters.shift_timer_tab(rows, 3600.0)
+    assert got[1] == ["Race End (UTC)", "2026-12-10T22:00:00Z"], got[1]
+    assert got[4] == ["Updated (UTC)", "2026-12-10T21:00:00Z"], got[4]
+    assert got[2:4] == rows[2:4] and got[5] == rows[5], "durations and flags stay"
+    assert rows[1][1] == "2026-12-10T21:00:00.000Z", "the saved rows are not changed in place"
+    assert chapters.shift_timer_tab([["Race End (UTC)", ""]], 5.0) == [["Race End (UTC)", ""]]
+
+
+def t_a_resume_moves_runtime_and_timer_tab_by_the_time_since_the_save():
+    d = _tmp()
+    _write(os.path.join(d, "on-air.json"), json.dumps({"stint": 1, "alive": 100.0}))
+    doc = {"wall": 100.0, "fakes": {"sheet": {"tabs": {"Timer": [["Updated (UTC)", "1970-01-01T00:01:40Z"]]}}}}
+    assert chapters.move_to_now(doc, d, 160.0) == 60.0
+    with open(os.path.join(d, "on-air.json"), encoding="utf-8") as fh:
+        assert json.load(fh)["alive"] == 160.0
+    assert doc["fakes"]["sheet"]["tabs"]["Timer"] == [["Updated (UTC)", "1970-01-01T00:02:40Z"]], doc
+    assert chapters.move_to_now({"wall": 200.0}, d, 160.0) == 0.0, "a clock behind the save moves nothing"
+    with open(os.path.join(d, "on-air.json"), encoding="utf-8") as fh:
+        assert json.load(fh)["alive"] == 160.0
+
+
 def t_the_relay_comes_back_in_the_mode_and_stint_it_had():
     d = _tmp()
     assert chapters.resume_args(d) == [], "no on-air record: a plain start"

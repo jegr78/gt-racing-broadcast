@@ -5,6 +5,7 @@ A state lives in `DIR/states/NN/` (NN the chapter's number, from 1): `state.json
 engine's results and time, the run's secret, the fakes and the roles, plus copies of the app
 home's profile and runtime and of the stream stub's channels. It holds the run's
 credentials, so the folder is private to the user and never leaves the recording machine."""
+import datetime
 import json
 import math
 import os
@@ -104,6 +105,63 @@ def restore_home(src, home):
         top = os.path.join(src, part)
         if os.path.isdir(top):
             shutil.copytree(top, os.path.join(home, part), dirs_exist_ok=True)
+
+
+# Wall-clock stamps a resumed run moves by the time since the save: {file under runtime/<profile>: keys}.
+WALL_STAMPS = {"timer.json": ("end", "updated"), "driver-invite.json": ("created",), "on-air.json": ("alive",)}
+TIMER_TAB_STAMPS = ("race end (utc)", "updated (utc)")
+
+
+def shift_stamps(runtime_dir, seconds):
+    """Move the wall-clock stamps of a restored runtime by `seconds`, so a timer runs on with
+    the time it had left and the event is as old as it was at the seam."""
+    for name, keys in WALL_STAMPS.items():
+        path = os.path.join(runtime_dir, name)
+        try:
+            with open(path, encoding="utf-8") as fh:
+                doc = json.load(fh)
+        except (OSError, ValueError):
+            continue
+        if not isinstance(doc, dict):
+            continue
+        for key in keys:
+            if finite(doc.get(key)):
+                doc[key] = doc[key] + seconds
+        with open(path, "w", encoding="utf-8") as fh:
+            json.dump(doc, fh)
+
+
+def _utc(text):
+    try:
+        stamp = datetime.datetime.strptime(text.strip().rstrip("Zz").split(".", 1)[0].replace("T", " "),
+                                           "%Y-%m-%d %H:%M:%S")
+    except ValueError:
+        return None
+    return stamp.replace(tzinfo=datetime.timezone.utc)
+
+
+def shift_timer_tab(rows, seconds):
+    """A copy of the Sheet's Timer tab rows with its UTC stamps moved by `seconds`."""
+    out = [list(r) for r in rows]
+    for r in out:
+        if len(r) >= 2 and str(r[0]).strip().lower() in TIMER_TAB_STAMPS:
+            stamp = _utc(str(r[1] or ""))
+            if stamp is not None:
+                r[1] = (stamp + datetime.timedelta(seconds=seconds)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    return out
+
+
+def move_to_now(doc, runtime_dir, now):
+    """Move a restored state's wall-clock stamps (the runtime files and the Sheet's Timer
+    tab in `doc`) by the time since it was saved; returns those seconds."""
+    gap = now - doc["wall"] if finite(doc.get("wall")) else 0.0
+    if gap <= 0:
+        return 0.0
+    shift_stamps(runtime_dir, gap)
+    tabs = ((doc.get("fakes") or {}).get("sheet") or {}).get("tabs") or {}
+    if "Timer" in tabs:
+        tabs["Timer"] = shift_timer_tab(tabs["Timer"], gap)
+    return gap
 
 
 def copy_channels(stub_dir, dst):
