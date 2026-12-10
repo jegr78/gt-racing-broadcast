@@ -1941,9 +1941,10 @@ class Service:
                             row[gap] = row[frozen]
         self._wall_red(out)
         out["crash_question"] = None if question is None else {k: question[k] for k in ("crash", "by", "at", "mode")}
-        out["tower_delay"] = {"served_s": None if self._tower is None else round(self._tower, 1),
-                              "target_s": None if self._tower_goal is None else round(self._tower_goal, 1),
-                              "feed": self._tower_feed}
+        with self._lock:
+            served, goal, feed = self._tower, self._tower_goal, self._tower_feed
+        out["tower_delay"] = {"served_s": None if served is None else round(served, 1),
+                              "target_s": None if goal is None else round(goal, 1), "feed": feed}
         out.update(settings=read_settings(self._path), track=pick_id,
                    compounds=_saved_compounds(_actions_path_for(self._path)),
                    tyre_sets=self._tyres.summaries(), tyre_restart=self._tyre_restart(race),
