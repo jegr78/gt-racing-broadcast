@@ -1615,7 +1615,8 @@ console.log(JSON.stringify([onAirLabel(true, a0, "A", 1), onAirLabel(true, a0, "
     assert got[2] == "Qualifying · Feed B", f"no row, no segment name and no race stint name: {got}"
     assert got[3] == "Stint 2 · Feed A · Middle", f"a race continuation names the stint on air: {got}"
     assert got[4] == "Stint 2 · Feed B · Middle", f"without live_stint the feed's row counts: {got}"
-    assert '$("#liveOnAir b").textContent = onAirLabel(qual, lf, live, d.live_stint);' in _html()
+    assert '$("#liveOnAir b").textContent = onAirLabel(qual, lf, live, d.live && d.live.stint);' in _html(), \
+        "the row on air is /status live.stint (tests/test_pov.py pins it on a continuation)"
 
 
 def _qual_dom_js(advance=False):

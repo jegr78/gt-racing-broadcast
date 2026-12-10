@@ -4248,7 +4248,7 @@ function hoCard(el, cls, key, value, sub){
   }
 }
 function stintName(i){ const r = schedRows[i]; return r && r.name ? " · " + r.name : ""; }
-// The row on air is the relay's live_stint, which a same-link continuation advances without
+// The row on air is /status live.stint, which a same-link continuation advances without
 // moving the feeds; in qualifying the label names the segment.
 function onAirLabel(qual, lf, live, liveStint){
   const i = typeof liveStint === "number" ? liveStint - 1 : lf.index;
@@ -4309,7 +4309,7 @@ function renderLive(d){
   const qual = d.mode === "qualifying";
   const end = typeof d.schedule_len === "number" && of.index >= d.schedule_len;
   const serving = of.state === "serving", armed = !!of.armed, manual = !!d.manual_feed_arm;
-  $("#liveOnAir b").textContent = onAirLabel(qual, lf, live, d.live_stint);
+  $("#liveOnAir b").textContent = onAirLabel(qual, lf, live, d.live && d.live.stint);
   const arm = $("#armBtn");
   arm.hidden = !manual || qual || end;
   arm.dataset.feed = off;
