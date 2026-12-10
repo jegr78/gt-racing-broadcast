@@ -961,8 +961,10 @@ class RaceControlRole(LiveColumn, Surface):
 
     def act_compounds(self, args):
         """Enter `code` as the compound of every entry the tyre table lists, except `skip`;
-        an entry already on it is kept, since its select would send nothing."""
+        `by_entry` ({entry: code}) gives single entries their own. An entry already on its
+        compound is kept, since its select would send nothing."""
         code, skip = str(args.get("code") or ""), list(args.get("skip") or [])
+        by_entry = {str(k): str(v) for k, v in dict(args.get("by_entry") or {}).items()}
         self.area("dashboard")
         try:
             entries = self.until(lambda: self.texts(self.sel("tyre_entries")), "the tyre table's entries")
@@ -971,14 +973,18 @@ class RaceControlRole(LiveColumn, Surface):
         unknown = [e for e in skip if e not in entries]
         if unknown:
             raise StepError(f"compounds: skip: no entry {unknown[0]!r} in the tyre table")
+        unknown = [e for e in by_entry if e not in entries]
+        if unknown:
+            raise StepError(f"compounds: by_entry: no entry {unknown[0]!r} in the tyre table")
         changed, kept = [], []
         for entry in entries:
             if entry in skip:
                 continue
-            if self.control(self.sel("compound", entry=entry), f"compound of {entry}").input_value() == code:
+            want = by_entry.get(entry, code)
+            if self.control(self.sel("compound", entry=entry), f"compound of {entry}").input_value() == want:
                 kept.append(entry)
                 continue
-            self.act_compound({"entry": entry, "code": code})
+            self.act_compound({"entry": entry, "code": want})
             changed.append(entry)
         return {"code": code, "changed": changed, "kept": kept}
 
