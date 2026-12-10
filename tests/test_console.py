@@ -511,6 +511,19 @@ def t_the_advance_box_drafts_the_proposal_and_flags_an_override():
     assert "qualifying: [advBox," in src, "the box heads the Qualifying area"
 
 
+def t_a_changed_confirmation_keeps_its_draft_when_the_proposal_moves():
+    got = _desk_fn("advanceDiffers,advanceDraft,advanceView", """(() => {
+      const done = Object.assign({}, @I, {confirmed: ["A", "D", "C"], by: "race_control:dave"});
+      const d = advanceDraft(done, null);
+      d.editing = true;
+      const moved = advanceDraft(Object.assign({}, done, {proposal: ["A", "C", "B"]}), d);
+      return [moved === d, advanceView(done, moved).editing];
+    })()""".replace("@I", json.dumps(ADVANCE)))
+    if got is None:
+        return
+    assert got == [True, True], f"Change keeps the box editing while the proposal moves: {got}"
+
+
 def t_the_go_window_counts_down_colours_the_last_seconds_and_flashes_go():
     rows = [{"state": "running", "left_s": 30.0, "seconds": 40.0}, {"state": "running", "left_s": 12.0, "seconds": 20.0},
             {"state": "running", "left_s": 1.0, "seconds": 20.0}, {"state": "pending", "left_s": None, "seconds": 8.0},

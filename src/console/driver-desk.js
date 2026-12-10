@@ -461,7 +461,7 @@
   // checked. An untouched draft follows a new proposal; an edited one stays until it is confirmed.
   function advanceDraft(item, old) {
     var base = JSON.stringify([item.proposal || [], item.confirmed || null]);
-    if (old && (old.base === base || old.dirty)) return old;
+    if (old && (old.base === base || old.dirty || old.editing)) return old;
     var list = (item.confirmed || item.proposal || []).slice();
     return {base: base, list: list, off: [], dirty: false, editing: false};
   }
