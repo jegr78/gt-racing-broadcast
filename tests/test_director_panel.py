@@ -1597,8 +1597,10 @@ let schedRows = [{name: "Opening"}, {name: "Middle"}];
 let qualRows = [{stint: "Q1", live: "A"}, {stint: "Super Pole", live: null}];
 """ + _func_src(_html(), "stintName") + "\n" + _func_src(_html(), "onAirLabel") + """
 }
-console.log(JSON.stringify([onAirLabel(true, {index: 0, stint: 1}, "A"), onAirLabel(true, {index: 1, stint: 2}, "A"),
-                            onAirLabel(true, {index: 5, stint: 6}, "B"), onAirLabel(false, {index: 1, stint: 2}, "B")]));
+const a0 = {index: 0, stint: 1};
+console.log(JSON.stringify([onAirLabel(true, a0, "A", 1), onAirLabel(true, a0, "A", 2),
+                            onAirLabel(true, {index: 5, stint: 6}, "B", 6), onAirLabel(false, a0, "A", 2),
+                            onAirLabel(false, {index: 1, stint: 2}, "B")]));
 """)
     if out is None:
         return
@@ -1606,8 +1608,9 @@ console.log(JSON.stringify([onAirLabel(true, {index: 0, stint: 1}, "A"), onAirLa
     assert got[:2] == ["Qualifying · Q1 · Feed A", "Qualifying · Super Pole · Feed A"], \
         f"a segment that continues on the same feed still changes the label: {got}"
     assert got[2] == "Qualifying · Feed B", f"no row, no segment name and no race stint name: {got}"
-    assert got[3] == "Stint 2 · Feed B · Middle", f"race mode keeps its label: {got}"
-    assert '$("#liveOnAir b").textContent = onAirLabel(qual, lf, live);' in _html()
+    assert got[3] == "Stint 2 · Feed A · Middle", f"a race continuation names the stint on air: {got}"
+    assert got[4] == "Stint 2 · Feed B · Middle", f"without live_stint the feed's row counts: {got}"
+    assert '$("#liveOnAir b").textContent = onAirLabel(qual, lf, live, d.live_stint);' in _html()
 
 
 def _qual_dom_js(advance=False):
