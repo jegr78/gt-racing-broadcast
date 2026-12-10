@@ -606,6 +606,20 @@ def t_a_broken_or_out_of_range_offset_never_breaks_the_tower():
     assert svc.standings()["tower_delay"]["target_s"] == 4.0, "a non-finite offset counts as none"
 
 
+def t_a_hand_set_tower_delay_applies_at_once():
+    ctx = {"roster": ROSTER, "stint": "Stint 1", "remaining": None, "mode": "race"}
+    svc, clock, _path = _dash_service(ctx)
+    svc.set_settings({"delay_s": 0})
+    _feed(svc, clock, "A", "a", -20.0, 1.0)
+    svc.tick()
+    svc.set_settings({"delay_s": 7})
+    assert svc.dashboard()["delay_s"] == 7, "without a feed offset the set delay holds at once, before the next tick"
+    clock[0] = 1.5
+    svc.tick()
+    assert svc.standings()["tower_delay"] == {"served_s": 7.0, "target_s": 7.0, "feed": None}, \
+        f"a hand change does not glide: {svc.standings()['tower_delay']}"
+
+
 def t_a_reconnecting_feed_keeps_its_last_offset():
     ctx = {"roster": ROSTER, "stint": "Stint 1", "remaining": None, "mode": "race"}
     svc, clock, _path = _dash_service(ctx)

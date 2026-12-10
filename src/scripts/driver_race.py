@@ -1355,7 +1355,9 @@ class Service:
         with self._lock:
             now = self._clock()
             dt = 0.0 if self._tower_at is None else now - self._tower_at
-            self._tower, self._tower_at = glide(self._tower, goal, dt), now
+            on_setting = feed is None and self._tower_feed is None and self._tower == self._tower_goal
+            self._tower = goal if on_setting else glide(self._tower, goal, dt)   # a hand change applies at once
+            self._tower_at = now
             self._tower_goal, self._tower_feed = goal, feed
             snap = self._viewer(ctx)
             self._snapshots.append((self._clock(), snap))
@@ -1795,8 +1797,9 @@ class Service:
         settings = self._settings()
         delay = settings[AUDIENCE_DELAY[audience]] if AUDIENCE_DELAY[audience] else 0
         with self._lock:
-            if audience == "tower" and self._tower is not None:
-                delay = round(self._tower, 1)
+            if audience == "tower" and self._tower is not None \
+                    and not (self._tower_feed is None and self._tower == self._tower_goal):
+                delay = round(self._tower, 1)   # gliding or following a feed; else the setting as set
             if not self._snapshots:
                 return None
             cutoff = self._clock() - delay
