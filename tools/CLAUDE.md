@@ -52,6 +52,8 @@ and at most twice, so a real failure stays red (#1080). Raising `timeout-minutes
 does not help: the test job was cancelled this way while it had no timeout at all.
 The test job stops after 40 minutes, a release build after 90, and
 `tools/run-tests.py` fails a test file that runs longer than 600 seconds and names it.
+It hands every test file one temp dir (`TMPDIR`, `TEMP`, `TMP`) and removes it after the
+run, so temp files a test leaves behind do not pile up in the system temp.
 Unsigned binaries: SmartScreen/Gatekeeper show a one-time "run anyway" warning.
 
 A separate **preview** channel (`.github/workflows/preview.yml`, helper

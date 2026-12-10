@@ -45,6 +45,38 @@ def t_failing_file_is_named():
     assert "test_bad.py" in message, message
 
 
+def t_leaked_temp_dirs_are_removed_after_the_run():
+    with tempfile.TemporaryDirectory() as d:
+        report = os.path.join(d, "child-tmp.txt")
+        leak = _write(d, "test_leak.py",
+                      "import os, tempfile\n"
+                      "p = tempfile.mkdtemp()\n"
+                      "open(os.path.join(p, 'f'), 'w').close()\n"
+                      f"open({report!r}, 'w').write(tempfile.gettempdir())\n")
+        rt.main([leak], timeout=30)
+        with open(report, encoding="utf-8") as fh:
+            child_tmp = fh.read()
+    assert os.path.realpath(child_tmp) != os.path.realpath(tempfile.gettempdir()), \
+        "each run must hand its test files a private temp dir"
+    assert not os.path.exists(child_tmp), f"the run's temp dir must be gone after it: {child_tmp}"
+
+
+def t_temp_dir_is_removed_after_a_failing_run():
+    with tempfile.TemporaryDirectory() as d:
+        report = os.path.join(d, "child-tmp.txt")
+        bad = _write(d, "test_bad.py",
+                     "import tempfile\n"
+                     f"open({report!r}, 'w').write(tempfile.gettempdir())\n"
+                     "raise SystemExit(1)\n")
+        try:
+            rt.main([bad], timeout=30)
+        except SystemExit:
+            pass  # the failure itself is checked in t_failing_file_is_named
+        with open(report, encoding="utf-8") as fh:
+            child_tmp = fh.read()
+    assert not os.path.exists(child_tmp), f"a failing run must not leave its temp dir: {child_tmp}"
+
+
 if __name__ == "__main__":
     for name, fn in sorted(globals().items()):
         if name.startswith("t_") and callable(fn):
