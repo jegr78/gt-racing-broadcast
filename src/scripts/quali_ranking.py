@@ -145,7 +145,8 @@ def rank(segments, times, advanced=None, classes=None):
     order. `best_ms` and `segment` are the time and segment that placed the entry,
     None for a team that reached a stage without a time there. `classes` {entry:
     class} splits segments without a Class among the classes (`_blocks`). Entries
-    only under a segment the plan does not name follow by their best time, stage None."""
+    with times only where the plan did not place them follow by their best time,
+    stage None."""
     plan = _Plan(segments, times, advanced, classes)
     out, seen = [], set()
     for keys, cls in _blocks(plan):
@@ -155,8 +156,6 @@ def rank(segments, times, advanced=None, classes=None):
                 out.append({"entry": entry, "best_ms": ms, "segment": label, "stage": stage})
     rest = {}
     for key, rows in (times or {}).items():
-        if label_key(key) in plan.by_key and not plan.by_key[label_key(key)]["error"]:
-            continue
         for entry, (ms, at) in rows.items():
             cur = rest.get(entry)
             if entry not in seen and (cur is None or tie_key(ms, at, "") < tie_key(cur[0], cur[1], "")):

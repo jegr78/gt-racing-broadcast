@@ -115,6 +115,13 @@ def t_class_super_poles_after_a_shared_q1_rank_each_class():
     assert [r["stage"] for r in rows] == [2, 2, 1, 1, 2, 2, 1, 1], rows
 
 
+def t_a_time_in_a_segment_the_car_did_not_reach_still_places_it():
+    times = {"Q1": _timed(T14[1:]), "SP": {"T01": (80000, None)}}
+    rows = qk.rank(SP14, times, {"SP": T14[1:8]})
+    assert rows[-1] == {"entry": "T01", "best_ms": 80000, "segment": "SP", "stage": None}, \
+        f"a car withdrawn after it drove follows the plan with its best time: {rows}"
+
+
 def t_equal_times_the_one_set_first_wins():
     plan = _plan(("Q1", "", "A"), ("SP", "", "top 1 of Q1"))
     times = {"Q1": {"Alpha": (90000, 200.0), "Bravo": (90000, 100.0), "Charlie": (90500, 50.0)}}

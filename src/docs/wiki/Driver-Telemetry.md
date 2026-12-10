@@ -632,7 +632,9 @@ segment is one stage after the deepest segment it names.
   for 14 teams and a Super Pole for the top 7, the Super Pole orders places 1 to 7 and
   Q1 fixes 8 to 14. Q1, Q2 and Q3 knockouts work the same way.
 - Who reached a stage: the teams Race Control confirmed, else the top N times of the
-  named segments combined. A lap of a team that did not reach a segment does not count.
+  named segments combined. A lap of a team that did not reach a segment does not count;
+  a team with times only there, such as one Race Control withdrew after it drove,
+  follows the planned teams by its best time.
 - A team that reached a segment and set no time there ranks last of that segment's
   teams. Several such teams keep their order from the stage before.
 - Equal times: the time set first wins. This is the tool's default for leagues. The
