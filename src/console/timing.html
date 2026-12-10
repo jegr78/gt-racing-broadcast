@@ -561,7 +561,8 @@
                      : flg && flg.entry === e.entry && flg.ms === e.last_lap_ms ? "fl" : ""),
           fuel: cell("fuel", typeof e.fuel_l === "number" && QUIET.indexOf(e.status) < 0
                      ? e.fuel_l.toFixed(1) + " L" : ""),
-          best: cell("best", lapTime(e.best_ms), i === 0 && typeof e.best_ms === "number" ? "fl" : ""),
+          // A result page mixes stages: its first row need not hold the fastest time.
+          best: cell("best", lapTime(e.best_ms), !page && i === 0 && typeof e.best_ms === "number" ? "fl" : ""),
         };
         cols.forEach(function (c) { tr.appendChild(all[c[0]]); });
         body.push(tr);

@@ -181,6 +181,16 @@ def t_result_pages_of_q1_and_a_super_pole():
         f"a Q1 time faster than the Super Pole's P1 shows no gap: {final[7]}"
 
 
+def t_the_result_page_counts_each_gap_within_its_own_stage():
+    q1 = _timed(T14)
+    sp = _timed(list(reversed(T14[:7])), base=89000)
+    final = qk.pages(SP14, {"Q1": q1, "SP": sp, "Old": {"X": (80000, None)}})[-1]["rows"]
+    assert [r["gap_ms"] for r in final[:9]] == [0, 100, 200, 300, 400, 500, 600, None, 100], \
+        f"the Super Pole counts from its P1, the Q1 knockouts from the best of them, who shows none: {final[:9]}"
+    assert final[-1]["entry"] == "X" and final[-1]["gap_ms"] is None, \
+        f"a car the plan did not place shows no gap: {final[-1]}"
+
+
 def t_result_pages_of_two_q1_groups_and_a_super_pole():
     a, b = _teams("A", 14), _teams("B", 14)
     plan = _plan(("Q1 A", "", "A"), ("Q1 B", "", "B"), ("Super Pole", "", "top 7 of Q1 A, Q1 B"))

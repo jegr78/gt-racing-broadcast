@@ -213,7 +213,9 @@ Each class follows the order of its first segment, and its pages come in this or
 With several classes each title starts with the class name. Without a segment plan
 there is one page, the best lap of each team across the segments. A page names the team,
 its time and the gap to the page's P1. On the result page a car knocked out earlier keeps
-the time that placed it and shows no gap when that time beats P1's. A page longer than
+the time that placed it, and its gap counts from the best time of its own stage, so the
+best Q1 knockout shows none, like a car the plan did not place. The result page marks no
+best time as the fastest. A page longer than
 the frame splits as above, and the header shows the page title and `n/m`.
 Pressing the key again goes back to the live ranking and leaves the table on air.
 LIVE TIMING off hides the table and ends the result too, so the next QUALI RESULT press

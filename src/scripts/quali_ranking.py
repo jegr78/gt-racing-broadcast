@@ -169,13 +169,20 @@ def rank(segments, times, advanced=None, classes=None):
 
 def result_page(rows, title=RESULT_TITLE, kind="result", cls=""):
     """A result page {title, kind, class, rows: [{pos, entry, best_ms, gap_ms}]} of
-    `rows` [{entry, best_ms}] in their order. The gap is to the page's first time; a
-    time faster than that one (a knockout's earlier stage) shows none."""
-    p1 = next((r["best_ms"] for r in rows if r["best_ms"] is not None), None)
-    return {"title": title, "kind": kind, "class": cls,
-            "rows": [{"pos": i + 1, "entry": r["entry"], "best_ms": r["best_ms"],
-                      "gap_ms": None if r["best_ms"] is None or p1 is None or r["best_ms"] < p1
-                      else r["best_ms"] - p1} for i, r in enumerate(rows)]}
+    `rows` [{entry, best_ms, stage?}] in their order. The gap is to the first time of
+    the row's own stage, rows without a `stage` sharing one; the first time of a later
+    stage and a row of stage None (the plan did not place it) show none."""
+    first, out = {}, []
+    for i, r in enumerate(rows):
+        ms, stage, gap = r["best_ms"], r.get("stage", 0), None
+        if ms is not None and stage is not None:
+            if stage in first:
+                gap = ms - first[stage] if ms >= first[stage] else None
+            else:
+                gap = None if first else 0
+                first[stage] = ms
+        out.append({"pos": i + 1, "entry": r["entry"], "best_ms": ms, "gap_ms": gap})
+    return {"title": title, "kind": kind, "class": cls, "rows": out}
 
 
 def pages(segments, times, advanced=None):
