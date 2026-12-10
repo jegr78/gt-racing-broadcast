@@ -45,6 +45,39 @@ def t_failing_file_is_named():
     assert "test_bad.py" in message, message
 
 
+def t_each_file_gets_its_own_temp_dir_and_it_is_removed():
+    with tempfile.TemporaryDirectory() as d:
+        log = os.path.join(d, "dirs.txt")
+        probe = _write(d, "test_leak.py",
+                       "import os, tempfile\n"
+                       "left = tempfile.mkdtemp()\n"
+                       "open(os.path.join(left, 'f'), 'w').close()\n"
+                       f"open({log!r}, 'a').write(tempfile.gettempdir() + '\\n')\n")
+        rt.main([probe, probe], timeout=30)
+        with open(log, encoding="utf-8") as fh:
+            used = fh.read().split()
+    assert len(used) == 2 and used[0] != used[1], f"each file needs a temp dir of its own: {used}"
+    assert all(os.path.dirname(u) == tempfile.gettempdir() for u in used), used
+    assert not any(os.path.exists(u) for u in used), \
+        f"a file's temp dir and what the file left in it are removed after it ran: {used}"
+
+
+def t_a_timed_out_file_s_temp_dir_is_removed_too():
+    with tempfile.TemporaryDirectory() as d:
+        log = os.path.join(d, "dir.txt")
+        slow = _write(d, "test_slow.py",
+                      "import tempfile, time\n"
+                      f"open({log!r}, 'w').write(tempfile.mkdtemp())\n"
+                      "time.sleep(60)\n")
+        try:
+            rt.main([slow], timeout=5)
+        except SystemExit as exc:
+            assert "timed out" in str(exc.code), exc.code
+        with open(log, encoding="utf-8") as fh:
+            left = fh.read()
+    assert left and not os.path.exists(os.path.dirname(left)), f"a timeout still cleans up: {left}"
+
+
 if __name__ == "__main__":
     for name, fn in sorted(globals().items()):
         if name.startswith("t_") and callable(fn):
