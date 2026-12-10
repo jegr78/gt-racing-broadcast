@@ -302,6 +302,39 @@ def t_the_oldest_layout_takes_its_plan_along():
     assert kept == list(range(1, qr.MAX_PICKS + 1)), f"the layout that makes room drops its plan too: {kept}"
 
 
+def t_times_keep_the_moment_each_time_was_set():
+    path = _path()
+    _write(path, "good", "Q1", ROWS[:2], now=100.0)
+    _write(path, "good", "Q2", [{"entry": "Grey Team", "best_ms": 91000}], now=200.0)
+    assert qr.times(path, "good") == {"Q1": {"Red Bulls": (90100, 100.0), "Blue Cats": (90500, 100.0)},
+                                      "Q2": {"Grey Team": (91000, 200.0)}}, \
+        f"the ranking's tie data, per segment: {qr.times(path, 'good')}"
+    assert qr.times(path, "other") == {} and qr.times(_path(), "good") == {}, "no layout, no times"
+
+
+def t_an_advance_list_is_stored_with_the_layouts_plan():
+    path = _path()
+    plan = _plan(("Q1", "", ""), ("SP", "", "top 2 of Q1"))
+    _write(path, "good", "Q1", ROWS, plan=plan)
+    assert qr.set_advanced(path, "good", {"SP": ["Blue Cats", "Grey Team"]}) is True
+    got = qr.read(path, "good")
+    assert got["plan"]["advanced"] == {"SP": ["Blue Cats", "Grey Team"]}, got["plan"]
+    assert [r["entry"] for r in got["rows"]][:2] == ["Blue Cats", "Grey Team"], \
+        f"the confirmed list ranks the result: {got['rows']}"
+    assert qr.read(path, "good")["segments"] == {"Q1": {r["entry"]: r["best_ms"] for r in ROWS}}, \
+        "an advance list leaves the times alone"
+    for pick, advanced in (("other", {"SP": ["Blue Cats"]}), ("good", {"Q1": ["Blue Cats"]}),
+                           ("good", {"SP": ["Blue Cats", "Blue Cats"]})):
+        try:
+            qr.set_advanced(path, pick, advanced)
+        except qr.Refused:
+            continue
+        raise AssertionError(f"a layout without a plan, a segment without an advance rule or a repeat is refused: "
+                             f"{pick} {advanced}")
+    assert qr.read(path, "good")["plan"]["advanced"] == {"SP": ["Blue Cats", "Grey Team"]}, "a refusal stores nothing"
+    assert qr.set_advanced(path, "good", {}) is True and qr.read(path, "good")["plan"]["advanced"] == {}
+
+
 def t_clear_removes_the_file_and_tolerates_none():
     path = _path()
     qr.clear(path)

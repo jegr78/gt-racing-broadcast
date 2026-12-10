@@ -59,8 +59,9 @@ page then offers each entry only its own segments:
 - a `Class` limits it to the entries of that class;
 - a group name such as `A` limits it to the entries whose Configuration `Quali Group`
   is `A`;
-- an advance rule such as `top 7 of Q1 A, Q1 B` opens it only to the entries confirmed
-  as advancing from those segments. Until then nobody can sign up for it.
+- an advance rule such as `top 7 of Q1 A, Q1 B` opens it only to the entries Race
+  Control [confirmed](#confirming-who-advances) as advancing from those segments. Until
+  then nobody can sign up for it, and sign-up opens with the confirmation.
 
 An entry without a segment sees a note in place of the segment list. A registration for
 a segment the entry does not drive is refused with `your team does not drive <segment>`.
@@ -633,10 +634,10 @@ segment is one stage after the deepest segment it names.
   ahead of every team out earlier, by its time in the stage where it went out. With Q1
   for 14 teams and a Super Pole for the top 7, the Super Pole orders places 1 to 7 and
   Q1 fixes 8 to 14. Q1, Q2 and Q3 knockouts work the same way.
-- Who reached a stage: the teams Race Control confirmed, else the top N times of the
-  named segments combined. A lap of a team that did not reach a segment does not count;
-  a team with times only there, such as one Race Control withdrew after it drove,
-  follows the planned teams by its best time.
+- Who reached a stage: the teams Race Control [confirmed](#confirming-who-advances),
+  else the top N times of the named segments combined. A lap of a team that did not reach
+  a segment does not count; a team with times only there, such as one Race Control
+  withdrew after it drove, follows the planned teams by its best time.
 - A team that reached a segment and set no time there ranks last of that segment's
   teams. Several such teams keep their order from the stage before.
 - Equal times: the time set first wins. This is the tool's default for leagues. The
@@ -655,6 +656,31 @@ segment is one stage after the deepest segment it names.
   desks showed, even when the Sheet changes later. The grid's qualifying time is the
   time that placed each car, none for a finalist without a time. A result saved before
   the plan existed ranks by best lap as before.
+
+### Confirming who advances
+
+Between two segments of a plan, the **Qualifying** area of both desks shows a box for
+each advance segment that follows the segment on air, such as **SP entrants** while Q1
+runs or after it ended. It shows nothing in the race, without a segment plan and once
+that segment is on air.
+
+- The box lists the proposal: the top N times of the named segments combined, ranked
+  like the [knockouts](#qualifying-knockouts), each team pre-checked. Without a saved
+  time the list is empty and Race Control adds the teams by hand.
+- Race Control unchecks a team or adds one of the segment's class with **Add a team**,
+  for example after a penalty. A list that differs from the proposal shows **differs
+  from proposal**.
+- **Confirm SP entrants** stores the list. Only then can the confirmed teams sign up for
+  the segment, and the Director Panel shows the segment as confirmed. The box then reads
+  **Confirmed by** and the person, with **Change** and an armed **Undo** that withdraws
+  the confirmation and closes sign-up again.
+- Every confirmation and withdrawal is audited with the person's identity.
+- The list is stored with the layout's qualifying result, so it survives a relay restart
+  and ranks the result. Without a picked layout the relay keeps it in memory only and
+  the box says so; once the layout is picked, the list moves to that layout's result
+  if it has none of its own. A new qualifying event clears it.
+
+The confirmation never moves the stream: the Director puts the segment on air with NEXT.
 
 ### Classes
 

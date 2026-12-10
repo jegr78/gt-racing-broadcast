@@ -3915,6 +3915,152 @@ def t_equal_times_written_after_a_late_layout_pick_keep_the_moment_each_was_set(
     assert got == ["Bravo", "Alpha"], f"Bravo set the equal time first, before the layout was picked: {got}"
 
 
+TEAMS = [f"T{i:02}" for i in range(1, 15)]
+
+
+def _advance_service(rows, ctx=None, pick_id="6e378b", roster=None):
+    """A qualifying Service over the plan `rows` of (label, class, entrants), with the Q1 segment on air."""
+    plan = quali_plan.build([("u", "n", label, i + 2) for i, (label, _c, _e) in enumerate(rows)],
+                            {i + 2: {"class": c, "entrants": e} for i, (_l, c, e) in enumerate(rows)})
+    ctx = dict({"roster": roster or {t: {"carClass": ""} for t in TEAMS}, "mode": "qualifying",
+                "segment": rows[0][0], "stint": rows[0][0], "connections": [], "quali_segments": plan}, **(ctx or {}))
+    svc, result = _quali_service(ctx, pick_id=pick_id)
+    return svc, result, ctx
+
+
+def _times(result, segment, times, plan_ctx, now=100.0):
+    _write(result, "6e378b", segment, [{"entry": e, "best_ms": ms} for e, ms in times], now=now,
+           plan=plan_ctx["quali_segments"])
+
+
+def _advance(svc):
+    return svc.standings()["quali_advance"]
+
+
+def t_race_control_sees_the_top_seven_of_fourteen_as_the_proposal():
+    svc, result, ctx = _advance_service([("Q1", "", ""), ("SP", "", "top 7 of Q1")])
+    _times(result, "Q1", [(t, 90000 + i * 100) for i, t in enumerate(reversed(TEAMS))], ctx)
+    got = _advance(svc)
+    assert got == [{"segment": "SP", "top": 7, "of": ["Q1"], "class": "", "proposal": list(reversed(TEAMS))[:7],
+                    "confirmed": None, "differs": False, "by": None, "entries": TEAMS}], got
+
+
+def t_a_class_super_pole_after_a_shared_q1_proposes_only_its_class():
+    roster = {t: {"carClass": c} for t, c in zip(TEAMS[:4], ("GT3", "GT3", "HY", "HY"), strict=True)}
+    rows = [("Q1", "", ""), ("SP GT3", "GT3", "top 2 of Q1"), ("SP HY", "HY", "top 2 of Q1")]
+    svc, result, ctx = _advance_service(rows, roster=roster)
+    _times(result, "Q1", [("T03", 85000), ("T04", 85100), ("T01", 95000), ("T02", 95100)], ctx)
+    got = {a["segment"]: a["proposal"] for a in _advance(svc)}
+    assert got == {"SP GT3": ["T01", "T02"], "SP HY": ["T03", "T04"]}, \
+        f"each class's Super Pole proposes its own class's top 2 from the shared Q1: {got}"
+
+
+def t_two_groups_combine_and_a_tie_goes_to_the_time_set_first():
+    rows = [("Q1 A", "", ""), ("Q1 B", "", ""), ("SP", "", "top 3 of Q1 A, Q1 B")]
+    svc, result, ctx = _advance_service(rows, ctx={"segment": "Q1 B", "stint": "Q1 B"})
+    _times(result, "Q1 A", [("T01", 90000), ("T02", 90300), ("T03", 90500)], ctx, now=100.0)
+    _times(result, "Q1 B", [("T04", 90100), ("T05", 90300), ("T06", 90600)], ctx, now=50.0)
+    assert _advance(svc)[0]["proposal"] == ["T01", "T04", "T05"], \
+        f"both groups combined, T05's 1:30.300 was set before T02's: {_advance(svc)}"
+
+
+def t_race_control_overrides_the_proposal_and_each_change_is_audited():
+    svc, result, ctx = _advance_service([("Q1", "", ""), ("SP", "", "top 3 of Q1")])
+    _times(result, "Q1", [("T01", 90000), ("T02", 90100), ("T03", 90200), ("T04", 90300)], ctx)
+    assert svc.quali_advanced("SP") is None, "nobody signs up before the confirmation"
+    st = svc.quali_advance("race_control:anna", " sp ", ["T01", "T04", "T02"])
+    got = st["quali_advance"][0]
+    assert (got["confirmed"], got["differs"], got["by"]) == (["T01", "T04", "T02"], True, "race_control:anna"), got
+    assert got["proposal"] == ["T01", "T02", "T03"], "the proposal stays beside the confirmed list"
+    assert svc.quali_advanced("sp") == ["T01", "T04", "T02"], "the sign-up hook matches the label loosely"
+    last = _audit(svc._path)[-1]
+    assert (last["who"], last["action"], last["segment"], last["entries"], last["differs"]) == \
+        ("race_control:anna", "quali_advance", "SP", ["T01", "T04", "T02"], True), last
+    assert qr.read(result)["plan"]["advanced"] == {"SP": ["T01", "T04", "T02"]}, "the list is stored with the plan"
+    svc.quali_advance("director:bob", "SP", ["T01", "T02", "T03"])
+    assert _advance(svc)[0]["differs"] is False, "the proposal confirmed as it is"
+    st = svc.quali_advance("director:bob", "SP", None, clear=True)
+    assert st["quali_advance"][0]["confirmed"] is None and svc.quali_advanced("SP") is None, st["quali_advance"]
+    last = _audit(svc._path)[-1]
+    assert (last["who"], last["action"], last["segment"]) == ("director:bob", "quali_advance_clear", "SP"), last
+    assert qr.read(result)["plan"]["advanced"] == {}, "the withdrawal is stored too"
+
+
+def t_an_advance_list_confirmed_before_the_layout_pick_survives_the_pick():
+    svc, result, ctx = _advance_service([("Q1", "", ""), ("SP", "", "top 2 of Q1")], pick_id=None)
+    svc.quali_advance("race_control:anna", "SP", ["T03", "T01"])
+    assert svc.quali_advanced("SP") == ["T03", "T01"], "without a layout the list is held in memory"
+    svc._pick = lambda: {"id": "6e378b"}
+    ctx["connections"] = [{"entry": "T01", "segment": "Q1", "name": "Max", "latest": {"best_ms": 90500}}]
+    svc.tick()
+    assert svc.quali_advanced("SP") == ["T03", "T01"], "sign-up to SP stays open after the layout pick"
+    assert qr.read(result)["plan"]["advanced"] == {"SP": ["T03", "T01"]}, \
+        f"the first result write on the picked layout stores the list: {qr.read(result)}"
+    assert _advance(svc)[0]["by"] == "race_control:anna", "the confirmation keeps its author"
+
+
+def t_an_advance_list_outside_the_plan_or_the_roster_is_refused():
+    roster = dict({t: {"carClass": "GT3"} for t in TEAMS[:4]}, T05={"carClass": "GT4"})
+    svc, result, ctx = _advance_service([("Q1", "GT3", ""), ("SP", "GT3", "top 2 of Q1")], roster=roster)
+    for segment, entries, why in (("Q9", ["T01"], "unknown segment"), ("Q1", ["T01"], "no advance rule"),
+                                  ("SP", ["T01", "T99"], "T99"), ("SP", ["T01", "T05"], "class"),
+                                  ("SP", ["T01", "T01"], "twice"), ("SP", "T01", "list"),
+                                  ("SP", ["x"] * (dr.MAX_QUALI + 1), "list"), (None, ["T01"], "segment")):
+        err = _refusal(lambda segment=segment, entries=entries: svc.quali_advance("rc:Anna", segment, entries))
+        assert err and why in err, (segment, entries, err)
+    assert not os.path.exists(dr.audit_path_for(svc._path)), "a refused list logs nothing"
+    ctx["mode"] = "race"
+    assert _refusal(lambda: svc.quali_advance("rc:Anna", "SP", ["T01"])), "race mode takes no advance list"
+    assert svc.standings()["quali_advance"] == [], "race mode shows no advance box"
+
+
+def t_a_confirmed_list_survives_a_relay_restart_and_later_rankings():
+    svc, result, ctx = _advance_service([("Q1", "", ""), ("SP", "", "top 2 of Q1")])
+    ctx["connections"] = [{"entry": "T01", "segment": "Q1", "name": "Max", "latest": {"best_ms": 90500}},
+                          {"entry": "T02", "segment": "Q1", "name": "Ann", "latest": {"best_ms": 90700}}]
+    svc.tick()
+    svc.quali_advance("rc:Anna", "SP", ["T02", "T03"])
+    again = dr.Service(svc._path, pick=lambda: {"id": "6e378b"}, trace_for=lambda _i: TRACE,
+                       multi_lobby=lambda: False, clock=lambda: 0.0, context=lambda: ctx)
+    assert again.quali_advanced("SP") == ["T02", "T03"], "the restarted relay reads the list from the result"
+    ctx["connections"][0]["latest"]["best_ms"] = 90100
+    again.tick()
+    assert qr.read(result)["plan"]["advanced"] == {"SP": ["T02", "T03"]}, \
+        f"a later ranking keeps the confirmed list: {qr.read(result)['plan']}"
+    assert _advance(again)[0]["confirmed"] == ["T02", "T03"] and _advance(again)[0]["by"] is None
+
+
+def t_without_a_layout_the_list_stays_in_memory():
+    svc, result, ctx = _advance_service([("Q1", "", ""), ("SP", "", "top 1 of Q1")], pick_id=None)
+    svc.quali_advance("rc:Anna", "SP", ["T03"])
+    assert svc.quali_advanced("SP") == ["T03"] and not os.path.exists(result)
+    st = svc.standings()
+    assert st["quali_advance"][0]["confirmed"] == ["T03"], st["quali_advance"]
+
+
+def t_the_advance_box_shows_only_between_the_segments_it_follows():
+    rows = [("Q1", "", ""), ("Q2", "", "top 4 of Q1"), ("Q3", "", "top 2 of Q2")]
+    svc, result, ctx = _advance_service(rows)
+    assert [a["segment"] for a in _advance(svc)] == ["Q2"], "Q1 on air: Q2 follows it, Q3 waits for Q2"
+    ctx["segment"] = "Q2"
+    assert [a["segment"] for a in _advance(svc)] == ["Q3"], "Q2 on air: its own list is done"
+    ctx["segment"] = "Q3"
+    assert _advance(svc) == [], "the last segment on air"
+    ctx["segment"] = None
+    assert _advance(svc) == [], "no segment on air"
+    ctx["quali_segments"] = quali_plan.build([("u", "n", "Q1", 2), ("u", "n", "Q2", 3)], {})
+    ctx["segment"] = "Q1"
+    assert _advance(svc) == [], "a Qualifying tab without a plan has no advance box"
+
+
+def t_a_new_qualifying_event_drops_the_confirmed_lists():
+    svc, result, ctx = _advance_service([("Q1", "", ""), ("SP", "", "top 1 of Q1")])
+    _times(result, "Q1", [("T01", 90000)], ctx)
+    svc.quali_advance("rc:Anna", "SP", ["T01"])
+    svc.new_event(qualifying=True)
+    assert svc.quali_advanced("SP") is None and _advance(svc)[0]["confirmed"] is None
+
+
 def t_a_race_tick_writes_no_qualifying_result():
     svc, path = _quali_service({"roster": ROSTER, "stint": 1, "mode": "race"})
     svc.tick()

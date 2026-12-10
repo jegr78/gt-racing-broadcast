@@ -399,7 +399,8 @@ def t_driver_telemetry_controls_for_directors_and_race_control():
 
 def t_race_control_reaches_the_restart_routes_and_nothing_else_new():
     for x in ("red-flag-answer", "restart-point", "restart-order", "restart-stint", "red-flag-end",
-              "go-time", "go-start", "go-given", "dc", "early-exit-dismiss", "restart-tyres", "tyre-set"):
+              "go-time", "go-start", "go-given", "dc", "early-exit-dismiss", "restart-tyres", "tyre-set",
+              "quali-advance"):
         path = ["drivers", "race", x]
         assert cp.decide({"race_control"}, ["race-control"] + path, "POST") == cp.ALLOW, x
         assert cp.decide({"director"}, path, "POST") == cp.ALLOW, x
@@ -409,7 +410,7 @@ def t_race_control_reaches_the_restart_routes_and_nothing_else_new():
     assert cp._DRIVER_DESK_POST == _DESK_POST_BEFORE | {
         ("race", x) for x in ("red-flag-answer", "restart-point", "restart-order", "restart-stint",
                               "red-flag-end", "go-time", "go-start", "go-given", "dc",
-                              "early-exit-dismiss", "restart-tyres", "tyre-set")}, \
+                              "early-exit-dismiss", "restart-tyres", "tyre-set", "quali-advance")}, \
         "no other new desk route"
     for path in (["drivers", "race", "reset"], ["drivers", "race", "new-event"], ["drivers", "data"]):
         assert cp.decide({"producer", "race_control"}, ["race-control"] + path, "POST") == cp.NOT_FOUND, path
@@ -472,6 +473,55 @@ def t_the_desk_warns_that_the_qualifying_result_waits_for_a_layout():
         return
     assert "not saved" in got[0] and "layout" in got[0], got[0]
     assert "not saved" not in got[1] and "Qualifying" in got[1], got[1]
+
+
+ADVANCE = {"segment": "SP", "top": 3, "of": ["Q1"], "class": "", "proposal": ["A", "B", "C"],
+           "confirmed": None, "differs": False, "by": None, "entries": ["A", "B", "C", "D", "E"]}
+
+
+def t_the_advance_box_drafts_the_proposal_and_flags_an_override():
+    got = _desk_fn("advanceDiffers,advanceDraft,advanceView", """(() => {
+      const item = @I, d = advanceDraft(item, null), fresh = advanceView(item, d);
+      d.off.push("B"); d.list.push("D"); d.dirty = true;
+      const edited = advanceView(item, d);
+      const moved = advanceDraft(Object.assign({}, item, {proposal: ["A", "C", "B"]}), d);
+      const untouched = advanceDraft(Object.assign({}, item, {proposal: ["A", "C", "B"]}), advanceDraft(item, null));
+      const done = Object.assign({}, item, {confirmed: ["A", "D", "C"], differs: true, by: "race_control:dave"});
+      const after = advanceView(done, advanceDraft(done, d.dirty ? null : d));
+      return [fresh, edited, moved === d, untouched.list, after, advanceDiffers(["A", "C", "B"], item.proposal)];
+    })()""".replace("@I", json.dumps(ADVANCE)))
+    if got is None:
+        return
+    fresh, edited, kept, untouched, after, order = got
+    assert fresh == {"rows": [{"entry": e, "on": True} for e in "ABC"], "add": ["D", "E"],
+                     "picked": ["A", "B", "C"], "differs": False, "editing": True}, \
+        f"the proposal comes pre-checked and the rest of the class can be added: {fresh}"
+    assert edited["picked"] == ["A", "C", "D"] and edited["differs"] is True and edited["add"] == ["E"], \
+        f"a team unchecked and one added differ from the proposal: {edited}"
+    assert kept is True and untouched == ["A", "C", "B"], "an edited draft stays, an untouched one follows the proposal"
+    assert after["editing"] is False and after["picked"] == ["A", "D", "C"] and after["differs"] is True, after
+    assert order is True, "the same teams in another order differ too"
+    src = _src("console", "driver-desk.js")
+    box = src.split("function advanceBox(item) {", 1)[1].split("\n    function renderAdvance", 1)[0]
+    assert '"/drivers/race/quali-advance", {segment: seg, entries: v.picked}' in box, "CONFIRM posts the checked list"
+    assert '{segment: seg, clear: true}' in box and '"adv-undo-" + seg' in box, "Undo withdraws it, armed"
+    assert "innerHTML" not in box and '"Confirmed by " + item.by' in box, "names go in as text, with who confirmed"
+    render = src.split("function renderAdvance(r) {", 1)[1].split("\n    }\n", 1)[0]
+    assert "advBox.hidden = !advLast.length;" in render, "the box shows only while the relay sends an advance segment"
+    assert "qualifying: [advBox," in src, "the box heads the Qualifying area"
+
+
+def t_a_changed_confirmation_keeps_its_draft_when_the_proposal_moves():
+    got = _desk_fn("advanceDiffers,advanceDraft,advanceView", """(() => {
+      const done = Object.assign({}, @I, {confirmed: ["A", "D", "C"], by: "race_control:dave"});
+      const d = advanceDraft(done, null);
+      d.editing = true;
+      const moved = advanceDraft(Object.assign({}, done, {proposal: ["A", "C", "B"]}), d);
+      return [moved === d, advanceView(done, moved).editing];
+    })()""".replace("@I", json.dumps(ADVANCE)))
+    if got is None:
+        return
+    assert got == [True, True], f"Change keeps the box editing while the proposal moves: {got}"
 
 
 def t_the_go_window_counts_down_colours_the_last_seconds_and_flashes_go():

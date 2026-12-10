@@ -529,6 +529,72 @@ def t_the_qualifying_editor_data_carries_class_entrants_and_the_plan_error():
         srv.shutdown()
 
 
+def _advance_serve():
+    """A qualifying relay with GROUPS on air at Q1 A and a Service that reads the plan."""
+    qs = g.m.ScheduleSource("", os.path.join(tempfile.mkdtemp(), "q.txt"), None)
+    qs.rows = [("", "", label, line) for line, label in enumerate(["Q1 A", "Q1 B", "SP"], 2)]
+    qs._segment_plan = GROUPS
+    ctx = {"roster": _PlanHud().roster_details(), "mode": "qualifying", "segment": "Q1 B", "stint": "Q1 B",
+           "connections": [], "quali_segments": g.m.quali_segments(qs)}
+    held = {}
+
+    def advanced(label):   # the Service exists only once _serve built it
+        return held["svc"].quali_advanced(label)
+    srv, port, path, hub = _serve(solo=False, hud_source=_PlanHud(), context=lambda: ctx,
+                                  driver_mode_segments=lambda: g.m.segment_labels(srv.relay.source),
+                                  quali_advanced=advanced)
+    held["svc"] = srv.race_svc
+    srv.relay.qual_source = qs
+    srv.relay.mode = "qualifying"
+
+    def post(route, tok, **body):
+        st, text, _h = _req(port, f"{route}?t={g._tok(tok)}", json.dumps(body).encode(),
+                            {"Content-Type": "application/json"})
+        return st, json.loads(text)
+    return srv, port, path, post
+
+
+def t_the_confirmed_advance_opens_the_next_segments_sign_up():
+    srv, port, path, post = _advance_serve()
+    rc, desk = "/console/race-control/drivers/race/quali-advance", "/console/drivers/race/quali-advance"
+    try:
+        invite = driver_invite.create(path)["id"]
+        segs = lambda: json.loads(_req(port, f"/console/drive/data?i={invite}")[1])["entry_segments"]
+        assert "SP" not in segs()["Team A #1"], segs()
+        assert _register(port, invite, entry="Team A #1", name="Max", segment="SP")[0] == 400, \
+            "no sign-up before Race Control confirms"
+        st, body = post(rc, "dave", segment="SP", entries=["Team A #1", "Team C #3"])
+        assert st == 200 and body["race"]["quali_advance"][0]["confirmed"] == ["Team A #1", "Team C #3"], body
+        audit = _audit_of(srv)
+        assert (audit[-1]["action"], audit[-1]["who"], audit[-1]["entries"]) == \
+            ("quali_advance", "race_control:dave", ["Team A #1", "Team C #3"]), audit[-1]
+        assert segs() == {"Team A #1": ["Q1 A", "SP"], "Team B #2": ["Q1 B"], "Team C #3": ["Q1 A", "SP"]}, segs()
+        code, text, _h = _register(port, invite, entry="Team A #1", name="Max", segment="SP")
+        assert code == 200, f"a confirmed team signs up for the Super Pole: {code} {text}"
+        assert _register(port, invite, entry="Team B #2", name="Ann", segment="SP")[0] == 400, \
+            "a team left out stays out"
+        rows = json.loads(_req(port, "/qualifying/data")[1])["rows"]
+        assert [r.get("advance") for r in rows] == [None, None, {"confirmed": True, "count": 2}], rows
+        for bad in ({"segment": "Q9", "entries": ["Team A #1"]}, {"segment": "Q1 A", "entries": ["Team A #1"]},
+                    {"segment": "SP", "entries": ["Team Z #9"]}, {"segment": "SP", "entries": ["Team A #1"] * 2}):
+            assert post(rc, "dave", **bad)[0] == 400, bad
+        assert _audit_of(srv) == audit, "a refused list is not audited"
+        st, body = post(desk, "bob", segment="SP", clear=True)
+        assert st == 200 and body["race"]["quali_advance"][0]["confirmed"] is None, body
+        assert _audit_of(srv)[-1]["who"] == "director:bob" and "SP" not in segs()["Team A #1"]
+        rows = json.loads(_req(port, "/qualifying/data")[1])["rows"]
+        assert rows[2]["advance"] == {"confirmed": False, "count": 0}, rows[2]
+    finally:
+        srv.shutdown()
+
+
+def t_the_relay_gates_sign_up_by_the_race_services_advance_lists():
+    with open(os.path.join(ROOT, "src", "relay", "racecast-feeds.py"), encoding="utf-8") as fh:
+        main = fh.read().split("\ndef main():", 1)[1]
+    assert "quali_advanced=race_svc.quali_advanced" in main, \
+        "the relay's handler reads Race Control's confirmed lists, else an advance segment never opens"
+
+
 def t_the_invite_lists_each_label_of_the_mode_source_once_in_sheet_order():
     class Source:
         def get_rows(self):

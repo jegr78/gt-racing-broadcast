@@ -813,7 +813,8 @@ class RaceControlRole(LiveColumn, Surface):
     `retire` (entry), `undo_retire` (entry), `rejoin` (entry), `set_name` (entry, name, driver),
     `display` (compound, fuel: the dashboard's Show compound and Show fuel),
     `estimate` (entry, ref, seconds, ahead), `correction` (entry, metres, pits, reason),
-    `set_time` and `add_lap` (entry, time; qualifying), `note` (text, target), `confirm_dc`
+    `set_time` and `add_lap` (entry, time; qualifying), `confirm_advance` (segment, add,
+    remove: the Qualifying area's entrants box), `note` (text, target), `confirm_dc`
     (entry), `hand_dc` (entry, seconds ago: 0 or an event list offset), `withdraw_dc` (entry),
     `early_change` (entry, anchor: exit, stop or now) and `early_keep` (entry) for an early
     box exit, `class_laps` (class, stint, laps), `view` (area), `fit`. An
@@ -1338,6 +1339,35 @@ class RaceControlRole(LiveColumn, Surface):
         self.choose(self.sel("select", label=DESK["quali_entry"]), "Qualifying entry", value=args.get("entry"))
         self.fill(self.sel("input", label=DESK["quali_time"]), args.get("time", ""), "Qualifying time")
         return self._press(DESK["add_lap"], "/drivers/race/quali-lap", "Qualifying lap added")
+
+    def act_confirm_advance(self, args):
+        """Confirm who drives the advance segment `segment` in the Qualifying area's
+        entrants box: uncheck each team of `remove`, add each of `add`, then confirm.
+        Returns the list the relay stored and whether it differs from the proposal."""
+        segment = str(args.get("segment") or "")
+        if not segment:
+            raise StepError("confirm_advance needs args.segment")
+        self.area("qualifying")
+        for entry in args.get("remove") or ():
+            box = self.sel("input", label=DESK["advance_entry"].format(entry=entry, segment=segment))
+            with self.timed("check", f"{entry} in {segment}"):
+                self.point(self.control(box, f"{entry} in {segment}")).set_checked(False, timeout=CONTROL_MS)
+        for entry in args.get("add") or ():
+            label = DESK["advance_add"].format(segment=segment)
+            self.choose(self.sel("select", label=label), label, value=entry)
+            add = DESK["advance_add_button"].format(segment=segment)
+            self.click(self.sel("button", label=add), add)
+        label = DESK["advance_confirm"].format(segment=segment)
+        before = self._line()
+        resp = self.answered(lambda: self.click(self.sel("button", label=label), label),
+                             self.base + "/drivers/race/quali-advance", label)
+        self._status(label, f"{segment} entrants confirmed", before)
+        try:
+            race = (resp.json() or {}).get("race") or {}
+        except Exception:
+            race = {}
+        item = next((a for a in race.get("quali_advance") or () if a.get("segment") == segment), {})
+        return {"segment": segment, "entries": item.get("confirmed"), "differs": item.get("differs")}
 
     def facts(self):
         text, error = self._line()

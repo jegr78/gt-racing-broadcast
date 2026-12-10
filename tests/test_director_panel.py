@@ -1548,8 +1548,80 @@ qualPoll().then(() => {
         f"each Qualifying-tab row shows its number, Class, Entrants and plan error: {got}"
 
 
-def _qual_dom_js():
-    """qualRow, qualName, qualSave and qualPoll over a minimal DOM and one /qualifying/data answer."""
+def t_the_qualifying_editor_badges_an_advance_row_confirmed_or_awaiting_rc():
+    out = _run_js(_qual_dom_js(advance=True) + """
+qualPoll().then(() => {
+  const rows = [...document.querySelectorAll("#qualBody tr")];
+  console.log(JSON.stringify(rows.map(tr => { const b = tr.querySelector(".advbadge");
+    return [b.textContent, b.hidden, b.className]; })));
+});
+""")
+    if out is None:
+        return
+    got = json.loads(out)
+    assert got[0][:2] == ["", True], f"a segment without an advance rule has no badge: {got[0]}"
+    assert got[1][:2] == ["AWAITING RC", False] and "wait" in got[1][2], got[1]
+    assert got[2][:2] == ["CONFIRMED 7", False] and "ok" in got[2][2], got[2]
+    assert 'class="advbadge"' in _func_src(_html(), "qualRow"), "the badge sits beside the live badge"
+
+
+def t_next_asks_before_an_advance_segment_race_control_has_not_confirmed():
+    h = _html()
+    gate = "async " + _func_src(h, "qualNextOk")
+    out = _run_js("""
+let relayMode = "qualifying", liveFeed = "A", asked = [], answer = false, served = null, fetched = 0;
+const confirm = q => { asked.push(q); return answer; };
+const fetch = async () => { fetched++; if (!served) throw new Error("offline"); return {json: async () => served}; };
+const sp = (confirmed) => ({stint: "SP", live: "B", advance: {confirmed, count: confirmed ? 7 : 0}});
+let qualRows = [{stint: "Q1", live: "A"}, sp(false)];
+""" + gate + """
+}
+(async () => {
+  const out = [await qualNextOk()];
+  answer = true; out.push(await qualNextOk());
+  served = {rows: [{stint: "Q1", live: "A"}, sp(true)]}; answer = false; out.push(await qualNextOk());
+  served = {rows: [{stint: "Q1", live: "A"}, sp(false)]}; relayMode = "race"; out.push(await qualNextOk());
+  console.log(JSON.stringify([out, asked, fetched]));
+})();
+""")
+    if out is None:
+        return
+    got, asked, fetched = json.loads(out)
+    assert got == [False, True, True, True], f"only an unconfirmed advance row on the off-air feed asks: {got}"
+    assert asked == ["Race Control has not confirmed the SP entrants yet. Go on air anyway?"] * 2, asked
+    assert fetched == 3, f"each qualifying NEXT reads the rows fresh, race mode reads nothing: {fetched}"
+    click = h.split('$("#nextBtn").addEventListener("click", async () => {', 1)[1].split("});", 1)[0]
+    assert click.index("b.disabled = true") < click.index("if (!await qualNextOk()){ b.disabled = false; return; }") \
+        < click.index("relayCall("), "the question comes before the handover, a No sends nothing"
+    assert '$("#nextBtn").hidden = qual && end;' in h, "NEXT shows in qualifying while a next row exists"
+
+
+def t_the_on_air_label_names_the_qualifying_segment():
+    out = _run_js("""
+let schedRows = [{name: "Opening"}, {name: "Middle"}];
+let qualRows = [{stint: "Q1", live: "A"}, {stint: "Super Pole", live: null}];
+""" + _func_src(_html(), "stintName") + "\n" + _func_src(_html(), "onAirLabel") + """
+}
+const a0 = {index: 0, stint: 1};
+console.log(JSON.stringify([onAirLabel(true, a0, "A", 1), onAirLabel(true, a0, "A", 2),
+                            onAirLabel(true, {index: 5, stint: 6}, "B", 6), onAirLabel(false, a0, "A", 2),
+                            onAirLabel(false, {index: 1, stint: 2}, "B")]));
+""")
+    if out is None:
+        return
+    got = json.loads(out)
+    assert got[:2] == ["Qualifying · Q1 · Feed A", "Qualifying · Super Pole · Feed A"], \
+        f"a segment that continues on the same feed still changes the label: {got}"
+    assert got[2] == "Qualifying · Feed B", f"no row, no segment name and no race stint name: {got}"
+    assert got[3] == "Stint 2 · Feed A · Middle", f"a race continuation names the stint on air: {got}"
+    assert got[4] == "Stint 2 · Feed B · Middle", f"without live_stint the feed's row counts: {got}"
+    assert '$("#liveOnAir b").textContent = onAirLabel(qual, lf, live, d.live && d.live.stint);' in _html(), \
+        "the row on air is /status live.stint (tests/test_pov.py pins it on a continuation)"
+
+
+def _qual_dom_js(advance=False):
+    """qualRow, qualName, qualSave and qualPoll over a minimal DOM and one /qualifying/data answer;
+    with `advance` three rows, the last two of them advance segments."""
     h = _html()
     funcs = "".join(("async " if n in ("qualSave", "qualPoll") else "") + _func_src(h, n) + "\n}\n"
                     for n in ("qualRow", "qualName", "qualSave", "qualPoll"))
@@ -1590,10 +1662,16 @@ let qualAvailable = false;
 const schedOptions = {streamer: [], stint: []}, SAVE_GUARD_MS = 2500;
 const fillSchedSelect = () => {}, applySync = () => {}, log = () => {}, toast = () => {}, syncNow = () => {};
 const rowBusy = tr => !!tr.dataset.dirty;
-const fetch = async () => ({json: async () => ({available: true, rows: [
+const fetch = async () => ({json: async () => ({available: true, rows: """ + (
+        """[{sheetRow: 2, url: "u1", name: "", stint: "Q1", class: "", entrants: "", error: null},
+  {sheetRow: 3, url: "u2", name: "", stint: "Q2", class: "", entrants: "top 9 of Q1", error: null,
+   advance: {confirmed: false, count: 0}},
+  {sheetRow: 4, url: "u3", name: "", stint: "SP", class: "", entrants: "top 7 of Q2", error: null,
+   advance: {confirmed: true, count: 7}}]""" if advance else """[
   {sheetRow: 2, url: "u1", name: "", stint: "Q1", class: "GT3", entrants: "A", error: null},
   {sheetRow: 4, url: "u2", name: "", stint: "SP", class: "", entrants: "top 7 of Q9",
-   error: "an advance rule names only earlier segments: Q9"}], sync_rows: {}})});
+   error: "an advance rule names only earlier segments: Q9"}]""") + """, sync_rows: {}})});
+let qualRows = [];
 """ + funcs
 
 

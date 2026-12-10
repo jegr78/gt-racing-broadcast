@@ -15881,8 +15881,14 @@ def make_handler(relay, panel_path=None, hud_source=None, hud_path=None, assets_
                     live = {f.idx: k for k, f in relay.feeds.items()} if relay.mode == "qualifying" else {}
                     cells = qs.segment_plan() if hasattr(qs, "segment_plan") else {}
                     segments = quali_segments(qs)
-                    errors = ({s["line"]: s["error"] for s in segments}
-                              if quali_plan.has_plan(segments) else {})
+                    planned = quali_plan.has_plan(segments)
+                    errors = {s["line"]: s["error"] for s in segments} if planned else {}
+                    advance = {}
+                    for s in segments if planned and quali_advanced else ():
+                        if not s["error"] and "top" in (s["entrants"] or {}):
+                            confirmed = quali_advanced(s["label"])
+                            advance[s["line"]] = {"confirmed": confirmed is not None,
+                                                  "count": len(confirmed or ())}
                     return self._send({"available": True, "mode": relay.mode,
                                        "rows": [{"row": i + 1, "sheetRow": line,
                                                  "url": u, "name": n, "stint": st,
@@ -15890,6 +15896,7 @@ def make_handler(relay, panel_path=None, hud_source=None, hud_path=None, assets_
                                                  "class": (cells.get(line) or {}).get("class", ""),
                                                  "entrants": (cells.get(line) or {}).get("entrants", ""),
                                                  "error": errors.get(line),
+                                                 **({"advance": advance[line]} if line in advance else {}),
                                                  **sync_fields(qs, line)}
                                                 for i, (u, n, st, line) in enumerate(qrows)],
                                        "sync_rows": sync_rows(qs),
@@ -16720,6 +16727,8 @@ def make_handler(relay, panel_path=None, hud_source=None, hud_path=None, assets_
                         "dc": lambda: svc.hand_dc(who, b.get("entry"), b.get("seconds", 0)),
                         "driver-name": lambda: svc.set_driver_name(who, b.get("entry"), b.get("name"),
                                                                    b.get("driver", "")),
+                        "quali-advance": lambda: svc.quali_advance(who, b.get("segment"), b.get("entries"),
+                                                                   b.get("clear") is True),
                     }
                     if action == "unlock-start":
                         if str(who).startswith("race_control:"):
@@ -18634,7 +18643,8 @@ def main():
         driver_hub=driver_hub, driver_invite_path=driver_invite.path_in(runtime),
         drive_page_path=drive_page_path, sender_script_path=sender_script_path,
         driver_desk_path=driver_desk_path, race_snapshot_page_path=race_snapshot_page_path,
-        driver_segments=driver_segments, driver_mode_segments=driver_mode_segments, driver_race_svc=race_svc, league_exporter=league_exporter, league_live=league_live,
+        driver_segments=driver_segments, driver_mode_segments=driver_mode_segments,
+        quali_advanced=race_svc.quali_advanced, driver_race_svc=race_svc, league_exporter=league_exporter, league_live=league_live,
         timing_link_path=timing_link.path_in(runtime), timing_page_path=timing_page_path,
         timing_publisher=lambda **fns: timing_pubs.append(
             _start_timing_publisher(timing_go, stop_evt, **fns)) or timing_pubs[-1],

@@ -43,6 +43,7 @@ import atomic_replace
 import driver_invite
 import go_countdown
 import quali_plan
+import quali_ranking
 import qualifying_result
 import race_distance
 import race_recording
@@ -670,6 +671,42 @@ def _entry_name(entry):
     return entry.strip()
 
 
+def _advance_entries(entries, seg, roster):
+    """The confirmed list of advance segment `seg`, checked against the roster and its class."""
+    if not isinstance(entries, list) or len(entries) > MAX_QUALI:
+        raise ValueError(f"entries is a list of at most {MAX_QUALI} entries")
+    names = [_entry_name(e) for e in entries]
+    if len(set(names)) != len(names):
+        raise ValueError("an entry is listed twice")
+    unknown = [e for e in names if e not in roster]
+    if unknown:
+        raise ValueError("not in the roster: " + ", ".join(unknown))
+    allowed = set(quali_plan.entrants(dict(seg, entrants=None), roster))
+    other = [e for e in names if e not in allowed]
+    if other:
+        raise ValueError(f"not in class {seg.get('class')}: " + ", ".join(other))
+    return names
+
+
+def _roster_classes(roster):
+    """{entry: class} of the roster entries that name a car class."""
+    return {e: info.get("carClass") for e, info in (roster or {}).items()
+            if isinstance(info, dict) and isinstance(info.get("carClass"), str) and info.get("carClass")}
+
+
+def _plan_lists(segments, lists):
+    """The advance `lists` whose label is an advance segment of `segments`, keyed by its label."""
+    out = {}
+    for seg in segments or ():
+        if seg.get("error") or "top" not in (seg.get("entrants") or {}):
+            continue
+        hit = next((v for k, v in lists.items()
+                    if quali_ranking.label_key(k) == quali_ranking.label_key(seg["label"])), None)
+        if hit is not None:
+            out[seg["label"]] = list(hit)
+    return out
+
+
 def _mode(mode):
     if mode not in RESTART_MODES:
         raise ValueError("mode is keep or neutralise")
@@ -758,6 +795,8 @@ class Service:
         self._quali_no_layout_logged = False
         self._quali_deleted = frozenset()   # Race Control's deleted times in the segment on air
         self._quali_file_lock = threading.Lock()   # orders result writes against a new event's clear
+        self._quali_advanced = {}   # pick -> Race Control's confirmed advance lists {label: [entries]}
+        self._quali_advanced_by = {}   # (pick, label key) -> who confirmed it, until a relay restart
         self._requests = lambda: ()
         self._start_armed = False   # Race start pressed, the first counting snapshot not yet seen
         self._start_due = False
@@ -1288,11 +1327,9 @@ class Service:
         segment = segment if isinstance(segment, str) and segment else None
         rows = [{"entry": r["entry"], "best_ms": r["best_ms"]} for r in snap.get("qualifying") or []]
         plan = segments if segments and quali_plan.has_plan(segments) else None
-        classes = {e: info.get("carClass") for e, info in (roster or {}).items()
-                   if isinstance(info, dict) and isinstance(info.get("carClass"), str) and info.get("carClass")}
+        classes = _roster_classes(roster)
         pick = snap.get("track")
-        key = (pick, segment, rows, deleted, json.dumps(plan, sort_keys=True), json.dumps(classes, sort_keys=True))
-        path = qualifying_result.path_in(os.path.dirname(os.path.abspath(self._path)))
+        path = self._quali_result_path()
         with self._quali_file_lock:
             if epoch != self._event_epoch:
                 return
@@ -1306,11 +1343,13 @@ class Service:
                     LOG.warning("qualifying result not saved: no layout picked")
                 return
             self._quali_unsaved = None
+            advanced = _plan_lists(plan, self._advance_lists(pick))
+            key = (pick, segment, rows, deleted, json.dumps([plan, advanced, classes], sort_keys=True))
             if key in (self._quali_written, self._quali_refused_key) or not rows:
                 return
             try:
                 qualifying_result.write(path, pick, segment, rows, now=self._wall(), deleted=deleted, plan=plan,
-                                        classes=classes, set_at=set_at)
+                                        classes=classes, set_at=set_at, advanced=advanced)
             except qualifying_result.Refused as e:
                 self._quali_refused_key = key        # an unchanged ranking would be refused again
                 if not self._quali_refused:
@@ -1324,6 +1363,130 @@ class Service:
                 return
             self._quali_failing = False
             self._quali_written, self._quali_refused = key, False
+
+    def _quali_result_path(self):
+        return qualifying_result.path_in(os.path.dirname(os.path.abspath(self._path)))
+
+    def _advance_lists(self, pick):
+        """The confirmed advance lists of layout `pick` (None: no layout), read from the
+        qualifying result once per pick; a layout without stored lists takes the ones
+        confirmed before any layout was picked. Under _quali_file_lock."""
+        if pick not in self._quali_advanced:
+            stored = qualifying_result.read(self._quali_result_path(), pick) if pick else None
+            lists = ((stored or {}).get("plan") or {}).get("advanced") or {}
+            if pick and not lists and self._quali_advanced.get(None):
+                lists = self._quali_advanced.pop(None)
+                for (p, label) in [k for k in self._quali_advanced_by if k[0] is None]:
+                    self._quali_advanced_by[(pick, label)] = self._quali_advanced_by.pop((p, label))
+            self._quali_advanced[pick] = {k: list(v) for k, v in lists.items()}
+        return self._quali_advanced[pick]
+
+    def _pick_id(self):
+        pick = self._pick()
+        return pick["id"] if pick else None
+
+    def quali_advanced(self, label):
+        """Race Control's confirmed entries of the advance segment `label` (case and
+        spaces ignored), None while unconfirmed. Reads memory only after the first call."""
+        key = quali_ranking.label_key(label)
+        with self._quali_file_lock:
+            lists = self._advance_lists(self._pick_id())
+            return next((list(v) for k, v in lists.items() if quali_ranking.label_key(k) == key), None)
+
+    def quali_advance(self, who, segment, entries=None, clear=False):
+        """Race Control confirms the `entries` that drive the advance segment `segment`,
+        or withdraws the confirmation with `clear`. Stored with the layout's qualifying
+        result, in memory without a layout. ValueError when it does not apply."""
+        ctx = self._context()
+        segments = ctx.get("quali_segments") or []
+        if ctx.get("mode") != "qualifying" or not quali_plan.has_plan(segments):
+            raise ValueError("an advance list needs the qualifying segment plan")
+        if not isinstance(segment, str):
+            raise ValueError("segment is a segment label")
+        seg = next((s for s in segments if quali_ranking.label_key(s["label"]) == quali_ranking.label_key(segment)),
+                   None)
+        if seg is None:
+            raise ValueError("unknown segment")
+        if seg.get("error") or "top" not in (seg.get("entrants") or {}):
+            raise ValueError(f"{seg['label']} has no advance rule")
+        names = None if clear else _advance_entries(entries, seg, ctx.get("roster") or {})
+        label, pick = seg["label"], self._pick_id()
+        with self._lock:
+            proposal = self._proposal(seg, segments, pick, None, ctx.get("roster"))
+            with self._quali_file_lock:
+                lists = self._advance_lists(pick)
+                for k in [k for k in lists if quali_ranking.label_key(k) == quali_ranking.label_key(label)]:
+                    del lists[k]
+                by_key = (pick, quali_ranking.label_key(label))
+                if clear:
+                    self._quali_advanced_by.pop(by_key, None)
+                else:
+                    lists[label] = names
+                    self._quali_advanced_by[by_key] = str(who)[:80]
+                self._store_lists(pick, segments, lists)
+            if clear:
+                self._log(who, "quali_advance_clear", segment=label)
+            else:
+                self._log(who, "quali_advance", segment=label, entries=names, differs=names != proposal)
+        return self.standings()
+
+    def _store_lists(self, pick, segments, lists):
+        """Write the advance lists into the layout's stored plan; without one yet the
+        next result write takes them. Under _quali_file_lock."""
+        if not pick:
+            return
+        try:
+            qualifying_result.set_advanced(self._quali_result_path(), pick, _plan_lists(segments, lists))
+        except qualifying_result.Refused:
+            pass  # no stored plan yet: the next qualifying result write carries the lists
+        except OSError as e:
+            LOG.warning("advance list not saved: %s", e)
+
+    def _proposal(self, seg, segments, pick, live, roster):
+        """quali_ranking.proposal over the stored times of `pick` and the `roster`'s
+        classes; the segment on air takes the `live` ranking {label: rows} while the
+        result has none. Under the lock."""
+        path = self._quali_result_path()
+        times = self._cached(path, ("times", pick), lambda: qualifying_result.times(path, pick)) if pick else {}
+        times = dict(times)
+        for label, rows in (live or {}).items():
+            if not any(quali_ranking.label_key(k) == quali_ranking.label_key(label) for k in times):
+                times[label] = {r["entry"]: (r["best_ms"], None) for r in rows}
+        with self._quali_file_lock:
+            lists = dict(self._advance_lists(pick))
+        return quali_ranking.proposal(seg, segments, times, lists, _roster_classes(roster))
+
+    def _advance_view(self, ctx, live_rows):
+        """The desks' `quali_advance`: each advance segment that follows the segment on
+        air or one before it and is not on air yet, with its proposal and the confirmed
+        list. Under the lock."""
+        segments = ctx.get("quali_segments") or []
+        if ctx.get("mode") != "qualifying" or not quali_plan.has_plan(segments) or not ctx.get("segment"):
+            return []
+        keys = [quali_ranking.label_key(s["label"]) for s in segments]
+        on = quali_ranking.label_key(ctx["segment"])
+        if on not in keys:
+            return []
+        ran = set(keys[:keys.index(on) + 1])
+        roster, pick = ctx.get("roster") or {}, self._pick_id()
+        out = []
+        for seg in segments[keys.index(on) + 1:]:
+            rule = seg.get("entrants") or {}
+            if seg.get("error") or "top" not in rule \
+                    or not any(quali_ranking.label_key(n) in ran for n in rule["of"]):
+                continue
+            proposal = self._proposal(seg, segments, pick, {ctx["segment"]: live_rows or []}, roster)
+            with self._quali_file_lock:
+                lists = self._advance_lists(pick)
+                confirmed = next((list(v) for k, v in lists.items()
+                                  if quali_ranking.label_key(k) == quali_ranking.label_key(seg["label"])), None)
+            out.append({"segment": seg["label"], "top": rule["top"], "of": list(rule["of"]),
+                        "class": seg.get("class") or "", "proposal": proposal, "confirmed": confirmed,
+                        "differs": confirmed is not None and confirmed != proposal,
+                        "by": self._quali_advanced_by.get((pick, quali_ranking.label_key(seg["label"])))
+                        if confirmed is not None else None,
+                        "entries": quali_plan.entrants(dict(seg, entrants=None), roster)})
+        return out
 
     def open_recording(self):
         """Open the recording off the tick path, in race mode only; a failure backs off."""
@@ -1640,10 +1803,12 @@ class Service:
             if out["fastest"]:
                 fl = out["fastest"]
                 out["fastest"] = dict(fl, driver=race.display_name(fl["entry"], fl["driver"]))
+            advance = []
             if ctx.get("mode") == "qualifying":
                 out["mode"], out["segment"] = "qualifying", ctx.get("segment")
                 out["qualifying"], out["quali_classes"] = self._quali(
                     ctx, race, ctx.get("roster") or {}, _saved_compounds(_actions_path_for(self._path)))
+                advance = self._advance_view(ctx, out["qualifying"])
             pick_id = self._race_pick
             question = self._crash_question
             if ctx.get("mode") != "qualifying":
@@ -1671,7 +1836,8 @@ class Service:
                    league=read_league(self._league), last_action=self._last_action,
                    start_armed=self._start_armed, race_started=self._race_started,
                    start_unlock=self._unlock, start_timer=self._start_timer, grid=grid,
-                   quali_result_unsaved=self._quali_unsaved if ctx.get("mode") == "qualifying" else None)
+                   quali_result_unsaved=self._quali_unsaved if ctx.get("mode") == "qualifying" else None,
+                   quali_advance=advance)
         return out
 
     def newest(self):
@@ -2511,6 +2677,8 @@ class Service:
                 self._quali_written, self._quali_refused, self._quali_refused_key = None, False, None
                 self._quali_seen, self._quali_no_layout_logged = {}, False
                 self._quali_set_at = {}
+                if qualifying:
+                    self._quali_advanced, self._quali_advanced_by = {}, {}
             self._snapshots.clear()
             self._start_armed, self._start_due, self._race_started = False, False, False
             self._race_counted = self._counted_unsaved = False
