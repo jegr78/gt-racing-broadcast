@@ -1128,14 +1128,15 @@ times on a maintainer machine, start and teardown included:
   until the director takes it off, the outro and the end of Part 1, its only Part, which
   stops the event. Its steps carry
   the walkthrough film's fifteen chapters, captions and focus; `tests/test_event_sim_roles.py`
-  holds the 69 shot names to their steps, roles and elements, not to their content. Four show the knockout and have no deck image yet: the desk's advance box (`quali-advance-1`), the panel's qualifying editor with its CONFIRMED badge (`quali-advance-director-1`), and the result pages on program and on the public timing (`quali-result-program-1`, `quali-result-public-1`). It
+  holds the 69 shot names to their steps, roles and elements, not to their content. Four show the knockout and feed deck images under other names: the desk's advance box (`quali-advance-1`, `quali-advance-super-pole-entrants`), the panel's qualifying editor with its CONFIRMED badge (`quali-advance-director-1`, `quali-advance-director-panel`), and the result pages on program and on the public timing (`quali-result-program-1`, `quali-result-public-1`, the deck's `quali-result-program` and `quali-result-public-live-timing`). It
   runs in the workflow; locally it exceeds the 2 GiB E2E unit. Two of its screenshots show
   the live timing page (`live-timing-grid-1`, `live-timing-finish-1`) and have no deck image
   yet. Three show the program where the `obs` role's `opaque` checks the live timing table
   at the grid and the finish and the red flag's Standby Cover (`program-live-timing-grid-1`,
-  `program-redflag-1`, `program-live-timing-finish-1`), each a leaf that nothing waits for,
+  `program-redflag-1`, `program-live-timing-finish-1`; the deck uses them as
+  `formation-program-starting-grid`, `redflag-program` and `finished-program`), each a leaf that nothing waits for,
   so a false alarm fails the run but cuts no recording short. The other 60 carry deck image names (`<slide>-<n>`, e.g. `dc-tower-1`), the race-day subset of the deck's
-  151. `deck-moments` and `multiclass` take further deck images, see below. Not produced
+  121. `deck-moments` and `multiclass` take further deck images, see below. Not produced
   anywhere: qualifying details (`quali-addlap-*`,
   `quali-flash-*`, `quali-director`, `quali-drivers`, `quali-tower-int`), the tyre table
   (`tyres`), the overlay builder itself (`style-builder-*`), `classes-everywhere-*`, lap flashes
