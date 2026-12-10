@@ -138,15 +138,25 @@ def read_state(folder):
     return doc
 
 
+SEAM_BRIDGE_S = 10.0    # the longest wait for a view's new recording that its old one covers
+
+
 def merge_timeline(old, new, seam, kept_steps):
     """One timeline from the run that recorded up to the seam (`old`) and the run that
     recorded from it (`new`), both in the old run's time base. From `old` it keeps the steps
     in `kept_steps` (those that ran before the seam), the recordings and shots that started
     before `seam`, each recording ended at the seam at the latest; everything of `new`
-    follows. Intro, outro and scenario come from `new`."""
+    follows. A recording open at the seam plays on until its view's new recording starts,
+    when that is within SEAM_BRIDGE_S, so the view stays on the stage while its page reopens.
+    Intro, outro and scenario come from `new`."""
+    reopened = {}
+    for r in new.get("recordings", []):
+        if seam <= r["start"] <= seam + SEAM_BRIDGE_S:
+            reopened[r["view"]] = min(r["start"], reopened.get(r["view"], r["start"]))
+
     def cut(r):
-        end = r.get("end")
-        return dict(r, end=round(seam if end is None else min(end, seam), 3))
+        end, until = r.get("end"), reopened.get(r["view"], seam)
+        return dict(r, end=round(until if end is None else min(end, until), 3))
     steps = [s for s in old.get("steps", []) if s["id"] in kept_steps] + list(new.get("steps", []))
     recordings = [cut(r) for r in old.get("recordings", []) if r["start"] < seam] + list(new.get("recordings", []))
     shots = [s for s in old.get("shots", []) if s["start"] < seam] + list(new.get("shots", []))
