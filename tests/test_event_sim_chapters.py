@@ -138,6 +138,11 @@ def t_an_engine_told_to_stop_before_a_chapter_saves_it_and_stops():
     assert _engine().run().get("stopped_before") is None, "a run to the end names no stop"
 
 
+def t_the_stop_is_the_step_that_opens_the_next_chapter():
+    scn = _scn(STEPS)
+    assert [event_sim.chapter_opener(scn, n) for n in (1, 2, 3)] == ["b", "d", None]
+
+
 def t_a_resumed_engine_runs_only_the_steps_after_the_seam_on_the_old_clock():
     first = _engine()
     states = {}

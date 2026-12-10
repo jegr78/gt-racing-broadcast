@@ -1305,6 +1305,11 @@ python3 tools/event-sim/event_sim.py --restore-obs   # macOS: put back the OBS c
     - the sender and probe roles;
     - CTC.
   - A seam after the finish needs the relay to keep a finished race over a restart (#1538); today the restarted relay has no standings.
+
+  `--to-chapter M` (needs `--record DIR`, with or without `--from-chapter`) saves chapter M+1's
+  state and ends the run before its first step. The timeline then ends after chapter M, so the
+  film does too, until a run `--from-chapter M+1` records on. A state whose steps the timeline
+  lacks, such as one an older run saved past that end, is refused with the chapter to record first.
 - Feeds and clips: the stream stub runs the `card` look, and before the relay starts the
   run renders every title in one Chromium session (the cards of the scenario's
   commentators, the clip titles and a demo stand-in for every graphic the collection reads,
