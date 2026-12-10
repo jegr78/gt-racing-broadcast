@@ -42,6 +42,7 @@ import time
 import atomic_replace
 import driver_invite
 import go_countdown
+import quali_plan
 import qualifying_result
 import race_distance
 import race_recording
@@ -748,6 +749,7 @@ class Service:
         self._final_laps = None     # endurance: the final lobby's lap count
         self._stint_class_laps = []  # endurance: each stint lobby's class lap counts
         self._quali_seen = {}      # (pick, segment) -> {entry: (best ms, driver, last ms, changed at)}
+        self._quali_set_at = {}    # (segment, entry) -> (best ms, wall time it was set), across picks
         self._quali_written = None  # (pick, segment, ranking, deleted) last written to the qualifying result
         self._quali_refused_key = None  # the same key, last refused by the qualifying result
         self._quali_failing = False
@@ -1105,14 +1107,17 @@ class Service:
 
     @staticmethod
     def _grid_rows(rows, grid, classes):
-        """The rows in starting grid order, each with its qualifying time; rows outside
-        the grid keep their order behind it."""
+        """The rows in starting grid order, each with its qualifying time and on a
+        knockout grid the stage of that time; rows outside the grid keep their order
+        behind it."""
         rank = {e: i for i, e in enumerate(grid["order"])}
         rows = sorted(rows, key=lambda r: rank.get(r["entry"], len(rank)))
         seen = {}
         for i, row in enumerate(rows):
             row["pos"] = i + 1
             row["quali_ms"] = grid["quali"].get(row["entry"])
+            if "stage" in grid:
+                row["quali_stage"] = grid["stage"].get(row["entry"])
             if classes:
                 seen[row["class"]] = row["class_pos"] = seen.get(row["class"], 0) + 1
         return rows
@@ -1134,8 +1139,14 @@ class Service:
         self._keep_gt7_laps(seen, known, _segment_key(ctx.get("segment")))
         named = self._request_names(ctx.get("segment"))
         window = read_league(self._league)["last_lap_s"]
+        segment = _segment_key(ctx.get("segment"))
         for row in rows:
             at = row.pop("last_lap_at")
+            held = self._quali_set_at.get((segment, row["entry"]))
+            if row["best_ms"] is not None and (held is None or held[0] != row["best_ms"]):
+                # A best lap that is the last lap was set when that lap was driven; 0.0 means unknown.
+                own = at if at and row["last_lap_ms"] == row["best_ms"] else self._wall()
+                self._quali_set_at[(segment, row["entry"])] = (row["best_ms"], own)
             # The tower flashes a row it has not seen before only for a lap driven just now.
             row["lap_fresh"] = row["last_lap_ms"] is not None and self._wall() - at <= window
             row["compound"] = (compounds.get(row["entry"]) or {}).get("code")
@@ -1257,22 +1268,30 @@ class Service:
             generation = rec.generation if rec is not None else None
             epoch = self._event_epoch
             deleted = self._quali_deleted
+            segment = _segment_key(ctx.get("segment"))
+            set_at = {e: at for (s, e), (_ms, at) in self._quali_set_at.items() if s == segment}
             sets = {e: s["text"] for e, s in self._tyres.summaries().items()} if recording else None
-        self._keep_quali_result(snap, ctx.get("segment"), quali_epoch, deleted)
+        self._keep_quali_result(snap, ctx.get("segment"), quali_epoch, deleted, ctx.get("quali_segments"),
+                                ctx.get("roster"), set_at)
         if recording:
             self._mark_dc(standings["entries"])
             self._wall_red(standings)
             self._observe(standings, snap.get("classes"), generation=generation, epoch=epoch, laps=laps, sets=sets)
         self.save_fastest()
 
-    def _keep_quali_result(self, snap, segment, epoch, deleted):
+    def _keep_quali_result(self, snap, segment, epoch, deleted, segments=None, roster=None, set_at=None):
         """Merge the qualifying ranking of `snap` into the qualifying result when it
-        changed, with Race Control's `deleted` times; a snapshot from before a new event
-        (`epoch`) changes nothing. Without a layout pick nothing is stored."""
+        changed, with Race Control's `deleted` times, the segment plan `segments`
+        (quali_plan.build), the `roster`'s classes and `set_at` {entry: wall time its
+        best lap was set}; a snapshot from before a new event (`epoch`) changes
+        nothing. Without a layout pick nothing is stored."""
         segment = segment if isinstance(segment, str) and segment else None
         rows = [{"entry": r["entry"], "best_ms": r["best_ms"]} for r in snap.get("qualifying") or []]
+        plan = segments if segments and quali_plan.has_plan(segments) else None
+        classes = {e: info.get("carClass") for e, info in (roster or {}).items()
+                   if isinstance(info, dict) and isinstance(info.get("carClass"), str) and info.get("carClass")}
         pick = snap.get("track")
-        key = (pick, segment, rows, deleted)
+        key = (pick, segment, rows, deleted, json.dumps(plan, sort_keys=True), json.dumps(classes, sort_keys=True))
         path = qualifying_result.path_in(os.path.dirname(os.path.abspath(self._path)))
         with self._quali_file_lock:
             if epoch != self._event_epoch:
@@ -1290,7 +1309,8 @@ class Service:
             if key in (self._quali_written, self._quali_refused_key) or not rows:
                 return
             try:
-                qualifying_result.write(path, pick, segment, rows, now=self._wall(), deleted=deleted)
+                qualifying_result.write(path, pick, segment, rows, now=self._wall(), deleted=deleted, plan=plan,
+                                        classes=classes, set_at=set_at)
             except qualifying_result.Refused as e:
                 self._quali_refused_key = key        # an unchanged ranking would be refused again
                 if not self._quali_refused:
@@ -1939,8 +1959,9 @@ class Service:
 
     def grid(self):
         """The starting grid: {source, order, quali}. The qualifying result of the
-        race's layout orders the cars with a time, the other roster entries follow in
-        roster order."""
+        race's layout orders the cars with a time and the finalists without one, the
+        other roster entries follow in roster order. `quali` is the time that placed
+        each car."""
         roster = self._context().get("roster") or {}
         with self._lock:
             self._current()
@@ -1966,10 +1987,24 @@ class Service:
         quali_path = qualifying_result.path_in(os.path.dirname(os.path.abspath(self._path)))
         result = self._cached(quali_path, pick_id, lambda: qualifying_result.read(quali_path, pick_id)) \
             if pick_id else None
-        quali = {r["entry"]: r["best_ms"] for r in (result or {}).get("rows") or ()
-                 if r["best_ms"] is not None and r["entry"] in roster}
-        order = list(quali) + [e for e in roster if e not in quali]
-        return {"source": "qualifying" if quali else "none", "order": order, "quali": quali}
+        # A finalist without a time keeps its place; a car without any time follows in roster order.
+        placed = [r for r in (result or {}).get("rows") or ()
+                  if r["entry"] in roster and (r["best_ms"] is not None or (r.get("stage") or 1) > 1)]
+        quali = {r["entry"]: r["best_ms"] for r in placed if r["best_ms"] is not None}
+        head = [r["entry"] for r in placed]
+        order = list(head)
+        knockout = any(r.get("stage") for r in placed)
+        for e in roster:
+            if e in head:
+                continue
+            cls = (roster[e] or {}).get("carClass") if knockout else None
+            # A knockout grid ranks each class on its own, so a car without a time closes its class.
+            at = max((i for i, o in enumerate(order) if cls and (roster[o] or {}).get("carClass") == cls), default=None)
+            order.insert(len(order) if at is None else at + 1, e)
+        out = {"source": "qualifying" if head else "none", "order": order, "quali": quali}
+        if knockout:
+            out["stage"] = {r["entry"]: r.get("stage") for r in placed}
+        return out
 
     def set_restart_mode(self, who, mode):
         mode = _mode(mode)
@@ -2475,6 +2510,7 @@ class Service:
                         LOG.warning("qualifying result not cleared: %s", e)
                 self._quali_written, self._quali_refused, self._quali_refused_key = None, False, None
                 self._quali_seen, self._quali_no_layout_logged = {}, False
+                self._quali_set_at = {}
             self._snapshots.clear()
             self._start_armed, self._start_due, self._race_started = False, False, False
             self._race_counted = self._counted_unsaved = False

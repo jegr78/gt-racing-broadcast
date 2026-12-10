@@ -588,17 +588,20 @@ While the race waits for its start, the tower, the public timing page, the desks
 
 - **From qualifying.** While the relay runs in qualifying mode (in solo too, through
   the Director's mode switch) with a track layout picked, it saves each car's best lap per layout in
-  `runtime/<profile>/qualifying-result.json`. With several segments, such as Q1 and Q2,
-  each car keeps its best time across them; a schedule without stint labels names every
-  segment the same, so they share one set of times. Race Control's corrections count,
+  `runtime/<profile>/qualifying-result.json`. Without a
+  [segment plan](#qualifying-segments) each car keeps its best time across the
+  segments; a schedule without stint labels names every segment the same, so they share
+  one set of times. With a plan the result stores the plan and ranks by it, see
+  [Qualifying knockouts](#qualifying-knockouts). Race Control's corrections count,
   and a deleted time leaves the result. Within one segment the saved time follows the
   tower's, so after a relay restart a slower re-run replaces a faster saved time. A
   relay restart mid-qualifying otherwise adds to the saved result. Without a picked layout nothing is saved and the qualifying note on
   the desks says so. The result outlives Stop event of the qualifying event and the
   race event's Start event. A fresh qualifying event and Stop event of a race event
   clear it.
-- **The grid** takes the timed cars of the race's layout in qualifying order, then
-  every other roster entry in roster order. Without a qualifying result on that layout
+- **The grid** takes the timed cars of the race's layout in qualifying order, and with a
+  segment plan a finalist without a time in its place, then every other roster entry in
+  roster order; with a plan each of those closes its own class. Without a qualifying result on that layout
   the grid is the roster order. A car retired before the start keeps its grid place.
 - **On the desks.** The **Starting grid** box in the Race area of both desks lists the
   grid with each car's qualifying time and a pill for its source: `Qualifying` or `No
@@ -613,8 +616,45 @@ While the race waits for its start, the tower, the public timing page, the desks
   shows the grid order without times. The public page then reads `Starting grid` and
   adds a `Quali` column; a [timing host](#hosted-live-timing-optional) deployed before
   this shows the column only after a redeploy. The live timing table's gap reads `Pole`
-  for the fastest qualifying time and counts the others from it. Under a red flag the
+  for the first car on the grid with a time and counts the others from it. After a
+  knockout each car's gap counts from the fastest time of its own stage and class: the
+  Q1 knockouts count from the best of them, who shows no gap, and a car the plan did not
+  place shows none either. Under a red flag the
   times hide like the gaps.
+
+### Qualifying knockouts
+
+With a [segment plan](#qualifying-segments) the qualifying result follows the plan's
+stages. A segment without an advance rule is stage 1 of its class; a `top N of ...`
+segment is one stage after the deepest segment it names.
+
+- Segments of one stage, such as `Q1 A` and `Q1 B`, combine by lap time.
+- A later stage orders only the teams that reached it. A team out in a later stage ranks
+  ahead of every team out earlier, by its time in the stage where it went out. With Q1
+  for 14 teams and a Super Pole for the top 7, the Super Pole orders places 1 to 7 and
+  Q1 fixes 8 to 14. Q1, Q2 and Q3 knockouts work the same way.
+- Who reached a stage: the teams Race Control confirmed, else the top N times of the
+  named segments combined. A lap of a team that did not reach a segment does not count;
+  a team with times only there, such as one Race Control withdrew after it drove,
+  follows the planned teams by its best time.
+- A team that reached a segment and set no time there ranks last of that segment's
+  teams. Several such teams keep their order from the stage before.
+- Equal times: the time set first wins. This is the tool's default for leagues. The
+  relay records when each time was set: the moment its lap was driven when that lap is
+  the best, else when the relay first saw the time, also before a late layout pick. Two
+  times with the same moment fall back to the entry name.
+- Each class ranks within its own segments, so a class's advance rule names segments of
+  that class. The grid lists the classes in the order of their first segment in the
+  Qualifying tab. That order is the tool's choice; the league sets it by the row order.
+- A shared Q1 without a `Class` can feed class finals: `SP GT3` with `Class` `GT3` and
+  `top 2 of Q1` takes the top 2 GT3 cars of Q1, by each entry's roster class. The class
+  final orders its cars ahead of the rest of that class, which keep their Q1 order. The
+  classes follow the row order of their finals; cars of a class without a final follow
+  by their Q1 time.
+- The result keeps the plan it ranked with, so the grid after Stop event is the one the
+  desks showed, even when the Sheet changes later. The grid's qualifying time is the
+  time that placed each car, none for a finalist without a time. A result saved before
+  the plan existed ranks by best lap as before.
 
 ### Classes
 

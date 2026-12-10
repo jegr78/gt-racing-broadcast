@@ -216,7 +216,11 @@ https://www.youtube.com/watch?v=SAMPLE0QUAL  | Sample Commentator | SP    |     
 ```
 
 Per class, give each segment its `Class`, e.g. `Q1 GT3` with `Class` `GT3` and `SP GT3`
-with `top 5 of Q1 GT3`.
+with `top 5 of Q1 GT3`. A shared `Q1` without a `Class` can also feed class finals:
+`SP GT3` with `Class` `GT3` and `top 5 of Q1` takes the top 5 GT3 cars of Q1. The row
+order also sets the order of the classes on the starting
+grid: the class whose first segment comes first leads. How the plan ranks the grid:
+[Qualifying knockouts](Driver-Telemetry#qualifying-knockouts).
 
 ---
 

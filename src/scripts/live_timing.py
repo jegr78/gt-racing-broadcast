@@ -45,6 +45,8 @@ def _quali_row(r, classes):
 def _race_row(r, classes, grid):
     row = {k: r.get(k) for k in _ROW}
     row["quali_ms"] = r.get("quali_ms") if grid else None
+    if grid and "quali_stage" in r:
+        row["quali_stage"] = r["quali_stage"]
     if classes:
         row.update({k: r.get(k) for k in _CLASS})
     return row
