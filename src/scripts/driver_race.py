@@ -868,8 +868,9 @@ class Service:
         self._go = go_countdown.Board(saved.get("countdown"))   # Race Control's GO countdowns (#1436)
 
     def use_tower_offset(self, offset):
-        """`offset()` names the on-air feed and its offset estimate, `{feed, offset_s}`, or
-        None; the tower follows it and takes the `delay_s` setting while there is none."""
+        """`offset()` names the on-air feed, its offset estimate and whether it serves,
+        `{feed, offset_s, serving}`, or None; the tower follows the estimate, holds the
+        last one while that feed reconnects and otherwise takes the `delay_s` setting."""
         self._tower_offset = offset
 
     def _tower_target(self, settings):
@@ -880,6 +881,9 @@ class Service:
         value = off.get("offset_s") if isinstance(off, dict) else None
         if type(value) in (int, float) and math.isfinite(value):
             return min(float(MAX_DELAY_S), max(0.0, float(value))), off.get("feed")
+        if isinstance(off, dict) and off.get("serving") is False and off.get("feed") is not None \
+                and off.get("feed") == self._tower_feed:
+            return self._tower_goal, self._tower_feed   # a reconnect holds the feed's last offset
         return float(settings["delay_s"]), None
 
     def use_requests(self, requests):

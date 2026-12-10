@@ -12154,14 +12154,14 @@ class Relay:
         return "A" if self.A.idx <= self.B.idx else "B"
 
     def tower_offset(self):
-        """The on-air feed and its offset estimate, `{feed, offset_s}` (#1456), or None in
-        solo or while that feed has none. The timing tower follows it."""
+        """The on-air feed, its offset estimate and whether it serves, `{feed, offset_s,
+        serving}` (#1456), or None in solo. The timing tower follows it."""
         k = self.live_feed()
         if k is None:
             return None
         f = getattr(self, k)
         off = feed_offset_status(f, self._backlog_status(k, f)["backlog_s"], self._prebuffer_of(f))["feed_offset_s"]
-        return None if off is None else {"feed": k, "offset_s": off}
+        return {"feed": k, "offset_s": off, "serving": f.phase == "serving"}
 
     def on_air_row_idx(self):
         """0-based schedule row currently ON SCREEN. Drives the HUD stint label

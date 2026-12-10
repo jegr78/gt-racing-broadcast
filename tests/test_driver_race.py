@@ -606,6 +606,29 @@ def t_a_broken_or_out_of_range_offset_never_breaks_the_tower():
     assert svc.standings()["tower_delay"]["target_s"] == 4.0, "a non-finite offset counts as none"
 
 
+def t_a_reconnecting_feed_keeps_its_last_offset():
+    ctx = {"roster": ROSTER, "stint": "Stint 1", "remaining": None, "mode": "race"}
+    svc, clock, _path = _dash_service(ctx)
+    svc.set_settings({"delay_s": 0})
+    offset = [{"feed": "A", "offset_s": 9.0, "serving": True}]
+    svc.use_tower_offset(lambda: offset[0])
+    _feed(svc, clock, "A", "a", -20.0, 1.0)
+    svc.tick()
+    offset[0] = {"feed": "A", "offset_s": None, "serving": False}
+    clock[0] = 2.0
+    svc.tick()
+    assert svc.standings()["tower_delay"] == {"served_s": 9.0, "target_s": 9.0, "feed": "A"}, \
+        f"a reconnect of the feed on air holds its offset: {svc.standings()['tower_delay']}"
+    offset[0] = {"feed": "B", "offset_s": None, "serving": False}
+    clock[0] = 3.0
+    svc.tick()
+    assert svc.standings()["tower_delay"]["target_s"] == 0.0, "another feed without an offset takes the setting"
+    offset[0] = {"feed": "A", "offset_s": None, "serving": True}
+    clock[0] = 4.0
+    svc.tick()
+    assert svc.standings()["tower_delay"]["target_s"] == 0.0, "a serving feed without an offset, a local stint, takes the setting"
+
+
 def t_the_display_switches_skip_the_delay():
     ctx = {"roster": ROSTER, "stint": "Stint 1", "remaining": None, "mode": "race"}
     svc, clock, _path = _dash_service(ctx)
