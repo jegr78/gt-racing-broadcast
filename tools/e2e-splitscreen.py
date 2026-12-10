@@ -15,6 +15,18 @@ import test_ui_server as ui
 import test_console_gate as gate
 
 
+# Records each builder load and history change with its stack, for a failing Undo check.
+OV_HISTORY_PROBE = """() => {
+  const calls = [];
+  const wrap = name => { const f = window[name]; window[name] = function () {
+    calls.push({name, seq: ovLoadSequence, page: overlayPage, stack: new Error().stack});
+    return f.apply(this, arguments); }; };
+  ['loadOverlay', 'ovHistInit', 'ovCommit', 'ovUndo'].forEach(wrap);
+  window.__ovHistory = () => ({calls, undo: ovState.undo && ovState.undo.length, seq: ovLoadSequence,
+    page: ovState.page, overlayPage});
+}"""
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--shots', action='store_true')
@@ -82,6 +94,7 @@ def main():
                 legacy.close()
                 page.goto(f'http://127.0.0.1:{port}/#profile')
                 page.wait_for_function("() => ovState.layout && ovState.slots.length > 0")
+                page.evaluate(OV_HISTORY_PROBE)
                 page.evaluate('openBuilderModal()')
                 page.select_option('#ov-scene', 'splitscreen')
                 page.wait_for_function("() => ovState.page === 'splitscreen' && ovState.slots.some(s=>s.id==='split-feed-a')")
@@ -90,6 +103,9 @@ def main():
                 page.select_option('#ov-template', 'main-secondary')
                 assert page.evaluate("ovState.layout.slots['split-feed-a'].width") == 1280
                 assert page.evaluate("ovState.layout.slots['split-feed-b'].left") == 1360
+                assert page.evaluate("() => !document.getElementById('overlay-undo').disabled"), (
+                    'Undo must be enabled after a starter layout: '
+                    + json.dumps(page.evaluate('() => window.__ovHistory()')) + ' errors=' + json.dumps(errors))
                 page.click('#overlay-undo')
                 page.select_option('#ov-slotpick', 'split-feed-a')
                 assert not page.evaluate("'visible' in ovState.fields")
