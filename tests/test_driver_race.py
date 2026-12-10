@@ -647,6 +647,35 @@ def t_a_reconnecting_feed_keeps_its_last_offset():
     assert svc.standings()["tower_delay"]["target_s"] == 0.0, "a serving feed without an offset, a local stint, takes the setting"
 
 
+def t_the_public_delay_floor_adds_feed_broadcast_and_buffer():
+    f = dr.public_delay_floor
+    assert f(6.2, 4.0, 30) == {"floor_s": 4.0, "min_s": 15.2, "buffer_s": 5.0, "warn": False}, f(6.2, 4.0, 30)
+    assert f(6.2, 4.0, 15)["warn"] is True, "a public delay below feed + broadcast + buffer warns"
+    assert f(6.2, 4.0, 15.2)["warn"] is False, "exactly the minimum is enough"
+    assert f(6.2, None, 30) is None, "no live broadcast, no floor"
+    assert f(None, 4.0, 30) is None, "no tower delay yet, no floor"
+
+
+def t_the_desk_sees_the_broadcast_floor_beside_the_public_delay():
+    ctx = {"roster": ROSTER, "stint": "Stint 1", "remaining": None, "mode": "race"}
+    svc, clock, _path = _dash_service(ctx)
+    svc.set_settings({"delay_s": 0, "public_delay_s": 10})
+    svc.use_tower_offset(lambda: {"feed": "A", "offset_s": 6.0, "serving": True})
+    floor = [None]
+    svc.use_broadcast_floor(lambda: floor[0])
+    _feed(svc, clock, "A", "a", -20.0, 1.0)
+    svc.tick()
+    assert svc.standings()["public_floor"] is None, "no live broadcast measured yet"
+    floor[0] = 3.5
+    got = svc.standings()["public_floor"]
+    assert got == {"floor_s": 3.5, "min_s": 14.5, "buffer_s": 5.0, "warn": True}, got
+    for bad in (float("nan"), -1.0, 10_000.0, "4"):
+        floor[0] = bad
+        assert svc.standings()["public_floor"] is None, f"a broken floor shows nothing: {bad!r}"
+    svc.use_broadcast_floor(lambda: 1 / 0)
+    assert svc.standings()["public_floor"] is None, "a failing reader never breaks the standings"
+
+
 def t_the_service_says_how_long_ago_a_car_crossed_the_line():
     ctx = {"roster": ROSTER, "stint": "Stint 1", "remaining": None, "mode": "race"}
     svc, clock, _path = _dash_service(ctx)

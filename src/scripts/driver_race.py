@@ -66,6 +66,18 @@ DEFAULTS = {"formation": True, "finish_mode": "laps", "lap_count": None, "delay_
 COMPOUNDS = tyre_sets.CODES
 MAX_DELAY_S = 120
 AUDIENCE_DELAY = {"live": None, "tower": "delay_s", "public": "public_delay_s"}
+BROADCAST_BUFFER_S = 5.0   # margin above the measured broadcast latency, an assumption
+
+
+def public_delay_floor(tower_s, floor_s, public_s, buffer_s=BROADCAST_BUFFER_S):
+    """The smallest public delay that keeps the public timing behind the league's
+    broadcast: the tower's delay, the broadcast's measured latency and a buffer, and
+    whether `public_s` is below it. None without both delays. Pure."""
+    if tower_s is None or floor_s is None:
+        return None
+    min_s = round(tower_s + floor_s + buffer_s, 1)
+    return {"floor_s": round(floor_s, 1), "min_s": min_s, "buffer_s": buffer_s,
+            "warn": public_s < min_s}
 GLIDE_RATE = 0.25           # seconds of tower delay per second: replay at 75 %, run at 125 %
 GLIDE_MAX_S = 30.0
 GLIDE_JUMP_S = GLIDE_RATE * GLIDE_MAX_S
@@ -808,6 +820,7 @@ class Service:
         self._tower_at = None
         self._tower_goal, self._tower_feed = None, None
         self._tower_corr = None     # the Director's sync correction inside the feed's offset
+        self._broadcast_floor = None   # callable -> the league broadcast's latency in s, or None
         self._saved_fastest = None
         self._saved_by_class = {}
         self._fastest_lock = threading.Lock()   # one fastest lap write at a time, newest snapshot last
@@ -867,6 +880,21 @@ class Service:
         self._go_dirty = self._go_failing = False
         self._early_saved = ({}, {})
         self._go = go_countdown.Board(saved.get("countdown"))   # Race Control's GO countdowns (#1436)
+
+    def use_broadcast_floor(self, floor):
+        """`floor()` returns the measured latency of the league's live broadcast, or None."""
+        self._broadcast_floor = floor
+
+    def _floor_s(self):
+        fn = self._broadcast_floor
+        try:
+            v = fn() if fn else None
+        except Exception:   # noqa: BLE001  a bonus reading never breaks the standings
+            return None
+        if isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v) \
+                or not 0 <= v <= MAX_DELAY_S:
+            return None
+        return float(v)
 
     def use_tower_offset(self, offset):
         """`offset()` names the on-air feed, its offset estimate and whether it serves,
@@ -1959,6 +1987,9 @@ class Service:
         out["tower_delay"] = {"served_s": None if served is None else round(served, 1),
                               "target_s": None if goal is None else round(goal, 1), "feed": feed,
                               "correction_s": corr if feed else None}
+        public_s = read_settings(self._path).get("public_delay_s", 30)
+        out["public_floor"] = public_delay_floor(None if goal is None else round(goal, 1),
+                                                 self._floor_s(), public_s)
         out.update(settings=read_settings(self._path), track=pick_id,
                    compounds=_saved_compounds(_actions_path_for(self._path)),
                    tyre_sets=self._tyres.summaries(), tyre_restart=self._tyre_restart(race),
