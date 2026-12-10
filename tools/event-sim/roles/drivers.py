@@ -17,7 +17,9 @@ UNGAPPED_STEP_S = 1.0    # cars without a gap (lapped) leave after the last, thi
 
 @register
 class DriversRole(Role):
-    """`register` (cars, stints or segment: one invite label such as Qualifying, positions:
+    """`register` (cars, stints or segment: one invite label such as Qualifying, whose
+    qualifying plan registers only the entries the invite offers it, pace: {entry: m/s} on
+    top of each car's own, positions:
     GT7's 0x84 position from the road order, start: standing (default, lap 1 is no valid lap) or
     flying (lap 1 counts), skip: [{entry, stint}] seats the `driver`
     page registers, now: the stints that register at once), `register_stint` (stint),
@@ -93,6 +95,12 @@ class DriversRole(Role):
                     raise StepError(f"the invite has no segment {args['segment']!r} "
                                     f"(it offers {', '.join(segments) or 'none'})")
                 segments = [args["segment"]]
+                planned = data.get("entry_segments")
+                if isinstance(planned, dict):
+                    # A qualifying plan offers each entry only its own segments, as the invite page does.
+                    entries = [e for e in entries if args["segment"] in (planned.get(e) or ())]
+                    if not entries:
+                        raise StepError(f"the invite offers {args['segment']} to no entry yet")
             if not entries:
                 raise StepError("the invite lists no entries: the roster ([event] cars) is empty")
             stints = int(args.get("stints") or len(segments) or 1)
@@ -108,8 +116,10 @@ class DriversRole(Role):
             field = drive.Field(line, self.client.ingest,
                                 seed=int(event.get("seed", 7)), positions=bool(args.get("positions")),
                                 start=start)
-            for k, entry in enumerate(entries):
+            for entry in entries:
                 field.add(entry, [self._name(entry, s) for s in range(stints)])
+            self._pace(field, args.get("pace", {}))
+            for k, entry in enumerate(entries):
                 for s in range(stints):
                     segment = segments[s] if s < len(segments) else None
                     if (entry, s) in skip:
@@ -129,6 +139,14 @@ class DriversRole(Role):
             raise StepError(why + "." + left + " No driver of this role is registered.") from None
         self.field = field
         return {"registered": self.registered, "skipped": len(self.waiting), "entries": entries, "stints": stints}
+
+    @staticmethod
+    def _pace(field, pace):
+        """Add `pace` {entry: m/s, 0.1-5 either way} to those cars' own pace before they drive."""
+        if not isinstance(pace, dict):
+            raise StepError(f"register: pace is a table of entry = m/s, not {pace!r}")
+        for entry, mps in pace.items():
+            field.push(entry, mps)
 
     def act_register_stint(self, args):
         """The drivers of 1-based `stint` that `register` left for later register now."""

@@ -542,8 +542,8 @@ class DirectorRole(LiveColumn, CrewChat, Surface):
     (scene: a program key such as Stint, Split, Standby, Intermission), `graphic` (name, scene, on), `pov` (on), `hud` (field, value), `mode`
     (mode), `start_part`, `end_part`, `red_flag` (on), `show_dashboard` (on), `cue` (text,
     target, level), `chat` (text, name), `play` (media: intro, trailer or outro), `timer`
-    (duration as H:MM:SS), `timer_key` (key: START, RESET, HIDE or SHOW), `live_timing` (on), `view`
-    (area), `fit`."""
+    (duration as H:MM:SS), `timer_key` (key: START, RESET, HIDE or SHOW), `live_timing` (on), `quali_result`
+    (on), `view` (area), `fit`."""
     kind = "director"
     vocab_stint_actions = ("approve_link",)   # their `stint` is a label of the Configuration Stints column
     path, ready = "/panel", selectors.READY["DIRECTOR"]
@@ -681,6 +681,11 @@ class DirectorRole(LiveColumn, CrewChat, Surface):
         """Press LIVE TIMING in the Overlays card, a toggle from the light the panel polled."""
         return self.toggle(self._one(self.sel("live_timing"), "LIVE TIMING"), "LIVE TIMING", "/obs/live-timing",
                            args, poll="/obs/state")
+
+    def act_quali_result(self, args):
+        """Press QUALI RESULT under LIVE TIMING, a toggle from the light the status poll lit."""
+        return self.toggle(self._one(self.sel("quali_result"), "QUALI RESULT"), "QUALI RESULT",
+                           "/obs/quali-result", args, poll="/status")
 
     def act_graphic(self, args):
         """Toggle a graphic key by its caption; `scene` (the key's tag) tells two apart."""
