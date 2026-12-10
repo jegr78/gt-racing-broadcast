@@ -30,6 +30,7 @@ import roles.builtin  # noqa: E402
 import roles.drivers  # noqa: E402
 
 REG = roles.default_registry()
+POSIX = os.name != "nt"     # Windows keeps no POSIX modes
 
 
 def _tmp():
@@ -353,9 +354,10 @@ def t_a_state_is_private_to_the_user():
     d = _tmp()
     folder = chapters.state_dir(d, 1)
     chapters.write_state(folder, {"secret": "s"})
-    assert os.stat(folder).st_mode & 0o077 == 0, oct(os.stat(folder).st_mode)
-    assert os.stat(os.path.dirname(folder)).st_mode & 0o077 == 0, "the states folder is private too"
-    assert os.stat(os.path.join(folder, "state.json")).st_mode & 0o077 == 0
+    if POSIX:
+        assert os.stat(folder).st_mode & 0o077 == 0, oct(os.stat(folder).st_mode)
+        assert os.stat(os.path.dirname(folder)).st_mode & 0o077 == 0, "the states folder is private too"
+        assert os.stat(os.path.join(folder, "state.json")).st_mode & 0o077 == 0
     assert chapters.read_state(folder)["version"] == chapters.VERSION
 
 
@@ -480,7 +482,7 @@ def t_the_saver_replaces_a_chapter_and_a_failure_is_soft():
     assert [r["id"] for r in doc["results"]] == ["a"], doc["results"]
     assert not os.path.exists(chapters.state_dir(d, 2)), "the chapter the run resumed from is not saved again"
     assert not os.path.exists(chapters.state_dir(d, 1) + ".tmp")
-    assert st.mode & 0o077 == 0, f"the copy goes into a private folder: {oct(st.mode)}"
+    assert not POSIX or st.mode & 0o077 == 0, f"the copy goes into a private folder: {oct(st.mode)}"
     st.fail = True
     save(eng, scn.steps[1])
     assert ctx.findings and ctx.findings[-1][0] == "soft" and "disk full" in ctx.findings[-1][1], ctx.findings
