@@ -67,9 +67,7 @@ class Rec(roles.Role):
 class Keeper(roles.Role):
     """A role that keeps a value, or refuses to be kept."""
     kind = "keeper"
-
-    def open(self):
-        self.value = None
+    value = None
 
     def act_set(self, args):
         self.value = args["v"]
@@ -163,6 +161,7 @@ def t_the_home_copy_keeps_the_event_and_leaves_rebuilt_files_out():
     _write(os.path.join(run, "media", "intro.mp4"))
     _write(os.path.join(run, "logs", "relay.log"))
     _write(os.path.join(home, "runtime", "relay.pid"), "123")
+    _write(os.path.join(home, "runtime", "relay.started"), "then")
     _write(os.path.join(home, "runtime", "gt7", "signatures.json"), "{}")
     db = os.path.join(run, "race-recording-1.sqlite")
     con = sqlite3.connect(db)
@@ -176,11 +175,13 @@ def t_the_home_copy_keeps_the_event_and_leaves_rebuilt_files_out():
     assert os.path.join("runtime", "demo", "driver-race-actions.json") in got, got
     assert os.path.join("profiles", "demo", "profile.env") in got, got
     assert os.path.join("runtime", "gt7", "signatures.json") in got, got
-    for left in ("graphics", "media", "logs", "relay.pid", "-wal", "-shm"):
+    for left in ("graphics", "media", "logs", "relay.pid", "relay.started", "-wal", "-shm"):
         assert not any(left in g for g in got), f"{left} stays out of a state: {got}"
     copy = sqlite3.connect(os.path.join(out, "runtime", "demo", "race-recording-1.sqlite"))
-    assert copy.execute("select v from t").fetchall() == [(42,)], "the backup takes rows still in the WAL"
+    tables = [r[0] for r in copy.execute("select name from sqlite_master where type = 'table'")]
+    rows = copy.execute("select v from t").fetchall() if "t" in tables else []
     copy.close()
+    assert rows == [(42,)], f"the backup takes rows still in the WAL: {tables} {rows}"
 
 
 def t_a_restored_home_overlays_the_fresh_one():
@@ -439,6 +440,17 @@ def t_a_page_keeps_how_it_was_opened_only_while_it_is_open():
     again = roles.builtin.PageRole(engine.RunContext(), "page:overlay")
     again.open()
     assert again.reopen_page() is False, "nothing to reopen without a state"
+
+    class Wired(roles.builtin.PageRole):
+        def act_open(self, args):
+            self.wired = dict(args)
+
+    wired = Wired(engine.RunContext(), "page:wired")
+    wired.open()
+    wired.restore(doc)
+    assert wired.reopen_page() is True
+    assert getattr(wired, "wired", None) == {"service": "relay", "path": "/hud"}, \
+        "a reopen goes through the role's own open, where the producer listens for its jobs"
 
 
 def t_the_saver_replaces_a_chapter_and_a_failure_is_soft():

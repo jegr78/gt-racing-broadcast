@@ -527,7 +527,7 @@ class PageRole(Role):
         spec = getattr(self, "reopen", None)
         if spec is None:
             return False
-        PageRole.act_open(self, spec)
+        self.act_open(spec)
         return True
 
     def act_wait(self, args):

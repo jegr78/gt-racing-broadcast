@@ -17,7 +17,7 @@ STATE_FILE = "state.json"
 VERSION = 1
 HOME_PARTS = ("profiles", "runtime")      # the app home folders a state keeps
 RUNTIME_SKIP = ("graphics", "media", "logs")          # rebuilt by every run, or its own
-TOP_SKIP = ("relay.pid", "relay.profile", "relay.mode")   # the stack stamps its own relay
+TOP_SKIP = ("relay.pid", "relay.profile", "relay.mode", "relay.started")   # the stack stamps its own relay
 SQLITE = (".sqlite", ".db")
 SQLITE_SIDE = ("-wal", "-shm", "-journal")
 

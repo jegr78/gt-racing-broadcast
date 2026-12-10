@@ -1273,6 +1273,31 @@ python3 tools/event-sim/event_sim.py --restore-obs   # macOS: put back the OBS c
   is the view `race_control:standings`, which a scenario's `focus` may name. `acted` is when the action returned; from there to `end` the step waited for its
   expects, which the film treats as waiting time. All times are seconds since the engine started; a recording started before has a negative
   start. It goes through the run's redaction.
+- Chapter states (`chapters.py`, #1427): before the first step of each chapter, a record run
+  saves its state into `DIR/states/NN/`, NN numbering the chapters from 1 in file order.
+  - What it saves:
+    - the engine's results and time;
+    - the app home's `profiles/` and `runtime/`, without graphics, media, logs and the relay stamps;
+    - the SQLite files, copied through SQLite's backup;
+    - the stream stub's channels and cards;
+    - the fakes' state;
+    - OBS's program and preview scene, item visibility, mute, volume and streaming. Input settings stay out, since they name the run's ports;
+    - each role's `saved()`, plus the pages that were open.
+  - The state holds the run's secret and the driver codes. Its folder is `0700` and stays on the recording machine.
+  - A state that cannot be written is a soft finding.
+
+  `--from-chapter N` (needs `--record DIR`) starts a fresh stack from chapter N's state.
+  - It runs with the same secret and fakes, puts OBS back, and starts the relay with
+    `--stint N` or `--qualifying` from `on-air.json`. When the event was stopped at the
+    seam, it starts no relay.
+  - It reopens the open pages and runs the steps that had not run, on the old clock.
+  - It saves the later chapters again.
+  - `timeline.json` keeps the old steps, recordings and shots up to the seam, each recording cut at the seam, and the new ones after it. The old timeline stays as `timeline-before-chapter-NN.json`.
+  - A role that cannot be kept raises `roles.NotSaveable`. A restore whose later steps need such a role is refused. Today that covers:
+    - a `drivers` field on track, since its cars move on real time;
+    - the sender and probe roles;
+    - CTC.
+  - A seam after the finish needs the relay to keep a finished race over a restart; today it starts the race over.
 - Feeds and clips: the stream stub runs the `card` look, and before the relay starts the
   run renders every title in one Chromium session (the cards of the scenario's
   commentators, the clip titles and a demo stand-in for every graphic the collection reads,
