@@ -4698,6 +4698,8 @@ def playlist_edge_time(text):
     return edge + total
 
 
+MAX_TOWER_SYNC_S = 120   # a sync measures at most the dashboard's longest delay
+
 def feed_offset_s(lags, relay_s):
     """The feed offset: the mean platform lag of the playlist reads plus the relay's own
     lag, or None before the first read. Pure."""
@@ -4724,6 +4726,82 @@ def feed_offset_status(feed, backlog_s, prebuffer_s):
     hold = live_edge_segments(serve_flags(feed.offset_platform or "youtube", feed.quality_tier)) * target
     relay = feed_relay_lag_s(backlog_s, feed.ring is not None, prebuffer_s, hold)
     return {"feed_offset_s": feed_offset_s(list(feed.offset_lags), relay)}
+
+
+class TowerSync:
+    """The Director's tower sync corrections per stint row (#1456), each kept with the
+    row's URL and dropped when the row gets another one; saved in a runtime file."""
+
+    def __init__(self, path):
+        self._path, self._lock = path, threading.Lock()
+        try:
+            with open(path, encoding="utf-8") as fh:
+                doc = json.load(fh)
+        except (OSError, ValueError):
+            doc = {}
+        self._rows = {k: v for k, v in doc.items() if isinstance(v, dict)} if isinstance(doc, dict) else {}
+
+    def get(self, row, url):
+        with self._lock:
+            item = self._rows.get(str(row))
+        if not item or not url or item.get("url") != url:
+            return None
+        value = item.get("correction_s")
+        return float(value) if type(value) in (int, float) and math.isfinite(value) else None
+
+    def put(self, row, url, correction, by):
+        with self._lock:
+            self._rows[str(row)] = {"url": url, "correction_s": correction, "by": by, "at": time.time()}
+            self._save()
+
+    def clear(self, row):
+        with self._lock:
+            self._rows.pop(str(row), None)
+            self._save()
+
+    def _save(self):
+        tmp = self._path + ".tmp"
+        try:
+            with open(tmp, "w", encoding="utf-8") as fh:
+                json.dump(self._rows, fh)
+            os.replace(tmp, self._path)
+        except OSError as e:
+            LOG.warning("tower sync not saved: %s", e)
+
+
+def tower_sync_post(relay, race, body, who):
+    """`POST /drivers/race/tower-sync` (#1456): the Director pressed Sync as `entry`
+    crossed the line in the program picture. The time since the relay saw that crossing
+    is the on-air feed's whole offset; its difference to the estimate is kept for the
+    stint row on air. `{clear: true}` drops it. Returns (status, body)."""
+    if str(who).startswith("race_control:"):
+        return 403, {"ok": False, "error": "the director syncs the tower"}
+    store = getattr(relay, "tower_sync", None)
+    off = relay.tower_offset()
+    if store is None or off is None:
+        return 409, {"ok": False, "error": "no feed on air to sync"}
+    row, rows = relay.on_air_row_idx(), relay.source.get()
+    url = rows[row] if row < len(rows) else None
+    if body.get("clear") is True:
+        store.clear(row)
+        race.log(who, "tower_sync_clear", feed=off["feed"], row=row)
+        return 200, {"ok": True, "feed": off["feed"], "correction_s": None}
+    entry = body.get("entry")
+    if not isinstance(entry, str) or not entry:
+        return 400, {"ok": False, "error": "entry is a roster name"}
+    if off.get("estimate_s") is None or not url:
+        return 409, {"ok": False, "error": f"Feed {off['feed']} has no offset estimate yet"}
+    since = race.since_line(entry)
+    if since is None:
+        return 409, {"ok": False, "error": f"{entry} has not crossed the line yet"}
+    if not 0 <= since <= MAX_TOWER_SYNC_S:
+        return 409, {"ok": False, "error": f"{entry} crossed the line more than {MAX_TOWER_SYNC_S} s ago"}
+    correction = round(since - off["estimate_s"], 1)
+    store.put(row, url, correction, who)
+    race.log(who, "tower_sync", feed=off["feed"], row=row, entry=entry,
+             measured_s=round(since, 1), correction_s=correction)
+    return 200, {"ok": True, "feed": off["feed"], "measured_s": round(since, 1),
+                 "estimate_s": off["estimate_s"], "correction_s": correction}
 
 
 def complete_playlist(raw, cap):
@@ -12154,14 +12232,22 @@ class Relay:
         return "A" if self.A.idx <= self.B.idx else "B"
 
     def tower_offset(self):
-        """The on-air feed, its offset estimate and whether it serves, `{feed, offset_s,
-        serving}` (#1456), or None in solo. The timing tower follows it."""
+        """The on-air feed, its offset (the estimate plus the Director's sync correction of
+        the stint row on air), both parts and whether it serves, `{feed, offset_s,
+        estimate_s, correction_s, serving}` (#1456), or None in solo. The tower follows it."""
         k = self.live_feed()
         if k is None:
             return None
         f = getattr(self, k)
-        off = feed_offset_status(f, self._backlog_status(k, f)["backlog_s"], self._prebuffer_of(f))["feed_offset_s"]
-        return {"feed": k, "offset_s": off, "serving": f.phase == "serving"}
+        est = feed_offset_status(f, self._backlog_status(k, f)["backlog_s"], self._prebuffer_of(f))["feed_offset_s"]
+        corr = None
+        store = getattr(self, "tower_sync", None)
+        if store is not None:
+            row, rows = self.on_air_row_idx(), self.source.get()
+            corr = store.get(row, rows[row] if row < len(rows) else None)
+        off = None if est is None else max(0.0, round(est + (corr or 0.0), 1))
+        return {"feed": k, "offset_s": off, "estimate_s": est, "correction_s": corr,
+                "serving": f.phase == "serving"}
 
     def on_air_row_idx(self):
         """0-based schedule row currently ON SCREEN. Drives the HUD stint label
@@ -16679,11 +16765,14 @@ def make_handler(relay, panel_path=None, hud_source=None, hud_path=None, assets_
                     if action == "change" and self._rejected(body.get("conn")):
                         return self._send({"ok": False, "error": "this driver was rejected"}, 409)
                     if action in ("quali", "quali-lap", "fastest", "compound", "estimate", "retire",
-                                  "driver-name", "dc", "early-exit-dismiss", "tyre-set") and hud_source:
+                                  "driver-name", "dc", "early-exit-dismiss", "tyre-set", "tower-sync") and hud_source:
                         roster = hud_source.roster_names()
                         named = [body.get(k) for k in ("entry", "ref") if body.get(k) is not None]
                         if roster and any(n not in roster for n in named):
                             return self._send({"ok": False, "error": "unknown entry"}, 400)
+                    if action == "tower-sync":
+                        code, out = tower_sync_post(relay, driver_race_svc, body, who)
+                        return self._send(out, code)
                     if action == "settings":
                         if "visible" in body and str(who).startswith("race_control:"):
                             # Putting the dashboard on air is a program change: director only.
@@ -18563,6 +18652,7 @@ def main():
         trace_for=lambda pick_id: track_pick.store.tracks.reference_trace(pick_id)
         if track_pick.store.tracks else None,
         multi_lobby=lambda: not relay.solo, recording_dir=runtime)
+    relay.tower_sync = TowerSync(os.path.join(runtime, "tower-sync.json"))
     race_svc.use_tower_offset(relay.tower_offset)
     _hub_invite = driver_invite.Cache(driver_invite.path_in(runtime))
     driver_hub = driver_ingest.Hub(multi_lobby=lambda: not relay.solo, on_sample=race_svc.update,

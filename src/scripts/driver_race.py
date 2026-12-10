@@ -807,6 +807,7 @@ class Service:
         self._tower = None          # the tower delay served now, gliding toward _tower_goal
         self._tower_at = None
         self._tower_goal, self._tower_feed = None, None
+        self._tower_corr = None     # the Director's sync correction inside the feed's offset
         self._saved_fastest = None
         self._saved_by_class = {}
         self._fastest_lock = threading.Lock()   # one fastest lap write at a time, newest snapshot last
@@ -880,11 +881,20 @@ class Service:
             off = None
         value = off.get("offset_s") if isinstance(off, dict) else None
         if type(value) in (int, float) and math.isfinite(value):
+            self._tower_corr = off.get("correction_s")
             return min(float(MAX_DELAY_S), max(0.0, float(value))), off.get("feed")
         if isinstance(off, dict) and off.get("serving") is False and off.get("feed") is not None \
                 and off.get("feed") == self._tower_feed:
             return self._tower_goal, self._tower_feed   # a reconnect holds the feed's last offset
         return float(settings["delay_s"]), None
+
+    def since_line(self, entry):
+        """Seconds since `entry` last crossed the line on the service clock, None without
+        a crossing; the Director's tower sync measures the on-air feed's offset with it."""
+        with self._lock:
+            ent = self._current()._entries.get(entry)
+            crossed = getattr(ent, "crossed", None)
+            return None if not crossed else self._clock() - crossed[0]
 
     def use_requests(self, requests):
         """`requests()` lists the driver requests (`driver_requests.Store.all`); in
@@ -1945,9 +1955,10 @@ class Service:
         self._wall_red(out)
         out["crash_question"] = None if question is None else {k: question[k] for k in ("crash", "by", "at", "mode")}
         with self._lock:
-            served, goal, feed = self._tower, self._tower_goal, self._tower_feed
+            served, goal, feed, corr = self._tower, self._tower_goal, self._tower_feed, self._tower_corr
         out["tower_delay"] = {"served_s": None if served is None else round(served, 1),
-                              "target_s": None if goal is None else round(goal, 1), "feed": feed}
+                              "target_s": None if goal is None else round(goal, 1), "feed": feed,
+                              "correction_s": corr if feed else None}
         out.update(settings=read_settings(self._path), track=pick_id,
                    compounds=_saved_compounds(_actions_path_for(self._path)),
                    tyre_sets=self._tyres.summaries(), tyre_restart=self._tyre_restart(race),

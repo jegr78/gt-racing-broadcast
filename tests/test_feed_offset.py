@@ -244,13 +244,86 @@ def t_the_tower_reads_the_offset_of_the_feed_on_air():
     relay = types.SimpleNamespace(A=a, B=b, live_feed=lambda: live[0],
                                   _backlog_status=lambda k, f: {"backlog_s": 2.0},
                                   _prebuffer_of=lambda f: 3.0)
-    assert m.Relay.tower_offset(relay) == {"feed": "B", "offset_s": 3.0, "serving": True}, m.Relay.tower_offset(relay)
+    assert m.Relay.tower_offset(relay) == {"feed": "B", "offset_s": 3.0, "estimate_s": 3.0, "correction_s": None,
+                                          "serving": True}, m.Relay.tower_offset(relay)
     live[0] = None
     assert m.Relay.tower_offset(relay) is None, "solo has no feed change to follow"
     live[0] = "A"
     a.phase = "connecting"
-    assert m.Relay.tower_offset(relay) == {"feed": "A", "offset_s": None, "serving": False}, \
+    assert m.Relay.tower_offset(relay) == {"feed": "A", "offset_s": None, "estimate_s": None, "correction_s": None,
+                                          "serving": False}, \
         "a feed that does not serve gives no offset and says so"
+
+
+def t_a_sync_correction_belongs_to_its_row_and_url():
+    path = os.path.join(tempfile.mkdtemp(), "tower-sync.json")
+    store = m.TowerSync(path)
+    assert store.get(2, "https://y/1") is None
+    store.put(2, "https://y/1", 1.4, "director:ann")
+    assert store.get(2, "https://y/1") == 1.4
+    assert store.get(2, "https://y/other") is None, "a row with another URL drops the correction"
+    assert store.get(3, "https://y/1") is None, "another row has none"
+    assert m.TowerSync(path).get(2, "https://y/1") == 1.4, "it survives a relay restart"
+    store.clear(2)
+    assert store.get(2, "https://y/1") is None and m.TowerSync(path).get(2, "https://y/1") is None
+    with open(path, "w", encoding="utf-8") as fh:
+        fh.write("{broken")
+    assert m.TowerSync(path).get(2, "https://y/1") is None, "a broken file reads as no correction"
+
+
+def _sync_relay(est=5.0, row=1, rows=("https://y/0", "https://y/1"), store=None):
+    import types
+    a = _feed()
+    a.phase = "serving"
+    if est is not None:
+        a.offset_lags.extend([est])
+    src = types.SimpleNamespace(get=lambda: list(rows))
+    relay = types.SimpleNamespace(A=a, B=_feed(), live_feed=lambda: "A", source=src,
+                                  on_air_row_idx=lambda: row, tower_sync=store,
+                                  _backlog_status=lambda k, f: {"backlog_s": 0.0},
+                                  _prebuffer_of=lambda f: 0.0)
+    relay.tower_offset = lambda: m.Relay.tower_offset(relay)
+    return relay
+
+
+def t_the_tower_offset_adds_the_rows_sync_correction():
+    store = m.TowerSync(os.path.join(tempfile.mkdtemp(), "tower-sync.json"))
+    relay = _sync_relay(store=store)
+    assert m.Relay.tower_offset(relay) == {"feed": "A", "offset_s": 5.0, "estimate_s": 5.0,
+                                          "correction_s": None, "serving": True}
+    store.put(1, "https://y/1", 2.5, "director:ann")
+    got = m.Relay.tower_offset(relay)
+    assert got["offset_s"] == 7.5 and got["correction_s"] == 2.5, f"the sync shifts the estimate: {got}"
+    store.put(1, "https://y/1", -9.0, "director:ann")
+    assert m.Relay.tower_offset(relay)["offset_s"] == 0.0, "a correction never makes the delay negative"
+
+
+def t_the_director_sync_stores_the_difference_to_the_estimate():
+    store = m.TowerSync(os.path.join(tempfile.mkdtemp(), "tower-sync.json"))
+    relay = _sync_relay(store=store)
+    since = {"A1": 7.3}
+    svc = types_ns(since_line=since.get, log=lambda *a, **k: None)
+    code, body = m.tower_sync_post(relay, svc, {"entry": "A1"}, "director:ann")
+    assert code == 200 and body["correction_s"] == 2.3 and body["measured_s"] == 7.3, (code, body)
+    assert store.get(1, "https://y/1") == 2.3
+    code, body = m.tower_sync_post(relay, svc, {"entry": "A1"}, "race_control:dave")
+    assert code == 403, "the director syncs, Race Control does not"
+    code, body = m.tower_sync_post(relay, svc, {"entry": "B2"}, "director:ann")
+    assert code == 409 and "crossed" in body["error"], body
+    since["A1"] = 130.0
+    code, body = m.tower_sync_post(relay, svc, {"entry": "A1"}, "director:ann")
+    assert code == 409 and "120" in body["error"], body
+    code, body = m.tower_sync_post(relay, svc, {"entry": 5}, "director:ann")
+    assert code == 400, "an entry is a name"
+    code, body = m.tower_sync_post(_sync_relay(store=store, est=None), svc, {"entry": "A1"}, "director:ann")
+    assert code == 409 and "offset" in body["error"], body
+    code, body = m.tower_sync_post(relay, svc, {"clear": True}, "director:ann")
+    assert code == 200 and store.get(1, "https://y/1") is None, "clear drops the row's correction"
+
+
+def types_ns(**kw):
+    import types
+    return types.SimpleNamespace(**kw)
 
 
 def _health_line(feed):

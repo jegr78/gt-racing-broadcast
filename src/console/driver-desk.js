@@ -267,6 +267,8 @@
     if (!td || typeof td.served_s !== "number") return "";
     var text = (td.feed ? "Tower follows Feed " + td.feed + ": " : "Tower uses the set delay: ") +
       td.served_s.toFixed(1) + " s";
+    if (td.feed && typeof td.correction_s === "number")
+      text += " (synced " + (td.correction_s >= 0 ? "+" : "") + td.correction_s.toFixed(1) + " s)";
     if (typeof td.target_s === "number" && td.target_s !== td.served_s) text += ", gliding to " + td.target_s.toFixed(1) + " s";
     return text;
   }
@@ -1512,6 +1514,20 @@
       act("/drivers/race/settings", {delay_s: isFinite(n) ? n : 0}, "Tower delay saved");
     });
     var towerNote = el("span", {cls: "muted"});
+    var syncEntry = el("select", {"aria-label": "Car to sync the tower on"});
+    var syncBtn = button("Sync tower", "", null, function () {
+      var entry = syncEntry.value;
+      if (!entry) return;
+      act("/drivers/race/tower-sync", {entry: entry}, function (d) {
+        return "Tower synced on " + entry + ": Feed " + d.feed + " runs " + d.measured_s.toFixed(1) + " s behind the race";
+      });
+    });
+    var syncClear = button("Clear sync", "", null, function () {
+      act("/drivers/race/tower-sync", {clear: true}, "Tower sync cleared for the stint on air");
+    });
+    var syncRow = el("div", {cls: "row"}, [el("label", {cls: "muted", text: "Sync as the car crosses the line in the program"}),
+                                           syncEntry, syncBtn, syncClear]);
+    syncRow.hidden = !dashboardToggle;
     var publicDelay = el("input", {type: "number", min: "0", max: "120", step: "1", placeholder: "delay s",
                                    "aria-label": "Public timing delay in seconds"});
     publicDelay.addEventListener("change", function () {
@@ -1873,6 +1889,7 @@
         el("div", {cls: "row"}, [onAir, el("label", {cls: "muted", text: "Tower delay (s)"}), delay,
                                  el("label", {cls: "muted", text: "Public delay (s)"}), publicDelay]),
         el("div", {cls: "row"}, [towerNote]),
+        syncRow,
         el("h3", {text: "Tyres"}),
         el("div", {cls: "row"}, [showTyre.label, showFuel.label]),
         tyreTable],
@@ -1919,6 +1936,8 @@
       onAir.className = s.visible ? "warn" : "";
       if (document.activeElement !== delay) delay.value = s.delay_s || 0;
       towerNote.textContent = towerDelayText(r.tower_delay);
+      keepSelect(syncEntry, (r.entries || []).map(function (e) { return [e.entry, e.entry]; }));
+      syncClear.disabled = !(r.tower_delay && typeof r.tower_delay.correction_s === "number");
       if (document.activeElement !== publicDelay) publicDelay.value = typeof s.public_delay_s === "number" ? s.public_delay_s : 30;
       showTyre.box.checked = s.show_compound !== false;
       showFuel.box.checked = s.show_fuel !== false;
