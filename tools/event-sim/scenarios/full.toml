@@ -13,8 +13,8 @@
 # Race Control approves them, the director resets the timer, sets 5 minutes and presses NEXT.
 # After the Super Pole the director presses QUALI RESULT, a viewer reads the result pages,
 # the director takes the table off air and ends the Q Part, which stops the event. Per-car
-# pace makes the knockout fixed: the 7 finalists and Q1's pole, and a Super Pole won by
-# Q1's slowest finalist, which then starts the race from pole. The next day: Start event in race mode.
+# pace makes the knockout fixed: the 7 finalists of Q1, a Super Pole a few tenths quicker
+# and won by Meridian, which then starts the race from pole. The next day: Start event in race mode.
 # One driver registers on the invite page, the others over the API; Race Control corrects
 # one request, rejects one and approves the rest with Approve all. The director starts
 # Part 1, plays intro and trailer, puts Comms 1 on program, resets the qualifying timer and
@@ -32,10 +32,10 @@
 # keep-gaps restart whose cars leave the box on Race Control's GO countdowns. In stint 3 a pit stop with a compound change; Race Control calls
 # the final lap when the race timer runs out; after the outro the director ends Part 1,
 # the only Part, which stops the event.
-# Of its 64 screenshots, 59 carry deck image names (`<slide>-<n>`): the race-day subset of the
+# Of its 69 screenshots, 60 carry deck image names (`<slide>-<n>`): the race-day subset of the
 # deck, see tools/CLAUDE.md for the families it does not produce. Two show the live timing
-# page, and three show the program where the obs role checks that the live timing table and
-# the red flag's Standby Cover hide the feed below them. The captions, chapters, cards and
+# page, three show the program where the obs role checks that the live timing table and
+# the red flag's Standby Cover hide the feed below them, and four show the knockout. The captions, chapters, cards and
 # focus are the walkthrough film's storyboard (spec 2026-11-24-event-walkthrough-video-design).
 # It runs in the workflow (about 36 min there plus the qualifying's 19); it exceeds the
 # local 2 GiB E2E unit.
@@ -247,14 +247,15 @@ timeout = "20s"
 caption = "A driver registers for Q1 on the invite page"
 focus = ["driver"]
 
-# The 7 finalists drive 3 m/s above their own pace and Apex 4.5, so the top 7 and the pole
-# stand clear of the lap to lap spread: at least 2 s between P7 and P8 on either line.
+# The pace evens out the finalists' grid slots 0.8 m/s above the first slot's pace and the
+# spread keeps each lap close to it: P1 to P7 of Q1 lie within a few tenths, 1.1 s or more
+# ahead of P8.
 [[step]]
 id = "quali_register"
 at = "after:quali_signup"
 role = "drivers:quali"
 do = "register"
-args = { segment = "Q1", skip = [{ entry = "Juniper Motorsport #10" }], pace = { "Apex Works #11" = 4.5, "Cedar Motorsport #33" = 3.0, "Echo Racing #55" = 3.0, "Granite GP #77" = 3.0, "Ion Racing #9" = 3.0, "Lakeside Racing #14" = 3.0, "Meridian Team #16" = 3.0 } }
+args = { segment = "Q1", skip = [{ entry = "Juniper Motorsport #10" }], pace = { "Apex Works #11" = 0.8, "Cedar Motorsport #33" = 1.04, "Echo Racing #55" = 1.28, "Granite GP #77" = 1.52, "Ion Racing #9" = 1.76, "Lakeside Racing #14" = 2.12, "Meridian Team #16" = 2.24 }, spread = 0.15 }
 expect = ["result('quali_register').registered == 13"]
 caption = "The other drivers register for Q1: every team drives it"
 focus = ["driver"]
@@ -487,6 +488,7 @@ at = "after:quali_result"
 role = "race_control"
 do = "view"
 args = { area = "qualifying" }
+shot = { name = "quali-advance-1", role = "race_control", element = ".area[data-area=\"qualifying\"] .adv-list" }
 chapter = "Super Pole (the day before)"
 caption = "The desk proposes the 7 fastest cars of Q1 by best lap for the Super Pole"
 focus = ["race_control"]
@@ -494,7 +496,7 @@ focus = ["race_control"]
 # The pace of quali_register makes these 7 the top of Q1, so the proposal stands.
 [[step]]
 id = "quali_advance"
-at = "after:advance_proposal+3s"
+at = "after:advance_proposal+6s"
 role = "race_control"
 do = "confirm_advance"
 args = { segment = "Super Pole" }
@@ -504,13 +506,31 @@ timeout = "20s"
 caption = "Race Control confirms them with one click. Places 8 to 14 stay as Q1 ranked them"
 focus = ["race_control", "director"]
 
-# Meridian finds 5 m/s in the Super Pole and the others 2, so it takes pole from Apex.
+# Each finalist is 0.15 m/s quicker than in Q1, a few tenths a lap, and Meridian 0.35 more,
+# so it takes pole by 0.1 to 0.8 s.
+# The panel's qualifying editor marks the Super Pole row CONFIRMED at its next poll.
+[[step]]
+id = "advance_director"
+at = "after:quali_advance"
+role = "director"
+do = "view"
+args = { area = "schedule" }
+
+[[step]]
+id = "shot_advance_director"
+at = "after:advance_director+4s"
+role = "api"
+do = "get"
+args = { path = "/status" }
+expect = ["relay.up"]
+shot = { name = "quali-advance-director-1", role = "director", element = "#qualSched" }
+
 [[step]]
 id = "sp_register"
-at = "after:quali_advance"
+at = "after:shot_advance_director"
 role = "drivers:sp"
 do = "register"
-args = { segment = "Super Pole", pace = { "Apex Works #11" = 2.0, "Cedar Motorsport #33" = 2.0, "Echo Racing #55" = 2.0, "Granite GP #77" = 2.0, "Ion Racing #9" = 2.0, "Lakeside Racing #14" = 2.0, "Meridian Team #16" = 5.0 } }
+args = { segment = "Super Pole", pace = { "Apex Works #11" = 0.95, "Cedar Motorsport #33" = 1.07, "Echo Racing #55" = 1.19, "Granite GP #77" = 1.31, "Ion Racing #9" = 1.43, "Lakeside Racing #14" = 1.55, "Meridian Team #16" = 2.02 }, spread = 0.1 }
 expect = ["result('sp_register').registered == 7",
           "sorted(result('sp_register').entries) == sorted(result('quali_advance').entries)"]
 caption = "Only the 7 finalists can sign up for the Super Pole, and they do"
@@ -641,6 +661,7 @@ do = "quali_result"
 args = { on = true }
 expect = ["relay.status.quali_result", "obs.scene == 'Stint'", "obs.shown('Stint', 'Live Timing')"]
 timeout = "15s"
+shot = { name = "quali-result-program-1", role = "obs" }
 chapter = "Qualifying result (the day before)"
 caption = "The director presses QUALI RESULT: the result goes on air"
 focus = ["director", "program"]
@@ -656,6 +677,7 @@ expect = ["page('viewer').cars == 14",
           "'Qualifying result' in page('viewer').session",
           "len(having([page('viewer').rows[0]], 'Meridian')) == 1"]
 timeout = "45s"
+shot = "quali-result-public-1"
 caption = "The Super Pole sets places 1 to 7 and Q1 places 8 to 14"
 focus = ["viewer", "program"]
 

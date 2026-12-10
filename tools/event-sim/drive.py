@@ -54,6 +54,8 @@ REFUEL_LPS = 3.0            # then refuelling until the next car leaves
 DEFAULT_TRACK_M = 1200.0
 STARTS = ("standing", "flying")
 FINISH_TAIL_S = 3.0            # a car runs on past the line after its flag, sending, as GT7 does
+SLOT_STEP_MPS = 0.12           # each grid slot down starts this much slower
+LAP_SPREAD_MPS = 0.45          # each lap's pace lies this far either way around the car's own
 HOLD_GAIN = 0.5                # 1/s: how fast a held car closes on its wanted gap
 
 TEAMS = ("Apex Works #11", "Blue Harbor Racing #22", "Cedar Motorsport #33", "Delta Sim Team #44",
@@ -311,12 +313,16 @@ class Field:
     serialises a field with its lock."""
 
     def __init__(self, line_trace, send, seed=7, pace_mps=RACE_MPS, gap_m=GRID_GAP_M, positions=False,
-                 start="standing"):
+                 start="standing", spread=LAP_SPREAD_MPS):
         """`positions` fills GT7's race position (0x84) with each car's place on the road. `start`
         is GT7's race start: standing, where lap 1 is no valid lap, or flying, where the cars
-        leave the grid at racing speed and lap 1 counts."""
+        leave the grid at racing speed and lap 1 counts. `spread` (m/s) bounds each lap's pace
+        either way around the car's own."""
         if start not in STARTS:
             raise ValueError(f"the start is standing or flying, not {start!r}")
+        if type(spread) not in (int, float) or not 0 <= spread <= LAP_SPREAD_MPS:
+            raise ValueError(f"the lap spread is 0-{LAP_SPREAD_MPS} m/s, not {spread!r}")
+        self.spread = spread
         self.flying = start == "flying"
         self.line = Line(line_trace)
         self.positions = positions
@@ -351,7 +357,7 @@ class Field:
         senders = []
         for i, name in enumerate(drivers):
             senders.append(senders[i - 1] if i and name == drivers[i - 1] else Sender(name))
-        base = self.pace + 0.6 - 0.12 * k - self.rnd.uniform(0, 0.15)
+        base = self.pace + 0.6 - SLOT_STEP_MPS * k - self.rnd.uniform(0, 0.15)
         car = Car(k, entry, senders, base, FUEL_CAP - 0.6 * k, self.gap_m)
         self.cars.append(car)
         return car
@@ -680,7 +686,7 @@ class Field:
                 s.best_ms = s.last_ms if s.best_ms < 0 else min(s.best_ms, s.last_ms)
         s.line_t = now
         car.lap += 1
-        car.pace = car.base + self.rnd.uniform(-0.45, 0.45)
+        car.pace = car.base + self.rnd.uniform(-self.spread, self.spread)
         car.fuel = max(3.0, car.fuel - 2.6)
 
     def _stand_done(self, car, now):

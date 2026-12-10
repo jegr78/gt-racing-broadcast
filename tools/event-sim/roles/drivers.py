@@ -19,7 +19,7 @@ UNGAPPED_STEP_S = 1.0    # cars without a gap (lapped) leave after the last, thi
 class DriversRole(Role):
     """`register` (cars, stints or segment: one invite label such as Qualifying, whose
     qualifying plan registers only the entries the invite offers it, pace: {entry: m/s} on
-    top of each car's own, positions:
+    top of each car's own, spread: m/s each lap's pace lies around it, at most the default 0.45, positions:
     GT7's 0x84 position from the road order, start: standing (default, lap 1 is no valid lap) or
     flying (lap 1 counts), skip: [{entry, stint}] seats the `driver`
     page registers, now: the stints that register at once), `register_stint` (stint),
@@ -115,7 +115,7 @@ class DriversRole(Role):
             line = self.ctx.track_trace or drive.trace(drive.synthetic_path(length))
             field = drive.Field(line, self.client.ingest,
                                 seed=int(event.get("seed", 7)), positions=bool(args.get("positions")),
-                                start=start)
+                                start=start, spread=args.get("spread", drive.LAP_SPREAD_MPS))
             for entry in entries:
                 field.add(entry, [self._name(entry, s) for s in range(stints)])
             self._pace(field, args.get("pace", {}))

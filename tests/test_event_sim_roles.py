@@ -2478,6 +2478,10 @@ def t_drivers_take_a_pace_per_car_on_top_of_their_grid_pace():
     assert [round(q - p, 6) for p, q in bases] == [3.0, -1.5, 0.0], f"the pace adds to each car's own: {bases}"
     for bad, needle in (({a: 9}, "0.1-5"), ({"Z #9": 1.0}, "Z #9"), ([a], "pace is a table"), ({a: "x"}, "0.1-5")):
         fails(lambda bad=bad: drivers_role().do("register", {"pace": bad}), needle)
+    tight = drivers_role()
+    tight.do("register", {"spread": 0.1})
+    assert tight.field.spread == 0.1, "the spread reaches the field"
+    fails(lambda: drivers_role().do("register", {"spread": 1.0}), "spread")
 
 
 def t_drivers_drive_the_line_the_stack_gave_the_relay():
@@ -3268,6 +3272,12 @@ PROGRAM_SHOTS = {   # OBS's program where the obs role checks that a full-screen
     'program-redflag-1': ('opaque_redflag', '', ''),
     'program-live-timing-finish-1': ('opaque_finish', '', ''),
 }
+QUALI_SHOTS = {   # no deck image yet: the knockout's advance box, editor badge and result pages
+    'quali-advance-1': ('advance_proposal', 'race_control', '.area[data-area="qualifying"] .adv-list'),
+    'quali-advance-director-1': ('shot_advance_director', 'director', '#qualSched'),
+    'quali-result-program-1': ('quali_result_on_air', 'obs', ''),
+    'quali-result-public-1': ('quali_result_public', '', ''),
+}
 FULL_CHAPTERS = ["Qualifying (the day before)", "On air: Q1 (the day before)", "Super Pole (the day before)",
                  "Qualifying result (the day before)", "Race day: start the event",
                  "Drivers sign up", "Race start", "Stint 1 at the desk", "Next commentator", "Driver swap 1",
@@ -3327,8 +3337,8 @@ def t_the_sender_back_shot_waits_for_the_relay_to_end_the_estimate():
 def t_the_full_scenario_keeps_the_decks_60_shots():
     shots = {s.shot.name: (s.id, s.shot.role, s.shot.element) for s in _full().steps if s.shot}
     assert len(FULL_SHOTS) == 60, "the deck's race-day subset"
-    want = FULL_SHOTS | LIVE_TIMING_SHOTS | PROGRAM_SHOTS
-    assert len(shots) == 65 and shots == want, \
+    want = FULL_SHOTS | LIVE_TIMING_SHOTS | PROGRAM_SHOTS | QUALI_SHOTS
+    assert len(shots) == 69 and shots == want, \
         f"each name stays at its step, role and element: {sorted(set(shots.items()) ^ set(want.items()))}"
 
 
@@ -3708,12 +3718,22 @@ def t_the_full_scenario_qualifies_with_q1_and_a_super_pole_of_seven_on_racing_so
         "the confirmation follows the end of Q1 and comes before the finalists sign up"
     finalists = re.search(r"== (\[.*\])", next(e for e in confirm.expect if "entries" in e)).group(1)
     finalists = json.loads(finalists.replace("'", '"'))
-    fast = sorted(q1.args["pace"], key=lambda e: -q1.args["pace"][e])
-    assert len(finalists) == 7 and sorted(fast[:7]) == finalists and len(q1.args["pace"]) == 7, \
-        "the Q1 pace makes the 7 confirmed teams the top 7"
+    roster_order = drive.roster(14)
+
+    def edge(field, slots):
+        """Each car's pace above the first grid slot's: its push less its own slot's slower start."""
+        return {e: round(m - drive.SLOT_STEP_MPS * slots.index(e), 3) for e, m in field.args["pace"].items()}
+    q1_edge = edge(q1, roster_order)
+    assert sorted(q1.args["pace"]) == finalists and max(q1_edge.values()) - min(q1_edge.values()) < 0.01, \
+        f"the Q1 pace puts the 7 confirmed teams level on top: {q1_edge}"
     assert sorted(sp.args["pace"]) == finalists, "the Super Pole field paces the finalists"
-    sp_pole = max(sp.args["pace"], key=lambda e: sp.args["pace"][e])
-    assert sp_pole != fast[0], "the Super Pole reorders the finalists: its pole is not Q1's"
+    sp_slots = [e for e in roster_order if e in finalists]
+    sp_edge = edge(sp, sp_slots)
+    sp_pole = max(sp_edge, key=sp_edge.get)
+    rest = sorted(v for e, v in sp_edge.items() if e != sp_pole)
+    assert sp_edge[sp_pole] - rest[-1] >= 0.3 and rest[-1] - rest[0] < 0.01, \
+        f"one finalist finds the Super Pole's pole, the others stay level: {sp_edge}"
+    assert all(sp_edge[e] > q1_edge[e] for e in finalists), "every finalist is quicker in the Super Pole"
     nxt = [s for s in q if s.do == "next"]
     assert len(nxt) == 1 and _after(by, nxt[0].id, confirm.id) and _after(by, starts[sp.role].id, nxt[0].id) \
         and "race.segment == 'Super Pole'" in nxt[0].expect, "NEXT puts the Super Pole on air before its cars go out"
