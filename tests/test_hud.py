@@ -1295,6 +1295,34 @@ def t_config_roster_reads_class_and_class_color():
     assert "carClass" not in plain and "classColor" not in plain, "columns are optional"
 
 
+def t_config_roster_reads_the_quali_group():
+    r = m.parse_config_roster("Teams,Quali Group\nAlpha #1, A \nBeta #2,\nGamma #3," + "G" * 40 + "\n")
+    assert r["Alpha #1"]["qualiGroup"] == "A", r
+    assert r["Beta #2"]["qualiGroup"] == "", r
+    assert r["Gamma #3"]["qualiGroup"] == "G" * 24, "the group name is capped at 24 chars"
+    assert "qualiGroup" not in m.parse_config_roster("Teams\nX #1\n")["X #1"], "the column is optional"
+
+
+def t_quali_driver_change_reads_the_first_cell_and_allows_by_default():
+    for text, allowed in (("Teams\nA\n", True), ("Teams,Quali Driver Change\nA,\n", True),
+                          ("Teams,Quali Driver Change\nA,\nB, No \n", False),
+                          ("Teams,Quali Driver Change\nA,OFF\n", False),
+                          ("Teams,Quali Driver Change\nA,false\n", False),
+                          ("Teams,Quali Driver Change\nA,0\nB,yes\n", False),
+                          ("Teams,Quali Driver Change\nA,yes\n", True), ("", True)):
+        assert m.parse_quali_driver_change(text) is allowed, (text, allowed)
+
+
+def t_hudsource_carries_the_quali_driver_change():
+    import tempfile, os as _os
+    hs = m.HudSource("http://overlay", "http://config", _os.path.join(tempfile.mkdtemp(), "hud.cache.json"))
+    assert hs.quali_driver_change() is True, "allowed until the Sheet says otherwise"
+    hs._fetch = lambda url, timeout=10: (OVERLAY_CSV if url == "http://overlay"
+                                         else "Teams,Quali Driver Change\nAlpha #1,no\n")
+    assert hs.refresh() is True
+    assert hs.quali_driver_change() is False
+
+
 def t_hud_slots_hidden_when_empty_even_if_visible():
     import sys as _sys
     _sys.path.insert(0, os.path.join(ROOT, "src", "scripts"))

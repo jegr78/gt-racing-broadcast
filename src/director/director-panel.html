@@ -278,6 +278,10 @@
   .urls select:focus{border-color:var(--blue);box-shadow:0 0 0 3px rgba(58,160,255,.18)}
   .urls select:disabled{opacity:.45}
   .urls td.act{width:130px;white-space:nowrap;text-align:right}
+  .urls .qplan{display:block;margin-top:4px;font-size:10px;line-height:1.35;color:var(--muted)}
+  .urls .qplan[hidden]{display:none}
+  .urls .qcls:not(:empty)+.qent:not(:empty)::before{content:" · "}
+  .urls .planerr{display:block;color:#ffb0b0}
   .urls .save,.urls .clear,.urls .syncnow{display:inline-block;width:auto;font-family:var(--mono);font-size:9px;
     padding:4px 7px;margin:0 0 0 4px;border-radius:6px;border:1px solid var(--edge);background:#141a21;cursor:pointer}
   .urls .save{border-color:var(--live);color:#9fe9bd}
@@ -1020,19 +1024,14 @@
 
             <!-- Qualifying schedule (shown in qualifying mode) -->
             <div id="qualSched" hidden>
-              <table><tbody>
-                <tr id="qualRow">
-                  <td class="rn">Q<span class="livebadge" id="qualLive"></span><span class="syncbadge" id="qualSync">IN RELAY</span></td>
-                  <td style="width:22%"><select class="nm" id="qualNm" title="Streamer (Configuration vocab)"></select></td>
-                  <td style="width:18%"><select class="st" id="qualSt" title="Stint label (Configuration vocab)"></select></td>
-                  <td><input class="u" id="qualUrl" placeholder="youtube.com/watch?v=… · twitch.tv/<channel> · UC…"></td>
-                  <td class="act"><button class="save" id="qualSave">SAVE</button><button class="syncnow" id="qualSyncNow" hidden>SYNC NOW</button><button class="clear" id="qualClear">CLEAR</button></td>
-                </tr>
-              </tbody></table>
-              <div class="hint" id="qualInfo">Qualifying: one stream, served on <b>Feed A</b>.
-                Edits write the <b>Qualifying</b> tab in the Sheet. The feed picks it up on
-                RELOAD A / NEXT (or on the mode switch). On switch the HUD STREAMER/STINT follow
-                this row.</div>
+              <table><tbody id="qualBody"></tbody></table>
+              <button class="add" id="qualAdd">+ ADD ROW</button>
+              <div class="hint" id="qualInfo">Qualifying: one row per segment, in running order. The
+                segments alternate <b>Feed A</b> and <b>Feed B</b> like stints, and NEXT puts the next row on air. Edits write the
+                <b>Qualifying</b> tab in the Sheet. The feed picks them up on RELOAD A / NEXT (or on
+                the mode switch), and the HUD STREAMER/STINT follow the row on air. The line
+                under a URL shows the segment plan, <b>Class</b> · <b>Entrants</b>: edit them in the
+                Sheet. <b>CLEAR URL</b> removes only the stream link.</div>
             </div>
 
             <!-- POV, shown in both modes: it is a separate, mode-independent feed -->
@@ -3331,8 +3330,6 @@ $("#povSave").addEventListener("click", async ()=>{
   finally{ btn.disabled = false; }
 });
 $("#povSyncNow").addEventListener("click", ()=>syncNow("/pov/sync", {}, "POV"));
-$("#qualSyncNow").addEventListener("click", ()=>
-  syncNow("/qualifying/sync", {row: Number($("#qualRow").dataset.sheetRow || 2)}, "Qualifying row"));
 $("#povUrl").addEventListener("input", ()=>$("#povUrl").dataset.dirty = 1);
 $("#povName").addEventListener("input", ()=>$("#povName").dataset.dirty = 1);
 
@@ -3349,7 +3346,7 @@ async function schedPoll(){
       tr.dataset.sheetRow = row.sheetRow;
       tr.querySelector(".livebadge").textContent = row.live || "";
       // In qualifying mode /schedule/data serves the qualifying rows; their state
-      // belongs to the Qualifying row below, not to this (hidden) race table.
+      // belongs to the Qualifying table below, not to this (hidden) race table.
       if (relayMode !== "qualifying")
         applySync("sched:" + row.sheetRow, "Schedule row " + row.row, row.sync, row.sync_error,
                   tr.querySelector(".save"), tr.querySelector(".syncbadge"), tr.querySelector(".syncnow"));
@@ -3426,37 +3423,64 @@ function applySolo(isSolo, template){
     soloLayout(template);
   }
 }
-function qualRowBusy(){
-  const tr = $("#qualRow");
-  return tr.dataset.dirty || tr.contains(document.activeElement) ||
-         Date.now() - Number(tr.dataset.saved||0) < SAVE_GUARD_MS;
+// One Qualifying-tab row per segment, keyed by its physical sheet row so a row that
+// leaves the poll never hands its sheet line to a neighbour.
+function qualRow(sheetRow){
+  let tr = document.querySelector(`#qualBody tr[data-sheet-row="${sheetRow}"]`);
+  if (tr) return tr;
+  tr = document.createElement("tr"); tr.dataset.sheetRow = sheetRow;
+  tr.innerHTML = `<td class="rn"><span class="qn"></span><span class="livebadge"></span><span class="syncbadge">IN RELAY</span></td>
+    <td style="width:22%"><select class="nm" title="Streamer (Configuration vocab)"></select></td>
+    <td style="width:18%"><select class="st" title="Segment label (Configuration Stints vocab)"></select></td>
+    <td><input class="u" placeholder="youtube.com/watch?v=… · twitch.tv/<channel> · UC…"><span class="qplan" hidden><span class="qcls" title="Class (Qualifying tab, edit in the Sheet)"></span><span class="qent" title="Entrants (Qualifying tab, edit in the Sheet)"></span></span></td>
+    <td class="act"><button class="save">SAVE</button><button class="syncnow" hidden>SYNC NOW</button><button class="clear">CLEAR URL</button></td>`;
+  fillSchedSelect(tr.querySelector(".nm"), schedOptions.streamer, "");
+  fillSchedSelect(tr.querySelector(".st"), schedOptions.stint, "");
+  tr.querySelectorAll("input,select").forEach(inp=>{
+    inp.addEventListener("input", ()=>tr.dataset.dirty = 1);
+    inp.addEventListener("change", ()=>tr.dataset.dirty = 1);
+  });
+  tr.querySelector(".save").addEventListener("click", ()=>qualSave(tr));
+  tr.querySelector(".syncnow").addEventListener("click", ()=>
+    syncNow("/qualifying/sync", {row: Number(tr.dataset.sheetRow)}, "Qualifying " + qualName(tr)));
+  tr.querySelector(".clear").addEventListener("click", ()=>{
+    const live = tr.querySelector(".livebadge").textContent;
+    if (!confirm("Clear the stream link (URL) of qualifying " + qualName(tr) + " in the sheet?" +
+                 " Streamer + segment stay." +
+                 (live ? ` Feed ${live} keeps playing until RELOAD ${live} / NEXT.` : ""))) return;
+    tr.querySelector(".u").value = "";
+    qualSave(tr);
+  });
+  $("#qualBody").appendChild(tr);
+  return tr;
 }
-async function qualSave(){
-  const btn = $("#qualSave");
+function qualName(tr){ return tr.querySelector(".qn").textContent || "row " + tr.dataset.sheetRow; }
+async function qualSave(tr){
+  const btn = tr.querySelector(".save"), name = qualName(tr);
   btn.disabled = true; btn.textContent = "…"; btn.classList.remove("ok", "syncing");
-  const sheetRow = Number($("#qualRow").dataset.sheetRow || 2);   // first data row under the header
   try{
     const r = await fetch("/qualifying/set", {method:"POST", cache:"no-store",
       headers:{"Content-Type":"application/json"},
-      body: JSON.stringify({row: sheetRow, url: $("#qualUrl").value.trim(),
-                            name: $("#qualNm").value.trim(), stint: $("#qualSt").value.trim()})});
+      body: JSON.stringify({row: Number(tr.dataset.sheetRow), url: tr.querySelector(".u").value.trim(),
+                            name: tr.querySelector(".nm").value.trim(), stint: tr.querySelector(".st").value.trim()})});
     const d = await r.json();
-    if (d.error){ log("Qualifying: " + d.error, "err"); toast("Qualifying: " + d.error); btn.textContent = "SAVE"; return; }
-    delete $("#qualRow").dataset.dirty; $("#qualRow").dataset.saved = Date.now();
+    if (d.error){ log("Qualifying " + name + ": " + d.error, "err"); toast("Qualifying " + name + ": " + d.error); btn.textContent = "SAVE"; return; }
+    delete tr.dataset.dirty; tr.dataset.saved = Date.now();
     btn.textContent = "SYNCING…"; btn.classList.add("syncing");
-    log("Qualifying row saved: feed picks it up on RELOAD A / NEXT (or on QUALIFYING MODE).");
-  }catch(e){ log("Qualifying save failed: " + e, "err"); toast("Qualifying save failed"); btn.textContent = "RETRY"; }
+    const live = tr.querySelector(".livebadge").textContent;
+    log("Qualifying " + name + " saved" + (live ? `: feed ${live} picks it up on RELOAD ${live} / NEXT` : ""));
+  }catch(e){ log("Qualifying save failed: " + e, "err"); toast("Qualifying " + name + " save failed"); btn.textContent = "RETRY"; }
   finally{ btn.disabled = false; }
 }
-$("#qualSave").addEventListener("click", qualSave);
-$("#qualClear").addEventListener("click", ()=>{
-  if (!confirm("Clear the qualifying row (streamer + stint + URL) in the sheet?")) return;
-  $("#qualNm").value = ""; $("#qualSt").value = ""; $("#qualUrl").value = "";
-  qualSave();
-});
-$("#qualRow").querySelectorAll("input,select").forEach(el=>{
-  el.addEventListener("input", ()=>$("#qualRow").dataset.dirty = 1);
-  el.addEventListener("change", ()=>$("#qualRow").dataset.dirty = 1);
+$("#qualAdd").addEventListener("click", ()=>{
+  // The row under the last known sheet row; row 2 is the first under the header.
+  let maxSheet = 1;
+  document.querySelectorAll("#qualBody tr").forEach(r=>{
+    maxSheet = Math.max(maxSheet, Number(r.dataset.sheetRow || 0));
+  });
+  const tr = qualRow(maxSheet + 1); tr.dataset.dirty = 1;
+  tr.querySelector(".qn").textContent = "Q" + document.querySelectorAll("#qualBody tr").length;
+  tr.querySelector(".nm").focus();
 });
 $("#modeSwitch").addEventListener("click", async (e)=>{
   e.preventDefault(); e.stopPropagation();   // it lives in the <summary>, so do not toggle the details
@@ -3481,22 +3505,41 @@ async function qualPoll(){
     if (d.error) return;
     qualAvailable = !!d.available;
     $("#modeSwitch").hidden = !qualAvailable;   // race-only install: no switch
-    ["qualNm","qualSt","qualUrl","qualSave","qualClear"].forEach(id=>$("#"+id).disabled = !qualAvailable);
+    $("#qualAdd").disabled = !qualAvailable;
+    $("#qualBody").querySelectorAll("input,select,button").forEach(el=>el.disabled = !qualAvailable);
     if (!qualAvailable){
       $("#qualInfo").textContent = "Qualifying tab not available (no 'Qualifying' tab in the sheet, or --no-qualifying / custom CSV URL).";
       return;
     }
-    const row = (d.rows && d.rows[0]) || null;
-    $("#qualLive").textContent = row && row.live ? row.live : "";
-    // From sync_rows, so a CLEAR that emptied the row still shows its state.
-    const qst = (d.sync_rows || {})[String($("#qualRow").dataset.sheetRow || (row && row.sheetRow) || 2)] || {};
-    applySync("qual", "Qualifying row", qst.sync, qst.sync_error,
-              $("#qualSave"), $("#qualSync"), $("#qualSyncNow"));
-    const busy = qualRowBusy();
-    fillSchedSelect($("#qualNm"), schedOptions.streamer, busy ? null : (row ? (row.name||"") : ""));
-    fillSchedSelect($("#qualSt"), schedOptions.stint, busy ? null : (row ? (row.stint||"") : ""));
-    if (row) $("#qualRow").dataset.sheetRow = row.sheetRow;
-    if (!busy && row) $("#qualUrl").value = row.url || "";
+    const shown = new Set();
+    (d.rows || []).forEach((row, i)=>{
+      const tr = qualRow(row.sheetRow);
+      shown.add(String(row.sheetRow));
+      tr.querySelector(".qn").textContent = "Q" + (i + 1);
+      tr.querySelector(".livebadge").textContent = row.live || "";
+      tr.querySelector(".qplan").hidden = !(row.class || row.entrants || row.error);
+      tr.querySelector(".qcls").textContent = row.class || "";
+      const ent = tr.querySelector(".qent");
+      ent.textContent = row.entrants || "";
+      if (row.error){
+        const err = document.createElement("span");
+        err.className = "planerr"; err.textContent = row.error;
+        ent.appendChild(err);
+      }
+      const busy = rowBusy(tr);
+      fillSchedSelect(tr.querySelector(".nm"), schedOptions.streamer, busy ? null : (row.name || ""));
+      fillSchedSelect(tr.querySelector(".st"), schedOptions.stint, busy ? null : (row.stint || ""));
+      if (!busy) tr.querySelector(".u").value = row.url || "";
+    });
+    // From sync_rows, so a save that emptied its row still shows its state.
+    document.querySelectorAll("#qualBody tr").forEach(tr=>{
+      const sr = String(tr.dataset.sheetRow);
+      const st = (d.sync_rows || {})[sr];
+      const row = (d.rows || []).find(r=>String(r.sheetRow) === sr) || st || {};
+      if (!shown.has(sr) && !st && !rowBusy(tr)){ tr.remove(); return; }
+      applySync("qual:" + sr, "Qualifying " + qualName(tr), row.sync, row.sync_error,
+                tr.querySelector(".save"), tr.querySelector(".syncbadge"), tr.querySelector(".syncnow"));
+    });
   }catch(e){}
 }
 

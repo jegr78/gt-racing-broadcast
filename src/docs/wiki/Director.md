@@ -558,7 +558,7 @@ switch button (**switch → QUALIFYING** / **switch → RACE**): see
 [Qualifying](#director-panel-qualifying). The body follows the mode: in **race**
 mode it shows the Schedule tab entries (one per stint: **Streamer** + **Stint**
 label dropdowns + stream URL; rows currently assigned to a live feed are marked A
-or B); in **qualifying** mode it shows the single Qualifying row instead. The
+or B); in **qualifying** mode it shows the Qualifying tab's rows instead. The
 **POV** URL field sits below and is shown in **both** modes (POV is a separate,
 mode-independent feed). The Streamer and Stint dropdowns draw from the **same**
 Configuration vocabulary as the HUD row dropdowns, so a row's values can never
@@ -610,16 +610,23 @@ block, not a separate one:
 
 - The Schedule header's single **switch → QUALIFYING** / **switch → RACE** button
   switches the relay's *active schedule*. In qualifying mode the relay serves the
-  **Qualifying** sheet tab on **Feed A** (Feed B idles: there is only one
-  stream), so OBS needs no scene change, and the mode chip turns **QUALIFYING**.
+  **Qualifying** sheet tab like the race schedule: the first segment on **Feed A**,
+  the next one waiting on **Feed B** (with a single row Feed B idles), so OBS needs
+  no scene change, and the mode chip turns **QUALIFYING**.
   The switch re-points the feeds (it interrupts a running pull, so it is a
   between-session action, like the FEEDS → STINT takeover, and asks for
   confirmation) and, on switch, the HUD's Streamer + Stint label follow the
   qualifying row: same mechanism as a race handover.
-- In qualifying mode the body shows a single editor row (**Streamer** + **Stint**
-  dropdowns from the Configuration vocab + stream **URL**) that writes the
-  **Qualifying** tab, in place of the race rows. CLEAR empties the row. The POV
-  row stays available in both modes.
+- In qualifying mode the body shows one editor row per Qualifying-tab row, one per
+  segment in running order (**Q1**, **Q2**, …): **Streamer** + segment label
+  dropdowns from the Configuration vocab + stream **URL**, the row's live badge
+  (**A** while it is on air) and the same **SAVE**, **SYNC NOW** and **IN RELAY**
+  states as the race rows. **+ ADD ROW** adds a segment below the last one, and
+  **CLEAR URL** removes only the stream link. Two read-only cells show the row's
+  **Class** and **Entrants** from the Sheet, with the error of a broken
+  [segment plan](Sheet-Template#qualifying-tab) below them; edit them in the
+  Sheet. NEXT moves Feed A to the next segment. The POV row stays available in
+  both modes.
 
 The relay can also be brought up directly in qualifying mode with
 `racecast event start --qualifying` (or `racecast relay start --qualifying`).
