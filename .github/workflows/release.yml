@@ -29,6 +29,25 @@ jobs:
           else
             gh release create "$TAG" --generate-notes
           fi
+      # A hand-written docs/releases/<tag>.md goes above the generated notes, once.
+      - name: Put the release summary above the generated notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          summary="docs/releases/$TAG.md"
+          if [ ! -f "$summary" ]; then
+            echo "No $summary"
+            exit 0
+          fi
+          body=$(gh release view "$TAG" --json body --jq .body)
+          first=$(head -n 1 "$summary")
+          if [ "${body#"$first"}" != "$body" ]; then
+            echo "The summary is already in place"
+            exit 0
+          fi
+          { cat "$summary"; printf '\n---\n\n%s\n' "$body"; } > "$RUNNER_TEMP/notes.md"
+          gh release edit "$TAG" --notes-file "$RUNNER_TEMP/notes.md"
   build:
     needs: create-release
     timeout-minutes: 90

@@ -34,7 +34,9 @@ trigger on-tag workflows, so `release-please.yml` dispatches `release.yml`
 explicitly. `release.yml` fails at once on a ref that is not a `v*` tag, so a
 dispatch from a branch cannot publish a release named after it. It creates the
 GitHub release only when release-please has not already done so; any other create
-failure stops the run before the builds. `ci.yml` runs the suite on all
+failure stops the run before the builds. A hand-written `docs/releases/<tag>.md` (a summary
+and upgrade steps, e.g. for a major release) goes above the generated notes of that
+release, once; without the file the notes stay as release-please wrote them. `ci.yml` runs the suite on all
 three OSes for every PR. A PR whose diff touches only `CHANGELOG.md`, `version.txt` and
 `.release-please-manifest.json` (the release-please PR) skips every `ci.yml` job but
 `lint`: the `scope` job decides from the diff, never the branch name, which a fork can
