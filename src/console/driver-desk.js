@@ -26,6 +26,7 @@
     ".dd button.alarm{border-color:#ff4d5e;color:#ff4d5e;font-weight:600}",
     ".dd button.armed{background:#ff4d5e;color:#fff}",
     ".dd .due{border:1px solid #ffb454;color:#ffb454;border-radius:6px;padding:6px 9px}",
+    ".dd .floorwarn{color:#ffb454}",
     ".dd input[type=number]{width:6.5em}",
     ".dd input[type=text]{width:9em}.dd input[type=text].wide{width:13em}",
     ".dd input[type=text].grow{width:auto;flex:1 1 12em}",
@@ -271,6 +272,18 @@
       text += " (synced " + (td.correction_s >= 0 ? "+" : "") + td.correction_s.toFixed(1) + " s)";
     if (typeof td.target_s === "number" && td.target_s !== td.served_s) text += ", gliding to " + td.target_s.toFixed(1) + " s";
     return text;
+  }
+
+  function publicFloorText(pf) {
+    if (!pf || typeof pf.floor_s !== "number" || typeof pf.min_s !== "number") return "";
+    var tower = Math.max(0, pf.min_s - pf.floor_s - pf.buffer_s);
+    var parts = "tower " + tower.toFixed(1) + " + broadcast " + pf.floor_s.toFixed(1) + " + buffer " +
+      pf.buffer_s.toFixed(1) + " s";
+    return pf.warn
+      ? "The public timing can run ahead of the broadcast: set the public delay to at least " +
+        pf.min_s.toFixed(1) + " s (" + parts + ")."
+      : "League broadcast latency " + pf.floor_s.toFixed(1) + " s; the public delay needs at least " +
+        pf.min_s.toFixed(1) + " s (" + parts + ").";
   }
 
   function qualiRaceNote(r) {
@@ -1514,6 +1527,7 @@
       act("/drivers/race/settings", {delay_s: isFinite(n) ? n : 0}, "Tower delay saved");
     });
     var towerNote = el("span", {cls: "muted"});
+    var floorNote = el("span", {cls: "muted"});
     var syncEntry = el("select", {"aria-label": "Car to sync the tower on"});
     var syncBtn = button("Sync tower", "", null, function () {
       var entry = syncEntry.value;
@@ -1889,6 +1903,7 @@
         el("div", {cls: "row"}, [onAir, el("label", {cls: "muted", text: "Tower delay (s)"}), delay,
                                  el("label", {cls: "muted", text: "Public delay (s)"}), publicDelay]),
         el("div", {cls: "row"}, [towerNote]),
+        el("div", {cls: "row"}, [floorNote]),
         syncRow,
         el("h3", {text: "Tyres"}),
         el("div", {cls: "row"}, [showTyre.label, showFuel.label]),
@@ -1936,6 +1951,8 @@
       onAir.className = s.visible ? "warn" : "";
       if (document.activeElement !== delay) delay.value = s.delay_s || 0;
       towerNote.textContent = towerDelayText(r.tower_delay);
+      floorNote.textContent = publicFloorText(r.public_floor);
+      floorNote.className = r.public_floor && r.public_floor.warn ? "floorwarn" : "muted";
       keepSelect(syncEntry, (r.entries || []).map(function (e) { return [e.entry, e.entry]; }));
       syncClear.disabled = !(r.tower_delay && typeof r.tower_delay.correction_s === "number");
       if (document.activeElement !== publicDelay) publicDelay.value = typeof s.public_delay_s === "number" ? s.public_delay_s : 30;

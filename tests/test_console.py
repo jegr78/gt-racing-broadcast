@@ -496,6 +496,20 @@ def t_the_desk_says_which_delay_the_tower_serves():
     assert got[5] == "" and got[6] == "", f"nothing before the first tick: {got[5:]}"
 
 
+def t_the_desk_names_the_broadcast_floor_beside_the_public_delay():
+    got = _desk_fn("publicFloorText", """[
+      publicFloorText({floor_s: 3.5, min_s: 14.5, buffer_s: 5, warn: true}),
+      publicFloorText({floor_s: 3.5, min_s: 14.5, buffer_s: 5, warn: false}),
+      publicFloorText(null)]""")
+    if got is None:
+        return
+    assert got[0] == ("The public timing can run ahead of the broadcast: set the public delay to at least "
+                      "14.5 s (tower 6.0 + broadcast 3.5 + buffer 5.0 s)."), got[0]
+    assert got[1] == ("League broadcast latency 3.5 s; the public delay needs at least 14.5 s "
+                      "(tower 6.0 + broadcast 3.5 + buffer 5.0 s)."), got[1]
+    assert got[2] == "", "nothing without a live broadcast"
+
+
 def t_the_tower_sync_is_a_desk_route_the_relay_keeps_for_the_director():
     path = ["drivers", "race", "tower-sync"]
     assert cp.decide({"director"}, path, "POST") == cp.ALLOW

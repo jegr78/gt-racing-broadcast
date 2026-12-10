@@ -4886,6 +4886,91 @@ def twitch_offset_source(url, twitch_token, tier, resolve=None, get=None, clock=
     return read
 
 
+BROADCAST_FLOOR_POLL_S = 30.0
+BROADCAST_FLOOR_SAMPLES = 6
+
+
+class BroadcastFloor:
+    """The latency of the league's own live broadcast (#1456): how far the edge of its
+    HLS playlist runs behind wall time, averaged over the last reads. Only while a
+    broadcast of the Channel tab is live, and only its playlist is read."""
+
+    def __init__(self, channel_source, tracker, cookies, resolve=None, read=None,
+                 twitch_source=None, logger=None):
+        self.channel_source = channel_source
+        self.tracker = tracker
+        self.logger = logger
+        self._read = read or (lambda u: _read_playlist(u, cookies))
+        self._resolve = resolve or (lambda vid: resolve_hls(
+            f"https://www.youtube.com/watch?v={vid}", cookies, logger or LOG)[0])
+        self._twitch = twitch_source or (lambda login: twitch_offset_source(
+            f"https://www.twitch.tv/{login}", None, "emergency"))
+        self._lock = threading.Lock()
+        self._lags = collections.deque(maxlen=BROADCAST_FLOOR_SAMPLES)
+        self._key, self._src = None, None
+        self.stop_evt = threading.Event()
+
+    def floor_s(self):
+        with self._lock:
+            return feed_offset_s(list(self._lags), 0.0)
+
+    def _target(self):
+        """(key, source factory) of the first live broadcast, False while that is not
+        known, or None when none is live."""
+        for platform, channel in self.channel_source.get():
+            if platform == "youtube" and self.tracker is not None:
+                ids = self.tracker.lookup(channel)
+                if ids is None:
+                    return False
+                if ids:
+                    vid = ids[0]
+                    def make(v=vid):
+                        hls = self._resolve(v)
+                        return offset_playlist_source(hls, self._read) if hls else None
+                    return "yt:" + vid, make
+            elif platform == "twitch":
+                login = broadcast_chat.twitch_login(channel)
+                if login:
+                    return "twitch:" + login, (lambda lg=login: self._twitch(lg))
+        return None
+
+    def poll(self, now=None):
+        target = self._target()
+        if target is False:
+            return
+        with self._lock:
+            if target is None or target[0] != self._key:
+                self._lags.clear()
+                self._key, self._src = (None, None) if target is None else (target[0], None)
+        if target is None:
+            return
+        src = self._src or target[1]()
+        if src is None:
+            return
+        try:
+            edge = playlist_edge_time(src())
+        except Exception:   # noqa: BLE001  the floor is a bonus; the next poll resolves again
+            with self._lock:
+                self._src = None
+                self._lags.clear()
+            return
+        with self._lock:
+            if self._key != target[0]:
+                return
+            self._src = src
+            if edge is not None:
+                self._lags.append(max(0.0, (time.time() if now is None else now) - edge))
+
+    def run(self):
+        while not self.stop_evt.is_set():
+            try:
+                self.poll()
+            except Exception as e:   # noqa: BLE001  a bad cycle must not end the reader
+                if self.logger:
+                    self.logger.warning("broadcast floor read failed: %s: %s", type(e).__name__, e)
+            self.stop_evt.wait(BROADCAST_FLOOR_POLL_S)
+
+
 # --- Per-platform cookie / ad-detection helpers (used by the Feed pull loop) ---
 def cookies_for(platform, cookie_dir):
     """Resolve the cookie file for a platform inside the shared cookie dir.
@@ -18663,6 +18748,10 @@ def main():
         multi_lobby=lambda: not relay.solo, recording_dir=runtime)
     relay.tower_sync = TowerSync(os.path.join(runtime, "tower-sync.json"))
     race_svc.use_tower_offset(relay.tower_offset)
+    if channel_source is not None:
+        broadcast_floor = BroadcastFloor(channel_source, live_tracker, cookies, logger=LOG)
+        race_svc.use_broadcast_floor(broadcast_floor.floor_s)
+        threading.Thread(target=broadcast_floor.run, daemon=True).start()
     _hub_invite = driver_invite.Cache(driver_invite.path_in(runtime))
     driver_hub = driver_ingest.Hub(multi_lobby=lambda: not relay.solo, on_sample=race_svc.update,
                                    invite_id=lambda: (_hub_invite.get() or {}).get("id"))

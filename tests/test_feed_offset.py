@@ -360,6 +360,83 @@ def t_the_panel_shows_the_offset_of_a_serving_feed():
     assert "feed offset" not in _health_line(dict(serving, feed_offset_s=None)), \
         "no estimate yet: nothing to show"
 
+
+
+def _floor(channels, tracker_ids=None, resolve=None, playlists=None, clock=None):
+    reads = []
+    def read(url):
+        reads.append(url)
+        body = (playlists or {}).get(url)
+        if isinstance(body, Exception):
+            raise body
+        return body
+    tracker = types_ns(lookup=(tracker_ids or {}).get)
+    src = types_ns(get=lambda: list(channels))
+    fl = m.BroadcastFloor(src, tracker, cookies=None,
+                          resolve=resolve or (lambda vid: f"https://hls/{vid}.m3u8"),
+                          read=read, twitch_source=lambda login: (lambda: read(f"https://tw/{login}.m3u8")))
+    return fl, reads
+
+
+def _media(edge_iso, seg=2.0):
+    return f"#EXTM3U\n#EXT-X-TARGETDURATION:2\n#EXT-X-PROGRAM-DATE-TIME:{edge_iso}\n#EXTINF:{seg},\nseg1.ts\n"
+
+
+def t_the_broadcast_floor_reads_the_leagues_live_playlist():
+    edge = datetime.datetime(2026, 12, 10, 20, 0, 0, tzinfo=datetime.timezone.utc)
+    body = _media(edge.isoformat())
+    fl, reads = _floor([("youtube", "https://youtube.com/@league")], {"https://youtube.com/@league": ["vid1"]},
+                       playlists={"https://hls/vid1.m3u8": body})
+    assert fl.floor_s() is None, "nothing before the first read"
+    fl.poll(now=edge.timestamp() + 2.0 + 4.0)
+    fl.poll(now=edge.timestamp() + 2.0 + 6.0)
+    assert fl.floor_s() == 5.0, f"the mean lag of the playlist edge: {fl.floor_s()}"
+    assert reads == ["https://hls/vid1.m3u8"] * 2, f"only the broadcast's playlist is read: {reads}"
+
+
+def t_the_broadcast_floor_drops_when_the_broadcast_ends():
+    edge = datetime.datetime(2026, 12, 10, 20, 0, 0, tzinfo=datetime.timezone.utc)
+    ids = {"https://youtube.com/@league": ["vid1"]}
+    fl, _reads = _floor([("youtube", "https://youtube.com/@league")], ids,
+                        playlists={"https://hls/vid1.m3u8": _media(edge.isoformat()),
+                                   "https://hls/vid2.m3u8": _media(edge.isoformat())})
+    fl.poll(now=edge.timestamp() + 6.0)
+    assert fl.floor_s() == 4.0, fl.floor_s()
+    ids["https://youtube.com/@league"] = ["vid2"]
+    fl.poll(now=edge.timestamp() + 10.0)
+    assert fl.floor_s() == 8.0, "a new broadcast starts a fresh window"
+    ids["https://youtube.com/@league"] = []
+    fl.poll(now=edge.timestamp() + 12.0)
+    assert fl.floor_s() is None, "no live broadcast, no floor"
+
+
+def t_a_failed_broadcast_read_resolves_again_and_never_raises():
+    edge = datetime.datetime(2026, 12, 10, 20, 0, 0, tzinfo=datetime.timezone.utc)
+    resolves = []
+    def resolve(vid):
+        resolves.append(vid)
+        return None if len(resolves) == 1 else f"https://hls/{vid}.m3u8"
+    pl = {"https://hls/vid1.m3u8": OSError("gone")}
+    fl, _reads = _floor([("youtube", "c")], {"c": ["vid1"]}, resolve=resolve, playlists=pl)
+    fl.poll(now=edge.timestamp())
+    assert fl.floor_s() is None and resolves == ["vid1"], "a failed resolve reads nothing"
+    fl.poll(now=edge.timestamp())
+    assert fl.floor_s() is None and resolves == ["vid1", "vid1"], "the read failed after the resolve"
+    pl["https://hls/vid1.m3u8"] = _media(edge.isoformat())
+    fl.poll(now=edge.timestamp() + 5.0)
+    assert resolves == ["vid1"] * 3 and fl.floor_s() == 3.0, (resolves, fl.floor_s())
+
+
+def t_a_twitch_broadcast_reads_its_playlist_too():
+    edge = datetime.datetime(2026, 12, 10, 20, 0, 0, tzinfo=datetime.timezone.utc)
+    fl, reads = _floor([("twitch", "https://twitch.tv/league")],
+                       playlists={"https://tw/league.m3u8": _media(edge.isoformat())})
+    fl.poll(now=edge.timestamp() + 5.0)
+    assert fl.floor_s() == 3.0 and reads == ["https://tw/league.m3u8"], (fl.floor_s(), reads)
+    fl2, _r = _floor([("twitch", "https://twitch.tv/league")], playlists={})
+    fl2.poll(now=edge.timestamp())
+    assert fl2.floor_s() is None, "an offline Twitch channel has no playlist and no floor"
+
 if __name__ == "__main__":
     for name, fn in sorted(globals().items()):
         if name.startswith("t_") and callable(fn):
