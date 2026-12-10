@@ -780,9 +780,13 @@ It never carries connection ids, corrections or who made them.
   track layout; the next [new event](#new-event-or-continued-event) or a race reset clears it. A lap faster than the
   line allows at 120 m/s never counts. Race Control and the director can clear or set it
   (`POST /drivers/race/fastest`, with an optional `class` for one class's lap).
-- **Delay**: each audience gets its own. **Tower delay** holds the on-air dashboard, the
-  stint it shows and the on-air live timing table back by up to 120 seconds to match the
-  commentator feed on air. **Public delay** does the same for the public timing page, a
+- **Delay**: each audience gets its own. The on-air dashboard, the stint it shows and the
+  on-air live timing table follow the [feed offset](Director#status-strip-and-feed-health) of the
+  commentator feed on air, so they match its picture. On a feed change the delay glides
+  at most a quarter second per second toward the new offset, a gap above 7.5 seconds
+  jumps. **Tower delay** (up to 120 seconds) is used while the feed on air has no offset:
+  a local stint, a solo event or a feed that does not serve yet. The Dashboard area says
+  which one the tower uses. **Public delay** does the same for the public timing page, a
   timing host and the league widgets there; it defaults to 30 seconds so the page never
   shows a pass before the stream does. Race Control, the director and the Commentator
   Cockpit keep the live race. **Show dashboard**, **Hide dashboard** and the display
