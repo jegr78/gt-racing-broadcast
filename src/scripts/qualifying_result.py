@@ -101,8 +101,8 @@ def _segments(raw):
 
 
 def _plan(raw):
-    """A stored plan {segments: quali_ranking.snapshot, advanced: {label: [entries]}}
-    validated, or None."""
+    """A stored plan {segments: quali_ranking.snapshot, advanced: {label: [entries]},
+    classes: {entry: class}} validated, or None; a plan from before the classes has none."""
     if not isinstance(raw, dict) or not isinstance(raw.get("segments"), list) \
             or not 1 <= len(raw["segments"]) <= MAX_SEGMENTS:
         return None
@@ -130,7 +130,14 @@ def _plan(raw):
     advanced = _advanced(raw.get("advanced"), tops)
     if advanced is None:
         return None
-    return {"segments": raw["segments"], "advanced": advanced}
+    out = {"segments": raw["segments"], "advanced": advanced}
+    if "classes" in raw:
+        classes = raw["classes"]
+        if not isinstance(classes, dict) or len(classes) > MAX_QUALI \
+                or not all(_text(e) and _text(c) for e, c in classes.items()):
+            return None
+        out["classes"] = dict(classes)
+    return out
 
 
 def _advanced(raw, tops):
@@ -159,13 +166,14 @@ def _merged(segments):
     return [{"entry": e, "best_ms": ms, "segment": seg} for e, (ms, seg, _at) in order]
 
 
-def write(path, pick_id, segment, rows, now=None, deleted=(), plan=None, advanced=None):
+def write(path, pick_id, segment, rows, now=None, deleted=(), plan=None, advanced=None, classes=None):
     """Merge one segment's ranking `rows` into the result of layout `pick_id`. A row
     with a time replaces that entry's time in the segment; a row without one keeps a
     saved time unless the entry is in `deleted`; an entry the rows lack keeps what it
     had. A changed time is stamped with `now`, the moment that breaks a tie. `plan`, the
     quali_plan segments, and `advanced` {label: [entries]}, Race Control's confirmed
-    lists, replace the layout's stored plan; None drops it. Other layouts keep their
+    lists, replace the layout's stored plan; None drops it. `classes` {entry: class},
+    the roster's, go with the plan for the entries with times. Other layouts keep their
     times; beyond MAX_PICKS the one written longest ago goes. True once written;
     Refused, writing nothing, when the pick, the segment, the plan or a row would not
     read back, or the result would outgrow its caps."""
@@ -211,6 +219,8 @@ def write(path, pick_id, segment, rows, now=None, deleted=(), plan=None, advance
         if ms is not None or entry in deleted or entry not in times:
             old = times.get(entry, (None, None))
             times[entry] = old if old[0] == ms else (ms, None if ms is None else round(now, 3))
+    if stored_plan and classes is not None:
+        stored_plan["classes"] = {e: c for e, c in classes.items() if e in known and _text(c)}
     doc = {"v": 1, "pick": pick_id, "segment": segment, "at": now,
            "picks": {p: {k: {e: _stored(*t) for e, t in seg.items()} for k, seg in segs.items()}
                      for p, segs in picks.items()}}
@@ -289,7 +299,8 @@ def read(path, pick_id=None):
            "rows": _merged(picks[pick])}
     if pick in plans:
         out["plan"] = plans[pick]
-        out["rows"] = quali_ranking.rank(plans[pick]["segments"], picks[pick], plans[pick]["advanced"])
+        out["rows"] = quali_ranking.rank(plans[pick]["segments"], picks[pick], plans[pick]["advanced"],
+                                         plans[pick].get("classes"))
     return out
 
 

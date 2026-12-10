@@ -3877,6 +3877,25 @@ def t_the_saved_result_keeps_the_segment_plan():
         "a plan edit with an unchanged ranking is stored too, and rows without Class and Entrants are no plan"
 
 
+def t_class_super_poles_after_a_shared_q1_set_each_class_on_the_grid():
+    roster = {e: dict(GRID_ROSTER[e], carClass=c) for e, c in zip("ABCD", ("GT3", "GT3", "HY", "HY"), strict=True)}
+    plan = quali_plan.build([("u", "n", "Q1", 2), ("u", "n", "SP GT3", 3), ("u", "n", "SP HY", 4)],
+                            {2: {"class": "", "entrants": ""}, 3: {"class": "GT3", "entrants": "top 2 of Q1"},
+                             4: {"class": "HY", "entrants": "top 2 of Q1"}})
+    laps = {"Q1": {"C": 85000, "D": 85100, "A": 95000, "B": 95100},
+            "SP GT3": {"B": 94000, "A": 94100}, "SP HY": {"D": 84000, "C": 84100}}
+    ctx = {"roster": roster, "mode": "qualifying", "quali_segments": plan}
+    svc, _path = _quali_service(ctx)
+    for seg, best in laps.items():
+        ctx["stint"] = ctx["segment"] = seg
+        ctx["connections"] = [{"entry": e, "segment": seg, "name": e, "latest": {"best_ms": ms}}
+                              for e, ms in best.items()]
+        svc.tick()
+    grid, _clock, _p, _ctx = _grid_service(pick_id="6e378b", result_pick=None, path=svc._path, roster=roster)
+    assert grid.grid()["order"] == ["B", "A", "D", "C"], \
+        f"each class's Super Pole orders its cars from the shared Q1: {grid.grid()}"
+
+
 def t_a_race_tick_writes_no_qualifying_result():
     svc, path = _quali_service({"roster": ROSTER, "stint": 1, "mode": "race"})
     svc.tick()

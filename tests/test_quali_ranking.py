@@ -98,6 +98,23 @@ def t_each_class_ranks_within_its_own_segments():
         "the league orders the classes by the row order of their first segment"
 
 
+def t_class_super_poles_after_a_shared_q1_rank_each_class():
+    g, h = _teams("G", 4), _teams("H", 4)
+    plan = _plan(("Q1", "", ""), ("SP GT3", "GT3", "top 2 of Q1"), ("SP HY", "Hypercar", "top 2 of Q1"))
+    classes = {**{e: "GT3" for e in g}, **{e: "hypercar" for e in h}}
+    times = {"Q1": {**_timed(h, base=85000), **_timed(g, base=95000)}}
+    assert qk.proposal(plan[1], plan, times, classes=classes) == ["G01", "G02"], \
+        "a class Super Pole proposes the top of its own class only"
+    assert qk.proposal(plan[2], plan, times, classes=classes) == ["H01", "H02"], \
+        "the class compares in any case"
+    times["SP GT3"] = _timed(["G02", "G01"], base=94000)
+    times["SP HY"] = _timed(["H02", "H01"], base=84000)
+    rows = qk.rank(plan, times, classes=classes)
+    assert [r["entry"] for r in rows] == ["G02", "G01", "G03", "G04", "H02", "H01", "H03", "H04"], \
+        f"each class's Super Pole orders its top, the shared Q1 the rest of the class: {rows}"
+    assert [r["stage"] for r in rows] == [2, 2, 1, 1, 2, 2, 1, 1], rows
+
+
 def t_equal_times_the_one_set_first_wins():
     plan = _plan(("Q1", "", "A"), ("SP", "", "top 1 of Q1"))
     times = {"Q1": {"Alpha": (90000, 200.0), "Bravo": (90000, 100.0), "Charlie": (90500, 50.0)}}

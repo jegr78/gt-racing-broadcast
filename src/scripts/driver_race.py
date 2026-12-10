@@ -1259,23 +1259,26 @@ class Service:
             epoch = self._event_epoch
             deleted = self._quali_deleted
             sets = {e: s["text"] for e, s in self._tyres.summaries().items()} if recording else None
-        self._keep_quali_result(snap, ctx.get("segment"), quali_epoch, deleted, ctx.get("quali_segments"))
+        self._keep_quali_result(snap, ctx.get("segment"), quali_epoch, deleted, ctx.get("quali_segments"),
+                                ctx.get("roster"))
         if recording:
             self._mark_dc(standings["entries"])
             self._wall_red(standings)
             self._observe(standings, snap.get("classes"), generation=generation, epoch=epoch, laps=laps, sets=sets)
         self.save_fastest()
 
-    def _keep_quali_result(self, snap, segment, epoch, deleted, segments=None):
+    def _keep_quali_result(self, snap, segment, epoch, deleted, segments=None, roster=None):
         """Merge the qualifying ranking of `snap` into the qualifying result when it
-        changed, with Race Control's `deleted` times and the segment plan `segments`
-        (quali_plan.build); a snapshot from before a new event (`epoch`) changes
-        nothing. Without a layout pick nothing is stored."""
+        changed, with Race Control's `deleted` times, the segment plan `segments`
+        (quali_plan.build) and the `roster`'s classes; a snapshot from before a new
+        event (`epoch`) changes nothing. Without a layout pick nothing is stored."""
         segment = segment if isinstance(segment, str) and segment else None
         rows = [{"entry": r["entry"], "best_ms": r["best_ms"]} for r in snap.get("qualifying") or []]
         plan = segments if segments and quali_plan.has_plan(segments) else None
+        classes = {e: info.get("carClass") for e, info in (roster or {}).items()
+                   if isinstance(info, dict) and isinstance(info.get("carClass"), str) and info.get("carClass")}
         pick = snap.get("track")
-        key = (pick, segment, rows, deleted, json.dumps(plan, sort_keys=True))
+        key = (pick, segment, rows, deleted, json.dumps(plan, sort_keys=True), json.dumps(classes, sort_keys=True))
         path = qualifying_result.path_in(os.path.dirname(os.path.abspath(self._path)))
         with self._quali_file_lock:
             if epoch != self._event_epoch:
@@ -1293,7 +1296,8 @@ class Service:
             if key in (self._quali_written, self._quali_refused_key) or not rows:
                 return
             try:
-                qualifying_result.write(path, pick, segment, rows, now=self._wall(), deleted=deleted, plan=plan)
+                qualifying_result.write(path, pick, segment, rows, now=self._wall(), deleted=deleted, plan=plan,
+                                        classes=classes)
             except qualifying_result.Refused as e:
                 self._quali_refused_key = key        # an unchanged ranking would be refused again
                 if not self._quali_refused:

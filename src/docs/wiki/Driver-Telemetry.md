@@ -641,6 +641,11 @@ segment is one stage after the deepest segment it names.
 - Each class ranks within its own segments, so a class's advance rule names segments of
   that class. The grid lists the classes in the order of their first segment in the
   Qualifying tab. That order is the tool's choice; the league sets it by the row order.
+- A shared Q1 without a `Class` can feed class finals: `SP GT3` with `Class` `GT3` and
+  `top 2 of Q1` takes the top 2 GT3 cars of Q1, by each entry's roster class. The class
+  final orders its cars ahead of the rest of that class, which keep their Q1 order. The
+  classes follow the row order of their finals; cars of a class without a final follow
+  by their Q1 time.
 - The result keeps the plan it ranked with, so the grid after Stop event is the one the
   desks showed, even when the Sheet changes later. The grid's qualifying time is the
   time that placed each car, none for a finalist without a time. A result saved before
