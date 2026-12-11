@@ -30,7 +30,9 @@ read from the packets on this device only; nothing of it goes to the relay.
   --no-dashboard    serve no page
   --no-browser      do not open the page in the browser at start
 Without --url and --code the sender runs the dashboard alone, for practice; pasting the
-invite page's command under Settings, Event joins the event without a restart.
+invite page's command under Settings, Event joins the event without a restart. Running that
+command while a practice sender runs hands the event to it. --stop stops the sender that
+runs on this device; --replace stops it and starts this command in its place.
 
 The page's settings (network dashboard, speed unit, apps to send to, the joined event) are saved in
 racecast-sender-settings.json in this user's config directory; a switch on the command line
@@ -127,6 +129,9 @@ RC_ENDED = {"rejected": "Race Control rejected your registration",
 DRIVER_CODE = re.compile(r"D1:[A-Za-z0-9_\-]+\.[A-Za-z0-9_\-]+\Z")   # the shape the relay mints
 MAX_CODE = 1024
 EVENT_MAX_AGE_S = 36 * 3600     # the relay never keeps an invite longer
+STOP_WAIT_S = 10.0         # a stopping sender flushes its last packets before its ports are free
+SETTINGS_TIMEOUT_S = 10.0  # a join on a busy machine answers late
+HANDOVER_TAKES = ("url", "code", "dashboard_port", "no_browser", "duration")   # what a handover uses
 SWAP_TRIES = 20           # Windows frees an exclusive port once the last connection on it closes
 ROUTE_PROBE = "192.0.2.1"   # TEST-NET-1: picks the default-route interface, never contacted
 NAME = re.compile(r"[A-Za-z0-9 _.\-]{1,32}\Z")   # the relay accepts these names only
@@ -3374,6 +3379,10 @@ class _DashboardHandler(http.server.BaseHTTPRequestHandler):
                 or origin not in (None, "http://127.0.0.1:%d" % port, "http://localhost:%d" % port)
                 or not hmac.compare_digest(given, app.run_token.encode("utf-8"))):
             self._plain(403, "forbidden")
+        elif path == "/quit":
+            self._json({"ok": True})
+            if app.on_quit is not None:
+                app.on_quit()
         elif path != "/settings":
             self._plain(404, "not found")
         elif body is None:
@@ -3492,6 +3501,7 @@ class Dashboard:
         self.path = path
         self.view_token = secrets.token_urlsafe(16)
         self.run_token = secrets.token_urlsafe(16)    # only the page served to loopback holds it
+        self.on_quit = None                           # ends this run: a --stop or --replace on this device
         self.server = None
         self._lock = threading.Lock()
         self._switching = threading.Lock()    # one network switch at a time
@@ -4576,6 +4586,125 @@ def _hostport(value):
     return (host or "127.0.0.1", port)
 
 
+def _local_call(port, method, path, token=None, body=None, timeout=3.0):
+    """(status, JSON or None) of this device's sender dashboard on `port`; OSError when none answers."""
+    conn = http.client.HTTPConnection("127.0.0.1", port, timeout=timeout)
+    try:
+        conn.putrequest(method, path, skip_host=True)
+        conn.putheader("Host", "127.0.0.1:%d" % port)
+        data = None if body is None else json.dumps(body).encode("utf-8")
+        if token is not None:
+            conn.putheader("X-Sender-Token", token)
+        if data is not None:
+            conn.putheader("Content-Type", "application/json")
+        conn.putheader("Content-Length", str(len(data or b"")))
+        conn.endheaders(data)
+        resp = conn.getresponse()
+        text = resp.read(SETTINGS_BODY).decode("utf-8", "replace")
+        try:
+            doc = json.loads(text) if resp.getheader("Content-Type", "").startswith("application/json") else None
+        except ValueError:
+            doc = None
+        return resp.status, doc if doc is not None else text
+    except http.client.HTTPException as exc:
+        raise OSError(str(exc)) from None
+    finally:
+        conn.close()
+
+
+def running_sender(port):
+    """The settings of a racecast sender that serves its dashboard on this device's `port`, with its
+    `mode`, or None when no sender answers there."""
+    if not 0 < port <= 65535:
+        return None
+    try:
+        st, view = _local_call(port, "GET", "/settings")
+        st2, status = _local_call(port, "GET", "/status")
+    except OSError:
+        return None
+    if st != 200 or st2 != 200 or not isinstance(view, dict) or not isinstance(status, dict) \
+            or not isinstance(view.get("token"), str) or status.get("mode") not in ("practice", "event"):
+        return None
+    return dict(view, mode=status["mode"])
+
+
+def _stop_running(port, wait=STOP_WAIT_S):
+    """Ask the sender on this device's dashboard `port` to stop and wait until it is gone; None
+    when none ran, else True when it stopped in time."""
+    running = running_sender(port)
+    if running is None:
+        return None
+    try:
+        _local_call(port, "POST", "/quit", token=running["token"])
+    except OSError:
+        pass  # it may close the connection on its way out
+    deadline = time.monotonic() + wait
+    while time.monotonic() < deadline:
+        if running_sender(port) is None:
+            return True
+        time.sleep(0.1)
+    return False
+
+
+def _given_options(parser, args, taken=HANDOVER_TAKES):
+    """The options of this command line that a handover leaves out, as typed."""
+    defaults = vars(parser.parse_args([]))
+    out = []
+    for action in parser._actions:
+        dest = action.dest
+        if dest in taken or not action.option_strings or dest == "help":
+            continue
+        if getattr(args, dest, None) != defaults.get(dest):
+            out.append(action.option_strings[-1] if action.option_strings[-1].startswith("--")
+                       else action.option_strings[0])
+    return out
+
+
+def _open_sender(args, up, forward, tell):
+    """The Sender on its ports; after --replace it waits for the stopped sender to free them."""
+    deadline = time.monotonic() + (STOP_WAIT_S if args.replace else 0.0)
+    while True:
+        try:
+            return Sender(up, console=args.console, listen=args.listen, forward=forward,
+                          bind=args.bind, console_port=args.console_port,
+                          receive_port=args.receive_port, tell=tell)
+        except OSError as exc:
+            if "no network interface" in str(exc) or time.monotonic() >= deadline:
+                raise
+            time.sleep(0.1)
+
+
+def _hand_over(parser, args):
+    """Give this event command to a practice sender already running on this device. None when
+    none runs there, else the exit code."""
+    port = args.dashboard_port
+    running = running_sender(port)
+    if running is None:
+        return None
+    page = "http://127.0.0.1:%d/" % port
+    event = running.get("event")
+    if event is None or event.get("joined"):
+        _tell("A racecast sender already sends to an event on this device (dashboard %s). "
+              "To send with this code, start the command again with --replace" % page)
+        return 2
+    try:
+        st, answer = _local_call(port, "POST", "/settings", token=running["token"],
+                                 body={"join": "--url %s --code %s" % (shlex.quote(args.url), shlex.quote(args.code))},
+                                 timeout=SETTINGS_TIMEOUT_S)
+    except OSError as exc:
+        _tell("The running racecast sender did not take the event: %s" % exc)
+        return 2
+    if st != 200:
+        _tell("The running racecast sender did not take the event: %s" % answer)
+        return 2
+    _tell("The running sender now sends to the event; its dashboard: %s" % page)
+    left = _given_options(parser, args)
+    if left:
+        _tell("It keeps its own settings, so %s did not apply. To start with them, run the command "
+              "again with --replace" % ", ".join(left))
+    return 0
+
+
 def _start_dashboard(args, up, sender, settings, path, poll=None, tui=None, saved=None):
     """The dashboard's feed and its Dashboard, or (None, None) when it is off or cannot serve;
     the TUI keeps the feed running without the page."""
@@ -4595,14 +4724,14 @@ def _start_dashboard(args, up, sender, settings, path, poll=None, tui=None, save
     return feed, dash
 
 
-def _hold_after_end(poll, until):
+def _hold_after_end(poll, until, stop=None):
     """The broadcast ended this code: keep the dashboard and the Race Control state until Ctrl+C
     (or `until`, the end of --duration), so the page shows why."""
     _tell("Nothing goes to the broadcast any more. Register again on the invite page and run its new "
           "command. The dashboard stays open until you press Ctrl+C")
     if poll is not None:
         poll.poll_once()
-    while until is None or time.monotonic() < until:
+    while (until is None or time.monotonic() < until) and not (stop is not None and stop.is_set()):
         time.sleep(0.2)
 
 
@@ -4701,6 +4830,10 @@ def main(argv=None):
                         help="speed in km/h or mph, over --units and the saved setting")
     parser.add_argument("--temp-unit", choices=TEMP_UNITS,
                         help="temperature in C or F, over --units and the saved setting")
+    parser.add_argument("--stop", action="store_true",
+                        help="stop the sender that runs on this device, then end")
+    parser.add_argument("--replace", action="store_true",
+                        help="stop the sender that runs on this device, then start this one")
     parser.add_argument("--no-browser", action="store_true",
                         help="do not open the dashboard in the browser at start")
     parser.add_argument("--verbose", action="store_true",
@@ -4724,6 +4857,23 @@ def _main(parser, args):
         parser.error("--no-dashboard and --dashboard-lan do not combine")
     if not 0 <= args.dashboard_port <= 65535:
         parser.error("--dashboard-port takes a port 0-65535")
+    if args.stop and args.replace:
+        parser.error("--stop and --replace do not combine")
+    if args.stop:
+        stopped = _stop_running(args.dashboard_port)
+        if stopped is None:
+            _tell("No racecast sender runs on this device (dashboard port %d)" % args.dashboard_port)
+            return 1
+        _tell("The running sender stopped" if stopped else "The running sender did not stop in time")
+        return 0 if stopped else 1
+    if args.replace:
+        if _stop_running(args.dashboard_port) is False:
+            _tell("The running sender did not stop in time, so this one cannot start")
+            return 2
+    elif args.code and args.url and not args.check:
+        handed = _hand_over(parser, args)
+        if handed is not None:
+            return handed
     path = settings_path()
     saved = load_settings(path)
     unit_set = UNIT_SETS.get(args.units, (None, None))
@@ -4763,15 +4913,18 @@ def _main(parser, args):
                 parser.error("--name takes up to 32 ASCII letters, digits, spaces, _ . -")
             up = Uploader(args.url, args.key, args.name, tell=tell)
     try:
-        sender = Sender(up, console=args.console, listen=args.listen, forward=forward,
-                        bind=args.bind, console_port=args.console_port,
-                        receive_port=args.receive_port, tell=tell)
+        sender = _open_sender(args, up, forward, tell)
     except OSError as exc:
         port = args.listen if args.listen is not None else args.receive_port
         _say(f"cannot receive on UDP {port}: {exc}. Another app on this device may own "
              "the port: use --listen with its forwarding, or run the sender on another device")
-        tell("The sender cannot start: this device is on no network" if "no network interface" in str(exc)
-             else "The sender cannot start: another app on this device uses UDP port %d" % port)
+        if "no network interface" in str(exc):
+            tell("The sender cannot start: this device is on no network")
+        elif running_sender(args.dashboard_port) is not None:
+            tell("The sender cannot start: A racecast sender already runs on this device and uses UDP port %d. "
+                 "Stop it with --stop, or start this one with --replace" % port)
+        else:
+            tell("The sender cannot start: another app on this device uses UDP port %d" % port)
         if args.check:
             _say("RESULT: FAIL (receive)")
             return 1
@@ -4797,6 +4950,11 @@ def _main(parser, args):
             saved.pop("event", None)
             _tell("The event you joined is older than 36 hours, so the sender forgot it")
     stop, closing = threading.Event(), threading.Event()   # closing ends the Race Control poll
+    if dash is not None:
+        def quit_run():
+            _tell("Another start on this device stops this sender")
+            stop.set()
+        dash.on_quit = quit_run
     poster = None
     tui_stop, signals = threading.Event(), {}
     try:
@@ -4829,7 +4987,7 @@ def _main(parser, args):
             started = time.monotonic()
             sender.run(stop, duration=args.duration, status=tui is None)
             if getattr(up, "ended", None) and dash is not None:
-                _hold_after_end(poll, None if args.duration is None else started + args.duration)
+                _hold_after_end(poll, None if args.duration is None else started + args.duration, stop)
         except KeyboardInterrupt:
             stop.set()
         try:

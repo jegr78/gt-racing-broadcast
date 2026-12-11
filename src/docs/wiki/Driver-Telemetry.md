@@ -339,6 +339,20 @@ uploads nothing. The numbers come from your PlayStation as usual, so a practice 
 in GT7 fills the page. To send to an event from there, paste the invite page's command under
 **Settings**, **Event**.
 
+Running the invite page's command while the practice sender still runs does the same: the
+new start finds the running sender through its dashboard on this device, hands it the
+event and ends with a note. Dashboard, apps and forwarding stay as they are; options of the
+new command line apart from `--url` and `--code` do not apply, and the note lists them. A
+sender that already sends to an event is not taken over, so a second driver's code on a
+shared device cannot replace it by accident.
+
+- `--stop` stops the sender that runs on this device.
+- `--replace` stops it and starts the new command in its place, with that command's options.
+
+When a port is taken, the sender says whether a racecast sender holds it, with these two
+hints, or another app. It finds a running sender only on its dashboard port, so a sender
+started with `--no-dashboard` or another `--dashboard-port` is not found.
+
 The dashboard reads the packets on your device only. Nothing of it goes to the relay,
 and it does not slow the upload: the sender decrypts about every third packet for the
 page and decrypts fewer packets while uploads wait. The page serves at most 8 connections, 2 for each
