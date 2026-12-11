@@ -312,14 +312,14 @@ def t_a_cut_or_moved_history_is_kept_again_at_once():
     r.drive(3)
     assert "race_history" not in keys, f"no new history within {dr.KEEP_HISTORY_EVERY_S} s: {keys}"
     race = r.svc._current()
-    cut = race._entries["A"].ts[-10]
+    cut = r.clock[0] - 20.0
     race._cut_history(race._entries["A"], cut)
     r.drive(2)
     assert "race_history" in keys, f"a cut history is kept again at the next state: {keys}"
     assert rec._writer.flush(60)
     hist = json.loads(rec.kept_state("race_history"))["history"]
     times = [hist["base"] + t for t in hist["teams"]["A"][0]]
-    dropped = [t - WALL0 for t in times if cut + 0.5 < t - WALL0 < cut + 5]
+    dropped = [t - WALL0 for t in times if cut + 0.5 < t - WALL0 < cut + 15]
     assert not dropped and any(t - WALL0 <= cut for t in times), \
         f"the kept history has no point the cut dropped: {dropped}"
 
