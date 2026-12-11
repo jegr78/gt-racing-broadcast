@@ -1296,7 +1296,8 @@ python3 tools/event-sim/event_sim.py --restore-obs   # macOS: put back the OBS c
     tab, the invite's `created`, `on-air.json`'s `alive` and the stub channels' stall and
     freeze windows. So a resume days later keeps the event within its continue window and
     the timer's time left, less the relay's own start. It also moves the race state the
-    recording keeps (#1542), through the relay's own `Race.restore_state` and `state`, and
+    recording keeps (#1542), through the relay's own `Race.restore_state` and `state`, its
+    distance history (`race_history`'s `base`), and
     the wall times of a kept red flag crash in the actions file, so the restarted relay counts
     on as after a short sender gap. The race recording's samples, the health history,
     `session.json` and message times keep their times, so a report or race review shows the

@@ -251,7 +251,8 @@ def t_a_later_resume_moves_the_kept_race_state_onto_the_new_relays_clock():
             race.drive(10)
         race.quiet(8, restart=True, gap=gap, seam=seam)
         race.svc.tick()
-        return (race.svc._race.state(0.0), race.svc._race.crash_state(0.0)), race
+        hist = {n: list(e.cts) for n, e in race.svc._race._entries.items()}
+        return (race.svc._race.state(0.0), race.svc._race.crash_state(0.0), hist), race
 
     def shift(d):
         chapters.move_to_now(0.0, day, d)
@@ -262,6 +263,8 @@ def t_a_later_resume_moves_the_kept_race_state_onto_the_new_relays_clock():
     assert got[0] == want[0], "so does the counting state after it"
     want, _ = restored(0.0)
     got, race = restored(day, shift)
+    assert all(len(h) > 5 for h in want[2].values()), f"the restart keeps a distance history: {want[2]}"
+    assert got[2] == want[2], "so does the kept distance history"
     assert got == want, "a seam a day later restores every race time as a seam right away would"
     race.drive(30)
     assert {r["entry"]: r["status"] for r in race.svc.standings()["entries"]} == \

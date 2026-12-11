@@ -144,8 +144,9 @@ def shift_stamps(runtime_dir, seconds):
 
 
 def shift_race_state(runtime_dir, seconds):
-    """Move the race state the current race recording keeps by `seconds`, through the
-    relay's own restore and keep, so the restarted relay counts on from the seam."""
+    """Move the race state and distance history the current race recording keeps by
+    `seconds`, the state through the relay's own restore and keep, so the restarted
+    relay counts on from the seam."""
     import race_distance
     import race_recording
     path = race_recording.current_path(runtime_dir)
@@ -162,6 +163,10 @@ def shift_race_state(runtime_dir, seconds):
             raise ValueError("the kept race state is malformed")
         doc.update(race.state(seconds))
         store.set_meta("race_state", json.dumps(doc, separators=(",", ":")))
+        hist = json.loads(store.meta("race_history") or "null")
+        if isinstance(hist, dict) and isinstance(hist.get("history"), dict) and finite(hist["history"].get("base")):
+            hist["history"]["base"] += seconds
+            store.set_meta("race_history", json.dumps(hist, separators=(",", ":")))
     finally:
         store.close()
 
