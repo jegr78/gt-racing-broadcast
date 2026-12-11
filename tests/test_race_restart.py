@@ -253,6 +253,11 @@ def t_the_kept_history_holds_its_window_at_one_point_a_second_and_skips_a_team_l
     race = rd.Race(TRACE, multi_lobby=True)
     assert race.restore_state(json.loads(json.dumps(doc)), WALL0), "a team the state left out is skipped"
     assert len(race._entries["A"].cts) > KEEP / 2, "the window comes back as the coarse history"
+    for bad in ({"base": "x", "teams": {}}, {"base": 0.0, "teams": {"A": [[1.0, 2.0], [5.0]]}},
+                {"base": 0.0, "teams": {"A": [[2.0, 1.0], [5.0, 6.0]]}}, {"base": 0.0, "teams": {"A": "x"}}):
+        race = rd.Race(TRACE, multi_lobby=True)
+        assert race.restore_state(json.loads(json.dumps(dict(doc, history=bad))), WALL0) is False, bad
+        assert race._entries == {}, f"{bad!r} restored something"
 
 
 def _finished_race():
@@ -384,12 +389,7 @@ def t_a_malformed_kept_state_restores_nothing():
                 {"v": 1, "entries": {}, "cars": {}, "race": dict(good, _lobby="1")},
                 {"v": 1, "entries": {}, "cars": {}, "race": dict(good, _flag_entry="Z")},
                 {"v": 1, "entries": {}, "cars": {}, "race": dict(good, _winner_entry=3)},
-                {"v": 1, "entries": [], "cars": {}, "race": good},
-                {"v": 1, "entries": {"A": {}}, "cars": {}, "race": good, "history": {"base": "x", "teams": {}}},
-                {"v": 1, "entries": {"A": {}}, "cars": {}, "race": good,
-                 "history": {"base": 0.0, "teams": {"A": [[1.0, 2.0], [5.0]]}}},
-                {"v": 1, "entries": {"A": {}}, "cars": {}, "race": good,
-                 "history": {"base": 0.0, "teams": {"A": [[2.0, 1.0], [5.0, 6.0]]}}}):
+                {"v": 1, "entries": [], "cars": {}, "race": good}):
         race = rd.Race(TRACE, multi_lobby=True)
         assert race.restore_state(bad, 0.0) is False, f"{bad!r} must be refused"
         assert race._entries == {} and race._cars == {}, f"{bad!r} restored something"
