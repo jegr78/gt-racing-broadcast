@@ -223,12 +223,13 @@ def _saved_and_restored(prepare, then, gap=5000.0):
     sent, again = [], []
     f = drive.Field(trace, lambda code, body: sent.append((code, body)), seed=7, positions=True)
     for k, entry in enumerate(TEAMS):
-        f.add(entry, [f"D{k}S{s}" for s in range(3)])
+        f.add(entry, [f"D{k}S{max(s - 1, 0) if k == 2 else s}" for s in range(3)])   # team 3's driver stays on
         for s in range(3):
             f.set_code(entry, s, f"c{k}s{s}")
     now = prepare(f)
     doc = json.loads(json.dumps(f.state(now)))
     g = drive.Field.from_state(doc, trace, lambda code, body: again.append((code, body)), now + gap)
+    assert g.cars[2].senders[1] is g.cars[2].senders[0], "a driver staying on keeps one sender and its counter"
     del sent[:]
     for field, t0 in ((f, now), (g, now + gap)):
         then(field)
@@ -246,14 +247,17 @@ def t_a_saved_field_drives_on_like_the_one_it_was_saved_from():
             f.step(t, drive.TICK_S)
         f.open_next(1)
         f.mute(TEAMS[3])
-        while not all(c.next is not None and c.next.mode == "stand" for c in f.cars[:3]):
+        while not all(c.next is not None and c.next.mode == "stand" for c in f.cars[:2]):
             t += drive.TICK_S
             f.step(t, drive.TICK_S)
         f.box()
-        for _ in range(40):
+        while not any((c.pit or {}).get("stood") is not None for c in f.cars):
             t += drive.TICK_S
             f.step(t, drive.TICK_S)
-        assert any(c.pit is not None for c in f.cars), "the save falls into the box call"
+        for _ in range(5):
+            t += drive.TICK_S
+            f.step(t, drive.TICK_S)
+        assert f.cars[2].stay and f.cars[2].senders[1] is f.cars[2].senders[0], "a driver staying on"
         return t
     sent, again = _saved_and_restored(mid_change, lambda f: f.allow_change())
     assert len(sent) > 1000 and sent == again, \
