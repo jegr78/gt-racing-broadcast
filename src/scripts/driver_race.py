@@ -2678,6 +2678,7 @@ class Service:
     def _correct(self, who, entry, metres, pit_stops, reason, held=None, **fields):
         """Save, apply and audit one correction; under the lock. `held` True adds it to the
         entry's open held gap, False closes that gap."""
+        race = self._current()     # built before the save, or it takes the new correction from the file too
         def update(doc):
             done = doc.setdefault("corrections", {})
             prev = done.get(entry, [0.0, 0])
@@ -2699,7 +2700,6 @@ class Service:
         self._save_actions(update)
         if held is not None:
             fields["held_gap"] = held
-        race = self._current()
         race.correct(entry, metres, pit_stops)
         self._log(who, "correct", entry=entry, metres=metres, pit_stops=pit_stops, reason=reason, **fields)
         self._keep_crash(race)

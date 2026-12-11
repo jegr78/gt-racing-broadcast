@@ -297,12 +297,11 @@ def t_a_race_finished_at_its_lap_count_keeps_its_flag_across_a_restart():
         [(r["entry"], r["laps"], r["status"]) for r in want["entries"]] and got["state"] == "finished"
 
 
-def t_a_correction_after_the_restart_drops_the_kept_gaps_it_would_falsify():
+def t_a_correction_or_retirement_right_after_a_restart_counts_once_with_the_gaps_of_a_race_without_it():
     def after(restart, act):
         race = _finished_race()
         kept = _field(race.svc)
         race.quiet(30, restart=restart)
-        _field(race.svc)               # the restarted relay has restored its state, as at its first tick
         act(race.svc)
         return kept, _field(race.svc)
     correct = lambda svc: svc.correct("rc:Anna", "C", -400.0, 0, reason="cut the chicane")  # noqa: E731
