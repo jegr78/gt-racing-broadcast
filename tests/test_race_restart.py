@@ -279,6 +279,19 @@ def t_the_history_goes_under_its_own_key_every_ten_seconds_and_a_broken_one_leav
                        for n, row in f.items()}
     assert plain(got) == plain(want), f"a broken history leaves the state to restore without it: {got}"
     assert all(len(e.cts) == 0 for e in r.svc._current()._entries.values()), "and without any history"
+    for other in ({"id": "other"}, {"track": "other"}):
+        r.drive(20)
+        rec = r.svc._recorder()
+        assert rec._writer.flush(60)
+        good = json.loads(rec.kept_state("race_history"))
+        rec._writer.put(lambda st, h=dict(good, **other): st.set_meta("race_history", json.dumps(h)))
+        r.quiet(0, restart=True)
+        assert all(len(e.cts) == 0 for e in r.svc._current()._entries.values()), \
+            f"a history of another race or layout ({other}) is not taken"
+    r.drive(20)
+    assert r.svc._recorder()._writer.flush(60)
+    r.quiet(0, restart=True)
+    assert all(len(e.cts) > 5 for e in r.svc._current()._entries.values()), "the race's own history is"
 
 
 def _finished_race():
