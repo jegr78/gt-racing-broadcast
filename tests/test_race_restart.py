@@ -212,10 +212,45 @@ def t_a_restart_under_the_red_flag_keeps_the_crash_and_the_counting_state():
         assert field == want, f"{first} first:\n got {field}\nwant {want}"
 
 
-def t_a_finished_race_keeps_no_counting_state_here():
-    race = rd.Race(TRACE, multi_lobby=True)
-    race._finished = True
-    assert race.state(0.0) is None, "a finished race is #1538's"
+def _finished_race():
+    race = _Race()
+    race.change()
+    race.drive(10)
+    race.svc.finish("rc:Anna")
+    race.drive(2)
+    return race
+
+
+def t_a_finished_race_comes_back_finished_with_its_result_after_a_restart():
+    race = _finished_race()
+    want = _field(race.svc)
+    assert race.svc.standings()["state"] == "finished" and want["C"]["gap_s"] == 2.0, want
+    race.quiet(30, restart=True)
+    race.svc.tick()
+    assert race.svc.standings()["state"] == "finished", "the race comes back finished"
+    assert _field(race.svc) == want, f"the final classification with its gaps:\n got {_field(race.svc)}\nwant {want}"
+    race.drive(5)
+    assert _field(race.svc) == want, "cars that still send change nothing in the result"
+
+
+def t_a_correction_after_the_restart_drops_the_kept_gaps_it_would_falsify():
+    race = _finished_race()
+    race.quiet(30, restart=True)
+    race.svc.correct("rc:Anna", "C", -400.0, 0, reason="cut the chicane")
+    row = _field(race.svc)["C"]
+    assert row["gap_s"] is None and row["distance_m"] is not None, \
+        f"a correction moves the car; the kept gaps no longer hold and go: {row}"
+
+
+def t_the_finish_does_not_fire_again_after_a_restart():
+    race = _finished_race()
+    race.quiet(30, restart=True)
+    rec = race.svc._recorder()
+    n = rec._store.span()
+    race.svc.tick()
+    race.drive(3)
+    assert rec._last_state == "finished" and rec._store.span() == n, \
+        "the recorder takes the restored finish as its baseline: no final sample again"
 
 
 def t_each_kept_race_time_comes_back_on_the_new_clock():
