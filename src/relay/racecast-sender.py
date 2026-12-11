@@ -4954,7 +4954,7 @@ def _main(parser, args):
         def quit_run():
             _tell("Another start on this device stops this sender")
             stop.set()
-        dash.on_quit = quit_run
+        pass
     poster = None
     tui_stop, signals = threading.Event(), {}
     try:
