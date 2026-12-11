@@ -233,6 +233,7 @@ RACE_NOT_KEPT = (
     "_dropped_est", "_grid", "_silent_at", "_held_laps", "_crash_seen", "_ended", "_new_early",
     "_early_preset", "_passed_preset", "_used_rejoins", "_gaps_kept")
 STATE_VERSION = 1
+KEEP_HISTORY_S = HISTORY_S  # the distance history a restart keeps, one point per COARSE_STEP_S
 KEPT_LAPS = 5               # a team's fastest counted laps a restart keeps, enough for a few voids
 _EMPTY = {"b": False, "strs": [], "laps": [], "set": [], "ends": {}, "tlast": [], "nlast": [],
           "odos": [], "pauses": [], "gaps": {}}
@@ -1310,6 +1311,48 @@ class Race:
                 "entries": {n: _kept(ENTRY_STATE, e, wall_offset) for n, e in self._entries.items()},
                 "cars": {c: _kept(CAR_STATE, car, wall_offset) for c, car in self._cars.items()}}
 
+    def history_state(self, wall_offset):
+        """Each team's distance history of the last KEEP_HISTORY_S before its newest point,
+        one point per COARSE_STEP_S, for a relay restart: a red flag soon after it still
+        finds where the leader passed a lapped car. Times relative to `base`, which is a
+        race time plus `wall_offset`."""
+        teams, base = {}, None
+        for n, e in self._entries.items():
+            last = self._last(e)
+            if last is None:
+                continue
+            base = last[0] if base is None else min(base, last[0])
+            pts, start = [], last[0] - KEEP_HISTORY_S
+            for t, d in zip(list(e.cts) + list(e.ts), list(e.cds) + list(e.ds), strict=True):
+                if t >= start and (not pts or t - pts[-1][0] >= COARSE_STEP_S):
+                    pts.append((t, d))
+            teams[n] = pts
+        if base is None:
+            return None
+        return {"base": base + wall_offset,
+                "teams": {n: [[round(t - base, 2) for t, _d in pts], [round(d, 2) for _t, d in pts]]
+                          for n, pts in teams.items() if pts}}
+
+    @staticmethod
+    def _kept_history(doc, wall_offset, entries):
+        """{entry: (times, distances)} in race time from `history_state`'s doc; ValueError
+        when malformed."""
+        if doc is None:
+            return {}
+        if not isinstance(doc, dict) or not _num(doc.get("base")) or not isinstance(doc.get("teams"), dict):
+            raise ValueError("not a history")
+        out = {}
+        for n, pts in doc["teams"].items():
+            if n not in entries:
+                continue                   # a team the state left out, such as a parked one
+            if not isinstance(pts, list) or len(pts) != 2 \
+                    or not all(isinstance(x, list) for x in pts) or len(pts[0]) != len(pts[1]) \
+                    or not all(_num(x) for x in pts[0] + pts[1]) \
+                    or any(b <= a for a, b in zip(pts[0], pts[0][1:], strict=False)):
+                raise ValueError("not a history")
+            out[n] = ([doc["base"] + t - wall_offset for t in pts[0]], list(pts[1]))
+        return out
+
     def restore_state(self, doc, wall_offset):
         """Take back `state()` in a rebuilt race before any car sends; each race time is
         wall time minus `wall_offset`. The actions file's corrections and rejoin marks,
@@ -1334,6 +1377,11 @@ class Race:
                 car = cars[c] = _Car(c, "")
                 _taken(CAR_STATE, kept, car, wall_offset)
                 car.odo_cut = True
+            for n, (ts, ds) in self._kept_history(doc.get("history"), wall_offset, entries).items():
+                ent = entries[n]
+                keep = [i for i, t in enumerate(ts) if not ent.ts or t < ent.ts[0]]
+                if keep:
+                    ent.cts, ent.cds = array("d", (ts[i] for i in keep)), array("d", (ds[i] for i in keep))
         except (ValueError, TypeError, AttributeError):
             return False
         teams = {**self._entries, **entries}

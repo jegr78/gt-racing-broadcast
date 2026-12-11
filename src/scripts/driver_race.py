@@ -54,6 +54,7 @@ FILENAME = "driver-race.json"
 ACTIONS = "driver-race-actions.json"
 AUDIT = "driver-race-audit.jsonl"
 RESTART_MODES = ("keep", "neutralise")
+KEEP_HISTORY_EVERY_S = 10.0    # how often the kept counting state takes a new distance history
 LAST_LAP_S = 5                 # how long the OBS tower shows a car's new lap time
 LAST_LAP_S_RANGE = (1, 30)
 MAX_REASON = 200
@@ -847,6 +848,7 @@ class Service:
         self._line_tried = None
         self._state_pending = True  # the recording may keep the counting state of a race the relay left
         self._state_kept = None     # (race time, text) of the counting state kept last
+        self._history_kept = None   # (race time, race, history_state) the kept state carries
         self._state_id = None       # the race's id in the actions file, which a reset drops
         self._stints = None         # endurance: the Schedule's stint rows, one lobby each
         self._final_laps = None     # endurance: the final lobby's lap count
@@ -1068,6 +1070,11 @@ class Service:
             return
         doc = race.state(offset)
         if doc is not None:
+            kept = self._history_kept
+            if kept is None or kept[1] is not race or now - kept[0] >= KEEP_HISTORY_EVERY_S:
+                kept = self._history_kept = (now, race, race.history_state(offset))
+            if kept[2] is not None:
+                doc["history"] = kept[2]
             if self._state_id is None:
                 self._state_id = _read_json(_actions_path_for(self._path)).get("race_state")
             if not isinstance(self._state_id, str):

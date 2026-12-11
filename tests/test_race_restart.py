@@ -212,6 +212,49 @@ def t_a_restart_under_the_red_flag_keeps_the_crash_and_the_counting_state():
         assert field == want, f"{first} first:\n got {field}\nwant {want}"
 
 
+def _lapped(restart):
+    """E falls a lap behind, the relay restarts (or its senders are only quiet) and, less
+    than a lap later, the red flag freezes the grid; E's restart delay."""
+    r = _Race()
+    slow = {"E": 20}
+    r.speed = lambda car: slow.get(car.entry, 50)
+    for _ in range(40):
+        r.drive(10)
+        st = {e["entry"]: e for e in r.svc.standings()["entries"]}
+        if st["E"].get("lapped"):
+            break
+    assert st["E"].get("lapped"), "E is a lap down"
+    r.drive(20)
+    r.quiet(5, restart=restart)
+    r.drive(10)
+    r.svc.red_flag("rc:Anna")
+    r.drive(2)
+    places = {p["entry"]: p for p in r.svc._current().restart_places()}
+    return places["E"]["delay_s"], L / 50
+
+
+def t_a_lapped_car_keeps_its_restart_delay_when_the_red_flag_comes_soon_after_a_restart():
+    want, lap = _lapped(False)
+    got, _ = _lapped(True)
+    assert want is not None and want > lap * 0.8, f"the oracle's E waits about a lap: {want}"
+    assert got is not None and abs(got - want) <= 2.0, \
+        f"a restarted relay still knows where the leader passed E's distance: {got} vs {want}"
+
+
+def t_the_kept_history_holds_its_window_at_one_point_a_second_and_skips_a_team_left_out():
+    r = _Race()
+    r.drive(KEEP := int(rd.KEEP_HISTORY_S) + 120)
+    hist = r.svc._current().history_state(WALL0)
+    for n, (ts, ds) in hist["teams"].items():
+        assert len(ts) == len(ds) <= rd.KEEP_HISTORY_S / rd.COARSE_STEP_S + 1, (n, len(ts))
+        assert ts[-1] - ts[0] <= rd.KEEP_HISTORY_S and all(b - a >= rd.COARSE_STEP_S for a, b in zip(ts, ts[1:], strict=False)), n
+    doc = r.svc._current().state(WALL0)
+    doc["history"] = dict(hist, teams=dict(hist["teams"], Gone=[[0.0], [1.0]]))
+    race = rd.Race(TRACE, multi_lobby=True)
+    assert race.restore_state(json.loads(json.dumps(doc)), WALL0), "a team the state left out is skipped"
+    assert len(race._entries["A"].cts) > KEEP / 2, "the window comes back as the coarse history"
+
+
 def _finished_race():
     race = _Race()
     race.change()
@@ -250,16 +293,24 @@ def t_a_race_finished_at_its_lap_count_keeps_its_flag_across_a_restart():
 
 
 def t_a_correction_after_the_restart_drops_the_kept_gaps_it_would_falsify():
-    race = _finished_race()
-    race.quiet(30, restart=True)
-    race.svc.correct("rc:Anna", "C", -400.0, 0, reason="cut the chicane")
-    row = _field(race.svc)["C"]
-    assert row["gap_s"] is None and row["distance_m"] is not None, \
-        f"a correction moves the car; the kept gaps no longer hold and go: {row}"
-    race = _finished_race()
-    race.quiet(30, restart=True)
-    race.svc.retire("rc:Anna", "B", True)
-    assert _field(race.svc)["E"]["gap_s"] is None, "so does a retirement, which changes the leader"
+    def after(restart, act):
+        race = _finished_race()
+        kept = _field(race.svc)
+        race.quiet(30, restart=restart)
+        _field(race.svc)               # the restarted relay has restored its state, as at its first tick
+        act(race.svc)
+        return kept, _field(race.svc)
+    correct = lambda svc: svc.correct("rc:Anna", "C", -400.0, 0, reason="cut the chicane")  # noqa: E731
+    kept, want = after(False, correct)
+    _, got = after(True, correct)
+    assert want["C"]["gap_s"] != kept["C"]["gap_s"], (want["C"], kept["C"])
+    assert got["C"]["gap_s"] == want["C"]["gap_s"] and got["C"]["distance_m"] == want["C"]["distance_m"], \
+        f"a correction moves the car; its gap is the one a race without the restart shows: {got['C']} vs {want['C']}"
+    retire = lambda svc: svc.retire("rc:Anna", "B", True)  # noqa: E731
+    kept, want = after(False, retire)
+    _, got = after(True, retire)
+    assert got["E"]["gap_s"] == want["E"]["gap_s"], \
+        f"so does a retirement, which changes the leader: {got['E']} vs {want['E']}"
 
 
 def t_the_finish_does_not_fire_again_after_a_restart():
@@ -333,7 +384,12 @@ def t_a_malformed_kept_state_restores_nothing():
                 {"v": 1, "entries": {}, "cars": {}, "race": dict(good, _lobby="1")},
                 {"v": 1, "entries": {}, "cars": {}, "race": dict(good, _flag_entry="Z")},
                 {"v": 1, "entries": {}, "cars": {}, "race": dict(good, _winner_entry=3)},
-                {"v": 1, "entries": [], "cars": {}, "race": good}):
+                {"v": 1, "entries": [], "cars": {}, "race": good},
+                {"v": 1, "entries": {"A": {}}, "cars": {}, "race": good, "history": {"base": "x", "teams": {}}},
+                {"v": 1, "entries": {"A": {}}, "cars": {}, "race": good,
+                 "history": {"base": 0.0, "teams": {"A": [[1.0, 2.0], [5.0]]}}},
+                {"v": 1, "entries": {"A": {}}, "cars": {}, "race": good,
+                 "history": {"base": 0.0, "teams": {"A": [[2.0, 1.0], [5.0, 6.0]]}}}):
         race = rd.Race(TRACE, multi_lobby=True)
         assert race.restore_state(bad, 0.0) is False, f"{bad!r} must be refused"
         assert race._entries == {} and race._cars == {}, f"{bad!r} restored something"
