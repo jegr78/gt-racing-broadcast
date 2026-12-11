@@ -242,6 +242,19 @@ def t_each_kept_race_time_comes_back_on_the_new_clock():
     assert r6(new._lobby_at) == moved(old._lobby_at), "the race's own times move too"
 
 
+def t_a_team_keeps_its_fastest_counted_laps_for_a_void_after_a_restart():
+    race = rd.Race(TRACE, multi_lobby=True)
+    ent = race._entries["A"] = rd._Entry("A", None)
+    ent.counted = [{"entry": "A", "driver": "Max", "ms": ms} for ms in (61000, 60500, 62000, 60100, 63000, 60900, 60700)]
+    back = rd.Race(TRACE, multi_lobby=True)
+    assert back.restore_state(json.loads(json.dumps(race.state(0.0))), 0.0)
+    assert [c["ms"] for c in back._entries["A"].counted] == [60100, 60500, 60700, 60900, 61000], \
+        f"the {rd.KEPT_LAPS} fastest, fastest first: {back._entries['A'].counted}"
+    back.fastest = dict(back._entries["A"].counted[0])
+    back.void_fastest()
+    assert back.fastest["ms"] == 60500, f"a void after the restart takes the next counted lap: {back.fastest}"
+
+
 def t_every_field_of_a_team_a_car_and_the_race_is_kept_or_named_as_not_kept():
     ent, car = rd._Entry("A", None), rd._Car("a", "Max")
     race = rd.Race(TRACE, multi_lobby=True)
@@ -255,8 +268,15 @@ def t_every_field_of_a_team_a_car_and_the_race_is_kept_or_named_as_not_kept():
 
 
 def t_a_malformed_kept_state_restores_nothing():
-    for bad in (None, [], {"v": 2}, {"v": 1, "entries": {"A": {"distance": "x"}}, "cars": {}, "race": {}},
-                {"v": 1, "entries": [], "cars": {}, "race": {}}):
+    race = rd.Race(TRACE, multi_lobby=True)
+    good = race.state(0.0)["race"]
+    assert rd.Race(TRACE, multi_lobby=True).restore_state({"v": 1, "race": good, "entries": {}, "cars": {}}, 0.0), \
+        "the race's own fields alone restore"
+    for bad in (None, [], {"v": 2}, {"v": 1, "entries": {"A": {"distance": "x"}}, "cars": {}, "race": good},
+                {"v": 1, "entries": {}, "cars": {"a": {"t": "soon"}}, "race": good},
+                {"v": 1, "entries": {"A": {"ends": {"two": 5.0}}}, "cars": {}, "race": good},
+                {"v": 1, "entries": {}, "cars": {}, "race": dict(good, _lobby="1")},
+                {"v": 1, "entries": [], "cars": {}, "race": good}):
         race = rd.Race(TRACE, multi_lobby=True)
         assert race.restore_state(bad, 0.0) is False, f"{bad!r} must be refused"
         assert race._entries == {} and race._cars == {}, f"{bad!r} restored something"

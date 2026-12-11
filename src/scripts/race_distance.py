@@ -151,6 +151,7 @@ prediction may move a sample a lap.
 import bisect
 import collections
 import math
+import types
 from array import array
 
 from gt7_telemetry import session_boundary
@@ -195,7 +196,8 @@ CHANGE_ANCHORS = ("now", "stop", "exit")
 
 # The counting state a rebuilt race takes back after a relay restart (#1542), by field and
 # kind: "t" a race time, kept in wall time; "t0"/"tt"/"t1" tuples with race times at the
-# first, the first two or the second place; "*last" only a history's newest point.
+# first, the first two or the second place; "*last" only a history's newest point; "laps"
+# only the KEPT_LAPS fastest. A None, False or empty value is left out.
 ENTRY_STATE = {
     "entry": "s", "active": "s", "distance": "n", "ts": "tlast", "ds": "nlast", "cts": "tlast",
     "cds": "nlast", "change_anchor": "n", "change_stop": "t", "stall": "tt", "halted": "n",
@@ -228,6 +230,9 @@ RACE_NOT_KEPT = (
     "_dropped_est", "_grid", "_silent_at", "_held_laps", "_crash_seen", "_ended", "_new_early",
     "_early_preset", "_passed_preset")
 STATE_VERSION = 1
+KEPT_LAPS = 5               # a team's fastest counted laps a restart keeps, enough for a few voids
+_EMPTY = {"b": False, "strs": [], "laps": [], "set": [], "ends": {}, "tlast": [], "nlast": [],
+          "odos": [], "pauses": []}
 
 
 def _num(v):
@@ -259,7 +264,26 @@ def _state_value(kind, v, off):
         return None if v == math.inf else v
     if kind == "pauses":
         return [[t(a), t(b)] for a, b in v]
-    return list(v) if kind in ("strs", "laps", "pair") and v is not None else v
+    if kind == "laps":
+        return sorted((dict(c) for c in v), key=lambda c: c.get("ms", 0))[:KEPT_LAPS]
+    return list(v) if kind in ("strs", "pair") and v is not None else v
+
+
+def _kept(spec, obj, off):
+    """The fields of `obj` in `spec` as JSON, without the empty ones."""
+    out = {}
+    for k, kind in spec.items():
+        v = _state_value(kind, getattr(obj, k), off)
+        if v is not None and v != _EMPTY.get(kind, ()):
+            out[k] = v
+    return out
+
+
+def _taken(spec, kept, obj, off):
+    """Set the fields of `spec` on `obj` from `kept`; a missing one takes its empty value."""
+    for k, kind in spec.items():
+        v = kept.get(k, _EMPTY.get(kind))
+        setattr(obj, k, _restored_value(kind, None if v is None else v, off))
 
 
 def _restored_value(kind, v, off):
@@ -1269,13 +1293,9 @@ class Race:
         race finished."""
         if self._finished:
             return None
-        return {
-            "v": STATE_VERSION,
-            "race": {k: _state_value(kind, getattr(self, k), wall_offset) for k, kind in RACE_STATE.items()},
-            "entries": {n: {k: _state_value(kind, getattr(e, k), wall_offset) for k, kind in ENTRY_STATE.items()}
-                        for n, e in self._entries.items()},
-            "cars": {c: {k: _state_value(kind, getattr(car, k), wall_offset) for k, kind in CAR_STATE.items()}
-                     for c, car in self._cars.items()}}
+        return {"v": STATE_VERSION, "race": _kept(RACE_STATE, self, wall_offset),
+                "entries": {n: _kept(ENTRY_STATE, e, wall_offset) for n, e in self._entries.items()},
+                "cars": {c: _kept(CAR_STATE, car, wall_offset) for c, car in self._cars.items()}}
 
     def restore_state(self, doc, wall_offset):
         """Take back `state()` in a rebuilt race before any car sends; each race time is
@@ -1286,26 +1306,25 @@ class Race:
             if not isinstance(doc, dict) or doc.get("v") != STATE_VERSION or not all(
                     isinstance(doc.get(k), dict) for k in ("race", "entries", "cars")):
                 raise ValueError("not a race state")
-            race = {k: _restored_value(kind, doc["race"].get(k), wall_offset) for k, kind in RACE_STATE.items()}
+            race = types.SimpleNamespace()
+            _taken(RACE_STATE, doc["race"], race, wall_offset)
             entries, cars = {}, {}
             for n, kept in doc["entries"].items():
                 if not isinstance(kept, dict):
                     raise ValueError("not a team")
                 ent = entries[n] = _Entry(n, None)
-                for k, kind in ENTRY_STATE.items():
-                    setattr(ent, k, _restored_value(kind, kept.get(k), wall_offset))
+                _taken(ENTRY_STATE, kept, ent, wall_offset)
                 ent.cts, ent.cds = array("d", ent.cts), array("d", ent.cds)
             for c, kept in doc["cars"].items():
                 if not isinstance(kept, dict):
                     raise ValueError("not a car")
                 car = cars[c] = _Car(c, "")
-                for k, kind in CAR_STATE.items():
-                    setattr(car, k, _restored_value(kind, kept.get(k), wall_offset))
+                _taken(CAR_STATE, kept, car, wall_offset)
                 car.odo_cut = True
         except (ValueError, TypeError, AttributeError):
             return False
-        for k, v in race.items():
-            setattr(self, k, v)
+        for k in RACE_STATE:
+            setattr(self, k, getattr(race, k))
         for n, ent in entries.items():
             ent.adjust, ent.pit_adjust, ent.rejoin = self._preset.pop(n, [0.0, 0, False])
             self._early_preset.pop(n, None)
