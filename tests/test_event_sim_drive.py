@@ -216,6 +216,62 @@ def t_the_same_seed_drives_the_same_race():
     assert batches(7) != batches(8), "another seed must drive another race"
 
 
+def _saved_and_restored(prepare, then, gap=5000.0):
+    """The batches a field posts after `prepare`, and those of its saved and restored copy on a
+    clock `gap` seconds later; `then(field)` runs on both after the save."""
+    trace = drive.trace(drive.synthetic_path(LENGTH))
+    sent, again = [], []
+    f = drive.Field(trace, lambda code, body: sent.append((code, body)), seed=7, positions=True)
+    for k, entry in enumerate(TEAMS):
+        f.add(entry, [f"D{k}S{s}" for s in range(3)])
+        for s in range(3):
+            f.set_code(entry, s, f"c{k}s{s}")
+    now = prepare(f)
+    doc = json.loads(json.dumps(f.state(now)))
+    g = drive.Field.from_state(doc, trace, lambda code, body: again.append((code, body)), now + gap)
+    del sent[:]
+    for field, t0 in ((f, now), (g, now + gap)):
+        then(field)
+        for i in range(1, 900):
+            field.step(t0 + i * drive.TICK_S, drive.TICK_S)
+    return sent, again
+
+
+def t_a_saved_field_drives_on_like_the_one_it_was_saved_from():
+    def mid_change(f):
+        f.start()
+        t = 0.0
+        while not all(c.lap >= 2 for c in f.cars):
+            t += drive.TICK_S
+            f.step(t, drive.TICK_S)
+        f.open_next(1)
+        f.mute(TEAMS[3])
+        while not all(c.next is not None and c.next.mode == "stand" for c in f.cars[:3]):
+            t += drive.TICK_S
+            f.step(t, drive.TICK_S)
+        f.box()
+        for _ in range(40):
+            t += drive.TICK_S
+            f.step(t, drive.TICK_S)
+        assert any(c.pit is not None for c in f.cars), "the save falls into the box call"
+        return t
+    sent, again = _saved_and_restored(mid_change, lambda f: f.allow_change())
+    assert len(sent) > 1000 and sent == again, \
+        "a field restored a long time later posts every packet the saved one posts"
+
+
+def t_every_field_car_and_sender_attribute_is_kept_or_named_as_rebuilt():
+    f = field(Wire())
+    f.start()
+    f.open_next(1)
+    car, sender = f.cars[0], f.cars[0].sender
+    for obj, kept, rebuilt in ((f, drive.FIELD_STATE, drive.FIELD_REBUILT), (car, drive.CAR_STATE, ()),
+                               (sender, drive.SENDER_STATE, ())):
+        names = set(vars(obj))
+        assert names == set(kept) | set(rebuilt), \
+            f"{type(obj).__name__}: kept or rebuilt, never silently lost: {sorted(names ^ (set(kept) | set(rebuilt)))}"
+
+
 def t_the_lap_counter_reads_0_on_the_grid_and_steps_at_the_line():
     wire = Wire()
     f = field(wire, cars=1)
