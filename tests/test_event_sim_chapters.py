@@ -3,6 +3,7 @@
 a run that records from it. Nothing is spawned.
 Run: python3 tests/test_event_sim_chapters.py"""
 import atexit
+import inspect
 import json
 import os
 import shutil
@@ -278,8 +279,6 @@ def t_a_resume_moves_runtime_channels_and_timer_tab_by_the_time_since_the_save()
 
 
 def t_the_stack_moves_the_stamps_just_before_the_relay_starts():
-    import inspect
-    import stack
     src = inspect.getsource(stack.Stack.start)
     moved, relay = src.find("chapters.move_to_now("), src.find('"relay", "run"')
     assert 0 < moved < relay, "the stack shifts the restored stamps right before it starts the relay"
