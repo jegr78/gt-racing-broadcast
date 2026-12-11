@@ -233,6 +233,22 @@ def t_a_finished_race_comes_back_finished_with_its_result_after_a_restart():
     assert _field(race.svc) == want, "cars that still send change nothing in the result"
 
 
+def t_a_race_finished_at_its_lap_count_keeps_its_flag_across_a_restart():
+    race = rd.Race(TRACE, formation=False, finish_mode="laps", lap_count=2)
+    a, b = Car(race, "A", "a", L - 15), Car(race, "B", "b", L - 400)
+    t = _drive(race, [a, b], [50, 50], 0.0, (2 * L + 5) / 50 + 12)
+    want = race.standings(t)
+    assert want["state"] == "finished" and race._winner_entry is race._entries["A"], want["state"]
+    doc = json.loads(json.dumps(race.state(100.0)))
+    again = rd.Race(TRACE, formation=False, finish_mode="laps", lap_count=2)
+    assert again.restore_state(doc, 100.0), "the kept state of a flagged race restores"
+    assert again._winner_entry is again._entries["A"] and again._flag_entry is again._entries["A"], \
+        "the first flag's car is the restored team"
+    got = again.standings(t)
+    assert [(r["entry"], r["laps"], r["status"]) for r in got["entries"]] == \
+        [(r["entry"], r["laps"], r["status"]) for r in want["entries"]] and got["state"] == "finished"
+
+
 def t_a_correction_after_the_restart_drops_the_kept_gaps_it_would_falsify():
     race = _finished_race()
     race.quiet(30, restart=True)
@@ -315,6 +331,8 @@ def t_a_malformed_kept_state_restores_nothing():
                 {"v": 1, "entries": {}, "cars": {"a": {"t": "soon"}}, "race": good},
                 {"v": 1, "entries": {"A": {"ends": {"two": 5.0}}}, "cars": {}, "race": good},
                 {"v": 1, "entries": {}, "cars": {}, "race": dict(good, _lobby="1")},
+                {"v": 1, "entries": {}, "cars": {}, "race": dict(good, _flag_entry="Z")},
+                {"v": 1, "entries": {}, "cars": {}, "race": dict(good, _winner_entry=3)},
                 {"v": 1, "entries": [], "cars": {}, "race": good}):
         race = rd.Race(TRACE, multi_lobby=True)
         assert race.restore_state(bad, 0.0) is False, f"{bad!r} must be refused"

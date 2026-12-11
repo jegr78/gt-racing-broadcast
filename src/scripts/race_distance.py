@@ -220,7 +220,7 @@ CAR_NOT_KEPT = ("pending",    # the running lap's timing starts over
                 "odo_cut")    # set: the way before the restart is gone
 RACE_STATE = {
     "_lobby": "i", "_lobby_at": "t", "_final_lap_at": "t", "_finishing_at": "t", "_flag_at": "t",
-    "_winner_entry": "s", "_flag_entry": "s", "_flag_road": "b", "_flag_laps": "laps_inf",
+    "_winner_entry": "team", "_flag_entry": "team", "_flag_road": "b", "_flag_laps": "laps_inf",
     "_pauses": "pauses", "_shared_line": "n", "_red_flags": "i", "crash": "i", "_finished": "b",
     "_final_gaps": "gaps"}
 RESULT_GAPS = ("lapped", "gap_s", "interval_s", "gap_time_s", "interval_time_s", "class_lapped",
@@ -269,6 +269,8 @@ def _state_value(kind, v, off):
         return [[t(a), t(b)] for a, b in v]
     if kind == "gaps":
         return {n: dict(g) for n, g in v.items()}
+    if kind == "team":
+        return None if v is None else v.entry
     if kind == "laps":
         return sorted((dict(c) for c in v), key=lambda c: c.get("ms", 0))[:KEPT_LAPS]
     return list(v) if kind in ("strs", "pair") and v is not None else v
@@ -310,6 +312,7 @@ def _restored_value(kind, v, off):
         "n": lambda: v is None or _num(v), "i": lambda: type(v) is int,
         "i?": lambda: v is None or type(v) is int, "b": lambda: type(v) is bool,
         "s": lambda: v is None or isinstance(v, str),
+        "team": lambda: v is None or isinstance(v, str),
         "strs": lambda: isinstance(v, list) and all(isinstance(x, str) for x in v),
         "laps": lambda: isinstance(v, list) and all(isinstance(x, dict) for x in v),
         "pair": lambda: v is None or (isinstance(v, list) and len(v) == 2 and all(_num(x) for x in v)),
@@ -1333,8 +1336,12 @@ class Race:
                 car.odo_cut = True
         except (ValueError, TypeError, AttributeError):
             return False
-        for k in RACE_STATE:
-            setattr(self, k, getattr(race, k))
+        teams = {**self._entries, **entries}
+        if any(getattr(race, k) not in (None, *teams) for k, kind in RACE_STATE.items() if kind == "team"):
+            return False
+        for k, kind in RACE_STATE.items():
+            v = getattr(race, k)
+            setattr(self, k, teams.get(v) if kind == "team" and v is not None else v)
         self._gaps_kept = self._finished and bool(self._final_gaps)
         for n, ent in entries.items():
             ent.adjust, ent.pit_adjust, ent.rejoin = self._preset.pop(n, [0.0, 0, False])
