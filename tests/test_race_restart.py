@@ -1,6 +1,6 @@
 """A relay restart mid-race (#1542): the rebuilt race takes the counting state the race
 recording kept and goes on as if every sender had only been quiet for the same time."""
-import os, sys, tempfile
+import json, os, sys, tempfile
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src", "scripts"))
 sys.path.insert(0, os.path.dirname(__file__))
@@ -110,20 +110,24 @@ class _Race:
         self._go(cars, [self.speed(c) for c in cars], seconds)
 
 
-def _parity(prepare, seconds=8, after=40, **restart):
-    """The field after a relay restart, against the same race whose senders were only quiet."""
+def _parity(prepare, seconds=8, after=40, then=None, firsts=("a1", "a2"), **restart):
+    """The field after a relay restart, against the same race whose senders were only
+    quiet; `then` runs on each race after the quiet time."""
+    def finish(race, first=None):
+        if then is not None:
+            then(race)
+        race.drive(after, first=first)
+        return _field(race.svc)
     oracle = _Race()
     prepare(oracle)
     oracle.quiet(seconds)
-    oracle.drive(after)
-    want = _field(oracle.svc)
+    want = finish(oracle)
     got = {}
-    for first in ("a1", "a2"):
+    for first in firsts:
         race = _Race()
         prepare(race)
         race.quiet(seconds, restart=True, **restart)
-        race.drive(after, first=race.a if first == "a1" else race.a2)
-        got[first] = _field(race.svc)
+        got[first] = finish(race, race.a if first == "a1" else race.a2)
     return want, got
 
 
@@ -135,25 +139,12 @@ def t_a_restart_after_a_driver_change_goes_on_like_a_sender_gap():
 
 
 def t_a_restart_while_a_team_stands_in_its_box_completes_its_change_once():
-    def prepare(r):
-        r.change(exit_box=False)
-
     def leave(r):
         r.a2.box = False
-
-    oracle = _Race()
-    prepare(oracle)
-    oracle.quiet(8)
-    leave(oracle)
-    oracle.drive(40)
-    want = _field(oracle.svc)
-    race = _Race()
-    prepare(race)
-    race.quiet(8, restart=True)
-    leave(race)
-    race.drive(40)
+    want, got = _parity(lambda r: r.change(exit_box=False), then=leave)
     assert want["A"]["pit_stops"] == 1 and want["A"]["driver"] == "Lea", want["A"]
-    assert _field(race.svc) == want, f"\n got {_field(race.svc)}\nwant {want}"
+    for first, field in got.items():
+        assert field == want, f"{first} first:\n got {field}\nwant {want}"
 
 
 def t_a_restart_on_a_new_monotonic_clock_reads_every_kept_time_in_wall_time():
@@ -191,17 +182,61 @@ def t_a_kept_state_of_another_track_is_not_taken():
     assert again._current()._entries == {}, "another layout's race starts empty"
 
 
-def t_a_kept_state_of_a_red_flag_or_a_finished_race_is_not_taken():
+def t_a_restart_after_a_released_red_flag_keeps_the_counting_state():
+    def prepare(r):
+        r.change()
+        r.svc.red_flag("rc:Anna")
+        r.drive(3)
+        r.svc.release("rc:Anna")
+        r.drive(10)
+    want, got = _parity(prepare)
+    assert want["A"]["pit_stops"] == 1 and want["A"]["driver"] == "Lea", want["A"]
+    for first, field in got.items():
+        assert field == want, f"{first} first:\n got {field}\nwant {want}"
+
+
+def t_a_restart_under_the_red_flag_keeps_the_crash_and_the_counting_state():
+    def prepare(r):
+        r.change()
+        r.svc.red_flag("rc:Anna")
+        r.drive(3)
+
+    def release(r):
+        r.svc.release("rc:Anna")
+    want, got = _parity(prepare, then=release)
+    assert want["A"]["pit_stops"] == 1 and want["A"]["driver"] == "Lea", want["A"]
+    for first, field in got.items():
+        assert field == want, f"{first} first:\n got {field}\nwant {want}"
+
+
+def t_a_finished_race_keeps_no_counting_state_here():
+    race = rd.Race(TRACE, multi_lobby=True)
+    race._finished = True
+    assert race.state(0.0) is None, "a finished race is #1538's"
+
+
+def t_each_kept_race_time_comes_back_on_the_new_clock():
+    def moved(v):
+        return None if v is None else round(v + 50.0, 6)
+
+    def r6(v):
+        return None if v is None else round(v, 6)
     race = _Race()
     race.change()
-    race.svc.red_flag("rc:Anna")
-    race.svc.tick()
-    race.quiet(8, restart=True)
-    assert race.svc._current()._entries.get("A") is None or race.svc._current()._entries["A"].tyre_log == [], \
-        "under the red flag the saved crash restores the race, not the counting state"
-    st = rd.Race(TRACE, multi_lobby=True)
-    st._finished = True
-    assert st.state(0.0) is None, "a finished race keeps no counting state here (#1538)"
+    old = race.svc._current()
+    doc = json.loads(json.dumps(old.state(1000.0)))
+    new = rd.Race(TRACE, multi_lobby=True)
+    assert new.restore_state(doc, 1000.0 - 50.0), "the state restores"
+    for n, e in old._entries.items():
+        got = new._entries[n]
+        for k in ("since", "change_stop", "finished_at"):
+            assert r6(getattr(got, k)) == moved(getattr(e, k)), f"{n}.{k}: {getattr(got, k)} vs {getattr(e, k)}"
+        assert [r6(t) for t in got.ts] == [moved(e.ts[-1])], f"{n}: the newest history point moves with the clock"
+    for c, car in old._cars.items():
+        got = new._cars[c]
+        assert r6(got.t) == moved(car.t) and r6(got.box_since) == moved(car.box_since), c
+        assert (got.box_exit and r6(got.box_exit[0])) == (car.box_exit and moved(car.box_exit[0])), c
+    assert r6(new._lobby_at) == moved(old._lobby_at), "the race's own times move too"
 
 
 def t_every_field_of_a_team_a_car_and_the_race_is_kept_or_named_as_not_kept():

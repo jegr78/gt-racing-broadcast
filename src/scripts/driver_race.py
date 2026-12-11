@@ -1018,8 +1018,8 @@ class Service:
         race.restore_passed(actions.get("passed"))
         self._early_saved = (actions.get("early") or {}, actions.get("passed") or {})   # a stale or older entry is rewritten
         self._crash_question = None
+        self._restore_state(race, pick_id)
         self._restore_crash(race, pick_id)
-        self._restore_state(race, pick_id, actions)
         race.set_classes(self._class_map)
         saved = _read_json(self._fastest_path())
         race.fastest = _saved_fastest(saved, pick_id)
@@ -1028,9 +1028,10 @@ class Service:
         self._saved_by_class = {c: dict(f) for c, f in race.fastest_by_class.items()}
         return race
 
-    def _restore_state(self, race, pick_id, actions):
+    def _restore_state(self, race, pick_id):
         """Take back, once per relay start, the counting state the recording kept for the
-        race the relay left: the same layout, no saved crash, before any car sends."""
+        race the relay left: the same race and layout, before any car sends and before
+        its saved crash."""
         if not self._state_pending or self._rec is None or pick_id is None or race.length is None:
             return
         self._state_pending = False
@@ -1039,8 +1040,9 @@ class Service:
         except _STORE_ERRORS as e:
             LOG.warning("race state not restored: %s", e)
             return
-        if not text or actions.get("crash") is not None:
+        if not text:
             return
+        actions = _read_json(_actions_path_for(self._path))
         try:
             doc = json.loads(text)
         except ValueError:

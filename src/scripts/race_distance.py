@@ -1265,9 +1265,9 @@ class Race:
 
     def state(self, wall_offset):
         """The counting state of every team and car for a relay restart, each race time
-        plus `wall_offset`; None while a red flag or its grid holds the race (the crash
-        state keeps that) and once it finished."""
-        if self._finished or self._red is not None or self._grid is not None or self._ended is not None:
+        plus `wall_offset`; the crash state keeps the red flag and its grid. None once the
+        race finished."""
+        if self._finished:
             return None
         return {
             "v": STATE_VERSION,
