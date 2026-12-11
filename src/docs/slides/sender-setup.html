@@ -93,7 +93,7 @@ The sender only shows your own data while you practise. Nothing goes to the broa
       first: ['Windows warns about an unknown program the first time. Choose More info, then Run anyway.',
               'When Windows asks about networks, allow private networks.'],
       seen: 'The dashboard opens in your browser by itself. Wait until the PlayStation chip in its status bar turns green.',
-      join: 'In the dashboard choose Settings, paste the command under Event and press Join. Or close the sender and run the copied command.'
+      join: 'In the dashboard choose Settings, paste the command under Event and press Join. Or run the copied command in a second terminal: the running sender takes the event over.'
     },
     mac: {
       get: [['Download the ', ['Mac program', release + 'racecast-sender-macos'], '.']],
@@ -101,7 +101,7 @@ The sender only shows your own data while you practise. Nothing goes to the broa
       cmd: 'cd ~/Downloads; chmod +x racecast-sender-macos; ./racecast-sender-macos',
       first: ['macOS refuses the first start. Open System Settings, Privacy & Security, choose Open Anyway and run the command again.'],
       seen: 'The dashboard opens in your browser by itself. Wait until the PlayStation chip in its status bar turns green.',
-      join: 'In the dashboard choose Settings, paste the command under Event and press Join. Or close the sender and run the copied command.'
+      join: 'In the dashboard choose Settings, paste the command under Event and press Join. Or run the copied command in a second terminal: the running sender takes the event over.'
     },
     linux: {
       get: [['You need Python 3.8 or newer. Open a terminal and run:'], ['', fetchScript]],
@@ -109,7 +109,7 @@ The sender only shows your own data while you practise. Nothing goes to the broa
       cmd: 'python3 racecast-sender.py',
       first: [],
       seen: 'The dashboard opens in your browser by itself. Wait until the PlayStation chip in its status bar turns green.',
-      join: 'In the dashboard choose Settings, paste the command under Event and press Join. Or close the sender and run the copied command.'
+      join: 'In the dashboard choose Settings, paste the command under Event and press Join. Or run the copied command in a second terminal: the running sender takes the event over.'
     },
     android: {
       get: [['Install ', ['Termux from F-Droid', 'https://f-droid.org/packages/com.termux/'], '. The Play Store version is outdated.'],
