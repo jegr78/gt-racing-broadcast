@@ -34,6 +34,7 @@ import logging
 import math
 import os
 import re
+import secrets
 import sqlite3
 import tempfile
 import threading
@@ -844,6 +845,9 @@ class Service:
         self._orphan_laps = []
         self._race_pick = object()
         self._line_tried = None
+        self._state_pending = True  # the recording may keep the counting state of a race the relay left
+        self._state_kept = None     # (race time, text) of the counting state kept last
+        self._state_id = None       # the race's id in the actions file, which a reset drops
         self._stints = None         # endurance: the Schedule's stint rows, one lobby each
         self._final_laps = None     # endurance: the final lobby's lap count
         self._stint_class_laps = []  # endurance: each stint lobby's class lap counts
@@ -1015,6 +1019,7 @@ class Service:
         self._early_saved = (actions.get("early") or {}, actions.get("passed") or {})   # a stale or older entry is rewritten
         self._crash_question = None
         self._restore_crash(race, pick_id)
+        self._restore_state(race, pick_id, actions)
         race.set_classes(self._class_map)
         saved = _read_json(self._fastest_path())
         race.fastest = _saved_fastest(saved, pick_id)
@@ -1022,6 +1027,60 @@ class Service:
         self._saved_fastest = race.fastest
         self._saved_by_class = {c: dict(f) for c, f in race.fastest_by_class.items()}
         return race
+
+    def _restore_state(self, race, pick_id, actions):
+        """Take back, once per relay start, the counting state the recording kept for the
+        race the relay left: the same layout, no saved crash, before any car sends."""
+        if not self._state_pending or self._rec is None or pick_id is None or race.length is None:
+            return
+        self._state_pending = False
+        try:
+            text = self._rec.kept_state()
+        except _STORE_ERRORS as e:
+            LOG.warning("race state not restored: %s", e)
+            return
+        if not text or actions.get("crash") is not None:
+            return
+        try:
+            doc = json.loads(text)
+        except ValueError:
+            doc = None
+        if not isinstance(doc, dict) or doc.get("id") != actions.get("race_state"):
+            LOG.info("race state not restored: it belongs to a race since reset")
+            return
+        if doc.get("track") != pick_id:
+            LOG.warning("race state not restored: it belongs to another layout")
+            return
+        if not race.restore_state(doc, self._wall() - self._clock()):
+            LOG.warning("race state not restored: malformed")
+            return
+        LOG.info("race state restored: %d teams", len(doc.get("entries") or {}))
+
+    def _keep_state(self, race, rec, offset):
+        """Keep the race's counting state in the recording, at most once a second; an
+        empty value while the race keeps none, so no older state outlives a red flag or
+        the finish."""
+        now = self._clock()
+        if self._state_pending or (self._state_kept is not None and now - self._state_kept[0] < 1.0):
+            return
+        doc = race.state(offset)
+        if doc is not None:
+            if self._state_id is None:
+                self._state_id = _read_json(_actions_path_for(self._path)).get("race_state")
+            if not isinstance(self._state_id, str):
+                self._state_id = secrets.token_hex(8)
+                try:
+                    self._save_actions(lambda d: d.update(race_state=self._state_id))
+                except OSError as e:
+                    self._state_id = None
+                    LOG.warning("race state not kept: %s", e)
+                    return
+            doc["track"], doc["id"] = self._race_pick, self._state_id
+        text = "" if doc is None else json.dumps(doc, separators=(",", ":"))
+        if self._state_kept is not None and self._state_kept[1] == text == "":
+            return
+        self._state_kept = (now, text)
+        self._guarded(lambda: rec.keep_state(text))
 
     def _restore_crash(self, race, pick_id):
         """Take back the crash saved before a relay restart. One of another track or a
@@ -1416,6 +1475,10 @@ class Service:
             laps, self._orphan_laps = self._orphan_laps + race.take_laps(self._clock()), []
             laps = self._wall_laps(laps, offset)
             rec = self._rec
+            if self._state_pending and race._cars:
+                self._state_pending = False        # too late: the race already counts on its own
+            if recording and rec is not None:
+                self._keep_state(race, rec, offset)
             if recording and rec is not None and laps:
                 # Queued under the lock: a new event closes this recorder only after them.
                 self._guarded(lambda: rec.add_laps(laps))
@@ -1647,6 +1710,9 @@ class Service:
         self._rec_allowed = True
         if self._recording_dir and self._enabled():
             self._guarded(self._recorder)
+        with self._lock:
+            if self._state_pending and self._race is not None and not self._race._cars:
+                self._race = None                  # rebuilt with the kept state at its next use
 
     def _wall_red(self, standings):
         """Add `silent_wall`, when the lobby went silent, to the red flag of `standings`
@@ -2853,6 +2919,7 @@ class Service:
             clear_actions(os.path.dirname(_actions_path_for(self._path)))
             self._go = go_countdown.Board()
             self._file_cache.clear()
+            self._state_pending, self._state_kept, self._state_id = False, None, None
             self._race = self._build(self._pick()["id"] if self._pick() else None)
         if rec is not None:   # outside the locks: a flush can take seconds
             self._guarded(lambda: rec.add_laps(old_laps))   # the old event's laps stay with its recording
@@ -2879,7 +2946,7 @@ class Service:
     def _restart(self, who, action, arm=False, locked=None):
         def drop_race(doc):
             for key in ("corrections", "rejoin", "retired", "crash", "rc_claim", "race_counted", "countdown",
-                        "lobbies", "gaps", "early", "passed", "tyre_sets", "tyre_restart"):
+                        "lobbies", "gaps", "early", "passed", "tyre_sets", "tyre_restart", "race_state"):
                 doc.pop(key, None)
         if self._recording_dir and self._rec is None and self._rec_allowed and self._enabled():
             self._guarded(self._recorder)
@@ -2901,6 +2968,7 @@ class Service:
                 atomic_replace.retry_windows_file_operation(lambda: os.remove(self._fastest_path()))
             except FileNotFoundError:
                 pass  # no fastest lap recorded
+            self._state_pending, self._state_kept, self._state_id = False, None, None
             self._replace_race(self._pick()["id"] if self._pick() else None)
             # Under the lock, so a tick reads the new race and the new generation together.
             rec = self._rec

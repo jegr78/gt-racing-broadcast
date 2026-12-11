@@ -193,6 +193,135 @@ SYNC_S = 1.0                # cars' samples this far apart compare at the older 
 ODO_STEP_S = 0.5            # a car's way along the line is kept at this step for a backdated change
 CHANGE_ANCHORS = ("now", "stop", "exit")
 
+# The counting state a rebuilt race takes back after a relay restart (#1542), by field and
+# kind: "t" a race time, kept in wall time; "t0"/"tt"/"t1" tuples with race times at the
+# first, the first two or the second place; "*last" only a history's newest point.
+ENTRY_STATE = {
+    "entry": "s", "active": "s", "distance": "n", "ts": "tlast", "ds": "nlast", "cts": "tlast",
+    "cds": "nlast", "change_anchor": "n", "change_stop": "t", "stall": "tt", "halted": "n",
+    "lobby": "i", "ends": "ends", "held": "b", "relobby": "b", "since": "t", "frozen": "n",
+    "waiting": "b", "pit_stops": "i", "tyre_log": "strs", "pit_at": "n", "finished_at": "t",
+    "cut_at": "t", "last_lap_ms": "i?", "counted": "laps", "stint_laps": "i", "resume": "b",
+    "crossed": "tt", "resumed": "t1", "road": "n", "base_adjust": "n", "cross_v": "n",
+    "early": "early", "passed": "set", "passed_in": "i?"}
+ENTRY_NOT_KEPT = ("adjust", "pit_adjust", "rejoin",   # the actions file keeps them
+                  "parked")                          # a parked team is not kept
+CAR_STATE = {
+    "conn": "s", "name": "s", "t": "t", "lap": "i?", "s": "n", "lateral": "n", "speed": "n",
+    "position": "i?", "still_since": "t", "in_box": "b", "left_box": "b", "box_exit": "t0",
+    "box_since": "t", "counting": "b", "line": "n", "provisional": "b", "from_line": "b",
+    "lap_off": "i", "anchor": "n", "f0": "n", "lap0": "i", "line_s": "n", "entry": "s",
+    "restart_ready": "b", "best": "i?", "track_pos": "pair", "left": "b", "retired_exit": "t0",
+    "fuel": "n", "x": "n", "z": "n", "line_t": "t", "lap_ok": "b", "last_ms": "i?", "odo": "n",
+    "odo_at": "t0", "odos": "odos"}
+CAR_NOT_KEPT = ("pending",    # the running lap's timing starts over
+                "odo_cut")    # set: the way before the restart is gone
+RACE_STATE = {
+    "_lobby": "i", "_lobby_at": "t", "_final_lap_at": "t", "_finishing_at": "t", "_flag_at": "t",
+    "_winner_entry": "s", "_flag_entry": "s", "_flag_road": "b", "_flag_laps": "laps_inf",
+    "_pauses": "pauses", "_used_rejoins": "strs", "_shared_line": "n", "_red_flags": "i", "crash": "i"}
+RACE_NOT_KEPT = (
+    "_line", "length", "_area", "formation", "multi_lobby", "finish_mode", "lap_count", "_cars",
+    "_entries", "_stints", "_restored", "_lobbies_changed", "_finished", "_pruned_at", "_red",
+    "_stopped", "_restart_mode", "_preset", "_parked", "_lap_times", "fastest", "fastest_by_class",
+    "_classes", "_class_laps", "_est", "_roster", "_retired", "_names", "_planned", "_ended_est",
+    "_dropped_est", "_grid", "_silent_at", "_held_laps", "_crash_seen", "_ended", "_new_early",
+    "_early_preset", "_passed_preset")
+STATE_VERSION = 1
+
+
+def _num(v):
+    return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
+
+
+def _state_value(kind, v, off):
+    """`v` of `kind` as JSON, race times moved by `off` into wall time."""
+    def t(x):
+        return None if x is None else x + off
+    if kind == "t":
+        return t(v)
+    if kind in ("t0", "tt", "t1"):
+        if v is None:
+            return None
+        at = {"t0": (0,), "tt": (0, 1), "t1": (1,)}[kind]
+        return [t(x) if i in at else x for i, x in enumerate(v)]
+    if kind in ("tlast", "nlast"):
+        return [t(v[-1]) if kind == "tlast" else v[-1]] if len(v) else []
+    if kind == "ends":
+        return {str(k): d for k, d in v.items()}
+    if kind == "set":
+        return sorted(v)
+    if kind == "early":
+        return None if v is None else dict(v, exit=_state_value("t0", v.get("exit"), off))
+    if kind == "odos":
+        return [[t(v[-1][0]), v[-1][1]]] if v else []
+    if kind == "laps_inf":
+        return None if v == math.inf else v
+    if kind == "pauses":
+        return [[t(a), t(b)] for a, b in v]
+    return list(v) if kind in ("strs", "laps", "pair") and v is not None else v
+
+
+def _restored_value(kind, v, off):
+    """The value of a kept `kind` back in race time; ValueError when malformed."""
+    def t(x):
+        if x is None:
+            return None
+        if not _num(x):
+            raise ValueError("not a time")
+        return x - off
+
+    def tup(at):
+        if v is None:
+            return None
+        if not isinstance(v, list) or len(v) not in (2, 3):
+            raise ValueError("not a tuple")
+        return tuple(t(x) if i in at else x for i, x in enumerate(v))
+    ok = {
+        "n": lambda: v is None or _num(v), "i": lambda: type(v) is int,
+        "i?": lambda: v is None or type(v) is int, "b": lambda: type(v) is bool,
+        "s": lambda: v is None or isinstance(v, str),
+        "strs": lambda: isinstance(v, list) and all(isinstance(x, str) for x in v),
+        "laps": lambda: isinstance(v, list) and all(isinstance(x, dict) for x in v),
+        "pair": lambda: v is None or (isinstance(v, list) and len(v) == 2 and all(_num(x) for x in v)),
+        "set": lambda: isinstance(v, list) and all(isinstance(x, str) for x in v),
+        "laps_inf": lambda: v is None or _num(v),
+        "ends": lambda: isinstance(v, dict) and all(k.isdigit() and _num(d) for k, d in v.items()),
+        "early": lambda: v is None or isinstance(v, dict),
+    }
+    if kind == "t":
+        return t(v)
+    if kind in ("t0", "tt", "t1"):
+        return tup({"t0": (0,), "tt": (0, 1), "t1": (1,)}[kind])
+    if kind in ("tlast", "nlast"):
+        if not isinstance(v, list) or len(v) > 1:
+            raise ValueError("not a history")
+        pts = [t(x) if kind == "tlast" else x for x in v]
+        if not all(_num(x) for x in pts):
+            raise ValueError("not a history")
+        return pts
+    if kind == "odos":
+        if not isinstance(v, list) or len(v) > 1 or not all(isinstance(p, list) and len(p) == 2 for p in v):
+            raise ValueError("not a way")
+        return collections.deque((t(a), b) for a, b in v)
+    if kind == "pauses":
+        if not isinstance(v, list) or not all(isinstance(p, list) and len(p) == 2 for p in v):
+            raise ValueError("not pauses")
+        return [(t(a), t(b)) for a, b in v]
+    if not ok[kind]():
+        raise ValueError(f"not {kind}")
+    if kind == "ends":
+        return {int(k): d for k, d in v.items()}
+    if kind == "set":
+        return set(v)
+    if kind == "laps_inf":
+        return math.inf if v is None else v
+    if kind == "pair":
+        return None if v is None else tuple(v)
+    if kind == "early":
+        return None if v is None else dict(v, exit=_restored_value("t0", v.get("exit"), off))
+    return list(v) if kind in ("strs", "laps") else v
+
 
 class _Car:
     def __init__(self, conn, name):
@@ -1133,6 +1262,58 @@ class Race:
             if not ahead and (cls not in refs or stop < refs[cls]):
                 refs[cls] = stop
         return {"refs": refs, "out": out}
+
+    def state(self, wall_offset):
+        """The counting state of every team and car for a relay restart, each race time
+        plus `wall_offset`; None while a red flag or its grid holds the race (the crash
+        state keeps that) and once it finished."""
+        if self._finished or self._red is not None or self._grid is not None or self._ended is not None:
+            return None
+        return {
+            "v": STATE_VERSION,
+            "race": {k: _state_value(kind, getattr(self, k), wall_offset) for k, kind in RACE_STATE.items()},
+            "entries": {n: {k: _state_value(kind, getattr(e, k), wall_offset) for k, kind in ENTRY_STATE.items()}
+                        for n, e in self._entries.items()},
+            "cars": {c: {k: _state_value(kind, getattr(car, k), wall_offset) for k, kind in CAR_STATE.items()}
+                     for c, car in self._cars.items()}}
+
+    def restore_state(self, doc, wall_offset):
+        """Take back `state()` in a rebuilt race before any car sends; each race time is
+        wall time minus `wall_offset`. The actions file's corrections and rejoin marks,
+        already given to this race, go to the teams it restores. False, with nothing
+        restored, for a malformed doc."""
+        try:
+            if not isinstance(doc, dict) or doc.get("v") != STATE_VERSION or not all(
+                    isinstance(doc.get(k), dict) for k in ("race", "entries", "cars")):
+                raise ValueError("not a race state")
+            race = {k: _restored_value(kind, doc["race"].get(k), wall_offset) for k, kind in RACE_STATE.items()}
+            entries, cars = {}, {}
+            for n, kept in doc["entries"].items():
+                if not isinstance(kept, dict):
+                    raise ValueError("not a team")
+                ent = entries[n] = _Entry(n, None)
+                for k, kind in ENTRY_STATE.items():
+                    setattr(ent, k, _restored_value(kind, kept.get(k), wall_offset))
+                ent.cts, ent.cds = array("d", ent.cts), array("d", ent.cds)
+            for c, kept in doc["cars"].items():
+                if not isinstance(kept, dict):
+                    raise ValueError("not a car")
+                car = cars[c] = _Car(c, "")
+                for k, kind in CAR_STATE.items():
+                    setattr(car, k, _restored_value(kind, kept.get(k), wall_offset))
+                car.odo_cut = True
+        except (ValueError, TypeError, AttributeError):
+            return False
+        for k, v in race.items():
+            setattr(self, k, v)
+        for n, ent in entries.items():
+            ent.adjust, ent.pit_adjust, ent.rejoin = self._preset.pop(n, [0.0, 0, False])
+            self._early_preset.pop(n, None)
+            self._passed_preset.pop(n, None)
+            self._restored[n] = ent.lobby
+        self._entries.update(entries)
+        self._cars.update(cars)
+        return True
 
     def crash_state(self, wall_offset):
         """The crash for a relay restart: the red flag, the grid and the held cars, every
