@@ -94,6 +94,18 @@ stint from the running relay, or from the event's record when the relay no longe
 answers, and says `resuming stint 5`. A relay in qualifying mode comes back in
 qualifying mode instead (`resuming qualifying mode`); when it no longer answers, the
 event's record decides, which follows a live mode switch within a second. The Part pointer survives a restart on its own.
+
+The running race survives a relay restart too. Every second the relay keeps each team's
+and each car's counting state in the event's race recording, and a restarted relay
+takes it back before the first car sends: the distance across every stint lobby, the
+pit stops, the active car and its driver, the stint lobby and stint laps, the tyre log
+and the counted laps. The cars then count on from their own GT7 counters, as after a
+short gap in their data. The gaps come back once each car has passed where the car
+ahead of it was. What happened while the relay was down, such as a pit stop or a driver
+change, the race reads only from the cars' data after the restart; Race Control
+corrects anything it missed by hand. A running estimate and the lap a car was on when
+the relay stopped are not kept. A race reset, a new event and another layout leave
+nothing to take back. A finished race is not kept yet.
 A relay whose schedule is empty takes the stint from the event's record too. The feeds
 start stopped, as on every relay start with manual arm. `--stint N` sets the stint by
 hand and means a race stint, so it ends qualifying unless `--qualifying` is given as well. On a relay that runs without an unstopped event (none, or one

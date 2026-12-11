@@ -49,6 +49,7 @@ def _field(svc):
     for r in svc.standings()["entries"]:
         row = {k: r[k] for k in KEYS}
         row["distance_m"] = None if row["distance_m"] is None else round(row["distance_m"])
+        row["tyre_sets"] = (svc._tyres.summaries().get(r["entry"]) or {}).get("text")
         out[r["entry"]] = row
     return out
 
@@ -66,6 +67,8 @@ class _Race:
             Car(self.feed, n, n.lower() + "1", L - g, name)
             for n, g, name in (("A", 15, "Max"), ("B", 115, "Ann"), ("C", 215, "Cy"), ("E", 315, "Eve")))
         self.a2 = None
+        for n in ("A", "B", "C", "E"):
+            self.svc.set_compound("rc:Anna", n, "RM")
         self.t = self._go([self.a, self.b, self.c, self.e], [50, 50, 50, 50], 60)
 
     def _go(self, cars, speeds, seconds):
