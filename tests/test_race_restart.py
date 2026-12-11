@@ -260,6 +260,27 @@ def t_the_kept_history_holds_its_window_at_one_point_a_second_and_skips_a_team_l
         assert race._entries == {}, f"{bad!r} restored something"
 
 
+def t_the_history_goes_under_its_own_key_every_ten_seconds_and_a_broken_one_leaves_the_state():
+    r = _Race()
+    rec, keys = r.svc._recorder(), []
+    keep = rec.keep_state
+    rec.keep_state = lambda text, key="race_state": (keys.append(key), keep(text, key=key))[1]
+    r.drive(40)
+    assert keys.count("race_state") > 3 * keys.count("race_history") and 3 <= keys.count("race_history") <= 5, \
+        f"the state goes each second, the history every {dr.KEEP_HISTORY_EVERY_S} s: {keys}"
+    assert r.svc._recorder()._writer.flush(60)
+    hist = json.loads(rec.kept_state("race_history"))
+    assert hist["id"] == json.loads(rec.kept_state())["id"] and hist["track"] == "good", hist
+    want = _field(r.svc)
+    rec._writer.put(lambda st: st.set_meta("race_history", json.dumps(dict(hist, history={"base": "x"}))))
+    r.quiet(0, restart=True)
+    got = _field(r.svc)
+    plain = lambda f: {n: {k: v for k, v in row.items() if k not in ("gap_s", "interval_s")}  # noqa: E731
+                       for n, row in f.items()}
+    assert plain(got) == plain(want), f"a broken history leaves the state to restore without it: {got}"
+    assert all(len(e.cts) == 0 for e in r.svc._current()._entries.values()), "and without any history"
+
+
 def _finished_race():
     race = _Race()
     race.change()

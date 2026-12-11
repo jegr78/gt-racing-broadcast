@@ -848,7 +848,7 @@ class Service:
         self._line_tried = None
         self._state_pending = True  # the recording may keep the counting state of a race the relay left
         self._state_kept = None     # (race time, text) of the counting state kept last
-        self._history_kept = None   # (race time, race, history_state) the kept state carries
+        self._history_kept = None   # (race time, race) of the distance history kept last
         self._state_id = None       # the race's id in the actions file, which a reset drops
         self._stints = None         # endurance: the Schedule's stint rows, one lobby each
         self._final_laps = None     # endurance: the final lobby's lap count
@@ -1055,11 +1055,18 @@ class Service:
         if doc.get("track") != pick_id:
             LOG.warning("race state not restored: it belongs to another layout")
             return
-        if not race.restore_state(doc, self._wall() - self._clock()):
+        try:
+            hist = json.loads(self._rec.kept_state("race_history") or "null")
+        except (ValueError, *_STORE_ERRORS):
+            hist = None
+        done = False
+        if isinstance(hist, dict) and hist.get("id") == doc["id"] and hist.get("track") == pick_id:
+            done = race.restore_state(dict(doc, history=hist.get("history")), self._wall() - self._clock())
+        if not done and not race.restore_state(doc, self._wall() - self._clock()):
             LOG.warning("race state not restored: malformed")
             return
         self._tyres.taken({n: len(e.tyre_log) for n, e in race._entries.items()})
-        LOG.info("race state restored: %d teams", len(doc.get("entries") or {}))
+        LOG.info("race state restored: %d teams", len(race._entries))
 
     def _keep_state(self, race, rec, offset):
         """Keep the race's counting state in the recording, at most once a second; an
@@ -1070,11 +1077,6 @@ class Service:
             return
         doc = race.state(offset)
         if doc is not None:
-            kept = self._history_kept
-            if kept is None or kept[1] is not race or now - kept[0] >= KEEP_HISTORY_EVERY_S:
-                kept = self._history_kept = (now, race, race.history_state(offset))
-            if kept[2] is not None:
-                doc["history"] = kept[2]
             if self._state_id is None:
                 self._state_id = _read_json(_actions_path_for(self._path)).get("race_state")
             if not isinstance(self._state_id, str):
@@ -1091,6 +1093,13 @@ class Service:
             return
         self._state_kept = (now, text)
         self._guarded(lambda: rec.keep_state(text))
+        kept = self._history_kept
+        if doc is not None and (kept is None or kept[1] is not race or now - kept[0] >= KEEP_HISTORY_EVERY_S):
+            self._history_kept = (now, race)
+            hist = race.history_state(offset)
+            if hist is not None:
+                hist = json.dumps({"id": doc["id"], "track": doc["track"], "history": hist}, separators=(",", ":"))
+                self._guarded(lambda: rec.keep_state(hist, key="race_history"))
 
     def _restore_crash(self, race, pick_id):
         """Take back the crash saved before a relay restart. One of another track or a
