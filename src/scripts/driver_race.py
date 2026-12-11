@@ -54,6 +54,7 @@ FILENAME = "driver-race.json"
 ACTIONS = "driver-race-actions.json"
 AUDIT = "driver-race-audit.jsonl"
 RESTART_MODES = ("keep", "neutralise")
+KEEP_HISTORY_EVERY_S = 10.0    # how often the kept counting state takes a new distance history
 LAST_LAP_S = 5                 # how long the OBS tower shows a car's new lap time
 LAST_LAP_S_RANGE = (1, 30)
 MAX_REASON = 200
@@ -847,6 +848,7 @@ class Service:
         self._line_tried = None
         self._state_pending = True  # the recording may keep the counting state of a race the relay left
         self._state_kept = None     # (race time, text) of the counting state kept last
+        self._history_kept = None   # (race time, race, history_rev) of the distance history kept last
         self._state_id = None       # the race's id in the actions file, which a reset drops
         self._stints = None         # endurance: the Schedule's stint rows, one lobby each
         self._final_laps = None     # endurance: the final lobby's lap count
@@ -1053,11 +1055,18 @@ class Service:
         if doc.get("track") != pick_id:
             LOG.warning("race state not restored: it belongs to another layout")
             return
-        if not race.restore_state(doc, self._wall() - self._clock()):
+        try:
+            hist = json.loads(self._rec.kept_state("race_history") or "null")
+        except (ValueError, *_STORE_ERRORS):
+            hist = None
+        done = False
+        if isinstance(hist, dict) and hist.get("id") == doc["id"] and hist.get("track") == pick_id:
+            done = race.restore_state(dict(doc, history=hist.get("history")), self._wall() - self._clock())
+        if not done and not race.restore_state(doc, self._wall() - self._clock()):
             LOG.warning("race state not restored: malformed")
             return
         self._tyres.taken({n: len(e.tyre_log) for n, e in race._entries.items()})
-        LOG.info("race state restored: %d teams", len(doc.get("entries") or {}))
+        LOG.info("race state restored: %d teams", len(race._entries))
 
     def _keep_state(self, race, rec, offset):
         """Keep the race's counting state in the recording, at most once a second; an
@@ -1084,6 +1093,15 @@ class Service:
             return
         self._state_kept = (now, text)
         self._guarded(lambda: rec.keep_state(text))
+        kept = self._history_kept
+        rev = race.history_rev() if doc is not None else None
+        if doc is not None and (kept is None or kept[1] is not race or kept[2] != rev
+                                or now - kept[0] >= KEEP_HISTORY_EVERY_S):
+            self._history_kept = (now, race, rev)
+            hist = race.history_state(offset)
+            if hist is not None:
+                hist = json.dumps({"id": doc["id"], "track": doc["track"], "history": hist}, separators=(",", ":"))
+                self._guarded(lambda: rec.keep_state(hist, key="race_history"))
 
     def _restore_crash(self, race, pick_id):
         """Take back the crash saved before a relay restart. One of another track or a
@@ -2671,6 +2689,7 @@ class Service:
     def _correct(self, who, entry, metres, pit_stops, reason, held=None, **fields):
         """Save, apply and audit one correction; under the lock. `held` True adds it to the
         entry's open held gap, False closes that gap."""
+        race = self._current()     # built before the save, or it takes the new correction from the file too
         def update(doc):
             done = doc.setdefault("corrections", {})
             prev = done.get(entry, [0.0, 0])
@@ -2692,7 +2711,6 @@ class Service:
         self._save_actions(update)
         if held is not None:
             fields["held_gap"] = held
-        race = self._current()
         race.correct(entry, metres, pit_stops)
         self._log(who, "correct", entry=entry, metres=metres, pit_stops=pit_stops, reason=reason, **fields)
         self._keep_crash(race)

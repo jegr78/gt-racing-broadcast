@@ -212,6 +212,118 @@ def t_a_restart_under_the_red_flag_keeps_the_crash_and_the_counting_state():
         assert field == want, f"{first} first:\n got {field}\nwant {want}"
 
 
+def _lapped(restart):
+    """E falls a lap behind, the relay restarts (or its senders are only quiet) and, less
+    than a lap later, the red flag freezes the grid; E's restart delay."""
+    r = _Race()
+    slow = {"E": 20}
+    r.speed = lambda car: slow.get(car.entry, 50)
+    for _ in range(40):
+        r.drive(10)
+        st = {e["entry"]: e for e in r.svc.standings()["entries"]}
+        if st["E"].get("lapped"):
+            break
+    assert st["E"].get("lapped"), "E is a lap down"
+    r.drive(20)
+    r.quiet(5, restart=restart)
+    r.drive(10)
+    r.svc.red_flag("rc:Anna")
+    r.drive(2)
+    places = {p["entry"]: p for p in r.svc._current().restart_places()}
+    return places["E"]["delay_s"], L / 50
+
+
+def t_a_lapped_car_keeps_its_restart_delay_when_the_red_flag_comes_soon_after_a_restart():
+    want, lap = _lapped(False)
+    got, _ = _lapped(True)
+    assert want is not None and want > lap * 0.8, f"the oracle's E waits about a lap: {want}"
+    assert got is not None and abs(got - want) <= 2.0, \
+        f"a restarted relay still knows where the leader passed E's distance: {got} vs {want}"
+
+
+def t_the_kept_history_holds_its_window_at_one_point_a_second_and_skips_a_team_left_out():
+    r = _Race()
+    r.drive(KEEP := int(rd.KEEP_HISTORY_S) + 120)
+    hist = r.svc._current().history_state(WALL0)
+    for n, (ts, ds) in hist["teams"].items():
+        assert len(ts) == len(ds) <= rd.KEEP_HISTORY_S / rd.COARSE_STEP_S + 1, (n, len(ts))
+        assert ts[-1] - ts[0] <= rd.KEEP_HISTORY_S and all(b - a >= rd.COARSE_STEP_S for a, b in zip(ts, ts[1:], strict=False)), n
+    doc = r.svc._current().state(WALL0)
+    doc["history"] = dict(hist, teams=dict(hist["teams"], Gone=[[0.0], [1.0]]))
+    race = rd.Race(TRACE, multi_lobby=True)
+    assert race.restore_state(json.loads(json.dumps(doc)), WALL0), "a team the state left out is skipped"
+    assert len(race._entries["A"].cts) > KEEP / 2, "the window comes back as the coarse history"
+    newest = doc["entries"]["A"]["cts"][0]
+    ts, ds = hist["teams"]["A"]
+    old = [i for i, t in enumerate(ts) if hist["base"] + t < newest - 50]
+    short = dict(hist, teams={"A": [[ts[i] for i in old], [ds[i] for i in old]]})
+    race = rd.Race(TRACE, multi_lobby=True)
+    assert race.restore_state(json.loads(json.dumps(dict(doc, history=short))), WALL0)
+    cts = list(race._entries["A"].cts)
+    assert cts[-1:] == [newest - WALL0] and len(cts) == len(old) + 1, \
+        "a history older than the state's newest coarse point ends with that point"
+    for bad in ({"base": "x", "teams": {}}, {"base": 0.0, "teams": {"A": [[1.0, 2.0], [5.0]]}},
+                {"base": 0.0, "teams": {"A": [[2.0, 1.0], [5.0, 6.0]]}}, {"base": 0.0, "teams": {"A": "x"}}):
+        race = rd.Race(TRACE, multi_lobby=True)
+        assert race.restore_state(json.loads(json.dumps(dict(doc, history=bad))), WALL0) is False, bad
+        assert race._entries == {}, f"{bad!r} restored something"
+
+
+def t_the_history_goes_under_its_own_key_every_ten_seconds_and_a_broken_one_leaves_the_state():
+    r = _Race()
+    rec, keys = r.svc._recorder(), []
+    keep = rec.keep_state
+    rec.keep_state = lambda text, key="race_state": (keys.append(key), keep(text, key=key))[1]
+    r.drive(40)
+    assert keys.count("race_state") > 3 * keys.count("race_history") and 3 <= keys.count("race_history") <= 5, \
+        f"the state goes each second, the history every {dr.KEEP_HISTORY_EVERY_S} s: {keys}"
+    assert r.svc._recorder()._writer.flush(60)
+    hist = json.loads(rec.kept_state("race_history"))
+    assert hist["id"] == json.loads(rec.kept_state())["id"] and hist["track"] == "good", hist
+    want = _field(r.svc)
+    rec._writer.put(lambda st: st.set_meta("race_history", json.dumps(dict(hist, history={"base": "x"}))))
+    r.quiet(0, restart=True)
+    got = _field(r.svc)
+    plain = lambda f: {n: {k: v for k, v in row.items() if k not in ("gap_s", "interval_s")}  # noqa: E731
+                       for n, row in f.items()}
+    assert plain(got) == plain(want), f"a broken history leaves the state to restore without it: {got}"
+    assert all(len(e.cts) == 0 for e in r.svc._current()._entries.values()), "and without any history"
+    for other in ({"id": "other"}, {"track": "other"}):
+        r.drive(20)
+        rec = r.svc._recorder()
+        assert rec._writer.flush(60)
+        good = json.loads(rec.kept_state("race_history"))
+        rec._writer.put(lambda st, h=dict(good, **other): st.set_meta("race_history", json.dumps(h)))
+        r.quiet(0, restart=True)
+        assert all(len(e.cts) == 0 for e in r.svc._current()._entries.values()), \
+            f"a history of another race or layout ({other}) is not taken"
+    r.drive(20)
+    assert r.svc._recorder()._writer.flush(60)
+    r.quiet(0, restart=True)
+    assert all(len(e.cts) > 5 for e in r.svc._current()._entries.values()), "the race's own history is"
+
+
+def t_a_cut_or_moved_history_is_kept_again_at_once():
+    r = _Race()
+    r.drive(30)
+    rec, keys = r.svc._recorder(), []
+    keep = rec.keep_state
+    rec.keep_state = lambda text, key="race_state": (keys.append(key), keep(text, key=key))[1]
+    r.drive(3)
+    assert "race_history" not in keys, f"no new history within {dr.KEEP_HISTORY_EVERY_S} s: {keys}"
+    race = r.svc._current()
+    cut = r.clock[0] - 20.0
+    race._cut_history(race._entries["A"], cut)
+    r.drive(2)
+    assert "race_history" in keys, f"a cut history is kept again at the next state: {keys}"
+    assert rec._writer.flush(60)
+    hist = json.loads(rec.kept_state("race_history"))["history"]
+    times = [hist["base"] + t for t in hist["teams"]["A"][0]]
+    dropped = [t - WALL0 for t in times if cut + 0.5 < t - WALL0 < cut + 15]
+    assert not dropped and any(t - WALL0 <= cut for t in times), \
+        f"the kept history has no point the cut dropped: {dropped}"
+
+
 def _finished_race():
     race = _Race()
     race.change()
@@ -249,17 +361,24 @@ def t_a_race_finished_at_its_lap_count_keeps_its_flag_across_a_restart():
         [(r["entry"], r["laps"], r["status"]) for r in want["entries"]] and got["state"] == "finished"
 
 
-def t_a_correction_after_the_restart_drops_the_kept_gaps_it_would_falsify():
-    race = _finished_race()
-    race.quiet(30, restart=True)
-    race.svc.correct("rc:Anna", "C", -400.0, 0, reason="cut the chicane")
-    row = _field(race.svc)["C"]
-    assert row["gap_s"] is None and row["distance_m"] is not None, \
-        f"a correction moves the car; the kept gaps no longer hold and go: {row}"
-    race = _finished_race()
-    race.quiet(30, restart=True)
-    race.svc.retire("rc:Anna", "B", True)
-    assert _field(race.svc)["E"]["gap_s"] is None, "so does a retirement, which changes the leader"
+def t_a_correction_or_retirement_right_after_a_restart_counts_once_with_the_gaps_of_a_race_without_it():
+    def after(restart, act):
+        race = _finished_race()
+        kept = _field(race.svc)
+        race.quiet(30, restart=restart)
+        act(race.svc)
+        return kept, _field(race.svc)
+    correct = lambda svc: svc.correct("rc:Anna", "C", -400.0, 0, reason="cut the chicane")  # noqa: E731
+    kept, want = after(False, correct)
+    _, got = after(True, correct)
+    assert want["C"]["gap_s"] != kept["C"]["gap_s"], (want["C"], kept["C"])
+    assert got["C"]["gap_s"] == want["C"]["gap_s"] and got["C"]["distance_m"] == want["C"]["distance_m"], \
+        f"a correction moves the car; its gap is the one a race without the restart shows: {got['C']} vs {want['C']}"
+    retire = lambda svc: svc.retire("rc:Anna", "B", True)  # noqa: E731
+    kept, want = after(False, retire)
+    _, got = after(True, retire)
+    assert got["E"]["gap_s"] == want["E"]["gap_s"], \
+        f"so does a retirement, which changes the leader: {got['E']} vs {want['E']}"
 
 
 def t_the_finish_does_not_fire_again_after_a_restart():
