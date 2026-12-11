@@ -1302,7 +1302,10 @@ python3 tools/event-sim/event_sim.py --restore-obs   # macOS: put back the OBS c
     `session.json` and message times keep their times, so a report or race review shows the
     break.
   - It runs with the same secret and fakes, puts OBS back, and starts the relay with
-    `--stint N` or `--qualifying` from `on-air.json`. When the event was stopped at the
+    `--stint N` or `--qualifying` from `on-air.json`. OBS starts with the saved scene items
+    (`chapters.collection_with_items`). The relay then shows its on-air feed, Feed A for
+    `--stint N`, as after a real restart, and the restore leaves Feed A and Feed B as it set
+    them. When the event was stopped at the
     seam, it starts no relay.
   - It reopens the open pages and runs the steps that had not run, on the old clock.
   - It saves the later chapters again.
