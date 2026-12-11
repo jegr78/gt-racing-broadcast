@@ -408,6 +408,24 @@ def t_obs_requests_skip_what_the_running_collection_lacks():
     assert chapters.obs_requests(doc, snap) == [], chapters.obs_requests(doc, snap)
 
 
+def t_a_restore_leaves_the_feed_pair_to_the_restarted_relay():
+    snap = _obs().snapshot()
+    doc = chapters.obs_doc(snap)
+    ids = {(sc, i["source"]): i["id"] for sc, items in snap["scenes"].items() for i in items}
+    flip = {("Stint", ids[("Stint", "Feed A")]): False, ("Stint", ids[("Stint", "Feed B")]): True}
+    doc["items"] = [[sc, i, flip.get((sc, i), not on if (sc, i) == ("Stint", ids[("Stint", "Standby Cover")]) else on)]
+                    for sc, i, on in doc["items"]]
+    doc["inputs"]["Feed A"]["muted"] = not snap["inputs"]["Feed A"]["muted"]
+    every = chapters.obs_requests(doc, snap)
+    kept = chapters.obs_requests(doc, snap, keep=("Feed A", "Feed B"))
+    touched = lambda reqs: {(d.get("sceneName"), d.get("sceneItemId"), d.get("inputName")) for _k, d in reqs}
+    feed_items = {("Stint", ids[("Stint", "Feed A")], None), ("Stint", ids[("Stint", "Feed B")], None),
+                  (None, None, "Feed A")}
+    assert feed_items <= touched(every), every
+    assert not feed_items & touched(kept), f"the relay set its on-air feed at its start: {kept}"
+    assert ("Stint", ids[("Stint", "Standby Cover")], None) in touched(kept), "the rest is put back"
+
+
 def t_a_restored_collection_starts_obs_with_the_saved_feed_in_the_picture():
     snap = _obs().snapshot()
     doc = chapters.obs_doc(snap)

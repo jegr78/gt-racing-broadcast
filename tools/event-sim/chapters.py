@@ -374,17 +374,19 @@ def collection_with_items(collection, doc):
     return out
 
 
-def obs_requests(doc, snapshot):
+def obs_requests(doc, snapshot, keep=()):
     """The obs-websocket requests that turn an OBS showing `snapshot` into the saved `doc`.
-    Scenes and inputs the running collection lacks are left out."""
+    Scenes and inputs the running collection lacks are left out, and so are the items and
+    inputs of the sources in `keep`: a restarted relay set those itself."""
     out = []
     scenes = {scene: {i["id"]: bool(i["enabled"]) for i in items} for scene, items in snapshot["scenes"].items()}
+    kept = {(scene, i["id"]) for scene, items in snapshot["scenes"].items() for i in items if i["source"] in keep}
     for scene, item, enabled in doc["items"]:
-        if item in scenes.get(scene, {}) and scenes[scene][item] != enabled:
+        if item in scenes.get(scene, {}) and scenes[scene][item] != enabled and (scene, item) not in kept:
             out.append(("SetSceneItemEnabled", {"sceneName": scene, "sceneItemId": item, "sceneItemEnabled": enabled}))
     for name, inp in doc["inputs"].items():
         now = snapshot["inputs"].get(name)
-        if now is None:
+        if now is None or name in keep:
             continue
         if bool(now["muted"]) != inp["muted"]:
             out.append(("SetInputMute", {"inputName": name, "inputMuted": inp["muted"]}))
