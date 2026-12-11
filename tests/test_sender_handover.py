@@ -222,9 +222,15 @@ def t_a_run_file_others_may_read_or_a_non_ascii_proof_proves_nothing():
     assert snd.write_run_file(port, "s3cret") and snd.read_run_secret(port) == "s3cret"
     if hasattr(os, "getuid"):
         assert os.stat(snd.run_file(port)).st_mode & 0o777 == 0o600, "the run file is owner-only"
-        os.chmod(snd.run_file(port), 0o640)
-        assert snd.read_run_secret(port) is None, "a run file its group may read is not trusted"
-        os.chmod(snd.run_file(port), 0o600)
+
+        me = os.getuid()
+
+        def st(mode, uid=me):
+            return os.stat_result((0o100000 | mode, 0, 0, 1, uid, 0, 0, 0, 0, 0))
+        assert snd.owner_only(st(0o600)), "an owner-only file is trusted"
+        assert not snd.owner_only(st(0o640)) and not snd.owner_only(st(0o604)), \
+            "a run file its group or others may read is not trusted"
+        assert not snd.owner_only(st(0o600, me + 1)), "nor one another user owns"
     import http.server
 
     class H(http.server.BaseHTTPRequestHandler):

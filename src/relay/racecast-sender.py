@@ -3261,15 +3261,21 @@ def write_run_file(port, secret, path=None):
         return False
 
 
+def owner_only(st):
+    """True for a file this user owns that no one else may read or write; always on a system without
+    POSIX owners, where the per-user config directory guards it."""
+    if not hasattr(os, "getuid"):
+        return True
+    return st.st_uid == os.getuid() and not st.st_mode & 0o077
+
+
 def read_run_secret(port, path=None):
     """The run secret of this user's sender on `port`, or None; on POSIX only from a file this
     user owns that no one else may read or write."""
     try:
         with open(run_file(port, path), encoding="utf-8") as fh:
-            if hasattr(os, "getuid"):
-                st = os.fstat(fh.fileno())
-                if st.st_uid != os.getuid() or st.st_mode & 0o077:
-                    return None
+            if not owner_only(os.fstat(fh.fileno())):
+                return None
             doc = json.load(fh)
     except (OSError, ValueError):
         return None
