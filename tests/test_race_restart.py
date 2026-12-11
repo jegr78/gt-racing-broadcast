@@ -26,11 +26,11 @@ class _Feed:
         self.svc.update({"entry": entry, "conn": conn, "name": name}, dict(sample, t=t, mono=t))
 
 
-def _service(d, clock, off=0.0, pick="good"):
+def _service(d, clock, off=0.0, pick="good", gap=0.0):
     svc = dr.Service(os.path.join(d, "driver-race.json"), pick=lambda: {"id": pick},
                      trace_for=lambda _i: TRACE, multi_lobby=lambda: True,
                      clock=lambda: clock[0] + off, enabled=lambda: True,
-                     wall=lambda: WALL0 + clock[0], recording_dir=d)
+                     wall=lambda: WALL0 + gap + clock[0], recording_dir=d)
     svc.set_stints(2, 4)
     svc.open_recording()
     return svc
@@ -93,12 +93,15 @@ class _Race:
     def speed(self, car):
         return None if car is self.a or (car is self.a2 and car.box) else (40 if car is self.a2 else 50)
 
-    def quiet(self, seconds, restart=False, off=0.0):
+    def quiet(self, seconds, restart=False, off=0.0, gap=0.0, seam=None):
         """No car sends for `seconds` while every car drives on; `restart` stops the
-        relay meanwhile and starts a new one (with `off` its monotonic clock's jump)."""
+        relay meanwhile and starts a new one (with `off` its monotonic clock's jump, `gap`
+        wall seconds more than the race clock and `seam(runtime_dir)` before it starts)."""
         if restart:
             assert self.svc._recorder()._writer.flush(60), "the recording writer finished its queue"
-            self.svc = _service(self.d, self.clock, off)
+            if seam is not None:
+                seam(self.d)
+            self.svc = _service(self.d, self.clock, off, gap=gap)
             self.feed = _Feed(self.svc, self.clock, off)
             for car in self.cars():
                 car.race = self.feed

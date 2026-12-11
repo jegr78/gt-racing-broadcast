@@ -33,6 +33,7 @@ for _p in (FAKES, os.path.join(ROOT, "src", "scripts"), os.path.join(ROOT, "tool
 import console_auth  # noqa: E402
 import drive  # noqa: E402
 import obs_real  # noqa: E402
+import obs_ws  # noqa: E402
 import e2e_safety  # noqa: E402
 import gt7_tracks  # noqa: E402
 import league_service  # noqa: E402
@@ -662,6 +663,8 @@ class Stack:
             prepare_record(os.path.dirname(os.path.dirname(racecast)), self.stub.directory, self.scn.commentators,
                            profile=self.profile)
         collection = run_collection((feed_a, feed_b, pov), http_port, PROFILES[self.profile].collection)
+        if saved is not None:
+            collection = chapters.collection_with_items(collection, saved["obs"])
         grabber = obs_grab.FeedGrabber(ports=(feed_a, feed_b, pov), interval=2.0)
         if self.obs_kind == "real":
             home = os.path.dirname(os.path.dirname(racecast))
@@ -724,8 +727,11 @@ class Stack:
         return self.restore is None or self.restore[1].get("relay_up", True)
 
     def restore_obs(self, doc):
-        """Put OBS back as a chapter state saw it; a request OBS refuses is a StateError."""
-        for kind, data in chapters.obs_requests(doc, self.obs.state.snapshot()):
+        """Put OBS back as a chapter state saw it; a request OBS refuses is a StateError. A
+        relay that started has already shown its on-air feed, as after a real restart: the
+        feed pair stays as it set it."""
+        keep = tuple(obs_ws.FEED_SOURCES.values()) if self.relay_starts() else ()
+        for kind, data in chapters.obs_requests(doc, self.obs.state.snapshot(), keep=keep):
             try:
                 self.obs.state.request(kind, data)
             except Exception as exc:  # noqa: BLE001  either OBS's error type

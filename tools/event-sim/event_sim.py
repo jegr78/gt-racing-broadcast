@@ -329,10 +329,11 @@ def chapter_saver(scn, record_dir, st, ctx, skip=None, clock=time.time):
         shutil.rmtree(tmp, ignore_errors=True)
         try:
             chapters.private_dir(tmp)
+            stack_state = st.save_state(tmp)      # first: the drivers are kept after the relay, never behind it
             doc = {"scenario": scn.name, "chapter": number, "step": step.id, "t": round(eng.now(), 3),
                    "wall": clock(), "results": eng.saved_results(), "roles": role_states(eng),
                    "driver_codes": [[k[0], k[1], code] for k, code in ctx.driver_codes.items()],
-                   **st.save_state(tmp)}
+                   **stack_state}
             chapters.write_state(tmp, doc)
             shutil.rmtree(folder, ignore_errors=True)
             os.replace(tmp, folder)

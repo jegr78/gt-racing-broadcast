@@ -237,6 +237,41 @@ def t_a_later_resume_moves_the_wall_clock_stamps_by_the_time_since_the_save():
     chapters.shift_stamps(_tmp(), 10.0)     # a runtime without these files
 
 
+def t_a_later_resume_moves_the_kept_race_state_onto_the_new_relays_clock():
+    import test_race_restart as rr
+    day = 86400.0
+
+    def restored(gap, seam=None, red=False):
+        race = rr._Race()
+        race.change()
+        if red:
+            race.svc.red_flag("rc:Anna")
+            race.drive(3)
+            race.svc.release("rc:Anna")
+            race.drive(10)
+        race.quiet(8, restart=True, gap=gap, seam=seam)
+        race.svc.tick()
+        hist = {n: list(e.cts) for n, e in race.svc._race._entries.items()}
+        return (race.svc._race.state(0.0), race.svc._race.crash_state(0.0), hist), race
+
+    def shift(d):
+        chapters.move_to_now(0.0, day, d)
+    want, _ = restored(0.0, red=True)
+    got, _ = restored(day, shift, red=True)
+    assert got[1] is not None and got[1] == want[1], \
+        f"a released red flag's crash comes back on the new clock:\n got {got[1]}\nwant {want[1]}"
+    assert got[0] == want[0], "so does the counting state after it"
+    want, _ = restored(0.0)
+    got, race = restored(day, shift)
+    assert all(len(h) > 5 for h in want[2].values()), f"the restart keeps a distance history: {want[2]}"
+    assert got[2] == want[2], "so does the kept distance history"
+    assert got == want, "a seam a day later restores every race time as a seam right away would"
+    race.drive(30)
+    assert {r["entry"]: r["status"] for r in race.svc.standings()["entries"]} == \
+        {"A": "racing", "B": "racing", "C": "racing", "E": "racing"}, "the field races on after the seam"
+    chapters.move_to_now(0.0, day, _tmp())      # a runtime without a recording
+
+
 def t_a_later_resume_moves_the_sheets_timer_too():
     rows = [["Field", "Value"], ["Race End (UTC)", "2026-12-10T21:00:00.000Z"], ["Duration", "1:00:00"],
             ["Visible", "TRUE"], ["Updated (UTC)", "2026-12-10T20:00:00Z"], ["Remaining", ""]]
@@ -374,6 +409,41 @@ def t_obs_requests_skip_what_the_running_collection_lacks():
     doc["inputs"]["No Such Input"] = {"muted": True, "volume_db": 0.0}
     doc["program"] = "No Such Scene"
     assert chapters.obs_requests(doc, snap) == [], chapters.obs_requests(doc, snap)
+
+
+def t_a_restore_leaves_the_feed_pair_to_the_restarted_relay():
+    snap = _obs().snapshot()
+    doc = chapters.obs_doc(snap)
+    ids = {(sc, i["source"]): i["id"] for sc, items in snap["scenes"].items() for i in items}
+    flip = {("Stint", ids[("Stint", "Feed A")]): False, ("Stint", ids[("Stint", "Feed B")]): True}
+    doc["items"] = [[sc, i, flip.get((sc, i), not on if (sc, i) == ("Stint", ids[("Stint", "Standby Cover")]) else on)]
+                    for sc, i, on in doc["items"]]
+    doc["inputs"]["Feed A"]["muted"] = not snap["inputs"]["Feed A"]["muted"]
+    every = chapters.obs_requests(doc, snap)
+    kept = chapters.obs_requests(doc, snap, keep=("Feed A", "Feed B"))
+    touched = lambda reqs: {(d.get("sceneName"), d.get("sceneItemId"), d.get("inputName")) for _k, d in reqs}
+    feed_items = {("Stint", ids[("Stint", "Feed A")], None), ("Stint", ids[("Stint", "Feed B")], None),
+                  (None, None, "Feed A")}
+    assert feed_items <= touched(every), every
+    assert not feed_items & touched(kept), f"the relay set its on-air feed at its start: {kept}"
+    assert ("Stint", ids[("Stint", "Standby Cover")], None) in touched(kept), "the rest is put back"
+
+
+def t_a_restored_collection_starts_obs_with_the_saved_feed_in_the_picture():
+    snap = _obs().snapshot()
+    doc = chapters.obs_doc(snap)
+    flip = {("Stint", 1): False, ("Stint", 2): True}
+    doc["items"] = [[sc, i, flip.get((sc, i), on)] for sc, i, on in doc["items"]]
+    with open(stack.COLLECTION, encoding="utf-8") as fh:
+        collection = json.load(fh)
+    before = json.dumps(collection, sort_keys=True)
+    fresh = obs_state.ObsState(chapters.collection_with_items(collection, doc)).snapshot()
+    stint = {i["source"]: i["enabled"] for i in fresh["scenes"]["Stint"]}
+    assert (stint["Feed A"], stint["Feed B"]) == (False, True), \
+        "OBS shows the saved feed from its first moment, before the relay first reads it"
+    assert not [r for r in chapters.obs_requests(doc, fresh) if r[0] == "SetSceneItemEnabled"], \
+        "no item is left to set"
+    assert json.dumps(collection, sort_keys=True) == before, "the collection given is not changed"
 
 
 # -- the timeline --------------------------------------------------------------------------
@@ -535,8 +605,28 @@ def t_role_states_keep_what_they_can_and_name_what_they_cannot():
     assert ctx.driver_codes == {("#11", "Stint 1"): "CODE"}
 
 
-def t_drivers_keep_their_waiting_seats_but_not_a_field_on_track():
-    ctx = engine.RunContext()
+def t_drivers_keep_their_waiting_seats_and_a_field_on_track():
+    import drive
+
+    class Client:
+        made = []
+
+        def __init__(self, base):
+            self.base, self.posts = base, []
+            Client.made.append(self)
+
+        def ingest(self, code, body):
+            self.posts.append(code)
+
+    class Runner:
+        def __init__(self, field):
+            self.field, self.started, self.lock = field, False, __import__("threading").Lock()
+            self.clock = lambda: 100.0
+
+        def start(self):
+            self.started = True
+
+    ctx = engine.RunContext(urls={"relay": "http://127.0.0.1:1"}, event={"track_length_m": 1200})
     a = roles.drivers.DriversRole(ctx, "drivers")
     a.open()
     a.registered = 3
@@ -544,15 +634,37 @@ def t_drivers_keep_their_waiting_seats_but_not_a_field_on_track():
     a.later = {("#22", 2): (4, "")}
     doc = json.loads(json.dumps(a.saved()))
     b = roles.drivers.DriversRole(ctx, "drivers")
+    b.client_factory, b.runner_factory = Client, Runner
     b.open()
     b.restore(doc)
     assert (b.registered, b.waiting, b.later) == (3, a.waiting, a.later), (b.waiting, b.later)
-    a.field = object()
-    try:
-        a.saved()
-        raise AssertionError("a field on track must not be kept yet")
-    except roles.NotSaveable as exc:
-        assert "on track" in str(exc)
+    assert b.field is None and b.runner is None, "no field before the drivers registered"
+
+    field = drive.Field(drive.trace(drive.synthetic_path(1200)), lambda code, body: None)
+    for k, entry in enumerate(("#11", "#22")):
+        field.add(entry, [f"D{k}"])
+        field.set_code(entry, 0, f"c{k}")
+    field.start()
+    for i in range(1, 200):
+        field.step(i * drive.TICK_S, drive.TICK_S)
+    a.field, a.runner = field, Runner(field)
+    a.runner.clock = lambda: 199 * drive.TICK_S
+    doc = json.loads(json.dumps(a.saved()))
+    c = roles.drivers.DriversRole(ctx, "drivers")
+    c.client_factory, c.runner_factory = Client, Runner
+    c.open()
+    c.restore(doc)
+    assert c.field is not None and c.field.snapshot() == field.snapshot(), "the cars stand where they were"
+    assert c.runner is not None and c.runner.started, "a field that drove drives on"
+    assert c.client.base == "http://127.0.0.1:1" and c.field.send == c.client.ingest, \
+        "the restored cars post to this run's relay"
+    a.runner = None
+    doc = json.loads(json.dumps(a.saved()))
+    d = roles.drivers.DriversRole(ctx, "drivers")
+    d.client_factory, d.runner_factory = Client, Runner
+    d.open()
+    d.restore(doc)
+    assert d.field is not None and d.runner is None, "a field still on the grid waits for its start"
 
 
 def t_a_page_keeps_how_it_was_opened_only_while_it_is_open():
@@ -584,10 +696,13 @@ def t_the_saver_replaces_a_chapter_and_a_failure_is_soft():
     scn = _scn(STEPS)
     ctx = engine.RunContext()
 
+    order = []
+
     class FakeStack:
         fail = False
 
         def save_state(self, folder):
+            order.append("stack")
             if self.fail:
                 raise OSError("disk full")
             self.mode = os.stat(folder).st_mode
@@ -596,10 +711,16 @@ def t_the_saver_replaces_a_chapter_and_a_failure_is_soft():
 
     st = FakeStack()
     eng = _engine()
+    real = event_sim.role_states
+    event_sim.role_states = lambda e: order.append("roles") or real(e)
     save = event_sim.chapter_saver(scn, d, st, ctx, skip=2, clock=lambda: 77.0)
     eng.on_chapter = lambda step: save(eng, step)
     Rec.log = []
-    eng.run()
+    try:
+        eng.run()
+    finally:
+        event_sim.role_states = real
+    assert order[:2] == ["stack", "roles"], f"the relay is kept before the drivers, never after: {order}"
     doc = chapters.read_state(chapters.state_dir(d, 1))
     assert (doc["step"], doc["wall"], doc["scenario"]) == ("b", 77.0, "t"), doc
     assert [r["id"] for r in doc["results"]] == ["a"], doc["results"]

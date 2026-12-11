@@ -1282,7 +1282,11 @@ python3 tools/event-sim/event_sim.py --restore-obs   # macOS: put back the OBS c
     - the stream stub's channels and cards;
     - the fakes' state;
     - OBS's program and preview scene, item visibility, mute, volume and streaming. Input settings stay out, since they name the run's ports;
-    - each role's `saved()`, plus the pages that were open.
+    - each role's `saved()`, plus the pages that were open. The roles are kept after the stack,
+      so a `drivers` field is never behind the relay's kept race: the cars are a little ahead,
+      which the relay counts as a sender gap. The field keeps every car, its pit stop and next
+      lobby's car, the senders and the random state, its runner-clock times as ages
+      (`drive.FIELD_STATE`, `CAR_STATE`, `SENDER_STATE`), and drives on at the restore.
   - The state holds the run's secret and the driver codes. Its folder is `0700` and stays on the recording machine.
   - A state that cannot be written is a soft finding.
 
@@ -1291,20 +1295,24 @@ python3 tools/event-sim/event_sim.py --restore-obs   # macOS: put back the OBS c
     the save (`chapters.move_to_now`): the race timer in `timer.json` and the Sheet's Timer
     tab, the invite's `created`, `on-air.json`'s `alive` and the stub channels' stall and
     freeze windows. So a resume days later keeps the event within its continue window and
-    the timer's time left, less the relay's own start. The race recording, the health
-    history, `session.json` and message times keep their times, so a report or race review
-    shows the break.
+    the timer's time left, less the relay's own start. It also moves the race state the
+    recording keeps (#1542), through the relay's own `Race.restore_state` and `state`, its
+    distance history (`race_history`'s `base`), and
+    the wall times of a kept red flag crash in the actions file, so the restarted relay counts
+    on as after a short sender gap. The race recording's samples, the health history,
+    `session.json` and message times keep their times, so a report or race review shows the
+    break.
   - It runs with the same secret and fakes, puts OBS back, and starts the relay with
-    `--stint N` or `--qualifying` from `on-air.json`. When the event was stopped at the
+    `--stint N` or `--qualifying` from `on-air.json`. OBS starts with the saved scene items
+    (`chapters.collection_with_items`). The relay then shows its on-air feed, Feed A for
+    `--stint N`, as after a real restart, and the restore leaves Feed A and Feed B as it set
+    them. When the event was stopped at the
     seam, it starts no relay.
   - It reopens the open pages and runs the steps that had not run, on the old clock.
   - It saves the later chapters again.
   - `timeline.json` keeps the old steps, recordings and shots up to the seam, and the new ones after it. An old recording open at the seam plays on until its view's new recording starts, when that is within `SEAM_BRIDGE_S` (10 s), so the view stays on the stage while its page reopens. Otherwise it ends at the seam. The old timeline stays as `timeline-before-chapter-NN.json`.
-  - A role that cannot be kept raises `roles.NotSaveable`. A restore whose later steps need such a role is refused. Today that covers:
-    - a `drivers` field on track, since its cars move on real time;
-    - the sender and probe roles;
-    - CTC.
-  - A seam after the finish needs the relay to keep a finished race over a restart (#1538); today the restarted relay has no standings.
+  - A role that cannot be kept raises `roles.NotSaveable`. A restore whose later steps need such a role is refused. Today that covers the sender and probe roles and CTC.
+  - A seam after the finish works since the relay keeps a finished race over a restart (#1538, #1546).
 
   `--to-chapter M` (needs `--record DIR`, with or without `--from-chapter`) saves chapter M+1's
   state and ends the run before its first step. The timeline then ends after chapter M, so the

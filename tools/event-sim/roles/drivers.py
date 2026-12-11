@@ -7,10 +7,11 @@ one before its lobby); Race Control approves on its desk. The other actions are 
 happens on track: `start`, `pit`, `box`, `lobby`, `next_lobby`, `leave_early`, `change`,
 `release`, `drop`, `mute`, `unmute`, `rejoin`, `stop`."""
 import http.client
+import time
 
 import drive
 import probes
-from roles import NotSaveable, Role, StepError, register
+from roles import Role, StepError, register
 
 UNGAPPED_STEP_S = 1.0    # cars without a gap (lapped) leave after the last, this far apart
 
@@ -42,17 +43,32 @@ class DriversRole(Role):
         self.later = {}          # (entry, 0-based stint) -> (grid slot, segment): registers before its lobby
 
     def saved(self):
-        """Drivers that wait or register later; a field that drives cannot be kept yet."""
+        """Drivers that wait or register later, and the field with its cars where they are."""
+        doc = {"registered": self.registered,
+               "waiting": [[e, s, list(k)] for (e, s), k in self.waiting.items()],
+               "later": [[e, s, list(v)] for (e, s), v in self.later.items()]}
         if self.field is not None:
-            raise NotSaveable("its cars are on track")
-        return {"registered": self.registered,
-                "waiting": [[e, s, list(k)] for (e, s), k in self.waiting.items()],
-                "later": [[e, s, list(v)] for (e, s), v in self.later.items()]}
+            if self.runner is None:
+                doc["field"], doc["running"] = self.field.state(time.monotonic()), False
+            else:
+                with self.runner.lock:
+                    doc["field"], doc["running"] = self.field.state(self.runner.clock()), True
+        return doc
 
     def restore(self, doc):
+        """Take back `saved`: a kept field drives on from where it was, posting to this run's relay."""
         self.registered = int(doc["registered"])
         self.waiting = {(e, s): tuple(k) for e, s, k in doc["waiting"]}
         self.later = {(e, s): tuple(v) for e, s, v in doc["later"]}
+        if doc.get("field") is None:
+            return
+        self.client = self.client_factory(self.ctx.url("relay"))
+        length = float(self.ctx.event.get("track_length_m", drive.DEFAULT_TRACK_M))
+        line = self.ctx.track_trace or drive.trace(drive.synthetic_path(length))
+        self.field = drive.Field.from_state(doc["field"], line, self.client.ingest, time.monotonic())
+        if doc.get("running"):
+            self.runner = self.runner_factory(self.field)
+            self.runner.start()
 
     def _field(self):
         if self.field is None:

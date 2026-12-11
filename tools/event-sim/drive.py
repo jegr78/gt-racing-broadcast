@@ -307,6 +307,75 @@ class Car:
         return self.sender.name
 
 
+# What a chapter state keeps of a field, its cars and their senders; every runner-clock time
+# is kept as its age at the save and set back on the clock of the run that restores it.
+FIELD_STATE = ("spread", "flying", "positions", "rnd", "pace", "gap_m", "cars", "stint", "released_at",
+               "_release", "box_lead", "boxed", "chequered", "change_allowed", "next_stint",
+               "_finish_order", "errors")
+FIELD_REBUILT = ("line", "_places", "send", "box_station", "outbox")
+CAR_STATE = ("k", "entry", "senders", "active", "extra", "odo", "lap", "base", "pace", "v", "fuel", "lat",
+             "mode", "pit", "requests", "left_at", "rejoined", "flagged", "flag_sent_at", "next", "owner",
+             "fill", "stay", "session", "muted", "early", "hold")
+SENDER_STATE = ("name", "code", "pid", "last_ms", "best_ms", "line_t", "timed", "lap_1_valid")
+_TIMES = {"released_at", "left_at", "flag_sent_at", "line_t"}
+PIT_TIMES = ("stood", "restart", "go", "posted")
+
+
+def _age(t, now):
+    return None if t is None else now - t
+
+
+def _at(age, now):
+    return None if age is None else now - age
+
+
+def _sender_doc(s, now):
+    return {k: _age(getattr(s, k), now) if k in _TIMES else getattr(s, k) for k in SENDER_STATE}
+
+
+def _sender_of(doc, now):
+    s = Sender(doc["name"])
+    for k in SENDER_STATE:
+        setattr(s, k, _at(doc[k], now) if k in _TIMES else doc[k])
+    return s
+
+
+def _car_doc(car, now):
+    unique, slots = [], []
+    for s in car.senders:
+        found = next((i for i, u in enumerate(unique) if u is s), None)
+        if found is None:
+            unique.append(s)
+            found = len(unique) - 1
+        slots.append(found)
+    doc = {k: getattr(car, k) for k in CAR_STATE if k not in ("senders", "next", "owner")}
+    doc["left_at"], doc["flag_sent_at"] = _age(car.left_at, now), _age(car.flag_sent_at, now)
+    if car.pit is not None:
+        doc["pit"] = dict(car.pit, **{k: _age(car.pit[k], now) for k in PIT_TIMES if k in car.pit})
+    doc["hold"] = None if car.hold is None else list(car.hold)
+    doc["requests"] = [dict(r) for r in car.requests]
+    doc["senders"] = {"unique": [_sender_doc(u, now) for u in unique], "slots": slots}
+    doc["next"] = None if car.next is None else _car_doc(car.next, now)
+    return doc
+
+
+def _car_of(doc, now, senders=None, owner=None):
+    if senders is None:
+        unique = [_sender_of(d, now) for d in doc["senders"]["unique"]]
+        senders = [unique[i] for i in doc["senders"]["slots"]]
+    car = Car(doc["k"], doc["entry"], senders, doc["base"], doc["fuel"], 0.0)
+    for k in CAR_STATE:
+        if k not in ("senders", "next", "owner"):
+            setattr(car, k, doc[k])
+    car.left_at, car.flag_sent_at = _at(doc["left_at"], now), _at(doc["flag_sent_at"], now)
+    if car.pit is not None:
+        car.pit = dict(car.pit, **{k: _at(car.pit[k], now) for k in PIT_TIMES if k in car.pit})
+    car.hold = None if doc["hold"] is None else tuple(doc["hold"])
+    car.owner = owner
+    car.next = None if doc["next"] is None else _car_of(doc["next"], now, senders, car)
+    return car
+
+
 class Field:
     """The cars of one race. Every method but `step` is an instruction; `step(now, dt)`
     moves the cars and posts one batch per sending driver. Not thread-safe: `Runner`
@@ -635,6 +704,37 @@ class Field:
             c.next, c.stay = None, False
             if self.box_lead == c.entry:
                 self.box_lead = None
+
+    def state(self, now):
+        """This field as JSON for a chapter state, its times as ages at runner time `now`."""
+        doc = {k: getattr(self, k) for k in FIELD_STATE
+               if k not in ("rnd", "cars", "_finish_order", "released_at")}
+        version, internal, gauss = self.rnd.getstate()
+        doc["rnd"] = [version, list(internal), gauss]
+        doc["released_at"] = _age(self.released_at, now)
+        doc["cars"] = [_car_doc(c, now) for c in self.cars]
+        doc["_finish_order"] = [c.entry for c in self._finish_order]
+        return doc
+
+    @classmethod
+    def from_state(cls, doc, line_trace, send, now):
+        """The field `state` kept, on the line of `line_trace`, posting through `send`, its times
+        on runner time `now`."""
+        f = cls.__new__(cls)
+        f.line = Line(line_trace)
+        f.send, f._places, f.outbox = send, {}, []
+        f.box_station = f.line.length - BOX_BACK_M
+        for k in FIELD_STATE:
+            if k not in ("rnd", "cars", "_finish_order", "released_at"):
+                setattr(f, k, doc[k])
+        version, internal, gauss = doc["rnd"]
+        f.rnd = random.Random()
+        f.rnd.setstate((version, tuple(internal), gauss))
+        f.released_at = _at(doc["released_at"], now)
+        f.cars = [_car_of(c, now) for c in doc["cars"]]
+        by_entry = {c.entry: c for c in f.cars}
+        f._finish_order = [by_entry[e] for e in doc["_finish_order"]]
+        return f
 
     def snapshot(self):
         return [{"entry": c.entry, "mode": c.mode, "lap": c.lap, "driver": c.driver,
