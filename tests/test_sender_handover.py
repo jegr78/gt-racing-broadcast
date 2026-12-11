@@ -16,6 +16,13 @@ def _ingest(relay):
     return relay.base + "/console/drive/ingest"
 
 
+def _ready(run):
+    """The running sender serves its settings and has written its run file."""
+    token = run.token()
+    run.until(lambda: snd.read_run_secret(run.port), "the run file")
+    return token
+
+
 def _second(argv, port):
     """A second main() on this device, against the running sender's dashboard `port`."""
     return snd.main(argv + ["--dashboard-port", str(port), "--no-browser", "--duration", "2"])
@@ -26,7 +33,7 @@ def t_a_second_start_hands_the_event_to_a_running_practice_sender():
     relay, listen = ts._FakeRelay(), base._free_udp_port()
     run = ts._Run(["--listen", str(listen)], seconds=6.0, packets_to=listen)
     try:
-        run.token()
+        _ready(run)
         code = _second(["--url", _ingest(relay), "--code", _CODE, "--listen", str(listen)], run.port)
         assert code == 0, f"the handover ends the second start without an error: {code}"
         event = ts._get(run.port, "/settings")[1]["event"]
@@ -45,7 +52,7 @@ def t_a_handover_names_the_options_the_running_sender_does_not_take():
     relay, listen = ts._FakeRelay(), base._free_udp_port()
     run = ts._Run(["--listen", str(listen)], seconds=5.0, packets_to=listen)
     try:
-        run.token()
+        _ready(run)
         code = _second(["--url", _ingest(relay), "--code", _CODE, "--listen", str(listen), "--tui",
                         "--units", "imperial"], run.port)
         assert code == 0
@@ -62,14 +69,14 @@ def t_a_second_start_does_not_take_over_a_sender_in_an_event():
     relay, listen = ts._FakeRelay(), base._free_udp_port()
     run = ts._Run(ts._event_argv(relay, listen), seconds=5.0, packets_to=listen)
     try:
-        run.token()
+        _ready(run)
         code = _second(["--url", _ingest(relay), "--code", _CODE + "x", "--listen", str(listen)], run.port)
         assert code == 2, f"a sender already in an event is not taken over: {code}"
         out = run.out.getvalue()
         assert "already sends to an event" in out and "--replace" in out, out
         assert run.status()["mode"] == "event", "the running sender goes on"
     finally:
-        code, out = run.finish()
+        run.finish()
         relay.close()
 
 
@@ -78,7 +85,7 @@ def t_a_practice_sender_that_joined_an_event_is_not_taken_over_either():
     relay, listen = ts._FakeRelay(), base._free_udp_port()
     run = ts._Run(["--listen", str(listen)], seconds=6.0, packets_to=listen)
     try:
-        token = run.token()
+        token = _ready(run)
         st, _ = ts._request("POST", run.port, "/settings", body={"join": ts._cmd(relay)},
                             headers={"X-Sender-Token": token})
         assert st == 200
@@ -92,7 +99,7 @@ def t_a_practice_sender_that_joined_an_event_is_not_taken_over_either():
 def t_stop_ends_a_running_sender():
     listen = base._free_udp_port()
     run = ts._Run(["--listen", str(listen)], seconds=30.0, packets_to=listen)
-    run.token()
+    _ready(run)
     started = time.monotonic()
     code = snd.main(["--stop", "--dashboard-port", str(run.port)])
     assert code == 0, f"--stop ends with success: {code}"
@@ -106,7 +113,7 @@ def t_stop_ends_a_running_sender():
 def t_replace_ends_the_running_sender_and_starts_this_one():
     listen = base._free_udp_port()
     run = ts._Run(["--listen", str(listen)], seconds=30.0, packets_to=listen)
-    run.token()
+    _ready(run)
     done = {}
     second = threading.Thread(target=lambda: done.update(code=snd.main(
         ["--replace", "--listen", str(listen), "--dashboard-port", str(run.port), "--no-browser",
@@ -125,7 +132,7 @@ def t_a_busy_port_names_a_running_sender():
     listen = base._free_udp_port()
     run = ts._Run(["--listen", str(listen)], seconds=5.0, packets_to=listen)
     try:
-        run.token()
+        _ready(run)
         code = _second(["--listen", str(listen)], run.port)
         out = run.out.getvalue()
         assert code == 2 and "A racecast sender already runs on this device" in out, out
@@ -162,6 +169,68 @@ def t_the_stop_route_takes_only_this_device_with_the_run_token():
         assert run._thread.is_alive(), "a refused stop leaves the sender running"
     finally:
         run.finish()
+
+
+def t_a_port_squatter_that_answers_like_a_sender_gets_no_code():
+    import http.server
+    seen = []
+
+    class H(http.server.BaseHTTPRequestHandler):
+        def _answer(self, doc):
+            data = __import__("json").dumps(doc).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+
+        def do_GET(self):
+            seen.append(("GET", self.path))
+            self._answer({"token": "t", "event": {"joined": False}, "mode": "practice", "proof": "0" * 64})
+
+        def do_POST(self):
+            n = int(self.headers.get("Content-Length") or 0)
+            seen.append(("POST", self.path, self.rfile.read(n).decode()))
+            self._answer({"ok": True})
+
+        def log_message(self, *a):
+            pass
+    srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), H)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    port = srv.server_address[1]
+    ts._settings_file()
+    snd.write_run_file(port, "an older run's secret")      # a stale file of an earlier run on that port
+    listen = base._free_udp_port()
+    import io
+    old, sys.stdout = sys.stdout, io.StringIO()
+    try:
+        code = _second(["--url", "http://127.0.0.1:9/console/drive/ingest", "--code", _CODE,
+                        "--listen", str(listen), "--bind", "127.0.0.1"], port)
+        assert snd.main(["--stop", "--dashboard-port", str(port)]) == 1, "--stop finds no sender there"
+    finally:
+        sys.stdout = old
+        srv.shutdown()
+        srv.server_close()
+    assert not any(r[0] == "POST" for r in seen), f"nothing is posted to an unproven listener: {seen}"
+    assert not any(_CODE in str(r) for r in seen), "the code never reaches it"
+    assert code in (0, 2), code
+
+
+def t_replace_waits_for_the_ports_of_the_stopped_sender():
+    blocker = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    blocker.bind(("127.0.0.1", 0))
+    listen = blocker.getsockname()[1]
+    threading.Timer(1.0, blocker.close).start()       # the stopped sender frees its port a moment later
+    import io
+    old, sys.stdout = sys.stdout, io.StringIO()
+    try:
+        ts._settings_file()
+        code = snd.main(["--replace", "--listen", str(listen), "--bind", "127.0.0.1", "--no-dashboard",
+                         "--tui", "--duration", "1"])
+        out = sys.stdout.getvalue()
+    finally:
+        sys.stdout = old
+    assert code == 0, f"--replace starts once the port is free: {code} {out}"
 
 
 if __name__ == "__main__":

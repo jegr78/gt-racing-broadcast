@@ -129,6 +129,8 @@ RC_ENDED = {"rejected": "Race Control rejected your registration",
 DRIVER_CODE = re.compile(r"D1:[A-Za-z0-9_\-]+\.[A-Za-z0-9_\-]+\Z")   # the shape the relay mints
 MAX_CODE = 1024
 EVENT_MAX_AGE_S = 36 * 3600     # the relay never keeps an invite longer
+RUN_FILE = "racecast-sender-run-%d.json"   # beside the settings: proves a running sender to another start
+PROOF_NONCE = 64           # the longest nonce a proof request may carry
 STOP_WAIT_S = 10.0         # a stopping sender flushes its last packets before its ports are free
 SETTINGS_TIMEOUT_S = 10.0  # a join on a busy machine answers late
 HANDOVER_TAKES = ("url", "code", "dashboard_port", "no_browser", "duration")   # what a handover uses
@@ -3237,6 +3239,57 @@ def save_settings(path, settings):
     os.replace(part, path)
 
 
+def run_file(port, path=None):
+    """The owner-only file in which the sender serving its dashboard on `port` keeps its run secret."""
+    return os.path.join(os.path.dirname(path or settings_path()), RUN_FILE % port)
+
+
+def write_run_file(port, secret, path=None):
+    """Keep `secret` owner-only for another start of this user; False when it cannot be written."""
+    target = run_file(port, path)
+    try:
+        if os.path.dirname(target):
+            os.makedirs(os.path.dirname(target), mode=0o700, exist_ok=True)
+        part = target + ".part"
+        fd = os.open(part, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        try:
+            os.chmod(part, 0o600)
+        except OSError:
+            pass  # a file system without modes keeps what it has
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            json.dump({"port": port, "secret": secret}, fh)
+        os.replace(part, target)
+        return True
+    except OSError as exc:
+        _say("run file not written to %s: %s" % (target, exc))
+        return False
+
+
+def read_run_secret(port, path=None):
+    """The run secret of this user's sender on `port`, or None."""
+    try:
+        with open(run_file(port, path), encoding="utf-8") as fh:
+            doc = json.load(fh)
+    except (OSError, ValueError):
+        return None
+    if not isinstance(doc, dict) or doc.get("port") != port or not isinstance(doc.get("secret"), str):
+        return None
+    return doc["secret"]
+
+
+def remove_run_file(port, secret, path=None):
+    """Remove the run file when it still holds this run's `secret`."""
+    if read_run_secret(port, path) == secret:
+        try:
+            os.remove(run_file(port, path))
+        except OSError:
+            pass  # gone already
+
+
+def run_proof(secret, nonce):
+    return hmac.new(secret.encode("utf-8"), nonce.encode("utf-8"), "sha256").hexdigest()
+
+
 def browser_launch(url, platform=None, env=None, which=shutil.which, machine=None):
     """How this device opens url: ("termux", argv), ("webbrowser", None), or None where it has no
     browser, a text browser would take the terminal, or the browser would send the sender to the
@@ -3337,7 +3390,11 @@ class _DashboardHandler(http.server.BaseHTTPRequestHandler):
             self._json({"lines": app.log()})
         elif app is not None and path == "/settings":
             if self._local():
-                self._json(app.settings_view())
+                view = app.settings_view()
+                nonce = (urllib.parse.parse_qs(query).get("proof") or [""])[0]
+                if nonce and len(nonce) <= PROOF_NONCE:
+                    view["proof"] = run_proof(app.run_secret, nonce)
+                self._json(view)
             else:
                 self._plain(403, "settings change only on the device that runs the sender")
         elif path == "/":
@@ -3502,6 +3559,7 @@ class Dashboard:
         self.view_token = secrets.token_urlsafe(16)
         self.run_token = secrets.token_urlsafe(16)    # only the page served to loopback holds it
         self.on_quit = None                           # ends this run: a --stop or --replace on this device
+        self.run_secret = secrets.token_urlsafe(24)   # never served: only its proof to a nonce
         self.server = None
         self._lock = threading.Lock()
         self._switching = threading.Lock()    # one network switch at a time
@@ -3536,6 +3594,7 @@ class Dashboard:
             _tell("The dashboard cannot start: another app uses port %d" % self.port)
             return False
         self.settings["lan"] = self._wanted = lan
+        write_run_file(self.port, self.run_secret, self.path)
         _tell("dashboard: http://127.0.0.1:%d/" % self.port)
         if lan:
             _tell("dashboard on the network: " + self.lan_url())
@@ -3599,6 +3658,7 @@ class Dashboard:
             self._closed = True
             if self.server is not None:
                 self.server.close()
+        remove_run_file(self.port, self.run_secret, self.path)
 
     def log(self):
         return (self.out or _out).lines()
@@ -4613,18 +4673,23 @@ def _local_call(port, method, path, token=None, body=None, timeout=3.0):
 
 
 def running_sender(port):
-    """The settings of a racecast sender that serves its dashboard on this device's `port`, with its
-    `mode`, or None when no sender answers there."""
+    """The settings of this user's racecast sender that serves its dashboard on this device's `port`,
+    with its `mode`, or None when none answers there with the proof of its run file."""
     if not 0 < port <= 65535:
         return None
+    secret = read_run_secret(port)
+    if secret is None:
+        return None
+    nonce = secrets.token_hex(16)
     try:
-        st, view = _local_call(port, "GET", "/settings")
+        st, view = _local_call(port, "GET", "/settings?proof=" + nonce)
         st2, status = _local_call(port, "GET", "/status")
     except OSError:
         return None
     if st != 200 or st2 != 200 or not isinstance(view, dict) or not isinstance(status, dict) \
-            or not isinstance(view.get("token"), str) or status.get("mode") not in ("practice", "event"):
-        return None
+            or not isinstance(view.get("token"), str) or status.get("mode") not in ("practice", "event") \
+            or not hmac.compare_digest(str(view.get("proof") or ""), run_proof(secret, nonce)):
+        return None                      # no sender of this user: nothing of this start goes there
     return dict(view, mode=status["mode"])
 
 
@@ -4724,14 +4789,14 @@ def _start_dashboard(args, up, sender, settings, path, poll=None, tui=None, save
     return feed, dash
 
 
-def _hold_after_end(poll, until, stop=None):
+def _hold_after_end(poll, until, quit_asked=None):
     """The broadcast ended this code: keep the dashboard and the Race Control state until Ctrl+C
     (or `until`, the end of --duration), so the page shows why."""
     _tell("Nothing goes to the broadcast any more. Register again on the invite page and run its new "
           "command. The dashboard stays open until you press Ctrl+C")
     if poll is not None:
         poll.poll_once()
-    while (until is None or time.monotonic() < until) and not (stop is not None and stop.is_set()):
+    while (until is None or time.monotonic() < until) and not (quit_asked is not None and quit_asked.is_set()):
         time.sleep(0.2)
 
 
@@ -4950,11 +5015,13 @@ def _main(parser, args):
             saved.pop("event", None)
             _tell("The event you joined is older than 36 hours, so the sender forgot it")
     stop, closing = threading.Event(), threading.Event()   # closing ends the Race Control poll
+    quit_asked = threading.Event()             # a --stop or --replace on this device
     if dash is not None:
         def quit_run():
             _tell("Another start on this device stops this sender")
+            quit_asked.set()
             stop.set()
-        pass
+        dash.on_quit = quit_run
     poster = None
     tui_stop, signals = threading.Event(), {}
     try:
@@ -4987,7 +5054,7 @@ def _main(parser, args):
             started = time.monotonic()
             sender.run(stop, duration=args.duration, status=tui is None)
             if getattr(up, "ended", None) and dash is not None:
-                _hold_after_end(poll, None if args.duration is None else started + args.duration, stop)
+                _hold_after_end(poll, None if args.duration is None else started + args.duration, quit_asked)
         except KeyboardInterrupt:
             stop.set()
         try:
