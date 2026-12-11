@@ -567,8 +567,28 @@ def t_role_states_keep_what_they_can_and_name_what_they_cannot():
     assert ctx.driver_codes == {("#11", "Stint 1"): "CODE"}
 
 
-def t_drivers_keep_their_waiting_seats_but_not_a_field_on_track():
-    ctx = engine.RunContext()
+def t_drivers_keep_their_waiting_seats_and_a_field_on_track():
+    import drive
+
+    class Client:
+        made = []
+
+        def __init__(self, base):
+            self.base, self.posts = base, []
+            Client.made.append(self)
+
+        def ingest(self, code, body):
+            self.posts.append(code)
+
+    class Runner:
+        def __init__(self, field):
+            self.field, self.started, self.lock = field, False, __import__("threading").Lock()
+            self.clock = lambda: 100.0
+
+        def start(self):
+            self.started = True
+
+    ctx = engine.RunContext(urls={"relay": "http://127.0.0.1:1"}, event={"track_length_m": 1200})
     a = roles.drivers.DriversRole(ctx, "drivers")
     a.open()
     a.registered = 3
@@ -576,15 +596,37 @@ def t_drivers_keep_their_waiting_seats_but_not_a_field_on_track():
     a.later = {("#22", 2): (4, "")}
     doc = json.loads(json.dumps(a.saved()))
     b = roles.drivers.DriversRole(ctx, "drivers")
+    b.client_factory, b.runner_factory = Client, Runner
     b.open()
     b.restore(doc)
     assert (b.registered, b.waiting, b.later) == (3, a.waiting, a.later), (b.waiting, b.later)
-    a.field = object()
-    try:
-        a.saved()
-        raise AssertionError("a field on track must not be kept yet")
-    except roles.NotSaveable as exc:
-        assert "on track" in str(exc)
+    assert b.field is None and b.runner is None, "no field before the drivers registered"
+
+    field = drive.Field(drive.trace(drive.synthetic_path(1200)), lambda code, body: None)
+    for k, entry in enumerate(("#11", "#22")):
+        field.add(entry, [f"D{k}"])
+        field.set_code(entry, 0, f"c{k}")
+    field.start()
+    for i in range(1, 200):
+        field.step(i * drive.TICK_S, drive.TICK_S)
+    a.field, a.runner = field, Runner(field)
+    a.runner.clock = lambda: 199 * drive.TICK_S
+    doc = json.loads(json.dumps(a.saved()))
+    c = roles.drivers.DriversRole(ctx, "drivers")
+    c.client_factory, c.runner_factory = Client, Runner
+    c.open()
+    c.restore(doc)
+    assert c.field is not None and c.field.snapshot() == field.snapshot(), "the cars stand where they were"
+    assert c.runner is not None and c.runner.started, "a field that drove drives on"
+    assert c.client.base == "http://127.0.0.1:1" and c.field.send == c.client.ingest, \
+        "the restored cars post to this run's relay"
+    a.runner = None
+    doc = json.loads(json.dumps(a.saved()))
+    d = roles.drivers.DriversRole(ctx, "drivers")
+    d.client_factory, d.runner_factory = Client, Runner
+    d.open()
+    d.restore(doc)
+    assert d.field is not None and d.runner is None, "a field still on the grid waits for its start"
 
 
 def t_a_page_keeps_how_it_was_opened_only_while_it_is_open():
@@ -616,10 +658,13 @@ def t_the_saver_replaces_a_chapter_and_a_failure_is_soft():
     scn = _scn(STEPS)
     ctx = engine.RunContext()
 
+    order = []
+
     class FakeStack:
         fail = False
 
         def save_state(self, folder):
+            order.append("stack")
             if self.fail:
                 raise OSError("disk full")
             self.mode = os.stat(folder).st_mode
@@ -628,10 +673,16 @@ def t_the_saver_replaces_a_chapter_and_a_failure_is_soft():
 
     st = FakeStack()
     eng = _engine()
+    real = event_sim.role_states
+    event_sim.role_states = lambda e: order.append("roles") or real(e)
     save = event_sim.chapter_saver(scn, d, st, ctx, skip=2, clock=lambda: 77.0)
     eng.on_chapter = lambda step: save(eng, step)
     Rec.log = []
-    eng.run()
+    try:
+        eng.run()
+    finally:
+        event_sim.role_states = real
+    assert order[:2] == ["stack", "roles"], f"the relay is kept before the drivers, never after: {order}"
     doc = chapters.read_state(chapters.state_dir(d, 1))
     assert (doc["step"], doc["wall"], doc["scenario"]) == ("b", 77.0, "t"), doc
     assert [r["id"] for r in doc["results"]] == ["a"], doc["results"]
