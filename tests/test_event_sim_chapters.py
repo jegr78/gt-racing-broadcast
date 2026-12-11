@@ -408,6 +408,23 @@ def t_obs_requests_skip_what_the_running_collection_lacks():
     assert chapters.obs_requests(doc, snap) == [], chapters.obs_requests(doc, snap)
 
 
+def t_a_restored_collection_starts_obs_with_the_saved_feed_in_the_picture():
+    snap = _obs().snapshot()
+    doc = chapters.obs_doc(snap)
+    flip = {("Stint", 1): False, ("Stint", 2): True}
+    doc["items"] = [[sc, i, flip.get((sc, i), on)] for sc, i, on in doc["items"]]
+    with open(stack.COLLECTION, encoding="utf-8") as fh:
+        collection = json.load(fh)
+    before = json.dumps(collection, sort_keys=True)
+    fresh = obs_state.ObsState(chapters.collection_with_items(collection, doc)).snapshot()
+    stint = {i["source"]: i["enabled"] for i in fresh["scenes"]["Stint"]}
+    assert (stint["Feed A"], stint["Feed B"]) == (False, True), \
+        "OBS shows the saved feed from its first moment, before the relay first reads it"
+    assert not [r for r in chapters.obs_requests(doc, fresh) if r[0] == "SetSceneItemEnabled"], \
+        "no item is left to set"
+    assert json.dumps(collection, sort_keys=True) == before, "the collection given is not changed"
+
+
 # -- the timeline --------------------------------------------------------------------------
 def t_the_film_keeps_the_old_recording_up_to_the_seam_and_the_new_one_after():
     old = {"scenario": "full", "steps": [{"id": "a", "start": 0.0}, {"id": "b", "start": 50.0},

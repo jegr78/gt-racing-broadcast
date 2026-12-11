@@ -5,6 +5,7 @@ A state lives in `DIR/states/NN/` (NN the chapter's number, from 1): `state.json
 engine's results and time, the run's secret, the fakes and the roles, plus copies of the app
 home's profile and runtime and of the stream stub's channels. It holds the run's
 credentials, so the folder is private to the user and never leaves the recording machine."""
+import copy
 import datetime
 import json
 import math
@@ -356,6 +357,21 @@ def obs_doc(snapshot):
             "inputs": {n: {"muted": bool(i["muted"]), "volume_db": i["volume_db"]}
                        for n, i in snapshot["inputs"].items()},
             "streaming": bool(snapshot["stream"]["active"])}
+
+
+def collection_with_items(collection, doc):
+    """A copy of the scene `collection` whose items show as the saved OBS `doc` had them, so
+    OBS starts with the saved picture: a restarted relay reads once which feed it shows."""
+    out = copy.deepcopy(collection)
+    saved = {(scene, item): on for scene, item, on in doc["items"]}
+    for source in out.get("sources", []):
+        if source.get("id") != "scene":
+            continue
+        for item in (source.get("settings") or {}).get("items", []):
+            key = (source.get("name"), item.get("id"))
+            if key in saved:
+                item["visible"] = saved[key]
+    return out
 
 
 def obs_requests(doc, snapshot):

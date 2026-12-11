@@ -662,6 +662,8 @@ class Stack:
             prepare_record(os.path.dirname(os.path.dirname(racecast)), self.stub.directory, self.scn.commentators,
                            profile=self.profile)
         collection = run_collection((feed_a, feed_b, pov), http_port, PROFILES[self.profile].collection)
+        if saved is not None:
+            collection = chapters.collection_with_items(collection, saved["obs"])
         grabber = obs_grab.FeedGrabber(ports=(feed_a, feed_b, pov), interval=2.0)
         if self.obs_kind == "real":
             home = os.path.dirname(os.path.dirname(racecast))
