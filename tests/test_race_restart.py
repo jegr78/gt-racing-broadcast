@@ -240,6 +240,10 @@ def t_a_correction_after_the_restart_drops_the_kept_gaps_it_would_falsify():
     row = _field(race.svc)["C"]
     assert row["gap_s"] is None and row["distance_m"] is not None, \
         f"a correction moves the car; the kept gaps no longer hold and go: {row}"
+    race = _finished_race()
+    race.quiet(30, restart=True)
+    race.svc.retire("rc:Anna", "B", True)
+    assert _field(race.svc)["E"]["gap_s"] is None, "so does a retirement, which changes the leader"
 
 
 def t_the_finish_does_not_fire_again_after_a_restart():
