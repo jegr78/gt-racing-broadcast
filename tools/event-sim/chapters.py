@@ -142,6 +142,68 @@ def shift_stamps(runtime_dir, seconds):
             json.dump(doc, fh)
 
 
+def shift_race_state(runtime_dir, seconds):
+    """Move the race state the current race recording keeps by `seconds`, through the
+    relay's own restore and keep, so the restarted relay counts on from the seam."""
+    import race_distance
+    import race_recording
+    path = race_recording.current_path(runtime_dir)
+    if path is None or not os.path.isfile(path):
+        return
+    store = race_recording.Store(path)
+    try:
+        text = store.meta("race_state")
+        if not text:
+            return
+        doc = json.loads(text)
+        race = race_distance.Race(None)
+        if not race.restore_state(doc, 0.0):
+            raise ValueError("the kept race state is malformed")
+        doc.update(race.state(seconds))
+        store.set_meta("race_state", json.dumps(doc, separators=(",", ":")))
+    finally:
+        store.close()
+
+
+def _moved_crash(crash, seconds):
+    """A copy of the relay's kept crash with its wall times moved by `seconds`: the keys
+    ending in `_wall` and each red flag's `at` and `silent_at`."""
+    def move(v):
+        return v + seconds if finite(v) else v
+
+    def red(r):
+        return dict(r, at=move(r.get("at")), silent_at=move(r.get("silent_at"))) if isinstance(r, dict) else r
+
+    def walls(d):
+        out = dict(d)
+        for k, v in d.items():
+            if k.endswith("_wall"):
+                out[k] = {n: move(t) for n, t in v.items()} if isinstance(v, dict) else move(v)
+        if "red" in out:
+            out["red"] = red(out["red"])
+        return out
+    out = walls(crash)
+    if isinstance(out.get("grid"), dict):
+        out["grid"] = walls(out["grid"])
+    return out
+
+
+def shift_crash(runtime_dir, seconds):
+    """Move the wall times of the crash the relay keeps in its actions file by `seconds`."""
+    import driver_race
+    path = os.path.join(runtime_dir, driver_race.ACTIONS)
+    try:
+        with open(path, encoding="utf-8") as fh:
+            doc = json.load(fh)
+    except (OSError, ValueError):
+        return
+    if not isinstance(doc, dict) or not isinstance(doc.get("crash"), dict):
+        return
+    doc["crash"] = _moved_crash(doc["crash"], seconds)
+    with open(path, "w", encoding="utf-8") as fh:
+        json.dump(doc, fh)
+
+
 def _utc(text):
     try:
         stamp = datetime.datetime.strptime(text.strip().rstrip("Zz").split(".", 1)[0].replace("T", " "),
@@ -165,11 +227,14 @@ def shift_timer_tab(rows, seconds):
 def move_to_now(wall, now, runtime_dir, channels_dir=None, sheet=None):
     """Move a restored state's wall-clock stamps by the time since it was saved at `wall`:
     the runtime files, the stub channels' stall and freeze windows and the Sheet's Timer tab.
-    Returns those seconds. The race recording and the health history keep their times."""
+    Returns those seconds. The race recording's samples and the health history keep their
+    times; its kept race state and crash move."""
     gap = now - wall if finite(wall) else 0.0
     if gap <= 0:
         return 0.0
     shift_stamps(runtime_dir, gap)
+    shift_race_state(runtime_dir, gap)
+    shift_crash(runtime_dir, gap)
     if channels_dir:
         shift_channels(channels_dir, gap)
     rows = sheet.tab("Timer") if sheet is not None else None

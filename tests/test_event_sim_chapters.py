@@ -237,6 +237,38 @@ def t_a_later_resume_moves_the_wall_clock_stamps_by_the_time_since_the_save():
     chapters.shift_stamps(_tmp(), 10.0)     # a runtime without these files
 
 
+def t_a_later_resume_moves_the_kept_race_state_onto_the_new_relays_clock():
+    import test_race_restart as rr
+    day = 86400.0
+
+    def restored(gap, seam=None, red=False):
+        race = rr._Race()
+        race.change()
+        if red:
+            race.svc.red_flag("rc:Anna")
+            race.drive(3)
+            race.svc.release("rc:Anna")
+            race.drive(10)
+        race.quiet(8, restart=True, gap=gap, seam=seam)
+        race.svc.tick()
+        return (race.svc._race.state(0.0), race.svc._race.crash_state(0.0)), race
+
+    def shift(d):
+        chapters.move_to_now(0.0, day, d)
+    want, _ = restored(0.0, red=True)
+    got, _ = restored(day, shift, red=True)
+    assert got[1] is not None and got[1] == want[1], \
+        f"a released red flag's crash comes back on the new clock:\n got {got[1]}\nwant {want[1]}"
+    assert got[0] == want[0], "so does the counting state after it"
+    want, _ = restored(0.0)
+    got, race = restored(day, shift)
+    assert got == want, "a seam a day later restores every race time as a seam right away would"
+    race.drive(30)
+    assert {r["entry"]: r["status"] for r in race.svc.standings()["entries"]} == \
+        {"A": "racing", "B": "racing", "C": "racing", "E": "racing"}, "the field races on after the seam"
+    chapters.move_to_now(0.0, day, _tmp())      # a runtime without a recording
+
+
 def t_a_later_resume_moves_the_sheets_timer_too():
     rows = [["Field", "Value"], ["Race End (UTC)", "2026-12-10T21:00:00.000Z"], ["Duration", "1:00:00"],
             ["Visible", "TRUE"], ["Updated (UTC)", "2026-12-10T20:00:00Z"], ["Remaining", ""]]
