@@ -3,6 +3,7 @@
 a run that records from it. Nothing is spawned.
 Run: python3 tests/test_event_sim_chapters.py"""
 import atexit
+import inspect
 import json
 import os
 import shutil
@@ -125,6 +126,24 @@ def t_the_engine_saves_before_each_chapter_with_the_steps_that_ran():
     assert seen[0][2] >= 2.0, f"b's state is taken once its trigger fired, 2 s after a: {seen[0]}"
 
 
+def t_an_engine_told_to_stop_before_a_chapter_saves_it_and_stops():
+    eng = _engine()
+    eng.stop_before = "d"
+    seen = []
+    eng.on_chapter = lambda step: seen.append(step.id)
+    Rec.log = []
+    data = eng.run()
+    assert seen == ["b", "d"], f"d's state is still saved, for the next run to start from: {seen}"
+    assert [s["id"] for s in data["steps"]] == ["a", "b", "c"], data["steps"]
+    assert data["stopped_before"] == "d", data.get("stopped_before")
+    assert _engine().run().get("stopped_before") is None, "a run to the end names no stop"
+
+
+def t_the_stop_is_the_step_that_opens_the_next_chapter():
+    scn = _scn(STEPS)
+    assert [event_sim.chapter_opener(scn, n) for n in (1, 2, 3)] == ["b", "d", None]
+
+
 def t_a_resumed_engine_runs_only_the_steps_after_the_seam_on_the_old_clock():
     first = _engine()
     states = {}
@@ -194,6 +213,76 @@ def t_a_restored_home_overlays_the_fresh_one():
     with open(os.path.join(home, "runtime", "demo", "timer.json"), encoding="utf-8") as fh:
         assert fh.read() == "old"
     assert os.path.isfile(os.path.join(home, "runtime", "demo", "graphics", "g.png")), "the run's own graphics stay"
+
+
+def t_a_later_resume_moves_the_wall_clock_stamps_by_the_time_since_the_save():
+    d = _tmp()
+    _write(os.path.join(d, "timer.json"), json.dumps({"end": 1000.0, "duration": 600, "remaining": None,
+                                                      "visible": True, "updated": 400.0}))
+    _write(os.path.join(d, "driver-invite.json"), json.dumps({"id": "i", "created": 300.0, "key": "k"}))
+    _write(os.path.join(d, "on-air.json"), json.dumps({"stint": 2, "alive": 450.0}))
+    chapters.shift_stamps(d, 86400.0)
+    with open(os.path.join(d, "timer.json"), encoding="utf-8") as fh:
+        timer = json.load(fh)
+    assert (timer["end"], timer["updated"], timer["duration"]) == (87400.0, 86800.0, 600), \
+        f"a running race timer shows the time it had left at the seam: {timer}"
+    with open(os.path.join(d, "driver-invite.json"), encoding="utf-8") as fh:
+        assert json.load(fh)["created"] == 86700.0, "the event is as old as it was at the seam"
+    with open(os.path.join(d, "on-air.json"), encoding="utf-8") as fh:
+        assert json.load(fh) == {"stint": 2, "alive": 86850.0}
+    _write(os.path.join(d, "timer.json"), json.dumps({"end": None, "remaining": 300, "updated": 400.0}))
+    chapters.shift_stamps(d, 10.0)
+    with open(os.path.join(d, "timer.json"), encoding="utf-8") as fh:
+        assert json.load(fh) == {"end": None, "remaining": 300, "updated": 410.0}, "no end stays no end"
+    chapters.shift_stamps(_tmp(), 10.0)     # a runtime without these files
+
+
+def t_a_later_resume_moves_the_sheets_timer_too():
+    rows = [["Field", "Value"], ["Race End (UTC)", "2026-12-10T21:00:00.000Z"], ["Duration", "1:00:00"],
+            ["Visible", "TRUE"], ["Updated (UTC)", "2026-12-10T20:00:00Z"], ["Remaining", ""]]
+    got = chapters.shift_timer_tab(rows, 3600.0)
+    assert got[1] == ["Race End (UTC)", "2026-12-10T22:00:00Z"], got[1]
+    assert got[4] == ["Updated (UTC)", "2026-12-10T21:00:00Z"], got[4]
+    assert got[2:4] == rows[2:4] and got[5] == rows[5], "durations and flags stay"
+    assert rows[1][1] == "2026-12-10T21:00:00.000Z", "the saved rows are not changed in place"
+    assert chapters.shift_timer_tab([["Race End (UTC)", ""]], 5.0) == [["Race End (UTC)", ""]]
+
+
+class _Sheet:
+    def __init__(self, tabs):
+        self.tabs = tabs
+
+    def tab(self, name):
+        return self.tabs.get(name)
+
+    def set_tab(self, name, rows):
+        self.tabs[name] = rows
+
+
+def t_a_resume_moves_runtime_channels_and_timer_tab_by_the_time_since_the_save():
+    d, ch = _tmp(), _tmp()
+    _write(os.path.join(d, "on-air.json"), json.dumps({"stint": 1, "alive": 100.0}))
+    _write(os.path.join(ch, "comms1.json"), json.dumps({"status": "live", "cuts": [90.0],
+                                                         "stall": {"at": 90.0, "until": 130.0}, "freeze": None}))
+    sheet = _Sheet({"Timer": [["Updated (UTC)", "1970-01-01T00:01:40Z"]]})
+    assert chapters.move_to_now(100.0, 160.0, d, ch, sheet) == 60.0
+    with open(os.path.join(d, "on-air.json"), encoding="utf-8") as fh:
+        assert json.load(fh)["alive"] == 160.0
+    with open(os.path.join(ch, "comms1.json"), encoding="utf-8") as fh:
+        got = json.load(fh)
+    assert got["stall"] == {"at": 150.0, "until": 190.0}, f"a stall running at the seam runs on: {got}"
+    assert got["cuts"] == [90.0] and got["freeze"] is None, got
+    assert sheet.tabs["Timer"] == [["Updated (UTC)", "1970-01-01T00:02:40Z"]], sheet.tabs
+    assert chapters.move_to_now(200.0, 160.0, d, ch, sheet) == 0.0, "a clock behind the save moves nothing"
+    with open(os.path.join(d, "on-air.json"), encoding="utf-8") as fh:
+        assert json.load(fh)["alive"] == 160.0
+
+
+def t_the_stack_moves_the_stamps_just_before_the_relay_starts():
+    src = inspect.getsource(stack.Stack.start)
+    moved, relay = src.find("chapters.move_to_now("), src.find('"relay", "run"')
+    assert 0 < moved < relay, "the stack shifts the restored stamps right before it starts the relay"
+    assert src.count("chapters.move_to_now(") == 1, "the stamps move once"
 
 
 def t_the_relay_comes_back_in_the_mode_and_stint_it_had():
@@ -365,7 +454,7 @@ def _state_doc(scn_name="t", step="b", roles_doc=None, results=()):
 def _save(record_dir, doc, number=1):
     chapters.write_state(chapters.state_dir(record_dir, number), doc)
     with open(os.path.join(record_dir, "timeline.json"), "w", encoding="utf-8") as fh:
-        json.dump({"steps": [], "recordings": []}, fh)
+        json.dump({"steps": [{"id": r["id"]} for r in doc.get("results", ())], "recordings": []}, fh)
 
 
 def t_a_state_is_private_to_the_user():
@@ -397,6 +486,22 @@ def t_a_chapter_loads_only_for_its_own_scenario_and_step():
     _save(d, _state_doc())
     folder, doc = event_sim.load_chapter(scn, d, 1)
     assert folder == chapters.state_dir(d, 1) and doc["step"] == "b"
+
+
+def t_a_state_from_past_the_timeline_is_refused():
+    d = _tmp()
+    scn = _scn(STEPS)
+    ran = [{"id": i, "role": "rec", "do": "x", "status": "ok", "started": 0.0, "duration": 0.0, "acted": 0.0,
+            "error": "", "result": None} for i in ("a", "b", "c")]
+    _save(d, _state_doc(step="d", results=ran), number=2)
+    event_sim.load_chapter(scn, d, 2)
+    with open(os.path.join(d, "timeline.json"), "w", encoding="utf-8") as fh:
+        json.dump({"steps": [{"id": "a"}, {"id": "b"}], "recordings": []}, fh)
+    try:
+        event_sim.load_chapter(scn, d, 2)
+        raise AssertionError("a state whose steps the timeline lacks must be refused")
+    except chapters.StateError as exc:
+        assert "record chapter 1 first" in str(exc) and "c" in str(exc), exc
 
 
 def t_a_chapter_that_needs_a_role_the_state_could_not_keep_is_refused():
@@ -508,12 +613,22 @@ def t_the_saver_replaces_a_chapter_and_a_failure_is_soft():
 
 
 def t_from_chapter_needs_a_record_dir():
-    for argv, needle in ((["--scenario", "smoke", "--out", _tmp(), "--from-chapter", "2"], "--record DIR"),):
+    rec = _tmp()
+    for argv, needle in ((["--scenario", "smoke", "--out", _tmp(), "--from-chapter", "2"], "--record DIR"),
+                         (["--scenario", "smoke", "--out", _tmp(), "--to-chapter", "2"], "--record DIR"),
+                         (["--scenario", "full", "--out", _tmp(), "--record", rec, "--to-chapter", "99"],
+                          "full has 15 chapters"),
+                         (["--scenario", "full", "--out", _tmp(), "--record", rec, "--from-chapter", "3",
+                           "--to-chapter", "2"], "--to-chapter 2 ends before --from-chapter 3"),
+                         (["--scenario", "full", "--out", _tmp(), "--from-chapter", "0"], "a chapter number from 1")):
         import contextlib
         import io
         err = io.StringIO()
         with contextlib.redirect_stderr(err):
-            code = event_sim.main(argv)
+            try:
+                code = event_sim.main(argv)
+            except SystemExit as exc:      # argparse refuses a bad value itself
+                code = exc.code
         assert code == 2 and needle in err.getvalue(), (code, err.getvalue())
 
 

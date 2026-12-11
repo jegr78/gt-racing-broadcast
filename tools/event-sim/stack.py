@@ -695,6 +695,9 @@ class Stack:
                      **({"league": self.league.http_url} if self.league else
                         {"ctc": self.ctc.url, "discord": self.ctc.discord}),
                      **({"obs": self.obs.http_url} if hasattr(self.obs, "http_url") else {})}
+        if saved is not None:
+            chapters.move_to_now(saved.get("wall"), time.time(), os.path.join(home, "runtime", self.profile),
+                                 os.path.join(self.stub.directory, "channels"), self.sheet)
         if self.relay_starts():
             resume = chapters.resume_args(os.path.join(home, "runtime", self.profile)) if saved is not None else []
             relay = self._child("relay", [self.python, racecast, "--simulation", "relay", "run",

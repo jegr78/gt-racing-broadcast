@@ -1287,6 +1287,13 @@ python3 tools/event-sim/event_sim.py --restore-obs   # macOS: put back the OBS c
   - A state that cannot be written is a soft finding.
 
   `--from-chapter N` (needs `--record DIR`) starts a fresh stack from chapter N's state.
+  - Right before the relay starts it moves the state's wall-clock stamps by the time since
+    the save (`chapters.move_to_now`): the race timer in `timer.json` and the Sheet's Timer
+    tab, the invite's `created`, `on-air.json`'s `alive` and the stub channels' stall and
+    freeze windows. So a resume days later keeps the event within its continue window and
+    the timer's time left, less the relay's own start. The race recording, the health
+    history, `session.json` and message times keep their times, so a report or race review
+    shows the break.
   - It runs with the same secret and fakes, puts OBS back, and starts the relay with
     `--stint N` or `--qualifying` from `on-air.json`. When the event was stopped at the
     seam, it starts no relay.
@@ -1298,6 +1305,11 @@ python3 tools/event-sim/event_sim.py --restore-obs   # macOS: put back the OBS c
     - the sender and probe roles;
     - CTC.
   - A seam after the finish needs the relay to keep a finished race over a restart (#1538); today the restarted relay has no standings.
+
+  `--to-chapter M` (needs `--record DIR`, with or without `--from-chapter`) saves chapter M+1's
+  state and ends the run before its first step. The timeline then ends after chapter M, so the
+  film does too, until a run `--from-chapter M+1` records on. A state whose steps the timeline
+  lacks, such as one an older run saved past that end, is refused with the chapter to record first.
 - Feeds and clips: the stream stub runs the `card` look, and before the relay starts the
   run renders every title in one Chromium session (the cards of the scenario's
   commentators, the clip titles and a demo stand-in for every graphic the collection reads,

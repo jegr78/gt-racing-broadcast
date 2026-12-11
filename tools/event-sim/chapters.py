@@ -5,6 +5,7 @@ A state lives in `DIR/states/NN/` (NN the chapter's number, from 1): `state.json
 engine's results and time, the run's secret, the fakes and the roles, plus copies of the app
 home's profile and runtime and of the stream stub's channels. It holds the run's
 credentials, so the folder is private to the user and never leaves the recording machine."""
+import datetime
 import json
 import math
 import os
@@ -36,6 +37,17 @@ def chapter_of(scenario, step_id):
     for n, sid, _ in chapters(scenario):
         if sid == step_id:
             return n
+    return None
+
+
+def chapter_holding(scn, step_id):
+    """The number of the chapter `step_id` lies in by file order, 0 before the first."""
+    number = 0
+    for s in scn.steps:
+        if s.chapter:
+            number += 1
+        if s.id == step_id:
+            return number
     return None
 
 
@@ -104,6 +116,89 @@ def restore_home(src, home):
         top = os.path.join(src, part)
         if os.path.isdir(top):
             shutil.copytree(top, os.path.join(home, part), dirs_exist_ok=True)
+
+
+# Wall-clock stamps a resumed run moves by the time since the save: {file under runtime/<profile>: keys}.
+WALL_STAMPS = {"timer.json": ("end", "updated"), "driver-invite.json": ("created",), "on-air.json": ("alive",)}
+TIMER_TAB_STAMPS = ("race end (utc)", "updated (utc)")
+
+
+def shift_stamps(runtime_dir, seconds):
+    """Move the wall-clock stamps of a restored runtime by `seconds`, so a timer runs on with
+    the time it had left and the event is as old as it was at the seam."""
+    for name, keys in WALL_STAMPS.items():
+        path = os.path.join(runtime_dir, name)
+        try:
+            with open(path, encoding="utf-8") as fh:
+                doc = json.load(fh)
+        except (OSError, ValueError):
+            continue
+        if not isinstance(doc, dict):
+            continue
+        for key in keys:
+            if finite(doc.get(key)):
+                doc[key] = doc[key] + seconds
+        with open(path, "w", encoding="utf-8") as fh:
+            json.dump(doc, fh)
+
+
+def _utc(text):
+    try:
+        stamp = datetime.datetime.strptime(text.strip().rstrip("Zz").split(".", 1)[0].replace("T", " "),
+                                           "%Y-%m-%d %H:%M:%S")
+    except ValueError:
+        return None
+    return stamp.replace(tzinfo=datetime.timezone.utc)
+
+
+def shift_timer_tab(rows, seconds):
+    """A copy of the Sheet's Timer tab rows with its UTC stamps moved by `seconds`."""
+    out = [list(r) for r in rows]
+    for r in out:
+        if len(r) >= 2 and str(r[0]).strip().lower() in TIMER_TAB_STAMPS:
+            stamp = _utc(str(r[1] or ""))
+            if stamp is not None:
+                r[1] = (stamp + datetime.timedelta(seconds=seconds)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    return out
+
+
+def move_to_now(wall, now, runtime_dir, channels_dir=None, sheet=None):
+    """Move a restored state's wall-clock stamps by the time since it was saved at `wall`:
+    the runtime files, the stub channels' stall and freeze windows and the Sheet's Timer tab.
+    Returns those seconds. The race recording and the health history keep their times."""
+    gap = now - wall if finite(wall) else 0.0
+    if gap <= 0:
+        return 0.0
+    shift_stamps(runtime_dir, gap)
+    if channels_dir:
+        shift_channels(channels_dir, gap)
+    rows = sheet.tab("Timer") if sheet is not None else None
+    if rows is not None:
+        sheet.set_tab("Timer", shift_timer_tab(rows, gap))
+    return gap
+
+
+def shift_channels(channels_dir, seconds):
+    """Move the stall and freeze windows of the stub's channel files by `seconds`."""
+    try:
+        names = sorted(n for n in os.listdir(channels_dir) if n.endswith(".json"))
+    except OSError:
+        return
+    for name in names:
+        path = os.path.join(channels_dir, name)
+        try:
+            with open(path, encoding="utf-8") as fh:
+                doc = json.load(fh)
+        except (OSError, ValueError):
+            continue
+        for key in ("stall", "freeze"):
+            window = doc.get(key) if isinstance(doc, dict) else None
+            if isinstance(window, dict):
+                for edge in ("at", "until"):
+                    if finite(window.get(edge)):
+                        window[edge] += seconds
+        with open(path, "w", encoding="utf-8") as fh:
+            json.dump(doc, fh)
 
 
 def copy_channels(stub_dir, dst):

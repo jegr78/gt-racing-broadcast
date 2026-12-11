@@ -62,6 +62,16 @@ def _repeat_count(text):
     return n
 
 
+def _chapter(text):
+    try:
+        n = int(text)
+    except ValueError:
+        n = 0
+    if n < 1:
+        raise argparse.ArgumentTypeError("a chapter number from 1")
+    return n
+
+
 def _load(text):
     try:
         flake.parse_load(text)
@@ -93,9 +103,12 @@ def build_parser():
     ap.add_argument("--obs", choices=("sim", "real"), default="sim",
                     help="sim: the simulated OBS (default); real: a separate OBS instance that records "
                          "the program into DIR (needs --record)")
-    ap.add_argument("--from-chapter", type=_repeat_count, metavar="N",
+    ap.add_argument("--from-chapter", type=_chapter, metavar="N",
                     help="record from chapter N on, from the state an earlier record run saved into the "
                          "--record DIR; the film keeps the chapters before N")
+    ap.add_argument("--to-chapter", type=_chapter, metavar="M",
+                    help="end the record run after chapter M, once chapter M+1's state is saved; the film "
+                         "ends there until a run --from-chapter M+1 records on")
     ap.add_argument("--restore-obs", action="store_true",
                     help="macOS: restore the OBS configuration from the backup a killed --obs real run left")
     return ap
@@ -207,12 +220,12 @@ def owned_work(out, keep=False):
 
 
 def run(scn, out, keep_work=False, headed=False, no_skips=False, trace="off", load=None, record_dir=None,
-        obs="sim", ctc_checkout=None, from_chapter=None):
+        obs="sim", ctc_checkout=None, from_chapter=None, to_chapter=None):
     stop_fd = 0 if os.environ.get(e2e_safety.STOP_PIPE_ENV) == "1" else None
     with stop_signals(stop_fd) as stopper, owned_work(out, keep=keep_work) as work:
         return _run(scn, out, work, no_skips=no_skips, headed=headed, trace=trace, load=load,
                     record_dir=record_dir, obs=obs, stopper=stopper, ctc_checkout=ctc_checkout,
-                    from_chapter=from_chapter)
+                    from_chapter=from_chapter, to_chapter=to_chapter)
 
 
 def _unchanged(value):
@@ -268,6 +281,11 @@ def write_timeline(rec, eng, scrub, resumed=None):
     return rec.write(scrub(chapters.merge_timeline(old, new, float(resumed["t"]), kept)))
 
 
+def chapter_opener(scn, number):
+    """The id of the step that opens chapter `number`, or None past the last chapter."""
+    return next((sid for n, sid, _ in chapters.chapters(scn) if n == number), None)
+
+
 def load_chapter(scn, record_dir, number):
     """(folder, state) of chapter `number` saved in `record_dir` for this scenario. StateError
     when there is none, it was saved for another scenario, or a step from the chapter on needs
@@ -279,9 +297,18 @@ def load_chapter(scn, record_dir, number):
     doc = chapters.read_state(folder)
     if doc.get("scenario") != scn.name or doc.get("step") != found[number]:
         raise chapters.StateError(f"the state in {folder} belongs to another scenario or chapter")
-    if not os.path.isfile(os.path.join(record_dir, record.TIMELINE)):
-        raise chapters.StateError(f"{record_dir} has no timeline of the run that saved the state")
+    timeline = os.path.join(record_dir, record.TIMELINE)
+    try:
+        with open(timeline, encoding="utf-8") as fh:
+            filmed = {s.get("id") for s in json.load(fh).get("steps") or []}
+    except (OSError, ValueError, AttributeError):
+        raise chapters.StateError(f"{record_dir} has no timeline of the run that saved the state") from None
     ran = {d["id"] for d in doc["results"]}
+    missing = [s.id for s in scn.steps if s.id in ran and s.id not in filmed]
+    if missing:
+        first = chapters.chapter_holding(scn, missing[0])
+        raise chapters.StateError(f"the timeline in {record_dir} lacks steps this state ran ({', '.join(missing)}): "
+                                  f"record chapter {first} first")
     later = {s.role for s in scn.steps if s.id not in ran}
     blocked = sorted(f"{n} ({r['unsaveable']})" for n, r in doc["roles"].items() if n in later and "unsaveable" in r)
     if blocked:
@@ -358,7 +385,7 @@ def start_ctc(scn, checkout, instance=ctc.CtcInstance):
 
 
 def _run(scn, out, work, headed=False, no_skips=False, trace="off", load=None, record_dir=None, obs="sim",
-         stopper=None, ctc_checkout=None, from_chapter=None):
+         stopper=None, ctc_checkout=None, from_chapter=None, to_chapter=None):
     import browser
     import engine
     import report
@@ -415,6 +442,7 @@ def _run(scn, out, work, headed=False, no_skips=False, trace="off", load=None, r
         if rec is not None:
             save = chapter_saver(scn, record_dir, st, ctx, skip=from_chapter)
             eng.on_chapter = functools.partial(save, eng)
+            eng.stop_before = chapter_opener(scn, to_chapter + 1) if to_chapter else None
         try:
             with stopper.deferred() if stopper else contextlib.nullcontext():
                 if restore is None:
@@ -423,6 +451,8 @@ def _run(scn, out, work, headed=False, no_skips=False, trace="off", load=None, r
                     data = eng.run(resume=resumed, prepare=functools.partial(restore_roles, eng, ctx, restore[1]))
             if stopper:
                 stopper.check()     # a stop after the engine's last look
+            if data.get("stopped_before"):
+                _say(f"event-sim: stopped after chapter {to_chapter}; record on with --from-chapter {to_chapter + 1}")
         except KeyboardInterrupt as exc:
             data, stopped = _interrupted(eng.data(list(eng.results.values())), exc, dog)
         except Exception:
@@ -495,7 +525,8 @@ def _run_argv(scn, out, args):
             + (["--load", args.load] if args.load else [])
             + (["--record", os.path.abspath(args.record)] if args.record else []) + ["--obs", args.obs]
             + (["--ctc-checkout", os.path.abspath(args.ctc_checkout)] if args.ctc_checkout else [])
-            + (["--from-chapter", str(args.from_chapter)] if args.from_chapter else []))
+            + (["--from-chapter", str(args.from_chapter)] if args.from_chapter else [])
+            + (["--to-chapter", str(args.to_chapter)] if args.to_chapter else []))
 
 
 def check_ctc_members(scn, checkout):
@@ -619,6 +650,18 @@ def main(argv=None):
         print("event-sim: --from-chapter records into the --record DIR that holds the chapter states",
               file=sys.stderr)
         return 2
+    if args.to_chapter and not args.record:
+        print("event-sim: --to-chapter ends a record run; it needs --record DIR", file=sys.stderr)
+        return 2
+    count = len(chapters.chapters(scn))
+    for flag, n in (("--from-chapter", args.from_chapter), ("--to-chapter", args.to_chapter)):
+        if n and n > count:
+            print(f"event-sim: {flag} {n}: {scn.name} has {count} chapters", file=sys.stderr)
+            return 2
+    if args.from_chapter and args.to_chapter and args.to_chapter < args.from_chapter:
+        print(f"event-sim: --to-chapter {args.to_chapter} ends before --from-chapter {args.from_chapter}",
+              file=sys.stderr)
+        return 2
     if args.from_chapter and scn.ctc:
         print("event-sim: a CTC run cannot resume a chapter: CTC keeps its state in its own instance",
               file=sys.stderr)
@@ -659,7 +702,7 @@ def _start(scn, out, args):
         return run(scn, out, keep_work=args.keep_work, headed=args.headed, no_skips=args.no_skips,
                    trace=args.trace, load=args.load,
                    record_dir=os.path.abspath(args.record) if args.record else None, obs=args.obs,
-                   ctc_checkout=args.ctc_checkout, from_chapter=args.from_chapter)
+                   ctc_checkout=args.ctc_checkout, from_chapter=args.from_chapter, to_chapter=args.to_chapter)
     except RuntimeError as exc:          # the out dir names an earlier run's work dir
         print(f"event-sim: not started: {exc}", file=sys.stderr)
         return 2
