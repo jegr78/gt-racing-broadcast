@@ -105,7 +105,10 @@ ahead of it was. What happened while the relay was down, such as a pit stop or a
 change, the race reads only from the cars' data after the restart; Race Control
 corrects anything it missed by hand. A running estimate and the lap a car was on when
 the relay stopped are not kept. A race reset, a new event and another layout leave
-nothing to take back. A finished race is not kept yet.
+nothing to take back. A finished race comes back finished, with its classification and
+its gaps, and the finish does not count again: the league result is not sent a second
+time and the live timing table is not put on air again. A correction or a retirement
+after the restart clears the kept gaps, since they no longer match the result.
 A relay whose schedule is empty takes the stint from the event's record too. The feeds
 start stopped, as on every relay start with manual arm. `--stint N` sets the stint by
 hand and means a race stint, so it ends qualifying unless `--qualifying` is given as well. On a relay that runs without an unstopped event (none, or one

@@ -221,18 +221,21 @@ CAR_NOT_KEPT = ("pending",    # the running lap's timing starts over
 RACE_STATE = {
     "_lobby": "i", "_lobby_at": "t", "_final_lap_at": "t", "_finishing_at": "t", "_flag_at": "t",
     "_winner_entry": "s", "_flag_entry": "s", "_flag_road": "b", "_flag_laps": "laps_inf",
-    "_pauses": "pauses", "_shared_line": "n", "_red_flags": "i", "crash": "i"}
+    "_pauses": "pauses", "_shared_line": "n", "_red_flags": "i", "crash": "i", "_finished": "b",
+    "_final_gaps": "gaps"}
+RESULT_GAPS = ("lapped", "gap_s", "interval_s", "gap_time_s", "interval_time_s", "class_lapped",
+               "class_gap_s", "class_interval_s", "class_gap_time_s", "class_interval_time_s")
 RACE_NOT_KEPT = (
     "_line", "length", "_area", "formation", "multi_lobby", "finish_mode", "lap_count", "_cars",
-    "_entries", "_stints", "_restored", "_lobbies_changed", "_finished", "_pruned_at", "_red",
+    "_entries", "_stints", "_restored", "_lobbies_changed", "_pruned_at", "_red",
     "_stopped", "_restart_mode", "_preset", "_parked", "_lap_times", "fastest", "fastest_by_class",
     "_classes", "_class_laps", "_est", "_roster", "_retired", "_names", "_planned", "_ended_est",
     "_dropped_est", "_grid", "_silent_at", "_held_laps", "_crash_seen", "_ended", "_new_early",
-    "_early_preset", "_passed_preset", "_used_rejoins")
+    "_early_preset", "_passed_preset", "_used_rejoins", "_gaps_kept")
 STATE_VERSION = 1
 KEPT_LAPS = 5               # a team's fastest counted laps a restart keeps, enough for a few voids
 _EMPTY = {"b": False, "strs": [], "laps": [], "set": [], "ends": {}, "tlast": [], "nlast": [],
-          "odos": [], "pauses": []}
+          "odos": [], "pauses": [], "gaps": {}}
 
 
 def _num(v):
@@ -264,6 +267,8 @@ def _state_value(kind, v, off):
         return None if v == math.inf else v
     if kind == "pauses":
         return [[t(a), t(b)] for a, b in v]
+    if kind == "gaps":
+        return {n: dict(g) for n, g in v.items()}
     if kind == "laps":
         return sorted((dict(c) for c in v), key=lambda c: c.get("ms", 0))[:KEPT_LAPS]
     return list(v) if kind in ("strs", "pair") and v is not None else v
@@ -312,6 +317,9 @@ def _restored_value(kind, v, off):
         "laps_inf": lambda: v is None or _num(v),
         "ends": lambda: isinstance(v, dict) and all(k.isdigit() and _num(d) for k, d in v.items()),
         "early": lambda: v is None or isinstance(v, dict),
+        "gaps": lambda: isinstance(v, dict) and all(
+            isinstance(g, dict) and all(k in RESULT_GAPS and (x is None or _num(x)) for k, x in g.items())
+            for g in v.values()),
     }
     if kind == "t":
         return t(v)
@@ -344,6 +352,8 @@ def _restored_value(kind, v, off):
         return None if v is None else tuple(v)
     if kind == "early":
         return None if v is None else dict(v, exit=_restored_value("t0", v.get("exit"), off))
+    if kind == "gaps":
+        return {n: dict(g) for n, g in v.items()}
     return list(v) if kind in ("strs", "laps") else v
 
 
@@ -606,6 +616,8 @@ class Race:
         self._flag_road = False     # the finish follows the road (`_road_field` when the flag fell)
         self._flag_laps = math.inf
         self._finished = False
+        self._final_gaps = {}       # entry -> its gaps in the finished race's last standings
+        self._gaps_kept = False     # a restored finished race shows its kept gaps
         self._pruned_at = None
         self._red = None            # {"at", "mode"} while the red flag mode runs
         self._stopped = None        # red flag: when the stoppage began, until the first restart
@@ -685,6 +697,7 @@ class Race:
         """Mark a car retired (DNF), or undo it: the car then counts on from its last
         distance, under a red flag from the restart like every other car. Returns the entries whose estimate followed the retired car and ended."""
         self._advance(now)
+        self._gaps_kept = False                    # the kept result's gaps no longer hold
         ent = self._entries.get(entry)
         ended = []
         grid = self._grid
@@ -1289,10 +1302,7 @@ class Race:
 
     def state(self, wall_offset):
         """The counting state of every team and car for a relay restart, each race time
-        plus `wall_offset`; the crash state keeps the red flag and its grid. None once the
-        race finished."""
-        if self._finished:
-            return None
+        plus `wall_offset`; the crash state keeps the red flag and its grid."""
         return {"v": STATE_VERSION, "race": _kept(RACE_STATE, self, wall_offset),
                 "entries": {n: _kept(ENTRY_STATE, e, wall_offset) for n, e in self._entries.items()},
                 "cars": {c: _kept(CAR_STATE, car, wall_offset) for c, car in self._cars.items()}}
@@ -1325,6 +1335,7 @@ class Race:
             return False
         for k in RACE_STATE:
             setattr(self, k, getattr(race, k))
+        self._gaps_kept = self._finished and bool(self._final_gaps)
         for n, ent in entries.items():
             ent.adjust, ent.pit_adjust, ent.rejoin = self._preset.pop(n, [0.0, 0, False])
             self._early_preset.pop(n, None)
@@ -1522,6 +1533,7 @@ class Race:
     def correct(self, entry, metres=0.0, pit_stops=0):
         """Add metres and pit stops; an entry without data yet gets them on arrival. Under
         the red flag the grid delays follow the metres."""
+        self._gaps_kept = False                    # the kept result's gaps no longer hold
         ent = self._entries.get(entry) or self._parked.get(entry)
         if ent is None:
             preset = self._preset.setdefault(entry, [0.0, 0, False])
@@ -3225,7 +3237,15 @@ class Race:
     def standings(self, now):
         if self._ended is not None:
             return self._ended_view()
-        return self._standings(now)
+        st = self._standings(now)
+        if not self._finished:
+            return st
+        if self._gaps_kept:
+            for row in st["entries"]:
+                row.update(self._final_gaps.get(row["entry"], {}))
+        else:
+            self._final_gaps = {r["entry"]: {k: r[k] for k in RESULT_GAPS} for r in st["entries"]}
+        return st
 
     def _standings(self, now):
         self._advance(now)
