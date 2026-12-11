@@ -1056,6 +1056,7 @@ class Service:
         if not race.restore_state(doc, self._wall() - self._clock()):
             LOG.warning("race state not restored: malformed")
             return
+        self._tyres.taken({n: len(e.tyre_log) for n, e in race._entries.items()})
         LOG.info("race state restored: %d teams", len(doc.get("entries") or {}))
 
     def _keep_state(self, race, rec, offset):

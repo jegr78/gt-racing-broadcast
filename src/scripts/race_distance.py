@@ -221,14 +221,14 @@ CAR_NOT_KEPT = ("pending",    # the running lap's timing starts over
 RACE_STATE = {
     "_lobby": "i", "_lobby_at": "t", "_final_lap_at": "t", "_finishing_at": "t", "_flag_at": "t",
     "_winner_entry": "s", "_flag_entry": "s", "_flag_road": "b", "_flag_laps": "laps_inf",
-    "_pauses": "pauses", "_used_rejoins": "strs", "_shared_line": "n", "_red_flags": "i", "crash": "i"}
+    "_pauses": "pauses", "_shared_line": "n", "_red_flags": "i", "crash": "i"}
 RACE_NOT_KEPT = (
     "_line", "length", "_area", "formation", "multi_lobby", "finish_mode", "lap_count", "_cars",
     "_entries", "_stints", "_restored", "_lobbies_changed", "_finished", "_pruned_at", "_red",
     "_stopped", "_restart_mode", "_preset", "_parked", "_lap_times", "fastest", "fastest_by_class",
     "_classes", "_class_laps", "_est", "_roster", "_retired", "_names", "_planned", "_ended_est",
     "_dropped_est", "_grid", "_silent_at", "_held_laps", "_crash_seen", "_ended", "_new_early",
-    "_early_preset", "_passed_preset")
+    "_early_preset", "_passed_preset", "_used_rejoins")
 STATE_VERSION = 1
 KEPT_LAPS = 5               # a team's fastest counted laps a restart keeps, enough for a few voids
 _EMPTY = {"b": False, "strs": [], "laps": [], "set": [], "ends": {}, "tlast": [], "nlast": [],
