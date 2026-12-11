@@ -253,6 +253,14 @@ def t_the_kept_history_holds_its_window_at_one_point_a_second_and_skips_a_team_l
     race = rd.Race(TRACE, multi_lobby=True)
     assert race.restore_state(json.loads(json.dumps(doc)), WALL0), "a team the state left out is skipped"
     assert len(race._entries["A"].cts) > KEEP / 2, "the window comes back as the coarse history"
+    newest = doc["entries"]["A"]["cts"][0]
+    ts, ds = hist["teams"]["A"]
+    old = [i for i, t in enumerate(ts) if hist["base"] + t < newest - 50]
+    short = dict(hist, teams={"A": [[ts[i] for i in old], [ds[i] for i in old]]})
+    race = rd.Race(TRACE, multi_lobby=True)
+    assert race.restore_state(json.loads(json.dumps(dict(doc, history=short))), WALL0)
+    assert race._entries["A"].cts[-1] == newest - WALL0 and len(race._entries["A"].cts) == len(old) + 1, \
+        "a history older than the state's newest coarse point ends with that point"
     for bad in ({"base": "x", "teams": {}}, {"base": 0.0, "teams": {"A": [[1.0, 2.0], [5.0]]}},
                 {"base": 0.0, "teams": {"A": [[2.0, 1.0], [5.0, 6.0]]}}, {"base": 0.0, "teams": {"A": "x"}}):
         race = rd.Race(TRACE, multi_lobby=True)
