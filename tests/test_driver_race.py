@@ -2010,6 +2010,7 @@ def t_a_hand_dc_validates_and_survives_a_relay_restart():
     assert _refusal(lambda: svc.hand_dc("rc", "A", 0)) == "a finished car takes no DC"
     assert all(e.get("hand") is None for e in svc.recording_status()["events"]), "a refusal records nothing"
     svc.hand_dc("rc", "B", 0)
+    own = svc._current()._entries["B"].distance
     _flush(svc)
     again = dr.Service(os.path.join(d, "driver-race.json"), pick=lambda: {"id": "good"},
                        trace_for=lambda i: TRACE, multi_lobby=lambda: False, clock=lambda: wall[0],
@@ -2018,7 +2019,8 @@ def t_a_hand_dc_validates_and_survives_a_relay_restart():
     again.open_recording()
     _two_cars(again, wall, wall[0] + 2, quiet_b=True)
     b = _row_of(again.standings()["entries"], "B")
-    assert b["status"] == "dc" and b["distance_m"] is None, f"a relay restart keeps the hand DC, not the stopped estimate: {b}"
+    assert b["status"] == "dc" and b["distance_m"] == round(own, 1) and b["estimate"] is None, \
+        f"a relay restart keeps the hand DC and the car's own last distance, not an estimate: {b}"
     n = len(again.recording_status()["events"])
     assert _refusal(lambda: again.hand_dc("rc:Cy", "B", 0)) == "that car's DC is already confirmed", "no estimate to stop"
     again.retire("rc", "C", False)

@@ -371,6 +371,8 @@ class Recorder:
         self._red_restored = self._red_id is not None
         self._wall = wall
         self.generation = 0   # bumped by new_race; standings carry the one they were read under
+        self._state_text = None
+        self._state_queued = False
 
     def _meta(self, key, value):
         self._writer.put(lambda s: s.set_meta(key, value))
@@ -400,6 +402,23 @@ class Recorder:
                 self._end()
                 self._meta("stopped_by", who)
             return self._status_head()
+
+    def keep_state(self, text):
+        """Keep the race's counting state for a relay restart; one value, replaced. At
+        most one write waits in the queue and it takes the newest text when it runs, so a
+        busy writer skips states, never the last one."""
+        def write(store):
+            with self._lock:
+                latest, self._state_queued = self._state_text, False
+            store.set_meta("race_state", latest)
+        with self._lock:
+            self._state_text = text
+            if not self._state_queued:
+                self._state_queued = self._writer.put(write)
+
+    def kept_state(self):
+        """The counting state kept last, "" or None for none."""
+        return self._store.meta("race_state")
 
     def new_race(self, now):
         """A race reset: each silence still open ends with the old race and its event,

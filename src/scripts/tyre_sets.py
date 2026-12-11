@@ -50,6 +50,13 @@ class Ledger:
     def entries(self):
         return sorted(self._items)
 
+    def taken(self, lengths):
+        """{entry: tyre log length} a restored race's logs already had: those events are
+        in the saved sets, the ones after them count."""
+        for entry, n in lengths.items():
+            if isinstance(entry, str) and type(n) is int and n >= 0:
+                self._seen[entry], self._from_log[entry] = n, {}
+
     def observe(self, rows, counting, compounds, restart_new, dc=()):
         """Take the race rows' new tyre events. `counting` is whether the race counts,
         `compounds` {entry: code} the desk's compounds, `restart_new` whether a restart
