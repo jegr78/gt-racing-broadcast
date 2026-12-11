@@ -207,7 +207,8 @@ ENTRY_STATE = {
     "crossed": "tt", "resumed": "t1", "road": "n", "base_adjust": "n", "cross_v": "n",
     "early": "early", "passed": "set", "passed_in": "i?"}
 ENTRY_NOT_KEPT = ("adjust", "pit_adjust", "rejoin",   # the actions file keeps them
-                  "parked")                          # a parked team is not kept
+                  "parked",                          # a parked team is not kept
+                  "hist_rev")                        # the history goes by `history_state`
 CAR_STATE = {
     "conn": "s", "name": "s", "t": "t", "lap": "i?", "s": "n", "lateral": "n", "speed": "n",
     "position": "i?", "still_since": "t", "in_box": "b", "left_box": "b", "box_exit": "t0",
@@ -551,6 +552,7 @@ class _Entry:
         self.distance = None
         self.ts, self.ds = [], []
         self.cts, self.cds = array("d"), array("d")
+        self.hist_rev = 0          # bumped when its history is cut or moved, not only appended to
         self.change_anchor = None  # its distance where its active car stands in the box
         self.change_stop = None    # when that stand began
         self.stall = None          # (stop, box exit) of its latest change
@@ -587,6 +589,7 @@ class _Entry:
     def restart(self):
         self.distance, self.ts, self.ds = None, [], []
         self.cts, self.cds = array("d"), array("d")
+        self.hist_rev += 1
         self.pit_stops, self.finished_at, self.since, self.pit_at = 0, None, None, None
         self.tyre_log = []
         self.resumed = self.road = None
@@ -1243,6 +1246,7 @@ class Race:
         cut = bisect.bisect_right if keep_t else bisect.bisect_left
         i, j = cut(ent.ts, t), cut(ent.cts, t)
         del ent.ts[i:], ent.ds[i:], ent.cts[j:], ent.cds[j:]
+        ent.hist_rev += 1
 
     def restart_places(self):
         """The grid's cars in the restart order, retired cars left out: each with its
@@ -1323,7 +1327,8 @@ class Race:
                 continue
             base = last[0] if base is None else min(base, last[0])
             pts, start = [], last[0] - KEEP_HISTORY_S
-            for t, d in zip(list(e.cts) + list(e.ts), list(e.cds) + list(e.ds), strict=True):
+            i, j = bisect.bisect_left(e.cts, start), bisect.bisect_left(e.ts, start)
+            for t, d in zip(list(e.cts[i:]) + e.ts[j:], list(e.cds[i:]) + e.ds[j:], strict=True):
                 if t >= start and (not pts or t - pts[-1][0] >= COARSE_STEP_S):
                     pts.append((t, d))
             teams[n] = pts
@@ -1332,6 +1337,10 @@ class Race:
         return {"base": base + wall_offset,
                 "teams": {n: [[round(t - base, 2) for t, _d in pts], [round(d, 2) for _t, d in pts]]
                           for n, pts in teams.items() if pts}}
+
+    def history_rev(self):
+        """Changes when a team's history was cut or moved, or a team came or went."""
+        return tuple((n, e.hist_rev) for n, e in self._entries.items())
 
     @staticmethod
     def _kept_history(doc, wall_offset, entries):
@@ -1379,9 +1388,11 @@ class Race:
                 car.odo_cut = True
             for n, (ts, ds) in self._kept_history(doc.get("history"), wall_offset, entries).items():
                 ent = entries[n]
-                keep = [i for i, t in enumerate(ts) if not ent.ts or t < ent.ts[0]]
-                if keep:
-                    ent.cts, ent.cds = array("d", (ts[i] for i in keep)), array("d", (ds[i] for i in keep))
+                end = ent.ts[0] if ent.ts else ent.cts[-1] if ent.cts else math.inf
+                pts = {t: d for t, d in zip(ts, ds, strict=True) if t < end}
+                pts.update(zip(ent.cts, ent.cds, strict=True))   # the state's own newest coarse point
+                ent.cts = array("d", sorted(pts))
+                ent.cds = array("d", (pts[t] for t in ent.cts))
         except (ValueError, TypeError, AttributeError):
             return False
         teams = {**self._entries, **entries}
@@ -2297,6 +2308,7 @@ class Race:
         ent.distance += shift
         ent.ds = [d + shift for d in ent.ds]
         ent.cds = array("d", (d + shift for d in ent.cds))
+        ent.hist_rev += 1
         for name in ("pit_at", "halted", "change_anchor", "frozen"):
             if getattr(ent, name) is not None:
                 setattr(ent, name, getattr(ent, name) + shift)

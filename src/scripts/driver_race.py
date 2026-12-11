@@ -848,7 +848,7 @@ class Service:
         self._line_tried = None
         self._state_pending = True  # the recording may keep the counting state of a race the relay left
         self._state_kept = None     # (race time, text) of the counting state kept last
-        self._history_kept = None   # (race time, race) of the distance history kept last
+        self._history_kept = None   # (race time, race, history_rev) of the distance history kept last
         self._state_id = None       # the race's id in the actions file, which a reset drops
         self._stints = None         # endurance: the Schedule's stint rows, one lobby each
         self._final_laps = None     # endurance: the final lobby's lap count
@@ -1094,8 +1094,10 @@ class Service:
         self._state_kept = (now, text)
         self._guarded(lambda: rec.keep_state(text))
         kept = self._history_kept
-        if doc is not None and (kept is None or kept[1] is not race or now - kept[0] >= KEEP_HISTORY_EVERY_S):
-            self._history_kept = (now, race)
+        rev = race.history_rev() if doc is not None else None
+        if doc is not None and (kept is None or kept[1] is not race or kept[2] != rev
+                                or now - kept[0] >= KEEP_HISTORY_EVERY_S):
+            self._history_kept = (now, race, rev)
             hist = race.history_state(offset)
             if hist is not None:
                 hist = json.dumps({"id": doc["id"], "track": doc["track"], "history": hist}, separators=(",", ":"))

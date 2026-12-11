@@ -294,6 +294,27 @@ def t_the_history_goes_under_its_own_key_every_ten_seconds_and_a_broken_one_leav
     assert all(len(e.cts) > 5 for e in r.svc._current()._entries.values()), "the race's own history is"
 
 
+def t_a_cut_or_moved_history_is_kept_again_at_once():
+    r = _Race()
+    r.drive(30)
+    rec, keys = r.svc._recorder(), []
+    keep = rec.keep_state
+    rec.keep_state = lambda text, key="race_state": (keys.append(key), keep(text, key=key))[1]
+    r.drive(3)
+    assert "race_history" not in keys, f"no new history within {dr.KEEP_HISTORY_EVERY_S} s: {keys}"
+    race = r.svc._current()
+    cut = race._entries["A"].ts[-10]
+    race._cut_history(race._entries["A"], cut)
+    r.drive(2)
+    assert "race_history" in keys, f"a cut history is kept again at the next state: {keys}"
+    assert rec._writer.flush(60)
+    hist = json.loads(rec.kept_state("race_history"))["history"]
+    times = [hist["base"] + t for t in hist["teams"]["A"][0]]
+    dropped = [t - WALL0 for t in times if cut + 0.5 < t - WALL0 < cut + 5]
+    assert not dropped and any(t - WALL0 <= cut for t in times), \
+        f"the kept history has no point the cut dropped: {dropped}"
+
+
 def _finished_race():
     race = _Race()
     race.change()
