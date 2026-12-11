@@ -3250,12 +3250,8 @@ def write_run_file(port, secret, path=None):
     try:
         if os.path.dirname(target):
             os.makedirs(os.path.dirname(target), mode=0o700, exist_ok=True)
-        part = target + ".part"
-        fd = os.open(part, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-        try:
-            os.chmod(part, 0o600)
-        except OSError:
-            pass  # a file system without modes keeps what it has
+        part = "%s.%s.part" % (target, secrets.token_hex(8))
+        fd = os.open(part, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0), 0o600)
         with os.fdopen(fd, "w", encoding="utf-8") as fh:
             json.dump({"port": port, "secret": secret}, fh)
         os.replace(part, target)
@@ -3266,9 +3262,14 @@ def write_run_file(port, secret, path=None):
 
 
 def read_run_secret(port, path=None):
-    """The run secret of this user's sender on `port`, or None."""
+    """The run secret of this user's sender on `port`, or None; on POSIX only from a file this
+    user owns that no one else may read or write."""
     try:
         with open(run_file(port, path), encoding="utf-8") as fh:
+            if hasattr(os, "getuid"):
+                st = os.fstat(fh.fileno())
+                if st.st_uid != os.getuid() or st.st_mode & 0o077:
+                    return None
             doc = json.load(fh)
     except (OSError, ValueError):
         return None
@@ -4688,7 +4689,8 @@ def running_sender(port):
         return None
     if st != 200 or st2 != 200 or not isinstance(view, dict) or not isinstance(status, dict) \
             or not isinstance(view.get("token"), str) or status.get("mode") not in ("practice", "event") \
-            or not hmac.compare_digest(str(view.get("proof") or ""), run_proof(secret, nonce)):
+            or not hmac.compare_digest(str(view.get("proof") or "").encode("utf-8", "replace"),
+                                       run_proof(secret, nonce).encode("ascii")):
         return None                      # no sender of this user: nothing of this start goes there
     return dict(view, mode=status["mode"])
 

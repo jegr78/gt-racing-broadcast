@@ -216,6 +216,38 @@ def t_a_port_squatter_that_answers_like_a_sender_gets_no_code():
     assert code in (0, 2), code
 
 
+def t_a_run_file_others_may_read_or_a_non_ascii_proof_proves_nothing():
+    ts._settings_file()
+    port = ts._free_tcp()
+    assert snd.write_run_file(port, "s3cret") and snd.read_run_secret(port) == "s3cret"
+    if hasattr(os, "getuid"):
+        assert os.stat(snd.run_file(port)).st_mode & 0o777 == 0o600, "the run file is owner-only"
+        os.chmod(snd.run_file(port), 0o644)
+        assert snd.read_run_secret(port) is None, "a run file others may read is not trusted"
+        os.chmod(snd.run_file(port), 0o600)
+    import http.server
+
+    class H(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            data = '{"token": "t", "event": null, "mode": "practice", "proof": "\u00e9"}'.encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+
+        def log_message(self, *a):
+            pass
+    srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), H)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    try:
+        snd.write_run_file(srv.server_address[1], "s3cret")
+        assert snd.running_sender(srv.server_address[1]) is None, "a non-ASCII proof is no proof, and no crash"
+    finally:
+        srv.shutdown()
+        srv.server_close()
+
+
 def t_replace_waits_for_the_ports_of_the_stopped_sender():
     blocker = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     blocker.bind(("127.0.0.1", 0))
