@@ -92,6 +92,9 @@ in the normal CI, real league data or real race footage.
   timeline, with a lead-in of 2.5 s and a hold of 3 s after it, so the result is readable
   on every view it changes. From `acted` to `end` the step only waits for its checks, and that
   part is waiting time like any other.
+- OBS shows a change on program up to about 2.5 s after the action, so a step with the
+  program in its focus holds at least 5 s where the source has the time. The scenario leaves
+  that time after each step whose effect the program shows late.
 - Where the next step follows at once, the source has no time for the lead-in or the hold.
   The picture then stands still for the missing part, so every caption is on screen for at
   least 6 s and its layout has settled before the click.

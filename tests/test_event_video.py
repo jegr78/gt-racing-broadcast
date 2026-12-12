@@ -207,6 +207,28 @@ def _first_frame_after(p, s):
     return next(i for i in range(p.frames) if p.frame(i)["t"] > s + EPS)
 
 
+def t_a_step_with_the_program_in_focus_holds_on_while_obs_shows_its_effect():
+    tl = timeline()
+    desk = next(s for s in tl["steps"] if s["id"] == "desk")
+    desk["start"], desk["acted"], desk["end"] = 70.0, 71.0, 80.0
+    p = fp.Plan(tl)
+    _a, b, _who, _text = _cue(p, "approve")
+    seen = p.src_time(b - 1 / p.fps)
+    assert seen >= 62.0 + fp.HOLD_S + fp.PROGRAM_LAG_S - 1 / p.fps - EPS, f"OBS shows a change late, the hold must reach it: {seen}"
+    _a, b, _who, _text = _cue(p, "desk")
+    assert p.src_time(b - 1 / p.fps) <= 71.0 + fp.HOLD_S + EPS, "a step without the program keeps the plain hold"
+    tight = plan()
+    saved = fp.PROGRAM_LAG_S
+    try:
+        fp.PROGRAM_LAG_S = 0.0
+        plain = plan()
+    finally:
+        fp.PROGRAM_LAG_S = saved
+    a, b, _who, _text = _cue(tight, "approve")
+    c, d, _who, _text = _cue(plain, "approve")
+    assert abs((b - a) - (d - c)) < EPS, "where the next step follows at once, the hold stands no longer still"
+
+
 def t_steps_that_follow_at_once_still_get_a_lead_in_and_a_minimum_time_on_screen():
     p = fp.Plan(swaps_timeline())
     assert fp.LEAD_IN_S >= 2.0 and fp.MIN_CAPTION_S >= fp.LEAD_IN_S + fp.HOLD_S, "the opening gives time to follow"
@@ -464,6 +486,21 @@ def t_a_view_shows_its_latest_recording_from_its_start_on():
     assert abs(t2 - (_at(p, 61.0)["t"] - 50.0)) < ROUNDED
     prog = _at(p, 2.0)["sources"]["program"]
     assert abs(prog[1] - (_at(p, 2.0)["t"] + 2.0)) < ROUNDED, "a recording started before the engine is ahead"
+
+
+def t_a_new_program_recording_shows_the_old_one_s_last_frame_until_it_has_a_picture():
+    tl = timeline()
+    tl["recordings"][0]["end"] = 70.5
+    tl["recordings"].append(_rec("program", 70.0, {"width": 1920, "height": 1080}, "program",
+                                 "program/2026-11-25 10-01-12.mkv"))
+    p = fp.Plan(tl)
+    first, second = 0, len(tl["recordings"]) - 1
+    rec, t = _at(p, 70.0 + fp.PROGRAM_OPEN_S / 2)["sources"]["program"]
+    assert rec == first, "OBS opens its sources black in a new recording, so the old one stands until then"
+    assert abs(t - (70.5 - 1 / p.fps - -2.0)) < ROUNDED, f"it stands on the old one's last frame: {t}"
+    rec, t = _at(p, 70.0 + fp.PROGRAM_OPEN_S + 0.1)["sources"]["program"]
+    assert rec == second and t >= fp.PROGRAM_OPEN_S, "then the new recording plays from its picture on"
+    assert _at(p, 2.0)["sources"]["program"][0] == first, "the first recording has no earlier one to stand in"
 
 
 def t_a_recording_s_time_stops_at_its_known_duration():
