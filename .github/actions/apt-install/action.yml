@@ -1,9 +1,10 @@
 name: Install apt packages
 description: >-
   Installs Ubuntu packages from an official Ubuntu archive instead of the runner's
-  regional cloud mirror. It downloads under a time limit, retries once against a second
-  official mirror and then installs from the apt cache. The chosen mirror stays set for
-  later steps. Callers set a step timeout-minutes of at least 10.
+  regional cloud mirror. It reads only the image's Ubuntu sources, downloads under a time
+  limit, retries once against a second official mirror and then installs from the apt
+  cache. The chosen mirror stays set for later steps. Callers set a step timeout-minutes
+  of at least 10.
 inputs:
   packages:
     description: Space-separated package names
@@ -23,6 +24,20 @@ runs:
         # the cloud region's mirror, which can be throttled.
         mirrors=/etc/apt/apt-mirrors.txt
         opts=(-o Acquire::Retries=3 -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20)
+        # A third-party source of the image (packages.microsoft.com) answering 403 fails the
+        # whole update, and none of our packages comes from it.
+        parts=$(mktemp -d)
+        for f in /etc/apt/sources.list.d/*; do
+          if grep -qs "mirror+file:$mirrors" "$f"; then cp "$f" "$parts/"; fi
+        done
+        if [ -z "$(ls -A "$parts")" ] && ! grep -qs "mirror+file:$mirrors" /etc/apt/sources.list; then
+          echo "::error::no apt source reads $mirrors"
+          exit 1
+        fi
+        opts+=(-o "Dir::Etc::sourceparts=$parts")
+        if ! grep -qs "mirror+file:$mirrors" /etc/apt/sources.list; then
+          opts+=(-o Dir::Etc::sourcelist=/dev/null)
+        fi
         use_mirror() {
           if grep -rqs "mirror+file:$mirrors" /etc/apt/sources.list /etc/apt/sources.list.d/; then
             printf '%s\tpriority:1\n' "$1" | sudo tee "$mirrors" > /dev/null
@@ -48,4 +63,4 @@ runs:
           echo "::error::could not download ${PACKAGES} from an official Ubuntu mirror within ${UPDATE_SECONDS}+${DOWNLOAD_SECONDS} s per attempt"
           exit 1
         fi
-        sudo apt-get install -y --no-download "${packages[@]}"
+        sudo apt-get "${opts[@]}" install -y --no-download "${packages[@]}"
