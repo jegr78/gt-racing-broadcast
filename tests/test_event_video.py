@@ -207,6 +207,28 @@ def _first_frame_after(p, s):
     return next(i for i in range(p.frames) if p.frame(i)["t"] > s + EPS)
 
 
+def t_a_step_with_the_program_in_focus_holds_on_while_obs_shows_its_effect():
+    tl = timeline()
+    desk = next(s for s in tl["steps"] if s["id"] == "desk")
+    desk["start"], desk["acted"], desk["end"] = 70.0, 71.0, 80.0
+    p = fp.Plan(tl)
+    _a, b, _who, _text = _cue(p, "approve")
+    seen = p.src_time(b - 1 / p.fps)
+    assert seen >= 62.0 + fp.HOLD_S + fp.PROGRAM_LAG_S - 1 / p.fps - EPS, f"OBS shows a change late, the hold must reach it: {seen}"
+    _a, b, _who, _text = _cue(p, "desk")
+    assert p.src_time(b - 1 / p.fps) <= 71.0 + fp.HOLD_S + EPS, "a step without the program keeps the plain hold"
+    tight = plan()
+    saved = fp.PROGRAM_LAG_S
+    try:
+        fp.PROGRAM_LAG_S = 0.0
+        plain = plan()
+    finally:
+        fp.PROGRAM_LAG_S = saved
+    a, b, _who, _text = _cue(tight, "approve")
+    c, d, _who, _text = _cue(plain, "approve")
+    assert abs((b - a) - (d - c)) < EPS, "where the next step follows at once, the hold stands no longer still"
+
+
 def t_steps_that_follow_at_once_still_get_a_lead_in_and_a_minimum_time_on_screen():
     p = fp.Plan(swaps_timeline())
     assert fp.LEAD_IN_S >= 2.0 and fp.MIN_CAPTION_S >= fp.LEAD_IN_S + fp.HOLD_S, "the opening gives time to follow"

@@ -316,7 +316,7 @@ focus = ["director", "program"]
 
 [[step]]
 id = "quali_silent"
-at = "after:quali_clock"
+at = "after:quali_clock+5s"
 role = "drivers:quali"
 do = "mute"
 args = { entry = "Northwind Racing #18" }
@@ -582,7 +582,7 @@ focus = ["director", "program"]
 
 [[step]]
 id = "sp_next"
-at = "after:sp_timer"
+at = "after:sp_timer+5s"
 role = "director"
 do = "next"
 expect = ["race.segment == 'Super Pole'",
@@ -593,7 +593,7 @@ focus = ["director", "program"]
 
 [[step]]
 id = "sp_drive"
-at = "after:sp_next"
+at = "after:sp_next+5s"
 role = "drivers:sp"
 do = "start"
 expect = ["page('drivers:sp').driving == 7",
@@ -989,7 +989,7 @@ focus = ["director", "program"]
 # its pole sitter on pole, then Q1's other 7. The lobby host sets it in GT7.
 [[step]]
 id = "grid_quali"
-at = "after:timer_set"
+at = "after:timer_set+5s"
 role = "api"
 do = "get"
 args = { path = "/drivers/race" }
@@ -2590,13 +2590,21 @@ caption = "Each car stops sending as it crosses the finish line and leaves the t
 focus = ["race_control", "program"]
 
 [[step]]
-id = "rc_flag"
+id = "flag_text"
 at = "after:chequer"
 role = "api"
 do = "get"
 args = { path = "/drivers/race" }
 expect = ["relay.get('/setup/data').fields.racecontrol == 'Chequered Flag'"]
 timeout = "20s"
+
+[[step]]
+id = "rc_flag"
+at = "after:flag_text"
+role = "api"
+do = "get"
+args = { path = "/drivers/race" }
+expect = ["relay.get('/setup/data').fields.racecontrol == 'Chequered Flag'"]
 caption = "With the leader's flag, Final Lap turns into Chequered Flag by itself"
 focus = ["program", "race_control"]
 
@@ -2629,7 +2637,7 @@ shot = { name = "chequered-2", role = "viewer" }
 
 [[step]]
 id = "countdown_end"
-at = "after:chequer"
+at = "after:rc_flag+5s"
 role = "drivers"
 do = "stop"
 expect = ["relay.get('/drivers/race').state == 'finishing'"]

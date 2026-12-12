@@ -35,6 +35,7 @@ OUTRO_S = 6.0
 CARD_FADE_S = 0.6
 SHOT_LEAD_S = 0.3        # a page's recording lags the engine clock a little,
 PAGE_PAINT_S = 0.2       # a page recording's first frames are blank until the page paints
+PROGRAM_LAG_S = 2.0      # OBS shows a change on program up to this late, so a step showing the program holds on
 PROGRAM_OPEN_S = 2.0     # OBS shows its feeds black up to about 1.3 s into a recording it starts mid-run
 SHOT_SETTLE_S = 2.5      # and shows a tall element shot's grey frames up to this long after it
 SCENARIOS = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "event-sim", "scenarios")
@@ -186,19 +187,25 @@ def pace(steps, t0, t1, lead_in=LEAD_IN_S, hold=HOLD_S, speed=WAIT_SPEED, min_wa
     marked `card`) and the outro are stills of their own."""
     captioned = [s for s in steps if s.get("caption")]
     params = beats(steps, lead_in, hold)
+
+    def reach(s):
+        """How long the step's hold plays in real time where the source has the time."""
+        h = params[s["id"]][2]
+        return max(h, HOLD_S + PROGRAM_LAG_S) if h and PROGRAM in (s.get("focus") or ()) else h
+
     shown, prev = [], None
     for s in captioned:
         lead = params[s["id"]][0]
         a = max(t0, s["start"] - lead)
         if prev is not None:
-            a = max(a, min(prev["acted"] + params[prev["id"]][2], s["start"]), shown[-1])
+            a = max(a, min(prev["acted"] + reach(prev), s["start"]), shown[-1])
         shown.append(a)
         prev = s
     real, ends = [], []
     for n, s in enumerate(captioned):
         _lead, cap, h, _least, _tail = params[s["id"]]
         nxt = shown[n + 1] if n + 1 < len(captioned) else t1
-        e = max(s["acted"], min(s["acted"] + h, nxt, t1))
+        e = max(s["acted"], min(s["acted"] + reach(s), nxt, t1))
         ends.append(e)
         real.append((shown[n], min(s["acted"], s["start"] + cap)))
         real.append((s["acted"], e))
