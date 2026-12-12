@@ -311,24 +311,33 @@ def focus_layout(step, prev, views):
 
 
 def shot_holds(shots, steps):
-    """{view: [(a, b)]}: the source spans in which a view shows its frame at `a`, from before
-    its screenshots until the page settled. Spans that touch merge, and a span ends where a
-    captioned step of that view acts, so its action plays live."""
-    acts = {}
+    """{view: [(a, b, frame)]}: the source spans in which a view shows its frame at `frame`,
+    from before its screenshots until the page settled. Spans that touch merge, and a span
+    ends where a captioned step of that view acts, so its action plays live. A shot taken as an
+    action on that view ends shows no frame from before it, which lacks the action's result,
+    and the page is disturbed by then: such a span holds its settled frame at `b`."""
+    acts, acted = {}, {}
     for st in steps:
         if st.get("caption"):
             acts.setdefault(st["role"], []).append(st["start"])
+        if st.get("acted") is not None:
+            acted.setdefault(st["role"], []).append(st["acted"])
     out = {}
     for shot in sorted(shots, key=lambda x: x["start"]):
         a, b = shot["start"] - SHOT_LEAD_S, shot["end"] + SHOT_SETTLE_S
+        after = any(a < t <= shot["start"] for t in acted.get(shot["view"], ()))
         spans = out.setdefault(shot["view"], [])
         if spans and a <= spans[-1][1]:
-            spans[-1] = (spans[-1][0], max(spans[-1][1], b))
+            spans[-1] = (spans[-1][0], max(spans[-1][1], b), spans[-1][2] or after)
         else:
-            spans.append((a, b))
+            spans.append((a, b, after))
     for view, spans in out.items():
         cut = sorted(acts.get(view, ()))
-        out[view] = [(a, min([b] + [t for t in cut if t > a])) for a, b in spans]
+        held = []
+        for a, b, after in spans:
+            b = min([b] + [t for t in cut if t > a])
+            held.append((a, b, b if after else a))
+        out[view] = held
     return out
 
 
@@ -758,10 +767,10 @@ class Plan:
 
     def _source(self, view, s, t=None):
         recs = self._by_view[view]
-        for a, b in self._shots.get(view, ()):
+        for a, b, frame in self._shots.get(view, ()):
             if a <= s < b:
                 k = bisect.bisect_right([start for start, _ in recs], s) - 1
-                s = max(a, recs[k][0]) if k >= 0 else s
+                s = max(frame, recs[k][0]) if k >= 0 else s
                 break
         k = bisect.bisect_right([start for start, _ in recs], s) - 1
         if k < 0:

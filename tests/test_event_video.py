@@ -539,6 +539,17 @@ def t_a_screenshot_s_window_shows_the_frame_before_it():
     assert p._source("director", 70.2)[1] == 20.2, "another view plays through the shot"
 
 
+def t_a_step_s_own_screenshot_holds_a_frame_that_shows_its_result():
+    tl = timeline()
+    tl["shots"] = [{"view": "race_control", "start": 67.0, "end": 67.3}]   # the desk step acts at 67.0
+    p = fp.Plan(tl)
+    held = round(67.3 + fp.SHOT_SETTLE_S - 0.6, 4)
+    for s in (67.0 - fp.SHOT_LEAD_S + 0.05, 67.0, 67.3 + fp.SHOT_SETTLE_S - 0.1):
+        assert p._source("race_control", s) == [3, held], \
+            f"at {s} the desk holds its settled frame after the action, not one before it: {p._source('race_control', s)}"
+    assert p._source("race_control", 66.5)[1] == round(66.5 - 0.6, 4), "the action before the shot plays live"
+
+
 def t_close_screenshots_hold_one_frame_from_before_the_first():
     tl = timeline()
     tl["shots"] = [{"view": "race_control", "start": 70.0, "end": 70.5},
