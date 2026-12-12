@@ -716,6 +716,7 @@ class Stack:
             self.obs.start()
         if saved is not None:
             self.restore_obs(saved["obs"])
+            self.align_feeds()
         ui = self._child("ui", [self.python, racecast, "--simulation", "ui", "--no-browser"], env, home)
         wait_http(self.urls["ui"], "/api/ping", ui, self.ready_timeout)
         self.feed_ports = (feed_a, feed_b, pov)
@@ -727,15 +728,28 @@ class Stack:
         return self.restore is None or self.restore[1].get("relay_up", True)
 
     def restore_obs(self, doc):
-        """Put OBS back as a chapter state saw it; a request OBS refuses is a StateError. A
-        relay that started has already shown its on-air feed, as after a real restart: the
-        feed pair stays as it set it."""
+        """Put OBS back as a chapter state saw it; a request OBS refuses is a StateError. With
+        a relay that started, the feed pair is left to `align_feeds`, and the feeds close
+        when inactive, which `relay start` sets and the stack's `relay run` does not."""
         keep = tuple(obs_ws.FEED_SOURCES.values()) if self.relay_starts() else ()
-        for kind, data in chapters.obs_requests(doc, self.obs.state.snapshot(), keep=keep):
+        requests = chapters.obs_requests(doc, self.obs.state.snapshot(), keep=keep)
+        requests += [("SetInputSettings", {"inputName": name, "inputSettings": {"close_when_inactive": True},
+                                           "overlay": True}) for name in keep]
+        for kind, data in requests:
             try:
                 self.obs.state.request(kind, data)
             except Exception as exc:  # noqa: BLE001  either OBS's error type
                 raise chapters.StateError(f"OBS refused {kind} {data}: {exc}") from None
+
+    def align_feeds(self, get=probes.http_json):
+        """Show the restarted relay's on-air feed in OBS through its own STINT. The relay does
+        that at its start, but a real OBS starts after the relay and misses it. A refusal is
+        a StateError."""
+        if not self.relay_starts():
+            return
+        status, body = get(self.urls["relay"], "/obs/stint/live", timeout=10)
+        if status != 200:
+            raise chapters.StateError(f"the relay's STINT failed with HTTP {status}: {body}")
 
     def save_state(self, folder):
         """Everything of the stack a chapter state keeps (#1427): the app home's profile and

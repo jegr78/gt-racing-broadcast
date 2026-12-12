@@ -986,7 +986,7 @@ UI or API:
   control and shows OFFLINE/GO LIVE instead. Ending the last Part stops the event.
 - `producer.start_event` on a stopped event starts a fresh relay. `relay_restart` and a
   fresh start are detached relays. A restart, and a plain Start event after a crash, comes
-  back on the stint that was on air, on Feed A, with the feeds stopped (#1270): arm Feed A.
+  back on the stint that was on air, on Feed A, which the relay shows in the Stint scene.
 - `view` opens a desk or panel area, so a screenshot of an element in it can be taken.
 - Not offered: switching the profile (the app home holds the demo profile only).
 - Drivers act through the API, as `racecast-sender.py` does for a real driver. The
@@ -1304,10 +1304,12 @@ python3 tools/event-sim/event_sim.py --restore-obs   # macOS: put back the OBS c
     break.
   - It runs with the same secret and fakes, puts OBS back, and starts the relay with
     `--stint N` or `--qualifying` from `on-air.json`. OBS starts with the saved scene items
-    (`chapters.collection_with_items`). The relay then shows its on-air feed, Feed A for
-    `--stint N`, as after a real restart, and the restore leaves Feed A and Feed B as it set
-    them. When the event was stopped at the
-    seam, it starts no relay.
+    (`chapters.collection_with_items`). The relay shows its on-air feed at its start, Feed A
+    for `--stint N`, as after a real restart; a real OBS starts after the relay and misses
+    that, so once OBS is up the stack calls the relay's own STINT (`GET /obs/stint/live`,
+    `Stack.align_feeds`). The restore leaves Feed A and Feed B to that and sets both to close
+    when inactive, which `relay start` does and the stack's `relay run` does not. When the
+    event was stopped at the seam, it starts no relay.
   - It reopens the open pages and runs the steps that had not run, on the old clock.
   - It saves the later chapters again.
   - `timeline.json` keeps the old steps, recordings and shots up to the seam, and the new ones after it. An old recording open at the seam plays on until its view's new recording starts, when that is within `SEAM_BRIDGE_S` (10 s), so the view stays on the stage while its page reopens. Otherwise it ends at the seam. The old timeline stays as `timeline-before-chapter-NN.json`.
