@@ -43,6 +43,7 @@ DIRECTOR = {
     "quali_result": '#scnVisBus button.k:has-text("QUALI RESULT")',
     "desk_tab": '#deskTabs button[data-sub="{sub}"]', "links": "#driverBox .mono.grow",
     "dashboard": '#driverBox button[data-label="Show dashboard"]',   # data-label keeps the first text
+    "input": '#driverBox input[aria-label="{label}"]',
     "cue_target": "#cueTarget", "cue_level": "#cueLevel", "cue_text": "#cueText", "cue_send": "#cueSend",
     "chat_name": "#chatName", "chat_text": "#chatInput", "chat_send": "#chatSendBtn", "chat_log": "#chatLog",
     "graphic": ':is(#gfxBus, #gfxPreRaceBus, #gfxGridTopBus, #gfxGridBus) button.k:has-text("{name}")',
