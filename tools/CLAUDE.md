@@ -1117,7 +1117,7 @@ times on a maintainer machine, start and teardown included:
   on the invite page before swap 1, each car boxing at the end of
   the lobby's second to last lap, the
   splitscreen once the leader stands in the box, NEXT once half the field stood in the box,
-  which cuts to the stint (the relay changes each team on its own cars, NEXT or not): the next stint's lobby opened in the old one's second to last lap, its
+  which cuts to the stint (the relay changes each team on its own cars, NEXT or not): the next stint's lobby opened as the old one's leader starts its second to last lap, its
   drivers drove lap 1 and wait in their box, and each leaves once its team's old car stands
   in the old lobby's box (`next_lobby`, `change`; every team within 5 min), each lobby's lap
   count set as it opens, then the new compounds, the DC team's rejoin time entered as a GO

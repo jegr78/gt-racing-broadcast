@@ -3983,8 +3983,15 @@ def t_the_full_scenario_runs_each_stint_lobby_to_its_lap_count():
     assert sheet and all(expect.truth(s, {"sheet": Sheet()})[0] for s in sheet), \
         f"the Sheet check finds the Schedule row by its header: {sheet}"
     late = by[by["swap2_driver"].at.ref]
-    assert f"race.lobby_lap >= {restart.args['laps']['Stint 2'] - 2}" in late.expect, \
-        f"the swap after the restart waits for the restart lobby's laps, not the race's: {late.expect}"
+    assert f"race.lobby_lap >= {restart.args['laps']['Stint 2'] - 3}" in late.expect, \
+        f"the stint 3 drivers register a lap before the restart lobby's second to last: {late.expect}"
+    for gate, opens, count in (("lap6", "open2", final["Stint 1"]),
+                               (late.id, "open3", restart.args["laps"]["Stint 2"])):
+        assert f"race.lobby_lap >= {count - 3}" in by[gate].expect, \
+            f"{gate}: the next drivers register a lap before the lobby opens: {by[gate].expect}"
+        second_last = by[by[opens].at.ref]
+        assert f"race.lobby_lap >= {count - 2}" in second_last.expect, \
+            f"{opens}: the next lobby opens as the leader starts its second to last lap: {second_last.expect}"
     assert f"race.lobby_lap >= {final['Stint 3']}" in by[by["final_lap"].at.ref].expect, \
         "Race Control calls the final lap as the leader starts the final lobby's last lap"
 
