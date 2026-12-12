@@ -185,26 +185,8 @@ caption = "The director puts Comms 1 on program for Q1"
 focus = ["program", "director"]
 
 [[step]]
-id = "dashboard"
-at = "after:quali_on_air"
-role = "director"
-do = "show_dashboard"
-args = { on = true }
-expect = ["race.settings.visible"]
-timeout = "10s"
-caption = "The director shows the driver dashboard"
-focus = ["director", "program"]
-
-[[step]]
-id = "overlay"
-at = "after:dashboard"
-role = "page:overlay"
-do = "open"
-args = { service = "relay", path = "/drivers", wait_for = "#drivers-tower", viewport = [1920, 1080] }
-
-[[step]]
 id = "cockpit1"
-at = "after:overlay"
+at = "after:quali_on_air"
 role = "commentator:Comms 1"
 do = "open"
 expect = ["page('commentator:Comms 1').on_air"]
@@ -315,8 +297,26 @@ caption = "The director starts the Q1 timer by hand"
 focus = ["director", "program"]
 
 [[step]]
-id = "quali_silent"
+id = "dashboard"
 at = "after:quali_clock+5s"
+role = "director"
+do = "show_dashboard"
+args = { on = true }
+expect = ["race.settings.visible"]
+timeout = "10s"
+caption = "The director shows the driver dashboard as the cars go out"
+focus = ["director", "program"]
+
+[[step]]
+id = "overlay"
+at = "after:dashboard"
+role = "page:overlay"
+do = "open"
+args = { service = "relay", path = "/drivers", wait_for = "#drivers-tower", viewport = [1920, 1080] }
+
+[[step]]
+id = "quali_silent"
+at = "after:dashboard+5s"
 role = "drivers:quali"
 do = "mute"
 args = { entry = "Northwind Racing #18" }

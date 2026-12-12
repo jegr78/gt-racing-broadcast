@@ -4,6 +4,7 @@ drivers role on a fake relay client, the selectors against the shipped pages and
 stack's helpers for them. No browser, no socket, nothing spawned.
 Run: python3 tests/test_event_sim_roles.py"""
 import contextlib
+import glob
 import json
 import os
 import re
@@ -3303,6 +3304,23 @@ def t_no_captioned_action_follows_an_element_shot_of_its_page_at_once():
             if float(off.rstrip("s") or 0) < 6:
                 close.append(s["id"])
     assert close == [], f"an element shot disturbs its page's recording for a moment; leave 6 s: {close}"
+
+
+def t_a_page_waiting_for_the_tower_opens_after_the_dashboard_is_shown():
+    for path in sorted(glob.glob(os.path.join(SIM, "scenarios", "*.toml"))):
+        with open(path, "rb") as fh:
+            steps = tomllib.load(fh).get("step", [])
+        by_id = {s.get("id", s.get("do")): s for s in steps}
+        tower = [s for s in steps if "drivers-tower" in str(s.get("args", {}).get("wait_for", ""))]
+        if not tower:
+            continue
+        chain, cur = [], tower[0]
+        while str(cur.get("at", "")).startswith("after:"):
+            cur = by_id[str(cur["at"])[len("after:"):].partition("+")[0]]
+            chain.append(cur)
+        shows = [c["id"] for c in chain if c.get("do") == "show_dashboard"
+                 or c.get("args", {}).get("json", {}).get("visible") is True]
+        assert shows, f"{os.path.basename(path)}: {tower[0]['id']} waits for the tower, which shows only once the dashboard is"
 
 
 def t_each_change_of_the_program_clock_has_time_to_show_before_the_next_step():
