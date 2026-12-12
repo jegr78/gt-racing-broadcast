@@ -1601,7 +1601,7 @@ at = "after:chat_link_reply"
 role = "api"
 do = "get"
 args = { path = "/drivers/race" }
-expect = ["race.lap.leader >= 4"]
+expect = ["race.lobby_lap >= 4"]
 timeout = "12m"
 
 [[step]]
@@ -1671,13 +1671,22 @@ caption = "The feed of stint 2 runs warm: the Handover area shows it ready"
 focus = ["director"]
 
 [[step]]
-id = "open2"
+id = "second_last2"
 at = "after:warm2"
+role = "api"
+do = "get"
+args = { path = "/drivers/race" }
+expect = ["race.lobby_lap >= 5"]
+timeout = "6m"
+
+[[step]]
+id = "open2"
+at = "after:second_last2"
 role = "drivers"
 do = "next_lobby"
 args = { stint = 2 }
 expect = ["page('drivers').next_waiting > 0"]
-caption = "The stint 2 lobby opens for the last laps of stint 1: the stint 2 drivers start there, drive lap 1 and wait in the box"
+caption = "As the leader starts its second to last lap, the stint 2 lobby opens: the stint 2 drivers start there, drive lap 1 back to the box and wait"
 focus = ["race_control", "program"]
 
 [[step]]
@@ -2261,7 +2270,7 @@ at = "after:shot_restart_tower_1"
 role = "api"
 do = "get"
 args = { path = "/drivers/race" }
-expect = ["race.lobby_lap >= 2"]
+expect = ["race.lobby_lap >= 1"]
 timeout = "12m"
 
 [[step]]
@@ -2315,13 +2324,22 @@ caption = "The feed of stint 3 runs warm: the Handover area shows it ready"
 focus = ["director"]
 
 [[step]]
-id = "open3"
+id = "second_last3"
 at = "after:warm3"
+role = "api"
+do = "get"
+args = { path = "/drivers/race" }
+expect = ["race.lobby_lap >= 2"]
+timeout = "6m"
+
+[[step]]
+id = "open3"
+at = "after:second_last3"
 role = "drivers"
 do = "next_lobby"
 args = { stint = 3 }
 expect = ["page('drivers').next_waiting > 0"]
-caption = "The stint 3 lobby opens for the last laps of the restart lobby: the stint 3 drivers start there, drive lap 1 and wait in the box"
+caption = "As the leader starts the restart lobby's second to last lap, the stint 3 lobby opens: the stint 3 drivers start there, drive lap 1 back to the box and wait"
 focus = ["race_control", "program"]
 
 [[step]]
