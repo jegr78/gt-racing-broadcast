@@ -466,6 +466,21 @@ def t_a_view_shows_its_latest_recording_from_its_start_on():
     assert abs(prog[1] - (_at(p, 2.0)["t"] + 2.0)) < ROUNDED, "a recording started before the engine is ahead"
 
 
+def t_a_new_program_recording_shows_the_old_one_s_last_frame_until_it_has_a_picture():
+    tl = timeline()
+    tl["recordings"][0]["end"] = 70.5
+    tl["recordings"].append(_rec("program", 70.0, {"width": 1920, "height": 1080}, "program",
+                                 "program/2026-11-25 10-01-12.mkv"))
+    p = fp.Plan(tl)
+    first, second = 0, len(tl["recordings"]) - 1
+    rec, t = _at(p, 70.0 + fp.PROGRAM_OPEN_S / 2)["sources"]["program"]
+    assert rec == first, "OBS opens its sources black in a new recording, so the old one stands until then"
+    assert abs(t - (70.5 - 1 / p.fps - -2.0)) < ROUNDED, f"it stands on the old one's last frame: {t}"
+    rec, t = _at(p, 70.0 + fp.PROGRAM_OPEN_S + 0.1)["sources"]["program"]
+    assert rec == second and t >= fp.PROGRAM_OPEN_S, "then the new recording plays from its picture on"
+    assert _at(p, 2.0)["sources"]["program"][0] == first, "the first recording has no earlier one to stand in"
+
+
 def t_a_recording_s_time_stops_at_its_known_duration():
     p = fp.Plan(timeline(), durations={"pages/driver/page@1.webm": 10.0})
     _, t = _at(p, 60.0)["sources"]["driver"]

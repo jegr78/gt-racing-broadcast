@@ -35,6 +35,7 @@ OUTRO_S = 6.0
 CARD_FADE_S = 0.6
 SHOT_LEAD_S = 0.3        # a page's recording lags the engine clock a little,
 PAGE_PAINT_S = 0.2       # a page recording's first frames are blank until the page paints
+PROGRAM_OPEN_S = 2.0     # OBS shows its feeds black up to about 1.3 s into a recording it starts mid-run
 SHOT_SETTLE_S = 2.5      # and shows a tall element shot's grey frames up to this long after it
 SCENARIOS = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "event-sim", "scenarios")
 SCENARIO_NAME_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}")
@@ -759,6 +760,11 @@ class Plan:
         if k < 0:
             return None
         start, n = recs[k]
+        if self.recordings[n].get("kind") == "program" and k > 0 and s - start < PROGRAM_OPEN_S:
+            prev_end = self.recordings[recs[k - 1][1]].get("end")
+            if prev_end is not None:
+                start, n = recs[k - 1]
+                s = max(start, prev_end - 1.0 / self.fps)
         end = self.recordings[n].get("end")
         if end is not None and s >= end:
             if t is None or t >= self._held.get(n, -1):

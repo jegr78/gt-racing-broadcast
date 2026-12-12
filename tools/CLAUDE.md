@@ -1312,7 +1312,7 @@ python3 tools/event-sim/event_sim.py --restore-obs   # macOS: put back the OBS c
     event was stopped at the seam, it starts no relay.
   - It reopens the open pages and runs the steps that had not run, on the old clock.
   - It saves the later chapters again.
-  - `timeline.json` keeps the old steps, recordings and shots up to the seam, and the new ones after it. An old recording open at the seam plays on until its view's new recording starts, when that is within `SEAM_BRIDGE_S` (10 s), so the view stays on the stage while its page reopens. Otherwise it ends at the seam. The old timeline stays as `timeline-before-chapter-NN.json`.
+  - `timeline.json` keeps the old steps, recordings and shots up to the seam, and the new ones after it. An old recording open at the seam plays on until its view's new recording starts, when that is within `SEAM_BRIDGE_S` (10 s), so the view stays on the stage while its page reopens. Otherwise it ends at the seam. The new OBS recording starts with black feeds, so the film shows the old program recording's last frame for its first `film_plan.PROGRAM_OPEN_S` (2 s). The old timeline stays as `timeline-before-chapter-NN.json`.
   - A role that cannot be kept raises `roles.NotSaveable`. A restore whose later steps need such a role is refused. Today that covers the sender and probe roles and CTC.
   - A seam after the finish works since the relay keeps a finished race over a restart (#1538, #1546).
 
