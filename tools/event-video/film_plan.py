@@ -62,6 +62,9 @@ LABELS = {"program": "Program", "director": "Director Panel", "race_control": "R
           "terminal": "Terminal", "dashboard": "Dashboard", "page:tower": "Broadcast tower", CTC: "CTC Admin"}
 
 
+READS = ("get", "read")   # actions that only read; their checks wait for what the caption names
+
+
 def label(role):
     """The name a role has on the stage, None for a role nobody sees (api)."""
     if role.startswith(COMMENTATOR):
@@ -468,16 +471,19 @@ class Plan:
         if not steps:
             raise ValueError("the timeline has no step")
         self.fps, self.lead_in, self.hold, self.wait_speed = fps, lead_in, hold, wait_speed
-        self.steps = sorted(steps, key=lambda s: s["start"])
-        for s in self.steps:
+        for s in steps:
             s.setdefault("acted", s["start"])
             s.setdefault("end", s["acted"])
+            if s.get("caption") and s.get("action") in READS:
+                # a step that only reads is captioned by what it waits for
+                s["start"] = s["acted"] = s["end"]
             if s.get("card") is not None:
                 s["card"] = check_card(s["card"], f"{s['id']} step's")
                 if not s.get("caption"):
                     raise ValueError(f"the {s['id']} step's card needs a caption on its step")
                 if not s.get("chapter"):
                     raise ValueError(f"the {s['id']} step's card needs a chapter on its step")
+        self.steps = sorted(steps, key=lambda s: s["start"])
         intro, outro = (check_card(timeline[k], k) if timeline.get(k) is not None else None for k in ("intro", "outro"))
         self.recordings = list(timeline.get("recordings") or [])
         self._shots = shot_holds(timeline.get("shots") or [], self.steps)
