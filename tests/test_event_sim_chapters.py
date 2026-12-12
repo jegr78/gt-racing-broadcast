@@ -425,8 +425,63 @@ def t_a_restore_leaves_the_feed_pair_to_the_restarted_relay():
     feed_items = {("Stint", ids[("Stint", "Feed A")], None), ("Stint", ids[("Stint", "Feed B")], None),
                   (None, None, "Feed A")}
     assert feed_items <= touched(every), every
-    assert not feed_items & touched(kept), f"the relay set its on-air feed at its start: {kept}"
+    assert not feed_items & touched(kept), f"the relay shows its on-air feed itself: {kept}"
     assert ("Stint", ids[("Stint", "Standby Cover")], None) in touched(kept), "the rest is put back"
+
+
+def t_a_restore_with_a_relay_sets_the_feeds_to_close_when_inactive_as_relay_start_does():
+    class Obs:
+        def __init__(self):
+            self.state = _obs()
+
+    for relay_up, expect in ((True, True), (False, None)):
+        st = object.__new__(stack.Stack)
+        st.obs = Obs()
+        snap = st.obs.state.snapshot()
+        st.restore = ("dir", {"relay_up": relay_up, "obs": chapters.obs_doc(snap)})
+        st.restore_obs(st.restore[1]["obs"])
+        got = {name: st.obs.state.snapshot()["inputs"][name]["settings"].get("close_when_inactive")
+               for name in ("Feed A", "Feed B")}
+        if expect:
+            assert got == {"Feed A": True, "Feed B": True}, \
+                f"OBS lets go of the off-air feed after a restart, as after relay start: {got}"
+        else:
+            assert True not in got.values(), f"no relay started, nothing set: {got}"
+
+
+def t_a_restore_shows_the_relays_on_air_feed_once_obs_is_up():
+    asked = []
+
+    def get(base, path, **_kw):
+        asked.append((base, path))
+        return 200, {"ok": True, "feed": "A"}
+
+    st = object.__new__(stack.Stack)
+    st.urls = {"relay": "http://127.0.0.1:1"}
+    st.restore = ("dir", {"relay_up": True})
+    st.align_feeds(get=get)
+    assert asked == [("http://127.0.0.1:1", "/obs/stint/live")], \
+        f"a real OBS starts after the relay, so the relay's own STINT shows its on-air feed: {asked}"
+
+    asked.clear()
+    st.restore = ("dir", {"relay_up": False})
+    st.align_feeds(get=get)
+    assert asked == [], "no relay started, nothing to show"
+
+    st.restore = ("dir", {"relay_up": True})
+    try:
+        st.align_feeds(get=lambda *_a, **_k: (503, {"ok": False, "error": "obs refused"}))
+    except chapters.StateError as exc:
+        assert "obs refused" in str(exc), exc
+    else:
+        raise AssertionError("a refused STINT is a StateError, not a silent wrong picture")
+
+
+def t_the_stack_aligns_the_feeds_after_a_real_obs_started():
+    src = inspect.getsource(stack.Stack.start)
+    assert "self.align_feeds()" in src, "the restore shows the relay's on-air feed"
+    assert src.index("self.obs.start()") < src.index("self.align_feeds()"), \
+        "only an OBS that runs can take the relay's STINT"
 
 
 def t_a_restored_collection_starts_obs_with_the_saved_feed_in_the_picture():
