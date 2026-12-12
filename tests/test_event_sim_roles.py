@@ -3305,6 +3305,23 @@ def t_no_captioned_action_follows_an_element_shot_of_its_page_at_once():
     assert close == [], f"an element shot disturbs its page's recording for a moment; leave 6 s: {close}"
 
 
+def t_each_change_of_the_program_clock_has_time_to_show_before_the_next_step():
+    with open(os.path.join(SIM, "scenarios", "full.toml"), "rb") as fh:
+        steps = tomllib.load(fh)["step"]
+
+    def ref_of(s):
+        at = str(s.get("at", ""))
+        return at[len("after:"):].partition("+") if at.startswith("after:") else ("", "", "")
+
+    ran_out = {s["id"] for s in steps if any("remaining_s == 0" in e for e in s.get("expect", []))}
+    late = {s["id"] for s in steps
+            if s.get("do") == "timer" or (s.get("do") == "timer_key" and s.get("args", {}).get("key") == "START")
+            or (s.get("caption") and ref_of(s)[0] in ran_out)}
+    tight = [s["id"] for s in steps if ref_of(s)[0] in late and float(ref_of(s)[2].rstrip("s") or 0) < 5]
+    assert len(late) == 7 and tight == [], \
+        f"OBS shows a clock change up to 2.5 s late; leave 5 s after each of {sorted(late)}: {tight}"
+
+
 def t_every_commentator_shot_finds_a_page_its_scenario_opened():
     missing = []
     for name in sorted(os.listdir(os.path.join(SIM, "scenarios"))):

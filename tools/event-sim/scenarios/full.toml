@@ -165,7 +165,7 @@ focus = ["director", "program"]
 
 [[step]]
 id = "quali_live"
-at = "after:quali_timer"
+at = "after:quali_timer+5s"
 role = "director"
 do = "start_part"
 expect = ["obs.streaming"]
@@ -475,7 +475,7 @@ focus = ["program", "viewer"]
 
 [[step]]
 id = "quali_result"
-at = "after:quali_in"
+at = "after:quali_in+5s"
 role = "viewer"
 do = "hold"
 args = { seconds = 8 }
@@ -615,7 +615,7 @@ focus = ["director", "program"]
 
 [[step]]
 id = "sp_laps_in"
-at = "after:sp_clock"
+at = "after:sp_clock+5s"
 role = "api"
 do = "get"
 args = { path = "/drivers/race" }
@@ -655,7 +655,7 @@ focus = ["program", "viewer"]
 
 [[step]]
 id = "quali_result_on_air"
-at = "after:sp_in"
+at = "after:sp_in+5s"
 role = "director"
 do = "quali_result"
 args = { on = true }
