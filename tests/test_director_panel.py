@@ -1532,9 +1532,8 @@ def t_status_pills_shorten_instead_of_clipping():
     assert re.search(r"\.strip:not\(\.compact\) \.sts\{display:none\}", html), "full mode hides the short text"
     assert re.search(r'stopped:\["STOPPED",\s*"",\s*"STOP"\]', html), "each feed state needs a short form"
     assert "new ResizeObserver(fitStrip)" in html, "the strip re-fits when the header width changes"
-    fit = html[html.index("function fitStrip("):]
-    fit = fit[:fit.index("\n}\n")]
-    assert fit.index('add("compact")') < fit.index('add("tight")') < fit.index('add("stripwrap")'), \
+    levels = re.search(r"const STRIP_LEVELS = (\[.*?\]);\n", html).group(1)
+    assert json.loads(levels) == [[], ["compact"], ["compact", "tight"], ["wrap"], ["wrap", "compact"]], \
         "the strip steps down short forms, then tighter pills, then its own row"
     assert re.search(r"header\.stripwrap \.strip\{[^}]*flex:1 0 100%", html), "the last step gives the strip a full row"
     for pill in ('"#stPov"', "statePill("):
@@ -1732,7 +1731,7 @@ def t_strip_refits_when_adjacent_content_changes_its_available_width():
     page = _html()
     css = re.search(r'<style>(.*?)</style>', page, re.S).group(1)
     header = re.search(r'<header>.*?</header>', page, re.S).group(0)
-    start = page.index('function fitStrip(){')
+    start = page.index('const STRIP_LEVELS')
     end = page.index('/* Event title', start)
     code = 'const $=s=>document.querySelector(s);' + page[start:end]
     with sync_playwright() as pw:
@@ -1750,6 +1749,14 @@ def t_strip_refits_when_adjacent_content_changes_its_available_width():
             tab.evaluate("() => new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))")
             assert tab.evaluate("() => $('.strip').scrollWidth <= $('.strip').clientWidth"), \
                 'status pills must refit when adjacent content shrinks their box without resizing header'
+            fitted = tab.evaluate("() => $('header').className + '|' + $('.strip').className")
+            tab.evaluate("() => {$('.brand').style.flex='0 0 200px';fitStrip();}")
+            assert tab.evaluate("() => $('header').className + '|' + $('.strip').className") == fitted, \
+                'more room inside the same window must not step the strip back, or a coming and going pill moves the panel'
+            tab.set_viewport_size({'width': 1281, 'height': 800})
+            tab.evaluate("() => fitStrip()")
+            assert tab.evaluate("() => $('header').className + '|' + $('.strip').className") != fitted, \
+                'a window resize fits the strip afresh'
             assert not errors, 'resizing must not create observer loops or script errors'
         finally:
             browser.close()

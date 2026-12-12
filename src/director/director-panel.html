@@ -2348,19 +2348,22 @@ function statePill(el, label, stint, n, state, down, feed){
     + (short ? '<span class="sts">' + short + "</span>" : "");
 }
 // Full pills when they fit, then short forms, then tighter pills, and last a row of
-// their own, so no pill is ever cut.
+// their own, so no pill is ever cut. Only a window resize steps back: a pill that comes
+// and goes would otherwise move the whole panel up and down.
+const STRIP_LEVELS = [[], ["compact"], ["compact", "tight"], ["wrap"], ["wrap", "compact"]];
+let stripLevel = 0, stripWidth = 0;
 function fitStrip(){
   const s = $(".strip"), h = s.parentElement;
+  if (window.innerWidth !== stripWidth){ stripWidth = window.innerWidth; stripLevel = 0; }
   const over = () => s.scrollWidth > s.clientWidth;
-  h.classList.remove("stripwrap");
-  s.classList.remove("compact", "tight");
-  if (over()) s.classList.add("compact");
-  if (over()) s.classList.add("tight");
-  if (over()){
-    s.classList.remove("compact", "tight");
-    h.classList.add("stripwrap");
-    if (over()) s.classList.add("compact");
-  }
+  const apply = level => {
+    const c = STRIP_LEVELS[level];
+    h.classList.toggle("stripwrap", c.includes("wrap"));
+    s.classList.toggle("compact", c.includes("compact"));
+    s.classList.toggle("tight", c.includes("tight"));
+  };
+  apply(stripLevel);
+  while (over() && stripLevel < STRIP_LEVELS.length - 1) apply(++stripLevel);
 }
 // Adjacent title/font/control changes can shrink the strip without resizing its header.
 new ResizeObserver(fitStrip).observe($(".strip"));
