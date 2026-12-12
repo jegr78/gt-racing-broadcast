@@ -1291,6 +1291,17 @@ def t_a_static_picture_counts_as_playing_after_the_fallback():
     assert r._obs_playing_s("A", 100.0 + m.MOTION_FALLBACK_S) is not None
 
 
+def t_a_rare_picture_change_after_the_fallback_keeps_the_feed_playing():
+    obs = FakeObs(program="Stint")
+    r = _relay_for_covers(obs)
+    now = 100.0 + m.MOTION_FALLBACK_S + 5
+    r._play["A"] = {"cursor": 20000, "since": 100.0, "played": True}
+    r._motion["A"] = {"digest": "y", "since": now}         # the picture just changed
+    played = r._obs_playing_s("A", now)
+    assert played is not None and played >= m.COVER_PLAY_S, (
+        f"a change of a rarely changing picture must not raise the cover again: {played}")
+
+
 def t_status_reports_the_settle_phase():
     r, obs = _hold_relay()
     assert r.signal_hold_status("A")["phase"] is None
