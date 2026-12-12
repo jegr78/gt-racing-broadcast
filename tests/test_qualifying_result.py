@@ -116,8 +116,8 @@ def t_a_wrong_layout_never_deletes_another_layouts_times():
 
 def t_the_oldest_layout_makes_room_and_the_largest_result_fits():
     path = _path()
-    rows = [{"entry": "x" * (driver_race.MAX_ENTRY - 3) + f"{i:03}", "best_ms": driver_race.MAX_LAP_MS - 1 - i}
-            for i in range(driver_race.MAX_QUALI)]
+    rows = [{"entry": "x" * (driver_race.MAX_ENTRY - 3) + f"{i:03}", "best_ms": driver_race.MAX_LAP_MS - 1 - i,
+             "driver": "d" * qr.MAX_DRIVER} for i in range(driver_race.MAX_QUALI)]
     for p in range(qr.MAX_PICKS + 1):
         for s in range(qr.MAX_SEGMENTS):
             written = qr.write(path, f"pick{p}", f"S{s:02}" + "y" * (driver_race.MAX_ENTRY - 3), rows)
@@ -399,6 +399,44 @@ def t_the_result_pages_stay_within_their_row_cap():
     assert sum(len(p["rows"]) for p in pages) <= qr.MAX_PAGE_ROWS, "the pages hold at most MAX_PAGE_ROWS rows"
     assert pages[-1]["kind"] == "result" and len(pages[-1]["rows"]) == 190, \
         "the cap drops segment pages, never the result"
+
+
+def t_each_time_keeps_the_driver_who_set_it():
+    path = _path()
+    plan = _plan(("Q1", "", ""), ("SP", "", "top 2 of Q1"))
+    _write(path, "6e378b", "Q1", [{"entry": "A", "best_ms": 90000, "driver": "Ann"},
+                                  {"entry": "B", "best_ms": 90100, "driver": "Bob"},
+                                  {"entry": "C", "best_ms": None, "driver": "Cid"}], now=10.0, plan=plan)
+    _write(path, "6e378b", "SP", [{"entry": "B", "best_ms": 89000, "driver": "Ben"},
+                                  {"entry": "A", "best_ms": 89500, "driver": "Ann"}], now=20.0, plan=plan)
+    pages = {p["title"]: {r["entry"]: r.get("driver") for r in p["rows"]} for p in qr.pages(path, "6e378b")}
+    assert pages["Q1"] == {"A": "Ann", "B": "Bob", "C": None}, \
+        f"a segment page names the driver of that segment's time, none without a time: {pages}"
+    assert pages["SP"] == {"B": "Ben", "A": "Ann"}, f"the Super Pole names its own drivers: {pages}"
+    assert pages["Qualifying result"] == {"B": "Ben", "A": "Ann", "C": None}, \
+        f"the result names the driver of the time that placed the car: {pages}"
+    _write(path, "6e378b", "SP", [{"entry": "B", "best_ms": 89000, "driver": "Renamed"}], now=30.0, plan=plan)
+    assert {r["entry"]: r["driver"] for r in qr.pages(path, "6e378b")[1]["rows"]}["B"] == "Renamed", \
+        "a driver renamed on the desk renames the stored time"
+    _write(path, "6e378b", "Q1", [{"entry": "A", "best_ms": 90000}], now=40.0, plan=plan)
+    assert {r["entry"]: r.get("driver") for r in qr.pages(path, "6e378b")[0]["rows"]}["A"] == "Ann", \
+        "a row without a driver keeps the stored one"
+
+
+def t_a_time_stored_without_a_driver_still_reads():
+    path = _path()
+    with open(path, "w", encoding="utf-8") as fh:
+        json.dump({"v": 1, "pick": "6e378b", "segment": "Q", "at": 1.0,
+                   "picks": {"6e378b": {"Q": {"A": [90000, 1.0], "B": 90500}}}}, fh)
+    assert [(r["entry"], r.get("driver")) for r in qr.pages(path, "6e378b")[0]["rows"]] == [("A", None), ("B", None)], \
+        "a result from before the drivers reads with no driver"
+    for bad in ([90000, 1.0, ""], [90000, 1.0, 7], [90000, 1.0, "x" * (qr.MAX_DRIVER + 1)], [90000, None, "Ann"]):
+        with open(path, "w", encoding="utf-8") as fh:
+            json.dump({"v": 1, "pick": "6e378b", "segment": "Q", "at": 1.0, "picks": {"6e378b": {"Q": {"A": bad}}}}, fh)
+        assert qr.read(path) is None, f"a damaged driver is no result: {bad}"
+    long = "L" * (qr.MAX_DRIVER + 5)
+    _write(path, "6e378b", "Q", [{"entry": "A", "best_ms": 90000, "driver": long}], now=2.0)
+    assert qr.pages(path, "6e378b")[0]["rows"][0]["driver"] == long[:qr.MAX_DRIVER], "a longer name is cut"
 
 
 if __name__ == "__main__":

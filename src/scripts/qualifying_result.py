@@ -19,11 +19,12 @@ import quali_ranking
 FILENAME = "qualifying-result.json"
 MAX_QUALI = 200
 MAX_ENTRY = 120
+MAX_DRIVER = 32          # the longest driver name the invite ever took
 MAX_LAP_MS = 3_600_000
 MAX_SEGMENTS = 20
 MAX_PICKS = 5
 MAX_PAGE_ROWS = 3 * MAX_QUALI   # the rows of all result pages together
-MAX_BYTES = 4_000_000   # the largest result without a plan, in plain ASCII, stays under 3.5 MB
+MAX_BYTES = 4_000_000   # the largest result without a plan, a driver per time, stays under 3.8 MB
 
 
 class Refused(ValueError):
@@ -53,11 +54,17 @@ def _segment(value):
     return value if isinstance(value, str) else ""
 
 
+def _driver(value):
+    return isinstance(value, str) and _text(value) and len(value) <= MAX_DRIVER
+
+
 def _rows(rows):
-    """{entry: best ms or None} of `rows`, or None when one is invalid or an entry repeats."""
+    """({entry: best ms or None}, {entry: driver}) of `rows`, or None when one is
+    invalid or an entry repeats. A driver name is cut to MAX_DRIVER; a row without a
+    usable name names none."""
     if not isinstance(rows, list) or len(rows) > MAX_QUALI:
         return None
-    out = {}
+    out, drivers = {}, {}
     for row in rows:
         if not isinstance(row, dict) or "best_ms" not in row:
             return None
@@ -65,7 +72,10 @@ def _rows(rows):
         if not _text(entry) or not _lap(ms) or entry in out:
             return None
         out[entry] = ms
-    return out
+        name = row.get("driver")
+        if isinstance(name, str) and _driver(name[:MAX_DRIVER].strip()):
+            drivers[entry] = name[:MAX_DRIVER].strip()
+    return out, drivers
 
 
 def _set_at(value):
@@ -73,21 +83,30 @@ def _set_at(value):
 
 
 def _time(value):
-    """A stored time -> (ms or None, wall time it was set or None), or None when invalid.
-    A time with its moment is stored as [ms, at], one from before #1513 as the bare ms."""
+    """A stored time -> (ms or None, wall time it was set or None, driver or None), or
+    None when invalid. A time is stored as [ms, at, driver], [ms, at] without a driver,
+    and as the bare ms from before #1513."""
     if isinstance(value, list):
-        if len(value) == 2 and value[0] is not None and _lap(value[0]) and _set_at(value[1]):
-            return value[0], value[1]
+        if len(value) in (2, 3) and value[0] is not None and _lap(value[0]) and _set_at(value[1]) \
+                and (len(value) == 2 or _driver(value[2])):
+            return value[0], value[1], value[2] if len(value) == 3 else None
         return None
-    return (value, None) if _lap(value) else None
+    return (value, None, None) if _lap(value) else None
 
 
-def _stored(ms, at):
-    return ms if ms is None or at is None else [ms, at]
+def _stored(ms, at, driver=None):
+    if ms is None or at is None:
+        return ms
+    return [ms, at, driver] if driver else [ms, at]
+
+
+def _pairs(segments):
+    """{segment key: {entry: (ms, at)}}: the times without their drivers, as quali_ranking reads them."""
+    return {k: {e: t[:2] for e, t in seg.items()} for k, seg in segments.items()}
 
 
 def _segments(raw):
-    """{segment key: {entry: (best ms or None, set at or None)}} validated, or None."""
+    """{segment key: {entry: (best ms or None, set at or None, driver or None)}} validated, or None."""
     if not isinstance(raw, dict) or len(raw) > MAX_SEGMENTS:
         return None
     out = {}
@@ -159,7 +178,7 @@ def _merged(segments):
     """[{entry, best_ms, segment}] in ranking order: each entry's best over all segments."""
     best = {}
     for key, times in segments.items():
-        for entry, (ms, at) in times.items():
+        for entry, (ms, at, _driver) in times.items():
             cur = best.get(entry)
             if cur is None or quali_ranking.tie_key(ms, at, "") < quali_ranking.tie_key(cur[0], cur[2], ""):
                 best[entry] = (ms, (key or None) if ms is not None else None, at)
@@ -180,9 +199,10 @@ def write(path, pick_id, segment, rows, now=None, deleted=(), plan=None, advance
     times; beyond MAX_PICKS the one written longest ago goes. True once written;
     Refused, writing nothing, when the pick, the segment, the plan or a row would not
     read back, or the result would outgrow its caps."""
-    rows = _rows(rows[:MAX_QUALI]) if isinstance(rows, list) else None
-    if rows is None:
+    parsed = _rows(rows[:MAX_QUALI]) if isinstance(rows, list) else None
+    if parsed is None:
         raise Refused("an entry or lap time would not read back")
+    rows, drivers = parsed
     if not _text(pick_id):
         raise Refused("the layout id would not read back")
     if not (segment is None or _text(segment)):
@@ -220,10 +240,11 @@ def write(path, pick_id, segment, rows, now=None, deleted=(), plan=None, advance
             continue
         known.add(entry)
         if ms is not None or entry in deleted or entry not in times:
-            old = times.get(entry, (None, None))
+            old = times.get(entry, (None, None, None))
             at = (set_at or {}).get(entry)
             at = round(at if _set_at(at) else now, 3)
-            times[entry] = old if old[0] == ms else (ms, None if ms is None else at)
+            driver = None if ms is None else drivers.get(entry) or (old[2] if old[0] == ms else None)
+            times[entry] = (old[0], old[1], driver) if old[0] == ms else (ms, None if ms is None else at, driver)
     if stored_plan and classes is not None:
         stored_plan["classes"] = {e: c for e, c in classes.items() if e in known and _text(c)}
     _save(path, pick_id, segment, now, picks, plans)
@@ -327,7 +348,7 @@ def read(path, pick_id=None):
            "rows": _merged(picks[pick])}
     if pick in plans:
         out["plan"] = plans[pick]
-        out["rows"] = quali_ranking.rank(plans[pick]["segments"], picks[pick], plans[pick]["advanced"],
+        out["rows"] = quali_ranking.rank(plans[pick]["segments"], _pairs(picks[pick]), plans[pick]["advanced"],
                                          plans[pick].get("classes"))
     return out
 
@@ -335,13 +356,14 @@ def read(path, pick_id=None):
 def pages(path, pick_id):
     """The result pages of layout `pick_id` (quali_ranking.pages), one page of the
     merged ranking without a stored plan; [] without times. Beyond MAX_PAGE_ROWS rows
-    the last segment and stage pages go, the result pages stay."""
+    the last segment and stage pages go, the result pages stay. Each row names the
+    `driver` who set its time, None without a time or a stored name."""
     saved = _load(path)
     if saved is None or pick_id not in saved[3]:
         return []
     picks, plans = saved[3], saved[4]
     if pick_id in plans:
-        out = quali_ranking.pages(plans[pick_id]["segments"], picks[pick_id], plans[pick_id]["advanced"],
+        out = quali_ranking.pages(plans[pick_id]["segments"], _pairs(picks[pick_id]), plans[pick_id]["advanced"],
                                   plans[pick_id].get("classes"))
     else:
         out = [quali_ranking.result_page(_merged(picks[pick_id]))]
@@ -350,6 +372,14 @@ def pages(path, pick_id):
         if not extra:
             break
         del out[extra[-1]]
+    drivers = {}
+    for times in picks[pick_id].values():
+        for entry, (ms, _at, driver) in times.items():
+            if ms is not None and driver:
+                drivers.setdefault((entry, ms), driver)
+    for page in out:
+        for row in page["rows"]:
+            row["driver"] = drivers.get((row["entry"], row["best_ms"]))
     return out
 
 
@@ -359,7 +389,7 @@ def times(path, pick_id):
     saved = _load(path)
     if saved is None or pick_id not in saved[3]:
         return {}
-    return {k: dict(seg) for k, seg in saved[3][pick_id].items()}
+    return _pairs(saved[3][pick_id])
 
 
 def clear(path):

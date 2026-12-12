@@ -497,7 +497,34 @@ def t_a_result_row_reads_team_time_and_gap():
     rows, heads, hidden = got
     assert rows == [["Team 1", "1:30.000", ""], ["Team 2", "1:30.400", "+0.400"], ["Team 3", "", ""]], \
         f"the team names the row, its time and the gap to P1 follow: {rows}"
-    assert "TIME" in heads and "INT" not in heads and hidden, (heads, hidden)
+    assert "DRIVERTIME" in heads and "INT" not in heads and hidden, (heads, hidden)
+
+
+def t_a_result_row_names_the_driver_and_the_team():
+    view = _result_view(("Qualifying result", 3))
+    rows = view["result"]["pages"][0]["rows"]
+    rows[0]["driver"], rows[1]["driver"] = "Ann", "Ben"
+    rows[1]["team"] = ""
+    rows[1]["entry"] = "Apex Works #11"
+    got = _run(_ROWS + f"""
+      take({json.dumps(view)});
+      return rowsOf().map(r => [text(cell(r, "lt-driver")), text(cell(r, "lt-team"))]);""")
+    if got is None:
+        return
+    assert got == [["Ann", "Team 1"], ["Ben", "Apex Works"], ["Team 3", ""]], \
+        f"driver first, the team beside it, the entry without its number when the team is empty: {got}"
+
+
+def t_the_grid_names_the_team_without_a_cup_team():
+    view = _race(2, state="waiting", grid=True)
+    view["rows"][0]["team"] = ""
+    got = _run(_ROWS + f"""
+      take({json.dumps(view)});
+      return rowsOf().map(r => [text(cell(r, "lt-driver")), text(cell(r, "lt-team"))]);""")
+    if got is None:
+        return
+    assert got == [["Driver 1", "Team 1"], ["Driver 2", "Team 2"]], \
+        f"the entry name stands in for an empty Cup Team: {got}"
 
 
 def t_the_result_off_brings_the_live_ranking_back():

@@ -5206,8 +5206,8 @@ def t_the_newest_fastest_lap_is_the_one_written_last():
         dr._write_json = real
     assert dr._read_json(svc._fastest_path()).get("ms") == 60999, "an older snapshot never overwrites a newer one"
 
-RESULT_ROW_KEYS = {"pos", "entry", "number", "team", "color", "text_color", "brand", "brand_name", "best_ms",
-                   "gap_ms"}
+RESULT_ROW_KEYS = {"pos", "entry", "number", "driver", "team", "color", "text_color", "brand", "brand_name",
+                   "best_ms", "gap_ms"}
 
 
 def _result_service():
@@ -5226,8 +5226,9 @@ def t_the_qualifying_snapshot_carries_the_result_pages_and_the_flag():
     assert snap["result_shown"] is False, snap
     assert [p["title"] for p in snap["result_pages"]] == ["Qualifying result"], snap["result_pages"]
     row = snap["result_pages"][0]["rows"][0]
-    assert row == {"pos": 1, "entry": "A", "number": "1", "team": "Red Bulls", "color": "#c00",
-                   "text_color": "#fff", "brand": "", "brand_name": "", "best_ms": 90500, "gap_ms": 0}, row
+    assert row == {"pos": 1, "entry": "A", "number": "1", "driver": "Max", "team": "Red Bulls", "color": "#c00",
+                   "text_color": "#fff", "brand": "", "brand_name": "", "best_ms": 90500, "gap_ms": 0}, \
+        f"a result row names the driver who set its time: {row}"
     assert snap["result_pages"][0]["rows"][1]["gap_ms"] == 600, snap["result_pages"][0]["rows"]
 
 
@@ -5270,7 +5271,7 @@ def t_the_public_view_carries_the_result_pages_only_while_shown():
     svc.set_quali_result("director:bob", True)
     svc.tick()
     snap = svc.dashboard("live")
-    pub = dr.public_view(dict(snap, result_pages=[dict(p, extra="x", rows=[dict(r, driver="Max", conn="leak",
+    pub = dr.public_view(dict(snap, result_pages=[dict(p, extra="x", rows=[dict(r, conn="leak",
                                                                                   compound="RS")
                                                                              for r in p["rows"]])
                                                   for p in snap["result_pages"]]))

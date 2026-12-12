@@ -387,8 +387,8 @@ _PUBLIC_ROW = ("pos", "entry", "number", "driver", "team", "color", "text_color"
                "class_interval_ms", "compound", "fuel_l", "brand", "brand_name", "class_color",
                "quali_ms") + _CLASS_ROW
 _PUBLIC_LAP = ("entry", "driver", "team", "ms")
-_PUBLIC_RESULT_ROW = ("pos", "entry", "number", "team", "color", "text_color", "brand", "brand_name", "best_ms", "gap_ms",
-               "class", "class_color")
+_PUBLIC_RESULT_ROW = ("pos", "entry", "number", "driver", "team", "color", "text_color", "brand", "brand_name",
+                      "best_ms", "gap_ms", "class", "class_color")
 _RED_FLAG_HIDDEN = ("gap_s", "interval_s", "last_lap_ms", "best_lap_ms", "quali_ms", "fuel_l", "compound", "x", "z",
                     "class_gap_s", "class_interval_s", "class_lapped")
 
@@ -682,9 +682,9 @@ def _saved_quali_gt7(path, segment):
 
 
 def _result_row(row, roster, colors):
-    """A result page row with the entry's number, team, colours and brand; with the
-    roster's `colors` of several classes also its class."""
-    out = {k: v for k, v in _viewer_entry(dict(row, driver=""), roster).items() if k != "driver"}
+    """A result page row with the entry's number, the driver who set its time, team,
+    colours and brand; with the roster's `colors` of several classes also its class."""
+    out = _viewer_entry(dict(row, driver=row.get("driver") or ""), roster)
     out.update(pos=row["pos"], best_ms=row["best_ms"], gap_ms=row["gap_ms"])
     if colors is not None:
         cls = (roster.get(row["entry"]) or {}).get("carClass")
@@ -1525,7 +1525,8 @@ class Service:
         best lap was set}; a snapshot from before a new event (`epoch`) changes
         nothing. Without a layout pick nothing is stored."""
         segment = segment if isinstance(segment, str) and segment else None
-        rows = [{"entry": r["entry"], "best_ms": r["best_ms"]} for r in snap.get("qualifying") or []]
+        rows = [{"entry": r["entry"], "best_ms": r["best_ms"], "driver": r.get("driver")}
+                for r in snap.get("qualifying") or []]
         plan = segments if segments and quali_plan.has_plan(segments) else None
         classes = _roster_classes(roster)
         pick = snap.get("track")
