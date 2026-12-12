@@ -3554,8 +3554,11 @@ def t_every_focus_of_the_full_scenario_shows_an_open_page():
     early = [(s.id, v) for s in steps for v in s.focus or () if v != "program"
              and not any(o.role == page(v) and o.index <= s.index for o in steps)]
     assert early == [], f"a focus names a page no step has opened yet: {early}"
-    blind = [s.id for s in steps if s.caption and not s.focus and not REG[scenario.role_kind(s.role)].recorded]
-    assert blind == [], f"a captioned step of a role without a page names the views to enlarge: {blind}"
+    sys.path.insert(0, os.path.join(ROOT, "tools", "event-video"))
+    import film_plan
+    blind = [s.id for s in steps if s.caption and not s.focus
+             and (not REG[scenario.role_kind(s.role)].recorded or film_plan.label(s.role) is None)]
+    assert blind == [], f"a captioned step whose page the stage never shows names the views to enlarge: {blind}"
 
 
 def _chain(by, step_id):

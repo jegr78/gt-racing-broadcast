@@ -1265,6 +1265,7 @@ do = "wait"
 args = { selector = "#dd-phase[data-phase=\"gap\"]", seconds = 45, fresh = true }
 shot = { name = "tower-full-1", element = "#drivers-tower" }
 caption = "The timing tower shows the gap to the leader"
+focus = ["program"]
 
 [[step]]
 id = "compound"
