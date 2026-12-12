@@ -12078,10 +12078,10 @@ class Relay:
         played = media_playing_s(self._play.get(feed), now)
         if played is None:
             return None
+        if played >= MOTION_FALLBACK_S:      # a picture that changes now and then proves no less
+            return played
         moving = motion_s(self._motion.get(feed), now)
-        if moving is None:
-            return played if played >= MOTION_FALLBACK_S else None
-        return min(played, moving)
+        return None if moving is None else min(played, moving)
 
     def _poll_play(self, now):
         """Sample OBS's play position of both feeds and, while it advances, a thumbnail
