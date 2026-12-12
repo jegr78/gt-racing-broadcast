@@ -168,6 +168,20 @@ def t_a_long_wait_takes_at_most_max_wait_of_film_at_a_whole_speed():
     assert plan().speed_at(30.0) == plan().wait_speed, "a wait that fits keeps the normal speed"
 
 
+def t_a_captioned_wait_shows_its_caption_when_its_expects_are_met():
+    for role, action in (("api", "get"), ("viewer", "read")):
+        tl = timeline()
+        tl["steps"][2].update(role=role, action=action, caption="The cars finish their laps")
+        p = fp.Plan(tl)
+        a, b, _who, _text = _cue(p, "lap")
+        assert p.src_time(b - 1 / p.fps) >= 60.0 - EPS, \
+            f"{action}: the caption ends on the outcome, not before it: {p.src_time(b - 1 / p.fps)}"
+        assert p.src_time(a) >= 60.0 - fp.LEAD_IN_S - EPS, f"{action}: the caption opens just before the outcome"
+        assert p.speed_at(30.0) == p.wait_speed, f"{action}: the wait before it is sped up"
+    a, _b, _who, _text = _cue(plan(), "desk")
+    assert plan().src_time(a) <= 65.0, "a step that acts keeps its caption on its action"
+
+
 def t_a_short_wait_plays_in_real_time():
     p = plan()
     assert p.speed_at(108.0) == p.wait_speed, "the gap before the cockpit step is long enough to speed up"

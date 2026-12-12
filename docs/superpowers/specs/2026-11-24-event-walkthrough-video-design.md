@@ -92,6 +92,9 @@ in the normal CI, real league data or real race footage.
   timeline, with a lead-in of 2.5 s and a hold of 3 s after it, so the result is readable
   on every view it changes. From `acted` to `end` the step only waits for its checks, and that
   part is waiting time like any other.
+- A captioned step that only reads (`api` `get`, `viewer` `read`) has no action to show;
+  its caption names what its checks wait for. Its lead-in and hold sit around its `end`, when that came true,
+  and the wait before it is waiting time.
 - OBS shows a change on program up to about 2.5 s after the action, so a step with the
   program in its focus holds at least 5 s where the source has the time. The scenario leaves
   that time after each step whose effect the program shows late.

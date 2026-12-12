@@ -1271,7 +1271,7 @@ python3 tools/event-sim/event_sim.py --restore-obs   # macOS: put back the OBS c
   step has them), the scenario's `intro` and `outro` when it has them and `recordings` (`view`, `kind` page or program, `file` relative to DIR, `size`,
   `start`). A tab a step opens is its own page recording: Race Control's Show standings tab
   is the view `race_control:standings`, which a scenario's `focus` may name. `acted` is when the action returned; from there to `end` the step waited for its
-  expects, which the film treats as waiting time. All times are seconds since the engine started; a recording started before has a negative
+  expects, which the film treats as waiting time; a captioned `get` or `read` step, which only reads, gets its caption around its `end` instead. All times are seconds since the engine started; a recording started before has a negative
   start. It goes through the run's redaction.
 - Chapter states (`chapters.py`, #1427): before the first step of each chapter, a record run
   saves its state into `DIR/states/NN/`, NN numbering the chapters from 1 in file order.
