@@ -135,6 +135,11 @@ def t_the_apt_action_skips_the_regional_mirror_and_bounds_every_download():
     assert len(network) == 2 and all("timeout --kill-after" in ln for ln in network), (
         "apt update and the download each run under coreutils timeout: " + repr(network))
     assert "install -y --no-download" in text, "the install itself must only use the downloaded cache"
+    apt = [ln for ln in text.splitlines() if re.search(r"\bapt-get\b", ln)]
+    assert len(apt) == 3 and all('"${opts[@]}"' in ln for ln in apt), (
+        "every apt-get call reads the same sources: " + repr(apt))
+    assert 'opts+=(-o "Dir::Etc::sourceparts=$parts")' in text and 'mirror+file:$mirrors" "$f"' in text, (
+        "only the Ubuntu sources go into the update, so a failing third-party source cannot fail it")
     assert "::error::" in text, "a failed download must say so instead of being cancelled"
 
 
