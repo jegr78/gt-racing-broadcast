@@ -1788,6 +1788,52 @@ def t_a_race_reset_ends_the_old_races_disconnects():
         f"the event stays listed and is marked as ended by the reset: {old}"
 
 
+def t_each_confirmed_dc_counts_one_pit_stop_of_its_race():
+    svc, wall, _d = _recording_service()
+    svc.set_settings({"formation": False})
+    svc.recording_start("pit")
+    _two_cars(svc, wall, 1010.0)
+    svc.tick()
+
+    def pits(entry="B"):
+        return ({r["entry"]: r["pit_stops"] for r in svc.standings()["entries"]}[entry],
+                {r["entry"]: r["pit_stops"] for r in svc.dashboard("live")["entries"]}[entry])
+    base = pits()
+    _two_cars(svc, wall, 1010.0 + dr.race_distance.NO_DATA_S + 1, quiet_b=True)
+    svc.tick()
+    ev = svc.recording_status()["events"][0]
+    assert pits() == base, f"a suspicion alone adds no stop: {pits()} {base}"
+    svc.recording_decide("rc:Cy", ev["id"], "confirm")
+    svc.tick()
+    assert pits() == (base[0] + 1, base[1] + 1), f"a confirmed DC counts as a pit stop on desk and tower: {pits()}"
+    _two_cars(svc, wall, wall[0] + 2)
+    svc.tick()
+    assert pits() == (base[0] + 1, base[1] + 1), f"the stop stays when the car sends again: {pits()}"
+    assert pits("C") == base, "another car keeps its count"
+    svc.recording_decide("rc:Cy", ev["id"], "dismiss")
+    svc.tick()
+    assert pits() == base, f"a dismissed DC takes its stop back: {pits()}"
+    svc.recording_decide("rc:Cy", ev["id"], "confirm")
+    svc.reset("rc:Anna")
+    _two_cars(svc, wall, wall[0] + 1)
+    svc.tick()
+    assert pits()[0] == 0, f"the old race's DC counts no stop in the new race: {pits()}"
+
+
+def t_a_withdrawn_hand_dc_counts_no_pit_stop():
+    svc, wall, _d = _recording_service()
+    svc.set_settings({"formation": False})
+    svc.recording_start("pit")
+    _two_cars(svc, wall, 1010.0)
+    svc.tick()
+    base = {r["entry"]: r["pit_stops"] for r in svc.standings()["entries"]}["B"]
+    out = svc.hand_dc("rc:Cy", "B", 0)
+    assert {r["entry"]: r["pit_stops"] for r in out["entries"]}["B"] == base + 1, "a hand DC counts one stop"
+    svc.recording_decide("rc:Cy", out["dc_event"], "dismiss")
+    assert {r["entry"]: r["pit_stops"] for r in svc.standings()["entries"]}["B"] == base, \
+        "withdrawing the hand DC takes the stop back"
+
+
 def t_standings_taken_before_a_race_reset_open_no_event_after_it():
     svc, wall, _d = _recording_service()
     svc.set_settings({"formation": False})
@@ -2009,7 +2055,7 @@ def t_a_hand_dc_validates_and_survives_a_relay_restart():
     svc._current()._entries["A"].finished_at = wall[0]
     assert _refusal(lambda: svc.hand_dc("rc", "A", 0)) == "a finished car takes no DC"
     assert all(e.get("hand") is None for e in svc.recording_status()["events"]), "a refusal records nothing"
-    svc.hand_dc("rc", "B", 0)
+    stops = _row_of(svc.hand_dc("rc", "B", 0)["entries"], "B")["pit_stops"]
     own = svc._current()._entries["B"].distance
     _flush(svc)
     again = dr.Service(os.path.join(d, "driver-race.json"), pick=lambda: {"id": "good"},
@@ -2021,6 +2067,7 @@ def t_a_hand_dc_validates_and_survives_a_relay_restart():
     b = _row_of(again.standings()["entries"], "B")
     assert b["status"] == "dc" and b["distance_m"] == round(own, 1) and b["estimate"] is None, \
         f"a relay restart keeps the hand DC and the car's own last distance, not an estimate: {b}"
+    assert b["pit_stops"] == stops, f"the DC's pit stop survives the restart, counted once: {b['pit_stops']} {stops}"
     n = len(again.recording_status()["events"])
     assert _refusal(lambda: again.hand_dc("rc:Cy", "B", 0)) == "that car's DC is already confirmed", "no estimate to stop"
     again.retire("rc", "C", False)
@@ -2030,6 +2077,7 @@ def t_a_hand_dc_validates_and_survives_a_relay_restart():
     assert b["status"] == "dc" and b["estimate"]["frozen"] and b["distance_m"] is not None, \
         f"Race Control enters the stopped distance again: {b}"
     assert len(again.recording_status()["events"]) == n, "the DC it already holds records no second event"
+    assert b["pit_stops"] == stops, f"stopping the estimate adds no second stop: {b['pit_stops']} {stops}"
     assert _refusal(lambda: again.hand_dc("rc:Cy", "B", 0)) == "that car's DC is recorded and its estimate stopped"
 
 

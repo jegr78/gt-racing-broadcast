@@ -369,6 +369,8 @@ class Recorder:
         self._red_id = next((i for i, e in self._events.items()
                              if e.get("kind") == "red_flag" and e.get("released_at") is None), None)
         self._red_restored = self._red_id is not None
+        starts = _race_starts(store.meta("race_starts"))
+        self._race_from = starts[-1] if starts else None   # wall time the current race began
         self._wall = wall
         self.generation = 0   # bumped by new_race; standings carry the one they were read under
         self._state_text = {}     # key -> the newest text its one queued write takes
@@ -427,6 +429,7 @@ class Recorder:
         race's crash numbers never reopen."""
         with self._lock:
             self.generation += 1
+            self._race_from = now
             self._writer.put(lambda s: s.add_race_start(now))
             self._race_marked = True
             self._meta("race_marked", "1")
@@ -453,6 +456,7 @@ class Recorder:
                 self._auto_done = True
                 self._meta("auto_started", "1")
                 if not self._race_marked:
+                    self._race_from = now_wall
                     self._writer.put(lambda s: s.add_race_start(now_wall))
                 if not self._running:
                     self._begin("auto", now_wall)
@@ -662,6 +666,18 @@ class Recorder:
             ev = self._events.get(event_id)
             return None if ev is None else dict(ev)
 
+    def dc_stops(self):
+        """{entry: confirmed disconnects of the current race}: each counts as a pit stop."""
+        with self._lock:
+            out = {}
+            for ev in self._events.values():
+                if ev.get("kind") == "red_flag" or ev.get("state") != "confirmed":
+                    continue
+                if self._race_from is not None and (ev.get("opened") or 0) < self._race_from:
+                    continue
+                out[ev["entry"]] = out.get(ev["entry"], 0) + 1
+            return out
+
     def confirmed_silent(self):
         """Entries still quiet whose silence Race Control confirmed as a disconnect."""
         with self._lock:
@@ -702,6 +718,15 @@ class Recorder:
         out["dropped"] = self._writer.dropped
         out["failed"] = self._writer.failed
         return out
+
+
+def _race_starts(text):
+    try:
+        starts = json.loads(text) if text else []
+    except ValueError:
+        return []
+    return [t for t in starts if isinstance(t, (int, float)) and not isinstance(t, bool)] \
+        if isinstance(starts, list) else []
 
 
 def _withdrawn(ev):

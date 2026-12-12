@@ -537,7 +537,10 @@ and says so. Changing the layout mid-event starts the race over.
   box and takes over adds one, whether a new driver takes over, the driver stays on or
   the team rejoins. A **change override** to a car on a fresh lap counter counts that
   change once. A box stop where the old car stood for the change is part of that pit
-  stop. The box exit of a restart lobby after a red flag adds none. The count is an estimate:
+  stop. The box exit of a restart lobby after a red flag adds none. Each disconnect Race
+  Control confirmed or recorded by hand adds one, on top of the driver change of the
+  rejoin: the league reads a DC as damage the team repairs in the garage. Dismissing or
+  withdrawing the DC takes the stop back, and a race reset drops it. The count is an estimate:
   the relay sees a stop as standing off the racing line, so a car beached beside the
   track or stopped there under a red flag counts as a pit stop too. The desks' `Pits`
   column says so on hover; correct a wrong count with the pit stop correction.
