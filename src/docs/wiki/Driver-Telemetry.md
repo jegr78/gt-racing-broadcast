@@ -131,7 +131,10 @@ program can receive it. Pick the line that matches what you already run:
 
 - **Nothing else receives your telemetry:** run the command as shown, on a PC, laptop,
   tablet or phone.
-- **A dashboard app on your phone, or any app not listed below:** run the sender on a
+- **A dashboard on your phone:** the sender has its own, with speed, gear, fuel, lap
+  times and the delta, and shows it on a phone or tablet in the same Wi-Fi (see [Your own
+  dashboard](#your-own-dashboard)). No second device is needed for that.
+- **Another dashboard app on your phone, or any app not listed below:** run the sender on a
   second device on the same network. GT7 sends to both devices. gt7dashboard, AI Race
   Engineer, Sim Dashboard, Telemetry Racing, Victory Dash, D-BOX and GT7Proxy document
   no way to pass GT7 packets on or take them in, so they need this setup.
