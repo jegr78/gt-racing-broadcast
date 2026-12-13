@@ -232,8 +232,8 @@ def t_the_timeline_lists_steps_and_recording_offsets_since_the_engine_start():
     scn = SimpleNamespace(name="t", intro=title, outro=None, cut_waits=True,
                           steps=[SimpleNamespace(id="a", caption="Producer starts the event",
                                                  chapter="Start the event", focus=["producer"], card=card,
-                                                 league_only=True),
-                                 SimpleNamespace(id="b", league_only=False)])
+                                                 named_only=True),
+                                 SimpleNamespace(id="b", named_only=False)])
     steps = [{"id": "a", "role": "producer", "do": "start_event", "status": "ok", "started": 1.0, "duration": 2.5,
               "acted": 1.25},
              {"id": "b", "role": "drivers", "do": "start", "status": "failed", "started": 4.0, "duration": 0.25},
@@ -241,7 +241,7 @@ def t_the_timeline_lists_steps_and_recording_offsets_since_the_engine_start():
     tl = rec.timeline(scn, steps, start=20.0)
     assert tl["steps"][0] == {"id": "a", "role": "producer", "action": "start_event", "status": "ok", "start": 1.0,
                               "acted": 1.25, "end": 3.5, "caption": "Producer starts the event", "chapter": "Start the event",
-                              "focus": ["producer"], "card": card, "league_only": True}, tl["steps"][0]
+                              "focus": ["producer"], "card": card, "named_only": True}, tl["steps"][0]
     assert tl["intro"] == title and "outro" not in tl, "the film-wide cards the scenario has reach the timeline"
     assert tl["cut_waits"] is True, "a film that cuts its waits says so in the timeline"
     assert set(tl["steps"][1]) == {"id", "role", "action", "status", "start", "acted", "end"}, \

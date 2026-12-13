@@ -91,15 +91,15 @@ def _ctc_toml(extra_event=""):
             '[[step]]\nrole = "api"\ndo = "get"\nargs = { service = "relay", path = "/status" }\n')
 
 
-def t_league_only_belongs_to_a_caption_that_places_a_league_view():
-    step = '[[step]]\nrole = "{role}"\ndo = "{do}"\nargs = {args}\ncaption = "After the race"\nleague_only = true\n'
-    ctc_step = step.format(role="ctc_admin", do="results", args='{ match = "m" }')
-    assert _load(_ctc_toml() + ctc_step).steps[-1].league_only is True, "a caption on CTC's admin may start it"
+def t_named_only_belongs_to_a_caption():
+    step = '[[step]]\nrole = "{role}"\ndo = "{do}"\nargs = {args}\n{caption}named_only = true\n'
+    ctc_step = step.format(role="ctc_admin", do="results", args='{ match = "m" }', caption='caption = "After the race"\n')
+    assert _load(_ctc_toml() + ctc_step).steps[-1].named_only is True, "a captioned step may start it"
     try:
-        _load(_ctc_toml() + step.format(role="director", do="view", args='{ area = "race" }'))
-        raise AssertionError("a league_only caption on the Director Panel must be refused")
+        _load(_ctc_toml() + step.format(role="ctc_admin", do="results", args='{ match = "m" }', caption=""))
+        raise AssertionError("named_only without a caption must be refused")
     except scenario.ScenarioError as exc:
-        assert "league_only needs a caption on CTC's admin or a Discord view" in str(exc), exc
+        assert "named_only needs a caption" in str(exc), exc
 
 
 def t_a_team_brand_is_keyed_as_the_relay_keys_it():

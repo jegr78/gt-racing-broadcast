@@ -40,7 +40,7 @@ CLOCK_SIDE = 128
 FILTERS = ("gradients", "color", "sine", "anullsrc", "overlay", "scale", "format", "rotate", "fade", "drawbox",
            "null")
 PAGES = "pages"
-STEP_KEYS = ("caption", "chapter", "focus", "card", "league_only")    # the film's step keys, when the scenario has them
+STEP_KEYS = ("caption", "chapter", "focus", "card", "named_only")    # the film's step keys, when the scenario has them
 FILM_KEYS = ("intro", "outro", "cut_waits")
 
 # Drawn only in record mode, in the top frame, above everything and never hit by a click.

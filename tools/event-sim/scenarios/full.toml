@@ -2888,6 +2888,7 @@ role = "producer"
 do = "open"
 chapter = "After the race"
 card = { title = "After the race", subtitle = "The report and the race review" }
+named_only = true
 caption = "The producer opens the Control Center after the broadcast"
 focus = ["producer"]
 

@@ -681,7 +681,7 @@ def t_after_the_broadcast_only_the_league_pages_stand_on_the_stage():
     p = fp.Plan({"scenario": "league", "steps": [
         _step("quali", "director", 0.0, 1.0, 2.0, chapter="The match", caption="The director starts qualifying"),
         _step("results", "ctc_admin", 2.0, 3.0, 4.0, chapter="After the race", caption="The admin saves the result",
-              league_only=True),
+              named_only=True),
         _step("posted", "discord:admin", 4.0, 5.0, 6.0, caption="The result is posted"),
         _step("end", "api", 6.0, 6.1, 8.0),
     ], "recordings": [_rec("director", 0.0), _rec("program", 0.0), _rec("ctc_admin", 0.0), _rec("discord:admin", 0.0)]})
@@ -691,6 +691,23 @@ def t_after_the_broadcast_only_the_league_pages_stand_on_the_stage():
         gone = [v for v in ("director", "program") if _present(f, v)]
         assert not gone, f"after the broadcast {gone} leave the stage: {f['rects']}"
     assert _present(_at(p, 5.0), "discord:admin") and not _present(_at(p, 5.0), "ctc_admin")
+
+
+def t_from_a_named_only_caption_on_only_the_views_each_caption_names_stand():
+    p = fp.Plan({"scenario": "full", "steps": [
+        _step("off_air", "director", 0.0, 1.0, 2.0, caption="The director ends the broadcast", focus=["director", "program"]),
+        _step("report", "producer", 2.0, 3.0, 4.0, chapter="After the race", caption="The report", named_only=True),
+        _step("review", "producer", 4.0, 5.0, 6.0, caption="The race review", focus=["producer:review"]),
+        _step("end", "api", 6.0, 6.1, 8.0),
+    ], "recordings": [_rec("director", 0.0), _rec("program", 0.0), _rec("producer", 0.0),
+                      _rec("producer:review", 4.0), _rec("race_control", 0.0)]})
+    assert _present(_at(p, 1.0), "race_control"), "during the broadcast every open desk stands on the stage"
+    report = _at(p, 3.0)
+    assert [v for v in ("director", "program", "race_control", "producer") if _present(report, v)] == ["producer"], \
+        f"after the race only the Control Center stands: {report['rects']}"
+    review = _at(p, 5.0)
+    assert [v for v in ("director", "program", "race_control", "producer", "producer:review")
+            if _present(review, v)] == ["producer:review"], f"then only the race review: {review['rects']}"
 
 
 def t_the_program_comes_on_with_the_caption_that_first_names_it():
