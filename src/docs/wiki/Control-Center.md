@@ -107,8 +107,8 @@ Everything that belongs to a **league**, gathered in one view (the model behind 
   Sheet (built from `SHEET_ID`) in a new tab, no need to keep the raw link around. Changes
   apply the next time you (re)start the relay.
 - **League service** *(optional)*: with `LEAGUE_SERVICE_URL` and `LEAGUE_SERVICE_KEY` set,
-  enter the reference the league's own service shows and **Load** the event's races and
-  widgets. The URL may be `http://` or `https://`, the operator's choice; under an
+  pick the event under **Upcoming** (shown when the league's own service lists its events) or
+  enter the reference it shows, and **Load** the event's races and widgets. The URL may be `http://` or `https://`, the operator's choice; under an
   `http://` URL the League config editor notes that the key and the standings travel
   unencrypted, and it saves the URL anyway. See [Configuration](Configuration). **Timing page** puts the league widgets
   above the [public live timing](Driver-Telemetry#public-live-timing) table, with the

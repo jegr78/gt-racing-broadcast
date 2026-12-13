@@ -16,7 +16,7 @@
   racecast event invite [--new]             # driver telemetry invite link (event start creates it, stop ends it)
   racecast event timing [--new] [--serve hosted|funnel]  # public live timing link (event start creates it, stop ends it)
   racecast event race [--formation on|off] [--laps N|--time] [--restart keep|neutralise] [--last-lap-seconds N]  # driver telemetry race
-  racecast event league [REF]                # load the event REF from the league service (LEAGUE_SERVICE_URL), or show the loaded one; stop clears it
+  racecast event league [REF]                # load the event REF from the league service (LEAGUE_SERVICE_URL), or show the loaded one and the service's events; stop clears it
   racecast event result show|send|refresh [RACE] [--recording FILE] [--index N] [--ref REF]  # the race result for the league service: show, send again (replaces the draft), refresh a pending status
   racecast event review list|make|folder [RECORDING|PATH] [--clear]  # race review file per race recording for the stewards (event stop makes it); folder: copy target on this machine
   racecast event takeover <A-ip> [--funnel] [--stint N]  # take over from another producer: read A's on-air stint+league, pull chat, bring up at that stint. --funnel <magicdns-host> pulls state over the public Funnel using the league CONSOLE_SECRET
@@ -7036,6 +7036,48 @@ def league_event_load_data(ref, rc=None, path=None, fetch=None, widgets_path=Non
     return {"ok": True, "event": doc, "installed": result["installed"], "warnings": result["warnings"]}
 
 
+def league_events_data(rc=None, fetch=None):
+    """The events the league service can load, for the Control Center's list and
+    `racecast event league`: {ok, configured, supported, events} or {ok: false, error}.
+    `supported` is false for a service without the list (HTTP 404). `fetch` is a test seam."""
+    import league_service
+    rc = _active_config() if rc is None else rc
+    cfg, problem = _league_settings(rc)
+    if cfg is None:
+        return {"ok": False, "configured": False, "error": problem or NO_LEAGUE_SERVICE}
+    try:
+        events = (fetch or league_service.fetch_events)(cfg)
+    except league_service.ServiceError as exc:
+        if exc.code == 404:
+            return {"ok": True, "configured": True, "supported": False, "events": []}
+        return {"ok": False, "configured": True, "error": str(exc)}
+    return {"ok": True, "configured": True, "supported": True, "events": events}
+
+
+def _local_start(instant):
+    """A UTC instant `YYYY-MM-DDTHH:MM:SSZ` in this machine's local time, or ""."""
+    import datetime
+    try:
+        t = datetime.datetime.strptime(instant, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=datetime.timezone.utc)
+    except (TypeError, ValueError):
+        return ""
+    return t.astimezone().strftime("%a %d %b %H:%M")
+
+
+def _league_events_lines(d):
+    if not d["ok"]:
+        return [d["error"]]
+    if not d["supported"]:
+        return ["The league service lists no events: enter the reference from its match page."]
+    if not d["events"]:
+        return ["The league service has no event to load right now."]
+    lines = ["Events on the league service (`racecast event league REF` loads one):"]
+    for e in d["events"]:
+        start = _local_start(e["starts_at"])
+        lines.append(f"  {e['ref']}  " + "  ".join(x for x in (start, e["title"]) if x))
+    return lines
+
+
 def _league_load_lines(r):
     """The CLI lines of a load result after the event itself: what went where, and each warning."""
     lines = [f"{name} -> {slot}.png" for name, slot in r.get("installed", {}).items()]
@@ -7259,7 +7301,8 @@ def event_league_cmd(rest):
         prog="racecast event league",
         description="Load the event behind REF from the league's own service (LEAGUE_SERVICE_URL "
                     "and LEAGUE_SERVICE_KEY in the profile): its races in order and its widgets. "
-                    "Without REF, show the loaded event. `racecast event stop` clears it.")
+                    "Without REF, show the loaded event and the events the service offers. "
+                    "`racecast event stop` clears it.")
     parser.add_argument("ref", nargs="?", help="the reference the league service shows on its "
                                                "match or event page")
     args = parser.parse_args(rest)
@@ -7271,8 +7314,12 @@ def event_league_cmd(rest):
             sys.exit(1)
         for line in _league_load_lines(r):
             print(line)
-    for line in _league_event_lines(league_event_data()):
+    status = league_event_data()
+    for line in _league_event_lines(status):
         print(line)
+    if args.ref is None and status["configured"]:
+        for line in _league_events_lines(league_events_data()):
+            print(line)
 
 
 def event_invite_cmd(rest):
@@ -11533,6 +11580,7 @@ def run_ui(rest, fail=sys.exit, open_browser=True, destination="/"):
         "race_review_file": race_review_file,
         "race_review_folder": race_review_folder_data,
         "league_event_load": league_event_load_data,
+        "league_events": league_events_data,
         "league_timing_set": league_timing_data,
         "league_result_send": league_result_send_data,
         "league_result_refresh": league_result_refresh_data,

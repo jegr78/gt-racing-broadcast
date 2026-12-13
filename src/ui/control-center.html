@@ -366,6 +366,9 @@
             <input id="ls-ref" class="grow" maxlength="128" placeholder="reference from the league service's match or event page"
                    aria-label="League service event reference" onkeydown="if (event.key === 'Enter') loadLeagueEventRef()">
             <button id="ls-load" onclick="loadLeagueEventRef()" title="Ask the league service for this event's races and widgets">Load</button></div>
+          <div class="row" id="ls-pick-row" hidden><span class="name">Upcoming</span>
+            <select id="ls-pick" class="grow" aria-label="Event the league service offers" onchange="pickLeagueEvent()"></select>
+            <button id="ls-list" onclick="loadLeagueEventList(true)" title="Ask the league service again for the events it can load">Refresh</button></div>
           <div class="enverr" id="ls-err" hidden></div>
           <div class="envhint" id="ls-installed" data-testid="league-installed" hidden></div>
           <div class="row"><span class="name">Timing page</span>
@@ -384,7 +387,7 @@
             <button id="ls-rec-send" onclick="sendLeagueResultFromRecording()" title="Send the result this race recording keeps, also after the event">Send</button></div>
           <div class="enverr" id="ls-result-err" hidden></div>
           <div id="ls-results"></div>
-          <p class="envhint">Set <b>LEAGUE_SERVICE_URL</b> (http or https) and <b>LEAGUE_SERVICE_KEY</b> above, then enter the reference the league service shows for the match or event and <b>Load</b>. racecast keeps the races and the current race until <b>Stop event</b>. Same as <code>racecast event league REF</code>.
+          <p class="envhint">Set <b>LEAGUE_SERVICE_URL</b> (http or https) and <b>LEAGUE_SERVICE_KEY</b> above, then pick the event under <b>Upcoming</b> or enter the reference the league service shows for the match or event, and <b>Load</b>. <b>Upcoming</b> appears only when the service lists its events. racecast keeps the races and the current race until <b>Stop event</b>. Same as <code>racecast event league REF</code>.
             <b>Timing page</b> puts the league widgets above the public live timing table, with the timing's delay and independent of the Director's on-air switch (<b>LEAGUE_WIDGETS_TIMING</b> in profile.env, default off; a running relay picks it up within seconds).
             The relay sends each race's result when it finishes and retries after a failure. <b>Send result</b> sends it again, <b>Recording</b> sends the result a race recording keeps, also after the event. Same as <code>racecast event result send</code>.</p>
         </section>
@@ -1205,7 +1208,7 @@ function loadProfileSections() {
   profileSectionsFor = activeProfile;
   $('ls-ref').value = '';
   $('ls-installed').hidden = true;
-  loadTimingHost(); loadLeagueEvent(); loadRaceReviews();
+  loadTimingHost(); loadLeagueEvent(); loadLeagueEventList(); loadRaceReviews();
 }
 let raceReviewBusy = false;   // one review at a time: every Make waits while one is made
 function raceReviewDate(name) {
@@ -3479,6 +3482,41 @@ async function setLeagueTiming() {
   if (!d.ok) { $('ls-err').hidden = false; $('ls-err').textContent = d.error || 'switching failed'; }
   await loadLeagueEvent();
 }
+function leagueEventStart(iso) {
+  const t = iso ? new Date(iso) : null;
+  return t && !isNaN(t) ? t.toLocaleString(undefined, {weekday: 'short', day: 'numeric', month: 'short',
+                                                       hour: '2-digit', minute: '2-digit'}) : '';
+}
+// The events the league service offers; the row stays hidden without a service or a list.
+async function loadLeagueEventList(asked) {
+  const row = $('ls-pick-row'), sel = $('ls-pick'), league = profileSectionsFor;
+  let d;
+  try { d = await (await fetch('/api/league-event/list', {cache: 'no-store'})).json(); }
+  catch (e) { d = {ok: false, configured: true, error: 'Control Center not reachable.'}; }
+  if (league !== profileSectionsFor) return;   // the league changed while the list was asked
+  if (!d.configured || (d.ok && !d.supported)) { row.hidden = true; return; }
+  if (!d.ok) {
+    if (asked) { $('ls-err').hidden = false; $('ls-err').textContent = d.error || 'the event list failed'; }
+    row.hidden = sel.options.length === 0;
+    return;
+  }
+  sel.textContent = '';
+  const head = document.createElement('option');
+  head.value = '';
+  head.textContent = d.events.length ? 'Choose an event (' + d.events.length + ')' : 'No event to load right now';
+  sel.appendChild(head);
+  d.events.forEach(e => {
+    const o = document.createElement('option');
+    o.value = e.ref;
+    o.textContent = [leagueEventStart(e.starts_at), e.title || e.ref].filter(Boolean).join(' · ');
+    sel.appendChild(o);
+  });
+  row.hidden = false;
+}
+function pickLeagueEvent() {
+  const ref = $('ls-pick').value;
+  if (ref) $('ls-ref').value = ref;
+}
 async function loadLeagueEventRef() {
   const ref = $('ls-ref').value.trim();
   $('ls-err').hidden = true;
@@ -3766,7 +3804,7 @@ async function saveProfileEnv() {
   b.textContent = 'Saved ✓';
   setTimeout(() => { b.innerHTML = orig; b.disabled = false; }, 1400);
   loadProfileEnv();                        // reflect the canonical file (masked again)
-  loadLeagueEvent();
+  loadLeagueEvent(); loadLeagueEventList();
   fetch('/api/profiles', {cache: 'no-store'}).then(r => r.json())
     .then(d => { if (d.ok) setHeaderLogo(d.active, d.logo); }).catch(() => {});
 }

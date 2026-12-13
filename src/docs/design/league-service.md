@@ -44,7 +44,8 @@ the same when it was edited into the file by hand. In simulation mode
 the loopback fake (`tools/event-sim/fakes/league_sim.py`) and never the real service.
 
 The league service shows a reference on its own match or event page. The producer
-enters it in the Control Center, which then loads the event from the service: its
+picks the event from the service's list of upcoming events or enters the reference in the
+Control Center, which then loads the event from the service: its
 races in order (the legs of a CTC match, one race for a CLR event) and the widgets.
 The relay keeps the reference, the race list and the current race in
 `runtime/<profile>/league-event.json`; `event stop` clears it. Every call names the
@@ -83,6 +84,7 @@ Every request carries `Authorization: Bearer <LEAGUE_SERVICE_KEY>` and the racec
 
 | Call | When | Answer |
 | --- | --- | --- |
+| `GET /v1/events` | The Control Center opens its Profile view, Refresh, and `racecast event league` without a reference. | The events the service can load: reference, title and the first leg's start, in the service's order, at most 50. A service without the list answers 404; the Control Center then offers the reference field only. |
 | `GET /v1/event?ref=` | The producer loads the event in the Control Center. | The event's races and the widgets the service offers. |
 | `POST /v1/live` | Every two seconds and at once on a position change, in race and qualifying mode. | The current value of each widget. |
 | `POST /v1/result` | When the race state turns `finished`, and on the operator's request. | A status, optionally a link and a graphic. |

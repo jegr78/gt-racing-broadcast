@@ -103,9 +103,11 @@ TELEMETRY_RECORD=
   unencrypted, the answers can be altered on the way, and a system `HTTP_PROXY` sees every
   request unless the service host is in `NO_PROXY`. The Control Center refuses any other scheme. Treat the key like a password:
   racecast never shows it in a status or a log, and it travels with `profile export`.
-  In the Control Center's **Profile** view, **League service** takes the reference the
-  service shows on its match or event page and **Load** fetches the event's races and
-  widgets (`racecast event league REF` does the same). `racecast event stop` clears the
+  In the Control Center's **Profile** view, **League service** lists the service's upcoming
+  events under **Upcoming**; picking one fills the reference, and **Load** fetches the event's
+  races and widgets (`racecast event league REF` does the same, `racecast event league` alone
+  lists the events). A service without the list leaves the reference field, which takes the
+  reference the service shows on its match or event page. `racecast event stop` clears the
   loaded event. Without these keys nothing changes. While an event is loaded, the relay
   sends the live race state every two seconds and at once when a position changes, in
   race and qualifying mode: positions, drivers and teams as the Sheet roster names them,
@@ -116,7 +118,7 @@ TELEMETRY_RECORD=
   fastest lap, and the red flags, corrections and confirmed disconnects. The section shows
   the service's answer per race; see [Control Center](Control-Center).
 
-  ![Control Center. Profile view: the League service section with a loaded event, its races and widgets, the Timing page switch and the result picker](images/cc-profile-league-service.png)
+  ![Control Center. Profile view: the League service section with the Upcoming event list, a loaded event, its races and widgets, the Timing page switch and the result picker](images/cc-profile-league-service.png)
 
 - **`LEAGUE_WIDGETS_TIMING`** *(optional)*: `1` shows the league service's widgets above
   the table of the [public live timing](Driver-Telemetry#public-live-timing) page, each

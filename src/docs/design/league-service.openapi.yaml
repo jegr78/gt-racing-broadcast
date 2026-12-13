@@ -12,6 +12,19 @@ servers:
 security:
   - leagueKey: []
 paths:
+  /v1/events:
+    get:
+      summary: The events this service can load now, for the producer to choose from
+      description: >
+        The service chooses the window, for example from 24 hours ago to 14 days ahead, and
+        the order, by start. A service without this endpoint answers 404; racecast then
+        takes the reference by hand only.
+      responses:
+        "200":
+          description: Event list
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/EventList" }
   /v1/event:
     get:
       summary: The event behind a reference, with its races in order and the widgets this service offers
@@ -76,6 +89,22 @@ components:
         title: { type: string, maxLength: 60 }
         form: { type: string, enum: [score, table] }
         sample: { $ref: "#/components/schemas/WidgetValue" }
+    EventList:
+      type: object
+      required: [v, events]
+      properties:
+        v: { type: integer, enum: [1] }
+        events:
+          type: array
+          maxItems: 50
+          description: "racecast drops an entry with a field beyond its limit or a ref listed before, and keeps the first 50."
+          items:
+            type: object
+            required: [ref]
+            properties:
+              ref: { type: string, maxLength: 128, description: "The reference GET /v1/event takes." }
+              title: { type: string, maxLength: 80, description: "The same title GET /v1/event answers." }
+              starts_at: { type: string, format: date-time, description: "The first leg's start with its UTC offset. Absent without a start." }
     EventInfo:
       type: object
       required: [v, races, widgets]

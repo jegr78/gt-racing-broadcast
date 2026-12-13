@@ -2,6 +2,7 @@
 """Simulated league service for the event simulation: every call of the contract in
 src/docs/design/league-service.openapi.yaml.
 
+    GET  /racecast/v1/events            the events it can load, each starting an hour from now
     GET  /racecast/v1/event?ref=        the event's races and widgets
     POST /racecast/v1/live              widget values computed from the standings
     POST /racecast/v1/result            stores the draft, a resend replaces it
@@ -21,7 +22,7 @@ User-Agent and the body; the key is never recorded.
                                  call with exactly this until an empty body clears it
     POST /_sim/fail              fault rules (loopback_http); targets `call:<call>`, `service`
 
-Calls: event, live, result, result-status, graphic. `LeagueSim.env()` gives RACECAST_SIMULATION=1
+Calls: events, event, live, result, result-status, graphic. `LeagueSim.env()` gives RACECAST_SIMULATION=1
 and the RACECAST_SIM_LEAGUE_SERVICE_URL/_KEY pair.
 
     python3 tools/event-sim/fakes/league_sim.py --port 0 --ready-file league.json
@@ -48,7 +49,7 @@ KEY_ENV = "RACECAST_SIM_LEAGUE_SERVICE_KEY"             # simulation.LEAGUE_SERV
 BASE = "/racecast"
 DEFAULT_KEY = "sim-league-key"
 DEFAULT_REF = "SIM-MATCH-1"
-CALLS = ("event", "live", "result", "result-status", "graphic")
+CALLS = ("events", "event", "live", "result", "result-status", "graphic")
 RESULT_LINK = "https://league.example/sim/results/{ref}/{race}"   # never fetched
 
 
@@ -185,7 +186,7 @@ class LeagueSim(loopback_http.LoopbackServer):
     def _call_name(method, path):
         if method == "GET" and path.startswith(BASE + "/v1/graphic/") and path.endswith(".png"):
             return "graphic"
-        return {("GET", BASE + "/v1/event"): "event", ("POST", BASE + "/v1/live"): "live",
+        return {("GET", BASE + "/v1/events"): "events", ("GET", BASE + "/v1/event"): "event", ("POST", BASE + "/v1/live"): "live",
                 ("POST", BASE + "/v1/result"): "result",
                 ("GET", BASE + "/v1/result"): "result-status"}.get((method, path))
 
@@ -246,6 +247,11 @@ class LeagueSim(loopback_http.LoopbackServer):
                                 "race": q.get("race") or (doc or {}).get("race"),
                                 "user_agent": headers.get("User-Agent"), "body": doc})
         return reply(answer)
+
+    def _on_events(self, _q, _doc):
+        start = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(self.clock() + 3600))
+        return 200, {"v": 1, "events": [{"ref": ref, "title": e.get("title", ""), "starts_at": start}
+                                        for ref, e in self.events.items()]}
 
     def _on_event(self, q, _doc):
         event = self.events.get(q.get("ref") or "")

@@ -745,6 +745,8 @@ def make_handler(ctx):
                 return self._json(ctx["timing_host_status"]())
             if path == "/api/league-event":
                 return self._json(ctx["league_event"]())
+            if path == "/api/league-event/list":
+                return self._json(ctx["league_events"]())
             if path == "/api/race-review":
                 return self._json(ctx["race_review_list"]())
             if path == "/api/race-review/file":
