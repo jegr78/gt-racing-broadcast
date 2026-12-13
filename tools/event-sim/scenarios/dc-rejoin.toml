@@ -137,7 +137,8 @@ at = "after:viewer_open"
 role = "race_control"
 do = "confirm_dc"
 args = { entry = "Cedar Motorsport #33" }
-expect = ["row(race.entries, 'entry', 'Cedar Motorsport #33').status == 'dc'"]
+expect = ["row(race.entries, 'entry', 'Cedar Motorsport #33').status == 'dc'",
+          "row(race.entries, 'entry', 'Cedar Motorsport #33').pit_stops == 1"]
 timeout = "15s"
 shot = "dc-confirmed-desk"
 

@@ -1423,15 +1423,25 @@ class Service:
         except Exception:
             return set()
 
+    def _dc_stops(self):
+        try:
+            return self._rec.dc_stops() if self._rec is not None else {}
+        except Exception:
+            return {}
+
     def _mark_dc(self, rows, frozen=None):
         """A quiet car whose disconnect Race Control confirmed reads "dc" instead of
         "no_data" or "no_sender" and leaves the track map until it sends again, as does an
-        estimated car whose estimate its DC stopped (`frozen`, else read from the rows). A
-        recorder failure only costs the label, never the tick."""
+        estimated car whose estimate its DC stopped (`frozen`, else read from the rows).
+        Each confirmed DC of the race adds one to the car's pit stops. A recorder failure
+        only costs the label and the stop, never the tick."""
         if frozen is None:
             frozen = {r.get("entry") for r in rows if (r.get("estimate") or {}).get("frozen")}
         dc = self._confirmed_dc()
+        stops = self._dc_stops()
         for row in rows:
+            if "pit_stops" in row and row.get("entry") in stops:
+                row["pit_stops"] = (row["pit_stops"] or 0) + stops[row["entry"]]
             status, entry = row.get("status"), row.get("entry")
             if entry in dc and (status in ("no_data", "no_sender") or (status == "est" and entry in frozen)):
                 row["status"] = "dc"
