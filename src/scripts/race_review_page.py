@@ -31,6 +31,14 @@ PAGE = r"""<!doctype html>
   button:focus-visible, input:focus-visible { outline: 2px solid #2b6cb0; outline-offset: 1px; }
   .slider { display: flex; align-items: center; gap: 8px; }
   input[type=range] { flex: 1 1 auto; min-width: 0; height: 28px; margin: 0; accent-color: var(--ink); }
+  .track { position: relative; flex: 1 1 auto; min-width: 0; }
+  .track input[type=range] { width: 100%; }
+  #ticks { position: relative; height: 10px; margin: 0 7px; }
+  .tick { position: absolute; top: 0; width: 2px; height: 10px; margin-left: -1px; background: var(--muted); }
+  .tick.start, .tick.final_lap { background: var(--ok); height: 10px; width: 3px; }
+  .tick.dc, .tick.red_flag { background: var(--bad); width: 3px; }
+  .moments-head { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 6px; }
+  .moments-head select { font: inherit; padding: 4px 8px; border: 1px solid var(--edge); border-radius: 6px; }
   .readout { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 16px; margin: 6px 0 8px; }
   .clock { font-family: var(--mono); font-size: 22px; font-weight: 600; }
   .banner { border: 1px solid var(--bad); color: var(--bad); border-radius: 6px; padding: 5px 9px; margin-bottom: 8px; font-weight: 600; }
@@ -56,7 +64,7 @@ PAGE = r"""<!doctype html>
   #status { margin: 14px 0; }
   #status.err { color: var(--bad); }
   [hidden] { display: none !important; }
-  @media print { button, .slider, .filter, .races { display: none; } details { break-inside: avoid; } }
+  @media print { button, .slider, .filter, .races, .moments-head { display: none; } details { break-inside: avoid; } }
 </style>
 </head>
 <body>
@@ -74,7 +82,10 @@ PAGE = r"""<!doctype html>
       <div class="races" id="races"></div>
       <div class="slider">
         <button type="button" id="back" aria-label="One second earlier">&#8249;</button>
-        <input type="range" id="slider" min="0" max="0" step="1" value="0" aria-label="Time in the recording">
+        <div class="track">
+          <input type="range" id="slider" min="0" max="0" step="1" value="0" aria-label="Time in the recording">
+          <div id="ticks" aria-hidden="true"></div>
+        </div>
         <button type="button" id="fwd" aria-label="One second later">&#8250;</button>
       </div>
       <div class="readout"><span class="clock" id="clock">-</span><span id="elapsed" class="muted"></span>
@@ -84,6 +95,22 @@ PAGE = r"""<!doctype html>
         <thead><tr><th class="num">Pos</th><th>Car</th><th class="num">Laps</th><th class="num">Gap</th>
           <th class="num">Int.</th><th>Status</th><th class="num">Pits</th><th class="num">Corr.</th><th>Tyre</th><th>Sets</th></tr></thead>
         <tbody id="rows"></tbody>
+      </table></div>
+    </section>
+    <section aria-labelledby="h-moments">
+      <h2 id="h-moments">Moments</h2>
+      <div class="moments-head">
+        <label for="moment-kind" class="muted">Show</label>
+        <select id="moment-kind">
+          <option value="">All moments</option><option value="start">Race starts</option>
+          <option value="pit">Pit stops</option><option value="dc">DCs</option>
+          <option value="red_flag">Red flags</option><option value="final_lap">Final laps</option>
+        </select>
+        <span class="muted">The marks under the time slider show the same moments.</span>
+      </div>
+      <div class="tbl"><table>
+        <thead><tr><th>Time</th><th>Moment</th><th>Car</th><th></th></tr></thead>
+        <tbody id="moments"></tbody>
       </table></div>
     </section>
     <section aria-labelledby="h-events">
@@ -231,6 +258,38 @@ var ReviewCore = (function () {
       if (list[mid][0] <= i) { pick = list[mid]; lo = mid + 1; } else hi = mid - 1;
     }
     return pick && {pit_stops: pick[1], compound: pick[2]};
+  };
+
+  // What happened when, sorted by time: each race's start and final lap, every pit stop
+  // (a pit stop count that rises), each DC that was not dismissed or withdrawn, and each
+  // red flag. `events` is the recording's DC and red flag list.
+  var RUNNING = {racing: 1, final_lap: 1, finishing: 1, finished: 1};
+  Samples.prototype.moments = function (events) {
+    var out = [], self = this;
+    this.races().forEach(function (r) {
+      var started = false, last = false;
+      for (var i = r[0]; i <= r[1]; i++) {
+        var st = self.states[i];
+        if (!started && RUNNING[st]) { out.push({t: self.t[i], kind: "start"}); started = true; }
+        if (!last && st === "final_lap") { out.push({t: self.t[i], kind: "final_lap"}); last = true; }
+      }
+    });
+    Object.keys(this.track).forEach(function (entry) {
+      var list = self.track[entry];
+      for (var k = 1; k < list.length; k++) {
+        var was = list[k - 1][1], now = list[k][1];
+        if (typeof was === "number" && typeof now === "number" && now > was)
+          out.push({t: self.t[list[k][0]], kind: "pit", entry: entry, stop: now, compound: list[k][2]});
+      }
+    });
+    (events || []).forEach(function (ev) {
+      var at = typeof ev.last_packet === "number" ? ev.last_packet : ev.opened;
+      if (typeof at !== "number") return;
+      if (ev.kind === "red_flag") out.push({t: at, kind: "red_flag", ev: ev});
+      else if (ev.state !== "dismissed" && !ev.withdrawn_by)
+        out.push({t: at, kind: "dc", entry: String(ev.entry), ev: ev});
+    });
+    return out.sort(function (a, b) { return a.t - b.t; });
   };
 
   // The fastest lap GT7 took as valid, or null: a lap without a verdict is never best.
@@ -430,6 +489,37 @@ var ReviewCore = (function () {
     $("events").replaceChildren.apply($("events"), rows);
   }
 
+  var MOMENT_NAMES = {start: "Race start", final_lap: "Final lap", red_flag: "Red flag", dc: "DC"};
+  function momentText(m) {
+    if (m.kind === "pit") return "Pit stop " + m.stop + (m.compound ? ", " + m.compound : "");
+    if (m.kind === "dc" || m.kind === "red_flag") return eventText(m.ev);
+    return MOMENT_NAMES[m.kind] || m.kind;
+  }
+  function renderMoments() {
+    var all = S.n ? S.moments(data.events) : [], ticks = $("ticks"), span = Math.max(1, S.n - 1);
+    ticks.replaceChildren.apply(ticks, all.map(function (m) {
+      var tick = el("span", "tick " + m.kind);
+      tick.style.left = (100 * S.nearest(m.t) / span) + "%";
+      tick.title = clock(m.t) + " " + momentText(m) + (m.entry ? ", " + m.entry : "");
+      return tick;
+    }));
+    function list() {
+      var kind = $("moment-kind").value;
+      var rows = all.filter(function (m) { return !kind || m.kind === kind; }).map(function (m) {
+        var tr = el("tr"), go = el("td"), b = el("button", "", "Show");
+        b.type = "button";
+        b.addEventListener("click", function () { showTime(m.t); });
+        go.append(b);
+        tr.append(el("td", "mono", clock(m.t)), el("td", "", momentText(m)), el("td", "", text(m.entry)), go);
+        return tr;
+      });
+      if (!rows.length) return none($("moments"), "None recorded.", 4);
+      $("moments").replaceChildren.apply($("moments"), rows);
+    }
+    $("moment-kind").addEventListener("change", list);
+    list();
+  }
+
   function lapTable(entry, laps, best) {
     var table = el("table"), thead = el("thead"), head = el("tr"), body = el("tbody"), prevLap = null;
     ["Lap", "Time", "Driver", "Tyre", "Pit"].forEach(function (h, i) { head.append(el("th", i < 2 ? "num" : "", h)); });
@@ -561,6 +651,7 @@ var ReviewCore = (function () {
     renderRaces();
     if (S.n) show(S.n - 1);
     else none($("rows"), "No standings were recorded.", 9);
+    renderMoments();
     renderEvents();
     renderLaps();
     renderLog();

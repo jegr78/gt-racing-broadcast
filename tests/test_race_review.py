@@ -244,6 +244,33 @@ def t_the_page_shows_what_the_relay_shows_for_every_asked_time():
         assert car == {"pit_stops": 0, "compound": "RM"}, car
 
 
+def t_the_moments_name_the_start_each_pit_stop_dc_red_flag_and_the_final_lap():
+    def row(entry, pits, compound):
+        return {"entry": entry, "pit_stops": pits, "compound": compound}
+    samples = [(1.0, {"state": "waiting", "rows": [row("A", 0, "RM"), row("B", 0, "RM")]}),
+               (2.0, {"state": "racing", "rows": [row("A", 0, "RM"), row("B", 0, "RM")]}),
+               (3.0, {"state": "racing", "rows": [row("A", 1, "RH"), row("B", 0, "RM")]}),
+               (4.0, {"state": "final_lap", "rows": [row("A", 1, "RH"), row("B", 0, "RM")]}),
+               (5.0, {"state": "final_lap", "rows": [row("A", 1, "RH"), row("B", 1, "RM")]}),
+               (6.0, {"state": "finished", "rows": [row("A", 1, "RH"), row("B", 1, "RM")]})]
+    events = [{"kind": "dc", "state": "confirmed", "entry": "B", "last_packet": 3.5},
+              {"kind": "dc", "state": "dismissed", "entry": "A", "last_packet": 2.2},
+              {"kind": "dc", "state": "confirmed", "entry": "A", "last_packet": 2.4, "withdrawn_by": "RC"},
+              {"kind": "red_flag", "opened": 2.5}]
+    b64 = rv.pack({"samples": rv.encode_samples(samples)})
+    got = _node(_core() + "\n(async function () {\n" +
+                "  const data = await ReviewCore.unpack(" + json.dumps(b64) + ");\n" +
+                "  const s = new ReviewCore.Samples(data.samples);\n" +
+                "  const m = s.moments(" + json.dumps(events) + ").map(x => [x.t, x.kind, x.entry || null, x.stop || null]);\n" +
+                "  process.stdout.write(JSON.stringify(m));\n})();\n")
+    if got is None:
+        return
+    assert got == [[2.0, "start", None, None], [2.5, "red_flag", None, None], [3.0, "pit", "A", 1],
+                   [3.5, "dc", "B", None], [4.0, "final_lap", None, None], [5.0, "pit", "B", 1]], got
+    page = race_review_page.PAGE
+    assert 'id="h-moments"' in page and 'id="ticks"' in page, "the page lists the moments and marks them on the slider"
+
+
 def t_an_old_recording_without_lap_times_still_gives_a_review():
     with tempfile.TemporaryDirectory() as d:
         path = make_event(d, races=1, cars=3, seconds=30, laps=False)
