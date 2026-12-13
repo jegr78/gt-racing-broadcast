@@ -749,17 +749,6 @@ caption = "The crew reloads its pages for the race event"
 focus = ["director", "race_control"]
 
 [[step]]
-id = "race_tower_tyres"
-at = "after:reload_director"
-role = "director"
-do = "display"
-args = { compound = true }
-expect = ["race.settings.show_compound"]
-timeout = "10s"
-caption = "For the race the director shows the tyre column on the tower again"
-focus = ["director"]
-
-[[step]]
 id = "reload_race_control"
 at = "after:reload_director"
 role = "race_control"
@@ -785,8 +774,19 @@ role = "viewer"
 do = "open"
 
 [[step]]
-id = "race_settings"
+id = "race_tower_tyres"
 at = "after:reload_timing"
+role = "director"
+do = "display"
+args = { compound = true }
+expect = ["race.settings.show_compound"]
+timeout = "10s"
+caption = "For the race the director shows the tyre column on the tower again"
+focus = ["director"]
+
+[[step]]
+id = "race_settings"
+at = "after:race_tower_tyres"
 role = "producer"
 do = "race_settings"
 args = { formation = true, finish_mode = "laps" }

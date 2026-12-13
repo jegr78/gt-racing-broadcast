@@ -3309,6 +3309,14 @@ def _full():
     return scenario.load(os.path.join(SIM, "scenarios", "full.toml"), REG)
 
 
+def t_the_race_day_reloads_every_crew_page_before_any_other_step():
+    steps = _full().steps
+    reloads = ["reload_director", "reload_race_control", "reload_cockpit", "reload_overlay", "reload_timing"]
+    hung = [(st.id, st.at.ref) for st in steps
+            if st.at.kind == "after" and st.at.ref in reloads[:-1] and st.id not in reloads]
+    assert not hung, f"a step between the reloads shows a crew page still on the old relay: {hung}"
+
+
 def t_no_captioned_action_follows_an_element_shot_of_its_page_at_once():
     with open(os.path.join(SIM, "scenarios", "full.toml"), "rb") as fh:
         steps = tomllib.load(fh)["step"]
