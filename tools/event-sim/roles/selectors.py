@@ -26,6 +26,10 @@ PRODUCER = {
     "invite": "#evt-invite-text", "timing": "#evt-timing-text",
     "league_ref": "#ls-ref", "league_load": "#ls-load", "league_event": "#ls-event", "league_timing": "#ls-timing",
     "league_title": "#ls-title", "league_error": "#ls-err", "league_races": "#ls-races",
+    "report_gen": "#report-gen", "report_frame": "#report-frame", "report_msg": "#report-msg",
+    "review_download": "#rr-list a.linkbtn",
+    # The race review file the producer opens from the Report view's download.
+    "moments": "#moments tr", "moment_kind": "#moment-kind", "moment_show": "#moments tr:nth-child({n}) button",
 }
 
 DIRECTOR = {
@@ -81,6 +85,9 @@ RACE_CONTROL = {
     "early_keep": '.dd .early .row:has(select[aria-label="Count the change of {entry}"]) button[data-label="Keep old car"]',
     "snapshot_rows": "#rows tr",   # the frozen standings Show standings opens in a new tab
     "tyre_entries": '.dd tr:has(select[aria-label^="Tyre compound of "]) > td:first-child',
+    # A driver change opens a lobby set the tyre table asks the compound of.
+    "lobby_set_entries": '.dd tr:has(select[aria-label^="Compound of the "][aria-label*="lobby"]) > td:first-child',
+    "lobby_set": '.dd tr:has(select[aria-label="Tyre compound of {entry}"]) select[aria-label^="Compound of the "][aria-label*="lobby"]',
     "button": '.dd button[data-label="{label}"]',
     "select": '.dd select[aria-label="{label}"]',
     "input": '.dd input[aria-label="{label}"]',
@@ -194,7 +201,7 @@ READY = {"PRODUCER": "#evt-track", "DIRECTOR": "body:not(.solo) #nextBtn, body.s
          "DASHBOARD": "#status", "TERMINAL": "#screen"}
 
 SOURCES = {
-    "PRODUCER": ("src/ui/control-center.html",),
+    "PRODUCER": ("src/ui/control-center.html", "src/scripts/race_review_page.py"),
     "DIRECTOR": ("src/director/director-panel.html", "src/console/driver-desk.js"),
     "RACE_CONTROL": ("src/racecontrol/race-control.html", "src/console/driver-desk.js",
                      "src/console/race-snapshot.html"),

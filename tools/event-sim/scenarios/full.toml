@@ -26,12 +26,13 @@
 # Before each stint change the invite page registers one driver of the next stint and
 # Race Control approves it; each car boxes in its own second to last lobby lap, the
 # splitscreen goes on program once the leader stands in the box, and the director presses
-# NEXT; Race Control enters the new stint's compounds and every running team's driver swaps
-# in the new lobby; Race Control enters the DC team's rejoin time before the change, and its
+# NEXT; every running team's driver swaps in the new lobby and Race Control names each
+# car's compound as it changes; Race Control enters the DC team's rejoin time before the change, and its
 # stint 2 driver leaves the box on that GO countdown, a lap down. A red flag in stint 2 ends in a
 # keep-gaps restart whose cars leave the box on Race Control's GO countdowns. In stint 3 a pit stop with a compound change; Race Control calls
 # the final lap when the race timer runs out; after the outro the director ends Part 1,
-# the only Part, which stops the event.
+# the only Part, which stops the event. The producer then generates the post-event report and
+# opens the race review at its moments.
 # Of its 69 screenshots, 60 carry deck image names (`<slide>-<n>`): the race-day subset of the
 # deck, see tools/CLAUDE.md for the families it does not produce. Two show the live timing
 # page, three show the program where the obs role checks that the live timing table and
@@ -82,6 +83,7 @@ args = { path = "/status" }
 expect = ["relay.up"]
 
 # The Control Center loads before the first caption, so the film opens on the painted page.
+
 [[step]]
 id = "producer_open"
 at = "after:relay_up"
@@ -134,6 +136,7 @@ caption = "The director approves the Q1 link of Comms 1"
 focus = ["director", "commentator:Comms 1"]
 
 # The cockpit keeps the area it shows; back to Timing for the cockpit shots.
+
 [[step]]
 id = "cockpit1_timing"
 at = "after:approve_first"
@@ -232,6 +235,7 @@ focus = ["driver"]
 # The pace evens out the finalists' grid slots 0.8 m/s above the first slot's pace and the
 # spread keeps each lap close to it: P1 to P7 of Q1 lie within a few tenths, 1.1 s or more
 # ahead of P8.
+
 [[step]]
 id = "quali_register"
 at = "after:quali_signup"
@@ -262,6 +266,7 @@ caption = "Race Control approves the 14 Q1 requests with Approve all"
 focus = ["race_control", "driver"]
 
 # The compound holds per car, so Racing Soft carries into the Super Pole.
+
 [[step]]
 id = "quali_tyres"
 at = "after:quali_approve"
@@ -308,6 +313,7 @@ caption = "The director shows the driver dashboard as the cars go out"
 focus = ["director", "program"]
 
 # Qualifying runs on one compound, so the tower drops the tyre column until race day.
+
 [[step]]
 id = "quali_tower_tyres"
 at = "after:dashboard"
@@ -336,6 +342,7 @@ caption = "Northwind Racing #18 drives, but its sender sends nothing"
 focus = ["race_control", "viewer"]
 
 # Race Control adds a lap by hand once the other cars' first laps are timed.
+
 [[step]]
 id = "quali_first_times"
 at = "after:quali_silent"
@@ -365,6 +372,7 @@ args = { area = "qualifying" }
 shot = { name = "quali-desk-1", role = "race_control", element = ".area[data-area=\"qualifying\"]" }
 
 # The public timing shows it after its 30 s delay, so the read and the step wait 45 s.
+
 [[step]]
 id = "quali_timing"
 at = "after:quali_desk"
@@ -414,6 +422,7 @@ expect = ["relay.up"]
 shot = { name = "quali-tower-gap-1", role = "page:overlay", element = "#drivers-tower" }
 
 # The public timing shows it after its 30 s delay, so the read and the step wait 45 s.
+
 [[step]]
 id = "quali_field"
 at = "after:shot_quali_tower_gap_1"
@@ -426,6 +435,7 @@ caption = "The public timing ranks every car by its best Q1 lap"
 focus = ["viewer", "program"]
 
 # The Super Pole row waits on Feed B, so its link is approved while Q1 runs.
+
 [[step]]
 id = "sp_submit"
 at = "after:quali_field"
@@ -506,6 +516,7 @@ caption = "The desk proposes the 7 fastest cars of Q1 by best lap for the Super 
 focus = ["race_control"]
 
 # The pace of quali_register makes these 7 the top of Q1, so the proposal stands.
+
 [[step]]
 id = "quali_advance"
 at = "after:advance_proposal+6s"
@@ -521,6 +532,7 @@ focus = ["race_control", "director"]
 # Each finalist is 0.15 m/s quicker than in Q1, a few tenths a lap, and Meridian 0.35 more,
 # so it takes pole by 0.1 to 0.8 s.
 # The panel's qualifying editor marks the Super Pole row CONFIRMED at its next poll.
+
 [[step]]
 id = "advance_director"
 at = "after:quali_advance"
@@ -569,6 +581,7 @@ caption = "Race Control approves the 7 Super Pole requests with Approve all"
 focus = ["race_control"]
 
 # The Q1 timer stands finished: only a reset timer takes a new length and starts again.
+
 [[step]]
 id = "sp_timer_reset"
 at = "after:sp_approve"
@@ -637,6 +650,7 @@ caption = "Each finalist sets its Super Pole lap"
 focus = ["race_control", "viewer"]
 
 # The public timing shows it after its 30 s delay, so the read and the step wait 45 s.
+
 [[step]]
 id = "sp_field"
 at = "after:sp_laps_in"
@@ -679,6 +693,7 @@ caption = "The director presses QUALI RESULT: the result goes on air"
 focus = ["director", "program"]
 
 # The public timing shows it after its 30 s delay, so the read and the step wait 45 s.
+
 [[step]]
 id = "quali_result_public"
 at = "after:quali_result_on_air"
@@ -703,6 +718,7 @@ caption = "On air the table turns through the Q1, Super Pole and final result pa
 focus = ["program", "director"]
 
 # Off air before the end, so the race day's Stint scene starts without the table.
+
 [[step]]
 id = "quali_result_off"
 at = "after:quali_result_held"
@@ -725,6 +741,7 @@ caption = "The director ends the qualifying broadcast, and the event stops with 
 focus = ["director", "program"]
 
 # The relay's own `event stop` releases the OBS feeds in the seconds after the relay died.
+
 [[step]]
 id = "start_event"
 at = "after:quali_stop+5s"
@@ -740,6 +757,7 @@ card = { title = "Race day", subtitle = "Three stints, two driver swaps" }
 caption = "The next day the producer starts the race event, without the Qualifying option"
 
 # The relay restarted with the event: every crew page still open from the qualifying reloads.
+
 [[step]]
 id = "reload_director"
 at = "after:start_event"
@@ -795,6 +813,7 @@ expect = ["race.settings.formation",
 caption = "The producer sets the race: a formation lap and a finish by laps"
 
 # The qualifying event's stop ended its invite: the driver page opens the race event's.
+
 [[step]]
 id = "producer_away"
 at = "after:race_settings"
@@ -843,7 +862,7 @@ id = "register"
 at = "after:driver_guest"
 role = "drivers"
 do = "register"
-args = { stints = 3, now = [1], skip = [{ entry = "Juniper Motorsport #10", stint = 1 }, { entry = "Kestrel Sim Racing #12", stint = 2 }] }
+args = { stints = 3, now = [1], pace = { "Cedar Motorsport #33" = -0.12, "Delta Sim Team #44" = -0.18, "Echo Racing #55" = -0.24, "Falcon Engineering #66" = -0.3, "Granite GP #77" = -0.36, "Harbor Lights #88" = -0.42, "Ion Racing #9" = -0.48, "Juniper Motorsport #10" = -0.54, "Kestrel Sim Racing #12" = -0.6, "Lakeside Racing #14" = -0.66, "Meridian Team #16" = -0.72, "Northwind Racing #18" = -0.78 }, skip = [{ entry = "Juniper Motorsport #10", stint = 1 }, { entry = "Kestrel Sim Racing #12", stint = 2 }] }
 expect = ["result('register').registered == 13"]
 caption = "The other stint 1 drivers register"
 focus = ["driver"]
@@ -971,6 +990,7 @@ expect = ["not page('commentator:Comms 3').on_air"]
 timeout = "20s"
 
 # The race event has a new timing link.
+
 [[step]]
 id = "cockpit3_away"
 at = "after:cockpit3"
@@ -984,6 +1004,7 @@ role = "viewer"
 do = "open"
 
 # The qualifying timer stands finished: Race start starts only a timer that never started.
+
 [[step]]
 id = "timer_reset"
 at = "after:timing_race"
@@ -996,6 +1017,7 @@ caption = "The director resets the timer that ran in qualifying"
 focus = ["director", "program"]
 
 # The race's length up to stint 3's fifth lobby lap, with the two swaps and the red flag, so the timer runs out just before Race Control calls the final lap.
+
 [[step]]
 id = "timer_set"
 at = "after:timer_reset"
@@ -1010,6 +1032,7 @@ focus = ["director", "program"]
 
 # The knockout of the day before set the starting grid: the Super Pole's 7 first, with
 # its pole sitter on pole, then Q1's other 7. The lobby host sets it in GT7.
+
 [[step]]
 id = "grid_quali"
 at = "after:timer_set+5s"
@@ -1022,6 +1045,7 @@ expect = ["race.grid.source == 'qualifying'", "len(race.grid.order) == 14",
 timeout = "30s"
 
 # The race-day cars joined on the grid in roster order; the host lines them up as the grid says.
+
 [[step]]
 id = "grid_cars"
 at = "after:grid_quali"
@@ -1045,6 +1069,7 @@ caption = "The director puts the starting grid on air"
 focus = ["director", "program"]
 
 # The opacity checks are leaves: a failed one fails the run but skips nothing after it.
+
 [[step]]
 id = "opaque_grid"
 at = "after:grid_on_air"
@@ -1088,6 +1113,7 @@ focus = ["director", "program"]
 
 # The event's default is 7 laps a lobby; Race Control sets each lobby to the host's GT7
 # setting by the next stint's start at the latest.
+
 [[step]]
 id = "stint_laps"
 at = "after:grid_off_air"
@@ -1411,6 +1437,7 @@ expect = ["relay.up"]
 shot = { name = "dc-tower-2", role = "page:overlay", element = "#drivers-tower" }
 
 # The public timing shows it after its 30 s delay, so the read and the step wait 45 s.
+
 [[step]]
 id = "dc_public"
 at = "after:shot_dc_tower_2"
@@ -1502,6 +1529,7 @@ args = { path = "/status" }
 expect = ["relay.up"]
 
 # The public timing runs 30 s behind, so its shot of this moment waits 33 s.
+
 [[step]]
 id = "shot_est_onair_3_public"
 at = "after:shot_est_onair_2+33s"
@@ -1558,6 +1586,7 @@ args = { path = "/status" }
 expect = ["relay.up"]
 
 # The public timing runs 30 s behind, so its shot of this moment waits 33 s.
+
 [[step]]
 id = "shot_new_dnf_6_public"
 at = "after:desk_dnf+33s"
@@ -1787,6 +1816,7 @@ focus = ["program", "director"]
 
 # NEXT cuts the program to the stint. The relay changes each team on its own cars, NEXT
 # or not: a next-lobby car takes over when it leaves its box after its old car stood.
+
 [[step]]
 id = "next2"
 at = "after:half2"
@@ -1807,31 +1837,29 @@ caption = "Each stint 2 driver leaves the box once the team's stint 1 car stands
 focus = ["program", "race_control"]
 
 [[step]]
-id = "changed2"
+id = "compounds2"
 at = "after:change2"
+role = "race_control"
+do = "change_compounds"
+args = { code = "RM", skip = ["Ion Racing #9"], by_entry = { "Apex Works #11" = "RS", "Delta Sim Team #44" = "RS", "Echo Racing #55" = "RH", "Kestrel Sim Racing #12" = "RH", "Meridian Team #16" = "RH" } }
+expect = ["race.compounds['Apex Works #11'].code == 'RS'", "race.compounds['Granite GP #77'].code == 'RM'",
+          "race.compounds['Meridian Team #16'].code == 'RH'"]
+timeout = "15s"
+caption = "Race Control enters each car's compound as its stint 2 driver takes over"
+focus = ["race_control", "program"]
+
+[[step]]
+id = "changed2"
+at = "after:compounds2"
 role = "api"
 do = "get"
 args = { path = "/drivers/race" }
 expect = ["page('drivers').next_waiting == 0"]
 timeout = "5m"
-caption = "The cars leave the box one by one with their stint 2 drivers as their teams' cars arrive"
-focus = ["program", "viewer"]
-
-[[step]]
-id = "compounds2"
-at = "after:changed2"
-role = "race_control"
-do = "compounds"
-args = { code = "RM", skip = ["Ion Racing #9"], by_entry = { "Apex Works #11" = "RS", "Delta Sim Team #44" = "RS", "Echo Racing #55" = "RH", "Kestrel Sim Racing #12" = "RH", "Meridian Team #16" = "RH" } }
-expect = ["race.compounds['Apex Works #11'].code == 'RS'", "race.compounds['Granite GP #77'].code == 'RM'",
-          "race.compounds['Meridian Team #16'].code == 'RH'"]
-soft = ["len(result('compounds2').changed) == 7", "len(result('compounds2').kept) == 6"]
-timeout = "15s"
-caption = "Race Control enters the compounds the stint 2 drivers start on"
 
 [[step]]
 id = "desk_stint2"
-at = "after:compounds2"
+at = "after:changed2"
 role = "race_control"
 do = "view"
 args = { area = "race" }
@@ -1846,6 +1874,7 @@ caption = "Since the race leader stood in the box, the rejoin countdown of Falco
 focus = ["race_control", "program"]
 
 # The DC team's stint 2 driver waits in the new lobby's box and leaves on Race Control's GO.
+
 [[step]]
 id = "rejoin_dc"
 at = "after:go_rejoin_open"
@@ -1910,6 +1939,7 @@ expect = ["relay.up"]
 shot = { name = "swaps-2", role = "page:overlay", element = "#drivers-map" }
 
 # The stint 2 driver of Harbor Lights #88 took over at the change like every other team.
+
 [[step]]
 id = "rejoin_est"
 at = "after:shot_swaps_2"
@@ -2057,6 +2087,7 @@ focus = ["race_control", "program"]
 
 # The cover lies under the Overlay, the HUD and the driver dashboard: the points stay in
 # the middle, clear of their panels, the flag banner and the tower.
+
 [[step]]
 id = "opaque_redflag"
 at = "after:red_flag"
@@ -2067,6 +2098,7 @@ shot = "program-redflag-1"
 
 # The race as it froze, up to 3 s after before_red: cars more than 0.2 s apart keep their
 # order, level ones may swap in between, so the exact order is soft.
+
 [[step]]
 id = "frozen"
 at = "after:red_flag+3s"
@@ -2096,6 +2128,7 @@ args = { path = "/status" }
 expect = ["relay.up"]
 
 # The public timing runs 30 s behind, so its shot of this moment waits 33 s.
+
 [[step]]
 id = "shot_redflag_2_public"
 at = "after:shot_redflag_1+33s"
@@ -2233,6 +2266,7 @@ soft = ["pluck(race.entries, 'entry') == pluck(result('before_red').entries, 'en
 timeout = "5s"
 
 # The lapped car's countdown holds its whole gap from before the flag, the lap included.
+
 [[step]]
 id = "lapped_out"
 at = "after:kept"
@@ -2427,6 +2461,7 @@ focus = ["program", "director"]
 
 # NEXT cuts the program to the stint. The relay changes each team on its own cars, NEXT
 # or not: a next-lobby car takes over when it leaves its box after its old car stood.
+
 [[step]]
 id = "next3"
 at = "after:half3"
@@ -2447,30 +2482,28 @@ caption = "Each stint 3 driver leaves the box once the team's stint 2 car stands
 focus = ["program", "race_control"]
 
 [[step]]
-id = "changed3"
+id = "compounds3"
 at = "after:change3"
+role = "race_control"
+do = "change_compounds"
+args = { code = "RS", skip = ["Ion Racing #9"], by_entry = { "Blue Harbor Racing #22" = "RM", "Granite GP #77" = "RM", "Lakeside Racing #14" = "RH" } }
+expect = ["race.compounds['Cedar Motorsport #33'].code == 'RS'", "race.compounds['Lakeside Racing #14'].code == 'RH'"]
+timeout = "15s"
+caption = "Race Control enters each car's compound as its stint 3 driver takes over"
+focus = ["race_control", "program"]
+
+[[step]]
+id = "changed3"
+at = "after:compounds3"
 role = "api"
 do = "get"
 args = { path = "/drivers/race" }
 expect = ["page('drivers').next_waiting == 0"]
 timeout = "5m"
-caption = "The cars leave the box one by one with their stint 3 drivers as their teams' cars arrive"
-focus = ["program", "viewer"]
-
-[[step]]
-id = "compounds3"
-at = "after:changed3"
-role = "race_control"
-do = "compounds"
-args = { code = "RS", skip = ["Ion Racing #9"], by_entry = { "Blue Harbor Racing #22" = "RM", "Granite GP #77" = "RM", "Lakeside Racing #14" = "RH" } }
-expect = ["race.compounds['Cedar Motorsport #33'].code == 'RS'", "race.compounds['Lakeside Racing #14'].code == 'RH'"]
-soft = ["len(result('compounds3').changed) == 9", "len(result('compounds3').kept) == 4"]
-timeout = "15s"
-caption = "Race Control enters the compounds the stint 3 drivers start on"
 
 [[step]]
 id = "desk_stint3"
-at = "after:compounds3"
+at = "after:changed3"
 role = "race_control"
 do = "view"
 args = { area = "race" }
@@ -2555,6 +2588,7 @@ do = "view"
 args = { area = "race" }
 
 # The final lobby runs its 7 laps: Race Control calls the final lap as the leader starts it.
+
 [[step]]
 id = "last_lap"
 at = "after:desk_race_back2"
@@ -2574,7 +2608,7 @@ expect = ["race.state in ['final_lap', 'finishing', 'finished']",
 timeout = "30s"
 chapter = "The finish"
 caption = "Race Control calls the final lap, and Final Lap shows on the HUD with it"
-focus = ["race_control", "viewer"]
+focus = ["program", "race_control"]
 
 [[step]]
 id = "shot_finallap_2"
@@ -2649,6 +2683,7 @@ args = { path = "/status" }
 expect = ["relay.up"]
 
 # The public timing runs 30 s behind, so its shot of this moment waits 33 s.
+
 [[step]]
 id = "shot_chequered_2_public"
 at = "after:shot_chequered_1+33s"
@@ -2766,6 +2801,7 @@ args = { path = "/status" }
 expect = ["relay.up"]
 
 # The public timing runs 30 s behind, so its shot of this moment waits 33 s.
+
 [[step]]
 id = "shot_finished_2_public"
 at = "after:shot_finished_1+33s"
@@ -2776,6 +2812,7 @@ expect = ["relay.up"]
 shot = { name = "finished-2", role = "viewer" }
 
 # The public timing shows it after its 30 s delay, so the read and the step wait 45 s.
+
 [[step]]
 id = "fastest_public"
 at = "after:shot_finished_2_public"
@@ -2843,3 +2880,77 @@ expect = ["not obs.streaming", "not relay.up"]
 timeout = "60s"
 caption = "The director ends the broadcast, and the event stops with it"
 focus = ["director", "program"]
+
+[[step]]
+id = "report_open"
+at = "after:off_air"
+role = "producer"
+do = "open"
+chapter = "After the race"
+card = { title = "After the race", subtitle = "The report and the race review" }
+caption = "The producer opens the Control Center after the broadcast"
+focus = ["producer"]
+
+[[step]]
+id = "report"
+at = "after:report_open"
+role = "producer"
+do = "report"
+args = { seconds = 8, scroll = 3 }
+caption = "The producer generates the post-event report: uptime, feeds, incidents and on-air time"
+focus = ["producer"]
+
+[[step]]
+id = "review"
+at = "after:report"
+role = "producer"
+do = "race_review"
+args = { seconds = 5 }
+expect = ["result('review').moments >= 10"]
+caption = "The race review for the stewards lists every moment of the race, marked on the time slider"
+focus = ["producer:review"]
+
+[[step]]
+id = "review_start"
+at = "after:review"
+role = "producer"
+do = "review_moment"
+args = { kind = "start", seconds = 5 }
+caption = "Show jumps to the standings at the race start"
+focus = ["producer:review"]
+
+[[step]]
+id = "review_pit"
+at = "after:review_start"
+role = "producer"
+do = "review_moment"
+args = { kind = "pit", seconds = 5 }
+caption = "Each pit stop and driver change, with the tyre the car left on"
+focus = ["producer:review"]
+
+[[step]]
+id = "review_dc"
+at = "after:review_pit"
+role = "producer"
+do = "review_moment"
+args = { kind = "dc", seconds = 5 }
+caption = "Each DC Race Control confirmed, with the standings of that moment"
+focus = ["producer:review"]
+
+[[step]]
+id = "review_red_flag"
+at = "after:review_dc"
+role = "producer"
+do = "review_moment"
+args = { kind = "red_flag", seconds = 5 }
+caption = "The red flag and its restart"
+focus = ["producer:review"]
+
+[[step]]
+id = "review_final_lap"
+at = "after:review_red_flag"
+role = "producer"
+do = "review_moment"
+args = { kind = "final_lap", seconds = 6 }
+caption = "And the final lap, up to the finish"
+focus = ["producer:review"]

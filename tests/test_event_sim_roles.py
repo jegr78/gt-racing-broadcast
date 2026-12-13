@@ -381,7 +381,8 @@ def fails(fn, *needles):
 
 # -- every role, every selector ---------------------------------------------------
 def t_the_registry_has_every_party_and_its_actions():
-    want = {"producer": {"open", "close", "hold", "pick_track", "race_settings", "start_event", "stop_event", "relay_restart", "league", "graphics_labels"},
+    want = {"producer": {"open", "close", "hold", "pick_track", "race_settings", "start_event", "stop_event", "relay_restart", "league", "graphics_labels",
+                         "report", "race_review", "review_moment", "review_close"},
             "director": {"open", "close", "hold", "approve_link", "next", "scene", "red_flag",
                          "show_dashboard", "cue", "chat", "graphic", "pov", "hud", "mode", "start_part",
                          "end_part", "fit", "view", "play", "timer", "timer_key", "live_timing", "league_take",
@@ -390,7 +391,7 @@ def t_the_registry_has_every_party_and_its_actions():
                              "finish", "red_flag",
                              "release", "retire", "rejoin", "go_time", "go_open", "go_minimize", "estimate", "add_lap", "set_time", "correction",
                              "note", "fit", "confirm_dc", "hand_dc", "withdraw_dc", "early_change", "early_keep", "class_laps", "stint_laps", "view", "reject_driver",
-                             "correct_driver", "compound", "compounds", "race_start", "approve_all",
+                             "correct_driver", "compound", "compounds", "change_compounds", "race_start", "approve_all",
                              "show_standings", "restart_stint", "restart_tyres", "tyre_stop", "end_race", "undo_retire", "set_name", "display",
                              "confirm_advance"},
             "commentator": {"open", "close", "hold", "submit_link", "chat", "fit", "view"},
@@ -1997,6 +1998,27 @@ def t_compounds_enters_every_entrys_compound_and_keeps_one_already_set():
     page.els['.dd tr:has(select[aria-label^="Tyre compound of "]) > td:first-child'].texts = []
     fails(lambda: role.do("compounds", {"code": "RS"}), "the tyre table lists no entry")
 
+def t_change_compounds_names_each_new_set_as_its_driver_change_shows():
+    role, page, _ = desk()
+    entries = ["A #1", "B #2", "C #3"]
+    page.add('.dd tr:has(select[aria-label^="Tyre compound of "]) > td:first-child', texts=entries)
+    boxes = {e: _desk_change(page, f'.dd select[aria-label="Tyre compound of {e}"]', "/drivers/race/compound",
+                             "Compound set", options=["", "RS", "RM", "RH"]) for e in entries}
+    boxes["B #2"].value = "RS"
+    lobby = '.dd tr:has(select[aria-label="Tyre compound of B #2"]) select[aria-label^="Compound of the "][aria-label*="lobby"]'
+    _desk_change(page, lobby, "/drivers/race/tyre-set", "Tyre set named: B #2", options=["", "RS", "RM", "RH"])
+    changed = page.add('.dd tr:has(select[aria-label^="Compound of the "][aria-label*="lobby"]) > td:first-child',
+                       texts=["B #2", "A #1"])
+    out = role.do("change_compounds", {"code": "RS", "by_entry": {"A #1": "RH"}, "skip": ["C #3"]})
+    assert out == {"code": "RS", "order": ["B #2", "A #1"]}, f"each team as its change shows: {out}"
+    assert boxes["A #1"].value == "RH" and page.els[lobby].value == "RS", \
+        "a new compound goes into the tyre column, the same one names the new set"
+    assert boxes["C #3"].value == "", "a skipped entry is left as it was"
+    changed.texts = []
+    fails(lambda: role.do("change_compounds", {"code": "RS", "timeout": 2}), "no driver change of A #1, B #2, C #3")
+    fails(lambda: role.do("change_compounds", {"code": "RS", "skip": ["Z #9"]}), "no entry 'Z #9'")
+
+
 class MediaObs:
     """The run's OBS as `play` reads it: one clip's GetMediaInputStatus."""
 
@@ -3177,9 +3199,14 @@ def t_the_bundled_events_run_three_lobbies_and_check_each_commentator_on_program
         free = [s.get("id") for s in raw["step"] if s["role"].split(":")[0] not in ("api", "obs", "stream", "relay")
                 and not str(s.get("at", "")).startswith("after:")]
         assert free == [], f"{name}: without a browser these steps would not be skipped with their chain: {free}"
-        last = loaded.steps[-1]
+        after = ("open", "report", "race_review", "review_moment", "review_close")
+        tail = 0
+        while loaded.steps[-1 - tail].role == "producer" and loaded.steps[-1 - tail].do in after:
+            tail += 1
+        last = loaded.steps[-1 - tail]
         assert last.do == "stop_event" or last.do == "end_part" and "not relay.up" in last.expect, \
-            f"{name}: the step that ends the event is the last step, an end_part only when it stops the relay"
+            f"{name}: the step that ends the event is the last step but the producer's report, " \
+            "an end_part only when it stops the relay"
         assert all(s.expect for s in loaded.steps if s.role == "api"), f"{name}: every probe step asserts something"
 
 
@@ -3302,7 +3329,7 @@ QUALI_SHOTS = {   # no deck image yet: the knockout's advance box, editor badge 
 FULL_CHAPTERS = ["Qualifying (the day before)", "On air: Q1 (the day before)", "Super Pole (the day before)",
                  "Qualifying result (the day before)", "Race day: start the event",
                  "Drivers sign up", "Race start", "Stint 1 at the desk", "Next commentator", "Driver swap 1",
-                 "Stint 2 at the desk", "Red flag", "Driver swap 2", "The finish", "Off air"]
+                 "Stint 2 at the desk", "Red flag", "Driver swap 2", "The finish", "Off air", "After the race"]
 
 
 def _full():
@@ -3545,7 +3572,7 @@ def t_the_full_scenario_closes_pages_while_the_film_does_not_need_them():
     assert _after(by, "next3", "cockpit3_back"), "Comms 3 is open again before NEXT puts it on air"
 
 
-def t_the_full_scenario_plays_the_fifteen_chapters_of_the_storyboard():
+def t_the_full_scenario_plays_the_sixteen_chapters_of_the_storyboard():
     steps = _full().steps
     at = {s.id: s.index for s in steps}
     assert [s.chapter for s in steps if s.chapter] == FULL_CHAPTERS, [s.chapter for s in steps if s.chapter]
@@ -3575,8 +3602,15 @@ def t_the_full_scenario_plays_the_fifteen_chapters_of_the_storyboard():
     assert [m for m, _ in plays] == ["intro", "trailer", "outro"], plays
     starts = [s for s in steps if s.do == "start_part"]
     assert starts[-1].index < plays[0][1], f"{starts[-1].id}: the broadcast starts before the intro plays"
-    assert steps[-1].do == "end_part" and steps[-1].id == "off_air" and "not relay.up" in steps[-1].expect, \
+    off = at["off_air"]
+    assert steps[off].do == "end_part" and "not relay.up" in steps[off].expect, \
         "the director's end of the last Part ends the race event"
+    ending = steps[off + 1:]
+    assert [s.do for s in ending] == ["open", "report", "race_review"] + ["review_moment"] * 5 \
+        and all(s.role == "producer" and s.caption for s in ending), \
+        "after the event the producer generates the report and opens the race review's moments"
+    assert [s.args.get("kind") for s in ending[3:]] == ["start", "pit", "dc", "red_flag", "final_lap"], \
+        "the review shows the start, a pit stop, a DC, the red flag and the final lap"
     race_on_air = [s for s in steps if s.do == "scene" and s.args.get("scene") == "Stint"][1]
     assert plays[1][1] < race_on_air.index and plays[2][1] > at["final_lap"] and plays[2][1] < at["off_air"], \
         "intro and trailer before the race's program, the outro after the finish"
@@ -3875,14 +3909,14 @@ def t_the_full_scenario_splits_on_the_leaders_box_entry_and_each_team_changes_at
         assert warm, f"{split.id}: the incoming feed serves before the splitscreen"
         change = [s for s in steps if s.at.ref == nxt.id and s.role == "drivers" and s.do == "change"]
         assert change, f"the next drivers leave their box after {nxt.id}, each once its team's old car stands"
-        changed = [s for s in steps if s.at.ref == change[0].id]
+        compounds = [s for s in steps if s.do == "change_compounds" and s.at.ref == change[0].id]
+        assert compounds and compounds[0].caption and "race_control" in compounds[0].focus, \
+            f"Race Control enters each car's compound as its stint {stint} driver takes over, on camera"
+        changed = [s for s in steps if s.at.ref == compounds[0].id]
         assert changed and "page('drivers').next_waiting == 0" in changed[0].expect and changed[0].timeout == 300, \
             "every team changes at its own box stop, bounded to 5 minutes"
-        assert changed[0].caption and changed[0].focus, f"{changed[0].id}: the film captions the changes"
         assert {f"'{inn}' in obs.program_channels", f"'{out}' not in obs.program_channels"} <= set(nxt.expect), \
             f"{nxt.id} itself cuts to the stint and shows only {inn}"
-        compounds = [s for s in steps if s.do == "compounds" and s.at.ref == changed[0].id]
-        assert compounds, f"Race Control enters the compounds once every stint {stint} driver left the box"
         assert not [s for s in steps if s.role == "drivers" and s.do == "release" and _after(by, s.id, opened[0].id)
                     and _after(by, compounds[0].id, s.id)], "no field-wide release at a swap"
 
@@ -4076,12 +4110,14 @@ def t_the_full_scenario_shows_the_dc_snapshot_the_stint_compounds_crew_chat_and_
     assert suspected and suspected[0].do == "hold" and suspected[0].role == "race_control", \
         f"the suspected phase plays in real time under a caption: {[s.id for s in suspected]}"
     _, _, race = _events(by, steps)
-    sets = [s for s in steps if s.do == "compounds" and _after(by, s.id, race.id)]
-    bounds = (("race_start", "formation"), ("changed2", "rejoin_est"), ("changed3", "last_lap"))
+    sets = [s for s in steps if s.do in ("compounds", "change_compounds") and _after(by, s.id, race.id)]
+    bounds = (("race_start", "formation"), ("change2", "rejoin_est"), ("change3", "last_lap"))
     assert len(sets) == len(bounds), [s.id for s in sets]
     for step, (lo, hi) in zip(sets, bounds, strict=True):
         assert _after(by, step.id, lo) and _after(by, hi, step.id) and step.caption, f"{step.id}: at the start of a stint"
         after = [s for s in steps if s.at.kind == "after" and s.at.ref == step.id]
+        if step.do == "change_compounds":
+            after = [s for s in steps if s.at.kind == "after" and s.at.ref == after[0].id]
         assert len(after) == 1 and after[0].role == "race_control" and after[0].do == "view" \
             and after[0].args.get("area") == "race", \
             f"{step.id} leaves the desk on Dashboard: the race area comes back before its next shot"
