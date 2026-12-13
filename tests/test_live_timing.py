@@ -10,7 +10,7 @@ sys.path.insert(0, os.path.join(ROOT, "src", "scripts"))
 import driver_race  # noqa: E402
 import live_timing as lt  # noqa: E402
 
-ROW_KEYS = {"pos", "class", "class_pos", "class_color", "brand", "brand_name", "number", "color",
+ROW_KEYS = {"pos", "entry", "class", "class_pos", "class_color", "brand", "brand_name", "number", "color",
             "text_color", "driver", "team", "laps", "gap_s", "interval_s", "lapped",
             "last_lap_ms", "best_lap_ms", "quali_ms", "pit_stops", "status", "finished"}
 
@@ -177,7 +177,7 @@ def t_no_snapshot_is_not_ready():
 
 def _result_page(title, kind, rows, **row):
     return {"title": title, "kind": kind, "class": "", "rows": [
-        dict({"pos": i + 1, "entry": e, "number": str(i + 1), "team": f"Team {e}", "color": "#112233",
+        dict({"pos": i + 1, "entry": e, "number": str(i + 1), "driver": f"Driver {e}", "team": f"Team {e}", "color": "#112233",
               "text_color": "#fff", "brand": "bmw", "brand_name": "BMW", "best_ms": ms, "gap_ms": gap}, **row)
         for i, (e, ms, gap) in enumerate(rows)]}
 
@@ -192,8 +192,9 @@ def t_the_shown_result_replaces_the_live_ranking():
     v = lt.view(snap, result=True)
     assert [p["title"] for p in v["result"]["pages"]] == ["Q1", "Qualifying result"], v
     row = v["result"]["pages"][0]["rows"][1]
-    assert row == {"pos": 2, "number": "2", "team": "Team B", "color": "#112233", "text_color": "#fff",
-                   "brand": "bmw", "brand_name": "BMW", "best_lap_ms": 90400, "gap_s": 0.4}, row
+    assert row == {"pos": 2, "entry": "B", "number": "2", "driver": "Driver B", "team": "Team B", "color": "#112233",
+                   "text_color": "#fff", "brand": "bmw", "brand_name": "BMW", "best_lap_ms": 90400, "gap_s": 0.4}, \
+        f"a result row carries the driver and the entry the page falls back to: {row}"
     assert v["result"]["pages"][1]["rows"][1]["gap_s"] is None, v["result"]["pages"][1]
     assert v["phase"] == "qualifying" and len(v["rows"]) == 2, "the live rows stay beside the result"
 

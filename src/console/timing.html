@@ -383,7 +383,7 @@
     resultChoice = resultTitles[parseInt($("result-page").value, 10)] || null;
     if (last) render(last);
   });
-  const RESULT = [["pos", "Pos"], ["brand", ""], ["num", "#"], ["drv", "Team"], ["best", "Time"], ["gap", "Gap"]];
+  const RESULT = [["pos", "Pos"], ["brand", ""], ["num", "#"], ["drv", "Driver"], ["best", "Time"], ["gap", "Gap"]];
   function classHead(c, span) {
     const name = el("span", "", c.name || "Unclassed");
     if (shade(c.color)) name.style.color = shade(c.color);
@@ -547,7 +547,7 @@
                       : ["no_data", "dc", "no_sender"].indexOf(e.status) >= 0 ? "off" : "");
         const all = {
           pos: cell("pos", v.pos, "pos"), brand: brandCell(e), num: numCell(e), tyre: tyreCell(e),
-          drv: page ? cell("drv", el("div", "", e.team || e.entry || ""), "drv") : driverCell(e),
+          drv: page && !e.driver ? cell("drv", el("div", "", e.team || e.entry || ""), "drv") : driverCell(e),
           laps: cell("laps", e.laps), pits: cell("pits", e.pit_stops || 0), quali: cell("quali", lapTime(e.quali_ms)),
           gap: cell("gap", page ? (e.gap_ms > 0 ? plusMs(e.gap_ms) : "")
                     : quali ? (i ? plusMs(v.gap_ms) : typeof e.best_ms === "number" ? "Pole" : "")

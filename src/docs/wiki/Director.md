@@ -195,7 +195,9 @@ and the panel says that the program audio was switched while the old scene stays
 A cut to another scene leaves the table shown in its scene, so the next cut there brings
 it back on air. While another scene is the program the key stays unlit, and a press cuts
 back with the table. A collection imported before the table existed answers with
-re-import advice, see [OBS setup](OBS-Setup#the-live-timing-table). The Companion button
+re-import advice, see [OBS setup](OBS-Setup#the-live-timing-table). Every row names the driver
+and the team; without a `Cup Team` in the Configuration tab the entry name stands for the
+team, without its car number. The Companion button
 `LIVE TIMING` on page 3 does the same as the key.
 
 **The qualifying result.** In qualifying mode a **QUALI RESULT** key sits under LIVE
@@ -211,8 +213,9 @@ Each class follows the order of its first segment, and its pages come in this or
    [starting grid](Driver-Telemetry#starting-grid).
 
 With several classes each title starts with the class name. Without a segment plan
-there is one page, the best lap of each team across the segments. A page names the team,
-its time and the gap to the page's P1. On the result page a car knocked out earlier keeps
+there is one page, the best lap of each team across the segments. A page names the driver
+who set the time and the team, then the time and the gap to the page's P1. A result
+saved before the drivers were stored names the team only. On the result page a car knocked out earlier keeps
 the time that placed it, and its gap counts from the best time of its own stage, so the
 best Q1 knockout shows none, like a car the plan did not place. The result page marks no
 best time as the fastest. A page longer than

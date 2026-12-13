@@ -10,7 +10,7 @@ from driver_race import COUNTING
 PHASES = {"qualifying": "Qualifying", "grid": "Starting Grid", "race": "Live Timing",
           "classification": "Provisional Classification"}
 
-_ROW = ("pos", "brand", "brand_name", "number", "color", "text_color", "driver", "team",
+_ROW = ("pos", "entry", "brand", "brand_name", "number", "color", "text_color", "driver", "team",
         "laps", "gap_s", "interval_s", "lapped", "last_lap_ms", "best_lap_ms", "pit_stops",
         "status", "finished")
 _CLASS = ("class", "class_pos", "class_color")
@@ -52,7 +52,7 @@ def _race_row(r, classes, grid):
     return row
 
 
-_RESULT = ("pos", "number", "color", "text_color", "brand", "brand_name", "team")
+_RESULT = ("pos", "entry", "number", "driver", "color", "text_color", "brand", "brand_name", "team")
 
 
 def _result_page(page):
