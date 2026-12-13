@@ -50,6 +50,8 @@ MAX_WIDGETS = 8
 MAX_VALUES = 8
 MAX_ROWS = 64
 MAX_EVENT_TITLE = 80
+MAX_EVENTS = 50
+MAX_INSTANT = 40
 MAX_TITLE = 60
 MAX_LABEL = 40
 MAX_VALUE = 16
@@ -255,6 +257,39 @@ def parse_event(doc):
             "widgets": widgets[:MAX_WIDGETS]}
 
 
+def _instant(v):
+    """An ISO 8601 instant with its offset as UTC `YYYY-MM-DDTHH:MM:SSZ`, else None."""
+    if not isinstance(v, str) or len(v) > MAX_INSTANT or _has_control(v):
+        return None
+    try:
+        t = datetime.datetime.fromisoformat(v[:-1] + "+00:00" if v.endswith("Z") else v)
+    except ValueError:
+        return None
+    if t.tzinfo is None:
+        return None
+    return t.astimezone(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def parse_events(doc):
+    """EventList as [{ref, title, starts_at}], at most MAX_EVENTS in the service's order, or
+    None when it does not parse. An entry with a field beyond its limit, or a ref seen
+    before, is dropped whole; `title` and `starts_at` are "" when absent."""
+    if not _version_ok(doc) or not isinstance(doc.get("events"), list):
+        return None
+    out, seen = [], set()
+    for item in doc["events"]:
+        if not isinstance(item, dict):
+            continue
+        ref, title = item.get("ref"), _optional(item, "title", MAX_EVENT_TITLE)
+        starts = _instant(item["starts_at"]) if "starts_at" in item else ""
+        if not isinstance(ref, str) or ref_problem(ref) or ref.strip() != ref or ref in seen \
+                or title is _ABSENT or starts is None:
+            continue
+        seen.add(ref)
+        out.append({"ref": ref, "title": title, "starts_at": starts})
+    return out[:MAX_EVENTS]
+
+
 def event_overlays(doc, service_url):
     """{race: overlay_url} of an EventInfo's races whose HUD overlay graphic lies on the
     service's own scheme, host and port."""
@@ -425,6 +460,15 @@ def fetch_event(cfg, ref, **kw):
     if event is None:
         raise ServiceError("the league service's event does not match the contract (v1, at least one race)")
     return dict(event, overlays=event_overlays(doc, cfg.url), graphics=event_graphics(doc, cfg.url))
+
+
+def fetch_events(cfg, **kw):
+    """GET /v1/events: the events the service can load, [{ref, title, starts_at}]. Raises
+    ServiceError, with code 404 from a service that has no list."""
+    events = parse_events(call(cfg, "GET", "/v1/events", **kw))
+    if events is None:
+        raise ServiceError("the league service's event list does not match the contract (v1, events)")
+    return events
 
 
 def post_live(cfg, body, forms=None, **kw):

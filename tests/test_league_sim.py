@@ -46,7 +46,9 @@ def t_every_call_of_the_contract_answers():
         assert len(sim.results[(REF, "leg-1")]["entries"]) == 2, "a resend replaces the draft"
         st, status = _req(sim, "GET", f"/v1/result?ref={REF}&race=leg-1")
         assert st == 200 and status["link"].startswith("https://")
-        assert [c["call"] for c in sim.calls()] == ["event", "live", "result", "result", "result-status"]
+        st, listed = _req(sim, "GET", "/v1/events")
+        assert st == 200 and [e["ref"] for e in listed["events"]] == [REF] and listed["v"] == 1, listed
+        assert [c["call"] for c in sim.calls()] == ["event", "live", "result", "result", "result-status", "events"]
 
 
 def t_a_missing_or_wrong_key_is_refused_and_never_recorded():

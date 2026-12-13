@@ -244,6 +244,54 @@ def t_event_graphics_reads_a_legacy_overlay_url():
         "a listed Overlay wins over the legacy field"
 
 
+def t_parse_events_keeps_each_valid_entry_and_drops_the_rest_whole():
+    ok = {"ref": "match-1", "title": "Week 3: A vs B", "starts_at": "2026-12-20T18:00:00Z"}
+    doc = {"v": 1, "events": [
+        ok,
+        {"ref": "playoff-2", "title": "Final", "starts_at": "2026-12-21T19:30:00+01:00"},
+        {"ref": "match-3"},
+        {"ref": "match-1", "title": "a second entry with the same ref"},
+        {"ref": "x" * 129, "title": "ref too long"},
+        {"ref": "match-4", "title": "t" * 81},
+        {"ref": "match-5", "title": "bad\nline"},
+        {"ref": "match-6", "starts_at": "next friday"},
+        {"ref": "match-7", "starts_at": 1766253600},
+        {"ref": "match-8", "starts_at": "2026-12-20T18:00:00"},
+        "not an object",
+    ]}
+    assert ls.parse_events(doc) == [
+        {"ref": "match-1", "title": "Week 3: A vs B", "starts_at": "2026-12-20T18:00:00Z"},
+        {"ref": "playoff-2", "title": "Final", "starts_at": "2026-12-21T18:30:00Z"},
+        {"ref": "match-3", "title": "", "starts_at": ""},
+    ], ls.parse_events(doc)
+    assert len(ls.parse_events({"v": 1, "events": [dict(ok, ref=f"m-{n}") for n in range(70)]})) == ls.MAX_EVENTS, \
+        "the list is bounded"
+    for bad in ({"v": 2, "events": []}, {"v": 1}, {"v": 1, "events": {}}, [], None):
+        assert ls.parse_events(bad) is None, bad
+    assert ls.parse_events({"v": 1, "events": []}) == [], "an empty list is a valid answer"
+
+
+def t_fetch_events_lists_the_service_events_and_says_when_it_has_no_list():
+    with _sim() as sim:
+        events = ls.fetch_events(_cfg(sim))
+        assert [e["ref"] for e in events] == [league_sim.DEFAULT_REF], events
+        assert events[0]["title"] == "Sim Cup match day" and events[0]["starts_at"].endswith("Z"), events
+        (call,) = sim.calls()
+        assert call["call"] == "events" and call["user_agent"] == http_util.RACECAST_UA, call
+        sim.answer("events", 404, {"error": "not found"})
+        try:
+            ls.fetch_events(_cfg(sim))
+            raise AssertionError("a service without the list must raise")
+        except ls.ServiceError as e:
+            assert e.code == 404, (e.code, str(e))
+        sim.answer("events", 200, {"v": 1, "events": "nope"})
+        try:
+            ls.fetch_events(_cfg(sim))
+            raise AssertionError("a list off the contract must raise")
+        except ls.ServiceError as e:
+            assert "event list does not match the contract" in str(e), str(e)
+
+
 def t_fetch_event_sends_key_and_user_agent():
     with _sim() as sim:
         try:

@@ -134,6 +134,58 @@ def t_without_a_service_nothing_is_called():
     assert not r["ok"] and calls == [], "no configured service, no call"
 
 
+def t_the_event_list_comes_from_the_service_and_a_service_without_it_keeps_the_text_field():
+    with _simulation(), league_sim.LeagueSim(key=KEY) as sim:
+        d = m.league_events_data(rc=_rc(sim.url))
+        assert d["ok"] and d["supported"] and [e["ref"] for e in d["events"]] == [league_sim.DEFAULT_REF], d
+        lines = "\n".join(m._league_events_lines(d))
+        assert league_sim.DEFAULT_REF in lines and "Sim Cup match day" in lines, lines
+        assert KEY not in json.dumps(d) and KEY not in lines, "the key is never in the list"
+        sim.answer("events", 404, {"error": "not found"})
+        d = m.league_events_data(rc=_rc(sim.url))
+        assert d["ok"] and d["supported"] is False and d["events"] == [], d
+        assert "lists no events" in "\n".join(m._league_events_lines(d))
+        sim.answer("events", 500, {"error": "boom"})
+        d = m.league_events_data(rc=_rc(sim.url))
+        assert not d["ok"] and "500" in d["error"], d
+        sim.clear_answers()
+        d = m.league_events_data(rc=_rc(sim.url, key="other-key"))
+        assert not d["ok"] and "LEAGUE_SERVICE_KEY" in d["error"] and "other-key" not in d["error"], d
+    d = m.league_events_data(rc=_rc("", ""))
+    assert d == {"ok": False, "configured": False, "error": m.NO_LEAGUE_SERVICE}, d
+
+
+def t_event_league_without_ref_shows_the_loaded_event_and_the_list(monkey=None):
+    with tempfile.TemporaryDirectory() as d, _simulation(), league_sim.LeagueSim(key=KEY) as sim:
+        rc = _rc(sim.url)
+        saved = (m._active_config, m._apply_active_profile_env, m._runtime_dir)
+        m._active_config, m._apply_active_profile_env, m._runtime_dir = (lambda: rc), (lambda: None), (lambda: d)
+        try:
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                m.event_league_cmd([])
+        finally:
+            m._active_config, m._apply_active_profile_env, m._runtime_dir = saved
+        text = out.getvalue()
+        assert "No league event loaded" in text and league_sim.DEFAULT_REF in text and "Sim Cup match day" in text, text
+
+
+def t_without_a_league_service_event_league_asks_for_no_list():
+    asked = []
+    with tempfile.TemporaryDirectory() as d:
+        saved = (m._active_config, m._apply_active_profile_env, m._runtime_dir, m.league_events_data)
+        m._active_config, m._apply_active_profile_env, m._runtime_dir = (lambda: _rc("", "")), (lambda: None), (lambda: d)
+        m.league_events_data = lambda *a, **k: asked.append(1) or {"ok": True, "configured": True,
+                                                                     "supported": False, "events": []}
+        try:
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                m.event_league_cmd([])
+        finally:
+            m._active_config, m._apply_active_profile_env, m._runtime_dir, m.league_events_data = saved
+    assert asked == [] and out.getvalue().strip() == m.NO_LEAGUE_SERVICE, (asked, out.getvalue())
+
+
 def t_event_stop_clears_the_league_event():
     with tempfile.TemporaryDirectory() as d:
         path = ls.path_in(d)

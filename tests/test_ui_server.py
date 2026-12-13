@@ -222,6 +222,7 @@ def _ctx(jobs=None, init_plan=None, init_step=None, profile_logo=None,
                                            "url": "https://x.example.workers.dev", "relay": None},
             "league_event": lambda: {"ok": True, "configured": False},
             "league_event_load": lambda ref: {"ok": False, "error": "no league service"},
+            "league_events": lambda: {"ok": False, "configured": False, "error": "no league service"},
             "league_timing_set": lambda on: {"ok": True, "on": on},
             "race_review_list": lambda: {"ok": True, "folder": "", "folder_ok": False, "items": []},
             "race_review_file": lambda name: None,
@@ -1840,6 +1841,10 @@ def t_api_league_event_routes():
         code, _b = _post_json(port, "/api/league-event/load", {"ref": 5, "expectedProfile": "demo"})
         assert code == 400
         assert loads == ["M1", "X"], loads
+        ctx["league_events"] = lambda: {"ok": True, "configured": True, "supported": True,
+                                        "events": [{"ref": "M1", "title": "A vs B", "starts_at": ""}]}
+        code, body = _get(port, "/api/league-event/list")
+        assert code == 200 and json.loads(body)["events"][0]["ref"] == "M1", body
     finally:
         httpd.shutdown()
 
@@ -5001,6 +5006,40 @@ def t_profile_sections_follow_the_active_league():
         "the sections reload after the new league is known"
     assert "loadProfileSections();" in page[page.index("function showView("):page.index("function raceReviewDate(")] \
         or "timingHostLoaded = true; loadProfileSections();" in page, "the first Profile view loads them too"
+
+
+def t_the_upcoming_list_shows_only_when_the_league_service_lists_events():
+    out = _cc_node(["leagueEventStart", "loadLeagueEventList", "pickLeagueEvent"], """
+const seen = [];
+async function run(d, asked) { const p = loadLeagueEventList(asked); await tick(); answer('/api/league-event/list', d); await p;
+  seen.push([$('ls-pick-row').hidden, $('ls-pick').options.map(o => o.value)]); }
+await run({ok: false, configured: false, error: 'not set up'});
+await run({ok: true, configured: true, supported: false, events: []});
+await run({ok: true, configured: true, supported: true,
+           events: [{ref: 'match-1', title: 'A vs B', starts_at: '2026-12-20T18:00:00Z'}, {ref: 'playoff-2', title: '', starts_at: ''}]});
+const texts = $('ls-pick').options.map(o => o.textContent);
+$('ls-pick').value = 'playoff-2'; pickLeagueEvent();
+await run({ok: false, configured: true, error: 'HTTP 500'}, true);
+const before = $('ls-pick').options.length;
+const stale = loadLeagueEventList(); await tick(); profileSectionsFor = 'other';
+answer('/api/league-event/list', {ok: true, configured: true, supported: true, events: []}); await stale;
+const kept = $('ls-pick').options.length === before;
+console.log(JSON.stringify({seen, texts, kept, ref: $('ls-ref').value ?? null, err: [$('ls-err').hidden, $('ls-err').textContent]}));""",
+                   "El.prototype.appendChild = function (o) { (this.options = this.options || []).push(o); };"
+                   "const document = {createElement: () => new El()};"
+                   "Object.defineProperty(El.prototype, 'textContent', {get() { return this._t || ''; },"
+                   " set(v) { this._t = v; if (v === '') this.options = []; }, configurable: true});"
+                   "$('ls-pick').options = []; $('ls-pick-row').hidden = true; let profileSectionsFor = 'demo';")
+    if out is not None:
+        d = json.loads(out)
+        assert d["seen"][0] == [True, []] and d["seen"][1] == [True, []], \
+            f"without a league service, or one without the list, the row stays hidden: {d['seen']}"
+        assert d["seen"][2] == [False, ["", "match-1", "playoff-2"]], f"a listed event is an option: {d['seen']}"
+        assert d["texts"][2] == "playoff-2" and "A vs B" in d["texts"][1], d["texts"]
+        assert d["ref"] == "playoff-2", "picking an event fills the reference field"
+        assert d["kept"] is True, "a list asked for the previous league is not shown"
+        assert d["seen"][3][0] is False and d["err"] == [False, "HTTP 500"], \
+            f"a failed Refresh keeps the last list and says why: {d}"
 
 
 def t_a_link_poll_never_supersedes_a_pending_new_link():
