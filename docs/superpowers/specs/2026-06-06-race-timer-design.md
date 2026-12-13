@@ -101,6 +101,12 @@ state — Sheet or local — is newer. This makes a takeover trivial (the new
 machine's relay adopts the Sheet anchor on first poll) without letting a
 stale Sheet revert a fresh local action whose push failed.
 
+The Sheet stamps a write with its arrival time, not the action's. So pushes go out one
+at a time in the order of the actions (the newest queued state follows the one in
+flight), and a poll is not adopted while a push of ours is outstanding or landed during
+the read: an earlier action's push that lands late would otherwise look newer than the
+later local action, and the HUD would show the old value until the next push landed.
+
 ## 4. Display page (`/timer`)
 
 New relay-served page (same pattern as `/hud`): static HTML + JS, served by

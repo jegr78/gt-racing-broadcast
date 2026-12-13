@@ -3294,6 +3294,9 @@ class TimerStore(PushHealth):
         self.last_ok = None               # last successful sheet read
         self.last_error = None
         self.push_status = "disabled" if not push_url else "never"
+        self._push_lock = threading.Lock()
+        self._push_next, self._push_worker = None, False
+        self._push_queued = self._push_landed = 0     # pushes queued / landed, in order
         try:
             os.makedirs(os.path.dirname(self.path) or ".", exist_ok=True)
         except OSError:
@@ -3341,15 +3344,22 @@ class TimerStore(PushHealth):
             return resp.read().decode("utf-8", "replace")
 
     def refresh(self, timeout=10):
+        """Read the Timer tab and adopt it when it is newer. The Sheet stamps a write with
+        its own arrival time, so while a push of ours is on its way, or landed during the
+        read, an older state there looks newer than ours: such a read is not adopted."""
         if not self.csv_url:
             return False
+        with self._push_lock:
+            landed = self._push_landed
         try:
             sheet = parse_timer_tab(self._fetch(self.csv_url, timeout))
         except Exception as e:
             self.last_error = f"{type(e).__name__}: {e}"
             return False
+        with self._push_lock:
+            ours_in_flight = self._push_landed != self._push_queued or self._push_landed != landed
         with self.lock:
-            merged = merge_timer_states(self.state, sheet)
+            merged = self.state if ours_in_flight else merge_timer_states(self.state, sheet)
             if merged is not self.state:
                 self.state = merged
                 self._save_file()
@@ -3372,7 +3382,34 @@ class TimerStore(PushHealth):
         return f"push: {err}"
 
     def _spawn_push(self, payload):
-        threading.Thread(target=self._push, args=(payload,), daemon=True).start()
+        """Queue `payload` for the one push worker, which sends the newest queued state
+        after the one in flight, so the Sheet ends on the last action."""
+        with self._push_lock:
+            self._push_next = payload
+            self._push_queued += 1
+            if self._push_worker:
+                return
+            self._push_worker = True
+        threading.Thread(target=self._push_loop, daemon=True).start()
+
+    def _push_loop(self):
+        while True:
+            with self._push_lock:
+                payload, self._push_next = self._push_next, None
+                if payload is None:
+                    self._push_worker = False
+                    return
+                seq = self._push_queued
+            try:
+                self._push(payload)
+            finally:
+                with self._push_lock:
+                    self._push_landed = seq
+
+    def push_outstanding(self):
+        """True while a queued or running push has not landed yet."""
+        with self._push_lock:
+            return self._push_landed != self._push_queued
 
     @staticmethod
     def _payload(st):
