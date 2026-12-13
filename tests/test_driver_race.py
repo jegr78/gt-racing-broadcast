@@ -352,6 +352,11 @@ def t_a_manual_go_marks_a_leaders_rejoin_and_survives_a_relay_restart():
     assert rows["B"]["rejoin_lead"] is False and rows["B"]["rejoin"] is True, rows["B"]
     assert not any(r["entry"] == "B" for r in again._go.rows(again._wall()))
     assert [r["action"] for r in _audit(path)][-2:] == ["go_manual", "go_manual"], _audit(path)
+    again.go_manual("rc:Anna", "B", True)
+    again.rejoin("rc:Anna", "B", False)
+    rows = {r["entry"]: r for r in again.standings()["entries"]}
+    assert rows["B"]["rejoin_lead"] is False, "taking the rejoin mark off takes the lobby end count with it"
+    assert "B" not in dr._read_json(dr._actions_path_for(path)).get("rejoin_lead", []), "and from the actions file"
 
 
 def t_actions_validate_their_input():

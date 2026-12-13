@@ -2715,10 +2715,14 @@ class Service:
             marks = set(doc.get("rejoin") or [])
             (marks.add if on else marks.discard)(entry)
             doc["rejoin"] = sorted(marks)
+            if not on:
+                doc["rejoin_lead"] = sorted(set(doc.get("rejoin_lead") or []) - {entry})
         with self._lock:
             self._unfrozen()
             self._save_actions(update)
             self._current().rejoin(entry, on)
+            if not on:
+                self._current().rejoin_lead(entry, False)
             self._log(who, "rejoin", entry=entry, on=on)
         return self.standings()
 
