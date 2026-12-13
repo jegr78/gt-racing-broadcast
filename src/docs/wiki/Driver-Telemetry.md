@@ -1498,6 +1498,11 @@ race of the event is in it, complete:
 - the standings at any moment, with a slider over the whole event, as **Browse
   recording** shows them: state, red flag, positions, gaps, intervals, laps down, pit
   stops, tyre, tyre sets and corrections;
+- the **Moments**: each race start, every pit stop with its count and tyre, each DC that
+  Race Control did not dismiss or withdraw, each red flag and each final lap, in time
+  order, with a filter by kind and **Show** to put the standings at that moment. The same
+  moments sit as marks under the slider, green for a start and a final lap, red for a DC
+  and a red flag, grey for a pit stop;
 - the disconnects and red flags with their decisions, each with **Show standings**;
 - the lap times per car and driver with the tyre and the pit stops. A lap GT7 kept out of
   its best lap while it was faster is marked invalid, and the best lap is the fastest one
