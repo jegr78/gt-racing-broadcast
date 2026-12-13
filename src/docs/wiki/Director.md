@@ -168,8 +168,8 @@ are display-only.
 car by overall position with class badge and class position, brand, number, driver and
 team, laps, gap, interval, last lap, best lap and pit stops. It covers the feeds, the
 tower, the HUD and the graphics, while the feed audio stays on air. It shows the same
-data with the same delay as the [driver dashboard](Driver-Telemetry#on-air-and-in-the-cockpit),
-and under a red flag positions only. The header names the phase:
+data with the same delay as the on-air [driver dashboard](Driver-Telemetry#on-air-and-in-the-cockpit),
+and under a red flag positions only. The panel's own Race area stays live. The header names the phase:
 
 | Phase | When |
 |---|---|
@@ -403,7 +403,9 @@ pick the right layout here. The producer usually sets it before the event (see
 ### Driver telemetry
 
 The **Race** area holds the race from the drivers' own telemetry
-([driver guide](Driver-Telemetry)), with the same controls as the Race Control desk. On
+([driver guide](Driver-Telemetry)), with the same controls as the Race Control desk. It
+shows the race live, as the Race Control desk and the Commentator Cockpit do; only the
+tower and the timing table on air run with the delay. On
 top sit the race controls (finish mode, in a single lobby its lap count, **Final lap**,
 **Finish**, the red flag hold); below them tabs split the rest the way the desk's areas do: **Race**,
 **Drivers**, **Corrections**, **Qualifying**, **Dashboard** and **Links** (invite and
