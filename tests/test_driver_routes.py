@@ -4094,6 +4094,12 @@ def t_both_desks_run_the_go_countdowns_with_their_identity():
         audit = [(a["action"], a["who"]) for a in _audit_of(srv)[-3:]]
         assert audit == [("go_time", "race_control:dave"), ("go_start", "director:bob"),
                          ("go_given", "race_control:dave")], audit
+        st, body = post(rc + "go-manual", "dave", entry="Z")
+        row = next(r for r in body["race"]["go"]["rows"] if r["entry"] == "Z")
+        assert st == 200 and row["noref"] and row["state"] == "pending", (st, body)
+        assert post(rc + "go-manual", "dave", entry="C")[0] == 400, "a held car keeps its restart countdown"
+        assert post(rc + "go-manual", "dave", entry="Z", on="yes")[0] == 400
+        assert _audit_of(srv)[-1]["action"] == "go_manual" and _audit_of(srv)[-1]["who"] == "race_control:dave"
     finally:
         srv.shutdown()
 

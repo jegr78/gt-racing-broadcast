@@ -399,8 +399,8 @@ def t_driver_telemetry_controls_for_directors_and_race_control():
 
 def t_race_control_reaches_the_restart_routes_and_nothing_else_new():
     for x in ("red-flag-answer", "restart-point", "restart-order", "restart-stint", "red-flag-end",
-              "go-time", "go-start", "go-given", "dc", "early-exit-dismiss", "restart-tyres", "tyre-set",
-              "quali-advance", "tower-sync"):
+              "go-time", "go-start", "go-given", "go-manual", "dc", "early-exit-dismiss", "restart-tyres",
+              "tyre-set", "quali-advance", "tower-sync"):
         path = ["drivers", "race", x]
         assert cp.decide({"race_control"}, ["race-control"] + path, "POST") == cp.ALLOW, x
         assert cp.decide({"director"}, path, "POST") == cp.ALLOW, x
@@ -409,7 +409,7 @@ def t_race_control_reaches_the_restart_routes_and_nothing_else_new():
         assert cp.decide({"race_control"}, ["race-control"] + path, "GET") == cp.NOT_FOUND, x
     assert cp._DRIVER_DESK_POST == _DESK_POST_BEFORE | {
         ("race", x) for x in ("red-flag-answer", "restart-point", "restart-order", "restart-stint",
-                              "red-flag-end", "go-time", "go-start", "go-given", "dc",
+                              "red-flag-end", "go-time", "go-start", "go-given", "go-manual", "dc",
                               "early-exit-dismiss", "restart-tyres", "tyre-set", "quali-advance",
                               "tower-sync")}, \
         "no other new desk route"
@@ -571,14 +571,15 @@ def t_the_go_window_counts_down_colours_the_last_seconds_and_flashes_go():
     rows = [{"state": "running", "left_s": 30.0, "seconds": 40.0}, {"state": "running", "left_s": 12.0, "seconds": 20.0},
             {"state": "running", "left_s": 1.0, "seconds": 20.0}, {"state": "pending", "left_s": None, "seconds": 8.0},
             {"state": "out", "early": True}, {"state": "out", "early": False}, {"state": "given"},
-            {"state": "running", "left_s": None, "seconds": None}]
+            {"state": "running", "left_s": None, "seconds": None},
+            {"state": "pending", "left_s": None, "seconds": None, "noref": True}]
     got = _js_fn(os.path.join(ROOT, "src", "console", "driver-desk.js"), "secs,goLeft,goShow",
                  json.dumps(rows) + ".map(function (r) { var s = goShow(r, goLeft(r, 3)); return [s.text, s.phase]; })",
                  prelude="var GO_LAST_S = 10;\n")
     if got is None:
         return
     assert got == [["27.0", "run"], ["9.0", "last"], ["GO", "go"], ["8.0", "wait"], ["Out early", "early"],
-                   ["Out", "done"], ["GO given", "done"], ["--", "wait"]], got
+                   ["Out", "done"], ["GO given", "done"], ["--", "wait"], ["Manual GO", "wait"]], got
 
 
 def t_the_go_window_opens_again_only_for_a_countdown_it_has_not_shown():

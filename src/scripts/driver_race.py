@@ -547,6 +547,12 @@ def quali_classes(rows, roster):
     return rows, [{"name": n, "color": colors.get(n, "")} for n in names]
 
 
+def _saved_leads(path):
+    """The entries whose rejoin counts from the lobby end, from the actions file."""
+    raw = _read_json(path).get("rejoin_lead")
+    return [e for e in (raw if isinstance(raw, list) else ()) if _text(e, MAX_ENTRY)]
+
+
 def _saved_actions(path):
     """(corrections {entry: (metres, pit stops)}, rejoin entries) from the actions file;
     anything malformed is skipped, never raised."""
@@ -1009,6 +1015,8 @@ class Service:
             race.correct(entry, metres, pits)
         for entry in rejoins:
             race.rejoin(entry, True)
+        for entry in _saved_leads(_actions_path_for(self._path)):
+            race.rejoin_lead(entry, True)
         for entry in _saved_retired(_actions_path_for(self._path)):
             race.retire(entry, True, self._clock())
         for entry, driver, name in _saved_overrides(_actions_path_for(self._path)):
@@ -1985,6 +1993,7 @@ class Service:
             if used:
                 def update(doc):
                     doc["rejoin"] = sorted(set(doc.get("rejoin") or []) - set(used))
+                    doc["rejoin_lead"] = sorted(set(doc.get("rejoin_lead") or []) - set(used))
                 self._save_actions(update)
                 for entry in used:
                     self._log("race", "rejoin_used", entry=entry)
@@ -2642,6 +2651,35 @@ class Service:
             self._go_sync(race)
         return self.standings()
 
+    def go_manual(self, who, entry, on):
+        """A leader's rejoin on Race Control's manual GO (`on`), or not: a GO row without a
+        reference, and the team's rejoin counted from the lobby end. On also marks the rejoin."""
+        entry = _entry_name(entry)
+        if not isinstance(on, bool):
+            raise ValueError("on is true or false")
+
+        def update(doc):
+            leads = set(doc.get("rejoin_lead") or [])
+            (leads.add if on else leads.discard)(entry)
+            doc["rejoin_lead"] = sorted(leads)
+            if on:
+                doc["rejoin"] = sorted(set(doc.get("rejoin") or []) | {entry})
+        with self._lock:
+            race = self._current()
+            self._unfrozen()
+            self._go_sync(race)
+            if on:
+                self._go.set_manual(entry, race.class_of(entry), self._wall())
+            elif self._go.manual(entry):
+                self._go.set_seconds(entry, None, race.class_of(entry), self._wall())
+            self._save_actions(update)
+            race.rejoin_lead(entry, on)
+            if on:
+                race.rejoin(entry, True)
+            self._log(who, "go_manual", entry=entry, on=on)
+            self._go_sync(race)
+        return self.standings()
+
     def go_start(self, who, cls=None, entry=None):
         """Start by hand the waiting GO countdowns of class `cls` ("" without classes) or
         of `entry`, for a reference car whose telemetry is missing."""
@@ -2977,7 +3015,7 @@ class Service:
 
     def _restart(self, who, action, arm=False, locked=None):
         def drop_race(doc):
-            for key in ("corrections", "rejoin", "retired", "crash", "rc_claim", "race_counted", "countdown",
+            for key in ("corrections", "rejoin", "rejoin_lead", "retired", "crash", "rc_claim", "race_counted", "countdown",
                         "lobbies", "gaps", "early", "passed", "tyre_sets", "tyre_restart", "race_state"):
                 doc.pop(key, None)
         if self._recording_dir and self._rec is None and self._rec_allowed and self._enabled():

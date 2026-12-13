@@ -336,6 +336,24 @@ def t_corrections_and_rejoins_survive_a_relay_restart():
     assert last is not None and last["who"] == "rc:Anna", f"the last action survives a restart: {last}"
 
 
+def t_a_manual_go_marks_a_leaders_rejoin_and_survives_a_relay_restart():
+    svc, _clock, path, league = _ctl(multi=True)
+    svc.go_manual("rc:Anna", "B", True)
+    row = next(r for r in svc._go.rows(svc._wall()) if r["entry"] == "B")
+    assert row["noref"] and row["kind"] == "rejoin", row
+    again = dr.Service(path, pick=lambda: {"id": "good"}, trace_for=lambda _i: TRACE,
+                       multi_lobby=lambda: True, clock=lambda: 5.0, league_path=league)
+    again.update({"entry": "B", "conn": "b", "name": "Ann"}, _sample(0.1, -20, 0))
+    rows = {r["entry"]: r for r in again.standings()["entries"]}
+    assert rows["B"]["rejoin"] is True and rows["B"]["rejoin_lead"] is True, \
+        f"the rejoin counts from the lobby end after a restart: {rows['B']}"
+    again.go_manual("rc:Anna", "B", False)
+    rows = {r["entry"]: r for r in again.standings()["entries"]}
+    assert rows["B"]["rejoin_lead"] is False and rows["B"]["rejoin"] is True, rows["B"]
+    assert not any(r["entry"] == "B" for r in again._go.rows(again._wall()))
+    assert [r["action"] for r in _audit(path)][-2:] == ["go_manual", "go_manual"], _audit(path)
+
+
 def t_actions_validate_their_input():
     svc, _clock, path, _league = _ctl()
     for call in (lambda: svc.correct("rc:A", "A", metres=10.0, reason=""),

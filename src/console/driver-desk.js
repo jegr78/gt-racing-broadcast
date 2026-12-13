@@ -237,6 +237,7 @@
   function goShow(row, left) {
     if (row.state === "out") return {text: row.early ? "Out early" : "Out", phase: row.early ? "early" : "done", sub: ""};
     if (row.state === "given") return {text: "GO given", phase: "done", sub: ""};
+    if (row.noref && left === null) return {text: "Manual GO", phase: "wait", sub: "no reference car"};
     if (left === null) {
       return {text: typeof row.seconds === "number" ? secs(row.seconds) : "--", phase: "wait",
               sub: row.state === "running" ? "enter a time" : "waits for the reference"};
@@ -1379,7 +1380,8 @@
     var go = {rows: [], at: 0, open: false, min: false, auto: false, active: {}, left: {}, els: {}, race: null};
     var goList = el("tbody");
     var goEmpty = el("tr", {}, [el("td", {colspan: "3", cls: "muted",
-      text: "No countdown. Under a staggered restart every held car gets one; for a rejoin enter a time below."})]);
+      text: "No countdown. Under a staggered restart every held car gets one; for a rejoin enter a time below, " +
+            "or Manual GO for a leader that keeps its lead."})]);
     var goClasses = el("div", {cls: "row"});
     var goEntry = el("select", {"aria-label": "Car to count down"});
     var goSec = el("input", {type: "number", min: "0", step: "0.1", placeholder: "seconds",
@@ -1391,6 +1393,10 @@
       if (!isFinite(n) || n < 0) return say("Seconds as a number, 0 or more", true);
       if (await act("/drivers/race/go-time", {entry: goEntry.value, seconds: n}, "Countdown time set")) goSec.value = "";
     });
+    var goManual = button("Manual GO", "", null, function () {
+      act("/drivers/race/go-manual", {entry: goEntry.value, on: true}, "Manual GO: " + goEntry.value);
+    });
+    goManual.title = "A leader keeping its lead: no reference car, GO given when Race Control decides";
     var goSound = el("input", {type: "checkbox", "aria-label": "Sound for the last 5 seconds and the GO"});
     try { goSound.checked = localStorage.getItem(GO_SOUND_KEY) === "1"; } catch (e) { goSound.checked = false; }
     goSound.addEventListener("change", function () {
@@ -1403,7 +1409,7 @@
     });
     var goBody = el("div", {cls: "gobody"}, [
       el("div", {cls: "tbl"}, [el("table", {}, [goList])]), goClasses,
-      el("h3", {text: "Rejoin time"}), el("div", {cls: "row"}, [goEntry, goSec, goSet]), goHelp]);
+      el("h3", {text: "Rejoin time"}), el("div", {cls: "row"}, [goEntry, goSec, goSet, goManual]), goHelp]);
     var goBox = el("div", {cls: "dd ddgo", role: "dialog", "aria-label": "GO countdowns", hidden: ""}, [
       el("div", {cls: "gohead"}, [el("strong", {text: "GO countdowns"}),
         el("label", {cls: "check"}, [goSound, el("span", {cls: "muted", text: "Sound"})]), goMinBtn]), goBody]);
@@ -1443,6 +1449,9 @@
         act("/drivers/race/go-time", {entry: row.entry, seconds: n}, "Countdown time set");
       });
       var clear = button(row.kind === "restart" ? "Grid time" : "Remove", "", null, function () {
+        if (go.els[key].row && go.els[key].row.noref) {
+          return act("/drivers/race/go-manual", {entry: row.entry, on: false}, "Manual GO removed");
+        }
         act("/drivers/race/go-time", {entry: row.entry, seconds: null},
             row.kind === "restart" ? "Back to the grid's delay" : "Countdown removed");
       });
@@ -1471,21 +1480,21 @@
         keys[goKey(row)] = true;
         e.row = row;
         e.name.textContent = row.entry;
-        var bits = [row["class"], row.kind === "restart" ? "restart" : "rejoin"];
+        var bits = [row["class"], row.kind === "restart" ? "restart" : row.noref ? "rejoin, leader" : "rejoin"];
         if (row.kind === "restart" && row.edited && typeof row.prefill === "number") bits.push("grid " + secs(row.prefill) + " s");
         e.info.textContent = bits.filter(Boolean).join(" · ");
         var live = row.state === "pending" || row.state === "running";
-        e.sec.hidden = e.set.hidden = !live;
+        e.sec.hidden = e.set.hidden = !live || !!row.noref;
         if (document.activeElement !== e.sec) e.sec.value = typeof row.seconds === "number" ? row.seconds : "";
         e.clear.hidden = !live || (row.kind === "restart" && !row.edited);
-        e.start.hidden = row.state !== "pending";
+        e.start.hidden = row.state !== "pending" || !!row.noref;
         e.given.hidden = !live;
         return e.tr;
       });
       Object.keys(go.els).forEach(function (k) { if (!keys[k]) delete go.els[k]; });
       placeRows(goList, trs.length ? trs : [goEmpty]);
       var waiting = {};
-      go.rows.forEach(function (row) { if (row.state === "pending") waiting[row["class"]] = true; });
+      go.rows.forEach(function (row) { if (row.state === "pending" && !row.noref) waiting[row["class"]] = true; });
       goClasses.replaceChildren.apply(goClasses, Object.keys(waiting).sort().map(function (cls) {
         return button(cls ? "Start " + cls + " now" : "Start all now", "warn", null, function () {
           act("/drivers/race/go-start", {"class": cls}, "Countdowns started");

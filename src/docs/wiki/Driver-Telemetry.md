@@ -586,6 +586,11 @@ moment the car ahead stopped, so a lapped car driving on to its box while the le
 stands stays `+1 L`. A car that drives past its box, leaves it without a change or
 waits under a red flag counts its laps down by distance again. Every stint lobby has
 its lap count, the `Laps` cell of its row in the [Schedule tab](Sheet-Template#schedule-tab).
+A team far behind may change early, when Race Control brings its swap forward so the old
+lobby can close: its old car stops in the box or leaves the lobby, and its next driver
+leaves the box of the next lobby as at any change. The team counts on from where its old
+car stopped, so the laps it did not drive read as laps down (`+2 L`). The tool needs no
+mark for this.
 Race Control sees and changes them on the desk under **Race → Stint laps**: the relay
 uses a change at once and writes the cell in the background, and the live column shows
 the lobby the first team changed into as `Lobby lap 7 / 14`. The final lobby is the one
@@ -1261,6 +1266,16 @@ then say "quota nearly used: viewers stay on Funnel". Only the next UTC day lift
     car of the team leaves a box in a fresh lobby. NEXT plays no part: it switches the
     commentary feeds only. A red flag during a stint is the restart case: the DC car
     gets a restart row, and Race Control types its rejoin time over the prefill.
+  - **Manual GO** is the rejoin of a leader whose lead outlasts its DC: no car is its
+    reference, so Race Control tells the next lobby's driver when to leave the box.
+    Pick the car under **Rejoin time** and press **Manual GO**. The row reads Manual GO,
+    never starts by itself and has no Start now; it ends at **GO given** or the team's
+    box exit, and **Remove** takes it back. It also marks the team for rejoin, and the
+    timing counts it from the lobby end: where the first other team's car stops for its
+    change. When the team leaves its box before that car stops, the team counts from that
+    car's distance at its box exit and moves onto the stop point once the car stands
+    there. So a GO 30 s before that car stops keeps those 30 s, plus any shorter work in
+    the box.
   - The class leader is the car standing in its box that no other car of its class
     was ahead of when it stopped. A car with its own rejoin row, a quiet car and a
     retired one do not count.
