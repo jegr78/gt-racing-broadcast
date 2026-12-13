@@ -312,6 +312,10 @@ the Google Sheet and both feeds bound, with the HUD and Director-panel URLs list
 
 ![Control Center: Post-Event Report](images/cc-report.png)
 
+The view opens with the newest report. **Stop event** writes one while the relay still
+runs, so it names each commentator from the schedule. **Generate report** writes a new
+one; after the relay has stopped it names the stints instead of the commentators.
+
 A summary of the last broadcast session: commentators per stint, Feed A / Feed B
 activity, incidents and quality metrics: generated from the relay's health history.
 After a race it also lists each team's [tyre sets](Driver-Telemetry#on-air-and-in-the-cockpit) per compound.

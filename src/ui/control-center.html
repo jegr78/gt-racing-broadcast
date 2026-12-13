@@ -931,7 +931,8 @@
         <div class="viewhead"><h2>Post-Event Report</h2></div>
         <p class="muted">Generate a report of the last session from the health history:
           uptime, feed reliability, incidents, on-air time per commentator. Send it to the
-          league Discord as an attachment.</p>
+          league Discord as an attachment. <b>Stop event</b> writes one while the relay still runs; the
+          view shows the newest report, <b>Generate report</b> writes a new one.</p>
         <div class="row">
           <button id="report-gen" class="btn" onclick="reportGenerate()">Generate report</button>
           <a id="report-dl" class="linkbtn" download hidden>Download .html</a>
@@ -1131,7 +1132,7 @@ function showView(name) {
   // (the old 'assets' view's job) likewise re-uses fetchAssetFiles.
   if (name === 'profile' && !profilesLoaded) { profilesLoaded = true; loadProfiles(); }
   if (name === 'profile' && !timingHostLoaded) { timingHostLoaded = true; loadProfileSections(); }
-  if (name === 'report') loadRaceReviews();
+  if (name === 'report') { loadRaceReviews(); reportShowLatest(); }
   if (name === 'profile' && !assetsLoaded) { assetsLoaded = true; fetchAssetFiles(); }
   if (name === 'preflight' && !preflightRun) { preflightRun = true; runPreflight(); }
   if (name === 'preflight') loadSpeedtest();
@@ -1177,17 +1178,28 @@ async function reportGenerate() {
     const data = await (await fetch('/api/report/read?name=' + encodeURIComponent(name),
       {cache: 'no-store'})).json();
     if (!data.ok) { msg.textContent = 'Error: ' + (data.error || 'failed'); return; }
-    _reportPath = data.path;
-    const frame = $('report-frame');
-    frame.srcdoc = data.html; frame.hidden = false;
-    const dl = $('report-dl');
-    dl.href = 'data:text/html;charset=utf-8,' + encodeURIComponent(data.html);
-    dl.download = (data.path || 'report.html').split(/[\\/]/).pop();
-    dl.hidden = false;
-    $('report-send').hidden = false;
-    msg.textContent = 'Written to ' + data.path;
+    reportShow(data, 'Written to ');
   } catch (e) { msg.textContent = 'Error: ' + e; }
   finally { btn.disabled = false; }
+}
+function reportShow(data, prefix) {
+  _reportPath = data.path;
+  const frame = $('report-frame');
+  frame.srcdoc = data.html; frame.hidden = false;
+  const dl = $('report-dl');
+  dl.href = 'data:text/html;charset=utf-8,' + encodeURIComponent(data.html);
+  dl.download = (data.path || 'report.html').split(/[\\/]/).pop();
+  dl.hidden = false;
+  $('report-send').hidden = false;
+  $('report-msg').textContent = prefix + data.path;
+}
+// The newest report, which `event stop` wrote while the relay still ran; never during a Generate.
+async function reportShowLatest() {
+  if ($('report-gen').disabled) return;
+  let data;
+  try { data = await (await fetch('/api/report/latest', {cache: 'no-store'})).json(); }
+  catch (e) { return; }
+  if (data.ok && !$('report-gen').disabled) reportShow(data, 'Latest report: ');
 }
 async function reportSend() {
   const msg = $('report-msg');

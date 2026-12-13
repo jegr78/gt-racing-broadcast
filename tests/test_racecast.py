@@ -920,6 +920,25 @@ def t_report_read_data_serves_only_written_reports():
             m._reports_dir = real
 
 
+def t_report_latest_data_serves_the_newest_written_report():
+    with tempfile.TemporaryDirectory() as td:
+        real = m._reports_dir
+        m._reports_dir = lambda: td
+        try:
+            assert m.report_latest_data() == {"ok": False, "none": True, "error": "no report yet"}
+            for name, body, at in (("Event A.html", "<p>a</p>", 1000), ("Event B.html", "<p>b</p>", 2000),
+                                   ("newer.txt", "x", 3000)):
+                path = os.path.join(td, name)
+                with open(path, "w", encoding="utf-8") as fh:
+                    fh.write(body)
+                os.utime(path, (at, at))
+            d = m.report_latest_data()
+            assert d == {"ok": True, "path": os.path.join(td, "Event B.html"), "html": "<p>b</p>"}, \
+                f"the newest .html report is shown: {d}"
+        finally:
+            m._reports_dir = real
+
+
 def t_report_telemetry_still_builds_the_lap_index():
     with _telemetry_sandbox() as (rec_dir, tgl):
         path = tgl.write_circle_recording(rec_dir)
