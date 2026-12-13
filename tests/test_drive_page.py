@@ -177,6 +177,67 @@ def t_an_entry_without_segments_shows_a_message_instead_of_the_select():
         f"only a picked entry without segments under a plan gets the note: {got}"
 
 
+_FAKE_DOM = r"""
+const els = {};
+function el(id) {
+  if (!els[id]) els[id] = {id, value: '', hidden: false, disabled: false, textContent: '', className: '',
+    options: [], dataset: {}, handlers: {},
+    appendChild(o) { this.options.push(o); },
+    replaceChildren(...xs) { this.options = xs; this.value = ''; },
+    addEventListener(t, f) { this.handlers[t] = f; }, scrollIntoView() {}};
+  return els[id];
+}
+globalThis.Option = function (text, value) { this.text = text; this.value = value; };
+globalThis.document = {getElementById: el, hidden: false, addEventListener() {}};
+globalThis.location = {search: '?i=INV', origin: 'https://h.example'};
+globalThis.localStorage = {getItem() { return null; }, setItem() {}, removeItem() {}};
+globalThis.navigator = {userAgent: 'Linux', maxTouchPoints: 0};
+const answers = ANSWERS;
+let calls = 0;
+globalThis.fetch = async url => {
+  const d = answers[Math.min(calls, answers.length - 1)];
+  if (String(url).startsWith('/console/drive/data')) calls++;
+  return {ok: true, status: 200, json: async () => d};
+};
+"""
+
+
+def _page_after_forget(answers, pick):
+    """Run the whole page under a fake DOM: load, pick `pick`, press Register again."""
+    node = shutil.which("node")
+    if not node:
+        print("  (node not installed, JS check skipped)")
+        return None
+    with open(PAGE, encoding="utf-8") as fh:
+        html = fh.read()
+    script = html[html.index("(() => {"):html.rindex("})();") + 5]
+    tick = "await new Promise(r => setTimeout(r, 0));"
+    js = (_FAKE_DOM.replace("ANSWERS", json.dumps(answers)) + "(async () => {\n" + script + "\n" + tick
+          + f"el('entry').value = {json.dumps(pick)}; el('entry').handlers.change();"
+          + "el('forget').handlers.click();" + tick + tick
+          + "console.log(JSON.stringify({calls, entry: el('entry').value,"
+          + " entries: el('entry').options.map(o => o.value), segments: el('segment').options.map(o => o.value)}));"
+          + "})();")
+    out = subprocess.run([node, "-"], input=js, capture_output=True, text=True, encoding="utf-8",
+                         errors="replace", timeout=30)
+    assert out.returncode == 0, out.stderr
+    return json.loads(out.stdout)
+
+
+def t_register_again_reloads_the_segments_the_team_may_sign_up_for():
+    base = {"entries": ["A #1", "B #2"], "multi_lobby": True, "mode": "qualifying",
+            "segments": ["Q1 A", "Q1 B", "SP"]}
+    q1 = dict(base, entry_segments={"A #1": ["Q1 A"], "B #2": ["Q1 B"]})
+    sp = dict(base, entry_segments={"A #1": ["Q1 A", "SP"], "B #2": ["Q1 B"]})
+    got = _page_after_forget([q1, sp], "A #1")
+    if got is None:
+        return
+    assert got["calls"] == 2, f"Register again asks the relay for the invite data again: {got}"
+    assert got["segments"] == ["", "Q1 A", "SP"], f"the Super Pole confirmed since Q1 is on offer: {got}"
+    assert got["entries"] == ["", "A #1", "B #2"], f"the entry list is rebuilt, not appended to: {got}"
+    assert got["entry"] == "A #1", f"the driver's entry stays picked: {got}"
+
+
 if __name__ == "__main__":
     for name, fn in sorted(globals().items()):
         if name.startswith("t_") and callable(fn):

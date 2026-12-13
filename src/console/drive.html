@@ -253,8 +253,12 @@ button.link{background:none;border:0;padding:0;color:#8ac6ff;text-decoration:und
       if (!r.ok) { fail(d.error || 'This invite link does not work.'); $('register').disabled = true; return; }
     } catch (e) { fail('The broadcast is not reachable.'); return; }
     data = d;
+    $('register').disabled = false;
     multi = !!d.multi_lobby && (d.segments || []).length > 0;
+    const picked = $('entry').value;
+    $('entry').replaceChildren(new Option('Pick your entry', ''));
     fill($('entry'), d.entries || []);
+    if ((d.entries || []).includes(picked)) $('entry').value = picked;
     showSegments();
     if (d.mode === 'qualifying') $('segLabel').textContent = 'Qualifying segment';
     if (!(d.entries || []).length) {
@@ -297,6 +301,8 @@ button.link{background:none;border:0;padding:0;color:#8ac6ff;text-decoration:und
     polling = null;
     $('runSec').hidden = true;
     $('regSec').scrollIntoView({behavior: 'smooth', block: 'start'});
+    // A segment confirmed since the page opened, like the Super Pole, is on offer now.
+    load();
   });
   document.addEventListener('visibilitychange', () => {
     if (!document.hidden && registered && polling) { clearTimeout(polling); pollStatus(); }
