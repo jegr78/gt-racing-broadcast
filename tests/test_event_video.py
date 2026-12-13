@@ -314,6 +314,11 @@ def t_a_run_of_like_steps_shows_its_first_ones_and_speeds_up_the_rest_under_one_
     assert all(mixed.speed_at(3.5 + 6 * n) == 1 for n in range(6)), "steps of one role with other actions are no run"
     swap = fp.Plan(_run_timeline(["add_lap"] * 6, chapter="Driver swap 1", swap=True))
     assert all(swap.speed_at(3.5 + 6 * n) == 1 for n in range(6)), "a run in a swap chapter plays in full"
+    named = _run_timeline(["add_lap"] * 6)
+    named["steps"][1]["named_only"] = True
+    named = fp.Plan(named)
+    assert all(named.speed_at(3.5 + 6 * n) == 1 for n in range(6)), "a run from a named_only caption on plays in full"
+    assert [c[3] for c in named.cues()][:6] == [f"Lap {n}" for n in range(6)], "and each step keeps its caption"
 
 
 def t_a_swap_holds_its_beats_and_the_quarters_until_both_cockpits_changed():

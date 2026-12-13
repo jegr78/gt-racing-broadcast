@@ -155,7 +155,8 @@ class Layout:
 
 def beats(steps, lead_in=LEAD_IN_S, hold=HOLD_S):
     """{step id: (lead-in, real-time share of the action, hold, minimum time on screen, id of
-    the first step of its sped-up run tail or None)} of each captioned step."""
+    the first step of its sped-up run tail or None)} of each captioned step. From a
+    `named_only` caption on no run speeds up: each caption there says its own thing."""
     captioned = [s for s in steps if s.get("caption")]
     swap_chapters, chapter, chapter_of = set(), None, {}
     for s in steps:
@@ -163,13 +164,14 @@ def beats(steps, lead_in=LEAD_IN_S, hold=HOLD_S):
         chapter_of[s["id"]] = chapter
         if s.get("caption") and len(s.get("focus") or ()) == 4:
             swap_chapters.add(chapter)
-    out, run, tail = {}, 0, None
+    out, run, tail, named = {}, 0, None, False
     for n, s in enumerate(captioned):
+        named = named or bool(s.get("named_only"))
         prev = captioned[n - 1] if n else None
         chapter = chapter_of[s["id"]]
         swap = chapter is not None and chapter in swap_chapters
         run = run + 1 if prev and (prev["role"], prev.get("action")) == (s["role"], s.get("action")) else 0
-        if run >= RUN_SHOWN and not swap:
+        if run >= RUN_SHOWN and not swap and not named:
             tail = tail if run > RUN_SHOWN else s["id"]
             out[s["id"]] = (0.0, 0.0, 0.0, 0.0, tail)
             continue
