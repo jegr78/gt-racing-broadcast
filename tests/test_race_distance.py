@@ -807,6 +807,7 @@ def _leader_rejoin(lead, go_before_stop=30, work_dc=20, work_p2=25):
     t = _drive(race, [b1, a2, b2], [None, 50, 50], t, 20)
     ra, rb = _row(race, "A", t), _row(race, "B", t)
     assert ra["driver"] == "Lea" and rb["driver"] == "Bob", (ra, rb)
+    assert ra["rejoin"] is False and ra["rejoin_lead"] is False, f"the change used both marks: {ra}"
     return race, t, rb["gap_s"]
 
 

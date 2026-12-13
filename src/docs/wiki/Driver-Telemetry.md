@@ -1276,6 +1276,8 @@ then say "quota nearly used: viewers stay on Funnel". Only the next UTC day lift
     car's distance at its box exit and moves onto the stop point once the car stands
     there. So a GO 30 s before that car stops keeps those 30 s, plus any shorter work in
     the box.
+
+    ![GO countdowns window: a leader's rejoin row reading Manual GO with no reference car, Remove and GO given, above the Rejoin time form with Set time and Manual GO](images/console-go-manual.png)
   - The class leader is the car standing in its box that no other car of its class
     was ahead of when it stopped. A car with its own rejoin row, a quiet car and a
     retired one do not count.
