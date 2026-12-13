@@ -609,7 +609,7 @@ function fmtClock(s) {
 }
 function renderTimer() {
   const el = $('timer').querySelector('.t');
-  if (!timerState || !timerState.visible) { el.textContent = '—'; return; }
+  if (!timerState || !timerState.visible || timerState.mode === 'reset') { el.textContent = '—'; return; }
   if (timerState.end === null) {
     const s = (timerState.remaining_s ?? null) !== null ? timerState.remaining_s
                                                         : timerState.duration_s;
