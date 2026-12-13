@@ -789,6 +789,28 @@ class DirectorRole(LiveColumn, CrewChat, Surface):
         self.until(lambda: self.text(button) == want, f"the button reading {want!r}")
         return {"on": on}
 
+    def act_display(self, args):
+        """The Race area's Dashboard tab: Show compound and Show fuel (`compound`, `fuel`:
+        true or false); a switch already in that state is kept."""
+        want = {k: args[k] for k in ("compound", "fuel") if k in args}
+        if not want or not all(isinstance(v, bool) for v in want.values()):
+            raise StepError("display needs args.compound or args.fuel, true or false")
+        self.area("race")
+        if not self.pg.locator(self.sel("dashboard")).first.is_visible():
+            self.click(self.sel("desk_tab", sub="dashboard"), "Race desk: Dashboard")
+        out = {}
+        for key, on in want.items():
+            label = DESK["show_" + key]
+            box = self.sel("input", label=label)
+            if self.control(box, label).is_checked() == on:
+                out[key] = "kept"
+                continue
+            self.answered(lambda box=box, label=label: self.click(box, label), "/drivers/race/settings", label)
+            self.until(lambda box=box, on=on: self.pg.locator(box).first.is_checked() == on,
+                       f"{label} {'on' if on else 'off'}")
+            out[key] = "on" if on else "off"
+        return out
+
     def act_cue(self, args):
         text = str(args.get("text", ""))
         self.area("cues")

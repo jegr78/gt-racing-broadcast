@@ -385,7 +385,7 @@ def t_the_registry_has_every_party_and_its_actions():
             "director": {"open", "close", "hold", "approve_link", "next", "scene", "red_flag",
                          "show_dashboard", "cue", "chat", "graphic", "pov", "hud", "mode", "start_part",
                          "end_part", "fit", "view", "play", "timer", "timer_key", "live_timing", "league_take",
-                         "league_widget", "quali_result"},
+                         "league_widget", "quali_result", "display"},
             "race_control": {"open", "close", "hold", "approve_driver", "approve_drivers", "final_lap", "formation_lap",
                              "finish", "red_flag",
                              "release", "retire", "rejoin", "go_time", "go_open", "go_minimize", "estimate", "add_lap", "set_time", "correction",
@@ -1307,6 +1307,26 @@ def t_show_dashboard_opens_the_desk_and_reads_the_button():
     assert role.do("show_dashboard", {}) == {"on": True}
     assert page.clicks[:2] == ['.navbtn[data-area="race"]', tab], "the Race area and its Dashboard tab first"
     fails(lambda: role.do("show_dashboard", {}), "does not read 'Show dashboard'")
+
+
+def t_the_director_switches_the_towers_compound_column_in_the_race_area():
+    role, page, _ = make(party.DirectorRole)
+    page.add('.navbtn[data-area="race"]')
+    button = '#driverBox button[data-label="Show dashboard"]'
+    tab = '#deskTabs button[data-sub="dashboard"]'
+    page.add(button, text="Show dashboard", visible=False)
+    page.add(tab, on_click=lambda: setattr(page.els[button], "visible", True))
+    boxes = {}
+    for label in ("Show compound", "Show fuel"):
+        def flip(label=label):
+            boxes[label].checked = not boxes[label].checked
+            page.respond("/drivers/race/settings")
+        boxes[label] = page.add(f'#driverBox input[aria-label="{label}"]', checked=True, on_click=flip)
+    assert role.do("display", {"compound": False, "fuel": True}) == {"compound": "off", "fuel": "kept"}
+    assert not boxes["Show compound"].checked and boxes["Show fuel"].checked
+    assert page.clicks[:2] == ['.navbtn[data-area="race"]', tab], "the Race area's Dashboard tab holds the switches"
+    assert role.do("display", {"compound": True}) == {"compound": "on"}
+    fails(lambda: role.do("display", {}), "needs args.compound or args.fuel")
 
 
 def t_cue_and_chat_send_what_was_typed():

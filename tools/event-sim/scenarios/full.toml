@@ -307,6 +307,18 @@ timeout = "10s"
 caption = "The director shows the driver dashboard as the cars go out"
 focus = ["director", "program"]
 
+# Qualifying runs on one compound, so the tower drops the tyre column until race day.
+[[step]]
+id = "quali_tower_tyres"
+at = "after:dashboard"
+role = "director"
+do = "display"
+args = { compound = false }
+expect = ["not race.settings.show_compound"]
+timeout = "10s"
+caption = "For qualifying the director hides the tyre column on the tower"
+focus = ["director", "program"]
+
 [[step]]
 id = "overlay"
 at = "after:dashboard"
@@ -735,6 +747,17 @@ role = "director"
 do = "open"
 caption = "The crew reloads its pages for the race event"
 focus = ["director", "race_control"]
+
+[[step]]
+id = "race_tower_tyres"
+at = "after:reload_director"
+role = "director"
+do = "display"
+args = { compound = true }
+expect = ["race.settings.show_compound"]
+timeout = "10s"
+caption = "For the race the director shows the tyre column on the tower again"
+focus = ["director"]
 
 [[step]]
 id = "reload_race_control"
