@@ -2833,6 +2833,7 @@ function timerRender(d){
   const head = d.mode === "running" ? `RUNNING · ${timerFmt(rem)} left`
              : d.mode === "paused" ? `PAUSED · ${timerFmt(d.remaining_s)} left`
              : d.mode === "prestart" ? `READY · duration ${timerFmt(d.duration_s)}`
+             : d.mode === "reset" ? `RESET (display blank) · SET a length or START ${timerFmt(d.duration_s)}`
              : d.mode === "finished" ? "FINISHED (display blank)"
              : "HIDDEN";
   const sync = d.sync.push === "ok" ? "sheet sync OK"
@@ -2846,6 +2847,7 @@ function timerRender(d){
   const pill = d.mode === "running" ? "▶ " + timerFmt(rem)
              : d.mode === "paused" ? "⏸ " + timerFmt(d.remaining_s)
              : d.mode === "prestart" ? "READY"
+             : d.mode === "reset" ? "RESET"
              : d.mode === "finished" ? "FINISHED" : "HIDDEN";
   $("#stTimer").innerHTML = "TIMER <b>" + pill + "</b>";
 }

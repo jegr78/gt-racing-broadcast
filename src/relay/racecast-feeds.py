@@ -2729,7 +2729,11 @@ DURATION_RE = re.compile(r"^(\d{1,2}):([0-5]\d):([0-5]\d)$")  # hours 1-2 digits
 
 def default_timer_state():
     return {"end": None, "duration": TIMER_DEFAULT_DURATION,
-            "remaining": None, "visible": True, "updated": 0.0}
+            "remaining": None, "visible": True, "updated": 0.0, "cleared": False}
+
+
+# The Timer tab's Remaining cell after a RESET: no time shows until a length is set or START.
+TIMER_RESET_MARK = "RESET"
 
 
 def parse_duration(s):
@@ -2780,16 +2784,17 @@ def parse_timer_tab(text):
     if dur is not None:
         st["duration"] = dur
     st["remaining"] = parse_duration(raw.get("remaining", ""))
+    st["cleared"] = raw.get("remaining", "").upper() == TIMER_RESET_MARK
     if st["end"] is not None:
-        st["remaining"] = None   # mutually exclusive, a set anchor wins
+        st["remaining"], st["cleared"] = None, False   # mutually exclusive, a set anchor wins
     st["visible"] = raw.get("visible", "").upper() != "FALSE"
     st["updated"] = parse_utc_ts(raw.get("updated (utc)", "")) or 0.0
     return st
 
 
 def timer_mode(state, now):
-    """hidden | prestart | running | paused | finished (pure; the page renders
-    blank for hidden and finished, spec: no 0:00:00 left standing)."""
+    """hidden | reset | prestart | running | paused | finished (pure; the page renders
+    blank for hidden, reset and finished, spec: no 0:00:00 left standing)."""
     if not state.get("visible", True):
         return "hidden"
     end = state.get("end")
@@ -2797,7 +2802,7 @@ def timer_mode(state, now):
         return "running" if now < end else "finished"
     if state.get("remaining") is not None:
         return "paused"
-    return "prestart"
+    return "reset" if state.get("cleared") else "prestart"
 
 
 def public_remaining(timer):
@@ -3325,6 +3330,8 @@ class TimerStore(PushHealth):
             st["remaining"] = int(saved["remaining"])
         if isinstance(saved.get("visible"), bool):
             st["visible"] = saved["visible"]
+        if isinstance(saved.get("cleared"), bool) and st["end"] is None and st["remaining"] is None:
+            st["cleared"] = saved["cleared"]
         if num(saved.get("updated")):
             st["updated"] = float(saved["updated"])
         self.state = st
@@ -3417,8 +3424,8 @@ class TimerStore(PushHealth):
         return {"end": iso_utc(st["end"]) if st["end"] is not None else "",
                 "duration": format_duration(st["duration"]),
                 "visible": "TRUE" if st["visible"] else "FALSE",
-                "remaining": (format_duration(st["remaining"])
-                              if st["remaining"] is not None else "")}
+                "remaining": (format_duration(st["remaining"]) if st["remaining"] is not None
+                              else TIMER_RESET_MARK if st.get("cleared") else "")}
 
     # -- director actions (stopwatch semantics: start/resume, pause, reset) --
     def _apply(self, now=None, **changes):
@@ -3444,7 +3451,7 @@ class TimerStore(PushHealth):
                 base = self.state["remaining"]
                 self.state["end"] = now + (base if base is not None
                                            else self.state["duration"])
-                self.state["remaining"] = None
+                self.state["remaining"], self.state["cleared"] = None, False
                 self.state["updated"] = now
                 self._save_file()
                 anchored = False
@@ -3484,7 +3491,7 @@ class TimerStore(PushHealth):
         with self.lock:
             if self.state["end"] is not None or self.state["remaining"] is not None:
                 return False
-            self.state["end"] = at + self.state["duration"]
+            self.state["end"], self.state["cleared"] = at + self.state["duration"], False
             self.state["updated"] = now
             self._save_file()
             st = dict(self.state)
@@ -3510,8 +3517,9 @@ class TimerStore(PushHealth):
         return self.data(now)
 
     def reset(self, now=None):
-        """Back to 'not started': clears the anchor and any paused remainder."""
-        return self._apply(now=now, end=None, remaining=None)
+        """Back to 'not started': clears the anchor and any paused remainder, and the
+        HUD shows no time until a length is set or the timer starts."""
+        return self._apply(now=now, end=None, remaining=None, cleared=True)
 
     def show(self, now=None):
         return self._apply(now=now, visible=True)
@@ -3521,7 +3529,7 @@ class TimerStore(PushHealth):
 
     def set_duration(self, seconds, now=None):
         # Never re-anchors a running timer (spec §5); corrections use adjust.
-        return self._apply(now=now, duration=int(seconds))
+        return self._apply(now=now, duration=int(seconds), cleared=False)
 
     def adjust(self, delta_s, now=None):
         """Shift whichever clock is relevant by ± seconds: a RUNNING anchor,
@@ -3537,6 +3545,7 @@ class TimerStore(PushHealth):
                 self.state["remaining"] = max(0, self.state["remaining"] + delta)
             else:
                 self.state["duration"] = max(0, self.state["duration"] + delta)
+                self.state["cleared"] = False
             self.state["updated"] = now
             self._save_file()
             st = dict(self.state)

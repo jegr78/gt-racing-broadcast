@@ -56,6 +56,7 @@ key/value Sheet tab **`Timer`** (column A = key, column B = value):
 | `Race End (UTC)` | `2026-06-13T20:00:00Z` | Absolute anchor. Empty = not started. |
 | `Duration` | `6:00:00` | Configured race length. Shown statically pre-start; basis for `end = now + duration` on start. |
 | `Visible` | `TRUE` / `FALSE` | Director's manual show/hide. |
+| `Remaining` | `0:12:00` / `RESET` | Paused remainder; `RESET` after a reset, until a length is set or the timer starts. |
 | `Updated (UTC)` | `2026-06-13T13:59:58Z` | Written by Apps Script on every write; drives the newest-wins merge. |
 
 Derived display states (pure function, unit-tested):
@@ -63,6 +64,7 @@ Derived display states (pure function, unit-tested):
 | Condition | Display |
 |---|---|
 | `Visible = FALSE` | blank |
+| No anchor, reset and no length set or start since | blank |
 | No anchor (not started) | static `Duration` |
 | Anchor in the future | ticking countdown `end − now` |
 | Anchor reached/past | blank |

@@ -33,7 +33,7 @@ The buttons follow **stopwatch semantics**:
 |---|---|---|
 | Start | `/timer/start` | starts (end = now + duration): or **resumes** a paused timer |
 | Stop (pause) | `/timer/stop` | pauses: freezes the remaining time on screen |
-| Reset | `/timer/reset` | back to "not started" (shows the full duration) |
+| Reset | `/timer/reset` | back to "not started"; the overlay shows no time until a new length is set or the timer starts, and **Start** runs the length kept |
 | Show / Hide | `/timer/show`, `/timer/hide` | blanks/unblanks the overlay on every producer machine |
 | Set duration | `/timer/set/6:00:00` | race length for the next start |
 | Correct | `/timer/adjust/-60` | ± seconds on whatever is relevant: the running countdown, a paused remainder, or, before start, the duration |
@@ -102,8 +102,9 @@ Without a formation lap, on a layout whose grid lies past the finish line, GT7 s
 lap 1 on the grid and the relay counts the cars at once. There Race Control presses
 **Race start** at the green flag, not before.
 
-Display behaviour: before start → static full duration; running → countdown;
-paused → frozen remaining time; at zero → blank (no `0:00:00` left standing);
+Display behaviour: before start → static full duration; after **Reset** → blank until a
+length is set or the timer starts, so the last session's length never shows; running →
+countdown; paused → frozen remaining time; at zero → blank (no `0:00:00` left standing);
 hidden → blank.
 
 ## One-time setup: the write webhook (optional but recommended)

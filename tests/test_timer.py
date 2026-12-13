@@ -91,6 +91,8 @@ def t_timer_mode():
     assert m.timer_mode(base, 1000.0) == "finished"
     assert m.timer_mode(base, 2000.0) == "finished"
     assert m.timer_mode(dict(base, end=None, remaining=300), 500.0) == "paused"
+    assert m.timer_mode(dict(base, end=None, cleared=True), 500.0) == "reset", "a reset timer shows no time"
+    assert m.timer_mode(dict(base, end=None, cleared=True, visible=False), 500.0) == "hidden"
     # hidden wins over everything
     assert m.timer_mode(dict(base, end=None, visible=False), 0.0) == "hidden"
     assert m.timer_mode(dict(base, end=None, remaining=300, visible=False),
@@ -137,6 +139,50 @@ def t_timerstore_actions_update_state_and_stamp():
     ts.hide(); assert ts.state["visible"] is False
     ts.show(); assert ts.state["visible"] is True
     ts.reset(); assert ts.state["end"] is None and ts.state["remaining"] is None
+
+
+def t_a_reset_timer_shows_no_time_until_a_length_or_start():
+    ts, _ = _store()
+    ts.set_duration(420, now=900.0)
+    assert ts.data(now=900.0)["mode"] == "prestart", "a set length stands on the HUD"
+    ts.start(now=1000.0)
+    ts.reset(now=1500.0)
+    d = ts.data(now=1500.0)
+    assert d["mode"] == "reset" and d["duration_s"] == 420, f"a reset keeps the length but shows none: {d}"
+    ts.set_duration(300, now=1501.0)
+    assert ts.data(now=1501.0)["mode"] == "prestart", "a new length shows again"
+    ts.reset(now=1502.0)
+    ts.start(now=1503.0)
+    assert ts.data(now=1503.0)["mode"] == "running" and ts.state["end"] == 1503.0 + 300, \
+        "START after a reset runs the length kept"
+    assert ts._payload(ts.state)["remaining"] == "", "a running timer carries no reset mark to the Sheet"
+    ts.reset(now=1600.0)
+    ts.adjust(60, now=1601.0)
+    assert ts.data(now=1601.0)["mode"] == "prestart" and ts.state["duration"] == 360, "an adjusted length shows"
+    ts.reset(now=1700.0)
+    assert ts.autostart(at=1710.0, now=1711.0) and ts.data(now=1711.0)["mode"] == "running", \
+        "the race start starts a reset timer"
+    assert ts._payload(ts.state)["remaining"] == "", "nor does one the race start started"
+    ts.reset(now=1800.0)
+    ts.hide(now=1801.0); ts.show(now=1802.0)
+    assert ts.data(now=1802.0)["mode"] == "reset", "SHOW does not bring back the old length"
+
+
+def t_a_reset_travels_through_the_sheet_and_a_restart():
+    ts, tmp = _store()
+    ts.set_duration(420, now=900.0)
+    ts.reset(now=1000.0)
+    payload = ts._payload(ts.state)
+    assert payload["remaining"] == "RESET" and payload["end"] == "" and payload["duration"] == "0:07:00", payload
+    sheet = m.parse_timer_tab("Race End (UTC),\nDuration,0:07:00\nVisible,TRUE\nRemaining,RESET\n")
+    assert sheet["cleared"] is True and sheet["remaining"] is None and sheet["duration"] == 420, sheet
+    assert m.timer_mode(sheet, 0.0) == "reset", "another relay reads the reset from the Sheet"
+    plain = m.parse_timer_tab("Race End (UTC),\nDuration,0:07:00\nRemaining,\n")
+    assert plain["cleared"] is False and m.timer_mode(plain, 0.0) == "prestart"
+    ts2, _ = _store(tmp=tmp)
+    assert ts2.data(now=1001.0)["mode"] == "reset", "a relay restart keeps the reset"
+    ts.set_duration(300, now=1100.0)
+    assert ts._payload(ts.state)["remaining"] == "", "a set length clears the mark in the Sheet"
 
 
 def t_timerstore_stop_pauses_and_start_resumes():

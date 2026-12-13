@@ -1679,7 +1679,7 @@ function renderTimer() {
     secs = Math.max(0, Math.round(rem0 - (Date.now() / 1000 - liveTimer.at)));
   } else if (t.remaining_s != null) {
     secs = t.remaining_s;
-  } else {
+  } else if (t.mode !== 'reset') {
     secs = t.duration_s;
   }
   const b = $('h-timer');

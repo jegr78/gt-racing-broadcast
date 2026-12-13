@@ -319,7 +319,7 @@ fully documented on the [Race Timer](Race-Timer) page.
 |---|---|---|
 | `Race End (UTC)` | ISO-8601 UTC (`2026-06-21T18:00:00Z`) | Absolute end-time anchor (wins over `Remaining`) |
 | `Duration` | `H:MM:SS` | Total race length |
-| `Remaining` | `M:SS` | Paused remainder (mutually exclusive with `Race End`) |
+| `Remaining` | `M:SS` or `RESET` | Paused remainder (mutually exclusive with `Race End`); `RESET` after a timer reset, the overlay then shows no time |
 | `Visible` | `TRUE` / `FALSE` | Show/hide the HUD timer |
 | `Updated (UTC)` | ISO-8601 UTC | Last-write timestamp (newest write wins across producers) |
 

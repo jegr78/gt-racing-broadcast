@@ -575,7 +575,7 @@ at = "after:sp_approve"
 role = "director"
 do = "timer_key"
 args = { key = "RESET" }
-expect = ["relay.get('/timer/data').mode == 'prestart'"]
+expect = ["relay.get('/timer/data').mode == 'reset'"]
 timeout = "10s"
 caption = "The director resets the finished Q1 timer"
 focus = ["director", "program"]
@@ -990,7 +990,7 @@ at = "after:timing_race"
 role = "director"
 do = "timer_key"
 args = { key = "RESET" }
-expect = ["relay.get('/timer/data').mode == 'prestart'"]
+expect = ["relay.get('/timer/data').mode == 'reset'"]
 timeout = "10s"
 caption = "The director resets the timer that ran in qualifying"
 focus = ["director", "program"]

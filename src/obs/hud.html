@@ -376,7 +376,7 @@
   }
   function renderClock() {
     const el = document.getElementById("clock");
-    if (!timerState || !timerState.visible) { el.textContent = ""; el.classList.add("empty"); return; }
+    if (!timerState || !timerState.visible || timerState.mode === "reset") { el.textContent = ""; el.classList.add("empty"); return; }
     let text;
     if (timerState.end === null) {
       const s = (timerState.remaining_s ?? null) !== null ? timerState.remaining_s : timerState.duration_s;

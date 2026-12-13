@@ -3897,7 +3897,7 @@ def t_the_full_scenario_sets_the_race_timer_and_calls_the_final_lap_when_it_runs
     assert len(timers) == len(starts) == 1, (timers, starts)
     timer, start = timers[0], starts[0]
     reset = [s for s in _chain(by, timer.id) if s.do == "timer_key" and s.args.get("key") == "RESET"]
-    assert reset and _after(by, reset[0].id, race.id) and "relay.get('/timer/data').mode == 'prestart'" in \
+    assert reset and _after(by, reset[0].id, race.id) and "relay.get('/timer/data').mode == 'reset'" in \
         reset[0].expect, "the qualifying timer finished: Race start auto-starts only a reset one"
     assert timer.role == "director" and start.role == "race_control" and timer.caption and start.caption
     assert _after(by, timer.id, race.id) and _after(by, start.id, timer.id) and _after(by, formation.id, start.id), \
