@@ -306,8 +306,9 @@ FIT_TOLERANCE_PX = 1
 ACTION_BUDGET_S = 2.0
 BUDGETS = {"open": 5.0}
 # The long task observer (an init script) and a trace's DOM snapshots run in every
-# frame; a sandboxed about:blank frame refuses them and Chromium logs this.
+# frame; a sandboxed about:blank or srcdoc frame refuses them and Chromium logs this.
 SANDBOX_BLOCKED = "Blocked script execution in 'about:blank' because the document's frame is sandboxed"
+SANDBOX_BLOCKED_SRCDOC = "Blocked script execution in 'about:srcdoc' because the document's frame is sandboxed"
 RECENT = 30              # console lines and failed requests a failure snapshot shows
 DIAG_MS = 2000           # how long a failure snapshot waits for the page to answer
 STATE_SCRIPT = ("() => ({visibility: document.visibilityState, focus: document.hasFocus(), "
@@ -578,7 +579,7 @@ class PageRole(Role):
         where = (msg.location or {}).get("url") or ""
         text = redact(f"{msg.text} ({where})" if where else msg.text)
         self.recent.append({"t": self.clock(), "type": msg.type, "text": text})
-        if msg.type == "error" and msg.text.startswith(SANDBOX_BLOCKED):
+        if msg.type == "error" and msg.text.startswith((SANDBOX_BLOCKED, SANDBOX_BLOCKED_SRCDOC)):
             self.sandboxed += 1
         elif msg.type == "error":
             self.errors.append(text)

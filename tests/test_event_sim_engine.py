@@ -2300,7 +2300,9 @@ def t_our_blocked_script_in_a_sandboxed_frame_is_no_page_error():
         role.open()
         role.do("open", {"path": "/"})
         br.page.handlers["console"](Msg())
-        br.page.handlers["console"](Msg())
+        srcdoc = Msg()
+        srcdoc.text = builtin.SANDBOX_BLOCKED_SRCDOC + " and the 'allow-scripts' permission is not set."
+        br.page.handlers["console"](srcdoc)
         closed = role.close()
         assert [sev for sev, _ in closed] == want and "2 " in closed[0][1], \
             f"trace {trace}: our script in a sandboxed frame is no page error, but it is counted: {closed}"

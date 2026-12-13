@@ -383,7 +383,7 @@ class ProducerRole(Surface):
     service, ready = "ui", selectors.READY["PRODUCER"]
     sources = selectors.SOURCES["PRODUCER"]
     selectors = selectors.PRODUCER
-    masked = ("invite", "timing")
+    masked = ("invite", "timing", "report_msg")
     tabs = ("review",)       # a record run records the race review tab as `producer:review`
     JOBS = "/api/jobs/"
 
@@ -545,11 +545,12 @@ class ProducerRole(Surface):
         self.click(self.sel("report_gen"), "Generate report")
         frame = self.sel("report_frame")
         msg = self.sel("report_msg")
-        self.until(lambda: self.shown(frame) or self.text(msg).startswith("Error"), "the post-event report",
+        preview = self.pg.locator(frame)
+        self.until(lambda: preview.is_visible() or self.text(msg).startswith("Error"), "the post-event report",
                    timeout=JOB_S, slow=None)
-        if not self.shown(frame):
+        if not preview.is_visible():
             raise StepError(f"report: {builtin.redact(self.text(msg), self.ctx.secrets)}")
-        box = self.pg.locator(frame).bounding_box()
+        box = preview.bounding_box()
         with self.timed("wait", f"hold {seconds:g}s", budget=None):
             self.pg.mouse.move(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2, steps=POINTER_STEPS)
             for _ in range(scroll):

@@ -954,8 +954,8 @@ def t_a_screenshot_blacks_out_the_event_links():
     cc, page, _ = producer()
     cc.do("open", {})
     cc.shot("cc.png")
-    assert page.shots == [("cc.png", "", ["#evt-invite-text", "#evt-timing-text"])], \
-        "the Control Center shows both links in simulation"
+    assert page.shots == [("cc.png", "", ["#evt-invite-text", "#evt-timing-text", "#report-msg"])], \
+        "the Control Center shows both links in simulation and the report's path, which names the user"
 
 
 def t_a_screenshot_notes_its_window_for_the_film():
