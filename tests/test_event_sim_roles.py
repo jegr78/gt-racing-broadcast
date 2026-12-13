@@ -3241,7 +3241,7 @@ def t_the_bundled_events_run_three_lobbies_and_check_each_commentator_on_program
         free = [s.get("id") for s in raw["step"] if s["role"].split(":")[0] not in ("api", "obs", "stream", "relay")
                 and not str(s.get("at", "")).startswith("after:")]
         assert free == [], f"{name}: without a browser these steps would not be skipped with their chain: {free}"
-        after = ("open", "report", "race_review", "review_moment", "review_close")
+        after = ("open", "hold", "report", "race_review", "review_moment", "review_close")
         tail = 0
         while loaded.steps[-1 - tail].role == "producer" and loaded.steps[-1 - tail].do in after:
             tail += 1
@@ -3648,9 +3648,12 @@ def t_the_full_scenario_plays_the_sixteen_chapters_of_the_storyboard():
     assert steps[off].do == "end_part" and "not relay.up" in steps[off].expect, \
         "the director's end of the last Part ends the race event"
     ending = steps[off + 1:]
-    assert [s.do for s in ending] == ["open", "report", "race_review"] + ["review_moment"] * 5 \
+    assert [s.do for s in ending] == ["hold", "report", "race_review"] + ["review_moment"] * 5 \
         and all(s.role == "producer" and s.caption for s in ending), \
-        "after the event the producer generates the report and opens the race review's moments"
+        "after the event the producer shows the report Stop event wrote and opens the race review's moments"
+    back = steps[off - 1]
+    assert (back.role, back.do, back.caption) == ("producer", "open", None) and steps[off - 2].id == "outro", \
+        "the Control Center loads while the outro plays, so After the race opens on it"
     assert [s.args.get("kind") for s in ending[3:]] == ["start", "pit", "dc", "red_flag", "final_lap"], \
         "the review shows the start, a pit stop, a DC, the red flag and the final lap"
     race_on_air = [s for s in steps if s.do == "scene" and s.args.get("scene") == "Stint"][1]

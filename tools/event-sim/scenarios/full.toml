@@ -2871,9 +2871,16 @@ chapter = "Off air"
 caption = "The director plays the outro"
 focus = ["program", "director"]
 
+# The Control Center loads while the outro plays, so After the race opens on it.
+[[step]]
+id = "producer_back"
+at = "after:outro"
+role = "producer"
+do = "open"
+
 [[step]]
 id = "off_air"
-at = "after:outro"
+at = "after:producer_back"
 role = "director"
 do = "end_part"
 expect = ["not obs.streaming", "not relay.up"]
@@ -2885,11 +2892,12 @@ focus = ["director", "program"]
 id = "report_open"
 at = "after:off_air"
 role = "producer"
-do = "open"
+do = "hold"
+args = { seconds = 4 }
 chapter = "After the race"
 card = { title = "After the race", subtitle = "The report and the race review" }
 named_only = true
-caption = "The producer opens the Control Center after the broadcast"
+caption = "The producer turns to the Control Center after the broadcast"
 focus = ["producer"]
 
 [[step]]
@@ -2897,7 +2905,7 @@ id = "report"
 at = "after:report_open"
 role = "producer"
 do = "report"
-args = { seconds = 8, scroll = 3 }
+args = { seconds = 10, scroll = 1 }
 caption = "The report Stop event wrote: uptime, feeds, incidents and on-air time per commentator"
 focus = ["producer"]
 
