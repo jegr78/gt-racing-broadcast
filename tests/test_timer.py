@@ -223,6 +223,88 @@ def t_timerstore_refresh_failure_keeps_state():
     assert ts.state["duration"] == 3600 and ts.last_error
 
 
+def _blocking_webhook(sent):
+    """post_webhook stand-in: the first push waits until `gate` opens, later ones land at
+    once; each payload is recorded as it lands. `entered` tells the first push started."""
+    import threading
+    gate, entered = threading.Event(), threading.Event()
+    def post(url, payload, timeout=10):
+        if not entered.is_set():
+            entered.set()
+            assert gate.wait(5), "the test never opened the webhook"
+        sent.append(payload)
+        return b'{"ok":true}'
+    return post, gate, entered
+
+
+def _drained(ts, seconds=5):
+    import time as _t
+    end = _t.time() + seconds
+    while ts.push_outstanding() and _t.time() < end:
+        _t.sleep(0.01)
+    return not ts.push_outstanding()
+
+
+def t_timer_pushes_reach_the_sheet_in_the_order_of_the_actions():
+    ts, _ = _store(push_url="http://push?key=k")
+    sent, orig = [], m.post_webhook
+    m.post_webhook, gate, entered = _blocking_webhook(sent)
+    try:
+        ts.reset(now=1000.0)
+        assert entered.wait(5), "the reset push never started"
+        ts.set_duration(1980, now=1001.0)                 # the director sets the race length
+        gate.set()
+        assert _drained(ts), "the pushes never finished"
+    finally:
+        m.post_webhook = orig
+    assert sent[-1]["duration"] == "0:33:00", f"the sheet ends on an older action: {sent}"
+
+
+def t_a_sheet_read_while_a_push_is_on_its_way_keeps_the_local_timer():
+    ts, _ = _store(push_url="http://push?key=k")
+    sent, orig = [], m.post_webhook
+    m.post_webhook, gate, entered = _blocking_webhook(sent)
+    try:
+        ts.set_duration(300, now=1000.0)
+        assert entered.wait(5)
+        ts.set_duration(1980, now=1001.0)
+        # the earlier push landed and the Sheet stamped it with its own, later time
+        ts._fetch = lambda url, timeout=10: (
+            f"Duration,0:05:00\nVisible,TRUE\nUpdated (UTC),{m.iso_utc(1500.0)}\n")
+        assert ts.refresh() is True
+        assert ts.state["duration"] == 1980, "a Sheet read adopted a state older than an outstanding push"
+        gate.set()
+        assert _drained(ts)
+        ts._fetch = lambda url, timeout=10: (
+            f"Duration,0:33:00\nVisible,TRUE\nUpdated (UTC),{m.iso_utc(1600.0)}\n")
+        ts.refresh()
+        assert ts.state["duration"] == 1980 and ts.state["updated"] == 1600.0, \
+            "once the pushes landed a newer Sheet state is adopted again"
+    finally:
+        gate.set()
+        m.post_webhook = orig
+
+
+def t_a_sheet_read_that_began_before_a_push_landed_is_not_adopted():
+    ts, _ = _store(push_url="http://push?key=k")
+    sent, orig = [], m.post_webhook
+    m.post_webhook, gate, entered = _blocking_webhook(sent)
+    try:
+        ts.set_duration(1980, now=1001.0)
+        assert entered.wait(5)
+        def read_then_land(url, timeout=10):
+            body = f"Duration,0:05:00\nVisible,TRUE\nUpdated (UTC),{m.iso_utc(1500.0)}\n"
+            gate.set()
+            assert _drained(ts)
+            return body
+        ts._fetch = read_then_land
+        ts.refresh()
+        assert ts.state["duration"] == 1980, "a read from before the push landed reverted the timer"
+    finally:
+        gate.set()
+        m.post_webhook = orig
+
+
 def t_timerstore_push_payload_and_status():
     ts, _ = _store(push_url="http://push?key=k")
     sent = []
