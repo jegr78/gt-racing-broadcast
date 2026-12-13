@@ -289,6 +289,16 @@ def t_a_screenshot_s_window_lands_on_the_timeline_for_its_view():
         f"each shot's window, a failed one too, since it may have disturbed the recording: {tl['shots']}"
 
 
+def t_a_page_load_s_window_lands_on_the_timeline_for_its_view():
+    now = [10.0]
+    rec = record.Recorder(_tmp(), clock=lambda: now[0])
+    assert "navigations" not in rec.timeline(SimpleNamespace(name="t", steps=[]), [], start=10.0), "no load, no list"
+    with rec.navigating("director"):
+        now[0] = 11.5
+    tl = rec.timeline(SimpleNamespace(name="t", steps=[]), [], start=10.0)
+    assert tl["navigations"] == [{"view": "director", "start": 0.0, "end": 1.5}], tl.get("navigations")
+
+
 def t_a_recording_file_is_named_relative_to_the_record_dir_when_it_can_be():
     import ntpath
     import posixpath

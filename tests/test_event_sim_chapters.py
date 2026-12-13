@@ -513,7 +513,9 @@ def t_the_film_keeps_the_old_recording_up_to_the_seam_and_the_new_one_after():
     new = {"scenario": "full", "intro": {"title": "x"},
            "steps": [{"id": "b", "start": 50.2}, {"id": "c", "start": 61.0}],
            "recordings": [{"view": "director", "kind": "page", "file": "p/new.webm", "start": 50.0}],
-           "shots": [{"view": "director", "start": 58.0, "end": 59.0}]}
+           "shots": [{"view": "director", "start": 58.0, "end": 59.0}],
+           "navigations": [{"view": "director", "start": 50.0, "end": 51.5}]}
+    old["navigations"] = [{"view": "viewer", "start": 3.0, "end": 4.0}, {"view": "viewer", "start": 62.0, "end": 63.0}]
     got = chapters.merge_timeline(old, new, 50.0, {"a"})
     assert [s["id"] for s in got["steps"]] == ["a", "b", "c"], got["steps"]
     assert next(s for s in got["steps"] if s["id"] == "c")["start"] == 61.0, "the new run's steps replace the old"
@@ -524,6 +526,8 @@ def t_the_film_keeps_the_old_recording_up_to_the_seam_and_the_new_one_after():
     assert "p/late.webm" not in rec, "a recording the old run started after the seam is not in the film"
     assert rec["p/new.webm"]["start"] == 50.0 and "end" not in rec["p/new.webm"]
     assert [s["start"] for s in got["shots"]] == [5.0, 58.0], got["shots"]
+    assert [n["start"] for n in got["navigations"]] == [3.0, 50.0], \
+        f"the page loads before the seam and after it both reach the film: {got['navigations']}"
     assert got["intro"] == {"title": "x"}, "the film's texts come from the current scenario"
 
 

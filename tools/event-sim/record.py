@@ -115,6 +115,7 @@ class Recorder:
         self.render = render or render_pngs
         self.recordings = []
         self.shots = []
+        self.navigations = []
 
     def channel_card(self, stub_dir, channel, browser=None):
         """Render the card of a channel created or changed during the run (`channel` has
@@ -141,6 +142,16 @@ class Recorder:
             if r["view"] == role and r["kind"] == "page" and r.get("end") is None:
                 r["end"] = self.clock()
                 return
+
+    @contextlib.contextmanager
+    def navigating(self, view):
+        """`view`'s page loads inside, which paints a blank page until it shows: the film
+        keeps the frame from before the load for that window."""
+        start = self.clock()
+        try:
+            yield
+        finally:
+            self.navigations.append({"view": view, "start": start, "end": self.clock()})
 
     @contextlib.contextmanager
     def shooting(self, view):
@@ -194,8 +205,10 @@ class Recorder:
         film = {key: getattr(scenario, key) for key in FILM_KEYS if getattr(scenario, key, None) not in (None, False)}
         shots = [{"view": x["view"], "start": round(x["start"] - start, 3), "end": round(x["end"] - start, 3)}
                  for x in self.shots]
+        navigations = [{"view": x["view"], "start": round(x["start"] - start, 3), "end": round(x["end"] - start, 3)}
+                       for x in self.navigations]
         return {"scenario": getattr(scenario, "name", ""), **film, "steps": out, "recordings": recordings,
-                **({"shots": shots} if shots else {})}
+                **({"shots": shots} if shots else {}), **({"navigations": navigations} if navigations else {})}
 
     def write(self, timeline):
         os.makedirs(self.dir, exist_ok=True)

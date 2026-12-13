@@ -500,7 +500,8 @@ class PageRole(Role):
         base = self.ctx.url(args.get("service", "relay"))
         if urlsplit(base).hostname not in ("127.0.0.1", "localhost"):
             raise StepError(f"pages open on loopback only, not {base}")
-        with self.timed("open", redact(path.split("?")[0])):
+        loading = rec.navigating(self.name) if (rec := getattr(self.ctx, "recorder", None)) else contextlib.nullcontext()
+        with self.timed("open", redact(path.split("?")[0])), loading:
             try:
                 resp = self.pg.goto(service_url(base, path), timeout=PAGE_TIMEOUT_MS)
             except Exception as exc:  # Playwright's text names the whole URL, token included

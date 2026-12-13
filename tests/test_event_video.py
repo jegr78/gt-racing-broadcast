@@ -553,6 +553,28 @@ def t_a_screenshot_s_window_shows_the_frame_before_it():
     assert p._source("director", 70.2)[1] == 20.2, "another view plays through the shot"
 
 
+def t_a_page_load_shows_the_frame_before_it_until_the_page_painted():
+    tl = timeline()
+    tl["navigations"] = [{"view": "race_control", "start": 70.0, "end": 71.5}]
+    p = fp.Plan(tl)
+    held = round(70.0 - 1.0 / p.fps - 0.6, 4)
+    for s in (70.0, 71.0, 71.5 + fp.NAV_SETTLE_S - 0.05):
+        assert p._source("race_control", s) == [3, held], \
+            f"at {s} the reloading desk shows its last frame, not the blank page: {p._source('race_control', s)}"
+    assert p._source("race_control", 71.5 + fp.NAV_SETTLE_S + 0.1)[1] > held, "once painted it plays on"
+    assert p._source("director", 70.5)[1] == 20.5, "another view plays through the reload"
+
+
+def t_a_reopened_page_shows_its_old_recording_until_the_new_one_painted():
+    tl = timeline()
+    second = next(r for r in tl["recordings"] if r["file"] == "pages/director/page@second.webm")
+    tl["navigations"] = [{"view": "director", "start": second["start"], "end": second["start"] + 2.0}]
+    p = fp.Plan(tl)
+    rec, _t = p._source("director", second["start"] + 1.0)
+    assert p.recordings[rec]["file"] != "pages/director/page@second.webm", \
+        "while the new page loads the view keeps the old recording's picture"
+
+
 def t_a_step_s_own_screenshot_holds_a_frame_that_shows_its_result():
     tl = timeline()
     tl["shots"] = [{"view": "race_control", "start": 67.0, "end": 67.3}]   # the desk step acts at 67.0

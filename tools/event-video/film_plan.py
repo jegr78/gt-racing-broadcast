@@ -35,6 +35,7 @@ OUTRO_S = 6.0
 CARD_FADE_S = 0.6
 SHOT_LEAD_S = 0.3        # a page's recording lags the engine clock a little,
 PAGE_PAINT_S = 0.2       # a page recording's first frames are blank until the page paints
+NAV_SETTLE_S = 0.5       # a loaded page paints its data this long after its ready selector shows
 PROGRAM_LAG_S = 2.0      # OBS shows a change on program up to this late, so a step showing the program holds on
 PROGRAM_OPEN_S = 2.0     # OBS shows its feeds black up to about 1.3 s into a recording it starts mid-run
 SHOT_SETTLE_S = 2.5      # and shows a tall element shot's grey frames up to this long after it
@@ -487,6 +488,9 @@ class Plan:
         intro, outro = (check_card(timeline[k], k) if timeline.get(k) is not None else None for k in ("intro", "outro"))
         self.recordings = list(timeline.get("recordings") or [])
         self._shots = shot_holds(timeline.get("shots") or [], self.steps)
+        self._navs = {}
+        for nav in timeline.get("navigations") or []:
+            self._navs.setdefault(nav["view"], []).append((nav["start"], nav["end"] + NAV_SETTLE_S))
         self.durations = durations or {}
         self.available = available
         self.views = stage_views(self.recordings)
@@ -773,6 +777,10 @@ class Plan:
 
     def _source(self, view, s, t=None):
         recs = self._by_view[view]
+        for a, b in self._navs.get(view, ()):
+            if a <= s < b:   # a page that loads paints blank: show the frame from before the load
+                s = a - 1.0 / self.fps
+                break
         for a, b, frame in self._shots.get(view, ()):
             if a <= s < b:
                 k = bisect.bisect_right([start for start, _ in recs], s) - 1
