@@ -189,8 +189,7 @@ LIVE_REQUIRED = {"DIRECTOR": ("NEXT", "CUT", "FADE", "STINGER"),
                  "COMMENTATOR": ("Hide", "Ready", "Wrap me up?", "Send")}
 
 # What a screenshot of any page blacks out: the invite and timing links, a driver's sender commands.
-LINKS = ("#evt-invite-text", "#evt-timing-text", ".dd .mono.grow", "#runSec code",
-         "#report-msg")   # the report's path names the machine's user
+LINKS = ("#evt-invite-text", "#evt-timing-text", ".dd .mono.grow", "#runSec code")
 
 # Visible once the page works.
 # The solo panel hides the Next step, so it is ready once its live column shows.

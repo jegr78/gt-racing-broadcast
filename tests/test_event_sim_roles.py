@@ -954,8 +954,8 @@ def t_a_screenshot_blacks_out_the_event_links():
     cc, page, _ = producer()
     cc.do("open", {})
     cc.shot("cc.png")
-    assert page.shots == [("cc.png", "", ["#evt-invite-text", "#evt-timing-text", "#report-msg"])], \
-        "the Control Center shows both links in simulation and the report's path, which names the user"
+    assert page.shots == [("cc.png", "", ["#evt-invite-text", "#evt-timing-text"])], \
+        "the Control Center shows both links in simulation"
 
 
 def t_a_screenshot_notes_its_window_for_the_film():
@@ -1021,6 +1021,23 @@ def t_repeated_and_stopped_service_errors_fold_into_one_finding_each():
 def stream_ended(page, job_id):
     """The page's event stream of job `job_id` has ended (Playwright's requestfinished)."""
     page.handlers["requestfinished"](Response(f"{BASE}/api/jobs/{job_id}/stream?profile=demo"))
+
+
+def t_the_report_step_shows_the_report_stop_event_wrote_and_generates_none():
+    cc, page, _ = producer()
+    cc.do("open", {})
+
+    class Mouse:
+        def move(self, *a, **k): pass
+        def wheel(self, *a): page.scrolled.append("wheel")
+    page.mouse = Mouse()
+    page.add('.navitem[data-nav="report"]')
+    page.add("#report-gen")
+    page.add("#report-frame", visible=False, box={"x": 0, "y": 0, "width": 800, "height": 600})
+    page.after(0.5, lambda: page.add("#report-frame", visible=True, box={"x": 0, "y": 0, "width": 800, "height": 600}))
+    assert cc.do("report", {"seconds": 1, "scroll": 2}) == {"written": True}
+    assert not [c for c in page.clicks if "report-gen" in c], f"the step generates no report: {page.clicks}"
+    assert page.scrolled.count("wheel") == 2, page.scrolled
 
 
 def producer(job="done", log="relay: up", stale=None):

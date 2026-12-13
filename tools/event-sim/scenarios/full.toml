@@ -31,7 +31,7 @@
 # stint 2 driver leaves the box on that GO countdown, a lap down. A red flag in stint 2 ends in a
 # keep-gaps restart whose cars leave the box on Race Control's GO countdowns. In stint 3 a pit stop with a compound change; Race Control calls
 # the final lap when the race timer runs out; after the outro the director ends Part 1,
-# the only Part, which stops the event. The producer then generates the post-event report and
+# the only Part, which stops the event. The producer then opens the post-event report Stop event wrote and
 # opens the race review at its moments.
 # Of its 69 screenshots, 60 carry deck image names (`<slide>-<n>`): the race-day subset of the
 # deck, see tools/CLAUDE.md for the families it does not produce. Two show the live timing
@@ -2898,7 +2898,7 @@ at = "after:report_open"
 role = "producer"
 do = "report"
 args = { seconds = 8, scroll = 3 }
-caption = "The producer generates the post-event report: uptime, feeds, incidents and on-air time"
+caption = "The report Stop event wrote: uptime, feeds, incidents and on-air time per commentator"
 focus = ["producer"]
 
 [[step]]

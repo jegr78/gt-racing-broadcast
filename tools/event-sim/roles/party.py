@@ -383,7 +383,7 @@ class ProducerRole(Surface):
     service, ready = "ui", selectors.READY["PRODUCER"]
     sources = selectors.SOURCES["PRODUCER"]
     selectors = selectors.PRODUCER
-    masked = ("invite", "timing", "report_msg")
+    masked = ("invite", "timing")
     tabs = ("review",)       # a record run records the race review tab as `producer:review`
     JOBS = "/api/jobs/"
 
@@ -536,20 +536,15 @@ class ProducerRole(Surface):
         return self._job("stop", "event-stop", "Stop event")
 
     def act_report(self, args):
-        """Report view, Generate report: the post-event report shows in the preview, which
-        stays in view `seconds` (default 6) while the wheel scrolls it `scroll` times."""
+        """Report view: the newest post-event report, the one Stop event wrote, shows in the
+        preview, which stays in view `seconds` (default 6) while the wheel scrolls it
+        `scroll` times. Nothing is generated."""
         seconds, scroll = args.get("seconds", 6), args.get("scroll", 3)
         if type(seconds) not in (int, float) or not 0 < seconds <= HOLD_MAX_S or type(scroll) is not int or not 0 <= scroll <= 20:
             raise StepError(f"report: seconds is above 0 and up to {HOLD_MAX_S}, scroll 0-20, not {seconds!r}, {scroll!r}")
         self.view("report")
-        self.click(self.sel("report_gen"), "Generate report")
-        frame = self.sel("report_frame")
-        msg = self.sel("report_msg")
-        preview = self.pg.locator(frame)
-        self.until(lambda: preview.is_visible() or self.text(msg).startswith("Error"), "the post-event report",
-                   timeout=JOB_S, slow=None)
-        if not preview.is_visible():
-            raise StepError(f"report: {builtin.redact(self.text(msg), self.ctx.secrets)}")
+        preview = self.pg.locator(self.sel("report_frame"))
+        self.until(preview.is_visible, "the report Stop event wrote", timeout=JOB_S, slow=None)
         box = preview.bounding_box()
         with self.timed("wait", f"hold {seconds:g}s", budget=None):
             self.pg.mouse.move(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2, steps=POINTER_STEPS)
