@@ -2149,6 +2149,15 @@ def report_read_data(name):
         return {"ok": False, "error": f"could not read the report: {_telemetry_reason(exc)}"}
 
 
+def report_latest_data():
+    """The newest report in the reports dir, which is the one `event stop` wrote unless a
+    later one was generated: {ok, path, html}, or {ok: false, none: true} without one."""
+    latest = _latest_report()
+    if latest is None:
+        return {"ok": False, "none": True, "error": "no report yet"}
+    return report_read_data(os.path.basename(latest))
+
+
 def report_send_data(path=None):
     """Send a generated report (the Control Center's Send). Only an .html file in the
     reports dir: the request body must not pick any local file for the league webhook."""
@@ -11592,6 +11601,7 @@ def run_ui(rest, fail=sys.exit, open_browser=True, destination="/"):
         "profile_import": profile_import_data,
         "report_read": report_read_data,
         "report_send": report_send_data,
+        "report_latest": report_latest_data,
         "ai_request": ai_request_data,
         "telemetry_recordings": telemetry_recordings_data,
         "telemetry_profile_scope": telemetry_profile_scope,

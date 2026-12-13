@@ -275,6 +275,7 @@ def _ctx(jobs=None, init_plan=None, init_step=None, profile_logo=None,
                                          "html": "<!doctype html><html></html>",
                                          "path": "/x/" + str(name)},
             "report_send": lambda path=None: {"ok": True},
+            "report_latest": lambda: {"ok": False, "none": True, "error": "no report yet"},
             "telemetry_recordings": lambda: {"ok": True, "recordings": [
                 {"name": "20261007-201503.gt7rec", "rec": "20261007-201503",
                  "started": "2026-10-07T20:15:03+02:00", "size": 1000, "duration_s": 600.0,
@@ -2127,7 +2128,7 @@ globalThis.loadGt7Data = () => { loads++; };
 
 def _report_run(job_answer):
     page = _cc_page()
-    return _run_js(_JOB_HARNESS + _job_fns(page) + _page_fn(page, "reportGenerate") + """
+    return _run_js(_JOB_HARNESS + _job_fns(page) + _page_fn(page, "reportGenerate") + _page_fn(page, "reportShow") + """
 let _reportPath = null;
 (async () => {
   reportGenerate();
@@ -2551,8 +2552,34 @@ def t_report_generate_and_send_routes():
         data = json.loads(body)
         assert code == 200 and data["ok"] is True
         assert calls["send"] == "/x/r.html"
+        ctx["report_latest"] = lambda: {"ok": True, "html": "<p>latest</p>", "path": "/x/latest.html"}
+        code, body = _get(port, "/api/report/latest")
+        assert code == 200 and json.loads(body)["path"] == "/x/latest.html", body
     finally:
         httpd.shutdown()
+
+
+def t_the_report_view_shows_the_latest_report_until_one_is_generated():
+    out = _cc_node(["reportShow", "reportShowLatest"], """
+const shown = [];
+let p = reportShowLatest(); await tick();
+answer('/api/report/latest', {ok: false, none: true, error: 'no report yet'}); await p;
+shown.push([$('report-frame').hidden, $('report-msg').textContent]);
+p = reportShowLatest(); await tick();
+answer('/api/report/latest', {ok: true, html: '<p>stop</p>', path: '/r/Event.html'}); await p;
+shown.push([$('report-frame').hidden, $('report-frame').srcdoc, $('report-msg').textContent, _reportPath,
+            $('report-send').hidden, $('report-dl').download]);
+$('report-gen').disabled = true;
+p = reportShowLatest(); await tick();
+shown.push(calls.filter(u => u.includes('/api/report/latest')).length);
+console.log(JSON.stringify(shown));""",
+                   "let _reportPath = null; $('report-frame').hidden = true; $('report-send').hidden = true;")
+    if out is not None:
+        d = json.loads(out)
+        assert d[0] == [True, ""], f"without a report the view stays empty: {d[0]}"
+        assert d[1] == [False, "<p>stop</p>", "Latest report: /r/Event.html", "/r/Event.html", False, "Event.html"], \
+            f"the latest report shows with download and send: {d[1]}"
+        assert d[2] == 2, "no latest report is read while one is being generated"
 
 
 def t_panel_link_has_no_obs_credential_fragment():

@@ -871,6 +871,8 @@ def make_handler(ctx):
                     return self._json({"ok": False,
                                        "error": f"could not list backups: {exc}"},
                                       code=500)
+            if path == "/api/report/latest":
+                return self._json(ctx["report_latest"]())
             if path == "/api/report/read":
                 q = parse_qs(urlparse(self.path).query or "", keep_blank_values=True)
                 try:
