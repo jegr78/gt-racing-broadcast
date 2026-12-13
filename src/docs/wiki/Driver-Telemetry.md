@@ -31,7 +31,9 @@ day you only get your command from the invite page below.
 The page then shows where your registration stands: **Waiting**, **Approved** (no data
 from the sender yet), **Live**, **No data** (the sender went quiet), **Rejected** or
 **Disconnected**. The browser remembers the registration, so the page shows it again
-after a reload; **Register again** forgets it. Your registration is a request.
+after a reload; **Register again** forgets it and fetches the entries and segments anew, so
+a segment Race Control confirmed since you opened the page, like the Super Pole, is on offer
+without a reload. Your registration is a request.
 Race Control or the director compares it with the car in the GT7 lobby and approves it,
 and only then does the relay use your telemetry. Start the sender right away anyway.
 Until the approval it says `Waiting for Race Control to approve you` and asks again every
