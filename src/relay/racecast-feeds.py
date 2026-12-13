@@ -16934,6 +16934,7 @@ def make_handler(relay, panel_path=None, hud_source=None, hud_path=None, assets_
                         "go-time": lambda: svc.go_time(who, b.get("entry"), b.get("seconds")),
                         "go-start": lambda: svc.go_start(who, b.get("class"), b.get("entry")),
                         "go-given": lambda: svc.go_given(who, b.get("entry")),
+                        "go-manual": lambda: svc.go_manual(who, b.get("entry"), b.get("on", True)),
                         "release": lambda: svc.release(who),
                         "start": lambda: svc.race_start(who, timer_store.start_lock if timer_store else None),
                         "rejoin": lambda: svc.rejoin(who, b.get("entry"), b.get("on", True)),

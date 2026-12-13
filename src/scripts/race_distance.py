@@ -205,7 +205,7 @@ ENTRY_STATE = {
     "waiting": "b", "pit_stops": "i", "tyre_log": "strs", "pit_at": "n", "finished_at": "t",
     "cut_at": "t", "last_lap_ms": "i?", "counted": "laps", "stint_laps": "i", "resume": "b",
     "crossed": "tt", "resumed": "t1", "road": "n", "base_adjust": "n", "cross_v": "n",
-    "early": "early", "passed": "set", "passed_in": "i?"}
+    "early": "early", "passed": "set", "passed_in": "i?", "lead_fix": "n"}
 ENTRY_NOT_KEPT = ("adjust", "pit_adjust", "rejoin",   # the actions file keeps them
                   "parked",                          # a parked team is not kept
                   "hist_rev")                        # the history goes by `history_state`
@@ -232,7 +232,7 @@ RACE_NOT_KEPT = (
     "_stopped", "_restart_mode", "_preset", "_parked", "_lap_times", "fastest", "fastest_by_class",
     "_classes", "_class_laps", "_est", "_roster", "_retired", "_names", "_planned", "_ended_est",
     "_dropped_est", "_grid", "_silent_at", "_held_laps", "_crash_seen", "_ended", "_new_early",
-    "_early_preset", "_passed_preset", "_used_rejoins", "_gaps_kept")
+    "_early_preset", "_passed_preset", "_used_rejoins", "_gaps_kept", "_rejoin_lead")
 STATE_VERSION = 1
 KEEP_HISTORY_S = HISTORY_S  # the distance history a restart keeps, one point per COARSE_STEP_S
 KEPT_LAPS = 5               # a team's fastest counted laps a restart keeps, enough for a few voids
@@ -585,6 +585,7 @@ class _Entry:
         self.early = None          # {conn, exit, driver, old, old_driver}: its next car left its box before the old car stood
         self.passed = set()        # connections Race Control passed over for the old car: no quiet takeover
         self.passed_in = None      # the field lobby in which Race Control passed them over
+        self.lead_fix = None       # a leader's rejoin: its anchor until the lobby end is known
 
     def restart(self):
         self.distance, self.ts, self.ds = None, [], []
@@ -633,6 +634,7 @@ class Race:
         self._preset = {}           # entry -> [metres, pit stops, rejoin] for entries not seen yet
         self._parked = {}           # entries whose only car was moved to another entry
         self._used_rejoins = []     # entries whose rejoin mark a change consumed
+        self._rejoin_lead = set()   # rejoin marks counted from the lobby end: a leader on a manual GO
         self._lap_times = collections.deque(maxlen=MAX_TIMED_LAPS)   # laps timed since `take_laps`
         self.fastest = None         # {entry, driver, ms}
         self.fastest_by_class = {}  # class name -> {entry, driver, ms}
@@ -1596,6 +1598,11 @@ class Race:
         else:
             ent.rejoin = bool(on)
 
+    def rejoin_lead(self, entry, on):
+        """A rejoin of the leader on Race Control's GO: the team counts from the lobby end,
+        where the first other team's car stops, also when it leaves its box before that."""
+        (self._rejoin_lead.add if on else self._rejoin_lead.discard)(entry)
+
     def correct(self, entry, metres=0.0, pit_stops=0):
         """Add metres and pit stops; an entry without data yet gets them on arrival. Under
         the red flag the grid delays follow the metres."""
@@ -2305,18 +2312,7 @@ class Race:
         at_line = car.anchor + (lap - car.lap0) * self.length - car.f0
         shift = min((-moved + k * self.length for k in (-1, 0, 1)),
                     key=lambda v: abs(ent.distance + v - at_line))
-        ent.distance += shift
-        ent.ds = [d + shift for d in ent.ds]
-        ent.cds = array("d", (d + shift for d in ent.cds))
-        ent.hist_rev += 1
-        for name in ("pit_at", "halted", "change_anchor", "frozen"):
-            if getattr(ent, name) is not None:
-                setattr(ent, name, getattr(ent, name) + shift)
-        ent.ends = {k: v + shift for k, v in ent.ends.items()}
-        if ent.crossed is not None and ent.crossed[2] is not None:
-            ent.crossed = ent.crossed[:2] + (ent.crossed[2] + shift,)
-        if ent.resumed is not None:
-            ent.resumed = ent.resumed[:2] + (ent.resumed[2] + shift,)
+        self._shift(ent, shift)
 
     def _late_start_ok(self, ent, lap, lap0):
         """A sender may start past the start lap only up to the leader's lap. With no
@@ -2455,6 +2451,7 @@ class Race:
             return
         if self.multi_lobby:
             self._change(ent, car, t)
+            self._fix_leads()
             if conn != ent.active or not active:
                 return
         if not active or ent.finished_at is not None or ent.held or (ent.relobby and ent.early is not None):
@@ -2617,6 +2614,9 @@ class Race:
             if self._start(ent, car, t, anchor - ent.adjust, car.lap, car.s, from_line=False):
                 ent.active, ent.rejoin = car.conn, False
                 self._used_rejoins.append(ent.entry)
+                if ent.entry in self._rejoin_lead and not self._lobby_ended(ent, lobby):
+                    ent.lead_fix = anchor
+                self._rejoin_lead.discard(ent.entry)
                 self._changed(ent, t, lobby=lobby)
             return
         if car.conn == ent.active:
@@ -2740,6 +2740,41 @@ class Race:
                     for e in self._entries.values()
                     if e is not ent and e.distance is not None and not self._out(e)
                     and not self._estimated(e)), default=None)
+
+    def _lobby_ended(self, ent, lobby):
+        """Whether another team's car stands at the end of the lobby before `lobby`, or
+        took over into it."""
+        return any(e is not ent and not self._out(e) and not self._estimated(e)
+                   and (e.lobby >= lobby or (e.lobby == lobby - 1 and e.change_anchor is not None))
+                   for e in self._entries.values())
+
+    def _fix_leads(self):
+        """Move a leader's rejoin onto the lobby end once the first other team stops there."""
+        for ent in self._entries.values():
+            if ent.lead_fix is None or not self._lobby_ended(ent, ent.lobby):
+                continue
+            end = self._rejoin_anchor(ent, ent.lobby)
+            shift, ent.lead_fix = end - ent.lead_fix, None
+            car = self._cars.get(ent.active)
+            if car is not None and car.counting:
+                car.anchor += shift
+            self._shift(ent, shift)
+
+    @staticmethod
+    def _shift(ent, shift):
+        """Move `ent`'s distance and every distance kept for it by `shift` metres."""
+        ent.distance += shift
+        ent.ds = [d + shift for d in ent.ds]
+        ent.cds = array("d", (d + shift for d in ent.cds))
+        ent.hist_rev += 1
+        for name in ("pit_at", "halted", "change_anchor", "frozen"):
+            if getattr(ent, name) is not None:
+                setattr(ent, name, getattr(ent, name) + shift)
+        ent.ends = {k: v + shift for k, v in ent.ends.items()}
+        if ent.crossed is not None and ent.crossed[2] is not None:
+            ent.crossed = ent.crossed[:2] + (ent.crossed[2] + shift,)
+        if ent.resumed is not None:
+            ent.resumed = ent.resumed[:2] + (ent.resumed[2] + shift,)
 
     def _changed(self, ent, t, box_exit=None, lobby=None, stop=True, tyres=True):
         """The team took over in its next lobby (`lobby`, when a rejoin joins the field's):
@@ -3417,7 +3452,7 @@ class Race:
                 **dict(zip(("x", "z"), (None, None) if retired else
                            self._est_xy(e) if self._estimated(e) and quiet
                            else (car.x, car.z), strict=True)),
-                "rejoin": e.rejoin,
+                "rejoin": e.rejoin, "rejoin_lead": e.entry in self._rejoin_lead,
                 "lobby": e.lobby, "changing": self._changing(e, now),
                 "change_stand": self._change_stand(e, car, now),
                 "gt7_position": car.position,

@@ -785,6 +785,44 @@ def t_a_rejoined_team_counts_one_pit_stop():
     assert ra["driver"] == "Lea" and ra["pit_stops"] == 1, f"a takeover is one pit stop: {ra}"
 
 
+def _leader_rejoin(lead, go_before_stop=30, work_dc=20, work_p2=25):
+    """A leads and disconnects; Race Control gives its next driver the GO `go_before_stop`
+    seconds before B's old car stops at the lobby end. Returns A's lead over B afterwards."""
+    race = rd.Race(TRACE, formation=False, multi_lobby=True)
+    a1, b1 = Car(race, "A", "a1", L - 15, "Max"), Car(race, "B", "b1", L - 115, "Ann")
+    t = _drive(race, [a1, b1], [50, 50], 0.0, 30)
+    t = _drive(race, [b1], [50], t, 30)                               # A disconnected
+    race.rejoin("A", True)
+    race.rejoin_lead("A", lead)
+    a2, b2 = Car(race, "A", "a2", L - 15, "Lea"), Car(race, "B", "b2", L - 115, "Bob")
+    t = _drive(race, [b1, a2, b2], [50, 40, 40], t, 2)
+    a2.box = b2.box = True
+    t = _drive(race, [b1, a2, b2], [50, None, None], t, 3)            # the GO for A comes now
+    t = _drive(race, [b1, a2, b2], [50, None, None], t, work_dc)
+    a2.box = False
+    t = _drive(race, [b1, a2, b2], [50, 50, None], t, go_before_stop - work_dc)
+    b1.box = True
+    t = _drive(race, [b1, a2, b2], [None, 50, None], t, work_p2)
+    b2.box = False
+    t = _drive(race, [b1, a2, b2], [None, 50, 50], t, 20)
+    ra, rb = _row(race, "A", t), _row(race, "B", t)
+    assert ra["driver"] == "Lea" and rb["driver"] == "Bob", (ra, rb)
+    assert ra["rejoin"] is False and ra["rejoin_lead"] is False, f"the change used both marks: {ra}"
+    return race, t, rb["gap_s"]
+
+
+def t_a_leader_rejoining_on_race_controls_go_counts_from_the_lobby_end():
+    race, t, gap = _leader_rejoin(lead=True)
+    assert [r["entry"] for r in race.standings(t)["entries"]] == ["A", "B"]
+    assert gap is not None and abs(gap - 35) < 2, \
+        f"GO 30 s before B stopped, 5 s less work: A leads by 35 s: {gap}"
+
+
+def t_a_rejoin_without_the_lead_mark_counts_from_the_field_at_its_box_exit():
+    race, t, gap = _leader_rejoin(lead=False)
+    assert gap is not None and abs(gap - 25) < 2, f"anchored on B's distance at A's exit, 10 s short of its stop: {gap}"
+
+
 def t_two_changes_count_two_pit_stops():
     race = rd.Race(TRACE, formation=False, multi_lobby=True)
     car, rival = Car(race, "A", "a1", L - 15, "Max"), Car(race, "B", "b1", L - 10, "Ann")

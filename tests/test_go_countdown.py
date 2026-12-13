@@ -95,6 +95,21 @@ def t_start_now_starts_a_class_or_one_car():
         pass
 
 
+def t_a_manual_go_row_never_starts_on_the_reference_and_ends_at_the_go():
+    b = gc.Board()
+    b.set_manual("D", "GT3", 10.0)
+    b.sync(20.0, change={"refs": {"GT3": 15.0}})
+    row = _row(b, 20.0, "D")
+    assert row["noref"] and row["state"] == "pending" and row["start"] is None, \
+        f"a leader's rejoin has no reference to start from: {row}"
+    assert gc.Board(b.state())._rejoin["D"]["noref"] is True, "the row survives a relay restart"
+    b.set_seconds("E", 20.0, "GT3", 20.0)
+    b.start(21.0, cls="GT3")
+    assert _row(b, 21.0, "D")["state"] == "pending", "Start GT3 now leaves the manual row waiting"
+    b.give("D", 30.0)
+    assert _row(b, 30.0, "D")["state"] == "given"
+
+
 def t_go_given_ends_a_row():
     b = gc.Board()
     b.sync(10.0, restart=_grid())

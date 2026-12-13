@@ -10,6 +10,8 @@ Two kinds of rows:
 - rejoin: a car Race Control enters a time for, shortly before the driver change. Its
   class starts when the class leader's car stands in its box; a row ends when a car of
   its team leaves a box on a fresh lobby counter. The stint switch plays no part.
+  A manual row (`noref`) is a leader's rejoin: it has no reference and no time, and
+  waits for Race Control's GO.
 
 Either kind ends when its car leaves the box (`out`, early when clearly before zero)
 or when Race Control ticks GO given. Every time is wall clock. Stdlib only.
@@ -58,7 +60,8 @@ class Board:
             self._rejoin[str(entry)] = {
                 "class": str(row.get("class") or ""), "seconds": _num(seconds), "at": float(row["at"]),
                 "start": _num(row.get("start")), "out": _num(row.get("out")),
-                "early": row.get("early") is True, "given": _num(row.get("given"))}
+                "early": row.get("early") is True, "given": _num(row.get("given")),
+                "noref": row.get("noref") is True}
         r = doc.get("restart")
         if isinstance(r, dict) and isinstance(r.get("key"), list) and len(r["key"]) == 2:
             self._restart = {"key": list(r["key"]), "edits": {k: v for k, v in _times(r.get("edits")).items()},
@@ -92,7 +95,7 @@ class Board:
         refs, outs = change.get("refs") or {}, change.get("out") or {}
         for entry, row in list(self._rejoin.items()):
             if row["out"] is None and row["given"] is None:
-                if row["start"] is None and refs.get(row["class"]) is not None:
+                if row["start"] is None and not row["noref"] and refs.get(row["class"]) is not None:
                     row["start"] = float(refs[row["class"]])
                     self._changed = True
                 out = outs.get(entry)
@@ -151,7 +154,7 @@ class Board:
         return {"entry": n, "class": car["class"], "kind": "restart", "seconds": seconds,
                 "prefill": car["prefill"], "edited": n in r["edits"], "start": start,
                 "out": out, "given": given,
-                "early": out is not None and self._early(start, seconds, out)}
+                "early": out is not None and self._early(start, seconds, out), "noref": False}
 
     @staticmethod
     def _early(start, seconds, out):
@@ -183,10 +186,26 @@ class Board:
             if row is None and len(self._rejoin) >= MAX_REJOIN:
                 raise ValueError(f"at most {MAX_REJOIN} rejoin countdowns")
             self._rejoin[entry] = {"class": cls, "seconds": seconds, "at": now, "start": None,
-                                   "out": None, "early": False, "given": None}
+                                   "out": None, "early": False, "given": None, "noref": False}
         else:
             row["seconds"] = seconds
         self._changed = True
+
+    def set_manual(self, entry, cls, now):
+        """A rejoin row for `entry` without a reference: it waits for Race Control's GO."""
+        if entry in self._restart_entries():
+            raise ValueError("a held car of the restart has its own countdown")
+        row = self._rejoin.get(entry)
+        if row is None and len(self._rejoin) >= MAX_REJOIN:
+            raise ValueError(f"at most {MAX_REJOIN} rejoin countdowns")
+        self._rejoin[entry] = {"class": cls, "seconds": None, "at": now, "start": None,
+                               "out": None, "early": False, "given": None, "noref": True}
+        self._changed = True
+
+    def manual(self, entry):
+        """Whether `entry` has a manual rejoin row."""
+        row = self._rejoin.get(entry)
+        return row is not None and row["noref"]
 
     def start(self, now, cls=None, entry=None):
         """Start by hand the waiting rows of class `cls` or the row of `entry`, from `now`.
@@ -194,7 +213,7 @@ class Board:
         started = 0
         for row in self.rows(now):
             if row["state"] != "pending" or (entry is not None and row["entry"] != entry) \
-                    or (cls is not None and row["class"] != cls):
+                    or (cls is not None and (row["class"] != cls or row["noref"])):
                 continue
             if row["kind"] == "restart":
                 if entry is not None:
@@ -226,7 +245,7 @@ class Board:
         for n, r in self._rejoin.items():
             rows.append({"entry": n, "class": r["class"], "kind": "rejoin", "seconds": r["seconds"],
                          "prefill": None, "edited": True, "start": r["start"], "out": r["out"],
-                         "given": r["given"], "early": r["early"]})
+                         "given": r["given"], "early": r["early"], "noref": r["noref"]})
         out = []
         for row in rows:
             end = row["out"] if row["out"] is not None else row["given"]
