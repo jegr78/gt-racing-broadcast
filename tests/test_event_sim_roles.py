@@ -1998,25 +1998,50 @@ def t_compounds_enters_every_entrys_compound_and_keeps_one_already_set():
     page.els['.dd tr:has(select[aria-label^="Tyre compound of "]) > td:first-child'].texts = []
     fails(lambda: role.do("compounds", {"code": "RS"}), "the tyre table lists no entry")
 
-def t_change_compounds_names_each_new_set_as_its_driver_change_shows():
+def t_change_compounds_enters_each_compound_as_its_car_leaves_the_box():
     role, page, _ = desk()
     entries = ["A #1", "B #2", "C #3"]
     page.add('.dd tr:has(select[aria-label^="Tyre compound of "]) > td:first-child', texts=entries)
     boxes = {e: _desk_change(page, f'.dd select[aria-label="Tyre compound of {e}"]', "/drivers/race/compound",
                              "Compound set", options=["", "RS", "RM", "RH"]) for e in entries}
-    boxes["B #2"].value = "RS"
-    lobby = '.dd tr:has(select[aria-label="Tyre compound of B #2"]) select[aria-label^="Compound of the "][aria-label*="lobby"]'
-    _desk_change(page, lobby, "/drivers/race/tyre-set", "Tyre set named: B #2", options=["", "RS", "RM", "RH"])
-    changed = page.add('.dd tr:has(select[aria-label^="Compound of the "][aria-label*="lobby"]) > td:first-child',
-                       texts=["B #2", "A #1"])
-    out = role.do("change_compounds", {"code": "RS", "by_entry": {"A #1": "RH"}, "skip": ["C #3"]})
-    assert out == {"code": "RS", "order": ["B #2", "A #1"]}, f"each team as its change shows: {out}"
-    assert boxes["A #1"].value == "RH" and page.els[lobby].value == "RS", \
-        "a new compound goes into the tyre column, the same one names the new set"
-    assert boxes["C #3"].value == "", "a skipped entry is left as it was"
-    changed.texts = []
-    fails(lambda: role.do("change_compounds", {"code": "RS", "timeout": 2}), "no driver change of A #1, B #2, C #3")
-    fails(lambda: role.do("change_compounds", {"code": "RS", "skip": ["Z #9"]}), "no entry 'Z #9'")
+    for box in boxes.values():
+        box.value = "RS"
+    left = []
+
+    class Field:
+        def out_of_box(self, stint):
+            assert stint == 2, stint
+            return list(left)
+    role.ctx.fields["drivers"] = Field()
+    page.later += [(page.clock.t + 1, lambda: left.append("B #2")), (page.clock.t + 3, lambda: left.append("A #1"))]
+    out = role.do("change_compounds", {"stint": 2, "code": "RS", "by_entry": {"A #1": "RH"}, "skip": ["C #3"]})
+    assert out == {"code": "RS", "order": ["B #2", "A #1"], "kept": ["B #2"]}, f"each team as its car leaves: {out}"
+    assert boxes["A #1"].value == "RH", "a new compound goes into the tyre column as the car leaves"
+    assert boxes["C #3"].value == "RS", "a skipped entry is left as it was"
+    left.clear()
+    fails(lambda: role.do("change_compounds", {"stint": 2, "code": "RS", "timeout": 2}),
+          "A #1, B #2, C #3 did not leave the box with the stint 2 driver")
+    fails(lambda: role.do("change_compounds", {"stint": 2, "code": "RS", "skip": ["Z #9"]}), "no entry 'Z #9'")
+    fails(lambda: role.do("change_compounds", {"code": "RS"}), "stint is the 1-based stint")
+
+
+def t_a_car_is_out_of_the_box_once_it_drives_with_its_stint_driver():
+    ctx = engine.RunContext(urls={"relay": BASE})
+    role = REG["drivers"](ctx, "drivers")
+    role.open()
+    assert role.out_of_box(2) == [], "no field, no car"
+    field = drive.Field(drive.trace(drive.synthetic_path(1200)), lambda c, b: None, seed=3)
+    a, b = field.add("A #1", ["A1", "A2"]), field.add("B #2", ["B1", "B2"])
+    role.field = field
+    for car in (a, b):
+        car.mode = "drive"
+    assert role.out_of_box(2) == [], "both still drive with their stint 1 driver"
+    b.active = 1
+    assert role.out_of_box(2) == ["B #2"] and role.out_of_box(1) == ["A #1"], "B drives with its stint 2 driver"
+    b.mode = "pit_out"
+    assert role.out_of_box(2) == ["B #2"], "it counts as it leaves its box"
+    b.mode = "stand"
+    assert role.out_of_box(2) == [], "standing in the box is not out of it"
 
 
 class MediaObs:

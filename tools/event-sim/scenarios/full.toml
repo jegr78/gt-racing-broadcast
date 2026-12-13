@@ -1841,7 +1841,7 @@ id = "compounds2"
 at = "after:change2"
 role = "race_control"
 do = "change_compounds"
-args = { code = "RM", skip = ["Ion Racing #9"], by_entry = { "Apex Works #11" = "RS", "Delta Sim Team #44" = "RS", "Echo Racing #55" = "RH", "Kestrel Sim Racing #12" = "RH", "Meridian Team #16" = "RH" } }
+args = { stint = 2, code = "RM", skip = ["Ion Racing #9", "Falcon Engineering #66"], by_entry = { "Apex Works #11" = "RS", "Delta Sim Team #44" = "RS", "Echo Racing #55" = "RH", "Kestrel Sim Racing #12" = "RH", "Meridian Team #16" = "RH" } }
 expect = ["race.compounds['Apex Works #11'].code == 'RS'", "race.compounds['Granite GP #77'].code == 'RM'",
           "race.compounds['Meridian Team #16'].code == 'RH'"]
 timeout = "15s"
@@ -2486,7 +2486,7 @@ id = "compounds3"
 at = "after:change3"
 role = "race_control"
 do = "change_compounds"
-args = { code = "RS", skip = ["Ion Racing #9"], by_entry = { "Blue Harbor Racing #22" = "RM", "Granite GP #77" = "RM", "Lakeside Racing #14" = "RH" } }
+args = { stint = 3, code = "RS", skip = ["Ion Racing #9"], by_entry = { "Blue Harbor Racing #22" = "RM", "Granite GP #77" = "RM", "Lakeside Racing #14" = "RH" } }
 expect = ["race.compounds['Cedar Motorsport #33'].code == 'RS'", "race.compounds['Lakeside Racing #14'].code == 'RH'"]
 timeout = "15s"
 caption = "Race Control enters each car's compound as its stint 3 driver takes over"

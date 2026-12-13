@@ -85,9 +85,6 @@ RACE_CONTROL = {
     "early_keep": '.dd .early .row:has(select[aria-label="Count the change of {entry}"]) button[data-label="Keep old car"]',
     "snapshot_rows": "#rows tr",   # the frozen standings Show standings opens in a new tab
     "tyre_entries": '.dd tr:has(select[aria-label^="Tyre compound of "]) > td:first-child',
-    # A driver change opens a lobby set the tyre table asks the compound of.
-    "lobby_set_entries": '.dd tr:has(select[aria-label^="Compound of the "][aria-label*="lobby"]) > td:first-child',
-    "lobby_set": '.dd tr:has(select[aria-label="Tyre compound of {entry}"]) select[aria-label^="Compound of the "][aria-label*="lobby"]',
     "button": '.dd button[data-label="{label}"]',
     "select": '.dd select[aria-label="{label}"]',
     "input": '.dd input[aria-label="{label}"]',

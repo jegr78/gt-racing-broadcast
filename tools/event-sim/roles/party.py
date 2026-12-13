@@ -1123,38 +1123,43 @@ class RaceControlRole(LiveColumn, Surface):
         return {"code": code, "changed": changed, "kept": kept}
 
     def act_change_compounds(self, args):
-        """Name the compound of each team's new set as its driver change shows on the tyre
-        table, one team at a time in the order they change, until every entry but `skip`
-        has one or `timeout` seconds (default 600) pass. `code` for all, `by_entry`
-        ({entry: code}) for single entries. Result `order`: the entries as they were named."""
+        """Enter each team's compound the moment its car leaves the box with its `stint`
+        driver (the `field` drivers role, default `drivers`, knows), one team after the
+        other, until every entry but `skip` has or `timeout` seconds (default 600) pass.
+        `code` for all, `by_entry` ({entry: code}) for single entries; a team already on
+        its compound is kept. Result `order` (as they left) and `kept`."""
         code, skip = str(args.get("code") or ""), set(args.get("skip") or [])
         by_entry = {str(k): str(v) for k, v in dict(args.get("by_entry") or {}).items()}
-        timeout = args.get("timeout", 600)
+        stint, timeout = args.get("stint"), args.get("timeout", 600)
+        field = self.ctx.fields.get(str(args.get("field") or "drivers"))
+        if type(stint) is not int or stint < 1:
+            raise StepError(f"change_compounds: stint is the 1-based stint the drivers change to, not {stint!r}")
         if type(timeout) not in (int, float) or not 0 < timeout <= 1800:
             raise StepError(f"change_compounds: timeout is 1-1800 seconds, not {timeout!r}")
+        if field is None:
+            raise StepError("change_compounds: no drivers role has registered a field")
         self.area("dashboard")
         entries = self.until(lambda: self.texts(self.sel("tyre_entries")), "the tyre table's entries")
         unknown = [e for e in list(skip) + list(by_entry) if e not in entries]
         if unknown:
             raise StepError(f"change_compounds: no entry {unknown[0]!r} in the tyre table")
-        todo, order, end = [e for e in entries if e not in skip], [], self.clock() + timeout
+        todo, order, kept, end = [e for e in entries if e not in skip], [], [], self.clock() + timeout
         while todo:
             try:
-                ready = self.until(lambda: [e for e in self.texts(self.sel("lobby_set_entries")) if e in todo],
-                                   "a driver change on the tyre table", timeout=max(0.0, end - self.clock()), slow=None)
+                ready = self.until(lambda: [e for e in field.out_of_box(stint) if e in todo],
+                                   "a car out of the box", timeout=max(0.0, end - self.clock()), slow=None)
             except StepError:
-                raise StepError(f"change_compounds: no driver change of {', '.join(todo)} within {timeout:g}s") from None
+                raise StepError(f"change_compounds: {', '.join(todo)} did not leave the box with the stint "
+                                f"{stint} driver within {timeout:g}s") from None
             for entry in ready:
                 want = by_entry.get(entry, code)
                 if self.control(self.sel("compound", entry=entry), f"compound of {entry}").input_value() != want:
                     self.act_compound({"entry": entry, "code": want})
                 else:
-                    box, what = self.sel("lobby_set", entry=entry), f"new set of {entry}"
-                    self.answered(lambda box=box, what=what, want=want: self.choose(box, what, value=want),
-                                  self.base + "/drivers/race/tyre-set", what)
+                    kept.append(entry)
                 todo.remove(entry)
                 order.append(entry)
-        return {"code": code, "order": order}
+        return {"code": code, "order": order, "kept": kept}
 
     def act_race_start(self, args):
         """Race start in the Race area, pressed with the cars on the grid."""
