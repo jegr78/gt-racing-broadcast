@@ -230,5 +230,9 @@
   "event review folder": {
     "handler": "saveRaceReviewFolder",
     "surface": "ui/control-center.html"
+  },
+  "event telemetry": {
+    "handler": "saveDriverTelemetry",
+    "surface": "ui/control-center.html"
   }
 }
