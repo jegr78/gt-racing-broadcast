@@ -234,5 +234,9 @@
   "event telemetry": {
     "handler": "saveDriverTelemetry",
     "surface": "ui/control-center.html"
+  },
+  "event safety-car": {
+    "handler": "saveSafetyCar",
+    "surface": "ui/control-center.html"
   }
 }

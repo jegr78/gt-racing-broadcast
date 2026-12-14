@@ -41,6 +41,35 @@ def t_the_chip_uses_the_leagues_own_spelling_from_its_vocabulary():
     assert safety_car.chip_value([]) is None and safety_car.chip_value(None) is None
 
 
+
+class _Rc:
+    def __init__(self, profile_dir):
+        self.profile_dir = profile_dir
+
+
+def _racecast():
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("racecast", os.path.join(ROOT, "src", "racecast.py"))
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def t_the_cli_shows_and_writes_what_the_league_puts_on_air():
+    rcmod = _racecast()
+    d = tempfile.mkdtemp()
+    env = os.path.join(d, "profile.env")
+    with open(env, "w", encoding="utf-8") as fh:
+        fh.write("NAME=League\n")
+    assert rcmod.safety_car_data(rc=_Rc(d)) == {"ok": True, "on_air": "chip"}, "unset reads as the default"
+    assert rcmod.safety_car_data("graphic", rc=_Rc(d)) == {"ok": True, "on_air": "graphic"}
+    assert "SAFETY_CAR_ON_AIR=graphic" in open(env, encoding="utf-8").read()
+    assert "NAME=League" in open(env, encoding="utf-8").read(), "the other keys stay"
+    assert rcmod.safety_car_data("flash", rc=_Rc(d)) == {"ok": False, "error": "choose graphic, chip, both or off"}
+    assert safety_car.on_air(env) == "graphic", "a refused choice writes nothing"
+    assert rcmod.safety_car_data(rc=_Rc(None))["ok"] is False
+    assert rcmod.route(["event", "safety-car", "both"])["verb"] == "safety-car"
+
 if __name__ == "__main__":
     for name, fn in sorted(globals().items()):
         if name.startswith("t_") and callable(fn):

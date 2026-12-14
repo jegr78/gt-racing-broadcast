@@ -269,6 +269,8 @@ def _solo_profile_env_text(display, template):
         "LEAGUE_WIDGETS_TIMING=\n"
         "# on: the drivers send GT7 telemetry through the event invite (default off).\n"
         "DRIVER_TELEMETRY=\n"
+        "# Race Control's Safety Car on air: graphic, chip, both or off (default chip).\n"
+        "SAFETY_CAR_ON_AIR=\n"
     )
     return head + pov + tail
 

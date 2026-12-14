@@ -610,6 +610,11 @@ def make_handler(ctx):
                     return self._json({"ok": False,
                                        "error": f"relay stats failed: {exc}"},
                                       code=500)
+            if path == "/api/safety-car":
+                try:
+                    return self._json(ctx["safety_car"]())
+                except Exception as exc:
+                    return self._json({"ok": False, "error": f"Safety Car setting read failed: {exc}"}, code=500)
             if path == "/api/driver-telemetry":
                 try:
                     return self._json(ctx["driver_telemetry"]())
@@ -1292,6 +1297,21 @@ def make_handler(ctx):
                     result = ctx["driver_telemetry"](choice=body.get("choice"), league=body.get("league"))
                 except Exception as exc:
                     return self._json({"ok": False, "error": f"could not switch driver telemetry: {exc}"},
+                                      code=500)
+                return self._json(result, code=200 if result.get("ok") else 400)
+            if path == "/api/safety-car":
+                body = self._body_json()
+                if body is None:
+                    return self._json({"ok": False, "error": self._body_error}, code=400)
+                if (body.get("expectedProfile") or None) != (ctx.get("active_profile", lambda: None)() or None):
+                    return self._json({"ok": False, "error": "Active league changed. Reload and try again"},
+                                      code=409)
+                if not isinstance(body.get("on_air"), str):
+                    return self._json({"ok": False, "error": "set on_air (graphic, chip, both, off)"}, code=400)
+                try:
+                    result = ctx["safety_car"](body["on_air"])
+                except Exception as exc:
+                    return self._json({"ok": False, "error": f"could not save the Safety Car setting: {exc}"},
                                       code=500)
                 return self._json(result, code=200 if result.get("ok") else 400)
             if path == "/api/league-event/timing":
