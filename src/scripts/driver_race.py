@@ -1533,6 +1533,7 @@ class Service:
         if recording:
             self._mark_dc(standings["entries"])
             self._wall_red(standings)
+            standings["safety_car"] = self.safety_car_state()
             self._observe(standings, snap.get("classes"), generation=generation, epoch=epoch, laps=laps, sets=sets)
         self.save_fastest()
 
@@ -2409,6 +2410,11 @@ class Service:
             self._log(who, "red_flag_end", crash=crash)
             self._keep_crash(race)
         return self.standings()
+
+    def red_flag_out(self):
+        """Whether a red flag holds the race now."""
+        with self._lock:
+            return self._current().red_flagged
 
     def result_frozen(self):
         """Whether the race ended under the red flag."""

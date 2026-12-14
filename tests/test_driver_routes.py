@@ -4016,6 +4016,20 @@ def t_red_flag_shows_the_red_flag_and_restart_released_the_green_one():
         assert hud.msg == g.m.RED_FLAG_BANNER, "the HUD message stays"
         st, text, _h = _post(port, f"/console/race-control/red-flag?t={rc}", {"on": False})
         assert st == 200 and (gfx.active, hud.flag) == ("green", "Green Flag"), (st, text, gfx.active, hud.flag)
+        gfx.active, hud.flag = "checkered", "Chequered Flag"
+        d = json.loads(_post(port, f"/console/race-control/red-flag?t={rc}", {"on": False})[1])
+        assert (gfx.active, hud.flag) == ("checkered", "Chequered Flag"), \
+            "a release leaves a flag that is not the red one, the director's for example"
+        _post(port, f"/console/race-control/red-flag?t={rc}", {})
+        srv.race_svc.safety_car("race_control:dave", True, (), kind="sc")
+        d = json.loads(_post(port, f"/console/race-control/drivers/race/safety-car?t={rc}", {"on": False})[1])
+        assert (gfx.active, hud.flag) == ("red", "Red Flag") and srv.race_svc.safety_car_state() is None, \
+            "the Safety Car in under a red flag keeps the red flag up"
+        srv.race_svc.safety_car("race_control:dave", True, (), kind="vsc")
+        _post(port, f"/console/race-control/red-flag?t={rc}", {"on": False})
+        assert gfx.active == "virtual-safety-car", f"released while the VSC is out shows its flag: {gfx.active}"
+        srv.race_svc.safety_car("race_control:dave", False)
+        assert _post(port, f"/console/race-control/drivers/race/safety-car?t={rc}", {"on": True, "kind": ["sc"]})[0] == 400
         gfx.keys = ["red"]
         d = json.loads(_post(port, f"/console/race-control/red-flag?t={rc}", {})[1])
         assert d["flag"] == "ok" and gfx.active == "red"
@@ -4114,6 +4128,23 @@ def t_the_leaders_finish_shows_the_chequered_flag_once():
     race.state = "finishing"
     hud_less.observe()
     assert shown[-1] == "checkered", "a graphics-only league without a HUD webhook gets it too"
+    held = []
+    late = g.m.HudMessageAuto(None, None, race, lock=lock, flag=lambda key: (held.append(lock.locked()), ([], []))[1])
+    race.state = "finished"
+    late.observe()
+    assert held == [], "a relay restart after the finish shows no chequered flag again"
+    race.state = "racing"
+    late.observe()
+    race.state = "finishing"
+    late.observe()
+    assert held == [False], f"the flag goes out after the lock is free, so OBS never holds the desks: {held}"
+    frozen = _States()
+    frozen.result_frozen = lambda: True
+    under_red = g.m.HudMessageAuto(None, None, frozen, flag=lambda key: (shown.append("frozen"), ([], []))[1])
+    for state in ("racing", "finished"):
+        frozen.state = state
+        under_red.observe()
+    assert "frozen" not in shown, "the end under the red flag keeps the red flag, no chequered one"
 
 
 def t_a_failed_hud_message_change_runs_again_on_the_next_tick():

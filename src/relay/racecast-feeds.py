@@ -13744,6 +13744,20 @@ def make_handler(relay, panel_path=None, hud_source=None, hud_path=None, assets_
         return show_flag(key, setup_ctl, hud_source, flag_graphic_store,
                          os.environ.get("RACECAST_PROFILE_ENV_FILE", ""))
 
+    def red_on_air():
+        """Whether the red flag is on air as graphic or chip, so a release may replace it."""
+        try:
+            if flag_graphic_store and flag_graphic_store.get() == "red":
+                return True
+            return hud_source is not None and flag_signal.flag_key(hud_source.data().get("flag")) == "red"
+        except Exception:
+            return False
+
+    def after_red_flag():
+        """The flag a release shows: the Safety Car's while one is out, else green."""
+        sc = driver_race_svc.safety_car_state() if driver_race_svc is not None else None
+        return flag_signal.KINDS.get((sc or {}).get("kind", "sc")) if sc else flag_signal.GREEN
+
     def hud_message_error(text):
         """(error, status) when the HUD message cannot change to `text`, else (None, None)."""
         if not setup_ctl or hud_source is None:
@@ -17029,7 +17043,7 @@ def make_handler(relay, panel_path=None, hud_source=None, hud_path=None, assets_
                         return self._send({"ok": True, "race": driver_race_svc.standings()})
                     if action == "safety-car":
                         on, kind = body.get("on"), body.get("kind", "sc")
-                        if not isinstance(on, bool) or kind not in flag_signal.KINDS:
+                        if not isinstance(on, bool) or not isinstance(kind, str) or kind not in flag_signal.KINDS:
                             return self._send({"ok": False, "error": "on is true or false, kind sc or vsc"}, 400)
                         with _red_flag_lock:
                             now = time.monotonic()
@@ -17038,8 +17052,17 @@ def make_handler(relay, panel_path=None, hud_source=None, hud_path=None, assets_
                             _sc_last[who] = now
                             state, problems = driver_race_svc.safety_car_state(), []
                             if (state is not None) != on or (on and state.get("kind", "sc") != kind):
-                                shown, problems = flag_on_air(flag_signal.KINDS[kind] if on else flag_signal.GREEN)
-                                driver_race_svc.safety_car(who, on, shown, kind)
+                                if on:
+                                    shown, problems = flag_on_air(flag_signal.KINDS[kind])
+                                elif driver_race_svc.red_flag_out():
+                                    shown = []         # in under the red flag: red stays up
+                                else:
+                                    shown, problems = flag_on_air(flag_signal.GREEN)
+                                try:
+                                    driver_race_svc.safety_car(who, on, shown, kind)
+                                except OSError as exc:
+                                    return self._send({"ok": False, "error": f"the Safety Car was not saved: {exc}",
+                                                       "problems": problems}, 500)
                         return self._send({"ok": True, "race": driver_race_svc.standings(), "problems": problems})
                     def _new_race_event(w):
                         if getattr(relay, "tower_sync", None) is not None:
@@ -17265,7 +17288,8 @@ def make_handler(relay, panel_path=None, hud_source=None, hud_path=None, assets_
                                 banner = setup_ctl.set_field("racecontrol", "")
                         if on or banner_owned:
                             relay.rc_red_flag_banner = on if not banner.get("error") else banner_owned
-                        flag_problems = flag_on_air("red" if on else flag_signal.GREEN)[1]
+                        flag_problems = (flag_on_air("red")[1] if on
+                                         else flag_on_air(after_red_flag())[1] if red_on_air() else [])
                     race, race_error = None, None
                     if driver_race_svc is not None:
                         try:
@@ -17810,7 +17834,11 @@ class HudMessageAuto:
         if state == prev or state is None:
             return
         done = True
-        finish = state in ("finishing", "finished") and prev not in ("finishing", "finished")
+        if prev is None and state in ("finishing", "finished"):
+            self._flagged = True       # a relay restart after the finish: that flag was shown
+        frozen = getattr(self._race, "result_frozen", None)
+        finish = state in ("finishing", "finished") and prev not in ("finishing", "finished") \
+            and not (frozen and frozen())
         if finish and not self._flagged:
             done = self._flagged = self._chequered()
         msg = (self._hud.data().get("raceControl") or "") if self._hud is not None else ""
@@ -17824,16 +17852,15 @@ class HudMessageAuto:
                 self._flagged = False
 
     def _chequered(self):
-        """Show the chequered flag under the desks' lock; False while a desk holds it."""
+        """Show the chequered flag; False while a desk holds the lock, so the next tick tries
+        again. The flag itself goes out after the lock, since a graphic waits on OBS."""
         if self._flag is None:
             return True
         if not self._lock.acquire(blocking=False):
             return False
-        try:
-            shown, problems = self._flag("checkered")
-            self._race.log("race", "flag", flag="checkered", shown=shown, **({"problems": problems} if problems else {}))
-        finally:
-            self._lock.release()
+        self._lock.release()
+        shown, problems = self._flag("checkered")
+        self._race.log("race", "flag", flag="checkered", shown=shown, **({"problems": problems} if problems else {}))
         return True
 
     def _replace(self, expect, text):

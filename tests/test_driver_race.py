@@ -1393,6 +1393,17 @@ def t_tick_hands_the_viewer_classes_to_the_recorder():
     assert seen == [[{"name": "GT3"}]], seen
 
 
+def t_tick_records_which_safety_car_is_out():
+    svc, wall, _d = _recording_service()
+    seen = []
+    svc._observe = lambda standings, classes=None, **_kw: seen.append(standings.get("safety_car"))
+    svc.tick()
+    svc.safety_car("race_control:Anna", True, ("chip",), kind="vsc")
+    wall[0] += 1
+    svc.tick()
+    assert seen[0] is None and seen[1]["kind"] == "vsc", f"the recorder sees the Safety Car state: {seen}"
+
+
 def t_tick_records_each_timed_lap_in_wall_time():
     d = tempfile.mkdtemp()
     svc = dr.Service(os.path.join(d, "driver-race.json"), pick=lambda: {"id": "good"},
