@@ -35,6 +35,7 @@ OUTRO_S = 6.0
 CARD_FADE_S = 0.6
 SHOT_LEAD_S = 0.3        # a page's recording lags the engine clock a little,
 PAGE_PAINT_S = 0.2       # a page recording's first frames are blank until the page paints
+NAV_SETTLE_S = 0.5       # a loaded page paints its data this long after its ready selector shows
 PROGRAM_LAG_S = 2.0      # OBS shows a change on program up to this late, so a step showing the program holds on
 PROGRAM_OPEN_S = 2.0     # OBS shows its feeds black up to about 1.3 s into a recording it starts mid-run
 SHOT_SETTLE_S = 2.5      # and shows a tall element shot's grey frames up to this long after it
@@ -154,7 +155,8 @@ class Layout:
 
 def beats(steps, lead_in=LEAD_IN_S, hold=HOLD_S):
     """{step id: (lead-in, real-time share of the action, hold, minimum time on screen, id of
-    the first step of its sped-up run tail or None)} of each captioned step."""
+    the first step of its sped-up run tail or None)} of each captioned step. From a
+    `named_only` caption on no run speeds up: each caption there says its own thing."""
     captioned = [s for s in steps if s.get("caption")]
     swap_chapters, chapter, chapter_of = set(), None, {}
     for s in steps:
@@ -162,13 +164,14 @@ def beats(steps, lead_in=LEAD_IN_S, hold=HOLD_S):
         chapter_of[s["id"]] = chapter
         if s.get("caption") and len(s.get("focus") or ()) == 4:
             swap_chapters.add(chapter)
-    out, run, tail = {}, 0, None
+    out, run, tail, named = {}, 0, None, False
     for n, s in enumerate(captioned):
+        named = named or bool(s.get("named_only"))
         prev = captioned[n - 1] if n else None
         chapter = chapter_of[s["id"]]
         swap = chapter is not None and chapter in swap_chapters
         run = run + 1 if prev and (prev["role"], prev.get("action")) == (s["role"], s.get("action")) else 0
-        if run >= RUN_SHOWN and not swap:
+        if run >= RUN_SHOWN and not swap and not named:
             tail = tail if run > RUN_SHOWN else s["id"]
             out[s["id"]] = (0.0, 0.0, 0.0, 0.0, tail)
             continue
@@ -487,6 +490,9 @@ class Plan:
         intro, outro = (check_card(timeline[k], k) if timeline.get(k) is not None else None for k in ("intro", "outro"))
         self.recordings = list(timeline.get("recordings") or [])
         self._shots = shot_holds(timeline.get("shots") or [], self.steps)
+        self._navs = {}
+        for nav in timeline.get("navigations") or []:
+            self._navs.setdefault(nav["view"], []).append((nav["start"], nav["end"] + NAV_SETTLE_S))
         self.durations = durations or {}
         self.available = available
         self.views = stage_views(self.recordings)
@@ -600,7 +606,7 @@ class Plan:
         again later comes back with that chapter. A cockpit no caption names stays, and so
         does the one on air at the end. A tab a page opened, an overlay page standing in for the
         program, CTC's admin and a Discord view are placed only by the captions that name them;
-        from a `league_only` caption on, they are the only views on the stage. The program comes
+        from a `named_only` caption on, only a caption's focus stands, else its role. The program comes
         on with the first caption that names it."""
         caps = [s for s in self.steps if s.get("caption")]
         chapter_start, start, pending = [], 0, False
@@ -635,14 +641,16 @@ class Plan:
                 stays = not after or any(n in incoming.get(v, ()) for n in group)
                 spans.setdefault(v, []).append((chapter_start[group[0]], len(caps) if stays else group[-1]))
 
-        league_only = next((n for n, s in enumerate(caps) if s.get("league_only")), len(caps))
+        named_only = next((n for n, s in enumerate(caps) if s.get("named_only")), len(caps))
         named = [n for n, s in enumerate(caps) if PROGRAM in (s.get("focus") or []) + [s["role"]]]
         program_from = named[0] if named else 0
 
         def on(v, n):
+            if n >= named_only:
+                return v in (caps[n].get("focus") or [caps[n]["role"]])
             if _tab_of(v) or v.startswith(("page:", DISCORD)) or v == CTC:
                 return v in (caps[n].get("focus") or []) + [caps[n]["role"]]
-            if n >= league_only or (v == PROGRAM and n < program_from):
+            if v == PROGRAM and n < program_from:
                 return False
             if v not in spans:
                 return True
@@ -773,6 +781,10 @@ class Plan:
 
     def _source(self, view, s, t=None):
         recs = self._by_view[view]
+        for a, b in self._navs.get(view, ()):
+            if a <= s < b:   # a page that loads paints blank: show the frame from before the load
+                s = a - 1.0 / self.fps
+                break
         for a, b, frame in self._shots.get(view, ()):
             if a <= s < b:
                 k = bisect.bisect_right([start for start, _ in recs], s) - 1
@@ -792,13 +804,30 @@ class Plan:
             if t is None or t >= self._held.get(n, -1):
                 return None
             s = max(start, end - 1.0 / self.fps)
-        t = s - start
+        return self._at_rec(n, s - start)
+
+    def _at_rec(self, n, t):
         if self.recordings[n].get("kind") == "page":
             t = max(t, PAGE_PAINT_S)
         dur = self.durations.get(self.recordings[n]["file"])
         if dur is not None:
             t = min(t, max(0.0, dur - 1.0 / self.fps))
         return [n, round(t, 4)]
+
+    def _stand_in(self, view, s):
+        """A picture for `view` on the stage at source time s when it has none of its own:
+        the last frame of its page that closed before, or else its page as it first painted."""
+        recs = self._by_view.get(view) or []
+        for start, n in reversed(recs):
+            end = self.recordings[n].get("end")
+            if start <= s and end is not None and end <= s:
+                return self._at_rec(n, end - start - 1.0 / self.fps)
+        for start, n in recs:
+            end = self.recordings[n].get("end")
+            if end is None or s < end:
+                painted = max([start, s] + [b for a, b in self._navs.get(view, ()) if a <= max(s, start) < b])
+                return self._at_rec(n, painted - start)
+        return None
 
     def frame(self, i):
         """The stage state of output frame i."""
@@ -817,7 +846,8 @@ class Plan:
             "i": i, "t": s, "speed": speed, "ff": f"{speed:g}x" if speed > 1 else "",
             "large": list(layout.large), "quarters": layout.quarters, "moving": moving, "front": front,
             "rects": {v: [round(x, 2) for x in r] for v, r in rects.items()},
-            "rings": rings, "sources": {v: self._source(v, s, t) for v in self.views},
+            "rings": rings, "sources": {v: self._source(v, s, t) or (self._stand_in(v, s) if rects[v][4] > 0 else None)
+                                         for v in self.views},
             "caption": cue[3] if cue else None, "who": cue[2] if cue else None,
             "chapter": chapter[2] if chapter else None,
             "chapter_no": chapter[0] + 1 if chapter else 0,

@@ -314,6 +314,11 @@ def t_a_run_of_like_steps_shows_its_first_ones_and_speeds_up_the_rest_under_one_
     assert all(mixed.speed_at(3.5 + 6 * n) == 1 for n in range(6)), "steps of one role with other actions are no run"
     swap = fp.Plan(_run_timeline(["add_lap"] * 6, chapter="Driver swap 1", swap=True))
     assert all(swap.speed_at(3.5 + 6 * n) == 1 for n in range(6)), "a run in a swap chapter plays in full"
+    named = _run_timeline(["add_lap"] * 6)
+    named["steps"][1]["named_only"] = True
+    named = fp.Plan(named)
+    assert all(named.speed_at(3.5 + 6 * n) == 1 for n in range(6)), "a run from a named_only caption on plays in full"
+    assert [c[3] for c in named.cues()][:6] == [f"Lap {n}" for n in range(6)], "and each step keeps its caption"
 
 
 def t_a_swap_holds_its_beats_and_the_quarters_until_both_cockpits_changed():
@@ -541,6 +546,32 @@ def t_a_closed_page_leaves_the_stage_until_it_opens_again():
     assert not _present(_at(missing, 360.0), "producer"), "a reopened page without its transcode takes no place"
 
 
+def _blank_views(p):
+    """[(source time, view)] of every frame where a view on the stage has no picture."""
+    out = []
+    for i in range(p.frames):
+        f = p.frame(i)
+        out += [(f["t"], v) for v, r in f["rects"].items() if r[4] > 0 and f["sources"][v] is None]
+    return out
+
+
+def t_a_view_on_the_stage_always_shows_a_picture():
+    first = timeline()
+    first["recordings"] = [r for r in first["recordings"] if r["view"] != "driver"] + [_rec("driver", 60.0, {"width": 390, "height": 844})]
+    first["navigations"] = [{"view": "driver", "start": 60.0, "end": 61.5}]
+    first["steps"][3]["focus"] = ["driver", "director"]
+    closing = swaps_timeline()
+    for r in closing["recordings"]:
+        if r["view"] == "producer":
+            r["end"] = 50.0
+    for name, tl in (("a page that loads for the first time", first), ("a page that closes", closing)):
+        blank = _blank_views(fp.Plan(tl))
+        assert not blank, f"{name}: a view on the stage shows black at {blank[:3]} ({len(blank)} frames)"
+    p = fp.Plan(first)
+    rec, t = _at(p, 60.5)["sources"]["driver"]
+    assert t >= 61.5 + fp.NAV_SETTLE_S - 60.0, f"a first load shows the page once it painted, not its blank start: {t}"
+
+
 def t_a_screenshot_s_window_shows_the_frame_before_it():
     tl = timeline()
     tl["shots"] = [{"view": "race_control", "start": 70.0, "end": 70.5}]
@@ -551,6 +582,28 @@ def t_a_screenshot_s_window_shows_the_frame_before_it():
             f"at {s} the desk shows its frame from before the shot: {p._source('race_control', s)}"
     assert p._source("race_control", 70.5 + fp.SHOT_SETTLE_S + 0.1)[1] > held, "after the settle it plays on"
     assert p._source("director", 70.2)[1] == 20.2, "another view plays through the shot"
+
+
+def t_a_page_load_shows_the_frame_before_it_until_the_page_painted():
+    tl = timeline()
+    tl["navigations"] = [{"view": "race_control", "start": 70.0, "end": 71.5}]
+    p = fp.Plan(tl)
+    held = round(70.0 - 1.0 / p.fps - 0.6, 4)
+    for s in (70.0, 71.0, 71.5 + fp.NAV_SETTLE_S - 0.05):
+        assert p._source("race_control", s) == [3, held], \
+            f"at {s} the reloading desk shows its last frame, not the blank page: {p._source('race_control', s)}"
+    assert p._source("race_control", 71.5 + fp.NAV_SETTLE_S + 0.1)[1] > held, "once painted it plays on"
+    assert p._source("director", 70.5)[1] == 20.5, "another view plays through the reload"
+
+
+def t_a_reopened_page_shows_its_old_recording_until_the_new_one_painted():
+    tl = timeline()
+    second = next(r for r in tl["recordings"] if r["file"] == "pages/director/page@second.webm")
+    tl["navigations"] = [{"view": "director", "start": second["start"], "end": second["start"] + 2.0}]
+    p = fp.Plan(tl)
+    rec, _t = p._source("director", second["start"] + 1.0)
+    assert p.recordings[rec]["file"] != "pages/director/page@second.webm", \
+        "while the new page loads the view keeps the old recording's picture"
 
 
 def t_a_step_s_own_screenshot_holds_a_frame_that_shows_its_result():
@@ -659,7 +712,7 @@ def t_after_the_broadcast_only_the_league_pages_stand_on_the_stage():
     p = fp.Plan({"scenario": "league", "steps": [
         _step("quali", "director", 0.0, 1.0, 2.0, chapter="The match", caption="The director starts qualifying"),
         _step("results", "ctc_admin", 2.0, 3.0, 4.0, chapter="After the race", caption="The admin saves the result",
-              league_only=True),
+              named_only=True),
         _step("posted", "discord:admin", 4.0, 5.0, 6.0, caption="The result is posted"),
         _step("end", "api", 6.0, 6.1, 8.0),
     ], "recordings": [_rec("director", 0.0), _rec("program", 0.0), _rec("ctc_admin", 0.0), _rec("discord:admin", 0.0)]})
@@ -669,6 +722,23 @@ def t_after_the_broadcast_only_the_league_pages_stand_on_the_stage():
         gone = [v for v in ("director", "program") if _present(f, v)]
         assert not gone, f"after the broadcast {gone} leave the stage: {f['rects']}"
     assert _present(_at(p, 5.0), "discord:admin") and not _present(_at(p, 5.0), "ctc_admin")
+
+
+def t_from_a_named_only_caption_on_only_the_views_each_caption_names_stand():
+    p = fp.Plan({"scenario": "full", "steps": [
+        _step("off_air", "director", 0.0, 1.0, 2.0, caption="The director ends the broadcast", focus=["director", "program"]),
+        _step("report", "producer", 2.0, 3.0, 4.0, chapter="After the race", caption="The report", named_only=True),
+        _step("review", "producer", 4.0, 5.0, 6.0, caption="The race review", focus=["producer:review"]),
+        _step("end", "api", 6.0, 6.1, 8.0),
+    ], "recordings": [_rec("director", 0.0), _rec("program", 0.0), _rec("producer", 0.0),
+                      _rec("producer:review", 4.0), _rec("race_control", 0.0)]})
+    assert _present(_at(p, 1.0), "race_control"), "during the broadcast every open desk stands on the stage"
+    report = _at(p, 3.0)
+    assert [v for v in ("director", "program", "race_control", "producer") if _present(report, v)] == ["producer"], \
+        f"after the race only the Control Center stands: {report['rects']}"
+    review = _at(p, 5.0)
+    assert [v for v in ("director", "program", "race_control", "producer", "producer:review")
+            if _present(review, v)] == ["producer:review"], f"then only the race review: {review['rects']}"
 
 
 def t_the_program_comes_on_with_the_caption_that_first_names_it():

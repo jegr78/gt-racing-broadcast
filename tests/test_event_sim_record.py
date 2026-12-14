@@ -100,7 +100,7 @@ def t_a_record_run_records_each_page_at_its_viewport_with_pointer_and_mask():
     assert opts["record_video_dir"] == os.path.join(out, "pages", "driver"), opts
     scripts = page.init_scripts
     assert record.POINTER_SCRIPT in scripts and record.mask_script() in scripts, \
-        "a record run draws the pointer and masks the links in the page"
+        "a record run draws the pointer and masks the webhook fields in the page"
     assert rec.recordings == [{"view": "driver", "kind": "page", "file": "pages/driver/abc.webm",
                                "size": {"width": 390, "height": 844}, "at": 50.0}], rec.recordings
 
@@ -182,7 +182,7 @@ def t_a_run_without_record_has_no_video_no_pointer_and_no_mask():
 def t_the_mask_covers_every_link_selector_and_only_changes_paint():
     script = record.mask_script()
     for sel in selectors.LINKS:
-        assert f"{sel} *" in script, f"the mask covers {sel} and its children"
+        assert sel not in script, f"the film shows the run's own link {sel}: its token dies with the run's secret"
     for prop in ("display", "visibility", "opacity", "content-visibility"):
         assert prop not in script, f"the mask must not use {prop}: the roles still read the masked element"
     assert "adoptedStyleSheets" in script, "the mask is adopted before the first paint"
@@ -232,8 +232,8 @@ def t_the_timeline_lists_steps_and_recording_offsets_since_the_engine_start():
     scn = SimpleNamespace(name="t", intro=title, outro=None, cut_waits=True,
                           steps=[SimpleNamespace(id="a", caption="Producer starts the event",
                                                  chapter="Start the event", focus=["producer"], card=card,
-                                                 league_only=True),
-                                 SimpleNamespace(id="b", league_only=False)])
+                                                 named_only=True),
+                                 SimpleNamespace(id="b", named_only=False)])
     steps = [{"id": "a", "role": "producer", "do": "start_event", "status": "ok", "started": 1.0, "duration": 2.5,
               "acted": 1.25},
              {"id": "b", "role": "drivers", "do": "start", "status": "failed", "started": 4.0, "duration": 0.25},
@@ -241,7 +241,7 @@ def t_the_timeline_lists_steps_and_recording_offsets_since_the_engine_start():
     tl = rec.timeline(scn, steps, start=20.0)
     assert tl["steps"][0] == {"id": "a", "role": "producer", "action": "start_event", "status": "ok", "start": 1.0,
                               "acted": 1.25, "end": 3.5, "caption": "Producer starts the event", "chapter": "Start the event",
-                              "focus": ["producer"], "card": card, "league_only": True}, tl["steps"][0]
+                              "focus": ["producer"], "card": card, "named_only": True}, tl["steps"][0]
     assert tl["intro"] == title and "outro" not in tl, "the film-wide cards the scenario has reach the timeline"
     assert tl["cut_waits"] is True, "a film that cuts its waits says so in the timeline"
     assert set(tl["steps"][1]) == {"id", "role", "action", "status", "start", "acted", "end"}, \
@@ -287,6 +287,16 @@ def t_a_screenshot_s_window_lands_on_the_timeline_for_its_view():
     assert tl["shots"] == [{"view": "race_control", "start": 0.0, "end": 2.5},
                            {"view": "director", "start": 2.5, "end": 4.0}], \
         f"each shot's window, a failed one too, since it may have disturbed the recording: {tl['shots']}"
+
+
+def t_a_page_load_s_window_lands_on_the_timeline_for_its_view():
+    now = [10.0]
+    rec = record.Recorder(_tmp(), clock=lambda: now[0])
+    assert "navigations" not in rec.timeline(SimpleNamespace(name="t", steps=[]), [], start=10.0), "no load, no list"
+    with rec.navigating("director"):
+        now[0] = 11.5
+    tl = rec.timeline(SimpleNamespace(name="t", steps=[]), [], start=10.0)
+    assert tl["navigations"] == [{"view": "director", "start": 0.0, "end": 1.5}], tl.get("navigations")
 
 
 def t_a_recording_file_is_named_relative_to_the_record_dir_when_it_can_be():

@@ -326,10 +326,13 @@ def merge_timeline(old, new, seam, kept_steps):
     steps = [s for s in old.get("steps", []) if s["id"] in kept_steps] + list(new.get("steps", []))
     recordings = [cut(r) for r in old.get("recordings", []) if r["start"] < seam] + list(new.get("recordings", []))
     shots = [s for s in old.get("shots", []) if s["start"] < seam] + list(new.get("shots", []))
-    out = {k: v for k, v in new.items() if k not in ("steps", "recordings", "shots")}
+    navs = [n for n in old.get("navigations", []) if n["start"] < seam] + list(new.get("navigations", []))
+    out = {k: v for k, v in new.items() if k not in ("steps", "recordings", "shots", "navigations")}
     out.update(steps=sorted(steps, key=lambda s: s["start"]), recordings=recordings)
     if shots:
         out["shots"] = shots
+    if navs:
+        out["navigations"] = navs
     return out
 
 

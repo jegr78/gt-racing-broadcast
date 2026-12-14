@@ -7,6 +7,8 @@ only after the page showed its result. Without a browser every action is skipped
 A driver (the invite page on a phone) is a party with a page too.
 
 An action is a mechanism (click this, submit that); the scenario decides the order."""
+import contextlib
+import pathlib
 import re
 from urllib.parse import quote, urlsplit
 
@@ -375,12 +377,14 @@ class CrewChat:
 class ProducerRole(Surface):
     """The producer in the Control Center: `pick_track` (track), `race_settings`
     (formation, finish_mode, laps), `start_event` (qualifying, stint), `stop_event`,
-    `relay_restart`, `league` (ref, timing_page), `graphics_labels`."""
+    `relay_restart`, `league` (ref, timing_page), `graphics_labels`, `report` (seconds,
+    scroll), `race_review` (seconds), `review_moment` (kind, n, seconds), `review_close`."""
     kind = "producer"
     service, ready = "ui", selectors.READY["PRODUCER"]
     sources = selectors.SOURCES["PRODUCER"]
     selectors = selectors.PRODUCER
     masked = ("invite", "timing")
+    tabs = ("review",)       # a record run records the race review tab as `producer:review`
     JOBS = "/api/jobs/"
 
     def open(self):
@@ -530,6 +534,103 @@ class ProducerRole(Surface):
     def act_stop_event(self, args):
         self.view("home")
         return self._job("stop", "event-stop", "Stop event")
+
+    def act_report(self, args):
+        """Report view: the newest post-event report, the one Stop event wrote, shows in the
+        preview, which stays in view `seconds` (default 6) while the wheel scrolls it
+        `scroll` times. Nothing is generated."""
+        seconds, scroll = args.get("seconds", 6), args.get("scroll", 3)
+        if type(seconds) not in (int, float) or not 0 < seconds <= HOLD_MAX_S or type(scroll) is not int or not 0 <= scroll <= 20:
+            raise StepError(f"report: seconds is above 0 and up to {HOLD_MAX_S}, scroll 0-20, not {seconds!r}, {scroll!r}")
+        self.view("report")
+        preview = self.pg.locator(self.sel("report_frame"))
+        self.until(preview.is_visible, "the report Stop event wrote", timeout=JOB_S, slow=None)
+        box = preview.bounding_box()
+        with self.timed("wait", f"hold {seconds:g}s", budget=None):
+            self.pg.mouse.move(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2, steps=POINTER_STEPS)
+            for _ in range(scroll):
+                self.pg.wait_for_timeout(seconds * 1000 / (scroll + 1))
+                self.pg.mouse.wheel(0, box["height"] * 0.6)
+            self.pg.wait_for_timeout(seconds * 1000 / (scroll + 1))
+        return {"written": True}
+
+    def act_race_review(self, args):
+        """Report view, Download of the newest race review, opened in a tab of its own that
+        stays open for `review_moment`; a record run records it as `<role>:review`. The tab
+        shows the moments `seconds` (default 4). Result `moments`: the list's rows."""
+        seconds = args.get("seconds", 4)
+        if type(seconds) not in (int, float) or not 0 < seconds <= HOLD_MAX_S:
+            raise StepError(f"race_review: seconds is a number above 0 and up to {HOLD_MAX_S}, not {seconds!r}")
+        self.view("report")
+        link = self.sel("review_download")
+        self.until(lambda: self.count(link), "a race review in the list")
+        try:
+            with self.pg.expect_download(timeout=CONTROL_MS) as info:
+                self.click(link, "Download the race review")
+            html = pathlib.Path(info.value.path()).read_text(encoding="utf-8")
+        except StepError:
+            raise
+        except Exception as exc:  # noqa: BLE001  Playwright's text says why no file came
+            raise StepError(f"race_review: no download ({builtin.redact(exc, self.ctx.secrets)})") from None
+        self.review_close()
+        tab = self.context.new_page()
+        rec = getattr(self.ctx, "recorder", None)
+        if rec:
+            rec.page_opened(f"{self.name}:{self.tabs[0]}", tab, self.viewport)
+        self.review = tab
+        tab.set_content(html)
+        with self.on_review():
+            rows = self.until(lambda: self.count(self.sel("moments")), "the race review's moments")
+            self.pg.locator(self.sel("moment_kind")).scroll_into_view_if_needed()
+            with self.timed("wait", f"hold {seconds:g}s", budget=None):
+                self.pg.wait_for_timeout(seconds * 1000)
+        return {"moments": rows}
+
+    def act_review_moment(self, args):
+        """In the open race review: Show of the `n`th (default 1) moment of `kind` (start,
+        pit, dc, red_flag, final_lap; "" for all), the standings at that time in view
+        `seconds` (default 5)."""
+        kind, n, seconds = str(args.get("kind") or ""), args.get("n", 1), args.get("seconds", 5)
+        if type(n) is not int or n < 1 or type(seconds) not in (int, float) or not 0 < seconds <= HOLD_MAX_S:
+            raise StepError(f"review_moment: n is 1 or more, seconds above 0 and up to {HOLD_MAX_S}")
+        if getattr(self, "review", None) is None:
+            raise StepError("review_moment: no race review is open (race_review first)")
+        with self.on_review():
+            box = self.sel("moment_kind")
+            if self.control(box, "Show moments").input_value() != kind:
+                self.choose(box, "Show moments", value=kind)
+            show = self.sel("moment_show", n=n)
+            try:
+                self.control(show, f"moment {n} of {kind or 'all'}")
+            except StepError:
+                raise StepError(f"review_moment: the race review lists no moment {n} of {kind or 'all'}") from None
+            self.click(show, f"Show moment {n} of {kind or 'all'}")
+            with self.timed("wait", f"hold {seconds:g}s", budget=None):
+                self.pg.wait_for_timeout(seconds * 1000)
+        return {"kind": kind, "n": n}
+
+    def act_review_close(self, args):
+        """Close the race review's tab."""
+        self.review_close()
+        return {}
+
+    def review_close(self):
+        tab, self.review = getattr(self, "review", None), None
+        if tab is None:
+            return
+        tab.close()
+        rec = getattr(self.ctx, "recorder", None)
+        if rec:
+            rec.page_closed(f"{self.name}:{self.tabs[0]}")
+
+    @contextlib.contextmanager
+    def on_review(self):
+        """The page actions inside act on the race review's tab."""
+        desk, self.pg = self.pg, self.review
+        try:
+            yield
+        finally:
+            self.pg = desk
 
     def facts(self):
         return {"summary": self.text(self.sel("summary")), "relay": self.text(self.sel("relay")),
@@ -1015,6 +1116,45 @@ class RaceControlRole(LiveColumn, Surface):
             self.act_compound({"entry": entry, "code": want})
             changed.append(entry)
         return {"code": code, "changed": changed, "kept": kept}
+
+    def act_change_compounds(self, args):
+        """Enter each team's compound the moment its car leaves the box with its `stint`
+        driver (the `field` drivers role, default `drivers`, knows), one team after the
+        other, until every entry but `skip` has or `timeout` seconds (default 600) pass.
+        `code` for all, `by_entry` ({entry: code}) for single entries; a team already on
+        its compound is kept. Result `order` (as they left) and `kept`."""
+        code, skip = str(args.get("code") or ""), set(args.get("skip") or [])
+        by_entry = {str(k): str(v) for k, v in dict(args.get("by_entry") or {}).items()}
+        stint, timeout = args.get("stint"), args.get("timeout", 600)
+        field = self.ctx.fields.get(str(args.get("field") or "drivers"))
+        if type(stint) is not int or stint < 1:
+            raise StepError(f"change_compounds: stint is the 1-based stint the drivers change to, not {stint!r}")
+        if type(timeout) not in (int, float) or not 0 < timeout <= 1800:
+            raise StepError(f"change_compounds: timeout is 1-1800 seconds, not {timeout!r}")
+        if field is None:
+            raise StepError("change_compounds: no drivers role has registered a field")
+        self.area("dashboard")
+        entries = self.until(lambda: self.texts(self.sel("tyre_entries")), "the tyre table's entries")
+        unknown = [e for e in list(skip) + list(by_entry) if e not in entries]
+        if unknown:
+            raise StepError(f"change_compounds: no entry {unknown[0]!r} in the tyre table")
+        todo, order, kept, end = [e for e in entries if e not in skip], [], [], self.clock() + timeout
+        while todo:
+            try:
+                ready = self.until(lambda: [e for e in field.out_of_box(stint) if e in todo],
+                                   "a car out of the box", timeout=max(0.0, end - self.clock()), slow=None)
+            except StepError:
+                raise StepError(f"change_compounds: {', '.join(todo)} did not leave the box with the stint "
+                                f"{stint} driver within {timeout:g}s") from None
+            for entry in ready:
+                want = by_entry.get(entry, code)
+                if self.control(self.sel("compound", entry=entry), f"compound of {entry}").input_value() != want:
+                    self.act_compound({"entry": entry, "code": want})
+                else:
+                    kept.append(entry)
+                todo.remove(entry)
+                order.append(entry)
+        return {"code": code, "order": order, "kept": kept}
 
     def act_race_start(self, args):
         """Race start in the Race area, pressed with the cars on the grid."""

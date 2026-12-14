@@ -66,6 +66,7 @@ class DriversRole(Role):
         length = float(self.ctx.event.get("track_length_m", drive.DEFAULT_TRACK_M))
         line = self.ctx.track_trace or drive.trace(drive.synthetic_path(length))
         self.field = drive.Field.from_state(doc["field"], line, self.client.ingest, time.monotonic())
+        self.ctx.fields[self.name] = self
         if doc.get("running"):
             self.runner = self.runner_factory(self.field)
             self.runner.start()
@@ -167,6 +168,7 @@ class DriversRole(Role):
             left = f" {made} registrations were already made and stay waiting at the relay." if made else ""
             raise StepError(why + "." + left + " No driver of this role is registered.") from None
         self.field = field
+        self.ctx.fields[self.name] = self
         return {"registered": self.registered, "skipped": len(self.waiting), "entries": entries, "stints": stints}
 
     @staticmethod
@@ -497,6 +499,13 @@ class DriversRole(Role):
     def act_stop(self, args):
         entries = [self._entry(e) for e in args["entries"]] if args.get("entries") else None
         self._do(lambda: self._field().stop(entries), "stop")
+
+    def out_of_box(self, stint):
+        """The entries whose car drives with its 1-based `stint` driver, the change done."""
+        if self.field is None:
+            return []
+        return self._do(lambda: [c.entry for c in self.field.cars if c.next is None and c.mode in ("pit_out", "drive")
+                                 and c.active == stint - 1], "out of box")
 
     def page(self):
         if self.field is None:

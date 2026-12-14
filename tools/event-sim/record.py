@@ -1,8 +1,8 @@
 """Record mode of the event simulation (`event_sim.py --record DIR`, #1310).
 
 Every page role records its page as a video into DIR/pages/<role>/, with a visible
-pointer and click mark and the console links masked in the page before a frame is
-painted. DIR/timeline.json says when each step ran and when each recording started,
+pointer and click mark and the webhook URL fields masked in the page before a frame
+is painted. DIR/timeline.json says when each step ran and when each recording started,
 both in seconds since the engine started, so the renderer can line them up."""
 import contextlib
 import html
@@ -17,7 +17,7 @@ import time
 
 import e2e_safety
 import stream_stub
-from roles import ctc_selectors, selectors
+from roles import ctc_selectors
 
 TIMELINE = "timeline.json"
 # The record run's own limits, checked before the stack starts: the unit's on Linux, the
@@ -40,7 +40,7 @@ CLOCK_SIDE = 128
 FILTERS = ("gradients", "color", "sine", "anullsrc", "overlay", "scale", "format", "rotate", "fade", "drawbox",
            "null")
 PAGES = "pages"
-STEP_KEYS = ("caption", "chapter", "focus", "card", "league_only")    # the film's step keys, when the scenario has them
+STEP_KEYS = ("caption", "chapter", "focus", "card", "named_only")    # the film's step keys, when the scenario has them
 FILM_KEYS = ("intro", "outro", "cut_waits")
 
 # Drawn only in record mode, in the top frame, above everything and never hit by a click.
@@ -73,8 +73,9 @@ POINTER_SCRIPT = """(() => {
 })()"""
 
 
-# the links, and the webhook URL fields, whose URL carries its token
-MASKED = (*selectors.LINKS, ctc_selectors.STANDIN["webhook_url"],
+# the webhook URL fields, whose URL carries a real token; the run's own links stay readable,
+# since their tokens die with the run's secret
+MASKED = (ctc_selectors.STANDIN["webhook_url"],
           *(ctc_selectors.CTC[k] for k in ("hook_announcements", "hook_results", "hook_standings")))
 
 
@@ -115,6 +116,7 @@ class Recorder:
         self.render = render or render_pngs
         self.recordings = []
         self.shots = []
+        self.navigations = []
 
     def channel_card(self, stub_dir, channel, browser=None):
         """Render the card of a channel created or changed during the run (`channel` has
@@ -141,6 +143,16 @@ class Recorder:
             if r["view"] == role and r["kind"] == "page" and r.get("end") is None:
                 r["end"] = self.clock()
                 return
+
+    @contextlib.contextmanager
+    def navigating(self, view):
+        """`view`'s page loads inside, which paints a blank page until it shows: the film
+        keeps the frame from before the load for that window."""
+        start = self.clock()
+        try:
+            yield
+        finally:
+            self.navigations.append({"view": view, "start": start, "end": self.clock()})
 
     @contextlib.contextmanager
     def shooting(self, view):
@@ -194,8 +206,10 @@ class Recorder:
         film = {key: getattr(scenario, key) for key in FILM_KEYS if getattr(scenario, key, None) not in (None, False)}
         shots = [{"view": x["view"], "start": round(x["start"] - start, 3), "end": round(x["end"] - start, 3)}
                  for x in self.shots]
+        navigations = [{"view": x["view"], "start": round(x["start"] - start, 3), "end": round(x["end"] - start, 3)}
+                       for x in self.navigations]
         return {"scenario": getattr(scenario, "name", ""), **film, "steps": out, "recordings": recordings,
-                **({"shots": shots} if shots else {})}
+                **({"shots": shots} if shots else {}), **({"navigations": navigations} if navigations else {})}
 
     def write(self, timeline):
         os.makedirs(self.dir, exist_ok=True)

@@ -879,7 +879,7 @@ expect = ["len(result('review_draft').rows) == 12", "len(result('review_draft').
           "row(result('review_draft').rows, 'driver', 'Test_Alpha_3').position == 10",
           "row(result('review_draft').rows, 'driver', 'Test_Bravo_2').position == 11"]
 chapter = "After the race"
-league_only = true
+named_only = true
 caption = "The admin reviews racecast's result draft in CTC: every row matches a lineup driver"
 card = { title = "After the race", subtitle = "The result is stored, the incidents are judged, the scores are final" }
 

@@ -430,10 +430,10 @@ def t_film_cards_are_checked_at_load():
     assert _scn([view], cut_waits=True).cut_waits is True and _scn([view]).cut_waits is False, \
         "cut_waits reaches the scenario, off by default"
     _refused([view], "cut_waits must be true or false", cut_waits="yes")
-    assert _scn([view]).steps[0].league_only is False, "league_only is off by default"
-    _refused([dict(view, league_only="yes")], "league_only must be true or false")
-    _refused([{"role": "director", "do": "view", "league_only": True}], "league_only needs a caption")
-    _refused([dict(view, league_only=True)], "league_only needs a caption on CTC's admin or a Discord view")
+    assert _scn([view]).steps[0].named_only is False, "named_only is off by default"
+    _refused([dict(view, named_only="yes")], "named_only must be true or false")
+    _refused([{"role": "director", "do": "view", "named_only": True}], "named_only needs a caption")
+    assert _scn([dict(view, named_only=True)]).steps[0].named_only is True, "any captioned step may start it"
     for bad in ("Race day", {"title": "Race day"}, {"title": "", "subtitle": "x"}, {"title": "x", "subtitle": 3},
                 dict(card, colour="red")):
         _refused([dict(view, card=bad)], "card must be a table with a non-empty title and subtitle")
@@ -2300,7 +2300,9 @@ def t_our_blocked_script_in_a_sandboxed_frame_is_no_page_error():
         role.open()
         role.do("open", {"path": "/"})
         br.page.handlers["console"](Msg())
-        br.page.handlers["console"](Msg())
+        srcdoc = Msg()
+        srcdoc.text = builtin.SANDBOX_BLOCKED_SRCDOC + " and the 'allow-scripts' permission is not set."
+        br.page.handlers["console"](srcdoc)
         closed = role.close()
         assert [sev for sev, _ in closed] == want and "2 " in closed[0][1], \
             f"trace {trace}: our script in a sandboxed frame is no page error, but it is counted: {closed}"

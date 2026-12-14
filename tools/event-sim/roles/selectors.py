@@ -26,6 +26,10 @@ PRODUCER = {
     "invite": "#evt-invite-text", "timing": "#evt-timing-text",
     "league_ref": "#ls-ref", "league_load": "#ls-load", "league_event": "#ls-event", "league_timing": "#ls-timing",
     "league_title": "#ls-title", "league_error": "#ls-err", "league_races": "#ls-races",
+    "report_gen": "#report-gen", "report_frame": "#report-frame", "report_msg": "#report-msg",
+    "review_download": "#rr-list a.linkbtn",
+    # The race review file the producer opens from the Report view's download.
+    "moments": "#moments tr", "moment_kind": "#moment-kind", "moment_show": "#moments tr:nth-child({n}) button",
 }
 
 DIRECTOR = {
@@ -194,7 +198,7 @@ READY = {"PRODUCER": "#evt-track", "DIRECTOR": "body:not(.solo) #nextBtn, body.s
          "DASHBOARD": "#status", "TERMINAL": "#screen"}
 
 SOURCES = {
-    "PRODUCER": ("src/ui/control-center.html",),
+    "PRODUCER": ("src/ui/control-center.html", "src/scripts/race_review_page.py"),
     "DIRECTOR": ("src/director/director-panel.html", "src/console/driver-desk.js"),
     "RACE_CONTROL": ("src/racecontrol/race-control.html", "src/console/driver-desk.js",
                      "src/console/race-snapshot.html"),
