@@ -1,8 +1,8 @@
 """Record mode of the event simulation (`event_sim.py --record DIR`, #1310).
 
 Every page role records its page as a video into DIR/pages/<role>/, with a visible
-pointer and click mark and the console links masked in the page before a frame is
-painted. DIR/timeline.json says when each step ran and when each recording started,
+pointer and click mark and the webhook URL fields masked in the page before a frame
+is painted. DIR/timeline.json says when each step ran and when each recording started,
 both in seconds since the engine started, so the renderer can line them up."""
 import contextlib
 import html
@@ -17,7 +17,7 @@ import time
 
 import e2e_safety
 import stream_stub
-from roles import ctc_selectors, selectors
+from roles import ctc_selectors
 
 TIMELINE = "timeline.json"
 # The record run's own limits, checked before the stack starts: the unit's on Linux, the
@@ -73,8 +73,9 @@ POINTER_SCRIPT = """(() => {
 })()"""
 
 
-# the links, and the webhook URL fields, whose URL carries its token
-MASKED = (*selectors.LINKS, ctc_selectors.STANDIN["webhook_url"],
+# the webhook URL fields, whose URL carries a real token; the run's own links stay readable,
+# since their tokens die with the run's secret
+MASKED = (ctc_selectors.STANDIN["webhook_url"],
           *(ctc_selectors.CTC[k] for k in ("hook_announcements", "hook_results", "hook_standings")))
 
 

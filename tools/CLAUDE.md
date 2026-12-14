@@ -1262,8 +1262,10 @@ python3 tools/event-sim/event_sim.py --restore-obs   # macOS: put back the OBS c
 - Pages: each page role's browser context records its page as a Playwright video into
   `DIR/pages/<role>/` at the page's own viewport. Only in a record run, two init scripts go
   into each context: a pointer with a click mark (`pointer-events: none`, top frame only)
-  and a stylesheet, adopted before the first paint, that paints every `selectors.LINKS`
-  match black. The mask changes paint only, so the roles still read the masked text. A
+  and a stylesheet, adopted before the first paint, that paints the webhook URL fields
+  black, since they carry a real token. The run's own invite, timing and sender links stay
+  readable: their tokens die with the run's secret. The mask changes paint only, so the
+  roles still read the masked text. A
   click, fill or choice first moves the mouse to the control in `POINTER_STEPS` moves.
   A `shot` hides the pointer and its click mark (`builtin.HIDE_POINTER`): they belong in
   the page videos, never in a still.

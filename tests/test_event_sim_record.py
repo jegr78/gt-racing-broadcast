@@ -100,7 +100,7 @@ def t_a_record_run_records_each_page_at_its_viewport_with_pointer_and_mask():
     assert opts["record_video_dir"] == os.path.join(out, "pages", "driver"), opts
     scripts = page.init_scripts
     assert record.POINTER_SCRIPT in scripts and record.mask_script() in scripts, \
-        "a record run draws the pointer and masks the links in the page"
+        "a record run draws the pointer and masks the webhook fields in the page"
     assert rec.recordings == [{"view": "driver", "kind": "page", "file": "pages/driver/abc.webm",
                                "size": {"width": 390, "height": 844}, "at": 50.0}], rec.recordings
 
@@ -182,7 +182,7 @@ def t_a_run_without_record_has_no_video_no_pointer_and_no_mask():
 def t_the_mask_covers_every_link_selector_and_only_changes_paint():
     script = record.mask_script()
     for sel in selectors.LINKS:
-        assert f"{sel} *" in script, f"the mask covers {sel} and its children"
+        assert sel not in script, f"the film shows the run's own link {sel}: its token dies with the run's secret"
     for prop in ("display", "visibility", "opacity", "content-visibility"):
         assert prop not in script, f"the mask must not use {prop}: the roles still read the masked element"
     assert "adoptedStyleSheets" in script, "the mask is adopted before the first paint"
