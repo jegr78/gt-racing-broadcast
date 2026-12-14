@@ -1599,6 +1599,31 @@ DASHBOARD_HTML = r'''<!doctype html>
       ? "The broadcast ended your code: " + String(ev.ended) + ". Get a new command on the invite page and paste it here." : ""};
   }
 
+  // The command the invite page hands over in the address's fragment, or null.
+  function handoverCommand(hash) {
+    var m = /^#join=(.{1,4096})$/.exec(String(hash || ""));
+    if (!m) return null;
+    try {
+      return decodeURIComponent(m[1]);
+    } catch (e) {
+      return null;
+    }
+  }
+
+  // What the settings do with a handed-over command: fill the Join box, never join by themselves.
+  function handoverAdvice(local, ev, command) {
+    if (!local) return {fill: false, text: "Open the invite page's link on the device that runs the sender."};
+    if (!ev || typeof ev !== "object") {
+      return {fill: false, text: "This sender runs with a command of its own and takes no other here. Stop it and start it without --url and --code to join from the invite page."};
+    }
+    var host = "";
+    var m = /--url[ =]["']?(https?:\/\/[^\/\s"']+)/.exec(command);
+    if (m) host = m[1].replace(/^https?:\/\//, "");
+    var where = host ? "the event at " + host : "this event";
+    if (ev.joined) return {fill: true, text: "From the invite page: join " + where + " instead of the one at " + String(ev.host) + "? Check the command and press Join."};
+    return {fill: true, text: "From the invite page: join " + where + "? Check the command and press Join."};
+  }
+
   // The settings' sign-up for another stint or segment: on this device, for a run that sends with a code.
   function signupBlock(local, su) {
     if (!local || !su || typeof su !== "object") return {hidden: true};
@@ -1882,7 +1907,7 @@ DASHBOARD_HTML = r'''<!doctype html>
     return null;
   }
 
-  root.SenderPage = {bar: bar, eventBlock: eventBlock, signupBlock: signupBlock, heartbeat: heartbeat, units: units, scannable: scannable, switched: switched, switchDeadline: switchDeadline, qr: qr, retryDelay: retryDelay, UPLOAD_AMBER_S: UPLOAD_AMBER_S,
+  root.SenderPage = {bar: bar, eventBlock: eventBlock, signupBlock: signupBlock, handoverCommand: handoverCommand, handoverAdvice: handoverAdvice, heartbeat: heartbeat, units: units, scannable: scannable, switched: switched, switchDeadline: switchDeadline, qr: qr, retryDelay: retryDelay, UPLOAD_AMBER_S: UPLOAD_AMBER_S,
     UPLOAD_RED_S: UPLOAD_RED_S};
 })(window);
 </script>
@@ -2020,6 +2045,7 @@ DASHBOARD_HTML = r'''<!doctype html>
     logJump = name === "log";
     if (name === "log") logTried = 0;
     if (name === "settings") readSettings();
+    else handoverShown = null;
     fit();
     draw();
   }
@@ -2157,7 +2183,9 @@ DASHBOARD_HTML = r'''<!doctype html>
 
   // Settings
   var settings = null, runToken = null, posting = false, lanWanted = null, lanAsked = 0, remote = false;
-  var signingUp = false, signupRefused = false;   // a refused sign-up keeps its note until the next try
+  var signingUp = false, signupRefused = false;
+  var handover = P.handoverCommand(location.hash), handoverShown = null;   // a command from the invite page
+  if (handover !== null || /^#join=/.test(location.hash)) history.replaceState(null, "", location.pathname + location.search);   // a refused sign-up keeps its note until the next try
 
   function readSettings() {
     return timed("/settings").then(function (r) {
@@ -2257,6 +2285,20 @@ DASHBOARD_HTML = r'''<!doctype html>
       $("event-out").hidden = ev.joined;
       $("event-leave").hidden = !ev.joined;
       $("event-where").textContent = ev.text;
+    }
+    if (handover !== null && (settings || remote)) {
+      handoverShown = P.handoverAdvice(local, settings && settings.event, handover);
+      if (handoverShown.fill) $("event-input").value = handover;
+      handover = null;
+    }
+    if (handoverShown) {
+      $("event-card").hidden = false;
+      if (!handoverShown.fill) {
+        $("event-out").hidden = true;
+        $("event-leave").hidden = true;
+        $("event-where").textContent = "";
+      }
+      note("event-note", handoverShown.text, "wait");
     }
     var su = P.signupBlock(local, settings && settings.signup);
     $("signup-card").hidden = su.hidden;
@@ -2385,6 +2427,7 @@ DASHBOARD_HTML = r'''<!doctype html>
       return;
     }
     $("event-join").disabled = true;
+    handoverShown = null;
     send({join: text}, "event-note").then(function (ok) {
       $("event-join").disabled = false;
       if (ok) input.value = "";
@@ -2510,7 +2553,7 @@ DASHBOARD_HTML = r'''<!doctype html>
     setTimeout(tick, 1000);
   }
 
-  setTab(TABS.indexOf(view) >= 0 ? view : "full");
+  setTab(handover !== null ? "settings" : TABS.indexOf(view) >= 0 ? view : "full");
   syncSheet();
   readSettings();
   poll();

@@ -2,7 +2,7 @@
 """The sender dashboard page's own logic: the status bar, the upload heartbeat, the speed unit
 and the QR code of the network address (#1409).
 Run: python3 tests/test_sender_dashboard_page.py"""
-import json, os, re, shutil, subprocess
+import json, os, re, shutil, subprocess, urllib.parse
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PAGE = os.path.join(ROOT, "src", "relay", "sender-dashboard.html")
@@ -340,6 +340,29 @@ def t_the_signup_block_posts_the_segment_through_the_settings():
     assert "send({segment: " in src and "send({switch: true}" in src, "sign-up and switch go through the settings POST"
     assert "P.signupBlock(local, settings && settings.signup)" in src, \
         "the block is drawn from the local settings answer only"
+
+
+def t_a_handover_from_the_invite_page_fills_the_join_and_never_joins_by_itself():
+    cmd = "python3 racecast-sender.py --url https://race.example.ts.net/console/drive/ingest --code D1:a.b"
+    joined = {"joined": True, "host": "old.example.ts.net", "ended": None}
+    free = {"joined": False, "host": None, "ended": None}
+    got = _run("[P.handoverCommand(%s), P.handoverCommand('#view'), P.handoverCommand('#join=%%E0%%A4%%A'),"
+               " P.handoverAdvice(true, %s, %s), P.handoverAdvice(true, %s, %s), P.handoverAdvice(true, null, %s),"
+               " P.handoverAdvice(false, null, %s)]" % (
+                   json.dumps("#join=" + urllib.parse.quote(cmd, safe="")), json.dumps(free), json.dumps(cmd),
+                   json.dumps(joined), json.dumps(cmd), json.dumps(cmd), json.dumps(cmd)))
+    if got is None:
+        return
+    assert got[0] == cmd and got[1] is None and got[2] is None, "only a readable #join= fragment hands over: %r" % got[:3]
+    assert got[3] == {"fill": True, "text": "From the invite page: join the event at race.example.ts.net? "
+                                            "Check the command and press Join."}, got[3]
+    assert got[4]["fill"] and "instead of the one at old.example.ts.net" in got[4]["text"], got[4]
+    assert got[5]["fill"] is False and "runs with a command of its own" in got[5]["text"], got[5]
+    assert got[6]["fill"] is False and "device that runs the sender" in got[6]["text"], got[6]
+    src = _text(PAGE)
+    assert "history.replaceState" in src, "the fragment leaves the address bar, so a reload does not hand over again"
+    assert 'send({join: ' in src and "handover" in src[src.index('$("event-join").addEventListener'):][:600], \
+        "the handed command joins only through the Join button"
 
 if __name__ == "__main__":
     for name, fn in sorted(globals().items()):
