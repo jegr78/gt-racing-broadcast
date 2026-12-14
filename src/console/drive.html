@@ -26,6 +26,7 @@ input + .dim{margin-top:6px}
 #consoleErr{margin:0 0 10px}
 .note{border-left:3px solid var(--warn);padding:4px 0 4px 10px}
 .cmd{display:flex;gap:8px;align-items:flex-start;margin:6px 0 12px}
+a.handover{display:inline-block;color:var(--ink);background:#1b2533;border:1px solid #344155;border-radius:6px;padding:8px 14px;text-decoration:none}
 .cmd code{flex:1;min-width:0;display:block;font:13px/1.45 var(--mono);background:#0e141b;border:1px solid var(--edge);border-radius:6px;padding:9px 10px;overflow-wrap:anywhere;white-space:pre-wrap}
 a{color:#8ac6ff}
 ul{margin:0 0 10px;padding-left:20px}
@@ -78,8 +79,10 @@ button.link{background:none;border:0;padding:0;color:#8ac6ff;text-decoration:und
     <p id="getIt" class="step"></p>
     <p class="step">Then run:</p>
     <div class="cmd"><code id="cmd"></code><button data-copy="cmd">Copy</button></div>
+    <div id="handBox" hidden><a id="handover" class="handover" target="_blank" rel="noopener">Open in my running sender</a>
+      <p class="dim">When the sender already runs on this device: its dashboard opens with the command, and you press Join there.</p></div>
     <p class="dim">The sender also shows your own telemetry as a dashboard: open the address it prints at start.
-      Already running it? Paste the command in its dashboard under Settings, Event, and press Join, or run the
+      Already running it on another device? Paste the command in its dashboard under Settings, Event, and press Join, or run the
       command in a second terminal: the running sender takes the event over.</p>
     <details id="ipBox">
       <summary>PlayStation not found? Enter its IP address</summary>
@@ -132,6 +135,12 @@ button.link{background:none;border:0;padding:0;color:#8ac6ff;text-decoration:und
       ios: 'python3 racecast-sender.py '}[platform];
     return run + args + (platform === 'ios' ? ' --tui' : '');
   }
+  // The running sender's dashboard on this device, with the command in the fragment, which never reaches a server.
+  // The iPhone runs the terminal dashboard, so it has no page to open.
+  function handoverLink(platform, command) {
+    if (platform === 'ios') return null;
+    return 'http://127.0.0.1:33780/#join=' + encodeURIComponent(command);
+  }
   function senderArgs(origin, code, ip) {
     const args = '--url ' + origin + '/console/drive/ingest --code ' + code;
     ip = ip.trim();
@@ -173,6 +182,9 @@ button.link{background:none;border:0;padding:0;color:#8ac6ff;text-decoration:und
     $('consoleErr').hidden = args !== false;
     if (args === false) args = senderArgs(location.origin, registered, '');
     $('cmd').textContent = senderCommand(p, args);
+    const hand = handoverLink(p, senderCommand(p, args));
+    $('handBox').hidden = !hand;
+    if (hand) $('handover').href = hand;
   }
   function remember(saved) { try { localStorage.setItem(KEY, JSON.stringify(saved)); } catch (e) { /* private mode */ } }
   function recalled() { try { return JSON.parse(localStorage.getItem(KEY) || 'null'); } catch (e) { return null; } }

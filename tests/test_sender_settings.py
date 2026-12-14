@@ -1306,6 +1306,58 @@ def t_a_joined_event_ended_by_the_broadcast_says_to_paste_the_new_command():
     assert "Settings" in (_FakeUp.made[0].again or ""), "a joined event's uploader names Settings, not a restart"
     sw.close()
 
+
+def t_a_check_reads_the_host_a_join_would_take_and_changes_nothing():
+    listen = base._free_udp_port()
+    run = _Run(["--listen", str(listen)], seconds=2.0)
+    cmd = "python3 racecast-sender.py --url https://race.example.ts.net/console/drive/ingest --code " + _CODE
+    try:
+        def check(text):
+            st, body = _request("POST", run.port, "/settings", body={"check": text},
+                                headers={"X-Sender-Token": run.token()})
+            return st, body
+        st, body = check(cmd)
+        assert st == 200 and body["check"] == {"host": "race.example.ts.net"}, (st, body)
+        st, body = check("x --url=https://shown.example/console/drive/ingest " + cmd)
+        assert st == 400 and "more than one link" in body, f"a command with two links is refused: {st} {body}"
+        st, body = check(cmd.replace("--code", "--kode"))
+        assert st == 400 and "--url and --code" in body, (st, body)
+        assert _request("POST", run.port, "/settings", body={"check": cmd, "lan": True},
+                        headers={"X-Sender-Token": run.token()})[0] == 400, "a check comes alone"
+        st, body = _request("POST", run.port, "/settings", body={"check": cmd})
+        assert st == 403, f"a check needs the run token like every change: {st}"
+        status = _request("GET", run.port, "/status")[1]
+        assert status["mode"] == "practice", "a check joins nothing"
+    finally:
+        run.finish()
+
+
+def t_a_command_line_run_reads_no_handed_command():
+    relay, listen = _FakeRelay(), base._free_udp_port()
+    run = _Run(_event_argv(relay, listen), seconds=2.0, packets_to=listen)
+    cmd = "python3 racecast-sender.py --url https://race.example.ts.net/console/drive/ingest --code " + _CODE
+    try:
+        st, body = _request("POST", run.port, "/settings", body={"check": cmd}, headers={"X-Sender-Token": run.token()})
+        assert st == 400 and "--url and --code" in body, f"a run started with a command takes no other: {st} {body}"
+    finally:
+        run.finish()
+        relay.close()
+
+
+def t_no_other_page_can_frame_the_dashboard():
+    run = _Run(["--listen", str(base._free_udp_port())], seconds=1.5)
+    try:
+        run.token()   # the dashboard serves
+        conn = http.client.HTTPConnection("127.0.0.1", run.port, timeout=5)
+        conn.request("GET", "/")
+        resp = conn.getresponse()
+        resp.read()
+        conn.close()
+        assert resp.getheader("X-Frame-Options") == "DENY", "a framed dashboard could hide a prefilled Join under a lure"
+        assert "frame-ancestors 'none'" in (resp.getheader("Content-Security-Policy") or ""), resp.getheaders()
+    finally:
+        run.finish()
+
 if __name__ == "__main__":
     for name, fn in sorted(globals().items()):
         if name.startswith("t_") and callable(fn):

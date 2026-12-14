@@ -288,7 +288,12 @@ settings but cannot change them.
   for the network at once. If another app uses the port, the settings say so and the Log
   names it.
 - **Event.** Set the sender up before race day in practice mode. On race day, copy the
-  command the invite page shows, paste it into the box and press **Join**. The sender
+  command the invite page shows, paste it into the box and press **Join**. When the sender
+  runs on the device with the invite page, **Open in my running sender** under the command
+  opens the dashboard with the command already in the box and names the event it joins:
+  press **Join** only if the link came from your invite page. The link never joins by itself, and a run started with `--url` and `--code` takes no
+  other command. It reaches only a dashboard on the default port 33780, and the iPhone's
+  terminal dashboard has no page to open. The sender
   then sends to the event without a restart, and the status bar shows Race Control, the
   PlayStation and the upload as after a start with that command. Settings then names the
   event's address and your entry. **Leave event** returns to practice. The sender keeps

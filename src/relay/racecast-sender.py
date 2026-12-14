@@ -1599,6 +1599,26 @@ DASHBOARD_HTML = r'''<!doctype html>
       ? "The broadcast ended your code: " + String(ev.ended) + ". Get a new command on the invite page and paste it here." : ""};
   }
 
+  // The command the invite page hands over in the address's fragment, or null.
+  function handoverCommand(hash) {
+    var m = /^#join=(.{1,4096})$/.exec(String(hash || ""));
+    if (!m) return null;
+    try {
+      return decodeURIComponent(m[1]);
+    } catch (e) {
+      return null;
+    }
+  }
+
+  // What the settings say about a handed-over command. Any web page can set the link, so the host is
+  // the one the sender's own join parser read, and the driver decides by pressing Join.
+  function handoverAdvice(local, ev, host) {
+    if (!local) return {fill: false, text: "Open the invite page's link on the device that runs the sender."};
+    var text = "A link put a command for the event at " + host + " here";
+    if (ev && ev.joined) text += ", instead of the one at " + String(ev.host);
+    return {fill: true, text: text + ". Press Join only if it comes from your invite page."};
+  }
+
   // The settings' sign-up for another stint or segment: on this device, for a run that sends with a code.
   function signupBlock(local, su) {
     if (!local || !su || typeof su !== "object") return {hidden: true};
@@ -1882,7 +1902,7 @@ DASHBOARD_HTML = r'''<!doctype html>
     return null;
   }
 
-  root.SenderPage = {bar: bar, eventBlock: eventBlock, signupBlock: signupBlock, heartbeat: heartbeat, units: units, scannable: scannable, switched: switched, switchDeadline: switchDeadline, qr: qr, retryDelay: retryDelay, UPLOAD_AMBER_S: UPLOAD_AMBER_S,
+  root.SenderPage = {bar: bar, eventBlock: eventBlock, signupBlock: signupBlock, handoverCommand: handoverCommand, handoverAdvice: handoverAdvice, heartbeat: heartbeat, units: units, scannable: scannable, switched: switched, switchDeadline: switchDeadline, qr: qr, retryDelay: retryDelay, UPLOAD_AMBER_S: UPLOAD_AMBER_S,
     UPLOAD_RED_S: UPLOAD_RED_S};
 })(window);
 </script>
@@ -2020,6 +2040,7 @@ DASHBOARD_HTML = r'''<!doctype html>
     logJump = name === "log";
     if (name === "log") logTried = 0;
     if (name === "settings") readSettings();
+    else handoverShown = null;
     fit();
     draw();
   }
@@ -2157,7 +2178,9 @@ DASHBOARD_HTML = r'''<!doctype html>
 
   // Settings
   var settings = null, runToken = null, posting = false, lanWanted = null, lanAsked = 0, remote = false;
-  var signingUp = false, signupRefused = false;   // a refused sign-up keeps its note until the next try
+  var signingUp = false, signupRefused = false;
+  var handover = P.handoverCommand(location.hash), handoverShown = null;   // a command from the invite page
+  if (handover !== null || /^#join=/.test(location.hash)) history.replaceState(null, "", location.pathname + location.search);   // a refused sign-up keeps its note until the next try
 
   function readSettings() {
     return timed("/settings").then(function (r) {
@@ -2257,6 +2280,32 @@ DASHBOARD_HTML = r'''<!doctype html>
       $("event-out").hidden = ev.joined;
       $("event-leave").hidden = !ev.joined;
       $("event-where").textContent = ev.text;
+    }
+    if (handover !== null && remote) {
+      handoverShown = P.handoverAdvice(false, null, null);
+      handover = null;
+    } else if (handover !== null && runToken && !posting) {
+      var handed = handover;
+      handover = null;
+      send({check: handed}, "event-note").then(function (ok) {
+        if (ok && settings && settings.check) {
+          handoverShown = P.handoverAdvice(true, settings.event, settings.check.host);
+          $("event-input").value = handed;
+        } else {
+          handoverShown = {fill: false, text: $("event-note").textContent, tone: "bad"};
+        }
+        drawSettings();
+      });
+    }
+    if (handoverShown) {
+      $("event-card").hidden = false;
+      if (handoverShown.fill) $("event-out").hidden = false;   // a joined run takes the new event through Join too
+      else {
+        $("event-out").hidden = true;
+        $("event-leave").hidden = true;
+        $("event-where").textContent = "";
+      }
+      note("event-note", handoverShown.text, handoverShown.tone || "wait");
     }
     var su = P.signupBlock(local, settings && settings.signup);
     $("signup-card").hidden = su.hidden;
@@ -2385,6 +2434,7 @@ DASHBOARD_HTML = r'''<!doctype html>
       return;
     }
     $("event-join").disabled = true;
+    handoverShown = null;
     send({join: text}, "event-note").then(function (ok) {
       $("event-join").disabled = false;
       if (ok) input.value = "";
@@ -2392,6 +2442,7 @@ DASHBOARD_HTML = r'''<!doctype html>
     });
   });
   $("event-leave").addEventListener("click", function () {
+    handoverShown = null;
     send({leave: true}, "event-note");
   });
   $("signup-go").addEventListener("click", function () {
@@ -2510,7 +2561,7 @@ DASHBOARD_HTML = r'''<!doctype html>
     setTimeout(tick, 1000);
   }
 
-  setTab(TABS.indexOf(view) >= 0 ? view : "full");
+  setTab(handover !== null ? "settings" : TABS.indexOf(view) >= 0 ? view : "full");
   syncSheet();
   readSettings();
   poll();
@@ -3583,6 +3634,8 @@ class _DashboardHandler(http.server.BaseHTTPRequestHandler):
         self.send_header("Cache-Control", "no-store")
         self.send_header("Referrer-Policy", "no-referrer")
         self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("X-Frame-Options", "DENY")
+        self.send_header("Content-Security-Policy", "frame-ancestors 'none'")
         self.end_headers()
         self.wfile.write(body)
 
@@ -4025,6 +4078,18 @@ class Dashboard:
                 return 400, str(exc), None
         if "leave" in doc and doc["leave"] is not True:
             return 400, "leave is true", None
+        if "check" in doc:
+            # The page asks which event a command joins, read as a join reads it, before the driver presses Join.
+            if not isinstance(doc["check"], str) or len(doc) > 1:
+                return 400, "Paste the command from the invite page", None
+            if not self._joins():
+                return 400, ("this sender runs with --url and --code or with --tui: stop it and start it "
+                             "without them to join an event here"), None
+            try:
+                url, _code = parse_join(doc["check"])
+            except ValueError as exc:
+                return 400, str(exc), None
+            return 200, dict(self.settings_view(), check={"host": urllib.parse.urlsplit(url).netloc}), None
         if "switch" in doc:
             if doc["switch"] is not True or len(doc) > 1:
                 return 400, "switch is true", None

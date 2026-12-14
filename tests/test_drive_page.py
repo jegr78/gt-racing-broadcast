@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The driver invite page's sender command (src/console/drive.html), run under node.
 Run: python3 tests/test_drive_page.py"""
-import json, os, shutil, subprocess
+import json, os, shutil, subprocess, urllib.parse
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PAGE = os.path.join(ROOT, "src", "console", "drive.html")
@@ -237,6 +237,19 @@ def t_register_again_reloads_the_segments_the_team_may_sign_up_for():
     assert got["entries"] == ["", "A #1", "B #2"], f"the entry list is rebuilt, not appended to: {got}"
     assert got["entry"] == "A #1", f"the driver's entry stays picked: {got}"
 
+
+
+def t_the_page_hands_the_command_to_a_sender_on_this_device():
+    with open(PAGE, encoding="utf-8") as fh:
+        html = fh.read()
+    assert 'id="handover"' in html and "Open in my running sender" in html, "the page offers the handover next to Copy"
+    cmd = "python3 racecast-sender.py " + BASE + " --console 192.168.1.20"
+    got = _js(("handoverLink",), f"[handoverLink('linux', {json.dumps(cmd)}), handoverLink('ios', 'python3 x --tui')]")
+    if got is None:
+        return
+    assert got[0] == "http://127.0.0.1:33780/#join=" + urllib.parse.quote(cmd, safe=""), \
+        f"the command travels in the fragment, which never reaches a server: {got[0]}"
+    assert got[1] is None, "an iPhone runs the terminal dashboard, so it gets no link"
 
 if __name__ == "__main__":
     for name, fn in sorted(globals().items()):
