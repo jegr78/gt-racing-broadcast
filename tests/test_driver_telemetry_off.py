@@ -101,6 +101,17 @@ def t_with_the_switch_off_nothing_driver_made_goes_on_air():
         srv.shutdown()
 
 
+def t_a_solo_relay_reports_the_switch_too():
+    srv, port, _path, _hub = dr._serve(solo=True)
+    srv.relay.driver_telemetry = lambda: False
+    try:
+        status = json.loads(dr._req(port, "/status")[1])
+        assert status.get("solo") is True and status.get("driver_telemetry") is False, \
+            f"the Director hides LIVE TIMING on a solo relay as well: {sorted(status)}"
+    finally:
+        srv.shutdown()
+
+
 def t_with_the_switch_on_the_tower_and_status_follow_the_settings():
     srv, port, _invite, _link = _server(True)
     try:

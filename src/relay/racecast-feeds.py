@@ -12364,6 +12364,7 @@ class Relay:
         out["qualifying"] = {"active": self.mode == "qualifying"}
         out["league"] = {"sheet_id": self.sheet_id, "name": self.league_name}
         out["producer"] = self.producer_name
+        out["driver_telemetry"] = bool(self.driver_telemetry())
         self._refresh_health(now)
         out["health"] = {"level": self.health_level, "reasons": self.health_reasons,
                          "since_s": round(now - self.health_since, 1)}

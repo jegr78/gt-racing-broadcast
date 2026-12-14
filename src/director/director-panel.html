@@ -2658,7 +2658,7 @@ async function relayPoll(){
       applyMode(!!(d.qualifying && d.qualifying.active));
     }
     renderEventTitle(d.event_title);          // header subtitle + tab title (#207)
-    if (!solo) applyDriverTelemetry(d.driver_telemetry !== false);
+    applyDriverTelemetry(d.driver_telemetry !== false);
     if (!qualiResultBtn._busy) qualiResultBtn.classList.toggle("on", d.quali_result === true);
     renderTrackPick(d.track_pick);
     // On-air feed = the lower stint index (mirrors the relay's live_feed()).
