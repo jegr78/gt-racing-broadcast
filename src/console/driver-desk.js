@@ -1971,7 +1971,7 @@
       box.addEventListener("focusin", function () { part = name; }, true);
       if (TELE_SLOTS.indexOf(name) >= 0) box.classList.add("dd-tele");
     });
-    // Without driver telemetry (#1572) the desk keeps the HUD message, Final lap and the red flag.
+    // Without driver telemetry (#1572) the desk keeps the HUD message, Final lap, the red flag and the Safety Car.
     [lapLine, mode, laps, finish, finishDue, classLapRow, restart, restartTyres, release, endRace, frozenNote,
      askBox, earlyBox].concat(fullRedFlag ? [] : [redFlag]).forEach(function (e) { e.classList.add("dd-tele"); });
 
