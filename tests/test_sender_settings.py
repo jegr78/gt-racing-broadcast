@@ -938,6 +938,9 @@ class _FakePoll:
     def view(self):
         return {"state": self.state, "entry": "Team A #1", "since_s": 0}
 
+    def signup_view(self):
+        return {"segment": None, "segments": [], "on_air": None}
+
 
 def _switch(said):
     _FakeUp.made = []

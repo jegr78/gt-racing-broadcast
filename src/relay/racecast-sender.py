@@ -1250,6 +1250,7 @@ DASHBOARD_HTML = r'''<!doctype html>
   .note:empty{display:none}
   .note[data-tone="bad"]{color:var(--red)}
   .note[data-tone="wait"]{color:var(--amber)}
+  .note[data-tone="ok"]{color:var(--green)}
   #fwd-list{display:grid;gap:6px;margin:8px 0;padding:0;list-style:none}
   #fwd-list li{display:flex;align-items:center;gap:10px;padding:6px 6px 6px 12px;background:#1b1f26;border:1px solid var(--edge);border-radius:8px}
   #fwd-list .fwd-target{flex:1;min-width:0}
@@ -1261,7 +1262,10 @@ DASHBOARD_HTML = r'''<!doctype html>
   #event-input{display:block;width:100%;min-height:88px;padding:10px 12px;margin:8px 0;resize:vertical;box-sizing:border-box;
     font:14px/1.4 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;color:var(--ink);background:#1b1f26;
     border:1px solid var(--edge);border-radius:8px;-webkit-user-select:text;user-select:text;word-break:break-all}
-  #event-where{color:var(--ink)}
+  #event-where,#signup-where{color:var(--ink)}
+  .signup-add{display:flex;gap:8px}
+  #signup-pick{flex:1;min-width:0;min-height:44px;padding:0 12px;font:inherit;color:var(--ink);background:#1b1f26;
+    border:1px solid var(--edge);border-radius:8px}
   .btn{min-height:44px;padding:0 18px;border-radius:8px;background:#2b323d;font-weight:700}
   .btn.small{min-height:36px;padding:0 12px;font-weight:600;color:var(--dim)}
   button:disabled,input:disabled{opacity:.45;cursor:default}
@@ -1440,6 +1444,16 @@ DASHBOARD_HTML = r'''<!doctype html>
         <button type="button" class="btn" id="event-leave" hidden>Leave event</button>
         <p class="note" id="event-note"></p>
       </div>
+      <div class="card" id="signup-card" hidden>
+        <h3>Next stint or segment</h3>
+        <p id="signup-where"></p>
+        <p>Driving the next one too, for example the Super Pole after Q1? Pick it and sign up: Race Control approves it like a registration on the invite page. The sender switches to it once Race Control approved it and your current one is off air.</p>
+        <div class="signup-add">
+          <select id="signup-pick" aria-label="Stint or segment"></select>
+          <button type="button" class="btn" id="signup-go">Sign up</button>
+        </div>
+        <p class="note" id="signup-note"></p>
+      </div>
       <div class="card">
         <h3>Send to another app</h3>
         <p>For SimHub, GT Race Engineer or a similar app: the sender passes every packet on to the address that app receives on. Enter the same port in that app.</p>
@@ -1581,6 +1595,31 @@ DASHBOARD_HTML = r'''<!doctype html>
     }
     return {hidden: false, joined: false, text: ev.ended
       ? "The broadcast ended your code: " + String(ev.ended) + ". Get a new command on the invite page and paste it here." : ""};
+  }
+
+  // The settings' sign-up for another stint or segment: on this device, for a run that sends with a code.
+  function signupBlock(local, su) {
+    if (!local || !su || typeof su !== "object") return {hidden: true};
+    var segments = Array.isArray(su.segments) ? su.segments.map(String) : [];
+    if (!segments.length) return {hidden: true};
+    var current = su.segment ? String(su.segment) : "";
+    var out = {hidden: false, text: current ? "Registered for " + current + "." : "Registered without a stint or segment.",
+      options: segments.filter(function (s) { return s !== current; }), note: "", tone: ""};
+    var next = su.next;
+    if (next && typeof next === "object") {
+      var seg = String(next.segment);
+      if (next.state === "rejected") {
+        out.note = "Race Control rejected the sign-up for " + seg + ".";
+        out.tone = "bad";
+      } else if (next.state === "approved") {
+        out.note = "Race Control approved " + seg + ": the sender switches once " + (current || "your current one") + " is off air.";
+        out.tone = "ok";
+      } else {
+        out.note = "Signed up for " + seg + ": waiting for Race Control.";
+        out.tone = "wait";
+      }
+    }
+    return out;
   }
 
   // The speed and temperature units the sender is set to, which win over this screen's last
@@ -1837,7 +1876,7 @@ DASHBOARD_HTML = r'''<!doctype html>
     return null;
   }
 
-  root.SenderPage = {bar: bar, eventBlock: eventBlock, heartbeat: heartbeat, units: units, scannable: scannable, switched: switched, switchDeadline: switchDeadline, qr: qr, retryDelay: retryDelay, UPLOAD_AMBER_S: UPLOAD_AMBER_S,
+  root.SenderPage = {bar: bar, eventBlock: eventBlock, signupBlock: signupBlock, heartbeat: heartbeat, units: units, scannable: scannable, switched: switched, switchDeadline: switchDeadline, qr: qr, retryDelay: retryDelay, UPLOAD_AMBER_S: UPLOAD_AMBER_S,
     UPLOAD_RED_S: UPLOAD_RED_S};
 })(window);
 </script>
@@ -2067,6 +2106,7 @@ DASHBOARD_HTML = r'''<!doctype html>
       }
       var ev = settings && settings.event;
       if (tab === "settings" && ev && !posting && (st.mode === "event") !== !!ev.joined) readSettings();
+      else if (tab === "settings" && settings && settings.signup && !posting) readSettings();
       else if (tab === "settings") drawSettings();
     }, function () {
       status = null;
@@ -2111,6 +2151,7 @@ DASHBOARD_HTML = r'''<!doctype html>
 
   // Settings
   var settings = null, runToken = null, posting = false, lanWanted = null, lanAsked = 0, remote = false;
+  var signingUp = false, signupRefused = false;   // a refused sign-up keeps its note until the next try
 
   function readSettings() {
     return timed("/settings").then(function (r) {
@@ -2210,6 +2251,25 @@ DASHBOARD_HTML = r'''<!doctype html>
       $("event-out").hidden = ev.joined;
       $("event-leave").hidden = !ev.joined;
       $("event-where").textContent = ev.text;
+    }
+    var su = P.signupBlock(local, settings && settings.signup);
+    $("signup-card").hidden = su.hidden;
+    if (!su.hidden) {
+      $("signup-where").textContent = su.text;
+      var pick = $("signup-pick"), keep = pick.value;
+      if (pick.getAttribute("data-options") !== JSON.stringify(su.options)) {
+        pick.textContent = "";
+        su.options.forEach(function (o) {
+          var opt = document.createElement("option");
+          opt.value = o;
+          opt.textContent = o;
+          pick.appendChild(opt);
+        });
+        pick.setAttribute("data-options", JSON.stringify(su.options));
+        if (su.options.indexOf(keep) >= 0) pick.value = keep;
+      }
+      $("signup-go").disabled = !su.options.length;
+      if (!signingUp && !(signupRefused && !su.note)) note("signup-note", su.note, su.tone);
     }
   }
 
@@ -2326,6 +2386,19 @@ DASHBOARD_HTML = r'''<!doctype html>
   });
   $("event-leave").addEventListener("click", function () {
     send({leave: true}, "event-note");
+  });
+  $("signup-go").addEventListener("click", function () {
+    var segment = $("signup-pick").value;
+    if (!segment) return;
+    signingUp = true;
+    signupRefused = false;
+    $("signup-go").disabled = true;
+    send({segment: segment}, "signup-note").then(function (ok) {
+      signingUp = false;
+      signupRefused = !ok;
+      $("signup-go").disabled = false;
+      drawSettings();
+    });
   });
   $("fwd-input").addEventListener("keydown", function (e) {
     if (e.key === "Enter") addTarget();
@@ -2661,6 +2734,17 @@ class Uploader:
         self.refused = False                     # the ingest's last answer refused the code (403 or 410)
         self._sending = False
 
+    @property
+    def code(self):
+        """The driver code this uploader sends with, None for a probe run."""
+        return self._auth.get("X-Driver-Code")
+
+    def use_code(self, code):
+        """Send with this code from the next post on: the same driver's registration for another segment."""
+        with self._lock:
+            self._auth = {"X-Driver-Code": code}
+            self.refused = False
+
     def put(self, packet):
         with self._lock:
             if len(self._queue) >= BACKLOG:
@@ -2759,9 +2843,11 @@ class Uploader:
 
     def _request(self, packets):
         stats = dict(self.stats, **self.extra_stats(), **self._latency_stats())
+        with self._lock:
+            auth = dict(self._auth)
         return urllib.request.Request(self.url, data=encode_batch(packets), method="POST", headers={
             "Content-Type": "application/octet-stream", "User-Agent": USER_AGENT,
-            "X-Sender-Stats": json.dumps(stats), **self._auth})
+            "X-Sender-Stats": json.dumps(stats), **auth})
 
     def _latency_stats(self):
         recent = sorted(list(self.latencies)[-LATENCY_WINDOW:])
@@ -2859,6 +2945,12 @@ def status_url(ingest_url):
     return urllib.parse.urlunsplit(parts._replace(path=parts.path[:-len("ingest")] + "status", query=""))
 
 
+def signup_url(ingest_url):
+    """The relay's sign-up route for another stint or segment next to a driver ingest URL."""
+    status = status_url(ingest_url)
+    return None if status is None else status[:-len("status")] + "reregister"
+
+
 def event_problem(url, code):
     """None for an ingest link and a driver code to join with, else what is wrong in one sentence."""
     try:
@@ -2924,6 +3016,13 @@ class RaceControlPoll:
         self._clock = clock
         self._lock = threading.Lock()
         self._state, self._entry, self._since = "unknown", "", clock()
+        self._segment, self._segments, self._on_air = None, [], None
+
+    def use_code(self, code):
+        """Ask about this code from now on: the same driver's registration for another segment."""
+        with self._lock:
+            self._code, self._state, self._since = code, "unknown", self._clock()
+            self._segment, self._on_air = None, None
 
     def record(self, status, body):
         """Take one answer: the HTTP status and the JSON body, or None without one."""
@@ -2938,9 +3037,22 @@ class RaceControlPoll:
                 self._state, self._since = state, self._clock()
             if entry is not None:
                 self._entry = entry
+            if status == 200 and isinstance(body, dict):
+                segment = body.get("segment")
+                self._segment = segment if isinstance(segment, str) else None
+                listed = body.get("segments")
+                self._segments = [x for x in listed if isinstance(x, str)][:64] if isinstance(listed, list) else []
+                self._on_air = body.get("on_air") if isinstance(body.get("on_air"), bool) else None
+
+    def signup_view(self):
+        """{segment, segments, on_air} of the registration this poll asks about."""
+        with self._lock:
+            return {"segment": self._segment, "segments": list(self._segments), "on_air": self._on_air}
 
     def poll_once(self):
-        req = urllib.request.Request(self.url, headers={"User-Agent": USER_AGENT, "X-Driver-Code": self._code})
+        with self._lock:
+            code = self._code
+        req = urllib.request.Request(self.url, headers={"User-Agent": USER_AGENT, "X-Driver-Code": code})
         try:
             with self._open(req, timeout=5) as resp:
                 body = json.loads(resp.read().decode("utf-8"))
@@ -3004,6 +3116,20 @@ class EventSwitch:
         """The joined event for the settings page: never the code."""
         with self._lock:
             return {"joined": self._stop is not None, "host": self._host, "ended": self._ended}
+
+    def current(self):
+        """(url, code, poll) of the joined event, None in practice."""
+        with self._lock:
+            if self._stop is None:
+                return None
+            return self._target.url, self._target.code, self.poll
+
+    def use_code(self, code):
+        """Send and ask Race Control with this code of the same event from now on."""
+        with self._lock:
+            if self._stop is not None:
+                self._target.use_code(code)
+                self.poll.use_code(code)
 
     def join(self, url, code):
         """Send to this event from now on, in place of practice or an event joined before."""
@@ -3077,6 +3203,87 @@ class EventSwitch:
                    "paste it in Settings to join again" % reason)
         if self.on_end is not None:
             self.on_end()
+
+
+class SignupError(Exception):
+    """The relay refused a sign-up for another segment; the message is the relay's own words."""
+
+
+def request_signup(url, code, segment, opener=None):
+    """Ask the relay to register this code's driver for `segment`: the new code, which waits
+    for Race Control. SignupError with the relay's reason when it refuses."""
+    open_ = opener or Connection()
+    req = urllib.request.Request(signup_url(url), data=json.dumps({"segment": segment}).encode(), method="POST",
+                                 headers={"Content-Type": "application/json", "User-Agent": USER_AGENT,
+                                          "X-Driver-Code": code})
+    try:
+        with open_(req, timeout=SETTINGS_TIMEOUT_S) as resp:
+            body = json.loads(resp.read(65536).decode("utf-8"))
+    except urllib.error.HTTPError as exc:
+        raise SignupError(_reason(exc)) from None
+    except (OSError, ValueError, http.client.HTTPException):
+        raise SignupError("the broadcast did not answer: try again") from None
+    new = body.get("code") if isinstance(body, dict) else None
+    if event_problem(url, new):
+        raise SignupError("the broadcast sent no valid code: try again")
+    return new
+
+
+class _NotSending:
+    """The uploader a sign-up's poll reads: a 403 for a code not yet in use means the relay dropped it."""
+    refused = True
+
+
+class SegmentSignup:
+    """One sign-up of the same driver for another stint or segment. It asks Race Control about
+    the new code and hands it to `swap` once Race Control approved it and `old_on_air` no longer
+    reads True, so the segment on air keeps its telemetry."""
+
+    WAITING = ("pending", "unknown")
+    APPROVED = ("approved", "receiving", "quiet")
+
+    def __init__(self, url, code, segment, swap, old_on_air, poll=None):
+        self.segment, self._code, self._swap, self._old_on_air = segment, code, swap, old_on_air
+        self._poll = poll or RaceControlPoll(status_url(url), code, _NotSending())
+        self._stop = threading.Event()
+        self._lock = threading.Lock()
+        self._state = "pending"
+
+    def start(self):
+        threading.Thread(target=self.run, name="segment-signup", daemon=True).start()
+
+    def cancel(self):
+        self._stop.set()
+
+    def run(self):
+        while not self._stop.is_set():
+            if self.step():
+                return
+            self._stop.wait(RC_POLL_S)
+
+    def step(self):
+        """One look at Race Control's answer; True once the sign-up is settled."""
+        self._poll.poll_once()
+        state = self._poll.view()["state"]
+        if state in self.WAITING:
+            return False
+        if state not in self.APPROVED:
+            with self._lock:
+                self._state = "rejected"
+            return True
+        with self._lock:
+            self._state = "approved"
+        if self._old_on_air() is True or self._stop.is_set():
+            return False
+        self._swap(self._code)
+        with self._lock:
+            self._state = "done"
+        return True
+
+    def view(self):
+        """{segment, state} while it waits or after Race Control refused it, None once switched."""
+        with self._lock:
+            return None if self._state == "done" else {"segment": self.segment, "state": self._state}
 
 
 class DashboardFeed:
@@ -3573,6 +3780,7 @@ class Dashboard:
         self._wanted = False                  # the network state last asked for
         self._closed = False
         self._event_touched = False           # the page joined or left an event in this run
+        self.signup = None                    # the sign-up for another stint or segment
         self._clock = clock
         self._started = clock()
 
@@ -3690,7 +3898,62 @@ class Dashboard:
             return {"speed_unit": self.settings["speed_unit"], "temp_unit": self.settings["temp_unit"],
                     "lan": self.settings["lan"],
                     "forward": list(self.settings["forward"]), "token": self.run_token,
-                    "event": self.up.event_view() if self._joins() else None}
+                    "event": self.up.event_view() if self._joins() else None,
+                    "signup": self._signup_view()}
+
+    def _event(self):
+        """(url, code, poll) of the event this run sends to with a driver code, else None."""
+        if isinstance(self.up, EventSwitch):
+            return self.up.current()
+        code = getattr(self.up, "code", None)
+        return (self.up.url, code, self.poll) if code and self.poll is not None else None
+
+    def _signup_view(self):
+        event = self._event()
+        if event is None:
+            return None
+        out = event[2].signup_view()
+        out.pop("on_air")
+        out["next"] = self.signup.view() if self.signup is not None else None
+        return out
+
+    def _swap_code(self, code):
+        """Send and ask with the new code of the same event; a joined event saves it for the next start."""
+        with self._lock:
+            event = self._event()
+            if event is None:
+                return
+            if isinstance(self.up, EventSwitch):
+                self.up.use_code(code)
+                saved = dict(self.saved.get("event") or {}, url=event[0], code=code, saved_at=time.time())
+                self._save({"event": saved})
+            else:
+                self.up.use_code(code)
+                self.poll.use_code(code)
+        _tell("Race Control approved your registration for the next segment: the sender now sends for it")
+
+    def _drop_signup(self):
+        if self.signup is not None:
+            self.signup.cancel()
+            self.signup = None
+
+    def sign_up(self, segment):
+        """Register this driver for `segment` with the current code: (status, answer)."""
+        event = self._event()
+        if event is None:
+            return 400, "join an event first: the sign-up needs the code of your current registration"
+        url, code, poll = event
+        try:
+            new = request_signup(url, code, segment)
+        except SignupError as exc:
+            return 400, str(exc)
+        signup = SegmentSignup(url, new, segment, self._swap_code, lambda: poll.signup_view()["on_air"])
+        with self._lock:
+            self._drop_signup()
+            self.signup = signup
+        signup.start()
+        _tell("Signed up for %s: waiting for Race Control" % segment)
+        return 200, self.settings_view()
 
     def _save(self, changes, drop=()):
         self.saved.update(changes)
@@ -3740,6 +4003,12 @@ class Dashboard:
                 return 400, str(exc), None
         if "leave" in doc and doc["leave"] is not True:
             return 400, "leave is true", None
+        if "segment" in doc:
+            segment = doc["segment"]
+            if not isinstance(segment, str) or not segment or len(segment) > 120 or len(doc) > 1:
+                return 400, "pick a stint or segment from the list", None
+            status, answer = self.sign_up(segment)
+            return status, answer, None
         prepared = None
         if "forward" in doc:
             forward = doc["forward"]
@@ -3774,6 +4043,8 @@ class Dashboard:
                 if key in doc:
                     self.settings[key] = changes[key] = doc[key]
             drop = ()
+            if join is not None or "leave" in doc:
+                self._drop_signup()
             if join is not None:
                 self.up.join(*join)
                 changes["event"] = {"url": join[0], "code": join[1], "saved_at": time.time()}
