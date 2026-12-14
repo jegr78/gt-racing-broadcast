@@ -797,7 +797,7 @@ def t_from_chapter_needs_a_record_dir():
     for argv, needle in ((["--scenario", "smoke", "--out", _tmp(), "--from-chapter", "2"], "--record DIR"),
                          (["--scenario", "smoke", "--out", _tmp(), "--to-chapter", "2"], "--record DIR"),
                          (["--scenario", "full", "--out", _tmp(), "--record", rec, "--to-chapter", "99"],
-                          "full has 15 chapters"),
+                          "full has 16 chapters"),
                          (["--scenario", "full", "--out", _tmp(), "--record", rec, "--from-chapter", "3",
                            "--to-chapter", "2"], "--to-chapter 2 ends before --from-chapter 3"),
                          (["--scenario", "full", "--out", _tmp(), "--from-chapter", "0"], "a chapter number from 1")):
