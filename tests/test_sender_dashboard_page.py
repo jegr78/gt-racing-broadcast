@@ -342,29 +342,30 @@ def t_the_signup_block_posts_the_segment_through_the_settings():
         "the block is drawn from the local settings answer only"
 
 
-def t_a_handover_from_the_invite_page_fills_the_join_and_never_joins_by_itself():
+def t_a_handed_command_fills_the_join_with_the_host_the_sender_reads_and_never_joins_by_itself():
     cmd = "python3 racecast-sender.py --url https://race.example.ts.net/console/drive/ingest --code D1:a.b"
     joined = {"joined": True, "host": "old.example.ts.net", "ended": None}
     free = {"joined": False, "host": None, "ended": None}
-    got = _run("[P.handoverCommand(%s), P.handoverCommand('#view'), P.handoverCommand('#join=%%E0%%A4%%A'), P.handoverCommand('#full#join=x'),"
-               " P.handoverAdvice(true, %s, %s), P.handoverAdvice(true, %s, %s), P.handoverAdvice(true, null, %s),"
-               " P.handoverAdvice(false, null, %s)]" % (
-                   json.dumps("#join=" + urllib.parse.quote(cmd, safe="")), json.dumps(free), json.dumps(cmd),
-                   json.dumps(joined), json.dumps(cmd), json.dumps(cmd), json.dumps(cmd)))
+    got = _run("[P.handoverCommand(%s), P.handoverCommand('#view'), P.handoverCommand('#join=%%E0%%A4%%A'),"
+               " P.handoverCommand('#full#join=x'), P.handoverAdvice(true, %s, 'race.example.ts.net'),"
+               " P.handoverAdvice(true, %s, 'race.example.ts.net'), P.handoverAdvice(false, null, null)]" % (
+                   json.dumps("#join=" + urllib.parse.quote(cmd, safe="")), json.dumps(free), json.dumps(joined)))
     if got is None:
         return
     assert got[0] == cmd and got[1] is None and got[2] is None, "only a readable #join= fragment hands over: %r" % got[:3]
     assert got[3] is None, "#join= counts only at the start of the fragment"
-    got = got[:3] + got[4:]
-    assert got[3] == {"fill": True, "text": "From the invite page: join the event at race.example.ts.net? "
-                                            "Check the command and press Join."}, got[3]
-    assert got[4]["fill"] and "instead of the one at old.example.ts.net" in got[4]["text"], got[4]
-    assert got[5]["fill"] is False and "runs with a command of its own" in got[5]["text"], got[5]
+    assert got[4] == {"fill": True, "text": "A link put a command for the event at race.example.ts.net here. "
+                                            "Press Join only if it comes from your invite page."}, got[4]
+    assert got[5]["fill"] and "instead of the one at old.example.ts.net" in got[5]["text"], got[5]
     assert got[6]["fill"] is False and "device that runs the sender" in got[6]["text"], got[6]
     src = _text(PAGE)
+    assert "invite page:" not in src.lower(), "any web page can set the link, so the page never claims it came from the invite page"
+    assert "send({check: " in src and "settings.check.host" in src, \
+        "the host shown is the one the sender's own join parser reads, not one the page guesses"
     assert "history.replaceState" in src, "the fragment leaves the address bar, so a reload does not hand over again"
     assert 'send({join: ' in src and "handover" in src[src.index('$("event-join").addEventListener'):][:600], \
         "the handed command joins only through the Join button"
+
 
 if __name__ == "__main__":
     for name, fn in sorted(globals().items()):

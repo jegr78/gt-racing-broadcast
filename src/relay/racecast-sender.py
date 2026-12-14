@@ -1610,18 +1610,13 @@ DASHBOARD_HTML = r'''<!doctype html>
     }
   }
 
-  // What the settings do with a handed-over command: fill the Join box, never join by themselves.
-  function handoverAdvice(local, ev, command) {
+  // What the settings say about a handed-over command. Any web page can set the link, so the host is
+  // the one the sender's own join parser read, and the driver decides by pressing Join.
+  function handoverAdvice(local, ev, host) {
     if (!local) return {fill: false, text: "Open the invite page's link on the device that runs the sender."};
-    if (!ev || typeof ev !== "object") {
-      return {fill: false, text: "This sender runs with a command of its own and takes no other here. Stop it and start it without --url and --code to join from the invite page."};
-    }
-    var host = "";
-    var m = /--url[ =]["']?(https?:\/\/[^\/\s"']+)/.exec(command);
-    if (m) host = m[1].replace(/^https?:\/\//, "");
-    var where = host ? "the event at " + host : "this event";
-    if (ev.joined) return {fill: true, text: "From the invite page: join " + where + " instead of the one at " + String(ev.host) + "? Check the command and press Join."};
-    return {fill: true, text: "From the invite page: join " + where + "? Check the command and press Join."};
+    var text = "A link put a command for the event at " + host + " here";
+    if (ev && ev.joined) text += ", instead of the one at " + String(ev.host);
+    return {fill: true, text: text + ". Press Join only if it comes from your invite page."};
   }
 
   // The settings' sign-up for another stint or segment: on this device, for a run that sends with a code.
@@ -2286,10 +2281,21 @@ DASHBOARD_HTML = r'''<!doctype html>
       $("event-leave").hidden = !ev.joined;
       $("event-where").textContent = ev.text;
     }
-    if (handover !== null && (settings || remote)) {
-      handoverShown = P.handoverAdvice(local, settings && settings.event, handover);
-      if (handoverShown.fill) $("event-input").value = handover;
+    if (handover !== null && remote) {
+      handoverShown = P.handoverAdvice(false, null, null);
       handover = null;
+    } else if (handover !== null && runToken && !posting) {
+      var handed = handover;
+      handover = null;
+      send({check: handed}, "event-note").then(function (ok) {
+        if (ok && settings && settings.check) {
+          handoverShown = P.handoverAdvice(true, settings.event, settings.check.host);
+          $("event-input").value = handed;
+        } else {
+          handoverShown = {fill: false, text: $("event-note").textContent, tone: "bad"};
+        }
+        drawSettings();
+      });
     }
     if (handoverShown) {
       $("event-card").hidden = false;
@@ -2298,7 +2304,7 @@ DASHBOARD_HTML = r'''<!doctype html>
         $("event-leave").hidden = true;
         $("event-where").textContent = "";
       }
-      note("event-note", handoverShown.text, "wait");
+      note("event-note", handoverShown.text, handoverShown.tone || "wait");
     }
     var su = P.signupBlock(local, settings && settings.signup);
     $("signup-card").hidden = su.hidden;
@@ -4068,6 +4074,18 @@ class Dashboard:
                 return 400, str(exc), None
         if "leave" in doc and doc["leave"] is not True:
             return 400, "leave is true", None
+        if "check" in doc:
+            # The page asks which event a command joins, read as a join reads it, before the driver presses Join.
+            if not isinstance(doc["check"], str) or len(doc) > 1:
+                return 400, "Paste the command from the invite page", None
+            if not self._joins():
+                return 400, ("this sender runs with --url and --code or with --tui: stop it and start it "
+                             "without them to join an event here"), None
+            try:
+                url, _code = parse_join(doc["check"])
+            except ValueError as exc:
+                return 400, str(exc), None
+            return 200, dict(self.settings_view(), check={"host": urllib.parse.urlsplit(url).netloc}), None
         if "switch" in doc:
             if doc["switch"] is not True or len(doc) > 1:
                 return 400, "switch is true", None
