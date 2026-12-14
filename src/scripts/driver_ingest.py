@@ -108,11 +108,16 @@ class Hub:
                     if conn not in self._conns and len(self._conns) >= self._max:
                         raise IngestError("too many senders for this event", 429)
                     allowed = 2 if self._multi_lobby() else 1
-                    peers = [m for c, m in live.items() if m["entry"] == entry and c != conn]
+                    peers = [m for c, m in live.items()
+                             if m["entry"] == entry and c not in (conn, reg.get("follows"))]
                     if len(peers) >= allowed:
                         raise IngestError(
                             "this team already has two senders" if allowed == 2
                             else "this entry already has a sender", 409)
+                    if reg.get("follows") in self._conns:
+                        # The sender switched codes: its old one gives up the slot it held.
+                        del self._conns[reg["follows"]]
+                        self._seen.pop(reg["follows"], None)
                 # Hold the slot now; decryption runs outside the lock (see Probe.ingest).
                 held = self._conns.get(conn)
                 self._conns[conn] = {"entry": entry, "segment": reg.get("segment"),
@@ -162,13 +167,15 @@ class Hub:
         with self._lock:
             return self._reassigned.get(conn, entry)
 
-    def entry_full(self, entry):
-        """True while `entry` already has as many live senders as the race allows."""
+    def entry_full(self, entry, besides=None):
+        """True while `entry` already has as many live senders as the race allows, not
+        counting the sender `besides`."""
         self._follow_invite()
         now = self._clock()
         allowed = 2 if self._multi_lobby() else 1
         with self._lock:
-            return sum(1 for m in self._live(now).values() if m["entry"] == entry) >= allowed
+            return sum(1 for c, m in self._live(now).items()
+                       if m["entry"] == entry and c != besides) >= allowed
 
     def reassign(self, conn, entry):
         """Count a known sender for `entry` from now on (a producer's correction of a

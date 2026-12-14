@@ -178,6 +178,7 @@
   .note:empty{display:none}
   .note[data-tone="bad"]{color:var(--red)}
   .note[data-tone="wait"]{color:var(--amber)}
+  .note[data-tone="ok"]{color:var(--green)}
   #fwd-list{display:grid;gap:6px;margin:8px 0;padding:0;list-style:none}
   #fwd-list li{display:flex;align-items:center;gap:10px;padding:6px 6px 6px 12px;background:#1b1f26;border:1px solid var(--edge);border-radius:8px}
   #fwd-list .fwd-target{flex:1;min-width:0}
@@ -189,7 +190,10 @@
   #event-input{display:block;width:100%;min-height:88px;padding:10px 12px;margin:8px 0;resize:vertical;box-sizing:border-box;
     font:14px/1.4 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;color:var(--ink);background:#1b1f26;
     border:1px solid var(--edge);border-radius:8px;-webkit-user-select:text;user-select:text;word-break:break-all}
-  #event-where{color:var(--ink)}
+  #event-where,#signup-where{color:var(--ink)}
+  .signup-add{display:flex;gap:8px}
+  #signup-pick{flex:1;min-width:0;min-height:44px;padding:0 12px;font:inherit;color:var(--ink);background:#1b1f26;
+    border:1px solid var(--edge);border-radius:8px}
   .btn{min-height:44px;padding:0 18px;border-radius:8px;background:#2b323d;font-weight:700}
   .btn.small{min-height:36px;padding:0 12px;font-weight:600;color:var(--dim)}
   button:disabled,input:disabled{opacity:.45;cursor:default}
@@ -368,6 +372,17 @@
         <button type="button" class="btn" id="event-leave" hidden>Leave event</button>
         <p class="note" id="event-note"></p>
       </div>
+      <div class="card" id="signup-card" hidden>
+        <h3>Next stint or segment</h3>
+        <p id="signup-where"></p>
+        <p>Driving the next one too, for example the Super Pole after Q1? Pick it and sign up: Race Control approves it like a registration on the invite page. Once approved, press Switch now when your current one is over.</p>
+        <div class="signup-add">
+          <select id="signup-pick" aria-label="Stint or segment"></select>
+          <button type="button" class="btn" id="signup-go">Sign up</button>
+        </div>
+        <p class="note" id="signup-note"></p>
+        <button type="button" class="btn" id="signup-switch" hidden>Switch now</button>
+      </div>
       <div class="card">
         <h3>Send to another app</h3>
         <p>For SimHub, GT Race Engineer or a similar app: the sender passes every packet on to the address that app receives on. Enter the same port in that app.</p>
@@ -509,6 +524,35 @@
     }
     return {hidden: false, joined: false, text: ev.ended
       ? "The broadcast ended your code: " + String(ev.ended) + ". Get a new command on the invite page and paste it here." : ""};
+  }
+
+  // The settings' sign-up for another stint or segment: on this device, for a run that sends with a code.
+  function signupBlock(local, su) {
+    if (!local || !su || typeof su !== "object") return {hidden: true};
+    var segments = Array.isArray(su.segments) ? su.segments.map(String) : [];
+    if (!segments.length) return {hidden: true};
+    var current = su.segment ? String(su.segment) : "";
+    var out = {hidden: false, text: current ? "Registered for " + current + "." : "Registered without a stint or segment.",
+      options: segments.filter(function (s) { return s !== current; }), note: "", tone: "", canSwitch: false};
+    var next = su.next;
+    if (next && typeof next === "object") {
+      var seg = String(next.segment);
+      if (next.state === "rejected") {
+        out.note = "Race Control rejected the sign-up for " + seg + ".";
+        out.tone = "bad";
+      } else if (next.state === "ended") {
+        out.note = "The sign-up for " + seg + " no longer counts: sign up again.";
+        out.tone = "bad";
+      } else if (next.state === "approved") {
+        out.note = "Race Control approved " + seg + ". Press Switch now once " + (current || "your current one") + " is over.";
+        out.tone = "ok";
+        out.canSwitch = true;
+      } else {
+        out.note = "Signed up for " + seg + ": waiting for Race Control.";
+        out.tone = "wait";
+      }
+    }
+    return out;
   }
 
   // The speed and temperature units the sender is set to, which win over this screen's last
@@ -765,7 +809,7 @@
     return null;
   }
 
-  root.SenderPage = {bar: bar, eventBlock: eventBlock, heartbeat: heartbeat, units: units, scannable: scannable, switched: switched, switchDeadline: switchDeadline, qr: qr, retryDelay: retryDelay, UPLOAD_AMBER_S: UPLOAD_AMBER_S,
+  root.SenderPage = {bar: bar, eventBlock: eventBlock, signupBlock: signupBlock, heartbeat: heartbeat, units: units, scannable: scannable, switched: switched, switchDeadline: switchDeadline, qr: qr, retryDelay: retryDelay, UPLOAD_AMBER_S: UPLOAD_AMBER_S,
     UPLOAD_RED_S: UPLOAD_RED_S};
 })(window);
 </script>
@@ -995,6 +1039,7 @@
       }
       var ev = settings && settings.event;
       if (tab === "settings" && ev && !posting && (st.mode === "event") !== !!ev.joined) readSettings();
+      else if (tab === "settings" && settings && settings.signup && !posting) readSettings();
       else if (tab === "settings") drawSettings();
     }, function () {
       status = null;
@@ -1039,6 +1084,7 @@
 
   // Settings
   var settings = null, runToken = null, posting = false, lanWanted = null, lanAsked = 0, remote = false;
+  var signingUp = false, signupRefused = false;   // a refused sign-up keeps its note until the next try
 
   function readSettings() {
     return timed("/settings").then(function (r) {
@@ -1138,6 +1184,26 @@
       $("event-out").hidden = ev.joined;
       $("event-leave").hidden = !ev.joined;
       $("event-where").textContent = ev.text;
+    }
+    var su = P.signupBlock(local, settings && settings.signup);
+    $("signup-card").hidden = su.hidden;
+    if (!su.hidden) {
+      $("signup-where").textContent = su.text;
+      var pick = $("signup-pick"), keep = pick.value;
+      if (pick.getAttribute("data-options") !== JSON.stringify(su.options)) {
+        pick.textContent = "";
+        su.options.forEach(function (o) {
+          var opt = document.createElement("option");
+          opt.value = o;
+          opt.textContent = o;
+          pick.appendChild(opt);
+        });
+        pick.setAttribute("data-options", JSON.stringify(su.options));
+        if (su.options.indexOf(keep) >= 0) pick.value = keep;
+      }
+      $("signup-go").disabled = !su.options.length;
+      $("signup-switch").hidden = !su.canSwitch;
+      if (!signingUp && !(signupRefused && !su.note)) note("signup-note", su.note, su.tone);
     }
   }
 
@@ -1254,6 +1320,30 @@
   });
   $("event-leave").addEventListener("click", function () {
     send({leave: true}, "event-note");
+  });
+  $("signup-go").addEventListener("click", function () {
+    var segment = $("signup-pick").value;
+    if (!segment) return;
+    signingUp = true;
+    signupRefused = false;
+    $("signup-go").disabled = true;
+    send({segment: segment}, "signup-note").then(function (ok) {
+      signingUp = false;
+      signupRefused = !ok;
+      $("signup-go").disabled = false;
+      drawSettings();
+    });
+  });
+  $("signup-switch").addEventListener("click", function () {
+    signingUp = true;
+    signupRefused = false;
+    $("signup-switch").disabled = true;
+    send({switch: true}, "signup-note").then(function (ok) {
+      signingUp = false;
+      signupRefused = !ok;
+      $("signup-switch").disabled = false;
+      drawSettings();
+    });
   });
   $("fwd-input").addEventListener("keydown", function (e) {
     if (e.key === "Enter") addTarget();

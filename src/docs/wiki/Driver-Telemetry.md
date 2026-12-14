@@ -48,6 +48,10 @@ The code works for the whole event once approved, also after a relay restart. Wh
 producer renews the invite link, open the new link and register again. Every approval
 starts over.
 
+Driving the next stint or segment too, like the Super Pole after Q1? The running sender
+signs you up for it without the invite page: see
+**Next stint or segment** in its [Settings](#settings). Every segment needs its own approval.
+
 
 ## Qualifying segments
 
@@ -298,6 +302,20 @@ settings but cannot change them.
   used by the running sender, and Settings says so. Starting the sender with the invite
   page's command works as before. Such a run offers no Event box and leaves the joined
   event saved for the next practice start.
+- **Next stint or segment.** While the sender sends to
+  an event with your code, from a pasted command or one started from the invite page,
+  this box names the stint or segment you are registered for and offers the event's
+  others for your entry, like the Super Pole once Race Control confirmed your team
+  advances. Pick one and press **Sign up**. Your entry and name stay the same; to change
+  them, register again on the invite page. Race Control approves the sign-up like a
+  registration on the invite page. The box says `Signed up for SP: waiting for Race
+  Control`, then `Race Control approved SP. Press Switch now once Q1 A is over.` The
+  sender keeps sending for the current one until you press **Switch now**, so nothing of
+  it is lost; switch before your next session starts. A rejected sign-up says so and the
+  current registration goes on. Signing up again drops the earlier sign-up that still
+  waits, and so does leaving or joining another event. A joined event saves the new
+  code, so the next start uses it. The box shows only in the browser on the device that runs the
+  sender, and only for an event with stints or segments.
 - **Send to another app.** For SimHub, GT Race Engineer or a similar app: type the
   address that app receives on, like `127.0.0.1:20777`, press **Add** and enter the same
   port in that app. **Remove** stops one. See [Which setup](#which-setup) for each app.
@@ -309,6 +327,8 @@ settings but cannot change them.
 ![Settings: Send to another app with one app address](images/sender-settings-forward.png)
 
 ![Settings: Event in practice mode, with a pasted command before Join](images/sender-settings-event.png)
+
+![Settings: Next stint or segment, the Super Pole approved with Switch now](images/sender-settings-signup.png)
 
 ### Log
 

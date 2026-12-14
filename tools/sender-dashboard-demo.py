@@ -116,6 +116,7 @@ class Demo:
                      "lan": args.lan, "remote": args.remote, "lanfail": False}
         self.settings = {"speed_unit": "kmh", "temp_unit": "c", "lan": args.lan, "forward": []}
         self.joined = False       # a practice start joined an event from Settings
+        self.next = None          # a sign-up for another segment: {segment, state}
         self.log = [{"t": self.started - 60 + i * 5, "text": text} for i, text in enumerate(DEMO_LOG)]
 
     def drive(self):
@@ -152,8 +153,14 @@ class Demo:
             return None
         return {"joined": self.joined, "host": DEMO_EVENT_HOST, "ended": None}
 
+    def signup(self):
+        """The sign-up box of a run that sends with a code: registered for Q1 A, the Super Pole on offer."""
+        if self.conf["state"] == "practice":
+            return None
+        return {"segment": "Q1 A", "segments": ["Q1 A", "SP"], "next": self.next}
+
     def view(self):
-        return dict(self.settings, token=DEMO_RUN_TOKEN, event=self.event())
+        return dict(self.settings, token=DEMO_RUN_TOKEN, event=self.event(), signup=self.signup())
 
     def apply(self, doc):
         if not isinstance(doc, dict):
@@ -164,8 +171,14 @@ class Demo:
             self.joined, self.conf["state"] = True, "pending"
             self.say("joined the event at " + DEMO_EVENT_HOST)
             return 200, self.view()
+        if "segment" in doc:
+            if self.signup() is None or doc["segment"] not in ("SP",):
+                return 400, "pick a stint or segment from the list"
+            self.next = {"segment": doc["segment"], "state": "pending"}
+            self.say("Signed up for %s: waiting for Race Control" % doc["segment"])
+            return 200, self.view()
         if doc.get("leave"):
-            self.joined, self.conf["state"] = False, "practice"
+            self.joined, self.conf["state"], self.next = False, "practice", None
             self.say("left the event: practice")
             return 200, self.view()
         speed = doc.get("speed_unit", self.settings["speed_unit"])
@@ -259,6 +272,8 @@ def _handler(demo):
                         demo.say(value)
                     elif key in ("state", "ps"):
                         demo.conf[key] = value
+                    elif key == "signup":
+                        demo.next = {"segment": "SP", "state": value} if value else None
                     elif key in ("last_ok", "failing"):
                         demo.conf[key] = float(value) if value else None
                     elif key in ("lan", "remote", "lanfail"):
