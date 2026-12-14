@@ -546,6 +546,32 @@ def t_a_closed_page_leaves_the_stage_until_it_opens_again():
     assert not _present(_at(missing, 360.0), "producer"), "a reopened page without its transcode takes no place"
 
 
+def _blank_views(p):
+    """[(source time, view)] of every frame where a view on the stage has no picture."""
+    out = []
+    for i in range(p.frames):
+        f = p.frame(i)
+        out += [(f["t"], v) for v, r in f["rects"].items() if r[4] > 0 and f["sources"][v] is None]
+    return out
+
+
+def t_a_view_on_the_stage_always_shows_a_picture():
+    first = timeline()
+    first["recordings"] = [r for r in first["recordings"] if r["view"] != "driver"] + [_rec("driver", 60.0, {"width": 390, "height": 844})]
+    first["navigations"] = [{"view": "driver", "start": 60.0, "end": 61.5}]
+    first["steps"][3]["focus"] = ["driver", "director"]
+    closing = swaps_timeline()
+    for r in closing["recordings"]:
+        if r["view"] == "producer":
+            r["end"] = 50.0
+    for name, tl in (("a page that loads for the first time", first), ("a page that closes", closing)):
+        blank = _blank_views(fp.Plan(tl))
+        assert not blank, f"{name}: a view on the stage shows black at {blank[:3]} ({len(blank)} frames)"
+    p = fp.Plan(first)
+    rec, t = _at(p, 60.5)["sources"]["driver"]
+    assert t >= 61.5 + fp.NAV_SETTLE_S - 60.0, f"a first load shows the page once it painted, not its blank start: {t}"
+
+
 def t_a_screenshot_s_window_shows_the_frame_before_it():
     tl = timeline()
     tl["shots"] = [{"view": "race_control", "start": 70.0, "end": 70.5}]

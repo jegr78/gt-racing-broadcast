@@ -804,13 +804,30 @@ class Plan:
             if t is None or t >= self._held.get(n, -1):
                 return None
             s = max(start, end - 1.0 / self.fps)
-        t = s - start
+        return self._at_rec(n, s - start)
+
+    def _at_rec(self, n, t):
         if self.recordings[n].get("kind") == "page":
             t = max(t, PAGE_PAINT_S)
         dur = self.durations.get(self.recordings[n]["file"])
         if dur is not None:
             t = min(t, max(0.0, dur - 1.0 / self.fps))
         return [n, round(t, 4)]
+
+    def _stand_in(self, view, s):
+        """A picture for `view` on the stage at source time s when it has none of its own:
+        the last frame of its page that closed before, or else its page as it first painted."""
+        recs = self._by_view.get(view) or []
+        for start, n in reversed(recs):
+            end = self.recordings[n].get("end")
+            if start <= s and end is not None and end <= s:
+                return self._at_rec(n, end - start - 1.0 / self.fps)
+        for start, n in recs:
+            end = self.recordings[n].get("end")
+            if end is None or s < end:
+                painted = max([start, s] + [b for a, b in self._navs.get(view, ()) if a <= max(s, start) < b])
+                return self._at_rec(n, painted - start)
+        return None
 
     def frame(self, i):
         """The stage state of output frame i."""
@@ -829,7 +846,8 @@ class Plan:
             "i": i, "t": s, "speed": speed, "ff": f"{speed:g}x" if speed > 1 else "",
             "large": list(layout.large), "quarters": layout.quarters, "moving": moving, "front": front,
             "rects": {v: [round(x, 2) for x in r] for v, r in rects.items()},
-            "rings": rings, "sources": {v: self._source(v, s, t) for v in self.views},
+            "rings": rings, "sources": {v: self._source(v, s, t) or (self._stand_in(v, s) if rects[v][4] > 0 else None)
+                                         for v in self.views},
             "caption": cue[3] if cue else None, "who": cue[2] if cue else None,
             "chapter": chapter[2] if chapter else None,
             "chapter_no": chapter[0] + 1 if chapter else 0,
