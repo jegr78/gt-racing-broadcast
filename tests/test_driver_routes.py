@@ -4017,12 +4017,12 @@ def t_red_flag_shows_the_red_flag_and_restart_released_the_green_one():
         st, text, _h = _post(port, f"/console/race-control/red-flag?t={rc}", {"on": False})
         assert st == 200 and (gfx.active, hud.flag) == ("green", "Green Flag"), (st, text, gfx.active, hud.flag)
         gfx.active, hud.flag = "checkered", "Chequered Flag"
-        d = json.loads(_post(port, f"/console/race-control/red-flag?t={rc}", {"on": False})[1])
+        _post(port, f"/console/race-control/red-flag?t={rc}", {"on": False})
         assert (gfx.active, hud.flag) == ("checkered", "Chequered Flag"), \
             "a release leaves a flag that is not the red one, the director's for example"
         _post(port, f"/console/race-control/red-flag?t={rc}", {})
         srv.race_svc.safety_car("race_control:dave", True, (), kind="sc")
-        d = json.loads(_post(port, f"/console/race-control/drivers/race/safety-car?t={rc}", {"on": False})[1])
+        _post(port, f"/console/race-control/drivers/race/safety-car?t={rc}", {"on": False})
         assert (gfx.active, hud.flag) == ("red", "Red Flag") and srv.race_svc.safety_car_state() is None, \
             "the Safety Car in under a red flag keeps the red flag up"
         srv.race_svc.safety_car("race_control:dave", True, (), kind="vsc")
