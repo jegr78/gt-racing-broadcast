@@ -41,6 +41,9 @@ def t_with_the_switch_off_the_driver_and_timing_links_reach_nothing():
             assert st == 410 and OFF in text, f"{path} stops the sender and the page: {st} {text[:120]}"
         st, text, _h = dr._req(port, "/console/drive/ingest", b"x", {"X-Driver-Code": "c"}, "POST")
         assert st == 410 and OFF in text, (st, text[:120])
+        st, text, _h = dr._req(port, "/console/drive/reregister", b'{"segment": "SP"}',
+                               {"X-Driver-Code": "c", "Content-Type": "application/json"}, "POST")
+        assert st == 410 and OFF in text, f"the sign-up for the next segment stops like the rest: {st} {text[:120]}"
         for path in (f"/console/timing?l={link}", f"/console/timing/data?l={link}"):
             st, text, _h = dr._req(port, path)
             assert st == 404 and OFF in text, f"{path}: no public timing: {st} {text[:120]}"
