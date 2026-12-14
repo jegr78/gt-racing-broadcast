@@ -133,6 +133,7 @@ import event_documents  # noqa: E402  (public document link parser)
 import resources  # noqa: E402, F401 - machine resource sampler (health history)
 import cue_admin   # director text-cue channel (#243)
 import flag_graphic   # flag-status graphics: value->source + persisted store (#flag-graphic)
+import safety_car   # what Race Control's Safety Car shows on air (#1579)
 import asset_metadata
 import graphic_takes   # crew graphic takes: allowlist + take rules (#744)
 import pending_saves   # pending Director Panel sheet saves (src/scripts on sys.path)
@@ -751,8 +752,9 @@ CHEQUERED_MESSAGE = "Chequered Flag"
 HUD_MESSAGE_MIN_S = 1.0                         # one HUD message change per person
 DRIVER_TELEMETRY_OFF = "driver telemetry is off for this event"
 # The race routes a broadcast without driver telemetry still uses (#1572): the HUD's Race
-# Control message and its shortcuts, the red flag, and the CLI's event reset.
-RACE_ACTIONS_WITHOUT_TELEMETRY = ("hud-message", "formation-lap", "final-lap", "red-flag", "new-event", "reset")
+# Control message and its shortcuts, the red flag, the Safety Car, and the CLI's event reset.
+RACE_ACTIONS_WITHOUT_TELEMETRY = ("hud-message", "formation-lap", "final-lap", "red-flag", "safety-car", "new-event",
+                                  "reset")
 RED_FLAG_MIN_S = 2.0                            # one Race Control red flag change per person
 
 
@@ -13736,6 +13738,38 @@ def make_handler(relay, panel_path=None, hud_source=None, hud_path=None, assets_
     _drive_register_rl = console_auth.RateLimiter(limit=DRIVE_REGISTER_PER_MIN, window_s=60)
     _red_flag_lock, _red_flag_last = _RACECONTROL_LOCK, {}   # Race Control's RED FLAG (#1114)
     _hud_msg_last = {}                                      # the desks' HUD message (#1384)
+    _sc_last = {}                                           # the desks' Safety Car (#1579)
+
+    def safety_car_on_air(on, state):
+        """Put the Safety Car on air as the league chose, or take back what `state` showed:
+        (shown, problems). Off leaves a flag the director set meanwhile alone."""
+        shown, problems = [], []
+        if on:
+            for part in safety_car.parts(safety_car.on_air(os.environ.get("RACECAST_PROFILE_ENV_FILE", ""))):
+                if part == "graphic":
+                    res = flag_graphic_store.set(safety_car.GRAPHIC) if flag_graphic_store else \
+                        {"error": "no flag graphics on this relay"}
+                else:
+                    word = safety_car.chip_value(hud_source.vocab().get("flag")) if hud_source is not None else None
+                    res = ({"error": "no Safety Car in the Sheet's Configuration Flag column"} if word is None
+                           else {"error": "no Sheet webhook for the HUD flag"} if not setup_ctl
+                           else setup_ctl.set_field("flag", word))
+                if res.get("error"):
+                    problems.append(res["error"])
+                else:
+                    shown.append(part)
+            return shown, problems
+        parts = (state or {}).get("shown") or ()
+        if "graphic" in parts and flag_graphic_store and flag_graphic_store.get() == safety_car.GRAPHIC:
+            res = flag_graphic_store.clear()
+            if res.get("error"):
+                problems.append(res["error"])
+        if "chip" in parts and setup_ctl and hud_source is not None and \
+                flag_graphic.normalize_flag_value(hud_source.data().get("flag")) == safety_car.GRAPHIC:
+            res = setup_ctl.set_field("flag", "")
+            if res.get("error"):
+                problems.append(res["error"])
+        return shown, problems
 
     def hud_message_error(text):
         """(error, status) when the HUD message cannot change to `text`, else (None, None)."""
@@ -17020,6 +17054,20 @@ def make_handler(relay, panel_path=None, hud_source=None, hud_path=None, assets_
                         if res.get("error"):
                             return self._send({"ok": False, "error": res["error"]}, 400)
                         return self._send({"ok": True, "race": driver_race_svc.standings()})
+                    if action == "safety-car":
+                        on = body.get("on")
+                        if not isinstance(on, bool):
+                            return self._send({"ok": False, "error": "on is true or false"}, 400)
+                        with _red_flag_lock:
+                            now = time.monotonic()
+                            if now - _sc_last.get(who, -HUD_MESSAGE_MIN_S) < HUD_MESSAGE_MIN_S:
+                                return self._send({"ok": False, "error": "one Safety Car change per second"}, 429)
+                            _sc_last[who] = now
+                            state, problems = driver_race_svc.safety_car_state(), []
+                            if (state is not None) != on:
+                                shown, problems = safety_car_on_air(on, state)
+                                driver_race_svc.safety_car(who, on, shown)
+                        return self._send({"ok": True, "race": driver_race_svc.standings(), "problems": problems})
                     def _new_race_event(w):
                         if getattr(relay, "tower_sync", None) is not None:
                             relay.tower_sync.clear_all()

@@ -3868,6 +3868,109 @@ def t_race_control_sets_the_hud_message_with_shortcuts_and_from_the_vocabulary()
         g.m.HUD_MESSAGE_MIN_S = limit
         srv.shutdown()
 
+class _FlagHud(_Hud):
+    """The HUD's flag chip and its Configuration vocabulary."""
+    def __init__(self, words=("Green Flag", "Safety Car", "Red Flag")):
+        self.flag, self.words = "", list(words)
+
+    def data(self):
+        return {"raceControl": "", "flag": self.flag}
+
+    def vocab(self):
+        return {"flag": self.words, "racecontrol": []}
+
+
+class _FlagCtl:
+    push_url = "http://push"
+
+    def __init__(self, hud):
+        self.hud = hud
+
+    def set_field(self, key, value, now=None):
+        assert key == "flag", key
+        if value and value not in self.hud.words:
+            return {"error": f"not in the Configuration vocabulary: {value!r}"}
+        self.hud.flag = value
+        return {"ok": True}
+
+
+class _FlagGfx:
+    def __init__(self, available=True):
+        self.active, self.ok = "", available
+
+    def get(self):
+        return self.active
+
+    def set(self, key):
+        if key and not self.ok:
+            return {"error": "flag graphic not in the Sheet Assets: 'Flag Safety Car'"}
+        self.active = key
+        return {"ok": True, "active": key}
+
+    def clear(self):
+        return self.set("")
+
+
+def _sc_env(value):
+    path = os.path.join(tempfile.mkdtemp(), "profile.env")
+    with open(path, "w", encoding="utf-8") as fh:
+        fh.write("SAFETY_CAR_ON_AIR=%s\n" % value)
+    return path
+
+
+def t_race_control_sends_out_the_safety_car_with_what_the_league_shows_on_air():
+    hud = _FlagHud()
+    gfx = _FlagGfx()
+    srv, port, _path, _hub = _serve(solo=False, hud_source=hud, setup_ctl=_FlagCtl(hud), flag_graphic_store=gfx)
+    rc, director, alice = g._tok("dave"), g._tok("bob"), g._tok("alice")
+    sc_url = f"/console/race-control/drivers/race/safety-car?t={rc}"
+    old_env, limit = os.environ.get("RACECAST_PROFILE_ENV_FILE"), g.m.HUD_MESSAGE_MIN_S
+    g.m.HUD_MESSAGE_MIN_S = 0.0
+    try:
+        os.environ["RACECAST_PROFILE_ENV_FILE"] = _sc_env("chip")
+        st, text, _h = _post(port, sc_url, {"on": True})
+        d = json.loads(text)
+        assert st == 200 and hud.flag == "Safety Car" and gfx.active == "", (st, text, hud.flag, gfx.active)
+        assert d["race"]["safety_car"]["by"] == "race_control:dave" and d["race"]["safety_car"]["shown"] == ["chip"], d
+        assert d["problems"] == [], d
+        hud.flag = "Green Flag"
+        assert _post(port, sc_url, {"on": False})[0] == 200
+        assert hud.flag == "Green Flag", "a flag the director set meanwhile stays on air"
+        assert srv.race_svc.safety_car_state() is None
+
+        os.environ["RACECAST_PROFILE_ENV_FILE"] = _sc_env("both")
+        hud.flag = ""
+        assert _post(port, f"/console/drivers/race/safety-car?t={director}", {"on": True})[0] == 200, "the director too"
+        assert (hud.flag, gfx.active) == ("Safety Car", "safety-car"), (hud.flag, gfx.active)
+        os.environ["RACECAST_PROFILE_ENV_FILE"] = _sc_env("off")
+        assert _post(port, sc_url, {"on": False})[0] == 200
+        assert (hud.flag, gfx.active) == ("", ""), "off takes back what on showed, whatever the setting says now"
+
+        assert _post(port, sc_url, {"on": True})[0] == 200 and (hud.flag, gfx.active) == ("", ""), \
+            "off in the league: only the record"
+        assert srv.race_svc.safety_car_state()["shown"] == []
+        _post(port, sc_url, {"on": False})
+
+        os.environ["RACECAST_PROFILE_ENV_FILE"] = _sc_env("both")
+        hud.words, gfx.ok = ["Green Flag"], False
+        st, text, _h = _post(port, sc_url, {"on": True})
+        d = json.loads(text)
+        assert st == 200 and d["race"]["safety_car"]["shown"] == [], d
+        assert any("Sheet Assets" in p for p in d["problems"]) and any("Flag column" in p for p in d["problems"]), \
+            f"the desk learns what did not go on air: {d['problems']}"
+
+        for bad in ({}, {"on": "yes"}):
+            assert _post(port, sc_url, bad)[0] == 400, bad
+        assert _post(port, f"/console/drivers/race/safety-car?t={alice}", {"on": False})[0] == 403, \
+            "a commentator never sets the Safety Car"
+    finally:
+        g.m.HUD_MESSAGE_MIN_S = limit
+        if old_env is None:
+            os.environ.pop("RACECAST_PROFILE_ENV_FILE", None)
+        else:
+            os.environ["RACECAST_PROFILE_ENV_FILE"] = old_env
+        srv.shutdown()
+
 
 class _States:
     def __init__(self):

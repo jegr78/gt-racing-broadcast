@@ -5376,6 +5376,32 @@ def t_result_rows_name_a_brand_only_with_a_logo():
     assert view["result_pages"][0]["rows"][1]["brand"] == "ghost", "the snapshot stays untouched"
 
 
+
+def t_race_control_turns_the_safety_car_on_and_off_and_each_change_is_audited():
+    svc, _clock, path, _league = _ctl()
+    assert svc.standings()["safety_car"] is None and svc.safety_car_state() is None
+    st = svc.safety_car("race_control:Anna", True, ("chip",))
+    assert st["safety_car"] == {"since": 1_800_000_000.0, "by": "race_control:Anna", "shown": ["chip"]}, st["safety_car"]
+    again = svc.safety_car("race_control:Ben", True, ("graphic",))
+    assert again["safety_car"]["by"] == "race_control:Anna", "a second press while it is out changes nothing"
+    assert svc.safety_car("race_control:Ben", False)["safety_car"] is None
+    assert svc.safety_car("race_control:Ben", False)["safety_car"] is None, "off twice stays off"
+    sc = [(r["who"], r["action"], r.get("on"), r.get("shown")) for r in _audit(path) if r["action"] == "safety_car"]
+    assert sc == [("race_control:Anna", "safety_car", True, ["chip"]), ("race_control:Ben", "safety_car", False, None)], \
+        f"each real change is audited with the person, a repeated press is not: {sc}"
+
+
+def t_the_safety_car_survives_a_relay_restart_and_a_race_reset_but_not_a_new_event():
+    svc, _clock, path, league = _ctl()
+    svc.safety_car("race_control:Anna", True, ())
+    again = dr.Service(path, pick=lambda: {"id": "good"}, trace_for=lambda _i: TRACE,
+                       multi_lobby=lambda: False, league_path=league, wall=lambda: 1_800_000_000.0)
+    assert again.safety_car_state()["by"] == "race_control:Anna", "a relay restart keeps the Safety Car out"
+    again.reset("tailnet")
+    assert again.safety_car_state() is not None, "a race reset does not end it"
+    again.new_event("tailnet")
+    assert again.safety_car_state() is None, "a new event starts without the Safety Car"
+
 if __name__ == "__main__":
     for name, fn in sorted(globals().items()):
         if name.startswith("t_") and callable(fn):

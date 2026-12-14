@@ -2108,6 +2108,7 @@ class Service:
                    league=read_league(self._league), last_action=self._last_action,
                    start_armed=self._start_armed, race_started=self._race_started,
                    start_unlock=self._unlock, start_timer=self._start_timer, grid=grid,
+                   safety_car=self.safety_car_state(),
                    quali_result_unsaved=self._quali_unsaved if ctx.get("mode") == "qualifying" else None,
                    quali_advance=advance)
         return out
@@ -2251,6 +2252,25 @@ class Service:
             return bool(rec and rec.store_result(doc))
         except RuntimeError:
             return False
+
+    def safety_car_state(self):
+        """The Safety Car Race Control sent out, {since, by, shown}, or None (#1579)."""
+        sc = _read_json(_actions_path_for(self._path)).get("safety_car")
+        return sc if isinstance(sc, dict) else None
+
+    def safety_car(self, who, on, shown=()):
+        """Race Control's Safety Car on or off. `shown` names what went on air with it, so
+        turning it off takes back exactly that. A press that changes nothing is not logged."""
+        with self._lock:
+            if (self.safety_car_state() is not None) != bool(on):
+                def update(doc):
+                    if on:
+                        doc["safety_car"] = {"since": self._wall(), "by": str(who)[:80], "shown": list(shown)}
+                    else:
+                        doc.pop("safety_car", None)
+                self._save_actions(update)
+                self._log(who, "safety_car", on=bool(on), **({"shown": list(shown)} if on else {}))
+        return self.standings()
 
     def red_flag(self, who, mode=None):
         """Hold the race. Without `mode` a race already held keeps its restart mode;

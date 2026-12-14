@@ -18,7 +18,7 @@ import atomic_replace
 from race_distance import NO_DATA_S
 
 POINTER = "race-recording.json"
-_SAMPLE_COLUMNS = ["state", "red_flag"]
+_SAMPLE_COLUMNS = ["state", "red_flag", "safety_car"]
 _ROW_COLUMNS = ["pos", "entry", "driver", "laps", "gap_time_s", "interval_time_s", "lapped",
                 "status", "finished", "compound", "pit_stops", "correction_m", "rejoin",
                 "gt7_position", "position_mismatch"]
@@ -253,7 +253,8 @@ class Store:
             stamp = datetime.datetime.fromtimestamp(t, datetime.timezone.utc)
             when = stamp.strftime("%Y-%m-%dT%H:%M:%S.%f")[:-3] + "Z"
             doc = json.loads(raw)
-            head = [when, _cell(doc.get("state")), _red_flag_cell(doc.get("red_flag"))]
+            head = [when, _cell(doc.get("state")), _red_flag_cell(doc.get("red_flag")),
+                    "on" if doc.get("safety_car") is True else ""]
             for r in doc.get("rows") or []:
                 yield head + [_cell(r.get(c)) for c in columns]
 
@@ -749,7 +750,7 @@ def _sample(standings, compounds, classes=None, sets=None):
                 row[k] = r.get(k)
         rows.append(row)
     doc = {"state": standings.get("state"), "red_flag": standings.get("red_flag"),
-           "rows": rows}
+           "safety_car": bool(standings.get("safety_car")), "rows": rows}
     if in_classes and classes:
         doc["classes"] = [{k: c.get(k) for k in ("name", "color", "lap", "laps")} for c in classes]
     return doc

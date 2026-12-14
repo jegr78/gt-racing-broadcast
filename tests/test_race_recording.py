@@ -101,7 +101,7 @@ def t_csv_has_header_and_one_row_per_car():
         finally:
             s.close()
         head = rows[0]
-        assert head[:4] == ["time_utc", "state", "red_flag", "pos"], head
+        assert head[:5] == ["time_utc", "state", "red_flag", "safety_car", "pos"], head
         for col in ("finished", "position_mismatch"):
             assert col in head, f"{col} is a CSV column: {head}"
         assert len(rows) == 5, rows
@@ -1400,6 +1400,26 @@ def t_an_old_recording_without_a_laps_table_reads_with_laps_none():
             pass  # expected
         else:
             raise AssertionError("a missing recording is an OSError")
+
+
+def t_each_sample_and_csv_row_says_whether_the_safety_car_is_out():
+    doc = rr._sample({"state": "racing", "red_flag": None, "entries": [],
+                      "safety_car": {"since": 5.0, "by": "race_control:Anna", "shown": ["chip"]}}, {})
+    assert doc["safety_car"] is True, f"the sample keeps only that it is out: {doc}"
+    assert rr._sample({"state": "racing", "red_flag": None, "entries": [], "safety_car": None}, {})["safety_car"] is False
+    with tempfile.TemporaryDirectory() as d:
+        s = rr.open_current(d, 1.0)
+        try:
+            for t, sc in ((1, True), (2, False)):
+                doc = _doc("1")
+                doc["safety_car"] = sc
+                s.add_sample(t, doc)
+            s.add_sample(3, _doc("1"))
+            rows = list(s.csv_rows())
+        finally:
+            s.close()
+        col = rows[0].index("safety_car")
+        assert [r[col] for r in rows[1:]] == ["on", "", ""], "on while it is out, empty otherwise and in an older sample"
 
 if __name__ == "__main__":
     for name, fn in sorted(globals().items()):
