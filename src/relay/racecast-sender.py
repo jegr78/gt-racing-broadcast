@@ -3260,8 +3260,8 @@ class SegmentSignup:
     WAITING = ("pending", "unknown")
     APPROVED = ("approved", "receiving", "quiet")
 
-    def __init__(self, url, code, segment, from_code, poll=None):
-        self.segment, self.code, self.from_code = segment, code, from_code
+    def __init__(self, url, code, segment, poll=None):
+        self.segment, self.code = segment, code
         self._poll = poll or RaceControlPoll(status_url(url), code, _NotSending())
         self._stop = threading.Event()
         self._lock = threading.Lock()
@@ -3927,8 +3927,7 @@ class Dashboard:
         if event is None:
             return None
         out = event[2].signup_view()
-        signup = self.signup
-        out["next"] = signup.view() if signup is not None and signup.from_code == event[1] else None
+        out["next"] = self.signup.view() if self.signup is not None else None
         return out
 
     def switch(self):
@@ -3938,9 +3937,9 @@ class Dashboard:
             signup, event = self.signup, self._event()
             if signup is None or not signup.approved:
                 return 400, "Race Control has not approved a sign-up yet"
-            if event is None or event[1] != signup.from_code:
+            if event is None:
                 self._drop_signup()
-                return 400, "the sign-up belongs to an event this sender no longer sends to: sign up again"
+                return 400, "this sender no longer sends to the event of the sign-up: join it and sign up again"
             if isinstance(self.up, EventSwitch):
                 self.up.use_code(signup.code)
                 saved = dict(self.saved.get("event") or {}, url=event[0], code=signup.code, saved_at=time.time())
@@ -3967,7 +3966,7 @@ class Dashboard:
             new = request_signup(url, code, segment)
         except SignupError as exc:
             return 400, str(exc)
-        signup = SegmentSignup(url, new, segment, code)
+        signup = SegmentSignup(url, new, segment)
         with self._lock:
             now = self._event()
             if now is None or now[1] != code:

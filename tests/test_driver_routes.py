@@ -524,6 +524,9 @@ def t_the_new_code_takes_over_the_slot_of_the_code_it_follows():
         assert _post(port, "/drivers/requests/approve", {"conn": _conn_of(path, sp)})[0] == 200
         st, text, _h = _req(port, "/console/drive/ingest", tp.encode_batch([_wire(2)]), {"X-Driver-Code": sp})
         assert st == 200, f"the switch is no third sender while the old code still counts as live: {st} {text}"
+        st, text, _h = _req(port, "/console/drive/ingest", tp.encode_batch([_wire(3)]), {"X-Driver-Code": mine})
+        assert st == 409 and "two senders" in text, \
+            f"the old code gave up its slot, so it cannot make a third sender: {st} {text}"
     finally:
         srv.shutdown()
 

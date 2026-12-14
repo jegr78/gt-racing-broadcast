@@ -191,6 +191,48 @@ def t_leaving_the_event_drops_a_waiting_sign_up():
         relay.close()
 
 
+def t_an_answer_about_the_code_before_a_switch_never_counts_for_the_new_one():
+    import contextlib, io as _io
+    poll = None
+
+    @contextlib.contextmanager
+    def opener(req, timeout=None):
+        poll.use_code(NEW)                    # the driver switched while this answer was on its way
+        yield _io.BytesIO(json.dumps({"state": "rejected", "entry": "Team A #1", "segment": "Q1 A"}).encode())
+    poll = snd.RaceControlPoll("https://h/console/drive/status", OLD, snd.NullUploader(), opener=opener)
+    poll.poll_once()
+    assert poll.view()["state"] == "unknown" and poll.signup_view()["segment"] is None, \
+        "the old code's answer is dropped: %r" % (poll.view(),)
+
+
+@ss._slow_poll
+def t_a_sign_up_never_crosses_into_an_event_joined_after_the_broadcast_ended_the_old_one():
+    relay, listen = _Relay(), base._free_udp_port()
+    other = "D1:eyJzIjoiUTEgQiJ9.b3RoZXJzaWduYXR1cmU"
+    relay.state[other], relay.segment[other] = "approved", "Q1 B"
+    run = ss._Run(["--listen", str(listen)], seconds=6.0, packets_to=listen)
+    try:
+        ss._event_off_settings(run)
+        join = {"join": ss._cmd(relay, OLD).replace(" --tui", "")}
+        assert ss._request("POST", run.port, "/settings", body=join, headers={"X-Sender-Token": run.token()})[0] == 200
+        run.until(lambda: (_signup_view(run) or {}).get("segments"), "the sign-up offer")
+        relay.state[NEW] = "approved"
+        assert _sign_up(run, "SP")[0] == 200
+        run.until(lambda: (_signup_view(run)["next"] or {}).get("state") == "approved", "the approval")
+        relay.state[OLD] = "rejected"
+        run.until(lambda: (run.status() or {}).get("mode") == "practice", "the broadcast ends the old code")
+        join = {"join": ss._cmd(relay, other).replace(" --tui", "")}
+        assert ss._request("POST", run.port, "/settings", body=join, headers={"X-Sender-Token": run.token()})[0] == 200
+        run.until(lambda: (_signup_view(run) or {}).get("segment") == "Q1 B", "the new join's registration")
+        assert _signup_view(run)["next"] is None, "the old event's sign-up does not show for the new one"
+        st, text = _switch(run)
+        assert st == 400 and not relay.uploads_with(NEW), \
+            f"the old event's code never goes into the new join: {st} {text}"
+    finally:
+        run.finish()
+        relay.close()
+
+
 if __name__ == "__main__":
     for name, fn in sorted(globals().items()):
         if name.startswith("t_") and callable(fn):

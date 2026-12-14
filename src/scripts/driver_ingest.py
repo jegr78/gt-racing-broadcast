@@ -114,6 +114,10 @@ class Hub:
                         raise IngestError(
                             "this team already has two senders" if allowed == 2
                             else "this entry already has a sender", 409)
+                    if reg.get("follows") in self._conns:
+                        # The sender switched codes: its old one gives up the slot it held.
+                        del self._conns[reg["follows"]]
+                        self._seen.pop(reg["follows"], None)
                 # Hold the slot now; decryption runs outside the lock (see Probe.ingest).
                 held = self._conns.get(conn)
                 self._conns[conn] = {"entry": entry, "segment": reg.get("segment"),
