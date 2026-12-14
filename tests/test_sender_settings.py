@@ -1347,6 +1347,7 @@ def t_a_command_line_run_reads_no_handed_command():
 def t_no_other_page_can_frame_the_dashboard():
     run = _Run(["--listen", str(base._free_udp_port())], seconds=1.5)
     try:
+        run.token()   # the dashboard serves
         conn = http.client.HTTPConnection("127.0.0.1", run.port, timeout=5)
         conn.request("GET", "/")
         resp = conn.getresponse()
