@@ -26,6 +26,8 @@
     ".dd button.warn{border-color:#ffb454;color:#ffb454}",
     ".dd button.alarm{border-color:#ff4d5e;color:#ff4d5e;font-weight:600}",
     ".dd button.armed{background:#ff4d5e;color:#fff}",
+    ".dd button.sc{border-color:#ffd361;color:#ffd361;font-weight:600}",
+    ".dd button.sc.on{background:#ffd361;color:#15181d}",
     ".dd .due{border:1px solid #ffb454;color:#ffb454;border-radius:6px;padding:6px 9px}",
     ".dd .floorwarn{color:#ffb454}",
     ".dd input[type=number]{width:6.5em}",
@@ -143,7 +145,7 @@
   var ACTIONS = {correct: "correction", final_lap: "Final lap", finish: "Finish", reset: "reset",
                  race_start_arm: "Race start armed", race_start: "Race started (first race lap)",
                  race_start_unlock: "Race start unlocked",
-                 red_flag: "RED FLAG", restart_mode: "restart mode", release: "restart released",
+                 red_flag: "RED FLAG", safety_car: "Safety Car", restart_mode: "restart mode", release: "restart released",
                  red_flag_question: "RED FLAG (new crash or same restart?)", restart_point: "restart point",
                  restart_stint: "restart stint", red_flag_end: "race ended under the red flag",
                  restart_order: "restart order", go_time: "GO countdown time", go_start: "GO countdown started",
@@ -400,6 +402,21 @@
     if (d.race_error) miss.push("race not held: " + d.race_error);
     if (!miss.length) return {text: "RED FLAG: " + (asks ? "banner and cover up. " + ask : "banner, cover and race held"), error: false};
     return {text: "RED FLAG: " + miss.join("; ") + (asks ? ". " + ask : d.race_error ? "" : "; race held"), error: true};
+  }
+  // The Safety Car button (#1579): one click sends it out, the next brings it in.
+  function safetyCarView(sc) {
+    if (!sc) return {label: "SAFETY CAR", on: false, title: "Send the Safety Car out"};
+    return {label: "SAFETY CAR IN", on: true, title: "Safety Car out, sent by " + sc.by};
+  }
+  // What a Safety Car press says: what went on air, or why something did not.
+  function safetyCarNote(d, on) {
+    var problems = (d && d.problems) || [];
+    if (!on) return {text: "Safety Car in" + (problems.length ? "; " + problems.join("; ") : ""), error: problems.length > 0};
+    if (problems.length) return {text: "Safety Car out, not on air: " + problems.join("; "), error: true};
+    var shown = ((d.race && d.race.safety_car) || {}).shown || [];
+    var names = shown.map(function (p) { return p === "graphic" ? "flag graphic" : "HUD flag"; });
+    return {text: "Safety Car out: " + (names.length ? names.join(" and ") : "recorded, nothing on air by the league's choice"),
+            error: false};
   }
   // What Restart released says on the Race Control desk once the relay answered the cover's lowering.
   function releaseNote(d) {
@@ -858,6 +875,23 @@
       var note = redFlagNote(d, true);
       say(note.text, note.error, "live");
     });
+    var scOut = false;
+    var safetyCar = button("SAFETY CAR", "sc", null, async function () {
+      var on = !scOut;
+      var d = await call("/drivers/race/safety-car", {on: on}, false, part);
+      if (!d) return;
+      var note = safetyCarNote(d, on);
+      say(note.text, note.error, part);
+      refresh();
+    });
+    function renderSafetyCar(r) {
+      var v = safetyCarView(r.safety_car || null);
+      scOut = v.on;
+      safetyCar.dataset.label = safetyCar.textContent = v.label;
+      safetyCar.title = v.title;
+      safetyCar.classList.toggle("on", v.on);
+      safetyCar.setAttribute("aria-pressed", String(v.on));
+    }
     var frozenNote = el("span", {cls: "muted", hidden: "",
       text: "The race ended under the red flag: no RED FLAG any more."});
     // A RED FLAG after the restart began asks Race Control before the race changes.
@@ -1880,7 +1914,7 @@
         el("div", {cls: "row finish"}, [mode, laps, finalLap, finish]),
         finishDue,
         classLapRow,
-        el("div", {cls: "row red"}, [redFlag, frozenNote, restart, restartTyres, release, endRace]),
+        el("div", {cls: "row red"}, [redFlag, safetyCar, frozenNote, restart, restartTyres, release, endRace]),
         askBox,
         earlyBox,
         hudRow,
@@ -1987,6 +2021,7 @@
       laps.hidden = mode.value !== "laps" || Array.isArray(r.stints);
       renderClassLaps(r, !laps.hidden);
       renderHudMessage(r);
+      renderSafetyCar(r);
       finishDue.hidden = r.finish_due !== true;
       renderStints(r);
       renderQuestion(r);

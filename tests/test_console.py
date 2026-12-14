@@ -1853,6 +1853,35 @@ def t_an_armed_go_button_reads_like_every_armed_button():
         "an armed green button turns white on red like the other armed buttons"
 
 
+def t_the_safety_car_button_says_what_one_click_does():
+    sc = {"since": 1.0, "by": "race_control:dave", "shown": ["chip"]}
+    got = _desk_fn("safetyCarView", f"[safetyCarView(null), safetyCarView({json.dumps(sc)})]")
+    if got is None:
+        return
+    assert got[0] == {"label": "SAFETY CAR", "on": False, "title": "Send the Safety Car out"}, got[0]
+    assert got[1] == {"label": "SAFETY CAR IN", "on": True, "title": "Safety Car out, sent by race_control:dave"}, got[1]
+
+
+def t_a_safety_car_press_says_what_went_on_air_and_what_did_not():
+    sc = lambda shown: {"since": 1.0, "by": "x", "shown": shown}
+    cases = [({"race": {"safety_car": sc(["chip"])}, "problems": []}, True),
+             ({"race": {"safety_car": sc(["graphic", "chip"])}, "problems": []}, True),
+             ({"race": {"safety_car": sc([])}, "problems": []}, True),
+             ({"race": {"safety_car": sc([])}, "problems": ["no Safety Car in the Sheet's Configuration Flag column"]}, True),
+             ({"race": {"safety_car": None}, "problems": []}, False),
+             ({"race": {"safety_car": None}, "problems": ["push failed"]}, False)]
+    got = _desk_fn("safetyCarNote", "[" + ",".join(f"safetyCarNote({json.dumps(d)}, {json.dumps(on)})" for d, on in cases) + "]")
+    if got is None:
+        return
+    assert got[0] == {"text": "Safety Car out: HUD flag", "error": False}, got[0]
+    assert got[1] == {"text": "Safety Car out: flag graphic and HUD flag", "error": False}, got[1]
+    assert got[2] == {"text": "Safety Car out: recorded, nothing on air by the league's choice", "error": False}, got[2]
+    assert got[3] == {"text": "Safety Car out, not on air: no Safety Car in the Sheet's Configuration Flag column",
+                      "error": True}, got[3]
+    assert got[4] == {"text": "Safety Car in", "error": False}, got[4]
+    assert got[5] == {"text": "Safety Car in; push failed", "error": True}, got[5]
+
+
 def t_both_desks_red_flag_presses_say_held_asked_or_refused():
     ask = {"crash_question": {"crash": 2}}
     cases = [({"race": {}}, False), ({"race": ask}, False),
