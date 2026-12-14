@@ -37,11 +37,13 @@ PAGE = r"""<!doctype html>
   .tick { position: absolute; top: 0; width: 2px; height: 10px; margin-left: -1px; background: var(--muted); }
   .tick.start, .tick.final_lap { background: var(--ok); height: 10px; width: 3px; }
   .tick.dc, .tick.red_flag { background: var(--bad); width: 3px; }
+  .tick.sc, .tick.sc_in { background: var(--amb); width: 3px; }
   .moments-head { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 6px; }
   .moments-head select { font: inherit; padding: 4px 8px; border: 1px solid var(--edge); border-radius: 6px; }
   .readout { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 16px; margin: 6px 0 8px; }
   .clock { font-family: var(--mono); font-size: 22px; font-weight: 600; }
   .banner { border: 1px solid var(--bad); color: var(--bad); border-radius: 6px; padding: 5px 9px; margin-bottom: 8px; font-weight: 600; }
+  .banner.sc { border-color: var(--amb); color: var(--amb); }
   .tbl { overflow-x: auto; }
   table { width: 100%; border-collapse: collapse; }
   th, td { text-align: left; padding: 4px 7px; border-bottom: 1px solid var(--edge); vertical-align: top; }
@@ -52,6 +54,7 @@ PAGE = r"""<!doctype html>
   .pill { display: inline-block; border-radius: 9px; padding: 0 7px; font-size: 12px; border: 1px solid var(--edge); margin-right: 4px; }
   .pill.bad { border-color: var(--bad); color: var(--bad); }
   .pill.amb { border-color: var(--amb); color: var(--amb); }
+  .pill.sc { border-color: var(--amb); color: var(--amb); font-weight: 600; }
   .pill.ok { border-color: var(--ok); color: var(--ok); }
   details { border: 1px solid var(--edge); border-radius: 6px; margin: 6px 0; }
   summary { cursor: pointer; padding: 6px 10px; }
@@ -91,6 +94,7 @@ PAGE = r"""<!doctype html>
       <div class="readout"><span class="clock" id="clock">-</span><span id="elapsed" class="muted"></span>
         <span id="state"></span></div>
       <div class="banner" id="red" hidden>Red flag</div>
+      <div class="banner sc" id="sc" hidden>Safety Car</div>
       <div class="tbl"><table>
         <thead><tr><th class="num">Pos</th><th>Car</th><th class="num">Laps</th><th class="num">Gap</th>
           <th class="num">Int.</th><th>Status</th><th class="num">Pits</th><th class="num">Corr.</th><th>Tyre</th><th>Sets</th></tr></thead>
@@ -104,7 +108,8 @@ PAGE = r"""<!doctype html>
         <select id="moment-kind">
           <option value="">All moments</option><option value="start">Race starts</option>
           <option value="pit">Pit stops</option><option value="dc">DCs</option>
-          <option value="red_flag">Red flags</option><option value="final_lap">Final laps</option>
+          <option value="red_flag">Red flags</option><option value="sc">Safety Car</option>
+          <option value="final_lap">Final laps</option>
         </select>
         <span class="muted">The marks under the time slider show the same moments.</span>
       </div>
@@ -187,6 +192,7 @@ var ReviewCore = (function () {
   // `starts`: the wall times the recording marked as race starts, null in an older one.
   function Samples(enc, starts) {
     var n = enc.frames.length, t = new Float64Array(n), prev = null, keys = [], states = new Array(n);
+    var sc = new Uint8Array(n);
     var track = {};   // entry -> [[index, pit_stops, compound]] at each change
     for (var i = 0; i < n; i++) {
       var dt = enc.t[i];
@@ -195,6 +201,7 @@ var ReviewCore = (function () {
       if (i % KEY_EVERY === 0) keys.push(s);
       var doc = docOf(s);
       states[i] = doc && typeof doc === "object" ? doc.state : undefined;
+      sc[i] = doc && doc.safety_car === true ? 1 : 0;
       ((doc && Array.isArray(doc.rows) && doc.rows) || []).forEach(function (r) {
         var e = String(r.entry), list = track[e] || (track[e] = []), last = list[list.length - 1];
         if (!last || last[1] !== r.pit_stops || last[2] !== r.compound) list.push([i, r.pit_stops, r.compound]);
@@ -206,6 +213,7 @@ var ReviewCore = (function () {
     this.n = n;
     this.keys = keys;
     this.states = states;
+    this.sc = sc;
     this.track = track;
     this.starts = Array.isArray(starts) ? starts : null;
   }
@@ -260,9 +268,25 @@ var ReviewCore = (function () {
     return pick && {pit_stops: pick[1], compound: pick[2]};
   };
 
+  // [out, in] of each Safety Car phase: out at the first sample with it, in at the first
+  // without it, or at the last sample while it is still out.
+  Samples.prototype.scPhases = function () {
+    var out = [], from = null;
+    for (var i = 0; i < this.n; i++) {
+      if (this.sc[i] && from === null) from = this.t[i];
+      else if (!this.sc[i] && from !== null) { out.push([from, this.t[i]]); from = null; }
+    }
+    if (from !== null) out.push([from, this.t[this.n - 1]]);
+    return out;
+  };
+  // True when the lap from `start` to `end` touches a Safety Car phase.
+  function underSc(phases, start, end) {
+    return phases.some(function (p) { return start < p[1] && end > p[0]; });
+  }
+
   // What happened when, sorted by time: each race's start and final lap, every pit stop
   // (a pit stop count that rises), each DC that was not dismissed or withdrawn, and each
-  // red flag. `events` is the recording's DC and red flag list.
+  // red flag, and each Safety Car out and in. `events` is the recording's DC and red flag list.
   var RUNNING = {racing: 1, final_lap: 1, finishing: 1, finished: 1};
   Samples.prototype.moments = function (events) {
     var out = [], self = this;
@@ -273,6 +297,10 @@ var ReviewCore = (function () {
         if (!started && RUNNING[st]) { out.push({t: self.t[i], kind: "start"}); started = true; }
         if (!last && st === "final_lap") { out.push({t: self.t[i], kind: "final_lap"}); last = true; }
       }
+    });
+    this.scPhases().forEach(function (p, k, all) {
+      out.push({t: p[0], kind: "sc"});
+      if (k < all.length - 1 || !self.sc[self.n - 1]) out.push({t: p[1], kind: "sc_in"});
     });
     Object.keys(this.track).forEach(function (entry) {
       var list = self.track[entry];
@@ -298,7 +326,7 @@ var ReviewCore = (function () {
     laps.forEach(function (l) { if (l.valid === true && (best === null || l.ms < best)) best = l.ms; });
     return best;
   }
-  return {unpack: unpack, Samples: Samples, bestLap: bestLap};
+  return {unpack: unpack, Samples: Samples, bestLap: bestLap, underSc: underSc};
 })();
 </script>
 <script>
@@ -326,7 +354,7 @@ var ReviewCore = (function () {
                  disconnect: "Sender disconnected", reassign: "Sender moved", stint_laps: "Stint laps",
                  quali: "Qualifying time", quali_lap: "Qualifying lap", quali_advance: "Segment entrants confirmed",
                  quali_advance_clear: "Segment entrants withdrawn", driver_approve: "Driver approved",
-                 driver_reject_pending: "Drivers rejected"};
+                 driver_reject_pending: "Drivers rejected", safety_car: "Safety Car"};
   var EVENT_END = {release: "released", "relay restart": "ended by a relay restart", finish: "ended at the finish",
                    "new crash": "ended by a new crash", "race reset": "ended by a race reset"};
 
@@ -366,7 +394,7 @@ var ReviewCore = (function () {
   }
   function text(v) { return v == null ? "" : String(v); }
 
-  var data, S, races = [], shown = -1;
+  var data, S, races = [], scPhases = [], shown = -1;
 
   function raceOf(i) {
     for (var k = 0; k < races.length; k++) if (i >= races[k][0] && i <= races[k][1]) return k;
@@ -428,6 +456,7 @@ var ReviewCore = (function () {
       span(s.t - S.t[races[k][0]]) + " elapsed";
     $("state").textContent = STATES[s.state] || "";
     $("red").hidden = !s.red_flag;
+    $("sc").hidden = !s.safety_car;
     var rows = [];
     groupRows(s).forEach(function (g) {
       if (g.grouped) {
@@ -489,7 +518,8 @@ var ReviewCore = (function () {
     $("events").replaceChildren.apply($("events"), rows);
   }
 
-  var MOMENT_NAMES = {start: "Race start", final_lap: "Final lap", red_flag: "Red flag", dc: "DC"};
+  var MOMENT_NAMES = {start: "Race start", final_lap: "Final lap", red_flag: "Red flag", dc: "DC",
+                      sc: "Safety Car out", sc_in: "Safety Car in"};
   function momentText(m) {
     if (m.kind === "pit") return "Pit stop " + m.stop + (m.compound ? ", " + m.compound : "");
     if (m.kind === "dc" || m.kind === "red_flag") return eventText(m.ev);
@@ -505,7 +535,7 @@ var ReviewCore = (function () {
     }));
     function list() {
       var kind = $("moment-kind").value;
-      var rows = all.filter(function (m) { return !kind || m.kind === kind; }).map(function (m) {
+      var rows = all.filter(function (m) { return !kind || m.kind === kind || (kind === "sc" && m.kind === "sc_in"); }).map(function (m) {
         var tr = el("tr"), go = el("td"), b = el("button", "", "Show");
         b.type = "button";
         b.addEventListener("click", function () { showTime(m.t); });
@@ -539,6 +569,7 @@ var ReviewCore = (function () {
       var tr = el("tr", l.valid === true && l.ms === best ? "best" : l.valid === false ? "invalid" : "");
       var time = el("td", "num", lapTime(l.ms));
       if (l.valid === false) time.prepend(el("span", "pill bad", "invalid"));
+      if (ReviewCore.underSc(scPhases, l.t - l.ms / 1000, l.t)) time.prepend(el("span", "pill sc", "SC"));
       tr.append(el("td", "num", text(l.lap)), time, el("td", "", text(l.driver)),
                 el("td", "mono", text(start && start.compound)), el("td", "", pit ? "Pit stop" : ""));
       body.append(tr);
@@ -636,6 +667,7 @@ var ReviewCore = (function () {
       return;
     }
     races = S.races();
+    scPhases = S.scPhases();
     var about = [];
     if (data.league && data.title) about.push(String(data.league));
     if (S.n) about.push(day(S.t[0]) + ", " + clock(S.t[0]) + " to " + clock(S.t[S.n - 1]));
