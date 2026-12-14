@@ -94,7 +94,7 @@ PAGE = r"""<!doctype html>
       <div class="readout"><span class="clock" id="clock">-</span><span id="elapsed" class="muted"></span>
         <span id="state"></span></div>
       <div class="banner" id="red" hidden>Red flag</div>
-      <div class="banner sc" id="sc" hidden>Safety Car</div>
+      <div class="banner sc" id="sc" hidden></div>
       <div class="tbl"><table>
         <thead><tr><th class="num">Pos</th><th>Car</th><th class="num">Laps</th><th class="num">Gap</th>
           <th class="num">Int.</th><th>Status</th><th class="num">Pits</th><th class="num">Corr.</th><th>Tyre</th><th>Sets</th></tr></thead>
@@ -108,7 +108,7 @@ PAGE = r"""<!doctype html>
         <select id="moment-kind">
           <option value="">All moments</option><option value="start">Race starts</option>
           <option value="pit">Pit stops</option><option value="dc">DCs</option>
-          <option value="red_flag">Red flags</option><option value="sc">Safety Car</option>
+          <option value="red_flag">Red flags</option><option value="sc">Safety Car and VSC</option>
           <option value="final_lap">Final laps</option>
         </select>
         <span class="muted">The marks under the time slider show the same moments.</span>
@@ -201,7 +201,7 @@ var ReviewCore = (function () {
       if (i % KEY_EVERY === 0) keys.push(s);
       var doc = docOf(s);
       states[i] = doc && typeof doc === "object" ? doc.state : undefined;
-      sc[i] = doc && doc.safety_car === true ? 1 : 0;
+      sc[i] = !doc || !doc.safety_car ? 0 : doc.safety_car === "vsc" ? 2 : 1;   // an older sample says true
       ((doc && Array.isArray(doc.rows) && doc.rows) || []).forEach(function (r) {
         var e = String(r.entry), list = track[e] || (track[e] = []), last = list[list.length - 1];
         if (!last || last[1] !== r.pit_stops || last[2] !== r.compound) list.push([i, r.pit_stops, r.compound]);
@@ -268,20 +268,24 @@ var ReviewCore = (function () {
     return pick && {pit_stops: pick[1], compound: pick[2]};
   };
 
-  // [out, in] of each Safety Car phase: out at the first sample with it, in at the first
-  // without it, or at the last sample while it is still out.
+  // [out, in, kind] of each Safety Car ("sc") or VSC ("vsc") phase: out at the first sample
+  // with it, in at the first without it or with the other kind, or at the last sample.
   Samples.prototype.scPhases = function () {
-    var out = [], from = null;
-    for (var i = 0; i < this.n; i++) {
-      if (this.sc[i] && from === null) from = this.t[i];
-      else if (!this.sc[i] && from !== null) { out.push([from, this.t[i]]); from = null; }
+    var out = [], from = null, kind = 0;
+    for (var i = 0; i <= this.n; i++) {
+      var k = i < this.n ? this.sc[i] : 0;
+      if (k === kind) continue;
+      if (kind) out.push([from, i < this.n ? this.t[i] : this.t[this.n - 1], kind === 2 ? "vsc" : "sc"]);
+      from = this.t[i];
+      kind = k;
     }
-    if (from !== null) out.push([from, this.t[this.n - 1]]);
     return out;
   };
-  // True when the lap from `start` to `end` touches a Safety Car phase.
+  // "SC" or "VSC" when the lap from `start` to `end` touches a phase, the Safety Car first, else null.
   function underSc(phases, start, end) {
-    return phases.some(function (p) { return start < p[1] && end > p[0]; });
+    var hit = phases.filter(function (p) { return start < p[1] && end > p[0]; });
+    if (!hit.length) return null;
+    return hit.some(function (p) { return p[2] === "sc"; }) ? "SC" : "VSC";
   }
 
   // What happened when, sorted by time: each race's start and final lap, every pit stop
@@ -299,8 +303,9 @@ var ReviewCore = (function () {
       }
     });
     this.scPhases().forEach(function (p, k, all) {
-      out.push({t: p[0], kind: "sc"});
-      if (k < all.length - 1 || !self.sc[self.n - 1]) out.push({t: p[1], kind: "sc_in"});
+      out.push({t: p[0], kind: "sc", sc: p[2]});
+      var next = all[k + 1];
+      if (next ? next[0] !== p[1] : !self.sc[self.n - 1]) out.push({t: p[1], kind: "sc_in", sc: p[2]});
     });
     Object.keys(this.track).forEach(function (entry) {
       var list = self.track[entry];
@@ -354,7 +359,7 @@ var ReviewCore = (function () {
                  disconnect: "Sender disconnected", reassign: "Sender moved", stint_laps: "Stint laps",
                  quali: "Qualifying time", quali_lap: "Qualifying lap", quali_advance: "Segment entrants confirmed",
                  quali_advance_clear: "Segment entrants withdrawn", driver_approve: "Driver approved",
-                 driver_reject_pending: "Drivers rejected", safety_car: "Safety Car"};
+                 driver_reject_pending: "Drivers rejected", safety_car: "Safety Car", flag: "Flag"};
   var EVENT_END = {release: "released", "relay restart": "ended by a relay restart", finish: "ended at the finish",
                    "new crash": "ended by a new crash", "race reset": "ended by a race reset"};
 
@@ -457,6 +462,7 @@ var ReviewCore = (function () {
     $("state").textContent = STATES[s.state] || "";
     $("red").hidden = !s.red_flag;
     $("sc").hidden = !s.safety_car;
+    $("sc").textContent = s.safety_car === "vsc" ? "Virtual Safety Car" : "Safety Car";
     var rows = [];
     groupRows(s).forEach(function (g) {
       if (g.grouped) {
@@ -520,10 +526,11 @@ var ReviewCore = (function () {
 
   var MOMENT_NAMES = {start: "Race start", final_lap: "Final lap", red_flag: "Red flag", dc: "DC",
                       sc: "Safety Car out", sc_in: "Safety Car in"};
+  var VSC_NAMES = {sc: "Virtual Safety Car out", sc_in: "Virtual Safety Car in"};
   function momentText(m) {
     if (m.kind === "pit") return "Pit stop " + m.stop + (m.compound ? ", " + m.compound : "");
     if (m.kind === "dc" || m.kind === "red_flag") return eventText(m.ev);
-    return MOMENT_NAMES[m.kind] || m.kind;
+    return (m.sc === "vsc" && VSC_NAMES[m.kind]) || MOMENT_NAMES[m.kind] || m.kind;
   }
   function renderMoments() {
     var all = S.n ? S.moments(data.events) : [], ticks = $("ticks"), span = Math.max(1, S.n - 1);
@@ -569,7 +576,8 @@ var ReviewCore = (function () {
       var tr = el("tr", l.valid === true && l.ms === best ? "best" : l.valid === false ? "invalid" : "");
       var time = el("td", "num", lapTime(l.ms));
       if (l.valid === false) time.prepend(el("span", "pill bad", "invalid"));
-      if (ReviewCore.underSc(scPhases, l.t - l.ms / 1000, l.t)) time.prepend(el("span", "pill sc", "SC"));
+      var under = ReviewCore.underSc(scPhases, l.t - l.ms / 1000, l.t);
+      if (under) time.prepend(el("span", "pill sc", under));
       tr.append(el("td", "num", text(l.lap)), time, el("td", "", text(l.driver)),
                 el("td", "mono", text(start && start.compound)), el("td", "", pit ? "Pit stop" : ""));
       body.append(tr);

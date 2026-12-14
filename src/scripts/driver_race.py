@@ -2258,18 +2258,23 @@ class Service:
         sc = _read_json(_actions_path_for(self._path)).get("safety_car")
         return sc if isinstance(sc, dict) else None
 
-    def safety_car(self, who, on, shown=()):
-        """Race Control's Safety Car on or off. `shown` names what went on air with it, so
-        turning it off takes back exactly that. A press that changes nothing is not logged."""
+    def safety_car(self, who, on, shown=(), kind="sc"):
+        """Race Control's Safety Car (`kind` "sc") or Virtual Safety Car ("vsc") out or in.
+        `shown` names what went on air with it. A press of the other kind while one is out
+        replaces it; a press that changes nothing is not logged."""
+        if kind not in ("sc", "vsc"):
+            raise ValueError("kind is sc or vsc")
         with self._lock:
-            if (self.safety_car_state() is not None) != bool(on):
+            cur = self.safety_car_state()
+            if (cur is not None) != bool(on) or (on and cur.get("kind", "sc") != kind):
                 def update(doc):
                     if on:
-                        doc["safety_car"] = {"since": self._wall(), "by": str(who)[:80], "shown": list(shown)}
+                        doc["safety_car"] = {"since": self._wall(), "by": str(who)[:80], "kind": kind,
+                                             "shown": list(shown)}
                     else:
                         doc.pop("safety_car", None)
                 self._save_actions(update)
-                self._log(who, "safety_car", on=bool(on), **({"shown": list(shown)} if on else {}))
+                self._log(who, "safety_car", on=bool(on), **({"kind": kind, "shown": list(shown)} if on else {}))
         return self.standings()
 
     def red_flag(self, who, mode=None):

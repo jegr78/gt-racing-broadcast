@@ -145,7 +145,7 @@
   var ACTIONS = {correct: "correction", final_lap: "Final lap", finish: "Finish", reset: "reset",
                  race_start_arm: "Race start armed", race_start: "Race started (first race lap)",
                  race_start_unlock: "Race start unlocked",
-                 red_flag: "RED FLAG", safety_car: "Safety Car", restart_mode: "restart mode", release: "restart released",
+                 red_flag: "RED FLAG", safety_car: "Safety Car", flag: "Flag", restart_mode: "restart mode", release: "restart released",
                  red_flag_question: "RED FLAG (new crash or same restart?)", restart_point: "restart point",
                  restart_stint: "restart stint", red_flag_end: "race ended under the red flag",
                  restart_order: "restart order", go_time: "GO countdown time", go_start: "GO countdown started",
@@ -400,22 +400,28 @@
     if (!d.cover) miss.push("cover: " + (d.note || "not raised"));
     if (d.banner !== "ok") miss.push("banner: " + d.banner);
     if (d.race_error) miss.push("race not held: " + d.race_error);
+    if (d.flag && d.flag !== "ok") miss.push("flag: " + d.flag);
     if (!miss.length) return {text: "RED FLAG: " + (asks ? "banner and cover up. " + ask : "banner, cover and race held"), error: false};
     return {text: "RED FLAG: " + miss.join("; ") + (asks ? ". " + ask : d.race_error ? "" : "; race held"), error: true};
   }
-  // The Safety Car button (#1579): one click sends it out, the next brings it in.
-  function safetyCarView(sc) {
-    if (!sc) return {label: "SAFETY CAR", on: false, title: "Send the Safety Car out"};
-    return {label: "SAFETY CAR IN", on: true, title: "Safety Car out, sent by " + sc.by};
+  // The SAFETY CAR and VSC buttons (#1579): one click sends that kind out, the next brings it in.
+  function safetyCarView(sc, kind) {
+    var SC_NAMES = {sc: "Safety Car", vsc: "VSC"};
+    var out = sc ? (sc.kind || "sc") : null, label = kind === "vsc" ? "VSC" : "SAFETY CAR";
+    if (out === kind) return {label: label + " IN", on: true, title: SC_NAMES[kind] + " out, sent by " + sc.by};
+    return {label: label, on: false,
+            title: "Send the " + SC_NAMES[kind] + " out" + (out ? ", it replaces the " + SC_NAMES[out] : "")};
   }
-  // What a Safety Car press says: what went on air, or why something did not.
-  function safetyCarNote(d, on) {
-    var problems = (d && d.problems) || [];
-    if (!on) return {text: "Safety Car in" + (problems.length ? "; " + problems.join("; ") : ""), error: problems.length > 0};
-    if (problems.length) return {text: "Safety Car out, not on air: " + problems.join("; "), error: true};
+  // What a SAFETY CAR or VSC press says: what went on air, or why something did not.
+  function safetyCarNote(d, on, kind) {
+    var SC_NAMES = {sc: "Safety Car", vsc: "VSC"};
+    var problems = (d && d.problems) || [], name = SC_NAMES[kind] || SC_NAMES.sc;
+    if (!on) return {text: name + " in" + (problems.length ? "; green flag: " + problems.join("; ") : ""),
+                     error: problems.length > 0};
+    if (problems.length) return {text: name + " out, not on air: " + problems.join("; "), error: true};
     var shown = ((d.race && d.race.safety_car) || {}).shown || [];
     var names = shown.map(function (p) { return p === "graphic" ? "flag graphic" : "HUD flag"; });
-    return {text: "Safety Car out: " + (names.length ? names.join(" and ") : "recorded, nothing on air by the league's choice"),
+    return {text: name + " out: " + (names.length ? names.join(" and ") : "recorded, nothing on air by the league's choice"),
             error: false};
   }
   // What Restart released says on the Race Control desk once the relay answered the cover's lowering.
@@ -425,6 +431,7 @@
     if (!d.cover && d.note === "not raised from this desk") miss.push("cover: not raised from this desk, left as it is");
     else if (!d.cover) { miss.push("cover: " + (d.note || "not lowered")); error = true; }
     if (d.banner !== "ok" && d.banner !== "not raised here") { miss.push("banner: " + d.banner); error = true; }
+    if (d.flag && d.flag !== "ok") { miss.push("green flag: " + d.flag); error = true; }
     return {text: "Restart released" + (miss.length ? "; " + miss.join("; ") : ""), error: error};
   }
   // True while a select or an input inside `box` has the focus; a button keeps the focus after a click and holds nothing.
@@ -875,22 +882,29 @@
       var note = redFlagNote(d, true);
       say(note.text, note.error, "live");
     });
-    var scOut = false;
-    var safetyCar = button("SAFETY CAR", "sc", null, async function () {
-      var on = !scOut;
-      var d = await call("/drivers/race/safety-car", {on: on}, false, part);
-      if (!d) return;
-      var note = safetyCarNote(d, on);
-      say(note.text, note.error, part);
-      refresh();
-    });
+    var scOut = null;   // the kind that is out, or null
+    function scButton(kind) {
+      var b = button(kind === "vsc" ? "VSC" : "SAFETY CAR", "sc", null, async function () {
+        var on = scOut !== kind;
+        var d = await call("/drivers/race/safety-car", {on: on, kind: kind}, false, part);
+        if (!d) return;
+        var note = safetyCarNote(d, on, kind);
+        say(note.text, note.error, part);
+        refresh();
+      });
+      b.dataset.kind = kind;
+      return b;
+    }
+    var safetyCar = scButton("sc"), vsc = scButton("vsc");
     function renderSafetyCar(r) {
-      var v = safetyCarView(r.safety_car || null);
-      scOut = v.on;
-      safetyCar.dataset.label = safetyCar.textContent = v.label;
-      safetyCar.title = v.title;
-      safetyCar.classList.toggle("on", v.on);
-      safetyCar.setAttribute("aria-pressed", String(v.on));
+      scOut = r.safety_car ? (r.safety_car.kind || "sc") : null;
+      [safetyCar, vsc].forEach(function (b) {
+        var v = safetyCarView(r.safety_car || null, b.dataset.kind);
+        b.dataset.label = b.textContent = v.label;
+        b.title = v.title;
+        b.classList.toggle("on", v.on);
+        b.setAttribute("aria-pressed", String(v.on));
+      });
     }
     var frozenNote = el("span", {cls: "muted", hidden: "",
       text: "The race ended under the red flag: no RED FLAG any more."});
@@ -1914,7 +1928,7 @@
         el("div", {cls: "row finish"}, [mode, laps, finalLap, finish]),
         finishDue,
         classLapRow,
-        el("div", {cls: "row red"}, [redFlag, safetyCar, frozenNote, restart, restartTyres, release, endRace]),
+        el("div", {cls: "row red"}, [redFlag, safetyCar, vsc, frozenNote, restart, restartTyres, release, endRace]),
         askBox,
         earlyBox,
         hudRow,
@@ -1971,7 +1985,7 @@
       box.addEventListener("focusin", function () { part = name; }, true);
       if (TELE_SLOTS.indexOf(name) >= 0) box.classList.add("dd-tele");
     });
-    // Without driver telemetry (#1572) the desk keeps the HUD message, Final lap, the red flag and the Safety Car.
+    // Without driver telemetry (#1572) the desk keeps the HUD message, Final lap, the red flag, SAFETY CAR and VSC.
     [lapLine, mode, laps, finish, finishDue, classLapRow, restart, restartTyres, release, endRace, frozenNote,
      askBox, earlyBox].concat(fullRedFlag ? [] : [redFlag]).forEach(function (e) { e.classList.add("dd-tele"); });
 

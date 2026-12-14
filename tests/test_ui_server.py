@@ -225,7 +225,7 @@ def _ctx(jobs=None, init_plan=None, init_step=None, profile_logo=None,
             "league_events": lambda: {"ok": False, "configured": False, "error": "no league service"},
             "league_timing_set": lambda on: {"ok": True, "on": on},
             "driver_telemetry": lambda **kw: {"ok": True, "on": False, "league": False, "event": None},
-            "safety_car": lambda choice=None: {"ok": True, "on_air": choice or "chip"},
+            "flag_signals": lambda choice=None: {"ok": True, "on_air": choice or "chip"},
             "race_review_list": lambda: {"ok": True, "folder": "", "folder_ok": False, "items": []},
             "race_review_file": lambda name: None,
             "race_review_folder": lambda folder: {"ok": True, "folder": folder},
@@ -1922,20 +1922,20 @@ def t_api_driver_telemetry_route():
         httpd.shutdown()
 
 
-def t_api_safety_car_route():
+def t_api_flag_signals_route():
     calls = []
     ctx = _ctx()
     ctx["active_profile"] = lambda: "demo"
-    ctx["safety_car"] = lambda choice=None: calls.append(choice) or {"ok": True, "on_air": choice or "chip"}
+    ctx["flag_signals"] = lambda choice=None: calls.append(choice) or {"ok": True, "on_air": choice or "chip"}
     httpd, port = _serve(ctx)
     try:
-        code, body = _get(port, "/api/safety-car")
+        code, body = _get(port, "/api/flag-signals")
         assert code == 200 and json.loads(body)["on_air"] == "chip", body
-        code, body = _post_json(port, "/api/safety-car", {"on_air": "both", "expectedProfile": "demo"})
+        code, body = _post_json(port, "/api/flag-signals", {"on_air": "both", "expectedProfile": "demo"})
         assert code == 200 and json.loads(body)["on_air"] == "both", body
-        code, _b = _post_json(port, "/api/safety-car", {"on_air": "off", "expectedProfile": "other"})
+        code, _b = _post_json(port, "/api/flag-signals", {"on_air": "off", "expectedProfile": "other"})
         assert code == 409, "a setting for a league that is no longer active is refused"
-        code, body = _post_json(port, "/api/safety-car", {"expectedProfile": "demo"})
+        code, body = _post_json(port, "/api/flag-signals", {"expectedProfile": "demo"})
         assert code == 400 and "on_air" in json.loads(body)["error"], body
         assert calls == [None, "both"], calls
     finally:

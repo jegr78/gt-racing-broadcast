@@ -235,8 +235,8 @@
     "handler": "saveDriverTelemetry",
     "surface": "ui/control-center.html"
   },
-  "event safety-car": {
-    "handler": "saveSafetyCar",
+  "event flags": {
+    "handler": "saveFlagSignals",
     "surface": "ui/control-center.html"
   }
 }

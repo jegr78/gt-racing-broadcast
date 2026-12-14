@@ -5381,15 +5381,24 @@ def t_race_control_turns_the_safety_car_on_and_off_and_each_change_is_audited():
     svc, _clock, path, _league = _ctl()
     assert svc.standings()["safety_car"] is None and svc.safety_car_state() is None
     st = svc.safety_car("race_control:Anna", True, ("chip",))
-    assert st["safety_car"] == {"since": 1_800_000_000.0, "by": "race_control:Anna", "shown": ["chip"]}, st["safety_car"]
+    assert st["safety_car"] == {"since": 1_800_000_000.0, "by": "race_control:Anna", "kind": "sc", "shown": ["chip"]}, \
+        st["safety_car"]
     again = svc.safety_car("race_control:Ben", True, ("graphic",))
     assert again["safety_car"]["by"] == "race_control:Anna", "a second press while it is out changes nothing"
+    vsc = svc.safety_car("race_control:Ben", True, ("chip",), kind="vsc")
+    assert vsc["safety_car"]["kind"] == "vsc" and vsc["safety_car"]["by"] == "race_control:Ben", \
+        f"the other kind replaces it: {vsc['safety_car']}"
     assert svc.safety_car("race_control:Ben", False)["safety_car"] is None
     assert svc.safety_car("race_control:Ben", False)["safety_car"] is None, "off twice stays off"
-    sc = [(r["who"], r["action"], r.get("on"), r.get("shown")) for r in _audit(path) if r["action"] == "safety_car"]
-    assert sc == [("race_control:Anna", "safety_car", True, ["chip"]), ("race_control:Ben", "safety_car", False, None)], \
+    try:
+        svc.safety_car("race_control:Ben", True, kind="fcy")
+        raise AssertionError("an unknown kind is refused")
+    except ValueError:
+        pass
+    sc = [(r["who"], r.get("on"), r.get("kind"), r.get("shown")) for r in _audit(path) if r["action"] == "safety_car"]
+    assert sc == [("race_control:Anna", True, "sc", ["chip"]), ("race_control:Ben", True, "vsc", ["chip"]),
+                  ("race_control:Ben", False, None, None)], \
         f"each real change is audited with the person, a repeated press is not: {sc}"
-
 
 def t_the_safety_car_survives_a_relay_restart_and_a_race_reset_but_not_a_new_event():
     svc, _clock, path, league = _ctl()

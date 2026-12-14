@@ -277,30 +277,30 @@ def t_the_review_marks_each_safety_car_phase_and_every_lap_driven_under_it():
         if sc is not None:
             d["safety_car"] = sc
         return d
-    samples = [(1.0, doc("waiting")), (2.0, doc("racing", False)), (3.0, doc("racing", True)),
-               (4.0, doc("racing", True)), (5.0, doc("racing", False)), (6.0, doc("racing", True)),
-               (7.0, doc("final_lap", True))]
+    samples = [(1.0, doc("waiting")), (2.0, doc("racing", None)), (3.0, doc("racing", True)),
+               (4.0, doc("racing", "sc")), (5.0, doc("racing", None)), (6.0, doc("racing", "vsc")),
+               (7.0, doc("racing", "sc")), (8.0, doc("final_lap", "sc"))]
     b64 = rv.pack({"samples": rv.encode_samples(samples)})
-    laps = [[1.0, 2.5], [2.5, 3.5], [4.2, 4.8], [5.2, 5.8], [5.8, 7.0]]
+    laps = [[1.0, 2.5], [2.5, 3.5], [4.2, 4.8], [5.2, 5.8], [5.8, 6.5], [6.5, 8.0]]
     got = _node(_core() + "\n(async function () {\n" +
                 "  const data = await ReviewCore.unpack(" + json.dumps(b64) + ");\n" +
                 "  const s = new ReviewCore.Samples(data.samples);\n" +
                 "  const ph = s.scPhases();\n" +
-                "  const m = s.moments([]).filter(x => x.kind.startsWith('sc')).map(x => [x.t, x.kind]);\n" +
+                "  const m = s.moments([]).filter(x => x.kind.startsWith('sc')).map(x => [x.t, x.kind, x.sc]);\n" +
                 "  const l = " + json.dumps(laps) + ".map(x => ReviewCore.underSc(ph, x[0], x[1]));\n" +
                 "  process.stdout.write(JSON.stringify([ph, m, l]));\n})();\n")
     if got is None:
         return
     phases, moments, under = got
-    assert phases == [[3.0, 5.0], [6.0, 7.0]], f"out from the first sample with it, in at the first without: {phases}"
-    assert moments == [[3.0, "sc"], [5.0, "sc_in"], [6.0, "sc"]], f"no 'in' while it is still out at the end: {moments}"
-    assert under == [False, True, True, False, True], f"a lap that touches a phase is a Safety Car lap: {under}"
+    assert phases == [[3.0, 5.0, "sc"], [6.0, 7.0, "vsc"], [7.0, 8.0, "sc"]], \
+        f"out from the first sample with it, in at the first without it or with the other kind: {phases}"
+    assert moments == [[3.0, "sc", "sc"], [5.0, "sc_in", "sc"], [6.0, "sc", "vsc"], [7.0, "sc", "sc"]], \
+        f"a switch to the other kind is no 'in', nor is the end of the recording: {moments}"
+    assert under == [None, "SC", "SC", None, "VSC", "SC"], f"a lap that touches a phase carries its kind: {under}"
     page = race_review_page.PAGE
-    assert '<option value="sc">Safety Car</option>' in page, "the moment filter offers the Safety Car"
-    assert 'id="sc" hidden>Safety Car</div>' in page and '$("sc").hidden = !s.safety_car;' in page, \
-        "the standings say when the Safety Car is out"
-    assert 'time.prepend(el("span", "pill sc", "SC"))' in page, "the lap table marks a Safety Car lap"
-
+    assert '<option value="sc">Safety Car and VSC</option>' in page, "the moment filter offers the Safety Car"
+    assert '$("sc").hidden = !s.safety_car;' in page, "the standings say when the Safety Car is out"
+    assert 'time.prepend(el("span", "pill sc", under))' in page, "the lap table marks a Safety Car lap"
 
 def t_an_old_recording_without_lap_times_still_gives_a_review():
     with tempfile.TemporaryDirectory() as d:
