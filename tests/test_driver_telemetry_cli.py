@@ -48,7 +48,7 @@ def _stop(rc, runtime):
         m.relay_stop = m.companion_stop = m.streams_stop = lambda a: None
         m._streams_static_dir = lambda: "/nonexistent-streams-dir"
         m._relay_is_alive = lambda: True
-        m._event_stop_review = lambda: reviews.append(True)
+        m._event_stop_review = lambda: reviews.append(dt.event_choice(runtime) is None or "kept")
         m._build_report_file = lambda: {"summary": "report"}
         with contextlib.redirect_stdout(io.StringIO()):
             m.event_stop(["--no-discord"])
@@ -63,11 +63,14 @@ def t_event_stop_writes_a_race_review_only_with_driver_telemetry_and_drops_the_e
     rc, runtime = _league("on")
     assert _stop(rc, runtime) == [True], "a telemetry event gets its race review"
     rc, runtime = _league("off")
+    dt.set_event(runtime, True)
+    assert _stop(rc, runtime) == ["kept"], "the relay keeps recording until the review flushed its laps"
+    rc, runtime = _league("off")
     assert _stop(rc, runtime) == [], "an event without driver data writes no race review"
     rc, runtime = _league("off")
     dt.set_event(runtime, True)
-    assert _stop(rc, runtime) == [True], "the event's own choice counts until the stop"
-    assert dt.event_choice(runtime) is None, "and the next event starts on the league's value"
+    _stop(rc, runtime)
+    assert dt.event_choice(runtime) is None, "the next event starts on the league's value"
 
 
 def t_event_telemetry_sets_the_event_and_the_league_value():
@@ -88,17 +91,25 @@ def t_event_telemetry_sets_the_event_and_the_league_value():
         assert d["ok"] is False and d["error"], f"{bad} is refused: {d}"
 
 
-def t_a_change_during_the_event_creates_or_ends_the_invite_and_timing_link():
+def t_an_event_without_telemetry_keeps_its_invite_as_the_event_marker():
     rc, runtime = _league("off")
     invite, timing = os.path.join(runtime, "driver-invite.json"), timing_link.path_in(runtime)
+    m._start_driver_invite(True, path=invite, links=False)
+    assert driver_invite.current(invite) and timing_link.current(timing) is None, \
+        "the invite marks the running event for a restart; no public timing link"
+    first = driver_invite.current(invite)["id"]
     m.driver_telemetry_data("on", rc=rc, runtime=runtime, alive=True)
-    assert driver_invite.current(invite) and timing_link.current(timing), \
-        "turned on mid-event, the drivers get an invite and the viewers a timing link"
+    assert driver_invite.current(invite)["id"] == first and timing_link.current(timing), \
+        "turned on mid-event, the viewers get a timing link and the invite stays"
     m.driver_telemetry_data("off", rc=rc, runtime=runtime, alive=True)
-    assert driver_invite.current(invite) is None and timing_link.current(timing) is None, \
-        "turned off, both links end"
+    assert driver_invite.current(invite) and timing_link.current(timing), \
+        "turned off, the relay refuses both routes; the event stays recognisable"
+
+
+def t_turned_on_between_events_makes_no_link():
+    rc, runtime = _league("off")
     m.driver_telemetry_data("on", rc=rc, runtime=runtime, alive=False)
-    assert driver_invite.current(invite) is None, "without a running event no link is made"
+    assert timing_link.current(timing_link.path_in(runtime)) is None, "without a running event no link is made"
 
 
 def t_a_bad_flag_value_stops_event_start():

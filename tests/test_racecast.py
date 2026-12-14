@@ -4088,7 +4088,13 @@ def t_event_start_and_stop_drive_the_invite():
     links, out = [], io.StringIO()
     assert _start([], running=False, league="off", links=links, out=out) == [True] and links == [False], \
         f"a league without driver telemetry starts its event without invite and timing link: {links}"
-    assert "driver telemetry off: no driver invite and no timing link" in out.getvalue(), out.getvalue()
+    assert "driver telemetry off: the drivers' invite and the public timing link stay closed" in out.getvalue(), \
+        out.getvalue()
+    posts, out = [], io.StringIO()
+    _start([], running=True, league="off", posts=posts, out=out)
+    assert posts == [f"http://127.0.0.1:{m.RELAY_PORT}/drivers/race/new-event"], \
+        f"a running relay starts a new event without driver telemetry too: {posts}"
+    assert "race data cleared and a new race recording" in out.getvalue(), out.getvalue()
     links = []
     _start(["--driver-telemetry", "on"], running=False, league="off", links=links)
     assert links == [True], "the producer turns it on for this event"
@@ -5471,6 +5477,23 @@ def t_event_takeover_qualifying_and_override_forwarded():
     finally:
         restore()
     assert captured["args"] == ["--stint", "9", "--qualifying"]   # override wins, mode forced
+
+
+def t_event_takeover_keeps_producer_as_driver_telemetry_choice():
+    restore = _with_env(RACECAST_SHEET_ID="S", RACECAST_SHEET_PUSH_URL="https://push")
+    got = []
+    try:
+        for a_on in (True, False):
+            with _takeover_sandbox(
+                    _relay_fetch_json=lambda url, timeout=3, on=a_on: {
+                        "league": {"sheet_id": "S"}, "driver_telemetry": on,
+                        "live": {"feed": "A", "stint": 2, "mode": "race"}},
+                    event_start=lambda a, **kw: got.append(a)):
+                m.event_takeover(["100.64.1.2"])
+    finally:
+        restore()
+    assert got == [["--stint", "2", "--driver-telemetry", "on"], ["--stint", "2", "--driver-telemetry", "off"]], \
+        f"B runs the event with A's driver telemetry choice: {got}"
 
 
 def t_event_takeover_pulls_event_title():

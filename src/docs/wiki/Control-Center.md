@@ -66,9 +66,9 @@ the event's GT7 layout for the telemetry (see [Telemetry](Telemetry)); a layout 
 "no line" has no downloaded racing line and shows a warning. **Driver telemetry** says
 whether this event runs the driver features and lets you set it for this event: **League
 setting** follows the league's `DRIVER_TELEMETRY` (Profile view), **On** or **Off for this
-event** overrides it until Stop event. Off hides the driver rows below; Start event then
-creates no invite and no timing link, and a change while the event runs creates or ends
-them ([Configuration](Configuration)). **Driver invite** shows the
+event** overrides it until Stop event. Off hides the driver rows below: the invite link
+does not open and the event has no public timing link. Turned on while the event runs,
+the drivers' invite opens and the timing link appears ([Configuration](Configuration)). **Driver invite** shows the
 link drivers open to send their telemetry ([driver guide](Driver-Telemetry)): **Start
 event** creates it or keeps it for a
 [continued event](Driver-Telemetry#new-event-or-continued-event), **Stop event** ends

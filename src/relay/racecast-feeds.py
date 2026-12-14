@@ -15464,6 +15464,7 @@ def make_handler(relay, panel_path=None, hud_source=None, hud_path=None, assets_
                         "producer": full.get("producer"),   # #317; name A for the takeover
                         "event_title": event_store.get() if event_store else "",
                         "timer": timer_store.summary() if timer_store else None,
+                        "driver_telemetry": full.get("driver_telemetry"),
                     })
                 if p == ["panel"]:
                     if not panel_path: return self._send({"error":"panel disabled"}, 404)
@@ -15775,6 +15776,10 @@ def make_handler(relay, panel_path=None, hud_source=None, hud_path=None, assets_
                     on = {"on": True, "off": False, "toggle": None}.get(p[2], "bad")
                     if on == "bad":
                         return self._send({"ok": False, "error": "verb must be on, off or toggle"}, 400)
+                    if not relay.driver_telemetry():   # without driver data a button only takes the table off
+                        if on is True:
+                            return self._send({"ok": False, "error": DRIVER_TELEMETRY_OFF}, 409)
+                        on = False
                     payload, status = set_live_timing(
                         relay, relay._obs if _obs_ws is not None else None, on,
                         who=getattr(self, "_race_who", None) or "companion",
@@ -17324,9 +17329,11 @@ def make_handler(relay, panel_path=None, hud_source=None, hud_path=None, assets_
                 if p == ["obs", "split"]:
                     payload, status = apply_split_state(relay, relay._obs)
                     return self._send(payload, status)
-                if p in (["obs", "live-timing"], ["obs", "quali-result"]) and body.get("on") is not False \
-                        and not relay.driver_telemetry():
-                    return self._send({"ok": False, "error": DRIVER_TELEMETRY_OFF}, 409)
+                if p in (["obs", "live-timing"], ["obs", "quali-result"]) and not relay.driver_telemetry():
+                    if body.get("toggle") is True and body.get("from") is True:
+                        body = {"on": False}   # a press on the shown table only takes it off
+                    elif body.get("on") is not False:
+                        return self._send({"ok": False, "error": DRIVER_TELEMETRY_OFF}, 409)
                 if p == ["obs", "live-timing"]:
                     if body.get("toggle") is True and not isinstance(body.get("from", False), bool):
                         return self._send({"ok": False, "error": "from must be true or false"}, 400)

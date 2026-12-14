@@ -3443,14 +3443,15 @@ function applyMode(qualifying){
   $("#modeChip").textContent = qualifying ? "QUALIFYING" : "RACE";
   $("#modeChip").classList.toggle("qual", qualifying);
   $("#modeSwitch").textContent = qualifying ? "switch → RACE" : "switch → QUALIFYING";
-  qualiResultBtn.hidden = !qualifying || !driverTelemetry;
+  qualiResultBtn.hidden = !qualifying || (!driverTelemetry && !qualiResultBtn.classList.contains("on"));
 }
 // Without driver telemetry (#1572) no driver table goes on air.
 let driverTelemetry = true;
 function applyDriverTelemetry(on){
   driverTelemetry = on;
-  liveTimingBtn.hidden = !on;
-  qualiResultBtn.hidden = !on || relayMode !== "qualifying";
+  // A table already on air keeps its key, so the director can take it off.
+  liveTimingBtn.hidden = !on && !liveTimingBtn.classList.contains("on");
+  qualiResultBtn.hidden = relayMode !== "qualifying" || (!on && !qualiResultBtn.classList.contains("on"));
 }
 // Kind-conditional cut (#307): a feed-less solo relay reports {solo:true}. Hide the
 // A/B feed, schedule and submission affordances and reveal the POV editor as its own

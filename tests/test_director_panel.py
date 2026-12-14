@@ -1051,7 +1051,8 @@ def t_quali_result_key_sits_beside_live_timing_in_qualifying_only():
            "buildGraphicBuses();")
     assert "toggleKeys.push(qualiResultBtn)" not in build, "the key follows the relay's switch, not an OBS item"
     assert 'mkKey("QUALI RESULT", ' in h, h.count("QUALI RESULT")
-    assert "qualiResultBtn.hidden = !qualifying || !driverTelemetry;" in _func_src(h, "applyMode"), \
+    assert 'qualiResultBtn.hidden = !qualifying || (!driverTelemetry && !qualiResultBtn.classList.contains("on"));' \
+        in _func_src(h, "applyMode"), \
         "the key shows in qualifying only, and only with driver telemetry"
     assert 'qualiResultBtn.classList.toggle("on", d.quali_result === true)' in h, \
         "the status poll lights the key from the relay's switch, so a reload or a second director sees it"

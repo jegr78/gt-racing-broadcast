@@ -128,7 +128,8 @@ TELEMETRY_RECORD=
 
 - **`DRIVER_TELEMETRY`** *(optional)*: `on` when the league's drivers send their GT7
   telemetry through the event's [invite link](Driver-Telemetry). Default off: an event then
-  runs the way it did before the driver features, with no invite and no public timing link,
+  runs the way it did before the driver features: the invite link does not open, there is
+  no public timing link,
   no Race start, no timing tower, no LIVE TIMING or QUALI RESULT on air, no Timing area in
   the cockpit and no race review. The race timer starts by hand on the Director Panel, and
   Race Control keeps the program, the RED FLAG, Final lap and the HUD message. Home in the
