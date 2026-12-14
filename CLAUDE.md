@@ -240,7 +240,7 @@ Security boundaries that apply everywhere:
   for all viewers that stretches their poll interval instead of turning anyone away, plus
   the roster's brand logos
   (`/console/timing/brand/<key>`, PNG only).
-- The `race_control` role reaches three program changes. The full `RED FLAG`
+- The `race_control` role reaches four program changes. The full `RED FLAG`
   (`POST /console/race-control/red-flag`, #1114) raises the Standby Cover, sets the HUD
   banner and holds the driver race. **Race start** (`POST
   /console/race-control/drivers/race/start`, #1324) rebuilds the driver race and arms
@@ -254,11 +254,16 @@ Security boundaries that apply everywhere:
   (any message of the Configuration vocabulary, empty clears), `.../formation-lap`, and
   **Final lap**, which shows `Final Lap` with the race's final lap; the relay clears
   `Formation Lap` when the race starts counting and turns `Final Lap` into `Chequered
-  Flag` at the leader's flag (`HudMessageAuto`). No step-up; all of them are logged with
-  the person's identity.
+  Flag` at the leader's flag (`HudMessageAuto`). **SAFETY CAR and VSC** (#1579): `POST
+  .../drivers/race/safety-car {on, kind: sc|vsc}`. Each Race Control flag signal (RED
+  FLAG, SAFETY CAR, VSC, green at Restart released and at the Safety Car's end) shows
+  the flag graphic, the HUD flag chip, both or nothing, as the league's `FLAG_ON_AIR`
+  chooses (`show_flag`); green takes the flag off air where no green image or word
+  exists. No step-up; all of them are logged with the person's identity.
   Every other program control stays director-gated, including putting the driver
-  dashboard or the live timing table (#1416) on air, or the qualifying result on it (#1515). Three relay automatics change the
-  program without a Director click: the auto-cover raises the Standby Cover over an
+  dashboard or the live timing table (#1416) on air, or the qualifying result on it (#1515). Four relay automatics change the
+  program without a Director click: the chequered flag at the leader's finish
+  (`HudMessageAuto`, as `FLAG_ON_AIR` chooses), the auto-cover raises the Standby Cover over an
   offline on-air source (`RACECAST_OBS_AUTO_COVER`, default on), the opt-in auto-failover
   cuts to Intermission on a lost on-air feed (`RACECAST_AUTO_FAILOVER`), and the live
   timing table's race-end automatic shows the table at the delayed finish and hides it

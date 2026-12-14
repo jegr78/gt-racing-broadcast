@@ -137,6 +137,17 @@ TELEMETRY_RECORD=
   event, and Stop event drops that choice. `racecast event telemetry` shows and sets both
   values; the Control Center's Profile view has the league switch.
 
+- **`FLAG_ON_AIR`** *(optional)*: what Race Control's flag signals put on air: `graphic`
+  (the flag image from the Sheet Assets: `Flag Red`, `Flag Safety Car`, `Flag Virtual
+  Safety Car`, `Flag Checkered`, `Flag Green`), `chip` (the HUD flag chip with the
+  league's word from the Configuration Flag column), `both` or `off`. Default `chip`. The
+  signals are RED FLAG, SAFETY CAR and VSC on the [Race Control desk](Console), green at
+  **Restart released** and when the Safety Car comes in, and the chequered flag at the
+  leader's finish. Green takes the flag off air where the league has neither a green image
+  nor a green word. RED FLAG keeps its Standby Cover and HUD message either way. `racecast
+  event flags graphic|chip|both|off` and the Control Center's Profile view set it; a
+  running relay uses the new value at the next signal.
+
 - **`TELEMETRY_RECORD`** *(optional, solo POV)*: `1` records the GT7 telemetry trace from
   relay start. The Director Panel `REC` key and `racecast telemetry record` toggle it live.
   See [Relay mode](Relay-Mode).

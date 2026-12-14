@@ -1882,6 +1882,7 @@ def t_a_safety_car_press_says_what_went_on_air_and_what_did_not():
              ({"race": {"safety_car": sc([])}, "problems": ["no Safety Car in the Sheet's Configuration Flag column"]},
               True, "sc"),
              ({"race": {"safety_car": None}, "problems": []}, False, "vsc"),
+             ({"race": {"safety_car": sc(["graphic"], "vsc")}, "problems": ["no VSC word"]}, True, "vsc"),
              ({"race": {"safety_car": None}, "problems": ["push failed"]}, False, "sc")]
     got = _desk_fn("safetyCarNote", "[" + ",".join(
         f"safetyCarNote({json.dumps(d)}, {json.dumps(on)}, {json.dumps(k)})" for d, on, k in cases) + "]")
@@ -1893,7 +1894,9 @@ def t_a_safety_car_press_says_what_went_on_air_and_what_did_not():
     assert got[3] == {"text": "Safety Car out, not on air: no Safety Car in the Sheet's Configuration Flag column",
                       "error": True}, got[3]
     assert got[4] == {"text": "VSC in", "error": False}, got[4]
-    assert got[5] == {"text": "Safety Car in; green flag: push failed", "error": True}, got[5]
+    assert got[6] == {"text": "Safety Car in; green flag: push failed", "error": True}, got[6]
+    assert got[5] == {"text": "VSC out: flag graphic; not on air: no VSC word", "error": True}, \
+        f"a part that went on air is named next to the one that did not: {got[5]}"
 
 
 def t_red_flag_and_restart_released_say_when_their_flag_did_not_go_on_air():

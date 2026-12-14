@@ -1524,15 +1524,17 @@ race of the event is in it, complete:
   recording** shows them: state, red flag, positions, gaps, intervals, laps down, pit
   stops, tyre, tyre sets and corrections;
 - the **Moments**: each race start, every pit stop with its count and tyre, each DC that
-  Race Control did not dismiss or withdraw, each red flag and each final lap, in time
-  order, with a filter by kind and **Show** to put the standings at that moment. The same
-  moments sit as marks under the slider, green for a start and a final lap, red for a DC
-  and a red flag, grey for a pit stop;
+  Race Control did not dismiss or withdraw, each red flag, each Safety Car and VSC out and
+  in, and each final lap, in time order, with a filter by kind and **Show** to put the
+  standings at that moment. The same moments sit as marks under the slider, green for a
+  start and a final lap, red for a DC and a red flag, amber for the Safety Car and the VSC,
+  grey for a pit stop. While a Safety Car or VSC is out, a banner above the standings
+  says so;
 - the disconnects and red flags with their decisions, each with **Show standings**;
 - the lap times per car and driver with the tyre and the pit stops. A lap GT7 kept out of
   its best lap while it was faster is marked invalid, and the best lap is the fastest one
-  GT7 took as its best. A recording made before lap times were recorded shows no lap
-  tables;
+  GT7 took as its best. A lap that touches a Safety Car or VSC phase carries an `SC` or
+  `VSC` mark. A recording made before lap times were recorded shows no lap tables;
 - every decision and correction of the event from `driver-race-audit.jsonl` with the
   person's name, with a filter.
 

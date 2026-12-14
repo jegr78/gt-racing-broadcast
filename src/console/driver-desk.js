@@ -418,9 +418,10 @@
     var problems = (d && d.problems) || [], name = SC_NAMES[kind] || SC_NAMES.sc;
     if (!on) return {text: name + " in" + (problems.length ? "; green flag: " + problems.join("; ") : ""),
                      error: problems.length > 0};
-    if (problems.length) return {text: name + " out, not on air: " + problems.join("; "), error: true};
     var shown = ((d.race && d.race.safety_car) || {}).shown || [];
     var names = shown.map(function (p) { return p === "graphic" ? "flag graphic" : "HUD flag"; });
+    if (problems.length) return {text: name + " out" + (names.length ? ": " + names.join(" and ") + ";" : ",") +
+                                       " not on air: " + problems.join("; "), error: true};
     return {text: name + " out: " + (names.length ? names.join(" and ") : "recorded, nothing on air by the league's choice"),
             error: false};
   }

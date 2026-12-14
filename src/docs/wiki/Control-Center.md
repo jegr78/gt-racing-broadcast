@@ -138,6 +138,12 @@ Everything that belongs to a **league**, gathered in one view (the model behind 
   folder PATH`.
 
   ![Control Center. Profile view: the Race review folder section](images/cc-profile-race-review.png)
+- **Flag signals**: what Race Control's RED FLAG, SAFETY CAR, VSC, the green flag at a
+  release and the chequered flag at the leader's finish put on air: the HUD flag chip, the
+  flag graphics from the Sheet, both, or nothing (`FLAG_ON_AIR`, see
+  [Configuration](Configuration)). Same as `racecast event flags`.
+
+  ![Control Center. Profile view: the Flag signals section](images/cc-profile-flags.png)
 - **Overlay CSS**: per-profile CSS for the relay-served **HUD** and **Timer** pages
   (`profiles/<active>/overlay/`; see [HUD overlays](HUD-Overlays)). **Save** writes the file;
   **Apply in OBS** reloads the browser sources (same as `obs refresh`). Edits apply live.
