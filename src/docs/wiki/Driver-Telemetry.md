@@ -50,7 +50,7 @@ starts over.
 
 Driving the next stint or segment too, like the Super Pole after Q1? The running sender
 signs you up for it without the invite page: see
-[Next stint or segment](#next-stint-or-segment). Every segment needs its own approval.
+**Next stint or segment** in its [Settings](#settings). Every segment needs its own approval.
 
 
 ## Qualifying segments
@@ -302,7 +302,7 @@ settings but cannot change them.
   used by the running sender, and Settings says so. Starting the sender with the invite
   page's command works as before. Such a run offers no Event box and leaves the joined
   event saved for the next practice start.
-- <a id="next-stint-or-segment"></a>**Next stint or segment.** While the sender sends to
+- **Next stint or segment.** While the sender sends to
   an event with your code, from a pasted command or one started from the invite page,
   this box names the stint or segment you are registered for and offers the event's
   others for your entry, like the Super Pole once Race Control confirmed your team
