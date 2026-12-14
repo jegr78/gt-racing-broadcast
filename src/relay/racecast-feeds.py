@@ -13665,7 +13665,7 @@ def make_handler(relay, panel_path=None, hud_source=None, hud_path=None, assets_
                  intermission_runtime_path=None, audience_runtime=None, youtube_service=None, twitch_service=None, radio_service=None, radio_native=None,
                  event_documents_source=None, browser_hosts=(), track_pick=None,
                  telemetry_probe_obj=None, driver_hub=None, driver_invite_path=None,
-                 drive_page_path=None, sender_script_path=None, driver_segments=None, driver_mode_segments=None, driver_on_air_segment=None, quali_advanced=None,
+                 drive_page_path=None, sender_script_path=None, driver_segments=None, driver_mode_segments=None, quali_advanced=None,
                  driver_desk_path=None, race_snapshot_page_path=None,
                  driver_race_svc=None, timing_link_path=None, timing_page_path=None,
                  timing_publisher=None, funnel_host=None, league_exporter=None,
@@ -16512,7 +16512,8 @@ def make_handler(relay, panel_path=None, hud_source=None, hud_path=None, assets_
                     # Its own status outside the failed-auth bucket: the sender polls it.
                     return self._send({"ok": False, "v": driver_ingest.CONTRACT, "pending": True,
                                        "error": "waiting for approval by Race Control"}, 423)
-                reg = dict(reg, entry=req["entry"], segment=req["segment"], name=req["name"])
+                reg = dict(reg, entry=req["entry"], segment=req["segment"], name=req["name"],
+                           follows=req.get("follows"))
                 roster = hud_source.roster_names() if hud_source else []
                 if roster and hub.entry_for(reg["conn"], reg["entry"]) not in roster:   # an unread roster blocks nobody
                     return self._drive_refuse(403, "this entry is no longer in the league's list: register again")
@@ -16605,7 +16606,7 @@ def make_handler(relay, panel_path=None, hud_source=None, hud_path=None, assets_
 
         def _drive_issue(self, invite, hub, client, entry, name, segment, besides=None):
             """Issue a pending registration after the qualifying and entry checks; `besides` is the
-            caller's own sender, which leaves the slot it moves out of."""
+            sender it follows, which leaves the slot the driver moves out of."""
             refused = self._quali_refusal(entry, segment, name)
             if refused:
                 return self._send({"error": refused[1]}, refused[0])
@@ -16614,7 +16615,7 @@ def make_handler(relay, panel_path=None, hud_source=None, hud_path=None, assets_
                                    "ask the producer or try again once one stops"}, 409)
             try:
                 issued = driver_invite.issue(invite, entry=entry, name=name, segment=segment)
-                _requests.add(driver_invite.verify(invite, issued), client=client)
+                _requests.add(driver_invite.verify(invite, issued), client=client, follows=besides)
             except OSError:
                 return self._send({"error": "the registration could not be saved: try again"}, 500)
             except driver_requests.Full as exc:
@@ -16680,13 +16681,10 @@ def make_handler(relay, panel_path=None, hud_source=None, hud_path=None, assets_
             else:
                 state = "receiving" if idle < DRIVE_QUIET_S else "quiet"
             shown = req or reg
-            on_air = driver_on_air_segment() if driver_on_air_segment else None
             return self._send({"state": state, "entry": shown.get("entry"), "segment": shown.get("segment"),
                                "name": shown.get("name"),
                                "quiet_s": round(idle) if state == "quiet" else None,
-                               "segments": self._drive_entry_segments(shown.get("entry")),
-                               "on_air": None if on_air is None else on_air == shown.get("segment")},
-                              no_store=True)
+                               "segments": self._drive_entry_segments(shown.get("entry"))}, no_store=True)
 
         def _probe_ingest(self, method):
             probe = telemetry_probe_obj
@@ -18939,11 +18937,6 @@ def main():
     def driver_mode_segments():
         """The labels of the event mode on air: the stints in a race, the segments in qualifying."""
         return segment_labels(relay.source)
-    def driver_on_air_segment():
-        """The stint or segment label of the schedule row on air, None without one."""
-        rows = schedule_rows(relay)
-        cur = live_schedule_row(rows, relay.on_air_row_idx()) if rows else None
-        return cur["stint"] if cur else None
     radio_link = getattr(engineer_live, "radio_link", None)
     def radio_snapshot():
         snapshot = engineer_live.snapshot() if engineer_live is not None else {}
@@ -19029,7 +19022,6 @@ def main():
         drive_page_path=drive_page_path, sender_script_path=sender_script_path,
         driver_desk_path=driver_desk_path, race_snapshot_page_path=race_snapshot_page_path,
         driver_segments=driver_segments, driver_mode_segments=driver_mode_segments,
-        driver_on_air_segment=driver_on_air_segment,
         quali_advanced=race_svc.quali_advanced, driver_race_svc=race_svc, league_exporter=league_exporter, league_live=league_live,
         timing_link_path=timing_link.path_in(runtime), timing_page_path=timing_page_path,
         timing_publisher=lambda **fns: timing_pubs.append(

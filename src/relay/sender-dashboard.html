@@ -375,12 +375,13 @@
       <div class="card" id="signup-card" hidden>
         <h3>Next stint or segment</h3>
         <p id="signup-where"></p>
-        <p>Driving the next one too, for example the Super Pole after Q1? Pick it and sign up: Race Control approves it like a registration on the invite page. The sender switches to it once Race Control approved it and your current one is off air.</p>
+        <p>Driving the next one too, for example the Super Pole after Q1? Pick it and sign up: Race Control approves it like a registration on the invite page. Once approved, press Switch now when your current one is over.</p>
         <div class="signup-add">
           <select id="signup-pick" aria-label="Stint or segment"></select>
           <button type="button" class="btn" id="signup-go">Sign up</button>
         </div>
         <p class="note" id="signup-note"></p>
+        <button type="button" class="btn" id="signup-switch" hidden>Switch now</button>
       </div>
       <div class="card">
         <h3>Send to another app</h3>
@@ -532,16 +533,20 @@
     if (!segments.length) return {hidden: true};
     var current = su.segment ? String(su.segment) : "";
     var out = {hidden: false, text: current ? "Registered for " + current + "." : "Registered without a stint or segment.",
-      options: segments.filter(function (s) { return s !== current; }), note: "", tone: ""};
+      options: segments.filter(function (s) { return s !== current; }), note: "", tone: "", canSwitch: false};
     var next = su.next;
     if (next && typeof next === "object") {
       var seg = String(next.segment);
       if (next.state === "rejected") {
         out.note = "Race Control rejected the sign-up for " + seg + ".";
         out.tone = "bad";
+      } else if (next.state === "ended") {
+        out.note = "The sign-up for " + seg + " no longer counts: sign up again.";
+        out.tone = "bad";
       } else if (next.state === "approved") {
-        out.note = "Race Control approved " + seg + ": the sender switches once " + (current || "your current one") + " is off air.";
+        out.note = "Race Control approved " + seg + ". Press Switch now once " + (current || "your current one") + " is over.";
         out.tone = "ok";
+        out.canSwitch = true;
       } else {
         out.note = "Signed up for " + seg + ": waiting for Race Control.";
         out.tone = "wait";
@@ -1197,6 +1202,7 @@
         if (su.options.indexOf(keep) >= 0) pick.value = keep;
       }
       $("signup-go").disabled = !su.options.length;
+      $("signup-switch").hidden = !su.canSwitch;
       if (!signingUp && !(signupRefused && !su.note)) note("signup-note", su.note, su.tone);
     }
   }
@@ -1325,6 +1331,17 @@
       signingUp = false;
       signupRefused = !ok;
       $("signup-go").disabled = false;
+      drawSettings();
+    });
+  });
+  $("signup-switch").addEventListener("click", function () {
+    signingUp = true;
+    signupRefused = false;
+    $("signup-switch").disabled = true;
+    send({switch: true}, "signup-note").then(function (ok) {
+      signingUp = false;
+      signupRefused = !ok;
+      $("signup-switch").disabled = false;
       drawSettings();
     });
   });

@@ -18,7 +18,6 @@ class _Relay:
     def __init__(self):
         self.state = {OLD: "approved", NEW: "pending"}
         self.segment = {OLD: "Q1 A", NEW: "SP"}
-        self.on_air = {OLD: True, NEW: False}
         self.signup = (200, {"ok": True, "code": NEW, "pending": True, "v": 1})
         self.seen, relay = [], self
 
@@ -36,7 +35,7 @@ class _Relay:
                 relay.seen.append(("GET", self.path, code, None))
                 self._answer(200, {"state": relay.state.get(code, "dropped"), "entry": "Team A #1",
                                    "segment": relay.segment.get(code), "name": "Max", "quiet_s": None,
-                                   "segments": ["Q1 A", "SP"], "on_air": relay.on_air.get(code)})
+                                   "segments": ["Q1 A", "SP"]})
 
             def do_POST(self):
                 body = self.rfile.read(int(self.headers.get("Content-Length") or 0))
@@ -67,31 +66,37 @@ def _sign_up(run, segment):
                        headers={"X-Sender-Token": run.token()})
 
 
+def _switch(run):
+    return ss._request("POST", run.port, "/settings", body={"switch": True}, headers={"X-Sender-Token": run.token()})
+
+
 def _signup_view(run):
     return ss._get(run.port, "/settings")[1]["signup"]
 
 
 @ss._slow_poll
-def t_a_command_line_run_signs_up_and_switches_once_approved_and_the_old_segment_is_off_air():
+def t_a_command_line_run_signs_up_and_switches_by_hand_once_approved():
     relay, listen = _Relay(), base._free_udp_port()
     run = ss._Run(["--url", relay.ingest, "--code", OLD, "--listen", str(listen)], seconds=6.0, packets_to=listen)
     try:
         view = run.until(lambda: (lambda v: v if v and v["segments"] else None)(_signup_view(run)),
                          "the sign-up offer")
         assert view == {"segment": "Q1 A", "segments": ["Q1 A", "SP"], "next": None}, view
+        st, text = _switch(run)
+        assert st == 400 and "not approved" in text, f"nothing to switch to before an approval: {st} {text}"
         st, body = _sign_up(run, "SP")
         assert st == 200 and body["signup"]["next"] == {"segment": "SP", "state": "pending"}, (st, body)
         posted = [(c, json.loads(b)) for m, p, c, b in relay.seen if p.endswith("/reregister")]
         assert posted == [(OLD, {"segment": "SP"})], f"the sign-up carries the current code: {posted}"
+        assert _switch(run)[0] == 400, "a waiting sign-up cannot be switched to"
         relay.state[NEW] = "approved"
         run.until(lambda: (_signup_view(run)["next"] or {}).get("state") == "approved", "the approval")
         time.sleep(0.6)
-        assert not relay.uploads_with(NEW), "the sender keeps the Q1 code while Q1 is on air"
-        relay.on_air[OLD] = False
+        assert not relay.uploads_with(NEW), "the sender keeps the current code until the driver switches"
+        st, body = _switch(run)
+        assert st == 200 and body["signup"]["next"] is None, (st, body)
         run.until(lambda: relay.uploads_with(NEW), "the upload with the SP code")
-        view = run.until(lambda: (lambda v: v if v["segment"] == "SP" else None)(_signup_view(run)),
-                         "the status of the SP registration")
-        assert view["next"] is None, view
+        run.until(lambda: _signup_view(run)["segment"] == "SP", "the status of the SP registration")
         for path in ("/settings", "/status", "/log"):
             assert NEW not in json.dumps(ss._get(run.port, path)[1]), "%s never carries the code" % path
     finally:
@@ -107,11 +112,14 @@ def t_a_rejected_sign_up_keeps_the_current_code():
     try:
         run.until(lambda: _signup_view(run)["segments"], "the sign-up offer")
         assert _sign_up(run, "SP")[0] == 200
-        relay.state[NEW], relay.on_air[OLD] = "rejected", False
+        relay.state[NEW] = "rejected"
         run.until(lambda: (_signup_view(run)["next"] or {}).get("state") == "rejected", "the rejection")
         assert run.status()["race_control"]["state"] == "approved", "the Q1 registration still counts"
-        time.sleep(0.6)
-        assert not relay.uploads_with(NEW), "a rejected code is never used"
+        assert _switch(run)[0] == 400, "a rejected sign-up cannot be switched to"
+        relay.state[NEW] = "dropped"
+        assert _sign_up(run, "SP")[0] == 200
+        run.until(lambda: (_signup_view(run)["next"] or {}).get("state") == "ended", "a dropped sign-up")
+        assert not relay.uploads_with(NEW), "a rejected or dropped code is never used"
     finally:
         run.finish()
         relay.close()
@@ -137,7 +145,6 @@ def t_the_relays_refusal_reaches_the_page_in_its_own_words():
 @ss._slow_poll
 def t_a_joined_practice_run_saves_the_new_code_once_it_switches():
     relay, listen = _Relay(), base._free_udp_port()
-    relay.on_air[OLD] = False
     run = ss._Run(["--listen", str(listen)], seconds=5.0, packets_to=listen)
     try:
         assert ss._event_off_settings(run)["signup"] is None, "practice signs up for nothing"
@@ -149,6 +156,8 @@ def t_a_joined_practice_run_saves_the_new_code_once_it_switches():
         run.until(lambda: (_signup_view(run) or {}).get("segments"), "the sign-up offer")
         relay.state[NEW] = "approved"
         assert _sign_up(run, "SP")[0] == 200
+        run.until(lambda: (_signup_view(run)["next"] or {}).get("state") == "approved", "the approval")
+        assert _switch(run)[0] == 200
         run.until(lambda: relay.uploads_with(NEW), "the upload with the SP code")
         with open(run.settings, encoding="utf-8") as fh:
             saved = json.load(fh)["event"]
@@ -163,7 +172,6 @@ def t_a_joined_practice_run_saves_the_new_code_once_it_switches():
 @ss._slow_poll
 def t_leaving_the_event_drops_a_waiting_sign_up():
     relay, listen = _Relay(), base._free_udp_port()
-    relay.on_air[OLD] = False
     run = ss._Run(["--listen", str(listen)], seconds=5.0, packets_to=listen)
     join = {"join": ss._cmd(relay, OLD).replace(" --tui", "")}
     try:
@@ -175,8 +183,9 @@ def t_leaving_the_event_drops_a_waiting_sign_up():
         assert ss._request("POST", run.port, "/settings", body=join, headers={"X-Sender-Token": run.token()})[0] == 200
         relay.state[NEW] = "approved"
         time.sleep(0.8)
-        assert not relay.uploads_with(NEW), "a sign-up from before the leave never switches the new join"
         assert _signup_view(run)["next"] is None, "nothing waits after the leave"
+        assert _switch(run)[0] == 400 and not relay.uploads_with(NEW), \
+            "a sign-up from before the leave never switches the new join"
     finally:
         run.finish()
         relay.close()

@@ -309,11 +309,12 @@ settings but cannot change them.
   advances. Pick one and press **Sign up**. Your entry and name stay the same; to change
   them, register again on the invite page. Race Control approves the sign-up like a
   registration on the invite page. The box says `Signed up for SP: waiting for Race
-  Control`, then `Race Control approved SP: the sender switches once Q1 A is off air`.
-  Until then the sender keeps sending for the current one, so nothing of it is lost. A
-  rejected sign-up says so and the current registration goes on. Leaving or joining
-  another event drops a sign-up that still waits. A joined event saves the new code, so
-  the next start uses it. The box shows only in the browser on the device that runs the
+  Control`, then `Race Control approved SP. Press Switch now once Q1 A is over.` The
+  sender keeps sending for the current one until you press **Switch now**, so nothing of
+  it is lost; switch before your next session starts. A rejected sign-up says so and the
+  current registration goes on. Signing up again drops the earlier sign-up that still
+  waits, and so does leaving or joining another event. A joined event saves the new
+  code, so the next start uses it. The box shows only in the browser on the device that runs the
   sender, and only for an event with stints or segments.
 - **Send to another app.** For SimHub, GT Race Engineer or a similar app: type the
   address that app receives on, like `127.0.0.1:20777`, press **Add** and enter the same
@@ -327,7 +328,7 @@ settings but cannot change them.
 
 ![Settings: Event in practice mode, with a pasted command before Join](images/sender-settings-event.png)
 
-![Settings: Next stint or segment, the Super Pole approved while Q1 A is on air](images/sender-settings-signup.png)
+![Settings: Next stint or segment, the Super Pole approved with Switch now](images/sender-settings-signup.png)
 
 ### Log
 

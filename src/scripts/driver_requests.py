@@ -215,9 +215,10 @@ class Store:
             return [dict(copy.deepcopy(r), disconnected=r["conn"] in self._disconnected)
                     for r in self._reqs.values()]
 
-    def add(self, reg, client=""):
+    def add(self, reg, client="", follows=None):
         """The request of a verified code (`driver_invite.verify`) from `client`; an
-        existing one is returned unchanged. A client over its own cap, for one entry
+        existing one is returned unchanged. `follows` is the registration this one signs up
+        after; its earlier sign-up that still waits is dropped. A client over its own cap, for one entry
         and stint or in all, loses its own oldest waiting request, never another
         client's. Raises Full while too many wait in all or the file is full."""
         with self._lock:
@@ -226,6 +227,9 @@ class Store:
             if reg["conn"] in self._reqs:
                 return copy.deepcopy(self._reqs[reg["conn"]])
             snapshot, evicted = copy.deepcopy(self._reqs), dict(self._evicted)
+            if follows is not None:
+                for c in [c for c, r in self._reqs.items() if r.get("follows") == follows and r["status"] == "pending"]:
+                    self._evict(c)
             client = str(client)[:64]
             slot = (reg["entry"], reg["segment"])
             own = [c for c, r in self._reqs.items() if r["status"] == "pending" and r["client"] == client]
@@ -251,6 +255,8 @@ class Store:
             fields = {k: reg[k] for k in ("entry", "segment", "name")}
             rec = dict(fields, conn=reg["conn"], status="pending", ts=self._wall(),
                        registered=dict(fields), who=None, decided=None, client=client)
+            if follows is not None:
+                rec["follows"] = str(follows)[:32]
             self._reqs[reg["conn"]] = rec
             self._commit(snapshot, evicted)
             return copy.deepcopy(rec)

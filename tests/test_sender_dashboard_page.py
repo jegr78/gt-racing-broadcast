@@ -309,32 +309,35 @@ def t_the_signup_block_offers_the_other_segments_and_says_what_waits():
     su = {"segment": "Q1 A", "segments": ["Q1 A", "SP"], "next": None}
     got = _run("[P.signupBlock(false, %s), P.signupBlock(true, null), P.signupBlock(true, %s),"
                " P.signupBlock(true, %s), P.signupBlock(true, %s), P.signupBlock(true, %s),"
-               " P.signupBlock(true, %s)]" % (
+               " P.signupBlock(true, %s), P.signupBlock(true, %s)]" % (
                    json.dumps(su), json.dumps(su),
                    json.dumps(dict(su, next={"segment": "SP", "state": "pending"})),
                    json.dumps(dict(su, next={"segment": "SP", "state": "approved"})),
                    json.dumps(dict(su, next={"segment": "SP", "state": "rejected"})),
-                   json.dumps(dict(su, segments=[], segment=None))))
+                   json.dumps(dict(su, segments=[], segment=None)),
+                   json.dumps(dict(su, next={"segment": "SP", "state": "ended"}))))
     if got is None:
         return
     assert got[0] == {"hidden": True} and got[1] == {"hidden": True}, \
         "a phone, or a run without an event code, shows no sign-up: %r" % got[:2]
-    assert got[2] == {"hidden": False, "text": "Registered for Q1 A.", "options": ["SP"], "note": "", "tone": ""}, got[2]
-    assert got[3]["note"] == "Signed up for SP: waiting for Race Control." and got[3]["tone"] == "wait", got[3]
-    assert got[4]["note"] == "Race Control approved SP: the sender switches once Q1 A is off air." \
-        and got[4]["tone"] == "ok", got[4]
+    assert got[2] == {"hidden": False, "text": "Registered for Q1 A.", "options": ["SP"], "note": "", "tone": "",
+                      "canSwitch": False}, got[2]
+    assert got[3]["note"] == "Signed up for SP: waiting for Race Control." and not got[3]["canSwitch"], got[3]
+    assert got[4]["note"] == "Race Control approved SP. Press Switch now once Q1 A is over." \
+        and got[4]["tone"] == "ok" and got[4]["canSwitch"], "only an approved sign-up offers the switch: %r" % got[4]
     assert got[5]["note"] == "Race Control rejected the sign-up for SP." and got[5]["tone"] == "bad", got[5]
     assert got[6] == {"hidden": True}, "an event without stints or segments offers no sign-up: %r" % got[6]
+    assert got[7]["note"] == "The sign-up for SP no longer counts: sign up again." and got[7]["tone"] == "bad", got[7]
 
 
 def t_the_signup_block_posts_the_segment_through_the_settings():
     src = _text(PAGE)
     for needle in ('id="signup-card"', 'id="signup-where"', 'id="signup-pick"', 'id="signup-go"', 'id="signup-note"',
-                   ">Sign up<"):
+                   ">Sign up<", 'id="signup-switch"', ">Switch now<"):
         assert needle in src, "the Settings sign-up block has %s" % needle
     assert "hidden" in src[src.index('id="signup-card"'):src.index('id="signup-card"') + 40], \
         "the block starts hidden, so a phone never shows it"
-    assert "send({segment: " in src, "the sign-up goes through the settings POST"
+    assert "send({segment: " in src and "send({switch: true}" in src, "sign-up and switch go through the settings POST"
     assert "P.signupBlock(local, settings && settings.signup)" in src, \
         "the block is drawn from the local settings answer only"
 

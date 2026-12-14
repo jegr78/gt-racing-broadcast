@@ -108,7 +108,8 @@ class Hub:
                     if conn not in self._conns and len(self._conns) >= self._max:
                         raise IngestError("too many senders for this event", 429)
                     allowed = 2 if self._multi_lobby() else 1
-                    peers = [m for c, m in live.items() if m["entry"] == entry and c != conn]
+                    peers = [m for c, m in live.items()
+                             if m["entry"] == entry and c not in (conn, reg.get("follows"))]
                     if len(peers) >= allowed:
                         raise IngestError(
                             "this team already has two senders" if allowed == 2
