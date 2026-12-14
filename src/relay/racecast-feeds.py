@@ -13665,7 +13665,7 @@ def make_handler(relay, panel_path=None, hud_source=None, hud_path=None, assets_
                  intermission_runtime_path=None, audience_runtime=None, youtube_service=None, twitch_service=None, radio_service=None, radio_native=None,
                  event_documents_source=None, browser_hosts=(), track_pick=None,
                  telemetry_probe_obj=None, driver_hub=None, driver_invite_path=None,
-                 drive_page_path=None, sender_script_path=None, driver_segments=None, driver_mode_segments=None, quali_advanced=None,
+                 drive_page_path=None, sender_script_path=None, driver_segments=None, driver_mode_segments=None, driver_on_air_segment=None, quali_advanced=None,
                  driver_desk_path=None, race_snapshot_page_path=None,
                  driver_race_svc=None, timing_link_path=None, timing_page_path=None,
                  timing_publisher=None, funnel_host=None, league_exporter=None,
@@ -16536,6 +16536,8 @@ def make_handler(relay, panel_path=None, hud_source=None, hud_path=None, assets_
             presented = (parse_qs(urlparse(self.path).query).get("i") or [""])[0]
             if rest == ["status"] and method == "GET" and not presented:
                 return self._drive_status(invite, hub)   # the sender has the code, not the link
+            if rest == ["reregister"] and method == "POST" and not presented:
+                return self._drive_reregister(invite, hub)
             if not invite or not hmac.compare_digest(presented.encode("utf-8", "replace"),
                                                      invite["id"].encode("utf-8")):
                 return self._drive_refuse(403, "this invite link is not valid (any more)")
@@ -16562,22 +16564,9 @@ def make_handler(relay, panel_path=None, hud_source=None, hud_path=None, assets_
             if rest == ["sender.py"] and method == "GET":
                 return self._send_file(sender_script_path, "text/x-python; charset=utf-8")
             if rest == ["register"] and method == "POST":
-                client = drive_client_key(self.client_address[0] if self.client_address else "?", self.headers)
-                if not _drive_register_rl.allow(client):
-                    return self._send({"error": "too many registrations: try again in a minute"}, 429)
-                try:
-                    length = int(self.headers.get("Content-Length") or 0)
-                except ValueError:
-                    length = -1
-                if not 0 < length <= 4096:
-                    return self._drive_refuse(400, "bad body length")
-                try:
-                    body = json.loads(self.rfile.read(length))
-                except ValueError:
-                    body = None
-                self._body_consumed = True
-                if not isinstance(body, dict):
-                    return self._send({"error": "body must be a JSON object"}, 400)
+                client, body = self._drive_signup_body()
+                if body is None:
+                    return None
                 entries = hud_source.roster_names() if hud_source else []
                 segment = body.get("segment") or None
                 if body.get("entry") not in entries:
@@ -16588,25 +16577,88 @@ def make_handler(relay, panel_path=None, hud_source=None, hud_path=None, assets_
                     segment = None   # the page offered no label: register by entry only
                 elif segment not in offered:
                     return self._send({"error": "pick your stint or segment from the list"}, 400)
-                refused = self._quali_refusal(body["entry"], segment, body.get("name"))
-                if refused:
-                    return self._send({"error": refused[1]}, refused[0])
-                if hub.entry_full(body["entry"]):
-                    return self._send({"error": "this entry already has its live senders: "
-                                       "ask the producer or try again once one stops"}, 409)
-                try:
-                    issued = driver_invite.issue(invite, entry=body["entry"],
-                                                 name=body.get("name"), segment=segment)
-                    _requests.add(driver_invite.verify(invite, issued), client=client)
-                except OSError:
-                    return self._send({"error": "the registration could not be saved: try again"}, 500)
-                except driver_requests.Full as exc:
-                    return self._send({"error": f"{exc}: ask Race Control"}, 429)
-                except ValueError as exc:
-                    return self._send({"error": str(exc)}, 400)
-                return self._send({"ok": True, "code": issued, "pending": True,
-                                   "v": driver_ingest.CONTRACT}, no_store=True)
+                return self._drive_issue(invite, hub, client, body["entry"], body.get("name"), segment)
             return self._drive_refuse(404, "not found")
+
+        def _drive_signup_body(self):
+            """(client, body) of a sign-up within the rate limit, else (client, None) once refused."""
+            client = drive_client_key(self.client_address[0] if self.client_address else "?", self.headers)
+            if not _drive_register_rl.allow(client):
+                self._send({"error": "too many registrations: try again in a minute"}, 429)
+                return client, None
+            try:
+                length = int(self.headers.get("Content-Length") or 0)
+            except ValueError:
+                length = -1
+            if not 0 < length <= 4096:
+                self._drive_refuse(400, "bad body length")
+                return client, None
+            try:
+                body = json.loads(self.rfile.read(length))
+            except ValueError:
+                body = None
+            self._body_consumed = True
+            if not isinstance(body, dict):
+                self._send({"error": "body must be a JSON object"}, 400)
+                return client, None
+            return client, body
+
+        def _drive_issue(self, invite, hub, client, entry, name, segment, besides=None):
+            """Issue a pending registration after the qualifying and entry checks; `besides` is the
+            caller's own sender, which leaves the slot it moves out of."""
+            refused = self._quali_refusal(entry, segment, name)
+            if refused:
+                return self._send({"error": refused[1]}, refused[0])
+            if hub.entry_full(entry, besides=besides):
+                return self._send({"error": "this entry already has its live senders: "
+                                   "ask the producer or try again once one stops"}, 409)
+            try:
+                issued = driver_invite.issue(invite, entry=entry, name=name, segment=segment)
+                _requests.add(driver_invite.verify(invite, issued), client=client)
+            except OSError:
+                return self._send({"error": "the registration could not be saved: try again"}, 500)
+            except driver_requests.Full as exc:
+                return self._send({"error": f"{exc}: ask Race Control"}, 429)
+            except ValueError as exc:
+                return self._send({"error": str(exc)}, 400)
+            return self._send({"ok": True, "code": issued, "pending": True,
+                               "v": driver_ingest.CONTRACT}, no_store=True)
+
+        def _drive_entry_segments(self, entry):
+            """The stints or segments `entry` can register for, as the invite page offers them."""
+            listed = driver_mode_segments or driver_segments
+            offered = listed() if (listed and not relay.solo) else []
+            plan = self._quali_signup()
+            if plan is not None and offered:
+                segments, roster = plan
+                return quali_plan.segments_for(entry, segments, roster, quali_advanced)
+            return offered
+
+        def _drive_reregister(self, invite, hub):
+            """The same driver signs up for another stint or segment with their code; Race Control
+            approves it anew."""
+            reg = driver_invite.verify(invite, self.headers.get("X-Driver-Code"))
+            if reg is None:
+                return self._drive_refuse(403, "invalid or revoked code: register again on the invite page")
+            req = _requests.get(reg["conn"])
+            if _requests.was_disconnected(reg["conn"]):
+                return self._drive_refuse(410, "disconnected by the producer: register again on the invite page")
+            if req is None:
+                return self._drive_refuse(403, "unknown registration: register again on the invite page")
+            if req["status"] == "rejected":
+                return self._drive_refuse(410, "Race Control rejected this registration: "
+                                               "register again on the invite page")
+            client, body = self._drive_signup_body()
+            if body is None:
+                return None
+            segment = body.get("segment")
+            listed = driver_mode_segments or driver_segments
+            if segment not in (listed() if (listed and not relay.solo) else []):
+                return self._send({"error": "pick your stint or segment from the list"}, 400)
+            if segment == req["segment"]:
+                return self._send({"error": f"you are already registered for {segment}"}, 400)
+            entry = hub.entry_for(reg["conn"], req["entry"])
+            return self._drive_issue(invite, hub, client, entry, req["name"], segment, besides=reg["conn"])
 
         def _drive_status(self, invite, hub):
             """Where the driver's own registration stands, for the invite page."""
@@ -16628,9 +16680,13 @@ def make_handler(relay, panel_path=None, hud_source=None, hud_path=None, assets_
             else:
                 state = "receiving" if idle < DRIVE_QUIET_S else "quiet"
             shown = req or reg
+            on_air = driver_on_air_segment() if driver_on_air_segment else None
             return self._send({"state": state, "entry": shown.get("entry"), "segment": shown.get("segment"),
                                "name": shown.get("name"),
-                               "quiet_s": round(idle) if state == "quiet" else None}, no_store=True)
+                               "quiet_s": round(idle) if state == "quiet" else None,
+                               "segments": self._drive_entry_segments(shown.get("entry")),
+                               "on_air": None if on_air is None else on_air == shown.get("segment")},
+                              no_store=True)
 
         def _probe_ingest(self, method):
             probe = telemetry_probe_obj
@@ -18883,6 +18939,11 @@ def main():
     def driver_mode_segments():
         """The labels of the event mode on air: the stints in a race, the segments in qualifying."""
         return segment_labels(relay.source)
+    def driver_on_air_segment():
+        """The stint or segment label of the schedule row on air, None without one."""
+        rows = schedule_rows(relay)
+        cur = live_schedule_row(rows, relay.on_air_row_idx()) if rows else None
+        return cur["stint"] if cur else None
     radio_link = getattr(engineer_live, "radio_link", None)
     def radio_snapshot():
         snapshot = engineer_live.snapshot() if engineer_live is not None else {}
@@ -18968,6 +19029,7 @@ def main():
         drive_page_path=drive_page_path, sender_script_path=sender_script_path,
         driver_desk_path=driver_desk_path, race_snapshot_page_path=race_snapshot_page_path,
         driver_segments=driver_segments, driver_mode_segments=driver_mode_segments,
+        driver_on_air_segment=driver_on_air_segment,
         quali_advanced=race_svc.quali_advanced, driver_race_svc=race_svc, league_exporter=league_exporter, league_live=league_live,
         timing_link_path=timing_link.path_in(runtime), timing_page_path=timing_page_path,
         timing_publisher=lambda **fns: timing_pubs.append(

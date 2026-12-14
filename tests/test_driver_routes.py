@@ -403,13 +403,15 @@ class _PlanHud:
         return self.change
 
 
-def _quali_serve(plan, labels, mode="qualifying", change=True, advanced=None):
+def _quali_serve(plan, labels, mode="qualifying", change=True, advanced=None, on_air=None):
     """A multi-lobby relay whose Qualifying tab has `labels` rows with `plan` cells."""
     qs = g.m.ScheduleSource("", os.path.join(tempfile.mkdtemp(), "q.txt"), None)
     qs.rows = [("", "", label, line) for line, label in enumerate(labels, 2)]
     qs._segment_plan = plan
     extra = {"quali_advanced": advanced} if advanced else {}
-    srv, port, path, hub = _serve(solo=False, hud_source=_PlanHud(change),
+    if on_air:
+        extra["driver_on_air_segment"] = on_air
+    srv, port, path, hub = _serve(solo=False, hud_source=_PlanHud(change), segments=labels,
                                   driver_mode_segments=lambda: g.m.segment_labels(srv.relay.source), **extra)
     srv.relay.qual_source = qs
     srv.relay.mode = mode
@@ -457,6 +459,86 @@ def t_a_team_cannot_sign_up_for_a_segment_it_does_not_drive():
         code, text, _h = _register(port, invite, entry="Team A #1", name="Max", segment="SP")
         assert code == 400 and "does not drive SP" in text, f"SP waits for the advance: {code} {text}"
         assert _register(port, invite, entry="Team A #1", name="Max", segment="Q1 A")[0] == 200
+    finally:
+        srv.shutdown()
+
+
+def _reregister(port, code, **body):
+    return _req(port, "/console/drive/reregister", json.dumps(body).encode(),
+                {"Content-Type": "application/json", "X-Driver-Code": code})
+
+
+def t_a_registered_driver_signs_up_for_the_next_segment_with_the_code():
+    srv, port, path, _hub = _quali_serve(GROUPS, ["Q1 A", "Q1 B", "SP"], advanced=lambda _l: ["Team A #1"])
+    try:
+        invite = driver_invite.create(path)["id"]
+        q1 = _approved(port, path, invite, entry="Team A #1", name="Max", segment="Q1 A")
+        st, text, _h = _reregister(port, q1, segment="SP", entry="Team B #2", name="Ann")
+        assert st == 200 and json.loads(text)["pending"], (st, text)
+        sp = json.loads(text)["code"]
+        reg = driver_invite.verify(driver_invite.current(path), sp)
+        assert (reg["entry"], reg["name"], reg["segment"]) == ("Team A #1", "Max", "SP"), \
+            f"entry and name stay the registration's, only the segment changes: {reg}"
+        st, text, _h = _req(port, "/console/drive/status", headers={"X-Driver-Code": sp})
+        assert st == 200 and json.loads(text)["state"] == "pending", f"Race Control approves it anew: {text}"
+        st, text, _h = _req(port, "/console/drive/status", headers={"X-Driver-Code": q1})
+        assert json.loads(text)["state"] == "approved", f"the Q1 registration stays as it was: {text}"
+    finally:
+        srv.shutdown()
+
+
+def t_the_driver_status_lists_the_segments_and_says_which_is_on_air():
+    srv, port, path, _hub = _quali_serve(GROUPS, ["Q1 A", "Q1 B", "SP"], advanced=lambda _l: ["Team A #1"],
+                                         on_air=lambda: "Q1 A")
+    try:
+        invite = driver_invite.create(path)["id"]
+        q1 = _approved(port, path, invite, entry="Team A #1", name="Max", segment="Q1 A")
+        body = json.loads(_req(port, "/console/drive/status", headers={"X-Driver-Code": q1})[1])
+        assert body["segments"] == ["Q1 A", "SP"] and body["on_air"] is True, \
+            f"the team's own segments, and its registration's segment is on air: {body}"
+        sp = json.loads(_reregister(port, q1, segment="SP")[1])["code"]
+        body = json.loads(_req(port, "/console/drive/status", headers={"X-Driver-Code": sp})[1])
+        assert body["on_air"] is False, body
+    finally:
+        srv.shutdown()
+
+
+def t_a_new_segment_sign_up_is_checked_like_a_registration():
+    srv, port, path, hub = _quali_serve(GROUPS, ["Q1 A", "Q1 B", "SP"])
+    try:
+        invite = driver_invite.create(path)["id"]
+        q1 = _approved(port, path, invite, entry="Team A #1", name="Max", segment="Q1 A")
+        st, text, _h = _reregister(port, q1, segment="SP")
+        assert st == 400 and "does not drive SP" in text, f"SP waits for the advance: {st} {text}"
+        st, text, _h = _reregister(port, q1, segment="Q1 A")
+        assert st == 400 and "already registered for Q1 A" in text, (st, text)
+        st, text, _h = _reregister(port, q1, segment="Nope")
+        assert st == 400 and "pick your stint or segment" in text, (st, text)
+        st, text, _h = _reregister(port, "D1:forged.sig", segment="SP")
+        assert st == 403 and "register again on the invite page" in text, (st, text)
+        other = json.loads(_register(port, invite, entry="Team B #2", name="Lea", segment="Q1 B")[1])["code"]
+        assert _post(port, "/drivers/requests/reject", {"conn": _conn_of(path, other)})[0] == 200
+        st, text, _h = _reregister(port, other, segment="Q1 B")
+        assert st == 410 and "Race Control rejected" in text, f"a rejected registration starts over: {st} {text}"
+        driver_invite.create(path)
+        st, text, _h = _reregister(port, q1, segment="SP")
+        assert st == 403 and "register again" in text, f"a new invite revokes the code: {st} {text}"
+    finally:
+        srv.shutdown()
+
+
+def t_the_own_live_sender_does_not_fill_the_entry_for_the_next_segment():
+    srv, port, path, hub = _quali_serve(GROUPS, ["Q1 A", "Q1 B", "SP"], advanced=lambda _l: ["Team A #1"])
+    try:
+        invite = driver_invite.create(path)["id"]
+        mine = _approved(port, path, invite, entry="Team A #1", name="Max", segment="Q1 A")
+        mate = _approved(port, path, invite, entry="Team A #1", name="Ann", segment="Q1 A")
+        batch = tp.encode_batch([_wire(1)])
+        for code in (mine, mate):
+            assert _req(port, "/console/drive/ingest", batch, {"X-Driver-Code": code})[0] == 200
+        assert hub.entry_full("Team A #1"), "two live senders fill a multi-lobby entry"
+        st, text, _h = _reregister(port, mine, segment="SP")
+        assert st == 200, f"the caller's own sender leaves the slot it moves out of: {st} {text}"
     finally:
         srv.shutdown()
 
@@ -616,7 +698,7 @@ def t_a_driver_follows_the_registration_from_waiting_to_live():
             return st, (json.loads(text) if text.startswith("{") else text), h
         st, body, h = status()
         assert st == 200 and body == {"state": "pending", "entry": "Team A #1", "segment": None, "name": "Max",
-                                      "quiet_s": None}, body
+                                      "quiet_s": None, "segments": [], "on_air": None}, body
         assert "no-store" in h.get("Cache-Control", ""), "a status is never cached"
         assert _post(port, "/drivers/requests/approve", {"conn": conn})[0] == 200
         assert status()[1]["state"] == "approved", "approved, no data from the sender yet"

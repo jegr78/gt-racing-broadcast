@@ -162,13 +162,15 @@ class Hub:
         with self._lock:
             return self._reassigned.get(conn, entry)
 
-    def entry_full(self, entry):
-        """True while `entry` already has as many live senders as the race allows."""
+    def entry_full(self, entry, besides=None):
+        """True while `entry` already has as many live senders as the race allows, not
+        counting the sender `besides`."""
         self._follow_invite()
         now = self._clock()
         allowed = 2 if self._multi_lobby() else 1
         with self._lock:
-            return sum(1 for m in self._live(now).values() if m["entry"] == entry) >= allowed
+            return sum(1 for c, m in self._live(now).items()
+                       if m["entry"] == entry and c != besides) >= allowed
 
     def reassign(self, conn, entry):
         """Count a known sender for `entry` from now on (a producer's correction of a
