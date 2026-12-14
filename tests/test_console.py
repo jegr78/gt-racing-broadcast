@@ -773,7 +773,8 @@ def t_the_desks_show_the_red_flag_event_and_hide_the_map():
     assert 'red_flag: ["Red flag", "bad"]' in desk and 'text: flag ? "RED FLAG" : ev.entry' in desk, \
         "the red flag is an event of its own"
     assert "r.confirm.hidden = r.dismiss.hidden = !undecided || flag;" in desk, "a red flag takes no decision"
-    assert 'style.display = r.red_flag ? "none" : ""' in desk, "the desk's map hides under the red flag"
+    assert 'style.display = r.red_flag || r.driver_telemetry === false ? "none" : ""' in desk, \
+        "the desk's map hides under the red flag and without driver telemetry"
     assert "if (undecided && !crashHeld(ev, race)) open++;" in desk, \
         "a suspicion of the crash counts as open only once no red flag is out"
     assert 'opt("keep", "Restart: staggered release"), opt("neutralise", "Restart: release together")' in desk
@@ -1398,9 +1399,9 @@ def t_the_desk_state_names_what_needs_attention():
     if got is None:
         return
     assert got[0] == {"waiting": 2, "events": 2, "mode": "qualifying", "red": True, "dashboard": True,
-                      "gaps": True, "stale": False, "question": False}, got[0]
+                      "gaps": True, "stale": False, "question": False, "telemetry": True}, got[0]
     assert got[1] == {"waiting": 0, "events": 0, "mode": "race", "red": False, "dashboard": False,
-                      "gaps": False, "stale": True, "question": False}, f"a dead relay marks only itself: {got[1]}"
+                      "gaps": False, "stale": True, "question": False, "telemetry": True}, f"a dead relay marks only itself: {got[1]}"
 
 
 def t_the_race_control_areas_match_the_nav_and_the_tab_bar():
@@ -1554,6 +1555,48 @@ def t_disconnect_event_controls_fit_a_phone():
         assert not small, f"{page}: every event control is a 44 px touch target on a phone: {small}"
 
 
+def t_the_desk_reports_the_driver_telemetry_switch():
+    got = _js_fn(os.path.join(ROOT, "src", "console", "driver-desk.js"), "deskState,requestRows,crashHeld",
+                 "[deskState({driver_telemetry: false}).telemetry, deskState({driver_telemetry: true}).telemetry,"
+                 " deskState({}).telemetry]")
+    if got is None:
+        return
+    assert got == [False, True, True], f"the pages read the switch from the desk's race poll: {got}"
+
+
+def t_the_cockpit_without_driver_telemetry_opens_on_my_stint():
+    got = _js_fn(os.path.join(ROOT, "src", "cockpit", "cockpit.html"), "followTelemetry",
+                 "(function () { followTelemetry(false); var off = [shown.slice(), btn.style.display];"
+                 " followTelemetry(true); return [off, shown, btn.style.display]; })()",
+                 prelude="var deskArea = 'timing', shown = [], btn = {style: {display: ''}};"
+                         "var document = {querySelectorAll: function () { return [btn]; }};"
+                         "function showArea(n) { shown.push(n); deskArea = n; }\n")
+    if got is None:
+        return
+    assert got == [[["stint"], "none"], ["stint"], ""], f"no Timing area, My stint instead: {got}"
+
+
+def t_race_control_without_driver_telemetry_keeps_off_the_driver_areas():
+    path = os.path.join(ROOT, "src", "racecontrol", "race-control.html")
+    got = _js_fn(path, "followTelemetry,followMode", """(function () {
+      followTelemetry(false); var off = [shown.slice(), btns.map(function (b) { return b.style.display; })];
+      followMode("qualifying");
+      followTelemetry(true);
+      return [off, shown, btns.map(function (b) { return b.style.display; })];
+    })()""", prelude="var lastMode = null, deskArea = 'drivers', shown = [], storedArea = false;"
+                     "var btns = ['race', 'graphics'].map(function (a) { return {dataset: {area: a}, style: {display: ''}}; });"
+                     "var document = {querySelectorAll: function () { return btns; }};"
+                     "function phoneTab() { return null; }"
+                     "function editing() { return false; }"
+                     "function showArea(n) { shown.push(n); deskArea = n; }"
+                     "var TELE_AREAS = ['race', 'drivers', 'corrections', 'qualifying', 'dashboard', 'setup'];"
+                     "var telemetryOn = true;\n")
+    if got is None:
+        return
+    assert got == [[["graphics"], ["none", ""]], ["graphics"], ["", ""]], \
+        f"off hides the driver areas, leaves them and a qualifying session opens none: {got}"
+
+
 def t_qualifying_preselects_its_area_on_a_switch_only():
     path = os.path.join(ROOT, "src", "racecontrol", "race-control.html")
     got = _js_fn(path, "followMode", """(function () {
@@ -1564,14 +1607,14 @@ def t_qualifying_preselects_its_area_on_a_switch_only():
         followMode(m);
       });
       return {shown: shown, area: deskArea};
-    })()""", prelude="var lastMode = null, deskArea = 'race', shown = [], typing = false, storedArea = true;"
+    })()""", prelude="var telemetryOn = true, lastMode = null, deskArea = 'race', shown = [], typing = false, storedArea = true;"
                      "function phoneTab() { return null; }"
                      "function editing() { return typing; }"
                      "function showArea(n) { shown.push(n); deskArea = n; }\n")
     if got is None:
         return
     first = [_js_fn(path, "followMode", "(function () { followMode('qualifying'); return shown; })()",
-                    prelude=f"var lastMode = null, deskArea = 'race', shown = [], storedArea = {stored};"
+                    prelude=f"var telemetryOn = true, lastMode = null, deskArea = 'race', shown = [], storedArea = {stored};"
                             "function phoneTab() { return null; }"
                             "function editing() { return false; }"
                             "function showArea(n) { shown.push(n); deskArea = n; }\n")
@@ -1645,7 +1688,7 @@ function tab() { var b = document.querySelector('#crewTabs button[aria-selected=
 function area() { return areaEls.filter(function (a) { return a.cls.active; }).map(function (a) { return a.dataset.area; }).join(); }
 """ % (json.dumps(saved), json.dumps(tabs), "true" if phone else "false")
     funcs = "\n".join(tower._function(path, n) for n in ("editing", "phoneTab", "followMode"))
-    return tower._run("var AREAS_ = " + areas + ";" + dom + funcs + "\nlet lastMode = null;\n" + _frame_scripts()
+    return tower._run("var AREAS_ = " + areas + ";" + dom + funcs + "\nlet lastMode = null, telemetryOn = true;\n" + _frame_scripts()
                       + "\n;console.log(JSON.stringify((function () {" + body + "})()));")
 
 
@@ -1698,6 +1741,7 @@ var document = {querySelector: function (sel) {
   if (m[1] === "area") return stub(m[2]);
   return tabs[m[2]] || (tabs[m[2]] = stub());
 }};
+function followTelemetry() {}
 var QUIET = """ + json.dumps(quiet) + ";\n" + tower._function(os.path.join(ROOT, "src", "console", "crew-frame.html"),
                                                        "setDot") + "\n")
     if got is None:
@@ -1856,6 +1900,7 @@ var document = {querySelector: function (sel) {
   if (m[1] === "area") return m[2] === "live" ? null : stub();
   return tabs[m[2]] || (tabs[m[2]] = stub());
 }};
+function followTelemetry() {}
 """ + tower._function(os.path.join(ROOT, "src", "console", "crew-frame.html"), "setDot") + "\n")
     if got is None:
         return

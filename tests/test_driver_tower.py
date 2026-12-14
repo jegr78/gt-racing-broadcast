@@ -1279,6 +1279,7 @@ def _cockpit(payload, head=False, probe=None):
     start = html.index("// Driver timing (#1115)")
     block = html[start:html.index("\npollTiming();", start)]
     js = (_PUBLIC_DOM.replace("STORE", "{}") + "window.RC_API = p => p; const $ = id => document.getElementById(id);\n"
+          + "const followTelemetry = () => {};\n"
           + "const j = async () => (" + json.dumps(payload) + ");\n" + block
           + """\n;(async function () {
       await pollTiming();

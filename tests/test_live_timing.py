@@ -523,6 +523,24 @@ def t_the_get_verbs_serve_companion():
     assert code == 400 and got == [], (code, got)
 
 
+def t_without_driver_telemetry_a_press_only_takes_the_table_off():
+    import test_driver_routes as dr
+
+    def serve():
+        srv, _port, _path, _hub = dr._serve()
+        srv.relay.driver_telemetry = lambda: False
+        return srv
+    g = _gate()
+    for fire, want in ((lambda p: g._post(p, "/obs/live-timing", body={"toggle": True, "from": True}), 200),
+                       (lambda p: g._get(p, "/obs/live-timing/toggle"), 200),
+                       (lambda p: g._get(p, "/obs/live-timing/off"), 200),
+                       (lambda p: g._get(p, "/obs/live-timing/on"), 409),
+                       (lambda p: g._post(p, "/obs/live-timing", body={"toggle": True, "from": False}), 409)):
+        code, _b, got = _route(fire, serve=serve)
+        assert code == want and [c["on"] for c in got] == ([False] if want == 200 else []), \
+            f"a shown table comes off, nothing puts it on: {code} {got}"
+
+
 def t_the_route_hands_over_the_race_service():
     import test_driver_routes as dr
     g = _gate()

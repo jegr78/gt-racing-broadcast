@@ -2658,6 +2658,7 @@ async function relayPoll(){
       applyMode(!!(d.qualifying && d.qualifying.active));
     }
     renderEventTitle(d.event_title);          // header subtitle + tab title (#207)
+    applyDriverTelemetry(d.driver_telemetry !== false);
     if (!qualiResultBtn._busy) qualiResultBtn.classList.toggle("on", d.quali_result === true);
     renderTrackPick(d.track_pick);
     // On-air feed = the lower stint index (mirrors the relay's live_feed()).
@@ -3442,7 +3443,15 @@ function applyMode(qualifying){
   $("#modeChip").textContent = qualifying ? "QUALIFYING" : "RACE";
   $("#modeChip").classList.toggle("qual", qualifying);
   $("#modeSwitch").textContent = qualifying ? "switch → RACE" : "switch → QUALIFYING";
-  qualiResultBtn.hidden = !qualifying;
+  qualiResultBtn.hidden = !qualifying || (!driverTelemetry && !qualiResultBtn.classList.contains("on"));
+}
+// Without driver telemetry (#1572) no driver table goes on air.
+let driverTelemetry = true;
+function applyDriverTelemetry(on){
+  driverTelemetry = on;
+  // A table already on air keeps its key, so the director can take it off.
+  liveTimingBtn.hidden = !on && !liveTimingBtn.classList.contains("on");
+  qualiResultBtn.hidden = relayMode !== "qualifying" || (!on && !qualiResultBtn.classList.contains("on"));
 }
 // Kind-conditional cut (#307): a feed-less solo relay reports {solo:true}. Hide the
 // A/B feed, schedule and submission affordances and reveal the POV editor as its own
@@ -4502,6 +4511,7 @@ function deskEditing(){
   return !!(a && a.matches && a.matches("input, select, textarea")) || !!document.querySelector("dialog[open]");
 }
 function deskState(st){
+  $("#deskTabs").style.display = st.telemetry === false ? "none" : "";   // the desk's live part stays (#1572)
   deskDot("drivers", st.waiting ? "warn" : "");
   deskDot("race", st.events ? "live" : "");
   deskDot("qualifying", st.mode === "qualifying" ? "ok" : "");

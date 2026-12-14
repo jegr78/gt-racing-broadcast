@@ -902,6 +902,11 @@ async function pollCues() {
   setTimeout(pollCues, 3000);
 }
 
+// Without driver telemetry (#1572) the cockpit has no Timing area and opens on My stint.
+function followTelemetry(on) {
+  document.querySelectorAll('.navbtn[data-area="timing"], #crewTabs button[data-id="timing"]').forEach(b => { b.style.display = on ? '' : 'none'; });
+  if (!on && deskArea === 'timing') showArea('stint', true);
+}
 // Driver timing (#1115): the dashboard payload live, every column at once.
 function lapTime(ms) {
   if (typeof ms !== 'number' || ms <= 0) return '';
@@ -1076,6 +1081,7 @@ async function pollTiming() {
   setTimeout(pollTiming, 2000);
 }
 function renderTiming(d) {
+  followTelemetry(d.driver_telemetry !== false);
   const rows = d.mode === 'qualifying' ? (d.qualifying || []) : (d.entries || []);
   // A roster of entries that never sent data shows the empty state; a car that sent some shows the table.
   const shown = rows.some(function (e) {

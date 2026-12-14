@@ -1051,7 +1051,9 @@ def t_quali_result_key_sits_beside_live_timing_in_qualifying_only():
            "buildGraphicBuses();")
     assert "toggleKeys.push(qualiResultBtn)" not in build, "the key follows the relay's switch, not an OBS item"
     assert 'mkKey("QUALI RESULT", ' in h, h.count("QUALI RESULT")
-    assert "qualiResultBtn.hidden = !qualifying;" in _func_src(h, "applyMode"), "the key shows in qualifying only"
+    assert 'qualiResultBtn.hidden = !qualifying || (!driverTelemetry && !qualiResultBtn.classList.contains("on"));' \
+        in _func_src(h, "applyMode"), \
+        "the key shows in qualifying only, and only with driver telemetry"
     assert 'qualiResultBtn.classList.toggle("on", d.quali_result === true)' in h, \
         "the status poll lights the key from the relay's switch, so a reload or a second director sees it"
 
@@ -1237,10 +1239,19 @@ function deskEditing(){ return typing; }
 const tabs = DESK_SUBS.map(s => ({dataset: {sub: s}, attrs: {}, tabIndex: 0, setAttribute(k, v){ this.attrs[k] = v; }}));
 const panes = DESK_SUBS.map(s => ({dataset: {sub: s}, hidden: false}));
 const document = {querySelectorAll: sel => sel.includes("button") ? tabs : panes};
+const deskTabsEl = {style: {display: ""}};
+const $ = sel => sel === "#deskTabs" ? deskTabsEl : null;
 const shownSub = () => panes.filter(p => !p.hidden).map(p => p.dataset.sub).join();
 const st = (mode, extra) => Object.assign({waiting: 0, events: 0, mode: mode, red: false, dashboard: false,
                                            gaps: false, stale: false}, extra);
 """ + "".join(_func_src(h, n) + "\n}\n" for n in ("showDeskSub", "deskState", "deskTabKey")) + body)
+
+
+def t_the_panel_desk_hides_its_tabs_without_driver_telemetry():
+    out = _desk_tabs_js(_html(), """
+    deskState(st("race", {telemetry: false})); const off = deskTabsEl.style.display;
+    deskState(st("race", {telemetry: true})); console.log(JSON.stringify([off, deskTabsEl.style.display]));""")
+    assert json.loads(out) == ["none", ""], f"only the live part stays without driver telemetry: {out}"
 
 
 def t_the_panel_desk_preselects_qualifying_on_a_switch_only():

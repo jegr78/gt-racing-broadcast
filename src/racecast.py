@@ -12,7 +12,9 @@
   racecast event start --stint N             # takeover: stint N is on air now, so the relay starts there
   racecast event start --qualifying          # bring up in qualifying mode (Feed A serves the Qualifying tab)
   racecast event start --force               # skip the pre-flight gate (start despite missing SHEET_ID/graphics)
+  racecast event start --driver-telemetry on|off  # this event with or without the driver features (default: the league's DRIVER_TELEMETRY)
   racecast event track [ID|--clear|--list]  # the event's GT7 track layout: map and corner names from the first metre
+  racecast event telemetry [on|off|league] [--league on|off]  # driver features for this event, or the league's DRIVER_TELEMETRY
   racecast event invite [--new]             # driver telemetry invite link (event start creates it, stop ends it)
   racecast event timing [--new] [--serve hosted|funnel]  # public live timing link (event start creates it, stop ends it)
   racecast event race [--formation on|off] [--laps N|--time] [--restart keep|neutralise] [--last-lap-seconds N]  # driver telemetry race
@@ -6568,11 +6570,13 @@ def event_invite_data(new=False, path=None, links=None):
                 **(links or _invite_links)(invite["id"]))
 
 
-def _start_driver_invite(fresh, path=None, race_data=True):
+def _start_driver_invite(fresh, path=None, race_data=True, links=True):
     """A fresh event gets a new invite, a new public timing link and a driver race
     without the last event's corrections; a takeover, recovery restart or continued
     event keeps them. `race_data` False leaves the corrections and the recording to a
-    running relay, which holds them in memory and writes them back."""
+    running relay, which holds them in memory and writes them back. Without `links`
+    (driver telemetry off, #1572) the event gets no timing link; the invite still marks
+    the running event, and the relay refuses its routes."""
     import driver_invite
     import driver_race
     import race_recording
@@ -6588,7 +6592,7 @@ def _start_driver_invite(fresh, path=None, race_data=True):
     timing = timing_link.path_in(runtime)
     if fresh:
         timing_link.clear(timing)       # a new event also starts on the default served path
-    if fresh or timing_link.current(timing) is None:
+    if links and (fresh or timing_link.current(timing) is None):
         timing_link.create(timing)
 
 
@@ -6651,6 +6655,87 @@ def _stop_driver_invite(path=None):
             failed.append(f"{what}: {exc}")
     if failed:
         raise OSError("; ".join(failed))
+
+
+def _driver_telemetry_env(rc):
+    return os.path.join(rc.profile_dir, pcfg.PROFILE_ENV_NAME) if rc is not None and rc.profile_dir else ""
+
+
+def driver_telemetry_data(choice=None, league=None, rc=None, runtime=None, alive=None):
+    """The driver telemetry switch (#1572): {ok, on, league, event}. `event` is the
+    running event's own choice (None: the league's value counts). `choice` 'on' or 'off'
+    sets it, 'league' drops it; `league` True or False writes DRIVER_TELEMETRY to
+    profile.env. Turned on while the relay runs, the event gets its timing link; off, the
+    relay refuses the invite and timing routes."""
+    import driver_telemetry
+    rc = _active_config() if rc is None else rc
+    env = _driver_telemetry_env(rc)
+    if not env:
+        return {"ok": False, "error": "no active profile"}
+    runtime = runtime or _runtime_dir()
+    if choice not in (None, "on", "off", "league"):
+        return {"ok": False, "error": "choose on, off or league"}
+    if league is not None and not isinstance(league, bool):
+        return {"ok": False, "error": "league must be true or false"}
+    before = driver_telemetry.effective(env, runtime)
+    if league is not None:
+        written = _set_env_key(env, driver_telemetry.KEY, "on" if league else "off")
+        if not written.get("ok"):
+            return {"ok": False, "error": written.get("error") or "could not write profile.env"}
+    if choice == "league":
+        driver_telemetry.clear_event(runtime)
+    elif choice is not None:
+        driver_telemetry.set_event(runtime, choice == "on")
+    on = driver_telemetry.effective(env, runtime)
+    if on and not before and (_relay_is_alive() if alive is None else alive):
+        _start_driver_invite(False, path=os.path.join(runtime, "driver-invite.json"), race_data=False)
+    return {"ok": True, "on": on, "league": driver_telemetry.league_on(env),
+            "event": driver_telemetry.event_choice(runtime)}
+
+
+def _driver_telemetry_off_note():
+    """Says so and returns True when the event runs without driver telemetry: its links lead nowhere."""
+    import driver_telemetry
+    if driver_telemetry.effective(_driver_telemetry_env(_active_config()), _runtime_dir()):
+        return False
+    print("Driver telemetry is off for this event: no invite and no public timing "
+          "(`racecast event telemetry on` turns it on).")
+    return True
+
+
+def _driver_telemetry_flag(rest):
+    """True or False from `--driver-telemetry on|off`, None without it."""
+    for i, tok in enumerate(rest):
+        value = tok.split("=", 1)[1] if tok.startswith("--driver-telemetry=") else (
+            rest[i + 1] if tok == "--driver-telemetry" and i + 1 < len(rest) else None)
+        if value is None:
+            continue
+        if value not in ("on", "off"):
+            sys.exit("racecast: --driver-telemetry takes on or off")
+        return value == "on"
+    return None
+
+
+def event_telemetry_cmd(rest):
+    """racecast event telemetry [on|off|league] [--league on|off] (#1572)."""
+    import argparse
+    parser = argparse.ArgumentParser(
+        prog="racecast event telemetry",
+        description="Show whether the event runs the driver telemetry features (driver invite, "
+                    "Race Control driver areas, timing tower, live timing, public timing, race review). "
+                    "on or off sets it for this event, league goes back to the league's DRIVER_TELEMETRY; "
+                    "Stop event drops the event's choice.")
+    parser.add_argument("choice", nargs="?", choices=("on", "off", "league"))
+    parser.add_argument("--league", choices=("on", "off"), help="write DRIVER_TELEMETRY in the league's profile.env")
+    args = parser.parse_args(rest)
+    _apply_active_profile_env()
+    d = driver_telemetry_data(choice=args.choice,
+                              league=None if args.league is None else args.league == "on")
+    if not d["ok"]:
+        print(d["error"])
+        sys.exit(1)
+    source = "the league's DRIVER_TELEMETRY" if d["event"] is None else "this event's choice"
+    print(f"Driver telemetry: {'on' if d['on'] else 'off'} ({source}; league: {'on' if d['league'] else 'off'}).")
 
 
 def _timing_links(link_id, magic=None, host=None):
@@ -6760,6 +6845,8 @@ def event_timing_cmd(rest):
                         help="hand out the timing host link or the Funnel link")
     args = parser.parse_args(rest)
     _apply_active_profile_env()
+    if _driver_telemetry_off_note():
+        return
     d = event_timing_data(new=args.new, serve=args.serve)
     if not d["ok"]:
         print(d["error"])
@@ -7342,6 +7429,8 @@ def event_invite_cmd(rest):
     parser.add_argument("--new", action="store_true", help="regenerate the invite link")
     args = parser.parse_args(rest)
     _apply_active_profile_env()
+    if _driver_telemetry_off_note():
+        return
     d = event_invite_data(new=args.new)
     if not d["ok"]:
         print(d["error"])
@@ -7844,6 +7933,19 @@ def _switch_to_standby():
               f"Switch to Standby manually before going live.")
 
 
+def _event_start_telemetry(rest, fresh):
+    """Whether the starting event runs driver telemetry: a new event drops the last
+    event's choice, `--driver-telemetry on|off` sets this one's, else the league's counts."""
+    import driver_telemetry
+    flag = _driver_telemetry_flag(rest)
+    runtime = _runtime_dir()
+    if fresh:
+        driver_telemetry.clear_event(runtime)
+    if flag is not None:
+        driver_telemetry.set_event(runtime, flag)
+    return driver_telemetry.effective(_driver_telemetry_env(_active_config()), runtime)
+
+
 def event_start(rest, _autojoin=True, _new_session=True):
     """Bring the event stack up. Order matters: Tailscale first (the Companion
     bind needs its IP), relay before OBS (the HUD browser source then connects
@@ -7926,18 +8028,24 @@ def event_start(rest, _autojoin=True, _new_session=True):
         _write_part_reset(part, mode)
     elif fresh:
         _write_part_mode(mode)
+    telemetry = _event_start_telemetry(rest, fresh)
     try:
         # Start event again on a running event (OBS or Companion back up) keeps the
         # drivers' codes; only a new event gets a new link.
-        _start_driver_invite(fresh, race_data=not relay_was_running)
-        if continuing:
+        _start_driver_invite(fresh, race_data=not relay_was_running, links=telemetry)
+        if fresh and relay_was_running:
+            print("event: relay already running: new event: " + _relay_new_event(mode == "qualifying")
+                  + ", a new report window starts here.")
+        if not telemetry:
+            print("event: driver telemetry off: the drivers' invite and the public timing link stay closed "
+                  "(`racecast event telemetry on` opens them).")
+        elif continuing:
             print("event: continuing today's event: driver codes and timing link kept "
                   "(Stop event first to start a new one).")
         elif fresh and not relay_was_running:
             print("event: new event: new driver codes and timing link.")
-        elif fresh:
-            print("event: relay already running: new event: new driver codes and timing link, "
-                  + _relay_new_event(mode == "qualifying") + ", a new report window starts here.")
+        elif fresh and relay_was_running:
+            print("event: new driver codes and timing link.")
         elif _new_session:
             print("event: mid-event start: driver codes and timing link kept.")
     except OSError as exc:
@@ -8043,12 +8151,15 @@ def event_stop(rest):
     the relay's timing host. The good report stands."""
     if _relay_is_alive():
         _refuse_live_relay_in_simulation()
+    import driver_telemetry
+    telemetry = driver_telemetry.effective(_driver_telemetry_env(_active_config()), _runtime_dir())
     try:
         _stop_driver_invite()          # the invite link dies with the event
     except OSError as exc:
         print(f"event files: not all removed ({exc}).")
     _nudge_relay_timing_host()         # the timing host's room ends with it
     if not _relay_is_alive():
+        driver_telemetry.clear_event(_runtime_dir())   # the next event starts on the league's value
         if _stopping_event_mode(False) == "race":
             _clear_qualifying_result()
         print("Event already stopped: nothing to do "
@@ -8070,7 +8181,8 @@ def event_stop(rest):
                 print(f"report: Discord send failed ({exc}).")
         except Exception as exc:  # noqa: BLE001  no health data etc.; still tear down
             print(f"report: skipped ({exc}).")
-        _event_stop_review()
+        if telemetry:
+            _event_stop_review()
     # Leave the Discord voice channel we auto-joined at event start (default on,
     # RACECAST_DISCORD_AUTOLEAVE=0 kills it). Best-effort, never blocks teardown.
     _discord_autoleave()
@@ -8087,6 +8199,7 @@ def event_stop(rest):
     if glob.glob(os.path.join(_streams_static_dir(), "feed_*.pid")):
         streams_stop([])
     _wait_timing_host_end()
+    driver_telemetry.clear_event(_runtime_dir())   # after the review: the relay recorded until here
     relay_stop([])
     print("OBS/Discord/Tailscale keep running: quit them manually if needed.")
 
@@ -8297,6 +8410,9 @@ def event_takeover(rest):
     es_args = ["--stint", str(plan["stint"])]
     if plan["qualifying"]:
         es_args.append("--qualifying")
+    if isinstance(status.get("driver_telemetry"), bool):   # A's choice for this event (#1572)
+        es_args += ["--driver-telemetry", "on" if status["driver_telemetry"] else "off"]
+        print(f"Driver telemetry {'on' if status['driver_telemetry'] else 'off'}, like producer A.")
     # _new_session=False: a takeover continues A's broadcast, so keep the report window
     # (B's local health DB starts fresh, so its contiguity heuristic covers B's part).
     event_start(es_args, _autojoin=False, _new_session=False)   # bring-up; exits with readiness code
@@ -8497,6 +8613,7 @@ DISPATCH = {
     ("event", "stop"): event_stop, ("event", "takeover"): event_takeover,
     ("event", "track"): event_track_cmd,
     ("event", "invite"): event_invite_cmd,
+    ("event", "telemetry"): event_telemetry_cmd,
     ("event", "timing"): event_timing_cmd,
     ("event", "race"): event_race_cmd,
     ("event", "league"): event_league_cmd,
@@ -11591,6 +11708,7 @@ def run_ui(rest, fail=sys.exit, open_browser=True, destination="/"):
         "league_event_load": league_event_load_data,
         "league_events": league_events_data,
         "league_timing_set": league_timing_data,
+        "driver_telemetry": driver_telemetry_data,
         "league_result_send": league_result_send_data,
         "league_result_refresh": league_result_refresh_data,
         "backup_list": backup_list_data,

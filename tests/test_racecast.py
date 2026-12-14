@@ -4035,12 +4035,12 @@ def t_event_start_and_stop_drive_the_invite():
         pass
 
     def _start(rest, running, new_session=True, seed=None, out=None, relay_args=None, after=None,
-               race=None, posts=None):
+               race=None, posts=None, league="on", links=None, choice=None):
         ev = m._event_modules()[0]
         calls = []
         saved = (m._event_gate_results, m._tailscale_connect, ev.app_running, m._runtime_dir,
                  m._sync_live_telemetry_record, m.relay_start, m._wait_for_obs_ready,
-                 m._start_driver_invite, m._driver_invite_path, m._relay_post_json)
+                 m._start_driver_invite, m._driver_invite_path, m._relay_post_json, m._driver_telemetry_env)
         restore = _stub_relay_signals((4242,) if running else (), 4242 if running else None,
                                       running, "demo" if running else "", "demo")
         with tempfile.TemporaryDirectory() as tmp:
@@ -4050,8 +4050,16 @@ def t_event_start_and_stop_drive_the_invite():
             m._runtime_dir = lambda: tmp
             m._sync_live_telemetry_record = lambda: None
             m._wait_for_obs_ready = lambda timeout=0, early=False: False
-            m._start_driver_invite = lambda fresh, race_data=True: (
-                calls.append(fresh), race is not None and race.append(race_data))
+            m._start_driver_invite = lambda fresh, race_data=True, links_on=True, **kw: (
+                calls.append(fresh), race is not None and race.append(race_data),
+                links is not None and links.append(kw.get("links", links_on)))
+            env = os.path.join(tmp, "profile.env")
+            with open(env, "w", encoding="utf-8") as fh:
+                fh.write(f"DRIVER_TELEMETRY={league}\n")
+            m._driver_telemetry_env = lambda rc: env
+            if choice is not None:
+                import driver_telemetry
+                driver_telemetry.set_event(tmp, choice)
             m._driver_invite_path = lambda: os.path.join(tmp, "driver-invite.json")
             m._relay_post_json = lambda url, payload, timeout=3: (
                 posts is not None and posts.append(url)) or {"ok": True}
@@ -4074,8 +4082,31 @@ def t_event_start_and_stop_drive_the_invite():
                 restore()
                 (m._event_gate_results, m._tailscale_connect, ev.app_running, m._runtime_dir,
                  m._sync_live_telemetry_record, m.relay_start, m._wait_for_obs_ready,
-                 m._start_driver_invite, m._driver_invite_path, m._relay_post_json) = saved
+                 m._start_driver_invite, m._driver_invite_path, m._relay_post_json, m._driver_telemetry_env) = saved
         raise AssertionError("expected to reach relay_start")
+
+    links, out = [], io.StringIO()
+    assert _start([], running=False, league="off", links=links, out=out) == [True] and links == [False], \
+        f"a league without driver telemetry starts its event without invite and timing link: {links}"
+    assert "driver telemetry off: the drivers' invite and the public timing link stay closed" in out.getvalue(), \
+        out.getvalue()
+    posts, out = [], io.StringIO()
+    _start([], running=True, league="off", posts=posts, out=out)
+    assert posts == [f"http://127.0.0.1:{m.RELAY_PORT}/drivers/race/new-event"], \
+        f"a running relay starts a new event without driver telemetry too: {posts}"
+    assert "race data cleared and a new race recording" in out.getvalue(), out.getvalue()
+    links = []
+    _start(["--driver-telemetry", "on"], running=False, league="off", links=links)
+    assert links == [True], "the producer turns it on for this event"
+    links = []
+    _start(["--driver-telemetry=off"], running=False, league="on", links=links)
+    assert links == [False], "or off, whatever the league says"
+    links = []
+    _start([], running=False, league="on", links=links, choice=False)
+    assert links == [True], "a new event drops the last event's choice"
+    links = []
+    _start(["--stint", "3"], running=False, league="on", links=links, choice=False)
+    assert links == [False], "a recovery restart keeps this event's choice"
 
     assert _start([], running=False) == [True], "a new event gets a new invite link"
     race, posts, out = [], [], io.StringIO()
@@ -5446,6 +5477,23 @@ def t_event_takeover_qualifying_and_override_forwarded():
     finally:
         restore()
     assert captured["args"] == ["--stint", "9", "--qualifying"]   # override wins, mode forced
+
+
+def t_event_takeover_keeps_producer_as_driver_telemetry_choice():
+    restore = _with_env(RACECAST_SHEET_ID="S", RACECAST_SHEET_PUSH_URL="https://push")
+    got = []
+    try:
+        for a_on in (True, False):
+            with _takeover_sandbox(
+                    _relay_fetch_json=lambda url, timeout=3, on=a_on: {
+                        "league": {"sheet_id": "S"}, "driver_telemetry": on,
+                        "live": {"feed": "A", "stint": 2, "mode": "race"}},
+                    event_start=lambda a, **kw: got.append(a)):
+                m.event_takeover(["100.64.1.2"])
+    finally:
+        restore()
+    assert got == [["--stint", "2", "--driver-telemetry", "on"], ["--stint", "2", "--driver-telemetry", "off"]], \
+        f"B runs the event with A's driver telemetry choice: {got}"
 
 
 def t_event_takeover_pulls_event_title():
@@ -7386,8 +7434,13 @@ def t_event_stop_reports_then_tears_down():
     calls = []
     saved = (m._build_report_file, m._send_report_core, m.relay_stop,
               m.companion_stop, m.streams_stop, m._streams_static_dir,
-              m._relay_is_alive, m._event_stop_review)
+              m._relay_is_alive, m._event_stop_review, m._driver_telemetry_env, m._runtime_dir)
+    tmp = tempfile.mkdtemp()
+    with open(os.path.join(tmp, "profile.env"), "w", encoding="utf-8") as fh:
+        fh.write("DRIVER_TELEMETRY=on\n")
     try:
+        m._driver_telemetry_env = lambda rc: os.path.join(tmp, "profile.env")
+        m._runtime_dir = lambda: tmp
         m._event_stop_review = lambda: calls.append("review")
         m._build_report_file = lambda: (calls.append("build"),
                                          {"path": "/tmp/r.html", "summary": "s",
@@ -7415,7 +7468,7 @@ def t_event_stop_reports_then_tears_down():
     finally:
         (m._build_report_file, m._send_report_core, m.relay_stop,
          m.companion_stop, m.streams_stop, m._streams_static_dir,
-         m._relay_is_alive, m._event_stop_review) = saved
+         m._relay_is_alive, m._event_stop_review, m._driver_telemetry_env, m._runtime_dir) = saved
 
 
 def t_event_stop_makes_the_race_review_of_the_current_recording():

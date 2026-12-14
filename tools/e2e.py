@@ -1038,6 +1038,8 @@ def run_synthetic(args):
                    RACECAST_OBS_WS_PORT=str(obs_port), RACECAST_OBS_WS_PASSWORD="")
         env["PATH"] = stub_bin + os.pathsep + env.get("PATH", "")
         relay_log = os.path.join(tmp, "relay.log")
+        import driver_telemetry
+        driver_telemetry.set_event(relay_runtime, True)   # the run covers the driver surfaces, off by default
         relay = _spawn(launcher + ["relay", "run"] + _synthetic_relay_args() + ["--bind", "127.0.0.1",
                         "--http-port", str(relay_port), "--sheet-csv-url", csv_url,
                         "--crew-csv-url", crew_url,

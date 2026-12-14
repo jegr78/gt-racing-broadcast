@@ -218,6 +218,7 @@ import league_service
 import league_widgets
 import driver_ingest    # driver telemetry connections behind the invite (#1111)
 import driver_race      # race distance, gaps and finish from driver telemetry (#1112)
+import driver_telemetry  # the league's switch for the driver features (#1572)
 import live_timing      # the on-air live timing table's data (#1416)
 import brand_logos      # the timing pages' brand logos
 from services import external_tool_env  # de-PyInstaller the env for spawned external tools
@@ -748,6 +749,10 @@ FORMATION_MESSAGE = "Formation Lap"             # the desks' shortcuts for the H
 FINAL_LAP_MESSAGE = "Final Lap"
 CHEQUERED_MESSAGE = "Chequered Flag"
 HUD_MESSAGE_MIN_S = 1.0                         # one HUD message change per person
+DRIVER_TELEMETRY_OFF = "driver telemetry is off for this event"
+# The race routes a broadcast without driver telemetry still uses (#1572): the HUD's Race
+# Control message and its shortcuts, the red flag, and the CLI's event reset.
+RACE_ACTIONS_WITHOUT_TELEMETRY = ("hud-message", "formation-lap", "final-lap", "red-flag", "new-event", "reset")
 RED_FLAG_MIN_S = 2.0                            # one Race Control red flag change per person
 
 
@@ -10730,6 +10735,8 @@ def _rc_claim_field(key):
 
 
 class Relay:
+    # Whether the event runs the driver features (#1572); main() reads the league's switch.
+    driver_telemetry = staticmethod(lambda: True)
     # What the Race Control desk's RED FLAG raised: the cover, the banner and the banner it replaced.
     rc_red_flag_raised = _rc_claim_field("cover")
     rc_red_flag_banner = _rc_claim_field("banner")
@@ -12264,7 +12271,8 @@ class Relay:
                # benchmark` derives its prefetch wait from it, so it must read the value
                # this relay actually runs with, not assume the default.
                "feed_prebuffer_s": self.feed_prebuffer_s,
-               "source": self.source.health(), "feeds": {}}
+               "source": self.source.health(), "feeds": {},
+               "driver_telemetry": bool(self.driver_telemetry())}
         if self.qual_source:
             out["qualifying"] = {"active": self.mode == "qualifying",
                                  "source": self.qual_source.health()}
@@ -12356,6 +12364,7 @@ class Relay:
         out["qualifying"] = {"active": self.mode == "qualifying"}
         out["league"] = {"sheet_id": self.sheet_id, "name": self.league_name}
         out["producer"] = self.producer_name
+        out["driver_telemetry"] = bool(self.driver_telemetry())
         self._refresh_health(now)
         out["health"] = {"level": self.health_level, "reasons": self.health_reasons,
                          "since_s": round(now - self.health_since, 1)}
@@ -13589,13 +13598,14 @@ def _timing_host_env_file():
     return "" if simulation.active() else os.environ.get("RACECAST_PROFILE_ENV_FILE", "")
 
 
-def _start_timing_publisher(go, stop, **fns):
-    """The timing host publisher thread (#1161); idle until the league has a host. It
+def _start_timing_publisher(go, stop, enabled=lambda: True, **fns):
+    """The timing host publisher thread (#1161); idle until the league has a host and the
+    event runs driver telemetry (`enabled`). It
     re-reads the host keys from the league's profile.env, so a deploy needs no restart.
     It starts once `go` is set: a relay that loses the port bind must not take the
     host's link over from the running one."""
     env_file = _timing_host_env_file()
-    pub = timing_publish.Publisher(lambda: timing_host.read_settings(env_file), **fns)
+    pub = timing_publish.Publisher(lambda: timing_host.read_settings(env_file) if enabled() else None, **fns)
 
     def run():
         while not go.wait(0.5):
@@ -14843,10 +14853,14 @@ def make_handler(relay, panel_path=None, hud_source=None, hud_path=None, assets_
             # Driver telemetry (#1111): the invite link and the codes it issues are the
             # credential here, never a console token, and they reach nothing else.
             if sub[:1] == ["drive"]:
+                if not relay.driver_telemetry():   # 410 stops a running sender
+                    return self._drive_refuse(410, DRIVER_TELEMETRY_OFF)
                 return self._drive(sub[1:], method)
             # Public live timing (#1128): the event's timing link is the credential; it
             # reaches the delayed timing data and nothing else.
             if sub[:1] == ["timing"]:
+                if not relay.driver_telemetry():
+                    return self._send({"error": DRIVER_TELEMETRY_OFF}, 404)
                 return self._timing(sub[1:], method)
             # Producer-to-producer takeover pull (#216 Phase 7): authorized by the
             # shared per-league step-up secret ALONE. Producer B holds the league
@@ -15450,6 +15464,7 @@ def make_handler(relay, panel_path=None, hud_source=None, hud_path=None, assets_
                         "producer": full.get("producer"),   # #317; name A for the takeover
                         "event_title": event_store.get() if event_store else "",
                         "timer": timer_store.summary() if timer_store else None,
+                        "driver_telemetry": full.get("driver_telemetry"),
                     })
                 if p == ["panel"]:
                     if not panel_path: return self._send({"error":"panel disabled"}, 404)
@@ -15761,6 +15776,10 @@ def make_handler(relay, panel_path=None, hud_source=None, hud_path=None, assets_
                     on = {"on": True, "off": False, "toggle": None}.get(p[2], "bad")
                     if on == "bad":
                         return self._send({"ok": False, "error": "verb must be on, off or toggle"}, 400)
+                    if not relay.driver_telemetry():   # without driver data a button only takes the table off
+                        if on is True:
+                            return self._send({"ok": False, "error": DRIVER_TELEMETRY_OFF}, 409)
+                        on = False
                     payload, status = set_live_timing(
                         relay, relay._obs if _obs_ws is not None else None, on,
                         who=getattr(self, "_race_who", None) or "companion",
@@ -16058,6 +16077,7 @@ def make_handler(relay, panel_path=None, hud_source=None, hud_path=None, assets_
                     out = driver_race.with_brands(driver_race_svc.standings(),
                                                   hud_source.roster_details() if hud_source else {})
                     out["start_locked"] = race_start_lock(driver_race_svc, timer_store)
+                    out["driver_telemetry"] = bool(relay.driver_telemetry())
                     out["counting"] = out.get("state") in driver_race.COUNTING
                     out["finished"] = out.get("state") == "finished"
                     out["timer_known"] = timer_store.sheet_known() if timer_store else True
@@ -16078,10 +16098,14 @@ def make_handler(relay, panel_path=None, hud_source=None, hud_path=None, assets_
                     return self._send_brand(p[2])
                 if p == ["drivers", "dashboard"] and driver_race_svc is not None:
                     # The viewer payload with the tower's delay (#1115): the overlay pages.
-                    return self._send(driver_race.crew_view(driver_race_svc.dashboard()), no_store=True)
+                    view = driver_race.crew_view(driver_race_svc.dashboard())
+                    if not relay.driver_telemetry():
+                        view = dict(view, visible=False)
+                    return self._send(view, no_store=True)
                 if p == ["drivers", "dashboard", "live"] and driver_race_svc is not None:
                     # The same payload undelayed for the cockpit, whose commentators spectate live (#1456).
-                    return self._send(driver_race.crew_view(driver_race_svc.dashboard("live")), no_store=True)
+                    return self._send(dict(driver_race.crew_view(driver_race_svc.dashboard("live")),
+                                           driver_telemetry=bool(relay.driver_telemetry())), no_store=True)
                 if p == ["drivers", "line"] and driver_race_svc is not None:
                     line = driver_race_svc.line()
                     return self._send(line or {"error": "no racing line"}, 200 if line else 404)
@@ -16899,6 +16923,8 @@ def make_handler(relay, panel_path=None, hud_source=None, hud_path=None, assets_
                 who = getattr(self, "_race_who", None) or "tailnet"
                 if p[:2] == ["drivers", "race"] and driver_race_svc is not None:
                     action = p[2] if len(p) == 3 else None
+                    if action not in RACE_ACTIONS_WITHOUT_TELEMETRY and not relay.driver_telemetry():
+                        return self._send({"ok": False, "error": DRIVER_TELEMETRY_OFF}, 409)
                     if action == "change" and self._rejected(body.get("conn")):
                         return self._send({"ok": False, "error": "this driver was rejected"}, 409)
                     if action in ("quali", "quali-lap", "fastest", "compound", "estimate", "retire",
@@ -17303,6 +17329,11 @@ def make_handler(relay, panel_path=None, hud_source=None, hud_path=None, assets_
                 if p == ["obs", "split"]:
                     payload, status = apply_split_state(relay, relay._obs)
                     return self._send(payload, status)
+                if p in (["obs", "live-timing"], ["obs", "quali-result"]) and not relay.driver_telemetry():
+                    if body.get("toggle") is True and body.get("from") is True:
+                        body = {"on": False}   # a press on the shown table only takes it off
+                    elif body.get("on") is not False:
+                        return self._send({"ok": False, "error": DRIVER_TELEMETRY_OFF}, 409)
                 if p == ["obs", "live-timing"]:
                     if body.get("toggle") is True and not isinstance(body.get("from", False), bool):
                         return self._send({"ok": False, "error": "from must be true or false"}, 400)
@@ -18597,6 +18628,7 @@ def main():
                   league_name=args.league_name,
                   producer_name=os.environ.get("RACECAST_PRODUCER_NAME", ""),
                   solo=args.solo)
+    relay.driver_telemetry = driver_telemetry.Switch(os.environ.get("RACECAST_PROFILE_ENV_FILE", ""), runtime)
     part_store.mode = lambda: relay.mode
     if cookies:
         # After the Relay exists: only a YouTube feed source makes old cookies matter (#1091).
@@ -18787,7 +18819,7 @@ def main():
 
     race_svc = driver_race.Service(
         driver_race.path_in(runtime), pick=track_pick.store.current,
-        enabled=lambda: relay.mode == "race", context=_dashboard_context,
+        enabled=lambda: relay.mode == "race" and relay.driver_telemetry(), context=_dashboard_context,
         league_path=(os.path.join(os.path.dirname(args.overlay_dir), driver_race.FILENAME)
                      if args.overlay_dir else None),
         trace_for=lambda pick_id: track_pick.store.tracks.reference_trace(pick_id)
@@ -18939,7 +18971,7 @@ def main():
         quali_advanced=race_svc.quali_advanced, driver_race_svc=race_svc, league_exporter=league_exporter, league_live=league_live,
         timing_link_path=timing_link.path_in(runtime), timing_page_path=timing_page_path,
         timing_publisher=lambda **fns: timing_pubs.append(
-            _start_timing_publisher(timing_go, stop_evt, **fns)) or timing_pubs[-1],
+            _start_timing_publisher(timing_go, stop_evt, enabled=relay.driver_telemetry, **fns)) or timing_pubs[-1],
         funnel_host=_funnel_watch(poll=stop_evt),
         engineer_access=engineer_access,
         engineer_page_path=engineer_page_path,

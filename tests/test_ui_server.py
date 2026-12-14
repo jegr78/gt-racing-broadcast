@@ -224,6 +224,7 @@ def _ctx(jobs=None, init_plan=None, init_step=None, profile_logo=None,
             "league_event_load": lambda ref: {"ok": False, "error": "no league service"},
             "league_events": lambda: {"ok": False, "configured": False, "error": "no league service"},
             "league_timing_set": lambda on: {"ok": True, "on": on},
+            "driver_telemetry": lambda **kw: {"ok": True, "on": False, "league": False, "event": None},
             "race_review_list": lambda: {"ok": True, "folder": "", "folder_ok": False, "items": []},
             "race_review_file": lambda name: None,
             "race_review_folder": lambda folder: {"ok": True, "folder": folder},
@@ -1895,6 +1896,27 @@ def t_api_league_timing_switch_route():
         code, _b = _post_json(port, "/api/league-event/timing", {"on": "1", "expectedProfile": "demo"})
         assert code == 400, "only a bool switches"
         assert calls == [True], calls
+    finally:
+        httpd.shutdown()
+
+
+def t_api_driver_telemetry_route():
+    calls = []
+    ctx = _ctx()
+    ctx["active_profile"] = lambda: "demo"
+    ctx["driver_telemetry"] = lambda **kw: calls.append(kw) or {"ok": True, "on": kw.get("choice") == "on",
+                                                                 "league": False, "event": None}
+    httpd, port = _serve(ctx)
+    try:
+        code, body = _post_json(port, "/api/driver-telemetry", {"choice": "on", "expectedProfile": "demo"})
+        assert code == 200 and json.loads(body)["on"] is True, body
+        code, body = _post_json(port, "/api/driver-telemetry", {"league": True, "expectedProfile": "demo"})
+        assert code == 200, body
+        code, _b = _post_json(port, "/api/driver-telemetry", {"choice": "on", "expectedProfile": "other"})
+        assert code == 409, "a switch for a league that is no longer active is refused"
+        code, body = _post_json(port, "/api/driver-telemetry", {"expectedProfile": "demo"})
+        assert code == 400 and "choice" in json.loads(body)["error"], body
+        assert calls == [{"choice": "on", "league": None}, {"choice": None, "league": True}], calls
     finally:
         httpd.shutdown()
 

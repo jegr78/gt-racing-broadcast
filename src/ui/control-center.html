@@ -176,25 +176,34 @@
             </select></div>
           <div class="note-warn" id="evt-track-note" hidden></div>
           <div class="enverr" id="evt-track-err" hidden></div>
-          <div class="row"><span class="name">Driver invite</span>
+          <div class="row"><span class="name">Telemetry</span>
+            <span class="dim grow" id="evt-tele-text">…</span>
+            <select id="evt-tele" aria-label="Driver telemetry for this event"
+                    title="Whether this event runs the driver features: invite link, Race Control driver areas, timing tower, live timing, public timing and race review. Profile sets the league's default">
+              <option value="league">League setting</option>
+              <option value="on">On for this event</option>
+              <option value="off">Off for this event</option>
+            </select></div>
+          <div class="enverr" id="evt-tele-err" hidden></div>
+          <div class="row evt-driver"><span class="name">Driver invite</span>
             <span class="dim grow" id="evt-invite-text">—</span>
             <button id="evt-invite-copy" hidden
                     title="Copy the invite link for the drivers: they pick their entry and get a sender code">Copy</button>
             <button id="evt-invite-new"
                     title="Replace the invite link. Every driver then registers again on the new link">New link</button></div>
-          <div class="enverr" id="evt-invite-err" hidden></div>
-          <div class="row"><span class="name">Public timing</span>
+          <div class="enverr evt-driver" id="evt-invite-err" hidden></div>
+          <div class="row evt-driver"><span class="name">Public timing</span>
             <span class="dim grow" id="evt-timing-text">—</span>
             <button id="evt-timing-copy" hidden
                     title="Copy the public live timing link: no login, timing data only">Copy</button>
             <button id="evt-timing-new"
                     title="Replace the public timing link. The old link stops working">New link</button></div>
-          <div class="row" id="evt-timing-host-row" hidden><span class="name"></span>
+          <div class="row evt-driver" id="evt-timing-host-row" hidden><span class="name"></span>
             <span class="dim grow" id="evt-timing-host">—</span>
             <button id="evt-timing-serve"
                     title="Switch the link to hand out. Viewers on the other page are moved over">Serve Funnel</button></div>
-          <div class="enverr" id="evt-timing-err" hidden></div>
-          <div class="row"><span class="name">Driver race</span>
+          <div class="enverr evt-driver" id="evt-timing-err" hidden></div>
+          <div class="row evt-driver"><span class="name">Driver race</span>
             <label class="grow" title="Driver telemetry distance starts when a car crosses into lap 2 (formation lap) or at lap 1">
               <input type="checkbox" id="evt-race-formation"> Formation lap</label>
             <select id="evt-race-mode" aria-label="How the race finishes"
@@ -212,7 +221,7 @@
             <label title="League rule: how long the OBS tower shows a car's new lap time before the gap returns">
               Lap time <input id="evt-race-lastlap" type="number" min="1" max="30" style="width:3.5em"
                               aria-label="Seconds the tower shows a new lap (league)"> s</label></div>
-          <div class="enverr" id="evt-race-err" hidden></div>
+          <div class="enverr evt-driver" id="evt-race-err" hidden></div>
         </section>
         <section>
           <div class="row"><span class="name">Tailscale</span>
@@ -355,6 +364,16 @@
             <button id="th-deploy" onclick="deployTimingHost()" title="Upload or update the league's Worker; a running relay uses it at once">Deploy</button></div>
           <div class="enverr" id="th-err" hidden></div>
           <p class="envhint">Hands the public timing page to a Cloudflare Worker (Workers Free) so the viewer count no longer costs upload. Set <b>TIMING_HOST_ACCOUNT_ID</b> and <b>TIMING_HOST_API_TOKEN</b> (permissions Workers Scripts: Edit, Account Settings: Read) above, then <b>Deploy</b>. It fills in <b>TIMING_HOST_URL</b> and <b>TIMING_HOST_PUBLISH_KEY</b>. Deploy again after a racecast update.</p>
+        </section>
+
+        <section>
+          <div class="viewhead"><h3>Driver telemetry</h3>
+            <span class="sub">drivers send their GT7 telemetry through the event's invite link</span></div>
+          <div class="row"><span class="name">League</span>
+            <label class="grow" title="The league's default for every event; Home can change it for one event">
+              <input type="checkbox" id="prof-tele"> The league's drivers use the sender setup</label></div>
+          <div class="enverr" id="prof-tele-err" hidden></div>
+          <p class="envhint">On, every event gets the driver invite and public timing links, the Race Control driver areas and Race start, the timing tower, live timing and qualifying result on air, the cockpit's timing and the race review. Off (the default), events run without them: the timer starts by hand on the Director Panel and Race Control keeps the red flag and the HUD message. <b>DRIVER_TELEMETRY</b> in profile.env, same as <code>racecast event telemetry --league on|off</code>.</p>
         </section>
 
         <section>
@@ -995,6 +1014,7 @@
 </div>
 
 <style>
+  #home-event.notele .evt-driver { display:none; }   /* driver telemetry off (#1572) */
 #audience-dialog::backdrop{background:rgba(0,0,0,.65)}
 #audience-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px 20px}
 #audience-fields label{display:flex;flex-direction:column;gap:6px}
@@ -1155,6 +1175,7 @@ function showView(name) {
   if (name === 'home') fetchProducerSchedule();
   if (name === 'home') fetchEventTitle();
   if (name === 'home') { fetchEventTrack(); fetchEventInvite(); fetchEventTiming(); fetchEventRace(); }
+  if (name === 'home' || name === 'profile') fetchDriverTelemetry();
 }
 
 let _reportPath = null;
@@ -1600,6 +1621,38 @@ $('evt-race-laps').addEventListener('change', e => {
   saveEventRace({lap_count: Number.isFinite(n) ? n : null});
 });
 
+// Driver telemetry for this event (Home) and the league (Profile; #1572)
+let teleSeq = 0, teleSaving = 0;
+function renderDriverTelemetry(d) {
+  $('evt-tele-text').textContent = (d.on ? 'on' : 'off') + (d.event === null ? ' (league setting)' : ' (this event)');
+  if (document.activeElement !== $('evt-tele')) $('evt-tele').value = d.event === null ? 'league' : (d.event ? 'on' : 'off');
+  $('home-event').classList.toggle('notele', !d.on);
+  if (document.activeElement !== $('prof-tele')) $('prof-tele').checked = !!d.league;
+}
+async function fetchDriverTelemetry() {
+  if (teleSaving) return;
+  const seq = ++teleSeq;
+  let d;
+  try { d = await (await fetch('/api/driver-telemetry', {cache: 'no-store'})).json(); }
+  catch (e) { return; }
+  if (seq === teleSeq && d && d.ok) renderDriverTelemetry(d);
+}
+async function saveDriverTelemetry(change, err) {
+  ++teleSeq; teleSaving++;
+  let d;
+  try {
+    d = await (await fetch('/api/driver-telemetry', {method: 'POST', headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify(Object.assign({expectedProfile: activeProfile}, change))})).json();
+  } catch (e) { d = {ok: false, error: 'Control Center not reachable.'}; }
+  finally { teleSaving--; }
+  $(err).hidden = !!d.ok;
+  if (!d.ok) { $(err).textContent = d.error || 'could not switch driver telemetry'; fetchDriverTelemetry(); return; }
+  renderDriverTelemetry(d);
+  fetchEventInvite(); fetchEventTiming();
+}
+$('evt-tele').addEventListener('change', e => saveDriverTelemetry({choice: e.target.value}, 'evt-tele-err'));
+$('prof-tele').addEventListener('change', e => saveDriverTelemetry({league: e.target.checked}, 'prof-tele-err'));
+
 // The event's driver telemetry invite link (Home; #1111)
 // A reply older than the newest request (a poll sent before "New link") is dropped.
 const linkSeq = {invite: 0, timing: 0}, linkPosting = {invite: 0, timing: 0};
@@ -1943,6 +1996,7 @@ async function refresh() {
   if (currentView === 'home') {
     pollOnce('invite', () => fetchEventInvite()); pollOnce('timing', () => fetchEventTiming());
     pollOnce('race', fetchEventRace);
+    pollOnce('tele', fetchDriverTelemetry);
   }
   if (currentView === 'profile') fetchAssetFiles();
   if (currentView === 'profile' && leagueResultsOpen) pollOnce('league', pollLeagueResults);
@@ -2147,6 +2201,7 @@ function opEventStart() {
   const params = {};
   if (v) params.stint = v;
   if ($('event-qualifying').checked) params.qualifying = true;
+  if ($('evt-tele').value !== 'league') params.driver_telemetry = $('evt-tele').value;
   op('event-start', true, params);
 }
 
