@@ -160,6 +160,28 @@ def t_a_joined_practice_run_saves_the_new_code_once_it_switches():
         relay.close()
 
 
+@ss._slow_poll
+def t_leaving_the_event_drops_a_waiting_sign_up():
+    relay, listen = _Relay(), base._free_udp_port()
+    relay.on_air[OLD] = False
+    run = ss._Run(["--listen", str(listen)], seconds=5.0, packets_to=listen)
+    join = {"join": ss._cmd(relay, OLD).replace(" --tui", "")}
+    try:
+        ss._event_off_settings(run)
+        assert ss._request("POST", run.port, "/settings", body=join, headers={"X-Sender-Token": run.token()})[0] == 200
+        run.until(lambda: (_signup_view(run) or {}).get("segments"), "the sign-up offer")
+        assert _sign_up(run, "SP")[0] == 200
+        ss._request("POST", run.port, "/settings", body={"leave": True}, headers={"X-Sender-Token": run.token()})
+        assert ss._request("POST", run.port, "/settings", body=join, headers={"X-Sender-Token": run.token()})[0] == 200
+        relay.state[NEW] = "approved"
+        time.sleep(0.8)
+        assert not relay.uploads_with(NEW), "a sign-up from before the leave never switches the new join"
+        assert _signup_view(run)["next"] is None, "nothing waits after the leave"
+    finally:
+        run.finish()
+        relay.close()
+
+
 if __name__ == "__main__":
     for name, fn in sorted(globals().items()):
         if name.startswith("t_") and callable(fn):
