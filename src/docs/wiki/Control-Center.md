@@ -63,7 +63,12 @@ the `racecast` services down. The sidebar also shows the **active league profile
 (click it to jump to the Profile view). From here you also open the Director panel
 and copy the director / Web Buttons links. Under the event title, **Track layout** picks
 the event's GT7 layout for the telemetry (see [Telemetry](Telemetry)); a layout marked
-"no line" has no downloaded racing line and shows a warning. **Driver invite** shows the
+"no line" has no downloaded racing line and shows a warning. **Driver telemetry** says
+whether this event runs the driver features and lets you set it for this event: **League
+setting** follows the league's `DRIVER_TELEMETRY` (Profile view), **On** or **Off for this
+event** overrides it until Stop event. Off hides the driver rows below; Start event then
+creates no invite and no timing link, and a change while the event runs creates or ends
+them ([Configuration](Configuration)). **Driver invite** shows the
 link drivers open to send their telemetry ([driver guide](Driver-Telemetry)): **Start
 event** creates it or keeps it for a
 [continued event](Driver-Telemetry#new-event-or-continued-event), **Stop event** ends
@@ -84,7 +89,8 @@ throughput is informational and carries no color. The card updates whenever the 
 Center is open, whether or not the relay is running, the machine-resource history charts
 in the [Health Monitor](Health-Monitor), by contrast, are recorded by the relay.
 
-> **CLI alternative:** `racecast status`, `racecast event start [--stint N]`, `racecast event stop`,
+> **CLI alternative:** `racecast status`, `racecast event start [--stint N] [--driver-telemetry on|off]`,
+> `racecast event stop`, `racecast event telemetry [on|off|league] [--league on|off]`,
 > `racecast event track [ID|--clear|--list]`, `racecast event invite [--new]`,
 > `racecast event review [make|folder]`.
 
@@ -106,6 +112,9 @@ Everything that belongs to a **league**, gathered in one view (the model behind 
   are **masked**: click the eye to reveal one. **Open Sheet ↗** opens this league's Google
   Sheet (built from `SHEET_ID`) in a new tab, no need to keep the raw link around. Changes
   apply the next time you (re)start the relay.
+- **Driver telemetry**: whether the league's drivers use the sender setup, written to
+  `DRIVER_TELEMETRY` in `profile.env` (default off). It is every event's default; Home
+  changes it for one event. Same as `racecast event telemetry --league on|off`.
 - **League service** *(optional)*: with `LEAGUE_SERVICE_URL` and `LEAGUE_SERVICE_KEY` set,
   pick the event under **Upcoming** (shown when the league's own service lists its events) or
   enter the reference it shows, and **Load** the event's races and widgets. The URL may be `http://` or `https://`, the operator's choice; under an

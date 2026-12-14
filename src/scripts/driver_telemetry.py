@@ -63,7 +63,7 @@ def clear_event(runtime_dir):
     try:
         os.remove(os.path.join(runtime_dir, EVENT_FILE))
     except FileNotFoundError:
-        pass
+        pass  # no choice to drop
 
 
 class Switch:

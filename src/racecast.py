@@ -11705,6 +11705,7 @@ def run_ui(rest, fail=sys.exit, open_browser=True, destination="/"):
         "league_event_load": league_event_load_data,
         "league_events": league_events_data,
         "league_timing_set": league_timing_data,
+        "driver_telemetry": driver_telemetry_data,
         "league_result_send": league_result_send_data,
         "league_result_refresh": league_result_refresh_data,
         "backup_list": backup_list_data,

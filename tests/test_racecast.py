@@ -7411,8 +7411,13 @@ def t_event_stop_reports_then_tears_down():
     calls = []
     saved = (m._build_report_file, m._send_report_core, m.relay_stop,
               m.companion_stop, m.streams_stop, m._streams_static_dir,
-              m._relay_is_alive, m._event_stop_review)
+              m._relay_is_alive, m._event_stop_review, m._driver_telemetry_env, m._runtime_dir)
+    tmp = tempfile.mkdtemp()
+    with open(os.path.join(tmp, "profile.env"), "w", encoding="utf-8") as fh:
+        fh.write("DRIVER_TELEMETRY=on\n")
     try:
+        m._driver_telemetry_env = lambda rc: os.path.join(tmp, "profile.env")
+        m._runtime_dir = lambda: tmp
         m._event_stop_review = lambda: calls.append("review")
         m._build_report_file = lambda: (calls.append("build"),
                                          {"path": "/tmp/r.html", "summary": "s",
@@ -7440,7 +7445,7 @@ def t_event_stop_reports_then_tears_down():
     finally:
         (m._build_report_file, m._send_report_core, m.relay_stop,
          m.companion_stop, m.streams_stop, m._streams_static_dir,
-         m._relay_is_alive, m._event_stop_review) = saved
+         m._relay_is_alive, m._event_stop_review, m._driver_telemetry_env, m._runtime_dir) = saved
 
 
 def t_event_stop_makes_the_race_review_of_the_current_recording():

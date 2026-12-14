@@ -366,7 +366,20 @@ function renderOnAir(o) {
 }
 
 // Areas, showArea and setDot come with the crew frame (#1267).
+// Without driver telemetry (#1572) only the Live column and the areas without driver data stay.
+const TELE_AREAS = ['race', 'drivers', 'corrections', 'qualifying', 'dashboard', 'setup'];
+let telemetryOn = true;
+function followTelemetry(on) {
+  telemetryOn = on;
+  document.querySelectorAll('.navbtn[data-area], #crewTabs button[data-id]').forEach(b => {
+    if (TELE_AREAS.includes(b.dataset.area || b.dataset.id)) b.style.display = on ? '' : 'none';
+  });
+  if (on) return;
+  if (TELE_AREAS.includes(phoneTab())) showArea('live', true);
+  else if (TELE_AREAS.includes(deskArea)) showArea('graphics', true);
+}
 function deskDots(st) {
+  followTelemetry(st.telemetry !== false);
   setDot('drivers', st.waiting ? 'warn' : '', st.waiting ? st.waiting + ' waiting' : '');
   setDot('race', st.events ? 'alarm' : '', st.events ? st.events + ' disconnect' + (st.events > 1 ? 's' : '') + ' open' : '');
   setDot('live', st.question ? 'alarm' : '', st.question ? 'new crash or same restart?' : '');
@@ -393,7 +406,7 @@ function followMode(mode) {
   if (mode === lastMode) return;
   const first = lastMode === null;
   lastMode = mode;
-  if (editing() || (first && (storedArea || mode !== 'qualifying'))) return;
+  if (!telemetryOn || editing() || (first && (storedArea || mode !== 'qualifying'))) return;
   if (['live', 'chat'].includes(phoneTab())) return;
   if (mode === 'qualifying') showArea('qualifying', true);
   else if (deskArea === 'qualifying') showArea('race', true);

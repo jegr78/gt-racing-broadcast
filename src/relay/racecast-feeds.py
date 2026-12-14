@@ -16071,6 +16071,7 @@ def make_handler(relay, panel_path=None, hud_source=None, hud_path=None, assets_
                     out = driver_race.with_brands(driver_race_svc.standings(),
                                                   hud_source.roster_details() if hud_source else {})
                     out["start_locked"] = race_start_lock(driver_race_svc, timer_store)
+                    out["driver_telemetry"] = bool(relay.driver_telemetry())
                     out["counting"] = out.get("state") in driver_race.COUNTING
                     out["finished"] = out.get("state") == "finished"
                     out["timer_known"] = timer_store.sheet_known() if timer_store else True
@@ -16097,7 +16098,8 @@ def make_handler(relay, panel_path=None, hud_source=None, hud_path=None, assets_
                     return self._send(view, no_store=True)
                 if p == ["drivers", "dashboard", "live"] and driver_race_svc is not None:
                     # The same payload undelayed for the cockpit, whose commentators spectate live (#1456).
-                    return self._send(driver_race.crew_view(driver_race_svc.dashboard("live")), no_store=True)
+                    return self._send(dict(driver_race.crew_view(driver_race_svc.dashboard("live")),
+                                           driver_telemetry=bool(relay.driver_telemetry())), no_store=True)
                 if p == ["drivers", "line"] and driver_race_svc is not None:
                     line = driver_race_svc.line()
                     return self._send(line or {"error": "no racing line"}, 200 if line else 404)

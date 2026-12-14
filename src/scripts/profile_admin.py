@@ -267,6 +267,8 @@ def _solo_profile_env_text(display, template):
         "LEAGUE_SERVICE_KEY=\n"
         "# 1 shows the league widgets on the public live timing page (default off).\n"
         "LEAGUE_WIDGETS_TIMING=\n"
+        "# on: the drivers send GT7 telemetry through the event invite (default off).\n"
+        "DRIVER_TELEMETRY=\n"
     )
     return head + pov + tail
 

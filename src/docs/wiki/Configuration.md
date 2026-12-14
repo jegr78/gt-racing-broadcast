@@ -126,6 +126,16 @@ TELEMETRY_RECORD=
   Control Center's League service section switches it with **Timing page**, and a
   running relay picks the change up within seconds.
 
+- **`DRIVER_TELEMETRY`** *(optional)*: `on` when the league's drivers send their GT7
+  telemetry through the event's [invite link](Driver-Telemetry). Default off: an event then
+  runs the way it did before the driver features, with no invite and no public timing link,
+  no Race start, no timing tower, no LIVE TIMING or QUALI RESULT on air, no Timing area in
+  the cockpit and no race review. The race timer starts by hand on the Director Panel, and
+  Race Control keeps the program, the RED FLAG, Final lap and the HUD message. Home in the
+  Control Center or `racecast event start --driver-telemetry on|off` changes it for one
+  event, and Stop event drops that choice. `racecast event telemetry` shows and sets both
+  values; the Control Center's Profile view has the league switch.
+
 - **`TELEMETRY_RECORD`** *(optional, solo POV)*: `1` records the GT7 telemetry trace from
   relay start. The Director Panel `REC` key and `racecast telemetry record` toggle it live.
   See [Relay mode](Relay-Mode).

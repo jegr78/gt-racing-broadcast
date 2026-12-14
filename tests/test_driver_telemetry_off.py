@@ -72,6 +72,10 @@ def t_with_the_switch_off_race_control_keeps_the_hud_message_and_loses_race_star
         assert st == 200 and hud.msg == "Formation Lap", f"the desk's shortcut stays: {st} {text[:160]}"
         st, text, _h = _post(port, f"/console/race-control/drivers/race/hud-message?t={rc}", {"text": ""})
         assert st == 200 and hud.msg == "", f"and Race Control clears it by hand: {st} {text[:160]}"
+        st, text, _h = _post(port, f"/console/race-control/drivers/race/final-lap?t={rc}", {})
+        assert st == 200 and hud.msg == "Final Lap", f"Final lap sets the HUD text: {st} {text[:160]}"
+        race = json.loads(dr._req(port, "/drivers/race")[1])
+        assert race.get("driver_telemetry") is False, f"the desk reads the switch from its race poll: {sorted(race)[:12]}"
     finally:
         dr.g.m.HUD_MESSAGE_MIN_S = limit
         srv.shutdown()
@@ -89,6 +93,8 @@ def t_with_the_switch_off_nothing_driver_made_goes_on_air():
             assert st == 409 and OFF in text, f"{path} shows no driver table: {st} {text[:120]}"
             st, text, _h = _post(port, path, {"toggle": True, "from": False})
             assert st == 409 and OFF in text, f"{path} toggled on is refused too: {st} {text[:120]}"
+        live = json.loads(dr._req(port, "/drivers/dashboard/live")[1])
+        assert live.get("driver_telemetry") is False, "the cockpit drops its Timing area on this flag"
         status = json.loads(dr._req(port, "/status")[1])
         assert status.get("driver_telemetry") is False, f"the desks read the switch from /status: {status.keys()}"
     finally:

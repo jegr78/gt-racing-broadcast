@@ -144,6 +144,15 @@ def _qualifying_flag(value):
     return ["--qualifying"] if value else []
 
 
+def _driver_telemetry_arg(value):
+    """`--driver-telemetry on|off` for this event; 'league' or nothing keeps the league's value."""
+    if value in (None, "", "league"):
+        return []
+    if value not in ("on", "off"):
+        raise ValueError("driver_telemetry must be on, off or league")
+    return ["--driver-telemetry", value]
+
+
 def _funnel_flag(value):
     """`--funnel` switches `event takeover` to pull A's handover state over the
     public Tailscale Funnel (host is A's MagicDNS name) instead of the tailnet IP.
@@ -231,7 +240,7 @@ PARAMS = {
     "shift-reference-update": {"car_id": _car_arg},
     "cookies": {"browser": _browser_arg},
     "cookies-twitch": {"browser": _browser_arg},
-    "event-start": {"stint": _stint_arg, "qualifying": _qualifying_flag},
+    "event-start": {"stint": _stint_arg, "qualifying": _qualifying_flag, "driver_telemetry": _driver_telemetry_arg},
     # order: ip (positional) then --funnel then --stint
     "event-takeover": {"ip": _ip_arg, "funnel": _funnel_flag, "stint": _stint_arg},
     "install-tools": {"update": _update_flag},

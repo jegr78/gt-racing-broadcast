@@ -381,6 +381,19 @@ def t_event_start_qualifying_flag():
     assert ui_ops.build_argv("event-start", {}) == ["event", "start"]
 
 
+def t_event_start_driver_telemetry_choice():
+    assert ui_ops.build_argv("event-start", {"driver_telemetry": "off"}) == \
+        ["event", "start", "--driver-telemetry", "off"]
+    assert ui_ops.build_argv("event-start", {"driver_telemetry": "league"}) == ["event", "start"], \
+        "the league setting adds no flag"
+    for bad in ("1", "on; x", True):
+        try:
+            ui_ops.build_argv("event-start", {"driver_telemetry": bad})
+        except ValueError:
+            continue
+        raise AssertionError(f"{bad!r} must be refused")
+
+
 def t_build_argv_event_takeover():
     assert ui_ops.build_argv("event-takeover", {"ip": "100.64.1.2"}) == \
         ["event", "takeover", "100.64.1.2"]

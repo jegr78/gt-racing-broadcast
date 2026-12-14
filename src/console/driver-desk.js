@@ -12,6 +12,7 @@
 (function () {
   "use strict";
   var CSS = [
+    ".dd-notele .dd-tele{display:none!important}",
     ".dd{display:flex;flex-direction:column;gap:12px;padding:10px 12px;font-size:13px;color:var(--ink,#e8eaed)}",
     ".dd .row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}",
     ".dd .grow{flex:1 1 auto;min-width:0}",
@@ -649,6 +650,7 @@
 
   // The desk's parts, each rendered into the page's [data-desk="<part>"] mount point.
   var SLOTS = ["live", "race", "drivers", "corrections", "qualifying", "dashboard", "setup", "trouble"];
+  var TELE_SLOTS = ["race", "drivers", "corrections", "qualifying", "dashboard", "setup"];
   function deskSlots(root) {
     var out = {};
     SLOTS.forEach(function (name) {
@@ -674,7 +676,8 @@
             events: events.filter(function (ev) {
               return (ev.state === "suspected" || ev.state === "dropout") && !crashHeld(ev, race); }).length,
             mode: r.mode || "race", red: !!r.red_flag, dashboard: !!(r.settings && r.settings.visible),
-            gaps: !!(rec && ((rec.dropped || 0) + (rec.failed || 0))), stale: !!stale, question: !!r.crash_question};
+            gaps: !!(rec && ((rec.dropped || 0) + (rec.failed || 0))), stale: !!stale, question: !!r.crash_question,
+            telemetry: r.driver_telemetry !== false};
   }
 
   // What onState gets: nothing until the race answered once, so a failed first poll never
@@ -1932,7 +1935,11 @@
       box.addEventListener("click", function () { if (soundBox.checked && !audio) wakeAudio(); });
       box.addEventListener("pointerdown", function () { part = name; }, true);
       box.addEventListener("focusin", function () { part = name; }, true);
+      if (TELE_SLOTS.indexOf(name) >= 0) box.classList.add("dd-tele");
     });
+    // Without driver telemetry (#1572) the desk keeps the HUD message, Final lap and the red flag.
+    [lapLine, mode, laps, finish, finishDue, classLapRow, restart, restartTyres, release, endRace, frozenNote,
+     askBox, earlyBox].concat(fullRedFlag ? [] : [redFlag]).forEach(function (e) { e.classList.add("dd-tele"); });
 
     function keepSelect(sel, items) {
       var cur = sel.value;
@@ -1954,6 +1961,7 @@
       flClear.disabled = !fl;
     }
     function renderRace(r) {
+      root.classList.toggle("dd-notele", r.driver_telemetry === false);
       var s = r.settings || {};
       onAir.dataset.on = s.visible ? "1" : "";
       onAir.textContent = s.visible ? "Hide dashboard" : "Show dashboard";
@@ -2211,7 +2219,7 @@
       if (r) renderGo(r);
       if (r && map) map.sync(r.track || null).then(function () { map.draw(mapCars(r), {byPlace: r.mode === "qualifying"}); });
       // Under the red flag the map hides: the lobby is down and its dots would only stand.
-      if (r && mapSvg) (mapSvg.closest(".mapcard") || mapSvg).style.display = r.red_flag ? "none" : "";
+      if (r && mapSvg) (mapSvg.closest(".mapcard") || mapSvg).style.display = r.red_flag || r.driver_telemetry === false ? "none" : "";
       var rec = await recCall;
       if (renderRecording(rec, r || (seen && seen.race)) && r) renderRace(r);
       var rd = await call("/drivers/readiness", undefined, true);
