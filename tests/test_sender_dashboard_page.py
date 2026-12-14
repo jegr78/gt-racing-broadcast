@@ -362,6 +362,11 @@ def t_a_handed_command_fills_the_join_with_the_host_the_sender_reads_and_never_j
     assert "invite page:" not in src.lower(), "any web page can set the link, so the page never claims it came from the invite page"
     assert "send({check: " in src and "settings.check.host" in src, \
         "the host shown is the one the sender's own join parser reads, not one the page guesses"
+    shown = src[src.index("if (handoverShown) {"):][:400]
+    assert 'if (handoverShown.fill) $("event-out").hidden = false;' in shown, \
+        "a run already in an event shows the Join box the note asks for"
+    assert "handoverShown = null;" in src[src.index('$("event-leave").addEventListener'):][:200], \
+        "Leave drops the handed command's note"
     assert "history.replaceState" in src, "the fragment leaves the address bar, so a reload does not hand over again"
     assert 'send({join: ' in src and "handover" in src[src.index('$("event-join").addEventListener'):][:600], \
         "the handed command joins only through the Join button"

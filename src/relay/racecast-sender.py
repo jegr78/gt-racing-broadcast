@@ -2299,7 +2299,8 @@ DASHBOARD_HTML = r'''<!doctype html>
     }
     if (handoverShown) {
       $("event-card").hidden = false;
-      if (!handoverShown.fill) {
+      if (handoverShown.fill) $("event-out").hidden = false;   // a joined run takes the new event through Join too
+      else {
         $("event-out").hidden = true;
         $("event-leave").hidden = true;
         $("event-where").textContent = "";
@@ -2441,6 +2442,7 @@ DASHBOARD_HTML = r'''<!doctype html>
     });
   });
   $("event-leave").addEventListener("click", function () {
+    handoverShown = null;
     send({leave: true}, "event-note");
   });
   $("signup-go").addEventListener("click", function () {
@@ -3632,6 +3634,8 @@ class _DashboardHandler(http.server.BaseHTTPRequestHandler):
         self.send_header("Cache-Control", "no-store")
         self.send_header("Referrer-Policy", "no-referrer")
         self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("X-Frame-Options", "DENY")
+        self.send_header("Content-Security-Policy", "frame-ancestors 'none'")
         self.end_headers()
         self.wfile.write(body)
 
