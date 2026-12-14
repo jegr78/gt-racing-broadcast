@@ -2478,6 +2478,12 @@ def t_event_dispatch_wired():
         assert ("event", verb) in m.DISPATCH
 
 
+def t_every_dispatched_verb_is_reachable_from_the_command_line():
+    for cmd, verb in m.DISPATCH:
+        r = m.route([cmd, verb])
+        assert (r.get("command"), r.get("verb")) == (cmd, verb), f"racecast {cmd} {verb} routes to {r}"
+
+
 def t_stint_args_extraction():
     # event_start forwards only the --stint flag to the relay launch
     assert m._stint_args([]) == []

@@ -77,6 +77,9 @@ def t_with_the_switch_off_race_control_keeps_the_hud_message_and_loses_race_star
         assert st == 200 and hud.msg == "", f"and Race Control clears it by hand: {st} {text[:160]}"
         st, text, _h = _post(port, f"/console/race-control/drivers/race/final-lap?t={rc}", {})
         assert st == 200 and hud.msg == "Final Lap", f"Final lap sets the HUD text: {st} {text[:160]}"
+        st, text, _h = _post(port, f"/console/race-control/drivers/race/safety-car?t={rc}", {"on": True})
+        assert st == 200 and json.loads(text)["race"]["safety_car"]["by"] == "race_control:dave", \
+            f"the Safety Car stays too: {st} {text[:160]}"
         race = json.loads(dr._req(port, "/drivers/race")[1])
         assert race.get("driver_telemetry") is False, f"the desk reads the switch from its race poll: {sorted(race)[:12]}"
     finally:

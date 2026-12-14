@@ -1533,6 +1533,7 @@ class Service:
         if recording:
             self._mark_dc(standings["entries"])
             self._wall_red(standings)
+            standings["safety_car"] = self.safety_car_state()
             self._observe(standings, snap.get("classes"), generation=generation, epoch=epoch, laps=laps, sets=sets)
         self.save_fastest()
 
@@ -2108,6 +2109,7 @@ class Service:
                    league=read_league(self._league), last_action=self._last_action,
                    start_armed=self._start_armed, race_started=self._race_started,
                    start_unlock=self._unlock, start_timer=self._start_timer, grid=grid,
+                   safety_car=self.safety_car_state(),
                    quali_result_unsaved=self._quali_unsaved if ctx.get("mode") == "qualifying" else None,
                    quali_advance=advance)
         return out
@@ -2252,6 +2254,30 @@ class Service:
         except RuntimeError:
             return False
 
+    def safety_car_state(self):
+        """The Safety Car Race Control sent out, {since, by, shown}, or None (#1579)."""
+        sc = _read_json(_actions_path_for(self._path)).get("safety_car")
+        return sc if isinstance(sc, dict) else None
+
+    def safety_car(self, who, on, shown=(), kind="sc"):
+        """Race Control's Safety Car (`kind` "sc") or Virtual Safety Car ("vsc") out or in.
+        `shown` names what went on air with it. A press of the other kind while one is out
+        replaces it; a press that changes nothing is not logged."""
+        if kind not in ("sc", "vsc"):
+            raise ValueError("kind is sc or vsc")
+        with self._lock:
+            cur = self.safety_car_state()
+            if (cur is not None) != bool(on) or (on and cur.get("kind", "sc") != kind):
+                def update(doc):
+                    if on:
+                        doc["safety_car"] = {"since": self._wall(), "by": str(who)[:80], "kind": kind,
+                                             "shown": list(shown)}
+                    else:
+                        doc.pop("safety_car", None)
+                self._save_actions(update)
+                self._log(who, "safety_car", on=bool(on), **({"kind": kind, "shown": list(shown)} if on else {}))
+        return self.standings()
+
     def red_flag(self, who, mode=None):
         """Hold the race. Without `mode` a race already held keeps its restart mode;
         otherwise the league default applies. Once the restart began the press only asks
@@ -2384,6 +2410,11 @@ class Service:
             self._log(who, "red_flag_end", crash=crash)
             self._keep_crash(race)
         return self.standings()
+
+    def red_flag_out(self):
+        """Whether a red flag holds the race now."""
+        with self._lock:
+            return self._current().red_flagged
 
     def result_frozen(self):
         """Whether the race ended under the red flag."""

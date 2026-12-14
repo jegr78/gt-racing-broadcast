@@ -234,5 +234,9 @@
   "event telemetry": {
     "handler": "saveDriverTelemetry",
     "surface": "ui/control-center.html"
+  },
+  "event flags": {
+    "handler": "saveFlagSignals",
+    "surface": "ui/control-center.html"
   }
 }

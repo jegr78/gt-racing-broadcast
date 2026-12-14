@@ -377,6 +377,20 @@
         </section>
 
         <section>
+          <div class="viewhead"><h3>Flag signals</h3>
+            <span class="sub">what Race Control's flags put on air</span></div>
+          <div class="row"><span class="name">On air</span>
+            <select id="prof-flags" class="grow" aria-label="What Race Control's flag signals put on air">
+              <option value="chip">HUD flag chip</option>
+              <option value="graphic">Flag graphics from the Sheet</option>
+              <option value="both">Flag graphics and HUD flag chip</option>
+              <option value="off">Nothing</option>
+            </select></div>
+          <div class="enverr" id="prof-flags-err" hidden></div>
+          <p class="envhint">Race Control's RED FLAG shows the red flag, SAFETY CAR and VSC their flags, the leader's finish the chequered flag, and Restart released or the Safety Car coming in the green flag. Without a green image or word, green takes the flag off air. The chip needs the flag's word in the Sheet's Configuration Flag column, the graphic its image in the Sheet Assets (<b>Flag Red</b>, <b>Flag Safety Car</b>, <b>Flag Virtual Safety Car</b>, <b>Flag Checkered</b>, <b>Flag Green</b>). The Standby Cover and the HUD message of RED FLAG stay as they are. <b>FLAG_ON_AIR</b> in profile.env, default chip, same as <code>racecast event flags graphic|chip|both|off</code>.</p>
+        </section>
+
+        <section>
           <div class="viewhead"><h3>League service</h3>
             <span class="sub">the league's own management service: event, races, widgets, results</span></div>
           <div class="row"><span class="name">Service</span>
@@ -1176,6 +1190,7 @@ function showView(name) {
   if (name === 'home') fetchEventTitle();
   if (name === 'home') { fetchEventTrack(); fetchEventInvite(); fetchEventTiming(); fetchEventRace(); }
   if (name === 'home' || name === 'profile') fetchDriverTelemetry();
+  if (name === 'profile') fetchFlagSignals();
 }
 
 let _reportPath = null;
@@ -1652,6 +1667,28 @@ async function saveDriverTelemetry(change, err) {
 }
 $('evt-tele').addEventListener('change', e => saveDriverTelemetry({choice: e.target.value}, 'evt-tele-err'));
 $('prof-tele').addEventListener('change', e => saveDriverTelemetry({league: e.target.checked}, 'prof-tele-err'));
+
+// What Race Control's flag signals put on air (Profile; #1579)
+let flagSeq = 0;
+async function fetchFlagSignals() {
+  const seq = ++flagSeq;
+  let d;
+  try { d = await (await fetch('/api/flag-signals', {cache: 'no-store'})).json(); }
+  catch (e) { return; }
+  if (seq === flagSeq && d && d.ok && document.activeElement !== $('prof-flags')) $('prof-flags').value = d.on_air;
+}
+async function saveFlagSignals(onAir) {
+  ++flagSeq;
+  let d;
+  try {
+    d = await (await fetch('/api/flag-signals', {method: 'POST', headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({expectedProfile: activeProfile, on_air: onAir})})).json();
+  } catch (e) { d = {ok: false, error: 'Control Center not reachable.'}; }
+  $('prof-flags-err').hidden = !!d.ok;
+  if (!d.ok) { $('prof-flags-err').textContent = d.error || 'could not save the flag signal setting'; fetchFlagSignals(); return; }
+  $('prof-flags').value = d.on_air;
+}
+$('prof-flags').addEventListener('change', e => saveFlagSignals(e.target.value));
 
 // The event's driver telemetry invite link (Home; #1111)
 // A reply older than the newest request (a poll sent before "New link") is dropped.

@@ -15,6 +15,7 @@
   racecast event start --driver-telemetry on|off  # this event with or without the driver features (default: the league's DRIVER_TELEMETRY)
   racecast event track [ID|--clear|--list]  # the event's GT7 track layout: map and corner names from the first metre
   racecast event telemetry [on|off|league] [--league on|off]  # driver features for this event, or the league's DRIVER_TELEMETRY
+  racecast event flags [graphic|chip|both|off]  # what Race Control's flag signals put on air (FLAG_ON_AIR)
   racecast event invite [--new]             # driver telemetry invite link (event start creates it, stop ends it)
   racecast event timing [--new] [--serve hosted|funnel]  # public live timing link (event start creates it, stop ends it)
   racecast event race [--formation on|off] [--laps N|--time] [--restart keep|neutralise] [--last-lap-seconds N]  # driver telemetry race
@@ -1179,8 +1180,8 @@ EXTRA_VERBS = {
 # Internal verbs: routed but never advertised (frozen feed children use run-feed).
 HIDDEN_VERBS = {"streams": ("run-feed",)}
 ONESHOTS = ("preflight", "speedtest", "cookies", "graphics", "media", "brands", "setup", "install-tools", "install-apps", "obs-browser", "update")
-EVENT_VERBS = ("status", "start", "stop", "takeover", "track", "invite", "timing", "race", "league", "result",
-               "review")
+EVENT_VERBS = ("status", "start", "stop", "takeover", "track", "invite", "telemetry", "timing", "race", "league",
+               "result", "review", "flags")
 TAILSCALE_VERBS = ("up", "down", "status", "logs")
 OBS_VERBS = ("refresh", "collection", "logs", "stream-target", "benchmark")
 SHEET_VERBS = ("url", "open")           # active league's Google Sheet (from SHEET_ID)
@@ -6738,6 +6739,41 @@ def event_telemetry_cmd(rest):
     print(f"Driver telemetry: {'on' if d['on'] else 'off'} ({source}; league: {'on' if d['league'] else 'off'}).")
 
 
+def flag_signals_data(choice=None, rc=None):
+    """What Race Control's flag signals put on air (#1579): {ok, on_air}. `choice` writes
+    FLAG_ON_AIR to the league's profile.env; a running relay reads it at the next signal."""
+    import flag_signal
+    rc = _active_config() if rc is None else rc
+    env = _driver_telemetry_env(rc)
+    if not env:
+        return {"ok": False, "error": "no active profile"}
+    if choice is not None:
+        if choice not in flag_signal.CHOICES:
+            return {"ok": False, "error": "choose graphic, chip, both or off"}
+        written = _set_env_key(env, flag_signal.KEY, choice)
+        if not written.get("ok"):
+            return {"ok": False, "error": written.get("error") or "could not write profile.env"}
+    return {"ok": True, "on_air": flag_signal.on_air(env)}
+
+
+def event_flags_cmd(rest):
+    """racecast event flags [graphic|chip|both|off] (#1579)."""
+    import argparse
+    parser = argparse.ArgumentParser(
+        prog="racecast event flags",
+        description="Show or set what Race Control's flag signals put on air (RED FLAG, SAFETY CAR, VSC, "
+                    "the chequered flag at the leader's finish, green at a release): the flag graphic "
+                    "from the Sheet Assets, the HUD flag chip, both, or nothing. FLAG_ON_AIR in "
+                    "profile.env, default chip.")
+    parser.add_argument("choice", nargs="?", choices=("graphic", "chip", "both", "off"))
+    args = parser.parse_args(rest)
+    d = flag_signals_data(args.choice)
+    if not d["ok"]:
+        print(d["error"])
+        sys.exit(1)
+    print(f"Flag signals on air: {d['on_air']}.")
+
+
 def _timing_links(link_id, magic=None, host=None):
     """Funnel and tailnet URLs of the public timing page; None for an unknown host."""
     if magic is None and host is None:
@@ -8614,6 +8650,7 @@ DISPATCH = {
     ("event", "track"): event_track_cmd,
     ("event", "invite"): event_invite_cmd,
     ("event", "telemetry"): event_telemetry_cmd,
+    ("event", "flags"): event_flags_cmd,
     ("event", "timing"): event_timing_cmd,
     ("event", "race"): event_race_cmd,
     ("event", "league"): event_league_cmd,
@@ -11709,6 +11746,7 @@ def run_ui(rest, fail=sys.exit, open_browser=True, destination="/"):
         "league_events": league_events_data,
         "league_timing_set": league_timing_data,
         "driver_telemetry": driver_telemetry_data,
+        "flag_signals": flag_signals_data,
         "league_result_send": league_result_send_data,
         "league_result_refresh": league_result_refresh_data,
         "backup_list": backup_list_data,

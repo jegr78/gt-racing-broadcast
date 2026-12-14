@@ -85,13 +85,20 @@ so the race controls never scroll away:
   you last picked, never one the desk opened by itself.
 - **Live column**: a small program preview with **Hide** (hidden, the race controls move
   up), what is on air, and the race controls: the finish mode (in a single lobby also
-  its lap count), **Final lap**, **Finish**, **RED FLAG**, the **HUD message** row
+  its lap count), **Final lap**, **Finish**, **RED FLAG**, **SAFETY CAR** and **VSC**
+  (one click sends it out, the next brings it in, the other one replaces it; they work
+  without driver telemetry too), the **HUD message** row
   (Race Control desk only: **Formation Lap**, any message of the league's Configuration
   list, **Clear message**; **Final lap** also shows `Final Lap` on the HUD, `Formation
   Lap` leaves by itself when the race starts counting, and `Final Lap` turns into
   `Chequered Flag` once the leader has the flag), and while the red flag is out
   the restart mode, **Restart released** and, until a car of the restart left its box,
-  **End race: frozen result**. A RED FLAG after the first box exit of a restart asks **New crash** or
+  **End race: frozen result**. RED FLAG, SAFETY CAR and VSC put their flag on air as the
+  league chose under [`FLAG_ON_AIR`](Configuration): the flag graphic, the HUD flag chip,
+  both or nothing; **Restart released** and the Safety Car coming in show the green flag,
+  and the leader's finish the chequered one. Without a green image or word, green takes
+  the flag off air. The desk says when a part did not go on air, for example a missing
+  word in the Flag column. A RED FLAG after the first box exit of a restart asks **New crash** or
   **Same restart again** right below it. A team whose next driver left the box before
   its old car stood gets a red box there too, one line per team with **Change now** from a picked point
   and **Keep old car**, until Race Control decides

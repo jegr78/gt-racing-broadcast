@@ -1393,6 +1393,17 @@ def t_tick_hands_the_viewer_classes_to_the_recorder():
     assert seen == [[{"name": "GT3"}]], seen
 
 
+def t_tick_records_which_safety_car_is_out():
+    svc, wall, _d = _recording_service()
+    seen = []
+    svc._observe = lambda standings, classes=None, **_kw: seen.append(standings.get("safety_car"))
+    svc.tick()
+    svc.safety_car("race_control:Anna", True, ("chip",), kind="vsc")
+    wall[0] += 1
+    svc.tick()
+    assert seen[0] is None and seen[1]["kind"] == "vsc", f"the recorder sees the Safety Car state: {seen}"
+
+
 def t_tick_records_each_timed_lap_in_wall_time():
     d = tempfile.mkdtemp()
     svc = dr.Service(os.path.join(d, "driver-race.json"), pick=lambda: {"id": "good"},
@@ -5375,6 +5386,41 @@ def t_result_rows_name_a_brand_only_with_a_logo():
     assert [r["brand"] for r in out["result_pages"][0]["rows"]] == ["bmw", ""], out
     assert view["result_pages"][0]["rows"][1]["brand"] == "ghost", "the snapshot stays untouched"
 
+
+
+def t_race_control_turns_the_safety_car_on_and_off_and_each_change_is_audited():
+    svc, _clock, path, _league = _ctl()
+    assert svc.standings()["safety_car"] is None and svc.safety_car_state() is None
+    st = svc.safety_car("race_control:Anna", True, ("chip",))
+    assert st["safety_car"] == {"since": 1_800_000_000.0, "by": "race_control:Anna", "kind": "sc", "shown": ["chip"]}, \
+        st["safety_car"]
+    again = svc.safety_car("race_control:Ben", True, ("graphic",))
+    assert again["safety_car"]["by"] == "race_control:Anna", "a second press while it is out changes nothing"
+    vsc = svc.safety_car("race_control:Ben", True, ("chip",), kind="vsc")
+    assert vsc["safety_car"]["kind"] == "vsc" and vsc["safety_car"]["by"] == "race_control:Ben", \
+        f"the other kind replaces it: {vsc['safety_car']}"
+    assert svc.safety_car("race_control:Ben", False)["safety_car"] is None
+    assert svc.safety_car("race_control:Ben", False)["safety_car"] is None, "off twice stays off"
+    try:
+        svc.safety_car("race_control:Ben", True, kind="fcy")
+        raise AssertionError("an unknown kind is refused")
+    except ValueError:
+        pass
+    sc = [(r["who"], r.get("on"), r.get("kind"), r.get("shown")) for r in _audit(path) if r["action"] == "safety_car"]
+    assert sc == [("race_control:Anna", True, "sc", ["chip"]), ("race_control:Ben", True, "vsc", ["chip"]),
+                  ("race_control:Ben", False, None, None)], \
+        f"each real change is audited with the person, a repeated press is not: {sc}"
+
+def t_the_safety_car_survives_a_relay_restart_and_a_race_reset_but_not_a_new_event():
+    svc, _clock, path, league = _ctl()
+    svc.safety_car("race_control:Anna", True, ())
+    again = dr.Service(path, pick=lambda: {"id": "good"}, trace_for=lambda _i: TRACE,
+                       multi_lobby=lambda: False, league_path=league, wall=lambda: 1_800_000_000.0)
+    assert again.safety_car_state()["by"] == "race_control:Anna", "a relay restart keeps the Safety Car out"
+    again.reset("tailnet")
+    assert again.safety_car_state() is not None, "a race reset does not end it"
+    again.new_event("tailnet")
+    assert again.safety_car_state() is None, "a new event starts without the Safety Car"
 
 if __name__ == "__main__":
     for name, fn in sorted(globals().items()):

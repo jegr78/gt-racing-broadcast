@@ -3868,6 +3868,182 @@ def t_race_control_sets_the_hud_message_with_shortcuts_and_from_the_vocabulary()
         g.m.HUD_MESSAGE_MIN_S = limit
         srv.shutdown()
 
+class _FlagHud(_Hud):
+    """The HUD's flag chip, its Race Control message and the Configuration vocabulary."""
+    def __init__(self, words=("Green Flag", "Yellow Flag", "Safety Car", "Red Flag", "Chequered Flag")):
+        self.flag, self.msg, self.words = "", "", list(words)
+
+    def data(self):
+        return {"raceControl": self.msg, "flag": self.flag}
+
+    def vocab(self):
+        return {"flag": self.words, "racecontrol": []}
+
+
+class _FlagCtl:
+    push_url = "http://push"
+
+    def __init__(self, hud):
+        self.hud = hud
+
+    def set_field(self, key, value, now=None):
+        if key == "racecontrol":
+            self.hud.msg = value
+            return {"ok": True}
+        assert key == "flag", key
+        if value and value not in self.hud.words:
+            return {"error": f"not in the Configuration vocabulary: {value!r}"}
+        self.hud.flag = value
+        return {"ok": True}
+
+
+class _FlagGfx:
+    """The flag graphics store; `keys` are the images the league has in its Sheet Assets."""
+    def __init__(self, keys=("green", "red", "safety-car", "virtual-safety-car", "checkered")):
+        self.active, self.keys = "", list(keys)
+
+    def get(self):
+        return self.active
+
+    def available(self):
+        return list(self.keys)
+
+    def set(self, key):
+        if key and key not in self.keys:
+            return {"error": f"flag graphic not in the Sheet Assets: {key!r}"}
+        self.active = key
+        return {"ok": True, "active": key}
+
+    def clear(self):
+        return self.set("")
+
+
+def _flag_env(value):
+    path = os.path.join(tempfile.mkdtemp(), "profile.env")
+    with open(path, "w", encoding="utf-8") as fh:
+        fh.write("FLAG_ON_AIR=%s\n" % value)
+    return path
+
+
+def _with_env(value):
+    old = os.environ.get("RACECAST_PROFILE_ENV_FILE")
+    os.environ["RACECAST_PROFILE_ENV_FILE"] = _flag_env(value)
+    return old
+
+
+def _restore_env(old):
+    if old is None:
+        os.environ.pop("RACECAST_PROFILE_ENV_FILE", None)
+    else:
+        os.environ["RACECAST_PROFILE_ENV_FILE"] = old
+
+
+def t_a_flag_signal_shows_what_the_league_chose_and_green_always_takes_the_flag_off_air():
+    hud, gfx = _FlagHud(), _FlagGfx()
+    ctl = _FlagCtl(hud)
+    show = g.m.show_flag
+    assert show("red", ctl, hud, gfx, _flag_env("both")) == (["graphic", "chip"], [])
+    assert (gfx.active, hud.flag) == ("red", "Red Flag")
+    assert show("green", ctl, hud, gfx, _flag_env("both")) == (["graphic", "chip"], [])
+    assert (gfx.active, hud.flag) == ("green", "Green Flag")
+    show("safety-car", ctl, hud, gfx, _flag_env("graphic"))
+    assert (gfx.active, hud.flag) == ("safety-car", "Green Flag"), "graphic only leaves the chip alone"
+    gfx.keys.remove("green")
+    hud.words.remove("Green Flag")
+    show("red", ctl, hud, gfx, _flag_env("both"))
+    shown, problems = show("green", ctl, hud, gfx, _flag_env("both"))
+    assert (gfx.active, hud.flag) == ("", "") and problems == [], \
+        f"without a green image or word, green takes red off air: {gfx.active!r} {hud.flag!r} {problems}"
+    shown, problems = show("virtual-safety-car", ctl, hud, _FlagGfx(keys=()), _flag_env("both"))
+    assert shown == [] and len(problems) == 2, problems
+    assert any("Virtual Safety Car" in p and "Flag column" in p for p in problems), problems
+    assert show("red", ctl, hud, gfx, _flag_env("off")) == ([], []) and hud.flag == "", "off shows nothing"
+    assert show("red", None, None, None, _flag_env("both"))[0] == [], "a relay without HUD or graphics shows nothing"
+
+
+def t_race_control_sends_out_the_safety_car_and_the_vsc_and_brings_them_in_under_green():
+    hud, gfx = _FlagHud(words=("Green Flag", "Safety Car", "VSC")), _FlagGfx()
+    srv, port, _path, _hub = _serve(solo=False, hud_source=hud, setup_ctl=_FlagCtl(hud), flag_graphic_store=gfx)
+    rc, director, alice = g._tok("dave"), g._tok("bob"), g._tok("alice")
+    sc_url = f"/console/race-control/drivers/race/safety-car?t={rc}"
+    old, limit = _with_env("chip"), g.m.HUD_MESSAGE_MIN_S
+    g.m.HUD_MESSAGE_MIN_S = 0.0
+    try:
+        st, text, _h = _post(port, sc_url, {"on": True})
+        d = json.loads(text)
+        assert st == 200 and hud.flag == "Safety Car" and gfx.active == "", (st, text, hud.flag, gfx.active)
+        sc = d["race"]["safety_car"]
+        assert (sc["by"], sc["kind"], sc["shown"], d["problems"]) == ("race_control:dave", "sc", ["chip"], []), d
+        st, text, _h = _post(port, f"/console/drivers/race/safety-car?t={director}", {"on": True, "kind": "vsc"})
+        assert st == 200 and hud.flag == "VSC" and json.loads(text)["race"]["safety_car"]["kind"] == "vsc", \
+            "the director too, and the VSC replaces the Safety Car"
+        assert _post(port, sc_url, {"on": False})[0] == 200
+        assert hud.flag == "Green Flag" and srv.race_svc.safety_car_state() is None, "in under green"
+
+        _with_env("off")
+        assert _post(port, sc_url, {"on": True})[0] == 200 and (hud.flag, gfx.active) == ("Green Flag", ""), \
+            "off in the league: only the record"
+        assert srv.race_svc.safety_car_state()["shown"] == []
+        _post(port, sc_url, {"on": False})
+
+        _with_env("both")
+        gfx.keys = []
+        st, text, _h = _post(port, sc_url, {"on": True, "kind": "vsc"})
+        d = json.loads(text)
+        assert st == 200 and d["race"]["safety_car"]["shown"] == ["chip"], d
+        assert any("Sheet Assets" in p for p in d["problems"]), f"the desk learns what did not go on air: {d}"
+
+        for bad in ({}, {"on": "yes"}, {"on": True, "kind": "fcy"}):
+            assert _post(port, sc_url, bad)[0] == 400, bad
+        assert _post(port, f"/console/drivers/race/safety-car?t={alice}", {"on": False})[0] == 403, \
+            "a commentator never sets the Safety Car"
+    finally:
+        g.m.HUD_MESSAGE_MIN_S = limit
+        _restore_env(old)
+        srv.shutdown()
+
+
+def t_red_flag_shows_the_red_flag_and_restart_released_the_green_one():
+    hud, gfx = _FlagHud(), _FlagGfx()
+    srv, port, _path, _hub = _serve(solo=False, hud_source=hud, setup_ctl=_FlagCtl(hud), flag_graphic_store=gfx)
+    rc = g._tok("dave")
+    old, limit = _with_env("both"), g.m.RED_FLAG_MIN_S
+    g.m.RED_FLAG_MIN_S = 0.0
+    try:
+        st, text, _h = _post(port, f"/console/race-control/red-flag?t={rc}", {})
+        d = json.loads(text)
+        assert st == 200 and (gfx.active, hud.flag) == ("red", "Red Flag") and d["flag"] == "ok", (st, text)
+        assert hud.msg == g.m.RED_FLAG_BANNER, "the HUD message stays"
+        st, text, _h = _post(port, f"/console/race-control/red-flag?t={rc}", {"on": False})
+        assert st == 200 and (gfx.active, hud.flag) == ("green", "Green Flag"), (st, text, gfx.active, hud.flag)
+        gfx.active, hud.flag = "checkered", "Chequered Flag"
+        _post(port, f"/console/race-control/red-flag?t={rc}", {"on": False})
+        assert (gfx.active, hud.flag) == ("checkered", "Chequered Flag"), \
+            "a release leaves a flag that is not the red one, the director's for example"
+        _post(port, f"/console/race-control/red-flag?t={rc}", {})
+        srv.race_svc.safety_car("race_control:dave", True, (), kind="sc")
+        _post(port, f"/console/race-control/drivers/race/safety-car?t={rc}", {"on": False})
+        assert (gfx.active, hud.flag) == ("red", "Red Flag") and srv.race_svc.safety_car_state() is None, \
+            "the Safety Car in under a red flag keeps the red flag up"
+        srv.race_svc.safety_car("race_control:dave", True, (), kind="vsc")
+        _post(port, f"/console/race-control/red-flag?t={rc}", {"on": False})
+        assert gfx.active == "virtual-safety-car", f"released while the VSC is out shows its flag: {gfx.active}"
+        srv.race_svc.safety_car("race_control:dave", False)
+        assert _post(port, f"/console/race-control/drivers/race/safety-car?t={rc}", {"on": True, "kind": ["sc"]})[0] == 400
+        gfx.keys = ["red"]
+        d = json.loads(_post(port, f"/console/race-control/red-flag?t={rc}", {})[1])
+        assert d["flag"] == "ok" and gfx.active == "red"
+        d = json.loads(_post(port, f"/console/race-control/red-flag?t={rc}", {"on": False})[1])
+        assert (d["flag"], gfx.active, hud.flag) == ("ok", "", "Green Flag"), \
+            f"without a green image the release takes the red one off air: {d['flag']} {gfx.active!r}"
+        gfx.keys = []
+        d = json.loads(_post(port, f"/console/race-control/red-flag?t={rc}", {})[1])
+        assert "Sheet Assets" in d["flag"] and hud.flag == "Red Flag", f"the desk learns what did not go on air: {d}"
+    finally:
+        g.m.RED_FLAG_MIN_S = limit
+        _restore_env(old)
+        srv.shutdown()
+
 
 class _States:
     def __init__(self):
@@ -3920,6 +4096,55 @@ def t_the_hud_message_follows_the_race_by_itself():
     auto.observe()
     assert hud.msg == "Final Lap" and len(ctl.calls) == calls, \
         "without Chequered Flag in the vocabulary Final Lap stays"
+
+
+def t_the_leaders_finish_shows_the_chequered_flag_once():
+    import threading
+    hud = _MsgHud()
+    ctl, race, shown = _MsgCtl(hud), _States(), []
+    lock = threading.Lock()
+    auto = g.m.HudMessageAuto(ctl, hud, race, lock=lock, flag=lambda key: (shown.append(key), (["chip"], []))[1])
+    for state in ("racing", "final_lap"):
+        race.state = state
+        auto.observe()
+    assert shown == [], "no flag before the leader's finish"
+    race.state = "finishing"
+    with lock:
+        auto.observe()
+    assert shown == [], "a desk holding the lock defers the flag"
+    auto.observe()
+    race.state = "finished"
+    auto.observe()
+    assert shown == ["checkered"], f"one chequered flag at the leader's finish: {shown}"
+    assert ("race", "flag", None) in race.logged, f"and it is in the race log: {race.logged}"
+    race.state = "racing"
+    auto.observe()
+    race.state = "finishing"
+    auto.observe()
+    assert shown == ["checkered", "checkered"], "the next race's finish shows it again"
+    hud_less = g.m.HudMessageAuto(None, None, race, flag=lambda key: (shown.append(key), ([], []))[1])
+    race.state = "racing"
+    hud_less.observe()
+    race.state = "finishing"
+    hud_less.observe()
+    assert shown[-1] == "checkered", "a graphics-only league without a HUD webhook gets it too"
+    held = []
+    late = g.m.HudMessageAuto(None, None, race, lock=lock, flag=lambda key: (held.append(lock.locked()), ([], []))[1])
+    race.state = "finished"
+    late.observe()
+    assert held == [], "a relay restart after the finish shows no chequered flag again"
+    race.state = "racing"
+    late.observe()
+    race.state = "finishing"
+    late.observe()
+    assert held == [False], f"the flag goes out after the lock is free, so OBS never holds the desks: {held}"
+    frozen = _States()
+    frozen.result_frozen = lambda: True
+    under_red = g.m.HudMessageAuto(None, None, frozen, flag=lambda key: (shown.append("frozen"), ([], []))[1])
+    for state in ("racing", "finished"):
+        frozen.state = state
+        under_red.observe()
+    assert "frozen" not in shown, "the end under the red flag keeps the red flag, no chequered one"
 
 
 def t_a_failed_hud_message_change_runs_again_on_the_next_tick():

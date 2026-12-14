@@ -431,6 +431,8 @@ connection line sits under **Troubleshoot**. In short:
 - the finish mode, in a single lobby the lap count, **Final lap** and **Finish**; in
   endurance each stint's lap count under **Stint laps** (with classes one column per
   class)
+- **SAFETY CAR** and **VSC**, the same buttons as on the Race Control desk, with the
+  flag the league chose under `FLAG_ON_AIR`.
 - **Hold race (red flag)**, the restart mode and **Restart released**. The panel's own
   `RED FLAG` button holds the race as well when it raises the cover. Over a race already
   held it keeps the restart mode Race Control chose. Pressed after the first box exit of
