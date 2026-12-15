@@ -176,6 +176,19 @@ def make_handler(ctx):
                    + [os.path.join(os.path.dirname(ctx["page_path"]), filename) for filename, _ctype in _shared_assets.values()])
 
     class Handler(BaseHTTPRequestHandler):
+        def send_header(self, keyword, value):
+            if keyword.lower() == "x-frame-options":
+                self._framing_set = True
+            super().send_header(keyword, value)
+
+        def end_headers(self):
+            # No page of another site may frame an answer, so none can click it for a user.
+            if not getattr(self, "_framing_set", False):
+                super().send_header("X-Frame-Options", "SAMEORIGIN")
+                super().send_header("Content-Security-Policy", "frame-ancestors 'self'")
+            self._framing_set = False
+            super().end_headers()
+
         _CTYPES = {".png": "image/png", ".jpg": "image/jpeg",
                    ".jpeg": "image/jpeg", ".webp": "image/webp",
                    ".gif": "image/gif", ".svg": "image/svg+xml",

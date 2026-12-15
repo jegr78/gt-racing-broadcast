@@ -13438,8 +13438,100 @@ def _benign_client_disconnect(exc):
     ConnectionAbortedError (WinError 10053, issue #25) on every platform. These
     are never a relay fault, so the server must neither try to answer on the dead
     socket nor log a traceback. A plain OSError (e.g. disk full) is NOT a
-    ConnectionError and still surfaces."""
-    return isinstance(exc, ConnectionError)
+    ConnectionError and still surfaces. A request too slow to arrive is the client's too."""
+    return isinstance(exc, (ConnectionError, RequestTooSlow))
+
+
+class RequestTooSlow(TimeoutError):
+    """A request's headers or body did not arrive in time."""
+
+
+class DeadlineReader:
+    """A request handler's rfile whose reads end by `deadline` (a monotonic time, None:
+    no limit), however slowly the bytes come; past it they raise RequestTooSlow."""
+
+    def __init__(self, raw, sock):
+        self._raw, self._sock, self.deadline = raw, sock, None
+
+    def _call(self, fn, *args):
+        before = self._sock.gettimeout()
+        if self.deadline is not None:
+            left = self.deadline - time.monotonic()
+            if left <= 0:
+                raise RequestTooSlow("the request did not arrive in time")
+            self._sock.settimeout(left if before is None else min(left, before))
+        try:
+            return fn(*args)
+        except TimeoutError as exc:
+            raise RequestTooSlow("the request did not arrive in time") from exc
+        finally:
+            self._sock.settimeout(before)
+
+    def read(self, n=-1):
+        if n is None or n < 0:
+            return self._call(self._raw.read)
+        out = bytearray()
+        while len(out) < n:
+            chunk = self._call(self._raw.read1, n - len(out))
+            if not chunk:
+                break
+            out += chunk
+        return bytes(out)
+
+    def readline(self, limit=-1):
+        out = bytearray()
+        while limit is None or limit < 0 or len(out) < limit:
+            data = self._call(self._raw.peek, 1)
+            if not data:
+                break
+            want = len(data) if limit is None or limit < 0 else min(len(data), limit - len(out))
+            nl = data.find(b"\n", 0, want)
+            out += self._raw.read(nl + 1 if nl >= 0 else want)   # buffered already: no wait
+            if nl >= 0:
+                break
+        return bytes(out)
+
+    def __getattr__(self, name):
+        return getattr(self._raw, name)
+
+
+def _is_loopback(host):
+    try:
+        return ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        return False
+
+
+class ConnectionSlots:
+    """`total` connection slots, at most `per_peer` of them for one tailnet device.
+    Loopback (OBS, Companion, the Funnel proxy) shares the total only."""
+
+    def __init__(self, total, per_peer):
+        self._lock = threading.Lock()
+        self._total, self._per_peer = total, per_peer
+        self._count, self._peers = 0, {}
+
+    def take(self, peer):
+        with self._lock:
+            held = self._peers.get(peer, 0)
+            if self._count >= self._total or (held >= self._per_peer and not _is_loopback(peer)):
+                return False
+            self._count += 1
+            self._peers[peer] = held + 1
+            return True
+
+    def give(self, peer):
+        with self._lock:
+            self._count -= 1
+            held = self._peers.get(peer, 0) - 1
+            if held > 0:
+                self._peers[peer] = held
+            else:
+                self._peers.pop(peer, None)
+
+    def held(self, peer):
+        with self._lock:
+            return self._peers.get(peer, 0)
 
 
 class QuietThreadingHTTPServer(ThreadingHTTPServer):
@@ -13450,6 +13542,28 @@ class QuietThreadingHTTPServer(ThreadingHTTPServer):
     floods the relay console with noise that looks like a crash. The listen backlog
     is raised from the stdlib's 5, which reset a panel tab's parallel polls (#764)."""
     request_queue_size = 128
+    max_connections = 512                # each holds a thread; past it a connection closes unanswered
+    max_per_peer = 64
+
+    def process_request(self, request, client_address):
+        slots = getattr(self, "_slots", None)
+        if slots is None:
+            slots = self._slots = ConnectionSlots(self.max_connections, self.max_per_peer)
+        if not slots.take(client_address[0]):
+            self.shutdown_request(request)
+            return
+        try:
+            super().process_request(request, client_address)
+        except BaseException:
+            slots.give(client_address[0])
+            raise
+
+    def process_request_thread(self, request, client_address):
+        try:
+            super().process_request_thread(request, client_address)
+        finally:
+            self._slots.give(client_address[0])
+
     def handle_error(self, request, client_address):
         if _benign_client_disconnect(sys.exc_info()[1]):
             return                       # client went away, nothing to report
@@ -13537,6 +13651,8 @@ _CONSOLE_PAGE_GETS = frozenset({(), ("cockpit",), ("panel",),
 # The largest request body the control server reads (a parsed POST, or one drained
 # after the /console gate answered it).
 MAX_POST_BODY = 65536
+REQUEST_READ_S = 30.0                    # a request that sends nothing for this long is closed
+REQUEST_DEADLINE_S = 60.0                # a request's headers and body arrive within this
 DRIVE_REGISTER_PER_MIN = 30   # registrations per client and minute
 DRIVE_QUIET_S = 10.0          # a sender without a batch for this long shows as quiet on its page
 
@@ -13961,6 +14077,39 @@ def make_handler(relay, panel_path=None, hud_source=None, hud_path=None, assets_
     _coach_controls_rl = console_auth.RateLimiter(limit=30, window_s=60)
 
     class H(BaseHTTPRequestHandler):
+        timeout = REQUEST_READ_S
+
+        def setup(self):
+            super().setup()
+            self.rfile = DeadlineReader(self.rfile, self.connection)
+
+        def handle_one_request(self):
+            self.rfile.deadline = time.monotonic() + REQUEST_DEADLINE_S
+            super().handle_one_request()
+
+        def parse_request(self):
+            if not super().parse_request():
+                return False
+            lengths = self.headers.get_all("Content-Length") or []
+            if any(not (v.strip().isascii() and v.strip().isdigit()) for v in lengths) or len(set(lengths)) > 1:
+                self.close_connection = True
+                self.send_error(400, "Content-Length is not a byte count")
+                return False
+            return True
+
+        def send_header(self, keyword, value):
+            if keyword.lower() == "x-frame-options":
+                self._framing_set = True
+            super().send_header(keyword, value)
+
+        def end_headers(self):
+            # No page of another site may frame an answer, so none can click it for a user.
+            if not getattr(self, "_framing_set", False):
+                super().send_header("X-Frame-Options", "SAMEORIGIN")
+                super().send_header("Content-Security-Policy", "frame-ancestors 'self'")
+            self._framing_set = False
+            super().end_headers()
+
         def _send(self, obj, code=200, no_store=False, compact=False):
             body = json.dumps(obj, ensure_ascii=False, indent=None if compact else 2).encode("utf-8")
             self.send_response(code)
@@ -15432,7 +15581,8 @@ def make_handler(relay, panel_path=None, hud_source=None, hud_path=None, assets_
             # Senders authenticate by a custom header a cross-site page cannot set.
             if method == "POST" and p in (("console", "drive", "ingest"), ("console", "probe", "ingest")):
                 return True
-            if not intermission_live.allow_control_origin(self.headers):
+            readable = method == "GET" and p in (("status",), ("live-timing",))   # opened by hand in a browser
+            if not intermission_live.allow_control_origin(self.headers, address_bar=readable):
                 return False
             if not self.headers.get("Host"):
                 return True  # Without a Host there is no name a rebinding page could own.

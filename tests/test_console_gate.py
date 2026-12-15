@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Live-server integration checks for the /console auth gate (#216 phase 3a).
 Run: python3 tests/test_console_gate.py"""
-import importlib.util, os, re, tempfile, threading, json, types
+import importlib.util, os, re, socket, tempfile, threading, time, json, types
 import urllib.request, urllib.error
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -1806,6 +1806,166 @@ def t_the_radio_routes_need_a_sign_in_and_no_role():
             "the profile's opt-in gates the radio, no Crew role does"
     assert cp.decide({"director"}, ["driver-radio", "nope"], "GET") == cp.NOT_FOUND
 
+
+
+def _frame_headers(port, path):
+    try:
+        with urllib.request.urlopen(f"http://127.0.0.1:{port}{path}", timeout=5) as r:
+            h = r.headers
+    except urllib.error.HTTPError as e:
+        h = e.headers
+    return h.get("X-Frame-Options"), " ".join(h.get_all("Content-Security-Policy") or [])
+
+
+def t_no_foreign_page_can_frame_a_relay_answer():
+    srv = _serve()
+    try:
+        port = srv.server_address[1]
+        for path in ("/panel", "/status", "/console/race-control", "/hud", "/no-such-page"):
+            xfo, csp = _frame_headers(port, path)
+            assert xfo == "SAMEORIGIN" and "frame-ancestors 'self'" in csp, (path, xfo, csp)
+    finally:
+        srv.shutdown()
+
+
+def t_a_request_that_stops_sending_its_body_is_closed():
+    saved = m.REQUEST_READ_S
+    m.REQUEST_READ_S = 0.5
+    srv = _serve()
+    try:
+        port = srv.server_address[1]
+        with socket.create_connection(("127.0.0.1", port), timeout=5) as s:
+            s.sendall(b"POST /cue HTTP/1.1\r\nHost: 127.0.0.1:%d\r\nContent-Type: application/json\r\n"
+                      b"Content-Length: 100\r\n\r\n{" % port)
+            began = time.monotonic()
+            while s.recv(4096):
+                pass
+            assert time.monotonic() - began < 3, "the relay waits for a missing body no longer than its deadline"
+    finally:
+        m.REQUEST_READ_S = saved
+        srv.shutdown()
+
+
+def t_connections_past_the_cap_are_closed_at_once():
+    hold = threading.Event()
+
+    class Slow(m.BaseHTTPRequestHandler):
+        def do_GET(self):
+            hold.wait(10)
+            self.send_response(204)
+            self.end_headers()
+
+        def log_message(self, *_a):
+            pass
+
+    saved = m.QuietThreadingHTTPServer.max_connections
+    m.QuietThreadingHTTPServer.max_connections = 2
+    srv = m.QuietThreadingHTTPServer(("127.0.0.1", 0), Slow)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    socks = []
+    try:
+        port = srv.server_address[1]
+        for _ in range(2):
+            s = socket.create_connection(("127.0.0.1", port), timeout=5)
+            s.sendall(b"GET / HTTP/1.0\r\n\r\n")
+            socks.append(s)
+        time.sleep(0.3)
+        extra = socket.create_connection(("127.0.0.1", port), timeout=5)
+        socks.append(extra)
+        extra.sendall(b"GET / HTTP/1.0\r\n\r\n")
+        assert extra.recv(4096) == b"", "a connection past the cap is closed without an answer"
+        hold.set()
+        time.sleep(0.3)
+        again = socket.create_connection(("127.0.0.1", port), timeout=5)
+        socks.append(again)
+        again.sendall(b"GET / HTTP/1.0\r\n\r\n")
+        assert again.recv(4096).startswith(b"HTTP/1.0 204"), "a freed slot takes the next connection"
+    finally:
+        hold.set()
+        m.QuietThreadingHTTPServer.max_connections = saved
+        for s in socks:
+            s.close()
+        srv.shutdown()
+
+
+BROWSER_UA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0 Safari/537.36"
+
+
+def t_a_browser_get_without_any_origin_triggers_no_relay_action():
+    srv = _serve()
+    try:
+        port = srv.server_address[1]
+        code, _ = _get(port, "/pov/show", headers={"User-Agent": BROWSER_UA})
+        assert code == 403 and not srv.relay.pov_shown, "a foreign page's image request must not show the POV"
+        code, _ = _get(port, "/status", headers={"User-Agent": BROWSER_UA})
+        assert code == 200, "the status page stays readable from a browser's address bar"
+        code, _ = _get(port, "/status", headers={"User-Agent": BROWSER_UA, "Host": "rebound.example"})
+        assert code == 403, "a rebound name still cannot read the status"
+        for headers in ({"User-Agent": BROWSER_UA, "Sec-Fetch-Site": "none"},
+                        {"User-Agent": BROWSER_UA, "Referer": f"http://127.0.0.1:{port}/panel"},
+                        {"User-Agent": "got (https://github.com/sindresorhus/got)"},
+                        {"User-Agent": "node"}):
+            code, _ = _get(port, "/pov/hide", headers=headers)
+            assert code != 403, f"the panel, the address bar and Companion keep working: {headers}"
+    finally:
+        srv.shutdown()
+
+
+def t_a_body_that_trickles_in_is_closed_at_the_request_deadline():
+    saved = m.REQUEST_READ_S, m.REQUEST_DEADLINE_S
+    m.REQUEST_READ_S, m.REQUEST_DEADLINE_S = 0.6, 1.0
+    srv = _serve()
+    try:
+        port = srv.server_address[1]
+        with socket.create_connection(("127.0.0.1", port), timeout=5) as s:
+            s.sendall(b"POST /cue HTTP/1.1\r\nHost: 127.0.0.1:%d\r\nContent-Type: application/json\r\n"
+                      b"Content-Length: 100\r\n\r\n" % port)
+            began = time.monotonic()
+            closed = False
+            while time.monotonic() - began < 4:
+                try:
+                    s.sendall(b" ")
+                except OSError:
+                    closed = True
+                    break
+                s.settimeout(0.3)
+                try:
+                    if s.recv(4096) == b"":
+                        closed = True
+                        break
+                except TimeoutError:
+                    pass  # no answer yet: send the next byte
+            assert closed and time.monotonic() - began < 2.5, "one byte now and then does not hold the request open"
+    finally:
+        m.REQUEST_READ_S, m.REQUEST_DEADLINE_S = saved
+        srv.shutdown()
+
+
+def t_one_tailnet_device_cannot_take_every_connection():
+    server = types.SimpleNamespace(max_connections=10, max_per_peer=2)
+    slots = m.ConnectionSlots(server.max_connections, server.max_per_peer)
+    peer, other = "100.64.0.7", "100.64.0.8"
+    assert slots.take(peer) and slots.take(peer)
+    assert not slots.take(peer), "a third connection of one device waits for one of its own to end"
+    assert slots.take(other), "another device still gets in"
+    slots.give(peer)
+    assert slots.take(peer)
+    for _ in range(20):
+        slots.take("127.0.0.1")
+    assert slots.held("127.0.0.1") <= 10, "loopback shares the overall cap only"
+
+
+def t_a_body_length_that_is_no_count_is_refused_at_once():
+    srv = _serve()
+    try:
+        port = srv.server_address[1]
+        for length in (b"-1", b"1e3", b"10, 20"):
+            with socket.create_connection(("127.0.0.1", port), timeout=3) as s:
+                s.sendall(b"POST /status HTTP/1.1\r\nHost: 127.0.0.1:%d\r\nContent-Length: %s\r\n\r\n{"
+                          % (port, length))
+                assert s.recv(4096).startswith(b"HTTP/1.0 400"), f"Content-Length {length!r} gets a 400 at once"
+    finally:
+        srv.shutdown()
 
 if __name__ == "__main__":
     for name, fn in sorted(globals().items()):

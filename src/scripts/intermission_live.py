@@ -18,14 +18,16 @@ SOURCES = {"chat": "Intermission Chat", "webcam": "Solo Webcam", "capture": "Sol
 OVERLAY_STATE_TTL_S = 2.5
 
 
-def allow_control_origin(headers):
-    """Refuse foreign browser requests while retaining headerless Companion GETs."""
+def allow_control_origin(headers, address_bar=False):
+    """Refuse foreign browser requests while retaining headerless Companion GETs. A
+    browser request that names no origin at all may come from any page, so it is refused
+    unless `address_bar`: a read-only address a person opens by hand."""
     site = headers.get("Sec-Fetch-Site", "").lower()
     if site and site not in ("same-origin", "none"):
         return False
     origins = [headers.get(k) for k in ("Origin", "Referer") if headers.get(k)]
     if not origins:
-        return True
+        return bool(site) or address_bar or not headers.get("User-Agent", "").startswith("Mozilla/")
 
     def origin(value):
         parsed = urlsplit(value)

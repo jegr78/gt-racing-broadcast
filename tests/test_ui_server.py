@@ -5315,6 +5315,21 @@ console.log(JSON.stringify([before, started - 2, blocked - 2, started - blocked]
         "a lost server shows an error on Serve instead of throwing"
 
 
+
+def t_no_foreign_page_can_frame_the_control_center():
+    httpd, port = _serve(_ctx())
+    try:
+        for path in ("/", "/api/ping", "/no-such-page"):
+            try:
+                with _urlopen(f"http://127.0.0.1:{port}{path}") as r:
+                    h = r.headers
+            except urllib.error.HTTPError as e:
+                h = e.headers
+            csp = " ".join(h.get_all("Content-Security-Policy") or [])
+            assert h.get("X-Frame-Options") in ("SAMEORIGIN", "DENY") and "frame-ancestors" in csp, (path, dict(h))
+    finally:
+        httpd.shutdown()
+
 if __name__ == "__main__":
     for name, fn in sorted(globals().items()):
         if name.startswith("t_") and callable(fn):
