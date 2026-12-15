@@ -146,8 +146,11 @@ class FlagGraphicStore:
         with self.lock:
             self.active = key
             self._save_file()
-            self._apply_locked()
-            return {"ok": True, "active": self.active}
+            problem = self._apply_locked()
+            out = {"ok": True, "active": self.active}
+            if problem:
+                out["obs_error"] = problem
+            return out
 
     def clear(self):
         return self.set("")
@@ -158,5 +161,15 @@ class FlagGraphicStore:
             self._apply_locked()
 
     def _apply_locked(self):
+        """Push the state to OBS; why the active flag reached no scene, or ""."""
+        shown, notes = False, []
         for scene, source, enabled in flag_graphic_intents(self.active, self.scenes):
-            self.apply_fn(scene, source, enabled)   # (ok, note) ignored, best-effort
+            result = self.apply_fn(scene, source, enabled)
+            if enabled:
+                ok, note = result if isinstance(result, tuple) and len(result) == 2 else (False, "")
+                shown = shown or bool(ok)
+                if not ok and note:
+                    notes.append(note)
+        if not self.active or shown:
+            return ""
+        return "; ".join(dict.fromkeys(notes)) or "OBS did not show it"

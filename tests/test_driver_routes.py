@@ -3986,6 +3986,11 @@ def t_a_flag_signal_shows_what_the_league_chose_and_green_always_takes_the_flag_
     ctl.set_field = lambda *a, **k: {"error": "push failed"}
     assert show("red", ctl, hud, _FlagGfx(), _flag_env("chip")) == ([], ["push failed"], []), \
         "a push that fails stays a problem"
+    refusing = _FlagGfx()
+    refusing.set = lambda key: {"ok": True, "active": key, "obs_error": "obs unavailable"}
+    shown, problems, _hints = show("red", ctl, hud, refusing, _flag_env("graphic"))
+    assert shown == [] and problems and "obs unavailable" in problems[0], \
+        f"a flag graphic OBS did not show is a problem: {shown} {problems}"
 
 
 def t_race_control_sends_out_the_safety_car_and_the_vsc_and_brings_them_in_under_green():
@@ -4067,6 +4072,27 @@ def t_red_flag_shows_the_red_flag_and_restart_released_the_green_one():
         gfx.keys = []
         d = json.loads(_post(port, f"/console/race-control/red-flag?t={rc}", {})[1])
         assert d["flag"] == "ok" and "Sheet Assets" in d["flag_hint"] and hud.flag == "Red Flag", f"the desk learns what did not go on air: {d}"
+    finally:
+        g.m.RED_FLAG_MIN_S = limit
+        _restore_env(old)
+        srv.shutdown()
+
+
+def t_the_race_is_held_before_a_slow_obs_shows_the_red_flag_graphic():
+    hud, order = _FlagHud(), []
+
+    class _SlowGfx(_FlagGfx):
+        def set(self, key):
+            order.append("graphic")
+            return super().set(key)
+    srv, port, _path, _hub = _serve(solo=False, hud_source=hud, setup_ctl=_FlagCtl(hud), flag_graphic_store=_SlowGfx())
+    hold = srv.race_svc.red_flag
+    srv.race_svc.red_flag = lambda who: order.append("hold") or hold(who)
+    old, limit = _with_env("graphic"), g.m.RED_FLAG_MIN_S
+    g.m.RED_FLAG_MIN_S = 0.0
+    try:
+        assert _post(port, f"/console/race-control/red-flag?t={g._tok('dave')}", {})[0] == 200
+        assert order == ["hold", "graphic"], f"OBS never delays the hold: {order}"
     finally:
         g.m.RED_FLAG_MIN_S = limit
         _restore_env(old)

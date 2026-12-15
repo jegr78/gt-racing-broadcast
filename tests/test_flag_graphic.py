@@ -121,6 +121,15 @@ def t_store_set_persists_and_applies_one_visible():
             assert json.load(fh) == {"active": "virtual-safety-car"}
 
 
+def t_a_flag_obs_refuses_is_stored_and_reported():
+    with tempfile.TemporaryDirectory() as d:
+        obs = _FakeObs(reachable=False)
+        st = fg.FlagGraphicStore(os.path.join(d, "flag-graphic.json"), apply_fn=obs.apply)
+        res = st.set("red")
+        assert res["ok"] is True and st.get() == "red", "the flag stays chosen for the next OBS connection"
+        assert "obs unavailable" in res.get("obs_error", ""), f"the press learns OBS showed nothing: {res}"
+
+
 def t_store_reload_from_file_and_reassert():
     with tempfile.TemporaryDirectory() as d:
         path = os.path.join(d, "flag-graphic.json")
@@ -170,7 +179,7 @@ def t_obs_unreachable_is_ok_not_crash():
         obs = _FakeObs(reachable=False)
         st = fg.FlagGraphicStore(os.path.join(d, "flag-graphic.json"), apply_fn=obs.apply)
         res = st.set("yellow")                  # apply_fn returns (False, note)
-        assert res == {"ok": True, "active": "yellow"}, res   # state still set + persisted
+        assert res == {"ok": True, "active": "yellow", "obs_error": "obs unavailable"}, res
         assert st.get() == "yellow"
 
 
