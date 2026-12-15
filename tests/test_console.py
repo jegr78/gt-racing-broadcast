@@ -777,7 +777,7 @@ def t_the_desks_show_the_red_flag_event_and_hide_the_map():
         "the desk's map hides under the red flag and without driver telemetry"
     assert "if (undecided && !crashHeld(ev, race)) open++;" in desk, \
         "a suspicion of the crash counts as open only once no red flag is out"
-    assert 'opt("keep", "Restart: staggered release"), opt("neutralise", "Restart: release together")' in desk
+    assert 'opt("keep", "Staggered restart"), opt("neutralise", "Restart together")' in desk
 
 
 def t_the_nav_dot_counts_no_crash_suspicion_while_its_flag_is_out():
@@ -1127,7 +1127,7 @@ def t_the_end_race_control_shows_only_while_the_relay_offers_it():
     assert 'button("End race: frozen result", "alarm", "red_end"' in src, "two clicks, like the other red flag actions"
     assert re.search(r'"/drivers/race/red-flag-end", \{crash: endCrash\}', src), "the end names the crash the desk shows"
     assert "endRace.hidden = !endShown(r);" in src and "endCrash = endRace.hidden ? null : r.restart.crash;" in src
-    assert "[redFlag, safetyCar, vsc, frozenNote, restart, restartTyres, release, endRace]" in src, "next to Restart released, on both desks"
+    assert 'el("div", {cls: "row restart-choice"}, [release, endRace])' in src, "next to Restart released, on both desks"
     assert re.search(r'red_flag_end: "', src), "the last change names the end"
 
 
@@ -1140,7 +1140,8 @@ def t_red_flag_is_off_on_both_desks_after_the_frozen_end():
     src = _src("console", "driver-desk.js")
     assert "redFlag.hidden = !redFlagShown(r);" in src and "frozenNote.hidden = redFlagShown(r);" in src, \
         "the desk says why RED FLAG is gone"
-    assert "[redFlag, safetyCar, vsc, frozenNote, restart, restartTyres, release, endRace]" in src, "on both desks"
+    assert 'el("div", {cls: "row red"}, [redFlag, safetyCar, vsc, frozenNote])' in src, \
+        "on both desks, beside RED FLAG: the restart controls below keep their width"
 
 
 def t_race_control_records_a_hand_dc_and_withdraws_it_in_the_events():
@@ -1874,16 +1875,19 @@ def t_the_safety_car_and_vsc_buttons_say_what_one_click_does():
     assert '"/drivers/race/safety-car", {on: on, kind: kind}' in src, "one click sends the opposite of what the desk shows"
 
 
+HINT = "no Safety Car in the Sheet's Configuration Flag column"
+
+
 def t_a_safety_car_press_says_what_went_on_air_and_what_did_not():
     sc = lambda shown, kind="sc": {"since": 1.0, "by": "x", "kind": kind, "shown": shown}
     cases = [({"race": {"safety_car": sc(["chip"])}, "problems": []}, True, "sc"),
              ({"race": {"safety_car": sc(["graphic", "chip"], "vsc")}, "problems": []}, True, "vsc"),
              ({"race": {"safety_car": sc([])}, "problems": []}, True, "sc"),
-             ({"race": {"safety_car": sc([])}, "problems": ["no Safety Car in the Sheet's Configuration Flag column"]},
-              True, "sc"),
+             ({"race": {"safety_car": sc([])}, "problems": [], "hints": [HINT]}, True, "sc"),
              ({"race": {"safety_car": None}, "problems": []}, False, "vsc"),
              ({"race": {"safety_car": sc(["graphic"], "vsc")}, "problems": ["no VSC word"]}, True, "vsc"),
-             ({"race": {"safety_car": None}, "problems": ["push failed"]}, False, "sc")]
+             ({"race": {"safety_car": None}, "problems": ["push failed"]}, False, "sc"),
+             ({"race": {"safety_car": sc(["graphic"])}, "problems": [], "hints": [HINT]}, True, "sc")]
     got = _desk_fn("safetyCarNote", "[" + ",".join(
         f"safetyCarNote({json.dumps(d)}, {json.dumps(on)}, {json.dumps(k)})" for d, on, k in cases) + "]")
     if got is None:
@@ -1891,8 +1895,9 @@ def t_a_safety_car_press_says_what_went_on_air_and_what_did_not():
     assert got[0] == {"text": "Safety Car out: HUD flag", "error": False}, got[0]
     assert got[1] == {"text": "VSC out: flag graphic and HUD flag", "error": False}, got[1]
     assert got[2] == {"text": "Safety Car out: recorded, nothing on air by the league's choice", "error": False}, got[2]
-    assert got[3] == {"text": "Safety Car out, not on air: no Safety Car in the Sheet's Configuration Flag column",
-                      "error": True}, got[3]
+    assert got[3] == {"text": "Safety Car out: recorded; " + HINT, "error": False}, \
+        f"a word the Sheet lacks is a hint: {got[3]}"
+    assert got[7] == {"text": "Safety Car out: flag graphic; " + HINT, "error": False}, got[7]
     assert got[4] == {"text": "VSC in", "error": False}, got[4]
     assert got[6] == {"text": "Safety Car in; green flag: push failed", "error": True}, got[6]
     assert got[5] == {"text": "VSC out: flag graphic; not on air: no VSC word", "error": True}, \
@@ -1901,11 +1906,15 @@ def t_a_safety_car_press_says_what_went_on_air_and_what_did_not():
 
 def t_red_flag_and_restart_released_say_when_their_flag_did_not_go_on_air():
     got = _desk_fn("redFlagNote", "[redFlagNote(" + json.dumps(
-        {"cover": True, "banner": "ok", "race": {}, "flag": "no Red Flag in the Sheet's Configuration Flag column"}) +
-        ", true), redFlagNote(" + json.dumps({"cover": True, "banner": "ok", "race": {}, "flag": "ok"}) + ", true)]")
+        {"cover": True, "banner": "ok", "race": {}, "flag": "push failed"}) +
+        ", true), redFlagNote(" + json.dumps({"cover": True, "banner": "ok", "race": {}, "flag": "ok"}) +
+        ", true), redFlagNote(" + json.dumps({"cover": True, "banner": "ok", "race": {}, "flag": "ok",
+                                              "flag_hint": "no Red Flag in the Sheet"}) + ", true)]")
     if got is None:
         return
-    assert got[0]["error"] and "flag: no Red Flag" in got[0]["text"], got[0]
+    assert got[0]["error"] and "flag: push failed" in got[0]["text"], got[0]
+    assert got[2] == {"text": "RED FLAG: banner, cover and race held; no Red Flag in the Sheet", "error": False}, \
+        f"a word the Sheet lacks never reads as a failed red flag: {got[2]}"
     assert got[1] == {"text": "RED FLAG: banner, cover and race held", "error": False}, got[1]
     rel = _desk_fn("releaseNote", "[releaseNote(" + json.dumps({"cover": True, "banner": "ok", "flag": "push failed"}) + ")]")
     assert rel[0] == {"text": "Restart released; green flag: push failed", "error": True}, rel[0]

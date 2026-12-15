@@ -269,7 +269,8 @@ class StreamRole(Role):
 # Each visible control under a root: its label, how many px the viewport or a clipping
 # ancestor cuts off it (`cut`: 0 means it works without scrolling) and how many px an
 # ancestor that cannot scroll cuts off it (`clip`: 0 means scrolling reaches it), and `side`,
-# what the viewport or a clipping ancestor cuts off its left or right edge.
+# what the viewport or a clipping ancestor cuts off its left or right edge. `narrow` is the
+# width of a select too narrow to read its choice, else 0.
 _MEASURE = """(el) => {
     const r = el.getBoundingClientRect();
     if (el.offsetParent === null || !r.width || !r.height) return null;
@@ -286,7 +287,8 @@ _MEASURE = """(el) => {
     return {label: name.trim().replace(/\\s+/g, ' ').slice(0, 40),
             cut: Math.max(0, Math.ceil(r.bottom - bottom), Math.ceil(top - r.top)),
             clip: Math.max(0, Math.ceil(r.bottom - cbottom), Math.ceil(ctop - r.top)),
-            side: Math.max(0, Math.ceil(r.right - right), Math.ceil(left - r.left))};
+            side: Math.max(0, Math.ceil(r.right - right), Math.ceil(left - r.left)),
+            narrow: el.tagName === 'SELECT' && r.width < 80 ? Math.floor(r.width) : 0};
   }"""
 FIT_SCRIPT = """(root) => {
   const box = document.querySelector(root);

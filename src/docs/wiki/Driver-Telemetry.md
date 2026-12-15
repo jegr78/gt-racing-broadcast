@@ -972,7 +972,7 @@ It never carries connection ids, corrections or who made them.
   the cockpit shows the counts as rings in the compound colours. The start set counts under the compound set for
   the start, each driver change in a new lobby counts one set of the compound set there,
   and a red flag restart counts one set for every car when Race Control leaves
-  **Restart tyres: new set** next to the restart mode, none for **same set**; a restart
+  **New tyres** next to the restart mode, none for **Same tyres**; a restart
   straight into the next stint counts no extra set for the lobby change. A confirmed DC
   uses up the set on the car: its rejoin counts a new set like a driver change, under
   the compound set while the team was out, and a red flag in that stint follows the

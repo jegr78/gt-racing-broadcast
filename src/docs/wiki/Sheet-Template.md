@@ -137,15 +137,21 @@ must contain it exactly as spelled here:
 |---|---|---|
 | `Race Control` | `Red Flag - Race Suspended` | `RED FLAG` on the Director Panel, the Companion board and the Race Control desk |
 | `Race Control` | `Driver Swaps` | `SPLIT` on the Director Panel and the Companion board |
+| `Race Control` | `Formation Lap`, `Final Lap` | the same buttons on the Race Control desk |
+| `Race Control` | `Chequered Flag` | the relay, when the leader takes the flag while `Final Lap` shows |
 | `Flag` | `Green Flag`, `Yellow Flag`, `Safety Car`, `Full Course Yellow`, `Red Flag` | the Companion flag buttons |
+| `Flag` | `Red Flag`, `Safety Car`, `Virtual Safety Car`, `Green Flag`, `Checkered Flag` | Race Control's flag signals and the leader's finish, when the league's [`FLAG_ON_AIR`](Configuration) shows the HUD flag chip |
 
 A missing text does not stop the rest of the press: the Standby Cover or the Splitscreen
 still switches, only the banner or flag write fails with that error. Clearing a banner
-needs no entry. The template's `Configuration.csv` lists all of these.
+needs no entry. For Race Control's flag signals a missing word is only a hint on the desk:
+the red flag, the Safety Car and the finish go on without the flag on air, and any
+spelling of the flag counts (`Red`, `VSC`, `Chequered Flag`). The template's
+`Configuration.csv` lists all of these.
 
 The canonical flag states ship default HUD colors: `Green Flag`, `Yellow Flag`,
-`Double Yellow`, `Safety Car`, `Full Course Yellow`, `Code 60`, `Red Flag`,
-`Checkered Flag`. The abbreviations `FCY`/`VSC`/`SC` map onto those. Any other value
+`Double Yellow`, `Safety Car`, `Virtual Safety Car`, `Full Course Yellow`, `Code 60`,
+`Red Flag`, `Checkered Flag`. The abbreviations `FCY`/`VSC`/`SC` map onto those. Any other value
 renders in a neutral default style and can be colored per-league via the overlay
 `customCss`.
 

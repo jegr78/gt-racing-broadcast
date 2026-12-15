@@ -23,6 +23,7 @@ FEED_S = 120.0
 POLL_MS = 100
 DESK = selectors.DESK
 STALE_S = 1.0
+SAFETY_CAR_MIN_S = 1.0    # the relay takes one Safety Car change per person and second
 DETACHED = "not attached"   # Playwright's text for an element the page replaced
 HUD_FIELDS = ("stint", "streamer", "session", "flag", "racecontrol")
 URI_SAFE = "!'()*~"      # what the page's encodeURIComponent leaves as it is
@@ -352,6 +353,10 @@ class LiveColumn:
             how = "are clipped" if key == "clip" else "need scrolling"
             raise StepError(f"{self.kind}: {len(cut)} of {len(found)} live controls {how}: " +
                             ", ".join(f"{label} {px}px" for label, px in cut[:8]))
+        narrow = [(c["label"], c["narrow"]) for c in found if c.get("narrow")]
+        if narrow:
+            raise StepError(f"{self.kind}: {len(narrow)} of {len(found)} live selects are too narrow to read: " +
+                            ", ".join(f"{label} {px}px" for label, px in narrow[:8]))
         if last.get("rows_cut"):
             raise StepError(f"{self.kind}: {len(last['rows_cut'])} of {len(last['rows'])} rows need scrolling: " +
                             ", ".join(f"{label} {px}px" for label, px in last["rows_cut"][:8]))
@@ -936,7 +941,8 @@ class RaceControlRole(LiveColumn, Surface):
     """Race Control on its desk: `approve_driver` (name, entry), `approve_drivers` (one by
     one), `approve_all` (Approve all waiting), `reject_driver` (name), `correct_driver`
     (name, entry, stint), `compound` (entry, code), `compounds` (code, skip), `race_start`,
-    `show_standings` (entry), `final_lap`, `finish`, `red_flag`, `release`, `restart_stint` (next), `restart_tyres` (new), `tyre_stop` (entry, change),
+    `show_standings` (entry), `final_lap`, `finish`, `red_flag`, `release`,
+    `safety_car` (kind, on), `restart_stint` (next), `restart_tyres` (new), `tyre_stop` (entry, change),
     `end_race` (the frozen standings under the red flag are the result),
     `retire` (entry), `undo_retire` (entry), `rejoin` (entry), `set_name` (entry, name, driver),
     `display` (compound, fuel: the dashboard's Show compound and Show fuel),
@@ -1210,6 +1216,20 @@ class RaceControlRole(LiveColumn, Surface):
 
     def act_release(self, args):
         return self._press(DESK["release"], "/drivers/race/release", "Restart released", armed=True)
+
+    def act_safety_car(self, args):
+        """Send the Safety Car or the VSC (`kind` sc or vsc) out, or bring it in (`on` false)."""
+        kind, on = str(args.get("kind", "sc")), args.get("on", True) is not False
+        if kind not in ("sc", "vsc"):
+            raise StepError("safety_car: kind is sc or vsc")
+        label = DESK["vsc" if kind == "vsc" else "safety_car"] + ("" if on else DESK["bring_in"])
+        done = ("VSC" if kind == "vsc" else "Safety Car") + (" out" if on else " in")
+        last = getattr(self, "_sc_at", None)
+        if last is not None:
+            self.until(lambda: self.clock() - last > SAFETY_CAR_MIN_S, "the relay's pause between two presses", slow=None)
+        out = self._press(label, "/drivers/race/safety-car", done)
+        self._sc_at = self.clock()
+        return out
 
     def act_end_race(self, args):
         return self._press(DESK["end_race"], "/drivers/race/red-flag-end",
