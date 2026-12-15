@@ -652,6 +652,39 @@ def t_download_and_swap_stages_via_staging_dir():
     assert "TemporaryDirectory" not in src and "mkdtemp" not in src
 
 
+def t_a_download_with_the_wrong_checksum_leaves_the_binary_alone():
+    import tempfile
+    with tempfile.TemporaryDirectory() as root:
+        exe = os.path.join(root, "racecast")
+        with open(exe, "wb") as fh:
+            fh.write(b"old")
+
+        def fake_download(url, dst, **kw):
+            with open(dst, "wb") as fh:
+                fh.write(b"tampered")
+
+        def refused(*a, **kw):
+            raise AssertionError("a tampered archive must not be unpacked or swapped in")
+        fakes = {"download": fake_download, "extract_binary": refused, "perform": refused}
+        saved = {k: getattr(m, k) for k in fakes}
+        saved_exe = m.sys.executable
+        for k, v in fakes.items():
+            setattr(m, k, v)
+        m.sys.executable = exe
+        try:
+            m._download_and_swap("https://example.com/a.tar.gz", "v9.9.9", "a" * 64)
+            raise AssertionError("a wrong checksum must stop the update")
+        except SystemExit as exc:
+            assert "checksum mismatch" in str(exc.code), exc.code
+        finally:
+            m.sys.executable = saved_exe
+            for k, v in saved.items():
+                setattr(m, k, v)
+        with open(exe, "rb") as fh:
+            assert fh.read() == b"old", "the installed binary is unchanged"
+        assert os.listdir(root) == ["racecast"], f"no staged download stays behind: {os.listdir(root)}"
+
+
 def t_windows_swapped_binary_inherits_install_acl():
     if os.name != "nt":
         return

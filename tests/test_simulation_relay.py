@@ -20,13 +20,36 @@ def _free_port():
         s.close()
 
 
+def _free_ports(count, taken=()):
+    """`count` different free ports, none of `taken`."""
+    out = []
+    while len(out) < count:
+        port = _free_port()
+        if port not in out and port not in taken:
+            out.append(port)
+    return out
+
+
 def _isolated_args(tmp, port=None):
     """Free control and feed ports, loopback only, and a throwaway runtime dir."""
-    feeds = [_free_port() for _ in range(3)]
-    return ["--bind", "127.0.0.1", "--http-port", str(port or _free_port()),
+    port = port or _free_port()
+    feeds = _free_ports(3, taken=(port,))
+    return ["--bind", "127.0.0.1", "--http-port", str(port),
             "--runtime-dir", tmp, "--ports", f"{feeds[0]},{feeds[1]}",
             "--pov-port", str(feeds[2]), "--gt7-bind", "127.0.0.1", "--gt7-port", "0",
             "--gt7-ps-ip", "127.0.0.1"]
+
+
+def t_the_isolated_ports_differ_when_the_system_hands_one_out_twice():
+    global _free_port
+    real, handed = _free_port, iter([50001, 50002, 50002, 50001, 50003, 50004])
+    _free_port = lambda: next(handed)  # noqa: E731
+    try:
+        env = _ports_env(_isolated_args("tmp"))
+    finally:
+        _free_port = real
+    assert env == {"RACECAST_SIM_RELAY_PORT": "50001", "RACECAST_SIM_FEED_PORTS": "50002,50003,50004"}, \
+        f"the relay refuses two equal ports: {env}"
 
 
 def _ports_env(args):
