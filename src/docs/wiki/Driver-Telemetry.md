@@ -202,12 +202,12 @@ relay's certificate.
   it off, nothing asks.
 - **Linux.** Run the Python command. Only an active firewall needs a rule, with ufw:
   `sudo ufw allow 33740/udp`.
-- **Android (Termux).** Install Termux, run `pkg install python`, download the script
-  with `curl -o racecast-sender.py "<script link from the invite page>"` (the quotes
-  matter), then run the Python command. Run `termux-wake-lock` first so Android does not
+- **Android (Termux).** Install Termux and run the setup command the invite page shows
+  once, `pkg install -y python curl && curl -fLo racecast-sender.py "<script link>"`
+  (the quotes matter), then the Python command. Run `termux-wake-lock` first so Android does not
   pause Termux. After the race `termux-wake-unlock` in Termux releases it.
-- **iPhone (a-Shell).** Download the script with
-  `curl -o racecast-sender.py "<script link>"` and run the Python command. a-Shell needs
+- **iPhone (a-Shell).** Run the setup command the invite page shows once,
+  `curl -fLo racecast-sender.py "<script link>"`, then the Python command. a-Shell needs
   Local Network access (iOS asks at the first start, Settings, a-Shell otherwise): the
   sender then finds the PlayStation address by address, since iOS refuses its broadcast.
   An iPad was not tested. iOS runs a-Shell only in the

@@ -64,6 +64,18 @@ def t_the_android_command_keeps_termux_awake():
             f"Android pauses Termux without the wake lock, as the setup page runs it: {got}"
 
 
+def t_a_phone_gets_python_and_the_script_with_one_command():
+    url = "https://h.example/console/drive/sender.py?i=INV"
+    got = _call(f"['android', 'ios', 'linux', 'win', 'mac'].map(p => setupCommand(p, {json.dumps(url)}))")
+    if got is None:
+        return
+    android, ios, *others = got
+    get = f'curl -fLo racecast-sender.py "{url}"'
+    assert android == "pkg install -y python curl && " + get, f"Termux ships without Python: {android}"
+    assert ios == get, f"a-Shell has Python and curl, it only needs the script: {ios}"
+    assert others == [None, None, None], f"a computer downloads in its browser: {others}"
+
+
 def t_a_non_lan_address_says_why_it_is_refused():
     got = _call("[consoleProblem('127.0.0.1'), consoleProblem('224.0.0.1'), "
                 "consoleProblem('192.168.1'), consoleProblem('192.168.1.20')]")

@@ -2624,6 +2624,24 @@ def _reason(exc):
         return exc.reason or "refused"
 
 
+CA_BUNDLES = ("/etc/ssl/cert.pem", "/etc/ssl/certs/ca-certificates.crt",
+              "/etc/pki/tls/certs/ca-bundle.crt")
+
+
+def ca_bundle(frozen=None, platform=None, env=None, paths=None, exists=os.path.exists):
+    """The system CA bundle a frozen macOS or Linux sender must load, else None: its bundled
+    OpenSSL looks at the build machine's paths. Same rule as racecast's _ensure_ssl_certs."""
+    frozen = getattr(sys, "frozen", False) if frozen is None else frozen
+    platform = sys.platform if platform is None else platform
+    env = os.environ if env is None else env
+    if not frozen or platform.startswith("win") or env.get("SSL_CERT_FILE"):
+        return None
+    paths = paths or ssl.get_default_verify_paths()
+    if any(p and exists(p) for p in (paths.openssl_cafile, paths.openssl_capath)):
+        return None
+    return next((p for p in CA_BUNDLES if exists(p)), None)
+
+
 class Connection:
     """One kept-open connection to the relay, called like urllib's urlopen.
     Never follows a redirect: a reply of 300 or more raises HTTPError. After an error
@@ -2636,7 +2654,7 @@ class Connection:
     def __init__(self):
         self._conn = None
         self._target = None
-        self._tls = ssl.create_default_context()
+        self._tls = ssl.create_default_context(cafile=ca_bundle())
         self._lock = threading.Lock()
 
     def _new(self, scheme, host, port, timeout):
