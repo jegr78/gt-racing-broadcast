@@ -2778,6 +2778,14 @@ def iso_utc(epoch):
         epoch, tz=datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
+def sheet_csv(text):
+    """`text` when it can be a Sheet tab's CSV. A web page, such as Google's sign-in or
+    error page answered with 200, raises ValueError, so the reader keeps its last good data."""
+    if (text or "").lstrip("\ufeff \t\r\n").startswith("<"):
+        raise ValueError("the Sheet answered with a web page, not the tab's CSV (sharing or sign-in?)")
+    return text
+
+
 def parse_timer_tab(text):
     """Timer tab CSV (label col A, value col B) -> state dict. Unknown labels
     and unparseable values fall back to the defaults, never throws."""
@@ -3366,7 +3374,7 @@ class TimerStore(PushHealth):
         with self._push_lock:
             landed = self._push_landed
         try:
-            sheet = parse_timer_tab(self._fetch(self.csv_url, timeout))
+            sheet = parse_timer_tab(sheet_csv(self._fetch(self.csv_url, timeout)))
         except Exception as e:
             self.last_error = f"{type(e).__name__}: {e}"
             return False
@@ -3988,7 +3996,7 @@ class ChannelSource:
         try:
             req = Request(self.csv_url, headers={"User-Agent": "racecast-feeds/1.0"})
             with urlopen(req, timeout=timeout) as resp:
-                return resp.read().decode("utf-8", "replace")
+                return sheet_csv(resp.read().decode("utf-8", "replace"))
         except Exception as e:
             self.last_error = f"{type(e).__name__}: {e}"
             return None
@@ -4151,7 +4159,7 @@ class ProducerSource:
         try:
             req = Request(self.csv_url, headers={"User-Agent": "racecast-feeds/1.0"})
             with urlopen(req, timeout=timeout) as resp:
-                return resp.read().decode("utf-8", "replace")
+                return sheet_csv(resp.read().decode("utf-8", "replace"))
         except Exception as e:                          # noqa: BLE001  tolerant
             self.last_error = "{}: {}".format(type(e).__name__, e)
             return None
@@ -4193,7 +4201,7 @@ class EventNotesSource:
         try:
             req = Request(self.csv_url, headers={"User-Agent": "racecast-feeds/1.0"})
             with urlopen(req, timeout=timeout) as resp:
-                return resp.read().decode("utf-8", "replace")
+                return sheet_csv(resp.read().decode("utf-8", "replace"))
         except Exception as e:
             self.last_error = f"{type(e).__name__}: {e}"
             return None
@@ -6156,6 +6164,12 @@ def note_cover(relay, enabled):
         relay.cover_last = enabled
 
 
+def release_auto_cover(relay, shown):
+    """A cover someone put up is theirs: the auto-cover then never lowers it at recovery."""
+    if shown is True:
+        relay._cover_auto_owned = False
+
+
 def red_flag_on_record(relay, hud):
     """Whether a red flag is on by the relay's own record, for when OBS cannot report
     the Standby Cover: the last cover state it saw or decided, else the HUD banner or a cover the
@@ -6187,6 +6201,7 @@ def apply_graphic(relay, obs_ws, verb, source):
     if ok and source == STANDBY_COVER_SOURCE:
         relay.rc_red_flag_raised = False
         note_cover(relay, enabled)
+        release_auto_cover(relay, enabled)
     payload = {"ok": bool(ok), "scene": scene, "source": source, "enabled": enabled}
     if note:
         payload["note"] = str(note)
@@ -7288,6 +7303,9 @@ def consumer_hung_up(conn):
         return True
 
 
+ACCEPT_RETRY_S = 0.5     # after an accept error that is not the port closing
+
+
 class FeedFanoutServer:
     """Serve one FeedRing to many HTTP consumers (OBS + preview) on a loopback
     port. One accept loop + one handler thread per consumer. A slow/stuck socket
@@ -7374,8 +7392,12 @@ class FeedFanoutServer:
         while not self._stop:
             try:
                 conn, _ = self._sock.accept()
-            except OSError:
-                return                          # socket closed by stop()
+            except OSError as exc:
+                if self._stop or self._sock.fileno() == -1:
+                    return                      # socket closed by stop()
+                self.log.warning("feed port: accept failed (%s), accepting again", exc)
+                time.sleep(ACCEPT_RETRY_S)
+                continue
             self.mark_superseded()
             threading.Thread(target=self._serve, args=(conn,), daemon=True).start()
 
@@ -7850,6 +7872,9 @@ def resolve_hls(url, cookies, logger, fmt=YTDLP_FORMAT):
         return None, "yt-dlp not found on PATH", None
     except subprocess.TimeoutExpired:
         return None, "yt-dlp timed out (90 s)", None
+    except OSError as exc:
+        logger.error("yt-dlp could not start: %s", exc)
+        return None, f"yt-dlp could not start ({exc})", None
     out = [l for l in (r.stdout or "").splitlines() if l.startswith("http")]
     if out:
         return out[0], None, parse_ytdlp_quality(r.stdout)
@@ -8564,7 +8589,7 @@ class ScheduleSource:
         try:
             req = Request(self.csv_url, headers={"User-Agent": "racecast-feeds/1.0"})
             with urlopen(req, timeout=timeout) as resp:
-                text = resp.read().decode("utf-8", "replace")
+                text = sheet_csv(resp.read().decode("utf-8", "replace"))
             rows = self._parse_rows(text, self.allow_local)
             self._fetched_laps = self._parse_laps(text)
             self._fetched_class_laps = self._parse_class_laps(text)
@@ -8901,7 +8926,7 @@ class CrewSource:
         try:
             req = Request(self.csv_url, headers={"User-Agent": "racecast-feeds/1.0"})
             with urlopen(req, timeout=timeout) as resp:
-                return resp.read().decode("utf-8", "replace")
+                return sheet_csv(resp.read().decode("utf-8", "replace"))
         except Exception as e:
             self.last_error = f"{type(e).__name__}: {e}"
             return None
@@ -9071,8 +9096,8 @@ class HudSource:
         try:
             with self.lock:
                 quali = self._quali          # last-good; committed by refresh_quali
-            overlay = parse_overlay(self._fetch(self.overlay_url, timeout))
-            config_text = self._fetch(self.config_url, timeout)
+            overlay = parse_overlay(sheet_csv(self._fetch(self.overlay_url, timeout)))
+            config_text = sheet_csv(self._fetch(self.config_url, timeout))
             roster = parse_config_roster(config_text)
             roster_full = parse_team_full_labels(config_text)
             vocab = parse_config_vocab(config_text)
@@ -10370,6 +10395,15 @@ class Feed:
         if self.name != "POV":
             threading.Thread(target=self._offset_loop, daemon=True).start()
         while not self.stop:
+            try:
+                self._serve_loop()
+            except Exception as exc:  # noqa: BLE001  the feed outlives any one stint's error
+                self.log.exception("unexpected error, the feed starts again in %d s", RETRY_SLEEP)
+                self.last_error = f"{type(exc).__name__}: {exc}"
+                time.sleep(RETRY_SLEEP)
+
+    def _serve_loop(self):
+        while not self.stop:
             ch, i = self.current_channel()
             if not ch:
                 self._set_phase("idle")
@@ -10736,7 +10770,18 @@ def _rc_claim_field(key):
     return property(get, put)
 
 
+def _one_handover(method):
+    """Run a Relay method that moves the on-air feed under the relay's handover lock."""
+    @functools.wraps(method)
+    def locked(self, *args, **kwargs):
+        with self._handover_lock:
+            return method(self, *args, **kwargs)
+    return locked
+
+
 class Relay:
+    # One handover at a time: a second NEXT seen mid-handover would stop the on-air feed.
+    _handover_lock = threading.RLock()
     # Whether the event runs the driver features (#1572); main() reads the league's switch.
     driver_telemetry = staticmethod(lambda: True)
     # What the Race Control desk's RED FLAG raised: the cover, the banner and the banner it replaced.
@@ -12878,6 +12923,7 @@ class Relay:
         self.conn_state = {"funnel_ok": funnel_ok, "tailscale_up": ts_up,
                            "companion_ok": comp}
 
+    @_one_handover
     def next_auto(self, transition=None, duration_ms=None):
         """The handover. `transition`/`duration_ms` pick the OBS transition of the cut
         (the panel's armed one); without them the cut is hard, as Companion expects."""
@@ -12946,6 +12992,7 @@ class Relay:
         return {**self.status(), "changed": True, "feed": new_live,
                 "continuation": False, "obs_cut": cut}
 
+    @_one_handover
     def take_on_air(self, which):
         """The panel's emergency feed switch (#730): `which` is on air by hand, so the
         relay follows the picture. Its row becomes the on-air stint and the other feed
@@ -13010,6 +13057,7 @@ class Relay:
         f.set_index(idx)
         return {**self.status(), "redirected": redirected}
 
+    @_one_handover
     def set_stint(self, stint):
         """Producer-takeover correction: 1-based stint <stint> is on air NOW ->
         Feed A serves the HEAD of that stint's slot (a takeover onto a back-to-back's
@@ -13071,6 +13119,7 @@ class Relay:
         self._reflect(anchor, cut=False)
         return self.status()
 
+    @_one_handover
     def set_mode(self, mode):
         """Switch the active schedule between 'race' and 'qualifying'. Re-points
         both feeds to the new schedule's stint 1, for a single-stream qualifying
@@ -17272,6 +17321,7 @@ def make_handler(relay, panel_path=None, hud_source=None, hud_path=None, assets_
                                 cover, note = relay._obs.set_scene_item_enabled(scene, STANDBY_COVER_SOURCE, on)
                             if state is not None:
                                 note_cover(relay, on if cover else was_up)
+                                release_auto_cover(relay, on and (cover or was_up))
                             # A second raise keeps the claim; a failed lower keeps it too.
                             relay.rc_red_flag_raised = (
                                 bool(owned or (cover and not was_up)) if on else not cover)
@@ -17388,6 +17438,7 @@ def make_handler(relay, panel_path=None, hud_source=None, hud_path=None, assets_
                     if ok:
                         if cover:
                             note_cover(relay, enabled)
+                            release_auto_cover(relay, enabled)
                         return self._send({"ok": True, "enabled": enabled, "changed": changed})
                     payload = {"ok": False, "error": note}
                     if toggle and cover:

@@ -2348,6 +2348,27 @@ def t_race_control_lowers_only_a_cover_it_raised():
         srv.shutdown()
 
 
+def t_a_cover_someone_raises_over_the_auto_cover_is_no_longer_the_auto_covers_to_lower():
+    obs, hdr = _CoverObs(up=True), {"Content-Type": "application/json"}
+    orig_obs, orig_min, g.m._obs_ws, g.m.RED_FLAG_MIN_S = g.m._obs_ws, g.m.RED_FLAG_MIN_S, obs, 0.0
+    srv, port, _path, _hub = _serve()
+    rc = g._tok("dave")
+    try:
+        presses = [("RED FLAG", lambda: _req(port, f"/console/race-control/red-flag?t={rc}",
+                                             json.dumps({"on": True}).encode(), hdr)),
+                   ("the director's cover", lambda: _req(port, "/obs/source", json.dumps(
+                       {"scene": "Stint", "source": "Standby Cover", "on": True}).encode(), hdr)),
+                   ("Companion", lambda: _req(port, "/obs/graphic/show/Standby%20Cover"))]
+        for what, press in presses:
+            srv.relay._cover_auto_owned = True
+            assert press()[0] == 200, what
+            assert srv.relay._cover_auto_owned is False, \
+                f"{what} over the auto-cover keeps the cover up when the feed comes back"
+    finally:
+        g.m._obs_ws, g.m.RED_FLAG_MIN_S = orig_obs, orig_min
+        srv.shutdown()
+
+
 class _ItemObs:
     """OBS with scene items: a source maps to its state, None when OBS cannot report it."""
     def __init__(self, items):

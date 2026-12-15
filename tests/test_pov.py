@@ -94,6 +94,39 @@ def t_preview_source_unknown_target_is_placeholder():
     assert m.preview_source("X", "A", False, {"A", "B"}) == ("placeholder", "unknown feed")
 
 
+def t_an_unexpected_error_does_not_end_the_feed():
+    f = m.Feed("POV", 53003, 0, lambda: [], LOGDIR)
+    calls = []
+
+    def serve():
+        calls.append(1)
+        if len(calls) == 1:
+            raise KeyError("boom")
+        f.stop = True
+    f._serve_loop = serve
+    saved, m.RETRY_SLEEP = m.RETRY_SLEEP, 0
+    try:
+        f.run()
+    finally:
+        m.RETRY_SLEEP = saved
+    assert len(calls) == 2, "the feed serves again after an error it did not expect"
+    assert "KeyError" in (f.last_error or ""), f"the panel learns why: {f.last_error}"
+
+
+def t_a_yt_dlp_that_cannot_start_is_a_feed_error_not_a_crash():
+    import logging
+    saved = m.subprocess.run
+
+    def refuse(*a, **k):
+        raise PermissionError(13, "Permission denied")
+    m.subprocess.run = refuse
+    try:
+        url, err, quality = m.resolve_hls("https://youtu.be/x", None, logging.getLogger("t"))
+    finally:
+        m.subprocess.run = saved
+    assert url is None and quality is None and "Permission denied" in err, err
+
+
 def t_feed_paused_returns_none():
     f = m.Feed("POV", 53003, 0, lambda: ["https://youtu.be/x"], LOGDIR)
     f.paused = True
@@ -256,6 +289,22 @@ def t_next_new_live_is_the_non_advanced_feed():
     r.next_auto()
     assert (r.A.idx, r.B.idx) == (2, 3)        # B advanced to stint4; A now live
     assert r.live_feed() == "A"
+
+
+def t_two_presses_at_once_never_interleave_their_handovers():
+    import threading
+    for call in (lambda r: r.next_auto(), lambda r: r.take_on_air("B"), lambda r: r.set_stint(3),
+                 lambda r: r.set_mode("race")):
+        r = _relay(["s1", "s2", "s3", "s4"])
+        r.B.phase = "serving"
+        with r._handover_lock:
+            press = threading.Thread(target=call, args=(r,), daemon=True)
+            press.start()
+            press.join(0.3)
+            assert press.is_alive(), "a press waits while another handover runs"
+            assert r.live_feed() == "A" and (r.A.idx, r.B.idx) == (0, 1), "nothing moved meanwhile"
+        press.join(5)
+        assert not press.is_alive(), "it runs once the other is done"
 
 
 def t_cold_start_one_link_then_add_second():
