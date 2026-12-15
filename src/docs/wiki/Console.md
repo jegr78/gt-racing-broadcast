@@ -165,7 +165,7 @@ relay uses no
 telemetry of a driver before the approval. Details are in
 [Driver telemetry](Driver-Telemetry#approving-drivers).
 
-![Race Control desk, Drivers area: five waiting driver requests with Approve all waiting and Reject all waiting above them, each request with its name, entry and stint fields](images/console-race-control-drivers.png)
+![Race Control desk, Drivers area: fourteen waiting driver requests with Approve all waiting and Reject all waiting above them, each request with its name, entry and stint fields](images/console-race-control-drivers.png)
 
 **Setup** holds the **race recording** (start and stop, a CSV download) and **Race** its
 disconnect events: the event list with **Confirm DC** and **Dismiss**, and **Show

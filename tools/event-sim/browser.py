@@ -21,7 +21,7 @@ class Browser:
             return None
         try:
             self._pw = sync_playwright().start()
-            self._browser = self._pw.chromium.launch(headless=self.headless, args=["--lang=en-US"])   # 2.5, never 2,5
+            self._browser = self._pw.chromium.launch(headless=self.headless)
         except Exception as exc:  # a missing Chromium download is the common case
             self.problem = f"Chromium did not start: {exc}"
             self.close()

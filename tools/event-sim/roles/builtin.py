@@ -477,7 +477,7 @@ class PageRole(Role):
             if type(mobile) is not bool:
                 raise StepError(f"open: mobile is true or false, not {mobile!r}")
             rec = getattr(self.ctx, "recorder", None)
-            options = {"locale": "en-US"}   # the same number format on every machine
+            options = {"locale": "en-US"}   # English dates and times on every machine
             options.update(rec.context_options(self.name, self.viewport) if rec else {})
             if mobile:
                 options.update(is_mobile=True, has_touch=True)

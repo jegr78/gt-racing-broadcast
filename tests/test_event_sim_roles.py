@@ -682,31 +682,11 @@ def t_no_skips_turns_a_skipped_step_into_a_hard_failure():
     assert hard[0]["step"] == "a" and "allows no skips" in hard[0]["message"], hard
 
 
-def t_the_simulation_browser_runs_in_english_on_every_machine():
-    import types
-    import browser
-    launched = []
-    chromium = types.SimpleNamespace(launch=lambda **kw: launched.append(kw) or object())
-    fake = types.SimpleNamespace(sync_playwright=lambda: types.SimpleNamespace(
-        start=lambda: types.SimpleNamespace(chromium=chromium, stop=lambda: None)))
-    saved = sys.modules.get("playwright.sync_api")
-    sys.modules["playwright.sync_api"] = fake
-    try:
-        browser.Browser().get()
-    finally:
-        if saved is None:
-            sys.modules.pop("playwright.sync_api", None)
-        else:
-            sys.modules["playwright.sync_api"] = saved
-    assert launched and "--lang=en-US" in launched[0].get("args", []), \
-        f"number fields read 2.5 on a German Mac too: {launched}"
-
-
 def t_a_role_opens_its_own_page_with_its_token():
     role, page, ctx = make(party.RaceControlRole)
     out = role.do("open", {})
     assert page.gotos == [BASE + "/console/race-control?t=tok-Sim%20Race%20Control"], page.gotos
-    assert ctx._browser.locales == ["en-US"], "numbers read the same on every machine: 2.2, never 2,2"
+    assert ctx._browser.locales == ["en-US"], "an English page on every machine"
     assert "tok-" not in json.dumps(out) and "REDACTED" in out["url"], out
     role2, page2, _ = make(party.CommentatorRole, "commentator:Comms 2")
     role2.do("open", {})
