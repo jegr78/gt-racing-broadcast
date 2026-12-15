@@ -290,6 +290,7 @@ _MEASURE = """(el) => {
             side: Math.max(0, Math.ceil(r.right - right), Math.ceil(left - r.left)),
             narrow: el.tagName === 'SELECT' && r.width < 80 ? Math.floor(r.width) : 0};
   }"""
+TOP_SCRIPT = "() => { for (const e of document.querySelectorAll('*')) if (e.scrollTop) e.scrollTop = 0; }"
 FIT_SCRIPT = """(root) => {
   const box = document.querySelector(root);
   if (!box) return null;

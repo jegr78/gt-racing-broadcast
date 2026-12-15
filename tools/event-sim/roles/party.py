@@ -297,6 +297,7 @@ class LiveColumn:
         self.area(str(args.get("area", "")))
         if args.get("desk"):
             self.click(self.sel("desk_tab", sub=str(args["desk"])), f"Race desk: {args['desk']}")
+        self.pg.evaluate(builtin.TOP_SCRIPT)
         return {"area": str(args.get("area", ""))}
 
     def _labels_in(self, found, labels):

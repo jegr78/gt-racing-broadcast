@@ -278,8 +278,9 @@ class Page:
         return Locator(self, selector)
 
     def evaluate(self, script, arg=None):
-        assert script in (roles.builtin.FIT_SCRIPT, roles.builtin.ROWS_SCRIPT), \
-            "the only scripts a role runs measure the live column and the rows"
+        assert script in (roles.builtin.FIT_SCRIPT, roles.builtin.ROWS_SCRIPT, roles.builtin.TOP_SCRIPT), \
+            "the only scripts a role runs measure the live column and the rows, or scroll to the top"
+        self.scripts = getattr(self, "scripts", []) + [script]
         found = self.fit.get(arg)
         return found(self.size) if callable(found) else found
 
@@ -679,6 +680,26 @@ def t_no_skips_turns_a_skipped_step_into_a_hard_failure():
         assert len([f for f in eng.data([]) ["findings"] if f["severity"] == "hard"]) == 0, \
             "the findings are not added twice"
     assert hard[0]["step"] == "a" and "allows no skips" in hard[0]["message"], hard
+
+
+def t_the_simulation_browser_runs_in_english_on_every_machine():
+    import types
+    import browser
+    launched = []
+    chromium = types.SimpleNamespace(launch=lambda **kw: launched.append(kw) or object())
+    fake = types.SimpleNamespace(sync_playwright=lambda: types.SimpleNamespace(
+        start=lambda: types.SimpleNamespace(chromium=chromium, stop=lambda: None)))
+    saved = sys.modules.get("playwright.sync_api")
+    sys.modules["playwright.sync_api"] = fake
+    try:
+        browser.Browser().get()
+    finally:
+        if saved is None:
+            sys.modules.pop("playwright.sync_api", None)
+        else:
+            sys.modules["playwright.sync_api"] = saved
+    assert launched and "--lang=en-US" in launched[0].get("args", []), \
+        f"number fields read 2.5 on a German Mac too: {launched}"
 
 
 def t_a_role_opens_its_own_page_with_its_token():
@@ -1702,6 +1723,7 @@ def t_the_desk_and_the_panel_open_an_area_to_show_it():
     page.add('#deskTabs button[data-sub="race"]')
     role.do("view", {"area": "race", "desk": "race"})
     assert page.clicks[-1] == '#deskTabs button[data-sub="race"]', "the panel opens the race desk's own tab"
+    assert page.scripts[-1] == roles.builtin.TOP_SCRIPT, "a view shows its area from the top, not where a step left it"
 
 
 def t_race_control_enters_a_go_time_and_opens_the_window_only_when_it_is_closed():
