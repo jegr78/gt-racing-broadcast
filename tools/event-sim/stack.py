@@ -64,6 +64,9 @@ LOG_TAIL = 4000
 PART_KEY_REF = "sim-part-{}"     # a Script Property name; its value is made up per run
 # The RED FLAG banner, the SPLIT macro's text and the messages the director shows at the start and the finish.
 RACE_CONTROL = ("GREEN", "Red Flag - Race Suspended", "Driver Swaps", "Formation Lap", "Final Lap", "Chequered Flag")
+# The Flag column of the shipped Sheet template.
+FLAGS = ("Green Flag", "Yellow Flag", "Safety Car", "Virtual Safety Car", "Full Course Yellow", "Red Flag",
+         "Checkered Flag")
 EVENT_FILES = {"invite": "driver-invite.json", "timing": "timing-link.json"}
 MAX_TRACK_M = 30000             # above the longest real circuit (about 25 km)
 KILL_SIGNAL = getattr(signal, "SIGKILL", signal.SIGTERM)     # SIGTERM is TerminateProcess on Windows
@@ -163,7 +166,7 @@ def sheet_tabs(scn):
         label = row[col].strip() if len(row) > col else ""
         if label and label not in labels:
             labels.append(label)
-    vocab_rows = max(len(labels), len(names), len(teams), len(RACE_CONTROL))
+    vocab_rows = max(len(labels), len(names), len(teams), len(RACE_CONTROL), len(FLAGS))
     classes = event_classes(scn.event, teams)
     looks = event_looks(scn.event, len(teams))
     config = [["Teams", "Stints", "Streamers", "Session", "Race Control", "Flag"] + (["Class"] if classes else [])
@@ -173,7 +176,7 @@ def sheet_tabs(scn):
         config.append([teams[i] if i < len(teams) else "",
                        labels[i] if i < len(labels) else "", names[i] if i < len(names) else "",
                        "Race" if i == 0 else "", RACE_CONTROL[i] if i < len(RACE_CONTROL) else "",
-                       "Green Flag" if i == 0 else ""] + ([classes[i] if i < len(teams) else ""] if classes else [])
+                       FLAGS[i] if i < len(FLAGS) else ""] + ([classes[i] if i < len(teams) else ""] if classes else [])
                       + [brand, bg, drive.text_colour(bg) if bg else ""])
     first = comms[0].name if comms else ""
     podium = (teams + ["", "", ""])[:3]

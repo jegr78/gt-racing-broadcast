@@ -388,7 +388,7 @@ def t_the_registry_has_every_party_and_its_actions():
                          "end_part", "fit", "view", "play", "timer", "timer_key", "live_timing", "league_take",
                          "league_widget", "quali_result", "display"},
             "race_control": {"open", "close", "hold", "approve_driver", "approve_drivers", "final_lap", "formation_lap",
-                             "finish", "red_flag",
+                             "finish", "red_flag", "safety_car",
                              "release", "retire", "rejoin", "go_time", "go_open", "go_minimize", "estimate", "add_lap", "set_time", "correction",
                              "note", "fit", "confirm_dc", "hand_dc", "withdraw_dc", "early_change", "early_keep", "class_laps", "stint_laps", "view", "reject_driver",
                              "correct_driver", "compound", "compounds", "change_compounds", "race_start", "approve_all",
@@ -1949,6 +1949,20 @@ def t_race_start_is_armed_then_confirmed_in_the_race_area():
     fails(lambda: role.do("race_start", {}), "Race start refused")
 
 
+def t_the_safety_car_goes_out_and_in_no_faster_than_the_relay_takes_it():
+    role, page, _ = desk()
+    out = desk_button(page, "SAFETY CAR", "/drivers/race/safety-car", "Safety Car out: HUD flag", armed=False)
+    vsc = desk_button(page, "VSC", "/drivers/race/safety-car", "VSC out: HUD flag", armed=False)
+    back = desk_button(page, "VSC IN", "/drivers/race/safety-car", "VSC in", armed=False)
+    assert role.do("safety_car", {}) == {"status": "Safety Car out: HUD flag"}
+    begin = page.clock.t
+    assert role.do("safety_car", {"kind": "vsc"}) == {"status": "VSC out: HUD flag"}
+    assert page.clock.t - begin > party.SAFETY_CAR_MIN_S, "the second press waits out the relay's limit"
+    assert role.do("safety_car", {"kind": "vsc", "on": False}) == {"status": "VSC in"}
+    assert page.clicks[-3:] == [out, vsc, back], page.clicks
+    fails(lambda: role.do("safety_car", {"kind": "fcy"}), "kind is sc or vsc")
+
+
 def t_approve_all_takes_every_waiting_request_with_one_confirmed_press():
     role, page, _ = desk()
     page.add(".dd .req.waiting", count=3)
@@ -2852,8 +2866,8 @@ def t_the_sheet_carries_the_roster_and_the_red_flag_banner():
     assert [row[0] for row in config[1:5]] == drive.roster(4), config
     banners = [row[config[0].index("Race Control")] for row in config[1:]]
     assert "Red Flag - Race Suspended" in banners, "Race Control's RED FLAG sets this banner"
-    assert [row[0] for row in stack.sheet_tabs(scn({"stints": 3}))["Configuration"][1:]] == [""] * len(stack.RACE_CONTROL), \
-        "without cars the roster column is empty, one row per Race Control text"
+    assert [row[0] for row in stack.sheet_tabs(scn({"stints": 3}))["Configuration"][1:]] == [""] * max(len(stack.RACE_CONTROL), len(stack.FLAGS)), \
+        "without cars the roster column is empty, one row per fixed text"
     try:
         stack.sheet_tabs(scn({"cars": 99}))
     except ValueError as exc:
@@ -3088,6 +3102,9 @@ def t_fit_fails_when_a_live_control_needs_scrolling():
         fails(lambda role=role: role.do("fit", {"require": ["Restart released"]}), "lacks Restart released")
         page.fit["#liveCol"].append({"label": "CUT 2", "cut": 37, "clip": 0})
         fails(lambda role=role: role.do("fit", {}), f"1 of {len(need) + 2} live controls need scrolling: CUT 2 37px")
+        page.fit["#liveCol"][-1] = {"label": "Restart mode", "cut": 0, "clip": 0, "narrow": 28}
+        fails(lambda role=role: role.do("fit", {}), "1 of %d live selects are too narrow to read: Restart mode 28px"
+              % (len(need) + 2))
 
 
 def t_fit_measures_the_rows_a_page_must_show_whole():

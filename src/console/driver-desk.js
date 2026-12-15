@@ -28,6 +28,8 @@
     ".dd button.armed{background:#ff4d5e;color:#fff}",
     ".dd button.sc{border-color:#ffd361;color:#ffd361;font-weight:600}",
     ".dd button.sc.on{background:#ffd361;color:#15181d}",
+    ".dd .row.red .muted{flex:1 1 100%}",
+    ".dd .row.restart-choice>*{flex:1 1 0;min-width:0}",
     ".dd .due{border:1px solid #ffb454;color:#ffb454;border-radius:6px;padding:6px 9px}",
     ".dd .floorwarn{color:#ffb454}",
     ".dd input[type=number]{width:6.5em}",
@@ -401,7 +403,8 @@
     if (d.banner !== "ok") miss.push("banner: " + d.banner);
     if (d.race_error) miss.push("race not held: " + d.race_error);
     if (d.flag && d.flag !== "ok") miss.push("flag: " + d.flag);
-    if (!miss.length) return {text: "RED FLAG: " + (asks ? "banner and cover up. " + ask : "banner, cover and race held"), error: false};
+    var hint = d.flag_hint ? "; " + d.flag_hint : "";
+    if (!miss.length) return {text: "RED FLAG: " + (asks ? "banner and cover up. " + ask : "banner, cover and race held") + hint, error: false};
     return {text: "RED FLAG: " + miss.join("; ") + (asks ? ". " + ask : d.race_error ? "" : "; race held"), error: true};
   }
   // The SAFETY CAR and VSC buttons (#1579): one click sends that kind out, the next brings it in.
@@ -412,16 +415,17 @@
     return {label: label, on: false,
             title: "Send the " + SC_NAMES[kind] + " out" + (out ? ", it replaces the " + SC_NAMES[out] : "")};
   }
-  // What a SAFETY CAR or VSC press says: what went on air, or why something did not.
+  // What a SAFETY CAR or VSC press says: what went on air, what failed, and as a hint what the league's Sheet lacks.
   function safetyCarNote(d, on, kind) {
     var SC_NAMES = {sc: "Safety Car", vsc: "VSC"};
-    var problems = (d && d.problems) || [], name = SC_NAMES[kind] || SC_NAMES.sc;
+    var problems = (d && d.problems) || [], hints = (d && d.hints) || [], name = SC_NAMES[kind] || SC_NAMES.sc;
     if (!on) return {text: name + " in" + (problems.length ? "; green flag: " + problems.join("; ") : ""),
                      error: problems.length > 0};
     var shown = ((d.race && d.race.safety_car) || {}).shown || [];
     var names = shown.map(function (p) { return p === "graphic" ? "flag graphic" : "HUD flag"; });
     if (problems.length) return {text: name + " out" + (names.length ? ": " + names.join(" and ") + ";" : ",") +
                                        " not on air: " + problems.join("; "), error: true};
+    if (hints.length) return {text: name + " out: " + (names.join(" and ") || "recorded") + "; " + hints.join("; "), error: false};
     return {text: name + " out: " + (names.length ? names.join(" and ") : "recorded, nothing on air by the league's choice"),
             error: false};
   }
@@ -959,15 +963,15 @@
           })]);
       }));
     }
-    var restart = el("select", {"aria-label": "Restart after the red flag"},
-                     [opt("keep", "Restart: staggered release"), opt("neutralise", "Restart: release together")]);
+    var restart = el("select", {"aria-label": "Restart after the red flag", title: "Restart after the red flag"},
+                     [opt("keep", "Staggered restart"), opt("neutralise", "Restart together")]);
     restart.addEventListener("change", function () {
       act("/drivers/race/restart-mode", {mode: restart.value}, "Restart mode set");
     });
     // A red flag restart counts a new tyre set for every car, or none (#1476).
     var tyreCrash = null;
-    var restartTyres = el("select", {"aria-label": "Tyres at the restart"},
-                          [opt("new", "Restart tyres: new set"), opt("same", "Restart tyres: same set")]);
+    var restartTyres = el("select", {"aria-label": "Tyres at the restart", title: "Tyres at the restart"},
+                          [opt("new", "New tyres"), opt("same", "Same tyres")]);
     restartTyres.addEventListener("change", function () {
       if (tyreCrash !== null) act("/drivers/race/restart-tyres", {new: restartTyres.value === "new", crash: tyreCrash},
                                   "Restart tyres set");
@@ -1929,7 +1933,9 @@
         el("div", {cls: "row finish"}, [mode, laps, finalLap, finish]),
         finishDue,
         classLapRow,
-        el("div", {cls: "row red"}, [redFlag, safetyCar, vsc, frozenNote, restart, restartTyres, release, endRace]),
+        el("div", {cls: "row red"}, [redFlag, safetyCar, vsc, frozenNote]),
+        el("div", {cls: "row restart-choice"}, [restart, restartTyres]),
+        el("div", {cls: "row restart-choice"}, [release, endRace]),
         askBox,
         earlyBox,
         hudRow,

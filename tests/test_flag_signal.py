@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The league's flag signal setting (#1579): what Race Control's flags put on air.
 Run: python3 tests/test_flag_signal.py"""
-import os, sys, tempfile
+import csv, os, sys, tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "src", "scripts"))
@@ -73,6 +73,19 @@ def t_the_cli_shows_and_writes_what_the_league_puts_on_air():
     assert fs.on_air(env) == "graphic", "a refused choice writes nothing"
     assert rcmod.flag_signals_data(rc=_Rc(None))["ok"] is False
     assert rcmod.route(["event", "flags", "both"])["verb"] == "flags"
+
+
+def t_the_shipped_sheet_template_holds_every_word_the_desks_and_flag_signals_write():
+    path = os.path.join(ROOT, "src", "docs", "sheet-template", "Configuration.csv")
+    with open(path, encoding="utf-8", newline="") as fh:
+        rows = list(csv.DictReader(fh))
+    flags = [r["Flag"] for r in rows]
+    lacking = [name for key, name in fs.NAMES.items() if fs.chip_value(flags, key) is None]
+    assert not lacking, f"a league built from the template shows every flag signal: {lacking}"
+    texts = {r["Race Control"] for r in rows}
+    want = {"Red Flag - Race Suspended", "Driver Swaps", "Formation Lap", "Final Lap", "Chequered Flag"}
+    assert want <= texts, f"the desks' fixed HUD messages are in the template: {want - texts}"
+
 
 if __name__ == "__main__":
     for name, fn in sorted(globals().items()):

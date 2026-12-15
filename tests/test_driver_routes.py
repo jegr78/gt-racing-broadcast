@@ -3942,23 +3942,29 @@ def t_a_flag_signal_shows_what_the_league_chose_and_green_always_takes_the_flag_
     hud, gfx = _FlagHud(), _FlagGfx()
     ctl = _FlagCtl(hud)
     show = g.m.show_flag
-    assert show("red", ctl, hud, gfx, _flag_env("both")) == (["graphic", "chip"], [])
+    assert show("red", ctl, hud, gfx, _flag_env("both")) == (["graphic", "chip"], [], [])
     assert (gfx.active, hud.flag) == ("red", "Red Flag")
-    assert show("green", ctl, hud, gfx, _flag_env("both")) == (["graphic", "chip"], [])
+    assert show("green", ctl, hud, gfx, _flag_env("both")) == (["graphic", "chip"], [], [])
     assert (gfx.active, hud.flag) == ("green", "Green Flag")
     show("safety-car", ctl, hud, gfx, _flag_env("graphic"))
     assert (gfx.active, hud.flag) == ("safety-car", "Green Flag"), "graphic only leaves the chip alone"
     gfx.keys.remove("green")
     hud.words.remove("Green Flag")
     show("red", ctl, hud, gfx, _flag_env("both"))
-    shown, problems = show("green", ctl, hud, gfx, _flag_env("both"))
-    assert (gfx.active, hud.flag) == ("", "") and problems == [], \
-        f"without a green image or word, green takes red off air: {gfx.active!r} {hud.flag!r} {problems}"
-    shown, problems = show("virtual-safety-car", ctl, hud, _FlagGfx(keys=()), _flag_env("both"))
-    assert shown == [] and len(problems) == 2, problems
-    assert any("Virtual Safety Car" in p and "Flag column" in p for p in problems), problems
-    assert show("red", ctl, hud, gfx, _flag_env("off")) == ([], []) and hud.flag == "", "off shows nothing"
-    assert show("red", None, None, None, _flag_env("both"))[0] == [], "a relay without HUD or graphics shows nothing"
+    shown, problems, hints = show("green", ctl, hud, gfx, _flag_env("both"))
+    assert (gfx.active, hud.flag) == ("", "") and problems == hints == [], \
+        f"without a green image or word, green takes red off air: {gfx.active!r} {hud.flag!r} {problems} {hints}"
+    shown, problems, hints = show("virtual-safety-car", ctl, hud, _FlagGfx(keys=()), _flag_env("both"))
+    assert shown == problems == [] and len(hints) == 2, \
+        f"what the league's Sheet does not hold is a hint, never a problem: {problems} {hints}"
+    assert any("Virtual Safety Car" in h and "Flag column" in h for h in hints), hints
+    assert any("Virtual Safety Car" in h and "Sheet Assets" in h for h in hints), hints
+    assert show("red", ctl, hud, gfx, _flag_env("off")) == ([], [], []) and hud.flag == "", "off shows nothing"
+    shown, problems, hints = show("red", None, None, None, _flag_env("both"))
+    assert shown == problems == [] and len(hints) == 2, "a relay without HUD or graphics shows nothing and hints at it"
+    ctl.set_field = lambda *a, **k: {"error": "push failed"}
+    assert show("red", ctl, hud, _FlagGfx(), _flag_env("chip")) == ([], ["push failed"], []), \
+        "a push that fails stays a problem"
 
 
 def t_race_control_sends_out_the_safety_car_and_the_vsc_and_brings_them_in_under_green():
@@ -3991,7 +3997,8 @@ def t_race_control_sends_out_the_safety_car_and_the_vsc_and_brings_them_in_under
         st, text, _h = _post(port, sc_url, {"on": True, "kind": "vsc"})
         d = json.loads(text)
         assert st == 200 and d["race"]["safety_car"]["shown"] == ["chip"], d
-        assert any("Sheet Assets" in p for p in d["problems"]), f"the desk learns what did not go on air: {d}"
+        assert d["problems"] == [] and any("Sheet Assets" in h for h in d["hints"]), \
+            f"the desk learns what the Sheet lacks, without an error: {d}"
 
         for bad in ({}, {"on": "yes"}, {"on": True, "kind": "fcy"}):
             assert _post(port, sc_url, bad)[0] == 400, bad
@@ -4038,7 +4045,7 @@ def t_red_flag_shows_the_red_flag_and_restart_released_the_green_one():
             f"without a green image the release takes the red one off air: {d['flag']} {gfx.active!r}"
         gfx.keys = []
         d = json.loads(_post(port, f"/console/race-control/red-flag?t={rc}", {})[1])
-        assert "Sheet Assets" in d["flag"] and hud.flag == "Red Flag", f"the desk learns what did not go on air: {d}"
+        assert d["flag"] == "ok" and "Sheet Assets" in d["flag_hint"] and hud.flag == "Red Flag", f"the desk learns what did not go on air: {d}"
     finally:
         g.m.RED_FLAG_MIN_S = limit
         _restore_env(old)
@@ -4103,7 +4110,7 @@ def t_the_leaders_finish_shows_the_chequered_flag_once():
     hud = _MsgHud()
     ctl, race, shown = _MsgCtl(hud), _States(), []
     lock = threading.Lock()
-    auto = g.m.HudMessageAuto(ctl, hud, race, lock=lock, flag=lambda key: (shown.append(key), (["chip"], []))[1])
+    auto = g.m.HudMessageAuto(ctl, hud, race, lock=lock, flag=lambda key: (shown.append(key), (["chip"], [], []))[1])
     for state in ("racing", "final_lap"):
         race.state = state
         auto.observe()
@@ -4122,14 +4129,14 @@ def t_the_leaders_finish_shows_the_chequered_flag_once():
     race.state = "finishing"
     auto.observe()
     assert shown == ["checkered", "checkered"], "the next race's finish shows it again"
-    hud_less = g.m.HudMessageAuto(None, None, race, flag=lambda key: (shown.append(key), ([], []))[1])
+    hud_less = g.m.HudMessageAuto(None, None, race, flag=lambda key: (shown.append(key), ([], [], []))[1])
     race.state = "racing"
     hud_less.observe()
     race.state = "finishing"
     hud_less.observe()
     assert shown[-1] == "checkered", "a graphics-only league without a HUD webhook gets it too"
     held = []
-    late = g.m.HudMessageAuto(None, None, race, lock=lock, flag=lambda key: (held.append(lock.locked()), ([], []))[1])
+    late = g.m.HudMessageAuto(None, None, race, lock=lock, flag=lambda key: (held.append(lock.locked()), ([], [], []))[1])
     race.state = "finished"
     late.observe()
     assert held == [], "a relay restart after the finish shows no chequered flag again"
@@ -4140,7 +4147,7 @@ def t_the_leaders_finish_shows_the_chequered_flag_once():
     assert held == [False], f"the flag goes out after the lock is free, so OBS never holds the desks: {held}"
     frozen = _States()
     frozen.result_frozen = lambda: True
-    under_red = g.m.HudMessageAuto(None, None, frozen, flag=lambda key: (shown.append("frozen"), ([], []))[1])
+    under_red = g.m.HudMessageAuto(None, None, frozen, flag=lambda key: (shown.append("frozen"), ([], [], []))[1])
     for state in ("racing", "finished"):
         frozen.state = state
         under_red.observe()

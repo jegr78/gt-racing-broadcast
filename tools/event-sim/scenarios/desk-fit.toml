@@ -121,8 +121,46 @@ do = "stop"
 expect = ["page('drivers').sending == 0"]
 
 [[step]]
-id = "red_flag"
+id = "safety_car"
 at = "after:park"
+role = "race_control"
+do = "safety_car"
+expect = ["race.safety_car.kind == 'sc'", "race.safety_car.shown == ['chip']"]
+shot = "desk-safety-car"
+
+[[step]]
+id = "desk_fit_safety_car"
+at = "after:safety_car"
+role = "race_control"
+do = "fit"
+args = { require = ["SAFETY CAR IN", "VSC"] }
+
+[[step]]
+id = "vsc"
+at = "after:desk_fit_safety_car"
+role = "race_control"
+do = "safety_car"
+args = { kind = "vsc" }
+expect = ["race.safety_car.kind == 'vsc'", "race.safety_car.shown == ['chip']"]
+
+[[step]]
+id = "desk_fit_vsc"
+at = "after:vsc"
+role = "race_control"
+do = "fit"
+args = { require = ["SAFETY CAR", "VSC IN"] }
+
+[[step]]
+id = "vsc_in"
+at = "after:desk_fit_vsc"
+role = "race_control"
+do = "safety_car"
+args = { kind = "vsc", on = false }
+expect = ["not race.safety_car"]
+
+[[step]]
+id = "red_flag"
+at = "after:vsc_in"
 role = "race_control"
 do = "red_flag"
 expect = ["race.red_flag"]

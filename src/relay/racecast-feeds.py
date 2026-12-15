@@ -17050,20 +17050,21 @@ def make_handler(relay, panel_path=None, hud_source=None, hud_path=None, assets_
                             if now - _sc_last.get(who, -HUD_MESSAGE_MIN_S) < HUD_MESSAGE_MIN_S:
                                 return self._send({"ok": False, "error": "one Safety Car change per second"}, 429)
                             _sc_last[who] = now
-                            state, problems = driver_race_svc.safety_car_state(), []
+                            state, problems, hints = driver_race_svc.safety_car_state(), [], []
                             if (state is not None) != on or (on and state.get("kind", "sc") != kind):
                                 if on:
-                                    shown, problems = flag_on_air(flag_signal.KINDS[kind])
+                                    shown, problems, hints = flag_on_air(flag_signal.KINDS[kind])
                                 elif driver_race_svc.red_flag_out():
                                     shown = []         # in under the red flag: red stays up
                                 else:
-                                    shown, problems = flag_on_air(flag_signal.GREEN)
+                                    shown, problems, hints = flag_on_air(flag_signal.GREEN)
                                 try:
                                     driver_race_svc.safety_car(who, on, shown, kind)
                                 except OSError as exc:
                                     return self._send({"ok": False, "error": f"the Safety Car was not saved: {exc}",
                                                        "problems": problems}, 500)
-                        return self._send({"ok": True, "race": driver_race_svc.standings(), "problems": problems})
+                        return self._send({"ok": True, "race": driver_race_svc.standings(), "problems": problems,
+                                           "hints": hints})
                     def _new_race_event(w):
                         if getattr(relay, "tower_sync", None) is not None:
                             relay.tower_sync.clear_all()
@@ -17288,8 +17289,9 @@ def make_handler(relay, panel_path=None, hud_source=None, hud_path=None, assets_
                                 banner = setup_ctl.set_field("racecontrol", "")
                         if on or banner_owned:
                             relay.rc_red_flag_banner = on if not banner.get("error") else banner_owned
-                        flag_problems = (flag_on_air("red")[1] if on
-                                         else flag_on_air(after_red_flag())[1] if red_on_air() else [])
+                        _shown, flag_problems, flag_hints = (
+                            flag_on_air("red") if on else
+                            flag_on_air(after_red_flag()) if red_on_air() else ([], [], []))
                     race, race_error = None, None
                     if driver_race_svc is not None:
                         try:
@@ -17305,7 +17307,8 @@ def make_handler(relay, panel_path=None, hud_source=None, hud_path=None, assets_
                                        "note": None if cover else ("cover not changed" if on or owned
                                                                    else "not raised from this desk"),
                                        "banner": banner.get("error") or "ok", "race": race,
-                                       "race_error": race_error, "flag": "; ".join(flag_problems) or "ok"})
+                                       "race_error": race_error, "flag": "; ".join(flag_problems) or "ok",
+                                       "flag_hint": "; ".join(flag_hints) or None})
                 if p == ["telemetry", "probe", "reset"]:
                     if telemetry_probe_obj is None:
                         return self._send({"enabled": False}, 404)
@@ -17788,9 +17791,10 @@ def engineer_live_for(access, telemetry, rec_dir, runtime_base, bundled):
 
 def show_flag(key, setup_ctl, hud, store, env_path):
     """Put flag `key` on air as the league chose with FLAG_ON_AIR (#1579): the graphic, the
-    HUD flag chip, both or nothing. (shown parts, problems). Green takes the flag off air
+    HUD flag chip, both or nothing. (shown parts, problems, hints): a problem is a part that
+    failed, a hint one the league has no word or image for. Green takes the flag off air
     where the league has no green image or word, so no red or yellow stays up."""
-    shown, problems = [], []
+    shown, problems, hints = [], [], []
     for part in flag_signal.parts(flag_signal.on_air(env_path)):
         try:
             res = _show_flag_part(part, key, setup_ctl, hud, store)
@@ -17798,24 +17802,29 @@ def show_flag(key, setup_ctl, hud, store, env_path):
             res = {"error": f"{part}: {exc}"}
         if res.get("error"):
             problems.append(res["error"])
+        elif res.get("hint"):
+            hints.append(res["hint"])
         elif not res.get("skip"):
             shown.append(part)
-    return shown, problems
+    return shown, problems, hints
 
 
 def _show_flag_part(part, key, setup_ctl, hud, store):
-    """One part of show_flag: {ok}, {error}, or {skip} when green had nothing to take off."""
+    """One part of show_flag: {ok}, {error}, or {hint} when the league has nothing to show."""
+    name = flag_signal.NAMES.get(key, key)
     if part == "graphic":
         if not store:
-            return {"error": "no flag graphics on this relay"}
-        if key == flag_signal.GREEN and key not in store.available():
+            return {"hint": "no flag graphics on this relay"}
+        if key not in store.available():
+            if key != flag_signal.GREEN:
+                return {"hint": f"no {name} image in the Sheet Assets"}
             return store.clear() if store.get() else {"ok": True}
         return store.set(key)
     if not setup_ctl or hud is None:
-        return {"error": "no Sheet webhook for the HUD flag"}
+        return {"hint": "no Sheet webhook for the HUD flag"}
     word = flag_signal.chip_value(hud.vocab().get("flag"), key)
     if word is None and key != flag_signal.GREEN:
-        return {"error": f"no {flag_signal.NAMES.get(key, key)} in the Sheet's Configuration Flag column"}
+        return {"hint": f"no {name} in the Sheet's Configuration Flag column"}
     return setup_ctl.set_field("flag", word or "") if (word or hud.data().get("flag")) else {"ok": True}
 
 
@@ -17859,8 +17868,9 @@ class HudMessageAuto:
         if not self._lock.acquire(blocking=False):
             return False
         self._lock.release()
-        shown, problems = self._flag("checkered")
-        self._race.log("race", "flag", flag="checkered", shown=shown, **({"problems": problems} if problems else {}))
+        shown, problems, hints = self._flag("checkered")
+        self._race.log("race", "flag", flag="checkered", shown=shown,
+                       **({"problems": problems + hints} if problems or hints else {}))
         return True
 
     def _replace(self, expect, text):
