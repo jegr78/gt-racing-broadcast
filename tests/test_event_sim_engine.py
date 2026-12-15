@@ -1815,7 +1815,7 @@ class _FakeBrowser:
                 pass  # nothing to release
         return Session()
 
-    def new_context(self, viewport=None):
+    def new_context(self, viewport=None, **_options):
         outer = self
         self.viewport = viewport
 

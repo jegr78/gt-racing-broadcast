@@ -94,9 +94,18 @@ do = "register"
 args = { stints = 1 }
 expect = ["result('register').registered == 14"]
 
+# Wiki: the Drivers area with every request waiting.
+[[step]]
+id = "wiki_drivers"
+at = "after:register"
+role = "race_control"
+do = "view"
+args = { area = "drivers" }
+shot = { name = "wiki-console-race-control-drivers" }
+
 [[step]]
 id = "approve_all"
-at = "after:register"
+at = "after:wiki_drivers"
 role = "race_control"
 do = "approve_all"
 expect = ["result('approve_all').approved == 14"]
@@ -241,6 +250,14 @@ role = "race_control"
 do = "view"
 args = { area = "race" }
 shot = { name = "wiki-console-race-control" }
+
+[[step]]
+id = "wiki_panel_race"
+at = "after:wiki_desk"
+role = "director"
+do = "view"
+args = { area = "race", desk = "race" }
+shot = { name = "wiki-director-panel-drivers", element = "#driverBox" }
 
 [[step]]
 id = "wiki_cockpit"
