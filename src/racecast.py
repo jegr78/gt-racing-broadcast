@@ -8446,9 +8446,10 @@ def event_takeover(rest):
     es_args = ["--stint", str(plan["stint"])]
     if plan["qualifying"]:
         es_args.append("--qualifying")
-    if isinstance(status.get("driver_telemetry"), bool):   # A's choice for this event (#1572)
-        es_args += ["--driver-telemetry", "on" if status["driver_telemetry"] else "off"]
-        print(f"Driver telemetry {'on' if status['driver_telemetry'] else 'off'}, like producer A.")
+    a_telemetry = (status or {}).get("driver_telemetry")   # A's choice for this event (#1572)
+    if isinstance(a_telemetry, bool):
+        es_args += ["--driver-telemetry", "on" if a_telemetry else "off"]
+        print(f"Driver telemetry {'on' if a_telemetry else 'off'}, like producer A.")
     # _new_session=False: a takeover continues A's broadcast, so keep the report window
     # (B's local health DB starts fresh, so its contiguity heuristic covers B's part).
     event_start(es_args, _autojoin=False, _new_session=False)   # bring-up; exits with readiness code
