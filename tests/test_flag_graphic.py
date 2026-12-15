@@ -127,7 +127,7 @@ def t_a_flag_obs_refuses_is_stored_and_reported():
         st = fg.FlagGraphicStore(os.path.join(d, "flag-graphic.json"), apply_fn=obs.apply)
         res = st.set("red")
         assert res["ok"] is True and st.get() == "red", "the flag stays chosen for the next OBS connection"
-        assert "obs unavailable" in res.get("obs_error", ""), f"the press learns OBS showed nothing: {res}"
+        assert res.get("obs_error") == fg.OBS_NOT_SHOWN, f"the press learns OBS showed nothing, not the OBS note: {res}"
 
 
 def t_store_reload_from_file_and_reassert():
@@ -179,7 +179,7 @@ def t_obs_unreachable_is_ok_not_crash():
         obs = _FakeObs(reachable=False)
         st = fg.FlagGraphicStore(os.path.join(d, "flag-graphic.json"), apply_fn=obs.apply)
         res = st.set("yellow")                  # apply_fn returns (False, note)
-        assert res == {"ok": True, "active": "yellow", "obs_error": "obs unavailable"}, res
+        assert res == {"ok": True, "active": "yellow", "obs_error": fg.OBS_NOT_SHOWN}, res
         assert st.get() == "yellow"
 
 

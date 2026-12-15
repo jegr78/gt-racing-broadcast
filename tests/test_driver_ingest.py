@@ -64,7 +64,7 @@ def t_a_sender_that_switches_codes_again_and_again_keeps_one_slot():
 def t_ingest_counts_per_connection_and_sets_the_rate():
     hub, clock = _hub()
     reply = hub.ingest(_reg("c1"), _batch(1, 2, 4), {"received": 3})
-    assert reply == {"ok": True, "v": 1, "rate_hz": 20, "accepted": 3}, reply
+    assert reply == {"ok": True, "v": 1, "sender": ing.SENDER_VERSION, "rate_hz": 20, "accepted": 3}, reply
     clock.t += 0.05
     hub.ingest(_reg("c1"), _batch(5), None)
     (conn,) = hub.connections()

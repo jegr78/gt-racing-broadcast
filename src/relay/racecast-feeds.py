@@ -18022,7 +18022,7 @@ def _show_flag_part(part, key, setup_ctl, hud, store):
             return store.clear() if store.get() else {"ok": True}
         result = store.set(key)
         if result.get("obs_error"):
-            return {"error": f"OBS did not show the flag graphic: {result['obs_error']}"}
+            return {"error": "OBS did not show the flag graphic (see the relay log)"}
         return result
     if not setup_ctl or hud is None:
         return {"hint": "no Sheet webhook for the HUD flag"}

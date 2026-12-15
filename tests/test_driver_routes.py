@@ -325,7 +325,7 @@ def t_invite_page_data_register_and_ingest_in_a_single_lobby():
             assert _register(port, invite, **bad)[0] == 400, bad
         batch = tp.encode_batch([_wire(1), _wire(2)])
         code, text, _h = _req(port, "/console/drive/ingest", batch, {"X-Driver-Code": issued})
-        assert code == 200 and json.loads(text) == {"ok": True, "v": 1, "rate_hz": 20, "accepted": 2}, text
+        assert code == 200 and json.loads(text) == {"ok": True, "v": 1, "sender": g.m.driver_ingest.SENDER_VERSION, "rate_hz": 20, "accepted": 2}, text
         code, text, _h = _register(port, invite, entry="Team A #1", name="Ann")
         assert code == 409 and "already has its live senders" in text, \
             ("a full entry refuses the registration, so the invite page shows it", code, text)
@@ -3989,8 +3989,8 @@ def t_a_flag_signal_shows_what_the_league_chose_and_green_always_takes_the_flag_
     refusing = _FlagGfx()
     refusing.set = lambda key: {"ok": True, "active": key, "obs_error": "obs unavailable"}
     shown, problems, _hints = show("red", ctl, hud, refusing, _flag_env("graphic"))
-    assert shown == [] and problems and "obs unavailable" in problems[0], \
-        f"a flag graphic OBS did not show is a problem: {shown} {problems}"
+    assert shown == [] and problems and "OBS did not show" in problems[0] and "unavailable" not in problems[0], \
+        f"a flag graphic OBS did not show is a problem, without the OBS note: {shown} {problems}"
 
 
 def t_race_control_sends_out_the_safety_car_and_the_vsc_and_brings_them_in_under_green():

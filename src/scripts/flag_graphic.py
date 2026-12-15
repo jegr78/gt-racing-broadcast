@@ -10,6 +10,7 @@ is visible, in every flag scene of the collection (Stint and Splitscreen in
 endurance, Program in solo), or none."""
 
 import json
+import logging
 import os
 import threading
 
@@ -79,6 +80,10 @@ def flag_graphic_intents(active, scenes=FLAG_GRAPHIC_SCENES):
         for source in FLAG_GRAPHIC_SOURCES.values():
             out.append((scene, source, source == shown))
     return out
+
+
+LOG = logging.getLogger("racecast.relay")
+OBS_NOT_SHOWN = "OBS did not show it (see the relay log)"
 
 
 def _noop_apply(scene, source, enabled):
@@ -172,4 +177,5 @@ class FlagGraphicStore:
                     notes.append(note)
         if not self.active or shown:
             return ""
-        return "; ".join(dict.fromkeys(notes)) or "OBS did not show it"
+        LOG.warning("flag graphic %s not shown: %s", self.active, "; ".join(dict.fromkeys(notes)) or "no answer")
+        return OBS_NOT_SHOWN   # the note can name the OBS host: it stays in the log
