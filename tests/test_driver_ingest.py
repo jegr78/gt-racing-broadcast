@@ -48,6 +48,19 @@ def _refused(fn, status, text):
         raise AssertionError(f"expected {status} {text!r}")
 
 
+def t_a_sender_that_switches_codes_again_and_again_keeps_one_slot():
+    hub, clock = _hub()
+    old = None
+    for n in range(40):
+        reg = dict(_reg(f"code{n}"), follows=old)
+        hub.ingest(reg, _batch(n + 1), None)
+        old = f"code{n}"
+        clock.t += 1
+    assert len(hub._counts._senders) == 1, \
+        f"each Switch now gives the old code's slot back: {len(hub._counts._senders)} held"
+    assert hub.ingest(_reg("other", entry="Team B #2"), _batch(1), None)["ok"], "another team still gets in"
+
+
 def t_ingest_counts_per_connection_and_sets_the_rate():
     hub, clock = _hub()
     reply = hub.ingest(_reg("c1"), _batch(1, 2, 4), {"received": 3})

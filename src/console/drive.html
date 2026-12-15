@@ -77,6 +77,8 @@ button.link{background:none;border:0;padding:0;color:#8ac6ff;text-decoration:und
       <option value="ios">iPhone (a-Shell)</option>
     </select>
     <p id="getIt" class="step"></p>
+    <div id="setupBox" hidden><p class="step">Once on this device, to get Python and the sender:</p>
+      <div class="cmd"><code id="setup"></code><button data-copy="setup">Copy</button></div></div>
     <p class="step">Then run:</p>
     <div class="cmd"><code id="cmd"></code><button data-copy="cmd">Copy</button></div>
     <div id="handBox" hidden><a id="handover" class="handover" target="_blank" rel="noopener">Open in my running sender</a>
@@ -135,6 +137,11 @@ button.link{background:none;border:0;padding:0;color:#8ac6ff;text-decoration:und
       ios: 'python3 racecast-sender.py '}[platform];
     return run + args + (platform === 'ios' ? ' --tui' : '');
   }
+  // The one-time setup in Termux or a-Shell, which cannot save a browser download where the shell runs.
+  function setupCommand(platform, scriptUrl) {
+    const get = 'curl -fLo racecast-sender.py "' + scriptUrl + '"';
+    return {android: 'pkg install -y python curl && ' + get, ios: get}[platform] || null;
+  }
   // The running sender's dashboard on this device, with the command in the fragment, which never reaches a server.
   // The iPhone runs the terminal dashboard, so it has no page to open.
   function handoverLink(platform, command) {
@@ -172,11 +179,14 @@ button.link{background:none;border:0;padding:0;color:#8ac6ff;text-decoration:und
       mac: ['Download the ', link(release + 'racecast-sender-macos', 'Mac program'), ' and open Terminal in its folder.'],
       linux: ['Download ', py, ' (needs Python 3.8 or newer) and open a terminal in its folder.'],
       android: ['Install ', link('https://f-droid.org/packages/com.termux/', 'Termux from F-Droid'),
-                ' (the Play Store version is outdated), download ', py, ' and open Termux in its folder.'],
+                ' (the Play Store version is outdated) and open it.'],
       ios: ['Install ', link('https://apps.apple.com/app/a-shell/id1473805438', 'a-Shell from the App Store'),
-            ', download ', py, ' and open a-Shell in its folder. Keep a-Shell in front and the phone charging.']
+            ' and open it. Keep a-Shell in front and the phone charging.']
     }[p];
     $('getIt').replaceChildren(...parts);
+    const setup = setupCommand(p, location.origin + '/console/drive/sender.py?i=' + encodeURIComponent(invite));
+    $('setupBox').hidden = !setup;
+    $('setup').textContent = setup || '';
     let args = senderArgs(location.origin, registered, $('console').value);
     $('consoleErr').textContent = args === false ? consoleProblem($('console').value.trim()) : '';
     $('consoleErr').hidden = args !== false;

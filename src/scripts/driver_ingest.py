@@ -118,6 +118,7 @@ class Hub:
                         # The sender switched codes: its old one gives up the slot it held.
                         del self._conns[reg["follows"]]
                         self._seen.pop(reg["follows"], None)
+                        forgotten.append(reg["follows"])
                 # Hold the slot now; decryption runs outside the lock (see Probe.ingest).
                 held = self._conns.get(conn)
                 self._conns[conn] = {"entry": entry, "segment": reg.get("segment"),

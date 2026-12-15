@@ -913,6 +913,19 @@ def _uploader(relay):
     return snd.Uploader(relay.url, "K", "L", say=lambda line: None)
 
 
+def t_the_frozen_mac_sender_finds_the_system_certificates():
+    paths = type("Paths", (), {"openssl_cafile": "/build/ssl/cert.pem", "openssl_capath": "/build/ssl/certs"})()
+    system = {"/etc/ssl/cert.pem"}
+    pick = lambda **kw: snd.ca_bundle(**dict(dict(frozen=True, platform="darwin", env={}, paths=paths,  # noqa: E731
+                                                  exists=system.__contains__), **kw))
+    assert pick() == "/etc/ssl/cert.pem", "the build machine's OpenSSL paths do not exist on the driver's Mac"
+    assert pick(frozen=False) is None, "a Python of its own knows its certificates"
+    assert pick(platform="win32") is None, "Windows uses its own store"
+    assert pick(env={"SSL_CERT_FILE": "/x.pem"}) is None, "the driver's own setting wins"
+    assert pick(exists=lambda p: p in system | {"/build/ssl/cert.pem"}) is None, "working default paths stay"
+    assert pick(exists=lambda p: False) is None, "nothing to point at"
+
+
 def t_posts_reuse_one_connection():
     relay = _Relay()
     try:
