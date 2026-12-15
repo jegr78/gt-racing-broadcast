@@ -8,9 +8,11 @@ name: CI
 # catching OS-specific path/process bugs (#97). macOS runners are the slow,
 # scarce ones, so they get exactly one job, not three. The ruleset requires ci-ok,
 # not the matrix job names, so changing a combo needs no ruleset change.
+# The event-sim job plays every bundled event simulation scenario, so a broken race-day
+# flow blocks the merge like a broken unit test.
 # A PR whose diff touches only CHANGELOG.md, version.txt and the manifest (the
-# release-please PR) skips every job but lint: no code changed, and main's push run
-# already tested it. ci-ok is the one fixed-name result: a skipped matrix job
+# release-please PR) skips every job but lint: no code changed. main-tested then holds it
+# until CI passed on the main commit it releases. ci-ok is the one fixed-name result: a skipped matrix job
 # reports no check names.
 on:
   push:
@@ -274,6 +276,11 @@ jobs:
         run: python tools/e2e.py --visual --report visual-report
       - name: Verify audience widgets and live scene values
         run: python tools/e2e-audience.py
+      - name: YouTube and Twitch audience connections, the Intermission scene
+        run: |
+          python tools/e2e-youtube-audience.py
+          python tools/e2e-twitch-audience.py
+          python tools/e2e-intermission.py
       - name: Verify league widgets, the Director's switch and the 30 s hold
         run: python tools/e2e-league-widgets.py
       - name: Verify local Telemetry workspace and profile isolation
@@ -320,9 +327,90 @@ jobs:
           path: visual-report/
           if-no-files-found: ignore
 
+  event-sim:
+    needs: scope
+    if: needs.scope.outputs.release_only != 'true'
+    # Grouped so the whole CI stays under the 20 concurrent jobs of the account.
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - shard: full
+            scenarios: full
+          - shard: red-flag
+            scenarios: red-flag red-flag-next red-flag-end
+          - shard: disconnect
+            scenarios: dc-rejoin hand-dc change-hiccup relay-crash
+          - shard: formats
+            scenarios: multiclass late-link sprint probe-stage2
+          - shard: desks
+            scenarios: smoke quick desk-fit deck-moments sender obs-check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.12"
+      # Before apt-install pins one archive mirror: Playwright's own apt-get has no second mirror to fall back to.
+      - name: Install Playwright and Chromium
+        run: |
+          python -m pip install playwright==1.63.0
+          python -m playwright install --with-deps chromium
+      - name: Install ffmpeg
+        timeout-minutes: 10
+        uses: ./.github/actions/apt-install
+        with:
+          packages: ffmpeg
+      - name: Play the scenarios
+        env:
+          SCENARIOS: ${{ matrix.scenarios }}
+        run: |
+          failed=""
+          for s in $SCENARIOS; do
+            echo "::group::$s"
+            python tools/event-sim/event_sim.py --scenario "$s" --out "event-sim-report/$s" --no-skips || failed="$failed $s"
+            echo "::endgroup::"
+          done
+          if [ -n "$failed" ]; then echo "::error::failed scenarios:$failed"; exit 1; fi
+      - name: Upload the reports and screenshots
+        if: ${{ always() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: event-sim-${{ matrix.shard }}
+          path: event-sim-report/
+          retention-days: 14
+          if-no-files-found: ignore
+
+  main-tested:
+    needs: scope
+    if: needs.scope.outputs.release_only == 'true'
+    # The Release PR opens while main's own run is still going, so this waits for it.
+    timeout-minutes: 180
+    runs-on: ubuntu-latest
+    permissions:
+      checks: read
+    steps:
+      - name: CI passed on the main commit this release ships
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          while :; do
+            state=$(gh api "repos/$REPO/commits/$BASE_SHA/check-runs?check_name=ci-ok&filter=latest" \
+              --jq '.check_runs | map(.conclusion // "pending") | if length == 0 then "pending" else .[0] end') || state=pending
+            echo "ci-ok on $BASE_SHA: $state"
+            case "$state" in
+              success) exit 0 ;;
+              pending) sleep 60 ;;
+              *) echo "::error::CI did not pass on main ($BASE_SHA): fix main first"; exit 1 ;;
+            esac
+          done
+
   ci-ok:
     if: always()
-    needs: [scope, lint, test, build, binary-smoke, native-package, e2e, visual]
+    needs: [scope, lint, test, build, binary-smoke, native-package, e2e, visual, event-sim, main-tested]
     runs-on: ubuntu-latest
     steps:
       - name: Every job passed or was skipped on purpose

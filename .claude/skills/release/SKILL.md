@@ -19,10 +19,16 @@ research-first).
   explicitly. A manually pushed `v*` tag also triggers `release.yml` directly.
 - `release.yml` checks out **the tag**, runs the test suite, builds the
   PyInstaller binary per OS (`tools/build-binary.py --version <tag>`), and
-  uploads **4 assets**: `racecast-windows.zip` / `racecast-macos.tar.gz` /
+  uploads **7 assets**: `racecast-windows.zip` / `racecast-macos.tar.gz` /
   `racecast-linux.tar.gz` / `racecast-linux-arm64.tar.gz` (the two Linux archives
-  build on the `ubuntu-latest` + `ubuntu-24.04-arm` matrix runners): to the
-  GitHub release (`--clobber`, create is idempotent).
+  build on the `ubuntu-latest` + `ubuntu-24.04-arm` matrix runners), plus the driver
+  sender as `racecast-sender-windows.exe`, `racecast-sender-macos` and
+  `racecast-sender.py` (`--clobber`, create is idempotent). The release is a draft
+  until the `publish` job finds all seven, so a failed build never becomes the latest
+  release.
+- The Release PR skips the tests because it changes no code. Its `main-tested` job
+  waits for a green `ci-ok`, which includes every event simulation scenario, on the
+  `main` commit it releases.
 - The version is derived from conventional commits. To force a specific
   version: `"release-as": "X.Y.Z"` on the `"."` package in
   `release-please-config.json`, through a PR, and removed again after the release.
@@ -55,7 +61,8 @@ research-first).
    Then, with explicit user OK, `gh pr merge <n> --squash`.
 
 5. **Watch the pipeline** (background until-loop, not polling chat):
-   release done when `gh release view vX.Y.Z` shows **4 assets**; abort-signal
+   release done when `gh release view vX.Y.Z` shows **7 assets** and
+   `isDraft` false; abort-signal
    is a failed `release.yml` run. Builds take ~5–15 min.
 
 6. **If a build job fails:** read `--log-failed` for the failing *step* first,

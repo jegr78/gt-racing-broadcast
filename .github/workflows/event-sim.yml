@@ -2,7 +2,7 @@ name: Event simulation
 
 # Plays a bundled event-simulation scenario (tools/event-sim) end to end against the
 # simulated OBS, Sheet, Discord and streams, with every crew role in Chromium.
-# Dispatch-only and not a required check: a full run takes up to two hours.
+# For one scenario by hand; ci.yml plays all of them on every PR and on main.
 # The report and its screenshots are uploaded even when the scenario fails.
 on:
   workflow_dispatch:

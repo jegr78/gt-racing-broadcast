@@ -214,6 +214,41 @@ def t_the_release_carries_every_file_the_setup_page_downloads():
         assert "sender_asset: " + asset in release, f"the release uploads {asset}"
 
 
+def _job(base, name):
+    with open(os.path.join(WF_DIR, base), encoding="utf-8") as fh:
+        m = re.search(r"^  %s:\n((?:    .*\n|\n)+)" % re.escape(name), fh.read(), re.M)
+    assert m, f"{base} has no job {name}"
+    return m.group(1)
+
+
+def t_ci_plays_every_bundled_scenario_and_needs_them_to_pass():
+    folder = os.path.join(ROOT, "tools", "event-sim", "scenarios")
+    bundled = sorted(f[:-5] for f in os.listdir(folder) if f.endswith(".toml"))
+    job = _job("ci.yml", "event-sim")
+    played = sorted(s for line in re.findall(r"^            scenarios: (.+)$", job, re.M) for s in line.split())
+    assert played == bundled, f"each scenario runs in exactly one shard: {played} != {bundled}"
+    assert "--no-skips" in job, "a skipped step fails the gate"
+    assert re.search(r"^    needs: \[.*\bevent-sim\b.*\bmain-tested\b.*\]", _job("ci.yml", "ci-ok"), re.M), \
+        "ci-ok, the required check, waits for both"
+
+
+def t_the_release_pr_waits_for_a_green_main():
+    job = _job("ci.yml", "main-tested")
+    assert "if: needs.scope.outputs.release_only == 'true'" in job and "check_name=ci-ok" in job, job
+    assert "pull_request.base.sha" in job, "it asks for the main commit the release ships"
+
+
+def t_a_release_is_public_only_with_all_its_files():
+    with open(os.path.join(WF_DIR, "release.yml"), encoding="utf-8") as fh:
+        release = fh.read()
+    assert "--draft=true" in _job("release.yml", "create-release"), "a release without files is a draft"
+    publish = _job("release.yml", "publish")
+    assert "needs: build" in publish and "--draft=false" in publish, publish
+    files = re.search(r"FILES: >-\n((?:            .*\n)+)", publish).group(1).split()
+    built = re.findall(r"^\s+(?:- )?(?:asset|sender_asset): (\S+)$", release, re.M)
+    assert sorted(files) == sorted(built + ["racecast-sender.py"]), f"publish checks every uploaded file: {files}"
+
+
 def _ci_ok_script():
     with open(os.path.join(WF_DIR, "ci.yml"), encoding="utf-8") as fh:
         lines = fh.read().split("\n")

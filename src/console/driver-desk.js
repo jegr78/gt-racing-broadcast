@@ -30,6 +30,7 @@
     ".dd button.sc.on{background:#ffd361;color:#15181d}",
     ".dd .row.red .muted{flex:1 1 100%}",
     ".dd .row.restart-choice>*{flex:1 1 0;min-width:0}",
+    ".dd .row.hud-msg .pick{flex:1 1 100%;display:flex;gap:8px}.dd .row.hud-msg .pick select{flex:1 1 0;min-width:0}",
     ".dd .due{border:1px solid #ffb454;color:#ffb454;border-radius:6px;padding:6px 9px}",
     ".dd .floorwarn{color:#ffb454}",
     ".dd input[type=number]{width:6.5em}",
@@ -857,7 +858,8 @@
     var hudClear = button("Clear message", "", null, function () {
       act("/drivers/race/hud-message", {text: ""}, "HUD message cleared");
     });
-    var hudRow = el("div", {cls: "row", hidden: ""}, [el("span", {cls: "muted", text: "HUD message"}), formation, hudMsg, hudClear]);
+    var hudRow = el("div", {cls: "row hud-msg", hidden: ""}, [el("span", {cls: "muted", text: "HUD message"}), formation,
+      el("div", {cls: "pick"}, [hudMsg, hudClear])]);
     function renderHudMessage(r) {
       var list = Array.isArray(r.hud_messages) ? r.hud_messages : null;
       hudRow.hidden = !fullRedFlag || !list;

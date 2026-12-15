@@ -295,7 +295,7 @@ async def main():
                 await other.wait_for_function('(revision) => EngineerDesk.state.historyRevision === revision', arg=revision)
                 assert await other.evaluate('() => EngineerDesk.state.newLaps') == 0, 'following live accumulated a notice'
                 await page.locator('#follow').check()
-                assert await page.evaluate('() => EngineerDesk.state.newLaps') == 0, 'following live did not clear the notice'
+                await page.wait_for_function('() => EngineerDesk.state.newLaps === 0')  # following live clears the notice
                 await page.locator('#follow').uncheck()
                 fixture.feed_live()
                 await page.wait_for_function('() => EngineerDesk.state.newLaps > 0')
@@ -303,7 +303,7 @@ async def main():
                 newest = fixture.live.snapshot()['laps'][-1]['id']
                 await page.locator('#session').select_option(current_session)
                 await page.locator('#lap-b').select_option(newest)
-                assert await page.evaluate('() => EngineerDesk.state.newLaps') == 0, 'newest completed lap did not clear the notice'
+                await page.wait_for_function('() => EngineerDesk.state.newLaps === 0')  # the newest lap clears the notice
                 fixture.live_clock=16.0
                 await page.wait_for_function('() => document.getElementById("status").textContent === "Telemetry stale"')
                 assert await page.locator('#protected').evaluate('(el) => el.classList.contains("dim")')
