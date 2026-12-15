@@ -847,6 +847,10 @@ class Race:
         return ent
 
     @property
+    def finished(self):
+        return self._finished
+
+    @property
     def lobby(self):
         """The field lobby: the newest stint lobby a team changed into."""
         return self._lobby
@@ -867,6 +871,16 @@ class Race:
         """{entry: lobby} of every team seen or restored, for `restore_lobbies` after a rebuild."""
         return dict(self._restored, **{e.entry: e.lobby for e in list(self._entries.values())
                                        + list(self._parked.values())})
+
+    @property
+    def lobby_start(self):
+        """When the field lobby began, on this race's clock (None: not known)."""
+        return self._lobby_at
+
+    def restore_lobby_start(self, t):
+        """Take back `lobby_start` after a rebuild; a non-number restores nothing."""
+        if not isinstance(t, bool) and isinstance(t, (int, float)) and math.isfinite(t):
+            self._lobby_at = float(t)
 
     def restore_lobbies(self, doc):
         """Take back `lobbies()` in a rebuilt race: each team keeps its lobby, capped at
@@ -961,6 +975,12 @@ class Race:
         fresh = []
         self._early_preset.clear()
         self._passed_preset.clear()
+        # The restart is every team's rejoin, and an open manual GO lapses unsettled.
+        self._rejoin_lead.clear()
+        for preset in self._preset.values():
+            preset[2] = False
+        for ent in list(self._entries.values()) + list(self._parked.values()):
+            ent.rejoin, ent.lead_fix = False, None
         for ent in self._entries.values():
             ent.change_anchor = ent.change_stop = ent.early = None   # the restart lobby begins anew
             ent.passed = set()
@@ -1461,7 +1481,8 @@ class Race:
         self.crash, self._red_flags, self._restart_mode = c["crash"], c["red_flags"], c["mode"]
         self._red, self._stopped, self._grid = c["red"], c["stopped"], grid
         self._silent_at = (c["red"] or grid["red"] or {}).get("silent_at")
-        self._lobby_at = min(grid["sent"].values()) if grid["sent"] else grid["lobby"]
+        if self._lobby_at is None or grid["stint"] >= self._lobby:   # a later lobby keeps its own start
+            self._lobby_at = min(grid["sent"].values()) if grid["sent"] else grid["lobby"]
         for n, row in grid["rows"].items():
             ent = self._entries.get(n) or self._adopt(n)
             if n in c["waiting"]:

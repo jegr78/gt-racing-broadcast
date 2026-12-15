@@ -1191,7 +1191,8 @@ then say "quota nearly used: viewers stay on Funnel". Only the next UTC day lift
     runs in a new GT7 session. Pit stops and the fastest lap of the
     aborted restart stay; Race Control corrects them by hand with the corrections.
   - The first answer applies, a later one is refused. A press before any box exit asks
-    nothing.
+    nothing. An unanswered question goes when the next stint lobby begins or the race
+    finishes, whichever comes first.
 - **End race under the red flag.** Race Control may decide that the race does not go
   on, for example after a crash late in the last stint. Under the red flag, until a car
   of the restart left its box, both desks offer **End race: frozen result** next to
@@ -1278,7 +1279,9 @@ then say "quota nearly used: viewers stay on Funnel". Only the next UTC day lift
   leader's distance where its car of the old lobby stopped, however early the stint
   switch was pressed, so its later departure from the box becomes its deficit. A rejoin
   car that leaves the box while the leader is still on track starts from the leader's
-  distance at that moment.
+  distance at that moment. A red flag restart uses up every open rejoin mark: the
+  team starts from the restart grid with its deficit, and its next driver change gives
+  no laps back.
 - **GO countdowns.** A window over the Race Control desk and the Director Panel counts
   down, per car, the seconds until Race Control gives its driver the GO. It is display
   only: it moves no car, distance or gap. Both desks share it, act without a step-up,
@@ -1303,7 +1306,8 @@ then say "quota nearly used: viewers stay on Funnel". Only the next UTC day lift
     change. When the team leaves its box before that car stops, the team counts from that
     car's distance at its box exit and moves onto the stop point once the car stands
     there. So a GO 30 s before that car stops keeps those 30 s, plus any shorter work in
-    the box.
+    the box. RED FLAG ends an open Manual GO without settling it: the gap the desk shows
+    at the red flag counts, and Race Control corrects it by hand.
 
     ![GO countdowns window: a leader's rejoin row reading Manual GO with no reference car, Remove and GO given, above the Rejoin time form with Set time and Manual GO](images/console-go-manual.png)
   - The class leader is the car standing in its box that no other car of its class

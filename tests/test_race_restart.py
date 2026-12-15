@@ -461,6 +461,164 @@ def t_a_malformed_kept_state_restores_nothing():
         assert race._entries == {} and race._cars == {}, f"{bad!r} restored something"
 
 
+
+def _audit_rows(svc):
+    with open(dr.audit_path_for(svc._path), encoding="utf-8") as fh:
+        return [json.loads(line) for line in fh]
+
+
+def _restart_then_change(mark):
+    """B lost more than a lap to a DC; RED FLAG, restart, release, then every team's
+    next driver change. B's distance after the restart and after the change."""
+    R = _Race()
+    s = R.svc
+    R._go([R.a, R.c, R.e], [50] * 3, 70)
+    if mark:
+        s.rejoin("rc", "B", True)
+    s.red_flag("rc")
+    R.quiet(60)
+    cars = [Car(R.feed, n.upper(), n + "9", L - 15, getattr(R, n).name) for n in "abce"]
+    for k in cars:
+        k.box = True
+    R._go(cars, [None] * 4, 4)
+    for k in cars:
+        k.box = False
+    R._go(cars, [50] * 4, 5)
+    s.release("rc")
+    R._go(cars, [50] * 4, 60)
+    row = lambda: next(x for x in s.standings()["entries"] if x["entry"] == "B")  # noqa: E731
+    after_restart = row()
+    for k in cars:
+        k.box = True
+    R._go(cars, [None] * 4, 4)
+    fresh = [Car(R.feed, k.entry, k.conn + "x", L - 15, "N" + k.entry) for k in cars]
+    for k in fresh:
+        k.box = True
+    R._go(fresh, [None] * 4, 4)
+    for k in fresh:
+        k.box = False
+    R._go(fresh, [50] * 4, 10)
+    return after_restart, row()
+
+
+def t_a_red_flag_restart_uses_up_an_open_rejoin_mark():
+    marked_restart, marked_change = _restart_then_change(True)
+    plain_restart, plain_change = _restart_then_change(False)
+    assert marked_restart["rejoin"] is False, f"the restart is the team's rejoin: {marked_restart}"
+    assert (marked_change["distance_m"], marked_change["lapped"]) == \
+        (plain_change["distance_m"], plain_change["lapped"]), \
+        f"the next driver change gives no laps back: {marked_change} vs {plain_change}"
+
+
+def t_an_open_manual_go_lapses_at_the_red_flag_without_settling():
+    r = rd.Race(TRACE, formation=False, multi_lobby=True)
+    r.set_stints(4, 50)
+    a1, b1 = Car(r, "A", "a1", L - 15, "Max"), Car(r, "B", "b1", L - 115, "Ann")
+    t = _drive(r, [a1, b1], [50, 50], 0, 60)
+    t = _drive(r, [b1], [50], t, 30)
+    r.rejoin("A", True)
+    r.rejoin_lead("A", True)
+    a2 = Car(r, "A", "a2", L - 15, "Lea")
+    a2.box = True
+    t = _drive(r, [b1, a2], [50, None], t, 4)
+    a2.box = False
+    t = _drive(r, [b1, a2], [50, 50], t, 20)
+    assert r._entries["A"].lead_fix is not None, "the manual GO waits for the lobby end"
+    r.red_flag(t, "keep")
+    t += 60
+    assert r._entries["A"].lead_fix is None and "A" not in r._rejoin_lead, "RED FLAG ends the open manual GO"
+    a3, b3 = Car(r, "A", "a3", L - 15, "Lea"), Car(r, "B", "b3", L - 115, "Ann")
+    for c in (a3, b3):
+        c.box = True
+    t = _drive(r, [a3, b3], [None] * 2, t, 4)
+    for c in (a3, b3):
+        c.box = False
+    t = _drive(r, [a3, b3], [50, 50], t, 10)
+    r.release(t)
+    t = _drive(r, [a3, b3], [50, 50], t, 400)
+    before = {x["entry"]: x["distance_m"] for x in r.standings(t)["entries"]}
+    b3.box = True
+    t = _drive(r, [a3, b3], [50, None], t, 3)
+    after = {x["entry"]: x["distance_m"] for x in r.standings(t)["entries"]}
+    assert after["A"] - before["A"] < 200, f"B's later pit stop moves A by its own driving only: {before} -> {after}"
+
+
+def _asked():
+    """A red flag after the restart began: the crash question is open."""
+    R = _Race()
+    s = R.svc
+    s.red_flag("rc")
+    R.quiet(60)
+    cars = []
+    for n in "abce":
+        k = Car(R.feed, n.upper(), n + "9", L - 15, getattr(R, n).name)
+        k.box = True
+        cars.append(k)
+    R._go(cars, [None] * 4, 4)
+    for k in cars:
+        k.box = False
+    R._go(cars, [50] * 4, 5)
+    s.release("rc")
+    R._go(cars, [50] * 4, 60)
+    assert s.red_flag("rc")["crash_question"] is not None
+    return R, s, cars
+
+
+def t_the_crash_question_ends_with_the_finish():
+    R, s, cars = _asked()
+    s.release("rc")
+    R._go(cars, [50] * 4, 30)
+    s.finish("rc")
+    assert s.standings()["crash_question"] is None, "a finished race asks nothing"
+    before = [(x["entry"], x["distance_m"]) for x in s.standings()["entries"]]
+    try:
+        s.answer_crash("rc", "repeat", s._race.crash)
+        raise AssertionError("an answer after the finish must change nothing")
+    except dr.CrashAnswered:
+        pass
+    assert [(x["entry"], x["distance_m"]) for x in s.standings()["entries"]] == before
+    assert any(r["action"] == "crash_question_lapsed" for r in _audit_rows(s)), "the audit says why it went"
+
+
+def t_the_crash_question_ends_when_the_next_stint_lobby_begins():
+    R, s, _cars = _asked()
+    s._current()._lobby += 1
+    assert s.standings()["crash_question"] is None, "the next stint lobby asks nothing about the last one"
+
+
+def t_a_relay_restart_keeps_when_the_lobby_on_air_began():
+    R = _Race()
+    s = R.svc
+    s.red_flag("rc")
+    R.quiet(60)
+    cars = [Car(R.feed, n.upper(), n + "9", L - 15, getattr(R, n).name) for n in "abce"]
+    for k in cars:
+        k.box = True
+    R._go(cars, [None] * 4, 4)
+    for k in cars:
+        k.box = False
+    R._go(cars, [50] * 4, 5)
+    s.release("rc")
+    R._go(cars, [50] * 4, 100)
+    for k in cars:
+        k.box = True
+    R._go(cars, [None] * 4, 4)
+    fresh = [Car(R.feed, k.entry, k.conn + "x", L - 15, "N" + k.entry) for k in cars]
+    for k in fresh:
+        k.box = True
+    R._go(fresh, [None] * 4, 4)
+    for k in fresh:
+        k.box = False
+    R._go(fresh, [50] * 4, 30)
+    began = s._race._lobby_at
+    assert s._race.lobby == 2 and began is not None
+    R.a, R.b, R.c, R.e = fresh
+    R.quiet(5, restart=True)
+    s = R.svc
+    R._go(fresh, [50] * 4, 10)
+    assert abs(s._race._lobby_at - began) < 1.0, \
+        f"lobby 2 began at {began}, not at the lobby 1 restart: {s._race._lobby_at}"
+
 if __name__ == "__main__":
     for name, fn in sorted(globals().items()):
         if name.startswith("t_") and callable(fn):

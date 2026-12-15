@@ -202,6 +202,14 @@ class Board:
                                "out": None, "early": False, "given": None, "noref": True}
         self._changed = True
 
+    def drop_rejoins(self):
+        """Drop every rejoin row that has not ended; their entries."""
+        gone = [e for e, r in self._rejoin.items() if r["out"] is None and r["given"] is None]
+        for entry in gone:
+            del self._rejoin[entry]
+        self._changed = self._changed or bool(gone)
+        return gone
+
     def manual(self, entry):
         """Whether `entry` has a manual rejoin row."""
         row = self._rejoin.get(entry)
