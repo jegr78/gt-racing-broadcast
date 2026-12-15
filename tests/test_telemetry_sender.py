@@ -579,6 +579,23 @@ def t_refused_posts_drop_or_wait_instead_of_retrying_forever():
     assert up.post_once() == 0.05 and up.pending() == 0
 
 
+def t_a_sender_waits_while_driver_telemetry_is_off_and_goes_on_after():
+    import urllib.error
+    said, codes = [], [503, 503]
+
+    def opener(req, timeout):
+        code = codes.pop(0) if codes else 200
+        if code != 200:
+            raise urllib.error.HTTPError(req.full_url, code, "driver telemetry is off for this event", {}, None)
+        return _Reply(b"{}")
+    up = snd.Uploader("http://x/ingest", code="D1:a.b", opener=opener, say=said.append)
+    up.put(b"p")
+    assert up.post_once() == snd.REFUSED_WAIT_S and up.post_once() == snd.REFUSED_WAIT_S, \
+        "a switched-off event is tried again once a minute"
+    assert up.ended is None, "the code still works once the switch is on again"
+    assert up.post_once() != snd.REFUSED_WAIT_S and up.pending() == 0, "the queued data goes out"
+
+
 def t_a_refused_keepalive_keeps_a_packet_queued_during_its_post():
     import urllib.error
     clock, up = [0.0], None

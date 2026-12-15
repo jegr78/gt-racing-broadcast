@@ -1304,6 +1304,12 @@ def t_an_old_browser_without_media_query_listeners_still_polls():
         f"Safari before 14 places the cue with addListener and keeps polling: {got}"
 
 
+
+def t_a_token_or_secret_with_foreign_letters_is_refused_not_an_error():
+    import console_auth
+    assert console_auth.verify_token("s", "abc.1.\u00e9") is None, "a non-ASCII signature is a bad token"
+    assert console_auth.secret_matches("\u00e9", "s") is False, "a non-ASCII secret is a wrong secret"
+
 if __name__ == "__main__":
     for name, fn in sorted(globals().items()):
         if name.startswith("t_") and callable(fn):

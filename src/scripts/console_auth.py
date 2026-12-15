@@ -61,7 +61,7 @@ def verify_token(secret, token, versions=None):
     except ValueError:
         return None
     expected = _sign(secret, key, version)
-    if not hmac.compare_digest(sig, expected):
+    if not hmac.compare_digest(sig.encode("utf-8"), expected.encode("utf-8")):
         return None
     if versions is not None and version < int(versions.get(key, 1)):
         return None
@@ -72,7 +72,7 @@ def secret_matches(presented, secret):
     """Constant-time compare of a presented secret against the configured league
     secret. Gates the producer-only /cockpit/versions takeover pull, which is
     reachable via Funnel and therefore must authenticate. (#191)"""
-    return hmac.compare_digest(presented or "", secret or "")
+    return hmac.compare_digest((presented or "").encode("utf-8"), (secret or "").encode("utf-8"))
 
 
 def safe_cookie_token(token):

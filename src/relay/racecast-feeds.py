@@ -14942,7 +14942,7 @@ def make_handler(relay, panel_path=None, hud_source=None, hud_path=None, assets_
             cookie_nonce = console_auth.parse_cookie_token(
                 self.headers.get("Cookie"), cookie_name=self._STATE_COOKIE) or ""
             state_nonce = discord_oauth.state_nonce(state)
-            if not cookie_nonce or not hmac.compare_digest(cookie_nonce, state_nonce):
+            if not cookie_nonce or not hmac.compare_digest(cookie_nonce.encode("utf-8"), (state_nonce or "").encode("utf-8")):
                 return self._send_html_with_set_cookie(
                     "<h1>Login expired or invalid</h1>"
                     "<p><a href='/console/login'>Try again</a></p>",
@@ -15072,8 +15072,8 @@ def make_handler(relay, panel_path=None, hud_source=None, hud_path=None, assets_
             # Driver telemetry (#1111): the invite link and the codes it issues are the
             # credential here, never a console token, and they reach nothing else.
             if sub[:1] == ["drive"]:
-                if not relay.driver_telemetry():   # 410 stops a running sender
-                    return self._drive_refuse(410, DRIVER_TELEMETRY_OFF)
+                if not relay.driver_telemetry():   # 503: a sender waits until it is on again
+                    return self._drive_refuse(503, DRIVER_TELEMETRY_OFF)
                 return self._drive(sub[1:], method)
             # Public live timing (#1128): the event's timing link is the credential; it
             # reaches the delayed timing data and nothing else.

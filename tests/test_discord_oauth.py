@@ -69,6 +69,10 @@ def t_state_nonce():
     assert do.state_nonce(12345) == ""
 
 
+
+def t_a_state_with_foreign_letters_is_refused_not_an_error():
+    assert do.verify_state("s", "1.abcdefabcdefabcd.\u00e9", 1) is False, "a non-ASCII signature is a bad state"
+
 for _n, _f in sorted(globals().items()):
     if _n.startswith("t_") and callable(_f):
         _f(); print("ok", _n)

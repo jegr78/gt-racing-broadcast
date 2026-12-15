@@ -3858,6 +3858,7 @@ function offerRestart() {
 
 // profile.env editor, mirroring the machine-.env editor, on #penvrows.
 let penvActive = '';                       // the league the editor rows came from
+let penvRevision = null;                   // the file the editor rows came from
 async function loadProfileEnv(force) {
   if (force && !(await confirmModal('Reload from disk and discard any unsaved edits?'))) return;
   let d;
@@ -3872,6 +3873,7 @@ async function loadProfileEnv(force) {
   }
   $('penv-err').hidden = true;
   penvActive = d.active;
+  penvRevision = d.revision;
   $('penv-path').textContent = d.path;
   const c = $('penvrows');
   c.textContent = '';
@@ -3901,7 +3903,8 @@ async function saveProfileEnv() {
   try {
     d = await (await fetch('/api/profile/env', {method: 'POST',
         headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify({entries: collectEnvEditor('penvrows'), expectedProfile: penvActive})})).json();
+        body: JSON.stringify({entries: collectEnvEditor('penvrows'), expectedProfile: penvActive,
+                              revision: penvRevision})})).json();
   } catch (e) { showProfileErr('penv-err', 'Control Center not reachable.'); b.disabled = false; return; }
   if (!d.ok) { showProfileErr('penv-err', d.error || 'could not save profile.env'); b.disabled = false; return; }
   const orig = b.innerHTML;

@@ -2613,6 +2613,7 @@ REFUSED = {   # what the driver does about a refusal; the sender retries once a 
     404: "Check the link: the event may not run yet",
     409: "Someone else sends for this entry: ask the producer",
     429: "Retrying in a minute",
+    503: "Waiting for the producer to switch driver telemetry on",
 }
 
 

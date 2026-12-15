@@ -4619,6 +4619,35 @@ def t_profile_env_write_data_persists_to_active():
         assert "# keep me" in text
 
 
+def t_the_profile_editor_never_writes_back_what_a_switch_changed_since_it_loaded():
+    with tempfile.TemporaryDirectory() as td:
+        prof = os.path.join(td, "profiles", "demo")
+        os.makedirs(prof)
+        open(os.path.join(td, ".env.example"), "w").close()
+        env = os.path.join(prof, "profile.env")
+        with open(env, "w") as fh:
+            fh.write("SHEET_ID=s\nDRIVER_TELEMETRY=off\n")
+        os.makedirs(os.path.join(td, "runtime"))
+        with open(os.path.join(td, "runtime", "active-profile"), "w") as fh:
+            fh.write("demo\n")
+        orig_b, orig_r = m._env_base, m._runtime_base_dir
+        m._env_base = lambda *a, **k: td
+        m._runtime_base_dir = lambda: os.path.join(td, "runtime")
+        try:
+            loaded = m.profile_env_entries_data()
+            with open(env, "a") as fh:
+                fh.write("FLAG_ON_AIR=both\n")      # a switch writes while the editor is open
+            stale = m.profile_env_write_data(loaded["entries"], revision=loaded["revision"])
+            fresh = m.profile_env_entries_data()
+            saved = m.profile_env_write_data(fresh["entries"], revision=fresh["revision"])
+        finally:
+            m._env_base, m._runtime_base_dir = orig_b, orig_r
+        assert stale["ok"] is False and "changed" in stale["error"], stale
+        with open(env) as fh:
+            assert "FLAG_ON_AIR=both" in fh.read(), "the switch's value stays"
+        assert saved["ok"] is True, saved
+
+
 def t_profile_env_write_data_no_profile_is_error():
     with tempfile.TemporaryDirectory() as td:
         open(os.path.join(td, ".env.example"), "w").close()

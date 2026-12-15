@@ -1506,6 +1506,19 @@ def t_profile_env_post_passes_entries():
         httpd.shutdown()
 
 
+def t_profile_env_post_passes_the_editors_revision():
+    seen = []
+    ctx = _ctx()
+    ctx["profile_env_write"] = lambda entries, **kw: seen.append(kw) or {"ok": True}
+    httpd, port = _serve(ctx)
+    try:
+        _post_json(port, "/api/profile/env", {"entries": [], "revision": "abc"})
+        _post_json(port, "/api/profile/env", {"entries": []})
+        assert seen == [{"revision": "abc"}, {}], "the file the editor loaded travels with its save"
+    finally:
+        httpd.shutdown()
+
+
 def t_profile_writes_refuse_a_league_switched_since_the_tab_loaded():
     seen = []
     ctx = _ctx()
