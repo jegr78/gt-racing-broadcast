@@ -127,6 +127,12 @@ def _store(tmp=None, push_url=None, csv_url="http://sheet"):
     return m.TimerStore(csv_url, push_url, _os.path.join(tmp, "timer.json")), tmp
 
 
+def t_a_web_page_instead_of_the_timer_tab_is_a_failed_read():
+    ts, _ = _store()
+    ts._fetch = lambda url, timeout=10: "<!DOCTYPE html><html><title>Sign in</title></html>"
+    assert ts.refresh() is False and "web page" in (ts.last_error or ""), ts.last_error
+
+
 def t_timerstore_actions_update_state_and_stamp():
     ts, _ = _store()
     ts.set_duration(7200, now=900.0)

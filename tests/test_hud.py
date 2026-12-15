@@ -971,6 +971,32 @@ def t_hudsource_refresh_is_total_even_if_the_build_raises():
         m.build_hud_data = orig
 
 
+SIGN_IN = "\n <!DOCTYPE html><html><head><title>Sign in</title></head><body>a,b</body></html>"
+
+
+def t_a_web_page_instead_of_the_sheet_keeps_the_hud_on_air():
+    for tab in ("http://overlay", "http://config"):
+        hs = _quali_hud()
+        assert hs.refresh() is True
+        before = hs.data()
+        good = hs._fetch
+        hs._fetch = lambda url, timeout=10, good=good, tab=tab: SIGN_IN if url == tab else good(url, timeout)
+        assert hs.refresh() is False, f"a sign-in page for {tab} is a failed read"
+        assert hs.data() == before, f"the HUD keeps its last good values: {tab}"
+        assert "web page" in (hs.last_error or ""), hs.last_error
+
+
+def t_only_a_web_page_is_refused_as_sheet_text():
+    for csv_text in ("", "a,b\n", "Label,<b>bold</b>\n"):
+        assert m.sheet_csv(csv_text) == csv_text
+    for page in (SIGN_IN, "<html>", "\ufeff<!doctype html>"):
+        try:
+            m.sheet_csv(page)
+            raise AssertionError(f"{page!r} must not pass as CSV")
+        except ValueError:
+            pass
+
+
 def t_hudsource_empty_and_resolve_team_carry_new_keys():
     # resolve_team feeds the panel's 30 s optimistic echo. If it omitted the new
     # keys, an approved team switch would flash a colourless, quali-less tile.

@@ -1699,6 +1699,32 @@ def t_only_a_failed_mic_drops_the_mic_for_the_stint():
     assert feed.mic_failed is True and "Mikrofon (K66)" in err, err
 
 
+
+def t_a_failed_accept_does_not_close_the_feed_port():
+    srv = m.FeedFanoutServer("127.0.0.1", 0, None, m.logging.getLogger("t"))
+    served, tries = [], []
+
+    class Sock:
+        def accept(self):
+            tries.append(1)
+            if len(tries) == 1:
+                raise OSError(24, "Too many open files")
+            srv._stop = True
+            return "conn", ("127.0.0.1", 1)
+
+        def fileno(self):
+            return 3
+    srv._sock = Sock()
+    srv.mark_superseded = lambda: None
+    srv._serve = served.append
+    saved, m.ACCEPT_RETRY_S = m.ACCEPT_RETRY_S, 0
+    try:
+        srv._accept_loop()
+    finally:
+        m.ACCEPT_RETRY_S = saved
+    m.time.sleep(0.1)
+    assert len(tries) == 2 and served == ["conn"], f"OBS still connects after one failed accept: {tries} {served}"
+
 if __name__ == "__main__":
     for name, fn in sorted(globals().items()):
         if name.startswith("t_") and callable(fn):
