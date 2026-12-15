@@ -359,6 +359,24 @@ def t_a_manual_go_marks_a_leaders_rejoin_and_survives_a_relay_restart():
     assert "B" not in dr._read_json(dr._actions_path_for(path)).get("rejoin_lead", []), "and from the actions file"
 
 
+def t_a_red_flag_lapses_every_rejoin_mark_and_manual_go_also_after_a_relay_restart():
+    svc, _clock, path, league = _ctl(multi=True)
+    svc.update({"entry": "B", "conn": "b", "name": "Ann"}, _sample(0.1, -20, 0))
+    svc.rejoin("rc:Anna", "C", True)
+    svc.go_manual("rc:Anna", "B", True)
+    svc.red_flag("rc:Anna")
+    doc = dr._read_json(dr._actions_path_for(path))
+    assert not doc.get("rejoin") and not doc.get("rejoin_lead"), f"the restart uses the marks up: {doc}"
+    assert not any(r["entry"] == "B" for r in svc._go.rows(svc._wall())), "the manual GO row lapses"
+    lapsed = sorted(r["entry"] for r in _audit(path) if r["action"] == "rejoin_lapsed")
+    assert lapsed == ["B", "C"], _audit(path)
+    again = dr.Service(path, pick=lambda: {"id": "good"}, trace_for=lambda _i: TRACE,
+                       multi_lobby=lambda: True, clock=lambda: 5.0, league_path=league)
+    again.update({"entry": "B", "conn": "b", "name": "Ann"}, _sample(0.1, -20, 0))
+    row = next(r for r in again.standings()["entries"] if r["entry"] == "B")
+    assert row["rejoin"] is False and row["rejoin_lead"] is False, f"a relay restart brings no mark back: {row}"
+
+
 def t_actions_validate_their_input():
     svc, _clock, path, _league = _ctl()
     for call in (lambda: svc.correct("rc:A", "A", metres=10.0, reason=""),

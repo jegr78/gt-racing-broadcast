@@ -1009,7 +1009,11 @@ class Service:
             lap_count=None if multi else s["lap_count"])
         if multi:
             race.set_stints(self._stints, self._final_laps)
-            race.restore_lobbies(_read_json(_actions_path_for(self._path)).get("lobbies"))
+            saved = _read_json(_actions_path_for(self._path))
+            race.restore_lobbies(saved.get("lobbies"))
+            since = saved.get("lobby_since")
+            if not isinstance(since, bool) and isinstance(since, (int, float)):
+                race.restore_lobby_start(since - (self._wall() - self._clock()))
         corrections, rejoins = _saved_actions(_actions_path_for(self._path))
         for entry, (metres, pits) in corrections.items():
             race.correct(entry, metres, pits)
@@ -2038,9 +2042,12 @@ class Service:
         if not self._lobbies_dirty:
             return
         lobbies = race.lobbies()
+        start = race.lobby_start
+        since = None if start is None else start + self._wall() - self._clock()
 
         def update(doc):
             doc["lobbies"] = lobbies
+            doc["lobby_since"] = since
         try:
             self._save_actions(update)
         except OSError as exc:
@@ -2075,6 +2082,7 @@ class Service:
                     ctx, race, ctx.get("roster") or {}, _saved_compounds(_actions_path_for(self._path)))
                 advance = self._advance_view(ctx, out["qualifying"])
             pick_id = self._race_pick
+            self._lapse_question(race)
             question = self._crash_question
             if ctx.get("mode") != "qualifying":
                 self._go_sync(race)
@@ -2295,7 +2303,7 @@ class Service:
             mode = mode or (race.restart_mode if race.red_flagged else league)
             if race.restart_begun():
                 self._crash_question = {"crash": race.crash, "by": str(who)[:80], "at": self._wall(),
-                                        "mode": mode, "dc": dc}
+                                        "mode": mode, "dc": dc, "lobby": race.lobby}
                 self._log(who, "red_flag_question", mode=mode, crash=race.crash)
             else:
                 if race.crash_state(0.0) is None:
@@ -2305,7 +2313,34 @@ class Service:
                 self._crash_question = None
                 self._keep_crash(race)
                 self._keep_early(race)
+                self._lapse_rejoins(race, who)
         return self.standings()
+
+    def _lapse_rejoins(self, race, who):
+        """A red flag restart is every team's rejoin: open rejoin marks, manual GOs and
+        rejoin countdowns lapse unsettled (under the lock)."""
+        doc = _read_json(_actions_path_for(self._path))
+        lapsed = set(doc.get("rejoin") or []) | set(doc.get("rejoin_lead") or []) | set(self._go.drop_rejoins())
+        if not lapsed:
+            return
+        try:
+            self._save_actions(lambda d: d.update(rejoin=[], rejoin_lead=[]))
+        except OSError as exc:
+            LOG.warning("the lapsed rejoin marks were not saved: %s", exc)
+        for entry in sorted(lapsed):
+            self._log(who, "rejoin_lapsed", entry=entry)
+        self._go_sync(race)
+
+    def _lapse_question(self, race):
+        """The crash question ends unanswered when the next stint lobby begins or the race
+        finishes (under the lock)."""
+        question = self._crash_question
+        if question is None:
+            return
+        if not race.finished and race.lobby == question.get("lobby", race.lobby):
+            return
+        self._crash_question = None
+        self._log("race", "crash_question_lapsed", crash=question["crash"])
 
     def answer_crash(self, who, choice, crash):
         """Race Control's answer to the open crash question, "new" or "repeat", with
@@ -2316,15 +2351,17 @@ class Service:
         if type(crash) is not int:
             raise ValueError("crash is a whole number")
         with self._lock:
+            race = self._current()
+            self._lapse_question(race)
             question = self._crash_question
             if question is None or question["crash"] != crash:
                 raise CrashAnswered("the crash question is already answered")
-            race = self._current()
             self._log(who, "red_flag", mode=question["mode"], crash=choice)
             race.red_flag(self._clock(), question["mode"], dc=frozenset(question["dc"]), crash=choice)
             self._crash_question = None
             self._keep_crash(race)
             self._keep_early(race)
+            self._lapse_rejoins(race, who)
         return self.standings()
 
     def restart_point(self, who, t_wall, crash):
@@ -3051,7 +3088,7 @@ class Service:
     def _restart(self, who, action, arm=False, locked=None):
         def drop_race(doc):
             for key in ("corrections", "rejoin", "rejoin_lead", "retired", "crash", "rc_claim", "race_counted", "countdown",
-                        "lobbies", "gaps", "early", "passed", "tyre_sets", "tyre_restart", "race_state"):
+                        "lobbies", "lobby_since", "gaps", "early", "passed", "tyre_sets", "tyre_restart", "race_state"):
                 doc.pop(key, None)
         if self._recording_dir and self._rec is None and self._rec_allowed and self._enabled():
             self._guarded(self._recorder)
