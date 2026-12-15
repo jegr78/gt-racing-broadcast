@@ -5442,6 +5442,21 @@ def t_event_takeover_unreachable_without_stint_errors():
         restore()
 
 
+def t_event_takeover_of_an_unreachable_producer_starts_at_the_given_stint():
+    restore = _with_env(RACECAST_SHEET_ID="S", RACECAST_SHEET_PUSH_URL="https://push",
+                        RACECAST_CONSOLE_SECRET="S")
+    got = []
+    try:
+        for args in (["100.64.1.2", "--stint", "5"],
+                     ["producer-a.example.ts.net", "--funnel", "--stint", "5"]):
+            with _takeover_sandbox(event_start=lambda a, **kw: got.append(a)):   # every call to A is refused
+                m.event_takeover(args)
+    finally:
+        restore()
+    assert got == [["--stint", "5"], ["--stint", "5"]], \
+        f"A is gone, which is what a takeover is for: B starts at the stint it was given: {got}"
+
+
 def t_event_takeover_success_calls_event_start():
     restore = _with_env(RACECAST_SHEET_ID="S", RACECAST_SHEET_PUSH_URL="https://push")
     captured = {}
