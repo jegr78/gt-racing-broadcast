@@ -49,12 +49,12 @@ def t_only_a_plain_ipv4_address_reaches_the_shell():
         assert got is False, f"{bad!r} must never be pasted into a shell command: {got}"
 
 
-def t_the_iphone_command_carries_the_terminal_dashboard():
+def t_the_iphone_command_opens_the_browser_dashboard():
     got = _call("['ios', 'android', 'linux'].map(p => senderCommand(p, 'ARGS'))")
     if got is None:
         return
-    assert got[0] == "python3 racecast-sender.py ARGS --tui", f"a-Shell must stay in front, so the iPhone gets --tui: {got[0]}"
-    assert not any("--tui" in c for c in got[1:]), f"only the iPhone draws in the terminal: {got[1:]}"
+    assert got[0] == "python3 racecast-sender.py ARGS", f"the iPhone opens its dashboard in a-Shell's browser: {got[0]}"
+    assert not any("--tui" in c for c in got), f"no platform draws in the terminal by default: {got}"
 
 
 def t_the_android_command_keeps_termux_awake():
@@ -256,12 +256,12 @@ def t_the_page_hands_the_command_to_a_sender_on_this_device():
         html = fh.read()
     assert 'id="handover"' in html and "Open in my running sender" in html, "the page offers the handover next to Copy"
     cmd = "python3 racecast-sender.py " + BASE + " --console 192.168.1.20"
-    got = _js(("handoverLink",), f"[handoverLink('linux', {json.dumps(cmd)}), handoverLink('ios', 'python3 x --tui')]")
+    got = _js(("handoverLink",), f"[handoverLink('linux', {json.dumps(cmd)}), handoverLink('ios', 'python3 x')]")
     if got is None:
         return
     assert got[0] == "http://127.0.0.1:33780/#join=" + urllib.parse.quote(cmd, safe=""), \
         f"the command travels in the fragment, which never reaches a server: {got[0]}"
-    assert got[1] is None, "an iPhone runs the terminal dashboard, so it gets no link"
+    assert got[1] is None, "Safari in front would pause a-Shell, so an iPhone gets no link"
 
 if __name__ == "__main__":
     for name, fn in sorted(globals().items()):

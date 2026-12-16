@@ -227,9 +227,9 @@ meanwhile.
 The sender also shows your own telemetry as a dashboard. At start it opens the page in
 the browser by itself. No browser came up? Type the address from its first line,
 `http://127.0.0.1:33780/`, into a browser on the device the sender runs on.
-On an iPhone or iPad the sender opens no browser, because Safari in front would pause
-a-Shell: see [Only an iPhone](#only-an-iphone). On Linux without a desktop it opens none
-either.
+On an iPhone or iPad the sender opens the page in a-Shell's own browser, because Safari
+in front would pause a-Shell: see [Only an iPhone](#only-an-iphone). On Linux without a
+desktop it opens none.
 
 ![The sender dashboard, Full view](images/sender-dashboard.png)
 
@@ -352,11 +352,16 @@ to the producer.
 ### Only an iPhone
 
 iOS pauses a-Shell as soon as Safari comes to the front, and the upload stops with it.
-So the iPhone command from the invite page ends in `--tui`. The sender then shows gear, speed, delta, fuel,
-tyres, lap times and position full screen in a-Shell itself and keeps uploading. Keep
-a-Shell in front and the phone charging, as the invite page says.
-`--tui` works in every terminal that takes VT sequences. Elsewhere the sender prints its
-plain lines.
+So on an iPhone the sender opens its dashboard in a-Shell's own browser
+(`internalbrowser`): the same page as on every other device, while a-Shell stays in
+front and keeps uploading. Keep a-Shell in front and the phone charging, as the invite
+page says. The browser button in a-Shell's toolbar shows the dashboard again, a swipe
+from the left edge goes back to the terminal, where **ctrl** then `c` stops the sender.
+
+If a-Shell's browser does not open, the sender says so once. Start it with `--tui`
+instead: it then opens no browser and shows gear, speed, delta, fuel, tyres, lap times
+and position full screen in the terminal. `--tui` works in every terminal that takes VT
+sequences. Elsewhere the sender prints its plain lines.
 
 ![The full-screen terminal dashboard](images/sender-tui.png)
 

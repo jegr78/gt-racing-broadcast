@@ -20,7 +20,7 @@ Modes:
   --check     test heartbeat, receive and upload for 12 s, send no telemetry, then
               print OK or FAIL (exit code 0 or 1); run it before the session
   --tui       show the dashboard full screen in this terminal in place of the status
-              lines, the one dashboard on a single iPhone; --units imperial for mph and F,
+              lines and open no browser; --units imperial for mph and F,
               --speed-unit and --temp-unit for one of them
 
 The sender also shows your own telemetry as a dashboard at http://127.0.0.1:33780/,
@@ -3594,15 +3594,15 @@ def run_proof(secret, nonce):
 
 
 def browser_launch(url, platform=None, env=None, which=shutil.which, machine=None):
-    """How this device opens url: ("termux", argv), ("webbrowser", None), or None where it has no
-    browser, a text browser would take the terminal, or the browser would send the sender to the
-    background (iPhone)."""
+    """How this device opens url: ("termux", argv), ("ashell", argv), ("webbrowser", None), or None
+    where it has no browser or a text browser would take the terminal. An iPhone opens a-Shell's
+    own browser, because Safari in front would pause the sender."""
     platform = sys.platform if platform is None else platform
     env = os.environ if env is None else env
     if machine is None:
         machine = os.uname().machine if hasattr(os, "uname") else ""
     if platform == "ios" or machine.startswith(("iPhone", "iPad")):
-        return None
+        return ("ashell", ["internalbrowser", url])
     if "com.termux" in env.get("PREFIX", ""):
         tool = which("termux-open-url")
         return ("termux", [tool, url]) if tool else None
@@ -3611,21 +3611,28 @@ def browser_launch(url, platform=None, env=None, which=shutil.which, machine=Non
     return None
 
 
-def _open_url(url):
+def _open_url(url, how=None, system=os.system, wait=False):
     """Open the dashboard in this device's browser, off the main thread; a failure is a Log line."""
-    how = browser_launch(url)
+    how = how or browser_launch(url)
     if how is None:
         return
 
     def go():
         try:
-            if how[0] == "termux":
+            if how[0] == "ashell":
+                # a-Shell runs its own commands through os.system, in this process.
+                if system(" ".join(shlex.quote(a) for a in how[1])) != 0:
+                    _say("a-Shell's browser did not open: --tui shows the dashboard in this terminal")
+            elif how[0] == "termux":
                 subprocess.Popen(how[1], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                                  stderr=subprocess.DEVNULL)
             elif not webbrowser.open(url):
                 _say("no browser opened the dashboard")
         except Exception as exc:  # noqa: BLE001  # the sender runs on without a browser
             _say("the browser did not open: %s" % exc)
+    if wait:
+        go()
+        return
     threading.Thread(target=go, name="browser", daemon=True).start()
 
 
