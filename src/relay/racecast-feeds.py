@@ -66,7 +66,7 @@ Controls (HTTP, for Companion Generic-HTTP / browser / curl):
   Stop: Ctrl+C
 """
 
-import argparse, base64, collections, csv, datetime, functools, hashlib, hmac, html, io, ipaddress, json, logging, math, os, random, re, secrets, select, shutil, signal, socket, ssl, subprocess, sys, threading, time
+import argparse, base64, collections, csv, datetime, functools, hashlib, hmac, html, io, ipaddress, json, logging, math, os, random, re, secrets, select, shutil, signal, socket, ssl, subprocess, sys, threading, time, types
 from http.server import BaseHTTPRequestHandler
 from urllib.parse import urlparse, quote, unquote, parse_qs, parse_qsl, urlencode, urljoin
 from urllib.request import Request, urlopen
@@ -13816,6 +13816,3924 @@ def _driver_key(name):
 UNHANDLED = object()
 
 
+class RelayHandler(BaseHTTPRequestHandler):
+    """The relay's control server; `make_handler` subclasses it with the relay's state as `ctx`."""
+
+    def setup(self):
+        super().setup()
+        self.rfile = DeadlineReader(self.rfile, self.connection)
+
+    def handle_one_request(self):
+        self.rfile.deadline = time.monotonic() + REQUEST_DEADLINE_S
+        super().handle_one_request()
+
+    def parse_request(self):
+        if not super().parse_request():
+            return False
+        lengths = self.headers.get_all("Content-Length") or []
+        if any(not (v.strip().isascii() and v.strip().isdigit()) for v in lengths) or len(set(lengths)) > 1:
+            self.close_connection = True
+            self.send_error(400, "Content-Length is not a byte count")
+            return False
+        return True
+
+    def send_header(self, keyword, value):
+        if keyword.lower() == "x-frame-options":
+            self._framing_set = True
+        super().send_header(keyword, value)
+
+    def end_headers(self):
+        # No page of another site may frame an answer, so none can click it for a user.
+        if not getattr(self, "_framing_set", False):
+            super().send_header("X-Frame-Options", "SAMEORIGIN")
+            super().send_header("Content-Security-Policy", "frame-ancestors 'self'")
+        self._framing_set = False
+        super().end_headers()
+
+    def _send(self, obj, code=200, no_store=False, compact=False):
+        body = json.dumps(obj, ensure_ascii=False, indent=None if compact else 2).encode("utf-8")
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        if no_store:
+            self.send_header("Cache-Control", "no-store")
+        self.end_headers(); self.wfile.write(body)
+    def _league_get(self, sub):
+        """The league result export (#1254): its status, and a staged graphic. The
+            live widgets (#1255): their list for the Director and the on-air switch, a GET
+            so a Companion button reaches it."""
+        if sub == ["widgets"]:
+            if self.ctx.league_live is None:
+                return self._send({"error": "league widgets unavailable"}, 404)
+            return self._send(self.ctx.league_live.director(), no_store=True)
+        if len(sub) == 3 and sub[0] == "widget":
+            if self.ctx.league_live is None:
+                return self._send({"ok": False, "error": "league widgets unavailable"}, 404)
+            ok, out = self.ctx.league_live.set(sub[1], sub[2])
+            if not ok:
+                return self._send({"ok": False, "error": out}, 400)
+            LOG.info("league widget %s: %s", out.replace("\r", "").replace("\n", ""),
+                     sub[2].replace("\r", "").replace("\n", ""))
+            return self._send({"ok": True, "id": out, "action": sub[2]}, no_store=True)
+        if self.ctx.league_exporter is None:
+            return self._send({"error": "league result export unavailable"}, 404)
+        if sub == ["status"]:
+            return self._send(self.ctx.league_exporter.status(), no_store=True)
+        if sub == ["graphic"]:
+            path = self.ctx.league_exporter.staged_graphic((parse_qs(urlparse(self.path).query).get("race") or [""])[0])
+            if path is None:
+                return self._send({"error": "no graphic"}, 404)
+            return self._send_file(path, "image/png")
+        return self._send({"error": "unknown", "path": self.path}, 404)
+
+    def _league_reload(self, source, path):
+        return self.ctx.relay._obs.set_input_file(source, path) if self.ctx.relay._obs is not None \
+            else (False, "OBS control unavailable")
+
+    def _league_post(self, sub, body):
+        """Director actions: set the current race, send a result again or as another race, discard a held finish, take a graphic."""
+        if self.ctx.league_exporter is None:
+            return self._send({"ok": False, "error": "league result export unavailable"}, 404)
+        race = body.get("race")
+        if race is not None and not isinstance(race, str):
+            return self._send({"ok": False, "error": "race must be text"}, 400)
+        if sub == ["race"]:
+            out = self.ctx.league_exporter.set_race(race)
+            if out.get("ok") and self.ctx.graphics_dir:
+                out.update(self.ctx.league_exporter.install_leg_graphics(
+                    self.ctx.graphics_dir, getattr(self.ctx.relay, "league_expected_graphics", _league_expected_graphics)(),
+                    self._league_reload))
+        elif sub == ["result", "send"]:
+            out = self.ctx.league_exporter.resend(race or None)
+        elif sub == ["result", "assign"]:
+            out = self.ctx.league_exporter.assign_finished(race)
+        elif sub == ["result", "discard"]:
+            out = self.ctx.league_exporter.discard_held()
+        elif sub == ["graphic", "take"]:
+            staged = self.ctx.league_exporter.staged_graphic(race)
+            if staged is None:
+                return self._send({"ok": False, "error": "no graphic for that race"}, 404)
+            if not self.ctx.graphics_dir:
+                return self._send({"ok": False, "error": "no graphics folder"}, 503)
+            slot = league_graphics.slot_for(league_result.GRAPHIC_TARGET, self.ctx.graphics_dir, getattr(
+                self.ctx.relay, "league_expected_graphics", _league_expected_graphics)())
+            if slot is None:
+                return self._send({"ok": False, "error": "no Sheet row is named or aliased "
+                                   + league_result.GRAPHIC_TARGET}, 409)
+            dest = league_result.install_graphic(staged, self.ctx.graphics_dir, slot)
+            ok, note = self._league_reload(slot, dest)
+            LOG.info("league result graphic of %s is the %s graphic now",
+                     race.replace("\r", "").replace("\n", ""), slot)
+            out = {"ok": True, "obs": bool(ok), "note": "" if ok else str(note or "")}
+        else:
+            return self._send({"ok": False, "error": "unknown", "path": self.path}, 404)
+        return self._send(out, 200 if out.get("ok") else 400)
+
+    def _recording_get(self, sub):
+        """The race recording reads: status, a sample at a wall time, the CSV export."""
+        svc = self.ctx.driver_race_svc
+        try:
+            if sub is None:
+                return self._send(svc.recording_status(), no_store=True)
+            if sub == "at":
+                raw = parse_qs(urlparse(self.path).query).get("time", [""])[0]
+                try:
+                    t = float(raw)
+                except ValueError:
+                    t = math.nan
+                if not math.isfinite(t):
+                    return self._send({"error": "time must be a finite number"}, 400)
+                sample = svc.recording_at(t)
+                return self._send(sample or {"error": "no recording"}, 200 if sample else 404,
+                                  no_store=True)
+            if sub == "csv":
+                out = io.StringIO()
+                csv.writer(out).writerows(svc.recording_csv())
+                body = out.getvalue().encode("utf-8")
+                self.send_response(200)
+                self.send_header("Content-Type", "text/csv; charset=utf-8")
+                self.send_header("Content-Disposition", 'attachment; filename="race-recording.csv"')
+                self.send_header("Content-Length", str(len(body)))
+                self.send_header("Cache-Control", "no-store")
+                self.end_headers(); self.wfile.write(body)
+                return None
+        except RuntimeError:
+            return self._send({"error": "recording unavailable"}, 503)
+        return self._send({"error": "not found"}, 404)
+
+    def _recording_post(self, sub, body, who):
+        """Start or stop the race recording, or confirm or dismiss a disconnect event."""
+        svc = self.ctx.driver_race_svc
+        try:
+            if sub is None:
+                action = body.get("action")
+                if action == "flush":
+                    # Event stop writes the held laps before its race review; never a desk.
+                    if who != "tailnet":
+                        return self._send({"ok": False, "error": "event stop only"}, 403)
+                    return self._send(svc.recording_flush())   # {ok, error?}: event stop reads it
+                if action not in ("start", "stop"):
+                    return self._send({"ok": False, "error": "action must be start or stop"}, 400)
+                out = svc.recording_start(who) if action == "start" else svc.recording_stop(who)
+                return self._send({"ok": True, "recording": out})
+            if sub == "event":
+                ev = svc.recording_decide(who, body.get("id"), body.get("decision"))
+                return self._send({"ok": True, "event": ev})
+        except KeyError:
+            return self._send({"ok": False, "error": "unknown event"}, 404)
+        except ValueError as exc:
+            return self._send({"ok": False, "error": str(exc)}, 400)
+        except driver_race.NotRaceMode as exc:
+            return self._send({"ok": False, "error": str(exc)}, 409)
+        except RuntimeError:
+            return self._send({"ok": False, "error": "recording unavailable"}, 503)
+        return self._send({"error": "not found"}, 404)
+    def _send_file(self, path, ctype):
+        try:
+            with open(path, "rb") as fh: body = fh.read()
+        except OSError:
+            if urlparse(self.path).path.startswith("/console"):   # Funnel-reachable: no paths
+                return self._send({"error": "file not found"}, 404)
+            return self._send({"error": "file not found", "looked_for": path}, 404)
+        self.send_response(200)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(body)))
+        # The panel/HUD/timer pages change between releases, never let a
+        # browser serve a stale copy (e.g. a panel without the latest JS).
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers(); self.wfile.write(body)
+        return None
+    def _radio_error(self, code, message, status):
+        return self._send({"error": {"code": code, "message": message}}, status, no_store=True)
+
+    def _radio_body(self):
+        lengths = self.headers.get_all("Content-Length", [])
+        valid = (self.headers.get_content_type() == "application/json"
+                 and not self.headers.get("Transfer-Encoding") and len(lengths) == 1
+                 and lengths[0].isascii() and lengths[0].isdigit()
+                 and 0 < int(lengths[0]) <= driver_radio_access.MAX_BYTES)
+        if not valid:
+            raise driver_radio_access.RadioError("invalid_body", "Expected bounded JSON with Content-Length")
+        self.connection.settimeout(5)
+        raw = self.rfile.read(int(lengths[0]))
+        self._body_consumed = True
+        try:
+            value = json.loads(raw)
+        except (ValueError, RecursionError) as exc:
+            raise driver_radio_access.RadioError("invalid_body", "Expected a JSON object") from exc
+        if not isinstance(value, dict):
+            raise driver_radio_access.RadioError("invalid_body", "Expected a JSON object")
+        return value
+
+    def _coach(self, method, subject=None, admin=False):
+        self.connection.settimeout(5)
+        try:
+            if admin and not audience_admin.allowed(self.client_address[0], self.server.server_address[1], self.headers):
+                return self._radio_error('foreign_origin', 'Local coaching requires the producer server origin', 403)
+            if not admin and method == 'POST' and not driver_radio_access.same_origin(self.headers):
+                return self._radio_error('foreign_origin', 'Coaching writes require the current server origin', 403)
+            actor = getattr(self.ctx.radio_service, 'coach', None)
+            live = getattr(self.ctx.telemetry_store, 'engineer', None)
+            if actor is None or live is None or self.ctx.radio_access is None:
+                return self._radio_error('source_unavailable', 'Live coaching is unavailable for this source', 503)
+            profile = self.ctx.radio_access.path.parent.name
+            token = self._cockpit_token() if not admin else None
+            def authorize():
+                if admin:
+                    return bool(self.ctx.radio_access.authorize('coach'))
+                versions = console_admin.load_versions(self.ctx.console_versions_path) if self.ctx.console_versions_path else {}
+                return (console_auth.verify_token(self.ctx.console_secret, token, versions) == subject
+                        and bool(self.ctx.radio_access.authorize('coach')))
+            if authorize() is not True:
+                return self._radio_error('forbidden', 'Coaching requires a current Console sign-in', 403)
+            # One driver per Solo POV profile: every view shares one training
+            # and one history. The viewer stays the verified requester.
+            owner = dict(profile=profile, subject=driver_coach_service.PROFILE_OWNER_SUBJECT)
+            viewer = 'local:producer' if admin else 'console:'+subject
+            query = parse_qs(urlparse(self.path).query, keep_blank_values=True)
+            if set(query)-{'t'} or len(query.get('t', [])) > 1:
+                return self._radio_error('invalid_query', 'Unknown coaching query', 400)
+            sources = {}
+            def archive(ident):
+                if self.ctx.engineer_access is None:
+                    raise driver_coach_calibration.CoachError('reference_unavailable')
+                if not admin:
+                    path = self.ctx.engineer_access.reference(ident, self._console_roles(subject))
+                else:
+                    doc = self.ctx.engineer_access.read()
+                    if not self.ctx.engineer_access.available or not doc['enabled']:
+                        raise driver_coach_calibration.CoachError('reference_unavailable')
+                    path = self.ctx.engineer_access._reference(ident, doc)
+                sources[ident] = path
+                return path
+            references = driver_coach_controls.References(live, archive)
+            if method == 'POST':
+                body = self._radio_body()
+                if admin:
+                    if body.get('profile') != profile:
+                        return self._radio_error('profile_changed', 'The coaching profile changed; reload', 409)
+                    body = {k:v for k,v in body.items() if k != 'profile'}
+                if body.get('action') != 'stop' and not self.ctx._coach_controls_rl.allow(viewer):
+                    return self._radio_error('rate_limited', 'Too many coaching controls; retry later', 429)
+                result = driver_coach_controls.command(actor, owner, body, authorize, resolve=references.resolve)
+            else:
+                result = actor.view(owner)
+                choice_stamp = driver_coach_service._stamp(live.snapshot())
+                archives = []
+                if result['phase'] != 'busy' and self.ctx.engineer_access is not None:
+                    if admin:
+                        doc = self.ctx.engineer_access.read()
+                        if self.ctx.engineer_access.available and doc['enabled']:
+                            for ident, grant in list(doc['grants'].items())[:4]:
+                                try:archive(ident)
+                                except race_engineer_access.AccessError:continue
+                                archives.append(dict(id=ident, label=grant['label']))
+                    else:
+                        try:archives = self.ctx.engineer_access.authorize(self._console_roles(subject))['references']
+                        except race_engineer_access.AccessError:
+                            archives = []  # Driver access does not imply archive grants.
+                result['references'] = references.choices(archives) if result['phase'] != 'busy' else []
+            history_doc=result.pop('_history',None)
+            history_error=actor._journal_error
+            if method=='GET' and actor.journal is not None:
+                try:history_doc=actor.journal.read(owner,result['generation'])
+                except driver_coach_calibration.CoachError:history_error='history_unavailable'
+            reference_proofs={}
+            history_sources=set()
+            def historical_reference(ident,expected,context):
+                if ident not in reference_proofs:
+                    source=ident.split(':')[1]
+                    if source not in history_sources and len(history_sources)>=4:return False
+                    history_sources.add(source)
+                    reference_proofs[ident]=None
+                    try:
+                        reference_proofs[ident]=references.history_proof(ident,context)
+                    except (OSError,ValueError,KeyError,TypeError):
+                        return False
+                proof=reference_proofs[ident]
+                return expected is not None and proof is not None and proof[0]==expected
+            if history_doc is not None:
+                for record in history_doc['entries']:
+                    reference=record['reference']
+                    if reference and reference['id'].startswith('r:'):
+                        historical_reference(reference['id'],record['reference_fingerprint'],record['context'])
+            current = actor.view(owner)
+            if method == 'GET':
+                same = (all(current.get(k) == result.get(k) for k in ('epoch', 'revision', 'phase'))
+                        and driver_coach_service._stamp(live.snapshot()) == choice_stamp)
+                current['references'] = result['references'] if same else []
+            result = current
+            for ident, path in tuple(sources.items()):
+                if archive(ident) != path:
+                    raise driver_coach_calibration.CoachError('reference_unavailable')
+            if authorize() is not True:
+                return self._radio_error('forbidden', 'Coaching access changed during the request', 403)
+            final_reference_proofs={}
+            for ident, proof in reference_proofs.items():
+                try:
+                    if proof is not None and proof[1]():final_reference_proofs[ident]=proof[0]
+                except (OSError,ValueError,KeyError,TypeError):
+                    pass  # Changed/unavailable archive provenance removes old conclusions.
+            needs_live=method=='GET' or history_doc is not None or result['active'] and not result['pending']
+            fresh=live.snapshot() if needs_live else {}
+            result=actor.after_io(owner,result,fresh)
+            if history_doc is not None:
+                def checked_reference(ident,expected):
+                    return expected is not None and final_reference_proofs.get(ident)==expected
+                result['history']=driver_coach_history.expose(history_doc,fresh,driver_coach_service._facts,checked_reference)
+                result['history_suggestion']=driver_coach_history.suggest(result['history'],result,fresh.get('current') or {})
+            result['history_error']=history_error
+            result.update(profile=profile, viewer=viewer)
+            if admin:result['protocol'] = 'racecast-driver-radio-admin-v1'
+            return self._send(result, no_store=True, compact=True)
+        except (driver_coach_calibration.CoachError, driver_radio_access.RadioError, race_engineer_access.AccessError) as error:
+            status = (403 if error.code in ('forbidden', 'feature_disabled') else
+                      409 if error.code in ('conflict', 'busy', 'training_busy', 'training_required', 'focus_unavailable', 'incompatible_reference', 'profile_changed') else
+                      503 if error.code in ('source_unavailable', 'settings_unavailable', 'reference_pending', 'history_unavailable') else
+                      410 if error.code == 'reference_unavailable' else 400)
+            return self._radio_error(error.code, str(error), status)
+        except (OSError, ValueError, TypeError, KeyError):
+            return self._radio_error('coaching_unavailable', 'Coaching is temporarily unavailable', 503)
+
+    def _radio(self, route, method, subject=None, admin=False):
+        # Bound both body parsing and do_POST's rejection drain.
+        self.connection.settimeout(5)
+        try:
+            if admin:
+                if not audience_admin.allowed(self.client_address[0], self.server.server_address[1], self.headers):
+                    return self._radio_error("foreign_origin", "Radio administration requires the local server origin", 403)
+            elif method == "POST" and not driver_radio_access.same_origin(self.headers):
+                return self._radio_error("foreign_origin", "Radio writes require the current server origin", 403)
+            if self.ctx.radio_access is None:
+                return self._radio_error("source_unavailable", "Radio requires a Solo POV telemetry profile", 503)
+            body = self._radio_body() if method == "POST" else None
+            # Settings writes and request authorization share a lock. A delayed
+            # body cannot retain an assignment that has since been revoked.
+            with driver_radio_access._LOCK:
+                if admin:
+                    profile = self.ctx.radio_access.path.parent.name
+                    if method == "POST":
+                        if body.get("profile") != profile:
+                            return self._radio_error("profile_changed", "Radio profile changed; reload before saving", 409)
+                        body = {k: v for k, v in body.items() if k != "profile"}
+                    if route == "native":
+                        result = dict(self.ctx.radio_native.control(body) if method == "POST" else self.ctx.radio_native.status(), profile=profile)
+                    else:
+                        result = dict(self.ctx.radio_access.update(body) if method == "POST" else self.ctx.radio_access.read(), profile=profile)
+                else:
+                    if self._console_subject() != subject:
+                        return self._radio_error("unauthorized", "Console identity changed; sign in again", 401)
+                    if route in ("messages", "native"):
+                        # The message lane and the native voice serve both AI features:
+                        # either switch opens them; messages keep only enabled sources.
+                        features = set()
+                        for feature in driver_radio_access.FEATURES:
+                            try:
+                                self.ctx.radio_access.authorize(feature)
+                                features.add(feature)
+                            except driver_radio_access.RadioError as exc:
+                                if exc.code != "feature_disabled":
+                                    raise
+                        if not features:
+                            raise driver_radio_access.RadioError(
+                                "feature_disabled", "Enable the AI Race Engineer or the AI Coach for this profile")
+                        access = None
+                    else:
+                        access = self.ctx.radio_access.authorize('engineer')
+                    if route == "access":
+                        result = access
+                    elif route == "native":
+                        result = self.ctx.radio_native.control(body) if method == "POST" else self.ctx.radio_native.status()
+                    elif route == "snapshot":
+                        result = self.ctx.radio_service.refresh()
+                    elif route == "messages":
+                        query = parse_qs(urlparse(self.path).query, keep_blank_values=True)
+                        values = query.get("since", [])
+                        if (set(query) - {"since", "t"} or len(values) > 1
+                                or values and not (values[0].isascii() and values[0].isdigit() and len(values[0]) <= 18)):
+                            return self._radio_error("invalid_query", "Use one nonnegative message revision", 400)
+                        result = self.ctx.radio_service.history(int(values[0]) if values else None, requester=subject)
+                        result["messages"] = [m for m in result["messages"] if m.get("source") in features
+                                              or m.get("kind") == "refusal"]
+                    elif route == "request":
+                        if set(body) != {"preset", "binding"}:
+                            return self._radio_error("invalid_body", "Expected preset and current binding", 400)
+                        token = self._cockpit_token()
+                        def still_authorized():
+                            versions = console_admin.load_versions(self.ctx.console_versions_path) if self.ctx.console_versions_path else {}
+                            return (console_auth.verify_token(self.ctx.console_secret, token, versions) == subject
+                                    and bool(self.ctx.radio_access.authorize('engineer')))
+                        result = {"message": self.ctx.radio_service.request(body["preset"], body["binding"],
+                                  requester=subject, authorization=still_authorized)}
+                    else:
+                        engine = getattr(self.ctx.telemetry_store, "engineer", None)
+                        # A write needs the laps: a tyre change binds the lap of the stop.
+                        snapshot = engine.snapshot(compact=method != "POST") if engine is not None else {}
+                        link = getattr(engine, "radio_link", None)
+                        if link is not None:
+                            # The radio's own context writes keep the session it binds to.
+                            snapshot = link.mask(snapshot)
+                        binding = ({k: snapshot[k] for k in ("generation", "session_id", "context_revision")}
+                                   if snapshot.get("session_id") is not None else None)
+                        if method == "POST":
+                            result = self.ctx.radio_session.update(binding, body, service=route == "service",
+                                lap_id=(snapshot.get("current") or {}).get("id"))
+                            self.ctx.radio_service.declared(snapshot, setup=body.get("setup"),
+                                                   compound=body.get("compound"), source="driver desk")
+                            self.ctx.radio_service.refresh(force=True)
+                        else:
+                            result = self.ctx.radio_session.read(binding)
+            if admin:
+                result['protocol'] = 'racecast-driver-radio-admin-v1'
+            return self._send(result, no_store=True)
+        except driver_radio_access.RadioError as exc:
+            status = (401 if exc.code == "unauthorized" else
+                      429 if exc.code == "rate_limited" else
+                      403 if exc.code in ("forbidden", "feature_disabled") else
+                      409 if exc.code in ("conflict", "session_unavailable") else
+                      503 if exc.code in ("source_unavailable", "settings_unavailable") else 400)
+            return self._radio_error(exc.code, str(exc), status)
+        except (OSError, ValueError, TypeError):
+            return self._radio_error("radio_unavailable", "Radio state is temporarily unavailable", 503)
+
+    def _audience_admin(self, mutation=False, provider="youtube"):
+        provider_service = {"youtube": self.ctx.youtube_service, "twitch": self.ctx.twitch_service}.get(provider)
+        send = lambda obj, code=200: self._send({**obj, "protocol": audience_admin.PROTOCOL, "profile": provider_service.owner if provider_service else None, "provider": provider}, code, no_store=True)
+        if not audience_admin.allowed(self.client_address[0], self.server.server_address[1], self.headers):
+            if mutation:
+                self._drain_body()
+            return send({"ok": False, "error": "Provider setup requires the local server origin"}, 403)
+        if provider_service is None:
+            if mutation:
+                self._drain_body()
+            return send({"ok": False, "error": "Provider connection is unavailable"}, 503)
+        try:
+            if mutation:
+                if self.headers.get_content_type() != "application/json" or self.headers.get("Transfer-Encoding"):
+                    self._drain_body()
+                    return send({"ok": False, "error": "Provider command must be bounded JSON"}, 400)
+                lengths = self.headers.get_all("Content-Length", [])
+                if len(lengths) != 1 or not lengths[0].isdigit():
+                    return send({"ok": False, "error": "Invalid provider command length"}, 400)
+                length = int(lengths[0])
+                if not 0 < length <= 8192:
+                    return send({"ok": False, "error": "Provider command is too large or empty"}, 413)
+                self.connection.settimeout(5)
+                body = json.loads(self.rfile.read(length))
+                return send(provider_service.command(body))
+            status = provider_service.status()
+            query = parse_qs(urlparse(self.path).query)
+            if "metric" in query:
+                status["sample"] = asdict(provider_service.sample(query["metric"][0]))
+            return send({**status, "ok": True, "protocol": audience_admin.PROTOCOL})
+        except StorageError as exc:
+            return send({"ok": False, "error": str(exc)}, 500)
+        except audience_admin.UserError as exc:  # fixed, operator-safe setup message
+            return send({"ok": False, "error": str(exc)}, 400)
+        except (ValueError, TypeError):
+            return send({"ok": False, "error": "Invalid provider command, target or profile; check connection settings"}, 400)
+        except Exception:
+            return send({"ok": False, "error": "Could not update local provider connection; check storage and retry"}, 500)
+
+    def _send_audience_page(self, path, page):
+        try:
+            with open(path, encoding="utf-8") as source:
+                return self._send_html(league_widgets.live_html(
+                    audience_widgets.live_html(source.read(), self.ctx.overlay_dir, page), self.ctx.overlay_dir, page))
+        except OSError:
+            return self._send({"error": "overlay page unavailable"}, 404)
+
+    def _send_css(self, body):
+        self.send_response(200)
+        self.send_header("Content-Type", "text/css; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers(); self.wfile.write(body)
+        return None
+    def _send_page(self, path, api_base="", cookie_token=None, cookie_path=None):
+        """Serve an HTML page, substituting the __RC_API_BASE__ placeholder with
+            api_base ("" at the tailnet/loopback root, "/console" behind Funnel) and
+            optionally setting the rc_console auth cookie scoped to cookie_path."""
+        body = self._page_bytes(path, api_base)
+        if body is None:
+            return self._send({"error": "page not found"}, 404)
+        self.send_response(200)
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        return self._send_page_tail(body, cookie_token, cookie_path)
+
+    def _page_bytes(self, path, api_base=""):
+        """The page at `path` with its placeholders filled, or None when unreadable."""
+        try:
+            with open(path, "rb") as fh:
+                body = fh.read()
+        except OSError:
+            return None
+        if b"<!--__RC_PANEL_FONTS__-->" in body:
+            css = inline_fonts_css(os.path.join(os.path.dirname(path), "fonts", "fonts.css"))
+            body = body.replace(b"<!--__RC_PANEL_FONTS__-->", b"<style>" + css + b"</style>")
+        body = body.replace(b"__RC_API_BASE__", (api_base or "").encode())
+        oauth_flag = b"1" if (self.ctx.discord_client_id and self.ctx.discord_client_secret) else b""
+        body = body.replace(b"__RC_OAUTH__", oauth_flag)
+        body = body.replace(b"__RC_VERSION__", (self.ctx.app_version or "dev").encode())
+        if b"<!--__CREW_FRAME__-->" in body:
+            try:
+                with open(self.ctx.crew_frame_path, "rb") as fh:
+                    frame = fh.read()
+            except (OSError, TypeError):
+                frame = b""
+            body = body.replace(b"<!--__CREW_FRAME__-->", frame)
+        if b"<!--__EVENT_INFO__-->" in body:
+            try:
+                with open(self.ctx.event_info_path, "rb") as fh:
+                    event_info = fh.read()
+            except OSError:
+                event_info = b""  # Component absent from an older package.
+            body = body.replace(b"<!--__EVENT_INFO__-->", event_info)
+        return body
+
+    def _send_page_tail(self, body, cookie_token, cookie_path):
+        # Restrict where inline images may load from (#351 broadcast-chat
+        # emotes). Only `img-src` is set -- with no default-src the page's
+        # inline scripts/styles are untouched; `'self'` covers same-origin
+        # program stills + HUD flag/brand assets, the two CDNs cover YouTube
+        # and Twitch emotes. Defense in depth atop the builder host allowlist.
+        self.send_header("Content-Security-Policy", PAGE_CSP)
+        if cookie_token is not None and cookie_path:
+            # `Secure` only behind the HTTPS Funnel (X-Forwarded-Proto); browsers
+            # drop a Secure cookie over plain http, which would break the tailnet
+            # fallback link (its sub-requests would never re-auth). The tailnet
+            # hop is already WireGuard-encrypted.
+            secure = "; Secure" if self.headers.get("X-Forwarded-Proto") == "https" else ""
+            # Allowlist-sanitize: the value must never be raw request input
+            # (CWE-113 response splitting / CWE-20 cookie injection).
+            safe = console_auth.safe_cookie_token(cookie_token)
+            self.send_header("Set-Cookie",
+                             f"{console_auth.COOKIE_NAME}={safe}; Path={cookie_path}; "
+                             f"HttpOnly{secure}; SameSite=Lax")
+        self.end_headers()
+        self.wfile.write(body)
+        return None
+
+    def _send_html_with_cookie(self, path, token):
+        """Back-compat: the tailnet /cockpit page (cookie scoped to /cockpit,
+            base empty)."""
+        return self._send_page(path, "", cookie_token=token, cookie_path="/cockpit")
+    def _send_jpeg(self, body):
+        self.send_response(200)
+        self.send_header("Content-Type", "image/jpeg")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers(); self.wfile.write(body)
+        return None
+    def _stream_ring(self, ring, content_type, service):
+        return _program_audio_stream_ring(self, ring, content_type, service)
+    def _send_text(self, text, code=200):
+        body = (text or "").encode("utf-8")
+        self.send_response(code)
+        self.send_header("Content-Type", "application/x-ndjson; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers(); self.wfile.write(body)
+        return None
+    def _send_asset(self, assets_dir, sub, key):
+        hit = resolve_brand_override(self.ctx.brands_dir, key) if sub == "brands" else None
+        if not hit:
+            hit = resolve_asset(assets_dir, sub, key)
+        if not hit:
+            return self._send({"error": "asset not found", "key": key}, 404)
+        path, ctype = hit
+        # Header value comes from the ASSET_CTYPES constant, never from the
+        # request-derived tuple (defense vs. header injection).
+        ctype = ASSET_CTYPES.get(ctype)
+        if not ctype:
+            return self._send({"error": "asset not found", "key": key}, 404)
+        return self._send_file(path, ctype)
+    def _send_font(self, overlay_dir, name):
+        hit = resolve_overlay_font(overlay_dir, name)
+        if not hit:
+            return self._send({"error": "font not found", "key": name}, 404)
+        path, ctype = hit
+        # Header value comes from the FONT_CTYPES_OUT constant, never from the
+        # request-derived tuple (defense vs. header injection), mirrors _send_asset.
+        ctype = FONT_CTYPES_OUT.get(ctype)
+        if not ctype:
+            return self._send({"error": "font not found", "key": name}, 404)
+        return self._send_file(path, ctype)
+    def _companion_off(self):
+        """Simulation never reaches the Companion running on this machine."""
+        return simulation.active() and not self.ctx.companion_url
+
+    def _companion_base(self):
+        """Resolved Companion admin base URL. The make_handler `companion_url` override
+            wins (tests / non-standard installs); otherwise resolve from Companion's own
+            config.json bind_ip, then the Tailscale IP, then loopback (#236)."""
+        if self.ctx.companion_url:
+            return self.ctx.companion_url
+        bind_ip = None
+        try:
+            with open(companion_common.companion_config_path(sys.platform)) as fh:
+                bind_ip = (json.load(fh).get("bind_ip") or "").strip() or None
+        except Exception:
+            bind_ip = None
+        return console_proxy.resolve_companion_base(bind_ip, tailscale.detect_tailscale_ip())
+
+    def _proxy_companion(self, method):
+        """Reverse-proxy a /console/buttons/* request to the local Companion (Option C,
+            #236), director-gated by the caller. HTTP and WebSocket (tRPC /trpc) paths both
+            strip the relay auth token first. Best-effort: never raises; unreachable Companion
+            -> 502."""
+        import urllib.request, urllib.error
+        from urllib.parse import urlsplit
+        if self._companion_off():
+            return self._send({"error": "Companion " + simulation.SKIPPED}, 503)
+        clean_path = console_proxy.strip_relay_token(self.path)   # relay token never goes upstream
+        base = self._companion_base()
+        u = urlsplit(base); host, cport = u.hostname or "127.0.0.1", u.port or 8000
+        if console_proxy.is_websocket_upgrade(self.headers):
+            import select
+            try:
+                up = socket.create_connection((host, cport), timeout=5)
+            except OSError as e:
+                LOG.warning("Companion WS connect failed: %s", e)
+                return self._send({"error": "Companion not reachable"}, 502)
+            # Replay the upgrade: rewritten+token-stripped path, upgrade headers forwarded
+            # RAW (Upgrade/Connection/Sec-WebSocket-* must survive), prefix injected.
+            # The relay's rc_console auth cookie must never reach Companion.
+            hdrs = {}
+            for k, v in self.headers.items():
+                lk = k.lower()
+                if lk in ("host", "accept-encoding"):
+                    continue
+                if lk == "cookie":
+                    cleaned = console_proxy.scrub_relay_cookie(v)
+                    if cleaned:
+                        hdrs[k] = cleaned
+                    # else: drop entirely
+                    continue
+                hdrs[k] = v
+            hdrs["Host"] = "%s:%d" % (host, cport)
+            hdrs[console_proxy.COMPANION_PREFIX_HEADER] = console_proxy.PREFIX_HEADER_VALUE
+            raw = ("GET %s HTTP/1.1\r\n" % console_proxy.upstream_path(clean_path)
+                   + "".join("%s: %s\r\n" % kv for kv in hdrs.items()) + "\r\n")
+            up.sendall(raw.encode("latin-1"))
+            client = self.connection
+            try:
+                while True:
+                    r, _, _ = select.select([client, up], [], [], 120)
+                    if not r:
+                        break
+                    for s in r:
+                        chunk = s.recv(65536)
+                        if not chunk:
+                            raise ConnectionError
+                        (up if s is client else client).sendall(chunk)
+            except Exception:
+                pass  # normal on client/upstream disconnect
+            finally:
+                up.close()
+            self.close_connection = True
+            return None
+        # --- HTTP path (token-stripped clean_path forwarded upstream) ---
+        url = base.rstrip("/") + console_proxy.upstream_path(clean_path)
+        length = int(self.headers.get("Content-Length") or 0)
+        data = self.rfile.read(length) if length else None
+        self._body_consumed = True        # do_POST must not drain it a second time
+        hdrs = console_proxy.forward_request_headers(
+            self.headers, host="%s:%d" % (host, cport))
+        req = urllib.request.Request(url, data=data, method=method, headers=hdrs)
+        try:
+            with urllib.request.urlopen(req, timeout=10) as resp:
+                body, status = resp.read(), resp.status
+                out_headers = console_proxy.filter_response_headers(resp.headers.items())
+                ctype = resp.headers.get("Content-Type", "application/octet-stream")
+        except urllib.error.HTTPError as e:
+            body, status = e.read(), e.code
+            out_headers = console_proxy.filter_response_headers(e.headers.items())
+            ctype = e.headers.get("Content-Type", "application/octet-stream")
+        except Exception as e:
+            LOG.warning("Companion proxy failed: %s: %s", type(e).__name__, e)
+            return self._send({"error": "Companion not reachable"}, 502)
+        self.send_response(status)
+        for k, v in out_headers:
+            self.send_header(k, v)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers(); self.wfile.write(body)
+        return None
+
+    def _engineer_pin(self, subject):
+        """POST /console/race-engineer/pin: set ({"lap_id": "<id>"}) or clear
+            ({"lap_id": null}) the shared reference pin. The caller already passed
+            the gate's identity, policy and Engineer access checks. Unlike the GET
+            routes there is no re-check afterwards: a reply can be withheld, a write
+            cannot be undone, so the check before the write is the boundary."""
+        service = getattr(getattr(self.ctx.telemetry_store, "engineer", None), "api", None)
+        if service is None:
+            return self._send({"error": {"code": "analysis_unavailable", "message": "Live analysis is unavailable"}}, 503)
+        invalid = {"error": {"code": "invalid_body", "message": "Expected a JSON object with lap_id"}}
+        lengths = self.headers.get_all("Content-Length", [])
+        if (self.headers.get_content_type() != "application/json" or self.headers.get("Transfer-Encoding")
+                or len(lengths) != 1 or not (lengths[0].isascii() and lengths[0].isdigit())
+                or not 0 < int(lengths[0]) <= 4096):
+            return self._send(invalid, 400)       # do_POST drains a bounded body
+        raw = self.rfile.read(int(lengths[0]))
+        self._body_consumed = True
+        try:
+            body = json.loads(raw)
+        except (ValueError, RecursionError):   # defensive: deep nesting on older parsers
+            return self._send(invalid, 400)
+        if not isinstance(body, dict) or "lap_id" not in body or not (
+                body["lap_id"] is None or isinstance(body["lap_id"], str)):
+            return self._send(invalid, 400)
+        members = self.ctx.crew_source.get_members() if self.ctx.crew_source is not None and hasattr(self.ctx.crew_source, "get_members") else []
+        try:
+            return self._send(service.pin(body["lap_id"], engineer_display_name(members, subject)))
+        except race_engineer_live.PinError as exc:
+            return self._send({"error": {"code": exc.code, "message": str(exc)}}, 409)
+        except (OSError, ValueError, TypeError) as exc:
+            LOG.warning("Race Engineer pin not saved: %s", exc)
+            return self._send({"error": {"code": "analysis_unavailable", "message": "Analysis is temporarily unavailable"}}, 503)
+
+    def _buttons_health(self):
+        """Director-gated availability probe for the launcher: is Companion up and new
+            enough (>= 4.1.0) to serve under the /console/buttons sub-path? (#236)"""
+        import urllib.request
+        if self._companion_off():
+            return self._send({"reachable": False, "version": None, "ok": False})
+        base = self._companion_base()
+        ver = install_apps.companion_http_version(base)
+        reachable = ver is not None
+        if not reachable:
+            try:
+                urllib.request.urlopen(base.rstrip("/") + "/", timeout=2); reachable = True
+            except Exception:
+                reachable = False
+        ok = reachable and console_proxy.version_ge(ver, (4, 1, 0))
+        return self._send({"reachable": reachable, "version": ver, "ok": ok})
+
+    def log_message(self, *a): pass
+
+    def _send_redirect(self, location):
+        self.send_response(302)
+        self.send_header("Location", location)
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+        return None
+
+    def _send_html(self, content, code=200):
+        body = content.encode("utf-8")
+        self.send_response(code)
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers(); self.wfile.write(body)
+        return None
+
+    def _oauth_redirect_uri(self):
+        """Build this host's callback URI from the request Host header.
+            Returns None if the host is not a valid MagicDNS name (forged-Host guard)."""
+        host = (self.headers.get("Host") or "").split(":")[0].strip()
+        if not discord_oauth.valid_redirect_host(host):
+            return None
+        return f"https://{host}/console/oauth/callback"
+
+    def _oauth_exchange(self, code, redirect_uri):
+        """Exchange auth code for Discord username. Returns "" on any failure.
+            A module-level _TEST_EXCHANGE hook short-circuits this in unit tests."""
+        hook = globals().get("_TEST_EXCHANGE")
+        if hook is not None:
+            return hook(code, redirect_uri)
+        try:
+            data = urlencode({
+                "client_id": self.ctx.discord_client_id,
+                "client_secret": self.ctx.discord_client_secret,
+                "grant_type": "authorization_code",
+                "code": code,
+                "redirect_uri": redirect_uri,
+            }).encode("utf-8")
+            req = Request(discord_oauth.TOKEN_ENDPOINT, data=data, method="POST",
+                          headers={"Content-Type": "application/x-www-form-urlencoded",
+                                   "User-Agent": "racecast-feeds/1.0"})
+            with urlopen(req, timeout=10) as resp:
+                tok = json.loads(resp.read().decode("utf-8")).get("access_token")
+            if not tok:
+                return ""
+            ureq = Request(discord_oauth.USERINFO_ENDPOINT,
+                           headers={"Authorization": f"Bearer {tok}",
+                                    "User-Agent": "racecast-feeds/1.0"})
+            with urlopen(ureq, timeout=10) as uresp:
+                return discord_oauth.parse_identity(
+                    json.loads(uresp.read().decode("utf-8")))
+        except Exception as e:
+            LOG.warning("Discord OAuth exchange failed: %s: %s", type(e).__name__, e)
+            return ""
+
+    _STATE_COOKIE = "rc_oauth_state"
+
+    def _state_clear_cookie(self):
+        """Per-request state cookie clear. Mirrors the Secure flag when on HTTPS."""
+        secure = "; Secure" if self.headers.get("X-Forwarded-Proto") == "https" else ""
+        return (f"{self._STATE_COOKIE}=; Path=/console; "
+                f"Max-Age=0; HttpOnly{secure}; SameSite=Lax")
+
+    def _oauth_login(self):
+        """GET /console/login -> 302 to Discord authorize (OAuth must be configured)."""
+        if not (self.ctx.discord_client_id and self.ctx.discord_client_secret):
+            self._send({"error": "not found"}, 404)
+            return None
+        redirect_uri = self._oauth_redirect_uri()
+        if not redirect_uri:
+            return self._send_html(
+                "<h1>Login unavailable</h1><p>This host can't run Discord login "
+                "(needs the public Funnel address).</p>", 400)
+        nonce = secrets.token_urlsafe(16)
+        state = discord_oauth.sign_state(self.ctx.console_secret, nonce, int(time.time()))
+        secure = "; Secure" if self.headers.get("X-Forwarded-Proto") == "https" else ""
+        state_cookie = (f"{self._STATE_COOKIE}={nonce}; Path=/console; "
+                        f"HttpOnly; SameSite=Lax; Max-Age=600{secure}")
+        self.send_response(302)
+        self.send_header("Location",
+                         discord_oauth.authorize_url(self.ctx.discord_client_id, redirect_uri, state))
+        self.send_header("Set-Cookie", state_cookie)
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+        return None
+
+    def _oauth_callback(self):
+        """GET /console/oauth/callback?code=&state= -> mint cookie or deny page."""
+        if not (self.ctx.discord_client_id and self.ctx.discord_client_secret):
+            self._send({"error": "not found"}, 404)
+            return None
+        qs = parse_qs(urlparse(self.path).query)
+        if qs.get("error"):
+            return self._send_html_with_set_cookie(
+                "<h1>Login cancelled</h1>"
+                "<p><a href='/console/login'>Try again</a></p>",
+                self._state_clear_cookie())
+        state = (qs.get("state") or [""])[0]
+        if not discord_oauth.verify_state(self.ctx.console_secret, state, int(time.time())):
+            return self._send_html_with_set_cookie(
+                "<h1>Login expired or invalid</h1>"
+                "<p><a href='/console/login'>Try again</a></p>",
+                self._state_clear_cookie(), 400)
+        # CSRF: verify the state nonce matches the session cookie.
+        cookie_nonce = console_auth.parse_cookie_token(
+            self.headers.get("Cookie"), cookie_name=self._STATE_COOKIE) or ""
+        state_nonce = discord_oauth.state_nonce(state)
+        if not cookie_nonce or not hmac.compare_digest(cookie_nonce.encode("utf-8"), (state_nonce or "").encode("utf-8")):
+            return self._send_html_with_set_cookie(
+                "<h1>Login expired or invalid</h1>"
+                "<p><a href='/console/login'>Try again</a></p>",
+                self._state_clear_cookie(), 400)
+        redirect_uri = self._oauth_redirect_uri()
+        if not redirect_uri:
+            return self._send_html_with_set_cookie(
+                "<h1>Login unavailable</h1>", self._state_clear_cookie(), 400)
+        username = self._oauth_exchange((qs.get("code") or [""])[0], redirect_uri)
+        if not username:
+            return self._send_html_with_set_cookie(
+                "<h1>Login failed</h1>"
+                "<p><a href='/console/login'>Try again</a></p>",
+                self._state_clear_cookie(), 502)
+        dm = self.ctx.crew_source.discord_map() if (self.ctx.crew_source and hasattr(self.ctx.crew_source, "discord_map")) else {}
+        name = discord_oauth.match_subject(username, dm)
+        if not name:
+            return self._send_html_with_set_cookie(
+                f"<h1>Not on the crew list</h1>"
+                f"<p>Your Discord <b>@{html.escape(username)}</b> "
+                "isn't in this league's Crew list. Ask your league admin to add it.</p>",
+                self._state_clear_cookie(), 403)
+        key = console_auth.streamer_key(name)
+        versions = (console_admin.load_versions(self.ctx.console_versions_path)
+                    if self.ctx.console_versions_path else {})
+        token = console_auth.mint_token(self.ctx.console_secret, key,
+                                        console_admin.current_version(versions, key))
+        secure = "; Secure" if self.headers.get("X-Forwarded-Proto") == "https" else ""
+        safe = console_auth.safe_cookie_token(token)
+        self.send_response(302)
+        self.send_header("Location", "/console")
+        self.send_header("Set-Cookie",
+                         f"{console_auth.COOKIE_NAME}={safe}; Path=/console; "
+                         f"HttpOnly{secure}; SameSite=Lax")
+        self.send_header("Set-Cookie", self._state_clear_cookie())
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+        return None
+
+    def _send_html_with_set_cookie(self, content, set_cookie, code=200):
+        """Like _send_html but also emits a Set-Cookie header before the body."""
+        body = content.encode("utf-8")
+        self.send_response(code)
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Set-Cookie", set_cookie)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers(); self.wfile.write(body)
+        return None
+
+    def _cockpit_active(self):
+        """True iff a per-league cockpit secret is configured. The secret is
+            auto-provisioned by the CLI (zero-config), so the cockpit is served
+            whenever one exists; when it is absent every /cockpit/* path 404s (like
+            chat/timer when disabled). PUBLIC exposure is the separate Funnel switch."""
+        return bool(self.ctx.console_secret)
+    def _cockpit_token(self):
+        """The presented token: query ?t= first (link load), else the cookie."""
+        qs = parse_qs(urlparse(self.path).query)
+        if qs.get("t"):
+            return qs["t"][0]
+        return console_auth.parse_cookie_token(self.headers.get("Cookie"))
+    def _console_subject(self):
+        """Verify the presented token -> streamer_key, or None. Sends nothing
+            (the caller decides whether to deny or serve a login page)."""
+        versions = (console_admin.load_versions(self.ctx.console_versions_path)
+                    if self.ctx.console_versions_path else {})
+        return console_auth.verify_token(self.ctx.console_secret, self._cockpit_token(),
+                                         versions)
+
+    def _console_deny(self):
+        """Send the rate-limited 401/429 for an unauthenticated /console request."""
+        client = self.client_address[0] if self.client_address else "?"
+        if not self.ctx._console_authfail_rl.allow(client):
+            self._send({"error": "rate limited"}, 429)
+        else:
+            self._send({"error": "unauthorized"}, 401)
+
+    def _console_auth(self):
+        """Return the authed streamer_key, or None after sending 401/429.
+            Applies a per-client failure rate limit. Caller must return on None."""
+        me = self._console_subject()
+        if me is None:
+            self._console_deny()
+        return me
+    def _console_roles(self, subject):
+        """Resolve a verified subject to its capability set from the live
+            schedule (commentator) + Crew roster (director/producer)."""
+        src = getattr(self.ctx.relay, "source", None)
+        if src is not None and hasattr(src, "get_rows"):
+            rows = src.get_rows()
+        else:
+            rows = getattr(src, "rows", []) or []
+        if self.ctx.crew_source and hasattr(self.ctx.crew_source,"get_members"):
+            members=self.ctx.crew_source.get_members()  # One locked roster revision for every capability.
+            crew=[row[:3] for row in members]
+            ckeys={asset_key(row[0]) for row in members if row[3]}
+            rckeys={asset_key(row[0]) for row in members if row[4]}
+            rekeys={asset_key(row[0]) for row in members if row[6]}
+        else:
+            crew = self.ctx.crew_source.get() if self.ctx.crew_source else []
+            ckeys = self.ctx.crew_source.commentator_keys() if self.ctx.crew_source else frozenset()
+            rckeys = self.ctx.crew_source.race_control_keys() if self.ctx.crew_source else frozenset()
+            rekeys = self.ctx.crew_source.race_engineer_keys() if self.ctx.crew_source and hasattr(self.ctx.crew_source,"race_engineer_keys") else frozenset()
+        return resolve_roles(crew, schedule_keys(rows), subject, ckeys, rckeys, rekeys)
+
+    def _console_gate(self, p, method):
+        """Authorize a /console/* request and return the segment list to fall
+            through to (ALLOW), or None after sending a response. p includes the
+            leading 'console'. Identity-bound routes are rewritten to their
+            identity-forced /cockpit equivalents so the server sets the speaker.
+            Boundary: when no league cockpit secret is configured, /console 404s
+            exactly like /cockpit."""
+        if not self.ctx.console_secret:
+            self._send({"error": "not found"}, 404)
+            return None
+        sub = p[1:]
+        # OAuth front door; bootstrap identity before the auth check.
+        if sub == ["login"]:
+            return self._oauth_login()
+        if sub == ["oauth", "callback"]:
+            return self._oauth_callback()
+        # Driver telemetry probe (#1110): a sender posts with the probe key, not
+        # a console token. Off unless the relay started with the probe enabled.
+        if sub == ["probe", "ingest"]:
+            return self._probe_ingest(method)
+        # Driver telemetry (#1111): the invite link and the codes it issues are the
+        # credential here, never a console token, and they reach nothing else.
+        if sub[:1] == ["drive"]:
+            if not self.ctx.relay.driver_telemetry():   # 503: a sender waits until it is on again
+                return self._drive_refuse(503, DRIVER_TELEMETRY_OFF)
+            return self._drive(sub[1:], method)
+        # Public live timing (#1128): the event's timing link is the credential; it
+        # reaches the delayed timing data and nothing else.
+        if sub[:1] == ["timing"]:
+            if not self.ctx.relay.driver_telemetry():
+                return self._send({"error": DRIVER_TELEMETRY_OFF}, 404)
+            return self._timing(sub[1:], method)
+        # Producer-to-producer takeover pull (#216 Phase 7): authorized by the
+        # shared per-league step-up secret ALONE. Producer B holds the league
+        # CONSOLE_SECRET (it signs every token). NOT a per-person commentator
+        # token, so requiring an rc_console subject here would 401 a legitimate
+        # takeover even when the secret matches (the original bug). The secret is
+        # producer-level and strictly stronger than any single token, so it is
+        # sufficient. A missing/invalid secret is 403 (step-up required), NEVER
+        # 401, which misled operators into blaming a matching secret. Runs BEFORE
+        # the subject check below precisely so no token is needed.
+        if sub and sub[0] == "takeover":
+            presented = self.headers.get("X-Console-Secret")
+            if not (presented and console_auth.secret_matches(presented, self.ctx.console_secret)):
+                self._send({"error": "step-up required"}, 403)
+                return None
+            # Identity-bound routes -> their full-data handlers (secret already
+            # verified). status is served REDACTED in do_GET (feed URLs never
+            # leave the tailnet); unknown takeover paths 404.
+            rewrite = {
+                ("takeover", "status"): ["takeover", "status"],
+                ("takeover", "chat"): ["chat", "data"],
+                ("takeover", "versions"): ["cockpit", "versions"],
+                ("takeover", "cues"): ["cues", "data"],
+                ("takeover", "health"): ["health", "raw"],
+            }.get(tuple(sub))
+            if rewrite is None:
+                self._send({"error": "not found"}, 404)
+                return None
+            return rewrite
+        # Authenticate (verify only, no response sent yet).
+        subject = self._console_subject()
+        if subject is None:
+            # Human navigation to a console PAGE (launcher / cockpit / panel /
+            # health-monitor / race-control / buttons) with a MISSING OR INVALID
+            # token, and OAuth configured: serve the launcher so the visitor sees
+            # "Login with Discord". NEVER a naked 401 JSON page. A stale cookie
+            # from another profile, or a revoked/expired token, no longer
+            # dead-ends; the page itself degrades to the login button on whoami.
+            if (bool(self.ctx.discord_client_id and self.ctx.discord_client_secret)
+                    and method == "GET" and tuple(sub) in _CONSOLE_PAGE_GETS):
+                self._send_page(self.ctx.console_page_path, "/console")
+                return None
+            # API calls, non-GET, or OAuth-off installs: the rate-limited 401.
+            if sub and sub[0] in ('race-engineer', 'driver-radio'):
+                client = self.client_address[0] if self.client_address else '?'
+                limited = not self.ctx._console_authfail_rl.allow(client)
+                self._send({'error': {'code': 'rate_limited' if limited else 'unauthorized',
+                                     'message': 'Console identity is required'}}, 429 if limited else 401, no_store=True)
+            else:
+                self._console_deny()
+            return None
+        roles = self._console_roles(subject)
+        # Step-up secret header.
+        presented = self.headers.get("X-Console-Secret")
+        has_step_up = bool(presented) and console_auth.secret_matches(presented, self.ctx.console_secret)
+        # /console-only: identity introspection for the launcher (any auth).
+        if sub == ["whoami"]:
+            features = {}
+            for feature in driver_radio_access.FEATURES:
+                try:
+                    features[feature] = bool(self.ctx.radio_access and self.ctx.radio_access.enabled(feature))
+                except (driver_radio_access.RadioError, OSError, ValueError):
+                    features[feature] = False
+            # The page opens for either switch; each view re-checks its own one.
+            self._send({"subject": subject, "roles": sorted(roles),
+                        "driver_radio": any(features.values()),
+                        "ai_engineer": features["engineer"], "ai_coach": features["coach"]})
+            return None
+        # Read-only broadcast-chat mirror (#294): any authenticated /console
+        # subject (commentator, director, race_control) may read it. Funnelled
+        # under the existing /console mount, no new public surface. The data
+        # is already public on YouTube and is never persisted.
+        if sub == ["broadcast-chat", "data"] and method == "GET":
+            if not self.ctx.broadcast_chat_store:
+                self._send({"error": "broadcast chat disabled"}, 404)
+                return None
+            self._send(self.ctx.broadcast_chat_store.data())
+            return None
+        # Manual recovery (#294): re-arm a frozen reader. ANY authenticated
+        # /console subject may kick it (idempotent, read-only side effect), so there is
+        # no new public surface beyond the existing /console mount.
+        if sub == ["broadcast-chat", "reload"] and method == "GET":
+            if not self.ctx.broadcast_chat_store:
+                self._send({"error": "broadcast chat disabled"}, 404)
+                return None
+            if self.ctx.broadcast_chat_supervisor is not None:
+                self.ctx.broadcast_chat_supervisor.rearm()
+            self._send(self.ctx.broadcast_chat_store.data())
+            return None
+        # /console/buttons/* -> reverse-proxy to the local Companion (#236), director only.
+        # 'buttons/health' is served by the relay (launcher availability probe) and shadows
+        # that one upstream path (Companion's UI does not use /health).
+        if sub and sub[0] == "buttons":
+            if console_policy.decide(roles, sub, method, has_step_up) != console_policy.ALLOW:
+                self._send({"error": "forbidden"}, 403)
+                return None
+            if sub == ["buttons", "health"]:
+                self._buttons_health()
+                return None
+            # /console/buttons (exact) -> our thin wrapper page: a "← Console" back
+            # bar + an iframe embedding the Companion tablet UI (same tab as the
+            # other launcher links). /console/buttons/<rest> proxies to Companion.
+            if sub == ["buttons"] and method == "GET" and self.ctx.buttons_page_path:
+                self._send_page(self.ctx.buttons_page_path, "/console",
+                                cookie_token=self._cockpit_token(), cookie_path="/console")
+                return None
+            self._proxy_companion(method)
+            return None
+        # /console/logo; serve the league logo to any authenticated subject (#236).
+        # Funnelled so it must live under /console; served locally from logo_path.
+        if sub == ["logo"]:
+            if console_policy.decide(roles, sub, method, has_step_up) != console_policy.ALLOW:
+                self._send({"error": "forbidden"}, 403)
+                return None
+            path = servable_logo_path(self.ctx.logo_path)
+            if not path:
+                self._send({"error": "no logo"}, 404)
+                return None
+            ext = os.path.splitext(path)[1].lower()
+            ctype = _LOGO_CTYPES.get(ext, "image/png")
+            self._send_file(path, ctype)
+            return None
+        if sub and sub[0] == "driver-radio":
+            if sub in (["driver-radio"], ["driver-radio", "messages-view"]) and method == "GET":
+                if self.ctx.radio_access is None:
+                    return self._radio_error("source_unavailable", "Driver radio is unavailable for this profile", 503)
+                try:
+                    self.ctx.radio_page_access()
+                except driver_radio_access.RadioError as exc:
+                    return self._radio_error(exc.code, str(exc), 403)
+                page = os.path.join(self.ctx.radio_page_dir, "driver-radio.html" if len(sub) == 1 else "driver-radio-messages.html")
+                return self._send_page(page, "/console", cookie_token=self._cockpit_token(), cookie_path="/console")
+            if console_policy.min_capability(sub, method) is None:
+                return self._radio_error("not_found", "Unknown driver radio route", 404)
+            if sub == ['driver-radio', 'coach']:
+                return self._coach(method, subject=subject)
+            return self._radio(sub[1], method, subject=subject)
+        if sub and sub[0]=="race-engineer":
+            is_pin = method == "POST" and sub == ["race-engineer", "pin"]
+            if not is_pin and (method != "GET" or not (
+                sub == ["race-engineer"]
+                or len(sub) == 2
+                and sub[1] in race_engineer_api.ROUTES | {"access"}
+            )):
+                return self._send(
+                    {
+                        "error": {
+                            "code": "not_found",
+                            "message": "Unknown readonly Engineer route",
+                        }
+                    },
+                    404,
+                )
+            if console_policy.decide(roles,sub,method,has_step_up)!=console_policy.ALLOW:
+                return self._send({"error":{"code":"forbidden","message":"Race Engineer capability is required"}},403)
+            try:
+                if self.ctx.engineer_access is None:raise race_engineer_access.AccessError("feature_disabled","The producer has not enabled Race Engineer")
+                access = (
+                    self.ctx.engineer_access.authorize(roles)
+                    if sub in (["race-engineer"], ["race-engineer", "access"])
+                    else self.ctx.engineer_access._authorized_doc(roles)
+                )
+            except race_engineer_access.AccessError as exc:
+                status=403 if exc.code in ("feature_disabled","forbidden") else 503
+                return self._send({"error":{"code":exc.code,"message":str(exc)}},status)
+            if is_pin:
+                return self._engineer_pin(subject)
+            if sub==["race-engineer","access"]:
+                return self._send(dict(access, analysis_available=bool(self.ctx.telemetry_store and getattr(getattr(self.ctx.telemetry_store, "engineer", None), "api", None))))
+            if len(sub) == 2:
+                service = getattr(getattr(self.ctx.telemetry_store, 'engineer', None), 'api', None)
+                if service is None:
+                    return self._send({'error': {'code': 'analysis_unavailable', 'message': 'Live analysis is unavailable'}}, 503)
+                sources = {}
+                def reference(source):
+                    path = self.ctx.engineer_access.reference(source, self._console_roles(subject))
+                    sources[source] = path
+                    return path
+                try:
+                    result = service.request(sub[1], parse_qs(urlparse(self.path).query, keep_blank_values=True), reference)
+                    # Recheck after preparing the reply, including cache hits.
+                    self.ctx.engineer_access._authorized_doc(self._console_roles(subject))
+                    for source, path in sources.items():
+                        if self.ctx.engineer_access.reference(source, self._console_roles(subject)) != path:
+                            raise race_engineer_access.AccessError(
+                                "reference_unavailable", "Shared reference unavailable"
+                            )
+                except race_engineer_access.AccessError as exc:
+                    status = 403 if exc.code in ('forbidden', 'feature_disabled') else 410 if exc.code == 'reference_unavailable' else 400 if exc.code == 'invalid_query' else 503
+                    return self._send({'error': {'code': exc.code, 'message': str(exc)}}, status)
+                except (OSError, ValueError, TypeError):
+                    return self._send({'error': {'code': 'analysis_unavailable', 'message': 'Analysis is temporarily unavailable'}}, 503)
+                return self._send(result)
+            if not self.ctx.engineer_page_path:
+                return self._send(
+                    {"error": {"code": "not_found", "message": "Engineer page unavailable"}},
+                    404,
+                )
+            self._send_page(
+                self.ctx.engineer_page_path,
+                "/console",
+                cookie_token=self._cockpit_token(),
+                cookie_path="/console",
+            )
+            return None
+        # Race Control desk (#244): the page + its schedule data endpoint, both gated
+        # on the race_control capability. The redacted schedule strips stream URLs
+        # (the Funnel boundary). The desk's program/timer/chat reuse the ANY cockpit
+        # endpoints (no new surface).
+        if sub and sub[0] == "race-control":
+            if console_policy.decide(roles, sub, method, has_step_up) != console_policy.ALLOW:
+                self._send({"error": "forbidden"}, 403)
+                return None
+            if sub == ["race-control"] and method == "GET":
+                if not self.ctx.race_control_page_path:
+                    return self._send({"error": "page not found"}, 404)
+                self._send_page(self.ctx.race_control_page_path, "/console",
+                                cookie_token=self._cockpit_token(), cookie_path="/console")
+                return None
+            if sub == ["race-control", "data"] and method == "GET":
+                rows = schedule_rows(self.ctx.relay)
+                live = self.ctx.relay.live_row_map()
+                live_idx = self.ctx.relay.on_air_row_idx()
+                return self._send({
+                    "schedule": race_control_schedule(rows, live, live_idx),
+                    "event_title": self.ctx.event_store.get() if self.ctx.event_store else "",
+                    "mode": self.ctx.relay.mode,
+                    "track_pick": self.ctx.track_pick.status() if self.ctx.track_pick else None,
+                    "on_air": live_schedule_row(rows, live_idx)})
+            # The event's GT7 layout (#1129): read with the layout list, or change it.
+            if sub == ["race-control", "track"] and method == "GET":
+                return self._track_pick_get()
+            if sub == ["race-control", "track"] and method == "POST":
+                return ["race-control", "track"]
+            # RC -> commentator quick-note presets (#376), admin-managed.
+            if sub == ["race-control", "presets"] and method == "GET":
+                return self._send({"presets": self.ctx.hud_source.rc_note_presets()
+                                   if self.ctx.hud_source else []})
+            # RC -> commentator note send (#376). Fall through to do_POST,
+            # which reads the request body before dispatch (authorized here).
+            if sub == ["race-control", "cues"] and method == "POST":
+                return ["race-control", "cues"]
+            # Driver telemetry controls (#1114): the Director Panel's /drivers/*
+            # routes, acted on with this person's identity.
+            if len(sub) >= 2 and sub[1] == "drivers":
+                self._race_who = f"race_control:{subject}"
+                return sub[1:]
+            # The full RED FLAG: banner, Standby Cover and the race's red flag mode.
+            if sub == ["race-control", "red-flag"] and method == "POST":
+                self._race_who = f"race_control:{subject}"
+                return ["race-control", "red-flag"]
+            return self._send({"error": "not found"}, 404)
+        # Health-monitor dashboard (#health): a read-only page + ONE data
+        # endpoint, any authenticated subject. Redacted by construction
+        # (_health_monitor_payload never carries stream URLs). Mirrors the
+        # race-control branch above.
+        if sub and sub[0] == "health-monitor":
+            if console_policy.decide(roles, sub, method, has_step_up) != console_policy.ALLOW:
+                self._send({"error": "forbidden"}, 403)
+                return None
+            if sub == ["health-monitor"] and method == "GET":
+                if not self.ctx.health_monitor_page_path:
+                    return self._send({"error": "page not found"}, 404)
+                self._send_page(self.ctx.health_monitor_page_path, "/console",
+                                cookie_token=self._cockpit_token(), cookie_path="/console")
+                return None
+            if sub == ["health-monitor", "data"] and method == "GET":
+                self._send(self._health_monitor_payload(console=True))
+                return None
+            if len(sub) == 3 and sub[:2] == ["health-monitor", "assets"]:
+                return sub        # served by the root asset route
+            return self._send({"error": "not found"}, 404)
+        # Role-adaptive pages: authorize via the same matrix, then serve HTML
+        # with the /console base + a Path=/console cookie. Served BEFORE the API
+        # fall-through so they don't reach the root page handlers (wrong cookie
+        # path / no base).
+        page = {(): self.ctx.console_page_path, ("cockpit",): self.ctx.cockpit_page_path,
+                ("panel",): self.ctx.panel_path}.get(tuple(sub))
+        if page is not None or tuple(sub) in {(), ("cockpit",), ("panel",)}:
+            if console_policy.decide(roles, sub, method, has_step_up) != console_policy.ALLOW:
+                self._send({"error": "forbidden"}, 403)
+                return None
+            if not page:
+                return self._send({"error": "page not found"}, 404)
+            token = self._cockpit_token()
+            self._send_page(page, "/console", cookie_token=token, cookie_path="/console")
+            return None
+        # console_policy.decide derives capability from the path; the `method`
+        # arg is plumbing for a future tightening; it is not a live check today.
+        outcome = console_policy.decide(roles, sub, method, has_step_up)
+        if outcome == console_policy.ALLOW:
+            # /console/status is Funnel-exposed: serve a role-redacted payload
+            # instead of full status; feed stream URLs (feeds[*].channel), pov.url
+            # and sheet_id are kept only for director/producer and stripped for every
+            # other role (see redact_console_status). GET-only; a POST falls through
+            # to the root dispatch's 404.
+            if sub == ["status"] and method == "GET":
+                self._send(self._console_status_payload(roles))
+                return None
+            # Identity-bound routes -> their identity-forced /cockpit handlers,
+            # which re-run _console_auth to set the speaker from the token (a
+            # harmless second verify, NOT a missing optimization). This is what
+            # makes a client-supplied chat "user" impossible over /console.
+            if sub == ["chat", "send"]:
+                return ["cockpit", "chat", "send"]
+            if sub == ["chat", "data"]:
+                return ["cockpit", "chat", "data"]
+            if sub == ["submit"]:
+                return ["cockpit", "submit"]
+            if sub and sub[0] == "drivers":
+                self._race_who = f"director:{subject}"
+            if sub[:2] in (["obs", "live-timing"], ["obs", "quali-result"]):
+                self._race_who = f"director:{subject}"
+            # NB: /console/takeover/* is handled earlier (step-up-secret only,
+            # no token) and never reaches this role-gated branch.
+            return sub
+        if outcome == console_policy.STEP_UP_REQUIRED:
+            self._send({"error": "step-up required"}, 403)
+            return None
+        if outcome == console_policy.FORBIDDEN:
+            self._send({"error": "forbidden"}, 403)
+            return None
+        self._send({"error": "not found"}, 404)   # NOT_FOUND
+        return None
+    def _post_discord(self, payload, what):
+        """Best-effort fire-and-forget POST of a Discord webhook payload; a
+            natural no-op when no webhook is configured. Mirrors the health
+            webhook's posting. *what* names the event for the failure log."""
+        url = getattr(self.ctx.relay, "discord_webhook_url", None)
+        if not url:
+            return
+        try:
+            data = json.dumps(payload).encode()
+            req = Request(url, data=data, method="POST",
+                          headers={"Content-Type": "application/json",
+                                   "User-Agent": "racecast-feeds/1.0"})
+            urlopen(req, timeout=5).read()
+        except Exception as e:
+            LOG.warning("Discord %s webhook failed: %s: %s",
+                        what, type(e).__name__, e)
+    def _event_title(self):
+        """The current event title (#207) for Discord footers, or ""."""
+        return self.ctx.event_store.get() if self.ctx.event_store else ""
+    def _notify_submission(self, entry, pending_count):
+        """Best-effort Discord @here ping on a new pending submission (#193)."""
+        self._post_discord(
+            cockpit_submission_payload(entry, pending_count, self._event_title()),
+            "submission")
+    def _notify_approval(self, entry):
+        """Best-effort Discord heads-up (no @here ping) once the director
+            approves a submission and the link is scheduled (#193 follow-up)."""
+        self._post_discord(
+            cockpit_approval_payload(entry, self._event_title()), "approval")
+    def _health_query_window(self):
+        qs = parse_qs(urlparse(self.path).query)
+        def _f(name):
+            try:
+                return float(qs[name][0])
+            except (KeyError, ValueError, IndexError):
+                return None
+        frm, to = _f("from"), _f("to")
+        try:
+            maxn = int(qs["max"][0])
+        except (KeyError, ValueError, IndexError):
+            maxn = _HEALTH_CONST.DEFAULT_MAX_POINTS
+        now = time.time()
+        if frm is None or to is None:
+            to, frm = now, now - _HEALTH_CONST.LIVE_WINDOW_S
+        return frm, to, maxn, now
+
+    def _health_current(self, console=False):
+        """Allowlist of the live health fields, NEVER the feed/pov stream URLs
+            that relay.status() carries (redaction boundary). `console` also drops
+            the OBS note, which can name the WebSocket host."""
+        full = self.ctx.relay.status()
+        feeds = {}
+        for k, v in (full.get("feeds") or {}).items():
+            q = getattr(self.ctx.relay.feeds.get(k), "quality", None) if self.ctx.relay.feeds.get(k) else None
+            feeds[k] = {"state": v.get("state"), "down": v.get("down"),
+                        "stint": v.get("stint"), "state_age_s": v.get("state_age_s"),
+                        "quality": q, "profile": v.get("profile"), "pinned": v.get("pinned")}
+        pov = full.get("pov")
+        pov_red = None if not pov else {"state": pov.get("state"),
+                                        "down": pov.get("down"), "shown": pov.get("shown"),
+                                        "quality": getattr(self.ctx.relay.pov, "quality", None)}
+        return {"health": full.get("health"), "feeds": feeds, "pov": pov_red,
+                "obs": ({"reachable": (full.get("obs") or {}).get("reachable")} if console
+                        else full.get("obs")),
+                "source": full.get("source"),
+                "cookies_health": full.get("cookies_health"),
+                "mode": full.get("mode"), "live": full.get("live"),
+                "timer": self.ctx.timer_store.summary() if self.ctx.timer_store else None,
+                "event_title": self.ctx.event_store.get() if self.ctx.event_store else ""}
+
+    def _health_monitor_payload(self, console=False):
+        if self.ctx.relay.health_store is None:
+            return {"error": "health monitor disabled"}
+        frm, to, maxn, now = self._health_query_window()
+        store = self.ctx.relay.health_store
+        return {"now": now, "from": frm, "to": to,
+                "current": self._health_current(console),
+                "bands": store.bands(frm, to),
+                "incidents": store.incidents(frm, to),
+                "events": store.events(frm, to),   # discrete markers (#317)
+                "series": store.series(frm, to, maxn)}
+
+    def _health_raw_payload(self):
+        """JSON-Lines body of raw samples (for takeover/export). Returns a str."""
+        if self.ctx.relay.health_store is None:
+            return ""
+        qs = parse_qs(urlparse(self.path).query)
+        try:
+            frm = float(qs["from"][0])
+        except (KeyError, ValueError, IndexError):
+            frm = 0
+        return "\n".join(self.ctx.relay.health_store.export_lines(frm))
+
+    def _track_pick_get(self):
+        if self.ctx.track_pick is None:
+            return self._send({"error": "track layout pick unavailable"}, 404)
+        layouts = parse_qs(urlparse(self.path).query).get("layouts") == ["1"]
+        return self._send(self.ctx.track_pick.status(with_layouts=layouts))
+
+    def _track_pick_post(self, body):
+        if self.ctx.track_pick is None:
+            return self._send({"error": "track layout pick unavailable"}, 404)
+        official_id = body.get("id")
+        if official_id is not None and not isinstance(official_id, str):
+            return self._send({"error": "id must be a layout id or null"}, 400)
+        try:
+            return self._send(dict(self.ctx.track_pick.set(official_id), ok=True))
+        except ValueError as exc:
+            return self._send({"error": str(exc)}, 400)
+        except OSError as exc:
+            return self._send({"error": f"could not save the layout: {exc.strerror}"}, 500)
+
+    def _status_payload(self):
+        """The full /status JSON (feeds, pov, league, health) + timer +
+            event_title. Served verbatim on the tailnet; redacted for /console
+            via _console_status_payload."""
+        base = self.ctx.relay.status()
+        if self.ctx.timer_store:
+            base["timer"] = self.ctx.timer_store.summary()
+        base["event_title"] = self.ctx.event_store.get() if self.ctx.event_store else ""
+        base["quali_result"] = self.ctx.driver_race_svc is not None and self.ctx.driver_race_svc.quali_result_shown()
+        base["part_live"] = bool(self.ctx.part_store.get().get("live")) if self.ctx.part_store is not None else None
+        feeds = base.get("feeds") or {}
+        if feeds.get("A") and feeds.get("B") and base.get("mode") != "qualifying":
+            base["handover_next"] = handover_next(
+                feeds, schedule_rows(self.ctx.relay),
+                self.ctx.submission_store.list() if self.ctx.submission_store else [])
+        if self.ctx.telemetry_store is not None:          # solo POV only; lights the panel toggle
+            control = self.ctx.telemetry_store.replay
+            with control._lock if control else nullcontext():
+                base["telemetry"] = {"visible": self.ctx.telemetry_store.visible(),
+                                     "car": self.ctx.telemetry_store.car()}  # panel status strip (#713)
+                if self.ctx.telemetry_store.replay is not None:
+                    base["telemetry"]["replay"] = self.ctx.telemetry_store.replay.status()
+                base["telemetry"]["replay_marker"] = self.ctx.telemetry_store._replay_marker
+                if self.ctx.telemetry_store.recorder is not None:
+                    base["telemetry"]["record"] = self.ctx.telemetry_store.recorder.status()
+                if self.ctx.telemetry_store.has_tracks():
+                    base["telemetry"]["track"] = self.ctx.telemetry_store.track()
+                packets = self.ctx.telemetry_store.packet_stats()
+                if packets is not None:
+                    base["telemetry"]["packets"] = packets
+                forward = getattr(self.ctx.telemetry_store, "forward", None)
+                if forward:
+                    base["telemetry"]["forward"] = forward.stats()
+        if self.ctx.track_pick is not None:
+            base["track_pick"] = self.ctx.track_pick.status()
+        return base
+    def _console_status_payload(self, roles):
+        """Status for the Funnel-exposed /console mount. Feed stream URLs are
+            director/producer-only over the Funnel. The same boundary as
+            /schedule/data, which already exposes per-stint URLs to directors (the
+            panel's Preview button + POV editor consume them over Funnel). So
+            feeds[*].channel, the POV stream URL, and the Sheet id are KEPT for
+            director/producer and stripped for every other role. The plain tailnet
+            /status is unaffected."""
+        return redact_console_status(self._status_payload(), roles)
+    def _browser_request_allowed(self, method):
+        """Check browser provenance before Console routing or any side effect.
+
+            Native Companion/CLI requests have no browser headers. Only exact
+            landing pages and OAuth's nonce-checked entry/callback permit foreign
+            navigation; no API or proxied Companion path inherits that exception.
+            """
+        p = tuple(x for x in urlparse(self.path).path.split("/") if x)
+        if method == "GET":
+            if p[:1] == ("console",):
+                if p[1:] in _CONSOLE_PAGE_GETS or p[1:] in (("login",), ("oauth", "callback"), ("timing",),
+                                                            ("drive",)):
+                    return True
+            elif p and (p in _CONSOLE_PAGE_GETS or p in (("hud",), ("hud", "preview"),
+                                                 ("splitscreen",), ("splitscreen", "hud"), ("intermission",),
+                                                 ("drivers",))):
+                return True
+        # Senders authenticate by a custom header a cross-site page cannot set.
+        if method == "POST" and p in (("console", "drive", "ingest"), ("console", "probe", "ingest")):
+            return True
+        # Opened by hand, or read by a no-referrer page under the link that authorizes it.
+        readable = method == "GET" and (p in (("status",), ("live-timing",))
+                                        or p[:2] in (("console", "timing"), ("console", "drive")))
+        if not intermission_live.allow_control_origin(self.headers, address_bar=readable):
+            return False
+        if not self.headers.get("Host"):
+            return True  # Without a Host there is no name a rebinding page could own.
+        try:
+            host = urlparse("http://" + self.headers.get("Host", ""))
+            name = (host.hostname or "").lower().rstrip(".")
+            if not name or host.username is not None or host.password is not None or host.path or host.query or host.fragment:
+                return False
+            if name in self.ctx.browser_names:
+                return True
+            late = self.ctx._late_magicdns() if self.ctx._late_magicdns else None
+            if late and name in (late.lower().rstrip("."), late.split(".", 1)[0].lower()):
+                return True
+            ipaddress.ip_address(name)
+            return True  # Literal addresses cannot be redirected by DNS rebinding.
+        except ValueError:
+            return False
+
+    def _refuse_browser_request(self):
+        p = tuple(x for x in urlparse(self.path).path.split("/") if x)
+        if p[:1] == ("console",):
+            p = p[1:]
+        if p[:1] == ("driver-radio",):
+            return self._radio_error("foreign_origin", "Radio access requires the current server origin", 403)
+        return self._send({"ok": False, "error": "Cross-origin relay request refused."}, 403)
+
+    def do_GET(self):
+        self._race_who = None    # set by _console_gate for one /console request
+        # These loopback-only endpoints already enforce stricter provenance
+        # checks and expose provider-specific error/protocol envelopes.
+        if urlparse(self.path).path in ("/audience/admin/youtube", "/audience/admin/twitch"):
+            return self._audience_admin(provider=urlparse(self.path).path.rsplit("/", 1)[1])
+        if not self._browser_request_allowed("GET"):
+            return self._refuse_browser_request()
+        if urlparse(self.path).path == '/driver-radio/admin/coach':
+            return self._coach('GET', admin=True)
+        if urlparse(self.path).path in ("/driver-desk.js", "/console/driver-desk.js") \
+                and self.ctx.driver_desk_path:
+            # Public static code shared by both desks (#1114); its data routes stay gated.
+            return self._send_file(self.ctx.driver_desk_path, "application/javascript; charset=utf-8")
+        if urlparse(self.path).path in ("/track-map.js", "/console/track-map.js"):
+            # Public static code of the overlay and both desks; the line route stays gated.
+            return self._send_file(self.ctx.track_map_script, "application/javascript; charset=utf-8")
+        if urlparse(self.path).path == "/console/telemetry-widgets.js":
+            # Public static code of the HUD, the Engineer desk and the sender dashboard.
+            return self._send_file(self.ctx.telemetry_widgets_script, "application/javascript; charset=utf-8")
+        if urlparse(self.path).path in ("/driver-radio-ui.js", "/console/driver-radio-ui.js"):
+            # Public static code only; every data/control route remains authenticated.
+            return self._send_file(os.path.join(self.ctx.radio_page_dir, "driver-radio.js"), "application/javascript; charset=utf-8")
+        if urlparse(self.path).path in ("/driver-radio/admin", "/driver-radio/admin/native"):
+            return self._radio("native" if self.path.split('?')[0].endswith('/native') else "admin", "GET", admin=True)
+        p = [x for x in urlparse(self.path).path.split("/") if x]
+        try:
+            if p and p[0] == "console":
+                p = self._console_gate(p, "GET")
+                if p is None:
+                    return None     # gate already sent its response (401/403/404)
+            handled = self._get_core(p)
+            if handled is not UNHANDLED:
+                return handled
+            handled = self._get_overlays(p)
+            if handled is not UNHANDLED:
+                return handled
+            handled = self._get_telemetry(p)
+            if handled is not UNHANDLED:
+                return handled
+            handled = self._get_timer_setup(p)
+            if handled is not UNHANDLED:
+                return handled
+            handled = self._get_obs(p)
+            if handled is not UNHANDLED:
+                return handled
+            handled = self._get_crew(p)
+            if handled is not UNHANDLED:
+                return handled
+            handled = self._get_cockpit(p)
+            if handled is not UNHANDLED:
+                return handled
+            handled = self._get_event(p)
+            if handled is not UNHANDLED:
+                return handled
+            handled = self._get_drivers(p)
+            if handled is not UNHANDLED:
+                return handled
+            handled = self._get_broadcast(p)
+            if handled is not UNHANDLED:
+                return handled
+            handled = self._get_feeds(p)
+            if handled is not UNHANDLED:
+                return handled
+            return self._send({"error":"unknown","path":self.path}, 404)
+        except ConnectionError:
+            return None              # client hung up mid-response, benign (issue #25)
+        except Exception as e:
+            try:
+                return self._send({"error": str(e)}, 500)
+            except ConnectionError:
+                return None          # client also gone before the error could be sent
+
+    def _get_core(self, p):
+        """Status, health monitor, takeover status and the panel page. UNHANDLED when no route matches."""
+        if not p or p == ["status"]:
+            return self._send(self._status_payload())
+        if p == ["health-monitor"]:
+            if not self.ctx.health_monitor_page_path:
+                return self._send({"error": "page not found"}, 404)
+            return self._send_page(self.ctx.health_monitor_page_path, "")
+        if p == ["health-monitor", "data"]:
+            return self._send(self._health_monitor_payload())
+        if len(p) == 3 and p[:2] == ["health-monitor", "assets"]:
+            resolved = resolve_uplot_asset(self.ctx.uplot_dir, p[2])
+            if resolved is None:
+                return self._send({"error": "not found"}, 404)
+            full, ctype = resolved
+            # Header value comes from the UPLOT_CTYPES_OUT constant, never
+            # from the request-derived tuple (defense vs. header injection)
+            # Mirrors _send_asset / _send_font.
+            ctype = UPLOT_CTYPES_OUT.get(ctype)
+            if not ctype:
+                return self._send({"error": "not found"}, 404)
+            try:
+                with open(full, "rb") as fh:
+                    data = fh.read()
+            except OSError:
+                return self._send({"error": "not found"}, 404)
+            self.send_response(200)
+            self.send_header("Content-Type", ctype + "; charset=utf-8")
+            self.send_header("Content-Length", str(len(data)))
+            self.send_header("Cache-Control", "max-age=86400")
+            self.end_headers(); self.wfile.write(data)
+            return None
+        if p == ["health", "raw"]:
+            return self._send_text(self._health_raw_payload())
+        if p == ["takeover", "status"]:
+            # Funnel-exposed (producer + step-up via _console_gate). Redacted:
+            # ONLY the fields a takeover needs. NEVER the feeds/pov stream URLs
+            # that the tailnet /status carries (this leaves the tailnet).
+            full = self.ctx.relay.status()
+            return self._send({
+                "live": full.get("live"),
+                "league": full.get("league"),
+                "mode": full.get("mode"),
+                "producer": full.get("producer"),   # #317; name A for the takeover
+                "event_title": self.ctx.event_store.get() if self.ctx.event_store else "",
+                "timer": self.ctx.timer_store.summary() if self.ctx.timer_store else None,
+                "driver_telemetry": full.get("driver_telemetry"),
+            })
+        if p == ["panel"]:
+            if not self.ctx.panel_path: return self._send({"error":"panel disabled"}, 404)
+            return self._send_page(self.ctx.panel_path, "")
+        return UNHANDLED
+
+    def _get_overlays(self, p):
+        """The overlay pages, their data and their override CSS. UNHANDLED when no route matches."""
+        if p == ["audience", "data"]:
+            return self._send(self.ctx.audience_runtime.data())
+        if p == ["audience.js"]:
+            return self._send_file(self.ctx.audience_script, "application/javascript; charset=utf-8")
+        if p == ["league-widgets", "data"]:
+            return self._send(self.ctx.league_live.data() if self.ctx.league_live else {"ok": True, "widgets": []},
+                              no_store=True)
+        if p == ["league-widgets.js"]:
+            return self._send_file(self.ctx.league_widgets_script, "application/javascript; charset=utf-8")
+        if p == ["overlay-fit.js"]:
+            return self._send_file(self.ctx.fit_script, "application/javascript; charset=utf-8")
+        if p == ["telemetry-widgets.js"]:
+            return self._send_file(self.ctx.telemetry_widgets_script, "application/javascript; charset=utf-8")
+        if p == ["hud"]:
+            if not (self.ctx.hud_source and self.ctx.hud_path):
+                return self._send({"error": "hud disabled"}, 404)
+            return self._send_audience_page(self.ctx.hud_path, "hud")
+        if p == ["hud", "data"]:
+            if not self.ctx.hud_source:
+                return self._send({"error": "hud disabled"}, 404)
+            data = self.ctx.hud_source.data()           # already a shallow copy
+            # A feed signal hold shows the Sheet's notice in the race-control slot,
+            # relay-side: a Sheet push takes 10-20 s and fails on event nights.
+            notice = getattr(self.ctx.relay, "signal_hold_notice", None)
+            data = apply_signal_hold_notice(data, notice(self.ctx.hud_source) if notice else None)
+            data["povActive"] = self.ctx.relay.pov_active()
+            data["povName"] = self.ctx.relay.pov_name()
+            # Race vs qualifying, so a profile's overlay CSS can gate on
+            # body[data-mode] (#555). Relay state, like povActive, and
+            # deliberately not part of HudSource.
+            data["mode"] = self.ctx.relay.mode
+            data.update(radio_hud_lines(self.ctx.radio_service))
+            return self._send(data)
+        if p == ["hud", "preview"]:
+            if not self.ctx.preview_path:
+                return self._send({"error": "preview disabled"}, 404)
+            return self._send_file(self.ctx.preview_path, "text/html; charset=utf-8")
+        if p == ["hud", "preview", "bg"]:
+            hit = resolve_preview_bg(self.ctx.overlay_dir, self.ctx.assets_dir)
+            if not hit:
+                return self._send({"error": "no preview backdrop"}, 404)
+            return self._send_file(hit[0], ASSET_CTYPES[hit[1]])
+        if p == ["hud", "preview", "frame"]:
+            hit = resolve_preview_frame(self.ctx.graphics_dir)
+            if not hit:
+                return self._send({"error": "no overlay frame"}, 404)
+            return self._send_file(hit[0], ASSET_CTYPES[hit[1]])
+        if len(p) == 4 and p[:2] == ["hud", "assets"]:
+            return self._send_asset(self.ctx.assets_dir, p[2], p[3])
+        if p == ["hud", "override.css"]:
+            return self._send_css(read_overlay_css(self.ctx.overlay_dir, "hud"))
+        if p == ["hud", "logo"]:
+            # League logo for the HUD overlay slot (#league-logo). Loopback only:
+            # OBS reads it on 127.0.0.1; served from the active profile's LOGO
+            # (logo_path). 404 when unset/non-image so the slot self-hides.
+            path = servable_logo_path(self.ctx.logo_path)
+            if not path:
+                return self._send({"error": "no logo"}, 404)
+            ext = os.path.splitext(path)[1].lower()
+            return self._send_file(path, _LOGO_CTYPES.get(ext, "image/png"))
+        if p == ["preview", "program"]:
+            if _obs_ws is None:
+                return self._send({"error": "obs unavailable"}, 503)
+            data, note = _program_shot_cache.fetch(
+                lambda: self.ctx.relay._obs.get_program_screenshot(width=640))
+            if data is None:
+                return self._send({"error": "preview unavailable",
+                                   "note": note}, 503)
+            return self._send_jpeg(data)
+        if p == ["preview", "program-audio"]:
+            if self.ctx.program_audio_service is None:
+                return self._send({"error": "program audio disabled"}, 404)
+            # ?probe=1 -> availability only (front-end self-hide). Must NOT
+            # acquire() -> never spins up the encoder / touches the listener count.
+            if _program_audio_is_probe(self.path):
+                if not getattr(self.ctx.relay, "fanout", False):
+                    return self._send({"error": "program audio unavailable"}, 404)
+                return self._send({"available": True})
+            ring = self.ctx.program_audio_service.acquire()
+            if ring is None:               # fan-out off -> no in-process feed bytes
+                return self._send({"error": "program audio unavailable"}, 404)
+            try:
+                return self._stream_ring(ring, PROGRAM_AUDIO_CONTENT_TYPE,
+                                         self.ctx.program_audio_service)
+            finally:
+                self.ctx.program_audio_service.release()
+        if len(p) == 3 and p[:2] == ["preview", "feed"]:
+            target = p[2].upper()
+            if target not in PREVIEW_FEEDS:
+                return self._send({"error": "unknown feed", "feed": p[2]}, 404)
+            if self.ctx.preview_manager is None:
+                return self._send({"error": "preview disabled"}, 404)
+            data, note = self.ctx.preview_manager.still(target)
+            if data is None:
+                return self._send({"error": "preview unavailable",
+                                   "note": note}, 503)
+            return self._send_jpeg(data)
+        if len(p) == 3 and p[:2] == ["preview", "source"]:
+            name = (solo_preview_source(p[2], solo_template(os.environ))
+                    if self.ctx.relay.solo else None)
+            if name is None:
+                return self._send({"error": "unknown source", "source": p[2]}, 404)
+            if _obs_ws is None:
+                return self._send({"error": "obs unavailable"}, 503)
+            cache = _source_shot_caches.setdefault(p[2], ProgramShotCache())
+            data, note = cache.fetch(
+                lambda: self.ctx.relay._obs.get_source_screenshot(name, width=320))
+            if data is None:
+                return self._send({"error": "preview unavailable",
+                                   "note": note}, 503)
+            return self._send_jpeg(data)
+        if p == ["preview", "levels"]:
+            if self.ctx.preview_manager is None:
+                return self._send({"error": "preview disabled"}, 404)
+            return self._send(self.ctx.preview_manager.levels())
+        if p == ["splitscreen", "hud"]:
+            if not self.ctx.hud_path:
+                return self._send({"error": "hud disabled"}, 404)
+            try:
+                with open(self.ctx.hud_path, encoding="utf-8") as fh:
+                    page = audience_widgets.live_html(split_layout.hud_html(fh.read()), self.ctx.overlay_dir, "splitscreen")
+                    return self._send_html(league_widgets.live_html(page, self.ctx.overlay_dir, "splitscreen"))
+            except OSError:
+                return self._send({"error": "hud page unavailable"}, 404)
+        if p == ["splitscreen", "hud", "override.css"]:
+            saved = self.ctx.overlay_dir and os.path.isfile(os.path.join(self.ctx.overlay_dir, "layout-splitscreen.json"))
+            return self._send_css(read_overlay_css(self.ctx.overlay_dir, "splitscreen" if saved else "hud"))
+        if p == ["splitscreen"]:
+            if not self.ctx.splitscreen_path:
+                return self._send({"error": "splitscreen page not found"}, 404)
+            return self._send_file(self.ctx.splitscreen_path, "text/html; charset=utf-8")
+        if p == ["splitscreen", "data"]:
+            return self._send(self.ctx.relay.splitscreen_state())
+        if p == ["splitscreen", "override.css"]:
+            return self._send_css(read_overlay_css(self.ctx.overlay_dir, "splitscreen"))
+        if p == ["intermission"]:
+            if not self.ctx.intermission_path:
+                return self._send({"error": "intermission page not found"}, 404)
+            return self._send_audience_page(self.ctx.intermission_path, "intermission")
+        if p == ["drivers"]:
+            if not self.ctx.drivers_path:
+                return self._send({"error": "driver dashboard page not found"}, 404)
+            return self._send_audience_page(self.ctx.drivers_path, "drivers")
+        if p == ["drivers", "override.css"]:
+            return self._send_css(read_overlay_css(self.ctx.overlay_dir, "drivers"))
+        if p == ["live-timing"]:
+            if not self.ctx.live_timing_path:
+                return self._send({"error": "live timing page not found"}, 404)
+            return self._send_file(self.ctx.live_timing_path, "text/html; charset=utf-8")
+        if p == ["live-timing", "data"]:
+            return self._send(live_timing.view(
+                self.ctx.driver_race_svc.dashboard() if self.ctx.driver_race_svc is not None else None,
+                result=self.ctx.driver_race_svc is not None and self.ctx.driver_race_svc.quali_result_shown()), no_store=True)
+        if p == ["intermission", "override.css"]:
+            return self._send_css(read_overlay_css(self.ctx.overlay_dir, "intermission"))
+        if p == ["intermission", "data"]:
+            return self._send(self.ctx._intermission.overlay_state())
+        return UNHANDLED
+
+    def _get_telemetry(self, p):
+        """Telemetry data, traces, replays and recordings, and the overlay fonts. UNHANDLED when no route matches."""
+        if p == ["telemetry", "data"]:
+            if self.ctx.telemetry_store is None:
+                return self._send({"error": "telemetry disabled"}, 404)
+            return self._send(self.ctx.telemetry_store.data())
+        if p == ["telemetry", "trace"]:
+            if self.ctx.telemetry_store is None:
+                return self._send({"error": "telemetry disabled"}, 404)
+            return self._send({"samples": self.ctx.telemetry_store.trace()})
+        if len(p) == 3 and p[:2] == ["telemetry", "replay"]:
+            control = self.ctx.telemetry_store.replay if self.ctx.telemetry_store is not None else None
+            if control is None:
+                return self._send({"error": "telemetry replay disabled"}, 404)
+            if p[2] == "status":
+                return self._send(dict(control.status(), on_air=telemetry_replay.needs_on_air_confirmation(self.ctx.relay)))
+            if p[2] == "stop":
+                return self._send(control.stop())
+            if p[2] != "start":
+                return self._send({"error": "unknown replay action"}, 404)
+            qs = parse_qs(urlparse(self.path).query)
+            try:
+                streaming = telemetry_replay.needs_on_air_confirmation(self.ctx.relay)
+                if streaming and qs.get("on-air", [""])[0] != "1":
+                    return self._send({"error": "OBS is streaming or its streaming state is unknown; confirm with --on-air",
+                                       "code": "on_air_confirmation"}, 409)
+                return self._send(control.start(qs.get("name", [""])[0],
+                                               qs.get("speed", ["1"])[0],
+                                               qs.get("from", ["0"])[0]))
+            except telemetry_replay.ReplayError as exc:
+                return self._send({"error": str(exc), "code": exc.code},
+                                  503 if exc.code == "analysis_unavailable" else 409 if exc.code == "replay_active" else 400)
+        if len(p) == 3 and p[:2] == ["telemetry", "replay-marker"]:
+            if self.ctx.telemetry_store is None:
+                return self._send({"error": "telemetry disabled"}, 404)
+            if p[2] not in ("show", "hide", "toggle"):
+                return self._send({"error": "unknown marker action"}, 404)
+            return self._send(self.ctx.telemetry_store.set_replay_marker(
+                None if p[2] == "toggle" else p[2] == "show"))
+        if len(p) == 3 and p[:2] == ["telemetry", "record"]:
+            rec = self.ctx.telemetry_store.recorder if self.ctx.telemetry_store is not None else None
+            if rec is None:
+                return self._send({"error": "telemetry recording disabled"}, 404)
+            if p[2] == "start":
+                return self._send(rec.set_active(True))
+            if p[2] == "stop":
+                return self._send(rec.set_active(False))
+            if p[2] == "toggle":
+                return self._send(rec.toggle())
+            return self._send({"error": "unknown record action"}, 404)
+        # Show/hide the HUD telemetry block (lobby, replay); persisted, so it
+        # survives a relay restart. Director Panel + Companion.
+        if len(p) == 2 and p[0] == "telemetry" and p[1] in ("show", "hide", "toggle"):
+            if self.ctx.telemetry_store is None:
+                return self._send({"error": "telemetry disabled"}, 404)
+            if p[1] == "toggle":
+                return self._send(self.ctx.telemetry_store.toggle())
+            return self._send(self.ctx.telemetry_store.set_visible(p[1] == "show"))
+        if len(p) == 3 and p[:2] == ["overlay", "fonts"]:
+            return self._send_font(self.ctx.overlay_dir, p[2])
+        return UNHANDLED
+
+    def _get_timer_setup(self, p):
+        """The race timer and the Setup tab. UNHANDLED when no route matches."""
+        if p[:1] == ["timer"]:
+            if not self.ctx.timer_store:
+                return self._send({"error": "timer disabled"}, 404)
+            if p == ["timer", "data"]:   return self._send(self.ctx.timer_store.data())
+            if p == ["timer", "start"]:  return self._send(self.ctx.timer_store.start())
+            if p == ["timer", "stop"]:   return self._send(self.ctx.timer_store.stop())
+            if p == ["timer", "reset"]:  return self._send(self.ctx.timer_store.reset())
+            if p == ["timer", "show"]:   return self._send(self.ctx.timer_store.show())
+            if p == ["timer", "hide"]:   return self._send(self.ctx.timer_store.hide())
+            if len(p) == 3 and p[1] == "set":
+                dur = parse_duration(p[2])
+                if dur is None:
+                    return self._send({"error": "duration must be H:MM:SS"}, 400)
+                return self._send(self.ctx.timer_store.set_duration(dur))
+            if len(p) == 3 and p[1] == "adjust":
+                try: delta = int(p[2])
+                except ValueError:
+                    return self._send({"error": "adjust takes +/- seconds"}, 400)
+                return self._send(self.ctx.timer_store.adjust(delta))
+            return self._send({"error": "unknown", "path": self.path}, 404)
+        if p[:1] == ["setup"]:
+            if not self.ctx.setup_ctl:
+                return self._send({"error": "setup control disabled"}, 404)
+            if p == ["setup", "data"]:
+                return self._send(self.ctx.setup_ctl.data())
+            if (len(p) == 4 and p[1] == "set") or (len(p) == 3 and p[1] == "clear"):
+                key = p[2].lower()
+                res = self.ctx.setup_ctl.set_field(key, unquote(p[3]) if p[1] == "set" else "")
+                if key == "racecontrol" and not res.get("error"):
+                    self.ctx.relay.rc_red_flag_banner = False    # the director's banner now
+                return self._send(res)
+            if len(p) == 4 and p[1] == "team":
+                return self._send(self.ctx.setup_ctl.set_team(p[2].lower(),
+                                                     unquote(p[3])))
+            return self._send({"error": "unknown", "path": self.path}, 404)
+        return UNHANDLED
+
+    def _get_obs(self, p):
+        """OBS reads and the GET controls of graphics, flags and scenes. UNHANDLED when no route matches."""
+        if p == ["obs", "asset-labels"]:
+            return self._send(asset_labels(self.ctx.graphics_dir, director=True))
+        if p == ["obs", "graphics"]:
+            # The panel's graphic list; director-gated under /console.
+            return self._send(graphic_takes_view(
+                self.ctx.relay, self.ctx.relay._obs if _obs_ws is not None else None,
+                self.ctx._take_modes.snapshot(), None, self.ctx._crew_takes, self.ctx.flag_graphic_store,
+                self.ctx._takes_read_state, labels=asset_labels(self.ctx.graphics_dir, director=True)))
+        if p == ["obs", "graphics", "requests"]:
+            # The panel's request queue and modes, without an OBS read.
+            now = time.time()
+            return self._send({
+                "modes": self.ctx._take_modes.snapshot(), "league_mode": self.ctx._take_modes.league,
+                "requests": [{"id": r["id"], "source": r["source"], "displayName": r["displayName"], "by": r["by"],
+                              "left_s": max(0, round(graphic_takes.REQUEST_TTL_S
+                                                     - (now - r["at"])))}
+                             for r in self.ctx._graphic_requests.pending(now)]})
+        if p[:2] == ["obs", "flag"]:
+            # Flag-status GRAPHIC toggle (parallel to the flag-text chip).
+            # GET so Companion's Generic-HTTP module hits it directly; the
+            # tailnet is the trust boundary. Funnel reaches it via the
+            # /console mount, director-gated by console_policy ('obs').
+            if not self.ctx.flag_graphic_store:
+                return self._send({"error": "flag graphic disabled"}, 404)
+            if p == ["obs", "flag", "data"]:
+                return self._send(self.ctx.flag_graphic_store.data())
+            if len(p) == 4 and p[2] == "set":
+                return self._send(self.ctx.flag_graphic_store.set(unquote(p[3])))
+            if p == ["obs", "flag", "clear"]:
+                return self._send(self.ctx.flag_graphic_store.clear())
+            return self._send({"error": "unknown", "path": self.path}, 404)
+        if p == ["obs", "split-audio"]:
+            payload, status = apply_split_audio(self.ctx.relay, self.ctx.relay._obs)
+            return self._send(payload, status)
+        if p[:2] == ["obs", "intermission"]:
+            if p == ["obs", "intermission", "data"]:
+                payload, status = self.ctx._intermission.state()
+            else:
+                if not intermission_live.allow_control_origin(self.headers):
+                    return self._send({"ok": False, "error": "Cross-origin Intermission control refused."}, 403)
+                if p == ["obs", "intermission", "restore"]:
+                    payload, status = self.ctx._intermission.apply("restore")
+                elif len(p) == 4:
+                    payload, status = self.ctx._intermission.apply(p[2], p[3])
+                else:
+                    payload, status = {"ok": False, "error": "Invalid Intermission action."}, 400
+            return self._send(payload, status)
+        if p == ["obs", "split"]:
+            payload, status = apply_split_state(self.ctx.relay, self.ctx.relay._obs)
+            return self._send(payload, status)
+        if len(p) == 3 and p[:2] == ["obs", "stint"]:
+            payload, status = apply_stint_state(self.ctx.relay, self.ctx.relay._obs, p[2])
+            return self._send(payload, status)
+        if len(p) == 3 and p[:2] == ["obs", "live-timing"]:
+            on = {"on": True, "off": False, "toggle": None}.get(p[2], "bad")
+            if on == "bad":
+                return self._send({"ok": False, "error": "verb must be on, off or toggle"}, 400)
+            if not self.ctx.relay.driver_telemetry():   # without driver data a button only takes the table off
+                if on is True:
+                    return self._send({"ok": False, "error": DRIVER_TELEMETRY_OFF}, 409)
+                on = False
+            payload, status = set_live_timing(
+                self.ctx.relay, self.ctx.relay._obs if _obs_ws is not None else None, on,
+                who=getattr(self, "_race_who", None) or "companion",
+                race_svc=self.ctx.driver_race_svc)
+            return self._send(payload, status)
+        if len(p) == 4 and p[:2] == ["obs", "graphic"]:
+            self.ctx._crew_takes.forget(unquote(p[3]))
+            payload, status = apply_graphic(self.ctx.relay, self.ctx.relay._obs, p[2], unquote(p[3]))
+            return self._send(payload, status)
+        return UNHANDLED
+
+    def _get_crew(self, p):
+        """Crew chat, Parts, broadcast chat and cues. UNHANDLED when no route matches."""
+        if p[:1] == ["chat"]:
+            if not self.ctx.chat_store:
+                return self._send({"error": "chat disabled"}, 404)
+            if p == ["chat", "data"]:
+                return self._send(self.ctx.chat_store.data())
+            if p == ["chat", "reload"]:
+                return self._send(self.ctx.chat_store.reload())
+            return self._send({"error": "unknown", "path": self.path}, 404)
+        if p[:1] == ["parts"]:
+            if self.ctx.part_store is None or self.ctx.producer_source is None:
+                return self._send({"enabled": False})   # feature off -> panel fallback
+            if p == ["parts", "data"]:
+                rows = producer_mod.active_producer_rows(
+                    self.ctx.producer_source.get(), self.ctx.relay.mode)
+                # The panel forwards the OBS stream state it already polls
+                # (via /obs/state) so we skip a redundant obs-websocket read;
+                # a bare call (no param) still self-reconciles against OBS.
+                qs = parse_qs(urlparse(self.path).query)
+                active = parts_mod.stream_active_param(
+                    qs.get("stream_active", [None])[0])
+                if active is None and _obs_ws is not None:
+                    st, _n = self.ctx.relay._obs.read_obs_state([], [])
+                    if isinstance(st, dict) and isinstance(st.get("stream"), dict):
+                        active = bool(st["stream"].get("active"))
+                vm = parts_mod.parts_view_model(rows, self.ctx.part_store.get(), active)
+                if self.ctx.channel_source is not None:
+                    vm["platform"] = stream_target.event_platform(
+                        self.ctx.channel_source.get()) or None
+                return self._send(vm)
+            return self._send({"error": "unknown", "path": self.path}, 404)
+        if p[:1] == ["broadcast-chat"]:
+            # Read-only mirror of the public YouTube broadcast chat (#294).
+            # Tailnet/loopback read; the Funnel read is the ANY-auth
+            # /console/broadcast-chat/data branch in _console_gate.
+            if not self.ctx.broadcast_chat_store:
+                return self._send({"error": "broadcast chat disabled"}, 404)
+            if p == ["broadcast-chat", "data"]:
+                return self._send(self.ctx.broadcast_chat_store.data())
+            if p == ["broadcast-chat", "reload"]:
+                # Manual recovery (#294): re-arm any frozen YouTube reader,
+                # then echo the current mirror so the card re-renders now.
+                if self.ctx.broadcast_chat_supervisor is not None:
+                    self.ctx.broadcast_chat_supervisor.rearm()
+                return self._send(self.ctx.broadcast_chat_store.data())
+            return self._send({"error": "unknown", "path": self.path}, 404)
+        if p[:1] == ["cues"]:
+            if not self.ctx.cue_store:
+                return self._send({"error": "cues disabled"}, 404)
+            if p == ["cues", "data"]:
+                return self._send(self.ctx.cue_store.data())
+            if p == ["cues", "presets"]:
+                return self._send({"presets": self.ctx.hud_source.cue_presets()
+                                   if self.ctx.hud_source else []})
+            if p == ["cues", "reload"]:
+                return self._send(self.ctx.cue_store.reload())
+            if p == ["cues", "back"]:
+                # Commentator -> director cue-backs (#377), director-gated
+                # like the rest of /cues; shown on the Director Panel.
+                return self._send({"cueBacks": cue_admin.cue_backs(self.ctx.cue_store.list())})
+            return self._send({"error": "unknown", "path": self.path}, 404)
+        return UNHANDLED
+
+    def _get_cockpit(self, p):
+        """The Commentator Cockpit's reads. UNHANDLED when no route matches."""
+        if p[:1] == ["cockpit"]:
+            if not self._cockpit_active():
+                return self._send({"error": "cockpit not configured"}, 404)
+            if p == ["cockpit"]:
+                me = self._console_auth()
+                if me is None:
+                    return None
+                if not self.ctx.cockpit_page_path:
+                    return self._send({"error": "cockpit page not found"}, 404)
+                return self._send_html_with_cookie(self.ctx.cockpit_page_path,
+                                                   self._cockpit_token())
+            if p == ["cockpit", "data"]:
+                me = self._console_auth()
+                if me is None:
+                    return None
+                rows = schedule_rows(self.ctx.relay)
+                live_idx = self.ctx.relay.on_air_row_idx()
+                tally = cockpit_tally(rows, live_idx, me)
+                # The commentator's OWN pending submissions (stint + id
+                # only, never a URL) so the cockpit shows live status that
+                # clears once the director approves/rejects (#193).
+                my_pending = ([{"id": e["id"], "stint": e["target_stint"]}
+                               for e in self.ctx.submission_store.list()
+                               if e["streamer_key"] == me]
+                              if self.ctx.submission_store else [])
+                tally.update({"me": me, "mode": self.ctx.relay.mode,
+                              "program_available": _obs_ws is not None,
+                              # read-only event title for the commentator header (#207)
+                              "event_title": self.ctx.event_store.get() if self.ctx.event_store else "",
+                              # own stints for the link-submission picker
+                              # (#193); empty -> the cockpit hides the form.
+                              "submit_enabled": self.ctx.submission_store is not None,
+                              "my_stints": cockpit_own_stints(rows, me),
+                              "race_stints": cockpit_race_stints(
+                                  self.ctx.relay.mode, self.ctx.relay.race_source.get_rows()
+                                  if getattr(self.ctx.relay, "race_source", None) else [], me),
+                              # read-only redacted stint plan for the
+                              # My stint area (no stream URLs).
+                              "schedule": cockpit_schedule(rows, live_idx, me),
+                              "syncing": cockpit_syncing(self.ctx.relay._desync),
+                              "program_behind_s": cockpit_program_behind(
+                                  getattr(self.ctx.relay, "_backlogged_feeds", None)),
+                              "my_pending": my_pending})
+                return self._send(tally)
+            if p == ["cockpit", "program"]:
+                if self._console_auth() is None:
+                    return None
+                if _obs_ws is None:
+                    return self._send({"error": "obs unavailable"}, 503)
+                data, note = _program_shot_cache.fetch(
+                    lambda: self.ctx.relay._obs.get_program_screenshot(width=640))
+                if data is None:
+                    return self._send({"error": "preview unavailable",
+                                       "note": note}, 503)
+                return self._send_jpeg(data)
+            if p == ["cockpit", "program-audio"]:
+                if self._console_auth() is None:
+                    return None
+                if self.ctx.program_audio_service is None:
+                    return self._send({"error": "program audio disabled"}, 404)
+                # ?probe=1 -> availability only (still auth-gated above). Must NOT
+                # acquire() -> never spins up the encoder / touches the listener count.
+                if _program_audio_is_probe(self.path):
+                    if not getattr(self.ctx.relay, "fanout", False):
+                        return self._send({"error": "program audio unavailable"}, 404)
+                    return self._send({"available": True})
+                ring = self.ctx.program_audio_service.acquire()
+                if ring is None:
+                    return self._send({"error": "program audio unavailable"}, 404)
+                try:
+                    return self._stream_ring(ring, PROGRAM_AUDIO_CONTENT_TYPE,
+                                             self.ctx.program_audio_service)
+                finally:
+                    self.ctx.program_audio_service.release()
+            if p == ["cockpit", "timer"]:
+                if self._console_auth() is None:
+                    return None
+                if not self.ctx.timer_store:
+                    return self._send({"error": "timer disabled"}, 404)
+                return self._send(self.ctx.timer_store.data())
+            if p == ["cockpit", "chat", "data"]:
+                if self._console_auth() is None:
+                    return None
+                if not self.ctx.chat_store:
+                    return self._send({"error": "chat disabled"}, 404)
+                return self._send(self.ctx.chat_store.data())
+            if p == ["cockpit", "cues"]:
+                me = self._console_auth()
+                if me is None:
+                    return None
+                if not self.ctx.cue_store:
+                    return self._send({"error": "cues disabled"}, 404)
+                return self._send({"cues": cue_admin.active_cues_for(
+                    self.ctx.cue_store.list(), me, time.time())})
+            if p == ["cockpit", "graphic-takes"]:
+                me = self._console_auth()
+                if me is None:
+                    return None
+                return self._send(graphic_takes_view(
+                    self.ctx.relay, self.ctx.relay._obs if _obs_ws is not None else None,
+                    self.ctx._take_modes.snapshot(), self._console_roles(me), self.ctx._crew_takes,
+                    self.ctx.flag_graphic_store, self.ctx._takes_read_state,
+                    self.ctx._graphic_requests.states_for(me, time.time()), labels=asset_labels(self.ctx.graphics_dir),
+                    own_request_labels=self.ctx._graphic_requests.labels_for(me, time.time())))
+            if p == ["cockpit", "rc-notes"]:
+                # RC -> commentator notes (#376): identity-scoped rolling
+                # window for the cockpit's "Race Control" card.
+                me = self._console_auth()
+                if me is None:
+                    return None
+                if not self.ctx.cue_store:
+                    return self._send({"error": "cues disabled"}, 404)
+                return self._send({"notes": cue_admin.race_control_notes_for(
+                    self.ctx.cue_store.list(), me)})
+            if p == ["cockpit", "versions"]:
+                # Producer-to-producer takeover pull. This path SITS UNDER
+                # /cockpit, so it IS reachable via Funnel; it must therefore
+                # authenticate, not rely on obscurity. Commentator tokens are
+                # per-commentator; this is gated on the shared league secret
+                # (every producer of the league holds it), constant-time.
+                presented = self.headers.get("X-Console-Secret")
+                if not console_auth.secret_matches(presented, self.ctx.console_secret):
+                    return self._send({"error": "unauthorized"}, 401)
+                if not self.ctx.console_versions_path:
+                    return self._send({"versions": {}})
+                return self._send({"versions":
+                    console_admin.load_versions(self.ctx.console_versions_path)})
+            if p == ["cockpit", "graphics"]:
+                if self._console_auth() is None:
+                    return None
+                return self._send({"graphics": list_graphics(self.ctx.graphics_dir)})
+            if len(p) == 3 and p[:2] == ["cockpit", "graphics"]:
+                if self._console_auth() is None:
+                    return None
+                hit = resolve_graphic(self.ctx.graphics_dir, unquote(p[2]))
+                if not hit:
+                    return self._send({"error": "graphic not found"}, 404)
+                return self._send_file(hit[0], "image/png")
+            return self._send({"error": "unknown", "path": self.path}, 404)
+        return UNHANDLED
+
+    def _get_event(self, p):
+        """Graphics, submissions, schedule, crew, event track and the league. UNHANDLED when no route matches."""
+        if p == ["graphics"]:
+            # Root graphics browser: same read-only list as /cockpit/graphics
+            # but WITHOUT console auth, so the Director Panel widget loads on
+            # the token-less tailnet /panel too. Reached via /console/graphics
+            # as well (the gate authorizes it ANY, then falls through here).
+            # The tailnet is the trust boundary (like /status, /schedule/data);
+            # only /console is funnelled, so this never leaves the tailnet.
+            return self._send({"graphics": list_graphics(self.ctx.graphics_dir)})
+        if len(p) == 2 and p[0] == "graphics":
+            hit = resolve_graphic(self.ctx.graphics_dir, unquote(p[1]))
+            if not hit:
+                return self._send({"error": "graphic not found"}, 404)
+            return self._send_file(hit[0], "image/png")
+        if p == ["submissions"]:
+            # Director pending-submissions list (issue #193). Tailnet-only:
+            # it is NOT under the funnelled /cockpit prefix, so the public
+            # ingress never reaches it. Available even when the cockpit is
+            # disabled (returns []) so the panel section is always safe.
+            pend = self.ctx.submission_store.list() if self.ctx.submission_store else []
+            return self._send({"pending": pend})
+        if p == ["schedule", "data"]:
+            rows = schedule_rows(self.ctx.relay)
+            # Deliberately the PHYSICAL pull row, NOT live_row_map()/
+            # on_air_row_idx(): the Director Panel schedule EDITOR's "live"
+            # marker must warn which row a feed is actually pulling (so a
+            # director never edits a live pull's URL), which stays the
+            # slot-head row during a same-URL back-to-back continuation.
+            # Do not "unify" this with the display-row map used elsewhere
+            # (RC/stint-plan/HUD); that would regress the URL-edit safety.
+            live = {f.idx: k for k, f in self.ctx.relay.feeds.items()}
+            return self._send({"rows": [{"row": i + 1, "sheetRow": line,
+                                         "url": u, "name": n, "stint": st,
+                                         "live": live.get(i),
+                                         **sync_fields(self.ctx.relay.source, line)}
+                                        for i, (u, n, st, line) in enumerate(rows)],
+                               "sync_rows": sync_rows(self.ctx.relay.source),
+                               "source": self.ctx.relay.source.health() if self.ctx.relay.source else None})
+        if p == ["substitution", "latest"]:
+            # Director-panel read side for the ad-hoc stream-substitution
+            # section. Root path; mirrored at /console/substitution/latest
+            # (director-gated) via console_policy + the gate's ALLOW
+            # fall-through, so a director reaches it over the Funnel.
+            return self._send({"substitution": self.ctx.relay.latest_substitution()})
+        if p == ["crew", "data"]:
+            # Tailnet-only crew roster view (#216 phase 5). A ROOT path, and
+            # NOT under the funnelled /console prefix, so the public
+            # ingress never reaches it (same trust model as
+            # /schedule/data). Lets the `racecast links` CLI enumerate
+            # Crew ∪ Schedule over loopback. Empty when crew is disabled.
+            rows = (self.ctx.crew_source.get_members() if hasattr(self.ctx.crew_source,"get_members") else self.ctx.crew_source.get_full()) if self.ctx.crew_source else []
+            return self._send({"rows": [
+                {"name": n, "director": bool(d), "producer": bool(pr),
+                 "commentator": bool(c), "race_control": bool(rc),
+                 "discord": x or "", "race_engineer": bool(re)}
+                for (n, d, pr, c, rc, x, re) in (CrewSource._member(row) for row in rows)]})
+        if p == ["event", "track"]:
+            return self._track_pick_get()
+        if p and p[0] == "league":
+            return self._league_get(p[1:])
+        return UNHANDLED
+
+    def _get_drivers(self, p):
+        """Driver telemetry reads: hub, race, dashboard, requests and links. UNHANDLED when no route matches."""
+        if p == ["drivers", "data"] and self.ctx.driver_hub is not None:
+            # Tailnet only: every driver sender with its entry and counters (#1111).
+            invite = self._drive_invite()
+            return self._send({"invite": bool(invite), "connections": self.ctx.driver_hub.connections()},
+                              no_store=True)
+        if p[:3] == ["drivers", "race", "recording"] and len(p) <= 4 \
+                and self.ctx.driver_race_svc is not None:
+            return self._recording_get(p[3] if len(p) == 4 else None)
+        if p == ["drivers", "snapshot"]:
+            # The frozen standings page; its relative fetches work under every prefix.
+            if not self.ctx.race_snapshot_page_path:
+                return self._send({"error": "page not found"}, 404)
+            url = urlparse(self.path)
+            if url.path.endswith("/"):
+                # Relative fetches need the path without the slash.
+                self.send_response(302)
+                self.send_header("Location", _slashless_location(url.path, url.query))
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return None
+            # Only a token the console gate verified becomes the cookie.
+            via_console = bool(getattr(self, "_race_who", None))
+            return self._send_page(self.ctx.race_snapshot_page_path, "",
+                                   cookie_token=self._cockpit_token() if via_console else None,
+                                   cookie_path="/console")
+        if p == ["drivers", "race"] and self.ctx.driver_race_svc is not None:
+            # Order, distances and gaps from driver telemetry (#1112).
+            out = driver_race.with_brands(self.ctx.driver_race_svc.standings(),
+                                          self.ctx.hud_source.roster_details() if self.ctx.hud_source else {})
+            out["start_locked"] = race_start_lock(self.ctx.driver_race_svc, self.ctx.timer_store)
+            out["driver_telemetry"] = bool(self.ctx.relay.driver_telemetry())
+            out["counting"] = out.get("state") in driver_race.COUNTING
+            out["finished"] = out.get("state") == "finished"
+            out["timer_known"] = self.ctx.timer_store.sheet_known() if self.ctx.timer_store else True
+            out["start_timer"] = self.ctx.timer_store is not None and out.get("start_timer") is not False
+            auto = getattr(self.ctx.relay, "timer_autostart", None)
+            out["start_pending"] = bool(auto and auto.pending())
+            if self.ctx.hud_source is not None and hasattr(self.ctx.hud_source, "vocab"):
+                out["hud_messages"] = list(self.ctx.hud_source.vocab().get("racecontrol", []))
+                out["hud_message"] = self.ctx.hud_source.data().get("raceControl") or ""
+            sched = getattr(self.ctx.relay, "race_source", None)
+            if not self.ctx.relay.solo and sched is not None and hasattr(sched, "stint_laps"):
+                out["stints"] = sched.stint_laps()
+                rows = sched.get_rows()
+                idx = self.ctx.relay.on_air_row_idx() if self.ctx.relay.mode == "race" else None
+                out["stint_row"] = rows[idx][3] if idx is not None and 0 <= idx < len(rows) else None
+            return self._send(out, no_store=True)
+        if len(p) == 3 and p[:2] == ["drivers", "brand"]:
+            return self._send_brand(p[2])
+        if p == ["drivers", "dashboard"] and self.ctx.driver_race_svc is not None:
+            # The viewer payload with the tower's delay (#1115): the overlay pages.
+            view = driver_race.crew_view(self.ctx.driver_race_svc.dashboard())
+            if not self.ctx.relay.driver_telemetry():
+                view = dict(view, visible=False)
+            return self._send(view, no_store=True)
+        if p == ["drivers", "dashboard", "live"] and self.ctx.driver_race_svc is not None:
+            # The same payload undelayed for the cockpit, whose commentators spectate live (#1456).
+            return self._send(dict(driver_race.crew_view(self.ctx.driver_race_svc.dashboard("live")),
+                                   driver_telemetry=bool(self.ctx.relay.driver_telemetry())), no_store=True)
+        if p == ["drivers", "line"] and self.ctx.driver_race_svc is not None:
+            line = self.ctx.driver_race_svc.line()
+            return self._send(line or {"error": "no racing line"}, 200 if line else 404)
+        if p == ["drivers", "readiness"] and self.ctx.driver_hub is not None:
+            roster = self.ctx.hud_source.roster_names() if self.ctx.hud_source else []
+            rows_now = schedule_rows(self.ctx.relay)
+            idx = self.ctx.relay.on_air_row_idx()
+            focus = [r[2] for r in rows_now[idx:idx + 2]] if not self.ctx.relay.solo else []
+            return self._send({
+                "multi_lobby": not self.ctx.relay.solo, "focus": focus,
+                "rows": driver_ingest.readiness(
+                    roster, self.ctx.driver_segments() if self.ctx.driver_segments else [],
+                    self.ctx.driver_hub.connections(), not self.ctx.relay.solo,
+                    self.ctx._requests.all() if self.ctx._requests else ())}, no_store=True)
+        if p == ["drivers", "requests"] and self.ctx._requests is not None:
+            # Registrations to approve: what the driver typed, never telemetry.
+            multi = not self.ctx.relay.solo
+            return self._send({
+                "multi_lobby": multi,
+                "entries": self.ctx.hud_source.roster_names() if self.ctx.hud_source else [],
+                "segments": (self.ctx.driver_segments() if self.ctx.driver_segments else []) if multi else [],
+                "requests": [{k: v for k, v in r.items() if k != "client"}
+                             for r in self.ctx._requests.all()]}, no_store=True)
+        if p == ["drivers", "invite"]:
+            # `base` is the public Funnel address; without it the desks use their origin.
+            invite = self._drive_invite()
+            host = self.ctx._funnel_host()
+            return self._send({"active": bool(invite),
+                               "id": invite["id"] if invite else None,
+                               "base": f"https://{host}" if host else None}, no_store=True)
+        if p == ["drivers", "timing-link"]:
+            link = self.ctx._timing_cache.get() if self.ctx._timing_cache else None
+            pub = self.ctx._timing_pub[0]
+            return self._send({"active": bool(link), "id": link["id"] if link else None,
+                               "served": self.ctx._timing_served(),
+                               "hosted_url": self.ctx._timing_hosted_url(),
+                               "funnel_url": self.ctx._timing_funnel_url(),
+                               "host": pub.status() if pub is not None else None},
+                              no_store=True)
+
+        if p == ["telemetry", "probe"]:
+            # Tailnet only: the probe key and every sender's counters (#1110).
+            if self.ctx.telemetry_probe_obj is None:
+                return self._send({"enabled": False}, 404)
+            return self._send(dict(self.ctx.telemetry_probe_obj.snapshot(), enabled=True,
+                                   path="/console/probe/ingest",
+                                   key=self.ctx.telemetry_probe_obj.key))
+        return UNHANDLED
+
+    def _get_broadcast(self, p):
+        """Event notes, qualifying, mode and NEXT. UNHANDLED when no route matches."""
+        if p == ["event-notes", "data"]:
+            # Notes and public document links in the shared crew dialog.
+            # Read-only; one shared list for all roles. Mirrored
+            # at /console/event-notes/data (ANY-auth) via the gate's
+            # generic ALLOW fall-through. Disabled -> available:false ->
+            # the front-end hides the button.
+            notes = self.ctx.event_notes_source.get() if self.ctx.event_notes_source else []
+            documents = self.ctx.event_documents_source.get() if self.ctx.event_documents_source else []
+            return self._send({"available": bool(notes or documents), "notes": notes,
+                               "documents": documents})
+        if p == ["qualifying", "data"]:
+            qs = self.ctx.relay.qual_source
+            if not qs:
+                return self._send({"available": False, "mode": self.ctx.relay.mode,
+                                   "rows": []})
+            qrows = qs.get_rows()
+            live = {f.idx: k for k, f in self.ctx.relay.feeds.items()} if self.ctx.relay.mode == "qualifying" else {}
+            cells = qs.segment_plan() if hasattr(qs, "segment_plan") else {}
+            segments = quali_segments(qs)
+            planned = quali_plan.has_plan(segments)
+            errors = {s["line"]: s["error"] for s in segments} if planned else {}
+            advance = {}
+            for s in segments if planned and self.ctx.quali_advanced else ():
+                if not s["error"] and "top" in (s["entrants"] or {}):
+                    confirmed = self.ctx.quali_advanced(s["label"])
+                    advance[s["line"]] = {"confirmed": confirmed is not None,
+                                          "count": len(confirmed or ())}
+            return self._send({"available": True, "mode": self.ctx.relay.mode,
+                               "rows": [{"row": i + 1, "sheetRow": line,
+                                         "url": u, "name": n, "stint": st,
+                                         "live": live.get(i),
+                                         "class": (cells.get(line) or {}).get("class", ""),
+                                         "entrants": (cells.get(line) or {}).get("entrants", ""),
+                                         "error": errors.get(line),
+                                         **({"advance": advance[line]} if line in advance else {}),
+                                         **sync_fields(qs, line)}
+                                        for i, (u, n, st, line) in enumerate(qrows)],
+                               "sync_rows": sync_rows(qs),
+                               "source": qs.health()})
+        if len(p) == 2 and p[0] == "mode":
+            res = self.ctx.relay.set_mode(p[1].lower())
+            if "error" not in res:
+                # On a successful switch the new schedule's stint is on
+                # air -> auto-fill the HUD Streamer/Stint from it
+                # (issue #112 path).
+                if self.ctx.setup_ctl:
+                    _push_live_schedule(self.ctx.relay, self.ctx.setup_ctl)
+                # Re-point the broadcast-part pointer to the new mode's
+                # first part, unless a part is currently live (never
+                # disturb an on-air broadcast). Keeps the mode-gated
+                # Parts control coherent across a live
+                # race<->qualifying switch.
+                if self.ctx.part_store is not None and not self.ctx.part_store.get().get("live"):
+                    self.ctx.part_store.reset()
+            return self._send(res)
+        if p == ["next"]:
+            transition, duration = next_transition_query(self.path)
+            result = self.ctx.relay.next_auto(**({"transition": transition, "duration_ms": duration}
+                                        if transition else {}))
+            # One-button handover: next_auto cuts OBS back to the Stint
+            # scene itself, so no STINT macro press follows to clear Race
+            # Control. Mirror that macro's rc:"" here when a real cut
+            # happened. Best-effort: set_field no-ops without the webhook.
+            if result.get("obs_cut") and self.ctx.setup_ctl:
+                self.ctx.setup_ctl.set_field("racecontrol", "")
+                self.ctx.relay.rc_red_flag_banner = False
+            # Auto-follow the on-air stint's Streamer + Stint label from the
+            # Schedule (issue #112) on a real cut OR a same-URL continuation
+            # The DISPLAY stint advances on a continuation too, even
+            # though OBS doesn't cut, so the HUD label must follow it.
+            if should_push_live_schedule(result) and self.ctx.setup_ctl:
+                _push_live_schedule(self.ctx.relay, self.ctx.setup_ctl)
+            return self._send(result)
+        return UNHANDLED
+
+    def _get_feeds(self, p):
+        """Feed and POV controls of Companion and the panel. UNHANDLED when no route matches."""
+        if p == ["reload"]:                     return self._send(self.ctx.relay.reload())
+        if p == ["pov", "reload"]:              return self._send(self.ctx.relay.pov_reload())
+        if p == ["pov", "stop"]:                return self._send(self.ctx.relay.pov_stop())
+        if p == ["pov", "toggle"]:              return self._send(self.ctx.relay.pov_toggle())
+        if p == ["pov", "show"]:                return self._send(self.ctx.relay.set_pov_shown(True))
+        if p == ["pov", "hide"]:                return self._send(self.ctx.relay.set_pov_shown(False))
+        if len(p)==3 and p[0]=="feed" and p[2]=="activate":
+            return self._send(self.ctx.relay.feed_activate(p[1]))
+        if len(p)==3 and p[0]=="feed" and p[2]=="deactivate":
+            return self._send(self.ctx.relay.feed_deactivate(p[1]))
+        if len(p)==4 and p[0]=="feed" and p[2]=="quality":
+            # #493 GET form of the quality switch (path tier), for Companion's
+            # generic-http GET buttons, mirroring /reload/A & /set/A/n. Loopback/
+            # tailnet only (NOT under the /console mount), so it never leaves the
+            # tailnet; directors over the Funnel use the POST /console form instead.
+            which = (p[1] or "").upper(); tier = parse_quality_tier(p[3])
+            if which not in ("A", "B") or tier is None:
+                return self._send({"error": "usage: GET /feed/<A|B>/quality/"
+                                   "<full|robust|emergency|auto>"}, 400)
+            return self._send(self.ctx.relay.set_feed_quality(which, tier))
+        if len(p)==2 and p[0]=="next":          return self._ok(self.ctx.relay.advance(p[1], +2))
+        if len(p)==2 and p[0]=="prev":          return self._ok(self.ctx.relay.advance(p[1], -2))
+        if len(p)==2 and p[0]=="reload":        return self._ok(self.ctx.relay.reload(p[1]))
+        if len(p)==3 and p[:2]==["resync","stint"]:
+            res = self.ctx.relay.resync_to_stint(int(p[2]))
+            # Puts a stint on air -> same HUD auto-write as /set/stint.
+            if self.ctx.setup_ctl:
+                _push_live_schedule(self.ctx.relay, self.ctx.setup_ctl)
+            return self._send(res)
+        if len(p)==3 and p[:2]==["set","stint"]:
+            res = self.ctx.relay.set_stint(int(p[2]))
+            # Producer takeover puts a fresh stint on air -> same HUD
+            # auto-write as /next (issue #112). No obs_cut gate here: the
+            # director picks the scene, the HUD reflects the takeover stint.
+            if self.ctx.setup_ctl:
+                _push_live_schedule(self.ctx.relay, self.ctx.setup_ctl)
+            return self._send(res)
+        if len(p)==3 and p[0]=="set":           return self._ok(self.ctx.relay.set_index(p[1], int(p[2])))
+        return UNHANDLED
+    def _ok(self, r):
+        self._send(r) if r else self._send({"error":"feed? (A/B)"}, 404)
+    def _drive_invite(self):
+        return self.ctx._invite_cache.get() if self.ctx._invite_cache else None
+
+    def _rejected(self, conn):
+        rec = self.ctx._requests.get(conn) if self.ctx._requests and isinstance(conn, str) else None
+        return bool(rec) and rec["status"] == "rejected"
+
+    def _approval_lists(self):
+        """The roster and the stint labels an approval checks against."""
+        return (self.ctx.hud_source.roster_names() if self.ctx.hud_source else [],
+                self.ctx.driver_segments() if (self.ctx.driver_segments and not self.ctx.relay.solo) else [])
+
+    def _driver_request(self, action, body, who):
+        """Approve, correct or reject a driver's registration, or every waiting one, from a desk."""
+        if action == "reject-pending":
+            try:
+                gone = self.ctx._requests.reject_pending(who)     # never in the hub: nothing to revoke there
+            except OSError:
+                return self._send({"ok": False, "error": "the decision could not be saved"}, 500)
+            if gone and self.ctx.driver_race_svc is not None:
+                self.ctx.driver_race_svc.log(who, "driver_reject_pending", conns=[r["conn"] for r in gone],
+                                    names=[r["name"] for r in gone])
+            return self._send({"ok": True, "rejected": len(gone)})
+        if action == "approve-pending":
+            try:
+                shown = driver_requests.approval_batch(body)
+            except ValueError as exc:
+                return self._send({"ok": False, "error": str(exc)}, 400)
+            try:
+                done, skipped = self.ctx._requests.approve_pending(who, *self._approval_lists(), shown)
+            except OSError:
+                return self._send({"ok": False, "error": "the decision could not be saved"}, 500)
+            keys = ("conn", "entry", "segment", "name")
+            for before, after in done:
+                self.ctx.driver_hub.update(after["conn"], **{k: after[k] for k in keys[1:]})
+                if self.ctx.driver_race_svc is not None:
+                    self.ctx.driver_race_svc.log(who, "driver_approve", **{k: after[k] for k in keys},
+                                        before={k: before[k] for k in keys[1:]})
+            return self._send({"ok": True, "approved": [{k: a[k] for k in keys} for _b, a in done],
+                               "skipped": [dict({k: r[k] for k in keys}, reason=why) for r, why in skipped]})
+        if action not in ("approve", "correct", "reject"):
+            return self._send({"error": "not found"}, 404)
+        conn = body.get("conn")
+        rec = self.ctx._requests.get(conn) if isinstance(conn, str) else None
+        if rec is None:
+            return self._send({"ok": False, "error": "unknown request"}, 404)
+        fields = {}
+        if action != "reject":
+            fields, bad = driver_requests.approval_values(
+                {k: body.get(k, rec[k]) for k in ("entry", "segment", "name")}, *self._approval_lists())
+            if bad:
+                return self._send({"ok": False, "error": driver_requests.REFUSED[bad]}, 400)
+        try:
+            if action == "reject":
+                self.ctx._requests.reject(conn, who)
+                self.ctx.driver_hub.revoke(conn)
+            else:
+                decide = self.ctx._requests.approve if action == "approve" else self.ctx._requests.correct
+                decide(conn, who, **fields)
+                self.ctx.driver_hub.update(conn, **fields)
+        except KeyError:
+            return self._send({"ok": False, "error": "this request is gone: the invite link was renewed"}, 404)
+        except OSError:
+            return self._send({"ok": False, "error": "the decision could not be saved"}, 500)
+        except driver_requests.Decided as exc:
+            return self._send({"ok": False, "error": str(exc)}, 409)
+        except ValueError as exc:
+            return self._send({"ok": False, "error": str(exc)}, 400)
+        after = self.ctx._requests.get(conn)
+        if self.ctx.driver_race_svc is not None:
+            self.ctx.driver_race_svc.log(who, "driver_" + action, conn=conn, entry=after["entry"],
+                                segment=after["segment"], name=after["name"],
+                                before={k: rec[k] for k in ("entry", "segment", "name")})
+        return self._send({"ok": True, "request": after})
+
+    def _drive_refuse(self, status, message):
+        client = drive_client_key(self.client_address[0] if self.client_address else "?", self.headers)
+        if status in (401, 403) and not self.ctx._drive_authfail_rl.allow(client):
+            status, message = 429, "too many attempts"
+        self._send({"error": message}, status)
+        return None
+
+    def _timing(self, rest, method):
+        link = self.ctx._timing_cache.get() if self.ctx._timing_cache else None
+        presented = (parse_qs(urlparse(self.path).query).get("l") or [""])[0]
+        brand = len(rest) == 2 and rest[0] == "brand"
+        if method != "GET" or (rest not in ([], ["data"]) and not brand):
+            self._send({"error": "not found"}, 404)
+            return None
+        if not link or not hmac.compare_digest(presented.encode("utf-8", "replace"),
+                                               link["id"].encode("utf-8")):
+            client = drive_client_key(self.client_address[0] if self.client_address else "?", self.headers)
+            if not self.ctx._timing_authfail_rl.allow(client):
+                return self._send({"error": "too many attempts"}, 429)
+            return self._send({"error": "this timing link is not valid (any more)"}, 403)
+        if brand:
+            if not self.ctx._brand_rl.allow("all"):
+                return self._send({"error": "too many requests"}, 429)
+            return self._send_brand(rest[1], self.ctx._brand_bytes)
+        if rest == []:
+            with self.ctx._timing_page_lock:
+                if not self.ctx._timing_page:
+                    page = self._page_bytes(self.ctx.timing_page_path, "/console") if self.ctx.timing_page_path else None
+                    if page is not None:
+                        self.ctx._timing_page[:] = [timing_feed.encode(page)]
+            if not self.ctx._timing_page:
+                return self._send({"error": "page not found"}, 404)
+            return self._send_encoded(*self.ctx._timing_page[0], "text/html; charset=utf-8",
+                                      {"Content-Security-Policy": PAGE_CSP})
+        interval = self.ctx._timing_budget.interval()
+        if not self.ctx._timing_rl.allow("all"):
+            # Counted as demand, so a crowd arriving at once is spread out.
+            interval = max(5.0, interval)
+            self.ctx._timing_budget.served(timing_feed.HEADER_BYTES, interval)
+            self.send_response(429)
+            self.send_header("Retry-After", str(math.ceil(interval)))
+            self.send_header("X-Poll-After", f"{interval:.1f}")
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return None
+        try:
+            encoded = self.ctx._timing_body.get()
+        except Exception as e:
+            if self.ctx._timing_error[0] != repr(e):
+                self.ctx._timing_error[0] = repr(e)
+                LOG.warning("public timing: building the data failed: %r", e)
+            self.ctx._timing_budget.served(timing_feed.HEADER_BYTES, interval)
+            self.send_response(503)
+            self.send_header("X-Poll-After", f"{interval:.1f}")
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return None
+        self.ctx._timing_error[0] = None
+        sent = self._send_encoded(*encoded, "application/json; charset=utf-8",
+                                  {"X-Poll-After": f"{interval:.1f}",
+                                   "X-Data-Age": f"{self.ctx._timing_body.age():.1f}"})
+        self.ctx._timing_budget.served(sent + timing_feed.HEADER_BYTES, interval)
+        return None
+
+    def _send_brand(self, key, window=None):
+        png = self.ctx._brand_png(key)
+        if png is None:
+            return self._send({"error": "not found"}, 404)
+        if window is not None and not window.take(len(png)):
+            self.send_response(429)
+            self.send_header("Retry-After", str(brand_logos.WINDOW_S))
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return None
+        self.send_response(200)
+        self.send_header("Content-Type", "image/png")
+        self.send_header("Content-Length", str(len(png)))
+        self.send_header("Cache-Control", f"public, max-age={BRAND_CACHE_S}")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.end_headers()
+        self.wfile.write(png)
+        return None
+
+    def _send_encoded(self, etag, raw, gz, gz_etag, ctype, extra=None):
+        """Send a pre-encoded body: 304 on a matching If-None-Match, gzip when the
+            client takes it. Returns the body bytes sent (0 for a 304)."""
+        gzipped = timing_feed.accepts_gzip(self.headers.get("Accept-Encoding"))
+        if timing_feed.etag_matches(self.headers.get("If-None-Match"), etag, gz_etag):
+            self.send_response(304)
+            body = b""
+        else:
+            body = gz if gzipped else raw
+            self.send_response(200)
+            self.send_header("Content-Type", ctype)
+            self.send_header("Content-Length", str(len(body)))
+            if gzipped:
+                self.send_header("Content-Encoding", "gzip")
+        self.send_header("Vary", "Accept-Encoding")
+        self.send_header("ETag", gz_etag if gzipped else etag)
+        self.send_header("Cache-Control", "no-cache")
+        for k, v in (extra or {}).items():
+            self.send_header(k, v)
+        self.end_headers()
+        if body:
+            self.wfile.write(body)
+        return len(body)
+
+    def _quali_signup(self):
+        """(segments, roster) while a qualifying plan governs sign-up, else None."""
+        if self.ctx.relay.mode != "qualifying" or self.ctx.relay.solo or self.ctx.hud_source is None:
+            return None
+        segments = quali_segments(self.ctx.relay.qual_source)
+        if not quali_plan.has_plan(segments):
+            return None
+        return segments, self.ctx.hud_source.roster_details()
+
+    def _quali_refusal(self, entry, segment, name):
+        """(status, error) when the qualifying plan refuses this sign-up, else None."""
+        plan = self._quali_signup()
+        if plan is None or segment is None:
+            return None
+        segments, roster = plan
+        if segment not in quali_plan.segments_for(entry, segments, roster, self.ctx.quali_advanced):
+            return 400, f"your team does not drive {segment}"
+        change = getattr(self.ctx.hud_source, "quali_driver_change", None)
+        if change is None or change():
+            return None
+        labels = [s["label"] for s in segments]
+        earlier = labels[:labels.index(segment)]
+        held = sorted((r for r in self.ctx._requests.all()
+                       if r["entry"] == entry and r["status"] in ("pending", "approved")
+                       and r.get("segment") in earlier and _driver_key(r["name"]) != _driver_key(name)),
+                      key=lambda r: earlier.index(r["segment"]))
+        if held:
+            return 409, (f"your league keeps one driver per team through qualifying: "
+                         f"{held[0]['name']} drove {held[0]['segment']}")
+        return None
+
+    def _drive(self, rest, method):
+        hub, invite = self.ctx.driver_hub, self._drive_invite()
+        if hub is None or not self.ctx.driver_invite_path:
+            self._send({"error": "not found"}, 404)
+            return None
+        if rest == ["ingest"]:
+            if method != "POST":
+                return self._drive_refuse(405, "POST only")
+            reg = driver_invite.verify(invite, self.headers.get("X-Driver-Code"))
+            if reg is None:
+                return self._drive_refuse(403, "invalid or revoked code: register again on the invite page")
+            req = self.ctx._requests.get(reg["conn"])
+            if self.ctx._requests.was_disconnected(reg["conn"]):     # still approved in the store
+                return self._drive_refuse(410, "disconnected by the producer: register again on the invite page")
+            if req is None and self.ctx._requests.was_evicted(reg["conn"]):
+                return self._drive_refuse(410, "your registration was dropped: register again on the invite page")
+            if req is None:
+                return self._drive_refuse(403, "unknown registration: register again on the invite page")
+            if req["status"] == "rejected":     # 410 stops the sender: a rejection is final
+                return self._drive_refuse(410, "Race Control rejected this registration: "
+                                               "register again on the invite page")
+            if req["status"] == "pending":
+                # Its own status outside the failed-auth bucket: the sender polls it.
+                return self._send({"ok": False, "v": driver_ingest.CONTRACT, "pending": True,
+                                   "error": "waiting for approval by Race Control"}, 423)
+            reg = dict(reg, entry=req["entry"], segment=req["segment"], name=req["name"],
+                       follows=req.get("follows"))
+            roster = self.ctx.hud_source.roster_names() if self.ctx.hud_source else []
+            if roster and hub.entry_for(reg["conn"], reg["entry"]) not in roster:   # an unread roster blocks nobody
+                return self._drive_refuse(403, "this entry is no longer in the league's list: register again")
+            try:
+                length = int(self.headers.get("Content-Length") or 0)
+            except ValueError:
+                length = -1
+            if not 0 < length <= telemetry_probe.MAX_BODY:
+                return self._drive_refuse(413 if length > 0 else 400, "bad body length")
+            body = self.rfile.read(length)
+            self._body_consumed = True
+            try:
+                stats = json.loads(self.headers.get("X-Sender-Stats") or "null")
+            except ValueError:
+                stats = None
+            try:
+                self._send(hub.ingest(reg, body, stats))
+            except driver_ingest.IngestError as exc:
+                self._send({"error": str(exc)}, exc.status)
+            return None
+        presented = (parse_qs(urlparse(self.path).query).get("i") or [""])[0]
+        if rest == ["status"] and method == "GET" and not presented:
+            return self._drive_status(invite, hub)   # the sender has the code, not the link
+        if rest == ["reregister"] and method == "POST" and not presented:
+            return self._drive_reregister(invite, hub)
+        if not invite or not hmac.compare_digest(presented.encode("utf-8", "replace"),
+                                                 invite["id"].encode("utf-8")):
+            return self._drive_refuse(403, "this invite link is not valid (any more)")
+        if rest == [] and method == "GET":
+            if not self.ctx.drive_page_path:
+                return self._send({"error": "page not found"}, 404)
+            return self._send_page(self.ctx.drive_page_path, "/console")
+        if rest == ["data"] and method == "GET":
+            multi = not self.ctx.relay.solo
+            listed = self.ctx.driver_mode_segments or self.ctx.driver_segments
+            out = {"v": driver_ingest.CONTRACT, "multi_lobby": multi,
+                   "roster": self.ctx.hud_source is not None,
+                   "entries": self.ctx.hud_source.roster_names() if self.ctx.hud_source else [],
+                   "segments": (listed() if listed else []) if multi else [],
+                   "rate_hz": hub.rate_hz, "mode": self.ctx.relay.mode}
+            plan = self._quali_signup()
+            if plan is not None:
+                segments, roster = plan
+                out["entry_segments"] = {e: quali_plan.segments_for(e, segments, roster, self.ctx.quali_advanced)
+                                         for e in out["entries"]}
+            return self._send(out, no_store=True)
+        if rest == ["status"] and method == "GET":
+            return self._drive_status(invite, hub)
+        if rest == ["sender.py"] and method == "GET":
+            return self._send_file(self.ctx.sender_script_path, "text/x-python; charset=utf-8")
+        if rest == ["register"] and method == "POST":
+            client, body = self._drive_signup_body()
+            if body is None:
+                return None
+            entries = self.ctx.hud_source.roster_names() if self.ctx.hud_source else []
+            segment = body.get("segment") or None
+            if body.get("entry") not in entries:
+                return self._send({"error": "pick an entry from the list"}, 400)
+            listed = self.ctx.driver_mode_segments or self.ctx.driver_segments
+            offered = listed() if (listed and not self.ctx.relay.solo) else []
+            if not offered:
+                segment = None   # the page offered no label: register by entry only
+            elif segment not in offered:
+                return self._send({"error": "pick your stint or segment from the list"}, 400)
+            return self._drive_issue(invite, hub, client, body["entry"], body.get("name"), segment)
+        return self._drive_refuse(404, "not found")
+
+    def _drive_signup_body(self):
+        """(client, body) of a sign-up within the rate limit, else (client, None) once refused."""
+        client = drive_client_key(self.client_address[0] if self.client_address else "?", self.headers)
+        if not self.ctx._drive_register_rl.allow(client):
+            self._send({"error": "too many registrations: try again in a minute"}, 429)
+            return client, None
+        try:
+            length = int(self.headers.get("Content-Length") or 0)
+        except ValueError:
+            length = -1
+        if not 0 < length <= 4096:
+            self._drive_refuse(400, "bad body length")
+            return client, None
+        try:
+            body = json.loads(self.rfile.read(length))
+        except ValueError:
+            body = None
+        self._body_consumed = True
+        if not isinstance(body, dict):
+            self._send({"error": "body must be a JSON object"}, 400)
+            return client, None
+        return client, body
+
+    def _drive_issue(self, invite, hub, client, entry, name, segment, besides=None):
+        """Issue a pending registration after the qualifying and entry checks; `besides` is the
+            sender it follows, which leaves the slot the driver moves out of."""
+        refused = self._quali_refusal(entry, segment, name)
+        if refused:
+            return self._send({"error": refused[1]}, refused[0])
+        if hub.entry_full(entry, besides=besides):
+            return self._send({"error": "this entry already has its live senders: "
+                               "ask the producer or try again once one stops"}, 409)
+        try:
+            issued = driver_invite.issue(invite, entry=entry, name=name, segment=segment)
+            self.ctx._requests.add(driver_invite.verify(invite, issued), client=client, follows=besides)
+        except OSError:
+            return self._send({"error": "the registration could not be saved: try again"}, 500)
+        except driver_requests.Full as exc:
+            return self._send({"error": f"{exc}: ask Race Control"}, 429)
+        except ValueError as exc:
+            return self._send({"error": str(exc)}, 400)
+        return self._send({"ok": True, "code": issued, "pending": True,
+                           "v": driver_ingest.CONTRACT}, no_store=True)
+
+    def _drive_entry_segments(self, entry):
+        """The stints or segments `entry` can register for, as the invite page offers them."""
+        listed = self.ctx.driver_mode_segments or self.ctx.driver_segments
+        offered = listed() if (listed and not self.ctx.relay.solo) else []
+        plan = self._quali_signup()
+        if plan is not None and offered:
+            segments, roster = plan
+            return quali_plan.segments_for(entry, segments, roster, self.ctx.quali_advanced)
+        return offered
+
+    def _drive_reregister(self, invite, hub):
+        """The same driver signs up for another stint or segment with their code; Race Control
+            approves it anew."""
+        reg = driver_invite.verify(invite, self.headers.get("X-Driver-Code"))
+        if reg is None:
+            return self._drive_refuse(403, "invalid or revoked code: register again on the invite page")
+        req = self.ctx._requests.get(reg["conn"])
+        if self.ctx._requests.was_disconnected(reg["conn"]):
+            return self._drive_refuse(410, "disconnected by the producer: register again on the invite page")
+        if req is None:
+            return self._drive_refuse(403, "unknown registration: register again on the invite page")
+        if req["status"] == "rejected":
+            return self._drive_refuse(410, "Race Control rejected this registration: "
+                                           "register again on the invite page")
+        client, body = self._drive_signup_body()
+        if body is None:
+            return None
+        segment = body.get("segment")
+        listed = self.ctx.driver_mode_segments or self.ctx.driver_segments
+        if segment not in (listed() if (listed and not self.ctx.relay.solo) else []):
+            return self._send({"error": "pick your stint or segment from the list"}, 400)
+        if segment == req["segment"]:
+            return self._send({"error": f"you are already registered for {segment}"}, 400)
+        entry = hub.entry_for(reg["conn"], req["entry"])
+        return self._drive_issue(invite, hub, client, entry, req["name"], segment, besides=reg["conn"])
+
+    def _drive_status(self, invite, hub):
+        """Where the driver's own registration stands, for the invite page."""
+        reg = driver_invite.verify(invite, self.headers.get("X-Driver-Code"))
+        if reg is None:
+            return self._drive_refuse(403, "invalid or revoked code: register again on the invite page")
+        req = self.ctx._requests.get(reg["conn"])
+        if req is None and not self.ctx._requests.was_evicted(reg["conn"]):
+            return self._drive_refuse(403, "unknown registration: register again on the invite page")
+        idle = hub.idle_s(reg["conn"])
+        if self.ctx._requests.was_disconnected(reg["conn"]):
+            state = "disconnected"
+        elif req is None:
+            state = "dropped"
+        elif req["status"] in ("pending", "rejected"):
+            state = req["status"]
+        elif idle is None:
+            state = "approved"
+        else:
+            state = "receiving" if idle < DRIVE_QUIET_S else "quiet"
+        shown = req or reg
+        return self._send({"state": state, "entry": shown.get("entry"), "segment": shown.get("segment"),
+                           "name": shown.get("name"),
+                           "quiet_s": round(idle) if state == "quiet" else None,
+                           "segments": self._drive_entry_segments(shown.get("entry"))}, no_store=True)
+
+    def _probe_ingest(self, method):
+        probe = self.ctx.telemetry_probe_obj
+        if probe is None or method != "POST":
+            self._send({"error": "not found"}, 404)
+            return None
+        client = self.client_address[0] if self.client_address else "?"
+        if not probe.check_key(self.headers.get("X-Probe-Key")):
+            if not self.ctx._console_authfail_rl.allow(client):
+                self._send({"error": "too many attempts"}, 429)
+                return None
+            self._send({"error": "forbidden"}, 403)
+            return None
+        try:
+            length = int(self.headers.get("Content-Length") or 0)
+        except ValueError:
+            length = -1
+        if not 0 < length <= telemetry_probe.MAX_BODY:
+            self._send({"error": "bad body length"}, 413 if length > 0 else 400)
+            return None
+        body = self.rfile.read(length)
+        self._body_consumed = True
+        try:
+            stats = json.loads(self.headers.get("X-Sender-Stats") or "null")
+        except ValueError:
+            stats = None
+        sender = (parse_qs(urlparse(self.path).query).get("sender") or [""])[0]
+        try:
+            self._send(probe.ingest(sender, body, stats))
+        except telemetry_probe.ProbeError as exc:
+            self._send({"error": str(exc)}, exc.status)
+        return None
+
+    def _drain_body(self):
+        """Read and drop a request body the handler answered without using. The
+            socket then closes with nothing unread: on Windows unread bytes turn the
+            close into a reset, and the client saw 'connection aborted' instead of
+            the response. Bounded by the same limit as a parsed body. A body the
+            response already read (the Companion proxy) is left alone: reading it
+            again would block on bytes that never come."""
+        if getattr(self, "_body_consumed", False):
+            return
+        try:
+            length = int(self.headers.get("Content-Length") or 0)
+        except ValueError:
+            return
+        if 0 < length <= MAX_POST_BODY:
+            self.rfile.read(length)
+
+    def do_POST(self):
+        self._race_who = None    # set by _console_gate for one /console request
+        if urlparse(self.path).path in ("/audience/admin/youtube", "/audience/admin/twitch"):
+            return self._audience_admin(mutation=True, provider=urlparse(self.path).path.rsplit("/", 1)[1])
+        if not self._browser_request_allowed("POST"):
+            self._body_consumed = False
+            self.close_connection = True
+            self.connection.settimeout(.2)
+            try:
+                self._drain_body()
+            except OSError:
+                pass  # A foreign client need not finish its refused body.
+            return self._refuse_browser_request()
+        if urlparse(self.path).path == '/driver-radio/admin/coach':
+            self._body_consumed = False
+            try:return self._coach('POST', admin=True)
+            finally:self._drain_body()
+        if urlparse(self.path).path in ("/driver-radio/admin", "/driver-radio/admin/native"):
+            self._body_consumed = False
+            try:
+                return self._radio("native" if self.path.split('?')[0].endswith('/native') else "admin", "POST", admin=True)
+            finally:
+                self._drain_body()
+        p = [x for x in urlparse(self.path).path.split("/") if x]
+        self._body_consumed = False
+        try:
+            if p and p[0] == "console":
+                p = self._console_gate(p, "POST")
+                if p is None:
+                    # The gate sent a response: a rejection (401/403/404/429) or a
+                    # route it served itself. Leave nothing unread on the socket.
+                    self._drain_body()
+                    return None
+            length = int(self.headers.get("Content-Length") or 0)
+            if length > MAX_POST_BODY:
+                # Deliberately NOT drained: reading an oversized body would defeat
+                # the cap. On Windows the client may see a reset instead of 413.
+                return self._send({"error": "body too large"}, 413)
+            try:
+                body = json.loads(self.rfile.read(length) or b"{}")
+            except ValueError:
+                return self._send({"error": "body must be JSON"}, 400)
+            if not isinstance(body, dict):
+                return self._send({"error": "body must be a JSON object"}, 400)
+            handled = self._post_cockpit(p, body)
+            if handled is not UNHANDLED:
+                return handled
+            handled = self._post_crew(p, body)
+            if handled is not UNHANDLED:
+                return handled
+            if p in (["event", "track"], ["race-control", "track"]):
+                return self._track_pick_post(body)
+            who = getattr(self, "_race_who", None) or "tailnet"
+            handled = self._post_race(p, body, who)
+            if handled is not UNHANDLED:
+                return handled
+            handled = self._post_drivers(p, body, who)
+            if handled is not UNHANDLED:
+                return handled
+            handled = self._post_event(p, body)
+            if handled is not UNHANDLED:
+                return handled
+            handled = self._post_obs(p, body)
+            if handled is not UNHANDLED:
+                return handled
+            handled = self._post_parts(p, body)
+            if handled is not UNHANDLED:
+                return handled
+            handled = self._post_setup(p, body)
+            if handled is not UNHANDLED:
+                return handled
+            return self._send({"error": "unknown", "path": self.path}, 404)
+        except ConnectionError:
+            return None              # client hung up mid-response, benign (issue #25)
+        except Exception as e:
+            try:
+                return self._send({"error": str(e)}, 500)
+            except ConnectionError:
+                return None          # client also gone before the error could be sent
+
+    def _post_cockpit(self, p, body):
+        """The Commentator Cockpit's actions. UNHANDLED when no route matches."""
+        if p[:1] == ["cockpit"]:
+            if not self._cockpit_active():
+                return self._send({"error": "cockpit not configured"}, 404)
+            if p == ["cockpit", "chat", "send"]:
+                me = self._console_auth()
+                if me is None:
+                    return None
+                if not self.ctx.chat_store:
+                    return self._send({"error": "chat disabled"}, 404)
+                # Key the limit on the authed identity, not the socket IP:
+                # behind Funnel every commentator shares one proxy IP, so an
+                # IP key would throttle the whole crew together (#191 review).
+                if not self.ctx._cockpit_chat_rl.allow(me):
+                    return self._send({"error": "rate limited"}, 429)
+                # Identity is the token's streamer, never client-declared.
+                name = cockpit_display_name(schedule_rows(self.ctx.relay), me)
+                return self._send(self.ctx.chat_store.add(user=name,
+                                                 text=body.get("text")))
+            if p == ["cockpit", "submit"]:
+                # Public write path (issue #193): a commentator proposes a
+                # stream link for one of THEIR OWN stints. Token-auth +
+                # per-identity rate limit + is_channel() SSRF guard +
+                # server-side ownership check. NEVER goes live here; it
+                # lands as pending for director approval in /panel.
+                me = self._console_auth()
+                if me is None:
+                    return None
+                if not self.ctx.submission_store:
+                    return self._send({"error": "submissions disabled"}, 404)
+                if not self.ctx._cockpit_submit_rl.allow(me):
+                    return self._send({"error": "rate limited"}, 429)
+                url = (body.get("url") or "").strip()
+                if not is_channel(url):
+                    return self._send(
+                        {"error": "url must be a watch URL or UC… channel ID"}, 400)
+                rows = schedule_rows(self.ctx.relay)
+                ok, res = own_submission_target(
+                    rows, me, stint=body.get("stint"), row=body.get("row"))
+                if not ok:
+                    return self._send({"error": res}, 400)
+                entry = self.ctx.submission_store.add(
+                    streamer_key=me,
+                    streamer_name=res["streamer_name"] or me,
+                    target_line=res["target_line"],
+                    target_stint=res["target_stint"],
+                    proposed_url=url, prev_url=res["prev_url"],
+                    now=time.time(), mode=self.ctx.relay.mode)
+                # Director notification: panel badge polls /submissions;
+                # also fire a Discord @here ping (no-op without a webhook).
+                self._notify_submission(entry,
+                                        len(self.ctx.submission_store.list()))
+                return self._send({"ok": True, "id": entry["id"],
+                                   "stint": entry["target_stint"]})
+            if p == ["cockpit", "cues", "ack"]:
+                me = self._console_auth()
+                if me is None:
+                    return None
+                if not self.ctx.cue_store:
+                    return self._send({"error": "cues disabled"}, 404)
+                if not self.ctx._cockpit_cue_ack_rl.allow(me):
+                    return self._send({"error": "rate limited"}, 429)
+                try:
+                    cid = int(body.get("id"))
+                except (TypeError, ValueError):
+                    return self._send({"error": "id must be an integer"}, 400)
+                return self._send(self.ctx.cue_store.ack(cid, me))
+            if p in (["cockpit", "graphic-takes"],
+                     ["cockpit", "graphic-takes", "request"]):
+                me = self._console_auth()
+                if me is None:
+                    return None
+                if not self.ctx._graphic_take_rl.allow(me):
+                    return self._send({"error": "rate limited"}, 429)
+                name = cockpit_display_name(schedule_rows(self.ctx.relay), me)
+                if name == me and self.ctx.crew_source:
+                    name = next((row[0] for row in self.ctx.crew_source.get()
+                                 if console_auth.streamer_key(row[0]) == me), me)
+                source = str(body.get("source") or "")
+                if p[-1] == "request":
+                    payload, status = request_graphic_take(
+                        self.ctx.relay, self.ctx._take_modes.snapshot(), self._console_roles(me),
+                        me, name, source, self.ctx._graphic_requests, self.ctx.chat_store,
+                        time.time(), display_name=asset_labels(self.ctx.graphics_dir).get(source))
+                    return self._send(payload, status)
+                payload, status = apply_graphic_take(
+                    self.ctx.relay, self.ctx.relay._obs if _obs_ws is not None else None,
+                    self.ctx._take_modes.snapshot(), self._console_roles(me), name,
+                    source, body.get("on") is not False,
+                    self.ctx._crew_takes, self.ctx.flag_graphic_store, self.ctx.chat_store,
+                    display_name=asset_labels(self.ctx.graphics_dir).get(source))
+                self.ctx._takes_state["value"] = None
+                return self._send(payload, status)
+            if p == ["cockpit", "cue-back"]:
+                # Commentator -> director cue-back (#377). Identity-scoped
+                # (the sender name is the token's streamer, never client-
+                # declared, like chat); stored as origin="commentator" so it
+                # surfaces only on the Director Panel, never in any cockpit.
+                me = self._console_auth()
+                if me is None:
+                    return None
+                if not self.ctx.cue_store:
+                    return self._send({"error": "cues disabled"}, 404)
+                if not self.ctx._cockpit_cueback_rl.allow(me):
+                    return self._send({"error": "rate limited"}, 429)
+                name = cockpit_display_name(schedule_rows(self.ctx.relay), me)
+                return self._send(self.ctx.cue_store.add(
+                    target=cue_admin.CUE_BACK_TARGET, level="info",
+                    text=body.get("text"), from_name=name,
+                    origin=cue_admin.ORIGIN_COMMENTATOR))
+            return self._send({"error": "unknown", "path": self.path}, 404)
+        return UNHANDLED
+
+    def _post_crew(self, p, body):
+        """Crew chat, substitution notes, cues and submissions. UNHANDLED when no route matches."""
+        if p == ["chat", "send"]:
+            if not self.ctx.chat_store:
+                return self._send({"error": "chat disabled"}, 404)
+            return self._send(self.ctx.chat_store.add(
+                user=body.get("user"), text=body.get("text")))
+        if p == ["substitution", "note"]:
+            return self._send(self.ctx.relay.annotate_substitution_reason(body.get("reason")))
+        if p == ["cues", "send"]:
+            if not self.ctx.cue_store:
+                return self._send({"error": "cues disabled"}, 404)
+            rows = schedule_rows(self.ctx.relay)
+            live_idx = self.ctx.relay.on_air_row_idx()
+            cur = live_schedule_row(rows, live_idx)
+            on_air_key = asset_key(cur["streamer"]) if cur else None
+            target = cue_admin.resolve_target(body.get("target"),
+                                              on_air_key, asset_key)
+            if not target:
+                return self._send({"error": "unknown target (nobody on air?)"}, 400)
+            return self._send(self.ctx.cue_store.add(
+                target=target, level=(body.get("level") or "").strip(),
+                text=body.get("text")))
+        if p == ["race-control", "cues"]:
+            # RC -> commentator note (#376). Authorized in _console_gate
+            # (race_control capability); reachable only under /console.
+            # Stored as an info-level cue with origin="race_control" so it
+            # renders in the cockpit's rolling RC card, never as a director
+            # toast. Target resolves like a director cue (on-air/all/name).
+            if not self.ctx.cue_store:
+                return self._send({"error": "cues disabled"}, 404)
+            rows = schedule_rows(self.ctx.relay)
+            live_idx = self.ctx.relay.on_air_row_idx()
+            cur = live_schedule_row(rows, live_idx)
+            on_air_key = asset_key(cur["streamer"]) if cur else None
+            target = cue_admin.resolve_target(body.get("target"),
+                                              on_air_key, asset_key)
+            if not target:
+                return self._send({"error": "unknown target (nobody on air?)"}, 400)
+            return self._send(self.ctx.cue_store.add(
+                target=target, level="info", text=body.get("text"),
+                from_name=cue_admin.RACE_CONTROL_FROM,
+                origin=cue_admin.ORIGIN_RACE_CONTROL))
+        if p[:1] == ["submissions"]:
+            # Director approve/reject (issue #193). Tailnet-only (not
+            # funnelled). Reject needs no webhook; approve writes the
+            # schedule via the existing setup_ctl.schedule_set path.
+            if not self.ctx.submission_store:
+                return self._send({"error": "submissions disabled"}, 404)
+            if p == ["submissions", "reject"]:
+                entry = self.ctx.submission_store.pop(body.get("id"), "reject")
+                if entry is None:
+                    return self._send({"error": "no such submission"}, 404)
+                return self._send({"ok": True, "id": entry["id"]})
+            if p == ["submissions", "approve"]:
+                if not self.ctx.setup_ctl:
+                    return self._send({"error": "setup control disabled"}, 404)
+                entry = self.ctx.submission_store.get(body.get("id"))
+                if entry is None:
+                    return self._send({"error": "no such submission"}, 404)
+                # Same mechanism the panel's Schedule editor uses: write
+                # the Sheet; the URL applies on the next /reload (the relay
+                # never tears a feed mid-stint). Pass the row's own
+                # streamer + stint so the optimistic local inject keeps
+                # them (both are Configuration vocab, from the sheet). The
+                # save is async: a valid one answers `pending` at once and
+                # the relay keeps the link until the sheet has it, so the
+                # submission is cleared then; a validation error keeps it.
+                # Branch on the ENTRY's recorded mode (not the relay's
+                # current mode) so a director can approve a qualifying
+                # submission into the Qualifying tab regardless of what
+                # mode the relay happens to be in right now.
+                writer = (self.ctx.setup_ctl.qualifying_set
+                          if entry.get("mode") == "qualifying"
+                          else self.ctx.setup_ctl.schedule_set)
+                res = writer(
+                    entry["target_line"], url=entry["proposed_url"],
+                    name=entry["streamer_name"], stint=entry["target_stint"])
+                if res.get("error"):
+                    return self._send(res)
+                self.ctx.submission_store.pop(entry["id"], "approve")
+                # Heads-up to the crew that the link is now scheduled, with
+                # deliberately no @here ping (no-op without a webhook).
+                self._notify_approval(entry)
+                return self._send({"ok": True, "id": entry["id"], **res})
+            return self._send({"error": "unknown", "path": self.path}, 404)
+        return UNHANDLED
+
+    def _post_race(self, p, body, who):
+        """The driver race's corrections and Race Control's race data. UNHANDLED when no route matches."""
+        if p[:2] == ["drivers", "race"] and self.ctx.driver_race_svc is not None:
+            action = p[2] if len(p) == 3 else None
+            if action not in RACE_ACTIONS_WITHOUT_TELEMETRY and not self.ctx.relay.driver_telemetry():
+                return self._send({"ok": False, "error": DRIVER_TELEMETRY_OFF}, 409)
+            if action == "change" and self._rejected(body.get("conn")):
+                return self._send({"ok": False, "error": "this driver was rejected"}, 409)
+            if action in ("quali", "quali-lap", "fastest", "compound", "estimate", "retire",
+                          "driver-name", "dc", "early-exit-dismiss", "tyre-set", "tower-sync") and self.ctx.hud_source:
+                roster = self.ctx.hud_source.roster_names()
+                named = [body.get(k) for k in ("entry", "ref") if body.get(k) is not None]
+                if roster and any(n not in roster for n in named):
+                    return self._send({"ok": False, "error": "unknown entry"}, 400)
+            if action == "tower-sync":
+                code, out = tower_sync_post(self.ctx.relay, self.ctx.driver_race_svc, body, who)
+                return self._send(out, code)
+            if action == "settings":
+                if "visible" in body and str(who).startswith("race_control:"):
+                    # Putting the dashboard on air is a program change: director only.
+                    return self._send({"ok": False, "error": "the director shows the dashboard"}, 403)
+                try:
+                    return self._send({"ok": True,
+                                       "settings": self.ctx.driver_race_svc.set_settings(body, who)})
+                except ValueError as exc:
+                    return self._send({"ok": False, "error": str(exc)}, 400)
+            if action == "recording" or p[2:] == ["recording", "event"]:
+                return self._recording_post(p[3] if len(p) == 4 else None, body, who)
+            if action in ("formation-lap", "hud-message"):
+                text = FORMATION_MESSAGE if action == "formation-lap" else body.get("text")
+                if not isinstance(text, str):
+                    return self._send({"ok": False, "error": "text is the message, or empty to clear"}, 400)
+                err, code = self.ctx.hud_message_error(text)
+                if err:
+                    return self._send({"ok": False, "error": err}, code)
+                with self.ctx._red_flag_lock:
+                    now = time.monotonic()
+                    if now - self.ctx._hud_msg_last.get(who, -HUD_MESSAGE_MIN_S) < HUD_MESSAGE_MIN_S:
+                        return self._send({"ok": False, "error": "one HUD message change per second"}, 429)
+                    self.ctx._hud_msg_last[who] = now
+                    self.ctx.driver_race_svc.log(who, "hud_message", text=text)
+                    res = self.ctx.setup_ctl.set_field("racecontrol", text)
+                    if not res.get("error"):
+                        self.ctx.relay.rc_red_flag_banner = False    # the desk's message now
+                if res.get("error"):
+                    return self._send({"ok": False, "error": res["error"]}, 400)
+                return self._send({"ok": True, "race": self.ctx.driver_race_svc.standings()})
+            if action == "safety-car":
+                on, kind = body.get("on"), body.get("kind", "sc")
+                if not isinstance(on, bool) or not isinstance(kind, str) or kind not in flag_signal.KINDS:
+                    return self._send({"ok": False, "error": "on is true or false, kind sc or vsc"}, 400)
+                with self.ctx._red_flag_lock:
+                    now = time.monotonic()
+                    if now - self.ctx._sc_last.get(who, -HUD_MESSAGE_MIN_S) < HUD_MESSAGE_MIN_S:
+                        return self._send({"ok": False, "error": "one Safety Car change per second"}, 429)
+                    self.ctx._sc_last[who] = now
+                    state, problems, hints = self.ctx.driver_race_svc.safety_car_state(), [], []
+                    if (state is not None) != on or (on and state.get("kind", "sc") != kind):
+                        if on:
+                            shown, problems, hints = self.ctx.flag_on_air(flag_signal.KINDS[kind])
+                        elif self.ctx.driver_race_svc.red_flag_out():
+                            shown = []         # in under the red flag: red stays up
+                        else:
+                            shown, problems, hints = self.ctx.flag_on_air(flag_signal.GREEN)
+                        try:
+                            self.ctx.driver_race_svc.safety_car(who, on, shown, kind)
+                        except OSError as exc:
+                            return self._send({"ok": False, "error": f"the Safety Car was not saved: {exc}",
+                                               "problems": problems}, 500)
+                return self._send({"ok": True, "race": self.ctx.driver_race_svc.standings(), "problems": problems,
+                                   "hints": hints})
+            def _new_race_event(w):
+                if getattr(self.ctx.relay, "tower_sync", None) is not None:
+                    self.ctx.relay.tower_sync.clear_all()
+                self.ctx.driver_race_svc.new_event(w, qualifying=body.get("qualifying") is True)
+            commands = {"final-lap": self.ctx.driver_race_svc.final_lap,
+                        "finish": self.ctx.driver_race_svc.finish, "reset": self.ctx.driver_race_svc.reset,
+                        "new-event": _new_race_event}
+            if action in commands:
+                before = self.ctx.driver_race_svc.standings()["state"] if action == "final-lap" else None
+                commands[action](who)
+                out = {"ok": True, "state": self.ctx.driver_race_svc.standings()["state"]}
+                if action == "final-lap":
+                    # A late press after the leader's flag shows the flag, not a lasting Final Lap.
+                    text = CHEQUERED_MESSAGE if before in ("finishing", "finished") else FINAL_LAP_MESSAGE
+                    err, _code = self.ctx.hud_message_error(text)
+                    if err:
+                        out["banner"] = err
+                    else:
+                        with self.ctx._red_flag_lock:
+                            self.ctx.driver_race_svc.log(who, "hud_message", text=text)
+                            out["banner"] = self.ctx.setup_ctl.set_field("racecontrol", text).get("error") or "ok"
+                            if out["banner"] == "ok":
+                                self.ctx.relay.rc_red_flag_banner = False
+                return self._send(out)
+            # Race Control actions (#1113), with the desk's identity (#1114).
+            svc, b = self.ctx.driver_race_svc, body
+            actions = {
+                "red-flag": lambda: svc.red_flag(who, b.get("mode")),
+                "red-flag-answer": lambda: svc.answer_crash(who, b.get("choice"), b.get("crash")),
+                "restart-point": lambda: svc.restart_point(who, b.get("time"), b.get("crash")),
+                "restart-order": lambda: svc.restart_order(who, b.get("order"), b.get("rev"), b.get("crash")),
+                "restart-stint": lambda: svc.restart_stint(who, b.get("next"), b.get("crash")),
+                "restart-tyres": lambda: svc.set_restart_tyres(who, b.get("new"), b.get("crash")),
+                "tyre-set": lambda: svc.decide_tyres(who, b.get("entry"), b.get("index"),
+                                                      b.get("change"), b.get("code")),
+                "red-flag-end": lambda: svc.end_red_flag(who, b.get("crash")),
+                "restart-mode": lambda: svc.set_restart_mode(who, b.get("mode")),
+                "go-time": lambda: svc.go_time(who, b.get("entry"), b.get("seconds")),
+                "go-start": lambda: svc.go_start(who, b.get("class"), b.get("entry")),
+                "go-given": lambda: svc.go_given(who, b.get("entry")),
+                "go-manual": lambda: svc.go_manual(who, b.get("entry"), b.get("on", True)),
+                "release": lambda: svc.release(who),
+                "start": lambda: svc.race_start(who, self.ctx.timer_store.start_lock if self.ctx.timer_store else None),
+                "rejoin": lambda: svc.rejoin(who, b.get("entry"), b.get("on", True)),
+                "correct": lambda: svc.correct(who, b.get("entry"), b.get("metres", 0.0),
+                                               b.get("pit_stops", 0), b.get("reason", "")),
+                "change": lambda: svc.override_change(who, b.get("entry"), b.get("conn"),
+                                                      b.get("anchor", "now")),
+                "early-exit-dismiss": lambda: svc.dismiss_early(who, b.get("entry")),
+                "fastest": lambda: svc.set_fastest(who, b.get("entry"), b.get("driver"),
+                                                   b.get("ms"), b.get("class")),
+                "quali": lambda: svc.set_quali(who, b.get("entry"), b.get("ms"),
+                                               b.get("clear") is True),
+                "quali-lap": lambda: svc.add_quali_lap(who, b.get("entry"), b.get("ms")),
+                "compound": lambda: svc.set_compound(who, b.get("entry"), b.get("code")),
+                "estimate": lambda: svc.estimate(who, b.get("entry"), b.get("ref"), b.get("seconds"),
+                                                 b.get("clear") is True, b.get("ahead", False)),
+                "retire": lambda: svc.retire(who, b.get("entry"), b.get("on", True)),
+                "dc": lambda: svc.hand_dc(who, b.get("entry"), b.get("seconds", 0)),
+                "driver-name": lambda: svc.set_driver_name(who, b.get("entry"), b.get("name"),
+                                                           b.get("driver", "")),
+                "quali-advance": lambda: svc.quali_advance(who, b.get("segment"), b.get("entries"),
+                                                           b.get("clear") is True),
+            }
+            if action == "unlock-start":
+                if str(who).startswith("race_control:"):
+                    return self._send({"ok": False, "error": "the director unlocks Race start"}, 403)
+                if body.get("timer") == "fresh" and self.ctx.timer_store and not self.ctx.timer_store.sheet_known():
+                    # A reset stamped now would outrank another machine's running anchor.
+                    return self._send({"ok": False, "error": TIMER_TAB_UNREAD}, 409)
+                try:
+                    race = self.ctx.driver_race_svc.unlock_start(who, body.get("timer"))
+                except ValueError as exc:
+                    return self._send({"ok": False, "error": str(exc)}, 400)
+                if body.get("timer") == "fresh" and self.ctx.timer_store:
+                    self.ctx.timer_store.reset()
+                return self._send({"ok": True, "race": race})
+            lock = race_start_lock(self.ctx.driver_race_svc, self.ctx.timer_store) if action == "start" else None
+            if lock:
+                return self._send({"ok": False, "error": lock}, 409)
+            if action == "stint-laps":
+                sched = getattr(self.ctx.relay, "race_source", None)
+                if self.ctx.relay.solo or self.ctx.setup_ctl is None or not hasattr(sched, "stint_laps"):
+                    return self._send({"ok": False, "error": "stint lap counts need an endurance "
+                                                            "Schedule"}, 409)
+                if "laps" not in body:
+                    return self._send({"ok": False, "error": "laps is a number or null"}, 400)
+                if "class" in body:
+                    cls = self.ctx.driver_race_svc.known_class(body.get("class"))
+                    if cls is None:
+                        return self._send({"ok": False, "error": "unknown class"}, 400)
+                    cls, err = self.ctx.setup_ctl.class_laps_check(body.get("row"), cls, body.get("laps"))
+                else:
+                    err = self.ctx.setup_ctl._lap_count_error(body.get("row"), body.get("laps"))
+                if err:
+                    return self._send({"ok": False, "error": err}, 400)
+                extra = {"class": cls} if "class" in body else {}
+                self.ctx.driver_race_svc.log(who, "stint_laps", row=body["row"], laps=body.get("laps"), **extra)
+                if extra:
+                    self.ctx.setup_ctl.schedule_class_laps(body["row"], cls, body.get("laps"))
+                else:
+                    self.ctx.setup_ctl.schedule_laps(body["row"], body.get("laps"))
+                stints = schedule_stints(sched, self.ctx.driver_race_svc.event_lap_count) \
+                    if self.ctx.relay.mode == "race" else None
+                if stints is not None:   # the race and the desk see it at once
+                    self.ctx.driver_race_svc.set_stints(*stints)
+                return self._send({"ok": True, "race": self.ctx.driver_race_svc.standings()})
+            if action in actions:
+                try:
+                    return self._send({"ok": True, "race": actions[action]()})
+                except (driver_race.RaceStartLocked, driver_race.CrashAnswered,
+                        driver_race.RestartOrderStale) as exc:
+                    return self._send({"ok": False, "error": str(exc)}, 409)
+                except RuntimeError:
+                    if action not in ("restart-point", "dc"):
+                        raise
+                    return self._send({"ok": False, "error": "recording unavailable"}, 503)
+                except ValueError as exc:
+                    return self._send({"ok": False, "error": str(exc)}, 400)
+            return self._send({"error": "not found"}, 404)
+        return UNHANDLED
+
+    def _post_drivers(self, p, body, who):
+        """Driver hub actions, the timing host and Race Control's RED FLAG. UNHANDLED when no route matches."""
+        if p == ["drivers", "timing-host", "reload"] and self.ctx._timing_pub[0] is not None:
+            # Tailnet only: deploy, settings and the path switch nudge the publisher.
+            self.ctx._timing_pub[0].reload()
+            return self._send({"ok": True})
+        if len(p) == 3 and p[:2] == ["drivers", "requests"] and self.ctx._requests is not None \
+                and self.ctx.driver_hub is not None:
+            return self._driver_request(p[2], body, who)
+        if p == ["drivers", "disconnect"] and self.ctx.driver_hub is not None:
+            conn = str(body.get("conn") or "")
+            done = self.ctx.driver_hub.disconnect(conn)
+            if done and self.ctx.driver_race_svc is not None:
+                self.ctx.driver_race_svc.log(who, "disconnect", conn=conn)
+            if done and self.ctx._requests is not None:
+                try:
+                    self.ctx._requests.disconnect(conn)      # so a restart keeps refusing it
+                except OSError:
+                    return self._send({"ok": False, "error": "the disconnect could not be saved: "
+                                       "it holds until the relay restarts"}, 500)
+            return self._send({"ok": done})
+        if p == ["drivers", "reassign"] and self.ctx.driver_hub is not None:
+            conn, entry = str(body.get("conn") or ""), body.get("entry")
+            if self._rejected(conn):
+                return self._send({"ok": False, "error": "this driver was rejected"}, 409)
+            roster = self.ctx.hud_source.roster_names() if self.ctx.hud_source else []
+            if not isinstance(entry, str) or not 0 < len(entry) <= driver_invite.MAX_ENTRY \
+                    or (roster and entry not in roster):
+                return self._send({"ok": False, "error": "unknown entry"}, 400)
+            if not self.ctx.driver_hub.reassign(conn, entry):
+                return self._send({"ok": False, "error": "unknown sender"}, 400)
+            req = self.ctx._requests.get(conn) if self.ctx._requests else None
+            if req and req["status"] == "approved":     # a Move persists like a correction
+                fail = None
+                try:
+                    self.ctx._requests.correct(conn, who, entry=entry, segment=req["segment"], name=req["name"])
+                except KeyError:
+                    fail = "this request is gone: the invite link was renewed", 404
+                except driver_requests.Decided as exc:
+                    fail = str(exc), 409
+                except ValueError:
+                    fail = "unknown entry", 400
+                except OSError:
+                    fail = "the decision could not be saved", 500
+                if fail:            # the hub goes back to the saved request
+                    self.ctx.driver_hub.update(conn, req["entry"], req["segment"], req["name"])
+                    return self._send({"ok": False, "error": fail[0]}, fail[1])
+            if self.ctx.driver_race_svc is not None:
+                self.ctx.driver_race_svc.log(who, "reassign", conn=conn, entry=entry)
+            return self._send({"ok": True})
+        if p == ["race-control", "red-flag"]:
+            # The full RED FLAG from Race Control (#1114): the Standby Cover, the
+            # HUD banner and the race's red flag mode. Reached only under /console.
+            on = body.get("on") is not False
+            if on and self.ctx.driver_race_svc is not None and self.ctx.driver_race_svc.result_frozen():
+                # After the frozen end nothing is held: no cover or banner goes up.
+                return self._send({"ok": False, "error": driver_race.RESULT_FROZEN}, 409)
+            now = time.monotonic()
+            cover, note, banner = False, "obs unavailable", {"error": "not raised here"}
+            hud = getattr(self.ctx.setup_ctl, "hud", None)
+            with self.ctx._red_flag_lock:
+                if now - self.ctx._red_flag_last.get(who, -RED_FLAG_MIN_S) < RED_FLAG_MIN_S:
+                    return self._send({"ok": False, "error": "one red flag change per 2 s"}, 429)
+                self.ctx._red_flag_last[who] = now
+            if not on and getattr(self.ctx.relay, "rc_red_flag_banner", False) and hasattr(hud, "refresh"):
+                with self.ctx._red_flag_read:
+                    if self.ctx._red_flag_read_at[0] < now:     # else a read began after this request
+                        self.ctx._red_flag_read_at[0] = time.monotonic()
+                        hud.refresh(timeout=5)      # the Sheet now, not the last poll
+            with self.ctx._red_flag_lock:
+                # Lowering undoes only a cover this route turned on: never an
+                # auto-cover over a dead feed (#495) or the director's own.
+                owned = getattr(self.ctx.relay, "rc_red_flag_raised", False)
+                # The banner has its own claim: the cover may be the director's or
+                # unreachable while this desk's banner is on air.
+                banner_owned = getattr(self.ctx.relay, "rc_red_flag_banner", False)
+                if not on and banner_owned and hud is not None \
+                        and hud.data().get("raceControl") != RED_FLAG_BANNER:
+                    banner_owned = self.ctx.relay.rc_red_flag_banner = False    # changed in the Sheet
+                if (on or owned) and _obs_ws is not None:
+                    scene = _obs_ws.graphic_scene(self.ctx.relay.solo)
+                    state, note = self.ctx.relay._obs.read_obs_state([(scene, STANDBY_COVER_SOURCE)], [])
+                    was_up = bool(state and ((state.get("sources") or [{}])[0] or {}).get("enabled"))
+                    if on and was_up:
+                        cover, note = True, None
+                    elif state is not None:
+                        cover, note = self.ctx.relay._obs.set_scene_item_enabled(scene, STANDBY_COVER_SOURCE, on)
+                    if state is not None:
+                        note_cover(self.ctx.relay, on if cover else was_up)
+                        release_auto_cover(self.ctx.relay, on and (cover or was_up))
+                    # A second raise keeps the claim; a failed lower keeps it too.
+                    self.ctx.relay.rc_red_flag_raised = (
+                        bool(owned or (cover and not was_up)) if on else not cover)
+                if (on or banner_owned) and not self.ctx.setup_ctl:
+                    banner = {"error": "no Setup tab control"}
+                elif on:
+                    before = hud.data().get("raceControl") or "" if hud is not None else ""
+                    banner = self.ctx.setup_ctl.set_field("racecontrol", RED_FLAG_BANNER)
+                    if not banner.get("error") and not banner_owned:
+                        self.ctx.relay.rc_red_flag_prev_banner = "" if before == RED_FLAG_BANNER else before
+                elif banner_owned:
+                    prev = getattr(self.ctx.relay, "rc_red_flag_prev_banner", "")
+                    banner = self.ctx.setup_ctl.set_field("racecontrol", prev)
+                    if banner.get("error") and prev:    # left the vocabulary meanwhile
+                        banner = self.ctx.setup_ctl.set_field("racecontrol", "")
+                if on or banner_owned:
+                    self.ctx.relay.rc_red_flag_banner = on if not banner.get("error") else banner_owned
+                flag_key = "red" if on else self.ctx.after_red_flag() if self.ctx.red_on_air() else None
+            race, race_error = None, None
+            if self.ctx.driver_race_svc is not None:
+                try:
+                    race = (self.ctx.driver_race_svc.red_flag(who) if on
+                            else self.ctx.driver_race_svc.log(who, "red_flag_cover_down"))
+                except ValueError as exc:      # cover and banner went up: a red flag either way
+                    race_error = str(exc)
+            with self.ctx._red_flag_lock:               # after the hold: a slow OBS never delays it
+                _shown, flag_problems, flag_hints = self.ctx.flag_on_air(flag_key) if flag_key else ([], [], [])
+            LOG.warning("RED FLAG %s by %s (cover %s)", "raised" if on else "lowered",
+                        str(who).replace("\r", "").replace("\n", "")[:60],
+                        "ok" if cover else note)
+            # The OBS note can name the WebSocket host: keep it in the relay log.
+            return self._send({"ok": True, "on": on, "cover": cover,
+                               "note": None if cover else ("cover not changed" if on or owned
+                                                           else "not raised from this desk"),
+                               "banner": banner.get("error") or "ok", "race": race,
+                               "race_error": race_error, "flag": "; ".join(flag_problems) or "ok",
+                               "flag_hint": "; ".join(flag_hints) or None})
+        return UNHANDLED
+
+    def _post_event(self, p, body):
+        """The telemetry probe reset, the league and the event title. UNHANDLED when no route matches."""
+        if p == ["telemetry", "probe", "reset"]:
+            if self.ctx.telemetry_probe_obj is None:
+                return self._send({"enabled": False}, 404)
+            self.ctx.telemetry_probe_obj.reset()
+            return self._send({"ok": True})
+        if p and p[0] == "league":
+            return self._league_post(p[1:], body)
+        if p == ["event", "title"]:
+            # Director live-edit of the free-text event title (#207). Tailnet
+            # trust boundary like the rest of the panel; persisted to
+            # event.json so it survives a restart and a takeover pull.
+            if not self.ctx.event_store:
+                return self._send({"error": "event title disabled"}, 404)
+            title = self.ctx.event_store.set(body.get("title"))
+            return self._send({"ok": True, "title": title})
+        return UNHANDLED
+
+    def _post_obs(self, p, body):
+        """OBS controls and feed quality. UNHANDLED when no route matches."""
+        if p == ["obs", "intermission"]:
+            if not intermission_live.allow_control_origin(self.headers):
+                return self._send({"ok": False, "error": "Cross-origin Intermission control refused."}, 403)
+            payload, status = self.ctx._intermission.apply(body.get("action"), body.get("key"))
+            return self._send(payload, status)
+        if p == ["obs", "scene"]:
+            if _obs_ws is None:
+                return self._send({"error": "obs unavailable"}, 503)
+            transition = body.get("transition")
+            duration = body.get("duration")
+            if duration is not None:
+                try:
+                    duration = max(0, min(10000, int(duration)))
+                except (TypeError, ValueError):
+                    duration = None
+            ok, note = self.ctx.relay._obs.set_current_program_scene(
+                body.get("scene"), transition=transition, duration_ms=duration)
+            if not ok:
+                return self._send({"ok": False, "error": note}, 503)
+            return self._send({"ok": True, "note": note} if note
+                              else {"ok": True})
+        if p == ["obs", "graphics", "mode"]:
+            # The director's live override of a crew role's take mode.
+            before = self.ctx._take_modes.snapshot()
+            changed = self.ctx._take_modes.set(body.get("role"), body.get("mode"))
+            if changed is None:
+                return self._send({"ok": False,
+                                   "error": "role or mode unknown"}, 400)
+            if self.ctx._take_modes.snapshot() != before:
+                self.ctx._graphic_requests.drop_pending()
+            LOG.info("graphic take: %s mode set to %s", *changed)
+            return self._send({"ok": True, "modes": self.ctx._take_modes.snapshot()})
+        if len(p) == 4 and p[:3] == ["obs", "graphics", "request"]:
+            try:
+                rid = int(p[3])
+            except ValueError:
+                return self._send({"ok": False, "error": "bad request id"}, 400)
+            payload, status = answer_graphic_request(
+                self.ctx.relay, self.ctx.relay._obs if _obs_ws is not None else None, rid,
+                body.get("action"), self.ctx._graphic_requests, self.ctx._crew_takes,
+                self.ctx.flag_graphic_store, self.ctx.chat_store, time.time())
+            self.ctx._takes_state["value"] = None
+            return self._send(payload, status)
+        if p == ["obs", "source"]:
+            # `toggle: true` flips the state OBS reports (the panel's keys), with
+            # `from` only while OBS still reports the state the key shows;
+            # without toggle `on` decides, as before.
+            toggle = body.get("toggle") is True
+            shown = body.get("from") if toggle and isinstance(body.get("from"), bool) else None
+            cover = body.get("source") == STANDBY_COVER_SOURCE
+            if _obs_ws is None and not (toggle and cover):
+                return self._send({"error": "obs unavailable"}, 503)
+            ok, enabled, note, changed = False, None, "obs unavailable", False
+            if _obs_ws is not None:
+                self.ctx._crew_takes.forget(body.get("source"))
+                ok, enabled, note, changed = switch_scene_item(
+                    self.ctx.relay._obs, body.get("scene"), body.get("source"),
+                    None if toggle else bool(body.get("on")), shown)
+            # A toggle ends the desk's claim on the cover only by lowering it.
+            if ok and cover and (changed and not enabled if toggle else True):
+                self.ctx.relay.rc_red_flag_raised = False
+            if ok:
+                if cover:
+                    note_cover(self.ctx.relay, enabled)
+                    release_auto_cover(self.ctx.relay, enabled)
+                return self._send({"ok": True, "enabled": enabled, "changed": changed})
+            payload = {"ok": False, "error": note}
+            if toggle and cover:
+                # RED FLAG still needs a direction for the banner and the race.
+                if enabled is not None:      # read, but not switched: the press counts
+                    note_cover(self.ctx.relay, not enabled)
+                    payload.update(red_flag=enabled, changed=True)
+                else:
+                    raised = red_flag_on_record(
+                        self.ctx.relay, getattr(self.ctx.setup_ctl, "hud", None) or self.ctx.hud_source)
+                    payload["changed"] = shown in (None, raised)
+                    payload["red_flag"] = not raised if payload["changed"] else raised
+                    note_cover(self.ctx.relay, payload["red_flag"])   # so the next press goes the other way
+            return self._send(payload, 503)
+        if p == ["obs", "audio"]:
+            if _obs_ws is None:
+                return self._send({"error": "obs unavailable"}, 503)
+            inp = body.get("input")
+            if body.get("toggle") is True:
+                # The panel's Mute key: flips the mute OBS reports, like /obs/source.
+                ok, muted, note, changed = toggle_input_mute(
+                    self.ctx.relay._obs, inp, body.get("from") if isinstance(body.get("from"), bool) else None)
+                note_mute = getattr(self.ctx.relay, "note_director_mute", None)
+                if changed and note_mute is not None:
+                    note_mute(inp, muted)
+                if ok:
+                    return self._send({"ok": True, "muted": muted, "changed": changed})
+            elif "mute" in body:
+                ok, note = self.ctx.relay._obs.set_input_mute(inp, bool(body.get("mute")))
+                note_mute = getattr(self.ctx.relay, "note_director_mute", None)
+                if ok and note_mute is not None:
+                    note_mute(inp, bool(body.get("mute")))
+            elif "db" in body:
+                ok, note = self.ctx.relay._obs.set_input_volume(inp, body.get("db"))
+            else:
+                return self._send({"ok": False, "error": "audio needs db or mute"}, 400)
+            return self._send({"ok": True} if ok
+                              else {"ok": False, "error": note}, 200 if ok else 503)
+        if p == ["obs", "split-audio"]:
+            payload, status = apply_split_audio(self.ctx.relay, self.ctx.relay._obs)
+            return self._send(payload, status)
+        if p == ["obs", "split"]:
+            payload, status = apply_split_state(self.ctx.relay, self.ctx.relay._obs)
+            return self._send(payload, status)
+        if p in (["obs", "live-timing"], ["obs", "quali-result"]) and not self.ctx.relay.driver_telemetry():
+            if body.get("toggle") is True and body.get("from") is True:
+                body = {"on": False}   # a press on the shown table only takes it off
+            elif body.get("on") is not False:
+                return self._send({"ok": False, "error": DRIVER_TELEMETRY_OFF}, 409)
+        if p == ["obs", "live-timing"]:
+            if body.get("toggle") is True and not isinstance(body.get("from", False), bool):
+                return self._send({"ok": False, "error": "from must be true or false"}, 400)
+            if body.get("toggle") is True:
+                on, expect = None, body.get("from")
+            elif isinstance(body.get("on"), bool):
+                on, expect = body["on"], None
+            else:
+                return self._send({"ok": False,
+                                   "error": "live timing needs on or toggle"}, 400)
+            payload, status = set_live_timing(
+                self.ctx.relay, self.ctx.relay._obs if _obs_ws is not None else None, on, expect=expect,
+                who=getattr(self, "_race_who", None) or "tailnet",
+                race_svc=self.ctx.driver_race_svc)
+            return self._send(payload, status)
+        if p == ["obs", "quali-result"]:
+            if body.get("toggle") is True and isinstance(body.get("from", False), bool):
+                on, expect = None, body.get("from")
+            elif isinstance(body.get("on"), bool) and "toggle" not in body:
+                on, expect = body["on"], None
+            else:
+                return self._send({"ok": False, "error": "the qualifying result needs on, or toggle "
+                                                         "with from true or false"}, 400)
+            payload, status = set_quali_result(
+                self.ctx.relay, self.ctx.relay._obs if _obs_ws is not None else None, on, expect=expect,
+                who=getattr(self, "_race_who", None) or "tailnet", race_svc=self.ctx.driver_race_svc)
+            return self._send(payload, status)
+        if p == ["obs", "stint"]:
+            payload, status = apply_stint_state(self.ctx.relay, self.ctx.relay._obs, body.get("feed"),
+                                                take=body.get("take") is True)
+            # The relay now follows the picture, so the HUD follows the relay.
+            if payload.get("relay_on_air") and self.ctx.setup_ctl:
+                _push_live_schedule(self.ctx.relay, self.ctx.setup_ctl)
+            return self._send(payload, status)
+        if p == ["obs", "stream"]:
+            if _obs_ws is None:
+                return self._send({"error": "obs unavailable"}, 503)
+            if "on" not in body:
+                return self._send({"ok": False,
+                                   "error": "stream needs on"}, 400)
+            ok, note = self.ctx.relay._set_obs_stream(bool(body.get("on")))
+            return self._send({"ok": True} if ok
+                              else {"ok": False, "error": note},
+                              200 if ok else 503)
+        if p == ["obs", "state"]:
+            if _obs_ws is None:
+                return self._send({"error": "obs unavailable"}, 503)
+            sources = [(s.get("scene"), s.get("source"))
+                       for s in (body.get("sources") or [])]
+            state, note = self.ctx.relay._obs.read_obs_state(sources, body.get("inputs") or [])
+            if state is None:
+                return self._send({"ok": False, "error": note}, 503)
+            for (_scene, name), item in zip(sources, state.get("sources") or [], strict=False):
+                if name == STANDBY_COVER_SOURCE:
+                    note_cover(self.ctx.relay, (item or {}).get("enabled"))
+            return self._send({"ok": True, **state})
+        if p == ["obs", "refresh"]:
+            # Reload the relay-served OBS browser sources (HUD / overlay /
+            # timer); the programmatic right-click -> Refresh. Unconditional:
+            # the director presses this precisely to clear stale caches. Best-effort like
+            # the other /obs/* branches. Auto director-gated by console_policy
+            # (p[0] == "obs"); reachable over Funnel only under /console.
+            if _obs_ws is None:
+                return self._send({"error": "obs unavailable"}, 503)
+            port = self.server.server_address[1]
+            names, note = self.ctx.relay._obs.refresh_browser_inputs(
+                needle=f"127.0.0.1:{port}")
+            return self._send({"ok": True, "count": len(names),
+                               "note": note or
+                               f"Refreshed {len(names)} browser source(s)"})
+        if p == ["obs", "rebuild-rearm"]:
+            # #582: lift the auto-rebuild stand-down once the director has found
+            # the cause. Needs no OBS call. Director-gated (p[0]=="obs").
+            return self._send({"ok": True,
+                               "rearmed": self.ctx.relay.rearm_rebuild_guard("director")})
+        if p == ["obs", "feed-reset"]:
+            # Manual: force OBS to reconnect ONE feed's media source. The new
+            # consumer re-joins with a fresh demuxer at prebuffer_s behind the
+            # live edge, so this is both the targeted fix for a frozen/stuttering
+            # picture and the director's deliberate backlog resolution (#587):
+            # everything OBS lagged beyond the reserve is dropped, at the cost of
+            # a short black dropout if the feed is on air. The panel shows that
+            # cost (reset_discards_s on /status) before the click. Same primitive
+            # the automatic drop-recovery uses (_obs_reconnect_now); only a human
+            # triggers it to shed a backlog. Director-gated (p[0]=="obs").
+            if _obs_ws is None:
+                return self._send({"error": "obs unavailable"}, 503)
+            key = feed_reset_target(body.get("feed"), self.ctx.relay.feeds)
+            if key is None:
+                return self._send({"ok": False,
+                    "error": f"unknown feed {body.get('feed')!r}"}, 400)
+            names, note = self.ctx.relay.obs_feed_reset(key)
+            return self._send({"ok": True, "feed": key, "count": len(names),
+                               "rebuilt": names,
+                               "note": note or f"Reconnected OBS to Feed {key}"})
+        if len(p) == 3 and p[0] == "feed" and p[2] == "quality":
+            # Manual quality-profile control (#493): director pins a feed
+            # to a lower-bandwidth streamlink profile, or releases it back
+            # to auto-managed FULL. No URL in the request -> no SSRF surface.
+            # Director-gated by console_policy (p[0]=="feed", like activate/
+            # deactivate); reachable over Funnel only under /console.
+            which = (p[1] or "").upper()
+            tier = parse_quality_tier(body.get("tier"))
+            if which not in ("A", "B") or tier is None:
+                return self._send({"ok": False,
+                    "error": "usage: POST /feed/<A|B>/quality {\"tier\": full|robust|emergency|auto}"}, 400)
+            return self._send({"ok": True, **self.ctx.relay.set_feed_quality(which, tier)})
+        return UNHANDLED
+
+    def _post_parts(self, p, body):
+        """Part start and end. UNHANDLED when no route matches."""
+        if p == ["parts", "start"]:
+            if self.ctx.part_store is None or self.ctx.producer_source is None or _obs_ws is None:
+                return self._send({"ok": False, "error": "parts unavailable"}, 503)
+            rows = producer_mod.active_producer_rows(
+                self.ctx.producer_source.get(), self.ctx.relay.mode)
+            ok, res = parts_mod.validate_start(body, rows, self.ctx.part_store.get())
+            if not ok:
+                return self._send({"ok": False, "error": res[0]}, res[1])
+            idx = res
+            st, _n = self.ctx.relay._obs.read_obs_state([], [])
+            if (isinstance(st, dict) and isinstance(st.get("stream"), dict)
+                    and st["stream"].get("active")):
+                return self._send({"ok": False,
+                    "error": "already streaming: end the current Part first"}, 409)
+            ref = (rows[idx - 1].get("stream_key") or "").strip()
+            if not ref:
+                return self._send({"ok": False,
+                    "error": "Part {} has no stream-key reference "
+                             "(Producer tab)".format(idx)}, 400)
+            ok2, note = apply_stream_service_for_ref(
+                ref, self.ctx.channel_csv_url, self.ctx.push_url, self.ctx.relay._obs.set_stream_service)
+            if not ok2:
+                return self._send({"ok": False, "error": note}, 502)
+            ok3, note3 = self.ctx.relay._set_obs_stream(True)
+            if not ok3:
+                return self._send({"ok": False, "error": note3}, 503)
+            self.ctx.part_store.mark_live(idx)
+            plabel = (rows[idx - 1].get("part")
+                      if 1 <= idx <= len(rows) else "") or f"Part {idx}"
+            if self.ctx.health_store is not None:
+                try:
+                    self.ctx.health_store.record_event(
+                        time.time(), "part_start",
+                        label=f"{plabel} started",
+                        producer=self.ctx.relay.producer_name,
+                        metadata={"index": idx})
+                except Exception:   # noqa: BLE001  best-effort
+                    pass
+            # Echo the applied part label + active mode so the panel/operator can
+            # confirm WHICH part (and mode) went live, a race-vs-qualifying
+            # mismatch (wrong stream key) is then obvious at the moment of Start.
+            return self._send({"ok": True, "index": idx,
+                               "part": plabel, "mode": self.ctx.relay.mode})
+        if p == ["parts", "end"]:
+            if self.ctx.part_store is None or _obs_ws is None:
+                return self._send({"ok": False, "error": "parts unavailable"}, 503)
+            rows = (producer_mod.active_producer_rows(self.ctx.producer_source.get(), self.ctx.relay.mode)
+                    if self.ctx.producer_source is not None else [])
+            ok, res = parts_mod.validate_end(body, rows, self.ctx.part_store.get())
+            if not ok:
+                return self._send({"ok": False, "error": res[0]}, res[1])
+            pre_vm = parts_mod.parts_view_model(rows, self.ctx.part_store.get(),
+                                                stream_active=True)
+            is_last = bool(pre_vm.get("live") and pre_vm.get("count")
+                           and pre_vm.get("index") == pre_vm.get("count"))
+            ok2, note = self.ctx.relay._set_obs_stream(False, final_part=is_last)
+            if not ok2:
+                return self._send({"ok": False, "error": note}, 503)
+            self.ctx.part_store.end()
+            if self.ctx.health_store is not None:
+                try:
+                    plabel = (rows[res - 1].get("part")
+                              if 1 <= res <= len(rows) else "") or f"Part {res}"
+                    self.ctx.health_store.record_event(
+                        time.time(), "part_end",
+                        label=f"{plabel} ended",
+                        producer=self.ctx.relay.producer_name,
+                        metadata={"index": res})
+                except Exception:   # noqa: BLE001  best-effort
+                    pass
+            if is_last:
+                self._send({"ok": True, "index": res, "final": True})
+                self.ctx.relay._spawn_event_stop()
+                return None
+            return self._send({"ok": True, "index": res})
+        return UNHANDLED
+
+    def _post_setup(self, p, body):
+        """Writes to the Sheet's Setup, Schedule, Qualifying, Crew and POV tabs. UNHANDLED when no route matches."""
+        if not self.ctx.setup_ctl:
+            return self._send({"error": "setup control disabled"}, 404)
+        if p == ["schedule", "set"]:
+            return self._send(self.ctx.setup_ctl.schedule_set(
+                body.get("row"), body.get("url"), body.get("name"),
+                body.get("stint")))
+        if p == ["qualifying", "set"]:
+            return self._send(self.ctx.setup_ctl.qualifying_set(
+                body.get("row"), body.get("url"), body.get("name"),
+                body.get("stint")))
+        if p == ["crew", "set"]:
+            return self._send(self.ctx.setup_ctl.crew_set(
+                body.get("row"), body.get("name"),
+                body.get("director"), body.get("producer"),
+                body.get("commentator"), body.get("race_control"),
+                body.get("discord"), body.get("race_engineer")))
+        if p == ["crew", "delete"]:
+            return self._send(self.ctx.setup_ctl.crew_delete(body.get("row")))
+        if p == ["pov", "set"]:
+            return self._send(self.ctx.setup_ctl.pov_set(body.get("url"),
+                                                body.get("name")))
+        if p == ["schedule", "sync"]:
+            return self._send(self.ctx.setup_ctl.sync_save("schedule", body.get("row")))
+        if p == ["qualifying", "sync"]:
+            return self._send(self.ctx.setup_ctl.sync_save("qualifying", body.get("row")))
+        if p == ["pov", "sync"]:
+            return self._send(self.ctx.setup_ctl.sync_save("pov"))
+        if p == ["setup", "teams"]:
+            return self._send(self.ctx.setup_ctl.set_teams(body.get("teams")))
+        return UNHANDLED
+
+
 def make_handler(relay, panel_path=None, hud_source=None, hud_path=None, assets_dir=None,
                  timer_store=None, setup_ctl=None, overlay_dir=None,
                  chat_store=None, cue_store=None, preview_path=None, graphics_dir=None,
@@ -14080,3923 +17998,73 @@ def make_handler(relay, panel_path=None, hud_source=None, hud_path=None, assets_
 
     _coach_controls_rl = console_auth.RateLimiter(limit=30, window_s=60)
 
-    class H(BaseHTTPRequestHandler):
-        timeout = REQUEST_READ_S
-
-        def setup(self):
-            super().setup()
-            self.rfile = DeadlineReader(self.rfile, self.connection)
-
-        def handle_one_request(self):
-            self.rfile.deadline = time.monotonic() + REQUEST_DEADLINE_S
-            super().handle_one_request()
-
-        def parse_request(self):
-            if not super().parse_request():
-                return False
-            lengths = self.headers.get_all("Content-Length") or []
-            if any(not (v.strip().isascii() and v.strip().isdigit()) for v in lengths) or len(set(lengths)) > 1:
-                self.close_connection = True
-                self.send_error(400, "Content-Length is not a byte count")
-                return False
-            return True
-
-        def send_header(self, keyword, value):
-            if keyword.lower() == "x-frame-options":
-                self._framing_set = True
-            super().send_header(keyword, value)
-
-        def end_headers(self):
-            # No page of another site may frame an answer, so none can click it for a user.
-            if not getattr(self, "_framing_set", False):
-                super().send_header("X-Frame-Options", "SAMEORIGIN")
-                super().send_header("Content-Security-Policy", "frame-ancestors 'self'")
-            self._framing_set = False
-            super().end_headers()
-
-        def _send(self, obj, code=200, no_store=False, compact=False):
-            body = json.dumps(obj, ensure_ascii=False, indent=None if compact else 2).encode("utf-8")
-            self.send_response(code)
-            self.send_header("Content-Type", "application/json; charset=utf-8")
-            self.send_header("Content-Length", str(len(body)))
-            if no_store:
-                self.send_header("Cache-Control", "no-store")
-            self.end_headers(); self.wfile.write(body)
-        def _league_get(self, sub):
-            """The league result export (#1254): its status, and a staged graphic. The
-            live widgets (#1255): their list for the Director and the on-air switch, a GET
-            so a Companion button reaches it."""
-            if sub == ["widgets"]:
-                if league_live is None:
-                    return self._send({"error": "league widgets unavailable"}, 404)
-                return self._send(league_live.director(), no_store=True)
-            if len(sub) == 3 and sub[0] == "widget":
-                if league_live is None:
-                    return self._send({"ok": False, "error": "league widgets unavailable"}, 404)
-                ok, out = league_live.set(sub[1], sub[2])
-                if not ok:
-                    return self._send({"ok": False, "error": out}, 400)
-                LOG.info("league widget %s: %s", out.replace("\r", "").replace("\n", ""),
-                         sub[2].replace("\r", "").replace("\n", ""))
-                return self._send({"ok": True, "id": out, "action": sub[2]}, no_store=True)
-            if league_exporter is None:
-                return self._send({"error": "league result export unavailable"}, 404)
-            if sub == ["status"]:
-                return self._send(league_exporter.status(), no_store=True)
-            if sub == ["graphic"]:
-                path = league_exporter.staged_graphic((parse_qs(urlparse(self.path).query).get("race") or [""])[0])
-                if path is None:
-                    return self._send({"error": "no graphic"}, 404)
-                return self._send_file(path, "image/png")
-            return self._send({"error": "unknown", "path": self.path}, 404)
-
-        def _league_reload(self, source, path):
-            return relay._obs.set_input_file(source, path) if relay._obs is not None \
-                else (False, "OBS control unavailable")
-
-        def _league_post(self, sub, body):
-            """Director actions: set the current race, send a result again or as another race, discard a held finish, take a graphic."""
-            if league_exporter is None:
-                return self._send({"ok": False, "error": "league result export unavailable"}, 404)
-            race = body.get("race")
-            if race is not None and not isinstance(race, str):
-                return self._send({"ok": False, "error": "race must be text"}, 400)
-            if sub == ["race"]:
-                out = league_exporter.set_race(race)
-                if out.get("ok") and graphics_dir:
-                    out.update(league_exporter.install_leg_graphics(
-                        graphics_dir, getattr(relay, "league_expected_graphics", _league_expected_graphics)(),
-                        self._league_reload))
-            elif sub == ["result", "send"]:
-                out = league_exporter.resend(race or None)
-            elif sub == ["result", "assign"]:
-                out = league_exporter.assign_finished(race)
-            elif sub == ["result", "discard"]:
-                out = league_exporter.discard_held()
-            elif sub == ["graphic", "take"]:
-                staged = league_exporter.staged_graphic(race)
-                if staged is None:
-                    return self._send({"ok": False, "error": "no graphic for that race"}, 404)
-                if not graphics_dir:
-                    return self._send({"ok": False, "error": "no graphics folder"}, 503)
-                slot = league_graphics.slot_for(league_result.GRAPHIC_TARGET, graphics_dir, getattr(
-                    relay, "league_expected_graphics", _league_expected_graphics)())
-                if slot is None:
-                    return self._send({"ok": False, "error": "no Sheet row is named or aliased "
-                                       + league_result.GRAPHIC_TARGET}, 409)
-                dest = league_result.install_graphic(staged, graphics_dir, slot)
-                ok, note = self._league_reload(slot, dest)
-                LOG.info("league result graphic of %s is the %s graphic now",
-                         race.replace("\r", "").replace("\n", ""), slot)
-                out = {"ok": True, "obs": bool(ok), "note": "" if ok else str(note or "")}
-            else:
-                return self._send({"ok": False, "error": "unknown", "path": self.path}, 404)
-            return self._send(out, 200 if out.get("ok") else 400)
-
-        def _recording_get(self, sub):
-            """The race recording reads: status, a sample at a wall time, the CSV export."""
-            svc = driver_race_svc
-            try:
-                if sub is None:
-                    return self._send(svc.recording_status(), no_store=True)
-                if sub == "at":
-                    raw = parse_qs(urlparse(self.path).query).get("time", [""])[0]
-                    try:
-                        t = float(raw)
-                    except ValueError:
-                        t = math.nan
-                    if not math.isfinite(t):
-                        return self._send({"error": "time must be a finite number"}, 400)
-                    sample = svc.recording_at(t)
-                    return self._send(sample or {"error": "no recording"}, 200 if sample else 404,
-                                      no_store=True)
-                if sub == "csv":
-                    out = io.StringIO()
-                    csv.writer(out).writerows(svc.recording_csv())
-                    body = out.getvalue().encode("utf-8")
-                    self.send_response(200)
-                    self.send_header("Content-Type", "text/csv; charset=utf-8")
-                    self.send_header("Content-Disposition", 'attachment; filename="race-recording.csv"')
-                    self.send_header("Content-Length", str(len(body)))
-                    self.send_header("Cache-Control", "no-store")
-                    self.end_headers(); self.wfile.write(body)
-                    return None
-            except RuntimeError:
-                return self._send({"error": "recording unavailable"}, 503)
-            return self._send({"error": "not found"}, 404)
-
-        def _recording_post(self, sub, body, who):
-            """Start or stop the race recording, or confirm or dismiss a disconnect event."""
-            svc = driver_race_svc
-            try:
-                if sub is None:
-                    action = body.get("action")
-                    if action == "flush":
-                        # Event stop writes the held laps before its race review; never a desk.
-                        if who != "tailnet":
-                            return self._send({"ok": False, "error": "event stop only"}, 403)
-                        return self._send(svc.recording_flush())   # {ok, error?}: event stop reads it
-                    if action not in ("start", "stop"):
-                        return self._send({"ok": False, "error": "action must be start or stop"}, 400)
-                    out = svc.recording_start(who) if action == "start" else svc.recording_stop(who)
-                    return self._send({"ok": True, "recording": out})
-                if sub == "event":
-                    ev = svc.recording_decide(who, body.get("id"), body.get("decision"))
-                    return self._send({"ok": True, "event": ev})
-            except KeyError:
-                return self._send({"ok": False, "error": "unknown event"}, 404)
-            except ValueError as exc:
-                return self._send({"ok": False, "error": str(exc)}, 400)
-            except driver_race.NotRaceMode as exc:
-                return self._send({"ok": False, "error": str(exc)}, 409)
-            except RuntimeError:
-                return self._send({"ok": False, "error": "recording unavailable"}, 503)
-            return self._send({"error": "not found"}, 404)
-        def _send_file(self, path, ctype):
-            try:
-                with open(path, "rb") as fh: body = fh.read()
-            except OSError:
-                if urlparse(self.path).path.startswith("/console"):   # Funnel-reachable: no paths
-                    return self._send({"error": "file not found"}, 404)
-                return self._send({"error": "file not found", "looked_for": path}, 404)
-            self.send_response(200)
-            self.send_header("Content-Type", ctype)
-            self.send_header("Content-Length", str(len(body)))
-            # The panel/HUD/timer pages change between releases, never let a
-            # browser serve a stale copy (e.g. a panel without the latest JS).
-            self.send_header("Cache-Control", "no-store")
-            self.end_headers(); self.wfile.write(body)
-            return None
-        def _radio_error(self, code, message, status):
-            return self._send({"error": {"code": code, "message": message}}, status, no_store=True)
-
-        def _radio_body(self):
-            lengths = self.headers.get_all("Content-Length", [])
-            valid = (self.headers.get_content_type() == "application/json"
-                     and not self.headers.get("Transfer-Encoding") and len(lengths) == 1
-                     and lengths[0].isascii() and lengths[0].isdigit()
-                     and 0 < int(lengths[0]) <= driver_radio_access.MAX_BYTES)
-            if not valid:
-                raise driver_radio_access.RadioError("invalid_body", "Expected bounded JSON with Content-Length")
-            self.connection.settimeout(5)
-            raw = self.rfile.read(int(lengths[0]))
-            self._body_consumed = True
-            try:
-                value = json.loads(raw)
-            except (ValueError, RecursionError) as exc:
-                raise driver_radio_access.RadioError("invalid_body", "Expected a JSON object") from exc
-            if not isinstance(value, dict):
-                raise driver_radio_access.RadioError("invalid_body", "Expected a JSON object")
-            return value
-
-        def _coach(self, method, subject=None, admin=False):
-            self.connection.settimeout(5)
-            try:
-                if admin and not audience_admin.allowed(self.client_address[0], self.server.server_address[1], self.headers):
-                    return self._radio_error('foreign_origin', 'Local coaching requires the producer server origin', 403)
-                if not admin and method == 'POST' and not driver_radio_access.same_origin(self.headers):
-                    return self._radio_error('foreign_origin', 'Coaching writes require the current server origin', 403)
-                actor = getattr(radio_service, 'coach', None)
-                live = getattr(telemetry_store, 'engineer', None)
-                if actor is None or live is None or radio_access is None:
-                    return self._radio_error('source_unavailable', 'Live coaching is unavailable for this source', 503)
-                profile = radio_access.path.parent.name
-                token = self._cockpit_token() if not admin else None
-                def authorize():
-                    if admin:
-                        return bool(radio_access.authorize('coach'))
-                    versions = console_admin.load_versions(console_versions_path) if console_versions_path else {}
-                    return (console_auth.verify_token(console_secret, token, versions) == subject
-                            and bool(radio_access.authorize('coach')))
-                if authorize() is not True:
-                    return self._radio_error('forbidden', 'Coaching requires a current Console sign-in', 403)
-                # One driver per Solo POV profile: every view shares one training
-                # and one history. The viewer stays the verified requester.
-                owner = dict(profile=profile, subject=driver_coach_service.PROFILE_OWNER_SUBJECT)
-                viewer = 'local:producer' if admin else 'console:'+subject
-                query = parse_qs(urlparse(self.path).query, keep_blank_values=True)
-                if set(query)-{'t'} or len(query.get('t', [])) > 1:
-                    return self._radio_error('invalid_query', 'Unknown coaching query', 400)
-                sources = {}
-                def archive(ident):
-                    if engineer_access is None:
-                        raise driver_coach_calibration.CoachError('reference_unavailable')
-                    if not admin:
-                        path = engineer_access.reference(ident, self._console_roles(subject))
-                    else:
-                        doc = engineer_access.read()
-                        if not engineer_access.available or not doc['enabled']:
-                            raise driver_coach_calibration.CoachError('reference_unavailable')
-                        path = engineer_access._reference(ident, doc)
-                    sources[ident] = path
-                    return path
-                references = driver_coach_controls.References(live, archive)
-                if method == 'POST':
-                    body = self._radio_body()
-                    if admin:
-                        if body.get('profile') != profile:
-                            return self._radio_error('profile_changed', 'The coaching profile changed; reload', 409)
-                        body = {k:v for k,v in body.items() if k != 'profile'}
-                    if body.get('action') != 'stop' and not _coach_controls_rl.allow(viewer):
-                        return self._radio_error('rate_limited', 'Too many coaching controls; retry later', 429)
-                    result = driver_coach_controls.command(actor, owner, body, authorize, resolve=references.resolve)
-                else:
-                    result = actor.view(owner)
-                    choice_stamp = driver_coach_service._stamp(live.snapshot())
-                    archives = []
-                    if result['phase'] != 'busy' and engineer_access is not None:
-                        if admin:
-                            doc = engineer_access.read()
-                            if engineer_access.available and doc['enabled']:
-                                for ident, grant in list(doc['grants'].items())[:4]:
-                                    try:archive(ident)
-                                    except race_engineer_access.AccessError:continue
-                                    archives.append(dict(id=ident, label=grant['label']))
-                        else:
-                            try:archives = engineer_access.authorize(self._console_roles(subject))['references']
-                            except race_engineer_access.AccessError:
-                                archives = []  # Driver access does not imply archive grants.
-                    result['references'] = references.choices(archives) if result['phase'] != 'busy' else []
-                history_doc=result.pop('_history',None)
-                history_error=actor._journal_error
-                if method=='GET' and actor.journal is not None:
-                    try:history_doc=actor.journal.read(owner,result['generation'])
-                    except driver_coach_calibration.CoachError:history_error='history_unavailable'
-                reference_proofs={}
-                history_sources=set()
-                def historical_reference(ident,expected,context):
-                    if ident not in reference_proofs:
-                        source=ident.split(':')[1]
-                        if source not in history_sources and len(history_sources)>=4:return False
-                        history_sources.add(source)
-                        reference_proofs[ident]=None
-                        try:
-                            reference_proofs[ident]=references.history_proof(ident,context)
-                        except (OSError,ValueError,KeyError,TypeError):
-                            return False
-                    proof=reference_proofs[ident]
-                    return expected is not None and proof is not None and proof[0]==expected
-                if history_doc is not None:
-                    for record in history_doc['entries']:
-                        reference=record['reference']
-                        if reference and reference['id'].startswith('r:'):
-                            historical_reference(reference['id'],record['reference_fingerprint'],record['context'])
-                current = actor.view(owner)
-                if method == 'GET':
-                    same = (all(current.get(k) == result.get(k) for k in ('epoch', 'revision', 'phase'))
-                            and driver_coach_service._stamp(live.snapshot()) == choice_stamp)
-                    current['references'] = result['references'] if same else []
-                result = current
-                for ident, path in tuple(sources.items()):
-                    if archive(ident) != path:
-                        raise driver_coach_calibration.CoachError('reference_unavailable')
-                if authorize() is not True:
-                    return self._radio_error('forbidden', 'Coaching access changed during the request', 403)
-                final_reference_proofs={}
-                for ident, proof in reference_proofs.items():
-                    try:
-                        if proof is not None and proof[1]():final_reference_proofs[ident]=proof[0]
-                    except (OSError,ValueError,KeyError,TypeError):
-                        pass  # Changed/unavailable archive provenance removes old conclusions.
-                needs_live=method=='GET' or history_doc is not None or result['active'] and not result['pending']
-                fresh=live.snapshot() if needs_live else {}
-                result=actor.after_io(owner,result,fresh)
-                if history_doc is not None:
-                    def checked_reference(ident,expected):
-                        return expected is not None and final_reference_proofs.get(ident)==expected
-                    result['history']=driver_coach_history.expose(history_doc,fresh,driver_coach_service._facts,checked_reference)
-                    result['history_suggestion']=driver_coach_history.suggest(result['history'],result,fresh.get('current') or {})
-                result['history_error']=history_error
-                result.update(profile=profile, viewer=viewer)
-                if admin:result['protocol'] = 'racecast-driver-radio-admin-v1'
-                return self._send(result, no_store=True, compact=True)
-            except (driver_coach_calibration.CoachError, driver_radio_access.RadioError, race_engineer_access.AccessError) as error:
-                status = (403 if error.code in ('forbidden', 'feature_disabled') else
-                          409 if error.code in ('conflict', 'busy', 'training_busy', 'training_required', 'focus_unavailable', 'incompatible_reference', 'profile_changed') else
-                          503 if error.code in ('source_unavailable', 'settings_unavailable', 'reference_pending', 'history_unavailable') else
-                          410 if error.code == 'reference_unavailable' else 400)
-                return self._radio_error(error.code, str(error), status)
-            except (OSError, ValueError, TypeError, KeyError):
-                return self._radio_error('coaching_unavailable', 'Coaching is temporarily unavailable', 503)
-
-        def _radio(self, route, method, subject=None, admin=False):
-            # Bound both body parsing and do_POST's rejection drain.
-            self.connection.settimeout(5)
-            try:
-                if admin:
-                    if not audience_admin.allowed(self.client_address[0], self.server.server_address[1], self.headers):
-                        return self._radio_error("foreign_origin", "Radio administration requires the local server origin", 403)
-                elif method == "POST" and not driver_radio_access.same_origin(self.headers):
-                    return self._radio_error("foreign_origin", "Radio writes require the current server origin", 403)
-                if radio_access is None:
-                    return self._radio_error("source_unavailable", "Radio requires a Solo POV telemetry profile", 503)
-                body = self._radio_body() if method == "POST" else None
-                # Settings writes and request authorization share a lock. A delayed
-                # body cannot retain an assignment that has since been revoked.
-                with driver_radio_access._LOCK:
-                    if admin:
-                        profile = radio_access.path.parent.name
-                        if method == "POST":
-                            if body.get("profile") != profile:
-                                return self._radio_error("profile_changed", "Radio profile changed; reload before saving", 409)
-                            body = {k: v for k, v in body.items() if k != "profile"}
-                        if route == "native":
-                            result = dict(radio_native.control(body) if method == "POST" else radio_native.status(), profile=profile)
-                        else:
-                            result = dict(radio_access.update(body) if method == "POST" else radio_access.read(), profile=profile)
-                    else:
-                        if self._console_subject() != subject:
-                            return self._radio_error("unauthorized", "Console identity changed; sign in again", 401)
-                        if route in ("messages", "native"):
-                            # The message lane and the native voice serve both AI features:
-                            # either switch opens them; messages keep only enabled sources.
-                            features = set()
-                            for feature in driver_radio_access.FEATURES:
-                                try:
-                                    radio_access.authorize(feature)
-                                    features.add(feature)
-                                except driver_radio_access.RadioError as exc:
-                                    if exc.code != "feature_disabled":
-                                        raise
-                            if not features:
-                                raise driver_radio_access.RadioError(
-                                    "feature_disabled", "Enable the AI Race Engineer or the AI Coach for this profile")
-                            access = None
-                        else:
-                            access = radio_access.authorize('engineer')
-                        if route == "access":
-                            result = access
-                        elif route == "native":
-                            result = radio_native.control(body) if method == "POST" else radio_native.status()
-                        elif route == "snapshot":
-                            result = radio_service.refresh()
-                        elif route == "messages":
-                            query = parse_qs(urlparse(self.path).query, keep_blank_values=True)
-                            values = query.get("since", [])
-                            if (set(query) - {"since", "t"} or len(values) > 1
-                                    or values and not (values[0].isascii() and values[0].isdigit() and len(values[0]) <= 18)):
-                                return self._radio_error("invalid_query", "Use one nonnegative message revision", 400)
-                            result = radio_service.history(int(values[0]) if values else None, requester=subject)
-                            result["messages"] = [m for m in result["messages"] if m.get("source") in features
-                                                  or m.get("kind") == "refusal"]
-                        elif route == "request":
-                            if set(body) != {"preset", "binding"}:
-                                return self._radio_error("invalid_body", "Expected preset and current binding", 400)
-                            token = self._cockpit_token()
-                            def still_authorized():
-                                versions = console_admin.load_versions(console_versions_path) if console_versions_path else {}
-                                return (console_auth.verify_token(console_secret, token, versions) == subject
-                                        and bool(radio_access.authorize('engineer')))
-                            result = {"message": radio_service.request(body["preset"], body["binding"],
-                                      requester=subject, authorization=still_authorized)}
-                        else:
-                            engine = getattr(telemetry_store, "engineer", None)
-                            # A write needs the laps: a tyre change binds the lap of the stop.
-                            snapshot = engine.snapshot(compact=method != "POST") if engine is not None else {}
-                            link = getattr(engine, "radio_link", None)
-                            if link is not None:
-                                # The radio's own context writes keep the session it binds to.
-                                snapshot = link.mask(snapshot)
-                            binding = ({k: snapshot[k] for k in ("generation", "session_id", "context_revision")}
-                                       if snapshot.get("session_id") is not None else None)
-                            if method == "POST":
-                                result = radio_session.update(binding, body, service=route == "service",
-                                    lap_id=(snapshot.get("current") or {}).get("id"))
-                                radio_service.declared(snapshot, setup=body.get("setup"),
-                                                       compound=body.get("compound"), source="driver desk")
-                                radio_service.refresh(force=True)
-                            else:
-                                result = radio_session.read(binding)
-                if admin:
-                    result['protocol'] = 'racecast-driver-radio-admin-v1'
-                return self._send(result, no_store=True)
-            except driver_radio_access.RadioError as exc:
-                status = (401 if exc.code == "unauthorized" else
-                          429 if exc.code == "rate_limited" else
-                          403 if exc.code in ("forbidden", "feature_disabled") else
-                          409 if exc.code in ("conflict", "session_unavailable") else
-                          503 if exc.code in ("source_unavailable", "settings_unavailable") else 400)
-                return self._radio_error(exc.code, str(exc), status)
-            except (OSError, ValueError, TypeError):
-                return self._radio_error("radio_unavailable", "Radio state is temporarily unavailable", 503)
-
-        def _audience_admin(self, mutation=False, provider="youtube"):
-            provider_service = {"youtube": youtube_service, "twitch": twitch_service}.get(provider)
-            send = lambda obj, code=200: self._send({**obj, "protocol": audience_admin.PROTOCOL, "profile": provider_service.owner if provider_service else None, "provider": provider}, code, no_store=True)
-            if not audience_admin.allowed(self.client_address[0], self.server.server_address[1], self.headers):
-                if mutation:
-                    self._drain_body()
-                return send({"ok": False, "error": "Provider setup requires the local server origin"}, 403)
-            if provider_service is None:
-                if mutation:
-                    self._drain_body()
-                return send({"ok": False, "error": "Provider connection is unavailable"}, 503)
-            try:
-                if mutation:
-                    if self.headers.get_content_type() != "application/json" or self.headers.get("Transfer-Encoding"):
-                        self._drain_body()
-                        return send({"ok": False, "error": "Provider command must be bounded JSON"}, 400)
-                    lengths = self.headers.get_all("Content-Length", [])
-                    if len(lengths) != 1 or not lengths[0].isdigit():
-                        return send({"ok": False, "error": "Invalid provider command length"}, 400)
-                    length = int(lengths[0])
-                    if not 0 < length <= 8192:
-                        return send({"ok": False, "error": "Provider command is too large or empty"}, 413)
-                    self.connection.settimeout(5)
-                    body = json.loads(self.rfile.read(length))
-                    return send(provider_service.command(body))
-                status = provider_service.status()
-                query = parse_qs(urlparse(self.path).query)
-                if "metric" in query:
-                    status["sample"] = asdict(provider_service.sample(query["metric"][0]))
-                return send({**status, "ok": True, "protocol": audience_admin.PROTOCOL})
-            except StorageError as exc:
-                return send({"ok": False, "error": str(exc)}, 500)
-            except audience_admin.UserError as exc:  # fixed, operator-safe setup message
-                return send({"ok": False, "error": str(exc)}, 400)
-            except (ValueError, TypeError):
-                return send({"ok": False, "error": "Invalid provider command, target or profile; check connection settings"}, 400)
-            except Exception:
-                return send({"ok": False, "error": "Could not update local provider connection; check storage and retry"}, 500)
-
-        def _send_audience_page(self, path, page):
-            try:
-                with open(path, encoding="utf-8") as source:
-                    return self._send_html(league_widgets.live_html(
-                        audience_widgets.live_html(source.read(), overlay_dir, page), overlay_dir, page))
-            except OSError:
-                return self._send({"error": "overlay page unavailable"}, 404)
-
-        def _send_css(self, body):
-            self.send_response(200)
-            self.send_header("Content-Type", "text/css; charset=utf-8")
-            self.send_header("Content-Length", str(len(body)))
-            self.send_header("Cache-Control", "no-store")
-            self.end_headers(); self.wfile.write(body)
-            return None
-        def _send_page(self, path, api_base="", cookie_token=None, cookie_path=None):
-            """Serve an HTML page, substituting the __RC_API_BASE__ placeholder with
-            api_base ("" at the tailnet/loopback root, "/console" behind Funnel) and
-            optionally setting the rc_console auth cookie scoped to cookie_path."""
-            body = self._page_bytes(path, api_base)
-            if body is None:
-                return self._send({"error": "page not found"}, 404)
-            self.send_response(200)
-            self.send_header("Content-Type", "text/html; charset=utf-8")
-            self.send_header("Content-Length", str(len(body)))
-            self.send_header("Cache-Control", "no-store")
-            return self._send_page_tail(body, cookie_token, cookie_path)
-
-        def _page_bytes(self, path, api_base=""):
-            """The page at `path` with its placeholders filled, or None when unreadable."""
-            try:
-                with open(path, "rb") as fh:
-                    body = fh.read()
-            except OSError:
-                return None
-            if b"<!--__RC_PANEL_FONTS__-->" in body:
-                css = inline_fonts_css(os.path.join(os.path.dirname(path), "fonts", "fonts.css"))
-                body = body.replace(b"<!--__RC_PANEL_FONTS__-->", b"<style>" + css + b"</style>")
-            body = body.replace(b"__RC_API_BASE__", (api_base or "").encode())
-            oauth_flag = b"1" if (discord_client_id and discord_client_secret) else b""
-            body = body.replace(b"__RC_OAUTH__", oauth_flag)
-            body = body.replace(b"__RC_VERSION__", (app_version or "dev").encode())
-            if b"<!--__CREW_FRAME__-->" in body:
-                try:
-                    with open(crew_frame_path, "rb") as fh:
-                        frame = fh.read()
-                except (OSError, TypeError):
-                    frame = b""
-                body = body.replace(b"<!--__CREW_FRAME__-->", frame)
-            if b"<!--__EVENT_INFO__-->" in body:
-                try:
-                    with open(event_info_path, "rb") as fh:
-                        event_info = fh.read()
-                except OSError:
-                    event_info = b""  # Component absent from an older package.
-                body = body.replace(b"<!--__EVENT_INFO__-->", event_info)
-            return body
-
-        def _send_page_tail(self, body, cookie_token, cookie_path):
-            # Restrict where inline images may load from (#351 broadcast-chat
-            # emotes). Only `img-src` is set -- with no default-src the page's
-            # inline scripts/styles are untouched; `'self'` covers same-origin
-            # program stills + HUD flag/brand assets, the two CDNs cover YouTube
-            # and Twitch emotes. Defense in depth atop the builder host allowlist.
-            self.send_header("Content-Security-Policy", PAGE_CSP)
-            if cookie_token is not None and cookie_path:
-                # `Secure` only behind the HTTPS Funnel (X-Forwarded-Proto); browsers
-                # drop a Secure cookie over plain http, which would break the tailnet
-                # fallback link (its sub-requests would never re-auth). The tailnet
-                # hop is already WireGuard-encrypted.
-                secure = "; Secure" if self.headers.get("X-Forwarded-Proto") == "https" else ""
-                # Allowlist-sanitize: the value must never be raw request input
-                # (CWE-113 response splitting / CWE-20 cookie injection).
-                safe = console_auth.safe_cookie_token(cookie_token)
-                self.send_header("Set-Cookie",
-                                 f"{console_auth.COOKIE_NAME}={safe}; Path={cookie_path}; "
-                                 f"HttpOnly{secure}; SameSite=Lax")
-            self.end_headers()
-            self.wfile.write(body)
-            return None
-
-        def _send_html_with_cookie(self, path, token):
-            """Back-compat: the tailnet /cockpit page (cookie scoped to /cockpit,
-            base empty)."""
-            return self._send_page(path, "", cookie_token=token, cookie_path="/cockpit")
-        def _send_jpeg(self, body):
-            self.send_response(200)
-            self.send_header("Content-Type", "image/jpeg")
-            self.send_header("Content-Length", str(len(body)))
-            self.send_header("Cache-Control", "no-store")
-            self.end_headers(); self.wfile.write(body)
-            return None
-        def _stream_ring(self, ring, content_type, service):
-            return _program_audio_stream_ring(self, ring, content_type, service)
-        def _send_text(self, text, code=200):
-            body = (text or "").encode("utf-8")
-            self.send_response(code)
-            self.send_header("Content-Type", "application/x-ndjson; charset=utf-8")
-            self.send_header("Content-Length", str(len(body)))
-            self.end_headers(); self.wfile.write(body)
-            return None
-        def _send_asset(self, assets_dir, sub, key):
-            hit = resolve_brand_override(brands_dir, key) if sub == "brands" else None
-            if not hit:
-                hit = resolve_asset(assets_dir, sub, key)
-            if not hit:
-                return self._send({"error": "asset not found", "key": key}, 404)
-            path, ctype = hit
-            # Header value comes from the ASSET_CTYPES constant, never from the
-            # request-derived tuple (defense vs. header injection).
-            ctype = ASSET_CTYPES.get(ctype)
-            if not ctype:
-                return self._send({"error": "asset not found", "key": key}, 404)
-            return self._send_file(path, ctype)
-        def _send_font(self, overlay_dir, name):
-            hit = resolve_overlay_font(overlay_dir, name)
-            if not hit:
-                return self._send({"error": "font not found", "key": name}, 404)
-            path, ctype = hit
-            # Header value comes from the FONT_CTYPES_OUT constant, never from the
-            # request-derived tuple (defense vs. header injection), mirrors _send_asset.
-            ctype = FONT_CTYPES_OUT.get(ctype)
-            if not ctype:
-                return self._send({"error": "font not found", "key": name}, 404)
-            return self._send_file(path, ctype)
-        def _companion_off(self):
-            """Simulation never reaches the Companion running on this machine."""
-            return simulation.active() and not companion_url
-
-        def _companion_base(self):
-            """Resolved Companion admin base URL. The make_handler `companion_url` override
-            wins (tests / non-standard installs); otherwise resolve from Companion's own
-            config.json bind_ip, then the Tailscale IP, then loopback (#236)."""
-            if companion_url:
-                return companion_url
-            bind_ip = None
-            try:
-                with open(companion_common.companion_config_path(sys.platform)) as fh:
-                    bind_ip = (json.load(fh).get("bind_ip") or "").strip() or None
-            except Exception:
-                bind_ip = None
-            return console_proxy.resolve_companion_base(bind_ip, tailscale.detect_tailscale_ip())
-
-        def _proxy_companion(self, method):
-            """Reverse-proxy a /console/buttons/* request to the local Companion (Option C,
-            #236), director-gated by the caller. HTTP and WebSocket (tRPC /trpc) paths both
-            strip the relay auth token first. Best-effort: never raises; unreachable Companion
-            -> 502."""
-            import urllib.request, urllib.error
-            from urllib.parse import urlsplit
-            if self._companion_off():
-                return self._send({"error": "Companion " + simulation.SKIPPED}, 503)
-            clean_path = console_proxy.strip_relay_token(self.path)   # relay token never goes upstream
-            base = self._companion_base()
-            u = urlsplit(base); host, cport = u.hostname or "127.0.0.1", u.port or 8000
-            if console_proxy.is_websocket_upgrade(self.headers):
-                import select
-                try:
-                    up = socket.create_connection((host, cport), timeout=5)
-                except OSError as e:
-                    LOG.warning("Companion WS connect failed: %s", e)
-                    return self._send({"error": "Companion not reachable"}, 502)
-                # Replay the upgrade: rewritten+token-stripped path, upgrade headers forwarded
-                # RAW (Upgrade/Connection/Sec-WebSocket-* must survive), prefix injected.
-                # The relay's rc_console auth cookie must never reach Companion.
-                hdrs = {}
-                for k, v in self.headers.items():
-                    lk = k.lower()
-                    if lk in ("host", "accept-encoding"):
-                        continue
-                    if lk == "cookie":
-                        cleaned = console_proxy.scrub_relay_cookie(v)
-                        if cleaned:
-                            hdrs[k] = cleaned
-                        # else: drop entirely
-                        continue
-                    hdrs[k] = v
-                hdrs["Host"] = "%s:%d" % (host, cport)
-                hdrs[console_proxy.COMPANION_PREFIX_HEADER] = console_proxy.PREFIX_HEADER_VALUE
-                raw = ("GET %s HTTP/1.1\r\n" % console_proxy.upstream_path(clean_path)
-                       + "".join("%s: %s\r\n" % kv for kv in hdrs.items()) + "\r\n")
-                up.sendall(raw.encode("latin-1"))
-                client = self.connection
-                try:
-                    while True:
-                        r, _, _ = select.select([client, up], [], [], 120)
-                        if not r:
-                            break
-                        for s in r:
-                            chunk = s.recv(65536)
-                            if not chunk:
-                                raise ConnectionError
-                            (up if s is client else client).sendall(chunk)
-                except Exception:
-                    pass  # normal on client/upstream disconnect
-                finally:
-                    up.close()
-                self.close_connection = True
-                return None
-            # --- HTTP path (token-stripped clean_path forwarded upstream) ---
-            url = base.rstrip("/") + console_proxy.upstream_path(clean_path)
-            length = int(self.headers.get("Content-Length") or 0)
-            data = self.rfile.read(length) if length else None
-            self._body_consumed = True        # do_POST must not drain it a second time
-            hdrs = console_proxy.forward_request_headers(
-                self.headers, host="%s:%d" % (host, cport))
-            req = urllib.request.Request(url, data=data, method=method, headers=hdrs)
-            try:
-                with urllib.request.urlopen(req, timeout=10) as resp:
-                    body, status = resp.read(), resp.status
-                    out_headers = console_proxy.filter_response_headers(resp.headers.items())
-                    ctype = resp.headers.get("Content-Type", "application/octet-stream")
-            except urllib.error.HTTPError as e:
-                body, status = e.read(), e.code
-                out_headers = console_proxy.filter_response_headers(e.headers.items())
-                ctype = e.headers.get("Content-Type", "application/octet-stream")
-            except Exception as e:
-                LOG.warning("Companion proxy failed: %s: %s", type(e).__name__, e)
-                return self._send({"error": "Companion not reachable"}, 502)
-            self.send_response(status)
-            for k, v in out_headers:
-                self.send_header(k, v)
-            self.send_header("Content-Type", ctype)
-            self.send_header("Content-Length", str(len(body)))
-            self.send_header("Cache-Control", "no-store")
-            self.end_headers(); self.wfile.write(body)
-            return None
-
-        def _engineer_pin(self, subject):
-            """POST /console/race-engineer/pin: set ({"lap_id": "<id>"}) or clear
-            ({"lap_id": null}) the shared reference pin. The caller already passed
-            the gate's identity, policy and Engineer access checks. Unlike the GET
-            routes there is no re-check afterwards: a reply can be withheld, a write
-            cannot be undone, so the check before the write is the boundary."""
-            service = getattr(getattr(telemetry_store, "engineer", None), "api", None)
-            if service is None:
-                return self._send({"error": {"code": "analysis_unavailable", "message": "Live analysis is unavailable"}}, 503)
-            invalid = {"error": {"code": "invalid_body", "message": "Expected a JSON object with lap_id"}}
-            lengths = self.headers.get_all("Content-Length", [])
-            if (self.headers.get_content_type() != "application/json" or self.headers.get("Transfer-Encoding")
-                    or len(lengths) != 1 or not (lengths[0].isascii() and lengths[0].isdigit())
-                    or not 0 < int(lengths[0]) <= 4096):
-                return self._send(invalid, 400)       # do_POST drains a bounded body
-            raw = self.rfile.read(int(lengths[0]))
-            self._body_consumed = True
-            try:
-                body = json.loads(raw)
-            except (ValueError, RecursionError):   # defensive: deep nesting on older parsers
-                return self._send(invalid, 400)
-            if not isinstance(body, dict) or "lap_id" not in body or not (
-                    body["lap_id"] is None or isinstance(body["lap_id"], str)):
-                return self._send(invalid, 400)
-            members = crew_source.get_members() if crew_source is not None and hasattr(crew_source, "get_members") else []
-            try:
-                return self._send(service.pin(body["lap_id"], engineer_display_name(members, subject)))
-            except race_engineer_live.PinError as exc:
-                return self._send({"error": {"code": exc.code, "message": str(exc)}}, 409)
-            except (OSError, ValueError, TypeError) as exc:
-                LOG.warning("Race Engineer pin not saved: %s", exc)
-                return self._send({"error": {"code": "analysis_unavailable", "message": "Analysis is temporarily unavailable"}}, 503)
-
-        def _buttons_health(self):
-            """Director-gated availability probe for the launcher: is Companion up and new
-            enough (>= 4.1.0) to serve under the /console/buttons sub-path? (#236)"""
-            import urllib.request
-            if self._companion_off():
-                return self._send({"reachable": False, "version": None, "ok": False})
-            base = self._companion_base()
-            ver = install_apps.companion_http_version(base)
-            reachable = ver is not None
-            if not reachable:
-                try:
-                    urllib.request.urlopen(base.rstrip("/") + "/", timeout=2); reachable = True
-                except Exception:
-                    reachable = False
-            ok = reachable and console_proxy.version_ge(ver, (4, 1, 0))
-            return self._send({"reachable": reachable, "version": ver, "ok": ok})
-
-        def log_message(self, *a): pass
-
-        def _send_redirect(self, location):
-            self.send_response(302)
-            self.send_header("Location", location)
-            self.send_header("Content-Length", "0")
-            self.end_headers()
-            return None
-
-        def _send_html(self, content, code=200):
-            body = content.encode("utf-8")
-            self.send_response(code)
-            self.send_header("Content-Type", "text/html; charset=utf-8")
-            self.send_header("Content-Length", str(len(body)))
-            self.send_header("Cache-Control", "no-store")
-            self.end_headers(); self.wfile.write(body)
-            return None
-
-        def _oauth_redirect_uri(self):
-            """Build this host's callback URI from the request Host header.
-            Returns None if the host is not a valid MagicDNS name (forged-Host guard)."""
-            host = (self.headers.get("Host") or "").split(":")[0].strip()
-            if not discord_oauth.valid_redirect_host(host):
-                return None
-            return f"https://{host}/console/oauth/callback"
-
-        def _oauth_exchange(self, code, redirect_uri):
-            """Exchange auth code for Discord username. Returns "" on any failure.
-            A module-level _TEST_EXCHANGE hook short-circuits this in unit tests."""
-            hook = globals().get("_TEST_EXCHANGE")
-            if hook is not None:
-                return hook(code, redirect_uri)
-            try:
-                data = urlencode({
-                    "client_id": discord_client_id,
-                    "client_secret": discord_client_secret,
-                    "grant_type": "authorization_code",
-                    "code": code,
-                    "redirect_uri": redirect_uri,
-                }).encode("utf-8")
-                req = Request(discord_oauth.TOKEN_ENDPOINT, data=data, method="POST",
-                              headers={"Content-Type": "application/x-www-form-urlencoded",
-                                       "User-Agent": "racecast-feeds/1.0"})
-                with urlopen(req, timeout=10) as resp:
-                    tok = json.loads(resp.read().decode("utf-8")).get("access_token")
-                if not tok:
-                    return ""
-                ureq = Request(discord_oauth.USERINFO_ENDPOINT,
-                               headers={"Authorization": f"Bearer {tok}",
-                                        "User-Agent": "racecast-feeds/1.0"})
-                with urlopen(ureq, timeout=10) as uresp:
-                    return discord_oauth.parse_identity(
-                        json.loads(uresp.read().decode("utf-8")))
-            except Exception as e:
-                LOG.warning("Discord OAuth exchange failed: %s: %s", type(e).__name__, e)
-                return ""
-
-        _STATE_COOKIE = "rc_oauth_state"
-
-        def _state_clear_cookie(self):
-            """Per-request state cookie clear. Mirrors the Secure flag when on HTTPS."""
-            secure = "; Secure" if self.headers.get("X-Forwarded-Proto") == "https" else ""
-            return (f"{self._STATE_COOKIE}=; Path=/console; "
-                    f"Max-Age=0; HttpOnly{secure}; SameSite=Lax")
-
-        def _oauth_login(self):
-            """GET /console/login -> 302 to Discord authorize (OAuth must be configured)."""
-            if not (discord_client_id and discord_client_secret):
-                self._send({"error": "not found"}, 404)
-                return None
-            redirect_uri = self._oauth_redirect_uri()
-            if not redirect_uri:
-                return self._send_html(
-                    "<h1>Login unavailable</h1><p>This host can't run Discord login "
-                    "(needs the public Funnel address).</p>", 400)
-            nonce = secrets.token_urlsafe(16)
-            state = discord_oauth.sign_state(console_secret, nonce, int(time.time()))
-            secure = "; Secure" if self.headers.get("X-Forwarded-Proto") == "https" else ""
-            state_cookie = (f"{self._STATE_COOKIE}={nonce}; Path=/console; "
-                            f"HttpOnly; SameSite=Lax; Max-Age=600{secure}")
-            self.send_response(302)
-            self.send_header("Location",
-                             discord_oauth.authorize_url(discord_client_id, redirect_uri, state))
-            self.send_header("Set-Cookie", state_cookie)
-            self.send_header("Content-Length", "0")
-            self.end_headers()
-            return None
-
-        def _oauth_callback(self):
-            """GET /console/oauth/callback?code=&state= -> mint cookie or deny page."""
-            if not (discord_client_id and discord_client_secret):
-                self._send({"error": "not found"}, 404)
-                return None
-            qs = parse_qs(urlparse(self.path).query)
-            if qs.get("error"):
-                return self._send_html_with_set_cookie(
-                    "<h1>Login cancelled</h1>"
-                    "<p><a href='/console/login'>Try again</a></p>",
-                    self._state_clear_cookie())
-            state = (qs.get("state") or [""])[0]
-            if not discord_oauth.verify_state(console_secret, state, int(time.time())):
-                return self._send_html_with_set_cookie(
-                    "<h1>Login expired or invalid</h1>"
-                    "<p><a href='/console/login'>Try again</a></p>",
-                    self._state_clear_cookie(), 400)
-            # CSRF: verify the state nonce matches the session cookie.
-            cookie_nonce = console_auth.parse_cookie_token(
-                self.headers.get("Cookie"), cookie_name=self._STATE_COOKIE) or ""
-            state_nonce = discord_oauth.state_nonce(state)
-            if not cookie_nonce or not hmac.compare_digest(cookie_nonce.encode("utf-8"), (state_nonce or "").encode("utf-8")):
-                return self._send_html_with_set_cookie(
-                    "<h1>Login expired or invalid</h1>"
-                    "<p><a href='/console/login'>Try again</a></p>",
-                    self._state_clear_cookie(), 400)
-            redirect_uri = self._oauth_redirect_uri()
-            if not redirect_uri:
-                return self._send_html_with_set_cookie(
-                    "<h1>Login unavailable</h1>", self._state_clear_cookie(), 400)
-            username = self._oauth_exchange((qs.get("code") or [""])[0], redirect_uri)
-            if not username:
-                return self._send_html_with_set_cookie(
-                    "<h1>Login failed</h1>"
-                    "<p><a href='/console/login'>Try again</a></p>",
-                    self._state_clear_cookie(), 502)
-            dm = crew_source.discord_map() if (crew_source and hasattr(crew_source, "discord_map")) else {}
-            name = discord_oauth.match_subject(username, dm)
-            if not name:
-                return self._send_html_with_set_cookie(
-                    f"<h1>Not on the crew list</h1>"
-                    f"<p>Your Discord <b>@{html.escape(username)}</b> "
-                    "isn't in this league's Crew list. Ask your league admin to add it.</p>",
-                    self._state_clear_cookie(), 403)
-            key = console_auth.streamer_key(name)
-            versions = (console_admin.load_versions(console_versions_path)
-                        if console_versions_path else {})
-            token = console_auth.mint_token(console_secret, key,
-                                            console_admin.current_version(versions, key))
-            secure = "; Secure" if self.headers.get("X-Forwarded-Proto") == "https" else ""
-            safe = console_auth.safe_cookie_token(token)
-            self.send_response(302)
-            self.send_header("Location", "/console")
-            self.send_header("Set-Cookie",
-                             f"{console_auth.COOKIE_NAME}={safe}; Path=/console; "
-                             f"HttpOnly{secure}; SameSite=Lax")
-            self.send_header("Set-Cookie", self._state_clear_cookie())
-            self.send_header("Content-Length", "0")
-            self.end_headers()
-            return None
-
-        def _send_html_with_set_cookie(self, content, set_cookie, code=200):
-            """Like _send_html but also emits a Set-Cookie header before the body."""
-            body = content.encode("utf-8")
-            self.send_response(code)
-            self.send_header("Content-Type", "text/html; charset=utf-8")
-            self.send_header("Set-Cookie", set_cookie)
-            self.send_header("Content-Length", str(len(body)))
-            self.send_header("Cache-Control", "no-store")
-            self.end_headers(); self.wfile.write(body)
-            return None
-
-        def _cockpit_active(self):
-            """True iff a per-league cockpit secret is configured. The secret is
-            auto-provisioned by the CLI (zero-config), so the cockpit is served
-            whenever one exists; when it is absent every /cockpit/* path 404s (like
-            chat/timer when disabled). PUBLIC exposure is the separate Funnel switch."""
-            return bool(console_secret)
-        def _cockpit_token(self):
-            """The presented token: query ?t= first (link load), else the cookie."""
-            qs = parse_qs(urlparse(self.path).query)
-            if qs.get("t"):
-                return qs["t"][0]
-            return console_auth.parse_cookie_token(self.headers.get("Cookie"))
-        def _console_subject(self):
-            """Verify the presented token -> streamer_key, or None. Sends nothing
-            (the caller decides whether to deny or serve a login page)."""
-            versions = (console_admin.load_versions(console_versions_path)
-                        if console_versions_path else {})
-            return console_auth.verify_token(console_secret, self._cockpit_token(),
-                                             versions)
-
-        def _console_deny(self):
-            """Send the rate-limited 401/429 for an unauthenticated /console request."""
-            client = self.client_address[0] if self.client_address else "?"
-            if not _console_authfail_rl.allow(client):
-                self._send({"error": "rate limited"}, 429)
-            else:
-                self._send({"error": "unauthorized"}, 401)
-
-        def _console_auth(self):
-            """Return the authed streamer_key, or None after sending 401/429.
-            Applies a per-client failure rate limit. Caller must return on None."""
-            me = self._console_subject()
-            if me is None:
-                self._console_deny()
-            return me
-        def _console_roles(self, subject):
-            """Resolve a verified subject to its capability set from the live
-            schedule (commentator) + Crew roster (director/producer)."""
-            src = getattr(relay, "source", None)
-            if src is not None and hasattr(src, "get_rows"):
-                rows = src.get_rows()
-            else:
-                rows = getattr(src, "rows", []) or []
-            if crew_source and hasattr(crew_source,"get_members"):
-                members=crew_source.get_members()  # One locked roster revision for every capability.
-                crew=[row[:3] for row in members]
-                ckeys={asset_key(row[0]) for row in members if row[3]}
-                rckeys={asset_key(row[0]) for row in members if row[4]}
-                rekeys={asset_key(row[0]) for row in members if row[6]}
-            else:
-                crew = crew_source.get() if crew_source else []
-                ckeys = crew_source.commentator_keys() if crew_source else frozenset()
-                rckeys = crew_source.race_control_keys() if crew_source else frozenset()
-                rekeys = crew_source.race_engineer_keys() if crew_source and hasattr(crew_source,"race_engineer_keys") else frozenset()
-            return resolve_roles(crew, schedule_keys(rows), subject, ckeys, rckeys, rekeys)
-
-        def _console_gate(self, p, method):
-            """Authorize a /console/* request and return the segment list to fall
-            through to (ALLOW), or None after sending a response. p includes the
-            leading 'console'. Identity-bound routes are rewritten to their
-            identity-forced /cockpit equivalents so the server sets the speaker.
-            Boundary: when no league cockpit secret is configured, /console 404s
-            exactly like /cockpit."""
-            if not console_secret:
-                self._send({"error": "not found"}, 404)
-                return None
-            sub = p[1:]
-            # OAuth front door; bootstrap identity before the auth check.
-            if sub == ["login"]:
-                return self._oauth_login()
-            if sub == ["oauth", "callback"]:
-                return self._oauth_callback()
-            # Driver telemetry probe (#1110): a sender posts with the probe key, not
-            # a console token. Off unless the relay started with the probe enabled.
-            if sub == ["probe", "ingest"]:
-                return self._probe_ingest(method)
-            # Driver telemetry (#1111): the invite link and the codes it issues are the
-            # credential here, never a console token, and they reach nothing else.
-            if sub[:1] == ["drive"]:
-                if not relay.driver_telemetry():   # 503: a sender waits until it is on again
-                    return self._drive_refuse(503, DRIVER_TELEMETRY_OFF)
-                return self._drive(sub[1:], method)
-            # Public live timing (#1128): the event's timing link is the credential; it
-            # reaches the delayed timing data and nothing else.
-            if sub[:1] == ["timing"]:
-                if not relay.driver_telemetry():
-                    return self._send({"error": DRIVER_TELEMETRY_OFF}, 404)
-                return self._timing(sub[1:], method)
-            # Producer-to-producer takeover pull (#216 Phase 7): authorized by the
-            # shared per-league step-up secret ALONE. Producer B holds the league
-            # CONSOLE_SECRET (it signs every token). NOT a per-person commentator
-            # token, so requiring an rc_console subject here would 401 a legitimate
-            # takeover even when the secret matches (the original bug). The secret is
-            # producer-level and strictly stronger than any single token, so it is
-            # sufficient. A missing/invalid secret is 403 (step-up required), NEVER
-            # 401, which misled operators into blaming a matching secret. Runs BEFORE
-            # the subject check below precisely so no token is needed.
-            if sub and sub[0] == "takeover":
-                presented = self.headers.get("X-Console-Secret")
-                if not (presented and console_auth.secret_matches(presented, console_secret)):
-                    self._send({"error": "step-up required"}, 403)
-                    return None
-                # Identity-bound routes -> their full-data handlers (secret already
-                # verified). status is served REDACTED in do_GET (feed URLs never
-                # leave the tailnet); unknown takeover paths 404.
-                rewrite = {
-                    ("takeover", "status"): ["takeover", "status"],
-                    ("takeover", "chat"): ["chat", "data"],
-                    ("takeover", "versions"): ["cockpit", "versions"],
-                    ("takeover", "cues"): ["cues", "data"],
-                    ("takeover", "health"): ["health", "raw"],
-                }.get(tuple(sub))
-                if rewrite is None:
-                    self._send({"error": "not found"}, 404)
-                    return None
-                return rewrite
-            # Authenticate (verify only, no response sent yet).
-            subject = self._console_subject()
-            if subject is None:
-                # Human navigation to a console PAGE (launcher / cockpit / panel /
-                # health-monitor / race-control / buttons) with a MISSING OR INVALID
-                # token, and OAuth configured: serve the launcher so the visitor sees
-                # "Login with Discord". NEVER a naked 401 JSON page. A stale cookie
-                # from another profile, or a revoked/expired token, no longer
-                # dead-ends; the page itself degrades to the login button on whoami.
-                if (bool(discord_client_id and discord_client_secret)
-                        and method == "GET" and tuple(sub) in _CONSOLE_PAGE_GETS):
-                    self._send_page(console_page_path, "/console")
-                    return None
-                # API calls, non-GET, or OAuth-off installs: the rate-limited 401.
-                if sub and sub[0] in ('race-engineer', 'driver-radio'):
-                    client = self.client_address[0] if self.client_address else '?'
-                    limited = not _console_authfail_rl.allow(client)
-                    self._send({'error': {'code': 'rate_limited' if limited else 'unauthorized',
-                                         'message': 'Console identity is required'}}, 429 if limited else 401, no_store=True)
-                else:
-                    self._console_deny()
-                return None
-            roles = self._console_roles(subject)
-            # Step-up secret header.
-            presented = self.headers.get("X-Console-Secret")
-            has_step_up = bool(presented) and console_auth.secret_matches(presented, console_secret)
-            # /console-only: identity introspection for the launcher (any auth).
-            if sub == ["whoami"]:
-                features = {}
-                for feature in driver_radio_access.FEATURES:
-                    try:
-                        features[feature] = bool(radio_access and radio_access.enabled(feature))
-                    except (driver_radio_access.RadioError, OSError, ValueError):
-                        features[feature] = False
-                # The page opens for either switch; each view re-checks its own one.
-                self._send({"subject": subject, "roles": sorted(roles),
-                            "driver_radio": any(features.values()),
-                            "ai_engineer": features["engineer"], "ai_coach": features["coach"]})
-                return None
-            # Read-only broadcast-chat mirror (#294): any authenticated /console
-            # subject (commentator, director, race_control) may read it. Funnelled
-            # under the existing /console mount, no new public surface. The data
-            # is already public on YouTube and is never persisted.
-            if sub == ["broadcast-chat", "data"] and method == "GET":
-                if not broadcast_chat_store:
-                    self._send({"error": "broadcast chat disabled"}, 404)
-                    return None
-                self._send(broadcast_chat_store.data())
-                return None
-            # Manual recovery (#294): re-arm a frozen reader. ANY authenticated
-            # /console subject may kick it (idempotent, read-only side effect), so there is
-            # no new public surface beyond the existing /console mount.
-            if sub == ["broadcast-chat", "reload"] and method == "GET":
-                if not broadcast_chat_store:
-                    self._send({"error": "broadcast chat disabled"}, 404)
-                    return None
-                if broadcast_chat_supervisor is not None:
-                    broadcast_chat_supervisor.rearm()
-                self._send(broadcast_chat_store.data())
-                return None
-            # /console/buttons/* -> reverse-proxy to the local Companion (#236), director only.
-            # 'buttons/health' is served by the relay (launcher availability probe) and shadows
-            # that one upstream path (Companion's UI does not use /health).
-            if sub and sub[0] == "buttons":
-                if console_policy.decide(roles, sub, method, has_step_up) != console_policy.ALLOW:
-                    self._send({"error": "forbidden"}, 403)
-                    return None
-                if sub == ["buttons", "health"]:
-                    self._buttons_health()
-                    return None
-                # /console/buttons (exact) -> our thin wrapper page: a "← Console" back
-                # bar + an iframe embedding the Companion tablet UI (same tab as the
-                # other launcher links). /console/buttons/<rest> proxies to Companion.
-                if sub == ["buttons"] and method == "GET" and buttons_page_path:
-                    self._send_page(buttons_page_path, "/console",
-                                    cookie_token=self._cockpit_token(), cookie_path="/console")
-                    return None
-                self._proxy_companion(method)
-                return None
-            # /console/logo; serve the league logo to any authenticated subject (#236).
-            # Funnelled so it must live under /console; served locally from logo_path.
-            if sub == ["logo"]:
-                if console_policy.decide(roles, sub, method, has_step_up) != console_policy.ALLOW:
-                    self._send({"error": "forbidden"}, 403)
-                    return None
-                path = servable_logo_path(logo_path)
-                if not path:
-                    self._send({"error": "no logo"}, 404)
-                    return None
-                ext = os.path.splitext(path)[1].lower()
-                ctype = _LOGO_CTYPES.get(ext, "image/png")
-                self._send_file(path, ctype)
-                return None
-            if sub and sub[0] == "driver-radio":
-                if sub in (["driver-radio"], ["driver-radio", "messages-view"]) and method == "GET":
-                    if radio_access is None:
-                        return self._radio_error("source_unavailable", "Driver radio is unavailable for this profile", 503)
-                    try:
-                        radio_page_access()
-                    except driver_radio_access.RadioError as exc:
-                        return self._radio_error(exc.code, str(exc), 403)
-                    page = os.path.join(radio_page_dir, "driver-radio.html" if len(sub) == 1 else "driver-radio-messages.html")
-                    return self._send_page(page, "/console", cookie_token=self._cockpit_token(), cookie_path="/console")
-                if console_policy.min_capability(sub, method) is None:
-                    return self._radio_error("not_found", "Unknown driver radio route", 404)
-                if sub == ['driver-radio', 'coach']:
-                    return self._coach(method, subject=subject)
-                return self._radio(sub[1], method, subject=subject)
-            if sub and sub[0]=="race-engineer":
-                is_pin = method == "POST" and sub == ["race-engineer", "pin"]
-                if not is_pin and (method != "GET" or not (
-                    sub == ["race-engineer"]
-                    or len(sub) == 2
-                    and sub[1] in race_engineer_api.ROUTES | {"access"}
-                )):
-                    return self._send(
-                        {
-                            "error": {
-                                "code": "not_found",
-                                "message": "Unknown readonly Engineer route",
-                            }
-                        },
-                        404,
-                    )
-                if console_policy.decide(roles,sub,method,has_step_up)!=console_policy.ALLOW:
-                    return self._send({"error":{"code":"forbidden","message":"Race Engineer capability is required"}},403)
-                try:
-                    if engineer_access is None:raise race_engineer_access.AccessError("feature_disabled","The producer has not enabled Race Engineer")
-                    access = (
-                        engineer_access.authorize(roles)
-                        if sub in (["race-engineer"], ["race-engineer", "access"])
-                        else engineer_access._authorized_doc(roles)
-                    )
-                except race_engineer_access.AccessError as exc:
-                    status=403 if exc.code in ("feature_disabled","forbidden") else 503
-                    return self._send({"error":{"code":exc.code,"message":str(exc)}},status)
-                if is_pin:
-                    return self._engineer_pin(subject)
-                if sub==["race-engineer","access"]:
-                    return self._send(dict(access, analysis_available=bool(telemetry_store and getattr(getattr(telemetry_store, "engineer", None), "api", None))))
-                if len(sub) == 2:
-                    service = getattr(getattr(telemetry_store, 'engineer', None), 'api', None)
-                    if service is None:
-                        return self._send({'error': {'code': 'analysis_unavailable', 'message': 'Live analysis is unavailable'}}, 503)
-                    sources = {}
-                    def reference(source):
-                        path = engineer_access.reference(source, self._console_roles(subject))
-                        sources[source] = path
-                        return path
-                    try:
-                        result = service.request(sub[1], parse_qs(urlparse(self.path).query, keep_blank_values=True), reference)
-                        # Recheck after preparing the reply, including cache hits.
-                        engineer_access._authorized_doc(self._console_roles(subject))
-                        for source, path in sources.items():
-                            if engineer_access.reference(source, self._console_roles(subject)) != path:
-                                raise race_engineer_access.AccessError(
-                                    "reference_unavailable", "Shared reference unavailable"
-                                )
-                    except race_engineer_access.AccessError as exc:
-                        status = 403 if exc.code in ('forbidden', 'feature_disabled') else 410 if exc.code == 'reference_unavailable' else 400 if exc.code == 'invalid_query' else 503
-                        return self._send({'error': {'code': exc.code, 'message': str(exc)}}, status)
-                    except (OSError, ValueError, TypeError):
-                        return self._send({'error': {'code': 'analysis_unavailable', 'message': 'Analysis is temporarily unavailable'}}, 503)
-                    return self._send(result)
-                if not engineer_page_path:
-                    return self._send(
-                        {"error": {"code": "not_found", "message": "Engineer page unavailable"}},
-                        404,
-                    )
-                self._send_page(
-                    engineer_page_path,
-                    "/console",
-                    cookie_token=self._cockpit_token(),
-                    cookie_path="/console",
-                )
-                return None
-            # Race Control desk (#244): the page + its schedule data endpoint, both gated
-            # on the race_control capability. The redacted schedule strips stream URLs
-            # (the Funnel boundary). The desk's program/timer/chat reuse the ANY cockpit
-            # endpoints (no new surface).
-            if sub and sub[0] == "race-control":
-                if console_policy.decide(roles, sub, method, has_step_up) != console_policy.ALLOW:
-                    self._send({"error": "forbidden"}, 403)
-                    return None
-                if sub == ["race-control"] and method == "GET":
-                    if not race_control_page_path:
-                        return self._send({"error": "page not found"}, 404)
-                    self._send_page(race_control_page_path, "/console",
-                                    cookie_token=self._cockpit_token(), cookie_path="/console")
-                    return None
-                if sub == ["race-control", "data"] and method == "GET":
-                    rows = schedule_rows(relay)
-                    live = relay.live_row_map()
-                    live_idx = relay.on_air_row_idx()
-                    return self._send({
-                        "schedule": race_control_schedule(rows, live, live_idx),
-                        "event_title": event_store.get() if event_store else "",
-                        "mode": relay.mode,
-                        "track_pick": track_pick.status() if track_pick else None,
-                        "on_air": live_schedule_row(rows, live_idx)})
-                # The event's GT7 layout (#1129): read with the layout list, or change it.
-                if sub == ["race-control", "track"] and method == "GET":
-                    return self._track_pick_get()
-                if sub == ["race-control", "track"] and method == "POST":
-                    return ["race-control", "track"]
-                # RC -> commentator quick-note presets (#376), admin-managed.
-                if sub == ["race-control", "presets"] and method == "GET":
-                    return self._send({"presets": hud_source.rc_note_presets()
-                                       if hud_source else []})
-                # RC -> commentator note send (#376). Fall through to do_POST,
-                # which reads the request body before dispatch (authorized here).
-                if sub == ["race-control", "cues"] and method == "POST":
-                    return ["race-control", "cues"]
-                # Driver telemetry controls (#1114): the Director Panel's /drivers/*
-                # routes, acted on with this person's identity.
-                if len(sub) >= 2 and sub[1] == "drivers":
-                    self._race_who = f"race_control:{subject}"
-                    return sub[1:]
-                # The full RED FLAG: banner, Standby Cover and the race's red flag mode.
-                if sub == ["race-control", "red-flag"] and method == "POST":
-                    self._race_who = f"race_control:{subject}"
-                    return ["race-control", "red-flag"]
-                return self._send({"error": "not found"}, 404)
-            # Health-monitor dashboard (#health): a read-only page + ONE data
-            # endpoint, any authenticated subject. Redacted by construction
-            # (_health_monitor_payload never carries stream URLs). Mirrors the
-            # race-control branch above.
-            if sub and sub[0] == "health-monitor":
-                if console_policy.decide(roles, sub, method, has_step_up) != console_policy.ALLOW:
-                    self._send({"error": "forbidden"}, 403)
-                    return None
-                if sub == ["health-monitor"] and method == "GET":
-                    if not health_monitor_page_path:
-                        return self._send({"error": "page not found"}, 404)
-                    self._send_page(health_monitor_page_path, "/console",
-                                    cookie_token=self._cockpit_token(), cookie_path="/console")
-                    return None
-                if sub == ["health-monitor", "data"] and method == "GET":
-                    self._send(self._health_monitor_payload(console=True))
-                    return None
-                if len(sub) == 3 and sub[:2] == ["health-monitor", "assets"]:
-                    return sub        # served by the root asset route
-                return self._send({"error": "not found"}, 404)
-            # Role-adaptive pages: authorize via the same matrix, then serve HTML
-            # with the /console base + a Path=/console cookie. Served BEFORE the API
-            # fall-through so they don't reach the root page handlers (wrong cookie
-            # path / no base).
-            page = {(): console_page_path, ("cockpit",): cockpit_page_path,
-                    ("panel",): panel_path}.get(tuple(sub))
-            if page is not None or tuple(sub) in {(), ("cockpit",), ("panel",)}:
-                if console_policy.decide(roles, sub, method, has_step_up) != console_policy.ALLOW:
-                    self._send({"error": "forbidden"}, 403)
-                    return None
-                if not page:
-                    return self._send({"error": "page not found"}, 404)
-                token = self._cockpit_token()
-                self._send_page(page, "/console", cookie_token=token, cookie_path="/console")
-                return None
-            # console_policy.decide derives capability from the path; the `method`
-            # arg is plumbing for a future tightening; it is not a live check today.
-            outcome = console_policy.decide(roles, sub, method, has_step_up)
-            if outcome == console_policy.ALLOW:
-                # /console/status is Funnel-exposed: serve a role-redacted payload
-                # instead of full status; feed stream URLs (feeds[*].channel), pov.url
-                # and sheet_id are kept only for director/producer and stripped for every
-                # other role (see redact_console_status). GET-only; a POST falls through
-                # to the root dispatch's 404.
-                if sub == ["status"] and method == "GET":
-                    self._send(self._console_status_payload(roles))
-                    return None
-                # Identity-bound routes -> their identity-forced /cockpit handlers,
-                # which re-run _console_auth to set the speaker from the token (a
-                # harmless second verify, NOT a missing optimization). This is what
-                # makes a client-supplied chat "user" impossible over /console.
-                if sub == ["chat", "send"]:
-                    return ["cockpit", "chat", "send"]
-                if sub == ["chat", "data"]:
-                    return ["cockpit", "chat", "data"]
-                if sub == ["submit"]:
-                    return ["cockpit", "submit"]
-                if sub and sub[0] == "drivers":
-                    self._race_who = f"director:{subject}"
-                if sub[:2] in (["obs", "live-timing"], ["obs", "quali-result"]):
-                    self._race_who = f"director:{subject}"
-                # NB: /console/takeover/* is handled earlier (step-up-secret only,
-                # no token) and never reaches this role-gated branch.
-                return sub
-            if outcome == console_policy.STEP_UP_REQUIRED:
-                self._send({"error": "step-up required"}, 403)
-                return None
-            if outcome == console_policy.FORBIDDEN:
-                self._send({"error": "forbidden"}, 403)
-                return None
-            self._send({"error": "not found"}, 404)   # NOT_FOUND
-            return None
-        def _post_discord(self, payload, what):
-            """Best-effort fire-and-forget POST of a Discord webhook payload; a
-            natural no-op when no webhook is configured. Mirrors the health
-            webhook's posting. *what* names the event for the failure log."""
-            url = getattr(relay, "discord_webhook_url", None)
-            if not url:
-                return
-            try:
-                data = json.dumps(payload).encode()
-                req = Request(url, data=data, method="POST",
-                              headers={"Content-Type": "application/json",
-                                       "User-Agent": "racecast-feeds/1.0"})
-                urlopen(req, timeout=5).read()
-            except Exception as e:
-                LOG.warning("Discord %s webhook failed: %s: %s",
-                            what, type(e).__name__, e)
-        def _event_title(self):
-            """The current event title (#207) for Discord footers, or ""."""
-            return event_store.get() if event_store else ""
-        def _notify_submission(self, entry, pending_count):
-            """Best-effort Discord @here ping on a new pending submission (#193)."""
-            self._post_discord(
-                cockpit_submission_payload(entry, pending_count, self._event_title()),
-                "submission")
-        def _notify_approval(self, entry):
-            """Best-effort Discord heads-up (no @here ping) once the director
-            approves a submission and the link is scheduled (#193 follow-up)."""
-            self._post_discord(
-                cockpit_approval_payload(entry, self._event_title()), "approval")
-        def _health_query_window(self):
-            qs = parse_qs(urlparse(self.path).query)
-            def _f(name):
-                try:
-                    return float(qs[name][0])
-                except (KeyError, ValueError, IndexError):
-                    return None
-            frm, to = _f("from"), _f("to")
-            try:
-                maxn = int(qs["max"][0])
-            except (KeyError, ValueError, IndexError):
-                maxn = _HEALTH_CONST.DEFAULT_MAX_POINTS
-            now = time.time()
-            if frm is None or to is None:
-                to, frm = now, now - _HEALTH_CONST.LIVE_WINDOW_S
-            return frm, to, maxn, now
-
-        def _health_current(self, console=False):
-            """Allowlist of the live health fields, NEVER the feed/pov stream URLs
-            that relay.status() carries (redaction boundary). `console` also drops
-            the OBS note, which can name the WebSocket host."""
-            full = relay.status()
-            feeds = {}
-            for k, v in (full.get("feeds") or {}).items():
-                q = getattr(relay.feeds.get(k), "quality", None) if relay.feeds.get(k) else None
-                feeds[k] = {"state": v.get("state"), "down": v.get("down"),
-                            "stint": v.get("stint"), "state_age_s": v.get("state_age_s"),
-                            "quality": q, "profile": v.get("profile"), "pinned": v.get("pinned")}
-            pov = full.get("pov")
-            pov_red = None if not pov else {"state": pov.get("state"),
-                                            "down": pov.get("down"), "shown": pov.get("shown"),
-                                            "quality": getattr(relay.pov, "quality", None)}
-            return {"health": full.get("health"), "feeds": feeds, "pov": pov_red,
-                    "obs": ({"reachable": (full.get("obs") or {}).get("reachable")} if console
-                            else full.get("obs")),
-                    "source": full.get("source"),
-                    "cookies_health": full.get("cookies_health"),
-                    "mode": full.get("mode"), "live": full.get("live"),
-                    "timer": timer_store.summary() if timer_store else None,
-                    "event_title": event_store.get() if event_store else ""}
-
-        def _health_monitor_payload(self, console=False):
-            if relay.health_store is None:
-                return {"error": "health monitor disabled"}
-            frm, to, maxn, now = self._health_query_window()
-            store = relay.health_store
-            return {"now": now, "from": frm, "to": to,
-                    "current": self._health_current(console),
-                    "bands": store.bands(frm, to),
-                    "incidents": store.incidents(frm, to),
-                    "events": store.events(frm, to),   # discrete markers (#317)
-                    "series": store.series(frm, to, maxn)}
-
-        def _health_raw_payload(self):
-            """JSON-Lines body of raw samples (for takeover/export). Returns a str."""
-            if relay.health_store is None:
-                return ""
-            qs = parse_qs(urlparse(self.path).query)
-            try:
-                frm = float(qs["from"][0])
-            except (KeyError, ValueError, IndexError):
-                frm = 0
-            return "\n".join(relay.health_store.export_lines(frm))
-
-        def _track_pick_get(self):
-            if track_pick is None:
-                return self._send({"error": "track layout pick unavailable"}, 404)
-            layouts = parse_qs(urlparse(self.path).query).get("layouts") == ["1"]
-            return self._send(track_pick.status(with_layouts=layouts))
-
-        def _track_pick_post(self, body):
-            if track_pick is None:
-                return self._send({"error": "track layout pick unavailable"}, 404)
-            official_id = body.get("id")
-            if official_id is not None and not isinstance(official_id, str):
-                return self._send({"error": "id must be a layout id or null"}, 400)
-            try:
-                return self._send(dict(track_pick.set(official_id), ok=True))
-            except ValueError as exc:
-                return self._send({"error": str(exc)}, 400)
-            except OSError as exc:
-                return self._send({"error": f"could not save the layout: {exc.strerror}"}, 500)
-
-        def _status_payload(self):
-            """The full /status JSON (feeds, pov, league, health) + timer +
-            event_title. Served verbatim on the tailnet; redacted for /console
-            via _console_status_payload."""
-            base = relay.status()
-            if timer_store:
-                base["timer"] = timer_store.summary()
-            base["event_title"] = event_store.get() if event_store else ""
-            base["quali_result"] = driver_race_svc is not None and driver_race_svc.quali_result_shown()
-            base["part_live"] = bool(part_store.get().get("live")) if part_store is not None else None
-            feeds = base.get("feeds") or {}
-            if feeds.get("A") and feeds.get("B") and base.get("mode") != "qualifying":
-                base["handover_next"] = handover_next(
-                    feeds, schedule_rows(relay),
-                    submission_store.list() if submission_store else [])
-            if telemetry_store is not None:          # solo POV only; lights the panel toggle
-                control = telemetry_store.replay
-                with control._lock if control else nullcontext():
-                    base["telemetry"] = {"visible": telemetry_store.visible(),
-                                         "car": telemetry_store.car()}  # panel status strip (#713)
-                    if telemetry_store.replay is not None:
-                        base["telemetry"]["replay"] = telemetry_store.replay.status()
-                    base["telemetry"]["replay_marker"] = telemetry_store._replay_marker
-                    if telemetry_store.recorder is not None:
-                        base["telemetry"]["record"] = telemetry_store.recorder.status()
-                    if telemetry_store.has_tracks():
-                        base["telemetry"]["track"] = telemetry_store.track()
-                    packets = telemetry_store.packet_stats()
-                    if packets is not None:
-                        base["telemetry"]["packets"] = packets
-                    forward = getattr(telemetry_store, "forward", None)
-                    if forward:
-                        base["telemetry"]["forward"] = forward.stats()
-            if track_pick is not None:
-                base["track_pick"] = track_pick.status()
-            return base
-        def _console_status_payload(self, roles):
-            """Status for the Funnel-exposed /console mount. Feed stream URLs are
-            director/producer-only over the Funnel. The same boundary as
-            /schedule/data, which already exposes per-stint URLs to directors (the
-            panel's Preview button + POV editor consume them over Funnel). So
-            feeds[*].channel, the POV stream URL, and the Sheet id are KEPT for
-            director/producer and stripped for every other role. The plain tailnet
-            /status is unaffected."""
-            return redact_console_status(self._status_payload(), roles)
-        def _browser_request_allowed(self, method):
-            """Check browser provenance before Console routing or any side effect.
-
-            Native Companion/CLI requests have no browser headers. Only exact
-            landing pages and OAuth's nonce-checked entry/callback permit foreign
-            navigation; no API or proxied Companion path inherits that exception.
-            """
-            p = tuple(x for x in urlparse(self.path).path.split("/") if x)
-            if method == "GET":
-                if p[:1] == ("console",):
-                    if p[1:] in _CONSOLE_PAGE_GETS or p[1:] in (("login",), ("oauth", "callback"), ("timing",),
-                                                                ("drive",)):
-                        return True
-                elif p and (p in _CONSOLE_PAGE_GETS or p in (("hud",), ("hud", "preview"),
-                                                     ("splitscreen",), ("splitscreen", "hud"), ("intermission",),
-                                                     ("drivers",))):
-                    return True
-            # Senders authenticate by a custom header a cross-site page cannot set.
-            if method == "POST" and p in (("console", "drive", "ingest"), ("console", "probe", "ingest")):
-                return True
-            # Opened by hand, or read by a no-referrer page under the link that authorizes it.
-            readable = method == "GET" and (p in (("status",), ("live-timing",))
-                                            or p[:2] in (("console", "timing"), ("console", "drive")))
-            if not intermission_live.allow_control_origin(self.headers, address_bar=readable):
-                return False
-            if not self.headers.get("Host"):
-                return True  # Without a Host there is no name a rebinding page could own.
-            try:
-                host = urlparse("http://" + self.headers.get("Host", ""))
-                name = (host.hostname or "").lower().rstrip(".")
-                if not name or host.username is not None or host.password is not None or host.path or host.query or host.fragment:
-                    return False
-                if name in browser_names:
-                    return True
-                late = _late_magicdns() if _late_magicdns else None
-                if late and name in (late.lower().rstrip("."), late.split(".", 1)[0].lower()):
-                    return True
-                ipaddress.ip_address(name)
-                return True  # Literal addresses cannot be redirected by DNS rebinding.
-            except ValueError:
-                return False
-
-        def _refuse_browser_request(self):
-            p = tuple(x for x in urlparse(self.path).path.split("/") if x)
-            if p[:1] == ("console",):
-                p = p[1:]
-            if p[:1] == ("driver-radio",):
-                return self._radio_error("foreign_origin", "Radio access requires the current server origin", 403)
-            return self._send({"ok": False, "error": "Cross-origin relay request refused."}, 403)
-
-        def do_GET(self):
-            self._race_who = None    # set by _console_gate for one /console request
-            # These loopback-only endpoints already enforce stricter provenance
-            # checks and expose provider-specific error/protocol envelopes.
-            if urlparse(self.path).path in ("/audience/admin/youtube", "/audience/admin/twitch"):
-                return self._audience_admin(provider=urlparse(self.path).path.rsplit("/", 1)[1])
-            if not self._browser_request_allowed("GET"):
-                return self._refuse_browser_request()
-            if urlparse(self.path).path == '/driver-radio/admin/coach':
-                return self._coach('GET', admin=True)
-            if urlparse(self.path).path in ("/driver-desk.js", "/console/driver-desk.js") \
-                    and driver_desk_path:
-                # Public static code shared by both desks (#1114); its data routes stay gated.
-                return self._send_file(driver_desk_path, "application/javascript; charset=utf-8")
-            if urlparse(self.path).path in ("/track-map.js", "/console/track-map.js"):
-                # Public static code of the overlay and both desks; the line route stays gated.
-                return self._send_file(track_map_script, "application/javascript; charset=utf-8")
-            if urlparse(self.path).path == "/console/telemetry-widgets.js":
-                # Public static code of the HUD, the Engineer desk and the sender dashboard.
-                return self._send_file(telemetry_widgets_script, "application/javascript; charset=utf-8")
-            if urlparse(self.path).path in ("/driver-radio-ui.js", "/console/driver-radio-ui.js"):
-                # Public static code only; every data/control route remains authenticated.
-                return self._send_file(os.path.join(radio_page_dir, "driver-radio.js"), "application/javascript; charset=utf-8")
-            if urlparse(self.path).path in ("/driver-radio/admin", "/driver-radio/admin/native"):
-                return self._radio("native" if self.path.split('?')[0].endswith('/native') else "admin", "GET", admin=True)
-            p = [x for x in urlparse(self.path).path.split("/") if x]
-            try:
-                if p and p[0] == "console":
-                    p = self._console_gate(p, "GET")
-                    if p is None:
-                        return None     # gate already sent its response (401/403/404)
-                handled = self._get_core(p)
-                if handled is not UNHANDLED:
-                    return handled
-                handled = self._get_overlays(p)
-                if handled is not UNHANDLED:
-                    return handled
-                handled = self._get_telemetry(p)
-                if handled is not UNHANDLED:
-                    return handled
-                handled = self._get_timer_setup(p)
-                if handled is not UNHANDLED:
-                    return handled
-                handled = self._get_obs(p)
-                if handled is not UNHANDLED:
-                    return handled
-                handled = self._get_crew(p)
-                if handled is not UNHANDLED:
-                    return handled
-                handled = self._get_cockpit(p)
-                if handled is not UNHANDLED:
-                    return handled
-                handled = self._get_event(p)
-                if handled is not UNHANDLED:
-                    return handled
-                handled = self._get_drivers(p)
-                if handled is not UNHANDLED:
-                    return handled
-                handled = self._get_broadcast(p)
-                if handled is not UNHANDLED:
-                    return handled
-                handled = self._get_feeds(p)
-                if handled is not UNHANDLED:
-                    return handled
-                return self._send({"error":"unknown","path":self.path}, 404)
-            except ConnectionError:
-                return None              # client hung up mid-response, benign (issue #25)
-            except Exception as e:
-                try:
-                    return self._send({"error": str(e)}, 500)
-                except ConnectionError:
-                    return None          # client also gone before the error could be sent
-
-        def _get_core(self, p):
-            """Status, health monitor, takeover status and the panel page. UNHANDLED when no route matches."""
-            if not p or p == ["status"]:
-                return self._send(self._status_payload())
-            if p == ["health-monitor"]:
-                if not health_monitor_page_path:
-                    return self._send({"error": "page not found"}, 404)
-                return self._send_page(health_monitor_page_path, "")
-            if p == ["health-monitor", "data"]:
-                return self._send(self._health_monitor_payload())
-            if len(p) == 3 and p[:2] == ["health-monitor", "assets"]:
-                resolved = resolve_uplot_asset(uplot_dir, p[2])
-                if resolved is None:
-                    return self._send({"error": "not found"}, 404)
-                full, ctype = resolved
-                # Header value comes from the UPLOT_CTYPES_OUT constant, never
-                # from the request-derived tuple (defense vs. header injection)
-                # Mirrors _send_asset / _send_font.
-                ctype = UPLOT_CTYPES_OUT.get(ctype)
-                if not ctype:
-                    return self._send({"error": "not found"}, 404)
-                try:
-                    with open(full, "rb") as fh:
-                        data = fh.read()
-                except OSError:
-                    return self._send({"error": "not found"}, 404)
-                self.send_response(200)
-                self.send_header("Content-Type", ctype + "; charset=utf-8")
-                self.send_header("Content-Length", str(len(data)))
-                self.send_header("Cache-Control", "max-age=86400")
-                self.end_headers(); self.wfile.write(data)
-                return None
-            if p == ["health", "raw"]:
-                return self._send_text(self._health_raw_payload())
-            if p == ["takeover", "status"]:
-                # Funnel-exposed (producer + step-up via _console_gate). Redacted:
-                # ONLY the fields a takeover needs. NEVER the feeds/pov stream URLs
-                # that the tailnet /status carries (this leaves the tailnet).
-                full = relay.status()
-                return self._send({
-                    "live": full.get("live"),
-                    "league": full.get("league"),
-                    "mode": full.get("mode"),
-                    "producer": full.get("producer"),   # #317; name A for the takeover
-                    "event_title": event_store.get() if event_store else "",
-                    "timer": timer_store.summary() if timer_store else None,
-                    "driver_telemetry": full.get("driver_telemetry"),
-                })
-            if p == ["panel"]:
-                if not panel_path: return self._send({"error":"panel disabled"}, 404)
-                return self._send_page(panel_path, "")
-            return UNHANDLED
-
-        def _get_overlays(self, p):
-            """The overlay pages, their data and their override CSS. UNHANDLED when no route matches."""
-            if p == ["audience", "data"]:
-                return self._send(audience_runtime.data())
-            if p == ["audience.js"]:
-                return self._send_file(audience_script, "application/javascript; charset=utf-8")
-            if p == ["league-widgets", "data"]:
-                return self._send(league_live.data() if league_live else {"ok": True, "widgets": []},
-                                  no_store=True)
-            if p == ["league-widgets.js"]:
-                return self._send_file(league_widgets_script, "application/javascript; charset=utf-8")
-            if p == ["overlay-fit.js"]:
-                return self._send_file(fit_script, "application/javascript; charset=utf-8")
-            if p == ["telemetry-widgets.js"]:
-                return self._send_file(telemetry_widgets_script, "application/javascript; charset=utf-8")
-            if p == ["hud"]:
-                if not (hud_source and hud_path):
-                    return self._send({"error": "hud disabled"}, 404)
-                return self._send_audience_page(hud_path, "hud")
-            if p == ["hud", "data"]:
-                if not hud_source:
-                    return self._send({"error": "hud disabled"}, 404)
-                data = hud_source.data()           # already a shallow copy
-                # A feed signal hold shows the Sheet's notice in the race-control slot,
-                # relay-side: a Sheet push takes 10-20 s and fails on event nights.
-                notice = getattr(relay, "signal_hold_notice", None)
-                data = apply_signal_hold_notice(data, notice(hud_source) if notice else None)
-                data["povActive"] = relay.pov_active()
-                data["povName"] = relay.pov_name()
-                # Race vs qualifying, so a profile's overlay CSS can gate on
-                # body[data-mode] (#555). Relay state, like povActive, and
-                # deliberately not part of HudSource.
-                data["mode"] = relay.mode
-                data.update(radio_hud_lines(radio_service))
-                return self._send(data)
-            if p == ["hud", "preview"]:
-                if not preview_path:
-                    return self._send({"error": "preview disabled"}, 404)
-                return self._send_file(preview_path, "text/html; charset=utf-8")
-            if p == ["hud", "preview", "bg"]:
-                hit = resolve_preview_bg(overlay_dir, assets_dir)
-                if not hit:
-                    return self._send({"error": "no preview backdrop"}, 404)
-                return self._send_file(hit[0], ASSET_CTYPES[hit[1]])
-            if p == ["hud", "preview", "frame"]:
-                hit = resolve_preview_frame(graphics_dir)
-                if not hit:
-                    return self._send({"error": "no overlay frame"}, 404)
-                return self._send_file(hit[0], ASSET_CTYPES[hit[1]])
-            if len(p) == 4 and p[:2] == ["hud", "assets"]:
-                return self._send_asset(assets_dir, p[2], p[3])
-            if p == ["hud", "override.css"]:
-                return self._send_css(read_overlay_css(overlay_dir, "hud"))
-            if p == ["hud", "logo"]:
-                # League logo for the HUD overlay slot (#league-logo). Loopback only:
-                # OBS reads it on 127.0.0.1; served from the active profile's LOGO
-                # (logo_path). 404 when unset/non-image so the slot self-hides.
-                path = servable_logo_path(logo_path)
-                if not path:
-                    return self._send({"error": "no logo"}, 404)
-                ext = os.path.splitext(path)[1].lower()
-                return self._send_file(path, _LOGO_CTYPES.get(ext, "image/png"))
-            if p == ["preview", "program"]:
-                if _obs_ws is None:
-                    return self._send({"error": "obs unavailable"}, 503)
-                data, note = _program_shot_cache.fetch(
-                    lambda: relay._obs.get_program_screenshot(width=640))
-                if data is None:
-                    return self._send({"error": "preview unavailable",
-                                       "note": note}, 503)
-                return self._send_jpeg(data)
-            if p == ["preview", "program-audio"]:
-                if program_audio_service is None:
-                    return self._send({"error": "program audio disabled"}, 404)
-                # ?probe=1 -> availability only (front-end self-hide). Must NOT
-                # acquire() -> never spins up the encoder / touches the listener count.
-                if _program_audio_is_probe(self.path):
-                    if not getattr(relay, "fanout", False):
-                        return self._send({"error": "program audio unavailable"}, 404)
-                    return self._send({"available": True})
-                ring = program_audio_service.acquire()
-                if ring is None:               # fan-out off -> no in-process feed bytes
-                    return self._send({"error": "program audio unavailable"}, 404)
-                try:
-                    return self._stream_ring(ring, PROGRAM_AUDIO_CONTENT_TYPE,
-                                             program_audio_service)
-                finally:
-                    program_audio_service.release()
-            if len(p) == 3 and p[:2] == ["preview", "feed"]:
-                target = p[2].upper()
-                if target not in PREVIEW_FEEDS:
-                    return self._send({"error": "unknown feed", "feed": p[2]}, 404)
-                if preview_manager is None:
-                    return self._send({"error": "preview disabled"}, 404)
-                data, note = preview_manager.still(target)
-                if data is None:
-                    return self._send({"error": "preview unavailable",
-                                       "note": note}, 503)
-                return self._send_jpeg(data)
-            if len(p) == 3 and p[:2] == ["preview", "source"]:
-                name = (solo_preview_source(p[2], solo_template(os.environ))
-                        if relay.solo else None)
-                if name is None:
-                    return self._send({"error": "unknown source", "source": p[2]}, 404)
-                if _obs_ws is None:
-                    return self._send({"error": "obs unavailable"}, 503)
-                cache = _source_shot_caches.setdefault(p[2], ProgramShotCache())
-                data, note = cache.fetch(
-                    lambda: relay._obs.get_source_screenshot(name, width=320))
-                if data is None:
-                    return self._send({"error": "preview unavailable",
-                                       "note": note}, 503)
-                return self._send_jpeg(data)
-            if p == ["preview", "levels"]:
-                if preview_manager is None:
-                    return self._send({"error": "preview disabled"}, 404)
-                return self._send(preview_manager.levels())
-            if p == ["splitscreen", "hud"]:
-                if not hud_path:
-                    return self._send({"error": "hud disabled"}, 404)
-                try:
-                    with open(hud_path, encoding="utf-8") as fh:
-                        page = audience_widgets.live_html(split_layout.hud_html(fh.read()), overlay_dir, "splitscreen")
-                        return self._send_html(league_widgets.live_html(page, overlay_dir, "splitscreen"))
-                except OSError:
-                    return self._send({"error": "hud page unavailable"}, 404)
-            if p == ["splitscreen", "hud", "override.css"]:
-                saved = overlay_dir and os.path.isfile(os.path.join(overlay_dir, "layout-splitscreen.json"))
-                return self._send_css(read_overlay_css(overlay_dir, "splitscreen" if saved else "hud"))
-            if p == ["splitscreen"]:
-                if not splitscreen_path:
-                    return self._send({"error": "splitscreen page not found"}, 404)
-                return self._send_file(splitscreen_path, "text/html; charset=utf-8")
-            if p == ["splitscreen", "data"]:
-                return self._send(relay.splitscreen_state())
-            if p == ["splitscreen", "override.css"]:
-                return self._send_css(read_overlay_css(overlay_dir, "splitscreen"))
-            if p == ["intermission"]:
-                if not intermission_path:
-                    return self._send({"error": "intermission page not found"}, 404)
-                return self._send_audience_page(intermission_path, "intermission")
-            if p == ["drivers"]:
-                if not drivers_path:
-                    return self._send({"error": "driver dashboard page not found"}, 404)
-                return self._send_audience_page(drivers_path, "drivers")
-            if p == ["drivers", "override.css"]:
-                return self._send_css(read_overlay_css(overlay_dir, "drivers"))
-            if p == ["live-timing"]:
-                if not live_timing_path:
-                    return self._send({"error": "live timing page not found"}, 404)
-                return self._send_file(live_timing_path, "text/html; charset=utf-8")
-            if p == ["live-timing", "data"]:
-                return self._send(live_timing.view(
-                    driver_race_svc.dashboard() if driver_race_svc is not None else None,
-                    result=driver_race_svc is not None and driver_race_svc.quali_result_shown()), no_store=True)
-            if p == ["intermission", "override.css"]:
-                return self._send_css(read_overlay_css(overlay_dir, "intermission"))
-            if p == ["intermission", "data"]:
-                return self._send(_intermission.overlay_state())
-            return UNHANDLED
-
-        def _get_telemetry(self, p):
-            """Telemetry data, traces, replays and recordings, and the overlay fonts. UNHANDLED when no route matches."""
-            if p == ["telemetry", "data"]:
-                if telemetry_store is None:
-                    return self._send({"error": "telemetry disabled"}, 404)
-                return self._send(telemetry_store.data())
-            if p == ["telemetry", "trace"]:
-                if telemetry_store is None:
-                    return self._send({"error": "telemetry disabled"}, 404)
-                return self._send({"samples": telemetry_store.trace()})
-            if len(p) == 3 and p[:2] == ["telemetry", "replay"]:
-                control = telemetry_store.replay if telemetry_store is not None else None
-                if control is None:
-                    return self._send({"error": "telemetry replay disabled"}, 404)
-                if p[2] == "status":
-                    return self._send(dict(control.status(), on_air=telemetry_replay.needs_on_air_confirmation(relay)))
-                if p[2] == "stop":
-                    return self._send(control.stop())
-                if p[2] != "start":
-                    return self._send({"error": "unknown replay action"}, 404)
-                qs = parse_qs(urlparse(self.path).query)
-                try:
-                    streaming = telemetry_replay.needs_on_air_confirmation(relay)
-                    if streaming and qs.get("on-air", [""])[0] != "1":
-                        return self._send({"error": "OBS is streaming or its streaming state is unknown; confirm with --on-air",
-                                           "code": "on_air_confirmation"}, 409)
-                    return self._send(control.start(qs.get("name", [""])[0],
-                                                   qs.get("speed", ["1"])[0],
-                                                   qs.get("from", ["0"])[0]))
-                except telemetry_replay.ReplayError as exc:
-                    return self._send({"error": str(exc), "code": exc.code},
-                                      503 if exc.code == "analysis_unavailable" else 409 if exc.code == "replay_active" else 400)
-            if len(p) == 3 and p[:2] == ["telemetry", "replay-marker"]:
-                if telemetry_store is None:
-                    return self._send({"error": "telemetry disabled"}, 404)
-                if p[2] not in ("show", "hide", "toggle"):
-                    return self._send({"error": "unknown marker action"}, 404)
-                return self._send(telemetry_store.set_replay_marker(
-                    None if p[2] == "toggle" else p[2] == "show"))
-            if len(p) == 3 and p[:2] == ["telemetry", "record"]:
-                rec = telemetry_store.recorder if telemetry_store is not None else None
-                if rec is None:
-                    return self._send({"error": "telemetry recording disabled"}, 404)
-                if p[2] == "start":
-                    return self._send(rec.set_active(True))
-                if p[2] == "stop":
-                    return self._send(rec.set_active(False))
-                if p[2] == "toggle":
-                    return self._send(rec.toggle())
-                return self._send({"error": "unknown record action"}, 404)
-            # Show/hide the HUD telemetry block (lobby, replay); persisted, so it
-            # survives a relay restart. Director Panel + Companion.
-            if len(p) == 2 and p[0] == "telemetry" and p[1] in ("show", "hide", "toggle"):
-                if telemetry_store is None:
-                    return self._send({"error": "telemetry disabled"}, 404)
-                if p[1] == "toggle":
-                    return self._send(telemetry_store.toggle())
-                return self._send(telemetry_store.set_visible(p[1] == "show"))
-            if len(p) == 3 and p[:2] == ["overlay", "fonts"]:
-                return self._send_font(overlay_dir, p[2])
-            return UNHANDLED
-
-        def _get_timer_setup(self, p):
-            """The race timer and the Setup tab. UNHANDLED when no route matches."""
-            if p[:1] == ["timer"]:
-                if not timer_store:
-                    return self._send({"error": "timer disabled"}, 404)
-                if p == ["timer", "data"]:   return self._send(timer_store.data())
-                if p == ["timer", "start"]:  return self._send(timer_store.start())
-                if p == ["timer", "stop"]:   return self._send(timer_store.stop())
-                if p == ["timer", "reset"]:  return self._send(timer_store.reset())
-                if p == ["timer", "show"]:   return self._send(timer_store.show())
-                if p == ["timer", "hide"]:   return self._send(timer_store.hide())
-                if len(p) == 3 and p[1] == "set":
-                    dur = parse_duration(p[2])
-                    if dur is None:
-                        return self._send({"error": "duration must be H:MM:SS"}, 400)
-                    return self._send(timer_store.set_duration(dur))
-                if len(p) == 3 and p[1] == "adjust":
-                    try: delta = int(p[2])
-                    except ValueError:
-                        return self._send({"error": "adjust takes +/- seconds"}, 400)
-                    return self._send(timer_store.adjust(delta))
-                return self._send({"error": "unknown", "path": self.path}, 404)
-            if p[:1] == ["setup"]:
-                if not setup_ctl:
-                    return self._send({"error": "setup control disabled"}, 404)
-                if p == ["setup", "data"]:
-                    return self._send(setup_ctl.data())
-                if (len(p) == 4 and p[1] == "set") or (len(p) == 3 and p[1] == "clear"):
-                    key = p[2].lower()
-                    res = setup_ctl.set_field(key, unquote(p[3]) if p[1] == "set" else "")
-                    if key == "racecontrol" and not res.get("error"):
-                        relay.rc_red_flag_banner = False    # the director's banner now
-                    return self._send(res)
-                if len(p) == 4 and p[1] == "team":
-                    return self._send(setup_ctl.set_team(p[2].lower(),
-                                                         unquote(p[3])))
-                return self._send({"error": "unknown", "path": self.path}, 404)
-            return UNHANDLED
-
-        def _get_obs(self, p):
-            """OBS reads and the GET controls of graphics, flags and scenes. UNHANDLED when no route matches."""
-            if p == ["obs", "asset-labels"]:
-                return self._send(asset_labels(graphics_dir, director=True))
-            if p == ["obs", "graphics"]:
-                # The panel's graphic list; director-gated under /console.
-                return self._send(graphic_takes_view(
-                    relay, relay._obs if _obs_ws is not None else None,
-                    _take_modes.snapshot(), None, _crew_takes, flag_graphic_store,
-                    _takes_read_state, labels=asset_labels(graphics_dir, director=True)))
-            if p == ["obs", "graphics", "requests"]:
-                # The panel's request queue and modes, without an OBS read.
-                now = time.time()
-                return self._send({
-                    "modes": _take_modes.snapshot(), "league_mode": _take_modes.league,
-                    "requests": [{"id": r["id"], "source": r["source"], "displayName": r["displayName"], "by": r["by"],
-                                  "left_s": max(0, round(graphic_takes.REQUEST_TTL_S
-                                                         - (now - r["at"])))}
-                                 for r in _graphic_requests.pending(now)]})
-            if p[:2] == ["obs", "flag"]:
-                # Flag-status GRAPHIC toggle (parallel to the flag-text chip).
-                # GET so Companion's Generic-HTTP module hits it directly; the
-                # tailnet is the trust boundary. Funnel reaches it via the
-                # /console mount, director-gated by console_policy ('obs').
-                if not flag_graphic_store:
-                    return self._send({"error": "flag graphic disabled"}, 404)
-                if p == ["obs", "flag", "data"]:
-                    return self._send(flag_graphic_store.data())
-                if len(p) == 4 and p[2] == "set":
-                    return self._send(flag_graphic_store.set(unquote(p[3])))
-                if p == ["obs", "flag", "clear"]:
-                    return self._send(flag_graphic_store.clear())
-                return self._send({"error": "unknown", "path": self.path}, 404)
-            if p == ["obs", "split-audio"]:
-                payload, status = apply_split_audio(relay, relay._obs)
-                return self._send(payload, status)
-            if p[:2] == ["obs", "intermission"]:
-                if p == ["obs", "intermission", "data"]:
-                    payload, status = _intermission.state()
-                else:
-                    if not intermission_live.allow_control_origin(self.headers):
-                        return self._send({"ok": False, "error": "Cross-origin Intermission control refused."}, 403)
-                    if p == ["obs", "intermission", "restore"]:
-                        payload, status = _intermission.apply("restore")
-                    elif len(p) == 4:
-                        payload, status = _intermission.apply(p[2], p[3])
-                    else:
-                        payload, status = {"ok": False, "error": "Invalid Intermission action."}, 400
-                return self._send(payload, status)
-            if p == ["obs", "split"]:
-                payload, status = apply_split_state(relay, relay._obs)
-                return self._send(payload, status)
-            if len(p) == 3 and p[:2] == ["obs", "stint"]:
-                payload, status = apply_stint_state(relay, relay._obs, p[2])
-                return self._send(payload, status)
-            if len(p) == 3 and p[:2] == ["obs", "live-timing"]:
-                on = {"on": True, "off": False, "toggle": None}.get(p[2], "bad")
-                if on == "bad":
-                    return self._send({"ok": False, "error": "verb must be on, off or toggle"}, 400)
-                if not relay.driver_telemetry():   # without driver data a button only takes the table off
-                    if on is True:
-                        return self._send({"ok": False, "error": DRIVER_TELEMETRY_OFF}, 409)
-                    on = False
-                payload, status = set_live_timing(
-                    relay, relay._obs if _obs_ws is not None else None, on,
-                    who=getattr(self, "_race_who", None) or "companion",
-                    race_svc=driver_race_svc)
-                return self._send(payload, status)
-            if len(p) == 4 and p[:2] == ["obs", "graphic"]:
-                _crew_takes.forget(unquote(p[3]))
-                payload, status = apply_graphic(relay, relay._obs, p[2], unquote(p[3]))
-                return self._send(payload, status)
-            return UNHANDLED
-
-        def _get_crew(self, p):
-            """Crew chat, Parts, broadcast chat and cues. UNHANDLED when no route matches."""
-            if p[:1] == ["chat"]:
-                if not chat_store:
-                    return self._send({"error": "chat disabled"}, 404)
-                if p == ["chat", "data"]:
-                    return self._send(chat_store.data())
-                if p == ["chat", "reload"]:
-                    return self._send(chat_store.reload())
-                return self._send({"error": "unknown", "path": self.path}, 404)
-            if p[:1] == ["parts"]:
-                if part_store is None or producer_source is None:
-                    return self._send({"enabled": False})   # feature off -> panel fallback
-                if p == ["parts", "data"]:
-                    rows = producer_mod.active_producer_rows(
-                        producer_source.get(), relay.mode)
-                    # The panel forwards the OBS stream state it already polls
-                    # (via /obs/state) so we skip a redundant obs-websocket read;
-                    # a bare call (no param) still self-reconciles against OBS.
-                    qs = parse_qs(urlparse(self.path).query)
-                    active = parts_mod.stream_active_param(
-                        qs.get("stream_active", [None])[0])
-                    if active is None and _obs_ws is not None:
-                        st, _n = relay._obs.read_obs_state([], [])
-                        if isinstance(st, dict) and isinstance(st.get("stream"), dict):
-                            active = bool(st["stream"].get("active"))
-                    vm = parts_mod.parts_view_model(rows, part_store.get(), active)
-                    if channel_source is not None:
-                        vm["platform"] = stream_target.event_platform(
-                            channel_source.get()) or None
-                    return self._send(vm)
-                return self._send({"error": "unknown", "path": self.path}, 404)
-            if p[:1] == ["broadcast-chat"]:
-                # Read-only mirror of the public YouTube broadcast chat (#294).
-                # Tailnet/loopback read; the Funnel read is the ANY-auth
-                # /console/broadcast-chat/data branch in _console_gate.
-                if not broadcast_chat_store:
-                    return self._send({"error": "broadcast chat disabled"}, 404)
-                if p == ["broadcast-chat", "data"]:
-                    return self._send(broadcast_chat_store.data())
-                if p == ["broadcast-chat", "reload"]:
-                    # Manual recovery (#294): re-arm any frozen YouTube reader,
-                    # then echo the current mirror so the card re-renders now.
-                    if broadcast_chat_supervisor is not None:
-                        broadcast_chat_supervisor.rearm()
-                    return self._send(broadcast_chat_store.data())
-                return self._send({"error": "unknown", "path": self.path}, 404)
-            if p[:1] == ["cues"]:
-                if not cue_store:
-                    return self._send({"error": "cues disabled"}, 404)
-                if p == ["cues", "data"]:
-                    return self._send(cue_store.data())
-                if p == ["cues", "presets"]:
-                    return self._send({"presets": hud_source.cue_presets()
-                                       if hud_source else []})
-                if p == ["cues", "reload"]:
-                    return self._send(cue_store.reload())
-                if p == ["cues", "back"]:
-                    # Commentator -> director cue-backs (#377), director-gated
-                    # like the rest of /cues; shown on the Director Panel.
-                    return self._send({"cueBacks": cue_admin.cue_backs(cue_store.list())})
-                return self._send({"error": "unknown", "path": self.path}, 404)
-            return UNHANDLED
-
-        def _get_cockpit(self, p):
-            """The Commentator Cockpit's reads. UNHANDLED when no route matches."""
-            if p[:1] == ["cockpit"]:
-                if not self._cockpit_active():
-                    return self._send({"error": "cockpit not configured"}, 404)
-                if p == ["cockpit"]:
-                    me = self._console_auth()
-                    if me is None:
-                        return None
-                    if not cockpit_page_path:
-                        return self._send({"error": "cockpit page not found"}, 404)
-                    return self._send_html_with_cookie(cockpit_page_path,
-                                                       self._cockpit_token())
-                if p == ["cockpit", "data"]:
-                    me = self._console_auth()
-                    if me is None:
-                        return None
-                    rows = schedule_rows(relay)
-                    live_idx = relay.on_air_row_idx()
-                    tally = cockpit_tally(rows, live_idx, me)
-                    # The commentator's OWN pending submissions (stint + id
-                    # only, never a URL) so the cockpit shows live status that
-                    # clears once the director approves/rejects (#193).
-                    my_pending = ([{"id": e["id"], "stint": e["target_stint"]}
-                                   for e in submission_store.list()
-                                   if e["streamer_key"] == me]
-                                  if submission_store else [])
-                    tally.update({"me": me, "mode": relay.mode,
-                                  "program_available": _obs_ws is not None,
-                                  # read-only event title for the commentator header (#207)
-                                  "event_title": event_store.get() if event_store else "",
-                                  # own stints for the link-submission picker
-                                  # (#193); empty -> the cockpit hides the form.
-                                  "submit_enabled": submission_store is not None,
-                                  "my_stints": cockpit_own_stints(rows, me),
-                                  "race_stints": cockpit_race_stints(
-                                      relay.mode, relay.race_source.get_rows()
-                                      if getattr(relay, "race_source", None) else [], me),
-                                  # read-only redacted stint plan for the
-                                  # My stint area (no stream URLs).
-                                  "schedule": cockpit_schedule(rows, live_idx, me),
-                                  "syncing": cockpit_syncing(relay._desync),
-                                  "program_behind_s": cockpit_program_behind(
-                                      getattr(relay, "_backlogged_feeds", None)),
-                                  "my_pending": my_pending})
-                    return self._send(tally)
-                if p == ["cockpit", "program"]:
-                    if self._console_auth() is None:
-                        return None
-                    if _obs_ws is None:
-                        return self._send({"error": "obs unavailable"}, 503)
-                    data, note = _program_shot_cache.fetch(
-                        lambda: relay._obs.get_program_screenshot(width=640))
-                    if data is None:
-                        return self._send({"error": "preview unavailable",
-                                           "note": note}, 503)
-                    return self._send_jpeg(data)
-                if p == ["cockpit", "program-audio"]:
-                    if self._console_auth() is None:
-                        return None
-                    if program_audio_service is None:
-                        return self._send({"error": "program audio disabled"}, 404)
-                    # ?probe=1 -> availability only (still auth-gated above). Must NOT
-                    # acquire() -> never spins up the encoder / touches the listener count.
-                    if _program_audio_is_probe(self.path):
-                        if not getattr(relay, "fanout", False):
-                            return self._send({"error": "program audio unavailable"}, 404)
-                        return self._send({"available": True})
-                    ring = program_audio_service.acquire()
-                    if ring is None:
-                        return self._send({"error": "program audio unavailable"}, 404)
-                    try:
-                        return self._stream_ring(ring, PROGRAM_AUDIO_CONTENT_TYPE,
-                                                 program_audio_service)
-                    finally:
-                        program_audio_service.release()
-                if p == ["cockpit", "timer"]:
-                    if self._console_auth() is None:
-                        return None
-                    if not timer_store:
-                        return self._send({"error": "timer disabled"}, 404)
-                    return self._send(timer_store.data())
-                if p == ["cockpit", "chat", "data"]:
-                    if self._console_auth() is None:
-                        return None
-                    if not chat_store:
-                        return self._send({"error": "chat disabled"}, 404)
-                    return self._send(chat_store.data())
-                if p == ["cockpit", "cues"]:
-                    me = self._console_auth()
-                    if me is None:
-                        return None
-                    if not cue_store:
-                        return self._send({"error": "cues disabled"}, 404)
-                    return self._send({"cues": cue_admin.active_cues_for(
-                        cue_store.list(), me, time.time())})
-                if p == ["cockpit", "graphic-takes"]:
-                    me = self._console_auth()
-                    if me is None:
-                        return None
-                    return self._send(graphic_takes_view(
-                        relay, relay._obs if _obs_ws is not None else None,
-                        _take_modes.snapshot(), self._console_roles(me), _crew_takes,
-                        flag_graphic_store, _takes_read_state,
-                        _graphic_requests.states_for(me, time.time()), labels=asset_labels(graphics_dir),
-                        own_request_labels=_graphic_requests.labels_for(me, time.time())))
-                if p == ["cockpit", "rc-notes"]:
-                    # RC -> commentator notes (#376): identity-scoped rolling
-                    # window for the cockpit's "Race Control" card.
-                    me = self._console_auth()
-                    if me is None:
-                        return None
-                    if not cue_store:
-                        return self._send({"error": "cues disabled"}, 404)
-                    return self._send({"notes": cue_admin.race_control_notes_for(
-                        cue_store.list(), me)})
-                if p == ["cockpit", "versions"]:
-                    # Producer-to-producer takeover pull. This path SITS UNDER
-                    # /cockpit, so it IS reachable via Funnel; it must therefore
-                    # authenticate, not rely on obscurity. Commentator tokens are
-                    # per-commentator; this is gated on the shared league secret
-                    # (every producer of the league holds it), constant-time.
-                    presented = self.headers.get("X-Console-Secret")
-                    if not console_auth.secret_matches(presented, console_secret):
-                        return self._send({"error": "unauthorized"}, 401)
-                    if not console_versions_path:
-                        return self._send({"versions": {}})
-                    return self._send({"versions":
-                        console_admin.load_versions(console_versions_path)})
-                if p == ["cockpit", "graphics"]:
-                    if self._console_auth() is None:
-                        return None
-                    return self._send({"graphics": list_graphics(graphics_dir)})
-                if len(p) == 3 and p[:2] == ["cockpit", "graphics"]:
-                    if self._console_auth() is None:
-                        return None
-                    hit = resolve_graphic(graphics_dir, unquote(p[2]))
-                    if not hit:
-                        return self._send({"error": "graphic not found"}, 404)
-                    return self._send_file(hit[0], "image/png")
-                return self._send({"error": "unknown", "path": self.path}, 404)
-            return UNHANDLED
-
-        def _get_event(self, p):
-            """Graphics, submissions, schedule, crew, event track and the league. UNHANDLED when no route matches."""
-            if p == ["graphics"]:
-                # Root graphics browser: same read-only list as /cockpit/graphics
-                # but WITHOUT console auth, so the Director Panel widget loads on
-                # the token-less tailnet /panel too. Reached via /console/graphics
-                # as well (the gate authorizes it ANY, then falls through here).
-                # The tailnet is the trust boundary (like /status, /schedule/data);
-                # only /console is funnelled, so this never leaves the tailnet.
-                return self._send({"graphics": list_graphics(graphics_dir)})
-            if len(p) == 2 and p[0] == "graphics":
-                hit = resolve_graphic(graphics_dir, unquote(p[1]))
-                if not hit:
-                    return self._send({"error": "graphic not found"}, 404)
-                return self._send_file(hit[0], "image/png")
-            if p == ["submissions"]:
-                # Director pending-submissions list (issue #193). Tailnet-only:
-                # it is NOT under the funnelled /cockpit prefix, so the public
-                # ingress never reaches it. Available even when the cockpit is
-                # disabled (returns []) so the panel section is always safe.
-                pend = submission_store.list() if submission_store else []
-                return self._send({"pending": pend})
-            if p == ["schedule", "data"]:
-                rows = schedule_rows(relay)
-                # Deliberately the PHYSICAL pull row, NOT live_row_map()/
-                # on_air_row_idx(): the Director Panel schedule EDITOR's "live"
-                # marker must warn which row a feed is actually pulling (so a
-                # director never edits a live pull's URL), which stays the
-                # slot-head row during a same-URL back-to-back continuation.
-                # Do not "unify" this with the display-row map used elsewhere
-                # (RC/stint-plan/HUD); that would regress the URL-edit safety.
-                live = {f.idx: k for k, f in relay.feeds.items()}
-                return self._send({"rows": [{"row": i + 1, "sheetRow": line,
-                                             "url": u, "name": n, "stint": st,
-                                             "live": live.get(i),
-                                             **sync_fields(relay.source, line)}
-                                            for i, (u, n, st, line) in enumerate(rows)],
-                                   "sync_rows": sync_rows(relay.source),
-                                   "source": relay.source.health() if relay.source else None})
-            if p == ["substitution", "latest"]:
-                # Director-panel read side for the ad-hoc stream-substitution
-                # section. Root path; mirrored at /console/substitution/latest
-                # (director-gated) via console_policy + the gate's ALLOW
-                # fall-through, so a director reaches it over the Funnel.
-                return self._send({"substitution": relay.latest_substitution()})
-            if p == ["crew", "data"]:
-                # Tailnet-only crew roster view (#216 phase 5). A ROOT path, and
-                # NOT under the funnelled /console prefix, so the public
-                # ingress never reaches it (same trust model as
-                # /schedule/data). Lets the `racecast links` CLI enumerate
-                # Crew ∪ Schedule over loopback. Empty when crew is disabled.
-                rows = (crew_source.get_members() if hasattr(crew_source,"get_members") else crew_source.get_full()) if crew_source else []
-                return self._send({"rows": [
-                    {"name": n, "director": bool(d), "producer": bool(pr),
-                     "commentator": bool(c), "race_control": bool(rc),
-                     "discord": x or "", "race_engineer": bool(re)}
-                    for (n, d, pr, c, rc, x, re) in (CrewSource._member(row) for row in rows)]})
-            if p == ["event", "track"]:
-                return self._track_pick_get()
-            if p and p[0] == "league":
-                return self._league_get(p[1:])
-            return UNHANDLED
-
-        def _get_drivers(self, p):
-            """Driver telemetry reads: hub, race, dashboard, requests and links. UNHANDLED when no route matches."""
-            if p == ["drivers", "data"] and driver_hub is not None:
-                # Tailnet only: every driver sender with its entry and counters (#1111).
-                invite = self._drive_invite()
-                return self._send({"invite": bool(invite), "connections": driver_hub.connections()},
-                                  no_store=True)
-            if p[:3] == ["drivers", "race", "recording"] and len(p) <= 4 \
-                    and driver_race_svc is not None:
-                return self._recording_get(p[3] if len(p) == 4 else None)
-            if p == ["drivers", "snapshot"]:
-                # The frozen standings page; its relative fetches work under every prefix.
-                if not race_snapshot_page_path:
-                    return self._send({"error": "page not found"}, 404)
-                url = urlparse(self.path)
-                if url.path.endswith("/"):
-                    # Relative fetches need the path without the slash.
-                    self.send_response(302)
-                    self.send_header("Location", _slashless_location(url.path, url.query))
-                    self.send_header("Content-Length", "0")
-                    self.end_headers()
-                    return None
-                # Only a token the console gate verified becomes the cookie.
-                via_console = bool(getattr(self, "_race_who", None))
-                return self._send_page(race_snapshot_page_path, "",
-                                       cookie_token=self._cockpit_token() if via_console else None,
-                                       cookie_path="/console")
-            if p == ["drivers", "race"] and driver_race_svc is not None:
-                # Order, distances and gaps from driver telemetry (#1112).
-                out = driver_race.with_brands(driver_race_svc.standings(),
-                                              hud_source.roster_details() if hud_source else {})
-                out["start_locked"] = race_start_lock(driver_race_svc, timer_store)
-                out["driver_telemetry"] = bool(relay.driver_telemetry())
-                out["counting"] = out.get("state") in driver_race.COUNTING
-                out["finished"] = out.get("state") == "finished"
-                out["timer_known"] = timer_store.sheet_known() if timer_store else True
-                out["start_timer"] = timer_store is not None and out.get("start_timer") is not False
-                auto = getattr(relay, "timer_autostart", None)
-                out["start_pending"] = bool(auto and auto.pending())
-                if hud_source is not None and hasattr(hud_source, "vocab"):
-                    out["hud_messages"] = list(hud_source.vocab().get("racecontrol", []))
-                    out["hud_message"] = hud_source.data().get("raceControl") or ""
-                sched = getattr(relay, "race_source", None)
-                if not relay.solo and sched is not None and hasattr(sched, "stint_laps"):
-                    out["stints"] = sched.stint_laps()
-                    rows = sched.get_rows()
-                    idx = relay.on_air_row_idx() if relay.mode == "race" else None
-                    out["stint_row"] = rows[idx][3] if idx is not None and 0 <= idx < len(rows) else None
-                return self._send(out, no_store=True)
-            if len(p) == 3 and p[:2] == ["drivers", "brand"]:
-                return self._send_brand(p[2])
-            if p == ["drivers", "dashboard"] and driver_race_svc is not None:
-                # The viewer payload with the tower's delay (#1115): the overlay pages.
-                view = driver_race.crew_view(driver_race_svc.dashboard())
-                if not relay.driver_telemetry():
-                    view = dict(view, visible=False)
-                return self._send(view, no_store=True)
-            if p == ["drivers", "dashboard", "live"] and driver_race_svc is not None:
-                # The same payload undelayed for the cockpit, whose commentators spectate live (#1456).
-                return self._send(dict(driver_race.crew_view(driver_race_svc.dashboard("live")),
-                                       driver_telemetry=bool(relay.driver_telemetry())), no_store=True)
-            if p == ["drivers", "line"] and driver_race_svc is not None:
-                line = driver_race_svc.line()
-                return self._send(line or {"error": "no racing line"}, 200 if line else 404)
-            if p == ["drivers", "readiness"] and driver_hub is not None:
-                roster = hud_source.roster_names() if hud_source else []
-                rows_now = schedule_rows(relay)
-                idx = relay.on_air_row_idx()
-                focus = [r[2] for r in rows_now[idx:idx + 2]] if not relay.solo else []
-                return self._send({
-                    "multi_lobby": not relay.solo, "focus": focus,
-                    "rows": driver_ingest.readiness(
-                        roster, driver_segments() if driver_segments else [],
-                        driver_hub.connections(), not relay.solo,
-                        _requests.all() if _requests else ())}, no_store=True)
-            if p == ["drivers", "requests"] and _requests is not None:
-                # Registrations to approve: what the driver typed, never telemetry.
-                multi = not relay.solo
-                return self._send({
-                    "multi_lobby": multi,
-                    "entries": hud_source.roster_names() if hud_source else [],
-                    "segments": (driver_segments() if driver_segments else []) if multi else [],
-                    "requests": [{k: v for k, v in r.items() if k != "client"}
-                                 for r in _requests.all()]}, no_store=True)
-            if p == ["drivers", "invite"]:
-                # `base` is the public Funnel address; without it the desks use their origin.
-                invite = self._drive_invite()
-                host = _funnel_host()
-                return self._send({"active": bool(invite),
-                                   "id": invite["id"] if invite else None,
-                                   "base": f"https://{host}" if host else None}, no_store=True)
-            if p == ["drivers", "timing-link"]:
-                link = _timing_cache.get() if _timing_cache else None
-                pub = _timing_pub[0]
-                return self._send({"active": bool(link), "id": link["id"] if link else None,
-                                   "served": _timing_served(),
-                                   "hosted_url": _timing_hosted_url(),
-                                   "funnel_url": _timing_funnel_url(),
-                                   "host": pub.status() if pub is not None else None},
-                                  no_store=True)
-
-            if p == ["telemetry", "probe"]:
-                # Tailnet only: the probe key and every sender's counters (#1110).
-                if telemetry_probe_obj is None:
-                    return self._send({"enabled": False}, 404)
-                return self._send(dict(telemetry_probe_obj.snapshot(), enabled=True,
-                                       path="/console/probe/ingest",
-                                       key=telemetry_probe_obj.key))
-            return UNHANDLED
-
-        def _get_broadcast(self, p):
-            """Event notes, qualifying, mode and NEXT. UNHANDLED when no route matches."""
-            if p == ["event-notes", "data"]:
-                # Notes and public document links in the shared crew dialog.
-                # Read-only; one shared list for all roles. Mirrored
-                # at /console/event-notes/data (ANY-auth) via the gate's
-                # generic ALLOW fall-through. Disabled -> available:false ->
-                # the front-end hides the button.
-                notes = event_notes_source.get() if event_notes_source else []
-                documents = event_documents_source.get() if event_documents_source else []
-                return self._send({"available": bool(notes or documents), "notes": notes,
-                                   "documents": documents})
-            if p == ["qualifying", "data"]:
-                qs = relay.qual_source
-                if not qs:
-                    return self._send({"available": False, "mode": relay.mode,
-                                       "rows": []})
-                qrows = qs.get_rows()
-                live = {f.idx: k for k, f in relay.feeds.items()} if relay.mode == "qualifying" else {}
-                cells = qs.segment_plan() if hasattr(qs, "segment_plan") else {}
-                segments = quali_segments(qs)
-                planned = quali_plan.has_plan(segments)
-                errors = {s["line"]: s["error"] for s in segments} if planned else {}
-                advance = {}
-                for s in segments if planned and quali_advanced else ():
-                    if not s["error"] and "top" in (s["entrants"] or {}):
-                        confirmed = quali_advanced(s["label"])
-                        advance[s["line"]] = {"confirmed": confirmed is not None,
-                                              "count": len(confirmed or ())}
-                return self._send({"available": True, "mode": relay.mode,
-                                   "rows": [{"row": i + 1, "sheetRow": line,
-                                             "url": u, "name": n, "stint": st,
-                                             "live": live.get(i),
-                                             "class": (cells.get(line) or {}).get("class", ""),
-                                             "entrants": (cells.get(line) or {}).get("entrants", ""),
-                                             "error": errors.get(line),
-                                             **({"advance": advance[line]} if line in advance else {}),
-                                             **sync_fields(qs, line)}
-                                            for i, (u, n, st, line) in enumerate(qrows)],
-                                   "sync_rows": sync_rows(qs),
-                                   "source": qs.health()})
-            if len(p) == 2 and p[0] == "mode":
-                res = relay.set_mode(p[1].lower())
-                if "error" not in res:
-                    # On a successful switch the new schedule's stint is on
-                    # air -> auto-fill the HUD Streamer/Stint from it
-                    # (issue #112 path).
-                    if setup_ctl:
-                        _push_live_schedule(relay, setup_ctl)
-                    # Re-point the broadcast-part pointer to the new mode's
-                    # first part, unless a part is currently live (never
-                    # disturb an on-air broadcast). Keeps the mode-gated
-                    # Parts control coherent across a live
-                    # race<->qualifying switch.
-                    if part_store is not None and not part_store.get().get("live"):
-                        part_store.reset()
-                return self._send(res)
-            if p == ["next"]:
-                transition, duration = next_transition_query(self.path)
-                result = relay.next_auto(**({"transition": transition, "duration_ms": duration}
-                                            if transition else {}))
-                # One-button handover: next_auto cuts OBS back to the Stint
-                # scene itself, so no STINT macro press follows to clear Race
-                # Control. Mirror that macro's rc:"" here when a real cut
-                # happened. Best-effort: set_field no-ops without the webhook.
-                if result.get("obs_cut") and setup_ctl:
-                    setup_ctl.set_field("racecontrol", "")
-                    relay.rc_red_flag_banner = False
-                # Auto-follow the on-air stint's Streamer + Stint label from the
-                # Schedule (issue #112) on a real cut OR a same-URL continuation
-                # The DISPLAY stint advances on a continuation too, even
-                # though OBS doesn't cut, so the HUD label must follow it.
-                if should_push_live_schedule(result) and setup_ctl:
-                    _push_live_schedule(relay, setup_ctl)
-                return self._send(result)
-            return UNHANDLED
-
-        def _get_feeds(self, p):
-            """Feed and POV controls of Companion and the panel. UNHANDLED when no route matches."""
-            if p == ["reload"]:                     return self._send(relay.reload())
-            if p == ["pov", "reload"]:              return self._send(relay.pov_reload())
-            if p == ["pov", "stop"]:                return self._send(relay.pov_stop())
-            if p == ["pov", "toggle"]:              return self._send(relay.pov_toggle())
-            if p == ["pov", "show"]:                return self._send(relay.set_pov_shown(True))
-            if p == ["pov", "hide"]:                return self._send(relay.set_pov_shown(False))
-            if len(p)==3 and p[0]=="feed" and p[2]=="activate":
-                return self._send(relay.feed_activate(p[1]))
-            if len(p)==3 and p[0]=="feed" and p[2]=="deactivate":
-                return self._send(relay.feed_deactivate(p[1]))
-            if len(p)==4 and p[0]=="feed" and p[2]=="quality":
-                # #493 GET form of the quality switch (path tier), for Companion's
-                # generic-http GET buttons, mirroring /reload/A & /set/A/n. Loopback/
-                # tailnet only (NOT under the /console mount), so it never leaves the
-                # tailnet; directors over the Funnel use the POST /console form instead.
-                which = (p[1] or "").upper(); tier = parse_quality_tier(p[3])
-                if which not in ("A", "B") or tier is None:
-                    return self._send({"error": "usage: GET /feed/<A|B>/quality/"
-                                       "<full|robust|emergency|auto>"}, 400)
-                return self._send(relay.set_feed_quality(which, tier))
-            if len(p)==2 and p[0]=="next":          return self._ok(relay.advance(p[1], +2))
-            if len(p)==2 and p[0]=="prev":          return self._ok(relay.advance(p[1], -2))
-            if len(p)==2 and p[0]=="reload":        return self._ok(relay.reload(p[1]))
-            if len(p)==3 and p[:2]==["resync","stint"]:
-                res = relay.resync_to_stint(int(p[2]))
-                # Puts a stint on air -> same HUD auto-write as /set/stint.
-                if setup_ctl:
-                    _push_live_schedule(relay, setup_ctl)
-                return self._send(res)
-            if len(p)==3 and p[:2]==["set","stint"]:
-                res = relay.set_stint(int(p[2]))
-                # Producer takeover puts a fresh stint on air -> same HUD
-                # auto-write as /next (issue #112). No obs_cut gate here: the
-                # director picks the scene, the HUD reflects the takeover stint.
-                if setup_ctl:
-                    _push_live_schedule(relay, setup_ctl)
-                return self._send(res)
-            if len(p)==3 and p[0]=="set":           return self._ok(relay.set_index(p[1], int(p[2])))
-            return UNHANDLED
-        def _ok(self, r):
-            self._send(r) if r else self._send({"error":"feed? (A/B)"}, 404)
-        def _drive_invite(self):
-            return _invite_cache.get() if _invite_cache else None
-
-        def _rejected(self, conn):
-            rec = _requests.get(conn) if _requests and isinstance(conn, str) else None
-            return bool(rec) and rec["status"] == "rejected"
-
-        def _approval_lists(self):
-            """The roster and the stint labels an approval checks against."""
-            return (hud_source.roster_names() if hud_source else [],
-                    driver_segments() if (driver_segments and not relay.solo) else [])
-
-        def _driver_request(self, action, body, who):
-            """Approve, correct or reject a driver's registration, or every waiting one, from a desk."""
-            if action == "reject-pending":
-                try:
-                    gone = _requests.reject_pending(who)     # never in the hub: nothing to revoke there
-                except OSError:
-                    return self._send({"ok": False, "error": "the decision could not be saved"}, 500)
-                if gone and driver_race_svc is not None:
-                    driver_race_svc.log(who, "driver_reject_pending", conns=[r["conn"] for r in gone],
-                                        names=[r["name"] for r in gone])
-                return self._send({"ok": True, "rejected": len(gone)})
-            if action == "approve-pending":
-                try:
-                    shown = driver_requests.approval_batch(body)
-                except ValueError as exc:
-                    return self._send({"ok": False, "error": str(exc)}, 400)
-                try:
-                    done, skipped = _requests.approve_pending(who, *self._approval_lists(), shown)
-                except OSError:
-                    return self._send({"ok": False, "error": "the decision could not be saved"}, 500)
-                keys = ("conn", "entry", "segment", "name")
-                for before, after in done:
-                    driver_hub.update(after["conn"], **{k: after[k] for k in keys[1:]})
-                    if driver_race_svc is not None:
-                        driver_race_svc.log(who, "driver_approve", **{k: after[k] for k in keys},
-                                            before={k: before[k] for k in keys[1:]})
-                return self._send({"ok": True, "approved": [{k: a[k] for k in keys} for _b, a in done],
-                                   "skipped": [dict({k: r[k] for k in keys}, reason=why) for r, why in skipped]})
-            if action not in ("approve", "correct", "reject"):
-                return self._send({"error": "not found"}, 404)
-            conn = body.get("conn")
-            rec = _requests.get(conn) if isinstance(conn, str) else None
-            if rec is None:
-                return self._send({"ok": False, "error": "unknown request"}, 404)
-            fields = {}
-            if action != "reject":
-                fields, bad = driver_requests.approval_values(
-                    {k: body.get(k, rec[k]) for k in ("entry", "segment", "name")}, *self._approval_lists())
-                if bad:
-                    return self._send({"ok": False, "error": driver_requests.REFUSED[bad]}, 400)
-            try:
-                if action == "reject":
-                    _requests.reject(conn, who)
-                    driver_hub.revoke(conn)
-                else:
-                    decide = _requests.approve if action == "approve" else _requests.correct
-                    decide(conn, who, **fields)
-                    driver_hub.update(conn, **fields)
-            except KeyError:
-                return self._send({"ok": False, "error": "this request is gone: the invite link was renewed"}, 404)
-            except OSError:
-                return self._send({"ok": False, "error": "the decision could not be saved"}, 500)
-            except driver_requests.Decided as exc:
-                return self._send({"ok": False, "error": str(exc)}, 409)
-            except ValueError as exc:
-                return self._send({"ok": False, "error": str(exc)}, 400)
-            after = _requests.get(conn)
-            if driver_race_svc is not None:
-                driver_race_svc.log(who, "driver_" + action, conn=conn, entry=after["entry"],
-                                    segment=after["segment"], name=after["name"],
-                                    before={k: rec[k] for k in ("entry", "segment", "name")})
-            return self._send({"ok": True, "request": after})
-
-        def _drive_refuse(self, status, message):
-            client = drive_client_key(self.client_address[0] if self.client_address else "?", self.headers)
-            if status in (401, 403) and not _drive_authfail_rl.allow(client):
-                status, message = 429, "too many attempts"
-            self._send({"error": message}, status)
-            return None
-
-        def _timing(self, rest, method):
-            link = _timing_cache.get() if _timing_cache else None
-            presented = (parse_qs(urlparse(self.path).query).get("l") or [""])[0]
-            brand = len(rest) == 2 and rest[0] == "brand"
-            if method != "GET" or (rest not in ([], ["data"]) and not brand):
-                self._send({"error": "not found"}, 404)
-                return None
-            if not link or not hmac.compare_digest(presented.encode("utf-8", "replace"),
-                                                   link["id"].encode("utf-8")):
-                client = drive_client_key(self.client_address[0] if self.client_address else "?", self.headers)
-                if not _timing_authfail_rl.allow(client):
-                    return self._send({"error": "too many attempts"}, 429)
-                return self._send({"error": "this timing link is not valid (any more)"}, 403)
-            if brand:
-                if not _brand_rl.allow("all"):
-                    return self._send({"error": "too many requests"}, 429)
-                return self._send_brand(rest[1], _brand_bytes)
-            if rest == []:
-                with _timing_page_lock:
-                    if not _timing_page:
-                        page = self._page_bytes(timing_page_path, "/console") if timing_page_path else None
-                        if page is not None:
-                            _timing_page[:] = [timing_feed.encode(page)]
-                if not _timing_page:
-                    return self._send({"error": "page not found"}, 404)
-                return self._send_encoded(*_timing_page[0], "text/html; charset=utf-8",
-                                          {"Content-Security-Policy": PAGE_CSP})
-            interval = _timing_budget.interval()
-            if not _timing_rl.allow("all"):
-                # Counted as demand, so a crowd arriving at once is spread out.
-                interval = max(5.0, interval)
-                _timing_budget.served(timing_feed.HEADER_BYTES, interval)
-                self.send_response(429)
-                self.send_header("Retry-After", str(math.ceil(interval)))
-                self.send_header("X-Poll-After", f"{interval:.1f}")
-                self.send_header("Content-Length", "0")
-                self.end_headers()
-                return None
-            try:
-                encoded = _timing_body.get()
-            except Exception as e:
-                if _timing_error[0] != repr(e):
-                    _timing_error[0] = repr(e)
-                    LOG.warning("public timing: building the data failed: %r", e)
-                _timing_budget.served(timing_feed.HEADER_BYTES, interval)
-                self.send_response(503)
-                self.send_header("X-Poll-After", f"{interval:.1f}")
-                self.send_header("Content-Length", "0")
-                self.end_headers()
-                return None
-            _timing_error[0] = None
-            sent = self._send_encoded(*encoded, "application/json; charset=utf-8",
-                                      {"X-Poll-After": f"{interval:.1f}",
-                                       "X-Data-Age": f"{_timing_body.age():.1f}"})
-            _timing_budget.served(sent + timing_feed.HEADER_BYTES, interval)
-            return None
-
-        def _send_brand(self, key, window=None):
-            png = _brand_png(key)
-            if png is None:
-                return self._send({"error": "not found"}, 404)
-            if window is not None and not window.take(len(png)):
-                self.send_response(429)
-                self.send_header("Retry-After", str(brand_logos.WINDOW_S))
-                self.send_header("Content-Length", "0")
-                self.end_headers()
-                return None
-            self.send_response(200)
-            self.send_header("Content-Type", "image/png")
-            self.send_header("Content-Length", str(len(png)))
-            self.send_header("Cache-Control", f"public, max-age={BRAND_CACHE_S}")
-            self.send_header("X-Content-Type-Options", "nosniff")
-            self.end_headers()
-            self.wfile.write(png)
-            return None
-
-        def _send_encoded(self, etag, raw, gz, gz_etag, ctype, extra=None):
-            """Send a pre-encoded body: 304 on a matching If-None-Match, gzip when the
-            client takes it. Returns the body bytes sent (0 for a 304)."""
-            gzipped = timing_feed.accepts_gzip(self.headers.get("Accept-Encoding"))
-            if timing_feed.etag_matches(self.headers.get("If-None-Match"), etag, gz_etag):
-                self.send_response(304)
-                body = b""
-            else:
-                body = gz if gzipped else raw
-                self.send_response(200)
-                self.send_header("Content-Type", ctype)
-                self.send_header("Content-Length", str(len(body)))
-                if gzipped:
-                    self.send_header("Content-Encoding", "gzip")
-            self.send_header("Vary", "Accept-Encoding")
-            self.send_header("ETag", gz_etag if gzipped else etag)
-            self.send_header("Cache-Control", "no-cache")
-            for k, v in (extra or {}).items():
-                self.send_header(k, v)
-            self.end_headers()
-            if body:
-                self.wfile.write(body)
-            return len(body)
-
-        def _quali_signup(self):
-            """(segments, roster) while a qualifying plan governs sign-up, else None."""
-            if relay.mode != "qualifying" or relay.solo or hud_source is None:
-                return None
-            segments = quali_segments(relay.qual_source)
-            if not quali_plan.has_plan(segments):
-                return None
-            return segments, hud_source.roster_details()
-
-        def _quali_refusal(self, entry, segment, name):
-            """(status, error) when the qualifying plan refuses this sign-up, else None."""
-            plan = self._quali_signup()
-            if plan is None or segment is None:
-                return None
-            segments, roster = plan
-            if segment not in quali_plan.segments_for(entry, segments, roster, quali_advanced):
-                return 400, f"your team does not drive {segment}"
-            change = getattr(hud_source, "quali_driver_change", None)
-            if change is None or change():
-                return None
-            labels = [s["label"] for s in segments]
-            earlier = labels[:labels.index(segment)]
-            held = sorted((r for r in _requests.all()
-                           if r["entry"] == entry and r["status"] in ("pending", "approved")
-                           and r.get("segment") in earlier and _driver_key(r["name"]) != _driver_key(name)),
-                          key=lambda r: earlier.index(r["segment"]))
-            if held:
-                return 409, (f"your league keeps one driver per team through qualifying: "
-                             f"{held[0]['name']} drove {held[0]['segment']}")
-            return None
-
-        def _drive(self, rest, method):
-            hub, invite = driver_hub, self._drive_invite()
-            if hub is None or not driver_invite_path:
-                self._send({"error": "not found"}, 404)
-                return None
-            if rest == ["ingest"]:
-                if method != "POST":
-                    return self._drive_refuse(405, "POST only")
-                reg = driver_invite.verify(invite, self.headers.get("X-Driver-Code"))
-                if reg is None:
-                    return self._drive_refuse(403, "invalid or revoked code: register again on the invite page")
-                req = _requests.get(reg["conn"])
-                if _requests.was_disconnected(reg["conn"]):     # still approved in the store
-                    return self._drive_refuse(410, "disconnected by the producer: register again on the invite page")
-                if req is None and _requests.was_evicted(reg["conn"]):
-                    return self._drive_refuse(410, "your registration was dropped: register again on the invite page")
-                if req is None:
-                    return self._drive_refuse(403, "unknown registration: register again on the invite page")
-                if req["status"] == "rejected":     # 410 stops the sender: a rejection is final
-                    return self._drive_refuse(410, "Race Control rejected this registration: "
-                                                   "register again on the invite page")
-                if req["status"] == "pending":
-                    # Its own status outside the failed-auth bucket: the sender polls it.
-                    return self._send({"ok": False, "v": driver_ingest.CONTRACT, "pending": True,
-                                       "error": "waiting for approval by Race Control"}, 423)
-                reg = dict(reg, entry=req["entry"], segment=req["segment"], name=req["name"],
-                           follows=req.get("follows"))
-                roster = hud_source.roster_names() if hud_source else []
-                if roster and hub.entry_for(reg["conn"], reg["entry"]) not in roster:   # an unread roster blocks nobody
-                    return self._drive_refuse(403, "this entry is no longer in the league's list: register again")
-                try:
-                    length = int(self.headers.get("Content-Length") or 0)
-                except ValueError:
-                    length = -1
-                if not 0 < length <= telemetry_probe.MAX_BODY:
-                    return self._drive_refuse(413 if length > 0 else 400, "bad body length")
-                body = self.rfile.read(length)
-                self._body_consumed = True
-                try:
-                    stats = json.loads(self.headers.get("X-Sender-Stats") or "null")
-                except ValueError:
-                    stats = None
-                try:
-                    self._send(hub.ingest(reg, body, stats))
-                except driver_ingest.IngestError as exc:
-                    self._send({"error": str(exc)}, exc.status)
-                return None
-            presented = (parse_qs(urlparse(self.path).query).get("i") or [""])[0]
-            if rest == ["status"] and method == "GET" and not presented:
-                return self._drive_status(invite, hub)   # the sender has the code, not the link
-            if rest == ["reregister"] and method == "POST" and not presented:
-                return self._drive_reregister(invite, hub)
-            if not invite or not hmac.compare_digest(presented.encode("utf-8", "replace"),
-                                                     invite["id"].encode("utf-8")):
-                return self._drive_refuse(403, "this invite link is not valid (any more)")
-            if rest == [] and method == "GET":
-                if not drive_page_path:
-                    return self._send({"error": "page not found"}, 404)
-                return self._send_page(drive_page_path, "/console")
-            if rest == ["data"] and method == "GET":
-                multi = not relay.solo
-                listed = driver_mode_segments or driver_segments
-                out = {"v": driver_ingest.CONTRACT, "multi_lobby": multi,
-                       "roster": hud_source is not None,
-                       "entries": hud_source.roster_names() if hud_source else [],
-                       "segments": (listed() if listed else []) if multi else [],
-                       "rate_hz": hub.rate_hz, "mode": relay.mode}
-                plan = self._quali_signup()
-                if plan is not None:
-                    segments, roster = plan
-                    out["entry_segments"] = {e: quali_plan.segments_for(e, segments, roster, quali_advanced)
-                                             for e in out["entries"]}
-                return self._send(out, no_store=True)
-            if rest == ["status"] and method == "GET":
-                return self._drive_status(invite, hub)
-            if rest == ["sender.py"] and method == "GET":
-                return self._send_file(sender_script_path, "text/x-python; charset=utf-8")
-            if rest == ["register"] and method == "POST":
-                client, body = self._drive_signup_body()
-                if body is None:
-                    return None
-                entries = hud_source.roster_names() if hud_source else []
-                segment = body.get("segment") or None
-                if body.get("entry") not in entries:
-                    return self._send({"error": "pick an entry from the list"}, 400)
-                listed = driver_mode_segments or driver_segments
-                offered = listed() if (listed and not relay.solo) else []
-                if not offered:
-                    segment = None   # the page offered no label: register by entry only
-                elif segment not in offered:
-                    return self._send({"error": "pick your stint or segment from the list"}, 400)
-                return self._drive_issue(invite, hub, client, body["entry"], body.get("name"), segment)
-            return self._drive_refuse(404, "not found")
-
-        def _drive_signup_body(self):
-            """(client, body) of a sign-up within the rate limit, else (client, None) once refused."""
-            client = drive_client_key(self.client_address[0] if self.client_address else "?", self.headers)
-            if not _drive_register_rl.allow(client):
-                self._send({"error": "too many registrations: try again in a minute"}, 429)
-                return client, None
-            try:
-                length = int(self.headers.get("Content-Length") or 0)
-            except ValueError:
-                length = -1
-            if not 0 < length <= 4096:
-                self._drive_refuse(400, "bad body length")
-                return client, None
-            try:
-                body = json.loads(self.rfile.read(length))
-            except ValueError:
-                body = None
-            self._body_consumed = True
-            if not isinstance(body, dict):
-                self._send({"error": "body must be a JSON object"}, 400)
-                return client, None
-            return client, body
-
-        def _drive_issue(self, invite, hub, client, entry, name, segment, besides=None):
-            """Issue a pending registration after the qualifying and entry checks; `besides` is the
-            sender it follows, which leaves the slot the driver moves out of."""
-            refused = self._quali_refusal(entry, segment, name)
-            if refused:
-                return self._send({"error": refused[1]}, refused[0])
-            if hub.entry_full(entry, besides=besides):
-                return self._send({"error": "this entry already has its live senders: "
-                                   "ask the producer or try again once one stops"}, 409)
-            try:
-                issued = driver_invite.issue(invite, entry=entry, name=name, segment=segment)
-                _requests.add(driver_invite.verify(invite, issued), client=client, follows=besides)
-            except OSError:
-                return self._send({"error": "the registration could not be saved: try again"}, 500)
-            except driver_requests.Full as exc:
-                return self._send({"error": f"{exc}: ask Race Control"}, 429)
-            except ValueError as exc:
-                return self._send({"error": str(exc)}, 400)
-            return self._send({"ok": True, "code": issued, "pending": True,
-                               "v": driver_ingest.CONTRACT}, no_store=True)
-
-        def _drive_entry_segments(self, entry):
-            """The stints or segments `entry` can register for, as the invite page offers them."""
-            listed = driver_mode_segments or driver_segments
-            offered = listed() if (listed and not relay.solo) else []
-            plan = self._quali_signup()
-            if plan is not None and offered:
-                segments, roster = plan
-                return quali_plan.segments_for(entry, segments, roster, quali_advanced)
-            return offered
-
-        def _drive_reregister(self, invite, hub):
-            """The same driver signs up for another stint or segment with their code; Race Control
-            approves it anew."""
-            reg = driver_invite.verify(invite, self.headers.get("X-Driver-Code"))
-            if reg is None:
-                return self._drive_refuse(403, "invalid or revoked code: register again on the invite page")
-            req = _requests.get(reg["conn"])
-            if _requests.was_disconnected(reg["conn"]):
-                return self._drive_refuse(410, "disconnected by the producer: register again on the invite page")
-            if req is None:
-                return self._drive_refuse(403, "unknown registration: register again on the invite page")
-            if req["status"] == "rejected":
-                return self._drive_refuse(410, "Race Control rejected this registration: "
-                                               "register again on the invite page")
-            client, body = self._drive_signup_body()
-            if body is None:
-                return None
-            segment = body.get("segment")
-            listed = driver_mode_segments or driver_segments
-            if segment not in (listed() if (listed and not relay.solo) else []):
-                return self._send({"error": "pick your stint or segment from the list"}, 400)
-            if segment == req["segment"]:
-                return self._send({"error": f"you are already registered for {segment}"}, 400)
-            entry = hub.entry_for(reg["conn"], req["entry"])
-            return self._drive_issue(invite, hub, client, entry, req["name"], segment, besides=reg["conn"])
-
-        def _drive_status(self, invite, hub):
-            """Where the driver's own registration stands, for the invite page."""
-            reg = driver_invite.verify(invite, self.headers.get("X-Driver-Code"))
-            if reg is None:
-                return self._drive_refuse(403, "invalid or revoked code: register again on the invite page")
-            req = _requests.get(reg["conn"])
-            if req is None and not _requests.was_evicted(reg["conn"]):
-                return self._drive_refuse(403, "unknown registration: register again on the invite page")
-            idle = hub.idle_s(reg["conn"])
-            if _requests.was_disconnected(reg["conn"]):
-                state = "disconnected"
-            elif req is None:
-                state = "dropped"
-            elif req["status"] in ("pending", "rejected"):
-                state = req["status"]
-            elif idle is None:
-                state = "approved"
-            else:
-                state = "receiving" if idle < DRIVE_QUIET_S else "quiet"
-            shown = req or reg
-            return self._send({"state": state, "entry": shown.get("entry"), "segment": shown.get("segment"),
-                               "name": shown.get("name"),
-                               "quiet_s": round(idle) if state == "quiet" else None,
-                               "segments": self._drive_entry_segments(shown.get("entry"))}, no_store=True)
-
-        def _probe_ingest(self, method):
-            probe = telemetry_probe_obj
-            if probe is None or method != "POST":
-                self._send({"error": "not found"}, 404)
-                return None
-            client = self.client_address[0] if self.client_address else "?"
-            if not probe.check_key(self.headers.get("X-Probe-Key")):
-                if not _console_authfail_rl.allow(client):
-                    self._send({"error": "too many attempts"}, 429)
-                    return None
-                self._send({"error": "forbidden"}, 403)
-                return None
-            try:
-                length = int(self.headers.get("Content-Length") or 0)
-            except ValueError:
-                length = -1
-            if not 0 < length <= telemetry_probe.MAX_BODY:
-                self._send({"error": "bad body length"}, 413 if length > 0 else 400)
-                return None
-            body = self.rfile.read(length)
-            self._body_consumed = True
-            try:
-                stats = json.loads(self.headers.get("X-Sender-Stats") or "null")
-            except ValueError:
-                stats = None
-            sender = (parse_qs(urlparse(self.path).query).get("sender") or [""])[0]
-            try:
-                self._send(probe.ingest(sender, body, stats))
-            except telemetry_probe.ProbeError as exc:
-                self._send({"error": str(exc)}, exc.status)
-            return None
-
-        def _drain_body(self):
-            """Read and drop a request body the handler answered without using. The
-            socket then closes with nothing unread: on Windows unread bytes turn the
-            close into a reset, and the client saw 'connection aborted' instead of
-            the response. Bounded by the same limit as a parsed body. A body the
-            response already read (the Companion proxy) is left alone: reading it
-            again would block on bytes that never come."""
-            if getattr(self, "_body_consumed", False):
-                return
-            try:
-                length = int(self.headers.get("Content-Length") or 0)
-            except ValueError:
-                return
-            if 0 < length <= MAX_POST_BODY:
-                self.rfile.read(length)
-
-        def do_POST(self):
-            self._race_who = None    # set by _console_gate for one /console request
-            if urlparse(self.path).path in ("/audience/admin/youtube", "/audience/admin/twitch"):
-                return self._audience_admin(mutation=True, provider=urlparse(self.path).path.rsplit("/", 1)[1])
-            if not self._browser_request_allowed("POST"):
-                self._body_consumed = False
-                self.close_connection = True
-                self.connection.settimeout(.2)
-                try:
-                    self._drain_body()
-                except OSError:
-                    pass  # A foreign client need not finish its refused body.
-                return self._refuse_browser_request()
-            if urlparse(self.path).path == '/driver-radio/admin/coach':
-                self._body_consumed = False
-                try:return self._coach('POST', admin=True)
-                finally:self._drain_body()
-            if urlparse(self.path).path in ("/driver-radio/admin", "/driver-radio/admin/native"):
-                self._body_consumed = False
-                try:
-                    return self._radio("native" if self.path.split('?')[0].endswith('/native') else "admin", "POST", admin=True)
-                finally:
-                    self._drain_body()
-            p = [x for x in urlparse(self.path).path.split("/") if x]
-            self._body_consumed = False
-            try:
-                if p and p[0] == "console":
-                    p = self._console_gate(p, "POST")
-                    if p is None:
-                        # The gate sent a response: a rejection (401/403/404/429) or a
-                        # route it served itself. Leave nothing unread on the socket.
-                        self._drain_body()
-                        return None
-                length = int(self.headers.get("Content-Length") or 0)
-                if length > MAX_POST_BODY:
-                    # Deliberately NOT drained: reading an oversized body would defeat
-                    # the cap. On Windows the client may see a reset instead of 413.
-                    return self._send({"error": "body too large"}, 413)
-                try:
-                    body = json.loads(self.rfile.read(length) or b"{}")
-                except ValueError:
-                    return self._send({"error": "body must be JSON"}, 400)
-                if not isinstance(body, dict):
-                    return self._send({"error": "body must be a JSON object"}, 400)
-                handled = self._post_cockpit(p, body)
-                if handled is not UNHANDLED:
-                    return handled
-                handled = self._post_crew(p, body)
-                if handled is not UNHANDLED:
-                    return handled
-                if p in (["event", "track"], ["race-control", "track"]):
-                    return self._track_pick_post(body)
-                who = getattr(self, "_race_who", None) or "tailnet"
-                handled = self._post_race(p, body, who)
-                if handled is not UNHANDLED:
-                    return handled
-                handled = self._post_drivers(p, body, who)
-                if handled is not UNHANDLED:
-                    return handled
-                handled = self._post_event(p, body)
-                if handled is not UNHANDLED:
-                    return handled
-                handled = self._post_obs(p, body)
-                if handled is not UNHANDLED:
-                    return handled
-                handled = self._post_parts(p, body)
-                if handled is not UNHANDLED:
-                    return handled
-                handled = self._post_setup(p, body)
-                if handled is not UNHANDLED:
-                    return handled
-                return self._send({"error": "unknown", "path": self.path}, 404)
-            except ConnectionError:
-                return None              # client hung up mid-response, benign (issue #25)
-            except Exception as e:
-                try:
-                    return self._send({"error": str(e)}, 500)
-                except ConnectionError:
-                    return None          # client also gone before the error could be sent
-
-        def _post_cockpit(self, p, body):
-            """The Commentator Cockpit's actions. UNHANDLED when no route matches."""
-            if p[:1] == ["cockpit"]:
-                if not self._cockpit_active():
-                    return self._send({"error": "cockpit not configured"}, 404)
-                if p == ["cockpit", "chat", "send"]:
-                    me = self._console_auth()
-                    if me is None:
-                        return None
-                    if not chat_store:
-                        return self._send({"error": "chat disabled"}, 404)
-                    # Key the limit on the authed identity, not the socket IP:
-                    # behind Funnel every commentator shares one proxy IP, so an
-                    # IP key would throttle the whole crew together (#191 review).
-                    if not _cockpit_chat_rl.allow(me):
-                        return self._send({"error": "rate limited"}, 429)
-                    # Identity is the token's streamer, never client-declared.
-                    name = cockpit_display_name(schedule_rows(relay), me)
-                    return self._send(chat_store.add(user=name,
-                                                     text=body.get("text")))
-                if p == ["cockpit", "submit"]:
-                    # Public write path (issue #193): a commentator proposes a
-                    # stream link for one of THEIR OWN stints. Token-auth +
-                    # per-identity rate limit + is_channel() SSRF guard +
-                    # server-side ownership check. NEVER goes live here; it
-                    # lands as pending for director approval in /panel.
-                    me = self._console_auth()
-                    if me is None:
-                        return None
-                    if not submission_store:
-                        return self._send({"error": "submissions disabled"}, 404)
-                    if not _cockpit_submit_rl.allow(me):
-                        return self._send({"error": "rate limited"}, 429)
-                    url = (body.get("url") or "").strip()
-                    if not is_channel(url):
-                        return self._send(
-                            {"error": "url must be a watch URL or UC… channel ID"}, 400)
-                    rows = schedule_rows(relay)
-                    ok, res = own_submission_target(
-                        rows, me, stint=body.get("stint"), row=body.get("row"))
-                    if not ok:
-                        return self._send({"error": res}, 400)
-                    entry = submission_store.add(
-                        streamer_key=me,
-                        streamer_name=res["streamer_name"] or me,
-                        target_line=res["target_line"],
-                        target_stint=res["target_stint"],
-                        proposed_url=url, prev_url=res["prev_url"],
-                        now=time.time(), mode=relay.mode)
-                    # Director notification: panel badge polls /submissions;
-                    # also fire a Discord @here ping (no-op without a webhook).
-                    self._notify_submission(entry,
-                                            len(submission_store.list()))
-                    return self._send({"ok": True, "id": entry["id"],
-                                       "stint": entry["target_stint"]})
-                if p == ["cockpit", "cues", "ack"]:
-                    me = self._console_auth()
-                    if me is None:
-                        return None
-                    if not cue_store:
-                        return self._send({"error": "cues disabled"}, 404)
-                    if not _cockpit_cue_ack_rl.allow(me):
-                        return self._send({"error": "rate limited"}, 429)
-                    try:
-                        cid = int(body.get("id"))
-                    except (TypeError, ValueError):
-                        return self._send({"error": "id must be an integer"}, 400)
-                    return self._send(cue_store.ack(cid, me))
-                if p in (["cockpit", "graphic-takes"],
-                         ["cockpit", "graphic-takes", "request"]):
-                    me = self._console_auth()
-                    if me is None:
-                        return None
-                    if not _graphic_take_rl.allow(me):
-                        return self._send({"error": "rate limited"}, 429)
-                    name = cockpit_display_name(schedule_rows(relay), me)
-                    if name == me and crew_source:
-                        name = next((row[0] for row in crew_source.get()
-                                     if console_auth.streamer_key(row[0]) == me), me)
-                    source = str(body.get("source") or "")
-                    if p[-1] == "request":
-                        payload, status = request_graphic_take(
-                            relay, _take_modes.snapshot(), self._console_roles(me),
-                            me, name, source, _graphic_requests, chat_store,
-                            time.time(), display_name=asset_labels(graphics_dir).get(source))
-                        return self._send(payload, status)
-                    payload, status = apply_graphic_take(
-                        relay, relay._obs if _obs_ws is not None else None,
-                        _take_modes.snapshot(), self._console_roles(me), name,
-                        source, body.get("on") is not False,
-                        _crew_takes, flag_graphic_store, chat_store,
-                        display_name=asset_labels(graphics_dir).get(source))
-                    _takes_state["value"] = None
-                    return self._send(payload, status)
-                if p == ["cockpit", "cue-back"]:
-                    # Commentator -> director cue-back (#377). Identity-scoped
-                    # (the sender name is the token's streamer, never client-
-                    # declared, like chat); stored as origin="commentator" so it
-                    # surfaces only on the Director Panel, never in any cockpit.
-                    me = self._console_auth()
-                    if me is None:
-                        return None
-                    if not cue_store:
-                        return self._send({"error": "cues disabled"}, 404)
-                    if not _cockpit_cueback_rl.allow(me):
-                        return self._send({"error": "rate limited"}, 429)
-                    name = cockpit_display_name(schedule_rows(relay), me)
-                    return self._send(cue_store.add(
-                        target=cue_admin.CUE_BACK_TARGET, level="info",
-                        text=body.get("text"), from_name=name,
-                        origin=cue_admin.ORIGIN_COMMENTATOR))
-                return self._send({"error": "unknown", "path": self.path}, 404)
-            return UNHANDLED
-
-        def _post_crew(self, p, body):
-            """Crew chat, substitution notes, cues and submissions. UNHANDLED when no route matches."""
-            if p == ["chat", "send"]:
-                if not chat_store:
-                    return self._send({"error": "chat disabled"}, 404)
-                return self._send(chat_store.add(
-                    user=body.get("user"), text=body.get("text")))
-            if p == ["substitution", "note"]:
-                return self._send(relay.annotate_substitution_reason(body.get("reason")))
-            if p == ["cues", "send"]:
-                if not cue_store:
-                    return self._send({"error": "cues disabled"}, 404)
-                rows = schedule_rows(relay)
-                live_idx = relay.on_air_row_idx()
-                cur = live_schedule_row(rows, live_idx)
-                on_air_key = asset_key(cur["streamer"]) if cur else None
-                target = cue_admin.resolve_target(body.get("target"),
-                                                  on_air_key, asset_key)
-                if not target:
-                    return self._send({"error": "unknown target (nobody on air?)"}, 400)
-                return self._send(cue_store.add(
-                    target=target, level=(body.get("level") or "").strip(),
-                    text=body.get("text")))
-            if p == ["race-control", "cues"]:
-                # RC -> commentator note (#376). Authorized in _console_gate
-                # (race_control capability); reachable only under /console.
-                # Stored as an info-level cue with origin="race_control" so it
-                # renders in the cockpit's rolling RC card, never as a director
-                # toast. Target resolves like a director cue (on-air/all/name).
-                if not cue_store:
-                    return self._send({"error": "cues disabled"}, 404)
-                rows = schedule_rows(relay)
-                live_idx = relay.on_air_row_idx()
-                cur = live_schedule_row(rows, live_idx)
-                on_air_key = asset_key(cur["streamer"]) if cur else None
-                target = cue_admin.resolve_target(body.get("target"),
-                                                  on_air_key, asset_key)
-                if not target:
-                    return self._send({"error": "unknown target (nobody on air?)"}, 400)
-                return self._send(cue_store.add(
-                    target=target, level="info", text=body.get("text"),
-                    from_name=cue_admin.RACE_CONTROL_FROM,
-                    origin=cue_admin.ORIGIN_RACE_CONTROL))
-            if p[:1] == ["submissions"]:
-                # Director approve/reject (issue #193). Tailnet-only (not
-                # funnelled). Reject needs no webhook; approve writes the
-                # schedule via the existing setup_ctl.schedule_set path.
-                if not submission_store:
-                    return self._send({"error": "submissions disabled"}, 404)
-                if p == ["submissions", "reject"]:
-                    entry = submission_store.pop(body.get("id"), "reject")
-                    if entry is None:
-                        return self._send({"error": "no such submission"}, 404)
-                    return self._send({"ok": True, "id": entry["id"]})
-                if p == ["submissions", "approve"]:
-                    if not setup_ctl:
-                        return self._send({"error": "setup control disabled"}, 404)
-                    entry = submission_store.get(body.get("id"))
-                    if entry is None:
-                        return self._send({"error": "no such submission"}, 404)
-                    # Same mechanism the panel's Schedule editor uses: write
-                    # the Sheet; the URL applies on the next /reload (the relay
-                    # never tears a feed mid-stint). Pass the row's own
-                    # streamer + stint so the optimistic local inject keeps
-                    # them (both are Configuration vocab, from the sheet). The
-                    # save is async: a valid one answers `pending` at once and
-                    # the relay keeps the link until the sheet has it, so the
-                    # submission is cleared then; a validation error keeps it.
-                    # Branch on the ENTRY's recorded mode (not the relay's
-                    # current mode) so a director can approve a qualifying
-                    # submission into the Qualifying tab regardless of what
-                    # mode the relay happens to be in right now.
-                    writer = (setup_ctl.qualifying_set
-                              if entry.get("mode") == "qualifying"
-                              else setup_ctl.schedule_set)
-                    res = writer(
-                        entry["target_line"], url=entry["proposed_url"],
-                        name=entry["streamer_name"], stint=entry["target_stint"])
-                    if res.get("error"):
-                        return self._send(res)
-                    submission_store.pop(entry["id"], "approve")
-                    # Heads-up to the crew that the link is now scheduled, with
-                    # deliberately no @here ping (no-op without a webhook).
-                    self._notify_approval(entry)
-                    return self._send({"ok": True, "id": entry["id"], **res})
-                return self._send({"error": "unknown", "path": self.path}, 404)
-            return UNHANDLED
-
-        def _post_race(self, p, body, who):
-            """The driver race's corrections and Race Control's race data. UNHANDLED when no route matches."""
-            if p[:2] == ["drivers", "race"] and driver_race_svc is not None:
-                action = p[2] if len(p) == 3 else None
-                if action not in RACE_ACTIONS_WITHOUT_TELEMETRY and not relay.driver_telemetry():
-                    return self._send({"ok": False, "error": DRIVER_TELEMETRY_OFF}, 409)
-                if action == "change" and self._rejected(body.get("conn")):
-                    return self._send({"ok": False, "error": "this driver was rejected"}, 409)
-                if action in ("quali", "quali-lap", "fastest", "compound", "estimate", "retire",
-                              "driver-name", "dc", "early-exit-dismiss", "tyre-set", "tower-sync") and hud_source:
-                    roster = hud_source.roster_names()
-                    named = [body.get(k) for k in ("entry", "ref") if body.get(k) is not None]
-                    if roster and any(n not in roster for n in named):
-                        return self._send({"ok": False, "error": "unknown entry"}, 400)
-                if action == "tower-sync":
-                    code, out = tower_sync_post(relay, driver_race_svc, body, who)
-                    return self._send(out, code)
-                if action == "settings":
-                    if "visible" in body and str(who).startswith("race_control:"):
-                        # Putting the dashboard on air is a program change: director only.
-                        return self._send({"ok": False, "error": "the director shows the dashboard"}, 403)
-                    try:
-                        return self._send({"ok": True,
-                                           "settings": driver_race_svc.set_settings(body, who)})
-                    except ValueError as exc:
-                        return self._send({"ok": False, "error": str(exc)}, 400)
-                if action == "recording" or p[2:] == ["recording", "event"]:
-                    return self._recording_post(p[3] if len(p) == 4 else None, body, who)
-                if action in ("formation-lap", "hud-message"):
-                    text = FORMATION_MESSAGE if action == "formation-lap" else body.get("text")
-                    if not isinstance(text, str):
-                        return self._send({"ok": False, "error": "text is the message, or empty to clear"}, 400)
-                    err, code = hud_message_error(text)
-                    if err:
-                        return self._send({"ok": False, "error": err}, code)
-                    with _red_flag_lock:
-                        now = time.monotonic()
-                        if now - _hud_msg_last.get(who, -HUD_MESSAGE_MIN_S) < HUD_MESSAGE_MIN_S:
-                            return self._send({"ok": False, "error": "one HUD message change per second"}, 429)
-                        _hud_msg_last[who] = now
-                        driver_race_svc.log(who, "hud_message", text=text)
-                        res = setup_ctl.set_field("racecontrol", text)
-                        if not res.get("error"):
-                            relay.rc_red_flag_banner = False    # the desk's message now
-                    if res.get("error"):
-                        return self._send({"ok": False, "error": res["error"]}, 400)
-                    return self._send({"ok": True, "race": driver_race_svc.standings()})
-                if action == "safety-car":
-                    on, kind = body.get("on"), body.get("kind", "sc")
-                    if not isinstance(on, bool) or not isinstance(kind, str) or kind not in flag_signal.KINDS:
-                        return self._send({"ok": False, "error": "on is true or false, kind sc or vsc"}, 400)
-                    with _red_flag_lock:
-                        now = time.monotonic()
-                        if now - _sc_last.get(who, -HUD_MESSAGE_MIN_S) < HUD_MESSAGE_MIN_S:
-                            return self._send({"ok": False, "error": "one Safety Car change per second"}, 429)
-                        _sc_last[who] = now
-                        state, problems, hints = driver_race_svc.safety_car_state(), [], []
-                        if (state is not None) != on or (on and state.get("kind", "sc") != kind):
-                            if on:
-                                shown, problems, hints = flag_on_air(flag_signal.KINDS[kind])
-                            elif driver_race_svc.red_flag_out():
-                                shown = []         # in under the red flag: red stays up
-                            else:
-                                shown, problems, hints = flag_on_air(flag_signal.GREEN)
-                            try:
-                                driver_race_svc.safety_car(who, on, shown, kind)
-                            except OSError as exc:
-                                return self._send({"ok": False, "error": f"the Safety Car was not saved: {exc}",
-                                                   "problems": problems}, 500)
-                    return self._send({"ok": True, "race": driver_race_svc.standings(), "problems": problems,
-                                       "hints": hints})
-                def _new_race_event(w):
-                    if getattr(relay, "tower_sync", None) is not None:
-                        relay.tower_sync.clear_all()
-                    driver_race_svc.new_event(w, qualifying=body.get("qualifying") is True)
-                commands = {"final-lap": driver_race_svc.final_lap,
-                            "finish": driver_race_svc.finish, "reset": driver_race_svc.reset,
-                            "new-event": _new_race_event}
-                if action in commands:
-                    before = driver_race_svc.standings()["state"] if action == "final-lap" else None
-                    commands[action](who)
-                    out = {"ok": True, "state": driver_race_svc.standings()["state"]}
-                    if action == "final-lap":
-                        # A late press after the leader's flag shows the flag, not a lasting Final Lap.
-                        text = CHEQUERED_MESSAGE if before in ("finishing", "finished") else FINAL_LAP_MESSAGE
-                        err, _code = hud_message_error(text)
-                        if err:
-                            out["banner"] = err
-                        else:
-                            with _red_flag_lock:
-                                driver_race_svc.log(who, "hud_message", text=text)
-                                out["banner"] = setup_ctl.set_field("racecontrol", text).get("error") or "ok"
-                                if out["banner"] == "ok":
-                                    relay.rc_red_flag_banner = False
-                    return self._send(out)
-                # Race Control actions (#1113), with the desk's identity (#1114).
-                svc, b = driver_race_svc, body
-                actions = {
-                    "red-flag": lambda: svc.red_flag(who, b.get("mode")),
-                    "red-flag-answer": lambda: svc.answer_crash(who, b.get("choice"), b.get("crash")),
-                    "restart-point": lambda: svc.restart_point(who, b.get("time"), b.get("crash")),
-                    "restart-order": lambda: svc.restart_order(who, b.get("order"), b.get("rev"), b.get("crash")),
-                    "restart-stint": lambda: svc.restart_stint(who, b.get("next"), b.get("crash")),
-                    "restart-tyres": lambda: svc.set_restart_tyres(who, b.get("new"), b.get("crash")),
-                    "tyre-set": lambda: svc.decide_tyres(who, b.get("entry"), b.get("index"),
-                                                          b.get("change"), b.get("code")),
-                    "red-flag-end": lambda: svc.end_red_flag(who, b.get("crash")),
-                    "restart-mode": lambda: svc.set_restart_mode(who, b.get("mode")),
-                    "go-time": lambda: svc.go_time(who, b.get("entry"), b.get("seconds")),
-                    "go-start": lambda: svc.go_start(who, b.get("class"), b.get("entry")),
-                    "go-given": lambda: svc.go_given(who, b.get("entry")),
-                    "go-manual": lambda: svc.go_manual(who, b.get("entry"), b.get("on", True)),
-                    "release": lambda: svc.release(who),
-                    "start": lambda: svc.race_start(who, timer_store.start_lock if timer_store else None),
-                    "rejoin": lambda: svc.rejoin(who, b.get("entry"), b.get("on", True)),
-                    "correct": lambda: svc.correct(who, b.get("entry"), b.get("metres", 0.0),
-                                                   b.get("pit_stops", 0), b.get("reason", "")),
-                    "change": lambda: svc.override_change(who, b.get("entry"), b.get("conn"),
-                                                          b.get("anchor", "now")),
-                    "early-exit-dismiss": lambda: svc.dismiss_early(who, b.get("entry")),
-                    "fastest": lambda: svc.set_fastest(who, b.get("entry"), b.get("driver"),
-                                                       b.get("ms"), b.get("class")),
-                    "quali": lambda: svc.set_quali(who, b.get("entry"), b.get("ms"),
-                                                   b.get("clear") is True),
-                    "quali-lap": lambda: svc.add_quali_lap(who, b.get("entry"), b.get("ms")),
-                    "compound": lambda: svc.set_compound(who, b.get("entry"), b.get("code")),
-                    "estimate": lambda: svc.estimate(who, b.get("entry"), b.get("ref"), b.get("seconds"),
-                                                     b.get("clear") is True, b.get("ahead", False)),
-                    "retire": lambda: svc.retire(who, b.get("entry"), b.get("on", True)),
-                    "dc": lambda: svc.hand_dc(who, b.get("entry"), b.get("seconds", 0)),
-                    "driver-name": lambda: svc.set_driver_name(who, b.get("entry"), b.get("name"),
-                                                               b.get("driver", "")),
-                    "quali-advance": lambda: svc.quali_advance(who, b.get("segment"), b.get("entries"),
-                                                               b.get("clear") is True),
-                }
-                if action == "unlock-start":
-                    if str(who).startswith("race_control:"):
-                        return self._send({"ok": False, "error": "the director unlocks Race start"}, 403)
-                    if body.get("timer") == "fresh" and timer_store and not timer_store.sheet_known():
-                        # A reset stamped now would outrank another machine's running anchor.
-                        return self._send({"ok": False, "error": TIMER_TAB_UNREAD}, 409)
-                    try:
-                        race = driver_race_svc.unlock_start(who, body.get("timer"))
-                    except ValueError as exc:
-                        return self._send({"ok": False, "error": str(exc)}, 400)
-                    if body.get("timer") == "fresh" and timer_store:
-                        timer_store.reset()
-                    return self._send({"ok": True, "race": race})
-                lock = race_start_lock(driver_race_svc, timer_store) if action == "start" else None
-                if lock:
-                    return self._send({"ok": False, "error": lock}, 409)
-                if action == "stint-laps":
-                    sched = getattr(relay, "race_source", None)
-                    if relay.solo or setup_ctl is None or not hasattr(sched, "stint_laps"):
-                        return self._send({"ok": False, "error": "stint lap counts need an endurance "
-                                                                "Schedule"}, 409)
-                    if "laps" not in body:
-                        return self._send({"ok": False, "error": "laps is a number or null"}, 400)
-                    if "class" in body:
-                        cls = driver_race_svc.known_class(body.get("class"))
-                        if cls is None:
-                            return self._send({"ok": False, "error": "unknown class"}, 400)
-                        cls, err = setup_ctl.class_laps_check(body.get("row"), cls, body.get("laps"))
-                    else:
-                        err = setup_ctl._lap_count_error(body.get("row"), body.get("laps"))
-                    if err:
-                        return self._send({"ok": False, "error": err}, 400)
-                    extra = {"class": cls} if "class" in body else {}
-                    driver_race_svc.log(who, "stint_laps", row=body["row"], laps=body.get("laps"), **extra)
-                    if extra:
-                        setup_ctl.schedule_class_laps(body["row"], cls, body.get("laps"))
-                    else:
-                        setup_ctl.schedule_laps(body["row"], body.get("laps"))
-                    stints = schedule_stints(sched, driver_race_svc.event_lap_count) \
-                        if relay.mode == "race" else None
-                    if stints is not None:   # the race and the desk see it at once
-                        driver_race_svc.set_stints(*stints)
-                    return self._send({"ok": True, "race": driver_race_svc.standings()})
-                if action in actions:
-                    try:
-                        return self._send({"ok": True, "race": actions[action]()})
-                    except (driver_race.RaceStartLocked, driver_race.CrashAnswered,
-                            driver_race.RestartOrderStale) as exc:
-                        return self._send({"ok": False, "error": str(exc)}, 409)
-                    except RuntimeError:
-                        if action not in ("restart-point", "dc"):
-                            raise
-                        return self._send({"ok": False, "error": "recording unavailable"}, 503)
-                    except ValueError as exc:
-                        return self._send({"ok": False, "error": str(exc)}, 400)
-                return self._send({"error": "not found"}, 404)
-            return UNHANDLED
-
-        def _post_drivers(self, p, body, who):
-            """Driver hub actions, the timing host and Race Control's RED FLAG. UNHANDLED when no route matches."""
-            if p == ["drivers", "timing-host", "reload"] and _timing_pub[0] is not None:
-                # Tailnet only: deploy, settings and the path switch nudge the publisher.
-                _timing_pub[0].reload()
-                return self._send({"ok": True})
-            if len(p) == 3 and p[:2] == ["drivers", "requests"] and _requests is not None \
-                    and driver_hub is not None:
-                return self._driver_request(p[2], body, who)
-            if p == ["drivers", "disconnect"] and driver_hub is not None:
-                conn = str(body.get("conn") or "")
-                done = driver_hub.disconnect(conn)
-                if done and driver_race_svc is not None:
-                    driver_race_svc.log(who, "disconnect", conn=conn)
-                if done and _requests is not None:
-                    try:
-                        _requests.disconnect(conn)      # so a restart keeps refusing it
-                    except OSError:
-                        return self._send({"ok": False, "error": "the disconnect could not be saved: "
-                                           "it holds until the relay restarts"}, 500)
-                return self._send({"ok": done})
-            if p == ["drivers", "reassign"] and driver_hub is not None:
-                conn, entry = str(body.get("conn") or ""), body.get("entry")
-                if self._rejected(conn):
-                    return self._send({"ok": False, "error": "this driver was rejected"}, 409)
-                roster = hud_source.roster_names() if hud_source else []
-                if not isinstance(entry, str) or not 0 < len(entry) <= driver_invite.MAX_ENTRY \
-                        or (roster and entry not in roster):
-                    return self._send({"ok": False, "error": "unknown entry"}, 400)
-                if not driver_hub.reassign(conn, entry):
-                    return self._send({"ok": False, "error": "unknown sender"}, 400)
-                req = _requests.get(conn) if _requests else None
-                if req and req["status"] == "approved":     # a Move persists like a correction
-                    fail = None
-                    try:
-                        _requests.correct(conn, who, entry=entry, segment=req["segment"], name=req["name"])
-                    except KeyError:
-                        fail = "this request is gone: the invite link was renewed", 404
-                    except driver_requests.Decided as exc:
-                        fail = str(exc), 409
-                    except ValueError:
-                        fail = "unknown entry", 400
-                    except OSError:
-                        fail = "the decision could not be saved", 500
-                    if fail:            # the hub goes back to the saved request
-                        driver_hub.update(conn, req["entry"], req["segment"], req["name"])
-                        return self._send({"ok": False, "error": fail[0]}, fail[1])
-                if driver_race_svc is not None:
-                    driver_race_svc.log(who, "reassign", conn=conn, entry=entry)
-                return self._send({"ok": True})
-            if p == ["race-control", "red-flag"]:
-                # The full RED FLAG from Race Control (#1114): the Standby Cover, the
-                # HUD banner and the race's red flag mode. Reached only under /console.
-                on = body.get("on") is not False
-                if on and driver_race_svc is not None and driver_race_svc.result_frozen():
-                    # After the frozen end nothing is held: no cover or banner goes up.
-                    return self._send({"ok": False, "error": driver_race.RESULT_FROZEN}, 409)
-                now = time.monotonic()
-                cover, note, banner = False, "obs unavailable", {"error": "not raised here"}
-                hud = getattr(setup_ctl, "hud", None)
-                with _red_flag_lock:
-                    if now - _red_flag_last.get(who, -RED_FLAG_MIN_S) < RED_FLAG_MIN_S:
-                        return self._send({"ok": False, "error": "one red flag change per 2 s"}, 429)
-                    _red_flag_last[who] = now
-                if not on and getattr(relay, "rc_red_flag_banner", False) and hasattr(hud, "refresh"):
-                    with _red_flag_read:
-                        if _red_flag_read_at[0] < now:     # else a read began after this request
-                            _red_flag_read_at[0] = time.monotonic()
-                            hud.refresh(timeout=5)      # the Sheet now, not the last poll
-                with _red_flag_lock:
-                    # Lowering undoes only a cover this route turned on: never an
-                    # auto-cover over a dead feed (#495) or the director's own.
-                    owned = getattr(relay, "rc_red_flag_raised", False)
-                    # The banner has its own claim: the cover may be the director's or
-                    # unreachable while this desk's banner is on air.
-                    banner_owned = getattr(relay, "rc_red_flag_banner", False)
-                    if not on and banner_owned and hud is not None \
-                            and hud.data().get("raceControl") != RED_FLAG_BANNER:
-                        banner_owned = relay.rc_red_flag_banner = False    # changed in the Sheet
-                    if (on or owned) and _obs_ws is not None:
-                        scene = _obs_ws.graphic_scene(relay.solo)
-                        state, note = relay._obs.read_obs_state([(scene, STANDBY_COVER_SOURCE)], [])
-                        was_up = bool(state and ((state.get("sources") or [{}])[0] or {}).get("enabled"))
-                        if on and was_up:
-                            cover, note = True, None
-                        elif state is not None:
-                            cover, note = relay._obs.set_scene_item_enabled(scene, STANDBY_COVER_SOURCE, on)
-                        if state is not None:
-                            note_cover(relay, on if cover else was_up)
-                            release_auto_cover(relay, on and (cover or was_up))
-                        # A second raise keeps the claim; a failed lower keeps it too.
-                        relay.rc_red_flag_raised = (
-                            bool(owned or (cover and not was_up)) if on else not cover)
-                    if (on or banner_owned) and not setup_ctl:
-                        banner = {"error": "no Setup tab control"}
-                    elif on:
-                        before = hud.data().get("raceControl") or "" if hud is not None else ""
-                        banner = setup_ctl.set_field("racecontrol", RED_FLAG_BANNER)
-                        if not banner.get("error") and not banner_owned:
-                            relay.rc_red_flag_prev_banner = "" if before == RED_FLAG_BANNER else before
-                    elif banner_owned:
-                        prev = getattr(relay, "rc_red_flag_prev_banner", "")
-                        banner = setup_ctl.set_field("racecontrol", prev)
-                        if banner.get("error") and prev:    # left the vocabulary meanwhile
-                            banner = setup_ctl.set_field("racecontrol", "")
-                    if on or banner_owned:
-                        relay.rc_red_flag_banner = on if not banner.get("error") else banner_owned
-                    flag_key = "red" if on else after_red_flag() if red_on_air() else None
-                race, race_error = None, None
-                if driver_race_svc is not None:
-                    try:
-                        race = (driver_race_svc.red_flag(who) if on
-                                else driver_race_svc.log(who, "red_flag_cover_down"))
-                    except ValueError as exc:      # cover and banner went up: a red flag either way
-                        race_error = str(exc)
-                with _red_flag_lock:               # after the hold: a slow OBS never delays it
-                    _shown, flag_problems, flag_hints = flag_on_air(flag_key) if flag_key else ([], [], [])
-                LOG.warning("RED FLAG %s by %s (cover %s)", "raised" if on else "lowered",
-                            str(who).replace("\r", "").replace("\n", "")[:60],
-                            "ok" if cover else note)
-                # The OBS note can name the WebSocket host: keep it in the relay log.
-                return self._send({"ok": True, "on": on, "cover": cover,
-                                   "note": None if cover else ("cover not changed" if on or owned
-                                                               else "not raised from this desk"),
-                                   "banner": banner.get("error") or "ok", "race": race,
-                                   "race_error": race_error, "flag": "; ".join(flag_problems) or "ok",
-                                   "flag_hint": "; ".join(flag_hints) or None})
-            return UNHANDLED
-
-        def _post_event(self, p, body):
-            """The telemetry probe reset, the league and the event title. UNHANDLED when no route matches."""
-            if p == ["telemetry", "probe", "reset"]:
-                if telemetry_probe_obj is None:
-                    return self._send({"enabled": False}, 404)
-                telemetry_probe_obj.reset()
-                return self._send({"ok": True})
-            if p and p[0] == "league":
-                return self._league_post(p[1:], body)
-            if p == ["event", "title"]:
-                # Director live-edit of the free-text event title (#207). Tailnet
-                # trust boundary like the rest of the panel; persisted to
-                # event.json so it survives a restart and a takeover pull.
-                if not event_store:
-                    return self._send({"error": "event title disabled"}, 404)
-                title = event_store.set(body.get("title"))
-                return self._send({"ok": True, "title": title})
-            return UNHANDLED
-
-        def _post_obs(self, p, body):
-            """OBS controls and feed quality. UNHANDLED when no route matches."""
-            if p == ["obs", "intermission"]:
-                if not intermission_live.allow_control_origin(self.headers):
-                    return self._send({"ok": False, "error": "Cross-origin Intermission control refused."}, 403)
-                payload, status = _intermission.apply(body.get("action"), body.get("key"))
-                return self._send(payload, status)
-            if p == ["obs", "scene"]:
-                if _obs_ws is None:
-                    return self._send({"error": "obs unavailable"}, 503)
-                transition = body.get("transition")
-                duration = body.get("duration")
-                if duration is not None:
-                    try:
-                        duration = max(0, min(10000, int(duration)))
-                    except (TypeError, ValueError):
-                        duration = None
-                ok, note = relay._obs.set_current_program_scene(
-                    body.get("scene"), transition=transition, duration_ms=duration)
-                if not ok:
-                    return self._send({"ok": False, "error": note}, 503)
-                return self._send({"ok": True, "note": note} if note
-                                  else {"ok": True})
-            if p == ["obs", "graphics", "mode"]:
-                # The director's live override of a crew role's take mode.
-                before = _take_modes.snapshot()
-                changed = _take_modes.set(body.get("role"), body.get("mode"))
-                if changed is None:
-                    return self._send({"ok": False,
-                                       "error": "role or mode unknown"}, 400)
-                if _take_modes.snapshot() != before:
-                    _graphic_requests.drop_pending()
-                LOG.info("graphic take: %s mode set to %s", *changed)
-                return self._send({"ok": True, "modes": _take_modes.snapshot()})
-            if len(p) == 4 and p[:3] == ["obs", "graphics", "request"]:
-                try:
-                    rid = int(p[3])
-                except ValueError:
-                    return self._send({"ok": False, "error": "bad request id"}, 400)
-                payload, status = answer_graphic_request(
-                    relay, relay._obs if _obs_ws is not None else None, rid,
-                    body.get("action"), _graphic_requests, _crew_takes,
-                    flag_graphic_store, chat_store, time.time())
-                _takes_state["value"] = None
-                return self._send(payload, status)
-            if p == ["obs", "source"]:
-                # `toggle: true` flips the state OBS reports (the panel's keys), with
-                # `from` only while OBS still reports the state the key shows;
-                # without toggle `on` decides, as before.
-                toggle = body.get("toggle") is True
-                shown = body.get("from") if toggle and isinstance(body.get("from"), bool) else None
-                cover = body.get("source") == STANDBY_COVER_SOURCE
-                if _obs_ws is None and not (toggle and cover):
-                    return self._send({"error": "obs unavailable"}, 503)
-                ok, enabled, note, changed = False, None, "obs unavailable", False
-                if _obs_ws is not None:
-                    _crew_takes.forget(body.get("source"))
-                    ok, enabled, note, changed = switch_scene_item(
-                        relay._obs, body.get("scene"), body.get("source"),
-                        None if toggle else bool(body.get("on")), shown)
-                # A toggle ends the desk's claim on the cover only by lowering it.
-                if ok and cover and (changed and not enabled if toggle else True):
-                    relay.rc_red_flag_raised = False
-                if ok:
-                    if cover:
-                        note_cover(relay, enabled)
-                        release_auto_cover(relay, enabled)
-                    return self._send({"ok": True, "enabled": enabled, "changed": changed})
-                payload = {"ok": False, "error": note}
-                if toggle and cover:
-                    # RED FLAG still needs a direction for the banner and the race.
-                    if enabled is not None:      # read, but not switched: the press counts
-                        note_cover(relay, not enabled)
-                        payload.update(red_flag=enabled, changed=True)
-                    else:
-                        raised = red_flag_on_record(
-                            relay, getattr(setup_ctl, "hud", None) or hud_source)
-                        payload["changed"] = shown in (None, raised)
-                        payload["red_flag"] = not raised if payload["changed"] else raised
-                        note_cover(relay, payload["red_flag"])   # so the next press goes the other way
-                return self._send(payload, 503)
-            if p == ["obs", "audio"]:
-                if _obs_ws is None:
-                    return self._send({"error": "obs unavailable"}, 503)
-                inp = body.get("input")
-                if body.get("toggle") is True:
-                    # The panel's Mute key: flips the mute OBS reports, like /obs/source.
-                    ok, muted, note, changed = toggle_input_mute(
-                        relay._obs, inp, body.get("from") if isinstance(body.get("from"), bool) else None)
-                    note_mute = getattr(relay, "note_director_mute", None)
-                    if changed and note_mute is not None:
-                        note_mute(inp, muted)
-                    if ok:
-                        return self._send({"ok": True, "muted": muted, "changed": changed})
-                elif "mute" in body:
-                    ok, note = relay._obs.set_input_mute(inp, bool(body.get("mute")))
-                    note_mute = getattr(relay, "note_director_mute", None)
-                    if ok and note_mute is not None:
-                        note_mute(inp, bool(body.get("mute")))
-                elif "db" in body:
-                    ok, note = relay._obs.set_input_volume(inp, body.get("db"))
-                else:
-                    return self._send({"ok": False, "error": "audio needs db or mute"}, 400)
-                return self._send({"ok": True} if ok
-                                  else {"ok": False, "error": note}, 200 if ok else 503)
-            if p == ["obs", "split-audio"]:
-                payload, status = apply_split_audio(relay, relay._obs)
-                return self._send(payload, status)
-            if p == ["obs", "split"]:
-                payload, status = apply_split_state(relay, relay._obs)
-                return self._send(payload, status)
-            if p in (["obs", "live-timing"], ["obs", "quali-result"]) and not relay.driver_telemetry():
-                if body.get("toggle") is True and body.get("from") is True:
-                    body = {"on": False}   # a press on the shown table only takes it off
-                elif body.get("on") is not False:
-                    return self._send({"ok": False, "error": DRIVER_TELEMETRY_OFF}, 409)
-            if p == ["obs", "live-timing"]:
-                if body.get("toggle") is True and not isinstance(body.get("from", False), bool):
-                    return self._send({"ok": False, "error": "from must be true or false"}, 400)
-                if body.get("toggle") is True:
-                    on, expect = None, body.get("from")
-                elif isinstance(body.get("on"), bool):
-                    on, expect = body["on"], None
-                else:
-                    return self._send({"ok": False,
-                                       "error": "live timing needs on or toggle"}, 400)
-                payload, status = set_live_timing(
-                    relay, relay._obs if _obs_ws is not None else None, on, expect=expect,
-                    who=getattr(self, "_race_who", None) or "tailnet",
-                    race_svc=driver_race_svc)
-                return self._send(payload, status)
-            if p == ["obs", "quali-result"]:
-                if body.get("toggle") is True and isinstance(body.get("from", False), bool):
-                    on, expect = None, body.get("from")
-                elif isinstance(body.get("on"), bool) and "toggle" not in body:
-                    on, expect = body["on"], None
-                else:
-                    return self._send({"ok": False, "error": "the qualifying result needs on, or toggle "
-                                                             "with from true or false"}, 400)
-                payload, status = set_quali_result(
-                    relay, relay._obs if _obs_ws is not None else None, on, expect=expect,
-                    who=getattr(self, "_race_who", None) or "tailnet", race_svc=driver_race_svc)
-                return self._send(payload, status)
-            if p == ["obs", "stint"]:
-                payload, status = apply_stint_state(relay, relay._obs, body.get("feed"),
-                                                    take=body.get("take") is True)
-                # The relay now follows the picture, so the HUD follows the relay.
-                if payload.get("relay_on_air") and setup_ctl:
-                    _push_live_schedule(relay, setup_ctl)
-                return self._send(payload, status)
-            if p == ["obs", "stream"]:
-                if _obs_ws is None:
-                    return self._send({"error": "obs unavailable"}, 503)
-                if "on" not in body:
-                    return self._send({"ok": False,
-                                       "error": "stream needs on"}, 400)
-                ok, note = relay._set_obs_stream(bool(body.get("on")))
-                return self._send({"ok": True} if ok
-                                  else {"ok": False, "error": note},
-                                  200 if ok else 503)
-            if p == ["obs", "state"]:
-                if _obs_ws is None:
-                    return self._send({"error": "obs unavailable"}, 503)
-                sources = [(s.get("scene"), s.get("source"))
-                           for s in (body.get("sources") or [])]
-                state, note = relay._obs.read_obs_state(sources, body.get("inputs") or [])
-                if state is None:
-                    return self._send({"ok": False, "error": note}, 503)
-                for (_scene, name), item in zip(sources, state.get("sources") or [], strict=False):
-                    if name == STANDBY_COVER_SOURCE:
-                        note_cover(relay, (item or {}).get("enabled"))
-                return self._send({"ok": True, **state})
-            if p == ["obs", "refresh"]:
-                # Reload the relay-served OBS browser sources (HUD / overlay /
-                # timer); the programmatic right-click -> Refresh. Unconditional:
-                # the director presses this precisely to clear stale caches. Best-effort like
-                # the other /obs/* branches. Auto director-gated by console_policy
-                # (p[0] == "obs"); reachable over Funnel only under /console.
-                if _obs_ws is None:
-                    return self._send({"error": "obs unavailable"}, 503)
-                port = self.server.server_address[1]
-                names, note = relay._obs.refresh_browser_inputs(
-                    needle=f"127.0.0.1:{port}")
-                return self._send({"ok": True, "count": len(names),
-                                   "note": note or
-                                   f"Refreshed {len(names)} browser source(s)"})
-            if p == ["obs", "rebuild-rearm"]:
-                # #582: lift the auto-rebuild stand-down once the director has found
-                # the cause. Needs no OBS call. Director-gated (p[0]=="obs").
-                return self._send({"ok": True,
-                                   "rearmed": relay.rearm_rebuild_guard("director")})
-            if p == ["obs", "feed-reset"]:
-                # Manual: force OBS to reconnect ONE feed's media source. The new
-                # consumer re-joins with a fresh demuxer at prebuffer_s behind the
-                # live edge, so this is both the targeted fix for a frozen/stuttering
-                # picture and the director's deliberate backlog resolution (#587):
-                # everything OBS lagged beyond the reserve is dropped, at the cost of
-                # a short black dropout if the feed is on air. The panel shows that
-                # cost (reset_discards_s on /status) before the click. Same primitive
-                # the automatic drop-recovery uses (_obs_reconnect_now); only a human
-                # triggers it to shed a backlog. Director-gated (p[0]=="obs").
-                if _obs_ws is None:
-                    return self._send({"error": "obs unavailable"}, 503)
-                key = feed_reset_target(body.get("feed"), relay.feeds)
-                if key is None:
-                    return self._send({"ok": False,
-                        "error": f"unknown feed {body.get('feed')!r}"}, 400)
-                names, note = relay.obs_feed_reset(key)
-                return self._send({"ok": True, "feed": key, "count": len(names),
-                                   "rebuilt": names,
-                                   "note": note or f"Reconnected OBS to Feed {key}"})
-            if len(p) == 3 and p[0] == "feed" and p[2] == "quality":
-                # Manual quality-profile control (#493): director pins a feed
-                # to a lower-bandwidth streamlink profile, or releases it back
-                # to auto-managed FULL. No URL in the request -> no SSRF surface.
-                # Director-gated by console_policy (p[0]=="feed", like activate/
-                # deactivate); reachable over Funnel only under /console.
-                which = (p[1] or "").upper()
-                tier = parse_quality_tier(body.get("tier"))
-                if which not in ("A", "B") or tier is None:
-                    return self._send({"ok": False,
-                        "error": "usage: POST /feed/<A|B>/quality {\"tier\": full|robust|emergency|auto}"}, 400)
-                return self._send({"ok": True, **relay.set_feed_quality(which, tier)})
-            return UNHANDLED
-
-        def _post_parts(self, p, body):
-            """Part start and end. UNHANDLED when no route matches."""
-            if p == ["parts", "start"]:
-                if part_store is None or producer_source is None or _obs_ws is None:
-                    return self._send({"ok": False, "error": "parts unavailable"}, 503)
-                rows = producer_mod.active_producer_rows(
-                    producer_source.get(), relay.mode)
-                ok, res = parts_mod.validate_start(body, rows, part_store.get())
-                if not ok:
-                    return self._send({"ok": False, "error": res[0]}, res[1])
-                idx = res
-                st, _n = relay._obs.read_obs_state([], [])
-                if (isinstance(st, dict) and isinstance(st.get("stream"), dict)
-                        and st["stream"].get("active")):
-                    return self._send({"ok": False,
-                        "error": "already streaming: end the current Part first"}, 409)
-                ref = (rows[idx - 1].get("stream_key") or "").strip()
-                if not ref:
-                    return self._send({"ok": False,
-                        "error": "Part {} has no stream-key reference "
-                                 "(Producer tab)".format(idx)}, 400)
-                ok2, note = apply_stream_service_for_ref(
-                    ref, channel_csv_url, push_url, relay._obs.set_stream_service)
-                if not ok2:
-                    return self._send({"ok": False, "error": note}, 502)
-                ok3, note3 = relay._set_obs_stream(True)
-                if not ok3:
-                    return self._send({"ok": False, "error": note3}, 503)
-                part_store.mark_live(idx)
-                plabel = (rows[idx - 1].get("part")
-                          if 1 <= idx <= len(rows) else "") or f"Part {idx}"
-                if health_store is not None:
-                    try:
-                        health_store.record_event(
-                            time.time(), "part_start",
-                            label=f"{plabel} started",
-                            producer=relay.producer_name,
-                            metadata={"index": idx})
-                    except Exception:   # noqa: BLE001  best-effort
-                        pass
-                # Echo the applied part label + active mode so the panel/operator can
-                # confirm WHICH part (and mode) went live, a race-vs-qualifying
-                # mismatch (wrong stream key) is then obvious at the moment of Start.
-                return self._send({"ok": True, "index": idx,
-                                   "part": plabel, "mode": relay.mode})
-            if p == ["parts", "end"]:
-                if part_store is None or _obs_ws is None:
-                    return self._send({"ok": False, "error": "parts unavailable"}, 503)
-                rows = (producer_mod.active_producer_rows(producer_source.get(), relay.mode)
-                        if producer_source is not None else [])
-                ok, res = parts_mod.validate_end(body, rows, part_store.get())
-                if not ok:
-                    return self._send({"ok": False, "error": res[0]}, res[1])
-                pre_vm = parts_mod.parts_view_model(rows, part_store.get(),
-                                                    stream_active=True)
-                is_last = bool(pre_vm.get("live") and pre_vm.get("count")
-                               and pre_vm.get("index") == pre_vm.get("count"))
-                ok2, note = relay._set_obs_stream(False, final_part=is_last)
-                if not ok2:
-                    return self._send({"ok": False, "error": note}, 503)
-                part_store.end()
-                if health_store is not None:
-                    try:
-                        plabel = (rows[res - 1].get("part")
-                                  if 1 <= res <= len(rows) else "") or f"Part {res}"
-                        health_store.record_event(
-                            time.time(), "part_end",
-                            label=f"{plabel} ended",
-                            producer=relay.producer_name,
-                            metadata={"index": res})
-                    except Exception:   # noqa: BLE001  best-effort
-                        pass
-                if is_last:
-                    self._send({"ok": True, "index": res, "final": True})
-                    relay._spawn_event_stop()
-                    return None
-                return self._send({"ok": True, "index": res})
-            return UNHANDLED
-
-        def _post_setup(self, p, body):
-            """Writes to the Sheet's Setup, Schedule, Qualifying, Crew and POV tabs. UNHANDLED when no route matches."""
-            if not setup_ctl:
-                return self._send({"error": "setup control disabled"}, 404)
-            if p == ["schedule", "set"]:
-                return self._send(setup_ctl.schedule_set(
-                    body.get("row"), body.get("url"), body.get("name"),
-                    body.get("stint")))
-            if p == ["qualifying", "set"]:
-                return self._send(setup_ctl.qualifying_set(
-                    body.get("row"), body.get("url"), body.get("name"),
-                    body.get("stint")))
-            if p == ["crew", "set"]:
-                return self._send(setup_ctl.crew_set(
-                    body.get("row"), body.get("name"),
-                    body.get("director"), body.get("producer"),
-                    body.get("commentator"), body.get("race_control"),
-                    body.get("discord"), body.get("race_engineer")))
-            if p == ["crew", "delete"]:
-                return self._send(setup_ctl.crew_delete(body.get("row")))
-            if p == ["pov", "set"]:
-                return self._send(setup_ctl.pov_set(body.get("url"),
-                                                    body.get("name")))
-            if p == ["schedule", "sync"]:
-                return self._send(setup_ctl.sync_save("schedule", body.get("row")))
-            if p == ["qualifying", "sync"]:
-                return self._send(setup_ctl.sync_save("qualifying", body.get("row")))
-            if p == ["pov", "sync"]:
-                return self._send(setup_ctl.sync_save("pov"))
-            if p == ["setup", "teams"]:
-                return self._send(setup_ctl.set_teams(body.get("teams")))
-            return UNHANDLED
-    return H
+    ctx = types.SimpleNamespace(relay=relay, panel_path=panel_path, hud_source=hud_source, hud_path=hud_path,
+                                assets_dir=assets_dir, timer_store=timer_store, setup_ctl=setup_ctl,
+                                overlay_dir=overlay_dir, chat_store=chat_store, cue_store=cue_store,
+                                preview_path=preview_path, graphics_dir=graphics_dir,
+                                splitscreen_path=splitscreen_path, intermission_path=intermission_path,
+                                drivers_path=drivers_path, live_timing_path=live_timing_path,
+                                cockpit_page_path=cockpit_page_path, console_secret=console_secret,
+                                discord_client_id=discord_client_id,
+                                discord_client_secret=discord_client_secret,
+                                console_versions_path=console_versions_path,
+                                submission_store=submission_store, event_store=event_store,
+                                crew_source=crew_source, event_notes_source=event_notes_source,
+                                console_page_path=console_page_path, companion_url=companion_url,
+                                logo_path=logo_path, buttons_page_path=buttons_page_path,
+                                race_control_page_path=race_control_page_path, health_store=health_store,
+                                health_monitor_page_path=health_monitor_page_path, uplot_dir=uplot_dir,
+                                broadcast_chat_store=broadcast_chat_store,
+                                broadcast_chat_supervisor=broadcast_chat_supervisor,
+                                preview_manager=preview_manager, program_audio_service=program_audio_service,
+                                brands_dir=brands_dir, flag_graphic_store=flag_graphic_store,
+                                app_version=app_version, channel_source=channel_source,
+                                producer_source=producer_source, part_store=part_store,
+                                channel_csv_url=channel_csv_url, push_url=push_url,
+                                telemetry_store=telemetry_store, engineer_access=engineer_access,
+                                engineer_page_path=engineer_page_path, audience_runtime=audience_runtime,
+                                youtube_service=youtube_service, twitch_service=twitch_service,
+                                radio_service=radio_service, radio_native=radio_native,
+                                event_documents_source=event_documents_source, track_pick=track_pick,
+                                telemetry_probe_obj=telemetry_probe_obj, driver_hub=driver_hub,
+                                driver_invite_path=driver_invite_path, drive_page_path=drive_page_path,
+                                sender_script_path=sender_script_path, driver_segments=driver_segments,
+                                driver_mode_segments=driver_mode_segments, quali_advanced=quali_advanced,
+                                driver_desk_path=driver_desk_path,
+                                race_snapshot_page_path=race_snapshot_page_path,
+                                driver_race_svc=driver_race_svc, timing_page_path=timing_page_path,
+                                league_exporter=league_exporter, league_live=league_live,
+                                browser_names=browser_names, radio_access=radio_access,
+                                radio_page_access=radio_page_access, radio_session=radio_session,
+                                radio_page_dir=radio_page_dir, audience_script=audience_script,
+                                league_widgets_script=league_widgets_script, fit_script=fit_script,
+                                telemetry_widgets_script=telemetry_widgets_script,
+                                track_map_script=track_map_script, _console_authfail_rl=_console_authfail_rl,
+                                _drive_authfail_rl=_drive_authfail_rl,
+                                _timing_authfail_rl=_timing_authfail_rl,
+                                _drive_register_rl=_drive_register_rl, _red_flag_lock=_red_flag_lock,
+                                _red_flag_last=_red_flag_last, _hud_msg_last=_hud_msg_last, _sc_last=_sc_last,
+                                flag_on_air=flag_on_air, red_on_air=red_on_air, after_red_flag=after_red_flag,
+                                hud_message_error=hud_message_error, _red_flag_read=_red_flag_read,
+                                _red_flag_read_at=_red_flag_read_at, _invite_cache=_invite_cache,
+                                _requests=_requests, _timing_cache=_timing_cache, _timing_rl=_timing_rl,
+                                _brand_rl=_brand_rl, _brand_bytes=_brand_bytes, _brand_png=_brand_png,
+                                _timing_pub=_timing_pub, _timing_served=_timing_served,
+                                _funnel_host=_funnel_host, _late_magicdns=_late_magicdns,
+                                _timing_funnel_url=_timing_funnel_url, _timing_hosted_url=_timing_hosted_url,
+                                _timing_body=_timing_body, _timing_budget=_timing_budget,
+                                _timing_page=_timing_page, _timing_error=_timing_error,
+                                _timing_page_lock=_timing_page_lock, _graphic_take_rl=_graphic_take_rl,
+                                _crew_takes=_crew_takes, _takes_state=_takes_state,
+                                _takes_read_state=_takes_read_state, _take_modes=_take_modes,
+                                _graphic_requests=_graphic_requests, _intermission=_intermission,
+                                crew_frame_path=crew_frame_path, event_info_path=event_info_path,
+                                _cockpit_chat_rl=_cockpit_chat_rl, _cockpit_submit_rl=_cockpit_submit_rl,
+                                _cockpit_cue_ack_rl=_cockpit_cue_ack_rl,
+                                _cockpit_cueback_rl=_cockpit_cueback_rl,
+                                _coach_controls_rl=_coach_controls_rl)
+    # Read per call, so the request read timeout follows REQUEST_READ_S.
+    return type("H", (RelayHandler,), {"ctx": ctx, "timeout": REQUEST_READ_S})
 
 
 def poller(source, interval, stop_evt):
