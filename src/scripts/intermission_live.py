@@ -21,7 +21,8 @@ OVERLAY_STATE_TTL_S = 2.5
 def allow_control_origin(headers, address_bar=False):
     """Refuse foreign browser requests while retaining headerless Companion GETs. A
     browser request that names no origin at all may come from any page, so it is refused
-    unless `address_bar`: a read-only address a person opens by hand."""
+    unless `address_bar`: a read-only address a person opens by hand or a no-referrer page
+    reads under the link that authorizes it."""
     site = headers.get("Sec-Fetch-Site", "").lower()
     if site and site not in ("same-origin", "none"):
         return False

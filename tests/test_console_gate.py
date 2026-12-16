@@ -1919,6 +1919,24 @@ def t_a_browser_get_without_any_origin_triggers_no_relay_action():
         srv.shutdown()
 
 
+OLD_SAFARI_UA = "Mozilla/5.0 (iPhone; CPU iPhone OS 15_7 like Mac OS X) AppleWebKit/605.1.15 Version/15.6 Mobile Safari/604.1"
+
+
+def t_an_old_browser_reads_the_timing_and_invite_data_of_a_no_referrer_page():
+    srv = _serve()
+    try:
+        port = srv.server_address[1]
+        for path in ("/console/timing/data?l=x", "/console/timing/brand/a?l=x", "/console/drive/status?i=x",
+                     "/console/drive/data?i=x", "/console/drive/sender.py?i=x"):
+            code, body = _get(port, path, headers={"User-Agent": OLD_SAFARI_UA})
+            assert "Cross-origin" not in body, \
+                f"a browser without Sec-Fetch headers reads {path}, which its own link authorizes: {code} {body}"
+        code, body = _get(port, "/pov/show", headers={"User-Agent": OLD_SAFARI_UA})
+        assert code == 403 and not srv.relay.pov_shown, "a relay action stays refused"
+    finally:
+        srv.shutdown()
+
+
 def t_a_body_that_trickles_in_is_closed_at_the_request_deadline():
     saved = m.REQUEST_READ_S, m.REQUEST_DEADLINE_S
     m.REQUEST_READ_S, m.REQUEST_DEADLINE_S = 0.6, 1.0

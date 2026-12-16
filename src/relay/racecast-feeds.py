@@ -15585,7 +15585,9 @@ def make_handler(relay, panel_path=None, hud_source=None, hud_path=None, assets_
             # Senders authenticate by a custom header a cross-site page cannot set.
             if method == "POST" and p in (("console", "drive", "ingest"), ("console", "probe", "ingest")):
                 return True
-            readable = method == "GET" and p in (("status",), ("live-timing",))   # opened by hand in a browser
+            # Opened by hand, or read by a no-referrer page under the link that authorizes it.
+            readable = method == "GET" and (p in (("status",), ("live-timing",))
+                                            or p[:2] in (("console", "timing"), ("console", "drive")))
             if not intermission_live.allow_control_origin(self.headers, address_bar=readable):
                 return False
             if not self.headers.get("Host"):

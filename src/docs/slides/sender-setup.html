@@ -124,11 +124,11 @@ The sender only shows your own data while you practise. Nothing goes to the broa
       get: [['Install ', ['a-Shell from the App Store', 'https://apps.apple.com/app/a-shell/id1473805438'], '.'],
             ['Open a-Shell and run:'], ['', fetchScript]],
       where: 'Still in a-Shell, run:',
-      cmd: 'python3 racecast-sender.py --tui',
+      cmd: 'python3 racecast-sender.py',
       first: ['Allow Local Network when the iPhone asks.',
               'Keep a-Shell in front and the phone charging. iOS pauses it in the background.'],
-      seen: 'The sender draws its dashboard in a-Shell. Wait until it says PlayStation found, telemetry arrives, and the numbers move.',
-      join: 'Stop the sender with ctrl, then c. Run the copied command in a-Shell.'
+      seen: 'The dashboard opens inside a-Shell. Wait until the PlayStation chip in its status bar turns green.',
+      join: 'In the dashboard choose Settings, paste the command under Event and press Join.'
     }
   };
   function part(p) {
