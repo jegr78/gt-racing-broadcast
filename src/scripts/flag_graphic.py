@@ -90,6 +90,11 @@ def _noop_apply(scene, source, enabled):
     return False, "obs unavailable"
 
 
+def _one_line(text):
+    """`text` without CR or LF, so it cannot forge a log line."""
+    return str(text).replace("\r", " ").replace("\n", " ")
+
+
 class FlagGraphicStore:
     """Active flag-graphic state: in memory, in a restart-safe JSON file, and
     applied to OBS through an injected apply_fn (the relay passes
@@ -177,5 +182,6 @@ class FlagGraphicStore:
                     notes.append(note)
         if not self.active or shown:
             return ""
-        LOG.warning("flag graphic %s not shown: %s", self.active, "; ".join(dict.fromkeys(notes)) or "no answer")
+        note = "; ".join(dict.fromkeys(notes)) or "no answer"
+        LOG.warning("flag graphic %s not shown: %s", _one_line(self.active), _one_line(note))
         return OBS_NOT_SHOWN   # the note can name the OBS host: it stays in the log
