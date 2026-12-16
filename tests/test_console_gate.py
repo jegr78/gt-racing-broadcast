@@ -82,10 +82,10 @@ def _serve(companion_url=None, logo_path=None, sheet_id=None, graphics_dir=None,
     return srv
 
 def _recv(sock):
-    """What the socket reads, b"" once the server closed it; macOS resets a socket closed with unread data."""
+    """What the socket reads, b"" once the server closed it; macOS resets and Windows aborts a socket closed with unread data."""
     try:
         return sock.recv(4096)
-    except ConnectionResetError:
+    except (ConnectionResetError, ConnectionAbortedError):
         return b""
 
 
