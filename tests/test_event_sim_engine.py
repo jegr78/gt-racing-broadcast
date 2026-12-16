@@ -100,6 +100,33 @@ def _scn(steps, **top):
     return scenario.from_dict(data, _reg(), name="t", roots=ROOTS)
 
 
+
+def t_steps_with_one_trigger_run_in_file_order_when_the_clock_crosses_it_mid_tick():
+    steps = [{"id": "a", "role": "rec", "do": "go"},
+             {"id": "b", "at": "after:a", "role": "rec", "do": "go", "args": {"n": "b"}},
+             {"id": "c", "at": "after:a", "role": "rec", "do": "go", "args": {"n": "c"}}]
+    for early in range(1, 6):
+
+        class Crossing(engine.Engine):
+            reads, before = 0, early
+
+            def now(self):
+                ref = self.results.get("a")
+                if ref is None or "b" in self.results or "c" in self.results:
+                    return super().now()
+                Crossing.reads += 1
+                armed = ref.started + ref.duration   # stored rounded, so the clock can lag it
+                return armed - 0.0005 if Crossing.reads <= Crossing.before else armed + 0.0005
+
+        Recorder.log = []
+        clock = Clock()
+        ctx = engine.RunContext()
+        ctx.box = Box()
+        Crossing(_scn(steps), ctx, {"box": ctx.box}, registry=_reg(), clock=clock, sleep=clock.sleep).run()
+        order = [args.get("n") for _, args in Recorder.log]
+        assert order == [None, "b", "c"], f"a step's sibling never runs ahead of it ({early} early reads): {order}"
+
+
 def _run(steps, box=None, race=None, **top):
     Recorder.log = []
     clock = Clock()
