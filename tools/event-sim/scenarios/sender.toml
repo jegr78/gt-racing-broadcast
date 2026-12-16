@@ -390,9 +390,33 @@ at = "after:phone_hold"
 role = "dashboard:Phone"
 do = "close"
 
+# a-Shell's browser on an iPhone held sideways leaves about 800 x 330: Full fits without scrolling.
+[[step]]
+id = "low_open"
+at = "after:phone_away"
+role = "dashboard:Low"
+do = "open"
+args = { service = "dash:PC", network = true, viewport = [800, 330], mobile = true }
+timeout = "20s"
+
+[[step]]
+id = "low_full"
+at = "after:low_open"
+role = "dashboard:Low"
+do = "view"
+args = { view = "full" }
+expect = ["page('dashboard:Low').view == 'full'", "page('dashboard:Low').fits"]
+timeout = "10s"
+
+[[step]]
+id = "low_away"
+at = "after:low_full"
+role = "dashboard:Low"
+do = "close"
+
 [[step]]
 id = "portrait_open"
-at = "after:phone_away"
+at = "after:low_away"
 role = "dashboard:Portrait"
 do = "open"
 args = { service = "dash:PC", network = true, viewport = [390, 844], mobile = true }

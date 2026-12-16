@@ -1321,10 +1321,11 @@ DASHBOARD_HTML = r'''<!doctype html>
     body{overflow:visible;min-height:100%}
     main{flex:0 0 auto}
     .view{height:auto}
-    #full>.rpm{flex:0 0 24px}
-    #full>.main{flex:0 0 210px}
-    #full>.lower{flex:0 0 auto}
-    #full>.trace{flex:0 0 56px}
+    #full{height:calc(100vh - var(--head,48px) - 2 * var(--gap));height:calc(100dvh - var(--head,48px) - 2 * var(--gap));min-height:220px}
+    #full>.rpm{flex:0 0 14px}
+    #full>.main{flex:1.1 1 0}
+    #full>.lower{flex:1 1 0}
+    #full>.trace{display:none}
     #simple{height:calc(100vh - var(--head,48px) - 2 * var(--gap));height:calc(100dvh - var(--head,48px) - 2 * var(--gap));min-height:220px}
     header{flex-wrap:nowrap}
     .tabs button{padding:0 12px}
@@ -1360,6 +1361,18 @@ DASHBOARD_HTML = r'''<!doctype html>
     #simple .tw-fuel .tw-k{font-size:14px}
     #simple .tw-g{font-size:88px}
     #waiting{position:fixed;inset:auto 16px 40% 16px;padding:24px}
+    #full .tw{padding:4px 8px}
+    #full .tw-speed .tw-big{font-size:clamp(28px,11vh,52px)}
+    #full .tw-big{font-size:clamp(18px,7vh,30px)}
+    #full .tw-g{font-size:clamp(56px,24vh,104px)}
+    #full .tw-tv{font-size:clamp(16px,6vh,24px)}
+    #full .tw-ta{font-size:clamp(10px,3.4vh,13px)}
+    #full .tw-label,#full .tw-k{font-size:10px}
+    #full .tw-v{font-size:13px}
+    #full .tw-stat.hi .tw-v,#full .tw-clock{font-size:16px}
+    #full .tw-gauge{margin:2px 0 3px}
+    #full .tw-fuel .tw-stats{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+    #full .tw-fuel .tw-stat{flex-direction:column;align-items:flex-start;gap:0}
   }
 </style>
 </head>

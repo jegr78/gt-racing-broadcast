@@ -240,7 +240,8 @@ desktop it opens none.
   of throttle and brake.
 - **Four tabs.** **Full** shows everything. **Simple** shows the few numbers you need
   while driving. Switch between them with the tabs or by swiping. On a phone, Simple reads
-  best. **Log** and **Settings** follow below.
+  best. A phone held sideways fits Full on one screen without the pedal trace; held
+  upright, Full scrolls. **Log** and **Settings** follow below.
 - **Tyres.** A tap on the tyres cycles between both, the average and the current
   temperature. Both shows the 30 second average big and the current value below it.
 - **No data.** When no packet arrived for 2 seconds, the page shows "waiting for GT7".
