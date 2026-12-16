@@ -50,6 +50,7 @@ import atexit
 import base64
 import codecs
 import collections
+import errno
 import hmac
 import http.client
 import http.server
@@ -3593,15 +3594,25 @@ def run_proof(secret, nonce):
     return hmac.new(secret.encode("utf-8"), nonce.encode("utf-8"), "sha256").hexdigest()
 
 
+def _on_ios(platform=None, machine=None):
+    platform = sys.platform if platform is None else platform
+    if machine is None:
+        machine = os.uname().machine if hasattr(os, "uname") else ""
+    return platform == "ios" or machine.startswith(("iPhone", "iPad"))
+
+
+def stop_keys(platform=None, machine=None):
+    """What stops the sender on this device: an iPhone keyboard has no Ctrl key, a-Shell's bar has one."""
+    return "tap ^ in the bar above the keyboard, then c," if _on_ios(platform, machine) else "press Ctrl+C"
+
+
 def browser_launch(url, platform=None, env=None, which=shutil.which, machine=None):
     """How this device opens url: ("termux", argv), ("ashell", argv), ("webbrowser", None), or None
     where it has no browser or a text browser would take the terminal. An iPhone opens a-Shell's
     own browser, because Safari in front would pause the sender."""
     platform = sys.platform if platform is None else platform
     env = os.environ if env is None else env
-    if machine is None:
-        machine = os.uname().machine if hasattr(os, "uname") else ""
-    if platform == "ios" or machine.startswith(("iPhone", "iPad")):
+    if _on_ios(platform, machine):
         return ("ashell", ["internalbrowser", url])
     if "com.termux" in env.get("PREFIX", ""):
         tool = which("termux-open-url")
@@ -4687,24 +4698,14 @@ class Sender:
         self.say, self.tell = say, tell
         self.clock = clock
         port = listen if listen is not None else receive_port
-        self.sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-        if listen is None:
-            self.sock.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
-        if sys.platform == "win32" and hasattr(socket, "SO_EXCLUSIVEADDRUSE"):
-            # Windows lets a second program bind the same UDP port unless it is exclusive.
-            self.sock.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
         bind = bind or default_bind(console, listen)
         if not bind:
             raise OSError("no network interface found: pass --bind <this device's LAN address>")
-        try:
-            self.sock.bind((bind, port))
-        except OSError:
-            self.sock.close()
-            raise
-        self.bind_addr = bind
+        self._closed = False
+        self.sock = self._open(bind, port)
+        self.bind_addr, self._port = bind, self.sock.getsockname()[1]
         self._open_forward([tuple(t) for t in ([forward] if isinstance(forward, tuple) else forward or [])])
         self._swept = False              # a search went address by address
-        self.sock.settimeout(0.5)
         self.stats = dict.fromkeys(("received", "forwarded", "interruptions", "heartbeats",
                                     "oversized"), 0)
         uploader.extra_stats = lambda: dict(self.stats)
@@ -4715,6 +4716,35 @@ class Sender:
         self.heartbeat_failed = 0
         self.first_rx = None            # (clock, received) at the first packet
         self._search_hinted = False
+
+    def _open(self, bind, port):
+        sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        if self.listen is None:
+            sock.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
+        if sys.platform == "win32" and hasattr(socket, "SO_EXCLUSIVEADDRUSE"):
+            # Windows lets a second program bind the same UDP port unless it is exclusive.
+            sock.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+        try:
+            sock.bind((bind, port))
+        except OSError:
+            sock.close()
+            raise
+        sock.settimeout(0.5)
+        return sock
+
+    def _reopen(self, lost):
+        """Open the receive socket again after the system took it, as iOS does from a suspended app."""
+        try:
+            self.sock.close()
+        except OSError:
+            pass  # it is gone already
+        try:
+            self.sock = self._open(self.bind_addr, self._port)
+        except OSError as exc:
+            self.say(f"the system closed the receive socket ({lost}) and it cannot open again: {exc}")
+            time.sleep(1)
+            return
+        self.say(f"the system closed the receive socket ({lost}): opened it again")
 
     def heartbeat(self):
         target = self.console or "255.255.255.255"
@@ -4769,6 +4799,9 @@ class Sender:
         except OSError as exc:
             if getattr(exc, "winerror", None) == 10040:   # a datagram over 4096 bytes
                 self.stats["oversized"] += 1
+                return False
+            if exc.errno in (errno.ENOTCONN, errno.EBADF) and not self._closed:
+                self._reopen(exc)
                 return False
             raise
         if len(data) < MIN_PACKET:
@@ -4898,6 +4931,7 @@ class Sender:
                          for t, c in self.forward_stats.items())
 
     def close(self):
+        self._closed = True
         with self._fwd_lock:
             for sock in [self.sock, *self._fwd.values()]:
                 sock.close()
@@ -5195,7 +5229,7 @@ def _hold_after_end(poll, until, quit_asked=None):
     """The broadcast ended this code: keep the dashboard and the Race Control state until Ctrl+C
     (or `until`, the end of --duration), so the page shows why."""
     _tell("Nothing goes to the broadcast any more. Register again on the invite page and run its new "
-          "command. The dashboard stays open until you press Ctrl+C")
+          "command. The dashboard stays open until you " + stop_keys().rstrip(","))
     if poll is not None:
         poll.poll_once()
     while (until is None or time.monotonic() < until) and not (quit_asked is not None and quit_asked.is_set()):
@@ -5431,9 +5465,9 @@ def _main(parser, args):
             if practice:
                 event = saved.get("event")
                 if event and dash is not None and dash._joins() and dash.rejoin(event):
-                    _tell("started: press Ctrl+C to stop")
+                    _tell(f"started: {stop_keys()} to stop")
                 else:
-                    _tell("practice: no upload, nothing goes to the broadcast. Press Ctrl+C to stop")
+                    _tell(f"practice: no upload, nothing goes to the broadcast. {stop_keys().capitalize()} to stop")
                     if event:
                         _tell("A joined event is saved: the dashboard's Settings show it when the sender runs "
                               "without --tui and with its page")
@@ -5444,7 +5478,7 @@ def _main(parser, args):
                 poster.start()
                 _say("sending %sto %s%s" % ("as %r " % args.name if args.name else "", args.url,
                                                  " (listening, no heartbeat)" if args.listen is not None else ""))
-                _tell("started: press Ctrl+C to stop")
+                _tell(f"started: {stop_keys()} to stop")
             if poll is not None:
                 threading.Thread(target=poll.run, args=(closing,), name="race-control", daemon=True).start()
             if dash is not None and _wants_browser(args, tui):

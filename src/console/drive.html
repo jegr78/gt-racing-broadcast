@@ -181,7 +181,9 @@ button.link{background:none;border:0;padding:0;color:#8ac6ff;text-decoration:und
       android: ['Install ', link('https://f-droid.org/packages/com.termux/', 'Termux from F-Droid'),
                 ' (the Play Store version is outdated) and open it.'],
       ios: ['Install ', link('https://apps.apple.com/app/a-shell/id1473805438', 'a-Shell from the App Store'),
-            ' and open it. The dashboard opens inside a-Shell: keep a-Shell in front and the phone charging.']
+            ' and open it. The dashboard opens inside a-Shell: keep a-Shell in front and the phone charging,'
+            + ' and hold the phone the way you drive before you start. To stop the sender,'
+            + ' tap >_ at the top for the terminal, then ^ in the bar above the keyboard, then c.']
     }[p];
     $('getIt').replaceChildren(...parts);
     const setup = setupCommand(p, location.origin + '/console/drive/sender.py?i=' + encodeURIComponent(invite));
