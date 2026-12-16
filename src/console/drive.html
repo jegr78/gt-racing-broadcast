@@ -129,13 +129,13 @@ button.link{background:none;border:0;padding:0;color:#8ac6ff;text-decoration:und
     if (first === 0 || first === 127 || first >= 224) return 'This is not a PlayStation address on your home network. The PlayStation\'s network settings show the right one.';
     return '';
   }
-  // The full command per platform; a-Shell must stay in front, so the iPhone draws its dashboard in the terminal.
+  // The full command per platform; on an iPhone the sender opens its dashboard in a-Shell's own browser.
   function senderCommand(platform, args) {
     const run = {win: '.\\racecast-sender-windows.exe ',
       mac: 'chmod +x racecast-sender-macos; ./racecast-sender-macos ',
       linux: 'python3 racecast-sender.py ', android: 'termux-wake-lock; python3 racecast-sender.py ',
       ios: 'python3 racecast-sender.py '}[platform];
-    return run + args + (platform === 'ios' ? ' --tui' : '');
+    return run + args;
   }
   // The one-time setup in Termux or a-Shell, which cannot save a browser download where the shell runs.
   function setupCommand(platform, scriptUrl) {
@@ -143,7 +143,7 @@ button.link{background:none;border:0;padding:0;color:#8ac6ff;text-decoration:und
     return {android: 'pkg install -y python curl && ' + get, ios: get}[platform] || null;
   }
   // The running sender's dashboard on this device, with the command in the fragment, which never reaches a server.
-  // The iPhone runs the terminal dashboard, so it has no page to open.
+  // On an iPhone the dashboard opens in a-Shell itself; Safari in front would pause the sender.
   function handoverLink(platform, command) {
     if (platform === 'ios') return null;
     return 'http://127.0.0.1:33780/#join=' + encodeURIComponent(command);
@@ -181,7 +181,7 @@ button.link{background:none;border:0;padding:0;color:#8ac6ff;text-decoration:und
       android: ['Install ', link('https://f-droid.org/packages/com.termux/', 'Termux from F-Droid'),
                 ' (the Play Store version is outdated) and open it.'],
       ios: ['Install ', link('https://apps.apple.com/app/a-shell/id1473805438', 'a-Shell from the App Store'),
-            ' and open it. Keep a-Shell in front and the phone charging.']
+            ' and open it. The dashboard opens inside a-Shell: keep a-Shell in front and the phone charging.']
     }[p];
     $('getIt').replaceChildren(...parts);
     const setup = setupCommand(p, location.origin + '/console/drive/sender.py?i=' + encodeURIComponent(invite));

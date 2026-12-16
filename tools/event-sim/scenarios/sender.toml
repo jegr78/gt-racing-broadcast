@@ -503,7 +503,7 @@ role = "sender"
 do = "stop"
 args = { name = "PC" }
 
-# 9. Only an iPhone
+# 9. Only an iPhone: the --tui fallback (the simulation has no a-Shell browser)
 [[step]]
 id = "iphone_start"
 at = "after:pc_stop"
@@ -522,14 +522,13 @@ args = { viewport = [844, 390] }
 
 [[step]]
 id = "iphone_shown"
-shot = "sender-iphone"
 at = "after:iphone_open"
 role = "terminal:iPhone"
 do = "hold"
 args = { seconds = 8 }
 chapter = "Only an iPhone"
-card = { title = "Only an iPhone", subtitle = "The dashboard inside a-Shell" }
-caption = "On an iPhone the command ends in --tui and runs in a-Shell"
+card = { title = "Only an iPhone", subtitle = "The fallback when a-Shell's browser does not open" }
+caption = "With --tui the sender draws the dashboard in a-Shell's terminal"
 focus = ["terminal:iPhone"]
 
 [[step]]
