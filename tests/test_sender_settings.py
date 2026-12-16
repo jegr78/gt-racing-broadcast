@@ -777,8 +777,25 @@ def t_the_browser_opens_where_the_device_has_one():
     assert snd.browser_launch("u", "linux", {"DISPLAY": ":0"}, which) == ("webbrowser", None)
     assert snd.browser_launch("u", "win32", {}, which) == ("webbrowser", None)
     assert snd.browser_launch("u", "darwin", {}, which) == ("webbrowser", None)
-    assert snd.browser_launch("u", "darwin", {}, which, machine="iPhone14,2") is None, \
-        "on an iPhone the browser would send the sender to the background"
+    assert snd.browser_launch("u", "darwin", {}, which, machine="iPhone14,2") == ("ashell", ["internalbrowser", "u"]), \
+        "an iPhone opens a-Shell's own browser, so a-Shell stays in front and keeps sending"
+    assert snd.browser_launch("u", "ios", {}, which) == ("ashell", ["internalbrowser", "u"])
+
+
+def t_a_shell_opens_the_dashboard_in_its_own_browser():
+    calls, said = [], []
+    real_say = snd._say
+    snd._say = said.append
+    try:
+        for code in (0, 1):
+            calls.clear(); said.clear()
+            snd._open_url("http://127.0.0.1:33780/", how=("ashell", ["internalbrowser", "http://127.0.0.1:33780/"]),
+                          system=lambda cmd, code=code: calls.append(cmd) or code, wait=True)
+            assert calls == ["internalbrowser http://127.0.0.1:33780/"], calls
+            assert bool(said) == bool(code) and all("--tui" in line for line in said), \
+                f"a failed internalbrowser names the terminal dashboard, a working one stays quiet: {said}"
+    finally:
+        snd._say = real_say
 
 
 class _Tty(io.StringIO):
