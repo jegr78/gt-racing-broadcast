@@ -290,6 +290,7 @@ _MEASURE = """(el) => {
             side: Math.max(0, Math.ceil(r.right - right), Math.ceil(left - r.left)),
             narrow: el.tagName === 'SELECT' && r.width < 80 ? Math.floor(r.width) : 0};
   }"""
+TOP_SCRIPT = "() => { for (const e of document.querySelectorAll('*')) if (e.scrollTop) e.scrollTop = 0; }"
 FIT_SCRIPT = """(root) => {
   const box = document.querySelector(root);
   if (!box) return null;
@@ -476,7 +477,8 @@ class PageRole(Role):
             if type(mobile) is not bool:
                 raise StepError(f"open: mobile is true or false, not {mobile!r}")
             rec = getattr(self.ctx, "recorder", None)
-            options = dict(rec.context_options(self.name, self.viewport)) if rec else {}
+            options = {"locale": "en-US"}   # English dates and times on every machine
+            options.update(rec.context_options(self.name, self.viewport) if rec else {})
             if mobile:
                 options.update(is_mobile=True, has_touch=True)
             options.update(self.context_options())

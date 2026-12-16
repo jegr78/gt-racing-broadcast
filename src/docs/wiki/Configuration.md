@@ -45,8 +45,12 @@ OBS_COLLECTION=
 DISCORD_CLIENT_ID=
 DISCORD_CLIENT_SECRET=
 DISCORD_WEBHOOK_URL=
-# optional: crew graphic takes (off | direct)
+# optional: crew graphic takes (off | direct | request)
 GRAPHICS_TAKE=
+# optional: driver telemetry features (on | off, default off)
+DRIVER_TELEMETRY=
+# optional: what flag signals put on air (chip | graphic | both | off, default chip)
+FLAG_ON_AIR=
 # optional: GT7 telemetry recording (solo POV)
 TELEMETRY_RECORD=
 ```

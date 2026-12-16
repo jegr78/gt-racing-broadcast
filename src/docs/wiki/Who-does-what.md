@@ -65,7 +65,7 @@ flagged for it. No machine access.
   recording and disconnect events. See
   [Driver telemetry](Driver-Telemetry#red-flag-rejoin-and-corrections).
 - **Graphics.** When the league sets `GRAPHICS_TAKE`, the desk can put graphics on air or
-  request them, and it alone sets the flag graphics. See [Console](Console#graphics).
+  request them, and it sets the flag graphics, which among the crew roles only the director shares. See [Console](Console#graphics).
 - **Crew chat** is its working channel: feed the crew the race-control facts as they
   happen, e.g. a **drive-through / DSQ** for a team, a car's **rejoin time**, a team that
   **can't field a driver** for the next stint, or a team **retiring** from the race.

@@ -165,7 +165,7 @@ relay uses no
 telemetry of a driver before the approval. Details are in
 [Driver telemetry](Driver-Telemetry#approving-drivers).
 
-![Race Control desk, Drivers area: five waiting driver requests with Approve all waiting and Reject all waiting above them, each request with its name, entry and stint fields](images/console-race-control-drivers.png)
+![Race Control desk, Drivers area: fourteen waiting driver requests with Approve all waiting and Reject all waiting above them, each request with its name, entry and stint fields](images/console-race-control-drivers.png)
 
 **Setup** holds the **race recording** (start and stop, a CSV download) and **Race** its
 disconnect events: the event list with **Confirm DC** and **Dismiss**, and **Show
@@ -227,8 +227,10 @@ The director keeps every control in the Panel and can take any graphic off air.
 > **Naming note:** the role shares its label with the HUD **Race Control** banner (the
 > Setup-tab `Race Control` field shown on the lower third, set by hand only by the
 > director). They are different things: the role is `race_control` (Crew tab), the
-> banner is `racecontrol` (Setup tab). The role sets that banner only through its `RED FLAG`, to *Red Flag - Race
-> Suspended*, and **Restart released** puts back the previous banner when its own RED FLAG set it.
+> banner is `racecontrol` (Setup tab). The role sets that banner through its `RED FLAG`, to *Red Flag - Race
+> Suspended*, and through its HUD message control (a message of the Configuration's Race
+> Control column, **Formation Lap**, **Final lap**). **Restart released** puts back the
+> previous banner when its own RED FLAG set it.
 
 Every card opens **in the same tab**. Every destination carries a **`← Console`**
 back link in its header that returns to this launcher, so there is clean

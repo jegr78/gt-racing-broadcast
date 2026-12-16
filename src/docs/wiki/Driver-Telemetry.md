@@ -1570,5 +1570,6 @@ machine makes its own review file for its part of the event, so the stewards rec
 file per producer.
 
 The box detection and the lap counter in the pit lane are not yet confirmed against a
-recording of real pit stops. Apart from the saved parts above, the race lives in the
-relay's memory: a relay restart starts it over.
+recording of real pit stops. The relay keeps the race's count in the race recording once a
+second, and a relay restart on the same track layout picks it up again; a race reset
+or a new event drops it.

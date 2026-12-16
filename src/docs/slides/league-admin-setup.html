@@ -88,6 +88,18 @@ Note: The league decides whether commentators and Race Control may put broadcast
 </script></section>
 
 <section data-markdown><script type="text/template">
+## Driver telemetry and flag signals
+Two more switches in **Profile → League config**:
+
+- `DRIVER_TELEMETRY=on` turns on the driver features: invite link, timing tower, public timing, race start, race review. Off by default; one event can choose otherwise on Home.
+- `FLAG_ON_AIR` says what Race Control's RED FLAG, SAFETY CAR and VSC put on air: `chip` (default, the HUD flag chip), `graphic`, `both` or `off`.
+
+More: [Configuration](https://github.com/jegr78/gt-racing-broadcast/wiki/Configuration)
+
+Note: Two more switches live in the league config. DRIVER TELEMETRY on turns on everything the drivers' telemetry brings: the invite link, the timing tower, the public timing page, Race start and the race review. It is off by default, and the producer can choose otherwise for one event on the Control Center's Home. FLAG ON AIR decides what Race Control's flag signals put on air: the H U D flag chip, which is the default, the flag graphic from the Sheet's Assets, both, or nothing. The chip uses the words of the Configuration tab's Flag column; a word the Sheet lacks is only a hint on the desk.
+</script></section>
+
+<section data-markdown><script type="text/template">
 ## Configuration tab: the timing columns
 One row per entry. These optional columns drive the timing tower, the driver dashboard and the public timing page:
 

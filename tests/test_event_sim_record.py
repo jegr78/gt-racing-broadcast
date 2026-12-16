@@ -174,7 +174,7 @@ def t_a_focus_may_name_the_standings_tab_of_race_control_only():
 def t_a_run_without_record_has_no_video_no_pointer_and_no_mask():
     role, page, browser = _role(party.DriverRole)
     role.do("open", {})
-    assert browser.options == [{}], "no video options outside record mode"
+    assert browser.options == [{"locale": "en-US"}], "no video options outside record mode"
     assert record.POINTER_SCRIPT not in page.init_scripts and record.mask_script() not in page.init_scripts, \
         "the pointer and the mask are injected in record mode only"
 

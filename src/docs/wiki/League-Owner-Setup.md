@@ -96,9 +96,9 @@ finds no match and returns HTTP 403.
 
 #### Editing the Crew tab from the Control Center
 
-You can maintain all six columns by hand in the Sheet, **or** use the **crew editor** in
+You can maintain all seven columns by hand in the Sheet, **or** use the **crew editor** in
 the Control Center (**Profile** view → **Crew** card). It reads the live roster and lets
-you add/edit/delete people: Name, the Commentator/Director/Producer/Race Control
+you add/edit/delete people: Name, the Commentator/Director/Producer/Race Control/Race Engineer
 checkboxes, and the Discord username: writing each change straight back to the Sheet. Both the read and the
 write paths locate columns **by header text**, so the columns may sit in any order and
 extra columns are left untouched.

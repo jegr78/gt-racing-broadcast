@@ -92,8 +92,8 @@ The **Race Control** column flags a person for the [Race Control desk](Console#r
 (`/console/race-control`: red flag, driver race data, program preview, redacted schedule,
 timer, chat). It is a different thing from the HUD **Race Control** banner (the Setup-tab
 `Race Control` field, see [Director](Director)): the role string is `race_control`, the
-banner is `racecontrol`, and they never collide. The desk sets that banner only through
-its `RED FLAG`.
+banner is `racecontrol`, and they never collide. The desk sets that banner through
+its `RED FLAG` and its HUD message control.
 
 **Tab structure:** one header row
 (`Name | Commentator | Director | Producer | Race Control | Discord | Race Engineer`) at row 1; data rows

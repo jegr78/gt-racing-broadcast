@@ -63,7 +63,7 @@ the `racecast` services down. The sidebar also shows the **active league profile
 (click it to jump to the Profile view). From here you also open the Director panel
 and copy the director / Web Buttons links. Under the event title, **Track layout** picks
 the event's GT7 layout for the telemetry (see [Telemetry](Telemetry)); a layout marked
-"no line" has no downloaded racing line and shows a warning. **Driver telemetry** says
+"no line" has no downloaded racing line and shows a warning. **Telemetry** says
 whether this event runs the driver features and lets you set it for this event: **League
 setting** follows the league's `DRIVER_TELEMETRY` (Profile view), **On** or **Off for this
 event** overrides it until Stop event. Off hides the driver rows below: the invite link

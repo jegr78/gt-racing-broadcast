@@ -278,8 +278,9 @@ class Page:
         return Locator(self, selector)
 
     def evaluate(self, script, arg=None):
-        assert script in (roles.builtin.FIT_SCRIPT, roles.builtin.ROWS_SCRIPT), \
-            "the only scripts a role runs measure the live column and the rows"
+        assert script in (roles.builtin.FIT_SCRIPT, roles.builtin.ROWS_SCRIPT, roles.builtin.TOP_SCRIPT), \
+            "the only scripts a role runs measure the live column and the rows, or scroll to the top"
+        self.scripts = getattr(self, "scripts", []) + [script]
         found = self.fit.get(arg)
         return found(self.size) if callable(found) else found
 
@@ -348,8 +349,9 @@ class Browser:
     def get(self):
         return self if self.page else None
 
-    def new_context(self, viewport=None):
+    def new_context(self, viewport=None, locale=None):
         self.viewports.append(viewport)
+        self.locales = getattr(self, "locales", []) + [locale]
         self.contexts.append(Context(self.page))
         return self.contexts[-1]
 
@@ -681,9 +683,10 @@ def t_no_skips_turns_a_skipped_step_into_a_hard_failure():
 
 
 def t_a_role_opens_its_own_page_with_its_token():
-    role, page, _ = make(party.RaceControlRole)
+    role, page, ctx = make(party.RaceControlRole)
     out = role.do("open", {})
     assert page.gotos == [BASE + "/console/race-control?t=tok-Sim%20Race%20Control"], page.gotos
+    assert ctx._browser.locales == ["en-US"], "an English page on every machine"
     assert "tok-" not in json.dumps(out) and "REDACTED" in out["url"], out
     role2, page2, _ = make(party.CommentatorRole, "commentator:Comms 2")
     role2.do("open", {})
@@ -1697,6 +1700,10 @@ def t_the_desk_and_the_panel_open_an_area_to_show_it():
     page.add('.navbtn[data-area="race"]')
     assert role.do("view", {"area": "race"}) == {"area": "race"}
     assert page.clicks[-1] == '.navbtn[data-area="race"]'
+    page.add('#deskTabs button[data-sub="race"]')
+    role.do("view", {"area": "race", "desk": "race"})
+    assert page.clicks[-1] == '#deskTabs button[data-sub="race"]', "the panel opens the race desk's own tab"
+    assert page.scripts[-1] == roles.builtin.TOP_SCRIPT, "a view shows its area from the top, not where a step left it"
 
 
 def t_race_control_enters_a_go_time_and_opens_the_window_only_when_it_is_closed():
@@ -3332,9 +3339,11 @@ FULL_SHOTS = {   # the deck's images as `full` takes them: name -> (step id, rol
     'new-cockpit-finished': ('shot_new_cockpit_finished', 'commentator:Comms 3', '#timingCard'),
 }
 DESK_ROWS = '.area[data-area="race"] .dd > .tbl'
-WIKI_MOMENT_SHOTS = {   # the wiki's full-page images `deck-moments` takes
+WIKI_MOMENT_SHOTS = {   # the wiki's images `deck-moments` takes
     'wiki-console-race-control': ('wiki_desk', 'race_control', ''),
     'wiki-console-cockpit': ('wiki_cockpit', 'commentator:Comms 1', ''),
+    'wiki-console-race-control-drivers': ('wiki_drivers', 'race_control', ''),
+    'wiki-director-panel-drivers': ('wiki_panel_race', 'director', '#driverBox'),
 }
 DECK_MOMENT_SHOTS = {   # the deck's images `deck-moments` takes: name -> (step id, role, element)
     'no-sender-no-sender': ('no_sender_desk', 'race_control', DESK_ROWS),
@@ -3572,7 +3581,7 @@ def _shots_of(name):
     return loaded, {s.shot.name: (s.id, s.shot.role or s.role, s.shot.element) for s in loaded.steps if s.shot}
 
 
-def t_the_deck_moments_scenario_takes_the_decks_24_images_and_the_wikis_two():
+def t_the_deck_moments_scenario_takes_the_decks_24_images_and_the_wikis_four():
     loaded, shots = _shots_of("deck-moments")
     want = DECK_MOMENT_SHOTS | WIKI_MOMENT_SHOTS
     assert len(DECK_MOMENT_SHOTS) == 24 and shots == want, \

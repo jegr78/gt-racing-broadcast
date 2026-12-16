@@ -222,8 +222,8 @@ panel holds no OBS credential, it also works in full over the public Funnel at
 > **The HUD/PGM "Race Control" here is the on-screen banner** (the `RED FLAG` /
 > `Driver Swaps` overlay message, written to the Setup tab), **not** the
 > [Race Control desk](Console#race-control-desk) crew role. Same name, different things:
-> the banner's controls are director-only; the desk sets it only through its own
-> `RED FLAG`.
+> the banner's dropdown is director-only; the desk sets it through its own
+> `RED FLAG` and its HUD message control.
 
 **Ports at a glance** (the producer's machine; directors just open the links above):
 
@@ -253,7 +253,8 @@ no producer machine access needed:
 2. In the panel, click **Start Part N** → type the confirmation phrase
    (`START PART N`) → the relay sets that Part's stream key and goes live.
 3. **End Part N** (type `END PART N`) stops the broadcast. If a next Part exists the
-   panel offers **Start Part N+1**; the last (or only) Part just stops.
+   panel offers **Start Part N+1**; the last (or only) Part also stops the event, like
+   Stop event.
 
 Every go-live / end requires the typed phrase, a stray tap can't change the live
 state. A league with no Producer tab keeps the plain **GO LIVE** button.

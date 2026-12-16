@@ -286,8 +286,9 @@ on air only after the producer confirms it in the CLI or Control Center.
 > **"Race Control" here is the on-screen HUD banner** (the `RED FLAG`/`Driver Swaps`
 > dropdown you set, written to the Setup tab), **not** the
 > [Race Control desk](Console#race-control-desk) crew role. They share a name. The
-> dropdown stays director-only; the desk touches the banner only through its own
-> `RED FLAG`, which sets *Red Flag - Race Suspended*; **Restart released** puts back the previous banner when its own RED FLAG set it.
+> dropdown stays director-only. The desk sets the banner through its own `RED FLAG`, which
+> sets *Red Flag - Race Suspended*, and through its HUD message control. **Restart
+> released** puts back the previous banner when its own RED FLAG set it.
 
 ### Going live: Start/Stop the stream
 
@@ -776,7 +777,7 @@ Scenes, feeds and per-feed quality: the live production controls.
 
 | Row | Buttons |
 |-----|---------|
-| **Race timer** | `TIMER START` (starts, or resumes a paused timer), `TIMER PAUSE` (freezes the remaining time on screen), `TIMER SHOW` / `TIMER HIDE` (overlay visibility), `TIMER +1 MIN` / `TIMER -1 MIN` (correction: shifts the running countdown, a paused remainder, or: before start, the race duration), `TIMER RESET` (back to the full duration). Stopwatch logic; details in [Race-Timer](Race-Timer) |
+| **Race timer** | `TIMER START` (starts, or resumes a paused timer), `TIMER PAUSE` (freezes the remaining time on screen), `TIMER SHOW` / `TIMER HIDE` (overlay visibility), `TIMER +1 MIN` / `TIMER -1 MIN` (correction: shifts the running countdown, a paused remainder, or: before start, the race duration), `TIMER RESET` (blanks the timer until SET, an adjust, START or the race start; START runs the kept duration). Stopwatch logic; details in [Race-Timer](Race-Timer) |
 | **Mute** | `MUTE A`, `MUTE B`, `MUTE POV`, `MUTE DISC`, each source's `MUTE` and its three `VOL` keys share a colour (Feed A blue, Feed B green, POV amber, Discord violet); a muted source lights **red** |
 | **Volume A / B** | `VOL A DOWN` / `VOL A UP` / `VOL A RESET`, `VOL B DOWN` / `VOL B UP` / `VOL B RESET` |
 | **Volume POV / Discord** | `VOL POV DOWN` / `VOL POV UP` / `VOL POV RESET`, `VOL DISC DOWN` / `VOL DISC UP` / `VOL DISC RESET` |
