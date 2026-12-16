@@ -18,6 +18,7 @@ import telemetry_probe
 LOG = logging.getLogger("racecast.relay")
 
 CONTRACT = 1
+SENDER_VERSION = 2          # the racecast-sender.py this release ships; an older one tells its driver
 RATE_HZ = 20
 LIVE_S = 20.0         # a connection without a batch for this long frees its entry slot
 FORGET_S = 600.0      # ... and after this long it leaves the lists entirely
@@ -142,7 +143,8 @@ class Hub:
         if gone:                     # disconnected or reset while this batch decrypted
             self._counts.forget(conn)
             raise IngestError("disconnected by the producer: register again on the invite page", 410)
-        return {"ok": True, "v": CONTRACT, "rate_hz": self.rate_hz, "accepted": reply["accepted"]}
+        return {"ok": True, "v": CONTRACT, "sender": SENDER_VERSION, "rate_hz": self.rate_hz,
+                "accepted": reply["accepted"]}
 
     def _sample(self, conn, sample):
         with self._lock:

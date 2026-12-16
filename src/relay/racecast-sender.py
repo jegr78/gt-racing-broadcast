@@ -77,7 +77,7 @@ import urllib.parse
 import urllib.request
 import webbrowser
 
-VERSION = "1"
+VERSION = "2"
 MAGIC = b"RCT1"
 MAX_BATCH = 120           # the relay accepts two seconds of packets per post
 BACKLOG = 600             # ten seconds of packets wait through an upload outage
@@ -2613,6 +2613,7 @@ REFUSED = {   # what the driver does about a refusal; the sender retries once a 
     404: "Check the link: the event may not run yet",
     409: "Someone else sends for this entry: ask the producer",
     429: "Retrying in a minute",
+    503: "Waiting for the producer to switch driver telemetry on",
 }
 
 
@@ -2923,6 +2924,11 @@ class Uploader:
         if batch and not self._sending:
             self._sending = True
             self._tell("Sending your telemetry to the broadcast")
+        newest = reply.get("sender") if isinstance(reply, dict) else None
+        if type(newest) is int and newest > int(VERSION) and not getattr(self, "_outdated", False):
+            self._outdated = True
+            self._say("the broadcast ships sender version %d, this is %s" % (newest, VERSION))
+            self._tell("A newer racecast-sender is out: download it again from the invite page")
         rate = reply.get("rate_hz") if isinstance(reply, dict) else None
         if isinstance(rate, (int, float)) and 1 <= rate <= 60:
             self.rate_hz = float(rate)

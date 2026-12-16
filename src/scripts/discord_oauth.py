@@ -62,7 +62,7 @@ def verify_state(secret, state, now, ttl=300):
         return False
     if not _NONCE_RE.fullmatch(nonce or ""):
         return False
-    if not hmac.compare_digest(sig, _sign_state(secret, ts, nonce)):
+    if not hmac.compare_digest(sig.encode("utf-8"), _sign_state(secret, ts, nonce).encode("utf-8")):
         return False
     return 0 <= (int(now) - ts) <= int(ttl)
 

@@ -1781,7 +1781,10 @@ async function flagGfxSet(key){  // key "" clears
     const r = await fetch("/" + path, {cache:"no-store"});
     const d = await r.json();
     if (d.error){ log("Flag gfx: " + d.error, "err"); toast("Flag gfx: " + d.error); }
-    else { log("Flag gfx → " + (key || "(cleared)")); flagGfxRender(d.active || ""); }
+    else {
+      log("Flag gfx → " + (key || "(cleared)")); flagGfxRender(d.active || "");
+      if (d.obs_error){ log("Flag gfx: " + d.obs_error, "err"); toast("Flag gfx: " + d.obs_error); }
+    }
   }catch(e){ log("Flag gfx failed (relay reachable?): " + e, "err"); toast("Flag gfx failed — relay unreachable"); }
 }
 function flagGfxRender(active){

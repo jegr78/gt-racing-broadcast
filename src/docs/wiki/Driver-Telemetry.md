@@ -194,9 +194,10 @@ relay's certificate.
   The program is not signed: SmartScreen shows
   "Windows protected your PC", choose **More info → Run anyway**. When Windows asks
   whether to allow the program on networks, allow **private networks**.
-- **macOS.** The macOS program: the page's command runs `chmod +x racecast-sender-macos`
-  and then the program. With Python 3 from python.org, pick **Linux PC** for the script
-  and its `python3 racecast-sender.py ...` command instead. The program is not signed: macOS refuses the
+- **macOS.** The macOS program runs on Apple silicon (M1 and later) only: the page's
+  command runs `chmod +x racecast-sender-macos` and then the program. An Intel Mac, or
+  any Mac with Python 3 from python.org, picks **Linux PC** for the script and its
+  `python3 racecast-sender.py ...` command instead. The program is not signed: macOS refuses the
   first start, then open **System Settings → Privacy & Security** and choose **Open
   Anyway**. With the macOS firewall on, allow incoming connections when it asks. With
   it off, nothing asks.
@@ -216,6 +217,10 @@ relay's certificate.
   at 59.9 packets per second without a loss.
 
 ## Your own dashboard
+
+When the broadcast runs a newer sender than yours, the sender says so once: "A newer
+racecast-sender is out: download it again from the invite page". It keeps sending
+meanwhile.
 
 > Step by step with screenshots: the [Telemetry Sender deck ↗](https://jegr78.github.io/gt-racing-broadcast/telemetry-sender.html).
 

@@ -579,6 +579,40 @@ def t_refused_posts_drop_or_wait_instead_of_retrying_forever():
     assert up.post_once() == 0.05 and up.pending() == 0
 
 
+def t_a_sender_waits_while_driver_telemetry_is_off_and_goes_on_after():
+    import urllib.error
+    said, codes = [], [503, 503]
+
+    def opener(req, timeout):
+        code = codes.pop(0) if codes else 200
+        if code != 200:
+            raise urllib.error.HTTPError(req.full_url, code, "driver telemetry is off for this event", {}, None)
+        return _Reply(b"{}")
+    up = snd.Uploader("http://x/ingest", code="D1:a.b", opener=opener, say=said.append)
+    up.put(b"p")
+    assert up.post_once() == snd.REFUSED_WAIT_S and up.post_once() == snd.REFUSED_WAIT_S, \
+        "a switched-off event is tried again once a minute"
+    assert up.ended is None, "the code still works once the switch is on again"
+    assert up.post_once() != snd.REFUSED_WAIT_S and up.pending() == 0, "the queued data goes out"
+
+
+def t_an_outdated_sender_tells_the_driver_once():
+    import driver_ingest
+    assert snd.VERSION == str(driver_ingest.SENDER_VERSION), "the relay announces the sender it ships"
+    said, told = [], []
+    up = snd.Uploader("http://x/ingest", code="D1:a.b", say=said.append, tell=told.append,
+                      opener=lambda req, timeout: _Reply(b'{"ok": true, "sender": %d}' % (int(snd.VERSION) + 1)))
+    for _ in range(3):
+        up.put(b"p")
+        up.post_once()
+    assert sum("newer racecast-sender" in line for line in told) == 1, told
+    current = snd.Uploader("http://x/ingest", code="D1:a.b", say=said.append, tell=told.append,
+                           opener=lambda req, timeout: _Reply(b'{"ok": true, "sender": %s}' % snd.VERSION.encode()))
+    current.put(b"p")
+    current.post_once()
+    assert sum("newer racecast-sender" in line for line in told) == 1, "the current sender says nothing"
+
+
 def t_a_refused_keepalive_keeps_a_packet_queued_during_its_post():
     import urllib.error
     clock, up = [0.0], None

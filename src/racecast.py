@@ -75,7 +75,7 @@
   racecast update [--check] [--yes] [--tag TAG]   # self-update the binary (--tag installs an exact release)
   racecast --version
 """
-import atexit, contextlib, glob, io, json, os, re, shutil, sys, tempfile, threading, time, webbrowser, zipfile
+import atexit, contextlib, glob, hashlib, io, json, os, re, shutil, sys, tempfile, threading, time, webbrowser, zipfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 # Adapters (added in later tasks) import sibling modules from scripts/ at module
@@ -9523,7 +9523,8 @@ def profile_env_entries_data():
             with open(path, encoding="utf-8") as fh:
                 text = fh.read()
         entries = [{"key": k, "value": v} for k, v in parse_env_text(text).items()]
-        return {"ok": True, "path": path, "active": active, "entries": entries}
+        return {"ok": True, "path": path, "active": active, "entries": entries,
+                "revision": _env_revision(path)}
     except Exception as exc:
         return {"ok": False, "error": f"could not read profile.env: {exc}"}
 
@@ -9545,15 +9546,28 @@ def _league_url_problem(entries):
     return ""
 
 
-def profile_env_write_data(entries, nudge=None):
+def _env_revision(path):
+    """A fingerprint of the file's bytes ("" when it does not exist)."""
+    try:
+        with open(path, "rb") as fh:
+            return hashlib.sha256(fh.read()).hexdigest()
+    except FileNotFoundError:
+        return ""
+
+
+def profile_env_write_data(entries, nudge=None, revision=None):
     """Persist the Profile editor entries to the active profile's profile.env
     (validate + comment-preserving merge, atomic). {ok,path} or {ok:false,error}.
     Server resolves the path from the active profile, never a client value. A changed
     timing host key reaches a running relay at once (`nudge` is a test seam). A
-    LEAGUE_SERVICE_URL that is not http or https is refused."""
+    LEAGUE_SERVICE_URL that is not http or https is refused. A `revision` other than
+    the file's current one (another control wrote it since the editor loaded) is refused."""
     active, path = _active_profile_env_strict()
     if not active:
         return {"ok": False, "error": "no active profile: create or select one first"}
+    if revision is not None and revision != _env_revision(path):
+        return {"ok": False, "error": "profile.env changed since the editor loaded it "
+                                      "(a switch saved it). Reload, then edit again"}
     problem = _league_url_problem(entries)
     if problem:
         return {"ok": False, "error": problem}

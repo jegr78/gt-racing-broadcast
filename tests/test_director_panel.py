@@ -1127,6 +1127,24 @@ def _func_src(html, name):
     return html[i:min(ends)]
 
 
+
+def t_a_flag_graphic_obs_did_not_show_is_reported_and_its_key_still_lights():
+    out = _run_js("""
+const logs = [];
+const log = (m, k) => logs.push((k || "") + ":" + m), toast = m => logs.push("toast:" + m);
+let lit = null;
+const flagGfxRender = a => { lit = a; };
+const fetch = async () => ({json: async () => ({ok: true, active: "red", obs_error: "OBS did not show it"})});
+async """ + _func_src(_html(), "flagGfxSet") + """
+}
+flagGfxSet("red").then(() => console.log(JSON.stringify({lit, logs})));""")
+    if out is not None:
+        d = json.loads(out)
+        assert d["lit"] == "red", f"the store holds the flag, so its key lights: {d}"
+        assert any(line.startswith("toast:") and "OBS did not show it" in line for line in d["logs"]), \
+            f"the director learns that OBS showed nothing: {d}"
+
+
 def t_old_controls_survive_the_frame():
     h = _html()
     # Notes now live in the relay-injected component. Keep checking every old

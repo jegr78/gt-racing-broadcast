@@ -14942,7 +14942,7 @@ def make_handler(relay, panel_path=None, hud_source=None, hud_path=None, assets_
             cookie_nonce = console_auth.parse_cookie_token(
                 self.headers.get("Cookie"), cookie_name=self._STATE_COOKIE) or ""
             state_nonce = discord_oauth.state_nonce(state)
-            if not cookie_nonce or not hmac.compare_digest(cookie_nonce, state_nonce):
+            if not cookie_nonce or not hmac.compare_digest(cookie_nonce.encode("utf-8"), (state_nonce or "").encode("utf-8")):
                 return self._send_html_with_set_cookie(
                     "<h1>Login expired or invalid</h1>"
                     "<p><a href='/console/login'>Try again</a></p>",
@@ -15072,8 +15072,8 @@ def make_handler(relay, panel_path=None, hud_source=None, hud_path=None, assets_
             # Driver telemetry (#1111): the invite link and the codes it issues are the
             # credential here, never a console token, and they reach nothing else.
             if sub[:1] == ["drive"]:
-                if not relay.driver_telemetry():   # 410 stops a running sender
-                    return self._drive_refuse(410, DRIVER_TELEMETRY_OFF)
+                if not relay.driver_telemetry():   # 503: a sender waits until it is on again
+                    return self._drive_refuse(503, DRIVER_TELEMETRY_OFF)
                 return self._drive(sub[1:], method)
             # Public live timing (#1128): the event's timing link is the credential; it
             # reaches the delayed timing data and nothing else.
@@ -17489,9 +17489,7 @@ def make_handler(relay, panel_path=None, hud_source=None, hud_path=None, assets_
                                 banner = setup_ctl.set_field("racecontrol", "")
                         if on or banner_owned:
                             relay.rc_red_flag_banner = on if not banner.get("error") else banner_owned
-                        _shown, flag_problems, flag_hints = (
-                            flag_on_air("red") if on else
-                            flag_on_air(after_red_flag()) if red_on_air() else ([], [], []))
+                        flag_key = "red" if on else after_red_flag() if red_on_air() else None
                     race, race_error = None, None
                     if driver_race_svc is not None:
                         try:
@@ -17499,6 +17497,8 @@ def make_handler(relay, panel_path=None, hud_source=None, hud_path=None, assets_
                                     else driver_race_svc.log(who, "red_flag_cover_down"))
                         except ValueError as exc:      # cover and banner went up: a red flag either way
                             race_error = str(exc)
+                    with _red_flag_lock:               # after the hold: a slow OBS never delays it
+                        _shown, flag_problems, flag_hints = flag_on_air(flag_key) if flag_key else ([], [], [])
                     LOG.warning("RED FLAG %s by %s (cover %s)", "raised" if on else "lowered",
                                 str(who).replace("\r", "").replace("\n", "")[:60],
                                 "ok" if cover else note)
@@ -18020,7 +18020,10 @@ def _show_flag_part(part, key, setup_ctl, hud, store):
             if key != flag_signal.GREEN:
                 return {"hint": f"no {name} image in the Sheet Assets"}
             return store.clear() if store.get() else {"ok": True}
-        return store.set(key)
+        result = store.set(key)
+        if result.get("obs_error"):
+            return {"error": "OBS did not show the flag graphic (see the relay log)"}
+        return result
     if not setup_ctl or hud is None:
         return {"hint": "no Sheet webhook for the HUD flag"}
     word = flag_signal.chip_value(hud.vocab().get("flag"), key)

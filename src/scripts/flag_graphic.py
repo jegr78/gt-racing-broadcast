@@ -10,6 +10,7 @@ is visible, in every flag scene of the collection (Stint and Splitscreen in
 endurance, Program in solo), or none."""
 
 import json
+import logging
 import os
 import threading
 
@@ -81,8 +82,17 @@ def flag_graphic_intents(active, scenes=FLAG_GRAPHIC_SCENES):
     return out
 
 
+LOG = logging.getLogger("racecast.relay")
+OBS_NOT_SHOWN = "OBS did not show it (see the relay log)"
+
+
 def _noop_apply(scene, source, enabled):
     return False, "obs unavailable"
+
+
+def _one_line(text):
+    """`text` without CR or LF, so it cannot forge a log line."""
+    return str(text).replace("\r", " ").replace("\n", " ")
 
 
 class FlagGraphicStore:
@@ -146,8 +156,11 @@ class FlagGraphicStore:
         with self.lock:
             self.active = key
             self._save_file()
-            self._apply_locked()
-            return {"ok": True, "active": self.active}
+            problem = self._apply_locked()
+            out = {"ok": True, "active": self.active}
+            if problem:
+                out["obs_error"] = problem
+            return out
 
     def clear(self):
         return self.set("")
@@ -158,5 +171,17 @@ class FlagGraphicStore:
             self._apply_locked()
 
     def _apply_locked(self):
+        """Push the state to OBS; why the active flag reached no scene, or ""."""
+        shown, notes = False, []
         for scene, source, enabled in flag_graphic_intents(self.active, self.scenes):
-            self.apply_fn(scene, source, enabled)   # (ok, note) ignored, best-effort
+            result = self.apply_fn(scene, source, enabled)
+            if enabled:
+                ok, note = result if isinstance(result, tuple) and len(result) == 2 else (False, "")
+                shown = shown or bool(ok)
+                if not ok and note:
+                    notes.append(note)
+        if not self.active or shown:
+            return ""
+        note = "; ".join(dict.fromkeys(notes)) or "no answer"
+        LOG.warning("flag graphic %s not shown: %s", _one_line(self.active), _one_line(note))
+        return OBS_NOT_SHOWN   # the note can name the OBS host: it stays in the log

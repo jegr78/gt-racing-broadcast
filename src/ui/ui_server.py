@@ -1402,7 +1402,9 @@ def make_handler(ctx):
                     return self._json({"ok": False, "error": "Active league changed. Reload and try again"},
                                       code=409)
                 try:
-                    result = ctx["profile_env_write"](body.get("entries") or [])
+                    revision = body.get("revision")
+                    result = ctx["profile_env_write"](body.get("entries") or [],
+                                                      **({"revision": revision} if isinstance(revision, str) else {}))
                 except Exception as exc:
                     return self._json({"ok": False,
                                        "error": f"could not write profile .env: {exc}"},
