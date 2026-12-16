@@ -772,4 +772,15 @@ class DashboardRole(_ServicePage):
         return {"view": view, "status": self.text(self.sel("status")), "chips": chips,
                 "qr": self.pg.locator(self.sel("qr")).is_visible(),
                 "address": self.text(self.sel("lan_url")), "log": self.count(self.sel("log_lines")),
-                "forward": self.texts(self.sel("fwd_targets"))}
+                "forward": self.texts(self.sel("fwd_targets")), "fits": self._fits()}
+
+    def _fits(self):
+        """Whether the shown view needs no scrolling and no widget cuts its content off."""
+        return self.pg.evaluate("""() => {
+          const view = [...document.querySelectorAll('.view')].find(v => v.offsetParent !== null);
+          if (!view) return false;
+          const page = document.scrollingElement;
+          if (page.scrollHeight > innerHeight + 1) return false;
+          return [...view.querySelectorAll('.cell')].filter(c => c.offsetParent !== null).every(c =>
+            c.getBoundingClientRect().bottom <= innerHeight + 1 && c.scrollHeight <= c.clientHeight + 1);
+        }""")
