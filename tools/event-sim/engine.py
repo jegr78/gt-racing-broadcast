@@ -308,11 +308,11 @@ class Engine:
         except Exception:  # unresolved or a page mid-navigation: not fired yet
             return False
 
-    def _trigger_state(self, step):
+    def _trigger_state(self, step, now):
         """("run", ""), ("wait", ""), ("skip", why) or ("fail", why) for a pending step.
         A trigger is armed at its earliest moment (its time, the referenced step's end
         plus the offset, or the run start); `wait` counts from then."""
-        now, end, at = self.now(), self.scenario.run_seconds, step.at
+        end, at = self.scenario.run_seconds, step.at
         refs = template_refs(step.args) | ({at.ref} if at.kind == "after" else set())
         failed = sorted(r for r in refs if r in self.results and self.results[r].status != "ok")
         if failed:
@@ -598,8 +598,9 @@ class Engine:
         try:
             while pending:
                 self.interrupted()
+                now = self.now()            # one moment per tick, so steps on one trigger keep file order
                 for step in pending:
-                    state, why = self._trigger_state(step)
+                    state, why = self._trigger_state(step, now)
                     if state == "wait":
                         continue
                     pending.remove(step)
