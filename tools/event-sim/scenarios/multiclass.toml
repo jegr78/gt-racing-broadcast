@@ -91,6 +91,8 @@ id = "register"
 at = "after:cockpit2"
 role = "drivers"
 do = "register"
+# Every car keeps its grid slot's pace, so the class order the checks name cannot swap on a busy runner.
+args = { spread = 0 }
 expect = ["result('register').registered == 18"]
 
 [[step]]
