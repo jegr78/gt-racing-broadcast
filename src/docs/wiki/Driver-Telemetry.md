@@ -297,8 +297,9 @@ settings but cannot change them.
   runs on the device with the invite page, **Open in my running sender** under the command
   opens the dashboard with the command already in the box and names the event it joins:
   press **Join** only if the link came from your invite page. The link never joins by itself, and a run started with `--url` and `--code` takes no
-  other command. It reaches only a dashboard on the default port 33780, and the iPhone's
-  terminal dashboard has no page to open. The sender
+  other command. It reaches only a dashboard on the default port 33780. On an iPhone it is
+  missing, because Safari in front would pause a-Shell: paste the command in the
+  dashboard inside a-Shell instead. The sender
   then sends to the event without a restart, and the status bar shows Race Control, the
   PlayStation and the upload as after a start with that command. Settings then names the
   event's address and your entry. **Leave event** returns to practice. The sender keeps
