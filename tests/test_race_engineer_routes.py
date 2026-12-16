@@ -124,7 +124,7 @@ def t_pin_route_is_engineer_gated_and_validated():
             conn.putrequest('POST','/console/race-engineer/pin?t='+m.console_auth.mint_token(fixture.SECRET,'engineer'))
             conn.putheader('Content-Type','application/json');conn.putheader('Content-Length','\xb2');conn.endheaders()
             response=conn.getresponse()
-            assert response.status==400 and json.loads(response.read())['error']['code']=='invalid_body'
+            assert response.status==400 and b'byte count' in response.read(), 'refused before the route, never a 500'
             conn.close()
             # A failed write answers 503 and leaves a WARNING for the producer.
             import logging

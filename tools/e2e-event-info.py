@@ -88,7 +88,7 @@ async def main():
                         external.append(dict(url=route.request.url, headers=route.request.headers))
                         await route.fulfill(content_type='text/html', body='<title>Public document fixture</title>Public document')
                 await context.route('**/*', public_document)
-                unauthenticated = await context.request.get(base+'/console/event-notes/data')
+                unauthenticated = await context.request.get(base+'/console/event-notes/data', headers={'Sec-Fetch-Site': 'none'})
                 assert unauthenticated.status == 401
                 cases = [('/panel', None), ('/console/panel', 'director-panel'),
                          ('/console/cockpit', 'console-cockpit'), ('/console/race-control', 'console-race-control'),
