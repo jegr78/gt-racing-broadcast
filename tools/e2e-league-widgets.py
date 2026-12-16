@@ -108,6 +108,10 @@ def builder(page, overlay, shots):
     print("  [PASS] the builder places the widgets per scene with their sample values and saves their style")
 
 
+# A browser marks its own fetches; the request API does not.
+SAME_ORIGIN = {"Sec-Fetch-Site": "same-origin"}
+
+
 def live_pages(browser, relay_port, sim, shots):
     """The Director shows a widget, the HUD renders its value, a dead service hides it."""
     panel = browser.new_page(viewport={"width": 1440, "height": 1000})
@@ -137,7 +141,7 @@ def live_pages(browser, relay_port, sim, shots):
                                                  for i in range(1, 21)]}
     sim.answer("live", body={"v": 1, "widgets": {"match-score": {"values": [{"label": "A", "value": "1"}]},
                                                  "standings": long_table}})
-    hud.request.get(f"http://127.0.0.1:{relay_port}/league/widget/2/show")
+    hud.request.get(f"http://127.0.0.1:{relay_port}/league/widget/2/show", headers=SAME_ORIGIN)
     hud.wait_for_function("() => document.querySelector('#league-widget-standings .lw-more')")
     more = hud.locator("#league-widget-standings .lw-more").text_content()
     shown = hud.locator("#league-widget-standings .lw-name").count()
@@ -147,7 +151,7 @@ def live_pages(browser, relay_port, sim, shots):
         for box in hud.locator("#league-widget-standings " + kind).evaluate_all(
                 "els => els.map(e => e.getBoundingClientRect().bottom)"):
             assert box <= bottom, f"{kind} cut at the box edge: {box} > {bottom}"
-    hud.request.get(f"http://127.0.0.1:{relay_port}/league/widget/2/hide")
+    hud.request.get(f"http://127.0.0.1:{relay_port}/league/widget/2/hide", headers=SAME_ORIGIN)
     print(f"  [PASS] a 20-row table shows {shown} whole rows and '{more}'")
     sim.clear_answers()
     for _scene, left, path in SCENES[1:]:

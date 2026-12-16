@@ -1873,7 +1873,11 @@ def t_connections_past_the_cap_are_closed_at_once():
         extra = socket.create_connection(("127.0.0.1", port), timeout=5)
         socks.append(extra)
         extra.sendall(b"GET / HTTP/1.0\r\n\r\n")
-        assert extra.recv(4096) == b"", "a connection past the cap is closed without an answer"
+        try:
+            answer = extra.recv(4096)
+        except ConnectionResetError:
+            answer = b""  # macOS resets a closed socket whose request it never read
+        assert answer == b"", "a connection past the cap is closed without an answer"
         hold.set()
         time.sleep(0.3)
         again = socket.create_connection(("127.0.0.1", port), timeout=5)
