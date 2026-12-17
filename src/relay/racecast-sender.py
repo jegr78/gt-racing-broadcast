@@ -34,6 +34,13 @@ invite page's command under Settings, Event joins the event without a restart. R
 command while a practice sender runs hands the event to it. --stop stops the sender that
 runs on this device; --replace stops it and starts this command in its place.
 
+Updates: the sender asks GitHub for a newer release at start and every 6 hours (not a copy
+from the source tree, nor with --no-update-check or RACECAST_UPDATE_CHECK=0). Joined to an
+event it offers only the release that event's broadcast runs. The dashboard's Settings install
+it and start the sender again (on Windows and in a-Shell the driver starts it again); --update
+installs it from the terminal and ends. The file comes from the GitHub release and must match
+the checksum GitHub states for it.
+
 The page's settings (network dashboard, speed unit, apps to send to, the joined event) are saved in
 racecast-sender-settings.json in this user's config directory; a switch on the command line
 wins for its run. The terminal prints a few plain lines, --verbose every message; the page's
@@ -51,6 +58,7 @@ import base64
 import codecs
 import collections
 import errno
+import hashlib
 import hmac
 import http.client
 import http.server
@@ -137,6 +145,13 @@ PROOF_NONCE = 64           # the longest nonce a proof request may carry
 STOP_WAIT_S = 10.0         # a stopping sender flushes its last packets before its ports are free
 SIGNUP_TIMEOUT_S = 6.0     # inside the page's 10 s wait for the settings answer
 SETTINGS_TIMEOUT_S = 10.0  # a join on a busy machine answers late
+UPDATE_API = "https://api.github.com/repos/jegr78/gt-racing-broadcast/releases/"
+UPDATE_EVERY_S = 6 * 3600.0
+UPDATE_LOOK_S = 10.0      # how often the joined event's release is compared, without a request
+UPDATE_MAX_BYTES = 64 * 1024 * 1024
+UPDATE_ENV = "RACECAST_UPDATE_CHECK"   # 0 turns the update check off
+SCRIPT_ASSET = "racecast-sender.py"
+RELEASE_FORM = re.compile(r"(\d{1,4})\.(\d{1,4})\.(\d{1,4})(-preview\.[0-9A-Za-z.-]{1,64})?\Z")
 HANDOVER_TAKES = ("url", "code", "dashboard_port", "no_browser", "duration")   # what a handover uses
 SWAP_TRIES = 20           # Windows frees an exclusive port once the last connection on it closes
 ROUTE_PROBE = "192.0.2.1"   # TEST-NET-1: picks the default-route interface, never contacted
@@ -1252,6 +1267,9 @@ DASHBOARD_HTML = r'''<!doctype html>
   #lan-url,.fwd-target{font:14px/1.4 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;word-break:break-all;-webkit-user-select:text;user-select:text;color:var(--ink)}
   #lan-text{flex:1 1 220px;min-width:0}
   .note:empty{display:none}
+  #update-text:empty{display:none}
+  #update-text[data-tone="wait"]{color:var(--amber)}
+  .tabs button.has-update::after{content:"";display:inline-block;width:7px;height:7px;margin-left:6px;border-radius:50%;background:var(--amber);vertical-align:middle}
   .note[data-tone="bad"]{color:var(--red)}
   .note[data-tone="wait"]{color:var(--amber)}
   .note[data-tone="ok"]{color:var(--green)}
@@ -1492,6 +1510,9 @@ DASHBOARD_HTML = r'''<!doctype html>
       <div class="card">
         <h3>Sender</h3>
         <p id="sender-version"></p>
+        <p id="update-text"></p>
+        <button type="button" class="btn" id="update-go" hidden>Install and restart</button>
+        <p class="note" id="update-note"></p>
       </div>
       <button type="button" class="done" id="close-settings">Back to the dashboard</button>
     </div>
@@ -1674,6 +1695,39 @@ DASHBOARD_HTML = r'''<!doctype html>
     var v = st && st.version;
     if (typeof v !== "string" || !v) return "";
     return v === "dev" ? "racecast-sender, development copy" : "racecast-sender v" + v;
+  }
+
+  // The Sender card's update line: {text, button, tone, note}. Only the device that runs the
+  // sender installs; a phone or tablet only says so.
+  function updateBlock(st, local) {
+    var u = st && st.update, out = {text: "", button: false, tone: "", note: ""};
+    if (!u || typeof u !== "object" || !u.enabled) return out;
+    var v = typeof u.available === "string" ? u.available : "";
+    if (u.state === "installing") return {text: String(u.note || ""), button: false, tone: "wait", note: ""};
+    if (u.state === "installed") {
+      out.text = String(u.note || "") + ". " + (u.restart_hint ? String(u.restart_hint) : "The sender starts again.");
+      out.done = true;
+      return out;
+    }
+    if (u.state === "failed") {
+      out.tone = "bad";
+      out.note = "The update failed: " + String(u.note || "");
+    }
+    if (v) {
+      out.text = u.source === "event" ? "The joined event runs v" + v + ", a newer sender." : "racecast-sender v" + v + " is out.";
+      out.button = !!local;
+      if (!local) out.note = "Install it on the device that runs the sender.";
+      else if (!out.note) out.note = u.source === "event"
+        ? "Installing it restarts the sender: the upload pauses for a few seconds."
+        : "Installing it restarts the sender.";
+      return out;
+    }
+    if (u.failed) {
+      out.note = "The update check failed: " + String(u.failed);
+      return out;
+    }
+    if (!out.note) out.text = "Up to date.";
+    return out;
   }
 
   function units(st) {
@@ -1928,7 +1982,7 @@ DASHBOARD_HTML = r'''<!doctype html>
     return null;
   }
 
-  root.SenderPage = {bar: bar, eventBlock: eventBlock, signupBlock: signupBlock, handoverCommand: handoverCommand, handoverAdvice: handoverAdvice, heartbeat: heartbeat, units: units, versionText: versionText, scannable: scannable, switched: switched, switchDeadline: switchDeadline, qr: qr, retryDelay: retryDelay, UPLOAD_AMBER_S: UPLOAD_AMBER_S,
+  root.SenderPage = {bar: bar, eventBlock: eventBlock, signupBlock: signupBlock, handoverCommand: handoverCommand, handoverAdvice: handoverAdvice, heartbeat: heartbeat, units: units, versionText: versionText, updateBlock: updateBlock, scannable: scannable, switched: switched, switchDeadline: switchDeadline, qr: qr, retryDelay: retryDelay, UPLOAD_AMBER_S: UPLOAD_AMBER_S,
     UPLOAD_RED_S: UPLOAD_RED_S};
 })(window);
 </script>
@@ -2129,7 +2183,7 @@ DASHBOARD_HTML = r'''<!doctype html>
   }
 
   // Status bar
-  var status = null, statusAt = 0, shown = "", switching = 0;
+  var status = null, statusAt = 0, shown = "", switching = 0, firstVersion = null, installed = null;
 
   function drawBar() {
     var age = status ? (Date.now() - statusAt) / 1000 : 0;
@@ -2149,6 +2203,13 @@ DASHBOARD_HTML = r'''<!doctype html>
 
   function pollStatus() {
     return timed("/status" + query).then(json).then(function (st) {
+      if (firstVersion && st.version && st.version !== firstVersion) {
+        location.reload();
+        return;
+      }
+      firstVersion = firstVersion || st.version || null;
+      var up = st.update;
+      $("open-settings").classList.toggle("has-update", !!(up && up.available && up.state !== "installed"));
       status = st;
       statusAt = Date.now();
       drawBar();
@@ -2252,6 +2313,14 @@ DASHBOARD_HTML = r'''<!doctype html>
     var local = !!settings && !remote;
     $("readonly").hidden = !remote;
     $("sender-version").textContent = P.versionText(status);
+    var ub = P.updateBlock(status, local);
+    if (ub.done) installed = ub;
+    else if (!status && installed) ub = installed;   // the stopped sender no longer answers
+    $("update-text").textContent = ub.text;
+    if (ub.tone) $("update-text").setAttribute("data-tone", ub.tone);
+    else $("update-text").removeAttribute("data-tone");
+    $("update-go").hidden = !ub.button;
+    note("update-note", ub.note, ub.tone === "bad" ? "bad" : "");
     document.querySelectorAll('.seg[data-pref="speed"] button, .seg[data-pref="temp"] button').forEach(function (b) { b.disabled = !local; });
     var lan = lanState();
     var result = lanWanted === null ? null : P.switched(lanWanted, lanAsked, switching, status, statusAt);
@@ -2428,6 +2497,23 @@ DASHBOARD_HTML = r'''<!doctype html>
     });
   });
   $("close-settings").addEventListener("click", function () { setTab(view); });
+  $("update-go").addEventListener("click", function () {
+    if (!runToken) return;
+    var go = $("update-go");
+    go.disabled = true;
+    timed("/update", {method: "POST", body: "{}",
+      headers: {"Content-Type": "application/json", "X-Sender-Token": runToken}}, SETTINGS_TIMEOUT_MS).then(function (r) {
+      if (!r.ok) {
+        return r.text().then(function (text) {
+          note("update-note", r.status === 400 ? text : "The sender did not start the update.", "bad");
+        });
+      }
+    }, function () {
+      note("update-note", "The sender does not answer. Is it still running?", "bad");
+    }).then(function () {
+      go.disabled = false;
+    });
+  });
   $("lan-switch").addEventListener("click", function () {
     var want = !lanState().on;
     var text = want ? "Switching on for phones and tablets..." : "Switching off for phones and tablets...";
@@ -3137,6 +3223,7 @@ class RaceControlPoll:
         self._lock = threading.Lock()
         self._state, self._entry, self._since = "unknown", "", clock()
         self._segment, self._segments = None, []
+        self.release = None       # the relay's racecast release, from its answers
 
     def use_code(self, code):
         """Ask about this code from now on: the same driver's registration for another segment."""
@@ -3158,6 +3245,8 @@ class RaceControlPoll:
             if entry is not None:
                 self._entry = entry
             if status == 200 and isinstance(body, dict):
+                if isinstance(body.get("release"), str):
+                    self.release = body["release"]
                 segment = body.get("segment")
                 self._segment = segment if isinstance(segment, str) else None
                 listed = body.get("segments")
@@ -3673,6 +3762,303 @@ def _open_url(url, how=None, system=os.system, wait=False):
     threading.Thread(target=go, name="browser", daemon=True).start()
 
 
+def release_key(version):
+    """(X, Y, Z, 1) for release X.Y.Z, (X, Y, Z, 0) for a preview of it, None for anything else."""
+    if not isinstance(version, str):
+        return None
+    bare = version.strip()
+    bare = bare[1:] if bare.startswith("v") else bare
+    m = RELEASE_FORM.match(bare)
+    if m is None:
+        return None
+    return (int(m.group(1)), int(m.group(2)), int(m.group(3)), 0 if m.group(4) else 1)
+
+
+def update_target(current, joined, relay, latest):
+    """The release to offer, or None. Joined to an event the event's relay sets it, else the
+    latest GitHub release; only a release, never a preview, and only one newer than `current`."""
+    have = release_key(current)
+    want = relay if joined else latest
+    key = release_key(want)
+    if have is None or key is None or key[3] != 1 or key <= have:
+        return None
+    return "%d.%d.%d" % key[:3]
+
+
+def update_asset(frozen=None, platform=None):
+    """The release file that replaces this sender, or None where no release ships one."""
+    frozen = getattr(sys, "frozen", False) if frozen is None else frozen
+    platform = sys.platform if platform is None else platform
+    if not frozen:
+        return SCRIPT_ASSET
+    if platform.startswith("win"):
+        return "racecast-sender-windows.exe"
+    return "racecast-sender-macos" if platform == "darwin" else None
+
+
+def update_path(frozen=None):
+    """The file an update replaces: the program, or this script."""
+    frozen = getattr(sys, "frozen", False) if frozen is None else frozen
+    return os.path.abspath(sys.executable if frozen else __file__)
+
+
+class _HttpsOnly(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        if urllib.parse.urlsplit(newurl).scheme != "https":
+            raise urllib.error.URLError("the update refuses a redirect off HTTPS")
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+def update_opener():
+    """urlopen for GitHub: HTTPS only, the system CAs a frozen sender needs."""
+    tls = ssl.create_default_context(cafile=ca_bundle())
+    return urllib.request.build_opener(_HttpsOnly(), urllib.request.HTTPSHandler(context=tls)).open
+
+
+def _github_json(opener, path):
+    req = urllib.request.Request(UPDATE_API + path, headers={"User-Agent": USER_AGENT,
+                                                              "Accept": "application/vnd.github+json"})
+    with opener(req, timeout=15) as resp:
+        return json.loads(resp.read(1 << 20).decode("utf-8"))
+
+
+class UpdateError(Exception):
+    pass
+
+
+def _why(exc):
+    """One line for a failed update request."""
+    if isinstance(exc, urllib.error.HTTPError):
+        return "HTTP %d" % exc.code
+    if isinstance(exc, urllib.error.URLError):
+        return str(exc.reason)
+    return str(exc) or type(exc).__name__
+
+
+def _release_asset(release, name):
+    """(url, sha256 hex, size) of the named asset of a GitHub release; UpdateError without a digest."""
+    assets = release.get("assets") if isinstance(release, dict) else None
+    for asset in assets if isinstance(assets, list) else []:
+        if not isinstance(asset, dict) or asset.get("name") != name:
+            continue
+        url, digest, size = asset.get("browser_download_url"), str(asset.get("digest") or ""), asset.get("size")
+        hexpart = digest[7:].lower() if digest.lower().startswith("sha256:") else ""
+        if (not isinstance(url, str) or not url.startswith("https://") or len(hexpart) != 64
+                or any(c not in "0123456789abcdef" for c in hexpart)):
+            raise UpdateError("the release names no checksum for %s" % name)
+        if type(size) is not int or not 0 < size <= UPDATE_MAX_BYTES:
+            raise UpdateError("the release's %s has no usable size" % name)
+        return url, hexpart, size
+    raise UpdateError("the release has no %s yet" % name)
+
+
+def _download(opener, url, dst, want, size):
+    """Write `url` to `dst` and check it against the SHA-256 `want` and the byte `size`."""
+    digest, got = hashlib.sha256(), 0
+    req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
+    with opener(req, timeout=120) as resp, open(dst, "wb") as fh:
+        while True:
+            chunk = resp.read(1 << 16)
+            if not chunk:
+                break
+            got += len(chunk)
+            if got > size:
+                raise UpdateError("the download is larger than the release says")
+            digest.update(chunk)
+            fh.write(chunk)
+    if got != size or not hmac.compare_digest(digest.hexdigest(), want):
+        raise UpdateError("the download does not match the release's checksum")
+
+
+def swap_in(new, target, platform=None, frozen=None):
+    """Put the file `new` in place of the running `target`. Windows renames a running program
+    aside, since it cannot be overwritten; old_copy() names it, removed at the next start."""
+    platform = sys.platform if platform is None else platform
+    frozen = getattr(sys, "frozen", False) if frozen is None else frozen
+    if platform.startswith("win") and frozen:
+        old = old_copy(target)
+        if os.path.exists(old):
+            os.remove(old)
+        os.rename(target, old)
+        try:
+            os.replace(new, target)
+        except OSError:
+            os.rename(old, target)
+            raise
+        return
+    os.chmod(new, os.stat(target).st_mode & 0o777)
+    os.replace(new, target)
+
+
+def old_copy(target):
+    return os.path.join(os.path.dirname(target), "racecast-sender-old.exe")
+
+
+def remove_old_copy(target=None, platform=None):
+    """Remove the program an update on Windows renamed aside."""
+    platform = sys.platform if platform is None else platform
+    if platform.startswith("win") and getattr(sys, "frozen", False):
+        try:
+            os.remove(old_copy(target or update_path()))
+        except OSError:
+            pass  # none there, or still held for a moment
+
+
+def install_update(version, opener, target, asset):
+    """Download release `version`'s `asset` from GitHub, check it and put it in place of `target`."""
+    release = _github_json(opener, "tags/v" + version)
+    if not isinstance(release, dict) or release.get("tag_name") != "v" + version:
+        raise UpdateError("GitHub has no release v%s" % version)
+    url, want, size = _release_asset(release, asset)
+    folder = os.path.dirname(target)
+    tmp = os.path.join(folder, ".racecast-sender-update-%s" % secrets.token_hex(4))
+    try:
+        _download(opener, url, tmp, want, size)
+        if asset == SCRIPT_ASSET:
+            with open(tmp, encoding="utf-8") as fh:
+                text = fh.read()
+            if '\nRELEASE = "%s"\n' % version not in text:
+                raise UpdateError("the downloaded script names another release")
+            compile(text, SCRIPT_ASSET, "exec")
+        swap_in(tmp, target)
+    except (OSError, ValueError, SyntaxError, UnicodeDecodeError) as exc:
+        raise UpdateError("the update could not be installed: %s" % _why(exc)) from None
+    finally:
+        if os.path.exists(tmp):
+            os.remove(tmp)
+
+
+class UpdateCheck:
+    """Whether a newer sender is out, and its installation on request.
+
+    `event()` returns (joined, the joined event's relay release or None)."""
+
+    def __init__(self, event=None, opener=None, enabled=True, current=None, asset=None, target=None,
+                 clock=time.monotonic, tell=None):
+        self.current = RELEASE if current is None else current
+        self._event = event or (lambda: (False, None))
+        self._open = opener
+        self._asset = update_asset() if asset is None else asset
+        self._target = target
+        self._clock = clock
+        self._tell = tell or _tell
+        self.enabled = bool(enabled and release_key(self.current) and self._asset)
+        self._lock = threading.Lock()
+        self._latest, self._checked_at, self._failed = None, None, None
+        self._state, self._note, self._told = "idle", "", None
+        self.installed = None
+
+    def _opener(self):
+        if self._open is None:
+            self._open = update_opener()
+        return self._open
+
+    def check_once(self):
+        """Ask GitHub for the latest release; a failure keeps the last answer."""
+        try:
+            tag = _github_json(self._opener(), "latest").get("tag_name")
+        except (OSError, ValueError, AttributeError, http.client.HTTPException) as exc:
+            with self._lock:
+                self._failed = _why(exc)
+            return
+        with self._lock:
+            self._latest = tag if isinstance(tag, str) else None
+            self._checked_at, self._failed = self._clock(), None
+
+    def available(self):
+        joined, relay = self._event()
+        with self._lock:
+            latest = self._latest
+        return update_target(self.current, joined, relay, latest), joined
+
+    def view(self):
+        target, joined = self.available() if self.enabled else (None, False)
+        with self._lock:
+            return {"current": self.current, "enabled": self.enabled, "available": target,
+                    "source": "event" if joined else "github", "state": self._state, "note": self._note,
+                    "failed": self._failed, "restart_hint": restart_hint()}
+
+    def announce(self, how):
+        """Say once per version that it is out; `how` names the way to install it."""
+        target, _joined = self.available()
+        if target is not None and target != self._told:
+            self._told = target
+            self._tell("racecast-sender v%s is out: %s" % (target, how))
+
+    def run(self, stop, how):
+        due = 0.0
+        while not stop.is_set():
+            if self._clock() >= due:
+                self.check_once()
+                due = self._clock() + UPDATE_EVERY_S
+            self.announce(how)
+            stop.wait(UPDATE_LOOK_S)
+
+    def install(self):
+        """Install the offered release: (ok, message). Sets `installed` to the release on success."""
+        target, _joined = self.available()
+        with self._lock:
+            if self._state == "installing":
+                return False, "the update already runs"
+            if target is None:
+                return False, "no update to install"
+            self._state, self._note = "installing", "Installing v%s" % target
+        try:
+            install_update(target, self._opener(), self._target or update_path(), self._asset)
+        except (UpdateError, OSError, ValueError, AttributeError, http.client.HTTPException) as exc:
+            message = str(exc) if isinstance(exc, UpdateError) else _why(exc)
+            with self._lock:
+                self._state, self._note = "failed", message
+            self._tell("The update failed: %s" % message)
+            return False, message
+        with self._lock:
+            self._state, self._note, self.installed = "installed", "Installed v%s" % target, target
+        return True, "installed v%s" % target
+
+
+def restarts_itself(platform=None):
+    """True where the sender starts the updated copy by itself: not in a-Shell on iOS, and not
+    on Windows, where a new program would share the console with the prompt."""
+    platform = sys.platform if platform is None else platform
+    return not (_on_ios(platform) or platform.startswith("win"))
+
+
+def restart_hint(platform=None):
+    """What the driver does after an update the sender cannot start by itself."""
+    platform = sys.platform if platform is None else platform
+    if restarts_itself(platform):
+        return ""
+    if _on_ios(platform):
+        return "In a-Shell, tap >_ and run the start command again."
+    return "Run the start command again in the terminal."
+
+
+def restart_command(argv, frozen=None, executable=None, target=None, code=None):
+    """The command that starts the updated sender like this run. The open page reloads itself,
+    so the browser opens no second one."""
+    frozen = getattr(sys, "frozen", False) if frozen is None else frozen
+    target = target or update_path(frozen)
+    args = [a for a in argv if a != "--update"]
+    if code is not None:
+        args = ["--code=" + code if a.startswith("--code=") else
+                code if i and args[i - 1] == "--code" else a for i, a in enumerate(args)]
+    if "--no-browser" not in args:
+        args.append("--no-browser")
+    head = [target] if frozen else [executable or sys.executable, target]
+    return head + args
+
+
+def relaunch(command, platform=None, environ=None):
+    """Run `command` in place of this process; False where the sender does not restart itself.
+    A frozen program starts as a fresh one, not as a child of this one's unpacked files."""
+    if not restarts_itself(platform):
+        return False
+    sys.stdout.flush()
+    env = dict(os.environ if environ is None else environ, PYINSTALLER_RESET_ENVIRONMENT="1")
+    os.execve(command[0], command, env)
+    return True
+
+
 class _DashboardHandler(http.server.BaseHTTPRequestHandler):
     timeout = DASH_REQUEST_S
 
@@ -3789,6 +4175,12 @@ class _DashboardHandler(http.server.BaseHTTPRequestHandler):
             self._json({"ok": True})
             if app.on_quit is not None:
                 app.on_quit()
+        elif path == "/update":
+            status, answer = app.install_update()
+            if status == 200:
+                self._json(answer)
+            else:
+                self._plain(status, answer)
         elif path != "/settings":
             self._plain(404, "not found")
         elif body is None:
@@ -3908,6 +4300,8 @@ class Dashboard:
         self.view_token = secrets.token_urlsafe(16)
         self.run_token = secrets.token_urlsafe(16)    # only the page served to loopback holds it
         self.on_quit = None                           # ends this run: a --stop or --replace on this device
+        self.update = None                            # the UpdateCheck of this run
+        self.on_updated = None                        # ends this run after an installed update
         self.run_secret = secrets.token_urlsafe(24)   # never served: only its proof to a nonce
         self.server = None
         self._lock = threading.Lock()
@@ -4026,7 +4420,22 @@ class Dashboard:
                 "playstation": self.sender.link_view(), "upload": self.up.view(),
                 "forward": self.sender.forward_view(), "lan": {"on": url is not None, "url": url},
                 "speed_unit": self.settings["speed_unit"], "temp_unit": self.settings["temp_unit"],
-                "version": RELEASE, "protocol": PROTOCOL}
+                "version": RELEASE, "protocol": PROTOCOL,
+                "update": self.update.view() if self.update is not None else None}
+
+    def install_update(self):
+        """Start installing the offered update: (status, answer). The run ends once it is in place."""
+        check = self.update
+        if check is None or check.view()["available"] is None:
+            return 400, "no update to install"
+
+        def go():
+            ok, _message = check.install()
+            if ok and self.on_updated is not None:
+                self.on_updated(check.installed)
+
+        threading.Thread(target=go, name="update", daemon=True).start()
+        return 200, {"ok": True}
 
     def settings_view(self):
         with self._lock:
@@ -5364,9 +5773,15 @@ def main(argv=None):
                         help="stop the sender that runs on this device, then start this one")
     parser.add_argument("--no-browser", action="store_true",
                         help="do not open the dashboard in the browser at start")
+    parser.add_argument("--update", action="store_true",
+                        help="install a newer release of the sender, then end: the joined event's release, "
+                             "else the latest on GitHub")
+    parser.add_argument("--no-update-check", action="store_true",
+                        help="do not ask GitHub for a newer sender (also RACECAST_UPDATE_CHECK=0)")
     parser.add_argument("--verbose", action="store_true",
                         help="print every message, with addresses, counts and errors, not only the plain lines")
     args = parser.parse_args(argv)
+    args.argv = list(sys.argv[1:] if argv is None else argv)
     global _out
     prev, _out = _out, Output(verbose=args.verbose or args.check)
     try:
@@ -5394,6 +5809,9 @@ def _main(parser, args):
             return 1
         _tell("The running sender stopped" if stopped else "The running sender did not stop in time")
         return 0 if stopped else 1
+    if args.update:
+        return _update_now(args)
+    remove_old_copy()
     if args.replace:
         if _stop_running(args.dashboard_port) is False:
             _tell("The running sender did not stop in time, so this one cannot start")
@@ -5479,12 +5897,32 @@ def _main(parser, args):
             _tell("The event you joined is older than 36 hours, so the sender forgot it")
     stop, closing = threading.Event(), threading.Event()   # closing ends the Race Control poll
     quit_asked = threading.Event()             # a --stop or --replace on this device
+    updated = []
     if dash is not None:
         def quit_run():
             _tell("Another start on this device stops this sender")
             quit_asked.set()
             stop.set()
         dash.on_quit = quit_run
+
+        def restart(version):
+            updated.append(version)
+            quit_asked.set()
+            stop.set()
+        dash.on_updated = restart
+
+    def event_release():
+        joined = up.current() if isinstance(up, EventSwitch) else (args.url, args.code, poll) if poll else None
+        return (False, None) if joined is None else (True, joined[2].release)
+
+    check = UpdateCheck(event=event_release,
+                        enabled=not args.no_update_check and os.environ.get(UPDATE_ENV) != "0")
+    if dash is not None:
+        dash.update = check
+    if check.enabled:
+        how = ("Settings, Sender installs it" if dash is not None and tui is None
+               else "start the sender with --update to install it")
+        threading.Thread(target=check.run, args=(closing, how), name="update-check", daemon=True).start()
     poster = None
     tui_stop, signals = threading.Event(), {}
     try:
@@ -5551,6 +5989,58 @@ def _main(parser, args):
     else:
         _say("stopped: received %d, posted %d batches, dropped %d" % (
             sender.stats["received"], up.stats["posted"], up.stats["dropped"]))
+    if updated:
+        event = dash._event() if dash is not None else None
+        return _start_updated(updated[0], args.argv, code=event[1] if event else None)
+    return 0
+
+
+def _start_updated(version, argv, code=None):
+    """Start the updated sender with this run's command and current code, or ask the driver to."""
+    command = restart_command(argv, code=code)
+    try:
+        if restarts_itself():
+            _tell("Updated to v%s: the sender starts again" % version)
+        if relaunch(command):
+            return 0
+    except OSError as exc:
+        _say("the updated sender did not start: %s" % _why(exc))
+    _tell("Updated to v%s. %s" % (version, restart_hint() or "Run the start command again."))
+    return 0
+
+
+def _update_now(args):
+    """--update: install the release the joined event runs, else the latest; then end."""
+    event = (args.url, args.code) if args.url and args.code else None
+    if event is None:
+        saved = load_settings(settings_path()).get("event")
+        if saved and not event_expired(saved, time.time()):
+            event = (saved["url"], saved["code"])
+    relay = None
+    if event is not None:
+        poll = RaceControlPoll(status_url(event[0]), event[1], None)
+        poll.poll_once()
+        relay = poll.release
+    check = UpdateCheck(event=lambda: (event is not None, relay))
+    if not check.enabled:
+        _tell("This copy of the sender (%s) cannot update itself: download it again" % RELEASE)
+        return 1
+    if event is None:
+        check.check_once()
+    target, _joined = check.available()
+    if target is None:
+        if event is not None and release_key(relay) is None:
+            _tell("The event's broadcast names no release to update to")
+        elif check.view()["failed"]:
+            _tell("GitHub did not answer: %s" % check.view()["failed"])
+            return 1
+        else:
+            _tell("racecast-sender v%s is up to date" % RELEASE)
+        return 0
+    ok, message = check.install()
+    if not ok:
+        return 1
+    _tell("Installed racecast-sender v%s. Start the sender again to use it" % target)
     return 0
 
 

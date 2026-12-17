@@ -165,6 +165,42 @@ def t_settings_name_the_senders_release():
     assert got == ["racecast-sender v2.0.0", "racecast-sender v2.0.0-preview.main.96803fd",
                    "racecast-sender, development copy", "", ""], got
 
+def _upd(**kw):
+    view = {"current": "2.0.0", "enabled": True, "available": None, "source": "github", "state": "idle",
+            "note": "", "failed": None}
+    view.update(kw)
+    return json.dumps({"version": "2.0.0", "update": view})
+
+
+def t_settings_offer_an_update_only_on_the_drivers_device():
+    got = _run("[" + ", ".join([
+        "P.updateBlock(%s, true)" % _upd(available="2.1.0"),
+        "P.updateBlock(%s, false)" % _upd(available="2.1.0"),
+        "P.updateBlock(%s, true)" % _upd(available="2.1.0", source="event"),
+        "P.updateBlock(%s, true)" % _upd(),
+        "P.updateBlock(%s, true)" % _upd(failed="no network"),
+        "P.updateBlock(%s, true)" % _upd(available="2.1.0", state="installing", note="Installing v2.1.0"),
+        "P.updateBlock(%s, true)" % _upd(available="2.1.0", state="failed", note="no checksum"),
+        "P.updateBlock(%s, true)" % _upd(state="installed", note="Installed v2.1.0"),
+        "P.updateBlock(%s, true)" % _upd(enabled=False),
+        "P.updateBlock(null, true)"]) + "]")
+    if got is None:
+        return
+    offer, remote, event, current, offline, busy, failed, done, off, none = got
+    assert offer == {"text": "racecast-sender v2.1.0 is out.", "button": True, "tone": "",
+                     "note": "Installing it restarts the sender."}, offer
+    assert remote["button"] is False and "device that runs the sender" in remote["note"], remote
+    assert event["button"] and "joined event runs v2.1.0" in event["text"] and "pauses" in event["note"], event
+    assert current == {"text": "Up to date.", "button": False, "tone": "", "note": ""}, current
+    assert offline["text"] == "" and offline["note"] == "The update check failed: no network", offline
+    assert busy == {"text": "Installing v2.1.0", "button": False, "tone": "wait", "note": ""}, busy
+    assert failed["button"] and failed["tone"] == "bad" and failed["note"] == "The update failed: no checksum", failed
+    assert done["text"] == "Installed v2.1.0. The sender starts again." and not done["button"], done
+    ios = _run("P.updateBlock(%s, true)" % _upd(state="installed", note="Installed v2.1.0",
+                                                 restart_hint="In a-Shell, tap >_ and run the start command again."))
+    assert ios["text"] == "Installed v2.1.0. In a-Shell, tap >_ and run the start command again.", ios
+    assert off == none == {"text": "", "button": False, "tone": "", "note": ""}, (off, none)
+
 def t_the_qr_code_matches_the_reference_encoders():
     cases = json.loads(_text(QR_VECTORS))["cases"]
     expr = "[%s]" % ",".join("P.qr(%s, %s)" % (json.dumps(c["text"]), -1 if c["mask"] is None else c["mask"])
