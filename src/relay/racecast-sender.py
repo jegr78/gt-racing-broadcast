@@ -3226,7 +3226,7 @@ class RaceControlPoll:
         self._state, self._entry, self._since = "unknown", "", clock()
         self._segment, self._segments = None, []
         self.release = None       # the relay's racecast release, from its answers
-        self.answered = False     # the relay answered once
+        self.status = None        # the HTTP status of the last answer, 0 without one
 
     def use_code(self, code):
         """Ask about this code from now on: the same driver's registration for another segment."""
@@ -3236,7 +3236,7 @@ class RaceControlPoll:
 
     def record(self, status, body):
         """Take one answer: the HTTP status and the JSON body, or None without one."""
-        state = "unknown"
+        state, self.status = "unknown", status
         if status == 200 and isinstance(body, dict) and body.get("state") in RC_STATES:
             state = body["state"]
         elif status == 403 and getattr(self._up, "refused", False):
@@ -3248,7 +3248,6 @@ class RaceControlPoll:
             if entry is not None:
                 self._entry = entry
             if status == 200 and isinstance(body, dict):
-                self.answered = True
                 if isinstance(body.get("release"), str):
                     self.release = body["release"]
                 segment = body.get("segment")
@@ -6029,11 +6028,11 @@ def _update_now(args, make_check=UpdateCheck, poll_opener=None):
         saved = load_settings(settings_path()).get("event")
         if saved and not event_expired(saved, time.time()):
             event = (saved["url"], saved["code"])
-    relay, answered = None, False
+    relay, status = None, None
     if event is not None:
         poll = RaceControlPoll(status_url(event[0]), event[1], None, opener=poll_opener)
         poll.poll_once()
-        relay, answered = poll.release, poll.answered
+        relay, status = poll.release, poll.status
     check = make_check(event=lambda: (event is not None, relay))
     if not check.enabled:
         _tell("This copy of the sender (%s) cannot update itself: download it again" % RELEASE)
@@ -6042,8 +6041,9 @@ def _update_now(args, make_check=UpdateCheck, poll_opener=None):
         check.check_once()
     target, _joined = check.available()
     if target is None:
-        if event is not None and not answered:
-            _tell("The event's broadcast did not answer: try again while it runs")
+        if event is not None and status != 200:
+            _tell("The event's broadcast did not answer: try again while it runs" if not status else
+                  "The event no longer takes your code: get a new command from the invite page")
             return 1
         if event is not None and release_key(relay) is None:
             _tell("The event's broadcast names no release to update to")

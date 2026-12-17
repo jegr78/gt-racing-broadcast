@@ -277,6 +277,8 @@ def _relay(answer):
     def opener(req, timeout):
         if answer is None:
             raise urllib.error.URLError("refused")
+        if isinstance(answer, int):
+            raise urllib.error.HTTPError(req.full_url, answer, "refused", {}, None)
         return _Resp(json.dumps(answer).encode())
     return opener
 
@@ -371,6 +373,13 @@ def t_a_joined_event_points_at_the_updater_too():
         assert made[0].update_how == "Settings, Sender installs it", vars(made[0])
     finally:
         switch.close()
+
+
+def t_update_from_the_terminal_says_when_the_event_refuses_the_code():
+    for status in (403, 410):
+        code, told, text, _hub = _update_now(status)
+        assert code == 1 and text == "old", (status, code, told)
+        assert any("invite page" in line for line in told) and not any("did not answer" in line for line in told), told
 
 
 if __name__ == "__main__":
