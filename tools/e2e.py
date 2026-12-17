@@ -708,12 +708,14 @@ def _check_league_service(binary, tmp, stub_bin, sheet_url, procs, timeout):
         launcher = E.service_launcher(None, sys.executable, os.path.join(home, "src", "racecast.py"))
     shutil.copytree(os.path.join(ROOT, "profiles", "demo"), os.path.join(home, "profiles", "demo"))
     stored = os.path.join(home, "runtime", "demo", "league-event.json")
-    ui_port = E.free_port()
-    relay_port = E.free_port()
-    while relay_port == ui_port:
-        relay_port = E.free_port()
-    feeds = _free_feed_ports(avoid=(ui_port, relay_port))
     with league_sim.LeagueSim(key="e2e-league-key") as sim:
+        # Picked once the service holds its port, so the OS cannot hand that port out twice.
+        ui_port = relay_port = sim.port
+        while ui_port == sim.port:
+            ui_port = E.free_port()
+        while relay_port in (ui_port, sim.port):
+            relay_port = E.free_port()
+        feeds = _free_feed_ports(avoid=(ui_port, relay_port, sim.port))
         env = {k: v for k, v in os.environ.items() if not k.startswith("RACECAST_")}
         env.update(sim.env(), RACECAST_PROFILE="demo", RACECAST_UPDATE_CHECK="0",
                    RACECAST_UI_PORT=str(ui_port), RACECAST_SIM_SHEET_URL=sheet_url,
