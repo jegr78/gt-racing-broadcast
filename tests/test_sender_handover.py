@@ -82,7 +82,7 @@ def t_a_second_start_stops_a_sender_in_an_event_too():
 
 def t_a_check_or_a_start_without_a_dashboard_leaves_a_running_sender_alone():
     listen = base._free_udp_port()
-    run = ts._Run(["--listen", str(listen)], seconds=4.0, packets_to=listen)
+    run = ts._Run(["--listen", str(listen)], seconds=30.0, packets_to=listen)
     try:
         _ready(run)
         import io
@@ -96,6 +96,7 @@ def t_a_check_or_a_start_without_a_dashboard_leaves_a_running_sender_alone():
             sys.stdout = old
         assert run._thread.is_alive(), "neither serves the dashboard port, so neither stops its sender"
     finally:
+        snd.main(["--stop", "--dashboard-port", str(run.port)])
         run.finish()
 
 
