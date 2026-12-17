@@ -335,7 +335,8 @@ settings but cannot change them.
   keeps its own choice, so the tablet can show Simple while the PC shows Full.
 - **Sender.** The racecast release this copy of the sender came from, like
   `racecast-sender v2.0.0`. A copy from the source tree says `development copy`.
-  `--version` prints the same.
+  `--version` prints the same. When a newer sender is out, the Settings tab shows a dot and
+  this card offers **Install and restart**. See [Updates](#updates).
 
 ![Settings: the phone or tablet switch with its QR code](images/sender-settings-qr.png)
 
@@ -344,6 +345,28 @@ settings but cannot change them.
 ![Settings: Event in practice mode, with a pasted command before Join](images/sender-settings-event.png)
 
 ![Settings: Next stint or segment, the Super Pole approved with Switch now](images/sender-settings-signup.png)
+
+### Updates
+
+The sender asks GitHub for a newer release when it starts and every 6 hours after that.
+Without an event it offers the latest release. Joined to an event it offers only the
+release the event's broadcast runs, so your sender matches the broadcast on race day and
+is never newer than it. A preview build of the broadcast offers nothing.
+
+- In the dashboard: **Settings**, **Sender**, **Install and restart**. The sender downloads
+  the new file, checks it against the checksum GitHub states for it, puts it in place of
+  the running one and starts again with the same command. In an event the upload pauses
+  for a few seconds and the sender sends to the same event with the same code. The open
+  page reloads itself. A phone or tablet shows the offer but cannot install it, and a
+  network dashboard needs its new QR code after the restart.
+- On an iPhone the sender cannot start itself again in a-Shell: it installs the update,
+  stops and says so. Run the start command again (the up arrow in a-Shell brings it back).
+- In a terminal: `--update` installs the offered release and ends; start the sender again
+  after it. The plain terminal lines and the full-screen dashboard name a new release once.
+- `--no-update-check`, or `RACECAST_UPDATE_CHECK=0` in the environment, turns the check
+  off. A copy from the source tree never checks.
+- On Windows the update renames the running program to `racecast-sender-old.exe` and
+  removes it at the next start.
 
 ### Log
 

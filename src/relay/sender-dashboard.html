@@ -176,6 +176,9 @@
   #lan-url,.fwd-target{font:14px/1.4 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;word-break:break-all;-webkit-user-select:text;user-select:text;color:var(--ink)}
   #lan-text{flex:1 1 220px;min-width:0}
   .note:empty{display:none}
+  #update-text:empty{display:none}
+  #update-text[data-tone="wait"]{color:var(--amber)}
+  .tabs button.has-update::after{content:"";display:inline-block;width:7px;height:7px;margin-left:6px;border-radius:50%;background:var(--amber);vertical-align:middle}
   .note[data-tone="bad"]{color:var(--red)}
   .note[data-tone="wait"]{color:var(--amber)}
   .note[data-tone="ok"]{color:var(--green)}
@@ -416,6 +419,9 @@
       <div class="card">
         <h3>Sender</h3>
         <p id="sender-version"></p>
+        <p id="update-text"></p>
+        <button type="button" class="btn" id="update-go" hidden>Install and restart</button>
+        <p class="note" id="update-note"></p>
       </div>
       <button type="button" class="done" id="close-settings">Back to the dashboard</button>
     </div>
@@ -598,6 +604,38 @@
     var v = st && st.version;
     if (typeof v !== "string" || !v) return "";
     return v === "dev" ? "racecast-sender, development copy" : "racecast-sender v" + v;
+  }
+
+  // The Sender card's update line: {text, button, tone, note}. Only the device that runs the
+  // sender installs; a phone or tablet only says so.
+  function updateBlock(st, local) {
+    var u = st && st.update, out = {text: "", button: false, tone: "", note: ""};
+    if (!u || typeof u !== "object" || !u.enabled) return out;
+    var v = typeof u.available === "string" ? u.available : "";
+    if (u.state === "installing") return {text: String(u.note || ""), button: false, tone: "wait", note: ""};
+    if (u.state === "installed") {
+      out.text = String(u.note || "") + ". The sender starts again.";
+      return out;
+    }
+    if (u.state === "failed") {
+      out.tone = "bad";
+      out.note = "The update failed: " + String(u.note || "");
+    }
+    if (v) {
+      out.text = u.source === "event" ? "The joined event runs v" + v + ", a newer sender." : "racecast-sender v" + v + " is out.";
+      out.button = !!local;
+      if (!local) out.note = "Install it on the device that runs the sender.";
+      else if (!out.note) out.note = u.source === "event"
+        ? "Installing it restarts the sender: the upload pauses for a few seconds."
+        : "Installing it restarts the sender.";
+      return out;
+    }
+    if (u.failed) {
+      out.note = "The update check failed: " + String(u.failed);
+      return out;
+    }
+    if (!out.note) out.text = "Up to date.";
+    return out;
   }
 
   function units(st) {
@@ -852,7 +890,7 @@
     return null;
   }
 
-  root.SenderPage = {bar: bar, eventBlock: eventBlock, signupBlock: signupBlock, handoverCommand: handoverCommand, handoverAdvice: handoverAdvice, heartbeat: heartbeat, units: units, versionText: versionText, scannable: scannable, switched: switched, switchDeadline: switchDeadline, qr: qr, retryDelay: retryDelay, UPLOAD_AMBER_S: UPLOAD_AMBER_S,
+  root.SenderPage = {bar: bar, eventBlock: eventBlock, signupBlock: signupBlock, handoverCommand: handoverCommand, handoverAdvice: handoverAdvice, heartbeat: heartbeat, units: units, versionText: versionText, updateBlock: updateBlock, scannable: scannable, switched: switched, switchDeadline: switchDeadline, qr: qr, retryDelay: retryDelay, UPLOAD_AMBER_S: UPLOAD_AMBER_S,
     UPLOAD_RED_S: UPLOAD_RED_S};
 })(window);
 </script>
@@ -1053,7 +1091,7 @@
   }
 
   // Status bar
-  var status = null, statusAt = 0, shown = "", switching = 0;
+  var status = null, statusAt = 0, shown = "", switching = 0, firstVersion = null;
 
   function drawBar() {
     var age = status ? (Date.now() - statusAt) / 1000 : 0;
@@ -1073,6 +1111,13 @@
 
   function pollStatus() {
     return timed("/status" + query).then(json).then(function (st) {
+      if (firstVersion && st.version && st.version !== firstVersion) {
+        location.reload();
+        return;
+      }
+      firstVersion = firstVersion || st.version || null;
+      var up = st.update;
+      $("open-settings").classList.toggle("has-update", !!(up && up.available && up.state !== "installed"));
       status = st;
       statusAt = Date.now();
       drawBar();
@@ -1176,6 +1221,12 @@
     var local = !!settings && !remote;
     $("readonly").hidden = !remote;
     $("sender-version").textContent = P.versionText(status);
+    var ub = P.updateBlock(status, local);
+    $("update-text").textContent = ub.text;
+    if (ub.tone) $("update-text").setAttribute("data-tone", ub.tone);
+    else $("update-text").removeAttribute("data-tone");
+    $("update-go").hidden = !ub.button;
+    note("update-note", ub.note, ub.tone === "bad" ? "bad" : "");
     document.querySelectorAll('.seg[data-pref="speed"] button, .seg[data-pref="temp"] button').forEach(function (b) { b.disabled = !local; });
     var lan = lanState();
     var result = lanWanted === null ? null : P.switched(lanWanted, lanAsked, switching, status, statusAt);
@@ -1352,6 +1403,23 @@
     });
   });
   $("close-settings").addEventListener("click", function () { setTab(view); });
+  $("update-go").addEventListener("click", function () {
+    if (!runToken) return;
+    var go = $("update-go");
+    go.disabled = true;
+    timed("/update", {method: "POST", body: "{}",
+      headers: {"Content-Type": "application/json", "X-Sender-Token": runToken}}, SETTINGS_TIMEOUT_MS).then(function (r) {
+      if (!r.ok) {
+        return r.text().then(function (text) {
+          note("update-note", r.status === 400 ? text : "The sender did not start the update.", "bad");
+        });
+      }
+    }, function () {
+      note("update-note", "The sender does not answer. Is it still running?", "bad");
+    }).then(function () {
+      go.disabled = false;
+    });
+  });
   $("lan-switch").addEventListener("click", function () {
     var want = !lanState().on;
     var text = want ? "Switching on for phones and tablets..." : "Switching off for phones and tablets...";
