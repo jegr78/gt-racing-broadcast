@@ -6,7 +6,9 @@ name: CI
 # catches version-specific stdlib drift), while the OS axis (Windows/macOS,
 # the binary ships for all three) runs on the pinned ship version (3.12) only,
 # catching OS-specific path/process bugs (#97). macOS runners are the slow,
-# scarce ones, so they get exactly one job, not three. The ruleset requires ci-ok,
+# scarce ones, so they get exactly one job, not three, and only after the merge: a
+# pull request waits for no macOS arm64 runner, and main-tested holds the release
+# PR until CI, macOS included, passed on main. The ruleset requires ci-ok,
 # not the matrix job names, so changing a combo needs no ruleset change.
 # The event-sim job plays every bundled event simulation scenario, so a broken race-day
 # flow blocks the merge like a broken unit test.
@@ -82,7 +84,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, macos-latest, ubuntu-latest]
+        os: ${{ fromJSON(github.event_name == 'pull_request' && '["windows-latest", "ubuntu-latest"]' || '["windows-latest", "macos-latest", "ubuntu-latest"]') }}
         python-version: ["3.12", "3.13"]
         # Full version sweep on ubuntu only; the slow Windows/macOS runners run
         # just the pinned ship version (3.12). 4 jobs instead of a 6-job cross
@@ -208,7 +210,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, macos-latest]
+        os: ${{ fromJSON(github.event_name == 'pull_request' && '["windows-latest"]' || '["windows-latest", "macos-latest"]') }}
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1

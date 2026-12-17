@@ -48,8 +48,8 @@ versioned release afterwards, use the **release** skill (don't reinvent it here)
 
 ## Land it
 
-6. **Wait for green CI**: poll `gh pr checks <PR>`; the matrix is macOS +
-   **Windows** + Linux × Python 3.11–3.13, plus lint / CodeQL / gitleaks /
+6. **Wait for green CI**: poll `gh pr checks <PR>`; the matrix is
+   **Windows** + Linux (macOS runs after the merge on main), Python 3.12 and 3.13 on Linux, plus lint / CodeQL / gitleaks /
    binary-smoke. A Windows-only failure is usually a path-separator or
    machine-specific bug (CLAUDE.md cross-platform rule); fix it, push, re-poll.
    Do **not** merge on red.

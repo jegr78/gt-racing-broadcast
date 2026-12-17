@@ -49,8 +49,10 @@ reports when one of its jobs never got a runner.
 it needs. Under macOS arm64 capacity constraints GitHub cancels a job
 after about 15 minutes with "The job was not acquired by Runner of type hosted even
 after multiple attempts" (no runner, no step); `rerun-unacquired.yml` then reruns the
-CI run through `tools/rerun-unacquired.py`, only when every failed job is of that kind
-and at most twice, so a real failure stays red (#1080). Raising `timeout-minutes`
+CI or Preview run through `tools/rerun-unacquired.py`, only when every failed job is of
+that kind and at most twice, so a real failure stays red (#1080). GitHub reruns a job only
+once its whole run ended, so a pull request runs no macOS job at all: the macOS test and
+package run on main, and `main-tested` holds the release PR until they passed there. Raising `timeout-minutes`
 does not help: the test job was cancelled this way while it had no timeout at all.
 The test job stops after 40 minutes, a release build after 90, and
 `tools/run-tests.py` fails a test file that runs longer than 600 seconds and names it.

@@ -240,6 +240,22 @@ def t_the_release_pr_waits_for_a_green_main():
     assert "pull_request.base.sha" in job, "it asks for the main commit the release ships"
 
 
+def t_macos_runs_after_the_merge_not_on_a_pull_request():
+    for name in ("test", "native-package"):
+        os_line = next(ln for ln in _job("ci.yml", name).splitlines() if ln.strip().startswith("os:"))
+        on_pr, _, otherwise = os_line.partition("github.event_name == 'pull_request' &&")[2].partition("||")
+        assert "macos-latest" not in on_pr and "windows-latest" in on_pr, f"{name}: a PR waits for no macOS runner: {os_line}"
+        assert "macos-latest" in otherwise, f"{name}: main still runs on macOS, main-tested holds the release for it: {os_line}"
+
+
+def t_the_preview_builds_get_their_unacquired_jobs_rerun_too():
+    with open(os.path.join(WF_DIR, "rerun-unacquired.yml"), encoding="utf-8") as fh:
+        text = fh.read()
+    assert re.search(r"workflows: \[CI, Preview\]", text), "the preview's macOS build waits for a runner as well"
+    with open(os.path.join(WF_DIR, "preview.yml"), encoding="utf-8") as fh:
+        assert re.search(r"^name: Preview$", fh.read(), re.M), "workflow_run names the preview workflow by its name"
+
+
 def t_a_release_is_public_only_with_all_its_files():
     with open(os.path.join(WF_DIR, "release.yml"), encoding="utf-8") as fh:
         release = fh.read()
