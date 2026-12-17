@@ -82,7 +82,7 @@ def _target(text="old"):
     path = os.path.join(folder, "racecast-sender.py")
     with open(path, "w", encoding="utf-8") as fh:
         fh.write(text)
-    os.chmod(path, 0o750)
+    os.chmod(path, 0o700)
     return path
 
 
@@ -96,7 +96,7 @@ def t_an_update_replaces_the_script_with_the_checked_release():
     snd.install_update("2.1.0", hub, target, "racecast-sender.py")
     assert sender_release.release_of(_read(target)) == "2.1.0", "the release's script is in place"
     if os.name != "nt":
-        assert stat.S_IMODE(os.stat(target).st_mode) == 0o750, "it keeps the file's mode"
+        assert stat.S_IMODE(os.stat(target).st_mode) == 0o700, "it keeps the file's mode"
     assert os.listdir(os.path.dirname(target)) == ["racecast-sender.py"], "no download is left over"
 
 
