@@ -61,10 +61,16 @@ def t_a_sender_that_switches_codes_again_and_again_keeps_one_slot():
     assert hub.ingest(_reg("other", entry="Team B #2"), _batch(1), None)["ok"], "another team still gets in"
 
 
+def t_the_reply_names_the_relays_release_without_its_v():
+    hub = ing.Hub(multi_lobby=lambda: False, clock=_Clock(), release="v2.0.0")
+    assert hub.ingest(_reg("c1"), _batch(1), None)["release"] == "2.0.0"
+    assert ing.Hub(multi_lobby=lambda: False, release='2"').release == "dev", "a broken label names no release"
+
 def t_ingest_counts_per_connection_and_sets_the_rate():
     hub, clock = _hub()
     reply = hub.ingest(_reg("c1"), _batch(1, 2, 4), {"received": 3})
-    assert reply == {"ok": True, "v": 1, "sender": ing.SENDER_VERSION, "rate_hz": 20, "accepted": 3}, reply
+    assert reply == {"ok": True, "v": 1, "sender": ing.SENDER_PROTOCOL, "release": "dev", "rate_hz": 20,
+                     "accepted": 3}, reply
     clock.t += 0.05
     hub.ingest(_reg("c1"), _batch(5), None)
     (conn,) = hub.connections()

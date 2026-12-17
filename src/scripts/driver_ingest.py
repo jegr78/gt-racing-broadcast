@@ -13,12 +13,13 @@ import logging
 import threading
 import time
 
+import sender_release
 import telemetry_probe
 
 LOG = logging.getLogger("racecast.relay")
 
 CONTRACT = 1
-SENDER_VERSION = 2          # the racecast-sender.py this release ships; an older one tells its driver
+SENDER_PROTOCOL = 2         # the racecast-sender.py this release ships; an older one tells its driver
 RATE_HZ = 20
 LIVE_S = 20.0         # a connection without a batch for this long frees its entry slot
 FORGET_S = 600.0      # ... and after this long it leaves the lists entirely
@@ -35,11 +36,13 @@ class Hub:
     """Connections keyed by the code's connection id. Thread-safe."""
 
     def __init__(self, multi_lobby, clock=time.monotonic, wall=time.time, rate_hz=RATE_HZ,
-                 max_connections=MAX_CONNECTIONS, on_sample=None, invite_id=None):
+                 max_connections=MAX_CONNECTIONS, on_sample=None, invite_id=None, release="dev"):
         """`on_sample(reg, sample)` receives every decoded sample with its connection's
         {conn, entry, segment, name}, outside every lock; `sample["mono"]` is the
         receive time on `clock`. `invite_id()` returns the current invite's id; the hub
-        resets when it changes, since a new invite revokes every code."""
+        resets when it changes, since a new invite revokes every code. `release` is the
+        relay's racecast version, named to every sender."""
+        self.release = sender_release.normalize(release) or "dev"
         self._multi_lobby = multi_lobby
         self._clock = clock
         self.rate_hz = rate_hz
@@ -143,7 +146,7 @@ class Hub:
         if gone:                     # disconnected or reset while this batch decrypted
             self._counts.forget(conn)
             raise IngestError("disconnected by the producer: register again on the invite page", 410)
-        return {"ok": True, "v": CONTRACT, "sender": SENDER_VERSION, "rate_hz": self.rate_hz,
+        return {"ok": True, "v": CONTRACT, "sender": SENDER_PROTOCOL, "release": self.release, "rate_hz": self.rate_hz,
                 "accepted": reply["accepted"]}
 
     def _sample(self, conn, sample):

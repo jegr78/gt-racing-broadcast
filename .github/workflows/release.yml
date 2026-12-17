@@ -133,7 +133,9 @@ jobs:
         if: matrix.os == 'ubuntu-latest'
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release upload "${{ github.ref_name }}" src/relay/racecast-sender.py --clobber
+        run: |
+          python tools/stamp-sender.py --version "${{ github.ref_name }}" --out stamped/racecast-sender.py
+          gh release upload "${{ github.ref_name }}" stamped/racecast-sender.py --clobber
   publish:
     needs: build
     runs-on: ubuntu-latest

@@ -78,7 +78,9 @@ import urllib.parse
 import urllib.request
 import webbrowser
 
-VERSION = "2"
+PROTOCOL = 2              # the relay's reply names the protocol of the sender it ships
+# the racecast release of this copy; the build and the relay that serves it stamp it
+RELEASE = "dev"
 MAGIC = b"RCT1"
 MAX_BATCH = 120           # the relay accepts two seconds of packets per post
 BACKLOG = 600             # ten seconds of packets wait through an upload outage
@@ -100,7 +102,7 @@ CHECK_POSTS = 3
 CHECK_MIN_HZ = 50.0       # GT7 sends about 60 packets per second
 LATENCY_WINDOW = 200      # the posts the latency stats cover
 MAX_POST_MS = 60000
-USER_AGENT = "racecast-sender/" + VERSION
+USER_AGENT = "racecast-sender/" + RELEASE
 CONSOLE_HINT = ("start the sender with --console <PlayStation IP>; Settings, Network, Connection status "
                 "on the PlayStation shows it")
 DASH_PORT = 33780
@@ -1487,6 +1489,10 @@ DASHBOARD_HTML = r'''<!doctype html>
         <h3>Widgets</h3>
         <div id="widget-list"></div>
       </div>
+      <div class="card">
+        <h3>Sender</h3>
+        <p id="sender-version"></p>
+      </div>
       <button type="button" class="done" id="close-settings">Back to the dashboard</button>
     </div>
   </section>
@@ -1664,6 +1670,12 @@ DASHBOARD_HTML = r'''<!doctype html>
 
   // The speed and temperature units the sender is set to, which win over this screen's last
   // choice; a missing or unknown one is null.
+  function versionText(st) {
+    var v = st && st.version;
+    if (typeof v !== "string" || !v) return "";
+    return v === "dev" ? "racecast-sender, development copy" : "racecast-sender v" + v;
+  }
+
   function units(st) {
     var sp = st && st.speed_unit, t = st && st.temp_unit;
     return {speed: sp === "kmh" || sp === "mph" ? sp : null, temp: t === "c" || t === "f" ? t : null};
@@ -1916,7 +1928,7 @@ DASHBOARD_HTML = r'''<!doctype html>
     return null;
   }
 
-  root.SenderPage = {bar: bar, eventBlock: eventBlock, signupBlock: signupBlock, handoverCommand: handoverCommand, handoverAdvice: handoverAdvice, heartbeat: heartbeat, units: units, scannable: scannable, switched: switched, switchDeadline: switchDeadline, qr: qr, retryDelay: retryDelay, UPLOAD_AMBER_S: UPLOAD_AMBER_S,
+  root.SenderPage = {bar: bar, eventBlock: eventBlock, signupBlock: signupBlock, handoverCommand: handoverCommand, handoverAdvice: handoverAdvice, heartbeat: heartbeat, units: units, versionText: versionText, scannable: scannable, switched: switched, switchDeadline: switchDeadline, qr: qr, retryDelay: retryDelay, UPLOAD_AMBER_S: UPLOAD_AMBER_S,
     UPLOAD_RED_S: UPLOAD_RED_S};
 })(window);
 </script>
@@ -2239,6 +2251,7 @@ DASHBOARD_HTML = r'''<!doctype html>
   function drawSettings() {
     var local = !!settings && !remote;
     $("readonly").hidden = !remote;
+    $("sender-version").textContent = P.versionText(status);
     document.querySelectorAll('.seg[data-pref="speed"] button, .seg[data-pref="temp"] button').forEach(function (b) { b.disabled = !local; });
     var lan = lanState();
     var result = lanWanted === null ? null : P.switched(lanWanted, lanAsked, switching, status, statusAt);
@@ -2939,9 +2952,9 @@ class Uploader:
             self._sending = True
             self._tell("Sending your telemetry to the broadcast")
         newest = reply.get("sender") if isinstance(reply, dict) else None
-        if type(newest) is int and newest > int(VERSION) and not getattr(self, "_outdated", False):
+        if type(newest) is int and newest > PROTOCOL and not getattr(self, "_outdated", False):
             self._outdated = True
-            self._say("the broadcast ships sender version %d, this is %s" % (newest, VERSION))
+            self._say("the broadcast ships sender protocol %d, this is %d" % (newest, PROTOCOL))
             self._tell("A newer racecast-sender is out: download it again from the invite page")
         rate = reply.get("rate_hz") if isinstance(reply, dict) else None
         if isinstance(rate, (int, float)) and 1 <= rate <= 60:
@@ -4013,7 +4026,7 @@ class Dashboard:
                 "playstation": self.sender.link_view(), "upload": self.up.view(),
                 "forward": self.sender.forward_view(), "lan": {"on": url is not None, "url": url},
                 "speed_unit": self.settings["speed_unit"], "temp_unit": self.settings["temp_unit"],
-                "version": VERSION}
+                "version": RELEASE, "protocol": PROTOCOL}
 
     def settings_view(self):
         with self._lock:
@@ -5308,6 +5321,7 @@ def main(argv=None):
         except (AttributeError, ValueError):
             pass  # an older or replaced stream keeps its settings
     parser = argparse.ArgumentParser(description="Send GT7 telemetry to a racecast relay.")
+    parser.add_argument("--version", action="version", version="racecast-sender " + RELEASE)
     parser.add_argument("--url", help="ingest URL from the invite page; without --url and --code "
                                       "the sender only serves the dashboard (practice)")
     parser.add_argument("--code", help="your code from the invite page")

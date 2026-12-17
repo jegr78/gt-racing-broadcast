@@ -325,7 +325,7 @@ def t_invite_page_data_register_and_ingest_in_a_single_lobby():
             assert _register(port, invite, **bad)[0] == 400, bad
         batch = tp.encode_batch([_wire(1), _wire(2)])
         code, text, _h = _req(port, "/console/drive/ingest", batch, {"X-Driver-Code": issued})
-        assert code == 200 and json.loads(text) == {"ok": True, "v": 1, "sender": g.m.driver_ingest.SENDER_VERSION, "rate_hz": 20, "accepted": 2}, text
+        assert code == 200 and json.loads(text) == {"ok": True, "v": 1, "sender": g.m.driver_ingest.SENDER_PROTOCOL, "release": "dev", "rate_hz": 20, "accepted": 2}, text
         code, text, _h = _register(port, invite, entry="Team A #1", name="Ann")
         assert code == 409 and "already has its live senders" in text, \
             ("a full entry refuses the registration, so the invite page shows it", code, text)
@@ -492,6 +492,7 @@ def t_the_driver_status_lists_the_entrys_segments():
         q1 = _approved(port, path, invite, entry="Team A #1", name="Max", segment="Q1 A")
         body = json.loads(_req(port, "/console/drive/status", headers={"X-Driver-Code": q1})[1])
         assert body["segments"] == ["Q1 A", "SP"], f"the team's own segments: {body}"
+        assert body["release"] == "dev", f"a waiting sender learns the relay's release: {body}"
     finally:
         srv.shutdown()
 
@@ -726,7 +727,7 @@ def t_a_driver_follows_the_registration_from_waiting_to_live():
             return st, (json.loads(text) if text.startswith("{") else text), h
         st, body, h = status()
         assert st == 200 and body == {"state": "pending", "entry": "Team A #1", "segment": None, "name": "Max",
-                                      "quiet_s": None, "segments": []}, body
+                                      "release": "dev", "quiet_s": None, "segments": []}, body
         assert "no-store" in h.get("Cache-Control", ""), "a status is never cached"
         assert _post(port, "/drivers/requests/approve", {"conn": conn})[0] == 200
         assert status()[1]["state"] == "approved", "approved, no data from the sender yet"
@@ -1269,6 +1270,15 @@ def t_a_non_ascii_driver_code_is_refused_like_any_bad_code():
     finally:
         srv.shutdown()
 
+
+def t_the_served_sender_carries_the_relays_release():
+    srv, port, path, _hub = _serve(app_version="v2.0.0")
+    try:
+        invite = driver_invite.create(path)["id"]
+        code, text, _h = _req(port, f"/console/drive/sender.py?i={invite}")
+        assert code == 200 and '\nRELEASE = "2.0.0"\n' in text, (code, "the invite's sender names the relay's release")
+    finally:
+        srv.shutdown()
 
 def t_a_missing_sender_script_never_names_a_server_path():
     srv, port, path, _hub = _serve(sender_script_path=os.path.join(tempfile.mkdtemp(), "gone.py"))

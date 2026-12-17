@@ -124,7 +124,7 @@ def build_target(launcher, workdir, version_file, sep, entry, name, windowed):
            "--hidden-import", "gt7_packet_stats", "--hidden-import", "gt7_dash_engine",
            "--hidden-import", "telemetry_replay", "--hidden-import", "gt7_recording", "--hidden-import", "gt7_telemetry",
            "--hidden-import", "gt7_cars",
-           "--hidden-import", "gt7_data", "--hidden-import", "gt7_tracks", "--hidden-import", "gt7_track_pick", "--hidden-import", "telemetry_probe", "--hidden-import", "gt7_forward", "--hidden-import", "driver_invite", "--hidden-import", "driver_requests", "--hidden-import", "quali_plan", "--hidden-import", "quali_ranking", "--hidden-import", "timing_link", "--hidden-import", "timing_feed", "--hidden-import", "timing_host", "--hidden-import", "ws_client", "--hidden-import", "timing_publish", "--hidden-import", "league_service", "--hidden-import", "league_result", "--hidden-import", "league_widgets", "--hidden-import", "timing_host_deploy", "--hidden-import", "driver_ingest", "--hidden-import", "driver_race", "--hidden-import", "live_timing", "--hidden-import", "qualifying_result", "--hidden-import", "brand_logos", "--hidden-import", "race_distance", "--hidden-import", "race_recording", "--hidden-import", "go_countdown", "--hidden-import", "driver_telemetry", "--hidden-import", "flag_signal",
+           "--hidden-import", "gt7_data", "--hidden-import", "gt7_tracks", "--hidden-import", "gt7_track_pick", "--hidden-import", "telemetry_probe", "--hidden-import", "gt7_forward", "--hidden-import", "driver_invite", "--hidden-import", "driver_requests", "--hidden-import", "quali_plan", "--hidden-import", "quali_ranking", "--hidden-import", "timing_link", "--hidden-import", "timing_feed", "--hidden-import", "timing_host", "--hidden-import", "ws_client", "--hidden-import", "timing_publish", "--hidden-import", "league_service", "--hidden-import", "league_result", "--hidden-import", "league_widgets", "--hidden-import", "timing_host_deploy", "--hidden-import", "driver_ingest", "--hidden-import", "sender_release", "--hidden-import", "driver_race", "--hidden-import", "live_timing", "--hidden-import", "qualifying_result", "--hidden-import", "brand_logos", "--hidden-import", "race_distance", "--hidden-import", "race_recording", "--hidden-import", "go_countdown", "--hidden-import", "driver_telemetry", "--hidden-import", "flag_signal",
            "--hidden-import", "gt7_laps",
            "--hidden-import", "gt7_context", "--hidden-import", "gt7_export",
            "--hidden-import", "gt7_track_definitions",
@@ -208,9 +208,9 @@ def main():
                            "racecast.py", "racecast", windowed=False)
     ui_bin = build_target(launcher, workdir, version_file, sep,
                           "racecast_ui.py", "racecast-ui", windowed=True)
-    sender_bin = build_sender(launcher, workdir)
+    sender_bin = build_sender(launcher, workdir, a.version)
     if not a.skip_smoke:
-        smoke_sender(sender_bin)
+        smoke_sender(sender_bin, a.version)
         smoke(rc_bin, a.version)
         smoke_ui(ui_bin)
         # macOS ships the windowed launcher as racecast-ui.app, so smoke its inner
@@ -289,7 +289,19 @@ def smoke_ui(binary):
 SENDER_HIDDEN_IMPORTS = ("bisect",)   # imported only inside the sender's copied engine
 
 
-def build_sender(launcher, workdir):
+def stamped_sender(workdir, version):
+    """A copy of the sender script in `workdir` with `version` stamped in (#1600)."""
+    sys.path.insert(0, os.path.join(SRC, "scripts"))
+    import sender_release
+    with open(os.path.join(SRC, "relay", "racecast-sender.py"), encoding="utf-8") as fh:
+        text = sender_release.stamp(fh.read(), version)
+    path = os.path.join(workdir, "racecast-sender.py")
+    with open(path, "w", encoding="utf-8", newline="") as fh:
+        fh.write(text)
+    return path
+
+
+def build_sender(launcher, workdir, version):
     """The driver telemetry sender as a one-file console program (#1111): stdlib only,
     no bundled data, for drivers without Python. Returns the executable path."""
     name = "racecast-sender"
@@ -297,7 +309,7 @@ def build_sender(launcher, workdir):
     cmd = launcher + ["--onefile", "--name", name, "--clean", "--noconfirm", *hidden,
                       "--distpath", os.path.join(ROOT, "dist", "bin"),
                       "--workpath", os.path.join(workdir, "build", name),
-                      "--specpath", workdir, os.path.join(SRC, "relay", "racecast-sender.py")]
+                      "--specpath", workdir, stamped_sender(workdir, version)]
     print("Running:", " ".join(cmd), flush=True)
     if subprocess.call(cmd) != 0:
         sys.exit("pyinstaller failed for racecast-sender.")
@@ -308,14 +320,17 @@ def build_sender(launcher, workdir):
     return binary
 
 
-def smoke_sender(binary):
-    """The frozen sender must start and print its help with the invite options."""
+def smoke_sender(binary, version):
+    """The frozen sender must start, print its help with the invite options and name its release."""
     out = subprocess.run([binary, "--help"], capture_output=True, text=True,
                          errors="replace", timeout=60)
     if out.returncode != 0 or "--code" not in out.stdout or "--listen" not in out.stdout:
         sys.exit(f"smoke racecast-sender FAILED: rc={out.returncode} out={out.stdout!r} "
                  f"err={out.stderr!r}")
-    print("Smoke test OK (racecast-sender: --help).")
+    out = subprocess.run([binary, "--version"], capture_output=True, text=True, errors="replace", timeout=60)
+    if out.returncode != 0 or out.stdout.strip() != "racecast-sender " + version.strip().removeprefix("v"):
+        sys.exit(f"smoke racecast-sender --version FAILED: rc={out.returncode} out={out.stdout!r}")
+    print("Smoke test OK (racecast-sender: --help, --version).")
 
 
 def smoke(binary, version):

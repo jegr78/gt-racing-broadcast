@@ -206,8 +206,10 @@ def t_the_release_carries_every_file_the_setup_page_downloads():
         page = fh.read()
     linked = set(re.findall(r"release \+ '([\w.-]+)'", page))
     assert linked == {"racecast-sender.py", "racecast-sender-windows.exe", "racecast-sender-macos"}, linked
-    uploads = re.findall(r'gh release upload "\$\{\{ github.ref_name \}\}" src/relay/racecast-sender.py', release)
+    uploads = re.findall(r'gh release upload "\$\{\{ github.ref_name \}\}" stamped/racecast-sender.py', release)
     assert len(uploads) == 1, "one release step uploads the sender script"
+    assert 'python tools/stamp-sender.py --version "${{ github.ref_name }}" --out stamped/racecast-sender.py' \
+        in release, "the uploaded script carries the release version"
     step = release[release.rindex("- name:", 0, release.index(uploads[0])):release.index(uploads[0])]
     assert "if: matrix.os == 'ubuntu-latest'" in step, f"only one matrix job uploads the script: {step}"
     for asset in ("racecast-sender-windows.exe", "racecast-sender-macos"):
