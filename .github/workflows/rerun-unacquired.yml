@@ -4,10 +4,11 @@ name: Rerun unacquired jobs
 # attempts"; macOS arm64 under capacity constraints). Such a job ran no step and
 # says nothing about the code. tools/rerun-unacquired.py reruns the CI run only
 # when every failed job is of that kind, at most twice; a real failure stays red
-# (#1080). Runs from the default branch and never checks out PR code.
+# (#1080). Runs from the default branch and never checks out PR code. The
+# preview's macOS build waits for the same runners.
 on:
   workflow_run:
-    workflows: [CI]
+    workflows: [CI, Preview]
     types: [completed]
 
 permissions:
