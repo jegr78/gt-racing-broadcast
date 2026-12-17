@@ -214,6 +214,165 @@ def t_only_the_drivers_own_browser_starts_an_update():
         dash.close()
 
 
+class _Once:
+    """A stop event that lets a loop run one round."""
+
+    def __init__(self):
+        self.rounds = 0
+
+    def is_set(self):
+        self.rounds += 1
+        return self.rounds > 1
+
+    def wait(self, _timeout):
+        return True
+
+
+def t_a_joined_sender_asks_its_event_not_github():
+    hub = _GitHub()
+    joined = {"on": True}
+    check = snd.UpdateCheck(event=lambda: (joined["on"], "2.1.0"), opener=hub, current="2.0.0",
+                            asset="racecast-sender.py", tell=lambda _l: None)
+    check.run(_Once(), "Settings, Sender installs it")
+    assert hub.seen == [], "in an event only the event's release counts"
+    assert check.view()["available"] == "2.1.0", check.view()
+    joined["on"] = False
+    check.run(_Once(), "Settings, Sender installs it")
+    assert hub.seen == [API + "latest"], "after the event the sender asks GitHub again"
+
+
+def t_a_github_failure_in_an_event_is_no_update_failure():
+    def offline(req, timeout):
+        raise urllib.error.URLError("no network")
+
+    joined = {"on": False}
+    check = snd.UpdateCheck(event=lambda: (joined["on"], "2.0.0"), opener=offline, current="2.0.0",
+                            asset="racecast-sender.py", tell=lambda _l: None)
+    check.check_once()
+    joined["on"] = True
+    assert check.view()["failed"] is None, "the event, not GitHub, says what to install"
+
+
+def t_the_run_names_the_event_it_sends_to():
+    poll = object()
+    up = snd.Uploader("https://h/console/drive/ingest", code="D1:a.b", say=lambda _l: None)
+    assert snd.run_event(up, poll) == ("https://h/console/drive/ingest", "D1:a.b", poll)
+    assert snd.run_event(up, None) is None, "no Race Control poll, no event"
+    probe = snd.Uploader("https://h/console/probe/ingest", "KEY", "Car 7", say=lambda _l: None)
+    assert snd.run_event(probe, poll) is None, "a probe run joins no event"
+    assert snd.run_event(snd.EventSwitch(say=lambda _l: None, tell=lambda _l: None), poll) is None
+
+
+def t_an_outdated_protocol_points_at_the_updater():
+    told = []
+    up = snd.Uploader("http://x/ingest", code="D1:a.b", say=lambda _l: None, tell=told.append,
+                      opener=lambda req, timeout: _Resp(b'{"ok": true, "sender": %d}' % (snd.PROTOCOL + 1)))
+    up.update_how = "Settings, Sender installs it"
+    up.put(b"p")
+    up.post_once()
+    assert told[-1] == "A newer racecast-sender is out: Settings, Sender installs it", told
+
+
+def _relay(answer):
+    def opener(req, timeout):
+        if answer is None:
+            raise urllib.error.URLError("refused")
+        return _Resp(json.dumps(answer).encode())
+    return opener
+
+
+def _update_now(relay, args=None, latest="v2.1.0"):
+    hub, target, told = _GitHub(latest=latest), _target(), []
+    if args is None:
+        args = type("A", (), {"url": "https://h/console/drive/ingest?i=x", "code": "D1:a.b"})()
+
+    def make(**kw):
+        return snd.UpdateCheck(opener=hub, current="2.0.0", asset="racecast-sender.py", target=target,
+                               tell=told.append, **kw)
+
+    saved = snd._tell
+    snd._tell = told.append
+    try:
+        code = snd._update_now(args, make_check=make, poll_opener=_relay(relay))
+    finally:
+        snd._tell = saved
+    return code, told, _read(target), hub
+
+
+def t_update_from_the_terminal_takes_the_events_release():
+    code, told, text, hub = _update_now({"state": "approved", "release": "2.1.0"}, latest="v2.2.0")
+    assert code == 0 and sender_release.release_of(text) == "2.1.0", (code, told)
+    assert API + "latest" not in hub.seen, "the event caps the release"
+
+
+def t_update_from_the_terminal_says_when_the_event_does_not_answer():
+    code, told, text, _hub = _update_now(None)
+    assert code == 1 and text == "old", (code, told)
+    assert any("did not answer" in line for line in told), told
+
+
+def t_update_from_the_terminal_says_when_the_event_names_no_release():
+    code, told, text, _hub = _update_now({"state": "approved", "release": "dev"})
+    assert code == 0 and text == "old", (code, told)
+    assert any("names no release" in line for line in told), told
+
+
+def t_the_updated_sender_starts_with_the_current_code():
+    ran, told = [], []
+    saved = snd.relaunch, snd.restarts_itself, snd._tell
+    snd.relaunch, snd.restarts_itself, snd._tell = (lambda command: ran.append(command) or True,
+                                                    lambda: True, told.append)
+    try:
+        assert snd._start_updated("2.1.0", ["--code", "D1:old.x"], code="D1:new.y") == 0
+    finally:
+        snd.relaunch, snd.restarts_itself, snd._tell = saved
+    assert ran and ran[0][-3:] == ["--code", "D1:new.y", "--no-browser"], ran
+    assert told == ["Updated to v2.1.0: the sender starts again"], told
+
+
+def t_a_sender_that_cannot_restart_itself_says_how():
+    told = []
+    saved = snd.relaunch, snd.restarts_itself, snd.restart_hint, snd._tell
+    snd.relaunch, snd.restarts_itself = (lambda command: False), (lambda: False)
+    snd.restart_hint, snd._tell = (lambda: "Run the start command again in the terminal."), told.append
+    try:
+        assert snd._start_updated("2.1.0", [], code=None) == 0
+    finally:
+        snd.relaunch, snd.restarts_itself, snd.restart_hint, snd._tell = saved
+    assert told == ["Updated to v2.1.0. Run the start command again in the terminal."], told
+
+
+def t_a_joined_event_points_at_the_updater_too():
+    made = []
+
+    class _Up:
+        url, code, ended = "https://h/console/drive/ingest", "D1:a.b", None
+
+        def __init__(self, url, **kw):
+            made.append(self)
+
+        def run(self, stop):
+            stop.wait(5)
+
+    class _Poll:
+        def __init__(self, *a):
+            pass
+
+        def poll_once(self):
+            pass
+
+        def view(self):
+            return {"state": "unknown"}
+
+    switch = snd.EventSwitch(say=lambda _l: None, tell=lambda _l: None, uploader=_Up, poll=_Poll)
+    switch.update_how = "Settings, Sender installs it"
+    switch.join("https://h/console/drive/ingest", "D1:a.b")
+    try:
+        assert made[0].update_how == "Settings, Sender installs it", vars(made[0])
+    finally:
+        switch.close()
+
+
 if __name__ == "__main__":
     for name, fn in sorted(globals().items()):
         if name.startswith("t_") and callable(fn):

@@ -34,11 +34,11 @@ invite page's command under Settings, Event joins the event without a restart. R
 command while a practice sender runs hands the event to it. --stop stops the sender that
 runs on this device; --replace stops it and starts this command in its place.
 
-Updates: the sender asks GitHub for a newer release at start and every 6 hours (not a copy
-from the source tree, nor with --no-update-check or RACECAST_UPDATE_CHECK=0). Joined to an
-event it offers only the release that event's broadcast runs. The dashboard's Settings install
-it and start the sender again (on Windows and in a-Shell the driver starts it again); --update
-installs it from the terminal and ends. The file comes from the GitHub release and must match
+Updates: outside an event the sender asks GitHub for a newer release at start and every 6
+hours (not a copy from the source tree, nor with --no-update-check or RACECAST_UPDATE_CHECK=0).
+Joined to an event it offers only the release that event's broadcast runs. The dashboard's
+Settings install it and start the sender again (on Windows and in a-Shell the driver starts it
+again); --update installs it from the terminal and ends. The file comes from the GitHub release and must match
 the checksum GitHub states for it.
 
 The page's settings (network dashboard, speed unit, apps to send to, the joined event) are saved in
@@ -2905,6 +2905,8 @@ def _quiet(_line):
 class Uploader:
     """Posts queued packets to the relay at the rate it asks for. Thread-safe."""
 
+    update_how = "download it again from the invite page"   # what installs a newer sender
+
     def __init__(self, url, key=None, name=None, rate_hz=20.0, opener=None, say=_say,
                  clock=time.monotonic, code=None, tell=_quiet, again="Start the sender again with the new code"):
         if code:
@@ -3041,7 +3043,7 @@ class Uploader:
         if type(newest) is int and newest > PROTOCOL and not getattr(self, "_outdated", False):
             self._outdated = True
             self._say("the broadcast ships sender protocol %d, this is %d" % (newest, PROTOCOL))
-            self._tell("A newer racecast-sender is out: download it again from the invite page")
+            self._tell("A newer racecast-sender is out: " + self.update_how)
         rate = reply.get("rate_hz") if isinstance(reply, dict) else None
         if isinstance(rate, (int, float)) and 1 <= rate <= 60:
             self.rate_hz = float(rate)
@@ -3224,6 +3226,7 @@ class RaceControlPoll:
         self._state, self._entry, self._since = "unknown", "", clock()
         self._segment, self._segments = None, []
         self.release = None       # the relay's racecast release, from its answers
+        self.answered = False     # the relay answered once
 
     def use_code(self, code):
         """Ask about this code from now on: the same driver's registration for another segment."""
@@ -3245,6 +3248,7 @@ class RaceControlPoll:
             if entry is not None:
                 self._entry = entry
             if status == 200 and isinstance(body, dict):
+                self.answered = True
                 if isinstance(body.get("release"), str):
                     self.release = body["release"]
                 segment = body.get("segment")
@@ -3292,6 +3296,7 @@ class EventSwitch:
         self._say, self._tell = say, tell
         self._make_up, self._make_poll = uploader, poll
         self.on_end = on_end                 # called once an event the broadcast ended is left
+        self.update_how = None               # what installs a newer sender, for each joined event
         self._lock = threading.Lock()
         self._target = NullUploader()
         self._extra = lambda: {}
@@ -3346,6 +3351,8 @@ class EventSwitch:
         up = self._make_up(url, code=code, say=self._say, tell=self._tell,
                            again="Paste the new command from the invite page in Settings")
         up.extra_stats = self._extra
+        if self.update_how:
+            up.update_how = self.update_how
         poll = self._make_poll(status_url(url), code, up)
         stop, host = threading.Event(), urllib.parse.urlsplit(url).netloc
         poster = threading.Thread(target=self._post, args=(up, stop), name="event-upload", daemon=True)
@@ -3762,6 +3769,14 @@ def _open_url(url, how=None, system=os.system, wait=False):
     threading.Thread(target=go, name="browser", daemon=True).start()
 
 
+def run_event(up, poll):
+    """(url, code, poll) of the event a run sends to with a driver code, else None."""
+    if isinstance(up, EventSwitch):
+        return up.current()
+    code = getattr(up, "code", None)
+    return (up.url, code, poll) if code and poll is not None else None
+
+
 def release_key(version):
     """(X, Y, Z, 1) for release X.Y.Z, (X, Y, Z, 0) for a preview of it, None for anything else."""
     if not isinstance(version, str):
@@ -3944,7 +3959,7 @@ class UpdateCheck:
         self._tell = tell or _tell
         self.enabled = bool(enabled and release_key(self.current) and self._asset)
         self._lock = threading.Lock()
-        self._latest, self._checked_at, self._failed = None, None, None
+        self._latest, self._checked_at, self._failed, self._due = None, None, None, 0.0
         self._state, self._note, self._told = "idle", "", None
         self.installed = None
 
@@ -3976,7 +3991,7 @@ class UpdateCheck:
         with self._lock:
             return {"current": self.current, "enabled": self.enabled, "available": target,
                     "source": "event" if joined else "github", "state": self._state, "note": self._note,
-                    "failed": self._failed, "restart_hint": restart_hint()}
+                    "failed": None if joined else self._failed, "restart_hint": restart_hint()}
 
     def announce(self, how):
         """Say once per version that it is out; `how` names the way to install it."""
@@ -3986,11 +4001,11 @@ class UpdateCheck:
             self._tell("racecast-sender v%s is out: %s" % (target, how))
 
     def run(self, stop, how):
-        due = 0.0
+        """Ask GitHub every UPDATE_EVERY_S outside an event, and say what is out."""
         while not stop.is_set():
-            if self._clock() >= due:
+            if self._clock() >= self._due and not self._event()[0]:
                 self.check_once()
-                due = self._clock() + UPDATE_EVERY_S
+                self._due = self._clock() + UPDATE_EVERY_S
             self.announce(how)
             stop.wait(UPDATE_LOOK_S)
 
@@ -4445,15 +4460,12 @@ class Dashboard:
                     "event": self.up.event_view() if self._joins() else None,
                     "signup": self._signup_view()}
 
-    def _event(self):
+    def event(self):
         """(url, code, poll) of the event this run sends to with a driver code, else None."""
-        if isinstance(self.up, EventSwitch):
-            return self.up.current()
-        code = getattr(self.up, "code", None)
-        return (self.up.url, code, self.poll) if code and self.poll is not None else None
+        return run_event(self.up, self.poll)
 
     def _signup_view(self):
-        event = self._event()
+        event = self.event()
         if event is None:
             return None
         out = event[2].signup_view()
@@ -4464,7 +4476,7 @@ class Dashboard:
         """Send and ask with the approved sign-up's code from now on: (status, answer). A joined
         event saves it for the next start."""
         with self._lock:
-            signup, event = self.signup, self._event()
+            signup, event = self.signup, self.event()
             if signup is None or not signup.approved:
                 return 400, "Race Control has not approved a sign-up yet"
             if event is None:
@@ -4488,7 +4500,7 @@ class Dashboard:
 
     def sign_up(self, segment):
         """Register this driver for `segment` with the current code: (status, answer)."""
-        event = self._event()
+        event = self.event()
         if event is None:
             return 400, "join an event first: the sign-up needs the code of your current registration"
         url, code, _poll = event
@@ -4498,7 +4510,7 @@ class Dashboard:
             return 400, str(exc)
         signup = SegmentSignup(url, new, segment)
         with self._lock:
-            now = self._event()
+            now = self.event()
             if now is None or now[1] != code:
                 return 400, "the event changed during the sign-up: sign up again"
             self._drop_signup()
@@ -5912,7 +5924,7 @@ def _main(parser, args):
         dash.on_updated = restart
 
     def event_release():
-        joined = up.current() if isinstance(up, EventSwitch) else (args.url, args.code, poll) if poll else None
+        joined = run_event(up, poll)
         return (False, None) if joined is None else (True, joined[2].release)
 
     check = UpdateCheck(event=event_release,
@@ -5922,6 +5934,7 @@ def _main(parser, args):
     if check.enabled:
         how = ("Settings, Sender installs it" if dash is not None and tui is None
                else "start the sender with --update to install it")
+        up.update_how = how
         threading.Thread(target=check.run, args=(closing, how), name="update-check", daemon=True).start()
     poster = None
     tui_stop, signals = threading.Event(), {}
@@ -5990,7 +6003,7 @@ def _main(parser, args):
         _say("stopped: received %d, posted %d batches, dropped %d" % (
             sender.stats["received"], up.stats["posted"], up.stats["dropped"]))
     if updated:
-        event = dash._event() if dash is not None else None
+        event = run_event(up, poll)
         return _start_updated(updated[0], args.argv, code=event[1] if event else None)
     return 0
 
@@ -6009,19 +6022,19 @@ def _start_updated(version, argv, code=None):
     return 0
 
 
-def _update_now(args):
+def _update_now(args, make_check=UpdateCheck, poll_opener=None):
     """--update: install the release the joined event runs, else the latest; then end."""
     event = (args.url, args.code) if args.url and args.code else None
     if event is None:
         saved = load_settings(settings_path()).get("event")
         if saved and not event_expired(saved, time.time()):
             event = (saved["url"], saved["code"])
-    relay = None
+    relay, answered = None, False
     if event is not None:
-        poll = RaceControlPoll(status_url(event[0]), event[1], None)
+        poll = RaceControlPoll(status_url(event[0]), event[1], None, opener=poll_opener)
         poll.poll_once()
-        relay = poll.release
-    check = UpdateCheck(event=lambda: (event is not None, relay))
+        relay, answered = poll.release, poll.answered
+    check = make_check(event=lambda: (event is not None, relay))
     if not check.enabled:
         _tell("This copy of the sender (%s) cannot update itself: download it again" % RELEASE)
         return 1
@@ -6029,6 +6042,9 @@ def _update_now(args):
         check.check_once()
     target, _joined = check.available()
     if target is None:
+        if event is not None and not answered:
+            _tell("The event's broadcast did not answer: try again while it runs")
+            return 1
         if event is not None and release_key(relay) is None:
             _tell("The event's broadcast names no release to update to")
         elif check.view()["failed"]:

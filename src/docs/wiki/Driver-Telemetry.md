@@ -219,7 +219,8 @@ relay's certificate.
 ## Your own dashboard
 
 When the broadcast runs a newer sender than yours, the sender says so once: "A newer
-racecast-sender is out: download it again from the invite page". It keeps sending
+racecast-sender is out" and how to install it (see [Updates](#updates)). A copy that
+cannot update itself says "download it again from the invite page". It keeps sending
 meanwhile.
 
 > Step by step with screenshots: the [Telemetry Sender deck ↗](https://jegr78.github.io/gt-racing-broadcast/telemetry-sender.html).
@@ -348,9 +349,9 @@ settings but cannot change them.
 
 ### Updates
 
-The sender asks GitHub for a newer release when it starts and every 6 hours after that.
-Without an event it offers the latest release. Joined to an event it offers only the
-release the event's broadcast runs, so your sender matches the broadcast on race day and
+Without an event the sender asks GitHub for a newer release when it starts and every 6
+hours after that, and offers the latest release. Joined to an event it asks the event's
+broadcast instead and offers only the release that broadcast runs, so your sender matches the broadcast on race day and
 is never newer than it. A preview build of the broadcast offers nothing.
 
 - In the dashboard: **Settings**, **Sender**, **Install and restart**. The sender downloads
