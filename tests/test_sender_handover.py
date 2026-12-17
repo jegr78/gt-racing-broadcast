@@ -100,6 +100,29 @@ def t_a_check_or_a_start_without_a_dashboard_leaves_a_running_sender_alone():
         run.finish()
 
 
+def t_a_run_whose_main_loop_is_gone_still_frees_its_ports_for_a_new_start():
+    listen, released = base._free_udp_port(), threading.Event()
+    real_run = snd.Sender.run
+    snd.Sender.run = lambda self, stop, duration=None, status=True: released.wait(60)
+    try:
+        run = ts._Run(["--listen", str(listen)], seconds=30.0, packets_to=listen)
+        _ready(run)
+        snd.Sender.run = real_run
+        done = {}
+        second = threading.Thread(target=lambda: done.update(code=snd.main(
+            ["--listen", str(listen), "--dashboard-port", str(run.port), "--no-browser", "--duration", "3",
+             "--speed-unit", "mph"])), daemon=True)
+        second.start()
+        run.until(lambda: (ts._get(run.port, "/status")[1] or {}).get("speed_unit") == "mph",
+                  "the new sender serving on the ports of a run that ignores its stop", timeout=15)
+        second.join(15)
+        assert done.get("code") == 0, f"the new start runs: {done} {run.out.getvalue()}"
+    finally:
+        snd.Sender.run = real_run
+        released.set()
+    run.finish()
+
+
 def t_stop_ends_a_running_sender():
     listen = base._free_udp_port()
     run = ts._Run(["--listen", str(listen)], seconds=30.0, packets_to=listen)
