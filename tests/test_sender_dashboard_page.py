@@ -314,6 +314,15 @@ def t_settings_go_only_with_the_run_token_and_status_keeps_the_view_token():
 
 
 
+def t_the_stop_button_ends_the_run_only_from_the_drivers_device():
+    src = _text(PAGE)
+    assert 'id="stop-go"' in src and ">Stop sender<" in src, "the Sender card has a Stop sender button"
+    assert re.search(r'timed\("/quit", \{method: "POST".*?"X-Sender-Token": runToken', src, re.S), \
+        "Stop sender posts /quit with the run token, as --stop does"
+    assert '$("stop-go").hidden = !local || stopped;' in src, \
+        "a phone on the network gets no Stop sender, and a stopped run hides it"
+
+
 def t_the_event_block_shows_only_on_the_device_that_runs_a_practice_start():
     ev = {"joined": False, "host": None, "ended": None}
     joined = {"joined": True, "host": "race.example.ts.net", "ended": None}

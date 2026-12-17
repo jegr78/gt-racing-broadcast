@@ -747,12 +747,21 @@ def t_a_socket_the_system_took_away_opens_again_on_the_same_port():
     assert any("opened it again" in x for x in said), said
 
 
-def t_the_stop_keys_name_a_shells_control_button_on_an_iphone():
+def t_the_stop_keys_name_the_dashboards_stop_on_an_iphone():
     assert snd.stop_keys(platform="linux", machine="x86_64") == "press Ctrl+C"
     for platform, machine in (("ios", ""), ("darwin", "iPhone15,2"), ("darwin", "iPad13,1")):
         keys = snd.stop_keys(platform=platform, machine=machine)
-        assert "^" in keys and "then c" in keys and keys.isascii(), \
-            f"an iPhone has no Ctrl key: name a-Shell's control button ({platform}, {machine}): {keys}"
+        assert "Stop sender" in keys and "^" not in keys and keys.isascii(), \
+            f"a-Shell's Ctrl+C may leave the sender running: name the dashboard's Stop ({platform}, {machine}): {keys}"
+        tui = snd.stop_keys(platform=platform, machine=machine, page=False)
+        assert "^" in tui and "then c" in tui, f"without the page only a-Shell's control button stops it: {tui}"
+
+def t_a_stuck_sender_gets_one_plain_step():
+    desk = snd.fresh_start(platform="linux", machine="x86_64")
+    assert "window" in desk and "--" not in desk and desk.isascii(), desk
+    for platform, machine in (("ios", ""), ("darwin", "iPhone15,2")):
+        phone = snd.fresh_start(platform=platform, machine=machine)
+        assert "a-Shell" in phone and "app switcher" in phone and "--" not in phone, phone
 
 def t_a_closed_sender_never_opens_its_socket_again():
     up = snd.Uploader("http://x/ingest", "K", "L", opener=lambda r, timeout: _Reply(b"{}"))

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Two senders on one device (#1545): a second start hands an event to a running practice
-sender, refuses one already in an event, and --stop and --replace end the running one.
+"""Two senders on one device (#1545, #1605): every start stops the sender that runs on this
+device and starts itself, and --stop ends the running one.
 Run: python3 tests/test_sender_handover.py"""
 import os, socket, sys, threading, time
 
@@ -28,72 +28,76 @@ def _second(argv, port):
     return snd.main(argv + ["--dashboard-port", str(port), "--no-browser", "--duration", "2"])
 
 
-@ts._slow_poll
-def t_a_second_start_hands_the_event_to_a_running_practice_sender():
-    relay, listen = ts._FakeRelay(), base._free_udp_port()
-    run = ts._Run(["--listen", str(listen)], seconds=6.0, packets_to=listen)
-    try:
-        _ready(run)
-        code = _second(["--url", _ingest(relay), "--code", _CODE, "--listen", str(listen)], run.port)
-        assert code == 0, f"the handover ends the second start without an error: {code}"
-        event = ts._get(run.port, "/settings")[1]["event"]
-        assert event and event["joined"], f"the running sender joined the event: {event}"
-        out = run.out.getvalue()
-        assert "The running sender now sends to the event" in out, out
-        assert "http://127.0.0.1:%d/" % run.port in out, "the note names the running sender's dashboard"
-    finally:
-        code, out = run.finish()
-        relay.close()
-    assert code == 0, out
+def _replaced(run, argv, wait_for):
+    """A second start with `argv` on the running sender's ports, while `run` sends; it must stop
+    `run` and serve itself until `wait_for(status)` holds. Returns the second start's exit code."""
+    done = {}
+    second = threading.Thread(target=lambda: done.update(code=snd.main(
+        argv + ["--dashboard-port", str(run.port), "--no-browser", "--duration", "3"])), daemon=True)
+    second.start()
+    run._thread.join(10)
+    assert not run._thread.is_alive(), "the running sender stopped for the new start"
+    run.until(lambda: wait_for(ts._get(run.port, "/status")[1] or {}), "the new sender serving on the same ports")
+    second.join(15)
+    return done.get("code")
+
+
+def t_a_second_start_stops_the_running_sender_and_starts():
+    listen = base._free_udp_port()
+    run = ts._Run(["--listen", str(listen)], seconds=30.0, packets_to=listen)
+    _ready(run)
+    code = _replaced(run, ["--listen", str(listen), "--speed-unit", "mph"],
+                     lambda st: st.get("speed_unit") == "mph")
+    out = run.finish()[1]
+    assert code == 0, f"the new start runs without --replace: {code} {out}"
 
 
 @ts._slow_poll
-def t_a_handover_names_the_options_the_running_sender_does_not_take():
+def t_the_invite_command_stops_a_practice_sender_and_sends_itself():
     relay, listen = ts._FakeRelay(), base._free_udp_port()
-    run = ts._Run(["--listen", str(listen)], seconds=5.0, packets_to=listen)
+    run = ts._Run(["--listen", str(listen)], seconds=30.0, packets_to=listen)
     try:
         _ready(run)
-        code = _second(["--url", _ingest(relay), "--code", _CODE, "--listen", str(listen), "--tui",
-                        "--units", "imperial"], run.port)
-        assert code == 0
-        out = run.out.getvalue()
-        assert "--tui" in out and "--units" in out and "--replace" in out, \
-            f"the note lists the options left out and how to start with them: {out}"
+        code = _replaced(run, ["--url", _ingest(relay), "--code", _CODE, "--listen", str(listen)],
+                         lambda st: st.get("mode") == "event")
+        assert code == 0, f"the invite command runs itself, no handover: {code}"
+        assert "now sends to the event" not in run.out.getvalue(), "nothing is handed to the old sender"
     finally:
         run.finish()
         relay.close()
 
 
 @ts._slow_poll
-def t_a_second_start_does_not_take_over_a_sender_in_an_event():
+def t_a_second_start_stops_a_sender_in_an_event_too():
     relay, listen = ts._FakeRelay(), base._free_udp_port()
-    run = ts._Run(ts._event_argv(relay, listen), seconds=5.0, packets_to=listen)
+    run = ts._Run(ts._event_argv(relay, listen), seconds=30.0, packets_to=listen)
     try:
         _ready(run)
-        code = _second(["--url", _ingest(relay), "--code", _CODE + "x", "--listen", str(listen)], run.port)
-        assert code == 2, f"a sender already in an event is not taken over: {code}"
-        out = run.out.getvalue()
-        assert "already sends to an event" in out and "--replace" in out, out
-        assert run.status()["mode"] == "event", "the running sender goes on"
+        code = _replaced(run, ["--listen", str(listen)], lambda st: st.get("mode") == "practice")
+        assert code == 0, f"a start replaces a sender in an event as well: {code}"
     finally:
         run.finish()
         relay.close()
 
 
-@ts._slow_poll
-def t_a_practice_sender_that_joined_an_event_is_not_taken_over_either():
-    relay, listen = ts._FakeRelay(), base._free_udp_port()
-    run = ts._Run(["--listen", str(listen)], seconds=6.0, packets_to=listen)
+def t_a_check_or_a_start_without_a_dashboard_leaves_a_running_sender_alone():
+    listen = base._free_udp_port()
+    run = ts._Run(["--listen", str(listen)], seconds=30.0, packets_to=listen)
     try:
-        token = _ready(run)
-        st, _ = ts._request("POST", run.port, "/settings", body={"join": ts._cmd(relay)},
-                            headers={"X-Sender-Token": token})
-        assert st == 200
-        code = _second(["--url", _ingest(relay), "--code", _CODE + "x", "--listen", str(listen)], run.port)
-        assert code == 2 and "already sends to an event" in run.out.getvalue()
+        _ready(run)
+        import io
+        old, sys.stdout = sys.stdout, io.StringIO()
+        try:
+            for argv in (["--url", "http://127.0.0.1:9/console/drive/ingest", "--code", _CODE, "--check"],
+                         ["--no-dashboard", "--tui"]):
+                snd.main(argv + ["--listen", str(base._free_udp_port()), "--bind", "127.0.0.1",
+                                 "--dashboard-port", str(run.port), "--duration", "1"])
+        finally:
+            sys.stdout = old
+        assert run._thread.is_alive(), "neither serves the dashboard port, so neither stops its sender"
     finally:
+        snd.main(["--stop", "--dashboard-port", str(run.port)])
         run.finish()
-        relay.close()
 
 
 def t_stop_ends_a_running_sender():
@@ -126,19 +130,6 @@ def t_replace_ends_the_running_sender_and_starts_this_one():
     second.join(15)
     out = run.finish()[1]
     assert done.get("code") == 0, f"the new sender ran: {done} {out}"
-
-
-def t_a_busy_port_names_a_running_sender():
-    listen = base._free_udp_port()
-    run = ts._Run(["--listen", str(listen)], seconds=5.0, packets_to=listen)
-    try:
-        _ready(run)
-        code = _second(["--listen", str(listen)], run.port)
-        out = run.out.getvalue()
-        assert code == 2 and "A racecast sender already runs on this device" in out, out
-        assert "--stop" in out and "--replace" in out, out
-    finally:
-        run.finish()
 
 
 def t_a_busy_port_of_another_app_says_so():

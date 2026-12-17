@@ -422,6 +422,8 @@
         <p id="update-text"></p>
         <button type="button" class="btn" id="update-go" hidden>Install and restart</button>
         <p class="note" id="update-note"></p>
+        <button type="button" class="btn" id="stop-go" hidden>Stop sender</button>
+        <p class="note" id="stop-note"></p>
       </div>
       <button type="button" class="done" id="close-settings">Back to the dashboard</button>
     </div>
@@ -1174,6 +1176,7 @@
 
   // Settings
   var settings = null, runToken = null, posting = false, lanWanted = null, lanAsked = 0, remote = false;
+  var stopped = false;
   var signingUp = false, signupRefused = false;
   var handover = P.handoverCommand(location.hash), handoverShown = null;   // a command from the invite page
   if (handover !== null || /^#join=/.test(location.hash)) history.replaceState(null, "", location.pathname + location.search);   // a refused sign-up keeps its note until the next try
@@ -1229,6 +1232,7 @@
     if (ub.tone) $("update-text").setAttribute("data-tone", ub.tone);
     else $("update-text").removeAttribute("data-tone");
     $("update-go").hidden = !ub.button;
+    $("stop-go").hidden = !local || stopped;
     note("update-note", ub.note, ub.tone === "bad" ? "bad" : "");
     document.querySelectorAll('.seg[data-pref="speed"] button, .seg[data-pref="temp"] button').forEach(function (b) { b.disabled = !local; });
     var lan = lanState();
@@ -1419,6 +1423,25 @@
       }
     }, function () {
       note("update-note", "The sender does not answer. Is it still running?", "bad");
+    }).then(function () {
+      go.disabled = false;
+    });
+  });
+  $("stop-go").addEventListener("click", function () {
+    if (!runToken) return;
+    var go = $("stop-go");
+    go.disabled = true;
+    timed("/quit", {method: "POST", body: "{}",
+      headers: {"Content-Type": "application/json", "X-Sender-Token": runToken}}, SETTINGS_TIMEOUT_MS).then(function (r) {
+      if (!r.ok) {
+        note("stop-note", "The sender did not stop.", "bad");
+        return;
+      }
+      stopped = true;
+      note("stop-note", "The sender stopped. To start it again, run the start command in the terminal.");
+      drawSettings();
+    }, function () {
+      note("stop-note", "The sender does not answer. Is it still running?", "bad");
     }).then(function () {
       go.disabled = false;
     });
