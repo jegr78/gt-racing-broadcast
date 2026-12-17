@@ -143,6 +143,7 @@ EVENT_MAX_AGE_S = 36 * 3600     # the relay never keeps an invite longer
 RUN_FILE = "racecast-sender-run-%d.json"   # beside the settings: proves a running sender to another start
 PROOF_NONCE = 64           # the longest nonce a proof request may carry
 STOP_WAIT_S = 10.0         # a stopping sender flushes its last packets before its ports are free
+QUIT_GRACE_S = 3.0         # then a stop frees the ports itself: a-Shell's Ctrl+C can leave a run without its loop
 SIGNUP_TIMEOUT_S = 6.0     # inside the page's 10 s wait for the settings answer
 SETTINGS_TIMEOUT_S = 10.0  # a join on a busy machine answers late
 UPDATE_API = "https://api.github.com/repos/jegr78/gt-racing-broadcast/releases/"
@@ -5894,12 +5895,21 @@ def _main(parser, args):
             _tell("The event you joined is older than 36 hours, so the sender forgot it")
     stop, closing = threading.Event(), threading.Event()   # closing ends the Race Control poll
     quit_asked = threading.Event()             # a --stop or --replace on this device
+    finished = threading.Event()
     updated = []
     if dash is not None:
+        def free_ports():
+            if not finished.wait(QUIT_GRACE_S):
+                closing.set()
+                dash.close()
+                feed.stop()
+                sender.close()
+
         def quit_run():
             _tell("Stopping: a new start or Stop sender ended this run")
             quit_asked.set()
             stop.set()
+            threading.Thread(target=free_ports, name="free-ports", daemon=True).start()
         dash.on_quit = quit_run
 
         def restart(version):
@@ -5982,6 +5992,7 @@ def _main(parser, args):
             feed.stop()
         sender.close()
         _restore_signals(signals)
+        finished.set()
     _tell("stopped")
     if practice:
         _say("stopped: received %d" % sender.stats["received"])
