@@ -218,6 +218,7 @@ import league_result
 import league_service
 import league_widgets
 import driver_ingest    # driver telemetry connections behind the invite (#1111)
+import sender_release   # the release stamped into the served sender script (#1600)
 import driver_race      # race distance, gaps and finish from driver telemetry (#1112)
 import driver_telemetry  # the league's switch for the driver features (#1572)
 import live_timing      # the on-air live timing table's data (#1416)
@@ -16602,7 +16603,7 @@ class RelayHandler(BaseHTTPRequestHandler):
         if rest == ["status"] and method == "GET":
             return self._drive_status(invite, hub)
         if rest == ["sender.py"] and method == "GET":
-            return self._send_file(self.ctx.sender_script_path, "text/x-python; charset=utf-8")
+            return self._drive_sender_script()
         if rest == ["register"] and method == "POST":
             client, body = self._drive_signup_body()
             if body is None:
@@ -16700,6 +16701,26 @@ class RelayHandler(BaseHTTPRequestHandler):
         entry = hub.entry_for(reg["conn"], req["entry"])
         return self._drive_issue(invite, hub, client, entry, req["name"], segment, besides=reg["conn"])
 
+    def _drive_sender_script(self):
+        """The sender script with this relay's release stamped in."""
+        try:
+            with open(self.ctx.sender_script_path, encoding="utf-8") as fh:
+                text = fh.read()
+        except OSError:
+            return self._send({"error": "file not found"}, 404)
+        try:
+            text = sender_release.stamp(text, self.ctx.app_version)
+        except ValueError:
+            pass  # an unusable label leaves the script a dev copy
+        body = text.encode("utf-8")
+        self.send_response(200)
+        self.send_header("Content-Type", "text/x-python; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(body)
+        return None
+
     def _drive_status(self, invite, hub):
         """Where the driver's own registration stands, for the invite page."""
         reg = driver_invite.verify(invite, self.headers.get("X-Driver-Code"))
@@ -16721,7 +16742,7 @@ class RelayHandler(BaseHTTPRequestHandler):
             state = "receiving" if idle < DRIVE_QUIET_S else "quiet"
         shown = req or reg
         return self._send({"state": state, "entry": shown.get("entry"), "segment": shown.get("segment"),
-                           "name": shown.get("name"),
+                           "name": shown.get("name"), "release": hub.release,
                            "quiet_s": round(idle) if state == "quiet" else None,
                            "segments": self._drive_entry_segments(shown.get("entry"))}, no_store=True)
 
@@ -19408,7 +19429,7 @@ def main():
         threading.Thread(target=broadcast_floor.run, daemon=True).start()
     _hub_invite = driver_invite.Cache(driver_invite.path_in(runtime))
     driver_hub = driver_ingest.Hub(multi_lobby=lambda: not relay.solo, on_sample=race_svc.update,
-                                   invite_id=lambda: (_hub_invite.get() or {}).get("id"))
+                                   invite_id=lambda: (_hub_invite.get() or {}).get("id"), release=APP_VERSION)
     # League result export (#1254): the service settings are read per send, so a
     # profile edit applies without a restart.
     league_exporter = league_result.Exporter(

@@ -157,6 +157,14 @@ def t_speed_and_temperature_follow_the_sender_each_on_its_own():
     assert 'var SENT = {speed: "speed_unit", temp: "temp_unit"};' in src, "both choices are sender settings"
 
 
+def t_settings_name_the_senders_release():
+    got = _run('[P.versionText({version: "2.0.0"}), P.versionText({version: "2.0.0-preview.main.96803fd"}),'
+               ' P.versionText({version: "dev"}), P.versionText(null), P.versionText({})]')
+    if got is None:
+        return
+    assert got == ["racecast-sender v2.0.0", "racecast-sender v2.0.0-preview.main.96803fd",
+                   "racecast-sender, development copy", "", ""], got
+
 def t_the_qr_code_matches_the_reference_encoders():
     cases = json.loads(_text(QR_VECTORS))["cases"]
     expr = "[%s]" % ",".join("P.qr(%s, %s)" % (json.dumps(c["text"]), -1 if c["mask"] is None else c["mask"])

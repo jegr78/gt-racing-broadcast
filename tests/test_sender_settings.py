@@ -187,8 +187,9 @@ def t_status_in_event_mode_tells_race_control_playstation_and_upload():
                                   and b["playstation"]["rate_hz"] > 0 else None)(run.status()),
                          "a pending registration and the PlayStation link")
         assert set(body) == {"mode", "race_control", "playstation", "upload", "forward", "lan", "speed_unit",
-                             "temp_unit", "version"}, body
-        assert body["mode"] == "event" and body["version"] == snd.VERSION, body
+                             "temp_unit", "version", "protocol"}, body
+        assert body["mode"] == "event" and body["version"] == snd.RELEASE == "dev", body
+        assert body["protocol"] == snd.PROTOCOL, body
         rc = body["race_control"]
         assert rc["entry"] == "Team A #1" and isinstance(rc["since_s"], int), rc
         ps = body["playstation"]

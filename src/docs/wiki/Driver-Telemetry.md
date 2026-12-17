@@ -333,6 +333,9 @@ settings but cannot change them.
   port in that app. **Remove** stops one. See [Which setup](#which-setup) for each app.
 - **This screen.** What the tyres show and which widgets this screen hides. Each screen
   keeps its own choice, so the tablet can show Simple while the PC shows Full.
+- **Sender.** The racecast release this copy of the sender came from, like
+  `racecast-sender v2.0.0`. A copy from the source tree says `development copy`.
+  `--version` prints the same.
 
 ![Settings: the phone or tablet switch with its QR code](images/sender-settings-qr.png)
 

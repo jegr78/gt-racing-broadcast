@@ -88,8 +88,11 @@ decrypts and filters, so a new field never needs a sender update.
 Packets of any GT7 format (`A`, `B`, `~`) are accepted; the sender script requests `A`
 so a driver's other receivers keep working.
 
-Reply `200`: `{"ok": true, "v": 1, "rate_hz": 20, "accepted": N}`. A client follows
-`rate_hz` from every reply.
+Reply `200`: `{"ok": true, "v": 1, "sender": 2, "release": "2.0.0", "rate_hz": 20, "accepted": N}`.
+A client follows `rate_hz` from every reply. `sender` is the protocol of the sender script
+this relay ships; a sender with a lower `PROTOCOL` tells its driver to download it again.
+`release` is the relay's racecast release without its `v`, `dev` for a build without one;
+`GET /console/drive/status` names it too, so a waiting sender learns it before approval.
 
 | Status | Meaning | Client action |
 |---|---|---|

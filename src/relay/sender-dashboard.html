@@ -413,6 +413,10 @@
         <h3>Widgets</h3>
         <div id="widget-list"></div>
       </div>
+      <div class="card">
+        <h3>Sender</h3>
+        <p id="sender-version"></p>
+      </div>
       <button type="button" class="done" id="close-settings">Back to the dashboard</button>
     </div>
   </section>
@@ -590,6 +594,12 @@
 
   // The speed and temperature units the sender is set to, which win over this screen's last
   // choice; a missing or unknown one is null.
+  function versionText(st) {
+    var v = st && st.version;
+    if (typeof v !== "string" || !v) return "";
+    return v === "dev" ? "racecast-sender, development copy" : "racecast-sender v" + v;
+  }
+
   function units(st) {
     var sp = st && st.speed_unit, t = st && st.temp_unit;
     return {speed: sp === "kmh" || sp === "mph" ? sp : null, temp: t === "c" || t === "f" ? t : null};
@@ -842,7 +852,7 @@
     return null;
   }
 
-  root.SenderPage = {bar: bar, eventBlock: eventBlock, signupBlock: signupBlock, handoverCommand: handoverCommand, handoverAdvice: handoverAdvice, heartbeat: heartbeat, units: units, scannable: scannable, switched: switched, switchDeadline: switchDeadline, qr: qr, retryDelay: retryDelay, UPLOAD_AMBER_S: UPLOAD_AMBER_S,
+  root.SenderPage = {bar: bar, eventBlock: eventBlock, signupBlock: signupBlock, handoverCommand: handoverCommand, handoverAdvice: handoverAdvice, heartbeat: heartbeat, units: units, versionText: versionText, scannable: scannable, switched: switched, switchDeadline: switchDeadline, qr: qr, retryDelay: retryDelay, UPLOAD_AMBER_S: UPLOAD_AMBER_S,
     UPLOAD_RED_S: UPLOAD_RED_S};
 })(window);
 </script>
@@ -1165,6 +1175,7 @@
   function drawSettings() {
     var local = !!settings && !remote;
     $("readonly").hidden = !remote;
+    $("sender-version").textContent = P.versionText(status);
     document.querySelectorAll('.seg[data-pref="speed"] button, .seg[data-pref="temp"] button').forEach(function (b) { b.disabled = !local; });
     var lan = lanState();
     var result = lanWanted === null ? null : P.switched(lanWanted, lanAsked, switching, status, statusAt);
