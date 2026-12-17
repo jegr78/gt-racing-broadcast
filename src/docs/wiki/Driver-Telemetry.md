@@ -357,8 +357,15 @@ iOS pauses a-Shell as soon as Safari comes to the front, and the upload stops wi
 So on an iPhone the sender opens its dashboard in a-Shell's own browser
 (`internalbrowser`): the same page as on every other device, while a-Shell stays in
 front and keeps uploading. Keep a-Shell in front and the phone charging, as the invite
-page says. The browser button in a-Shell's toolbar shows the dashboard again, a swipe
-from the left edge goes back to the terminal, where **ctrl** then `c` stops the sender.
+page says. Hold the phone the way you will use it before you start the sender: a-Shell
+can move its browser partly off the screen when the phone turns, and a reload does not
+bring it back.
+
+To stop the sender, tap **>_** at the top of a-Shell's browser for the terminal, then the
+**^** button in the bar above the keyboard, then `c`. That is Ctrl+C, which an iPhone
+keyboard lacks; the sender's start line says the same. The browser button in a-Shell's
+toolbar shows the dashboard again. When iOS takes the sender's network socket while
+a-Shell was in the background, the sender opens it again and says so.
 
 If a-Shell's browser does not open, the sender says so once. Start it with `--tui`
 instead: it then opens no browser and shows gear, speed, delta, fuel, tyres, lap times

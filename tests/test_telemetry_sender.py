@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The driver telemetry sender and the simulated PS5 (#1110), end to end on loopback.
 Run: python3 tests/test_telemetry_sender.py"""
-import ast, importlib.util, io, json, os, socket, struct, sys, tempfile, threading, time, unicodedata
+import ast, errno, importlib.util, io, json, os, socket, struct, sys, tempfile, threading, time, unicodedata
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -717,6 +717,52 @@ def t_receiver_survives_windows_udp_errors_and_skips_oversized_packets():
     assert [sender.receive_once() for _ in range(4)] == [False, False, False, True]
     assert sender.stats["oversized"] == 2 and up.pending() == 1, sender.stats
 
+
+
+def t_a_socket_the_system_took_away_opens_again_on_the_same_port():
+    class Taken:
+        closed = False
+
+        def recvfrom(self, n):
+            raise OSError(errno.ENOTCONN, "Socket is not connected")   # iOS after a suspended app
+
+        def close(self):
+            Taken.closed = True
+    up = snd.Uploader("http://x/ingest", "K", "L", opener=lambda r, timeout: _Reply(b"{}"))
+    said = []
+    sender = snd.Sender(up, listen=0, bind="127.0.0.1", say=said.append)
+    port = sender.sock.getsockname()[1]
+    sender.sock.close()
+    sender.sock = Taken()
+    assert sender.receive_once() is False, "a lost socket costs one round, not the sender"
+    assert Taken.closed, "the lost socket is closed before a new one opens"
+    tx = _udp()
+    try:
+        assert sender.sock.getsockname() == ("127.0.0.1", port), "the new socket listens where the old one did"
+        tx.sendto(b"\0" * 296, ("127.0.0.1", port))
+        assert sender.receive_once(), "the new socket receives"
+    finally:
+        tx.close()
+        sender.close()
+    assert any("opened it again" in x for x in said), said
+
+
+def t_the_stop_keys_name_a_shells_control_button_on_an_iphone():
+    assert snd.stop_keys(platform="linux", machine="x86_64") == "press Ctrl+C"
+    for platform, machine in (("ios", ""), ("darwin", "iPhone15,2"), ("darwin", "iPad13,1")):
+        keys = snd.stop_keys(platform=platform, machine=machine)
+        assert "^" in keys and "then c" in keys and keys.isascii(), \
+            f"an iPhone has no Ctrl key: name a-Shell's control button ({platform}, {machine}): {keys}"
+
+def t_a_closed_sender_never_opens_its_socket_again():
+    up = snd.Uploader("http://x/ingest", "K", "L", opener=lambda r, timeout: _Reply(b"{}"))
+    sender = snd.Sender(up, listen=0, bind="127.0.0.1", say=lambda line: None)
+    sender.close()
+    try:
+        sender.receive_once()
+    except OSError:
+        pass  # a closed sender may fail its last read
+    assert sender.sock.fileno() == -1, "close() is final: no socket opens after it"
 
 def t_a_failed_search_tells_the_driver_to_name_the_console():
     class Sock:
