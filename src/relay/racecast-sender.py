@@ -31,8 +31,8 @@ read from the packets on this device only; nothing of it goes to the relay.
   --no-browser      do not open the page in the browser at start
 Without --url and --code the sender runs the dashboard alone, for practice; pasting the
 invite page's command under Settings, Event joins the event without a restart. Running that
-command while a practice sender runs hands the event to it. --stop stops the sender that
-runs on this device; --replace stops it and starts this command in its place.
+Every start first stops a sender that runs on this device, so it always starts; --stop
+only stops that sender. On an iPhone, Settings, Stop sender in the dashboard stops it.
 
 Updates: outside an event the sender asks GitHub for a newer release at start and every 6
 hours (not a copy from the source tree, nor with --no-update-check or RACECAST_UPDATE_CHECK=0).
@@ -152,7 +152,6 @@ UPDATE_MAX_BYTES = 64 * 1024 * 1024
 UPDATE_ENV = "RACECAST_UPDATE_CHECK"   # 0 turns the update check off
 SCRIPT_ASSET = "racecast-sender.py"
 RELEASE_FORM = re.compile(r"(\d{1,4})\.(\d{1,4})\.(\d{1,4})(-preview\.[0-9A-Za-z.-]{1,64})?\Z")
-HANDOVER_TAKES = ("url", "code", "dashboard_port", "no_browser", "duration")   # what a handover uses
 SWAP_TRIES = 20           # Windows frees an exclusive port once the last connection on it closes
 ROUTE_PROBE = "192.0.2.1"   # TEST-NET-1: picks the default-route interface, never contacted
 NAME = re.compile(r"[A-Za-z0-9 _.\-]{1,32}\Z")   # the relay accepts these names only
@@ -1513,6 +1512,8 @@ DASHBOARD_HTML = r'''<!doctype html>
         <p id="update-text"></p>
         <button type="button" class="btn" id="update-go" hidden>Install and restart</button>
         <p class="note" id="update-note"></p>
+        <button type="button" class="btn" id="stop-go" hidden>Stop sender</button>
+        <p class="note" id="stop-note"></p>
       </div>
       <button type="button" class="done" id="close-settings">Back to the dashboard</button>
     </div>
@@ -2265,6 +2266,7 @@ DASHBOARD_HTML = r'''<!doctype html>
 
   // Settings
   var settings = null, runToken = null, posting = false, lanWanted = null, lanAsked = 0, remote = false;
+  var stopped = false;
   var signingUp = false, signupRefused = false;
   var handover = P.handoverCommand(location.hash), handoverShown = null;   // a command from the invite page
   if (handover !== null || /^#join=/.test(location.hash)) history.replaceState(null, "", location.pathname + location.search);   // a refused sign-up keeps its note until the next try
@@ -2320,6 +2322,7 @@ DASHBOARD_HTML = r'''<!doctype html>
     if (ub.tone) $("update-text").setAttribute("data-tone", ub.tone);
     else $("update-text").removeAttribute("data-tone");
     $("update-go").hidden = !ub.button;
+    $("stop-go").hidden = !local || stopped;
     note("update-note", ub.note, ub.tone === "bad" ? "bad" : "");
     document.querySelectorAll('.seg[data-pref="speed"] button, .seg[data-pref="temp"] button').forEach(function (b) { b.disabled = !local; });
     var lan = lanState();
@@ -2510,6 +2513,25 @@ DASHBOARD_HTML = r'''<!doctype html>
       }
     }, function () {
       note("update-note", "The sender does not answer. Is it still running?", "bad");
+    }).then(function () {
+      go.disabled = false;
+    });
+  });
+  $("stop-go").addEventListener("click", function () {
+    if (!runToken) return;
+    var go = $("stop-go");
+    go.disabled = true;
+    timed("/quit", {method: "POST", body: "{}",
+      headers: {"Content-Type": "application/json", "X-Sender-Token": runToken}}, SETTINGS_TIMEOUT_MS).then(function (r) {
+      if (!r.ok) {
+        note("stop-note", "The sender did not stop.", "bad");
+        return;
+      }
+      stopped = true;
+      note("stop-note", "The sender stopped. To start it again, run the start command in the terminal.");
+      drawSettings();
+    }, function () {
+      note("stop-note", "The sender does not answer. Is it still running?", "bad");
     }).then(function () {
       go.disabled = false;
     });
@@ -3722,9 +3744,19 @@ def _on_ios(platform=None, machine=None):
     return platform == "ios" or machine.startswith(("iPhone", "iPad"))
 
 
-def stop_keys(platform=None, machine=None):
-    """What stops the sender on this device: an iPhone keyboard has no Ctrl key, a-Shell's bar has one."""
-    return "tap ^ in the bar above the keyboard, then c," if _on_ios(platform, machine) else "press Ctrl+C"
+def stop_keys(platform=None, machine=None, page=True):
+    """What stops the sender on this device. On an iPhone a-Shell's Ctrl+C may give the prompt back
+    while the sender runs on, so the dashboard's button does it; without the page only Ctrl+C is left."""
+    if not _on_ios(platform, machine):
+        return "press Ctrl+C"
+    return "tap Stop sender in the dashboard's Settings" if page else "tap ^ in the bar above the keyboard, then c,"
+
+
+def fresh_start(platform=None, machine=None):
+    """The one step that frees this device from a sender that no longer answers."""
+    if _on_ios(platform, machine):
+        return "Close a-Shell in the app switcher, open it again and start the sender"
+    return "Close the window where the other sender runs, then start this one again"
 
 
 def browser_launch(url, platform=None, env=None, which=shutil.which, machine=None):
@@ -5593,23 +5625,9 @@ def _stop_running(port, wait=STOP_WAIT_S):
     return False
 
 
-def _given_options(parser, args, taken=HANDOVER_TAKES):
-    """The options of this command line that a handover leaves out, as typed."""
-    defaults = vars(parser.parse_args([]))
-    out = []
-    for action in parser._actions:
-        dest = action.dest
-        if dest in taken or not action.option_strings or dest == "help":
-            continue
-        if getattr(args, dest, None) != defaults.get(dest):
-            out.append(action.option_strings[-1] if action.option_strings[-1].startswith("--")
-                       else action.option_strings[0])
-    return out
-
-
-def _open_sender(args, up, forward, tell):
-    """The Sender on its ports; after --replace it waits for the stopped sender to free them."""
-    deadline = time.monotonic() + (STOP_WAIT_S if args.replace else 0.0)
+def _open_sender(args, up, forward, tell, stopped=False):
+    """The Sender on its ports; after a stopped sender it waits for that one to free them."""
+    deadline = time.monotonic() + (STOP_WAIT_S if stopped or args.replace else 0.0)
     while True:
         try:
             return Sender(up, console=args.console, listen=args.listen, forward=forward,
@@ -5619,37 +5637,6 @@ def _open_sender(args, up, forward, tell):
             if "no network interface" in str(exc) or time.monotonic() >= deadline:
                 raise
             time.sleep(0.1)
-
-
-def _hand_over(parser, args):
-    """Give this event command to a practice sender already running on this device. None when
-    none runs there, else the exit code."""
-    port = args.dashboard_port
-    running = running_sender(port)
-    if running is None:
-        return None
-    page = "http://127.0.0.1:%d/" % port
-    event = running.get("event")
-    if event is None or event.get("joined"):
-        _tell("A racecast sender already sends to an event on this device (dashboard %s). "
-              "To send with this code, start the command again with --replace" % page)
-        return 2
-    try:
-        st, answer = _local_call(port, "POST", "/settings", token=running["token"],
-                                 body={"join": "--url %s --code %s" % (shlex.quote(args.url), shlex.quote(args.code))},
-                                 timeout=SETTINGS_TIMEOUT_S)
-    except OSError as exc:
-        _tell("The running racecast sender did not take the event: %s" % exc)
-        return 2
-    if st != 200:
-        _tell("The running racecast sender did not take the event: %s" % answer)
-        return 2
-    _tell("The running sender now sends to the event; its dashboard: %s" % page)
-    left = _given_options(parser, args)
-    if left:
-        _tell("It keeps its own settings, so %s did not apply. To start with them, run the command "
-              "again with --replace" % ", ".join(left))
-    return 0
 
 
 def _start_dashboard(args, up, sender, settings, path, poll=None, tui=None, saved=None):
@@ -5671,11 +5658,11 @@ def _start_dashboard(args, up, sender, settings, path, poll=None, tui=None, save
     return feed, dash
 
 
-def _hold_after_end(poll, until, quit_asked=None):
+def _hold_after_end(poll, until, quit_asked=None, keys=None):
     """The broadcast ended this code: keep the dashboard and the Race Control state until Ctrl+C
     (or `until`, the end of --duration), so the page shows why."""
     _tell("Nothing goes to the broadcast any more. Register again on the invite page and run its new "
-          "command. The dashboard stays open until you " + stop_keys().rstrip(","))
+          "command. The dashboard stays open until you " + (keys or stop_keys()).rstrip(","))
     if poll is not None:
         poll.poll_once()
     while (until is None or time.monotonic() < until) and not (quit_asked is not None and quit_asked.is_set()):
@@ -5781,7 +5768,7 @@ def main(argv=None):
     parser.add_argument("--stop", action="store_true",
                         help="stop the sender that runs on this device, then end")
     parser.add_argument("--replace", action="store_true",
-                        help="stop the sender that runs on this device, then start this one")
+                        help="kept for older commands: every start stops the sender that runs on this device")
     parser.add_argument("--no-browser", action="store_true",
                         help="do not open the dashboard in the browser at start")
     parser.add_argument("--update", action="store_true",
@@ -5823,14 +5810,14 @@ def _main(parser, args):
     if args.update:
         return _update_now(args)
     remove_old_copy()
-    if args.replace:
-        if _stop_running(args.dashboard_port) is False:
-            _tell("The running sender did not stop in time, so this one cannot start")
-            return 2
-    elif args.code and args.url and not args.check:
-        handed = _hand_over(parser, args)
-        if handed is not None:
-            return handed
+    stopped = None
+    if args.replace or not (args.check or args.no_dashboard):
+        stopped = _stop_running(args.dashboard_port)   # a start always starts: an earlier run makes room
+    if stopped is False:
+        _tell("A sender that ran before does not stop. " + fresh_start())
+        return 2
+    if stopped:
+        _tell("The sender that was still running is stopped. Starting this one")
     path = settings_path()
     saved = load_settings(path)
     unit_set = UNIT_SETS.get(args.units, (None, None))
@@ -5870,7 +5857,7 @@ def _main(parser, args):
                 parser.error("--name takes up to 32 ASCII letters, digits, spaces, _ . -")
             up = Uploader(args.url, args.key, args.name, tell=tell)
     try:
-        sender = _open_sender(args, up, forward, tell)
+        sender = _open_sender(args, up, forward, tell, stopped=bool(stopped))
     except OSError as exc:
         port = args.listen if args.listen is not None else args.receive_port
         _say(f"cannot receive on UDP {port}: {exc}. Another app on this device may own "
@@ -5878,8 +5865,7 @@ def _main(parser, args):
         if "no network interface" in str(exc):
             tell("The sender cannot start: this device is on no network")
         elif running_sender(args.dashboard_port) is not None:
-            tell("The sender cannot start: A racecast sender already runs on this device and uses UDP port %d. "
-                 "Stop it with --stop, or start this one with --replace" % port)
+            tell("The sender cannot start: a sender that ran before still holds its place. " + fresh_start())
         else:
             tell("The sender cannot start: another app on this device uses UDP port %d" % port)
         if args.check:
@@ -5911,7 +5897,7 @@ def _main(parser, args):
     updated = []
     if dash is not None:
         def quit_run():
-            _tell("Another start on this device stops this sender")
+            _tell("Stopping: a new start or Stop sender ended this run")
             quit_asked.set()
             stop.set()
         dash.on_quit = quit_run
@@ -5937,14 +5923,15 @@ def _main(parser, args):
         threading.Thread(target=check.run, args=(closing, how), name="update-check", daemon=True).start()
     poster = None
     tui_stop, signals = threading.Event(), {}
+    keys = stop_keys(page=dash is not None and tui is None)
     try:
         try:
             if practice:
                 event = saved.get("event")
                 if event and dash is not None and dash._joins() and dash.rejoin(event):
-                    _tell(f"started: {stop_keys()} to stop")
+                    _tell(f"started: {keys} to stop")
                 else:
-                    _tell(f"practice: no upload, nothing goes to the broadcast. {stop_keys().capitalize()} to stop")
+                    _tell(f"practice: no upload, nothing goes to the broadcast. {keys[0].upper() + keys[1:]} to stop")
                     if event:
                         _tell("A joined event is saved: the dashboard's Settings show it when the sender runs "
                               "without --tui and with its page")
@@ -5955,7 +5942,7 @@ def _main(parser, args):
                 poster.start()
                 _say("sending %sto %s%s" % ("as %r " % args.name if args.name else "", args.url,
                                                  " (listening, no heartbeat)" if args.listen is not None else ""))
-                _tell(f"started: {stop_keys()} to stop")
+                _tell(f"started: {keys} to stop")
             if poll is not None:
                 threading.Thread(target=poll.run, args=(closing,), name="race-control", daemon=True).start()
             if dash is not None and _wants_browser(args, tui):
@@ -5967,7 +5954,7 @@ def _main(parser, args):
             started = time.monotonic()
             sender.run(stop, duration=args.duration, status=tui is None)
             if getattr(up, "ended", None) and dash is not None:
-                _hold_after_end(poll, None if args.duration is None else started + args.duration, quit_asked)
+                _hold_after_end(poll, None if args.duration is None else started + args.duration, quit_asked, keys)
         except KeyboardInterrupt:
             stop.set()
         try:

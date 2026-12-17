@@ -40,7 +40,7 @@ Until the approval it says `Waiting for Race Control to approve you` and asks ag
 ten seconds. Once approved, it says `Approved by Race Control` and starts sending. Race Control may correct your
 name, entry or stint when it approves. A rejected registration stops working: the
 sender says to register again and sends no more. Its dashboard stays open with the reason
-until you press Ctrl+C. If you register twice, Race Control sees both
+until you stop the sender. If you register twice, Race Control sees both
 requests marked as duplicates and approves the one it trusts, so keep using the newest
 code and tell Race Control.
 
@@ -389,9 +389,12 @@ page says. Hold the phone the way you will use it before you start the sender: a
 can move its browser partly off the screen when the phone turns, and a reload does not
 bring it back.
 
-To stop the sender, tap **>_** at the top of a-Shell's browser for the terminal, then the
-**^** button in the bar above the keyboard, then `c`. That is Ctrl+C, which an iPhone
-keyboard lacks; the sender's start line says the same. The browser button in a-Shell's
+To stop the sender, tap **Stop sender** under **Settings**, **Sender** in the dashboard; the
+sender's start line says the same. Ctrl+C in a-Shell (the **^** button, then `c`) can give
+the prompt back while the sender runs on. Then simply start the sender again: the new start
+stops the old one. Never start a second copy beside a running one in some other way,
+because a-Shell runs both in one app and its Python can crash; closing a-Shell in the app
+switcher ends everything. The browser button in a-Shell's
 toolbar shows the dashboard again. When iOS takes the sender's network socket while
 a-Shell was in the background, the sender opens it again and says so.
 
@@ -416,19 +419,20 @@ uploads nothing. The numbers come from your PlayStation as usual, so a practice 
 in GT7 fills the page. To send to an event from there, paste the invite page's command under
 **Settings**, **Event**.
 
-Running the invite page's command while the practice sender still runs does the same: the
-new start finds the running sender through its dashboard on this device, hands it the
-event and ends with a note. Dashboard, apps and forwarding stay as they are; options of the
-new command line apart from `--url` and `--code` do not apply, and the note lists them. A
-sender that already sends to an event is not taken over, so a second driver's code on a
-shared device cannot replace it by accident.
+Every start first stops a sender that already runs on this device, then starts with its own
+command line. That holds in practice and in an event, also when the running sender sends
+with another driver's code: on a shared device the last start wins. Saved settings such as
+units and app addresses stay, because they live in the settings file.
 
-- `--stop` stops the sender that runs on this device.
-- `--replace` stops it and starts the new command in its place, with that command's options.
+- **Settings**, **Sender**, **Stop sender** in the dashboard stops the sender. Only the
+  device that runs it shows the button.
+- `--stop` stops the sender that runs on this device and starts none.
+- `--replace` still works and changes nothing, since every start replaces.
 
-When a port is taken, the sender says whether a racecast sender holds it, with these two
-hints, or another app. It finds a running sender only on its dashboard port, so a sender
-started with `--no-dashboard` or another `--dashboard-port` is not found.
+The sender finds a running sender only on its dashboard port, so one started with
+`--no-dashboard` or another `--dashboard-port` is not stopped. A start with `--check` or
+`--no-dashboard` stops no running sender either. When a port is taken by
+another app, the sender says so.
 
 The dashboard reads the packets on your device only. Nothing of it goes to the relay,
 and it does not slow the upload: the sender decrypts about every third packet for the
@@ -517,7 +521,7 @@ Each device that registers keeps at most three waiting requests per entry and st
 and eight in all. A further registration from it drops its own oldest waiting request,
 never someone else's, so a flood from one device cannot push out a real driver. A
 sender whose request was dropped says so once and sends no more. Its dashboard stays open
-with the reason until Ctrl+C. Register again. A
+with the reason until you stop the sender. Register again. A
 device can register at most 30 times a minute; beyond that the invite page asks it to
 try again in a minute. The relay holds at most 200 waiting requests. A new registration
 beyond that drops the oldest waiting request of the device that holds the most, so a
