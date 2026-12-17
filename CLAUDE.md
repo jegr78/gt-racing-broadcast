@@ -303,6 +303,10 @@ Security boundaries that apply everywhere:
   under `/console`). Widget values from the service reach the overlay pages only as text
   (`src/ui/league-widgets.js` builds elements, never parses markup) and only after the
   Director shows the widget.
+- The driver sender's update (#1600) asks GitHub's release API from the driver's device and
+  installs only the GitHub release asset whose SHA-256 digest and size match; the relay only
+  names its release, which caps the offer during an event, and never serves an update. The
+  install route of the sender's dashboard takes the same local guard as its settings.
 - No destructive HTTP endpoint for chat or cues: clear/import/pull stay producer-only CLI
   actions. A commentator's stream-link submission is own-rows-only and lands as pending,
   never auto-published.

@@ -196,6 +196,9 @@ def t_settings_offer_an_update_only_on_the_drivers_device():
     assert busy == {"text": "Installing v2.1.0", "button": False, "tone": "wait", "note": ""}, busy
     assert failed["button"] and failed["tone"] == "bad" and failed["note"] == "The update failed: no checksum", failed
     assert done["text"] == "Installed v2.1.0. The sender starts again." and not done["button"], done
+    ios = _run("P.updateBlock(%s, true)" % _upd(state="installed", note="Installed v2.1.0",
+                                                 restart_hint="In a-Shell, tap >_ and run the start command again."))
+    assert ios["text"] == "Installed v2.1.0. In a-Shell, tap >_ and run the start command again.", ios
     assert off == none == {"text": "", "button": False, "tone": "", "note": ""}, (off, none)
 
 def t_the_qr_code_matches_the_reference_encoders():

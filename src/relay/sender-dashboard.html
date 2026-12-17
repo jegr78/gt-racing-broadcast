@@ -614,7 +614,8 @@
     var v = typeof u.available === "string" ? u.available : "";
     if (u.state === "installing") return {text: String(u.note || ""), button: false, tone: "wait", note: ""};
     if (u.state === "installed") {
-      out.text = String(u.note || "") + ". The sender starts again.";
+      out.text = String(u.note || "") + ". " + (u.restart_hint ? String(u.restart_hint) : "The sender starts again.");
+      out.done = true;
       return out;
     }
     if (u.state === "failed") {
@@ -1091,7 +1092,7 @@
   }
 
   // Status bar
-  var status = null, statusAt = 0, shown = "", switching = 0, firstVersion = null;
+  var status = null, statusAt = 0, shown = "", switching = 0, firstVersion = null, installed = null;
 
   function drawBar() {
     var age = status ? (Date.now() - statusAt) / 1000 : 0;
@@ -1222,6 +1223,8 @@
     $("readonly").hidden = !remote;
     $("sender-version").textContent = P.versionText(status);
     var ub = P.updateBlock(status, local);
+    if (ub.done) installed = ub;
+    else if (!status && installed) ub = installed;   // the stopped sender no longer answers
     $("update-text").textContent = ub.text;
     if (ub.tone) $("update-text").setAttribute("data-tone", ub.tone);
     else $("update-text").removeAttribute("data-tone");

@@ -37,8 +37,9 @@ runs on this device; --replace stops it and starts this command in its place.
 Updates: the sender asks GitHub for a newer release at start and every 6 hours (not a copy
 from the source tree, nor with --no-update-check or RACECAST_UPDATE_CHECK=0). Joined to an
 event it offers only the release that event's broadcast runs. The dashboard's Settings install
-it and start the sender again; --update installs it from the terminal and ends. The file comes
-from the GitHub release and must match the checksum GitHub states for it.
+it and start the sender again (on Windows and in a-Shell the driver starts it again); --update
+installs it from the terminal and ends. The file comes from the GitHub release and must match
+the checksum GitHub states for it.
 
 The page's settings (network dashboard, speed unit, apps to send to, the joined event) are saved in
 racecast-sender-settings.json in this user's config directory; a switch on the command line
@@ -1704,7 +1705,8 @@ DASHBOARD_HTML = r'''<!doctype html>
     var v = typeof u.available === "string" ? u.available : "";
     if (u.state === "installing") return {text: String(u.note || ""), button: false, tone: "wait", note: ""};
     if (u.state === "installed") {
-      out.text = String(u.note || "") + ". The sender starts again.";
+      out.text = String(u.note || "") + ". " + (u.restart_hint ? String(u.restart_hint) : "The sender starts again.");
+      out.done = true;
       return out;
     }
     if (u.state === "failed") {
@@ -2181,7 +2183,7 @@ DASHBOARD_HTML = r'''<!doctype html>
   }
 
   // Status bar
-  var status = null, statusAt = 0, shown = "", switching = 0, firstVersion = null;
+  var status = null, statusAt = 0, shown = "", switching = 0, firstVersion = null, installed = null;
 
   function drawBar() {
     var age = status ? (Date.now() - statusAt) / 1000 : 0;
@@ -2312,6 +2314,8 @@ DASHBOARD_HTML = r'''<!doctype html>
     $("readonly").hidden = !remote;
     $("sender-version").textContent = P.versionText(status);
     var ub = P.updateBlock(status, local);
+    if (ub.done) installed = ub;
+    else if (!status && installed) ub = installed;   // the stopped sender no longer answers
     $("update-text").textContent = ub.text;
     if (ub.tone) $("update-text").setAttribute("data-tone", ub.tone);
     else $("update-text").removeAttribute("data-tone");
@@ -3866,11 +3870,12 @@ def _download(opener, url, dst, want, size):
         raise UpdateError("the download does not match the release's checksum")
 
 
-def swap_in(new, target, platform=None):
-    """Put the file `new` in place of the running `target`. Windows renames the running program
+def swap_in(new, target, platform=None, frozen=None):
+    """Put the file `new` in place of the running `target`. Windows renames a running program
     aside, since it cannot be overwritten; old_copy() names it, removed at the next start."""
     platform = sys.platform if platform is None else platform
-    if platform.startswith("win"):
+    frozen = getattr(sys, "frozen", False) if frozen is None else frozen
+    if platform.startswith("win") and frozen:
         old = old_copy(target)
         if os.path.exists(old):
             os.remove(old)
@@ -3971,7 +3976,7 @@ class UpdateCheck:
         with self._lock:
             return {"current": self.current, "enabled": self.enabled, "available": target,
                     "source": "event" if joined else "github", "state": self._state, "note": self._note,
-                    "failed": self._failed}
+                    "failed": self._failed, "restart_hint": restart_hint()}
 
     def announce(self, how):
         """Say once per version that it is out; `how` names the way to install it."""
@@ -4011,28 +4016,46 @@ class UpdateCheck:
         return True, "installed v%s" % target
 
 
-def restart_command(argv, frozen=None, executable=None, target=None):
+def restarts_itself(platform=None):
+    """True where the sender starts the updated copy by itself: not in a-Shell on iOS, and not
+    on Windows, where a new program would share the console with the prompt."""
+    platform = sys.platform if platform is None else platform
+    return not (_on_ios(platform) or platform.startswith("win"))
+
+
+def restart_hint(platform=None):
+    """What the driver does after an update the sender cannot start by itself."""
+    platform = sys.platform if platform is None else platform
+    if restarts_itself(platform):
+        return ""
+    if _on_ios(platform):
+        return "In a-Shell, tap >_ and run the start command again."
+    return "Run the start command again in the terminal."
+
+
+def restart_command(argv, frozen=None, executable=None, target=None, code=None):
     """The command that starts the updated sender like this run. The open page reloads itself,
     so the browser opens no second one."""
     frozen = getattr(sys, "frozen", False) if frozen is None else frozen
     target = target or update_path(frozen)
     args = [a for a in argv if a != "--update"]
+    if code is not None:
+        args = ["--code=" + code if a.startswith("--code=") else
+                code if i and args[i - 1] == "--code" else a for i, a in enumerate(args)]
     if "--no-browser" not in args:
         args.append("--no-browser")
     head = [target] if frozen else [executable or sys.executable, target]
     return head + args
 
 
-def relaunch(command, platform=None):
-    """Start `command` in place of this process; False where that is not possible (iOS)."""
-    platform = sys.platform if platform is None else platform
-    if _on_ios(platform):
+def relaunch(command, platform=None, environ=None):
+    """Run `command` in place of this process; False where the sender does not restart itself.
+    A frozen program starts as a fresh one, not as a child of this one's unpacked files."""
+    if not restarts_itself(platform):
         return False
     sys.stdout.flush()
-    if platform.startswith("win"):
-        subprocess.Popen(command)
-        return True
-    os.execv(command[0], command)
+    env = dict(os.environ if environ is None else environ, PYINSTALLER_RESET_ENVIRONMENT="1")
+    os.execve(command[0], command, env)
     return True
 
 
@@ -5967,21 +5990,22 @@ def _main(parser, args):
         _say("stopped: received %d, posted %d batches, dropped %d" % (
             sender.stats["received"], up.stats["posted"], up.stats["dropped"]))
     if updated:
-        return _start_updated(updated[0], args.argv)
+        event = dash._event() if dash is not None else None
+        return _start_updated(updated[0], args.argv, code=event[1] if event else None)
     return 0
 
 
-def _start_updated(version, argv):
-    """Start the updated sender with this run's command; on iOS ask the driver to."""
-    command = restart_command(argv)
+def _start_updated(version, argv, code=None):
+    """Start the updated sender with this run's command and current code, or ask the driver to."""
+    command = restart_command(argv, code=code)
     try:
-        if not _on_ios():
+        if restarts_itself():
             _tell("Updated to v%s: the sender starts again" % version)
         if relaunch(command):
             return 0
     except OSError as exc:
         _say("the updated sender did not start: %s" % _why(exc))
-    _tell("Updated to v%s. Run the start command again to use it" % version)
+    _tell("Updated to v%s. %s" % (version, restart_hint() or "Run the start command again."))
     return 0
 
 

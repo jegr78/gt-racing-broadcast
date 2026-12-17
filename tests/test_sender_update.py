@@ -123,9 +123,16 @@ def t_windows_moves_the_running_program_aside_and_removes_it_later():
     for path, text in ((target, "running"), (new, "update")):
         with open(path, "w", encoding="utf-8") as fh:
             fh.write(text)
-    snd.swap_in(new, target, platform="win32")
+    snd.swap_in(new, target, platform="win32", frozen=True)
     assert _read(target) == "update" and _read(snd.old_copy(target)) == "running", \
         "the running program is renamed aside, not overwritten"
+    script, new = os.path.join(folder, "racecast-sender.py"), os.path.join(folder, "new2")
+    for path, text in ((script, "running"), (new, "update")):
+        with open(path, "w", encoding="utf-8") as fh:
+            fh.write(text)
+    os.remove(snd.old_copy(target))
+    snd.swap_in(new, script, platform="win32", frozen=False)
+    assert _read(script) == "update" and not os.path.exists(snd.old_copy(target)), "a script is replaced in place"
 
 
 def t_the_restart_runs_the_same_command_without_a_second_browser():
@@ -134,7 +141,13 @@ def t_the_restart_runs_the_same_command_without_a_second_browser():
     assert cmd == ["py", "/x/racecast-sender.py", "--url", "U", "--code", "C", "--no-browser"], cmd
     cmd = snd.restart_command(["--no-browser"], frozen=True, target="/x/racecast-sender")
     assert cmd == ["/x/racecast-sender", "--no-browser"], cmd
-    assert snd.relaunch(["x"], platform="ios") is False, "a-Shell cannot start the sender again by itself"
+    cmd = snd.restart_command(["--code", "OLD", "--url", "U"], frozen=True, target="/x/s", code="NEW")
+    assert cmd == ["/x/s", "--code", "NEW", "--url", "U", "--no-browser"], "the restart sends with the current code"
+    assert snd.restart_command(["--code=OLD"], frozen=True, target="/x/s", code="NEW")[1] == "--code=NEW"
+    for platform, hint in (("ios", "tap >_"), ("win32", "in the terminal")):
+        assert snd.relaunch(["x"], platform=platform) is False, platform
+        assert hint in snd.restart_hint(platform), platform
+    assert snd.restart_hint("darwin") == "" and snd.restart_hint("linux") == ""
 
 
 def t_a_development_copy_never_asks_github():

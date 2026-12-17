@@ -354,13 +354,14 @@ release the event's broadcast runs, so your sender matches the broadcast on race
 is never newer than it. A preview build of the broadcast offers nothing.
 
 - In the dashboard: **Settings**, **Sender**, **Install and restart**. The sender downloads
-  the new file, checks it against the checksum GitHub states for it, puts it in place of
-  the running one and starts again with the same command. In an event the upload pauses
-  for a few seconds and the sender sends to the same event with the same code. The open
-  page reloads itself. A phone or tablet shows the offer but cannot install it, and a
-  network dashboard needs its new QR code after the restart.
-- On an iPhone the sender cannot start itself again in a-Shell: it installs the update,
-  stops and says so. Run the start command again (the up arrow in a-Shell brings it back).
+  the new file, checks it against the checksum GitHub states for it and puts it in place of
+  the running one. On a Mac, on Linux and on Android it then starts again with the same
+  command. In an event the upload pauses for a few seconds and the sender goes on with the
+  event and your current code, also after a **Switch now**. The open page reloads itself. A
+  phone or tablet shows the offer but cannot install it, and a network dashboard needs its
+  new QR code after the restart.
+- On Windows and on an iPhone the sender installs the update, stops and says so: run the
+  start command again. In a-Shell tap **>_** first; the up arrow brings the command back.
 - In a terminal: `--update` installs the offered release and ends; start the sender again
   after it. The plain terminal lines and the full-screen dashboard name a new release once.
 - `--no-update-check`, or `RACECAST_UPDATE_CHECK=0` in the environment, turns the check
