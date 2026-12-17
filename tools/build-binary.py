@@ -328,7 +328,9 @@ def smoke_sender(binary, version):
         sys.exit(f"smoke racecast-sender FAILED: rc={out.returncode} out={out.stdout!r} "
                  f"err={out.stderr!r}")
     out = subprocess.run([binary, "--version"], capture_output=True, text=True, errors="replace", timeout=60)
-    if out.returncode != 0 or out.stdout.strip() != "racecast-sender " + version.strip().removeprefix("v"):
+    sys.path.insert(0, os.path.join(SRC, "scripts"))
+    import sender_release
+    if out.returncode != 0 or out.stdout.strip() != "racecast-sender " + sender_release.normalize(version):
         sys.exit(f"smoke racecast-sender --version FAILED: rc={out.returncode} out={out.stdout!r}")
     print("Smoke test OK (racecast-sender: --help, --version).")
 

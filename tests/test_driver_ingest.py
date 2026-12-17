@@ -64,7 +64,7 @@ def t_a_sender_that_switches_codes_again_and_again_keeps_one_slot():
 def t_the_reply_names_the_relays_release_without_its_v():
     hub = ing.Hub(multi_lobby=lambda: False, clock=_Clock(), release="v2.0.0")
     assert hub.ingest(_reg("c1"), _batch(1), None)["release"] == "2.0.0"
-    assert ing.Hub(multi_lobby=lambda: False, release='2"').release == "dev", "a broken label names no release"
+    assert ing.Hub(multi_lobby=lambda: False, release="").release == "dev", "an empty label names no release"
 
 def t_ingest_counts_per_connection_and_sets_the_rate():
     hub, clock = _hub()

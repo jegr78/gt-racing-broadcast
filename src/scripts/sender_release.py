@@ -6,15 +6,17 @@ Stdlib only: the relay, tools/build-binary.py and tools/stamp-sender.py use it."
 import re
 
 LINE = re.compile(r'^RELEASE = "[^"\n]*"$', re.M)
-SAFE = re.compile(r"^[0-9A-Za-z][0-9A-Za-z.+-]{0,63}$")
+UNSAFE = re.compile(r"[^0-9A-Za-z._+-]")
+MAX_LEN = 128
 
 
 def normalize(version):
-    """`version` without a leading v and surrounding space, or None when it cannot sit in the line."""
+    """`version` without a leading v and surrounding space, with every character that could
+    break the line made a '-' (a preview names its branch), or None when nothing is left."""
     if not isinstance(version, str):
         return None
-    bare = version.strip().removeprefix("v")
-    return bare if SAFE.match(bare) and ".." not in bare else None
+    bare = UNSAFE.sub("-", version.strip().removeprefix("v"))[:MAX_LEN]
+    return bare if bare[:1].isalnum() else None
 
 
 def release_of(text):

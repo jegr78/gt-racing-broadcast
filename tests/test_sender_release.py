@@ -28,13 +28,18 @@ def t_the_stamp_sets_the_release_without_its_v():
         assert len(text.splitlines()) == len(_source().splitlines()), "only the one line changes"
 
 
-def t_the_stamp_refuses_what_could_break_the_line():
-    for bad in ("", "   ", '2.0"; import os', "2.0\n0", "v", "../x", "x" * 80):
+def t_the_stamp_never_breaks_the_line():
+    for bad in ("", "   ", "v", "-x"):
         try:
             sr.stamp(_source(), bad)
         except ValueError:
             continue
         raise AssertionError("stamped %r" % bad)
+    for given, want in (('2.0"; import os', "2.0---import-os"), ("2.0\\n0", "2.0-n0"),
+                        ("2.0.0-preview.fix_x.ab12cd3", "2.0.0-preview.fix_x.ab12cd3"), ("x" * 200, "x" * 128)):
+        text = sr.stamp(_source(), given)
+        assert sr.release_of(text) == want, (given, sr.release_of(text))
+        compile(text, "racecast-sender.py", "exec")
 
 
 def t_the_stamp_needs_exactly_one_release_line():
@@ -48,7 +53,7 @@ def t_the_stamp_needs_exactly_one_release_line():
 
 def t_a_relay_names_its_release_the_same_way():
     assert sr.normalize("v2.0.0") == "2.0.0" and sr.normalize("dev") == "dev"
-    assert sr.normalize('2"') is None and sr.normalize(None) is None
+    assert sr.normalize('2"') == "2-" and sr.normalize(None) is None and sr.normalize("") is None
 
 
 def t_the_stamped_sender_reports_its_release():

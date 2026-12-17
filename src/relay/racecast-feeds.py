@@ -16705,9 +16705,13 @@ class RelayHandler(BaseHTTPRequestHandler):
         """The sender script with this relay's release stamped in."""
         try:
             with open(self.ctx.sender_script_path, encoding="utf-8") as fh:
-                text = sender_release.stamp(fh.read(), self.ctx.app_version)
-        except (OSError, ValueError):
+                text = fh.read()
+        except OSError:
             return self._send({"error": "file not found"}, 404)
+        try:
+            text = sender_release.stamp(text, self.ctx.app_version)
+        except ValueError:
+            pass  # an unusable label leaves the script a dev copy
         body = text.encode("utf-8")
         self.send_response(200)
         self.send_header("Content-Type", "text/x-python; charset=utf-8")
