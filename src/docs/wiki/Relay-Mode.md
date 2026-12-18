@@ -575,7 +575,9 @@ layout, including reverse layouts, from the car's positions, and the Director Pa
 it next to the car. It recognises the layouts that the community dataset
 [gt7-datalogger-track-data](https://github.com/jbhoorasingh/gt7-datalogger-track-data)
 has a racing line for (78 of 121 when this was written). That racing-line file is not
-part of the package: run `racecast gt7-data update` before the event to download it.
+part of the package. The first `racecast event start` on a machine without it downloads
+it once, together with the car tables; after that, run `racecast gt7-data update` before an event. `racecast event status`
+warns while the lines are missing or were last checked over a week ago.
 Recognition starts after the data is available. Laps up to 40 km are covered. The CSV export adds `track`
 and `layout` to `laps.csv`. On a known track it measures `lap_dist_m` along the racing
 line, so laps line up corner for corner; on an unknown track it is the distance driven

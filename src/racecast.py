@@ -5587,6 +5587,22 @@ def timing_host_status_cmd(rest):
                              else f"not connected ({relay.get('last_error') or 'starting'})"))
 
 
+def _event_gt7_lines_fetch(status=None, update=None):
+    """`event start` runs the GT7 data update (track lines and car tables) once, when no
+    track lines were ever downloaded (#1613); later updates stay explicit (#849). The line to print, or None."""
+    import event as ev
+    status = status or gt7_data_status_data()
+    if not status.get("ok") or ev.has_track_lines(status):
+        return None
+    res = (update or gt7_data_update_data)()
+    state = (res.get("files") or {}).get("signatures.json", "")
+    if res.get("ok") and not str(state).startswith("error"):
+        return "gt7 data: track lines downloaded for track recognition."
+    why = res.get("error") or str(state).removeprefix("error: ") or "download failed"
+    return (f"gt7 data: track lines not downloaded ({why}): tracks are not recognised "
+            "until `racecast gt7-data update` succeeds.")
+
+
 def gt7_data_status_data():
     """Source, age and row count of each GT7 data file; never raises."""
     try:
@@ -6293,8 +6309,15 @@ def _event_sections(ev, pf):
         assets.append(ev.Result(ev.WARN, "Graphics/Media", f"check failed: {exc}"))
     config = [ev.classify_env(os.environ.get("RACECAST_SHEET_ID"),
                               os.environ.get("RACECAST_SHEET_PUSH_URL"))]
+    lines = True
+    st = gt7_data_status_data()
+    if st.get("ok"):
+        config.append(ev.classify_track_data(st, time.time()))
+        lines = ev.has_track_lines(st)
+    else:
+        config.append(ev.Result(ev.WARN, "GT7 track data", st.get("error") or "check failed"))
     try:
-        config.append(ev.classify_track_pick(event_track_read_data()["pick"]))
+        config.append(ev.classify_track_pick(event_track_read_data()["pick"], lines=lines))
     except Exception as exc:  # noqa: BLE001  a broken probe must never traceback the report
         config.append(ev.Result(ev.WARN, "GT7 track layout", f"check failed: {exc}"))
     return [("Apps", apps), ("Services", services), ("Assets", assets),
@@ -8096,6 +8119,9 @@ def event_start(rest, _autojoin=True, _new_session=True):
         _reset_telemetry_record()
         if was_running:   # same relay, same profile: it won't re-read the file itself
             _sync_live_telemetry_record()
+    note = _event_gt7_lines_fetch()
+    if note:
+        print(note)
     stint_args = _stint_args(rest) or (["--stint", str(resume_stint)] if resume_stint else [])
     relay_start(stint_args + _qualifying_args(rest) + _title_args(rest))
     if relay_was_running:   # relay_start left it as it was: bring it to the mode asked for

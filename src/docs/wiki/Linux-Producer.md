@@ -27,5 +27,6 @@ installers. They do not provision the operating system, create users or join a
 cloud account. Use `racecast preflight` to check the resulting machine, then follow
 [Set up the broadcast PC](Set-up-the-broadcast-PC) and [Run an event](Run-an-event).
 
-Download GT7 reference data deliberately with `racecast gt7-data update` before an
-event. Automatic relay-start downloads are off by default.
+`racecast event start` downloads the GT7 reference data (track lines and car tables) once,
+when no track lines were ever downloaded. Later updates stay deliberate: run `racecast gt7-data update` before an event.
+The event readiness check warns when the lines are missing or over a week old.

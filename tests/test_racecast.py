@@ -321,6 +321,31 @@ def t_gt7_data_update_data_forces_and_never_raises():
                                             "error": "could not read GT7 data: RuntimeError"}
 
 
+def t_event_start_fetches_gt7_track_lines_only_when_none_were_downloaded():
+    missing = {"ok": True, "checked": None,
+               "files": {"signatures.json": {"source": "missing", "rows": None}}}
+    present = {"ok": True, "checked": 1.0,
+               "files": {"signatures.json": {"source": "runtime", "rows": 88}}}
+    calls = []
+
+    def update():
+        calls.append(1)
+        return {"ok": True, "changed": True, "files": {"signatures.json": "updated"}}
+
+    note = m._event_gt7_lines_fetch(status=missing, update=update)
+    assert calls == [1] and "downloaded" in note, note
+    assert m._event_gt7_lines_fetch(status=present, update=update) is None, "old lines stay as they are"
+    assert calls == [1], "present lines are never fetched again by event start"
+
+
+def t_event_start_goes_on_when_the_gt7_track_line_download_fails():
+    missing = {"ok": True, "checked": None,
+               "files": {"signatures.json": {"source": "missing", "rows": None}}}
+    note = m._event_gt7_lines_fetch(status=missing, update=lambda: {"ok": False, "files": {
+        "signatures.json": "error: offline"}})
+    assert "racecast gt7-data update" in note and "offline" in note, note
+
+
 def t_gt7_data_update_data_maps_errors():
     class AllFailed:
         @staticmethod

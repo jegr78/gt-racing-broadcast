@@ -407,11 +407,44 @@ def classify_env(sheet_id, push_url):
     return Result(PASS, ".env", "RACECAST_SHEET_ID and RACECAST_SHEET_PUSH_URL set")
 
 
-def classify_track_pick(pick):
+TRACK_DATA_STALE_S = 7 * 86400.0
+
+
+def classify_track_data(status, now):
+    """The downloaded GT7 track lines (`gt7_data.status`): WARN when they are missing or
+    were last checked over a week ago, since track recognition needs them."""
+    name = "GT7 track data"
+    fix = "run `racecast gt7-data update`"
+    if not has_track_lines(status):
+        return Result(WARN, name, "no track lines downloaded, so no catalogue track is "
+                      "recognised: " + fix)
+    checked = status.get("checked")
+    age_days = int((now - float(checked)) // 86400) if checked is not None else None
+    if age_days is None or now - float(checked) > TRACK_DATA_STALE_S:
+        when = "never" if age_days is None else _days_ago(age_days)
+        return Result(WARN, name, f"track lines last checked {when}: {fix}")
+    rows = status["files"]["signatures.json"]["rows"]
+    return Result(PASS, name, f"{rows} track lines, checked {_days_ago(age_days)}")
+
+
+def has_track_lines(status):
+    """Whether `gt7_data.status` reports downloaded track lines."""
+    lines = (status.get("files") or {}).get("signatures.json") or {}
+    return lines.get("source") == "runtime" and bool(lines.get("rows"))
+
+
+def _days_ago(days):
+    return "today" if days < 1 else "1 day ago" if days == 1 else f"{days} days ago"
+
+
+def classify_track_pick(pick, lines=True):
     """The event's picked GT7 layout (#1129): optional (INFO), WARN without a
-    downloaded line."""
+    downloaded line. `lines` says whether any track lines are downloaded."""
     name = "GT7 track layout"
     if pick is None:
+        if not lines:
+            return Result(INFO, name, "none picked: recognition waits for the track lines "
+                          "(see GT7 track data)")
         return Result(INFO, name, "none picked: the track is recognised after the first "
                       "complete lap (`racecast event track`)")
     label = " ".join(x for x in (pick.get("track"), pick.get("layout")) if x)
