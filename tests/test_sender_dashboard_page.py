@@ -115,6 +115,16 @@ def t_the_bar_shows_race_control_playstation_and_upload_in_an_event():
     assert ps[3]["text"] == "PlayStation found", "the rate reads 0 in the first second: %r" % got[3]
 
 
+def t_a_mac_blocked_from_the_local_network_shows_the_setting_instead_of_searching():
+    hint = "macOS blocks the sender from the local network: turn on Terminal"
+    ps = {"state": "searching", "rate_hz": 0.0, "address_known": False, "hint": hint}
+    got = _run("P.bar(%s, 0)" % json.dumps(_event(rc="approved", ps=ps)))
+    if got is None:
+        return
+    assert [(i["key"], i["tone"], i["text"]) for i in got if i["key"] in ("ps", "hint")] == [
+        ("ps", "bad", hint)], "the setting replaces searching and the GT7 session hint: %r" % got
+
+
 def t_live_needs_the_playstation_too_else_the_bar_says_approved_and_what_to_do():
     quiet = [{"state": "searching", "rate_hz": 0.0, "address_known": False},
              {"state": "quiet", "rate_hz": 0.0, "address_known": True}]

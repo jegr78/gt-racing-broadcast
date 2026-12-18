@@ -874,6 +874,37 @@ def t_a_search_that_reaches_no_address_names_the_console_option_once():
     assert sum("--console <PlayStation IP>" in line for line in said) == 1, f"the fix is named once: {said}"
 
 
+def _blocked_mac_sender(errno_=65, console=None, on_mac=True):
+    up = snd.Uploader("http://x/ingest", "K", "L", opener=lambda r, timeout: _Reply(b"{}"))
+    told = []
+    sender = snd.Sender(up, bind="127.0.0.1", receive_port=0, say=lambda line: None, tell=told.append)
+    sender.sock.close()
+    sender.bind_addr, sender.console, sender.on_mac = "10.0.0.7", console, on_mac
+    sock = _NoBroadcast(refuse=("*",))
+    sock.sendto = lambda data, addr: (_ for _ in ()).throw(OSError(errno_, "No route to host"))
+    sender.sock = sock
+    return sender, told
+
+
+def t_on_a_mac_a_blocked_local_network_is_named_once_with_the_setting():
+    for console in (None, "10.0.0.9"):
+        sender, told = _blocked_mac_sender(console=console)
+        sender.heartbeat()
+        sender.heartbeat()
+        named = [line for line in told if "Local Network" in line]
+        assert len(named) == 1 and "Privacy & Security" in named[0] and "restart the Mac" in named[0], \
+            f"console={console}: told once: {told}"
+        assert "Local Network" in sender.link_view().get("hint", ""), sender.link_view()
+
+
+def t_the_local_network_hint_needs_a_mac_and_no_route_to_host():
+    for errno_, on_mac in ((65, False), (61, True)):
+        sender, told = _blocked_mac_sender(errno_=errno_, on_mac=on_mac)
+        sender.heartbeat()
+        assert not any("Local Network" in line for line in told), (errno_, on_mac, told)
+        assert "hint" not in sender.link_view(), (errno_, on_mac, sender.link_view())
+
+
 def t_a_searching_sender_latches_only_on_a_gt7_packet():
     said = []
     up = snd.Uploader("http://x/ingest", "K", "L", opener=lambda r, timeout: _Reply(b"{}"))
