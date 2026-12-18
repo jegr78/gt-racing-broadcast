@@ -460,6 +460,40 @@ def t_launch_env_builds_linux_paths_with_forward_slashes():
     assert "\\" not in "".join(out.values())
 
 
+DAY = 86400.0
+
+
+def _gt7_status(source="runtime", rows=88, checked=1000.0):
+    return {"checked": checked, "files": {"signatures.json": {"source": source, "rows": rows}}}
+
+
+def t_track_data_without_downloaded_lines_warns_with_the_fix():
+    r = m.classify_track_data(_gt7_status(source="missing", rows=None, checked=None), now=1000.0)
+    assert r.level == m.WARN, r
+    assert "racecast gt7-data update" in r.detail, r.detail
+
+
+def t_track_data_checked_over_a_week_ago_warns():
+    r = m.classify_track_data(_gt7_status(checked=1000.0), now=1000.0 + 8 * DAY)
+    assert r.level == m.WARN, r
+    assert "8 days" in r.detail and "racecast gt7-data update" in r.detail, r.detail
+
+
+def t_fresh_track_data_passes_with_its_line_count():
+    r = m.classify_track_data(_gt7_status(checked=1000.0), now=1000.0 + 2 * DAY)
+    assert r.level == m.PASS, r
+    assert "88 track lines" in r.detail, r.detail
+
+
+def t_no_pick_promises_recognition_only_with_track_lines():
+    with_lines = m.classify_track_pick(None, lines=True)
+    assert "recognised after the first complete lap" in with_lines.detail, with_lines.detail
+    without = m.classify_track_pick(None, lines=False)
+    assert without.level == m.INFO, without
+    assert "recognised after the first" not in without.detail, without.detail
+    assert "GT7 track data" in without.detail, without.detail
+
+
 def _raises(fn, exc=ValueError):
     try:
         fn()
