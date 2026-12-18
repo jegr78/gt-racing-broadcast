@@ -1900,9 +1900,12 @@ def t_a_waiting_reader_wakes_on_the_next_dashboard_update():
     reader.start()
     for _ in range(snd.DASH_STRIDE):
         feed.offer(wire)
+    began = time.monotonic()
     feed.drain()
     reader.join(5.0)
-    assert got and got[0][0] == 1 and got[0][1]["speed_mps"] == 30.0, got
+    woke = time.monotonic() - began
+    assert woke < 1.0, f"the update wakes the reader at once, not at its timeout: {woke:.2f} s"
+    assert got[0][0] == 1 and got[0][1]["speed_mps"] == 30.0, got
 
 
 def t_the_dashboard_backs_off_while_the_upload_queue_waits():
@@ -2038,9 +2041,10 @@ def t_the_data_stream_needs_the_lan_token_and_ends_so_the_page_reconnects():
         assert _stream(base + "data/stream", host=lan)[0] == 403, "no token, no stream"
         snd.DASH_STREAM_S = 0.5
         began = time.monotonic()
-        status, _ctype, events = _stream(base + "data/stream?t=abc", host=lan, events=99)
+        status, _ctype, events = _stream(base + "data/stream?t=abc", host=lan, events=5)
         took = time.monotonic() - began
-        assert status == 200 and events and took < 3.0, (status, len(events), took)
+        assert status == 200 and events, (status, events)
+        assert len(events) < 5 and took < 3.0, f"the stream ends after DASH_STREAM_S: {len(events)} events in {took:.1f} s"
     finally:
         snd.DASH_STREAM_S = old
         server.close()
