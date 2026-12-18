@@ -75,8 +75,8 @@ def t_a_malformed_reference_lap_is_refused():
     for ref in bad:
         try:
             hub.keep_reference("Team A #1", "Ann", ref)
-        except ing.IngestError as exc:
-            assert exc.status == 400, exc.status
+        except Exception as exc:  # noqa: BLE001  any other error type is the failure
+            assert isinstance(exc, ing.IngestError) and exc.status == 400, f"a 400, not {exc!r}"
         else:
             raise AssertionError("refused: %r" % (ref if not isinstance(ref, dict) else ref.keys(),))
     assert hub.reference("Team A #1", "Ann") is None
@@ -88,7 +88,8 @@ def t_a_new_invite_drops_a_reference_kept_after_it():
     hub.keep_reference("Team A #1", "Ann", _ref())
     ids[0] = "two"
     hub.keep_reference("Team A #1", "Ann", _ref(lap_s=80.0))
-    assert hub.reference("Team A #1", "Ann")["lap_s"] == 80.0, "the lap kept under the new invite stays"
+    kept = hub.reference("Team A #1", "Ann")
+    assert kept is not None and kept["lap_s"] == 80.0, f"the lap kept under the new invite stays: {kept}"
 
 
 def t_references_are_bounded():
