@@ -5588,8 +5588,8 @@ def timing_host_status_cmd(rest):
 
 
 def _event_gt7_lines_fetch(status=None, update=None):
-    """`event start` downloads the GT7 track lines once, when none were ever downloaded
-    (#1613); later updates stay explicit (#849). The line to print, or None."""
+    """`event start` runs the GT7 data update (track lines and car tables) once, when no
+    track lines were ever downloaded (#1613); later updates stay explicit (#849). The line to print, or None."""
     import event as ev
     status = status or gt7_data_status_data()
     if not status.get("ok") or ev.has_track_lines(status):
