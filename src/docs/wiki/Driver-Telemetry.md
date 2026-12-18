@@ -200,7 +200,10 @@ relay's certificate.
   `python3 racecast-sender.py ...` command instead. The program is not signed: macOS refuses the
   first start, then open **System Settings → Privacy & Security** and choose **Open
   Anyway**. With the macOS firewall on, allow incoming connections when it asks. With
-  it off, nothing asks.
+  it off, nothing asks. macOS also needs Local Network access for the app the sender
+  runs in, usually Terminal. When it is missing, the sender and its dashboard say "macOS
+  blocks the sender from the local network": turn Terminal on under **System Settings →
+  Privacy & Security → Local Network**. If it is on already, restart the Mac.
 - **Linux.** Run the Python command. Only an active firewall needs a rule, with ufw:
   `sudo ufw allow 33740/udp`.
 - **Android (Termux).** Install Termux and run the setup command the invite page shows

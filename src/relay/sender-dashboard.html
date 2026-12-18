@@ -484,6 +484,7 @@
       return {tone: "ok", text: hz > 0 ? "PlayStation " + hz + "/s" : "PlayStation found"};
     }
     if (ps.state === "quiet") return {tone: "bad", text: "PlayStation: no data"};
+    if (typeof ps.hint === "string" && ps.hint) return {tone: "bad", text: ps.hint};
     return {tone: "wait", text: "PlayStation: searching"};
   }
 
@@ -508,7 +509,9 @@
       items.push({key: "hint", tone: "bad", text: ENDED[state]});
       return items;
     }
-    if (state === "approved" && !gt7) items.push({key: "hint", tone: "wait", text: "Start a session in GT7"});
+    if (state === "approved" && !gt7 && !(st.playstation || {}).hint) {
+      items.push({key: "hint", tone: "wait", text: "Start a session in GT7"});
+    }
     items.push(dict("ps", playstation(st.playstation)));
     items.push(dict("up", heartbeat(st.upload, age)));
     return items;

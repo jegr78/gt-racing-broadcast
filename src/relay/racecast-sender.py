@@ -111,6 +111,10 @@ CHECK_MIN_HZ = 50.0       # GT7 sends about 60 packets per second
 LATENCY_WINDOW = 200      # the posts the latency stats cover
 MAX_POST_MS = 60000
 USER_AGENT = "racecast-sender/" + RELEASE
+LOCAL_NETWORK_HINT = ("macOS blocks the sender from the local network: in System Settings, Privacy & Security, "
+                      "Local Network, turn on Terminal (or the app the sender runs in). If it is on already, "
+                      "restart the Mac")
+MAC_EHOSTUNREACH = 65     # darwin's errno value, checked only on a Mac
 CONSOLE_HINT = ("start the sender with --console <PlayStation IP>; Settings, Network, Connection status "
                 "on the PlayStation shows it")
 DASH_PORT = 33780
@@ -1575,6 +1579,7 @@ DASHBOARD_HTML = r'''<!doctype html>
       return {tone: "ok", text: hz > 0 ? "PlayStation " + hz + "/s" : "PlayStation found"};
     }
     if (ps.state === "quiet") return {tone: "bad", text: "PlayStation: no data"};
+    if (typeof ps.hint === "string" && ps.hint) return {tone: "bad", text: ps.hint};
     return {tone: "wait", text: "PlayStation: searching"};
   }
 
@@ -1599,7 +1604,9 @@ DASHBOARD_HTML = r'''<!doctype html>
       items.push({key: "hint", tone: "bad", text: ENDED[state]});
       return items;
     }
-    if (state === "approved" && !gt7) items.push({key: "hint", tone: "wait", text: "Start a session in GT7"});
+    if (state === "approved" && !gt7 && !(st.playstation || {}).hint) {
+      items.push({key: "hint", tone: "wait", text: "Start a session in GT7"});
+    }
     items.push(dict("ps", playstation(st.playstation)));
     items.push(dict("up", heartbeat(st.upload, age)));
     return items;
@@ -5195,6 +5202,15 @@ class Sender:
         self.heartbeat_failed = 0
         self.first_rx = None            # (clock, received) at the first packet
         self._search_hinted = False
+        self.on_mac = sys.platform == "darwin" and not _on_ios()
+        self.network_blocked = False
+
+    def _note_blocked(self, exc):
+        """Name the Local Network setting once when macOS refuses every LAN address."""
+        if self.network_blocked or not self.on_mac or getattr(exc, "errno", None) != MAC_EHOSTUNREACH:
+            return
+        self.network_blocked = True
+        self.tell(LOCAL_NETWORK_HINT)
 
     def _open(self, bind, port):
         sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
@@ -5235,6 +5251,7 @@ class Sender:
             if self.console:
                 self.heartbeat_failed += 1
                 self.say(f"heartbeat to {target} failed: {exc}")
+                self._note_blocked(exc)
                 return
             error = exc
         # iOS refuses the broadcast but lets unicast through: this round goes address by address.
@@ -5261,6 +5278,7 @@ class Sender:
             self.stats["heartbeats"] += 1
             return
         self.heartbeat_failed += 1
+        self._note_blocked(error)
         hint = ""
         if not self._search_hinted:
             self._search_hinted = True
@@ -5402,7 +5420,10 @@ class Sender:
         """The PlayStation link for the dashboard's status bar."""
         last = self._last_rx
         state = "searching" if last is None else "receiving" if self.clock() - last < QUIET_S else "quiet"
-        return {"state": state, "rate_hz": round(self.rate_hz, 1), "address_known": self.console is not None}
+        view = {"state": state, "rate_hz": round(self.rate_hz, 1), "address_known": self.console is not None}
+        if self.network_blocked and last is None:
+            view["hint"] = LOCAL_NETWORK_HINT
+        return view
 
     def forward_summary(self):
         """One "HOST:PORT sent N, failed M" part per forward target."""
