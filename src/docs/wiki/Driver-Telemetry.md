@@ -438,10 +438,11 @@ The sender finds a running sender only on its dashboard port, so one started wit
 another app, the sender says so.
 
 The dashboard reads the packets on your device only. Nothing of it goes to the relay,
-and it does not slow the upload: the sender decrypts about every third packet for the
-page and decrypts fewer packets while uploads wait. The page serves at most 8 connections, 2 for each
+and it does not slow the upload: the sender decrypts every second packet for the
+page, 30 updates a second, and decrypts fewer packets while uploads wait. The page gets
+them as one stream that reconnects every 30 seconds. The page serves at most 8 connections, 2 for each
 address other than the device itself and 6 for all of them together, so the device's own browser always gets in, and ends a request that takes longer than 3
-seconds.
+seconds; only the data stream runs longer.
 
 ### Advanced
 

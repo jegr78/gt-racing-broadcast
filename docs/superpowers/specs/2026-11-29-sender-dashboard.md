@@ -14,7 +14,9 @@ The driver telemetry sender shows the driver's own GT7 telemetry as a browser da
 
 **Data and load**
 - Packet format `A` stays. There is no steering angle.
-- The sender fully decrypts about every third packet (about 20 Hz). The page updates at 10 Hz.
+- The sender fully decrypts every second packet (30 Hz) and streams each update to the page
+  as server-sent events (`/data/stream`, 30 s per connection); the page draws once per display
+  frame and polls `/data` only without EventSource (#1611).
 - The upload always wins: when the upload queue runs short, the dashboard backs off first.
 
 **Values**

@@ -1588,9 +1588,59 @@
     setTimeout(poll, dataWait);
   }
 
+  // The live values come as a stream at the sender's 30 Hz, drawn once per display frame;
+  // without EventSource, or after three refused streams, the page polls /data instead.
+  var stream = null, streamRefused = 0, streamSeen = 0, frame = null;
+  var nextFrame = window.requestAnimationFrame
+    ? function (f) { return window.requestAnimationFrame(f); }
+    : function (f) { return setTimeout(f, 16); };
+
+  function paint() {
+    frame = null;
+    safeDraw();
+  }
+
+  function streamed(e) {
+    var data;
+    try {
+      data = JSON.parse(e.data);
+    } catch (err) {
+      return;
+    }
+    streamRefused = 0;
+    streamSeen = Date.now();
+    snap = data && data.ok ? data : null;
+    setState(snap ? "live" : "waiting");
+    if (frame === null) frame = nextFrame(paint);
+  }
+
+  function openStream() {
+    if (typeof EventSource !== "function" || streamRefused >= 3) return false;
+    try {
+      stream = new EventSource("/data/stream" + query);
+    } catch (err) {
+      stream = null;
+      streamRefused = 3;
+      return false;
+    }
+    streamSeen = Date.now();
+    stream.onmessage = streamed;
+    stream.onerror = function () {
+      if (stream && stream.readyState === 2) {
+        stream = null;
+        streamRefused += 1;
+      }
+    };
+    return true;
+  }
+
+  function watchStream(now) {
+    if (now - streamSeen > DATA_TIMEOUT_MS && feed !== "off") lost();
+  }
+
   var statusTried = 0, logTried = 0;
 
-  // One request at a time, so a phone stays within the sender's two connections per device.
+  // One request at a time beside the stream, so a phone stays within the sender's two connections per device.
   function poll() {
     var now = Date.now();
     if (now - statusTried >= 1000) {
@@ -1599,6 +1649,9 @@
     } else if (tab === "log" && now - logTried >= 2000) {
       logTried = now;
       pollLog().then(next, next);
+    } else if (stream || openStream()) {
+      watchStream(now);
+      next();
     } else {
       fetchData().then(show, lost).then(later, later);
     }

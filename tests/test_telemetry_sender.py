@@ -1870,9 +1870,9 @@ def _fed(waiting, offers):
     return feed
 
 
-def t_the_dashboard_decrypts_every_third_packet():
+def t_the_dashboard_decrypts_every_second_packet():
     feed = _fed(0, 30)
-    assert feed.decrypted == 10, f"about 20 Hz of 60: every third packet, got {feed.decrypted} of 30"
+    assert feed.decrypted == 15, f"30 Hz of 60: every second packet, got {feed.decrypted} of 30"
     assert feed.snapshot() is not None and abs(feed.snapshot()["speed_mps"] - 30.0) < 1e-6, feed.snapshot()
 
 
@@ -1888,6 +1888,24 @@ def t_stale_data_reads_as_waiting_for_gt7():
     clock[0] += 0.2
     assert feed.snapshot() is None, "no packet for QUIET_S: /data answers ok false, the page waits for GT7"
     assert json.loads(snd._snapshot_json(feed.snapshot())) == {"ok": False}
+
+
+def t_a_waiting_reader_wakes_on_the_next_dashboard_update():
+    feed = snd.DashboardFeed(_Queue(0))
+    seq, snap = feed.wait_newer(0, 0.01)
+    assert (seq, snap) == (0, None), "nothing fed: the wait times out with the old number"
+    wire = _wire_packet()
+    got = []
+    reader = threading.Thread(target=lambda: got.append(feed.wait_newer(0, 5.0)))
+    reader.start()
+    for _ in range(snd.DASH_STRIDE):
+        feed.offer(wire)
+    began = time.monotonic()
+    feed.drain()
+    reader.join(5.0)
+    woke = time.monotonic() - began
+    assert woke < 1.0, f"the update wakes the reader at once, not at its timeout: {woke:.2f} s"
+    assert got[0][0] == 1 and got[0][1]["speed_mps"] == 30.0, got
 
 
 def t_the_dashboard_backs_off_while_the_upload_queue_waits():
@@ -1937,6 +1955,111 @@ def t_the_dashboard_serves_localhost_only_by_default():
             "localhost names the same server"
         assert _get(url + "nothing")[0] == 404
     finally:
+        server.close()
+
+
+def _stream(url, host=None, events=2, origin=None):
+    import http.client
+    import urllib.parse
+    u = urllib.parse.urlsplit(url)
+    conn = http.client.HTTPConnection(u.hostname, u.port, timeout=5)
+    try:
+        conn.putrequest("GET", u.path + ("?" + u.query if u.query else ""), skip_host=True)
+        conn.putheader("Host", host or u.netloc)
+        if origin:
+            conn.putheader("Origin", origin)
+        conn.endheaders()
+        resp = conn.getresponse()
+        if resp.status != 200:
+            return resp.status, resp.getheader("Content-Type") or "", []
+        got = []
+        while len(got) < events:
+            line = resp.fp.readline()
+            if not line:
+                break
+            if line.startswith(b"data: "):
+                got.append(json.loads(line[6:]))
+        return resp.status, resp.getheader("Content-Type") or "", got
+    finally:
+        conn.close()
+
+
+def t_the_data_stream_sends_each_dashboard_update_as_it_comes():
+    feed = snd.DashboardFeed(_Queue(0))
+    server, url = _serving(feed)
+    wire = _wire_packet()
+
+    def feed_later():
+        time.sleep(0.3)
+        for _ in range(snd.DASH_STRIDE):
+            feed.offer(wire)
+        feed.drain()
+
+    feeder = threading.Thread(target=feed_later)
+    try:
+        feeder.start()
+        status, ctype, events = _stream(url + "data/stream")
+        assert status == 200 and ctype.startswith("text/event-stream"), (status, ctype)
+        assert events[0] == {"ok": False}, "the stream opens with the current state: %r" % events
+        assert events[1]["ok"] is True and events[1]["speed_mps"] == 30.0, events
+    finally:
+        feeder.join()
+        server.close()
+
+
+def t_a_sender_fed_at_60_packets_streams_at_least_25_updates_a_second():
+    feed = snd.DashboardFeed(_Queue(0))
+    feed.start()
+    server, url = _serving(feed)
+    stop = threading.Event()
+    wire = _wire_packet()
+
+    def gt7():
+        while not stop.is_set():
+            feed.offer(wire)
+            time.sleep(1 / 60)
+
+    sender = threading.Thread(target=gt7)
+    try:
+        sender.start()
+        time.sleep(0.2)
+        began = time.monotonic()
+        _status, _ctype, events = _stream(url + "data/stream", events=40)
+        rate = len(events) / (time.monotonic() - began)
+        assert rate >= 25, f"the stream carries the 30 Hz dashboard, got {rate:.1f}/s"
+    finally:
+        stop.set()
+        sender.join()
+        server.close()
+        feed.stop()
+
+
+def t_another_sites_page_cannot_hold_the_data_stream():
+    server, url = _serving()
+    try:
+        own = url.rstrip("/")
+        assert _stream(url + "data/stream", origin="http://evil.example", events=1)[0] == 403, \
+            "a foreign page in the driver's browser gets no stream slot"
+        assert _stream(url + "data/stream", origin=own, events=1)[0] == 200, "the dashboard's own page streams"
+    finally:
+        server.close()
+
+
+def t_the_data_stream_needs_the_lan_token_and_ends_so_the_page_reconnects():
+    server, url = _serving(token="abc")
+    old = snd.DASH_STREAM_S
+    try:
+        base = "http://127.0.0.1:%d/" % server.server_address[1]
+        lan = "192.0.2.7:%d" % server.server_address[1]
+        assert _stream(base + "data/stream", host=lan)[0] == 403, "no token, no stream"
+        snd.DASH_STREAM_S = 0.5
+        began = time.monotonic()
+        status, _ctype, events = _stream(base + "data/stream?t=abc", host=lan, events=5)
+        took = time.monotonic() - began
+        assert status == 200 and events, (status, events)
+        assert len(events) < 5 and took < 3.0, f"the stream ends after DASH_STREAM_S: {len(events)} events in {took:.1f} s"
+    finally:
+        snd.DASH_STREAM_S = old
         server.close()
 
 
