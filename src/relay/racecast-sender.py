@@ -4261,6 +4261,10 @@ class _DashboardHandler(http.server.BaseHTTPRequestHandler):
             body = _snapshot_json(self.server.feed.snapshot())
             self._send(200, "application/json", body.encode("utf-8"))
         elif path == "/data/stream":
+            origin = self.headers.get("Origin")
+            if origin is not None and origin != "http://" + str(self.headers.get("Host")):
+                self._send(403, "text/plain; charset=utf-8", b"forbidden")
+                return
             self._deadline.cancel()
             self._stream()
         else:

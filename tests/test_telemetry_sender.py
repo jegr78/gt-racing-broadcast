@@ -1958,7 +1958,7 @@ def t_the_dashboard_serves_localhost_only_by_default():
         server.close()
 
 
-def _stream(url, host=None, events=2):
+def _stream(url, host=None, events=2, origin=None):
     import http.client
     import urllib.parse
     u = urllib.parse.urlsplit(url)
@@ -1966,6 +1966,8 @@ def _stream(url, host=None, events=2):
     try:
         conn.putrequest("GET", u.path + ("?" + u.query if u.query else ""), skip_host=True)
         conn.putheader("Host", host or u.netloc)
+        if origin:
+            conn.putheader("Origin", origin)
         conn.endheaders()
         resp = conn.getresponse()
         if resp.status != 200:
@@ -2030,6 +2032,17 @@ def t_a_sender_fed_at_60_packets_streams_at_least_25_updates_a_second():
         sender.join()
         server.close()
         feed.stop()
+
+
+def t_another_sites_page_cannot_hold_the_data_stream():
+    server, url = _serving()
+    try:
+        own = url.rstrip("/")
+        assert _stream(url + "data/stream", origin="http://evil.example", events=1)[0] == 403, \
+            "a foreign page in the driver's browser gets no stream slot"
+        assert _stream(url + "data/stream", origin=own, events=1)[0] == 200, "the dashboard's own page streams"
+    finally:
+        server.close()
 
 
 def t_the_data_stream_needs_the_lan_token_and_ends_so_the_page_reconnects():
