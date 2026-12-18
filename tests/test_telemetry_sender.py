@@ -1890,6 +1890,121 @@ def t_stale_data_reads_as_waiting_for_gt7():
     assert json.loads(snd._snapshot_json(feed.snapshot())) == {"ok": False}
 
 
+class _RefFeed:
+    def __init__(self, ref=None):
+        self.ref, self.adopted = ref, []
+
+    def reference(self):
+        return self.ref
+
+    def adopt_reference(self, lap_s, dists, times):
+        self.adopted.append((lap_s, dists, times))
+        if self.ref is None:
+            self.ref = (lap_s, dists, times)
+            return True
+        return False
+
+
+class _RelayRefs:
+    """The relay's /console/drive/reference: answers in order, records each request."""
+
+    def __init__(self, *answers):
+        self.answers, self.seen = list(answers), []
+
+    def __call__(self, req, timeout):
+        self.seen.append((req.get_method(), req.full_url, req.get_header("X-driver-code"), req.data))
+        status, body = self.answers.pop(0) if self.answers else (200, {"ok": True})
+        if status != 200:
+            raise urllib.error.HTTPError(req.full_url, status, "x", {}, io.BytesIO(b"{}"))
+        return _Reply(json.dumps(body).encode())
+
+
+INGEST = "https://relay.example/console/drive/ingest"
+
+
+def t_a_new_device_takes_the_drivers_reference_lap_once_approved():
+    feed = _RefFeed()
+    relay = _RelayRefs((423, None), (200, {"ref": {"lap_s": 90.0, "d": [0, 4500.0], "t": [0, 90.0]}}))
+    sync = snd.ReferenceSync(feed, lambda: (INGEST, "D1:code"), opener=relay)
+    sync.step()
+    assert feed.adopted == [], "nothing before Race Control approves"
+    sync.step()
+    assert feed.adopted == [(90.0, [0.0, 4500.0], [0.0, 90.0])], feed.adopted
+    assert relay.seen[-1][:3] == ("GET", "https://relay.example/console/drive/reference", "D1:code"), relay.seen
+    sync.step()
+    assert [m for m, *_ in relay.seen] == ["GET", "GET"], "an adopted lap is neither asked again nor sent back"
+
+
+def t_a_new_reference_lap_goes_to_the_relay_thinned_once():
+    lap = (88.5, [float(i) for i in range(3001)], [i * 88.5 / 3000 for i in range(3001)])
+    feed = _RefFeed(lap)
+    relay = _RelayRefs()
+    sync = snd.ReferenceSync(feed, lambda: (INGEST, "D1:code"), opener=relay)
+    sync.step()
+    sync.step()
+    posts = [s for s in relay.seen if s[0] == "POST"]
+    assert len(posts) == 1, "each lap goes once: %r" % [s[0] for s in relay.seen]
+    body = json.loads(posts[0][3])
+    assert body["lap_s"] == 88.5 and len(body["d"]) == len(body["t"]) <= snd.REF_MAX_POINTS, len(body["d"])
+    assert body["d"][-1] == 3000.0 and body["t"][-1] == 88.5, "the thinned lap keeps its end"
+    assert relay.seen[0][0] == "POST", "a device with its own lap asks for none"
+
+
+class _EngineFeed:
+    """A DashboardFeed's reference calls over a bare engine."""
+
+    def __init__(self, eng):
+        self.eng = eng
+
+    def reference(self):
+        return self.eng.reference()
+
+    def adopt_reference(self, lap_s, dists, times):
+        return self.eng.adopt_reference(lap_s, dists, times)
+
+
+class _RelayStore:
+    def __init__(self):
+        self.ref = None
+
+    def __call__(self, req, timeout):
+        if req.get_method() == "POST":
+            self.ref = json.loads(req.data)
+            return _Reply(b'{"ok": true}')
+        return _Reply(json.dumps({"ref": self.ref}).encode())
+
+
+def t_a_device_switched_mid_session_shows_the_delta_from_its_first_lap_at_the_line():
+    import test_gt7_dash_engine as eng_tests
+    relay = _RelayStore()
+    first = eng_tests._Sim()
+    first.lap_of(95.0)
+    first.lap_of(90.0)
+    first.run(1.0)
+    snd.ReferenceSync(_EngineFeed(first.eng), lambda: (INGEST, "D1:code"), opener=relay).step()
+    assert relay.ref and relay.ref["lap_s"] == 90.0, relay.ref
+
+    second = eng_tests._Sim(lap=first.lap)
+    second.x = first.x
+    second.run(20.0)                                       # the new device joins mid-lap
+    snd.ReferenceSync(_EngineFeed(second.eng), lambda: (INGEST, "D1:code"), opener=relay).step()
+    second.line(90.0)
+    second.run(46.0, speed=50.0 * 45.0 / 46.0)
+    s = second.snap()
+    assert s["ref_s"] == 90.0 and abs(s["delta_s"] - 1.0) < 0.2, \
+        f"the delta shows on the first lap at the line: {s['ref_s']}, {s['delta_s']}"
+
+
+def t_practice_hands_no_reference_lap():
+    relay = _RelayRefs()
+    snd.ReferenceSync(_RefFeed(), lambda: None, opener=relay).step()
+    assert relay.seen == []
+    up = snd.Uploader(INGEST, code="D1:code")
+    assert snd.reference_target(up) == (INGEST, "D1:code")
+    assert snd.reference_target(snd.NullUploader()) is None
+    assert snd.reference_target(snd.EventSwitch(say=lambda line: None, tell=lambda line: None)) is None
+
+
 def t_a_waiting_reader_wakes_on_the_next_dashboard_update():
     feed = snd.DashboardFeed(_Queue(0))
     seq, snap = feed.wait_newer(0, 0.01)

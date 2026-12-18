@@ -228,7 +228,9 @@ Security boundaries that apply everywhere:
   `/console/drive` (#1111), authorized by the event's invite link and the driver codes it
   signs (`driver_invite`), and the maintainer probe ingest `/console/probe/ingest`, off
   unless `RACECAST_TELEMETRY_PROBE=1`, with a random per-relay-start key in `X-Probe-Key`;
-  both only accept encrypted GT7 packets and count them. The third is the public live
+  both only accept encrypted GT7 packets and count them. The driver routes also keep a
+  driver's reference lap (distance and time only) and give it back only to an approved
+  code of the same driver and entry (`/console/drive/reference`, #1612). The third is the public live
   timing page `/console/timing` and its `/data` (#1128), authorized by the event's
   separate timing link (`timing_link`): GET only, the delayed timing allowlist
   (`driver_race.public_view`, plus the league widgets' id, form, title and value with the

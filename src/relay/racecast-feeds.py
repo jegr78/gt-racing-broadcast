@@ -13656,6 +13656,7 @@ REQUEST_READ_S = 30.0                    # a request that sends nothing for this
 REQUEST_DEADLINE_S = 60.0                # a request's headers and body arrive within this
 DRIVE_REGISTER_PER_MIN = 30   # registrations per client and minute
 DRIVE_QUIET_S = 10.0          # a sender without a batch for this long shows as quiet on its page
+DRIVE_REFERENCE_BODY = 65536        # a reference lap of driver_ingest.REF_MAX_POINTS points
 
 
 def drive_client_key(peer, headers):
@@ -15320,7 +15321,8 @@ class RelayHandler(BaseHTTPRequestHandler):
                                                  ("drivers",))):
                 return True
         # Senders authenticate by a custom header a cross-site page cannot set.
-        if method == "POST" and p in (("console", "drive", "ingest"), ("console", "probe", "ingest")):
+        if method == "POST" and p in (("console", "drive", "ingest"), ("console", "drive", "reference"),
+                                      ("console", "probe", "ingest")):
             return True
         # Opened by hand, or read by a no-referrer page under the link that authorizes it.
         readable = method == "GET" and (p in (("status",), ("live-timing",))
@@ -16579,6 +16581,8 @@ class RelayHandler(BaseHTTPRequestHandler):
             return self._drive_status(invite, hub)   # the sender has the code, not the link
         if rest == ["reregister"] and method == "POST" and not presented:
             return self._drive_reregister(invite, hub)
+        if rest == ["reference"] and not presented:
+            return self._drive_reference(invite, hub, method)
         if not invite or not hmac.compare_digest(presented.encode("utf-8", "replace"),
                                                  invite["id"].encode("utf-8")):
             return self._drive_refuse(403, "this invite link is not valid (any more)")
@@ -16700,6 +16704,41 @@ class RelayHandler(BaseHTTPRequestHandler):
             return self._send({"error": f"you are already registered for {segment}"}, 400)
         entry = hub.entry_for(reg["conn"], req["entry"])
         return self._drive_issue(invite, hub, client, entry, req["name"], segment, besides=reg["conn"])
+
+    def _drive_reference(self, invite, hub, method):
+        """The driver's reference lap for the delta: a sender keeps it here, and the same
+        driver's next device reads it back (#1612). Approved registrations only."""
+        if method not in ("GET", "POST"):
+            return self._drive_refuse(405, "GET or POST only")
+        reg = driver_invite.verify(invite, self.headers.get("X-Driver-Code"))
+        if reg is None:
+            return self._drive_refuse(403, "invalid or revoked code: register again on the invite page")
+        req = self.ctx._requests.get(reg["conn"])
+        if self.ctx._requests.was_disconnected(reg["conn"]) or (req is not None and req["status"] == "rejected"):
+            return self._drive_refuse(410, "this registration ended: register again on the invite page")
+        if req is None:
+            return self._drive_refuse(403, "unknown registration: register again on the invite page")
+        if req["status"] != "approved":
+            return self._send({"error": "waiting for approval by Race Control"}, 423)
+        entry = hub.entry_for(reg["conn"], req["entry"])
+        if method == "GET":
+            return self._send({"ref": hub.reference(entry, req["name"])}, no_store=True)
+        try:
+            length = int(self.headers.get("Content-Length") or 0)
+        except ValueError:
+            length = -1
+        if not 0 < length <= DRIVE_REFERENCE_BODY:
+            return self._drive_refuse(413 if length > 0 else 400, "bad body length")
+        try:
+            body = json.loads(self.rfile.read(length))
+        except ValueError:
+            body = None
+        self._body_consumed = True
+        try:
+            hub.keep_reference(entry, req["name"], body)
+        except driver_ingest.IngestError as exc:
+            return self._send({"error": str(exc)}, exc.status)
+        return self._send({"ok": True}, no_store=True)
 
     def _drive_sender_script(self):
         """The sender script with this relay's release stamped in."""

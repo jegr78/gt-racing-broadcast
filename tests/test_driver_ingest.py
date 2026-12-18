@@ -48,6 +48,47 @@ def _refused(fn, status, text):
         raise AssertionError(f"expected {status} {text!r}")
 
 
+def _ref(lap_s=90.0, n=3):
+    return {"lap_s": lap_s, "d": [i * 4500.0 / (n - 1) for i in range(n)],
+            "t": [i * lap_s / (n - 1) for i in range(n)]}
+
+
+def t_a_reference_lap_is_kept_per_driver_of_an_entry():
+    hub, _clock = _hub()
+    assert hub.reference("Team A #1", "Ann") is None
+    hub.keep_reference("Team A #1", "Ann", _ref())
+    assert hub.reference("Team A #1", " ann ") == _ref(), "the driver's name matches as the requests do"
+    assert hub.reference("Team A #1", "Ben") is None and hub.reference("Team B #2", "Ann") is None, \
+        "another driver or entry never gets it"
+    hub.keep_reference("Team A #1", "Ann", _ref(lap_s=88.0))
+    assert hub.reference("Team A #1", "Ann")["lap_s"] == 88.0, "the newer lap replaces it"
+    hub.reset()
+    assert hub.reference("Team A #1", "Ann") is None, "a new invite drops every reference"
+
+
+def t_a_malformed_reference_lap_is_refused():
+    hub, _clock = _hub()
+    bad = [None, [], {"lap_s": 90.0}, dict(_ref(), lap_s=float("nan")), dict(_ref(), lap_s=2.0),
+           dict(_ref(), d=[0.0, 1.0]), dict(_ref(), d=[0.0, 3000.0, 2000.0]),
+           dict(_ref(), t=["0", 1, 2]), _ref(n=ing.REF_MAX_POINTS + 1), dict(_ref(), d=[True, 1.0, 2.0])]
+    for ref in bad:
+        try:
+            hub.keep_reference("Team A #1", "Ann", ref)
+        except ing.IngestError as exc:
+            assert exc.status == 400, exc.status
+        else:
+            raise AssertionError("refused: %r" % (ref if not isinstance(ref, dict) else ref.keys(),))
+    assert hub.reference("Team A #1", "Ann") is None
+
+
+def t_references_are_bounded():
+    hub, _clock = _hub()
+    for i in range(ing.REF_MAX_DRIVERS + 5):
+        hub.keep_reference("Team %d" % i, "Ann", _ref())
+    assert hub.reference("Team 0", "Ann") is None and hub.reference("Team %d" % (ing.REF_MAX_DRIVERS + 4), "Ann"), \
+        "the oldest driver's lap goes first"
+
+
 def t_a_sender_that_switches_codes_again_and_again_keeps_one_slot():
     hub, clock = _hub()
     old = None
