@@ -1933,6 +1933,11 @@ def t_a_new_device_takes_the_drivers_reference_lap_once_approved():
     assert relay.seen[-1][:3] == ("GET", "https://relay.example/console/drive/reference", "D1:code"), relay.seen
     sync.step()
     assert [m for m, *_ in relay.seen] == ["GET", "GET"], "an adopted lap is neither asked again nor sent back"
+    empty = _RelayRefs((200, {"ref": None}))
+    none = snd.ReferenceSync(_RefFeed(), lambda: (INGEST, "D1:code"), opener=empty)
+    none.step()
+    none.step()
+    assert len(empty.seen) == 1, "a relay without a lap is asked once per code: %r" % empty.seen
 
 
 def t_a_new_reference_lap_goes_to_the_relay_thinned_once():
