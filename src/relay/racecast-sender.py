@@ -118,12 +118,13 @@ MAC_EHOSTUNREACH = 65     # darwin's errno value, checked only on a Mac
 CONSOLE_HINT = ("start the sender with --console <PlayStation IP>; Settings, Network, Connection status "
                 "on the PlayStation shows it")
 DASH_PORT = 33780
-DASH_STRIDE = 3           # about 20 Hz of GT7's 60
+DASH_STRIDE = 2           # 30 Hz of GT7's 60
 DASH_STRIDE_BUSY = 12     # while the upload queue holds more than one batch
 DASH_CONNECTIONS = 8      # handler threads at once; more connections are closed at once
 DASH_PER_CLIENT = 2       # so one device on the LAN cannot lock out the driver's browser
 DASH_LOCAL_SLOTS = 2      # of DASH_CONNECTIONS, kept for this device's own browser
 DASH_REQUEST_S = 3.0      # whole-request deadline, so a slow drip cannot hold a slot
+DASH_STREAM_S = 30.0      # a data stream then ends and the page reconnects, so a stalled one frees its slot
 RC_POLL_S = 10.0          # how often the dashboard asks the relay for Race Control's answer
 LOST_S = 10.0             # no packet for this long reads "PlayStation lost" in the terminal
 LOG_LINES = 200
@@ -2683,9 +2684,59 @@ DASHBOARD_HTML = r'''<!doctype html>
     setTimeout(poll, dataWait);
   }
 
+  // The live values come as a stream at the sender's 30 Hz, drawn once per display frame;
+  // without EventSource, or after three refused streams, the page polls /data instead.
+  var stream = null, streamRefused = 0, streamSeen = 0, frame = null;
+  var nextFrame = window.requestAnimationFrame
+    ? function (f) { return window.requestAnimationFrame(f); }
+    : function (f) { return setTimeout(f, 16); };
+
+  function paint() {
+    frame = null;
+    safeDraw();
+  }
+
+  function streamed(e) {
+    var data;
+    try {
+      data = JSON.parse(e.data);
+    } catch (err) {
+      return;
+    }
+    streamRefused = 0;
+    streamSeen = Date.now();
+    snap = data && data.ok ? data : null;
+    setState(snap ? "live" : "waiting");
+    if (frame === null) frame = nextFrame(paint);
+  }
+
+  function openStream() {
+    if (typeof EventSource !== "function" || streamRefused >= 3) return false;
+    try {
+      stream = new EventSource("/data/stream" + query);
+    } catch (err) {
+      stream = null;
+      streamRefused = 3;
+      return false;
+    }
+    streamSeen = Date.now();
+    stream.onmessage = streamed;
+    stream.onerror = function () {
+      if (stream && stream.readyState === 2) {
+        stream = null;
+        streamRefused += 1;
+      }
+    };
+    return true;
+  }
+
+  function watchStream(now) {
+    if (now - streamSeen > DATA_TIMEOUT_MS && feed !== "off") lost();
+  }
+
   var statusTried = 0, logTried = 0;
 
-  // One request at a time, so a phone stays within the sender's two connections per device.
+  // One request at a time beside the stream, so a phone stays within the sender's two connections per device.
   function poll() {
     var now = Date.now();
     if (now - statusTried >= 1000) {
@@ -2694,6 +2745,9 @@ DASHBOARD_HTML = r'''<!doctype html>
     } else if (tab === "log" && now - logTried >= 2000) {
       logTried = now;
       pollLog().then(next, next);
+    } else if (stream || openStream()) {
+      watchStream(now);
+      next();
     } else {
       fetchData().then(show, lost).then(later, later);
     }
@@ -3538,6 +3592,8 @@ class DashboardFeed:
         self._wake = threading.Event()
         self._stop = threading.Event()
         self._lock = threading.Lock()
+        self._updated = threading.Condition(self._lock)
+        self._seq = 0
         self._engine = gt7_dash_engine.DashEngine()
         self._fed_at = None
         self._count = 0
@@ -3567,15 +3623,26 @@ class DashboardFeed:
                     with self._lock:
                         self._engine.update(pkt, now)
                         self._fed_at = now
+                        self._seq += 1
+                        self._updated.notify_all()
             except Exception:  # noqa: BLE001  # one odd packet never ends the dashboard
                 pass
 
     def snapshot(self):
         """The engine's numbers, or None before the first packet and once none came for QUIET_S."""
         with self._lock:
-            if self._fed_at is None or self._clock() - self._fed_at >= QUIET_S:
-                return None
-            return self._engine.snapshot()
+            return self._snapshot()
+
+    def _snapshot(self):
+        if self._fed_at is None or self._clock() - self._fed_at >= QUIET_S:
+            return None
+        return self._engine.snapshot()
+
+    def wait_newer(self, seq, timeout):
+        """(update number, snapshot) once an update newer than `seq` came, or after `timeout`."""
+        with self._updated:
+            self._updated.wait_for(lambda: self._seq != seq, timeout)
+            return self._seq, self._snapshot()
 
     def _run(self):
         while not self._stop.is_set():
@@ -4193,8 +4260,32 @@ class _DashboardHandler(http.server.BaseHTTPRequestHandler):
         elif path == "/data":
             body = _snapshot_json(self.server.feed.snapshot())
             self._send(200, "application/json", body.encode("utf-8"))
+        elif path == "/data/stream":
+            self._deadline.cancel()
+            self._stream()
         else:
             self._send(404, "text/plain; charset=utf-8", b"not found")
+
+    def _stream(self):
+        """Each dashboard update as a server-sent event, at least once a second, for DASH_STREAM_S."""
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream")
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Connection", "close")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.end_headers()
+        self.close_connection = True
+        feed, server = self.server.feed, self.server
+        ends = time.monotonic() + DASH_STREAM_S
+        seq, snap = feed.wait_newer(None, 0)
+        self.wfile.write(b"retry: 250\n\n")
+        while True:
+            self.wfile.write(("data: %s\n\n" % _snapshot_json(snap)).encode("utf-8"))
+            self.wfile.flush()
+            left = ends - time.monotonic()
+            if left <= 0 or server.closing.is_set():
+                return
+            seq, snap = feed.wait_newer(seq, min(1.0, left))
 
     def _body_length(self):
         try:
@@ -4270,6 +4361,7 @@ class DashboardServer(http.server.ThreadingHTTPServer):
         self.feed, self.token, self.address = feed, token, address
         self._slots = threading.BoundedSemaphore(DASH_CONNECTIONS)
         self._clients, self._clients_lock, self._remote = {}, threading.Lock(), 0
+        self.closing = threading.Event()
         super().__init__((host, port), _DashboardHandler)
         self._thread = None
 
@@ -4331,6 +4423,7 @@ class DashboardServer(http.server.ThreadingHTTPServer):
         return "http://127.0.0.1:%d/" % port
 
     def close(self):
+        self.closing.set()
         if self._thread is not None:
             self.shutdown()
         self.server_close()
