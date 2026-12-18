@@ -468,9 +468,9 @@ def _gt7_status(source="runtime", rows=88, checked=1000.0):
 
 
 def t_track_data_without_downloaded_lines_warns_with_the_fix():
-    r = m.classify_track_data(_gt7_status(source="missing", rows=None, checked=None), now=1000.0)
+    r = m.classify_track_data(_gt7_status(source="missing", rows=None, checked=1000.0), now=1000.0)
     assert r.level == m.WARN, r
-    assert "racecast gt7-data update" in r.detail, r.detail
+    assert "no track lines downloaded" in r.detail and "racecast gt7-data update" in r.detail, r.detail
 
 
 def t_track_data_checked_over_a_week_ago_warns():
