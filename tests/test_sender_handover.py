@@ -2,7 +2,7 @@
 """Two senders on one device (#1545, #1605): every start stops the sender that runs on this
 device and starts itself, and --stop ends the running one.
 Run: python3 tests/test_sender_handover.py"""
-import os, socket, sys, threading, time
+import os, socket, sys, threading, time, traceback
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -28,15 +28,25 @@ def _second(argv, port):
     return snd.main(argv + ["--dashboard-port", str(port), "--no-browser", "--duration", "2"])
 
 
+def _stack(thread):
+    frame = sys._current_frames().get(thread.ident)
+    return "".join(traceback.format_stack(frame)) if frame is not None else "(ended)"
+
+
 def _replaced(run, argv, wait_for):
     """A second start with `argv` on the running sender's ports, while `run` sends; it must stop
     `run` and serve itself until `wait_for(status)` holds. Returns the second start's exit code."""
     done = {}
     second = threading.Thread(target=lambda: done.update(code=snd.main(
         argv + ["--dashboard-port", str(run.port), "--no-browser", "--duration", "3"])), daemon=True)
+    began = time.monotonic()
     second.start()
     run._thread.join(10)
-    assert not run._thread.is_alive(), "the running sender stopped for the new start"
+    assert not run._thread.is_alive(), (
+        f"the running sender stopped for the new start: after {time.monotonic() - began:.1f} s the second "
+        f"start {'ended with ' + repr(done.get('code')) if not second.is_alive() else 'still runs'}\n"
+        f"old sender:\n{_stack(run._thread)}\nsecond start:\n{_stack(second)}\n"
+        f"old sender said:\n{run.out.getvalue()[-3000:]}")
     run.until(lambda: wait_for(ts._get(run.port, "/status")[1] or {}), "the new sender serving on the same ports")
     second.join(15)
     return done.get("code")

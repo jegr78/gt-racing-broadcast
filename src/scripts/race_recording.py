@@ -283,6 +283,10 @@ def _cell(v):
     return v
 
 
+def _noop(_store):
+    pass
+
+
 class Writer:
     """Daemon thread that runs queued jobs `fn(store)` in order. put() never blocks:
     a full queue drops the job and counts it in `dropped`. The first failed job is
@@ -293,6 +297,7 @@ class Writer:
         self.dropped = 0
         self.failed = 0
         self._q = queue.Queue(maxsize)
+        self._latest, self._latest_lock = {}, threading.Lock()   # key -> the newest job put_latest gave
         self._stopping = threading.Event()
         self._thread = threading.Thread(target=self._run, name="race-recording", daemon=True)
         self._thread.start()
@@ -303,13 +308,21 @@ class Writer:
             try:
                 if fn is None:
                     return
-                fn(self.store)
-            except Exception as e:
-                self.failed += 1
-                if self.failed == 1:
-                    _log.warning("race recording write failed: %s", e)
+                self._job(fn)
+                with self._latest_lock:
+                    latest, self._latest = list(self._latest.values()), {}
+                for job in latest:
+                    self._job(job)
             finally:
                 self._q.task_done()
+
+    def _job(self, fn):
+        try:
+            fn(self.store)
+        except Exception as e:
+            self.failed += 1
+            if self.failed == 1:
+                _log.warning("race recording write failed: %s", e)
 
     def put(self, fn):
         if self._stopping.is_set():
@@ -320,6 +333,19 @@ class Writer:
         except queue.Full:
             self.dropped += 1
             return False
+
+    def put_latest(self, key, fn):
+        """Run `fn(store)` after the current job; a later call with the same `key` replaces it.
+        A full queue never drops it, so the newest value of each key is always written."""
+        if self._stopping.is_set():
+            return False
+        with self._latest_lock:
+            self._latest[key] = fn
+        try:
+            self._q.put_nowait(_noop)
+        except queue.Full:
+            pass  # a full queue means a busy thread, which runs it after its current job
+        return True
 
     def flush(self, timeout=5.0):
         """Wait until queued jobs are done; True when they finished in time. A stopped
@@ -374,7 +400,6 @@ class Recorder:
         self._race_from = starts[-1] if starts else None   # wall time the current race began
         self._wall = wall
         self.generation = 0   # bumped by new_race; standings carry the one they were read under
-        self._state_text = {}     # key -> the newest text its one queued write takes
 
     def _meta(self, key, value):
         self._writer.put(lambda s: s.set_meta(key, value))
@@ -407,18 +432,8 @@ class Recorder:
 
     def keep_state(self, text, key="race_state"):
         """Keep the race's counting state (or another value under `key`) for a relay
-        restart; one value per key, replaced. At most one write per key waits in the queue
-        and it takes the newest text when it runs, so a busy writer skips states, never
-        the last one."""
-        def write(store):
-            with self._lock:
-                latest = self._state_text.pop(key)
-            store.set_meta(key, latest)
-        with self._lock:
-            queued = key in self._state_text
-            self._state_text[key] = text
-            if not queued and not self._writer.put(write):
-                self._state_text.pop(key, None)
+        restart; one value per key, replaced. A busy writer skips states, never the last one."""
+        self._writer.put_latest(key, lambda store: store.set_meta(key, text))
 
     def kept_state(self, key="race_state"):
         """The value kept last under `key`, "" or None for none."""
