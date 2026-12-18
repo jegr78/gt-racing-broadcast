@@ -402,6 +402,53 @@ def t_a_chosen_reference_lap_sets_delta_prediction_and_trend():
         "the trend reads the last 1.5 s, not the whole lap that is still ahead"
 
 
+def t_a_handed_over_reference_gives_the_delta_from_the_first_lap_at_the_line():
+    sim = _Sim()
+    ref = (90.0, [0.0, 4500.0], [0.0, 90.0])                # a steady 90 s lap of 4500 m
+    sim.run(30.0)                                          # joined mid-lap
+    assert sim.eng.adopt_reference(*ref) is True
+    assert sim.snap()["delta_s"] is None, "a lap opened mid-track has no delta"
+    sim.line(60.0)
+    sim.run(46.0, speed=50.0 * 45.0 / 46.0)
+    s = sim.snap()
+    assert s["ref_s"] == 90.0 and abs(s["delta_s"] - 1.0) < 0.1, s["delta_s"]
+    assert sim.eng.adopt_reference(80.0, [0.0, 4500.0], [0.0, 80.0]) is False, "an own reference is never replaced"
+
+
+def t_a_handed_over_reference_of_another_track_is_dropped_at_the_line():
+    sim = _Sim()
+    sim.run(10.0)
+    sim.eng.adopt_reference(60.0, [0.0, 3000.0], [0.0, 60.0])
+    sim.line(10.0)
+    sim.lap_of(90.0)                                      # 4500 m, not 3000 m
+    sim.run(5.0)
+    assert sim.snap()["ref_s"] == 90.0, "the wrong length drops the handed lap, the own clean lap takes over"
+
+
+def t_a_handed_over_reference_faster_than_the_sessions_best_is_dropped():
+    sim = _Sim()
+    sim.run(10.0)
+    sim.eng.adopt_reference(85.0, [0.0, 4500.0], [0.0, 85.0])
+    sim.packet(best_ms=88000)
+    assert sim.snap()["ref_s"] is None, "GT7 says no lap of this session was that fast"
+
+
+def t_an_empty_handed_reference_is_not_taken():
+    eng = de.DashEngine()
+    assert eng.adopt_reference(90.0, [], []) is False and eng.reference() is None, "an empty lap is no reference"
+    assert eng.adopt_reference(90.0, [0.0, 1.0], [0.0]) is False, "one time per distance"
+
+
+def t_the_engine_hands_out_its_own_reference():
+    sim = _Sim()
+    assert sim.eng.reference() is None
+    sim.lap_of(95.0)
+    sim.lap_of(90.0)
+    sim.run(1.0)
+    lap_s, dists, times = sim.eng.reference()
+    assert lap_s == 90.0 and len(dists) == len(times) and abs(dists[-1] - 4500.0) < 60, (lap_s, dists[-1])
+
+
 def t_the_delta_trend_reads_down_flat_and_none():
     sim = _Sim()
     assert sim.snap()["delta_trend"] is None, "no reference, no trend"

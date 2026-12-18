@@ -10,6 +10,7 @@ that reconnects with its own code is the same connection. Live data only, nothin
 is written to disk. The HTTP contract is `src/docs/design/driver-telemetry-ingest.md`.
 """
 import logging
+import math
 import threading
 import time
 
@@ -24,6 +25,8 @@ RATE_HZ = 20
 LIVE_S = 20.0         # a connection without a batch for this long frees its entry slot
 FORGET_S = 600.0      # ... and after this long it leaves the lists entirely
 MAX_CONNECTIONS = 48
+REF_MAX_POINTS = 1000       # points of a reference lap a sender hands over
+REF_MAX_DRIVERS = 4 * MAX_CONNECTIONS
 
 
 class IngestError(ValueError):
@@ -57,6 +60,7 @@ class Hub:
         self._dropped = {}         # conn -> None, oldest first
         self._hook_failed = set()
         self._reassigned = {}      # conn -> entry the producer moved it to
+        self._refs = {}            # (entry, driver key) -> the driver's reference lap, oldest first
         self._invite_id = invite_id
         self._bound_invite = invite_id() if invite_id else None
 
@@ -168,6 +172,24 @@ class Hub:
                     LOG.warning("driver race: a sample of %s failed (%s); further failures "
                                 "of this connection are not logged", safe, type(exc).__name__)
 
+    def keep_reference(self, entry, name, ref):
+        """Keep the driver's reference lap {lap_s, d, t} for the next device of the same driver;
+        IngestError 400 for a lap that is not one."""
+        ref = _reference(ref)
+        self._follow_invite()
+        key = (entry, _person(name))
+        with self._lock:
+            self._refs.pop(key, None)
+            self._refs[key] = ref
+            while len(self._refs) > REF_MAX_DRIVERS:
+                del self._refs[next(iter(self._refs))]
+
+    def reference(self, entry, name):
+        """The driver's last handed reference lap, or None."""
+        self._follow_invite()
+        with self._lock:
+            return self._refs.get((entry, _person(name)))
+
     def entry_for(self, conn, entry):
         """The entry `conn` counts for: the producer's reassignment, else `entry`."""
         with self._lock:
@@ -226,6 +248,7 @@ class Hub:
         self._dropped.clear()
         self._reassigned.clear()
         self._hook_failed.clear()
+        self._refs.clear()
 
     def reset(self):
         with self._lock:
@@ -288,3 +311,37 @@ def readiness(roster, segments, connections, multi_lobby, requests=()):
                                          "connected": False})
     return [{"entry": e, "segment": s, "ready": any(x["live"] for x in senders),
              "senders": senders} for (e, s), senders in rows.items()]
+
+
+def _person(name):
+    return " ".join(str(name or "").split()).casefold()
+
+
+def _finite(v):
+    try:
+        return math.isfinite(v)
+    except OverflowError:
+        return False
+
+
+def _numbers(values, low):
+    if not isinstance(values, list) or not 2 <= len(values) <= REF_MAX_POINTS:
+        raise IngestError("a reference lap needs 2 to %d points" % REF_MAX_POINTS)
+    prev = low
+    for v in values:
+        if type(v) not in (int, float) or not _finite(v) or v < prev:
+            raise IngestError("a reference lap's points rise from 0")
+        prev = v
+    return [float(v) for v in values]
+
+
+def _reference(ref):
+    if not isinstance(ref, dict):
+        raise IngestError("a reference lap is an object")
+    lap_s = ref.get("lap_s")
+    if type(lap_s) not in (int, float) or not _finite(lap_s) or not 5.0 <= lap_s <= 3600.0:
+        raise IngestError("a reference lap takes 5 s to 1 h")
+    d, t = _numbers(ref.get("d"), 0.0), _numbers(ref.get("t"), 0.0)
+    if len(d) != len(t):
+        raise IngestError("a reference lap has one time per distance")
+    return {"lap_s": float(lap_s), "d": d, "t": t}

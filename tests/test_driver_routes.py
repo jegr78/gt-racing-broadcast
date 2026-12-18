@@ -485,6 +485,65 @@ def t_a_registered_driver_signs_up_for_the_next_segment_with_the_code():
         srv.shutdown()
 
 
+def _reference(port, code, ref=None):
+    headers = {"X-Driver-Code": code}
+    if ref is None:
+        return _req(port, "/console/drive/reference", headers=headers)
+    headers["Content-Type"] = "application/json"
+    return _req(port, "/console/drive/reference", json.dumps(ref).encode(), headers)
+
+
+REF = {"lap_s": 90.0, "d": [0.0, 2250.0, 4500.0], "t": [0.0, 45.0, 90.0]}
+
+
+def t_a_drivers_reference_lap_goes_back_only_to_that_driver():
+    srv, port, path, _hub = _serve()
+    try:
+        invite = driver_invite.create(path)["id"]
+        ann = _approved(port, path, invite, entry="Team A #1", name="Ann")
+        st, text, _h = _reference(port, ann)
+        assert st == 200 and json.loads(text) == {"ref": None}, (st, text)
+        st, text, _h = _reference(port, ann, REF)
+        assert st == 200, (st, text)
+        st, text, h = _reference(port, ann)
+        assert json.loads(text) == {"ref": REF} and "no-store" in h.get("Cache-Control", ""), text
+        ben = _approved(port, path, invite, entry="Team A #1", name="Ben")
+        assert json.loads(_reference(port, ben)[1]) == {"ref": None}, "the team mate gets no lap of Ann's"
+        assert _reference(port, ann, {"lap_s": 90.0})[0] == 400, "a malformed lap is refused"
+        assert _reference(port, "D1:forged.code")[0] == 403, "no code, no lap"
+    finally:
+        srv.shutdown()
+
+
+def t_an_entry_the_league_dropped_gets_no_reference_lap():
+    srv, port, path, _hub = _serve()
+    try:
+        invite = driver_invite.create(path)["id"]
+        ENTRIES.append("Team C #3")
+        try:
+            lea = _approved(port, path, invite, entry="Team C #3", name="Lea")
+            assert _reference(port, lea)[0] == 200
+        finally:
+            ENTRIES.remove("Team C #3")
+        st, text, _h = _reference(port, lea)
+        assert st == 403 and "no longer in the league" in text, (st, text)
+    finally:
+        srv.shutdown()
+
+
+def t_a_waiting_registration_gets_no_reference_lap():
+    srv, port, path, _hub = _serve()
+    try:
+        invite = driver_invite.create(path)["id"]
+        st, text, _h = _register(port, invite, entry="Team A #1", name="Ann")
+        pending = json.loads(text)["code"]
+        st, text, _h = _reference(port, pending)
+        assert st == 423 and "approval" in text, (st, text)
+        assert _reference(port, pending, REF)[0] == 423
+    finally:
+        srv.shutdown()
+
+
 def t_the_driver_status_lists_the_entrys_segments():
     srv, port, path, _hub = _quali_serve(GROUPS, ["Q1 A", "Q1 B", "SP"], advanced=lambda _l: ["Team A #1"])
     try:

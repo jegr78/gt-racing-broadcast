@@ -241,7 +241,9 @@ desktop it opens none.
   temperature, fuel with the laps left (the fuel per lap averages every lap driven from
   the line, pit and slow laps too), the lap times (last, best, average and optimal),
   the delta to your best clean lap with that lap's time, the predicted lap and a trace
-  of throttle and brake.
+  of throttle and brake. In an event the sender keeps your best clean lap at the
+  broadcast. When you switch to another device in the same session, the new one takes
+  that lap and shows the delta from its first lap that starts at the line.
 - **Four tabs.** **Full** shows everything. **Simple** shows the few numbers you need
   while driving. Switch between them with the tabs or by swiping. On a phone, Simple reads
   best. A phone held sideways fits Full on one screen without the pedal trace; held

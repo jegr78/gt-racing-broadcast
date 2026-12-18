@@ -47,6 +47,7 @@ STOPPED_MPS = 0.5
 PIT_STOP_S = 2.0
 FUEL_RISE_L = 0.05
 SESSION_JUMP_M = 500.0
+HANDED_LAP_TOLERANCE = 0.03   # a handed-over reference lap is this close to a lap driven here
 TREND_S = 1.5
 TREND_DEADBAND = 0.02
 
@@ -236,6 +237,7 @@ class DashEngine(object):
         self._clean = []
         self._burns = []
         self._ref = None
+        self._handed = False
         self._delta_hist = collections.deque()
 
     def update(self, pkt, now):
@@ -247,6 +249,7 @@ class DashEngine(object):
             self._open(pkt, now, out=True, fuel_start=None, at_line=False)
         elif pkt.lap > self._lap_num:
             closing = self._lap
+            self._check_handed(closing)
             if pkt.lap > self._lap_num + 1:
                 closing.burn = 0.0   # the counter skipped a lap: this fuel spans laps not seen
             if self._pending is not None:
@@ -262,6 +265,8 @@ class DashEngine(object):
             out = closing.pit_d is not None and (not closing.at_line or closing.pit_d >= half)
             self._open(pkt, now if gap else closing.last_t, out=out,
                        fuel_start=last.fuel_level, at_line=True)
+        if self._handed and pkt.best_ms > 0 and self._ref[0] * 1000.0 < pkt.best_ms - 1.0:
+            self._ref, self._handed = None, False      # faster than any lap of this session
         self._lap.add(pkt, now)
         if self._pending is not None:
             closing, before, line_t, repeated = self._pending
@@ -339,8 +344,28 @@ class DashEngine(object):
         if self._ref is None or lap_s < self._ref[0]:
             self._ref = (lap_s, dists, times)
 
+    def reference(self):
+        """The delta's reference lap as (lap_s, dists, times), None before a clean lap."""
+        return self._ref
+
+    def adopt_reference(self, lap_s, dists, times):
+        """Take a reference lap another device of this driver drove, while the engine has none;
+        the first lap closed at the line keeps it only at the same length. True when taken."""
+        if self._ref is not None or len(dists) < 2 or len(dists) != len(times):
+            return False
+        self._ref, self._handed = (float(lap_s), list(dists), list(times)), True
+        return True
+
+    def _check_handed(self, closing):
+        if not self._handed or not closing.at_line or closing.dirty:
+            return
+        length = self._ref[1][-1]
+        if abs(closing.distance - length) > HANDED_LAP_TOLERANCE * length:
+            self._ref = None
+        self._handed = False
+
     def _delta(self):
-        if self._ref is None or self._lap is None:
+        if self._ref is None or self._lap is None or not self._lap.at_line:
             return None
         _, dists, times = self._ref
         return self._lap.elapsed - _interp(dists, times, self._lap.distance)

@@ -124,6 +124,9 @@ DASH_CONNECTIONS = 8      # handler threads at once; more connections are closed
 DASH_PER_CLIENT = 2       # so one device on the LAN cannot lock out the driver's browser
 DASH_LOCAL_SLOTS = 2      # of DASH_CONNECTIONS, kept for this device's own browser
 DASH_REQUEST_S = 3.0      # whole-request deadline, so a slow drip cannot hold a slot
+REF_MAX_POINTS = 1000     # of a reference lap handed to the relay
+REF_SYNC_S = 5.0          # how often the reference lap is compared with the relay's
+REF_READ_MAX = 131072     # bytes of the relay's answer read for a reference lap
 DASH_STREAM_S = 30.0      # a data stream then ends and the page reconnects, so a stalled one frees its slot
 RC_POLL_S = 10.0          # how often the dashboard asks the relay for Race Control's answer
 LOST_S = 10.0             # no packet for this long reads "PlayStation lost" in the terminal
@@ -348,6 +351,7 @@ STOPPED_MPS = 0.5
 PIT_STOP_S = 2.0
 FUEL_RISE_L = 0.05
 SESSION_JUMP_M = 500.0
+HANDED_LAP_TOLERANCE = 0.03   # a handed-over reference lap is this close to a lap driven here
 TREND_S = 1.5
 TREND_DEADBAND = 0.02
 
@@ -537,6 +541,7 @@ class DashEngine(object):
         self._clean = []
         self._burns = []
         self._ref = None
+        self._handed = False
         self._delta_hist = collections.deque()
 
     def update(self, pkt, now):
@@ -548,6 +553,7 @@ class DashEngine(object):
             self._open(pkt, now, out=True, fuel_start=None, at_line=False)
         elif pkt.lap > self._lap_num:
             closing = self._lap
+            self._check_handed(closing)
             if pkt.lap > self._lap_num + 1:
                 closing.burn = 0.0   # the counter skipped a lap: this fuel spans laps not seen
             if self._pending is not None:
@@ -563,6 +569,8 @@ class DashEngine(object):
             out = closing.pit_d is not None and (not closing.at_line or closing.pit_d >= half)
             self._open(pkt, now if gap else closing.last_t, out=out,
                        fuel_start=last.fuel_level, at_line=True)
+        if self._handed and pkt.best_ms > 0 and self._ref[0] * 1000.0 < pkt.best_ms - 1.0:
+            self._ref, self._handed = None, False      # faster than any lap of this session
         self._lap.add(pkt, now)
         if self._pending is not None:
             closing, before, line_t, repeated = self._pending
@@ -640,8 +648,28 @@ class DashEngine(object):
         if self._ref is None or lap_s < self._ref[0]:
             self._ref = (lap_s, dists, times)
 
+    def reference(self):
+        """The delta's reference lap as (lap_s, dists, times), None before a clean lap."""
+        return self._ref
+
+    def adopt_reference(self, lap_s, dists, times):
+        """Take a reference lap another device of this driver drove, while the engine has none;
+        the first lap closed at the line keeps it only at the same length. True when taken."""
+        if self._ref is not None or len(dists) < 2 or len(dists) != len(times):
+            return False
+        self._ref, self._handed = (float(lap_s), list(dists), list(times)), True
+        return True
+
+    def _check_handed(self, closing):
+        if not self._handed or not closing.at_line or closing.dirty:
+            return
+        length = self._ref[1][-1]
+        if abs(closing.distance - length) > HANDED_LAP_TOLERANCE * length:
+            self._ref = None
+        self._handed = False
+
     def _delta(self):
-        if self._ref is None or self._lap is None:
+        if self._ref is None or self._lap is None or not self._lap.at_line:
             return None
         _, dists, times = self._ref
         return self._lap.elapsed - _interp(dists, times, self._lap.distance)
@@ -3638,6 +3666,15 @@ class DashboardFeed:
             return None
         return self._engine.snapshot()
 
+    def reference(self):
+        """The engine's reference lap as (lap_s, dists, times), or None."""
+        with self._lock:
+            return self._engine.reference()
+
+    def adopt_reference(self, lap_s, dists, times):
+        with self._lock:
+            return self._engine.adopt_reference(lap_s, dists, times)
+
     def wait_newer(self, seq, timeout):
         """(update number, snapshot) once an update newer than `seq` came, or after `timeout`."""
         with self._updated:
@@ -3653,12 +3690,106 @@ class DashboardFeed:
     def start(self):
         self._thread = threading.Thread(target=self._run, name="dashboard", daemon=True)
         self._thread.start()
+        sync = ReferenceSync(self, lambda: reference_target(self._up))
+        threading.Thread(target=sync.run, args=(self._stop,), name="reference-lap", daemon=True).start()
 
     def stop(self):
         self._stop.set()
         self._wake.set()
         if self._thread is not None:
             self._thread.join(1.0)
+
+
+def reference_target(up):
+    """(ingest URL, code) of the event the uploader sends to, None in practice or a probe run."""
+    current = getattr(up, "current", None)
+    if current is not None:
+        joined = current()
+        return (joined[0], joined[1]) if joined and joined[1] else None
+    code = getattr(up, "code", None)
+    return (up.url, code) if code else None
+
+
+def reference_url(ingest_url):
+    status = status_url(ingest_url)
+    return None if status is None else status[:-len("status")] + "reference"
+
+
+def _reference_lap(ref):
+    """(lap_s, dists, times) of a reference lap from the relay, None for anything else."""
+    if not isinstance(ref, dict):
+        return None
+    lap_s, dists, times = ref.get("lap_s"), ref.get("d"), ref.get("t")
+    if type(lap_s) not in (int, float) or not 0 < lap_s < 3600:
+        return None
+    if not isinstance(dists, list) or not isinstance(times, list) or not 2 <= len(dists) == len(times):
+        return None
+    for values in (dists, times):
+        if any(type(v) not in (int, float) or not 0 <= v < 1e7 for v in values) \
+                or any(values[i + 1] < values[i] for i in range(len(values) - 1)):
+            return None
+    return float(lap_s), [float(v) for v in dists], [float(v) for v in times]
+
+
+def _thinned(values, step):
+    return [round(v, 3) for v in values[::step]] + ([round(values[-1], 3)] if (len(values) - 1) % step else [])
+
+
+class ReferenceSync:
+    """The dashboard's reference lap for the delta, kept at the relay (#1612): a new lap goes up,
+    and a device that has none takes the driver's lap once, so a switched device shows the delta
+    from its first lap at the line."""
+
+    def __init__(self, feed, where, opener=None):
+        self._feed, self._where = feed, where
+        self._open = opener or Connection()
+        self._sent, self._asked = None, None
+
+    def _call(self, url, code, body=None):
+        """(HTTP status, JSON answer), or (0, None) without one."""
+        headers = {"User-Agent": USER_AGENT, "X-Driver-Code": code}
+        if body is not None:
+            headers["Content-Type"] = "application/json"
+        req = urllib.request.Request(url, data=body, headers=headers, method="POST" if body else "GET")
+        try:
+            with self._open(req, timeout=5) as resp:
+                return 200, json.loads(resp.read(REF_READ_MAX).decode("utf-8") or "{}")
+        except urllib.error.HTTPError as exc:
+            return exc.code, None
+        except (OSError, ValueError, http.client.HTTPException):
+            return 0, None
+
+    def step(self):
+        where = self._where()
+        url = reference_url(where[0]) if where else None
+        if url is None:
+            return
+        code, ref = where[1], self._feed.reference()
+        if ref is None:
+            if self._asked == code:
+                return
+            status, answer = self._call(url, code)
+            if status != 200 or not isinstance(answer, dict):
+                return
+            self._asked = code
+            got = _reference_lap(answer.get("ref"))
+            if got is not None and self._feed.adopt_reference(*got):
+                self._sent = self._feed.reference()
+            return
+        if ref is self._sent:
+            return
+        lap_s, dists, times = ref
+        step = -(-len(dists) // (REF_MAX_POINTS - 1))
+        body = json.dumps({"lap_s": lap_s, "d": _thinned(dists, step), "t": _thinned(times, step)})
+        if self._call(url, code, body.encode("utf-8"))[0] in (200, 400):
+            self._sent = ref          # a lap the relay refused is not sent again
+
+    def run(self, stop):
+        while not stop.wait(REF_SYNC_S):
+            try:
+                self.step()
+            except Exception:  # noqa: BLE001  the delta's helper never ends the sender
+                pass
 
 
 def _finite(value):
