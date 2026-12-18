@@ -70,7 +70,8 @@ def t_a_malformed_reference_lap_is_refused():
     hub, _clock = _hub()
     bad = [None, [], {"lap_s": 90.0}, dict(_ref(), lap_s=float("nan")), dict(_ref(), lap_s=2.0),
            dict(_ref(), d=[0.0, 1.0]), dict(_ref(), d=[0.0, 3000.0, 2000.0]),
-           dict(_ref(), t=["0", 1, 2]), _ref(n=ing.REF_MAX_POINTS + 1), dict(_ref(), d=[True, 1.0, 2.0])]
+           dict(_ref(), t=["0", 1, 2]), _ref(n=ing.REF_MAX_POINTS + 1), dict(_ref(), d=[True, 1.0, 2.0]),
+           dict(_ref(), lap_s=10 ** 400), dict(_ref(), d=[0, 1, 10 ** 400])]
     for ref in bad:
         try:
             hub.keep_reference("Team A #1", "Ann", ref)
@@ -79,6 +80,15 @@ def t_a_malformed_reference_lap_is_refused():
         else:
             raise AssertionError("refused: %r" % (ref if not isinstance(ref, dict) else ref.keys(),))
     assert hub.reference("Team A #1", "Ann") is None
+
+
+def t_a_new_invite_drops_a_reference_kept_after_it():
+    ids = ["one"]
+    hub = ing.Hub(multi_lobby=lambda: False, clock=_Clock(), invite_id=lambda: ids[0])
+    hub.keep_reference("Team A #1", "Ann", _ref())
+    ids[0] = "two"
+    hub.keep_reference("Team A #1", "Ann", _ref(lap_s=80.0))
+    assert hub.reference("Team A #1", "Ann")["lap_s"] == 80.0, "the lap kept under the new invite stays"
 
 
 def t_references_are_bounded():

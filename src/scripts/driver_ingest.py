@@ -176,6 +176,7 @@ class Hub:
         """Keep the driver's reference lap {lap_s, d, t} for the next device of the same driver;
         IngestError 400 for a lap that is not one."""
         ref = _reference(ref)
+        self._follow_invite()
         key = (entry, _person(name))
         with self._lock:
             self._refs.pop(key, None)
@@ -316,12 +317,19 @@ def _person(name):
     return " ".join(str(name or "").split()).casefold()
 
 
+def _finite(v):
+    try:
+        return math.isfinite(v)
+    except OverflowError:
+        return False
+
+
 def _numbers(values, low):
     if not isinstance(values, list) or not 2 <= len(values) <= REF_MAX_POINTS:
         raise IngestError("a reference lap needs 2 to %d points" % REF_MAX_POINTS)
     prev = low
     for v in values:
-        if type(v) not in (int, float) or not math.isfinite(v) or v < prev:
+        if type(v) not in (int, float) or not _finite(v) or v < prev:
             raise IngestError("a reference lap's points rise from 0")
         prev = v
     return [float(v) for v in values]
@@ -331,7 +339,7 @@ def _reference(ref):
     if not isinstance(ref, dict):
         raise IngestError("a reference lap is an object")
     lap_s = ref.get("lap_s")
-    if type(lap_s) not in (int, float) or not math.isfinite(lap_s) or not 5.0 <= lap_s <= 3600.0:
+    if type(lap_s) not in (int, float) or not _finite(lap_s) or not 5.0 <= lap_s <= 3600.0:
         raise IngestError("a reference lap takes 5 s to 1 h")
     d, t = _numbers(ref.get("d"), 0.0), _numbers(ref.get("t"), 0.0)
     if len(d) != len(t):

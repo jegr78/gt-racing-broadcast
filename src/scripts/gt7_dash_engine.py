@@ -351,7 +351,7 @@ class DashEngine(object):
     def adopt_reference(self, lap_s, dists, times):
         """Take a reference lap another device of this driver drove, while the engine has none;
         the first lap closed at the line keeps it only at the same length. True when taken."""
-        if self._ref is not None:
+        if self._ref is not None or len(dists) < 2 or len(dists) != len(times):
             return False
         self._ref, self._handed = (float(lap_s), list(dists), list(times)), True
         return True

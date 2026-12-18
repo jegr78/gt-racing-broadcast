@@ -433,6 +433,12 @@ def t_a_handed_over_reference_faster_than_the_sessions_best_is_dropped():
     assert sim.snap()["ref_s"] is None, "GT7 says no lap of this session was that fast"
 
 
+def t_an_empty_handed_reference_is_not_taken():
+    eng = de.DashEngine()
+    assert eng.adopt_reference(90.0, [], []) is False and eng.reference() is None
+    assert eng.adopt_reference(90.0, [0.0, 1.0], [0.0]) is False
+
+
 def t_the_engine_hands_out_its_own_reference():
     sim = _Sim()
     assert sim.eng.reference() is None

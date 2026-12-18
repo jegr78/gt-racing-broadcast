@@ -126,6 +126,7 @@ DASH_LOCAL_SLOTS = 2      # of DASH_CONNECTIONS, kept for this device's own brow
 DASH_REQUEST_S = 3.0      # whole-request deadline, so a slow drip cannot hold a slot
 REF_MAX_POINTS = 1000     # of a reference lap handed to the relay
 REF_SYNC_S = 5.0          # how often the reference lap is compared with the relay's
+REF_READ_MAX = 131072     # bytes of the relay's answer read for a reference lap
 DASH_STREAM_S = 30.0      # a data stream then ends and the page reconnects, so a stalled one frees its slot
 RC_POLL_S = 10.0          # how often the dashboard asks the relay for Race Control's answer
 LOST_S = 10.0             # no packet for this long reads "PlayStation lost" in the terminal
@@ -654,7 +655,7 @@ class DashEngine(object):
     def adopt_reference(self, lap_s, dists, times):
         """Take a reference lap another device of this driver drove, while the engine has none;
         the first lap closed at the line keeps it only at the same length. True when taken."""
-        if self._ref is not None:
+        if self._ref is not None or len(dists) < 2 or len(dists) != len(times):
             return False
         self._ref, self._handed = (float(lap_s), list(dists), list(times)), True
         return True
@@ -3714,6 +3715,22 @@ def reference_url(ingest_url):
     return None if status is None else status[:-len("status")] + "reference"
 
 
+def _reference_lap(ref):
+    """(lap_s, dists, times) of a reference lap from the relay, None for anything else."""
+    if not isinstance(ref, dict):
+        return None
+    lap_s, dists, times = ref.get("lap_s"), ref.get("d"), ref.get("t")
+    if type(lap_s) not in (int, float) or not 0 < lap_s < 3600:
+        return None
+    if not isinstance(dists, list) or not isinstance(times, list) or not 2 <= len(dists) == len(times):
+        return None
+    for values in (dists, times):
+        if any(type(v) not in (int, float) or not 0 <= v < 1e7 for v in values) \
+                or any(values[i + 1] < values[i] for i in range(len(values) - 1)):
+            return None
+    return float(lap_s), [float(v) for v in dists], [float(v) for v in times]
+
+
 def _thinned(values, step):
     return [round(v, 3) for v in values[::step]] + ([round(values[-1], 3)] if (len(values) - 1) % step else [])
 
@@ -3729,15 +3746,18 @@ class ReferenceSync:
         self._sent, self._asked = None, None
 
     def _call(self, url, code, body=None):
+        """(HTTP status, JSON answer), or (0, None) without one."""
         headers = {"User-Agent": USER_AGENT, "X-Driver-Code": code}
         if body is not None:
             headers["Content-Type"] = "application/json"
         req = urllib.request.Request(url, data=body, headers=headers, method="POST" if body else "GET")
         try:
             with self._open(req, timeout=5) as resp:
-                return json.loads(resp.read().decode("utf-8") or "{}")
+                return 200, json.loads(resp.read(REF_READ_MAX).decode("utf-8") or "{}")
+        except urllib.error.HTTPError as exc:
+            return exc.code, None
         except (OSError, ValueError, http.client.HTTPException):
-            return None          # an HTTPError too: asked again at the next step
+            return 0, None
 
     def step(self):
         where = self._where()
@@ -3748,12 +3768,12 @@ class ReferenceSync:
         if ref is None:
             if self._asked == code:
                 return
-            answer = self._call(url, code)
-            if not isinstance(answer, dict):
+            status, answer = self._call(url, code)
+            if status != 200 or not isinstance(answer, dict):
                 return
             self._asked = code
-            got = answer.get("ref")
-            if isinstance(got, dict) and self._feed.adopt_reference(got.get("lap_s"), got.get("d"), got.get("t")):
+            got = _reference_lap(answer.get("ref"))
+            if got is not None and self._feed.adopt_reference(*got):
                 self._sent = self._feed.reference()
             return
         if ref is self._sent:
@@ -3761,8 +3781,8 @@ class ReferenceSync:
         lap_s, dists, times = ref
         step = -(-len(dists) // (REF_MAX_POINTS - 1))
         body = json.dumps({"lap_s": lap_s, "d": _thinned(dists, step), "t": _thinned(times, step)})
-        if self._call(url, code, body.encode("utf-8")) is not None:
-            self._sent = ref
+        if self._call(url, code, body.encode("utf-8"))[0] in (200, 400):
+            self._sent = ref          # a lap the relay refused is not sent again
 
     def run(self, stop):
         while not stop.wait(REF_SYNC_S):

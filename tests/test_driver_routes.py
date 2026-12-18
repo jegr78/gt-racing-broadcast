@@ -515,6 +515,22 @@ def t_a_drivers_reference_lap_goes_back_only_to_that_driver():
         srv.shutdown()
 
 
+def t_an_entry_the_league_dropped_gets_no_reference_lap():
+    srv, port, path, _hub = _serve()
+    try:
+        invite = driver_invite.create(path)["id"]
+        ENTRIES.append("Team C #3")
+        try:
+            lea = _approved(port, path, invite, entry="Team C #3", name="Lea")
+            assert _reference(port, lea)[0] == 200
+        finally:
+            ENTRIES.remove("Team C #3")
+        st, text, _h = _reference(port, lea)
+        assert st == 403 and "no longer in the league" in text, (st, text)
+    finally:
+        srv.shutdown()
+
+
 def t_a_waiting_registration_gets_no_reference_lap():
     srv, port, path, _hub = _serve()
     try:

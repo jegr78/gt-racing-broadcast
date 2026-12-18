@@ -42,7 +42,7 @@ class _Reply:
     def __exit__(self, *a):
         return False
 
-    def read(self):
+    def read(self, n=-1):
         return self.body
 
 
@@ -1998,6 +1998,20 @@ def t_a_device_switched_mid_session_shows_the_delta_from_its_first_lap_at_the_li
     s = second.snap()
     assert s["ref_s"] == 90.0 and abs(s["delta_s"] - 1.0) < 0.2, \
         f"the delta shows on the first lap at the line: {s['ref_s']}, {s['delta_s']}"
+
+
+def t_a_refused_or_malformed_reference_lap_is_left_alone():
+    lap = (88.5, [0.0, 4500.0], [0.0, 88.5])
+    relay = _RelayRefs((400, None))
+    sync = snd.ReferenceSync(_RefFeed(lap), lambda: (INGEST, "D1:code"), opener=relay)
+    sync.step()
+    sync.step()
+    assert [m for m, *_ in relay.seen] == ["POST"], "a lap the relay refused is not sent again: %r" % relay.seen
+    for bad in ({"lap_s": 90.0, "d": [], "t": []}, {"lap_s": 90.0, "d": [0, 1], "t": [0]},
+                {"lap_s": "x", "d": [0, 1], "t": [0, 1]}, {"lap_s": 90.0, "d": [0, 2, 1], "t": [0, 1, 2]}):
+        feed = _RefFeed()
+        snd.ReferenceSync(feed, lambda: (INGEST, "D1:code"), opener=_RelayRefs((200, {"ref": bad}))).step()
+        assert feed.adopted == [], "a malformed lap from the relay is not taken: %r" % bad
 
 
 def t_practice_hands_no_reference_lap():

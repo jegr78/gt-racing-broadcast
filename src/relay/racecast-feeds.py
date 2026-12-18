@@ -16716,11 +16716,16 @@ class RelayHandler(BaseHTTPRequestHandler):
         req = self.ctx._requests.get(reg["conn"])
         if self.ctx._requests.was_disconnected(reg["conn"]) or (req is not None and req["status"] == "rejected"):
             return self._drive_refuse(410, "this registration ended: register again on the invite page")
+        if req is None and self.ctx._requests.was_evicted(reg["conn"]):
+            return self._drive_refuse(410, "your registration was dropped: register again on the invite page")
         if req is None:
             return self._drive_refuse(403, "unknown registration: register again on the invite page")
         if req["status"] != "approved":
             return self._send({"error": "waiting for approval by Race Control"}, 423)
         entry = hub.entry_for(reg["conn"], req["entry"])
+        roster = self.ctx.hud_source.roster_names() if self.ctx.hud_source else []
+        if roster and entry not in roster:
+            return self._drive_refuse(403, "this entry is no longer in the league's list: register again")
         if method == "GET":
             return self._send({"ref": hub.reference(entry, req["name"])}, no_store=True)
         try:
@@ -16731,7 +16736,7 @@ class RelayHandler(BaseHTTPRequestHandler):
             return self._drive_refuse(413 if length > 0 else 400, "bad body length")
         try:
             body = json.loads(self.rfile.read(length))
-        except ValueError:
+        except (ValueError, RecursionError):
             body = None
         self._body_consumed = True
         try:
