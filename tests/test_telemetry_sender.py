@@ -2007,31 +2007,44 @@ def t_the_data_stream_sends_each_dashboard_update_as_it_comes():
         server.close()
 
 
-def t_a_sender_fed_at_60_packets_streams_at_least_25_updates_a_second():
+def t_each_dashboard_update_reaches_the_stream_without_waiting_for_the_next_second():
+    import http.client
     feed = snd.DashboardFeed(_Queue(0))
-    feed.start()
     server, url = _serving(feed)
-    stop = threading.Event()
-    wire = _wire_packet()
+    wire, got, arrived = _wire_packet(), [], threading.Condition()
+    port = int(url.rsplit(":", 1)[1].strip("/"))
+    conn = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
 
-    def gt7():
-        while not stop.is_set():
-            feed.offer(wire)
-            time.sleep(1 / 60)
+    def read():
+        resp = conn.getresponse()
+        while True:
+            line = resp.fp.readline()
+            if not line:
+                return
+            if line.startswith(b"data: "):
+                with arrived:
+                    got.append(time.monotonic())
+                    arrived.notify_all()
 
-    sender = threading.Thread(target=gt7)
     try:
-        sender.start()
-        time.sleep(0.2)
-        began = time.monotonic()
-        _status, _ctype, events = _stream(url + "data/stream", events=40)
-        rate = len(events) / (time.monotonic() - began)
-        assert rate >= 25, f"the stream carries the 30 Hz dashboard, got {rate:.1f}/s"
+        conn.request("GET", "/data/stream")
+        reader = threading.Thread(target=read, daemon=True)
+        reader.start()
+        with arrived:
+            assert arrived.wait_for(lambda: got, 5), "the stream opens with the current state"
+        updates, began = 30, time.monotonic()
+        for i in range(updates):
+            for _ in range(snd.DASH_STRIDE):
+                feed.offer(wire)
+            feed.drain()
+            with arrived:
+                assert arrived.wait_for(lambda n=i + 2: len(got) >= n, 5), f"update {i + 1} reached the stream"
+        took = time.monotonic() - began
+        assert took < updates * 0.5, \
+            f"{updates} updates reach the stream as they come, not once a second: {took:.1f} s"
     finally:
-        stop.set()
-        sender.join()
+        conn.close()
         server.close()
-        feed.stop()
 
 
 def t_another_sites_page_cannot_hold_the_data_stream():

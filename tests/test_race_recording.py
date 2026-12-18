@@ -1247,6 +1247,30 @@ def t_a_full_writer_queue_reports_a_result_it_could_not_store():
             store.close()
 
 
+def t_a_full_writer_queue_still_keeps_the_newest_race_state():
+    with tempfile.TemporaryDirectory() as d:
+        store = rr.open_current(d, 1.0)
+        gate, busy = threading.Event(), threading.Event()
+        w = rr.Writer(store, maxsize=1)
+        w.put(lambda _s: (busy.set(), gate.wait(5)))
+        assert busy.wait(5)
+        assert w.put(lambda _s: None), "the queue's one place"
+        rec = rr.Recorder(store, w, lambda: 1.0)
+        try:
+            rec.keep_state("old")
+            rec.keep_state("new")
+            rec.keep_state("hist", key="race_history")
+            gate.set()
+            assert w.flush(5), "the writer finished"
+            assert rec.kept_state() == "new", "a full queue keeps the newest state: %r" % rec.kept_state()
+            assert rec.kept_state("race_history") == "hist", "each key keeps its own value"
+            assert w.dropped == 0, "a kept state is never counted as dropped"
+        finally:
+            gate.set()
+            w.stop()
+            store.close()
+
+
 def t_reading_a_closed_recording_leaves_no_wal_or_shm():
     with tempfile.TemporaryDirectory() as d:
         h = _Rec(d)
