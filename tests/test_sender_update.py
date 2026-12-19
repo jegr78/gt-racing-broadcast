@@ -116,6 +116,122 @@ def t_a_download_that_does_not_match_its_release_changes_nothing():
             raise AssertionError("installed a download that fails its " + why)
         assert _read(target) == "old" and os.listdir(os.path.dirname(target)) == ["racecast-sender.py"], why
 
+PREVIEW = "2.0.0-preview.main.abc1234"
+
+
+class _PreviewHub(_GitHub):
+    """GitHub with the rolling preview pre-release `preview-main` next to the latest release."""
+
+    def __init__(self, stamped=PREVIEW, prerelease=True, **kw):
+        super().__init__(tag="preview-main", body=sender_release.stamp(SOURCE, stamped).encode(), **kw)
+        self.prerelease = prerelease
+
+    def release(self):
+        return dict(super().release(), prerelease=self.prerelease, name="Preview 2.0.0: main (abc1234)",
+                    published_at="2026-12-19T14:40:24Z")
+
+    def __call__(self, req, timeout):
+        if req.full_url == snd.UPDATE_LIST:
+            self.seen.append(req.full_url)
+            stable = {"tag_name": "v1.15.0", "prerelease": False, "assets": self.release()["assets"]}
+            mac_only = dict(self.release(), tag_name="preview-fix-x", assets=[
+                dict(self.release()["assets"][0], name="racecast-sender-macos")])
+            pr = dict(self.release(), tag_name="preview-pr-1622")
+            return _Resp(json.dumps([self.release(), stable, mac_only, pr]).encode())
+        return super().__call__(req, timeout)
+
+
+def t_the_preview_list_names_the_previews_with_this_devices_file():
+    hub = _PreviewHub()
+    check = snd.UpdateCheck(opener=hub, current=PREVIEW, asset="racecast-sender.py", clock=lambda: 0.0)
+    got = check.previews()
+    assert got == {"rows": [{"tag": "preview-main", "title": "Preview 2.0.0: main (abc1234)",
+                             "published": "2026-12-19T14:40:24Z"}], "failed": None, "joined": False}, \
+        f"only dispatched pre-releases that carry this device's file, no PR preview: {got}"
+    check.previews()
+    assert hub.seen.count(snd.UPDATE_LIST) == 1, "the list is kept for a while instead of asked on every look"
+
+    def offline(req, timeout):
+        raise urllib.error.URLError("no network")
+
+    got = snd.UpdateCheck(opener=offline, current=PREVIEW, asset="racecast-sender.py").previews()
+    assert got["rows"] == [] and got["failed"] == "no network", got
+    assert snd.UpdateCheck(opener=hub, current="dev", asset="racecast-sender.py").previews()["rows"] == [], \
+        "a development copy installs nothing"
+
+
+def t_a_preview_installs_its_checked_script_only_outside_an_event():
+    hub, target, joined = _PreviewHub(), _target(), {"on": True}
+    check = snd.UpdateCheck(event=lambda: (joined["on"], "2.0.0"), opener=hub, current="2.0.0",
+                            asset="racecast-sender.py", target=target, tell=lambda _l: None)
+    assert check.install("preview-main") == (False, "preview builds install outside an event only"), \
+        "a joined sender installs no preview"
+    assert _read(target) == "old" and not [u for u in hub.seen if "preview" in u], "no download in an event"
+    assert check.previews() == {"rows": [], "failed": None, "joined": True} and hub.seen == [], \
+        f"a joined sender asks its event, not GitHub: {hub.seen}"
+    joined["on"] = False
+    assert check.install("preview-main") == (True, "installed v" + PREVIEW), check.view()
+    assert check.installed == PREVIEW and sender_release.release_of(_read(target)) == PREVIEW
+
+
+def t_a_preview_that_is_no_checked_preview_changes_nothing():
+    for hub, tag, why in ((_PreviewHub(prerelease=False), "preview-main", "no preview build"),
+                          (_PreviewHub(stamped="2.0.0"), "preview-main", "no preview build"),
+                          (_PreviewHub(digest="sha256:" + "0" * 64), "preview-main", "checksum"),
+                          (_PreviewHub(), "v2.1.0", "no preview build"),
+                          (_PreviewHub(), "preview-x/../../latest", "no preview build"),
+                          (_PreviewHub(), "preview-pr-1622", "no preview build")):
+        target = _target()
+        try:
+            snd.install_preview(tag, hub, target, "racecast-sender.py")
+        except Exception as exc:  # noqa: BLE001  the kind is part of the assertion
+            assert isinstance(exc, snd.UpdateError) and why in str(exc), (why, repr(exc))
+            if not tag.startswith("preview-main"):
+                assert hub.seen == [], f"a tag that names no preview asks GitHub nothing: {hub.seen}"
+        else:
+            raise AssertionError("installed a preview that fails: " + why)
+        assert _read(target) == "old" and os.listdir(os.path.dirname(target)) == ["racecast-sender.py"], why
+
+
+def t_the_check_says_when_a_preview_runs():
+    assert snd.UpdateCheck(opener=_GitHub(), current=PREVIEW, asset="racecast-sender.py").view()["preview"] is True
+    assert snd.UpdateCheck(opener=_GitHub(), current="2.0.0", asset="racecast-sender.py").view()["preview"] is False
+
+
+def t_only_the_drivers_own_browser_lists_and_installs_previews():
+    dash = snd.Dashboard(snd.DashboardFeed(base._Queue(0)), port=0, path=ss._settings_file())
+    hub, target, done = _PreviewHub(), _target(), threading.Event()
+    dash.update = snd.UpdateCheck(opener=hub, current="2.0.0", asset="racecast-sender.py", target=target,
+                                  tell=lambda _l: None)
+    dash.on_updated = lambda version: done.set()
+    try:
+        dash.serve(lan=False)
+        port = dash.server.server_address[1]
+        st, answer = ss._request("GET", port, "/previews")
+        assert st == 200 and [r["tag"] for r in answer["rows"]] == ["preview-main"], (st, answer)
+        assert ss._request("POST", port, "/update", body={"tag": "preview-main"})[0] == 403, "no run token"
+        st, answer = ss._request("POST", port, "/update", body={"tag": "preview-main"},
+                                 headers={"X-Sender-Token": dash.run_token})
+        assert st == 200 and answer == {"ok": True}, (st, answer)
+        assert done.wait(10), "the run ends once the preview is in place"
+        assert sender_release.release_of(_read(target)) == PREVIEW
+    finally:
+        dash.close()
+    dash = snd.Dashboard(snd.DashboardFeed(base._Queue(0)), port=0, path=ss._settings_file())
+    hub = _PreviewHub()
+    dash.update = snd.UpdateCheck(event=lambda: (True, "2.0.0"), opener=hub, current="2.0.0",
+                                  asset="racecast-sender.py", target=_target(), tell=lambda _l: None)
+    try:
+        dash.serve(lan=False)
+        port = dash.server.server_address[1]
+        assert ss._request("GET", port, "/previews")[1] == {"rows": [], "failed": None, "joined": True}
+        st, answer = ss._request("POST", port, "/update", body={"tag": "preview-main"},
+                                 headers={"X-Sender-Token": dash.run_token})
+        assert st == 400 and "outside an event" in str(answer), (st, answer)
+        assert hub.seen == [], f"a joined sender's dashboard asks GitHub nothing: {hub.seen}"
+    finally:
+        dash.close()
+
 
 def t_windows_moves_the_running_program_aside_and_removes_it_later():
     folder = tempfile.mkdtemp()

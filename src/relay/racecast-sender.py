@@ -160,6 +160,11 @@ UPDATE_LOOK_S = 10.0      # how often the joined event's release is compared, wi
 UPDATE_MAX_BYTES = 64 * 1024 * 1024
 UPDATE_ENV = "RACECAST_UPDATE_CHECK"   # 0 turns the update check off
 SCRIPT_ASSET = "racecast-sender.py"
+UPDATE_LIST = UPDATE_API.rstrip("/") + "?per_page=20"
+UPDATE_LIST_BYTES = 4 * 1024 * 1024
+# A dispatched preview (preview-main); a PR's preview rebuilds on every push to the PR, so none installs.
+PREVIEW_TAG = re.compile(r"preview-(?!pr-\d)[0-9A-Za-z][0-9A-Za-z.-]{0,80}\Z")
+PREVIEW_KEEP_S = 300.0     # how long the preview list stands before GitHub is asked again
 RELEASE_FORM = re.compile(r"(\d{1,4})\.(\d{1,4})\.(\d{1,4})(-preview\.[0-9A-Za-z.-]{1,64})?\Z")
 SWAP_TRIES = 20           # Windows frees an exclusive port once the last connection on it closes
 ROUTE_PROBE = "192.0.2.1"   # TEST-NET-1: picks the default-route interface, never contacted
@@ -1324,6 +1329,8 @@ DASHBOARD_HTML = r'''<!doctype html>
   .btn{min-height:44px;padding:0 18px;border-radius:8px;background:#2b323d;font-weight:700}
   .btn.small{min-height:36px;padding:0 12px;font-weight:600;color:var(--dim)}
   button:disabled,input:disabled{opacity:.45;cursor:default}
+  .prow{display:flex;align-items:center;gap:8px;padding:6px 0;border-top:1px solid var(--edge)}
+  .prow span{flex:1 1 0;min-width:0;overflow-wrap:anywhere}
   #widget-list{display:grid;grid-template-columns:1fr 1fr;gap:6px}
   #widget-list button{display:flex;justify-content:space-between;min-height:44px;padding:0 12px;align-items:center;border-radius:8px;background:#1b1f26;border:1px solid var(--edge);color:var(--ink);text-align:left}
   #widget-list button::after{content:"shown";color:var(--green);font-size:13px}
@@ -1546,6 +1553,9 @@ DASHBOARD_HTML = r'''<!doctype html>
         <p id="update-text"></p>
         <button type="button" class="btn" id="update-go" hidden>Install and restart</button>
         <p class="note" id="update-note"></p>
+        <button type="button" class="switch" id="preview-opt" role="switch" aria-checked="false"><span class="knob"></span><span>Show preview builds (for testing)</span></button>
+        <div id="preview-list"></div>
+        <p class="note" id="preview-note"></p>
         <button type="button" class="btn" id="stop-go" hidden>Stop sender</button>
         <p class="note" id="stop-note"></p>
       </div>
@@ -1764,7 +1774,32 @@ DASHBOARD_HTML = r'''<!doctype html>
       out.note = "The update check failed: " + String(u.failed);
       return out;
     }
-    if (!out.note) out.text = "Up to date.";
+    if (!out.note) out.text = u.preview ? "This is a preview build: releases replace it once they are out." : "Up to date.";
+    return out;
+  }
+
+  // The opt-in preview list: {rows: [{tag, text}], install, note}. Previews install only on the
+  // device that runs the sender and only while it has joined no event.
+  function previewList(d, local) {
+    var out = {rows: [], install: false, note: ""};
+    if (!d || typeof d !== "object") return out;
+    if (d.failed) {
+      out.note = "GitHub did not answer: " + String(d.failed);
+      return out;
+    }
+    out.rows = (Array.isArray(d.rows) ? d.rows : []).map(function (r) {
+      var day = String(r.published || "").slice(0, 10);
+      return {tag: String(r.tag || ""), text: String(r.title || r.tag || "") + (day ? " \u00b7 " + day : "")};
+    });
+    if (d.joined) {
+      out.rows = [];
+      out.note = "Preview builds install outside an event only: Leave event first.";
+    } else if (!out.rows.length) out.note = "No preview builds right now.";
+    else if (!local) out.note = "Install one on the device that runs the sender.";
+    else {
+      out.install = true;
+      out.note = "Installing one restarts the sender.";
+    }
     return out;
   }
 
@@ -2020,7 +2055,7 @@ DASHBOARD_HTML = r'''<!doctype html>
     return null;
   }
 
-  root.SenderPage = {bar: bar, eventBlock: eventBlock, signupBlock: signupBlock, handoverCommand: handoverCommand, handoverAdvice: handoverAdvice, heartbeat: heartbeat, units: units, versionText: versionText, updateBlock: updateBlock, scannable: scannable, switched: switched, switchDeadline: switchDeadline, qr: qr, retryDelay: retryDelay, UPLOAD_AMBER_S: UPLOAD_AMBER_S,
+  root.SenderPage = {bar: bar, eventBlock: eventBlock, signupBlock: signupBlock, handoverCommand: handoverCommand, handoverAdvice: handoverAdvice, heartbeat: heartbeat, units: units, versionText: versionText, updateBlock: updateBlock, previewList: previewList, scannable: scannable, switched: switched, switchDeadline: switchDeadline, qr: qr, retryDelay: retryDelay, UPLOAD_AMBER_S: UPLOAD_AMBER_S,
     UPLOAD_RED_S: UPLOAD_RED_S};
 })(window);
 </script>
@@ -2222,6 +2257,7 @@ DASHBOARD_HTML = r'''<!doctype html>
 
   // Status bar
   var status = null, statusAt = 0, shown = "", switching = 0, firstVersion = null, installed = null;
+  var previewsOn = load("previews") === "1", previewsDoc = null, previewsAt = 0, previewBusy = false;
 
   function drawBar() {
     var age = status ? (Date.now() - statusAt) / 1000 : 0;
@@ -2348,6 +2384,63 @@ DASHBOARD_HTML = r'''<!doctype html>
 
   var qrFor = null;
 
+  // Preview builds: an opt-in list from GitHub, read again at most once a minute while shown.
+  function drawPreviews(local) {
+    var u = status && status.update;
+    var offered = !!(local && u && u.enabled && !updateRuns());
+    $("preview-opt").hidden = !offered;
+    $("preview-opt").setAttribute("aria-checked", String(previewsOn));
+    if (offered && previewsOn && Date.now() - previewsAt > 60000) {
+      previewsAt = Date.now();
+      timed("/previews").then(json).then(function (d) { previewsDoc = d; }, function () {
+        previewsDoc = {failed: "the sender does not answer"};
+      }).then(function () { drawPreviews(!!settings && !remote); });
+    }
+    var pl = P.previewList(offered && previewsOn ? previewsDoc : null, local);
+    var box = $("preview-list");
+    box.textContent = "";
+    pl.rows.forEach(function (row) {
+      var line = document.createElement("div");
+      line.className = "prow";
+      var text = document.createElement("span");
+      text.textContent = row.text;
+      line.appendChild(text);
+      if (pl.install) {
+        var go = document.createElement("button");
+        go.type = "button";
+        go.className = "btn";
+        go.textContent = "Install";
+        go.disabled = previewBusy;
+        go.addEventListener("click", function () { installPreview(row.tag); });
+        line.appendChild(go);
+      }
+      box.appendChild(line);
+    });
+    note("preview-note", pl.note, previewsDoc && previewsDoc.failed ? "bad" : "");
+  }
+
+  function updateRuns() {
+    return !!(installed || (status && status.update && status.update.state === "installing"));
+  }
+
+  function installPreview(tag) {
+    if (!runToken || previewBusy) return;
+    previewBusy = true;
+    drawPreviews(true);
+    timed("/update", {method: "POST", body: JSON.stringify({tag: tag}),
+      headers: {"Content-Type": "application/json", "X-Sender-Token": runToken}}, SETTINGS_TIMEOUT_MS).then(function (r) {
+      if (!r.ok) {
+        return r.text().then(function (text) {
+          note("preview-note", r.status === 400 ? text : "The sender did not start the update.", "bad");
+        });
+      }
+    }, function () {
+      note("preview-note", "The sender does not answer. Is it still running?", "bad");
+    }).then(function () {
+      previewBusy = false;
+    });
+  }
+
   function drawSettings() {
     var local = !!settings && !remote;
     $("readonly").hidden = !remote;
@@ -2361,6 +2454,7 @@ DASHBOARD_HTML = r'''<!doctype html>
     $("update-go").hidden = !ub.button;
     $("stop-go").hidden = !local || stopped;
     note("update-note", ub.note, ub.tone === "bad" ? "bad" : "");
+    drawPreviews(local);
     document.querySelectorAll('.seg[data-pref="speed"] button, .seg[data-pref="temp"] button').forEach(function (b) { b.disabled = !local; });
     var lan = lanState();
     var result = lanWanted === null ? null : P.switched(lanWanted, lanAsked, switching, status, statusAt);
@@ -2537,6 +2631,13 @@ DASHBOARD_HTML = r'''<!doctype html>
     });
   });
   $("close-settings").addEventListener("click", function () { setTab(view); });
+  $("preview-opt").addEventListener("click", function () {
+    previewsOn = !previewsOn;
+    save("previews", previewsOn ? "1" : "0");
+    previewsAt = 0;
+    previewsDoc = null;
+    drawSettings();
+  });
   $("update-go").addEventListener("click", function () {
     if (!runToken) return;
     var go = $("update-go");
@@ -4067,11 +4168,11 @@ def update_opener():
     return urllib.request.build_opener(_HttpsOnly(), urllib.request.HTTPSHandler(context=tls)).open
 
 
-def _github_json(opener, path):
-    req = urllib.request.Request(UPDATE_API + path, headers={"User-Agent": USER_AGENT,
-                                                              "Accept": "application/vnd.github+json"})
+def _github_json(opener, path, url=None, limit=1 << 20):
+    req = urllib.request.Request(url or UPDATE_API + path, headers={"User-Agent": USER_AGENT,
+                                                                     "Accept": "application/vnd.github+json"})
     with opener(req, timeout=15) as resp:
-        return json.loads(resp.read(1 << 20).decode("utf-8"))
+        return json.loads(resp.read(limit).decode("utf-8"))
 
 
 class UpdateError(Exception):
@@ -4180,6 +4281,57 @@ def install_update(version, opener, target, asset):
             os.remove(tmp)
 
 
+def preview_rows(releases, asset):
+    """The pre-releases that carry `asset`, newest first as GitHub lists them: [{tag, title, published}]."""
+    rows = []
+    for rel in releases if isinstance(releases, list) else []:
+        if not isinstance(rel, dict) or rel.get("prerelease") is not True:
+            continue
+        tag = rel.get("tag_name")
+        assets = rel.get("assets") if isinstance(rel.get("assets"), list) else []
+        if not isinstance(tag, str) or not PREVIEW_TAG.match(tag) or not any(
+                isinstance(a, dict) and a.get("name") == asset for a in assets):
+            continue
+        rows.append({"tag": tag, "title": str(rel.get("name") or tag)[:120],
+                     "published": str(rel.get("published_at") or "")[:40]})
+    return rows
+
+
+def install_preview(tag, opener, target, asset):
+    """Install pre-release `tag`'s `asset` from GitHub in place of `target`; returns what now runs."""
+    if not isinstance(tag, str) or not PREVIEW_TAG.match(tag):
+        raise UpdateError("%r is no preview build" % (tag,))
+    release = _github_json(opener, "tags/" + tag)
+    if not isinstance(release, dict) or release.get("tag_name") != tag or release.get("prerelease") is not True:
+        raise UpdateError("GitHub has no preview build %s" % tag)
+    url, want, size = _release_asset(release, asset)
+    shown = str(release.get("name") or tag)[:120]
+    tmp = os.path.join(os.path.dirname(target), ".racecast-sender-update-%s" % secrets.token_hex(4))
+    try:
+        _download(opener, url, tmp, want, size)
+        if asset == SCRIPT_ASSET:
+            with open(tmp, encoding="utf-8") as fh:
+                text = fh.read()
+            found = re.findall(r'\nRELEASE = "([^"\n]*)"\n', text)
+            key = release_key(found[0]) if len(found) == 1 else None
+            if key is None or key[3] != 0:
+                raise UpdateError("the downloaded script is no preview build")
+            compile(text, SCRIPT_ASSET, "exec")
+            shown = found[0]
+        swap_in(tmp, target)
+    except (OSError, ValueError, SyntaxError, UnicodeDecodeError) as exc:
+        raise UpdateError("the update could not be installed: %s" % _why(exc)) from None
+    finally:
+        if os.path.exists(tmp):
+            os.remove(tmp)
+    return shown
+
+
+def shown_version(version):
+    """A release or preview number as v2.0.0, a preview title as it is."""
+    return "v" + version if release_key(version) is not None else version
+
+
 class UpdateCheck:
     """Whether a newer sender is out, and its installation on request.
 
@@ -4198,6 +4350,7 @@ class UpdateCheck:
         self._lock = threading.Lock()
         self._latest, self._checked_at, self._failed, self._due = None, None, None, 0.0
         self._state, self._note, self._told = "idle", "", None
+        self._previews, self._previews_at = None, None
         self.installed = None
 
     def _opener(self):
@@ -4228,7 +4381,28 @@ class UpdateCheck:
         with self._lock:
             return {"current": self.current, "enabled": self.enabled, "available": target,
                     "source": "event" if joined else "github", "state": self._state, "note": self._note,
-                    "failed": None if joined else self._failed, "restart_hint": restart_hint()}
+                    "failed": None if joined else self._failed, "restart_hint": restart_hint(),
+                    "preview": (release_key(self.current) or (0, 0, 0, 1))[3] == 0}
+
+    def previews(self):
+        """The preview builds this device can install: {rows, failed, joined}; the list stands a while.
+        A joined sender asks its event, not GitHub, so it lists none."""
+        joined = bool(self._event()[0])
+        if not self.enabled or joined:
+            return {"rows": [], "failed": None, "joined": joined}
+        with self._lock:
+            kept = self._previews if self._previews_at is not None and \
+                self._clock() - self._previews_at < PREVIEW_KEEP_S else None
+        if kept is None:
+            try:
+                rows = preview_rows(_github_json(self._opener(), "", url=UPDATE_LIST, limit=UPDATE_LIST_BYTES),
+                                    self._asset)
+            except (OSError, ValueError, AttributeError, http.client.HTTPException) as exc:
+                return {"rows": [], "failed": _why(exc), "joined": joined}
+            with self._lock:
+                self._previews, self._previews_at = rows, self._clock()
+            kept = rows
+        return {"rows": list(kept), "failed": None, "joined": joined}
 
     def announce(self, how):
         """Say once per version that it is out; `how` names the way to install it."""
@@ -4246,17 +4420,27 @@ class UpdateCheck:
             self.announce(how)
             stop.wait(UPDATE_LOOK_S)
 
-    def install(self):
-        """Install the offered release: (ok, message). Sets `installed` to the release on success."""
-        target, _joined = self.available()
+    def install(self, preview=None):
+        """Install the offered release, or the preview build `preview` outside an event: (ok, message).
+        Sets `installed` to what now runs on success."""
+        if preview is not None:
+            if self._event()[0]:
+                return False, "preview builds install outside an event only"
+            target = preview if self.enabled else None
+        else:
+            target, _joined = self.available()
         with self._lock:
             if self._state == "installing":
                 return False, "the update already runs"
             if target is None:
                 return False, "no update to install"
-            self._state, self._note = "installing", "Installing v%s" % target
+            self._state = "installing"
+            self._note = "Installing %s" % (preview if preview is not None else "v" + target)
         try:
-            install_update(target, self._opener(), self._target or update_path(), self._asset)
+            if preview is not None:
+                target = install_preview(preview, self._opener(), self._target or update_path(), self._asset)
+            else:
+                install_update(target, self._opener(), self._target or update_path(), self._asset)
         except (UpdateError, OSError, ValueError, AttributeError, http.client.HTTPException) as exc:
             message = str(exc) if isinstance(exc, UpdateError) else _why(exc)
             with self._lock:
@@ -4264,8 +4448,8 @@ class UpdateCheck:
             self._tell("The update failed: %s" % message)
             return False, message
         with self._lock:
-            self._state, self._note, self.installed = "installed", "Installed v%s" % target, target
-        return True, "installed v%s" % target
+            self._state, self._note, self.installed = "installed", "Installed %s" % shown_version(target), target
+        return True, "installed %s" % shown_version(target)
 
 
 def restarts_itself(platform=None):
@@ -4375,6 +4559,11 @@ class _DashboardHandler(http.server.BaseHTTPRequestHandler):
             self._json(app.status())
         elif app is not None and path == "/log":
             self._json({"lines": app.log()})
+        elif app is not None and path == "/previews":
+            if self._local() and app.update is not None:
+                self._json(app.update.previews())
+            else:
+                self._plain(403, "preview builds install only on the device that runs the sender")
         elif app is not None and path == "/settings":
             if self._local():
                 view = app.settings_view()
@@ -4455,7 +4644,14 @@ class _DashboardHandler(http.server.BaseHTTPRequestHandler):
             app.quit()          # before the answer, so a caller that heard it knows the stop is noted
             self._json({"ok": True})
         elif path == "/update":
-            status, answer = app.install_update()
+            try:
+                wanted = json.loads(body.decode("utf-8")) if body else {}
+            except ValueError:
+                wanted = None
+            if not isinstance(wanted, dict):
+                self._plain(400, "send the update as a JSON object")
+                return
+            status, answer = app.install_update(wanted.get("tag"))
             if status == 200:
                 self._json(answer)
             else:
@@ -4730,14 +4926,22 @@ class Dashboard:
                 "version": RELEASE, "protocol": PROTOCOL,
                 "update": self.update.view() if self.update is not None else None}
 
-    def install_update(self):
-        """Start installing the offered update: (status, answer). The run ends once it is in place."""
+    def install_update(self, preview=None):
+        """Start installing the offered update, or the preview build `preview`: (status, answer).
+        The run ends once it is in place."""
         check = self.update
-        if check is None or check.view()["available"] is None:
+        if check is None or not check.enabled:
+            return 400, "no update to install"
+        if preview is not None:
+            if not isinstance(preview, str) or not PREVIEW_TAG.match(preview):
+                return 400, "no such preview build"
+            if check.previews()["joined"]:
+                return 400, "preview builds install outside an event only"
+        elif check.view()["available"] is None:
             return 400, "no update to install"
 
         def go():
-            ok, _message = check.install()
+            ok, _message = check.install(preview)
             if ok and self.on_updated is not None:
                 self.on_updated(check.installed)
 
@@ -6296,12 +6500,12 @@ def _start_updated(version, argv, code=None):
     command = restart_command(argv, code=code)
     try:
         if restarts_itself():
-            _tell("Updated to v%s: the sender starts again" % version)
+            _tell("Updated to %s: the sender starts again" % shown_version(version))
         if relaunch(command):
             return 0
     except OSError as exc:
         _say("the updated sender did not start: %s" % _why(exc))
-    _tell("Updated to v%s. %s" % (version, restart_hint() or "Run the start command again."))
+    _tell("Updated to %s. %s" % (shown_version(version), restart_hint() or "Run the start command again."))
     return 0
 
 

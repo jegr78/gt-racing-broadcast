@@ -183,8 +183,19 @@ def t_preview_publish_waits_for_every_build():
 
 def t_preview_comment_lists_the_sender_assets():
     step = _preview_step("Post/refresh the download-links comment")
-    for asset in ("racecast-sender-windows.exe", "racecast-sender-macos"):
+    for asset in ("racecast-sender-windows.exe", "racecast-sender-macos", "racecast-sender.py"):
         assert asset in step, f"the PR comment must link {asset}"
+
+
+def t_a_preview_carries_the_stamped_sender_script():
+    stamp = _preview_step("Add the driver sender script (one copy, from the Linux x86-64 job)")
+    assert "if: matrix.os == 'ubuntu-latest'" in stamp, f"one build job stamps the script: {stamp}"
+    assert 'python tools/stamp-sender.py --version "${{ needs.meta.outputs.version }}" --out racecast-sender.py' \
+        in stamp, "the script names the preview version, so a sender can update to it"
+    with open(os.path.join(WF_DIR, "preview.yml"), encoding="utf-8") as fh:
+        wf = fh.read()
+    assert "${{ matrix.os == 'ubuntu-latest' && 'racecast-sender.py' || '' }}" in wf, \
+        "the build artifact carries the script to the publish job"
 
 
 def t_ci_runs_the_film_stage_page_with_playwright_and_ffmpeg_required():

@@ -211,6 +211,43 @@ def t_settings_offer_an_update_only_on_the_drivers_device():
     assert ios["text"] == "Installed v2.1.0. In a-Shell, tap >_ and run the start command again.", ios
     assert off == none == {"text": "", "button": False, "tone": "", "note": ""}, (off, none)
 
+
+def t_a_preview_sender_says_so_instead_of_up_to_date():
+    got = _run("[P.updateBlock(%s, true), P.updateBlock(%s, true)]" % (
+        _upd(current="2.0.0-preview.main.abc1234", preview=True),
+        _upd(current="2.0.0-preview.main.abc1234", preview=True, available="2.0.0")))
+    if got is None:
+        return
+    assert got[0]["text"] == "This is a preview build: releases replace it once they are out." \
+        and not got[0]["button"], got[0]
+    assert got[1]["text"] == "racecast-sender v2.0.0 is out." and got[1]["button"], "a release still replaces it"
+
+
+def t_the_preview_list_installs_only_outside_an_event_on_this_device():
+    rows = [{"tag": "preview-main", "title": "Preview 2.0.0: main (abc1234)", "published": "2026-12-19T14:40:24Z"}]
+    got = _run("[" + ", ".join("P.previewList(%s, %s)" % (json.dumps(d), local) for d, local in (
+        ({"rows": rows, "failed": None, "joined": False}, "true"),
+        ({"rows": [], "failed": None, "joined": True}, "true"),
+        ({"rows": rows, "failed": None, "joined": False}, "false"),
+        ({"rows": [], "failed": None, "joined": False}, "true"),
+        ({"rows": [], "failed": "no network", "joined": False}, "true"),
+        (None, "true"))) + "]")
+    if got is None:
+        return
+    free, joined, remote, empty, offline, none = got
+    assert free == {"rows": [{"tag": "preview-main", "text": "Preview 2.0.0: main (abc1234) \u00b7 2026-12-19"}],
+                    "install": True, "note": "Installing one restarts the sender."}, free
+    assert joined == {"rows": [], "install": False,
+                      "note": "Preview builds install outside an event only: Leave event first."}, joined
+    assert remote["install"] is False and "device that runs the sender" in remote["note"], remote
+    assert empty == {"rows": [], "install": False, "note": "No preview builds right now."}, empty
+    assert offline["note"] == "GitHub did not answer: no network" and offline["rows"] == [], offline
+    assert none == {"rows": [], "install": False, "note": ""}, none
+    src = _text(PAGE)
+    assert 'id="preview-opt"' in src and "Show preview builds (for testing)" in src, "the opt-in sits in Settings"
+    assert 'save("previews", ' in src and 'load("previews") === "1"' in src, "the opt-in stays on this device"
+
+
 def t_the_qr_code_matches_the_reference_encoders():
     cases = json.loads(_text(QR_VECTORS))["cases"]
     expr = "[%s]" % ",".join("P.qr(%s, %s)" % (json.dumps(c["text"]), -1 if c["mask"] is None else c["mask"])

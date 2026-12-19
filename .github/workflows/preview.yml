@@ -171,12 +171,17 @@ jobs:
       - name: Add the driver sender program (Windows, macOS)
         if: matrix.sender_asset
         run: cp "${{ matrix.sender }}" "${{ matrix.sender_asset }}"
+      # The script a-Shell runs on iOS, stamped with the preview version, so a sender updates to it.
+      - name: Add the driver sender script (one copy, from the Linux x86-64 job)
+        if: matrix.os == 'ubuntu-latest'
+        run: python tools/stamp-sender.py --version "${{ needs.meta.outputs.version }}" --out racecast-sender.py
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
           name: preview-${{ matrix.os }}
           path: |
             ${{ matrix.asset }}
             ${{ matrix.sender_asset }}
+            ${{ matrix.os == 'ubuntu-latest' && 'racecast-sender.py' || '' }}
           if-no-files-found: error
 
   # Publishes what the builds produced; it never checks out or runs the PR's code.
@@ -262,7 +267,7 @@ jobs:
           - **Linux (x86-64):** $BASE/racecast-linux.tar.gz
           - **Linux (ARM64):** $BASE/racecast-linux-arm64.tar.gz
 
-          Driver telemetry sender: [Windows]($BASE/racecast-sender-windows.exe) · [macOS]($BASE/racecast-sender-macos)
+          Driver telemetry sender: [Windows]($BASE/racecast-sender-windows.exe) · [macOS]($BASE/racecast-sender-macos) · [script]($BASE/racecast-sender.py)
 
           Rebuilt automatically on every push to this PR. \`racecast --version\` prints \`$VERSION\`.
           EOF
