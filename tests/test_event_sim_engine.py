@@ -1447,6 +1447,12 @@ def t_free_ports_avoid_the_product_ports():
     assert len(taken) == 5 and not taken & stack.RESERVED_PORTS
 
 
+def t_the_stack_ports_lie_below_every_os_ephemeral_range():
+    for _ in range(20):
+        port = stack.free_port()
+        assert 1024 < port < 32768, f"a fake bound to port 0 may take {port} before the relay binds it"
+
+
 def t_child_env_drops_inherited_racecast_values():
     env = stack.child_env({"PATH": "/bin", "RACECAST_SHEET_PUSH_URL": "https://real", "RACECAST_OBS_WS_PASSWORD": "x"},
                           {"RACECAST_SIMULATION": "1"})
