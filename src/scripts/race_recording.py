@@ -340,11 +340,13 @@ class Writer:
         if self._stopping.is_set():
             return False
         with self._latest_lock:
+            woken = bool(self._latest)   # a pending one already has a job that runs it
             self._latest[key] = fn
-        try:
-            self._q.put_nowait(_noop)
-        except queue.Full:
-            pass  # a full queue means a busy thread, which runs it after its current job
+        if not woken:
+            try:
+                self._q.put_nowait(_noop)
+            except queue.Full:
+                pass  # a full queue means a busy thread, which runs it after its current job
         return True
 
     def flush(self, timeout=5.0):
@@ -402,7 +404,7 @@ class Recorder:
         self.generation = 0   # bumped by new_race; standings carry the one they were read under
 
     def _meta(self, key, value):
-        self._writer.put(lambda s: s.set_meta(key, value))
+        self._writer.put_latest("meta:" + key, lambda s: s.set_meta(key, value))
 
     def _begin(self, who, now):
         self._running = True

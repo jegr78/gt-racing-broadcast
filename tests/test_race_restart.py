@@ -388,11 +388,14 @@ def t_the_finish_does_not_fire_again_after_a_restart():
     race = _finished_race()
     race.quiet(30, restart=True)
     rec = race.svc._recorder()
+    assert not rec._running, "the finish stopped the recording, and a restart keeps it stopped"
     n = rec._store.span()
     race.svc.tick()
     race.drive(3)
+    assert rec._writer.flush(10)
     assert rec._last_state == "finished" and rec._store.span() == n, \
-        "the recorder takes the restored finish as its baseline: no final sample again"
+        f"the recorder takes the restored finish as its baseline: no final sample again ({rec._last_state}, " \
+        f"{rec._store.span()} vs {n})"
 
 
 def t_each_kept_race_time_comes_back_on_the_new_clock():
