@@ -161,7 +161,8 @@ name, team or stint if needed and press **Approve**, or **Reject** it. **Approve
 waiting** approves the waiting requests on screen exactly as **Approve** on each would,
 including your edits, and names the ones that stay waiting, for example one whose team
 left the roster. A request that arrived after the list was shown stays waiting. The
-relay uses no
+Live column shows a line with the number of waiting drivers and **Open Drivers**, which
+opens this area. The relay uses no
 telemetry of a driver before the approval. Details are in
 [Driver telemetry](Driver-Telemetry#approving-drivers).
 

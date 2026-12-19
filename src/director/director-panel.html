@@ -4538,7 +4538,8 @@ function deskState(st){
   const s = document.createElement("script");
   s.src = RC_API("/driver-desk.js");
   s.onload = () => window.DriverDesk.mount(document.querySelector(".frame"),
-                                          {base: "", dashboardToggle: true, unlockStart: true, onState: deskState});
+                                          {base: "", dashboardToggle: true, unlockStart: true, onState: deskState,
+                                           openDrivers: () => showDeskSub("drivers")});
   document.body.appendChild(s);
 })();
 </script>

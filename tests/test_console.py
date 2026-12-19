@@ -675,6 +675,25 @@ def t_the_desk_sends_the_corrected_request():
     assert "document.activeElement.blur()" in desk
 
 
+def t_the_live_column_says_that_drivers_wait_and_opens_drivers():
+    reqs = [{"conn": "c1", "status": "approved"}, {"conn": "c2", "status": "pending"},
+            {"conn": "c3", "status": "rejected"}, {"conn": "c4", "status": "pending"}]
+    got = _desk_fn("waitingTitle", "[waitingTitle(%s), waitingTitle(%s), waitingTitle([]), waitingTitle(null)]"
+                   % (json.dumps(reqs), json.dumps(reqs[:2])))
+    if got is not None:
+        assert got == ["2 drivers wait for approval", "1 driver waits for approval", "", ""], \
+            f"only waiting requests count, no line without one: {got}"
+    with open(os.path.join(ROOT, "src", "console", "driver-desk.js"), encoding="utf-8") as fh:
+        desk = fh.read()
+    live = desk[desk.index("var waitBox"):desk.index("function renderRequests(")]
+    assert 'button("Open Drivers"' in live and "Approve" not in live, \
+        "the Live notice opens Drivers and approves nobody: approval needs the comparison there"
+    for page, call in (("src/racecontrol/race-control.html", "openDrivers: () => showArea('drivers')"),
+                       ("src/director/director-panel.html", 'openDrivers: () => showDeskSub("drivers")')):
+        with open(os.path.join(ROOT, *page.split("/")), encoding="utf-8") as fh:
+            assert call in fh.read(), f"{page} opens its Drivers view from the Live notice"
+
+
 def t_the_desk_says_what_approve_all_did_and_why_a_request_still_waits():
     one = {"conn": "c1", "name": "Ann"}
     got = _desk_fn("approveAllSummary", "[" + ",".join("approveAllSummary(" + json.dumps(d) + ")" for d in (
