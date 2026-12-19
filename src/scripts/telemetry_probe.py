@@ -12,6 +12,7 @@ import collections
 import hmac
 import math
 import re
+import secrets
 import struct
 import threading
 import time
@@ -123,6 +124,11 @@ class _Sender:
         self.recent.append(raw)
         self.recent_set.add(raw)
         return False
+
+
+def new_key():
+    """A fresh probe key: hex digits only, so a `--key KEY` command line never reads it as an option."""
+    return secrets.token_hex(16)
 
 
 class Probe:
