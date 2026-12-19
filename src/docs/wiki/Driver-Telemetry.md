@@ -374,6 +374,11 @@ is never newer than it. A preview build of the broadcast offers nothing.
   off. A copy from the source tree never checks.
 - On Windows the update renames the running program to `racecast-sender-old.exe` and
   removes it at the next start.
+- Preview builds, for testing: **Settings**, **Sender**, **Show preview builds (for
+  testing)** lists the preview builds a maintainer started on GitHub that carry this
+  device's sender file, each with **Install**. A pull request's preview is never offered. The choice stays on this device. A preview installs only while the sender has
+  joined no event, from GitHub only and checked against its checksum like a release. A
+  preview sender says so instead of **Up to date**, and the next release replaces it.
 
 ### Log
 
