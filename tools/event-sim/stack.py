@@ -11,6 +11,7 @@ import collections
 import http.client
 import json
 import os
+import random
 import re
 import secrets
 import shutil
@@ -72,10 +73,18 @@ MAX_TRACK_M = 30000             # above the longest real circuit (about 25 km)
 KILL_SIGNAL = getattr(signal, "SIGKILL", signal.SIGTERM)     # SIGTERM is TerminateProcess on Windows
 
 
+STACK_PORTS = (20000, 32768)    # below every OS ephemeral range, so no fake bound to port 0 takes one
+
+
 def _any_port():
-    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
-        s.bind(("127.0.0.1", 0))
-        return s.getsockname()[1]
+    while True:
+        port = random.randrange(*STACK_PORTS)
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+            try:
+                s.bind(("127.0.0.1", port))
+            except OSError:
+                continue
+            return port
 
 
 def lifetime(scn):

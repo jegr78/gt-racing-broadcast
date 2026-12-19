@@ -493,6 +493,21 @@ def t_the_network_dashboard_opens_and_closes_its_socket_at_runtime():
         dash.close()
 
 
+def t_a_stop_that_arrives_before_the_run_can_end_still_ends_it():
+    dash = snd.Dashboard(snd.DashboardFeed(base._Queue(0)), port=0)
+    ended = []
+    try:
+        dash.serve(lan=False)
+        st, _ = _request("POST", dash.port, "/quit", headers={"X-Sender-Token": dash.run_token}, body={})
+        assert st == 200, st
+        dash.on_quit = lambda: ended.append(True)
+        assert ended == [True], "a new start in the first moments of a run stops it, never leaves it running"
+        dash.on_quit = lambda: ended.append(True)
+        assert ended == [True], "one stop ends the run once"
+    finally:
+        dash.close()
+
+
 def t_settings_survive_a_restart_and_the_command_line_wins():
     path = _settings_file("restart.json")
     app = base._udp()

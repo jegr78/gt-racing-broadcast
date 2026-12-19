@@ -4452,9 +4452,8 @@ class _DashboardHandler(http.server.BaseHTTPRequestHandler):
                 or not hmac.compare_digest(given, app.run_token.encode("utf-8"))):
             self._plain(403, "forbidden")
         elif path == "/quit":
+            app.quit()          # before the answer, so a caller that heard it knows the stop is noted
             self._json({"ok": True})
-            if app.on_quit is not None:
-                app.on_quit()
         elif path == "/update":
             status, answer = app.install_update()
             if status == 200:
@@ -4581,7 +4580,8 @@ class Dashboard:
         self.path = path
         self.view_token = secrets.token_urlsafe(16)
         self.run_token = secrets.token_urlsafe(16)    # only the page served to loopback holds it
-        self.on_quit = None                           # ends this run: a --stop or --replace on this device
+        self._quit_lock = threading.Lock()
+        self._quit_fn, self._quit_asked, self._quit_sent = None, False, False
         self.update = None                            # the UpdateCheck of this run
         self.on_updated = None                        # ends this run after an installed update
         self.run_secret = secrets.token_urlsafe(24)   # never served: only its proof to a nonce
@@ -4594,6 +4594,31 @@ class Dashboard:
         self.signup = None                    # the sign-up for another stint or segment
         self._clock = clock
         self._started = clock()
+
+    @property
+    def on_quit(self):
+        """Ends this run: a --stop or a new start on this device."""
+        return self._quit_fn
+
+    @on_quit.setter
+    def on_quit(self, fn):
+        with self._quit_lock:
+            self._quit_fn = fn
+            fire = fn is not None and self._quit_asked and not self._quit_sent
+            self._quit_sent = self._quit_sent or fire
+        if fire:
+            fn()      # the stop came while the run was still starting
+
+    def quit(self):
+        """End this run once; a stop that arrives before the run can end waits for it."""
+        with self._quit_lock:
+            if self._quit_asked:
+                return
+            self._quit_asked = True
+            fn = self._quit_fn
+            self._quit_sent = fn is not None
+        if fn is not None:
+            fn()
 
     def serve(self, lan):
         """Serve on the network or on this device only; OSError when the port cannot be had."""
