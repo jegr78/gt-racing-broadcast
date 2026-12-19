@@ -200,6 +200,8 @@
   .btn{min-height:44px;padding:0 18px;border-radius:8px;background:#2b323d;font-weight:700}
   .btn.small{min-height:36px;padding:0 12px;font-weight:600;color:var(--dim)}
   button:disabled,input:disabled{opacity:.45;cursor:default}
+  .prow{display:flex;align-items:center;gap:8px;padding:6px 0;border-top:1px solid var(--edge)}
+  .prow span{flex:1 1 0;min-width:0;overflow-wrap:anywhere}
   #widget-list{display:grid;grid-template-columns:1fr 1fr;gap:6px}
   #widget-list button{display:flex;justify-content:space-between;min-height:44px;padding:0 12px;align-items:center;border-radius:8px;background:#1b1f26;border:1px solid var(--edge);color:var(--ink);text-align:left}
   #widget-list button::after{content:"shown";color:var(--green);font-size:13px}
@@ -422,6 +424,9 @@
         <p id="update-text"></p>
         <button type="button" class="btn" id="update-go" hidden>Install and restart</button>
         <p class="note" id="update-note"></p>
+        <button type="button" class="switch" id="preview-opt" role="switch" aria-checked="false"><span class="knob"></span><span>Show preview builds (for testing)</span></button>
+        <div id="preview-list"></div>
+        <p class="note" id="preview-note"></p>
         <button type="button" class="btn" id="stop-go" hidden>Stop sender</button>
         <p class="note" id="stop-note"></p>
       </div>
@@ -640,7 +645,32 @@
       out.note = "The update check failed: " + String(u.failed);
       return out;
     }
-    if (!out.note) out.text = "Up to date.";
+    if (!out.note) out.text = u.preview ? "This is a preview build: releases replace it once they are out." : "Up to date.";
+    return out;
+  }
+
+  // The opt-in preview list: {rows: [{tag, text}], install, note}. Previews install only on the
+  // device that runs the sender and only while it has joined no event.
+  function previewList(d, local) {
+    var out = {rows: [], install: false, note: ""};
+    if (!d || typeof d !== "object") return out;
+    if (d.failed) {
+      out.note = "GitHub did not answer: " + String(d.failed);
+      return out;
+    }
+    out.rows = (Array.isArray(d.rows) ? d.rows : []).map(function (r) {
+      var day = String(r.published || "").slice(0, 10);
+      return {tag: String(r.tag || ""), text: String(r.title || r.tag || "") + (day ? " \u00b7 " + day : "")};
+    });
+    if (d.joined) {
+      out.rows = [];
+      out.note = "Preview builds install outside an event only: Leave event first.";
+    } else if (!out.rows.length) out.note = "No preview builds right now.";
+    else if (!local) out.note = "Install one on the device that runs the sender.";
+    else {
+      out.install = true;
+      out.note = "Installing one restarts the sender.";
+    }
     return out;
   }
 
@@ -896,7 +926,7 @@
     return null;
   }
 
-  root.SenderPage = {bar: bar, eventBlock: eventBlock, signupBlock: signupBlock, handoverCommand: handoverCommand, handoverAdvice: handoverAdvice, heartbeat: heartbeat, units: units, versionText: versionText, updateBlock: updateBlock, scannable: scannable, switched: switched, switchDeadline: switchDeadline, qr: qr, retryDelay: retryDelay, UPLOAD_AMBER_S: UPLOAD_AMBER_S,
+  root.SenderPage = {bar: bar, eventBlock: eventBlock, signupBlock: signupBlock, handoverCommand: handoverCommand, handoverAdvice: handoverAdvice, heartbeat: heartbeat, units: units, versionText: versionText, updateBlock: updateBlock, previewList: previewList, scannable: scannable, switched: switched, switchDeadline: switchDeadline, qr: qr, retryDelay: retryDelay, UPLOAD_AMBER_S: UPLOAD_AMBER_S,
     UPLOAD_RED_S: UPLOAD_RED_S};
 })(window);
 </script>
@@ -1098,6 +1128,7 @@
 
   // Status bar
   var status = null, statusAt = 0, shown = "", switching = 0, firstVersion = null, installed = null;
+  var previewsOn = load("previews") === "1", previewsDoc = null, previewsAt = 0, previewBusy = false;
 
   function drawBar() {
     var age = status ? (Date.now() - statusAt) / 1000 : 0;
@@ -1224,6 +1255,63 @@
 
   var qrFor = null;
 
+  // Preview builds: an opt-in list from GitHub, read again at most once a minute while shown.
+  function drawPreviews(local) {
+    var u = status && status.update;
+    var offered = !!(local && u && u.enabled && !updateRuns());
+    $("preview-opt").hidden = !offered;
+    $("preview-opt").setAttribute("aria-checked", String(previewsOn));
+    if (offered && previewsOn && Date.now() - previewsAt > 60000) {
+      previewsAt = Date.now();
+      timed("/previews").then(json).then(function (d) { previewsDoc = d; }, function () {
+        previewsDoc = {failed: "the sender does not answer"};
+      }).then(function () { drawPreviews(!!settings && !remote); });
+    }
+    var pl = P.previewList(offered && previewsOn ? previewsDoc : null, local);
+    var box = $("preview-list");
+    box.textContent = "";
+    pl.rows.forEach(function (row) {
+      var line = document.createElement("div");
+      line.className = "prow";
+      var text = document.createElement("span");
+      text.textContent = row.text;
+      line.appendChild(text);
+      if (pl.install) {
+        var go = document.createElement("button");
+        go.type = "button";
+        go.className = "btn";
+        go.textContent = "Install";
+        go.disabled = previewBusy;
+        go.addEventListener("click", function () { installPreview(row.tag); });
+        line.appendChild(go);
+      }
+      box.appendChild(line);
+    });
+    note("preview-note", pl.note, previewsDoc && previewsDoc.failed ? "bad" : "");
+  }
+
+  function updateRuns() {
+    return !!(installed || (status && status.update && status.update.state === "installing"));
+  }
+
+  function installPreview(tag) {
+    if (!runToken || previewBusy) return;
+    previewBusy = true;
+    drawPreviews(true);
+    timed("/update", {method: "POST", body: JSON.stringify({tag: tag}),
+      headers: {"Content-Type": "application/json", "X-Sender-Token": runToken}}, SETTINGS_TIMEOUT_MS).then(function (r) {
+      if (!r.ok) {
+        return r.text().then(function (text) {
+          note("preview-note", r.status === 400 ? text : "The sender did not start the update.", "bad");
+        });
+      }
+    }, function () {
+      note("preview-note", "The sender does not answer. Is it still running?", "bad");
+    }).then(function () {
+      previewBusy = false;
+    });
+  }
+
   function drawSettings() {
     var local = !!settings && !remote;
     $("readonly").hidden = !remote;
@@ -1237,6 +1325,7 @@
     $("update-go").hidden = !ub.button;
     $("stop-go").hidden = !local || stopped;
     note("update-note", ub.note, ub.tone === "bad" ? "bad" : "");
+    drawPreviews(local);
     document.querySelectorAll('.seg[data-pref="speed"] button, .seg[data-pref="temp"] button').forEach(function (b) { b.disabled = !local; });
     var lan = lanState();
     var result = lanWanted === null ? null : P.switched(lanWanted, lanAsked, switching, status, statusAt);
@@ -1413,6 +1502,13 @@
     });
   });
   $("close-settings").addEventListener("click", function () { setTab(view); });
+  $("preview-opt").addEventListener("click", function () {
+    previewsOn = !previewsOn;
+    save("previews", previewsOn ? "1" : "0");
+    previewsAt = 0;
+    previewsDoc = null;
+    drawSettings();
+  });
   $("update-go").addEventListener("click", function () {
     if (!runToken) return;
     var go = $("update-go");

@@ -308,7 +308,10 @@ Security boundaries that apply everywhere:
 - The driver sender's update (#1600) asks GitHub's release API from the driver's device and
   installs only the GitHub release asset whose SHA-256 digest and size match; the relay only
   names its release, which caps the offer during an event, and never serves an update. The
-  install route of the sender's dashboard takes the same local guard as its settings.
+  install route of the sender's dashboard takes the same local guard as its settings. Opt-in
+  on the dashboard and only while the sender has joined no event, it also lists and installs a
+  dispatched preview build (`preview-*`, #1624) under the same digest check; a pull request's
+  `preview-pr-*` build is never offered, since it rebuilds on every push to the PR.
 - No destructive HTTP endpoint for chat or cues: clear/import/pull stay producer-only CLI
   actions. A commentator's stream-link submission is own-rows-only and lands as pending,
   never auto-published.
