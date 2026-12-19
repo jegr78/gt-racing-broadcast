@@ -105,6 +105,8 @@ RELATCH_S = 30.0          # a discovered console silent this long is searched ag
 QUIET_S = 2.0             # no packet for this long is an interruption
 DISCOVERY_HINT_S = 15.0
 STATUS_EVERY_S = 10.0
+REOPEN_HINT_S = 60.0       # a-Shell: how often the terminal says how to get the dashboard back
+REOPEN_HINT = "Dashboard closed? Tap return here to open it again"
 CHECK_S = 12.0            # below DISCOVERY_HINT_S: the check prints its own hint
 CHECK_POSTS = 3
 CHECK_MIN_HZ = 50.0       # GT7 sends about 60 packets per second
@@ -4107,6 +4109,29 @@ def _open_url(url, how=None, system=os.system, wait=False):
     threading.Thread(target=go, name="browser", daemon=True).start()
 
 
+def reopen_on_return(url, stdin, opener):
+    """Open the dashboard again for each line typed in the terminal: a-Shell's back button
+    closes its browser, and the running sender holds the prompt."""
+    for _line in iter(stdin.readline, ""):
+        opener(url)
+
+
+def start_reopen(url, stop, stdin=None, opener=None, tell=None, every=REOPEN_HINT_S):
+    """Reopen the dashboard on Return, and repeat how until `stop`."""
+    stdin = sys.stdin if stdin is None else stdin
+    tell = tell or _tell
+    def open_page(u):
+        _open_url(u, wait=True)
+    tell(REOPEN_HINT)
+    threading.Thread(target=reopen_on_return, args=(url, stdin, opener or open_page), name="reopen",
+                     daemon=True).start()
+
+    def hint():
+        while not stop.wait(every):
+            tell(REOPEN_HINT)
+    threading.Thread(target=hint, name="reopen-hint", daemon=True).start()
+
+
 def run_event(up, poll):
     """(url, code, poll) of the event a run sends to with a driver code, else None."""
     if isinstance(up, EventSwitch):
@@ -6447,6 +6472,8 @@ def _main(parser, args):
                 threading.Thread(target=poll.run, args=(closing,), name="race-control", daemon=True).start()
             if dash is not None and _wants_browser(args, tui):
                 _open_url("http://127.0.0.1:%d/" % dash.port)
+                if _on_ios():
+                    start_reopen("http://127.0.0.1:%d/" % dash.port, stop)
             if tui is not None:
                 signals = _exit_on_signals()
                 tui.start()

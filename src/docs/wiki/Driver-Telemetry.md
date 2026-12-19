@@ -232,8 +232,9 @@ The sender also shows your own telemetry as a dashboard. At start it opens the p
 the browser by itself. No browser came up? Type the address from its first line,
 `http://127.0.0.1:33780/`, into a browser on the device the sender runs on.
 On an iPhone or iPad the sender opens the page in a-Shell's own browser, because Safari
-in front would pause a-Shell: see [Only an iPhone](#only-an-iphone). On Linux without a
-desktop it opens none.
+in front would pause a-Shell: see [Only an iPhone](#only-an-iphone). a-Shell's back
+button closes that browser and shows the sender's lines; tap return there to open the
+dashboard again. On Linux without a desktop it opens none.
 
 ![The sender dashboard, Full view](images/sender-dashboard.png)
 
