@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """The driver telemetry probe ingest (#1110). Run: python3 tests/test_telemetry_probe.py"""
+import re
 import os, struct, sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -218,6 +219,12 @@ def t_backlog_dating_re_anchors_when_it_cannot_continue():
     ahead = _dated(probe, clock, clock.t + 0.01, range(1 + full, 1 + 2 * full), lap=5)
     assert all(m <= clock.t for _p, m in ahead) and abs(ahead[-1][1] - clock.t) < 1e-6, \
         f"a sender ahead of the relay clock is never dated in the future: {ahead}"
+
+def t_a_new_probe_key_never_reads_as_a_command_line_option():
+    keys = [tp.new_key() for _ in range(300)]
+    odd = [k for k in keys if not re.fullmatch(r"[0-9a-f]{32}", k)]
+    assert not odd, f"a probe key is 32 hex digits, so `--key KEY` never starts an option: {odd[:3]}"
+    assert len(set(keys)) == len(keys), "every new probe key differs"
 
 if __name__ == "__main__":
     for name, fn in sorted(globals().items()):

@@ -19438,7 +19438,7 @@ def main():
     # Driver telemetry probe (#1110): maintainer measurement, off by default.
     probe = None
     if os.environ.get("RACECAST_TELEMETRY_PROBE", "").strip().lower() in ("1", "true", "yes", "on"):
-        probe = telemetry_probe.Probe(secrets.token_urlsafe(16))
+        probe = telemetry_probe.Probe(telemetry_probe.new_key())
         LOG.info("telemetry probe on: senders post to /console/probe/ingest; "
                  "GET /telemetry/probe on the tailnet shows the key and the counters")
     # Driver telemetry (#1111): the invite file is read per request, so event
