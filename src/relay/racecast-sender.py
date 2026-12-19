@@ -5457,6 +5457,7 @@ class Sender:
         self._search_hinted = False
         self.on_mac = sys.platform == "darwin" and not _on_ios()
         self.network_blocked = False
+        self._broadcast_refused = 0
 
     def _note_blocked(self, exc):
         """Name the Local Network setting once when macOS refuses every LAN address."""
@@ -5499,6 +5500,7 @@ class Sender:
         try:
             self.sock.sendto(HEARTBEAT, (target, self.console_port))
             self.stats["heartbeats"] += 1
+            self._broadcast_refused = 0
             return
         except OSError as exc:
             if self.console:
@@ -5507,6 +5509,11 @@ class Sender:
                 self._note_blocked(exc)
                 return
             error = exc
+            # A blocked Mac refuses every broadcast but lets a few unicast addresses through;
+            # a first send can fail once while macOS still decides.
+            self._broadcast_refused += 1
+            if self._broadcast_refused >= 2:
+                self._note_blocked(exc)
         # iOS refuses the broadcast but lets unicast through: this round goes address by address.
         if not self._swept:
             self.say(f"the broadcast failed ({error}): searching the local network address by address")
@@ -5689,6 +5696,11 @@ class Sender:
             for sock in [self.sock, *self._fwd.values()]:
                 sock.close()
 
+    def not_found(self):
+        """Tell the driver the search found nothing yet, or that macOS blocks it."""
+        if not self.network_blocked:
+            self.tell("PlayStation not found yet: start a session in GT7 (on track or in the pits)")
+
     def check_relatch(self):
         """Search the console again when a discovered one stays silent (new IP)."""
         if (self.listen is None and not self._pinned and self.console is not None
@@ -5725,7 +5737,7 @@ class Sender:
                 hinted = True
                 self.say("no console found: pass --console <PlayStation IP> and allow "
                          "inbound UDP %d in the firewall" % self.sock.getsockname()[1])
-                self.tell("PlayStation not found yet: start a session in GT7 (on track or in the pits)")
+                self.not_found()
             if self.receive_once() and self.first_rx is None:
                 self.first_rx = (self.clock(), self.stats["received"])
             if now - rate_mark[0] >= 1.0:
