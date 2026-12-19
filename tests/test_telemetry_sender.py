@@ -905,6 +905,62 @@ def t_the_local_network_hint_needs_a_mac_and_no_route_to_host():
         assert "hint" not in sender.link_view(), (errno_, on_mac, sender.link_view())
 
 
+class _MacBlocked(_NoBroadcast):
+    """macOS without the Local Network setting: the broadcast and most addresses refuse, a few
+    (the Mac's own, a host it already talks to) take the heartbeat."""
+
+    def __init__(self, blocked=True):
+        super().__init__(refuse=("*",) if blocked else ())
+        self.open = ("10.0.0.7", "10.0.0.38")
+
+    def sendto(self, data, addr):
+        if addr[0] in self.open:
+            self.sent.append(addr)
+            return
+        super().sendto(data, addr)
+
+
+def _searching_sender(sock, on_mac=True):
+    up = snd.Uploader("http://x/ingest", "K", "L", opener=lambda r, timeout: _Reply(b"{}"))
+    told = []
+    sender = snd.Sender(up, bind="127.0.0.1", receive_port=0, say=lambda line: None, tell=told.append)
+    sender.sock.close()
+    sender.bind_addr, sender.on_mac, sender.sock = "10.0.0.7", on_mac, sock
+    return sender, told
+
+
+def t_a_mac_whose_search_reaches_a_few_addresses_still_names_the_local_network_setting():
+    sender, told = _searching_sender(_MacBlocked())
+    sender.heartbeat()
+    sender.heartbeat()
+    sender.not_found()
+    assert sum("Local Network" in line for line in told) == 1, f"the blocked setting is named once: {told}"
+    assert not any("not found yet" in line for line in told), f"no GT7 advice for a blocked Mac: {told}"
+    assert "Local Network" in sender.link_view().get("hint", ""), sender.link_view()
+
+
+def t_one_refused_broadcast_while_macos_decides_is_no_block():
+    sock = _MacBlocked(blocked=False)
+    sender, told = _searching_sender(sock)
+    sock.refuse = ("255.255.255.255",)
+    sender.heartbeat()
+    sock.refuse = ()
+    sender.heartbeat()
+    sock.refuse = ("255.255.255.255",)
+    sender.heartbeat()
+    assert not any("Local Network" in line for line in told) and "hint" not in sender.link_view(), \
+        f"refusals that a working broadcast separates name no setting: {told}"
+
+
+def t_a_search_on_an_open_network_still_asks_for_a_gt7_session():
+    for sock, on_mac in ((_MacBlocked(blocked=False), True), (_MacBlocked(), False)):
+        sender, told = _searching_sender(sock, on_mac=on_mac)
+        sender.heartbeat()
+        sender.not_found()
+        assert any("not found yet" in line for line in told) and not any("Local Network" in line for line in told), \
+            (on_mac, told)
+
+
 def t_a_searching_sender_latches_only_on_a_gt7_packet():
     said = []
     up = snd.Uploader("http://x/ingest", "K", "L", opener=lambda r, timeout: _Reply(b"{}"))
