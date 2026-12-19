@@ -67,6 +67,8 @@
     ".dd .req .row{gap:6px}.dd .req .muted{font-size:12px}.dd .reqs-ok summary{cursor:pointer;padding:4px 0}",
     ".dd .req>.row>.grow{flex:1 1 0}",
     ".dd .req.waiting{border-left:3px solid #ffb454;padding-left:8px}",
+    ".dd .wait{display:flex;align-items:center;gap:8px;border:2px solid #ffb454;border-radius:8px;padding:6px 10px;",
+    "background:rgba(255,180,84,.12)}.dd .wait strong{color:#ffb454;flex:1 1 0;min-width:0}",
     ".dd button.go{border-color:#3ecf6e;color:#3ecf6e}",
     ".dd button.go.armed{border-color:#ff4d5e;color:#fff}",
     ".dd [hidden]{display:none!important}",
@@ -568,6 +570,11 @@
     return (reqs || []).filter(function (r) { return Object.prototype.hasOwnProperty.call(rank, r.status); })
       .sort(function (a, b) { return rank[a.status] - rank[b.status] || a.ts - b.ts; });
   }
+  // The Live column's notice: how many registrations wait; they are compared and approved in Drivers.
+  function waitingTitle(reqs) {
+    var n = (reqs || []).filter(function (r) { return r.status === "pending"; }).length;
+    return n ? n + (n === 1 ? " driver waits" : " drivers wait") + " for approval" : "";
+  }
   // Requests that share name, entry and stint with another open one: {conn: true}.
   function duplicates(reqs) {
     var seen = Object.create(null), out = Object.create(null);
@@ -722,6 +729,7 @@
     var dashboardToggle = !!(opts && opts.dashboardToggle);
     var unlockStart = !!(opts && opts.unlockStart);   // the director's desk
     var onState = (opts && opts.onState) || null;
+    var openDrivers = (opts && opts.openDrivers) || null;
     if (!document.getElementById("dd-style")) {
       document.head.appendChild(el("style", {id: "dd-style", text: CSS}));
     }
@@ -1884,8 +1892,18 @@
         decide("/drivers/requests/reject", {conn: r.conn}, "Driver rejected: the code is revoked");
       });
     }
+    // Race Control watches Live: one line says that drivers wait and opens Drivers.
+    var waitTitle = el("strong", {cls: "grow"});
+    var waitBox = el("div", {cls: "wait", hidden: ""}, [waitTitle].concat(openDrivers ? [
+      button("Open Drivers", "", null, function () { openDrivers(); })] : []));
+    function renderWaiting(d) {
+      var title = waitingTitle(d.requests);
+      waitBox.hidden = !title;
+      waitTitle.textContent = title;
+    }
     function renderRequests(d, force) {
       lastReq = d;
+      renderWaiting(d);
       var rows = requestRows(d.requests);
       var dup = duplicates(d.requests);
       var waiting = rows.filter(function (r) { return r.status === "pending"; }).length;
@@ -1931,7 +1949,7 @@
 
     var connText = el("div", {cls: "muted", text: "Connecting to the relay…"});
     var parts = {
-      live: [staleNote, lapLine,
+      live: [staleNote, waitBox, lapLine,
         el("div", {cls: "row finish"}, [mode, laps, finalLap, finish]),
         finishDue,
         classLapRow,

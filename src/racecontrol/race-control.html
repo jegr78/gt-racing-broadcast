@@ -793,7 +793,8 @@ pgmAudioInit("/cockpit/program-audio");
   s.src = RC_API("/driver-desk.js");
   s.onload = function () {
     window.DriverDesk.mount(document.getElementById("rcFrame"),
-                            {base: "/race-control", fullRedFlag: true, onState: deskDots});
+                            {base: "/race-control", fullRedFlag: true, onState: deskDots,
+                             openDrivers: () => showArea('drivers')});
   };
   document.body.appendChild(s);
 })();

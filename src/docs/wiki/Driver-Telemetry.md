@@ -499,6 +499,8 @@ in the GT7 lobby.
 
 - **Approve** takes the request with the name, entry and stint in its fields, so fix a
   typo or a wrong team there first. A corrected request shows what was registered.
+- The Race Control desk's **Live** column shows how many requests wait, with **Open
+  Drivers** to get there. Approving happens in **Drivers** only.
 - **Reject** takes two presses and revokes the code for good. The sender is refused at
   once, also while it is sending.
 - A **duplicate** pill marks requests with the same name, entry and stint. Someone may
