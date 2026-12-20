@@ -261,15 +261,9 @@ def t_the_restart_runs_the_same_command_without_a_second_browser():
     cmd = snd.restart_command(["--code", "OLD", "--url", "U"], frozen=True, target="/x/s", code="NEW")
     assert cmd == ["/x/s", "--code", "NEW", "--url", "U", "--no-browser"], "the restart sends with the current code"
     assert snd.restart_command(["--code=OLD"], frozen=True, target="/x/s", code="NEW")[1] == "--code=NEW"
-    for platform in ("ios", "win32"):
-        assert snd.relaunch(["x"], platform=platform) is False, platform
-    assert snd.restart_hint("ios") == \
-        "Tap >_ at the top left, then the up arrow and the keyboard's return key, to start it again."
-    assert snd.restart_hint("ios", terminal=True) == \
-        "Tap the up arrow, then the keyboard's return key, to start it again.", "the terminal has no >_ to tap"
-    assert snd.restart_hint("win32") == "Run the start command again in the terminal."
-    assert snd.restart_hint("win32", terminal=True) == "Run the start command again."
-    assert snd.restart_hint("darwin") == "" and snd.restart_hint("linux", terminal=True) == ""
+    assert snd.restart_hint("ios") == "Tap the up arrow, then the keyboard's return key, to start it again.", \
+        "the terminal has no >_ to tap"
+    assert snd.restart_hint("win32") == snd.restart_hint("darwin") == "Run the start command again."
 
 
 def t_a_development_copy_never_asks_github():
@@ -443,28 +437,28 @@ def t_update_from_the_terminal_says_when_the_event_names_no_release():
 
 def t_the_updated_sender_starts_with_the_current_code():
     ran, told = [], []
-    saved = snd.relaunch, snd.restarts_itself, snd._tell
-    snd.relaunch, snd.restarts_itself, snd._tell = (lambda command: ran.append(command) or True,
-                                                    lambda: True, told.append)
+    saved = snd.relaunch, snd._tell
+    snd.relaunch, snd._tell = (lambda command: ran.append(command) or True), told.append
     try:
         assert snd._start_updated("2.1.0", ["--code", "D1:old.x"], code="D1:new.y") == 0
     finally:
-        snd.relaunch, snd.restarts_itself, snd._tell = saved
+        snd.relaunch, snd._tell = saved
     assert ran and ran[0][-3:] == ["--code", "D1:new.y", "--no-browser"], ran
     assert told == ["Updated to v2.1.0: the sender starts again"], told
 
 
-def t_a_sender_that_cannot_restart_itself_says_how():
+def t_an_updated_sender_that_did_not_start_says_how():
     told = []
-    saved = snd.relaunch, snd.restarts_itself, snd.restart_hint, snd._tell
-    snd.relaunch, snd.restarts_itself = (lambda command: False), (lambda: False)
-    snd.restart_hint = lambda terminal=False: "Tap the up arrow." if terminal else "Tap >_."
-    snd._tell = told.append
+
+    def fail(command):
+        raise OSError("no console")
+    saved = snd.relaunch, snd.restart_hint, snd._tell, snd._say
+    snd.relaunch, snd.restart_hint, snd._tell, snd._say = fail, (lambda: "Tap the up arrow."), told.append, told.append
     try:
         assert snd._start_updated("2.1.0", [], code=None) == 0
     finally:
-        snd.relaunch, snd.restarts_itself, snd.restart_hint, snd._tell = saved
-    assert told == ["Updated to v2.1.0. Tap the up arrow."], "the terminal gets its own hint: %s" % told
+        snd.relaunch, snd.restart_hint, snd._tell, snd._say = saved
+    assert told[-1] == "Updated to v2.1.0, but it did not start. Tap the up arrow.", told
 
 
 def t_a_joined_event_points_at_the_updater_too():
@@ -505,17 +499,44 @@ def t_update_from_the_terminal_says_when_the_event_refuses_the_code():
         assert any("invite page" in line for line in told) and not any("did not answer" in line for line in told), told
 
 
-def t_a_sender_that_cannot_restart_itself_lets_its_page_read_the_hint():
+def t_the_updated_sender_lets_its_page_read_that_it_is_in_place():
     slept = []
-    snd.hold_for_page("ios", sleep=slept.append)
+    snd.hold_for_page(sleep=slept.append)
     assert slept == [snd.UPDATED_SHOW_S] and snd.UPDATED_SHOW_S >= 2, "the page polls each second: %s" % slept
-    slept.clear()
-    snd.hold_for_page("darwin", sleep=slept.append)
-    assert slept == [], "a sender that restarts itself does not wait"
     src = inspect.getsource(snd._main)
     body = src[src.index("def restart(version):"):src.index("dash.on_updated = restart")]
     assert "hold_for_page()" in body and body.index("hold_for_page()") < body.index("stop.set()"), \
-        "the run ends after the page read the hint"
+        "the run ends after the page read that the update is in place"
+
+
+def t_the_updated_sender_starts_itself_on_an_iphone_and_on_windows():
+    ran = []
+    def run_copy(command):
+        ran.append(("copy", command))
+    def popen(command, env=None, creationflags=0):
+        ran.append(("console", command, creationflags, (env or {}).get("PYINSTALLER_RESET_ENVIRONMENT")))
+    assert snd.relaunch(["py", "/x/s.py", "--no-browser"], platform="ios", environ={}, run_copy=run_copy,
+                        popen=popen) is True
+    assert snd.relaunch(["C:/x/s.exe", "--no-browser"], platform="win32", environ={}, popen=popen) is True
+    assert ran == [("copy", ["py", "/x/s.py", "--no-browser"]),
+                   ("console", ["C:/x/s.exe", "--no-browser"], snd.NEW_CONSOLE, "1")], \
+        "a-Shell runs the copy in this process, Windows in a console of its own: %s" % ran
+    assert snd.NEW_CONSOLE == 0x10
+
+
+def t_the_copy_runs_in_this_process_with_this_runs_arguments():
+    with tempfile.TemporaryDirectory() as d:
+        script = os.path.join(d, "racecast-sender.py")
+        with open(script, "w", encoding="utf-8") as f:
+            f.write("def main(argv=None):\n    return argv\n"
+                    "if __name__ == '__main__':\n    raise SystemExit('ran as a script')\n")
+        got = snd._run_copy(["py", script, "--code", "C", "--no-browser"])
+        assert got == ["--code", "C", "--no-browser"], "the copy's main gets this run's arguments: %s" % got
+
+
+def t_the_page_names_no_steps_since_the_sender_starts_itself():
+    assert "restart_hint" not in inspect.getsource(snd.UpdateCheck.view), "the view carries no restart steps"
+
 
 if __name__ == "__main__":
     for name, fn in sorted(globals().items()):
