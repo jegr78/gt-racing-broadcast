@@ -67,6 +67,7 @@ import json
 import os
 import math
 import re
+import runpy
 import secrets
 import shlex
 import shutil
@@ -106,7 +107,8 @@ QUIET_S = 2.0             # no packet for this long is an interruption
 DISCOVERY_HINT_S = 15.0
 STATUS_EVERY_S = 10.0
 REOPEN_HINT_S = 60.0
-UPDATED_SHOW_S = 3.0    # the dashboard polls its status each second       # a-Shell: how often the terminal says how to get the dashboard back
+UPDATED_SHOW_S = 3.0
+NEW_CONSOLE = 0x10      # subprocess.CREATE_NEW_CONSOLE, which exists on Windows only    # the dashboard polls its status each second       # a-Shell: how often the terminal says how to get the dashboard back
 REOPEN_HINT = "Dashboard closed? Tap this screen, then the keyboard's return key, to open it again"
 CHECK_S = 12.0            # below DISCOVERY_HINT_S: the check prints its own hint
 CHECK_POSTS = 3
@@ -1629,7 +1631,7 @@ DASHBOARD_HTML = r'''<!doctype html>
   function bar(st, age, switching, updated) {
     if (!st || typeof st !== "object" || (num(age) && age > STATUS_STALE_S)) {
       if (switching) return [{key: "none", tone: "info", text: "Switching phone and tablet access"}];
-      return updated ? [{key: "none", tone: "wait", text: "Updated: start the sender again"}]
+      return updated ? [{key: "none", tone: "wait", text: "Updated: the sender starts again"}]
         : [{key: "none", tone: "bad", text: "Status not available"}];
     }
     var items = [];
@@ -1758,7 +1760,7 @@ DASHBOARD_HTML = r'''<!doctype html>
     var v = typeof u.available === "string" ? u.available : "";
     if (u.state === "installing") return {text: String(u.note || ""), button: false, tone: "wait", note: ""};
     if (u.state === "installed") {
-      out.text = String(u.note || "") + ". " + (u.restart_hint ? String(u.restart_hint) : "The sender starts again.");
+      out.text = String(u.note || "") + ". The sender starts again.";
       out.done = true;
       return out;
     }
@@ -4416,7 +4418,7 @@ class UpdateCheck:
         with self._lock:
             return {"current": self.current, "enabled": self.enabled, "available": target,
                     "source": "event" if joined else "github", "state": self._state, "note": self._note,
-                    "failed": None if joined else self._failed, "restart_hint": restart_hint(),
+                    "failed": None if joined else self._failed,
                     "preview": (release_key(self.current) or (0, 0, 0, 1))[3] == 0}
 
     def previews(self):
@@ -4487,30 +4489,17 @@ class UpdateCheck:
         return True, "installed %s" % shown_version(target)
 
 
-def restarts_itself(platform=None):
-    """True where the sender starts the updated copy by itself: not in a-Shell on iOS, and not
-    on Windows, where a new program would share the console with the prompt."""
-    platform = sys.platform if platform is None else platform
-    return not (_on_ios(platform) or platform.startswith("win"))
+def restart_hint(platform=None):
+    """What the driver does in the terminal when the updated sender did not start by itself."""
+    if _on_ios(sys.platform if platform is None else platform):
+        return "Tap the up arrow, then the keyboard's return key, to start it again."
+    return "Run the start command again."
 
 
-def restart_hint(platform=None, terminal=False):
-    """What the driver does after an update the sender cannot start by itself: on the dashboard,
-    or with `terminal` in the terminal, where the start command already stands."""
-    platform = sys.platform if platform is None else platform
-    if restarts_itself(platform):
-        return ""
-    if _on_ios(platform):
-        return ("Tap the up arrow, then the keyboard's return key, to start it again." if terminal
-                else "Tap >_ at the top left, then the up arrow and the keyboard's return key, to start it again.")
-    return "Run the start command again." if terminal else "Run the start command again in the terminal."
-
-
-def hold_for_page(platform=None, sleep=time.sleep):
-    """Where the driver starts the updated sender by hand, keep the dashboard answering until its
-    page has read how."""
-    if not restarts_itself(platform):
-        sleep(UPDATED_SHOW_S)
+def hold_for_page(sleep=time.sleep):
+    """Keep the dashboard answering until its page has read that the update is in place, so it
+    says what comes next while no sender answers."""
+    sleep(UPDATED_SHOW_S)
 
 
 def restart_command(argv, frozen=None, executable=None, target=None, code=None):
@@ -4528,15 +4517,26 @@ def restart_command(argv, frozen=None, executable=None, target=None, code=None):
     return head + args
 
 
-def relaunch(command, platform=None, environ=None):
-    """Run `command` in place of this process; False where the sender does not restart itself.
-    A frozen program starts as a fresh one, not as a child of this one's unpacked files."""
-    if not restarts_itself(platform):
-        return False
+def relaunch(command, platform=None, environ=None, run_copy=None, popen=None):
+    """Start the updated sender in place of this run: in this process in a-Shell, which starts no
+    second one; in a console of its own on Windows, which would otherwise share this one with the
+    prompt; elsewhere as this process. A frozen program starts fresh, not from this one's files."""
+    platform = sys.platform if platform is None else platform
     sys.stdout.flush()
     env = dict(os.environ if environ is None else environ, PYINSTALLER_RESET_ENVIRONMENT="1")
+    if _on_ios(platform):
+        (run_copy or _run_copy)(command)
+        return True
+    if platform.startswith("win"):
+        (popen or subprocess.Popen)(command, env=env, creationflags=NEW_CONSOLE)
+        return True
     os.execve(command[0], command, env)
     return True
+
+
+def _run_copy(command):
+    """Run the updated script's main in this process, with this run's arguments."""
+    return runpy.run_path(command[1], run_name="racecast_sender_updated")["main"](command[2:])
 
 
 class _DashboardHandler(http.server.BaseHTTPRequestHandler):
@@ -6546,13 +6546,12 @@ def _start_updated(version, argv, code=None):
     """Start the updated sender with this run's command and current code, or ask the driver to."""
     command = restart_command(argv, code=code)
     try:
-        if restarts_itself():
-            _tell("Updated to %s: the sender starts again" % shown_version(version))
+        _tell("Updated to %s: the sender starts again" % shown_version(version))
         if relaunch(command):
             return 0
     except OSError as exc:
         _say("the updated sender did not start: %s" % _why(exc))
-    _tell("Updated to %s. %s" % (shown_version(version), restart_hint(terminal=True) or "Run the start command again."))
+    _tell("Updated to %s, but it did not start. %s" % (shown_version(version), restart_hint()))
     return 0
 
 

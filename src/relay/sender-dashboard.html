@@ -497,7 +497,7 @@
   function bar(st, age, switching, updated) {
     if (!st || typeof st !== "object" || (num(age) && age > STATUS_STALE_S)) {
       if (switching) return [{key: "none", tone: "info", text: "Switching phone and tablet access"}];
-      return updated ? [{key: "none", tone: "wait", text: "Updated: start the sender again"}]
+      return updated ? [{key: "none", tone: "wait", text: "Updated: the sender starts again"}]
         : [{key: "none", tone: "bad", text: "Status not available"}];
     }
     var items = [];
@@ -626,7 +626,7 @@
     var v = typeof u.available === "string" ? u.available : "";
     if (u.state === "installing") return {text: String(u.note || ""), button: false, tone: "wait", note: ""};
     if (u.state === "installed") {
-      out.text = String(u.note || "") + ". " + (u.restart_hint ? String(u.restart_hint) : "The sender starts again.");
+      out.text = String(u.note || "") + ". The sender starts again.";
       out.done = true;
       return out;
     }
