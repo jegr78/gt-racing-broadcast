@@ -814,6 +814,26 @@ def t_a_shell_opens_the_dashboard_in_its_own_browser():
         snd._say = real_say
 
 
+
+def t_return_in_a_shell_opens_the_closed_dashboard_again():
+    opened, told, stop = [], [], threading.Event()
+    snd.reopen_on_return("http://127.0.0.1:33780/", io.StringIO("\n\nx\n"), opened.append)
+    assert opened == ["http://127.0.0.1:33780/"] * 3, f"each Return opens the dashboard again: {opened}"
+    opened.clear()
+    snd.start_reopen("http://127.0.0.1:33780/", stop, stdin=io.StringIO("\n"), opener=opened.append,
+                     tell=told.append, every=0.05)
+    deadline = time.monotonic() + 5
+    while (len(told) < 2 or not opened) and time.monotonic() < deadline:
+        time.sleep(0.02)
+    stop.set()
+    assert opened == ["http://127.0.0.1:33780/"], opened
+    assert len(told) >= 2 and set(told) == {snd.REOPEN_HINT}, f"the hint stands at the start and comes back: {told}"
+    assert "tap this screen" in snd.REOPEN_HINT.lower() and "return key" in snd.REOPEN_HINT.lower(), f"the hint says how to reach the return key: {snd.REOPEN_HINT}"
+    with open(snd.__file__, encoding="utf-8") as fh:
+        src = fh.read()
+    assert 'if _on_ios():\n                    start_reopen(' in src, "only a-Shell's terminal reopens the page"
+
+
 class _Tty(io.StringIO):
     def isatty(self):
         return True
