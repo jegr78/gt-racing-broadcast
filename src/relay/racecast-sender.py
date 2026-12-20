@@ -105,7 +105,8 @@ RELATCH_S = 30.0          # a discovered console silent this long is searched ag
 QUIET_S = 2.0             # no packet for this long is an interruption
 DISCOVERY_HINT_S = 15.0
 STATUS_EVERY_S = 10.0
-REOPEN_HINT_S = 60.0       # a-Shell: how often the terminal says how to get the dashboard back
+REOPEN_HINT_S = 60.0
+UPDATED_SHOW_S = 3.0    # the dashboard polls its status each second       # a-Shell: how often the terminal says how to get the dashboard back
 REOPEN_HINT = "Dashboard closed? Tap this screen, then the keyboard's return key, to open it again"
 CHECK_S = 12.0            # below DISCOVERY_HINT_S: the check prints its own hint
 CHECK_POSTS = 3
@@ -1333,6 +1334,7 @@ DASHBOARD_HTML = r'''<!doctype html>
   button:disabled,input:disabled{opacity:.45;cursor:default}
   .prow{display:flex;align-items:center;gap:8px;padding:6px 0;border-top:1px solid var(--edge)}
   .prow span{flex:1 1 0;min-width:0;overflow-wrap:anywhere}
+  .prow .day{white-space:nowrap}
   #widget-list{display:grid;grid-template-columns:1fr 1fr;gap:6px}
   #widget-list button{display:flex;justify-content:space-between;min-height:44px;padding:0 12px;align-items:center;border-radius:8px;background:#1b1f26;border:1px solid var(--edge);color:var(--ink);text-align:left}
   #widget-list button::after{content:"shown";color:var(--green);font-size:13px}
@@ -1624,9 +1626,10 @@ DASHBOARD_HTML = r'''<!doctype html>
     return {tone: "wait", text: "PlayStation: searching"};
   }
 
-  function bar(st, age, switching) {
+  function bar(st, age, switching, updated) {
     if (!st || typeof st !== "object" || (num(age) && age > STATUS_STALE_S)) {
-      return switching ? [{key: "none", tone: "info", text: "Switching phone and tablet access"}]
+      if (switching) return [{key: "none", tone: "info", text: "Switching phone and tablet access"}];
+      return updated ? [{key: "none", tone: "wait", text: "Updated: start the sender again"}]
         : [{key: "none", tone: "bad", text: "Status not available"}];
     }
     var items = [];
@@ -1791,7 +1794,7 @@ DASHBOARD_HTML = r'''<!doctype html>
     }
     out.rows = (Array.isArray(d.rows) ? d.rows : []).map(function (r) {
       var day = String(r.published || "").slice(0, 10);
-      return {tag: String(r.tag || ""), text: String(r.title || r.tag || "") + (day ? " \u00b7 " + day : "")};
+      return {tag: String(r.tag || ""), title: String(r.title || r.tag || ""), day: day};
     });
     if (d.joined) {
       out.rows = [];
@@ -2263,7 +2266,7 @@ DASHBOARD_HTML = r'''<!doctype html>
 
   function drawBar() {
     var age = status ? (Date.now() - statusAt) / 1000 : 0;
-    var items = P.bar(status, age, Date.now() < switching);
+    var items = P.bar(status, age, Date.now() < switching, !!installed);
     var key = JSON.stringify(items);
     if (key === shown) return;
     shown = key;
@@ -2405,7 +2408,14 @@ DASHBOARD_HTML = r'''<!doctype html>
       var line = document.createElement("div");
       line.className = "prow";
       var text = document.createElement("span");
-      text.textContent = row.text;
+      text.textContent = row.title;
+      if (row.day) {
+        var day = document.createElement("span");
+        day.className = "day";
+        day.textContent = row.day;
+        text.appendChild(document.createTextNode(" \u00b7 "));
+        text.appendChild(day);
+      }
       line.appendChild(text);
       if (pl.install) {
         var go = document.createElement("button");
@@ -4484,14 +4494,23 @@ def restarts_itself(platform=None):
     return not (_on_ios(platform) or platform.startswith("win"))
 
 
-def restart_hint(platform=None):
-    """What the driver does after an update the sender cannot start by itself."""
+def restart_hint(platform=None, terminal=False):
+    """What the driver does after an update the sender cannot start by itself: on the dashboard,
+    or with `terminal` in the terminal, where the start command already stands."""
     platform = sys.platform if platform is None else platform
     if restarts_itself(platform):
         return ""
     if _on_ios(platform):
-        return "In a-Shell, tap >_ and run the start command again."
-    return "Run the start command again in the terminal."
+        return ("Tap the up arrow, then the keyboard's return key, to start it again." if terminal
+                else "Tap >_ at the top left, then the up arrow and the keyboard's return key, to start it again.")
+    return "Run the start command again." if terminal else "Run the start command again in the terminal."
+
+
+def hold_for_page(platform=None, sleep=time.sleep):
+    """Where the driver starts the updated sender by hand, keep the dashboard answering until its
+    page has read how."""
+    if not restarts_itself(platform):
+        sleep(UPDATED_SHOW_S)
 
 
 def restart_command(argv, frozen=None, executable=None, target=None, code=None):
@@ -6429,6 +6448,7 @@ def _main(parser, args):
 
         def restart(version):
             updated.append(version)
+            hold_for_page()
             quit_asked.set()
             stop.set()
         dash.on_updated = restart
@@ -6532,7 +6552,7 @@ def _start_updated(version, argv, code=None):
             return 0
     except OSError as exc:
         _say("the updated sender did not start: %s" % _why(exc))
-    _tell("Updated to %s. %s" % (shown_version(version), restart_hint() or "Run the start command again."))
+    _tell("Updated to %s. %s" % (shown_version(version), restart_hint(terminal=True) or "Run the start command again."))
     return 0
 
 

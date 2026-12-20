@@ -367,8 +367,9 @@ is never newer than it. A preview build of the broadcast offers nothing.
   event and your current code, also after a **Switch now**. The open page reloads itself. A
   phone or tablet shows the offer but cannot install it, and a network dashboard needs its
   new QR code after the restart.
-- On Windows and on an iPhone the sender installs the update, stops and says so: run the
-  start command again. In a-Shell tap **>_** first; the up arrow brings the command back.
+- On Windows and on an iPhone the sender installs the update, stops and says so, on the
+  page and in the terminal: run the start command again. In a-Shell tap **>_** at the top
+  left, then the up arrow and the keyboard's return key.
 - In a terminal: `--update` installs the offered release and ends; start the sender again
   after it. The plain terminal lines and the full-screen dashboard name a new release once.
 - `--no-update-check`, or `RACECAST_UPDATE_CHECK=0` in the environment, turns the check
