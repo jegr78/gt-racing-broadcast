@@ -306,7 +306,8 @@ def build_sender(launcher, workdir, version):
     no bundled data, for drivers without Python. Returns the executable path."""
     name = "racecast-sender"
     hidden = [arg for mod in SENDER_HIDDEN_IMPORTS for arg in ("--hidden-import", mod)]
-    cmd = launcher + ["--onefile", "--name", name, "--clean", "--noconfirm", *hidden,
+    # A terminal's Ctrl+C reaches the whole process group; a forwarded copy would interrupt the cleanup.
+    cmd = launcher + ["--onefile", "--name", name, "--clean", "--noconfirm", "--bootloader-ignore-signals", *hidden,
                       "--distpath", os.path.join(ROOT, "dist", "bin"),
                       "--workpath", os.path.join(workdir, "build", name),
                       "--specpath", workdir, stamped_sender(workdir, version)]
