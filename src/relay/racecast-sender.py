@@ -4112,7 +4112,7 @@ def _open_url(url, how=None, system=os.system, wait=False):
 def reopen_on_return(url, stdin, opener):
     """Open the dashboard again for each line typed in the terminal: a-Shell's back button
     closes its browser, and the running sender holds the prompt."""
-    for _line in iter(stdin.readline, ""):
+    while stdin.readline():
         opener(url)
 
 
