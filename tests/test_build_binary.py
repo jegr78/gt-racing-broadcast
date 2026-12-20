@@ -61,6 +61,22 @@ def t_committed_icons_exist_and_are_valid():
     reserved, kind, count = struct.unpack("<HHH", head)
     assert reserved == 0 and kind == 1 and count >= 1     # ICONDIR: type 1 = icon
 
+def t_the_sender_gets_ctrl_c_once():
+    import tempfile
+    seen = []
+    saved = bb.subprocess.call
+    bb.subprocess.call = lambda cmd: seen.append(cmd) or 1
+    try:
+        with tempfile.TemporaryDirectory() as d:
+            try:
+                bb.build_sender([], d, "2.0.0")
+            except SystemExit:
+                pass  # the stubbed PyInstaller fails, the command is all this needs
+    finally:
+        bb.subprocess.call = saved
+    assert seen and "--bootloader-ignore-signals" in seen[0], \
+        "the terminal sends Ctrl+C to the whole group, so the bootloader must not pass on a second one: %s" % seen
+
 
 if __name__ == "__main__":
     for name, fn in sorted(globals().items()):
