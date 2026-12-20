@@ -828,7 +828,7 @@ def t_return_in_a_shell_opens_the_closed_dashboard_again():
     stop.set()
     assert opened == ["http://127.0.0.1:33780/"], opened
     assert len(told) >= 2 and set(told) == {snd.REOPEN_HINT}, f"the hint stands at the start and comes back: {told}"
-    assert "return" in snd.REOPEN_HINT.lower(), snd.REOPEN_HINT
+    assert "tap this screen" in snd.REOPEN_HINT.lower() and "return key" in snd.REOPEN_HINT.lower(), f"the hint says how to reach the return key: {snd.REOPEN_HINT}"
     with open(snd.__file__, encoding="utf-8") as fh:
         src = fh.read()
     assert 'if _on_ios():\n                    start_reopen(' in src, "only a-Shell's terminal reopens the page"
