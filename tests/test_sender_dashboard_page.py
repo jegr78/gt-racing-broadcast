@@ -206,9 +206,6 @@ def t_settings_offer_an_update_only_on_the_drivers_device():
     assert busy == {"text": "Installing v2.1.0", "button": False, "tone": "wait", "note": ""}, busy
     assert failed["button"] and failed["tone"] == "bad" and failed["note"] == "The update failed: no checksum", failed
     assert done["text"] == "Installed v2.1.0. The sender starts again." and not done["button"], done
-    hint = "Tap >_ at the top left, then the up arrow and the keyboard's return key, to start it again."
-    ios = _run("P.updateBlock(%s, true)" % _upd(state="installed", note="Installed v2.1.0", restart_hint=hint))
-    assert ios["text"] == "Installed v2.1.0. " + hint, ios
     assert off == none == {"text": "", "button": False, "tone": "", "note": ""}, (off, none)
 
 
@@ -472,12 +469,12 @@ def t_a_handed_command_fills_the_join_with_the_host_the_sender_reads_and_never_j
         "the handed command joins only through the Join button"
 
 
-def t_the_bar_says_to_start_the_updated_sender_instead_of_no_status():
+def t_the_bar_says_the_updated_sender_starts_again_instead_of_no_status():
     got = _run("[P.bar(null, 0, false, true), P.bar(null, 0, false, false)]")
     if got is None:
         return
     updated, gone = got
-    assert updated == [{"key": "none", "tone": "wait", "text": "Updated: start the sender again"}], updated
+    assert updated == [{"key": "none", "tone": "wait", "text": "Updated: the sender starts again"}], updated
     assert gone == [{"key": "none", "tone": "bad", "text": "Status not available"}], gone
     assert "Date.now() < switching, !!installed)" in _text(PAGE), "the bar knows the sender was updated"
 
