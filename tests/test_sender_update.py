@@ -505,14 +505,6 @@ def t_update_from_the_terminal_says_when_the_event_refuses_the_code():
         assert any("invite page" in line for line in told) and not any("did not answer" in line for line in told), told
 
 
-if __name__ == "__main__":
-    for name, fn in sorted(globals().items()):
-        if name.startswith("t_") and callable(fn):
-            fn()
-            print("ok", name)
-    print("ALL PASS")
-
-
 def t_a_sender_that_cannot_restart_itself_lets_its_page_read_the_hint():
     slept = []
     snd.hold_for_page("ios", sleep=slept.append)
@@ -524,3 +516,10 @@ def t_a_sender_that_cannot_restart_itself_lets_its_page_read_the_hint():
     body = src[src.index("def restart(version):"):src.index("dash.on_updated = restart")]
     assert "hold_for_page()" in body and body.index("hold_for_page()") < body.index("stop.set()"), \
         "the run ends after the page read the hint"
+
+if __name__ == "__main__":
+    for name, fn in sorted(globals().items()):
+        if name.startswith("t_") and callable(fn):
+            fn()
+            print("ok", name)
+    print("ALL PASS")

@@ -472,13 +472,6 @@ def t_a_handed_command_fills_the_join_with_the_host_the_sender_reads_and_never_j
         "the handed command joins only through the Join button"
 
 
-if __name__ == "__main__":
-    for name, fn in sorted(globals().items()):
-        if name.startswith("t_") and callable(fn):
-            fn(); print("ok", name)
-    print("ALL PASS")
-
-
 def t_the_bar_says_to_start_the_updated_sender_instead_of_no_status():
     got = _run("[P.bar(null, 0, false, true), P.bar(null, 0, false, false)]")
     if got is None:
@@ -493,3 +486,9 @@ def t_a_preview_rows_date_never_breaks_apart():
     src = _text(PAGE)
     assert ".prow .day{white-space:nowrap" in src, "the date keeps one line"
     assert 'day.className = "day"' in src, "the row puts its date in the nowrap span"
+
+if __name__ == "__main__":
+    for name, fn in sorted(globals().items()):
+        if name.startswith("t_") and callable(fn):
+            fn(); print("ok", name)
+    print("ALL PASS")
