@@ -202,6 +202,7 @@
   button:disabled,input:disabled{opacity:.45;cursor:default}
   .prow{display:flex;align-items:center;gap:8px;padding:6px 0;border-top:1px solid var(--edge)}
   .prow span{flex:1 1 0;min-width:0;overflow-wrap:anywhere}
+  .prow .day{white-space:nowrap}
   #widget-list{display:grid;grid-template-columns:1fr 1fr;gap:6px}
   #widget-list button{display:flex;justify-content:space-between;min-height:44px;padding:0 12px;align-items:center;border-radius:8px;background:#1b1f26;border:1px solid var(--edge);color:var(--ink);text-align:left}
   #widget-list button::after{content:"shown";color:var(--green);font-size:13px}
@@ -493,9 +494,10 @@
     return {tone: "wait", text: "PlayStation: searching"};
   }
 
-  function bar(st, age, switching) {
+  function bar(st, age, switching, updated) {
     if (!st || typeof st !== "object" || (num(age) && age > STATUS_STALE_S)) {
-      return switching ? [{key: "none", tone: "info", text: "Switching phone and tablet access"}]
+      if (switching) return [{key: "none", tone: "info", text: "Switching phone and tablet access"}];
+      return updated ? [{key: "none", tone: "wait", text: "Updated: start the sender again"}]
         : [{key: "none", tone: "bad", text: "Status not available"}];
     }
     var items = [];
@@ -660,7 +662,7 @@
     }
     out.rows = (Array.isArray(d.rows) ? d.rows : []).map(function (r) {
       var day = String(r.published || "").slice(0, 10);
-      return {tag: String(r.tag || ""), text: String(r.title || r.tag || "") + (day ? " \u00b7 " + day : "")};
+      return {tag: String(r.tag || ""), title: String(r.title || r.tag || ""), day: day};
     });
     if (d.joined) {
       out.rows = [];
@@ -1132,7 +1134,7 @@
 
   function drawBar() {
     var age = status ? (Date.now() - statusAt) / 1000 : 0;
-    var items = P.bar(status, age, Date.now() < switching);
+    var items = P.bar(status, age, Date.now() < switching, !!installed);
     var key = JSON.stringify(items);
     if (key === shown) return;
     shown = key;
@@ -1274,7 +1276,14 @@
       var line = document.createElement("div");
       line.className = "prow";
       var text = document.createElement("span");
-      text.textContent = row.text;
+      text.textContent = row.title;
+      if (row.day) {
+        var day = document.createElement("span");
+        day.className = "day";
+        day.textContent = row.day;
+        text.appendChild(document.createTextNode(" \u00b7 "));
+        text.appendChild(day);
+      }
       line.appendChild(text);
       if (pl.install) {
         var go = document.createElement("button");

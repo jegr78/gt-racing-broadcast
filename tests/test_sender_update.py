@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """The sender's update check and its installation (#1600).
 Run: python3 tests/test_sender_update.py"""
+import inspect
 import hashlib, io, json, os, stat, sys, tempfile, threading, urllib.error
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -260,10 +261,15 @@ def t_the_restart_runs_the_same_command_without_a_second_browser():
     cmd = snd.restart_command(["--code", "OLD", "--url", "U"], frozen=True, target="/x/s", code="NEW")
     assert cmd == ["/x/s", "--code", "NEW", "--url", "U", "--no-browser"], "the restart sends with the current code"
     assert snd.restart_command(["--code=OLD"], frozen=True, target="/x/s", code="NEW")[1] == "--code=NEW"
-    for platform, hint in (("ios", "tap >_"), ("win32", "in the terminal")):
+    for platform in ("ios", "win32"):
         assert snd.relaunch(["x"], platform=platform) is False, platform
-        assert hint in snd.restart_hint(platform), platform
-    assert snd.restart_hint("darwin") == "" and snd.restart_hint("linux") == ""
+    assert snd.restart_hint("ios") == \
+        "Tap >_ at the top left, then the up arrow and the keyboard's return key, to start it again."
+    assert snd.restart_hint("ios", terminal=True) == \
+        "Tap the up arrow, then the keyboard's return key, to start it again.", "the terminal has no >_ to tap"
+    assert snd.restart_hint("win32") == "Run the start command again in the terminal."
+    assert snd.restart_hint("win32", terminal=True) == "Run the start command again."
+    assert snd.restart_hint("darwin") == "" and snd.restart_hint("linux", terminal=True) == ""
 
 
 def t_a_development_copy_never_asks_github():
@@ -452,12 +458,13 @@ def t_a_sender_that_cannot_restart_itself_says_how():
     told = []
     saved = snd.relaunch, snd.restarts_itself, snd.restart_hint, snd._tell
     snd.relaunch, snd.restarts_itself = (lambda command: False), (lambda: False)
-    snd.restart_hint, snd._tell = (lambda: "Run the start command again in the terminal."), told.append
+    snd.restart_hint = lambda terminal=False: "Tap the up arrow." if terminal else "Tap >_."
+    snd._tell = told.append
     try:
         assert snd._start_updated("2.1.0", [], code=None) == 0
     finally:
         snd.relaunch, snd.restarts_itself, snd.restart_hint, snd._tell = saved
-    assert told == ["Updated to v2.1.0. Run the start command again in the terminal."], told
+    assert told == ["Updated to v2.1.0. Tap the up arrow."], "the terminal gets its own hint: %s" % told
 
 
 def t_a_joined_event_points_at_the_updater_too():
@@ -497,6 +504,18 @@ def t_update_from_the_terminal_says_when_the_event_refuses_the_code():
         assert code == 1 and text == "old", (status, code, told)
         assert any("invite page" in line for line in told) and not any("did not answer" in line for line in told), told
 
+
+def t_a_sender_that_cannot_restart_itself_lets_its_page_read_the_hint():
+    slept = []
+    snd.hold_for_page("ios", sleep=slept.append)
+    assert slept == [snd.UPDATED_SHOW_S] and snd.UPDATED_SHOW_S >= 2, "the page polls each second: %s" % slept
+    slept.clear()
+    snd.hold_for_page("darwin", sleep=slept.append)
+    assert slept == [], "a sender that restarts itself does not wait"
+    src = inspect.getsource(snd._main)
+    body = src[src.index("def restart(version):"):src.index("dash.on_updated = restart")]
+    assert "hold_for_page()" in body and body.index("hold_for_page()") < body.index("stop.set()"), \
+        "the run ends after the page read the hint"
 
 if __name__ == "__main__":
     for name, fn in sorted(globals().items()):

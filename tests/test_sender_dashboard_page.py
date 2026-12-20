@@ -206,9 +206,9 @@ def t_settings_offer_an_update_only_on_the_drivers_device():
     assert busy == {"text": "Installing v2.1.0", "button": False, "tone": "wait", "note": ""}, busy
     assert failed["button"] and failed["tone"] == "bad" and failed["note"] == "The update failed: no checksum", failed
     assert done["text"] == "Installed v2.1.0. The sender starts again." and not done["button"], done
-    ios = _run("P.updateBlock(%s, true)" % _upd(state="installed", note="Installed v2.1.0",
-                                                 restart_hint="In a-Shell, tap >_ and run the start command again."))
-    assert ios["text"] == "Installed v2.1.0. In a-Shell, tap >_ and run the start command again.", ios
+    hint = "Tap >_ at the top left, then the up arrow and the keyboard's return key, to start it again."
+    ios = _run("P.updateBlock(%s, true)" % _upd(state="installed", note="Installed v2.1.0", restart_hint=hint))
+    assert ios["text"] == "Installed v2.1.0. " + hint, ios
     assert off == none == {"text": "", "button": False, "tone": "", "note": ""}, (off, none)
 
 
@@ -235,7 +235,7 @@ def t_the_preview_list_installs_only_outside_an_event_on_this_device():
     if got is None:
         return
     free, joined, remote, empty, offline, none = got
-    assert free == {"rows": [{"tag": "preview-main", "text": "Preview 2.0.0: main (abc1234) \u00b7 2026-12-19"}],
+    assert free == {"rows": [{"tag": "preview-main", "title": "Preview 2.0.0: main (abc1234)", "day": "2026-12-19"}],
                     "install": True, "note": "Installing one restarts the sender."}, free
     assert joined == {"rows": [], "install": False,
                       "note": "Preview builds install outside an event only: Leave event first."}, joined
@@ -471,6 +471,21 @@ def t_a_handed_command_fills_the_join_with_the_host_the_sender_reads_and_never_j
     assert 'send({join: ' in src and "handover" in src[src.index('$("event-join").addEventListener'):][:600], \
         "the handed command joins only through the Join button"
 
+
+def t_the_bar_says_to_start_the_updated_sender_instead_of_no_status():
+    got = _run("[P.bar(null, 0, false, true), P.bar(null, 0, false, false)]")
+    if got is None:
+        return
+    updated, gone = got
+    assert updated == [{"key": "none", "tone": "wait", "text": "Updated: start the sender again"}], updated
+    assert gone == [{"key": "none", "tone": "bad", "text": "Status not available"}], gone
+    assert "Date.now() < switching, !!installed)" in _text(PAGE), "the bar knows the sender was updated"
+
+
+def t_a_preview_rows_date_never_breaks_apart():
+    src = _text(PAGE)
+    assert ".prow .day{white-space:nowrap" in src, "the date keeps one line"
+    assert 'day.className = "day"' in src, "the row puts its date in the nowrap span"
 
 if __name__ == "__main__":
     for name, fn in sorted(globals().items()):
