@@ -20,8 +20,8 @@ Usage: python3 get-media.py [--which intro|outro|trailer|music|both|all] [--out 
        [--sheet-id ID] [--assets-tab NAME] [--intro-url U] [--outro-url U]
        [--trailer-url U] [--music-url U]
 """
-import argparse, csv, io, os, re, subprocess, sys, time
-from urllib.parse import urlencode, urlparse
+import argparse, csv, io, json, os, re, socket, subprocess, sys, time
+from urllib.parse import parse_qs, urlencode, urlparse
 from urllib.request import Request, urlopen
 
 # src/scripts holds the shared external_tool_env(); add it to sys.path the way
@@ -34,6 +34,7 @@ for _cand in (os.path.join(_HERE, "..", "scripts"),
         sys.path.insert(0, _cand)
 from services import external_tool_env  # de-PyInstaller the env for the yt-dlp spawn
 import asset_metadata  # noqa: E402
+import atomic_replace  # noqa: E402
 import placeholders  # noqa: E402  (pure stdlib helper, fills a missing clip)
 import simulation  # noqa: E402
 
@@ -46,6 +47,11 @@ YTDLP_FORMAT = "bv*[height<=1080][ext=mp4]+ba[ext=m4a]/b[ext=mp4]/b"
 # which is what clears the 403, so retry the whole download rather than skip the clip.
 DOWNLOAD_ATTEMPTS = 3                 # total yt-dlp invocations before giving up
 RETRY_BACKOFF_SECONDS = (3, 8)        # sleep before retry 2, retry 3, then last value
+SOCKET_TIMEOUT_S = 10                 # yt-dlp default is 20 s per connect
+YTDLP_RETRIES = 3                     # yt-dlp default is 10 per format
+NODE_PROBE_TIMEOUT_S = 5
+_VIDEO_NODE_HOST = re.compile(r"^(rr\d+---)(sn-[a-z0-9-]+)(\.googlevideo\.com)$")
+_VIDEO_NODE = re.compile(r"^sn-[a-z0-9-]+$")
 
 # Sheet label cell -> output key.
 MEDIA_LABELS = {"intro video": "intro", "outro video": "outro",
@@ -201,9 +207,10 @@ def music_download_kind(url):
 
 
 def build_music_cmd(url, out_path, cookies=None):
-    """Argv to extract audio to an mp3 at out_path's dir, stem 'intermission'.
+    """Argv to extract audio to an mp3 at out_path (its stem names the file).
     `--` precedes the URL so a sheet cell starting with '-' cannot be a flag."""
-    stem = os.path.join(os.path.dirname(out_path), "intermission.%(ext)s")
+    name = os.path.splitext(os.path.basename(out_path))[0]
+    stem = os.path.join(os.path.dirname(out_path), name + ".%(ext)s")
     cmd = [simulation.tool("yt-dlp"), "-x", "--audio-format", "mp3", "--no-warnings", "-o", stem]
     if cookies and os.path.exists(cookies):
         cmd += ["--cookies", cookies]
@@ -284,37 +291,150 @@ def fetch_assets_csv(sheet_id, tab, timeout=15):
         return resp.read().decode("utf-8", "replace")
 
 
-def build_download_cmd(url, out_path, cookies=None):
+def temp_path(out_path):
+    """Where a clip is downloaded before it replaces out_path: same folder and
+    extension, so yt-dlp merges into it and the replace stays on one volume."""
+    stem, ext = os.path.splitext(out_path)
+    return f"{stem}.download{ext}"
+
+
+def _drop_temp_files(tmp):
+    """Remove tmp and yt-dlp's part files beside it (best effort)."""
+    folder, prefix = os.path.dirname(tmp) or ".", os.path.splitext(os.path.basename(tmp))[0] + "."
+    try:
+        names = os.listdir(folder)
+    except OSError:
+        return
+    for name in names:
+        if name.startswith(prefix):
+            try:
+                os.remove(os.path.join(folder, name))
+            except OSError:
+                pass  # held open or already gone
+
+
+def fallback_node_url(url):
+    """The same signed URL on the second cache node its `mn` list names, or None
+    when the host is not the first node or no second node is named."""
+    parts = urlparse(url)
+    host = _VIDEO_NODE_HOST.match(parts.hostname or "")
+    nodes = parse_qs(parts.query).get("mn", [""])[0].split(",")
+    if not host or len(nodes) < 2 or host.group(2) != nodes[0] or not _VIDEO_NODE.match(nodes[1]):
+        return None
+    return url.replace(parts.hostname, host.group(1) + nodes[1] + host.group(3), 1)
+
+
+def host_reachable(host, timeout=NODE_PROBE_TIMEOUT_S):
+    try:
+        socket.create_connection((host, 443), timeout).close()
+        return True
+    except OSError:
+        return False
+
+
+def reroute_unreachable(info, reachable=host_reachable):
+    """Point every format URL in a yt-dlp info dict whose cache node does not answer
+    at its fallback node, in place. Returns the (old host, new host) pairs."""
+    verdicts, swaps = {}, []
+
+    def visit(node):
+        if isinstance(node, list):
+            for item in node:
+                visit(item)
+        elif isinstance(node, dict):
+            for key, value in node.items():
+                if key != "url" or not isinstance(value, str):
+                    visit(value)
+                    continue
+                moved = fallback_node_url(value)
+                if not moved:
+                    continue
+                host = urlparse(value).hostname
+                if host not in verdicts:
+                    verdicts[host] = reachable(host)
+                if not verdicts[host]:
+                    node[key] = moved
+                    pair = (host, urlparse(moved).hostname)
+                    if pair not in swaps:
+                        swaps.append(pair)
+    visit(info)
+    return swaps
+
+
+def build_download_cmd(url, out_path, cookies=None, info_json=None):
     """Argv for downloading one clip. `--` precedes the URL so a sheet cell
     beginning with '-' cannot be parsed as a yt-dlp flag (e.g. --exec, which
     would be arbitrary command execution). Cookies are inserted before the
-    separator so they stay an option."""
+    separator so they stay an option. With `info_json` yt-dlp downloads from
+    that saved extraction instead of the URL."""
     # --force-overwrites + --no-continue: always re-fetch to match the currently
     # resolved URL. yt-dlp's default skips an existing output file and exits 0, which
     # silently froze a clip whenever one was already there, such as a placeholder
     # written before the URL was set.
     cmd = [simulation.tool("yt-dlp"), "-f", YTDLP_FORMAT, "--merge-output-format", "mp4",
-           "--no-warnings", "--force-overwrites", "--no-continue", "-o", out_path]
+           "--no-warnings", "--force-overwrites", "--no-continue",
+           "--socket-timeout", str(SOCKET_TIMEOUT_S), "--retries", str(YTDLP_RETRIES),
+           "-o", out_path]
     if cookies and os.path.exists(cookies):
         cmd += ["--cookies", cookies]
-    cmd += ["--", url]
+    cmd += ["--load-info-json", info_json] if info_json else ["--", url]
     return cmd
 
 
+def fallback_download(url, out_path, cookies=None, env=None, runner=None,
+                      reachable=host_reachable):
+    """Download `url` through YouTube's fallback cache node when the node it was
+    given does not answer. True when the clip was written; False when no format
+    was rerouted or the download failed."""
+    runner = runner or subprocess.run
+    cmd = [simulation.tool("yt-dlp"), "--no-warnings", "-J"]
+    if cookies and os.path.exists(cookies):
+        cmd += ["--cookies", cookies]
+    try:
+        found = runner(cmd + ["--", url], capture_output=True, text=True, encoding="utf-8",
+                       errors="replace", timeout=120, env=env)
+        info = json.loads(found.stdout) if found.returncode == 0 else None
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return False
+    swaps = reroute_unreachable(info, reachable) if isinstance(info, dict) else []
+    if not swaps:
+        return False
+    for old, new in swaps:
+        print(f"  video host {old} does not answer; downloading from {new}")
+    info_json = out_path + ".info.json"
+    try:
+        with open(info_json, "w", encoding="utf-8") as fh:
+            json.dump(info, fh)
+        done = runner(build_download_cmd(url, out_path, cookies, info_json=info_json),
+                      timeout=600, env=env)
+        return done.returncode == 0 and os.path.exists(out_path)
+    except (OSError, subprocess.SubprocessError):
+        return False
+    finally:
+        try:
+            os.remove(info_json)
+        except OSError:
+            pass  # never written
+
+
 def run_download(cmd, *, attempts=DOWNLOAD_ATTEMPTS, backoff=RETRY_BACKOFF_SECONDS,
-                 runner=None, sleeper=time.sleep, timeout=600, env=None):
+                 runner=None, sleeper=time.sleep, timeout=600, env=None, rescue=None):
     """Run the yt-dlp download `cmd`, retrying a transient non-zero exit such as
     YouTube's intermittent 'HTTP Error 403' on the media data; each fresh invocation
     re-extracts new signed format URLs, which clears the 403. `FileNotFoundError`
     (yt-dlp not installed) and `TimeoutExpired` are NOT retried, the latter because
     it would mean up to attempts x timeout of stall. Returns the runner's result and
-    re-raises the last error after the final attempt. `runner`/`sleeper` are
-    injectable for tests."""
+    re-raises the last error after the final attempt. `rescue` is asked once,
+    after the first failure: a true answer means it downloaded the clip another
+    way and ends the retries (returns None). `runner`/`sleeper` are injectable
+    for tests."""
     runner = runner or subprocess.run
     for i in range(attempts):
         try:
             return runner(cmd, check=True, timeout=timeout, env=env)
         except subprocess.CalledProcessError:
+            if i == 0 and rescue and rescue():
+                return None
             if i + 1 >= attempts:
                 raise                       # final attempt: propagate the live error
             delay = backoff[min(i, len(backoff) - 1)]
@@ -329,11 +449,17 @@ def download(url, out_path, cookies=None):
     Uses yt-cookies.txt if it exists (YouTube bot-check parity with the relay).
     The URL comes from the multi-editor, semi-trusted Sheet Assets tab, so it must be a real
     http(s) URL, never a file:// path or a flag-like value. Retries a transient
-    yt-dlp failure."""
+    yt-dlp failure, and an unreachable YouTube cache node through its fallback
+    node. The clip on disk is replaced only by a finished download."""
     if not (url.startswith("http://") or url.startswith("https://")):
         raise ValueError(f"refusing non-http(s) media URL: {url!r}")
-    cmd = build_download_cmd(url, out_path, cookies)
-    run_download(cmd, env=external_tool_env())
+    tmp, env = temp_path(out_path), external_tool_env()
+    try:
+        run_download(build_download_cmd(url, tmp, cookies), env=env,
+                     rescue=lambda: fallback_download(url, tmp, cookies, env))
+        atomic_replace.replace(tmp, out_path)
+    finally:
+        _drop_temp_files(tmp)
 
 
 def download_drive_file(url, out_path, timeout=120):
@@ -366,7 +492,12 @@ def download_music(url, out_path, cookies=None):
     if kind == "drive":
         download_drive_file(to_download_url(drive_id(url)), out_path)
     else:
-        run_download(build_music_cmd(url, out_path, cookies), env=external_tool_env())
+        tmp = temp_path(out_path)
+        try:
+            run_download(build_music_cmd(url, tmp, cookies), env=external_tool_env())
+            atomic_replace.replace(tmp, out_path)
+        finally:
+            _drop_temp_files(tmp)
 
 
 def main():

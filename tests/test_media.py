@@ -237,6 +237,170 @@ def t_run_download_does_not_retry_timeout():
     assert raised and run.calls == 1 and sl.calls == [], (run.calls, sl.calls)
 
 
+# Unreachable YouTube cache node and the kept clip. (#1633)
+
+NODE_A = "https://rr4---sn-aaaa-5c.googlevideo.com/videoplayback?expire=1&mn=sn-aaaa-5c%2Csn-bbbb-51&itag=399"
+NODE_B = "https://rr4---sn-bbbb-51.googlevideo.com/videoplayback?expire=1&mn=sn-aaaa-5c%2Csn-bbbb-51&itag=399"
+
+
+def t_fallback_node_url_swaps_to_the_second_node():
+    assert m.fallback_node_url(NODE_A) == NODE_B, m.fallback_node_url(NODE_A)
+
+
+def t_fallback_node_url_none_without_a_usable_second_node():
+    for url in ("https://rr4---sn-aaaa-5c.googlevideo.com/videoplayback?mn=sn-aaaa-5c",
+                NODE_B,                                   # already on the second node
+                "https://example.com/videoplayback?mn=sn-aaaa-5c%2Csn-bbbb-51",
+                "https://rr4---sn-aaaa-5c.googlevideo.com/videoplayback?mn=sn-aaaa-5c%2Cevil.example/x"):
+        assert m.fallback_node_url(url) is None, url
+
+
+def t_reroute_moves_only_formats_on_an_unreachable_node():
+    other = "https://rr2---sn-cccc-7.googlevideo.com/videoplayback?mn=sn-cccc-7%2Csn-dddd-8"
+    info = {"formats": [{"url": NODE_A}, {"url": other}],
+            "requested_formats": [{"url": NODE_A}], "webpage_url": "https://youtu.be/AAA"}
+    probed = []
+
+    def reachable(host):
+        probed.append(host)
+        return host != "rr4---sn-aaaa-5c.googlevideo.com"
+    swaps = m.reroute_unreachable(info, reachable)
+    assert swaps == [("rr4---sn-aaaa-5c.googlevideo.com", "rr4---sn-bbbb-51.googlevideo.com")], swaps
+    assert info["formats"][0]["url"] == NODE_B and info["requested_formats"][0]["url"] == NODE_B
+    assert info["formats"][1]["url"] == other, "a reachable node keeps its URL"
+    assert sorted(probed) == sorted(set(probed)), "each host is probed once"
+
+
+def t_download_cmd_bounds_timeout_and_retries():
+    cmd = m.build_download_cmd("https://youtu.be/AAA", "/tmp/intro.mp4")
+    assert cmd[cmd.index("--socket-timeout") + 1] == str(m.SOCKET_TIMEOUT_S), cmd
+    assert cmd[cmd.index("--retries") + 1] == str(m.YTDLP_RETRIES), cmd
+    assert cmd.index("--retries") < cmd.index("--"), cmd
+
+
+def t_download_cmd_from_info_json_passes_no_url():
+    cmd = m.build_download_cmd("https://youtu.be/AAA", "/tmp/intro.mp4", info_json="/tmp/i.json")
+    assert cmd[cmd.index("--load-info-json") + 1] == "/tmp/i.json", cmd
+    assert "--" not in cmd and "https://youtu.be/AAA" not in cmd, cmd
+
+
+def t_run_download_rescue_replaces_the_remaining_attempts():
+    err = subprocess.CalledProcessError(1, "yt-dlp")
+    run, sl, asked = _Runner([err, "OK"]), _Sleeper(), []
+    got = m.run_download(["yt-dlp"], runner=run, sleeper=sl,
+                         rescue=lambda: asked.append(1) or True)
+    assert got is None, got
+    assert run.calls == 1 and sl.calls == [] and asked == [1], (run.calls, sl.calls, asked)
+
+
+def t_run_download_asks_the_rescue_once_then_retries():
+    err = subprocess.CalledProcessError(1, "yt-dlp")
+    run, sl, asked = _Runner([err, err, "OK"]), _Sleeper(), []
+    got = m.run_download(["yt-dlp"], runner=run, sleeper=sl,
+                         rescue=lambda: asked.append(1) and False)
+    assert got == "OK", got
+    assert run.calls == 3 and asked == [1], (run.calls, asked)
+
+
+def _with_run_download(fake, fn):
+    real = m.run_download
+    m.run_download = fake
+    try:
+        return fn()
+    finally:
+        m.run_download = real
+
+
+def t_a_failed_download_keeps_the_existing_clip():
+    import tempfile
+    with tempfile.TemporaryDirectory() as d:
+        out = os.path.join(d, "intro.mp4")
+        with open(out, "wb") as fh:
+            fh.write(b"old clip")
+
+        def fake(cmd, **kw):
+            with open(cmd[cmd.index("-o") + 1], "wb") as fh:
+                fh.write(b"half")
+            raise subprocess.CalledProcessError(1, "yt-dlp")
+        raised = False
+        try:
+            _with_run_download(fake, lambda: m.download("https://youtu.be/AAA", out))
+        except subprocess.CalledProcessError:
+            raised = True
+        assert raised
+        assert _read(out) == b"old clip", "a failed download must not touch the clip on disk"
+        assert os.listdir(d) == ["intro.mp4"], os.listdir(d)
+
+
+def t_a_finished_download_replaces_the_clip():
+    import tempfile
+    with tempfile.TemporaryDirectory() as d:
+        out = os.path.join(d, "intro.mp4")
+        with open(out, "wb") as fh:
+            fh.write(b"old clip")
+        seen = []
+
+        def fake(cmd, **kw):
+            target = cmd[cmd.index("-o") + 1]
+            seen.append(target)
+            with open(target, "wb") as fh:
+                fh.write(b"new clip")
+        _with_run_download(fake, lambda: m.download("https://youtu.be/AAA", out))
+        assert seen and seen[0] != out and seen[0].endswith(".mp4"), seen
+        assert _read(out) == b"new clip"
+        assert os.listdir(d) == ["intro.mp4"], os.listdir(d)
+
+
+class _Done:
+    def __init__(self, returncode=0, stdout=""):
+        self.returncode, self.stdout = returncode, stdout
+
+
+def t_fallback_download_runs_from_the_rerouted_info():
+    import json, tempfile
+    with tempfile.TemporaryDirectory() as d:
+        out = os.path.join(d, "intro.download.mp4")
+        calls = []
+
+        def runner(cmd, **kw):
+            calls.append(cmd)
+            if "-J" in cmd:
+                assert kw.get("errors") == "replace", "text-mode subprocess must be lenient"
+                return _Done(0, json.dumps({"id": "AAA", "formats": [{"url": NODE_A}]}))
+            with open(cmd[cmd.index("--load-info-json") + 1], encoding="utf-8") as fh:
+                assert json.load(fh)["formats"][0]["url"] == NODE_B
+            with open(out, "wb") as fh:
+                fh.write(b"clip")
+            return _Done(0)
+        assert m.fallback_download("https://youtu.be/AAA", out, runner=runner,
+                                   reachable=lambda host: False) is True
+        assert len(calls) == 2 and calls[0][-2:] == ["--", "https://youtu.be/AAA"], calls
+        assert os.listdir(d) == ["intro.download.mp4"], "the info file is removed again"
+
+
+def t_fallback_download_declines_when_the_node_answers():
+    import json
+    calls = []
+
+    def runner(cmd, **kw):
+        calls.append(cmd)
+        return _Done(0, json.dumps({"formats": [{"url": NODE_A}]}))
+    assert m.fallback_download("https://youtu.be/AAA", "/tmp/x.mp4", runner=runner,
+                               reachable=lambda host: True) is False
+    assert len(calls) == 1, "no second download without a rerouted format"
+
+
+def t_fallback_download_declines_when_extraction_fails():
+    assert m.fallback_download("https://youtu.be/AAA", "/tmp/x.mp4",
+                               runner=lambda cmd, **kw: _Done(1, ""),
+                               reachable=lambda host: False) is False
+
+
+def t_music_cmd_stem_follows_the_output_name():
+    argv = media.build_music_cmd(YT, "/out/intermission.download.mp3")
+    assert os.path.basename(argv[argv.index("-o") + 1]) == "intermission.download.%(ext)s", argv
+
+
 # Intermission-music helpers.
 
 def t_music_url_from_csv_picks_value():
