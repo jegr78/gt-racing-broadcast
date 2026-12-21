@@ -42,10 +42,13 @@ OBS streams to a listener on this machine (`rtmp://127.0.0.1:53005/live`). The
 **simulcast service**, a separate racecast process, copies that stream unchanged to
 YouTube and Twitch, one sender per platform. When one platform drops the connection,
 its sender restarts on its own (1 s, then up to every 30 s) and the other platform keeps
-receiving.
+receiving. A platform that stops taking data for 10 s without dropping the connection
+gets a new connection the same way.
 
 - `racecast relay start` and `event start` start the service when the Channel tab names
-  both platforms. `event stop` stops it. A relay restart does not stop it.
+  both platforms. `event stop` stops it, but never while OBS still streams through it:
+  end the Part first. A relay restart does not stop it. `racecast simulcast stop`
+  refuses while OBS streams unless you add `--force`.
 - **Start Part** in the Director Panel fetches both keys from the Sheet on every click,
   hands them to the service and points OBS at the listener. It then waits up to 20 s for
   YouTube to accept the stream. If YouTube does not, the click reports an error naming
@@ -66,7 +69,9 @@ same way OBS keeps its own key in plain text in its profile.
 - **Control Center Home:** a **Simulcast** row under the Producer schedule while the
   service runs, with **Refresh** and **Stop**. `racecast simulcast status` prints the same.
 - **Health Monitor:** YouTube not live for 15 s while OBS streams is red. Twitch not live
-  for 15 s is yellow, and YouTube stays on air.
+  for 15 s is yellow, and YouTube stays on air. Starting the stream in OBS itself instead
+  of with Start Part after a restart leaves the service without keys: the Health Monitor
+  then names "no stream key".
 
 ## Quality
 

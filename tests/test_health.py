@@ -715,6 +715,15 @@ def t_simulcast_down_fact_waits_out_the_connect_grace():
     assert m.simulcast_down_fact(None, now) == {}
 
 
+def t_simulcast_down_fact_counts_a_platform_without_a_key():
+    now = 1000.0
+    st = {"publishing": True, "publishing_since": now - m.SIMULCAST_DOWN_GRACE_S - 1, "targets": {}}
+    assert m.simulcast_down_fact(st, now) == {"youtube": "no key", "twitch": "no key"}, \
+        "OBS streaming to a daemon without keys reaches nobody"
+    st["publishing_since"] = now - 2
+    assert m.simulcast_down_fact(st, now) == {}, "within the grace while Start Part hands the keys"
+
+
 def t_aggregate_health_yellow_causes():
     # each non-feed-down problem is yellow on its own
     assert m.aggregate_health(_facts(obs_reachable=False))["level"] == "yellow"

@@ -25,6 +25,7 @@ from urllib.request import Request, urlopen
 HERE = os.path.dirname(os.path.abspath(__file__))
 if HERE not in sys.path:
     sys.path.insert(0, HERE)
+import atomic_replace  # noqa: E402
 from http_server import NumericThreadingHTTPServer  # noqa: E402
 import services  # noqa: E402
 import simulation  # noqa: E402
@@ -45,7 +46,10 @@ LOG_FILE = "simulcast.log"
 BUNDLE_DIR = "bundle-simulcast"   # its own folder: the relay's bundle pruning never reaches it
 TS_PACKET = 188
 READ_SIZE = TS_PACKET * 348
-QUEUE_MAX_BYTES = 16 * 1024 * 1024    # about 20 s at 6 Mbps; a pusher further behind restarts at the live edge
+QUEUE_MAX_BYTES = 16 * 1024 * 1024    # about 20 s at 6 Mbps; a pusher further behind loses the backlog
+STALL_S = 10.0          # input arrives but the platform takes no bytes: restart that pusher
+FED_RECENT_S = 2.0
+RW_TIMEOUT_US = "10000000"
 BACKOFF_S = (1, 2, 5, 10, 20, 30)
 LISTEN_RESTART_S = 0.5
 END_GRACE_S = 5.0
@@ -87,7 +91,11 @@ def listener_argv(ffmpeg, port):
 def pusher_argv(ffmpeg, url):
     return [ffmpeg, "-hide_banner", "-loglevel", "warning", "-nostats",
             "-progress", "pipe:1", "-f", "mpegts", "-i", "pipe:0",
-            "-c", "copy", "-f", "flv", url]
+            "-c", "copy", "-f", "flv", "-rw_timeout", RW_TIMEOUT_US, url]
+
+
+def current_mode(environ=None):
+    return "simulation" if simulation.active(environ) else "live"
 
 
 def backoff(attempt):
@@ -115,6 +123,7 @@ class Pusher:
         self._thread = None
         self.state, self.error, self.bytes_out = IDLE, "", 0
         self.restarts, self.dropped, self.since = 0, 0, time.time()
+        self._fed_at = self._progress_at = 0.0   # monotonic
         self.down_since = None   # wall clock since the target is not live in a session
 
     def _set(self, state, error=None):
@@ -142,6 +151,7 @@ class Pusher:
                 return
             self._queue.append(chunk)
             self._qbytes += len(chunk)
+            self._fed_at = time.monotonic()
             if self._qbytes > QUEUE_MAX_BYTES:
                 self._queue.clear()
                 self._qbytes = 0
@@ -192,6 +202,8 @@ class Pusher:
                 except ValueError:
                     continue
                 with self._cond:
+                    if size > self.bytes_out or proc is not self._proc:
+                        self._progress_at = time.monotonic()
                     self.bytes_out = size
                     if size > 0 and self.state != LIVE and proc is self._proc:
                         self._set(LIVE, "")
@@ -223,8 +235,11 @@ class Pusher:
             if proc is not None:
                 with self._cond:
                     self._proc = proc
+                    self.bytes_out = 0
+                    self._progress_at = time.monotonic()
                 threading.Thread(target=self._pump_progress, args=(proc,), daemon=True).start()
                 threading.Thread(target=self._pump_stderr, args=(proc,), daemon=True).start()
+                threading.Thread(target=self._watch, args=(proc,), daemon=True).start()
                 self._write_until_end(proc, session)
                 with self._cond:
                     was_live = self.state == LIVE
@@ -267,6 +282,30 @@ class Pusher:
             proc.kill()
             proc.wait()
 
+    def stalled(self, now=None):
+        """True while input arrives but this pusher's ffmpeg has sent nothing for STALL_S."""
+        now = time.monotonic() if now is None else now
+        with self._cond:
+            return (self._proc is not None and now - self._fed_at < FED_RECENT_S
+                    and now - self._progress_at > STALL_S)
+
+    def _watch(self, proc, interval=1.0):
+        """Kill an ffmpeg stuck on a dead connection; the retry loop then reconnects.
+        A blocked stdin write cannot see that by itself."""
+        while proc.poll() is None:
+            time.sleep(interval)
+            if proc is not self._proc:
+                return
+            if self.stalled():
+                with self._cond:
+                    self._set(RETRYING, f"no data reached {self.platform} for {STALL_S:.0f} s")
+                LOG.warning("%s: stalled, restarting its ffmpeg", self.platform)
+                try:
+                    proc.kill()
+                except OSError:
+                    pass  # already gone
+                return
+
     def _wait(self, seconds, session):
         with self._cond:
             end = time.monotonic() + seconds
@@ -283,6 +322,8 @@ class Simulcast:
         self._lock = threading.Lock()
         self._pushers = {}
         self.publishing = False
+        self.publishing_since = None
+        self.mode = current_mode()
         self._running = True
         self._listener = None
 
@@ -311,7 +352,10 @@ class Simulcast:
         with self._lock:
             pushers = dict(self._pushers)
             publishing = self.publishing
-        return {"ok": True, "publishing": publishing, "rtmp_url": listen_url(self.rtmp_port),
+            since = self.publishing_since
+        return {"ok": True, "publishing": publishing, "mode": self.mode,
+                "publishing_since": None if since is None else round(since, 1),
+                "rtmp_url": listen_url(self.rtmp_port),
                 "targets": {name: p.status() for name, p in pushers.items()}}
 
     def _each(self):
@@ -347,6 +391,7 @@ class Simulcast:
             if not self.publishing:
                 with self._lock:
                     self.publishing = True
+                    self.publishing_since = time.time()
                 LOG.info("OBS is publishing")
                 for p in self._each():
                     p.start()
@@ -361,6 +406,7 @@ class Simulcast:
             LOG.info("OBS stopped publishing")
         with self._lock:
             self.publishing = False
+            self.publishing_since = None
         for p in self._each():
             p.stop(wait=False)
 
@@ -436,7 +482,7 @@ def write_info(runtime_dir, info):
     fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     with os.fdopen(fd, "w", encoding="utf-8") as fh:
         json.dump(info, fh)
-    os.replace(tmp, path)
+    atomic_replace.replace(tmp, path)
 
 
 def read_info(runtime_dir):
@@ -527,13 +573,31 @@ def daemon_env(runtime_dir, frozen=None, environ=None):
     return services.daemon_bundle_env(env, bundle)
 
 
+def _wait_gone(runtime_dir, wait_s, sleep):
+    end = time.monotonic() + wait_s
+    while time.monotonic() < end:
+        if client_status(runtime_dir, timeout=0.5) is None:
+            return True
+        sleep(0.2)
+    return False
+
+
 def ensure_running(runtime_dir, argv=None, wait_s=10.0, start=services.start_detached,
-                   sleep=time.sleep):
-    """Start the daemon when it does not answer, and wait until it does.
+                   sleep=time.sleep, stop=None):
+    """Start the daemon when it does not answer, and wait until it does. A daemon of the
+    other mode (simulation or live) is replaced unless OBS publishes to it.
     Returns (status, "") or (None, note)."""
+    stop = stop or client_stop
     st = client_status(runtime_dir)
-    if st is not None:
+    if st is not None and st.get("mode", "live") == current_mode():
         return st, ""
+    if st is not None:
+        if st.get("publishing"):
+            return None, (f"a {st.get('mode', 'live')} simulcast is still streaming. "
+                          "Stop it before this one starts")
+        stop(runtime_dir)
+        if not _wait_gone(runtime_dir, wait_s, sleep):
+            return None, f"the {st.get('mode', 'live')} simulcast did not stop"
     try:
         start(argv or daemon_argv(runtime_dir), os.path.join(runtime_dir, LOG_FILE),
               os.path.join(runtime_dir, PID_FILE), env=daemon_env(runtime_dir))
@@ -598,7 +662,8 @@ def serve(runtime_dir, rtmp_port=RTMP_PORT, control_port=CONTROL_PORT, ffmpeg="f
     server = NumericThreadingHTTPServer((HOST, control_port), make_handler(sim, token, done.set))
     server.daemon_threads = True
     write_info(runtime_dir, {"pid": os.getpid(), "control_port": server.server_address[1],
-                             "rtmp_url": listen_url(rtmp_port), "token": token})
+                             "rtmp_url": listen_url(rtmp_port), "token": token,
+                             "mode": sim.mode})
     threading.Thread(target=server.serve_forever, daemon=True).start()
     threading.Thread(target=sim.serve_listener, daemon=True).start()
     LOG.info("simulcast listening on %s, control on %s:%s", listen_url(rtmp_port), HOST,
@@ -610,13 +675,13 @@ def serve(runtime_dir, rtmp_port=RTMP_PORT, control_port=CONTROL_PORT, ffmpeg="f
         pass  # Ctrl+C is a normal stop
     finally:
         LOG.info("simulcast stopping")
-        sim.shutdown()
-        server.shutdown()
+        server.shutdown()      # first, so nobody adopts a daemon whose pushers are ending
         try:
             if (read_info(runtime_dir) or {}).get("token") == token:
                 os.remove(info_path(runtime_dir))
         except OSError:
             pass  # already removed
+        sim.shutdown()
     return 0
 
 

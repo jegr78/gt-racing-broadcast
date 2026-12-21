@@ -1418,10 +1418,12 @@ def aggregate_health(facts):
             and facts.get("stream_expected")):
         red.append("OBS is not streaming. Broadcast is off air")
     for platform, state in sorted((facts.get("simulcast_down") or {}).items()):
+        why = ("no stream key: use Start Part, not OBS's own start" if state == "no key"
+               else f"simulcast {state}")
         if platform == "youtube":
-            red.append(f"YouTube is not receiving the stream (simulcast {state})")
+            red.append(f"YouTube is not receiving the stream ({why})")
         else:
-            yellow.append(f"Twitch is not receiving the stream (simulcast {state}); YouTube stays on air")
+            yellow.append(f"Twitch is not receiving the stream ({why}); YouTube stays on air")
     if facts.get("simulcast_kbps_over"):
         yellow.append(f"Simulcast sends {facts['simulcast_kbps_over']:.0f} kbps: above what Twitch "
                       f"usually accepts (about 6000 kbps). Lower the OBS bitrate")
@@ -3215,11 +3217,16 @@ def simulcast_down_fact(status, now):
     while OBS publishes to the daemon; {} otherwise."""
     if not (status or {}).get("publishing"):
         return {}
+    targets = (status or {}).get("targets") or {}
     out = {}
-    for platform, t in ((status or {}).get("targets") or {}).items():
-        since = t.get("down_since")
+    for platform in simulcast.PLATFORMS:
+        t = targets.get(platform)
+        if t is None:      # OBS streams to a daemon that has no key for it
+            since, state = (status or {}).get("publishing_since"), "no key"
+        else:
+            since, state = t.get("down_since"), t.get("state") or "down"
         if since is not None and now - since > SIMULCAST_DOWN_GRACE_S:
-            out[platform] = t.get("state") or "down"
+            out[platform] = state
     return out
 
 

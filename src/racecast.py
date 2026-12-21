@@ -27,7 +27,7 @@
   racecast obs refresh                       # force-reload the relay-served OBS browser sources (HUD incl. timer)
   racecast obs collection [set]              # report the active OBS scene collection (set = switch to GT Racing Endurance)
   racecast obs stream-target <part>          # set OBS stream service+key for a Producer Part (OBS must be stopped); a solo Channel tab with YouTube and Twitch goes through simulcast
-  racecast simulcast status | stop           # solo: the YouTube + Twitch simulcast service (relay start starts it, event stop stops it)
+  racecast simulcast status | stop [--force] # solo: the YouTube + Twitch simulcast service (relay start starts it, event stop stops it unless OBS streams)
   racecast obs benchmark [--window S] [--settle S] [--scene NAME] [--keep-recording] [--json]   # FULL vs ROBUST on the on-air feed with a recording running; never while streaming
   racecast obs logs | tailscale logs         # tail OBS's log dir / the Tailscale status-snapshot log (same -f/--list/--archive flags)
   racecast sheet     url | open              # print / open the active league's Google Sheet (built from its SHEET_ID)
@@ -3568,10 +3568,18 @@ def _ensure_simulcast_for_profile(mode=None, ensure=None):
     return st
 
 
-def _stop_simulcast(stop=None):
+def _stop_simulcast(stop=None, status=None, force=False):
+    """Stop the simulcast service unless OBS still streams through it. True when stopped."""
     import simulcast
+    st = (status or simulcast.client_status)(_runtime_base_dir())
+    if st and st.get("publishing") and not force:
+        print("simulcast: left running, OBS still streams to YouTube and Twitch. "
+              "End the Part first, or `racecast simulcast stop --force`.")
+        return False
     if (stop or simulcast.client_stop)(_runtime_base_dir()):
         print("simulcast: stopped")
+        return True
+    return False
 
 
 def simulcast_status_data(status=None):
@@ -3598,10 +3606,13 @@ def simulcast_status_cmd(rest):
 
 
 def simulcast_stop_cmd(rest):
+    """`racecast simulcast stop [--force]`: refused while OBS streams through it."""
     import simulcast
-    if simulcast.client_stop(_runtime_base_dir()):
-        print("simulcast: stopped")
-    else:
+    st = simulcast.client_status(_runtime_base_dir())
+    if st and st.get("publishing") and "--force" not in rest:
+        sys.exit("simulcast: OBS streams through it, stopping ends YouTube and Twitch. "
+                 "Add --force to stop anyway.")
+    if not _stop_simulcast(status=lambda d: st, force=True):
         print("simulcast: not running")
 
 
@@ -8320,6 +8331,7 @@ def event_stop(rest):
         driver_telemetry.clear_event(_runtime_dir())   # the next event starts on the league's value
         if _stopping_event_mode(False) == "race":
             _clear_qualifying_result()
+        _stop_simulcast()
         print("Event already stopped: nothing to do "
               "(the last-part auto-stop already ran the report + teardown; the "
               "existing report stands). Stop any lingering app with `racecast "

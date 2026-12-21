@@ -114,6 +114,19 @@ jobs:
           RACECAST_REQUIRE_DENO: "1"
         run: python tools/run-tests.py
 
+      # The producer host is Windows: the simulcast pipes and the RTMP listener run there too.
+      - name: Install ffmpeg (Windows)
+        if: runner.os == 'Windows'
+        timeout-minutes: 10
+        run: choco install ffmpeg --version=9.1.0 -y --no-progress
+
+      - name: Solo simulcast fan-out with a real ffmpeg (Windows)
+        if: runner.os == 'Windows'
+        timeout-minutes: 5
+        env:
+          SIMULCAST_REQUIRE_FFMPEG: "1"
+        run: python tests/test_simulcast.py
+
       - name: Install native browser for builder verification
         if: runner.os != 'Linux'
         timeout-minutes: 5

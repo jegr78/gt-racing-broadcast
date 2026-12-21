@@ -58,7 +58,74 @@ def t_listener_binds_loopback_only():
 
 def t_pusher_argv_reads_stdin_and_writes_flv():
     argv = sc.pusher_argv("ffmpeg", "rtmp://h/app/k")
-    assert argv[argv.index("-i") + 1] == "pipe:0" and argv[-2:] == ["flv", "rtmp://h/app/k"], argv
+    assert argv[argv.index("-i") + 1] == "pipe:0" and argv[-1] == "rtmp://h/app/k" and "flv" in argv, argv
+
+
+def t_pusher_gives_up_a_dead_connection_on_its_own():
+    argv = sc.pusher_argv("ffmpeg", "rtmp://h/app/k")
+    assert argv[-3:-1] == ["-rw_timeout", sc.RW_TIMEOUT_US], argv
+
+
+def t_a_pusher_whose_platform_takes_no_bytes_is_stalled():
+    p = sc.Pusher("twitch", "k")
+    now = 1000.0
+    p._proc = object()
+    p._fed_at, p._progress_at = now - 0.5, now - sc.STALL_S - 1
+    assert p.stalled(now), "input arrives, nothing leaves: restart"
+    p._progress_at = now - 1
+    assert not p.stalled(now), "bytes still leave"
+    p._fed_at, p._progress_at = now - 30, now - 30
+    assert not p.stalled(now), "no input (OBS paused) is no stall"
+    p._proc = None
+    p._fed_at = now
+    assert not p.stalled(now - 0)
+
+
+def t_the_watchdog_kills_a_stalled_ffmpeg():
+    class Proc:
+        killed = False
+
+        def poll(self):
+            return -9 if self.killed else None
+
+        def kill(self):
+            self.killed = True
+    p = sc.Pusher("youtube", "k")
+    proc = Proc()
+    p._proc = proc
+    p._fed_at, p._progress_at = time.monotonic(), time.monotonic() - sc.STALL_S - 1
+    p._watch(proc, interval=0.01)
+    assert proc.killed and p.state == sc.RETRYING, (proc.killed, p.state)
+    assert "no data reached youtube" in p.status()["error"], p.status()
+
+
+def _with_status(answers, fn):
+    real = sc.client_status
+    seq = list(answers)
+    sc.client_status = lambda d, timeout=2.0: seq.pop(0) if len(seq) > 1 else seq[0]
+    try:
+        return fn()
+    finally:
+        sc.client_status = real
+
+
+def t_ensure_running_replaces_a_daemon_of_the_other_mode():
+    calls = []
+    other = "simulation" if sc.current_mode() == "live" else "live"
+    st, note = _with_status([{"mode": other, "publishing": False}, None, None,
+                             {"mode": sc.current_mode()}], lambda: sc.ensure_running(
+        "/rt", argv=["x"], start=lambda *a, **k: calls.append("start"),
+        stop=lambda d: calls.append("stop"), sleep=lambda s: None))
+    assert calls == ["stop", "start"] and st["mode"] == sc.current_mode(), (calls, st, note)
+
+
+def t_ensure_running_never_replaces_a_streaming_daemon():
+    calls = []
+    other = "simulation" if sc.current_mode() == "live" else "live"
+    st, note = _with_status([{"mode": other, "publishing": True}], lambda: sc.ensure_running(
+        "/rt", argv=["x"], start=lambda *a, **k: calls.append("start"),
+        stop=lambda d: calls.append("stop"), sleep=lambda s: None))
+    assert st is None and not calls and "still streaming" in note, (calls, note)
 
 
 def t_backoff_caps_at_the_last_step():
@@ -307,6 +374,37 @@ def _wait(pred, timeout):
             return True
         time.sleep(0.25)
     return False
+
+
+def t_a_platform_that_never_answers_gets_a_new_connection():
+    if not shutil.which("ffmpeg"):
+        if os.environ.get("SIMULCAST_REQUIRE_FFMPEG") == "1":
+            raise AssertionError("ffmpeg is required here")
+        print("  skip: no ffmpeg on PATH")
+        return
+    ts = subprocess.run(["ffmpeg", "-hide_banner", "-nostdin", "-loglevel", "error",
+                         "-f", "lavfi", "-i", "testsrc=size=160x120:rate=30", "-t", "20",
+                         "-c:v", "libx264", "-preset", "ultrafast", "-g", "30", "-f", "mpegts",
+                         "pipe:1"], capture_output=True, timeout=60).stdout
+    chunk = sc.TS_PACKET * 64
+    silent = socket.socket()
+    silent.bind(("127.0.0.1", 0))
+    silent.listen(8)          # accepts the TCP connection, never answers RTMP
+    port = silent.getsockname()[1]
+    p = sc.Pusher("twitch", "k", url_for=lambda pf, key: f"rtmp://127.0.0.1:{port}/app/{key}")
+    p.start()
+    try:
+        end = time.monotonic() + 30
+        pos = 0
+        while time.monotonic() < end and p.status()["restarts"] < 1:
+            p.feed(ts[pos:pos + chunk])
+            pos = (pos + chunk) % (len(ts) - len(ts) % sc.TS_PACKET)
+            time.sleep(0.05)
+        assert p.status()["restarts"] >= 1, ("a silent platform must not hold its pusher", p.status())
+        assert p.status()["state"] != sc.LIVE, p.status()
+    finally:
+        p.stop()
+        silent.close()
 
 
 def t_one_failing_platform_never_stops_the_other():

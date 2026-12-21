@@ -179,7 +179,10 @@ loopback control port (53006, token in `runtime/simulcast.json`, mode 0600) and 
 memory; pusher stderr goes through `redact` before any log or status. `relay start`
 starts it (`_ensure_simulcast_for_profile`), so on Windows it is not a child of the relay
 and survives `taskkill /T`; Start Part starts it only when it is missing. `event stop`
-stops it. In simulation a pusher targets `RACECAST_SIM_RTMP` or refuses. Spec:
+stops it unless OBS still streams through it (`simulcast stop --force` overrides). A
+watchdog restarts a pusher whose platform takes no bytes (`STALL_S`). The daemon records
+its mode, and a live start replaces a simulation daemon. In simulation a pusher targets
+`RACECAST_SIM_RTMP` or refuses. Spec:
 `docs/superpowers/specs/2026-12-21-solo-simulcast-design.md`.
 
 ## Simulation mode (`simulation.py`, #1228)

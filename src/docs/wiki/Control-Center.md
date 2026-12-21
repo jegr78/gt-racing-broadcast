@@ -80,7 +80,8 @@ lap** (distance starts on lap 2), and **Finish after laps** with the lap count o
 **Red flag** restart rule, saved in the profile. Same as `racecast event race`.
 In a solo profile that streams to YouTube and Twitch at once, a **Simulcast** row under
 the Producer schedule shows each platform's state while the simulcast service runs, with
-**Refresh** and **Stop** (`racecast simulcast status|stop`, see
+**Refresh** and **Stop**, which asks first and ends both platform streams
+(`racecast simulcast status|stop --force`, see
 [Solo simulcast](Solo-Simulcast)).
 
 #### System

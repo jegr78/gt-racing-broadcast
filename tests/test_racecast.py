@@ -7367,6 +7367,17 @@ def t_ensure_simulcast_only_in_dual_mode():
     assert started == [m._runtime_base_dir()], started
 
 
+def t_event_stop_never_ends_a_live_simulcast():
+    stopped = []
+    live = lambda d: {"publishing": True}  # noqa: E731
+    kept = m._stop_simulcast(stop=lambda d: stopped.append(d) or True, status=live)
+    assert kept is False and not stopped, "OBS still streams through it: the service stays"
+    forced = m._stop_simulcast(stop=lambda d: stopped.append(d) or True, status=live, force=True)
+    idle = m._stop_simulcast(stop=lambda d: stopped.append(d) or True,
+                             status=lambda d: {"publishing": False})
+    assert forced and idle and len(stopped) == 2, stopped
+
+
 def t_simulcast_status_data_names_states_without_keys():
     d = m.simulcast_status_data(status=lambda rt: {"publishing": True, "targets": {
         "youtube": {"state": "live", "error": "", "bytes": 5}}})

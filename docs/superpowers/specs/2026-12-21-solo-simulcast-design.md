@@ -240,6 +240,16 @@ None left. The maintainer answered start, failure, priority and chat on 2026-12-
   output encoder settings. The keyframe interval is documented, not checked.
 - The health alarm counts from the first moment a platform left `live` in a session
   (`down_since`), so a retry cycle does not reset the 15 s grace.
+- A pusher whose platform takes no bytes for 10 s while input arrives is killed and
+  reconnects (`STALL_S`), and ffmpeg gets `-rw_timeout` 10 s, so a half-open connection
+  never shows as live.
+- OBS publishing to a daemon without keys (OBS started by hand after a restart) counts
+  both platforms down from the moment OBS started publishing.
+- `event stop` and `racecast simulcast stop` leave a daemon OBS still streams through
+  (`--force` overrides; the Control Center's Stop asks first and passes it). An
+  `event stop` after the relay died still stops an idle daemon.
+- The daemon records its mode (simulation or live); `ensure_running` replaces a daemon
+  of the other mode unless OBS streams through it.
 - No event-sim case: the event simulation's single `RACECAST_SIM_RTMP` sink takes one
   publisher at a time. `tests/test_simulcast.py` runs the fan-out against two real
   loopback ffmpeg sinks in CI instead.
