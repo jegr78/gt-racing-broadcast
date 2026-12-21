@@ -124,16 +124,45 @@ def daemon_bundle_env(env, bundle_dir, os_name=None):
 BUNDLE_PRUNE_MIN_AGE_S = 120
 
 
-def prune_bundle_dirs(bundle_dir, os_name=None, rename=os.rename, now=None):
+BUNDLE_HOLD_NAME = ".racecast-live"
+_bundle_hold = None
+
+
+def hold_bundle(meipass=None):
+    """Mark this frozen process's bundle dir as live until the process ends: a file
+    naming its PID, kept open. No-op in a source run."""
+    global _bundle_hold
+    meipass = getattr(sys, "_MEIPASS", "") if meipass is None else meipass
+    if not meipass or _bundle_hold is not None:
+        return
+    try:
+        fh = open(os.path.join(meipass, BUNDLE_HOLD_NAME), "w")  # noqa: SIM115  held open on purpose
+        fh.write(str(os.getpid()))
+        fh.flush()
+        _bundle_hold = fh
+    except OSError:
+        pass  # an unwritable bundle dir must not stop the command
+
+
+def _bundle_owner_alive(path, alive):
+    try:
+        with open(os.path.join(path, BUNDLE_HOLD_NAME), encoding="ascii", errors="replace") as fh:
+            return alive(int(fh.read().strip()))
+    except (OSError, ValueError):
+        return False
+
+
+def prune_bundle_dirs(bundle_dir, os_name=None, rename=os.rename, now=None, alive=None):
     """Windows: remove the _MEI* extraction dirs that force-killed daemons left in
-    *bundle_dir*. A dir is renamed aside first; Windows refuses that while a running
-    process holds its DLLs, so a live bundle is never touched. A dir younger than
-    BUNDLE_PRUNE_MIN_AGE_S is skipped: a sibling still unpacking holds no handle
-    between two files. Returns the count."""
+    *bundle_dir*. A dir whose hold_bundle marker names a running process is never
+    touched. A dir is renamed aside first, which Windows refuses while a file in it is
+    open; loaded DLLs alone do not refuse it. A dir younger than BUNDLE_PRUNE_MIN_AGE_S
+    is skipped: a sibling still unpacking has no marker yet. Returns the count."""
     if (os_name or os.name) != "nt":
         return 0
     import shutil
     now = time.time() if now is None else now
+    alive = alive or pid_alive
     removed = 0
     try:
         names = os.listdir(bundle_dir)
@@ -142,6 +171,8 @@ def prune_bundle_dirs(bundle_dir, os_name=None, rename=os.rename, now=None):
     for name in names:
         path = os.path.join(bundle_dir, name)
         if not name.startswith("_MEI") or not os.path.isdir(path):
+            continue
+        if _bundle_owner_alive(path, alive):
             continue
         if not name.endswith(".stale"):         # a .stale dir is already set aside
             try:

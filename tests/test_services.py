@@ -320,6 +320,53 @@ def t_a_bundle_still_being_extracted_is_left_alone():
             "a sibling job's fresh _MEI dir holds no handles between files and must survive"
 
 
+def t_a_bundle_whose_owner_runs_is_never_pruned():
+    import tempfile
+    with tempfile.TemporaryDirectory() as d:
+        for name, pid in (("_MEI666", 4242), ("_MEI777", 4343), ("_MEI888.stale", 4242)):
+            os.makedirs(os.path.join(d, name, "src"))
+            with open(os.path.join(d, name, sv.BUNDLE_HOLD_NAME), "w") as fh:
+                fh.write(str(pid))
+            os.utime(os.path.join(d, name), (1000, 1000))
+        removed = sv.prune_bundle_dirs(d, os_name="nt", alive=lambda pid: pid == 4242)
+        assert removed == 1, "only the bundle of the dead owner goes"
+        assert sorted(os.listdir(d)) == ["_MEI666", "_MEI888.stale"], \
+            "a renamable bundle of a running process must survive, set aside or not"
+        assert os.path.isdir(os.path.join(d, "_MEI666", "src")), "a live bundle stays whole"
+
+
+def t_hold_bundle_marks_the_frozen_bundle_with_this_pid():
+    import tempfile
+    with tempfile.TemporaryDirectory() as d:
+        bundle = os.path.join(d, "_MEI999")
+        os.makedirs(bundle)
+        sv.hold_bundle("")
+        assert sv._bundle_hold is None, "a source run has no bundle to hold"
+        sv.hold_bundle(bundle)
+        try:
+            with open(os.path.join(bundle, sv.BUNDLE_HOLD_NAME)) as fh:
+                assert fh.read() == str(os.getpid()), "the marker names the owning process"
+            os.utime(bundle, (1000, 1000))
+            assert sv.prune_bundle_dirs(d, os_name="nt") == 0, "this process's bundle is live"
+            if os.name == "nt":
+                try:
+                    os.rename(bundle, bundle + ".stale")
+                    renamed = True
+                except OSError:
+                    renamed = False
+                assert not renamed, "the open marker makes Windows refuse the rename"
+        finally:
+            sv._bundle_hold.close()
+            sv._bundle_hold = None
+
+
+def t_every_frozen_racecast_process_holds_its_bundle():
+    with open(os.path.join(ROOT, "src", "racecast.py"), encoding="utf-8") as fh:
+        main = fh.read().split("\ndef main(argv=None):\n", 1)[1]
+    assert "sv.hold_bundle()" in main.split("_radio-")[0], \
+        "main() must hold the bundle before any worker or command branch returns"
+
+
 def t_daemon_bundle_env_sets_both_windows_vars():
     env = sv.daemon_bundle_env({"TEMP": r"C:\Users\x\AppData\Local\Temp"},
                                r"C:\rc\runtime\bundle", os_name="nt")
