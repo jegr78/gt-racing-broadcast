@@ -337,6 +337,55 @@ def smoke_sender(binary, version):
     print("Smoke test OK (racecast-sender: --help, --version).")
 
 
+def _free_port():
+    import socket
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        return sock.getsockname()[1]
+
+
+def smoke_simulcast(binary):
+    """The frozen binary's hidden `simulcast run` must start the daemon, answer its
+    token-guarded status and stop on request."""
+    import json
+    import time
+    import urllib.request
+    with tempfile.TemporaryDirectory() as td:
+        proc = subprocess.Popen([binary, "simulcast", "run", "--runtime-dir", td,
+                                 "--rtmp-port", str(_free_port()),
+                                 "--control-port", str(_free_port())],
+                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        info_path = os.path.join(td, "simulcast.json")
+        try:
+            info = None
+            for _ in range(40):
+                time.sleep(0.5)
+                if os.path.isfile(info_path):
+                    with open(info_path, encoding="utf-8") as fh:
+                        info = json.load(fh)
+                    break
+                if proc.poll() is not None:
+                    break
+            if not info:
+                out = proc.stdout.read().decode("utf-8", "replace") if proc.poll() is not None else ""
+                sys.exit(f"smoke simulcast FAILED: no info file (rc={proc.poll()}) {out[-2000:]}")
+            base = f"http://127.0.0.1:{info['control_port']}"
+            hdr = {"X-Simulcast-Token": info["token"]}
+            with urllib.request.urlopen(urllib.request.Request(base + "/status", headers=hdr),
+                                        timeout=5) as r:
+                status = json.loads(r.read())
+            if "targets" not in status:
+                sys.exit(f"smoke simulcast FAILED: status {status!r}")
+            urllib.request.urlopen(urllib.request.Request(base + "/stop", data=b"{}", headers=hdr,
+                                                          method="POST"), timeout=5).read()
+            proc.wait(15)
+        finally:
+            if proc.poll() is None:
+                proc.kill()
+                proc.wait()
+    print("Smoke test OK (racecast simulcast run).")
+
+
 def smoke(binary, version):
     """The binary must self-report the version, print aggregate status and export
     the Companion config, which proves bundled data and frozen dispatch work."""
@@ -353,6 +402,7 @@ def smoke(binary, version):
     if speech.returncode != 0 or speech.stdout.strip() != b'{"error": "invalid_request"}':
         sys.exit(f"smoke speech worker FAILED: rc={speech.returncode} "
                  f"out={speech.stdout!r} err={speech.stderr!r}")
+    smoke_simulcast(binary)
     st = run(["status"])
     if st.returncode != 0 or "relay" not in st.stdout:
         sys.exit(f"smoke status FAILED: rc={st.returncode} out={st.stdout!r} err={st.stderr!r}")
