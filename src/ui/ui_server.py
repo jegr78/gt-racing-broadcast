@@ -558,6 +558,12 @@ def make_handler(ctx):
                     return self._json({"ok": False,
                                        "error": f"assets check failed: {exc}"},
                                       code=500)
+            if path == "/api/simulcast":
+                try:
+                    return self._json(ctx["simulcast_status"]())
+                except Exception as exc:    # noqa: BLE001  a status read stays JSON
+                    return self._json({"ok": False, "error": f"simulcast status failed: {exc}"},
+                                      code=500)
             if path == "/api/producer-schedule":
                 try:
                     return self._json(ctx["producer_schedule"]())

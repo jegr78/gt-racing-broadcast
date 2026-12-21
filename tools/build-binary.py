@@ -118,6 +118,7 @@ def build_target(launcher, workdir, version_file, sep, entry, name, windowed):
            "--hidden-import", "funnel_setup",
            "--hidden-import", "producer",
            "--hidden-import", "broadcast_chat", "--hidden-import", "stream_target",
+           "--hidden-import", "simulcast",
            "--hidden-import", "logsetup",
            "--hidden-import", "discord_rpc", "--hidden-import", "gt7_discovery",
            "--hidden-import", "gt7_crypto", "--hidden-import", "keep_awake",

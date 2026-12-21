@@ -7299,6 +7299,80 @@ def t_apply_stream_target_happy_path_sets_service_and_hides_key():
             os.environ["RACECAST_SHEET_PUSH_URL"] = _saved_push
 
 
+def _env_run(pairs, fn):
+    saved = {k: os.environ.get(k) for k in pairs}
+    try:
+        os.environ.update(pairs)
+        return fn()
+    finally:
+        for k, v in saved.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
+
+
+DUAL_PRODUCER = "Part,Producer,MagicDNS,Stream Key,Twitch Stream Key\r\n1,Me,me.ts.net,yt1,tw1\r\n"
+DUAL_CHANNEL = "Platform,Channel\r\nyoutube,@me\r\ntwitch,https://twitch.tv/me\r\n"
+SHEET_ENV = {"RACECAST_SHEET_ID": "SID", "RACECAST_SHEET_PUSH_URL": "https://script.example/exec"}
+
+
+def t_apply_stream_target_solo_dual_uses_simulcast_with_both_keys():
+    seen = {}
+
+    def dual(refs, fetch_key, runtime_dir, set_loopback):
+        seen["keys"] = {pf: fetch_key(r)[0] for pf, r in refs.items()}
+        return True, "stream target set on YouTube and Twitch (simulcast)"
+
+    def post(url, obj):
+        return json.dumps({"ok": True, "action": "get_stream_key", "key": "K-" + obj["ref"]}).encode()
+
+    ok, note = _env_run(dict(SHEET_ENV, RACECAST_KIND="solo"), lambda: m._apply_stream_target(
+        "1", fetch=lambda u: DUAL_PRODUCER if "Producer" in u else DUAL_CHANNEL, post=post,
+        apply_obs=lambda p, k: seen.setdefault("direct", p) and (True, ""),
+        refresh_env=lambda: None, apply_dual=dual, apply_loopback=lambda u: (True, "")))
+    assert ok and seen == {"keys": {"youtube": "K-yt1", "twitch": "K-tw1"}}, (note, seen)
+
+
+def t_apply_stream_target_endurance_with_two_channels_stays_direct():
+    seen = {}
+    ok, note = _env_run(dict(SHEET_ENV, RACECAST_KIND="endurance"), lambda: m._apply_stream_target(
+        "1", fetch=lambda u: DUAL_PRODUCER if "Producer" in u else DUAL_CHANNEL,
+        post=lambda u, o: b'{"ok": true, "action": "get_stream_key", "key": "K"}',
+        apply_obs=lambda p, k: (seen.setdefault("direct", p), (True, ""))[1],
+        refresh_env=lambda: None,
+        apply_dual=lambda *a: (_ for _ in ()).throw(AssertionError("no simulcast in endurance"))))
+    assert ok and seen == {"direct": "youtube"}, (note, seen)
+
+
+def t_ensure_simulcast_only_in_dual_mode():
+    started = []
+    m._ensure_simulcast_for_profile(mode=lambda: ("single", "youtube"),
+                                    ensure=lambda d: started.append(d) or ({}, ""))
+    assert not started
+    m._ensure_simulcast_for_profile(mode=lambda: ("dual", ("youtube", "twitch")),
+                                    ensure=lambda d: started.append(d) or ({}, ""))
+    assert started == [m._runtime_base_dir()], started
+
+
+def t_simulcast_status_data_names_states_without_keys():
+    d = m.simulcast_status_data(status=lambda rt: {"publishing": True, "targets": {
+        "youtube": {"state": "live", "error": "", "bytes": 5}}})
+    assert d == {"ok": True, "running": True, "publishing": True,
+                 "targets": {"youtube": {"state": "live", "error": ""}}}, d
+    assert m.simulcast_status_data(status=lambda rt: None)["running"] is False
+
+
+def t_simulcast_routes_status_stop_and_the_hidden_run():
+    assert m.route(["simulcast", "status"])["verb"] == "status"
+    assert m.route(["simulcast", "run", "--runtime-dir", "x"])["rest"] == ["--runtime-dir", "x"]
+    try:
+        m.route(["simulcast", "start"])
+    except ValueError:
+        return
+    raise AssertionError("simulcast start is not a verb: relay start starts it")
+
+
 def t_apply_stream_target_no_ref_is_clear_error():
     producer_csv = "Part,Producer,MagicDNS,Stream Key\r\n1,Alice,a.ts.net,\r\n"
     channel_csv = "Platform,Channel\r\ntwitch,x\r\n"

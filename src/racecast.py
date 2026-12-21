@@ -26,7 +26,8 @@
   racecast tailscale up|down|status          # connect / disconnect / inspect Tailscale
   racecast obs refresh                       # force-reload the relay-served OBS browser sources (HUD incl. timer)
   racecast obs collection [set]              # report the active OBS scene collection (set = switch to GT Racing Endurance)
-  racecast obs stream-target <part>          # set OBS stream service+key for a Producer Part (OBS must be stopped)
+  racecast obs stream-target <part>          # set OBS stream service+key for a Producer Part (OBS must be stopped); a solo Channel tab with YouTube and Twitch goes through simulcast
+  racecast simulcast status | stop           # solo: the YouTube + Twitch simulcast service (relay start starts it, event stop stops it)
   racecast obs benchmark [--window S] [--settle S] [--scene NAME] [--keep-recording] [--json]   # FULL vs ROBUST on the on-air feed with a recording running; never while streaming
   racecast obs logs | tailscale logs         # tail OBS's log dir / the Tailscale status-snapshot log (same -f/--list/--archive flags)
   racecast sheet     url | open              # print / open the active league's Google Sheet (built from its SHEET_ID)
@@ -1189,6 +1190,7 @@ TELEMETRY_VERBS = ("ui", "replay", "import", "record", "list", "export", "delete
 RADIO_VERBS = ("smoke", "provision")
 GT7DATA_VERBS = ("update", "status")      # GT7 reference data
 TIMING_HOST_VERBS = ("deploy", "status")   # the league's public timing host (#1161)
+SIMULCAST_VERBS = ("status", "stop")       # solo YouTube + Twitch simulcast daemon
 APP_VERBS = ("launch", "quit")          # GUI app control for the Control Center
 APP_CONTROLLED = ("obs", "discord", "tailscale")   # GUI apps racecast can launch + quit
 
@@ -1266,6 +1268,11 @@ def route(argv):
         if verb not in GT7DATA_VERBS:
             raise ValueError(f"usage: racecast gt7-data {{{'|'.join(GT7DATA_VERBS)}}}")
         return {"kind": "service", "command": "gt7-data", "verb": verb, "rest": rest[1:]}
+    if cmd == "simulcast":
+        verb = rest[0] if rest else None
+        if verb not in SIMULCAST_VERBS + ("run",):
+            raise ValueError(f"usage: racecast simulcast {{{'|'.join(SIMULCAST_VERBS)}}}")
+        return {"kind": "service", "command": "simulcast", "verb": verb, "rest": rest[1:]}
     if cmd == "timing-host":
         verb = rest[0] if rest else None
         if verb not in TIMING_HOST_VERBS:
@@ -3222,6 +3229,7 @@ def relay_start(rest):
                   "racecast --simulation --force relay stop.")
     _append_tailscale_snapshot()
     _refresh_obs_pages(wait=0)    # relay already confirmed up -> refresh OBS pages now
+    _ensure_simulcast_for_profile()
     # Post-start verification: exactly one process should now hold 8088. More than
     # one means a residual dual-bind split-brain survived -> surface it, don't hide it.
     holders = sorted({p for p in pt.pids_on_port(_relay_port())})
@@ -3467,7 +3475,7 @@ def _gviz_csv_url(sheet_id, tab):
 
 
 def _apply_stream_target(part, fetch=None, post=None, apply_obs=None,
-                         refresh_env=None):
+                         refresh_env=None, apply_dual=None, apply_loopback=None):
     """Resolve a Producer Part -> (platform from Channel tab, key from the
     get_stream_key webhook) and apply it to OBS via set_stream_service. Returns
     (ok, note); `note` NEVER contains the key. Seams (fetch/post/apply_obs/
@@ -3498,14 +3506,25 @@ def _apply_stream_target(part, fetch=None, post=None, apply_obs=None,
     ref = st.resolve_part_ref(prod_rows, part)
     if not ref:
         return False, f"no stream-key reference for Part {part!r} (Producer tab)"
-    platform = st.event_platform(chan_rows)
+    mode, platform = st.stream_mode(os.environ.get("RACECAST_KIND", ""), chan_rows)
+
+    def fetch_key(r):
+        try:
+            return st.parse_stream_key_response(post(push_url, {"action": "get_stream_key", "ref": r}))
+        except Exception as exc:                       # noqa: BLE001  tolerant webhook
+            return "", f"stream-key webhook failed: {type(exc).__name__}"
+    if mode == "dual":
+        row = next(r for r in prod_rows if (r.get("part") or "").strip().lower() == part.strip().lower())
+        refs, err = st.dual_refs(row)
+        if err:
+            return False, err
+        import simulcast
+        return (apply_dual or simulcast.apply_dual)(
+            refs, fetch_key, _runtime_base_dir(),
+            apply_loopback or obs_ws.set_stream_loopback)
     if not platform:
         return False, "no channel/platform configured (Channel tab)"
-    try:
-        body = post(push_url, {"action": "get_stream_key", "ref": ref})
-    except Exception as exc:                           # noqa: BLE001  tolerant webhook
-        return False, f"stream-key webhook failed: {type(exc).__name__}"
-    key, err = st.parse_stream_key_response(body)
+    key, err = fetch_key(ref)
     if err:
         return False, err
     ok, note = apply_obs(platform, key)
@@ -3513,6 +3532,79 @@ def _apply_stream_target(part, fetch=None, post=None, apply_obs=None,
     if not ok:
         return False, note
     return True, f"stream target set for Part {part} on {platform}. Stream key set"
+
+
+def _profile_stream_mode(fetch=None):
+    """("dual", platforms) or ("single", platform) for the active profile's Channel tab;
+    ("single", "") when it cannot be read."""
+    import broadcast_chat as bc
+    import stream_target as st
+    sheet_id = os.environ.get("RACECAST_SHEET_ID") or ""
+    if not sheet_id or pcfg.normalize_kind(os.environ.get("RACECAST_KIND", "")) != "solo":
+        return "single", ""
+    fetch = fetch or (lambda u: http_util.get_bytes(u, timeout=15).decode("utf-8", "replace"))
+    try:
+        rows = bc.parse_channel_tab(fetch(_gviz_csv_url(sheet_id, CHANNEL_TAB)))
+    except Exception:                                  # noqa: BLE001  best effort
+        return "single", ""
+    return st.stream_mode("solo", rows)
+
+
+def _ensure_simulcast_for_profile(mode=None, ensure=None):
+    """Start the simulcast daemon when the solo Channel tab names YouTube and Twitch.
+    Started here, not by the relay, so a relay restart never takes it down."""
+    import simulcast
+    if (mode or _profile_stream_mode)()[0] != "dual":
+        return None
+    st, note = (ensure or simulcast.ensure_running)(_runtime_base_dir())
+    if st is None:
+        print(f"  WARNING: simulcast did not start: {note}")
+    else:
+        print("simulcast: ready for YouTube and Twitch")
+    return st
+
+
+def _stop_simulcast(stop=None):
+    import simulcast
+    if (stop or simulcast.client_stop)(_runtime_base_dir()):
+        print("simulcast: stopped")
+
+
+def simulcast_status_data(status=None):
+    """{ok, running, publishing, targets:{platform:{state, error}}} for the CLI and the
+    Control Center. Never carries a key."""
+    import simulcast
+    st = (status or simulcast.client_status)(_runtime_base_dir())
+    if st is None:
+        return {"ok": True, "running": False, "publishing": False, "targets": {}}
+    targets = {p: {"state": t.get("state"), "error": t.get("error") or ""}
+               for p, t in (st.get("targets") or {}).items()}
+    return {"ok": True, "running": True, "publishing": bool(st.get("publishing")), "targets": targets}
+
+
+def simulcast_status_cmd(rest):
+    d = simulcast_status_data()
+    if not d["running"]:
+        print("simulcast: not running")
+        return
+    print(f"simulcast: running, OBS {'publishing' if d['publishing'] else 'not publishing'}")
+    for platform, t in sorted(d["targets"].items()):
+        extra = f" ({t['error']})" if t["error"] else ""
+        print(f"  {platform}: {t['state']}{extra}")
+
+
+def simulcast_stop_cmd(rest):
+    import simulcast
+    if simulcast.client_stop(_runtime_base_dir()):
+        print("simulcast: stopped")
+    else:
+        print("simulcast: not running")
+
+
+def simulcast_run_cmd(rest):
+    """Foreground daemon; the frozen binary's detached simulcast child runs this."""
+    import simulcast
+    return simulcast.main(["serve"] + list(rest))
 
 
 def obs_stream_target_cmd(rest):
@@ -8262,6 +8354,7 @@ def event_stop(rest):
         streams_stop([])
     _wait_timing_host_end()
     driver_telemetry.clear_event(_runtime_dir())   # after the review: the relay recorded until here
+    _stop_simulcast()
     relay_stop([])
     print("OBS/Discord/Tailscale keep running: quit them manually if needed.")
 
@@ -8698,6 +8791,8 @@ DISPATCH = {
     ("telemetry", "shifts"): telemetry_shifts_cmd,
     ("telemetry", "shift-update"): telemetry_shift_update_cmd,
     ("gt7-data", "update"): gt7_data_update_cmd, ("gt7-data", "status"): gt7_data_status_cmd,
+    ("simulcast", "status"): simulcast_status_cmd, ("simulcast", "stop"): simulcast_stop_cmd,
+    ("simulcast", "run"): simulcast_run_cmd,
     ("timing-host", "deploy"): timing_host_deploy_cmd, ("timing-host", "status"): timing_host_status_cmd,
     ("app", "launch"): app_launch_cmd, ("app", "quit"): app_quit_cmd,
 }
@@ -11726,6 +11821,7 @@ def run_ui(rest, fail=sys.exit, open_browser=True, destination="/"):
         "active_profile": _active_profile_name,
         "assets": assets_status_data,
         "producer_schedule": producer_schedule_data,
+        "simulcast_status": simulcast_status_data,
         "asset_files": assets_files_data,
         "asset_roots": asset_roots_data,
         "tools": tools_status_data,

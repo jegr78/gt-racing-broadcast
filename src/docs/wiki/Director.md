@@ -302,6 +302,11 @@ scene/source/audio controls, so no OBS IP, port, or password is needed in the
 browser, and it works over Funnel (`/console/panel`) with only your token. If the
 panel cannot reach OBS the button shows **STREAM ?**.
 
+In a **solo simulcast** (YouTube and Twitch, see [Solo simulcast](Solo-Simulcast)) the
+Part control shows a **YT** and a **TW** chip next to the Part status: green when that
+platform receives the stream, grey while it connects, red while it retries. Start Part
+reports an error when YouTube has not accepted the stream within 20 s; OBS stays live.
+
 ### Status strip and feed health
 
 The strip at the top shows what is on air, the race timer, and one pill per

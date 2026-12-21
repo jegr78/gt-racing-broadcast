@@ -216,4 +216,9 @@ for the importing OS: no manual source-switching needed.
 Enter **the league's YouTube channel** stream key in OBS only at event time
 (**Settings → Stream**).
 
+A **solo** profile that streams to YouTube and Twitch at once does not use this
+setting: Start Part points OBS at the local simulcast listener and the keys come from
+the Sheet. Keep the OBS output at H.264, a 2 s keyframe interval and about 6000 kbps so
+Twitch accepts it. See [Solo simulcast](Solo-Simulcast).
+
 Next: [Companion](Companion), then [Relay Mode](Relay-Mode).

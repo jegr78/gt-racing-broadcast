@@ -14,6 +14,7 @@ PRODUCER_PART_HEADERS = ("part",)
 PRODUCER_PRODUCER_HEADERS = ("producer",)
 PRODUCER_MAGICDNS_HEADERS = ("magicdns", "magic-dns", "magicdns name", "magic dns")
 PRODUCER_STREAMKEY_HEADERS = ("stream key", "streamkey", "key ref", "stream key ref")
+PRODUCER_TWITCH_KEY_HEADERS = ("twitch stream key", "twitch key", "twitch key ref")
 
 
 def _find(header, names):
@@ -55,7 +56,8 @@ def parse_producer_rows(text):
 
     A header is REQUIRED: returns [] unless part, producer and magicdns are all
     located in row 1 by case-insensitive match. The stream key column is optional and
-    defaults to an empty string. Order and duplicate rows are preserved, since one
+    defaults to an empty string. An optional `Twitch Stream Key` column adds
+    "twitch_stream_key" to every row, only when the column exists. Order and duplicate rows are preserved, since one
     producer may do consecutive parts. Cells are trimmed. A row whose Producer AND
     MagicDNS are both blank is a spacer and is dropped, while a present Producer with
     an empty MagicDNS is kept and the UI renders it with a disabled action."""
@@ -69,14 +71,17 @@ def parse_producer_rows(text):
     if pi is None or ri is None or mi is None:
         return []
     ki = _find(header, PRODUCER_STREAMKEY_HEADERS)   # optional -> None if absent
+    ti = _find(header, PRODUCER_TWITCH_KEY_HEADERS)  # solo simulcast only
     out = []
     for row in rows[1:]:
         part, prod, magic = _cell(row, pi), _cell(row, ri), _cell(row, mi)
         if not prod and not magic:
             continue
         skey = _cell(row, ki) if ki is not None else ""
-        out.append({"part": part, "producer": prod, "magicdns": magic,
-                    "stream_key": skey})
+        entry = {"part": part, "producer": prod, "magicdns": magic, "stream_key": skey}
+        if ti is not None:
+            entry["twitch_stream_key"] = _cell(row, ti)
+        out.append(entry)
     return out
 
 

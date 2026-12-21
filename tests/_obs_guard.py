@@ -43,6 +43,7 @@ _UNREACHABLE = {
     "set_scene_item_transform": (False, NOTE),
     "set_stream": (False, NOTE),
     "set_stream_service": (False, NOTE),
+    "set_stream_loopback": (False, NOTE),
     "switch_to_scene_if_idle": ("error", NOTE),
     "tune_feed_inputs": ([], NOTE),
 }

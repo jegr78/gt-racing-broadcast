@@ -691,6 +691,30 @@ def t_aggregate_health_red_on_feed_down():
     assert any("Feed A" in r and "down" in r.lower() for r in h["reasons"])
 
 
+def t_aggregate_health_simulcast_youtube_down_is_red_twitch_down_is_yellow():
+    yt = m.aggregate_health(_facts(simulcast_down={"youtube": "retrying"}))
+    assert yt["level"] == "red" and any("YouTube" in r for r in yt["reasons"]), yt
+    tw = m.aggregate_health(_facts(simulcast_down={"twitch": "retrying"}))
+    assert tw["level"] == "yellow" and any("Twitch" in r for r in tw["reasons"]), tw
+
+
+def t_aggregate_health_simulcast_bitrate_over_twitch_is_yellow():
+    h = m.aggregate_health(_facts(simulcast_kbps_over=8000))
+    assert h["level"] == "yellow" and any("8000 kbps" in r for r in h["reasons"]), h
+
+
+def t_simulcast_down_fact_waits_out_the_connect_grace():
+    now = 1000.0
+    st = {"publishing": True, "targets": {
+        "youtube": {"state": "live", "down_since": None},
+        "twitch": {"state": "retrying", "down_since": now - 5}}}
+    assert m.simulcast_down_fact(st, now) == {}, "a fresh retry is still within the grace"
+    st["targets"]["twitch"]["down_since"] = now - m.SIMULCAST_DOWN_GRACE_S - 1
+    assert m.simulcast_down_fact(st, now) == {"twitch": "retrying"}
+    assert m.simulcast_down_fact(dict(st, publishing=False), now) == {}, "no alarm while OBS is off"
+    assert m.simulcast_down_fact(None, now) == {}
+
+
 def t_aggregate_health_yellow_causes():
     # each non-feed-down problem is yellow on its own
     assert m.aggregate_health(_facts(obs_reachable=False))["level"] == "yellow"

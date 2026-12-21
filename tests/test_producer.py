@@ -126,6 +126,17 @@ def t_parse_producer_rows_still_requires_core_trio():
     assert p.parse_producer_rows(text) == []
 
 
+def t_twitch_stream_key_column_is_read_when_present():
+    text = "Part,Producer,MagicDNS,Stream Key,Twitch Stream Key\n1,Me,me.ts.net,yt1,tw1\n"
+    rows = p.parse_producer_rows(text)
+    assert rows[0]["stream_key"] == "yt1" and rows[0]["twitch_stream_key"] == "tw1", rows
+
+
+def t_twitch_stream_key_absent_column_adds_no_field():
+    rows = p.parse_producer_rows("Part,Producer,MagicDNS\n1,Me,me.ts.net\n")
+    assert "twitch_stream_key" not in rows[0], rows
+
+
 if __name__ == "__main__":
     for name, fn in sorted(globals().items()):
         if name.startswith("t_") and callable(fn):

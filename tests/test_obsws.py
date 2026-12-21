@@ -1823,6 +1823,33 @@ def t_set_stream_service_refused_while_streaming():
     srv.close()
 
 
+def t_set_stream_loopback_points_obs_at_the_simulcast_listener():
+    state = {"stream_active": False}
+    port, srv = _start_fake_obs(state)
+    ok, note = m.set_stream_loopback("rtmp://127.0.0.1:53005/live", port=port,
+                                     password="supersecret", timeout=5)
+    assert ok and note == "", note
+    assert state["service_settings"] == [
+        {"streamServiceType": "rtmp_custom",
+         "streamServiceSettings": {"server": "rtmp://127.0.0.1:53005/live", "key": "obs",
+                                   "use_auth": False}}], state
+    srv.close()
+
+
+def t_set_stream_loopback_refused_while_streaming():
+    state = {"stream_active": True}
+    port, srv = _start_fake_obs(state)
+    ok, note = m.set_stream_loopback("rtmp://127.0.0.1:53005/live", port=port,
+                                     password="supersecret", timeout=5)
+    assert ok is False and "streaming" in note and "service_settings" not in state
+    srv.close()
+
+
+def t_set_stream_loopback_refuses_a_non_loopback_server():
+    ok, note = m.set_stream_loopback("rtmp://203.0.113.5/live", port=1, password="x", timeout=0.5)
+    assert ok is False and "loopback" in note, note
+
+
 def t_set_stream_service_unknown_platform_is_note_not_crash():
     ok, note = m.set_stream_service("kick", "sk", port=1, password="x", timeout=0.5)
     assert ok is False

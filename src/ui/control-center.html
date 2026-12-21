@@ -277,6 +277,10 @@
             <thead><tr><th>Part</th><th>Producer</th><th>MagicDNS</th><th></th></tr></thead>
             <tbody id="prod-body"></tbody>
           </table>
+          <div class="row" id="simulcast-row" hidden><span class="name">Simulcast</span>
+            <span class="grow" id="simulcast-state">—</span>
+            <button onclick="fetchSimulcast()" title="Read the YouTube and Twitch simulcast state">Refresh</button>
+            <button onclick="stopSimulcast()" title="Stop the simulcast service (ends both platform streams)">Stop</button></div>
         </section>
         <section id="home-system">
           <div class="viewhead"><h3>System</h3></div>
@@ -1186,7 +1190,7 @@ function showView(name) {
   if (name === 'home' && lastStatus && lastStatus.relay
       && lastStatus.relay.alive && lastStatus.relay.http_ok) fetchRelayLive();
   if (name === 'home') loadTakeoverPeers();
-  if (name === 'home') fetchProducerSchedule();
+  if (name === 'home') { fetchProducerSchedule(); fetchSimulcast(); }
   if (name === 'home') fetchEventTitle();
   if (name === 'home') { fetchEventTrack(); fetchEventInvite(); fetchEventTiming(); fetchEventRace(); }
   if (name === 'home' || name === 'profile') fetchDriverTelemetry();
@@ -2272,6 +2276,35 @@ function opTakeover() {
 // the 3 s status poll. Each row offers a one-click Funnel takeover against
 // that machine's MagicDNS; your OWN row(s) are disabled (server-tagged `self`),
 // and ALL rows lock when our own MagicDNS is unknown (Tailscale offline).
+// Solo simulcast (YouTube + Twitch): shown while the service runs. Start Part and
+// "Set target" start it; Stop ends both platform streams.
+async function fetchSimulcast() {
+  let d;
+  try { d = await (await fetch('/api/simulcast', {cache: 'no-store'})).json(); }
+  catch (e) { return; }
+  renderSimulcast(d);
+}
+
+function renderSimulcast(d) {
+  const row = $('simulcast-row');
+  if (!d || !d.running) { row.hidden = true; return; }
+  row.hidden = false;
+  const parts = ['youtube', 'twitch'].filter(p => (d.targets || {})[p]).map(p => {
+    const t = d.targets[p];
+    return ({youtube: 'YouTube', twitch: 'Twitch'})[p] + ': ' + t.state + (t.error ? ' (' + t.error + ')' : '');
+  });
+  $('simulcast-state').textContent = (d.publishing ? 'OBS publishing. ' : 'OBS not publishing. ')
+    + (parts.join(' · ') || 'no targets yet');
+}
+
+async function stopSimulcast() {
+  if (!await confirmModal('Stop the simulcast? Both platform streams end.', {title: 'Simulcast'})) return;
+  const job = await startJob('simulcast-stop');
+  const r = job.error ? job : await jobResult(job.job_id, 15);
+  if (r.error || r.code !== 0) await alertModal(r.error || (r.lines || []).join('\n'), {title: 'Simulcast'});
+  fetchSimulcast();
+}
+
 async function fetchProducerSchedule() {
   let d;
   try { d = await (await fetch('/api/producer-schedule', {cache: 'no-store'})).json(); }

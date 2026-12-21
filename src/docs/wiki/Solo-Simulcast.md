@@ -1,0 +1,80 @@
+# Solo simulcast (YouTube and Twitch)
+
+A **solo** profile can stream the same program to its own YouTube channel and its own
+Twitch channel at once. Endurance profiles do not have this: they stream to one platform.
+
+## When it is on
+
+The **Channel** tab decides it. With one platform row, OBS streams to that platform
+directly, as always. With a `youtube` row **and** a `twitch` row in a solo profile's
+Channel tab, racecast streams to both. YouTube is the primary platform, Twitch the
+secondary one.
+
+## Sheet setup
+
+1. **Channel tab:** one row per platform.
+
+   ```
+   Platform | Channel
+   youtube  | @your-channel
+   twitch   | https://www.twitch.tv/your-channel
+   ```
+
+2. **Producer tab:** the `Stream Key` column holds the YouTube reference, a new
+   **`Twitch Stream Key`** column holds the Twitch reference. Both are reference labels,
+   never real keys.
+
+   ```
+   Part | Producer | MagicDNS               | Stream Key | Twitch Stream Key
+   1    | Me       | my-pc.tailnet-demo.ts.net | yt-main | tw-main
+   ```
+
+3. **Script Properties:** one property per reference (`yt-main`, `tw-main`) with the real
+   key as its value, as described in
+   [Sheet-Webhook, Stream keys](Sheet-Webhook#stream-keys-per-producer-part).
+
+With two platforms but no `Twitch Stream Key` reference, Start Part and **Set target**
+refuse with an error instead of streaming to YouTube alone.
+
+## How it works
+
+OBS streams to a listener on this machine (`rtmp://127.0.0.1:53005/live`). The
+**simulcast service**, a separate racecast process, copies that stream unchanged to
+YouTube and Twitch, one sender per platform. When one platform drops the connection,
+its sender restarts on its own (1 s, then up to every 30 s) and the other platform keeps
+receiving.
+
+- `racecast relay start` and `event start` start the service when the Channel tab names
+  both platforms. `event stop` stops it. A relay restart does not stop it.
+- **Start Part** in the Director Panel fetches both keys from the Sheet on every click,
+  hands them to the service and points OBS at the listener. It then waits up to 20 s for
+  YouTube to accept the stream. If YouTube does not, the click reports an error naming
+  YouTube; OBS stays live, and stopping it is the Director's call. Twitch's state is
+  shown next to it and never fails the click.
+- **Set target** in the Control Center and `racecast obs stream-target <part>` do the
+  same without starting the stream.
+
+The keys reach the service over a local control port guarded by a random token, and the
+service keeps them only in memory. In logs, status pages, the Control Center and Discord
+they appear as `***`. They are part of the command line of the two sender processes, the
+same way OBS keeps its own key in plain text in its profile.
+
+## What you see
+
+- **Director Panel:** next to the Part status, a `YT` and a `TW` chip: green when live,
+  grey while connecting, red while retrying or when the service is down.
+- **Control Center Home:** a **Simulcast** row under the Producer schedule while the
+  service runs, with **Refresh** and **Stop**. `racecast simulcast status` prints the same.
+- **Health Monitor:** YouTube not live for 15 s while OBS streams is red. Twitch not live
+  for 15 s is yellow, and YouTube stays on air.
+
+## Quality
+
+Both platforms get the same bytes, so the OBS output must fit Twitch: H.264, a keyframe
+every 2 s and about 6000 kbps video. The Health Monitor shows a yellow line when the
+stream runs above 6500 kbps. Twitch's
+[simulcasting guidelines](https://help.twitch.tv/s/article/simulcasting-guidelines) ask
+that the Twitch picture is not worse than elsewhere; the identical stream meets that.
+
+The broadcast chat already merges both platforms. On air it shows both chats, and the
+chat compose window opens the YouTube chat first.

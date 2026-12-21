@@ -170,6 +170,18 @@ environment before dispatching to:
   best-effort: any failure prints one notice and the stop continues.
   It also exposes a scene-collection check/switch (`GetSceneCollectionList` / `SetCurrentSceneCollection`): `racecast obs collection [set]`, a warning during `racecast event start`, a line in `racecast event status`, and the Control Center's OBS row. `racecast event start` auto-switches OBS to the active profile's collection by default (`RACECAST_OBS_COLLECTION_SWITCH=0` restores the old warn-only behaviour), safe because `set_scene_collection` reads the stream and record status first and never switches under a live output; `event takeover` inherits it. The switch runs before the page-refresh hook (it rebuilds every source). The manual `racecast obs collection set` and the Control Center OBS-row button remain the explicit fallback. `racecast event start` also parks OBS on the **Standby** scene after the collection check and the forced page-refresh (Director Guide: start on Standby, then Start Streaming), default-on (`RACECAST_OBS_STANDBY_ON_START=0` opts out); it is best-effort and **never cuts a live program**, the switch is skipped when OBS output is already active (`obs_ws.switch_to_scene_if_idle`), which also makes a mid-event `event takeover` onto a streaming OBS a no-op. The canonical product name is `EXPECTED_SCENE_COLLECTION` (`GT Racing Endurance`), which mirrors the `name` field of `src/obs/GT_Racing_Endurance.json`; a localized per-league collection defaults to `GT Racing Endurance — <league>` (`PRODUCT_COLLECTION_PREFIX` + the profile name, unless the profile sets `OBS_COLLECTION`), so several leagues keep separate collections in one OBS. `racecast obs collection set` switches to the active profile's expected name.
 
+## Solo simulcast (`simulcast.py`, #1636)
+A solo profile whose Channel tab names YouTube and Twitch (`stream_target.stream_mode`)
+streams through a separate daemon: OBS publishes to `ffmpeg -listen` on
+`rtmp://127.0.0.1:53005/live`, the daemon remuxes to MPEG-TS and feeds one `ffmpeg -c
+copy` pusher per platform, each with its own backoff restart. Keys arrive only over the
+loopback control port (53006, token in `runtime/simulcast.json`, mode 0600) and stay in
+memory; pusher stderr goes through `redact` before any log or status. `relay start`
+starts it (`_ensure_simulcast_for_profile`), so on Windows it is not a child of the relay
+and survives `taskkill /T`; Start Part starts it only when it is missing. `event stop`
+stops it. In simulation a pusher targets `RACECAST_SIM_RTMP` or refuses. Spec:
+`docs/superpowers/specs/2026-12-21-solo-simulcast-design.md`.
+
 ## Simulation mode (`simulation.py`, #1228)
 `RACECAST_SIMULATION=1` or the global `racecast --simulation` (consumed in `_bootstrap` by
 `_apply_simulation_flag`, which also copies `RACECAST_SIMULATION`/`RACECAST_SIM_*` from the

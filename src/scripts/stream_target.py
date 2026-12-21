@@ -32,6 +32,31 @@ def event_platform(channel_rows):
     return ""
 
 
+SIMULCAST_PLATFORMS = ("youtube", "twitch")   # primary first
+
+
+def stream_mode(kind, channel_rows):
+    """("dual", ("youtube", "twitch")) for a solo profile whose Channel tab names both
+    platforms, else ("single", event_platform(rows)). Endurance is always single."""
+    platforms = {(p or "").strip().lower() for p, _chan in channel_rows or []}
+    if (kind or "").strip().lower() == "solo" and set(SIMULCAST_PLATFORMS) <= platforms:
+        return "dual", SIMULCAST_PLATFORMS
+    return "single", event_platform(channel_rows)
+
+
+def dual_refs(row):
+    """({"youtube": ref, "twitch": ref}, "") from a Producer row in dual mode, or
+    (None, error) when a reference is missing."""
+    yt = ((row or {}).get("stream_key") or "").strip()
+    tw = ((row or {}).get("twitch_stream_key") or "").strip()
+    if not yt:
+        return None, "no YouTube reference in the Producer tab's Stream Key column"
+    if not tw:
+        return None, ("the Channel tab names YouTube and Twitch, but the Producer tab "
+                      "has no Twitch Stream Key reference")
+    return {"youtube": yt, "twitch": tw}, ""
+
+
 def parse_stream_key_response(body):
     """Parse an Apps Script `get_stream_key` response, bytes or str, to
     (key, error). Success {"ok":true,"action":"get_stream_key","key":"..."} gives

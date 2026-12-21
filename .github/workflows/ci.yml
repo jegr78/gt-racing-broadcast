@@ -256,6 +256,10 @@ jobs:
         run: |
           python tests/test_obs_sim.py
           python tests/test_stream_stub.py
+      - name: Solo simulcast fan-out with a real ffmpeg
+        env:
+          SIMULCAST_REQUIRE_FFMPEG: "1"
+        run: python tests/test_simulcast.py
 
   visual:
     needs: scope

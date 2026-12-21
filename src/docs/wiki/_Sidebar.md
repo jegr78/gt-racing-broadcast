@@ -30,6 +30,7 @@
 - [Sheet template (read path)](Sheet-Template)
 - [Sheet-Webhook (write path)](Sheet-Webhook)
 - [OBS &amp; scenes](OBS-Setup)
+- [Solo simulcast (YouTube + Twitch)](Solo-Simulcast)
 - [Companion (button config)](Companion)
 - [Configuration &amp; secrets](Configuration)
 - [Remote access &amp; the Funnel](Remote-access)
