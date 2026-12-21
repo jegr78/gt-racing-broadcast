@@ -3475,7 +3475,8 @@ def _gviz_csv_url(sheet_id, tab):
 
 
 def _apply_stream_target(part, fetch=None, post=None, apply_obs=None,
-                         refresh_env=None, apply_dual=None, apply_loopback=None):
+                         refresh_env=None, apply_dual=None, apply_loopback=None,
+                         stop_simulcast=None):
     """Resolve a Producer Part -> (platform from Channel tab, key from the
     get_stream_key webhook) and apply it to OBS via set_stream_service. Returns
     (ok, note); `note` NEVER contains the key. Seams (fetch/post/apply_obs/
@@ -3531,6 +3532,9 @@ def _apply_stream_target(part, fetch=None, post=None, apply_obs=None,
     del key  # drop our last named reference to the key (do not carry it into the return path)
     if not ok:
         return False, note
+    if os.environ.get("RACECAST_KIND", "") == "solo":
+        import simulcast
+        (stop_simulcast or simulcast.client_stop)(_runtime_base_dir())  # OBS no longer uses it
     return True, f"stream target set for Part {part} on {platform}. Stream key set"
 
 

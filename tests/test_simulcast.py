@@ -104,6 +104,15 @@ def t_daemon_argv_frozen_reinvokes_the_binary():
     assert argv[1].endswith("simulcast.py") and argv[2] == "serve", argv
 
 
+def t_frozen_daemon_unpacks_outside_the_relays_pruned_bundle_dir():
+    with tempfile.TemporaryDirectory() as d:
+        env = sc.daemon_env(d, frozen=True, environ={})
+        tmp = env.get("TMPDIR") or env.get("TEMP") or env.get("TMP")
+        assert tmp and os.path.basename(tmp) == sc.BUNDLE_DIR != "bundle", env
+        assert env["PYINSTALLER_RESET_ENVIRONMENT"] == "1"
+    assert sc.daemon_env("/r", frozen=False) is None
+
+
 def t_pusher_stderr_is_redacted_before_it_is_logged():
     records = []
     handler = logging.Handler()
@@ -148,6 +157,67 @@ def t_apply_dual_reports_a_daemon_that_does_not_start():
         {"youtube": "a", "twitch": "b"}, lambda ref: ("K", ""), "/rt", lambda url: (True, ""),
         ensure=lambda d: (None, "simulcast did not start"))
     assert not ok and "did not start" in note
+
+
+def t_apply_dual_never_swaps_keys_under_a_live_stream():
+    pushed = []
+    ok, note = sc.apply_dual(
+        {"youtube": "a", "twitch": "b"}, lambda ref: ("K", ""), "/rt", lambda url: (True, ""),
+        ensure=lambda d: ({"publishing": True}, ""),
+        push=lambda d, keys: pushed.append(keys) or ({}, ""))
+    assert not ok and not pushed, "a live simulcast keeps its pushers and keys"
+    assert "streaming" in note, note
+
+
+def t_a_restart_while_the_old_session_drains_runs_one_ffmpeg():
+    release = threading.Event()
+    started = []
+
+    class Proc:
+        def __init__(self):
+            self.stdin, self.stdout, self.stderr = self, [], []
+            self.code = None
+
+        def poll(self):
+            return self.code
+
+        def write(self, chunk):
+            pass
+
+        def flush(self):
+            pass
+
+        def close(self):
+            release.wait(5)
+            self.code = 0
+
+        def wait(self, timeout=None):
+            self.code = 0
+            return 0
+
+        def kill(self):
+            self.code = -9
+
+    def popen(argv, **kw):
+        proc = Proc()
+        started.append(proc)
+        return proc
+
+    p = sc.Pusher("twitch", "k", popen=popen, url_for=lambda pf, key: "rtmp://127.0.0.1:1/x")
+    p.start()
+    assert _wait(lambda: len(started) == 1, 3)
+    first = p._thread
+    p.stop(wait=False)
+    p.start()                       # the old thread still drains in close()
+    assert _wait(lambda: len(started) == 2, 3)
+    release.set()
+    first.join(3)
+    assert not first.is_alive() and started[0].code is not None, \
+        "the old session closes its ffmpeg instead of sharing the queue with the new one"
+    time.sleep(1.5)
+    assert len(started) == 2, f"the drained session must not start another ffmpeg, got {len(started)}"
+    assert p._active and p.state != sc.IDLE, p.state
+    p.stop()
 
 
 def t_down_since_survives_the_retry_cycle_and_clears_when_live():
@@ -261,8 +331,10 @@ def t_one_failing_platform_never_stops_the_other():
         time.sleep(1.0)
         pub = subprocess.Popen(
             ["ffmpeg", "-hide_banner", "-nostdin", "-loglevel", "error", "-re",
-             "-f", "lavfi", "-i", "testsrc=size=320x240:rate=30", "-t", "40",
-             "-c:v", "libx264", "-preset", "ultrafast", "-g", "30", "-f", "flv",
+             "-f", "lavfi", "-i", "testsrc=size=320x240:rate=30",
+             "-re", "-f", "lavfi", "-t", "40", "-i", "sine=frequency=440:sample_rate=48000",
+             "-c:v", "libx264", "-preset", "ultrafast", "-g", "30",
+             "-c:a", "aac", "-b:a", "128k", "-f", "flv",
              f"rtmp://127.0.0.1:{rtmp}/live/obs"],
             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         try:
@@ -271,9 +343,16 @@ def t_one_failing_platform_never_stops_the_other():
             sinks["twitch"].kill()
             assert _wait(lambda: sim.status()["targets"]["twitch"]["restarts"] >= 1, 15), sim.status()
             before = sinks["youtube"].received()
-            time.sleep(3)
-            assert sinks["youtube"].received() > before, "YouTube must keep receiving while Twitch fails"
+            # The sink writes in 256 KiB blocks, about one per 7 s at this bitrate.
+            assert _wait(lambda: sinks["youtube"].received() > before, 15), \
+                "YouTube must keep receiving while Twitch fails"
             assert sim.status()["targets"]["youtube"]["restarts"] == 0, sim.status()
+            first = sinks["youtube"].path + ".1.ts"
+            probe = subprocess.run(
+                ["ffprobe", "-v", "error", "-show_entries", "stream=codec_name", "-of", "csv=p=0",
+                 first], capture_output=True, text=True, errors="replace", timeout=20)
+            codecs = set(probe.stdout.split())
+            assert {"h264", "aac"} <= codecs, f"video and audio must both reach the platform: {codecs}"
             assert _wait(lambda: live("twitch"), 30), ("Twitch must reconnect", sim.status())
         finally:
             pub.kill()

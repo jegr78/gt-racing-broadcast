@@ -78,6 +78,10 @@ lap** (distance starts on lap 2), and **Finish after laps** with the lap count o
 **Timed**, where Race Control or the director triggers Final lap
 ([race order and gaps](Driver-Telemetry#race-order-and-gaps)), and the league's
 **Red flag** restart rule, saved in the profile. Same as `racecast event race`.
+In a solo profile that streams to YouTube and Twitch at once, a **Simulcast** row under
+the Producer schedule shows each platform's state while the simulcast service runs, with
+**Refresh** and **Stop** (`racecast simulcast status|stop`, see
+[Solo simulcast](Solo-Simulcast)).
 
 #### System
 

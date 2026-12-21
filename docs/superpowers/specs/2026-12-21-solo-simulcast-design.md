@@ -123,7 +123,7 @@ The existing verb `racecast obs stream-target <part>` and the Control Center "Se
 target" button keep their names. In dual mode they:
 
 1. fetch both keys through `get_stream_key`,
-2. start or reconfigure the simulcast daemon and hand it both keys over its stdin,
+2. start or reconfigure the simulcast daemon and hand it both keys over its loopback control port,
 3. set OBS to `rtmp_custom` with the daemon's loopback URL through
    `SetStreamServiceSettings`. The existing guard stays: refused while OBS streams.
 

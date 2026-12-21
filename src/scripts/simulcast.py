@@ -42,6 +42,7 @@ TOKEN_HEADER = "X-Simulcast-Token"
 INFO_FILE = "simulcast.json"
 PID_FILE = "simulcast.pid"
 LOG_FILE = "simulcast.log"
+BUNDLE_DIR = "bundle-simulcast"   # its own folder: the relay's bundle pruning never reaches it
 TS_PACKET = 188
 READ_SIZE = TS_PACKET * 348
 QUEUE_MAX_BYTES = 16 * 1024 * 1024    # about 20 s at 6 Mbps; a pusher further behind restarts at the live edge
@@ -109,6 +110,7 @@ class Pusher:
         self._queue = collections.deque()
         self._qbytes = 0
         self._active = False
+        self._session = 0        # bumped per start, so a draining old thread never takes over
         self._proc = None
         self._thread = None
         self.state, self.error, self.bytes_out = IDLE, "", 0
@@ -146,18 +148,24 @@ class Pusher:
                 self.dropped += 1
             self._cond.notify()
 
+    def _live(self, session):
+        return self._active and self._session == session
+
     def start(self):
         with self._cond:
             if self._active:
                 return
             self._active = True
+            self._session += 1
+            session = self._session
             self._queue.clear()
             self._qbytes = 0
-        self._thread = threading.Thread(target=self._run, name=f"push-{self.platform}", daemon=True)
+        self._thread = threading.Thread(target=self._run, args=(session,),
+                                        name=f"push-{self.platform}", daemon=True)
         self._thread.start()
 
     def stop(self, wait=True):
-        """End the session: the pusher flushes what it has, then exits."""
+        """End the session: the pusher closes its ffmpeg's input, which then exits."""
         with self._cond:
             self._active = False
             self._cond.notify_all()
@@ -165,11 +173,11 @@ class Pusher:
         if wait and t is not None and t is not threading.current_thread():
             t.join(END_GRACE_S + 2)
 
-    def _next_chunk(self):
+    def _next_chunk(self, session):
         with self._cond:
-            while self._active and not self._queue:
+            while self._live(session) and not self._queue:
                 self._cond.wait(1.0)
-            if not self._queue:
+            if not self._live(session):
                 return None
             chunk = self._queue.popleft()
             self._qbytes -= len(chunk)
@@ -196,11 +204,11 @@ class Pusher:
                 with self._cond:
                     self.error = line
 
-    def _run(self):
+    def _run(self, session):
         attempt = 0
         while True:
             with self._cond:
-                if not self._active:
+                if not self._live(session):
                     break
                 self._set(CONNECTING)
             try:
@@ -210,55 +218,59 @@ class Pusher:
             except (OSError, ValueError) as exc:
                 proc = None
                 with self._cond:
-                    self._set(RETRYING, f"could not start ffmpeg: {exc}")
+                    if self._live(session):
+                        self._set(RETRYING, f"could not start ffmpeg: {exc}")
             if proc is not None:
                 with self._cond:
                     self._proc = proc
                 threading.Thread(target=self._pump_progress, args=(proc,), daemon=True).start()
                 threading.Thread(target=self._pump_stderr, args=(proc,), daemon=True).start()
-                self._write_until_end(proc)
+                self._write_until_end(proc, session)
                 with self._cond:
                     was_live = self.state == LIVE
-                    self._proc = None
+                    if self._proc is proc:
+                        self._proc = None
                 if was_live:
                     attempt = 0
             with self._cond:
-                if not self._active:
+                if not self._live(session):
                     break
                 self.restarts += 1
                 self._set(RETRYING)
-            self._wait(backoff(attempt))
+            self._wait(backoff(attempt), session)
             attempt += 1
             with self._cond:
-                self._queue.clear()
-                self._qbytes = 0
+                if self._live(session):
+                    self._queue.clear()
+                    self._qbytes = 0
         with self._cond:
-            self._set(IDLE)
+            if self._session == session and not self._active:
+                self._set(IDLE)
 
-    def _write_until_end(self, proc):
+    def _write_until_end(self, proc, session):
         try:
             while proc.poll() is None:
-                chunk = self._next_chunk()
+                chunk = self._next_chunk(session)
                 if chunk is None:
                     break
                 proc.stdin.write(chunk)
                 proc.stdin.flush()
         except (BrokenPipeError, OSError, ValueError):
-            pass
+            pass  # ffmpeg exited; its exit code decides the retry
         try:
             proc.stdin.close()
         except (OSError, ValueError):
-            pass
+            pass  # already closed
         try:
             proc.wait(END_GRACE_S)
         except subprocess.TimeoutExpired:
             proc.kill()
             proc.wait()
 
-    def _wait(self, seconds):
+    def _wait(self, seconds, session):
         with self._cond:
             end = time.monotonic() + seconds
-            while self._active and time.monotonic() < end:
+            while self._live(session) and time.monotonic() < end:
                 self._cond.wait(end - time.monotonic())
 
 
@@ -506,11 +518,12 @@ def daemon_env(runtime_dir, frozen=None, environ=None):
         return None
     env = dict(os.environ if environ is None else environ)
     env["PYINSTALLER_RESET_ENVIRONMENT"] = "1"
-    bundle = os.path.join(runtime_dir, "bundle")
+    bundle = os.path.join(runtime_dir, BUNDLE_DIR)
     try:
         os.makedirs(bundle, exist_ok=True)
     except OSError:
         return env
+    services.prune_bundle_dirs(bundle)   # only called when no daemon answers
     return services.daemon_bundle_env(env, bundle)
 
 
@@ -550,6 +563,9 @@ def apply_dual(refs, fetch_key, runtime_dir, set_loopback, ensure=None, push=Non
     st, note = ensure(runtime_dir)
     if st is None:
         return False, note
+    if st.get("publishing"):
+        return False, ("OBS is streaming through simulcast. Stop the broadcast before "
+                       "changing the stream target.")
     st, note = push(runtime_dir, keys)
     keys.clear()
     if st is None:
@@ -591,7 +607,7 @@ def serve(runtime_dir, rtmp_port=RTMP_PORT, control_port=CONTROL_PORT, ffmpeg="f
         while not done.wait(1.0):
             pass
     except KeyboardInterrupt:
-        pass
+        pass  # Ctrl+C is a normal stop
     finally:
         LOG.info("simulcast stopping")
         sim.shutdown()
@@ -600,7 +616,7 @@ def serve(runtime_dir, rtmp_port=RTMP_PORT, control_port=CONTROL_PORT, ffmpeg="f
             if (read_info(runtime_dir) or {}).get("token") == token:
                 os.remove(info_path(runtime_dir))
         except OSError:
-            pass
+            pass  # already removed
     return 0
 
 

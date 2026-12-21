@@ -7345,6 +7345,18 @@ def t_apply_stream_target_endurance_with_two_channels_stays_direct():
     assert ok and seen == {"direct": "youtube"}, (note, seen)
 
 
+def t_apply_stream_target_solo_single_stops_a_leftover_simulcast():
+    seen = {}
+    single_channel = "Platform,Channel\r\nyoutube,@me\r\n"
+    ok, note = _env_run(dict(SHEET_ENV, RACECAST_KIND="solo"), lambda: m._apply_stream_target(
+        "1", fetch=lambda u: DUAL_PRODUCER if "Producer" in u else single_channel,
+        post=lambda u, o: b'{"ok": true, "action": "get_stream_key", "key": "K"}',
+        apply_obs=lambda p, k: (seen.setdefault("direct", p), (True, ""))[1],
+        refresh_env=lambda: None,
+        stop_simulcast=lambda d: seen.setdefault("stopped", d)))
+    assert ok and seen == {"direct": "youtube", "stopped": m._runtime_base_dir()}, (note, seen)
+
+
 def t_ensure_simulcast_only_in_dual_mode():
     started = []
     m._ensure_simulcast_for_profile(mode=lambda: ("single", "youtube"),
