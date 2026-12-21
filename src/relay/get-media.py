@@ -321,7 +321,14 @@ def fallback_node_url(url):
     nodes = parse_qs(parts.query).get("mn", [""])[0].split(",")
     if not host or len(nodes) < 2 or host.group(2) != nodes[0] or not _VIDEO_NODE.match(nodes[1]):
         return None
-    return url.replace(parts.hostname, host.group(1) + nodes[1] + host.group(3), 1)
+    if parts.netloc.lower() != parts.hostname:      # userinfo or a port: not a cache-node URL
+        return None
+    return parts._replace(netloc=host.group(1) + nodes[1] + host.group(3)).geturl()
+
+
+def is_youtube_url(url):
+    host = (urlparse(url).hostname or "").lower()
+    return host == "youtu.be" or host == "youtube.com" or host.endswith(".youtube.com")
 
 
 def host_reachable(host, timeout=NODE_PROBE_TIMEOUT_S):
@@ -455,8 +462,8 @@ def download(url, out_path, cookies=None):
         raise ValueError(f"refusing non-http(s) media URL: {url!r}")
     tmp, env = temp_path(out_path), external_tool_env()
     try:
-        run_download(build_download_cmd(url, tmp, cookies), env=env,
-                     rescue=lambda: fallback_download(url, tmp, cookies, env))
+        rescue = (lambda: fallback_download(url, tmp, cookies, env)) if is_youtube_url(url) else None
+        run_download(build_download_cmd(url, tmp, cookies), env=env, rescue=rescue)
         atomic_replace.replace(tmp, out_path)
     finally:
         _drop_temp_files(tmp)

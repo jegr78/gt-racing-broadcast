@@ -255,6 +255,33 @@ def t_fallback_node_url_none_without_a_usable_second_node():
         assert m.fallback_node_url(url) is None, url
 
 
+def t_fallback_node_url_swaps_the_host_not_its_first_mention():
+    upper = NODE_A.replace("rr4---sn-aaaa-5c.googlevideo.com", "RR4---SN-AAAA-5C.GOOGLEVIDEO.COM", 1)
+    assert m.fallback_node_url(upper) == NODE_B, m.fallback_node_url(upper)
+    named = "https://user@rr4---sn-aaaa-5c.googlevideo.com/videoplayback?mn=sn-aaaa-5c%2Csn-bbbb-51"
+    assert m.fallback_node_url(named) is None, "a host with userinfo or a port is left alone"
+
+
+def _rescue_offered(url, out):
+    got = []
+
+    def fake(cmd, **kw):
+        got.append(kw.get("rescue") is not None)
+        with open(cmd[cmd.index("-o") + 1], "wb") as fh:
+            fh.write(b"clip")
+    _with_run_download(fake, lambda: m.download(url, out))
+    return got
+
+
+def t_only_a_youtube_url_gets_the_node_rescue():
+    import tempfile
+    for url, wanted in (("https://youtu.be/AAA", True), ("https://www.youtube.com/watch?v=AAA", True),
+                        ("https://vimeo.com/1", False), ("https://youtube.com.evil.example/x", False)):
+        with tempfile.TemporaryDirectory() as d:
+            got = _rescue_offered(url, os.path.join(d, "intro.mp4"))
+            assert got == [wanted], (url, got)
+
+
 def t_reroute_moves_only_formats_on_an_unreachable_node():
     other = "https://rr2---sn-cccc-7.googlevideo.com/videoplayback?mn=sn-cccc-7%2Csn-dddd-8"
     info = {"formats": [{"url": NODE_A}, {"url": other}],
