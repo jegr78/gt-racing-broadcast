@@ -4,7 +4,9 @@ src/docs/design/league-service.openapi.yaml.
 
     GET  /racecast/v1/events            the events it can load, each starting an hour from now
     GET  /racecast/v1/event?ref=        the event's races and widgets
-    POST /racecast/v1/live              widget values computed from the standings
+    POST /racecast/v1/live              widget values computed from the standings; an empty
+                                 entries list is a keep-alive answered from the race's last
+                                 standings; a game_pos is checked, the ranking stays pos
     POST /racecast/v1/result            stores the draft, a resend replaces it
     GET  /racecast/v1/result?ref=&race= the stored draft's status
     GET  /racecast/v1/graphic/<race>.png the result graphic, with --graphic
@@ -95,6 +97,9 @@ def live_problem(body, events):
         if not isinstance(row, dict) or not isinstance(row.get("pos"), int) or "entry" not in row \
                 or "driver" not in row:
             return "each entry needs pos, entry and driver"
+        game_pos = row.get("game_pos")
+        if "game_pos" in row and (type(game_pos) is not int or not 1 <= game_pos <= 16):
+            return "game_pos must be an integer 1..16"
     return ""
 
 
@@ -133,6 +138,7 @@ class LeagueSim(loopback_http.LoopbackServer):
         self.unauthorized = 0
         self.rejected = 0
         self._answers = {}
+        self._standings = {}            # (ref, race) -> the last non-empty entries
 
     @property
     def url(self):
@@ -259,7 +265,14 @@ class LeagueSim(loopback_http.LoopbackServer):
 
     def _on_live(self, _q, doc):
         problem = live_problem(doc, self.events)
-        return (400, {"error": problem}) if problem else (200, widget_values(doc))
+        if problem:
+            return 400, {"error": problem}
+        key = (doc["ref"], doc["race"])
+        with self.lock:
+            if doc["entries"]:
+                self._standings[key] = doc["entries"]
+            entries = self._standings.get(key, [])
+        return 200, widget_values(dict(doc, entries=entries))
 
     def _status(self, ref, race):
         with self.lock:

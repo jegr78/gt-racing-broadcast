@@ -65,10 +65,24 @@ def t_live_state_off_the_contract_gets_400():
     with league_sim.LeagueSim(key=KEY) as sim:
         for body, reason in ((_live(v=2), "v must be 1"), (_live(race="leg-9"), "race"),
                              (_live(ref="X"), "unknown ref"), (_live(mode="practice"), "mode"),
-                             (_live(entries=[{"pos": "1"}]), "pos")):
+                             (_live(entries=[{"pos": "1"}]), "pos"),
+                             (_live(entries=[{"pos": 1, "entry": "e1", "driver": "Ann", "game_pos": 17}]), "game_pos")):
             st, err = _req(sim, "POST", "/v1/live", body)
             assert st == 400 and reason in err["error"], (body, err)
-        assert sim.rejected == 5 and sim.calls() == []
+        assert sim.rejected == 6 and sim.calls() == []
+
+
+def t_an_empty_live_state_is_a_keep_alive_that_keeps_the_standings():
+    with league_sim.LeagueSim(key=KEY) as sim:
+        st, values = _req(sim, "POST", "/v1/live", _live(entries=[]))
+        assert st == 200 and values["widgets"]["standings"]["rows"] == [], "nothing known yet"
+        rows = [dict(r, game_pos=g) for r, g in zip(_live()["entries"], (2, 1), strict=True)]
+        _req(sim, "POST", "/v1/live", _live(entries=rows))
+        st, values = _req(sim, "POST", "/v1/live", _live(entries=[]))
+        assert st == 200 and [r["name"] for r in values["widgets"]["standings"]["rows"]] == ["Ann", "Ben"], \
+            f"the keep-alive answers the last standings: {values}"
+        st, values = _req(sim, "POST", "/v1/live", _live(race="leg-2", entries=[]))
+        assert values["widgets"]["standings"]["rows"] == [], "another race starts empty"
 
 
 def t_canned_answers_and_faults():

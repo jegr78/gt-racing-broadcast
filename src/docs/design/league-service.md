@@ -86,7 +86,7 @@ Every request carries `Authorization: Bearer <LEAGUE_SERVICE_KEY>` and the racec
 | --- | --- | --- |
 | `GET /v1/events` | The Control Center opens its Profile view, Refresh, and `racecast event league` without a reference. | The events the service can load: reference, title and the first leg's start, in the service's order, at most 50. A service without the list answers 404; the Control Center then offers the reference field only. |
 | `GET /v1/event?ref=` | The producer loads the event in the Control Center. | The event's races and the widgets the service offers. |
-| `POST /v1/live` | Every two seconds and at once on a position change, in race and qualifying mode. | The current value of each widget. |
+| `POST /v1/live` | Every two seconds and at once on a position change, in race and qualifying mode, while an event is loaded. | The current value of each widget. |
 | `POST /v1/result` | When the race state turns `finished`, and on the operator's request. | A status, optionally a link and a graphic. |
 | `GET /v1/result?ref=&race=` | The relay follows a pending result or a missing graphic up every 5 s for 15 minutes; the operator can refresh by hand. | The same status. |
 
@@ -98,9 +98,27 @@ remaining distance or time, track name (null until a track is picked; the race s
 is null until it is known), the fastest lap, and one row per car with
 position, entry, number, driver, team, class and class position, laps, gap and
 interval, lapped count, status, pit stops, last and best lap time and the finished
-flag. No fuel, no tyre compound, no stream URL, no telemetry channel. The rows are
+flag. No fuel, no tyre compound, no stream URL, and of the telemetry only the GT7
+position below. The rows are
 always `entries`, in qualifying mode too, where the dashboard snapshot itself uses
 `qualifying`.
+
+A race row also carries `game_pos`, the car's position as GT7 last reported it to its
+own sender (packet 0x84, 1 to 16). `pos` stays racecast's order by distance. The row's
+status decides: one that reads `no_sender`, `no_data`, `est`, `dc` or `retired` has no
+`game_pos`, because its last 0x84 value is old. The status is read before the red flag
+relabels the rows, so a quiet car under the red flag sends none either. A car that
+finished, or fell quiet after the leader's flag, keeps its status and so its last
+value, its position at the flag. CTC Manager places each telemetry driver at its
+`game_pos`, fills the other places from an admin's entries and falls back to `pos` for
+a racecast that sends no `game_pos`.
+
+With an event loaded and no dashboard snapshot yet (a relay start before its first
+tick, a new event on a running relay), the relay still posts every two seconds: a
+keep-alive in mode `race` with empty `entries` and no fastest lap. The answer's widget
+values reach the overlay as usual. CTC Manager keeps the telemetry positions it has on
+such a post and answers the score from the admin's entries, so its widget shows while
+no telemetry runs. Without a loaded event nothing is sent.
 
 Drivers and teams go out verbatim as the Sheet's Configuration roster names them. The
 service matches them to its own records. Risk: CTC Manager matches drivers by PSN id

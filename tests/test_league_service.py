@@ -494,6 +494,21 @@ def t_live_state_sends_null_only_where_the_contract_allows_it():
     assert row["gap_s"] is None and row["best_ms"] is None, "nullable fields keep their null"
 
 
+def t_live_state_sends_a_game_position_only_as_a_lobby_place():
+    rows = [{"pos": i + 1, "entry": f"e{i}", "driver": "Ann", "game_pos": v}
+            for i, v in enumerate((1, 16, 0, 17, True, "3", None, 2.0))]
+    body = ls.live_state("REF", "leg-1", {"entries": rows + [{"pos": 9, "entry": "e9", "driver": "Bo"}]})
+    assert [r.get("game_pos", "absent") for r in body["entries"]] == \
+        [1, 16] + ["absent"] * 7, f"game_pos is an integer 1..16 or left out: {body['entries']}"
+
+
+def t_live_state_without_a_snapshot_is_an_empty_race_keep_alive():
+    body = ls.live_state("REF", "leg-1", None)
+    assert body == {"v": 1, "ref": "REF", "race": "leg-1", "mode": "race", "state": None,
+                    "track_name": None, "red_flag": False, "stint": None, "fastest": None,
+                    "entries": []}, body
+
+
 def t_live_state_rows_are_entries_in_qualifying():
     snap = {"mode": "qualifying", "stint": "Q", "qualifying": [{"pos": 1, "entry": "e1", "driver": "Ann",
                                                                "best_ms": 90000, "gap_ms": None}]}

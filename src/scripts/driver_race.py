@@ -389,6 +389,7 @@ _PUBLIC_ROW = ("pos", "entry", "number", "driver", "team", "color", "text_color"
 _PUBLIC_LAP = ("entry", "driver", "team", "ms")
 _PUBLIC_RESULT_ROW = ("pos", "entry", "number", "driver", "team", "color", "text_color", "brand", "brand_name",
                       "best_ms", "gap_ms", "class", "class_color")
+QUIET_STATUSES = ("no_sender", "no_data", "est", "dc", "retired")     # their last GT7 position is old
 _RED_FLAG_HIDDEN = ("gap_s", "interval_s", "last_lap_ms", "best_lap_ms", "quali_ms", "fuel_l", "compound", "x", "z",
                     "class_gap_s", "class_interval_s", "class_lapped")
 
@@ -1316,6 +1317,9 @@ class Service:
             row["best_lap_ms"] = _best_lap(best, race.fastest, r["entry"])
             rows.append(row)
         self._mark_dc(rows, {r["entry"] for r in st["entries"] if (r["estimate"] or {}).get("frozen")})
+        for row, r in zip(rows, st["entries"], strict=True):
+            if row["status"] not in QUIET_STATUSES and r["gt7_position"] is not None:
+                row["game_pos"] = r["gt7_position"]      # before the red flag relabels a quiet car
         out["grid"] = self._grid_open(st["state"])
         if out["grid"]:
             rows = self._grid_rows(rows, self._grid(roster), bool(st["classes"]))

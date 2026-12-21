@@ -30,7 +30,9 @@ mark what belongs to that layer.
 - Each packet describes only the driver's own car. GT7 sends no gaps, no driver
   name and no car number.
 - 0x84 carries the live race position in our offline race recordings (P15 to P1
-  over five laps, format `~`). Online lobbies are unverified.
+  over five laps, format `~`). It is the sender's own position in its lobby, so the
+  league service's `game_pos` needs no lobby test (owner's ruling, #1630). Whether it
+  also holds in online and Sport lobbies stays a question of the stage 2 probe.
 - At most 15 senders race at once: a lobby holds 16 players and one slot is the
   broadcast spectator.
 
