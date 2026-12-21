@@ -183,7 +183,15 @@ components:
       type: object
       required: [pos, entry, driver]
       properties:
-        pos: { type: integer, minimum: 1 }
+        pos: { type: integer, minimum: 1, description: racecast's own order }
+        game_pos:
+          type: integer
+          minimum: 1
+          maximum: 16
+          description: >-
+            Race mode only. The car's position as GT7 last reported it to its sender (packet
+            0x84); absent for the statuses no_sender, no_data, est, dc and retired, whose last
+            value is old. A finished car keeps its position at the flag.
         entry: { type: string }
         number: { type: string }
         driver: { type: string, description: The roster's name, verbatim }
@@ -219,6 +227,7 @@ components:
         fastest: { allOf: [{ $ref: "#/components/schemas/Lap" }], nullable: true }
         entries:
           type: array
+          description: Empty in the keep-alive the relay sends while no standings exist yet
           items: { $ref: "#/components/schemas/Row" }
     Event:
       type: object

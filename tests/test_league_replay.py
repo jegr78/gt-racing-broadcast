@@ -25,7 +25,9 @@ def _recording(d, n=7):
              "lapped": 0, "status": "racing", "finished": False, "pit_stops": 0, "compound": "RM",
              "correction_m": 0.0},
             {"pos": 2, "entry": "e2", "driver": "Ben", "laps": i, "gap_time_s": 75.0, "interval_time_s": 75.0,
-             "lapped": 1, "status": "racing", "finished": False, "pit_stops": 1, "gt7_position": 2}]})
+             "lapped": 1, "status": "racing", "finished": False, "pit_stops": 1, "gt7_position": 2},
+            {"pos": 3, "entry": "e3", "driver": "Cy", "laps": i, "lapped": 1, "status": "no_data",
+             "finished": False, "pit_stops": 0, "gt7_position": 1}]})
     store.close()
     return path
 
@@ -62,11 +64,13 @@ def t_a_recording_plays_as_live_state():
         assert slept == [1.0, 1.0, 1.0, 0.5], f"paced by race time over --speed: {slept}"
         body = calls[-1]["body"]
         assert (body["ref"], body["race"], body["state"]) == (league_sim.DEFAULT_REF, "leg-2", "finished")
-        ann, ben = body["entries"]
+        ann, ben, cy = body["entries"]
         assert ann["gap_s"] == 0.0 and ben["gap_s"] is None and ben["interval_s"] == 75.0, \
             "a lapped car's race gap is null"
         for banned in ("compound", "correction_m", "gt7_position"):
             assert banned not in ben, banned
+        assert ben["game_pos"] == 2 and "game_pos" not in ann and "game_pos" not in cy, \
+            f"the GT7 position goes out as game_pos, never for a quiet sender: {body['entries']}"
         assert "match-score" in out and KEY not in out
 
 

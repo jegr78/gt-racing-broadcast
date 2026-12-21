@@ -240,12 +240,12 @@ class Live:
                                             history_cut=public_value, **client_kw)
 
     def body(self):
-        """The LiveState to send, or None without a loaded event or a snapshot."""
+        """The LiveState to send for the loaded event, None without one. Without a
+        snapshot it is the keep-alive, so the service's answer still reaches the widgets."""
         ev = league_service.read(self._event_path)
-        snap = self._snapshot()
-        if ev is None or snap is None:
+        if ev is None:
             return None
-        return league_service.live_state(ev["ref"], ev["current"], snap)
+        return league_service.live_state(ev["ref"], ev["current"], self._snapshot())
 
     def observe(self, snap):
         """The dashboard tick's hand-off: send at once when the running order changed,

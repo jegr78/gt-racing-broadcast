@@ -227,7 +227,7 @@ def t_the_body_is_cut_from_the_snapshot_for_the_loaded_events_current_race():
         assert (body["ref"], body["race"], body["mode"]) == (REF, "leg-1", "race")
         assert [r["entry"] for r in body["entries"]] == ["e1", "e2"]
         snap[0] = None
-        assert live.body() is None, "no snapshot yet: nothing to send"
+        assert live.body() == ls.live_state(REF, "leg-1", None), "no snapshot yet: the keep-alive"
     with tempfile.TemporaryDirectory() as d:
         live, _snap = _live(d)
         assert live.body() is None, "no event loaded: nothing to send"
@@ -285,6 +285,42 @@ def t_live_state_goes_out_every_two_seconds_and_at_once_on_a_position_change():
         live.client.step()
         body = sim.calls(call="live")[-1]["body"]
         assert body["mode"] == "qualifying" and [r["entry"] for r in body["entries"]] == ["e2", "e1"]
+
+
+def t_without_a_snapshot_the_keep_alive_goes_out_every_tick_and_the_answer_is_shown():
+    with tempfile.TemporaryDirectory() as d, league_sim.LeagueSim(key=KEY) as sim:
+        clock = _Clock()
+        live, snap = _live(d, sim, clock=clock)
+        live.client.step()                       # the service learns the standings once
+        snap[0] = None                           # then the telemetry stops
+        clock.t += ls.TICK_S
+        for _ in range(3):
+            wait = live.client.step()
+            assert wait == ls.TICK_S, f"the keep-alive keeps the tick: {wait}"
+            clock.t += wait
+        calls = sim.calls(call="live")
+        assert len(calls) == 4 and all(c["body"]["entries"] == [] and c["body"]["mode"] == "race"
+                                       for c in calls[1:]), [c["body"] for c in calls]
+        assert live.set("standings", "show") == (True, "standings")
+        (w,) = live.data()["widgets"]
+        assert [r["name"] for r in w["value"]["rows"]] == ["Ann", "Bob"], \
+            f"the service's answer to the keep-alive is on the page: {w}"
+
+
+def t_a_first_keep_alive_shows_the_services_manual_score():
+    with tempfile.TemporaryDirectory() as d, league_sim.LeagueSim(key=KEY) as sim:
+        live, _snap = _live(d, sim, snap=[None], clock=_Clock())
+        sim.answer("live", body={"v": 1, "widgets": {"match-score": {"provisional": True, "values": [
+            {"label": "Alpha", "value": "12"}, {"label": "Bravo", "value": "9"}]}}})
+        assert live.client.step() == ls.TICK_S and live.client.status()["last_error"] is None, \
+            live.client.status()
+        body = live.body()
+        assert body is not None and body["entries"] == [] and body["fastest"] is None, \
+            f"with the event loaded and no snapshot the body is the keep-alive: {body}"
+        live.set("match-score", "show")
+        shown = [w["value"]["values"][0] for w in live.data()["widgets"]]
+        assert shown == [{"label": "Alpha", "value": "12"}], \
+            f"a score from the admin's entries shows before any telemetry: {shown}"
 
 
 def t_a_value_change_reaches_the_pages_only_once_the_director_shows_it():

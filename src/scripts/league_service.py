@@ -501,6 +501,7 @@ LIVE_ROW = ("pos", "entry", "number", "driver", "team", "class", "class_pos", "l
             "interval_s", "gap_ms", "interval_ms", "lapped", "status", "pit_stops", "last_lap_ms",
             "best_ms", "finished")
 LIVE_LAP = ("entry", "driver", "team", "ms")
+GAME_POS_MAX = 16               # a GT7 lobby's cars
 LIVE_NULLABLE = {"state", "track_name", "stint", "lap", "remaining", "fastest", "gap_s", "interval_s", "gap_ms", "interval_ms",
                  "last_lap_ms", "best_ms"}
 
@@ -510,9 +511,18 @@ def _present(doc, keys):
     return {k: doc[k] for k in keys if k in doc and (doc[k] is not None or k in LIVE_NULLABLE)}
 
 
+def _live_row(r):
+    row = dict(_present(r, LIVE_ROW), driver_ref="")
+    game_pos = r.get("game_pos")
+    if type(game_pos) is int and 1 <= game_pos <= GAME_POS_MAX:
+        row["game_pos"] = game_pos
+    return row
+
+
 def live_state(ref, race, snap):
     """The LiveState body: an allowlist cut from an undelayed dashboard snapshot. The
-    rows are `entries` in qualifying too."""
+    rows are `entries` in qualifying too. Without a snapshot it is an empty race, the
+    keep-alive."""
     snap = snap or {}
     mode = snap.get("mode") if snap.get("mode") in MODES else "race"
     out = {"v": V, "ref": ref, "race": race, "mode": mode}
@@ -524,8 +534,7 @@ def live_state(ref, race, snap):
     fl = snap.get("fastest")
     out["fastest"] = _present(fl, LIVE_LAP) if isinstance(fl, dict) else None
     rows = snap.get("qualifying") if mode == "qualifying" else snap.get("entries")
-    out["entries"] = [dict(_present(r, LIVE_ROW), driver_ref="")
-                      for r in rows or () if isinstance(r, dict)]
+    out["entries"] = [_live_row(r) for r in rows or () if isinstance(r, dict)]
     return out
 
 

@@ -4514,6 +4514,65 @@ def t_the_live_rows_carry_the_best_lap_once():
     assert rows and all("best_ms" in r and "best_lap_ms" not in r for r in rows), rows
 
 
+def _send_position(svc, clock, entry, conn, along, position):
+    clock[0] = round(clock[0] + 0.1, 3)
+    svc.update({"entry": entry, "conn": conn, "name": "Max " + entry},
+               dict(_sample(clock[0], along, max(0, int(along // L) + 1)), race_position=position))
+
+
+def t_the_live_rows_carry_the_game_position_only_while_the_sender_is_fresh():
+    import league_service
+    svc, clock, _path, _ctx = _roster_service()
+    _send_position(svc, clock, "A", "a", 285.0, 2)
+    _send_position(svc, clock, "B", "b", 250.0, 1)
+    svc.tick()
+    rows = _rows(svc.live())
+    assert (rows["A"]["pos"], rows["A"]["game_pos"]) == (1, 2), rows["A"]
+    assert (rows["B"]["pos"], rows["B"]["game_pos"]) == (2, 1), rows["B"]
+    assert rows["X"]["status"] == "no_sender" and "game_pos" not in rows["X"], rows["X"]
+    body = league_service.live_state("REF", "leg-1", svc.live())
+    assert [(r["entry"], r.get("game_pos")) for r in body["entries"]] == [("A", 2), ("B", 1), ("X", None)], \
+        f"the league row carries the game position, the roster car without a sender stays in: {body['entries']}"
+    assert "game_pos" not in dr.public_view(svc.dashboard())["entries"][0], "the public page never gets it"
+    for _ in range(80):                          # B keeps sending, A falls quiet
+        _send_position(svc, clock, "B", "b", 250.0 + clock[0], 1)
+    svc.tick()
+    rows = _rows(svc.live())
+    assert rows["A"]["status"] == "no_data" and "game_pos" not in rows["A"], \
+        f"a quiet sender's last 0x84 value is old: {rows['A']}"
+    svc.estimate("rc:Cy", "A", "B", 1.0)
+    svc.tick()
+    rows = _rows(svc.live())
+    assert rows["A"]["status"] == "est" and "game_pos" not in rows["A"], rows["A"]
+
+
+def t_a_finished_car_that_falls_quiet_keeps_its_last_game_position():
+    svc, clock, _path, _ctx = _roster_service()
+    _send_position(svc, clock, "A", "a", 285.0, 2)
+    _send_position(svc, clock, "B", "b", 250.0, 1)
+    svc.finish()
+    clock[0] += 10.0
+    svc.tick()
+    rows = _rows(svc.live())
+    assert rows["A"]["finished"] and rows["A"]["status"] not in dr.QUIET_STATUSES, rows["A"]
+    assert (rows["A"]["game_pos"], rows["B"]["game_pos"]) == (2, 1), \
+        f"a finished car keeps its status and with it its position at the flag: {rows}"
+
+
+def t_a_quiet_car_under_the_red_flag_sends_no_game_position():
+    svc, clock, _path, _ctx = _roster_service()
+    _send_position(svc, clock, "A", "a", 285.0, 1)
+    _send_position(svc, clock, "B", "b", 250.0, 2)
+    for _ in range(80):                          # B keeps sending, A falls quiet
+        _send_position(svc, clock, "B", "b", 250.0 + clock[0], 2)
+    svc.red_flag("rc:Cy")
+    svc.tick()
+    rows = _rows(svc.live())
+    assert rows["A"]["status"] == "red_flag" and "game_pos" not in rows["A"], \
+        f"the red flag label hides that A is quiet, the game position still goes: {rows['A']}"
+    assert rows["B"]["game_pos"] == 2, rows["B"]
+
+
 GRID_ROSTER = {e: {"number": str(i + 1), "bgColor": "#c00", "textColor": "#fff", "cupTeam": ""}
                for i, e in enumerate("ABCD")}
 GRID_ROWS = [{"entry": "B", "best_ms": 118412}, {"entry": "A", "best_ms": 119000}, {"entry": "C", "best_ms": None}]

@@ -294,8 +294,8 @@ Security boundaries that apply everywhere:
   host never reaches back into the relay.
 - The optional league service (#1252, `src/scripts/league_service.py`) is the second
   outbound path and the first that carries the undelayed standings off the machine: the
-  live-state allowlist (`league_service.live_state`, no fuel, compound, stream URL or
-  telemetry channel), the event load and the result go only to the league's own service
+  live-state allowlist (`league_service.live_state`, no fuel, compound or stream URL; of
+  the telemetry only a fresh sender's GT7 position `game_pos`, #1630), the event load and the result go only to the league's own service
   at `LEAGUE_SERVICE_URL`, over `http://` or `https://` as the operator chooses (#1412),
   with a bearer `LEAGUE_SERVICE_KEY` that is never logged or in a status response, no
   redirect followed, and every answer bounded and typed against the contract. The service never calls the relay, and nothing new is funnelled.

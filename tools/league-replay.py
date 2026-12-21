@@ -13,7 +13,8 @@ a race running.
 The key comes from LEAGUE_SERVICE_KEY or --key-file, never from the command line. The
 URL is http or https, so it also takes the loopback fake
 (tools/event-sim/fakes/league_sim.py). A recording keeps no team, number or lap time,
-so those fields stay empty, and its time gaps go out as gap_s and interval_s.
+so those fields stay empty, and its time gaps go out as gap_s and interval_s. A row's
+GT7 position goes out as game_pos unless its status says the sender was quiet.
 The file is opened read-only.
 """
 import argparse
@@ -26,6 +27,7 @@ import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "src", "scripts"))
+import driver_race  # noqa: E402
 import league_service  # noqa: E402
 import logsetup  # noqa: E402
 
@@ -53,6 +55,8 @@ def snapshot(doc):
         row["pos"] = r.get("pos") if isinstance(r.get("pos"), int) else i
         row["gap_s"] = None if r.get("lapped") else r.get("gap_time_s")
         row["interval_s"] = r.get("interval_time_s")
+        if r.get("status") not in driver_race.QUIET_STATUSES and r.get("gt7_position") is not None:
+            row["game_pos"] = r["gt7_position"]
         rows.append(row)
     leader = max((r.get("laps") or 0 for r in rows), default=0)
     return {"mode": "race", "state": doc.get("state"), "red_flag": bool(doc.get("red_flag")),
