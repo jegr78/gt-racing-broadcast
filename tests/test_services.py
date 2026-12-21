@@ -323,16 +323,26 @@ def t_a_bundle_still_being_extracted_is_left_alone():
 def t_a_bundle_whose_owner_runs_is_never_pruned():
     import tempfile
     with tempfile.TemporaryDirectory() as d:
-        for name, pid in (("_MEI666", 4242), ("_MEI777", 4343), ("_MEI888.stale", 4242)):
+        for name in ("_MEI666", "_MEI777", "_MEI888.stale"):
             os.makedirs(os.path.join(d, name, "src"))
-            with open(os.path.join(d, name, sv.BUNDLE_HOLD_NAME), "w") as fh:
-                fh.write(str(pid))
             os.utime(os.path.join(d, name), (1000, 1000))
-        removed = sv.prune_bundle_dirs(d, os_name="nt", alive=lambda pid: pid == 4242)
+        removed = sv.prune_bundle_dirs(d, os_name="nt", held=lambda path: "_MEI777" not in path)
         assert removed == 1, "only the bundle of the dead owner goes"
         assert sorted(os.listdir(d)) == ["_MEI666", "_MEI888.stale"], \
             "a renamable bundle of a running process must survive, set aside or not"
         assert os.path.isdir(os.path.join(d, "_MEI666", "src")), "a live bundle stays whole"
+
+
+def t_a_marker_nobody_holds_open_does_not_protect_the_bundle():
+    import tempfile
+    with tempfile.TemporaryDirectory() as d:
+        bundle = os.path.join(d, "_MEI555")
+        os.makedirs(bundle)
+        with open(os.path.join(bundle, sv.BUNDLE_HOLD_NAME), "w") as fh:
+            fh.write(str(os.getpid()))          # a running PID, as after a PID reuse
+        os.utime(bundle, (1000, 1000))
+        assert sv.prune_bundle_dirs(d, os_name="nt") == 1, "a closed marker is a dead owner's"
+        assert os.listdir(d) == [], os.listdir(d)
 
 
 def t_hold_bundle_marks_the_frozen_bundle_with_this_pid():
@@ -347,8 +357,9 @@ def t_hold_bundle_marks_the_frozen_bundle_with_this_pid():
             with open(os.path.join(bundle, sv.BUNDLE_HOLD_NAME)) as fh:
                 assert fh.read() == str(os.getpid()), "the marker names the owning process"
             os.utime(bundle, (1000, 1000))
-            assert sv.prune_bundle_dirs(d, os_name="nt") == 0, "this process's bundle is live"
             if os.name == "nt":
+                assert sv.prune_bundle_dirs(d) == 0, "this process's bundle is live"
+                assert os.path.exists(os.path.join(bundle, sv.BUNDLE_HOLD_NAME)), "the probe left the marker"
                 try:
                     os.rename(bundle, bundle + ".stale")
                     renamed = True
