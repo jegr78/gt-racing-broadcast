@@ -218,7 +218,7 @@ Enter **the league's YouTube channel** stream key in OBS only at event time
 
 A **solo** profile that streams to YouTube and Twitch at once does not use this
 setting: Start Part points OBS at the local simulcast listener and the keys come from
-the Sheet. Keep the OBS output at H.264, a 2 s keyframe interval and about 6000 kbps so
+the Sheet. Keep the OBS output at H.264, CBR, a 2 s keyframe interval, 6000 kbps video and at most 160 kbps audio so
 Twitch accepts it. See [Solo simulcast](Solo-Simulcast).
 
 Next: [Companion](Companion), then [Relay Mode](Relay-Mode).

@@ -1426,7 +1426,7 @@ def aggregate_health(facts):
             yellow.append(f"Twitch is not receiving the stream ({why}); YouTube stays on air")
     if facts.get("simulcast_kbps_over"):
         yellow.append(f"Simulcast sends {facts['simulcast_kbps_over']:.0f} kbps: above what Twitch "
-                      f"usually accepts (about 6000 kbps). Lower the OBS bitrate")
+                      f"recommends (6000 kbps video). Lower the OBS bitrate")
     if facts.get("obs_reachable") is False:
         yellow.append("OBS WebSocket unreachable: no auto-cut")
     if facts.get("obs_reachable") and facts.get("stream_reconnecting"):
@@ -3209,7 +3209,7 @@ def apply_part_stream_target(row, solo, channel_csv_url, push_url, obs, simulcas
 
 SIMULCAST_LIVE_WAIT_S = 20
 SIMULCAST_DOWN_GRACE_S = 15   # a pusher reconnect inside this window is not an alarm
-SIMULCAST_TWITCH_MAX_KBPS = 6500   # Twitch's usual 6000 kbps video cap plus audio
+SIMULCAST_TWITCH_MAX_KBPS = 6500   # Twitch recommends 6000 kbps video and at most 160 kbps audio
 
 
 def simulcast_down_fact(status, now):

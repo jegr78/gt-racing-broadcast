@@ -76,7 +76,9 @@ same way OBS keeps its own key in plain text in its profile.
 ## Quality
 
 Both platforms get the same bytes, so the OBS output must fit Twitch: H.264, a keyframe
-every 2 s and about 6000 kbps video. The Health Monitor shows a yellow line when the
+every 2 s, constant bitrate (CBR), 6000 kbps video and at most 160 kbps AAC audio, as
+Twitch's [broadcasting guidelines](https://help.twitch.tv/s/article/broadcasting-guidelines)
+recommend for 1080p60. The Health Monitor shows a yellow line when the
 stream runs above 6500 kbps. Twitch's
 [simulcasting guidelines](https://help.twitch.tv/s/article/simulcasting-guidelines) ask
 that the Twitch picture is not worse than elsewhere; the identical stream meets that.
