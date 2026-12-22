@@ -287,6 +287,9 @@ is temporary. Clearing **Enable native voice** persistently disables it for the
 profile. The desk and card also expose reply mute, volume and session input
 language. Closing a view does not change any of these native settings.
 
+A short two-way radio signal (a burst of noise and two beeps) announces every spoken AI Race
+Engineer message. It uses the same output device and volume as the voice. AI Coach messages have no such signal.
+
 Say the wake phrase for every new question. You can continue directly into the
 question, such as "Hey Jeff, will the fuel last at this pace?" A short context
 supports follow-ups such as "And if I stay out one more lap?" Each answer uses

@@ -1,12 +1,17 @@
 """Relay-owned native voice lifecycle. Closing browser clients has no effect."""
 import copy
+import io
 import json
 import logging
+import math
 import os
+import random
 import shutil
+import struct
 import sys
 import threading
 import time
+import wave
 from pathlib import Path
 
 import driver_radio_access as access
@@ -27,6 +32,12 @@ INTERVIEW_LISTEN_S=8
 # speaker tail of the engineer's voice must not count as an answer.
 INTERVIEW_RELEASE_GUARD_S=.3
 
+# The two-way radio signal ahead of an engineer message: (kind, seconds, peak level).
+SIGNAL=(('noise',.07,.48),('beep',.09,.17),('pause',.035,0),('beep',.09,.17),
+        ('noise',.06,.352),('pause',.14,0))
+SIGNAL_BEEP_HZ=1250
+SIGNAL_NOISE_BAND_HZ=(318,2283)
+
 
 def player_env(env,device,ansi='mbcs' if os.name=='nt' else None):
     """*env* for ffplay, playing on the output device named *device*; empty or
@@ -36,6 +47,39 @@ def player_env(env,device,ansi='mbcs' if os.name=='nt' else None):
     # SDL reads its variables through the Windows ANSI code page but expects UTF-8.
     if ansi:name=name.encode('utf-8').decode(ansi,'replace')
     return {**env,'SDL_AUDIO_DEVICE_NAME':name}
+
+
+def radio_signal(rate):
+    """The announcement signal as mono 16-bit samples, the same on every call."""
+    noise=random.Random(1);low=high=0;samples=[]
+    high_pass,low_pass=(1-math.exp(-2*math.pi*f/rate) for f in SIGNAL_NOISE_BAND_HZ)
+    # Filtered noise gets quieter with the rate; this keeps it as loud as at 24 kHz.
+    loudness=math.sqrt(rate/24000)
+    for kind,seconds,peak in SIGNAL:
+        count=round(rate*seconds)
+        for i in range(count):
+            if kind=='noise':
+                low+=low_pass*(noise.uniform(-1,1)-low);high+=high_pass*(low-high);value=(low-high)*loudness
+            elif kind=='beep':value=math.tanh(1.8*math.sin(2*math.pi*SIGNAL_BEEP_HZ*i/rate))
+            else:value=0
+            # Short ramps at both ends keep the parts free of clicks.
+            value*=peak*min(1,i/(rate*.004),(count-i)/(rate*.012))
+            samples.append(round(32767*max(-1,min(1,value))))
+    return struct.pack(f'<{len(samples)}h',*samples)
+
+
+def with_signal(audio):
+    """*audio* (mono 16-bit WAV) with the radio signal in front; anything else unchanged."""
+    try:
+        with wave.open(io.BytesIO(audio),'rb') as stream:
+            if stream.getnchannels()!=1 or stream.getsampwidth()!=2:return audio
+            rate=stream.getframerate();speech=stream.readframes(stream.getnframes())
+    except (wave.Error,EOFError,ValueError):return audio
+    out=io.BytesIO()
+    with wave.open(out,'wb') as stream:
+        stream.setnchannels(1);stream.setsampwidth(2);stream.setframerate(rate)
+        stream.writeframes(radio_signal(rate)+speech)
+    return out.getvalue()
 
 
 class Supervisor:
@@ -66,6 +110,10 @@ class Supervisor:
         return Owned([exe,'-nodisp','-autoexit','-loglevel','error','-volume',str(round(volume*100)),
                       '-i','pipe:0'],audio,player_env(config.execution_env(),os.environ.get('RACECAST_RADIO_OUTPUT')),
                      error_line=b'audio open failed')
+
+    def _play(self,audio):
+        if self._ticket.message['source']=='engineer':audio=with_signal(audio)
+        return self.player_factory(audio,self._volume)
 
     def _set(self,phase,error=None):
         with self._lock:
@@ -301,7 +349,7 @@ class Supervisor:
                 if audio is not None:
                     if not self._current(signature,output=True):return
                     try:
-                        self._player_proc=self.player_factory(audio,self._volume)
+                        self._player_proc=self._play(audio)
                         self.service.playback_started(self._ticket.id)
                     except (OSError,ValueError):
                         self._stop_output('failed');self._set('error','playback_unavailable')
@@ -325,7 +373,7 @@ class Supervisor:
                         if audio is not None:
                             if not self._current(signature,output=True):self._stop_output('text_only');return
                             try:
-                                self._player_proc=self.player_factory(audio,self._volume)
+                                self._player_proc=self._play(audio)
                                 self.service.playback_started(self._ticket.id)
                             except (OSError,ValueError):self._stop_output('failed');self._set('error','playback_unavailable')
                             else:self._prearm(voice,native,signature)

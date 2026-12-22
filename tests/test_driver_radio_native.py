@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Native lifecycle uses fake devices and owned-process adapters, never a microphone."""
-import sys,tempfile
+import io,math,struct,sys,tempfile,types,wave
 from pathlib import Path
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'src/scripts'))
 import driver_radio_native as native
@@ -116,6 +116,39 @@ def t_the_chosen_output_device_reaches_the_player():
     named=native.player_env(base,'Kopfh\u00f6rer',ansi='cp1252')['SDL_AUDIO_DEVICE_NAME']
     assert named.encode('cp1252')=='Kopfh\u00f6rer'.encode('utf-8'),'SDL must read the name as UTF-8 on Windows'
     assert native.player_env(base,'Kopfh\u00f6rer',ansi=None)['SDL_AUDIO_DEVICE_NAME']=='Kopfh\u00f6rer'
+
+
+def _wav(rate=24000,frames=b'\x01\x02'*2400):
+    out=io.BytesIO()
+    with wave.open(out,'wb') as stream:
+        stream.setnchannels(1);stream.setsampwidth(2);stream.setframerate(rate);stream.writeframes(frames)
+    return out.getvalue()
+
+
+def t_the_radio_signal_leads_the_speech_and_leaves_it_untouched():
+    for rate in (8000,24000,48000):
+        with wave.open(io.BytesIO(native.with_signal(_wav(rate))),'rb') as stream:
+            assert stream.getframerate()==rate
+            frames=stream.readframes(stream.getnframes())
+        assert frames.endswith(b'\x01\x02'*2400),'the speech itself must not change'
+        signal=frames[:-4800]
+        assert .3<len(signal)/2/rate<.8,'short enough not to delay the message'
+        values=struct.unpack(f'<{len(signal)//2}h',signal)
+        assert max(map(abs,values))<16384,'the signal stays below half of full scale'
+        noise=values[:round(rate*.07)];rms=math.sqrt(sum(v*v for v in noise)/len(noise))
+        assert 3000<rms<5000,('the noise is equally loud at every sample rate',rate,rms)
+    assert native.with_signal(b'not a wav')==b'not a wav'
+
+
+def t_only_engineer_messages_get_the_radio_signal():
+    with tempfile.TemporaryDirectory() as d:
+        h=Harness(d);played=[]
+        h.n.player_factory=lambda audio,volume:played.append(audio) or Player()
+        for source in ('engineer','coach'):
+            h.n._ticket=types.SimpleNamespace(message={'source':source});h.n._play(_wav())
+        h.n._ticket=None
+        assert played[0]==native.with_signal(_wav()) and played[1]==_wav()
+        h.n.close()
 
 
 def t_a_player_without_its_output_device_is_not_reported_as_spoken():
