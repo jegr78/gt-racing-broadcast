@@ -219,6 +219,9 @@ RACECAST_PROFILE=
   in `RACECAST_MIC`), so voice and picture stay in sync.
 - **`RACECAST_MIC_GAIN_DB`** *(optional)*: the mic's level in that mix relative to the
   game sound, in dB (default `0`, range -20 to +20).
+- **`RACECAST_RADIO_OUTPUT`** *(optional)*: the name of the playback device for the driver
+  radio's spoken replies ([details](Driver-Radio#send-the-replies-to-the-broadcast)). Empty
+  or `default` plays them on the system's default output. The relay reads it at start.
 - **`RACECAST_SIMULATION`** *(optional, default off)*: `1` turns on
   [simulation mode](Run-an-event#rehearse-in-simulation-mode), a rehearsal against
   simulated parties, configured with the `RACECAST_SIM_*` variables listed there

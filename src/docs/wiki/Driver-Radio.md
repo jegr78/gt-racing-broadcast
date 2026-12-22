@@ -370,7 +370,27 @@ English and uses the shared radio queue; urgent Engineer output has priority.
 OBS software mute does not pause listening. A hardware microphone mute
 removes its input signal too. Questions may remain audible through your normal
 broadcast microphone. Radio does not alter OBS sources, microphone filters or
-routing. Deliberately capture the PC output if you want replies in the broadcast.
+routing.
+
+### Send the replies to the broadcast
+
+The replies play on the system's default output unless you choose a device. To put them
+on air without capturing all PC sound, play them into a virtual audio cable that OBS
+captures:
+
+1. In the Control Center under **General Settings > Devices**, set **Radio voice** to the
+   cable's playback side and **Save**, or run
+   `racecast device-scan --radio-output "<name>"`. Both need OBS running and list devices
+   on Windows. Elsewhere, enter the device name as `RACECAST_RADIO_OUTPUT` in `.env`.
+2. Restart the relay.
+3. In OBS, add an audio input capture of the cable's recording side. Set its audio
+   monitoring to **Monitor and Output** so the driver hears the replies too.
+4. In OBS under **Settings > Audio > Advanced**, set **Monitoring Device** to the
+   headphones, not to **Default**. If the default output is ever the cable, OBS plays its
+   monitoring into the cable it records, and the sound feeds back into a constant roar.
+
+If the chosen device is missing, the reply stays text only, the voice status shows
+`playback_failed` and the relay log names the device.
 
 ## Speech and transcription services
 

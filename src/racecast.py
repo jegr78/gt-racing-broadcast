@@ -66,7 +66,7 @@
   racecast ui [--no-browser]                 # local Control Center web app (port 8089 / RACECAST_UI_PORT)
   racecast fonts restore [--force]           # re-add missing bundled overlay fonts; --force overwrites them in the library and every profile
   racecast freeport [PORT...] [--force]       # free a stuck feed port (default 53001-53003); kills orphaned holders, refuses a running relay/streams
-  racecast device-scan [--webcam VAL] [--capture VAL] [--mic VAL]  # enumerate OBS video-capture devices + microphones and save the pick(s) to .env (interactive when no flags given)
+  racecast device-scan [--webcam VAL] [--capture VAL] [--mic VAL] [--radio-output VAL]  # enumerate OBS video-capture devices + microphones + playback devices and save the pick(s) to .env (interactive when no flags given)
   racecast gt7-discover [--save] [--print] [--timeout N] [--pick I]  # find the PS4/PS5 running GT7 and save its IP
   racecast smoketest [--minutes N] [--json] [--force] [--no-report]   # post-update check: real event + director rundown against discovered live streams
   racecast preflight | speedtest [--json] | cookies [twitch] [browser] | graphics | media | brands | setup [--out PATH] | install-tools [--yes] [--update] | install-apps [--yes] [--update]
@@ -3920,12 +3920,13 @@ def device_name_for(devices, value):
 
 def _parse_device_scan_args(rest):
     """(webcam_token_or_None, capture_token_or_None, mic_token_or_None,
-    tyres_token_or_None). Only --webcam/--capture/--mic/--tyres are recognized;
-    anything else is a usage error."""
+    tyres_token_or_None, radio_output_token_or_None). Anything but --webcam/--capture/
+    --mic/--tyres/--radio-output is a usage error."""
     webcam = None
     capture = None
     mic = None
     tyres = None
+    radio_output = None
     i = 0
     while i < len(rest):
         arg = rest[i]
@@ -3941,15 +3942,26 @@ def _parse_device_scan_args(rest):
         elif arg == "--tyres" and i + 1 < len(rest):
             tyres = rest[i + 1]
             i += 2
+        elif arg == "--radio-output" and i + 1 < len(rest):
+            radio_output = rest[i + 1]
+            i += 2
         else:
             raise ValueError(
                 "usage: racecast device-scan [--webcam VAL] [--capture VAL] "
-                "[--mic VAL] [--tyres VAL]")
-    return webcam, capture, mic, tyres
+                "[--mic VAL] [--tyres VAL] [--radio-output VAL]")
+    return webcam, capture, mic, tyres, radio_output
+
+
+def radio_output_choices(devices):
+    """Playback devices keyed by NAME, which is what ffplay opens; the system default
+    keeps its value "default". Pure."""
+    return [{"name": d["name"], "value": "default" if d["value"] == "default" else d["name"]}
+            for d in devices or () if d.get("name")]
 
 
 def device_scan_cmd(rest):
-    """`racecast device-scan [--webcam VAL] [--capture VAL] [--mic VAL] [--tyres VAL]`.
+    """`racecast device-scan [--webcam VAL] [--capture VAL] [--mic VAL] [--tyres VAL]
+    [--radio-output VAL]`.
     Enumerate the OBS video-capture devices and microphones available to this
     machine (via a throwaway-scene OBS probe, no collection needs importing), then
     write the operator's picks to the machine .env as RACECAST_WEBCAM/RACECAST_CAPTURE/
@@ -3960,18 +3972,20 @@ def device_scan_cmd(rest):
     --tyres resolves against the SAME enumerated video device list as --webcam/--capture.
     Leave it unset, or pick the capture card itself, when one card carries the game:
     setup-assets then crops the tyres/fuel widget from the capture card's source (#597);
-    only a different device creates a second input. Without flags
+    only a different device creates a second input. --radio-output (Windows) stores the
+    playback device of the driver radio's voice as RACECAST_RADIO_OUTPUT. Without flags
     and on a TTY it prompts interactively; headless it just lists the devices and hints
     at the flags (never blocks on input())."""
     import obs_ws
     try:
-        webcam_tok, capture_tok, mic_tok, tyres_tok = _parse_device_scan_args(rest)
+        webcam_tok, capture_tok, mic_tok, tyres_tok, radio_tok = _parse_device_scan_args(rest)
     except ValueError as exc:
         sys.exit(str(exc))
     res = obs_ws.probe_device_options()
     devices, note = res["devices"], res["note"]
     mics, mic_note = res["mic"], res["mic_note"]
-    if not devices and not mics:
+    outputs = radio_output_choices(res["output"])
+    if not devices and not mics and not outputs:
         sys.exit(f"device-scan: {note or mic_note or 'no devices found'}. "
                  "Start OBS with obs-websocket enabled, then retry.")
     if devices:
@@ -3982,16 +3996,22 @@ def device_scan_cmd(rest):
         print("Available microphones:")
         for i, d in enumerate(mics, start=1):
             print(f"  {i}. {d['name']}")
-    if webcam_tok is None and capture_tok is None and mic_tok is None and tyres_tok is None:
+    if outputs:
+        print("Available playback devices (driver radio voice):")
+        for i, d in enumerate(outputs, start=1):
+            print(f"  {i}. {d['name']}")
+    if all(tok is None for tok in (webcam_tok, capture_tok, mic_tok, tyres_tok, radio_tok)):
         if not sys.stdin.isatty():
-            print("racecast: pass --webcam VAL, --capture VAL, --mic VAL, and/or "
-                 "--tyres VAL to select one (non-interactive session).")
+            print("racecast: pass --webcam VAL, --capture VAL, --mic VAL, --tyres VAL "
+                 "and/or --radio-output VAL to select one (non-interactive session).")
             return None
         webcam_tok = input("Webcam [index/name, blank=skip]: ")
         capture_tok = input("Capture [index/name, blank=skip]: ")
         mic_tok = input("Mic [index/name, blank=skip]: ")
         tyres_tok = input("Tyres/fuel capture, only for a second card "
                           "[index/name, blank=skip; unset = crop of the capture card]: ")
+        if outputs:
+            radio_tok = input("Driver radio voice output [index/name, blank=skip]: ")
     errors = []
     webcam_val, werr = resolve_device_selection(devices, webcam_tok or "")
     if werr:
@@ -4005,6 +4025,9 @@ def device_scan_cmd(rest):
     tyres_val, terr = resolve_device_selection(devices, tyres_tok or "")
     if terr:
         errors.append(f"tyres: {terr}")
+    radio_val, rerr = resolve_device_selection(outputs, radio_tok or "")
+    if rerr:
+        errors.append(f"radio output: {rerr}")
     if errors:
         sys.exit("device-scan: " + "; ".join(errors))
     updates = {}
@@ -4019,6 +4042,8 @@ def device_scan_cmd(rest):
             updates["RACECAST_MIC_NAME"] = mic_name
     if tyres_val is not None:
         updates["RACECAST_TYRES_CAPTURE"] = tyres_val
+    if radio_val is not None:
+        updates["RACECAST_RADIO_OUTPUT"] = radio_val
     if not updates:
         print("device-scan: nothing to write (no selection made).")
         return None
@@ -4026,7 +4051,10 @@ def device_scan_cmd(rest):
     if not res.get("ok"):
         sys.exit(f"device-scan: {res.get('error')}")
     print(f"device-scan: wrote {', '.join(sorted(updates))} to .env.")
-    print("Re-run `racecast setup` to bake these into the OBS collection.")
+    if set(updates) - {"RACECAST_RADIO_OUTPUT"}:
+        print("Re-run `racecast setup` to bake these into the OBS collection.")
+    if radio_val is not None:
+        print("Restart the relay to play the driver radio voice on that device.")
     return None
 
 
@@ -9792,7 +9820,8 @@ def devices_enumerate_data():
     """Control Center General-Settings data: the OBS video-capture devices
     (webcam/capture share one device list) and microphones (#307), each
     enumerated by a throwaway-scene OBS probe (no collection needs importing).
-    {ok, devices:[{name,value}], note, mic:[{name,value}], mic_note}. ok reflects
+    {ok, devices:[{name,value}], note, mic:[{name,value}], mic_note,
+    output:[{name,value}]} (playback devices for the driver radio voice). ok reflects
     the video enumeration only (webcam/capture, unchanged contract); mic_note
     explains a failed/empty mic list independently. The front-end disables each
     dropdown on its own signal. Never raises (obs_ws.probe_device_options is
@@ -9803,7 +9832,8 @@ def devices_enumerate_data():
             "devices": [{"name": d["name"], "value": d["value"]} for d in res["devices"]],
             "note": res["note"],
             "mic": [{"name": d["name"], "value": d["value"]} for d in res["mic"]],
-            "mic_note": res["mic_note"]}
+            "mic_note": res["mic_note"],
+            "output": radio_output_choices(res.get("output"))}
 
 
 def ps_discover_data():
@@ -9814,11 +9844,13 @@ def ps_discover_data():
             "note": res["note"], "from_relay": res["from_relay"]}
 
 
-def devices_write_data(webcam, capture, mic=None, tyres=None, path=None, mic_name=None):
+def devices_write_data(webcam, capture, mic=None, tyres=None, path=None, mic_name=None,
+                       radio_output=None):
     """Upsert the chosen webcam/capture/mic/tyres device ids into the machine .env
     (RACECAST_WEBCAM/RACECAST_CAPTURE/RACECAST_MIC/RACECAST_TYRES_CAPTURE; mic added
     #307, tyres/fuel capture added in the commentary-HUD work; unset or equal to the
-    capture card = the crop reuses the capture card's source, #597). A blank/None
+    capture card = the crop reuses the capture card's source, #597) and the driver radio
+    voice's playback device name (RACECAST_RADIO_OUTPUT). A blank/None
     value leaves that key unchanged; all blank -> {ok:false, error} (nothing to
     save). `path` is a test seam (mirrors env_upsert_data's), unused in production
     (resolves the real machine .env)."""
@@ -9833,6 +9865,8 @@ def devices_write_data(webcam, capture, mic=None, tyres=None, path=None, mic_nam
             updates["RACECAST_MIC_NAME"] = mic_name.strip()
     if (tyres or "").strip():
         updates["RACECAST_TYRES_CAPTURE"] = tyres.strip()
+    if (radio_output or "").strip():
+        updates["RACECAST_RADIO_OUTPUT"] = radio_output.strip()
     if not updates:
         return {"ok": False, "error": "no device selected"}
     return env_upsert_data(updates, path=path)

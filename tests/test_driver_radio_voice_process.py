@@ -24,6 +24,18 @@ def t_native_ipc_is_bounded_and_shutdown_owns_the_worker():
     finally:flood.close()
 
 
+def t_an_error_line_fails_a_process_that_still_exits_cleanly():
+    # ffplay exits with 0 when it cannot open its output device.
+    for line,expected in (('No more combinations to try, audio open failed',1),('harmless',0)):
+        owner=p.Owned([sys.executable,'-c','import sys;sys.stdin.buffer.read();print(%r,file=sys.stderr)'%line],
+                      b'fixture',config.execution_env(),error_line=b'audio open failed')
+        try:
+            until=time.monotonic()+10
+            while owner.poll() is None and time.monotonic()<until:time.sleep(.01)
+            assert owner.poll()==expected,(line,owner.poll())
+        finally:owner.close()
+
+
 def t_cleanup_failure_does_not_mark_an_owned_process_closed_or_release_it():
     # Every process primitive stays mocked in this failure path.
     owner=object.__new__(p.Owned)

@@ -797,12 +797,15 @@ def device_property_name(platform, kind="video"):
 VIDEO_INPUT_KIND_MATCHERS = ("av_capture_input", "dshow_input", "v4l2_input")
 AUDIO_INPUT_KIND_MATCHERS = ("coreaudio_input_capture", "wasapi_input_capture",
                              "pulse_input_capture")
+# Windows only: elsewhere OBS lists no playback device under the name ffplay needs.
+OUTPUT_KIND_MATCHERS = ("wasapi_output_capture",)
 
 # Throwaway names for the device-enumeration probe: a temp scene plus disabled temp
 # inputs. They never appear in program output and are always removed afterwards.
 PROBE_SCENE_NAME = "__racecast_device_probe__"
 PROBE_VIDEO_INPUT = "__racecast_probe_video__"
 PROBE_MIC_INPUT = "__racecast_probe_mic__"
+PROBE_OUTPUT_INPUT = "__racecast_probe_output__"
 
 
 def pick_input_kind(kind_list, matchers):
@@ -842,12 +845,13 @@ def parse_property_items(payload):
 
 
 def probe_device_options(host="127.0.0.1", port=None, password=None, timeout=2.0):
-    """Enumerate the local video-capture and microphone devices OBS offers, WITHOUT
+    """Enumerate the local video-capture, microphone and (Windows) playback devices OBS offers, WITHOUT
     any solo collection imported, which is exactly what OBS shows when you add a
     capture source by hand. Opens one session, creates a throwaway scene plus a
     disabled temp input of the platform capture kind, reads its device dropdown,
     then removes both. Returns {"devices": [...], "note": str, "mic": [...],
-    "mic_note": str}, each list being [{name, value, enabled}].
+    "mic_note": str, "output": [...], "output_note": str}, each list being
+    [{name, value, enabled}].
 
     Best-effort: an unreachable OBS, a missing capture kind or a protocol surprise
     gives empty lists and a readable note, and NEVER raises. The throwaway scene and
@@ -861,8 +865,10 @@ def probe_device_options(host="127.0.0.1", port=None, password=None, timeout=2.0
     probe's pre-clear RemoveScene reclaims any straggler."""
     session, note = _connect(host, port, password, timeout)
     if session is None:
-        return {"devices": [], "note": note, "mic": [], "mic_note": note}
-    out = {"devices": [], "note": "", "mic": [], "mic_note": ""}
+        return {"devices": [], "note": note, "mic": [], "mic_note": note,
+                "output": [], "output_note": note}
+    out = {"devices": [], "note": "", "mic": [], "mic_note": "",
+           "output": [], "output_note": ""}
     created = []
     scene_made = False
 
@@ -906,10 +912,17 @@ def probe_device_options(host="127.0.0.1", port=None, password=None, timeout=2.0
                 device_property_name(sys.platform, kind="audio"))
         else:
             out["mic_note"] = "no audio capture input kind in this OBS"
+        output_kind = pick_input_kind(kinds, OUTPUT_KIND_MATCHERS)
+        if output_kind:
+            out["output"], out["output_note"] = read_options(
+                PROBE_OUTPUT_INPUT, output_kind, AUDIO_DEVICE_PROPERTY_NAMES["win"])
+        else:
+            out["output_note"] = "OBS lists playback devices on Windows only"
     except Exception as exc:                         # noqa: BLE001  best-effort contract
         reason = str(exc) or exc.__class__.__name__
         out["note"] = out["note"] or reason
         out["mic_note"] = out["mic_note"] or reason
+        out["output_note"] = out["output_note"] or reason
     finally:
         for name in created:
             try:

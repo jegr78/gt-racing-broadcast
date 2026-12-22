@@ -1117,7 +1117,8 @@ def make_handler(ctx):
                 try:
                     result = ctx["devices_write"](body.get("webcam"), body.get("capture"),
                                                   body.get("mic"), body.get("tyres"),
-                                                  mic_name=body.get("mic_name"))
+                                                  mic_name=body.get("mic_name"),
+                                                  radio_output=body.get("radio_output"))
                 except Exception as exc:
                     return self._json({"ok": False,
                                        "error": f"could not save device selection: {exc}"},
