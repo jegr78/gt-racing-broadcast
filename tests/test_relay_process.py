@@ -28,6 +28,14 @@ def t_the_bound_relay_records_itself():
         assert os.listdir(d) == [os.path.basename(rp.record_path(d, 8088))], "no temporary file stays"
 
 
+def t_the_first_relay_of_an_install_records_itself():
+    with tempfile.TemporaryDirectory() as d:
+        base = os.path.join(d, "runtime")
+        assert rp.write_record(base, 8088, os.path.join(base, "demo"), frozen=False), \
+            "a fresh install has no runtime folder yet"
+        assert rp.owner(base, 8088).pid == os.getpid()
+
+
 def t_a_frozen_relay_is_tracked_by_its_launcher():
     with tempfile.TemporaryDirectory() as d:
         rp.write_record(d, 8088, d, frozen=True, identity=lambda pid: "relay")

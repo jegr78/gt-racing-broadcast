@@ -19101,7 +19101,9 @@ def main():
                  f"('racecast relay stop'), then check 'racecast status' / 'racecast preflight' "
                  f"to see what holds the port.")
     if args.runtime_base:   # before the first answer, so a reader of the port finds the record
-        relay_process.write_record(args.runtime_base, args.http_port, runtime)
+        if not relay_process.write_record(args.runtime_base, args.http_port, runtime):
+            LOG.warning("could not record this relay in %s: 'racecast relay stop' then needs "
+                        "relay.pid", args.runtime_base)
     serve_control_servers(servers)
     LOG.info("control port %s bound; reading the Google Sheet", args.http_port)
 

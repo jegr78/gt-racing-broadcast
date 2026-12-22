@@ -40,7 +40,7 @@ def _launcher(identity):
 
 def write_record(base, port, runtime, frozen=None, started=simulation.process_started,
                  identity=services.relay_identity):
-    """Called by the relay that just bound `port`. Best effort."""
+    """Called by the relay that just bound `port`. False when it could not be written."""
     frozen = bool(getattr(sys, "frozen", False)) if frozen is None else frozen
     pid = os.getpid()
     launcher = _launcher(identity) if frozen else None
@@ -51,6 +51,7 @@ def write_record(base, port, runtime, frozen=None, started=simulation.process_st
     path = record_path(base, port)
     tmp = f"{path}.{pid}.tmp"
     try:
+        os.makedirs(base, exist_ok=True)
         with open(tmp, "w", encoding="utf-8") as fh:
             json.dump(doc, fh)
         atomic_replace.replace(tmp, path)
