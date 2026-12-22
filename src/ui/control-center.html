@@ -313,6 +313,7 @@
           <div class="row"><span class="name">Active profile</span>
             <select id="profile-select" aria-label="Active league profile" onchange="useProfile(this.value)"></select>
             <span class="dim grow" id="profile-hint"></span></div>
+          <div class="enverr" id="profile-switch-err" hidden></div>
           <div class="enverr" id="profile-switch-note" hidden></div>
           <p class="envhint">Export a profile to share the whole league (settings, overlay, and
             optionally graphics/media) with another producer. They import the zip here.</p>
@@ -1998,6 +1999,9 @@ async function refresh() {
   } catch (e) { return; }            // server gone (quit), keep the last state
   if (!s.ok) return;                 // status provider error, keep the last state
   lastStatus = s;
+  // The CLI or another tab switched the league: show what is active now.
+  if (profilesShown && (s.active_profile || null) !== activeProfile) loadProfiles();
+  else offerRestart(s);
   $('linux-admin-actions').hidden = !(s.os || '').startsWith('linux');
   $('ver').textContent = s.version;
   $('sim-badge').hidden = !s.simulation;
@@ -3676,6 +3680,7 @@ async function loadLeagueEventRef() {
   if ((d.warnings || []).length) { $('ls-err').hidden = false; $('ls-err').textContent = d.warnings.join('\n'); }
 }
 
+let profilesShown = false;                // activeProfile holds an answer of /api/profiles
 async function loadProfiles(force) {
   let d;
   try { d = await (await fetch('/api/profiles', {cache: 'no-store'})).json(); }
@@ -3692,7 +3697,12 @@ async function loadProfiles(force) {
     o.textContent = p.display + (p.sheet_set ? '' : ' — no sheet');
     sel.appendChild(o);
   });
-  if (d.active) sel.value = d.active;
+  if (!d.active) {                        // never let the first league read as the active one
+    const none = document.createElement('option');
+    none.value = ''; none.textContent = 'no active profile'; none.disabled = true;
+    sel.prepend(none);
+  }
+  sel.value = d.active || '';
   // "copy from" template list: the bundled example + every existing profile
   const from = $('newprofile-from');
   from.textContent = '';
@@ -3705,12 +3715,14 @@ async function loadProfiles(force) {
     from.appendChild(o);
   });
   activeProfile = d.active || null;
+  profilesShown = true;
   if (timingHostLoaded && (force || profileSectionsFor !== activeProfile)) loadProfileSections();
   const label = d.active || 'no profile';
   $('profile-active-sub').textContent = label;
   const nameEl = $('active-profile-name');
   if (nameEl) nameEl.textContent = label;
   setHeaderLogo(d.active, d.logo);
+  offerRestart(lastStatus);
   const plist = $('profile-list');
   plist.textContent = '';
   profiles.forEach(p => {
@@ -3767,29 +3779,36 @@ function applyKindGating(data) {
 }
 
 async function useProfile(name) {
-  if (name === activeProfile) return;     // no-op: already active
+  if (!name || name === activeProfile) return;   // no-op: already active
+  const relay = lastStatus && lastStatus.relay;
+  if (relay && relay.alive && relay.profile && relay.profile !== name
+      && !await confirmModal('The relay runs "' + relay.profile + '" and keeps serving it until it '
+                             + 'restarts. Switch the Control Center to "' + name + '"?')) {
+    $('profile-select').value = activeProfile || '';
+    return;
+  }
   let d;
   try {
     d = await (await fetch('/api/profile/use', {method: 'POST',
         headers: {'Content-Type': 'application/json'},
         body: JSON.stringify({name})})).json();
   } catch (e) {
-    showProfileErr('profile-switch-note', 'Control Center not reachable.');
+    showProfileErr('profile-switch-err', 'Control Center not reachable.');
     $('profile-select').value = activeProfile || '';
     return;
   }
   if (!d.ok) {
-    showProfileErr('profile-switch-note', d.error || 'could not switch profile');
+    showProfileErr('profile-switch-err', d.error || 'could not switch profile');
     $('profile-select').value = activeProfile || '';
     return;
   }
-  $('profile-switch-note').hidden = true;
+  $('profile-switch-err').hidden = true;
   activeProfile = d.active || name;
   tmReset();                              // the recordings belong to the profile
   loadProfiles();
   loadProfileEnv();
   refresh();
-  offerRestart();                         // running services still serve the old league
+  offerRestart(lastStatus);               // a running relay still serves the old league
 }
 
 function onKindChange() {
@@ -3855,35 +3874,29 @@ async function importProfile(input, force) {
     input.value = ''; return;
   }
   input.value = '';
-  if (await confirmModal('Imported "' + d.display + '". Switch to it now?')) {
-    // Best-effort: a failed switch must not stop the list from refreshing.
-    try {
-      await fetch('/api/profile/use', {method: 'POST',
-        headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify({name: d.name})});
-    } catch (e) { /* switch failed; the import still succeeded */ }
-  }
-  loadProfiles();
+  const use = await confirmModal('Imported "' + d.display + '". Switch to it now?');
+  await loadProfiles();                   // the choice must know the league before it switches
+  if (use) await useProfile(d.name);
 }
 
 // After a profile switch the relay still serves the previous league until it is
-// restarted, being the profile-scoped singleton. Offer a one-click restart while it
-// runs; nothing restarts without the producer clicking. Companion is deliberately not
+// restarted, being the profile-scoped singleton. Offer a one-click restart while the
+// running relay's league is not the active one; every status poll checks again, so the
+// note goes once they match. Nothing restarts without the producer clicking. Companion is deliberately not
 // offered: its config is machine-global (one config.json, only bind_ip, and the
 // buttons are shared across leagues), so a profile switch never changes what it
-// serves. Best-effort against the cached status.
-function offerRestart() {
+// serves.
+function offerRestart(s) {
   const note = $('profile-switch-note');
-  const s = lastStatus;
-  if (!s) {                               // status unknown, generic hint only
-    note.hidden = false;
-    note.textContent = 'Switched. If the relay is running, restart it to apply the new league.';
-    return;
-  }
-  const relayUp = !!(s.relay && s.relay.alive);
-  if (!relayUp) { note.hidden = true; return; }
-  note.hidden = false;
-  note.textContent = 'Relay still serving the previous league — restart to apply. ';
+  const relay = s && s.relay;
+  const stale = !!(relay && relay.alive && relay.profile && activeProfile
+                   && relay.profile !== activeProfile);
+  if (note.hidden === !stale && (!stale || note.dataset.league === relay.profile)) return;
+  note.hidden = !stale;
+  note.textContent = '';
+  note.dataset.league = stale ? relay.profile : '';
+  if (!stale) return;
+  note.textContent = 'The relay serves "' + relay.profile + '". Restart it to apply the active league. ';
   const btn = document.createElement('button');
   btn.textContent = 'Restart now';
   btn.onclick = () => op('relay-restart', true);
