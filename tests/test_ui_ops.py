@@ -25,11 +25,16 @@ def t_shift_reference_job_only_accepts_a_bounded_car_id():
 
 def t_relay_status_data_running():
     awake = {"held": True, "method": "caffeinate", "note": ""}
-    d = rc.relay_status_data(read_pid=lambda p: 4242,
-                              alive=lambda pid: True,
-                              probe=lambda: {"keep_awake": awake}, mode=lambda: "simulation")
+    saved = rc._running_relay_profile
+    rc._running_relay_profile = lambda: "clr"
+    try:
+        d = rc.relay_status_data(read_pid=lambda p: 4242,
+                                 alive=lambda pid: True,
+                                 probe=lambda: {"keep_awake": awake}, mode=lambda: "simulation")
+    finally:
+        rc._running_relay_profile = saved
     assert d == {"pid": 4242, "alive": True, "port": 8088, "http_ok": True, "starting": False,
-                 "untracked": False, "keep_awake": awake, "mode": "simulation", "schedule_mode": None}
+                 "untracked": False, "profile": "clr", "keep_awake": awake, "mode": "simulation", "schedule_mode": None}
 
 
 def t_relay_status_data_carries_the_running_relays_schedule_mode():
@@ -97,6 +102,110 @@ console.log(JSON.stringify([
         "control OK on port 8088",
         "control OK on port 8088 · not in relay.pid, Start tracks it again", "relay starting: reading the Google Sheet",
         "relay control not responding"], f"a starting relay is its own state: {res.stdout}"
+
+
+def _node(script):
+    node = shutil.which("node")
+    if not node:
+        print("  (node not installed, JS check skipped)")
+        return None
+    res = subprocess.run([node, "-"], input=script, capture_output=True, text=True,
+                         encoding="utf-8", errors="replace", timeout=30)
+    assert res.returncode == 0, res.stderr
+    return json.loads(res.stdout)
+
+
+def t_control_center_restart_note_compares_the_relays_profile_with_the_active_one():
+    seen = _node("""
+let activeProfile = 'jegr';
+const note = {hidden: true, textContent: '', dataset: {}, appendChild() {}};
+const $ = () => note, document = {createElement: () => ({})}, op = () => {};
+""" + _control_center_function("offerRestart") + """
+const s = (alive, profile) => ({relay: {alive, profile}}), seen = [];
+const show = st => { offerRestart(st); seen.push(note.hidden ? '' : note.textContent); };
+show(s(true, 'jegr')); show(s(true, 'clr')); show(s(true, 'other')); show(s(true, 'jegr'));
+show(s(false, 'clr')); show(null);
+console.log(JSON.stringify(seen));
+""")
+    if seen is None:
+        return
+    assert seen[0] == "", "a relay of the active league needs no restart"
+    assert '"clr"' in seen[1] and '"other"' in seen[2], seen
+    assert seen[3:] == ["", "", ""], f"the note goes once they match or no relay runs: {seen}"
+
+
+def t_control_center_asks_before_leaving_a_running_relays_league():
+    with open(os.path.join(ROOT, "src", "ui", "control-center.html"), encoding="utf-8") as fh:
+        html = fh.read()
+    use = html[html.index("async function useProfile("):]
+    use = use[:use.index("\n}") + 2]
+    seen = _node("""
+let activeProfile = 'jegr', answer = false, asked = [], posted = [];
+let lastStatus = {relay: {alive: true, profile: 'jegr'}};
+const els = {'profile-select': {value: 'clr'}, 'profile-switch-err': {hidden: true}};
+const $ = id => els[id], confirmModal = async t => { asked.push(t); return answer; };
+const fetch = async (u, o) => { posted.push(JSON.parse(o.body).name);
+  return {json: async () => ({ok: true, active: posted[posted.length - 1]})}; };
+const showProfileErr = () => {}, tmReset = () => {}, loadProfiles = () => {},
+      loadProfileEnv = () => {}, refresh = () => {}, offerRestart = () => {};
+""" + use + """
+(async () => {
+  const out = [];
+  const step = async name => { await useProfile(name);
+    out.push([asked.length, posted.slice(), els['profile-select'].value]); };
+  await step(''); await step('clr'); answer = true; await step('clr');
+  await step('jegr');
+  lastStatus = {relay: {alive: false, profile: ''}}; await step('clr');
+  console.log(JSON.stringify(out));
+})();
+""")
+    if seen is None:
+        return
+    assert seen[0][:2] == [0, []], f"the empty choice switches nothing: {seen}"
+    assert seen[1] == [1, [], "jegr"], f"declined: no switch, the select shows the active league: {seen}"
+    assert seen[2][:2] == [2, ["clr"]], seen
+    assert seen[3][:2] == [2, ["clr", "jegr"]], f"back to the relay's own league asks nothing: {seen}"
+    assert seen[4][:2] == [2, ["clr", "jegr", "clr"]], f"no relay, no question: {seen}"
+
+
+def _page_part(start, end):
+    with open(os.path.join(ROOT, "src", "ui", "control-center.html"), encoding="utf-8") as fh:
+        html = fh.read()
+    part = html[html.index(start):]
+    return part[:part.index(end)]
+
+
+def t_control_center_shows_an_empty_choice_without_an_active_profile():
+    choice = _page_part("  if (!d.active) {", "  // \"copy from\"")
+    seen = _node("""
+const document = {createElement: () => ({})};
+const run = d => { const sel = {options: ['clr', 'jegr'], value: 'clr',
+                                prepend(o) { this.options.unshift(o.value + '|' + o.textContent); }};
+""" + choice + """
+  return [sel.value, sel.options[0]]; };
+console.log(JSON.stringify([run({active: null}), run({active: 'jegr'})]));
+""")
+    assert seen in (None, [["", "|no active profile"], ["jegr", "clr"]]), \
+        f"the first league must never read as the active one: {seen}"
+
+
+def t_control_center_follows_a_switch_made_elsewhere():
+    follow = _page_part("  // The CLI or another tab switched", "  $('linux-admin-actions')")
+    seen = _node("""
+let activeProfile = 'jegr', profilesShown = false, did = [];
+const loadProfiles = () => did.push('load'), offerRestart = () => did.push('note');
+const poll = s => { did = [];
+""" + follow + """
+  return did; };
+const out = [poll({active_profile: 'other'})];
+profilesShown = true;
+out.push(poll({active_profile: 'other'}), poll({active_profile: 'jegr'}));
+activeProfile = null; out.push(poll({active_profile: null}));
+activeProfile = 'jegr'; out.push(poll({}));
+console.log(JSON.stringify(out));
+""")
+    assert seen in (None, [["note"], ["load"], ["note"], ["note"], ["note"]]), \
+        f"an open page reloads the league only when the server names another one: {seen}"
 
 
 def t_an_http_league_url_row_shows_the_unencrypted_note_and_https_does_not():
@@ -201,7 +310,7 @@ def t_relay_status_data_stopped_skips_http_probe():
                               alive=lambda pid: False,
                               probe=lambda: probed.append(1) or {})
     assert d == {"pid": None, "alive": False, "port": 8088, "http_ok": False, "starting": False,
-                 "untracked": False, "keep_awake": None, "mode": None, "schedule_mode": None}
+                 "untracked": False, "profile": "", "keep_awake": None, "mode": None, "schedule_mode": None}
     assert probed == []   # never probe HTTP for a dead relay
 
 
@@ -276,6 +385,7 @@ def t_ui_status_payload_shape():
         cookies=lambda: {"level": "WARN", "detail": "x"},
         apps_running=lambda: {"obs": False, "discord": False})
     assert payload == {"version": rc.version(), "os": rc.sys.platform,
+                       "active_profile": rc._active_profile_name(),
                        "relay": {"alive": False},
                        "companion": {"running": False}, "streams": [],
                        "tailscale_ip": None,

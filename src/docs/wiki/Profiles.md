@@ -109,6 +109,12 @@ racecast profile new <name> --from example   # copy the template into profiles/<
 racecast profile use <slug>                  # make it active
 ```
 
+In the Control Center the **Active profile** choice does the same. While a relay runs it asks
+first, because the relay keeps serving its own league until it restarts; the note below the
+choice offers that restart and goes once the relay serves the active league. A
+`RACECAST_PROFILE` in the environment or `.env` overrides the choice, so the switch is refused
+with that reason. `app.log` records every switch.
+
 Then run the per-league setup steps for it: `racecast graphics`, `racecast media`,
 `racecast setup`: exactly as for the first league. They all act on the active profile.
 

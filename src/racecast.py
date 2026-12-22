@@ -76,7 +76,7 @@
   racecast update [--check] [--yes] [--tag TAG]   # self-update the binary (--tag installs an exact release)
   racecast --version
 """
-import atexit, contextlib, glob, hashlib, io, json, os, re, shutil, sys, tempfile, threading, time, webbrowser, zipfile
+import atexit, contextlib, glob, hashlib, io, json, logging, os, re, shutil, sys, tempfile, threading, time, webbrowser, zipfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 # Adapters (added in later tasks) import sibling modules from scripts/ at module
@@ -515,8 +515,13 @@ def _force_utf8_io(streams=None):
 def _load_env_frozen():
     """Frozen binary: load <exe-dir>/.env into os.environ (existing env wins).
     The scripts' own load_dotenv() can't find it, their marker walk starts in
-    the throwaway _MEIPASS dir, but they all let real env vars take precedence."""
+    the throwaway _MEIPASS dir, but they all let real env vars take precedence.
+    A source run takes only RACECAST_PROFILE from its .env, so every reader of the active
+    profile agrees with config.resolve_config, which reads that file itself."""
     if not IS_FROZEN:
+        selected = _read_env_file().get("RACECAST_PROFILE")
+        if selected:
+            os.environ.setdefault("RACECAST_PROFILE", selected)
         return
     # _app_home (not dirname): a macOS .app nests the exe under Contents/MacOS/,
     # so .env lives next to the bundle, not inside it; _real_executable also maps
@@ -2965,6 +2970,7 @@ def relay_status_data(read_pid=None, alive=None, probe=None, mode=None, starting
     schedule = status.get("mode") if isinstance(status, dict) else None
     return {"pid": pid, "alive": is_alive, "port": _relay_port(),
             "untracked": bool(is_alive and pid != filed),
+            "profile": _running_relay_profile() if is_alive else "",
             "http_ok": status is not None, "starting": booting,
             "keep_awake": awake if isinstance(awake, dict) else None,
             "mode": ((mode or _running_relay_run_mode)() or "live") if is_alive else None,
@@ -9373,7 +9379,13 @@ def profile_use_data(name, set_active=None):
     try:
         root = _env_base(IS_FROZEN, _real_executable(), HERE)
         runtime_root = _runtime_base_dir()
+        forced = os.environ.get("RACECAST_PROFILE")
+        if forced and forced != name:
+            return {"ok": False, "error": f"RACECAST_PROFILE={forced} overrides the switch. Remove "
+                    "it from .env, or start the Control Center without --profile, then restart it"}
+        before = _active_profile_name()
         (set_active or pa.set_active_profile)(root, runtime_root, name)
+        logging.getLogger("racecast.app").info("active profile: %s -> %s", before or "(none)", name)
         return {"ok": True, "active": name}
     except ValueError as exc:
         return {"ok": False, "error": str(exc)}
@@ -9408,6 +9420,7 @@ def ui_status_payload(relay=None, companion=None, streams=None, tailscale=None,
     in assets_status_data() behind the on-demand /api/assets.
     apps_running: OBS/Discord running-state used by the Event overview."""
     return {"version": version(),
+            "active_profile": _active_profile_name(),
             "os": sys.platform,            # lets the UI hide OS-inapplicable app actions
             "relay": (relay or relay_status_data)(),
             "companion": (companion or companion_status_data)(),

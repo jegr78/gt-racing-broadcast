@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Stdlib checks for the racecast dispatcher routing. Run: python3 tests/test_racecast.py"""
-import contextlib, importlib.util, io, json, os, re, sys, tempfile, threading, time
+import contextlib, importlib.util, io, json, logging, os, re, sys, tempfile, threading, time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -4724,6 +4724,33 @@ def t_profile_use_data_switches_pointer():
         assert d == {"ok": True, "active": "demo"}
         with open(os.path.join(td, "runtime", "active-profile")) as fh:
             assert fh.read().strip() == "demo"
+
+
+def t_profile_use_data_refuses_a_switch_the_environment_overrides():
+    switched, records = [], []
+    handler = logging.Handler()
+    handler.emit = lambda r: records.append(r.getMessage())
+    log = logging.getLogger("racecast.app")
+    level = log.level
+    log.addHandler(handler)
+    log.setLevel(logging.INFO)
+    saved = os.environ.get("RACECAST_PROFILE")
+    try:
+        os.environ["RACECAST_PROFILE"] = "clr"
+        d = m.profile_use_data("demo", set_active=lambda *a: switched.append(a))
+        assert d["ok"] is False and "RACECAST_PROFILE=clr" in d["error"] and not switched, (d, switched)
+        assert not records, "a refused switch is not logged as one"
+        os.environ.pop("RACECAST_PROFILE")
+        d = m.profile_use_data("demo", set_active=lambda *a: switched.append(a))
+        assert d == {"ok": True, "active": "demo"} and len(switched) == 1, d
+        assert any("-> demo" in r for r in records), f"app.log names every switch: {records}"
+    finally:
+        log.removeHandler(handler)
+        log.setLevel(level)
+        if saved is None:
+            os.environ.pop("RACECAST_PROFILE", None)
+        else:
+            os.environ["RACECAST_PROFILE"] = saved
 
 
 def t_profile_use_data_unknown_is_error():
