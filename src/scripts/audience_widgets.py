@@ -556,19 +556,20 @@ class Runtime:
         self.cache = cache or MetricCache(clock=clock)
         self.clock = clock
 
+    def _on_air(self, widget):
+        now = self.clock()
+        row = normalize(widget, self.cache.read(widget["source"], widget["metric"]), now=now)
+        if widget["metric"] == "viewers" and not row["available"]:
+            # Viewer widgets stay on air: no count shows as 0.
+            row = normalize(widget, Sample(0, "available", now, age_seconds=0), now=now)
+        return row
+
     def data(self):
         try:
             definitions = self.store.read()["widgets"] if self.store else []
             return {
                 "ok": True,
-                "widgets": [
-                    normalize(
-                        widget,
-                        self.cache.read(widget["source"], widget["metric"]),
-                        now=self.clock(),
-                    )
-                    for widget in definitions
-                ],
+                "widgets": [self._on_air(widget) for widget in definitions],
             }
         except (OSError, ValueError):
             return {"ok": False, "error": "Could not read audience configuration"}

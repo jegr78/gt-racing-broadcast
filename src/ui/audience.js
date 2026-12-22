@@ -17,10 +17,31 @@
     const n = Math.abs(value) < .5 * 10 ** -places ? 0 : value;
     return new Intl.NumberFormat('en-US', {minimumFractionDigits: places, maximumFractionDigits: places}).format(n);
   }
+  function paint(el, row) {
+    put(el,'.audience-label',typeof row.label === 'string' ? row.label : '');
+    put(el,'.audience-value',format(row.value,row.decimals,row.precision));
+    put(el,'.audience-unit',typeof row.unit === 'string' ? row.unit : '');
+    const hasTarget = Number.isFinite(row.target);
+    const target = put(el,'.audience-target',hasTarget ? ' / ' + format(row.target,row.decimals) : '');
+    if (target) target.hidden = !hasTarget;
+    const percentage = put(el,'.audience-percent',hasTarget && Number.isFinite(row.percentage)
+      ? format(row.percentage,0) + '%' : '');
+    if (percentage) percentage.hidden = !hasTarget || !Number.isFinite(row.percentage);
+    const track = el.querySelector('.audience-track');
+    const fill = el.querySelector('.audience-fill');
+    if (track) track.hidden = !hasTarget || !Number.isFinite(row.fill);
+    if (fill) fill.style.width = Number.isFinite(row.fill) ? Math.max(0,Math.min(100,row.fill)) + '%' : '0%';
+  }
+  // A viewer widget stays on air with 0 when its count expires; every other metric hides.
   function expire(root, now = performance.now()) {
     widgets(root).forEach(el => {
-      const deadline = deadlines.get(el);
-      if (deadline !== undefined && now >= deadline) el.hidden = true;
+      const held = deadlines.get(el);
+      if (!held || now < held.at) return;
+      if (held.row.metric !== 'viewers') { el.hidden = true; return; }
+      const start = Number.isFinite(held.row.start) ? held.row.start : 0;
+      const percentage = Number.isFinite(held.row.target) ? -start * 100 / (held.row.target - start) : null;
+      paint(el,{...held.row,value:0,percentage,fill:percentage});
+      deadlines.delete(el);
     });
   }
   function render(root, data, now = performance.now(), transitMs = 0) {
@@ -34,22 +55,10 @@
         deadlines.delete(el);
         return;
       }
-      put(el,'.audience-label',typeof row.label === 'string' ? row.label : '');
-      put(el,'.audience-value',format(row.value,row.decimals,row.precision));
-      put(el,'.audience-unit',typeof row.unit === 'string' ? row.unit : '');
-      const hasTarget = Number.isFinite(row.target);
-      const target = put(el,'.audience-target',hasTarget ? ' / ' + format(row.target,row.decimals) : '');
-      if (target) target.hidden = !hasTarget;
-      const percentage = put(el,'.audience-percent',hasTarget && Number.isFinite(row.percentage)
-        ? format(row.percentage,0) + '%' : '');
-      if (percentage) percentage.hidden = !hasTarget || !Number.isFinite(row.percentage);
-      const track = el.querySelector('.audience-track');
-      const fill = el.querySelector('.audience-fill');
-      if (track) track.hidden = !hasTarget || !Number.isFinite(row.fill);
-      if (fill) fill.style.width = Number.isFinite(row.fill) ? Math.max(0,Math.min(100,row.fill)) + '%' : '0%';
+      paint(el,row);
       const deadline = row.holdFor === null ? Infinity
         : Number.isFinite(row.holdFor) ? now + Math.max(0,Math.min(120,row.holdFor) - transit) * 1000 : now;
-      deadlines.set(el,deadline);
+      deadlines.set(el,{at:deadline,row});
       el.hidden = false;
     });
     expire(root,now);

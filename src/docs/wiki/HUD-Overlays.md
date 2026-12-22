@@ -392,9 +392,10 @@ target remain visible; the bar stops at 100%. Without a target, the widget shows
 its number and hides the target, bar and percentage.
 
 Automatic platform values use the same data contract; connection and fetching
-are handled by the platform integrations. Unknown or unavailable values are
-never shown as zero. A transiently stale last-good automatic value can remain
-visible for at most 120 seconds after its last successful update. It then hides,
+are handled by the platform integrations. Viewer widgets always stay on air:
+without a live count they show **0**. For every other metric, unknown or unavailable
+values are never shown as zero. A transiently stale last-good automatic value can remain
+visible for at most 120 seconds after its last successful update. It then hides, or shows 0 for viewers,
 including when the relay cannot be reached. Manual values retain their last
 known value when the relay is briefly unavailable.
 
@@ -472,7 +473,7 @@ not add provider requests. Quota/rate errors back off. A transient failure can
 hold a last-good automatic value for at most 120 seconds from its successful
 observation. The value then hides, including when the relay is unavailable.
 Invalid authorization, disconnect, changed targets and missing/hidden counts hide
-values immediately. A real zero remains visible. If YouTube rejects the API key
+values immediately. A viewer widget shows **0** in all these cases instead of hiding. A real zero remains visible. If YouTube rejects the API key
 (invalid key, restrictions, or the Data API not enabled), the relay checks it
 again every 15 minutes, so a fix in Google Cloud recovers without any racecast
 step. Only a new key needs you: enter it and choose **Verify selected targets**,
@@ -483,7 +484,7 @@ YouTube sends no count while nobody watches, so the widget then shows **0**. It
 also shows **0** if the channel hides its viewer count, because YouTube's answer
 is the same in both cases.
 Upcoming, ended and inaccessible broadcasts have no viewer count, even if an old
-API field remains. Likes can remain available after the broadcast ends. YouTube
+API field remains, and the widget shows **0** for them too. Likes can remain available after the broadcast ends. YouTube
 public subscriber counts are rounded to three significant figures; the widget
 shows the number as YouTube reports it, without a marker. They do not support exact
 net goals. Video likes support **Net since
@@ -523,8 +524,8 @@ live videos runs only when the set of live videos changes.
 platforms in one widget, for a [solo simulcast](Solo-Simulcast). Set up the
 YouTube connection and the Twitch connection first; the widget uses the video or
 channel selected there. A platform that is offline, not connected or without a
-count for 120 seconds is left out, and the widget shows the other one alone. When
-neither has a count, the widget hides. Someone who watches on both platforms
+count for 120 seconds adds nothing, and the widget shows the other one alone. When
+neither has a count, the widget shows **0**. Someone who watches on both platforms
 counts twice. The widget shows a total only, without a net goal.
 
 ### Twitch output metrics
@@ -567,8 +568,7 @@ authorization expires, whichever comes first.
 
 Viewers refresh every 30 seconds, active subscriptions and followers every 60
 seconds when used by saved widgets. Additional browser sources and status reads share the
-relay cache. An offline channel has no live viewer value. A live stream reporting
-zero viewers displays zero. Missing subscription scope or authorization for a
+relay cache. An offline channel shows zero viewers. Missing subscription scope or authorization for a
 different broadcaster leaves viewers usable and subscriptions unavailable.
 Anonymous public chat, capture and feed ingest need no new OAuth connection.
 
@@ -586,7 +586,8 @@ a new baseline.
 
 Rate limits and temporary failures back off. A last-good transiently stale value
 hides at its original 120-second deadline. Offline, missing permission, revoked
-authorization and disconnect hide affected values immediately. Tokens are
+authorization and disconnect hide affected values immediately; viewer widgets show
+**0** instead. Tokens are
 validated on startup and at least hourly, including when no widget is using
 Twitch. The relay renews authorization by itself: shortly before expiry, after
 the producer PC wakes from sleep, and whenever Twitch rejects a token early. It

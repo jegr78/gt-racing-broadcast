@@ -4241,12 +4241,12 @@ function audienceSourceChanged() {
   $('audience-value').disabled = value !== 'manual:value';
   $('audience-source-note').textContent = value === 'youtube:subscribers'
     ? 'Approximate public subscriber total, rounded to three significant figures. Exact net goals are unavailable.'
-    : value === 'youtube:viewers' ? 'Concurrent viewers while the selected broadcast is live. Upcoming, ended and unavailable counts stay hidden.'
+    : value === 'youtube:viewers' ? 'Concurrent viewers while the selected broadcast is live, otherwise 0.'
     : value === 'youtube:likes' ? 'Likes on the selected output video. Net goals require an explicit fresh baseline.'
-    : value === 'twitch:viewers' ? 'Current concurrent viewers on the selected output channel. Offline is unavailable; live zero is a real value.'
+    : value === 'twitch:viewers' ? 'Current concurrent viewers on the selected output channel, 0 while it is offline.'
     : value === 'twitch:subscriptions' ? 'Current active paid subscriptions. Net means active change since your baseline, including decreases. It does not count all new-sub events.'
     : value === 'twitch:followers' ? 'Current followers of the selected output channel. Net means the change since your baseline, including unfollows.'
-    : value === 'combined:viewers' ? 'YouTube and Twitch concurrent viewers added up. Needs both connections; a platform without a live count is left out. Someone watching on both counts twice.' : '';
+    : value === 'combined:viewers' ? 'YouTube and Twitch concurrent viewers added up. Needs both connections; a platform without a live count adds 0. Someone watching on both counts twice.' : '';
 }
 let youtubeSession = null;
 let youtubeTimer = null;
