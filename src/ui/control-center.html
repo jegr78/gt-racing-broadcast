@@ -1043,6 +1043,10 @@
 #audience-dialog::backdrop{background:rgba(0,0,0,.65)}
 #audience-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px 20px}
 #audience-fields label{display:flex;flex-direction:column;gap:6px}
+#audience-fields [hidden]{display:none}
+#audience-items{grid-column:1/-1;border:1px solid #344358;border-radius:8px;margin:0;padding:8px 14px 12px}
+#audience-items label{flex-direction:row;align-items:center;padding:4px 0}
+#audience-items label input{width:auto}
 #audience-fields input,#audience-fields select{width:100%;box-sizing:border-box}
 #audience-source-note{grid-column:1/-1;margin:0}
 #audience-source-note:empty{display:none}
@@ -1072,8 +1076,10 @@
     <div id="audience-fields">
     <label>Label <input id="audience-label" required maxlength="120"></label>
     <label>Unit <input id="audience-unit" maxlength="32"></label>
-    <label>Source <select id="audience-source" onchange="audienceSourceChanged()"><option value="manual:value">Manual</option><option value="youtube:likes">YouTube video likes</option><option value="youtube:viewers">YouTube concurrent viewers</option><option value="youtube:subscribers">YouTube channel subscribers (approximate)</option><option value="twitch:viewers">Twitch concurrent viewers</option><option value="twitch:subscriptions">Twitch active paid subscriptions</option><option value="twitch:followers">Twitch channel followers</option><option value="combined:viewers">Combined viewers (YouTube + Twitch)</option></select></label>
+    <label>Source <select id="audience-source" onchange="audienceSourceChanged()"><option value="manual:value">Manual</option><option value="youtube:likes">YouTube video likes</option><option value="youtube:viewers">YouTube concurrent viewers</option><option value="youtube:subscribers">YouTube channel subscribers (approximate)</option><option value="twitch:viewers">Twitch concurrent viewers</option><option value="twitch:subscriptions">Twitch active paid subscriptions</option><option value="twitch:followers">Twitch channel followers</option><option value="combined:viewers">Combined viewers (YouTube + Twitch)</option><option value="rotation:widgets">Rotation of other widgets</option></select></label>
     <p id="audience-source-note"></p>
+    <fieldset id="audience-items" hidden><legend>Widgets in the rotation</legend></fieldset>
+    <label hidden>Seconds per widget <input id="audience-interval" type="number" min="5" max="600" step="1" required value="30"></label>
     <label>Manual value (live) <input id="audience-value" type="number" step="any" required value="0"></label>
     <label>Goal mode <select id="audience-mode"><option value="total">Total</option><option value="net">Net since captured baseline</option></select></label>
     <label>Range start <input id="audience-start" type="number" step="any" required value="0"></label>
@@ -4220,13 +4226,22 @@ function audienceCurrent(session) {
 function audienceEdit(id) {
   const widget = (ovState.audience.widgets || []).find(w => w.id === id);
   audienceSession.edit = widget ? id : null;
-  const fields = {label:'',unit:'',manualValue:0,source:'manual',metric:'value',mode:'total',start:0,target:null,decimals:0};
+  const fields = {label:'',unit:'',manualValue:0,source:'manual',metric:'value',mode:'total',start:0,target:null,decimals:0,interval:30};
   const ids = {manualValue:'value'};
   Object.entries(Object.assign(fields,widget || {})).forEach(([key,value]) => {
     const input = $('audience-'+(ids[key] || key));
     if (input && 'value' in input) input.value = value === null ? '' : value;
   });
   $('audience-source').value = (widget ? widget.source + ':' + widget.metric : 'manual:value');
+  const items = $('audience-items');
+  items.replaceChildren(items.querySelector('legend'));
+  (ovState.audience.widgets || []).filter(w => w.source !== 'rotation' && w.id !== id).forEach(w => {
+    const label = document.createElement('label'), box = document.createElement('input');
+    box.type = 'checkbox'; box.value = w.id;
+    box.checked = !!widget && (widget.items || []).includes(w.id);
+    label.append(box, w.label + ' · ' + w.source);
+    items.appendChild(label);
+  });
   audienceSourceChanged();
   $('audience-edit-title').textContent = widget ? 'Edit shared widget (live)' : 'New shared widget';
   $('audience-submit').textContent = widget ? 'Save shared value' : 'Create and place';
@@ -4239,6 +4254,11 @@ function audienceSourceChanged() {
   $('audience-mode').querySelector('option[value="net"]').disabled = !exactNet;
   if (!exactNet) $('audience-mode').value = 'total';
   $('audience-value').disabled = value !== 'manual:value';
+  const rotation = value === 'rotation:widgets';
+  $('audience-items').hidden = !rotation;
+  $('audience-interval').closest('label').hidden = !rotation;
+  $('audience-interval').disabled = !rotation;
+  ['unit','value','mode','start','target','decimals'].forEach(name => { $('audience-'+name).closest('label').hidden = rotation; });
   $('audience-source-note').textContent = value === 'youtube:subscribers'
     ? 'Approximate public subscriber total, rounded to three significant figures. Exact net goals are unavailable.'
     : value === 'youtube:viewers' ? 'Concurrent viewers while the selected broadcast is live, otherwise 0.'
@@ -4246,7 +4266,8 @@ function audienceSourceChanged() {
     : value === 'twitch:viewers' ? 'Current concurrent viewers on the selected output channel, 0 while it is offline.'
     : value === 'twitch:subscriptions' ? 'Current active paid subscriptions. Net means active change since your baseline, including decreases. It does not count all new-sub events.'
     : value === 'twitch:followers' ? 'Current followers of the selected output channel. Net means the change since your baseline, including unfollows.'
-    : value === 'combined:viewers' ? 'YouTube and Twitch concurrent viewers added up. Needs both connections; a platform without a live count adds 0. Someone watching on both counts twice.' : '';
+    : value === 'combined:viewers' ? 'YouTube and Twitch concurrent viewers added up. Needs both connections; a platform without a live count adds 0. Someone watching on both counts twice.'
+    : value === 'rotation:widgets' ? 'Shows the chosen widgets one after the other, each with its own label, unit and target. A widget without a value is skipped. The label above only names the rotation in this dialog.' : '';
 }
 let youtubeSession = null;
 let youtubeTimer = null;
@@ -4599,7 +4620,9 @@ function audienceList() {
       if (confirm('Delete "'+widget.label+'" from all scenes? Saved placements: '+(scenes.join(', ') || 'none')))
         audienceMutate('delete',widget.id);
     });
-    if (widget.source !== 'manual') row.appendChild(document.createTextNode(' Cached provider value; use connection settings to inspect the selected output.'));
+    if (widget.source === 'rotation') row.appendChild(document.createTextNode(' Every ' + widget.interval + ' s: ' +
+      widget.items.map(id => (ovState.audience.widgets.find(w => w.id === id) || {label: 'missing'}).label).join(', ')));
+    else if (widget.source !== 'manual') row.appendChild(document.createTextNode(' Cached provider value; use connection settings to inspect the selected output.'));
     list.appendChild(row);
   });
 }
@@ -4615,6 +4638,8 @@ async function audienceSave(event) {
     manualValue:Number($('audience-value').value), mode:$('audience-mode').value,
     start:Number($('audience-start').value), target:$('audience-target').value.trim() === '' ? null : Number($('audience-target').value),
     decimals:Number($('audience-decimals').value)};
+  if (source === 'rotation') Object.assign(fields, {mode:'total', target:null, interval:Number($('audience-interval').value),
+    items:[...document.querySelectorAll('#audience-items input:checked')].map(box => box.value)});
   await audienceMutate(audienceSession.edit ? 'update' : 'create',audienceSession.edit,fields);
 }
 async function audienceMutate(action,id,fields) {
@@ -4878,8 +4903,11 @@ function ovFillSample() {
       el.classList.remove('empty');
     }
   });
-  const rows = (ovState.audience.widgets || []).map(widget => {
-    const numeric = vals[widget.id];
+  const rows = (ovState.audience.widgets || []).map(placed => {
+    const numeric = vals[placed.id];
+    // The canvas shows a rotation's first entry.
+    const first = placed.items && ovState.audience.widgets.find(w => w.id === placed.items[0]);
+    const widget = first ? Object.assign({}, first, {id: placed.id}) : placed;
     const value = typeof numeric === 'string' && numeric.trim() !== '' ? Number(numeric) : 18;
     const start = widget.start || 0, target = widget.target;
     const scale = Math.max(Math.abs(value), Math.abs(start), Math.abs(target || 0), 1);

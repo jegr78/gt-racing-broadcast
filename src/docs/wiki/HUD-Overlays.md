@@ -528,6 +528,22 @@ count for 120 seconds adds nothing, and the widget shows the other one alone. Wh
 neither has a count, the widget shows **0**. Someone who watches on both platforms
 counts twice. The widget shows a total only, without a net goal.
 
+### Rotate several widgets in one place
+
+**Rotation of other widgets** shows two to eight shared widgets one after the other in
+one box, for example YouTube subscribers and Twitch followers. Create those widgets
+first, then a new one with this source, tick the entries and set **Seconds per widget**
+(5 to 600, default 30).
+
+![Rotation of two widgets in the shared audience widget editor](images/cc-audience-rotation.png)
+
+The box takes over label, value, unit and target of the entry on screen. Position and
+style belong to the rotation widget. Every scene shows the same entry at the same time.
+An entry without a value is skipped, and the box hides only when no entry has one. The
+entries need no placement of their own: use **Remove from this scene** on them, or the
+number appears twice. A widget that a rotation uses cannot be deleted before you take
+it out of the rotation.
+
 ### Twitch output metrics
 
 Choose **Twitch concurrent viewers**, **Twitch active paid subscriptions** or

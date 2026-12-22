@@ -2,6 +2,7 @@
 (() => {
   'use strict';
   const deadlines = new WeakMap();
+  const entries = new WeakMap();
   const widgets = root => [...root.querySelectorAll('[data-audience-widget]')];
   function put(el, selector, value) {
     const node = el.querySelector(selector);
@@ -56,6 +57,10 @@
         return;
       }
       paint(el,row);
+      if (row.entry && entries.has(el) && entries.get(el) !== row.entry) {
+        [...el.children].forEach(child => child.animate([{opacity:0},{opacity:1}],400));
+      }
+      entries.set(el,row.entry);
       const deadline = row.holdFor === null ? Infinity
         : Number.isFinite(row.holdFor) ? now + Math.max(0,Math.min(120,row.holdFor) - transit) * 1000 : now;
       deadlines.set(el,{at:deadline,row});
