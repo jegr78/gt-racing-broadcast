@@ -138,7 +138,8 @@ def video_snapshot(payload, expected):
         state = "not-live"
     return state, {
         "likes": count(stats.get("likeCount")),
-        "viewers": count(live.get("concurrentViewers")) if state == "live" else None,
+        # YouTube omits the field while nobody watches a live broadcast.
+        "viewers": count(live.get("concurrentViewers", 0)) if state == "live" else None,
     }
 
 
