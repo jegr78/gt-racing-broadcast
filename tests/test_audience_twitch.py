@@ -124,6 +124,9 @@ def t_device_approval_exposes_only_the_validated_public_code_and_official_uri():
     }
     parsed = tw.device_snapshot(data)
     assert parsed and parsed["uri"] == url and parsed["user"] == USER_CODE
+    short = "https://www.twitch.tv/activate?device-code=" + USER_CODE
+    parsed = tw.device_snapshot({**data, "verification_uri": short})
+    assert parsed["uri"] == short, "Twitch also answers without public=true"
     assert (
         parsed["device"] == DEVICE
         and parsed["expires"] == 1800
@@ -135,6 +138,9 @@ def t_device_approval_exposes_only_the_validated_public_code_and_official_uri():
         "https://user@www.twitch.tv/activate",
         "https://www.twitch.tv:443/activate",
         "https://www.twitch.tv/activate?public=true&device-code=" + DEVICE,
+        "https://www.twitch.tv/activate?device-code=" + DEVICE,
+        "https://www.twitch.tv/activate?public=true",
+        "https://www.twitch.tv/activate?public=false&device-code=" + USER_CODE,
         url + "&extra=one",
         url + "#fragment",
     ):

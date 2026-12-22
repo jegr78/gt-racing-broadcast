@@ -522,9 +522,19 @@ live videos runs only when the set of live videos changes.
 Choose **Twitch concurrent viewers** or **Twitch active paid subscriptions** in
 **Audience widgets**. Open **Twitch connection** with the relay running for the
 active profile. In the [Twitch developer console](https://dev.twitch.tv/console),
-register an application with client type **Public**, then enter its client ID.
-The ID is public. Do not enter a client secret. This desktop flow uses Twitch's
-hosted activation page and does not start a local callback server.
+choose **Applications**, then **Register Your Application**, and fill in the form:
+
+| Field | Entry |
+|---|---|
+| **Name** | Any name that is still free on Twitch, for example `<your league> Racecast Widgets` |
+| **OAuth Redirect URLs** | `https://localhost`, then **Add**. Twitch requires an entry; racecast does not use it |
+| **Category** | `Broadcaster Suite` |
+| **Client Type** | **Public**. The form preselects Confidential, and the type cannot be changed later |
+
+Choose **Create**, open the application with **Manage** and copy its **Client ID**
+into the **Twitch connection** dialog. The ID is public. Do not enter a client
+secret. This desktop flow uses Twitch's hosted activation page and does not start a
+local callback server.
 
 Enter the output channel URL, login or numeric channel ID. A numeric login can
 be entered with `@`, for example `@123`. This selection stays fixed when

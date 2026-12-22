@@ -215,7 +215,14 @@ def device_snapshot(payload):
             or url.password is not None
             or url.port is not None
             or url.fragment
-            or (url.query and query != {"public": ["true"], "device-code": [user]})
+            or (
+                url.query
+                and query
+                not in (
+                    {"device-code": [user]},
+                    {"public": ["true"], "device-code": [user]},
+                )
+            )
         ):
             raise ValueError("Unsupported Twitch approval URL")
     except ValueError:
