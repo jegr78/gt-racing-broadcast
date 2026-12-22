@@ -2000,7 +2000,7 @@ async function refresh() {
   if (!s.ok) return;                 // status provider error, keep the last state
   lastStatus = s;
   // The CLI or another tab switched the league: show what is active now.
-  if (profilesShown && (s.active_profile || null) !== activeProfile) loadProfiles();
+  if (profilesShown && s.active_profile !== undefined && s.active_profile !== activeProfile) loadProfiles();
   else offerRestart(s);
   $('linux-admin-actions').hidden = !(s.os || '').startsWith('linux');
   $('ver').textContent = s.version;

@@ -201,10 +201,11 @@ const out = [poll({active_profile: 'other'})];
 profilesShown = true;
 out.push(poll({active_profile: 'other'}), poll({active_profile: 'jegr'}));
 activeProfile = null; out.push(poll({active_profile: null}));
+activeProfile = 'jegr'; out.push(poll({}));
 console.log(JSON.stringify(out));
 """)
-    assert seen in (None, [["note"], ["load"], ["note"], ["note"]]), \
-        f"an open page reloads the league once the server names another one: {seen}"
+    assert seen in (None, [["note"], ["load"], ["note"], ["note"], ["note"]]), \
+        f"an open page reloads the league only when the server names another one: {seen}"
 
 
 def t_an_http_league_url_row_shows_the_unencrypted_note_and_https_does_not():
