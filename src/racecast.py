@@ -93,6 +93,7 @@ import init_setup as ins
 import config as pcfg    # 'pcfg' (not 'cfg'): avoids F811 clash with local `cfg = json.loads(...)` dicts elsewhere in this file
 import http_util
 import simulation   # RACECAST_SIMULATION: skipped launches, loopback endpoints
+import relay_process
 import profile_admin as pa
 import chat_admin as ca
 import console_auth as cpa
@@ -756,13 +757,119 @@ def _relay_profile_path():
     return os.path.join(_runtime_base_dir(), "relay.profile")
 
 def _running_relay_profile():
-    """The profile slug the running relay was started under, or "" when no stamp
-    exists (no relay, or a relay from before the stamp was written)."""
+    """The profile slug the running relay was started under: the relay's own record, else
+    its stamp, or "" when neither exists."""
+    owner = _relay_owner()
+    if owner is not None:
+        return _owner_profile(owner)
     try:
         with open(_relay_profile_path(), encoding="utf-8") as fh:
             return fh.read().strip()
     except OSError:
         return ""
+
+def _relay_owner():
+    """The relay that recorded itself as holding this install's control port, or None."""
+    return relay_process.owner(_relay_process_dir(), _relay_port())
+
+
+def _relay_process_dir():
+    return _runtime_base_dir()
+
+
+def _relay_pid():
+    """The PID of this install's relay: relay.pid, unless the relay holding the control
+    port recorded itself and relay.pid is missing or names another process."""
+    pid = sv.read_pid(_relay_pid_path())
+    owner = _relay_owner()
+    return pid if owner is None or pid in owner.pids else owner.tracked
+
+
+def _owner_profile(owner):
+    """The profile slug the recorded relay runs under."""
+    if os.path.normcase(owner.runtime) == os.path.normcase(os.path.abspath(_runtime_dir())):
+        return _active_profile_name() or ""
+    return os.path.basename(owner.runtime)
+
+
+def _adopt_relay(owner):
+    """Track a relay that runs without its PID file: relay.pid, stamps and start marker.
+    relay.pid keeps the relay's own start time, which the uptime is read from."""
+    path = _relay_pid_path()
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8") as fh:
+        fh.write(str(owner.tracked))
+    if owner.since:
+        os.utime(path, (owner.since, owner.since))
+    _write_relay_profile_stamp(_owner_profile(owner), owner.mode)
+    _record_relay_start(owner.tracked)
+
+
+_relay_lock_held = threading.local()
+
+
+@contextlib.contextmanager
+def _relay_start_held(lock):
+    """The body runs as the holder of `lock`, which is released afterwards."""
+    if lock.unsupported:
+        print(f"relay: no start lock here ({lock.unsupported}). Do not start two relays at once.")
+    _relay_lock_held.on = True
+    try:
+        yield
+    finally:
+        _relay_lock_held.on = False
+        lock.release()
+
+
+@contextlib.contextmanager
+def _relay_start_lock(busy):
+    """Hold the install's relay start lock, or exit with `busy` when another process has it.
+    Nested use in one thread is a no-op."""
+    if getattr(_relay_lock_held, "on", False):
+        yield
+        return
+    lock = relay_process.StartLock(_relay_process_dir())
+    if not lock.acquire():
+        sys.exit(f"racecast: {busy}")
+    with _relay_start_held(lock):
+        yield
+
+
+def _abort_relay_start():
+    """Stop the relay another start is still bringing up; that start then gives up."""
+    pid = _relay_pid()
+    if not sv.pid_alive(pid) or _relay_http_ok() or not _relay_is_target(pid):
+        return False
+    return sv.stop_pid(pid, _relay_pid_path(), timeout=3, is_target=_relay_is_target)
+
+
+@contextlib.contextmanager
+def _relay_start_turn(rest):
+    """Hold the start lock for a start, waiting for another one. With --stint the relay
+    that one is still bringing up is stopped, so it comes up at that stint. A start that
+    waited and then finds no relay gives up: the first one failed or was stopped."""
+    if getattr(_relay_lock_held, "on", False):
+        yield
+        return
+    stint = _stint_args(rest)
+    lock = relay_process.StartLock(_relay_process_dir())
+    waited = not lock.acquire()
+    if waited:
+        print("relay: another relay start or restart is running. "
+              + (f"Taking it over at stint {stint[1]}…" if stint else "Waiting for it…"))
+        end = time.monotonic() + RELAY_LOCK_WAIT_S
+        while not lock.acquire(1.0):
+            if stint:
+                _abort_relay_start()
+            if time.monotonic() >= end:
+                sys.exit("racecast: another relay start is still running. Check: racecast relay "
+                         "status. Abort it with: racecast relay stop")
+    with _relay_start_held(lock):
+        if waited and not stint and relay_start_plan(**_relay_start_signals())[0] == "start":
+            sys.exit("racecast: the relay start this one waited for was stopped or failed. "
+                     "Nothing was started. Check: racecast relay logs")
+        yield
+
 
 def _running_relay_dir():
     """The runtime dir of the profile the relay is RUNNING under (from the
@@ -780,16 +887,19 @@ def _relay_run_mode():
     return "simulation" if simulation.active() else "live"
 
 def _running_relay_run_mode():
-    """The running relay's mode from its stamp, "" for no stamp (no relay or an older one)."""
+    """The running relay's mode from its own record or its stamp, "" for neither."""
+    owner = _relay_owner()
+    if owner is not None:
+        return owner.mode
     try:
         with open(_relay_mode_path(), encoding="utf-8") as fh:
             return fh.read().strip()
     except OSError:
         return ""
 
-def _write_relay_profile_stamp():
-    """Stamp the active profile and the mode as the relay's, just before spawn; the
-    previous relay's start marker goes."""
+def _write_relay_profile_stamp(profile=None, mode=None):
+    """Stamp the active profile and the mode as the relay's, just before spawn (or the
+    given ones for an adopted relay); the previous relay's start marker goes."""
     try:
         os.remove(_relay_start_path())
     except OSError:
@@ -797,9 +907,9 @@ def _write_relay_profile_stamp():
     path = _relay_profile_path()
     os.makedirs(os.path.dirname(path), exist_ok=True)
     with open(path, "w", encoding="utf-8") as fh:
-        fh.write(_active_profile_name() or "")
+        fh.write((_active_profile_name() or "") if profile is None else profile)
     with open(_relay_mode_path(), "w", encoding="utf-8") as fh:
-        fh.write(_relay_run_mode())
+        fh.write(mode or _relay_run_mode())
 
 def _relay_start_path():
     """The relay process's start marker (simulation.process_started), next to relay.pid,
@@ -826,6 +936,9 @@ def _recorded_relay_start():
 
 def _relay_identity(pid):
     """"relay", "other" or "unknown" for the PID file's process (services.relay_identity)."""
+    owner = _relay_owner()
+    if owner is not None and pid in owner.pids:
+        return "relay"
     return sv.relay_identity(pid, _recorded_relay_start())
 
 
@@ -835,6 +948,9 @@ def _relay_is_target(pid):
 
 
 def _clear_relay_profile_stamp():
+    if _relay_owner() is None:
+        with contextlib.suppress(OSError):
+            os.remove(relay_process.record_path(_relay_process_dir(), _relay_port()))
     for path in (_relay_profile_path(), _relay_mode_path(), _relay_start_path()):
         try:
             os.remove(path)
@@ -2836,16 +2952,19 @@ def relay_status_data(read_pid=None, alive=None, probe=None, mode=None, starting
     """Structured relay state: one source for `racecast status` (text) and the
     Control Center's /api/status (JSON). `probe` returns the relay's /status dict or
     None. Injection points are for tests."""
+    injected = read_pid is not None
     read_pid = read_pid or sv.read_pid
     alive = alive or sv.pid_alive
     probe = probe or _relay_status_probe
-    pid = read_pid(_relay_pid_path())
+    filed = read_pid(_relay_pid_path())
+    pid = filed if injected else _relay_pid()
     is_alive = alive(pid)
     status = probe() if is_alive else None
     booting = bool(is_alive and status is None and (starting or _relay_starting)())
     awake = status.get("keep_awake") if isinstance(status, dict) else None
     schedule = status.get("mode") if isinstance(status, dict) else None
     return {"pid": pid, "alive": is_alive, "port": _relay_port(),
+            "untracked": bool(is_alive and pid != filed),
             "http_ok": status is not None, "starting": booting,
             "keep_awake": awake if isinstance(awake, dict) else None,
             "mode": ((mode or _running_relay_run_mode)() or "live") if is_alive else None,
@@ -2876,6 +2995,8 @@ def _relay_extra_text(data, tailscale_ip):
     parts = [f"control http://127.0.0.1:{data['port']}/status OK" if data["http_ok"]
              else f"(port {data['port']} starting: reading the Google Sheet)" if data.get("starting")
              else f"(port {data['port']} not responding)"]
+    if data.get("untracked"):
+        parts.append("not in relay.pid (`racecast relay start` tracks it again)")
     awake = keep_awake_text(data.get("keep_awake"))
     if awake:
         parts.append(awake)
@@ -2987,9 +3108,12 @@ def _relay_start_signals():
     tracked relay even across a profile switch; pids_on_port finds EVERY listener
     (incl. an untracked orphan / a Windows dual-bind split-brain) the PID file
     cannot see."""
-    port_pids = pt.pids_on_port(_relay_port())
-    pid = sv.read_pid(_relay_pid_path())
+    owner = _relay_owner()
+    pid = _relay_pid()
     alive = sv.pid_alive(pid)
+    # The frozen binary's launcher is in the PID file while its child holds the port.
+    port_pids = [pid if owner is not None and p == owner.pid else p
+                 for p in pt.pids_on_port(_relay_port())]
     own = len(set(port_pids)) == 1 and alive and pid in port_pids
     answered = bool(port_pids) and _relay_http_ok()
     starting = bool(port_pids) and not answered and _relay_starting()
@@ -3055,6 +3179,12 @@ def _spawn_relay_verified(argv, attempts=2, verify_s=RELAY_START_VERIFY_S):
     live PID, or None after giving up. Never lets the caller announce 'relay started' for
     a dead child (which made the failed qualifying bring-up look green)."""
     reason = None
+
+    def _other(pid):
+        """The relay that holds the port when it is not our child."""
+        owner = _relay_owner()
+        return owner if owner is not None and pid not in owner.pids else None
+
     for attempt in range(1, attempts + 1):
         offset = _relay_boot_log_size()
         pid = sv.start_detached(argv, _relay_boot_log_path(), _relay_pid_path(),
@@ -3068,15 +3198,17 @@ def _spawn_relay_verified(argv, attempts=2, verify_s=RELAY_START_VERIFY_S):
                 # HTTP alone can be an unrelated listener. Never return a PID
                 # which already exited, including a failed frozen bootloader.
                 sv._reap_zombie(pid)
-                if sv.pid_alive(pid):
+                if sv.pid_alive(pid) and _other(pid) is None:
                     up.append(True)
                 return True
             sv._reap_zombie(pid)   # POSIX: an unreaped dead child still "exists"
             if not sv.pid_alive(pid):
                 return True
-            if booting and sv.read_pid(_relay_pid_path()) != pid:
+            if sv.read_pid(_relay_pid_path()) != pid:
                 return True   # a relay stop or another start took this relay over
             if not booting and _relay_starting():
+                if _other(pid) is not None:
+                    return True
                 booting.append(True)
                 return True
             return False
@@ -3090,8 +3222,9 @@ def _spawn_relay_verified(argv, attempts=2, verify_s=RELAY_START_VERIFY_S):
         if up:
             _record_relay_start(pid)
             return pid
-        if booting and sv.read_pid(_relay_pid_path()) != pid:
-            print(f"  relay PID {pid} was stopped or replaced while it read the Google Sheet. "
+        if _other(pid) is None and sv.read_pid(_relay_pid_path()) != pid:
+            # `relay stop` or a start with --stint took the PID file: never respawn over it.
+            print(f"  relay PID {pid} was stopped or replaced while it started. "
                   "Check: racecast relay status")
             return None
         reason = relay_boot_failure_line(_relay_boot_log_since(offset))
@@ -3109,6 +3242,12 @@ def _spawn_relay_verified(argv, attempts=2, verify_s=RELAY_START_VERIFY_S):
                 os.remove(_relay_pid_path())
             except FileNotFoundError:
                 pass  # Another completed stop already removed this attempt.
+        winner = _other(pid)
+        if winner is not None:
+            _adopt_relay(winner)
+            print(f"  another relay (pid {winner.tracked}) took port {_relay_port()} first. "
+                  "It stays up and tracked. Check: racecast relay status")
+            return None
         if booting or (reason and not re.search(r"\bport\b", reason, re.IGNORECASE)):
             break   # it bound the port, or a config/tool error: a respawn fails the same way
         if attempt < attempts:
@@ -3161,13 +3300,27 @@ def _relay_boot_log_since(offset):
         return ""
 
 
+RELAY_LOCK_WAIT_S = RELAY_BOOT_WAIT_S + 60   # the start it waits for may use its whole boot wait
+
+
 def relay_start(rest):
+    """Start the relay daemon, one start at a time per install."""
+    with _relay_start_turn(rest):
+        return _relay_start(rest)
+
+
+def _relay_start(rest):
     stint = _stint_args(rest)   # validate early: fail fast BEFORE spawning the daemon
     signals = _relay_start_signals()
     pid = signals["pidfile_pid"]
     action, kill_pids, reason = relay_start_plan(**signals)
     if action == "refuse":
         sys.exit(f"racecast: {reason}")
+    owner = _relay_owner()
+    if action in ("running", "starting") and owner is not None \
+            and sv.read_pid(_relay_pid_path()) not in owner.pids:
+        _adopt_relay(owner)
+        print(f"relay: PID {owner.tracked} runs without its PID file. Tracking it again.")
     if action == "starting" and stint:
         action, kill_pids = "heal", sorted(set(signals["port_pids"]) | set(signals["feed_pids"]))
         reason = f"still starting; restarting it at stint {stint[1]}"
@@ -3191,6 +3344,8 @@ def relay_start(rest):
         # is actually cleared instead of deadlocking the start (#273 follow-up).
         print(f"relay: clearing stale holder(s) of port {_relay_port()} "
               f"({reason}). Killing PID {', '.join(map(str, kill_pids))}, then restarting.")
+        if owner is not None and owner.tracked in kill_pids:
+            kill_pids = [owner.pid, *(p for p in kill_pids if p != owner.pid)]   # the port holder first
         for kpid in kill_pids:
             pt.kill_pid(kpid)
         left = sorted({p for p in pt.pids_on_port(_relay_port())})
@@ -3206,7 +3361,8 @@ def relay_start(rest):
     busy = [p for p in _feed_ports() if pt.pids_on_port(p)]
     if busy:
         print(f"WARNING: feed port(s) {', '.join(map(str, busy))} already in use. "
-              f"That feed may fail to bind. Free them first: racecast freeport")
+              f"That feed may fail to bind. If it does: racecast relay stop, then racecast "
+              f"freeport, then start again.")
     forced = simulation.active() and bool(os.environ.get(simulation.FORCE))
     problem = _force_pass_problem() if forced else ""
     if problem:
@@ -5766,7 +5922,7 @@ def _release_obs_feeds():
         print(f"obs: feed release skipped. {note}")
 
 def relay_stop(rest):
-    pid = sv.read_pid(_relay_pid_path())
+    pid = _relay_pid()
     if sv.pid_alive(pid):
         _refuse_live_relay_in_simulation()
     if not sv.pid_alive(pid):
@@ -5837,6 +5993,14 @@ def _restart_resume_args(rest):
 
 
 def relay_restart(rest):
+    """Stop, then start where the relay was. Refused while another start runs: waiting
+    would cut the relay that start brings up."""
+    with _relay_start_lock(busy="another relay start or restart is running. Nothing was "
+                                "restarted. Check: racecast relay status"):
+        _relay_restart(rest)
+
+
+def _relay_restart(rest):
     resume, note = _restart_resume_args(rest)   # before the stop: afterwards nothing answers
     relay_stop([])
     if note:
@@ -6388,7 +6552,7 @@ def _event_sections(ev, pf):
             apps.append(ev.Result(ev.WARN, "OBS scene collection",
                                   f"check failed: {exc}"))
     # Services
-    pid = sv.read_pid(_relay_pid_path())
+    pid = _relay_pid()
     alive = sv.pid_alive(pid)
     http_ok = _relay_http_ok() if alive else False
     services = [ev.classify_relay(alive, http_ok, _relay_port(),
@@ -8112,59 +8276,15 @@ def _event_start_telemetry(rest, fresh):
     return driver_telemetry.effective(_driver_telemetry_env(_active_config()), runtime)
 
 
-def event_start(rest, _autojoin=True, _new_session=True):
-    """Bring the event stack up. Order matters: Tailscale first (the Companion
-    bind needs its IP), relay before OBS (the HUD browser source then connects
-    against a live relay on OBS's first load). Every step is best effort.
+def _event_start_relay(rest, _new_session):
+    """The relay step of `event start`. What it resets depends on whether a relay runs, so
+    it holds the start lock from that question until the relay is up."""
+    with _relay_start_turn(rest):
+        _event_start_relay_locked(rest, _new_session)
 
-    `_autojoin` gates the Discord voice auto-join (best-effort) at the end of
-    the success path: True for the top-level `event start` verb, False when
-    `event_takeover` reuses this function internally (auto-join there would
-    fire twice across a handover and is not part of the takeover contract).
 
-    `_new_session` gates the report session-window reset: True marks a fresh
-    broadcast (record a new session start), False keeps the existing window.
-    `event_takeover` passes False so a handover continues A's report window on B
-    rather than resetting it; a mid-event recovery restart (--stint/--part) keeps
-    it too (see `_is_continuation_start`), and so does a plain start on an unstopped,
-    recent event (`_unstopped_event_continues`), which also resumes its Part and race
-    stint (`_resume_point`)."""
-    ev, pf = _event_modules()
-    # 0. Pre-flight gate: refuse to bring the stack up when a static
-    # precondition is broken (missing SHEET_ID, missing graphics): those never
-    # self-heal and would otherwise surface as black sources / unresolved feeds
-    # mid-broadcast. WARNs (stale cookies, missing media) do not block. `--force`
-    # skips the gate for a deliberate degraded start.
-    action, _kill, reason = relay_start_plan(**_relay_start_signals())
-    if action == "refuse":   # before any launch: the relay start would refuse anyway
-        sys.exit(f"racecast: {reason}")
-    if "--force" not in rest:
-        blockers = ev.gate_blockers(_event_gate_results(ev, pf))
-        if blockers:
-            color = pf.enable_color("--no-color" in rest)
-            print("Pre-flight gate: cannot start the event. These must be fixed "
-                  "first (or re-run with --force to start anyway):")
-            for r in blockers:
-                print(pf.fmt_result(r, color))
-            raise SystemExit(1)
-    sim = simulation.active()
-    # 1. Tailscale: connect a stopped backend; launch the app when needed.
-    if _tailscale_connect(ev) is None and not sim:
-        print("tailscale: continuing local-only (OBS keeps working).")
-    # 2. Discord
-    if not sim and ev.app_running("discord"):
-        print("discord: already running.")
-    else:
-        _event_launch(ev, "discord")
-    # 2b. OBS already running: align its scene collection BEFORE the relay arms a
-    # local capture feed. A collection that still holds the capture card (e.g. the
-    # Solo one) would otherwise make the feed spend its retries on a busy card and
-    # pause (#1038). The short bound keeps a hung OBS from holding up bring-up; the
-    # late check after the launches below still runs.
-    early_collection = None      # None = step 2b did not reach OBS
-    if _obs_up(ev) and _wait_for_obs_ready(timeout=OBS_EARLY_READY_TIMEOUT_S, early=True):
-        early_collection = _align_scene_collection(relay_up=_relay_http_ok)
-    # 3. Relay (before OBS, see docstring). A takeover forwards --stint so the feeds
+def _event_start_relay_locked(rest, _new_session):
+    # A takeover forwards --stint so the feeds
     # start at the stint on air right now, --qualifying brings the stack up in
     # qualifying mode, and --title sets the event title. Reset the broadcast-Part
     # pointer before the relay starts, so its PartStore comes up on the right Part.
@@ -8239,6 +8359,62 @@ def event_start(rest, _autojoin=True, _new_session=True):
         _mm = qualifying_mode_mismatch_note(True, _relay_schedule_mode())
         if _mm:
             print("WARNING: " + _mm)
+
+
+def event_start(rest, _autojoin=True, _new_session=True):
+    """Bring the event stack up. Order matters: Tailscale first (the Companion
+    bind needs its IP), relay before OBS (the HUD browser source then connects
+    against a live relay on OBS's first load). Every step is best effort.
+
+    `_autojoin` gates the Discord voice auto-join (best-effort) at the end of
+    the success path: True for the top-level `event start` verb, False when
+    `event_takeover` reuses this function internally (auto-join there would
+    fire twice across a handover and is not part of the takeover contract).
+
+    `_new_session` gates the report session-window reset: True marks a fresh
+    broadcast (record a new session start), False keeps the existing window.
+    `event_takeover` passes False so a handover continues A's report window on B
+    rather than resetting it; a mid-event recovery restart (--stint/--part) keeps
+    it too (see `_is_continuation_start`), and so does a plain start on an unstopped,
+    recent event (`_unstopped_event_continues`), which also resumes its Part and race
+    stint (`_resume_point`)."""
+    ev, pf = _event_modules()
+    # 0. Pre-flight gate: refuse to bring the stack up when a static
+    # precondition is broken (missing SHEET_ID, missing graphics): those never
+    # self-heal and would otherwise surface as black sources / unresolved feeds
+    # mid-broadcast. WARNs (stale cookies, missing media) do not block. `--force`
+    # skips the gate for a deliberate degraded start.
+    action, _kill, reason = relay_start_plan(**_relay_start_signals())
+    if action == "refuse":   # before any launch: the relay start would refuse anyway
+        sys.exit(f"racecast: {reason}")
+    if "--force" not in rest:
+        blockers = ev.gate_blockers(_event_gate_results(ev, pf))
+        if blockers:
+            color = pf.enable_color("--no-color" in rest)
+            print("Pre-flight gate: cannot start the event. These must be fixed "
+                  "first (or re-run with --force to start anyway):")
+            for r in blockers:
+                print(pf.fmt_result(r, color))
+            raise SystemExit(1)
+    sim = simulation.active()
+    # 1. Tailscale: connect a stopped backend; launch the app when needed.
+    if _tailscale_connect(ev) is None and not sim:
+        print("tailscale: continuing local-only (OBS keeps working).")
+    # 2. Discord
+    if not sim and ev.app_running("discord"):
+        print("discord: already running.")
+    else:
+        _event_launch(ev, "discord")
+    # 2b. OBS already running: align its scene collection BEFORE the relay arms a
+    # local capture feed. A collection that still holds the capture card (e.g. the
+    # Solo one) would otherwise make the feed spend its retries on a busy card and
+    # pause (#1038). The short bound keeps a hung OBS from holding up bring-up; the
+    # late check after the launches below still runs.
+    early_collection = None      # None = step 2b did not reach OBS
+    if _obs_up(ev) and _wait_for_obs_ready(timeout=OBS_EARLY_READY_TIMEOUT_S, early=True):
+        early_collection = _align_scene_collection(relay_up=_relay_http_ok)
+    # 3. Relay, before OBS (see docstring).
+    _event_start_relay(rest, _new_session)
     # 4. OBS
     if not sim and ev.app_running("obs"):
         print("obs: already running.")
@@ -8592,7 +8768,7 @@ def event_takeover(rest):
 
 def _relay_is_alive():
     """True when the relay daemon is up (its PID file names a live process)."""
-    pid = sv.read_pid(_relay_pid_path())
+    pid = _relay_pid()
     return bool(pid and sv.pid_alive(pid))
 
 
@@ -8633,7 +8809,7 @@ def _simulated_freeport(ports):
     """Simulation mode frees ports only by stopping this app home's own simulation relay
     (its PID file, stamped simulation, a relay process); it never kills a port holder it
     cannot prove is its own. Returns the exit code."""
-    pid = sv.read_pid(_relay_pid_path())
+    pid = _relay_pid()
     if sv.pid_alive(pid) and _relay_identity(pid) == "relay" and _running_relay_run_mode() == "simulation":
         print(f"simulation: stopping this install's simulation relay (PID {pid}) to free "
               f"its ports instead of killing port holders.")
@@ -8659,6 +8835,18 @@ def freeport_cmd(rest):
         sys.exit(f"racecast: {exc}")
     if simulation.active():
         raise SystemExit(_simulated_freeport(chosen))
+    if set(chosen) & ({_relay_port()} | set(_feed_ports())):
+        guard = _relay_start_lock(busy="a relay start is running, so its ports stay as they are. "
+                                       "Wait for it, or abort it with: racecast relay stop")
+    else:
+        guard = contextlib.nullcontext()
+    with guard:
+        refused = _freeport(chosen, force)
+    raise SystemExit(1 if refused else 0)
+
+
+def _freeport(chosen, force):
+    """Free each port; True when a running service kept one."""
     relay_alive = _relay_is_alive()
     static_alive = {int(f["label"]) for f in streams_status_data()
                     if f["alive"] and str(f["label"]).isdigit()}
@@ -8684,7 +8872,7 @@ def freeport_cmd(rest):
                 print(f"port {port}: STILL in use after kill (PID {', '.join(map(str, left))})")
             else:
                 print(f"port {port}: freed (was PID {shown})")
-    raise SystemExit(1 if refused else 0)
+    return refused
 
 
 def fonts_cmd(rest):
@@ -9259,7 +9447,7 @@ def _cookies_needed():
     one runs (loopback only), else the profile kind; None = unknown. Never raises."""
     try:
         pf = _event_modules()[1]
-        alive = sv.pid_alive(sv.read_pid(_relay_pid_path()))
+        alive = sv.pid_alive(_relay_pid())
         status = pf.relay_status(f"http://127.0.0.1:{_relay_port()}/status") if alive else None
         return pf.cookies_needed(os.environ.get("RACECAST_KIND"), status)
     except Exception:                           # noqa: BLE001  unknown keeps today's warning
@@ -10222,7 +10410,7 @@ def audience_read_data():
 
 def _audience_provider_client(active, provider="youtube"):
     # The profile stamp and owned process are checked before any localhost I/O.
-    pid = sv.read_pid(_relay_pid_path())
+    pid = _relay_pid()
     if not active or _running_relay_profile() != active or not pid or not sv.pid_is_relay(pid):
         raise ValueError("Start the relay for this profile before connecting audience metrics")
     return audience_proxy.Client(active, _relay_port(), provider=provider)
@@ -10247,7 +10435,7 @@ def driver_radio_data(body=None, native=False, coach=False):
     import ai_agents
     try:
         active = _active_profile_name()
-        pid = sv.read_pid(_relay_pid_path())
+        pid = _relay_pid()
         if not active or _running_relay_profile() != active or not pid or not sv.pid_is_relay(pid):
             raise ValueError("Start the relay for this profile before changing driver radio")
         if body is not None and (not isinstance(body, dict) or body.get("expectedProfile") != active):

@@ -108,7 +108,7 @@ def build_target(launcher, workdir, version_file, sep, entry, name, windowed):
            # tests/test_racecast.py::t_path_loaded_module_imports_are_frozen.
            "--hidden-import", "bundle_cache",
            "--hidden-import", "http_server",
-           "--hidden-import", "placeholders",
+           "--hidden-import", "placeholders", "--hidden-import", "relay_process",
            "--hidden-import", "asset_metadata", "--hidden-import", "atomic_replace",
            "--hidden-import", "tailscale", "--hidden-import", "init_setup",
            "--hidden-import", "native_dialog",

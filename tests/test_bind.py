@@ -272,6 +272,8 @@ def t_main_binds_the_control_port_before_the_first_sheet_read():
     for read in ("pov_source.refresh()", "qual_source.refresh()", "crew_source.refresh()",
                  "hud_source.refresh()", "source.load_initial("):
         assert boot < src.index(read), f"the control port must answer before {read}"
+    assert boot < src.index("relay_process.write_record(") < src.index("serve_control_servers(servers)"), \
+        "the port's holder records itself before it answers"
     assert src.index("serve_control_servers(servers)") < src.index("pov_source.refresh()"), \
         "the boot handler must serve before the first sheet read"
     assert src.index('signal.signal(signal.SIGTERM, shutdown)') < src.index("serve_live(servers, handler)"), \

@@ -1364,8 +1364,9 @@ function setBadgeEl(badgeId, detailId, on, onText, offText, detail) {
 
 // The detail of a running relay, shared by the Home and Services rows.
 function relayDetail(r) {
-  if (r.http_ok) return 'control OK on port ' + r.port + keepAwakeText(r.keep_awake);
-  return 'port ' + r.port + (r.starting ? ' starting: reading the Google Sheet' : ' not responding');
+  const lost = r.untracked ? ' · not in relay.pid, Start tracks it again' : '';
+  if (r.http_ok) return 'control OK on port ' + r.port + keepAwakeText(r.keep_awake) + lost;
+  return 'port ' + r.port + (r.starting ? ' starting: reading the Google Sheet' : ' not responding') + lost;
 }
 
 // The Home tiles' text for a running relay whose control server is not ready.
