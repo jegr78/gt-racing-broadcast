@@ -479,6 +479,9 @@ step. Only a new key needs you: enter it and choose **Verify selected targets**,
 then **Activate verified targets**.
 
 Concurrent viewers are available only while the selected broadcast is live.
+YouTube sends no count while nobody watches, so the widget then shows **0**. It
+also shows **0** if the channel hides its viewer count, because YouTube's answer
+is the same in both cases.
 Upcoming, ended and inaccessible broadcasts have no viewer count, even if an old
 API field remains. Likes can remain available after the broadcast ends. YouTube
 public subscriber counts are rounded to three significant figures; the widget

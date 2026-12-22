@@ -74,6 +74,27 @@ def t_targets_are_concrete_explicit_and_never_arbitrary_urls():
         rejects(yt.channel_target, value)
 
 
+def t_live_broadcast_without_a_viewer_count_has_zero_viewers():
+    details = {"actualStartTime": "start"}
+    assert yt.video_snapshot(
+        {"items": [video(liveStreamingDetails=details)]}, VIDEO
+    ) == ("live", {"likes": 0, "viewers": 0}), (
+        "YouTube omits concurrentViewers while nobody watches"
+    )
+    state, values = yt.video_snapshot(
+        {
+            "items": [
+                video(
+                    snippet={"liveBroadcastContent": "none"},
+                    liveStreamingDetails=details,
+                )
+            ]
+        },
+        VIDEO,
+    )
+    assert state == "not-live" and values["viewers"] is None
+
+
 def t_lifecycle_and_missing_counts_are_distinct_from_real_zero():
     assert yt.video_snapshot({"items": [video()]}, VIDEO) == (
         "live",
