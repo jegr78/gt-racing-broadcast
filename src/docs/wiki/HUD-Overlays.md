@@ -392,10 +392,10 @@ target remain visible; the bar stops at 100%. Without a target, the widget shows
 its number and hides the target, bar and percentage.
 
 Automatic platform values use the same data contract; connection and fetching
-are handled by the platform integrations. Viewer widgets always stay on air:
-without a live count they show **0**. For every other metric, unknown or unavailable
+are handled by the platform integrations. Viewer and like widgets always stay on air:
+without a count they show **0**. For every other metric, unknown or unavailable
 values are never shown as zero. A transiently stale last-good automatic value can remain
-visible for at most 120 seconds after its last successful update. It then hides, or shows 0 for viewers,
+visible for at most 120 seconds after its last successful update. It then hides, or shows 0 for viewers and likes,
 including when the relay cannot be reached. Manual values retain their last
 known value when the relay is briefly unavailable.
 

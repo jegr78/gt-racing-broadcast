@@ -4262,7 +4262,7 @@ function audienceSourceChanged() {
   $('audience-source-note').textContent = value === 'youtube:subscribers'
     ? 'Approximate public subscriber total, rounded to three significant figures. Exact net goals are unavailable.'
     : value === 'youtube:viewers' ? 'Concurrent viewers while the selected broadcast is live, otherwise 0.'
-    : value === 'youtube:likes' ? 'Likes on the selected output video. Net goals require an explicit fresh baseline.'
+    : value === 'youtube:likes' ? 'Likes on the selected output video, 0 while there is no count. Net goals require an explicit fresh baseline.'
     : value === 'twitch:viewers' ? 'Current concurrent viewers on the selected output channel, 0 while it is offline.'
     : value === 'twitch:subscriptions' ? 'Current active paid subscriptions. Net means active change since your baseline, including decreases. It does not count all new-sub events.'
     : value === 'twitch:followers' ? 'Current followers of the selected output channel. Net means the change since your baseline, including unfollows.'
