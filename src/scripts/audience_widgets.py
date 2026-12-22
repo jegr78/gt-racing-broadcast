@@ -170,6 +170,7 @@ METRICS = {
     "youtube": ("likes", "viewers", "subscribers"),
     "twitch": ("viewers", "subscriptions", "followers"),
     "combined": ("viewers",),
+    "rotation": ("widgets",),
 }
 NET_METRICS = {
     ("manual", "value"),
@@ -252,7 +253,10 @@ FIELDS = frozenset((
     "decimals",
     "baseline",
     "updatedAt",
+    "items",
+    "interval",
 ))
+MAX_ITEMS = 8
 
 
 def text(value, name, limit, required=False):
@@ -269,6 +273,32 @@ def number(value, name):
     if not finite(value):
         raise ValueError("Invalid " + name)
     return value
+
+
+def rotation(raw):
+    items, interval = raw.get("items"), raw.get("interval", 30)
+    if (
+        not isinstance(items, list)
+        or not 2 <= len(items) <= MAX_ITEMS
+        or not all(isinstance(item, str) and ID_RE.fullmatch(item) for item in items)
+        or len(set(items)) != len(items)
+    ):
+        raise ValueError("Choose 2 to 8 widgets for the rotation")
+    if type(interval) is not int or not 5 <= interval <= 600:
+        raise ValueError("Rotation time must be 5 to 600 whole seconds")
+    return {"items": list(items), "interval": interval}
+
+
+def check_rotations(widgets):
+    """Every rotation entry must be an existing widget that is no rotation itself."""
+    sources = {w["id"]: w["source"] for w in widgets}
+    for widget in widgets:
+        for item in widget.get("items", ()):
+            if sources.get(item, "rotation") == "rotation":
+                raise ValueError(
+                    'The rotation "' + widget["label"] + '" needs existing widgets that '
+                    "are no rotation; edit its entries first"
+                )
 
 
 def clean(raw, now=0):
@@ -332,6 +362,7 @@ def clean(raw, now=0):
         "decimals": decimals,
         "baseline": baseline,
         "updatedAt": number(raw.get("updatedAt", now), "update time"),
+        **(rotation(raw) if source == "rotation" else {}),
     }
 
 
@@ -375,6 +406,7 @@ class Store:
             return self._read()
 
     def _write(self, data):
+        check_rotations(data["widgets"])
         self.path.parent.mkdir(parents=True, exist_ok=True)
         name = None
         try:
@@ -564,12 +596,25 @@ class Runtime:
             row = normalize(widget, Sample(0, "available", now, age_seconds=0), now=now)
         return row
 
+    def _rotate(self, widget, rows):
+        """The row of the entry whose turn it is by wall clock, so every page agrees;
+        an entry without a value passes its turn on."""
+        items, turn = widget["items"], int(self.clock() // widget["interval"])
+        for step in range(len(items)):
+            row = rows.get(items[(turn + step) % len(items)])
+            if row and row["available"]:
+                return {**row, "id": widget["id"], "entry": row["id"]}
+        return normalize(widget, Sample(reason="No rotation entry has a value"), now=self.clock())
+
     def data(self):
         try:
             definitions = self.store.read()["widgets"] if self.store else []
+            rows = {w["id"]: self._on_air(w) for w in definitions if w["source"] != "rotation"}
             return {
                 "ok": True,
-                "widgets": [self._on_air(widget) for widget in definitions],
+                "widgets": [
+                    rows.get(w["id"]) or self._rotate(w, rows) for w in definitions
+                ],
             }
         except (OSError, ValueError):
             return {"ok": False, "error": "Could not read audience configuration"}

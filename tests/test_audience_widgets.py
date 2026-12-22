@@ -635,6 +635,61 @@ def t_viewer_widgets_stay_on_air_with_zero_and_other_metrics_still_hide():
         assert all(zero(row) for key, row in rows().items() if key[1] == "viewers")
 
 
+def refusal(call, *args):
+    try:
+        call(*args)
+    except ValueError as exc:
+        return str(exc)
+    raise AssertionError("Accepted: " + repr(args))
+
+
+def t_rotation_definition_is_bounded_and_names_existing_widgets():
+    with tempfile.TemporaryDirectory() as td:
+        store = Store(Path(td) / "audience.json", clock=lambda: 100)
+        subs = store.create({"label": "Subscribers", "source": "youtube", "metric": "subscribers"})["id"]
+        fans = store.create({"label": "Followers", "source": "twitch", "metric": "followers"})["id"]
+        fields = {"label": "Community", "source": "rotation", "metric": "widgets", "items": [subs, fans]}
+        rotation = store.create(fields)
+        assert rotation["items"] == [subs, fans] and rotation["interval"] == 30, rotation
+        assert store.update(rotation["id"], {"interval": 5})["interval"] == 5
+        unknown = "audience-" + "f" * 32
+        for change in ({"items": [subs]}, {"items": [subs, subs]}, {"items": [subs, unknown]},
+                      {"items": "x"}, {"items": [subs, rotation["id"]]}, {"mode": "net"},
+                      {"interval": 4}, {"interval": 601}, {"interval": True}, {"interval": 7.5}):
+            refusal(store.update, rotation["id"], change)
+        assert "Community" in refusal(store.delete, subs), "an entry in use names its rotation"
+        refusal(store.update, subs, {"source": "rotation", "metric": "widgets", "items": [fans, rotation["id"]]})
+        assert "items" not in store.read()["widgets"][0], "other widgets keep the old file format"
+        plain = store.update(rotation["id"], {"source": "manual", "metric": "value"})
+        assert "items" not in plain and "interval" not in plain, plain
+        store.delete(subs)
+
+
+def t_rotation_shows_one_entry_at_a_time_and_skips_missing_values():
+    with tempfile.TemporaryDirectory() as td:
+        path, now = Path(td) / "audience.json", [900.0]
+        store = Store(path, clock=lambda: now[0])
+        subs = store.create({"label": "Subscribers", "source": "youtube", "metric": "subscribers"})["id"]
+        fans = store.create({"label": "Followers", "source": "twitch", "metric": "followers", "target": 100})["id"]
+        ident = store.create({"label": "Community", "source": "rotation", "metric": "widgets",
+                              "items": [subs, fans], "interval": 30})["id"]
+        cache = aw.MetricCache(clock=lambda: now[0], monotonic=lambda: now[0])
+
+        def shown(at):
+            now[0] = at
+            row = next(w for w in aw.Runtime(path, cache=cache, clock=lambda: now[0]).data()["widgets"]
+                       if w["id"] == ident)
+            return row["available"] and (row["label"], row["value"], row["target"], row["entry"])
+
+        assert shown(900) is False, "nothing to show while both are unknown"
+        cache.publish("twitch", "followers", Sample(84, "available", 900))
+        assert shown(900) == shown(930) == ("Followers", 84, 100, fans), "the missing entry is skipped"
+        cache.publish("youtube", "subscribers", Sample(1230, "available", 930))
+        assert shown(900) == shown(929) == ("Subscribers", 1230, None, subs)
+        assert shown(930) == shown(959) == ("Followers", 84, 100, fans)
+        assert shown(960)[0] == "Subscribers"
+
+
 def t_combined_hold_follows_the_older_count():
     cache = aw.MetricCache(clock=lambda: 100, monotonic=lambda: 100)
     cache.publish("youtube", "viewers", Sample(1, "available", 100))

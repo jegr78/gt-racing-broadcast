@@ -3,6 +3,7 @@
 
 import argparse
 import json
+import re
 from pathlib import Path
 import sys
 import tempfile
@@ -431,6 +432,64 @@ def main():
                     "button", name="Delete shared widget", exact=True
                 ).click()
                 page.wait_for_function("() => ovState.audience.widgets.length === 1")
+
+                def created(count):
+                    page.click("#audience-submit")
+                    page.wait_for_function(
+                        "n => ovState.audience.widgets.length === n && document.getElementById('audience-status').textContent.startsWith('Created')",
+                        arg=count,
+                    )
+
+                new = page.get_by_role("button", name="New widget", exact=True)
+                new.click()
+                page.fill("#audience-label", "Followers")
+                page.fill("#audience-value", "84")
+                created(2)
+                new.click()
+                page.fill("#audience-label", "Community")
+                page.select_option("#audience-source", "rotation:widgets")
+                assert not page.locator("#audience-target").is_visible()
+                for box in page.locator("#audience-items input").all():
+                    box.check()
+                page.fill("#audience-interval", "5")
+                created(3)
+                rotating = page.evaluate("ovState.audience.widgets[2].id")
+                assert page.evaluate("ovState.audience.widgets[2].items.length") == 2
+                assert (
+                    page.locator(f"#ov-stage #{rotating} .audience-label").text_content()
+                    == "Community likes"
+                ), "The canvas shows the first entry"
+                if args.shots:
+                    page.screenshot(
+                        path=str(ROOT / "src/docs/wiki/images/cc-audience-rotation.png")
+                    )
+                page.evaluate("saveOverlay()")
+                page.wait_for_function(
+                    "() => document.getElementById('overlay-save').textContent.includes('Saved')"
+                )
+                view = browser.new_page()
+                view.on("pageerror", lambda error: errors.append(str(error)))
+                view.goto(f"http://127.0.0.1:{relay_port}/splitscreen/hud")
+                for label, value in (("Followers", "84"), ("Community likes", "762"), ("Followers", "84")):
+                    view.wait_for_function(
+                        "([id, label, value]) => { const n = document.getElementById(id); return !n.hidden"
+                        " && n.querySelector('.audience-label').textContent === label"
+                        " && n.querySelector('.audience-value').textContent === value; }",
+                        arg=[rotating, label, value],
+                        timeout=12000,
+                    )
+                view.close()
+                for label, left in (("Followers", 3), ("Community ", 2), ("Followers", 1)):
+                    page.once("dialog", lambda dialog: dialog.accept())
+                    page.locator("#audience-list p").filter(
+                        has=page.locator("span", has_text=re.compile("^" + label))
+                    ).last.get_by_role("button", name="Delete shared widget", exact=True).click()
+                    page.wait_for_function(
+                        "n => ovState.audience.widgets.length === n && !document.getElementById('audience-status').textContent.startsWith('Saving')",
+                        arg=left,
+                    )
+                    if left == 3:
+                        assert "Community" in page.locator("#audience-status").inner_text()
                 page.locator("#audience-dialog").get_by_role(
                     "button", name="Close", exact=True
                 ).click()
