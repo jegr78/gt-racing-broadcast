@@ -2795,6 +2795,20 @@ def t_probe_device_options_lists_video_and_mic_and_cleans_up():
         "temp inputs were created DISABLED (never enter program output)"
 
 
+def t_probe_device_options_lists_windows_playback_devices():
+    items = [{"itemName": "Default", "itemValue": "default", "itemEnabled": True},
+             {"itemName": "Cable", "itemValue": "{id}", "itemEnabled": True}]
+    state = {"input_kinds": ["wasapi_output_capture"], "prop_items": {"device_id": items}}
+    port, srv = _start_fake_obs(state)
+    try:
+        out = m.probe_device_options(port=port, password="supersecret", timeout=5)
+    finally:
+        srv.close()
+    assert [d["name"] for d in out["output"]] == ["Default", "Cable"], out
+    assert [n for (_s, n, _k, _e) in state["created_inputs"]] == state["removed_inputs"]
+    assert all(enabled is False for (_s, _n, _k, enabled) in state["created_inputs"])
+
+
 def t_probe_device_options_cleans_up_even_when_read_raises():
     # The property read fails mid-probe; the temp scene + input must STILL be removed.
     state = {"prop_raises": True,

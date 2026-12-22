@@ -261,7 +261,9 @@ Machine-wide (not league) configuration:
 - **Devices**: **Reload** lists the video and audio devices OBS sees; pick the **capture
   card** (what a [local capture stint](Relay-Mode#local-capture-stint) puts on air) and the
   **commentary mic**, then **Save** (writes `RACECAST_CAPTURE`, `RACECAST_MIC` and
-  `RACECAST_MIC_NAME`). A solo profile adds the webcam; a solo commentary profile also
+  `RACECAST_MIC_NAME`). **Radio voice** (listed on Windows only) picks the playback device
+  of the [driver radio's spoken replies](Driver-Radio#send-the-replies-to-the-broadcast)
+  and writes `RACECAST_RADIO_OUTPUT`; restart the relay afterwards. A solo profile adds the webcam; a solo commentary profile also
   the tyres/fuel capture, a solo POV profile the GT7 PlayStation IP and the apps the
   relay forwards GT7 packets to (**Forward GT7 to**, see
   [Telemetry](Telemetry#other-telemetry-apps-next-to-the-relay)).

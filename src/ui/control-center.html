@@ -794,7 +794,13 @@
             <select id="dev-tyres" style="flex:1" aria-label="Tyres/fuel capture device" disabled>
               <option value="">— same as capture card</option>
             </select></div>
+          <div class="row"><span class="name">Radio voice</span>
+            <select id="dev-radio" style="flex:1" aria-label="Driver radio voice output device" disabled>
+              <option value="">—</option>
+            </select></div>
           <p class="envhint" id="dev-hint">Loading devices…</p>
+          <p class="envhint">Radio voice: the playback device for the driver radio's spoken replies (listed on
+            Windows only). Restart the relay after a change.</p>
           <p class="envhint endurance-only">The capture card is what a <b>local:</b> stint puts on air;
             the relay mixes the mic into that feed and keeps OBS's own mic input muted. On macOS the relay
             needs the capture card's <b>name</b>, not the id picked here: enter it as RACECAST_CAPTURE in the
@@ -3014,20 +3020,22 @@ function deviceOption(name, value) {
 
 async function loadDevices() {
   $('dev-err').hidden = true;
-  const wSel = $('dev-webcam'), cSel = $('dev-capture'), mSel = $('dev-mic'), tSel = $('dev-tyres');
+  const wSel = $('dev-webcam'), cSel = $('dev-capture'), mSel = $('dev-mic'), tSel = $('dev-tyres'), rSel = $('dev-radio');
   let d;
   try { d = await (await fetch('/api/devices', {cache: 'no-store'})).json(); }
   catch (e) {
-    wSel.disabled = cSel.disabled = mSel.disabled = tSel.disabled = true;
+    wSel.disabled = cSel.disabled = mSel.disabled = tSel.disabled = rSel.disabled = true;
     $('dev-hint').textContent = 'Control Center not reachable.';
     return;
   }
   const devices = (d && d.devices) || [];
   const mics = (d && d.mic) || [];
-  wSel.textContent = ''; cSel.textContent = ''; mSel.textContent = ''; tSel.textContent = '';
+  const outputs = (d && d.output) || [];
+  wSel.textContent = ''; cSel.textContent = ''; mSel.textContent = ''; tSel.textContent = ''; rSel.textContent = '';
   wSel.appendChild(deviceOption('—', ''));
   cSel.appendChild(deviceOption('—', ''));
   mSel.appendChild(deviceOption('—', ''));
+  rSel.appendChild(deviceOption('—', ''));
   tSel.appendChild(deviceOption('— same as capture card', ''));
   devices.forEach(dev => {
     wSel.appendChild(deviceOption(dev.name, dev.value));
@@ -3035,10 +3043,12 @@ async function loadDevices() {
     tSel.appendChild(deviceOption(dev.name, dev.value));   // tyres/fuel: same video list (#597)
   });
   mics.forEach(dev => mSel.appendChild(deviceOption(dev.name, dev.value)));
+  outputs.forEach(dev => rSel.appendChild(deviceOption(dev.name, dev.value)));
   const ok = !!(d && d.ok) && devices.length > 0;
   const micOk = mics.length > 0;
   wSel.disabled = cSel.disabled = tSel.disabled = !ok;
   mSel.disabled = !micOk;
+  rSel.disabled = outputs.length === 0;
   $('dev-hint').textContent = ok
     ? 'Pick the devices, then Save. Shared machine-wide (not per-league).'
     : ((d && d.note) || 'Start OBS with obs-websocket enabled to list devices, or set '
@@ -3059,6 +3069,7 @@ async function saveDevices() {
                               // #668: the name lets the relay re-find a mic whose OS id changed
                               mic_name: $('dev-mic').value
                                 ? $('dev-mic').selectedOptions[0].textContent : '',
+                              radio_output: $('dev-radio').value,
                               tyres: $('dev-tyres').value})})).json();
   } catch (e) {
     $('dev-err').textContent = 'Control Center not reachable.'; $('dev-err').hidden = false;

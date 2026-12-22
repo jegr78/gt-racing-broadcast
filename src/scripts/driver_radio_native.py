@@ -28,6 +28,16 @@ INTERVIEW_LISTEN_S=8
 INTERVIEW_RELEASE_GUARD_S=.3
 
 
+def player_env(env,device,ansi='mbcs' if os.name=='nt' else None):
+    """*env* for ffplay, playing on the output device named *device*; empty or
+    "default" leaves the choice to the system."""
+    name=(device or '').strip()
+    if not name or name.lower()=='default':return env
+    # SDL reads its variables through the Windows ANSI code page but expects UTF-8.
+    if ansi:name=name.encode('utf-8').decode(ansi,'replace')
+    return {**env,'SDL_AUDIO_DEVICE_NAME':name}
+
+
 class Supervisor:
     def __init__(self,service,machine,microphone=lambda:'',worker=None,player=None,
                  clock=time.monotonic,ready=None):
@@ -54,7 +64,8 @@ class Supervisor:
         exe=shutil.which('ffplay')
         if not exe:raise ValueError('player_unavailable')
         return Owned([exe,'-nodisp','-autoexit','-loglevel','error','-volume',str(round(volume*100)),
-                      '-i','pipe:0'],audio,config.execution_env())
+                      '-i','pipe:0'],audio,player_env(config.execution_env(),os.environ.get('RACECAST_RADIO_OUTPUT')),
+                     error_line=b'audio open failed')
 
     def _set(self,phase,error=None):
         with self._lock:
@@ -282,7 +293,10 @@ class Supervisor:
                     rc=self._player_proc.poll()
                     if rc is not None:
                         self._stop_output('spoken' if rc==0 else 'failed')
-                        if rc:self._set('error','playback_failed')
+                        if rc:
+                            LOG.warning('radio voice playback failed on output device %r (RACECAST_RADIO_OUTPUT)',
+                                        os.environ.get('RACECAST_RADIO_OUTPUT') or 'default')
+                            self._set('error','playback_failed')
                     return
                 if audio is not None:
                     if not self._current(signature,output=True):return

@@ -11,16 +11,17 @@ from driver_radio_process import ProviderError
 
 
 class Owned:
-    def __init__(self,argv,payload,env,events=False,hold=False):
-        """*hold* keeps stdin open after *payload* so release() can send one line later."""
-        self.proc=None;self.tree=None;self.closed=False;self._writer=None
+    def __init__(self,argv,payload,env,events=False,hold=False,error_line=None):
+        """*hold* keeps stdin open after *payload* so release() can send one line later.
+        A stderr line containing *error_line* (bytes) makes poll() report a failure."""
+        self.proc=None;self.tree=None;self.closed=False;self._writer=None;self._errors=None
         self.failed=threading.Event();self.events=queue.Queue(maxsize=8)
         self.threads=[]
         try:
             self.tree=ai_jobs.WindowsTree()
             flags={'creationflags':0x08000204} if os.name=='nt' else {'start_new_session':True}
             self.proc=subprocess.Popen(simulation.guard_python_argv(argv,env),stdin=subprocess.PIPE,stdout=subprocess.PIPE if events else subprocess.DEVNULL,
-                                       stderr=subprocess.DEVNULL,env=env,**flags)
+                                       stderr=subprocess.PIPE if error_line else subprocess.DEVNULL,env=env,**flags)
             self.tree.attach(self.proc)
             def write():
                 try:
@@ -30,6 +31,14 @@ class Owned:
                 except OSError:self.failed.set()
             thread=threading.Thread(target=write,daemon=True);self.threads.append(thread);thread.start()
             self._writer=thread
+            if error_line:
+                def errors():
+                    try:
+                        while line:=self.proc.stderr.readline(4096):
+                            if error_line in line:self.failed.set()
+                    except (OSError,ValueError):self.failed.set()
+                thread=threading.Thread(target=errors,daemon=True);self.threads.append(thread);thread.start()
+                self._errors=thread
             if events:
                 def read():
                     try:
@@ -57,7 +66,9 @@ class Owned:
         except (OSError,ValueError):self.failed.set()
 
     def poll(self):
-        return 1 if self.failed.is_set() else self.proc.poll()
+        rc=self.proc.poll()
+        if rc is not None and self._errors is not None:self._errors.join(1)  # its last line may still be unread
+        return 1 if self.failed.is_set() else rc
 
     def close(self):
         if self.closed:return
@@ -66,6 +77,6 @@ class Owned:
         for thread in self.threads:thread.join(1)
         if any(thread.is_alive() for thread in self.threads):raise ProviderError('cleanup_failed')
         if self.proc is not None:
-            for stream in (self.proc.stdin,self.proc.stdout):
+            for stream in (self.proc.stdin,self.proc.stdout,self.proc.stderr):
                 if stream is not None:stream.close()
         self.closed=True

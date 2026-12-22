@@ -8221,10 +8221,10 @@ def t_resolve_device_selection_by_index_and_id():
 def t_parse_device_scan_args_mic():
     # --mic is a third recognized flag alongside --webcam/--capture, mapping to
     # writing RACECAST_MIC via env_upsert_data, which preserves other keys. (#307)
-    assert m._parse_device_scan_args([]) == (None, None, None, None)
-    assert m._parse_device_scan_args(["--mic", "2"]) == (None, None, "2", None)
+    assert m._parse_device_scan_args([]) == (None, None, None, None, None)
+    assert m._parse_device_scan_args(["--mic", "2"]) == (None, None, "2", None, None)
     assert m._parse_device_scan_args(
-        ["--webcam", "1", "--capture", "2", "--mic", "3"]) == ("1", "2", "3", None)
+        ["--webcam", "1", "--capture", "2", "--mic", "3"]) == ("1", "2", "3", None, None)
     try:
         m._parse_device_scan_args(["--bogus", "x"])
         raise AssertionError("expected ValueError for an unrecognized flag")
@@ -8236,9 +8236,38 @@ def t_parse_device_scan_args_tyres():
     # --tyres is a fourth recognized flag (VIDEO device, resolves against
     # the same enumerated video list as --webcam/--capture), mapping to writing
     # RACECAST_TYRES_CAPTURE.
-    assert m._parse_device_scan_args(["--tyres", "2"]) == (None, None, None, "2")
+    assert m._parse_device_scan_args(["--tyres", "2"]) == (None, None, None, "2", None)
     assert m._parse_device_scan_args(
-        ["--webcam", "1", "--tyres", "3"]) == ("1", None, None, "3")
+        ["--webcam", "1", "--tyres", "3"]) == ("1", None, None, "3", None)
+
+
+def t_device_scan_stores_the_radio_output_by_name():
+    import obs_ws
+    assert m._parse_device_scan_args(["--radio-output", "cable"]) == (
+        None, None, None, None, "cable")
+    cable = "CABLE Input (VB-Audio Virtual Cable)"
+    written = {}
+    saved = obs_ws.probe_device_options, m.env_upsert_data
+    obs_ws.probe_device_options = lambda *a, **k: {
+        "devices": [], "note": "", "mic": [], "mic_note": "", "output_note": "",
+        "output": [{"name": "Default", "value": "default"}, {"name": cable, "value": "{id}"}]}
+    m.env_upsert_data = lambda updates: written.update(updates) or {"ok": True}
+    try:
+        m.device_scan_cmd(["--radio-output", "cable"])
+        assert written == {"RACECAST_RADIO_OUTPUT": cable}
+        m.device_scan_cmd(["--radio-output", "default"])
+        assert written == {"RACECAST_RADIO_OUTPUT": "default"}, "the system default stays selectable"
+    finally:
+        obs_ws.probe_device_options, m.env_upsert_data = saved
+
+
+def t_devices_write_data_accepts_the_radio_output():
+    p = os.path.join(tempfile.mkdtemp(prefix="racecast-devwrite-radio-"), ".env")
+    open(p, "w", encoding="utf-8").close()
+    res = m.devices_write_data(None, None, radio_output="CABLE Input (VB-Audio Virtual Cable)", path=p)
+    assert res["ok"], res
+    with open(p, encoding="utf-8") as fh:
+        assert "RACECAST_RADIO_OUTPUT=CABLE Input (VB-Audio Virtual Cable)" in fh.read()
 
 
 def t_devices_write_data_accepts_mic():
@@ -8278,7 +8307,10 @@ def t_devices_enumerate_data_maps_probe_result():
         "devices": [{"name": "Cam", "value": "0x1", "enabled": True}],
         "note": "",
         "mic": [{"name": "Mic", "value": "uid", "enabled": True}],
-        "mic_note": "audio note"}
+        "mic_note": "audio note",
+        "output": [{"name": "Default", "value": "default", "enabled": True},
+                   {"name": "Cable", "value": "{id}", "enabled": True}],
+        "output_note": ""}
     try:
         out = m.devices_enumerate_data()
     finally:
@@ -8288,6 +8320,8 @@ def t_devices_enumerate_data_maps_probe_result():
     assert out["note"] == ""
     assert out["mic"] == [{"name": "Mic", "value": "uid"}]
     assert out["mic_note"] == "audio note"
+    assert out["output"] == [{"name": "Default", "value": "default"},
+                             {"name": "Cable", "value": "Cable"}], "ffplay opens a device by name"
 
 
 def t_devices_enumerate_data_note_sets_ok_false():

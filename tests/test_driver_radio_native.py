@@ -107,6 +107,27 @@ def t_revocation_expiry_mute_and_shutdown_stop_owned_output_before_reuse():
             h.n.close()
 
 
+def t_the_chosen_output_device_reaches_the_player():
+    base={'PATH':'x'}
+    for unset in ('','  ','default',None):
+        assert 'SDL_AUDIO_DEVICE_NAME' not in native.player_env(base,unset),'the system default stays in charge'
+    env=native.player_env(base,'CABLE Input (VB-Audio Virtual Cable)')
+    assert env['SDL_AUDIO_DEVICE_NAME']=='CABLE Input (VB-Audio Virtual Cable)' and base=={'PATH':'x'}
+    named=native.player_env(base,'Kopfh\u00f6rer',ansi='cp1252')['SDL_AUDIO_DEVICE_NAME']
+    assert named.encode('cp1252')=='Kopfh\u00f6rer'.encode('utf-8'),'SDL must read the name as UTF-8 on Windows'
+    assert native.player_env(base,'Kopfh\u00f6rer',ansi=None)['SDL_AUDIO_DEVICE_NAME']=='Kopfh\u00f6rer'
+
+
+def t_a_player_without_its_output_device_is_not_reported_as_spoken():
+    with tempfile.TemporaryDirectory() as d:
+        h=Harness(d);h.n.step();message=h.f.request('pace')
+        h.f.service.attach(message['id'],message['epoch'],{'audio':b'fixture audio','audio_state':'ready'})
+        h.n.step();h.players[0].poll=lambda:1;h.n.step()
+        assert h.n.status()['error']=='playback_failed'
+        assert h.f.service.history()['messages'][-1]['state']!='spoken'
+        h.n.close()
+
+
 def t_worker_failure_retries_are_bounded_and_controls_are_revisioned():
     with tempfile.TemporaryDirectory() as d:
         h=Harness(d);h.n.step();h.workers[0].dead=True;h.n.step()
