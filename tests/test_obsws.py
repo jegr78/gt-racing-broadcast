@@ -1830,9 +1830,9 @@ def t_set_stream_loopback_points_obs_at_the_simulcast_listener():
                                      password="supersecret", timeout=5)
     assert ok and note == "", note
     assert state["service_settings"] == [
-        {"streamServiceType": "rtmp_custom",
-         "streamServiceSettings": {"server": "rtmp://127.0.0.1:53005/live", "key": "obs",
-                                   "use_auth": False}}], state
+        {"streamServiceType": "rtmp_common",
+         "streamServiceSettings": {"service": "Twitch", "protocol": "RTMP",
+                                   "server": "rtmp://127.0.0.1:53005/live", "key": "obs"}}], state
     srv.close()
 
 

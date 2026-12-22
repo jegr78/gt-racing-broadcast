@@ -78,7 +78,11 @@ same way OBS keeps its own key in plain text in its profile.
 Both platforms get the same bytes, so the OBS output must fit Twitch: H.264, a keyframe
 every 2 s, constant bitrate (CBR), 6000 kbps video and at most 160 kbps AAC audio, as
 Twitch's [broadcasting guidelines](https://help.twitch.tv/s/article/broadcasting-guidelines)
-recommend for 1080p60. The Health Monitor shows a yellow line when the
+recommend for 1080p60. For the simulcast, racecast selects OBS's own Twitch preset with the
+local listener as its server. In the Simple output mode OBS then sets the 2 s keyframe
+interval by itself. In the Advanced output mode, check the interval yourself. OBS shows
+**Twitch** as its service while the simulcast is set up; YouTube still gets the same
+stream. The Health Monitor shows a yellow line when the
 stream runs above 6500 kbps. Twitch's
 [simulcasting guidelines](https://help.twitch.tv/s/article/simulcasting-guidelines) ask
 that the Twitch picture is not worse than elsewhere; the identical stream meets that.

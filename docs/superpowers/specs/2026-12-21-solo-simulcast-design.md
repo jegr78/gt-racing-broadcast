@@ -109,7 +109,8 @@ today. In dual mode, on every click, it:
 1. fetches both keys through `get_stream_key`,
 2. makes sure the simulcast daemon runs (starts it detached when it does not) and hands
    it both keys over its loopback control channel,
-3. sets OBS to `rtmp_custom` with the daemon's loopback URL, then sends `StartStream`,
+3. sets OBS to its Twitch preset (`rtmp_common`, for the 2 s keyframe interval, #1644) with
+   the daemon's loopback URL as the server, then sends `StartStream`,
 4. waits at most 20 s for the YouTube pusher to report `live`. Not live in time: the
    click reports a failure naming YouTube, and the stream keeps running; stopping it is
    the Director's call. Twitch's state is reported next to it and never fails the click.
@@ -124,7 +125,7 @@ target" button keep their names. In dual mode they:
 
 1. fetch both keys through `get_stream_key`,
 2. start or reconfigure the simulcast daemon and hand it both keys over its loopback control port,
-3. set OBS to `rtmp_custom` with the daemon's loopback URL through
+3. set OBS to its Twitch preset with the daemon's loopback URL as the server through
    `SetStreamServiceSettings`. The existing guard stays: refused while OBS streams.
 
 Going back to one platform in the Sheet and pressing "Set target" again restores the

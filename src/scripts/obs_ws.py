@@ -1491,11 +1491,13 @@ def set_stream_loopback(server, host="127.0.0.1", port=None, password=None,
                         timeout=2.0, session=None):
     """Point OBS at the solo simulcast listener `server` (rtmp://127.0.0.1:<port>/<app>),
     with the same guard as set_stream_service. Returns (ok, note); never raises."""
+    # OBS takes the 2 s keyframe interval from the Twitch preset; rtmp_custom has none.
     parsed = urllib.parse.urlparse(server or "")
     if parsed.scheme != "rtmp" or parsed.hostname != "127.0.0.1":
         return False, "the simulcast listener must be a loopback rtmp:// URL"
-    data = {"streamServiceType": "rtmp_custom",
-            "streamServiceSettings": {"server": server, "key": "obs", "use_auth": False}}
+    data = {"streamServiceType": "rtmp_common",
+            "streamServiceSettings": {"service": "Twitch", "protocol": "RTMP",
+                                      "server": server, "key": "obs"}}
     return _apply_stream_settings(data, host, port, password, timeout, session)
 
 
