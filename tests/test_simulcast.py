@@ -84,6 +84,7 @@ def t_a_pusher_whose_platform_takes_no_bytes_is_stalled():
 def t_the_watchdog_kills_a_stalled_ffmpeg():
     class Proc:
         killed = False
+        pid = 2 ** 31 - 1      # no real process: Windows hands it to taskkill
 
         def poll(self):
             return -9 if self.killed else None
@@ -97,6 +98,57 @@ def t_the_watchdog_kills_a_stalled_ffmpeg():
     p._watch(proc, interval=0.01)
     assert proc.killed and p.state == sc.RETRYING, (proc.killed, p.state)
     assert "no data reached youtube" in p.status()["error"], p.status()
+
+
+def t_kill_tree_takes_the_children_first_on_windows():
+    calls = []
+
+    class Proc:
+        pid = 4711
+
+        def poll(self):
+            return None
+
+        def kill(self):
+            calls.append("kill")
+    run = lambda argv, **kw: calls.append(argv)  # noqa: E731
+    sc.kill_tree(Proc(), os_name="nt", run=run)
+    assert calls == [["taskkill", "/F", "/T", "/PID", "4711"], "kill"], calls
+    del calls[:]
+    sc.kill_tree(Proc(), os_name="posix", run=run)
+    assert calls == ["kill"], calls
+
+
+def t_kill_tree_still_kills_when_taskkill_fails():
+    killed = []
+
+    class Proc:
+        pid = 4711
+
+        def poll(self):
+            return None
+
+        def kill(self):
+            killed.append(1)
+
+    def run(argv, **kw):
+        raise subprocess.TimeoutExpired(argv, 5)
+    sc.kill_tree(Proc(), os_name="nt", run=run)
+    assert killed
+
+
+def t_kill_tree_ends_the_child_of_a_launcher():
+    if os.name != "nt":
+        return
+    child = "import time; print('up', flush=True); time.sleep(60)"
+    launcher = f"import subprocess, sys; subprocess.call([sys.executable, '-c', {child!r}])"
+    proc = subprocess.Popen([sys.executable, "-c", launcher], stdout=subprocess.PIPE)
+    assert proc.stdout.readline().strip() == b"up"
+    eof = threading.Event()
+    threading.Thread(target=lambda: (proc.stdout.read(), eof.set()), daemon=True).start()
+    sc.kill_tree(proc)
+    assert eof.wait(10), "the child still holds the pipe, so it survived its launcher"
+    proc.wait(5)
 
 
 def _with_status(answers, fn):
@@ -241,6 +293,8 @@ def t_a_restart_while_the_old_session_drains_runs_one_ffmpeg():
     started = []
 
     class Proc:
+        pid = 2 ** 31 - 1
+
         def __init__(self):
             self.stdin, self.stdout, self.stderr = self, [], []
             self.code = None
@@ -360,7 +414,7 @@ class _Sink:
 
     def kill(self):
         if self.proc:
-            self.proc.kill()
+            sc.kill_tree(self.proc)
 
     def close(self):
         self.running = False
@@ -453,7 +507,7 @@ def t_one_failing_platform_never_stops_the_other():
             assert {"h264", "aac"} <= codecs, f"video and audio must both reach the platform: {codecs}"
             assert _wait(lambda: live("twitch"), 30), ("Twitch must reconnect", sim.status())
         finally:
-            pub.kill()
+            sc.kill_tree(pub)
             pub.wait()
             sim.shutdown()
             for s in sinks.values():

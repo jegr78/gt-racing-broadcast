@@ -107,6 +107,22 @@ def _popen(argv, **kw):
                             **services.no_window_kwargs(), **kw)
 
 
+def kill_tree(proc, os_name=os.name, run=subprocess.run):
+    """Kill `proc` and, on Windows, its children: a package manager's ffmpeg.exe can be a
+    launcher whose child is the real ffmpeg."""
+    argv = services.stop_commands(os_name, proc.pid, force=True)
+    if argv and proc.poll() is None:
+        try:
+            run(argv, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL, timeout=END_GRACE_S, **services.no_window_kwargs())
+        except (OSError, subprocess.SubprocessError) as exc:
+            LOG.warning("taskkill failed: %s", type(exc).__name__)
+    try:
+        proc.kill()
+    except OSError:
+        pass  # already gone
+
+
 class Pusher:
     """One platform: a queue fed by the listener and an ffmpeg that sends it on.
     feed() never blocks; a queue past QUEUE_MAX_BYTES is dropped whole."""
@@ -279,7 +295,7 @@ class Pusher:
         try:
             proc.wait(END_GRACE_S)
         except subprocess.TimeoutExpired:
-            proc.kill()
+            kill_tree(proc)
             proc.wait()
 
     def stalled(self, now=None):
@@ -300,10 +316,7 @@ class Pusher:
                 with self._cond:
                     self._set(RETRYING, f"no data reached {self.platform} for {STALL_S:.0f} s")
                 LOG.warning("%s: stalled, restarting its ffmpeg", self.platform)
-                try:
-                    proc.kill()
-                except OSError:
-                    pass  # already gone
+                kill_tree(proc)
                 return
 
     def _wait(self, seconds, session):
@@ -378,7 +391,7 @@ class Simulcast:
             try:
                 proc.wait(END_GRACE_S)
             except subprocess.TimeoutExpired:
-                proc.kill()
+                kill_tree(proc)
                 proc.wait()
             time.sleep(LISTEN_RESTART_S)
 
@@ -414,7 +427,7 @@ class Simulcast:
         self._running = False
         proc = self._listener
         if proc is not None and proc.poll() is None:
-            proc.kill()
+            kill_tree(proc)
         for p in self._each():
             p.stop()
 
