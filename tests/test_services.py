@@ -351,7 +351,7 @@ def t_hold_bundle_marks_the_frozen_bundle_with_this_pid():
         bundle = os.path.join(d, "_MEI999")
         os.makedirs(bundle)
         sv.hold_bundle("")
-        assert sv._bundle_hold == [], "a source run has no bundle to hold"
+        assert sv._bundle_hold.fd is None, "a source run has no bundle to hold"
         sv.hold_bundle(bundle)
         try:
             with open(os.path.join(bundle, sv.BUNDLE_HOLD_NAME)) as fh:
@@ -367,7 +367,7 @@ def t_hold_bundle_marks_the_frozen_bundle_with_this_pid():
                     renamed = False
                 assert not renamed, "the open marker makes Windows refuse the rename"
         finally:
-            os.close(sv._bundle_hold.pop())
+            sv._bundle_hold.drop()
 
 
 def t_every_frozen_racecast_process_holds_its_bundle():

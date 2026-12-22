@@ -125,20 +125,33 @@ BUNDLE_PRUNE_MIN_AGE_S = 120
 
 
 BUNDLE_HOLD_NAME = ".racecast-live"
-_bundle_hold = []   # the marker's file descriptor, open until the process ends
+
+
+class _BundleHold:
+    """Holds this process's marker file; `fd` stays open until the process ends."""
+
+    fd = None
+
+    def take(self, path):
+        self.fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        os.write(self.fd, str(os.getpid()).encode("ascii"))
+
+    def drop(self):
+        os.close(self.fd)
+        self.fd = None
+
+
+_bundle_hold = _BundleHold()
 
 
 def hold_bundle(meipass=None):
     """Mark this frozen process's bundle dir as live until the process ends: a file
     kept open, which names its PID for whoever reads it. No-op in a source run."""
     meipass = getattr(sys, "_MEIPASS", "") if meipass is None else meipass
-    if not meipass or _bundle_hold:
+    if not meipass or _bundle_hold.fd is not None:
         return
     try:
-        fd = os.open(os.path.join(meipass, BUNDLE_HOLD_NAME),
-                     os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-        _bundle_hold.append(fd)
-        os.write(fd, str(os.getpid()).encode("ascii"))
+        _bundle_hold.take(os.path.join(meipass, BUNDLE_HOLD_NAME))
     except OSError:
         pass  # an unwritable bundle dir must not stop the command
 
