@@ -99,6 +99,11 @@ def renderer_contracts():
             not page.locator("#" + A).is_visible()
             and page.locator("#" + B).is_visible()
         )
+        render([row(metric="viewers", value=42, start=0, fill=6, percentage=6, holdFor=1)], now=100)
+        page.evaluate("RacecastAudience.expire(document,1101)")
+        assert page.locator("#" + A).is_visible() and page.locator(
+            "#" + A + " .audience-value"
+        ).inner_text() == "0", "An expired viewer count must show 0, not hide"
         render([row(holdFor=1), row(B, holdFor=None)], now=100, transit_ms=2000)
         assert (
             not page.locator("#" + A).is_visible()

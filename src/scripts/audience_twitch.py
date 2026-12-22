@@ -143,6 +143,11 @@ def subscriptions_snapshot(payload, expected):
     return count(payload.get("total"))
 
 
+def followers_snapshot(payload):
+    _rows(payload)
+    return count(payload.get("total"))
+
+
 def _seconds(value, maximum=86400):
     if type(value) is not int or not 1 <= value <= maximum:
         raise ValueError("Invalid Twitch authorization timing")
@@ -270,6 +275,7 @@ def request_plan(operation, client, **values):
         "user": {"access", "target"},
         "viewers": {"access", "channel"},
         "subscriptions": {"access", "channel"},
+        "followers": {"access", "channel"},
     }
     if operation not in schemas or set(values) != schemas[operation]:
         raise ValueError("Unsupported Twitch request")
@@ -317,7 +323,11 @@ def request_plan(operation, client, **values):
             channel = values["channel"]
             if not isinstance(channel, str) or not ID.fullmatch(channel):
                 raise ValueError("Invalid Twitch channel")
-            endpoint = "streams" if operation == "viewers" else "subscriptions"
+            endpoint = {
+                "viewers": "streams",
+                "subscriptions": "subscriptions",
+                "followers": "channels/followers",
+            }[operation]
             query = (
                 {"user_id": channel}
                 if operation == "viewers"

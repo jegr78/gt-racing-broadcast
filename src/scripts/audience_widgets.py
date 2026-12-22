@@ -37,7 +37,8 @@ def finite(value):
         return False
 
 
-def normalize(widget, sample=None, now=0, hold_seconds=120):
+def normalize(widget, sample=None, now=0, hold_seconds=None):
+    hold_seconds = HOLD_SECONDS if hold_seconds is None else hold_seconds
     manual = widget["source"] == "manual"
     if manual:
         sample = Sample(
@@ -167,9 +168,56 @@ ID_RE = re.compile(r"audience-[0-9a-f]{32}\Z")
 METRICS = {
     "manual": ("value",),
     "youtube": ("likes", "viewers", "subscribers"),
-    "twitch": ("viewers", "subscriptions"),
+    "twitch": ("viewers", "subscriptions", "followers"),
+    "combined": ("viewers",),
 }
-NET_METRICS = {("manual", "value"), ("youtube", "likes"), ("twitch", "subscriptions")}
+NET_METRICS = {
+    ("manual", "value"),
+    ("youtube", "likes"),
+    ("twitch", "subscriptions"),
+    ("twitch", "followers"),
+}
+COMBINED_SOURCES = ("youtube", "twitch")
+HOLD_SECONDS = 120
+
+
+def wanted_metrics(definitions, source):
+    """The metrics of `source` that saved widgets need, a combined count included."""
+    return {
+        w.get("metric")
+        for w in definitions
+        if isinstance(w, dict)
+        and (
+            w.get("source") == source
+            or w.get("source") == "combined" and source in COMBINED_SOURCES
+        )
+    }
+
+
+def combine(samples):
+    """Sum the counts that are still within the hold; a platform without one is left out."""
+    parts = [
+        s
+        for s in samples
+        if s.availability in ("available", "stale")
+        and finite(s.value)
+        and finite(s.last_success)
+        and finite(s.age_seconds)
+        and 0 <= s.age_seconds < HOLD_SECONDS
+    ]
+    if not parts:
+        return Sample(
+            availability="unavailable", reason="No platform reports a live viewer count"
+        )
+    return Sample(
+        value=sum(s.value for s in parts),
+        availability="available"
+        if all(s.availability == "available" for s in parts)
+        else "stale",
+        last_success=min(s.last_success for s in parts),
+        identity="combined:viewers",
+        age_seconds=max(s.age_seconds for s in parts),
+    )
 
 
 def metric_capabilities(source, metric):
@@ -487,6 +535,9 @@ class MetricCache:
             )
 
     def read(self, source, metric):
+        if source == "combined":
+            with self._lock:
+                return combine([self.read(name, metric) for name in COMBINED_SOURCES])
         with self._lock:
             row = self._samples.get((source, metric))
             if row is None:
@@ -505,19 +556,20 @@ class Runtime:
         self.cache = cache or MetricCache(clock=clock)
         self.clock = clock
 
+    def _on_air(self, widget):
+        now = self.clock()
+        row = normalize(widget, self.cache.read(widget["source"], widget["metric"]), now=now)
+        if widget["metric"] == "viewers" and not row["available"]:
+            # Viewer widgets stay on air: no count shows as 0.
+            row = normalize(widget, Sample(0, "available", now, age_seconds=0), now=now)
+        return row
+
     def data(self):
         try:
             definitions = self.store.read()["widgets"] if self.store else []
             return {
                 "ok": True,
-                "widgets": [
-                    normalize(
-                        widget,
-                        self.cache.read(widget["source"], widget["metric"]),
-                        now=self.clock(),
-                    )
-                    for widget in definitions
-                ],
+                "widgets": [self._on_air(widget) for widget in definitions],
             }
         except (OSError, ValueError):
             return {"ok": False, "error": "Could not read audience configuration"}

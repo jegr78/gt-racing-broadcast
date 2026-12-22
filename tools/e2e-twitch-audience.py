@@ -280,6 +280,10 @@ def main():
                 page.wait_for_function(
                     "() => document.getElementById('overlay-save').textContent.includes('Saved')"
                 )
+                shows = (
+                    "([id, text]) => { const node = document.getElementById(id);"
+                    " return !node.hidden && node.querySelector('.audience-value').textContent === text; }"
+                )
                 live = []
                 for scene in ("hud", "intermission"):
                     view = browser.new_page()
@@ -301,19 +305,19 @@ def main():
                     live.append(view)
                 clock.advance(60)
                 api.subscriptions = 758
+                api.viewers = 5
                 service.tick()
                 for view in live:
                     view.wait_for_function(
                         '(id) => document.getElementById(id).querySelector(".audience-value").textContent === "-3"',
                         arg=subscription,
                     )
+                    view.wait_for_function(shows, arg=[viewer, "5"])
                 api.live = False
                 clock.advance(30)
                 service.tick()
                 for view in live:
-                    view.wait_for_function(
-                        "(id) => document.getElementById(id).hidden", arg=viewer
-                    )
+                    view.wait_for_function(shows, arg=[viewer, "0"])
                     assert not view.locator("#" + subscription).evaluate(
                         "el=>el.hidden"
                     ), "Offline viewers hid the independent subscription metric"
@@ -321,9 +325,7 @@ def main():
                 clock.advance(30)
                 service.tick()
                 for view in live:
-                    view.wait_for_function(
-                        "(id) => !document.getElementById(id).hidden", arg=viewer
-                    )
+                    view.wait_for_function(shows, arg=[viewer, "5"])
                 page.click("#audience-open")
                 page.click("#twitch-open")
                 page.wait_for_function(
@@ -334,10 +336,10 @@ def main():
                     "() => document.getElementById('twitch-status').textContent.includes('Disconnected')"
                 )
                 for view in live:
-                    for ident in (subscription, viewer):
-                        view.wait_for_function(
-                            "(id) => document.getElementById(id).hidden", arg=ident
-                        )
+                    view.wait_for_function(
+                        "(id) => document.getElementById(id).hidden", arg=subscription
+                    )
+                    view.wait_for_function(shows, arg=[viewer, "0"])
                     view.close()
 
                 def stale_profile(route):

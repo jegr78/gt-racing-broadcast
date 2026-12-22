@@ -582,6 +582,84 @@ def t_capture_checks_expected_source_under_the_definition_lock():
             raise AssertionError("A source changed during capture accepted another metric's baseline")
         assert store.read()["widgets"][0]["baseline"] is None
 
+
+def t_combined_viewers_add_both_platforms_and_survive_one_missing():
+    def shown(youtube, twitch):
+        now = [100.0]
+        cache = aw.MetricCache(clock=lambda: now[0], monotonic=lambda: now[0])
+        for source, sample in (("youtube", youtube), ("twitch", twitch)):
+            if sample:
+                cache.publish(source, "viewers", sample)
+        data = normalize(widget(source="combined", metric="viewers", target=None),
+                         cache.read("combined", "viewers"), now=now[0])
+        return data["available"], data["value"], data["availability"]
+
+    def live(value, last=100, availability="available"):
+        return Sample(value, availability, last, identity="fixture")
+
+    offline = Sample(None, "unavailable", 100, reason="offline")
+    assert shown(live(12), live(30)) == (True, 42, "available")
+    assert shown(live(0), live(0)) == (True, 0, "available"), "a live zero counts"
+    assert shown(live(12), offline) == (True, 12, "available")
+    assert shown(None, live(30)) == (True, 30, "available")
+    assert shown(live(12), live(30, availability="stale")) == (True, 42, "stale")
+    assert shown(live(12), live(30, last=-20)) == (True, 12, "available"), \
+        "a count past the 120 s hold leaves the sum"
+    assert not shown(offline, None)[0], "Runtime turns this into the on-air 0"
+
+
+def t_viewer_widgets_stay_on_air_with_zero_and_other_metrics_still_hide():
+    with tempfile.TemporaryDirectory() as td:
+        path, now = Path(td) / "audience.json", [100.0]
+        store = Store(path, clock=lambda: now[0])
+        for source, metric in (("youtube", "viewers"), ("twitch", "viewers"),
+                               ("combined", "viewers"), ("youtube", "likes")):
+            store.create({"label": source + metric, "source": source,
+                          "metric": metric, "target": 50})
+        cache = aw.MetricCache(clock=lambda: now[0], monotonic=lambda: now[0])
+        runtime = aw.Runtime(path, cache=cache, clock=lambda: now[0])
+
+        def rows():
+            return {(w["source"], w["metric"]): w for w in runtime.data()["widgets"]}
+
+        def zero(row):
+            return row["available"] and row["value"] == 0 and row["fill"] == 0 and row["holdFor"] == 120
+
+        got = rows()
+        assert all(zero(row) for key, row in got.items() if key[1] == "viewers"), got
+        assert not got[("youtube", "likes")]["available"], "unknown likes are not 0"
+        cache.publish("youtube", "viewers", Sample(7, "available", 100))
+        got = rows()
+        assert got[("youtube", "viewers")]["value"] == got[("combined", "viewers")]["value"] == 7
+        now[0] = 221.0
+        assert all(zero(row) for key, row in rows().items() if key[1] == "viewers")
+
+
+def t_combined_hold_follows_the_older_count():
+    cache = aw.MetricCache(clock=lambda: 100, monotonic=lambda: 100)
+    cache.publish("youtube", "viewers", Sample(1, "available", 100))
+    cache.publish("twitch", "viewers", Sample(2, "available", 60))
+    data = normalize(widget(source="combined", metric="viewers"),
+                     cache.read("combined", "viewers"), now=100)
+    assert data["holdFor"] == 80 and data["lastSuccess"] == 60, data
+
+
+def t_combined_definition_is_total_only_and_asks_both_providers():
+    raw = {"id": "audience-" + "b" * 32, "label": "Viewers",
+           "source": "combined", "metric": "viewers"}
+    assert clean(raw)["source"] == "combined"
+    for bad in ({"mode": "net"}, {"metric": "likes"}):
+        try:
+            clean({**raw, **bad})
+        except ValueError:
+            pass  # rejection is the expected contract
+        else:
+            raise AssertionError("Unsupported combined widget accepted: " + str(bad))
+    definitions = [raw, {"source": "twitch", "metric": "followers"}, None]
+    assert aw.wanted_metrics(definitions, "youtube") == {"viewers"}
+    assert aw.wanted_metrics(definitions, "twitch") == {"viewers", "followers"}
+
+
 if __name__ == "__main__":
     for name, fn in tuple(globals().items()):
         if name.startswith("t_"):
