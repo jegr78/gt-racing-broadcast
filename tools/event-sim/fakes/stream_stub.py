@@ -89,7 +89,8 @@ Simulation stand-in. Options:
 _YTDLP_VALUE = {"-f": "format", "--print": "prints", "--cookies": "cookies",
                 "--cookies-from-browser": "cookies_from_browser", "-o": "output",
                 "--extractor-args": None, "--playlist-items": None, "--playlist-end": None,
-                "--audio-format": None, "--merge-output-format": None}
+                "--audio-format": None, "--merge-output-format": None,
+                "--socket-timeout": None, "--retries": None}
 _YTDLP_FLAG = {"-g": "get_url", "--flat-playlist": "flat", "-J": "dump_json",
                "--skip-download": "skip_download", "--ignore-no-formats-error": "ignore_no_formats",
                "--simulate": "simulate", "-x": "extract_audio", "--version": "version",
