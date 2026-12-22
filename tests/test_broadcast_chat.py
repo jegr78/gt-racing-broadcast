@@ -337,6 +337,11 @@ def t_primary_chat_target_youtube_first():
     assert "v=dQw4w9WgXcQ" in t["url"]
 
 
+def t_primary_chat_target_prefers_youtube_when_twitch_is_listed_first():
+    t = bc.primary_chat_target(["twitch:gtmaster", "dQw4w9WgXcQ"])
+    assert t["platform"] == "youtube", t
+
+
 def t_primary_chat_target_twitch():
     assert bc.primary_chat_target(["twitch:gtmaster"]) == {
         "platform": "twitch",

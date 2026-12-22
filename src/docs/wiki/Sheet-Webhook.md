@@ -236,6 +236,10 @@ events where all Parts share one key already configured in OBS.
 > broadcast Part (#395): the key is applied to OBS over localhost and never reaches
 > the browser.
 
+A **solo** profile whose Channel tab names YouTube and Twitch reads a second reference
+from the `Twitch Stream Key` column and streams to both: see
+[Solo simulcast](Solo-Simulcast).
+
 ## One-time setup (per sheet)
 
 1. Open the broadcast Google Sheet → **Extensions → Apps Script**.

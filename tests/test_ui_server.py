@@ -88,6 +88,8 @@ def _ctx(jobs=None, init_plan=None, init_step=None, profile_logo=None,
             "assets": lambda: {"ok": True,
                                "graphics": {"level": "PASS", "detail": "g"},
                                "media": {"level": "PASS", "detail": "m"}},
+            "simulcast_status": lambda: {"ok": True, "running": False, "publishing": False,
+                                         "targets": {}},
             "producer_schedule": lambda: {
                 "rows": [{"part": "1", "producer": "Alice",
                           "magicdns": "producer-a.ts.net", "self": False},
@@ -645,6 +647,16 @@ def t_job_stream_unknown_id_is_404():
     try:
         code, _b = _get(port, "/api/jobs/nope/stream")
         assert code == 404
+    finally:
+        httpd.shutdown()
+
+
+def t_simulcast_status_is_served_as_json():
+    httpd, port = _serve(_ctx())
+    try:
+        code, body = _get(port, "/api/simulcast")
+        assert code == 200 and json.loads(body) == {
+            "ok": True, "running": False, "publishing": False, "targets": {}}, body
     finally:
         httpd.shutdown()
 

@@ -57,6 +57,40 @@ def t_parse_stream_key_response_non_dict_json_is_error():
     assert key == "" and err
 
 
+def t_stream_mode_solo_with_youtube_and_twitch_is_dual_youtube_first():
+    rows = [("twitch", "https://twitch.tv/me"), ("youtube", "@me")]
+    assert st.stream_mode("solo", rows) == ("dual", ("youtube", "twitch")), st.stream_mode("solo", rows)
+
+
+def t_stream_mode_solo_with_one_platform_is_single():
+    assert st.stream_mode("solo", [("twitch", "c")]) == ("single", "twitch")
+    assert st.stream_mode("solo", [("youtube", "a"), ("youtube", "b")]) == ("single", "youtube")
+
+
+def t_stream_mode_endurance_with_both_rows_stays_single_first_platform():
+    rows = [("twitch", "c"), ("youtube", "@me")]
+    assert st.stream_mode("endurance", rows) == ("single", "twitch"), "endurance must keep event_platform()"
+
+
+def t_stream_mode_without_platform_is_none():
+    assert st.stream_mode("solo", []) == ("single", "")
+
+
+def t_dual_refs_reads_both_references():
+    row = {"stream_key": "yt1", "twitch_stream_key": "tw1"}
+    assert st.dual_refs(row) == ({"youtube": "yt1", "twitch": "tw1"}, "")
+
+
+def t_dual_refs_without_twitch_reference_is_an_error():
+    refs, err = st.dual_refs({"stream_key": "yt1"})
+    assert refs is None and "Twitch Stream Key" in err, err
+
+
+def t_dual_refs_without_youtube_reference_is_an_error():
+    refs, err = st.dual_refs({"stream_key": "", "twitch_stream_key": "tw1"})
+    assert refs is None and "Stream Key" in err, err
+
+
 if __name__ == "__main__":
     for name, fn in sorted(globals().items()):
         if name.startswith("t_") and callable(fn):

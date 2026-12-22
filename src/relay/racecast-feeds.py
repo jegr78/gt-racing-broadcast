@@ -146,6 +146,7 @@ import console_admin  # commentator-cockpit revocation version store (#191)
 import app_version   # shared build-version helper (single source of truth)
 import discord_oauth  # Discord OAuth2 helpers for /console/login
 import stream_target   # noqa: E402  pure stream-target resolver (ref/platform/key response)
+import simulcast   # noqa: E402  solo simulcast daemon client (YouTube + Twitch)
 import producer as producer_mod   # noqa: E402  pure Producer-tab parser (name 'producer' is used as a local elsewhere)
 import parts as parts_mod         # noqa: E402  pure Part view-model + validators (name 'parts' is a local elsewhere)
 
@@ -1416,6 +1417,16 @@ def aggregate_health(facts):
     if (facts.get("obs_reachable") and facts.get("stream_active") is False
             and facts.get("stream_expected")):
         red.append("OBS is not streaming. Broadcast is off air")
+    for platform, state in sorted((facts.get("simulcast_down") or {}).items()):
+        why = ("no stream key: use Start Part, not OBS's own start" if state == "no key"
+               else f"simulcast {state}")
+        if platform == "youtube":
+            red.append(f"YouTube is not receiving the stream ({why})")
+        else:
+            yellow.append(f"Twitch is not receiving the stream ({why}); YouTube stays on air")
+    if facts.get("simulcast_kbps_over"):
+        yellow.append(f"Simulcast sends {facts['simulcast_kbps_over']:.0f} kbps: above what Twitch "
+                      f"recommends (6000 kbps video). Lower the OBS bitrate")
     if facts.get("obs_reachable") is False:
         yellow.append("OBS WebSocket unreachable: no auto-cut")
     if facts.get("obs_reachable") and facts.get("stream_reconnecting"):
@@ -3142,11 +3153,7 @@ def apply_stream_service_for_ref(ref, channel_csv_url, push_url, set_service,
     platform = stream_target.event_platform(chan_rows)
     if not platform:
         return False, "no channel/platform configured (Channel tab)"
-    try:
-        body = post(push_url, {"action": "get_stream_key", "ref": ref})
-    except Exception as exc:                            # noqa: BLE001  tolerant webhook
-        return False, "stream-key webhook failed: {}".format(type(exc).__name__)
-    key, err = stream_target.parse_stream_key_response(body)
+    key, err = _fetch_stream_key(ref, push_url, post)
     if err:
         return False, err
     ok, note = set_service(platform, key)
@@ -3154,6 +3161,83 @@ def apply_stream_service_for_ref(ref, channel_csv_url, push_url, set_service,
     if not ok:
         return False, note
     return True, "stream target set on {}".format(platform)
+
+
+def _fetch_stream_key(ref, push_url, post):
+    """(key, "") from the get_stream_key webhook, or ("", error)."""
+    try:
+        body = post(push_url, {"action": "get_stream_key", "ref": ref})
+    except Exception as exc:                            # noqa: BLE001  tolerant webhook
+        return "", "stream-key webhook failed: {}".format(type(exc).__name__)
+    return stream_target.parse_stream_key_response(body)
+
+
+def apply_part_stream_target(row, solo, channel_csv_url, push_url, obs, simulcast_dir,
+                             fetch=None, post=None, sc=simulcast):
+    """Set the stream target for a Producer row: one platform goes to OBS directly, a
+    solo Channel tab with YouTube and Twitch goes through the simulcast daemon.
+    Returns (ok, note, dual); `note` never contains a key."""
+    fetch = fetch or TimerStore._fetch
+    post = post or post_webhook
+    if not push_url:
+        return False, "no SHEET_PUSH_URL: the stream-key webhook is required", False
+    try:
+        chan_rows = broadcast_chat.parse_channel_tab(fetch(channel_csv_url))
+    except Exception as exc:                            # noqa: BLE001  tolerant fetch
+        return False, "channel fetch failed: {}".format(type(exc).__name__), False
+    mode, platform = stream_target.stream_mode("solo" if solo else "endurance", chan_rows)
+    if mode == "dual":
+        refs, err = stream_target.dual_refs(row)
+        if err:
+            return False, err, True
+        if not simulcast_dir:
+            return False, "simulcast has no runtime dir", True
+        ok, note = sc.apply_dual(refs, lambda r: _fetch_stream_key(r, push_url, post),
+                                 simulcast_dir, obs.set_stream_loopback)
+        return ok, note, True
+    if not platform:
+        return False, "no channel/platform configured (Channel tab)", False
+    key, err = _fetch_stream_key(((row or {}).get("stream_key") or "").strip(), push_url, post)
+    if err:
+        return False, err, False
+    ok, note = obs.set_stream_service(platform, key)
+    del key
+    if not ok:
+        return False, note, False
+    return True, "stream target set on {}".format(platform), False
+
+
+SIMULCAST_LIVE_WAIT_S = 20
+SIMULCAST_DOWN_GRACE_S = 15   # a pusher reconnect inside this window is not an alarm
+SIMULCAST_TWITCH_MAX_KBPS = 6500   # Twitch recommends 6000 kbps video and at most 160 kbps audio
+
+
+def simulcast_down_fact(status, now):
+    """{platform: state} for each simulcast target not live for SIMULCAST_DOWN_GRACE_S
+    while OBS publishes to the daemon; {} otherwise."""
+    if not (status or {}).get("publishing"):
+        return {}
+    targets = (status or {}).get("targets") or {}
+    out = {}
+    for platform in simulcast.PLATFORMS:
+        t = targets.get(platform)
+        if t is None:      # OBS streams to a daemon that has no key for it
+            since, state = (status or {}).get("publishing_since"), "no key"
+        else:
+            since, state = t.get("down_since"), t.get("state") or "down"
+        if since is not None and now - since > SIMULCAST_DOWN_GRACE_S:
+            out[platform] = state
+    return out
+
+
+def simulcast_view(status):
+    """{platform: {state, error}} for the Director; "offline" when the daemon is down."""
+    targets = (status or {}).get("targets") or {}
+    out = {}
+    for platform in simulcast.PLATFORMS:
+        t = targets.get(platform) or {}
+        out[platform] = {"state": t.get("state") or "offline", "error": t.get("error") or ""}
+    return out
 
 
 EVENT_TITLE_MAX = 120
@@ -10820,6 +10904,7 @@ class Relay:
         # ON-AIR marker). Equals the on-air feed's pull index in normal operation;
         # diverges one row ahead only during a same-URL back-to-back continuation.
         self.solo = solo
+        self.simulcast_dir = None   # machine runtime dir; main() sets it (solo simulcast)
         self.keep_awake = None   # keep_awake.KeepAwake once the relay owns the control port
         self.manual_feed_arm = manual_feed_arm_enabled(os.environ)
         if solo:
@@ -11111,7 +11196,17 @@ class Relay:
                 "mic_fallback": mic_fallback_fact(getattr(self, "feeds", {})),
                 "telemetry_lossy": self._telemetry_lossy_fact(),
                 "track_mismatch": self._track_mismatch_fact(),
-                "timer_start_waiting": self._timer_start_waiting_fact(now)}
+                "timer_start_waiting": self._timer_start_waiting_fact(now),
+                **self._simulcast_facts(now, st.get("stream_kbps"))}
+
+    def _simulcast_facts(self, now, kbps):
+        sim_dir = getattr(self, "simulcast_dir", None)
+        if not getattr(self, "solo", False) or not sim_dir:
+            return {"simulcast_down": {}, "simulcast_kbps_over": None}
+        status = simulcast.client_status(sim_dir, timeout=0.5)
+        over = (kbps if (status or {}).get("publishing") and isinstance(kbps, (int, float))
+                and kbps > SIMULCAST_TWITCH_MAX_KBPS else None)
+        return {"simulcast_down": simulcast_down_fact(status, now), "simulcast_kbps_over": over}
 
     def _timer_start_waiting_fact(self, now):
         auto = getattr(self, "timer_autostart", None)
@@ -15844,8 +15939,12 @@ class RelayHandler(BaseHTTPRequestHandler):
                         active = bool(st["stream"].get("active"))
                 vm = parts_mod.parts_view_model(rows, self.ctx.part_store.get(), active)
                 if self.ctx.channel_source is not None:
-                    vm["platform"] = stream_target.event_platform(
-                        self.ctx.channel_source.get()) or None
+                    chan = self.ctx.channel_source.get()
+                    vm["platform"] = stream_target.event_platform(chan) or None
+                    kind = "solo" if getattr(self.ctx.relay, "solo", False) else "endurance"
+                    sim_dir = getattr(self.ctx.relay, "simulcast_dir", None)
+                    if stream_target.stream_mode(kind, chan)[0] == "dual" and sim_dir:
+                        vm["simulcast"] = simulcast_view(simulcast.client_status(sim_dir, timeout=1.0))
                 return self._send(vm)
             return self._send({"error": "unknown", "path": self.path}, 404)
         if p[:1] == ["broadcast-chat"]:
@@ -17707,8 +17806,10 @@ class RelayHandler(BaseHTTPRequestHandler):
                 return self._send({"ok": False,
                     "error": "Part {} has no stream-key reference "
                              "(Producer tab)".format(idx)}, 400)
-            ok2, note = apply_stream_service_for_ref(
-                ref, self.ctx.channel_csv_url, self.ctx.push_url, self.ctx.relay._obs.set_stream_service)
+            sim_dir = getattr(self.ctx.relay, "simulcast_dir", None)
+            ok2, note, dual = apply_part_stream_target(
+                rows[idx - 1], bool(getattr(self.ctx.relay, "solo", False)),
+                self.ctx.channel_csv_url, self.ctx.push_url, self.ctx.relay._obs, sim_dir)
             if not ok2:
                 return self._send({"ok": False, "error": note}, 502)
             ok3, note3 = self.ctx.relay._set_obs_stream(True)
@@ -17729,8 +17830,17 @@ class RelayHandler(BaseHTTPRequestHandler):
             # Echo the applied part label + active mode so the panel/operator can
             # confirm WHICH part (and mode) went live, a race-vs-qualifying
             # mismatch (wrong stream key) is then obvious at the moment of Start.
-            return self._send({"ok": True, "index": idx,
-                               "part": plabel, "mode": self.ctx.relay.mode})
+            resp = {"ok": True, "index": idx, "part": plabel, "mode": self.ctx.relay.mode}
+            if dual:
+                yt = simulcast.wait_live(sim_dir, "youtube", SIMULCAST_LIVE_WAIT_S) or {}
+                resp["simulcast"] = simulcast_view(simulcast.client_status(sim_dir))
+                if yt.get("state") != simulcast.LIVE:
+                    why = yt.get("error") or "no answer from the YouTube ingest"
+                    resp.update(ok=False, live=True, error=(
+                        "OBS is live, but YouTube did not accept the stream within "
+                        "{} s: {}".format(SIMULCAST_LIVE_WAIT_S, why)))
+                    return self._send(resp, 502)
+            return self._send(resp)
         if p == ["parts", "end"]:
             if self.ctx.part_store is None or _obs_ws is None:
                 return self._send({"ok": False, "error": "parts unavailable"}, 503)
@@ -19268,6 +19378,7 @@ def main():
                   league_name=args.league_name,
                   producer_name=os.environ.get("RACECAST_PRODUCER_NAME", ""),
                   solo=args.solo)
+    relay.simulcast_dir = gt7_runtime_base(args.runtime_base, runtime, bool(args.runtime_dir))
     relay.driver_telemetry = driver_telemetry.Switch(os.environ.get("RACECAST_PROFILE_ENV_FILE", ""), runtime)
     part_store.mode = lambda: relay.mode
     if cookies:

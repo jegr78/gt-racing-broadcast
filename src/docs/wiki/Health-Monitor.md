@@ -30,6 +30,10 @@ A large green / yellow / red badge at the top of the page reflects the relay's
 **current aggregate health**. Below it, any active reasons (e.g. "Feed A stalled",
 "cookies expiring soon") appear as a short list.
 
+In a [solo simulcast](Solo-Simulcast), YouTube not receiving the stream for 15 s while
+OBS streams is **red**; Twitch not receiving it is **yellow** and YouTube stays on air.
+A stream above 6500 kbps is yellow too, since Twitch recommends 6000 kbps video.
+
 ### Status-band timelines
 
 Horizontal bands show the health history for each subsystem across the selected

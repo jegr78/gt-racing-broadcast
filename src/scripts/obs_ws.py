@@ -605,7 +605,7 @@ _ROUTED_FNS = _SHOT_FNS | frozenset({
     "set_current_program_scene", "switch_to_scene_if_idle", "set_scene_item_enabled",
     "set_scene_item_transform", "set_input_volume", "set_input_mute", "get_input_mute",
     "set_stream",
-    "set_stream_service", "reflect_feed_state", "refresh_browser_inputs",
+    "set_stream_service", "set_stream_loopback", "reflect_feed_state", "refresh_browser_inputs",
     "release_feed_inputs", "feed_media_cursors", "get_scene_collection",
     "set_scene_collection", "ensure_mic_device",
     "ensure_cover_items", "get_scene_item_enabled", "set_input_file", "get_media_status",
@@ -1471,6 +1471,22 @@ def set_stream_service(platform, key, host="127.0.0.1", port=None,
         data = stream_service_payload(platform, key)
     except ValueError as exc:
         return False, str(exc)
+    return _apply_stream_settings(data, host, port, password, timeout, session)
+
+
+def set_stream_loopback(server, host="127.0.0.1", port=None, password=None,
+                        timeout=2.0, session=None):
+    """Point OBS at the solo simulcast listener `server` (rtmp://127.0.0.1:<port>/<app>),
+    with the same guard as set_stream_service. Returns (ok, note); never raises."""
+    parsed = urllib.parse.urlparse(server or "")
+    if parsed.scheme != "rtmp" or parsed.hostname != "127.0.0.1":
+        return False, "the simulcast listener must be a loopback rtmp:// URL"
+    data = {"streamServiceType": "rtmp_custom",
+            "streamServiceSettings": {"server": server, "key": "obs", "use_auth": False}}
+    return _apply_stream_settings(data, host, port, password, timeout, session)
+
+
+def _apply_stream_settings(data, host, port, password, timeout, session):
     note = ""
     own = session is None
     if own:

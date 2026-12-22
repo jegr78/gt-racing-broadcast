@@ -492,6 +492,11 @@
   .partstatus { font-weight: 700; font-size: 13px; opacity: .85; }
   .partstatus.live { color: #ff5a5a; }
   .partstatus.done { opacity: .6; }
+  .simchips { display: inline-flex; gap: 4px; }
+  .simchip { font-size: 11px; font-weight: 700; padding: 2px 6px; border-radius: 4px;
+             background: #2a2f3a; color: #c9cfdb; }
+  .simchip.live { background: #1f5130; color: #7ef0a4; }
+  .simchip.down { background: #5a1e1e; color: #ff9b9b; }
   .partmodal .partphraseline { margin: 14px 0 6px; }
   .partmodal code { background: #0d0f14; padding: 2px 6px; border-radius: 4px; }
   .partinput { width: 100%; padding: 8px; font: 700 15px monospace; letter-spacing: .5px;
@@ -988,6 +993,7 @@
             <button class="k stream" id="obsStreamBtn" hidden>OFFLINE</button>
             <div id="partControl" class="partctl" hidden>
               <span id="partStatus" class="partstatus">Part —</span>
+              <span id="partSimulcast" class="simchips" hidden></span>
               <button class="k stream" id="partActionBtn" hidden>Start Part 1</button>
             </div>
           </div>
@@ -1939,11 +1945,30 @@ async function partsPoll(){
   renderPartControl(d);
 }
 
+/* Solo simulcast: one chip per platform. Grey = idle/connecting, green = live,
+   red = retrying or the service is down. */
+const SIM_LABELS = {youtube: "YT", twitch: "TW"};
+function renderSimulcastChips(sim){
+  const box = $("#partSimulcast");
+  if (!sim){ box.hidden = true; box.textContent = ""; return; }
+  box.hidden = false; box.textContent = "";
+  for (const p of ["youtube", "twitch"]){
+    const t = sim[p] || {state: "offline", error: ""};
+    const chip = document.createElement("span");
+    const down = t.state === "retrying" || t.state === "offline";
+    chip.className = "simchip" + (t.state === "live" ? " live" : down ? " down" : "");
+    chip.textContent = (SIM_LABELS[p] || p) + " " + t.state;
+    chip.title = t.error || t.state;
+    box.appendChild(chip);
+  }
+}
+
 function renderPartControl(d){
   const wrap = $("#partControl"), btn = $("#partActionBtn"), status = $("#partStatus");
   partsEnabled = !!(d && d.enabled);
   if (!partsEnabled){ wrap.hidden = true; return; }   // fallback: #obsStreamBtn (obsStatePoll)
   wrap.hidden = false;
+  renderSimulcastChips(d.simulcast || null);
   $("#obsStreamBtn").hidden = true;                    // Part control supersedes the generic button
   const M = d.count;
   if (d.action === "end"){

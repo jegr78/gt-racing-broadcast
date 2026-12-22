@@ -467,8 +467,11 @@ def primary_chat_target(keys, origin=YOUTUBE_ORIGIN):
     A broadcast stays on one channel, and during an A to B producer handover two
     YouTube videoIds are briefly live, where the FIRST is used. It follows the key
     convention of BroadcastChatSupervisor._desired(). `origin` is the YouTube chat's
-    origin; "" names no YouTube target."""
-    for key in keys or []:
+    origin; "" names no YouTube target. A YouTube source wins over Twitch: in a solo
+    simulcast YouTube is the primary platform."""
+    keys = [k for k in keys or [] if isinstance(k, str)]
+    keys.sort(key=lambda k: k.startswith("twitch:"))
+    for key in keys:
         if not isinstance(key, str):
             continue
         if key.startswith("twitch:"):

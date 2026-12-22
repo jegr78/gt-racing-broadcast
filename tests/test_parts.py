@@ -240,6 +240,74 @@ def t_apply_stream_service_for_ref_no_push_url():
     assert not ok and "SHEET_PUSH_URL" in note
 
 
+DUAL_CSV = "Platform,Channel\nyoutube,@x\ntwitch,https://twitch.tv/x\n"
+
+
+class _Obs:
+    def __init__(self):
+        self.calls = []
+
+    def set_stream_service(self, platform, key):
+        self.calls.append(("service", platform))
+        return True, ""
+
+    def set_stream_loopback(self, url):
+        self.calls.append(("loopback", url))
+        return True, ""
+
+
+def _key_post(u, o):
+    return json.dumps({"ok": True, "action": "get_stream_key", "key": "K-" + o["ref"]}).encode()
+
+
+def t_part_target_solo_dual_goes_through_simulcast():
+    obs, handed = _Obs(), {}
+    class Sim:
+        PLATFORMS = ("youtube", "twitch")
+        @staticmethod
+        def apply_dual(refs, fetch_key, runtime_dir, set_loopback):
+            handed["keys"] = {pf: fetch_key(r)[0] for pf, r in refs.items()}
+            handed["dir"] = runtime_dir
+            return set_loopback("rtmp://127.0.0.1:53005/live")[0], "set on both"
+    row = {"stream_key": "yt", "twitch_stream_key": "tw"}
+    ok, note, dual = R.apply_part_stream_target(
+        row, True, "c", "p", obs, "/runtime", fetch=lambda u: DUAL_CSV, post=_key_post, sc=Sim)
+    assert ok and dual and handed == {"keys": {"youtube": "K-yt", "twitch": "K-tw"}, "dir": "/runtime"}, handed
+    assert obs.calls == [("loopback", "rtmp://127.0.0.1:53005/live")], obs.calls
+
+
+def t_part_target_endurance_with_both_rows_stays_direct():
+    obs = _Obs()
+    ok, note, dual = R.apply_part_stream_target(
+        {"stream_key": "yt"}, False, "c", "p", obs, "/runtime", fetch=lambda u: DUAL_CSV, post=_key_post)
+    assert ok and not dual and obs.calls == [("service", "youtube")], obs.calls
+    assert "K-yt" not in note
+
+
+def t_part_target_solo_dual_without_twitch_ref_is_refused():
+    obs = _Obs()
+    ok, note, dual = R.apply_part_stream_target(
+        {"stream_key": "yt"}, True, "c", "p", obs, "/runtime", fetch=lambda u: DUAL_CSV, post=_key_post)
+    assert not ok and dual and "Twitch Stream Key" in note and not obs.calls, (note, obs.calls)
+
+
+def t_part_target_solo_single_platform_stays_direct():
+    obs = _Obs()
+    ok, note, dual = R.apply_part_stream_target(
+        {"stream_key": "tw"}, True, "c", "p", obs, "/runtime",
+        fetch=lambda u: "Platform,Channel\ntwitch,https://twitch.tv/x\n", post=_key_post)
+    assert ok and not dual and obs.calls == [("service", "twitch")], obs.calls
+
+
+def t_simulcast_view_names_states_only():
+    st = {"targets": {"youtube": {"state": "live", "error": ""},
+                      "twitch": {"state": "retrying", "error": "Connection refused"}}}
+    assert R.simulcast_view(st) == {"youtube": {"state": "live", "error": ""},
+                                    "twitch": {"state": "retrying", "error": "Connection refused"}}
+    assert R.simulcast_view(None) == {"youtube": {"state": "offline", "error": ""},
+                                      "twitch": {"state": "offline", "error": ""}}
+
+
 def t_producer_source_empty_when_no_url():
     assert R.ProducerSource(None).get() == []
 
