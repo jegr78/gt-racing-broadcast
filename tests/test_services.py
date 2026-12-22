@@ -320,6 +320,63 @@ def t_a_bundle_still_being_extracted_is_left_alone():
             "a sibling job's fresh _MEI dir holds no handles between files and must survive"
 
 
+def t_a_bundle_whose_owner_runs_is_never_pruned():
+    import tempfile
+    with tempfile.TemporaryDirectory() as d:
+        for name in ("_MEI666", "_MEI777", "_MEI888.stale"):
+            os.makedirs(os.path.join(d, name, "src"))
+            os.utime(os.path.join(d, name), (1000, 1000))
+        removed = sv.prune_bundle_dirs(d, os_name="nt", held=lambda path: "_MEI777" not in path)
+        assert removed == 1, "only the bundle of the dead owner goes"
+        assert sorted(os.listdir(d)) == ["_MEI666", "_MEI888.stale"], \
+            "a renamable bundle of a running process must survive, set aside or not"
+        assert os.path.isdir(os.path.join(d, "_MEI666", "src")), "a live bundle stays whole"
+
+
+def t_a_marker_nobody_holds_open_does_not_protect_the_bundle():
+    import tempfile
+    with tempfile.TemporaryDirectory() as d:
+        bundle = os.path.join(d, "_MEI555")
+        os.makedirs(bundle)
+        with open(os.path.join(bundle, sv.BUNDLE_HOLD_NAME), "w") as fh:
+            fh.write(str(os.getpid()))          # a running PID, as after a PID reuse
+        os.utime(bundle, (1000, 1000))
+        assert sv.prune_bundle_dirs(d, os_name="nt") == 1, "a closed marker is a dead owner's"
+        assert os.listdir(d) == [], os.listdir(d)
+
+
+def t_hold_bundle_marks_the_frozen_bundle_with_this_pid():
+    import tempfile
+    with tempfile.TemporaryDirectory() as d:
+        bundle = os.path.join(d, "_MEI999")
+        os.makedirs(bundle)
+        sv.hold_bundle("")
+        assert sv._bundle_hold.fd is None, "a source run has no bundle to hold"
+        sv.hold_bundle(bundle)
+        try:
+            with open(os.path.join(bundle, sv.BUNDLE_HOLD_NAME)) as fh:
+                assert fh.read() == str(os.getpid()), "the marker names the owning process"
+            os.utime(bundle, (1000, 1000))
+            if os.name == "nt":
+                assert sv.prune_bundle_dirs(d) == 0, "this process's bundle is live"
+                assert os.path.exists(os.path.join(bundle, sv.BUNDLE_HOLD_NAME)), "the probe left the marker"
+                try:
+                    os.rename(bundle, bundle + ".stale")
+                    renamed = True
+                except OSError:
+                    renamed = False
+                assert not renamed, "the open marker makes Windows refuse the rename"
+        finally:
+            sv._bundle_hold.drop()
+
+
+def t_every_frozen_racecast_process_holds_its_bundle():
+    with open(os.path.join(ROOT, "src", "racecast.py"), encoding="utf-8") as fh:
+        main = fh.read().split("\ndef main(argv=None):\n", 1)[1]
+    assert "sv.hold_bundle()" in main.split("_radio-")[0], \
+        "main() must hold the bundle before any worker or command branch returns"
+
+
 def t_daemon_bundle_env_sets_both_windows_vars():
     env = sv.daemon_bundle_env({"TEMP": r"C:\Users\x\AppData\Local\Temp"},
                                r"C:\rc\runtime\bundle", os_name="nt")

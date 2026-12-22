@@ -13061,6 +13061,7 @@ def _smoke_finish(results, tools, sources, minutes, as_json, lines, cleared=None
 
 def main(argv=None):
     argv = sys.argv[1:] if argv is None else argv
+    sv.hold_bundle()
     if argv[:1] and argv[0].startswith("_radio-"):
         simulation.install_network_guard()   # private workers return before _bootstrap
     if argv[:1] == ["_radio-model-check"]:
