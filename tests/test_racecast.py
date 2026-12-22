@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Stdlib checks for the racecast dispatcher routing. Run: python3 tests/test_racecast.py"""
-import contextlib, importlib.util, io, json, os, re, sys, tempfile, time
+import contextlib, importlib.util, io, json, os, re, sys, tempfile, threading, time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -16,7 +16,11 @@ m._announce_takeover = lambda *a, **k: None
 _INVITE_DIR = tempfile.mkdtemp(prefix="racecast-invite-")
 m._driver_invite_path = lambda: os.path.join(_INVITE_DIR, "driver-invite.json")
 # Nor read the mode stamp of a relay that runs on this machine.
+_ORIG_RUN_MODE, _ORIG_RUN_PROFILE = m._running_relay_run_mode, m._running_relay_profile
 m._running_relay_run_mode = lambda: ""
+# Nor see the record or the start lock of a relay on this machine.
+_RELAY_PROCESS_DIR = tempfile.mkdtemp(prefix="racecast-relay-process-")
+m._relay_process_dir = lambda: _RELAY_PROCESS_DIR
 # Nor ask a relay on this machine for its schedule mode.
 m._relay_schedule_mode = lambda: None
 import qualifying_result as qr  # noqa: E402
@@ -2701,7 +2705,7 @@ def _relay_spawn_stubs(http_ok_seq, starting=False):
         (None, "_active_profile_name", lambda: "testing"),
         (None, "_ensure_active_console_secret", lambda: None),
         (None, "_resolve_producer_name", lambda: "P"),
-        (None, "_write_relay_profile_stamp", lambda: None),
+        (None, "_write_relay_profile_stamp", lambda *a: None),
         (None, "_append_tailscale_snapshot", lambda: None),
         (None, "_refresh_obs_pages", lambda *a, **k: None),
         (None, "_record_relay_start", lambda pid: None),
@@ -2945,6 +2949,238 @@ def t_relay_start_joins_a_relay_that_is_starting():
     finally:
         m.wait_for, m.sv.start_detached, m.pt.kill_pid, m.relay_status = saved
         restore()
+
+
+def _owner(pid=100, launcher=None, slug="testing", mode="live"):
+    return m.relay_process.Owner(pid, launcher, os.path.join(m._runtime_base_dir(), slug), mode, 1000)
+
+
+@contextlib.contextmanager
+def _relay_files_in(d, owner):
+    """The relay's PID file and stamps live in `d`; `owner` is what the port holder recorded."""
+    names = {"_relay_pid_path": "relay.pid", "_relay_profile_path": "relay.profile",
+             "_relay_mode_path": "relay.mode", "_relay_start_path": "relay.started"}
+    saved = [(n, getattr(m, n)) for n in (*names, "_relay_owner", "relay_status")]
+    for n, f in names.items():
+        setattr(m, n, lambda f=f: os.path.join(d, f))
+    m._relay_owner = lambda: owner
+    m.relay_status = lambda rest: None
+    try:
+        yield
+    finally:
+        for n, f in saved:
+            setattr(m, n, f)
+
+
+def t_relay_start_tracks_a_running_relay_without_a_pid_file():
+    restore = _stub_relay_signals([100], None, True, "", "testing")
+    m._running_relay_profile, m._running_relay_run_mode = _ORIG_RUN_PROFILE, _ORIG_RUN_MODE
+    saved = (m.sv.start_detached, m.pt.kill_pid)
+    acted = []
+    m.sv.start_detached = lambda *a, **k: acted.append("spawn") or 1
+    m.pt.kill_pid = acted.append
+    try:
+        with tempfile.TemporaryDirectory() as d, _relay_files_in(d, _owner()):
+            with contextlib.redirect_stdout(io.StringIO()) as out:
+                m.relay_start([])
+            assert acted == [], f"a healthy relay is neither killed nor doubled: {acted}"
+            with open(os.path.join(d, "relay.pid")) as fh:
+                assert fh.read() == "100"
+            assert os.path.getmtime(fh.name) == 1000, "the uptime counts from the relay's own start"
+            with open(os.path.join(d, "relay.profile")) as fh:
+                assert fh.read() == "testing"
+            assert "Tracking it again" in out.getvalue(), out.getvalue()
+    finally:
+        m.sv.start_detached, m.pt.kill_pid = saved
+        restore()
+
+
+def t_an_untracked_relay_of_another_profile_still_heals():
+    restore = _stub_relay_signals([100], None, True, "testing", "testing")
+    m._running_relay_profile, m._running_relay_run_mode = _ORIG_RUN_PROFILE, _ORIG_RUN_MODE
+    saved = m._relay_owner
+    m._relay_owner = lambda: _owner(slug="other")
+    try:
+        action, kill, reason = m.relay_start_plan(**m._relay_start_signals())
+        assert (action, kill) == ("heal", [100]) and "other" in reason, (action, kill, reason)
+    finally:
+        m._relay_owner = saved
+        restore()
+
+
+def t_the_frozen_launcher_in_the_pid_file_is_the_relay_on_the_port():
+    # The onefile binary's launcher is spawned and tracked, its child binds the port.
+    restore = _stub_relay_signals([200], 100, True, "testing", "testing")
+    saved = m._relay_owner
+    m._relay_owner = lambda: _owner(pid=200, launcher=100)
+    try:
+        plan = m.relay_start_plan(**m._relay_start_signals())
+        assert plan == ("running", [], ""), f"a second start must not kill the healthy relay: {plan}"
+    finally:
+        m._relay_owner = saved
+        restore()
+
+
+def t_relay_status_names_an_untracked_relay():
+    saved = (m.sv.read_pid, m.sv.pid_alive, m._relay_owner)
+    m.sv.read_pid, m.sv.pid_alive = (lambda path: None), bool
+    m._relay_owner = _owner
+    try:
+        d = m.relay_status_data(probe=lambda: {}, mode=lambda: "live")
+        assert d["alive"] and d["pid"] == 100 and d["untracked"] is True, d
+        assert "not in relay.pid" in m._relay_extra_text(d, None)
+        m.sv.read_pid = lambda path: 100
+        d = m.relay_status_data(probe=lambda: {}, mode=lambda: "live")
+        assert d["untracked"] is False, d
+    finally:
+        m.sv.read_pid, m.sv.pid_alive, m._relay_owner = saved
+
+
+def t_a_start_that_loses_the_port_leaves_the_winner_tracked():
+    restore, calls = _relay_spawn_stubs([True, True])
+    stops = []
+    m.sv.stop_pid = lambda pid, **k: stops.append(pid) or True
+    try:
+        with tempfile.TemporaryDirectory() as d, _relay_files_in(d, None):
+            m.sv.start_detached = lambda *a, **k: (
+                calls.__setitem__("spawn", calls["spawn"] + 1),
+                setattr(m, "_relay_owner", lambda: _owner(pid=777)), 4242)[-1]
+            with contextlib.redirect_stdout(io.StringIO()) as out:
+                m.relay_start([])
+            with open(os.path.join(d, "relay.pid")) as fh:
+                assert fh.read() == "777", "the PID file names the relay that holds the port"
+        assert calls["spawn"] == 1 and stops == [4242], (calls, stops)
+        assert "relay started" not in out.getvalue() and "777" in out.getvalue(), out.getvalue()
+    finally:
+        restore()
+
+
+@contextlib.contextmanager
+def _another_start_runs():
+    lock = m.relay_process.StartLock(m._relay_process_dir())
+    got = lock.acquire()
+    assert got
+    try:
+        yield lock
+    finally:
+        lock.release()
+
+
+def _exit_text(fn):
+    try:
+        with contextlib.redirect_stdout(io.StringIO()):
+            fn()
+    except SystemExit as exc:
+        return str(exc.code)
+    return ""
+
+
+def t_a_restart_and_a_forced_freeport_leave_a_running_start_alone():
+    saved = (m.relay_stop, m.pt.kill_pid, m.pt.pids_on_port)
+    acted = []
+    m.relay_stop = lambda rest: acted.append("stop")
+    m.pt.kill_pid, m.pt.pids_on_port = acted.append, lambda port: [100]
+    try:
+        with _another_start_runs():
+            text = _exit_text(lambda: m.relay_restart([]))
+            assert "Nothing was restarted" in text, text
+            text = _exit_text(lambda: m.freeport_cmd(["--force", "8088", "53001"]))
+            assert "relay stop" in text, text
+            assert acted == [], acted
+            code = _exit_text(lambda: m.freeport_cmd(["--force", "9999"]))
+            assert acted == [100] and code == "0", "a port the relay never uses is freed as before"
+    finally:
+        m.relay_stop, m.pt.kill_pid, m.pt.pids_on_port = saved
+
+
+def _second_start(rest, plan="running", http_ok=True, relay_dies=lambda: None, wait=20):
+    """relay_start(rest) while another start holds the lock; it lets go after 0.4 s or, for a
+    stopped relay, as soon as that happened. Returns (starts, stopped PIDs, exit text, output)."""
+    saved = {n: getattr(m, n) for n in ("_relay_start", "RELAY_LOCK_WAIT_S", "relay_start_plan",
+                                        "_relay_start_signals", "_relay_http_ok", "_relay_pid",
+                                        "_relay_is_target")}
+    svs = (m.sv.pid_alive, m.sv.stop_pid)
+    started, stopped = [], []
+    m._relay_start = started.append
+    m.RELAY_LOCK_WAIT_S = wait
+    m._relay_start_signals, m.relay_start_plan = dict, lambda **k: (plan, [], "")
+    m._relay_http_ok, m._relay_pid = (lambda: http_ok), lambda: 4242
+    m._relay_is_target = m.sv.pid_alive = lambda pid: True
+    out = io.StringIO()
+    try:
+        with _another_start_runs() as lock:
+            m.sv.stop_pid = lambda pid, *a, **k: stopped.append(pid) or lock.release() or True
+            timer = threading.Timer(0.4, lock.release)
+            if wait and http_ok:
+                timer.start()
+            text = ""
+            try:
+                with contextlib.redirect_stdout(out):
+                    m.relay_start(rest)
+            except SystemExit as exc:
+                text = str(exc.code)
+            timer.cancel()
+    finally:
+        for n, f in saved.items():
+            setattr(m, n, f)
+        m.sv.pid_alive, m.sv.stop_pid = svs
+    return started, stopped, text, out.getvalue()
+
+
+def t_a_second_start_waits_for_the_first():
+    started, stopped, text, out = _second_start(["--no-pov"])
+    assert started == [["--no-pov"]] and not stopped and "Waiting" in out, (started, stopped, out)
+    started, _stopped, text, _out = _second_start([], wait=0)
+    assert started == [] and "still running" in text, (started, text)
+
+
+def t_a_start_that_waited_for_a_stopped_one_starts_nothing():
+    started, _stopped, text, _out = _second_start([], plan="start")
+    assert started == [] and "stopped or failed" in text, \
+        f"`relay stop` must not be undone by a start that queued behind: {started} {text}"
+
+
+def t_a_takeover_stops_the_start_in_progress_and_comes_up_at_its_stint():
+    started, stopped, _text, out = _second_start(["--stint", "5"], plan="start", http_ok=False)
+    assert stopped == [4242] and started == [["--stint", "5"]], (started, stopped)
+    assert "stint 5" in out, out
+    started, stopped, _text, _out = _second_start(["--stint", "5"], http_ok=True)
+    assert stopped == [] and len(started) == 1, "a relay that already answers is never stopped here"
+
+
+def t_a_stop_right_after_the_spawn_ends_the_start():
+    # Stopped before its boot reply: no reason in the log, and still no respawn.
+    restore, calls = _relay_spawn_stubs([False, False])
+    m.sv.read_pid = lambda path: None
+    m.sv.pid_alive = lambda pid: False
+    try:
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            m.relay_start([])
+        assert calls["spawn"] == 1, f"a stopped relay must not come back: {calls}"
+        assert "stopped or replaced" in out.getvalue(), out.getvalue()
+    finally:
+        restore()
+
+
+def t_the_relays_own_record_beats_its_stamps():
+    saved = m._relay_owner
+    m._relay_owner = lambda: _owner(slug="clr", mode="simulation")
+    try:
+        assert _ORIG_RUN_PROFILE() == "clr"
+        assert _ORIG_RUN_MODE() == "simulation"
+    finally:
+        m._relay_owner = saved
+
+
+def t_event_start_asks_and_starts_under_one_lock():
+    seen = []
+    saved = (m._event_start_relay_locked,)
+    m._event_start_relay_locked = lambda rest, new: seen.append(m._relay_lock_held.on)
+    try:
+        m._event_start_relay([], True)
+        assert seen == [True] and not m._relay_lock_held.on, seen
+    finally:
+        m._event_start_relay_locked, = saved
 
 
 def t_the_relay_start_marker_creates_its_directory():

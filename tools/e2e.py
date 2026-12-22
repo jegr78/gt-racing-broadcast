@@ -948,6 +948,18 @@ def _start_pov_ui(binary, tmp, env, timeout):
     return proc, url
 
 
+def _relay_record_result(base, port, frozen=False):
+    """The relay on `port` recorded itself as its holder, a frozen one with its onefile
+    launcher (#1632)."""
+    import ports
+    import relay_process
+    owner, holders = relay_process.owner(base, port), ports.pids_on_port(port)
+    ok = owner is not None and holders == [owner.pid] and bool(owner.launcher) is frozen
+    return E.CheckResult("relay_record", "pass" if ok else "fail",
+                         f"port {port} held by {holders}, record {owner and vars(owner)}, "
+                         f"frozen {frozen}")
+
+
 def _print_live_urls(relay_url, ui_url, token, pov_url=None, pids=None):
     """With --keep the spawned relay and Control Center are left running: they
     started in their own session, so they outlive this process. Print the live
@@ -1108,6 +1120,10 @@ def run_synthetic(args):
                     fanout_relay_url=f"http://127.0.0.1:{fanout_http}",
                     rc_token=rc_token)
         results, code = E.run_checks(E.SYNTHETIC_CHECKS, ctx)
+        record = _relay_record_result(os.path.join(run_cwd, "runtime"), relay_port,
+                                      frozen=args.binary is not None)
+        results.append(record)
+        code = code or int(record.status == "fail")
         if args.playwright:
             # Append the rendered-check results after the API results. A
             # browserless run yields skips that do not touch the exit code; only a

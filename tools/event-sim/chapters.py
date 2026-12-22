@@ -19,7 +19,9 @@ STATE_FILE = "state.json"
 VERSION = 1
 HOME_PARTS = ("profiles", "runtime")      # the app home folders a state keeps
 RUNTIME_SKIP = ("graphics", "media", "logs")          # rebuilt by every run, or its own
-TOP_SKIP = ("relay.pid", "relay.profile", "relay.mode", "relay.started")   # the stack stamps its own relay
+TOP_SKIP = ("relay.pid", "relay.profile", "relay.mode", "relay.started",   # the stack stamps its own relay
+            "relay.start.lock")
+TOP_SKIP_PREFIX = "relay.bound."          # the relay's record of itself, one per control port
 SQLITE = (".sqlite", ".db")
 SQLITE_SIDE = ("-wal", "-shm", "-journal")
 
@@ -68,7 +70,7 @@ def _skip(rel_parts):
     """Whether a path under the app home (as its parts) stays out of a state."""
     if rel_parts[0] != "runtime":
         return False
-    if len(rel_parts) == 2 and rel_parts[1] in TOP_SKIP:
+    if len(rel_parts) == 2 and (rel_parts[1] in TOP_SKIP or rel_parts[1].startswith(TOP_SKIP_PREFIX)):
         return True
     if len(rel_parts) >= 3 and rel_parts[2] in RUNTIME_SKIP:
         return True

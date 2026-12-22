@@ -276,6 +276,21 @@ never the real one.
   `RACECAST_SIMULATION`, and `driver_radio_process.run_process` and
   `driver_radio_voice_process.Owned` start Python workers through `guard_python_argv`; the
   frozen `_radio-*` entrypoints install the guard before they dispatch.
+- `relay_process.py` (#1632) says which process is this install's relay. The relay writes
+  `runtime/relay.bound.<port>.json` once it holds the control port (PID, the frozen onefile
+  launcher's PID, their start markers, runtime dir, mode). `racecast._relay_pid()` is the
+  only reader of the relay's PID outside the start itself: `relay.pid`, unless the recorded
+  relay is another process; the record also beats the profile and mode stamps. In a frozen
+  install `relay.pid` names the launcher while its child listens, so never compare the PID
+  file with a port holder directly. A relay without its PID file shows as untracked, and
+  `relay start` tracks it again when it runs the active profile. A kernel lock on
+  `runtime/relay.start.lock` lets one start run at a time (`_relay_start_turn`): a second
+  `relay start` or `event start` waits, and starts nothing when the first one was stopped or
+  failed; with `--stint` (a takeover) it stops the relay still coming up and starts its own.
+  `relay restart` and `freeport` on a relay port refuse. `relay stop` never takes the lock,
+  since it aborts a start: a start whose PID file is gone never respawns. The Control Center
+  refuses a relay start, restart or kill while another relay action runs
+  (`ui_jobs.RELAY_OPS`).
 - `runtime/relay.mode` (`simulation`|`live`) sits next to `relay.profile`; both modes share
   `relay.pid` and the stamps. `relay_start_plan` answers `starting` (wait, never heal) for
   our own active-profile relay that still answers the boot reply (#1266, `src/relay/CLAUDE.md`

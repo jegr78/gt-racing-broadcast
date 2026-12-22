@@ -29,7 +29,7 @@ def t_relay_status_data_running():
                               alive=lambda pid: True,
                               probe=lambda: {"keep_awake": awake}, mode=lambda: "simulation")
     assert d == {"pid": 4242, "alive": True, "port": 8088, "http_ok": True, "starting": False,
-                 "keep_awake": awake, "mode": "simulation", "schedule_mode": None}
+                 "untracked": False, "keep_awake": awake, "mode": "simulation", "schedule_mode": None}
 
 
 def t_relay_status_data_carries_the_running_relays_schedule_mode():
@@ -86,6 +86,7 @@ console.log(JSON.stringify([
   relayDetail({http_ok: false, starting: true, port: 8088}),
   relayDetail({http_ok: false, starting: false, port: 8088}),
   relayDetail({http_ok: true, port: 8088, keep_awake: null}),
+  relayDetail({http_ok: true, port: 8088, untracked: true}),
   relayControlText({starting: true}), relayControlText({starting: false})]));
 """)
     res = subprocess.run([node, "-"], input=script, capture_output=True, text=True,
@@ -93,7 +94,8 @@ console.log(JSON.stringify([
     assert res.returncode == 0, res.stderr
     assert json.loads(res.stdout) == [
         "port 8088 starting: reading the Google Sheet", "port 8088 not responding",
-        "control OK on port 8088", "relay starting: reading the Google Sheet",
+        "control OK on port 8088",
+        "control OK on port 8088 · not in relay.pid, Start tracks it again", "relay starting: reading the Google Sheet",
         "relay control not responding"], f"a starting relay is its own state: {res.stdout}"
 
 
@@ -199,7 +201,7 @@ def t_relay_status_data_stopped_skips_http_probe():
                               alive=lambda pid: False,
                               probe=lambda: probed.append(1) or {})
     assert d == {"pid": None, "alive": False, "port": 8088, "http_ok": False, "starting": False,
-                 "keep_awake": None, "mode": None, "schedule_mode": None}
+                 "untracked": False, "keep_awake": None, "mode": None, "schedule_mode": None}
     assert probed == []   # never probe HTTP for a dead relay
 
 

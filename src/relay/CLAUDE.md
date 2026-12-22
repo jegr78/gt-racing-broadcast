@@ -28,7 +28,8 @@ preflight) sees the 503 as not ready. `relay start` reads the boot reply
 never respawns one that answered it; when the PID file stops naming it, `relay start`
 leaves it alone. A second `relay start` and `event start` get the plan action `starting`
 and wait, then take the "already running" path; with `--stint` (a takeover) they restart
-the starting relay at that stint. `event status` shows it as WARN "starting", the Control
+the starting relay at that stint. The relay records itself as the port's holder before it
+serves the first answer (`relay_process.write_record`, #1632). `event status` shows it as WARN "starting", the Control
 Center Home view as "starting: reading the Google Sheet". Side effects that need the
 port to be ours (recording, timing publisher, keep-awake, telemetry) still start after
 the bind. Tests: `tests/test_bind.py`, `tests/test_racecast.py`, `tests/test_simulation_cli.py`.

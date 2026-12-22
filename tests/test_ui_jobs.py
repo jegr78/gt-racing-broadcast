@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Stdlib checks for the Control Center job manager.
 Run: python3 tests/test_ui_jobs.py"""
-import io, os, sys, time
+import io, os, sys, threading, time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -177,6 +177,48 @@ def t_a_callable_env_is_built_again_for_every_job():
         "a later settings edit must reach the next job"
     assert ui_jobs.JobManager(lambda a: ["x"], env={"K": "v"})._child_env() == {"K": "v"}
     assert ui_jobs.JobManager(lambda a: ["x"])._child_env() is None
+
+
+class _Running(FakeProc):
+    def __init__(self):
+        super().__init__(out=b"")
+        self.done = threading.Event()
+
+    def wait(self):
+        self.done.wait(10)
+        return super().wait()
+
+
+def t_one_relay_action_at_a_time_but_a_stop_always_runs():
+    procs = []
+
+    def spawn(argv):
+        procs.append(_Running())
+        return procs[-1]
+    jm = ui_jobs.JobManager(argv_for=lambda a: a, spawn=spawn)
+    try:
+        first, err = jm.start("relay-start", ["--profile", "a", "relay", "start"])
+        assert err is None
+        for op in ("relay-restart", "kill-relay"):
+            got, err = jm.start(op, ["--profile", "b", op])
+            assert got == first and "relay-start is still running" in err, (op, err)
+        assert len(procs) == 1, "a refused relay action starts nothing"
+        _job, err = jm.start("relay-stop", ["relay", "stop"])
+        assert err is None, "a stop aborts a start, so it is never refused"
+        for op in ("graphics", "event-takeover"):
+            _job, err = jm.start(op, [op])
+            assert err is None, f"{op} is not held back: the CLI's start lock guards the relay"
+        procs[0].done.set()
+        _wait_done(jm, first)
+        got, err = jm.start("relay-restart", ["relay", "restart"])
+        assert "relay-stop is still running" in err, err
+        procs[1].done.set()
+        _wait_done(jm, got)
+        _job, err = jm.start("relay-restart", ["relay", "restart"])
+        assert err is None, "free again once the relay actions finished"
+    finally:
+        for proc in procs:
+            proc.done.set()
 
 
 if __name__ == "__main__":

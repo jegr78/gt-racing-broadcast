@@ -15,6 +15,11 @@ _NO_WINDOW = {"creationflags": 0x08000000} if os.name == "nt" else {}
 MACHINE_OPS = frozenset({"gt7-data-update", "shift-reference-update", "obs-benchmark",
                          "console-setup-funnel", "console-apply-funnel", "smoketest",
                          "companion-enable-control", "obs-browser"})
+# These start or kill the one relay of this machine, so none begins while a relay action
+# runs. A stop is never refused: it is how the operator aborts a start. The event actions
+# run on long after their relay step, so the CLI's own start lock guards those.
+RELAY_START_OPS = frozenset({"relay-start", "relay-restart", "kill-relay"})
+RELAY_OPS = RELAY_START_OPS | {"relay-stop"}
 
 
 class Job:
@@ -78,6 +83,9 @@ class JobManager:
                 return None, "UI service is stopping"
             profile = op_args[1] if op_args[:1] == ["--profile"] else None
             for job in self.jobs.values():
+                if op in RELAY_START_OPS and job.op in RELAY_OPS and job.exit_code is None:
+                    return job.id, (f"{job.op} is already running" if job.op == op else
+                                    f"{job.op} is still running. Wait for it, then try again")
                 if job.op == op and (job.profile == profile or op in MACHINE_OPS) and job.exit_code is None:  # exit_code writes are atomic
                     return job.id, f"{op} is already running"
             argv = self.argv_for(op_args)
