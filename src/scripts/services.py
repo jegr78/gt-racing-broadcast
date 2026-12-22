@@ -125,21 +125,20 @@ BUNDLE_PRUNE_MIN_AGE_S = 120
 
 
 BUNDLE_HOLD_NAME = ".racecast-live"
-_bundle_hold = None
+_bundle_hold = []   # the marker's file descriptor, open until the process ends
 
 
 def hold_bundle(meipass=None):
     """Mark this frozen process's bundle dir as live until the process ends: a file
     kept open, which names its PID for whoever reads it. No-op in a source run."""
-    global _bundle_hold
     meipass = getattr(sys, "_MEIPASS", "") if meipass is None else meipass
-    if not meipass or _bundle_hold is not None:
+    if not meipass or _bundle_hold:
         return
     try:
-        fh = open(os.path.join(meipass, BUNDLE_HOLD_NAME), "w")  # noqa: SIM115  held open on purpose
-        fh.write(str(os.getpid()))
-        fh.flush()
-        _bundle_hold = fh
+        fd = os.open(os.path.join(meipass, BUNDLE_HOLD_NAME),
+                     os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        _bundle_hold.append(fd)
+        os.write(fd, str(os.getpid()).encode("ascii"))
     except OSError:
         pass  # an unwritable bundle dir must not stop the command
 
