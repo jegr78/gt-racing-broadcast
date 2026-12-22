@@ -21,7 +21,7 @@ by either switch.
 | Audio | Native voice on the relay PC, when the shared **Voice** settings enable it | The same native voice and the same single playback slot |
 | Voice controls | **Voice** row above both sections (pause listening, reply mute, volume, input language), shown while either feature is on | The same row |
 | Control Center | **AI Race Engineer** card (switch and agent) | **AI Coach** card (switch and agent) and **AI Coach training** below the settings |
-| HUD in OBS | **Race engineer** slot, off until its **Visible** is switched on in the overlay builder | **Coach** slot, off until its **Visible** is switched on |
+| HUD in OBS | **Race engineer** slot with a headset in front of the text, off until its **Visible** is switched on in the overlay builder | **Coach** slot, off until its **Visible** is switched on |
 
 Every message carries its source, shown on the **Radio messages** display. A message labelled **Feature off** is the hint a switched-off feature
 gives when someone asks it something by voice. It appears in the **Voice** row,

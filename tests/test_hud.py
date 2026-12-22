@@ -1371,6 +1371,16 @@ def t_hud_slots_hidden_when_empty_even_if_visible():
         m = re.search(r'<div id="%s" class="([^"]*)"' % sid, html)
         assert m and "empty" in m.group(1).split(), (sid, m and m.group(1))
 
+
+def t_headset_leads_the_engineer_line_only():
+    with open(os.path.join(ROOT, "src", "obs", "hud.html"), encoding="utf-8") as fh:
+        html = fh.read()
+    rule = re.search(r"#race-engineer::before \{(.*?)\n?\s*\}", html, re.S)
+    assert rule and "data:image/svg+xml" in rule.group(1), "the icon loads without a request"
+    assert "currentColor" in rule.group(1) and "1.15em" in rule.group(1), "it follows color and size"
+    assert "#coach::before" not in html
+
+
 if __name__ == "__main__":
     for name, fn in sorted(globals().items()):
         if name.startswith("t_") and callable(fn):
