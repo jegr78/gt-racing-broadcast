@@ -1072,7 +1072,7 @@
     <div id="audience-fields">
     <label>Label <input id="audience-label" required maxlength="120"></label>
     <label>Unit <input id="audience-unit" maxlength="32"></label>
-    <label>Source <select id="audience-source" onchange="audienceSourceChanged()"><option value="manual:value">Manual</option><option value="youtube:likes">YouTube video likes</option><option value="youtube:viewers">YouTube concurrent viewers</option><option value="youtube:subscribers">YouTube channel subscribers (approximate)</option><option value="twitch:viewers">Twitch concurrent viewers</option><option value="twitch:subscriptions">Twitch active paid subscriptions</option></select></label>
+    <label>Source <select id="audience-source" onchange="audienceSourceChanged()"><option value="manual:value">Manual</option><option value="youtube:likes">YouTube video likes</option><option value="youtube:viewers">YouTube concurrent viewers</option><option value="youtube:subscribers">YouTube channel subscribers (approximate)</option><option value="twitch:viewers">Twitch concurrent viewers</option><option value="twitch:subscriptions">Twitch active paid subscriptions</option><option value="twitch:followers">Twitch channel followers</option><option value="combined:viewers">Combined viewers (YouTube + Twitch)</option></select></label>
     <p id="audience-source-note"></p>
     <label>Manual value (live) <input id="audience-value" type="number" step="any" required value="0"></label>
     <label>Goal mode <select id="audience-mode"><option value="total">Total</option><option value="net">Net since captured baseline</option></select></label>
@@ -1132,7 +1132,7 @@
     <p><label>Output channel URL, login or numeric ID <input id="twitch-channel" maxlength="2048" style="width:100%"></label></p>
     <p>Register a Public application in the Twitch developer console. Approve on Twitch with the code below. No client secret or callback server is needed. Access and refresh tokens stay on this producer machine.</p>
     <p id="twitch-approval" hidden>Approval code: <strong id="twitch-code"></strong> · <a id="twitch-approval-link" target="_blank" rel="noopener noreferrer">Approve on Twitch</a></p>
-    <p>Viewers refresh every 30 seconds when used. Active paid subscriptions refresh every 60 seconds and need channel:read:subscriptions for the selected channel's owner. Net active change can be negative and does not count all new-sub events. Followers and subscription points are separate.</p>
+    <p>Viewers refresh every 30 seconds when used. Active paid subscriptions refresh every 60 seconds and need channel:read:subscriptions for the selected channel's owner. Net active change can be negative and does not count all new-sub events. Followers refresh every 60 seconds and need no extra permission. Subscription points are separate.</p>
     <p id="twitch-status" role="status" style="white-space:pre-wrap"></p>
     <button id="twitch-verify" type="submit">Start Twitch authorization</button>
     <button id="twitch-activate" type="button" onclick="twitchAction('activate')" disabled>Activate verified channel</button>
@@ -4235,7 +4235,7 @@ function audienceEdit(id) {
 }
 function audienceSourceChanged() {
   const value = $('audience-source').value;
-  const exactNet = value === 'manual:value' || value === 'youtube:likes' || value === 'twitch:subscriptions';
+  const exactNet = value === 'manual:value' || value === 'youtube:likes' || value === 'twitch:subscriptions' || value === 'twitch:followers';
   $('audience-mode').querySelector('option[value="net"]').disabled = !exactNet;
   if (!exactNet) $('audience-mode').value = 'total';
   $('audience-value').disabled = value !== 'manual:value';
@@ -4244,7 +4244,9 @@ function audienceSourceChanged() {
     : value === 'youtube:viewers' ? 'Concurrent viewers while the selected broadcast is live. Upcoming, ended and unavailable counts stay hidden.'
     : value === 'youtube:likes' ? 'Likes on the selected output video. Net goals require an explicit fresh baseline.'
     : value === 'twitch:viewers' ? 'Current concurrent viewers on the selected output channel. Offline is unavailable; live zero is a real value.'
-    : value === 'twitch:subscriptions' ? 'Current active paid subscriptions. Net means active change since your baseline, including decreases. It does not count all new-sub events.' : '';
+    : value === 'twitch:subscriptions' ? 'Current active paid subscriptions. Net means active change since your baseline, including decreases. It does not count all new-sub events.'
+    : value === 'twitch:followers' ? 'Current followers of the selected output channel. Net means the change since your baseline, including unfollows.'
+    : value === 'combined:viewers' ? 'YouTube and Twitch concurrent viewers added up. Needs both connections; a platform without a live count is left out. Someone watching on both counts twice.' : '';
 }
 let youtubeSession = null;
 let youtubeTimer = null;
@@ -4504,6 +4506,7 @@ async function twitchPoll(session,initial=false) {
     if (permissions) {
       lines.push('Viewers: '+(permissions.viewers ? 'permitted' : 'unavailable'));
       lines.push('Active subscriptions: '+(permissions.subscriptions ? 'permitted' : 'requires selected broadcaster ownership and subscription scope'));
+      lines.push('Followers: '+(permissions.followers ? 'permitted' : 'unavailable'));
     }
     if (result.connected) for (const [metric,row] of Object.entries(result.metrics || {})) {
       lines.push(metric+': '+row.availability+(row.available ? ' · '+new Intl.NumberFormat('en-US').format(row.value) : '')+(row.reason ? ' · '+row.reason : ''));

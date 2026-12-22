@@ -7,7 +7,7 @@ import uuid
 
 from audience_admin import UserError
 from audience_connections import ConnectionFiles, StorageError
-from audience_widgets import MetricCache, Sample, Store, normalize
+from audience_widgets import MetricCache, Sample, Store, normalize, wanted_metrics
 import audience_youtube as yt
 
 METRICS = ("likes", "viewers", "subscribers")
@@ -800,12 +800,7 @@ class Service:
         try:
             self._verify()
             try:
-                definitions = self.definitions()
-                wanted = {
-                    w.get("metric")
-                    for w in definitions
-                    if isinstance(w, dict) and w.get("source") == "youtube"
-                }
+                wanted = wanted_metrics(self.definitions(), "youtube")
             except Exception:
                 wanted = set()
             self._follow(wanted)

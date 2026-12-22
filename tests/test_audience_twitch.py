@@ -213,6 +213,13 @@ def t_request_plans_fix_destinations_keep_credentials_out_of_urls_and_minimize_s
     assert plan["headers"]["Client-Id"] == CLIENT and plan["data"] is None
     plan = tw.request_plan("subscriptions", CLIENT, access=ACCESS, channel=CHANNEL)
     assert plan["url"].endswith("subscriptions?broadcaster_id=" + CHANNEL + "&first=1")
+    plan = tw.request_plan("followers", CLIENT, access=ACCESS, channel=CHANNEL)
+    assert plan["url"] == ("https://api.twitch.tv/helix/channels/followers?broadcaster_id="
+                           + CHANNEL + "&first=1")
+    # Twitch lists no follower without the moderator scope, only the total.
+    assert tw.followers_snapshot({"total": 0, "data": []}) == 0
+    for bad in ({"data": []}, {"total": -1, "data": []}, {"total": "5", "data": []}):
+        assert tw.followers_snapshot(bad) is None, bad
     for operation, values in (
         ("https://evil.invalid", {}),
         ("viewers", {"access": ACCESS, "channel": "https://evil.invalid"}),

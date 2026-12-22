@@ -517,10 +517,20 @@ for 24 hours that is about 4,300 units per day, against the default daily quota 
 lookup in follow mode uses no API quota; a `videos.list` call to choose between
 live videos runs only when the set of live videos changes.
 
+### Combined viewers of YouTube and Twitch
+
+**Combined viewers (YouTube + Twitch)** adds the concurrent viewers of both
+platforms in one widget, for a [solo simulcast](Solo-Simulcast). Set up the
+YouTube connection and the Twitch connection first; the widget uses the video or
+channel selected there. A platform that is offline, not connected or without a
+count for 120 seconds is left out, and the widget shows the other one alone. When
+neither has a count, the widget hides. Someone who watches on both platforms
+counts twice. The widget shows a total only, without a net goal.
+
 ### Twitch output metrics
 
-Choose **Twitch concurrent viewers** or **Twitch active paid subscriptions** in
-**Audience widgets**. Open **Twitch connection** with the relay running for the
+Choose **Twitch concurrent viewers**, **Twitch active paid subscriptions** or
+**Twitch channel followers** in **Audience widgets**. Open **Twitch connection** with the relay running for the
 active profile. In the [Twitch developer console](https://dev.twitch.tv/console),
 choose **Applications**, then **Register Your Application**, and fill in the form:
 
@@ -555,8 +565,8 @@ authorization expires, whichever comes first.
 
 ![Verified Twitch output and permissions](images/cc-audience-twitch.png)
 
-Viewers refresh every 30 seconds and active subscriptions every 60 seconds when
-used by saved widgets. Additional browser sources and status reads share the
+Viewers refresh every 30 seconds, active subscriptions and followers every 60
+seconds when used by saved widgets. Additional browser sources and status reads share the
 relay cache. An offline channel has no live viewer value. A live stream reporting
 zero viewers displays zero. Missing subscription scope or authorization for a
 different broadcaster leaves viewers usable and subscriptions unavailable.
@@ -564,7 +574,9 @@ Anonymous public chat, capture and feed ingest need no new OAuth connection.
 
 The subscription metric is the endpoint's active paid subscription **total**,
 including funded subscription types as reported by Twitch. It is neither the
-length of one results page nor subscription points or followers. **Net since
+length of one results page nor subscription points or followers. The follower
+metric is the channel's follower total. It works with any authorized account and
+needs no further scope; racecast reads no follower names. **Net since
 captured baseline** measures active change, including decreases when existing
 subscriptions lapse. It does not count all new-sub events during the session.
 Choose **Capture baseline / reset** to record a fresh exact cached total; stale

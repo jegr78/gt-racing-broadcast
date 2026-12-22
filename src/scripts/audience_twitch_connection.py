@@ -8,12 +8,12 @@ import time
 from audience_admin import UserError
 from audience_connections import StorageError
 from audience_twitch_storage import CredentialFiles
-from audience_widgets import MetricCache, Sample, Store, normalize
+from audience_widgets import MetricCache, Sample, Store, normalize, wanted_metrics
 from audience_twitch_device import Attempt
 from audience_twitch_refresh import Rotation
 import audience_twitch as tw
 
-METRICS = ("viewers", "subscriptions")
+METRICS = ("viewers", "subscriptions", "followers")
 METRIC_ERROR = (
     "Twitch metric request failed; check metric availability and permissions"
 )
@@ -214,6 +214,7 @@ class Service:
                 and self.target["id"] == self.account["id"]
                 and tw.SCOPE in self.account["scopes"]
             ),
+            "followers": self.ready,
         }
 
     def status(self):
@@ -546,6 +547,8 @@ class Service:
             observed, wall = self.monotonic(), self.clock()
             if metric == "viewers":
                 state, value = tw.stream_snapshot(payload, target["id"])
+            elif metric == "followers":
+                state, value = None, tw.followers_snapshot(payload)
             else:
                 state, value = None, tw.subscriptions_snapshot(payload, target["id"])
         except tw.APIError as error:
@@ -636,14 +639,14 @@ class Service:
                 setup.step()
             self._maintain()
             try:
-                wanted = {
-                    w.get("metric")
-                    for w in self.definitions()
-                    if isinstance(w, dict) and w.get("source") == "twitch"
-                }
+                wanted = wanted_metrics(self.definitions(), "twitch")
             except Exception:
                 wanted = set()
-            for metric, cadence in (("viewers", 30), ("subscriptions", 60)):
+            for metric, cadence in (
+                ("viewers", 30),
+                ("subscriptions", 60),
+                ("followers", 60),
+            ):
                 claim = self._claim(metric, cadence, wanted)
                 if claim is None or not self._poll(metric, *claim):
                     continue

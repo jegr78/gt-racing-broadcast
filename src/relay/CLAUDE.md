@@ -494,7 +494,9 @@ central `MetricCache` per handler factory. `/audience/data` reads local atomic
 profile definitions and normalizes cached samples; it never fetches a provider.
 Only saved placements are injected at HTML load into HUD, Intermission and the
 independent Split HUD, never the Split label page. One `audience.js` poll per
-live page updates text/values, with relative 120-second automatic stale expiry.
+live page updates text/values. The source `combined` has no provider: `MetricCache.read`
+sums the YouTube and Twitch viewers still within the hold, and `wanted_metrics` makes
+both workers poll for it. Values expire with a relative 120-second automatic stale expiry.
 An empty scene returns its original HTML without widget polling. Shared editing
 stays in the local Control Center; `/console` exposes no audience mutation.
 

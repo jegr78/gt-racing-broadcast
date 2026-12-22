@@ -48,6 +48,7 @@ class API:
         self.scopes = [tw.SCOPE]
         self.viewers = 0
         self.subscriptions = 761
+        self.followers = 84
         self.live = True
         self.failures = {}
         self.pending = False
@@ -125,6 +126,8 @@ class API:
                 "total": self.subscriptions,
                 "points": 9999,
             }
+        if operation == "followers":
+            return {"data": [], "total": self.followers, "pagination": {}}
         raise AssertionError(operation)
 
 
@@ -235,7 +238,18 @@ def t_missing_subscription_permission_keeps_viewers_and_never_requests_subscript
             assert service.status()["permissions"] == {
                 "viewers": True,
                 "subscriptions": False,
+                "followers": True,
             }
+            assert metric(service, "followers")["value"] == 84
+
+
+def t_combined_viewers_widget_alone_makes_twitch_poll_viewers():
+    with fixture() as (service, clock, api, _cache, definitions):
+        definitions[:] = [{"source": "combined", "metric": "viewers"}]
+        connect(service, clock)
+        service.tick()
+        polled = {c[0] for c in api.calls} & set(connection.METRICS)
+        assert polled == {"viewers"}, polled
 
 
 def t_polling_is_central_demanded_and_distinguishes_live_zero_from_offline():

@@ -57,12 +57,13 @@ class Attempt:
                 if self._account
                 else None
             )
-            permissions = {"viewers": False, "subscriptions": False}
+            permissions = {"viewers": False, "subscriptions": False, "followers": False}
             if self._phase == "verified":
                 permissions = {
                     "viewers": True,
                     "subscriptions": self._target["id"] == account["id"]
                     and tw.SCOPE in account["scopes"],
+                    "followers": True,
                 }
             return {
                 "phase": self._phase,

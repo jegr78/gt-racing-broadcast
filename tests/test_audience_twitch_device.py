@@ -135,6 +135,7 @@ def t_device_polling_obeys_pending_slow_down_and_only_public_status_is_exposed()
     assert status["account"]["id"] == "12345" and status["permissions"] == {
         "viewers": True,
         "subscriptions": True,
+        "followers": True,
     }
     assert all(secret not in str(status) for secret in (PRIVATE, ACCESS, REFRESH))
     pair, identity, target = attempt.approved()
@@ -162,6 +163,7 @@ def t_missing_scope_or_wrong_account_keeps_viewer_permission_usable():
         assert attempt.status()["permissions"] == {
             "viewers": True,
             "subscriptions": False,
+            "followers": True,
         }
 
 
