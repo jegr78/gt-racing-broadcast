@@ -430,6 +430,41 @@ def _wait(pred, timeout):
     return False
 
 
+def _flv_audio_setups(data):
+    """The AAC setup bytes of each audio sequence header in an FLV file, in order."""
+    pos, setups = 13, []
+    while pos + 11 <= len(data):
+        size = int.from_bytes(data[pos + 1:pos + 4], "big")
+        body = data[pos + 11:pos + 11 + size]
+        if data[pos] & 31 == 8 and body[1] == 0:
+            setups.append(body[2:].hex())
+        pos += 15 + size
+    return setups
+
+
+def t_every_audio_setup_a_platform_gets_names_the_sample_rate():
+    if not shutil.which("ffmpeg"):
+        if os.environ.get("SIMULCAST_REQUIRE_FFMPEG") == "1":
+            raise AssertionError("ffmpeg is required here")
+        print("  skip: no ffmpeg on PATH")
+        return
+    ts = subprocess.run(["ffmpeg", "-hide_banner", "-nostdin", "-loglevel", "error",
+                         "-f", "lavfi", "-i", "testsrc=size=160x120:rate=30",
+                         "-f", "lavfi", "-i", "sine=440:r=48000", "-t", "3",
+                         "-c:v", "libx264", "-preset", "ultrafast", "-g", "30",
+                         "-c:a", "aac", "-ac", "2", "-f", "mpegts", "pipe:1"],
+                        capture_output=True, timeout=60).stdout
+    with tempfile.TemporaryDirectory() as d:
+        out = os.path.join(d, "out.flv")
+        argv = sc.pusher_argv("ffmpeg", out)
+        cut = argv.index("-rw_timeout")          # a network option, unknown to a file
+        subprocess.run(argv[:cut] + argv[cut + 2:], input=ts, capture_output=True, timeout=60, check=True)
+        with open(out, "rb") as fh:
+            setups = _flv_audio_setups(fh.read())
+    # 1190: AAC LC, 48 kHz, stereo. YouTube played 48 kHz sound as 44.1 kHz after an empty one.
+    assert setups and all(x.startswith("1190") for x in setups), setups
+
+
 def t_a_platform_that_never_answers_gets_a_new_connection():
     if not shutil.which("ffmpeg"):
         if os.environ.get("SIMULCAST_REQUIRE_FFMPEG") == "1":
