@@ -3379,19 +3379,21 @@ $("#schedAdd").addEventListener("click", ()=>{
   tr.querySelector(".nm").focus();
 });
 $("#povSave").addEventListener("click", async ()=>{
-  const btn = $("#povSave");
+  const btn = $("#povSave"), edited = {};
+  if ($("#povUrl").dataset.dirty) edited.url = $("#povUrl").value.trim();   // an untouched field may not be loaded yet
+  if ($("#povName").dataset.dirty) edited.name = $("#povName").value.trim();
+  if (!Object.keys(edited).length){ toast("POV: nothing changed"); return; }
   btn.disabled = true; btn.textContent = "…"; btn.classList.remove("ok", "syncing");
   try{
     const r = await fetch("/pov/set", {method:"POST", cache:"no-store",
       headers:{"Content-Type":"application/json"},
-      body: JSON.stringify({url: $("#povUrl").value.trim(),
-                            name: $("#povName").value.trim()})});
+      body: JSON.stringify(edited)});
     const d = await r.json();
     if (d.error){ log("POV URL: " + d.error, "err"); toast("POV URL: " + d.error); btn.textContent = "SAVE"; return; }
-    delete $("#povUrl").dataset.dirty; $("#povUrl").dataset.saved = Date.now();
-    delete $("#povName").dataset.dirty; $("#povName").dataset.saved = Date.now();
+    for (const [key, inp] of [["url", $("#povUrl")], ["name", $("#povName")]])
+      if (key in edited){ delete inp.dataset.dirty; inp.dataset.saved = Date.now(); }
     btn.textContent = "SYNCING…"; btn.classList.add("syncing");
-    log("POV name + URL saved: name applies now, URL on POV RELOAD.");
+    log("POV saved: the name applies now, the URL on POV RELOAD.");
   }catch(e){ log("POV save failed: " + e, "err"); toast("POV URL save failed"); btn.textContent = "RETRY"; }
   finally{ btn.disabled = false; }
 });
@@ -3400,8 +3402,8 @@ $("#povUrl").addEventListener("input", ()=>$("#povUrl").dataset.dirty = 1);
 $("#povName").addEventListener("input", ()=>$("#povName").dataset.dirty = 1);
 
 async function schedPoll(){
-  if (document.body.classList.contains("solo")) return;   // no schedule in solo (box is force-open for POV)
   if (!$("#urlsBox").open) return;   // closed section -> no traffic
+  if (document.body.classList.contains("solo")) return povPoll();   // the POV is solo's only stream link
   try{
     const r = await fetch("/schedule/data", {cache:"no-store"});
     const d = await r.json();
@@ -3436,6 +3438,9 @@ async function schedPoll(){
       });
     }
   }catch(e){}
+  await povPoll();
+}
+async function povPoll(){
   try{
     const r = await fetch("/status", {cache:"no-store"});
     const d = await r.json();

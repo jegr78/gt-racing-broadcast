@@ -142,7 +142,7 @@
           <span class="spacer"></span>
           <a id="upd-banner" class="updbanner" target="_blank" rel="noopener" hidden></a>
           <input id="stint" type="number" min="1" placeholder="stint" aria-label="Stint number for mid-event takeover / start">
-          <label class="chk" title="Start the event in qualifying mode (Feed A serves the Qualifying tab)">
+          <label class="chk endurance-only" title="Start the event in qualifying mode (Feed A serves the Qualifying tab)">
             <input id="event-qualifying" type="checkbox"> Qualifying</label>
           <button onclick="opEventStart()">
             <svg viewBox="0 0 24 24"><polygon points="6 3 20 12 6 21 6 3"/></svg>Start event</button>
@@ -2258,7 +2258,7 @@ function opEventStart() {
   const v = $('stint').value.trim();
   const params = {};
   if (v) params.stint = v;
-  if ($('event-qualifying').checked) params.qualifying = true;
+  if ($('event-qualifying').checked && !document.body.classList.contains('solo')) params.qualifying = true;
   if ($('evt-tele').value !== 'league') params.driver_telemetry = $('evt-tele').value;
   op('event-start', true, params);
 }

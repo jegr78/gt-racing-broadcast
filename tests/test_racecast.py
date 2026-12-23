@@ -6,6 +6,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 spec = importlib.util.spec_from_file_location("racecast", os.path.join(ROOT, "src", "racecast.py"))
 m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
+m._profile_is_solo = lambda: False   # an endurance league, whatever profile this machine has active
 
 # The takeover announcement does real network and DB I/O (sheet fetch, Discord,
 # health DB), so it is a no-op for the whole file and the suite stays offline. The
@@ -5578,6 +5579,22 @@ def _raises(fn):
     except ValueError:
         return
     raise AssertionError("expected ValueError")
+
+
+def t_solo_event_refuses_the_qualifying_start_before_anything_runs():
+    from unittest.mock import patch
+    ran = []
+    for call in (lambda: m.event_start(["--qualifying"]),
+                 lambda: m.event_takeover(["100.64.0.9", "--stint", "1", "--qualifying"])):
+        with patch.object(m, "_profile_is_solo", return_value=True), \
+                patch.object(m, "_relay_start_signals", side_effect=lambda: ran.append("start")), \
+                patch.object(m, "_relay_fetch_json", side_effect=lambda *a, **k: ran.append("fetch")):
+            try:
+                call()
+                raise AssertionError("expected SystemExit")
+            except SystemExit as exc:
+                assert "Director Panel" in str(exc.code), f"the message names where to switch: {exc.code}"
+    assert ran == [], f"nothing ran before the refusal: {ran}"
 
 
 def t_event_start_gate_blocks_without_force():

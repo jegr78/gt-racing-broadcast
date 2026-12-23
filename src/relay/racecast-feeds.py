@@ -1349,13 +1349,14 @@ def drop_connecting_notifiable(dropped, dropped_since, now,
     return (now - dropped_since) >= settle_s
 
 
-def qualifying_downgrade_note(requested_qualifying, has_qual_source, qual_tab):
+def qualifying_downgrade_note(requested_qualifying, has_qual_source, qual_tab, solo=False):
     """A LOUD warning when --qualifying was requested but no qualifying schedule source
     exists, so the relay is silently running in RACE mode. On 2026-07-10 this silent
     downgrade meant the Director-Panel Parts control resolved the numeric race parts (not
     the `Q` part), pushing the wrong Producer stream key → the stream went nowhere. Pure →
-    unit-tested. Returns the message, or None when there is nothing to warn about."""
-    if requested_qualifying and not has_qual_source:
+    unit-tested. Solo needs no such source: there the mode only switches the timing.
+    Returns the message, or None when there is nothing to warn about."""
+    if requested_qualifying and not has_qual_source and not solo:
         return (f"--qualifying was requested but the Qualifying schedule source is "
                 f"UNAVAILABLE (tab '{qual_tab}'). The relay is running in RACE mode. The "
                 f"Parts control will select the wrong Producer part / stream key. Fix the "
@@ -9888,20 +9889,23 @@ class SetupControl(PushHealth):
         return None
 
     def pov_set(self, url, name=None):
+        """Save the POV link and name; a field given as None keeps its Sheet cell, "" clears it."""
         if not self.push_url:
             return {"error": "webhook not configured: set RACECAST_SHEET_PUSH_URL "
                              "in the active profile or .env (wiki: Sheet-Webhook)"}
         if url is not None and not isinstance(url, str):
             return {"error": "url must be a string"}
-        url = (url or "").strip()
-        if url and not is_channel(url):
-            return {"error": "url must be a watch URL or UC… channel ID"}
-        payload = {"action": "pov", "url": url}
-        if name is not None:        # omitted -> leave the Sheet cell; "" -> explicit clear
-            payload["name"] = (name or "")[:20].rstrip()   # the sheet value is read stripped
-        fields = {"url": url}
-        if "name" in payload:
-            fields["name"] = payload["name"]
+        if name is not None and not isinstance(name, str):
+            return {"error": "name must be a string"}
+        if url is None and name is None:
+            return {"error": "url or name is needed"}
+        fields = {}
+        if url is not None:
+            fields["url"] = url.strip()
+            if fields["url"] and not is_channel(fields["url"]):
+                return {"error": "url must be a watch URL or UC… channel ID"}
+        if name is not None:
+            fields["name"] = name[:20].rstrip()   # the sheet value is read stripped
         self._queue_save("pov", POV_SHEET_ROW, fields)
         return {"ok": True, "pending": True}
 
@@ -15308,7 +15312,7 @@ class RelayHandler(BaseHTTPRequestHandler):
                         else full.get("obs")),
                 "source": full.get("source"),
                 "cookies_health": full.get("cookies_health"),
-                "mode": full.get("mode"), "live": full.get("live"),
+                "mode": self.ctx.relay.mode, "live": full.get("live"),
                 "timer": self.ctx.timer_store.summary() if self.ctx.timer_store else None,
                 "event_title": self.ctx.event_store.get() if self.ctx.event_store else ""}
 
@@ -19823,7 +19827,7 @@ def main():
                  "(switch: /mode/qualifying | /mode/race)", args.qualifying_tab, _qmode)
     else:
         _dg = qualifying_downgrade_note(args.qualifying, bool(relay.qual_source),
-                                        args.qualifying_tab)
+                                        args.qualifying_tab, solo=relay.solo)
         if _dg:
             LOG.error("  %s", _dg)
     LOG.info("  Feed A -> http://127.0.0.1:%s   Feed B -> http://127.0.0.1:%s", ports[0], ports[1])

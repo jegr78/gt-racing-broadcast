@@ -10,7 +10,7 @@
   racecast <svc> logs [-f] [--list] [--archive YYYY-MM-DD]   # tail merged live logs; --list archives; --archive reads one (svc: relay|streams|companion|obs|tailscale)
   racecast event     status|start|stop      # event-day readiness: check / bring-up / wind-down
   racecast event start --stint N             # takeover: stint N is on air now, so the relay starts there
-  racecast event start --qualifying          # bring up in qualifying mode (Feed A serves the Qualifying tab)
+  racecast event start --qualifying          # bring up in qualifying mode (Feed A serves the Qualifying tab; endurance only)
   racecast event start --force               # skip the pre-flight gate (start despite missing SHEET_ID/graphics)
   racecast event start --driver-telemetry on|off  # this event with or without the driver features (default: the league's DRIVER_TELEMETRY)
   racecast event track [ID|--clear|--list]  # the event's GT7 track layout: map and corner names from the first metre
@@ -8395,6 +8395,13 @@ def _event_start_relay_locked(rest, _new_session):
             print("WARNING: " + _mm)
 
 
+def _refuse_solo_qualifying(rest):
+    """Exit on --qualifying in a solo profile: its sessions share one event."""
+    if _qualifying_args(rest) and _profile_is_solo():
+        sys.exit("racecast: a solo event has no --qualifying. Practice, qualifying and race run in "
+                 "one event; switch between them in the Director Panel.")
+
+
 def event_start(rest, _autojoin=True, _new_session=True):
     """Bring the event stack up. Order matters: Tailscale first (the Companion
     bind needs its IP), relay before OBS (the HUD browser source then connects
@@ -8412,6 +8419,7 @@ def event_start(rest, _autojoin=True, _new_session=True):
     it too (see `_is_continuation_start`), and so does a plain start on an unstopped,
     recent event (`_unstopped_event_continues`), which also resumes its Part and race
     stint (`_resume_point`)."""
+    _refuse_solo_qualifying(rest)
     ev, pf = _event_modules()
     # 0. Pre-flight gate: refuse to bring the stack up when a static
     # precondition is broken (missing SHEET_ID, missing graphics): those never
@@ -8646,6 +8654,7 @@ def event_takeover(rest):
         sys.exit("usage: racecast event takeover <A-tailscale-ip> [--funnel] [--stint N] "
                  "[--qualifying] [--port N] [--force]")
     host, args = rest[0], rest[1:]
+    _refuse_solo_qualifying(args)
     force = "--force" in args
     qualifying_flag = "--qualifying" in args
     funnel = "--funnel" in args

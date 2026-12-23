@@ -523,6 +523,22 @@ def t_pov_set_with_name_pushes_clamped():
         m.post_webhook = orig
 
 
+def t_pov_set_without_a_url_keeps_the_sheets_url():
+    pushes = []
+    ctl, hs, orig = _ctl(pushes)
+    try:
+        assert "error" in ctl.pov_set(None), "a save without any field is refused"
+        assert ctl.pov_set(None, "Driver").get("ok")
+        ctl.drain_saves()
+        assert pushes[-1] == {"action": "pov", "name": "Driver"}, f"only the name is written: {pushes[-1]}"
+        assert ctl.pov_set("").get("ok")
+        ctl.drain_saves()
+        assert pushes[-1]["url"] == "", f"an empty url still clears the cell: {pushes[-1]}"
+        assert "error" in ctl.pov_set(None, 7), "a name that is no text is refused"
+    finally:
+        m.post_webhook = orig
+
+
 def t_pov_set_empty_name_clears():
     pushes = []
     ctl, hs, orig = _ctl(pushes)
