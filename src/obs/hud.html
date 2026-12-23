@@ -659,13 +659,15 @@
         if (!msgs.length) { box.style.display = "none"; return; }
         box.style.display = "";                      // .el default is flex
         log.textContent = "";
-        for (const m of msgs.slice(-40)) {            // last 40, older clip out
+        for (const m of msgs.slice(-40)) {            // last 40
           const row = document.createElement("div"); row.className = "msg";
           const u = document.createElement("span"); u.className = "u"; u.textContent = (m.user || "") + ":";
           const t = document.createElement("span"); t.textContent = " " + (m.text || "");
           row.appendChild(u); row.appendChild(t); log.appendChild(row);
         }
-        log.scrollTop = log.scrollHeight;
+        // Whole messages only: the oldest leave until the rest fits. The newest always stays.
+        while (log.children.length > 1 && log.scrollHeight > log.clientHeight) log.firstChild.remove();
+        log.scrollTop = 0;
       } catch (e) { /* transient; keep polling */ }
     }
     tick(); setInterval(tick, 3000);
