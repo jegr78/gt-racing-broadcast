@@ -20,12 +20,13 @@ UNGAPPED_STEP_S = 1.0    # cars without a gap (lapped) leave after the last, thi
 class DriversRole(Role):
     """`register` (cars, stints or segment: one invite label such as Qualifying, whose
     qualifying plan registers only the entries the invite offers it, pace: {entry: m/s} on
-    top of each car's own, spread: m/s each lap's pace lies around it, at most the default 0.45, positions:
+    top of each car's own, spread: m/s each lap's pace lies around it, at most the default 0.45, fill:
+    litres every car takes at a driver change instead of an amount of its own, positions:
     GT7's 0x84 position from the road order, start: standing (default, lap 1 is no valid lap) or
     flying (lap 1 counts), skip: [{entry, stint}] seats the `driver`
     page registers, now: the stints that register at once), `register_stint` (stint),
     `start`, `pit` (entry, seconds), `push` (entry, mps), `box` (order: "race",
-    "grid" or a list of entries; leader_first), `lobby` (stint), `release` (gaps), `drop` (entry),
+    "grid" or a list of entries; leader_first), `release` (gaps), `drop` (entry),
     `mute` (entry: its sender stops while the car drives on, also on the grid), `unmute` (entry: it sends again),
     `rejoin` (entry, seconds), `stop` (entries), `next_lobby` (stint: opens while the current
     lobby still races), `leave_early` (entry: its next car leaves its box before the old car
@@ -145,7 +146,7 @@ class DriversRole(Role):
             line = self.ctx.track_trace or drive.trace(drive.synthetic_path(length))
             field = drive.Field(line, self.client.ingest,
                                 seed=int(event.get("seed", 7)), positions=bool(args.get("positions")),
-                                start=start, spread=args.get("spread", drive.LAP_SPREAD_MPS))
+                                start=start, spread=args.get("spread", drive.LAP_SPREAD_MPS), fill=args.get("fill"))
             for entry in entries:
                 field.add(entry, [self._name(entry, s) for s in range(stints)])
             self._pace(field, args.get("pace", {}))
@@ -298,8 +299,9 @@ class DriversRole(Role):
 
     def act_end_session(self, args):
         """The host ends the race without the cars boxing (a red flag without a lobby crash):
-        every running car waits in its box of a new session of the same room, its driver
-        kept, in `order` ('race', 'grid' or a list) as `box` takes it."""
+        every running car lines up on the grid of a new session of the same room, its driver
+        kept, in `order` ('race', 'grid' or a list). `start` drives them; each boxes at the
+        end of lap 1."""
         order = args.get("order", "race")
         if order == "race":
             entries = self._race_order()
@@ -394,22 +396,19 @@ class DriversRole(Role):
                  "open the restart lobby")
         return {"order": entries}
 
-    def act_lobby(self, args):
-        """The next GT7 lobby opens: the drivers of `stint` join in the box."""
-        stint = args.get("stint")
-        if type(stint) is not int or stint < 1:
-            raise StepError("lobby needs args.stint, counted from 1")
-        self._registered_for(stint - 1)
-        self._do(lambda: (self._seats_of(stint - 1), self._field().lobby(stint - 1)), "open the lobby")
-
     def act_next_lobby(self, args):
         """The `stint` lobby opens while the current one races its last laps: the next
-        drivers start there, drive lap 1 and wait in the box for their team's car."""
+        drivers start there, drive lap 1 and wait in the box for their team's car. The teams
+        of `rejoin` had a DC: their next driver starts there too and waits for `rejoin`."""
         stint = args.get("stint")
         if type(stint) is not int or stint < 1:
             raise StepError("next_lobby needs args.stint, counted from 1")
+        back = args.get("rejoin", [])
+        if not isinstance(back, list):
+            raise StepError(f"next_lobby: rejoin is a list of entries, not {back!r}")
+        back = [self._entry(e) for e in back]
         self._registered_for(stint - 1)
-        self._do(lambda: (self._seats_of(stint - 1), self._field().open_next(stint - 1)), "open the next lobby")
+        self._do(lambda: (self._seats_of(stint - 1), self._field().open_next(stint - 1, back)), "open the next lobby")
 
     def act_leave_early(self, args):
         """The next car of `entry` leaves its box before its team's old car stood."""
@@ -418,7 +417,7 @@ class DriversRole(Role):
 
     def act_change(self, args):
         """The broadcast switched stints. Each next car goes on its old car's change stop
-        alone; this lets a driver staying on and a dropped team's next car go."""
+        alone; this lets a dropped team's next car go."""
         self._do(self._field().allow_change, "allow the change")
 
     def act_release(self, args):
@@ -489,8 +488,8 @@ class DriversRole(Role):
         return max(0.0, float(row["left_s"]))
 
     def act_rejoin(self, args):
-        """A dropped car rejoins from the box: it leaves after `seconds`, or with `go` on its
-        running GO countdown's zero."""
+        """The next driver of a DC team, whom `next_lobby` started with the others, leaves its
+        box after `seconds`, or with `go` on its running GO countdown's zero."""
         entry = self._entry(args.get("entry"))
         seconds = self._go_left(entry) if args.get("go") else float(args.get("seconds", 5))
         self._do(lambda: self._field().rejoin(entry, seconds), "rejoin")

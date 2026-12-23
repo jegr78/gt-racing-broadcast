@@ -4,7 +4,7 @@
 #    the relay under the flag: grid, point, order and the red flag event come back. The cars
 #    rejoin in a restart lobby.
 # 2. No lobby crash: every car keeps sending. The press asks new crash or same restart, Race
-#    Control answers new crash, the cars meet in the box of a new session and leave in the
+#    Control answers new crash, the cars start a new session, box after lap 1 and leave in the
 #    frozen order, each about its frozen gap behind the leader.
 # 3. The same restart again: the crash's grid holds and its red flag event counts one repeat.
 # Stint 3 then runs to the finish.
@@ -119,11 +119,28 @@ expect = ["race.lap.leader >= 2"]
 timeout = "3m"
 
 [[step]]
-id = "box1"
+id = "open2"
 at = "after:lap2"
 role = "drivers"
+do = "next_lobby"
+args = { stint = 2 }
+expect = ["page('drivers').next_waiting == 4"]
+
+[[step]]
+id = "next_boxed2"
+at = "after:open2"
+role = "api"
+do = "get"
+args = { path = "/drivers/race" }
+expect = ["page('drivers').next_standing == 4"]
+timeout = "2m"
+
+[[step]]
+id = "box1"
+at = "after:next_boxed2"
+role = "drivers"
 do = "box"
-expect = ["page('drivers').standing == 4"]
+expect = ["page('drivers').boxed == 4"]
 timeout = "90s"
 
 [[step]]
@@ -146,23 +163,23 @@ expect = ["'comms2' in obs.program_channels", "'comms1' not in obs.program_chann
 timeout = "90s"
 
 [[step]]
-id = "lobby2"
+id = "change2"
 at = "after:next2"
 role = "drivers"
-do = "lobby"
-args = { stint = 2 }
+do = "change"
 
 [[step]]
-id = "release2"
-at = "after:lobby2+5s"
-role = "drivers"
-do = "release"
-expect = ["page('drivers').driving == 4"]
-timeout = "60s"
+id = "changed2"
+at = "after:change2"
+role = "api"
+do = "get"
+args = { path = "/drivers/race" }
+expect = ["page('drivers').driving == 4", "page('drivers').next_waiting == 0"]
+timeout = "3m"
 
 [[step]]
 id = "stint2_lap"
-at = "after:release2+30s"
+at = "after:changed2+30s"
 role = "api"
 do = "get"
 args = { path = "/drivers/race" }
@@ -333,38 +350,35 @@ expect = ["result('restored_event').events[0].kind == 'red_flag'",
           "result('restored_event').events[0].released_at == None"]
 timeout = "10s"
 
-# The drivers join the restart lobby in Race Control's order, each leaving its box 20 s later.
+# The host grids the restart lobby in Race Control's order. Every car drives lap 1 into the
+# box and leaves on its restart GO countdown.
 [[step]]
-id = "rejoin_1"
+id = "restart_lobby"
 at = "after:restored_event"
 role = "drivers"
-do = "rejoin"
-args = { entry = "${swap.race.restart.places.0.entry}", seconds = 20 }
+do = "restart_lobby"
+args = { stint = 2, order = "${swap.race.restart.places}" }
 
 [[step]]
-id = "rejoin_2"
-at = "after:rejoin_1+2s"
+id = "restart_start"
+at = "after:restart_lobby+3s"
 role = "drivers"
-do = "rejoin"
-args = { entry = "${swap.race.restart.places.1.entry}", seconds = 20 }
+do = "start"
+expect = ["page('drivers').driving == 4"]
+timeout = "60s"
 
 [[step]]
-id = "rejoin_3"
-at = "after:rejoin_2+2s"
-role = "drivers"
-do = "rejoin"
-args = { entry = "${swap.race.restart.places.2.entry}", seconds = 20 }
-
-[[step]]
-id = "rejoin_4"
-at = "after:rejoin_3+2s"
-role = "drivers"
-do = "rejoin"
-args = { entry = "${swap.race.restart.places.3.entry}", seconds = 20 }
+id = "restart_boxed"
+at = "after:restart_start"
+role = "api"
+do = "get"
+args = { path = "/drivers/race" }
+expect = ["page('drivers').standing == 4", "race.red_flag"]
+timeout = "2m"
 
 [[step]]
 id = "restart_released"
-at = "after:rejoin_4+3s"
+at = "after:restart_boxed+3s"
 role = "race_control"
 do = "release"
 # The desk's claim on cover and banner came back with the relay restart: Restart released clears them.
@@ -374,8 +388,15 @@ timeout = "15s"
 
 # Every car left its box, the DC car no longer reads DC once it sends.
 [[step]]
-id = "restarted"
+id = "leave_restart"
 at = "after:restart_released"
+role = "drivers"
+do = "release"
+args = { go = true }
+
+[[step]]
+id = "restarted"
+at = "after:leave_restart"
 role = "api"
 do = "get"
 args = { path = "/drivers/race" }
@@ -431,21 +452,36 @@ expect = ["result('frozen_2').red_flag",
 soft = ["swaps(result('before_red').entries, result('frozen_2').entries, 'gap_s', 0.2) == []"]
 timeout = "10s"
 
-# No lobby crash: the host ends the session without the cars boxing, and each car waits
-# in its box of a new session in the same room.
+# No lobby crash: the host ends the session without the cars boxing and starts a new one in
+# the same room. Every car drives lap 1 and waits in its box.
 [[step]]
 id = "end_session"
 at = "after:frozen_2"
 role = "drivers"
 do = "end_session"
+
+[[step]]
+id = "end_session_start"
+at = "after:end_session+3s"
+role = "drivers"
+do = "start"
+expect = ["page('drivers').driving == 4"]
+timeout = "60s"
+
+[[step]]
+id = "end_session_boxed"
+at = "after:end_session_start"
+role = "api"
+do = "get"
+args = { path = "/drivers/race" }
 expect = ["page('drivers').standing == 4"]
-timeout = "30s"
+timeout = "2m"
 shot = { name = "restart-lobby", role = "race_control" }
 
 # Under a staggered restart every held car has a GO countdown with its grid delay.
 [[step]]
 id = "go_rows"
-at = "after:end_session"
+at = "after:end_session_boxed"
 role = "api"
 do = "get"
 args = { path = "/drivers/race" }
@@ -532,12 +568,27 @@ id = "end_session_3"
 at = "after:repeated"
 role = "drivers"
 do = "end_session"
+
+[[step]]
+id = "end_session_3_start"
+at = "after:end_session_3+3s"
+role = "drivers"
+do = "start"
+expect = ["page('drivers').driving == 4"]
+timeout = "60s"
+
+[[step]]
+id = "end_session_3_boxed"
+at = "after:end_session_3_start"
+role = "api"
+do = "get"
+args = { path = "/drivers/race" }
 expect = ["page('drivers').standing == 4"]
-timeout = "30s"
+timeout = "2m"
 
 [[step]]
 id = "restart_released_3"
-at = "after:end_session_3+3s"
+at = "after:end_session_3_boxed+3s"
 role = "race_control"
 do = "release"
 expect = ["not race.red_flag", "relay.get('/setup/data').fields.racecontrol != 'Red Flag - Race Suspended'"]
@@ -571,11 +622,28 @@ expect = ["'comms2' in obs.program_channels"]
 timeout = "90s"
 
 [[step]]
-id = "box2"
+id = "open3"
 at = "after:program_back"
 role = "drivers"
+do = "next_lobby"
+args = { stint = 3 }
+expect = ["page('drivers').next_waiting == 4"]
+
+[[step]]
+id = "next_boxed3"
+at = "after:open3"
+role = "api"
+do = "get"
+args = { path = "/drivers/race" }
+expect = ["page('drivers').next_standing == 4"]
+timeout = "2m"
+
+[[step]]
+id = "box2"
+at = "after:next_boxed3"
+role = "drivers"
 do = "box"
-expect = ["page('drivers').standing == 4"]
+expect = ["page('drivers').boxed == 4"]
 timeout = "90s"
 
 [[step]]
@@ -597,23 +665,23 @@ expect = ["'comms3' in obs.program_channels", "'comms2' not in obs.program_chann
 timeout = "90s"
 
 [[step]]
-id = "lobby3"
+id = "change3"
 at = "after:next3"
 role = "drivers"
-do = "lobby"
-args = { stint = 3 }
+do = "change"
 
 [[step]]
-id = "release3"
-at = "after:lobby3+5s"
-role = "drivers"
-do = "release"
-expect = ["page('drivers').driving == 4"]
-timeout = "60s"
+id = "changed3"
+at = "after:change3"
+role = "api"
+do = "get"
+args = { path = "/drivers/race" }
+expect = ["page('drivers').driving == 4", "page('drivers').next_waiting == 0"]
+timeout = "3m"
 
 [[step]]
 id = "finished"
-at = "after:release3"
+at = "after:changed3"
 role = "api"
 do = "get"
 args = { path = "/drivers/race" }

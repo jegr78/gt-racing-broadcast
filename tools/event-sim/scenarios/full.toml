@@ -1737,7 +1737,7 @@ id = "open2"
 at = "after:second_last2"
 role = "drivers"
 do = "next_lobby"
-args = { stint = 2 }
+args = { stint = 2, rejoin = ["Falcon Engineering #66"] }
 expect = ["page('drivers').next_waiting > 0"]
 caption = "As the leader starts its second to last lap, the stint 2 lobby opens: the stint 2 drivers start there, drive lap 1 back to the box and wait"
 focus = ["race_control", "program"]
@@ -1854,7 +1854,7 @@ at = "after:compounds2"
 role = "api"
 do = "get"
 args = { path = "/drivers/race" }
-expect = ["page('drivers').next_waiting == 0"]
+expect = ["page('drivers').next_waiting == 1"]
 timeout = "5m"
 
 [[step]]
@@ -1873,7 +1873,8 @@ shot = { name = "go-rejoin-2", role = "race_control", element = ".ddgo" }
 caption = "Since the race leader stood in the box, the rejoin countdown of Falcon Engineering #66 runs"
 focus = ["race_control", "program"]
 
-# The DC team's stint 2 driver waits in the new lobby's box and leaves on Race Control's GO.
+# The DC team's stint 2 driver started the new lobby with the others, waits in its box and
+# leaves on Race Control's GO.
 
 [[step]]
 id = "rejoin_dc"

@@ -12296,27 +12296,31 @@ class Relay:
         moving = motion_s(self._motion.get(feed), now)
         return None if moving is None else min(played, moving)
 
-    def _poll_play(self, now):
+    def _poll_play(self, now, began=None):
         """Sample OBS's play position of both feeds and, while it advances, a thumbnail
         of the source (covers and the signal hold use both). A rebuild that lands while a
         poll waits on OBS bumps the feed's epoch, and that poll's result is dropped, so it
-        cannot restore the pre-rebuild proof (review 2026-10-18)."""
+        cannot restore the pre-rebuild proof (review 2026-10-18). `began` is the monotonic
+        time at `now`: each sample carries its own time, because a slow OBS answer before it
+        would otherwise make steady playback look like a stutter."""
+        began = time.monotonic() if began is None else began
         epoch = getattr(self, "_play_epoch", None)
         if epoch is None:
             epoch = self._play_epoch = {}
         for k in self.feeds:
             seen = epoch.get(k, 0)
             status, _note = self._obs.get_media_status(_obs_ws.FEED_SOURCES[k])
-            play = media_play_update(self._play.get(k), status, now)
+            at = now + round(time.monotonic() - began, 2)
+            play = media_play_update(self._play.get(k), status, at)
             frame = None
-            if media_playing_s(play, now) is not None:
+            if media_playing_s(play, at) is not None:
                 frame, _note = self._obs.get_source_screenshot(_obs_ws.FEED_SOURCES[k],
                                                                width=MOTION_SHOT_WIDTH)
             with self._lock_state():
                 if epoch.get(k, 0) != seen:
                     continue
                 self._play[k] = play
-                self._motion[k] = motion_update(self._motion.get(k), frame, now)
+                self._motion[k] = motion_update(self._motion.get(k), frame, at)
 
     def _lock_state(self):
         lock = getattr(self, "_state_lock", None)
@@ -12327,10 +12331,11 @@ class Relay:
     def _cover_tick(self, now):
         if not self._covers or _obs_ws is None:
             return
+        began = time.monotonic()
         self._ensure_covers(now)
         program, _note = self._obs.get_current_program_scene()
         self._note_program_scene(program)
-        self._poll_play(now)
+        self._poll_play(now, began)
         # One GetSceneItemList per scene, fresh every tick: a cached visibility could put
         # an off-air feed's cover over the on-air feed (review 2026-10-18).
         items = {sc: self._obs.get_scene_items(sc)[0] for sc in _obs_ws.COVER_SCENES}

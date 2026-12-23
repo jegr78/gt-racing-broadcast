@@ -149,11 +149,28 @@ expect = ["race.state == 'racing'", "race.lap.leader >= 1"]
 timeout = "90s"
 
 [[step]]
-id = "box1"
+id = "open2"
 at = "after:counting_again"
 role = "drivers"
+do = "next_lobby"
+args = { stint = 2 }
+expect = ["page('drivers').next_waiting == 3"]
+
+[[step]]
+id = "next_boxed2"
+at = "after:open2"
+role = "api"
+do = "get"
+args = { path = "/drivers/race" }
+expect = ["page('drivers').next_standing == 3"]
+timeout = "2m"
+
+[[step]]
+id = "box1"
+at = "after:next_boxed2"
+role = "drivers"
 do = "box"
-expect = ["page('drivers').standing == 3"]
+expect = ["page('drivers').boxed == 3"]
 timeout = "90s"
 
 [[step]]
@@ -165,23 +182,23 @@ args = { path = "/next" }
 timeout = "20s"
 
 [[step]]
-id = "lobby2"
+id = "change2"
 at = "after:next2"
 role = "drivers"
-do = "lobby"
-args = { stint = 2 }
+do = "change"
 
 [[step]]
-id = "release2"
-at = "after:lobby2+5s"
-role = "drivers"
-do = "release"
-expect = ["page('drivers').driving == 3"]
-timeout = "60s"
+id = "changed2"
+at = "after:change2"
+role = "api"
+do = "get"
+args = { path = "/drivers/race" }
+expect = ["page('drivers').driving == 3", "page('drivers').next_waiting == 0"]
+timeout = "3m"
 
 [[step]]
 id = "stint2_lap"
-at = "after:release2+15s"
+at = "after:changed2+15s"
 role = "api"
 do = "get"
 args = { path = "/drivers/race" }
@@ -212,23 +229,31 @@ expect = ["race.red_flag"]
 timeout = "20s"
 
 [[step]]
-id = "to_box"
+id = "end_session"
 at = "after:red_flag+3s"
 role = "drivers"
-do = "box"
-expect = ["page('drivers').standing == 3"]
-timeout = "90s"
+do = "end_session"
 
 [[step]]
-id = "restart_lobby"
-at = "after:to_box"
+id = "restart_start"
+at = "after:end_session+3s"
 role = "drivers"
-do = "lobby"
-args = { stint = 2 }
+do = "start"
+expect = ["page('drivers').driving == 3"]
+timeout = "60s"
+
+[[step]]
+id = "restart_boxed"
+at = "after:restart_start"
+role = "api"
+do = "get"
+args = { path = "/drivers/race" }
+expect = ["page('drivers').standing == 3"]
+timeout = "2m"
 
 [[step]]
 id = "restart_released"
-at = "after:restart_lobby+3s"
+at = "after:restart_boxed+3s"
 role = "race_control"
 do = "release"
 expect = ["not race.red_flag", "race.state == 'racing'"]
@@ -251,11 +276,28 @@ do = "mark"
 args = { text = "block D lobby 3" }
 
 [[step]]
-id = "box2"
+id = "open3"
 at = "after:mark_d3"
 role = "drivers"
+do = "next_lobby"
+args = { stint = 3 }
+expect = ["page('drivers').next_waiting == 3"]
+
+[[step]]
+id = "next_boxed3"
+at = "after:open3"
+role = "api"
+do = "get"
+args = { path = "/drivers/race" }
+expect = ["page('drivers').next_standing == 3"]
+timeout = "2m"
+
+[[step]]
+id = "box2"
+at = "after:next_boxed3"
+role = "drivers"
 do = "box"
-expect = ["page('drivers').standing == 3"]
+expect = ["page('drivers').boxed == 3"]
 timeout = "90s"
 
 [[step]]
@@ -267,23 +309,23 @@ args = { path = "/next" }
 timeout = "20s"
 
 [[step]]
-id = "lobby3"
+id = "change3"
 at = "after:next3"
 role = "drivers"
-do = "lobby"
-args = { stint = 3 }
+do = "change"
 
 [[step]]
-id = "release3"
-at = "after:lobby3+5s"
-role = "drivers"
-do = "release"
-expect = ["page('drivers').driving == 3"]
-timeout = "60s"
+id = "changed3"
+at = "after:change3"
+role = "api"
+do = "get"
+args = { path = "/drivers/race" }
+expect = ["page('drivers').driving == 3", "page('drivers').next_waiting == 0"]
+timeout = "3m"
 
 [[step]]
 id = "finished"
-at = "after:release3"
+at = "after:changed3"
 role = "api"
 do = "get"
 args = { path = "/drivers/race" }

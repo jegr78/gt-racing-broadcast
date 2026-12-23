@@ -223,13 +223,12 @@ def _saved_and_restored(prepare, then, gap=5000.0):
     sent, again = [], []
     f = drive.Field(trace, lambda code, body: sent.append((code, body)), seed=7, positions=True)
     for k, entry in enumerate(TEAMS):
-        f.add(entry, [f"D{k}S{max(s - 1, 0) if k == 2 else s}" for s in range(3)])   # team 3's driver stays on
+        f.add(entry, [f"D{k}S{s}" for s in range(3)])
         for s in range(3):
             f.set_code(entry, s, f"c{k}s{s}")
     now = prepare(f)
     doc = json.loads(json.dumps(f.state(now)))
     g = drive.Field.from_state(doc, trace, lambda code, body: again.append((code, body)), now + gap)
-    assert g.cars[2].senders[1] is g.cars[2].senders[0], "a driver staying on keeps one sender and its counter"
     del sent[:]
     for field, t0 in ((f, now), (g, now + gap)):
         then(field)
@@ -257,7 +256,6 @@ def t_a_saved_field_drives_on_like_the_one_it_was_saved_from():
         for _ in range(5):
             t += drive.TICK_S
             f.step(t, drive.TICK_S)
-        assert f.cars[2].stay and f.cars[2].senders[1] is f.cars[2].senders[0], "a driver staying on"
         return t
     sent, again = _saved_and_restored(mid_change, lambda f: f.allow_change())
     assert len(sent) > 1000 and sent == again, \
@@ -449,7 +447,7 @@ def t_a_pit_stop_stands_off_the_line_and_then_leaves():
         raise AssertionError("an unknown entry must be refused")
 
 
-def t_box_holds_every_car_until_release_and_the_next_lobby_takes_over():
+def t_box_holds_every_car_until_its_release():
     wire = Wire()
     f = field(wire, cars=3)
     f.start()
@@ -460,22 +458,43 @@ def t_box_holds_every_car_until_release_and_the_next_lobby_takes_over():
     assert all(c.mode == "stand" for c in f.cars), "a boxed field waits for its release"
     spot = {c.entry: c.odo % f.line.length for c in f.cars}
     assert spot[TEAMS[1]] > spot[TEAMS[0]] > spot[TEAMS[2]], f"the box order is the order asked for: {spot}"
-    assert wire.count("c0s1") == 0, "the next stint's driver sends nothing before its lobby opens"
-    f.lobby(1)
-    run(f, wire, 2.0)
-    assert wire.last("c0s1")["lap"] == 0 and wire.last("c0s1")["speed_kmh"] == 0, \
-        "the next lobby's driver stands in the box on lap 0"
-    before = wire.count("c0s0")
-    run(f, wire, 1.0)
-    assert wire.count("c0s0") > before, "the old lobby's driver still sends until the car leaves"
     f.release()
     assert run(f, wire, 60.0, lambda: all(c.mode == "drive" for c in f.cars)), "every car left the box"
-    old = wire.count("c0s0")
-    run(f, wire, 2.0)
-    assert wire.count("c0s0") == old, "the old lobby's sender is silent after the change"
-    assert wire.last("c0s1")["speed_kmh"] > 0 and f.car(TEAMS[0]).driver == "D0S1", "the new driver is in the car"
     order = sorted(f.cars, key=lambda c: c.left_at)
     assert [c.entry for c in order] == TEAMS[:3], "cars leave in the order they arrived, each by its gap"
+
+
+def _new_session(how):
+    """(wire, field, cars) just after the host opened a new session the way `how` names."""
+    wire = Wire()
+    f = field(wire, cars=3)
+    f.start()
+    assert run(f, wire, 600.0, lambda: all(c.lap >= 2 for c in f.cars))
+    if how == "next lobby with a DC team":
+        f.drop(TEAMS[2])
+        f.open_next(1, [TEAMS[2]])
+        return wire, f, [c.next for c in f.cars]
+    if how == "lobby crash":
+        f.crash()
+        f.restart_lobby(0, TEAMS[:3])
+    else:
+        f.end_session()
+    f.start()
+    return wire, f, f.cars
+
+
+def t_no_car_of_a_new_session_starts_in_the_box():
+    for how in ("next lobby with a DC team", "lobby crash", "session ended by the host"):
+        wire, f, cars = _new_session(how)
+        boxed = {}
+
+        def watch(cars=cars, boxed=boxed):
+            for c in cars:
+                if c.mode in ("pit_in", "stand"):
+                    boxed.setdefault(c.entry, c.lap)
+            return all(c.mode == "stand" for c in cars)
+        assert run(f, wire, 120.0, watch), f"{how}: every car reaches its box"
+        assert boxed == dict.fromkeys(TEAMS[:3], 1), f"{how}: each boxes at the end of lap 1, never on lap 0: {boxed}"
 
 
 def t_a_lobby_of_n_laps_boxes_each_car_at_the_end_of_its_lap_n_minus_1():
@@ -552,28 +571,6 @@ def t_a_plain_pit_stop_of_the_leader_does_not_lift_the_leader_first_box_call():
         return len(held) == 3
     assert run(f, wire, 400.0, watch), "every car drives in for the hold"
     assert held[0] == TEAMS[0], f"the leader's plain stop before its hold keeps the others out: {held}"
-
-
-def t_a_car_that_rejoined_the_lobby_boxes_at_its_next_pit_entry():
-    wire = Wire()
-    f = field(wire, cars=3)
-    f.start()
-    lead = f.car(TEAMS[0])
-    assert run(f, wire, 600.0, lambda: lead.lap >= 2)
-    f.drop(TEAMS[2])
-    f.rejoin(TEAMS[2], seconds=1.0)
-    x = f.car(TEAMS[2])
-    assert run(f, wire, 30.0, lambda: x.mode == "drive")
-    f.box(laps=3)
-    boxed = {}
-
-    def watch():
-        if x.mode == "pit_in" and "x" not in boxed:
-            boxed["x"] = x.lap
-        return all(c.mode == "stand" for c in f.cars)
-    assert run(f, wire, 600.0, watch), "every car boxes, the rejoined one too"
-    assert boxed["x"] == 1, \
-        f"the rejoined car boxes at the first pit entry after it left the box, not after lap 2 of its new session: {boxed}"
 
 
 def t_after_the_chequered_flag_each_car_stops_sending_once_it_crosses_the_line():
@@ -735,11 +732,8 @@ def t_only_the_old_car_s_change_stop_is_the_go_signal():
     f.open_next(1)
     assert run(f, wire, 600.0, lambda: all(c.next.mode == "stand" for c in f.cars))
     f.pit(TEAMS[0], 5.0)
-    f.drop(TEAMS[1])
-    f.rejoin(TEAMS[1], 60.0)
     run(f, wire, 90.0)
-    assert all(c.next is not None and c.next.mode == "stand" for c in f.cars), \
-        "a plain pit stop or a rejoin stand gives no go"
+    assert all(c.next is not None and c.next.mode == "stand" for c in f.cars), "a plain pit stop gives no go"
 
 
 def t_a_next_car_of_a_dropped_team_waits_for_the_stint_switch():
@@ -752,34 +746,6 @@ def t_a_next_car_of_a_dropped_team_waits_for_the_stint_switch():
     f.allow_change()
     assert run(f, wire, 120.0, lambda: f.car(TEAMS[0]).active == 1 and f.car(TEAMS[0]).mode == "drive"), \
         "the stint switch lets it go"
-
-
-def t_a_car_that_took_over_rejoins_with_its_own_driver():
-    wire, f = _overlap(cars=2)
-    f.open_next(1)
-    f.box()
-    assert run(f, wire, 900.0, lambda: f.car(TEAMS[0]).active == 1 and f.car(TEAMS[0]).mode == "drive")
-    assert f.stint == 0 or f.car(TEAMS[1]).active == 1
-    f.drop(TEAMS[0])
-    f.rejoin(TEAMS[0], 2.0)
-    assert f.car(TEAMS[0]).driver == "D0S1", "it rejoins as the stint 2 driver it already is"
-
-
-def t_a_rejoined_car_boxes_once_the_field_reached_the_box_lap():
-    wire, f = _overlap(cars=3)
-    f.drop(TEAMS[2])
-    f.rejoin(TEAMS[2], 1.0)
-    assert run(f, wire, 60.0, lambda: f.car(TEAMS[2]).mode == "drive")
-    target = max(c.lap for c in f.cars) + 3
-    f.box(laps=target)
-    boxed_at = {}
-    def watch():
-        for c in f.cars:
-            if c.mode in ("pit_in", "stand") and c.entry not in boxed_at:
-                boxed_at[c.entry] = max(x.lap for x in f.cars if not x.rejoined)
-        return len(boxed_at) == 3
-    assert run(f, wire, 1500.0, watch)
-    assert boxed_at[TEAMS[2]] >= target - 1, f"the rejoined car waits for the field's box lap: {boxed_at}"
 
 
 def t_the_next_car_s_fuel_rises_while_it_refuels():
@@ -815,37 +781,6 @@ def t_the_next_lobby_keeps_the_old_cars_boxing_behind_their_leader():
     assert first[0] == lead.entry, f"the old leader boxes first, its next car does not release the others: {first}"
     assert run(f, wire, 300.0, lambda: all(c.next.mode == "stand" for c in f.cars)), \
         "every next car waits in its box after lap 1"
-
-
-def t_a_driver_staying_on_starts_the_next_session_in_the_box_at_the_change():
-    wire = Wire()
-    f = drive.Field(drive.trace(drive.synthetic_path(LENGTH)), wire, seed=7)
-    f.add(TEAMS[0], ["Max", "Max"])
-    f.add(TEAMS[1], ["Ann", "Lea"])
-    for k in range(2):
-        for s in range(2):
-            f.set_code(TEAMS[k], s, f"c{k}s{s}")
-    f.start()
-    assert run(f, wire, 600.0, lambda: all(c.lap >= 2 for c in f.cars))
-    f.open_next(1)
-    stay = f.car(TEAMS[0])
-    assert stay.next is None, "a driver staying on gets no second car"
-    f.box()
-    assert run(f, wire, 600.0, lambda: stay.mode == "stand")
-    f.allow_change()
-    assert run(f, wire, 120.0, lambda: stay.mode == "drive"), "the change releases a driver staying on"
-    laps = [x["lap"] for x in wire.samples["c0s1"]]          # one driver, one sender: the last code set
-    assert 0 in laps[laps.index(max(laps)):], "it waits on lap 0 of the new session before it leaves"
-    assert run(f, wire, 120.0, lambda: f.car(TEAMS[1]).active == 1) and f.stint == 1
-
-
-def t_a_dropped_car_rejoins_the_old_lobby_while_its_next_driver_waits():
-    wire, f = _overlap()
-    f.open_next(1)
-    f.drop(TEAMS[0])
-    f.rejoin(TEAMS[0], 2.0)
-    assert f.car(TEAMS[0]).driver == "D0S0", "until the change the current stint is the old one"
-    assert f.stint == 0
 
 
 def t_stop_closes_the_next_lobby_s_cars_too():
@@ -946,59 +881,46 @@ def t_a_step_posts_outside_the_runners_lock():
     assert drive.Client("http://127.0.0.1:5").ingest_timeout <= 3.0, "one stuck post is bounded"
 
 
-def t_a_driver_staying_on_keeps_the_code_and_restarts_the_counter():
-    wire = Wire()
-    f = drive.Field(drive.trace(drive.synthetic_path(LENGTH)), wire, seed=7)
+def t_nobody_drives_in_two_lobbies_at_once():
+    f = drive.Field(drive.trace(drive.synthetic_path(LENGTH)), Wire(), seed=7)
     f.add(TEAMS[0], ["Same", "Same"])
-    f.set_code(TEAMS[0], 0, "one")
-    f.set_code(TEAMS[0], 1, "one")
     f.start()
-    assert run(f, wire, 60.0, lambda: wire.last("one")["lap"] == 2)
-    f.box()
-    assert run(f, wire, 80.0, lambda: f.cars[0].mode == "stand")
-    f.lobby(1)
-    run(f, wire, 1.0)
-    assert wire.last("one")["lap"] == 0, "the same connection starts over in the new lobby"
-    f.release()
-    assert run(f, wire, 30.0, lambda: f.cars[0].mode == "drive")
-    assert set(wire.samples) == {"one"}, "one driver, one code"
+    try:
+        f.open_next(1)
+    except drive.DriveError as exc:
+        assert "two lobbies" in str(exc)
+    else:
+        raise AssertionError("a driver still racing cannot start the next lobby")
 
 
-def t_a_drop_goes_silent_and_a_rejoin_starts_a_new_session_in_the_box():
-    wire = Wire()
-    f = field(wire, cars=2)
-    f.start()
-    assert run(f, wire, 60.0, lambda: wire.last("c0s0")["lap"] == 2)
+def t_a_drop_goes_silent_and_its_team_rejoins_from_the_next_lobbys_box():
+    wire, f = _overlap(cars=2)
     f.drop(TEAMS[0])
     n = wire.count("c0s0")
     run(f, wire, 5.0)
     assert wire.count("c0s0") == n, "a dropped driver sends nothing"
-    assert wire.count("c1s0") > 0 and f.car(TEAMS[1]).mode == "drive", "the others drive on"
-    f.rejoin(TEAMS[0], seconds=3.0)
-    run(f, wire, 1.0)
-    s = wire.last("c0s0")
-    assert s["lap"] == 0 and s["speed_kmh"] == 0 and lateral(f, s) > race_distance.BOX_LATERAL_M, \
-        f"a rejoining driver stands in the box of a new session: {s}"
-    assert run(f, wire, 30.0, lambda: f.car(TEAMS[0]).mode == "drive"), "and drives out again"
-    try:
-        f.rejoin(TEAMS[1])
-    except drive.DriveError as exc:
-        assert "not dropped" in str(exc)
-    else:
-        raise AssertionError("only a dropped car rejoins")
-
-
-def t_a_muted_car_that_drops_and_rejoins_sends_again():
-    wire = Wire()
-    f = field(wire, cars=2)
-    f.start()
-    assert run(f, wire, 60.0, lambda: wire.last("c0s0")["lap"] == 2)
-    f.mute(TEAMS[0])
-    f.drop(TEAMS[0])
-    f.rejoin(TEAMS[0], seconds=3.0)
-    n = wire.count("c0s0")
-    run(f, wire, 1.0)
-    assert wire.count("c0s0") > n, "the rejoining driver's sender works in the new session"
+    assert f.car(TEAMS[1]).mode == "drive", "the others drive on"
+    for refused, needle in ((lambda: f.rejoin(TEAMS[0]), "did not start"),
+                            (lambda: f.open_next(1, [TEAMS[1]]), "not dropped")):
+        try:
+            refused()
+        except drive.DriveError as exc:
+            assert needle in str(exc), exc
+        else:
+            raise AssertionError(f"refused: {needle}")
+    f.open_next(1, [TEAMS[0]])
+    twin = f.car(TEAMS[0]).next
+    assert run(f, wire, 120.0, lambda: twin.mode == "stand")
+    f.box()
+    f.allow_change()
+    assert run(f, wire, 300.0, lambda: f.car(TEAMS[1]).active == 1 and f.car(TEAMS[1]).mode == "drive")
+    run(f, wire, 20.0)
+    assert twin.mode == "stand" and f.stint == 0, "the DC team waits for its rejoin, the change is not complete"
+    f.rejoin(TEAMS[0], seconds=10.0)
+    asked = wire.now
+    assert run(f, wire, 30.0, lambda: twin.mode != "stand")
+    assert abs(wire.now - asked - 10.0) < 0.5, f"it leaves 10 s after the call, not {wire.now - asked:.1f} s"
+    assert f.car(TEAMS[0]) is twin and f.car(TEAMS[0]).driver == "D0S1" and f.stint == 1
 
 
 def t_a_next_car_leaving_early_drives_on_and_its_old_car_stops_once_it_stood():
@@ -1134,7 +1056,7 @@ def t_a_car_muted_on_the_grid_reads_no_sender_until_unmute_ranks_it_by_distance(
 
 def t_a_rejoin_with_no_time_left_still_stands_long_enough_for_the_relay_to_see_its_box_exit():
     wire = Wire()
-    f = field(wire, cars=3, stints=1)
+    f = field(wire, cars=3, stints=2)
     race = race_distance.Race(f.line.trace, formation=False)
     race.set_roster(TEAMS[:3])
     fed = {}
@@ -1144,19 +1066,21 @@ def t_a_rejoin_with_no_time_left_still_stands_long_enough_for_the_relay_to_see_i
             wire.now += drive.TICK_S
             f.step(wire.now, drive.TICK_S)
             for k, entry in enumerate(TEAMS[:3]):
-                code = f"c{k}s0"
-                for smp in wire.samples.get(code, [])[fed.get(code, 0):]:
-                    race.update(entry, code, f"D{k}S0", smp)
-                fed[code] = wire.count(code)
+                for s in range(2):
+                    code = f"c{k}s{s}"
+                    for smp in wire.samples.get(code, [])[fed.get(code, 0):]:
+                        race.update(entry, code, f"D{k}S{s}", smp)
+                    fed[code] = wire.count(code)
             if until is not None and until():
                 return True
         return until is None
     f.start()
     assert go(300.0, lambda: f.car(TEAMS[0]).lap >= 2)
     f.drop(TEAMS[0])
-    go(10.0)
+    f.open_next(1, [TEAMS[0]])
+    twin = f.car(TEAMS[0]).next
     f.rejoin(TEAMS[0], seconds=0.0)
-    assert go(60.0, lambda: f.car(TEAMS[0]).mode == "drive")
+    assert go(120.0, lambda: twin.mode == "drive" and f.car(TEAMS[0]) is twin)
     go(2.0)
     assert TEAMS[0] in race.change_go(wire.now)["out"], \
         "a rejoin whose GO already ran out still stands in its box before it leaves"
@@ -1164,19 +1088,24 @@ def t_a_rejoin_with_no_time_left_still_stands_long_enough_for_the_relay_to_see_i
 
 def t_a_rejoin_stand_counts_from_its_first_posted_batch_so_a_catch_up_cannot_hide_it():
     wire = Wire()
-    f = field(wire, cars=2, stints=1)
+    f = field(wire, cars=2, stints=2)
     f.start()
     assert run(f, wire, 300.0, lambda: f.car(TEAMS[0]).lap >= 2)
     f.drop(TEAMS[0])
-    run(f, wire, 10.0)
+    f.open_next(1, [TEAMS[0]])
+    twin = f.car(TEAMS[0]).next
     f.rejoin(TEAMS[0], seconds=0.0)
+    assert run(f, wire, 120.0, lambda: twin.mode == "pit_in")
+    while twin.mode == "pit_in":         # a stalled runner catches up and posts only the last step
+        wire.now += drive.TICK_S
+        f.step(wire.now, drive.TICK_S, post=False)
     steps = int(drive.MAX_CATCH_UP_S / drive.TICK_S)
-    for k in range(steps, 0, -1):        # a stalled runner catches up and posts only the last step
+    for k in range(steps, 0, -1):
         wire.now += drive.TICK_S
         f.step(wire.now, drive.TICK_S, post=k == 1)
     posted = wire.now
-    assert f.car(TEAMS[0]).mode == "stand", "a stand no batch carried has not been seen: the car still stands"
-    assert run(f, wire, 30.0, lambda: f.car(TEAMS[0]).mode != "stand")
+    assert twin.mode == "stand", "a stand no batch carried has not been seen: the car still stands"
+    assert run(f, wire, 30.0, lambda: twin.mode != "stand")
     assert wire.now - posted >= drive.REJOIN_STAND_S - drive.TICK_S, \
         f"it leaves {wire.now - posted:.1f} s after its first posted stand, not before {drive.REJOIN_STAND_S} s"
 
@@ -1360,22 +1289,24 @@ def t_the_client_talks_to_loopback_unless_told_otherwise():
     assert drive.Client("http://127.0.0.1:5").port == 5
 
 
-def t_the_host_ends_the_session_and_every_car_waits_in_the_box_of_a_new_one():
+def t_the_host_ends_the_session_and_every_car_grids_up_for_a_new_one():
     wire = Wire()
     f = field(wire, cars=3)
     f.start()
     run(f, wire, 70.0)
-    laps = {c.entry: c.lap for c in f.cars}
-    assert all(n >= 1 for n in laps.values()), laps
-    f.end_session([TEAMS[1], TEAMS[0], TEAMS[2]])
+    assert all(c.lap >= 1 for c in f.cars)
+    order = [TEAMS[1], TEAMS[0], TEAMS[2]]
+    f.end_session(order)
     run(f, wire, 2.0)
-    assert all(c.mode == "stand" for c in f.cars), "no car drove to the box: each stands in it at once"
+    assert all(c.mode == "grid" for c in f.cars), "every car stands on the new session's grid at once"
     s = wire.last("c0s0")
-    assert s["lap"] == 0 and s["speed_kmh"] == 0 and lateral(f, s) > race_distance.BOX_LATERAL_M, \
-        f"a new session of the same room: lap 0, in the box, the same driver: {s}"
+    assert s["lap"] == 0 and s["speed_kmh"] == 0 and lateral(f, s) < race_distance.BOX_LATERAL_M, \
+        f"lap 0, on the grid, the same driver: {s}"
     assert wire.count("c0s1") == 0, "the next stint's driver stays out of it"
-    spot = {c.entry: c.odo % f.line.length for c in f.cars}
-    assert spot[TEAMS[1]] > spot[TEAMS[0]] > spot[TEAMS[2]], f"the box order is the order asked for: {spot}"
+    spot = {c.entry: c.odo for c in f.cars}
+    assert spot[TEAMS[1]] > spot[TEAMS[0]] > spot[TEAMS[2]], f"the grid is the order asked for: {spot}"
+    f.start()
+    assert run(f, wire, 120.0, lambda: all(c.mode == "stand" for c in f.cars)), "each boxes after its lap 1"
     run(f, wire, 10.0)
     assert all(c.mode == "stand" for c in f.cars), "the field waits for its release"
     f.release({TEAMS[1]: 0.0, TEAMS[0]: 1.0, TEAMS[2]: 2.0})

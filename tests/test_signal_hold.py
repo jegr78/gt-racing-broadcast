@@ -294,6 +294,33 @@ def t_motion_needs_changing_frames():
     assert m.motion_s(st, 14.0) is None
 
 
+def t_a_slow_screenshot_of_one_feed_does_not_hide_that_the_other_plays():
+    clock = {"t": 1000.0}
+    shots = iter([0.0, 0.9] * 20)
+
+    class SlowObs:
+        def get_media_status(self, name):
+            return ("OBS_MEDIA_STATE_PLAYING", int(clock["t"] * 1000)), None
+
+        def get_source_screenshot(self, name, width=0):
+            clock["t"] += next(shots) if name == "Feed A" else 0.0
+            return f"{clock['t']}".encode(), None
+
+    r = m.Relay.__new__(m.Relay)
+    r.feeds, r._obs, r._play, r._motion = {"A": None, "B": None}, SlowObs(), {}, {}
+    real, m.time.monotonic = m.time.monotonic, lambda: clock["t"]
+    try:
+        for _ in range(8):
+            now = clock["t"]
+            r._poll_play(now)
+            clock["t"] += 1.0
+        for k in r.feeds:
+            played = r._obs_playing_s(k, clock["t"])
+            assert played is not None and played >= m.COVER_PLAY_S, f"Feed {k} plays in real time: {played}"
+    finally:
+        m.time.monotonic = real
+
+
 def t_cover_stays_while_the_picture_stands_despite_a_running_cursor():
     obs = FakeObs(program="Stint")
     obs.frame = lambda name: b"frozen"
