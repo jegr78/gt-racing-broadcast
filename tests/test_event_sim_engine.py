@@ -1540,6 +1540,23 @@ def t_make_home_copies_into_the_temp_dir():
         assert not os.path.exists(os.path.join(home, "src", "__pycache__"))
 
 
+def t_a_scenario_switches_driver_telemetry_off_and_brings_the_leagues_flag_images():
+    import driver_telemetry
+    import flag_graphic
+    go = [{"role": "rec", "do": "go"}]
+    for key in ("driver_telemetry", "flag_images"):
+        _refused(go, f"event.{key} is true or false", event={key: "off"})
+    for telemetry, images in ((True, False), (False, True)):
+        with tempfile.TemporaryDirectory() as tmp:
+            home = os.path.join(tmp, "home")
+            stack.make_home(home, telemetry=telemetry, flag_images=images)
+            on = driver_telemetry.league_on(os.path.join(home, "profiles", "demo", "profile.env"))
+            assert on is telemetry, f"the relay reads the league's switch as {on}"
+            found = flag_graphic.available_flags(os.path.join(home, "runtime", "demo", "graphics"))
+            assert found == (list(flag_graphic.FLAG_GRAPHIC_SOURCES) if images else []), \
+                f"flag_images={images}: the relay finds {found}"
+
+
 def t_the_runs_profile_places_the_stream_chat_at_the_bottom_right():
     with tempfile.TemporaryDirectory() as tmp:
         home = os.path.join(tmp, "home")

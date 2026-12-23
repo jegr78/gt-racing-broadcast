@@ -39,6 +39,14 @@ def t_a_league_turns_it_on_in_profile_env():
     assert dt.league_on(env) is False, "off is off"
 
 
+def t_a_doubled_key_reads_like_the_rest_of_the_profile():
+    import config
+    text = "DRIVER_TELEMETRY=on\nNAME=X\nDRIVER_TELEMETRY=off\n"
+    env, _ = _dirs(text)
+    assert config.parse_env_text(text)["DRIVER_TELEMETRY"] == "off"
+    assert dt.league_on(env) is False, "the last line counts"
+
+
 def t_an_event_choice_overrides_the_league_until_it_is_cleared():
     env, runtime = _dirs("DRIVER_TELEMETRY=on\n")
     dt.set_event(runtime, False)

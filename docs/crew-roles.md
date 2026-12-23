@@ -40,6 +40,17 @@ and switches the scenes. Usually not in the GT7 lobby.
 **Producer.** Provides the hardware and the network and sets the event up in the
 Control Center. Often also the stream director, but not necessarily.
 
+## A lost commentator stream
+
+There is no fixed procedure, it depends on the situation. Usually the crew first waits for the
+commentator to get the stream running again, and the broadcast has no picture for that time.
+If that fails, they may get another commentator into the lobby and enter that stream's link.
+
+## Practice, qualifying and race in one event
+
+In a standard league race the three sessions run one after another in one stream and one event.
+The director switches race and qualifying mode in the panel between the GT7 sessions.
+
 ## Red flag and restart
 
 A red flag is at the discretion of Race Control and the league. A lobby crash is
