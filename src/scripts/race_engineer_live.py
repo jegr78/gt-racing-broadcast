@@ -971,6 +971,16 @@ class Store:
                 k: v for k, v in self._session_keys.items() if v != expired
             }
 
+    def _open_session(self):
+        """The running session while its new lap has no sample yet, as when a pit stop
+        crosses the line: GT7 then reports the car off track. None before the first lap."""
+        running = self._replay.eng.session
+        return next(
+            (r["session_id"] for r in reversed(self._summaries.values()) if r["session"] == running
+             and (self._epoch, running, r["car_id"]) in self._session_keys),
+            None,
+        )
+
     def _publish(self):
         replay = self._replay
         raw = replay.eng.open_lap_record()
@@ -1017,7 +1027,7 @@ class Store:
             current["comparison_eligible"] = False
         self._revision += 1
         doc = self._empty()
-        sid = current["session_id"] if current else None
+        sid = current["session_id"] if current else self._open_session()
         eligible = [
             r
             for r in self._summaries.values()

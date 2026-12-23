@@ -133,12 +133,24 @@ def t_context_pause_revocation_and_late_attachment():
         f.at+=3;message=f.request()
         assert f.service.attach(message['id'],message['epoch'],{'explanation':'Current explanation'})
         f.snap['context_revision']+=1;f.poll()
-        assert not f.service.history()['messages']
+        assert {m['state'] for m in f.service.history()['messages']}=={'superseded'}, 'kept as history only'
         assert not f.service.attach(message['id'],message['epoch'],{'explanation':'Obsolete'})
         error(lambda:f.service.request('fuel',{'generation':'old'}),'conflict')
         f.access.update({'expected':1,'features':features()});f.poll()
-        assert not f.service.history()['messages']
+        assert {m['state'] for m in f.service.history()['messages']}=={'superseded'}, 'kept as history only'
         assert f.service.take_playback() is None
+
+
+def t_a_new_session_keeps_the_shown_messages_as_history():
+    with tempfile.TemporaryDirectory() as d:
+        f=Fixture(d);f.poll();message=f.request('pace')
+        assert f.service.hud_text('engineer')==message['text']
+        f.snap['session_id']='S-next';f.snap['revision']+=1;f.poll()
+        kept=[m for m in f.service.history()['messages'] if m['id']==message['id']]
+        assert [m['state'] for m in kept]==['superseded'], 'the list lost a message the driver had seen'
+        assert f.service.hud_text('engineer') is None, 'an old message stays off the HUD'
+        assert f.service.take_playback() is None, 'an old message is never spoken'
+        assert f.service.enrichment_work('ai') is None, 'an old message costs no AI call'
 
 
 def t_history_queue_expiry_and_pace_cooldown_are_bounded():
@@ -660,7 +672,7 @@ def t_lap_updates_follow_their_switch_and_each_lap_once():
         assert len(_lap_rows(f))==2
         f.access.update({'expected':f.access.read()['revision'],'announcements':{'lap_updates':False}})
         f.poll();_complete_lap(f,10)
-        assert _lap_rows(f)==[],'saved settings start a new message context; no update follows'
+        assert [m['state'] for m in _lap_rows(f)]==['superseded']*2,'no update follows; the shown ones stay as history'
 
 
 def t_lap_update_on_a_relay_start_mid_session_stays_quiet():

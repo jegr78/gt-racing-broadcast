@@ -972,6 +972,28 @@ def t_steady_definitions_keep_one_regular_proposal_and_yield_to_a_saved_one():
     assert steady.read('L1', False)['definition'] == {'mark': 'saved'}, 'a saved definition wins'
 
 
+def t_a_lap_that_opens_off_track_keeps_its_session():
+    """A pit stop across the line: GT7 reports the car off track from the first packet of the lap."""
+    with tempfile.TemporaryDirectory() as d:
+        path = write_circle_recording(d)
+        with live.Store(lambda: True, tracks=FakeTracks(), cars=FakeCars(), queue_max=4096) as store:
+            seen, held = [], 0
+            for wall, _kind, plain in gr.Recording(path).packets():
+                packet = tm.parse_packet(plain)
+                if packet.lap == 3 and held < 60:
+                    packet, held = packet._replace(on_track=False), held + 1
+                    store._last_publish = None      # publish on this very packet
+                    store.put(packet, wall)
+                    assert store.flush(10)
+                    seen.append(store.snapshot())
+                    continue
+                store.put(packet, wall)
+            assert store.flush(10)
+            assert held == 60 and any(s['current'] is None for s in seen), 'fixture must open lap 3 without a sample'
+            assert {s['session_id'] for s in seen} == {store.snapshot()['session_id']}, \
+                'the stop must not end the session'
+
+
 if __name__ == '__main__':
     for name, fn in sorted(list(globals().items())):
         if name.startswith('t_'):

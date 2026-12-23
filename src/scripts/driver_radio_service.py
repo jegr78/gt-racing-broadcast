@@ -123,8 +123,13 @@ class Service:
 
     def _invalidate(self):
         self._interview = None
+        # What the driver already saw stays in the list as history; the rest is dropped.
+        seen = [mid for mid, m in self._messages.items()
+                if m['state'] != 'cancelled' and m['kind'] != 'refusal' and not self._text_held(m)]
         self._cancel()
-        self._messages.clear()
+        self._messages = collections.OrderedDict((mid, self._messages[mid]) for mid in seen)
+        for message in self._messages.values():
+            message['state'] = 'superseded'
         self._conversation.clear()
         self._assessment = None
         self._signature = None

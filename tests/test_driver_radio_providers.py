@@ -227,7 +227,9 @@ def t_provider_work_is_text_first_and_late_results_cannot_attach():
         thread.start();assert entered.wait(3)
         assert f.service.history()['messages'][-1]['text']==message['text']
         f.snap['context_revision']+=1;f.poll();release.set();thread.join(3)
-        assert not thread.is_alive() and f.service.history()['messages']==[]
+        assert not thread.is_alive()
+        assert [(m['state'],m['audio_state']) for m in f.service.history()['messages']]==[('superseded','pending')], \
+            'the late audio must not reach the message kept as history'
         assert f.service.audio_for('forged') is None
         worker.close()
 
