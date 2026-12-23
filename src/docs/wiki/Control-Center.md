@@ -109,7 +109,7 @@ Everything that belongs to a **league**, gathered in one view (the model behind 
 [League profiles](Profiles)):
 
 - **Active profile**, a switcher to change the active league (every other view then
-  acts on it), and a **New profile** dialog. Pick the **Kind**: an *Endurance* profile
+  acts on it), and a **New profile** dialog ([which type do I need?](Profile-Types)). Pick the **Kind**: an *Endurance* profile
   copies an existing one (e.g. `example`) into a new league; a *Solo* profile (single-race
   commentary or driver POV: local capture + webcam, no feeds) generates a fresh profile
   from a **Template** (Commentary or POV) instead of copying. Selecting *Solo* swaps the
@@ -157,7 +157,8 @@ Everything that belongs to a **league**, gathered in one view (the model behind 
   simulcast title on|off`.
 
   ![Control Center. Profile view: the Twitch title section](images/cc-profile-twitch-title.png)
-- **Overlay CSS**: per-profile CSS for the relay-served **HUD** and **Timer** pages
+- **Overlay CSS**: per-profile CSS for the relay-served **HUD** (race timer included), **Intermission**,
+  **Splitscreen** and **drivers** pages
   (`profiles/<active>/overlay/`; see [HUD overlays](HUD-Overlays)). **Save** writes the file;
   **Apply in OBS** reloads the browser sources (same as `obs refresh`). Edits apply live.
 - **Crew editor**: reads the league Sheet's `Crew` tab
@@ -176,7 +177,7 @@ Everything that belongs to a **league**, gathered in one view (the model behind 
 
 > **CLI alternative:** `racecast profile list|show|use|new`, `racecast graphics`,
 > `racecast media`, `racecast sheet open` (or `sheet url`). Edit
-> `profiles/<name>/profile.env` and `profiles/<name>/overlay/{hud,timer}.css` in any
+> `profiles/<name>/profile.env` and `profiles/<name>/overlay/{hud,intermission,splitscreen,drivers}.css` in any
 > text editor.
 
 ### Setup

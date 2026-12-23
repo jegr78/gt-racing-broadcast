@@ -652,7 +652,8 @@ read-only.
 
 ## Director panel: Qualifying
 
-Qualifying usually runs on its own day and is a **single stream**. It is handled
+Endurance qualifying usually runs on its own day, with one row per segment in the
+**Qualifying** tab. It is handled
 by the same [Schedule section](#director-panel-schedule-section), one mode-aware
 block, not a separate one:
 
@@ -1004,7 +1005,7 @@ the chain **a few minutes before** you want it on air:
 6. **Done:** **POV Toggle** to hide, then **POV Stop** (frees the pull / bandwidth).
 
 Two rules: **Reload before Toggle**, and **hide + POV Stop when done**. The PiP lives only
-in the Stint scene: switching to Splitscreen/Interview/Standby auto-hides and
+in the Stint scene (Program in solo): switching to Splitscreen/Interview/Standby auto-hides and
 auto-silences it.
 
 ## Interviews

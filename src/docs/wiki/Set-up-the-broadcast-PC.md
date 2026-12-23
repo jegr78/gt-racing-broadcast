@@ -15,7 +15,7 @@ Do this **once** per machine: about 30 minutes. When you're done, go to
   **25 Mbps down / 10 Mbps up** (50 / 20 recommended), measured under load: see
   [Internet: bandwidth and wiring](#internet-bandwidth-and-wiring) below for why the
   download side matters as much as the upload.
-- A **YouTube login** (for cookies, always required) and, if any stint uses a gated
+- A **YouTube login** (for cookies, required as soon as a feed pulls from YouTube) and, if any stint uses a gated
   Twitch feed, a **Twitch login** too. Plus the **shared Google Sheet** link from the team.
 
 ## Internet: bandwidth and wiring
@@ -393,20 +393,18 @@ localize and import the collection:
 ```bash
 racecast media       # Intro/Outro clips   -> runtime/<profile>/media/
 racecast graphics    # broadcast graphics  -> runtime/<profile>/graphics/
-racecast setup --out runtime/<profile>/GT_Racing_Endurance.import.json
+racecast setup       # OBS import file     -> runtime/<profile>/GT_Racing_Endurance.import.json
 ```
 
-> Replace `<profile>` with your active league's name (run `racecast profile show` if
-> unsure). `racecast setup` writes into the active profile's runtime dir, so the file
-> lands at `runtime/<profile>/GT_Racing_Endurance.import.json`: that's where the next step
-> picks it up.
+> `<profile>` is your active league's name (`racecast profile show`). A solo profile gets
+> `GT_Racing_Solo.import.json` in the same folder.
 
 > **In the Control Center:** **Profile → Assets → Graphics / Media → Download** fetches the graphics and media;
 > the **Setup** view's `setup` step builds the import collection.
 
 Then in OBS: **Scene Collection → Import →** pick that file, and switch to it. The
-collection is named after your profile's `OBS_COLLECTION` (the convention is
-`GT Racing Endurance: <league>`), so several leagues can co-exist in OBS, switch the
+collection is named after your profile's `OBS_COLLECTION` (blank:
+`GT Racing Endurance — <NAME>`, solo `GT Racing Solo — <NAME>`), so several leagues can co-exist in OBS, switch the
 active league's collection later with `racecast obs collection set`. Don't move
 the folder afterwards. (Running `racecast setup` before the downloads also works, it only
 warns and OBS shows those sources black until the files exist.) The collection already
@@ -474,8 +472,8 @@ reachable*), set the password explicitly: Control Center **General Settings →*
 > **The standard way to give a director (or any crew) access is the public
 > [`/console`](Remote-access) link over Tailscale Funnel**, they just open the link
 > you send, **no Tailscale account, IP or password on their end**. You still install
-> Tailscale on *this* machine (below) because Funnel runs on top of it; turn the
-> public link on later with `racecast funnel on` (see [Run an event](Run-an-event) and
+> Tailscale on *this* machine (below) because Funnel runs on top of it. `racecast event start`
+> turns the public link on by itself; by hand it is `racecast funnel on` (see [Run an event](Run-an-event) and
 > [Remote access & the Funnel](Remote-access)). **Inviting directors into your tailnet
 > (further down) is now only the fallback** for people who prefer a direct tailnet
 > connection.

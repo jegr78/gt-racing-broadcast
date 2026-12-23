@@ -42,8 +42,7 @@ A **producer oversees the whole event**, so the **Producer** crew flag automatic
 grants the **Director** and **Race Control** roles too: a producer always sees the
 Director Panel, Web Buttons and Race Control cards and can both monitor and steer the
 broadcast: without a separate Director or Race Control flag. (The producer-only
-broadcast-control operations: stint takeover, race/qualifying mode, still require the
-shared producer step-up secret.)
+stint takeover still requires the shared producer step-up secret.)
 
 Each card leads to the same page as its tailnet equivalent: `/cockpit`, `/panel`, and
 the Companion Web Buttons board at `:8000/tablet` respectively, but reached through

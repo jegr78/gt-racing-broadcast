@@ -2,7 +2,8 @@
 
 > New here? Start with the visual [Producer onboarding deck ↗](https://jegr78.github.io/gt-racing-broadcast/producer.html), then come back for the detail below.
 
-The producer's checklist from go-live to wrap. Assumes the machine is already set up,
+The producer's checklist from go-live to wrap, written for an **endurance** event. A solo event
+has no stints, feeds or NEXT: see [Profile types](Profile-Types#run-a-solo-event). Assumes the machine is already set up,
 if not, do [Set up the broadcast PC](Set-up-the-broadcast-PC) first.
 
 ## The shape of an event
@@ -137,7 +138,9 @@ the Control Center; the CLI alternative is in italics.
    sidebar. Apply it (skip if the team froze the version for the event).
    *CLI: `racecast update`.*
 3. **Reboot** the PC (frees memory) and close heavy apps.
-4. **Tools → Update all.** Outdated tools are the #1 cause of a feed not starting.
+4. **Tools up to date?** Outdated tools are the #1 cause of a feed not starting, so
+   **Tools → Update all** belongs before every event. Do it with some lead time and pull a test
+   stream afterwards, since a new version can bring a problem of its own. The producer picks the day.
    *CLI: `racecast install-tools --update`* (manual: `brew upgrade streamlink yt-dlp` on
    macOS/Linux · `winget upgrade yt-dlp.yt-dlp Streamlink.Streamlink` on Windows).
 5. **General Settings → Cookies → Refresh**. Pick the browser and log in to YouTube in it first.
@@ -208,7 +211,7 @@ memory:
 | **GFX** | graphics toggles (HUD, Standings, Schedule, results, weather, covers) |
 | **TIMER** | the race timer (see [Race Timer](Race-Timer)) |
 | **AUDIO** | per-input dB sliders, 0 dB reset and mutes |
-| **Schedule** | one collapsible, mode-aware editor. Its header shows the mode (**RACE** / **QUALIFYING**) and a single **switch → QUALIFYING / RACE** button. Race mode: per-stint Streamer + Stint label dropdowns + URL (rows live on a feed marked A/B); qualifying mode: the single Qualifying-tab row served on Feed A (different day). The **POV** URL row shows in both modes. Saves write the sheet; feeds pick changes up on RELOAD/NEXT; on handover the on-air row's Streamer + Stint label auto-fill the HUD. Bring the stack up already in qualifying with `racecast event start --qualifying` ([Director guide](Director#director-panel-qualifying)) |
+| **Schedule** | one collapsible, mode-aware editor. Its header shows the mode (**RACE** / **QUALIFYING**) and a single **switch → QUALIFYING / RACE** button. Race mode: per-stint Streamer + Stint label dropdowns + URL (rows live on a feed marked A/B); qualifying mode: one row per segment, alternating Feed A and B like stints. The **POV** URL row shows in both modes. Saves write the sheet; feeds pick changes up on RELOAD/NEXT; on handover the on-air row's Streamer + Stint label auto-fill the HUD. Bring the stack up already in qualifying with `racecast event start --qualifying` ([Director guide](Director#director-panel-qualifying)) |
 
 The status strip at the top shows what is on air, which stint each feed
 carries, the POV state and the race timer. **Every control works relay-only**,
@@ -233,6 +236,8 @@ panel holds no OBS credential, it also works in full over the public Funnel at
 | `8000` | Companion: Web Buttons (`/tablet`) |
 | `4455` | OBS-WebSocket (local only: never funnelled; the relay uses it to drive OBS) |
 | `8089` | the Control Center (`racecast-ui`, local only) |
+
+All ports, the feeds included: [Architecture](Architecture#ports-at-a-glance).
 
 ### Broadcast Parts (Director Panel)
 

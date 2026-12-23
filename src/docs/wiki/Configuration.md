@@ -24,7 +24,7 @@ see [League profiles](Profiles); for per-league overlay styling see [HUD overlay
 ```bash
 racecast profile new myleague --from example   # copies profiles/example/ -> profiles/myleague/
 racecast profile use myleague                  # make it the active league
-racecast profile list                          # which leagues exist (★ = active)
+racecast profile list                          # which leagues exist (* = active)
 racecast profile show                          # the active league's resolved config
 ```
 
@@ -79,8 +79,10 @@ TELEMETRY_RECORD=
 - **`LOGO`** *(optional)*, a logo image (relative to the profile dir) for the Control Center.
 - **`OBS_COLLECTION`** *(optional)*, the OBS scene-collection name this league uses, so
   several leagues can keep separate collections in OBS on one machine. `racecast setup`
-  writes this name into the import JSON; blank = the per-league convention
-  `GT Racing Endurance: <league>`.
+  writes this name into the import JSON; blank = `GT Racing Endurance — <NAME>`, in a solo
+  profile `GT Racing Solo — <NAME>`.
+- **`KIND`** / **`TEMPLATE`**, the [profile type](Profile-Types): `endurance` (blank) or `solo`,
+  and for solo `commentary` or `pov`. `racecast profile new` writes them.
 - **`CONSOLE_SECRET`** *(auto-managed, do not set by hand)*, the per-league HMAC secret
   that signs the `/console` identity tokens (commentator/director/producer) and acts as the
   step-up secret for irreversible producer ops. It is **generated automatically** on the
@@ -255,7 +257,7 @@ tokens instead of real paths and URLs. `setup-assets.py` injects the real values
 `runtime/<profile>/`, named after the profile's `OBS_COLLECTION`):
 
 ```bash
-racecast setup --out runtime/GT_Racing_Endurance.import.json
+racecast setup      # -> runtime/<profile>/GT_Racing_Endurance.import.json, solo: GT_Racing_Solo.import.json
 ```
 
 The tokens in the collection:
@@ -280,8 +282,6 @@ the profile's `SHEET_ID` is read by the relay, not the collection.)
 
 > `src/assets/` holds **only** the bundled HUD `flags/` + `brands/` logos, they stay
 > committed and are served by the relay HUD, not by the OBS collection.
-
-You can override the sheet per-run without touching the profile: `--sheet-id <ID>`.
 
 > **Import the `.import.json`, not the `.template.json`.** And **do not move the folder
 > after importing into OBS**. OBS stores absolute image paths. If you move it, re-run

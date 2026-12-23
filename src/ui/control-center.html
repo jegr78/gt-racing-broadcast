@@ -2251,7 +2251,7 @@ const CONFIRM_TEXT = {
   'relay-stop': 'Stop the relay?',
   'streams-stop': 'Stop all static streams?',
   'event-stop': 'Stop the event? (stops the racecast services; OBS/Discord/Tailscale keep running)',
-  'obs-collection-set': 'Switch OBS to the GT Racing Endurance scene collection? This rebuilds all sources (incl. the relay feeds).',
+  'obs-collection-set': 'Switch OBS to the active profile\'s scene collection? This rebuilds all sources.',
   'chat-clear': 'Clear all crew-chat messages? This cannot be undone.',
   'free-ports': 'Free the feed ports (53001–53003)? Kills any orphaned process holding them. A running relay or static stream is left untouched.',
   'free-ports-simulation': 'Stop this installation\'s simulation relay to free its feed ports? In simulation mode Free feed ports never kills a process it cannot prove is its own simulation relay.',
@@ -3860,7 +3860,7 @@ async function useProfile(name) {
 
 function onKindChange() {
   const solo = $('newprofile-kind').value === 'solo';
-  // Solo generates a fresh sheet-less profile, so Copy-from does not apply: the CLI
+  // Solo generates a fresh profile, so Copy-from does not apply: the CLI
   // forbids --from with --kind solo.
   $('newprofile-template').hidden = !solo;
   $('newprofile-template-label').hidden = !solo;

@@ -12,7 +12,7 @@ separate [Sheet-Webhook](Sheet-Webhook) page.
 > running. To build your own, copy that Sheet (**File → Make a copy**) or recreate the
 > tabs below, then put your copy's ID in `profile.env`.
 
-CSV stubs for every tab live next to this page under
+CSV stubs for most tabs live next to this page under
 [`src/docs/sheet-template/`](https://github.com/jegr78/gt-racing-broadcast/tree/main/src/docs/sheet-template),
 import them as a starting point.
 
@@ -38,11 +38,15 @@ with **no leading blank rows**. Most tabs locate their columns **by header text*
 | [Setup](#setup-tab) | `Setup` | *(fixed)* | webhook | Director-Panel write target (mirrored read-only into Overlay) |
 | [Timer](#timer-tab) | `Timer` | `--timer-tab` | relay | Race-countdown state (see [Race Timer](Race-Timer)) |
 | [Crew](#crew-tab) | `Crew` | `--crew-tab` | relay | Director / producer / commentator / race-control roster |
-| [Producer](#producer-tab) | `Producer` | — | Control Center | Producer-handover schedule with one-click Funnel takeover |
+| [Producer](#producer-tab) | `Producer` | `--producer-tab` | Control Center, relay | Producer-handover schedule with one-click Funnel takeover, and the broadcast Parts |
+| [Channel](#channel-tab) | `Channel` | `--channel-tab` | relay, Control Center | The platform and channel the broadcast streams to |
 | [Assets](#assets-tab) | `Assets` | `--assets-tab` | `racecast graphics` / `media` | Links to the broadcast graphics + intro/outro/trailer clips |
 | [Brands](#brands-tab) | `Brands` | — | `racecast brands` | Per-league brand-logo overrides for the HUD (optional) |
 | [Event Notes](#event-notes-tab) | `Event Notes` | `--event-notes-tab` | relay | League-owner notes shown as a modal in the console pages (optional) |
 | [Documents](#documents-tab) | `Documents` | `--documents-tab` | relay | Public document links in the existing Notes dialog (optional) |
+
+A **solo** profile uses the same tabs without `Schedule` and `Qualifying`. Give its commentators
+the Commentator flag in the [Crew](#crew-tab) tab, because no Schedule names them.
 
 ---
 
@@ -375,9 +379,8 @@ represents one production segment and identifies the producer responsible for it
 machine's Tailscale MagicDNS name. The Control Center renders each row as a one-click
 **Funnel takeover** button: except your own machine's row, which is shown but
 disabled (the Control Center matches the row's MagicDNS against this machine's own full
-FQDN, displayed as "Your MagicDNS: …" so you know exactly what to enter). There is no
-CLI flag; this tab is read directly by the Control Center on demand using the active
-profile's `SHEET_ID`.
+FQDN, displayed as "Your MagicDNS: …" so you know exactly what to enter). The
+Control Center reads the tab on demand; the relay reads it for the broadcast Parts.
 
 The tab is **read-only / admin-owned**: the league owner maintains it per event directly
 in the Sheet: no write-back from the app.
@@ -399,6 +402,26 @@ Part    | Producer          | MagicDNS
 2       | Sample Producer B | producer-b.tailnet-demo.ts.net
 3       | Sample Producer A | producer-a.tailnet-demo.ts.net
 ```
+
+---
+
+## Channel tab
+
+Where the broadcast streams to. **Start Part** and **Set target** need the platform, and the
+on-air chat and the audience widgets follow the channel.
+
+| Column header | Meaning |
+|---|---|
+| `Platform` | `youtube` or `twitch`; without the column the relay reads it from the link |
+| `Channel` (or `URL`) | the channel: a handle, a channel link or a watch link |
+
+```
+Platform | Channel
+youtube  | @your-channel
+```
+
+One row per platform. An endurance event streams to the first row's platform. A solo profile with
+a YouTube and a Twitch row streams to both, see [Solo simulcast](Solo-Simulcast).
 
 ---
 

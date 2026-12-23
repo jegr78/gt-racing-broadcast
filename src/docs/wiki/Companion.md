@@ -83,8 +83,8 @@ writes go to `/setup/set/racecontrol/…` / `/setup/clear/racecontrol` and need 
 
 One board serves endurance and solo profiles. A solo collection has no feed pair and no
 Stint or Splitscreen scene, so `STINT A` / `STINT B`, `SPLIT`, `Stint Scene`, `Split Scene`
-and `Feed A/B Toggle` have nothing to act on there; the graphic toggles and `RED FLAG` work
-in both.
+`Feed A/B Toggle`, `Feeds Next`, the Feed A/B reloads, quality, mute and volume keys have
+nothing to act on there; the graphic toggles and `RED FLAG` work in both.
 
 ## Remote access
 

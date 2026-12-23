@@ -91,7 +91,7 @@ racecast cookies twitch firefox
 
 | Account | When needed | Cookie file |
 |---|---|---|
-| **YouTube** (logged in) | Always: needed for the bot-check on any YouTube feed | `yt-cookies.txt` |
+| **YouTube** (logged in) | As soon as a feed pulls from YouTube: the bot check needs it. A solo event only needs it for a YouTube POV feed | `yt-cookies.txt` |
 | **Twitch** (logged in) | Only if any stint uses a gated (sub/follower-only) Twitch feed | `twitch-cookies.txt` |
 
 The cookies are shared across all leagues on the machine and live at the top-level
@@ -157,7 +157,7 @@ Companion connection **"Generic HTTP Requests"**, action **GET**:
 
 | Button | Endpoint | When |
 |--------|----------|------|
-| **Feeds Next** | `http://127.0.0.1:8088/next` | once per handover, right after cutting to the new feed |
+| **Feeds Next** | `http://127.0.0.1:8088/next` | once per handover, when the next feed is `serving`; it cuts to the Stint scene by itself |
 | **Feeds Reload** | `http://127.0.0.1:8088/reload` | edited a cell in the sheet → reload the current feed now |
 | **Feed A Reload** | `http://127.0.0.1:8088/reload/A` | reconnect only Feed A (one feed glitched mid-stint) |
 | **Feed B Reload** | `http://127.0.0.1:8088/reload/B` | reconnect only Feed B |
@@ -612,7 +612,7 @@ The relay resolves and serves it on **POV Reload** (`/pov/reload`); `/status` re
 `pov` block (`state: connecting` while resolving or waiting for the driver, `serving`
 once ready). **POV Toggle** (`/pov/toggle`) is a **relay action**: it flips the relay's
 `pov_shown` state, shows/hides the `Feed POV` PiP in OBS (best-effort), and the HUD POV
-box (frame + name) follows it. The PiP lives only in the Stint scene, so switching to
+box (frame + name) follows it. The PiP lives only in the Stint scene (Program in solo), so switching to
 Splitscreen/Interview/Standby auto-hides and auto-silences it; audio is muted by default.
 
 **Lead time:** the PiP is not instant: plan roughly **5 minutes** from "driver starts
@@ -625,10 +625,9 @@ the order of the button presses: is in the
 
 ## Security note
 
-The relay's control server (`:8088`) is **unauthenticated**. By default it binds to
-`127.0.0.1` (local only). For remote directors use `--bind <tailscale-ip>`: **prefer the
-Tailscale IP over `0.0.0.0`**, because the endpoints have no auth and `/status` reveals
-stream URLs. `--no-panel` disables the served director panel.
+The relay's control server (`:8088`) is **unauthenticated**. By default
+(`--bind auto`) it binds to `127.0.0.1` and this machine's Tailscale IP, never to the LAN.
+**Do not pass `0.0.0.0`**: the endpoints have no auth and `/status` reveals stream URLs. `--no-panel` disables the served director panel.
 
 ## Quickstart
 

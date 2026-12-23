@@ -176,8 +176,8 @@ gate, relay-proxied: a sub-path of the single `/console` mount). See
 ## 4. Stint handover (over time)
 
 What happens at a driver/lobby change, roughly every two hours. The incoming streamer
-goes live; the director cuts to splitscreen for the handover window, presses `/next`,
-then cuts to the new feed. Nothing is typed.
+goes live and the off-air feed picks the stream up; the director cuts to splitscreen for the
+handover window and presses NEXT once, which cuts to the new feed. Nothing is typed.
 
 ```mermaid
 sequenceDiagram
@@ -190,10 +190,10 @@ sequenceDiagram
   Note over A,B: Stint n on air via Feed A: Feed B idle
   D->>O: cut to Splitscreen (≈10-min handover window)
   Note over B: incoming streamer goes live on their channel
-  D->>R: GET /next
-  R->>B: advance to stint n+1 commentator (yt-dlp → streamlink)
+  R->>B: pull the stint n+1 commentator (yt-dlp → streamlink)
   B-->>R: serving on :53002
-  D->>O: cut to Stint scene, Feed B on air
+  D->>R: GET /next
+  R->>O: cut to Stint scene, Feed B on air
   Note over A: Feed A now off-air: will pre-load stint n+2
 ```
 
@@ -206,7 +206,9 @@ sequenceDiagram
 | `53001` | Relay Feed A (odd stints) |
 | `53002` | Relay Feed B (even stints) |
 | `53003` | Relay POV feed (PiP) |
-| `8088`  | Relay control server (HTTP GET endpoints, `/panel`) |
+| `53005` / `53006` | Solo simulcast listener, only with two platforms ([Solo simulcast](Solo-Simulcast)) |
+| `8088`  | Relay control server (HTTP endpoints, `/panel`) |
+| `8089`  | Control Center (local only) |
 | `4455`  | OBS WebSocket server |
 | `8000`  | Companion admin + Web Buttons (`/tablet`) |
 

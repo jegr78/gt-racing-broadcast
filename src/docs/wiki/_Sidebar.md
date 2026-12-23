@@ -2,6 +2,7 @@
 
 **Start here**
 - [Home](Home)
+- [Profile types: endurance and solo](Profile-Types)
 
 **For operators**
 - [The Control Center](Control-Center)

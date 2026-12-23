@@ -284,7 +284,7 @@ def create_profile(root, name, source="example", kind=cfg.DEFAULT_KIND,
     ("demo-league") and kept verbatim as the league display NAME.
 
     kind == "endurance" (default): copy profiles/<source>/ verbatim.
-    kind == "solo" (#301): generate a fresh, sheet-less profile.env carrying the
+    kind == "solo" (#301): generate a fresh profile.env (SHEET_ID blank) carrying the
     chosen starter `template` (default: the first SOLO_TEMPLATES entry); no
     `source` is copied.
 
