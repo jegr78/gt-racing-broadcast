@@ -10,25 +10,27 @@ collection.
 
 1. OBS → **Scene Collection → Import** → select the active profile's
    `runtime/<profile>/GT_Racing_Endurance.import.json` (in the package: `obs/GT_Racing_Endurance.import.json`).
+   In a solo profile the file is `GT_Racing_Solo.import.json`.
 2. Switch to the league's collection (named after the profile's `OBS_COLLECTION`, the
-   convention is **GT Racing Endurance: <league>**). Once imported, you can switch the
-   active league's collection from the CLI with `racecast obs collection set`, it
-   rebuilds every source, so it is always an explicit producer action, never automatic.
+   default is **GT Racing Endurance — <NAME>**, solo **GT Racing Solo — <NAME>**).
+   `racecast event start` switches to it by itself while no output runs
+   (`RACECAST_OBS_COLLECTION_SWITCH=0` only warns); `racecast obs collection set` does it by
+   hand. A switch rebuilds every source.
 3. **Images there?** Overlay / Standings / … should be visible. If not, `setup-assets.py`
    didn't run for this machine: re-run it and re-import (see [Configuration](Configuration)).
 
 > Import the `.import.json`, **not** the `.template.json`. Never move the folder after
 > import: OBS stores absolute image paths.
 
-> **Renamed in the rebrand (#308):** the endurance scene collection is now
-> **"GT Racing Endurance, <league>"** (was "GT Endurance Racing, <league>").
-> Existing installs: run `racecast setup` once to regenerate the import file,
-> import it into OBS, then delete the old "GT Endurance Racing: <league>"
-> collection. There is no automatic rename.
-
 ## 2. The scenes
 
-- **Stint**, the active feed full-screen + HUD overlay (POV PiP lives only here). It also
+**In a solo collection** the program scene is **Program**: the capture card full-screen with the
+HUD, the webcam and the hidden POV feed, and in a commentary profile the tyres/fuel crop.
+**Solo Capture** and **Solo Webcam** show one source full-screen. Interview, Discord, Standby,
+Intermission, Intro, Outro and Trailer work as below. There is no Stint, no Splitscreen and no
+Feed A/B. The list below is the endurance collection.
+
+- **Stint**, the active feed full-screen + HUD overlay (the POV feed lives only here). It also
   holds a hidden **Standby Cover** (the dedicated `Standby Cover.png` graphic, a neutral
   cover, distinct from the Standby scene's `Standby.png` thumbnail) **below the `Stint HUD` group**,
   so showing it hides the feeds and the POV PiP while the Race Control banner and timer stay
@@ -43,7 +45,7 @@ collection.
 - **Standby / BRB**: for breaks.
 - **Intro** / **Outro** / **Trailer**: full-screen stream-open, stream-close, and
   standalone-trailer clips that **loop with audio**, played from local files
-  (`runtime/media/intro.mp4` / `outro.mp4` / `trailer.mp4`). The director switches to
+  (`runtime/<profile>/media/intro.mp4` / `outro.mp4` / `trailer.mp4`). The director switches to
   them with the Companion **INTRO** / **OUTRO** / **TRAILER** buttons. The file paths are
   tokenised as `__RACECAST_MEDIA__` in the collection and resolved by `setup-assets.py`; download
   or refresh the clips from the Sheet **Assets** tab with `racecast media`
@@ -74,7 +76,7 @@ collection.
 > **weather** overlays (**Race Weather 1**, **Race Weather 2**, **Quali Weather**), and the six
 > optional **flag-status graphics** (**Flag Green**, **Flag Yellow**, **Flag Red**,
 > **Flag Safety Car**, **Flag Virtual Safety Car**, **Flag Checkered**): read from
-> `runtime/graphics/<Label>.png`. They are tokenised `__RACECAST_GRAPHICS__` in the collection
+> `runtime/<profile>/graphics/<Label>.png`. They are tokenised `__RACECAST_GRAPHICS__` in the collection
 > and resolved by `setup-assets.py`. Download them from the Sheet **Assets** tab with
 > `racecast graphics` (one PNG per Assets row, the Sheet label is the
 > filename); a source whose file is missing shows black until you fetch it. The three

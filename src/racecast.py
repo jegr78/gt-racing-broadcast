@@ -25,7 +25,7 @@
   racecast event takeover <A-ip> [--funnel] [--stint N]  # take over from another producer: read A's on-air stint+league, pull chat, bring up at that stint. --funnel <magicdns-host> pulls state over the public Funnel using the league CONSOLE_SECRET
   racecast tailscale up|down|status          # connect / disconnect / inspect Tailscale
   racecast obs refresh                       # force-reload the relay-served OBS browser sources (HUD incl. timer)
-  racecast obs collection [set]              # report the active OBS scene collection (set = switch to GT Racing Endurance)
+  racecast obs collection [set]              # report the active OBS scene collection (set = switch to the active profile's)
   racecast obs stream-target <part>          # set OBS stream service+key for a Producer Part (OBS must be stopped); a solo Channel tab with YouTube and Twitch goes through simulcast
   racecast simulcast status | stop [--force] # solo: the YouTube + Twitch simulcast service (relay start starts it, event stop stops it unless OBS streams)
   racecast simulcast title [on|off]          # solo: the Twitch title follows the YouTube title (TWITCH_TITLE_SYNC)
@@ -51,7 +51,7 @@
   racecast app launch|quit obs|discord|tailscale   # start / gracefully quit a GUI app (Control Center buttons)
   racecast discord   join | leave | status   # drive the desktop Discord client into/out of the league's voice channel
   racecast status                            # aggregate health of all services
-  racecast profile   list | show [<name>] | use <name> | new <name> [--from <source>] | export <name> [--no-assets] [--out PATH] | import <file> [--force]
+  racecast profile   list | show [<name>] | use <name> | new <name> [--from <source> | --kind solo [--template commentary|pov]] | export <name> [--no-assets] [--out PATH] | import <file> [--force]
   racecast --profile <name> <command>        # run one command against a non-active profile
   racecast --simulation [--force] <command>  # rehearse against simulated parties (RACECAST_SIM_*): no OBS, Discord, Companion, Tailscale or Funnel
   racecast chat      clear | pull <ip> [--port N] | import <file> | export [--out PATH]
@@ -67,7 +67,7 @@
   racecast ui [--no-browser]                 # local Control Center web app (port 8089 / RACECAST_UI_PORT)
   racecast fonts restore [--force]           # re-add missing bundled overlay fonts; --force overwrites them in the library and every profile
   racecast freeport [PORT...] [--force]       # free a stuck feed port (default 53001-53003); kills orphaned holders, refuses a running relay/streams
-  racecast device-scan [--webcam VAL] [--capture VAL] [--mic VAL] [--radio-output VAL]  # enumerate OBS video-capture devices + microphones + playback devices and save the pick(s) to .env (interactive when no flags given)
+  racecast device-scan [--webcam VAL] [--capture VAL] [--tyres VAL] [--mic VAL] [--radio-output VAL]  # enumerate OBS video-capture devices + microphones + playback devices and save the pick(s) to .env (interactive when no flags given)
   racecast gt7-discover [--save] [--print] [--timeout N] [--pick I]  # find the PS4/PS5 running GT7 and save its IP
   racecast smoketest [--minutes N] [--json] [--force] [--no-report]   # post-update check: real event + director rundown against discovered live streams
   racecast preflight | speedtest [--json] | cookies [twitch] [browser] | graphics | media | brands | setup [--out PATH] | install-tools [--yes] [--update] | install-apps [--yes] [--update]
@@ -1493,7 +1493,7 @@ def profile_cmd(rest):
         if opts["kind"] == "solo":
             print(f"created solo profile '{slug}' "
                   f"(template: {opts['template']}) at {target}")
-            print(f"  edit {env_path}, then: racecast profile use {slug}")
+            print(f"  edit {env_path} (fill in SHEET_ID), then: racecast profile use {slug}")
         else:
             print(f"created profile '{slug}' at {target}")
             print(f"  edit {env_path} (fill in SHEET_ID), then: "

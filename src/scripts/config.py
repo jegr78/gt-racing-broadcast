@@ -30,7 +30,7 @@ PRODUCT_COLLECTION_PREFIX = "GT Racing Endurance"
 SOLO_COLLECTION_PREFIX = "GT Racing Solo"
 
 # Profile kind (#301): endurance = the classic feed-/sheet-driven league; solo =
-# a single-event commentary/POV broadcast (no external feeds, no Google Sheet).
+# a single-event commentary/POV broadcast (no A/B feeds, a Sheet without a Schedule).
 # A missing/unknown KIND resolves to endurance so every existing profile is
 # backwards-compatible. Solo profiles carry a starter TEMPLATE chosen at creation.
 DEFAULT_KIND = "endurance"

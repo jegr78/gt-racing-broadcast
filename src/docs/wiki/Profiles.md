@@ -42,7 +42,7 @@ DISCORD_WEBHOOK_URL=
 | **`SHEET_PUSH_URL`** *(optional)* | The Apps Script write webhook (the `/exec` URL **including** its `?key=…` secret) shared by the race timer and the director panel's sheet controls. Unset = those write-backs are read-only. See [Sheet-Webhook](Sheet-Webhook). |
 | **`INTRO_URL` / `OUTRO_URL` / `TRAILER_URL`** *(optional)* | Override the Intro/Outro/Trailer clip URLs that normally come from the Sheet's Assets tab (used by `racecast media`). |
 | **`LOGO`** *(optional)* | A logo image (path relative to the profile dir) for the Control Center. |
-| **`OBS_COLLECTION`** *(optional)* | The OBS scene-collection name this league uses, so several leagues keep separate collections in OBS on one machine. Blank = the per-league convention `GT Racing Endurance: <league>`. |
+| **`OBS_COLLECTION`** *(optional)* | The OBS scene-collection name this league uses, so several leagues keep separate collections in OBS on one machine. Blank = `GT Racing Endurance — <NAME>`, in a solo profile `GT Racing Solo — <NAME>`. |
 | **`CONSOLE_SECRET`** *(auto-managed)* | The per-league secret signing the `/console` crew tokens; **auto-generated on first relay start** and shared across a league's producers via export/import, never set it by hand. See [Configuration](Configuration) and [Remote access](Remote-access). |
 | **`DISCORD_CLIENT_ID` / `DISCORD_CLIENT_SECRET`** *(optional)* | Per-league Discord **OAuth app** credentials. Both set → crew can sign in to the [Console](Console) with Discord (matched to the Crew tab's `Discord` column); absent → signed `racecast links` are the only entry path. Setup: [Console & cockpit setup](Console-Setup). |
 | **`DISCORD_WEBHOOK_URL`** *(optional)* | A Discord **channel webhook** (not the OAuth app). Set → the relay posts stream-link submissions and health alerts there; absent → those pings are no-ops. Setup: [Console & cockpit setup](Console-Setup). |
@@ -72,13 +72,14 @@ lives under `runtime/<name>/`.
 ## The CLI
 
 ```bash
-racecast profile list                          # which leagues exist (★ = active)
+racecast profile list                          # which leagues exist (* = active)
 racecast profile show                          # the active league's resolved config
 racecast profile use <name>                    # make it the active league
-racecast profile new <name> --from example     # copy a profile dir to start a new league
+racecast profile new <name> --from example     # copy a profile dir to start a new endurance league
+racecast profile new <name> --kind solo --template pov   # a solo profile: commentary or pov
 ```
 
-`racecast profile new <name>` copies `profiles/example/` (or another profile via
+Which kind you need is on [Profile types](Profile-Types). `racecast profile new <name>` copies `profiles/example/` (or another profile via
 `--from <src>`) into `profiles/<name>/`. `--from` defaults to `example`. The name you
 type may contain spaces and capitals, e.g. `racecast profile new "Demo League"`: it is
 slugged into the directory name (`profiles/demo-league/`) and kept verbatim as the league
@@ -120,11 +121,10 @@ Then run the per-league setup steps for it: `racecast graphics`, `racecast media
 
 ## Per-league OBS collection
 
-Each profile gets its own localized OBS import file at
-`runtime/<name>/GT_Racing_Endurance.import.json`, named after the profile's `OBS_COLLECTION`
-(blank = the league's `NAME`). The per-league naming convention is
-**`GT Racing Endurance: <league>`**, so OBS can hold a separate scene collection per
-league on one machine. After importing, switch OBS to a league's collection with:
+Each profile gets its own localized OBS import file: `runtime/<name>/GT_Racing_Endurance.import.json`,
+in a solo profile `runtime/<name>/GT_Racing_Solo.import.json`. The collection inside carries the
+profile's `OBS_COLLECTION` name; blank gives `GT Racing Endurance — <NAME>`, in a solo profile `GT Racing Solo — <NAME>`,
+so OBS can hold a separate scene collection per league on one machine. After importing, switch OBS to a league's collection with:
 
 ```bash
 racecast obs collection set
@@ -194,9 +194,9 @@ The Profile view also shows a **Graphics**, **Media**, and **Brands** download c
 ## The Control Center Profile view
 
 The Control Center's **Profile** view exposes all of the above in one place: a switcher
-for the active league, a **New profile** dialog that copies an existing profile, a
-`profile.env` editor (with masked secrets), the per-league **overlay-CSS** editor (HUD and
-Timer: see [HUD overlays](HUD-Overlays)), and the profile-scoped graphics/media/brands. Each
+for the active league, a **New profile** dialog (copy an endurance profile or create a solo one), a
+`profile.env` editor (with masked secrets), the per-league **overlay-CSS** editor (HUD,
+Intermission, Splitscreen and drivers: see [HUD overlays](HUD-Overlays)), and the profile-scoped graphics/media/brands. Each
 profile row has an **Export** button (with an **assets** checkbox) and the card header
 has an **Import profile** button: see [Onboard a new producer](#onboard-a-new-producer)
 above.

@@ -2260,7 +2260,7 @@ def resolve_roles(crew_rows, schedule_keys, subject, crew_commentator_keys=froze
     A producer oversees the whole event, so "producer" IMPLIES "race_engineer", "director"
     (broadcast control) and "race_control" (the race desk): a producer can
     follow and, if needed, steer the event from the /console pages without a
-    separate Crew flag. The producer-only step-up ops (set/stint, mode, takeover)
+    separate Crew flag. The producer-only step-up ops (set/stint, takeover)
     stay independently step-up-gated in console_policy regardless.
     Identity != authorization: this is the only place roles are derived, per the
     role-based-funnel-access spec (#216)."""

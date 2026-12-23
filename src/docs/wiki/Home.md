@@ -29,6 +29,7 @@ flowchart LR
 
 ## Pick your path
 
+- **Endurance or solo? Which profile do I need?** → [Profile types](Profile-Types)
 - **What is the Control Center?** → [The Control Center](Control-Center)
 - **Setting up a machine for the first time?** → [Set up the broadcast PC](Set-up-the-broadcast-PC)
   (on Arch, read [this supplement](Arch-Linux) alongside it: worked through on CachyOS)
@@ -37,9 +38,12 @@ flowchart LR
 - **You're the remote director?** → [Director setup](Director-Setup) (first
   time), then the [Director guide](Director)
 - **You run the league (Sheet + Discord)?** → [League owner setup](League-Owner-Setup)
-- **Driving a Solo POV race?** → [Driver radio](Driver-Radio)
+- **Broadcasting one race alone, as commentator or driver?** → [Profile types: solo](Profile-Types#set-up-a-solo-profile),
+  then [Solo simulcast](Solo-Simulcast) for YouTube and Twitch at once, [Telemetry](Telemetry),
+  [Driver radio](Driver-Radio) and the [Race Engineer](Race-Engineer) for a solo POV profile
 - **Driving in a league race with telemetry?** → [Driver telemetry](Driver-Telemetry)
   (set the sender up before race day with the [sender setup page ↗](https://jegr78.github.io/gt-racing-broadcast/sender-setup.html))
+- **Commentating a stint?** → [Commentator Cockpit](Commentator-Cockpit)
 - **Running the Race Control desk?** → [Console → Race Control desk](Console#race-control-desk)
 - **Helping over the internet without a Tailscale account?** → [Remote access & the Funnel](Remote-access)
 - **Not sure who does what?** → [Who does what](Who-does-what)
@@ -64,9 +68,10 @@ flowchart LR
 | **Funnel** | Tailscale's public ingress; the producer can publish **only** the role-gated `/console` crew page on it, so commentators/directors can help with no Tailscale account. [Remote access & the Funnel](Remote-access) |
 | **/console** | the single role-adaptive crew link: one per person; shows the cockpit, the panel and/or takeover per the person's roles, [Remote access](Remote-access) |
 | **The Sheet** | the shared Google Sheet that drives the schedule, the HUD and the downloadable assets. [Configuration & secrets](Configuration) |
-| **Cookies** | the exported YouTube login the relay needs to pass YouTube's bot check (required); optionally also Twitch for gated feeds. [Relay-Mode](Relay-Mode) |
+| **Cookies** | the exported YouTube login the relay needs to pass YouTube's bot check (required for YouTube feeds); optionally also Twitch for gated feeds. [Relay-Mode](Relay-Mode) |
 | **Preflight** | `racecast preflight`, the machine check that names the exact fix for anything missing. [Set up the broadcast PC](Set-up-the-broadcast-PC) |
-| **POV** | the optional driver picture-in-picture feed. [Director guide](Director) |
+| **POV feed** | an optional second picture, a driver's stream shown small over the program. Every profile type has it. [Director guide](Director) |
+| **Solo POV profile** | a broadcast of one driver's own console with telemetry. Not the POV feed. [Profile types](Profile-Types) |
 | **Live timing** | the event's public, delayed timing page the producer shares as a link, and the live timing table the director can put on air. [Driver telemetry](Driver-Telemetry), [Director guide](Director#live-timing-on-air) |
 
 ---

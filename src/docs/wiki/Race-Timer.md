@@ -14,7 +14,7 @@ flag, and, while paused, a frozen remainder. The browser source computes
 
 | Layer | Purpose |
 |---|---|
-| Relay memory + `runtime/timer.json` | survives a relay/OBS restart on this machine |
+| Relay memory + `runtime/<profile>/timer.json` | survives a relay/OBS restart on this machine |
 | Sheet tab **Timer** | survives a producer-machine handover: every relay reads the same anchor |
 | Apps Script webhook | lets Director buttons write that Sheet tab |
 

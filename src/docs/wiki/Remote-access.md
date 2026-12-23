@@ -90,10 +90,10 @@ to the role-gated mirror endpoints.
 
 | Capability | Endpoints (role-gated) | Minimum role |
 |---|---|---|
-| Read status / HUD / schedule / program monitor / timer | `/status`, `/hud/data`, `/schedule/data`, `/cockpit/data`, `/timer/data`, `/preview/program` | any authenticated |
+| Read status / HUD / schedule / program monitor / timer | `/status`, `/hud/data`, `/cockpit/data`, `/timer/data`, `/preview/program` | any authenticated |
 | Crew chat (identity **server-forced** from the token) | `/chat/data`, `/chat/send` | any authenticated |
 | Submit a stream link for **your own** stint | `/cockpit/submit` | commentator |
-| Run the show: handover, reloads, mode, scenes, audio, timer, HUD, URLs | `/next`, `/prev/*`, `/reload*`, `/set/A|B/<n>`, `/mode/*`, `/obs/{scene,source,audio,state}`, `/timer/*`, `/setup/*`, `/pov/*`, `/schedule/set`, `/qualifying/set`, `/submissions/*`, `/event/title` | director |
+| Run the show: handover, reloads, mode, scenes, audio, timer, HUD, URLs | `/next`, `/prev/*`, `/reload*`, `/set/A|B/<n>`, `/mode/*`, `/obs/{scene,source,audio,state}`, `/timer/*`, `/setup/*`, `/pov/*`, `/schedule/data`, `/schedule/set`, `/qualifying/set`, `/submissions/*`, `/event/title` | director |
 | **Irreversible** ops: reposition the on-air stint | `/set/stint/<n>` | **producer token + step-up** |
 | Pull takeover state (producer → producer) | `/console/takeover/*` | **step-up secret only** (no per-person token) |
 
@@ -150,7 +150,8 @@ What stays private (reachable only on the tailnet or loopback, never over Funnel
   password **never leaves that machine** and OBS-WebSocket is **never** funnelled. A
   director therefore drives the full panel over `/console/panel` with **no OBS IP, port or
   password** at all;
-- the director-only `/submissions/*` approve/reject endpoints and the `/crew/data` roster;
+- the tailnet paths of the `/submissions/*` endpoints (a director reaches them as
+  `/console/submissions/*`) and the `/crew/data` roster;
 - **Companion's native port**, the Companion admin GUI and native button-board port are
   not funnelled; the relay proxies only the web-buttons page at `/console/buttons` (see
   below).

@@ -214,11 +214,9 @@ How it works:
 Every submission and director decision is appended to an audit log
 (`runtime/<league>/cockpit-submissions.log`, one JSON line each).
 
-**Security:** the *submit* path is the only write reachable over the public Funnel, and
-only ever with a valid per-commentator token, a per-identity rate limit, and the
-own-stints-only check above. The director's *list / approve / reject* endpoints live
-under a separate `/submissions/*` namespace that is **not** funnelled, they stay
-tailnet-only, reached from the Director Panel like the rest of the director surface.
+**Security:** a submission needs a valid per-commentator token and passes a per-identity rate
+limit and the own-stints-only check above. List, approve and reject need the director role: on
+the tailnet through `/panel`, over the public Funnel as `/console/submissions/*`.
 
 ## The Crew Console view (Control Center)
 

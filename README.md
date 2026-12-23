@@ -50,7 +50,8 @@ Two layers, kept deliberately separate so one machine can run several leagues:
 racecast profile list            # all profiles; marks the active one
 racecast profile show [<name>]   # resolved config for a profile (defaults to active)
 racecast profile use <name>      # set the active profile (writes runtime/active-profile)
-racecast profile new <name> --from example   # copy a profile dir to start a new league
+racecast profile new <name> --from example   # copy a profile dir to start a new endurance league
+racecast profile new <name> --kind solo --template commentary|pov   # a solo broadcast: capture card instead of feeds
 racecast profile export <name>   # export a whole league profile to a portable zip (share with another producer)
 racecast profile import <file>   # import a profile bundle on this machine (--force to replace)
 racecast --profile <name> <cmd>  # run one command against a non-active profile
@@ -131,8 +132,7 @@ racecast cookies twitch firefox   # refresh Twitch cookies (only if any stint us
 racecast media             # download the active profile's Intro/Outro clips -> runtime/<profile>/media/
 racecast graphics          # download the active profile's broadcast graphics -> runtime/<profile>/graphics/
 racecast brands            # download per-league brand-logo overrides -> runtime/<profile>/brands/
-racecast setup --out runtime/GT_Racing_Endurance.import.json   # localize OBS assets + inject the profile's Sheet ID
-# (default --out is the profile-scoped runtime/<profile>/GT_Racing_Endurance.import.json)
+racecast setup             # localize the OBS collection -> runtime/<profile>/GT_Racing_Endurance.import.json (solo: GT_Racing_Solo.import.json)
 # OBS -> Scene Collection -> Import -> the import JSON above
 ```
 

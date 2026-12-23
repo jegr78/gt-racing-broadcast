@@ -10,12 +10,12 @@ most setup problems (tools, ports, cookies) before they bite you live.
 | Feed says *"Sign in to confirm you're not a bot"* | Refresh cookies (`racecast cookies firefox`) and make sure **deno** is installed, the feeds need both. |
 | Feed says *"Requested format is not available … the YouTube cookie jar has no login"* | The cookie jar was exported from a browser that is not logged in to YouTube, so yt-dlp finds no playable format. Log in to YouTube in that browser and re-run `racecast cookies firefox`. The relay also logs this as a WARNING when it starts. Without the cookie hint, a *(live_status post_live)* or *(live_status was_live)* suffix means the broadcast has ended. |
 | Cookie export from Chrome/Edge/Brave says FAILED | On **Windows** these browsers cannot be exported at all, their cookies are app-bound encrypted (Chrome 127+). Log into YouTube in **Firefox** and run `racecast cookies firefox` (works even while Firefox is running). On macOS/Linux: close the browser completely first, it locks its cookie database while running, then re-run. |
-| A feed just won't appear | First: is the commentator actually live right now? If their stream is live but the feed stays *connecting* or its log shows `403 Forbidden`, see [Keep the broadcast up when a feed fails mid-event](#keep-the-broadcast-up-when-a-feed-fails-mid-event). **Do not** `racecast install-tools --update` during or just before an event, a tool version bump right before going live has 403'd a YouTube feed through a whole production; update only with ≥ 48 h to re-test. |
+| A feed just won't appear | First: is the commentator actually live right now? If their stream is live but the feed stays *connecting* or its log shows `403 Forbidden`, see [Keep the broadcast up when a feed fails mid-event](#keep-the-broadcast-up-when-a-feed-fails-mid-event). Update the tools before an event, not while it runs: see [Run an event](Run-an-event). |
 | A feed shows a still picture for a moment after a cut to the Splitscreen or the Stint | That is the feed's **cover**: OBS needs about a second to open a feed source, and the relay covers that second with a current still of the same feed instead of black. It lowers itself once OBS plays the feed. If it ever stays up while the feed plays, check `/status` → `feeds.<X>.cover` and the relay log; `RACECAST_FEED_COVERS=0` in `.env` switches covers off after a relay restart. |
 | The relay log says the feed covers are missing | The relay creates the image sources `Feed A Cover` and `Feed B Cover` in the Stint and Splitscreen scenes itself, directly above the feeds. It cannot when OBS is not running or the scenes have no `Feed A`/`Feed B` item; it retries every 30 s, and nothing else is affected. |
 | Nothing happens when you open a feed's address in a browser | That's normal: each feed serves only OBS, not browsers. Not a fault. |
 | A feed stays *connecting* and its log says *"Address already in use"* | A stale/orphaned process is holding that feed port. Run `racecast freeport` (or **Free feed ports** in the Control Center's Relay view) to clear ports 53001–53003, then start the relay. It refuses to touch a *running* relay/streams, so it's safe to run anytime. |
-| The handover didn't switch feeds | Press **Feeds Next** once **after** cutting to the new feed; the off-air feed only advances on Feeds Next, never mid-stint. |
+| The handover didn't switch feeds | Press **NEXT** (**Feeds Next**) once, when the next feed is `serving`. It cuts to the Stint scene with the new feed by itself; you do not cut first. While the feed is still *connecting* NEXT changes nothing. |
 | POV PiP is black after **POV Toggle** | Shown too early: the pull wasn't ready yet. Open `http://<producer-tailscale-ip>:8088/status`: the `pov` block must say `serving` (`connecting` = still resolving, or the driver isn't live yet, the relay retries every 15 s on its own). Hide the PiP, wait for `serving`, toggle again. Full timing: [Director guide](Director#showing-a-driver-pov-plan-ahead). |
 | `racecast update` says binaries are still building | The release was just cut and CI is still uploading: retry in a few minutes. |
 
@@ -57,9 +57,9 @@ attempt: on a stream that worked in your tests. This is a YouTube-side rejection
 a network or bandwidth problem (a Twitch feed on the same line is unaffected, because it
 never goes through yt-dlp).
 
-- **Do not update tools on event day.** A `yt-dlp` version change minutes before going
-  live is what turned a working YouTube path into a wall of 403s. Freeze your toolchain
-  and only run `racecast install-tools --update` with **≥ 48 h** to re-test afterwards.
+- **Check the tools.** They should be current before every event, updated with enough lead time
+  to pull a test stream afterwards. A `yt-dlp` version change minutes before going live once
+  turned a working YouTube path into a wall of 403s.
 - **For a stream you control yourself** (e.g. your own backup re-stream from a second PC):
   a **1080p60** source forces YouTube's `itag 301` live manifest, the most fragile
   rendition. Set that encoder to **1080p30 or 720p** to avoid it. This lever only applies
