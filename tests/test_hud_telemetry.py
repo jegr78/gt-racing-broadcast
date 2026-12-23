@@ -372,6 +372,19 @@ def t_the_fuel_line_stays_in_its_column():
         "one inner block holds the level and two smaller rows"
 
 
+def t_the_fuel_slot_keeps_room_for_its_three_rows():
+    import re
+    html = _hud()
+    rule = lambda sel: re.search(sel + r"\{([^}]*)\}", html).group(1)
+    num = lambda body, key: float(re.search(key + r":([\d.]+)", body).group(1))
+    fuel, row = rule("#tele-fuel"), rule("#tele-fuel .tf-row")
+    level = num(rule("#tele-pred,#tele-fuel,[^{]*"), "line-height")
+    needed = level + 2 * num(row, "font-size") * num(row, "line-height")
+    assert re.search(r"min-height:[\d.]+em", fuel) and num(fuel, "min-height") >= needed, \
+        "a one-line height saved in a league layout must not clip the fuel level"
+    assert "align-items:flex-start" in fuel, "the level stays on the line of AVG LAP and DISTANCE"
+
+
 def t_the_hud_values_without_the_shared_widgets_keep_updating():
     html = _hud()
     poll = html[html.index("async function pollData"):html.index("async function pollTrace")]
