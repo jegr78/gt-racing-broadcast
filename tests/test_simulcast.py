@@ -249,6 +249,15 @@ def t_pusher_stderr_is_redacted_before_it_is_logged():
     assert "twSECRET9" not in p.status()["error"], p.status()
 
 
+def t_the_audio_setup_note_is_not_a_platform_error():
+    p = sc.Pusher("twitch", "k")
+
+    class Proc:
+        stderr = [b"[flv @ 000001e503d6f040] AAC sequence header: 11 90.\n"]
+    p._pump_stderr(Proc())
+    assert p.status()["error"] == "", "ffmpeg's note on the audio setup showed up as an error"
+
+
 def t_apply_dual_hands_both_keys_to_the_daemon_and_points_obs_at_it():
     calls = {}
     fetch = {"r-yt": ("KYT", ""), "r-tw": ("KTW", "")}
