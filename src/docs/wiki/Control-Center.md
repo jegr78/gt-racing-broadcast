@@ -58,8 +58,10 @@ the live output of any action you run.
 The dashboard. At a glance: how many core services are up, the state of Tailscale,
 Discord, OBS, the relay, Companion and the static streams, the race-timer state,
 and tiles for Preflight / Assets / Cookies readiness. **Start event** brings the
-station up (optional stint number for a mid-event takeover); **Stop event** winds
-the `racecast` services down. The sidebar also shows the **active league profile**
+station up (optional stint number for a mid-event takeover). In an endurance profile
+**Qualifying** starts it in qualifying mode. A solo event has no such option: practice,
+qualifying and race run in one event, and the Director Panel switches between them.
+**Stop event** winds the `racecast` services down. The sidebar also shows the **active league profile**
 (click it to jump to the Profile view). From here you also open the Director panel
 and copy the director / Web Buttons links. Under the event title, **Track layout** picks
 the event's GT7 layout for the telemetry (see [Telemetry](Telemetry)); a layout marked

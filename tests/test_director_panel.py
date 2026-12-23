@@ -717,6 +717,56 @@ const fetch = (path) => path.startsWith("/parts/data")
             f"a poll answered after the final Part ended must not show it live again: {status!r}, hidden={hidden}"
 
 
+def _pov_editor(solo, steps):
+    """The fetches of the panel's POV editor after `steps` (JS), as JSON."""
+    html = _html()
+    i = html.index('$("#povSave").addEventListener("click"')
+    save = html[i:html.index('$("#povSyncNow")', i)]
+    out = _run_js("""
+const els = {}, handlers = {}, posts = [];
+const $ = s => els[s] || (els[s] = {dataset: {}, value: "", open: true, classList: {add() {}, remove() {}},
+                                    addEventListener: (e, f) => { handlers[s + e] = f; }});
+const document = {activeElement: null, body: {classList: {contains: c => c === "solo" && SOLO}},
+                  querySelectorAll: () => []};
+const SAVE_GUARD_MS = 30000, log = () => {}, toast = () => {}, applySync = () => {};
+let relayMode = "race", schedOptions = {}, up = true;
+const fetch = async (path, o) => {
+  if (o && o.method === "POST") { posts.push(JSON.parse(o.body)); return {json: async () => ({ok: true})}; }
+  if (!up) throw new Error("down");
+  return {json: async () => path === "/status" ? {pov: {url: "https://youtu.be/p", name: "Kim"}} : {rows: []}};
+};
+""".replace("SOLO", "true" if solo else "false") + save + "".join(
+        "async " + _func_src(html, n) + "\n}\n" for n in ("schedPoll", "povPoll")) + """
+const type = (id, v) => { $(id).value = v; $(id).dataset.dirty = 1; };
+(async () => {
+""" + steps + """
+  console.log(JSON.stringify({url: $("#povUrl").value, posts}));
+})();""")
+    return json.loads(out) if out is not None else None
+
+
+def t_the_pov_editor_loads_in_solo_and_a_name_only_save_keeps_the_link():
+    for solo in (True, False):
+        got = _pov_editor(solo, 'await schedPoll(); type("#povName", "Lee"); await handlers["#povSaveclick"]();')
+        if got is None:
+            return
+        assert got["url"] == "https://youtu.be/p", f"solo={solo}: the editor shows the Sheet's link: {got}"
+        assert got["posts"] == [{"name": "Lee"}], f"solo={solo}: only the edited field is sent: {got}"
+
+
+def t_a_pov_save_before_the_first_load_never_clears_the_link():
+    got = _pov_editor(True, 'up = false; await schedPoll(); type("#povName", "Lee"); '
+                            'await handlers["#povSaveclick"]();')
+    if got is not None:
+        assert got["posts"] == [{"name": "Lee"}], f"an untouched field is not sent: {got}"
+    got = _pov_editor(True, 'await schedPoll(); type("#povUrl", ""); await handlers["#povSaveclick"]();')
+    if got is not None:
+        assert got["posts"] == [{"url": ""}], f"emptying the link on purpose clears it: {got}"
+    got = _pov_editor(True, 'await schedPoll(); await handlers["#povSaveclick"]();')
+    if got is not None:
+        assert got["posts"] == [], f"a save without an edit writes nothing: {got}"
+
+
 def t_an_unchanged_league_graphic_is_not_reloaded_every_poll():
     html = _html()
     funcs = _func_src(html, "leagueResultLine") + "\n}\n" + _func_src(html, "renderLeague") + "\n}\n"

@@ -80,6 +80,31 @@ console.log(JSON.stringify(seen));
         f"the box follows each new relay mode, keeps the operator's tick in between and across a status gap: {res.stdout}"
 
 
+def t_control_center_starts_a_solo_event_without_the_qualifying_option():
+    with open(os.path.join(ROOT, "src", "ui", "control-center.html"), encoding="utf-8") as fh:
+        page = fh.read()
+    label = page[:page.index('id="event-qualifying"')].rsplit("<label", 1)[1]
+    assert "endurance-only" in label, "solo hides the Qualifying box"
+    node = shutil.which("node")
+    if not node:
+        print("  (node not installed, JS check skipped)")
+        return
+    script = _control_center_function("opEventStart") + """
+const els = {'stint': {value: ''}, 'event-qualifying': {checked: true}, 'evt-tele': {value: 'league'}};
+const $ = id => els[id], sent = [];
+let solo = true;
+const document = {body: {classList: {contains: () => solo}}};
+const op = (name, confirm, params) => sent.push(params);
+opEventStart(); solo = false; opEventStart();
+console.log(JSON.stringify(sent));
+"""
+    res = subprocess.run([node, "-"], input=script, capture_output=True, text=True,
+                         encoding="utf-8", errors="replace", timeout=30)
+    assert res.returncode == 0, res.stderr
+    assert json.loads(res.stdout) == [{}, {"qualifying": True}], \
+        f"a tick left from an endurance profile never reaches a solo start: {res.stdout}"
+
+
 def t_control_center_names_a_starting_relay():
     node = shutil.which("node")
     if not node:

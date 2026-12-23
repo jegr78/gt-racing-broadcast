@@ -2325,6 +2325,8 @@ def t_qualifying_downgrade_note_warns_only_on_silent_downgrade():
     assert m.qualifying_downgrade_note(False, False, "Qualifying") is None
     assert m.qualifying_downgrade_note(True, True, "Qualifying") is None
     assert m.qualifying_downgrade_note(False, True, "Qualifying") is None
+    assert m.qualifying_downgrade_note(True, False, "Qualifying", solo=True) is None, \
+        "solo keeps its qualifying mode without a Qualifying tab"
 
 
 def t_set_index_guards_same_url_double_pull():

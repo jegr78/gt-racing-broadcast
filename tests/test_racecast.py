@@ -5580,6 +5580,22 @@ def _raises(fn):
     raise AssertionError("expected ValueError")
 
 
+def t_solo_event_refuses_the_qualifying_start_before_anything_runs():
+    from unittest.mock import patch
+    ran = []
+    for call in (lambda: m.event_start(["--qualifying"]),
+                 lambda: m.event_takeover(["100.64.0.9", "--stint", "1", "--qualifying"])):
+        with patch.object(m, "_profile_is_solo", return_value=True), \
+                patch.object(m, "_relay_start_signals", side_effect=lambda: ran.append("start")), \
+                patch.object(m, "_relay_fetch_json", side_effect=lambda *a, **k: ran.append("fetch")):
+            try:
+                call()
+                raise AssertionError("expected SystemExit")
+            except SystemExit as exc:
+                assert "Director Panel" in str(exc.code), f"the message names where to switch: {exc.code}"
+    assert ran == [], f"nothing ran before the refusal: {ran}"
+
+
 def t_event_start_gate_blocks_without_force():
     # A static-precondition FAIL aborts bring-up (exit 1) BEFORE any service is
     # launched, when --force is absent.
@@ -10056,6 +10072,8 @@ def t_ai_start_and_the_ui_service_turn_termination_into_cleanup():
 
 
 if __name__ == "__main__":
+    # Only here: tools/e2e-scene-layouts.py imports this file and runs a solo profile.
+    m._profile_is_solo = lambda: False   # an endurance league, whatever profile this machine has active
     for name, fn in sorted(globals().items()):
         if name.startswith("t_") and callable(fn):
             fn(); print("ok", name)

@@ -1086,6 +1086,17 @@ def t_console_health_monitor_data_shape_and_redaction():
         srv.shutdown()
 
 
+def t_health_monitor_names_the_mode_the_panel_set_in_solo_too():
+    srv = _serve(solo=True); port = srv.server_address[1]
+    try:
+        for mode in ("race", "qualifying"):
+            srv.relay.mode = mode
+            _code, body = _get(port, "/health-monitor/data")
+            assert json.loads(body)["current"]["mode"] == mode, f"solo in {mode}: {body[:200]}"
+    finally:
+        srv.shutdown()
+
+
 def t_console_health_monitor_never_shows_the_obs_note():
     srv = _serve(); port = srv.server_address[1]
     srv.relay.obs_reachable, srv.relay.obs_note = False, "ConnectionRefusedError: obs-host.example:4455"
