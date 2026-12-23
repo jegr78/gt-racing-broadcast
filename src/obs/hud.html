@@ -114,14 +114,15 @@
 
   /* Solo-mode telemetry block (#324): tyre-temp bands, a throttle/brake trace,
      delta and predicted lap (hidden until a reference lap exists), and fuel. The
-     panel sits bottom-right, the delta between the in-game timers, the webcam
+     panel sits bottom-right, the delta below the in-game timer, the webcam
      frame bottom-left. */
 
-  /* Delta: centred between the two in-game timers. Green negative and red
-     positive are set in JS from the numeric sign. */
-  #tele-delta{left:840px;top:206px;width:240px;height:32px;
-    justify-content:center;font-size:30px;font-family:"SF Mono","Consolas",monospace;
-    text-shadow:0 2px 6px rgba(0,0,0,.85)}
+  /* Delta: a box as wide as GT7's lap timer, right below it; GT7 shows FINAL LAP above
+     the timer. The number's colour is the sign, the arrow's the trend, both set in JS. */
+  #tele-delta{left:847px;top:285px;width:226px;height:40px;
+    justify-content:center;font-size:28px;font-weight:700;font-family:"SF Mono","Consolas",monospace;
+    background:rgba(9,12,17,.8);border-radius:4px}
+  #tele-delta-arrow:not(:empty){margin-right:.4em}
 
   /* Telemetry panel, bottom-right. Each label is its own slot above its value so
      the value stays large and the label stays independently editable. */
@@ -543,12 +544,12 @@
           delta.style.display = ""; pred.style.display = "";
           dVal.textContent = TW.delta(s.delta_s) + "s";
           const sign = TW.deltaSign(s.delta_s);
-          dVal.style.color = sign === "faster" ? "#3ce07f" : sign === "slower" ? "#ff5d5d" : "";
+          dVal.style.color = sign === "faster" ? "#3ce07f" : sign === "slower" ? "#ff7b7b" : "";
           if (s.delta_trend === "up") {
-            dArrow.textContent = "▲ ";        // gap growing -> losing now
-            dArrow.style.color = "#ff5d5d";
+            dArrow.textContent = "▲";        // gap growing -> losing now
+            dArrow.style.color = "#ff7b7b";
           } else if (s.delta_trend === "down") {
-            dArrow.textContent = "▼ ";        // gap shrinking -> gaining now
+            dArrow.textContent = "▼";        // gap shrinking -> gaining now
             dArrow.style.color = "#3ce07f";
           } else {
             dArrow.textContent = "";               // flat / unknown: no arrow
