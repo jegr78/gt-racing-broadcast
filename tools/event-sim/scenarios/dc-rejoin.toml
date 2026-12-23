@@ -1,9 +1,9 @@
 # Disconnect and rejoin: three stints in three lobbies, one commentator each. In stint 1
 # Cedar Motorsport #33's sender stops on track: the desk shows it quiet ("no_data"), Race
 # Control confirms the DC on its events list ("dc" on every screen) and marks the team for
-# a rejoin. The others change drivers at the stint change; #33's stint 2 driver joins the
-# new lobby late, leaves the box 15 s after the field and counts again from the leader's
-# distance, with the late start as its deficit.
+# a rejoin. The stint 2 drivers of every team, #33's too, start the next lobby while stint 1
+# still races and wait in the box after lap 1. #33's leaves the box 15 s after the field and
+# counts again from the leader's distance, with the late start as its deficit.
 description = "A driver disconnects in stint 1; Race Control confirms the DC and marks the rejoin for stint 2."
 max_minutes = 14
 
@@ -152,11 +152,28 @@ expect = ["row(race.entries, 'entry', 'Cedar Motorsport #33').rejoin"]
 timeout = "10s"
 
 [[step]]
-id = "box1"
+id = "open2"
 at = "after:mark_rejoin"
 role = "drivers"
+do = "next_lobby"
+args = { stint = 2, rejoin = ["Cedar Motorsport #33"] }
+expect = ["page('drivers').next_waiting == 4"]
+
+[[step]]
+id = "next_boxed2"
+at = "after:open2"
+role = "api"
+do = "get"
+args = { path = "/drivers/race" }
+expect = ["page('drivers').next_standing == 4"]
+timeout = "2m"
+
+[[step]]
+id = "box1"
+at = "after:next_boxed2"
+role = "drivers"
 do = "box"
-expect = ["page('drivers').standing == 3"]
+expect = ["page('drivers').boxed == 3"]
 timeout = "90s"
 
 [[step]]
@@ -179,23 +196,23 @@ expect = ["'comms2' in obs.program_channels", "'comms1' not in obs.program_chann
 timeout = "90s"
 
 [[step]]
-id = "lobby2"
+id = "change2"
 at = "after:next2"
 role = "drivers"
-do = "lobby"
-args = { stint = 2 }
+do = "change"
 
 [[step]]
-id = "release2"
-at = "after:lobby2+5s"
-role = "drivers"
-do = "release"
-expect = ["page('drivers').driving == 3"]
-timeout = "60s"
+id = "changed2"
+at = "after:change2"
+role = "api"
+do = "get"
+args = { path = "/drivers/race" }
+expect = ["page('drivers').driving == 3", "page('drivers').next_waiting == 1"]
+timeout = "3m"
 
 [[step]]
 id = "rejoin"
-at = "after:release2"
+at = "after:changed2"
 role = "drivers"
 do = "rejoin"
 args = { entry = "Cedar Motorsport #33", seconds = 15 }
@@ -225,11 +242,28 @@ expect = ["row(race.entries, 'entry', 'Apex Works #11').driver == 'Driver 11-2'"
           "len(result('stint2_lap').entries) == 4"]
 
 [[step]]
-id = "box2"
+id = "open3"
 at = "after:stint2_lap"
 role = "drivers"
+do = "next_lobby"
+args = { stint = 3 }
+expect = ["page('drivers').next_waiting == 4"]
+
+[[step]]
+id = "next_boxed3"
+at = "after:open3"
+role = "api"
+do = "get"
+args = { path = "/drivers/race" }
+expect = ["page('drivers').next_standing == 4"]
+timeout = "2m"
+
+[[step]]
+id = "box2"
+at = "after:next_boxed3"
+role = "drivers"
 do = "box"
-expect = ["page('drivers').standing == 4"]
+expect = ["page('drivers').boxed == 4"]
 timeout = "90s"
 
 [[step]]
@@ -251,23 +285,23 @@ expect = ["'comms3' in obs.program_channels", "'comms2' not in obs.program_chann
 timeout = "90s"
 
 [[step]]
-id = "lobby3"
+id = "change3"
 at = "after:next3"
 role = "drivers"
-do = "lobby"
-args = { stint = 3 }
+do = "change"
 
 [[step]]
-id = "release3"
-at = "after:lobby3+5s"
-role = "drivers"
-do = "release"
-expect = ["page('drivers').driving == 4"]
-timeout = "60s"
+id = "changed3"
+at = "after:change3"
+role = "api"
+do = "get"
+args = { path = "/drivers/race" }
+expect = ["page('drivers').driving == 4", "page('drivers').next_waiting == 0"]
+timeout = "3m"
 
 [[step]]
 id = "finished"
-at = "after:release3"
+at = "after:changed3"
 role = "api"
 do = "get"
 args = { path = "/drivers/race" }

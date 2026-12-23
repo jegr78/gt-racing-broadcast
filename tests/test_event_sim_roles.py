@@ -399,7 +399,7 @@ def t_the_registry_has_every_party_and_its_actions():
             "commentator": {"open", "close", "hold", "submit_link", "chat", "fit", "view"},
             "viewer": {"open", "close", "hold", "read", "class_filter"},
             "driver": {"open", "close", "hold", "register"},
-            "drivers": {"register", "register_stint", "start", "pit", "box", "lobby", "release", "drop", "mute", "unmute", "rejoin", "stop",
+            "drivers": {"register", "register_stint", "start", "pit", "box", "release", "drop", "mute", "unmute", "rejoin", "stop",
                         "chequer", "next_lobby", "leave_early", "change", "end_session", "race_session", "hold_gap", "push", "crash", "restart_lobby"},
             "probe": {"watch", "mark", "kit", "race_reset", "spectator", "stop_spectator", "check", "report"},
             "sender": {"ps5", "session", "start", "sink", "check", "keys", "stop"},
@@ -2471,7 +2471,7 @@ def t_the_later_stints_register_when_their_lobby_comes():
     relay = Relay.made[-1]
     assert {r[3] for r in relay.registered} == {"Stint 1"}, relay.registered
     role.do("start", {})
-    fails(lambda: role.do("lobby", {"stint": 2}), "register_stint first")
+    fails(lambda: role.do("next_lobby", {"stint": 2}), "register_stint first")
     out = role.do("register_stint", {"stint": 2})
     assert out == {"stint": 2, "registered": 2}, f"stint 2 registers before its lobby, the page's seat left out: {out}"
     assert [r[3] for r in relay.registered[3:]] == ["Stint 2", "Stint 2"], relay.registered
@@ -2487,7 +2487,7 @@ def t_the_later_stints_register_when_their_lobby_comes():
     early = drivers_role()
     early.do("register", {"stints": 3, "now": [1, 2]})
     early.do("start", {})
-    fails(lambda: early.do("lobby", {"stint": 4}), "stint 3 drivers have not registered")
+    fails(lambda: early.do("next_lobby", {"stint": 4}), "stint 3 drivers have not registered")
 
 
 def t_the_next_lobby_opens_while_the_old_races_and_each_car_changes_at_its_box():
@@ -2522,9 +2522,9 @@ def t_drivers_leave_out_the_seat_the_driver_page_registers_and_take_its_code():
     relay = Relay.made[-1]
     assert (b, "Heat B") not in [(r[1], r[3]) for r in relay.registered], "the page's seat gets no HTTP request"
     role.do("start", {})
-    fails(lambda: role.do("lobby", {"stint": 2}), b, "stint 2", "no sender code")
+    fails(lambda: role.do("next_lobby", {"stint": 2}), b, "stint 2", "no sender code")
     role.ctx.driver_codes[(b, "Heat B")] = "D1:page.code"   # the driver role's key: the invite's label
-    role.do("lobby", {"stint": 2})
+    role.do("next_lobby", {"stint": 2})
     assert role.field.car(b).senders[1].code == "D1:page.code", "the seat sends with the code the page showed"
     assert "D1:page.code" not in json.dumps(role.page()), "the code never reaches a result"
     early = drivers_role()
@@ -2588,6 +2588,12 @@ def t_drivers_take_a_pace_per_car_on_top_of_their_grid_pace():
     tight.do("register", {"spread": 0.1})
     assert tight.field.spread == 0.1, "the spread reaches the field"
     fails(lambda: drivers_role().do("register", {"spread": 1.0}), "spread")
+    even = drivers_role()
+    even.do("register", {"stints": 2, "fill": 80})
+    even.do("start", {})
+    even.do("next_lobby", {"stint": 2})
+    assert {c.next.fill for c in even.field.cars} == {80}, "every car refuels to the same amount"
+    fails(lambda: drivers_role().do("register", {"fill": 200}), "fill")
 
 
 def t_drivers_drive_the_line_the_stack_gave_the_relay():
@@ -2668,14 +2674,17 @@ def t_driver_actions_reach_the_field():
     role.do("drop", {"entry": drive.roster(3)[1]})
     assert [c["mode"] for c in role.page()["cars"]][1] == "dropped"
     fails(lambda: role.do("drop", {"entry": "Nobody #0"}), "no car 'Nobody #0'")
-    fails(lambda: role.do("rejoin", {"entry": 1}), "not dropped")
+    fails(lambda: role.do("rejoin", {"entry": 1}), "did not start the next lobby")
     assert role.do("box", {"order": "grid"}) == {"order": drive.roster(3)}
     assert role.field.box_lead is None, "a plain box call lets every car in at its next pit entry"
     fails(lambda: role.do("box", {"order": 5}), "'race', 'grid' or a list")
-    fails(lambda: role.do("lobby", {"stint": 0}), "counted from 1")
+    fails(lambda: role.do("next_lobby", {"stint": 0}), "counted from 1")
+    fails(lambda: role.do("next_lobby", {"stint": 2, "rejoin": 2}), "a list of entries")
+    fails(lambda: role.do("next_lobby", {"stint": 2, "rejoin": [1]}), "not dropped")
+    role.do("next_lobby", {"stint": 2, "rejoin": [2]})
     runner.run(80.0)
-    assert role.page()["standing"] == 2, role.page()["cars"]
-    role.do("lobby", {"stint": 2})
+    page = role.page()
+    assert page["boxed"] == 2 and page["next_standing"] >= 1, page["cars"]
     saved = drivers.probes.http_json
     rows = []
     drivers.probes.http_json = lambda base, path: (200, {"go": {"rows": rows}}) if path == "/drivers/race" else (404, {})
@@ -2689,7 +2698,13 @@ def t_driver_actions_reach_the_field():
         assert role.do("rejoin", {"entry": 2, "go": True}) == {"seconds": 12.0}, "the car leaves on its GO"
     finally:
         drivers.probes.http_json = saved
-    assert role.field.car(drive.roster(3)[1]).pit["seconds"] == 12.04
+    runner.run(150.0)
+    page = role.page()
+    assert page["driving"] == 3 and page["next_waiting"] == 0 and {c["driver"] for c in page["cars"]} == \
+        {"Driver 11-2", "Driver 22-2", "Driver 33-2"}, page
+    role.do("box", {"order": "grid"})
+    runner.run(80.0)
+    assert role.page()["standing"] == 3, role.page()["cars"]
     fails(lambda: role.do("release", {"gaps": [{"entry": drive.roster(3)[0], "gap_s": None}]}),
           "no gap to release by")
     fails(lambda: role.do("release", {"gaps": "race"}), "rows of a race reading")
@@ -2711,9 +2726,7 @@ def t_driver_actions_reach_the_field():
     assert role.field.car(teams[0]).pit["delay"] == 157.5, "each car leaves on its own GO countdown, a lapped one too"
     assert role.field.car(teams[2]).pit["delay"] == 0.0
     runner.run(200.0)
-    page = role.page()
-    assert page["driving"] == 3 and {c["driver"] for c in page["cars"]} == \
-        {"Driver 11-2", "Driver 22-2", "Driver 33-2"}, page
+    assert role.page()["driving"] == 3, role.page()
     role.do("stop", {"entries": [1]})
     assert role.page()["sending"] == 2
     role.do("stop", {})
@@ -3254,7 +3267,7 @@ def t_the_bundled_events_run_three_lobbies_and_check_each_commentator_on_program
         assert loaded.event.get("stints") == 3, f"{name}: three stints, each its own lobby"
         stints = sorted(c.stint for c in loaded.commentators)
         assert stints == [1, 2, 3], f"{name}: one commentator per stint, not {stints}"
-        lobbies = [s.args.get("stint") for s in loaded.steps if s.role == "drivers" and s.do in ("lobby", "next_lobby")]
+        lobbies = [s.args.get("stint") for s in loaded.steps if s.role == "drivers" and s.do == "next_lobby"]
         assert {2, 3} <= set(lobbies), f"{name}: the drivers change into the lobbies of stints 2 and 3: {lobbies}"
         checks = " ".join(e for s in loaded.steps for e in s.expect)
         for c in loaded.commentators:
@@ -3984,8 +3997,10 @@ def t_the_full_scenario_splits_on_the_leaders_box_entry_and_each_team_changes_at
         assert compounds and compounds[0].caption and "race_control" in compounds[0].focus, \
             f"Race Control enters each car's compound as its stint {stint} driver takes over, on camera"
         changed = [s for s in steps if s.at.ref == compounds[0].id]
-        assert changed and "page('drivers').next_waiting == 0" in changed[0].expect and changed[0].timeout == 300, \
-            "every team changes at its own box stop, bounded to 5 minutes"
+        waiting = len(opened[0].args.get("rejoin", []))
+        assert changed and f"page('drivers').next_waiting == {waiting}" in changed[0].expect \
+            and changed[0].timeout == 300, \
+            "every team but one waiting for its rejoin changes at its own box stop, bounded to 5 minutes"
         assert {f"'{inn}' in obs.program_channels", f"'{out}' not in obs.program_channels"} <= set(nxt.expect), \
             f"{nxt.id} itself cuts to the stint and shows only {inn}"
         assert not [s for s in steps if s.role == "drivers" and s.do == "release" and _after(by, s.id, opened[0].id)
@@ -4213,7 +4228,7 @@ def t_the_full_scenarios_driver_page_seats_drive_with_an_approved_code():
     assert field.args.get("now") == [1], "only the stint 1 drivers register before the race"
     for stint in (2, 3):
         reg = [s for s in steps if s.role == "drivers" and s.do == "register_stint" and s.args.get("stint") == stint]
-        lobby = [s for s in steps if s.role == "drivers" and s.do in ("lobby", "next_lobby") and s.args.get("stint") == stint]
+        lobby = [s for s in steps if s.role == "drivers" and s.do == "next_lobby" and s.args.get("stint") == stint]
         assert len(reg) == 1 and lobby and reg[0].index < lobby[0].index, f"stint {stint} registers before its lobby"
         assert [s for s in steps if reg[0].index < s.index < lobby[0].index and s.do == "approve_all"], \
             f"Race Control approves the stint {stint} drivers before their lobby"
@@ -4230,7 +4245,7 @@ def t_the_full_scenarios_driver_page_seats_drive_with_an_approved_code():
         assert name == drive.driver_name(entry, stint - 1) and name not in decided, name
         assert entry not in checks, f"{entry} is no team a check reads, so the page seat changes no expectation"
         need = [s for s in steps if s.role == "drivers" and
-                (s.do == "start" if stint == 1 else s.do in ("lobby", "next_lobby") and s.args.get("stint") == stint)][0]
+                (s.do == "start" if stint == 1 else s.do == "next_lobby" and s.args.get("stint") == stint)][0]
         approved = [s for s in steps if reg.index < s.index < need.index and s.role == "race_control" and
                     (s.do in ("approve_drivers", "approve_all") or s.do == "approve_driver" and s.args.get("name") == name)]
         assert approved, f"{name} is approved before {need.id} hands the car its code"
@@ -4257,8 +4272,10 @@ def t_the_probe_rehearsal_changes_drivers_twice_and_asserts_the_report():
     path = os.path.join(SIM, "scenarios", "probe-stage2.toml")
     loaded = scenario.load(path, REG)
     assert loaded.event.get("probe") is True, "the spectator needs the relay's probe ingest"
-    lobbies = [s.args.get("stint") for s in loaded.steps if s.role == "drivers" and s.do == "lobby"]
-    assert lobbies == [2, 2, 3], f"a change into lobby 2, its restart lobby, a change into lobby 3: {lobbies}"
+    lobbies = [(s.do, s.args.get("stint")) for s in loaded.steps
+               if s.role == "drivers" and s.do in ("next_lobby", "end_session")]
+    assert lobbies == [("next_lobby", 2), ("end_session", None), ("next_lobby", 3)], \
+        f"a change into lobby 2, its restart session, a change into lobby 3: {lobbies}"
     assert any(s.role == "probe" and s.do == "race_reset" for s in loaded.steps), "a block starts with a race reset"
     report = [s for s in loaded.steps if s.role == "probe" and s.do == "report"]
     checks = " ".join(report[0].expect) if report else ""
@@ -4280,8 +4297,8 @@ def t_the_host_ends_the_session_without_the_cars_boxing():
     assert role.do("end_session", {"order": "grid"}) == {"order": drive.roster(3)}
     role.runner.run(1.0)
     page = role.page()
-    assert page["standing"] == 3 and all(c["lap"] == 0 for c in page["cars"]), \
-        f"every car waits in the box of a new session at once: {page}"
+    assert [(c["mode"], c["lap"]) for c in page["cars"]] == [("grid", 0)] * 3, \
+        f"every car stands on the grid of a new session: {page}"
     assert {c["driver"] for c in page["cars"]} == {"Driver 11-1", "Driver 22-1", "Driver 33-1"}, \
         f"the same room keeps its drivers: {page}"
     fails(lambda: role.do("end_session", {"order": 5}), "'race', 'grid' or a list")
@@ -4325,7 +4342,7 @@ def t_the_full_scenarios_red_flag_is_a_lobby_crash_restarted_in_a_new_lobby():
         "start, lap 1 into the box, Race Control's lap count, then the release one by one"
     assert by["restart_start"].role == "drivers" and by["restart_start"].do == "start", by["restart_start"]
     assert by["leave_box"].args == {"go": True}, "each car leaves the box on its restart GO countdown"
-    assert not [s for s in steps if s.role == "drivers" and s.do in ("box", "end_session", "lobby")
+    assert not [s for s in steps if s.role == "drivers" and s.do in ("box", "end_session")
                 and _after(by, s.id, "red_flag") and _after(by, "leave_box", s.id)], \
         "no car drives to the box of the crashed lobby and none waits in a box on lap 0"
 

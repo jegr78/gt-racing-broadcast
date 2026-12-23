@@ -123,11 +123,28 @@ expect = ["race.lap.leader >= 2"]
 timeout = "3m"
 
 [[step]]
-id = "box1"
+id = "open2"
 at = "after:lap2"
 role = "drivers"
+do = "next_lobby"
+args = { stint = 2 }
+expect = ["page('drivers').next_waiting == 4"]
+
+[[step]]
+id = "next_boxed2"
+at = "after:open2"
+role = "api"
+do = "get"
+args = { path = "/drivers/race" }
+expect = ["page('drivers').next_standing == 4"]
+timeout = "2m"
+
+[[step]]
+id = "box1"
+at = "after:next_boxed2"
+role = "drivers"
 do = "box"
-expect = ["page('drivers').standing == 4"]
+expect = ["page('drivers').boxed == 4"]
 timeout = "90s"
 
 [[step]]
@@ -150,23 +167,23 @@ expect = ["'comms2' in obs.program_channels", "'comms1' not in obs.program_chann
 timeout = "90s"
 
 [[step]]
-id = "lobby2"
+id = "change2"
 at = "after:next2"
 role = "drivers"
-do = "lobby"
-args = { stint = 2 }
+do = "change"
 
 [[step]]
-id = "release2"
-at = "after:lobby2+5s"
-role = "drivers"
-do = "release"
-expect = ["page('drivers').driving == 4"]
-timeout = "60s"
+id = "changed2"
+at = "after:change2"
+role = "api"
+do = "get"
+args = { path = "/drivers/race" }
+expect = ["page('drivers').driving == 4", "page('drivers').next_waiting == 0"]
+timeout = "3m"
 
 [[step]]
 id = "stint2_lap"
-at = "after:release2+30s"
+at = "after:changed2+30s"
 role = "api"
 do = "get"
 args = { path = "/drivers/race" }
@@ -233,11 +250,28 @@ args = { path = "/drivers/requests" }
 expect = ["'pending' not in pluck(result('no_requests').requests, 'status')"]
 
 [[step]]
-id = "box2"
+id = "open3"
 at = "after:no_requests"
 role = "drivers"
+do = "next_lobby"
+args = { stint = 3 }
+expect = ["page('drivers').next_waiting == 4"]
+
+[[step]]
+id = "next_boxed3"
+at = "after:open3"
+role = "api"
+do = "get"
+args = { path = "/drivers/race" }
+expect = ["page('drivers').next_standing == 4"]
+timeout = "2m"
+
+[[step]]
+id = "box2"
+at = "after:next_boxed3"
+role = "drivers"
 do = "box"
-expect = ["page('drivers').standing == 4"]
+expect = ["page('drivers').boxed == 4"]
 timeout = "90s"
 
 [[step]]
@@ -259,23 +293,23 @@ expect = ["'comms3' in obs.program_channels", "'comms2' not in obs.program_chann
 timeout = "90s"
 
 [[step]]
-id = "lobby3"
+id = "change3"
 at = "after:next3"
 role = "drivers"
-do = "lobby"
-args = { stint = 3 }
+do = "change"
 
 [[step]]
-id = "release3"
-at = "after:lobby3+5s"
-role = "drivers"
-do = "release"
-expect = ["page('drivers').driving == 4"]
-timeout = "60s"
+id = "changed3"
+at = "after:change3"
+role = "api"
+do = "get"
+args = { path = "/drivers/race" }
+expect = ["page('drivers').driving == 4", "page('drivers').next_waiting == 0"]
+timeout = "3m"
 
 [[step]]
 id = "finished"
-at = "after:release3"
+at = "after:changed3"
 role = "api"
 do = "get"
 args = { path = "/drivers/race" }

@@ -45,8 +45,7 @@ MIN_LENGTH_M = 2 * (PIT_IN_M + BOX_BACK_M)
 MAX_CARS = 15
 PATH_STEP_M = 20.0
 FUEL_CAP = 100.0
-CHANGE_STOP_S = 6.0         # a driver staying on leaves the new session's box this long after the change
-REJOIN_STAND_S = 3.0        # a rejoining driver spawns in the box and stands at least this long
+REJOIN_STAND_S = 3.0        # a rejoining driver stands in the box at least this long
 NEXT_START_FUEL = 5.0       # a next lobby's driver starts low and refuels at the change
 NEXT_FILL_L = (70.0, 100.0)  # each fills to its own amount in this range
 TYRE_CHANGE_S = 4.5         # the change stop's tyres, from the old car's stop (the go signal)
@@ -275,7 +274,6 @@ class Car:
         self.k, self.entry = k, entry
         self.senders = senders
         self.active = 0
-        self.extra = None            # the next lobby's sender while both stand in the box
         self.odo = -15.0 - gap_m * k
         self.lap = 0
         self.base = self.pace = base
@@ -286,13 +284,11 @@ class Car:
         self.pit = None
         self.requests = []
         self.left_at = None
-        self.rejoined = False        # joined a new session in this lobby: its lap no longer counts the lobby's
         self.flagged = False         # crossed the line after the chequered flag
         self.flag_sent_at = None     # ... and when that crossing went out: FINISH_TAIL_S later the sender stops
         self.next = None             # the next lobby's car while this one still races
         self.owner = None            # on a next car: the old lobby's car it takes over from
         self.fill = None             # on a next car: the litres it refuels to at the change
-        self.stay = False            # its driver stays on into the open next lobby
         self.session = 0             # the GT7 lobby it drives in; 0x84 ranks each lobby on its own
         self.muted = False           # its sender stopped while the car drives on in the lobby
         self.early = False           # on a next car: it leaves its box without waiting for the go signal
@@ -309,16 +305,16 @@ class Car:
 
 # What a chapter state keeps of a field, its cars and their senders; every runner-clock time
 # is kept as its age at the save and set back on the clock of the run that restores it.
-FIELD_STATE = ("spread", "flying", "positions", "rnd", "pace", "gap_m", "cars", "stint", "released_at",
+FIELD_STATE = ("spread", "fill", "flying", "positions", "rnd", "pace", "gap_m", "cars", "stint", "released_at",
                "_release", "box_lead", "boxed", "chequered", "change_allowed", "next_stint",
                "_finish_order", "errors")
 FIELD_REBUILT = ("line", "_places", "send", "box_station", "outbox")
-CAR_STATE = ("k", "entry", "senders", "active", "extra", "odo", "lap", "base", "pace", "v", "fuel", "lat",
-             "mode", "pit", "requests", "left_at", "rejoined", "flagged", "flag_sent_at", "next", "owner",
-             "fill", "stay", "session", "muted", "early", "hold")
+CAR_STATE = ("k", "entry", "senders", "active", "odo", "lap", "base", "pace", "v", "fuel", "lat",
+             "mode", "pit", "requests", "left_at", "flagged", "flag_sent_at", "next", "owner",
+             "fill", "session", "muted", "early", "hold")
 SENDER_STATE = ("name", "code", "pid", "last_ms", "best_ms", "line_t", "timed", "lap_1_valid")
 _TIMES = {"released_at", "left_at", "flag_sent_at", "line_t"}
-PIT_TIMES = ("stood", "restart", "go", "posted")
+PIT_TIMES = ("stood", "go", "posted")
 
 
 def _age(t, now):
@@ -382,16 +378,19 @@ class Field:
     serialises a field with its lock."""
 
     def __init__(self, line_trace, send, seed=7, pace_mps=RACE_MPS, gap_m=GRID_GAP_M, positions=False,
-                 start="standing", spread=LAP_SPREAD_MPS):
+                 start="standing", spread=LAP_SPREAD_MPS, fill=None):
         """`positions` fills GT7's race position (0x84) with each car's place on the road. `start`
         is GT7's race start: standing, where lap 1 is no valid lap, or flying, where the cars
         leave the grid at racing speed and lap 1 counts. `spread` (m/s) bounds each lap's pace
-        either way around the car's own."""
+        either way around the car's own. `fill` is the litres every next car refuels to at a
+        driver change; None gives each its own amount in NEXT_FILL_L."""
         if start not in STARTS:
             raise ValueError(f"the start is standing or flying, not {start!r}")
         if type(spread) not in (int, float) or not 0 <= spread <= LAP_SPREAD_MPS:
             raise ValueError(f"the lap spread is 0-{LAP_SPREAD_MPS} m/s, not {spread!r}")
-        self.spread = spread
+        if fill is not None and (type(fill) not in (int, float) or not NEXT_START_FUEL < fill <= FUEL_CAP):
+            raise ValueError(f"the fill is above {NEXT_START_FUEL:g} and up to {FUEL_CAP:g} litres, not {fill!r}")
+        self.spread, self.fill = spread, fill
         self.flying = start == "flying"
         self.line = Line(line_trace)
         self.positions = positions
@@ -466,7 +465,7 @@ class Field:
         self.flying, self.chequered, self._finish_order = False, False, []
         self.released_at, self._release, self.box_lead, self.boxed = None, False, None, 0
         for i, c in enumerate(running):
-            c.requests, c.pit, c.rejoined, c.extra, c.hold = [], None, False, None, None
+            c.requests, c.pit, c.hold = [], None, None
             c.lap, c.session = 0, c.session + 1
             c.sender.new_session()
             c.odo, c.lat, c.v, c.mode = base - 15.0 - self.gap_m * i, 0.0, 0.0, "grid"
@@ -497,8 +496,7 @@ class Field:
         """Each car drives into the box at its next pit entry and waits for `release`;
         `entries` sets the box order, the first one furthest forward. With `leader_first`
         a car reaching the pit entry before the first of them drives on another lap. In a
-        lobby of `laps` laps each car boxes at the end of its lap `laps - 1`, a car that
-        rejoined the lobby at its next pit entry."""
+        lobby of `laps` laps each car boxes at the end of its lap `laps - 1`."""
         self.released_at, self._release = None, False
         self.box_lead, self.boxed = None, 0
         for i, c in enumerate(self._pick(entries)):
@@ -508,46 +506,43 @@ class Field:
                     self.box_lead = c.entry
 
     def end_session(self, entries=None):
-        """The host ends the race without the cars boxing (a red flag without a lobby crash):
-        each running car stands in its box of a new session of the same room, on lap 0 with
-        its driver, and waits for `release`; `entries` sets the box order as in `box`."""
-        self.released_at, self._release, self.box_lead, self.boxed = None, False, None, 0
-        for i, c in enumerate(self._pick(entries)):
-            if c.mode not in ("grid", "drive", "pit_in", "stand", "pit_out"):
-                continue
-            c.requests, c.rejoined, c.extra = [], False, None
-            c.lap, c.session = 0, c.session + 1
-            c.sender.new_session()
-            stop = PIT_IN_M - i * STALL_M
-            c.odo = math.floor(c.odo / self.line.length) * self.line.length + self.box_station - i * STALL_M
-            c.lat, c.v, c.mode = BOX_LAT_M, 0.0, "stand"
-            c.pit = {"hold": True, "stall": i, "stop": stop, "start_odo": c.odo - stop, "stood": None}
+        """The host ends the race without the cars boxing (a red flag without a lobby crash)
+        and opens a new session of the same room: every running car lines up in `entries`
+        order with its driver, and goes on as in `restart_lobby`."""
+        self._restart_grid([c for c in self._pick(entries) if c.mode not in ("dropped", "off")])
 
-    def open_next(self, stint):
+    def open_next(self, stint, rejoin=()):
         """The lobby of 0-based `stint` opens while the current one still races: each running
         car's next driver starts there on the grid with NEXT_START_FUEL, drives lap 1 and
         waits in the box. Once
         its team's old car stood in the old lobby's box (the go signal, which never waits for
         the broadcast's switch), the next car changes tyres in TYRE_CHANGE_S, then refuels to
         its own fill at REFUEL_LPS, leaves
-        and takes over; the old sender stops. `allow_change` releases a driver staying on."""
+        and takes over; the old sender stops.
+        A dropped team of `rejoin` starts there with its next driver too, and waits in its
+        box for `rejoin`: nobody joins a session that runs."""
         if stint < 0:
             raise DriveError("a stint counts from 1")
         if self.next_stint is not None:
             raise DriveError("the open next lobby has teams still to change")
+        back = self._pick(rejoin)
+        for c in back:
+            if c.mode != "dropped":
+                raise DriveError(f"{c.entry!r} is not dropped")
+        for c in self.cars:
+            if (c in back or c.mode not in ("dropped", "off")) \
+                    and c.senders[min(stint, len(c.senders) - 1)] is c.sender:
+                raise DriveError(f"{c.entry!r} has no other driver for stint {stint + 1}: nobody drives in two lobbies")
         self.next_stint, self.change_allowed = stint, False
         for c in self.cars:
-            if c.mode in ("dropped", "off"):
+            if c.mode in ("dropped", "off") and c not in back:
                 continue
             nxt = min(stint, len(c.senders) - 1)
-            if c.senders[nxt] is c.sender:
-                c.stay = True               # starts the new session in its box at the change
-                continue
             twin = Car(c.k, c.entry, c.senders, c.base, NEXT_START_FUEL, self.gap_m)
             twin.active, twin.owner, twin.session = nxt, c, c.session + 1
-            twin.fill = round(self.rnd.uniform(*NEXT_FILL_L), 1)
+            twin.fill = self.fill or round(self.rnd.uniform(*NEXT_FILL_L), 1)
             twin.mode = "drive"
-            twin.requests = [{"hold": True, "change": True, "stall": 0, "lap": 1}]
+            twin.requests = [{"hold": True, "rejoin" if c in back else "change": True, "stall": 0, "lap": 1}]
             twin.sender.new_session()
             c.next = twin
 
@@ -560,35 +555,17 @@ class Field:
         twin.early = True
 
     def allow_change(self):
-        """The broadcast switched stints: a driver staying on starts its new session, and the
-        next car of a team whose old car dropped gets its go; the stint moves on once every
-        team changed. The other next cars go on their old car's change stop alone."""
+        """The broadcast switched stints: the next car of a team whose old car dropped gets its
+        go, and the stint moves on once every team changed. The other next cars go on their old
+        car's change stop alone."""
         self.change_allowed = True
         self._advance()
 
     def _advance(self):
         """Every team changed: the next lobby's stint is the current one."""
         if self.next_stint is not None and self.change_allowed and \
-                not any(c.next is not None or c.stay for c in self.cars):
+                not any(c.next is not None for c in self.cars):
             self.stint, self.next_stint = self.next_stint, None
-
-    def lobby(self, stint):
-        """The lobby of 0-based `stint` opens: its drivers stand in the box beside the
-        cars waiting there, on lap 0 of a new session."""
-        if stint < 0:
-            raise DriveError("a stint counts from 1")
-        self.stint = stint
-        for c in self.cars:
-            if c.mode != "stand" or not c.pit.get("hold"):
-                continue
-            nxt = min(stint, len(c.senders) - 1)
-            c.rejoined = False
-            if c.senders[nxt] is c.sender:
-                c.lap = 0
-                c.sender.new_session()
-            else:
-                c.extra = nxt
-                c.senders[nxt].new_session()
 
     def crash(self):
         """The GT7 lobby crashes: every sending car's connection ends at once, where it is."""
@@ -597,7 +574,6 @@ class Field:
         for c in self.cars:
             if c.mode not in ("dropped", "off"):
                 c.mode, c.v, c.pit, c.requests = "dropped", 0.0, None, []
-                c.stay = False
         self.box_lead = None
 
     def restart_lobby(self, stint, order):
@@ -611,10 +587,17 @@ class Field:
             if c.mode != "dropped":
                 raise DriveError(f"{c.entry!r} is not waiting after a lobby crash")
         self.stint = stint
+        for c in cars:
+            c.active = min(stint, len(c.senders) - 1)
+        self._restart_grid(cars)
+
+    def _restart_grid(self, cars):
+        """`cars` stand on the grid of a new session in that order; after `start` each drives
+        lap 1 and holds in the box at its end. GT7 starts no car from the box."""
         self.released_at, self._release, self.box_lead, self.boxed = None, False, None, 0
         session = max(c.session for c in self.cars) + 1
         for i, c in enumerate(cars):
-            c.active, c.extra, c.rejoined, c.session = min(stint, len(c.senders) - 1), None, False, session
+            c.session, c.muted = session, False
             c.sender.new_session()
             c.lap, c.odo, c.lat, c.v, c.mode, c.pit = 0, -15.0 - self.gap_m * i, 0.0, 0.0, "grid", None
             c.requests = [{"hold": True, "stall": i, "lap": 1}]
@@ -662,20 +645,13 @@ class Field:
         car.muted = False
 
     def rejoin(self, entry, seconds=5.0):
-        """A dropped car's driver of the current stint joins a new session in the box and
-        leaves after `seconds`, at least REJOIN_STAND_S."""
-        car = self.car(entry)
-        if car.mode != "dropped":
-            raise DriveError(f"{entry!r} is not dropped")
-        car.active = max(car.active, min(self.stint, len(car.senders) - 1))   # a car that took over keeps its driver
-        car.extra = None
-        car.sender.new_session()
-        car.lap, car.rejoined, car.muted = 0, True, False
-        lap_start = math.floor(car.odo / self.line.length) * self.line.length
-        car.odo = lap_start + self.box_station
-        car.lat, car.v, car.mode = BOX_LAT_M, 0.0, "stand"
-        car.pit = {"seconds": max(float(seconds), REJOIN_STAND_S), "stall": 0, "stop": PIT_IN_M,
-                   "start_odo": car.odo - PIT_IN_M, "stood": None, "rejoin": True, "posted": None}
+        """The next driver of a dropped team, who started the open lobby with the others,
+        leaves its box `seconds` from now, once it stood there at least REJOIN_STAND_S."""
+        twin = self.car(entry).next
+        req = next((r for r in ([twin.pit or {}] + twin.requests if twin else []) if r.get("rejoin")), None)
+        if req is None:
+            raise DriveError(f"{entry!r} did not start the next lobby as a rejoining team")
+        req["seconds"] = float(seconds)
 
     def chequer(self, done=()):
         """The chequered flag is out: the cars in `done` have finished and stop sending, and
@@ -683,7 +659,7 @@ class Field:
         GT7; every other car stops once it next crosses the line."""
         self.chequered = True
         for c in self.cars:
-            c.next, c.stay, c.hold = None, False, None         # no team changes after the flag
+            c.next, c.hold = None, None         # no team changes after the flag
         self.next_stint = None
         finished = self._pick(list(done))
         flags = [c.sender.line_t for c in finished if c.sender.line_t is not None]
@@ -701,7 +677,7 @@ class Field:
         """The senders of `entries` (default all) close."""
         for c in self._pick(entries):
             c.mode, c.v, c.requests = "off", 0.0, []
-            c.next, c.stay = None, False
+            c.next = None
             if self.box_lead == c.entry:
                 self.box_lead = None
 
@@ -796,12 +772,6 @@ class Field:
         if car.next is not None and car.next.early and car.next.mode != "stand":
             self._take_over(car.next)
             return False
-        if car.stay and self.change_allowed and p.get("hold"):
-            if "restart" not in p:
-                p["restart"] = now
-                car.lap, car.session = 0, car.session + 1
-                car.sender.new_session()
-            return now - p["restart"] >= CHANGE_STOP_S
         if p.get("change"):
             if "go" not in p:
                 old = car.owner
@@ -818,17 +788,16 @@ class Field:
             if refuel > 0:
                 car.fuel = min(car.fill, p["fuel0"] + refuel * REFUEL_LPS)
             return car.fuel >= car.fill
+        if p.get("rejoin"):
+            if "seconds" not in p:
+                return False
+            p.setdefault("go", now)
+            # the relay must see it stand: a catch-up step posts no batch
+            return (now - p["go"] >= p["seconds"] and p.get("posted") is not None
+                    and now - p["posted"] >= REJOIN_STAND_S)
         if p.get("hold"):
             return self.released_at is not None and "delay" in p and now >= self.released_at + p["delay"]
-        if p.get("rejoin") and (p["posted"] is None or now - p["posted"] < REJOIN_STAND_S):
-            return False      # the relay must see it stand: a catch-up step posts no batch
         return now - p["stood"] >= p["seconds"]
-
-    def _box_lap_reached(self, lap):
-        """A rejoined car's counter restarted: it boxes once a car of its lobby that did not
-        rejoin reached `lap`."""
-        return not lap or any(c.lap >= lap for c in self.cars
-                              if not c.rejoined and c.mode not in ("dropped", "off"))
 
     def _take_over(self, twin):
         """`twin` leaves its box: it is its team's car from now on, the old one stops."""
@@ -867,8 +836,7 @@ class Field:
             pos = car.odo % length
             waits = car.requests and (
                 (car.owner is None and self.box_lead not in (None, car.entry) and car.requests[0].get("hold"))
-                or (car.lap < (car.requests[0].get("lap") or 0)
-                    if not car.rejoined else not self._box_lap_reached(car.requests[0].get("lap"))))
+                or car.lap < (car.requests[0].get("lap") or 0))
             if car.requests and not waits and entry_s <= pos < entry_s + speed * dt + 1:
                 if car.owner is None and self.box_lead == car.entry and car.requests[0].get("hold"):
                     self.box_lead = None
@@ -888,22 +856,16 @@ class Field:
                 car.odo = p["start_odo"] + p["stop"]
                 car.lat = BOX_LAT_M
                 car.mode, car.v = "stand", 0.0
-                if p.get("hold") and not p.get("change"):
+                if p.get("hold") and car.owner is None:
                     self.boxed += 1
         elif car.mode == "stand":
-            if post and car.pit.get("rejoin") and car.pit["posted"] is None:
+            if post and car.pit.get("rejoin") and car.pit.get("posted") is None:
                 car.pit["posted"] = now
             if self._stand_done(car, now):
-                if car.extra is not None:
-                    car.active, car.extra = car.extra, None
-                    car.lap = 0
                 car.fuel = car.fill if car.owner is not None else FUEL_CAP
                 car.mode, car.pit["q"], car.left_at = "pit_out", 0.0, now
                 if car.owner is not None and not car.early:
                     self._take_over(car)
-                elif car.stay and "restart" in car.pit:
-                    car.stay = False
-                    self._advance()
         elif car.mode == "pit_out":
             p = car.pit
             accel = car.pace ** 2 / (2 * PIT_IN_M)
@@ -929,8 +891,6 @@ class Field:
             self._post(car.sender, car.lap, speed, x, z, car.fuel, place)
         if car.flagged and car.flag_sent_at is None:
             car.flag_sent_at = now
-        if car.extra is not None and car.mode == "stand":
-            self._post(car.senders[car.extra], 0, 0.0, x, z, FUEL_CAP, place)
 
     def _post(self, sender, lap, speed, x, z, fuel, place=(None, None)):
         if sender.code is None:

@@ -24,8 +24,8 @@ real relay and the real Control Center, with every external party simulated. It:
 - runs the same way on a maintainer machine and in CI, started deliberately,
 - names its screenshots so the slide deck and the wiki images can be taken from one run.
 
-Not a goal: a load test, a test of real OBS, YouTube, Twitch, Discord or Tailscale, or a
-required check on pull requests.
+Not a goal: a load test, or a test of real OBS, YouTube, Twitch, Discord or Tailscale. Since
+#1583 every bundled scenario is part of the required CI check.
 
 ## Overview
 
@@ -197,7 +197,7 @@ families (multiclass, tyres, approval corrections and more) still come from thei
 `.github/workflows/event-sim.yml`, `workflow_dispatch` only, inputs `scenario` (default
 `quick`) and `profile` (`quick` or `full`). Ubuntu runner, Playwright Chromium and ffmpeg
 installed, timeout 30 minutes for `quick` and 120 for `full`. The report and the shots are
-uploaded as an artifact kept 14 days. It is not a required check.
+uploaded as an artifact kept 14 days. Since #1583 `ci.yml` plays all of them on every PR and on main.
 
 In CI the runner is the boundary and no containment unit is used. Locally every scenario runs
 inside the E2E containment unit with its 2 GiB memory cap (`tools/e2e_safety.py`), and `full`

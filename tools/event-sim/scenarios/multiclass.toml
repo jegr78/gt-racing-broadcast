@@ -91,8 +91,9 @@ id = "register"
 at = "after:cockpit2"
 role = "drivers"
 do = "register"
-# Every car keeps its grid slot's pace, so the class order the checks name cannot swap on a busy runner.
-args = { spread = 0 }
+# Every car keeps its grid slot's pace and refuels the same amount at a driver change, so the
+# class order the checks name cannot swap.
+args = { spread = 0, fill = 80 }
 expect = ["result('register').registered == 18"]
 
 [[step]]
@@ -227,11 +228,28 @@ do = "class_filter"
 args = { class = "" }
 
 [[step]]
-id = "box1"
+id = "open2"
 at = "after:timing"
 role = "drivers"
+do = "next_lobby"
+args = { stint = 2 }
+expect = ["page('drivers').next_waiting == 6"]
+
+[[step]]
+id = "next_boxed2"
+at = "after:open2"
+role = "api"
+do = "get"
+args = { path = "/drivers/race" }
+expect = ["page('drivers').next_standing == 6"]
+timeout = "2m"
+
+[[step]]
+id = "box1"
+at = "after:next_boxed2"
+role = "drivers"
 do = "box"
-expect = ["page('drivers').standing == 6"]
+expect = ["page('drivers').boxed == 6"]
 timeout = "90s"
 
 [[step]]
@@ -254,23 +272,23 @@ expect = ["'comms2' in obs.program_channels", "'comms1' not in obs.program_chann
 timeout = "90s"
 
 [[step]]
-id = "lobby2"
+id = "change2"
 at = "after:next2"
 role = "drivers"
-do = "lobby"
-args = { stint = 2 }
+do = "change"
 
 [[step]]
-id = "release2"
-at = "after:lobby2+5s"
-role = "drivers"
-do = "release"
-expect = ["page('drivers').driving == 6"]
-timeout = "60s"
+id = "changed2"
+at = "after:change2"
+role = "api"
+do = "get"
+args = { path = "/drivers/race" }
+expect = ["page('drivers').driving == 6", "page('drivers').next_waiting == 0"]
+timeout = "3m"
 
 [[step]]
 id = "stint2_lap"
-at = "after:release2+30s"
+at = "after:changed2+30s"
 role = "api"
 do = "get"
 args = { path = "/drivers/race" }
@@ -279,11 +297,28 @@ expect = ["row(race.entries, 'entry', 'Apex Works #11').driver == 'Driver 11-2'"
           "len(result('stint2_lap').entries) == 6"]
 
 [[step]]
-id = "box2"
+id = "open3"
 at = "after:stint2_lap"
 role = "drivers"
+do = "next_lobby"
+args = { stint = 3 }
+expect = ["page('drivers').next_waiting == 6"]
+
+[[step]]
+id = "next_boxed3"
+at = "after:open3"
+role = "api"
+do = "get"
+args = { path = "/drivers/race" }
+expect = ["page('drivers').next_standing == 6"]
+timeout = "2m"
+
+[[step]]
+id = "box2"
+at = "after:next_boxed3"
+role = "drivers"
 do = "box"
-expect = ["page('drivers').standing == 6"]
+expect = ["page('drivers').boxed == 6"]
 timeout = "90s"
 
 [[step]]
@@ -305,23 +340,23 @@ expect = ["'comms3' in obs.program_channels", "'comms2' not in obs.program_chann
 timeout = "90s"
 
 [[step]]
-id = "lobby3"
+id = "change3"
 at = "after:next3"
 role = "drivers"
-do = "lobby"
-args = { stint = 3 }
+do = "change"
 
 [[step]]
-id = "release3"
-at = "after:lobby3+5s"
-role = "drivers"
-do = "release"
-expect = ["page('drivers').driving == 6"]
-timeout = "60s"
+id = "changed3"
+at = "after:change3"
+role = "api"
+do = "get"
+args = { path = "/drivers/race" }
+expect = ["page('drivers').driving == 6", "page('drivers').next_waiting == 0"]
+timeout = "3m"
 
 [[step]]
 id = "gt3_laps"
-at = "after:release3"
+at = "after:changed3"
 role = "race_control"
 do = "class_laps"
 args = { class = "GT3", stint = "Stint 3", laps = 1 }

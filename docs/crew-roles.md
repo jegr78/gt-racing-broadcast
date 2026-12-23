@@ -14,6 +14,8 @@ simplifies the many manual steps of an event.
 - Once the host starts a session, nothing in it can change. GT7 ends the session
   itself and everyone returns to the lobby main screen.
 - A driver with a disconnect (DC) can not join the running session again.
+- No race starts from the box, in any mode. Where cars wait in the box (a stint change, a DC
+  rejoin, an endurance restart), every car starts the race and comes in at the end of lap 1.
 
 ## Roles
 
@@ -45,7 +47,7 @@ one reason: every sender stops at once. Others are a mass crash with many damage
 cars or a car stuck at the start, where every car keeps sending.
 
 After a lobby crash the host opens a new lobby with the grid of before the red flag
-and starts the race. How the race goes on from there is specific to the league and
+and starts the race. Without a lobby crash the host ends the race and starts a new session. How the race goes on from there is specific to the league and
 the event. In an endurance race every car drives lap 1 back into the box, never a
 car waiting in the box at lap 0. Race Control sets the restart lobby's lap count by
 hand and releases the cars by the league rule.
