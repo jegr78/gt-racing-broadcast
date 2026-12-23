@@ -283,9 +283,9 @@ def t_relay_pages_share_cached_samples_without_outbound_requests():
                 now[0] = 220
                 rows = {row["id"]: row for row in data()["widgets"]}
                 assert (
-                    rows[automatic["id"]]["availability"] == "stale"
-                    and not rows[automatic["id"]]["available"]
-                )
+                    rows[automatic["id"]]["available"]
+                    and rows[automatic["id"]]["value"] == 0
+                ), "an expired like count shows 0 instead of hiding"
                 assert (
                     rows[manual["id"]]["available"]
                     and rows[manual["id"]]["value"] == 18

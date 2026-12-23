@@ -179,6 +179,8 @@ NET_METRICS = {
     ("twitch", "followers"),
 }
 COMBINED_SOURCES = ("youtube", "twitch")
+# Counts of the running broadcast: their widgets show 0 without a value instead of hiding.
+ZERO_METRICS = ("viewers", "likes")
 HOLD_SECONDS = 120
 
 
@@ -591,9 +593,11 @@ class Runtime:
     def _on_air(self, widget):
         now = self.clock()
         row = normalize(widget, self.cache.read(widget["source"], widget["metric"]), now=now)
-        if widget["metric"] == "viewers" and not row["available"]:
-            # Viewer widgets stay on air: no count shows as 0.
-            row = normalize(widget, Sample(0, "available", now, age_seconds=0), now=now)
+        if widget["metric"] in ZERO_METRICS and not row["available"]:
+            # As a total, since a net goal without its baseline would hide again.
+            total = {**widget, "mode": "total"}
+            row = {**normalize(total, Sample(0, "available", now, age_seconds=0), now=now),
+                   "mode": widget["mode"]}
         return row
 
     def _rotate(self, widget, rows):

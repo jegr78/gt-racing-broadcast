@@ -608,12 +608,13 @@ def t_combined_viewers_add_both_platforms_and_survive_one_missing():
     assert not shown(offline, None)[0], "Runtime turns this into the on-air 0"
 
 
-def t_viewer_widgets_stay_on_air_with_zero_and_other_metrics_still_hide():
+def t_viewers_and_likes_stay_on_air_with_zero_and_other_metrics_still_hide():
     with tempfile.TemporaryDirectory() as td:
         path, now = Path(td) / "audience.json", [100.0]
         store = Store(path, clock=lambda: now[0])
         for source, metric in (("youtube", "viewers"), ("twitch", "viewers"),
-                               ("combined", "viewers"), ("youtube", "likes")):
+                               ("combined", "viewers"), ("youtube", "likes"),
+                               ("youtube", "subscribers")):
             store.create({"label": source + metric, "source": source,
                           "metric": metric, "target": 50})
         cache = aw.MetricCache(clock=lambda: now[0], monotonic=lambda: now[0])
@@ -626,13 +627,17 @@ def t_viewer_widgets_stay_on_air_with_zero_and_other_metrics_still_hide():
             return row["available"] and row["value"] == 0 and row["fill"] == 0 and row["holdFor"] == 120
 
         got = rows()
-        assert all(zero(row) for key, row in got.items() if key[1] == "viewers"), got
-        assert not got[("youtube", "likes")]["available"], "unknown likes are not 0"
+        assert all(zero(row) for key, row in got.items() if key[1] != "subscribers"), got
+        assert not got[("youtube", "subscribers")]["available"], "unknown subscribers are not 0"
         cache.publish("youtube", "viewers", Sample(7, "available", 100))
         got = rows()
         assert got[("youtube", "viewers")]["value"] == got[("combined", "viewers")]["value"] == 7
         now[0] = 221.0
-        assert all(zero(row) for key, row in rows().items() if key[1] == "viewers")
+        assert all(zero(row) for key, row in rows().items() if key[1] != "subscribers")
+        net = store.create({"label": "Net likes", "source": "youtube", "metric": "likes",
+                            "mode": "net", "target": 50})["id"]
+        row = next(w for w in runtime.data()["widgets"] if w["id"] == net)
+        assert zero(row) and row["mode"] == "net", "a net goal without a baseline shows 0 too"
 
 
 def refusal(call, *args):

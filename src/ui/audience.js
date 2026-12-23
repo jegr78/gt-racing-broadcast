@@ -33,12 +33,12 @@
     if (track) track.hidden = !hasTarget || !Number.isFinite(row.fill);
     if (fill) fill.style.width = Number.isFinite(row.fill) ? Math.max(0,Math.min(100,row.fill)) + '%' : '0%';
   }
-  // A viewer widget stays on air with 0 when its count expires; every other metric hides.
+  // Viewers and likes stay on air with 0 when their count expires; every other metric hides.
   function expire(root, now = performance.now()) {
     widgets(root).forEach(el => {
       const held = deadlines.get(el);
       if (!held || now < held.at) return;
-      if (held.row.metric !== 'viewers') { el.hidden = true; return; }
+      if (!['viewers','likes'].includes(held.row.metric)) { el.hidden = true; return; }
       const start = Number.isFinite(held.row.start) ? held.row.start : 0;
       const percentage = Number.isFinite(held.row.target) ? -start * 100 / (held.row.target - start) : null;
       paint(el,{...held.row,value:0,percentage,fill:percentage});
