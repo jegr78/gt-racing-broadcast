@@ -136,6 +136,7 @@ def t_device_polling_obeys_pending_slow_down_and_only_public_status_is_exposed()
         "viewers": True,
         "subscriptions": True,
         "followers": True,
+        "title": False,
     }
     assert all(secret not in str(status) for secret in (PRIVATE, ACCESS, REFRESH))
     pair, identity, target = attempt.approved()
@@ -164,6 +165,7 @@ def t_missing_scope_or_wrong_account_keeps_viewer_permission_usable():
             "viewers": True,
             "subscriptions": False,
             "followers": True,
+            "title": False,
         }
 
 

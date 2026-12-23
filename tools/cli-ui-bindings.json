@@ -155,6 +155,10 @@
     "handler": "fetchSimulcast",
     "surface": "ui/control-center.html"
   },
+  "simulcast title": {
+    "handler": "saveTwitchTitle",
+    "surface": "ui/control-center.html"
+  },
   "status": {
     "handler": "refresh",
     "surface": "ui/control-center.html"

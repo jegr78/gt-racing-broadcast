@@ -396,6 +396,15 @@
         </section>
 
         <section>
+          <div class="viewhead"><h3>Twitch title</h3>
+            <span class="sub">solo simulcast to YouTube and Twitch</span></div>
+          <div class="row"><span class="name">Title</span>
+            <label class="grow"><input type="checkbox" id="prof-twtitle"> Twitch title follows the YouTube title</label></div>
+          <div class="enverr" id="prof-twtitle-err" hidden></div>
+          <p class="envhint">Start Part reads the title of the live or next planned <b>public</b> stream on the YouTube channel and sets it on Twitch before OBS sends. A title changed on YouTube during the stream reaches Twitch within about a minute. A title typed on Twitch is overwritten, the category stays. Without a title, or when Twitch refuses, the stream starts anyway and the Director Panel's log says why. After turning it on, open <b>Twitch connection</b> under the overlay builder's audience widgets once and approve again. <b>TWITCH_TITLE_SYNC</b> in profile.env, default off, same as <code>racecast simulcast title on|off</code>.</p>
+        </section>
+
+        <section>
           <div class="viewhead"><h3>League service</h3>
             <span class="sub">the league's own management service: event, races, widgets, results</span></div>
           <div class="row"><span class="name">Service</span>
@@ -1207,7 +1216,7 @@ function showView(name) {
   if (name === 'home') fetchEventTitle();
   if (name === 'home') { fetchEventTrack(); fetchEventInvite(); fetchEventTiming(); fetchEventRace(); }
   if (name === 'home' || name === 'profile') fetchDriverTelemetry();
-  if (name === 'profile') fetchFlagSignals();
+  if (name === 'profile') { fetchFlagSignals(); fetchTwitchTitle(); }
 }
 
 let _reportPath = null;
@@ -1707,6 +1716,27 @@ async function saveFlagSignals(onAir) {
   $('prof-flags').value = d.on_air;
 }
 $('prof-flags').addEventListener('change', e => saveFlagSignals(e.target.value));
+
+let twTitleSeq = 0;
+async function fetchTwitchTitle() {
+  const seq = ++twTitleSeq;
+  let d;
+  try { d = await (await fetch('/api/twitch-title', {cache: 'no-store'})).json(); }
+  catch (e) { return; }
+  if (seq === twTitleSeq && d && d.ok) $('prof-twtitle').checked = d.on;
+}
+async function saveTwitchTitle(on) {
+  ++twTitleSeq;
+  let d;
+  try {
+    d = await (await fetch('/api/twitch-title', {method: 'POST', headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({expectedProfile: activeProfile, on})})).json();
+  } catch (e) { d = {ok: false, error: 'Control Center not reachable.'}; }
+  $('prof-twtitle-err').hidden = !!d.ok;
+  if (!d.ok) { $('prof-twtitle-err').textContent = d.error || 'could not save the Twitch title setting'; fetchTwitchTitle(); return; }
+  $('prof-twtitle').checked = d.on;
+}
+$('prof-twtitle').addEventListener('change', e => saveTwitchTitle(e.target.checked));
 
 // The event's driver telemetry invite link (Home; #1111)
 // A reply older than the newest request (a poll sent before "New link") is dropped.
@@ -4528,6 +4558,7 @@ async function twitchPoll(session,initial=false) {
       lines.push('Viewers: '+(permissions.viewers ? 'permitted' : 'unavailable'));
       lines.push('Active subscriptions: '+(permissions.subscriptions ? 'permitted' : 'requires selected broadcaster ownership and subscription scope'));
       lines.push('Followers: '+(permissions.followers ? 'permitted' : 'unavailable'));
+      if (permissions.title) lines.push('Stream title: permitted');
     }
     if (result.connected) for (const [metric,row] of Object.entries(result.metrics || {})) {
       lines.push(metric+': '+row.availability+(row.available ? ' · '+new Intl.NumberFormat('en-US').format(row.value) : '')+(row.reason ? ' · '+row.reason : ''));

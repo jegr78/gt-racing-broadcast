@@ -2031,6 +2031,9 @@ async function submitPart(){
     $("#partActionBtn").hidden = true;
     return;   // the relay is tearing down, so further polling will fail
   }
+  if (res.twitch_title) log(res.twitch_title.ok
+    ? "Twitch title: " + res.twitch_title.title
+    : "Twitch title not changed: " + res.twitch_title.error, res.twitch_title.ok ? "ok" : "err");
   // After a transition, drop the cached OBS state so the next /parts/data reads
   // the fresh stream truth instead of the pre-action value.
   lastStreamActive = null;

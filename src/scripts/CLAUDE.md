@@ -185,6 +185,15 @@ its mode, and a live start replaces a simulation daemon. In simulation a pusher 
 `RACECAST_SIM_RTMP` or refuses. Spec:
 `docs/superpowers/specs/2026-12-21-solo-simulcast-design.md`.
 
+**Twitch title sync (`twitch_title.py`).** With `TWITCH_TITLE_SYNC=1` Start Part reads the
+YouTube channel's public streams list (live first, else the next planned) and sets that
+title through `audience_twitch_connection.Service.set_title` before OBS sends; a thread
+follows a changed live title every 60 s while the daemon reports `publishing`. A failure is
+a note in the `/parts/start` answer (`twitch_title`), never a failed start. The device
+approval asks for `channel:manage:broadcast` only while the switch is on; an older approval
+keeps serving the widgets. The call is refused when the connected channel is not the
+Channel tab's Twitch channel or not the approving account. Off in simulation.
+
 ## Simulation mode (`simulation.py`, #1228)
 `RACECAST_SIMULATION=1` or the global `racecast --simulation` (consumed in `_bootstrap` by
 `_apply_simulation_flag`, which also copies `RACECAST_SIMULATION`/`RACECAST_SIM_*` from the

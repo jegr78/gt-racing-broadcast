@@ -629,6 +629,11 @@ def make_handler(ctx):
                     return self._json({"ok": False,
                                        "error": f"relay stats failed: {exc}"},
                                       code=500)
+            if path == "/api/twitch-title":
+                try:
+                    return self._json(ctx["twitch_title"]())
+                except Exception as exc:
+                    return self._json({"ok": False, "error": f"Twitch title setting read failed: {exc}"}, code=500)
             if path == "/api/flag-signals":
                 try:
                     return self._json(ctx["flag_signals"]())
@@ -1317,6 +1322,21 @@ def make_handler(ctx):
                     result = ctx["driver_telemetry"](choice=body.get("choice"), league=body.get("league"))
                 except Exception as exc:
                     return self._json({"ok": False, "error": f"could not switch driver telemetry: {exc}"},
+                                      code=500)
+                return self._json(result, code=200 if result.get("ok") else 400)
+            if path == "/api/twitch-title":
+                body = self._body_json()
+                if body is None:
+                    return self._json({"ok": False, "error": self._body_error}, code=400)
+                if (body.get("expectedProfile") or None) != (ctx.get("active_profile", lambda: None)() or None):
+                    return self._json({"ok": False, "error": "Active league changed. Reload and try again"},
+                                      code=409)
+                if not isinstance(body.get("on"), bool):
+                    return self._json({"ok": False, "error": "set on (true or false)"}, code=400)
+                try:
+                    result = ctx["twitch_title"](body["on"])
+                except Exception as exc:
+                    return self._json({"ok": False, "error": f"could not save the Twitch title setting: {exc}"},
                                       code=500)
                 return self._json(result, code=200 if result.get("ok") else 400)
             if path == "/api/flag-signals":

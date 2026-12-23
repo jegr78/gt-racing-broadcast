@@ -170,7 +170,8 @@ macOS/Linux, so after a wake only the wall clock shows that a token expired. A
 wall-clock jump can only make a rotation earlier. No failed read or refresh can
 extend the original cache deadline.
 
-The requested scope is only `channel:read:subscriptions`. Granted validation
+The requested scope is `channel:read:subscriptions`, plus `channel:manage:broadcast` only
+while the profile's `TWITCH_TITLE_SYNC` is on. Granted validation
 scopes and the authenticated user ID determine actual subscription capability.
 Do not turn a subscription scope/owner failure into zero or make permitted viewer
 counts unavailable. The ordinary anonymous chat connection needs no changes.

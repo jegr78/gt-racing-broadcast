@@ -12,6 +12,8 @@ from audience_widgets import MetricCache, Sample, Store, normalize, wanted_metri
 from audience_twitch_device import Attempt
 from audience_twitch_refresh import Rotation
 import audience_twitch as tw
+import broadcast_chat
+import twitch_title
 
 METRICS = ("viewers", "subscriptions", "followers")
 METRIC_ERROR = (
@@ -73,6 +75,7 @@ class Service:
         monotonic=time.monotonic,
     ):
         self.owner = Path(profile).name
+        self.profile_env = Path(profile) / "profile.env"
         self.files = CredentialFiles(
             Path(profile) / "audience-twitch.json",
             Path(runtime) / "audience-twitch.json",
@@ -215,7 +218,49 @@ class Service:
                 and tw.SCOPE in self.account["scopes"]
             ),
             "followers": self.ready,
+            "title": bool(
+                self.ready
+                and self.target
+                and self.account
+                and self.target["id"] == self.account["id"]
+                and tw.TITLE_SCOPE in self.account["scopes"]
+            ),
         }
+
+    def set_title(self, title, channel):
+        """Set the stream title of the connected channel. "" or the reason it did not
+        work; `channel` is the Channel tab's Twitch entry, which must be the same one."""
+        with self.lock:
+            self._expire_authorization()
+            if not self.ready:
+                return tw.reauthorize("Twitch is not connected") if self.pair is None else (
+                    "the Twitch authorization is being renewed"
+                )
+            if not self._permissions()["title"]:
+                return tw.reauthorize(
+                    "the Twitch approval does not allow changing the title of this channel"
+                )
+            wanted = (broadcast_chat.twitch_login(channel) or "").lower()
+            if wanted != self.target["login"]:
+                return "Twitch is connected to %s, the Channel tab names %s" % (
+                    self.target["login"], wanted or "no Twitch channel")
+            generation = self.generation
+            client, access, ident = self.client, self.pair["access"], self.target["id"]
+        try:
+            self.fetch("title", client, access=access, channel=ident, title=title)
+        except tw.APIError as error:
+            if error.code == "auth":
+                with self.lock:
+                    if self._current(generation):
+                        self.validation_due = 0  # the worker validates, then refreshes
+                        self.wake.set()
+                return "Twitch rejected the authorization; racecast renews it"
+            if error.code == "permission":
+                return "Twitch does not allow this account to change the title"
+            return str(error)
+        except ValueError:
+            return "Twitch does not accept this title"
+        return ""
 
     def status(self):
         with self.lock:
@@ -263,6 +308,9 @@ class Service:
                     clock=self.clock,
                     monotonic=self.monotonic,
                     lock=self.lock,
+                    scopes=tw.SCOPE + " " + tw.TITLE_SCOPE
+                    if twitch_title.enabled(self.profile_env)
+                    else None,
                 )
                 if self.setup:
                     self.setup.cancel()
