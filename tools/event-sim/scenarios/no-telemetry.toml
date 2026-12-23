@@ -1,0 +1,138 @@
+# A league without driver telemetry, the default of a new profile: two stints, two
+# commentators, no driver link, tower or race counting. The director sets and starts the race
+# timer by hand, Race Control's RED FLAG raises banner and cover, the director lowers them,
+# and NEXT hands over to stint 2.
+description = "Driver telemetry off: hand timer, red flag cover, handover and stop, with no driver data anywhere."
+max_minutes = 10
+
+[event]
+stints = 2
+cars = 4
+parts = 2
+seed = 7
+driver_telemetry = false
+
+[[event.commentators]]
+name = "Comms 1"
+channel = "comms1"
+scheduled = true
+
+[[event.commentators]]
+name = "Comms 2"
+channel = "comms2"
+scheduled = true
+
+[[step]]
+id = "relay_up"
+role = "api"
+do = "get"
+args = { path = "/status" }
+expect = ["relay.up"]
+
+[[step]]
+id = "start_event"
+at = "after:relay_up"
+role = "producer"
+do = "start_event"
+expect = ["obs.scene == 'Standby'",
+          "relay.up",
+          "not relay.status.driver_telemetry"]
+
+[[step]]
+id = "warm_a"
+at = "after:start_event"
+role = "director"
+do = "view"
+args = { area = "handover" }
+expect = ["relay.status.feeds.A.state == 'serving'"]
+timeout = "90s"
+
+[[step]]
+id = "stint1_on_air"
+at = "after:warm_a"
+role = "director"
+do = "scene"
+args = { scene = "Stint" }
+expect = ["'comms1' in obs.program_channels"]
+timeout = "90s"
+
+[[step]]
+id = "go_live"
+at = "after:stint1_on_air"
+role = "director"
+do = "start_part"
+expect = ["obs.streaming"]
+
+[[step]]
+id = "timer"
+at = "after:go_live"
+role = "director"
+do = "timer"
+args = { duration = "0:30:00" }
+expect = ["relay.get('/timer/data').duration_s == 1800"]
+timeout = "15s"
+
+[[step]]
+id = "timer_start"
+at = "after:timer"
+role = "director"
+do = "timer_key"
+args = { key = "START" }
+expect = ["relay.status.timer.remaining_s < 1800", "relay.status.timer.remaining_s > 1700"]
+timeout = "20s"
+
+[[step]]
+id = "red_flag"
+at = "after:timer_start"
+role = "race_control"
+do = "red_flag"
+expect = ["relay.get('/setup/data').fields.racecontrol == 'Red Flag - Race Suspended'",
+          "obs.shown('Stint', 'Standby Cover')",
+          "'comms1' not in obs.program_channels"]
+timeout = "20s"
+shot = { name = "desk-without-telemetry", role = "race_control" }
+
+[[step]]
+id = "flag_down"
+at = "after:red_flag+5s"
+role = "director"
+do = "red_flag"
+args = { on = false }
+expect = ["not obs.shown('Stint', 'Standby Cover')",
+          "'comms1' in obs.program_channels"]
+timeout = "30s"
+
+[[step]]
+id = "warm_b"
+at = "after:flag_down"
+role = "director"
+do = "view"
+args = { area = "handover" }
+expect = ["relay.status.handover_next.stint == 2",
+          "relay.status.feeds[relay.status.handover_next.feed].state == 'serving'"]
+timeout = "90s"
+
+[[step]]
+id = "next2"
+at = "after:warm_b"
+role = "director"
+do = "next"
+expect = ["'comms2' in obs.program_channels",
+          "'comms1' not in obs.program_channels",
+          "relay.status.live.stint == 2"]
+timeout = "90s"
+
+[[step]]
+id = "off_air"
+at = "after:next2"
+role = "director"
+do = "end_part"
+expect = ["not obs.streaming"]
+
+[[step]]
+id = "stop_event"
+at = "after:off_air"
+role = "producer"
+do = "stop_event"
+expect = ["not relay.up"]
+timeout = "30s"

@@ -36,6 +36,7 @@ import drive  # noqa: E402
 import obs_real  # noqa: E402
 import obs_ws  # noqa: E402
 import e2e_safety  # noqa: E402
+import flag_graphic  # noqa: E402
 import gt7_tracks  # noqa: E402
 import league_service  # noqa: E402
 import league_widgets  # noqa: E402
@@ -355,15 +356,18 @@ def line_problem(note, track, record):
     return f"{finding}; run `racecast gt7-data update` in the main checkout first" if finding else None
 
 
-def make_home(home, src=SRC, profile=None, track=None, host=None, name=PROFILE):
+def make_home(home, src=SRC, profile=None, track=None, host=None, name=PROFILE, telemetry=True, flag_images=False):
     """A throwaway app home: src/, profiles/<name>, an empty YouTube cookie jar, one
     placeholder graphic and, for `track` (id, length), that layout's line: the `host`
     runtime's downloaded one when it fits (`drive.write_track_data`), else a simulated lap."""
     shutil.copytree(src, os.path.join(home, "src"), ignore=shutil.ignore_patterns("__pycache__"))
     shutil.copytree(profile or PROFILES[name].directory, os.path.join(home, "profiles", name))
+    lines = [] if telemetry else ["DRIVER_TELEMETRY=off\n"]   # the last line of a key counts
     if name != PROFILE:
+        lines.append("SIMULATION=1\n")   # the relay's simulation mode takes demo or a profile marked so
+    if lines:
         with open(os.path.join(home, "profiles", name, "profile.env"), "a", encoding="utf-8") as fh:
-            fh.write("\nSIMULATION=1\n")   # the relay's simulation mode takes demo or a profile marked so
+            fh.write("\n" + "".join(lines))
     place_hud_slots(os.path.join(home, "profiles", name, "overlay"), os.path.join(src, "obs", "hud.html"))
     runtime = os.path.join(home, "runtime")
     os.makedirs(runtime, exist_ok=True)
@@ -373,6 +377,10 @@ def make_home(home, src=SRC, profile=None, track=None, host=None, name=PROFILE):
     os.makedirs(graphics, exist_ok=True)
     with open(os.path.join(graphics, "sim-placeholder.png"), "wb") as fh:
         fh.write(placeholder_png())
+    if flag_images:                          # the league's own flag images, as the Sheet Assets link them
+        for source in flag_graphic.FLAG_GRAPHIC_SOURCES.values():
+            with open(os.path.join(graphics, source + ".png"), "wb") as fh:
+                fh.write(placeholder_png())
     if track:
         drive.write_track_data(runtime, *track, host=host)
     return os.path.join(home, "src", "racecast.py")
@@ -631,7 +639,9 @@ class Stack:
         os.makedirs(self.work, exist_ok=True)
         os.chmod(self.work, 0o700)
         track = event_track(self.scn.event)
-        racecast = make_home(os.path.join(self.work, "app"), track=track, host=host_runtimes(), name=self.profile)
+        racecast = make_home(os.path.join(self.work, "app"), track=track, host=host_runtimes(), name=self.profile,
+                             telemetry=self.scn.event.get("driver_telemetry", True),
+                             flag_images=self.scn.event.get("flag_images", False))
         add_event_css(app_profile(os.path.join(self.work, "app"), self.profile), self.scn.event)
         place_league_widgets(app_profile(os.path.join(self.work, "app"), self.profile),
                              os.path.join(SRC, "obs", "hud.html"), event_league_widgets(self.scn.event))

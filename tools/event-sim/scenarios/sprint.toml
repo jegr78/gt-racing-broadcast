@@ -2,7 +2,8 @@
 # switches to qualifying mode, the cars drive flying laps, then GT7 moves the room to its race
 # session with the cars on the qualifying grid and the director switches back to race mode.
 # Race Control starts a ten-lap race with two pit stops and a held three-second gap, then the
-# chequered flag.
+# chequered flag. Program shows the capture and the driver dashboard, the live timing table
+# goes on air at the finish, and the producer stops the event.
 description = "Solo event: qualifying mode, flying laps, the race session on the qualifying grid, pits, a held gap, finish."
 max_minutes = 15
 
@@ -88,11 +89,22 @@ id = "start_event"
 at = "after:race_settings"
 role = "producer"
 do = "start_event"
-expect = ["relay.up"]
+expect = ["obs.scene == 'Standby'", "relay.up"]
+
+[[step]]
+id = "on_program"
+at = "after:start_event"
+role = "director"
+do = "scene"
+args = { scene = "Program" }
+expect = ["obs.scene == 'Program'",
+          "obs.shown('Program', 'Solo Capture')",
+          "obs.shown('Program', 'Driver Dashboard')"]
+timeout = "30s"
 
 [[step]]
 id = "quali_mode"
-at = "after:start_event"
+at = "after:on_program"
 role = "director"
 do = "mode"
 args = { mode = "qualifying" }
@@ -231,3 +243,29 @@ expect = ["row(race.entries, 'entry', 'ALF 3').gap_s > row(race.entries, 'entry'
           "row(race.entries, 'entry', 'ALF 3').gap_s - row(race.entries, 'entry', 'BRV 2').gap_s < 5"]
 timeout = "10s"
 caption = "ALF 3 finishes behind BRV 2, inside five seconds"
+
+[[step]]
+id = "pit_stops"
+at = "after:finished"
+role = "api"
+do = "get"
+args = { path = "/drivers/race" }
+expect = ["row(race.entries, 'entry', 'ALF 1').pit_stops == 1",
+          "row(race.entries, 'entry', 'BRV 4').pit_stops == 1",
+          "row(race.entries, 'entry', 'ALF 3').pit_stops == 0",
+          "obs.shown('Program', 'Live Timing')"]
+timeout = "30s"
+
+[[step]]
+id = "chequered"
+at = "after:pit_stops"
+role = "drivers"
+do = "stop"
+
+[[step]]
+id = "stop_event"
+at = "after:chequered"
+role = "producer"
+do = "stop_event"
+expect = ["not relay.up"]
+timeout = "30s"

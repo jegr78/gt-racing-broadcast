@@ -1240,7 +1240,18 @@ its own leader lap and its shots hang off its actions, so a failed shot skips on
 room: qualifying mode before the cars leave, 90 s of flying laps with a time for every car,
 `race_session` on the qualifying grid, race mode with the Starting grid's source `Qualifying`,
 Race start, a ten-lap race with two pit stops and their compounds, `ALF 3` held 3 s behind
-`BRV 2`, and the finish with `ALF 3` behind `BRV 2` inside 5 s.
+`BRV 2`, and the finish with `ALF 3` behind `BRV 2` inside 5 s. Program shows the capture and
+the driver dashboard, the live timing table follows at the finish, and Stop event ends it.
+
+Three short scenarios cover what the race events leave out. `no-telemetry` (`[event]
+driver_telemetry = false`, the default of a new league): two stints without any driver data,
+the race timer set and started by hand, RED FLAG's cover and banner, NEXT and Stop event.
+`feed-loss`: the on-air stream goes offline (`stream.channel` with a status), the relay's
+auto-cover rises and falls by itself, then the stream ends for good and a new link in the
+running stint's Schedule row plays after a reload. It tests the mechanics; the crew has no fixed
+procedure (`docs/crew-roles.md`). `flag-signals`: Safety Car, VSC, green and the chequered flag
+on a racing field under each `FLAG_ON_AIR` choice (`[event] flag_images = true` puts the six
+flag images into the run's graphics).
 
 Besides the events above, `obs-check` (about 5 min, one stint, 4 cars) is the preflight of a
 long record run: `event_sim.py --scenario obs-check --record DIR --obs real --out OUT` on the

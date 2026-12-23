@@ -362,7 +362,7 @@ jobs:
           - shard: disconnect
             scenarios: dc-rejoin hand-dc change-hiccup relay-crash
           - shard: formats
-            scenarios: multiclass late-link sprint probe-stage2
+            scenarios: multiclass late-link sprint probe-stage2 no-telemetry feed-loss flag-signals
           - shard: desks
             scenarios: smoke quick desk-fit deck-moments sender obs-check
     runs-on: ubuntu-latest
