@@ -62,6 +62,34 @@ service keeps them only in memory. In logs, status pages, the Control Center and
 they appear as `***`. They are part of the command line of the two sender processes, the
 same way OBS keeps its own key in plain text in its profile.
 
+## The Twitch title follows YouTube
+
+Switch it on with **Twitch title follows the YouTube title** in the Control Center's
+Profile view, `racecast simulcast title on` or `TWITCH_TITLE_SYNC=1` in the profile. It is
+off by default, and then racecast never changes the Twitch title.
+
+- **Start Part** reads the title from the YouTube channel's public streams and sets it on
+  Twitch before OBS sends. A live stream counts first, then the next planned one.
+- During the stream, a title changed on YouTube reaches Twitch within about a minute.
+- A title typed on Twitch is overwritten at the next Start Part or YouTube change. The
+  Twitch category stays as it is.
+- Without a title, or when Twitch refuses, the stream starts anyway. The Director Panel's
+  log names the reason, and racecast tries again while the stream runs.
+
+Two things to know:
+
+- Unlisted and private YouTube streams are not in the public list. racecast cannot read
+  their title.
+- An old planned stream that never went live counts as the next planned one. Delete it in
+  YouTube Studio. If it was used at the start, the live stream's title replaces it within
+  about a minute.
+
+It needs the [Twitch connection](HUD-Overlays#twitch-output-metrics) with the channel of
+the Channel tab, approved by that channel's own account. A connection approved before the
+switch was on only reads: open **Twitch connection** once more, choose **Start Twitch
+authorization**, approve, then **Activate verified channel**. racecast then also asks for
+`channel:manage:broadcast`. The audience widgets keep running until then.
+
 ## What you see
 
 - **Director Panel:** next to the Part status, a `YT` and a `TW` chip: green when live,

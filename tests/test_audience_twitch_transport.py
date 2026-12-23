@@ -37,6 +37,19 @@ def t_transport_uses_fixed_https_no_redirect_headers_and_finite_bounds():
     assert SECRET.encode() in calls[-1][1]["data"] and calls[-1][1]["method"] == "POST"
 
 
+def t_a_title_change_accepts_the_empty_answer():
+    seen = []
+
+    def opener(url, **kwargs):
+        seen.append(kwargs["method"])
+        return Response(b"")
+
+    assert tw.request(
+        "title", CLIENT, access=SECRET, channel="123", title="Race", open_url=opener
+    ) == {}
+    assert seen == ["PATCH"]
+
+
 def t_transport_bounds_success_and_errors_and_closes_error_streams():
     class Bounded(Response):
         def read(self, size=-1):

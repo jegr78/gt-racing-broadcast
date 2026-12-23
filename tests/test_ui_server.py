@@ -227,6 +227,7 @@ def _ctx(jobs=None, init_plan=None, init_step=None, profile_logo=None,
             "league_events": lambda: {"ok": False, "configured": False, "error": "no league service"},
             "league_timing_set": lambda on: {"ok": True, "on": on},
             "driver_telemetry": lambda **kw: {"ok": True, "on": False, "league": False, "event": None},
+            "twitch_title": lambda on=None: {"ok": True, "on": bool(on)},
             "flag_signals": lambda choice=None: {"ok": True, "on_air": choice or "chip"},
             "race_review_list": lambda: {"ok": True, "folder": "", "folder_ok": False, "items": []},
             "race_review_file": lambda name: None,
@@ -1964,6 +1965,26 @@ def t_api_flag_signals_route():
         code, body = _post_json(port, "/api/flag-signals", {"expectedProfile": "demo"})
         assert code == 400 and "on_air" in json.loads(body)["error"], body
         assert calls == [None, "both"], calls
+    finally:
+        httpd.shutdown()
+
+
+def t_api_twitch_title_route():
+    calls = []
+    ctx = _ctx()
+    ctx["active_profile"] = lambda: "demo"
+    ctx["twitch_title"] = lambda on=None: calls.append(on) or {"ok": True, "on": bool(on)}
+    httpd, port = _serve(ctx)
+    try:
+        code, body = _get(port, "/api/twitch-title")
+        assert code == 200 and json.loads(body)["on"] is False, body
+        code, body = _post_json(port, "/api/twitch-title", {"on": True, "expectedProfile": "demo"})
+        assert code == 200 and json.loads(body)["on"] is True, body
+        code, _b = _post_json(port, "/api/twitch-title", {"on": True, "expectedProfile": "other"})
+        assert code == 409, "a setting for a league that is no longer active is refused"
+        code, _b = _post_json(port, "/api/twitch-title", {"on": "yes", "expectedProfile": "demo"})
+        assert code == 400
+        assert calls == [None, True], calls
     finally:
         httpd.shutdown()
 

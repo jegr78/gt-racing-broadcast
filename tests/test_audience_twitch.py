@@ -1,5 +1,6 @@
 """Explicit Twitch targets, OAuth metadata and metric semantics stay independent."""
 
+import json
 from pathlib import Path
 import sys
 
@@ -14,9 +15,9 @@ DEVICE = "fixture-device-private-code"
 USER_CODE = "ABCDEFGH"
 
 
-def rejects(fn, *args):
+def rejects(fn, *args, **kw):
     try:
-        fn(*args)
+        fn(*args, **kw)
     except ValueError:
         return  # Invalid metadata must fail before publication.
     raise AssertionError("Invalid provider metadata was accepted")
@@ -195,6 +196,15 @@ def t_request_plans_fix_destinations_keep_credentials_out_of_urls_and_minimize_s
     fields = parse_qs(plan["data"].decode())
     assert fields["device_code"] == [DEVICE] and fields["scopes"] == [tw.SCOPE]
     assert fields["grant_type"] == ["urn:ietf:params:oauth:grant-type:device_code"]
+    plan = tw.request_plan("device", CLIENT, scopes=tw.SCOPE + " " + tw.TITLE_SCOPE)
+    assert parse_qs(plan["data"].decode())["scopes"] == [tw.SCOPE + " " + tw.TITLE_SCOPE]
+    plan = tw.request_plan("title", CLIENT, access=ACCESS, channel=CHANNEL, title="Größe \U0001f3c1")
+    assert plan["method"] == "PATCH" and ACCESS not in plan["url"]
+    assert plan["url"] == "https://api.twitch.tv/helix/channels?broadcaster_id=" + CHANNEL
+    assert json.loads(plan["data"]) == {"title": "Größe \U0001f3c1"}
+    assert plan["headers"]["Content-Type"] == "application/json"
+    for bad in ("", " ", "x" * 141, None):
+        rejects(tw.request_plan, "title", CLIENT, access=ACCESS, channel=CHANNEL, title=bad)
     plan = tw.request_plan("refresh", CLIENT, refresh=REFRESH)
     assert REFRESH not in plan["url"]
     assert parse_qs(plan["data"].decode()) == {

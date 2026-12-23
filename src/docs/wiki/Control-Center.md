@@ -149,6 +149,12 @@ Everything that belongs to a **league**, gathered in one view (the model behind 
   [Configuration](Configuration)). Same as `racecast event flags`.
 
   ![Control Center. Profile view: the Flag signals section](images/cc-profile-flags.png)
+- **Twitch title**: in a solo simulcast, the Twitch title follows the YouTube title
+  (`TWITCH_TITLE_SYNC`, default off, see
+  [Solo simulcast](Solo-Simulcast#the-twitch-title-follows-youtube)). Same as `racecast
+  simulcast title on|off`.
+
+  ![Control Center. Profile view: the Twitch title section](images/cc-profile-twitch-title.png)
 - **Overlay CSS**: per-profile CSS for the relay-served **HUD** and **Timer** pages
   (`profiles/<active>/overlay/`; see [HUD overlays](HUD-Overlays)). **Save** writes the file;
   **Apply in OBS** reloads the browser sources (same as `obs refresh`). Edits apply live.

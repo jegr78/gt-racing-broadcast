@@ -271,6 +271,8 @@ def _solo_profile_env_text(display, template):
         "DRIVER_TELEMETRY=\n"
         "# Race Control's flag signals on air: graphic, chip, both or off (default chip).\n"
         "FLAG_ON_AIR=\n"
+        "# 1: the Twitch title follows the YouTube title in the solo simulcast (default off).\n"
+        "TWITCH_TITLE_SYNC=\n"
     )
     return head + pov + tail
 
