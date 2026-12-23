@@ -1,0 +1,260 @@
+# Race Control's flag signals while the cars race, once per choice of FLAG_ON_AIR: the HUD
+# chip, the flag image, both and nothing. The Safety Car and the VSC go out and come in, green
+# follows, and the leader's finish shows the chequered flag. It tests what goes on air, not
+# what the drivers do behind a Safety Car.
+description = "Safety Car, VSC, green and chequered flag on a racing field, as chip, image, both and off."
+max_minutes = 12
+
+[event]
+stints = 1
+track = "6e378b"
+track_length_m = 1200
+cars = 4
+seed = 7
+flag_images = true
+
+[[event.commentators]]
+name = "Comms 1"
+channel = "comms1"
+scheduled = true
+
+[[step]]
+id = "relay_up"
+role = "api"
+do = "get"
+args = { path = "/status" }
+expect = ["relay.up"]
+
+[[step]]
+id = "track"
+at = "after:relay_up"
+role = "producer"
+do = "pick_track"
+
+[[step]]
+id = "race_settings"
+at = "after:track"
+role = "producer"
+do = "race_settings"
+args = { formation = false, finish_mode = "time" }
+expect = ["race.settings.finish_mode == 'time'"]
+
+[[step]]
+id = "start_event"
+at = "after:race_settings"
+role = "producer"
+do = "start_event"
+expect = ["obs.scene == 'Standby'",
+          "relay.up"]
+
+[[step]]
+id = "warm_a"
+at = "after:start_event"
+role = "director"
+do = "view"
+args = { area = "handover" }
+expect = ["relay.status.feeds.A.state == 'serving'"]
+timeout = "90s"
+
+[[step]]
+id = "stint1_on_air"
+at = "after:warm_a"
+role = "director"
+do = "scene"
+args = { scene = "Stint" }
+expect = ["'comms1' in obs.program_channels"]
+timeout = "90s"
+
+[[step]]
+id = "register"
+at = "after:stint1_on_air"
+role = "drivers"
+do = "register"
+expect = ["result('register').registered == 4"]
+
+[[step]]
+id = "approve_drivers"
+at = "after:register"
+role = "race_control"
+do = "approve_drivers"
+expect = ["result('approve_drivers').approved == 4"]
+
+[[step]]
+id = "green"
+at = "after:approve_drivers"
+role = "drivers"
+do = "start"
+expect = ["race.state == 'racing'"]
+timeout = "60s"
+
+[[step]]
+id = "lap2"
+at = "after:green"
+role = "api"
+do = "get"
+args = { path = "/drivers/race" }
+expect = ["race.lap.leader >= 2"]
+timeout = "3m"
+
+[[step]]
+id = "chip"
+at = "after:lap2"
+role = "api"
+do = "post"
+args = { service = "ui", path = "/api/flag-signals", json = { expectedProfile = "demo", on_air = "chip" } }
+expect = ["result('chip').ok"]
+
+[[step]]
+id = "sc_chip"
+at = "after:chip"
+role = "race_control"
+do = "safety_car"
+args = { kind = "sc" }
+expect = ["race.safety_car.kind == 'sc'",
+          "race.safety_car.shown == ['chip']",
+          "relay.get('/setup/data').fields.flag == 'Safety Car'",
+          "not obs.shown('Stint', 'Flag Safety Car')"]
+timeout = "20s"
+
+[[step]]
+id = "sc_chip_in"
+at = "after:sc_chip"
+role = "race_control"
+do = "safety_car"
+args = { kind = "sc", on = false }
+expect = ["not race.safety_car",
+          "relay.get('/setup/data').fields.flag == 'Green Flag'"]
+timeout = "20s"
+
+[[step]]
+id = "graphic"
+at = "after:sc_chip_in"
+role = "api"
+do = "post"
+args = { service = "ui", path = "/api/flag-signals", json = { expectedProfile = "demo", on_air = "graphic" } }
+expect = ["result('graphic').ok"]
+
+[[step]]
+id = "vsc_graphic"
+at = "after:graphic"
+role = "race_control"
+do = "safety_car"
+args = { kind = "vsc" }
+expect = ["race.safety_car.kind == 'vsc'",
+          "race.safety_car.shown == ['graphic']",
+          "obs.shown('Stint', 'Flag Virtual Safety Car')",
+          "relay.get('/setup/data').fields.flag != 'Virtual Safety Car'"]
+timeout = "20s"
+
+[[step]]
+id = "vsc_graphic_in"
+at = "after:vsc_graphic"
+role = "race_control"
+do = "safety_car"
+args = { kind = "vsc", on = false }
+expect = ["not race.safety_car",
+          "obs.shown('Stint', 'Flag Green')",
+          "not obs.shown('Stint', 'Flag Virtual Safety Car')"]
+timeout = "20s"
+
+[[step]]
+id = "both"
+at = "after:vsc_graphic_in"
+role = "api"
+do = "post"
+args = { service = "ui", path = "/api/flag-signals", json = { expectedProfile = "demo", on_air = "both" } }
+expect = ["result('both').ok"]
+
+[[step]]
+id = "sc_both"
+at = "after:both"
+role = "race_control"
+do = "safety_car"
+args = { kind = "sc" }
+expect = ["race.safety_car.kind == 'sc'",
+          "race.safety_car.shown == ['graphic', 'chip']",
+          "obs.shown('Stint', 'Flag Safety Car')",
+          "relay.get('/setup/data').fields.flag == 'Safety Car'"]
+timeout = "20s"
+
+[[step]]
+id = "sc_both_in"
+at = "after:sc_both"
+role = "race_control"
+do = "safety_car"
+args = { kind = "sc", on = false }
+expect = ["not race.safety_car",
+          "obs.shown('Stint', 'Flag Green')",
+          "relay.get('/setup/data').fields.flag == 'Green Flag'"]
+timeout = "20s"
+
+[[step]]
+id = "off"
+at = "after:sc_both_in"
+role = "api"
+do = "post"
+args = { service = "ui", path = "/api/flag-signals", json = { expectedProfile = "demo", on_air = "off" } }
+expect = ["result('off').ok"]
+
+[[step]]
+id = "vsc_off"
+at = "after:off"
+role = "race_control"
+do = "safety_car"
+args = { kind = "vsc" }
+expect = ["race.safety_car.kind == 'vsc'",
+          "race.safety_car.shown == []",
+          "not obs.shown('Stint', 'Flag Virtual Safety Car')",
+          "relay.get('/setup/data').fields.flag == 'Green Flag'"]
+timeout = "20s"
+
+[[step]]
+id = "vsc_off_in"
+at = "after:vsc_off"
+role = "race_control"
+do = "safety_car"
+args = { kind = "vsc", on = false }
+expect = ["not race.safety_car"]
+timeout = "20s"
+
+[[step]]
+id = "both_again"
+at = "after:vsc_off_in"
+role = "api"
+do = "post"
+args = { service = "ui", path = "/api/flag-signals", json = { expectedProfile = "demo", on_air = "both" } }
+expect = ["result('both_again').ok"]
+
+[[step]]
+id = "still_racing"
+at = "after:both_again"
+role = "api"
+do = "get"
+args = { path = "/drivers/race" }
+expect = ["race.state == 'racing'",
+          "race.lap.leader > result('lap2').lap.leader"]
+timeout = "60s"
+
+[[step]]
+id = "final_lap"
+at = "after:still_racing"
+role = "race_control"
+do = "final_lap"
+expect = ["race.state == 'finished'",
+          "obs.shown('Stint', 'Flag Checkered')",
+          "relay.get('/setup/data').fields.flag == 'Checkered Flag'"]
+timeout = "2m"
+
+[[step]]
+id = "chequered"
+at = "after:final_lap"
+role = "drivers"
+do = "stop"
+
+[[step]]
+id = "stop_event"
+at = "after:chequered"
+role = "producer"
+do = "stop_event"
+expect = ["not relay.up"]
+timeout = "30s"

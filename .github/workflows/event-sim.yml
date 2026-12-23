@@ -29,6 +29,9 @@ on:
           - sender
           - obs-check
           - sprint
+          - no-telemetry
+          - feed-loss
+          - flag-signals
           - deck-moments
       profile:
         description: "Time budget: quick = 30 min, full = 120 min (the full scenario always gets 120)"

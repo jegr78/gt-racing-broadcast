@@ -44,7 +44,8 @@ CTC_TEAM_KEYS = {"name", "short", "drivers", "color", "brand"}
 COLOR_RE = re.compile(r"#[0-9a-fA-F]{6}")
 CTC_DRIVERS = (6, 12)              # a CTC lineup holds 6 to 12 drivers
 EVENT_KEYS = {"league_widgets", "stints", "stint_laps", "track", "track_length_m", "cars", "classes", "parts", "qualifying_part",
-              "seed", "commentators", "probe", "replay", "profile", "entries", "hud_css", "drivers_css"}
+              "seed", "commentators", "probe", "replay", "profile", "entries", "hud_css", "drivers_css", "driver_telemetry",
+              "flag_images"}
 # The overlay page each scenario CSS key restyles in the copied profile.
 OVERLAY_CSS = {"hud_css": "hud", "drivers_css": "drivers"}
 ENTRY_KEYS = {"entry", "driver"}
@@ -202,6 +203,9 @@ def _event(event):
         raise ScenarioError(f"event.seed is a whole number, not {event['seed']!r}")
     if not isinstance(event.get("probe", False), bool):
         raise ScenarioError(f"event.probe is true or false, not {event['probe']!r}")
+    for key in ("driver_telemetry", "flag_images"):
+        if not isinstance(event.get(key, False), bool):
+            raise ScenarioError(f"event.{key} is true or false, not {event[key]!r}")
     if "replay" in event and not (isinstance(event["replay"], str) and event["replay"].strip()):
         raise ScenarioError(f"event.replay is the path of a .gt7rec recording, not {event['replay']!r}")
     for key in OVERLAY_CSS:

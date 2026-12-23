@@ -1,0 +1,165 @@
+# The on-air stream fails twice, which is a test of the mechanics and no crew procedure.
+# Comms 1's stream goes offline: the relay raises the Standby Cover by itself, and lowers it
+# once the same stream is back. Then it ends for good and the running stint gets another
+# commentator's link: Feed A plays it after a reload, still on stint 1. NEXT goes on to stint 2.
+description = "The on-air stream fails and comes back, then fails for good and a new link takes over the running stint."
+max_minutes = 12
+
+[event]
+stints = 2
+cars = 4
+seed = 7
+driver_telemetry = false
+
+[[event.commentators]]
+name = "Comms 1"
+channel = "comms1"
+scheduled = true
+
+[[event.commentators]]
+name = "Comms 2"
+channel = "comms2"
+scheduled = true
+
+[[step]]
+id = "relay_up"
+role = "api"
+do = "get"
+args = { path = "/status" }
+expect = ["relay.up"]
+
+[[step]]
+id = "start_event"
+at = "after:relay_up"
+role = "producer"
+do = "start_event"
+expect = ["obs.scene == 'Standby'",
+          "relay.up"]
+
+[[step]]
+id = "warm_a"
+at = "after:start_event"
+role = "director"
+do = "view"
+args = { area = "handover" }
+expect = ["relay.status.feeds.A.state == 'serving'"]
+timeout = "90s"
+
+[[step]]
+id = "stint1_on_air"
+at = "after:warm_a"
+role = "director"
+do = "scene"
+args = { scene = "Stint" }
+expect = ["'comms1' in obs.program_channels"]
+timeout = "90s"
+
+[[step]]
+id = "lost"
+at = "after:stint1_on_air+10s"
+role = "stream"
+do = "channel"
+args = { name = "comms1", status = "offline" }
+
+[[step]]
+id = "covered"
+at = "after:lost"
+role = "api"
+do = "get"
+args = { path = "/status" }
+expect = ["relay.status.auto_cover_active",
+          "obs.shown('Stint', 'Standby Cover')",
+          "'comms1' not in obs.program_channels"]
+timeout = "2m"
+
+[[step]]
+id = "back"
+at = "after:covered+5s"
+role = "stream"
+do = "channel"
+args = { name = "comms1", status = "live" }
+
+[[step]]
+id = "recovered"
+at = "after:back"
+role = "api"
+do = "get"
+args = { path = "/status" }
+expect = ["not relay.status.auto_cover_active",
+          "not obs.shown('Stint', 'Standby Cover')",
+          "'comms1' in obs.program_channels",
+          "relay.status.live.stint == 1"]
+timeout = "3m"
+
+[[step]]
+id = "lost_again"
+at = "after:recovered+10s"
+role = "stream"
+do = "channel"
+args = { name = "comms1", status = "ended" }
+
+[[step]]
+id = "covered_again"
+at = "after:lost_again"
+role = "api"
+do = "get"
+args = { path = "/status" }
+expect = ["relay.status.auto_cover_active",
+          "obs.shown('Stint', 'Standby Cover')",
+          "'comms1' not in obs.program_channels"]
+timeout = "2m"
+
+[[step]]
+id = "new_channel"
+at = "after:covered_again"
+role = "stream"
+do = "channel"
+args = { name = "standin", stint = 1, commentator = "Stand-in" }
+
+[[step]]
+id = "new_link"
+at = "after:new_channel"
+role = "api"
+do = "post"
+args = { path = "/schedule/set", json = { row = 2, url = "sim://standin" } }
+expect = ["sheet.schedule[0].url == 'sim://standin'"]
+timeout = "30s"
+
+[[step]]
+id = "reload"
+at = "after:new_link"
+role = "api"
+do = "get"
+args = { path = "/reload/A" }
+expect = ["'standin' in obs.program_channels",
+          "relay.status.live.stint == 1",
+          "not relay.status.auto_cover_active",
+          "not obs.shown('Stint', 'Standby Cover')"]
+timeout = "2m"
+
+[[step]]
+id = "warm_b"
+at = "after:reload"
+role = "director"
+do = "view"
+args = { area = "handover" }
+expect = ["relay.status.handover_next.stint == 2",
+          "relay.status.feeds[relay.status.handover_next.feed].state == 'serving'"]
+timeout = "90s"
+
+[[step]]
+id = "next2"
+at = "after:warm_b"
+role = "director"
+do = "next"
+expect = ["'comms2' in obs.program_channels",
+          "relay.status.live.stint == 2"]
+timeout = "90s"
+
+[[step]]
+id = "stop_event"
+at = "after:next2"
+role = "producer"
+do = "stop_event"
+expect = ["not relay.up"]
+timeout = "30s"

@@ -13,12 +13,13 @@ _ON = ("1", "on", "true", "yes")
 
 
 def _env_value(env_path, key):
+    """The value of `key`; the last line counts, as for every other profile.env key."""
     try:
         with open(env_path, encoding="utf-8") as fh:
             text = fh.read()
     except (OSError, TypeError, ValueError):
         return ""
-    for line in text.splitlines():
+    for line in reversed(text.splitlines()):
         line = line.strip()
         if line.startswith("#") or "=" not in line:
             continue
