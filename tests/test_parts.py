@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Stdlib unit checks for broadcast Part control (src/scripts/parts.py + relay
 PartStore/ProducerSource/apply). Run: python3 tests/test_parts.py"""
-import importlib.util, json, os, sys, tempfile
+import importlib.util, json, os, sys, tempfile, threading, urllib.request
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -354,6 +354,53 @@ def t_active_producer_rows_filters_by_mode():
     assert [r["part"] for r in pm.active_producer_rows(rows, "x")] == ["Part 1", "Part 2"]
     assert pm.active_producer_rows([], "race") == []
     assert pm.active_producer_rows(None, "qualifying") == []
+
+
+def t_start_part_sets_the_twitch_title_before_obs_sends():
+    import test_console_gate as gate
+    steps = []
+
+    class Store:
+        def get(self): return {"index": 1, "live": False}
+        def mark_live(self, _i): steps.append("marked")
+
+    class Sync:
+        def at_start(self):
+            steps.append("title")
+            return {"ok": False, "error": "no public stream"}
+
+    class Obs:
+        def read_obs_state(self, *_a): return {"stream": {"active": False}}, ""
+
+    G = gate.m
+    relay = G.Relay(gate._FakeSource(gate._URLS8, [("https://youtu.be/a", "Alice", "1", 2)]),
+                    [53001, 53002], gate.LOGDIR)
+    relay._obs, relay.twitch_title_sync, relay.simulcast_dir = Obs(), Sync(), gate.LOGDIR
+    relay._set_obs_stream = lambda *_a, **_k: (steps.append("stream") or True, "")
+    source = type("S", (), {"get": lambda self: ROWS3})()
+    handler = G.make_handler(relay, part_store=Store(), producer_source=source)
+    keep = G.apply_part_stream_target, G.simulcast.wait_live, G.simulcast.client_status
+    G.simulcast.wait_live = lambda *_a: {"state": G.simulcast.LIVE}
+    G.simulcast.client_status = lambda *_a, **_k: {}
+    server = G.ThreadingHTTPServer(("127.0.0.1", 0), handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        for dual, want in ((True, ["title", "stream", "marked"]), (False, ["stream", "marked"])):
+            del steps[:]
+            G.apply_part_stream_target = lambda *_a, d=dual, **_k: (True, "", d)
+            req = urllib.request.Request(
+                f"http://127.0.0.1:{server.server_address[1]}/parts/start",
+                data=json.dumps({"intent": "START PART 1", "index": 1}).encode(),
+                headers={"Content-Type": "application/json"})
+            with urllib.request.urlopen(req, timeout=5) as r:
+                body = json.load(r)
+            assert steps == want, steps
+            assert body["ok"], "a title problem never fails the start"
+            assert ("twitch_title" in body) is dual, body
+    finally:
+        G.apply_part_stream_target, G.simulcast.wait_live, G.simulcast.client_status = keep
+        server.shutdown()
+        server.server_close()
 
 
 if __name__ == "__main__":

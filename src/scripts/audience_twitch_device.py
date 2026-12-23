@@ -18,11 +18,13 @@ class Attempt:
         monotonic=time.monotonic,
         clock=time.time,
         lock=None,
+        scopes=None,
     ):
         self.client, self.selection = tw.client_id(client), tw.channel_target(target)
         self.fetch, self.monotonic, self.clock = fetch, monotonic, clock
         self.lock = lock if lock is not None else threading.RLock()
         self.work = threading.Lock()
+        self._grant = {"scopes": scopes} if scopes else {}
         self.attempt = uuid.uuid4().hex
         self._phase, self._error, self._generation = "starting", "", 0
         self._expires, self._next, self._interval = monotonic() + 300, 0, 5
@@ -57,13 +59,15 @@ class Attempt:
                 if self._account
                 else None
             )
-            permissions = {"viewers": False, "subscriptions": False, "followers": False}
+            permissions = {"viewers": False, "subscriptions": False, "followers": False, "title": False}
             if self._phase == "verified":
                 permissions = {
                     "viewers": True,
                     "subscriptions": self._target["id"] == account["id"]
                     and tw.SCOPE in account["scopes"],
                     "followers": True,
+                    "title": self._target["id"] == account["id"]
+                    and tw.TITLE_SCOPE in account["scopes"],
                 }
             return {
                 "phase": self._phase,
@@ -150,9 +154,12 @@ class Attempt:
                     return False
                 phase, generation = self._phase, self._generation
                 if phase == "starting":
-                    operation, values = "device", {}
+                    operation, values = "device", dict(self._grant)
                 elif phase == "pending":
-                    operation, values = "exchange", {"device": self._device}
+                    operation, values = (
+                        "exchange",
+                        {"device": self._device, **self._grant},
+                    )
                     self._phase = "exchanging"
                 elif phase == "validating":
                     operation, values = "validate", {"access": self._pair["access"]}

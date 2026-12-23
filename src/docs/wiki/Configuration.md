@@ -51,6 +51,8 @@ GRAPHICS_TAKE=
 DRIVER_TELEMETRY=
 # optional: what flag signals put on air (chip | graphic | both | off, default chip)
 FLAG_ON_AIR=
+# optional: 1 lets the Twitch title follow the YouTube title (solo simulcast, default off)
+TWITCH_TITLE_SYNC=
 # optional: GT7 telemetry recording (solo POV)
 TELEMETRY_RECORD=
 ```
@@ -151,6 +153,11 @@ TELEMETRY_RECORD=
   nor a green word. RED FLAG keeps its Standby Cover and HUD message either way. `racecast
   event flags graphic|chip|both|off` and the Control Center's Profile view set it; a
   running relay uses the new value at the next signal.
+
+- **`TWITCH_TITLE_SYNC`** *(optional, solo)*: `1` sets the Twitch title to the YouTube
+  title at Start Part and follows it during a
+  [simulcast](Solo-Simulcast#the-twitch-title-follows-youtube). Default off. `racecast
+  simulcast title on|off` and the Control Center's Profile view set it.
 
 - **`TELEMETRY_RECORD`** *(optional, solo POV)*: `1` records the GT7 telemetry trace from
   relay start. The Director Panel `REC` key and `racecast telemetry record` toggle it live.

@@ -573,7 +573,9 @@ be entered with `@`, for example `@123`. This selection stays fixed when
 Endurance switches input feeds. Choose **Start Twitch authorization**, open
 **Approve on Twitch**, and enter the displayed approval code. Approve access
 with the account that owns the selected channel to enable subscription totals.
-The only requested scope is `channel:read:subscriptions`.
+The only requested scope is `channel:read:subscriptions`. With
+[Twitch title follows the YouTube title](Solo-Simulcast#the-twitch-title-follows-youtube)
+switched on, racecast also requests `channel:manage:broadcast`.
 
 ![Twitch hosted approval code](images/cc-audience-twitch-approval.png)
 

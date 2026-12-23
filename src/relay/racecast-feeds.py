@@ -183,6 +183,7 @@ import audience_widgets
 import audience_admin
 import audience_youtube_connection
 import audience_twitch_connection
+import twitch_title
 from dataclasses import asdict
 from audience_connections import StorageError
 import overlay_build
@@ -3903,6 +3904,16 @@ def yt_live_video_lookup(channel, cookies, timeout=25, logger=None):
     if logger:
         logger.debug("no live stream resolved for channel %s", channel)
     return [] if data is not None or not_live else None
+
+
+def yt_streams(channel, cookies, timeout=10):
+    """The newest entries of a YouTube channel's streams list (live, planned and past), or
+    None when it could not be read."""
+    cmd = [simulation.tool("yt-dlp"), "--flat-playlist", "--no-warnings", "--playlist-items", "1-15", "-J"]
+    if cookies:
+        cmd += ["--cookies", cookies]
+    data = _yt_run_json(cmd + ["--", broadcast_chat.channel_streams_url(channel)], timeout=timeout)
+    return (data.get("entries") or []) if isinstance(data, dict) else None
 
 
 def yt_live_video_ids(channel, cookies, timeout=25, logger=None):
@@ -10909,6 +10920,7 @@ class Relay:
         # ON-AIR marker). Equals the on-air feed's pull index in normal operation;
         # diverges one row ahead only during a same-URL back-to-back continuation.
         self.solo = solo
+        self.twitch_title_sync = None   # twitch_title.Sync; main() sets it
         self.simulcast_dir = None   # machine runtime dir; main() sets it (solo simulcast)
         self.keep_awake = None   # keep_awake.KeepAwake once the relay owns the control port
         self.manual_feed_arm = manual_feed_arm_enabled(os.environ)
@@ -17817,6 +17829,8 @@ class RelayHandler(BaseHTTPRequestHandler):
                 self.ctx.channel_csv_url, self.ctx.push_url, self.ctx.relay._obs, sim_dir)
             if not ok2:
                 return self._send({"ok": False, "error": note}, 502)
+            title_sync = getattr(self.ctx.relay, "twitch_title_sync", None) if dual else None
+            title = title_sync.at_start() if title_sync is not None else None
             ok3, note3 = self.ctx.relay._set_obs_stream(True)
             if not ok3:
                 return self._send({"ok": False, "error": note3}, 503)
@@ -17836,6 +17850,8 @@ class RelayHandler(BaseHTTPRequestHandler):
             # confirm WHICH part (and mode) went live, a race-vs-qualifying
             # mismatch (wrong stream key) is then obvious at the moment of Start.
             resp = {"ok": True, "index": idx, "part": plabel, "mode": self.ctx.relay.mode}
+            if title is not None:
+                resp["twitch_title"] = title
             if dual:
                 yt = simulcast.wait_live(sim_dir, "youtube", SIMULCAST_LIVE_WAIT_S) or {}
                 resp["simulcast"] = simulcast_view(simulcast.client_status(sim_dir))
@@ -19759,6 +19775,14 @@ def main():
         youtube_service.start()
     if twitch_service is not None:
         twitch_service.start()
+        if relay.solo and live_channels is not None:
+            relay.twitch_title_sync = twitch_title.Sync(
+                os.environ.get("RACECAST_PROFILE_ENV_FILE", ""), channels=live_channels.get,
+                entries=lambda channel: yt_streams(channel, cookies), set_title=twitch_service.set_title,
+                publishing=lambda: bool((simulcast.client_status(relay.simulcast_dir) or {}).get("publishing")),
+                log=LOG)
+            threading.Thread(target=relay.twitch_title_sync.run, args=(stop_evt,), daemon=True,
+                             name="twitch-title").start()
 
     # Only a relay that owns the control port may touch the recordings, UDP 33740 and
     # the GT7 data; a losing second start would rename the live relay's open file.

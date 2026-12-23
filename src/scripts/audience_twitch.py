@@ -14,6 +14,8 @@ LOGIN = re.compile(r"[A-Za-z0-9_]{1,25}\Z")
 CLIENT = re.compile(r"[A-Za-z0-9]{1,128}\Z")
 HOSTS = {"twitch.tv", "www.twitch.tv", "m.twitch.tv"}
 SCOPE = "channel:read:subscriptions"
+TITLE_SCOPE = "channel:manage:broadcast"
+MAX_TITLE = 140
 
 
 class APIError(Exception):
@@ -276,7 +278,9 @@ def request_plan(operation, client, **values):
         "viewers": {"access", "channel"},
         "subscriptions": {"access", "channel"},
         "followers": {"access", "channel"},
+        "title": {"access", "channel", "title"},
     }
+    scopes = values.pop("scopes", SCOPE) if operation in ("device", "exchange") else ""
     if operation not in schemas or set(values) != schemas[operation]:
         raise ValueError("Unsupported Twitch request")
     headers, data, method = {"Accept": "application/json"}, None, "GET"
@@ -289,7 +293,7 @@ def request_plan(operation, client, **values):
                 grant_type="refresh_token", refresh_token=_opaque(values["refresh"])
             )
         else:
-            form["scopes"] = SCOPE
+            form["scopes"] = scopes
             if operation == "exchange":
                 form.update(
                     grant_type="urn:ietf:params:oauth:grant-type:device_code",
@@ -327,12 +331,17 @@ def request_plan(operation, client, **values):
                 "viewers": "streams",
                 "subscriptions": "subscriptions",
                 "followers": "channels/followers",
+                "title": "channels",
             }[operation]
-            query = (
-                {"user_id": channel}
-                if operation == "viewers"
-                else {"broadcaster_id": channel, "first": 1}
-            )
+            if operation == "viewers":
+                query = {"user_id": channel}
+            elif operation == "title":
+                query, method = {"broadcaster_id": channel}, "PATCH"
+                title = _text(values["title"], MAX_TITLE)
+                data = json.dumps({"title": title}).encode("utf-8")
+                headers["Content-Type"] = "application/json"
+            else:
+                query = {"broadcaster_id": channel, "first": 1}
         url = "https://api.twitch.tv/helix/" + endpoint + "?" + urlencode(query)
     return {
         "url": url,
@@ -408,6 +417,8 @@ def request(operation, client, *, open_url=None, **values):
             body = response.read(1024 * 1024 + 1)
         if len(body) > 1024 * 1024:
             raise ValueError("Oversized response")
+        if operation == "title":
+            return {}  # Twitch answers a title change with an empty 204
         data = json.loads(body.decode("utf-8"))
         if not isinstance(data, dict):
             raise ValueError("Invalid response")

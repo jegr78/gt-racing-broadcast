@@ -28,6 +28,7 @@
   racecast obs collection [set]              # report the active OBS scene collection (set = switch to GT Racing Endurance)
   racecast obs stream-target <part>          # set OBS stream service+key for a Producer Part (OBS must be stopped); a solo Channel tab with YouTube and Twitch goes through simulcast
   racecast simulcast status | stop [--force] # solo: the YouTube + Twitch simulcast service (relay start starts it, event stop stops it unless OBS streams)
+  racecast simulcast title [on|off]          # solo: the Twitch title follows the YouTube title (TWITCH_TITLE_SYNC)
   racecast obs benchmark [--window S] [--settle S] [--scene NAME] [--keep-recording] [--json]   # FULL vs ROBUST on the on-air feed with a recording running; never while streaming
   racecast obs logs | tailscale logs         # tail OBS's log dir / the Tailscale status-snapshot log (same -f/--list/--archive flags)
   racecast sheet     url | open              # print / open the active league's Google Sheet (built from its SHEET_ID)
@@ -1311,7 +1312,7 @@ TELEMETRY_VERBS = ("ui", "replay", "import", "record", "list", "export", "delete
 RADIO_VERBS = ("smoke", "provision")
 GT7DATA_VERBS = ("update", "status")      # GT7 reference data
 TIMING_HOST_VERBS = ("deploy", "status")   # the league's public timing host (#1161)
-SIMULCAST_VERBS = ("status", "stop")       # solo YouTube + Twitch simulcast daemon
+SIMULCAST_VERBS = ("status", "stop", "title")       # solo YouTube + Twitch simulcast daemon
 APP_VERBS = ("launch", "quit")          # GUI app control for the Control Center
 APP_CONTROLLED = ("obs", "discord", "tailscale")   # GUI apps racecast can launch + quit
 
@@ -3776,6 +3777,40 @@ def simulcast_stop_cmd(rest):
                  "Add --force to stop anyway.")
     if not _stop_simulcast(status=lambda d: st, force=True):
         print("simulcast: not running")
+
+
+def twitch_title_data(on=None, rc=None):
+    """The Twitch title sync switch: {ok, on}. `on` writes TWITCH_TITLE_SYNC to the
+    profile.env; a running relay reads it at the next Part start or title check."""
+    import twitch_title
+    rc = _active_config() if rc is None else rc
+    env = _driver_telemetry_env(rc)
+    if not env:
+        return {"ok": False, "error": "no active profile"}
+    if on is not None:
+        if not isinstance(on, bool):
+            return {"ok": False, "error": "on must be true or false"}
+        written = _set_env_key(env, twitch_title.KEY, "1" if on else "0")
+        if not written.get("ok"):
+            return {"ok": False, "error": written.get("error") or "could not write profile.env"}
+    return {"ok": True, "on": twitch_title.enabled(env)}
+
+
+def simulcast_title_cmd(rest):
+    """`racecast simulcast title [on|off]`."""
+    import argparse
+    parser = argparse.ArgumentParser(
+        prog="racecast simulcast title",
+        description="Show or set whether the Twitch title follows the YouTube title while a solo "
+                    "profile streams to both. TWITCH_TITLE_SYNC in profile.env, default off. After "
+                    "turning it on, reconnect Twitch once in the Control Center.")
+    parser.add_argument("choice", nargs="?", choices=("on", "off"))
+    args = parser.parse_args(rest)
+    d = twitch_title_data(None if args.choice is None else args.choice == "on")
+    if not d["ok"]:
+        print(d["error"])
+        sys.exit(1)
+    print(f"Twitch title follows YouTube: {'on' if d['on'] else 'off'}.")
 
 
 def simulcast_run_cmd(rest):
@@ -9039,6 +9074,7 @@ DISPATCH = {
     ("telemetry", "shift-update"): telemetry_shift_update_cmd,
     ("gt7-data", "update"): gt7_data_update_cmd, ("gt7-data", "status"): gt7_data_status_cmd,
     ("simulcast", "status"): simulcast_status_cmd, ("simulcast", "stop"): simulcast_stop_cmd,
+    ("simulcast", "title"): simulcast_title_cmd,
     ("simulcast", "run"): simulcast_run_cmd,
     ("timing-host", "deploy"): timing_host_deploy_cmd, ("timing-host", "status"): timing_host_status_cmd,
     ("app", "launch"): app_launch_cmd, ("app", "quit"): app_quit_cmd,
@@ -12144,6 +12180,7 @@ def run_ui(rest, fail=sys.exit, open_browser=True, destination="/"):
         "league_timing_set": league_timing_data,
         "driver_telemetry": driver_telemetry_data,
         "flag_signals": flag_signals_data,
+        "twitch_title": twitch_title_data,
         "league_result_send": league_result_send_data,
         "league_result_refresh": league_result_refresh_data,
         "backup_list": backup_list_data,

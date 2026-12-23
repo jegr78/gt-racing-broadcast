@@ -126,6 +126,8 @@ class API:
                 "total": self.subscriptions,
                 "points": 9999,
             }
+        if operation == "title":
+            return {}
         if operation == "followers":
             return {"data": [], "total": self.followers, "pagination": {}}
         raise AssertionError(operation)
@@ -239,8 +241,54 @@ def t_missing_subscription_permission_keeps_viewers_and_never_requests_subscript
                 "viewers": True,
                 "subscriptions": False,
                 "followers": True,
+                "title": False,
             }
             assert metric(service, "followers")["value"] == 84
+
+
+def t_the_title_approval_is_requested_only_with_the_title_sync_on():
+    for switch, want in (("0", {}), ("1", {"scopes": tw.SCOPE + " " + tw.TITLE_SCOPE})):
+        with fixture() as (service, clock, api, _cache, _definitions):
+            (service.files.public.parent / "profile.env").write_text("TWITCH_TITLE_SYNC=" + switch)
+            verify(service, clock)
+            calls = dict(api.calls)
+            assert calls["device"] == want, calls["device"]
+            assert calls["exchange"] == {"device": PRIVATE, **want}
+
+
+def t_a_title_goes_only_to_the_own_approved_channel():
+    with fixture() as (service, clock, api, _cache, _definitions):
+        assert "Reconnect Twitch" in service.set_title("Race", "racing")
+        connect(service, clock)
+        assert "title" in service.set_title("Race", "racing"), "a read-only approval"
+        service.tick()
+        assert metric(service, "viewers")["available"], "widgets keep running without it"
+        api.scopes = [tw.SCOPE, tw.TITLE_SCOPE]
+        connect(service, clock)
+        assert service.status()["permissions"]["title"]
+        assert "other" in service.set_title("Race", "other")
+        assert not [c for c in api.calls if c[0] == "title"]
+        assert service.set_title("Race", "Racing") == ""
+        assert api.calls[-1] == (
+            "title", {"access": ACCESS, "channel": "12345", "title": "Race"})
+    with fixture() as (service, clock, api, _cache, _definitions):
+        api.scopes, api.owner = [tw.SCOPE, tw.TITLE_SCOPE], "999"
+        connect(service, clock)
+        assert not service.status()["permissions"]["title"]
+        assert service.set_title("Race", "racing")
+
+
+def t_a_rejected_title_token_is_validated_and_other_failures_are_named():
+    with fixture() as (service, clock, api, _cache, _definitions):
+        api.scopes = [tw.SCOPE, tw.TITLE_SCOPE]
+        connect(service, clock)
+        api.failures["title"] = tw.APIError("rate_limit", "Twitch rate limit reached", True, 60)
+        assert service.set_title("Race", "racing") == "Twitch rate limit reached"
+        api.failures["title"] = tw.APIError("auth", "Reconnect the Twitch account")
+        assert service.set_title("Race", "racing")
+        before = len([c for c in api.calls if c[0] == "validate"])
+        service.tick()
+        assert len([c for c in api.calls if c[0] == "validate"]) == before + 1
 
 
 def t_combined_viewers_widget_alone_makes_twitch_poll_viewers():
