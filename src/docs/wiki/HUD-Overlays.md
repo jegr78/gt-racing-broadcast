@@ -207,6 +207,11 @@ Solo POV and Solo commentary also offer **Webcam** and **Capture** frames. These
 reuse the configured OBS sources; the editor displays labeled placeholders and
 does not open the camera. Capture is below webcam, and chat stays above both.
 
+The stream chat in the HUD and the chat panel on the Intermission show whole messages
+only: when the box is full, the oldest message leaves completely. The newest message
+always stays. If it is taller than the box, its beginning shows. While YouTube and Twitch
+messages mix, the Intermission panel puts the platform's logo ahead of each author.
+
 Each scene has its own CSS and `layout-<page>.json`. Switching scenes preserves
 unsaved drafts in the current browser session. **Save** persists only the selected
 scene; HUD chat and Program video geometry stay independent. Existing

@@ -131,6 +131,75 @@ def companion_test(pw, url, relay_port, obs, directory, shots):
         ctx.close()
 
 
+CHAT_ROWS = """([box, log]) => {
+  const b = document.querySelector(box), l = document.querySelector(log);
+  const bounds = l.getBoundingClientRect(), style = getComputedStyle(b);
+  return {
+    top: bounds.top, bottom: b.getBoundingClientRect().bottom - parseFloat(style.paddingBottom),
+    rows: [...l.children].map(row => {
+      const r = row.getBoundingClientRect();
+      return {text: row.textContent, top: r.top, bottom: r.bottom};
+    })};
+}"""
+
+
+def answer(body):
+    return lambda route: route.fulfill(status=200, content_type='application/json', body=body)
+
+
+def chat_test(browser, base):
+    """A full chat box shows whole messages only, the newest always from its author on."""
+    text = 'This is a longer message to see how the chat widget wraps the text.'
+    for path, box, log in (('/hud', '#chat', '#chat-log'), ('/intermission', '#ichat', '#ichat-log')):
+        for height in (168, 200, 231, 264):
+            for count, size in ((1, 1), (12, 1), (3, 12)):
+                page = browser.new_page(viewport={'width': 1920, 'height': 1080})
+                messages = [{'ts': 1798021000 + n, 'user': 'Viewer' + str(n), 'source': 'demo',
+                             'text': ' '.join([text] * size)} for n in range(count)]
+                body = json.dumps({'messages': messages})
+                page.route('**/broadcast-chat/data', answer(body))
+                page.route('**/hud', lambda route: route.fulfill(
+                    content_type='text/html', path=str(ROOT / 'src/obs/hud.html')))
+                page.add_init_script("""addEventListener('DOMContentLoaded', () => {
+                  const s = document.createElement('style');
+                  s.textContent = '%s{display:flex!important;width:327px!important;height:%dpx!important}';
+                  document.head.append(s);
+                })""" % (box, height))
+                page.goto(base + path)
+                page.wait_for_function('log => document.querySelector(log).children.length', arg=log)
+                got = page.evaluate(CHAT_ROWS, [box, log])
+                where = (path, height, count, size, got)
+                rows = got['rows']
+                assert 'Viewer' + str(count - 1) in rows[-1]['text'], ('newest message missing', where)
+                assert rows[0]['top'] >= got['top'] - 1, ('oldest message cut at the top', where)
+                if size == 1:
+                    assert rows[-1]['bottom'] <= got['bottom'] + 1, ('newest message cut', where)
+                    if count > 1:
+                        room = got['bottom'] - got['top'] - (rows[-1]['bottom'] - rows[0]['top'])
+                        assert room < rows[0]['bottom'] - rows[0]['top'] + 13, ('a message that fits is missing', where)
+                page.close()
+
+
+def platform_test(browser, base):
+    """With two platforms every row carries its logo ahead of the author, with one platform none."""
+    for sources, want in ((['dQw4w9WgXcQ', 'twitch:demo'], ['yt', 'tw']), (['dQw4w9WgXcQ', 'aaaaaaaaaaa'], ['', ''])):
+        page = browser.new_page(viewport={'width': 1920, 'height': 1080})
+        page.route('**/broadcast-chat/data', answer(json.dumps({'messages': [
+            {'ts': 1798021000 + n, 'user': 'Viewer', 'source': source, 'text': 'Hello'}
+            for n, source in enumerate(sources)]})))
+        page.goto(base + '/intermission')
+        page.wait_for_function("() => document.querySelectorAll('#ichat-log .msg').length === 2")
+        got = page.evaluate("""() => [...document.querySelectorAll('#ichat-log .msg')].map(row => {
+          const logo = row.querySelector('.src');
+          if (!logo) return '';
+          if (logo.nextSibling !== row.querySelector('.u')) return 'not ahead of the author';
+          if (!getComputedStyle(logo).backgroundImage.includes('svg')) return 'no logo';
+          return logo.textContent + logo.className.replace('src ', '');
+        })""")
+        assert got == want, (sources, got)
+        page.close()
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--shots', action='store_true')
@@ -150,6 +219,9 @@ def main():
                     base = 'http://127.0.0.1:' + str(port)
                     try:
                         with patch.object(gate.m, '_obs_ws', obs):
+                            if solo:
+                                chat_test(browser, base)
+                                platform_test(browser, base)
                             page = browser.new_page(viewport={'width': 1440, 'height': 1000})
                             page.on('pageerror', lambda error: errors.append(error.stack))
                             page.goto(base + '/panel')

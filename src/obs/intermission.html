@@ -21,7 +21,7 @@
     background: transparent; overflow: hidden;
     font-family: var(--ichat-font);
   }
-  /* Fixed-height, no-scrollbar chat box. Older messages scroll up and clip out. */
+  /* Fixed-height, no-scrollbar chat box. Older messages leave as whole rows. */
   #ichat {
     position: absolute;
     right: var(--ichat-right);
@@ -55,7 +55,11 @@
   #ichat-log .msg { margin-top: 6px; line-height: 1.32; font-size: inherit; overflow-wrap: anywhere; }
   #ichat-log .ts  { color: var(--ichat-meta); font-size: 12px; margin-right: 6px; }
   #ichat-log .u   { font-weight: 700; color: var(--ichat-author); margin-right: 6px; }
-  #ichat-log .src { color: var(--ichat-meta); font-size: 12px; margin-left: 6px; }
+  /* Platform logo ahead of the author. */
+  #ichat-log .src { display: inline-block; width: 1em; height: 1em; margin-right: 6px; vertical-align: -0.13em;
+    background: center/contain no-repeat; }
+  #ichat-log .src.yt { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect x='0' y='3.5' width='24' height='17' rx='4.5' fill='%23f03'/%3E%3Cpath d='M9.6 8.2v7.6l6.6-3.8z' fill='%23fff'/%3E%3C/svg%3E"); }
+  #ichat-log .src.tw { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='%23a970ff' d='M11.571 4.714h1.715v5.143h-1.715zm4.715 0H18v5.143h-1.714zM6 0L1.714 4.286v15.428h5.143V24l4.286-4.286h3.428L22.286 12V0zm14.571 11.143l-3.428 3.428h-3.429l-3 3v-3H6.857V1.714h13.714z'/%3E%3C/svg%3E"); }
   #ichat-log .emote { height: 1.2em; width: auto; vertical-align: -0.2em; }
   /* Transparent frames sit above reused OBS video scenes, below chat. */
   #intermission-webcam{position:absolute;left:64px;top:336px;width:1152px;height:648px;box-sizing:border-box}
@@ -77,7 +81,7 @@
 <script>
   "use strict";
   const POLL_MS = 4000;
-  const MAX_ROWS = 50;                  // trim DOM so older lines scroll up and out
+  const MAX_ROWS = 50;                  // upper bound; trim() keeps what fits
   const log = document.getElementById('ichat-log');
 
   function fmtTs(ts) {
@@ -86,10 +90,8 @@
     const d = new Date(n < 1e12 ? n * 1000 : n);
     return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
   }
-  function srcBadge(source) {
-    if (!source) return '';
-    if (source.indexOf('twitch:') === 0) return 'TW:' + source.slice(7);
-    return 'YT:' + String(source).slice(-4);
+  function platform(source) {
+    return String(source).indexOf('twitch:') === 0 ? 'tw' : 'yt';
   }
   // Render one message body: text nodes + <img> emotes, never innerHTML (XSS-safe).
   function body(row, msg) {
@@ -99,27 +101,40 @@
       if (tk && tk.t === 'emote' && typeof tk.url === 'string') {
         const img = document.createElement('img');
         img.className = 'emote'; img.src = tk.url; img.alt = tk.alt || ''; img.loading = 'lazy';
-        img.onerror = function () { img.replaceWith(document.createTextNode(tk.alt || '')); };
+        img.onload = trim;
+        img.onerror = function () { img.replaceWith(document.createTextNode(tk.alt || '')); trim(); };
         row.appendChild(img);
       } else if (tk && tk.t === 'text') {
         row.appendChild(document.createTextNode(tk.v || ''));
       }
     });
   }
+  // Whole messages only: the oldest leave until the rest fits. The newest always stays,
+  // and one taller than the box shows its beginning.
+  function trim() {
+    const tall = function () {
+      return log.lastChild.getBoundingClientRect().bottom - log.firstChild.getBoundingClientRect().top > log.clientHeight;
+    };
+    if (!log.firstChild || !log.clientHeight) return;
+    while (log.children.length > 1 && tall()) log.firstChild.remove();
+    log.style.justifyContent = tall() ? 'flex-start' : '';
+  }
   function render(msgs) {
-    const multi = new Set(msgs.map(function (m) { return m.source; }).filter(Boolean)).size > 1;
+    const multi = new Set(msgs.map(function (m) { return m.source; }).filter(Boolean).map(platform)).size > 1;
     log.textContent = '';
     msgs.slice(-MAX_ROWS).forEach(function (msg) {
       const r = document.createElement('div'); r.className = 'msg';
       const t = document.createElement('span'); t.className = 'ts'; t.textContent = fmtTs(msg.ts);
       const u = document.createElement('span'); u.className = 'u'; u.textContent = (msg.user || 'Viewer') + ':';
-      r.appendChild(t); r.appendChild(u); body(r, msg);
+      r.appendChild(t);
       if (multi && msg.source) {
-        const s = document.createElement('span'); s.className = 'src'; s.textContent = srcBadge(msg.source);
+        const s = document.createElement('span'); s.className = 'src ' + platform(msg.source);
         r.appendChild(s);
       }
+      r.appendChild(u); body(r, msg);
       log.appendChild(r);
     });
+    trim();
   }
   async function poll() {
     try {
