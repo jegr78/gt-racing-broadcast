@@ -91,7 +91,9 @@ def listener_argv(ffmpeg, port):
 def pusher_argv(ffmpeg, url):
     return [ffmpeg, "-hide_banner", "-loglevel", "warning", "-nostats",
             "-progress", "pipe:1", "-f", "mpegts", "-i", "pipe:0",
-            "-c", "copy", "-f", "flv", "-rw_timeout", RW_TIMEOUT_US, url]
+            "-c", "copy", "-f", "flv",
+            # MPEG-TS carries no AAC setup, so without this the first one goes out empty.
+            "-flvflags", "+aac_seq_header_detect", "-rw_timeout", RW_TIMEOUT_US, url]
 
 
 def current_mode(environ=None):
