@@ -229,7 +229,9 @@ class Pusher:
     def _pump_stderr(self, proc):
         for raw in proc.stderr:
             line = redact(raw.decode("utf-8", "replace").rstrip(), [self.key])
-            if line:
+            if "AAC sequence header:" in line:   # ffmpeg logs the setup it found as a warning
+                LOG.info("[%s ffmpeg] %s", self.platform, line)
+            elif line:
                 LOG.warning("[%s ffmpeg] %s", self.platform, line)
                 with self._cond:
                     self.error = line
