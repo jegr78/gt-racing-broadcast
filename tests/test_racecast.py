@@ -6,7 +6,6 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 spec = importlib.util.spec_from_file_location("racecast", os.path.join(ROOT, "src", "racecast.py"))
 m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
-m._profile_is_solo = lambda: False   # an endurance league, whatever profile this machine has active
 
 # The takeover announcement does real network and DB I/O (sheet fetch, Discord,
 # health DB), so it is a no-op for the whole file and the suite stays offline. The
@@ -10073,6 +10072,8 @@ def t_ai_start_and_the_ui_service_turn_termination_into_cleanup():
 
 
 if __name__ == "__main__":
+    # Only here: tools/e2e-scene-layouts.py imports this file and runs a solo profile.
+    m._profile_is_solo = lambda: False   # an endurance league, whatever profile this machine has active
     for name, fn in sorted(globals().items()):
         if name.startswith("t_") and callable(fn):
             fn(); print("ok", name)
