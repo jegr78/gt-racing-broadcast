@@ -397,7 +397,7 @@ def t_the_hud_values_without_the_shared_widgets_keep_updating():
 def t_a_shown_negative_delta_is_green():
     poll = _hud()
     assert 'const sign = TW.deltaSign(s.delta_s);' in poll and \
-        'sign === "faster" ? "#3ce07f" : sign === "slower" ? "#ff5d5d" : ""' in poll, \
+        'sign === "faster" ? "#3ce07f" : sign === "slower" ? "#ff7b7b" : ""' in poll, \
         "the colour follows the sign the shown text has, an even 0.00 keeps the plain colour"
 
 
@@ -420,6 +420,28 @@ def t_the_hud_keeps_its_overlay_hooks():
     for hook in ('class="tw" data-w="fl"', 'class="ta" data-a="rr"', 'id="tele-delta-val"',
                  'id="tele-delta-arrow"', ".tw[data-band=\"critical\"]"):
         assert hook in html, "league overlay CSS targets " + hook
+
+
+def t_the_delta_sits_in_a_dark_box_below_the_in_game_timer():
+    import re
+    with open(os.path.join(ROOT, "src", "obs", "hud.html"), encoding="utf-8") as fh:
+        html = fh.read()
+    rule = re.search(r"#tele-delta\{([^}]*)\}", html).group(1)
+    top = int(re.search(r"top:(\d+)px", rule).group(1))
+    assert top > 281, "GT7 shows its timer down to y 281 and FINAL LAP above it"
+    alpha = float(re.search(r"background:rgba\([\d,]+,([.\d]+)\)", rule).group(1))
+
+    def lum(rgb):
+        c = [v / 255 / 12.92 if v / 255 <= .03928 else ((v / 255 + .055) / 1.055) ** 2.4 for v in rgb]
+        return .2126 * c[0] + .7152 * c[1] + .0722 * c[2]
+
+    box = lum([v * alpha + 235 * (1 - alpha) for v in (9, 12, 17)])     # over a bright sky
+    block = html[html.index('const delta = document.getElementById("tele-delta")'):]
+    colors = set(re.findall(r'"#([0-9a-f]{6})"', block[:block.index("TW.lapTime")]))
+    assert len(colors) == 2, colors
+    for c in colors:
+        ratio = (lum([int(c[i:i + 2], 16) for i in (0, 2, 4)]) + .05) / (box + .05)
+        assert ratio >= 4.5, f"#{c} reads at {ratio:.1f}:1 over a bright sky"
 
 
 if __name__ == "__main__":
