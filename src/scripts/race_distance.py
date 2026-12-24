@@ -30,9 +30,11 @@ prediction may move a sample a lap.
 - A counter that drops (a new GT7 session, such as practice before the race) restarts
   that entry in a single lobby; in endurance it holds the entry until Race Control
   rejoins it (#1113).
-- Box: a car standing (below BOX_SPEED_MPS) more than BOX_LATERAL_M off the line for
-  BOX_HOLD_S. A car that does not count yet shows `waiting`, never `box`.
-- Pit stops: every box stop the active counting car drives out of (two within
+- Box: a car standing in the pits as `pit_stops` detects it. Until that has seen the car
+  drive, or after a silence, a car standing (below BOX_SPEED_MPS) more than BOX_LATERAL_M
+  off the line for BOX_HOLD_S. A car that does not count yet shows `waiting`, never `box`.
+- Pit stops: every box stop the active counting car drives out of, once GT7 stepped it
+  on (a car put back on the track is no stop; two within
   PIT_ROW_M of race distance are one pit lane visit), plus one per driver change (a
   change, a driver staying on, a rejoin or a change override), unless a box exit
   within PIT_ROW_M of where the old car stood already counted.
@@ -220,7 +222,7 @@ CAR_STATE = {
     "fuel": "n", "x": "n", "z": "n", "line_t": "t", "lap_ok": "b", "last_ms": "i?", "odo": "n",
     "odo_at": "t0", "odos": "odos"}
 CAR_NOT_KEPT = ("pending",    # the running lap's timing starts over
-                "pits", "pit_visit",   # until it drove again, the box beside the line tells a stop
+                "pits", "pit_due", "pit_ok",   # until it drove again, the box beside the line tells a stop
                 "odo_cut")    # set: the way before the restart is gone
 RACE_STATE = {
     "_lobby": "i", "_lobby_at": "t", "_final_lap_at": "t", "_finishing_at": "t", "_flag_at": "t",
@@ -381,7 +383,8 @@ class _Car:
         self.box_exit = None       # (t, lap, s) where it last left the box
         self.box_since = None      # when its current stand in the box began
         self.pits = pit_stops.Detector()
-        self.pit_visit = False     # this sample is part of a detected pit stop
+        self.pit_due = False       # it left the box; the stop counts once `pits` confirms it
+        self.pit_ok = False        # `pits` confirmed the current stop, or cannot tell
         self.counting = False
         self.line = None           # the line station this car counts from
         self.provisional = False   # it counts from the reference line's start until its own crossing
@@ -2448,7 +2451,7 @@ class Race:
                 self._rebase(ent, car, lap, s)
             distance = self._next_distance(ent, car, t, lap, s)
             allowed = MAX_SPEED_MPS * (t - ent.ts[-1]) + STEP_SLACK_M if ent.ts else math.inf
-            if car.pits.visiting:
+            if car.pits.visiting or car.pit_ok and car.pits.known:
                 allowed += PIT_STEP_M
             # GT7's counter may be a lap off the car's own count, never more.
             if abs(distance - ent.distance) > allowed \
@@ -2469,7 +2472,9 @@ class Race:
         if type(last_ms) is int:
             car.last_ms = last_ms
         self._box(car, t)
-        if active and car.left_box and car.counting and (car.pit_visit or not car.pits.known) and (
+        car.pit_due = car.left_box or car.pit_due and (car.pit_ok or car.pits.visiting)
+        counts, car.pit_due = car.pit_due and car.pit_ok, car.pit_due and not car.pit_ok
+        if active and counts and car.counting and (
                 ent.pit_at is None or abs(ent.distance - ent.pit_at) > PIT_ROW_M):
             ent.pit_stops += 1                    # standing twice in one pit lane visit is one stop
             ent.tyre_log.append("box")
@@ -2655,14 +2660,17 @@ class Race:
         """Fold one sample into the car's pit stop detection."""
         if lap is None or x is None:
             return
-        stood = car.pits.in_box
-        car.pits.update(_PitPacket(lap, speed, sample.get("on_track") is not False, bool(sample.get("paused")),
+        if car.t is not None and t - car.t > pit_stops.MAX_GAP_S and not car.pits.visiting:
+            car.pits = pit_stops.Detector()       # it may have entered the pits unseen
+        stop = car.pits.update(_PitPacket(lap, speed, sample.get("on_track") is not False, bool(sample.get("paused")),
                                    bool(sample.get("loading")), 0.0, (0.0,) * 4, x, z, None), t)
-        car.pit_visit = stood or car.pits.in_box
+        car.pit_ok = stop is not None or car.pits.confirmed or not car.pits.known
 
     def _box(self, car, t):
         car.left_box = False
-        if car.speed < BOX_SPEED_MPS and (car.lateral > BOX_LATERAL_M or car.pits.standing):
+        # Beside the line may be a run-off area: it tells the box only until the detection can.
+        lane = car.pits.visiting if car.pits.known else car.lateral > BOX_LATERAL_M
+        if car.speed < BOX_SPEED_MPS and lane:
             car.still_since = t if car.still_since is None else car.still_since
             if not car.in_box and (car.pits.standing or t - car.still_since >= BOX_HOLD_S):
                 car.in_box, car.box_since = True, car.still_since

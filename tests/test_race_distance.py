@@ -53,7 +53,7 @@ class Car:
                 self.best_ms, self._best_due = due[0], None
             else:
                 due[1] -= 1                            # GT7's best lap may follow its lap time a few samples later
-        blink = self.box and not getattr(self, "_boxed", False)      # GT7 steps the car into its pit lane
+        blink = self.box != getattr(self, "_boxed", False)      # GT7 steps the car into and out of its box
         self._boxed = self.box
         sample = {
             "t": t, "lap": lap, "x": x, "z": z, "speed_kmh": self.speed * 3.6,
@@ -1545,9 +1545,26 @@ def t_a_short_stop_counts_and_a_spin_beside_the_track_does_not():
         a.box = True
         a._boxed = spin                                         # no step into the pit lane
         t = _drive(race, [a], [None], t, stand)
-        a.box = False
+        assert (_row(race, "A", t)["status"] == "box") is not spin, (spin, _row(race, "A", t))
+        a.box, a._boxed = False, not spin
         t = _drive(race, [a], [40], t, 5)
         assert _row(race, "A", t)["pit_stops"] == stops, (spin, _row(race, "A", t)["pit_stops"])
+
+
+def t_a_car_put_back_on_the_track_is_no_stop():
+    for loading in (False, True):
+        race = rd.Race(TRACE, formation=False)
+        a = Car(race, "A", "a", L - 15)
+        t = _drive(race, [a], [50], 0.0, 30)
+        a.along -= 60                                           # GT7 resets it onto the track, where it stands
+        a.loading = loading
+        t = _drive(race, [a], [None], t, 1 / HZ)
+        a.loading = False
+        t = _drive(race, [a], [None], t, 5)
+        for speed in range(1, 41):
+            t = _drive(race, [a], [speed], t, 1 / HZ)
+        row = _row(race, "A", t)
+        assert row["pit_stops"] == 0 and row["status"] == "racing", (loading, row)
 
 
 def t_a_step_into_the_pit_lane_moves_the_car_on():
@@ -5707,7 +5724,7 @@ class PitCar(Car):
             "t": t, "lap": self.counter, "x": x, "z": z, "speed_kmh": self.speed * 3.6,
             "race_position": position, "on_track": True, "paused": False, "loading": False,
             "last_ms": -1, "fuel_l": 50.0}
-        if self.box and not getattr(self, "_boxed", False):
+        if self.box != getattr(self, "_boxed", False):
             self.race.update(self.entry, self.conn, self.name, dict(sample, t=t - 0.5 / HZ, loading=True))
         self._boxed = self.box
         self.race.update(self.entry, self.conn, self.name, sample)

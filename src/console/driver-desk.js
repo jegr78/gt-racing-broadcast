@@ -752,8 +752,8 @@
     var staleNote = el("div", {cls: "msg err", role: "alert"});
     staleNote.hidden = true;
     var STALE_POLLS = 3;
-    var PIT_HINT = "Estimated: a stop counts when the car stands off the racing line, so a beached car " +
-      "or a red flag stop beside the track counts too. Correct it with the pit correction.";
+    var PIT_HINT = "A stop counts once GT7 stepped the car on in the pit lane, a few seconds after its stand. " +
+      "Correct it with the pit correction.";
     var SETS_HINT = "Tyre sets per compound: the start, each lobby change, a restart set to a new set and " +
       "each pit stop Race Control confirmed as a tyre change.";
     function say(text, err, where) {

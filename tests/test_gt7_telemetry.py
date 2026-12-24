@@ -480,6 +480,18 @@ def t_lap_emission_preserves_processing_and_service_reasons_separately():
     assert lap["reason"] == lap["reasons"][0], "legacy consumers retain the first reason"
 
 
+def t_a_stand_after_a_reset_onto_the_track_marks_no_pit_lap():
+    eng, rows, t = tm.TelemetryEngine(), [], 100.0
+    eng.on_lap = rows.append
+    for lap, speed, flags, count in ((1, 50, 0, 1), (2, 50, 0, 200), (2, 0, tm.FLAG_LOADING, 1), (2, 0, 0, 40),
+                                     *((2, v, 0, 1) for v in range(1, 50)), (3, 50, 0, 1)):
+        for _ in range(count):
+            eng.update(tm.parse_packet(_packet(lap=lap, speed_mps=speed, flags=tm.FLAG_ON_TRACK | flags)), t)
+            t += 0.1
+    assert not rows[-1]["pit"] and rows[-1]["pit_entry_lap"] is None, rows[-1]
+    assert "standstill" in rows[-1]["reasons"] and "pit lap" not in rows[-1]["reasons"], rows[-1]["reasons"]
+
+
 def t_engine_standstill_lap_excluded():
     eng = tm.TelemetryEngine()
     eng.update(tm.parse_packet(_packet(lap=0)), 99.0)

@@ -39,6 +39,7 @@ BOX_BACK_M = 180.0          # the first box stands this far before the finish li
 BOX_AFTER_M = 80.0          # ... or this far after it: the lap counter then steps in the pit lane
 LAT_RAMP_M = 150.0
 BOX_LAT_M = 22.0
+LANE_MPS = 22.0             # GT7's pit lane limit
 STALL_M = 5.0               # boxes apart, the first one furthest forward
 GRID_GAP_M = 16.0
 RACE_MPS = 55.0
@@ -852,13 +853,15 @@ class Field:
                 if car.owner is None and self.box_lead == car.entry and car.requests[0].get("hold"):
                     self.box_lead = None
                 req = car.requests.pop(0)
-                car.mode, stepped = "pit_in", True
+                car.mode = "pit_in"
                 car.pit = dict(req, p=0.0, stop=PIT_IN_M - req["stall"] * STALL_M, v0=max(car.v, 1.0),
                                start_odo=car.odo - (pos - entry_s), stood=None)
         elif car.mode == "pit_in":
             p = car.pit
             brake = p["v0"] ** 2 / (2 * p["stop"])
             speed = max(0.6, math.sqrt(max(0.0, p["v0"] ** 2 - 2 * brake * p["p"])))
+            stepped = speed < LANE_MPS and not p.get("stepped")
+            p["stepped"] = p.get("stepped") or stepped
             p["p"] = min(p["stop"], p["p"] + speed * dt)
             car.odo = p["start_odo"] + p["p"]
             car.lat = BOX_LAT_M * min(1.0, max(0.0, (p["p"] - (p["stop"] - LAT_RAMP_M)) / LAT_RAMP_M))
@@ -874,7 +877,7 @@ class Field:
                 car.pit["posted"] = now
             if self._stand_done(car, now):
                 car.fuel = car.fill if car.owner is not None else FUEL_CAP
-                car.mode, car.pit["q"], car.left_at = "pit_out", 0.0, now
+                car.mode, car.pit["q"], car.left_at, stepped = "pit_out", 0.0, now, True
                 if car.owner is not None and not car.early:
                     self._take_over(car)
         elif car.mode == "pit_out":
@@ -904,7 +907,7 @@ class Field:
             car.flag_sent_at = now
 
     def _post(self, sender, lap, speed, x, z, fuel, place=(None, None), stepped=False):
-        """`stepped`: GT7 sets the loading flag as it steps the car into the pit lane."""
+        """`stepped`: GT7 sets the loading flag as it steps the car into the pit lane and out of its box."""
         if sender.code is None:
             return
         batch = []

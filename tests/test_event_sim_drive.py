@@ -1153,51 +1153,55 @@ def t_the_relays_race_engine_reads_the_field_as_a_race():
         f"the stop costs the car its place and counts once: {rows[-1]}"
 
 
+def _stops_and_changes(box):
+    wire = Wire()
+    f = drive.Field(drive.trace(drive.synthetic_path(LENGTH)), wire, seed=7, box=box)
+    for k, entry in enumerate(TEAMS[:2]):
+        f.add(entry, [f"D{k}S{s}" for s in range(2)])
+        for s in range(2):
+            f.set_code(entry, s, f"c{k}s{s}")
+    race = race_distance.Race(f.line.trace, formation=False, multi_lobby=True)
+    race.set_roster(TEAMS[:2])
+    fed, shown = {}, {}
+
+    def rows():
+        return {r["entry"]: r for r in race.standings(wire.now)["entries"]}
+
+    def go(seconds, until=None):
+        for _ in range(int(seconds / drive.TICK_S)):
+            wire.now += drive.TICK_S
+            f.step(wire.now, drive.TICK_S)
+            for k, entry in enumerate(TEAMS[:2]):
+                for st in range(2):
+                    code = f"c{k}s{st}"
+                    for smp in wire.samples.get(code, [])[fed.get(code, 0):]:
+                        race.update(entry, code, f"D{k}S{st}", smp)
+                    fed[code] = wire.count(code)
+                laps = rows()[entry]["laps"]
+                assert laps >= shown.get(entry, 0), f"{box}: {entry} loses a lap: {shown[entry]} to {laps}"
+                shown[entry] = laps
+            if until is not None and until():
+                return True
+        return until is None
+    f.start()
+    assert go(200.0, lambda: f.cars[0].lap >= 2)
+    f.pit(TEAMS[0], seconds=1.8)
+    go(60.0)
+    assert [r["pit_stops"] for r in (rows()[TEAMS[0]], rows()[TEAMS[1]])] == [1, 0], (box, rows())
+    f.open_next(1)
+    assert go(600.0, lambda: all(c.next.mode == "stand" for c in f.cars))
+    f.box()
+    f.allow_change()
+    assert go(300.0, lambda: all(c.next is None and c.active == 1 for c in f.cars))
+    go(60.0)
+    got = [(r["driver"], r["pit_stops"], r["lobby"], r["status"]) for r in (rows()[e] for e in TEAMS[:2])]
+    assert got == [("D0S1", 2, 2, "racing"), ("D1S1", 1, 2, "racing")], (box, got)
+    assert race.take_session_doubts() == [], f"{box}: no stop looks like a new session"
+
+
 def t_the_relays_race_engine_counts_stops_and_changes_on_either_side_of_the_line():
     for box in drive.BOXES:
-        wire = Wire()
-        f = drive.Field(drive.trace(drive.synthetic_path(LENGTH)), wire, seed=7, box=box)
-        for k, entry in enumerate(TEAMS[:2]):
-            f.add(entry, [f"D{k}S{s}" for s in range(2)])
-            for s in range(2):
-                f.set_code(entry, s, f"c{k}s{s}")
-        race = race_distance.Race(f.line.trace, formation=False, multi_lobby=True)
-        race.set_roster(TEAMS[:2])
-        fed, shown = {}, {}
-
-        def rows():
-            return {r["entry"]: r for r in race.standings(wire.now)["entries"]}
-
-        def go(seconds, until=None):
-            for _ in range(int(seconds / drive.TICK_S)):
-                wire.now += drive.TICK_S
-                f.step(wire.now, drive.TICK_S)
-                for k, entry in enumerate(TEAMS[:2]):
-                    for st in range(2):
-                        code = f"c{k}s{st}"
-                        for smp in wire.samples.get(code, [])[fed.get(code, 0):]:
-                            race.update(entry, code, f"D{k}S{st}", smp)
-                        fed[code] = wire.count(code)
-                    laps = rows()[entry]["laps"]
-                    assert laps >= shown.get(entry, 0), f"{box}: {entry} loses a lap: {shown[entry]} to {laps}"
-                    shown[entry] = laps
-                if until is not None and until():
-                    return True
-            return until is None
-        f.start()
-        assert go(200.0, lambda: f.cars[0].lap >= 2)
-        f.pit(TEAMS[0], seconds=1.8)
-        go(60.0)
-        assert [r["pit_stops"] for r in (rows()[TEAMS[0]], rows()[TEAMS[1]])] == [1, 0], (box, rows())
-        f.open_next(1)
-        assert go(600.0, lambda: all(c.next.mode == "stand" for c in f.cars))
-        f.box()
-        f.allow_change()
-        assert go(300.0, lambda: all(c.next is None and c.active == 1 for c in f.cars))
-        go(60.0)
-        got = [(r["driver"], r["pit_stops"], r["lobby"], r["status"]) for r in (rows()[e] for e in TEAMS[:2])]
-        assert got == [("D0S1", 2, 2, "racing"), ("D1S1", 1, 2, "racing")], (box, got)
-        assert race.take_session_doubts() == [], f"{box}: no stop looks like a new session"
+        _stops_and_changes(box)
 
 
 def t_scenario_checks_read_only_fields_a_race_row_has():

@@ -84,6 +84,19 @@ def t_the_step_into_the_lane_shows_without_its_loading_packet():
         assert len(stops)==want,(gap,stops)
 
 
+def t_a_car_put_back_on_the_track_is_no_stop():
+    for stand in (0.0,5.0):
+        detector=pit_stops.Detector();rejected=[]
+        rows=[(60.0,20,0),(0.0,.1,1)]+([(0.0,stand,0)] if stand else [])+[(v,.5,0) for v in range(2,40,2)]
+        t=0.0
+        for speed,seconds,loading in rows:
+            for _ in range(round(seconds*10)):
+                t+=.1
+                assert detector.update(Pkt(3,speed,True,False,bool(loading),50.0,(80,)*4,1),t) is None,stand
+                rejected.append(detector.rejected)
+        assert sum(rejected)==(1 if stand else 0) and not detector.visiting,stand
+
+
 def t_two_stops_in_consecutive_laps_and_on_the_first_lap():
     first=stop_rows('before',lap=1);offset=first[-1][0]+1
     second=[[r[0]+offset,*r[1:]] for r in stop_rows('before',lap=2)]

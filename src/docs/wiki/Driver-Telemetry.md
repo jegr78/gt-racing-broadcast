@@ -635,10 +635,20 @@ and says so. Changing the layout mid-event starts the race over.
   stop. The box exit of a restart lobby after a red flag adds none. Each disconnect Race
   Control confirmed or recorded by hand adds one, on top of the driver change of the
   rejoin: the league reads a DC as damage the team repairs in the garage. Dismissing or
-  withdrawing the DC takes the stop back, and a race reset drops it. The count is an estimate:
-  the relay sees a stop as standing off the racing line, so a car beached beside the
-  track or stopped there under a red flag counts as a pit stop too. The desks' `Pits`
-  column says so on hover; correct a wrong count with the pit stop correction.
+  withdrawing the DC takes the stop back, and a race reset drops it. The relay reads a stop
+  from the way GT7 steps a car through the pit lane: the step in, the stand, the step on.
+  The stop counts with that last step, a few seconds after the car left its box. Standing
+  in a run-off area, a spin or a car GT7 puts back on the track is no stop, wherever the
+  boxes of the track lie. For the first 500 m of a session and after a silence of its
+  sender the relay cannot tell yet; a car standing more than 12 m off the racing line then
+  reads as in its box. Correct a wrong count with the pit stop correction.
+- **New session or not**: a lower lap counter is a new GT7 session, nothing else is. When
+  GT7 only clears a car's best lap, the car's standings run on and the live column asks
+  (`<team>: new GT7 session?`), with a **New session?** pill in the race table, until Race
+  Control decides. **Same session** closes the question. **New session** treats it like a
+  lower lap counter: in an endurance race the team holds its place until its rejoin, in a
+  single lobby its race starts over. The question is logged as `session_doubt` by `race`,
+  the answer as `session_new` or `session_same` with who gave it.
 - **Finish after laps**: in a single lobby the leader finishes on completing the lap
   count on GT7's lap counter, lap 1 included, so a formation lap counts as in the
   lobby's own setting; every other car at its next crossing of the line. **Timed**: Race

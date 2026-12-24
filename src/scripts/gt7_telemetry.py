@@ -434,6 +434,12 @@ class _LapAccumulator:
         self.pit, self.pit_entry_lap = True, entry_lap
         self._reject("pit lap", slow=True)
 
+    def no_stop(self):
+        """The stand marked by `stop` was no pit stop."""
+        self.pit, self.pit_entry_lap = False, None
+        self.reasons = list(dict.fromkeys("standstill" if r == "pit lap" else r for r in self.reasons))
+        self.why = self.reasons[0] if self.reasons else None
+
     def add(self, pkt, now):
         dt = now - self.last_t
         self.last_t = now
@@ -573,6 +579,8 @@ class TelemetryEngine:
         if self._acc is not None:
             if self._pits.standing:
                 self._acc.stop(self._pits.entry_lap)
+            elif self._pits.rejected and self._acc.pit:
+                self._acc.no_stop()
             self._acc.add(pkt, now)
         self._last = pkt
         if pkt.on_track and not pkt.paused and pkt.speed_mps > self._top_speed:
