@@ -154,6 +154,7 @@ import math
 import types
 from array import array
 
+import pit_stops
 from gt7_telemetry import session_boundary
 from gt7_tracks import _Line
 
@@ -188,6 +189,7 @@ MAX_LOBBY = 999
 LINE_QUORUM = 3
 GAP_SPEED_MPS = 10.0        # below this a gap from distance and speed means nothing
 PIT_ROW_M = 400.0           # past where the car ahead stopped it drove past its box; closer box exits are one visit
+PIT_STEP_M = 400.0          # GT7 moves a car up to 330 m at once in the pit lane
 PACE_S = 30.0               # a car's racing pace is its average over this long
 PIT_PACE = 0.6              # below this share of its racing pace a car runs the pit lane
 SYNC_S = 1.0                # cars' samples this far apart compare at the older one's time
@@ -205,7 +207,7 @@ ENTRY_STATE = {
     "waiting": "b", "pit_stops": "i", "tyre_log": "strs", "pit_at": "n", "finished_at": "t",
     "cut_at": "t", "last_lap_ms": "i?", "counted": "laps", "stint_laps": "i", "resume": "b",
     "crossed": "tt", "resumed": "t1", "road": "n", "base_adjust": "n", "cross_v": "n",
-    "early": "early", "passed": "set", "passed_in": "i?", "lead_fix": "n"}
+    "early": "early", "passed": "set", "passed_in": "i?", "doubt": "i?", "lead_fix": "n"}
 ENTRY_NOT_KEPT = ("adjust", "pit_adjust", "rejoin",   # the actions file keeps them
                   "parked",                          # a parked team is not kept
                   "hist_rev")                        # the history goes by `history_state`
@@ -218,6 +220,7 @@ CAR_STATE = {
     "fuel": "n", "x": "n", "z": "n", "line_t": "t", "lap_ok": "b", "last_ms": "i?", "odo": "n",
     "odo_at": "t0", "odos": "odos"}
 CAR_NOT_KEPT = ("pending",    # the running lap's timing starts over
+                "pits", "pit_visit",   # until it drove again, the box beside the line tells a stop
                 "odo_cut")    # set: the way before the restart is gone
 RACE_STATE = {
     "_lobby": "i", "_lobby_at": "t", "_final_lap_at": "t", "_finishing_at": "t", "_flag_at": "t",
@@ -231,7 +234,7 @@ RACE_NOT_KEPT = (
     "_entries", "_stints", "_restored", "_lobbies_changed", "_pruned_at", "_red",
     "_stopped", "_restart_mode", "_preset", "_parked", "_lap_times", "fastest", "fastest_by_class",
     "_classes", "_class_laps", "_est", "_roster", "_retired", "_names", "_planned", "_ended_est",
-    "_dropped_est", "_grid", "_silent_at", "_held_laps", "_crash_seen", "_ended", "_new_early",
+    "_dropped_est", "_grid", "_silent_at", "_held_laps", "_crash_seen", "_ended", "_new_early", "_new_doubts",
     "_early_preset", "_passed_preset", "_used_rejoins", "_gaps_kept", "_rejoin_lead")
 STATE_VERSION = 1
 KEEP_HISTORY_S = HISTORY_S  # the distance history a restart keeps, one point per COARSE_STEP_S
@@ -362,6 +365,10 @@ def _restored_value(kind, v, off):
     return list(v) if kind in ("strs", "laps") else v
 
 
+_PitPacket = collections.namedtuple("_PitPacket", "lap speed_mps on_track paused loading fuel_level tyre_temp "
+                                    "pos_x pos_z car_id")
+
+
 class _Car:
     def __init__(self, conn, name):
         self.conn, self.name = conn, name
@@ -373,6 +380,8 @@ class _Car:
         self.left_box = False      # this sample left the box
         self.box_exit = None       # (t, lap, s) where it last left the box
         self.box_since = None      # when its current stand in the box began
+        self.pits = pit_stops.Detector()
+        self.pit_visit = False     # this sample is part of a detected pit stop
         self.counting = False
         self.line = None           # the line station this car counts from
         self.provisional = False   # it counts from the reference line's start until its own crossing
@@ -585,6 +594,7 @@ class _Entry:
         self.early = None          # {conn, exit, driver, old, old_driver}: its next car left its box before the old car stood
         self.passed = set()        # connections Race Control passed over for the old car: no quiet takeover
         self.passed_in = None      # the field lobby in which Race Control passed them over
+        self.doubt = None          # the lap in which GT7 cleared the best lap without a lower lap counter
         self.lead_fix = None       # a leader's rejoin: its anchor until the lobby end is known
 
     def restart(self):
@@ -593,7 +603,7 @@ class _Entry:
         self.hist_rev += 1
         self.pit_stops, self.finished_at, self.since, self.pit_at = 0, None, None, None
         self.tyre_log = []
-        self.resumed = self.road = None
+        self.resumed = self.road = self.doubt = None
 
 
 class Race:
@@ -656,6 +666,7 @@ class Race:
         self._held_laps = {}        # restored held entry -> its counter in the session it raced in
         self._crash_seen = None     # the crash state `take_crash_changed` last reported
         self._ended = None          # when the race ended under the red flag; its view stays held there
+        self._new_doubts = []       # entries with a new doubtful session signal since the last report
         self._new_early = []        # entries whose next car left its box early since the last report
         self._early_preset = {}     # entry -> {conn, old, driver, old_driver} of an early box exit kept over a relay restart
         self._passed_preset = {}    # entry -> (field lobby, connections) passed over for the old car, kept over a relay restart
@@ -2389,6 +2400,7 @@ class Race:
                 car.lap_off = resumed[1]
         if sample.get("on_track") is False:
             car.left = True
+        self._pit_sample(car, t, lap, speed, x, z, sample)
         if sample.get("loading") or sample.get("paused") or self._line is None \
                 or x is None or lap is None:
             car.t = t
@@ -2411,17 +2423,15 @@ class Race:
         if sample.get("on_track") is not False:
             car.track_pos, car.left = (x, z), False
         if new and self._restarting(ent):
-            car.restart_ready = True              # the restart lobby after a red flag
+            car.restart_ready, ent.doubt = True, None   # the restart lobby after a red flag
             self._held_laps.pop(entry, None)
         elif active and prev_lap is not None and kind == "line" and ent.finished_at is None \
                 and not self._out(ent):
-            car.counting = False                  # a new GT7 session; a jump alone may be a menu or replay
-            if self.multi_lobby and ent.change_anchor is not None:
-                ent.relobby = True
-            elif self.multi_lobby:
-                ent.held = ent.distance is not None
-            else:
-                ent.restart()
+            if lap < prev_lap:
+                self._new_session(ent, car)
+            elif car.counting and ent.doubt is None:
+                ent.doubt = lap                   # no real session change keeps the counter: Race Control decides
+                self._new_doubts.append(entry)
         red = self._red
         if red is not None and not car.restart_ready and entry not in self._grid["sent"] and t > self._silent_at:
             # Still in its session under the flag: the field stops when the host ends it.
@@ -2438,6 +2448,8 @@ class Race:
                 self._rebase(ent, car, lap, s)
             distance = self._next_distance(ent, car, t, lap, s)
             allowed = MAX_SPEED_MPS * (t - ent.ts[-1]) + STEP_SLACK_M if ent.ts else math.inf
+            if car.pits.visiting:
+                allowed += PIT_STEP_M
             # GT7's counter may be a lap off the car's own count, never more.
             if abs(distance - ent.distance) > allowed \
                     or abs(self._raw(car, lap, s) - distance) > self.length + allowed:
@@ -2457,7 +2469,7 @@ class Race:
         if type(last_ms) is int:
             car.last_ms = last_ms
         self._box(car, t)
-        if active and car.left_box and car.counting and (
+        if active and car.left_box and car.counting and (car.pit_visit or not car.pits.known) and (
                 ent.pit_at is None or abs(ent.distance - ent.pit_at) > PIT_ROW_M):
             ent.pit_stops += 1                    # standing twice in one pit lane visit is one stop
             ent.tyre_log.append("box")
@@ -2607,11 +2619,52 @@ class Race:
             else:
                 self.fastest_by_class[name] = dict(found)
 
+    def _new_session(self, ent, car):
+        """The active car is in a new GT7 session: its team waits for its change, for a
+        rejoin, or in a single lobby starts over."""
+        car.counting, ent.doubt = False, None
+        if self.multi_lobby and ent.change_anchor is not None:
+            ent.relobby = True
+        elif self.multi_lobby:
+            ent.held = ent.distance is not None
+        else:
+            ent.restart()
+
+    def take_session_doubts(self):
+        """The entries with a new doubtful session signal since the last call."""
+        new, self._new_doubts = self._new_doubts, []
+        return new
+
+    def decide_session(self, entry, new):
+        """Race Control's answer to a doubtful session signal: `new` treats it as a new GT7
+        session, else the team's standings run on. False when none is open."""
+        ent = self._entries.get(entry)
+        if ent is None or not self._doubtful(ent):
+            return False
+        ent.doubt = None
+        car = self._cars.get(ent.active)
+        if new and car is not None:
+            self._new_session(ent, car)
+        return True
+
+    def _doubtful(self, ent):
+        return ent.doubt is not None and ent.finished_at is None and self._red is None and not self._out(ent)
+
+    @staticmethod
+    def _pit_sample(car, t, lap, speed, x, z, sample):
+        """Fold one sample into the car's pit stop detection."""
+        if lap is None or x is None:
+            return
+        stood = car.pits.in_box
+        car.pits.update(_PitPacket(lap, speed, sample.get("on_track") is not False, bool(sample.get("paused")),
+                                   bool(sample.get("loading")), 0.0, (0.0,) * 4, x, z, None), t)
+        car.pit_visit = stood or car.pits.in_box
+
     def _box(self, car, t):
         car.left_box = False
-        if car.speed < BOX_SPEED_MPS and car.lateral > BOX_LATERAL_M:
+        if car.speed < BOX_SPEED_MPS and (car.lateral > BOX_LATERAL_M or car.pits.standing):
             car.still_since = t if car.still_since is None else car.still_since
-            if not car.in_box and t - car.still_since >= BOX_HOLD_S:
+            if not car.in_box and (car.pits.standing or t - car.still_since >= BOX_HOLD_S):
                 car.in_box, car.box_since = True, car.still_since
         else:
             car.still_since = None
@@ -2818,6 +2871,7 @@ class Race:
         ent.stall = None if ent.change_stop is None else (ent.change_stop, out)
         ent.change_anchor = ent.change_stop = ent.halted = ent.early = None
         ent.held = ent.relobby = False
+        ent.doubt = None
         ent.passed = set()
         ent.ts.append(max(t, ent.ts[-1]) if ent.ts else t)   # the new car's clock may run behind the old one's
         ent.ds.append(ent.distance)
@@ -3483,6 +3537,7 @@ class Race:
                 "early_exit": None if e.early is None else {
                     "conn": getattr(self._early_car(e), "conn", None), "driver": self.display_name(e.entry, e.early["driver"]),
                     "anchors": self._anchors(e)},
+                "session_doubt": {"lap": e.doubt} if self._doubtful(e) else None,
                 "class": None, "class_pos": None, "class_gap_s": None, "class_interval_s": None,
                 "class_lapped": None, "class_gap_time_s": None, "class_interval_time_s": None})
         self._estimate_gaps(ents, rows, now)

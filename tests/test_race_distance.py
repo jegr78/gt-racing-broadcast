@@ -53,6 +53,8 @@ class Car:
                 self.best_ms, self._best_due = due[0], None
             else:
                 due[1] -= 1                            # GT7's best lap may follow its lap time a few samples later
+        blink = self.box and not getattr(self, "_boxed", False)      # GT7 steps the car into its pit lane
+        self._boxed = self.box
         sample = {
             "t": t, "lap": lap, "x": x, "z": z, "speed_kmh": self.speed * 3.6,
             "race_position": position, "on_track": getattr(self, "on_track", True), "paused": False,
@@ -61,6 +63,8 @@ class Car:
             "fuel_l": getattr(self, "fuel", 50.0)}
         if getattr(self, "no_best", False):
             del sample["best_ms"]
+        if blink:
+            self.race.update(self.entry, self.conn, self.name, dict(sample, t=t - 0.5 / HZ, loading=True))
         self.race.update(self.entry, self.conn, self.name, sample)
 
 
@@ -1491,15 +1495,69 @@ def t_practice_before_the_race_restarts_the_entry():
     assert 0 < _row(race, "A", t)["distance_m"] < 200 and _row(race, "A", t)["laps"] == 0
 
 
-def t_a_cleared_best_lap_is_a_new_session_like_gt7_telemetrys():
-    race = rd.Race(TRACE, formation=False)
+def _doubtful_session(multi_lobby=False):
+    race = rd.Race(TRACE, formation=False, multi_lobby=multi_lobby)
     a = Car(race, "A", "a", L - 15)
     t = _drive(race, [a], [50], 0.0, L / 50 * 1.5)
     a.best_ms = 70000
     t = _drive(race, [a], [50], t, 1)
-    a.best_ms = a.last_ms = -1                                  # a new session whose counter reads the same lap
-    t = _drive(race, [a], [50], t, 1)
-    assert _row(race, "A", t)["distance_m"] is None, f"the entry restarts: {_row(race, 'A', t)}"
+    a.best_ms = a.last_ms = -1                                  # the counter still reads the same lap
+    return race, a, _drive(race, [a], [50], t, 1)
+
+
+def t_a_cleared_best_lap_alone_keeps_the_standings_and_asks_race_control():
+    for multi in (False, True):
+        race, a, t = _doubtful_session(multi)
+        row = _row(race, "A", t)
+        assert abs(row["distance_m"] - a.along) < 5 and row["session_doubt"] == {"lap": 2}, row
+        assert race.take_session_doubts() == ["A"] and race.take_session_doubts() == [], "reported once"
+        assert not race.decide_session("B", True), "only a team with an open signal"
+        assert race.decide_session("A", False) and not race.decide_session("A", False)
+        t = _drive(race, [a], [50], t, 1)
+        row = _row(race, "A", t)
+        assert abs(row["distance_m"] - a.along) < 5 and row["session_doubt"] is None, row
+
+
+def t_a_confirmed_new_session_starts_the_entry_over_or_holds_it_for_a_rejoin():
+    race, _a, t = _doubtful_session()
+    assert race.decide_session("A", True)
+    row = _row(race, "A", t)
+    assert row["distance_m"] is None and row["session_doubt"] is None, row
+    race, _a, t = _doubtful_session(True)
+    before = _row(race, "A", t)["distance_m"]
+    assert race.decide_session("A", True)
+    t = _drive(race, [_a], [50], t, 2)
+    assert race._entries["A"].held and _row(race, "A", t)["distance_m"] == before, _row(race, "A", t)
+
+
+def t_a_lower_lap_counter_needs_no_answer():
+    race, a, t = _doubtful_session()
+    a.along -= L
+    _drive(race, [a], [50], t, 1)
+    assert not race.decide_session("A", False), "a real session change settles the open question"
+
+
+def t_a_short_stop_counts_and_a_spin_beside_the_track_does_not():
+    for spin, stand, stops in ((False, 1.6, 1), (True, 5.0, 0)):
+        race = rd.Race(TRACE, formation=False)
+        a = Car(race, "A", "a", L - 15)
+        t = _drive(race, [a], [50], 0.0, 30)
+        a.box = True
+        a._boxed = spin                                         # no step into the pit lane
+        t = _drive(race, [a], [None], t, stand)
+        a.box = False
+        t = _drive(race, [a], [40], t, 5)
+        assert _row(race, "A", t)["pit_stops"] == stops, (spin, _row(race, "A", t)["pit_stops"])
+
+
+def t_a_step_into_the_pit_lane_moves_the_car_on():
+    race = rd.Race(TRACE, formation=False)
+    a = Car(race, "A", "a", L - 15)
+    t = _drive(race, [a], [50], 0.0, 30)
+    a.box, a.along = True, a.along + 330                        # GT7 moves the car 330 m to its box
+    t = _drive(race, [a], [None], t, 1.6)
+    row = _row(race, "A", t)
+    assert row["status"] == "box" and abs(row["distance_m"] - a.along) < 5, (row, a.along)
 
 
 def _held_in_its_session():
@@ -5645,10 +5703,14 @@ class PitCar(Car):
 
     def send(self, t, position=None):
         x, z = _spa_pos(self.along, self.box)
-        self.race.update(self.entry, self.conn, self.name, {
+        sample = {
             "t": t, "lap": self.counter, "x": x, "z": z, "speed_kmh": self.speed * 3.6,
             "race_position": position, "on_track": True, "paused": False, "loading": False,
-            "last_ms": -1, "fuel_l": 50.0})
+            "last_ms": -1, "fuel_l": 50.0}
+        if self.box and not getattr(self, "_boxed", False):
+            self.race.update(self.entry, self.conn, self.name, dict(sample, t=t - 0.5 / HZ, loading=True))
+        self._boxed = self.box
+        self.race.update(self.entry, self.conn, self.name, sample)
 
 
 def _go(race, car, t, seconds, v, pit=False, step_after=None, seen=None):

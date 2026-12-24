@@ -5056,6 +5056,26 @@ def t_an_early_box_exit_is_audited_and_race_control_decides_it():
     assert last == {"who": "director:Ben", "action": "early_exit_dismiss", "entry": "A"}, last
 
 
+def t_a_doubtful_session_signal_is_audited_and_race_control_decides_it():
+    for new, action in ((True, "session_new"), (False, "session_same")):
+        svc, feed, cars, path, _league = _hiccup_service()
+        old = cars[0]
+        t = 100.0
+        old.best_ms = 70000
+        t = _drive(feed, [old], [50], t, 1)
+        old.best_ms = old.last_ms = -1
+        _drive(feed, [old], [50], t, 1)
+        row = next(r for r in svc.standings()["entries"] if r["entry"] == "A")
+        assert row["session_doubt"] and row["distance_m"], row
+        assert _refusal(lambda svc=svc: svc.decide_session("rc:Anna", "B", True)) == \
+            "that team has no session change to decide"
+        assert _refusal(lambda svc=svc: svc.decide_session("rc:Anna", "A", "yes")) == "new is true or false"
+        st = svc.decide_session("rc:Anna", "A", new)
+        assert next(r for r in st["entries"] if r["entry"] == "A")["session_doubt"] is None
+        got = [(r["who"], r["action"], r["entry"]) for r in _audit(path) if r["action"].startswith("session")]
+        assert got == [("race", "session_doubt", "A"), ("rc:Anna", action, "A")], got
+
+
 def t_set_estimate_on_a_sending_car_holds_its_gap_as_a_tagged_correction():
     svc, feed, cars, path, league = _hiccup_service()
     before = next(r for r in svc.standings()["entries"] if r["entry"] == "B")

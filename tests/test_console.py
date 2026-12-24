@@ -399,7 +399,7 @@ def t_driver_telemetry_controls_for_directors_and_race_control():
 
 def t_race_control_reaches_the_restart_routes_and_nothing_else_new():
     for x in ("red-flag-answer", "restart-point", "restart-order", "restart-stint", "red-flag-end",
-              "go-time", "go-start", "go-given", "go-manual", "dc", "early-exit-dismiss", "restart-tyres",
+              "go-time", "go-start", "go-given", "go-manual", "dc", "early-exit-dismiss", "session-doubt", "restart-tyres",
               "tyre-set", "quali-advance", "tower-sync", "safety-car"):
         path = ["drivers", "race", x]
         assert cp.decide({"race_control"}, ["race-control"] + path, "POST") == cp.ALLOW, x
@@ -410,7 +410,7 @@ def t_race_control_reaches_the_restart_routes_and_nothing_else_new():
     assert cp._DRIVER_DESK_POST == _DESK_POST_BEFORE | {
         ("race", x) for x in ("red-flag-answer", "restart-point", "restart-order", "restart-stint",
                               "red-flag-end", "go-time", "go-start", "go-given", "go-manual", "dc",
-                              "early-exit-dismiss", "restart-tyres", "tyre-set", "quali-advance",
+                              "early-exit-dismiss", "session-doubt", "restart-tyres", "tyre-set", "quali-advance",
                               "tower-sync", "safety-car")}, \
         "no other new desk route"
     for path in (["drivers", "race", "reset"], ["drivers", "race", "new-event"], ["drivers", "data"]):
@@ -1206,6 +1206,20 @@ def t_the_desks_ask_for_each_early_box_exit_and_send_the_change_anchor():
     assert "Hold gap" not in src and "/drivers/race/gap" not in src and \
         '"Gap held as a correction: " + entry : "Estimated: " + entry' in src, "Set estimate also holds a sending car's gap"
     assert "e.early_exit ? el(\"span\", {cls: \"pill bad\", text: \"Early box exit\"" in src, "the race table marks the team"
+
+
+def t_the_desks_ask_whether_a_doubtful_signal_is_a_new_session():
+    race = {"entries": [{"entry": "A", "session_doubt": {"lap": 7}}, {"entry": "B", "session_doubt": None}, {"entry": "C"}]}
+    got = _desk_fn("sessionDoubts", "[sessionDoubts(" + json.dumps(race) + "), sessionDoubts(null)]")
+    if got is None:
+        return
+    assert got == [[{"entry": "A", "lap": 7}], []], got
+    src = _src("console", "driver-desk.js")
+    assert re.search(r'button\("New session", "warn big", "session_new', src) and \
+        re.search(r'button\("Same session", "big", "session_same', src), "both answers take an armed confirm"
+    for new in ("true", "false"):
+        assert '"/drivers/race/session-doubt", {entry: d.entry, new: %s}' % new in src
+
 
 def t_the_restart_stint_choice_names_both_stints_and_closes_at_the_first_box_exit():
     cases = [{"stint": 2, "next": False, "next_ok": True, "fixed": False},

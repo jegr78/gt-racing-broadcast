@@ -23,7 +23,7 @@ class DriversRole(Role):
     top of each car's own, spread: m/s each lap's pace lies around it, at most the default 0.45, fill:
     litres every car takes at a driver change instead of an amount of its own, positions:
     GT7's 0x84 position from the road order, start: standing (default, lap 1 is no valid lap) or
-    flying (lap 1 counts), skip: [{entry, stint}] seats the `driver`
+    flying (lap 1 counts), box: before (default) or after the finish line, skip: [{entry, stint}] seats the `driver`
     page registers, now: the stints that register at once), `register_stint` (stint),
     `start`, `pit` (entry, seconds), `push` (entry, mps), `box` (order: "race",
     "grid" or a list of entries; leader_first), `release` (gaps), `drop` (entry),
@@ -146,7 +146,8 @@ class DriversRole(Role):
             line = self.ctx.track_trace or drive.trace(drive.synthetic_path(length))
             field = drive.Field(line, self.client.ingest,
                                 seed=int(event.get("seed", 7)), positions=bool(args.get("positions")),
-                                start=start, spread=args.get("spread", drive.LAP_SPREAD_MPS), fill=args.get("fill"))
+                                start=start, spread=args.get("spread", drive.LAP_SPREAD_MPS), fill=args.get("fill"),
+                                box=args.get("box", "before"))
             for entry in entries:
                 field.add(entry, [self._name(entry, s) for s in range(stints)])
             self._pace(field, args.get("pace", {}))

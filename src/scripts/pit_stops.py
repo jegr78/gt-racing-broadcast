@@ -72,6 +72,11 @@ class Detector(object):
         return self._visit is not None
 
     @property
+    def known(self):
+        """It has seen enough of this session to tell a pit stop from any other stand."""
+        return self._driven >= MIN_DRIVEN_M
+
+    @property
     def standing(self):
         """The car stands in the pits now, long enough to count."""
         return self._visit is not None and self._visit.stand >= STAND_S

@@ -17256,7 +17256,7 @@ class RelayHandler(BaseHTTPRequestHandler):
             if action == "change" and self._rejected(body.get("conn")):
                 return self._send({"ok": False, "error": "this driver was rejected"}, 409)
             if action in ("quali", "quali-lap", "fastest", "compound", "estimate", "retire",
-                          "driver-name", "dc", "early-exit-dismiss", "tyre-set", "tower-sync") and self.ctx.hud_source:
+                          "driver-name", "dc", "early-exit-dismiss", "session-doubt", "tyre-set", "tower-sync") and self.ctx.hud_source:
                 roster = self.ctx.hud_source.roster_names()
                 named = [body.get(k) for k in ("entry", "ref") if body.get(k) is not None]
                 if roster and any(n not in roster for n in named):
@@ -17367,6 +17367,7 @@ class RelayHandler(BaseHTTPRequestHandler):
                 "change": lambda: svc.override_change(who, b.get("entry"), b.get("conn"),
                                                       b.get("anchor", "now")),
                 "early-exit-dismiss": lambda: svc.dismiss_early(who, b.get("entry")),
+                "session-doubt": lambda: svc.decide_session(who, b.get("entry"), b.get("new")),
                 "fastest": lambda: svc.set_fastest(who, b.get("entry"), b.get("driver"),
                                                    b.get("ms"), b.get("class")),
                 "quali": lambda: svc.set_quali(who, b.get("entry"), b.get("ms"),
