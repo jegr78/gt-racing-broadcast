@@ -205,6 +205,7 @@ def _session(runtime):
         car.run(4.0, 50.0, 0.05)
         marks["after a lap over 110 %"] = shown(st)
         car.run(LAP_M / 50.0 - 4.0 - 3.0, 50.0, 0.05)
+        car.run(0.05, 0.0, flags=tm.FLAG_ON_TRACK | tm.FLAG_LOADING)
         car.run(4.0, 0.0)
         car.fuel += 20.0
         car.run(3.0, 50.0, 0.05)
@@ -231,8 +232,8 @@ def _all_marks():
 EXPECTED = {
     "mid lap after two clean laps": {"lap": "0:08.000", "predicted": "0:19.400", "delta": "-0.12", "trend": "down", "reference": "0:19.520", "best": "0:19.520", "fuel_avg": "0.95", "laps_left": "~ 59.9 laps left", "time_left": "~ 19:45 time left", "fuel": "57.0", "tyres": ["80 optimal / 81 optimal", "82 optimal / 83 optimal"], "speed": "187", "gear": "4", "rpm": "7120", "throttle": "100", "brake": "0"},
     "after a lap over 110 %": {"lap": "0:04.000", "predicted": "0:19.404", "delta": "+0.15", "trend": "up", "reference": "0:19.250", "best": "0:19.250", "fuel_avg": "1.02", "laps_left": "~ 54.1 laps left", "time_left": "~ 17:41 time left", "fuel": "55.0", "tyres": ["80 optimal / 81 optimal", "82 optimal / 83 optimal"], "speed": "180", "gear": "4", "rpm": "7000", "throttle": "100", "brake": "0"},
-    "after the pit, the out lap and an equal lap": {"lap": "0:05.000", "predicted": "0:19.442", "delta": "+0.19", "trend": "up", "reference": "0:19.250", "best": "0:19.250", "fuel_avg": "1.01", "laps_left": "~ 71.3 laps left", "time_left": "~ 23:21 time left", "fuel": "71.9", "tyres": ["80 optimal / 81 optimal", "82 optimal / 83 optimal"], "speed": "180", "gear": "4", "rpm": "7000", "throttle": "100", "brake": "0"},
-    "end, losing time": {"lap": "0:10.000", "predicted": "0:19.923", "delta": "+0.67", "trend": "up", "reference": "0:19.250", "best": "0:19.250", "fuel_avg": "1.01", "laps_left": "~ 71.1 laps left", "time_left": "~ 23:16 time left", "fuel": "71.7", "tyres": ["70 optimal / 95 hot", "85 optimal / 60 cold"], "speed": "169", "gear": "4", "rpm": "6820", "throttle": "100", "brake": "0"},
+    "after the pit, the out lap and an equal lap": {"lap": "0:05.000", "predicted": "0:19.442", "delta": "+0.19", "trend": "up", "reference": "0:19.250", "best": "0:19.250", "fuel_avg": "1.01", "laps_left": "~ 71.3 laps left", "time_left": "~ 23:22 time left", "fuel": "71.9", "tyres": ["80 optimal / 81 optimal", "82 optimal / 83 optimal"], "speed": "180", "gear": "4", "rpm": "7000", "throttle": "100", "brake": "0"},
+    "end, losing time": {"lap": "0:10.000", "predicted": "0:19.923", "delta": "+0.67", "trend": "up", "reference": "0:19.250", "best": "0:19.250", "fuel_avg": "1.01", "laps_left": "~ 71.1 laps left", "time_left": "~ 23:17 time left", "fuel": "71.7", "tyres": ["70 optimal / 95 hot", "85 optimal / 60 cold"], "speed": "169", "gear": "4", "rpm": "6820", "throttle": "100", "brake": "0"},
     "trace": [101, 5.0, 1.0, 0.0],
 }
 

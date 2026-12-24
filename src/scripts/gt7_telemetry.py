@@ -16,6 +16,8 @@ import threading
 import time
 from collections import namedtuple
 
+import pit_stops
+
 # The relay's telemetry logger: one line per finished lap says whether it became
 # the reference, counted, or why it was rejected.
 LOG = logging.getLogger("racecast.relay.telemetry")
@@ -93,13 +95,10 @@ GT7_TIME_WINDOW_S = 3.0   # GT7 updates last_ms shortly after the line
 MAX_PACKET_GAP_S = 2.0
 MAX_POINTS = int(MAX_SAMPLES * SAMPLE_MIN_DIST / POINT_STEP_M)  # same distance ceiling as samples
 
-# A pit (in/out) lap is not representative: its time is inflated by the pit-lane
-# transit and the stationary service, and a refuel makes its fuel delta negative.
-# GT7 sends no pit flag, so we derive one: a sustained standstill (the car must
-# stop in the box for ANY service, incl. tyre-only) OR fuel rising during the lap
-# (a refuel). Such a lap is excluded from the reference and the time/fuel averages.
+# A lap with a pit stop (pit_stops), a longer standstill or a rising fuel level is not
+# representative: it never becomes the reference nor enters the averages.
 STOPPED_SPEED_MPS = 0.5   # at/below this the car counts as stationary
-PIT_STOP_MIN_S = 2.0      # cumulative standstill (s) that marks a pit lap
+STANDSTILL_MIN_S = 2.0    # cumulative standstill (s) that rules a lap out
 FUEL_RISE_L = 0.05        # litres; fuel_end above fuel_start by this = a refuel
 
 
@@ -157,6 +156,15 @@ def session_boundary(lap_num, lap, last_best_ms, best_ms, last_car_id=None, car_
             and math.dist(left_at, pos) > SESSION_JUMP_M:
         return "mid-lap"
     return None
+
+
+def new_session(lap_num, lap, last_car_id=None, car_id=None):
+    """How a new GT7 session starts with this packet, or None: "line" when the lap counter
+    goes back, "mid-lap" on a car change. A cleared best lap, a position jump and `loading`
+    also happen at a pit stop, so they never end a session."""
+    if last_car_id is not None and car_id is not None and last_car_id != car_id:
+        return "mid-lap"
+    return "line" if lap < lap_num else None
 
 
 def _opt_float(plain, off):
@@ -385,7 +393,8 @@ class _LapAccumulator:
     the relay connects), True for accumulators opened at a real lap-change edge.
     Only the latter may become a completed/reference lap (see _finalise_lap)."""
     __slots__ = ("t0", "elapsed", "distance", "samples", "clean", "last_t",
-                 "fuel_start", "fuel_end", "fuel_burn", "started_at_boundary", "pit", "stopped_s",
+                 "fuel_start", "fuel_end", "fuel_burn", "started_at_boundary", "pit", "pit_entry_lap",
+                 "slow", "stopped_s",
                  "why", "reasons", "top_speed", "points", "next_point_m", "max_packet_gap_s")
 
     def __init__(self, now, started_at_boundary=False):
@@ -399,7 +408,9 @@ class _LapAccumulator:
         self.fuel_end = None
         self.fuel_burn = 0.0          # litres burned: decreases only, a refuel never cancels it
         self.started_at_boundary = started_at_boundary
-        self.pit = False
+        self.pit = False              # the car stood in the pits during this lap
+        self.pit_entry_lap = None     # the lap that stop was entered in: it names the stop
+        self.slow = False             # a standstill or a refuel: never a reference
         self.stopped_s = 0.0
         self.why = None               # first reason retained for legacy consumers
         self.reasons = []
@@ -408,15 +419,20 @@ class _LapAccumulator:
         self.next_point_m = 0.0
         self.max_packet_gap_s = 0.0
 
-    def _reject(self, why, pit=False):
-        if pit:
-            self.pit = True
+    def _reject(self, why, slow=False):
+        if slow:
+            self.slow = True
         else:
             self.clean = False
         if why not in self.reasons:
             self.reasons.append(why)
         if self.why is None:
             self.why = why
+
+    def stop(self, entry_lap):
+        """The car stands in the pits, entered in `entry_lap`."""
+        self.pit, self.pit_entry_lap = True, entry_lap
+        self._reject("pit lap", slow=True)
 
     def add(self, pkt, now):
         dt = now - self.last_t
@@ -438,10 +454,10 @@ class _LapAccumulator:
                 and len(self.points) < MAX_POINTS):
             self.points.append((pkt.pos_x, pkt.pos_z))
             self.next_point_m = self.distance + POINT_STEP_M
-        if pkt.speed_mps < STOPPED_SPEED_MPS:             # standstill in the pit box
+        if pkt.speed_mps < STOPPED_SPEED_MPS:
             self.stopped_s += dt
-            if self.stopped_s >= PIT_STOP_MIN_S:
-                self._reject("pit lap: standstill", pit=True)
+            if self.stopped_s >= STANDSTILL_MIN_S:
+                self._reject("standstill", slow=True)
         if self.distance >= self.samples[-1][0] + SAMPLE_MIN_DIST:
             if len(self.samples) >= MAX_SAMPLES:
                 self._reject("sample flood")  # bogus/flooded lap: cap memory, drop the lap
@@ -452,8 +468,8 @@ class _LapAccumulator:
         if self.fuel_end is not None and pkt.fuel_level < self.fuel_end:
             self.fuel_burn += self.fuel_end - pkt.fuel_level
         self.fuel_end = pkt.fuel_level
-        if self.fuel_end > self.fuel_start + FUEL_RISE_L:  # refuel = pit lap
-            self._reject("pit lap: refuel", pit=True)
+        if self.fuel_end > self.fuel_start + FUEL_RISE_L:
+            self._reject("refuel", slow=True)
 
 
 class TelemetryEngine:
@@ -468,13 +484,12 @@ class TelemetryEngine:
     # What lap records depend on, carried by resume_state(); every other attribute
     # is track state or wiring.
     RESUMED_ATTRS = ("session", "_lap_num", "_last", "_acc", "_ref", "_session_dist_m",
-                     "_top_speed", "_track_pos", "_left_track")
+                     "_top_speed", "_pits")
 
     def __init__(self, log_laps=True):
         self._log = LOG if log_laps else _SILENT   # analysis copies must not repeat the HUD verdicts
         self._last = None                 # last GT7Packet
-        self._track_pos = None            # (x, z) of the last on-track packet
-        self._left_track = False          # an off-track packet came after it
+        self._pits = pit_stops.Detector()
         self._lap_num = None
         self._acc = None                  # current _LapAccumulator
         self._ref = None                  # reference (best) lap: {"time": s, "samples": [...]}
@@ -511,15 +526,11 @@ class TelemetryEngine:
                     and pick["id"] not in found.get("alternatives", ()))
 
     def _session_boundary(self, pkt):
-        """How a new session starts, or None (`session_boundary`)."""
+        """How a new session starts, or None (`new_session`)."""
         if self._lap_num is None:
             return None
         last = self._last
-        return session_boundary(
-            self._lap_num, pkt.lap, None if last is None else last.best_ms, pkt.best_ms,
-            last_car_id=None if last is None else last.car_id, car_id=pkt.car_id,
-            left_at=self._track_pos if self._left_track else None, on_track=pkt.on_track,
-            pos=None if pkt.pos_x is None else (pkt.pos_x, pkt.pos_z))
+        return new_session(self._lap_num, pkt.lap, None if last is None else last.car_id, pkt.car_id)
 
     def _reset_session(self, now, pkt, at_line=True):
         """Drop everything derived from the previous session (possibly a different
@@ -547,7 +558,7 @@ class TelemetryEngine:
             self._lap_num = pkt.lap
             self._acc = _LapAccumulator(now)                       # started_at_boundary=False
         elif (boundary := self._session_boundary(pkt)) is not None:
-            self._reset_session(now, pkt, at_line=boundary == "line")
+            self._reset_session(now, pkt, at_line=boundary == "line" and pkt.lap >= 1)
         elif pkt.lap != self._lap_num:    # lap-change edge: this new lap starts at the line
             if self._acc is not None and now - self._acc.last_t > MAX_PACKET_GAP_S:
                 self._acc._reject("data gap over 2 s")
@@ -555,16 +566,15 @@ class TelemetryEngine:
             if self._acc is not None:     # bank the closing lap's driven distance
                 self._session_dist_m += self._acc.distance
             self._lap_num = pkt.lap
-            self._acc = _LapAccumulator(now, started_at_boundary=True)
+            self._acc = _LapAccumulator(now, started_at_boundary=pkt.lap >= 1)   # 0 = before the line
             if self._last is not None:    # seed the new lap's start-of-lap fuel reading
                 self._acc.fuel_start = self._last.fuel_level
+        self._pits.update(pkt, now)
         if self._acc is not None:
+            if self._pits.standing:
+                self._acc.stop(self._pits.entry_lap)
             self._acc.add(pkt, now)
         self._last = pkt
-        if pkt.on_track and pkt.pos_x is not None:
-            self._track_pos, self._left_track = (pkt.pos_x, pkt.pos_z), False
-        elif not pkt.on_track:
-            self._left_track = True
         if pkt.on_track and not pkt.paused and pkt.speed_mps > self._top_speed:
             self._top_speed = pkt.speed_mps
 
@@ -577,7 +587,7 @@ class TelemetryEngine:
             "acc": None if acc is None else {
                 k: list(getattr(acc, k)) if isinstance(getattr(acc, k), list) else getattr(acc, k)
                 for k in _LapAccumulator.__slots__},
-            "ref": self._ref, "track_pos": self._track_pos, "left_track": self._left_track,
+            "ref": self._ref, "pits": self._pits.state(),
             "totals": [0, 0, 0, 0, self._session_dist_m, self._top_speed]}   # older builds read six
 
     def restore(self, state):
@@ -597,9 +607,8 @@ class TelemetryEngine:
             "time": ref["time"], "samples": [tuple(p) for p in ref["samples"]]}
         self._session_dist_m, self._top_speed = state["totals"][-2:]
         self.session, self._lap_num, self._acc = state["session"], state["lap_num"], acc
-        pos = state["track_pos"]
-        self._track_pos = None if pos is None else tuple(pos)
-        self._left_track = state["left_track"]
+        self._pits = pit_stops.Detector()
+        self._pits.restore(state["pits"], self._last)
 
     def lap_started_at(self):
         """Wall time of the current lap's first packet, or None before any packet."""
@@ -623,7 +632,7 @@ class TelemetryEngine:
                   "capture_complete": bool(closed and acc.started_at_boundary),
                   "data_quality": "ok" if acc.clean else "interrupted",
                   "max_packet_gap_s": acc.max_packet_gap_s,
-                  "pit": acc.pit,
+                  "pit": acc.pit, "pit_entry_lap": acc.pit_entry_lap,
                   "reasons": list(dict.fromkeys(acc.reasons + ([reason] if reason else [])))}
         return record
 
@@ -697,8 +706,8 @@ class TelemetryEngine:
             return
         self._detect_track(acc)
         why = None
-        if not acc.clean or acc.pit:      # unclean, or an in/out lap (standstill or
-            why = acc.why                 # refuel): never a reference, nor averaged
+        if not acc.clean or acc.slow:
+            why = acc.why
         # Only a lap that opened at a real lap-change edge and ran a plausible
         # minimum length counts. That rejects the mid-lap-connect partial and the
         # menu/out-lap blips, which would poison the reference and the averages.
@@ -788,7 +797,7 @@ def dash_packet(dash, pkt):
         fuel_level=pkt.fuel_level, fuel_capacity=pkt.fuel_capacity, tyre_temp=pkt.tyre_temp,
         lap=pkt.lap, total_laps=0, best_ms=pkt.best_ms, last_ms=pkt.last_ms,
         position=pkt.race_position, car_count=pkt.car_count, on_track=pkt.on_track,
-        paused=pkt.paused, loading=pkt.loading, pos_x=pkt.pos_x, pos_z=pkt.pos_z)
+        paused=pkt.paused, loading=pkt.loading, pos_x=pkt.pos_x, pos_z=pkt.pos_z, car_id=pkt.car_id)
 
 
 class TelemetryStore:
@@ -802,7 +811,7 @@ class TelemetryStore:
                  clock=time.monotonic, packets=None, dash=None):
         self._eng = TelemetryEngine()
         self._dash_mod = dash          # gt7_dash_engine: the HUD's shared values, or None
-        self._dash = dash.DashEngine(jump_reset=False) if dash is not None else None
+        self._dash = dash.DashEngine() if dash is not None else None
         self._track_pick = None        # the event's picked layout, kept across analysis resets
         self._replaying = False
         self._clock = clock
@@ -836,14 +845,14 @@ class TelemetryStore:
 
     def _reset_dash(self):
         if self._dash_mod is not None:
-            self._dash = self._dash_mod.DashEngine(jump_reset=False)
+            self._dash = self._dash_mod.DashEngine()
 
     def update(self, pkt, now):
         with self._lock:
             session = self._eng.session
             self._eng.update(pkt, now)
             if self._dash is not None:
-                if self._eng.session != session:   # also a car change, which the dash engine misses
+                if self._eng.session != session:
                     self._reset_dash()
                 self._dash.update(dash_packet(self._dash_mod, self._eng._last), now)
         if self.engineer is not None:

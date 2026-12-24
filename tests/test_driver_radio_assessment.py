@@ -146,6 +146,16 @@ def t_a_follow_up_lobby_counts_from_the_lap_after_the_box():
     assert stops['stops_done']==0,'driving into the box on lap 1 is no mandatory stop either'
 
 
+def t_a_stop_across_the_line_is_one_stop_and_starts_a_new_stint():
+    snap=snapshot((90,)*10)
+    for lap in (4,5):snap['laps'][lap-1].update(analysis_role='pit',lap_role='pit',pit_entry_lap=4)
+    result=review(snap,{'setup':{'laps':20,'mandatory_stops':2}})
+    assert result['mandatory']['stops_done']==1 and result['mandatory']['stops_left']==1,result['mandatory']
+    assert result['quick_answers']['stint']=='5 laps since your last stop.',result['quick_answers']['stint']
+    used=set(result['pace']['baseline_ids'])|set(result['pace']['recent_ids'])
+    assert used and used<={'L6','L7','L8','L9','L10'},used
+
+
 def t_a_timed_race_clock_starts_after_the_formation_lap():
     snap=snapshot((150,90,90,90,90,90,90))
     result=review(snap,{'setup':{'duration_min':10,'opening_lap':'formation'}})['fuel']

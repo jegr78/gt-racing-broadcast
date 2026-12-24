@@ -1845,6 +1845,7 @@ def t_every_import_of_a_copy_is_imported_by_the_sender_or_bundled():
         if rel.endswith(".py"):
             missing = _imports(_source(rel)) - top
             assert not missing, f"{rel} imports {sorted(missing)} that neither the sender nor SENDER_HIDDEN_IMPORTS in tools/build-binary.py names (a frozen build would miss them)"
+            top.add(os.path.basename(rel)[:-3])   # a later copy may import this one
 
 
 _TREES = []

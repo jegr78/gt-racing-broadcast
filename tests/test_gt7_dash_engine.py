@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 """Driver dashboard engine (#1392). Run: python3 tests/test_gt7_dash_engine.py"""
-import ast, importlib.util, os, struct
+import ast, importlib.util, os, struct, sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 SRC = os.path.join(ROOT, "src", "scripts", "gt7_dash_engine.py")
+sys.path.insert(0, os.path.dirname(SRC))
 
 _spec = importlib.util.spec_from_file_location("gt7_dash_engine", SRC)
 de = importlib.util.module_from_spec(_spec); _spec.loader.exec_module(de)
@@ -14,7 +15,7 @@ HZ = 20
 
 def _plain(speed=0.0, rpm=0.0, alert=(0, 0), gear=0x00, throttle=0, brake=0, fuel=50.0,
            cap=100.0, tyres=(80.0, 80.0, 80.0, 80.0), lap=0, total_laps=0, best_ms=-1,
-           last_ms=-1, position=-1, cars=-1, flags=1, x=0.0, z=0.0):
+           last_ms=-1, position=-1, cars=-1, flags=1, x=0.0, z=0.0, car_id=1):
     b = bytearray(0x128)
     struct.pack_into("<fff", b, 0x04, x, 0.0, z)
     struct.pack_into("<f", b, 0x3C, rpm)
@@ -26,6 +27,7 @@ def _plain(speed=0.0, rpm=0.0, alert=(0, 0), gear=0x00, throttle=0, brake=0, fue
     struct.pack_into("<hh", b, 0x84, position, cars)
     struct.pack_into("<HH", b, 0x88, *alert)
     struct.pack_into("<H", b, 0x8E, flags)
+    struct.pack_into("<i", b, 0x124, car_id)
     b[0x90], b[0x91], b[0x92] = gear, throttle, brake
     return bytes(b)
 
@@ -48,6 +50,11 @@ class _Sim(object):
             self.packet(speed=speed, flags=flags, **extra)
             self.fuel -= fuel_per_s / HZ
             self.x += speed / HZ
+
+    def box(self, seconds, fuel_per_s=0.0):
+        """GT7 blinks `loading` as it moves the car into the pits."""
+        self.packet(speed=0.0, flags=1 | 4)
+        self.run(seconds, speed=0.0, fuel_per_s=fuel_per_s)
 
     def packet(self, **fields):
         fields.setdefault("tyres", self.tyres)
@@ -194,12 +201,8 @@ def t_dirty_laps_stay_out():
 
 def _stop_at(sim, at_s, refuel=False):
     sim.run(at_s, fuel_per_s=3.0 / 90)
-    if refuel:
-        sim.run(2.0, fuel_per_s=-5.0)
-        sim.run(88.0 - at_s, fuel_per_s=3.0 / 90)
-    else:
-        sim.run(2.5, speed=0.0)
-        sim.run(87.5 - at_s, fuel_per_s=3.0 / 90)
+    sim.box(2.5, -5.0 if refuel else 0.0)
+    sim.run(87.5 - at_s, fuel_per_s=3.0 / 90)
     sim.line(90.0)
 
 
@@ -509,22 +512,39 @@ def t_an_equal_gt7_time_never_times_a_mid_lap_join():
         "the joined partial lap fits GT7's old 30 s but is no lap: %r" % [s["avg_s"], s["clean_laps"]]
 
 
-def t_without_its_jump_reset_the_engine_keeps_the_session():
+def t_a_jump_across_loading_off_track_or_a_gap_keeps_the_session():
+    """A pit stop moves the car the same way."""
+    for flags in (0, 1 | 4, None):
+        sim = _Sim()
+        _three_clean(sim)
+        sim.run(4.0)
+        if flags is None:
+            sim.tick += 5 * HZ
+        else:
+            sim.run(3.0, flags=flags)
+        sim.x += 2000.0
+        sim.run(3.0)
+        assert sim.snap()["clean_laps"] == 3, flags
+
+
+def t_a_car_change_resets_the_laps():
     sim = _Sim()
-    sim.eng = de.DashEngine(jump_reset=False)
     _three_clean(sim)
     sim.run(4.0)
-    sim.run(3.0, flags=0)
-    sim.x += 2000.0
-    sim.run(3.0)
-    assert sim.snap()["clean_laps"] == 3, "the relay decides sessions itself"
-    sim2 = _Sim()
-    _three_clean(sim2)
-    sim2.run(4.0)
-    sim2.run(3.0, flags=0)
-    sim2.x += 2000.0
-    sim2.run(3.0)
-    assert sim2.snap()["clean_laps"] == 0, "the sender keeps its own jump reset"
+    sim.run(1.0, car_id=2)
+    _assert_reset(sim.snap(), "another car")
+
+
+def t_a_spin_with_a_standstill_does_not_make_the_next_lap_an_out_lap():
+    sim = _Sim()
+    _three_clean(sim)
+    sim.run(60.0)
+    sim.run(4.0, speed=0.0)
+    sim.run(26.0)
+    sim.line(90.0)
+    sim.lap_of(90.0)
+    sim.run(4.0)
+    assert sim.snap()["clean_laps"] == 4, "only the lap with the spin stays out: %r" % sim.snap()["clean_laps"]
 
 
 def t_the_trace_reads_on_the_engine_clock():
@@ -569,13 +589,6 @@ def t_a_new_session_resets_the_laps():
     assert s["clean_laps"] == 1 and abs(s["avg_s"] - 105.0) < 1e-6, \
         "the old session's best does not judge the new session: %r" % s["clean_laps"]
 
-    sim = _Sim()
-    _three_clean(sim)
-    sim.run(4.0)
-    sim.x += 600.0
-    sim.run(1.0)
-    _assert_reset(sim.snap(), "a 600 m position jump")
-
 
 def t_a_stop_in_a_partial_lap_makes_the_next_lap_the_out_lap():
     sim = _Sim(lap=0)
@@ -595,36 +608,13 @@ def t_a_stop_is_measured_against_half_the_reference_lap():
     sim = _Sim()
     _three_clean(sim)
     sim.run(50.0, fuel_per_s=3.0 / 90)
-    sim.run(2.5, speed=0.0)
+    sim.box(2.5)
     sim.run(60.0, fuel_per_s=3.0 / 90)
     sim.line(112.5)
     sim.lap_of(90.0)
     sim.run(4.0)
     assert sim.snap()["clean_laps"] == 3, \
         "a stop past half the reference lap is a late stop even in a longer closing lap: %r" % sim.snap()["clean_laps"]
-
-
-def t_a_position_jump_across_a_loading_screen_resets_the_session():
-    for flags, what in ((4, "loading"), (0, "off track")):
-        sim = _Sim()
-        _three_clean(sim)
-        sim.run(4.0)
-        sim.run(5.0, flags=flags)
-        sim.x += 600.0
-        sim.run(1.0)
-        _assert_reset(sim.snap(), "a 600 m jump across %s packets" % what)
-
-
-def t_a_position_jump_after_a_gap_keeps_the_session():
-    sim = _Sim()
-    _three_clean(sim)
-    sim.run(4.0)
-    sim.tick += 5 * HZ
-    sim.x += 600.0
-    sim.run(1.0)
-    s = sim.snap()
-    assert s["avg_s"] is not None and s["clean_laps"] == 3, \
-        "a car that moved 600 m during a 5 s gap is no new session: %r" % s["clean_laps"]
 
 
 def t_tyres_average_over_30_s():
@@ -671,7 +661,7 @@ def t_runs_on_python_38():
             names.update(a.name for a in node.names)
         elif isinstance(node, ast.ImportFrom):
             names.add(node.module)
-    assert names <= {"struct", "math", "collections", "bisect"}, "stdlib imports only: %r" % names
+    assert names <= {"struct", "math", "collections", "bisect", "pit_stops"}, "stdlib and the sender's other copy only: %r" % names
     assert "'''" not in src, "the sender embeds this file in a ''' string"
 
 

@@ -134,8 +134,9 @@ running relay.
   includes them, questions too; the package preview shows every message and states
   that they are transmitted before you start.
 - **Stint service and comparison.** Enter the lap and optional recording time at which
-  service occurred. Temperature resets, refuelling and standstill produce proposed times,
-  never confirmed tyre compounds. A pit lap can contain both RM and RH. Each confirmed
+  service occurred. Temperature resets, refuelling and a stand in the box produce proposed
+  times, never confirmed tyre compounds. Where the finish line runs through the pit lane,
+  one stop can mark two laps as pit laps. A pit lap can contain both RM and RH. Each confirmed
   tyre change has a configurable number of complete warmup laps (including zero).
   Each lap shows its measured starting fuel load and the number of lap boundaries since
   the declared initial stint or last confirmed tyre change. This tyre-age proxy includes

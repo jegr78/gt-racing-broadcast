@@ -62,6 +62,7 @@ SUMMARY_FIELDS = frozenset((
     "line_position",
     "line_car_count",
     "lap_role",
+    "pit_entry_lap",
     "after_service",
     "capture_complete",
     "trace_complete",
@@ -306,7 +307,7 @@ def _bounded_recording(
                 after_service=previous.get(raw["session"], (None, False))[1],
             )
             preceding = previous.get(raw["session"], (None, False))[0]
-            previous[raw["session"]] = (raw["lap"], raw["pit"])
+            previous[raw["session"]] = (raw["lap"], gt7_laps._serves_next(raw))
             while len(previous) > SESSIONS_MAX:
                 previous.popitem(last=False)
             row["measurement_hash"] = _measurement_hash(row)
@@ -797,7 +798,7 @@ class Store:
                     1
                 ],
             )
-            self._closed_previous[lap["session"]] = (lap["lap"], lap["pit"])
+            self._closed_previous[lap["session"]] = (lap["lap"], gt7_laps._serves_next(lap))
             while len(self._closed_previous) > SESSIONS_MAX:
                 self._closed_previous.popitem(last=False)
             if row["gt7_time_s"] is None:
@@ -973,7 +974,7 @@ class Store:
 
     def _open_session(self):
         """The running session while its new lap has no sample yet, as when a pit stop
-        crosses the line: GT7 then reports the car off track. None before the first lap."""
+        crosses the line: GT7 then sends `loading` with the lap step. None before the first lap."""
         running = self._replay.eng.session
         return next(
             (r["session_id"] for r in reversed(self._summaries.values()) if r["session"] == running

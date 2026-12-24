@@ -22,7 +22,7 @@ STEP_M = 5.0
 SECTOR_M = 200.0
 MAX_TRACE_M = gt7_telemetry.MAX_SAMPLES * gt7_telemetry.SAMPLE_MIN_DIST
 COUNTED = ("reference", "counted")
-INDEX_VERSION = 15
+INDEX_VERSION = 16
 MAX_WHEEL_EVENTS = 100        # stored per lap; the lock-up and wheelspin counts cover all
 CACHE_SUFFIX = ".laps.json"
 DECIMATE_M = 2.0              # finer samples add nothing to a 5 m trace
@@ -475,7 +475,7 @@ class _Replay:
                 event('tyre_reset')
             if pkt.fuel_capacity > 0 and pkt.fuel_level - previous.fuel_level > .05:
                 event('refuel')
-            if eng._acc is not None and 'pit lap: standstill' in eng._acc.reasons:
+            if eng._acc is not None and eng._acc.pit:
                 event('standstill')
         if not pkt.on_track or pkt.paused or pkt.loading:
             return
@@ -558,6 +558,12 @@ def _reference_laps(rows):
         best[key] = min(previous, row['time_s'])
 
 
+def _serves_next(lap):
+    """The lap after this one is an out lap. A stop that crossed the line was left in this
+    lap already, so the next one starts at speed."""
+    return bool(lap["pit"] and lap["pit_entry_lap"] == lap["lap"])
+
+
 def _indexed_lap(stem, lap, samples, tyres, first, track_db, cars, found, open_lap=False,
                  after_service=False):
     track_id = found["id"] if found and "id" in found else None
@@ -609,6 +615,7 @@ def _indexed_lap(stem, lap, samples, tyres, first, track_db, cars, found, open_l
                data_quality=lap["data_quality"], reasons=list(dict.fromkeys(lap["reasons"] + flags)),
                pace_eligible=eligible,
                is_reference=eligible and lap["status"] == "reference", after_service=after_service,
+               pit_entry_lap=lap["pit_entry_lap"],
                lap_role=("pit" if lap["pit"] else "partial" if not capture_complete
                          else "first" if lap["lap"] == 1 else "regular"),
                time_basis="lap-normalized receiver clock" if time_valid else "receiver clock")
@@ -636,8 +643,8 @@ def _build(path, track_db, cars, key, old=None):
         samples, replay.lap_samples[i] = replay.lap_samples[i], None
         out.append(_indexed_lap(stem, lap, samples, replay.lap_tyres[i], first,
                                 track_db, cars, by_session.get(lap["session"]),
-                                after_service=bool(previous and previous["pit"]
-                                                   and previous["session"] == lap["session"])))
+                                after_service=bool(previous and previous["session"] == lap["session"]
+                                                   and _serves_next(previous))))
     _reference_laps(out)
     unfinished = replay.eng.open_lap_record()
     if unfinished is not None:
@@ -650,8 +657,9 @@ def _build(path, track_db, cars, key, old=None):
         previous = laps[-1] if laps else None
         open_lap = _indexed_lap(stem, unfinished, samples, replay.tyre, first,
                                 track_db, cars, by_session.get(unfinished["session"]),
-                                open_lap=True, after_service=bool(previous and previous["pit"]
-                                and previous["session"] == unfinished["session"]))
+                                open_lap=True, after_service=bool(
+                                    previous and previous["session"] == unfinished["session"]
+                                    and _serves_next(previous)))
     return {"rec": stem, "name": os.path.basename(path),
             "started": rec.header.get("started", ""), "start_ts": first,
             "raw_seek": replay.raw_seek,

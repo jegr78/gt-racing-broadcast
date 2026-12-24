@@ -41,6 +41,7 @@ class _Visit(object):
 
 class Detector(object):
     """Fold packets; `update` returns the finished Stop with the packet that left the lane."""
+    __slots__ = ("_last", "_now", "_driven", "_away", "_visit")
 
     def __init__(self):
         self._last = None
@@ -58,6 +59,32 @@ class Detector(object):
     def visiting(self):
         """From the first step into the pit lane, before it is known to be a stop."""
         return self._visit is not None
+
+    @property
+    def standing(self):
+        """The car stands in the pits now, long enough to count."""
+        return self._visit is not None and self._visit.stand >= STAND_S
+
+    @property
+    def entry_lap(self):
+        """The lap in which the car entered the pits, None outside a visit."""
+        return None if self._visit is None else self._visit.lap
+
+    def state(self):
+        """A JSON-safe copy for `restore`, without the last packet."""
+        visit = self._visit
+        return {"now": self._now, "driven": self._driven, "away": self._away,
+                "visit": None if visit is None else {k: getattr(visit, k) for k in _Visit.__slots__}}
+
+    def restore(self, state, last):
+        """Continue from `state()` after the packet `last`."""
+        self._last, self._now = last, state["now"]
+        self._driven, self._away, visit = state["driven"], state["away"], state["visit"]
+        self._visit = None
+        if visit is not None:
+            self._visit = _Visit(visit["lap"], visit["entry"])
+            for k in _Visit.__slots__:
+                setattr(self._visit, k, visit[k])
 
     def update(self, pkt, now):
         last, self._last = self._last, pkt

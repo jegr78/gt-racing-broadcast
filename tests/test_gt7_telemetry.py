@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """Stdlib unit checks for GT7 telemetry parsing + engine. Run: python3 tests/test_gt7_telemetry.py"""
-import importlib.util, os, struct
+import importlib.util, os, struct, sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
+sys.path.insert(0, os.path.join(ROOT, "src", "scripts"))
 
 
 def _load(name, rel):
@@ -376,41 +377,32 @@ def t_engine_session_reset_on_lap_backwards():
     assert (eng._ref is not None) is True
 
 
-def t_engine_session_reset_on_best_cleared():
+def t_engine_a_cleared_best_a_jump_and_loading_keep_the_session():
+    """Each of them also happens at a pit stop."""
     eng = tm.TelemetryEngine()
     eng.update(tm.parse_packet(_packet(lap=0)), 99.0)
     _feed_lap(eng, 100.0, 1, duration=10.0, speed=50.0)
-    assert (eng._ref is not None) is True
-    # best carries a real value, then clears to -1 (GT7 wipes it on a session change)
     eng.update(tm.parse_packet(_packet(lap=2, best_ms=95000)), 130.0)
     eng.update(tm.parse_packet(_packet(lap=2, best_ms=-1)), 130.1)
-    assert (eng._ref is not None) is False
+    eng.update(tm.parse_packet(_packet(lap=2, flags=tm.FLAG_ON_TRACK | tm.FLAG_LOADING, pos=(900.0, 0.0, 0.0))), 130.2)
+    eng.update(tm.parse_packet(_packet(lap=2, flags=0)), 130.3)
+    eng.update(tm.parse_packet(_packet(lap=2, pos=(-3000.0, 0.0, 2500.0))), 150.0)
+    assert eng.session == 1 and eng._ref is not None
 
 
-def t_engine_session_change_on_teleport_before_any_best_lap():
-    """Leaving a session before a best lap exists and starting another track on the same
-    lap counter fires neither the lap nor the best signal; the jump in position does."""
+def t_engine_track_change_before_any_best_lap():
+    """The menu between two tracks drops the lap counter to -1."""
     eng = tm.TelemetryEngine()
-    for i in range(20):
-        eng.update(tm.parse_packet(_packet(lap=1, speed_mps=40.0, pos=(4.0 * i, 0.0, 0.0))),
-                   100.0 + 0.1 * i)
-    eng.update(tm.parse_packet(_packet(lap=1, flags=0, pos=(0.0, 0.0, 0.0))), 110.0)
-    eng.update(tm.parse_packet(_packet(lap=1, speed_mps=5.0, pos=(-3000.0, 0.0, 2500.0))), 120.0)
-    assert eng.session == 2, f"a track change before any best lap is a new session: {eng.session}"
-    for i in range(1, 20):
-        eng.update(tm.parse_packet(_packet(lap=1, speed_mps=40.0,
-                                           pos=(-3000.0 + 4.0 * i, 0.0, 2500.0))),
-                   120.0 + 0.1 * i)
-    assert eng.session == 2, f"driving on is not another session: {eng.session}"
     laps = []
+    for i in range(20):
+        eng.update(tm.parse_packet(_packet(lap=1, speed_mps=40.0)), 100.0 + 0.1 * i)
+    eng.update(tm.parse_packet(_packet(lap=-1, flags=0)), 110.0)
+    assert eng.session == 2
     eng.on_lap = laps.append
-    for i in range(20, 400):
-        eng.update(tm.parse_packet(_packet(lap=1, speed_mps=40.0,
-                                           pos=(-3000.0 + 4.0 * i, 0.0, 2500.0))),
-                   120.0 + 0.1 * i)
-    eng.update(tm.parse_packet(_packet(lap=2, speed_mps=40.0, pos=(-1400.0, 0.0, 2500.0))),
-               160.0)
-    assert [lap["status"] for lap in laps] == ["not counted"], \
+    for i in range(400):
+        eng.update(tm.parse_packet(_packet(lap=0, speed_mps=40.0)), 110.1 + 0.1 * i)
+    eng.update(tm.parse_packet(_packet(lap=1, speed_mps=40.0)), 150.1)
+    assert eng.session == 2 and {lap["status"] for lap in laps} == {"not counted"}, \
         f"the stretch from the spawn point to the line is no lap: {laps}"
 
 
@@ -475,18 +467,20 @@ def t_lap_emission_preserves_processing_and_service_reasons_separately():
     eng.on_lap = rows.append
     eng.update(tm.parse_packet(_packet(lap=1)), 100.0)
     eng.update(tm.parse_packet(_packet(lap=2)), 101.0)
-    eng.update(tm.parse_packet(_packet(lap=2, flags=tm.FLAG_ON_TRACK | tm.FLAG_LOADING)), 102.0)
+    for i in range(110):
+        eng.update(tm.parse_packet(_packet(lap=2, speed_mps=50)), 101.1 + i / 10)
+    eng.update(tm.parse_packet(_packet(lap=2, flags=tm.FLAG_ON_TRACK | tm.FLAG_LOADING)), 112.1)
     for i in range(3, 7):
-        eng.update(tm.parse_packet(_packet(lap=2, speed_mps=0)), 100.0 + i)
-    eng.update(tm.parse_packet(_packet(lap=2, fuel_level=80)), 107.0)
-    eng.update(tm.parse_packet(_packet(lap=3)), 108.0)
+        eng.update(tm.parse_packet(_packet(lap=2, speed_mps=0)), 110.0 + i)
+    eng.update(tm.parse_packet(_packet(lap=2, fuel_level=80)), 117.0)
+    eng.update(tm.parse_packet(_packet(lap=3)), 118.0)
     lap = rows[-1]
     assert lap["capture_complete"] and lap["pit"]
-    assert lap["reasons"] == ["paused, loading or off track", "pit lap: standstill", "pit lap: refuel"]
+    assert lap["reasons"] == ["paused, loading or off track", "pit lap", "standstill", "refuel"]
     assert lap["reason"] == lap["reasons"][0], "legacy consumers retain the first reason"
 
 
-def t_engine_pit_lap_via_standstill_excluded():
+def t_engine_standstill_lap_excluded():
     eng = tm.TelemetryEngine()
     eng.update(tm.parse_packet(_packet(lap=0)), 99.0)
     t = 100.0
@@ -498,7 +492,7 @@ def t_engine_pit_lap_via_standstill_excluded():
     assert (eng._ref is not None) is False       # pit lap never became reference
 
 
-def t_engine_pit_lap_via_fuel_rise_excluded():
+def t_engine_refuel_lap_excluded():
     eng = tm.TelemetryEngine()
     eng.update(tm.parse_packet(_packet(lap=0, fuel_level=20.0)), 99.0)
     t = 100.0
@@ -527,7 +521,7 @@ def t_engine_lap_record_counts_burned_fuel_across_a_refuel():
 
 
 def t_engine_brief_slowdown_not_pit():
-    """False-positive guard: a short (<PIT_STOP_MIN_S) slow section is not a pit lap."""
+    """False-positive guard: a short (<STANDSTILL_MIN_S) slow section is not a pit lap."""
     eng = tm.TelemetryEngine()
     eng.update(tm.parse_packet(_packet(lap=0)), 99.0)
     t = 100.0
@@ -671,7 +665,7 @@ def t_engine_session_distance_accumulates_incl_pit():
     assert d2 > d1
 
     # lap 3: a genuine PIT lap, ~8 s driving (~400 m) then a sustained standstill
-    # past PIT_STOP_MIN_S (acc.pit); its driven distance is STILL banked into session_dist_m.
+    # past STANDSTILL_MIN_S; its driven distance is STILL banked into session_dist_m.
     t = 120.0
     for _ in range(80):                                   # ~8 s driving
         eng.update(tm.parse_packet(_packet(speed_mps=50.0, lap=3)), t); t += 0.1
@@ -770,21 +764,21 @@ def t_laplog_reference_then_counted():
 
 
 def t_laplog_names_why_a_lap_is_rejected():
-    with _LapLog() as cap:                                 # standstill pit lap
+    with _LapLog() as cap:                                 # standstill
         eng = tm.TelemetryEngine()
         eng.update(tm.parse_packet(_packet(lap=0)), 99.0)
         t = _drive(eng, 100.0, 1, 8.0)
         t = _drive(eng, t, 1, 3.0, speed=0.0)
         eng.update(tm.parse_packet(_packet(speed_mps=50.0, lap=2)), t)
-    assert _verdict(cap.lines, 1) == "not counted (pit lap: standstill)"
+    assert _verdict(cap.lines, 1) == "not counted (standstill)"
 
-    with _LapLog() as cap:                                 # refuel pit lap
+    with _LapLog() as cap:                                 # refuel
         eng = tm.TelemetryEngine()
         eng.update(tm.parse_packet(_packet(lap=0, fuel_level=20.0)), 99.0)
         t = _drive(eng, 100.0, 1, 5.0, fuel_level=20.0)
         t = _drive(eng, t, 1, 5.0, fuel_level=30.0)
         eng.update(tm.parse_packet(_packet(speed_mps=50.0, lap=2, fuel_level=30.0)), t)
-    assert _verdict(cap.lines, 1) == "not counted (pit lap: refuel)"
+    assert _verdict(cap.lines, 1) == "not counted (refuel)"
 
     with _LapLog() as cap:                                 # pause mid-lap
         eng = tm.TelemetryEngine()
@@ -818,11 +812,11 @@ def t_laplog_reports_the_first_reason():
         eng = tm.TelemetryEngine()
         eng.update(tm.parse_packet(_packet(lap=0)), 99.0)
         t = _drive(eng, 100.0, 1, 3.0)
-        t = _drive(eng, t, 1, tm.PIT_STOP_MIN_S + 1.0, speed=0.0)
+        t = _drive(eng, t, 1, tm.STANDSTILL_MIN_S + 1.0, speed=0.0)
         eng.update(tm.parse_packet(_packet(speed_mps=0.0, lap=1, flags=tm.FLAG_PAUSED)), t)
         t = _drive(eng, t + 0.1, 1, 5.0)
         eng.update(tm.parse_packet(_packet(speed_mps=50.0, lap=2)), t)
-    assert _verdict(cap.lines, 1) == "not counted (pit lap: standstill)"
+    assert _verdict(cap.lines, 1) == "not counted (standstill)"
 
 
 def t_laplog_session_change_clears_reference():
@@ -1194,6 +1188,44 @@ def t_store_reload_data_reaches_listeners():
     assert seen == [(cars, tracks)], "a GT7 data reload did not reach the Engineer analysis"
     assert st._eng.track_db is tracks
 
+
+
+def _pit_drive(eng, line):
+    """Laps 1 to 4 at 10 Hz with one stop on lap 2. `line` follows the box, or leads it with
+    a lane stand before the first (`step`) or after an earlier `loading` (`lane`)."""
+    t = [99.0]
+
+    def go(lap, secs, speed=50.0, flags=tm.FLAG_ON_TRACK):
+        for _ in range(max(1, round(secs * 10))):
+            eng.update(tm.parse_packet(_packet(speed_mps=speed, lap=lap, flags=flags)), t[0])
+            t[0] += 0.1
+    loading = tm.FLAG_ON_TRACK | tm.FLAG_LOADING
+    go(0, 1)
+    go(1, 30)
+    go(2, 30)
+    if line != "step":
+        go(2, .1, 0.0, loading)
+    if line == "after":
+        go(2, 1.6, 0.0)
+        go(3, .1, 20.0, loading)
+    else:
+        go(2, 15, 0.0)
+        go(3, .1, 0.0, loading)
+        go(3, 1.6, 0.0)
+        go(3, .1, 20.0, loading)
+    go(3, 3, 20.0)
+    go(3, 30)
+    go(4, 30)
+    go(5, 1)
+
+
+def t_engine_a_stop_is_one_stop_with_the_line_before_or_after_the_box():
+    for line, want in (("after", {2: 2}), ("lane", {2: 2, 3: 2}), ("step", {3: 2})):
+        eng, laps = tm.TelemetryEngine(), []
+        eng.on_lap = laps.append
+        _pit_drive(eng, line)
+        assert {r["lap"]: r["pit_entry_lap"] for r in laps if r["pit"]} == want, line
+        assert eng.session == 1
 
 
 def t_session_boundary_names_each_way_a_session_starts():

@@ -443,8 +443,8 @@ def t_export_samples_and_laps():
 
 def t_list_and_export_count_the_same_laps():
     with tempfile.TemporaryDirectory() as d:
-        items = [(1000.0 + i, "A", _tpkt(1, best_ms=60000)) for i in range(5)]
-        items += [(1005.0 + i, "A", _tpkt(1)) for i in range(5)]     # best wiped: new session
+        items = [(1000.0 + i, "A", _tpkt(2)) for i in range(5)]
+        items += [(1005.0 + i, "A", _tpkt(1)) for i in range(5)]     # counter back: new session
         items += [(1010.0 + i, "A", _tpkt(2)) for i in range(5)]
         src = _write(d, items).path
         (row,) = rec.list_recordings(d, count_laps=True)
