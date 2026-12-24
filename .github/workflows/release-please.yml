@@ -20,12 +20,25 @@ permissions:
   pull-requests: write
   issues: write           # PR labels (autorelease: pending/tagged) use the issues API
   actions: write          # gh workflow run (the dispatch fallback) needs this
+# Two runs at once reset the release notes branch under each other.
+concurrency:
+  group: release-please
+  cancel-in-progress: false
 env:
   RP_TOKEN: ${{ secrets.RELEASE_PLEASE_TOKEN }}
 jobs:
   release-please:
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      # A run that stops halfway leaves its branch without release-notes.md, and every later run needs it.
+      - name: Put missing release notes back
+        timeout-minutes: 5
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 tools/release_notes_heal.py --repo "$GITHUB_REPOSITORY"
       # With the RELEASE_PLEASE_TOKEN PAT, the bot's branch pushes and tags are
       # user events: CI runs on the Release PR (required checks turn green) and
       # the tag push triggers release.yml natively. Falls back to GITHUB_TOKEN
