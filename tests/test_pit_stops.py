@@ -6,7 +6,7 @@ from pathlib import Path
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'src/scripts'))
 import pit_stops
 
-Pkt=namedtuple('Pkt','lap speed_mps on_track paused loading fuel_level tyre_temp car_id')
+Pkt=namedtuple('Pkt','lap speed_mps on_track paused loading fuel_level tyre_temp car_id pos_x pos_z',defaults=(0.0,0.0))
 REAL=json.loads((Path(__file__).parent/'fixtures/pit-stops.json').read_text(encoding='utf-8'))
 
 
@@ -70,6 +70,18 @@ def t_flags_at_the_lap_step_and_during_the_whole_stand():
     for line in ('before','after'):
         assert len(run(stop_rows(line,on_track_at_step=0))[0])==1,line
         assert len(run(stop_rows(line,all_loading=True))[0])==1,line
+
+
+def t_the_step_into_the_lane_shows_without_its_loading_packet():
+    for gap,want in ((.1,1),(3.0,0)):
+        detector=pit_stops.Detector();stops=[];t=0.0;x=0.0
+        for speed,seconds,jump in ((60.0,20,0),(0.0,.1,80+gap*120),(16.0,1.5,0),(0.0,1.6,0),(22.0,2,0),(40.0,3,0)):
+            for n in range(round(seconds*10)):
+                step=gap if jump and not n else .1
+                t+=step;x+=speed*step+(jump if not n else 0)
+                stop=detector.update(Pkt(3,speed,True,False,False,50.0,(80,)*4,1,x,0.0),t)
+                if stop:stops.append(stop)
+        assert len(stops)==want,(gap,stops)
 
 
 def t_two_stops_in_consecutive_laps_and_on_the_first_lap():

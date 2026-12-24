@@ -1,10 +1,12 @@
 """One pit stop detection for every GT7 packet consumer (#1660).
 
-GT7 sends no pit flag. It moves the car through the pit lane in steps and sets `loading`
-for a few packets at each of them, wherever the start line lies. A visit opens with such a
-packet, is a stop once the car stood after it, and ends when the car leaves the lane's
-speed limit behind. A spin has no `loading`, a menu restart drops the lap counter."""
+GT7 sends no pit flag. It moves the car through the pit lane in steps, wherever the start
+line lies: the position jumps and one packet carries `loading`. A visit opens with either
+sign, so a lost packet or a sampled stream loses no stop. It is a stop once the car stood
+after it, and ends when the car leaves the lane's speed limit behind. A spin shows neither
+sign, a menu restart drops the lap counter."""
 import collections
+import math
 
 STAND_MPS = 0.5        # the box shows readings slightly above zero
 STAND_S = 1.0          # the shortest stop, without any service, stands 1.6 s
@@ -15,6 +17,9 @@ TYRE_DROP_C = 4.0
 FUEL_RISE_L = 0.05
 AWAY_S = 2.0           # off track this long is the menu or a replay
 MAX_GAP_S = 2.0
+MAX_SPEED_MPS = 120.0
+JUMP_M = 30.0          # past what the car can drive; the shortest step into a lane is 80 m
+JUMP_GAP_S = 1.0       # after a longer silence a jump says nothing
 
 Stop = collections.namedtuple("Stop", ["lap", "entry", "exit", "stand_s", "tyres", "fuel_l", "line"])
 Stop.__doc__ = """`lap` is the counter at the entry, `entry` and `exit` are packet times, `stand_s`
@@ -37,6 +42,12 @@ class _Visit(object):
     @property
     def stood(self):
         return self.longest >= STAND_S
+
+
+def _jumped(last, pkt, dt):
+    if dt > JUMP_GAP_S or None in (last.pos_x, last.pos_z, pkt.pos_x, pkt.pos_z):
+        return False
+    return math.hypot(pkt.pos_x - last.pos_x, pkt.pos_z - last.pos_z) > MAX_SPEED_MPS * dt + JUMP_M
 
 
 class Detector(object):
@@ -103,7 +114,7 @@ class Detector(object):
             return None
         if dt <= MAX_GAP_S:
             self._driven += max(0.0, pkt.speed_mps) * dt
-        if pkt.loading and self._visit is None and self._driven >= MIN_DRIVEN_M and last.lap >= 1:
+        if self._visit is None and (pkt.loading or _jumped(last, pkt, dt)) and self._driven >= MIN_DRIVEN_M and last.lap >= 1:
             self._visit = _Visit(last.lap, now)
         visit = self._visit
         if visit is None:
