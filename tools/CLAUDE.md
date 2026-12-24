@@ -36,7 +36,10 @@ dispatch from a branch cannot publish a release named after it. It creates the
 GitHub release only when release-please has not already done so; any other create
 failure stops the run before the builds. A hand-written `docs/releases/<tag>.md` (a summary
 and upgrade steps, e.g. for a major release) goes above the generated notes of that
-release, once; without the file the notes stay as release-please wrote them. `ci.yml` runs the suite on all
+release, once; without the file the notes stay as release-please wrote them. Notes too
+long for a PR body live in `release-notes.md` on `release-please--branches--main--release-notes`;
+`release_notes_heal.py` rebuilds a missing one from the Release PR's `CHANGELOG.md` before each
+release-please run. `ci.yml` runs the suite on all
 three OSes for every PR. A PR whose diff touches only `CHANGELOG.md`, `version.txt` and
 `.release-please-manifest.json` (the release-please PR) skips every `ci.yml` job but
 `lint`: the `scope` job decides from the diff, never the branch name, which a fork can

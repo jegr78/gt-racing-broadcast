@@ -82,5 +82,8 @@ research-first).
   job renames: fix the ruleset, don't bypass.
 - **Tag builds, not main builds:** a fix pushed to `main` after tagging does
   NOT reach the release until the tag moves.
+- **A failed `release-please` run** leaves the Release PR stale, or a merged release without
+  its tag. Rerun it (`gh run rerun <id> --failed`): it puts a missing `release-notes.md` back
+  first (`tools/release_notes_heal.py`).
 - **SmartScreen/Gatekeeper:** unsigned binaries warn on first run: expected,
   documented, not a release blocker.

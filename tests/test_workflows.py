@@ -251,6 +251,16 @@ def t_the_release_pr_waits_for_a_green_main():
     assert "pull_request.base.sha" in job, "it asks for the main commit the release ships"
 
 
+def t_release_please_finds_its_notes_file_and_never_runs_twice_at_once():
+    with open(os.path.join(WF_DIR, "release-please.yml"), encoding="utf-8") as fh:
+        text = fh.read()
+    heal = text.find("run: python3 tools/release_notes_heal.py")
+    assert 0 < heal < text.find("uses: googleapis/release-please-action"), \
+        "the notes file must be back before release-please reads it"
+    assert re.search(r"^concurrency:\n  group: release-please\n  cancel-in-progress: false$", text, re.M), \
+        "a parallel or cancelled run can leave the notes branch without its file"
+
+
 def t_macos_runs_after_the_merge_not_on_a_pull_request():
     for name in ("test", "native-package"):
         os_line = next(ln for ln in _job("ci.yml", name).splitlines() if ln.strip().startswith("os:"))
