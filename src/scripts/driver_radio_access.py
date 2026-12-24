@@ -1,10 +1,9 @@
-"""Per-profile AI Race Engineer and AI Coach switches, and revisioned, volatile Solo race declarations."""
+"""Per-profile AI Race Engineer and AI Coach switches, and the validation of race declarations."""
 
 import copy
 import json
 import re
 import threading
-import time
 from pathlib import Path
 from urllib.parse import urlparse
 
@@ -59,10 +58,11 @@ def _provider_settings(value):
 
 
 def _announcement_settings(value):
-    if (not isinstance(value, dict) or set(value) - {'lap_updates', 'race_reports'}
-            or type(value.get('lap_updates', False)) is not bool or type(value.get('race_reports', False)) is not bool):
+    """Everything is off until chosen, except the question which session runs."""
+    defaults = dict(lap_updates=False, race_reports=False, setup_question=True)
+    if not isinstance(value, dict) or set(value) - set(defaults) or any(type(v) is not bool for v in value.values()):
         raise ValueError('Invalid radio announcements')
-    return dict(lap_updates=value.get('lap_updates', False), race_reports=value.get('race_reports', False))
+    return dict(defaults, **value)
 
 
 def _feature_settings(value, current=None):
@@ -220,68 +220,6 @@ def merge_setup(setup, changes):
         else:
             merged[key] = value
     return validate_setup(merged)
-
-
-class Session:
-    """One bounded in-memory setup, invalidated by current evidence identity."""
-
-    def __init__(self, prefill=None):
-        self._lock = threading.RLock()
-        self._prefill = prefill  # what the recording context already declares (#1079)
-        self._binding = None
-        self._revision = 0
-        self._setup = {}
-        self._service = None
-
-    def read(self, binding):
-        with self._lock:
-            if binding != self._binding:
-                if self._binding is not None:
-                    self._revision += 1
-                self._binding = copy.deepcopy(binding)
-                self._setup, self._service = self._declared() if binding is not None else {}, None
-            return copy.deepcopy(dict(version=1, binding=self._binding, revision=self._revision,
-                                      setup=self._setup, service=self._service))
-
-    def _declared(self):
-        try:
-            return validate_setup(self._prefill() or {}) if callable(self._prefill) else {}
-        except (RadioError, OSError, ValueError, TypeError):
-            return {}  # An unreadable or invalid context leaves the setup undeclared.
-
-    def declare(self, binding, changes=None, compound=None, lap_id=None):
-        """A spoken setup change or tyre change for the current session, no revision check:
-        the voice command itself is the newest intent."""
-        with self._lock:
-            self.read(binding)
-            _require(binding is not None, 'session_unavailable', 'No active telemetry session')
-            if compound is not None:
-                self._confirm(compound, lap_id)
-            else:
-                self._setup = merge_setup(self._setup, changes)
-            self._revision += 1
-            return self.read(binding)
-
-    def _confirm(self, compound, lap_id):
-        _require(compound in gt7_context.COMPOUNDS)
-        fitted = list((self._service or {}).get('fitted', []))
-        self._service = dict(compound=compound, lap_id=lap_id, confirmed_at=time.time(),
-                             revision=self._revision + 1, fitted=(fitted+[compound])[-32:])
-
-    def update(self, binding, body, service=False, lap_id=None):
-        with self._lock:
-            self.read(binding)
-            _require(binding is not None, 'session_unavailable', 'No active telemetry session')
-            field = 'compound' if service else 'setup'
-            _require(isinstance(body, dict) and set(body) == {'binding', 'expected', field})
-            _require(type(body['expected']) is int and body['expected'] == self._revision
-                     and body['binding'] == binding, 'conflict', 'Radio session or setup changed; reload')
-            if service:
-                self._confirm(body['compound'], lap_id)
-            else:
-                self._setup = validate_setup(body['setup'])
-            self._revision += 1
-            return self.read(binding)
 
 
 def same_origin(headers):

@@ -126,8 +126,8 @@ running relay.
   empty context fields of the running recording, or of the preparation when nothing
   records; values entered here are never overwritten. A tyre change confirmed by voice or
   on the driver desk adds a confirmed stint at the lap of the stop, labelled
-  `Declared by radio voice` or `Declared by driver desk`. In turn the context fills the
-  radio setup whenever the radio session starts. Each radio and coach message, with the
+  `Declared by radio voice` or `Declared by driver desk`. In turn the context serves as the
+  radio setup while no [race setup](Driver-Radio#race-setups) is in use. Each radio and coach message, with the
   driver's question, is kept in `<recording>.radio.jsonl` next to the capture; it is
   deleted with the recording and exported as `radio.jsonl`. The event report lists
   these messages in a **Driver radio** table, and an AI analysis package of the session

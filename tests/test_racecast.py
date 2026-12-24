@@ -3729,6 +3729,33 @@ def t_profile_env_vars_includes_telemetry_record():
     assert m._profile_env_vars(rc)["RACECAST_TELEMETRY_RECORD"] == "1"
 
 
+def t_race_setups_from_the_cli_the_control_center_and_event_start():
+    from unittest.mock import patch
+    with tempfile.TemporaryDirectory() as d:
+        out = io.StringIO()
+        with patch.object(m, "_runtime_dir", return_value=d), \
+                patch.object(m, "_active_profile_name", return_value="solo"), contextlib.redirect_stdout(out):
+            m.telemetry_setups_cmd(["list"])
+            assert "no race setups yet" in out.getvalue()
+            made = m.race_setups_data({"expectedProfile": "solo", "action": "create", "name": "Daily A"})
+            assert made["ok"] and made["result"]["name"] == "Daily A", made
+            m.race_setups_data({"expectedProfile": "solo", "action": "session", "session": "qualifying"})
+            m.race_setups_data({"expectedProfile": "solo", "action": "save", "values": {"duration_min": 10}})
+            assert not m.race_setups_data({"expectedProfile": "other", "action": "next"})["ok"]
+            m.telemetry_setups_cmd(["use", "daily a", "race"])
+            assert "session: race\n" in out.getvalue() and "qualifying, 10 minutes" in out.getvalue(), out.getvalue()
+            for bad in ([], ["use"], ["use", "Daily B"], ["use", "Daily A", "warmup"], ["list", "x"]):
+                try:
+                    m.telemetry_setups_cmd(bad)
+                except SystemExit as exc:
+                    assert exc.code, bad
+                else:
+                    raise AssertionError(bad)
+            m._reset_race_setup()
+            view = m.race_setups_data()["result"]
+            assert view["name"] == "Daily A" and view["session"] == "race" and not view["confirmed"], view
+
+
 def t_reset_telemetry_record_removes_state_file():
     with tempfile.TemporaryDirectory() as d:
         state = os.path.join(d, "telemetry-record.json")

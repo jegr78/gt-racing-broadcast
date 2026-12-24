@@ -1259,7 +1259,7 @@ def t_hud_data_carries_engineer_and_coach_text():
         access.Store(root, True).update({"expected": 0, "features": {
             "engineer": {"enabled": True, "agent": None}, "coach": {"enabled": True, "agent": None}},
             "voice": {"enabled": True, "microphone": None, "input_language": "en"}})
-        radio = m.driver_radio_service.Service(access.Store(root, False), access.Session(), lambda: {})
+        radio = m.driver_radio_service.Service(access.Store(root, False), m.race_setups.Session(), lambda: {})
         assert m.driver_coach_service.attach(radio, None) is None
         d = _radio_hud_route(radio)
         assert d["raceEngineer"] == "" and d["coach"] == "", d

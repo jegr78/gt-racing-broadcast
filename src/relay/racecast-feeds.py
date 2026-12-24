@@ -193,6 +193,7 @@ import race_engineer_access
 import driver_radio_access
 import driver_radio_service
 import driver_radio_recording
+import race_setups
 import driver_coach_service
 import driver_coach_history
 import driver_coach_controls
@@ -14344,6 +14345,11 @@ class RelayHandler(BaseHTTPRequestHandler):
                                     and bool(self.ctx.radio_access.authorize('engineer')))
                         result = {"message": self.ctx.radio_service.request(body["preset"], body["binding"],
                                   requester=subject, authorization=still_authorized)}
+                    elif route == "setups":
+                        library = self.ctx.radio_session.library
+                        result = library.command(body) if method == "POST" else library.view()
+                        if method == "POST":
+                            self.ctx.radio_service.refresh(force=True)
                     else:
                         engine = getattr(self.ctx.telemetry_store, "engineer", None)
                         # A write needs the laps: a tyre change binds the lap of the stop.
@@ -17985,10 +17991,10 @@ def make_handler(relay, panel_path=None, hud_source=None, hud_path=None, assets_
         engine = getattr(telemetry_store, "engineer", None)
         return engine.snapshot() if engine is not None else {}
     if radio_service is None and radio_access is not None:
-        radio_service = driver_radio_service.Service(radio_access, driver_radio_access.Session(), radio_source)
+        radio_service = driver_radio_service.Service(radio_access, race_setups.Session(), radio_source)
     if radio_service is not None:
         driver_coach_service.attach(radio_service, getattr(telemetry_store, 'engineer', None))
-    radio_session = radio_service.session if radio_service is not None else driver_radio_access.Session()
+    radio_session = radio_service.session if radio_service is not None else race_setups.Session()
     radio_page_dir = os.path.dirname(console_page_path) if console_page_path else os.path.normpath(
         os.path.join(os.path.dirname(__file__), "..", "console"))
     if radio_native is None and radio_service is not None:
@@ -18393,6 +18399,10 @@ def engineer_live_for(access, telemetry, rec_dir, runtime_base, bundled):
     )
     store.api = race_engineer_api.Service(store, packets=telemetry.packet_stats, telemetry=telemetry)
     store.radio_link = driver_radio_recording.Link(rec_dir, recording_path)
+    try:
+        gt7_context.drop_radio_preparation(rec_dir)
+    except (OSError, ValueError) as exc:
+        LOG.warning("prepared telemetry context not cleaned: %s", exc)
     telemetry.engineer = store
     telemetry.data_listeners.append(store.reload_data)
     return store
@@ -19671,7 +19681,8 @@ def main():
         return radio_link.mask(snapshot) if radio_link is not None else snapshot
     radio_service = driver_radio_service.Service(
         driver_radio_access.Store(runtime, engineer_access.available),
-        driver_radio_access.Session(prefill=(lambda: radio_link.prefill(radio_snapshot())) if radio_link else None),
+        race_setups.Session(race_setups.Library.for_profile(runtime),
+                            prefill=(lambda: radio_link.prefill(radio_snapshot())) if radio_link else None),
         radio_snapshot, recording=radio_link)
     coach_service = driver_coach_service.attach(radio_service, engineer_live)
     radio_enricher = driver_radio_providers.Enricher(

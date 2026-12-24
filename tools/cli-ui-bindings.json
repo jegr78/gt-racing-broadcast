@@ -195,6 +195,14 @@
     "handler": "tmReplayPoll",
     "surface": "ui/control-center.html"
   },
+  "telemetry setups list": {
+    "handler": "showView",
+    "surface": "ui/control-center.html"
+  },
+  "telemetry setups use": {
+    "handler": "showView",
+    "surface": "ui/control-center.html"
+  },
   "telemetry shifts": {
     "handler": "tmShiftLoad",
     "surface": "ui/telemetry-workspace.js"

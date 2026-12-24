@@ -6,6 +6,7 @@ import tempfile
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'src/scripts'))
 import driver_radio_access as radio
+import race_setups
 
 
 def rejected(fn, code):
@@ -128,7 +129,7 @@ def t_settings_validate_and_native_configuration_is_separate():
 
 
 def t_setup_revision_binding_and_service():
-    state = radio.Session()
+    state = race_setups.Session()
     binding = dict(generation='relay-one', session_id='session-one', context_revision=0)
     assert state.read(binding)['setup'] == {}
     first = state.update(binding, {'binding': binding, 'expected': 0, 'setup': {
@@ -143,15 +144,17 @@ def t_setup_revision_binding_and_service():
     for key, value in (('generation', 'relay-two'), ('session_id', 'session-two'), ('context_revision', 1)):
         next_binding = dict(binding, **{key: value})
         result = state.read(next_binding)
-        assert result['setup'] == {} and result['service'] is None
+        assert result['setup'] == {'duration_min': 60} and result['service'] is None, 'the setup stays, the tyre change goes'
         rejected(lambda next_binding=next_binding, binding=binding, result=result: state.update(next_binding, {'binding': binding, 'expected': result['revision'], 'setup': {}}), 'conflict')
         binding = next_binding
-    rejected(lambda: state.update(None, {'binding': None, 'expected': 0, 'setup': {}}), 'session_unavailable')
+    menu = state.read(None)
+    assert state.update(None, {'binding': None, 'expected': menu['revision'], 'setup': {'laps': 8}})['setup'] == {'laps': 8}
+    rejected(lambda: state.update(None, {'binding': None, 'expected': state.read(None)['revision'], 'compound': 'RH'}, service=True), 'session_unavailable')
 
 
 def t_setup_rejects_unknown_or_unsafe_fields_without_writing():
     binding = dict(generation='g', session_id='s', context_revision=0)
-    state = radio.Session()
+    state = race_setups.Session()
     for setup in ({'laps': True}, {'laps': -1}, {'laps': 1.5}, {'laps': 100001},
                   {'duration_min': float('nan')}, {'duration_min': float('inf')},
                   {'laps': 2, 'duration_min': 10}, {'starting_compound': 'ideal'},
@@ -285,12 +288,23 @@ def t_signed_http_boundaries_and_session_writes():
             assert status == 200 and doc['service']['lap_id'] == 'L4' and doc['revision'] == 2
             snapshot['session_id'] = 'new-session'
             status, doc, _ = request('/console/driver-radio/setup')
-            assert status == 200 and doc['setup'] == {} and doc['service'] is None
+            assert status == 200 and doc['setup']['laps'] == 12 and doc['service'] is None, 'the setup outlives the session'
             error('conflict', 409, path='/console/driver-radio/setup', method='POST', body=body)
             snapshot['session_id'] = None
-            error('session_unavailable', 409, path='/console/driver-radio/setup', method='POST', body=body)
+            error('conflict', 409, path='/console/driver-radio/setup', method='POST', body=body)
+            status, doc, _ = request('/console/driver-radio/setups')
+            assert status == 200 and doc['parts'] == {'race': {'laps': 12, 'starting_compound': 'RS'}}, (status, doc)
+            change = dict(action='create', name='Daily A', expected=doc['revision'])
+            error('foreign_origin', 403, path='/console/driver-radio/setups', method='POST', body=change,
+                  headers={'Origin': 'https://foreign.example.test'})
+            error('unauthorized', 401, path='/console/driver-radio/setups', subject=None)
+            status, doc, _ = request('/console/driver-radio/setups', method='POST', body=change)
+            assert status == 200 and doc['name'] == 'Daily A' and doc['session'] == 'race', 'works without a session'
+            error('conflict', 409, path='/console/driver-radio/setups', method='POST', body=change)
+            error('invalid_body', 400, path='/console/driver-radio/setups', method='POST', body={'action': 'format'})
             access.update({'expected': 1, 'features': features(coach=True)})
             error('feature_disabled', 403)
+            error('feature_disabled', 403, path='/console/driver-radio/setups')
             # A new handler reads the other profile, never the first profile's switches.
             other = radio.Store(Path(d) / 'other', True)
             other.update({'expected': 0, 'features': features(True, True)})
@@ -367,12 +381,12 @@ def t_lap_updates_default_off_and_reject_invalid_values():
     with tempfile.TemporaryDirectory() as d:
         store = radio.Store(d, True)
         store.update({'expected': 0, 'features': features(True, False)})
-        assert store.read()['announcements'] == {'lap_updates': False, 'race_reports': False}
+        assert store.read()['announcements'] == {'lap_updates': False, 'race_reports': False, 'setup_question': True}
         doc = json.loads(store.path.read_text(encoding='utf8'))
         del doc['announcements']
         store.path.write_text(json.dumps(doc), encoding='utf8')
-        assert store.read()['announcements'] == {'lap_updates': False, 'race_reports': False}
-        for bad in ({'lap_updates': 'yes'}, {'race_reports': 'yes'}, {'other': True}):
+        assert store.read()['announcements'] == {'lap_updates': False, 'race_reports': False, 'setup_question': True}
+        for bad in ({'lap_updates': 'yes'}, {'race_reports': 'yes'}, {'setup_question': 1}, {'other': True}):
             try:
                 store.update({'expected': store.read()['revision'], 'announcements': bad})
             except radio.RadioError as exc:

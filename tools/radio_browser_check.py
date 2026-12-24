@@ -36,34 +36,51 @@ def check(browser,outdir,shots=None):
             second.wait_for_function("() => document.getElementById('driver-radio').shadowRoot.getElementById('latest').textContent.includes('Fuel')")
             assert len(f.f.service.history()['messages'])==1,'views multiplied shared radio requests'
             f.enricher.step('audio')
+            library=f.f.session.library
+            def pressed(page,text):page.wait_for_function("text=>Array.from(document.getElementById('driver-radio').shadowRoot.querySelectorAll('#setups .choice[aria-pressed=true]')).some(n=>n.textContent.includes(text))",arg=text)
+            a.locator('#setup-list').wait_for(state='visible')
+            a.locator('.manage summary').click();a.locator('#setup-name').fill('Daily A');a.locator('#setup-create').click();pressed(first,'Daily A')
             a.locator('#race-mode').select_option('laps');a.locator('#race-length').fill('37')
             a.locator('[data-preset=fuel]').click();first.wait_for_timeout(1100)
             assert a.locator('#race-length').input_value()=='37','preset request discarded an unsaved setup draft'
             # A successful save must not discard edits made while awaiting its response.
             first.evaluate("""window.__realRadioFetch=window.fetch;window.fetch=async(...args)=>{
                 const response=await window.__realRadioFetch(...args);
-                if(String(args[0]).endsWith('/driver-radio/setup')&&args[1]?.method==='POST')
+                if(String(args[0]).endsWith('/driver-radio/setups')&&args[1]?.method==='POST')
                     await new Promise(resolve=>window.__releaseRadioSave=resolve);
                 return response;
             };""")
-            a.locator('#setup-form button').click()
+            a.locator('#setup-apply').click()
             first.wait_for_function("() => typeof window.__releaseRadioSave==='function'")
             a.locator('#race-length').fill('38')
             first.evaluate('window.__releaseRadioSave();window.fetch=window.__realRadioFetch')
             first.wait_for_timeout(1100)
             assert a.locator('#race-length').input_value()=='38','save acknowledgement discarded newer edits'
-            a.locator('#setup-form button').click();first.wait_for_timeout(1100)
+            a.locator('#setup-apply').click();first.wait_for_timeout(1100)
             assert f.f.session.read(f.f.service.refresh()['binding'])['setup']['laps']==38
-            a.locator('#opening-lap').select_option('formation');a.locator('#setup-form button').click();first.wait_for_timeout(1100)
+            a.locator('#opening-lap').select_option('formation');a.locator('#setup-save').click();first.wait_for_timeout(1100)
             assert f.f.session.read(f.f.service.refresh()['binding'])['setup'].get('opening_lap')=='formation','the desk saves lap 1 as a formation lap'
+            assert library.view()['setups'][0]['parts']['race']=={'laps':38,'opening_lap':'formation'},'Save to setup stores the draft'
             assert b.locator('#opening-lap').input_value()=='formation','a second view shows the saved opening lap'
+            # A draft stays with its own session when another one is chosen.
+            a.locator('#race-length').fill('40');a.locator('[data-session=qualifying]').click();pressed(first,'Qualifying')
+            assert library.view()['parts']['race']['laps']==40 and a.locator('#race-length').input_value()=='','the draft went to the wrong session'
+            a.locator('#race-mode').select_option('duration_min');a.locator('#race-length').fill('10');a.locator('#setup-save').click();first.wait_for_timeout(1100)
+            library.new_session();first.wait_for_timeout(1100)
+            assert a.locator('#setup-state').inner_text()=='Session not confirmed'
+            a.locator('#setup-confirm').click();first.wait_for_timeout(300)
+            assert library.view()['confirmed'] and a.locator('#setup-confirm').is_hidden()
+            a.locator('#setup-name').fill('League round 4');a.locator('#setup-copy').click();pressed(first,'League round 4')
+            a.locator('#setup-delete').click();assert len(library.view()['setups'])==2,'deleting needs a second click'
+            a.locator('.manage summary').click()
+            a.locator('[data-session=race]').click();pressed(first,'Race')
             a.locator('#race-length').fill('39')
             first.route('**/driver-radio/snapshot',lambda route:route.fulfill(status=503,content_type='application/json',body='{"error":{"message":"Synthetic temporary outage"}}'))
             first.wait_for_timeout(1200)
             assert a.locator('#race-length').input_value()=='39','temporary outage discarded the setup draft'
             first.unroute('**/driver-radio/snapshot');first.wait_for_timeout(4200)
             assert a.locator('#race-length').input_value()=='39'
-            a.locator('#setup-form button').click();first.wait_for_timeout(1100)
+            a.locator('#setup-apply').click();first.wait_for_timeout(1100)
             binding=f.f.service.refresh()['binding']
             old=f.f.service.question('Fuel range?',binding)
             assert f.f.service.attach(old['id'],old['epoch'],{'explanation':'Current range may vary.','ai_state':'ready'})
@@ -74,12 +91,12 @@ def check(browser,outdir,shots=None):
             # An edited form keeps its original revision while another view saves.
             a.locator('#race-mode').select_option('laps');a.locator('#race-length').fill('20')
             b.locator('#race-mode').select_option('laps');b.locator('#race-length').fill('24')
-            b.locator('#setup-form button').click()
+            b.locator('#setup-apply').click()
             first.wait_for_timeout(1100)
-            a.locator('#setup-form button').click()
-            a.locator('#reload').wait_for(state='visible')
-            assert 'changed' in a.locator('#problem').inner_text()
-            a.locator('#reload').click()
+            a.locator('#setup-apply').click()
+            a.locator('#setup-reload').wait_for(state='visible')
+            assert 'changed' in a.locator('#setup-problem').inner_text()
+            a.locator('#setup-reload').click()
             first.wait_for_function("() => document.getElementById('driver-radio').shadowRoot.getElementById('race-length').value==='24'")
             b.locator('#service-compound').select_option('RM');b.locator('#service-form button').click()
             first.wait_for_timeout(1200)
@@ -97,8 +114,8 @@ def check(browser,outdir,shots=None):
             assert first.evaluate('window.__injected===undefined')
             # Keep hostile transcript checks out of operator wiki screenshots.
             f.f.snap['context_revision']+=1;f.f.snap['revision']+=1;f.f.poll()
-            binding=f.f.service.refresh()['binding'];declared=f.f.session.read(binding)
-            f.f.session.update(binding,dict(binding=binding,expected=declared['revision'],setup={'laps':24,'starting_compound':'RM','fuel_reserve_l':2}))
+            binding=f.f.service.refresh()['binding']
+            library.command(dict(action='save',values={'laps':24,'starting_compound':'RM','fuel_reserve_l':2}))
             f.f.poll();f.native.step();f.f.service.request('pace',binding);f.f.service.request('tyres',binding)
             f.f.service.question('Will the fuel last at this pace?',binding);f.enricher.step('audio')
             first.wait_for_function("() => document.getElementById('driver-radio').shadowRoot.getElementById('question').textContent.includes('Will the fuel')")
@@ -146,7 +163,8 @@ def check(browser,outdir,shots=None):
             cc.locator('#driver-radio-admin').locator('#ai-engineer-enabled').wait_for(state='visible')
             cc.wait_for_function("() => document.getElementById('ver-note').textContent==='dev build'")
             assert cc.locator('#driver-radio-admin').locator('#voice-enabled').is_checked()
-            cc.locator('#driver-radio-admin').scroll_into_view_if_needed()
+            cc.locator('#driver-radio-admin').locator('#setup-list button').first.wait_for()
+            cc.locator('#driver-radio-admin').evaluate('node=>node.scrollIntoView()')
             shot(cc,'driver-radio-control-center',wiki='cc-telemetry.png')
             f.f.service.question('Fuel range?',f.f.service.refresh()['binding'])
             first.wait_for_function("() => document.getElementById('driver-radio').shadowRoot.getElementById('question').textContent.includes('Fuel range?')")

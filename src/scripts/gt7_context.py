@@ -242,7 +242,7 @@ def validate_data(data):
         if 'origin' in session:
             origin = _object(session['origin'])
             _keys(origin, {'kind', 'template', 'session'})
-            if origin.get('kind') not in {'manual', 'template', 'copied'}:
+            if origin.get('kind') not in {'manual', 'template', 'copied', 'radio'}:
                 raise ValueError('invalid context origin')
         if session.get('shift_reference') is not None:
             session['shift_reference'] = validate_shift_reference(session['shift_reference'])
@@ -563,6 +563,24 @@ def copy_session(data, source, target):
     return validate_data(result)
 
 
+def without_radio(data):
+    """The preparation without what the radio noted for sessions of the running relay: their
+    numbers mean other sessions in a recording or after a restart. A confirmed session stays."""
+    return dict(data, sessions={
+        key: session for key, session in data['sessions'].items()
+        if session.get('confirmed') or session.get('origin', {}).get('kind') != 'radio'})
+
+
+def drop_radio_preparation(recdir):
+    """Called at relay start, when session numbers begin again."""
+    prep = Store.prepared(recdir)
+    with _LOCK, _file_lock(prep.path):
+        doc = prep.read()
+        kept = without_radio(doc['data'])
+        if kept != doc['data']:
+            prep.save(kept, expected=doc['revision'], draft=doc.get('draft', {}), operation='radio sessions dropped')
+
+
 def attach_prepared(path, recdir, identity):
     """Runs independently of the packet writer; a preparation is consumed once."""
     prep = Store.prepared(recdir)
@@ -573,15 +591,17 @@ def attach_prepared(path, recdir, identity):
         doc = prep.read()
         if not doc['data']['notes'] and not doc['data']['sessions']:
             return False
-        data = copy.deepcopy(doc['data'])
+        data = copy.deepcopy(without_radio(doc['data']))
         for key, session in data['sessions'].items():
             if key != '1':
                 session['confirmed'] = False
                 for stint in session.get('stints', []):
                     stint['confirmed'] = False
-        Store(_stem(path) + '.context.json', identity, path).save(data, expected=0)
+        attached = bool(data['notes'] or data['sessions'])
+        if attached:
+            Store(_stem(path) + '.context.json', identity, path).save(data, expected=0)
         prep.save({}, expected=doc['revision'], draft=doc.get('draft', {}))
-        return True
+        return attached
 
 
 def delete_recording(path):

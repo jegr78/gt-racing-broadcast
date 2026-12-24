@@ -77,7 +77,7 @@ browser source shows the current text again.
 ## Enable the features
 
 Start the relay for the Solo POV profile, then open **Telemetry** in the Control
-Center. **Driver radio setup** has three cards:
+Center. **Driver radio setup** shows the [race setups](#race-setups) and three cards:
 
 - **AI Race Engineer**: **Enable AI Race Engineer** and its own **Optional live AI**
   agent.
@@ -97,7 +97,7 @@ required for every driver radio page and request. Switching a feature off refuse
 its next request and removes its data from open views. The existing Engineer
 archive and producer permissions remain separate.
 
-![Driver radio setup: AI Race Engineer, AI Coach and Voice cards](images/cc-telemetry.png)
+![Driver radio setup: race setups, AI Race Engineer, AI Coach and Voice cards](images/cc-telemetry.png)
 
 While either feature is on, every signed-in Console shows **Driver radio**, which
 opens the driver desk. The Director Panel has no driver radio card: the switches and
@@ -106,6 +106,45 @@ Console driver desk, the broadcast shows the HUD slots, and the crew follows alo
 the human **Race Engineer** desk.
 
 ![Driver-only Console launcher](images/console-driver-radio-launcher.png)
+
+## Race setups
+
+A race setup is a name with up to three sessions: **Practice**, **Qualifying** and **Race**. Each
+session has its own length in laps or minutes, lap 1, starting compound, fuel reserve, mandatory
+stops and mandatory compounds. A profile keeps up to 50 setups, one per league event or one per
+daily race for example. The driver desk and the Control Center show the same list. The Control
+Center also works on it while the relay is off.
+
+- **Choose** a setup and its session with one click each, before a GT7 session runs or during it.
+  A dashed session is not part of the setup yet, choosing it adds it.
+- **Use these values** applies the form to the setup in use only. **Save to setup** also stores
+  it. Values that are not saved are dropped when you choose another setup or run a new event start.
+- **Manage setups** creates, copies, renames and deletes. **Delete setup** asks with a second click.
+
+No GT7 session start changes the setup. Restarting a race, driving the next one or restarting
+the relay keeps the chosen setup and session. When a session with at least one completed lap is
+followed by a new one, a setup with several sessions reads **Session not confirmed**: the last
+choice stays in use until you choose **Confirm session** or another session. With voice and spoken
+answers on, Jeff asks once before the first lap is complete, for example `ERF round 3, qualifying,
+confirm?`:
+
+| Answer | English | German |
+|---|---|---|
+| The named session is right | `yes` | `ja` |
+| Another session | `race`, `no, race` | `Rennen`, `nein, Rennen` |
+| No, ask again which one | `no` | `nein` |
+| Another setup | `next setup`, `setup two` | `nächstes Setup`, `Setup zwei` |
+
+An unclear answer is asked for once more. Without an answer the last choice stays in use. Clear
+**Ask which session runs when a new one starts** in the **AI Race Engineer** card to switch the
+question off. `Hey Jeff, next setup`, `Hey Jeff, setup two` and `Hey Jeff, qualifying` work at any
+time. The number is the one in front of the setup's name.
+
+A fresh `event start` keeps every setup and the last choice, as stored and not confirmed. A
+confirmed tyre change belongs to its GT7 session and ends with it.
+
+From the command line: `racecast telemetry setups list` and
+`racecast telemetry setups use "Daily A" race`.
 
 ## Lap updates
 
@@ -128,7 +167,7 @@ has held for three seconds, so a swap undone at once stays quiet, and at most ev
 15 seconds, so a long fight ends in one call with the net result. Only races get position
 calls: in qualifying the rank moves with the other drivers' times, not with overtakes.
 
-With a race length in laps saved in **Optional race setup**, the update also counts down at
+With a race length in laps in the [race setup](#race-setups), the update also counts down at
 `10 to go`, `5 to go`, `4 to go`, `3 to go`, `2 to go` and `final lap`, and **Short status**
 always names the laps left.
 
@@ -188,8 +227,7 @@ The four buttons request **Fuel status**, **Pace**, **Tyre temperatures** and
 the desk, the **Radio messages** display and the HUD. If no audio can follow (speech
 off, reply mute, paused listening, failed synthesis), the text appears at once; it
 never waits longer than 10 seconds. An AI explanation is added later. The desk
-adds bounded message history, measurement evidence, optional race length,
-starting compound, fuel reserve, session type, mandatory stops and mandatory compounds.
+adds measurement evidence and the [race setups](#race-setups).
 Missing setup limits finish estimates and
 strategy conclusions; it does not prevent measured status answers.
 
@@ -198,8 +236,8 @@ confirm a new tyre stint. Pace comparisons use completed eligible laps and show 
 
 ![Driver desk with the AI Race Engineer and AI Coach sections](images/console-driver-radio-desktop.png)
 
-If another view changes the setup while you edit it, the save is refused. Reload
-the current form, review its values and enter your changes again. Session/context
+If another view changes the race setups while you edit them, the save is refused. Choose
+**Reload race setups**, review the values and enter your changes again. Session/context
 changes clear obsolete work. Switching the AI Race Engineer off empties its
 section in open views and leaves the AI Coach section running.
 
@@ -340,15 +378,16 @@ accept racing, sports and comfort in soft, medium and hard, plus intermediate an
 German `Rennen`/`Rennreifen`, `Sport`/`Sportreifen` and `Komfort`/`Komfortreifen` with
 `weich`, `mittel` or `hart`, plus `Intermediate` and `Regenreifen`. English names also work
 with German input. One command sets one value; a race length in laps replaces one in
-minutes and the other way round. Without a running telemetry session Jeff answers
+minutes and the other way round. `race 12 laps` always sets the race's length, also while
+qualifying runs. The commands work before a session runs; only a tyre change needs one, without it Jeff answers
 `No telemetry session yet. Say it again once you are on track.` These commands change only
-the radio setup; vehicle and broadcast controls stay refused. The driver desk shows and
+the setup in use, not the stored one; vehicle and broadcast controls stay refused. The driver desk shows and
 edits the same values.
 
-The setup also reaches the telemetry recording: it fills the empty fields of the
-recording's context (see [Telemetry](Telemetry)), and a context prepared in the Control
-Center fills the radio setup when the radio session starts. Values entered in the Control
-Center win. Every radio message, with the driver's question, is kept in a journal next to
+Once confirmed, the setup also reaches the telemetry recording: it fills the empty fields of the
+recording's context (see [Telemetry](Telemetry)). While no race setup is in use, a context
+prepared in the Control Center serves as the radio setup. Values entered in the context
+of the running session win. Every radio message, with the driver's question, is kept in a journal next to
 the recording.
 
 Instead of one command per value, say `Hey Jeff, ask me for the session info` (German: `Hey Jeff, frag mich nach den Session Infos`). The radio also accepts the common mishearings of that request, such as `asked me about the session`. Jeff then asks one question at a time: session type, race length, lap 1 (`Is lap 1 a formation lap or a lap to the box?`), starting compound, mandatory stops, mandatory compounds and fuel reserve. The microphone opens the moment each question has finished playing (the radio prepares it while the question plays) and listens **8 seconds** for the answer without a wake phrase, so answer right away. Answer with the value only: `race`, `12 laps` or `30 minutes`, `formation`, `box` or `none`, `racing medium`, `two` or `none`, `racing medium and racing hard` or `none`, `2 litres`. Say `skip` (`weiter`) to move on or `stop` (`abbrechen`) to end. While it listens for an answer, the recognition only knows the interview vocabulary, so short answers like `two` or `race` are not misheard as other words. Without an answer, with an unclear one or with one the recognition is unsure of, Jeff asks once more (`Say again. ...`) and then ends the interview. At the end he reads everything back in one line, for example `Copy, race, 12 laps, formation lap first, starting on racing medium, 1 mandatory stop, mandatory racing hard, reserve 2 litres.` The answers take the same path as single commands, including the recording context.

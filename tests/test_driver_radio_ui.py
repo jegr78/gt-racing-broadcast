@@ -49,7 +49,7 @@ class RadioFixture:
         self.url='http://127.0.0.1:'+str(self.server.server_port)
         self.token=m.console_auth.mint_token(console.SECRET,'driver')
         self.enricher=providers.Enricher(self.f.service)
-        context=ui._ctx();context['version']='dev';context['driver_radio']=self.admin
+        context=ui._ctx();context['version']='dev';context['driver_radio']=self.admin;context['race_setups']=self.setups
         context['status']=lambda:dict(ok=True,version='dev',relay={'alive':False,'http_ok':False,'port':8088},
                                     streams=[],companion={'running':False,'url':''},apps_running={},tailscale_ip=None)
         context['update_check']=lambda force=False:dict(ok=True,current='dev',latest=None,update_available=False,note='development build')
@@ -59,6 +59,12 @@ class RadioFixture:
         self.cc,self.cc_port=ui._serve(context)
         self.cc_url='http://127.0.0.1:'+str(self.cc_port)
         return self
+    def setups(self,body=None):
+        library=self.f.session.library
+        if body is not None and body.get('expectedProfile')!='solo-pov':return dict(ok=False,error='Profile changed')
+        try:result=library.view() if body is None else library.command({k:v for k,v in body.items() if k!='expectedProfile'})
+        except ValueError as error:return dict(ok=False,error=str(error),code=getattr(error,'code',None))
+        return dict(ok=True,profile='solo-pov',result=result)
     def admin(self,body=None,native=False,coach=False):
         if coach:
             if body is not None and body.get('expectedProfile')!='solo-pov':return dict(ok=False,error='Profile changed')
@@ -126,6 +132,24 @@ def t_page_launcher_and_static_component_follow_the_feature_switches():
         assert status==403 and json.loads(raw)['error']['code']=='feature_disabled'
         me=json.loads(f.request('/console/whoami')[1])
         assert me['driver_radio'] is False and me['ai_engineer'] is False and me['ai_coach'] is False,me
+
+
+def t_the_desk_and_the_control_center_manage_the_same_setups():
+    with RadioFixture() as f:
+        status,raw,_=f.request('/console/driver-radio/setups','POST',{'action':'create','name':'Daily A'});view=json.loads(raw)
+        assert status==200 and view['name']=='Daily A',(status,raw)
+        status,raw,_=f.request('/api/driver-radio/setups',cc=True);doc=json.loads(raw)
+        assert status==200 and doc['profile']=='solo-pov' and doc['result']['setups']==view['setups'],(status,raw)
+        change={'expectedProfile':'solo-pov','expected':doc['result']['revision'],'action':'session','session':'qualifying'}
+        assert f.request('/api/driver-radio/setups','POST',change,cc=True)[0]==200
+        status,raw,_=f.request('/api/driver-radio/setups','POST',change,cc=True)
+        assert status==409 and json.loads(raw)['code']=='conflict',(status,raw)
+        status,raw,_=f.request('/api/driver-radio/setups','POST',change,cc=True,headers={'Origin':'https://foreign.invalid'})
+        assert status==403,(status,raw)
+        assert json.loads(f.request('/console/driver-radio/setups')[1])['session']=='qualifying'
+        switch(f,coach=True)
+        status,raw,_=f.request('/console/driver-radio/setups')
+        assert status==403 and json.loads(raw)['error']['code']=='feature_disabled',(status,raw)
 
 
 def t_any_signed_in_console_subject_reaches_the_engineer_without_an_assignment():
@@ -424,7 +448,7 @@ def t_admin_form_saves_two_features():
     body=out['posts'][0]['body']
     assert body['features']=={'engineer':{'enabled':True,'agent':'agent-a'},'coach':{'enabled':True,'agent':'agent-b'}},body
     assert body['providers']=={'speech':False,'engine':'kokoro','voice':'am_fenrir'},body
-    assert body['announcements']=={'lap_updates':True,'race_reports':True},body
+    assert body['announcements']=={'lap_updates':True,'race_reports':True,'setup_question':True},body
     assert 'drivers' not in json.dumps(body) and body['expected']==3 and body['expectedProfile']=='solo-pov',body
     cards=[out['form'].find('<h3>'+title+'</h3>') for title in ('AI Race Engineer','AI Coach','Voice')]
     assert -1 not in cards and cards==sorted(cards),cards

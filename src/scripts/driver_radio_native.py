@@ -405,6 +405,7 @@ class Supervisor:
                                 except access.RadioError:self._cancel_interview('Radio unavailable.');raise
                             # A setup command such as "Training" never reaches the coaching vocabulary.
                             elif (setup_voice.plan(text) is not None or setup_voice.interview_start(text)
+                                    or setup_voice.setup_command(text) is not None
                                     or not self._coaching(text,signature)):
                                 self._question(text)
                         except (access.RadioError, coaching.calibration.CoachError):self._set('error','question_rejected')
