@@ -251,13 +251,15 @@ def _finish_text(position, best_s):
     return text+(f', best lap: {_lap_clock(best_s)}' if best_s is not None else '.')
 
 
-def _mandatory(snapshot, setup, service):
+def _mandatory(snapshot, setup, service, dismissed=()):
     """What the declared mandatory rules still require: each pit stop counts
-    once, also across the line, compounds count once declared as fitted."""
+    once, also across the line, compounds count once declared as fitted.
+    `dismissed` are the entry laps of stops the driver answered with no."""
     rows = [r for r in (snapshot.get('laps') or [])[-MAX_ROWS:] if r.get('session_id') == snapshot.get('session_id')]
     current = snapshot.get('current') or {}
     pits = {r.get('id') if r.get('pit_entry_lap') is None else r['pit_entry_lap'] for r in [*rows, current]
-            if 'pit' in (r.get('lap_role'), r.get('analysis_role')) and not r.get('non_race')}
+            if 'pit' in (r.get('lap_role'), r.get('analysis_role')) and not r.get('non_race')
+            and (r.get('pit_entry_lap') is None or r['pit_entry_lap'] not in dismissed)}
     required = setup.get('mandatory_stops')
     left = max(0, required-len(pits)) if required is not None else None
     fitted = {setup.get('starting_compound'), current.get('compound'),
@@ -305,6 +307,25 @@ def _radio_call(row, usable, fastest, position, to_go=None, total=None, fuel=Non
 
 def _lap_text(row, usable, fastest, position, to_go=None, total=None, mandatory=None):
     return _radio_call(row, usable, fastest, position, to_go, total, mandatory=mandatory)
+
+
+def _pit(snapshot, skip):
+    """The stop state with `race` false for a stop in a lap before the race, such as the lap to the box."""
+    pit = snapshot.get('pit')
+    if not pit or not pit.get('stop'):
+        return pit
+    return dict(pit, stop=dict(pit['stop'], race=pit['stop']['lap'] > skip))
+
+
+def _pit_text(position, to_go, usable, fuel):
+    """The status after a pit stop: no lap time, the pit lap says nothing about the pace."""
+    parts = [p for p in (position, to_go) if p]
+    if usable is not None:
+        parts.append(f'fuel for {usable:.1f} laps')
+    elif fuel is not None:
+        parts.append(f'fuel {fuel:.1f} litres')
+    text = ', '.join(parts)
+    return text[0].upper()+text[1:]+'.' if text else None
 
 
 def _finish(snapshot, setup, rows, consumption, usable):
@@ -357,11 +378,12 @@ def _counted_in_race_laps(snapshot, skip):
         lap = number(row.get('lap'), True) if isinstance(row, dict) else None
         if lap is None or row.get('session_id') != sid:
             return row
-        return dict(row, lap=lap-skip, non_race=lap <= skip)
+        entry = row.get('pit_entry_lap')
+        return dict(row, lap=lap-skip, non_race=lap <= skip, pit_entry_lap=None if entry is None else entry-skip)
     return dict(snapshot, laps=[shift(r) for r in snapshot.get('laps') or []], current=shift(snapshot.get('current')))
 
 
-def assess(snapshot, session=None, limits=None):
+def assess(snapshot, session=None, limits=None, dismissed_stops=()):
     """Return allowlisted facts/English text for one immutable shared snapshot."""
     limits = settings(limits)
     session = session or {}
@@ -374,7 +396,8 @@ def assess(snapshot, session=None, limits=None):
     # Practice and qualifying have no race distance: no laps to go, no start or finish report.
     raced = kind not in ('practice', 'qualifying')
     race_setup = setup if raced else {k: v for k, v in setup.items() if k not in ('laps', 'duration_min')}
-    snapshot = _counted_in_race_laps(snapshot, 1 if raced and setup.get('opening_lap') else 0)
+    skip = 1 if raced and setup.get('opening_lap') else 0
+    snapshot = _counted_in_race_laps(snapshot, skip)
     live = (snapshot.get('receipt', {}).get('state') == 'live'
             and not snapshot.get('replay', {}).get('active') and snapshot.get('session_id') is not None)
     rows = _cohort(snapshot, service)
@@ -407,7 +430,9 @@ def assess(snapshot, session=None, limits=None):
     temps = instruments.get('tyres_c') or []
     temps = [number(v) if live else None for v in temps[:4]]
     temps += [None] * (4-len(temps))
-    compound = service.get('compound') or (snapshot.get('current') or {}).get('compound') or setup.get('starting_compound')
+    # A confirmed change to an unknown compound says so instead of naming the old tyres.
+    compound = (service.get('compound') if service
+                else (snapshot.get('current') or {}).get('compound') or setup.get('starting_compound'))
     tyres = dict(temperatures_c=temps, order=['front_left','front_right','rear_left','rear_right'],
                  compound=compound, age_laps=(snapshot.get('current') or {}).get('tyre_age_laps') if not service else None,
                  wear=None, concern=pace['state']=='slower' and pace['repeated'] and live)
@@ -463,7 +488,7 @@ def assess(snapshot, session=None, limits=None):
     asked_position = _position(snapshot, live)
     position = asked_position if kind != 'practice' else None
     total = number(race_setup.get('laps'), True)
-    mandatory = _mandatory(snapshot, setup, service) if raced else dict(stops_done=None, stops_left=None,
+    mandatory = _mandatory(snapshot, setup, service, [lap-skip for lap in dismissed_stops]) if raced else dict(stops_done=None, stops_left=None,
                                                                          compounds_missing=[], text=None)
     completed = 0 if lap and lap.get('non_race') else number(lap.get('lap'), True) if lap else None
     race_laps = total is not None and completed is not None
@@ -494,4 +519,5 @@ def assess(snapshot, session=None, limits=None):
                 finish_text=_finish_text(position, best['time_s'] if best else None),
                 lap_text=_lap_text(lap, usable, fastest, position, _to_go(total, completed, True) if race_laps else None, total,
                                    mandatory['text']) if lap else None, session=kind, mandatory=mandatory,
+                pit=_pit(snapshot, skip) if live else None, pit_text=_pit_text(position, _to_go(total, completed or 0) if total is not None else None, usable, fuel) if live else None,
                 answers=answers,lap_answers=lap_answers,quick_answers=quick_answers)

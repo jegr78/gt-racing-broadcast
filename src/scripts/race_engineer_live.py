@@ -560,6 +560,7 @@ class Store:
             "session_id": None,
             "current": None,
             "instruments": {},
+            "pit": None,
             "receipt": None,
             "sessions": [],
             "laps": [],
@@ -822,16 +823,8 @@ class Store:
         engine_session = raw["session"]
         key = (self._epoch, engine_session, row["car_id"])
         track = row.get("track_id")
+        # The engine alone starts a session: a lap recognised as another layout stays in its race.
         sid = self._session_keys.get(key)
-        if sid is not None:
-            previous = self._sessions.get(sid)
-            if (
-                previous
-                and previous.get("track_id")
-                and track
-                and previous["track_id"] != track
-            ):
-                sid = None
         if sid is None:
             self._sequence += 1
             sid = f"{self.generation}:s{self._sequence}"
@@ -1044,6 +1037,7 @@ class Store:
             current=current,
             session_id=sid,
             instruments=self._values,
+            pit=replay.eng.pit_state(),
             receipt=self._receipt,
             sessions=list(self._sessions.values()),
             laps=list(self._summaries.values()),

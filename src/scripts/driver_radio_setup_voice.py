@@ -273,6 +273,32 @@ def confirm_reply(text):
     return ('session', session) if session else ('unclear', None)
 
 
+# --- The interview after a pit stop (#1660) ------------------------------------------------
+
+_NO = ('no', 'nope', 'nein', 'wrong', 'falsch')
+_NO_STOP = ('no stop', 'no pit stop', 'not a stop', 'kein stopp', 'kein boxenstopp')
+_CHANGED = ('new tyres', 'new tires', 'tyre change', 'tyres changed', 'neue reifen', 'reifenwechsel')
+_UNCHANGED = ('no change', 'no tyre change', 'no new tyres', 'same tyres', 'same tires', 'old tyres', 'keine neuen reifen',
+              'kein reifenwechsel', 'gleiche reifen', 'alte reifen')
+
+
+def pit_reply(step, text):
+    """One answer after a pit stop: ('yes'|'no'|'changed'|'unchanged'|'unclear', None) or ('compound', code)."""
+    if not isinstance(text, str) or not text.strip() or len(text) > 400 or any(ord(c) < 32 for c in text):
+        return 'unclear', None
+    clean = _clean(text)
+    if step != 'compound' and clean in _YES:
+        return 'yes', None
+    if step != 'compound' and clean in _NO or step == 'stop' and clean in _NO_STOP:
+        return 'no', None
+    if step == 'stop':
+        return 'unclear', None
+    if step == 'tyres' and clean in _CHANGED + _UNCHANGED:
+        return ('changed' if clean in _CHANGED else 'unchanged'), None
+    code = compound(re.sub(r'^(?:now on|jetzt auf) ', '', clean))
+    return ('compound', code) if code else ('unclear', None)
+
+
 # --- Session interview (#1088): one wake phrase, then one question per setting ------------
 
 INTERVIEW = ('session', 'length', 'opening_lap', 'starting_compound', 'mandatory_stops', 'mandatory_compounds',
@@ -314,7 +340,7 @@ def interview_words():
     """Every single word an interview answer can use, for a grammar-limited recogniser."""
     words = set(_ANSWER_WORDS.split())
     for table in (SESSIONS_SPOKEN, _FAMILIES, _GRADES, _SINGLE, _UNITS, _TENS, _ZERO, _NONE, _SKIP, _STOP,
-                  _OPENING, _OPENING_SHORT, _YES, _NEXT_SETUP, ('nope', 'nein', 'wrong', 'falsch')):
+                  _OPENING, _OPENING_SHORT, _YES, _NEXT_SETUP, _NO, _NO_STOP, _CHANGED, _UNCHANGED):
         for entry in table:
             words.update(entry.split())
     # German tens are spoken as one word: fuenfundzwanzig.

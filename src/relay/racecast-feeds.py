@@ -14345,6 +14345,10 @@ class RelayHandler(BaseHTTPRequestHandler):
                                     and bool(self.ctx.radio_access.authorize('engineer')))
                         result = {"message": self.ctx.radio_service.request(body["preset"], body["binding"],
                                   requester=subject, authorization=still_authorized)}
+                    elif route == "answer":
+                        if set(body) != {"id", "value"}:
+                            return self._radio_error("invalid_body", "Expected a question id and an answer", 400)
+                        result = {"message": self.ctx.radio_service.answer_question(body["id"], body["value"])}
                     elif route == "setups":
                         library = self.ctx.radio_session.library
                         result = library.command(body) if method == "POST" else library.view()

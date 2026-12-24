@@ -490,11 +490,12 @@ class TelemetryEngine:
     # What lap records depend on, carried by resume_state(); every other attribute
     # is track state or wiring.
     RESUMED_ATTRS = ("session", "_lap_num", "_last", "_acc", "_ref", "_session_dist_m",
-                     "_top_speed", "_pits")
+                     "_top_speed", "_pits", "_pit_stop")
 
     def __init__(self, log_laps=True):
         self._log = LOG if log_laps else _SILENT   # analysis copies must not repeat the HUD verdicts
         self._last = None                 # last GT7Packet
+        self._pit_stop = None
         self._pits = pit_stops.Detector()
         self._lap_num = None
         self._acc = None                  # current _LapAccumulator
@@ -575,7 +576,9 @@ class TelemetryEngine:
             self._acc = _LapAccumulator(now, started_at_boundary=pkt.lap >= 1)   # 0 = before the line
             if self._last is not None:    # seed the new lap's start-of-lap fuel reading
                 self._acc.fuel_start = self._last.fuel_level
-        self._pits.update(pkt, now)
+        stop = self._pits.update(pkt, now)
+        if stop is not None:
+            self._pit_stop = (self.session, stop)
         if self._acc is not None:
             if self._pits.standing:
                 self._acc.stop(self._pits.entry_lap)
@@ -615,8 +618,17 @@ class TelemetryEngine:
             "time": ref["time"], "samples": [tuple(p) for p in ref["samples"]]}
         self._session_dist_m, self._top_speed = state["totals"][-2:]
         self.session, self._lap_num, self._acc = state["session"], state["lap_num"], acc
+        self._pit_stop = None
         self._pits = pit_stops.Detector()
         self._pits.restore(state["pits"], self._last)
+
+    def pit_state(self):
+        """Whether the car is in the pit lane, and the last finished stop of this session."""
+        session, stop = self._pit_stop or (None, None)
+        if session != self.session:
+            stop = None
+        return {"visiting": self._pits.visiting,
+                "stop": None if stop is None else dict(stop._asdict(), id="%s-%s-%.3f" % (session, stop.lap, stop.entry))}
 
     def lap_started_at(self):
         """Wall time of the current lap's first packet, or None before any packet."""
