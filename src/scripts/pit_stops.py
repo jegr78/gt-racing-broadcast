@@ -1,0 +1,112 @@
+"""One pit stop detection for every GT7 packet consumer (#1660).
+
+GT7 sends no pit flag. It moves the car through the pit lane in steps and sets `loading`
+for a few packets at each of them, wherever the start line lies. A visit opens with such a
+packet, is a stop once the car stood after it, and ends when the car leaves the lane's
+speed limit behind. A spin has no `loading`, a menu restart drops the lap counter."""
+import collections
+
+STAND_MPS = 0.5        # the box shows readings slightly above zero
+STAND_S = 1.0          # the shortest stop, without any service, stands 1.6 s
+LANE_EXIT_MPS = 25.0   # the pit lane limit is 80 km/h
+VISIT_MAX_S = 180.0
+MIN_DRIVEN_M = 500.0   # loading and standing before this is the start of a session
+TYRE_DROP_C = 4.0
+FUEL_RISE_L = 0.05
+AWAY_S = 2.0           # off track this long is the menu or a replay
+MAX_GAP_S = 2.0
+
+Stop = collections.namedtuple("Stop", ["lap", "entry", "exit", "stand_s", "tyres", "fuel_l", "line"])
+Stop.__doc__ = """`lap` is the counter at the entry, `entry` and `exit` are packet times, `stand_s`
+the longest stand, `line` where the lap counter stepped: 'before' or 'after' the box, or None."""
+
+
+class _Visit(object):
+    __slots__ = ("lap", "entry", "stand", "longest", "stood_at", "tyres", "fuel", "stepped")
+
+    def __init__(self, lap, now):
+        self.lap = lap
+        self.entry = now
+        self.stand = 0.0
+        self.longest = 0.0
+        self.stood_at = None
+        self.tyres = False
+        self.fuel = 0.0
+        self.stepped = None
+
+    @property
+    def stood(self):
+        return self.longest >= STAND_S
+
+
+class Detector(object):
+    """Fold packets; `update` returns the finished Stop with the packet that left the lane."""
+
+    def __init__(self):
+        self._last = None
+        self._now = None
+        self._driven = 0.0
+        self._away = 0.0
+        self._visit = None
+
+    @property
+    def in_box(self):
+        """From the first stand in the pits until the car left the lane."""
+        return self._visit is not None and self._visit.stood
+
+    @property
+    def visiting(self):
+        """From the first step into the pit lane, before it is known to be a stop."""
+        return self._visit is not None
+
+    def update(self, pkt, now):
+        last, self._last = self._last, pkt
+        before, self._now = self._now, now
+        if last is None:
+            return None
+        dt = max(0.0, now - before)
+        if pkt.lap < last.lap or pkt.car_id != last.car_id:
+            self._visit, self._driven, self._away = None, 0.0, 0.0
+            return None
+        self._away = 0.0 if pkt.on_track else self._away + dt
+        if self._away >= AWAY_S:
+            self._visit = None
+            return None
+        if pkt.paused:
+            return None
+        if dt <= MAX_GAP_S:
+            self._driven += max(0.0, pkt.speed_mps) * dt
+        if pkt.loading and self._visit is None and self._driven >= MIN_DRIVEN_M and last.lap >= 1:
+            self._visit = _Visit(last.lap, now)
+        visit = self._visit
+        if visit is None:
+            return None
+        if pkt.lap > last.lap:
+            visit.stepped = now
+        if now - visit.entry > VISIT_MAX_S and pkt.speed_mps > STAND_MPS:
+            self._visit = None
+            return self._stop(visit, now) if visit.stood else None
+        return self._fold(visit, last, pkt, now, dt)
+
+    def _fold(self, visit, last, pkt, now, dt):
+        if pkt.speed_mps <= STAND_MPS:
+            visit.stand += dt
+            if visit.stand > visit.longest:
+                visit.longest, visit.stood_at = visit.stand, now
+        else:
+            visit.stand = 0.0
+        if all(last.tyre_temp[i] - pkt.tyre_temp[i] >= TYRE_DROP_C for i in range(4)):
+            visit.tyres = True
+        visit.fuel += max(0.0, pkt.fuel_level - last.fuel_level)
+        if pkt.loading or pkt.speed_mps <= LANE_EXIT_MPS:
+            return None
+        self._visit = None
+        return self._stop(visit, now) if visit.stood else None
+
+    @staticmethod
+    def _stop(visit, now):
+        line = None
+        if visit.stepped is not None:
+            line = "before" if visit.stepped < visit.stood_at else "after"
+        return Stop(visit.lap, visit.entry, now, round(visit.longest, 1), visit.tyres,
+                    round(visit.fuel, 1) if visit.fuel > FUEL_RISE_L else 0.0, line)
