@@ -46,6 +46,7 @@
   racecast telemetry index   # build the missing lap indexes (the Control Center runs it for lap comparison)
   racecast telemetry shifts <name> --lap N [--session N]   # offline shift references and recorded phases
   racecast telemetry shift-update CAR_ID   # explicitly update the local external reference for one vehicle
+  racecast telemetry setups list | use <name> [practice|qualifying|race]   # solo: the race setups of the AI Race Engineer
   racecast timing-host deploy | status   # the league's public timing host (Cloudflare Worker): deploy or update it, or check it
   racecast gt7-data  update | status   # GT7 car names + track recognition data (updates are explicit by default; a running relay picks up new files within a minute)
   racecast app launch|quit obs|discord|tailscale   # start / gracefully quit a GUI app (Control Center buttons)
@@ -1308,7 +1309,7 @@ EVENT_VERBS = ("status", "start", "stop", "takeover", "track", "invite", "teleme
 TAILSCALE_VERBS = ("up", "down", "status", "logs")
 OBS_VERBS = ("refresh", "collection", "logs", "stream-target", "benchmark")
 SHEET_VERBS = ("url", "open")           # active league's Google Sheet (from SHEET_ID)
-TELEMETRY_VERBS = ("ui", "replay", "import", "record", "list", "export", "delete", "index", "shifts", "shift-update", "analyze")   # GT7 telemetry recordings
+TELEMETRY_VERBS = ("ui", "replay", "import", "record", "list", "export", "delete", "index", "shifts", "shift-update", "analyze", "setups")   # GT7 telemetry recordings
 RADIO_VERBS = ("smoke", "provision")
 GT7DATA_VERBS = ("update", "status")      # GT7 reference data
 TIMING_HOST_VERBS = ("deploy", "status")   # the league's public timing host (#1161)
@@ -5693,6 +5694,70 @@ def _telemetry_with_shifts(index, path):
     return result
 
 
+def _race_setup_library():
+    import race_setups
+    return race_setups.Library.for_profile(_runtime_dir())
+
+
+def telemetry_setups_cmd(rest):
+    """List the active profile's race setups or choose one, with or without a running relay."""
+    import driver_radio_access
+    import race_setups
+    usage = "usage: racecast telemetry setups list | use <name> [practice|qualifying|race]"
+    if not (rest == ["list"] or rest[:1] == ["use"] and len(rest) in (2, 3)):
+        sys.exit(usage)
+    try:
+        library = _race_setup_library()
+        view = library.view()
+        if rest[0] == "use":
+            row = next((s for s in view["setups"] if s["name"].casefold() == rest[1].casefold()), None)
+            if row is None:
+                sys.exit(f"no race setup {rest[1]!r}; racecast telemetry setups list shows them")
+            body = {"action": "use", "id": row["id"]}
+            if len(rest) == 3:
+                body["session"] = rest[2]
+            view = library.command(body)
+    except driver_radio_access.RadioError as exc:
+        sys.exit(str(exc))
+    if not view["setups"]:
+        print("no race setups yet; create one in the Driver Radio panel or the Control Center")
+        return
+    for number, row in enumerate(view["setups"], 1):
+        parts = "; ".join(race_setups.describe(dict(values, session=kind)) for kind, values in row["parts"].items())
+        print(f"{'*' if row['id'] == view['selected'] else ' '} {number:2d}  {row['name']}: {parts or 'empty'}")
+    if view["session"]:
+        print(f"session: {view['session']}{'' if view['confirmed'] else ' (not confirmed)'}")
+
+
+def _reset_race_setup():
+    """A fresh event keeps the chosen setup as stored, unconfirmed."""
+    import driver_radio_access
+    try:
+        _race_setup_library().event_start()
+    except driver_radio_access.RadioError as exc:
+        print(f"race setups: {exc}")
+
+
+def race_setups_data(body=None):
+    """The active profile's race setups for the Control Center, read and changed on disk so
+    they can be prepared before the relay runs."""
+    import driver_radio_access
+    active = _active_profile_name()
+    try:
+        if not active:
+            raise ValueError("Choose a profile first")
+        if body is not None and body.get("expectedProfile") != active:
+            raise ValueError("Active profile changed; reload the race setups")
+        library = _race_setup_library()
+        result = library.view() if body is None else library.command(
+            {k: v for k, v in body.items() if k != "expectedProfile"})
+        return {"ok": True, "profile": active, "result": result}
+    except driver_radio_access.RadioError as exc:
+        return {"ok": False, "error": str(exc), "code": exc.code}
+    except ValueError as exc:
+        return {"ok": False, "error": str(exc)}
+
+
 def telemetry_shift_update_cmd(rest):
     import gt7_shifts
     if len(rest) != 1 or not str(rest[0]).isascii() or not str(rest[0]).isdigit():
@@ -8413,6 +8478,7 @@ def _event_start_relay_locked(rest, _new_session):
         was_running = relay_was_running
         _write_session_start()
         _reset_telemetry_record()
+        _reset_race_setup()
         if was_running:   # same relay, same profile: it won't re-read the file itself
             _sync_live_telemetry_record()
     note = _event_gt7_lines_fetch()
@@ -9072,6 +9138,7 @@ DISPATCH = {
     ("telemetry", "ui"): telemetry_ui_cmd,
     ("telemetry", "shifts"): telemetry_shifts_cmd,
     ("telemetry", "shift-update"): telemetry_shift_update_cmd,
+    ("telemetry", "setups"): telemetry_setups_cmd,
     ("gt7-data", "update"): gt7_data_update_cmd, ("gt7-data", "status"): gt7_data_status_cmd,
     ("simulcast", "status"): simulcast_status_cmd, ("simulcast", "stop"): simulcast_stop_cmd,
     ("simulcast", "title"): simulcast_title_cmd,
@@ -12152,6 +12219,7 @@ def run_ui(rest, fail=sys.exit, open_browser=True, destination="/"):
         "overlay_write": overlay_write_data,
         "audience_read": audience_read_data,
         "driver_radio": driver_radio_data,
+        "race_setups": race_setups_data,
         "audience_youtube": audience_youtube_data,
         "audience_twitch": audience_twitch_data,
         "audience_write": audience_write_data,

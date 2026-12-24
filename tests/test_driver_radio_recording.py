@@ -6,6 +6,7 @@ sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'src/scripts'))
 import driver_radio_access as access
 import driver_radio_recording as recording
 import driver_radio_service as radio
+import race_setups
 import gt7_context
 from test_driver_radio_assessment import snapshot
 from test_driver_radio_service import features
@@ -69,11 +70,11 @@ def t_the_context_prefills_the_radio_setup():
         assert link(d).prefill(snapshot())==dict(laps=12,session='qualifying',mandatory_stops=1,fuel_reserve_l=1.5,
                                                   starting_compound='RS'),link(d).prefill(snapshot())
         assert link(d).prefill(dict(snapshot(),laps=[]))['laps']==12
-        session=access.Session(prefill=lambda:link(d).prefill(snapshot()))
+        session=race_setups.Session(prefill=lambda:link(d).prefill(snapshot()))
         binding={'generation':'g','session_id':'s','context_revision':0}
         assert session.read(binding)['setup']['session']=='qualifying'
         # A context the radio cannot read leaves the setup undeclared.
-        broken=access.Session(prefill=lambda:{'laps':'many'})
+        broken=race_setups.Session(prefill=lambda:{'laps':'many'})
         assert broken.read(binding)['setup']=={}
 
 
@@ -127,7 +128,7 @@ class Radio:
                             'voice':{'enabled':True,'microphone':None,'input_language':'en'}})
         self.link=recording.Link(d,lambda:self.capture,clock=lambda:1000.0);self.capture=None
         source=lambda:self.link.mask(copy.deepcopy(self.snap))
-        self.session=access.Session(prefill=lambda:self.link.prefill(source()))
+        self.session=race_setups.Session(prefill=lambda:self.link.prefill(source()))
         self.service=radio.Service(self.access,self.session,source,clock=lambda:self.at,recording=self.link)
     def poll(self):return self.service.refresh(force=True)
     def engineer_reads_context(self,store):self.snap['context_revision']=store.read()['revision']

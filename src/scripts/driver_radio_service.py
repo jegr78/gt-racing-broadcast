@@ -13,6 +13,7 @@ import driver_radio_assessment as assessment
 import driver_radio_questions as questions
 import driver_radio_recording as radio_recording
 import driver_radio_setup_voice as setup_voice
+import race_setups
 from driver_radio_providers import ACK_TEXT, ANSWER_PREFIX, LIVE_ANSWER_MAX_CHARS, LIVE_ANSWER_MAX_S
 
 HISTORY_MAX = 32
@@ -93,6 +94,9 @@ class Service:
         self._coach_cancel = threading.Event()
         self._voice_declared = None
         self._interview = None  # the running session interview (#1088): step, repeated, readbacks
+        self._setup_question = False
+        self._asked = None  # the session already asked to confirm its setup (#1667)
+        self._noted = None  # the session and setup last written to the recording context
         self._recording_session = None  # the recording's session number, for the journal
 
     def start(self):
@@ -343,6 +347,7 @@ class Service:
             self._speech_enabled = config['providers']['speech'] is True
             self._lap_updates = config['announcements']['lap_updates'] is True
             self._race_reports = config['announcements']['race_reports'] is True
+            self._setup_question = config['announcements']['setup_question'] is True
             now = self.clock()
             self._expire(now)
             signature = (key, snapshot.get('revision'), snapshot.get('receipt', {}).get('state'),
@@ -355,10 +360,37 @@ class Service:
                 self._live = result['live']
                 self._signature = copy.deepcopy(signature)
                 self._revision += 1
+                if self._live:
+                    self._session_setup(snapshot, declared, result)
                 if self._live and self._features['engineer']:
                     # Proactive fuel/pace notices are AI Race Engineer work only.
                     self._announcements(result, now)
             return self._state()
+
+    def _session_setup(self, snapshot, declared, result):
+        """Keep the race setup with its session: used up by a completed lap, noted in the
+        recording once it is confirmed, asked for when several session types are possible."""
+        if result.get('completed_laps'):
+            self.session.driven()
+        if not declared['setup']:
+            return
+        try:
+            view = self.session.library.view()
+        except access.RadioError:
+            return
+        if view['confirmed']:
+            if self._confirming():
+                self._interview = None  # Answered on the desk or in the Control Center.
+            noted = (self.recording and self.recording.target(), snapshot.get('session_id'), declared['setup'])
+            if self.recording is not None and noted != self._noted:
+                self._noted = copy.deepcopy(noted)
+                self.declared(snapshot, declared['setup'])
+        elif (self._setup_question and self._voice_enabled and self._speech_enabled and self._features['engineer']
+                and self._interview is None and not result.get('completed_laps')
+                and snapshot.get('session_id') != self._asked):
+            self._asked = snapshot.get('session_id')
+            self._interview = dict(kind='confirm', repeated=False, readbacks=[], asked=0, open=False)
+            self._confirm_ask()
 
     def _cancel_fuel_alerts(self):
         for mid, message in self._messages.items():
@@ -399,7 +431,7 @@ class Service:
         # The grid position: only known when listening from before the first completed lap.
         if self._start_position is None and not result.get('completed_laps'):
             self._start_position = result.get('position')
-        if (self._race_reports and not self._start_reported and not result.get('completed_laps')
+        if (self._race_reports and not self._start_reported and not result.get('completed_laps') and not self._confirming()
                 and result.get('position') and result.get('race_laps')):
             self._start_reported = True
             self._publish_lap(f"Starting {result['position']}, {result['race_laps']:g} laps. Let's go!", result, now)
@@ -560,6 +592,9 @@ class Service:
                 text = setup_voice.strip_wake(text.strip())
             if setup_voice.interview_start(text):
                 return self._interview_begin(text)
+            which = setup_voice.setup_command(text)
+            if which is not None:
+                return self._say(self._use_setup(which), text, 'setup')
             command = setup_voice.plan(text)
             if command is not None:
                 return self._declare(command, text)
@@ -599,9 +634,11 @@ class Service:
 
     def _declare(self, command, text):
         """A spoken race setup or tyre change, read back so a misrecognition is caught."""
-        return self._say(self._apply(command), text, 'setup')
+        # "Race 12 laps" means the race, also while qualifying runs.
+        length = set(command.get('setup', {})) == {'laps', 'duration_min'}
+        return self._say(self._apply(command, 'race' if length else None), text, 'setup')
 
-    def _apply(self, command):
+    def _apply(self, command, part=None):
         """Declare one spoken setting; the read-back, or why it could not be set."""
         try:
             snapshot = self.source() or {}
@@ -609,7 +646,7 @@ class Service:
                 lap_id = (snapshot.get('current') or {}).get('id')
                 declared = self.session.declare(self._binding, compound=command['service'], lap_id=lap_id)
             else:
-                declared = self.session.declare(self._binding, command['setup'])
+                declared = self.session.declare(self._binding, command['setup'], part=part)
         except access.RadioError as exc:
             if exc.code != 'session_unavailable':
                 raise
@@ -631,6 +668,62 @@ class Service:
                       ai_state='not_requested')
         self._record(stored)
         return self._public(stored)
+
+    # --- confirming the setup of a new session (#1667) --------------------------------------
+
+    def _change_setup(self, body):
+        """One spoken choice; like a spoken value it keeps the radio session."""
+        self.session.library.command(body)
+        self._voice_declared = self.session.read(self._binding)['revision']
+        self.refresh(force=True)
+        return f'Copy, {race_setups.describe(self.session.library.setup())}.'
+
+    def _use_setup(self, which):
+        setups = self.session.library.view()['setups']
+        if which != 'next' and not 0 < which <= len(setups) or not setups:
+            return f'There {"is" if len(setups) == 1 else "are"} {len(setups)} race setup{"" if len(setups) == 1 else "s"}.'
+        body = dict(action='next') if which == 'next' else dict(action='use', id=setups[which-1]['id'])
+        self._change_setup(body)
+        view = self.session.library.view()
+        return f"Copy, {view['name']}, {race_setups.describe(self.session.library.setup())}."
+
+    def _confirming(self):
+        return self._interview is not None and self._interview.get('kind') == 'confirm'
+
+    def _confirm_ask(self, question=None, again=False):
+        view = self.session.library.view()
+        self._interview['asked'] += 1
+        chosen = f"{view['name']}, " if view['name'] else ''
+        text = ('Which session is it?' if self._interview['open']
+                else f"{chosen}{race_setups.SPOKEN[view['session']]}, confirm?")
+        return self._say(('Say again. ' if again else '') + text, question, 'interview')
+
+    def _confirm_retry(self):
+        """One more try, then the last choice stays in use without another word."""
+        if self._interview['repeated']:
+            self._interview = None
+            return None
+        self._interview['repeated'] = True
+        return self._confirm_ask(again=True)
+
+    def _confirm_answer(self, text):
+        kind, value = setup_voice.confirm_reply(text)
+        if kind == 'unclear' or kind == 'yes' and self._interview['open']:
+            return self._confirm_retry()
+        if kind == 'no':
+            if self._interview['open']:
+                return self._confirm_retry()
+            self._interview['open'] = True
+            return self._confirm_ask(text)
+        if kind == 'setup':
+            readback = self._use_setup(value)
+            if self.session.library.view()['confirmed']:
+                self._interview = None
+                return self._say(readback, text, 'interview')
+            return self._confirm_ask(text)
+        self._interview = None
+        body = dict(action='confirm') if kind == 'yes' else dict(action='session', session=value)
+        return self._say(self._change_setup(body), text, 'interview')
 
     # --- session interview (#1088) -------------------------------------------------------
 
@@ -675,7 +768,7 @@ class Service:
         with access._LOCK, self._lock:
             if self._interview is None:
                 return None
-            if self._closed:
+            if self._closed or self._confirming():
                 self._interview = None
                 return None
             return self._interview_end(reason + ' Interview ended.')
@@ -696,6 +789,8 @@ class Service:
             if self._interview is None:
                 return None
             text = setup_voice.strip_wake(text.strip()) if isinstance(text, str) else text
+            if self._confirming():
+                return self._confirm_answer(text)
             step = setup_voice.INTERVIEW[self._interview['step']]
             kind, command = setup_voice.interview_reply(step, text)
             if kind == 'stop':
@@ -719,6 +814,8 @@ class Service:
             self._interview_guard(binding)
             if self._interview is None:
                 return None
+            if self._confirming():
+                return self._confirm_retry()
             return self._interview_retry('No clear answer.')
 
     def not_understood(self, heard, binding):
@@ -737,6 +834,9 @@ class Service:
         with access._LOCK, self._lock:
             self._interview_guard(binding)
             if self._interview is None:
+                return None
+            if self._confirming():
+                self._interview = None  # Silence keeps the last choice.
                 return None
             return self._interview_retry('No answer.')
 

@@ -44,7 +44,7 @@ _VOCABULARY = set('''race rennen practice training trainingssession freies quali
     fastest runde runden pace tempo tyre tyres tire tires reifen status summary overview stint consumption verbrauch
     temperature temperatures and und one more extra noch box pit mute stop ask frag fragen please bitte interview
     starte formation formationsrunde einfuehrungsrunde einführungsrunde boxenstart folgelobby follow first normal
-    normaler with mit'''.split())
+    normaler with mit setup next naechstes nächstes'''.split())
 
 
 def _word(token):
@@ -238,6 +238,41 @@ def plan(text):
     return None
 
 
+def setup_command(text):
+    """'next' or the number of the race setup to use: 'next setup', 'setup two' (#1667)."""
+    if not isinstance(text, str) or len(text) > 400:
+        return None
+    clean = _clean(text)
+    if clean in _NEXT_SETUP:
+        return 'next'
+    match = re.fullmatch(r'(?:race |use |renn ?)?setup (?:number |nummer )?(.+)', clean)
+    return (_integer(match[1]) or None) if match else None
+
+
+# --- Confirmation of a new session (#1667) -----------------------------------------------
+
+_NEXT_SETUP = ('next setup', 'next race setup', 'naechstes setup', 'naechstes rennsetup')
+_YES = ('yes', 'yeah', 'yep', 'correct', 'confirm', 'confirmed', 'right', 'ja', 'richtig', 'korrekt', 'passt', 'stimmt',
+        'bestaetigt')
+
+
+def confirm_reply(text):
+    """('yes'|'no'|'unclear', None), ('session', type) or ('setup', 'next'|number)."""
+    if not isinstance(text, str) or not text.strip() or len(text) > 400 or any(ord(c) < 32 for c in text):
+        return 'unclear', None
+    clean = _clean(text)
+    if clean in _YES:
+        return 'yes', None
+    if clean in ('no', 'nope', 'nein', 'wrong', 'falsch'):
+        return 'no', None
+    which = setup_command(clean)
+    if which is not None:
+        return 'setup', which
+    named = plan(re.sub(r'^(?:no|nein) ', '', clean))
+    session = (named or {}).get('setup', {}).get('session')
+    return ('session', session) if session else ('unclear', None)
+
+
 # --- Session interview (#1088): one wake phrase, then one question per setting ------------
 
 INTERVIEW = ('session', 'length', 'opening_lap', 'starting_compound', 'mandatory_stops', 'mandatory_compounds',
@@ -279,7 +314,7 @@ def interview_words():
     """Every single word an interview answer can use, for a grammar-limited recogniser."""
     words = set(_ANSWER_WORDS.split())
     for table in (SESSIONS_SPOKEN, _FAMILIES, _GRADES, _SINGLE, _UNITS, _TENS, _ZERO, _NONE, _SKIP, _STOP,
-                  _OPENING, _OPENING_SHORT):
+                  _OPENING, _OPENING_SHORT, _YES, _NEXT_SETUP, ('nope', 'nein', 'wrong', 'falsch')):
         for entry in table:
             words.update(entry.split())
     # German tens are spoken as one word: fuenfundzwanzig.

@@ -9,6 +9,7 @@ sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'src/scripts'))
 import driver_radio_access as access
 import driver_radio_assessment as assessment
 import driver_radio_service as radio
+import race_setups
 from test_driver_radio_assessment import lap as lap_row,snapshot
 
 
@@ -23,7 +24,7 @@ class Fixture:
         self.access=access.Store(d,True)
         self.access.update({'expected':0,'features':features(True,True),
                             'voice':{'enabled':True,'microphone':None,'input_language':'en'}})
-        self.session=access.Session()
+        self.session=race_setups.Session()
         self.service=radio.Service(self.access,self.session,lambda:copy.deepcopy(self.snap),clock=lambda:self.at)
     def poll(self):return self.service.refresh(force=True)
     def request(self,preset='fuel'):

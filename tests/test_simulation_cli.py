@@ -81,7 +81,7 @@ def _start_seams(tmp):
         (m, "_unstopped_event_continues", lambda: False),
         (m, "_clear_on_air_record", noop), (m, "_write_part_reset", noop),
         (m, "_start_driver_invite", noop), (m, "_write_session_start", noop),
-        (m, "_reset_telemetry_record", noop), (m, "relay_start", noop),
+        (m, "_reset_telemetry_record", noop), (m, "_reset_race_setup", noop), (m, "relay_start", noop),
         (m, "_relay_http_ok", lambda: True), (m, "_refresh_obs_pages", noop),
         (m, "event_status", noop), (m, "_companion_tablet_port", lambda: 8000),
         (ev, "wait_until_up", lambda probes, **k: {n: p() for n, p in probes.items()}),

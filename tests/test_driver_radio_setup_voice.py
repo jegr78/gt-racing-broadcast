@@ -110,14 +110,16 @@ def t_spoken_tyre_change_confirms_the_fitted_compound_at_the_current_lap():
         assert f.poll()['assessment']['tyres']['compound']=='RH'
 
 
-def t_spoken_setup_without_a_telemetry_session_says_so():
+def t_spoken_setup_works_before_the_session_and_a_tyre_change_needs_one():
     with tempfile.TemporaryDirectory() as d:
         snap=snapshot();snap['session_id']=None
         f=Fixture(d,snap);binding=f.poll()['binding']
         assert binding is None
         message=f.service.question('race 12 laps',binding)
+        assert message['text']=='Copy, 12 laps.' and message['state']=='text_only',message
+        assert f.session.read(None)['setup']=={'laps':12}
+        message=f.service.question('now on racing hard',binding)
         assert message['text']=='No telemetry session yet. Say it again once you are on track.',message
-        assert message['state']=='text_only'
 
 
 def t_practice_and_qualifying_drop_the_race_distance():

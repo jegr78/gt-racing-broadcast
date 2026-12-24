@@ -1,8 +1,8 @@
 """The driver-radio setup and messages kept with the telemetry recording (#1079).
 
 The radio fills only empty fields of the recording context; values entered in the
-Control Center are never overwritten. A prepared context fills the radio setup
-whenever the radio session starts. A context revision the radio wrote itself does
+Control Center are never overwritten. A prepared context fills the radio setup while
+no race setup is in use. A context revision the radio wrote itself does
 not reset the radio session; a Control Center edit still does. Every published
 radio message is appended to a recording-owned journal next to the recording.
 """
@@ -63,6 +63,10 @@ class Link:
         if path and path.endswith('.part') and not os.path.isfile(path):
             path = path[:-5]  # finalized since the recorder reported it
         return path
+
+    def target(self):
+        """The recording the radio writes to now, or None for the prepared context."""
+        return self._path()
 
     def _store(self):
         path = self._path()
@@ -141,7 +145,7 @@ class Link:
             try:
                 doc = store.read()
                 data = copy.deepcopy(doc['data'])
-                session = data.setdefault('sessions', {}).setdefault(session_key(snapshot), {})
+                session = data.setdefault('sessions', {}).setdefault(session_key(snapshot), {'origin': {'kind': 'radio'}})
                 session.setdefault('settings', {})
                 session.setdefault('stints', [])
                 if not change(session):

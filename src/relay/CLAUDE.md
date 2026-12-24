@@ -178,6 +178,13 @@ relay's `mode` and the Solo POV AI lines `raceEngineer` (`driver_radio_service.h
 feature is off: always on a non-Solo profile, whose radio service sits on an unavailable
 `driver_radio_access.Store` (`radio_hud_lines`; a radio fault blanks them, never the HUD). Tests: `tests/test_hud.py`.
 
+**Race setups (#1667).** `race_setups.Library` keeps the named setups and the working copy in
+`runtime/<profile>/race-setups.json`; the relay, the Control Center and the CLI write the same file
+under one lock. `race_setups.Session` binds it to the telemetry session: a session start clears only
+the confirmed tyre change, and a completed lap makes the next session ask for a confirmation
+(`Service._session_setup`). What the radio writes into the prepared recording context carries
+`origin: radio` and is dropped at relay start, because session numbers begin again there.
+
 The panel's **sheet controls** write back through one Apps Script webhook
 (`RACECAST_SHEET_PUSH_URL`, injected by the CLI from the active profile's
 `SHEET_PUSH_URL`, shared with the race timer, wiki: Sheet-Webhook):
