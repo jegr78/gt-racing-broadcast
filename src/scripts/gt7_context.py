@@ -740,7 +740,8 @@ def annotate(data, lap, lap_lookup=None, previous_lap=None):
     if compound is None:
         warnings.append('Mixed compounds during service' if len(compounds) > 1 else 'Tyre compound unconfirmed')
     preceding = previous_lap if previous_lap is not None else n - 1
-    decision = bool(stint and stint.get('confirmed') and stint['start_lap'] == preceding
+    served = (preceding, n) if lap.get('lap_role') == 'pit' else (preceding,)   # a stop across the line
+    decision = bool(stint and stint.get('confirmed') and stint['start_lap'] in served
                     and stint.get('tyre_service') is not None)
     if lap.get('after_service') and not decision:
         warnings.append('Inferred service has no matching confirmed tyre-service decision')

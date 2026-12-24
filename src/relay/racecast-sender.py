@@ -323,6 +323,8 @@ import collections
 import math
 import struct
 
+import pit_stops
+
 OFF_POS = 0x04
 OFF_RPM = 0x3C
 OFF_FUEL_LEVEL = 0x44
@@ -339,6 +341,7 @@ OFF_FLAGS = 0x8E
 OFF_GEAR = 0x90
 OFF_THROTTLE = 0x91
 OFF_BRAKE = 0x92
+OFF_CAR_ID = 0x124
 MIN_LEN = 0x128
 
 FLAG_ON_TRACK = 1 << 0
@@ -358,9 +361,8 @@ MAX_SAMPLES = 10000
 GT7_TIME_WINDOW_S = 3.0
 MAX_GAP_S = 2.0
 STOPPED_MPS = 0.5
-PIT_STOP_S = 2.0
+STANDSTILL_S = 2.0
 FUEL_RISE_L = 0.05
-SESSION_JUMP_M = 500.0
 HANDED_LAP_TOLERANCE = 0.03   # a handed-over reference lap is this close to a lap driven here
 TREND_S = 1.5
 TREND_DEADBAND = 0.02
@@ -369,7 +371,7 @@ Packet = collections.namedtuple("Packet", (
     "speed_mps", "rpm", "rpm_alert_min", "rpm_alert_max", "gear", "suggested_gear",
     "throttle", "brake", "fuel_level", "fuel_capacity", "tyre_temp", "lap", "total_laps",
     "best_ms", "last_ms", "position", "car_count", "on_track", "paused", "loading",
-    "pos_x", "pos_z"))
+    "pos_x", "pos_z", "car_id"))
 
 
 def _f(plain, off):
@@ -411,6 +413,7 @@ def parse(plain):
         loading=bool(flags & FLAG_LOADING),
         pos_x=_f(plain, OFF_POS),
         pos_z=_f(plain, OFF_POS + 8),
+        car_id=struct.unpack_from("<i", plain, OFF_CAR_ID)[0],
     )
 
 
@@ -472,7 +475,7 @@ def _optimal(laps):
 
 
 class _Lap(object):
-    __slots__ = ("elapsed", "distance", "dists", "times", "last_t", "dirty", "pit", "pit_d",
+    __slots__ = ("elapsed", "distance", "dists", "times", "last_t", "dirty", "slow", "pit_d",
                  "out", "at_line", "stopped_s", "fuel_start", "fuel_min", "fuel_end", "burn", "start", "max_dt")
 
     def __init__(self, last_t, out, fuel_start, at_line):
@@ -485,8 +488,8 @@ class _Lap(object):
         self.start = last_t
         self.max_dt = 0.0
         self.dirty = False
-        self.pit = False
-        self.pit_d = None
+        self.slow = False   # a standstill or a refuel: no clean lap
+        self.pit_d = None   # where the car last stood in the pits
         self.out = out
         self.stopped_s = 0.0
         self.fuel_start = fuel_start
@@ -506,7 +509,7 @@ class _Lap(object):
             if level < self.fuel_end:
                 self.burn += self.fuel_end - level   # a refuel never cancels what was burned
             if level > self.fuel_min + FUEL_RISE_L:
-                self.pit, self.pit_d, self.fuel_min = True, self.distance, level
+                self.slow, self.fuel_min = True, level
         self.fuel_end = level
         if dt <= 0:
             return
@@ -517,9 +520,11 @@ class _Lap(object):
         self.elapsed += dt
         self.distance += max(0.0, pkt.speed_mps) * dt
         if pkt.speed_mps < STOPPED_MPS:
-            if self.stopped_s < PIT_STOP_S <= self.stopped_s + dt:
-                self.pit, self.pit_d = True, self.distance
             self.stopped_s += dt
+            if self.stopped_s >= STANDSTILL_S:
+                self.slow = True
+                if not self.at_line:
+                    self.pit_d = self.distance   # a session that opened in the pit box
         else:
             self.stopped_s = 0.0
         if self.distance >= self.dists[-1] + SAMPLE_M:
@@ -533,14 +538,12 @@ class _Lap(object):
 class DashEngine(object):
     """Folds GT7 packets into the driver dashboard's numbers."""
 
-    def __init__(self, jump_reset=True):
-        self._jump_reset = jump_reset   # False when the caller decides sessions (the relay)
+    def __init__(self):
         self._last = None
         self._now = None
         self._lap_num = None
         self._lap = None
-        self._track_pos = None
-        self._broken = False
+        self._pits = pit_stops.Detector()
         self._tyres = collections.deque()
         self._trace = collections.deque()
         self._reset_session()
@@ -558,7 +561,7 @@ class DashEngine(object):
         last = self._last
         if self._lap_num is None:
             self._open(pkt, now, out=True, fuel_start=None, at_line=False)
-        elif pkt.lap < self._lap_num or (self._jump_reset and self._jumped(pkt, now)):
+        elif pkt.lap < self._lap_num or pkt.car_id != last.car_id:
             self._reset_session()
             self._open(pkt, now, out=True, fuel_start=None, at_line=False)
         elif pkt.lap > self._lap_num:
@@ -582,6 +585,9 @@ class DashEngine(object):
         if self._handed and pkt.best_ms > 0 and self._ref[0] * 1000.0 < pkt.best_ms - 1.0:
             self._ref, self._handed = None, False      # faster than any lap of this session
         self._lap.add(pkt, now)
+        self._pits.update(pkt, now)
+        if self._pits.standing:
+            self._lap.slow, self._lap.pit_d = True, self._lap.distance
         if self._pending is not None:
             closing, before, line_t, repeated = self._pending
             if now - line_t <= GT7_TIME_WINDOW_S:
@@ -592,11 +598,6 @@ class DashEngine(object):
                 self._settle(before / 1000.0, True)
             else:
                 self._settle(closing.elapsed, False)
-        if pkt.on_track and not pkt.paused and not pkt.loading:
-            self._track_pos = (pkt.pos_x, pkt.pos_z, now)
-            self._broken = False
-        else:
-            self._broken = True
         self._last = pkt
         self._now = now
         self._tyres.append((now, pkt.tyre_temp))
@@ -619,15 +620,6 @@ class DashEngine(object):
         """The throttle/brake trace of the last TRACE_S seconds as (time, throttle, brake)."""
         return list(self._trace)
 
-    def _jumped(self, pkt, now):
-        if not pkt.on_track or self._track_pos is None:
-            return False
-        if now - self._track_pos[2] > MAX_GAP_S and not self._broken:
-            return False
-        dx = pkt.pos_x - self._track_pos[0]
-        dz = pkt.pos_z - self._track_pos[1]
-        return math.hypot(dx, dz) > SESSION_JUMP_M
-
     def _open(self, pkt, last_t, out, fuel_start, at_line):
         self._lap_num = pkt.lap
         self._lap = _Lap(last_t, out, fuel_start, at_line)
@@ -644,7 +636,7 @@ class DashEngine(object):
             self._burns.append(lap.burn)
         if from_gt7 or not lap.dirty:
             self._best = lap_s if self._best is None else min(self._best, lap_s)
-        if lap.dirty or lap.pit or lap.out:
+        if lap.dirty or lap.slow or lap.out:
             return
         scale = lap_s / lap.elapsed if lap.elapsed > 0 else 1.0
         dists = list(lap.dists)
@@ -740,7 +732,7 @@ class DashEngine(object):
         pkt = self._last
         if pkt is None:
             pkt = Packet(0.0, 0.0, 0, 0, 0, None, 0, 0, 0.0, 0.0, (0.0, 0.0, 0.0, 0.0),
-                         0, 0, -1, -1, None, None, False, False, False, 0.0, 0.0)
+                         0, 0, -1, -1, None, None, False, False, False, 0.0, 0.0, None)
         tyre_avg = self._tyre_avg()
         laps = self._clean_laps()
         avg_s = sum(c[0] for c in laps) / len(laps) if laps else None
@@ -2913,6 +2905,149 @@ DASHBOARD_HTML = r'''<!doctype html>
 '''
 
 
+# copy of src/scripts/pit_stops.py: tools/sync-sender-copies.py keeps it equal
+_SRC_PIT_STOPS = r'''"""One pit stop detection for every GT7 packet consumer (#1660).
+
+GT7 sends no pit flag. It moves the car through the pit lane in steps and sets `loading`
+for a few packets at each of them, wherever the start line lies. A visit opens with such a
+packet, is a stop once the car stood after it, and ends when the car leaves the lane's
+speed limit behind. A spin has no `loading`, a menu restart drops the lap counter."""
+import collections
+
+STAND_MPS = 0.5        # the box shows readings slightly above zero
+STAND_S = 1.0          # the shortest stop, without any service, stands 1.6 s
+LANE_EXIT_MPS = 25.0   # the pit lane limit is 80 km/h
+VISIT_MAX_S = 180.0
+MIN_DRIVEN_M = 500.0   # loading and standing before this is the start of a session
+TYRE_DROP_C = 4.0
+FUEL_RISE_L = 0.05
+AWAY_S = 2.0           # off track this long is the menu or a replay
+MAX_GAP_S = 2.0
+
+Stop = collections.namedtuple("Stop", ["lap", "entry", "exit", "stand_s", "tyres", "fuel_l", "line"])
+Stop.__doc__ = """`lap` is the counter at the entry, `entry` and `exit` are packet times, `stand_s`
+the longest stand, `line` where the lap counter stepped: 'before' or 'after' the box, or None."""
+
+
+class _Visit(object):
+    __slots__ = ("lap", "entry", "stand", "longest", "stood_at", "tyres", "fuel", "stepped")
+
+    def __init__(self, lap, now):
+        self.lap = lap
+        self.entry = now
+        self.stand = 0.0
+        self.longest = 0.0
+        self.stood_at = None
+        self.tyres = False
+        self.fuel = 0.0
+        self.stepped = None
+
+    @property
+    def stood(self):
+        return self.longest >= STAND_S
+
+
+class Detector(object):
+    """Fold packets; `update` returns the finished Stop with the packet that left the lane."""
+    __slots__ = ("_last", "_now", "_driven", "_away", "_visit")
+
+    def __init__(self):
+        self._last = None
+        self._now = None
+        self._driven = 0.0
+        self._away = 0.0
+        self._visit = None
+
+    @property
+    def in_box(self):
+        """From the first stand in the pits until the car left the lane."""
+        return self._visit is not None and self._visit.stood
+
+    @property
+    def visiting(self):
+        """From the first step into the pit lane, before it is known to be a stop."""
+        return self._visit is not None
+
+    @property
+    def standing(self):
+        """The car stands in the pits now, long enough to count."""
+        return self._visit is not None and self._visit.stand >= STAND_S
+
+    @property
+    def entry_lap(self):
+        """The lap in which the car entered the pits, None outside a visit."""
+        return None if self._visit is None else self._visit.lap
+
+    def state(self):
+        """A JSON-safe copy for `restore`, without the last packet."""
+        visit = self._visit
+        return {"now": self._now, "driven": self._driven, "away": self._away,
+                "visit": None if visit is None else {k: getattr(visit, k) for k in _Visit.__slots__}}
+
+    def restore(self, state, last):
+        """Continue from `state()` after the packet `last`."""
+        self._last, self._now = last, state["now"]
+        self._driven, self._away, visit = state["driven"], state["away"], state["visit"]
+        self._visit = None
+        if visit is not None:
+            self._visit = _Visit(visit["lap"], visit["entry"])
+            for k in _Visit.__slots__:
+                setattr(self._visit, k, visit[k])
+
+    def update(self, pkt, now):
+        last, self._last = self._last, pkt
+        before, self._now = self._now, now
+        if last is None:
+            return None
+        dt = max(0.0, now - before)
+        if pkt.lap < last.lap or pkt.car_id != last.car_id:
+            self._visit, self._driven, self._away = None, 0.0, 0.0
+            return None
+        self._away = 0.0 if pkt.on_track else self._away + dt
+        if self._away >= AWAY_S:
+            self._visit = None
+            return None
+        if pkt.paused:
+            return None
+        if dt <= MAX_GAP_S:
+            self._driven += max(0.0, pkt.speed_mps) * dt
+        if pkt.loading and self._visit is None and self._driven >= MIN_DRIVEN_M and last.lap >= 1:
+            self._visit = _Visit(last.lap, now)
+        visit = self._visit
+        if visit is None:
+            return None
+        if pkt.lap > last.lap:
+            visit.stepped = now
+        if now - visit.entry > VISIT_MAX_S and pkt.speed_mps > STAND_MPS:
+            self._visit = None
+            return self._stop(visit, now) if visit.stood else None
+        return self._fold(visit, last, pkt, now, dt)
+
+    def _fold(self, visit, last, pkt, now, dt):
+        if pkt.speed_mps <= STAND_MPS:
+            visit.stand += dt
+            if visit.stand > visit.longest:
+                visit.longest, visit.stood_at = visit.stand, now
+        else:
+            visit.stand = 0.0
+        if all(last.tyre_temp[i] - pkt.tyre_temp[i] >= TYRE_DROP_C for i in range(4)):
+            visit.tyres = True
+        visit.fuel += max(0.0, pkt.fuel_level - last.fuel_level)
+        if pkt.loading or pkt.speed_mps <= LANE_EXIT_MPS:
+            return None
+        self._visit = None
+        return self._stop(visit, now) if visit.stood else None
+
+    @staticmethod
+    def _stop(visit, now):
+        line = None
+        if visit.stepped is not None:
+            line = "before" if visit.stepped < visit.stood_at else "after"
+        return Stop(visit.lap, visit.entry, now, round(visit.longest, 1), visit.tyres,
+                    round(visit.fuel, 1) if visit.fuel > FUEL_RISE_L else 0.0, line)
+'''
+
+
 def _load_copy(name, src):
     """Run a pinned source copy as a module of its own; works in a frozen binary too."""
     mod = types.ModuleType(name)
@@ -2921,6 +3056,7 @@ def _load_copy(name, src):
 
 
 gt7_crypto = _load_copy("gt7_crypto", _SRC_GT7_CRYPTO)
+pit_stops = sys.modules.setdefault("pit_stops", _load_copy("pit_stops", _SRC_PIT_STOPS))   # the dash engine imports it
 gt7_dash_engine = _load_copy("gt7_dash_engine", _SRC_GT7_DASH_ENGINE)
 
 

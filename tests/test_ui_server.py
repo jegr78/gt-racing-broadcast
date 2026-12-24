@@ -3301,7 +3301,7 @@ tmState.recLaps = [
  mk(0, 6, {status: 'not counted', capture_complete: false, pace_eligible: false}),
  mk(13, 142, {status: 'not counted', capture_complete: true, pace_eligible: false,
               lap_role: 'pit', trace_complete: false,
-              reasons: ['paused, loading or off track', 'pit lap: standstill', 'pit lap: refuel']}),
+              reasons: ['paused, loading or off track', 'pit lap', 'refuel']}),
  mk(14, 116, {status: 'counted', capture_complete: true, pace_eligible: true,
               trace_complete: true, after_service: true}),
  mk(21, null, {status: 'not counted', capture_complete: false, pace_eligible: false,
@@ -3313,7 +3313,7 @@ console.log($('tm-laps').kids.map(r => r.textContent).join('|'));
         rows = out.strip().split('|')
         assert len(rows) == 4 and 'Lap 0partial' in rows[0]
         assert 'Lap 13pit' in rows[1] and all(r in rows[1] for r in (
-            'paused, loading or off track', 'pit lap: standstill', 'pit lap: refuel'))
+            'paused, loading or off track', 'pit lap', 'refuel'))
         assert 'Partial distance trace' in rows[1], 'a complete capture need not have a complete course trace'
         assert 'Lap 14pace' in rows[2] and 'After inferred service; tyres unconfirmed' in rows[2]
         assert 'Lap 21partial' in rows[3] and '0:04.071 captured' in rows[3]

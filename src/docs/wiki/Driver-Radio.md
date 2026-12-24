@@ -207,9 +207,9 @@ GT7 telemetry does not say which session runs, so the session type is declared i
 Asked directly (`What's my position?`), Jeff names the position in every session.
 
 With mandatory stops or compounds declared, the update and **Short status** end with what
-is still open, for example `1 mandatory stop left, racing hard still required.` Each pass
-through the pit lane counts as one stop: the relay sees it as the car standing in the box
-for two seconds or more, or as a refuel. A compound counts once it is the starting compound
+is still open, for example `1 mandatory stop left, racing hard still required.` Each pit
+stop counts once, with or without service, also where the finish line runs through the pit
+lane. A spin with a standstill or a return to the garage is no stop. A compound counts once it is the starting compound
 or a confirmed tyre change. There are no separate reminders.
 
 ## Pace comparison

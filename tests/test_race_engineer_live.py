@@ -79,7 +79,7 @@ def t_new_session_clears_shifts_even_with_the_same_car_and_lap_number():
         assert len(store.snapshot()['shifts']['upshifts']) == 1
         previous_session = store._replay.eng.session
         clock[0] += .1
-        assert store.put(packet._replace(best_ms=-1), 1700000000.0 + stamp + .1)
+        assert store.put(packet._replace(lap=packet.lap - 1), 1700000000.0 + stamp + .1)
         assert store.flush()
         assert store._replay.eng.session == previous_session + 1, 'fixture must reset the GT7 session'
         assert store.snapshot()['shifts']['upshifts'] == [], 'new session inherited old lap upshifts'
@@ -133,9 +133,8 @@ def t_pin_clears_on_new_session_and_generation():
             store.set_pin(lap['id'], 'Alex')
             revision = store.snapshot()['pin_revision']
             wall, packet = last
-            # A best lap that clears to -1 starts a new GT7 session (same car, same lap number).
-            assert store.put(packet._replace(best_ms=20000), wall + .05)
-            assert store.put(packet._replace(best_ms=-1), wall + .1)
+            # A lap counter that goes back starts a new GT7 session.
+            assert store.put(packet._replace(lap=1), wall + .1)
             assert store.flush(10)
             after = store.snapshot()
             assert after['session_id'] != snap['session_id'], 'fixture must start a new session'
@@ -972,8 +971,13 @@ def t_steady_definitions_keep_one_regular_proposal_and_yield_to_a_saved_one():
     assert steady.read('L1', False)['definition'] == {'mark': 'saved'}, 'a saved definition wins'
 
 
-def t_a_lap_that_opens_off_track_keeps_its_session():
-    """A pit stop across the line: GT7 reports the car off track from the first packet of the lap."""
+def t_a_lap_that_opens_loading_or_off_track_keeps_its_session():
+    """A pit stop across the line: GT7 sends `loading` with the lap step."""
+    for closed in (dict(loading=True), dict(on_track=False)):
+        _opens_closed(closed)
+
+
+def _opens_closed(closed):
     with tempfile.TemporaryDirectory() as d:
         path = write_circle_recording(d)
         with live.Store(lambda: True, tracks=FakeTracks(), cars=FakeCars(), queue_max=4096) as store:
@@ -981,7 +985,7 @@ def t_a_lap_that_opens_off_track_keeps_its_session():
             for wall, _kind, plain in gr.Recording(path).packets():
                 packet = tm.parse_packet(plain)
                 if packet.lap == 3 and held < 60:
-                    packet, held = packet._replace(on_track=False), held + 1
+                    packet, held = packet._replace(**closed), held + 1
                     store._last_publish = None      # publish on this very packet
                     store.put(packet, wall)
                     assert store.flush(10)

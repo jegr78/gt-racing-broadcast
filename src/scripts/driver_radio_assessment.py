@@ -68,7 +68,7 @@ def _cohort(snapshot, service):
             break
         if not _same_context(current, row) or any(not _same_context(old, row) for old in selected):
             break
-        if row.get('after_service') or row.get('non_race'):
+        if row.get('after_service') or row.get('non_race') or _left_in(row):
             break
         if service:
             # A late declaration may refer to a lap evicted from the bounded history.
@@ -86,6 +86,11 @@ def _cohort(snapshot, service):
         if len(selected) >= 64:
             break
     return list(reversed(selected))
+
+
+def _left_in(row):
+    """The lap crossed the line in the pits and drove out: the next lap starts the stint."""
+    return row.get('pit_entry_lap') is not None and row['pit_entry_lap'] < row.get('lap', 0)
 
 
 def _pace(rows, limits):
@@ -208,6 +213,7 @@ def _quick_answers(snapshot, live, position, total, completed, usable, consumpti
         age = f'{tyre_age:g} lap{"" if tyre_age == 1 else "s"} old'
         answers['tyre_age'] = sentence(f'{name}, {age}' if name else f'tyres are {age}')
     rows = [r for r in (snapshot.get('laps') or [])[-MAX_ROWS:] if r.get('session_id') == snapshot.get('session_id')]
+    # A stop across the line marks two laps; the later one, where the box is, starts the stint.
     stops = [number(r.get('lap'), True) for r in rows if r.get('analysis_role') == 'pit' or r.get('id') == service.get('lap_id')]
     stops = [lap for lap in stops if lap is not None]
     if completed is None:
@@ -246,13 +252,12 @@ def _finish_text(position, best_s):
 
 
 def _mandatory(snapshot, setup, service):
-    """What the declared mandatory rules still require: each pit lane pass is one stop
-    (the box standstill or a refuel marks it), compounds count once declared as fitted."""
+    """What the declared mandatory rules still require: each pit stop counts
+    once, also across the line, compounds count once declared as fitted."""
     rows = [r for r in (snapshot.get('laps') or [])[-MAX_ROWS:] if r.get('session_id') == snapshot.get('session_id')]
     current = snapshot.get('current') or {}
-    pits = {r.get('id') for r in rows if 'pit' in (r.get('lap_role'), r.get('analysis_role')) and not r.get('non_race')}
-    if 'pit' in (current.get('lap_role'), current.get('analysis_role')) and not current.get('non_race'):
-        pits.add(current.get('id'))
+    pits = {r.get('id') if r.get('pit_entry_lap') is None else r['pit_entry_lap'] for r in [*rows, current]
+            if 'pit' in (r.get('lap_role'), r.get('analysis_role')) and not r.get('non_race')}
     required = setup.get('mandatory_stops')
     left = max(0, required-len(pits)) if required is not None else None
     fitted = {setup.get('starting_compound'), current.get('compound'),

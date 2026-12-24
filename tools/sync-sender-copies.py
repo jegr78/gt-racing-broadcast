@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Rewrite the pinned source copies inside src/relay/racecast-sender.py from their sources.
 
-The sender is one downloadable file, so it carries the crypto, the dashboard engine,
+The sender is one downloadable file, so it carries the crypto, the pit stop detection, the dashboard engine,
 the widget script and the dashboard page as string literals. Run this after editing
 any of those sources; --check only reports a difference (exit code 1)."""
 import argparse
@@ -14,6 +14,7 @@ SENDER = os.path.join("src", "relay", "racecast-sender.py")
 ANCHOR = "def _load_copy("
 COPIES = (
     ("src/scripts/gt7_crypto.py", "_SRC_GT7_CRYPTO"),
+    ("src/scripts/pit_stops.py", "_SRC_PIT_STOPS"),
     ("src/scripts/gt7_dash_engine.py", "_SRC_GT7_DASH_ENGINE"),
     ("src/ui/telemetry-widgets.js", "TELEMETRY_WIDGETS_JS"),
     ("src/relay/sender-dashboard.html", "DASHBOARD_HTML"),
