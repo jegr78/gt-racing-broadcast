@@ -1,8 +1,8 @@
 """One pit stop detection for every GT7 packet consumer (#1660).
 
 GT7 sends no pit flag. It moves the car through the pit lane in steps, wherever the start
-line lies: the position jumps and one packet carries `loading`. A visit opens with either
-sign, so a lost packet or a sampled stream loses no stop. It is a stop once the car stood
+line lies: the position jumps, a standing car rolls at lane speed at once, and one packet
+carries `loading`. A visit opens with any of these signs, so a lost packet or a sampled stream loses no stop. It is a stop once the car stood
 after it and GT7 then stepped it out of its box, and ends when the car leaves the lane's
 speed limit behind. A spin shows no step, a car put back on the track drives off without
 a second one, a menu restart drops the lap counter."""
@@ -24,6 +24,8 @@ JUMP_M = 30.0          # past what the car can drive; the shortest step into a l
 JUMP_GAP_S = 1.0       # after a longer silence a jump says nothing
 KICK_MPS = 2.0         # GT7 steps the car out at the lane's limit, faster than it can accelerate
 KICK_MPS2 = 15.0
+START_MPS = 5.0        # GT7 sets a standing car rolling at the pit entry, past any launch
+START_MPS2 = 20.0
 
 Stop = collections.namedtuple("Stop", ["lap", "entry", "exit", "stand_s", "tyres", "fuel_l", "line"])
 Stop.__doc__ = """`lap` is the counter at the entry, `entry` and `exit` are packet times, `stand_s`
@@ -57,6 +59,10 @@ def _jumped(last, pkt, dt):
 
 def _stepped(last, pkt, dt):
     return pkt.loading or _jumped(last, pkt, dt)
+
+
+def _set_rolling(last, pkt, dt):
+    return last.speed_mps <= STAND_MPS and dt <= JUMP_GAP_S and pkt.speed_mps > START_MPS + START_MPS2 * dt
 
 
 def _new_tyres(before, now):
@@ -139,7 +145,7 @@ class Detector(object):
             return None
         if dt <= MAX_GAP_S:
             self._driven += max(0.0, pkt.speed_mps) * dt
-        if self._visit is None and _stepped(last, pkt, dt) and self._driven >= MIN_DRIVEN_M \
+        if self._visit is None and (_stepped(last, pkt, dt) or _set_rolling(last, pkt, dt)) and self._driven >= MIN_DRIVEN_M \
                 and last.lap >= 1:
             self._visit = _Visit(last.lap, now)
         visit = self._visit

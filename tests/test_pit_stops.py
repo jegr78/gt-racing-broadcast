@@ -45,7 +45,8 @@ def t_real_stops_count_once_with_their_service():
     want=dict(line_before_box_none=('before',False,False),line_before_box_tyres=('before',True,False),
               line_before_box_fuel_blinks=('before',False,True),line_before_box_both=('before',True,True),
               line_after_box_none=('after',False,False),line_after_box_tyres=('after',True,False),
-              line_after_box_fuel=('after',False,True))
+              line_after_box_fuel=('after',False,True),box_mid_lap_both=(None,True,True),
+              cold_tyres_changed=('after',True,False))
     for name,(line,tyres,fuel) in want.items():
         stops,detector=run(REAL[name])
         assert len(stops)==1,(name,stops)
@@ -56,6 +57,16 @@ def t_real_stops_count_once_with_their_service():
 def t_a_real_spin_with_a_standstill_is_no_stop():
     stops,detector=run(REAL['spin'])
     assert any(r[2]<.5 for r in REAL['spin']) and not stops and not detector.visiting
+
+
+def t_a_real_reset_onto_the_track_is_no_stop():
+    stops,detector=run(REAL['reset_onto_the_track'])
+    assert any(r[5] for r in REAL['reset_onto_the_track']) and not stops and not detector.visiting
+
+
+def t_a_short_step_into_the_lane_shows_in_sampled_telemetry():
+    rows=[[*r[:5],0,*r[6:]] for r in REAL['box_mid_lap_both']]
+    assert len(run(rows)[0])==1,'the car is set rolling at lane speed, the loading packet fell between two samples'
 
 
 def t_box_before_and_after_the_line_with_every_service():
@@ -83,7 +94,7 @@ def t_flags_at_the_lap_step_and_during_the_whole_stand():
 def t_the_step_into_the_lane_shows_without_its_loading_packet():
     for gap,want in ((.1,1),(3.0,0)):
         detector=pit_stops.Detector();stops=[];t=0.0;x=0.0
-        for speed,seconds,jump in ((60.0,20,0),(0.0,.1,80+gap*120),(16.0,1.5,0),(0.0,1.6,0),(22.0,2,0),(40.0,3,0)):
+        for speed,seconds,jump in ((60.0,20,0),(0.0,.1,80+gap*120),(4.0,.5,0),(8.0,1,0),(0.0,1.6,0),(22.0,2,0),(40.0,3,0)):
             for n in range(round(seconds*10)):
                 step=gap if jump and not n else .1
                 t+=step;x+=speed*step+(jump if not n else 0)
