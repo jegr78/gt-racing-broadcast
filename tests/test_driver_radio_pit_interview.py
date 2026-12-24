@@ -55,7 +55,11 @@ class Race:
     @property
     def question(self):return self.f.service.history()['question']
     def tap(self,value):return self.f.service.answer_question(self.question['id'],value)
-    def say(self,text):return self.f.service.interview_answer(text,self.f.service._binding)
+    def hear(self):
+        """The open question is spoken to its end, so the microphone opens."""
+        ticket=self.f.service.take_playback()
+        if ticket is not None:self.f.service.finish_playback(ticket.id)
+    def say(self,text):self.hear();return self.f.service.interview_answer(text,self.f.service._binding)
     def events(self):return [e for e in self.journal.events if e['event']=='pit_stop']
 
 
@@ -120,6 +124,17 @@ def t_no_stop_gives_the_withheld_lap_status_and_does_not_count():
     assert r.tap('no')['text']=='Copy, no stop. P5, 5 to go, fuel for 5.0 laps.','no lap was completed in the pits'
 
 
+def t_a_real_stop_counts_next_to_a_false_one_in_the_same_lap():
+    for answers in (('no','yes'),('yes','no')):
+        r=race()
+        for answer in answers:
+            r.stop(None);r.step(6);r.tap(answer)
+            if answer=='yes':r.tap('unchanged')
+            r.step(1)
+        left=r.f.service.refresh()['assessment']['mandatory']['stops_left']
+        assert left==0,(answers,'the confirmed stop counts',left)
+
+
 def t_a_dismissed_stop_stays_dismissed_with_an_opening_lap():
     r=race(setup={'laps':8,'mandatory_stops':1,'opening_lap':'formation'});r.stop();r.step(6);r.tap('no')
     assert r.f.service.refresh()['assessment']['mandatory']['stops_left']==1
@@ -182,6 +197,21 @@ def t_silence_and_a_failing_microphone_leave_the_buttons():
 def t_a_tap_ends_the_spoken_question():
     r=race(voice_on=True);r.stop();r.step(6);ticket=r.f.service.take_playback()
     r.tap('yes');assert ticket.cancelled.is_set() and r.texts[-1]=='I see new tyres, confirm?'
+
+
+def t_speech_from_before_the_question_was_spoken_answers_nothing():
+    r=race(voice_on=True);r.stop();r.step(6);r.hear();r.tap('yes');binding=r.f.service._binding
+    assert r.f.service.interview_answer('yes',binding) is None and r.f.service.interview_unclear(binding) is None
+    assert r.texts==['Confirm pit stop?','I see new tyres, confirm?'],r.texts
+    assert r.say('yes')['text']=='Which compound?','after the question the same word is an answer'
+
+
+def t_lost_telemetry_closes_the_question_and_asks_again_when_it_returns():
+    r=race();r.stop();r.step(6);old=r.question['id'];receipt=r.f.snap['receipt'];state=receipt['state']
+    receipt['state']='stale';r.step(1);assert r.question is None
+    error(lambda:r.f.service.answer_question(old,'no'),'conflict')
+    r.step(60);assert len(r.texts)==1,r.texts
+    receipt['state']=state;r.step(2);assert r.question['text']=='Confirm pit stop?' and len(r.texts)==2,r.texts
 
 
 def t_an_old_question_or_a_foreign_answer_is_refused():

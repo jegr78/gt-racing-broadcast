@@ -218,8 +218,8 @@ From the pit lane until the status after the stop, Jeff names no lap status and 
 change. Only an urgent fuel warning still speaks. About 5 seconds after the pit exit one status
 follows, with the position, the laps to go and the fuel, for example
 `P5, 4 to go, fuel for 9.5 laps.` It has no lap time, because the pit lap says nothing about the
-pace, and it leaves out the laps to go while no race length in laps is set. It needs **Short status
-after every lap**. From the next lap on the lap update comes as usual.
+pace, and it leaves out the laps to go while no race length in laps is set. Without the
+interview below it needs **Short status after every lap**. From the next lap on the lap update comes as usual.
 
 **Interview after a pit stop** in the **AI Race Engineer** card is off by default. With it on, Jeff
 asks before that status:

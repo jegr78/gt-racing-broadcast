@@ -109,7 +109,7 @@ class Service:
         self._noted = None  # the session and setup last written to the recording context
         self._pit_interview = False
         self._pit_reset(None)
-        self._dismissed = set()  # (session, entry lap) of stops the driver answered with no
+        self._stops = {}  # (session, entry lap) of answered stops -> whether one of them counts
         self._recording_session = None  # the recording's session number, for the journal
 
     def start(self):
@@ -370,17 +370,20 @@ class Service:
             self._pit_interview = config['announcements']['pit_interview'] is True
             if snapshot.get('session_id') != self._pit_session:
                 self._pit_reset(snapshot.get('session_id'))
-                self._dismissed = {d for d in self._dismissed if d[0] == self._pit_session}
+                self._stops = {k: v for k, v in self._stops.items() if k[0] == self._pit_session}
             now = self.clock()
             self._expire(now)
             signature = (key, snapshot.get('revision'), snapshot.get('receipt', {}).get('state'),
                          snapshot.get('replay', {}).get('active'))
             if enabled and signature != self._signature:
                 result = assessment.assess(snapshot, declared, config.get('limits'),
-                                           [lap for _session, lap in self._dismissed])
+                                           [lap for (_session, lap), counts in self._stops.items() if not counts])
                 self._assessment = result
                 if self._live and not result['live']:
                     self._cancel()
+                    if self._pit_asking():
+                        # Without telemetry no answer can be booked; the questions start over with it.
+                        self._interview, self._stop_open['asked'] = None, False
                 self._live = result['live']
                 self._signature = copy.deepcopy(signature)
                 self._revision += 1
@@ -544,6 +547,11 @@ class Service:
         self._interview['repeated'] = True
         return self._pit_ask(question, again=True)
 
+    def _pit_unspoken(self):
+        """Whether the open question is still to be spoken: a tap asked it while the microphone
+        listened for the previous answer, so what was heard does not belong to it."""
+        return self._messages.get(self._interview['message'], {}).get('state') in ('queued', 'playing')
+
     def _pit_reply(self, kind, code, heard, by):
         interview, stop = self._interview, self._stop_open['stop']
         answers = interview['answers']
@@ -574,9 +582,10 @@ class Service:
         self._stop_open = self._lap_held = self._lap_due = None
         self._pit_journal(stop, answers, code, interview.get('by'))
         prefix, text = '', None
+        key = (self._pit_session, stop['lap'])
+        self._stops[key] = self._stops.get(key, False) or answers.get('stop') is not False
+        self._signature = None  # The mandatory count depends on the answer.
         if answers.get('stop') is False:
-            self._dismissed.add((self._pit_session, stop['lap']))
-            self._signature = None
             self.refresh(force=True)
             prefix = 'Copy, no stop.'
             if held is not None and held == self._assessment.get('latest_lap_id'):
@@ -990,6 +999,8 @@ class Service:
             if self._confirming():
                 return self._confirm_answer(text)
             if self._pit_asking():
+                if self._pit_unspoken():
+                    return None
                 kind, code = setup_voice.pit_reply(self._interview['step'], text)
                 return self._pit_reply(kind, code, text, 'voice')
             step = setup_voice.INTERVIEW[self._interview['step']]
@@ -1018,7 +1029,7 @@ class Service:
             if self._confirming():
                 return self._confirm_retry()
             if self._pit_asking():
-                return self._pit_retry()
+                return None if self._pit_unspoken() else self._pit_retry()
             return self._interview_retry('No clear answer.')
 
     def not_understood(self, heard, binding):
@@ -1042,9 +1053,7 @@ class Service:
                 self._interview = None  # Silence keeps the last choice.
                 return None
             if self._pit_asking():
-                # A tap may have asked the next question while this window was still open.
-                waiting = self._messages.get(self._interview['message'], {}).get('state') in ('queued', 'playing')
-                return None if waiting else self._pit_retry()
+                return None if self._pit_unspoken() else self._pit_retry()
             return self._interview_retry('No answer.')
 
     def declared(self, snapshot, setup=None, compound=None, source='driver desk'):
