@@ -14,7 +14,8 @@ STAND_S = 1.0          # the shortest stop, without any service, stands 1.6 s
 LANE_EXIT_MPS = 25.0   # the pit lane limit is 80 km/h
 VISIT_MAX_S = 180.0
 MIN_DRIVEN_M = 500.0   # loading and standing before this is the start of a session
-TYRE_DROP_C = 4.0
+TYRE_STEP_C = 0.3      # GT7 sets all four new tyres to one temperature in one packet
+TYRE_SPREAD_C = 0.1
 FUEL_RISE_L = 0.05
 AWAY_S = 2.0           # off track this long is the menu or a replay
 MAX_GAP_S = 2.0
@@ -56,6 +57,10 @@ def _jumped(last, pkt, dt):
 
 def _stepped(last, pkt, dt):
     return pkt.loading or _jumped(last, pkt, dt)
+
+
+def _new_tyres(before, now):
+    return max(now) - min(now) <= TYRE_SPREAD_C and max(abs(now[i] - before[i]) for i in range(4)) >= TYRE_STEP_C
 
 
 class Detector(object):
@@ -161,7 +166,7 @@ class Detector(object):
                 visit.longest, visit.stood_at = visit.stand, now
         else:
             visit.stand = 0.0
-        if all(last.tyre_temp[i] - pkt.tyre_temp[i] >= TYRE_DROP_C for i in range(4)):
+        if pkt.speed_mps <= STAND_MPS and _new_tyres(last.tyre_temp, pkt.tyre_temp):
             visit.tyres = True
         visit.fuel += max(0.0, pkt.fuel_level - last.fuel_level)
         if pkt.loading or pkt.speed_mps <= LANE_EXIT_MPS:

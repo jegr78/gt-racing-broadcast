@@ -66,6 +66,14 @@ def t_box_before_and_after_the_line_with_every_service():
                 assert [(s.lap,s.line,s.tyres,s.fuel_l) for s in stops]==[(3,line,tyres,fuel)],(line,tyres,fuel,stops)
 
 
+def t_cold_tyres_changed_for_new_ones_are_a_tyre_change():
+    for worn,want in (([62.9,61.3,67.5,65.9],True),(None,False)):
+        rows=stop_rows(tyres=True,stand=7.0)
+        for r in rows:
+            r[7]=(worn or [80.0,78.0,75.0,76.0]) if r[7]==[80]*4 else [60.0]*4 if worn else [79.0,77.0,74.0,75.0]
+        assert [s.tyres for s in run(rows)[0]]==[want],worn
+
+
 def t_flags_at_the_lap_step_and_during_the_whole_stand():
     for line in ('before','after'):
         assert len(run(stop_rows(line,on_track_at_step=0))[0])==1,line
