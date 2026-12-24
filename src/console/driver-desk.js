@@ -2095,6 +2095,7 @@
       renderStints(r);
       renderQuestion(r);
       renderEarly(r);
+      renderDoubts(r);
       renderRestart(r);
       renderGrid(r);
       var red = r.red_flag;

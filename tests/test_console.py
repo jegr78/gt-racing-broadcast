@@ -1221,6 +1221,13 @@ def t_the_desks_ask_whether_a_doubtful_signal_is_a_new_session():
         assert '"/drivers/race/session-doubt", {entry: d.entry, new: %s}' % new in src
 
 
+def t_every_render_function_of_the_desk_is_called():
+    src = _src("console", "driver-desk.js")
+    names = re.findall(r"function (render\w+)\(", src)
+    unused = [n for n in names if len(re.findall(r"\b%s\b" % n, src)) < 2]
+    assert names and not unused, "defined but never called: %s" % unused
+
+
 def t_the_restart_stint_choice_names_both_stints_and_closes_at_the_first_box_exit():
     cases = [{"stint": 2, "next": False, "next_ok": True, "fixed": False},
              {"stint": 2, "next": True, "next_ok": True, "fixed": True},
