@@ -53,7 +53,7 @@ class _Sim(object):
 
     def box(self, seconds, fuel_per_s=0.0):
         """GT7 blinks `loading` as it moves the car into the pits."""
-        self.packet(speed=0.0, flags=1 | 4)
+        self.packet(speed=16.0, flags=1 | 4)
         self.run(seconds, speed=0.0, fuel_per_s=fuel_per_s)
 
     def packet(self, **fields):

@@ -191,7 +191,7 @@ MAX_LOBBY = 999
 LINE_QUORUM = 3
 GAP_SPEED_MPS = 10.0        # below this a gap from distance and speed means nothing
 PIT_ROW_M = 400.0           # past where the car ahead stopped it drove past its box; closer box exits are one visit
-PIT_STEP_M = 400.0          # GT7 moves a car up to 330 m at once in the pit lane
+PIT_STEP_M = 800.0          # GT7 moves a car up to 660 m at once in the pit lane
 PACE_S = 30.0               # a car's racing pace is its average over this long
 PIT_PACE = 0.6              # below this share of its racing pace a car runs the pit lane
 SYNC_S = 1.0                # cars' samples this far apart compare at the older one's time
@@ -2669,7 +2669,7 @@ class Race:
     def _box(self, car, t):
         car.left_box = False
         # Beside the line may be a run-off area: it tells the box only until the detection can.
-        lane = car.pits.visiting if car.pits.known else car.lateral > BOX_LATERAL_M
+        lane = car.pits.in_lane if car.pits.known else car.lateral > BOX_LATERAL_M
         if car.speed < BOX_SPEED_MPS and lane:
             car.still_since = t if car.still_since is None else car.still_since
             if not car.in_box and (car.pits.standing or t - car.still_since >= BOX_HOLD_S):

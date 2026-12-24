@@ -205,7 +205,7 @@ def _session(runtime):
         car.run(4.0, 50.0, 0.05)
         marks["after a lap over 110 %"] = shown(st)
         car.run(LAP_M / 50.0 - 4.0 - 3.0, 50.0, 0.05)
-        car.run(0.05, 0.0, flags=tm.FLAG_ON_TRACK | tm.FLAG_LOADING)
+        car.run(0.05, 16.0, flags=tm.FLAG_ON_TRACK | tm.FLAG_LOADING)
         car.run(4.0, 0.0)
         car.fuel += 20.0
         car.run(3.0, 50.0, 0.05)

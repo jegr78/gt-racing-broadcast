@@ -469,7 +469,7 @@ def t_lap_emission_preserves_processing_and_service_reasons_separately():
     eng.update(tm.parse_packet(_packet(lap=2)), 101.0)
     for i in range(110):
         eng.update(tm.parse_packet(_packet(lap=2, speed_mps=50)), 101.1 + i / 10)
-    eng.update(tm.parse_packet(_packet(lap=2, flags=tm.FLAG_ON_TRACK | tm.FLAG_LOADING)), 112.1)
+    eng.update(tm.parse_packet(_packet(lap=2, speed_mps=16, flags=tm.FLAG_ON_TRACK | tm.FLAG_LOADING)), 112.1)
     for i in range(3, 7):
         eng.update(tm.parse_packet(_packet(lap=2, speed_mps=0)), 110.0 + i)
     eng.update(tm.parse_packet(_packet(lap=2, fuel_level=80)), 117.0)
@@ -1216,13 +1216,13 @@ def _pit_drive(eng, line):
     go(1, 30)
     go(2, 30)
     if line != "step":
-        go(2, .1, 0.0, loading)
+        go(2, .1, 16.0, loading)
     if line == "after":
         go(2, 1.6, 0.0)
         go(3, .1, 20.0, loading)
     else:
         go(2, 15, 0.0)
-        go(3, .1, 0.0, loading)
+        go(3, .1, 16.0, loading)
         go(3, 1.6, 0.0)
         go(3, .1, 20.0, loading)
     go(3, 3, 20.0)

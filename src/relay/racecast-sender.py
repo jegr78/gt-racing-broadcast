@@ -2912,14 +2912,16 @@ _SRC_PIT_STOPS = r'''"""One pit stop detection for every GT7 packet consumer (#1
 
 GT7 sends no pit flag. It moves the car through the pit lane in steps, wherever the start
 line lies: the position jumps, a standing car rolls at lane speed at once, and one packet
-carries `loading`. A visit opens with any of these signs, so a lost packet or a sampled stream loses no stop. It is a stop once the car stood
-after it and GT7 then stepped it out of its box, and ends when the car leaves the lane's
-speed limit behind. A spin shows no step, a car put back on the track drives off without
-a second one, a menu restart drops the lap counter."""
+carries `loading`. A visit opens with any of these signs, so a lost packet or a sampled
+stream loses no stop. It is a stop once the car rolled on to its box, stood there and GT7
+then stepped it out again, and ends when the car leaves the lane's speed limit behind. A
+spin shows no step, a car put back on the track stands at once and drives off without a
+second step, a menu restart drops the lap counter."""
 import collections
 import math
 
 STAND_MPS = 0.5        # the box shows readings slightly above zero
+ROLL_MPS = 3.0         # GT7 rolls the car on to its box at once; after a reset onto the track it stands
 STAND_S = 1.0          # the shortest stop, without any service, stands 1.6 s
 LANE_EXIT_MPS = 25.0   # the pit lane limit is 80 km/h
 VISIT_MAX_S = 180.0
@@ -2943,7 +2945,7 @@ the longest stand, `line` where the lap counter stepped: 'before' or 'after' the
 
 
 class _Visit(object):
-    __slots__ = ("lap", "entry", "stand", "longest", "stood_at", "tyres", "fuel", "stepped", "released")
+    __slots__ = ("lap", "entry", "stand", "longest", "stood_at", "tyres", "fuel", "stepped", "rolled", "released")
 
     def __init__(self, lap, now):
         self.lap = lap
@@ -2954,6 +2956,7 @@ class _Visit(object):
         self.tyres = False
         self.fuel = 0.0
         self.stepped = None
+        self.rolled = False
         self.released = False
 
     @property
@@ -3000,6 +3003,11 @@ class Detector(object):
     def visiting(self):
         """From the first step into the pit lane, before it is known to be a stop."""
         return self._visit is not None
+
+    @property
+    def in_lane(self):
+        """GT7 rolls the car through the pit lane: a stand now is one in the pits."""
+        return self._visit is not None and self._visit.rolled
 
     @property
     def known(self):
@@ -3076,7 +3084,9 @@ class Detector(object):
         if visit.stood and (_stepped(last, pkt, dt) or
                             0.0 <= dt <= JUMP_GAP_S and pkt.speed_mps - last.speed_mps > KICK_MPS + KICK_MPS2 * dt):
             visit.released = True
-        if pkt.speed_mps <= STAND_MPS:
+        if pkt.speed_mps >= ROLL_MPS or dt > JUMP_GAP_S:
+            visit.rolled = True
+        if pkt.speed_mps <= STAND_MPS and visit.rolled:
             visit.stand += dt
             if visit.stand > visit.longest:
                 visit.longest, visit.stood_at = visit.stand, now

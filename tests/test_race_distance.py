@@ -64,7 +64,7 @@ class Car:
         if getattr(self, "no_best", False):
             del sample["best_ms"]
         if blink:
-            self.race.update(self.entry, self.conn, self.name, dict(sample, t=t - 0.5 / HZ, loading=True))
+            self.race.update(self.entry, self.conn, self.name, dict(sample, t=t - 0.5 / HZ, loading=True, speed_kmh=60.0))
         self.race.update(self.entry, self.conn, self.name, sample)
 
 
@@ -1560,7 +1560,9 @@ def t_a_car_put_back_on_the_track_is_no_stop():
         a.loading = loading
         t = _drive(race, [a], [None], t, 1 / HZ)
         a.loading = False
-        t = _drive(race, [a], [None], t, 5)
+        for _ in range(5):
+            t = _drive(race, [a], [None], t, 1)
+            assert _row(race, "A", t)["status"] == "racing", (loading, "it never reads as in its box")
         for speed in range(1, 41):
             t = _drive(race, [a], [speed], t, 1 / HZ)
         row = _row(race, "A", t)
@@ -5725,7 +5727,7 @@ class PitCar(Car):
             "race_position": position, "on_track": True, "paused": False, "loading": False,
             "last_ms": -1, "fuel_l": 50.0}
         if self.box != getattr(self, "_boxed", False):
-            self.race.update(self.entry, self.conn, self.name, dict(sample, t=t - 0.5 / HZ, loading=True))
+            self.race.update(self.entry, self.conn, self.name, dict(sample, t=t - 0.5 / HZ, loading=True, speed_kmh=60.0))
         self._boxed = self.box
         self.race.update(self.entry, self.conn, self.name, sample)
 
