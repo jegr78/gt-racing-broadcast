@@ -294,6 +294,11 @@ def t_signed_http_boundaries_and_session_writes():
             error('conflict', 409, path='/console/driver-radio/setup', method='POST', body=body)
             status, doc, _ = request('/console/driver-radio/setups')
             assert status == 200 and doc['parts'] == {'race': {'laps': 12, 'starting_compound': 'RS'}}, (status, doc)
+            error('invalid_body', 400, path='/console/driver-radio/answer', method='POST', body={'id': 'x'})
+            error('conflict', 409, path='/console/driver-radio/answer', method='POST', body={'id': 'x', 'value': 'yes'})
+            error('foreign_origin', 403, path='/console/driver-radio/answer', method='POST', body={'id': 'x', 'value': 'yes'},
+                  headers={'Origin': 'https://foreign.example.test'})
+            error('unauthorized', 401, path='/console/driver-radio/answer', subject=None)
             change = dict(action='create', name='Daily A', expected=doc['revision'])
             error('foreign_origin', 403, path='/console/driver-radio/setups', method='POST', body=change,
                   headers={'Origin': 'https://foreign.example.test'})
@@ -381,12 +386,12 @@ def t_lap_updates_default_off_and_reject_invalid_values():
     with tempfile.TemporaryDirectory() as d:
         store = radio.Store(d, True)
         store.update({'expected': 0, 'features': features(True, False)})
-        assert store.read()['announcements'] == {'lap_updates': False, 'race_reports': False, 'setup_question': True}
+        assert store.read()['announcements'] == {'lap_updates': False, 'race_reports': False, 'setup_question': True, 'pit_interview': False}
         doc = json.loads(store.path.read_text(encoding='utf8'))
         del doc['announcements']
         store.path.write_text(json.dumps(doc), encoding='utf8')
-        assert store.read()['announcements'] == {'lap_updates': False, 'race_reports': False, 'setup_question': True}
-        for bad in ({'lap_updates': 'yes'}, {'race_reports': 'yes'}, {'setup_question': 1}, {'other': True}):
+        assert store.read()['announcements'] == {'lap_updates': False, 'race_reports': False, 'setup_question': True, 'pit_interview': False}
+        for bad in ({'lap_updates': 'yes'}, {'race_reports': 'yes'}, {'setup_question': 1}, {'pit_interview': 1}, {'other': True}):
             try:
                 store.update({'expected': store.read()['revision'], 'announcements': bad})
             except radio.RadioError as exc:

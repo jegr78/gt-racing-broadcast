@@ -351,13 +351,13 @@ class Session:
         """A completed lap uses up the confirmation: the next session asks again."""
         self._driven = True
 
-    def declare(self, binding, changes=None, compound=None, lap_id=None, part=None):
+    def declare(self, binding, changes=None, compound=None, lap_id=None, part=None, unknown_tyres=False):
         """A spoken setup change or tyre change, no revision check: the voice command
         itself is the newest intent."""
         with self._lock:
             before = self.read(binding)['revision']
-            if compound is not None:
-                self._confirm(binding, compound, lap_id)
+            if compound is not None or unknown_tyres:
+                self._confirm(binding, compound, lap_id, unknown_tyres)
             else:
                 self._adopt()
                 self.library.declare(changes, part)
@@ -375,12 +375,12 @@ class Session:
             result = self.read(binding)
         return result
 
-    def _confirm(self, binding, compound, lap_id):
+    def _confirm(self, binding, compound, lap_id, unknown=False):
         _require(binding is not None, 'session_unavailable', 'No active telemetry session')
-        _require(compound in gt7_context.COMPOUNDS)
+        _require(compound in gt7_context.COMPOUNDS or unknown and compound is None)
         fitted = list((self._service or {}).get('fitted', []))
         self._service = dict(compound=compound, lap_id=lap_id, confirmed_at=time.time(),
-                             revision=self._revision + 1, fitted=(fitted + [compound])[-32:])
+                             revision=self._revision + 1, fitted=(fitted + ([compound] if compound else []))[-32:])
 
     def update(self, binding, body, service=False, lap_id=None):
         with self._lock:

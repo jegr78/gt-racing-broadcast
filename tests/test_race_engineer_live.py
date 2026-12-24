@@ -257,6 +257,30 @@ def t_track_pick_names_the_open_lap_and_yields_to_a_clear_recognition():
                 closed = {r['track_id'] for r in store.snapshot()['laps'] if r['state'] == 'confirmed'}
                 assert closed == closed_ids, f"closed laps: {closed}, expected {closed_ids}"
 
+
+def t_a_lap_recognised_as_another_layout_stays_in_its_race():
+    class Flipping(FakeTracks):
+        """The third lap matches another layout, as a clean lap after two pit laps did at Spa."""
+        matches=0
+        def match(self,points,length_m):
+            found=super().match(points,length_m)
+            if found:
+                self.matches+=1
+                if self.matches%2==0:found=dict(found,id='ring02',layout='Short')
+            return found
+    with tempfile.TemporaryDirectory() as d:
+        packets=list(gr.Recording(write_circle_recording(d)).packets());seen=set()
+        with live.Store(lambda:True,tracks=Flipping(),cars=FakeCars(),queue_max=4096) as store:
+            for i,(wall,_kind,plain) in enumerate(packets):
+                store.put(tm.parse_packet(plain),wall)
+                if i%200==0:
+                    assert store.flush(10);seen.add(store.snapshot()['session_id'])
+            assert store.flush(10);snap=store.snapshot();seen.add(snap['session_id'])
+            tracks={r['track_id'] for r in snap['laps'] if r['track_id']}
+            assert {'ring01','ring02'}<=tracks,tracks
+            assert len(seen-{None})==1 and len({r['session_id'] for r in snap['laps']})==1,(seen,'one race, one session')
+
+
 def t_track_pick_rests_while_a_recording_is_replayed():
     pick = {"id": "ring02", "track": "Other Ring", "layout": "Full", "reverse": False}
     with live.Store(lambda: True, tracks=FakeTracks(), cars=FakeCars()) as store:

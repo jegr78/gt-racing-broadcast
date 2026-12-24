@@ -59,7 +59,7 @@ def _provider_settings(value):
 
 def _announcement_settings(value):
     """Everything is off until chosen, except the question which session runs."""
-    defaults = dict(lap_updates=False, race_reports=False, setup_question=True)
+    defaults = dict(lap_updates=False, race_reports=False, setup_question=True, pit_interview=False)
     if not isinstance(value, dict) or set(value) - set(defaults) or any(type(v) is not bool for v in value.values()):
         raise ValueError('Invalid radio announcements')
     return dict(defaults, **value)

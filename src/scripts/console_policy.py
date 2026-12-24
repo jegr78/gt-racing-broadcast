@@ -151,7 +151,7 @@ def min_capability(segments, method="GET"):
     if method == "GET" and p in (["driver-radio"], ["driver-radio", "messages-view"]):
         return Requirement(ANY, False)
     if (method == "GET" and p in (["driver-radio", "access"], ["driver-radio", "setup"], ["driver-radio", "setups"], ["driver-radio", "snapshot"], ["driver-radio", "messages"], ["driver-radio", "native"], ["driver-radio", "coach"])) or (
-            method == "POST" and p in (["driver-radio", "setup"], ["driver-radio", "setups"], ["driver-radio", "service"], ["driver-radio", "request"], ["driver-radio", "native"], ["driver-radio", "coach"])):
+            method == "POST" and p in (["driver-radio", "setup"], ["driver-radio", "setups"], ["driver-radio", "service"], ["driver-radio", "answer"], ["driver-radio", "request"], ["driver-radio", "native"], ["driver-radio", "coach"])):
         return Requirement(ANY, False)
 
     if method == "GET" and (p == ["race-engineer"] or len(p) == 2 and p[0] == "race-engineer" and p[1] in ("access", "snapshot", "history", "lap", "reference", "compare", "trace", "outline")):

@@ -219,6 +219,49 @@ def check(browser,outdir,shots=None):
     return results
 
 
+def check_pit_interview(browser,outdir,shots=None):
+    """The questions after a pit stop as buttons (#1660), answered in one of two open desks."""
+    sys.path.insert(0,str(ROOT/'tests'))
+    from test_driver_radio_ui import RadioFixture
+    import e2e_visual as V
+    out=Path(outdir);results=[]
+    context=browser.new_context(viewport={'width':1440,'height':1000})
+    context.route('https://fonts.googleapis.com/**',lambda route:route.fulfill(status=200,content_type='text/css',body=''))
+    try:
+        with RadioFixture() as f:
+            radio=f.f;snap=radio.snap
+            def step(seconds=1):
+                radio.at+=seconds;snap['revision']+=1;radio.poll()
+            radio.access.update({'expected':radio.access.read()['revision'],'announcements':{'lap_updates':True,'pit_interview':True}})
+            snap['instruments']['race_position']=5;snap['pit']={'visiting':False,'stop':None}
+            f.f.session.library.command(dict(action='edit',values={'laps':12}));step()
+            page=context.new_page();other=context.new_page();errors=[];page.on('pageerror',lambda error:errors.append(str(error)))
+            page.goto(f.url+'/console/driver-radio?t='+f.token);other.goto(f.url+'/console/driver-radio')
+            ask=page.locator('#driver-radio #ask');page.locator('#driver-radio [data-preset=fuel]').wait_for(state='visible')
+            assert ask.is_hidden(),'no question without a stop'
+            snap['pit']={'visiting':False,'stop':dict(id='1-6-1',lap=6,entry=1.0,exit=2.0,stand_s=9.0,tyres=True,fuel_l=20.0,line='before')}
+            step();step(6)
+            for text,answer in (('Confirm pit stop?','yes'),('I see new tyres, confirm?','changed'),('Which compound?','RH')):
+                ask.get_by_text(text).wait_for(state='visible')
+                for width,view in ((1440,'desktop'),(390,'phone')):
+                    page.set_viewport_size({'width':width,'height':1000})
+                    assert page.evaluate("Array.from(document.getElementById('driver-radio').shadowRoot.querySelectorAll('#ask button')).every(n=>n.getBoundingClientRect().right<=innerWidth+1&&n.getBoundingClientRect().height>=44)"),text
+                    path=out/('pit-interview-%s-%s.png'%(answer,view));ask.screenshot(path=str(path))
+                    results.append(V.SurfaceResult('pit-interview-'+answer,view,path.name,[],0,None))
+                    if shots and answer=='changed' and view=='desktop':
+                        import shutil
+                        shutil.copyfile(path,Path(shots)/'console-driver-radio-pit-interview.png')
+                page.set_viewport_size({'width':1440,'height':1000})
+                other.locator('#driver-radio #ask').get_by_text(text).wait_for(state='visible')
+                ask.locator('[data-answer=%s]'%answer).click()
+            ask.wait_for(state='hidden');other.locator('#driver-radio #ask').wait_for(state='hidden')
+            page.wait_for_function("() => document.getElementById('driver-radio').shadowRoot.getElementById('latest').textContent.startsWith('Copy, now on racing hard.')")
+            assert radio.session.read(radio.service.refresh()['binding'])['service']['compound']=='RH'
+            assert not errors,errors
+    finally:context.close()
+    return results
+
+
 def main():
     import argparse
     from playwright.sync_api import sync_playwright
@@ -227,7 +270,7 @@ def main():
     import e2e_visual as V
     with sync_playwright() as pw:
         browser=pw.chromium.launch()
-        try:results=check(browser,args.report,args.shots)
+        try:results=check(browser,args.report,args.shots)+check_pit_interview(browser,args.report,args.shots)
         finally:browser.close()
     (Path(args.report)/'report.html').write_text(V.render_report(results,[]),encoding='utf8')
     print(V.summarize(results,[]));return V.result_code(results)

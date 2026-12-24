@@ -185,6 +185,16 @@ the confirmed tyre change, and a completed lap makes the next session ask for a 
 (`Service._session_setup`). What the radio writes into the prepared recording context carries
 `origin: radio` and is dropped at relay start, because session numbers begin again there.
 
+**After a pit stop (#1660).** The live store publishes `pit` from the shared detector:
+`visiting` from the first sign of the pit lane, `stop` once the car has left it.
+`Service._after_stop` holds lap status, position calls and non-urgent warnings back from
+`visiting` on, not from the stand, because the lap counter can step long before the box. A stop
+found at relay start is no news. The interview (`announcements.pit_interview`, off by default)
+runs as an `_interview` of kind `pit`; `POST /console/driver-radio/answer` is the same answer as a
+tap, bound to the question's message id. A stop answered with no goes to `assess` as
+`dismissed_stops`; the detector itself never learns from an answer. In the live store only the
+telemetry engine starts a session: a lap recognised as another layout stays in its race.
+
 The panel's **sheet controls** write back through one Apps Script webhook
 (`RACECAST_SHEET_PUSH_URL`, injected by the CLI from the active profile's
 `SHEET_PUSH_URL`, shared with the race timer, wiki: Sheet-Webhook):
