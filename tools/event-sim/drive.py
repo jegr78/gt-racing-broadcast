@@ -298,6 +298,7 @@ class Car:
         self.session = 0             # the GT7 lobby it drives in; 0x84 ranks each lobby on its own
         self.muted = False           # its sender stopped while the car drives on in the lobby
         self.early = False           # on a next car: it leaves its box without waiting for the go signal
+        self.stepped = False         # GT7 stepped it through the pit lane and no batch has said so yet
         self.hold = None             # (entry, seconds): it keeps that far behind that car until the flag
 
     @property
@@ -317,7 +318,7 @@ FIELD_STATE = ("spread", "fill", "box_side", "flying", "positions", "rnd", "pace
 FIELD_REBUILT = ("line", "_places", "send", "box_station", "outbox")
 CAR_STATE = ("k", "entry", "senders", "active", "odo", "lap", "base", "pace", "v", "fuel", "lat",
              "mode", "pit", "requests", "left_at", "flagged", "flag_sent_at", "next", "owner",
-             "fill", "session", "muted", "early", "hold")
+             "fill", "session", "muted", "early", "stepped", "hold")
 SENDER_STATE = ("name", "code", "pid", "last_ms", "best_ms", "line_t", "timed", "lap_1_valid")
 _TIMES = {"released_at", "left_at", "flag_sent_at", "line_t"}
 PIT_TIMES = ("stood", "go", "posted")
@@ -897,8 +898,10 @@ class Field:
             if self.chequered and not car.flagged and car.owner is None:
                 car.flagged = True
                 self._finish_order.append(car)
+        car.stepped = car.stepped or stepped
         if not post:
             return
+        stepped, car.stepped = car.stepped, False
         x, z = self.line.at(car.odo, car.lat)
         place = self._places.get(id(car), (None, None))
         if not car.muted:

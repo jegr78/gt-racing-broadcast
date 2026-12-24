@@ -1153,6 +1153,21 @@ def t_the_relays_race_engine_reads_the_field_as_a_race():
         f"the stop costs the car its place and counts once: {rows[-1]}"
 
 
+def t_a_pit_lane_step_in_a_catch_up_step_is_still_sent():
+    for skipped in (1, 2):
+        wire = Wire()
+        f = field(wire, cars=3, stints=1)
+        f.start()
+        for entry in TEAMS[:3]:
+            f.pit(entry, seconds=4.0)
+        for n in range(int(90 / drive.TICK_S)):
+            wire.now += drive.TICK_S
+            f.step(wire.now, drive.TICK_S, post=n % (skipped + 1) == 0)
+        for k in range(3):
+            loads = {s["pid"] // drive.PACKETS_PER_TICK for s in wire.samples[f"c{k}s0"] if s["loading"]}
+            assert len(loads) >= 2, f"car {k}: GT7's steps into the lane and out of the box: {loads}"
+
+
 def _stops_and_changes(box):
     wire = Wire()
     f = drive.Field(drive.trace(drive.synthetic_path(LENGTH)), wire, seed=7, box=box)
