@@ -2012,6 +2012,8 @@ class Service:
                 self._log("race", "estimate_end", entry=entry, reason="car_sending")
             for entry in race.take_early_exits():
                 self._log("race", "early_exit", entry=entry)
+            for entry in race.take_session_doubts():
+                self._log("race", "session_doubt", entry=entry)
             self._keep_crash(race)
             self._keep_lobbies(race)
             self._keep_early(race)
@@ -2951,6 +2953,19 @@ class Service:
                 raise ValueError("that team has no early box exit to decide")
             self._log(who, "early_exit_dismiss", entry=entry)
             self._keep_early(race)
+        return self.standings()
+
+    def decide_session(self, who, entry, new):
+        """Race Control's answer to a doubtful session signal of a team: `new` counts it as a
+        new GT7 session, else its standings run on."""
+        entry = _entry_name(entry)
+        if type(new) is not bool:
+            raise ValueError("new is true or false")
+        with self._lock:
+            self._unfrozen()
+            if not self._current().decide_session(entry, new):
+                raise ValueError("that team has no session change to decide")
+            self._log(who, "session_new" if new else "session_same", entry=entry)
         return self.standings()
 
     def set_settings(self, changes, who="tailnet"):

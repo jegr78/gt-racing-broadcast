@@ -162,7 +162,7 @@ def _session():
     car.run(4.0, 50.0, 0.03)
     marks["after a slow lap"] = shown(st)
     car.run(66.0, 50.0, 0.03)
-    car.run(0.05, 0.0, flags=tm.FLAG_ON_TRACK | tm.FLAG_LOADING)
+    car.run(0.05, 16.0, flags=tm.FLAG_ON_TRACK | tm.FLAG_LOADING)
     car.run(6.0, 0.0)
     car.fuel += 20.0
     car.run(30.0, 1000.0 / 30.0, 0.03)

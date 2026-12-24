@@ -6,7 +6,7 @@ from pathlib import Path
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'src/scripts'))
 import pit_stops
 
-Pkt=namedtuple('Pkt','lap speed_mps on_track paused loading fuel_level tyre_temp car_id')
+Pkt=namedtuple('Pkt','lap speed_mps on_track paused loading fuel_level tyre_temp car_id pos_x pos_z',defaults=(0.0,0.0))
 REAL=json.loads((Path(__file__).parent/'fixtures/pit-stops.json').read_text(encoding='utf-8'))
 
 
@@ -45,7 +45,8 @@ def t_real_stops_count_once_with_their_service():
     want=dict(line_before_box_none=('before',False,False),line_before_box_tyres=('before',True,False),
               line_before_box_fuel_blinks=('before',False,True),line_before_box_both=('before',True,True),
               line_after_box_none=('after',False,False),line_after_box_tyres=('after',True,False),
-              line_after_box_fuel=('after',False,True))
+              line_after_box_fuel=('after',False,True),box_mid_lap_both=(None,True,True),
+              cold_tyres_changed=('after',True,False))
     for name,(line,tyres,fuel) in want.items():
         stops,detector=run(REAL[name])
         assert len(stops)==1,(name,stops)
@@ -58,6 +59,16 @@ def t_a_real_spin_with_a_standstill_is_no_stop():
     assert any(r[2]<.5 for r in REAL['spin']) and not stops and not detector.visiting
 
 
+def t_a_real_reset_onto_the_track_is_no_stop():
+    stops,detector=run(REAL['reset_onto_the_track'])
+    assert any(r[5] for r in REAL['reset_onto_the_track']) and not stops and not detector.visiting
+
+
+def t_a_short_step_into_the_lane_shows_in_sampled_telemetry():
+    rows=[[*r[:5],0,*r[6:]] for r in REAL['box_mid_lap_both']]
+    assert len(run(rows)[0])==1,'the car is set rolling at lane speed, the loading packet fell between two samples'
+
+
 def t_box_before_and_after_the_line_with_every_service():
     for line in ('before','after',None):
         for tyres in (False,True):
@@ -66,10 +77,43 @@ def t_box_before_and_after_the_line_with_every_service():
                 assert [(s.lap,s.line,s.tyres,s.fuel_l) for s in stops]==[(3,line,tyres,fuel)],(line,tyres,fuel,stops)
 
 
+def t_cold_tyres_changed_for_new_ones_are_a_tyre_change():
+    for worn,want in (([62.9,61.3,67.5,65.9],True),(None,False)):
+        rows=stop_rows(tyres=True,stand=7.0)
+        for r in rows:
+            r[7]=(worn or [80.0,78.0,75.0,76.0]) if r[7]==[80]*4 else [60.0]*4 if worn else [79.0,77.0,74.0,75.0]
+        assert [s.tyres for s in run(rows)[0]]==[want],worn
+
+
 def t_flags_at_the_lap_step_and_during_the_whole_stand():
     for line in ('before','after'):
         assert len(run(stop_rows(line,on_track_at_step=0))[0])==1,line
         assert len(run(stop_rows(line,all_loading=True))[0])==1,line
+
+
+def t_the_step_into_the_lane_shows_without_its_loading_packet():
+    for gap,want in ((.1,1),(3.0,0)):
+        detector=pit_stops.Detector();stops=[];t=0.0;x=0.0
+        for speed,seconds,jump in ((60.0,20,0),(0.0,.1,80+gap*120),(4.0,.5,0),(8.0,1,0),(0.0,1.6,0),(22.0,2,0),(40.0,3,0)):
+            for n in range(round(seconds*10)):
+                step=gap if jump and not n else .1
+                t+=step;x+=speed*step+(jump if not n else 0)
+                stop=detector.update(Pkt(3,speed,True,False,False,50.0,(80,)*4,1,x,0.0),t)
+                if stop:stops.append(stop)
+        assert len(stops)==want,(gap,stops)
+
+
+def t_a_car_put_back_on_the_track_is_no_stop():
+    for stand,creep in ((0.0,0),(5.0,0),(5.0,1)):
+        detector=pit_stops.Detector();rejected=[]
+        rows=[(60.0,20,0),(0.0,.1,1)]+[(4.0,.5,0)]*creep+([(0.0,stand,0)] if stand else [])+[(v,.5,0) for v in range(2,40,2)]
+        t=0.0
+        for speed,seconds,loading in rows:
+            for _ in range(round(seconds*10)):
+                t+=.1
+                assert detector.update(Pkt(3,speed,True,False,bool(loading),50.0,(80,)*4,1),t) is None,stand
+                rejected.append(detector.rejected)
+        assert sum(rejected)==creep and not detector.visiting,(stand,creep)
 
 
 def t_two_stops_in_consecutive_laps_and_on_the_first_lap():

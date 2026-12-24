@@ -209,7 +209,7 @@ Asked directly (`What's my position?`), Jeff names the position in every session
 With mandatory stops or compounds declared, the update and **Short status** end with what
 is still open, for example `1 mandatory stop left, racing hard still required.` Each pit
 stop counts once, with or without service, also where the finish line runs through the pit
-lane. A spin with a standstill or a return to the garage is no stop. A compound counts once it is the starting compound
+lane. A spin with a standstill, a car GT7 puts back on the track or a return to the garage is no stop. A compound counts once it is the starting compound
 or a confirmed tyre change. There are no separate reminders.
 
 ## Pace comparison

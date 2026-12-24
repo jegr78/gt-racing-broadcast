@@ -274,6 +274,8 @@ class DashEngine(object):
         self._pits.update(pkt, now)
         if self._pits.standing:
             self._lap.slow, self._lap.pit_d = True, self._lap.distance
+        elif self._pits.rejected:
+            self._lap.pit_d = None
         if self._pending is not None:
             closing, before, line_t, repeated = self._pending
             if now - line_t <= GT7_TIME_WINDOW_S:

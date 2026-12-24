@@ -588,6 +588,8 @@ class DashEngine(object):
         self._pits.update(pkt, now)
         if self._pits.standing:
             self._lap.slow, self._lap.pit_d = True, self._lap.distance
+        elif self._pits.rejected:
+            self._lap.pit_d = None
         if self._pending is not None:
             closing, before, line_t, repeated = self._pending
             if now - line_t <= GT7_TIME_WINDOW_S:
@@ -2908,21 +2910,34 @@ DASHBOARD_HTML = r'''<!doctype html>
 # copy of src/scripts/pit_stops.py: tools/sync-sender-copies.py keeps it equal
 _SRC_PIT_STOPS = r'''"""One pit stop detection for every GT7 packet consumer (#1660).
 
-GT7 sends no pit flag. It moves the car through the pit lane in steps and sets `loading`
-for a few packets at each of them, wherever the start line lies. A visit opens with such a
-packet, is a stop once the car stood after it, and ends when the car leaves the lane's
-speed limit behind. A spin has no `loading`, a menu restart drops the lap counter."""
+GT7 sends no pit flag. It moves the car through the pit lane in steps, wherever the start
+line lies: the position jumps, a standing car rolls at lane speed at once, and one packet
+carries `loading`. A visit opens with any of these signs, so a lost packet or a sampled
+stream loses no stop. It is a stop once the car rolled on to its box, stood there and GT7
+then stepped it out again, and ends when the car leaves the lane's speed limit behind. A
+spin shows no step, a car put back on the track stands at once and drives off without a
+second step, a menu restart drops the lap counter."""
 import collections
+import math
 
 STAND_MPS = 0.5        # the box shows readings slightly above zero
+ROLL_MPS = 3.0         # GT7 rolls the car on to its box at once; after a reset onto the track it stands
 STAND_S = 1.0          # the shortest stop, without any service, stands 1.6 s
 LANE_EXIT_MPS = 25.0   # the pit lane limit is 80 km/h
 VISIT_MAX_S = 180.0
 MIN_DRIVEN_M = 500.0   # loading and standing before this is the start of a session
-TYRE_DROP_C = 4.0
+TYRE_STEP_C = 0.3      # GT7 sets all four new tyres to one temperature in one packet
+TYRE_SPREAD_C = 0.1
 FUEL_RISE_L = 0.05
 AWAY_S = 2.0           # off track this long is the menu or a replay
 MAX_GAP_S = 2.0
+MAX_SPEED_MPS = 120.0
+JUMP_M = 30.0          # past what the car can drive; the shortest step into a lane is 80 m
+JUMP_GAP_S = 1.0       # after a longer silence a jump says nothing
+KICK_MPS = 2.0         # GT7 steps the car out at the lane's limit, faster than it can accelerate
+KICK_MPS2 = 15.0
+START_MPS = 5.0        # GT7 sets a standing car rolling at the pit entry, past any launch
+START_MPS2 = 20.0
 
 Stop = collections.namedtuple("Stop", ["lap", "entry", "exit", "stand_s", "tyres", "fuel_l", "line"])
 Stop.__doc__ = """`lap` is the counter at the entry, `entry` and `exit` are packet times, `stand_s`
@@ -2930,7 +2945,7 @@ the longest stand, `line` where the lap counter stepped: 'before' or 'after' the
 
 
 class _Visit(object):
-    __slots__ = ("lap", "entry", "stand", "longest", "stood_at", "tyres", "fuel", "stepped")
+    __slots__ = ("lap", "entry", "stand", "longest", "stood_at", "tyres", "fuel", "stepped", "rolled", "released")
 
     def __init__(self, lap, now):
         self.lap = lap
@@ -2941,15 +2956,35 @@ class _Visit(object):
         self.tyres = False
         self.fuel = 0.0
         self.stepped = None
+        self.rolled = False
+        self.released = False
 
     @property
     def stood(self):
         return self.longest >= STAND_S
 
 
+def _jumped(last, pkt, dt):
+    if dt > JUMP_GAP_S or None in (last.pos_x, last.pos_z, pkt.pos_x, pkt.pos_z):
+        return False
+    return math.hypot(pkt.pos_x - last.pos_x, pkt.pos_z - last.pos_z) > MAX_SPEED_MPS * dt + JUMP_M
+
+
+def _stepped(last, pkt, dt):
+    return pkt.loading or _jumped(last, pkt, dt)
+
+
+def _set_rolling(last, pkt, dt):
+    return last.speed_mps <= STAND_MPS and dt <= JUMP_GAP_S and pkt.speed_mps > START_MPS + START_MPS2 * dt
+
+
+def _new_tyres(before, now):
+    return max(now) - min(now) <= TYRE_SPREAD_C and max(abs(now[i] - before[i]) for i in range(4)) >= TYRE_STEP_C
+
+
 class Detector(object):
     """Fold packets; `update` returns the finished Stop with the packet that left the lane."""
-    __slots__ = ("_last", "_now", "_driven", "_away", "_visit")
+    __slots__ = ("_last", "_now", "_driven", "_away", "_visit", "rejected")
 
     def __init__(self):
         self._last = None
@@ -2957,6 +2992,7 @@ class Detector(object):
         self._driven = 0.0
         self._away = 0.0
         self._visit = None
+        self.rejected = False      # this packet ended a visit whose stand was no stop
 
     @property
     def in_box(self):
@@ -2969,9 +3005,24 @@ class Detector(object):
         return self._visit is not None
 
     @property
+    def in_lane(self):
+        """GT7 rolls the car through the pit lane: a stand now is one in the pits."""
+        return self._visit is not None and self._visit.rolled
+
+    @property
+    def known(self):
+        """It has seen enough of this session to tell a pit stop from any other stand."""
+        return self._driven >= MIN_DRIVEN_M
+
+    @property
     def standing(self):
         """The car stands in the pits now, long enough to count."""
         return self._visit is not None and self._visit.stand >= STAND_S
+
+    @property
+    def confirmed(self):
+        """GT7 stepped the car on after its stand: the visit is a pit stop."""
+        return self._visit is not None and self._visit.released
 
     @property
     def entry_lap(self):
@@ -2997,6 +3048,7 @@ class Detector(object):
     def update(self, pkt, now):
         last, self._last = self._last, pkt
         before, self._now = self._now, now
+        self.rejected = False
         if last is None:
             return None
         dt = max(0.0, now - before)
@@ -3011,7 +3063,8 @@ class Detector(object):
             return None
         if dt <= MAX_GAP_S:
             self._driven += max(0.0, pkt.speed_mps) * dt
-        if pkt.loading and self._visit is None and self._driven >= MIN_DRIVEN_M and last.lap >= 1:
+        if self._visit is None and (_stepped(last, pkt, dt) or _set_rolling(last, pkt, dt)) and self._driven >= MIN_DRIVEN_M \
+                and last.lap >= 1:
             self._visit = _Visit(last.lap, now)
         visit = self._visit
         if visit is None:
@@ -3019,24 +3072,32 @@ class Detector(object):
         if pkt.lap > last.lap:
             visit.stepped = now
         if now - visit.entry > VISIT_MAX_S and pkt.speed_mps > STAND_MPS:
-            self._visit = None
-            return self._stop(visit, now) if visit.stood else None
+            return self._end(visit, now)
         return self._fold(visit, last, pkt, now, dt)
 
+    def _end(self, visit, now):
+        self._visit = None
+        self.rejected = visit.stood and not visit.released
+        return self._stop(visit, now) if visit.released else None
+
     def _fold(self, visit, last, pkt, now, dt):
-        if pkt.speed_mps <= STAND_MPS:
+        if visit.stood and (_stepped(last, pkt, dt) or
+                            0.0 <= dt <= JUMP_GAP_S and pkt.speed_mps - last.speed_mps > KICK_MPS + KICK_MPS2 * dt):
+            visit.released = True
+        if pkt.speed_mps >= ROLL_MPS or dt > JUMP_GAP_S:
+            visit.rolled = True
+        if pkt.speed_mps <= STAND_MPS and visit.rolled:
             visit.stand += dt
             if visit.stand > visit.longest:
                 visit.longest, visit.stood_at = visit.stand, now
         else:
             visit.stand = 0.0
-        if all(last.tyre_temp[i] - pkt.tyre_temp[i] >= TYRE_DROP_C for i in range(4)):
+        if pkt.speed_mps <= STAND_MPS and _new_tyres(last.tyre_temp, pkt.tyre_temp):
             visit.tyres = True
         visit.fuel += max(0.0, pkt.fuel_level - last.fuel_level)
         if pkt.loading or pkt.speed_mps <= LANE_EXIT_MPS:
             return None
-        self._visit = None
-        return self._stop(visit, now) if visit.stood else None
+        return self._end(visit, now)
 
     @staticmethod
     def _stop(visit, now):

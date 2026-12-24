@@ -1,7 +1,7 @@
 # Sprint: one solo commentary event of twelve one-driver cars in one GT7 room. The director
 # switches to qualifying mode, the cars drive flying laps, then GT7 moves the room to its race
 # session with the cars on the qualifying grid and the director switches back to race mode.
-# Race Control starts a ten-lap race with two pit stops and a held three-second gap, then the
+# Race Control starts a ten-lap race with two pit stops in boxes after the finish line and a held three-second gap, then the
 # chequered flag. Program shows the capture and the driver dashboard, the live timing table
 # goes on air at the finish, and the producer stops the event.
 description = "Solo event: qualifying mode, flying laps, the race session on the qualifying grid, pits, a held gap, finish."
@@ -117,7 +117,7 @@ id = "register"
 at = "after:quali_mode"
 role = "drivers"
 do = "register"
-args = { stints = 1, start = "flying" }
+args = { stints = 1, start = "flying", box = "after" }
 expect = ["result('register').registered == 12"]
 
 [[step]]

@@ -469,7 +469,7 @@ def t_lap_emission_preserves_processing_and_service_reasons_separately():
     eng.update(tm.parse_packet(_packet(lap=2)), 101.0)
     for i in range(110):
         eng.update(tm.parse_packet(_packet(lap=2, speed_mps=50)), 101.1 + i / 10)
-    eng.update(tm.parse_packet(_packet(lap=2, flags=tm.FLAG_ON_TRACK | tm.FLAG_LOADING)), 112.1)
+    eng.update(tm.parse_packet(_packet(lap=2, speed_mps=16, flags=tm.FLAG_ON_TRACK | tm.FLAG_LOADING)), 112.1)
     for i in range(3, 7):
         eng.update(tm.parse_packet(_packet(lap=2, speed_mps=0)), 110.0 + i)
     eng.update(tm.parse_packet(_packet(lap=2, fuel_level=80)), 117.0)
@@ -478,6 +478,18 @@ def t_lap_emission_preserves_processing_and_service_reasons_separately():
     assert lap["capture_complete"] and lap["pit"]
     assert lap["reasons"] == ["paused, loading or off track", "pit lap", "standstill", "refuel"]
     assert lap["reason"] == lap["reasons"][0], "legacy consumers retain the first reason"
+
+
+def t_a_stand_after_a_reset_onto_the_track_marks_no_pit_lap():
+    eng, rows, t = tm.TelemetryEngine(), [], 100.0
+    eng.on_lap = rows.append
+    for lap, speed, flags, count in ((1, 50, 0, 1), (2, 50, 0, 200), (2, 0, tm.FLAG_LOADING, 1), (2, 0, 0, 40),
+                                     *((2, v, 0, 1) for v in range(1, 50)), (3, 50, 0, 1)):
+        for _ in range(count):
+            eng.update(tm.parse_packet(_packet(lap=lap, speed_mps=speed, flags=tm.FLAG_ON_TRACK | flags)), t)
+            t += 0.1
+    assert not rows[-1]["pit"] and rows[-1]["pit_entry_lap"] is None, rows[-1]
+    assert "standstill" in rows[-1]["reasons"] and "pit lap" not in rows[-1]["reasons"], rows[-1]["reasons"]
 
 
 def t_engine_standstill_lap_excluded():
@@ -1204,13 +1216,13 @@ def _pit_drive(eng, line):
     go(1, 30)
     go(2, 30)
     if line != "step":
-        go(2, .1, 0.0, loading)
+        go(2, .1, 16.0, loading)
     if line == "after":
         go(2, 1.6, 0.0)
         go(3, .1, 20.0, loading)
     else:
         go(2, 15, 0.0)
-        go(3, .1, 0.0, loading)
+        go(3, .1, 16.0, loading)
         go(3, 1.6, 0.0)
         go(3, .1, 20.0, loading)
     go(3, 3, 20.0)

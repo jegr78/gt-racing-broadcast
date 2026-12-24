@@ -36,8 +36,10 @@ MAX_CATCH_UP_S = 5.0        # a paused process resumes with a gap, not a replaye
 PACKETS_PER_TICK = 6        # one sample per batch at the probe's SAMPLE_EVERY
 PIT_IN_M = 250.0            # pit entry to the first box, and box to the pit exit
 BOX_BACK_M = 180.0          # the first box stands this far before the finish line
+BOX_AFTER_M = 80.0          # ... or this far after it: the lap counter then steps in the pit lane
 LAT_RAMP_M = 150.0
 BOX_LAT_M = 22.0
+LANE_MPS = 22.0             # GT7's pit lane limit
 STALL_M = 5.0               # boxes apart, the first one furthest forward
 GRID_GAP_M = 16.0
 RACE_MPS = 55.0
@@ -52,6 +54,7 @@ TYRE_CHANGE_S = 4.5         # the change stop's tyres, from the old car's stop (
 REFUEL_LPS = 3.0            # then refuelling until the next car leaves
 DEFAULT_TRACK_M = 1200.0
 STARTS = ("standing", "flying")
+BOXES = ("before", "after")
 FINISH_TAIL_S = 3.0            # a car runs on past the line after its flag, sending, as GT7 does
 SLOT_STEP_MPS = 0.12           # each grid slot down starts this much slower
 LAP_SPREAD_MPS = 0.45          # each lap's pace lies this far either way around the car's own
@@ -97,14 +100,16 @@ def device_address(car, stint):
     return f"198.51.100.{10 + car * 4 + stint % 4}"
 
 
-def packet(pid, lap, speed, x, z, last_ms, best_ms, fuel, fuel_cap=FUEL_CAP, position=None, cars=None):
+def packet(pid, lap, speed, x, z, last_ms, best_ms, fuel, fuel_cap=FUEL_CAP, position=None, cars=None,
+           loading=False):
     """One encrypted GT7 'A' packet with the fields the race engine reads; `position`
     and `cars` fill 0x84, which stays empty without them."""
     return gt7_crypto.encrypt(plain_packet(pid, lap, speed, x, z, last_ms, best_ms, fuel, fuel_cap,
-                                           position, cars), "A", iv=pid)
+                                           position, cars, loading), "A", iv=pid)
 
 
-def plain_packet(pid, lap, speed, x, z, last_ms, best_ms, fuel, fuel_cap=FUEL_CAP, position=None, cars=None):
+def plain_packet(pid, lap, speed, x, z, last_ms, best_ms, fuel, fuel_cap=FUEL_CAP, position=None, cars=None,
+                 loading=False):
     """`packet` before encryption, as a recording holds it."""
     b = bytearray(0x128)
     struct.pack_into("<I", b, gt7_telemetry.OFF_MAGIC, 0x47375330)
@@ -114,7 +119,8 @@ def plain_packet(pid, lap, speed, x, z, last_ms, best_ms, fuel, fuel_cap=FUEL_CA
     struct.pack_into("<h", b, gt7_telemetry.OFF_LAP, lap)
     struct.pack_into("<i", b, gt7_telemetry.OFF_BEST_MS, best_ms)
     struct.pack_into("<i", b, gt7_telemetry.OFF_LAST_MS, last_ms)
-    struct.pack_into("<H", b, gt7_telemetry.OFF_FLAGS, gt7_telemetry.FLAG_ON_TRACK)
+    struct.pack_into("<H", b, gt7_telemetry.OFF_FLAGS,
+                     gt7_telemetry.FLAG_ON_TRACK | (gt7_telemetry.FLAG_LOADING if loading else 0))
     struct.pack_into("<3f", b, gt7_telemetry.OFF_POS, x, 0.0, z)
     struct.pack_into("<i", b, 0x70, pid)
     if position is not None:
@@ -292,6 +298,7 @@ class Car:
         self.session = 0             # the GT7 lobby it drives in; 0x84 ranks each lobby on its own
         self.muted = False           # its sender stopped while the car drives on in the lobby
         self.early = False           # on a next car: it leaves its box without waiting for the go signal
+        self.stepped = False         # GT7 stepped it through the pit lane and no batch has said so yet
         self.hold = None             # (entry, seconds): it keeps that far behind that car until the flag
 
     @property
@@ -305,13 +312,13 @@ class Car:
 
 # What a chapter state keeps of a field, its cars and their senders; every runner-clock time
 # is kept as its age at the save and set back on the clock of the run that restores it.
-FIELD_STATE = ("spread", "fill", "flying", "positions", "rnd", "pace", "gap_m", "cars", "stint", "released_at",
+FIELD_STATE = ("spread", "fill", "box_side", "flying", "positions", "rnd", "pace", "gap_m", "cars", "stint", "released_at",
                "_release", "box_lead", "boxed", "chequered", "change_allowed", "next_stint",
                "_finish_order", "errors")
 FIELD_REBUILT = ("line", "_places", "send", "box_station", "outbox")
 CAR_STATE = ("k", "entry", "senders", "active", "odo", "lap", "base", "pace", "v", "fuel", "lat",
              "mode", "pit", "requests", "left_at", "flagged", "flag_sent_at", "next", "owner",
-             "fill", "session", "muted", "early", "hold")
+             "fill", "session", "muted", "early", "stepped", "hold")
 SENDER_STATE = ("name", "code", "pid", "last_ms", "best_ms", "line_t", "timed", "lap_1_valid")
 _TIMES = {"released_at", "left_at", "flag_sent_at", "line_t"}
 PIT_TIMES = ("stood", "go", "posted")
@@ -378,19 +385,22 @@ class Field:
     serialises a field with its lock."""
 
     def __init__(self, line_trace, send, seed=7, pace_mps=RACE_MPS, gap_m=GRID_GAP_M, positions=False,
-                 start="standing", spread=LAP_SPREAD_MPS, fill=None):
+                 start="standing", spread=LAP_SPREAD_MPS, fill=None, box="before"):
         """`positions` fills GT7's race position (0x84) with each car's place on the road. `start`
         is GT7's race start: standing, where lap 1 is no valid lap, or flying, where the cars
         leave the grid at racing speed and lap 1 counts. `spread` (m/s) bounds each lap's pace
         either way around the car's own. `fill` is the litres every next car refuels to at a
-        driver change; None gives each its own amount in NEXT_FILL_L."""
+        driver change; None gives each its own amount in NEXT_FILL_L. `box` puts the boxes before
+        or after the finish line."""
+        if box not in BOXES:
+            raise ValueError(f"the box is before or after the line, not {box!r}")
         if start not in STARTS:
             raise ValueError(f"the start is standing or flying, not {start!r}")
         if type(spread) not in (int, float) or not 0 <= spread <= LAP_SPREAD_MPS:
             raise ValueError(f"the lap spread is 0-{LAP_SPREAD_MPS} m/s, not {spread!r}")
         if fill is not None and (type(fill) not in (int, float) or not NEXT_START_FUEL < fill <= FUEL_CAP):
             raise ValueError(f"the fill is above {NEXT_START_FUEL:g} and up to {FUEL_CAP:g} litres, not {fill!r}")
-        self.spread, self.fill = spread, fill
+        self.spread, self.fill, self.box_side = spread, fill, box
         self.flying = start == "flying"
         self.line = Line(line_trace)
         self.positions = positions
@@ -410,7 +420,7 @@ class Field:
         self.change_allowed = False  # the broadcast switched stints: a staying driver or a dropped team's next car goes
         self.next_stint = None       # the open next lobby's stint until every team changed
         self._finish_order = []      # GT7 keeps a finished car at its finishing place
-        self.box_station = self.line.length - BOX_BACK_M
+        self.box_station = self._box_station()
         self.errors = 0
         self.outbox = []
 
@@ -429,6 +439,9 @@ class Field:
         car = Car(k, entry, senders, base, FUEL_CAP - 0.6 * k, self.gap_m)
         self.cars.append(car)
         return car
+
+    def _box_station(self):
+        return self.line.length + (BOX_AFTER_M if self.box_side == "after" else -BOX_BACK_M)
 
     def car(self, entry):
         for c in self.cars:
@@ -699,10 +712,10 @@ class Field:
         f = cls.__new__(cls)
         f.line = Line(line_trace)
         f.send, f._places, f.outbox = send, {}, []
-        f.box_station = f.line.length - BOX_BACK_M
         for k in FIELD_STATE:
             if k not in ("rnd", "cars", "_finish_order", "released_at"):
                 setattr(f, k, doc[k])
+        f.box_station = f._box_station()
         version, internal, gauss = doc["rnd"]
         f.rnd = random.Random()
         f.rnd.setstate((version, tuple(internal), gauss))
@@ -826,7 +839,7 @@ class Field:
         if car.mode in ("dropped", "off"):
             return
         length = self.line.length
-        before, speed = car.odo, 0.0
+        before, speed, stepped = car.odo, 0.0, False
         if car.mode == "drive":
             car.v += max(-3.0, min(2.0, self._target_speed(car) - car.v)) * dt * 2
             speed = car.v
@@ -848,6 +861,8 @@ class Field:
             p = car.pit
             brake = p["v0"] ** 2 / (2 * p["stop"])
             speed = max(0.6, math.sqrt(max(0.0, p["v0"] ** 2 - 2 * brake * p["p"])))
+            stepped = speed < LANE_MPS and not p.get("stepped")
+            p["stepped"] = p.get("stepped") or stepped
             p["p"] = min(p["stop"], p["p"] + speed * dt)
             car.odo = p["start_odo"] + p["p"]
             car.lat = BOX_LAT_M * min(1.0, max(0.0, (p["p"] - (p["stop"] - LAT_RAMP_M)) / LAT_RAMP_M))
@@ -863,7 +878,7 @@ class Field:
                 car.pit["posted"] = now
             if self._stand_done(car, now):
                 car.fuel = car.fill if car.owner is not None else FUEL_CAP
-                car.mode, car.pit["q"], car.left_at = "pit_out", 0.0, now
+                car.mode, car.pit["q"], car.left_at, stepped = "pit_out", 0.0, now, True
                 if car.owner is not None and not car.early:
                     self._take_over(car)
         elif car.mode == "pit_out":
@@ -883,23 +898,26 @@ class Field:
             if self.chequered and not car.flagged and car.owner is None:
                 car.flagged = True
                 self._finish_order.append(car)
+        car.stepped = car.stepped or stepped
         if not post:
             return
+        stepped, car.stepped = car.stepped, False
         x, z = self.line.at(car.odo, car.lat)
         place = self._places.get(id(car), (None, None))
         if not car.muted:
-            self._post(car.sender, car.lap, speed, x, z, car.fuel, place)
+            self._post(car.sender, car.lap, speed, x, z, car.fuel, place, stepped)
         if car.flagged and car.flag_sent_at is None:
             car.flag_sent_at = now
 
-    def _post(self, sender, lap, speed, x, z, fuel, place=(None, None)):
+    def _post(self, sender, lap, speed, x, z, fuel, place=(None, None), stepped=False):
+        """`stepped`: GT7 sets the loading flag as it steps the car into the pit lane and out of its box."""
         if sender.code is None:
             return
         batch = []
         for _ in range(PACKETS_PER_TICK):
             sender.pid += 1
             batch.append(packet(sender.pid, lap, speed, x, z, sender.last_ms, sender.best_ms, fuel,
-                                position=place[0], cars=place[1]))
+                                position=place[0], cars=place[1], loading=stepped))
         self.outbox.append((sender.code, telemetry_probe.encode_batch(batch)))
 
 

@@ -157,6 +157,7 @@
                  go_given: "GO given", go_out: "box exit ending a GO countdown",
                  rejoin: "rejoin", change: "change override", settings: "settings",
                  early_exit: "early box exit", early_exit_dismiss: "early box exit dismissed",
+                 session_doubt: "possible new session", session_new: "new session confirmed", session_same: "same session confirmed",
                  reassign: "reassign", disconnect: "disconnect", red_flag_cover_down: "cover down",
                  fastest: "fastest lap", quali: "qualifying time", quali_lap: "qualifying lap", compound: "tyre compound",
                  quali_advance: "segment entrants confirmed", quali_advance_clear: "segment entrants withdrawn",
@@ -471,6 +472,12 @@
       return {entry: e.entry, conn: e.early_exit.conn, driver: e.early_exit.driver, anchors: e.early_exit.anchors || []};
     });
   }
+  // The teams whose GT7 data looks like a new session without proof: Race Control decides each.
+  function sessionDoubts(r) {
+    return ((r && r.entries) || []).filter(function (e) { return e.session_doubt; }).map(function (e) {
+      return {entry: e.entry, lap: e.session_doubt.lap};
+    });
+  }
   // A hand DC Race Control may still withdraw: confirmed, its car not back, its race not reset.
   function handOpen(ev) {
     return !!(ev && ev.hand && ev.state === "confirmed" && ev.returned == null && !ev.reset_at);
@@ -745,8 +752,8 @@
     var staleNote = el("div", {cls: "msg err", role: "alert"});
     staleNote.hidden = true;
     var STALE_POLLS = 3;
-    var PIT_HINT = "Estimated: a stop counts when the car stands off the racing line, so a beached car " +
-      "or a red flag stop beside the track counts too. Correct it with the pit correction.";
+    var PIT_HINT = "A stop counts once GT7 stepped the car on in the pit lane, a few seconds after its stand. " +
+      "Correct it with the pit correction.";
     var SETS_HINT = "Tyre sets per compound: the start, each lobby change, a restart set to a new set and " +
       "each pit stop Race Control confirmed as a tyre change.";
     function say(text, err, where) {
@@ -970,6 +977,27 @@
           from, change,
           button("Keep old car", "big", "early_keep\u0000" + m.entry, function () {
             act("/drivers/race/early-exit-dismiss", {entry: m.entry}, "Early box exit dismissed: " + m.entry);
+          })]);
+      }));
+    }
+    // The team's standings run on until Race Control says otherwise.
+    var doubtList = el("div", {cls: "early"});
+    var doubtBox = el("div", {cls: "ask", role: "alert", hidden: ""}, [doubtList]);
+    var doubtKey = null;
+    function renderDoubts(r) {
+      var doubts = sessionDoubts(r);
+      doubtBox.hidden = !doubts.length;
+      var key = JSON.stringify(doubts);
+      if (key === doubtKey) return;
+      doubtKey = key;
+      doubtList.replaceChildren.apply(doubtList, doubts.map(function (d) {
+        return el("div", {cls: "row"}, [
+          el("strong", {cls: "grow", text: d.entry + ": new GT7 session? Its best lap was cleared in lap " + d.lap}),
+          button("New session", "warn big", "session_new\u0000" + d.entry, function () {
+            act("/drivers/race/session-doubt", {entry: d.entry, new: true}, "New session: " + d.entry);
+          }),
+          button("Same session", "big", "session_same\u0000" + d.entry, function () {
+            act("/drivers/race/session-doubt", {entry: d.entry, new: false}, "Same session: " + d.entry);
           })]);
       }));
     }
@@ -1957,7 +1985,7 @@
         el("div", {cls: "row restart-choice"}, [restart, restartTyres]),
         el("div", {cls: "row restart-choice"}, [release, endRace]),
         askBox,
-        earlyBox,
+        earlyBox, doubtBox,
         hudRow,
         redBanner, msgs.live, lastChange],
       race: [restartBox, el("div", {cls: "row", style: "flex-wrap: nowrap"}, [raceStart, startNote]), unlockRow, gridBox, raceNote, raceTable, stintBox, evTitle,
@@ -2014,7 +2042,7 @@
     });
     // Without driver telemetry (#1572) the desk keeps the HUD message, Final lap, the red flag, SAFETY CAR and VSC.
     [lapLine, mode, laps, finish, finishDue, classLapRow, restart, restartTyres, release, endRace, frozenNote,
-     askBox, earlyBox].concat(fullRedFlag ? [] : [redFlag]).forEach(function (e) { e.classList.add("dd-tele"); });
+     askBox, earlyBox, doubtBox].concat(fullRedFlag ? [] : [redFlag]).forEach(function (e) { e.classList.add("dd-tele"); });
 
     function keepSelect(sel, items) {
       var cur = sel.value;
@@ -2067,6 +2095,7 @@
       renderStints(r);
       renderQuestion(r);
       renderEarly(r);
+      renderDoubts(r);
       renderRestart(r);
       renderGrid(r);
       var red = r.red_flag;
@@ -2147,6 +2176,8 @@
                         e.rejoin ? el("span", {cls: "pill amb", text: "Rejoin"}) : null,
                         e.early_exit ? el("span", {cls: "pill bad", text: "Early box exit",
                           title: fitName(e.early_exit.driver, NAME_MAX) + " left the box before its old car stood"}) : null,
+                        e.session_doubt ? el("span", {cls: "pill amb", text: "New session?",
+                          title: "GT7 cleared its best lap in lap " + e.session_doubt.lap}) : null,
                         e.position_mismatch ? el("span", {cls: "pill amb", text: "GT7 P" + e.gt7_position,
                                                            title: "GT7's position disagrees with the distance order"}) : null])]),
           el("td", {cls: "num", text: String(e.pit_stops), title: PIT_HINT}),

@@ -4622,6 +4622,9 @@ def t_both_desks_resolve_a_driver_change_hiccup_with_their_identity():
         assert (removed["action"], removed["who"], removed["held_gap"]) == ("correct", "race_control:dave", False), \
             removed
         assert post("/console/drivers/race/early-exit-dismiss", "alice", entry="A")[0] == 403
+        st, body = post(rc + "session-doubt", "dave", entry="A", new=False)
+        assert (st, body.get("error")) == (400, "that team has no session change to decide"), (st, body)
+        assert post("/console/drivers/race/session-doubt", "alice", entry="A", new=False)[0] == 403
     finally:
         srv.shutdown()
     svc, _feed, _cars, _path, _league = tdr._hiccup_service()
@@ -4629,7 +4632,7 @@ def t_both_desks_resolve_a_driver_change_hiccup_with_their_identity():
     port = srv.server_address[1]
     try:
         for action, body in (("estimate", {"entry": "B", "ref": "A", "seconds": 1.0}),
-                             ("early-exit-dismiss", {"entry": "A"})):
+                             ("early-exit-dismiss", {"entry": "A"}), ("session-doubt", {"entry": "A", "new": True})):
             assert post(rc + action, "dave", **body)[1].get("error") == "unknown entry", \
                 f"{action} names roster entries only"
     finally:
