@@ -5971,6 +5971,140 @@ def t_a_reference_line_starting_far_past_the_finish_adds_no_lap():
             f"the first crossing moves the count onto the line, never a lap on ({start}): {done}"
 
 
+# -- a start line past the finish line (#1671) ----------------------------------------
+START_M = 826.0
+
+
+class StartLineCar(GridCar):
+    """GT7 on a layout whose start line lies `START_M` past the finish line: the counter
+    steps from 0 to 1 at the start line while the car rolls over it."""
+
+    def __init__(self, race, entry, behind):
+        super().__init__(race, entry, behind - START_M)
+        self.counter = 0
+
+    def tick(self, t, v, send=True, pit=False):
+        if self.counter == 0 and self.along + v / HZ >= START_M:
+            self.counter = 1
+        super().tick(t, v, send, pit)
+
+
+def _start_line_race(start, **kw):
+    race = rd.Race(_rotated(start), formation=False, **kw)
+    return race, [StartLineCar(race, e, g) for e, g in (("A", 20), ("B", 40), ("C", 60))]
+
+
+def t_a_start_line_past_the_finish_counts_every_lap_at_the_finish():
+    for start in (0.0, START_M):                      # the reference line starts at the finish or at the grid
+        for multi in (False, True):
+            race, cars = _start_line_race(start, multi_lobby=multi)
+            t, laps = 0.0, []
+            while cars[0].counter < 5:
+                t += 1.0 / HZ
+                for c in cars:
+                    c.tick(t, 50)
+                laps.append(_row(race, "A", t)["laps"])
+            case = f"reference start {start:.0f}, multi {multi}"
+            assert laps[-1] == 4, f"GT7 completed four laps ({case}): {laps[-1]}"
+            assert all(b >= a for a, b in zip(laps, laps[1:], strict=False)), f"no lap taken back ({case})"
+            for _ in range(20):
+                t += 1.0 / HZ
+                for c in cars:
+                    c.tick(t, 50)
+            assert _order(race, t) == ["A", "B", "C"] and [_row(race, e, t)["laps"] for e in "ABC"] == [4] * 3, case
+            assert abs(_row(race, "C", t)["gap_s"] - 0.8) < 0.15, \
+                f"40 m at 50 m/s, whichever car's line was corrected first ({case}): {_row(race, 'C', t)}"
+
+
+def t_a_start_line_past_the_finish_ends_the_race_on_its_last_lap():
+    for start in (0.0, START_M):
+        race, cars = _start_line_race(start, lap_count=4)
+        done, _t = _finish_points(race, cars, 0.0, 50, 4.5 * L)
+        assert len(done) == 3 and all(abs(a - 4 * L) < 10 for a in done.values()), \
+            f"each car finishes at the finish line of lap 4, {4 * L:.0f} m: {done}"
+
+
+def t_a_late_sender_corrects_a_line_the_field_took_from_the_start():
+    race, cars = _start_line_race(0.0)
+    late = StartLineCar(race, "D", 80)
+    t = 0.0
+    while cars[0].counter < 4:
+        t += 1.0 / HZ
+        for c in cars:
+            c.tick(t, 50)
+        late.tick(t, 50, send=t > 15)
+    assert race._circ(race._shared_line, 0.0) < rd.SNAP_M, f"the field agrees on the finish: {race._shared_line}"
+    for _ in range(20):
+        t += 1.0 / HZ
+        for c in (*cars, late):
+            c.tick(t, 50)
+    assert _row(race, "D", t)["laps"] == 3, _row(race, "D", t)
+
+
+def t_the_next_drivers_car_takes_the_fields_line_over_its_own_start():
+    race, cars = _start_line_race(0.0)
+    t = 0.0
+    while cars[2].counter < 3:
+        t += 1.0 / HZ
+        for c in cars:
+            c.tick(t, 50)
+    new = rd._Car("n", "Driver")
+    new.line_s = START_M                               # its counter stepped onto lap 1 at the start line
+    assert race._circ(race._line_of(new), 0.0) < rd.SNAP_M, race._line_of(new)
+    new.line_s, new.line_ok = 100.0, True
+    assert race._line_of(new) == 100.0, "its own crossing of the finish counts before the field's"
+    alone = rd.Race(TRACE, formation=False)
+    new.line_ok = False
+    assert alone._line_of(new) == 100.0, "without a field its start is all there is"
+
+
+def t_a_rejected_sample_corrects_no_line():
+    race, cars = _start_line_race(0.0)
+    t = 0.0
+    while cars[0].along < START_M + 1000:
+        t += 1.0 / HZ
+        for c in cars:
+            c.tick(t, 50)
+    car = race._cars["a"]
+    before = _row(race, "A", t)["distance_m"], car.line, car.line_s, car.line_ok
+    x, z = _pos(cars[0].along + L / 3)
+    race.update("A", "a", "Driver", {"t": t + 0.1, "lap": 2, "x": x, "z": z, "speed_kmh": 180.0,
+                                     "on_track": True, "race_position": None, "last_ms": -1})
+    after = _row(race, "A", t)["distance_m"], car.line, car.line_s, car.line_ok
+    assert after == before, f"a jump of a third of a lap moves neither the car nor its line: {before} {after}"
+
+
+def t_a_sender_joining_just_before_the_line_counts_its_lap():
+    race = rd.Race(TRACE, formation=False)
+    cars = [GridCar(race, e, g) for e, g in (("A", 20), ("B", 40), ("C", 60), ("D", 80))]
+    t = 0.0
+    while cars[3].along < 3.5 * L:
+        t += 1.0 / HZ
+        for c in cars:
+            c.tick(t, 50, send=c.entry != "D" or c.along > 3 * L - 40)
+    row = _row(race, "D", t)
+    assert row["laps"] == 3 and abs(row["distance_m"] - cars[3].along) < 10, (row["distance_m"], cars[3].along)
+
+
+def t_a_counter_step_in_the_pit_lane_never_corrects_the_line():
+    race = rd.Race(TRACE, formation=False)
+    car = GridCar(race, "A", 20)
+    car.counter, t = 0, 0.0
+    while car.along < L - 600:
+        t += 1.0 / HZ
+        if car.counter == 0 and car.along + 5 >= 0:
+            car.counter = 1
+        car.tick(t, 50)
+    assert race._circ(race._cars["a"].line_s, 0.0) < 10
+    car.along += 300                                  # GT7 steps the car into the lane, beside the line
+    for i in range(30):
+        t += 1.0 / HZ
+        car.counter += i == 10
+        car.tick(t, 20)
+    line = race._cars["a"].line_s
+    assert car.counter == 2 and race._circ(line, 0.0) < 10, f"the line stays where the car crossed it: {line}"
+
+
 def t_a_counter_step_in_the_box_survives_a_sender_gap():
     race = rd.Race(TRACE, formation=True)
     car = GridCar(race, "A", 20)
