@@ -5896,8 +5896,8 @@ class GridCar:
     """GT7 in a race from a grid behind the line: the counter reads 1 there and stays 1
     over the start, then steps at each crossing of the line."""
 
-    def __init__(self, race, entry, behind):
-        self.race, self.entry, self.along, self.counter = race, entry, -behind, 1
+    def __init__(self, race, entry, behind, counter=1):
+        self.race, self.entry, self.along, self.counter = race, entry, -behind, counter
 
     def tick(self, t, v, send=True, pit=False):
         before = self.along
@@ -5980,8 +5980,7 @@ class StartLineCar(GridCar):
     steps from 0 to 1 at the start line while the car rolls over it."""
 
     def __init__(self, race, entry, behind):
-        super().__init__(race, entry, behind - START_M)
-        self.counter = 0
+        super().__init__(race, entry, behind - START_M, counter=0)
 
     def tick(self, t, v, send=True, pit=False):
         if self.counter == 0 and self.along + v / HZ >= START_M:
