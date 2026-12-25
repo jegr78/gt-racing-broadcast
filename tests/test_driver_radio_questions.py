@@ -216,14 +216,13 @@ def t_commands_and_unbound_followups_never_execute_controls_or_reuse_old_context
             else:raise AssertionError('Invalid question accepted')
 
 
-def t_followup_context_contains_the_prior_answer_and_validated_interpretation():
+def t_followup_context_contains_the_prior_answer():
     with tempfile.TemporaryDirectory() as d:
         f=Fixture(d);state=f.poll()
         first=f.service.question('Fuel range?',state['binding'])
-        assert f.service.attach(first['id'],first['epoch'],{'explanation':'Fuel range may change.','ai_state':'ready'})
         second=f.service.question('And one more lap?',state['binding'])
         context=second['conversation'][-1]
-        assert first['text'] in context['answer'] and 'Fuel range may change.' in context['answer']
+        assert first['text']==context['answer']
         assert context['question']==first['question'] and 'id' not in context
         for _ in range(6):f.service.question('What about pace?',state['binding'])
         assert len(f.service.history()['messages'][-1]['conversation'])==4

@@ -240,6 +240,7 @@ def t_native_text_completion_does_not_discard_inflight_ai():
         h=Harness(d)
         h.f.access.update({'expected':1,'providers':{'speech':False},'features':features(True,True,'fixture')})
         h.f.poll();message=h.f.request()
+        h.f.service._messages[message['id']]['ai_state']='pending'  # as an AI Coach message with an explanation
         entered,release=threading.Event(),threading.Event()
         class AI:
             def explain(self,*args):
@@ -270,7 +271,7 @@ def t_explanation_uses_the_feature_agent():
                 owner={'profile':Path(d).name,'subject':'local:producer'}
                 message=f.service.publish_coach('Brake a little later into turn one.',{},owner,'training-token',
                     authorize=lambda:True,ready=lambda:True,allow_ai=True,completed_at=f.service.wall(),latest=True)
-            assert message['source']==source and message['ai_state']=='pending'
+            assert message['source']==source and message['ai_state']==('pending' if source=='coach' else 'not_requested')
             class AI:
                 requested=[]
                 def explain(self,agent,*args):
@@ -278,7 +279,7 @@ def t_explanation_uses_the_feature_agent():
             ai=AI();requested=ai.requested
             worker=providers.Enricher(f.service,ai=ai)
             worker.step('ai');worker.close()
-            assert requested==[source+'-agent'],(source,requested)
+            assert requested==(['coach-agent'] if source=='coach' else []),(source,requested)
 
 
 def t_stopped_enricher_cannot_publish_a_completed_attachment():
@@ -305,7 +306,7 @@ def t_unconfigured_services_and_voice_disable_make_no_calls():
         worker.step('audio');worker.step('ai')
         current=f.service.history()['messages'][-1]
         assert current['id']==message['id'] and current['audio_state']=='unconfigured'
-        assert current['ai_state']=='unconfigured'
+        assert current['ai_state']=='not_requested'
         worker.close()
 
 

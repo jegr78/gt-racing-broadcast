@@ -51,6 +51,80 @@ def t_an_armed_capture_listens_without_wake_and_gives_up_without_speech():
     assert all(state.feed(silence,False) is None for _ in range(30))
 
 
+class Spoken:
+    """A recogniser that reads each chunk as a script: None runs on, a tuple ends an utterance."""
+    def __init__(self,last=(),partial=False):self.last,self.partial=last,partial
+    def stream(self,pcm):return pcm if isinstance(pcm,tuple) else None
+    def finish(self):return self.last
+    def speaking(self):return self.partial
+
+
+def _window(answer,chunks,limit=200):
+    for n in range(limit):
+        try:heard=answer.feed(chunks.get(n,b'\0'*2560))
+        except ValueError as exc:return exc,(n+1)*2560/32000
+        if heard:return heard,(n+1)*2560/32000
+    raise AssertionError('the window never ended')
+
+
+def t_noise_never_ends_an_answer_window():
+    got,at=_window(r.Answer(Spoken(),5),{10:(),30:('yes',.9)})
+    assert got==('yes',.9) and at<3,(got,at)
+    got,at=_window(r.Answer(Spoken(),5),{10:(),20:()})
+    assert str(got)=='utterance_timeout' and 4.9<at<5.3,(got,at)
+
+
+def t_an_unsure_word_leaves_the_rest_of_the_window_for_a_clear_one():
+    assert _window(r.Answer(Spoken(),5),{10:('this',.4),30:('yes',.9)})[0]==('yes',.9)
+    got,at=_window(r.Answer(Spoken(),5),{10:('this',.4)})
+    assert isinstance(got,r.Uncertain) and got.heard=='this' and 4.9<at<5.3,(got,at)
+
+
+def t_an_answer_begun_in_the_window_may_end_after_it():
+    assert _window(r.Answer(Spoken(partial=True),5),{75:('racing hard',.9)})[0]==('racing hard',.9)
+    got,at=_window(r.Answer(Spoken(partial=True,last=('hard',.8)),5),{})
+    assert got==('hard',.8) and 6.9<at<7.2,('the grace is bounded',got,at)
+
+
+def t_an_answer_on_the_closing_signal_counts_but_older_speech_does_not():
+    answer=r.Answer(Spoken(),5);fed=[]
+    answer.recogniser.stream=fed.append
+    for n in range(100):answer.hold(bytes([n])*2560)
+    answer.feed(b'\0'*2560)
+    assert sum(map(len,fed[:-1]))<=r.HELD_ROLL+2560 and fed[-2]==bytes([99])*2560,len(fed)
+
+
+def t_a_pause_after_the_wake_phrase_still_gets_the_question():
+    import driver_radio_setup_voice as voice
+    window=lambda chunks:_window(r.Answer(Spoken(),5,voice.wake_only),chunks)
+    assert window({5:('hey jeff',.9),30:('position',.9)})[0]==('position',.9)
+    assert window({5:('hey jeff fuel',.9)})[0]==('hey jeff fuel',.9)
+    got,at=window({5:('hey jeff',.9)})
+    assert isinstance(got,r.Uncertain) and got.heard=='hey jeff',(got,at)
+    assert voice.wake_only('hey jeff') and not voice.wake_only('hey jeff fuel') and not voice.wake_only('yes') and not voice.wake_only('')
+
+
+def t_the_worker_reports_the_wake_phrase_before_the_question_is_complete():
+    import driver_radio_voice_worker as worker
+    script=[b'\0'*2560]*4;events=[]
+    class Vosk:
+        def __init__(self,*args,phrase=None,words=None):self.n=0
+        def wake(self,pcm,phrase):self.n+=1;return self.n==2
+        def stream(self,pcm):self.n+=1;return ('hey jeff fuel',.9) if self.n>=4 else None
+        def close(self):pass
+    class Proc:
+        def __init__(self,*args,**kwargs):self.stdout=io.BytesIO(b''.join(script))
+        def poll(self):return 0
+    saved=worker.recognition.Vosk,worker.subprocess.Popen,worker.shutil.which,worker.emit
+    worker.recognition.Vosk,worker.subprocess.Popen=Vosk,Proc
+    worker.shutil.which,worker.emit=lambda name:'ffmpeg',lambda event,**fields:events.append((event,fields.get('text')))
+    try:
+        worker.run(dict(version=1,platform='linux',microphone='source.id',language='en',wake='hey_jeff',stt='vosk',
+            paths={'library':'lib','en':'en','de':'de'},whisper_exe='',whisper_model='',google_key='',listen_s=None,hold=False,grammar=None))
+    finally:worker.recognition.Vosk,worker.subprocess.Popen,worker.shutil.which,worker.emit=saved
+    assert events==[('listening',None),('woke',None),('question','hey jeff fuel')],events
+
+
 def t_cloud_transcriber_only_receives_the_bounded_utterance_and_selected_language():
     calls=[]
     class Reply:

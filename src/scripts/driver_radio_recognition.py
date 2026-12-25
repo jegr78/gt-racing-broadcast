@@ -1,5 +1,6 @@
 """Local prepared wake recognition and bounded post-wake transcription adapters."""
 import base64
+import collections
 import ctypes
 import io
 import json
@@ -18,6 +19,11 @@ from driver_radio_voice_config import PHRASES
 
 PCM_MAX=16*32000
 PRE_ROLL=2*32000
+CONFIDENCE_MIN=.65
+# An answer begun inside the window may end this much later.
+ANSWER_GRACE_S=2
+# The end of a held capture that still counts: an answer given on the closing signal.
+HELD_ROLL=16000
 
 
 def capture_args(platform,microphone):
@@ -58,6 +64,41 @@ class Utterance:
             self.buffer.clear();self.active=False;return b''
         if self.after>=16000 and self.quiet>=25600:
             result=bytes(self.buffer);self.buffer.clear();self.active=False;return result
+        return None
+
+
+class Answer:
+    """One window of *listen_s* seconds, recognised while the driver speaks (#1660). Noise in
+    which *recogniser* hears no word never ends it, nor does text that is *unfinished*."""
+    def __init__(self,recogniser,listen_s,unfinished=lambda text:False):
+        self.recogniser=recogniser;self.unfinished=unfinished;self.left=int(listen_s*32000);self.unsure=None;self.held=collections.deque()
+
+    def hold(self,pcm,limit=HELD_ROLL):
+        """Audio from before the window opens: only its last *limit* bytes are kept."""
+        self.held.append(pcm)
+        while sum(map(len,self.held))-len(self.held[0])>=limit:self.held.popleft()
+
+    def feed(self,pcm):
+        """None while listening, then (text, confidence). Raises Uncertain when words were heard
+        but none clearly, ValueError('utterance_timeout') when there were none."""
+        while self.held:
+            answer=self._words(self.recogniser.stream(self.held.popleft()))
+            if answer:return answer
+        self.left-=len(pcm)
+        words=self.recogniser.stream(pcm) if pcm else None
+        if words is None and self.left<=0 and (not self.recogniser.speaking() or self.left<=-ANSWER_GRACE_S*32000):
+            words=self.recogniser.finish()
+        answer=self._words(words)
+        if answer:return answer
+        if words is None or self.left>0:return None
+        if self.unsure:raise Uncertain(*self.unsure)
+        raise ValueError('utterance_timeout')
+
+    def _words(self,words):
+        if not words:return None
+        heard,confidence=words
+        if confidence>=CONFIDENCE_MIN and not self.unfinished(heard):return clean_text(heard),confidence
+        self.unsure=words
         return None
 
 
@@ -119,6 +160,28 @@ class Vosk:
         doc=json.loads(raw)
         return (' '+phrase+' ') in (' '+(doc.get('text') or doc.get('partial') or '')+' ')
 
+    @staticmethod
+    def _heard(parts):
+        """(words, mean confidence); a grammar recogniser marks out-of-vocabulary speech as [unk]."""
+        words=[word for part in parts for word in part.get('result',[]) if word.get('word')!='[unk]']
+        return (' '.join(str(w.get('word','')) for w in words)[:400],
+                sum(w.get('conf',0) for w in words)/len(words) if words else 0.0)
+
+    def stream(self,pcm):
+        """None while an utterance runs; at its end its (words, confidence), or () without a word."""
+        if not self.lib.vosk_recognizer_accept_waveform(self.rec,pcm,len(pcm)):return None
+        heard=self._heard([json.loads(self.lib.vosk_recognizer_result(self.rec))])
+        return heard if heard[0] else ()
+
+    def finish(self):
+        heard=self._heard([json.loads(self.lib.vosk_recognizer_final_result(self.rec))])
+        return heard if heard[0] else ()
+
+    def speaking(self):
+        """Whether the running utterance holds a known word."""
+        partial=json.loads(self.lib.vosk_recognizer_partial_result(self.rec)).get('partial') or ''
+        return any(word!='[unk]' for word in partial.split())
+
     def transcribe(self,pcm):
         wav_bytes(pcm)
         parts=[]
@@ -127,11 +190,8 @@ class Vosk:
             if self.lib.vosk_recognizer_accept_waveform(self.rec,chunk,len(chunk)):
                 parts.append(json.loads(self.lib.vosk_recognizer_result(self.rec)))
         parts.append(json.loads(self.lib.vosk_recognizer_final_result(self.rec)))
-        # A grammar recogniser marks out-of-vocabulary speech as [unk].
-        words=[word for part in parts for word in part.get('result',[]) if word.get('word')!='[unk]']
-        heard=' '.join(str(w.get('word','')) for w in words)[:400]
-        self.confidence=sum(w.get('conf',0) for w in words)/len(words) if words else 0.0
-        if not words or self.confidence<.65:raise Uncertain(heard,self.confidence)
+        heard,self.confidence=self._heard(parts)
+        if not heard or self.confidence<CONFIDENCE_MIN:raise Uncertain(heard,self.confidence)
         return clean_text(heard)
 
     def close(self):

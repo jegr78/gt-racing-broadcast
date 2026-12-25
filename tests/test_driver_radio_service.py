@@ -74,10 +74,22 @@ def t_preset_deduplication_cannot_reuse_an_alert_question_or_old_facts():
             assert f.request('fuel')['id']==result['id'], 'identical current presets still share work'
 
 
+def explained(f,message):
+    """An AI Coach message with the optional explanation still to come has this state."""
+    f.service._messages[message['id']]['ai_state']='pending'
+
+
+def t_measured_engineer_answers_ask_no_ai():
+    with tempfile.TemporaryDirectory() as d:
+        f=Fixture(d);state=f.poll();f.request('fuel');f.service.question('fuel',state['binding'])
+        assert [m['ai_state'] for m in f.service.history()['messages']]==['not_requested']*2
+        assert f.service.enrichment_work('ai') is None
+
+
 def t_current_ai_can_finish_after_playback_without_reviving_audio():
     for outcome in ('text_only','spoken','failed'):
         with tempfile.TemporaryDirectory() as d:
-            f=Fixture(d);f.poll();message=f.request();ticket=f.service.take_playback()
+            f=Fixture(d);f.poll();message=f.request();explained(f,message);ticket=f.service.take_playback()
             f.service.finish_playback(ticket.id,outcome)
             work=f.service.enrichment_work('ai')
             assert work and work['id']==message['id']
@@ -90,7 +102,7 @@ def t_current_ai_can_finish_after_playback_without_reviving_audio():
         with tempfile.TemporaryDirectory() as d:
             f=Fixture(d);f.poll();allowed=[True]
             message=f.service.request('fuel',assessment.binding(f.snap),requester='driver',authorization=lambda allowed=allowed:allowed[0])
-            ticket=f.service.take_playback();f.service.finish_playback(ticket.id,'text_only')
+            explained(f,message);ticket=f.service.take_playback();f.service.finish_playback(ticket.id,'text_only')
             if invalidation=='expiry':f.at+=31
             elif invalidation=='revocation':allowed[0]=False
             else:f.snap['context_revision']+=1
