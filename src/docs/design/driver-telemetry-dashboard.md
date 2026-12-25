@@ -201,8 +201,8 @@ director.
   line's start, where reference laps begin; its first own crossing moves its distance
   once to the lap GT7's counter gives there, by the difference to the start, which is
   zero on a line that starts at the finish line. The downloaded line of Spa 24h Layout (`d60ebc`) starts
-  past La Source and closes over it with a 193 m chord, so there the move is about
-  190 m; a reference line of that layout that starts at the finish line removes it.
+  past La Source and closes over it with a 193 m chord. The layout differs from the full
+  circuit (`3c4be1`) only in the pit lane, so `gt7_tracks` gives it that line (#1670).
 - **Driver change** (multi-lobby layer). Each team changes on its own cars, never on
   the broadcast stint switch: once its old car stands in the box, the new driver's car
   leaving the next lobby's box takes over, however late. Each team counts its own lobby;
