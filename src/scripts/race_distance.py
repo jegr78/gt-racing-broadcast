@@ -6,7 +6,9 @@ on the grid (0 where the grid lies behind the line) and steps once per lap, on t
 at the finish line, but on a layout whose line runs through the pit lane also in the
 pit lane or while the car stands in its box. The finish line's station on the picked
 layout's line is learned per car from its own crossing: a counter step onto lap 1 or
-later on track, on the line, moving, and within CROSSING_GAP_S of its last sample. A car that has not crossed yet uses the
+later on track, on the line, moving, and within CROSSING_GAP_S of its last sample. The
+step onto lap 1 happens at the start line, which on some layouts lies elsewhere, so the
+first crossing onto lap 2 or later corrects it once. A car that has not crossed yet uses the
 agreeing medoid of the counting cars of at least LINE_QUORUM entries, so one sender
 cannot move it for everyone; once agreed it stays. Without either a car counts from
 the reference line's start, where reference laps begin; its first own crossing moves
@@ -217,7 +219,7 @@ CAR_STATE = {
     "conn": "s", "name": "s", "t": "t", "lap": "i?", "s": "n", "lateral": "n", "speed": "n",
     "position": "i?", "still_since": "t", "in_box": "b", "left_box": "b", "box_exit": "t0",
     "box_since": "t", "counting": "b", "line": "n", "provisional": "b", "from_line": "b",
-    "lap_off": "i", "anchor": "n", "f0": "n", "lap0": "i", "line_s": "n", "entry": "s",
+    "lap_off": "i", "anchor": "n", "f0": "n", "lap0": "i", "line_s": "n", "line_ok": "b", "entry": "s",
     "restart_ready": "b", "best": "i?", "track_pos": "pair", "left": "b", "retired_exit": "t0",
     "fuel": "n", "x": "n", "z": "n", "line_t": "t", "lap_ok": "b", "last_ms": "i?", "odo": "n",
     "odo_at": "t0", "odos": "odos"}
@@ -393,6 +395,7 @@ class _Car:
         self.anchor = self.f0 = 0.0
         self.lap0 = 0
         self.line_s = None         # the finish line's station, from this car's own crossing
+        self.line_ok = False       # a crossing onto lap 2 or later marked it; lap 1 may begin at a start line elsewhere
         self.entry = None
         self.restart_ready = False # red flag: this car is in the restart lobby
         self.best = None           # GT7's best lap in its last located sample
@@ -2245,10 +2248,11 @@ class Race:
         return min(d, self.length - d)
 
     def _line_of(self, car):
-        """This car's line station; else the field's shared one (`_agree`)."""
-        if car.line_s is not None:
+        """This car's line station, before its own finish crossing the field's shared one (`_agree`)."""
+        if car.line_ok:
             return car.line_s
-        return self._agree()
+        shared = self._agree()
+        return car.line_s if shared is None else shared
 
     def _agree(self):
         """The medoid of the counting cars of at least LINE_QUORUM entries when most of
@@ -2328,14 +2332,14 @@ class Race:
         car.lap_ok, car.line_t, car.pending = False, None, None   # the running lap is partial
         ent.stint_laps, ent.road, ent.base_adjust = 0, None, ent.adjust
         ent.distance, ent.since = self._raw(car, car.lap, s), t
-        if from_line and frac > self.length - SNAP_M:
+        if from_line and car.lap == lap0 and frac > self.length - SNAP_M:
             ent.distance -= self.length    # the counter flipped: a few metres short is past it
         self._agree()
         return True
 
     def _rebase(self, ent, car, lap, s):
-        """The car's first crossing on track replaces the reference line's start it counted
-        from. Counted from the line, its distance and every distance kept for it move once,
+        """The car's crossing on track replaces the reference line's start or the start line
+        it counted from. Counted from the line, its distance and every distance kept for it move once,
         to the lap GT7's counter gives at that crossing; counted from an anchor, only the
         lap's start moves."""
         half = self.length / 2
@@ -2445,10 +2449,9 @@ class Race:
         crossing = stepped and lap >= 1 and sample.get("on_track") is not False \
             and lateral <= BOX_LATERAL_M and speed >= BOX_LEAVE_MPS \
             and car.t is not None and t - car.t <= CROSSING_GAP_S
+        at_finish = crossing and lap >= 2 and not car.line_ok and not car.pits.visiting
         distance = None
         if active and car.counting and ent.finished_at is None:
-            if crossing and car.provisional:
-                self._rebase(ent, car, lap, s)
             distance = self._next_distance(ent, car, t, lap, s)
             allowed = MAX_SPEED_MPS * (t - ent.ts[-1]) + STEP_SLACK_M if ent.ts else math.inf
             if car.pits.visiting or car.pit_ok and car.pits.known:
@@ -2458,10 +2461,15 @@ class Race:
                     or abs(self._raw(car, lap, s) - distance) > self.length + allowed:
                 car.t = t                         # implausible: live, but nothing moves
                 return
+            if crossing and car.provisional or at_finish and self._circ(car.line, s) > SNAP_M:
+                self._rebase(ent, car, lap, s)
+                distance = self._next_distance(ent, car, t, lap, s)
             if SNAP_M < self._frac(car, s) < self.length - SNAP_M:   # at the line the counter may be a sample off
                 car.lap_off = round((distance - self._raw(car, lap, s)) / self.length)
-        if crossing and car.line_s is None:
+        if crossing and (car.line_s is None or at_finish and self._circ(car.line_s, s) > SNAP_M):
             car.line_s = s                        # this car's own crossing marks the line
+            self._agree()
+        car.line_ok = car.line_ok or at_finish
         car.t, car.lap, car.speed, car.lateral, car.s = t, lap, speed, lateral, s
         car.position = sample.get("race_position")
         car.x, car.z = x, z
@@ -2752,8 +2760,8 @@ class Race:
                 or not self._continues(ent, old, t, lap, s):
             return
         car.counting = True
-        car.anchor, car.lap0, car.f0, car.line, car.provisional, car.from_line, car.lap_off, car.line_s = \
-            old.anchor, old.lap0, old.f0, old.line, old.provisional, old.from_line, old.lap_off, old.line_s
+        car.anchor, car.lap0, car.f0, car.line, car.provisional, car.from_line, car.lap_off, car.line_s, car.line_ok = \
+            old.anchor, old.lap0, old.f0, old.line, old.provisional, old.from_line, old.lap_off, old.line_s, old.line_ok
         old.counting = False
         ent.active = car.conn
         self._end_estimate(ent)
