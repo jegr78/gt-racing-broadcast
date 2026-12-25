@@ -190,7 +190,10 @@ director.
   line means within 12 m: on Grand Valley Highway 1 the counter stepped 0 to 9 m off
   the line on track and 19 m off it in the pit lane at 80 km/h. Where the finish line runs through the pit
   lane, GT7 also steps the counter in the pit lane or while the car stands in its box;
-  such steps mark nothing. Between samples close enough that a car cannot have driven
+  such steps mark nothing. The step onto lap 1 happens at the start line. On most
+  layouts that is the finish line, on Spa 24h Layout it lies 826 m past it (#1671), so
+  the car's first crossing onto lap 2 or later corrects the station once when it lies
+  more than 40 m away. Between samples close enough that a car cannot have driven
   half a lap, its own movement along the line decides its laps, so a counter step away
   from the line moves no distance and the lap count never steps back; after a longer
   gap, such as a sender outage, the counter decides, kept by the lap it differed at
