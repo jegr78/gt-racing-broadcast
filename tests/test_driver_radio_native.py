@@ -86,7 +86,7 @@ def t_native_questions_speak_once_and_capture_is_stopped_during_output():
         h.f.service.attach(message['id'],message['epoch'],{'audio':b'fixture audio','audio_state':'ready'})
         h.n.step();assert len(h.players)==1
         for _ in range(3):h.n.step()
-        assert len(h.players)==1 and len(h.workers)==1
+        assert len(h.players)==1 and len(h.workers)==2 and not h.workers[1].released
         h.players[0].done=True;h.n.step();h.f.at+=1;h.n.step()
         assert len(h.workers)==2 and h.f.service.history()['messages'][-1]['state']=='spoken'
         h.n.close()
@@ -140,14 +140,25 @@ def t_the_radio_signal_leads_the_speech_and_leaves_it_untouched():
     assert native.with_signal(b'not a wav')==b'not a wav'
 
 
+def t_a_question_ends_with_the_signal_that_the_driver_may_speak():
+    def frames(audio):
+        with wave.open(io.BytesIO(audio),'rb') as stream:return stream.readframes(stream.getnframes())
+    lead=frames(native.with_signal(_wav()));question=frames(native.with_signal(_wav(),answer=True))
+    signal=native.radio_signal(24000)
+    assert question.startswith(lead) and question.endswith(signal) and len(question)>len(lead)+len(signal)
+
+
 def t_only_engineer_messages_get_the_radio_signal():
     with tempfile.TemporaryDirectory() as d:
         h=Harness(d);played=[]
         h.n.player_factory=lambda audio,volume:played.append(audio) or Player()
         for source in ('engineer','coach'):
             h.n._ticket=types.SimpleNamespace(message={'source':source});h.n._play(_wav())
+        h.f.service.interview_waiting=lambda:True
+        for source in ('engineer','coach'):
+            h.n._ticket=types.SimpleNamespace(message={'source':source});h.n._play(_wav())
         h.n._ticket=None
-        assert played[0]==native.with_signal(_wav()) and played[1]==_wav()
+        assert played==[native.with_signal(_wav()),_wav(),native.with_signal(_wav(),answer=True),_wav()]
         h.n.close()
 
 

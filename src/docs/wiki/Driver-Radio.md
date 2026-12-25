@@ -226,14 +226,15 @@ asks before that status:
 
 | Question | Answers | What happens |
 |---|---|---|
-| `Confirm pit stop?` | `yes`, `no` | `no`: the stop does not count for the mandatory stops, and the lap status held back during the stop follows at once |
+| `Confirm pit stop?` | `yes`, `yes, confirm`, `no` | `no`: the stop does not count for the mandatory stops, and the lap status held back during the stop follows at once |
 | `I see new tyres, confirm?` or `No tyre change seen, confirm?` | `yes`, `no`, `new tyres`, `no change`, or the compound right away | `no` turns the measured value around |
-| `Which compound?` (only with new tyres) | `racing hard`, `Rennreifen weich`, ... | the same as **Confirm a tyre change** |
+| `Which compound?` (only with new tyres) | `racing hard`, `Rennreifen weich`, ... A plain `hard` means the racing tyre | the same as **Confirm a tyre change** |
 
 ![The question after a pit stop in the Driver Radio panel](images/console-driver-radio-pit-interview.png)
 
 German answers work too (`ja`, `nein`, `neue Reifen`, `keine neuen Reifen`). No wake phrase is
-needed. The same answers are buttons in the **Driver Radio** panel, so the interview also works
+needed: answer after the radio signal behind the question. Noise does not end the 5 seconds.
+The same answers are buttons in the **Driver Radio** panel, so the interview also works
 without voice or with a closed microphone. Without a clear answer Jeff asks once more. Then the
 measured values stand, the compound stays unknown, and the status follows. The fuel is never
 asked, only reported. The stop at the end of a **Lap to the box** gets the status only.
@@ -255,7 +256,7 @@ The four buttons request **Fuel status**, **Pace**, **Tyre temperatures** and
 **Short status**. With speech on, the answer's text appears when its audio starts, in
 the desk, the **Radio messages** display and the HUD. If no audio can follow (speech
 off, reply mute, paused listening, failed synthesis), the text appears at once; it
-never waits longer than 10 seconds. An AI explanation is added later. The desk
+never waits longer than 10 seconds. The desk
 adds measurement evidence and the [race setups](#race-setups).
 Missing setup limits finish estimates and
 strategy conclusions; it does not prevent measured status answers.
@@ -354,8 +355,17 @@ is temporary. Clearing **Enable native voice** persistently disables it for the
 profile. The desk and card also expose reply mute, volume and session input
 language. Closing a view does not change any of these native settings.
 
-A short two-way radio signal (a burst of noise and two beeps) announces every spoken AI Race
-Engineer message. It uses the same output device and volume as the voice. AI Coach messages have no such signal.
+A short two-way radio signal (a burst of noise and two beeps) tells you where you stand:
+
+| Signal | Meaning |
+|---|---|
+| Right after your wake phrase | Jeff heard it and listens, for up to 5 seconds. No signal: say the wake phrase again |
+| Before a message | An AI Race Engineer message follows |
+| Behind a question | You can answer now, without the wake phrase, for 5 seconds |
+
+It uses the same output device and volume as the voice. AI Coach messages have no such signal.
+You can pause between the wake phrase and the question. When nothing clear follows, Jeff says
+`Say again.` While Jeff speaks he does not listen.
 
 Say the wake phrase for every new question. You can continue directly into the
 question, such as "Hey Jeff, will the fuel last at this pace?" A short context
@@ -419,7 +429,7 @@ prepared in the Control Center serves as the radio setup. Values entered in the 
 of the running session win. Every radio message, with the driver's question, is kept in a journal next to
 the recording.
 
-Instead of one command per value, say `Hey Jeff, ask me for the session info` (German: `Hey Jeff, frag mich nach den Session Infos`). The radio also accepts the common mishearings of that request, such as `asked me about the session`. Jeff then asks one question at a time: session type, race length, lap 1 (`Is lap 1 a formation lap or a lap to the box?`), starting compound, mandatory stops, mandatory compounds and fuel reserve. The microphone opens the moment each question has finished playing (the radio prepares it while the question plays) and listens **8 seconds** for the answer without a wake phrase, so answer right away. Answer with the value only: `race`, `12 laps` or `30 minutes`, `formation`, `box` or `none`, `racing medium`, `two` or `none`, `racing medium and racing hard` or `none`, `2 litres`. Say `skip` (`weiter`) to move on or `stop` (`abbrechen`) to end. While it listens for an answer, the recognition only knows the interview vocabulary, so short answers like `two` or `race` are not misheard as other words. Without an answer, with an unclear one or with one the recognition is unsure of, Jeff asks once more (`Say again. ...`) and then ends the interview. At the end he reads everything back in one line, for example `Copy, race, 12 laps, formation lap first, starting on racing medium, 1 mandatory stop, mandatory racing hard, reserve 2 litres.` The answers take the same path as single commands, including the recording context.
+Instead of one command per value, say `Hey Jeff, ask me for the session info` (German: `Hey Jeff, frag mich nach den Session Infos`). The radio also accepts the common mishearings of that request, such as `asked me about the session`. Jeff then asks one question at a time: session type, race length, lap 1 (`Is lap 1 a formation lap or a lap to the box?`), starting compound, mandatory stops, mandatory compounds and fuel reserve. The microphone opens with the radio signal behind each question (the radio prepares it while the question plays) and listens **5 seconds** for the answer without a wake phrase, so answer right away. Answer with the value only: `race`, `12 laps` or `30 minutes`, `formation`, `box` or `none`, `racing medium`, `two` or `none`, `racing medium and racing hard` or `none`, `2 litres`. Say `skip` (`weiter`) to move on or `stop` (`abbrechen`) to end. While it listens for an answer, the recognition only knows the interview vocabulary, so short answers like `two` or `race` are not misheard as other words. Without an answer, with an unclear one or with one the recognition is unsure of, Jeff asks once more (`Say again. ...`) and then ends the interview. At the end he reads everything back in one line, for example `Copy, race, 12 laps, formation lap first, starting on racing medium, 1 mandatory stop, mandatory racing hard, reserve 2 litres.` The answers take the same path as single commands, including the recording context.
 
 Wake-gated coaching vocabulary is deliberately narrow:
 
@@ -512,8 +522,8 @@ relay shutdown invalidate pending work and old playback.
 Optional live AI uses the isolated agent chosen in the feature's own card. Its small fact package
 contains the current allowed telemetry and short question context. Busy, missing,
 invalid or late AI leaves deterministic text intact. Numerical claims are checked
-against supplied facts; optional interpretations remain labelled separately.
-Free-question answers use that same validation and agent isolation. A question the
+against supplied facts. A measured answer of the AI Race Engineer stands alone, without an AI
+interpretation. The optional AI Coach explanation remains labelled separately. A question the
 fixed answers do not cover is acknowledged at once with `Copy, checking.`; the answer
 follows when the agent has it, after up to 60 seconds, and is valid for 30 seconds from
 its arrival. If a lap ended meanwhile, it starts with `As of lap N.` A hung or failed

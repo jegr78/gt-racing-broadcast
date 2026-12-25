@@ -258,7 +258,7 @@ class Service:
                        source=source, kind=kind, preset=preset, severity=severity, text=text,
                        evidence=_evidence(result),
                        created_at=self.wall(), expires_at=self.wall()+ttl, state='queued' if queued else 'text_only',
-                       audio_state='pending', ai_state='pending', _deadline=now+ttl, _created=now,
+                       audio_state='pending', ai_state='not_requested', _deadline=now+ttl, _created=now,
                        _native=requester is None, _requesters={requester:authorization} if requester is not None else {})
         self._messages[mid] = copy.deepcopy(message)
         if queued:self._queue.append(mid)
@@ -680,9 +680,7 @@ class Service:
         # or the answer to a driver's position question.
         spoken = dict(result, answers={**result['answers'], preset: text})
         self._rank_said, self._rank_seen, self._rank_at = result.get('rank') or self._rank_said, None, now
-        message = self._publish(preset, 'lap', 'normal', spoken, now)
-        self._messages[message['id']]['ai_state'] = 'not_requested'
-        return message
+        return self._publish(preset, 'lap', 'normal', spoken, now)
 
     def _state(self):
         return copy.deepcopy(dict(version=1, revision=self._revision, epoch=self._epoch,
@@ -813,14 +811,11 @@ class Service:
                            and bool(self.settings.read()['features']['engineer']['agent']))
             if live_answer:
                 # The acknowledgement is spoken at once; the answer follows when it is ready.
-                ack = self._publish('ack', 'ack', 'normal', dict(result, answers=dict(result['answers'], ack=ACK_TEXT)), self.clock())
-                self._messages[ack['id']]['ai_state'] = 'not_requested'
+                self._publish('ack', 'ack', 'normal', dict(result, answers=dict(result['answers'], ack=ACK_TEXT)), self.clock())
             message = self._publish(preset, 'question', 'normal', result, self.clock())
             stored = self._messages[message['id']]
             stored['question'] = text.strip()
             stored['conversation'] = [{k:v for k,v in turn.items() if k!='id'} for turn in self._conversation]
-            if route['rejected'] or not route['recognized']:
-                stored['ai_state'] = 'not_requested'
             if live_answer:
                 now = self.clock()
                 answer_by = math.nextafter(stored['_created']+LIVE_ANSWER_MAX_S,-math.inf)
@@ -867,8 +862,7 @@ class Service:
         result['answers'][preset] = text
         message = self._publish(preset, 'question', 'normal', result, self.clock(), queued=self._live)
         stored = self._messages[message['id']]
-        stored.update(question=question.strip() if isinstance(question, str) and question.strip() else None,
-                      ai_state='not_requested')
+        stored['question'] = question.strip() if isinstance(question, str) and question.strip() else None
         self._record(stored)
         return self._public(stored)
 
@@ -964,6 +958,11 @@ class Service:
         with self._lock:
             return (self._interview is not None and not self._closed and self._interview.get('voice', True)
                     and self._interview['asked'] <= INTERVIEW_MAX_WINDOWS)
+
+    def pit_waiting(self):
+        """Whether the open question belongs to a pit stop."""
+        with self._lock:
+            return self._pit_asking()
 
     def interview_cancel(self, reason):
         """Internal native entry: a wake-free window failed in another way than silence.
@@ -1081,9 +1080,7 @@ class Service:
             # A hint never evicts queued work: with the queue full it is text only.
             message = self._publish('refusal', 'refusal', 'normal', result, self.clock(),
                                     queued=self._live and len(self._queue) < QUEUE_MAX, source=feature)
-            stored = self._messages[message['id']]
-            stored['ai_state'] = 'not_requested'
-            return self._public(stored)
+            return self._public(self._messages[message['id']])
 
     def feature_enabled(self, feature):
         """Whether one AI feature is switched on for this profile right now."""
@@ -1189,10 +1186,6 @@ class Service:
                 message['audio_state'] = 'ready'
             if answer_text is not None:self._answer_text(message,answer_text)
             message.update({k:v for k,v in fields.items() if k!='audio' and not (live_answer and k=='explanation')})
-            if 'explanation' in fields and not live_answer:
-                for turn in self._conversation:
-                    if turn['id']==message_id:
-                        turn['answer']=(message['text'][:1200]+' Interpretation: '+fields['explanation'])[:1820]
             self._revision += 1
             return True
 
