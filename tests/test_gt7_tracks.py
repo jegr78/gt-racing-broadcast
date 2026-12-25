@@ -110,7 +110,8 @@ def t_spa_24h_uses_the_full_circuits_line():
     for rows in ([full, short], [short, full], [full]):
         with tempfile.TemporaryDirectory() as d:
             db = _db(d, rows, catalog)
-            assert db.reference_trace("d60ebc") == db.reference_trace("3c4be1") is not None, "the same track"
+            trace = db.reference_trace("d60ebc")
+            assert trace and trace == db.reference_trace("3c4be1"), "the same track"
             assert db.name("d60ebc")["layout"] == "24h Layout", db.name("d60ebc")
             m = db.match(_lap(OVAL), _length(OVAL))
             assert m["id"] == "3c4be1" and m["alternatives"] == ["d60ebc"], \
