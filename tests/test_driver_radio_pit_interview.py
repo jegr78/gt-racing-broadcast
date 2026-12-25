@@ -178,10 +178,17 @@ def t_the_answer_vocabulary():
     for step,text,want in (('stop','No.',('no',None)),('stop','kein Boxenstopp',('no',None)),('stop','racing hard',('unclear',None)),
                            ('tyres','no change',('unchanged',None)),('tyres','keine neuen Reifen',('unchanged',None)),
                            ('tyres','Reifenwechsel',('changed',None)),('tyres','racing hard',('compound','RH')),
-                           ('compound','intermediate',('compound','IM')),('compound','yes',('unclear',None)),('stop',None,('unclear',None))):
+                           ('compound','intermediate',('compound','IM')),('compound','yes',('unclear',None)),('stop',None,('unclear',None)),
+                           ('stop','yes confirm',('yes',None)),('stop','Yes, confirm pit stop',('yes',None)),('tyres','yes correct',('yes',None)),
+                           ('stop','yes no',('unclear',None)),('stop','pit stop',('unclear',None)),('stop','no pit stop',('no',None)),
+                           ('compound','hard',('compound','RH')),('compound','now on medium',('compound','RM')),('compound','sports hard',('compound','SH')),
+                           ('compound','banana',('unclear',None))):
         assert voice.pit_reply(step,text)==want,(step,text,voice.pit_reply(step,text))
     words=set(voice.interview_words())
     assert {'boxenstopp','kein','reifenwechsel','neue','same','change','tyres'}<=words
+    pit=set(voice.pit_words())
+    assert {'yes','no','confirm','racing','hard','intermediate','boxenstopp','jetzt'}<=pit and not {'pass','this','eight'}&pit,\
+        'words of the setup interview must not compete with a short answer'
 
 
 def t_silence_and_a_failing_microphone_leave_the_buttons():

@@ -141,7 +141,7 @@ def t_native_voice_listens_without_wake_for_an_answer():
         workers=len(h.workers)
         speak_latest(h)
         config=[c for c in h.args if isinstance(c,dict)][-1]
-        assert len(h.workers)==workers+1 and config['listen_s']==native.INTERVIEW_LISTEN_S==8,(len(h.workers),config)
+        assert len(h.workers)==workers+1 and config['listen_s']==native.INTERVIEW_LISTEN_S==5,(len(h.workers),config)
         assert config['hold'] is True and h.workers[-1].released
         claimed=[];h.n._coaching=lambda text,signature:claimed.append(text) or True
         h.workers[-1].events=[{'event':'question','text':'race'}]
@@ -259,9 +259,7 @@ def t_the_answer_window_opens_when_the_question_ends_not_seconds_later():
             held.events=[{'event':'heartbeat'}];h.f.at+=1;h.n.step()
             assert not held.closed and held.events==[],'the held worker must survive the playback'
         workers=len(h.workers)
-        h.players[-1].done=True;h.n.step()
-        assert not held.released,'a short guard lets the speaker tail fade first'
-        h.f.at+=native.INTERVIEW_RELEASE_GUARD_S;h.n.step()
+        h.players[-1].done=True;h.n.step();h.n.step()
         assert held.released and len(h.workers)==workers,'no second worker, no startup gap'
         assert h.n.status()['phase']=='listening'
         held.events=[{'event':'question','text':'race'}];h.n.step()
@@ -282,13 +280,30 @@ def t_a_held_worker_that_fails_during_the_question_falls_back_to_a_fresh_one():
         h.n.close()
 
 
-def t_only_interview_questions_start_capture_during_playback():
+def t_every_message_loads_the_next_capture_while_it_is_spoken():
     with tempfile.TemporaryDirectory() as d:
         h=Harness(d);h.n.step();h.workers[0].events=[{'event':'question','text':'Fuel status?'}]
         h.n.step();message=h.f.service.history()['messages'][-1]
         h.f.service.attach(message['id'],message['epoch'],{'audio':b'wav','audio_state':'ready'})
-        h.n.step();assert len(h.players)==1 and len(h.workers)==1 and h.workers[0].closed
-        assert all(c['hold'] is False for c in h.args if isinstance(c,dict))
+        h.n.step();assert len(h.players)==1 and len(h.workers)==2 and h.workers[0].closed
+        held=h.workers[1];config=[c for c in h.args if isinstance(c,dict)][-1]
+        assert config['hold'] is True and config['listen_s'] is None and not held.released,'the engineer never wakes himself'
+        h.players[-1].done=True;h.n.step();h.n.step()
+        assert held.released and len(h.workers)==2,'no startup gap after a message'
+        h.n.close()
+
+
+def t_the_driver_hears_at_once_that_the_wake_phrase_was_heard():
+    with tempfile.TemporaryDirectory() as d:
+        h=Harness(d);h.n.step();h.workers[0].events=[{'event':'woke'}];h.n.step()
+        assert len(h.players)==1 and h.n.status()['phase']=='transcribing' and not h.workers[0].closed
+        h.workers[0].events=[{'event':'question','text':'Fuel status?'}];h.n.step()
+        assert h.f.service.history()['messages'][-1]['question']=='Fuel status?'
+        h.n.close();assert h.players[0].closed
+    with tempfile.TemporaryDirectory() as d:
+        h=Harness(d);h.n.step();h.control(muted=True);h.n.step()
+        h.workers[-1].events=[{'event':'woke'}];h.n.step()
+        assert not h.players,'muted replies give no signal'
         h.n.close()
 
 
@@ -328,10 +343,11 @@ def t_the_worker_accepts_only_a_bounded_answer_window():
     assert worker.validate(dict(body))['listen_s'] is None
     assert worker.validate(dict(body,listen_s=5))['listen_s']==5
     assert worker.validate(dict(body,listen_s=8,hold=True))['hold'] is True
-    for bad in (dict(hold=True),dict(listen_s=5,hold=1),dict(listen_s=5,hold=None)):
+    assert worker.validate(dict(body,hold=True))['listen_s'] is None,'the wake-gated capture loads during a message too'
+    for bad in (dict(listen_s=5,hold=1),dict(listen_s=5,hold=None)):
         try:worker.validate(dict(body,**bad))
         except ValueError:continue
-        raise AssertionError(bad)  # a held capture is only an armed answer window
+        raise AssertionError(bad)
     assert worker.validate(dict(body,listen_s=8,grammar=['race','zwei']))['grammar']==['race','zwei']
     for bad in (['race'],[],['Race'],['two words'],['x'*41],['race']*1001,'race',[1]):
         try:worker.validate(dict(body,listen_s=8 if bad!=['race'] else None,grammar=bad))

@@ -51,6 +51,12 @@ def _word(token):
     return token.casefold().strip(',.!?;:')
 
 
+def wake_only(text):
+    """Whether *text* is a wake phrase without anything after it."""
+    tokens = text.split()
+    return bool(tokens) and _word(tokens[0]) in _NAMES | _WAKE and strip_wake(text) == text
+
+
 def strip_wake(text):
     """The utterance without a leading, possibly misheard wake phrase."""
     tokens = text.split()
@@ -282,20 +288,33 @@ _UNCHANGED = ('no change', 'no tyre change', 'no new tyres', 'same tyres', 'same
               'kein reifenwechsel', 'gleiche reifen', 'alte reifen')
 
 
+def pit_words():
+    """Every single word an answer after a pit stop can use, for a grammar-limited recogniser."""
+    words = {word for table in (_YES, _NO, _NO_STOP, _CHANGED, _UNCHANGED, _FAMILIES, _GRADES, _SINGLE)
+             for entry in table for word in entry.split()} | set('now on jetzt auf'.split())
+    return tuple(sorted({w for word in words for w in _model_spellings(word) if w.isalpha()}))
+
+
 def pit_reply(step, text):
     """One answer after a pit stop: ('yes'|'no'|'changed'|'unchanged'|'unclear', None) or ('compound', code)."""
     if not isinstance(text, str) or not text.strip() or len(text) > 400 or any(ord(c) < 32 for c in text):
         return 'unclear', None
     clean = _clean(text)
-    if step != 'compound' and clean in _YES:
-        return 'yes', None
-    if step != 'compound' and clean in _NO or step == 'stop' and clean in _NO_STOP:
+    if step == 'stop' and clean in _NO_STOP:
         return 'no', None
+    said = clean.split()
+    if step == 'stop':  # "Yes, confirm pit stop"
+        said = [w for w in said if w not in ('pit', 'stop', 'boxenstopp')] or said
+    if step != 'compound':
+        for kind, table in (('yes', _YES), ('no', _NO)):
+            if all(w in table for w in said):
+                return kind, None
     if step == 'stop':
         return 'unclear', None
     if step == 'tyres' and clean in _CHANGED + _UNCHANGED:
         return ('changed' if clean in _CHANGED else 'unchanged'), None
-    code = compound(re.sub(r'^(?:now on|jetzt auf) ', '', clean))
+    named = re.sub(r'^(?:now on|jetzt auf) ', '', clean)
+    code = compound(named) or compound('racing ' + named)  # a plain "hard" is the racing tyre
     return ('compound', code) if code else ('unclear', None)
 
 

@@ -1,4 +1,5 @@
 """Private native capture worker. All microphone PCM is volatile and bounded."""
+import collections
 import json
 import shutil
 import subprocess
@@ -8,6 +9,7 @@ import time
 
 import logsetup
 import driver_radio_recognition as recognition
+import driver_radio_setup_voice as setup_voice
 from driver_radio_voice_config import PHRASES
 
 
@@ -15,6 +17,8 @@ FIELDS={'version','platform','microphone','language','wake','stt','paths','whisp
         'grammar'}
 # An interview answer window (#1088): seconds without a wake word, or None for wake-gated capture.
 MAX_LISTEN_S=10
+# How long a question may take to follow its wake phrase.
+WAKE_LISTEN_S=5
 
 
 def validate(body):
@@ -27,8 +31,7 @@ def validate(body):
                    for k in ('whisper_exe','whisper_model','google_key'))
             or body['listen_s'] is not None and (type(body['listen_s']) not in (int,float)
                                                  or not 1<=body['listen_s']<=MAX_LISTEN_S)
-            # A held capture (#1095) starts with the question and is only an answer window.
-            or type(body['hold']) is not bool or body['hold'] and body['listen_s'] is None
+            or type(body['hold']) is not bool
             # An answer window may limit Vosk to the answer vocabulary (#1101).
             or body['grammar'] is not None and (body['listen_s'] is None or not isinstance(body['grammar'],list)
                                                 or not 0<len(body['grammar'])<=1000
@@ -72,11 +75,29 @@ def run(body):
             # dropped until the supervisor releases the window at the question's end.
             threading.Thread(target=wait_for_release,args=(sys.stdin.buffer,released),daemon=True).start()
         else:released.set()
+        # Vosk follows the driver live; the other transcribers need one finished utterance.
+        answer=recognition.Answer(transcriber,body['listen_s']) if body['listen_s'] and transcriber else None
+        recent=collections.deque(maxlen=recognition.PRE_ROLL//2560)
         capture=recognition.Utterance(listen_s=body['listen_s']);heartbeat=time.monotonic();emit('listening')
         while pcm:=proc.stdout.read(2560):
             if time.monotonic()-heartbeat>=1:emit('heartbeat');heartbeat=time.monotonic()
-            if not released.is_set():continue
-            utterance=capture.feed(pcm,False if capture.active else wake.wake(pcm,phrase))
+            if not released.is_set():
+                if answer:answer.hold(pcm)
+                continue
+            if answer is None and transcriber:
+                recent.append(pcm)
+                if not wake.wake(pcm,phrase):continue
+                # "Hey Jeff" and the question may come with a pause between them.
+                answer=recognition.Answer(transcriber,WAKE_LISTEN_S,setup_voice.wake_only)
+                for pcm in recent:answer.hold(pcm,recognition.PRE_ROLL)
+                pcm=b'';emit('woke')
+            if answer:
+                heard=answer.feed(pcm)
+                if heard is None:continue
+                emit('question',text=heard[0],confidence=heard[1]);return
+            woke=not capture.active and wake.wake(pcm,phrase)
+            if woke:emit('woke')
+            utterance=capture.feed(pcm,woke)
             if utterance is None:continue
             if not utterance:raise ValueError('utterance_timeout')
             emit('transcribing')
