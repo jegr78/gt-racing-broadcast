@@ -41,7 +41,7 @@ class _Line:
         for p in path:
             try:
                 self.pts.append((float(p[0]), float(p[1])))
-            except (IndexError, TypeError, ValueError):
+            except (IndexError, TypeError, ValueError, OverflowError):
                 continue                    # a short or non-numeric point is skipped
         self.cum = [0.0]
         for (x0, z0), (x1, z1) in zip(self.pts, self.pts[1:], strict=False):
@@ -139,7 +139,7 @@ def _row(raw, provenance=None):
                 "reverse": reverse_id,
                 "official_name": raw.get("official_name") or "",
                 "provenance": provenance or raw.get("provenance") or ""}
-    except (KeyError, TypeError, ValueError, IndexError, AttributeError):
+    except (KeyError, TypeError, ValueError, IndexError, AttributeError, OverflowError):
         return None
 
 

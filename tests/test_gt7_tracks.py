@@ -282,6 +282,16 @@ def t_trackdb_never_raises_on_malformed_data():
         assert db.name("aaa001") is not None               # the short point was skipped
 
 
+def t_an_oversized_number_drops_only_its_row():
+    huge = 10 ** 400
+    long_row, far_row = _row("bbb001", "Ring", OTHER), _row("ccc001", "Oval Twin", TWIN)
+    long_row["length_m"] = huge
+    far_row["path"] = [[huge, 0.0]] + far_row["path"]
+    with tempfile.TemporaryDirectory() as d:
+        db = _db(d, [long_row, far_row, _row("aaa001", "Oval", OVAL)])
+        assert db.has_downloaded_line("aaa001") and not db.has_downloaded_line("bbb001"), sorted(db._rows)
+
+
 def t_project_runs_along_the_line_and_reverses():
     with tempfile.TemporaryDirectory() as d:
         db = _db(d, [_row("aaa001", "Oval", OVAL, {"official_id": "aaa002",
