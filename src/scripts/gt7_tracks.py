@@ -26,6 +26,9 @@ AMBIGUOUS_M = 3.0
 # still names one layout (producer decision) and lists the others as alternatives.
 OFFLINE_M = 15.0
 GRID_M = 50.0
+# Layouts that differ only in the pit lane, id -> the layout whose downloaded line they
+# use: Spa 24h's own misses La Source.
+SAME_LINE = {"d60ebc": "3c4be1"}
 LEARNED_FORMAT = "racecast-gt7-learned"
 _LEARN_LOCK = threading.Lock()   # TrackDBs of one process share learned-tracks.json
 
@@ -129,7 +132,7 @@ def _row(raw, provenance=None):
         line = _Line(path)
         if len(line.pts) < MIN_POINTS or line.length <= 0:
             return None                # too few points parsed, or a degenerate (zero-length) line
-        return {"id": str(raw["official_id"]), "length_m": float(raw["length_m"]),
+        return {"id": str(raw["official_id"]), "length_m": max(float(raw["length_m"]), line.length),   # a capture's leaves out the closing gap
                 "box": (float(raw["min_x"]), float(raw["max_x"]),
                         float(raw["min_z"]), float(raw["max_z"])),
                 "line": line,
@@ -162,6 +165,10 @@ class TrackDB:
             row = _row(raw) if isinstance(raw, dict) else None
             if row:
                 self._shipped[row["id"]] = row
+        for oid, source in SAME_LINE.items():
+            if source in self._shipped:
+                name = self._catalog.get(oid, self._shipped.get(oid, {})).get("official_name", "")
+                self._shipped[oid] = dict(self._shipped[source], id=oid, official_name=name, reverse=None)
         self._reload_learned()
 
     @classmethod

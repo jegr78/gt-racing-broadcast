@@ -101,6 +101,35 @@ def t_a_true_tie_still_names_the_closest_layout():
         assert m["id"] == "ccc001" and m["alternatives"] == ["aaa001"], m
 
 
+def t_spa_24h_uses_the_full_circuits_line():
+    # The downloaded 24h line starts past La Source and closes over it with a chord.
+    catalog = [{"official_id": oid, "track": "Spa", "layout": layout, "reverse": False, "official_name": name,
+                "country": "Belgium", "turns": 21, "length_m": 7004}
+               for oid, layout, name in (("3c4be1", "Full Course", "Spa"), ("d60ebc", "24h Layout", "Spa 24h"))]
+    full, short = _row("3c4be1", "Spa", OVAL), _row("d60ebc", "Spa 24h", OVAL[20:])
+    for rows in ([full, short], [short, full], [full]):
+        with tempfile.TemporaryDirectory() as d:
+            db = _db(d, rows, catalog)
+            assert db.reference_trace("d60ebc") == db.reference_trace("3c4be1") is not None, "the same track"
+            assert db.name("d60ebc")["layout"] == "24h Layout", db.name("d60ebc")
+            m = db.match(_lap(OVAL), _length(OVAL))
+            assert m["id"] == "3c4be1" and m["alternatives"] == ["d60ebc"], \
+                f"a lap cannot tell them apart, a picked 24h layout is no mismatch: {m}"
+    with tempfile.TemporaryDirectory() as d:
+        db = _db(d, [short], catalog)
+        assert db.has_downloaded_line("d60ebc") and not db.has_downloaded_line("3c4be1"), \
+            "without the full line the 24h layout keeps its own"
+
+
+def t_a_line_whose_length_leaves_out_its_closing_straight_still_matches():
+    row = _row("aaa001", "Oval", OVAL[8:])             # a capture has no points on the start straight
+    row["length_m"] = round(sum(math.dist(a, b) for a, b in zip(row["path"], row["path"][1:], strict=False)), 1)
+    assert _length(OVAL) > 1.04 * row["length_m"]
+    with tempfile.TemporaryDirectory() as d:
+        m = _db(d, [row]).match(_lap(OVAL), _length(OVAL))
+        assert m is not None and m["id"] == "aaa001", m
+
+
 def _with_chicane(path, at=40, width=8, depth=30.0):
     """The same line with a short section pushed `depth` m outward: a chicane layout
     that shares the rest of the lap with the plain one (like Barcelona GP vs No Chicane)."""
