@@ -355,13 +355,14 @@ is temporary. Clearing **Enable native voice** persistently disables it for the
 profile. The desk and card also expose reply mute, volume and session input
 language. Closing a view does not change any of these native settings.
 
-A short two-way radio signal (a burst of noise and two beeps) tells you where you stand:
+A short, quiet two-way radio signal tells you where you stand. A click with a beep means that
+you can speak now, a click alone announces a message:
 
 | Signal | Meaning |
 |---|---|
-| Right after your wake phrase | Jeff heard it and listens, for up to 5 seconds. No signal: say the wake phrase again |
-| Before a message | An AI Race Engineer message follows |
-| After a question | Jeff listens now: answer without the wake phrase, for up to 5 seconds. Wait for this signal |
+| Click with a beep, right after your wake phrase | Jeff heard it and listens, for up to 5 seconds. No signal: say the wake phrase again |
+| Click, before a message | An AI Race Engineer message follows |
+| Click with a beep, after a question | Jeff listens now: answer without the wake phrase, for up to 5 seconds. Wait for this signal |
 
 It uses the same output device and volume as the voice. AI Coach messages have no such signal.
 You can pause between the wake phrase and the question. When nothing clear follows, Jeff says

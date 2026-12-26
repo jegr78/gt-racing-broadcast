@@ -29,10 +29,10 @@ INTERVIEW_LISTEN_S=5
 # The capture worker takes about 4 s until it hears (models, then the microphone), longer than
 # a short question. So one worker stays up, and the signal to answer waits for its reply.
 
-# The two-way radio signal ahead of an engineer message, and when the driver may
-# speak: (kind, seconds, peak level).
-SIGNAL=(('noise',.07,.48),('beep',.09,.17),('pause',.035,0),('beep',.09,.17),
-        ('noise',.06,.352),('pause',.14,0))
+# The two-way radio click ahead of an engineer message, and the one with a beep when
+# the driver may speak: (kind, seconds, peak level).
+SIGNAL=(('noise',.05,.2),('pause',.08,0))
+LISTEN_SIGNAL=(('noise',.035,.2),('beep',.05,.07),('pause',.09,0))
 SIGNAL_BEEP_HZ=1250
 SIGNAL_NOISE_BAND_HZ=(318,2283)
 
@@ -47,13 +47,13 @@ def player_env(env,device,ansi='mbcs' if os.name=='nt' else None):
     return {**env,'SDL_AUDIO_DEVICE_NAME':name}
 
 
-def radio_signal(rate):
-    """The announcement signal as mono 16-bit samples, the same on every call."""
+def radio_signal(rate,parts=SIGNAL):
+    """The signal made of *parts* as mono 16-bit samples, the same on every call."""
     noise=random.Random(1);low=high=0;samples=[]
     high_pass,low_pass=(1-math.exp(-2*math.pi*f/rate) for f in SIGNAL_NOISE_BAND_HZ)
     # Filtered noise gets quieter with the rate; this keeps it as loud as at 24 kHz.
     loudness=math.sqrt(rate/24000)
-    for kind,seconds,peak in SIGNAL:
+    for kind,seconds,peak in parts:
         count=round(rate*seconds)
         for i in range(count):
             if kind=='noise':
@@ -67,10 +67,10 @@ def radio_signal(rate):
 
 
 def cue(rate=24000):
-    """The radio signal alone as a WAV: the engineer listens now."""
+    """The signal to speak as a WAV: the engineer listens now."""
     out=io.BytesIO()
     with wave.open(out,'wb') as stream:
-        stream.setnchannels(1);stream.setsampwidth(2);stream.setframerate(rate);stream.writeframes(radio_signal(rate))
+        stream.setnchannels(1);stream.setsampwidth(2);stream.setframerate(rate);stream.writeframes(radio_signal(rate,LISTEN_SIGNAL))
     return out.getvalue()
 
 
@@ -169,7 +169,7 @@ class Supervisor:
         self._armed=armed;self._held=False;self._set('listening')
 
     def _cue(self):
-        """The radio signal: from now on the driver is heard. Best effort."""
+        """The signal to speak: from now on the driver is heard. Best effort."""
         self._stop_cue()
         if self._muted:return
         try:self._cue_proc=self.player_factory(cue(),self._volume)

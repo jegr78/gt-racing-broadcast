@@ -137,12 +137,24 @@ def t_the_radio_signal_leads_the_speech_and_leaves_it_untouched():
             frames=stream.readframes(stream.getnframes())
         assert frames.endswith(b'\x01\x02'*2400),'the speech itself must not change'
         signal=frames[:-4800]
-        assert .3<len(signal)/2/rate<.8,'short enough not to delay the message'
+        assert len(signal)/2/rate<.2,'short enough not to delay the message'
         values=struct.unpack(f'<{len(signal)//2}h',signal)
-        assert max(map(abs,values))<16384,'the signal stays below half of full scale'
-        noise=values[:round(rate*.07)];rms=math.sqrt(sum(v*v for v in noise)/len(noise))
-        assert 3000<rms<5000,('the noise is equally loud at every sample rate',rate,rms)
+        assert max(map(abs,values))<32768*.2,'quiet enough to hear before every message'
+        noise=values[:round(rate*.05)];rms=math.sqrt(sum(v*v for v in noise)/len(noise))
+        assert 1000<rms<2500,('the noise is equally loud at every sample rate',rate,rms)
     assert native.with_signal(b'not a wav')==b'not a wav'
+
+
+def t_the_signal_to_speak_differs_from_the_one_ahead_of_a_message():
+    with wave.open(io.BytesIO(native.cue()),'rb') as stream:
+        rate=stream.getframerate();frames=stream.readframes(stream.getnframes())
+    values=struct.unpack(f'<{len(frames)//2}h',frames)
+    def tone(samples):
+        step=2*math.pi*native.SIGNAL_BEEP_HZ/rate
+        return math.hypot(sum(v*math.sin(step*i) for i,v in enumerate(samples)),sum(v*math.cos(step*i) for i,v in enumerate(samples)))
+    message=struct.unpack(f'<{len(native.radio_signal(rate))//2}h',native.radio_signal(rate))
+    assert tone(values)>3*tone(message),'only the signal to speak has a beep'
+    assert len(values)/rate<.2 and max(map(abs,values))<32768*.2
 
 
 def t_only_engineer_messages_get_the_radio_signal():
