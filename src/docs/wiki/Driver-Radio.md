@@ -361,7 +361,7 @@ A short two-way radio signal (a burst of noise and two beeps) tells you where yo
 |---|---|
 | Right after your wake phrase | Jeff heard it and listens, for up to 5 seconds. No signal: say the wake phrase again |
 | Before a message | An AI Race Engineer message follows |
-| Behind a question | You can answer now, without the wake phrase, for 5 seconds |
+| After a question | Jeff listens now: answer without the wake phrase, for up to 5 seconds. Wait for this signal |
 
 It uses the same output device and volume as the voice. AI Coach messages have no such signal.
 You can pause between the wake phrase and the question. When nothing clear follows, Jeff says
