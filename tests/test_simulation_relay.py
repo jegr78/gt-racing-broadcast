@@ -9,6 +9,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 RELAY = os.path.join(ROOT, "src", "relay", "racecast-feeds.py")
 SCHEDULE = "Stint,Commentator,URL\n1,Comms 1,sim://comms1\n2,Comms 2,sim://comms2\n"
+sys.path.insert(0, os.path.join(ROOT, "src", "scripts"))
+from simulation import LIVE_PORTS
 
 
 def _free_port():
@@ -21,18 +23,18 @@ def _free_port():
 
 
 def _free_ports(count, taken=()):
-    """`count` different free ports, none of `taken`."""
+    """`count` different free ports, none of `taken` and none of the live relay's."""
     out = []
     while len(out) < count:
         port = _free_port()
-        if port not in out and port not in taken:
+        if port not in out and port not in taken and port not in LIVE_PORTS:
             out.append(port)
     return out
 
 
 def _isolated_args(tmp, port=None):
     """Free control and feed ports, loopback only, and a throwaway runtime dir."""
-    port = port or _free_port()
+    port = port or _free_ports(1)[0]
     feeds = _free_ports(3, taken=(port,))
     return ["--bind", "127.0.0.1", "--http-port", str(port),
             "--runtime-dir", tmp, "--ports", f"{feeds[0]},{feeds[1]}",
@@ -42,14 +44,14 @@ def _isolated_args(tmp, port=None):
 
 def t_the_isolated_ports_differ_when_the_system_hands_one_out_twice():
     global _free_port
-    real, handed = _free_port, iter([50001, 50002, 50002, 50001, 50003, 50004])
+    real, handed = _free_port, iter([53003, 50001, 50002, 50002, 53001, 50001, 50003, 50004])
     _free_port = lambda: next(handed)  # noqa: E731
     try:
         env = _ports_env(_isolated_args("tmp"))
     finally:
         _free_port = real
     assert env == {"RACECAST_SIM_RELAY_PORT": "50001", "RACECAST_SIM_FEED_PORTS": "50002,50003,50004"}, \
-        f"the relay refuses two equal ports: {env}"
+        f"the relay refuses two equal ports and the live relay's: {env}"
 
 
 def _ports_env(args):
@@ -95,7 +97,7 @@ def _stream_bin(tmp):
 def t_simulated_relay_reads_only_the_loopback_sheet():
     srv, tabs = _sheet()
     tmp = tempfile.mkdtemp(prefix="racecast-sim-relay-")
-    port = _free_port()
+    port = _free_ports(1)[0]
     env = {k: v for k, v in os.environ.items()
            if not k.startswith(("RACECAST_SIM", "RACECAST_OBS_WS", "RACECAST_SHEET"))}
     env.update(RACECAST_SIMULATION="1", RACECAST_FEED_FANOUT="0", RACECAST_MANUAL_FEED_ARM="1",

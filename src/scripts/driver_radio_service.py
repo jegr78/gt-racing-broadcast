@@ -30,6 +30,8 @@ INTERVIEW_MAX_WINDOWS = 12
 # GT7 reports the new race position about a second after the lap line, so a lap
 # message waits this long and then reads the position.
 LAP_POSITION_SETTLE_S = 2.0
+# While a race loads, its position and length can appear just before GT7 starts the session.
+START_SETTLE_S = 2.0
 # A position change within a lap is called once it holds this long, and at most once
 # per cooldown after the previous position or lap call.
 POSITION_SETTLE_S = 3.0
@@ -92,7 +94,7 @@ class Service:
         self._lap_updates = False
         self._race_reports = False
         self._start_position = None
-        self._start_reported = False
+        self._start_reported, self._start_due = False, None
         self._lap_due = None
         self._lap_seen, self._lap_key = False, None
         self._rank_said, self._rank_seen, self._rank_at = None, None, float('-inf')
@@ -155,7 +157,7 @@ class Service:
         self._pace_key, self._pace_at = None, float('-inf')
         self._lap_seen, self._lap_key = False, None
         self._start_position = None
-        self._start_reported = False
+        self._start_reported, self._start_due = False, None
         self._lap_due = None
         self._rank_said, self._rank_seen, self._rank_at = None, None, float('-inf')
         self._live = False
@@ -461,8 +463,13 @@ class Service:
             self._start_position = result.get('position')
         if (self._race_reports and not self._start_reported and not result.get('completed_laps') and not self._confirming()
                 and result.get('position') and result.get('race_laps')):
-            self._start_reported = True
-            self._publish_lap(f"Starting {result['position']}, {result['race_laps']:g} laps. Let's go!", result, now)
+            if self._start_due is None:
+                self._start_due = now + START_SETTLE_S
+            if now >= self._start_due:
+                self._start_reported = True
+                self._publish_lap(f"Starting {result['position']}, {result['race_laps']:g} laps. Let's go!", result, now)
+        else:
+            self._start_due = None
         # Only a lap completed while listening is news, not one found at start-up.
         lap_id = result.get('latest_lap_id')
         if lap_id != self._lap_key:
