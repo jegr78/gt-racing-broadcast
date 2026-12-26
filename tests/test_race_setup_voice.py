@@ -106,6 +106,7 @@ def t_the_start_report_waits_for_the_answer():
         texts=lambda:[m['text'] for m in f.service.history()['messages']]
         assert not any(t.startswith('Starting ') for t in texts()),texts()
         f.service.interview_answer('yes',f.poll()['binding']);f.snap['revision']+=1;f.poll()
+        f.at+=2;f.snap['revision']+=1;f.poll()
         assert "Starting P4, 12 laps. Let's go!" in texts(),texts()
 
 
