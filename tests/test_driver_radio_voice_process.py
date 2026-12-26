@@ -24,6 +24,21 @@ def t_native_ipc_is_bounded_and_shutdown_owns_the_worker():
     finally:flood.close()
 
 
+def t_commands_reach_the_running_worker_without_blocking_the_sender():
+    script='import sys,time;time.sleep(.5)\nfor line in sys.stdin.buffer:print(line.decode().strip(),flush=True)'
+    child=p.Owned([sys.executable,'-c',script],b'{"n":0}\n',config.execution_env(),events=True,commands=True)
+    try:
+        started=time.monotonic()
+        # Larger than a pipe buffer, while the process does not read yet.
+        for n in (1,2,3):child.send(dict(n=n,grammar=['x'*40]*80))
+        assert time.monotonic()-started<.4,'the sender waited for the worker'
+        deadline=time.monotonic()+10;events=[]
+        while time.monotonic()<deadline and len(events)<4:events+=child.read();time.sleep(.01)
+        assert [e['n'] for e in events]==[0,1,2,3] and child.poll() is None,events
+    finally:child.close()
+    assert child.closed and child.proc.poll() is not None
+
+
 def t_an_error_line_fails_a_process_that_still_exits_cleanly():
     # ffplay exits with 0 when it cannot open its output device.
     for line,expected in (('No more combinations to try, audio open failed',1),('harmless',0)):

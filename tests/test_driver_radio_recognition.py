@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Bounded PCM, local wake gating and replaceable post-wake transcription."""
-import io,json,sys,wave,struct
+import io,json,sys,types,wave,struct
 from pathlib import Path
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'src/scripts'))
 import driver_radio_recognition as r
@@ -104,25 +104,53 @@ def t_a_pause_after_the_wake_phrase_still_gets_the_question():
     assert voice.wake_only('hey jeff') and not voice.wake_only('hey jeff fuel') and not voice.wake_only('yes') and not voice.wake_only('')
 
 
-def t_the_worker_reports_the_wake_phrase_before_the_question_is_complete():
+def _run_worker(vosk,chunks,commands):
+    """The worker's events for *chunks* of audio; *commands* maps a chunk number to its command."""
     import driver_radio_voice_worker as worker
-    script=[b'\0'*2560]*4;events=[]
-    class Vosk:
-        def __init__(self,*args,phrase=None,words=None):self.n=0
-        def wake(self,pcm,phrase):self.n+=1;return self.n==2
-        def stream(self,pcm):self.n+=1;return ('hey jeff fuel',.9) if self.n>=4 else None
+    events=[];sent=[]
+    class Stdout:
+        n=0
+        def read(self,size):
+            if self.n in commands:sent[0].put(commands[self.n])
+            self.n+=1;return chunks[self.n-1] if self.n<=len(chunks) else b''
         def close(self):pass
     class Proc:
-        def __init__(self,*args,**kwargs):self.stdout=io.BytesIO(b''.join(script))
+        def __init__(self,*args,**kwargs):self.stdout=Stdout()
         def poll(self):return 0
-    saved=worker.recognition.Vosk,worker.subprocess.Popen,worker.shutil.which,worker.emit
-    worker.recognition.Vosk,worker.subprocess.Popen=Vosk,Proc
-    worker.shutil.which,worker.emit=lambda name:'ffmpeg',lambda event,**fields:events.append((event,fields.get('text')))
+    class Thread:
+        def __init__(self,target,args,daemon):sent.append(args[1])
+        def start(self):pass
+    saved=worker.recognition.Vosk,worker.subprocess.Popen,worker.shutil.which,worker.emit,worker.threading
+    worker.recognition.Vosk,worker.subprocess.Popen,worker.threading=vosk,Proc,types.SimpleNamespace(Thread=Thread)
+    worker.shutil.which,worker.emit=lambda name:'ffmpeg',lambda event,**fields:events.append((event,fields.get('n'),fields.get('text') or fields.get('code')))
     try:
         worker.run(dict(version=1,platform='linux',microphone='source.id',language='en',wake='hey_jeff',stt='vosk',
-            paths={'library':'lib','en':'en','de':'de'},whisper_exe='',whisper_model='',google_key='',listen_s=None,hold=False,grammar=None))
-    finally:worker.recognition.Vosk,worker.subprocess.Popen,worker.shutil.which,worker.emit=saved
-    assert events==[('listening',None),('woke',None),('question','hey jeff fuel')],events
+            paths={'library':'lib','en':'en','de':'de'},whisper_exe='',whisper_model='',google_key=''),None)
+    except ValueError as exc:assert str(exc)=='microphone_unavailable',exc
+    finally:worker.recognition.Vosk,worker.subprocess.Popen,worker.shutil.which,worker.emit,worker.threading=saved
+    return events
+
+
+def t_one_capture_serves_window_after_window():
+    loaded=[]
+    class Vosk:
+        def __init__(self,*args,phrase=None):loaded.append(phrase);self.n=0
+        def renew(self,words=None):self.n=0
+        def wake(self,pcm,phrase):self.n+=1;return self.n==2
+        def stream(self,pcm):
+            return {b'q':('hey jeff fuel',.9),b'y':('yes',.9)}.get(pcm[:1])
+        def speaking(self):return False
+        def finish(self):return ()
+        def close(self):pass
+    quiet=b'\0'*2560;yes=b'y'*2560
+    wake=lambda n:dict(n=n,listen_s=None,grammar=None);answer=lambda n:dict(n=n,listen_s=1,grammar=['yes'])
+    # An answer spoken just before its window opens counts, one while the engineer speaks does not.
+    chunks=[quiet,quiet,b'q'*2560,yes,*[quiet]*8,yes,quiet,quiet,*[quiet]*14,quiet]
+    events=_run_worker(Vosk,chunks,{0:wake(1),13:answer(2),14:answer(3)})
+    assert events==[('listening',1,None),('woke',1,None),('question',1,'hey jeff fuel'),
+                    ('listening',2,None),('question',2,'yes'),
+                    ('listening',3,None),('error',3,'utterance_timeout')],events
+    assert len(loaded)==2,'the models load once'
 
 
 def t_cloud_transcriber_only_receives_the_bounded_utterance_and_selected_language():

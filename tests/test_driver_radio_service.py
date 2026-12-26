@@ -523,8 +523,24 @@ def _race(d,announcements=None,laps=2,session=None,opening_lap=None):
     if opening_lap:
         setup['opening_lap']=opening_lap
     f.session.update(binding,dict(binding=binding,expected=declared['revision'],setup=setup))
-    f.snap['revision']+=1;f.poll()
+    f.snap['revision']+=1;f.poll();_settle(f)
     return f
+
+
+def t_the_start_is_called_once_although_the_race_values_precede_the_session():
+    with tempfile.TemporaryDirectory() as d:
+        f=Fixture(d,snapshot(()))
+        f.access.update({'expected':f.access.read()['revision'],'announcements':{'race_reports':True}})
+        read=f.session.read  # The chosen race setup applies to every session.
+        f.session.read=lambda bound:(lambda state:dict(state,setup=dict(state['setup'],laps=2)))(read(bound))
+        f.poll();f.snap['instruments']['race_position']=5;f.snap['revision']+=1;f.poll()
+        assert _lap_rows(f)==[],'the loading race is not the start yet'
+        f.at+=.5
+        f.snap.update(session_id='race',revision=f.snap['revision']+1);f.snap['current']['session_id']='race';f.poll()
+        f.at+=.5;f.snap['revision']+=1;f.poll()
+        assert _lap_rows(f)==[]
+        _settle(f);_settle(f)
+        assert [m['text'] for m in _lap_rows(f)]==["Starting P5, 2 laps. Let's go!"],_lap_rows(f)
 
 
 def _race_lap(f,n,seconds,position):

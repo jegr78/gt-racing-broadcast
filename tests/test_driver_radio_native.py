@@ -9,10 +9,14 @@ from test_driver_radio_service import Fixture,features
 
 
 class Worker:
-    def __init__(self):self.events=[];self.closed=False;self.dead=False;self.released=False
+    def __init__(self):self.events=[];self.closed=False;self.dead=False;self.sent=[]
     def poll(self):return 1 if self.dead else None
     def read(self):events=self.events;self.events=[];return events
-    def release(self):self.released=True
+    def send(self,command):self.sent.append(command)
+    @property
+    def window(self):
+        """The window that is open now, or None while the capture is held."""
+        return self.sent[-1] if self.sent and 'hold' not in self.sent[-1] else None
     def close(self):self.closed=True
 
 
@@ -77,18 +81,19 @@ def t_enabled_startup_pause_resume_and_device_override_do_not_depend_on_views():
         h.n.close()
 
 
-def t_native_questions_speak_once_and_capture_is_stopped_during_output():
+def t_native_questions_speak_once_and_nothing_is_heard_during_output():
     with tempfile.TemporaryDirectory() as d:
         h=Harness(d);h.n.step();h.workers[0].events=[{'event':'question','text':'Fuel status?'}]
-        h.n.step();assert h.workers[0].closed and h.f.service.pending_count()==1
+        h.n.step();assert h.workers[0].window is None and h.f.service.pending_count()==1
         message=h.f.service.history()['messages'][-1]
         assert message['question']=='Fuel status?'
         h.f.service.attach(message['id'],message['epoch'],{'audio':b'fixture audio','audio_state':'ready'})
         h.n.step();assert len(h.players)==1
         for _ in range(3):h.n.step()
-        assert len(h.players)==1 and len(h.workers)==2 and not h.workers[1].released
+        assert len(h.players)==1 and h.workers[0].window is None
         h.players[0].done=True;h.n.step();h.f.at+=1;h.n.step()
-        assert len(h.workers)==2 and h.f.service.history()['messages'][-1]['state']=='spoken'
+        assert len(h.workers)==1 and not h.workers[0].closed and h.workers[0].window
+        assert h.f.service.history()['messages'][-1]['state']=='spoken'
         h.n.close()
 
 
@@ -97,7 +102,7 @@ def t_revocation_expiry_mute_and_shutdown_stop_owned_output_before_reuse():
         with tempfile.TemporaryDirectory() as d:
             h=Harness(d);h.n.step();message=h.f.request('pace')
             h.f.service.attach(message['id'],message['epoch'],{'audio':b'fixture audio','audio_state':'ready'})
-            h.n.step();assert len(h.players)==1 and h.workers[0].closed
+            h.n.step();assert len(h.players)==1 and h.workers[0].window is None
             if action=='revocation':h.f.access.update({'expected':1,'features':features()})
             elif action=='expiry':h.f.at+=31
             elif action=='mute':h.control(muted=True)
@@ -140,25 +145,14 @@ def t_the_radio_signal_leads_the_speech_and_leaves_it_untouched():
     assert native.with_signal(b'not a wav')==b'not a wav'
 
 
-def t_a_question_ends_with_the_signal_that_the_driver_may_speak():
-    def frames(audio):
-        with wave.open(io.BytesIO(audio),'rb') as stream:return stream.readframes(stream.getnframes())
-    lead=frames(native.with_signal(_wav()));question=frames(native.with_signal(_wav(),answer=True))
-    signal=native.radio_signal(24000)
-    assert question.startswith(lead) and question.endswith(signal) and len(question)>len(lead)+len(signal)
-
-
 def t_only_engineer_messages_get_the_radio_signal():
     with tempfile.TemporaryDirectory() as d:
         h=Harness(d);played=[]
         h.n.player_factory=lambda audio,volume:played.append(audio) or Player()
         for source in ('engineer','coach'):
             h.n._ticket=types.SimpleNamespace(message={'source':source});h.n._play(_wav())
-        h.f.service.interview_waiting=lambda:True
-        for source in ('engineer','coach'):
-            h.n._ticket=types.SimpleNamespace(message={'source':source});h.n._play(_wav())
         h.n._ticket=None
-        assert played==[native.with_signal(_wav()),_wav(),native.with_signal(_wav(),answer=True),_wav()]
+        assert played==[native.with_signal(_wav()),_wav()]
         h.n.close()
 
 
