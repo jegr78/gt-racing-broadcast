@@ -77,7 +77,8 @@ def strip_wake(text):
 
 def _clean(text):
     clean = re.sub(r'(\d),(\d)', r'\1.\2', strip_wake(text)).casefold().translate(str.maketrans({'ä': 'ae', 'ö': 'oe', 'ü': 'ue', 'ß': 'ss', '-': ' ', ',': ' '}))
-    clean = ' '.join(clean.split())
+    # Vosk writes "setup" as two words.
+    clean = re.sub(r'\bset up\b', 'setup', ' '.join(clean.split()))
     return re.sub(r'[.!?]+$', '', clean).strip()
 
 
@@ -252,7 +253,9 @@ def setup_command(text):
     if clean in _NEXT_SETUP:
         return 'next'
     match = re.fullmatch(r'(?:race |use |renn ?)?setup (?:number |nummer )?(.+)', clean)
-    return (_integer(match[1]) or None) if match else None
+    if not match:
+        return None
+    return 2 if match[1] in ('to', 'too') else _integer(match[1]) or None
 
 
 # --- Confirmation of a new session (#1667) -----------------------------------------------
