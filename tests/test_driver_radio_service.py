@@ -62,7 +62,7 @@ def t_preset_deduplication_cannot_reuse_an_alert_question_or_old_facts():
         with tempfile.TemporaryDirectory() as d:
             f=Fixture(d);state=f.poll()
             if previous=='alert':
-                f.snap['instruments']['fuel_l']=3;f.snap['revision']+=1;f.poll()
+                f.snap['instruments']['fuel_l']=1;f.snap['revision']+=1;f.poll()
                 old=f.service.history()['messages'][-1]
             elif previous=='question':old=f.service.question('Fuel after one more lap?',state['binding'])
             else:
@@ -115,11 +115,9 @@ def t_fuel_crossings_refuel_hysteresis_and_urgent_preemption():
         f=Fixture(d);f.poll();routine=f.request('pace')
         ticket=f.service.take_playback();assert ticket.message['id']==routine['id']
         f.snap['instruments']['fuel_l']=6;f.snap['revision']+=1;f.poll()
-        messages=f.service.history()['messages']
-        assert messages[-1]['severity']=='warning'
         for _ in range(10):f.poll()
-        assert len(f.service.history()['messages'])==2
-        f.snap['instruments']['fuel_l']=3;f.snap['revision']+=1;f.poll()
+        assert len(f.service.history()['messages'])==1, 'a warning waits for the lap status'
+        f.snap['instruments']['fuel_l']=1;f.snap['revision']+=1;f.poll()
         assert ticket.cancelled.is_set(), 'urgent fuel must cancel the active routine'
         assert f.service.take_playback() is None, 'old owner has not acknowledged stop'
         f.service.finish_playback(ticket.id)
@@ -128,11 +126,32 @@ def t_fuel_crossings_refuel_hysteresis_and_urgent_preemption():
         f.service.finish_playback(urgent.id)
         f.snap['instruments']['fuel_l']=6.1;f.snap['revision']+=1;f.poll()
         f.snap['instruments']['fuel_l']=6;f.snap['revision']+=1;f.poll()
-        assert f.service.history()['messages'][-1]['severity']=='warning', 'refill must rearm'
-        before=len(f.service.history()['messages'])
-        f.snap['instruments']['fuel_l']=6.01;f.snap['revision']+=1;f.poll()
-        f.snap['instruments']['fuel_l']=6;f.snap['revision']+=1;f.poll()
-        assert len(f.service.history()['messages'])==before, 'small threshold noise must not rearm'
+        f.snap['instruments']['fuel_l']=1;f.snap['revision']+=1;f.poll()
+        assert [m['severity'] for m in f.service.history()['messages']].count('urgent')==2, 'refill must rearm'
+        for fuel in (1.4,1):
+            f.snap['instruments']['fuel_l']=fuel;f.snap['revision']+=1;f.poll()
+        assert [m['severity'] for m in f.service.history()['messages']].count('urgent')==2, 'small threshold noise must not rearm'
+
+
+def t_fuel_that_misses_the_lap_from_its_start_is_said_once_with_the_lap_status():
+    for updates,want in ((False,'Urgent fuel. Fuel for 0.8 laps, not enough to finish this lap.'),(True,'Lap 8, last lap was a 1:30.000, fuel for 0.8 laps, not enough to finish this lap.')):
+        with tempfile.TemporaryDirectory() as d:
+            f=Fixture(d);f.access.update({'expected':1,'announcements':{'lap_updates':updates}});f.poll()
+            f.snap['current'].update(id='next',lap=8,distance_m=50);f.snap['instruments']['fuel_l']=2.4
+            for _ in range(2):f.at+=1;f.snap['revision']+=1;f.poll()
+            f.snap['laps'].append(lap_row(7,90))
+            for n in range(12):f.at+=1;f.snap['revision']+=1;f.snap['current']['distance_m']=100+100*n;f.poll()
+            assert [m['text'] for m in f.service.history()['messages']]==[want],[m['text'] for m in f.service.history()['messages']]
+
+
+def t_without_lap_updates_the_fuel_warning_speaks_once_after_the_line():
+    for updates,want in ((False,['Fuel for 1.8 laps, box this lap.']),(True,['Lap 8, last lap was a 1:30.000, fuel for 1.8 laps, box this lap.'])):
+        with tempfile.TemporaryDirectory() as d:
+            f=Fixture(d);f.access.update({'expected':1,'announcements':{'lap_updates':updates}});f.poll()
+            f.snap['instruments']['fuel_l']=6.6;f.snap['revision']+=1;f.poll()
+            f.snap['laps'].append(lap_row(7,90));f.snap['current'].update(id='next',lap=8,distance_m=50);f.snap['instruments']['fuel_l']=5.4
+            for _ in range(12):f.at+=1;f.snap['revision']+=1;f.poll()
+            assert [m['text'] for m in f.service.history()['messages']]==want,(updates,[m['text'] for m in f.service.history()['messages']])
 
 
 def t_context_pause_revocation_and_late_attachment():
@@ -232,12 +251,12 @@ def t_evicted_active_message_stays_cancelled_until_owner_acknowledges():
 
 def t_fuel_recovery_cancels_old_warning_before_take_and_during_output():
     with tempfile.TemporaryDirectory() as d:
-        f=Fixture(d);f.snap['instruments']['fuel_l']=3;f.poll()
+        f=Fixture(d);f.snap['instruments']['fuel_l']=1;f.poll()
         old=f.service.history()['messages'][-1]
         f.snap['instruments']['fuel_l']=15;f.snap['revision']+=1;f.poll()
         assert f.service.take_playback() is None, 'resolved risk must not play the old warning'
         assert not f.service.attach(old['id'],old['epoch'],{'explanation':'obsolete fuel'})
-        f.snap['instruments']['fuel_l']=3;f.snap['revision']+=1;f.poll()
+        f.snap['instruments']['fuel_l']=1;f.snap['revision']+=1;f.poll()
         ticket=f.service.take_playback();assert ticket.message['severity']=='urgent'
         f.snap['instruments']['fuel_l']=15;f.snap['revision']+=1;f.poll()
         assert ticket.cancelled.is_set() and f.service.take_playback() is None
@@ -248,9 +267,9 @@ def t_fuel_recovery_cancels_old_warning_before_take_and_during_output():
 
 def t_gradual_refuel_rearms_below_the_separate_range_reset_threshold():
     with tempfile.TemporaryDirectory() as d:
-        f=Fixture(d);f.snap['instruments']['fuel_l']=3;f.poll()
+        f=Fixture(d);f.snap['instruments']['fuel_l']=1;f.poll()
         ticket=f.service.take_playback();f.service.finish_playback(ticket.id)
-        for fuel in (3.5,4,4.5,5,5.5,4,3):
+        for fuel in (1.5,2,2.5,3,3.5,2,1):
             f.snap['instruments']['fuel_l']=fuel;f.snap['revision']+=1;f.poll()
         alerts=[m for m in f.service.history()['messages'] if m['kind']=='fuel']
         assert len([m for m in alerts if m['severity']=='urgent'])==2, alerts
@@ -319,7 +338,7 @@ def t_existing_profile_settings_migrate_limits_and_invalid_limits_never_write():
 def t_urgent_work_precedes_queued_routine_answers():
     with tempfile.TemporaryDirectory() as d:
         f=Fixture(d);f.poll();f.request('pace');f.at+=3;f.request('tyres')
-        f.snap['instruments']['fuel_l']=3;f.snap['revision']+=1;f.poll()
+        f.snap['instruments']['fuel_l']=1;f.snap['revision']+=1;f.poll()
         ticket=f.service.take_playback()
         assert ticket.message['severity']=='urgent' and ticket.message['preset']=='fuel'
 
@@ -405,7 +424,7 @@ def t_worker_runs_without_clients_and_close_stops_it():
 def t_automatic_urgent_speech_is_brief_while_presets_keep_complete_measurements():
     with tempfile.TemporaryDirectory() as d:
         f=Fixture(d);f.poll()
-        f.snap['instruments']['fuel_l']=2;f.snap['revision']+=1;f.poll()
+        f.snap['instruments']['fuel_l']=1;f.snap['revision']+=1;f.poll()
         urgent=f.service.history()['messages'][-1]
         assert urgent['severity']=='urgent' and urgent['text'].startswith('Urgent fuel.')
         assert len(urgent['text'].split())<=25
@@ -435,7 +454,7 @@ def t_engineer_off_refuses_presets_but_coach_runs():
             assert exc.code=='feature_disabled' and str(exc)==access.DISABLED['engineer'],(exc.code,str(exc))
         else:raise AssertionError('Expected feature_disabled')
         error(lambda:f.service.question('Fuel status?',assessment.binding(f.snap)),'feature_disabled')
-        f.snap['instruments']['fuel_l']=3;f.snap['revision']+=1;f.poll()
+        f.snap['instruments']['fuel_l']=1;f.snap['revision']+=1;f.poll()
         assert [m for m in f.service.history()['messages'] if m['kind']=='fuel']==[], 'no engineer alert while it is off'
         owner={'profile':Path(d).name,'subject':'local:producer'}
         published=f.service.publish_coach('Brake a little later into turn one.',{},owner,'training-token',
@@ -445,7 +464,7 @@ def t_engineer_off_refuses_presets_but_coach_runs():
         f=Fixture(d)
         f.access.update({'expected':1,'features':features(True,False)});f.poll()
         assert f.request('fuel')['source']=='engineer'
-        f.snap['instruments']['fuel_l']=3;f.snap['revision']+=1;f.poll()
+        f.snap['instruments']['fuel_l']=1;f.snap['revision']+=1;f.poll()
         alert=f.service.history()['messages'][-1]
         assert alert['kind']=='fuel' and alert['source']=='engineer'
         owner={'profile':Path(d).name,'subject':'local:producer'}

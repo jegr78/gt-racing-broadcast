@@ -32,6 +32,7 @@ INTERVIEW_MAX_WINDOWS = 12
 LAP_POSITION_SETTLE_S = 2.0
 # While a race loads, its position and length can appear just before GT7 starts the session.
 START_SETTLE_S = 2.0
+LAP_STATUS_LEFT = .9  # with more than this of a lap to go, its status is still coming
 # A position change within a lap is called once it holds this long, and at most once
 # per cooldown after the previous position or lap call.
 POSITION_SETTLE_S = 3.0
@@ -250,9 +251,8 @@ class Service:
         text = result['answers'][preset]
         if kind == 'fuel':
             fuel = result['fuel']
-            text = (('Urgent fuel. ' if severity == 'urgent' else 'Fuel warning. ')
-                    + f"Estimated range after reserve {fuel['usable_laps']:.1f} laps. Fuel {fuel['current_l']:.1f} litres.")
-            if fuel['state'] == 'provisional':text += ' This estimate is provisional.'
+            text = (('Urgent fuel. ' if severity == 'urgent' else '')
+                    + f"Fuel for {fuel['usable_laps']:.1f} laps, {assessment.BOX_CALLS[fuel['box']]}.")
         elif kind == 'pace':
             text = f"Recent comparable pace is {result['pace']['delta_s']:.1f} seconds slower."
         source = source or ('coach' if kind == 'coach' else 'engineer')
@@ -439,7 +439,7 @@ class Service:
                 self._refuel_total += current - self._previous_fuel
             elif current < self._previous_fuel:
                 self._refuel_total = 0
-        rearmed = (self._refuel_total >= 2 or fuel['usable_laps'] is not None
+        rearmed = (self._refuel_total >= 2 or fuel['severity'] == 'normal' and fuel['usable_laps'] is not None
                    and fuel['usable_laps'] > result['limits']['fuel_warning_laps']+.5)
         level = {'normal':0,'warning':1,'urgent':2}[fuel['severity']]
         if rearmed or level < self._fuel_level:
@@ -448,9 +448,10 @@ class Service:
             self._fuel_level, self._refuel_total = 0, 0
         self._previous_fuel = current
         quiet = self._after_stop(result, now)
-        if level > self._fuel_level and (level == 2 or not quiet):
-            self._publish('fuel', 'fuel', fuel['severity'], result, now)
-            self._fuel_level = level
+        # A warning is part of the lap status; only fuel that ends within the lap cannot wait for it.
+        if (level == 2 and self._fuel_level < 2 and self._lap_due is None
+                and (quiet or fuel['lap_left'] < LAP_STATUS_LEFT)):
+            self._fuel_call(result, now)
         pace_key = tuple(result['pace']['recent_ids'])
         # One bad lap (a spin, traffic) is not a trend: the notice needs a repeat.
         if not quiet and result['pace']['state'] == 'slower' and result['pace'].get('repeated') and pace_key != self._pace_key:
@@ -485,16 +486,33 @@ class Service:
                 self._publish_lap(f'Started {self._start_position}, {text}' if self._start_position else text[0].upper()+text[1:], result, now)
             elif quiet:
                 self._lap_held = due[0]
-            elif due[0] == lap_id and self._lap_updates:
-                self._publish_lap(result['lap_text'], result, now)
+            elif due[0] == lap_id:
+                self._lap_status(result, now)
         if quiet:
             self._rank_seen = None
             return
         if self._lap_held is not None:
             held, self._lap_held = self._lap_held, None  # the pit lane visit was no stop
-            if held == lap_id and self._lap_updates:
-                self._publish_lap(result['lap_text'], result, now)
+            if held == lap_id:
+                self._lap_status(result, now)
         self._position_change(result, now)
+
+    def _lap_status(self, result, now):
+        if self._lap_updates:
+            self._publish_lap(result['lap_text'], result, now)
+            self._fuel_said(result)
+        else:
+            self._fuel_call(result, now)
+
+    def _fuel_call(self, result, now):
+        """The fuel warning on its own: urgent, or for a driver without the status after every lap."""
+        if result['fuel']['box']:
+            self._publish('fuel', 'fuel', result['fuel']['severity'], result, now)
+            self._fuel_said(result)
+
+    def _fuel_said(self, result):
+        if result['fuel']['severity'] == 'urgent':
+            self._fuel_level = 2
 
     # --- the status and the interview after a pit stop (#1660) ---------------------------------
 
@@ -601,11 +619,13 @@ class Service:
             prefix = self._fitted(stop, code)
         result = self._assessment
         if not interview and not self._lap_updates:
+            self._fuel_call(result, self.clock())
             return None
         text = ' '.join(t for t in (prefix, text or result.get('pit_text')) if t)
         if not text:
             return None
         message = self._publish_lap(text, result, self.clock(), 'pit_status')
+        self._fuel_said(result)
         if heard:
             self._messages[message['id']]['question'] = heard.strip()
         return self._public(self._messages[message['id']])
