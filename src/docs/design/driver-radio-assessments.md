@@ -10,7 +10,7 @@ for the shared service in #972. It does not create a browser-owned poll worker.
 | Reserve and finish-aware range | deterministic fuel projection | physical/race-usable range, lap/time finish | zero/nonfinite consumption, unknown progress/start, finished race | synthetic partial-lap and timed-race snapshots |
 | Robust multi-lap pace | three-lap baseline and recent medians | repeated slowdown and stable pace | isolated outlier/noise, inadequate sample, context reset | replay-case evidence IDs and threshold |
 | Conditional tyre advice only | declared service/compound plus measured temperature | four corners and conditional advice | absent wear/traffic/targets never invented | actual formatted English answers |
-| Configurable warning thresholds | validated finite limits | warning at two laps, urgent at one | invalid order/types/ranges rejected | deterministic assessment flags consumed by #972 |
+| Configurable warning thresholds | validated finite limits | range left at the end of the running lap: box next lap below two, this lap below one | invalid order/types/ranges rejected | deterministic assessment flags consumed by #972 |
 
 ## Cohorts and defaults
 

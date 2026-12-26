@@ -31,10 +31,11 @@ text interpretation or cause audio to replay. Requester revocation and epoch
 changes cancel both kinds of work. Bounded follow-up context includes prior
 answers and validated interpretations, not only question topics.
 
-Fuel announcements occur at severity crossings. Urgency can escalate once. A
-physical refill accumulating at least two litres or a usable range above warning+0.5 laps
-rearms the warning. Session/setup changes reset the episode. This avoids chatter
-around the warning threshold. Pace notices require a new completed-lap comparison
+The fuel warning is a clause of the lap status and of the status after a stop, or one short
+message after the line when lap updates are off. Fuel that ends before the running lap does
+is announced at once, once per episode, unless the lap status has just said it or is still due. A physical refill accumulating at least two
+litres or a usable range above warning+0.5 laps rearms it. Session/setup changes reset the
+episode. Pace notices require a new completed-lap comparison
 and a 60-second cooldown. Unsupported or stale data creates no automatic notice.
 
 Requested presets are a fixed enum. The request must echo the current binding;

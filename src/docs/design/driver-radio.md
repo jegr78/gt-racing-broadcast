@@ -58,8 +58,9 @@ strategy compatibility when selecting consumption samples; report sample count
 and distinguish an initial estimate from a stable one. Do not silently replace
 the existing desk's session average with a different statistic.
 
-Configurable warning defaults are approximately two laps remaining and an urgent
-warning at one lap. Distinguish estimated physical range from range after the
+The limits apply to the range left at the end of the running lap: below one lap the car
+has to box this lap, below two laps the next lap at the latest. Fuel that ends before the
+running lap does is urgent. A supported finish needs no warning. Distinguish estimated physical range from range after the
 configured reserve. Account for remaining race distance when it is known.
 A timed-race finish is an estimate with an explicit final-lap assumption, not an
 exact known distance. Without enough finish context, report range and preserve

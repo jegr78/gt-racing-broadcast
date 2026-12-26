@@ -229,9 +229,9 @@ def t_an_old_question_or_a_foreign_answer_is_refused():
 
 def t_only_urgent_fuel_speaks_during_the_stop():
     r=race();r.f.snap['pit']['visiting']=True;r.step(1,fuel_l=5.0);assert r.texts==[],r.texts
-    r.step(1,fuel_l=2.5);assert len(r.texts)==1 and r.texts[0].startswith('Urgent fuel.'),r.texts
-    r=race();r.f.snap['pit']['visiting']=True;r.step(1,fuel_l=5.0);r.f.snap['pit']['visiting']=False;r.step(1)
-    assert len(r.texts)==1 and r.texts[0].startswith('Fuel warning.'),'a warning that still holds follows after the visit'
+    r.step(1,fuel_l=1.0);assert len(r.texts)==1 and r.texts[0].startswith('Urgent fuel.'),r.texts
+    r=race(interview=False,lap_updates=False);r.stop();r.step(8,fuel_l=3.9)
+    assert r.texts==['Fuel for 1.3 laps, box this lap.'],'a warning that still holds follows after the stop'
 
 
 def t_a_pit_lane_visit_without_a_stop_only_delays_the_lap_status():
