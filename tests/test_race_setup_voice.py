@@ -110,6 +110,12 @@ def t_the_start_report_waits_for_the_answer():
         assert "Starting P4, 12 laps. Let's go!" in texts(),texts()
 
 
+def t_the_recognisers_spelling_of_setup_switches_too():
+    for text,which in (('next set up','next'),('hey jeff next set up','next'),('naechstes set up','next'),('set up two',2),('set up to',2),('setup too',2)):
+        assert voice.setup_command(voice.strip_wake(text))==which,text
+    assert voice.setup_command('set up') is None and voice.setup_command('set up the car') is None
+
+
 def t_setups_are_switched_by_voice():
     with tempfile.TemporaryDirectory() as d:
         f=Fixture(d);binding=f.poll()['binding']
