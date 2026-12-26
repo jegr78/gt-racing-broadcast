@@ -32,6 +32,17 @@ def review(snap, session=None, limits=None):
     return radio.assess(snap, session, limits)
 
 
+def t_after_a_tyre_change_the_fuel_is_still_weighed_against_the_finish():
+    snap=snapshot();snap['current']['after_service']=True;snap['instruments']['fuel_l']=6
+    result=review(snap,{'setup':{'laps':7}})['fuel']
+    assert result['finish']=='supported' and result['severity']=='normal',result
+    result=review(snap,{'setup':{'laps':10}})['fuel']
+    assert result['finish']=='short' and result['severity']=='warning',result
+    for row in snap['laps']:
+        row['track_id']='other'
+    assert review(snap,{'setup':{'laps':7}})['fuel']['finish']=='unknown','another track says nothing about the length'
+
+
 def t_short_status_and_lap_update_share_one_format():
     snap=snapshot((90,90,89.374));snap['instruments']['race_position']=1
     data=review(snap,{'setup':{'laps':6}})

@@ -328,6 +328,10 @@ def _pit_text(position, to_go, usable, fuel):
     return text[0].upper()+text[1:]+'.' if text else None
 
 
+def _lengths(rows):
+    return [r['length_m'] for r in rows if number(r.get('length_m'), True) is not None]
+
+
 def _finish(snapshot, setup, rows, consumption, usable):
     current = snapshot.get('current') or {}
     lap = current.get('lap')
@@ -338,7 +342,12 @@ def _finish(snapshot, setup, rows, consumption, usable):
     if not current.get('observed_from_line') or number(lap, True) is None:
         return result
     if total is not None:
-        lengths = [r['length_m'] for r in rows if number(r.get('length_m'), True) is not None]
+        # The track is as long after a tyre change as before it.
+        lengths = _lengths(rows) or _lengths(
+            r for r in (snapshot.get('laps') or [])[-MAX_ROWS:]
+            if r.get('session_id') == snapshot.get('session_id') and r.get('track_id') == current.get('track_id')
+            and r.get('state') == 'confirmed' and r.get('capture_complete') is not False
+            and r.get('analysis_role') not in ('warmup', 'partial'))
         distance = number(current.get('distance_m'))
         length = statistics.median(lengths) if lengths else None
         if length is None or distance is None or not 0 <= distance <= length * 1.2:
