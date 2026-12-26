@@ -193,7 +193,7 @@ def t_native_live_answer_is_spoken_once_and_capture_waits_for_it():
         worker=providers.Enricher(h.f.service,ai=ai,speech=speech,clock=lambda:h.f.at)
         try:
             h.n.step();h.workers[-1].events=[{'event':'question','text':QUESTION}]
-            h.n.step();assert h.workers[-1].closed and h.f.service.pending_count()==2
+            h.n.step();assert h.workers[-1].window is None and h.f.service.pending_count()==2
             message=h.f.service.enrichment_work('ai');assert message['answer_mode']=='live_ai'
             assert not h.f.service.attach(message['id'],message['epoch'],{'audio':wav(),'audio_state':'ready'})
             # The acknowledgement plays at once, while the agent still works.
