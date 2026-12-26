@@ -240,7 +240,7 @@ def t_deferred_coach_speech_does_not_recreate_the_native_microphone_owner():
             f.at+=2;f.wall+=2
             message=f.messages()[-1]
             assert f.radio.service.attach(message['id'],message['epoch'],{'audio':b'fixture','audio_state':'ready'})
-            owner.step();assert workers[0].closed and len(players)==1
+            owner.step();assert len(workers)==1 and workers[0].window is None and len(players)==1
         finally:owner.close()
 
 
