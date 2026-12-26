@@ -136,6 +136,20 @@ def t_fuel_per_lap_counts_every_driven_lap():
     assert fuel["time_left_s"] == fuel["laps_left"] * sim.snap()["avg_s"], "time left = laps left x clean average"
 
 
+def t_the_roll_from_the_grid_to_the_line_is_no_lap():
+    # GT7 may show lap -1 while the race loads, so lap 0 starts with a counter step.
+    sim = _Sim(fuel=100.0, lap=-1)
+    sim.run(5, speed=0.0)
+    sim.lap = 0
+    sim.run(15, speed=20.0, fuel_per_s=0.35 / 15)
+    sim.lap = 1
+    sim.lap_of(100, litres=11.0)
+    sim.run(4, speed=50.0)
+    fuel = sim.eng.fuel()
+    assert abs(fuel["per_lap"] - 11.0) < 0.1 and fuel["laps"] == 1, fuel
+    assert sim.eng.reference()[0] > 90, "the roll must not become the delta's reference"
+
+
 def _blip_gap_and_skip(sim):
     """Three clean 3 L laps, then a loading blip reading 0 L, a 3 s gap burning 1 L and
     a lap counter jumping by two."""
