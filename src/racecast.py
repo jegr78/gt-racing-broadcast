@@ -3424,9 +3424,10 @@ def _sync_pov_transform(set_transform=None, solo=None, set_enabled=None):
     if solo is None:
         solo = _profile_is_solo()
     try:
-        with open(os.path.join(HERE, "obs", "hud.html"), encoding="utf-8") as fh:
+        with open(resource_path("obs/hud.html"), encoding="utf-8") as fh:
             base_style = overlay_build.base_style(fh.read())
-    except OSError:
+    except OSError as exc:
+        print(f"obs: box sync skipped. Could not read hud.html ({exc.strerror or exc}).")
         return
     override_css = ""
     od = _active_overlay_dir()
@@ -7543,7 +7544,7 @@ def league_result_refresh_data(race=None, ref=None, rc=None, runtime=None, get=N
 def _obs_expected_graphics():
     """The '<name>.png' graphics the bundled OBS collection references, or [] without one."""
     import placeholders
-    tpl = placeholders.find_obs_template(os.path.join(HERE, "obs"))
+    tpl = placeholders.find_obs_template(resource_path("obs"))
     if not tpl:
         return []
     try:

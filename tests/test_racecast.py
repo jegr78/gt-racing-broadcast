@@ -2398,6 +2398,41 @@ def t_sync_pov_transform_is_silent_for_a_slot_the_collection_lacks():
     assert out == "", f"a slot the collection does not have must stay silent, got {out!r}"
 
 
+def _in_frozen_layout(fn, bundled=True):
+    """Run fn() with the paths of the built binary: data below _MEIPASS/src, HERE without any."""
+    import shutil
+    saved = (m.IS_FROZEN, m.HERE, getattr(sys, "_MEIPASS", None))
+    with tempfile.TemporaryDirectory() as d:
+        os.makedirs(os.path.join(d, "src"))
+        if bundled:
+            shutil.copytree(os.path.join(m.HERE, "obs"), os.path.join(d, "src", "obs"))
+        m.IS_FROZEN, m.HERE, sys._MEIPASS = True, d, d
+        try:
+            return fn()
+        finally:
+            m.IS_FROZEN, m.HERE = saved[:2]
+            if saved[2] is None:
+                del sys._MEIPASS
+            else:
+                sys._MEIPASS = saved[2]
+
+
+def t_sync_pov_transform_works_in_the_built_binary():
+    out = _in_frozen_layout(lambda: _sync_output(lambda source: (True, "")))
+    assert "tyres-capture box synced" in out, f"the binary must sync the boxes too, got {out!r}"
+
+
+def t_sync_pov_transform_reports_a_missing_hud_page():
+    out = _in_frozen_layout(lambda: _sync_output(lambda source: (True, "")), bundled=False)
+    assert "box sync skipped" in out, f"a sync that cannot run must say so, got {out!r}"
+
+
+def t_obs_expected_graphics_are_known_in_the_built_binary():
+    expected = m._obs_expected_graphics()
+    assert "Race Info.png" in expected, expected
+    assert _in_frozen_layout(m._obs_expected_graphics) == expected
+
+
 def t_run_module_exit_codes():
     with tempfile.TemporaryDirectory() as td:
         script = os.path.join(td, "fake-tool.py")
