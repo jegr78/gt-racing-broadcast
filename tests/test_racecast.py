@@ -2427,6 +2427,25 @@ def t_sync_pov_transform_reports_a_missing_hud_page():
     assert "box sync skipped" in out, f"a sync that cannot run must say so, got {out!r}"
 
 
+def t_overlay_pages_are_found_in_the_zip_package():
+    """tools/build.py puts the pages next to racecast.py and only the templates in obs/."""
+    import shutil
+    here = m.HERE
+    with tempfile.TemporaryDirectory() as d:
+        os.makedirs(os.path.join(d, "obs"))
+        for page in ("hud", "intermission"):
+            shutil.copy2(os.path.join(here, "obs", page + ".html"), d)
+        raw = m._overlay_raw_html("intermission")
+        m.HERE = d
+        try:
+            out = _sync_output(lambda source: (True, ""))
+            packaged = m._overlay_raw_html("intermission")
+        finally:
+            m.HERE = here
+    assert "tyres-capture box synced" in out, f"the package must sync the boxes too, got {out!r}"
+    assert raw and packaged == raw, "the overlay builder reads the packaged page"
+
+
 def t_obs_expected_graphics_are_known_in_the_built_binary():
     expected = m._obs_expected_graphics()
     assert "Race Info.png" in expected, expected

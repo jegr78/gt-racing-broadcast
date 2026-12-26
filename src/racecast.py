@@ -126,6 +126,11 @@ def resource_path(rel):
     """Absolute path of a bundled/checked-out source file, e.g. 'obs/hud.html'."""
     return os.path.join(_src_base(IS_FROZEN, getattr(sys, "_MEIPASS", ""), HERE), rel)
 
+def _overlay_page_path(page):
+    """Path of an overlay page: in obs/, or next to racecast.py in the package of tools/build.py."""
+    path = resource_path(f"obs/{page}.html")
+    return path if os.path.isfile(path) else resource_path(f"{page}.html")
+
 def _app_home(executable):
     """Directory holding a frozen binary's siblings: the other binary, runtime/,
     .env. Normally dirname(executable). But inside a macOS .app bundle the
@@ -3424,7 +3429,7 @@ def _sync_pov_transform(set_transform=None, solo=None, set_enabled=None):
     if solo is None:
         solo = _profile_is_solo()
     try:
-        with open(resource_path("obs/hud.html"), encoding="utf-8") as fh:
+        with open(_overlay_page_path("hud"), encoding="utf-8") as fh:
             base_style = overlay_build.base_style(fh.read())
     except OSError as exc:
         print(f"obs: box sync skipped. Could not read hud.html ({exc.strerror or exc}).")
@@ -10541,7 +10546,7 @@ def _overlay_raw_html(page):
     if page not in OVERLAY_BUILDER_PAGES or (page == "splitscreen" and _profile_is_solo()):
         return ""
     try:
-        with open(resource_path(f"obs/{page}.html"), encoding="utf-8") as fh:
+        with open(_overlay_page_path(page), encoding="utf-8") as fh:
             html = fh.read()
         return (split_layout.builder_html(_overlay_raw_html("hud"), html)
                 if page == "splitscreen" else html)
