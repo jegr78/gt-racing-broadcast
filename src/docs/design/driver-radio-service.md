@@ -32,8 +32,8 @@ changes cancel both kinds of work. Bounded follow-up context includes prior
 answers and validated interpretations, not only question topics.
 
 The fuel warning is a clause of the lap status and of the status after a stop, or one short
-message after the line when lap updates are off. Only fuel that ends before the running lap
-does is announced at once, once per episode. A physical refill accumulating at least two
+message after the line when lap updates are off. Fuel that ends before the running lap does
+is announced at once, once per episode, unless the lap status has just said it or is still due. A physical refill accumulating at least two
 litres or a usable range above warning+0.5 laps rearms it. Session/setup changes reset the
 episode. Pace notices require a new completed-lap comparison
 and a 60-second cooldown. Unsupported or stale data creates no automatic notice.

@@ -162,12 +162,13 @@ The fuel warning is part of this update, the **Short status** and the status aft
 
 - `box this lap`: the fuel lasts for the running lap, but not for the next one.
 - `box next lap at the latest`: it lasts for the next lap, but not for the one after it.
+- `not enough to finish this lap`: it ends before the running lap does.
 
 For example `Lap 6, P1, last lap was a 1:48.146, 3 to go, fuel for 1.8 laps, box this lap.` With
 the updates off, the warning comes on its own after the line: `Fuel for 1.8 laps, box this lap.`
 Jeff says nothing when the fuel reaches the finish. That needs the race length in the
-[race setup](#race-setups). Only fuel that ends before the running lap does is called at once,
-ahead of any other message: `Urgent fuel. Fuel for 0.4 laps, not enough to finish this lap.`
+[race setup](#race-setups). When the fuel turns out too short in the middle of a lap, Jeff calls
+it at once, ahead of any other message: `Urgent fuel. Fuel for 0.4 laps, not enough to finish this lap.`
 
 The same switch also calls position changes within a lap, for example `Gained 2 positions,
 now P4.` or `Lost 1 position, now P7.` The count runs from the last position Jeff named,
