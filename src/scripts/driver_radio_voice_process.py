@@ -11,10 +11,11 @@ from driver_radio_process import ProviderError
 
 
 class Owned:
-    def __init__(self,argv,payload,env,events=False,hold=False,error_line=None):
-        """*hold* keeps stdin open after *payload* so release() can send one line later.
+    def __init__(self,argv,payload,env,events=False,commands=False,error_line=None):
+        """*commands* keeps stdin open after *payload* for the lines of send().
         A stderr line containing *error_line* (bytes) makes poll() report a failure."""
-        self.proc=None;self.tree=None;self.closed=False;self._writer=None;self._errors=None
+        self.proc=None;self.tree=None;self.closed=False;self._errors=None
+        self._lines=queue.Queue() if commands else None
         self.failed=threading.Event();self.events=queue.Queue(maxsize=8)
         self.threads=[]
         try:
@@ -25,12 +26,14 @@ class Owned:
             self.tree.attach(self.proc)
             def write():
                 try:
-                    if hold:self.proc.stdin.write(payload);self.proc.stdin.flush()
-                    else:
-                        with self.proc.stdin as out:out.write(payload)
-                except OSError:self.failed.set()
+                    with self.proc.stdin as out:
+                        out.write(payload)
+                        while self._lines is not None:
+                            out.flush();line=self._lines.get()
+                            if line is None:break
+                            out.write(line)
+                except (OSError,ValueError):self.failed.set()
             thread=threading.Thread(target=write,daemon=True);self.threads.append(thread);thread.start()
-            self._writer=thread
             if error_line:
                 def errors():
                     try:
@@ -59,11 +62,9 @@ class Owned:
             except queue.Empty:break
         return result
 
-    def release(self):
-        """Open a held capture's answer window (#1095): one line, then stdin closes."""
-        if self._writer is not None:self._writer.join(1)
-        try:self.proc.stdin.write(b'go\n');self.proc.stdin.close()
-        except (OSError,ValueError):self.failed.set()
+    def send(self,command):
+        """Queue one JSON line for the process; never blocks on a process that still starts."""
+        self._lines.put(json.dumps(command).encode()+b'\n')
 
     def poll(self):
         rc=self.proc.poll()
@@ -74,6 +75,7 @@ class Owned:
         if self.closed:return
         if self.proc is not None:ai_jobs.terminate_tree(self.proc,self.tree)
         elif self.tree is not None:self.tree.close()
+        if self._lines is not None:self._lines.put(None)
         for thread in self.threads:thread.join(1)
         if any(thread.is_alive() for thread in self.threads):raise ProviderError('cleanup_failed')
         if self.proc is not None:

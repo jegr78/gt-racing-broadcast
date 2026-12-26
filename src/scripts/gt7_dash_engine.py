@@ -260,10 +260,12 @@ class DashEngine(object):
             gap = now - closing.last_t > MAX_GAP_S
             if gap:
                 closing.dirty = True
-            self._pending = (closing, last.last_ms, now,
-                             closing.at_line and not closing.dirty
-                             and _repeated(last.last_ms, closing.last_t - closing.start,
-                                           max(closing.max_dt, now - closing.last_t)))
+            # Lap 0 is the way from the grid to the line, no lap.
+            self._pending = None if self._lap_num < 1 else (
+                closing, last.last_ms, now,
+                closing.at_line and not closing.dirty
+                and _repeated(last.last_ms, closing.last_t - closing.start,
+                              max(closing.max_dt, now - closing.last_t)))
             half = (self._ref[1][-1] if self._ref is not None else closing.distance) / 2
             out = closing.pit_d is not None and (not closing.at_line or closing.pit_d >= half)
             self._open(pkt, now if gap else closing.last_t, out=out,

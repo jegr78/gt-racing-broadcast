@@ -119,7 +119,7 @@ class Uncertain(ValueError):
 class Vosk:
     def __init__(self,library,model,phrase=None,words=None):
         """*phrase* makes a wake spotter; *words* limits transcription to that vocabulary."""
-        self.model=None;self.rec=None;self._dll=None;self.confidence=0.0
+        self.model=None;self.rec=None;self._dll=None;self.confidence=0.0;self.phrase=phrase
         if os.name=='nt':self._dll=os.add_dll_directory(str(Path(library).parent.resolve()))
         self.lib=ctypes.CDLL(str(library))
         for name,args,result in (
@@ -140,19 +140,25 @@ class Vosk:
         self.model=self.lib.vosk_model_new(str(model).encode())
         try:
             if not self.model:raise ValueError('model_unavailable')
-            if words is not None:
-                # A word the model lacks would make Vosk reject the whole grammar.
-                known=[w for w in words if self.lib.vosk_model_find_word(self.model,w.encode())>=0]
-                if not known:raise ValueError('model_unavailable')
-                self.rec=self.lib.vosk_recognizer_new_grm(self.model,16000,json.dumps([*known,'[unk]']).encode())
-            elif phrase is None:self.rec=self.lib.vosk_recognizer_new(self.model,16000)
-            else:
-                if phrase not in PHRASES.values() or any(self.lib.vosk_model_find_word(self.model,w.encode())<0 for w in phrase.split()):
-                    raise ValueError('model_unavailable')
-                self.rec=self.lib.vosk_recognizer_new_grm(self.model,16000,json.dumps([phrase,'[unk]']).encode())
-            if not self.rec:raise ValueError('model_unavailable')
-            self.lib.vosk_recognizer_set_words(self.rec,1)
+            self.renew(words)
         except Exception:self.close();raise
+
+    def renew(self,words=None):
+        """Start over without a trace of earlier audio, on the model that is already loaded."""
+        if self.rec:self.lib.vosk_recognizer_free(self.rec);self.rec=None
+        phrase=self.phrase
+        if words is not None:
+            # A word the model lacks would make Vosk reject the whole grammar.
+            known=[w for w in words if self.lib.vosk_model_find_word(self.model,w.encode())>=0]
+            if not known:raise ValueError('model_unavailable')
+            self.rec=self.lib.vosk_recognizer_new_grm(self.model,16000,json.dumps([*known,'[unk]']).encode())
+        elif phrase is None:self.rec=self.lib.vosk_recognizer_new(self.model,16000)
+        else:
+            if phrase not in PHRASES.values() or any(self.lib.vosk_model_find_word(self.model,w.encode())<0 for w in phrase.split()):
+                raise ValueError('model_unavailable')
+            self.rec=self.lib.vosk_recognizer_new_grm(self.model,16000,json.dumps([phrase,'[unk]']).encode())
+        if not self.rec:raise ValueError('model_unavailable')
+        self.lib.vosk_recognizer_set_words(self.rec,1)
 
     def wake(self,pcm,phrase):
         final=self.lib.vosk_recognizer_accept_waveform(self.rec,pcm,len(pcm))
