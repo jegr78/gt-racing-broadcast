@@ -43,6 +43,27 @@ def t_after_a_tyre_change_the_fuel_is_still_weighed_against_the_finish():
     assert review(snap,{'setup':{'laps':7}})['fuel']['finish']=='unknown','another track says nothing about the length'
 
 
+def t_the_lap_status_says_when_to_box_for_fuel():
+    def call(fuel,setup=None,distance=0,**current):
+        snap=snapshot();snap['current'].update(distance_m=distance,**current);snap['instruments']['fuel_l']=fuel
+        result=review(snap,{'setup':setup or {'laps':20}});return result['fuel']['box'],result['fuel']['severity'],result['lap_text']
+    box,severity,text=call(5.4)
+    assert (box,severity)==('this','warning') and text.endswith('fuel for 1.8 laps, box this lap.'),(box,severity,text)
+    box,severity,text=call(8.4)
+    assert (box,severity)==('next','warning') and text.endswith('fuel for 2.8 laps, box next lap at the latest.'),(box,severity,text)
+    assert call(9.3)[:2]==(None,'normal'),'three laps are enough to say nothing'
+    assert call(5.4,{'laps':7})[:2]==(None,'normal'),'the fuel reaches the finish'
+    assert call(3.9,distance=2250)[:2]==('this','warning'),'the running lap can still be finished'
+    assert call(1.2,distance=2250)[:2]==('now','urgent'),'the fuel ends before the lap does'
+    assert call(0.2,distance=4350)[:2]==('this','warning'),'the last metres before the line are within the measuring error'
+    assert call(5.4,observed_from_line=False)[0]=='this','an unknown position counts as the start of the lap'
+
+
+def t_the_status_after_a_stop_says_when_to_box_for_fuel():
+    snap=snapshot();snap['current']['distance_m']=300;snap['instruments'].update(fuel_l=5.4,race_position=2)
+    assert review(snap,{'setup':{'laps':20}})['pit_text']=='P2, 14 to go, fuel for 1.8 laps, box this lap.'
+
+
 def t_short_status_and_lap_update_share_one_format():
     snap=snapshot((90,90,89.374));snap['instruments']['race_position']=1
     data=review(snap,{'setup':{'laps':6}})
@@ -229,7 +250,7 @@ def t_reserve_partial_lap_finish_and_warning():
     assert result['remaining_race_laps']==.5, 'current trace length must not imply a complete lap'
     assert result['finish']=='supported' and result['severity']=='normal'
     result=review(snap, {'setup':{'fuel_reserve_l':2,'laps':10}})['fuel']
-    assert result['severity']=='urgent' and result['finish']=='short'
+    assert result['severity']=='warning' and result['box']=='this' and result['finish']=='short'
     snap['current']['observed_from_line']=False
     result=review(snap, {'setup':{'laps':7}})['fuel']
     assert result['finish']=='unknown' and result['severity']=='warning'
@@ -388,10 +409,10 @@ def t_stale_setup_and_service_never_suppress_current_fuel_risk():
     assert result['fuel']['severity']=='warning' and result['fuel']['finish']=='unknown'
 
 
-def t_provisional_finish_cannot_suppress_warning_and_large_windows_require_repeats():
+def t_a_supported_finish_is_quiet_and_large_windows_require_repeats():
     snap=snapshot((90,));snap['instruments']['fuel_l']=5
     result=review(snap, {'setup':{'fuel_reserve_l':2,'laps':2}})['fuel']
-    assert result['finish']=='supported' and result['state']=='provisional' and result['severity']=='urgent'
+    assert result['finish']=='supported' and result['state']=='provisional' and result['severity']=='normal'
     snap=snapshot((90,90,90,90.3,90.3,90.3,91.1,91.1,91.1))
     assert review(snap,limits={'recent_laps':6})['pace']['state']=='stable'
 
