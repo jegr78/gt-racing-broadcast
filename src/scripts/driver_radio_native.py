@@ -26,14 +26,13 @@ LOG=logging.getLogger('racecast.relay.radio')
 
 # The answer window after an interview question (#1088), decided by the maintainer.
 INTERVIEW_LISTEN_S=5
-# The capture worker needs ~3 s to load its models (measured on Windows, #1095), so it
-# starts with the question, held, and opens at the end of its closing signal.
+# The capture worker takes about 4 s until it hears (models, then the microphone), longer than
+# a short question. So one worker stays up, and the signal to answer waits for its reply.
 
-# The two-way radio signal ahead of an engineer message, and after a question whose
-# answer needs no wake phrase: (kind, seconds, peak level).
+# The two-way radio signal ahead of an engineer message, and when the driver may
+# speak: (kind, seconds, peak level).
 SIGNAL=(('noise',.07,.48),('beep',.09,.17),('pause',.035,0),('beep',.09,.17),
         ('noise',.06,.352),('pause',.14,0))
-SIGNAL_GAP_S=.1
 SIGNAL_BEEP_HZ=1250
 SIGNAL_NOISE_BAND_HZ=(318,2283)
 
@@ -68,16 +67,15 @@ def radio_signal(rate):
 
 
 def cue(rate=24000):
-    """The radio signal alone as a WAV: the engineer heard the wake phrase and listens."""
+    """The radio signal alone as a WAV: the engineer listens now."""
     out=io.BytesIO()
     with wave.open(out,'wb') as stream:
         stream.setnchannels(1);stream.setsampwidth(2);stream.setframerate(rate);stream.writeframes(radio_signal(rate))
     return out.getvalue()
 
 
-def with_signal(audio,answer=False):
-    """*audio* (mono 16-bit WAV) with the radio signal in front, and with *answer* also behind
-    it: now the driver may speak. Anything else unchanged."""
+def with_signal(audio):
+    """*audio* (mono 16-bit WAV) with the radio signal in front. Anything else unchanged."""
     try:
         with wave.open(io.BytesIO(audio),'rb') as stream:
             if stream.getnchannels()!=1 or stream.getsampwidth()!=2:return audio
@@ -86,8 +84,7 @@ def with_signal(audio,answer=False):
     out=io.BytesIO()
     with wave.open(out,'wb') as stream:
         stream.setnchannels(1);stream.setsampwidth(2);stream.setframerate(rate)
-        signal=radio_signal(rate)
-        stream.writeframes(signal+speech+(b'\0\0'*round(rate*SIGNAL_GAP_S)+signal if answer else b''))
+        stream.writeframes(radio_signal(rate)+speech)
     return out.getvalue()
 
 
@@ -105,13 +102,12 @@ class Supervisor:
         self._phase='disabled';self._error=None;self._retry_at=0;self._heartbeat=0;self._settle=0;self._armed=False
         self._volume=.8;self._muted=False;self._language='en';self._wake='hey_jeff';self._enabled=False
         self._control_changed=False
-        self._held=self._release=False;self._cue_proc=None
+        self._held=False;self._window=0;self._cue_proc=None
 
     def _worker(self,body):
         executable=([sys.executable,'_radio-voice-worker'] if getattr(sys,'frozen',False) else
                     [sys.executable,str(Path(__file__).with_name('driver_radio_voice_worker.py'))])
-        return Owned(executable,json.dumps(body).encode()+b'\n',config.execution_env(),events=True,
-                     hold=body.get('hold') is True)
+        return Owned(executable,json.dumps(body).encode()+b'\n',config.execution_env(),events=True,commands=True)
 
     def _player(self,audio,volume):
         exe=shutil.which('ffplay')
@@ -122,7 +118,7 @@ class Supervisor:
 
     def _play(self,audio):
         if self._ticket.message['source']=='engineer':
-            audio=with_signal(audio,answer=self.service.interview_waiting())
+            audio=with_signal(audio)
         return self.player_factory(audio,self._volume)
 
     def _set(self,phase,error=None):
@@ -157,12 +153,23 @@ class Supervisor:
         return self.status()
 
     def _stop_capture(self):
-        self._held=self._release=False
+        self._held=False
         if self._worker_proc is not None:
             self._worker_proc.close();self._worker_proc=None
 
+    def _hold(self):
+        """Close the window; the capture stays up for the next one."""
+        if self._worker_proc is not None and not self._held:
+            self._worker_proc.send({'hold':True});self._held=True
+
+    def _open(self,native,armed):
+        """Open a window: wake-gated, or *armed* for the answer to an interview question."""
+        self._window+=1;listen_s=INTERVIEW_LISTEN_S if armed else None
+        self._worker_proc.send(dict(n=self._window,listen_s=listen_s,grammar=self._grammar(listen_s,native)))
+        self._armed=armed;self._held=False;self._set('listening')
+
     def _cue(self):
-        """Tell the driver at once that the wake phrase was heard. Best effort."""
+        """The radio signal: from now on the driver is heard. Best effort."""
         self._stop_cue()
         if self._muted:return
         try:self._cue_proc=self.player_factory(cue(),self._volume)
@@ -182,7 +189,6 @@ class Supervisor:
         if self._ticket is not None:
             self.service.finish_playback(self._ticket.id,outcome);self._ticket=None
             self._settle=self.clock()+.3
-            if self._held:self._release=True
 
     def _radio_read(self, read):
         ticket = self._ticket
@@ -273,7 +279,7 @@ class Supervisor:
                 raise
             self.service.refusal('engineer', self._binding)
 
-    def _capture_body(self,voice,native,listen_s,hold=False):
+    def _capture_body(self,voice,native):
         """The worker request, or None without a microphone."""
         mic=voice['microphone'] or self.microphone()
         if not mic:return None
@@ -282,8 +288,7 @@ class Supervisor:
                     stt=native['stt'],paths=config.paths(self.machine),
                     whisper_exe=os.environ.get('RACECAST_RADIO_WHISPER_EXE') or shutil.which('whisper-cli') or '',
                     whisper_model=os.environ.get('RACECAST_RADIO_WHISPER_MODEL') or str(self.machine/'radio-voice'/'ggml-tiny.bin'),
-                    google_key=os.environ.get('RACECAST_GCLOUD_STT_KEY','') if native['stt']=='google' else '',
-                    listen_s=listen_s,hold=hold,grammar=self._grammar(listen_s,native))
+                    google_key=os.environ.get('RACECAST_GCLOUD_STT_KEY','') if native['stt']=='google' else '')
 
     def _grammar(self,listen_s,native):
         """An answer window transcribes against the vocabulary of its interview (#1101)."""
@@ -291,30 +296,30 @@ class Supervisor:
         return list(setup_voice.pit_words() if self.service.pit_waiting() else setup_voice.interview_words())
 
     def _prearm(self,voice,native,signature):
-        """Start the next capture with a message, held (#1095): the worker loads its models
-        while the engineer speaks instead of after it. Best effort: any miss leaves the
-        usual start after the message."""
+        """Start a missing capture while the engineer speaks (#1095). Best effort: any miss
+        leaves the start after the message."""
         if self._worker_proc is not None or self._muted:return
         if not self.ready() or not self._current(signature,output=True):return
-        body=self._capture_body(voice,native,INTERVIEW_LISTEN_S if self.service.interview_waiting() else None,hold=True)
+        body=self._capture_body(voice,native)
         if body is None:return
         try:self._worker_proc=self.worker_factory(body)
         except (OSError,ValueError):return
-        self._held=True;self._release=False;self._armed=body['listen_s'] is not None;self._heartbeat=self.clock()
+        self._held=True;self._heartbeat=self.clock()
 
     def _drain_held(self):
         """Keep a held capture alive during playback; a failing one is dropped quietly."""
         if self._worker_proc is None or not self._held:return
         for event in self._worker_proc.read():
-            if event.get('event') in ('heartbeat','listening'):self._heartbeat=self.clock()
-            else:self._stop_capture();return
+            # A window that closed meanwhile may still report; only the capture's own failure counts.
+            if event.get('event')=='error' and event.get('n') is None:self._stop_capture();return
+            self._heartbeat=self.clock()
         if self._worker_proc.poll() is not None or self.clock()-self._heartbeat>20:self._stop_capture()
 
     def _unclear(self,event):
         """An uncertain transcription asks the driver again instead of failing (#1101).
         True when handled."""
         heard=event.get('heard') if isinstance(event.get('heard'),str) else ''
-        self._stop_capture()
+        self._hold()
         try:
             if self._armed and self.service.interview_waiting():self.service.interview_unclear(self._binding)
             elif not self._armed:self.service.not_understood(heard.strip()[:400],self._binding)
@@ -386,7 +391,7 @@ class Supervisor:
                 if not self._current(signature):return
                 self._ticket=self.service.take_playback()
                 if self._ticket is not None:
-                    self._stop_capture()
+                    self._hold()
                     if not self._current(signature):self._stop_output('text_only');return
                     self._set('responding')
                     if self._muted:self._stop_output('text_only')
@@ -401,20 +406,21 @@ class Supervisor:
                             else:self._prearm(voice,native,signature)
                             if not self._current(signature,output=True):self._stop_output('text_only')
                     return
+            waiting=self.service.interview_waiting()
+            if self._worker_proc is not None and not self._held and waiting!=self._armed:
+                self._hold()  # An interview began or ended without a message.
             if self._worker_proc is not None and self._held:
-                if not self._release:
-                    self._drain_held();return
-                if self.service.interview_waiting()==self._armed:
-                    # The message has ended: the microphone opens now, no startup gap.
-                    self._worker_proc.release();self._held=self._release=False
-                    self._heartbeat=self.clock();self._set('listening');return
-                self._stop_capture()  # An interview began or ended meanwhile.
+                self._drain_held()
+                if self._worker_proc is not None:
+                    if waiting and self._muted:self._cancel_interview('Replies muted.');return
+                    self._open(native,waiting);return
             if self._worker_proc is not None:
                 for event in self._worker_proc.read():
+                    if event.get('n',self._window)!=self._window:continue  # From a window closed since.
                     if event.get('event')=='question':
                         LOG.info('radio voice heard %r (confidence %s, %s)',event.get('text'),event.get('confidence'),
                                  'interview answer' if self._armed else 'wake request')
-                        self._stop_capture()
+                        self._hold()
                         current=self.service.refresh(force=True)
                         if (self._closed or self._control_changed or self._paused
                                 or current['epoch']!=state['epoch']):
@@ -440,14 +446,16 @@ class Supervisor:
                     if event.get('event') in ('heartbeat','listening','transcribing'):
                         self._heartbeat=self.clock()
                         if event['event']!='heartbeat':self._set(event['event'])
+                        if event['event']=='listening' and self._armed:self._cue()
                     elif event.get('event')=='error':
                         if event.get('code')=='transcription_uncertain':
                             LOG.info('radio voice unsure, heard %r (confidence %s, %s)',event.get('heard'),
                                      event.get('confidence'),'interview answer' if self._armed else 'wake request')
                             if self._unclear(event):return
-                        if self._armed and event.get('code')=='utterance_timeout' and self.service.interview_waiting():
+                        if event.get('code')=='utterance_timeout':
+                            self._hold()
+                            if not self._armed:return  # Nothing followed the wake phrase.
                             # Silence after an interview question: repeat it once, then end.
-                            self._stop_capture()
                             try:self.service.interview_timeout(self._binding)
                             except access.RadioError:self._cancel_interview('Radio unavailable.');self._set('error','question_rejected')
                             return
@@ -464,22 +472,19 @@ class Supervisor:
                 return
             if self.clock()<max(self._retry_at,self._settle):return
             if not self.ready():self._set('error','models_unavailable');return
-            body=self._capture_body(voice,native,None)
+            body=self._capture_body(voice,native)
             if body is None:self._set('error','microphone_unavailable');return
             if not self._current(signature):return
             with self._lock:
                 if self._closed or self._control_changed or self._paused:return
-            if self.service.interview_waiting():
-                # The question is the signal that the microphone opens; muted replies give none.
-                if self._muted:self._cancel_interview('Replies muted.');return
-                body['listen_s']=INTERVIEW_LISTEN_S;body['grammar']=self._grammar(INTERVIEW_LISTEN_S,native)
-            self._armed=body['listen_s'] is not None
+            # Muted replies give no signal that the microphone opens.
+            if waiting and self._muted:self._cancel_interview('Replies muted.');return
             try:self._worker_proc=self.worker_factory(body)
             except (OSError,ValueError):
                 self._retry_at=self.clock()+5;self._set('error','worker_failed');return
             if not self._current(signature):
                 self._stop_capture();return
-            self._heartbeat=self.clock();self._set('listening')
+            self._heartbeat=self.clock();self._open(native,waiting)
 
     def fail_closed(self):
         with self._work_lock:
