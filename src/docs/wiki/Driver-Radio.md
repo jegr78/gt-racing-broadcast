@@ -205,6 +205,8 @@ needs that race length. It announces `Starting P5, 12 laps. Let's go!` at a race
 the radio saw itself, and replaces the update of the last lap with
 `Started P5, finished P3, best lap: 1:22.015.` The radio saw the start when it read GT7's
 lap counter at 0 with a race position, on the grid or on the rolling approach to the line.
+A race on time gets `Starting P5, 60 minutes. Let's go!`; the finish report needs a race
+length in laps.
 Practice and qualifying setups get no start report. Switching the radio on or saving a
 race setup once the car has crossed the line gives none either, and the finish report
 then names no start position. A driver who is lapped and flagged before reaching

@@ -466,12 +466,14 @@ class Service:
             self._start_seen = True
             self._start_position = result['position']  # GT7 settles the grid place within the first packets
         if (self._race_reports and self._start_seen and not self._start_reported and not result.get('completed_laps')
-                and not self._confirming() and result.get('position') and result.get('race_laps')):
+                and not self._confirming() and result.get('position')
+                and (result.get('race_laps') or result.get('race_minutes'))):
             if self._start_due is None:
                 self._start_due = now + START_SETTLE_S
             if now >= self._start_due:
                 self._start_reported = True
-                self._publish_lap(f"Starting {self._start_position}, {result['race_laps']:g} laps. Let's go!", result, now)
+                length = f"{result['race_laps']:g} laps" if result.get('race_laps') else f"{result['race_minutes']:g} minutes"
+                self._publish_lap(f"Starting {self._start_position}, {length}. Let's go!", result, now)
         else:
             self._start_due = None
         # Only a lap completed while listening is news, not one found at start-up.

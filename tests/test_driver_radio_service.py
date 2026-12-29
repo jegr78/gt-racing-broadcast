@@ -581,6 +581,16 @@ def t_the_start_report_names_the_grid_place_gt7_settled_on_not_the_first_or_a_la
         assert [m['text'] for m in _lap_rows(f)]==["Starting P15, 2 laps. Let's go!"],_lap_rows(f)
 
 
+def t_a_race_on_time_gets_its_start_report_with_the_minutes():
+    with tempfile.TemporaryDirectory() as d:
+        f=Fixture(d,snapshot(()));f.snap['current']['lap']=0;f.snap['instruments']['race_position']=7
+        f.access.update({'expected':f.access.read()['revision'],'announcements':{'race_reports':True}})
+        read=f.session.read
+        f.session.read=lambda bound:(lambda state:dict(state,setup=dict(state['setup'],duration_min=60)))(read(bound))
+        f.poll();_settle(f);_settle(f)
+        assert [m['text'] for m in _lap_rows(f)]==["Starting P7, 60 minutes. Let's go!"],_lap_rows(f)
+
+
 def _race_lap(f,n,seconds,position):
     f.snap['laps'].append(dict(lap_row(n,seconds)));f.snap['instruments']['race_position']=position
     f.snap['current']['lap']=n+1;f.snap['revision']+=1;f.poll();_settle(f)
