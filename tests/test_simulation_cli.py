@@ -88,6 +88,15 @@ def _start_seams(tmp):
     )
 
 
+def t_a_simulated_relay_start_does_not_read_the_hosts_tailscale():
+    asked = []
+    with _patched((m.simulation, "active", lambda: True),
+                  (tailscale, "tailscale_backend", lambda *a, **k: asked.append(1) or (None, None, None)),
+                  (m, "_tailscale_snapshot_path", lambda: asked.append("path") or os.devnull)):
+        m._append_tailscale_snapshot()
+    assert not asked, "a simulation asked the host's Tailscale or wrote its snapshot log"
+
+
 def t_event_start_reaches_no_real_party_and_reports_each_skip():
     calls, out = [], io.StringIO()
     with tempfile.TemporaryDirectory() as tmp, _env(**SIM_ENV), \
