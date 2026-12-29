@@ -129,7 +129,7 @@ TELEMETRY_RECORD=
   ![Control Center. Profile view: the League service section with the Upcoming event list, a loaded event, its races and widgets, the Timing page switch and the result picker](images/cc-profile-league-service.png)
 
 - **`LEAGUE_WIDGETS_TIMING`** *(optional)*: `1` shows the league service's widgets above
-  the table of the [public live timing](Driver-Telemetry#public-live-timing) page, each
+  the table of the [public live timing](Race-Timing#public-live-timing) page, each
   value with the timing's delay, whatever the Director has on air. Default off. The
   Control Center's League service section switches it with **Timing page**, and a
   running relay picks the change up within seconds.

@@ -18,6 +18,7 @@
 - [Driver telemetry (driver guide)](Driver-Telemetry)
 - [Commentator Cockpit](Commentator-Cockpit)
 - [Race Control desk](Console#race-control-desk)
+- [Race timing (drivers, order, red flag)](Race-Timing)
 - [Health Monitor](Health-Monitor)
 - [League owner setup](League-Owner-Setup)
 - [Who does what](Who-does-what)

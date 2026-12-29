@@ -269,7 +269,7 @@ verbatim after the generated rules.
 ### Driver dashboard layout
 
 Choose **Driver dashboard** in the builder's scene selector to place and style the
-[driver dashboard](Driver-Telemetry#on-air-and-in-the-cockpit): the lap and session
+[driver dashboard](Race-Timing#on-air-and-in-the-cockpit): the lap and session
 header, the timing tower, the fastest lap row and the track map. It has its own
 `drivers.css` and `layout-drivers.json`; **Apply in OBS** reloads the page.
 

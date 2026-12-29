@@ -63,7 +63,7 @@ flagged for it. No machine access.
 - **Race data.** It keeps the driver race straight: corrections, rejoin marks, estimated
   positions, retirements (DNF), driver names, tyre compounds, the restart rule, race
   recording and disconnect events. See
-  [Driver telemetry](Driver-Telemetry#red-flag-rejoin-and-corrections).
+  [Driver telemetry](Race-Timing#red-flag-rejoin-and-corrections).
 - **Graphics.** When the league sets `GRAPHICS_TAKE`, the desk can put graphics on air or
   request them, and it sets the flag graphics, which among the crew roles only the director shares. See [Console](Console#graphics).
 - **Crew chat** is its working channel: feed the crew the race-control facts as they
@@ -95,7 +95,7 @@ Engineer** switch in the Control Center. See [Race Engineer](Race-Engineer) and
 A driver can send their own GT7 telemetry to the broadcast. They open the event's invite
 link from the producer, pick their entry and run the **sender** on a device on the same
 network as the PlayStation. The race order, gaps and the driver dashboard come from this
-data. See [Driver telemetry](Driver-Telemetry).
+data. See [Driver telemetry](Driver-Telemetry) for drivers and [Race timing](Race-Timing) for the desks.
 
 ## Commentators / streamers
 

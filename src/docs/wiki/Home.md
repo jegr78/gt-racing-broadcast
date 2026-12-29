@@ -44,7 +44,7 @@ flowchart LR
 - **Driving in a league race with telemetry?** → [Driver telemetry](Driver-Telemetry)
   (set the sender up before race day with the [sender setup page ↗](https://jegr78.github.io/gt-racing-broadcast/sender-setup.html))
 - **Commentating a stint?** → [Commentator Cockpit](Commentator-Cockpit)
-- **Running the Race Control desk?** → [Console → Race Control desk](Console#race-control-desk)
+- **Running the Race Control desk?** → [Console → Race Control desk](Console#race-control-desk), then [Race timing](Race-Timing)
 - **Helping over the internet without a Tailscale account?** → [Remote access & the Funnel](Remote-access)
 - **Not sure who does what?** → [Who does what](Who-does-what)
 - **New crew?** The [onboarding decks ↗](https://jegr78.github.io/gt-racing-broadcast/) are short visual walkthroughs per role.
@@ -75,7 +75,7 @@ flowchart LR
 | **Preflight** | `racecast preflight`, the machine check that names the exact fix for anything missing. [Set up the broadcast PC](Set-up-the-broadcast-PC) |
 | **POV feed** | an optional second picture, a driver's stream shown small over the program. Every profile type has it. [Director guide](Director) |
 | **Solo POV profile** | a broadcast of one driver's own console with telemetry. Not the POV feed. [Profile types](Profile-Types) |
-| **Live timing** | the event's public, delayed timing page the producer shares as a link, and the live timing table the director can put on air. [Driver telemetry](Driver-Telemetry), [Director guide](Director#live-timing-on-air) |
+| **Live timing** | the event's public, delayed timing page the producer shares as a link, and the live timing table the director can put on air. [Race timing](Race-Timing#public-live-timing), [Director guide](Director#live-timing-on-air) |
 
 ---
 

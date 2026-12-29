@@ -168,13 +168,13 @@ are display-only.
 car by overall position with class badge and class position, brand, number, driver and
 team, laps, gap, interval, last lap, best lap and pit stops. It covers the feeds, the
 tower, the HUD and the graphics, while the feed audio stays on air. It shows the same
-data with the same delay as the on-air [driver dashboard](Driver-Telemetry#on-air-and-in-the-cockpit),
+data with the same delay as the on-air [driver dashboard](Race-Timing#on-air-and-in-the-cockpit),
 and under a red flag positions only. The panel's own Race area stays live. The header names the phase:
 
 | Phase | When |
 |---|---|
 | **Qualifying** | in qualifying mode: best lap, gap to P1 and interval, P1 reads `Pole` |
-| **Starting Grid** | while the race waits for its start: the [starting grid](Driver-Telemetry#starting-grid) with each car's qualifying time and gap to pole |
+| **Starting Grid** | while the race waits for its start: the [starting grid](Race-Timing#starting-grid) with each car's qualifying time and gap to pole |
 | **Live Timing** | while the race counts: `LAP x` and the race timer's remaining time |
 | **Provisional Classification** | once the race is `finished`, with the final order |
 
@@ -210,7 +210,7 @@ Each class follows the order of its first segment, and its pages come in this or
 2. one page per stage that ran several groups side by side, titled by their labels, for
    example `Q1 A + Q1 B`;
 3. `Qualifying result`: the knockout ranking that also orders the
-   [starting grid](Driver-Telemetry#starting-grid).
+   [starting grid](Race-Timing#starting-grid).
 
 With several classes each title starts with the class name. Without a segment plan
 there is one page, the best lap of each team across the segments. A page names the driver
@@ -226,7 +226,7 @@ puts the result on air again. Before the picked layout has a stored qualifying l
 key refuses with a toast and stays dark. The relay keeps the switch, so a reloaded panel
 or a second director sees the lit key. It ends when the relay leaves qualifying mode, a
 new event starts or the relay restarts. Nothing shows the result by itself: you decide when qualifying has
-ended. The [public live timing](Driver-Telemetry#public-live-timing) page offers the same
+ended. The [public live timing](Race-Timing#public-live-timing) page offers the same
 pages while the key is on. Race Control and the commentators cannot press it; the press
 is logged with your name. There is no Companion button for it.
 
@@ -328,7 +328,7 @@ Local stints show no offset. The timing tower on air follows the offset of the f
 air, so its rows match the picture; on a change to a feed with another offset it moves
 by at most a quarter second per second, a gap above 7.5 s it jumps. **Sync tower** in
 the Dashboard area adds the part the estimate cannot see, see
-[Driver Telemetry](Driver-Telemetry).
+[Race timing](Race-Timing#on-air-and-in-the-cockpit).
 
 A feed pill turns amber with **`ULL`** (`A S3 · LIVE · ULL`) when the commentator's
 YouTube stream runs in *ultra-low latency*: its HLS segments are 1 s long, and such
@@ -409,7 +409,7 @@ pick the right layout here. The producer usually sets it before the event (see
 ### Driver telemetry
 
 The **Race** area holds the race from the drivers' own telemetry
-([driver guide](Driver-Telemetry)), with the same controls as the Race Control desk. It
+([Race timing](Race-Timing)), with the same controls as the Race Control desk. It
 shows the race live, as the Race Control desk and the Commentator Cockpit do; only the
 tower and the timing table on air run with the delay. On
 top sit the race controls (finish mode, in a single lobby its lap count, **Final lap**,
@@ -433,7 +433,7 @@ connection line sits under **Troubleshoot**. In short:
   line.
   **Reject all waiting** clears every waiting request at once. The approved drivers are
   listed under **Approved drivers** with **Correct** and **Reject**. See
-  [approving drivers](Driver-Telemetry#approving-drivers).
+  [approving drivers](Race-Timing#approving-drivers).
 - the finish mode, in a single lobby the lap count, **Final lap** and **Finish**; in
   endurance each stint's lap count under **Stint laps** (with classes one column per
   class)
@@ -446,24 +446,24 @@ connection line sits under **Troubleshoot**. In short:
   flag row, and a banner with **Open Race** stays up until someone answers.
 - from RED FLAG until the live gaps return, the restart panel: the restart point, the restart
   stint, the restart order with each car's data and **Swap**
-  ([Driver telemetry](Driver-Telemetry#red-flag-rejoin-and-corrections))
+  ([Driver telemetry](Race-Timing#red-flag-rejoin-and-corrections))
 - under the red flag, until a car of the restart left its box, **End race: frozen
   result** next to **Restart released**: the standings shown under the flag become the
   result. The Standby Cover and the banner stay until you lower them
 - while the race waits for its start, the **Starting grid** box with the grid order
   and each car's qualifying time, see
-  [starting grid](Driver-Telemetry#starting-grid)
+  [starting grid](Race-Timing#starting-grid)
 - the race order with gaps, status, pit stops and corrections; a correction needs a
   reason
 - in endurance, rejoin marks and a change override per team
 - in qualifying, the segment's ranking in place of the race order: best lap, gap to P1,
   interval to the car ahead and last lap, grouped by class with
-  [classes](Driver-Telemetry#classes); between two segments of a plan the entrants box
+  [classes](Race-Timing#classes); between two segments of a plan the entrants box
   of the next advance segment, the same as on the Race Control desk
-  ([confirming who advances](Driver-Telemetry#confirming-who-advances))
-- with [classes](Driver-Telemetry#classes), the order grouped by class with each class's
+  ([confirming who advances](Race-Timing#confirming-who-advances))
+- with [classes](Race-Timing#classes), the order grouped by class with each class's
   lobby lap, and a lap count per class (in endurance per stint under **Stint laps**)
-- the [driver dashboard](Driver-Telemetry#on-air-and-in-the-cockpit): **Show
+- the [driver dashboard](Race-Timing#on-air-and-in-the-cockpit): **Show
   dashboard** / **Hide dashboard** puts it on air (Director Panel only), the **Tower
   delay** and the **Public delay** in seconds, the fastest lap with **Clear fastest lap** and a form to set it (with
   classes, a class selector narrows both to one class's lap), and
@@ -675,7 +675,7 @@ block, not a separate one:
   **Class** and **Entrants** from the Sheet, with the error of a broken
   [segment plan](Sheet-Template#qualifying-tab) below them; edit them in the
   Sheet. An advance segment's row adds **AWAITING RC** until Race Control
-  [confirms its entrants](Driver-Telemetry#confirming-who-advances), then
+  [confirms its entrants](Race-Timing#confirming-who-advances), then
   **CONFIRMED** with the number of teams.
 - **NEXT** shows in qualifying while a next segment exists and puts it on air. When
   that segment is an advance segment Race Control has not confirmed yet, NEXT first asks

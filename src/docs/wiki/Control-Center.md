@@ -78,7 +78,7 @@ it, **Copy** copies it and **New link** replaces it, after which every driver re
 **Driver race** sets how the telemetry race order starts and finishes: **Formation
 lap** (distance starts on lap 2), and **Finish after laps** with the lap count or
 **Timed**, where Race Control or the director triggers Final lap
-([race order and gaps](Driver-Telemetry#race-order-and-gaps)), and the league's
+([race order and gaps](Race-Timing#race-order-and-gaps)), and the league's
 **Red flag** restart rule, saved in the profile. Same as `racecast event race`.
 In a solo profile that streams to YouTube and Twitch at once, a **Simulcast** row under
 the Producer schedule shows each platform's state while the simulcast service runs, with
@@ -127,7 +127,7 @@ Everything that belongs to a **league**, gathered in one view (the model behind 
   enter the reference it shows, and **Load** the event's races and widgets. The URL may be `http://` or `https://`, the operator's choice; under an
   `http://` URL the League config editor notes that the key and the standings travel
   unencrypted, and it saves the URL anyway. See [Configuration](Configuration). **Timing page** puts the league widgets
-  above the [public live timing](Driver-Telemetry#public-live-timing) table, with the
+  above the [public live timing](Race-Timing#public-live-timing) table, with the
   timing's delay and independent of the Director's on-air switch (default off). The relay
   sends each race's result to the service when the race finishes and retries after a failure. The section lists what the
   service answered per race: its status, message and an **Open ↗** link, with
@@ -137,7 +137,7 @@ Everything that belongs to a **league**, gathered in one view (the model behind 
   keeps, also after the event. Same as `racecast event result send` and
   `racecast event result refresh`.
 - **Race review folder** *(optional)*: a folder on this machine that gets a copy of every
-  [race review](Driver-Telemetry#race-review), for example in the sync folder of Google
+  [race review](Race-Timing#race-review), for example in the sync folder of Google
   Drive for desktop, so the file reaches the stewards without anyone sending it. A
   missing folder gives a warning and the review stays under `runtime/<profile>/reviews/`.
   The setting lives in `runtime/<profile>/race-review.json`: a profile export leaves it
@@ -349,7 +349,7 @@ one; after the relay has stopped it names the stints instead of the commentators
 
 A summary of the last broadcast session: commentators per stint, Feed A / Feed B
 activity, incidents and quality metrics: generated from the relay's health history.
-After a race it also lists each team's [tyre sets](Driver-Telemetry#on-air-and-in-the-cockpit) per compound.
+After a race it also lists each team's [tyre sets](Race-Timing#on-air-and-in-the-cockpit) per compound.
 The artifact is a **self-contained HTML file** (all assets inline) that opens in any
 browser without a server.
 
@@ -365,7 +365,7 @@ downloadable attachment that recipients open in a browser.
 
 **Race reviews** lists every race recording of the active profile, newest first. A
 recording with a review has **Download** and **Make again**, one without has **Make**.
-The [race review](Driver-Telemetry#race-review) is a self-contained HTML file for the
+The [race review](Race-Timing#race-review) is a self-contained HTML file for the
 stewards with the standings over the whole event, the lap times, the disconnects and
 every decision. **Stop event** makes it on its own; **Make** is for an older recording or
 a second copy after a correction. The note under the list names the copy folder the

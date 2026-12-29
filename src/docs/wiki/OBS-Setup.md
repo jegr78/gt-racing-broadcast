@@ -137,7 +137,7 @@ under the HUD group in the Stint scene (Program in the solo collections). The Sp
 scene shows no dashboard: tower and track map leave the program during a driver swap and
 come back with the Stint scene when the director presses NEXT. A collection imported
 before this change still shows the dashboard in the Splitscreen, map included; re-import
-it (`racecast setup`, then import in OBS). The dashboard stays empty until the director switches the dashboard on; see [Driver Telemetry](Driver-Telemetry#on-air-and-in-the-cockpit).
+it (`racecast setup`, then import in OBS). The dashboard stays empty until the director switches the dashboard on; see [Driver Telemetry](Race-Timing#on-air-and-in-the-cockpit).
 
 ### The live timing table
 
