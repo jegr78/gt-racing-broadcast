@@ -46,6 +46,14 @@ def t_the_panel_loads_nothing_from_another_host():
         assert os.path.isfile(os.path.join(fonts, f"OFL-{family}.txt")), f"{family} ships with its licence"
 
 
+def t_a_lost_feed_in_solo_is_not_told_to_cut_to_the_other_feed():
+    html = _html()
+    assert html.count("cut to the other feed/Standby") == 1, "one place words the advice"
+    fn = html[html.index("function feedDownAdvice"):]
+    fn = fn[:fn.index("\n}") + 2]
+    assert 'classList.contains("solo")' in fn and '"RELOAD it"' in fn, "solo has no other feed to cut to"
+
+
 def t_tabs_removed():
     # The PROGRAM/SETUP tab shell is gone; there is one content area.
     h = _html()
