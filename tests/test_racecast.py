@@ -106,6 +106,44 @@ def t_help_flag_on_event_start_and_profile_new_is_help():
     assert m.route(["relay", "run", "--help"]) == {"kind": "help", "topic": "relay"}
 
 
+def t_event_start_and_stop_refuse_what_they_do_not_know():
+    for verb, argv, word in (("start", ["--stnt", "4"], "--stnt"), ("start", ["--stint"], "--stint"),
+                             ("start", ["4"], "4"), ("start", ["--stint=4", "--titel=x"], "--titel=x"),
+                             ("stop", ["--no-reprot"], "--no-reprot")):
+        try:
+            m._check_event_flags(verb, argv)
+        except SystemExit as exc:
+            assert word in str(exc.code) and f"event {verb}" in str(exc.code), exc.code
+        else:
+            raise AssertionError(f"event {verb} {argv} must be refused")
+    for verb, argv in (("start", []), ("start", ["--stint", "4", "--part=2", "--qualifying", "--force", "--no-color"]),
+                       ("start", ["--title", "Round 3", "--driver-telemetry", "on"]), ("start", ["--title="]),
+                       ("stop", ["--no-report"]), ("stop", [])):
+        m._check_event_flags(verb, argv)
+
+
+def t_a_relay_that_did_not_come_up_ends_the_command_with_exit_code_1():
+    saved = dict(m.DISPATCH)
+    try:
+        for verb, fn_name in (("start", "relay_start"), ("restart", "relay_restart")):
+            m.DISPATCH[("relay", verb)] = getattr(m, fn_name)
+            real = getattr(m, fn_name)
+            for result, want in ((1, 1), (None, None)):
+                setattr(m, fn_name, lambda rest, result=result: result)
+                m.DISPATCH[("relay", verb)] = getattr(m, fn_name)
+                try:
+                    m.main(["relay", verb])
+                    code = None
+                except SystemExit as exc:
+                    code = exc.code
+                finally:
+                    setattr(m, fn_name, real)
+                assert code == want, f"relay {verb} returning {result!r} must exit {want!r}, got {code!r}"
+    finally:
+        m.DISPATCH.clear()
+        m.DISPATCH.update(saved)
+
+
 def t_help_flag_passes_through_to_argparse_oneshots():
     for cmd in m.ONESHOTS:
         r = m.route([cmd, "--help"])
@@ -2926,7 +2964,8 @@ def t_relay_start_with_stint_restarts_a_starting_relay():
         setattr(m, n, lambda *a: "P")
     try:
         with contextlib.redirect_stdout(io.StringIO()) as out:
-            m.relay_start(["--stint", "5"])
+            code = m.relay_start(["--stint", "5"])
+        assert code == 1, f"a relay that did not come up is exit code 1, got {code!r}"
         assert killed == [100] and len(spawned) == 1 and "--stint" in spawned[0], \
             f"--stint on a starting relay restarts it at that stint: {killed} {spawned}"
         assert "5" in out.getvalue(), out.getvalue()
