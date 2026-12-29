@@ -732,6 +732,139 @@ def t_real_packets_report_a_start_only_when_the_counter_was_seen_at_zero():
             assert [m['text'] for m in _lap_rows(f)]==want,(joined,_lap_rows(f))
 
 
+def _timed_race(d,grid_s=6,counter=0,loaded=True):
+    """A 10-minute race the radio watched for `grid_s` before the first line crossing;
+    `loaded`: it also saw the grid before the position appeared."""
+    f=Fixture(d,snapshot(()));f.snap['current']['lap']=counter
+    f.access.update({'expected':f.access.read()['revision'],'announcements':{'lap_updates':True,'race_reports':True}})
+    read=f.session.read
+    f.session.read=lambda bound:(lambda state:dict(state,setup=dict(state['setup'],duration_min=10)))(read(bound))
+    if loaded:f.poll()
+    f.snap['instruments']['race_position']=5;f.snap['revision']+=1
+    f.poll();f.at+=grid_s;f.snap['current']['lap']=1;f.snap['revision']+=1;f.poll();_settle(f)
+    return f
+
+
+def _texts(f):
+    return [m['text'] for m in _lap_rows(f)]
+
+
+FINISHED='Started P5, finished P3, best lap: 1:30.000.'
+
+
+def t_a_race_on_time_gets_its_final_lap_call_and_finish_report():
+    with tempfile.TemporaryDirectory() as d:
+        f=_timed_race(d)
+        for n in range(1,6):_race_lap(f,n,90,4)
+        assert not any('final lap' in t for t in _texts(f)),_texts(f)
+        _race_lap(f,6,90,3)
+        assert _texts(f)[-1].endswith(', final lap.') or ', final lap,' in _texts(f)[-1],_texts(f)
+        _race_lap(f,7,90,3)
+        assert _texts(f)[-1]==FINISHED,_texts(f)
+    with tempfile.TemporaryDirectory() as d:
+        f=_timed_race(d,counter=1)
+        for n in range(1,8):_race_lap(f,n,90,3)
+        assert not any('final lap' in t or 'inished' in t for t in _texts(f)),('the start was not seen',_texts(f))
+    with tempfile.TemporaryDirectory() as d:
+        f=_timed_race(d,loaded=False)
+        for n in range(1,8):_race_lap(f,n,90,3)
+        assert not any('final lap' in t or 'inished' in t for t in _texts(f)),('a grid found standing has no known age',_texts(f))
+
+
+def _into_the_band(d):
+    f=_timed_race(d)
+    for n in range(1,6):_race_lap(f,n,100,4)
+    return f
+
+
+def _band_lap(f,n,seconds,position):
+    """A lap whose status has waited out the verdict of GT7's auto drive."""
+    _race_lap(f,n,seconds,position);f.at+=radio.AFTER_LINE_WAIT_S;f.snap['revision']+=1;f.poll()
+
+
+def t_a_crossing_that_may_be_the_finish_is_called_by_what_follows():
+    with tempfile.TemporaryDirectory() as d:
+        f=_into_the_band(d);_band_lap(f,6,98,3);said=_texts(f)
+        assert 'final lap' not in said[-1] and 'inished' not in said[-1],said
+        _race_lap(f,7,90,3)
+        assert _texts(f)[-1]=='Started P5, finished P3, best lap: 1:30.000.' and len(_texts(f))==len(said)+1,_texts(f)
+    with tempfile.TemporaryDirectory() as d:
+        f=_into_the_band(d);_band_lap(f,6,98,3);said=_texts(f)
+        f.snap['receipt']={'state':'menu'};f.snap['revision']+=1;f.poll()
+        assert [m['text'] for m in _lap_rows(f) if m['state']!='cancelled'][-1]=='Started P5, finished P3, best lap: 1:38.000.',_texts(f)
+        f.snap['revision']+=1;f.poll();assert len(_texts(f))==len(said)+1,'said once'
+    with tempfile.TemporaryDirectory() as d:
+        f=_into_the_band(d);_band_lap(f,6,98,3);count=len(_texts(f))
+        f.snap['receipt']={'state':'paused'};f.snap['revision']+=1;f.poll()
+        assert len(_texts(f))==count,'a pause is not the end of the session'
+
+
+def t_the_auto_drive_after_the_line_settles_a_crossing_that_may_be_the_finish():
+    with tempfile.TemporaryDirectory() as d:
+        f=_into_the_band(d);f.snap['after_line']=dict(lap=7,autopilot=True);_race_lap(f,6,98,3)
+        assert _texts(f)[-1]=='Started P5, finished P3, best lap: 1:38.000.',_texts(f)
+    with tempfile.TemporaryDirectory() as d:
+        f=_into_the_band(d);_band_lap(f,6,98,3);count=len(_texts(f))
+        f.snap['after_line']=dict(lap=7,autopilot=True);f.snap['revision']+=1;f.poll()
+        assert _texts(f)[-1]=='Started P5, finished P3, best lap: 1:38.000.' and len(_texts(f))==count+1,'a late verdict still reports'
+    with tempfile.TemporaryDirectory() as d:
+        f=_into_the_band(d);f.snap['after_line']=dict(lap=7,autopilot=False);_race_lap(f,6,98,3)
+        assert 'final lap' in _texts(f)[-1] and 'inished' not in _texts(f)[-1],_texts(f)
+        f.snap['receipt']={'state':'menu'};f.snap['revision']+=1;f.poll()
+        assert not any('inished' in t for t in _texts(f)),'the driver drove on, so that crossing was no finish'
+    with tempfile.TemporaryDirectory() as d:
+        f=_into_the_band(d);f.snap['after_line']=dict(lap=7,autopilot=None);_band_lap(f,6,98,3)
+        assert 'final lap' not in _texts(f)[-1] and 'inished' not in _texts(f)[-1],'without pedal inputs the crossing stays open'
+        f.snap['after_line']=dict(lap=8,autopilot=None);_race_lap(f,7,90,3)
+        assert _texts(f)[-1]=='Started P5, finished P3, best lap: 1:30.000.',_texts(f)
+
+
+def t_the_lap_status_waits_for_the_auto_drive_verdict_on_an_open_crossing():
+    with tempfile.TemporaryDirectory() as d:
+        f=_into_the_band(d);_race_lap(f,6,98,3);count=len(_texts(f))
+        assert count==6,('the status of the open crossing waits',_texts(f))
+        f.at+=1;f.snap['after_line']=dict(lap=7,autopilot=False);f.snap['revision']+=1;f.poll()
+        assert len(_texts(f))==count+1 and 'final lap' in _texts(f)[-1],_texts(f)
+    with tempfile.TemporaryDirectory() as d:
+        f=_into_the_band(d);_race_lap(f,6,98,3);count=len(_texts(f))
+        f.at+=1;f.snap['after_line']=dict(lap=7,autopilot=True);f.snap['revision']+=1;f.poll()
+        assert _texts(f)[count:]==['Started P5, finished P3, best lap: 1:38.000.'],'the finish report replaces the status'
+
+
+def _race_packets(store,f,wall,seconds,lap,last_ms=-1,throttle=255,pedal=255,position=5):
+    """GT7 packets at 20 Hz with the car's throttle and the driver's pedal, the radio reading along."""
+    from test_gt7_laps import _pkt
+    for i in range(int(seconds*20)):
+        at=wall+i/20
+        packet=gt7_telemetry.parse_packet(_pkt(lap,30 if lap else 0,at/50,last_ms=last_ms,pid=int((at-START_WALL)*20)))
+        store.put(packet._replace(on_track=True,race_position=position,car_count=position and 12,throttle=throttle,throttle_input=pedal),at)
+        if i%10==9:
+            assert store.flush(10);f.at+=.5;f.poll()
+    return wall+seconds
+
+
+def t_real_packets_settle_a_one_minute_race_whose_third_crossing_may_be_the_finish():
+    finished='Started P5, finished P5, best lap: 19.000 seconds.'
+    for throttle,pedal,want in ((0,255,'finish'),(255,255,'final lap'),(0,None,'open')):
+        with tempfile.TemporaryDirectory() as d,race_engineer_live.Store(lambda:True) as store:
+            f=Fixture(d);f.service.source=store.snapshot
+            f.access.update({'expected':f.access.read()['revision'],'announcements':{'race_reports':True,'lap_updates':True}})
+            read=f.session.read
+            f.session.read=lambda bound,read=read:(lambda state:dict(state,setup=dict(state['setup'],duration_min=1)))(read(bound))
+            wall=_race_packets(store,f,START_WALL,1,0,position=None)
+            wall=_race_packets(store,f,wall,4,0)
+            for lap,seconds,last_ms in ((1,20,-1),(2,20,20000),(3,19,20000)):
+                wall=_race_packets(store,f,wall,seconds,lap,last_ms,pedal=pedal and 255)
+            wall=_race_packets(store,f,wall,6,4,19000,throttle,pedal)
+            said=_texts(f)[3:]
+            if want=='finish':
+                assert said==[finished],said
+                continue
+            assert len(said)==1 and ('final lap' in said[0])==(want=='final lap') and 'inished' not in said[0],(want,said)
+            _race_packets(store,f,wall,6,5,20000,throttle,pedal)
+            assert _texts(f)[4:]==[finished],(want,_texts(f))
+
+
 def t_race_end_without_a_known_start_leaves_it_out():
     with tempfile.TemporaryDirectory() as d:
         f=Fixture(d)  # Relay started after laps were completed.

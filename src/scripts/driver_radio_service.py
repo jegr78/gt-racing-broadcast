@@ -32,6 +32,8 @@ INTERVIEW_MAX_WINDOWS = 12
 LAP_POSITION_SETTLE_S = 2.0
 # While a race loads, its position and length can appear just before GT7 starts the session.
 START_SETTLE_S = 2.0
+START_SPAN_SLACK_S = 1.0  # the grid and the first crossing are each read up to half a second late
+AFTER_LINE_WAIT_S = 1.5  # a lap status waits this much longer for GT7's auto drive to settle the finish
 LAP_STATUS_LEFT = .9  # with more than this of a lap to go, its status is still coming
 # A position change within a lap is called once it holds this long, and at most once
 # per cooldown after the previous position or lap call.
@@ -97,6 +99,9 @@ class Service:
         self._start_position = None
         self._start_seen = False
         self._start_reported, self._start_due = False, None
+        self._start_span = None  # (session, first position at lap counter 0, seconds to the first crossing)
+        self._gridless = False  # the last read showed no position at lap counter 0 yet
+        self._finish_open = None  # (lap id, assessment) of a crossing that may have ended a race on time
         self._lap_due = None
         self._lap_seen, self._lap_key = False, None
         self._rank_said, self._rank_seen, self._rank_at = None, None, float('-inf')
@@ -161,6 +166,7 @@ class Service:
         self._start_position = None
         self._start_seen = False
         self._start_reported, self._start_due = False, None
+        self._finish_open = None
         self._lap_due = None
         self._rank_said, self._rank_seen, self._rank_at = None, None, float('-inf')
         self._live = False
@@ -349,6 +355,8 @@ class Service:
                 self._expire(now)
                 return self._state()
             snapshot = self.source() if enabled else {}
+            if not enabled:
+                self._gridless = False
             self._read_at = now
             if snapshot.get('session_id') is not None:
                 self._recording_session = int(radio_recording.session_key(snapshot))
@@ -380,8 +388,10 @@ class Service:
             signature = (key, snapshot.get('revision'), snapshot.get('receipt', {}).get('state'),
                          snapshot.get('replay', {}).get('active'))
             if enabled and signature != self._signature:
+                span = self._start_span
                 result = assessment.assess(snapshot, declared, config.get('limits'),
-                                           [lap for (_session, lap), counts in self._stops.items() if not counts])
+                                           [lap for (_session, lap), counts in self._stops.items() if not counts],
+                                           span[2] if span and span[0] == snapshot.get('session_id') else None)
                 self._assessment = result
                 if self._live and not result['live']:
                     self._cancel()
@@ -389,6 +399,7 @@ class Service:
                         # Without telemetry no answer can be booked; the questions start over with it.
                         self._interview, self._stop_open['asked'] = None, False
                 self._live = result['live']
+                self._finish_at_session_end(snapshot, result, now)
                 self._signature = copy.deepcopy(signature)
                 self._revision += 1
                 if self._live:
@@ -396,7 +407,21 @@ class Service:
                 if self._live and self._features['engineer']:
                     # Proactive fuel/pace notices are AI Race Engineer work only.
                     self._announcements(result, now)
+                self._gridless = not (self._live and result.get('before_line') and result.get('position'))
             return self._state()
+
+    def _finish_at_session_end(self, snapshot, result, now):
+        """A crossing that may have ended a race on time was the finish once the car has left the track."""
+        held = self._finish_open
+        if held is None or snapshot.get('receipt', {}).get('state') != 'menu':
+            return
+        self._finish_open = None
+        if held[0] == result.get('latest_lap_id'):
+            self._finish_report(held[1], now)
+
+    def _finish_report(self, result, now):
+        text = result['finish_text']
+        self._publish_lap(f'Started {self._start_position}, {text}' if self._start_position else text[0].upper()+text[1:], result, now)
 
     def _session_setup(self, snapshot, declared, result):
         """Keep the race setup with its session: used up by a completed lap, noted in the
@@ -464,6 +489,9 @@ class Service:
         # Only a radio that saw the lap counter at 0 with a position saw the start itself.
         if result.get('before_line') and result.get('position'):
             self._start_seen = True
+            # A grid first read with its position already there began an unknown time ago.
+            if self._gridless and (self._start_span is None or self._start_span[0] != self._binding['session_id']):
+                self._start_span = (self._binding['session_id'], now, None)
             self._start_position = result['position']  # GT7 settles the grid place within the first packets
         if (self._race_reports and self._start_seen and not self._start_reported and not result.get('completed_laps')
                 and not self._confirming() and result.get('position')
@@ -476,23 +504,35 @@ class Service:
                 self._publish_lap(f"Starting {self._start_position}, {length}. Let's go!", result, now)
         else:
             self._start_due = None
+        span = self._start_span
+        if span and span[2] is None and span[0] == self._binding['session_id'] and not result.get('before_line'):
+            self._start_span = (span[0], span[1], now - span[1] + START_SPAN_SLACK_S)
         # Only a lap completed while listening is news, not one found at start-up.
         lap_id = result.get('latest_lap_id')
         if lap_id != self._lap_key:
             if self._lap_seen and lap_id is not None:
                 self._lap_due = (lap_id, now + LAP_POSITION_SETTLE_S)
-            self._lap_seen, self._lap_key = True, lap_id
+            self._lap_seen, self._lap_key, self._finish_open = True, lap_id, None
         self._lap_seen = True  # An empty first read still means later laps are new.
         due = self._lap_due
+        if (due is not None and due[0] == lap_id and result.get('race_finish_open')
+                and due[1] <= now < due[1] + AFTER_LINE_WAIT_S):
+            due = None
         if due is not None and now >= due[1]:
             self._lap_due = None
+            if due[0] == lap_id and result.get('race_finish_open') and self._race_reports:
+                self._finish_open = (lap_id, result)
             if due[0] == lap_id and result.get('race_finished') and self._race_reports:
-                text = result['finish_text']
-                self._publish_lap(f'Started {self._start_position}, {text}' if self._start_position else text[0].upper()+text[1:], result, now)
+                self._finish_report(result, now)
             elif quiet:
                 self._lap_held = due[0]
             elif due[0] == lap_id:
                 self._lap_status(result, now)
+        held = self._finish_open
+        if held is not None and held[0] == lap_id and not result.get('race_finish_open'):
+            self._finish_open = None
+            if result.get('race_finished') and self._race_reports:
+                self._finish_report(result, now)
         if quiet:
             self._rank_seen = None
             return

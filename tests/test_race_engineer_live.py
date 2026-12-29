@@ -180,6 +180,43 @@ def t_pinned_and_best_laps_survive_detail_eviction():
             assert store.stats()['details'] <= 3
 
 
+def _after_line(throttle, pedal, seconds=3.0, pit=False, before=(255, 255), fuel=50.0):
+    """GT7's verdict on the crossing into lap 2 with these values held after the line;
+    `before`: the car's throttle and the pedal just before it."""
+    from test_gt7_laps import _pkt
+    watch = live.AfterLine()
+    base = tm.parse_packet(_pkt(1, 60, 0))._replace(fuel_level=fuel)
+    watch.feed(base._replace(throttle=before[0], throttle_input=None if pedal is None else before[1]), 100.0, False)
+    for i in range(int(seconds * 60)):
+        t = i / 60
+        watch.feed(base._replace(lap=2, throttle=throttle(t) if callable(throttle) else throttle, throttle_input=pedal),
+                   100.1 + t, pit)
+    return watch.snapshot()
+
+
+def t_auto_drive_after_the_line_is_a_closed_throttle_under_a_held_pedal():
+    assert _after_line(0, 255) == {'lap': 2, 'autopilot': True}
+    assert _after_line(255, 255)['autopilot'] is False, 'the car follows the pedal'
+    assert _after_line(lambda t: 0 if 1 <= t < 1.1 else 255, 255)['autopilot'] is False, 'a gear change cuts it briefly'
+    assert _after_line(lambda t: 0 if t >= 2.5 else 255, 255)['autopilot'] is False, 'too late after the line'
+    assert _after_line(0, 0)['autopilot'] is None, 'a lifted pedal shows no takeover'
+    assert _after_line(0, None)['autopilot'] is None, 'packets without pedal inputs'
+    assert _after_line(0, 255, pit=True)['autopilot'] is None, 'the pit lane drives the car too'
+    assert _after_line(0, 255, seconds=.5)['autopilot'] is None, 'not held long enough yet'
+    for before in ((0, 255), (255, 0), (0, 0)):
+        assert _after_line(0, 255, before=before)['autopilot'] is None, ('the driver was not driving at the line', before)
+        assert _after_line(255, 255, before=before)['autopilot'] is None, before
+    assert _after_line(0, 255, fuel=0.0)['autopilot'] is None, 'out of fuel GT7 drives on, that is no finish'
+    from test_gt7_laps import _pkt
+    with live.Store(lambda: True) as store:
+        packet = tm.parse_packet(_pkt(1, 60, 0))
+        store.put(packet._replace(throttle=255, throttle_input=255), 100.0)
+        for i in range(90):
+            store.put(packet._replace(lap=2, throttle=0, throttle_input=255), 100.1 + i / 60)
+        assert store.flush(10)
+        assert store.snapshot()['after_line'] == {'lap': 2, 'autopilot': True}
+
+
 def t_stale_pause_generation_and_collection_switch():
     from test_gt7_laps import _pkt
     clock = [10.0]
