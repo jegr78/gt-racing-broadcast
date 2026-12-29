@@ -43,7 +43,7 @@ consumer (OBS); that is not a failure.
 
 ## 2. Producer accounts and cookies (before each event)
 
-### YouTube login (required)
+### YouTube login (required for YouTube feeds)
 
 Against YouTube's *"Sign in to confirm you're not a bot"*. Easiest: auto-export from
 your **logged-in** browser:

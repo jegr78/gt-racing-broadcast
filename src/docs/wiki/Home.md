@@ -51,6 +51,9 @@ flowchart LR
 - **Something's broken?** → [If something goes wrong](If-something-goes-wrong)
 - **Developer / want the technical detail?** → [Architecture](Architecture) and the
   **Technical reference** section in the sidebar.
+- **More reference:** [Console & cockpit setup](Console-Setup), [Health Monitor](Health-Monitor),
+  [Sheet template](Sheet-Template), [Sheet-Webhook](Sheet-Webhook), [Smoke test](Smoke-Test),
+  [Static mode](Static-Mode), [Third-party licenses](Third-Party-Licenses)
 
 ## The words we use
 

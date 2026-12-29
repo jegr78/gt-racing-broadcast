@@ -376,7 +376,11 @@ Profile view sets.
 
 ### Telemetry controls
 
-![Control Center: producer telemetry controls](images/cc-telemetry.png)
+The view opens with **Driver radio setup**: the race setups and the cards for the AI Race
+Engineer, the AI Coach and the voice ([Driver radio](Driver-Radio#enable-the-features)). The
+controls below follow under it.
+
+![Control Center Telemetry view: Driver radio setup with the race setups on top](images/cc-telemetry.png)
 
 **Open Telemetry workspace** opens the dedicated local [archive and analysis
 workspace](Telemetry). It shares the UI service, but its selected analysis profile
@@ -414,12 +418,6 @@ and the guide links open the always-current pages on this wiki.
 - **The remote director?** → [Director setup](Director-Setup), then the
   [Director guide](Director)
 
----
-
-> This page is generated from `src/docs/wiki/` in the
-> [main repository](https://github.com/jegr78/gt-racing-broadcast): don't edit it
-> here by hand. See [Build & maintenance](Build-and-maintenance).
-
 ### Optional AI telemetry analysis
 
 AI configuration, explicit preview/start and saved reports are now in the local
@@ -444,3 +442,9 @@ The profile retains at most 128 explicit grants.
 Use **Reload access settings** after a conflicting save or an external change.
 The Control Center stays local; Engineer Console routes cannot change recording,
 context, track assignment or broadcast state. See the [Race Engineer desk](Race-Engineer) and [Console access](Console#race-engineer-access).
+
+---
+
+> This page is generated from `src/docs/wiki/` in the
+> [main repository](https://github.com/jegr78/gt-racing-broadcast): don't edit it
+> here by hand. See [Build & maintenance](Build-and-maintenance).

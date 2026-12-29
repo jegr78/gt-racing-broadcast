@@ -828,7 +828,7 @@ Writing scenarios against the relay:
 - The relay's feed cover hides a feed for about 25 s after it starts, so a program identity
   check needs a timeout of a minute or more.
 - A new lobby's driver takes a team over only after standing in the box for the relay's box
-  hold (1.5 s): release the cars a few seconds after `lobby`, never in the same moment.
+  hold (1.5 s): release the cars a few seconds after `next_lobby`, never in the same moment.
 - Start event parks OBS on Standby unless it streams: a scenario that restarts mid-event goes
   live with a Part first, as a real event does.
 - `.class` is a Python keyword: read a row's class as `row(...)['class']`.
@@ -967,7 +967,7 @@ at a time.
 the film plays that stretch in real time under the step's caption.
 
 An action is a mechanism. Which one follows which is the scenario's business, never a
-role's: `box`, the director's `next`, `lobby` and `release` are four steps, not one "swap".
+role's: `box`, the director's `next`, `next_lobby` and `release` are four steps, not one "swap".
 
 UI or API:
 - Producer, director, Race Control, commentator, viewer and driver act through their page only.

@@ -81,6 +81,9 @@ existing trusted-network access. This check supplements the role and token check
 | **Director Panel** | `/console/panel` | directors: the full show panel (scenes, feeds, audio, timer, HUD, URLs) |
 | **Producer takeover** | `/console/takeover/*` | a takeover producer, with the step-up secret (below) |
 
+The launcher also carries the Race Control desk, the Race Engineer desk, Driver radio, Web
+Buttons and the Health Monitor. [The Console launcher](Console) lists every card and who sees it.
+
 `/console/whoami` returns the resolved identity + roles for the current token (used by the
 page to decide what to show). The cockpit and panel pages are the *same* pages as the
 tailnet `/cockpit` and `/panel`; under `/console` their API calls are transparently routed

@@ -592,7 +592,7 @@ and says so. Changing the layout mid-event starts the race over.
   shows **No data** five seconds later. A car that stood still or in the box when its
   sender stopped keeps its last distance, so the field passes it.
 - **Timing tower** (the on-air `drivers.html`): the gap column shows the gap to the leader. The desks show exact gaps for lapped cars too, as `+1 L · 1:02.5`, also for a car many laps down: the relay keeps the last ten minutes at full rate and everything older at one point per second, up to 24 hours. The public timing page and the cockpit are unchanged, and exact gaps never reach the public view.
-- **Box** shows while a car stands off the racing line for a moment. **No data** shows
+- **Box** shows while a car stands in the pits. **No data** shows
   while its sender has been quiet for five seconds. The entry keeps its last distance,
   so the running cars pass it and it sinks down the order; an **estimate** keeps it
   where Race Control places it (see below). Once Race

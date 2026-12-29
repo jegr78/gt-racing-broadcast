@@ -59,7 +59,7 @@ sends the **verbatim** Configuration team label (e.g. `Example Team #111`), so t
 Setup cell matches the tab's team dropdown exactly: just like Streamer/Session.
 The script locates the `Team <slot>` header in the **Setup** tab (case-insensitive)
 and writes the name into the cell **below** it (`A6`/`B6`/`C6` in the shipped
-layout). The v2 script responds `{"ok":true,"action":"teams","v":2}`. **Never
+layout). The script responds `{"ok":true,"action":"teams","v":9}`. **Never
 write the Overlay tab**, it mirrors the Setup teams read-only, and writing there
 overwrites the mirror formula (the bug this corrects).
 
@@ -85,7 +85,7 @@ to resolve `/console` roles (commentator/director/producer/**race control**/**ra
 a Discord login to a crew member. The Control Center's crew editor reads the tab via the
 relay (`/crew/data`) and writes changes back through the `crew` webhook action
 (`/api/crew`, `/api/crew/delete` in the Control Center API, which POST to the relay, which
-forwards to the webhook). The script responds `{"ok":true,"action":"crew","v":7}`,
+forwards to the webhook). The script responds `{"ok":true,"action":"crew","v":9}`,
 accepted by the relay's `check_webhook_response`.
 
 The **Race Control** column flags a person for the [Race Control desk](Console#race-control-desk)

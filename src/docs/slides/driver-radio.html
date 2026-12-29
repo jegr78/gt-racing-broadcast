@@ -62,11 +62,61 @@ Note: This is the driver desk. At the top sits the Voice row with pause listenin
 - Four presets: **Fuel status**, **Pace**, **Tyre temperatures**, **Short status**.
 - By voice, once the producer enabled it: say the **wake phrase**, then the question. Each question needs the phrase.
 - Answers come in English as text. With speech on, the **relay PC** also speaks them.
-- **Optional race setup** sharpens finish and strategy answers.
+- A **race setup** sharpens finish and strategy answers.
 
 </div></div>
 
-Note: Ask the AI Race Engineer with one of four presets: fuel status, pace, tyre temperatures or short status. When the producer has enabled native voice, you can also ask by voice. Say the wake phrase the producer set up, then your question, and say the wake phrase again for every new question. A short follow up works too. The microphone and the speaker are on the relay PC. The answer is always shown as text in English on the desk. With speech on, the relay PC also speaks it, unless you mute replies. The optional race setup on the desk, with the race length, starting compound, fuel reserve and mandatory stops, makes the finish and strategy answers more precise. Without it the measured status answers still work.
+Note: Ask the AI Race Engineer with one of four presets: fuel status, pace, tyre temperatures or short status. When the producer has enabled native voice, you can also ask by voice. Say the wake phrase the producer set up, then your question, and say the wake phrase again for every new question. A short follow up works too. The microphone and the speaker are on the relay PC. The answer is always shown as text in English on the desk. With speech on, the relay PC also speaks it, unless you mute replies. A race setup, with the race length, starting compound, fuel reserve and mandatory stops, makes the finish and strategy answers more precise. Without it the measured status answers still work.
+</script></section>
+
+<section data-markdown><script type="text/template">
+## Race setups
+- A setup is a name with up to three sessions: **Practice**, **Qualifying**, **Race**.
+- Each session has its length, lap 1, starting compound, fuel reserve and mandatory stops.
+- **Choose** a setup and its session with one click each, or say `Hey Jeff, next setup` or `Hey Jeff, qualifying`.
+- A new GT7 session keeps the choice. A setup with several sessions then reads **Session not confirmed** until you choose **Confirm session**.
+
+[Race setups](https://github.com/jegr78/gt-racing-broadcast/wiki/Driver-Radio#race-setups)
+
+Note: A race setup is a name with up to three sessions, practice, qualifying and race. Each session has its own length, lap 1, starting compound, fuel reserve and mandatory stops. Choose a setup and its session with one click each on the driver desk, or by voice with Hey Jeff, next setup, or Hey Jeff, qualifying. A new GT7 session does not change the choice. When a new session follows one with a completed lap, a setup with several sessions reads Session not confirmed, and the last choice stays in use until you choose Confirm session or another session.
+</script></section>
+
+<section data-markdown><script type="text/template">
+## During the race
+- **Short status after every lap**: one message per lap with position, last lap, laps to go and fuel.
+- It says when to box for fuel: `box this lap`, `box next lap at the latest` or `not enough to finish this lap`.
+- **Start and finish report**: start position and race length, then the result.
+- All of these are switches in the **AI Race Engineer** card, off by default.
+
+[Lap updates](https://github.com/jegr78/gt-racing-broadcast/wiki/Driver-Radio#lap-updates)
+
+Note: Three switches in the AI Race Engineer card add messages during the race, and all are off by default. Short status after every lap gives one message per confirmed lap, with your position, the last lap time, the laps to go and the fuel. It also says when to box for fuel, with box this lap, box next lap at the latest, or not enough to finish this lap. The start and finish report announces your start position and the race length, and closes with your result. Laps to go and the reports need the race length in the race setup.
+</script></section>
+
+<section data-markdown><script type="text/template">
+## After a pit stop
+- From the pit lane on the engineer stays quiet. About 5 seconds after the exit one status follows: position, laps to go, fuel.
+- **Interview after a pit stop**, off by default, asks first: the stop, the tyre change, the compound.
+- Answer by voice without the wake phrase, or with the buttons.
+
+<img src="assets/img/console-driver-radio-pit-interview.png" alt="The question after a pit stop in the Driver Radio panel" style="width:760px;border-radius:8px">
+
+[After a pit stop](https://github.com/jegr78/gt-racing-broadcast/wiki/Driver-Radio#after-a-pit-stop)
+
+Note: From the pit lane until the status after the stop, the engineer names no lap status and no position change. Only an urgent fuel warning still speaks. About five seconds after the pit exit one status follows, with your position, the laps to go and the fuel. The interview after a pit stop is off by default. With it on, the engineer first asks you to confirm the stop, then the tyre change, and with new tyres the compound. Answer by voice without the wake phrase, after the signal behind the question, or with the buttons in the Driver Radio panel.
+</script></section>
+
+<section data-markdown><script type="text/template">
+## The radio signals
+| Signal | Meaning |
+|---|---|
+| Click with a beep, after your wake phrase | The engineer listens, for up to 5 seconds |
+| Click | A message follows |
+| Click with a beep, after a question | Answer now, without the wake phrase |
+
+No signal after the wake phrase: say it again.
+
+Note: A short, quiet radio signal tells you where you stand. A click with a beep right after your wake phrase means the engineer heard it and listens for up to five seconds. With no signal, say the wake phrase again. A click alone announces a message. A click with a beep after a question means the engineer listens now, so answer without the wake phrase and wait for this signal first.
 </script></section>
 
 <section data-markdown><script type="text/template">
@@ -120,6 +170,7 @@ Note: The broadcast picture has two text slots. One shows the current AI Race En
 - **AI Race Engineer** runs while enabled. **AI Coach** runs only after **Start training**.
 - Console cards **Driver radio** and **Radio messages**, no driver list.
 - Presets, or voice with the wake phrase. Audio plays on the relay PC.
+- A click announces a message. A click with a beep means: speak now.
 - HUD slots stay hidden until the producer shows them.
 
 Voice and speech services are producer setup:
