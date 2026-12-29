@@ -500,7 +500,7 @@ class Service:
                 self._start_due = now + START_SETTLE_S
             if now >= self._start_due:
                 self._start_reported = True
-                length = f"{result['race_laps']:g} laps" if result.get('race_laps') else f"{result['race_minutes']:g} minutes"
+                length = f"{result['race_laps']:g} laps" if result.get('race_laps') else f"{result['race_minutes']:g} minute{'' if result['race_minutes'] == 1 else 's'}"
                 self._publish_lap(f"Starting {self._start_position}, {length}. Let's go!", result, now)
         else:
             self._start_due = None
