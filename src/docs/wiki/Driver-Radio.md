@@ -212,6 +212,10 @@ The radio's clock starts a few seconds after GT7's, so a crossing that close to 
 neither call at the line: the finish report then follows when the car leaves the track, or at
 the next crossing if the race went on. GT7's auto drive settles such a crossing at once when it
 takes the car over after the line while the driver still holds the throttle.
+When the clock cannot tell whether the lap that just began is the last one, Jeff asks
+`Final lap?` after the lap status, answered with `yes` or `no` by voice or with the buttons in
+the **Driver Radio** panel, as after a pit stop. `yes` makes the next crossing the finish and
+`no` makes the lap after it the final lap, and without an answer Jeff decides as above.
 With a formation lap or a lap to the box declared, a race on time gets neither call.
 Practice and qualifying setups get no start report. Switching the radio on or saving a
 race setup once the car has crossed the line gives none either, and the finish report

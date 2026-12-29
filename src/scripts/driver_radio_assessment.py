@@ -58,6 +58,7 @@ BOX_CALLS = dict(now='not enough to finish this lap', this='box this lap', next=
 LAP_LEFT_ERROR = .05  # laps the measured rest of a lap may be off
 TIMER_TOLERANCE_S = 2.0  # GT7 still grants another lap this long after the race time expired
 FASTEST_LAP_MARGIN = .95  # no coming lap is taken to beat the fastest race lap by more
+SLOWEST_LAP_MARGIN = 1.05  # nor to stay behind the median race lap by more
 
 
 def _cohort(snapshot, service):
@@ -414,27 +415,39 @@ def _race_rows(snapshot):
     return rows
 
 
-def _timed(snapshot, setup, skip, latest, start_span_s, counter):
+def _timed(snapshot, setup, skip, latest, start_span_s, counter, answer=None):
     """Where a race on time stands at the last line crossing, None when the clock is unknown.
 
     The lap times start at the car's first crossing, GT7's timer up to `start_span_s` earlier:
     'finished' and 'final' (the running lap ends the race) are certain, 'open' means the
-    crossing may or may not have been the finish. There GT7's auto drive after the line decides."""
+    crossing may or may not have been the finish, 'ask' that the running lap may or may not be
+    the last. An open crossing is settled by GT7's auto drive after the line or by `answer`,
+    the driver's (race lap, whether it is the final lap)."""
     minutes, span = number(setup.get('duration_min'), True), number(start_span_s)
     rows = _race_rows(snapshot)
     # With a declared opening lap it is undefined whether the minutes include it.
     if minutes is None or span is None or span < 0 or skip or not rows or not latest or rows[-1].get('id') != latest.get('id'):
         return None
     limit = minutes*60 + TIMER_TOLERANCE_S
-    clock = sum(r['time_s'] for r in rows)
+    times = [r['time_s'] for r in rows]
+    clock, done = sum(times), rows[-1]['lap']
     if clock > limit:
         return 'finished'
+    after = snapshot.get('after_line') or {}
+    taken = after.get('autopilot') if after.get('lap') == counter == done+1 else None
+    ended = answer[1] if answer and answer[0] == done else None  # the driver's word on this crossing
+    if ended and taken is not False:
+        return 'finished'
     if clock + span > limit:
-        after = snapshot.get('after_line') or {}
-        taken = after.get('autopilot') if after.get('lap') == counter == rows[-1]['lap']+1 else None
+        if ended is False and taken is None:
+            taken = False
         if taken is not False:
             return 'finished' if taken else 'open'
-    return 'final' if clock + min(r['time_s'] for r in rows)*FASTEST_LAP_MARGIN > limit else 'running'
+    if answer and answer[0] == done+1:
+        return 'final' if answer[1] else 'running'
+    if clock + min(times)*FASTEST_LAP_MARGIN > limit:
+        return 'final'
+    return 'ask' if clock + span + statistics.median(times)*SLOWEST_LAP_MARGIN > limit else 'running'
 
 
 def _counted_in_race_laps(snapshot, skip):
@@ -453,9 +466,10 @@ def _counted_in_race_laps(snapshot, skip):
     return dict(snapshot, laps=[shift(r) for r in snapshot.get('laps') or []], current=shift(snapshot.get('current')))
 
 
-def assess(snapshot, session=None, limits=None, dismissed_stops=(), start_span_s=None):
+def assess(snapshot, session=None, limits=None, dismissed_stops=(), start_span_s=None, final_lap=None):
     """Return allowlisted facts/English text for one immutable shared snapshot. `start_span_s`:
-    the seconds from the session's first position at lap counter 0 to its first line crossing."""
+    the seconds from the session's first position at lap counter 0 to its first line crossing.
+    `final_lap`: the driver's (race lap, whether it is the final lap) in a race on time."""
     limits = settings(limits)
     session = session or {}
     stale_declarations = bool(session.get('setup') or session.get('service')) and (
@@ -565,7 +579,7 @@ def assess(snapshot, session=None, limits=None, dismissed_stops=(), start_span_s
                                                                          compounds_missing=[], text=None)
     completed = 0 if lap and lap.get('non_race') else number(lap.get('lap'), True) if lap else None
     race_laps = total is not None and completed is not None
-    timed = _timed(snapshot, race_setup, skip, lap, start_span_s, counter) if total is None else None
+    timed = _timed(snapshot, race_setup, skip, lap, start_span_s, counter, final_lap) if total is None else None
     timed_go = 'final lap' if timed == 'final' else None
     status_go = (_to_go(total, completed) if race_laps else timed_go) if live else None
     status_text = (_radio_call(lap, usable, fastest, position, status_go, total, fuel,
@@ -590,7 +604,7 @@ def assess(snapshot, session=None, limits=None, dismissed_stops=(), start_span_s
                                    compound, tyre_age, eligible if live else [], service, kind)
     return dict(version=1, binding=binding(snapshot), live=live, fuel=fuel_result, pace=pace,
                 tyres=tyres, laps=lap_facts, uncertainties=uncertainty, limits=limits, latest_lap_id=lap['id'] if lap else None,
-                position=position, rank=_rank(snapshot, live) if position else None, race_laps=total, race_minutes=number(race_setup.get('duration_min'), True), race_finished=race_laps and completed >= total or timed == 'finished', race_finish_open=timed == 'open', completed_laps=completed, before_line=before_line,
+                position=position, rank=_rank(snapshot, live) if position else None, race_laps=total, race_minutes=number(race_setup.get('duration_min'), True), race_finished=race_laps and completed >= total or timed == 'finished', race_finish_open=timed == 'open', race_final_ask=timed == 'ask', completed_laps=completed, before_line=before_line,
                 finish_text=_finish_text(position, best['time_s'] if best else None),
                 lap_text=_lap_text(lap, usable, fastest, position, _to_go(total, completed, True) if race_laps else timed_go, total,
                                    mandatory['text'], box) if lap else None, session=kind, mandatory=mandatory,

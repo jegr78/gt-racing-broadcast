@@ -244,6 +244,20 @@ def t_a_second_stop_replaces_the_open_interview():
     assert r.texts[-1]=='Confirm pit stop?' and r.question['options'][0]['value']=='yes',r.texts
 
 
+def t_the_final_lap_question_of_a_race_on_time_waits_for_the_pit_interview():
+    r=race(setup={'duration_min':8,'mandatory_stops':1});r.f.service._start_span=('s',0.0,20.0)
+    r.f.service._signature=None;r.stop();r.step(6)
+    assert r.texts==['Confirm pit stop?'],r.texts
+    r.tap('no')
+    assert r.texts[1].startswith('Copy, no stop.') and r.texts[2:]==[],r.texts
+    r.step(1);assert r.texts[2:]==['Final lap?'] and r.question['options'][0]['label']=='Yes, final lap',r.texts
+    r.tap('yes');assert r.texts[-1]=='Copy, final lap.' and r.question is None
+    r=race(setup={'duration_min':8,'mandatory_stops':1});r.f.service._start_span=('s',0.0,20.0)
+    r.f.service._signature=None;r.stop();r.step(6);r.tap('yes');r.tap('changed');r.tap('RH')
+    assert r.texts[-1].startswith('Copy, now on racing hard.') and 'Final lap?' not in r.texts,r.texts
+    r.step(1);assert r.texts[-1]=='Final lap?',r.texts
+
+
 def t_a_stop_from_before_the_start_and_a_new_session_ask_nothing():
     with tempfile.TemporaryDirectory() as d:
         snap=snapshot((90,90,90));snap['pit']={'visiting':False,'stop':dict(id='old',lap=2,entry=1,exit=2,stand_s=2,tyres=True,fuel_l=0,line=None)}

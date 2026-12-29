@@ -865,6 +865,82 @@ def t_real_packets_settle_a_one_minute_race_whose_third_crossing_may_be_the_fini
             assert _texts(f)[4:]==[finished],(want,_texts(f))
 
 
+def _asked(f):
+    return [m['text'] for m in f.service.history()['messages'] if m['preset']=='interview']
+
+
+def _hear(f):
+    """Everything queued is spoken to its end, so the microphone opens."""
+    while (ticket:=f.service.take_playback()) is not None:f.service.finish_playback(ticket.id)
+
+
+def _tap(f,value):
+    return f.service.answer_question(f.service.history()['question']['id'],value)
+
+
+def t_jeff_asks_for_the_final_lap_only_when_the_clock_cannot_tell():
+    with tempfile.TemporaryDirectory() as d:
+        f=_timed_race(d)
+        for n in range(1,5):_race_lap(f,n,100,4)
+        assert _asked(f)==[] and f.service.history()['question'] is None
+        _race_lap(f,5,100,4)
+        assert _asked(f)==['Final lap?'] and [o['value'] for o in f.service.history()['question']['options']]==['yes','no']
+        assert 'final lap' not in _texts(f)[-1]
+        f.snap['revision']+=1;f.poll();assert _asked(f)==['Final lap?'],'asked once'
+    with tempfile.TemporaryDirectory() as d:
+        f=_timed_race(d)
+        for n in range(1,8):_race_lap(f,n,90,3)
+        assert _asked(f)==[],'a certain final lap needs no question'
+    with tempfile.TemporaryDirectory() as d:
+        f=_timed_race(d,counter=1)
+        for n in range(1,6):_race_lap(f,n,100,4)
+        assert _asked(f)==[],'the start was not seen'
+    with tempfile.TemporaryDirectory() as d:
+        f=_race(d,laps=6)
+        for n in range(1,6):_race_lap(f,n,100,4)
+        assert _asked(f)==[],'a lap race counts its laps'
+
+
+def t_yes_makes_the_next_crossing_the_finish():
+    with tempfile.TemporaryDirectory() as d:
+        f=_into_the_band(d);count=len(_texts(f))
+        assert _tap(f,'yes')['text']=='Copy, final lap.' and f.service.history()['question'] is None
+        assert len(_texts(f))==count,'no second lap status'
+        _race_lap(f,6,98,3)
+        assert _texts(f)[count:]==['Started P5, finished P3, best lap: 1:38.000.'],'at the line, without waiting for the auto drive'
+        f.snap['after_line']=dict(lap=7,autopilot=False);_race_lap(f,7,100,3)
+        assert _texts(f)[count+1:]==[],'a wrong yes is followed by no second finish report'
+
+
+def t_no_makes_the_lap_after_the_next_crossing_the_final_one():
+    with tempfile.TemporaryDirectory() as d:
+        f=_into_the_band(d)
+        assert _tap(f,'no')['text']=='Copy, not the final lap.'
+        _race_lap(f,6,98,3)
+        assert 'final lap' in _texts(f)[-1] and 'inished' not in _texts(f)[-1] and _asked(f)==['Final lap?','Copy, not the final lap.'],_texts(f)
+        _race_lap(f,7,100,3)
+        assert _texts(f)[-1]=='Started P5, finished P3, best lap: 1:38.000.',_texts(f)
+
+
+def t_the_final_lap_question_is_asked_once_more_and_then_dropped():
+    with tempfile.TemporaryDirectory() as d:
+        f=_into_the_band(d)
+        f.at+=radio.PIT_ANSWER_S;f.snap['revision']+=1;f.poll()
+        assert _asked(f)==['Final lap?','Say again. Final lap?']
+        f.at+=radio.PIT_ANSWER_S;f.snap['revision']+=1;f.poll()
+        assert f.service.history()['question'] is None and len(_asked(f))==2
+        _band_lap(f,6,98,3)
+        assert 'final lap' not in _texts(f)[-1] and 'inished' not in _texts(f)[-1],'without an answer the crossing stays open'
+    with tempfile.TemporaryDirectory() as d:
+        f=_into_the_band(d);binding=f.poll()['binding']
+        assert f.service.interview_answer('yes',binding) is None,'heard before the question was spoken'
+        _hear(f);assert f.service.interview_answer('banana',binding)['text']=='Say again. Final lap?'
+        _hear(f);assert f.service.interview_answer('Ja.',binding)['text']=='Copy, final lap.'
+    with tempfile.TemporaryDirectory() as d:
+        f=_into_the_band(d);_race_lap(f,6,98,3)
+        assert f.service.history()['question'] is None,'the question ends with its lap'
+
+
 def t_race_end_without_a_known_start_leaves_it_out():
     with tempfile.TemporaryDirectory() as d:
         f=Fixture(d)  # Relay started after laps were completed.
