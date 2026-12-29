@@ -427,6 +427,7 @@ def _run(scn, out, work, headed=False, no_skips=False, trace="off", load=None, r
         ctx = engine.RunContext(urls=st.urls, token=st.token, stub=st.stub, obs=st.obs,
                                 browser=br, out_dir=out, event=scn.event, event_link=st.event_link,
                                 secrets=st.run_secrets(), kill_relay=st.kill_relay, trace=trace, recorder=rec,
+                                second_producer=st.run_second if scn.event.get("second_producer") else None,
                                 track_trace=st.track_trace, gt7_port=st.gt7_port,
                                 discord_members=ctc_session.members if ctc_session else None,
                                 discord_guild=ctc_session.guild if ctc_session else None,
@@ -576,6 +577,12 @@ def repeat(scn, out, args, enter=e2e_safety.enter, wait=flake.wait_for_unit):
     return 0 if summary["counts"]["pass"] == args.repeat else 1
 
 
+def _limits(scn, args):
+    """The `limits` argument of the run's containment unit: none for the default limits."""
+    limits = record.LIMITS if getattr(args, "record", None) else stack.unit_limits(scn)
+    return {"limits": limits} if limits else {}
+
+
 def _repeat_runs(scn, out, args, enter, wait, runs):
     """The runs of `repeat`, each appended to `runs` as it ends."""
     for i in range(1, args.repeat + 1):
@@ -586,7 +593,7 @@ def _repeat_runs(scn, out, args, enter, wait, runs):
             continue
         argv = _run_argv(scn, run_out, args)
         try:
-            code = enter(__file__, argv, seconds=stack.lifetime(scn), long=True, stop_pipe=True)
+            code = enter(__file__, argv, seconds=stack.lifetime(scn), long=True, stop_pipe=True, **_limits(scn, args))
         except RuntimeError as exc:      # the admission refused it, e.g. host memory pressure
             print(f"event-sim: run {i}: not started: {exc}", file=sys.stderr)
             runs.append({"run": i, "code": None, "report": None})
@@ -644,6 +651,10 @@ def main(argv=None):
     if args.obs == "real" and not args.record:
         print("event-sim: --obs real records the program into the --record DIR", file=sys.stderr)
         return 2
+    if args.record and scn.event.get("second_producer"):
+        print("event-sim: a scenario with a second producer takes no --record: its second relay and OBS "
+              "are in no film", file=sys.stderr)
+        return 2
     if args.repeat and args.record:
         print("event-sim: --record makes one recording, not --repeat runs", file=sys.stderr)
         return 2
@@ -693,7 +704,7 @@ def _start(scn, out, args):
             return 2
     try:
         contained = e2e_safety.enter(__file__, _run_argv(scn, out, args), seconds=stack.lifetime(scn), long=True,
-                                     stop_pipe=True, **({"limits": record.LIMITS} if args.record else {}))
+                                     stop_pipe=True, **_limits(scn, args))
     except RuntimeError as exc:          # no containment, or the host under memory pressure
         print(f"event-sim: not started: {exc}", file=sys.stderr)
         return 2

@@ -6,6 +6,7 @@ import atexit
 import http.server
 import json
 import os
+import re
 import shutil
 import signal
 import subprocess
@@ -234,6 +235,127 @@ def t_a_solo_profile_is_checked_at_load_and_refuses_feed_steps():
     scn = _scn([{"role": "director", "do": "mode", "args": {"mode": "qualifying"}}],
                event={"profile": "solo-commentary"})
     assert stack.event_profile(scn.event) == "solo-commentary" and stack.event_profile({}) == "demo"
+
+
+def t_a_second_producer_is_checked_at_load_and_opens_its_roles_and_root():
+    go = [{"role": "rec", "do": "go"}]
+    for bad in ("yes", 1, None):
+        _refused(go, "event.second_producer", event={"second_producer": bad})
+    _refused(go, "one producer", event={"second_producer": True, "profile": "solo-commentary"})
+    for role, do in (("producer_b", "takeover"), ("producer_b", "stop_event"), ("director_b", "next")):
+        _refused([{"role": role, "do": do}], "second_producer")
+        _refused([{"role": role, "do": do}], "second_producer", event={"second_producer": False})
+    _refused([dict(go[0], shot={"name": "panel", "role": "director_b"})], "second_producer")
+    _refused([dict(go[0], expect=["relay_b.up"])], "relay_b")
+    _refused([dict(go[0], expect=["relay_b.get('/next')"])], "relay.get reads only", event={"second_producer": True})
+    scn = _scn([{"role": "producer_b", "do": "takeover",
+                 "expect": ["relay_b.status.live.stint == 2", "relay_b.get('/health-monitor/data').events"]},
+                {"id": "next", "role": "director_b", "do": "next"}], event={"second_producer": True, "stints": 3})
+    assert [s.role for s in scn.steps] == ["producer_b", "director_b"]
+    ctc = {"teams": [{"name": f"Team {n}", "short": f"T{n}", "drivers": [f"d{n}{i}" for i in range(6)]} for n in (1, 2)]}
+    _refused(go, "beside [ctc]", event={"second_producer": True}, ctc=ctc)
+
+
+def t_producer_b_gets_its_own_ports_obs_and_name_and_shares_the_rest():
+    offered = iter([41000, 41000, 8088, 41001, 41002, 41003, 41004, 41002, 41005, 41006, 41007, 41008, 41009])
+    taken = set()
+    first = stack.take_ports(5, taken, pick=lambda: next(offered))
+    second = stack.take_ports(5, taken, pick=lambda: next(offered))
+    assert first == [41000, 41001, 41002, 41003, 41004] and second == [41005, 41006, 41007, 41008, 41009], \
+        (first, second)
+    assert taken == set(first) | set(second), "every port a run took is known to the next pick"
+    env_a = {"PATH": "/bin", "RACECAST_SIMULATION": "1", "RACECAST_SIM_SHEET_URL": "http://127.0.0.1:41020",
+             "RACECAST_SIM_OBS_WS": "ws://127.0.0.1:41021", "RACECAST_CONSOLE_SECRET": "s3",
+             "RACECAST_PRODUCER_NAME": stack.PRODUCERS[0], **stack.port_env(first[:3], first[3], first[4])}
+    env_b = stack.second_env(env_a, second[:3], second[3], second[4], {"RACECAST_SIM_OBS_WS": "ws://127.0.0.1:41022"})
+    ports = ("RACECAST_UI_PORT", "RACECAST_SIM_RELAY_PORT", "RACECAST_SIM_FEED_PORTS", "RACECAST_SIM_OBS_WS")
+
+    def used(env):
+        return {int(p) for key in ports for p in re.findall(r"\d{4,5}", env[key])}
+    assert not used(env_a) & used(env_b), "no relay, Control Center or OBS port is shared"
+    assert env_b["RACECAST_PRODUCER_NAME"] == stack.PRODUCERS[1] != env_a["RACECAST_PRODUCER_NAME"]
+    own = {*ports, "RACECAST_PRODUCER_NAME"}
+    assert {k: v for k, v in env_b.items() if k not in own} == {k: v for k, v in env_a.items() if k not in own}, \
+        "Sheet, sink, stream stub and console secret are producer A's"
+    import simulation
+    assert simulation.control_port_problem(first[3], env_b, name="--port") == "", \
+        "producer B's simulation guard lets a takeover read producer A's control port"
+
+
+def t_a_second_producer_run_makes_no_recording():
+    scn = _scn([{"role": "rec", "do": "go"}], event={"second_producer": True})
+    with tempfile.TemporaryDirectory() as tmp:
+        for kw in ({"record": True}, {"restore": (tmp, {"secret": "s"})}):
+            try:
+                stack.Stack(scn, tmp, **kw)
+                raise AssertionError(f"a second producer with {sorted(kw)} must be refused")
+            except ValueError as exc:
+                assert "second producer" in str(exc), exc
+        st = stack.Stack(scn, tmp)
+        assert st.second and st.env_b is None, "producer B's install is built at the start"
+        try:
+            st.run_second(["event", "stop"])
+            raise AssertionError("no install, no command")
+        except RuntimeError as exc:
+            assert "no second producer" in str(exc)
+
+
+def t_a_second_producer_run_asks_for_more_tasks_and_nothing_else():
+    import e2e_safety
+    go = [{"role": "rec", "do": "go"}]
+    assert stack.unit_limits(_scn(go)) is None, "every other scenario keeps the unit's default limits"
+    limits = stack.unit_limits(_scn(go, event={"second_producer": True}))
+    default = e2e_safety.default_limits()
+    assert (limits.memory, limits.cpu) == (default.memory, default.cpu), "memory and CPU stay the default"
+    assert default.tasks < limits.tasks <= 2 * default.tasks, "two relays, at most twice the tasks"
+    args = type("Args", (), {"record": None})()
+    assert event_sim._limits(_scn(go), args) == {} and \
+        event_sim._limits(_scn(go, event={"second_producer": True}), args) == {"limits": limits}
+
+
+def t_the_stack_runs_producer_b_in_its_own_home_and_keeps_the_output():
+    scn = _scn([{"role": "rec", "do": "go"}], event={"second_producer": True})
+    with tempfile.TemporaryDirectory() as tmp:
+        st = stack.Stack(scn, tmp)
+        st.racecast_b, st.env_b, st.home_b = os.path.join(tmp, "app-b", "src", "racecast.py"), {"B": "1"}, \
+            os.path.join(tmp, "app-b")
+        calls = []
+
+        def run(argv, **kw):
+            calls.append((argv, kw))
+            return type("Done", (), {"returncode": 1, "stdout": "Taking over at stint 2 (from A's relay).\n"})()
+        assert st.run_second(["event", "takeover", "127.0.0.1"], run=run) == \
+            (1, "Taking over at stint 2 (from A's relay).\n")
+        argv, kw = calls[0]
+        assert argv[1:] == [st.racecast_b, "--simulation", "event", "takeover", "127.0.0.1"]
+        assert kw["cwd"] == st.home_b and kw["env"] == {"B": "1"} and kw["timeout"] and kw["errors"] == "replace"
+        names = dict(st.log_files())
+        with open(names["producer-b"], encoding="utf-8") as fh:
+            assert "Taking over at stint 2" in fh.read(), "the log check reads the command's output too"
+        for home in ("app", "app-b"):
+            logs = os.path.join(tmp, home, "runtime", "demo", "logs")
+            os.makedirs(logs)
+            with open(os.path.join(logs, "relay.log"), "w", encoding="utf-8") as fh:
+                fh.write(home)
+        names = dict(st.log_files())
+        assert names["relay-relay"] != names["relay-b-relay"], "producer B's relay log keeps its own name"
+
+        def slow(argv, **kw):
+            raise subprocess.TimeoutExpired(argv, kw["timeout"])
+        try:
+            st.run_second(["event", "stop"], run=slow)
+            raise AssertionError("a command that hangs is a failure")
+        except RuntimeError as exc:
+            assert "did not end" in str(exc)
+        st.env, st.racecast, st.home = {"A": "1"}, os.path.join(tmp, "app", "src", "racecast.py"), os.path.join(tmp, "app")
+        for home in (st.home, st.home_b):
+            with open(os.path.join(home, "runtime", "relay.pid"), "w", encoding="utf-8") as fh:
+                fh.write("1")
+        calls.clear()
+        ok = lambda argv, **kw: calls.append((argv, kw)) or type("Done", (), {"returncode": 0, "stdout": ""})()  # noqa: E731
+        assert st.stop_relay(ok, second=True) == "" and st.stop_relay(ok) == ""
+        assert [(c[0][1], c[1]["cwd"], c[1]["env"]) for c in calls] == \
+            [(st.racecast_b, st.home_b, {"B": "1"}), (st.racecast, st.home, {"A": "1"})], "each install stops its own relay"
 
 
 def t_entries_are_checked_at_load():

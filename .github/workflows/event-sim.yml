@@ -33,6 +33,7 @@ on:
           - feed-loss
           - flag-signals
           - solo-pov
+          - takeover
           - deck-moments
       profile:
         description: "Time budget: quick = 30 min, full = 120 min (the full scenario always gets 120)"

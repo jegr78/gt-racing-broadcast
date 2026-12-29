@@ -15,7 +15,7 @@ from urllib.parse import quote, urlencode, urlsplit
 
 import expect
 import probes
-from roles import ShotUnavailable, StepError, Unavailable, builtin, register, selectors
+from roles import Role, ShotUnavailable, StepError, Unavailable, builtin, register, selectors
 
 CONTROL_MS = 8000
 CONFIRM_S = 10.0
@@ -1034,6 +1034,44 @@ class DirectorRole(LiveColumn, CrewChat, Surface):
                 "next_ready": bool(self.count(self.sel("next_ready"))),
                 "next_step": self.text(self.sel("next_step")),
                 "red_flag": "on" in self._classes(self.sel("red_flag"))}
+
+
+@register
+class DirectorBRole(DirectorRole):
+    """The director on the Director Panel of producer B's relay, after a takeover."""
+    kind = "director_b"
+    service = "relay_b"
+    needs_second_producer = True
+
+
+TAKING_OVER = re.compile(r"^Taking over at stint (\d+) \(from A's (\w+)\)", re.M)
+
+
+@register
+class ProducerBRole(Role):
+    """Producer B at the command line of a second install on the same machine: `takeover`
+    (`racecast event takeover` against producer A's relay, without `--stint`) and
+    `stop_event`. The Control Center's takeover names no port, so it cannot reach a second
+    relay on one machine."""
+    kind = "producer_b"
+    needs_second_producer = True
+
+    def act_takeover(self, args):
+        port = urlsplit(self.ctx.url("relay")).port
+        code, output = self.ctx.second_producer(["event", "takeover", "127.0.0.1", "--port", str(port)])
+        found = TAKING_OVER.search(output)
+        if not found:
+            raise StepError(f"takeover: no stint taken over (exit {code}): {output.strip()[-400:]}")
+        lines = [line.strip() for line in output.splitlines()]
+        return {"stint": int(found.group(1)), "source": found.group(2), "exit": code,
+                "notes": [line for line in lines if line.startswith("note:")],
+                "warnings": [line for line in lines if line.startswith("WARNING")]}
+
+    def act_stop_event(self, args):
+        code, output = self.ctx.second_producer(["event", "stop"])
+        if code:
+            raise StepError(f"stop_event: exit {code}: {output.strip()[-400:]}")
+        return {"exit": code}
 
 
 @register

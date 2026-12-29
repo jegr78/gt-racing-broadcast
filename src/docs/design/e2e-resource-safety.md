@@ -19,7 +19,8 @@ effective if either cleanup or an application worker regresses.
 Local Linux E2E runs use one transient user service with at most two CPU cores,
 512 tasks, 2 GiB RAM and fifteen minutes of lifetime. The service kills its whole
 cgroup at exit, including descendants that created another process group. It
-does not depend on the agent connection staying alive. Local admission fails
+does not depend on the agent connection staying alive. An event simulation with a second
+producer runs two relays in the unit and gets 768 tasks; memory and CPU stay the same. Local admission fails
 closed when this containment is unavailable. A separate watcher inherits a stable
 pidfd for the caller and a write descriptor opened inside the verified test cgroup.
 Caller death terminates that pinned cgroup, including on an uncatchable abort.

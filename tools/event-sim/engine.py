@@ -100,7 +100,8 @@ class RunContext:
     def __init__(self, urls=None, token=None, stub=None, obs=None, browser=None, out_dir="",
                  event=None, event_link=None, secrets=(), clock=time.monotonic, kill_relay=None,
                  trace="off", recorder=None, track_trace=None, discord_members=None,
-                 discord_guild=None, ctc_login=None, keep_on_machine=False, gt7_port=None):
+                 discord_guild=None, ctc_login=None, keep_on_machine=False, gt7_port=None,
+                 second_producer=None):
         self.urls = dict(urls or {})
         self.gt7_port = gt7_port         # the relay's own GT7 UDP listener (solo POV), else None
         self.discord_members = dict(discord_members or {})   # stand-in member name -> user id
@@ -118,6 +119,7 @@ class RunContext:
         self.event = dict(event or {})
         self._event_link = event_link
         self._kill_relay = kill_relay
+        self._second_producer = second_producer
         self.secrets = set(secrets)      # every credential of the run, for `scrub`
         self.driver_codes = {}           # (entry, stint label or "") -> the code a driver page showed
         self.fields = {}                 # drivers role name -> that role, for who left the box
@@ -173,6 +175,15 @@ class RunContext:
             raise roles.StepError("this run cannot kill its relay")
         try:
             return self._kill_relay()
+        except (RuntimeError, OSError) as exc:
+            raise roles.StepError(str(exc)) from None
+
+    def second_producer(self, args):
+        """Run `racecast <args>` in producer B's install; returns (exit code, output)."""
+        if self._second_producer is None:
+            raise roles.StepError("this run has no second producer")
+        try:
+            return self._second_producer(list(args))
         except (RuntimeError, OSError) as exc:
             raise roles.StepError(str(exc)) from None
 
