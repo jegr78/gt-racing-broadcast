@@ -1061,6 +1061,8 @@ def _tailscale_snapshot_path():
 
 def _append_tailscale_snapshot():
     """Best-effort: append a timestamped `tailscale status` block to the snapshot log."""
+    if simulation.active():   # the host's tailnet is not part of a simulation
+        return
     try:
         import tailscale as _ts
         # tailscale_backend() probes `status --json`; if that hangs it times out and
