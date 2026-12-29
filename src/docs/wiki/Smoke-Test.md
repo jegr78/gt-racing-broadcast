@@ -8,6 +8,9 @@ event down again.
 Run it after `pacman -Syu` / `brew upgrade` / `winget upgrade` moved **ffmpeg**,
 **yt-dlp**, **streamlink** or **deno**, and never on an event day.
 
+It needs an **endurance** profile: the test runs stints from the Schedule tab. In a solo
+profile the command refuses, and the Control Center hides **Broadcast checks**.
+
 ```bash
 racecast smoketest                 # ~8 minutes end to end
 racecast smoketest --minutes 15    # longer observation window

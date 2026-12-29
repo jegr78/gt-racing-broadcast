@@ -141,24 +141,24 @@
           <span class="sub" id="home-summary"></span>
           <span class="spacer"></span>
           <a id="upd-banner" class="updbanner" target="_blank" rel="noopener" hidden></a>
-          <input id="stint" type="number" min="1" placeholder="stint" aria-label="Stint number for mid-event takeover / start">
+          <input id="stint" class="endurance-only" type="number" min="1" placeholder="stint" aria-label="Stint number for mid-event takeover / start">
           <label class="chk endurance-only" title="Start the event in qualifying mode (Feed A serves the Qualifying tab)">
             <input id="event-qualifying" type="checkbox"> Qualifying</label>
           <button onclick="opEventStart()">
             <svg viewBox="0 0 24 24"><polygon points="6 3 20 12 6 21 6 3"/></svg>Start event</button>
           <button class="danger" onclick="op('event-stop', true)">
             <svg viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="1"/></svg>Stop event</button>
-          <select id="takeover-host" aria-label="Take over from this producer's device"
+          <select id="takeover-host" class="endurance-only" aria-label="Take over from this producer's device"
                   title="Pick the current producer's device (Tailscale) to take over from">
             <option value="">take over from…</option>
           </select>
-          <input id="takeover-funnel-host" type="text" hidden
+          <input id="takeover-funnel-host" class="endurance-only" type="text" hidden
                  placeholder="producer MagicDNS host"
                  aria-label="Producer's MagicDNS host to take over from over the public Funnel"
                  title="A's MagicDNS host (e.g. producer-a.tailnet-xyz.ts.net). Used when you are not on the tailnet">
-          <label class="fnltog" title="Take over over the public Funnel (you are not on A's tailnet). Steps up with this league's CONSOLE_SECRET from your active profile. Read locally, never sent from the browser.">
+          <label class="fnltog endurance-only" title="Take over over the public Funnel (you are not on A's tailnet). Steps up with this league's CONSOLE_SECRET from your active profile. Read locally, never sent from the browser.">
             <input type="checkbox" id="takeover-funnel" onchange="toggleFunnelTakeover()">Funnel</label>
-          <button id="takeover-btn" onclick="opTakeover()"
+          <button id="takeover-btn" class="endurance-only" onclick="opTakeover()"
                   title="Take over the broadcast from the selected producer at their current stint (the stint field overrides if set)">Take over</button></div>
         <section id="home-event">
           <div class="row"><span class="name">Event title</span>
@@ -293,7 +293,7 @@
           <div class="row"><span class="name">Disk free</span>
             <span class="badge" id="sys-disk"><span class="dot"></span><span>…</span></span></div>
         </section>
-        <p class="evnote">Start brings up Tailscale, Discord, OBS, relay and Companion (optional stint = mid-event takeover). Stop only stops the racecast services. OBS, Discord and Tailscale keep running; quit them manually if needed. Use <b>Copy link</b> to share the Companion tablet and Director panel URLs with your directors (they reach them over Tailscale).</p>
+        <p class="evnote">Start brings up Tailscale, Discord, OBS, relay and Companion<span class="endurance-only"> (optional stint = mid-event takeover)</span>. Stop only stops the racecast services. OBS, Discord and Tailscale keep running; quit them manually if needed. Use <b>Copy link</b> to share the Companion tablet and Director panel URLs with your directors (they reach them over Tailscale).</p>
       </div>
 
       <!-- Profile (active league: config + assets) -->
@@ -626,7 +626,7 @@
         <section><div id="toollist">
           <div class="item miss"><span class="idot"></span><span class="dim grow">loading…</span></div>
         </div></section>
-        <section><h3>Broadcast checks</h3>
+        <section class="endurance-only"><h3>Broadcast checks</h3>
           <p class="sub">Run these checks off air. The benchmark records OBS and reconnects the feed twice. The smoke test requires you to type the active league's confirmation phrase before it changes the Schedule.</p>
           <div class="row" style="flex-wrap:wrap">
             <span class="name">OBS benchmark</span>
@@ -2383,7 +2383,7 @@ function renderProducerSchedule(d) {
     if (r.self) {
       const span = document.createElement('span');
       span.className = 'prodyou'; span.textContent = 'you'; tdAct.appendChild(span);
-    } else {
+    } else if (!document.body.classList.contains('solo')) {
       const btn = document.createElement('button');
       btn.textContent = 'Take over';
       // Disabled when our identity is unknown (can't self-guard) or no host.

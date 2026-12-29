@@ -142,6 +142,21 @@ def t_a_relay_that_did_not_come_up_ends_the_command_with_exit_code_1():
     finally:
         m.DISPATCH.clear()
         m.DISPATCH.update(saved)
+def t_a_solo_profile_refuses_takeover_smoke_test_and_benchmark():
+    saved = m._profile_is_solo
+    m._profile_is_solo = lambda: True
+    try:
+        for fn, argv, word in ((m.event_takeover, ["100.64.0.9"], "takeover"),
+                               (m.smoketest_cmd, [], "smoke test"),
+                               (m.obs_benchmark_cmd, [], "benchmark")):
+            try:
+                fn(argv)
+            except SystemExit as exc:
+                assert "solo" in str(exc.code) and word in str(exc.code), f"{word}: {exc.code!r}"
+            else:
+                raise AssertionError(f"{word} must be refused in a solo profile")
+    finally:
+        m._profile_is_solo = saved
 
 
 def t_help_flag_passes_through_to_argparse_oneshots():
@@ -5703,8 +5718,7 @@ def _raises(fn):
 def t_solo_event_refuses_the_qualifying_start_before_anything_runs():
     from unittest.mock import patch
     ran = []
-    for call in (lambda: m.event_start(["--qualifying"]),
-                 lambda: m.event_takeover(["100.64.0.9", "--stint", "1", "--qualifying"])):
+    for call in (lambda: m.event_start(["--qualifying"]),):
         with patch.object(m, "_profile_is_solo", return_value=True), \
                 patch.object(m, "_relay_start_signals", side_effect=lambda: ran.append("start")), \
                 patch.object(m, "_relay_fetch_json", side_effect=lambda *a, **k: ran.append("fetch")):
