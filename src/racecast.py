@@ -3898,6 +3898,7 @@ def obs_benchmark_cmd(rest):
     """`racecast obs benchmark` (#584): measure the on-air feed at FULL and at ROBUST
     with a recording running, then persist the result for `racecast preflight`.
     Refuses while OBS streams or records; restores scene, tier and recording after."""
+    _refuse_in_solo("OBS benchmark: it measures the stint feeds")
     import obs_benchmark as ob
     import obs_ws
     try:
@@ -8538,6 +8539,12 @@ def _refuse_solo_qualifying(rest):
                  "one event; switch between them in the Director Panel.")
 
 
+def _refuse_in_solo(what):
+    """Exit when the active profile is solo: `what` needs the stints of an endurance league."""
+    if _profile_is_solo():
+        sys.exit(f"racecast: a solo profile has no {what}.")
+
+
 def event_start(rest, _autojoin=True, _new_session=True):
     """Bring the event stack up. Order matters: Tailscale first (the Companion
     bind needs its IP), relay before OBS (the HUD browser source then connects
@@ -8788,6 +8795,7 @@ def event_takeover(rest):
     --force), warn if the timer will not carry, pull A's chat, then bring the
     stack up at that stint via `event start`. The broadcast-output switch (stream
     key) stays a crew procedure."""
+    _refuse_in_solo("producer takeover: it has one producer")
     if not rest or rest[0].startswith("-"):
         sys.exit("usage: racecast event takeover <A-tailscale-ip> [--funnel] [--stint N] "
                  "[--qualifying] [--port N] [--force]")
@@ -13236,6 +13244,7 @@ def smoketest_cmd(rest):
     drives the director rundown against it and asserts every step, then tears the
     event down again. See the design spec for why this drives the production path
     instead of re-implementing the tool invocations."""
+    _refuse_in_solo("smoke test: it runs stints from the Schedule tab")
     sm = _sm()
     rest = list(rest)
     as_json = "--json" in rest

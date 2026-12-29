@@ -80,6 +80,23 @@ console.log(JSON.stringify(seen));
         f"the box follows each new relay mode, keeps the operator's tick in between and across a status gap: {res.stdout}"
 
 
+def t_control_center_hides_what_a_solo_profile_does_not_have():
+    with open(os.path.join(ROOT, "src", "ui", "control-center.html"), encoding="utf-8") as fh:
+        page = fh.read()
+    for marker, what in (('id="stint"', "the stint field"), ('id="takeover-host"', "the takeover device list"),
+                         ('id="takeover-funnel-host"', "the takeover host"), ('id="takeover-btn"', "Take over")):
+        at = page.index(marker)
+        tag = page[page.rindex("<", 0, at):page.index(">", at)]
+        assert "endurance-only" in tag, f"solo hides {what}"
+    funnel = page[:page.index('id="takeover-funnel"')].rsplit("<label", 1)[1]
+    assert "endurance-only" in funnel, "solo hides the Funnel switch"
+    for marker, what in (('id="op-benchmark"', "the OBS benchmark"), ('id="op-smoketest"', "the smoke test")):
+        section = page[:page.index(marker)].rsplit("<section", 1)[1]
+        assert "endurance-only" in section.split(">", 1)[0], f"solo hides {what}"
+    rows = page[page.index("btn.textContent = 'Take over';") - 400:page.index("btn.textContent = 'Take over';")]
+    assert "classList.contains('solo')" in rows, "solo offers no Take over in the producer schedule"
+
+
 def t_control_center_starts_a_solo_event_without_the_qualifying_option():
     with open(os.path.join(ROOT, "src", "ui", "control-center.html"), encoding="utf-8") as fh:
         page = fh.read()

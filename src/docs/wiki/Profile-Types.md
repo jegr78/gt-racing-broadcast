@@ -52,6 +52,10 @@ The devices belong to this PC, not to the profile.
    laps in qualifying, positions in the race.
 4. End the stream, then **Stop event**.
 
+A solo profile has one producer, so there is no producer takeover: Home shows no stint field and
+no **Take over**, and `racecast event takeover` refuses. The OBS benchmark and the
+[smoke test](Smoke-Test) are for endurance profiles only.
+
 The controls are described under [Solo mode](Director#solo-mode) in the Director guide.
 
 ---
