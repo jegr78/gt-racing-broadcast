@@ -12,6 +12,9 @@
   racecast event start --stint N             # takeover: stint N is on air now, so the relay starts there
   racecast event start --qualifying          # bring up in qualifying mode (Feed A serves the Qualifying tab; endurance only)
   racecast event start --force               # skip the pre-flight gate (start despite missing SHEET_ID/graphics)
+  racecast event start --title "TEXT"        # the event title for the HUD and the report
+  racecast event start --part N              # resume at broadcast Part N (with --stint: a mid-event restart)
+  racecast event stop --no-report            # stop without the post-event report
   racecast event start --driver-telemetry on|off  # this event with or without the driver features (default: the league's DRIVER_TELEMETRY)
   racecast event track [ID|--clear|--list]  # the event's GT7 track layout: map and corner names from the first metre
   racecast event telemetry [on|off|league] [--league on|off]  # driver features for this event, or the league's DRIVER_TELEMETRY
@@ -3388,7 +3391,7 @@ def _relay_start(rest):
     argv = _relay_daemon_argv(rest, IS_FROZEN)
     newpid = _spawn_relay_verified(argv)
     if newpid is None:
-        return None                   # honest failure already reported; never claim success
+        return 1                      # the failure is already reported
     print(f"relay started (pid {newpid}). Watch it: racecast relay logs -f")
     if forced:
         try:
@@ -6148,7 +6151,7 @@ def _relay_restart(rest):
     if resume:
         print("relay: resuming " + ("qualifying mode" if resume[0] == "--qualifying"
                                     else f"stint {resume[1]}") + ".")
-    relay_start(resume + rest)
+    return relay_start(resume + rest)
 
 def relay_status(rest):
     d = relay_status_data()
@@ -6615,6 +6618,32 @@ def _title_args(rest):
         if tok == "--title" and i + 1 < len(rest) and not rest[i + 1].startswith("--"):
             return ["--event-title", rest[i + 1]]
     return []
+
+
+_EVENT_FLAGS = {
+    "start": (("--stint", "--part", "--title", "--driver-telemetry"), ("--qualifying", "--force", "--no-color")),
+    "stop": ((), ("--no-report",)),
+}
+
+
+def _check_event_flags(verb, rest):
+    """Exit on an argument `event <verb>` does not know: a mistyped --stint would start at stint 1."""
+    valued, plain = _EVENT_FLAGS[verb]
+    i = 0
+    while i < len(rest):
+        tok = rest[i]
+        name = tok.split("=", 1)[0]
+        if name in valued and "=" in tok:
+            i += 1
+        elif tok in valued:
+            if i + 1 >= len(rest) or rest[i + 1].startswith("--"):
+                sys.exit(f"event {verb}: {tok} needs a value.")
+            i += 2
+        elif tok in plain:
+            i += 1
+        else:
+            sys.exit(f"event {verb}: unknown argument {tok!r}. See: racecast event --help")
+    return rest
 
 
 def _event_modules():
@@ -8526,6 +8555,7 @@ def event_start(rest, _autojoin=True, _new_session=True):
     it too (see `_is_continuation_start`), and so does a plain start on an unstopped,
     recent event (`_unstopped_event_continues`), which also resumes its Part and race
     stint (`_resume_point`)."""
+    _check_event_flags("start", rest)
     _refuse_solo_qualifying(rest)
     ev, pf = _event_modules()
     # 0. Pre-flight gate: refuse to bring the stack up when a static
@@ -8643,6 +8673,7 @@ def event_stop(rest):
     live relay only ends the driver invite, the drivers' requests and the public timing
     link, clears a race event's qualifying result (the mode from part.json) and nudges
     the relay's timing host. The good report stands."""
+    _check_event_flags("stop", rest)
     if _relay_is_alive():
         _refuse_live_relay_in_simulation()
     import driver_telemetry
@@ -13460,7 +13491,10 @@ def _run_action(action):
         fn = DISPATCH.get((action["command"], action["verb"]))
         if not fn:
             sys.exit(f"racecast: {action['command']} {action['verb']} not implemented yet")
-        return fn(action["rest"])
+        result = fn(action["rest"])
+        if fn in (relay_start, relay_restart) and result == 1:
+            sys.exit(1)
+        return result
     if action["kind"] == "ui":
         return ui_cmd(action["rest"])
     if action["kind"] == "freeport":

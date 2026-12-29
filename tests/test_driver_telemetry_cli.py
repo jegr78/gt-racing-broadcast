@@ -51,7 +51,7 @@ def _stop(rc, runtime):
         m._event_stop_review = lambda: reviews.append(dt.event_choice(runtime) is None or "kept")
         m._build_report_file = lambda: {"summary": "report"}
         with contextlib.redirect_stdout(io.StringIO()):
-            m.event_stop(["--no-discord"])
+            m.event_stop([])
     finally:
         (m.relay_stop, m.companion_stop, m.streams_stop, m._streams_static_dir, m._relay_is_alive,
          m._nudge_relay_timing_host, m._wait_timing_host_end, m._discord_autoleave, m._driver_invite_path,
