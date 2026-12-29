@@ -95,6 +95,7 @@ class Service:
         self._lap_updates = False
         self._race_reports = False
         self._start_position = None
+        self._start_seen = False
         self._start_reported, self._start_due = False, None
         self._lap_due = None
         self._lap_seen, self._lap_key = False, None
@@ -158,6 +159,7 @@ class Service:
         self._pace_key, self._pace_at = None, float('-inf')
         self._lap_seen, self._lap_key = False, None
         self._start_position = None
+        self._start_seen = False
         self._start_reported, self._start_due = False, None
         self._lap_due = None
         self._rank_said, self._rank_seen, self._rank_at = None, None, float('-inf')
@@ -459,11 +461,13 @@ class Service:
                 self._publish('pace', 'pace', 'normal', result, now)
                 self._pace_at = now
             self._pace_key = pace_key
-        # The grid position: only known when listening from before the first completed lap.
-        if self._start_position is None and not result.get('completed_laps'):
-            self._start_position = result.get('position')
-        if (self._race_reports and not self._start_reported and not result.get('completed_laps') and not self._confirming()
-                and result.get('position') and result.get('race_laps')):
+        # Only a radio that saw the lap counter at 0 with a position saw the start itself.
+        if result.get('before_line') and result.get('position'):
+            self._start_seen = True
+            if self._start_position is None:
+                self._start_position = result['position']
+        if (self._race_reports and self._start_seen and not self._start_reported and not result.get('completed_laps')
+                and not self._confirming() and result.get('position') and result.get('race_laps')):
             if self._start_due is None:
                 self._start_due = now + START_SETTLE_S
             if now >= self._start_due:

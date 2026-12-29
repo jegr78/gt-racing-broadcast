@@ -9,6 +9,8 @@ sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'src/scripts'))
 import driver_radio_access as access
 import driver_radio_assessment as assessment
 import driver_radio_service as radio
+import gt7_telemetry
+import race_engineer_live
 import race_setups
 from test_driver_radio_assessment import lap as lap_row,snapshot
 
@@ -531,9 +533,10 @@ def t_one_slow_lap_reports_pace_but_sends_no_notice():
         assert len([m for m in f.service.history()['messages'] if m['kind']=='pace'])==1,'a repeat is a trend'
 
 
-def _race(d,announcements=None,laps=2,session=None,opening_lap=None):
+def _race(d,announcements=None,laps=2,session=None,opening_lap=None,counter=0):
+    """A session with a declared race length, first seen at GT7 lap `counter`."""
     f=Fixture(d,snapshot(()))
-    f.snap['instruments']['race_position']=5
+    f.snap['instruments']['race_position']=5;f.snap['current']['lap']=counter
     f.access.update({'expected':f.access.read()['revision'],'announcements':announcements or {'lap_updates':True,'race_reports':True}})
     f.poll()
     binding=f.service.refresh()['binding']
@@ -548,7 +551,7 @@ def _race(d,announcements=None,laps=2,session=None,opening_lap=None):
 
 def t_the_start_is_called_once_although_the_race_values_precede_the_session():
     with tempfile.TemporaryDirectory() as d:
-        f=Fixture(d,snapshot(()))
+        f=Fixture(d,snapshot(()));f.snap['current']['lap']=0
         f.access.update({'expected':f.access.read()['revision'],'announcements':{'race_reports':True}})
         read=f.session.read  # The chosen race setup applies to every session.
         f.session.read=lambda bound:(lambda state:dict(state,setup=dict(state['setup'],laps=2)))(read(bound))
@@ -615,10 +618,92 @@ def t_race_reports_and_lap_updates_switch_separately():
         assert len(texts)==2 and texts[0].startswith('Lap 2, ') and texts[1].startswith('P3, last lap was a 1:29.500'),texts
     with tempfile.TemporaryDirectory() as d:
         f=Fixture(d,snapshot(()))  # No declared race length: a practice session stays quiet.
-        f.snap['instruments']['race_position']=5
+        f.snap['instruments']['race_position']=5;f.snap['current']['lap']=0
         f.access.update({'expected':f.access.read()['revision'],'announcements':{'race_reports':True}})
         f.poll();f.snap['revision']+=1;f.poll()
         assert _lap_rows(f)==[]
+
+
+def t_a_radio_that_joins_a_running_session_reports_no_start():
+    for opening_lap in (None,'formation'):
+        with tempfile.TemporaryDirectory() as d:
+            f=_race(d,opening_lap=opening_lap,counter=1);_settle(f);_settle(f)
+            assert _lap_rows(f)==[],('no start was seen at GT7 lap 1',opening_lap,_lap_rows(f))
+    with tempfile.TemporaryDirectory() as d:
+        f=_race(d,counter=1)
+        _race_lap(f,1,90,4);_race_lap(f,2,89.5,3)
+        texts=[m['text'] for m in _lap_rows(f)]
+        assert not any(t.startswith('Start') for t in texts) and texts[-1]=='Finished P3, best lap: 1:29.500.',texts
+
+
+def t_a_setup_saved_after_the_start_repeats_no_start_report():
+    with tempfile.TemporaryDirectory() as d:
+        f=_race(d);f.snap['current']['lap']=1;f.snap['revision']+=1;f.poll()
+        assert len(_lap_rows(f))==1,_lap_rows(f)
+        binding=f.service.refresh()['binding'];declared=f.session.read(binding)
+        f.session.update(binding,dict(binding=binding,expected=declared['revision'],setup={'laps':3}))
+        f.snap['revision']+=1;f.poll();_settle(f);_settle(f)
+        assert not [m for m in _lap_rows(f) if m['state']!='superseded'],'the new radio epoch saw no start'
+        _race_lap(f,1,90,4);_race_lap(f,2,90,4);_race_lap(f,3,89.5,3)
+        assert _lap_rows(f)[-1]['text']=='Finished P3, best lap: 1:29.500.',_lap_rows(f)
+
+
+def t_the_start_seen_on_the_grid_is_reported_after_the_line_too():
+    with tempfile.TemporaryDirectory() as d:
+        f=Fixture(d,snapshot(()));f.snap['current']['lap']=0;f.snap['instruments']['race_position']=5
+        f.access.update({'expected':f.access.read()['revision'],'announcements':{'race_reports':True}})
+        read=f.session.read
+        f.session.read=lambda bound:(lambda state:dict(state,setup=dict(state['setup'],laps=2)))(read(bound))
+        f.poll();f.at+=1;f.snap['current']['lap']=1;f.snap['instruments']['race_position']=4;f.snap['revision']+=1;f.poll()
+        assert _lap_rows(f)==[]
+        _settle(f);_settle(f)
+        assert [m['text'] for m in _lap_rows(f)]==["Starting P4, 2 laps. Let's go!"],_lap_rows(f)
+        _race_lap(f,1,90,4);_race_lap(f,2,89.5,3)
+        assert _lap_rows(f)[-1]['text']=='Started P5, finished P3, best lap: 1:29.500.',_lap_rows(f)
+
+
+def t_a_session_seen_from_its_start_that_is_no_declared_race_reports_no_start():
+    for session,laps in (('practice',2),('qualifying',2),(None,None)):
+        with tempfile.TemporaryDirectory() as d:
+            f=Fixture(d,snapshot(()));f.snap['current']['lap']=0;f.snap['instruments']['race_position']=5
+            f.access.update({'expected':f.access.read()['revision'],'announcements':{'race_reports':True}})
+            f.poll();binding=f.service.refresh()['binding'];declared=f.session.read(binding)
+            setup={k:v for k,v in (('session',session),('laps',laps)) if v is not None}
+            f.session.update(binding,dict(binding=binding,expected=declared['revision'],setup=setup))
+            f.snap['revision']+=1;f.poll();_settle(f);_settle(f)
+            f.snap['current']['lap']=1;f.snap['revision']+=1;f.poll();_settle(f)
+            assert _lap_rows(f)==[],(session,laps,_lap_rows(f))
+
+
+START_WALL=1700000000.0
+
+
+def _drive(store,f,wall,seconds,lap,position):
+    """GT7 packets at 10 Hz through the live store, the radio reading along."""
+    from test_gt7_laps import _pkt
+    for i in range(int(seconds*10)):
+        packet=gt7_telemetry.parse_packet(_pkt(lap,30 if lap else 0,(wall+i/10)/50,pid=int((wall-START_WALL)*10)+i))
+        store.put(packet._replace(on_track=position is not None,race_position=position,car_count=position and 12),wall+i/10)
+        if i%5==4:
+            assert store.flush(10);f.at+=.5;f.poll()
+    return wall+seconds
+
+
+def t_real_packets_report_a_start_only_when_the_counter_was_seen_at_zero():
+    for joined,want in ((0,["Starting P5, 20 laps. Let's go!"]),(1,[])):
+        with tempfile.TemporaryDirectory() as d,race_engineer_live.Store(lambda:True) as store:
+            f=Fixture(d);f.service.source=store.snapshot
+            f.access.update({'expected':f.access.read()['revision'],'announcements':{'race_reports':True}})
+            read=f.session.read
+            f.session.read=lambda bound,read=read:(lambda state:dict(state,setup=dict(state['setup'],laps=20)))(read(bound))
+            wall=START_WALL
+            if not joined:
+                wall=_drive(store,f,wall,3,0,None)
+                assert _lap_rows(f)==[],'no position, no start yet'
+                wall=_drive(store,f,wall,6,0,5)
+            epoch=f.poll()['epoch'];_drive(store,f,wall,6,1,5)
+            assert joined or f.poll()['epoch']==epoch,'the first line crossing starts no new radio epoch'
+            assert [m['text'] for m in _lap_rows(f)]==want,(joined,_lap_rows(f))
 
 
 def t_race_end_without_a_known_start_leaves_it_out():

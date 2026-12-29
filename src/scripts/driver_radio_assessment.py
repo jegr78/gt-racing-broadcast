@@ -433,9 +433,12 @@ def assess(snapshot, session=None, limits=None, dismissed_stops=()):
     raced = kind not in ('practice', 'qualifying')
     race_setup = setup if raced else {k: v for k, v in setup.items() if k not in ('laps', 'duration_min')}
     skip = 1 if raced and setup.get('opening_lap') else 0
+    counter = (snapshot.get('current') or {}).get('lap')
     snapshot = _counted_in_race_laps(snapshot, skip)
     live = (snapshot.get('receipt', {}).get('state') == 'live'
             and not snapshot.get('replay', {}).get('active') and snapshot.get('session_id') is not None)
+    # GT7 counts 0 from the session's start to its first line crossing, in every session type.
+    before_line = live and type(counter) is int and counter == 0
     rows = _cohort(snapshot, service)
     # The fuel per lap the HUD, the desk and the driver dashboard show (gt7_dash_engine).
     shared = (snapshot.get('dash') or {}).get('fuel') or {}
@@ -550,7 +553,7 @@ def assess(snapshot, session=None, limits=None, dismissed_stops=()):
                                    compound, tyre_age, eligible if live else [], service, kind)
     return dict(version=1, binding=binding(snapshot), live=live, fuel=fuel_result, pace=pace,
                 tyres=tyres, laps=lap_facts, uncertainties=uncertainty, limits=limits, latest_lap_id=lap['id'] if lap else None,
-                position=position, rank=_rank(snapshot, live) if position else None, race_laps=total, race_finished=race_laps and completed >= total, completed_laps=completed,
+                position=position, rank=_rank(snapshot, live) if position else None, race_laps=total, race_finished=race_laps and completed >= total, completed_laps=completed, before_line=before_line,
                 finish_text=_finish_text(position, best['time_s'] if best else None),
                 lap_text=_lap_text(lap, usable, fastest, position, _to_go(total, completed, True) if race_laps else None, total,
                                    mandatory['text'], box) if lap else None, session=kind, mandatory=mandatory,

@@ -201,10 +201,13 @@ laps-to-go answer count race laps too. The non-race lap never sets the fastest l
 enters the pace comparison and is no pit stop for the mandatory stops.
 
 **Start and finish report** in the same card is a separate switch, off by default, and
-needs that race length. It announces `Starting P5, 12 laps. Let's go!` once the position
-is known before the first lap ends, and replaces the update of the last lap with
-`Started P5, finished P3, best lap: 1:22.015.` The start position needs the relay to be
-listening before the first lap ends. A driver who is lapped and flagged before reaching
+needs that race length. It announces `Starting P5, 12 laps. Let's go!` at a race start
+the radio saw itself, and replaces the update of the last lap with
+`Started P5, finished P3, best lap: 1:22.015.` The radio saw the start when it read GT7's
+lap counter at 0 with a race position, on the grid or on the rolling approach to the line.
+Practice and qualifying setups get no start report. Switching the radio on or saving a
+race setup once the car has crossed the line gives none either, and the finish report
+then names no start position. A driver who is lapped and flagged before reaching
 the declared lap count gets no closing message.
 
 GT7 telemetry does not say which session runs, so the session type is declared in the setup:
