@@ -439,6 +439,9 @@ def t_a_pit_stop_stands_off_the_line_and_then_leaves():
         f"a boxed car stands more than {race_distance.BOX_LATERAL_M} m off the line: {lateral(f, s):.1f} m"
     assert run(f, wire, 30.0, lambda: car.mode == "drive"), "the car leaves after its stop"
     assert lateral(f, wire.last("c0s0")) < 1.0, "back on the line"
+    f.pit(TEAMS[0], seconds=4.0, lap=4)
+    assert run(f, wire, 400.0, lambda: car.mode == "stand") and car.lap == 4, \
+        f"a stop asked for lap 4 waits for that lap: lap {car.lap}"
     try:
         f.pit("Nobody #0", seconds=1.0)
     except drive.DriveError as exc:

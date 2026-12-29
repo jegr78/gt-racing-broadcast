@@ -226,7 +226,7 @@ def t_scenario_checks_the_event_keys_and_values_at_load():
 
 def t_a_solo_profile_is_checked_at_load_and_refuses_feed_steps():
     go = [{"role": "rec", "do": "go"}]
-    for bad in ("solo-pov", "", 3):
+    for bad in ("solo", "", 3):
         _refused(go, "event.profile", event={"profile": bad})
     _refused(go, "one stint", event={"profile": "solo-commentary", "stints": 2})
     _refused([{"role": "director", "do": "next"}], "solo", event={"profile": "solo-commentary"})
@@ -375,6 +375,11 @@ def t_a_solo_home_holds_the_solo_profile_and_its_collection():
             assert fh.read() == "solo-commentary"
     assert stack.PROFILES["solo-commentary"].collection.endswith("GT_Racing_Solo_Commentary.json")
     assert stack.PROFILES["demo"].collection == stack.COLLECTION
+    assert stack.PROFILES["solo-pov"].collection.endswith("GT_Racing_Solo_POV.json")
+    assert [n for n, p in sorted(stack.PROFILES.items()) if p.telemetry] == ["solo-pov"], \
+        "only the solo POV relay reads GT7's telemetry itself"
+    assert all(os.path.isfile(p.collection) and os.path.isfile(os.path.join(p.directory, "profile.env"))
+               for p in stack.PROFILES.values()), "every profile and its collection ship"
 
 
 def t_a_relative_replay_names_a_file_beside_the_scenario():
@@ -686,7 +691,7 @@ class _StopStack:
         self.obs = _StopStack.obs_of() if _StopStack.obs_of else None
         self.kill_relay, self.log_checks, self.stopped = None, None, []
         self.work = work
-        self.track_line, self.track_trace = "simulated lap", None
+        self.track_line, self.track_trace, self.gt7_port = "simulated lap", None, None
         _StopStack.last = self
 
     def start(self):

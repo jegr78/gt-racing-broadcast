@@ -501,9 +501,10 @@ class Field:
         car.base += mps
         car.pace += mps
 
-    def pit(self, entry, seconds=10.0):
-        """The car stops at its box the next time it reaches the pit entry."""
-        self.car(entry).requests.append({"seconds": float(seconds), "stall": 0})
+    def pit(self, entry, seconds=10.0, lap=None):
+        """The car stops at its box the next time it reaches the pit entry, with `lap` not
+        before that lap of its GT7 counter."""
+        self.car(entry).requests.append({"seconds": float(seconds), "stall": 0, "lap": lap})
 
     def box(self, entries=None, leader_first=False, laps=None):
         """Each car drives into the box at its next pit entry and waits for `release`;

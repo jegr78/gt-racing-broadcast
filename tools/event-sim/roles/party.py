@@ -8,10 +8,13 @@ A driver (the invite page on a phone) is a party with a page too.
 
 An action is a mechanism (click this, submit that); the scenario decides the order."""
 import contextlib
+import http.client
 import pathlib
 import re
-from urllib.parse import quote, urlsplit
+from urllib.parse import quote, urlencode, urlsplit
 
+import expect
+import probes
 from roles import ShotUnavailable, StepError, Unavailable, builtin, register, selectors
 
 CONTROL_MS = 8000
@@ -34,6 +37,12 @@ POINTER_STEPS = 12       # mouse moves per pointer travel in a record run: visib
 HOLD_MAX_S = 300
 STANDINGS_HOLD_S = 8
 DURATION = re.compile(r"\d{1,2}:[0-5]\d:[0-5]\d")   # H:MM:SS as the panel's timer shows it
+RADIO_SETTINGS, RADIO_SETUPS = "/api/driver-radio", "/api/driver-radio/setups"
+# The Driver radio setup's switches by their label.
+RADIO_SWITCHES = {"engineer": "Enable AI Race Engineer", "lap_updates": "Short status after every lap",
+                  "race_reports": "Start and finish report", "pit_interview": "Interview after a pit stop",
+                  "voice": "Enable native voice", "speech": "Speak answers"}
+ANSWER_S = 60.0          # how long the driver desk may take to ask its next question
 
 
 def stint_label(value):
@@ -192,18 +201,20 @@ class Surface(builtin.PageRole):
                 raise StepError(f"{what}: not shown within {timeout:g}s" + (f" ({detail})" if detail else ""))
             self.pg.wait_for_timeout(POLL_MS)
 
-    def answered(self, act, path, what):
+    def answered(self, act, path, what, method=None):
         """Run `act` and return the page's own request to a route ending in `path` once
         it is answered (a console page sends it below `/console`). The answer may come
-        during `act` or up to CONTROL_MS after it; `act` keeps its own timeouts."""
+        during `act` or up to CONTROL_MS after it; `act` keeps its own timeouts. `method`
+        tells a write from the page's poll of the same route."""
         with self.timed("request", what):
-            return self._answered(act, path, what)
+            return self._answered(act, path, what, method)
 
-    def _answered(self, act, path, what):
+    def _answered(self, act, path, what, method=None):
         got = []
 
         def seen(resp):
-            if not got and urlsplit(resp.url).path.endswith(path):
+            if not got and urlsplit(resp.url).path.endswith(path) \
+                    and (method is None or resp.request.method == method):
                 got.append(resp)
         self.pg.on("response", seen)
         try:
@@ -246,20 +257,31 @@ class Surface(builtin.PageRole):
         finally:
             self.pg.remove_listener("dialog", answer)
 
-    def toggle(self, key, what, route, args, poll=None):
-        """Press a toggle key whose light is the class `on`. With `on` in `args`, let the
+    def toggle(self, key, what, route, args, poll=None, light="on"):
+        """Press a toggle key whose light is the class `light`. With `on` in `args`, let the
         page finish its next `poll` and wait for the light to read the opposite first: the
         page sends the state its light shows, and the relay switches only from that state."""
+        def lit():
+            return light in self.attr(key, "class").split()
         if "on" in args:
             want = bool(args["on"])
             if poll:
                 self.answered(lambda: None, poll, f"{what}: the page's next poll")
-            self.until(lambda: ("on" in self.attr(key, "class").split()) != want,
-                       f"{what} reading {'off' if want else 'on'} before the press", slow=None)
-        was = "on" in self.attr(key, "class").split()
+            self.until(lambda: lit() != want, f"{what} reading {'off' if want else 'on'} before the press", slow=None)
+        was = lit()
         self.answered(lambda: self.click(key, what), route, what)
-        self.until(lambda: ("on" in self.attr(key, "class").split()) != was, f"the {what} light")
+        self.until(lambda: lit() != was, f"the {what} light")
         return {"on": not was}
+
+    def switch(self, key, what, route, on, poll, light="on"):
+        """Bring a toggle key to `on`: once the page's next `poll` set its light, a key
+        already there is kept and any other is pressed. Result `pressed`."""
+        self.control(key, what)
+        with self.timed("wait", f"{what}: the page's next poll", budget=None):
+            self._answered(lambda: None, poll, f"{what}: the page's next poll")
+        if (light in self.attr(key, "class").split()) == on:
+            return {"on": on, "pressed": False}
+        return dict(self.toggle(key, what, route, {}, light=light), pressed=True)
 
     def facts(self):
         return {}
@@ -543,6 +565,70 @@ class ProducerRole(Surface):
         self.view("home")
         return self._job("stop", "event-stop", "Stop event")
 
+    def _no_problem(self, name, what):
+        """Fail on the text of a status line that is always there and empty while all is well."""
+        text = self.shown(self.sel(name))
+        if text:
+            raise StepError(f"{what}: {text}")
+
+    def _box(self, key, what, on):
+        box = self.control(self.sel(key), what)
+        if box.is_checked() != on:
+            box.set_checked(on, timeout=CONTROL_MS)
+
+    def act_race_setup(self, args):
+        """Telemetry view, Race setups: a new setup `name` under Manage setups, which is the
+        one in use with its Race session, then that session's `laps` and `mandatory_stops`
+        and Save to setup."""
+        name, laps, stops = args.get("name"), args.get("laps"), args.get("mandatory_stops", 0)
+        if not isinstance(name, str) or not name.strip():
+            raise StepError(f"race_setup: name is the setup's name, not {name!r}")
+        if type(laps) is not int or laps < 1 or type(stops) is not int or stops < 0:
+            raise StepError(f"race_setup: laps is 1 or more and mandatory_stops 0 or more, not {laps!r}, {stops!r}")
+        self.view("telemetry")
+        self.click(self.sel("setup_manage"), "Manage setups")
+        self.fill(self.sel("setup_name"), name, "Setup name")
+        self.answered(lambda: self.click(self.sel("setup_create"), "New setup"), RADIO_SETUPS, "New setup", "POST")
+        self.until(lambda: name in self.text(self.sel("setup_in_use")), f"the setup {name} in use")
+        self.choose(self.sel("setup_mode"), "Session length", value="laps")
+        self.fill(self.sel("setup_length"), laps, "Length")
+        self.fill(self.sel("setup_stops"), stops, "Mandatory stops")
+        self.answered(lambda: self.click(self.sel("setup_save"), "Save to setup"), RADIO_SETUPS, "Save to setup", "POST")
+        self.until(lambda: not self.pg.locator(self.sel("setup_save")).first.is_enabled()
+                   and self.pg.locator(self.sel("setup_length")).first.input_value() == str(laps),
+                   f"the setup {name} saved")
+        self._no_problem("setup_problem", "Race setups")
+        return {"name": name, "session": self.text(self.sel("setup_session")).lower(), "laps": laps,
+                "mandatory_stops": stops}
+
+    def act_radio_settings(self, args):
+        """Telemetry view, Driver radio setup: each named switch (engineer, lap_updates,
+        race_reports, pit_interview, voice, speech) set as given, then Save profile radio
+        settings. Result: every switch as the page shows it after the save, and `agent`."""
+        want = {k: args[k] for k in RADIO_SWITCHES if k in args}
+        if not want or not all(isinstance(v, bool) for v in want.values()) or set(args) - set(RADIO_SWITCHES):
+            raise StepError(f"radio_settings: {', '.join(RADIO_SWITCHES)}, each true or false, not {args!r}")
+        self.view("telemetry")
+        for key, on in want.items():
+            self._box("radio_" + key, RADIO_SWITCHES[key], on)
+        self.answered(lambda: self.click(self.sel("radio_save"), "Save profile radio settings"),
+                      RADIO_SETTINGS, "Save profile radio settings", "POST")
+
+        def shown():
+            return {k: self.pg.locator(self.sel("radio_" + k)).first.is_checked() for k in RADIO_SWITCHES}
+        self.until(lambda: all(shown()[k] == on for k, on in want.items()), "the saved radio settings")
+        self._no_problem("radio_problem", "Driver radio setup")
+        return dict(shown(), agent=self.pg.locator(self.sel("radio_agent")).first.input_value())
+
+    def act_recordings(self, args):
+        """Telemetry view, Refresh recordings: the telemetry recordings the replay list offers."""
+        self.view("telemetry")
+        self.answered(lambda: self.click(self.sel("recordings_refresh"), "Refresh recordings"),
+                      "/api/telemetry/recordings", "Refresh recordings")
+        self._no_error("recordings_error", "Telemetry recordings")
+        names = self.texts(self.sel("recordings"))
+        return {"recordings": names, "count": len(names)}
+
     def act_report(self, args):
         """Report view: the newest post-event report, the one Stop event wrote, shows in the
         preview, which stays in view `seconds` (default 6) while the wheel scrolls it
@@ -804,6 +890,17 @@ class DirectorRole(LiveColumn, CrewChat, Surface):
         out = self.toggle(self._one(key, f"graphic {name}"), f"graphic {name}", "/obs/source", args,
                           poll="/obs/state")
         return dict(out, name=name)
+
+    def act_telemetry(self, args):
+        """The TELEMETRY key of a solo POV panel: the HUD's telemetry block `on` (default
+        true); a key already in that state is kept (result `pressed`)."""
+        return self.switch(self._one(self.sel("telemetry"), "TELEMETRY"), "TELEMETRY", "/telemetry/toggle",
+                           bool(args.get("on", True)), "/status")
+
+    def act_rec(self, args):
+        """The REC key of a solo POV panel: the telemetry recording `on` (default true)."""
+        return self.switch(self._one(self.sel("rec"), "REC"), "REC", "/telemetry/record/toggle",
+                           bool(args.get("on", True)), "/status", light="air")
 
     def act_pov(self, args):
         """Toggle the POV box's visibility."""
@@ -1603,6 +1700,75 @@ class CommentatorRole(LiveColumn, CrewChat, Surface):
                 "on_air": "onair" in self.attr(tally, "class").split(),
                 "pending": self.text(self.sel("pending")), "message": self.text(self.sel("message")),
                 "timing_rows": self.count(self.sel("rows"))}
+
+
+@register
+class RadioRole(Surface):
+    """The Driver Radio desk of `radio:<crew name>`: `answer` (value: the button of the
+    question the desk asks after a pit stop, such as yes, changed or RH; timeout: seconds
+    the question may take to show) and `read` (count, timeout: the radio's messages, oldest
+    first, once it holds that many)."""
+    kind = "radio"
+    by_commentator = True
+    path, ready = "/console/driver-radio", selectors.READY["RADIO"]
+    sources = selectors.SOURCES["RADIO"]
+    selectors = selectors.RADIO
+    MESSAGES, SNAPSHOT = "/console/driver-radio/messages", "/console/driver-radio/snapshot"
+
+    def open(self):
+        super().open()
+        if not self.instance:
+            raise StepError("the driver desk is `radio:<crew name>`")
+
+    def _read(self, path):
+        """A route the desk polls, read with its person's console token."""
+        status, doc = probes.http_json(self.ctx.url(self.service), path + "?" + urlencode({"t": self.ctx.token(self.instance)}))
+        if status != 200 or not isinstance(doc, dict):
+            raise StepError(f"{path} answered HTTP {status}: {expect.short(doc)}")
+        return doc
+
+    def facts(self):
+        try:
+            doc, snapshot = self._read(self.MESSAGES), self._read(self.SNAPSHOT)
+        except (OSError, http.client.HTTPException, StepError) as exc:   # a check may read this after the relay ended
+            return {"error": str(exc)}
+        rows = [{k: m.get(k) for k in ("preset", "kind", "text")} for m in doc.get("messages") or []]
+        mandatory = (snapshot.get("assessment") or {}).get("mandatory") or {}
+        return {"messages": rows, "presets": [r["preset"] for r in rows], "kinds": [r["kind"] for r in rows],
+                "texts": [r["text"] for r in rows], "question": (doc.get("question") or {}).get("text"),
+                "stops": mandatory.get("stops_done")}
+
+    def act_read(self, args):
+        """The radio's messages once it holds `count` of them (default 0: at once), waited
+        for up to `timeout` seconds."""
+        count, timeout = args.get("count", 0), args.get("timeout", CONFIRM_S)
+        if type(count) is not int or count < 0:
+            raise StepError(f"read: count is a whole number of messages, not {count!r}")
+        if type(timeout) not in (int, float) or not 0 < timeout <= HOLD_MAX_S:
+            raise StepError(f"read: timeout is a number above 0 and up to {HOLD_MAX_S}, not {timeout!r}")
+        seen = [self.facts()]
+
+        def enough():
+            seen[0] = self.facts()
+            return len(seen[0].get("messages", ())) >= count
+        if count:
+            self.until(enough, f"{count} radio messages", timeout=timeout, slow=None)
+        if "error" in seen[0]:
+            raise StepError(seen[0]["error"])
+        return seen[0]
+
+    def act_answer(self, args):
+        value, timeout = str(args.get("value") or ""), args.get("timeout", ANSWER_S)
+        if not value:
+            raise StepError("answer: value is the button's answer, such as yes, changed or RH")
+        if type(timeout) not in (int, float) or not 0 < timeout <= HOLD_MAX_S:
+            raise StepError(f"answer: timeout is a number above 0 and up to {HOLD_MAX_S}, not {timeout!r}")
+        button = self.sel("answer", value=value)
+        self.until(self.pg.locator(button).first.is_visible, f"the question with the answer {value}",
+                   timeout=timeout, slow=None)
+        question = self.text(self.sel("question"))
+        self.answered(lambda: self.click(button, f"answer {value}"), "/console/driver-radio/answer", f"answer {value}")
+        return {"question": question, "value": value}
 
 
 @register

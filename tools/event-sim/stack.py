@@ -77,10 +77,10 @@ KILL_SIGNAL = getattr(signal, "SIGKILL", signal.SIGTERM)     # SIGTERM is Termin
 STACK_PORTS = (20000, 32768)    # below every OS ephemeral range, so no fake bound to port 0 takes one
 
 
-def _any_port():
+def _any_port(kind=socket.SOCK_STREAM):
     while True:
         port = random.randrange(*STACK_PORTS)
-        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        with socket.socket(socket.AF_INET, kind) as s:
             try:
                 s.bind(("127.0.0.1", port))
             except OSError:
@@ -129,6 +129,11 @@ def free_port(taken=(), pick=_any_port):
         port = pick()
         if port not in RESERVED_PORTS and port not in taken:
             return port
+
+
+def udp_port():
+    """A free loopback UDP port, for the relay's GT7 telemetry listener."""
+    return free_port(pick=lambda: _any_port(socket.SOCK_DGRAM))
 
 
 def rewrite_feed_urls(collection, ports):
@@ -316,11 +321,14 @@ def child_env(base, extra):
 
 SRC = os.path.join(ROOT, "src")
 PROFILE_DIR = os.path.join(ROOT, "profiles", PROFILE)
-Profile = collections.namedtuple("Profile", "directory collection solo")
+# `telemetry`: the relay reads GT7's UDP telemetry itself, as a solo POV relay does.
+Profile = collections.namedtuple("Profile", "directory collection solo telemetry")
 PROFILES = {
-    PROFILE: Profile(PROFILE_DIR, COLLECTION, False),
+    PROFILE: Profile(PROFILE_DIR, COLLECTION, False, False),
     "solo-commentary": Profile(os.path.join(ROOT, "profiles", "solo-commentary"),
-                               os.path.join(ROOT, "src", "obs", "GT_Racing_Solo_Commentary.json"), True),
+                               os.path.join(ROOT, "src", "obs", "GT_Racing_Solo_Commentary.json"), True, False),
+    "solo-pov": Profile(os.path.join(ROOT, "profiles", "solo-pov"),
+                        os.path.join(ROOT, "src", "obs", "GT_Racing_Solo_POV.json"), True, True),
 }
 
 
@@ -630,6 +638,7 @@ class Stack:
         self.urls = {}
         self.racecast = self.env = self.home = None
         self.track_trace = None
+        self.gt7_port = None           # the UDP port the relay's own GT7 listener reads, once it started
         self.track_line = "none"       # where the drivers' line came from, for the run's output
         self.restore = restore           # (folder, state.json) of a chapter state this run resumes (#1427)
         if restore is not None:
@@ -725,9 +734,11 @@ class Stack:
                                  os.path.join(self.stub.directory, "channels"), self.sheet)
         if self.relay_starts():
             resume = chapters.resume_args(os.path.join(home, "runtime", self.profile)) if saved is not None else []
+            # The listener never reports a port it picked itself, so a telemetry profile gets one.
+            self.gt7_port = udp_port() if PROFILES[self.profile].telemetry else None
             relay = self._child("relay", [self.python, racecast, "--simulation", "relay", "run",
                                           "--bind", "127.0.0.1", "--http-port", str(http_port),
-                                          "--gt7-bind", "127.0.0.1", "--gt7-port", "0",
+                                          "--gt7-bind", "127.0.0.1", "--gt7-port", str(self.gt7_port or 0),
                                           "--gt7-ps-ip", "127.0.0.1", *resume], env, home)
             wait_http(self.urls["relay"], "/status", relay, self.ready_timeout)
             holders = ports.pids_on_port(http_port)
