@@ -28,6 +28,21 @@ PRODUCER = {
     "league_title": "#ls-title", "league_error": "#ls-err", "league_races": "#ls-races",
     "report_gen": "#report-gen", "report_frame": "#report-frame", "report_msg": "#report-msg",
     "review_download": "#rr-list a.linkbtn",
+    # Telemetry view: the Driver radio setup (src/console/driver-radio.js, an open shadow root).
+    "radio_engineer": "#driver-radio-admin #ai-engineer-enabled", "radio_agent": "#driver-radio-admin #ai-engineer-agent",
+    "radio_lap_updates": "#driver-radio-admin #lap-updates", "radio_race_reports": "#driver-radio-admin #race-reports",
+    "radio_pit_interview": "#driver-radio-admin #pit-interview", "radio_voice": "#driver-radio-admin #voice-enabled",
+    "radio_speech": "#driver-radio-admin #speech", "radio_problem": "#driver-radio-admin #problem",
+    "radio_save": '#driver-radio-admin #admin-form button[type="submit"]',
+    "setup_manage": "#driver-radio-admin #setups summary", "setup_name": "#driver-radio-admin #setup-name",
+    "setup_create": "#driver-radio-admin #setup-create",
+    "setup_in_use": '#driver-radio-admin #setup-list button[aria-pressed="true"]',
+    "setup_session": '#driver-radio-admin #setup-sessions button[aria-pressed="true"]',
+    "setup_mode": "#driver-radio-admin #race-mode", "setup_length": "#driver-radio-admin #race-length",
+    "setup_stops": "#driver-radio-admin #mandatory-stops", "setup_save": "#driver-radio-admin #setup-save",
+    "setup_problem": "#driver-radio-admin #setup-problem",
+    "recordings_refresh": 'button[onclick="tmLoad()"]', "recordings": "#tm-replay-recording option",
+    "recordings_error": "#tm-err",
     # The race review file the producer opens from the Report view's download.
     "moments": "#moments tr", "moment_kind": "#moment-kind", "moment_show": "#moments tr:nth-child({n}) button",
 }
@@ -54,6 +69,7 @@ DIRECTOR = {
     "graphic_in": ':is(#gfxBus, #gfxPreRaceBus, #gfxGridTopBus, #gfxGridBus) '
                   'button.k:has(.tag:text-is("{scene}")):has-text("{name}")',
     "pov": '#scnVisBus button.k:has-text("POV")',
+    "telemetry": '#scnVisBus button.k:has-text("TELEMETRY")', "rec": '#scnVisBus button.k:has-text("REC")',
     "hud_field": 'select[data-setup="{field}"]',
     "league_graphic": "#leagueGfx", "league_take": "#leagueTake",
     "league_widget": '#leagueWidgets .lwrow:has(.lwname:has-text("{title} (")) button',
@@ -101,6 +117,9 @@ COMMENTATOR = {
     "submit": "#subBtn", "message": "#subMsg", "pending": "#subPending",
     "chat_text": "#chatin", "chat_send": "#chatsend", "chat_log": "#chatlog",
 }
+
+# The Driver Radio desk (src/console/driver-radio.js): the question after a pit stop.
+RADIO = {"question": "#driver-radio #ask p", "answer": '#driver-radio #ask button[data-answer="{value}"]'}
 
 VIEWER = {"rows": "#timing tbody tr", "session": "#session", "state": "#state",
              "fastest": "#fastest", "class_filter": "#class-filter", "league": "#league"}
@@ -197,16 +216,17 @@ LINKS = ("#evt-invite-text", "#evt-timing-text", ".dd .mono.grow", "#runSec code
 # Visible once the page works.
 # The solo panel hides the Next step, so it is ready once its live column shows.
 READY = {"PRODUCER": "#evt-track", "DIRECTOR": "body:not(.solo) #nextBtn, body.solo #liveCol", "RACE_CONTROL": "#liveCol",
-         "COMMENTATOR": "#tally", "VIEWER": "#timing", "DRIVER": "#register",
+         "COMMENTATOR": "#tally", "VIEWER": "#timing", "DRIVER": "#register", "RADIO": "#driver-radio #engineer-body",
          "DASHBOARD": "#status", "TERMINAL": "#screen"}
 
 SOURCES = {
-    "PRODUCER": ("src/ui/control-center.html", "src/scripts/race_review_page.py"),
+    "PRODUCER": ("src/ui/control-center.html", "src/scripts/race_review_page.py", "src/console/driver-radio.js"),
     "DIRECTOR": ("src/director/director-panel.html", "src/console/driver-desk.js"),
     "RACE_CONTROL": ("src/racecontrol/race-control.html", "src/console/driver-desk.js",
                      "src/console/race-snapshot.html"),
     "COMMENTATOR": ("src/cockpit/cockpit.html",),
     "VIEWER": ("src/console/timing.html",),
+    "RADIO": ("src/console/driver-radio.html", "src/console/driver-radio.js"),
     "DRIVER": ("src/console/drive.html",),
     "DASHBOARD": ("src/relay/sender-dashboard.html",),
     "TERMINAL": ("tools/event-sim/terminal.py",),

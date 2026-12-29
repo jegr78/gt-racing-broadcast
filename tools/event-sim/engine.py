@@ -100,8 +100,9 @@ class RunContext:
     def __init__(self, urls=None, token=None, stub=None, obs=None, browser=None, out_dir="",
                  event=None, event_link=None, secrets=(), clock=time.monotonic, kill_relay=None,
                  trace="off", recorder=None, track_trace=None, discord_members=None,
-                 discord_guild=None, ctc_login=None, keep_on_machine=False):
+                 discord_guild=None, ctc_login=None, keep_on_machine=False, gt7_port=None):
         self.urls = dict(urls or {})
+        self.gt7_port = gt7_port         # the relay's own GT7 UDP listener (solo POV), else None
         self.discord_members = dict(discord_members or {})   # stand-in member name -> user id
         self.discord_guild = dict(discord_guild or {})       # the stand-in guild's id, application_id, channels and roles by name
         self.ctc_login = ctc_login                           # (user, password) of CTC's admin pages, or None

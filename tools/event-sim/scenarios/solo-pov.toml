@@ -1,0 +1,309 @@
+# Solo POV: one person is driver, producer, director and Race Control. The relay reads the
+# driver's own PlayStation over UDP. Every panel and Control Center action happens while the
+# console sits in GT7's menus or the car stands on a grid, never while it drives.
+# Practice, qualifying mode with two flying laps, back to race mode, then the Driver Radio
+# for a six-lap race with one mandatory stop: start report, lap status, the interview after
+# the stop answered on the driver desk, the status after it and the finish report.
+description = "Solo POV event: practice, qualifying, a six-lap race with a pit stop, the Driver Radio and a telemetry recording."
+max_minutes = 18
+
+[event]
+profile = "solo-pov"
+stints = 1
+track_length_m = 2400
+seed = 7
+
+[sheet.tabs]
+Crew = [["Name", "Commentator", "Director", "Producer", "Race Control", "Discord"],
+        ["Sim Driver", "TRUE", "TRUE", "TRUE", "TRUE", ""]]
+
+[[step]]
+id = "relay_up"
+role = "api"
+do = "get"
+args = { path = "/status" }
+expect = ["relay.up", "relay.status.solo"]
+chapter = "Practice and qualifying"
+
+[[step]]
+id = "start_event"
+at = "after:relay_up"
+role = "producer"
+do = "start_event"
+expect = ["obs.scene == 'Standby'", "relay.up"]
+
+[[step]]
+id = "on_program"
+at = "after:start_event"
+role = "director"
+do = "scene"
+args = { scene = "Program" }
+expect = ["obs.scene == 'Program'", "obs.shown('Program', 'Solo Capture')"]
+timeout = "30s"
+
+[[step]]
+id = "practice_session"
+at = "after:on_program"
+role = "console"
+do = "session"
+
+[[step]]
+id = "practice_start"
+at = "after:practice_session"
+role = "console"
+do = "start"
+
+[[step]]
+id = "practice_laps"
+at = "after:practice_start"
+role = "console"
+do = "laps"
+args = { n = 2 }
+caption = "The driver drives two practice laps"
+
+[[step]]
+id = "practice_end"
+at = "after:practice_laps"
+role = "console"
+do = "leave"
+
+[[step]]
+id = "quali_mode"
+at = "after:practice_end"
+role = "director"
+do = "mode"
+args = { mode = "qualifying" }
+expect = ["relay.status.qualifying.active"]
+timeout = "20s"
+
+[[step]]
+id = "quali_session"
+at = "after:quali_mode"
+role = "console"
+do = "session"
+
+[[step]]
+id = "quali_start"
+at = "after:quali_session"
+role = "console"
+do = "start"
+args = { start = "flying" }
+
+[[step]]
+id = "quali_laps"
+at = "after:quali_start"
+role = "console"
+do = "laps"
+args = { n = 2 }
+caption = "Two flying laps in qualifying mode"
+
+[[step]]
+id = "quali_end"
+at = "after:quali_laps"
+role = "console"
+do = "leave"
+
+[[step]]
+id = "race_mode"
+at = "after:quali_end"
+role = "director"
+do = "mode"
+args = { mode = "race" }
+expect = ["not relay.status.qualifying.active"]
+timeout = "20s"
+
+[[step]]
+id = "race_setup"
+at = "after:race_mode"
+role = "producer"
+do = "race_setup"
+args = { name = "Solo race", laps = 6, mandatory_stops = 1 }
+expect = ["result('race_setup').session == 'race'"]
+chapter = "The race"
+caption = "A race setup: Race, six laps, one mandatory stop"
+
+[[step]]
+id = "radio_settings"
+at = "after:race_setup"
+role = "producer"
+do = "radio_settings"
+args = { engineer = true, lap_updates = true, race_reports = true, pit_interview = true, voice = false, speech = false }
+expect = ["result('radio_settings').engineer", "result('radio_settings').pit_interview",
+          "not result('radio_settings').voice", "not result('radio_settings').speech",
+          "result('radio_settings').agent == ''"]
+caption = "The AI Race Engineer with lap status, start and finish report and the interview after a stop"
+
+[[step]]
+id = "telemetry_on"
+at = "after:radio_settings"
+role = "director"
+do = "telemetry"
+expect = ["relay.status.telemetry.visible"]
+timeout = "10s"
+
+[[step]]
+id = "rec_on"
+at = "after:telemetry_on"
+role = "director"
+do = "rec"
+expect = ["relay.status.telemetry.record.active", "result('rec_on').pressed"]
+timeout = "10s"
+
+[[step]]
+id = "desk"
+at = "after:rec_on"
+role = "radio:Sim Driver"
+do = "open"
+
+[[step]]
+id = "hud"
+at = "after:desk"
+role = "page:hud"
+do = "open"
+args = { path = "/hud", viewport = [1920, 1080], wait_for = "#tele-panel" }
+
+[[step]]
+id = "race_grid"
+at = "after:hud"
+role = "console"
+do = "session"
+
+# The radio speaks two seconds after the session is live.
+[[step]]
+id = "start_report"
+at = "after:race_grid"
+role = "radio:Sim Driver"
+do = "read"
+args = { count = 1, timeout = 20 }
+expect = ["result('start_report').texts == [\"Starting P1, 6 laps. Let's go!\"]"]
+caption = "On the grid the radio gives the start report"
+
+[[step]]
+id = "green"
+at = "after:start_report"
+role = "console"
+do = "start"
+
+[[step]]
+id = "pit"
+at = "after:green"
+role = "console"
+do = "pit"
+args = { lap = 3, seconds = 8 }
+
+[[step]]
+id = "hud_block"
+at = "after:pit+12s"
+role = "page:hud"
+do = "wait"
+args = { selector = "#tele:not(.tele-off) #tele-fuel", seconds = 20 }
+expect = ["relay.status.telemetry.visible", "relay.status.telemetry.record.active",
+          "relay.status.telemetry.record.error == None"]
+shot = "solo-pov-hud"
+caption = "The HUD shows the telemetry block while the recording runs"
+
+[[step]]
+id = "answer_stop"
+at = "after:hud_block"
+role = "radio:Sim Driver"
+do = "answer"
+args = { value = "yes", timeout = 240 }
+expect = ["result('answer_stop').question == 'Confirm pit stop?'"]
+chapter = "The pit stop"
+caption = "After the stop in lap 3 the radio asks, the driver answers with the buttons"
+
+[[step]]
+id = "answer_tyres"
+at = "after:answer_stop"
+role = "radio:Sim Driver"
+do = "answer"
+args = { value = "changed", timeout = 20 }
+expect = ["result('answer_tyres').question == 'No tyre change seen, confirm?'"]
+
+[[step]]
+id = "answer_compound"
+at = "after:answer_tyres"
+role = "radio:Sim Driver"
+do = "answer"
+args = { value = "RH", timeout = 20 }
+expect = ["result('answer_compound').question == 'Which compound?'"]
+
+[[step]]
+id = "race_laps"
+at = "after:answer_compound"
+role = "console"
+do = "laps"
+args = { n = 6 }
+chapter = "The finish"
+
+# The radio's messages as the product gives them: no lap status for the pit lap, whose
+# place the status after the stop takes, and the finish report in place of the last one.
+[[step]]
+id = "radio"
+at = "after:race_laps"
+role = "radio:Sim Driver"
+do = "read"
+args = { count = 10, timeout = 30 }
+expect = ["result('radio').presets == ['lap', 'lap', 'lap', 'interview', 'interview', 'interview', 'pit_status', 'lap', 'lap', 'lap']",
+          "result('radio').kinds == ['lap', 'lap', 'lap', 'question', 'question', 'question', 'lap', 'lap', 'lap', 'lap']",
+          "result('radio').texts[0] == \"Starting P1, 6 laps. Let's go!\"",
+          "having([result('radio').texts[1]], 'Lap 2, P1, last lap was a ', '5 to go', '1 mandatory stop left') != []",
+          "having([result('radio').texts[2]], 'Lap 3, P1, last lap was a ', '4 to go', '1 mandatory stop left') != []",
+          "result('radio').texts[3] == 'Confirm pit stop?'",
+          "result('radio').texts[4] == 'No tyre change seen, confirm?'",
+          "result('radio').texts[5] == 'Which compound?'",
+          "having([result('radio').texts[6]], 'Copy, now on racing hard. P1, 3 to go') != []",
+          "having([result('radio').texts[7]], 'Lap 5, P1, last lap was a ', '2 to go') != []",
+          "having([result('radio').texts[8]], 'Lap 6, P1, last lap was a ', 'final lap') != []",
+          "having([result('radio').texts[9]], 'Started P1, finished P1, best lap: ') != []",
+          "having(result('radio').texts, 'mandatory stop left') == [result('radio').texts[1], result('radio').texts[2]]",
+          "result('radio').stops == 1"]
+caption = "Six laps, one stop counted, and the finish report"
+
+[[step]]
+id = "desk_closed"
+at = "after:radio"
+role = "radio:Sim Driver"
+do = "close"
+
+[[step]]
+id = "hud_closed"
+at = "after:desk_closed"
+role = "page:hud"
+do = "close"
+
+[[step]]
+id = "race_end"
+at = "after:hud_closed"
+role = "console"
+do = "leave"
+
+[[step]]
+id = "rec_off"
+at = "after:race_end"
+role = "director"
+do = "rec"
+args = { on = false }
+expect = ["not relay.status.telemetry.record.active", "result('rec_off').pressed"]
+timeout = "10s"
+
+[[step]]
+id = "recordings"
+at = "after:rec_off"
+role = "producer"
+do = "recordings"
+expect = ["result('recordings').count == 1", "having(result('recordings').recordings, '(recording)') == []"]
+
+[[step]]
+id = "console_off"
+at = "after:recordings"
+role = "console"
+do = "stop"
+
+[[step]]
+id = "stop_event"
+at = "after:console_off"
+role = "producer"
+do = "stop_event"
+expect = ["not relay.up"]
+timeout = "30s"

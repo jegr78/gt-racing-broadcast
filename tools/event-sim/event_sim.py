@@ -427,7 +427,7 @@ def _run(scn, out, work, headed=False, no_skips=False, trace="off", load=None, r
         ctx = engine.RunContext(urls=st.urls, token=st.token, stub=st.stub, obs=st.obs,
                                 browser=br, out_dir=out, event=scn.event, event_link=st.event_link,
                                 secrets=st.run_secrets(), kill_relay=st.kill_relay, trace=trace, recorder=rec,
-                                track_trace=st.track_trace,
+                                track_trace=st.track_trace, gt7_port=st.gt7_port,
                                 discord_members=ctc_session.members if ctc_session else None,
                                 discord_guild=ctc_session.guild if ctc_session else None,
                                 ctc_login=("admin", ctc_session.password) if ctc_session else None,

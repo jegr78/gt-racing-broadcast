@@ -55,6 +55,9 @@ SOLO_REFUSED = {("director", "next"), ("director", "approve_link"), ("commentato
                 ("race_control", "early_change"), ("race_control", "early_keep"),
                 ("drivers", "next_lobby"), ("drivers", "leave_early"), ("drivers", "change"),
                 ("drivers", "register_stint")}
+# A relay the Control Center restarts binds GT7's real UDP port, not the run's.
+TELEMETRY_REFUSED = {("producer", "relay_restart")}
+TELEMETRY_ROLES = {"console"}      # roles that need the relay's own GT7 listener
 COMMENTATOR_KEYS = {"name", "channel", "stint", "scheduled"}
 
 
@@ -272,12 +275,18 @@ def check_members(scn, registry, members):
 
 
 def _solo_steps(event, steps):
-    if not stack_profile(event).solo:
-        return
+    profile = stack_profile(event)
     for step in steps:
-        if (role_kind(step.role), step.do) in SOLO_REFUSED:
+        kind = role_kind(step.role)
+        if profile.solo and (kind, step.do) in SOLO_REFUSED:
             raise ScenarioError(f"{step.label}: {step.role}.{step.do} needs A/B feeds or stints, "
                                 "which a solo profile has none of")
+        if profile.telemetry and (kind, step.do) in TELEMETRY_REFUSED:
+            raise ScenarioError(f"{step.label}: {step.role}.{step.do} starts a relay on GT7's own telemetry "
+                                "port, which a run of a solo POV profile must not bind")
+        if kind in TELEMETRY_ROLES and not profile.telemetry:
+            raise ScenarioError(f"{step.label}: {step.role} sends GT7 telemetry to the relay, which only "
+                                "a solo POV profile reads")
 
 
 def stack_profile(event):

@@ -54,8 +54,9 @@ class El:
 
 
 class Response:
-    def __init__(self, url, status=200, body=None, at=None):
+    def __init__(self, url, status=200, body=None, at=None, method="GET"):
         self.url, self.status, self.body, self.at = url, status, body, at
+        self.request = type("Request", (), {"method": method})()
 
     def json(self):
         return self.body
@@ -201,8 +202,8 @@ class Page:
         self.els[selector] = El(**kw)
         return self.els[selector]
 
-    def respond(self, path, status=200, body=None):
-        self.arrive(Response(BASE + path, status, body, at=self.clock.t))
+    def respond(self, path, status=200, body=None, method="GET"):
+        self.arrive(Response(BASE + path, status, body, at=self.clock.t, method=method))
 
     def arrive(self, resp):
         self.responses.append(resp)
@@ -384,11 +385,11 @@ def fails(fn, *needles):
 # -- every role, every selector ---------------------------------------------------
 def t_the_registry_has_every_party_and_its_actions():
     want = {"producer": {"open", "close", "hold", "pick_track", "race_settings", "start_event", "stop_event", "relay_restart", "league", "graphics_labels",
-                         "report", "race_review", "review_moment", "review_close"},
+                         "report", "race_review", "review_moment", "review_close", "race_setup", "radio_settings", "recordings"},
             "director": {"open", "close", "hold", "approve_link", "next", "scene", "red_flag",
                          "show_dashboard", "cue", "chat", "graphic", "pov", "hud", "mode", "start_part",
                          "end_part", "fit", "view", "play", "timer", "timer_key", "live_timing", "league_take",
-                         "league_widget", "quali_result", "display"},
+                         "league_widget", "quali_result", "display", "telemetry", "rec"},
             "race_control": {"open", "close", "hold", "approve_driver", "approve_drivers", "final_lap", "formation_lap",
                              "finish", "red_flag", "safety_car",
                              "release", "retire", "rejoin", "go_time", "go_open", "go_minimize", "estimate", "add_lap", "set_time", "correction",
@@ -398,7 +399,8 @@ def t_the_registry_has_every_party_and_its_actions():
                              "confirm_advance"},
             "commentator": {"open", "close", "hold", "submit_link", "chat", "fit", "view"},
             "viewer": {"open", "close", "hold", "read", "class_filter"},
-            "driver": {"open", "close", "hold", "register"},
+            "driver": {"open", "close", "hold", "register"}, "radio": {"open", "close", "hold", "read", "answer"},
+            "console": {"session", "start", "laps", "pit", "leave", "stop"},
             "drivers": {"register", "register_stint", "start", "pit", "box", "release", "drop", "mute", "unmute", "rejoin", "stop",
                         "chequer", "next_lobby", "leave_early", "change", "end_session", "race_session", "hold_gap", "push", "crash", "restart_lobby"},
             "probe": {"watch", "mark", "kit", "race_reset", "spectator", "stop_spectator", "check", "report"},
@@ -797,6 +799,155 @@ def t_a_graphic_key_is_told_apart_by_its_scene_and_toggled():
     pov = page.add('#scnVisBus button.k:has-text("POV")', attrs={"class": "k"})
     pov.on_click = lambda: (page.respond("/pov/toggle"), pov.attrs.update({"class": "k on"}))
     assert role.do("pov", {"on": True}) == {"on": True}, "the relay keeps the POV state: no poll to wait for"
+
+
+def t_telemetry_and_rec_press_only_a_key_that_reads_the_other_state():
+    role, page, _ = make(party.DirectorRole)
+    tele = page.add('#scnVisBus button.k:has-text("TELEMETRY")', attrs={"class": "k on"})
+    rec = page.add('#scnVisBus button.k:has-text("REC")', attrs={"class": "k"})
+    rec.on_click = lambda: (page.respond("/telemetry/record/toggle"),
+                            rec.attrs.update({"class": "k" if "air" in rec.attrs["class"] else "k air"}))
+    page.after(0.3, lambda: page.respond("/status"))
+    assert role.do("telemetry", {}) == {"on": True, "pressed": False}, "a lit TELEMETRY key is kept"
+    assert page.clicks == [], page.clicks
+    page.after(0.3, lambda: page.respond("/status"))
+    assert role.do("rec", {}) == {"on": True, "pressed": True}, "REC lights with the class air"
+    page.after(0.3, lambda: page.respond("/status"))
+    assert role.do("rec", {"on": False}) == {"on": False, "pressed": True}
+    assert page.clicks == ['#scnVisBus button.k:has-text("REC")'] * 2, page.clicks
+    fails(lambda: role.do("rec", {}), "REC: the page's next poll")
+    tele.attrs["class"] = "k"
+    tele.on_click = lambda: (page.respond("/telemetry/toggle"), tele.attrs.update({"class": "k on"}))
+    page.after(0.3, lambda: page.respond("/status"))
+    assert role.do("telemetry", {}) == {"on": True, "pressed": True}, "a dark TELEMETRY key is pressed"
+
+
+def _radio_admin(page):
+    admin = "#driver-radio-admin "
+    boxes = {k: page.add(admin + i) for k, i in (("engineer", "#ai-engineer-enabled"), ("lap_updates", "#lap-updates"),
+                                               ("race_reports", "#race-reports"), ("pit_interview", "#pit-interview"),
+                                               ("voice", "#voice-enabled"), ("speech", "#speech"))}
+    page.add(admin + "#ai-engineer-agent", value="")
+    page.add(admin + "#problem", text="")
+    page.add('.navitem[data-nav="telemetry"]')
+    return admin, boxes
+
+
+def t_radio_settings_set_the_named_switches_and_save():
+    role, page, _ = make(party.ProducerRole)
+    admin, boxes = _radio_admin(page)
+    boxes["voice"].checked = True
+    save = page.add(admin + '#admin-form button[type="submit"]')
+    save.on_click = lambda: page.respond("/api/driver-radio", method="POST", body={"ok": True})
+    got = role.do("radio_settings", {"engineer": True, "pit_interview": True, "voice": False})
+    assert got == {"engineer": True, "lap_updates": False, "race_reports": False, "pit_interview": True,
+                   "voice": False, "speech": False, "agent": ""}, got
+    assert page.clicks == ['.navitem[data-nav="telemetry"]', admin + '#admin-form button[type="submit"]'], page.clicks
+    fails(lambda: role.do("radio_settings", {"engineer": "yes"}), "each true or false")
+    fails(lambda: role.do("radio_settings", {"coach": True}), "each true or false")
+    save.on_click = lambda: page.respond("/api/driver-radio", body={"ok": True})
+    fails(lambda: role.do("radio_settings", {"engineer": True}), "Save profile radio settings")
+    save.on_click = lambda: page.respond("/api/driver-radio", method="POST", status=409, body={"ok": False})
+    fails(lambda: role.do("radio_settings", {"engineer": True}), "/api/driver-radio")
+    save.on_click = lambda: (page.respond("/api/driver-radio", method="POST", body={"ok": True}),
+                             setattr(page.els[admin + "#problem"], "text", "Settings changed elsewhere"))
+    fails(lambda: role.do("radio_settings", {"engineer": True}), "Driver radio setup: Settings changed elsewhere")
+
+
+def t_race_setup_creates_the_setup_and_saves_its_race_session():
+    role, page, _ = make(party.ProducerRole)
+    admin, _ = _radio_admin(page)
+    page.add(admin + "#setups summary")
+    name, length = page.add(admin + "#setup-name"), page.add(admin + "#race-length", value="")
+    page.add(admin + "#race-mode", options=[("time", "Time"), ("laps", "Laps")])
+    page.add(admin + "#mandatory-stops", value="0")
+    page.add(admin + "#setup-problem", text="")
+    used = page.add(admin + '#setup-list button[aria-pressed="true"]', text="Default")
+    page.add(admin + '#setup-sessions button[aria-pressed="true"]', text="Race")
+    posts = []
+
+    def post(what):
+        posts.append((what, name.value, length.value))
+        page.respond("/api/driver-radio/setups", method="POST", body={"ok": True})
+
+    def create():
+        post("create")
+        used.text = name.value
+
+    def store():
+        post("save")
+        save.enabled = False
+    page.add(admin + "#setup-create", on_click=create)
+    save = page.add(admin + "#setup-save", on_click=store)
+    got = role.do("race_setup", {"name": "Solo race", "laps": 6, "mandatory_stops": 1})
+    assert got == {"name": "Solo race", "session": "race", "laps": 6, "mandatory_stops": 1}, got
+    assert posts == [("create", "Solo race", ""), ("save", "Solo race", "6")], \
+        f"the setup is created first and its values saved last: {posts}"
+    assert page.els[admin + "#race-mode"].value == "laps" and page.els[admin + "#mandatory-stops"].value == "1"
+    fails(lambda: role.do("race_setup", {"name": "", "laps": 6}), "name is the setup's name")
+    fails(lambda: role.do("race_setup", {"name": "x", "laps": 0}), "laps is 1 or more")
+    save.enabled = True
+    page.els[admin + "#setup-problem"].text = "Setup changed elsewhere"
+    fails(lambda: role.do("race_setup", {"name": "Solo race", "laps": 6}), "Race setups: Setup changed elsewhere")
+
+
+def t_recordings_lists_what_the_replay_list_offers():
+    role, page, _ = make(party.ProducerRole)
+    page.add('.navitem[data-nav="telemetry"]')
+    err = page.add("#tm-err", visible=False)
+    page.add("#tm-replay-recording option", texts=["solo  2026-01-01"], count=1)
+    page.add('button[onclick="tmLoad()"]', on_click=lambda: page.respond("/api/telemetry/recordings", body={"ok": True}))
+    assert role.do("recordings", {}) == {"recordings": ["solo 2026-01-01"], "count": 1}
+    err.visible, err.text = True, "Local UI service not reachable."
+    fails(lambda: role.do("recordings", {}), "Telemetry recordings: Local UI service not reachable.")
+
+
+def t_the_radio_desk_answers_the_open_question_and_reads_the_messages():
+    role, page, ctx = make(party.RadioRole, "radio:Sim Driver")
+    role.do("open", {})
+    assert page.gotos == [BASE + "/console/driver-radio?t=tok-Sim%20Driver"], \
+        f"the desk opens with its person's console link: {page.gotos}"
+    docs, asked = {}, []
+
+    def http_json(base, path):
+        asked.append(base + path)
+        route = path.partition("?")[0]
+        return (200, docs[route]) if route in docs else (503, {"error": "no radio"})
+    party.probes.http_json, real = http_json, party.probes.http_json
+    try:
+        assert "HTTP 503" in role.page()["error"], "a check on a desk that answers nothing reads the reason"
+        docs["/console/driver-radio/messages"] = {"messages": [
+            {"id": 1, "preset": "lap", "kind": "lap", "text": "Starting P1, 6 laps. Let's go!", "state": "queued"},
+            {"id": 2, "preset": "interview", "kind": "question", "text": "Confirm pit stop?", "state": "expired"}],
+            "question": {"id": 2, "text": "Confirm pit stop?"}}
+        docs["/console/driver-radio/snapshot"] = {"assessment": {"mandatory": {"stops_done": 1}}}
+        fails(lambda: role.do("read", {"count": 3, "timeout": 4}), "3 radio messages")
+        page.after(3.0, lambda: docs["/console/driver-radio/messages"]["messages"].append(
+            {"id": 3, "preset": "lap", "kind": "lap", "text": "late"}))
+        assert role.do("read", {"count": 3})["texts"][-1] == "late", "read waits for the messages it is asked for"
+        del docs["/console/driver-radio/messages"]["messages"][-1]
+        fails(lambda: role.do("read", {"count": -1}), "whole number")
+        facts = role.do("read", {})
+        shown = role.page()
+        del docs["/console/driver-radio/snapshot"]
+        fails(lambda: role.do("read", {}), "/console/driver-radio/snapshot answered HTTP 503")
+    finally:
+        party.probes.http_json = real
+    assert asked[0] == BASE + "/console/driver-radio/messages?t=tok-Sim+Driver", f"read as the desk's person: {asked[0]}"
+    assert all(shown[k] == v for k, v in facts.items()) and facts["presets"] == ["lap", "interview"] and facts["kinds"] == ["lap", "question"], facts
+    assert facts["messages"][0] == {"preset": "lap", "kind": "lap", "text": "Starting P1, 6 laps. Let's go!"}, \
+        "a message is its preset, kind and text, never its delivery state"
+    assert facts["stops"] == 1 and facts["question"] == "Confirm pit stop?" and facts["texts"][1] == "Confirm pit stop?"
+    yes = '#driver-radio #ask button[data-answer="yes"]'
+    page.add("#driver-radio #ask p", text="Confirm pit stop?")
+    page.after(8.0, lambda: page.add(yes, on_click=lambda: page.respond("/console/driver-radio/answer", method="POST")))
+    begin = page.clock.t
+    assert role.do("answer", {"value": "yes"}) == {"question": "Confirm pit stop?", "value": "yes"}
+    assert page.clock.t - begin >= 8.0 and page.clicks == [yes], "the button is pressed once the desk asks"
+    fails(lambda: role.do("answer", {"value": "RH", "timeout": 3}), "the question with the answer RH")
+    fails(lambda: role.do("answer", {}), "value is the button's answer")
+    fails(lambda: role.do("answer", {"value": "yes", "timeout": 0}), "timeout is a number above 0")
+    fails(lambda: make(party.RadioRole), "radio:<crew name>")
 
 
 def t_quali_result_presses_its_key_from_the_light_the_status_poll_lit():
