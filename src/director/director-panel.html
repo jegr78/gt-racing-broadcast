@@ -2333,12 +2333,15 @@ function previewUrlOk(u){
 // A `local:` stint is the producer's capture card. It is marked so the director can
 // tell a deliberate local feed, with no URL, preview or quality label, from a broken
 // one. (#592)
+function feedDownAdvice(){
+  return document.body.classList.contains("solo") ? "RELOAD it" : "RELOAD it or cut to the other feed/Standby";
+}
 const FEED_PLATFORM_TAG = {twitch: "TW", youtube: "YT", local: "LOCAL"};
 function healthLine(name, f){
   const tag = f.platform ? ` [${FEED_PLATFORM_TAG[f.platform] || "YT"}]` : "";
   const what = f.stint ? "stint " + f.stint : "the POV stream";
   if (f.down)                       // lost a live serve, louder than 'connecting'
-    return `<span class="downline">${name}${tag} · DOWN — lost ${what}; RELOAD it or cut to the other feed/Standby</span>`;
+    return `<span class="downline">${name}${tag} · DOWN — lost ${what}; ${feedDownAdvice()}</span>`;
   if (f.state === "serving"){
     let s = `${name}${tag} · serving ${what} (since ${fmtDur(f.state_age_s)})`;
     if (f.quality) s += ` · ${escapeHtml(f.quality)}`;   // actually-served resolution, escaped like last_error (#493)
@@ -2806,7 +2809,7 @@ async function relayPoll(){
     if (downNames.length)
       setBanner("feeddown", "red",
         "FEED " + downNames.join(" + ") + " DOWN — lost the live stream · " +
-        "RELOAD it or cut to the other feed/Standby");
+        feedDownAdvice());
     else clearBanner("feeddown");
     if (d.desync && d.desync.active) {
       const n = d.desync.suggested_stint;

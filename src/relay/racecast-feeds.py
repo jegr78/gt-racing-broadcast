@@ -19875,7 +19875,8 @@ def main():
                                         args.qualifying_tab, solo=relay.solo)
         if _dg:
             LOG.error("  %s", _dg)
-    LOG.info("  Feed A -> http://127.0.0.1:%s   Feed B -> http://127.0.0.1:%s", ports[0], ports[1])
+    if not args.solo:
+        LOG.info("  Feed A -> http://127.0.0.1:%s   Feed B -> http://127.0.0.1:%s", ports[0], ports[1])
     if args.stint != 1 and not args.solo:
         if relay.A.idx != args.stint - 1:
             LOG.warning("  --stint %s clamped to stint %s (schedule has %s stints).",
