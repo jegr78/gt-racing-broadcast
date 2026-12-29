@@ -405,7 +405,9 @@ def t_the_registry_has_every_party_and_its_actions():
                         "chequer", "next_lobby", "leave_early", "change", "end_session", "race_session", "hold_gap", "push", "crash", "restart_lobby"},
             "probe": {"watch", "mark", "kit", "race_reset", "spectator", "stop_spectator", "check", "report"},
             "sender": {"ps5", "session", "start", "sink", "check", "keys", "stop"},
-            "terminal": {"open", "close", "hold"}, "dashboard": {"open", "close", "hold", "view", "settings"}}
+            "terminal": {"open", "close", "hold"}, "dashboard": {"open", "close", "hold", "view", "settings"},
+            "producer_b": {"takeover", "stop_event"}}
+    want["director_b"] = set(want["director"])
     for kind, actions in want.items():
         assert kind in REG, f"role {kind} is not registered"
         if "open" in actions:
@@ -3406,6 +3408,82 @@ def t_the_smoke_scenario_uses_every_party_once():
             if s["role"].split(":")[0] not in ("api", "obs", "stream") and not str(s.get("at", "")).startswith("after:")]
     assert free == [], f"without a browser these steps would not be skipped with their chain: {free}"
     assert loaded.steps[-1].do == "stop_event", "Stop event ends the relay, so it is the last step"
+
+
+def _producer_b(output, code=0):
+    calls = []
+    ctx = engine.RunContext(urls={"relay": "http://127.0.0.1:41003", "relay_b": "http://127.0.0.1:41008"},
+                            second_producer=lambda args: calls.append(args) or (code, output))
+    return REG["producer_b"](ctx, "producer_b"), calls
+
+
+TAKEOVER_OUTPUT = """note: chat pull failed. Continuing takeover.
+WARNING: no SHEET_PUSH_URL in the active profile. The race timer will NOT carry over from producer A.
+Taking over at stint 2 (from A's relay).
+When ready, switch the broadcast output (stream key) to this machine per your crew procedure.
+"""
+
+
+def t_producer_b_takes_over_from_producer_a_s_port_and_reports_what_the_cli_said():
+    role, calls = _producer_b(TAKEOVER_OUTPUT, code=1)
+    out = role.do("takeover", {})
+    assert calls == [["event", "takeover", "127.0.0.1", "--port", "41003"]], \
+        f"producer A's control port and no --stint, so the stint is read from A: {calls}"
+    assert out["stint"] == 2 and out["source"] == "relay" and out["exit"] == 1, out
+    assert out["notes"] == ["note: chat pull failed. Continuing takeover."] and len(out["warnings"]) == 1, out
+    clean, _ = _producer_b("Taking over at stint 3 (from A's override), qualifying mode.\n")
+    assert clean.do("takeover", {}) == {"stint": 3, "source": "override", "exit": 0, "notes": [], "warnings": []}
+    refused, _ = _producer_b("racecast: league mismatch: producer A is league X\n", code=1)
+    fails(lambda: refused.do("takeover", {}), "no stint taken over", "exit 1", "league mismatch")
+    stop, calls = _producer_b("relay stopped\n")
+    assert stop.do("stop_event", {}) == {"exit": 0} and calls == [["event", "stop"]]
+    failed, _ = _producer_b("racecast: no relay\n", code=1)
+    fails(lambda: failed.do("stop_event", {}), "exit 1", "no relay")
+    none = REG["producer_b"](engine.RunContext(urls={"relay": BASE}), "producer_b")
+    fails(lambda: none.do("takeover", {}), "no second producer")
+
+
+def t_the_second_directors_panel_is_producer_b_s():
+    director, second = REG["director"], REG["director_b"]
+    assert second.service == "relay_b" and director.service == "relay", "each panel is its own relay's"
+    assert (second.path, second.selectors, second.crew) == (director.path, director.selectors, director.crew)
+    assert second.needs_second_producer and REG["producer_b"].needs_second_producer \
+        and not getattr(director, "needs_second_producer", False)
+
+
+def t_the_takeover_scenario_plays_the_approved_flow():
+    loaded = scenario.load(os.path.join(SIM, "scenarios", "takeover.toml"), REG)
+    assert loaded.event["second_producer"] and loaded.event["stints"] == 3 and not loaded.event["driver_telemetry"]
+    assert all(c.scheduled for c in loaded.commentators) and len(loaded.commentators) == 3
+    order = [(s.role, s.do) for s in loaded.steps]
+    flow = [("producer", "start_event"), ("director", "timer_key"), ("director", "chat"), ("director", "next"),
+            ("producer_b", "takeover"), ("producer", "stop_event"), ("director_b", "next"), ("producer_b", "stop_event")]
+    at = [order.index(step) for step in flow]
+    assert at == sorted(at), f"start on A, timer, chat, NEXT on A, takeover, A stops, NEXT on B, B stops: {at}"
+    assert order.count(("director", "next")) == 1 and order[-1] == ("producer_b", "stop_event"), \
+        "one NEXT on A, and producer B's stop leaves no relay running"
+    steps = {s.id: s for s in loaded.steps}
+    take = steps["takeover"]
+    assert take.args == {}, "no --stint: the stint is read from producer A"
+    before = " ".join(e for s in loaded.steps[:take.index] for e in s.expect)
+    assert "relay.status.live.stint == 2" in before and "relay.status.league.sheet_id != ''" in before, \
+        "A is on stint 2 with a league id before B takes over, or the league check proves nothing"
+    after = " ".join(e for s in loaded.steps[take.index:] for e in s.expect)
+    for check in ("result('takeover').stint == 2", "result('takeover').source == 'relay'",
+                  "result('takeover').notes == []", "result('takeover').warnings == []",
+                  "relay_b.status.live.stint == 2", "relay_b.status.league.sheet_id == relay.status.league.sheet_id",
+                  "relay_b.get('/timer/data').duration_s == 1800", "relay_b.get('/timer/data').mode == 'running'",
+                  "relay_b.get('/chat/data').messages", "'type', 'takeover').label", "webhook.count(",
+                  "relay_b.status.live.stint == 3"):
+        assert check in after, f"the takeover scenario lost its check {check!r}"
+    stop_a = steps["stop_a"]
+    assert "not relay.up" in stop_a.expect and "relay_b.status.live.stint == 2" in stop_a.expect, \
+        "A's stop leaves B on air"
+    with open(os.path.join(SIM, "scenarios", "takeover.toml"), "rb") as fh:
+        raw = tomllib.load(fh)
+    free = [s.get("id") for s in raw["step"] if s["role"] != "api" and not str(s.get("at", "")).startswith("after:")]
+    assert free == [], f"without a browser these steps would not be skipped with their chain: {free}"
+    assert all(s.expect for s in loaded.steps if s.role == "api"), "every probe step asserts something"
 
 
 EVENT_SCENARIOS = ("quick", "full", "multiclass", "late-link", "dc-rejoin", "hand-dc", "relay-crash", "red-flag")

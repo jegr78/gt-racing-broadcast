@@ -16,7 +16,9 @@ TIMEOUT_S = 3.0
 RELAY_READS = frozenset({
     "/status", "/drivers/race", "/drivers/race/recording", "/drivers/data", "/setup/data", "/hud/data",
     "/splitscreen/data", "/intermission/data", "/timer/data", "/chat/data", "/cues/data",
-    "/schedule/data", "/crew/data", "/qualifying/data", "/event-notes/data", "/league-widgets/data"})
+    "/schedule/data", "/crew/data", "/qualifying/data", "/event-notes/data", "/league-widgets/data",
+    "/health-monitor/data"})
+RELAY_ROOTS = ("relay", "relay_b")
 READ_ONLY = {"ctc": ("result", "event"), "standin": ("log", "messages")}
 _WEBHOOK = re.compile(r"/webhooks/(\d+)/")
 THREADS = (10, 11, 12)          # Discord's announcement, public and private thread types
@@ -30,14 +32,14 @@ def relay_read(path):
 
 
 def check_relay_reads(tree):
-    """ValueError unless every `relay.get(...)` in a compiled check names one of RELAY_READS
+    """ValueError unless every `relay.get(...)` or `relay_b.get(...)` in a compiled check names one of RELAY_READS
     as a literal and `ctc` and `standin` are used only through their READ_ONLY members."""
     for node in ast.walk(tree):
         if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name) and node.value.id in READ_ONLY \
                 and node.attr not in READ_ONLY[node.value.id]:
             raise ValueError(f"{node.value.id} offers only {', '.join(READ_ONLY[node.value.id])}, not {node.attr!r}")
         if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == "get" \
-                and isinstance(node.func.value, ast.Name) and node.func.value.id == "relay":
+                and isinstance(node.func.value, ast.Name) and node.func.value.id in RELAY_ROOTS:
             if len(node.args) != 1 or not isinstance(node.args[0], ast.Constant):
                 raise ValueError("relay.get takes one path written as a string")
             relay_read(node.args[0].value)

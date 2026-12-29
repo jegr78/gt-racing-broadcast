@@ -733,6 +733,8 @@ whole run inside `e2e_safety` containment, both for `max_minutes` plus 10 minute
 teardown and report. Only the event simulation opts into more than 900 s
 (`e2e_safety.enter(..., long=True)`, `e2e_child.py SECONDS --long -- ...`), capped at
 `e2e_safety.LONG_MAX_SECONDS` = 7800; everyone else keeps 900 s or the `MAX_SECONDS` they set.
+A scenario with `[event] second_producer` gets a unit of 768 tasks (`stack.unit_limits`): its two
+relays pull four feeds at once, which 512 tasks do not hold. Memory and CPU stay the default.
 The unit's 2 GiB memory cap still applies: `full` does not fit into it and runs in the
 `event-sim.yml` workflow, where the hosted runner is the boundary and no unit is used.
 A check's timeout is cut at the end of the run, and a step that has not run by then fails,
@@ -773,7 +775,8 @@ armed (default: until the run ends) fails the step hard. A step's own `expect` c
 inside its action.
 
 `expect` (`expect.py`) is a restricted expression over the roots `relay` (`status`, `up`,
-`port`, `get(path)`), `obs` (`scene`, `preview`, `streaming`, `recording`, `state`,
+`port`, `get(path)`), `relay_b` (the same reads on producer B's relay, a root only with
+`[event] second_producer`), `obs` (`scene`, `preview`, `streaming`, `recording`, `state`,
 `program_feeds`, `program_channels`: the stub channels whose identity strip the visible
 program feeds show, `shown(scene, source)`: whether that scene's item of the source is
 visible, unresolved for a scene or source the collection lacks, `covers(scene, source)`: the item is
@@ -801,7 +804,7 @@ only; anything else, a `_` name or an unknown root is refused at load. A value t
 A probe, a method or a function is never a value or an argument. Checks are polled, so they
 must have no side effects: `relay.get` takes one literal path from `probes.RELAY_READS`
 (`/status`, `/drivers/race`, `/drivers/race/recording` and the read-only `.../data` routes
-such as `/setup/data` and `/league-widgets/data`). Any other path, a control such as `/next` or
+such as `/setup/data`, `/league-widgets/data` and `/health-monitor/data`). Any other path, a control such as `/next` or
 `/setup/set/...`, is refused at load and again before a request is sent; so is any member of
 `ctc` or `standin` beyond the reads above.
 
@@ -840,7 +843,7 @@ the end. `do = "x"` calls `act_x(args)`; a dict it returns is the step's result.
 the step, `page()` feeds
 `page(role)`, `shot(path, element)` writes a PNG or raises `ShotUnavailable`, `close()`
 returns late findings. `ctx` (`engine.RunContext`) has `url(service)` (`relay`, `ui`, `obs`,
-`sheet`, `sink`), `token(name)` (a console token for a crew name), `stub`, `obs`, `event`
+`sheet`, `sink`, and `relay_b` with a second producer), `token(name)` (a console token for a crew name), `stub`, `obs`, `event`
 (the scenario's `[event]`), `event_link(kind)` and `browser()` (a shared headless Chromium,
 None without Playwright). Built in
 (`roles/builtin.py`): `api` (`get`/`post` with `service`, `path`, `as`, `json`, `status`),
@@ -953,6 +956,8 @@ at a time.
 |---|---|---|
 | `producer` | Control Center `/` | `open`, `pick_track` (track), `race_settings` (formation, finish_mode, laps), `start_event` (stint, qualifying), `stop_event`, `relay_restart`, `race_setup` (name, laps, mandatory_stops: the Telemetry view's Race setups, a new setup in use with its Race session and Save to setup), `radio_settings` (engineer, lap_updates, race_reports, pit_interview, voice, speech: the named switches of the Driver radio setup, then Save profile radio settings; result every switch and `agent`), `recordings` (the Telemetry view's Refresh recordings; result `recordings`, `count`), `league` (ref, timing_page: loads the league service event on the Event Profile view; result `title`, `races`, `installed` {name: slot} and `warnings` when there are), `graphics_labels` (Event Profile, Assets, Refresh labels: the Sheet's aliases without downloading files), `report` (seconds, scroll: the Report view's Generate report, the preview scrolled by the wheel), `race_review` (seconds: Download of the newest race review, opened in a tab of its own, the view `producer:review`; result `moments`), `review_moment` (kind, n, seconds: the review's Show of that moment), `review_close` |
 | `director` | Director Panel `/panel` | `open`, `approve_link` (stint; `area = "schedule"` approves it in the Schedule area's pending list, which also holds the stint on air and a qualifying link), `next`, `scene` (scene: a program key such as Stint, Split, Standby, Intermission), `graphic` (name, scene, on), `league_widget` (title, on: the Race area's SHOW or HIDE of that league widget, kept when it is already in that state), `league_take` (waits up to `timeout`, default 120 s, for the league result graphic, then USE AS RACE RESULTS), `pov` (on), `telemetry` and `rec` (on: the TELEMETRY and REC keys of a solo POV panel, pressed only when the key reads the other state after the panel's next poll; result `on`, `pressed`), `hud` (field, value), `mode` (mode), `start_part`, `end_part`, `red_flag` (on), `show_dashboard` (on), `cue` (text, target, level), `chat` (text, name), `play` (media: intro, trailer or outro; returns at the end of the loop the clip plays, from OBS's `mediaDuration` and `mediaCursor` read after the air light: the panel shows no media state and the clips loop), `timer` (duration H:MM:SS, typed into the Timer SET… prompt), `timer_key` (key: START, RESET, HIDE or SHOW), `live_timing` (on: the program bus's LIVE TIMING key, toggled from the light the panel polled), `quali_result` (on: the QUALI RESULT key under it in qualifying, toggled from the light the status poll lit), `display` (compound, fuel: the Race area's Dashboard tab switches, one already in that state kept), `view` (area) |
+| `producer_b` | the command line of producer B's install (`[event] second_producer = true` only); no page | `takeover` (`racecast --simulation event takeover 127.0.0.1 --port <producer A's control port>` in B's app home, without `--stint`, since the Control Center's takeover names no port; result `stint` and `source` from the CLI's "Taking over at stint" line, `exit`, and the CLI's `notes` and `warnings`, each a pull or a carry that did not work; fails without that line), `stop_event` (`event stop` in B's app home, fails on a non-zero exit) |
+| `director_b` | Director Panel `/panel` of producer B's relay (`[event] second_producer = true` only) | the `director` actions |
 | `race_control` | `/console/race-control` as `Sim Race Control` | `open`, `approve_driver` (name, entry), `approve_drivers` (one by one), `approve_all` (Approve all waiting; result `approved`, `skipped`, `names`), `reject_driver` (name), `correct_driver` (name, entry, stint: changed on the waiting request, then approved), `compound` (entry, code), `compounds` (code, skip: every entry of the tyre table; result `changed`, and `kept` for an entry already on it, whose select sends nothing), `change_compounds` (stint, code, by_entry, skip, field, timeout: enters each team's compound the moment its car leaves the box with its `stint` driver, which the `field` drivers role, default `drivers`, knows; result `order` and `kept`), `race_start`, `show_standings` (entry, seconds: the frozen standings tab of its disconnect event, kept in view `seconds` (default 8) once it lists rows, then closed; result `rows`), `final_lap`, `finish`, `red_flag`, `release`, `restart_stint` (next: true for the next stint, false for the crash's; the restart panel's select, kept without a request when it already holds it), `restart_tyres` (new: the live column's Tyres at the restart, kept the same way), `tyre_stop` (entry, change: the tyre table's Tyres changed or No change of an open pit stop, armed), `end_race` (End race: frozen result, armed: the frozen standings under the red flag are the result), `retire` (entry), `undo_retire` (entry: Undo DNF), `set_name` (entry, name, driver: the Corrections area's Set name, the driver by default the first the desk offers), `display` (compound, fuel: the Dashboard area's Show compound and Show fuel switches, one already in that state kept), `rejoin` (entry), `go_time` (entry, seconds: opens the GO countdowns window when it is closed), `go_open`, `go_minimize` (with no countdown left the same button closes the window), `estimate` (entry, ref, seconds, ahead: a car that still sends gets the gap as a held correction), `correction` (entry, metres, pits, reason), `set_time` and `add_lap` (entry, time; qualifying mode), `confirm_advance` (segment, add, remove: the Qualifying area's entrants box, unchecks `remove`, adds `add`, confirms; result `segment`, `entries`, `differs` from the relay's answer), `note` (text, target), `confirm_dc` (entry), `hand_dc` (entry, seconds: 0 for now or an event list offset, armed), `withdraw_dc` (entry: Withdraw DC on its open hand DC in the events), `early_change` (entry, anchor: exit by default, stop or now; the live column's Change now of its early box exit, armed), `early_keep` (entry: Keep old car, armed), `class_laps` (class, stint, laps: the class's column of the Race area's Stint laps), `stint_laps` (laps: `{label = count}` in the Race area's Stint laps), `view` (area) |
 | `commentator:<crew name>` | `/cockpit` with that person's token; the name must be in `[[event.commentators]]` or a Commentator of a `[sheet.tabs] Crew`, checked at load | `open`, `submit_link` (url, stint), `chat` (text) |
 | `viewer` | `/console/timing` on the event's timing link | `open`, `read` (cars, league, timeout: seconds for each wait, default 10; the page runs the public delay behind), `class_filter` (class; `""` for All classes) |
@@ -1024,7 +1029,13 @@ collection; a solo scenario has one stint and refuses steps that need A/B feeds,
 stints, `scenario.SOLO_REFUSED`; the `solo-pov` relay reads GT7's telemetry on a free loopback
 UDP port, which the `console` role sends to, and such a run refuses `relay_restart`, whose relay
 would bind GT7's real port), `seed`, `parts` (0-9), `qualifying_part`, `probe` (the relay's
-telemetry probe ingest on) and `[[event.league_widgets]]` (`id`, `title`, `form`, `left`, `top`, `width`,
+telemetry probe ingest on), `second_producer` (a second install for a takeover on the same machine:
+the stack builds a second app home `app-b` with five more free ports and its own simulated OBS,
+which share producer A's Sheet, webhook sink, stream stub and console secret; the relays name
+themselves `Producer A` and `Producer B`; nothing of B runs until `producer_b.takeover` starts its
+detached relay, and the stack's teardown runs B's own `relay stop` like A's; B has no Control
+Center; refused with a solo profile, `[ctc]` and `--record`; the CLI's output goes to
+`logs/producer-b.log` and B's relay logs to `relay-b-*.log`, both under the log checks) and `[[event.league_widgets]]` (`id`, `title`, `form`, `left`, `top`, `width`,
 `height`: league service widgets stored in the copied profile and placed in its HUD as the overlay
 builder does, a hand-written `hud.css` kept in `customCss`, so `/hud` carries them from its first load) and
 `hud_css` (a CSS file beside the scenario, appended to the copied profile's `hud.css` before the widgets
@@ -1270,6 +1281,17 @@ running stint's Schedule row plays after a reload. It tests the mechanics; the c
 procedure (`docs/crew-roles.md`). `flag-signals`: Safety Car, VSC, green and the chequered flag
 on a racing field under each `FLAG_ON_AIR` choice (`[event] flag_images = true` puts the six
 flag images into the run's graphics).
+
+`takeover` (about 1 min, `[event] second_producer = true`, no driver telemetry) is a producer
+takeover between two relays on one machine. Producer A starts the event, the director sets and
+starts the race timer, sends two crew chat messages and takes NEXT to stint 2 on A. Producer B
+then runs `event takeover` against A's control port without `--stint`, A stops its event, the
+director's NEXT on B's panel goes to stint 3, and B stops its event. Checked: the CLI read stint 2
+from A's relay with no failed pull and no timer warning, B is on stint 2 with A's league id and
+name, B's crew chat holds A's messages, B's timer runs with A's duration and end (B never set
+one, both come from the Sheet's Timer tab) and keeps running after A's stop, B's Health Monitor
+lists the `takeover` event with both producer names, and the webhook sink got the takeover post.
+The broadcast output's switch is a crew procedure and not played.
 
 Besides the events above, `obs-check` (about 5 min, one stint, 4 cars) is the preflight of a
 long record run: `event_sim.py --scenario obs-check --record DIR --obs real --out OUT` on the

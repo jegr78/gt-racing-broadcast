@@ -131,6 +131,15 @@ def free_port(taken=(), pick=_any_port):
             return port
 
 
+def take_ports(count, taken, pick=_any_port):
+    """`count` free ports that are not in `taken`, which they join."""
+    out = []
+    for _ in range(count):
+        out.append(free_port(taken, pick))
+        taken.add(out[-1])
+    return out
+
+
 def udp_port():
     """A free loopback UDP port, for the relay's GT7 telemetry listener."""
     return free_port(pick=lambda: _any_port(socket.SOCK_DGRAM))
@@ -317,6 +326,28 @@ def child_env(base, extra):
     env = {k: v for k, v in base.items() if not k.startswith("RACECAST_")}
     env.update(extra)
     return env
+
+
+PRODUCERS = ("Producer A", "Producer B")     # the names of a run with a second producer
+SECOND_HOME = "app-b"
+SECOND_LOG = "producer-b.log"
+SECOND_CLI_S = 240                # `event takeover` waits up to 60 s for its relay and OBS
+
+
+SECOND_TASKS = 768                # two relays pull four feeds at once, more than the default tasks hold
+
+
+def unit_limits(scn):
+    """The containment unit's limits a scenario needs beyond the defaults, or None."""
+    if not scn.event.get("second_producer"):
+        return None
+    return e2e_safety.Limits(e2e_safety.MAX_MEMORY, SECOND_TASKS, e2e_safety.default_limits().cpu)
+
+
+def second_env(env, feeds, control, ui, obs_env):
+    """Producer B's environment: producer A's Sheet, sink, stream stub and console secret, its
+    own ports, OBS and name."""
+    return {**env, **obs_env, **port_env(feeds, control, ui), "RACECAST_PRODUCER_NAME": PRODUCERS[1]}
 
 
 SRC = os.path.join(ROOT, "src")
@@ -623,6 +654,10 @@ class Stack:
                  obs="sim", record_dir=None, evidence_dir=None, ctc=None, restore=None):
         if obs == "real" and not record_dir:
             raise ValueError("a real OBS records into the record dir: --obs real needs --record")
+        self.second = bool(scn.event.get("second_producer"))
+        if self.second and (record or restore is not None):
+            raise ValueError("a run with a second producer makes no recording: its second relay and OBS "
+                             "are in no film and no chapter state")
         self.scn = scn
         self.profile = event_profile(scn.event)
         self.ctc = ctc                   # a ctc.CtcSession: CTC is the league service, no simulated one
@@ -637,6 +672,7 @@ class Stack:
         self.children = []
         self.urls = {}
         self.racecast = self.env = self.home = None
+        self.racecast_b = self.env_b = self.home_b = self.obs_b = None    # producer B's install
         self.track_trace = None
         self.gt7_port = None           # the UDP port the relay's own GT7 listener reads, once it started
         self.track_line = "none"       # where the drivers' line came from, for the run's output
@@ -663,12 +699,7 @@ class Stack:
         if problem:
             raise RuntimeError(problem)
         taken = set()
-
-        def port():
-            p = free_port(taken)
-            taken.add(p)
-            return p
-        feed_a, feed_b, pov, http_port, ui_port = (port() for _ in range(5))
+        feed_a, feed_b, pov, http_port, ui_port = take_ports(5, taken)
 
         keys = {PART_KEY_REF.format(label): secrets.token_hex(8) for label in event_parts(self.scn.event)}
         tabs = sheet_tabs(self.scn)
@@ -701,7 +732,7 @@ class Stack:
             home = os.path.dirname(os.path.dirname(racecast))
             pdir = app_profile(home, self.profile)
             localized = obs_real.localize(collection, home, profile_value("OBS_COLLECTION", pdir), pdir)
-            self.rtmp = self._sink(port())
+            self.rtmp = self._sink(take_ports(1, taken)[0])
             # Started once the relay answers (below): its env goes to the relay now.
             relay_ready = (lambda: relay_answers(f"http://127.0.0.1:{http_port}")) if self.relay_starts() else None
             self.obs = obs_real.RealObs(self.work, self.record_dir, localized, grabber=grabber,
@@ -720,6 +751,7 @@ class Stack:
                                      "RACECAST_PROFILE": self.profile,
                                      **STACK_ENV,
                                      "RACECAST_CONSOLE_SECRET": self.secret,
+                                     **({"RACECAST_PRODUCER_NAME": PRODUCERS[0]} if self.second else {}),
                                      **({"RACECAST_TELEMETRY_PROBE": "1"} if self.scn.event.get("probe") else {}),
                                      "PYTHONDONTWRITEBYTECODE": "1"})
         home = os.path.dirname(os.path.dirname(racecast))
@@ -729,6 +761,8 @@ class Stack:
                      **({"league": self.league.http_url} if self.league else
                         {"ctc": self.ctc.url, "discord": self.ctc.discord}),
                      **({"obs": self.obs.http_url} if hasattr(self.obs, "http_url") else {})}
+        if self.second:
+            self._second_home(env, taken)
         if saved is not None:
             chapters.move_to_now(saved.get("wall"), time.time(), os.path.join(home, "runtime", self.profile),
                                  os.path.join(self.stub.directory, "channels"), self.sheet)
@@ -754,6 +788,36 @@ class Stack:
         wait_http(self.urls["ui"], "/api/ping", ui, self.ready_timeout)
         self.feed_ports = (feed_a, feed_b, pov)
         return self
+
+    def _second_home(self, env, taken):
+        """Producer B's install: its own app home, ports and simulated OBS. Nothing of it runs
+        until the scenario's takeover starts its relay."""
+        self.home_b = os.path.join(self.work, SECOND_HOME)
+        self.racecast_b = make_home(self.home_b, name=self.profile,
+                                    telemetry=self.scn.event.get("driver_telemetry", True),
+                                    flag_images=self.scn.event.get("flag_images", False))
+        *feeds, control, ui = take_ports(5, taken)
+        self.obs_b = obs_sim.ObsSim(collection=run_collection(feeds, control, PROFILES[self.profile].collection),
+                                    grabber=obs_grab.FeedGrabber(ports=feeds, interval=2.0)).start()
+        self.env_b = second_env(env, feeds, control, ui, self.obs_b.env())
+        self.urls["relay_b"] = f"http://127.0.0.1:{control}"
+
+    def run_second(self, args, timeout=SECOND_CLI_S, run=subprocess.run):
+        """Run `racecast --simulation <args>` as producer B, in B's app home. Returns (exit code,
+        output); the output also goes to the run's logs."""
+        if not self.racecast_b:
+            raise RuntimeError("this run has no second producer")
+        argv = [self.python, self.racecast_b, "--simulation", *args]
+        try:
+            done = run(argv, cwd=self.home_b, env=self.env_b, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                       stderr=subprocess.STDOUT, text=True, errors="replace", timeout=timeout)
+        except subprocess.TimeoutExpired as exc:
+            raise RuntimeError(f"racecast {' '.join(args)} did not end within {timeout} s") from exc
+        logs = os.path.join(self.work, "logs")
+        os.makedirs(logs, exist_ok=True)
+        with open(os.path.join(logs, SECOND_LOG), "a", encoding="utf-8") as fh:
+            fh.write(f"$ racecast {' '.join(args)}\n{done.stdout}\n[exit {done.returncode}]\n")
+        return done.returncode, done.stdout
 
     def relay_starts(self):
         """Whether the run starts a relay: always, but in a run that resumes a chapter
@@ -835,6 +899,7 @@ class Stack:
 
     def probes(self):
         found = {"relay": probes.RelayProbe(self.urls["relay"]),
+                 **({"relay_b": probes.RelayProbe(self.urls["relay_b"])} if self.second else {}),
                  "race": probes.RaceProbe(self.urls["relay"]),
                  "sheet": probes.SheetProbe(self.sheet),
                  "webhook": probes.WebhookProbe(self.sink),
@@ -847,10 +912,14 @@ class Stack:
     def log_files(self):
         """(name, path) of every service log: the captured output and the relay's own logs."""
         out = [(c.name, c.log_path) for c in self.children + ([self.rtmp] if self.rtmp else [])]
-        logs = os.path.join(self.work, "app", "runtime", self.profile, "logs")
-        if os.path.isdir(logs):
-            out += [("relay-" + n[:-4], os.path.join(logs, n)) for n in sorted(os.listdir(logs))
-                    if n.endswith(".log")]
+        cli = os.path.join(self.work, "logs", SECOND_LOG)
+        if os.path.isfile(cli):
+            out.append((SECOND_LOG[:-4], cli))
+        for home, prefix in (("app", "relay-"), (SECOND_HOME, "relay-b-")):
+            logs = os.path.join(self.work, home, "runtime", self.profile, "logs")
+            if os.path.isdir(logs):
+                out += [(prefix + n[:-4], os.path.join(logs, n)) for n in sorted(os.listdir(logs))
+                        if n.endswith(".log")]
         return out
 
     def log_checks(self):
@@ -884,14 +953,17 @@ class Stack:
                 child.expected_exit = True
         return pid
 
-    def stop_relay(self, run=subprocess.run):
-        """Stop the relay this app home's PID file names: a relay the Control Center
-        restarted is detached and no child of this run. Returns a problem text, or ""."""
-        if not self.racecast or not os.path.exists(os.path.join(self.home, "runtime", "relay.pid")):
+    def stop_relay(self, run=subprocess.run, second=False):
+        """Stop the relay an app home's PID file names (`second`: producer B's): a relay the
+        Control Center or an event start brought up is detached and no child of this run.
+        Returns a problem text, or ""."""
+        racecast, home, env = (self.racecast_b, self.home_b, self.env_b) if second else \
+            (self.racecast, self.home, self.env)
+        if not racecast or not os.path.exists(os.path.join(home, "runtime", "relay.pid")):
             return ""
         try:
-            done = run([self.python, self.racecast, "--simulation", "relay", "stop"], cwd=self.home,
-                       env=self.env, capture_output=True, text=True, errors="replace", timeout=60)
+            done = run([self.python, racecast, "--simulation", "relay", "stop"], cwd=home,
+                       env=env, capture_output=True, text=True, errors="replace", timeout=60)
         except (OSError, subprocess.TimeoutExpired) as exc:
             return f"relay stop: {exc}"
         return "" if done.returncode == 0 else f"relay stop exited {done.returncode}: {done.stdout[-300:]}"
@@ -899,14 +971,15 @@ class Stack:
     def stop(self, logs_to=None):
         """Stop everything; copy the service logs to `logs_to`. Returns problem texts."""
         problems = []
-        problem = self.stop_relay()
-        if problem:
-            problems.append(problem)
+        for second in (True, False):
+            problem = self.stop_relay(second=second)
+            if problem:
+                problems.append(problem)
         for child in reversed(self.children):
             problem = child.stop()
             if problem:
                 problems.append(problem)
-        for fake in (self.obs, self.sink, self.sheet, self.league, self.chat):
+        for fake in (self.obs, self.obs_b, self.sink, self.sheet, self.league, self.chat):
             if fake is not None:
                 try:
                     problems += fake.stop() or []      # the real OBS names what its quit and restore met

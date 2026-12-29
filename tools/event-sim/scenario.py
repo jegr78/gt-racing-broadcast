@@ -45,7 +45,7 @@ COLOR_RE = re.compile(r"#[0-9a-fA-F]{6}")
 CTC_DRIVERS = (6, 12)              # a CTC lineup holds 6 to 12 drivers
 EVENT_KEYS = {"league_widgets", "stints", "stint_laps", "track", "track_length_m", "cars", "classes", "parts", "qualifying_part",
               "seed", "commentators", "probe", "replay", "profile", "entries", "hud_css", "drivers_css", "driver_telemetry",
-              "flag_images"}
+              "flag_images", "second_producer"}
 # The overlay page each scenario CSS key restyles in the copied profile.
 OVERLAY_CSS = {"hud_css": "hud", "drivers_css": "drivers"}
 ENTRY_KEYS = {"entry", "driver"}
@@ -59,6 +59,7 @@ SOLO_REFUSED = {("director", "next"), ("director", "approve_link"), ("commentato
 TELEMETRY_REFUSED = {("producer", "relay_restart")}
 TELEMETRY_ROLES = {"console"}      # roles that need the relay's own GT7 listener
 COMMENTATOR_KEYS = {"name", "channel", "stint", "scheduled"}
+SECOND_ROOT = "relay_b"            # producer B's relay, a root only with `[event] second_producer`
 
 
 class ScenarioError(ValueError):
@@ -206,7 +207,7 @@ def _event(event):
         raise ScenarioError(f"event.seed is a whole number, not {event['seed']!r}")
     if not isinstance(event.get("probe", False), bool):
         raise ScenarioError(f"event.probe is true or false, not {event['probe']!r}")
-    for key in ("driver_telemetry", "flag_images"):
+    for key in ("driver_telemetry", "flag_images", "second_producer"):
         if not isinstance(event.get(key, False), bool):
             raise ScenarioError(f"event.{key} is true or false, not {event[key]!r}")
     if "replay" in event and not (isinstance(event["replay"], str) and event["replay"].strip()):
@@ -221,6 +222,8 @@ def _event(event):
     try:
         if stack.PROFILES[stack.event_profile(event)].solo and stints != 1:
             raise ScenarioError(f"a solo event has one stint, not event.stints {stints}")
+        if stack.PROFILES[stack.event_profile(event)].solo and event.get("second_producer"):
+            raise ScenarioError("event.second_producer: a solo event has one producer, no takeover")
         stack.event_classes(event, stack.event_roster(event))
         stack.event_parts(event)
         stack.event_track(event)
@@ -245,6 +248,17 @@ def _entries(event):
         if e["entry"] in seen:
             raise ScenarioError(f"event.entries[{i}]: entry {e['entry']!r} appears twice")
         seen.add(e["entry"])
+
+
+def _second_producer_roles(event, steps, registry):
+    """A role that acts on producer B's install needs `[event] second_producer`."""
+    if event.get("second_producer"):
+        return
+    for step in steps:
+        for role in (step.role, step.shot.role if step.shot else ""):
+            if role and getattr(registry.get(role_kind(role)), "needs_second_producer", False):
+                raise ScenarioError(f"{step.label}: {role!r} acts on producer B's install, which only a "
+                                    "scenario with [event] second_producer = true runs")
 
 
 def _ctc_roles(ctc, steps, registry):
@@ -622,6 +636,10 @@ def from_dict(data, registry, name="scenario", path="", roots=expect.ROOTS):
     ctc, entries = _ctc(data.get("ctc"), event)
     if entries is not None:
         event["entries"] = entries
+    if ctc and event.get("second_producer"):
+        raise ScenarioError("event.second_producer beside [ctc]: a CTC run has one producer")
+    if not event.get("second_producer"):
+        roots = tuple(r for r in roots if r != SECOND_ROOT)
     max_minutes = data.get("max_minutes", DEFAULT_MAX_MINUTES)
     if type(max_minutes) is not int or not 1 <= max_minutes <= MAX_MAX_MINUTES:
         raise ScenarioError(f"max_minutes must be a whole number 1-{MAX_MAX_MINUTES}, not {max_minutes!r}")
@@ -652,6 +670,7 @@ def from_dict(data, registry, name="scenario", path="", roots=expect.ROOTS):
         steps.append(step)
     _solo_steps(event, steps)
     _ctc_roles(ctc, steps, registry)
+    _second_producer_roles(event, steps, registry)
     _check_focus(steps, registry)
     _resolve_paths(event, steps, registry, path)
     for step in steps:
