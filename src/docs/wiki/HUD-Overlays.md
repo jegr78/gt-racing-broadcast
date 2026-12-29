@@ -80,6 +80,12 @@ exposes these ids:
 | `#round-country` | the round country text |
 | `#team1-…` `#team2-…` `#team3-…` | the three podium tiles, each is a group of independent slots: `-bar` (colour bar), `-logo` (brand logo image), `-num` (car number), `-name` (team name), `-brand` (brand/model text), `-quali` (qualifying best lap) |
 | `#race-control` | the race-control line |
+| `#flag-status` | the flag chip |
+| `#league-logo` | the league logo |
+| `#chat` | the stream chat |
+| `#race-engineer` | the AI Race Engineer message ([Driver radio](Driver-Radio#hud-slots)) |
+| `#coach` | the AI Coach review |
+| `#tele-panel` and the `#tele-…` slots | the telemetry block of a solo POV profile: `-tyres`, `-delta`, `-pred`, `-fuel`, `-top`, `-clock`, `-avg`, `-dist`, `-car`, `-steer`, with a `-lbl` label slot for pred, fuel, top, avg and dist |
 | `#clock` | the race-timer digits (merged into the HUD) |
 | `#pov` | the POV picture-in-picture frame (position + background/border) |
 | `#pov-name` | the POV on-screen name label (free text from the POV tab's `name` column) |
@@ -321,12 +327,6 @@ Per-league overlay styling pairs naturally with a per-league OBS scene collectio
 default name is **`GT Racing Endurance — <NAME>`**, in a solo profile
 **`GT Racing Solo — <NAME>`** (change it with the profile's `OBS_COLLECTION`); switch OBS to it with `racecast obs collection set`. See
 [League profiles](Profiles) and [OBS & scenes](OBS-Setup).
-
----
-
-> This page is generated from `src/docs/wiki/` in the
-> [main repository](https://github.com/jegr78/gt-racing-broadcast): don't edit it
-> here by hand. See [Build & maintenance](Build-and-maintenance).
 
 ## League service widgets
 
@@ -634,3 +634,9 @@ in `profiles/<name>/audience-twitch.json` and travel with profile bundles. Token
 stay in the producer's runtime profile directory and are excluded from profile
 exports and Look backups. An imported profile requires authorization on its new
 producer machine. Look restore cannot rewind targets, credentials or baselines.
+
+---
+
+> This page is generated from `src/docs/wiki/` in the
+> [main repository](https://github.com/jegr78/gt-racing-broadcast): don't edit it
+> here by hand. See [Build & maintenance](Build-and-maintenance).

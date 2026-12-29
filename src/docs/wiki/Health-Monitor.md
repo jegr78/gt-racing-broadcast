@@ -147,7 +147,7 @@ than 5 s above the reserve turns the health badge yellow
 can drop the delay with **RESET A → LIVE**, at the cost of a short black dropout (see
 [Dropping a backlog](Director#dropping-a-backlog)).
 
-#### Legacy series (always present)
+#### Sheet and cookie age (always present)
 
 | Chart | What it tracks |
 |---|---|

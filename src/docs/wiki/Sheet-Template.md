@@ -34,6 +34,7 @@ with **no leading blank rows**. Most tabs locate their columns **by header text*
 | [Configuration](#configuration-tab) | `Configuration` | `--config-tab` | relay | Team roster, brand/flag keys, panel dropdown vocabulary, cue presets |
 | [Schedule](#schedule-tab) | `Schedule` | `--sheet-tab` | relay | One row per stint: stream URL + commentator |
 | [Qualifying](#qualifying-tab) | `Qualifying` | `--qualifying-tab` | relay | Same shape as Schedule, used in qualifying mode |
+| [Quali Times](#quali-times-tab) | `Quali Times` | `--quali-times-tab` | relay | Each car's qualifying best lap for the race tiles (optional) |
 | [POV](#pov-tab) | `POV` | `--pov-tab` | relay | The optional driver picture-in-picture stream |
 | [Setup](#setup-tab) | `Setup` | *(fixed)* | webhook | Director-Panel write target (mirrored read-only into Overlay) |
 | [Timer](#timer-tab) | `Timer` | `--timer-tab` | relay | Race-countdown state (see [Race Timer](Race-Timer)) |

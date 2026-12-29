@@ -207,9 +207,10 @@ value when the relay restarts. With `GRAPHICS_TAKE=direct`:
   graphic. Graphics the director put on air are never touched.
 - A graphic can only go on air while its scene is on air, so a Stint graphic is locked
   during the Splitscreen and the tile says why.
-- Race Control alone sets the **flag graphic** (Green, Yellow, Red, Safety Car, Virtual
+- Of the crew roles, only Race Control sets the **flag graphic** (Green, Yellow, Red, Safety Car, Virtual
   Safety Car, Checkered) in the **Graphics** area. The area offers only the flags whose
-  `Flag …` row is linked in the Sheet **Assets** tab. One flag is shown at a time.
+  `Flag …` row is linked in the Sheet **Assets** tab. One flag is shown at a time. The
+  director has the same flags as **FLAG GFX** on the Director Panel.
 - Every take posts a line in the crew chat, for example "RC 2 put Flag Yellow on air".
 
 With `GRAPHICS_TAKE=request`:

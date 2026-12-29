@@ -128,7 +128,7 @@ Note: The red flag has its own key on the program bus. The first press shows the
 <img src="assets/img/director-panel-drivers.png" alt="Director Panel Race area" style="flex:none;width:420px;height:522px;max-height:522px;object-fit:cover;object-position:top;border-radius:8px">
 <div>
 
-- Top: finish mode, **Final lap**, **Finish**, **Hold race (red flag)**, restart mode, **Restart released**.
+- Top: finish mode, **Final lap**, **Finish**, **SAFETY CAR**, **VSC**, **Hold race (red flag)**, restart mode, **Restart released**.
 - Race tab: **Race start**, the order with gaps and status, live as Race Control and the commentators see it.
 - Drivers, Corrections, Qualifying, Dashboard and Links work as on the Race Control desk.
 - Race-wide buttons ask for a second press.
@@ -137,7 +137,7 @@ Note: The red flag has its own key on the program bus. The first press shows the
 
 [Driver telemetry](https://github.com/jegr78/gt-racing-broadcast/wiki/Director#driver-telemetry)
 
-Note: The Race area holds the race from the drivers' own telemetry. On top sit the finish mode with Final lap and Finish, Hold race for a red flag, the restart mode and Restart released. The Race tab starts with Race start and shows the order with gaps and status, live, as Race Control and the commentators see it, without the on-air delay. The other tabs work as on the Race Control desk, and Links holds the invite and timing links and the recording. Buttons that change the race for everyone ask for a second press.
+Note: The Race area holds the race from the drivers' own telemetry. On top sit the finish mode with Final lap and Finish, Safety Car and V S C as on the Race Control desk, Hold race for a red flag, the restart mode and Restart released. The Race tab starts with Race start and shows the order with gaps and status, live, as Race Control and the commentators see it, without the on-air delay. The other tabs work as on the Race Control desk, and Links holds the invite and timing links and the recording. Buttons that change the race for everyone ask for a second press.
 </script></section>
 
 <section data-markdown><script type="text/template">
@@ -179,9 +179,11 @@ Note: The Intermission controls switch the chat in the Intermission scene, and i
 
 No feeds A and B, no ARM or NEXT. Solo macros, **WEBCAM**, **POV**; in a POV profile **TELEMETRY** and **REC**.
 
+**switch → QUALIFYING** / **switch → RACE** in the Schedule header switches the timing between the sessions of one event.
+
 [Solo mode](https://github.com/jegr78/gt-racing-broadcast/wiki/Director#solo-mode)
 
-Note: For a solo profile the panel adapts by itself. The handover area, Arm, Next and the A and B feeds are hidden. The program bus carries the solo macros, and the overlays card toggles the webcam and the P O V picture in picture. In a solo P O V profile you also get Telemetry, which shows or hides the telemetry block on the H U D, and Rec, which starts and stops the telemetry recording. The status strip names the car and the track.
+Note: For a solo profile the panel adapts by itself. The handover area, Arm, Next and the A and B feeds are hidden. The program bus carries the solo macros, and the overlays card toggles the webcam and the P O V picture in picture. In a solo P O V profile you also get Telemetry, which shows or hides the telemetry block on the H U D, and Rec, which starts and stops the telemetry recording. The status strip names the car and the track. Practice, qualifying and race run in one event. Switch to qualifying when the lobby host starts the qualifying session, and back to race before the race session. In solo this only switches the timing.
 </script></section>
 
 <section data-markdown><script type="text/template">

@@ -3,7 +3,8 @@
 > New here? Start with the visual [Producer setup deck ↗](https://jegr78.github.io/gt-racing-broadcast/producer-setup.html), then come back for the detail below.
 
 Do this **once** per machine: about 30 minutes. When you're done, go to
-[Run an event](Run-an-event).
+[Run an event](Run-an-event). The page is written for an **endurance** league; what a solo
+profile needs instead is on [Profile types](Profile-Types).
 
 > Tip: `racecast preflight` checks your machine and tells you what's still missing.
 > Run it whenever you're unsure.
